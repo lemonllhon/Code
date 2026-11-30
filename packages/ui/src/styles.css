@@ -1765,17 +1765,22 @@ textarea:autofill:focus {
  *  掩膜只保留描边，旋转光场不覆盖图标本体。光环需留在头像 32px 盒内——
  *  footer 触发按钮 overflow-hidden 且 pl-0，向外发光会被左侧裁掉。
  */
+/* 根因：原 mask-composite: exclude + 未声明合成层的 ::before 旋转在高刷屏下触发 360Hz 主线程样式重算与重绘。
+ * 改用单层径向 mask-image、严格包含边界及 will-change: transform，将光环旋转完整移交 GPU 合成器线程。 */
 .lcode-brand-avatar-halo {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  padding: 1.5px;
   overflow: hidden;
+  contain: strict;
+  isolation: isolate;
   pointer-events: none;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
+  -webkit-mask-image: radial-gradient(
+    closest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1.5px)
+  );
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
 }
 
 .lcode-brand-avatar-halo::before {
@@ -1789,13 +1794,24 @@ textarea:autofill:focus {
     color-mix(in oklab, var(--color-brand) 92%, transparent) 352deg,
     color-mix(in oklab, var(--color-brand) 14%, transparent) 360deg
   );
+  will-change: transform;
   animation: lcode-brand-avatar-halo-flow 3.6s linear infinite;
 }
 
 @keyframes lcode-brand-avatar-halo-flow {
+  from {
+    transform: rotate(0deg);
+  }
   to {
     transform: rotate(360deg);
   }
+}
+
+/* 设置页覆盖在工作区之上时工作区以 opacity:0 保留 DOM；暂停后台无限 CSS 动画避免空耗 CPU/GPU。 */
+[data-root-workspace-surface="inert"] *,
+[data-root-workspace-surface="inert"] *::before,
+[data-root-workspace-surface="inert"] *::after {
+  animation-play-state: paused !important;
 }
 
 /* 减少动效时保留静态光环（等同品牌描边），只停掉流动。 */

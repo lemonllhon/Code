@@ -182,3 +182,98 @@ test("Controller owns only the acknowledged subscription during replay and teard
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.deepEqual(calls, ["active"], "late completion after stop cannot request a new snapshot");
 });
+
+test("Controller ignores lastActivityAt-only heartbeat deltas but invalidates structural changes", async () => {
+  let emit!: (frame: WindowHostControllerFrame) => void;
+  let listCalls = 0;
+  let notifications = 0;
+  const topic = CONTROLLER_TASKS_INDEX_TOPIC;
+  const controller = {
+    listTaskList: async () => {
+      listCalls += 1;
+      return result;
+    },
+    onDynamicControllerFrame: () => (listener: typeof emit) => {
+      emit = listener;
+      return { dispose() {} };
+    },
+    subscribeControllerV4: async ({ topic: requestedTopic }: { topic: string }) => ({
+      ack: { subscriptionId: requestedTopic },
+    }),
+    unsubscribeControllerV4: async () => {},
+    resyncControllerV4: async () => ({}),
+  } as unknown as IWindowControllerService;
+  const makeRow = (lastActivityAt: number, phase: "running" | "idle" = "running") => ({
+    address: { workspacePath: "/fixture", taskId: "task-1" },
+    meta: {
+      taskId: "task-1",
+      workspacePath: "/fixture",
+      title: "Demo",
+      createdAt: 100,
+      updatedAt: 200,
+      status: "running",
+      archived: false,
+      pinned: false,
+    },
+    membership: { pinned: false, archived: false, active: true },
+    sourceAvailability: "online" as const,
+    liveStatus: phase === "running" ? ("running" as const) : ("idle" as const),
+    activity: { phase, lastActivityAt, hasBackgroundWork: false },
+  });
+  const registry = getWindowControllerTaskListRegistry(controller);
+  const dispose = registry.subscribe(() => {
+    notifications += 1;
+  });
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    emit({
+      topic,
+      subscriptionId: topic,
+      logEpoch: "epoch",
+      fromSeq: 0,
+      toSeq: 1,
+      sentAt: 1,
+      payload: {
+        kind: "snapshot",
+        snapshot: { protocolVersion: 1, logEpoch: "epoch", tasks: [makeRow(1000)] },
+      },
+    } as unknown as WindowHostControllerFrame);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const initialNotifications = notifications;
+    const cached = registry.list("active-q", version, query);
+    await cached;
+    assert.equal(listCalls, 1);
+
+    // 仅刷新 activity.lastActivityAt 的心跳 delta 不应驱逐 queryCache 或触发通知。
+    emit({
+      topic,
+      subscriptionId: topic,
+      logEpoch: "epoch",
+      fromSeq: 1,
+      toSeq: 2,
+      sentAt: 2,
+      payload: { kind: "deltas", deltas: [{ op: "task.upserted", task: makeRow(2000) }] },
+    } as unknown as WindowHostControllerFrame);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(notifications, initialNotifications);
+    assert.equal(registry.list("active-q", version, query), cached);
+    assert.equal(listCalls, 1);
+
+    // 真实状态/阶段变化必须立即失效缓存并通知订阅者。
+    emit({
+      topic,
+      subscriptionId: topic,
+      logEpoch: "epoch",
+      fromSeq: 2,
+      toSeq: 3,
+      sentAt: 3,
+      payload: { kind: "deltas", deltas: [{ op: "task.upserted", task: makeRow(3000, "idle") }] },
+    } as unknown as WindowHostControllerFrame);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(notifications, initialNotifications + 1);
+    await registry.list("active-q", version, query);
+    assert.equal(listCalls, 2);
+  } finally {
+    dispose();
+  }
+});

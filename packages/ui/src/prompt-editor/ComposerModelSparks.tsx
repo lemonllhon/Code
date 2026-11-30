@@ -26,14 +26,19 @@ const SPARKS = [
   [9, 2, 6.2, -3.7, -5],
   [35, 1.9, 5.5, -0.4, 15],
   [72, 2.4, 6.9, -5.3, -9],
-].map(([x, size, duration, delay, drift]) => ({
-  left: `${x}%`,
-  width: size! * 1.25,
-  height: size! * 1.25,
-  animationDuration: `${duration}s`,
-  animationDelay: `${delay}s`,
-  "--composer-spark-drift": `${drift}px`,
-})) satisfies CSSProperties[];
+].map(([x, size, duration, delay, drift]) => {
+  // 根因：在 @keyframes 的 transform 内引用 CSS 变量会让 Chromium 退化为主线程每帧重算样式（高刷屏下 360Hz）。
+  // 将水平漂移改为静态旋转轨迹角，使 @keyframes composer-spark-rise 仅含静态 transform/opacity，完全走 GPU 合成器线程。
+  const angle = Math.round(Math.atan2(drift!, 96) * (180 / Math.PI) * 10) / 10;
+  return {
+    left: `${x}%`,
+    width: size! * 1.25,
+    height: size! * 1.25,
+    animationDuration: `${duration}s`,
+    animationDelay: `${delay}s`,
+    rotate: `${angle}deg`,
+  };
+}) satisfies CSSProperties[];
 
 /** 装饰层只观察原生输入，不读取正文或参与 Composer 草稿写入。 */
 export const ComposerModelSparks = memo(function ComposerModelSparks({
@@ -53,6 +58,9 @@ export const ComposerModelSparks = memo(function ComposerModelSparks({
     let lastInput = 0;
     const applyBoost = (boost: number) => {
       root.style.setProperty("--composer-spark-boost", String(boost));
+      // 根因：空闲态常驻 filter: brightness(1) 会阻止容器跳过滤镜合成 pass；仅在输入激发期挂载 filter。
+      if (boost > 0) root.dataset.boosting = "true";
+      else delete root.dataset.boosting;
       for (const animation of animations) animation.updatePlaybackRate(baseRate * (1 + boost * 2));
     };
     const refreshAnimations = () => {

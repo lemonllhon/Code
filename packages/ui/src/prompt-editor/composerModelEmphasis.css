@@ -8,14 +8,19 @@
   inset: 0;
   z-index: -1;
   overflow: hidden;
+  contain: strict;
   border-radius: inherit;
   pointer-events: none;
   opacity: calc(0.35 + var(--composer-model-strength) * 0.65);
-  /* 白底上增亮会冲淡粒子；主题表面决定加深/增亮，瞬态激发仍由同一输入事件拥有。 */
+  mask-image: linear-gradient(to top, #000 0% 38%, rgb(0 0 0 / 75%) 66%, transparent 92%);
+}
+
+/* 白底上增亮会冲淡粒子；主题表面决定加深/增亮，瞬态激发仍由同一输入事件拥有。
+ * 空闲态不挂载 filter，避免为恒等 brightness(1) 持续创建离屏滤镜合成表面。 */
+.composer-model-sparks[data-boosting="true"] {
   filter: brightness(
     calc(1 + var(--composer-spark-boost) * var(--composer-spark-input-brightness, 0.9))
   );
-  mask-image: linear-gradient(to top, #000 0% 38%, rgb(0 0 0 / 75%) 66%, transparent 92%);
 }
 
 .composer-model-spark {
@@ -34,6 +39,7 @@
       var(--composer-spark-color, var(--color-brand)) var(--composer-spark-glow-opacity, 75%),
       transparent
     );
+  will-change: transform, opacity;
   animation: composer-spark-rise linear infinite;
 }
 
@@ -41,32 +47,33 @@
   display: none;
 }
 
+/* 静态 keyframe 不引用 CSS 变量，确保 24 颗粒子全部在 GPU 合成器线程执行，避免主线程每帧 RecalcStyle。 */
 @keyframes composer-spark-rise {
   0% {
     opacity: 0;
-    transform: translate(0, 6px) scale(0.45);
+    transform: translate3d(0, 6px, 0) scale(0.45);
   }
   16% {
     opacity: 0.85;
-    transform: translate(calc(var(--composer-spark-drift) * 0.3), -12px) scale(0.85);
+    transform: translate3d(2px, -12px, 0) scale(0.85);
   }
   30% {
     opacity: 0.45;
   }
   44% {
     opacity: 1;
-    transform: translate(calc(var(--composer-spark-drift) * -0.2), -36px) scale(1);
+    transform: translate3d(-2px, -36px, 0) scale(1);
   }
   62% {
     opacity: 0.55;
   }
   76% {
     opacity: 0.75;
-    transform: translate(calc(var(--composer-spark-drift) * 0.7), -65px) scale(0.7);
+    transform: translate3d(2px, -65px, 0) scale(0.7);
   }
   100% {
     opacity: 0;
-    transform: translate(var(--composer-spark-drift), -96px) scale(0.3);
+    transform: translate3d(0, -96px, 0) scale(0.3);
   }
 }
 

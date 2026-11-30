@@ -52,6 +52,39 @@ function taskAddressKey(address: WindowHostControllerTaskRow["address"]): string
   ]);
 }
 
+function normalizeRowWithoutActivityHeartbeat(row: WindowHostControllerTaskRow): unknown {
+  if (!row.activity) return row;
+  const { lastActivityAt: _ignored, ...restActivity } = row.activity;
+  return { ...row, activity: restActivity };
+}
+
+/**
+ * 修复依据：运行中任务每秒上报的 sessions-index activity 帧通常只刷新 activity.lastActivityAt，
+ * 列表标题、状态、阶段、成员关系和排序均无变化。原先每条心跳都会清空 queryCache 并触发 1Hz
+ * window-controller.listTaskList RPC；识别纯心跳增量后仅更新内存行而不驱逐列表缓存。
+ */
+function isHeartbeatOnlyTaskRowChange(
+  previous: WindowHostControllerTaskRow,
+  next: WindowHostControllerTaskRow,
+): boolean {
+  if (
+    previous.liveStatus !== next.liveStatus ||
+    previous.sourceAvailability !== next.sourceAvailability ||
+    previous.membership.pinned !== next.membership.pinned ||
+    previous.membership.archived !== next.membership.archived ||
+    previous.membership.active !== next.membership.active ||
+    previous.meta.updatedAt !== next.meta.updatedAt ||
+    previous.meta.status !== next.meta.status ||
+    previous.meta.title !== next.meta.title
+  ) {
+    return false;
+  }
+  return (
+    JSON.stringify(normalizeRowWithoutActivityHeartbeat(previous)) ===
+    JSON.stringify(normalizeRowWithoutActivityHeartbeat(next))
+  );
+}
+
 function queryContainsWorkspace(
   query: LCodeTaskListQuery,
   address: WindowHostControllerTaskRow["address"],
@@ -227,12 +260,14 @@ export function getWindowControllerTaskListRegistry(
         return;
       }
       const taskFrame = frame as WindowHostControllerTaskFrame;
+      let shouldNotify = false;
       if (taskFrame.payload.kind === "snapshot") {
         taskRows.clear();
         for (const row of taskFrame.payload.snapshot.tasks) {
           taskRows.set(taskAddressKey(row.address), row);
         }
         queryCache.clear();
+        shouldNotify = true;
       } else {
         for (const delta of taskFrame.payload.deltas) {
           const address = delta.op === "task.upserted" ? delta.task.address : delta.address;
@@ -241,6 +276,11 @@ export function getWindowControllerTaskListRegistry(
           const next = delta.op === "task.upserted" ? delta.task : undefined;
           if (next) taskRows.set(key, next);
           else taskRows.delete(key);
+
+          if (previous && next && isHeartbeatOnlyTaskRowChange(previous, next)) {
+            continue;
+          }
+          shouldNotify = true;
 
           for (const [queryKey, cached] of queryCache) {
             const touchesWorkspace = queryContainsWorkspace(cached.query, address);
@@ -259,7 +299,7 @@ export function getWindowControllerTaskListRegistry(
         }
       }
       // 同一 JavaScript 调度周期内的连续 task frame 合并成一个 renderer revision。
-      notifyOnce();
+      if (shouldNotify) notifyOnce();
       if (recovery) continueRecovery(frame.subscriptionId, recovery);
     });
     const upstream = controller.onDynamicControllerFrame()((frame) => barrier.accept(frame));

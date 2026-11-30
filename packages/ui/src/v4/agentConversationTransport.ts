@@ -1,6 +1,6 @@
 import { sendWithConversationDelayE2E } from "@/v4/conversationTransportDelayE2E.js";
+import { createLocalTtftClockCalibrator } from "@/v4/localTtftClockCalibrator.js";
 import { getLocalTtftObserver } from "@/v4/telemetry/localTtftObserver.js";
-import { calibrateLocalTtftClock, localTtftNow } from "@lcode/shared";
 /* oxlint-disable max-lines -- transport 将上传、分块读取和 runtime 生命周期保持在同一 host 边界。 */
 // ConversationTransport 的 desktop/host 实现：桥到 ILCodeAgentService 的 v4 转发面
 // （依赖注入原则——数据层不感知 host 细节，
@@ -94,31 +94,7 @@ export function createAgentConversationTransport(
     workspacePath: target.workspacePath,
     ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
   };
-  let calibrationFlight: Promise<void> | undefined;
-  const calibrate = () => {
-    const observer = getLocalTtftObserver();
-    if (
-      target.workspaceIdentity?.trim() ||
-      !observer?.needsCalibration(target.workspacePath) ||
-      calibrationFlight
-    )
-      return;
-    const start = localTtftNow();
-    calibrationFlight = agentService
-      .queryConversationCommandsV4({
-        ...workspace,
-        commands: [{ sessionId: null, commandId: `ttft-clock-${crypto.randomUUID()}` }],
-        clock: true,
-      })
-      .then((result) => {
-        const clock = result.clock && calibrateLocalTtftClock(start, localTtftNow(), result.clock);
-        if (clock) observer.calibrate(target.workspacePath, clock);
-      })
-      .catch(() => {})
-      .finally(() => {
-        calibrationFlight = undefined;
-      });
-  };
+  const calibrate = createLocalTtftClockCalibrator(agentService, workspace);
   const ensureHandshake = async () => {
     const hello = await ensureAgentV4ConnectionHandshake(agentService);
     calibrate();

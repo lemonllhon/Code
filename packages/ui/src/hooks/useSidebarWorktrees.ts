@@ -28,6 +28,18 @@ export interface SidebarWorktreesResult {
   >;
 }
 
+const worktreeServiceIds = new WeakMap<object, number>();
+let nextWorktreeServiceId = 1;
+function getWorktreeServiceId(service: object | undefined): number {
+  if (!service) return 0;
+  let id = worktreeServiceIds.get(service);
+  if (id === undefined) {
+    id = nextWorktreeServiceId++;
+    worktreeServiceIds.set(service, id);
+  }
+  return id;
+}
+
 /** 工作树列表只读投影；每个身份使用已有 Host attachment，断连不查询本机。 */
 export function useSidebarWorktrees(
   tabs: WorkspaceTabState[],
@@ -69,12 +81,37 @@ export function useSidebarWorktrees(
     deletedReferences: [],
   });
   const tickets = useRef(new Map<string, number>());
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const lookupRef = useRef(lookup);
+  lookupRef.current = lookup;
+  // 修复依据：tabs 在无关标签切换或渲染时常换新数组引用，原实现直接以 [tabs, lookup] 触发全量
+  // worktree.list，造成 9ms 内 4 并发重复查询。按规范化范围与服务实例签名去重，仅真实变化才刷新。
+  const refreshSignature = useMemo(
+    () =>
+      JSON.stringify([
+        includeExecutionSets,
+        tabs.map((tab) => {
+          const key = tab.workspaceIdentity?.trim() || tab.workspacePath;
+          const resolved = lookup.get(key);
+          return [
+            key,
+            tab.workspacePath,
+            resolved?.remoteSessionId ?? tab.remoteSessionId ?? "",
+            getWorktreeServiceId(resolved?.services.worktreeService),
+          ];
+        }),
+      ]),
+    [tabs, lookup, includeExecutionSets],
+  );
   const refresh = useCallback(
     async (scope?: string) => {
+      const currentTabs = tabsRef.current;
+      const currentLookup = lookupRef.current;
       const currentKeys = new Set(
-        tabs.map((tab) => tab.workspaceIdentity?.trim() || tab.workspacePath),
+        currentTabs.map((tab) => tab.workspaceIdentity?.trim() || tab.workspacePath),
       );
-      const requested = tabs.filter(
+      const requested = currentTabs.filter(
         (tab) => !scope || (tab.workspaceIdentity?.trim() || tab.workspacePath) === scope,
       );
       const requests = requested.map((origin) => {
@@ -94,7 +131,7 @@ export function useSidebarWorktrees(
       });
       const results = await Promise.all(
         requests.map(async ({ origin, key, token }) => {
-          const service = lookup.get(key)?.services.worktreeService;
+          const service = currentLookup.get(key)?.services.worktreeService;
           if (!service)
             return {
               key,
@@ -121,7 +158,7 @@ export function useSidebarWorktrees(
                 .map((binding) => {
                   const originKey =
                     binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath;
-                  const project = tabs.find(
+                  const project = currentTabs.find(
                     (tab) => (tab.workspaceIdentity?.trim() || tab.workspacePath) === originKey,
                   );
                   // list 同时接受原项目与执行 scope；一棵树只按 owner 原项目展示一次，不能复制成两个树项。
@@ -129,7 +166,7 @@ export function useSidebarWorktrees(
                     ...origin,
                     workspacePath: binding.originalWorkspacePath,
                     workspaceIdentity: binding.originalWorkspaceIdentity,
-                    remoteSessionId: lookup.get(key)?.remoteSessionId,
+                    remoteSessionId: currentLookup.get(key)?.remoteSessionId,
                     label:
                       binding.originalWorkspacePath.replace(/\\/gu, "/").split("/").at(-1) ||
                       origin.label,
@@ -243,14 +280,14 @@ export function useSidebarWorktrees(
         };
       });
     },
-    [tabs, lookup, includeExecutionSets],
+    [includeExecutionSets],
   );
   useEffect(() => {
     void refresh();
     return () => {
       for (const [key, token] of tickets.current) tickets.current.set(key, token + 1);
     };
-  }, [refresh, revisions]);
+  }, [refresh, refreshSignature, revisions]);
   const ownerLookup = useMemo(() => {
     const result = new Map(lookup);
     for (const entry of state.entries) {
