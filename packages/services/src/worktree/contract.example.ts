@@ -9,6 +9,20 @@ export async function createIndependentWorktree(service: IWorktreeService, works
   });
 }
 
+export async function attachSelectedBranch(
+  service: IWorktreeService,
+  workspacePath: string,
+  checkoutPath: string,
+  branch: string,
+) {
+  return service.attachWorkspace({
+    workspacePath,
+    checkoutPath,
+    expectedBranch: branch,
+    requestId: "attach-selected-branch",
+  });
+}
+
 /** Git owner 已持 writer 后保留冲突路径；后台 execution admission 读取同一持久记录。 */
 export async function reserveCheckout(
   coordinator: import("./node.js").CheckoutCoordinator,

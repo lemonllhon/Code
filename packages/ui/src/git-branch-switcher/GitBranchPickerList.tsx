@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import type { GitLocalBranch } from "@lcode/shared";
 import { CheckIcon, GitBranchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
@@ -12,6 +12,7 @@ export function GitBranchPickerList({
   currentBranchName,
   currentBranchDirtyLabel,
   selectedBranchName = currentBranchName,
+  selectedBranchControl,
   headOption = false,
   loading,
   error,
@@ -27,6 +28,7 @@ export function GitBranchPickerList({
   currentBranchName: string | null;
   currentBranchDirtyLabel: string | null;
   selectedBranchName?: string | null;
+  selectedBranchControl?: ReactNode;
   headOption?: boolean;
   loading: boolean;
   error?: string;
@@ -119,6 +121,7 @@ export function GitBranchPickerList({
                     {intl.formatMessage({ id: "git.branchDelete.occupiedLabel" })}
                   </p>
                 ) : null}
+                {isSelected ? selectedBranchControl : null}
               </div>
               {/* 选中标记保留相同宽度，避免当前分支和其他分支的右侧操作错位。 */}
               <div className="flex shrink-0 items-center gap-1 self-center">

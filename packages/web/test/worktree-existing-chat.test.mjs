@@ -115,9 +115,7 @@ test(
       "true",
     );
     await page.getByTestId("git-branch-row").filter({ hasText: "external" }).click();
-    await page.waitForFunction(() =>
-      globalThis.__worktreeFixture.calls.some((call) => call.method === "switchBranch"),
-    );
+    await page.getByText("目标分支已在其他 worktree 中被检出，当前工作区无法直接切换。").waitFor();
     assert.equal(
       (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding.bindingId,
       "binding",
@@ -133,8 +131,15 @@ test(
     );
     await controls.getByTestId("git-branch-switcher-trigger").click();
     await page.getByTestId("git-branch-row").filter({ hasText: "external" }).click();
-    await page.waitForFunction(() =>
-      globalThis.__worktreeFixture.calls.some((call) => call.method === "switchBranch"),
+    await page
+      .getByText("目标分支已在其他 worktree 中被检出，当前工作区无法直接切换。")
+      .first()
+      .waitFor();
+    assert.equal(
+      (await page.evaluate(() => globalThis.__worktreeFixture.calls)).some(
+        ({ method }) => method === "switchBranch",
+      ),
+      false,
     );
     assert.equal(
       (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding,

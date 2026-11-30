@@ -40,6 +40,13 @@ test("Git 提交刷新不使会话目录与子智能体查看反复卸载", { ti
             "watch registrations must settle",
           );
           const status = page.getByTestId("status");
+          const checkout = status.getByTestId("git-status-checkout");
+          await checkout.getByText("L-GO", { exact: true }).waitFor();
+          assert.equal(await status.getByTestId("git-branch-switcher-trigger").count(), 0);
+          await checkout.getByRole("button", { name: english ? "Git Graph" : "Git 图谱" }).click();
+          await page.getByRole("dialog", { name: english ? "Git Graph" : "Git 图谱" }).waitFor();
+          assert.equal((await api("metrics")).graphWorkspacePath, expectedPath);
+          await page.keyboard.press("Escape");
           await status.getByText(english ? "To-dos" : "待办", { exact: true }).waitFor();
           await status.getByText("2/4", { exact: true }).waitFor();
           const note = status.getByTestId("todo-execution-ended");

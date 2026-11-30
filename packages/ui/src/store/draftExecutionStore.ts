@@ -13,6 +13,8 @@ export interface DraftExecutionSelection {
   branchName?: string;
   branchNames?: Record<string, string>;
   existingBinding?: { bindingId: string; bindingOwnerTaskId?: string };
+  reuseBaseBranch?: string;
+  reuseExecutionSetBase?: { workspacePath: string; branchName: string };
   worktreeLabel?: string;
   newWorktree?: boolean;
   executionSetId?: string;
@@ -37,6 +39,8 @@ interface DraftExecutionStore {
       | "branchName"
       | "branchNames"
       | "existingBinding"
+      | "reuseBaseBranch"
+      | "reuseExecutionSetBase"
       | "worktreeLabel"
       | "newWorktree"
       | "executionSetId"
@@ -71,6 +75,8 @@ export const useDraftExecutionStore = create<DraftExecutionStore>((set) => ({
               [scope]: {
                 ...state.drafts[scope],
                 ...(selection.mode ? { localEnvironmentForNewSet: undefined } : {}),
+                ...("existingBinding" in selection ? { reuseBaseBranch: undefined } : {}),
+                ...("executionSetId" in selection ? { reuseExecutionSetBase: undefined } : {}),
                 ...selection,
                 error: undefined,
               },

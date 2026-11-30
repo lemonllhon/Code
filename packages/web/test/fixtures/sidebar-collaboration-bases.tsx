@@ -6,7 +6,10 @@ import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 import { Button } from "@/components/ui/button.js";
 import { DraftExecutionSetPreparation } from "@/worktree/DraftExecutionSetPreparation.js";
 import { DraftWorkspaceExecutionControls } from "@/worktree/DraftWorkspaceExecutionControls.js";
+import { sidebarExecutionSetFixture } from "./sidebar-execution-set-service.js";
+
 const origin = "/fixture/repo";
+const branchSetReuse = new URLSearchParams(location.search).has("branch-set-reuse");
 const identity = new URLSearchParams(location.search).has("remote-bases")
   ? buildRemoteWorkspaceIdentity(origin, {
       kind: "ssh",
@@ -21,6 +24,8 @@ export function installSidebarBasesFixture(
   calls: { method: string; params: unknown }[],
 ) {
   if (!new URLSearchParams(location.search).has("bases")) return;
+  const fixtureSet = sidebarExecutionSetFixture(origin, identity, calls, 2, "bases");
+  services.projectExecutionSetService = fixtureSet.service;
   if (new URLSearchParams(location.search).has("missing-base")) {
     const service = services.projectExecutionSetService!;
     const list = service.list.bind(service);
@@ -49,15 +54,19 @@ export function installSidebarBasesFixture(
           name: "协作基线项目",
           primaryFolderPath: origin,
           workspaceIdentity: identity,
-          sourceFolderPaths: [origin, `${origin}/contracts`, "/fixture/backend"],
-          members: [origin, `${origin}/contracts`, "/fixture/backend"].map((path, index) => ({
-            id: `member-${index}`,
-            path,
-            enabled: true,
-            role: "custom",
-            label: "",
-            description: "",
-          })),
+          sourceFolderPaths: branchSetReuse
+            ? [origin, "/fixture/backend"]
+            : [origin, `${origin}/contracts`, "/fixture/backend"],
+          members: branchSetReuse
+            ? undefined
+            : [origin, `${origin}/contracts`, "/fixture/backend"].map((path, index) => ({
+                id: `member-${index}`,
+                path,
+                enabled: true,
+                role: "custom",
+                label: "",
+                description: "",
+              })),
         },
       ],
     },
@@ -76,18 +85,24 @@ export function installSidebarBasesFixture(
   };
   services.gitService.getLocalBranches = async (request) => {
     calls.push({ method: "baseBranches", params: request });
+    const bound = branchSetReuse
+      ? fixtureSet.bindings().find((binding) => binding.repositoryRoot === request.workspacePath)
+      : undefined;
     return {
       headRefType: "branch",
       currentBranchName: "main",
-      branches: ["main", request.workspacePath === origin ? "frontend-base" : "backend-base"].map(
-        (name) => ({
-          name,
-          isCurrent: name === "main",
-          upstreamName: null,
-          commitHash: "a".repeat(40),
-          commitTimestampMs: 1,
-        }),
-      ),
+      branches: [
+        "main",
+        request.workspacePath === origin ? "frontend-base" : "backend-base",
+        ...(bound ? [bound.branch] : []),
+      ].map((name) => ({
+        name,
+        isCurrent: name === "main",
+        checkedOutPath: name === bound?.branch ? bound.checkoutPath : null,
+        upstreamName: null,
+        commitHash: "a".repeat(40),
+        commitTimestampMs: 1,
+      })),
     };
   };
 }
@@ -100,6 +115,8 @@ export function SidebarBasesFixture() {
       data-testid="sidebar-bases-harness"
     >
       <CollaborationBasePicker
+        draftScope={scope}
+        readySets={[]}
         repositories={capability.repositories ?? []}
         baseRefs={draft?.baseRefs}
         branchNames={draft?.branchNames}
@@ -123,12 +140,19 @@ export function SidebarBasesFixture() {
       <Button
         onClick={() => {
           useDraftExecutionStore.getState().reset(scope);
-          useDraftExecutionStore.getState().choose(scope, { executionSetId: "a".repeat(32) });
+          useDraftExecutionStore
+            .getState()
+            .choose(scope, { executionSetId: (identity ? "b" : "a").repeat(32) });
         }}
       >
         使用已有工作集
       </Button>
-      {draft?.executionSetId ? (
+      {branchSetReuse ? (
+        <output data-testid="reuse-selection" className="block break-all text-ui-xs">
+          {JSON.stringify(draft ?? {})}
+        </output>
+      ) : null}
+      {draft?.executionSetId || branchSetReuse ? (
         <DraftWorkspaceExecutionControls
           workspacePath={origin}
           workspaceIdentity={identity}

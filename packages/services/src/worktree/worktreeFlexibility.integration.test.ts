@@ -224,6 +224,16 @@ test("external attachment preserves files and refuses managed removal and duplic
   const binding = await f.service.attachWorkspace(request);
   assert.equal(binding.external, true);
   assert.equal((await f.service.attachWorkspace(request)).id, binding.id);
+  const chatBinding = await f.service.prepare({
+    workspacePath: f.repo,
+    taskId: "external-chat",
+    requestId: "reuse-external",
+    parentBinding: { bindingId: binding.id },
+  });
+  assert.equal(chatBinding.id, binding.id);
+  assert.equal(chatBinding.branch, "external");
+  assert.equal(chatBinding.checkoutPath, path);
+  assert.equal((await f.service.list({ workspacePath: f.repo })).length, 1);
   await assert.rejects(f.service.attachWorkspace({ ...request, requestId: "duplicate" }));
   await assert.rejects(
     f.service.attachWorkspace({ ...request, requestId: "main", checkoutPath: f.repo }),
@@ -249,6 +259,31 @@ test("external attachment preserves files and refuses managed removal and duplic
     /external/i,
   );
   assert.equal(await readFile(join(path, "file.txt"), "utf8"), "external dirty\n");
+});
+
+test("external attachment rejects a stale branch without claiming its checkout", async (t) => {
+  const f = await fixture(t);
+  const checkoutPath = join(f.root, "external-branch");
+  await f.command(f.repo, "worktree", "add", "-b", "selected", checkoutPath);
+  const scope = { workspacePath: f.repo };
+  const request = {
+    ...scope,
+    requestId: "attach-selected",
+    checkoutPath,
+    expectedBranch: "selected",
+  };
+  await f.command(checkoutPath, "switch", "-c", "replacement");
+  await assert.rejects(f.service.attachWorkspace(request), /branch changed/i);
+  assert.deepEqual(await f.service.list(scope), []);
+
+  await f.command(checkoutPath, "switch", "selected");
+  const binding = await f.service.attachWorkspace(request);
+  assert.equal(binding.branch, "selected");
+  assert.equal((await f.service.attachWorkspace(request)).id, binding.id);
+  await assert.rejects(
+    f.service.attachWorkspace({ ...request, expectedBranch: "replacement" }),
+    /request changed/i,
+  );
 });
 
 test("readable checkout names keep archive, restore, discard and execution fences", async (t) => {

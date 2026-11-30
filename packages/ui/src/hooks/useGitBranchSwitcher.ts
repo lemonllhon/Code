@@ -31,8 +31,7 @@ interface UseGitBranchSwitcherOptions {
   currentBranchName: string | null;
   headRefType: GitRepositorySummary["headRefType"];
   onRefreshGit: () => void;
-  onSelectOccupiedBranch?: (branch: GitLocalBranch) => Promise<boolean>;
-  onSourceBranchSelected?: () => void;
+  onSelectDraftBranch?: (branch: GitLocalBranch) => void | Promise<void>;
 }
 
 export function useGitBranchSwitcher({
@@ -42,8 +41,7 @@ export function useGitBranchSwitcher({
   currentBranchName,
   headRefType,
   onRefreshGit,
-  onSelectOccupiedBranch,
-  onSourceBranchSelected,
+  onSelectDraftBranch,
 }: UseGitBranchSwitcherOptions) {
   const { gitService } = useWorkspaceServices(
     workspacePath,
@@ -205,7 +203,6 @@ export function useGitBranchSwitcher({
       setCreateDialogOpen(false);
       setCreateBranchName("");
       resetSwitchAssistState();
-      onSourceBranchSelected?.();
       setBranchesResult((current) =>
         current
           ? {
@@ -230,7 +227,6 @@ export function useGitBranchSwitcher({
       intl,
       notifyMutationFailure,
       onRefreshGit,
-      onSourceBranchSelected,
       prepareSwitchAssistState,
       resetSwitchAssistState,
       workspacePath,
@@ -245,10 +241,11 @@ export function useGitBranchSwitcher({
       setMutationPending(true);
 
       try {
-        const branch = branchesResult?.branches.find((value) => value.name === targetBranchName);
-        if (branch?.checkedOutPath && !branch.isCurrent && onSelectOccupiedBranch) {
-          const handled = await onSelectOccupiedBranch(branch);
-          if (handled || scopeRef.current !== scope) return;
+        // 会话草稿选分支只改变执行意图，不能检出共享目录并改变其它会话的文件。
+        if (onSelectDraftBranch) {
+          const branch = branchesResult?.branches.find((value) => value.name === targetBranchName);
+          if (branch) await onSelectDraftBranch(branch);
+          return;
         }
         const result = await gitService.switchBranch({
           workspacePath,
@@ -275,7 +272,7 @@ export function useGitBranchSwitcher({
       workspaceIdentity,
       scope,
       branchesResult,
-      onSelectOccupiedBranch,
+      onSelectDraftBranch,
     ],
   );
 
@@ -286,7 +283,6 @@ export function useGitBranchSwitcher({
       toast(intl.formatMessage({ id: "git.branchSwitcher.error.invalidBranchName" }));
       return;
     }
-
     mutationScope.current = scope;
     setMutationPending(true);
 

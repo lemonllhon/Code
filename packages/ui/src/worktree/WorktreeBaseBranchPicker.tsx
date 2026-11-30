@@ -1,10 +1,11 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { worktreeBranchNameSchema, type GitLocalBranch } from "@lcode/shared";
 import { ChevronDownIcon, GitBranchIcon, LoaderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import { Switch } from "@/components/ui/switch.js";
 import {
   GitBranchPickerContent,
   focusBranchPickerSearch,
@@ -12,6 +13,7 @@ import {
 import { GitBranchDeletionDialog } from "@/git-branch-switcher/GitBranchDeletionDialog.js";
 import { useWorktreeBaseBranches } from "@/hooks/useWorktreeBaseBranches.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { getErrorMessage } from "@/lib/errorMessage.js";
 
 export function WorktreeBaseBranchPicker({
   workspacePath,
@@ -24,6 +26,10 @@ export function WorktreeBaseBranchPicker({
   supported,
   onChoose,
   onChooseBranchName,
+  onReuse,
+  reuseSelected = false,
+  reuseLabelId = "worktree.flex.reuseCheckout",
+  onStopReuse,
   onRefreshGit,
 }: {
   workspacePath: string;
@@ -36,6 +42,10 @@ export function WorktreeBaseBranchPicker({
   supported: boolean;
   onChoose: (baseRef: string | undefined) => void;
   onChooseBranchName: (branchName: string | undefined) => void;
+  onReuse?: (branch: GitLocalBranch, signal: AbortSignal) => Promise<boolean>;
+  reuseSelected?: boolean;
+  reuseLabelId?: string;
+  onStopReuse?: () => void;
   onRefreshGit: () => void;
 }) {
   const { intl } = useLCodeIntl();
@@ -44,9 +54,41 @@ export function WorktreeBaseBranchPicker({
   const [open, setOpen] = useState(false);
   const [customRef, setCustomRef] = useState("");
   const [customBranch, setCustomBranch] = useState("");
+  const [reusing, setReusing] = useState(false);
+  const [reuseError, setReuseError] = useState<string>();
+  const reuseRequest = useRef<AbortController>(null);
   const [deleting, setDeleting] = useState<{ scope: string; branch: GitLocalBranch } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const branches = useWorktreeBaseBranches(workspacePath, workspaceIdentity, open && !frozen);
+  const branches = useWorktreeBaseBranches(
+    workspacePath,
+    workspaceIdentity,
+    !frozen && (open || Boolean(onReuse && baseRef)),
+  );
+  const existingBranch = onReuse
+    ? branches.result?.branches.find(
+        (branch) => branch.name === baseRef && !branch.isCurrent && branch.checkedOutPath,
+      )
+    : undefined;
+  useEffect(() => () => reuseRequest.current?.abort(), [scope, frozen, baseRef]);
+  const reuseBranch = async () => {
+    if (!onReuse || !existingBranch || frozen || reuseRequest.current) return;
+    const request = new AbortController();
+    reuseRequest.current = request;
+    setReusing(true);
+    setReuseError(undefined);
+    try {
+      if (!(await onReuse(existingBranch, request.signal)) && !request.signal.aborted) {
+        setReuseError(intl.formatMessage({ id: "worktree.flex.reuseUnavailable" }));
+      }
+    } catch (error) {
+      if (!request.signal.aborted) setReuseError(getErrorMessage(error));
+    } finally {
+      if (reuseRequest.current === request) {
+        reuseRequest.current = null;
+        setReusing(false);
+      }
+    }
+  };
   const name = customBranch.trim();
   const branchError = name
     ? !worktreeBranchNameSchema.safeParse(name).success
@@ -65,11 +107,38 @@ export function WorktreeBaseBranchPicker({
     void branches.refresh();
     onRefreshGit();
   };
+  const reuseControl =
+    existingBranch || reuseSelected ? (
+      <label
+        className="inline-flex min-h-7 min-w-0 items-center gap-2 text-ui-sm"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <Switch
+          size="sm"
+          checked={reuseSelected}
+          disabled={frozen || reusing}
+          aria-busy={reusing}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+          }}
+          onCheckedChange={(checked) => {
+            if (checked) void reuseBranch();
+            else {
+              setReuseError(undefined);
+              onStopReuse?.();
+            }
+          }}
+        />
+        <span className="min-w-0">{intl.formatMessage({ id: reuseLabelId })}</span>
+      </label>
+    ) : null;
   return (
     <>
       <Popover
         open={open && !frozen}
         onOpenChange={(value) => {
+          if (!value) reuseRequest.current?.abort();
+          setReuseError(undefined);
           setCustomRef(baseRef ?? "");
           setCustomBranch(branchName ?? "");
           setOpen(value);
@@ -85,7 +154,7 @@ export function WorktreeBaseBranchPicker({
           >
             <GitBranchIcon className="size-4 shrink-0 text-foreground-subtle" />
             <span className="min-w-0 truncate">
-              {intl.formatMessage({ id: "worktree.base" })}:{" "}
+              {reuseSelected ? null : <>{intl.formatMessage({ id: "worktree.base" })}: </>}
               {baseRef ?? currentBranchName ?? "HEAD"}
               {branchName ? ` → ${branchName}` : ""}
             </span>
@@ -111,105 +180,126 @@ export function WorktreeBaseBranchPicker({
             branches={branches.result?.branches ?? []}
             currentBranchName={branches.result?.currentBranchName ?? currentBranchName}
             selectedBranchName={baseRef ?? "HEAD"}
+            selectedBranchControl={reuseControl}
             currentBranchDirtyLabel={null}
             headOption
             loading={branches.loading}
             error={branches.error}
             onRetry={() => void branches.refresh()}
             disabled={frozen}
-            description={intl.formatMessage({ id: "worktree.baseDescription" })}
+            description={
+              onReuse ? undefined : intl.formatMessage({ id: "worktree.baseDescription" })
+            }
             onSelect={(name) => {
+              setReuseError(undefined);
+              if (name === baseRef && reuseControl) return;
               onChoose(name === "HEAD" ? undefined : name);
-              setOpen(false);
+              if (
+                !onReuse ||
+                !branches.result?.branches.some(
+                  (branch) => branch.name === name && !branch.isCurrent && branch.checkedOutPath,
+                )
+              )
+                setOpen(false);
             }}
             onDelete={(branch) => {
               setDeleting({ scope, branch });
               setOpen(false);
             }}
           />
-          <div className="min-w-0 space-y-2 border-t border-border p-2">
-            <p className="break-words text-ui-sm text-foreground-subtle">
-              {intl.formatMessage({ id: "worktree.flex.branchFrom" }, { base: baseRef ?? "HEAD" })}
+          {reuseError ? (
+            <p role="alert" className="break-words px-2 py-1 text-ui-sm text-destructive">
+              {reuseError}
             </p>
-            <div className="space-y-1 text-ui-sm">
-              <label htmlFor={branchInputId}>
-                {intl.formatMessage({ id: "worktree.flex.branch" })}
-              </label>
-              <div className="flex min-w-0 items-center gap-2">
-                <Input
-                  data-testid="worktree-new-branch"
-                  id={branchInputId}
-                  aria-describedby={branchError ? `${branchInputId}-error` : undefined}
-                  aria-label={intl.formatMessage({ id: "worktree.flex.branch" })}
-                  placeholder={intl.formatMessage({ id: "worktree.flex.branchAuto" })}
-                  value={customBranch}
-                  aria-invalid={Boolean(branchError)}
-                  onChange={(event) => setCustomBranch(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      chooseBranch();
-                    }
-                  }}
-                />
-                <Button
-                  size="sm"
-                  type="button"
-                  disabled={Boolean(branchError) || (!name && !branchName)}
-                  onClick={chooseBranch}
-                >
-                  {intl.formatMessage({ id: "common.confirm" })}
-                </Button>
-              </div>
-            </div>
-            {branchError ? (
-              <p
-                id={`${branchInputId}-error`}
-                role="alert"
-                data-testid="worktree-new-branch-error"
-                className="text-ui-sm text-destructive"
-              >
-                {intl.formatMessage({ id: branchError })}
+          ) : null}
+          {!reuseSelected && (
+            <div className="min-w-0 space-y-2 border-t border-border p-2">
+              <p className="break-words text-ui-sm text-foreground-subtle">
+                {intl.formatMessage(
+                  { id: "worktree.flex.branchFrom" },
+                  { base: baseRef ?? "HEAD" },
+                )}
               </p>
-            ) : null}
-            <Disclosure
-              label={intl.formatMessage({ id: "worktree.flex.otherBase" })}
-              triggerProps={{ "data-testid": "worktree-custom-base" }}
-              keepMounted
-            >
-              <div className="mt-2 flex min-w-0 items-center gap-2">
-                <Input
-                  data-testid="worktree-base-ref"
-                  aria-label={intl.formatMessage({ id: "worktree.flex.base" })}
-                  placeholder={intl.formatMessage({ id: "worktree.flex.base" })}
-                  value={customRef}
-                  onChange={(event) => setCustomRef(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (customRef.trim()) {
-                        onChoose(customRef.trim());
-                        setOpen(false);
+              <div className="space-y-1 text-ui-sm">
+                <label htmlFor={branchInputId}>
+                  {intl.formatMessage({ id: "worktree.flex.branch" })}
+                </label>
+                <div className="flex min-w-0 items-center gap-2">
+                  <Input
+                    data-testid="worktree-new-branch"
+                    id={branchInputId}
+                    aria-describedby={branchError ? `${branchInputId}-error` : undefined}
+                    aria-label={intl.formatMessage({ id: "worktree.flex.branch" })}
+                    placeholder={intl.formatMessage({ id: "worktree.flex.branchAuto" })}
+                    value={customBranch}
+                    aria-invalid={Boolean(branchError)}
+                    onChange={(event) => setCustomBranch(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        chooseBranch();
                       }
-                    }
-                  }}
-                />
-                <Button
-                  size="sm"
-                  type="button"
-                  disabled={!customRef.trim()}
-                  onClick={() => {
-                    onChoose(customRef.trim());
-                    setOpen(false);
-                  }}
-                >
-                  {intl.formatMessage({ id: "common.confirm" })}
-                </Button>
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    type="button"
+                    disabled={Boolean(branchError) || (!name && !branchName)}
+                    onClick={chooseBranch}
+                  >
+                    {intl.formatMessage({ id: "common.confirm" })}
+                  </Button>
+                </div>
               </div>
-            </Disclosure>
-          </div>
+              {branchError ? (
+                <p
+                  id={`${branchInputId}-error`}
+                  role="alert"
+                  data-testid="worktree-new-branch-error"
+                  className="text-ui-sm text-destructive"
+                >
+                  {intl.formatMessage({ id: branchError })}
+                </p>
+              ) : null}
+              <Disclosure
+                label={intl.formatMessage({ id: "worktree.flex.otherBase" })}
+                triggerProps={{ "data-testid": "worktree-custom-base" }}
+                keepMounted
+              >
+                <div className="mt-2 flex min-w-0 items-center gap-2">
+                  <Input
+                    data-testid="worktree-base-ref"
+                    aria-label={intl.formatMessage({ id: "worktree.flex.base" })}
+                    placeholder={intl.formatMessage({ id: "worktree.flex.base" })}
+                    value={customRef}
+                    onChange={(event) => setCustomRef(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (customRef.trim()) {
+                          onChoose(customRef.trim());
+                          setOpen(false);
+                        }
+                      }
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    type="button"
+                    disabled={!customRef.trim()}
+                    onClick={() => {
+                      onChoose(customRef.trim());
+                      setOpen(false);
+                    }}
+                  >
+                    {intl.formatMessage({ id: "common.confirm" })}
+                  </Button>
+                </div>
+              </Disclosure>
+            </div>
+          )}
         </PopoverContent>
       </Popover>
       <GitBranchDeletionDialog

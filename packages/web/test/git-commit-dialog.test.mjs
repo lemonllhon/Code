@@ -209,6 +209,11 @@ async function runReviewGroup(t, group) {
       const trigger = page.getByTestId("git-action-trigger");
       const title = page.getByTestId("git-commit-workflow-title");
       const summary = page.getByTestId("git-review-context-content");
+      const checkout = dialog.getByTestId("git-commit-execution-summary");
+      const assertReadOnlyBranch = async () => {
+        await checkout.getByText("fixture", { exact: true }).waitFor();
+        assert.equal(await checkout.getByTestId("git-branch-switcher-trigger").count(), 0);
+      };
       const inspectContext = async () => {
         await page.getByTestId("git-review-context").click();
         await summary.waitFor();
@@ -216,6 +221,7 @@ async function runReviewGroup(t, group) {
       const dismissContext = () => page.keyboard.press("Escape");
       await trigger.click();
       assert.equal(await title.innerText(), english ? "Commit review" : "提交审核");
+      await assertReadOnlyBranch();
       await inspectContext();
       assert.match(
         await summary.innerText(),
@@ -237,6 +243,7 @@ async function runReviewGroup(t, group) {
         .waitFor();
       await trigger.click();
       assert.equal(await title.innerText(), english ? "Commit and merge review" : "提交与合并审核");
+      await assertReadOnlyBranch();
       await inspectContext();
       assert.match(await summary.innerText(), /\/fixture\/worktrees\/a/);
       await dismissContext();

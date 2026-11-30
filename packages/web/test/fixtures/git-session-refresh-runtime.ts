@@ -44,6 +44,7 @@ export function sidePanePlanAttachment(sessionId: string, parentSessions: string
 export const metrics = {
   sessionReads: 0,
   gitReads: 0,
+  graphWorkspacePath: null as string | null,
   watchStarts: 0,
   watchEnds: 0,
   heldReads: 0,
@@ -251,6 +252,10 @@ export const services = {
       };
     },
     getBranches: async () => [],
+    async getCommitGraph({ workspacePath }: { workspacePath: string }) {
+      metrics.graphWorkspacePath = workspacePath;
+      return { commits: [], hasMore: false };
+    },
   },
   lcodeAgentService: {
     helloConversationV4: async () => ({

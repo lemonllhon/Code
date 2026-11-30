@@ -152,19 +152,14 @@ export function GitCommitReviewPane(props: GitCommitReviewPaneProps) {
             }}
           >
             <div className="shrink-0 border-b border-border">
-              {/* 合并结果属于原项目目标目录；来源分支切换器只在来源提交视图展示，避免发布对象混淆。 */}
+              {/* 合并结果属于原项目目标目录。来源 checkout 的摘要仅在来源提交视图展示。 */}
               {!showMerge ? (
                 <GitCommitExecutionSummary
                   workspacePath={props.workspacePath}
-                  workspaceIdentity={props.workspaceIdentity}
-                  workspaceRemoteSessionId={props.workspaceRemoteSessionId}
                   executionMode={executionMode}
                   summary={state.summary}
-                  locked={locked}
-                  fileCount={allFiles.length}
                   added={displayAdded}
                   removed={displayRemoved}
-                  onRefreshGit={props.onRefreshGit}
                 />
               ) : null}
               {props.mergeOperationId ? (

@@ -55,7 +55,6 @@ export interface GitCommitReviewPaneProps {
   onReviewAcknowledge: (value: boolean) => void;
   onBrowse: (position: number) => void;
   onManualFallback: () => void;
-  onRefreshGit: () => void;
   onOpenChange: (open: boolean) => void;
   onMessageChange: (message: string) => void;
   onIncludeUnstagedChange: (value: boolean) => void;

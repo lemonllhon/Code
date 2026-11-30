@@ -47,10 +47,19 @@ test("干净仓库 mini 胶囊仍有可展开的发布入口", () => {
   assert.equal(source.includes("canRenderGit={canRenderGit}"), true);
 });
 
-test("分支切换沿用当前执行目标的 Host 身份", () => {
-  const picker = source.match(/<GitBranchSwitcher\b[\s\S]*?\/>/u)?.[0] ?? "";
-  assert.match(picker, /workspaceIdentity=\{workspaceIdentity\}/u);
-  assert.match(picker, /workspaceRemoteSessionId=\{workspaceRemoteSessionId\}/u);
+test("Git 图谱沿用当前执行目标的 Host 身份", async () => {
+  const checkout = await readFile(
+    new URL("./ConversationGitCheckout.tsx", import.meta.url),
+    "utf8",
+  );
+  const row = source.match(/<ConversationGitCheckout\b[\s\S]*?\/>/u)?.[0] ?? "";
+  const graph = checkout.match(/<GitGraphDialog\b[\s\S]*?\/>/u)?.[0] ?? "";
+  for (const component of [row, graph]) {
+    assert.match(component, /workspacePath=\{workspacePath\}/u);
+    assert.match(component, /workspaceIdentity=\{workspaceIdentity\}/u);
+    assert.match(component, /workspaceRemoteSessionId=\{workspaceRemoteSessionId\}/u);
+  }
+  assert.doesNotMatch(source + checkout, /<GitBranchSwitcher\b/u);
 });
 
 test("workflow 次级摘要复用父投影与已有详情、停止入口", async () => {

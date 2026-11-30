@@ -64,6 +64,7 @@ export const worktreeAttachRequestSchema = z
     workspaceIdentity: text.optional(),
     requestId: text,
     checkoutPath: text,
+    expectedBranch: text.optional(),
     displayName: z.string().trim().min(1).max(120).optional(),
   })
   .strict();

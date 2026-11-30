@@ -1,13 +1,18 @@
 import { Layers } from "lucide-react";
 import { useState } from "react";
+import { isSameLocalProjectPath, type ExecutionSetSnapshot } from "@lcode/shared";
+import { useDraftExecutionSetBranchReuse } from "@/hooks/useDraftExecutionSetBranchReuse.js";
 import type { CollaborationRepositorySource } from "@/hooks/useWorktreeCapabilities.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker.js";
 
 /** 只编辑未提交的选择；同库成员共用基线，提交后由 Host 固定实际 commit。 */
 export function CollaborationBasePicker({
+  draftScope,
+  readySets,
   repositories,
   baseRefs,
   branchNames,
@@ -18,6 +23,8 @@ export function CollaborationBasePicker({
   onChooseBranchNames,
   onRefreshGit,
 }: {
+  draftScope: string;
+  readySets: readonly ExecutionSetSnapshot[];
   repositories: CollaborationRepositorySource[];
   baseRefs?: Record<string, string>;
   branchNames?: Record<string, string>;
@@ -30,6 +37,14 @@ export function CollaborationBasePicker({
 }) {
   const text = useSidebarText();
   const [open, setOpen] = useState(false);
+  const activeReuse = useDraftExecutionStore(
+    (state) => state.drafts[draftScope]?.reuseExecutionSetBase,
+  );
+  const reuseSet = useDraftExecutionSetBranchReuse(draftScope, readySets);
+  const stopReuse = () => {
+    if (activeReuse)
+      useDraftExecutionStore.getState().choose(draftScope, { executionSetId: undefined });
+  };
   return (
     <Popover open={open && !frozen} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -79,7 +94,20 @@ export function CollaborationBasePicker({
                 frozen={frozen}
                 supported={supported}
                 onRefreshGit={onRefreshGit}
+                reuseLabelId="worktree.flex.reuseExecutionSet"
+                reuseSelected={Boolean(
+                  activeReuse &&
+                  isSameLocalProjectPath(activeReuse.workspacePath, repository.workspacePath) &&
+                  activeReuse.branchName === baseRefs?.[repository.memberIds[0]!],
+                )}
+                onReuse={
+                  readySets.length > 0
+                    ? (branch, signal) => reuseSet(repository, branch, signal)
+                    : undefined
+                }
+                onStopReuse={stopReuse}
                 onChooseBranchName={(name) => {
+                  stopReuse();
                   const next = { ...branchNames };
                   for (const memberId of repository.memberIds) {
                     if (name) next[memberId] = name;
@@ -88,6 +116,7 @@ export function CollaborationBasePicker({
                   onChooseBranchNames(Object.keys(next).length ? next : undefined);
                 }}
                 onChoose={(ref) => {
+                  stopReuse();
                   // 中文依据：同一仓库只建一棵树，不能为 frontend/contracts 提交互相矛盾的基线。
                   const next = { ...baseRefs };
                   for (const memberId of repository.memberIds) {

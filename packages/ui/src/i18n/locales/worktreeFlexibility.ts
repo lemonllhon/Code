@@ -7,6 +7,15 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.flex.kind": "创建方式",
   "worktree.flex.name": "显示名称（可选）",
   "worktree.flex.base": "起点：分支、标签或提交",
+  "worktree.flex.draftCreateBranch": "新建工作树分支…",
+  "worktree.flex.draftCreateBranchDescription":
+    "首次发送时，从当前检出位置在独立工作树中创建新分支。",
+  "worktree.flex.draftUseBranchName": "使用分支名",
+  "worktree.flex.reuseExecutionSet": "沿用现有工作集",
+  "worktree.flex.reuseExecutionSetAmbiguous": "多个工作集在用该目录，请在执行位置菜单选择工作集。",
+  "worktree.flex.reuseCheckout": "沿用现有工作树",
+  "worktree.flex.createFromBranch": "基于分支新建工作树",
+  "worktree.flex.reuseUnavailable": "此工作树已不可用，请重新选择。",
   "worktree.flex.branch": "新分支名称",
   "worktree.flex.branchAuto": "留空自动命名",
   "worktree.flex.branchFrom": "从 {base} 创建；首次发送时生效",
@@ -73,6 +82,17 @@ export const worktreeFlexibilityEnUS: Record<string, string> = {
   "worktree.flex.kind": "Creation method",
   "worktree.flex.name": "Display name (optional)",
   "worktree.flex.base": "Base: branch, tag or commit",
+  "worktree.flex.draftCreateBranch": "New worktree branch…",
+  "worktree.flex.draftCreateBranchDescription":
+    "On first send, create a branch from the current checkout in a separate worktree.",
+  "worktree.flex.draftUseBranchName": "Use branch name",
+  "worktree.flex.reuseExecutionSet": "Reuse existing workset",
+  "worktree.flex.reuseExecutionSetAmbiguous":
+    "Multiple worksets use this directory. Choose a workset from the execution location menu.",
+  "worktree.flex.reuseCheckout": "Reuse existing worktree",
+  "worktree.flex.createFromBranch": "Create worktree from branch",
+  "worktree.flex.reuseUnavailable":
+    "This worktree is unavailable. Choose it again after refreshing.",
   "worktree.flex.branch": "New branch name",
   "worktree.flex.branchAuto": "Blank uses an automatic name",
   "worktree.flex.branchFrom": "Create from {base} on first send",

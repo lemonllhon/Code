@@ -55,7 +55,14 @@ export function createWorktreeCreationFixture(
   return {
     getCreationOptions: async () => ({
       refs: [{ ref: "refs/tags/v1", label: "v1", kind: "tag" }],
-      externalWorktrees: [{ path: "/fixture/external", branch: "external" }],
+      externalWorktrees: [
+        {
+          path: new URLSearchParams(location.search).has("reuseExternal")
+            ? "/fixture/other-worktree"
+            : "/fixture/external",
+          branch: "external",
+        },
+      ],
       defaultRoot: "/fixture/trees",
     }),
     createWorkspace: async (params: import("@lcode/shared").WorktreeCreateRequest) => {
@@ -76,6 +83,7 @@ export function createWorktreeCreationFixture(
       calls.push({ method: "attachWorkspace", params });
       return {
         ...binding,
+        ...(params.expectedBranch ? { id: "external-binding", branch: params.expectedBranch } : {}),
         taskId: undefined,
         ownerRef: { kind: "worktree", worktreeId: params.requestId },
         status: "ready",

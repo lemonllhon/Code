@@ -622,6 +622,8 @@ nul
 !/packages/web/test/fixtures/execution-set-preparation.html
 !/packages/web/test/fixtures/execution-set-preparation.tsx
 !/packages/web/test/worktree-existing-chat.test.mjs
+!/packages/web/test/session-checkout-branch-isolation.test.mjs
+!/packages/web/test/workset-branch-reuse.test.mjs
 !/packages/web/test/worktree-draft-settings.test.mjs
 !/packages/web/test/worktree-recovery.test.mjs
 !/packages/web/test/fixtures/worktree-recovery.html

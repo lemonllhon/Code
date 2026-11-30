@@ -1,4 +1,5 @@
 import type { AgentRuntimeDeps } from "@lcode/core";
+import type { SessionId } from "@lcode/contracts";
 import {
   checkoutAcquireWriterResultSchema,
   checkoutReleaseWriterResultSchema,
@@ -8,10 +9,12 @@ import {
   type WorktreePreparationRepairScope,
 } from "@lcode/shared";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
+import { checkSourceCheckout } from "./source-checkout-branch.js";
 import { setTimeout as delay } from "node:timers/promises";
 
 export function createProtocolCheckoutExecutionPort(
-  context: Pick<LCodeProtocolAgentServerContext, "requestClient">,
+  context: Pick<LCodeProtocolAgentServerContext, "requestClient"> &
+    Partial<Pick<LCodeProtocolAgentServerContext, "deps">>,
   workspace: LCodeWorkspaceRef,
   repair?: WorktreeRepairScope | WorktreePreparationRepairScope,
 ): NonNullable<AgentRuntimeDeps["checkoutExecutionPort"]> {
@@ -87,9 +90,20 @@ export function createProtocolCheckoutExecutionPort(
           throw new Error("Checkout owner did not release the execution permit");
         released = true;
       };
-      if (signal.aborted) {
-        await release();
+      try {
         signal.throwIfAborted();
+        if (!workspace.executionBindingId && !workspace.executionSetRef && !repair) {
+          await checkSourceCheckout(
+            context.deps?.sessionStore,
+            sessionId as SessionId,
+            workspace.workspacePath,
+            signal,
+          );
+        }
+        signal.throwIfAborted();
+      } catch (error) {
+        await release();
+        throw error;
       }
       return { release };
     },

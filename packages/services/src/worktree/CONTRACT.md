@@ -13,6 +13,10 @@ preview/confirmation follow specs/worktree-flexibility.md. Settings writes never
 new creation applies project-scoped retention. Protection and preview freshness are rechecked
 under the same retention lock before snapshot/archive.
 
+Branch-based external attachment sends an optional expectedBranch. The owner checks it under
+the checkout writer before recording a binding. Replay checks the branch against the persisted
+binding and verifies that checkout is still ready.
+
 Host-only repository inspection can require a member directory to exist as a tree at a frozen
 commit. Source filesystem presence alone is insufficient; this check performs no checkout or
 file creation and identifies the unavailable member before execution-set allocation.

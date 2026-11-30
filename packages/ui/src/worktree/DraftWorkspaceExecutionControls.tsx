@@ -1,6 +1,5 @@
 import { useContext, useState } from "react";
 import type { GitRepositorySummary } from "@lcode/shared";
-import { Settings2Icon } from "lucide-react";
 import { GitBranchSwitcher } from "@/GitBranchSwitcher.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import {
@@ -8,6 +7,7 @@ import {
   useDraftExecutionResolution,
 } from "@/hooks/useDraftExecutionResolution.js";
 import { useProjectWorktrees } from "@/hooks/useProjectWorktrees.js";
+import { useDraftBranchLocation } from "@/hooks/useDraftBranchLocation.js";
 import { useDraftWorktreeSelection } from "@/hooks/useDraftWorktreeSelection.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -22,8 +22,7 @@ import {
   SelectGroup,
   SelectLabel,
 } from "@/components/ui/select.js";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
-import { ProjectExecutionPolicySettings } from "./ExecutionPolicySettings.js";
+import { DraftExecutionSettingsPopover } from "./DraftExecutionSettingsPopover.js";
 import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker.js";
 import { CollaborationBasePicker } from "./CollaborationBasePicker.js";
 import { DraftExecutionSetPicker } from "./DraftExecutionSetPicker.js";
@@ -84,23 +83,16 @@ function DraftExecutionControls({
     existing.bindings.find((binding) => binding.id === selection?.existingBinding?.bindingId)
       ?.branch ?? selection?.worktreeLabel;
   const reuse = useDraftWorktreeSelection(workspacePath, workspaceIdentity, scope);
+  const draftBranch = useDraftBranchLocation(
+    resolution,
+    workspaceIdentity?.trim() || workspacePath,
+    gitSummary?.branchName,
+    reuse.selectOccupiedBranch,
+  );
   const reusable = existing.bindings.filter(reuse.selectable);
   const { loading, update } = useSettings();
   const [savingMode, setSavingMode] = useState(false);
   const [modeError, setModeError] = useState<{ scope: string; message: string } | null>(null);
-  const applyChoice = (mode: "local" | "worktree", executionSetId?: string) => {
-    choose(scope, {
-      mode,
-      executionSetId,
-      newWorktree: false,
-      existingBinding: undefined,
-      worktreeLabel: undefined,
-      baseRef: undefined,
-      baseRefs: undefined,
-      branchName: undefined,
-      branchNames: undefined,
-    });
-  };
   const saveMode = async (mode: "local" | "worktree" | "executionSet") => {
     if (savingMode || selection?.frozen || selection?.requestId) return;
     if (mode === "executionSet") {
@@ -111,7 +103,7 @@ function DraftExecutionControls({
     setModeError(null);
     // 新配置下的手动改选只覆盖此草稿。尚未启用新规则的旧项目沿用原保存行为。
     if (resolution.hasConfiguredPreference) {
-      applyChoice(mode);
+      draftBranch.applyChoice(mode);
       return;
     }
     setSavingMode(true);
@@ -121,7 +113,7 @@ function DraftExecutionControls({
           [workspaceIdentity?.trim() || workspacePath]: { executionMode: mode },
         },
       });
-      applyChoice(mode);
+      draftBranch.applyChoice(mode);
     } catch (reason) {
       setModeError({ scope, message: getErrorMessage(reason) });
     } finally {
@@ -131,13 +123,14 @@ function DraftExecutionControls({
   const selectSet = (executionSetId: string) => {
     if (savingMode || !sets.ready.some((snapshot) => snapshot.id === executionSetId)) return;
     setModeError(null);
-    applyChoice("worktree", executionSetId);
+    draftBranch.applyChoice("worktree", executionSetId);
   };
   const pending = Boolean(selection?.requestId);
   // 中文依据：侧栏预选工作集只是草稿默认值，首次发送冻结后才禁止切换执行位置。
   const frozen = pending || selection?.frozen;
   // 复用工作树仍属于用户选择的“源目录 + 分支”；existingBinding 继续决定首次发送的真实执行目录。
   const worktree = !selection?.existingBinding && resolution.mode === "worktree";
+  const reuseBase = selection?.reuseBaseBranch;
   const displayMode = selection?.existingBinding ? "local" : resolution.mode;
   const modeLabel =
     resolution.status === "ready" || frozen
@@ -169,7 +162,7 @@ function DraftExecutionControls({
     >
       <div
         // 源目录的分支入口空间不足时可换行；检查提示和工作集名称留在同行。
-        className={`flex min-w-0 flex-1 items-center gap-2 ${displayMode === "local" && !checkingLocation ? "flex-wrap gap-y-1" : ""}`}
+        className={`flex min-w-0 flex-1 items-center gap-2 ${!checkingLocation ? "flex-wrap gap-y-1" : ""}`}
         data-testid="draft-execution-location"
       >
         {showMode && (
@@ -252,7 +245,9 @@ function DraftExecutionControls({
             </SelectContent>
           </Select>
         )}
-        {executionSetId && (sets.ready.length > 0 || frozen) ? (
+        {executionSetId &&
+        !selection?.reuseExecutionSetBase &&
+        (sets.ready.length > 0 || frozen) ? (
           <DraftExecutionSetPicker
             id={executionSetId}
             snapshots={sets.snapshots}
@@ -269,8 +264,10 @@ function DraftExecutionControls({
           >
             <span className="truncate">{checkingLabel}</span>
           </span>
-        ) : worktree && capability.collaboration ? (
+        ) : (worktree || selection?.reuseExecutionSetBase) && capability.collaboration ? (
           <CollaborationBasePicker
+            draftScope={scope}
+            readySets={sets.ready}
             repositories={capability.repositories ?? []}
             baseRefs={selection?.baseRefs}
             branchNames={selection?.branchNames}
@@ -281,19 +278,25 @@ function DraftExecutionControls({
             onChooseBranchNames={(branchNames) => choose(scope, { branchNames })}
             onRefreshGit={onRefreshGit}
           />
-        ) : worktree && supportedRepository ? (
+        ) : (worktree || reuseBase) && supportedRepository ? (
           <WorktreeBaseBranchPicker
             key={scope}
             workspacePath={workspacePath}
             workspaceIdentity={workspaceIdentity}
             workspaceRemoteSessionId={workspaceRemoteSessionId}
-            baseRef={selection?.baseRef}
+            baseRef={reuseBase ?? selection?.baseRef}
             branchName={selection?.branchName}
             currentBranchName={gitSummary?.branchName ?? null}
             frozen={Boolean(frozen)}
             supported={supportedRepository}
-            onChoose={(baseRef) => choose(scope, { baseRef })}
+            onChoose={(baseRef) => {
+              if (reuseBase) draftBranch.chooseIsolatedBranch(baseRef);
+              else choose(scope, { baseRef });
+            }}
             onChooseBranchName={(branchName) => choose(scope, { branchName })}
+            onReuse={reuse.selectExistingBranch}
+            reuseSelected={Boolean(reuseBase)}
+            onStopReuse={() => draftBranch.chooseIsolatedBranch(reuseBase)}
             onRefreshGit={onRefreshGit}
           />
         ) : displayMode === "local" && resolution.repository && gitSummary ? (
@@ -304,17 +307,28 @@ function DraftExecutionControls({
             gitSummary={gitSummary}
             dirtyFileCount={dirtyFileCount}
             onRefreshGit={onRefreshGit}
-            onSelectOccupiedBranch={reuse.selectOccupiedBranch}
             selectedBranchName={selection?.existingBinding ? selectedBranch : undefined}
-            onSourceBranchSelected={
-              selection?.existingBinding ? () => void saveMode("local") : undefined
-            }
+            draftSelection={draftBranch}
             disabled={Boolean(frozen) || savingMode}
             className="min-w-14 px-0 pt-0"
             triggerClassName="min-w-0 max-w-full"
             popoverClassName="w-80 max-w-[calc(100vw-2rem)]"
             branchListClassName="max-h-64"
           />
+        ) : null}
+        {selection?.existingBinding || executionSetId || worktree ? (
+          <span
+            data-testid="draft-checkout-intent"
+            className="pointer-events-none min-w-0 text-ui-sm text-foreground-subtle"
+          >
+            {intl.formatMessage({
+              id: executionSetId
+                ? "worktree.flex.reuseExecutionSet"
+                : selection?.existingBinding
+                  ? "worktree.flex.reuseCheckout"
+                  : "worktree.flex.createFromBranch",
+            })}
+          </span>
         ) : null}
       </div>
       {gitSummary === null && resolution.status === "error" && (
@@ -371,34 +385,12 @@ function DraftExecutionControls({
       ) : null}
       {/* 设置按钮必须排在提示之后；复用已有绑定时不显示修改未来策略的入口。 */}
       {showMode && !selection?.existingBinding && !executionSetId && !checkingWorkset ? (
-        <Popover key={scope}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="ml-auto shrink-0"
-              aria-label={intl.formatMessage({ id: "worktree.projectSettings" })}
-              data-testid="project-execution-settings"
-            >
-              <Settings2Icon className="size-4" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            data-testid="draft-execution-settings-popover"
-            side="top"
-            align="center"
-            sideOffset={8}
-            collisionPadding={12}
-            className="w-96 max-w-[calc(100vw-1.5rem)] max-h-(--radix-popover-content-available-height) overflow-y-auto"
-          >
-            <ProjectExecutionPolicySettings
-              workspacePath={workspacePath}
-              workspaceIdentity={workspaceIdentity}
-              compact
-              showEnvironmentPolicy={worktree && !capability.collaboration}
-            />
-          </PopoverContent>
-        </Popover>
+        <DraftExecutionSettingsPopover
+          key={scope}
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          showEnvironmentPolicy={worktree && !capability.collaboration}
+        />
       ) : null}
       {modeError?.scope === scope ? (
         <span role="alert" className="basis-full break-words text-ui-sm text-destructive">

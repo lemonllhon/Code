@@ -929,21 +929,6 @@ function GitActionMenuController({
     draftUI.read,
   ]);
 
-  const refreshCommitDialogAfterBranchChange = useCallback(() => {
-    invalidateReview();
-    setPublishOptions(createPublishOptions());
-    setPublishCatalog({
-      remotes: [],
-      tags: [],
-      unsupportedTags: [],
-      loaded: false,
-      loading: false,
-      error: null,
-    });
-    onRefreshGit();
-    void loadCommitDialogState();
-  }, [invalidateReview, onRefreshGit, loadCommitDialogState]);
-
   const currentCommitRequest = useCallback((): GitCommitRequest | null => {
     if (
       !commitDialogState ||
@@ -1602,7 +1587,6 @@ function GitActionMenuController({
             invalidateReview();
             setCommitIncludeUnstaged(value);
           }}
-          onRefreshGit={refreshCommitDialogAfterBranchChange}
           onGenerateMessage={() => {
             const attemptId = lifecycle.current?.id;
             if (commitDialogState && attemptId !== undefined)

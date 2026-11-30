@@ -103,7 +103,8 @@ export function createIndependentWorktrees(
           if (
             !existing.external ||
             existing.checkoutPath !== path ||
-            existing.originalWorkspacePath !== params.workspacePath
+            existing.originalWorkspacePath !== params.workspacePath ||
+            (params.expectedBranch !== undefined && existing.branch !== params.expectedBranch)
           )
             throw new Error("Attachment request changed");
           await createBindingReadiness(context)(existing);
@@ -130,6 +131,9 @@ export function createIndependentWorktrees(
             throw new Error(
               "Only a registered linked worktree in the same repository can be attached",
             );
+          // 分支列表读取后目录可能已换分支。持有 checkout writer 时重验，避免登记用户未选中的树。
+          if (params.expectedBranch !== undefined && target.branch !== params.expectedBranch)
+            throw new Error("Selected worktree branch changed; refresh and choose again");
           if (await git.command(path, ["rev-parse", "--show-superproject-working-tree"]))
             throw new Error("Submodule worktrees are not supported");
           if (

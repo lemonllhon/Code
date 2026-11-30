@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   SESSION_ENTRY_MODEL_SELECTION,
+  SESSION_ENTRY_SOURCE_CHECKOUT,
   type SessionEntryInfo,
   type SessionEntryType,
   type SessionId,
@@ -36,6 +37,7 @@ export function saveSessionEntry(db: DatabaseSync, input: SessionEntryInfo): voi
           then json_set(session_entry.data, '$.modelSelection', json_extract(excluded.data, '$.modelSelection'))
           else excluded.data
         end
+      where excluded.type <> ?
       `,
   ).run(
     input.id,
@@ -45,6 +47,7 @@ export function saveSessionEntry(db: DatabaseSync, input: SessionEntryInfo): voi
     input.time.updated,
     encoded,
     Number(isModelSelection),
+    SESSION_ENTRY_SOURCE_CHECKOUT,
   );
   if (input.touchSession !== false) {
     touchSession(db, input.sessionID, input.time.updated);

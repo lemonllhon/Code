@@ -2,64 +2,44 @@ import type { GitRepositorySummary, SessionExecutionMode } from "@lcode/shared";
 import { GitBranchIcon, InfoIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
-import { GitBranchSwitcher } from "@/GitBranchSwitcher.js";
+import { resolveGitBranchTriggerLabel } from "@/git-branch-switcher/display.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function GitCommitExecutionSummary({
   workspacePath,
-  workspaceIdentity,
-  workspaceRemoteSessionId,
   executionMode,
   summary,
-  locked,
-  fileCount,
   added,
   removed,
-  onRefreshGit,
 }: {
   workspacePath: string;
-  workspaceIdentity?: string;
-  workspaceRemoteSessionId?: string;
   executionMode: SessionExecutionMode;
   summary: GitRepositorySummary;
-  locked: boolean;
-  fileCount: number;
   added: number;
   removed: number;
-  onRefreshGit: () => void;
 }) {
   const { intl, locale } = useLCodeIntl();
   const text = (field: string) =>
     intl.formatMessage({ id: `git.commitWorkflow.${executionMode}.${field}` });
   const number = new Intl.NumberFormat(locale);
+  const branchLabel = resolveGitBranchTriggerLabel({
+    headRefType: summary.headRefType,
+    currentBranchName: summary.branchName,
+    detachedLabel: intl.formatMessage({ id: "git.head.detached" }),
+    fallbackLabel: intl.formatMessage({ id: "git.branchSwitcher.label" }),
+  });
   return (
     <div
       className="flex h-10 min-w-0 shrink-0 items-center gap-2 px-3 text-ui-sm"
       data-testid="git-commit-execution-summary"
     >
-      {locked ? (
-        <span className="flex min-w-0 items-center gap-1 font-mono text-ui-sm">
-          <GitBranchIcon className="size-4 shrink-0" />
-          <span className="truncate">
-            {summary.branchName ?? intl.formatMessage({ id: "git.head.detached" })}
-          </span>
+      {/* 审核使用实际执行目录。共享目录的分支切换不能由某个会话的审核入口发起。 */}
+      <span className="flex min-w-0 items-center gap-1 font-mono text-ui-sm">
+        <GitBranchIcon className="size-4 shrink-0" />
+        <span className="max-w-40 truncate" title={branchLabel}>
+          {branchLabel}
         </span>
-      ) : (
-        <GitBranchSwitcher
-          workspacePath={workspacePath}
-          workspaceIdentity={workspaceIdentity}
-          workspaceRemoteSessionId={workspaceRemoteSessionId}
-          gitSummary={summary}
-          dirtyFileCount={fileCount}
-          onRefreshGit={onRefreshGit}
-          className="min-w-0 px-0 pt-0"
-          triggerClassName="h-7 max-w-56 justify-start px-1.5 text-foreground-subtle [&>span]:max-w-40"
-          popoverSide="bottom"
-          popoverClassName="w-80 max-w-[calc(100vw-2rem)]"
-          branchListClassName="max-h-56"
-          showFooterActions={false}
-        />
-      )}
+      </span>
       <span className="min-w-0 flex-1 truncate text-foreground-subtle">{text("branchLabel")}</span>
       <div className="flex shrink-0 gap-1.5 font-mono text-ui-sm">
         <span className="text-diff-added">+{number.format(added)}</span>
