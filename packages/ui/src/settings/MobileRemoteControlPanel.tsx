@@ -1,14 +1,13 @@
 // 手机配对独立块：footer「移动端远程控制」弹框的唯一内容组件。
 // 由设置页「手机配对」分区独立而来（specs/mobile-remote-control-cf-workers.md 入口迁移），
-// 自持 useRemoteControl 装配（配置快照 + lcode:remote-pairing-state 推送），不持第二份房间状态；
+// 复用页脚入口的 useRemoteControl 快照和推送，不持有第二份房间状态；
 // 配对交互本体仍是 RemotePairingPanel（等待/裁决/已就绪/停止/刷新二维码/复制链接的唯一投影）。
 import { LoaderCircle, MonitorSmartphone, Settings2, QrCode } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { toast } from "@/components/ui/toast.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
-import { useRemoteControl } from "@/hooks/useRemoteControl.js";
+import type { useRemoteControl } from "@/hooks/useRemoteControl.js";
 import { logger } from "@/logger.js";
 import { startUserAction } from "@/lib/userActionTelemetry.js";
 import { RemotePairingPanel } from "@/settings/RemotePairingPanel.js";
@@ -25,16 +24,17 @@ export interface RemoteControlMirrorWorkspace {
 }
 
 export function MobileRemoteControlPanel({
+  remote,
   mirrorWorkspace,
   onOpenSettings,
 }: {
+  remote: ReturnType<typeof useRemoteControl>;
   /** 组装不出镜像 target 时「开启等待」禁用并提示（fail-closed 提前，手机不白扫）。 */
   mirrorWorkspace?: RemoteControlMirrorWorkspace;
   /** 跳转远程控制设置分区（填写域名/接入 Key、启用开关、安全隐私）的出口。 */
   onOpenSettings?: () => void;
-} = {}) {
+}) {
   const { intl } = useLCodeIntl();
-  const platform = usePlatform();
   const {
     bridge,
     config,
@@ -46,7 +46,7 @@ export function MobileRemoteControlPanel({
     startPairing,
     stopPairing,
     decidePairing,
-  } = useRemoteControl(platform);
+  } = remote;
 
   // target.windowId 是占位值(Main handler 按可信 IPC sender 权威覆盖,见
   // remoteControlBridge.ts 的 REMOTE_PAIRING_PLACEHOLDER_WINDOW_ID 注释)。

@@ -73,6 +73,7 @@
 
 1. **设置(基础设置 → 远程控制)**:启用开关;Worker 域名;自建 Worker 接入 Key(凭据保存复用 `remoteWorkspaceHistory` 的凭据集中管理机制,不进明文配置);安全隐私——允许新设备配对开关、已授权设备列表(名称/授权时间/最近在线)+吊销、配对链接有效期、空闲自动断开;「测试连接」。对应 `packages/ui/src/settings/settingsPageConfig.ts` 的 `BASE_SETTINGS_SECTIONS`(basics 组)注册 section。
    - **双入口规则(2026-09-29)**:`remoteControl` 必须显示在设置侧栏「基础设置」组;同时保留 `WorkspaceSidebarFooter` 中「连接使用」与设置齿轮之间的手机图标快捷入口。快捷入口继续弹出 `MobileRemoteControlPanel`;弹框内「远程控制设置」仍经 `setPendingSettingsSection("remoteControl")` + `openSettingsTab()` 直达同一分区。两处入口只复用同一 `useRemoteControl`/Main 配置事实源,不复制状态。入口平台门禁与分区注册同源(仅桌面平台三布尔任一为真);Web/手机视图均不注册分区、不显示 footer 入口。
+   - **页脚连接指示**在弹框关闭时继续接收 Main 的配置快照和配对状态推送。手机快捷入口通过图标和提示区分启用、等待连接、待授权、已连接、重连中、已停止和禁用。尚未读到 Main 状态时显示「状态未知」。入口与弹框使用同一订阅。
    - 官方托管地址为空时使用 `https://code.lemon.vin`。任何有效 Worker 地址（含默认地址）下 Key 输入、粘贴和保存始终可用；默认地址留空可直接使用，用户保存 Key 后，Main 在「测试连接」和 host 隧道握手中都发送该 Key。非默认自建 Worker 仍要求先保存 Key。主开关的前置条件为“有效 Worker 地址 + (默认地址或已保存 Key)”。
 2. **配对面板**:对齐截图形态(等待手机连接/已就绪/停止/刷新二维码/复制链接);「开启等待」驱动 Main 出站注册并生成二维码;「停止」关闭房间并断开出站。状态未知时「开启等待」先由 `RemotePairingPanel` 的单一本地布尔状态打开二次确认，再在确认后调用既有 `onStart`;取消不能触发 Main 命令。该确认框从 footer Popover 内触发时，层级必须满足“父 Popover < 确认遮罩 < 确认内容”，确认内容不得被自己的遮罩覆盖，也不得产生无法点击的残留遮罩。
 3. **Attachment 接线**:Main 收到配对完成事件后,经 `attachRemoteWorkspaceSessionHost`(`desktopRemoteSessions.ts:832`,现为已实现无调用方)把手机接入窗口 Host——这将是该入口的首个生产调用方;Main 维护「Worker WS ↔ attachment port」的帧泵,只做转发。
@@ -152,6 +153,7 @@ sequenceDiagram
 - Worker 不持久化任务队列、快照、消息内容；关闭房间清除临时连接状态，已授权稳定房间只保留 host 身份哈希绑定，legacy/未授权孤儿继续完整清理。
 - 中英文、桌面窄窗口与手机窄屏均可用;扫码与复制链接两条路径等价。
 - 桌面端设置侧栏「基础设置」组显示「远程控制」;侧栏 footer 也保留远程控制快捷入口,点击向上弹出「移动端远程控制」配对弹框(二维码/复制链接/停止/刷新在弹框内完成);两处入口读写同一配置与配对状态。Web/手机视图无此入口,直达意图不得把分区解析回退成 general。
+- footer 弹框关闭时，Main 的等待、已连接、重连和停止状态能更新按钮图标及无障碍名称。打开弹框应立即显示同一个状态；设置中禁用与重新启用后刷新按钮状态。
 - footer 配对弹框处于“状态未知”时点击「开启等待」只显示一个可交互的二次确认框；背景 Popover 被遮罩压低，确认框内容位于遮罩之上。点击取消后回到原配对弹框且不调用开始命令；点击确认只调用一次开始命令，关闭后不残留灰色遮罩。
 - 全新安装或旧配置中 Worker 地址为空时,设置页与 Main 回读均为 `https://code.lemon.vin`;不填写接入 Key 可启用、测试并连接官方托管服务。默认域名下 Key 输入不得禁用，粘贴并保存后，测试连接与开启等待必须携带该 Key；自建 Worker 未配置 Key 时继续 fail-closed。
 - 安装包、Actions 产物和仓库扫描不得包含官方托管服务共享 Key;已披露的旧 Key 必须在 Worker 侧轮换或删除。

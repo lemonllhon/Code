@@ -146,6 +146,47 @@ test("正常退出后使用原房间、host token 和设备表恢复到新的窗
   assert.deepEqual(app.warnings, []);
 });
 
+test("旧 Worker 刷新二维码省略持久化字段，升级后仍恢复原房间", async () => {
+  const app = installation();
+  const first = await app.authorize();
+  const original = app.connections[0]!;
+  await first.startPairing({ target: { kind: "local", windowId: 1 } });
+  original.delegate.onRoomReady(
+    {
+      type: "room.ready",
+      proto: 1,
+      roomId: original.params.roomId,
+      expiresAt: Date.now() + 300000,
+      multiDevice: true,
+    },
+    true,
+  );
+  await first.dispose("update");
+
+  const restarted = app.boot();
+  await restarted.restorePairing(42);
+  const restored = app.connections[1]!;
+  assert.equal(restored.params.roomId, original.params.roomId);
+  assert.equal(restored.params.hostToken, original.params.hostToken);
+  assert.equal(restored.params.retryInitialRegistration, true);
+  assert.equal((await restarted.getConfigSnapshot()).pairing?.state, "reconnecting");
+
+  // 新 socket 的首次 ACK 必须重新协商，避免连接到已降级的 Worker 后假定房间可恢复。
+  restored.delegate.onRoomReady({
+    type: "room.ready",
+    proto: 1,
+    roomId: original.params.roomId,
+    expiresAt: Date.now() + 300000,
+    multiDevice: true,
+  });
+  assert.equal((await restarted.getConfigSnapshot()).pairing?.state, "waiting");
+  await restarted.dispose("update");
+  const downgraded = app.boot();
+  await downgraded.restorePairing(43);
+  assert.equal(app.connections.length, 2);
+  await downgraded.dispose("end");
+});
+
 test("手动停止后重启保持停止；再次开启复用原入口和原设备授权", async () => {
   const app = installation();
   const first = await app.authorize();

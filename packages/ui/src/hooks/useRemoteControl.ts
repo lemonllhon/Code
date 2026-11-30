@@ -19,12 +19,16 @@ import {
   type RemoteControlConfig,
   type RemoteControlConfigPatch,
   type RemoteControlDevice,
+  type RemoteControlPlatformBridge,
   type RemoteControlTestResult,
   type RemotePairingPhase,
   type RemotePairingStartRequest,
   type RemotePairingStartResult,
   type RemotePairingStateEvent,
 } from "@/settings/remoteControlBridge.js";
+
+// 设置与工作区页脚可能同时挂载。共享一次配置失效通知，各自从 Main 读取快照。
+const configReaders = new WeakMap<RemoteControlPlatformBridge, Set<() => Promise<void>>>();
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -46,25 +50,30 @@ export function useRemoteControl(platform: IPlatformService) {
   const [testingConnection, setTestingConnection] = useState(false);
   /** 推送事件序号:快照取回期间若有新推送落地,说明快照已过期,不回写状态(§6.3 竞态守卫)。 */
   const pairingEventSeqRef = useRef(0);
+  const configRequestSeqRef = useRef(0);
 
   const loadConfig = useCallback(async () => {
     if (!bridge) return;
-    const seqAtRequest = pairingEventSeqRef.current;
+    const requestSeq = ++configRequestSeqRef.current;
+    const pairingSeq = pairingEventSeqRef.current;
     try {
       const snapshot = await bridge.getRemoteControlConfig();
+      if (configRequestSeqRef.current !== requestSeq) return;
       setConfig(snapshot);
       // 推送通道只在状态变化时广播(§6.3);重挂载后面板的初始状态以 Main 快照为准,
       // 否则会把 waiting/pairing/bridged 误显示成"未在等待",诱导用户误触 stopPairing。
-      if (pairingEventSeqRef.current === seqAtRequest) {
+      if (pairingEventSeqRef.current === pairingSeq) {
         setPairing(snapshot.pairing);
         setPairingUrl(snapshot.pairingUrl);
       }
     } catch (error) {
-      logger.warn("[remote-control] 读取远程控制配置失败", {
-        error: describeError(error),
-      });
+      if (configRequestSeqRef.current === requestSeq) {
+        logger.warn("[remote-control] 读取远程控制配置失败", {
+          error: describeError(error),
+        });
+      }
     } finally {
-      setConfigLoading(false);
+      if (configRequestSeqRef.current === requestSeq) setConfigLoading(false);
     }
   }, [bridge]);
 
@@ -98,7 +107,8 @@ export function useRemoteControl(platform: IPlatformService) {
       previousState = event.state;
       setPairing(event);
       // 另一窗口刷新同一房间时 capability 也会变化；链接从 Main 回读，不能沿用旧 URL。
-      if (event.multiDevice) void loadConfig();
+      // 禁用也会终止房间。回读开关区分禁用和手动停止。
+      if (event.multiDevice || event.state === "stopped") void loadConfig();
       if (
         event.state === "stopped" ||
         event.state === "error" ||
@@ -133,8 +143,19 @@ export function useRemoteControl(platform: IPlatformService) {
 
   useEffect(() => {
     if (!bridge) return;
+    const readers = configReaders.get(bridge) ?? new Set<() => Promise<void>>();
+    configReaders.set(bridge, readers);
+    readers.add(loadConfig);
+    // 另一窗口改变配置时，回到此窗口就刷新开关。
+    const refreshOnFocus = () => void loadConfig();
+    window.addEventListener("focus", refreshOnFocus);
     void loadConfig();
     void refreshDevices();
+    return () => {
+      configRequestSeqRef.current += 1;
+      readers.delete(loadConfig);
+      window.removeEventListener("focus", refreshOnFocus);
+    };
   }, [bridge, loadConfig, refreshDevices]);
 
   const saveConfig = useCallback(
@@ -143,6 +164,11 @@ export function useRemoteControl(platform: IPlatformService) {
       setConfigSaving(true);
       try {
         const result = await bridge.setRemoteControlConfig(patch);
+        if (result.success) {
+          for (const readConfig of configReaders.get(bridge) ?? []) {
+            if (readConfig !== loadConfig) void readConfig();
+          }
+        }
         // 配置唯一事实源在 Main：写入后回读一次，enabled/hasAccessKey 等以回读为准，
         // 避免 Renderer 乐观覆盖出与 Main 不一致的本地副本。
         await loadConfig();

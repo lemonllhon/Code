@@ -77,6 +77,58 @@ async function startFixture(t) {
   };
 }
 
+test(
+  "桌面远控页脚在弹框关闭时实时显示状态，并与配对弹框共享订阅",
+  { timeout: 240_000 },
+  async (t) => {
+    const { browser, url } = await startFixture(t);
+    const page = await browser.newPage();
+    await page.goto(url.replace("?roomId=", "?footer&roomId="), {
+      waitUntil: "commit",
+    });
+    const button = page.getByTestId("footer-remote-control-button");
+    const popup = page.getByTestId("mobile-remote-control-panel");
+    const emitState = (state, enabled) =>
+      page.evaluate(
+        (detail) => document.dispatchEvent(new CustomEvent("test-remote-state", { detail })),
+        { state, enabled },
+      );
+    const waitForStatus = (name) =>
+      page
+        .getByRole("button", { name: `远程控制 · ${name}`, exact: true })
+        .waitFor({ timeout: 60_000 });
+
+    await waitForStatus("已启用");
+    await popup.waitFor({ state: "detached" });
+    await emitState("waiting");
+    await waitForStatus("等待远程设备连接");
+    await emitState("bridged");
+    await waitForStatus("已连接");
+    assert.equal(await button.locator("svg.text-success").count(), 1);
+
+    await button.click();
+    await popup.waitFor();
+    assert.equal(await popup.getByTestId("remote-control-pairing-status").textContent(), "已就绪");
+    assert.equal(await page.locator("body").getAttribute("data-remote-subscriptions"), "1");
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "detached" });
+
+    await emitState("reconnecting");
+    await waitForStatus("正在恢复连接");
+    await emitState("stopped");
+    await waitForStatus("已停止");
+    await emitState("stopped", false);
+    await waitForStatus("已禁用");
+
+    await button.click();
+    await popup.getByRole("button", { name: "远程控制设置", exact: true }).click();
+    await page.getByRole("button", { name: "重新启用远控", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await waitForStatus("已停止");
+    await page.close();
+  },
+);
+
 async function connected(page) {
   await page.getByTestId("mobile-pairing-connected").waitFor({ timeout: 20_000 });
 }

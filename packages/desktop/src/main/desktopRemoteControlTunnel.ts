@@ -3,8 +3,9 @@
  * §2(控制帧/桥接)、§3.3(host socket 断开 30s 宽限重连)、§3.4(30s 心跳)、§3.2(close code)。
  * 本模块只维护传输与控制帧;配对裁决/attachment 调度/持久化都在 controller。 */
 /* eslint-disable max-lines -- 房间/配对/心跳/重连共用同一条 socket 的生命周期闭包,集中维护避免事件时序拆散。 */
-import WebSocket from "ws";
+import { hostname } from "node:os";
 import {
+  REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH,
   remoteControlHostSocketFrameSchema,
   remoteControlPairingAcceptFrameSchema,
   remoteControlPairingRejectFrameSchema,
@@ -27,11 +28,18 @@ import {
   type RemoteControlRoomInvalidatedFrame,
   type RemoteControlRoomReadyFrame,
 } from "@lcode/shared";
+import {
+  createWsTunnelSocket,
+  type RemoteControlTunnelSocket,
+} from "./desktopRemoteControlTunnelSocket.js";
+
+export type { RemoteControlTunnelSocket } from "./desktopRemoteControlTunnelSocket.js";
 
 const REMOTE_CONTROL_HEARTBEAT_INTERVAL_MS = 30_000;
 /** host socket 断开后的重连宽限:与 DO 的 30s 保留期一致(PROTOCOL.md §3.3,v1 常量不配置)。 */
 const REMOTE_CONTROL_HOST_RECONNECT_GRACE_MS = 30_000;
 const REMOTE_CONTROL_RECONNECT_RETRY_DELAY_MS = 2_000;
+const REMOTE_CONTROL_REGISTRATION_ATTEMPT_MS = 10_000;
 /** bridge.open 之前 host socket BINARY 帧的违规断开阈值(对齐 §6.4 "计数+断开")。 */
 const REMOTE_CONTROL_PRE_BRIDGE_BINARY_LIMIT = 5;
 const CLOSE_AUTH_FAILED = 4002;
@@ -49,7 +57,8 @@ export interface RemoteControlTunnelLogger {
 }
 
 export interface RemoteControlTunnelDelegate {
-  onRoomReady(frame: RemoteControlRoomReadyFrame): void;
+  /** 每条 socket 的首个同房间 ACK 负责注册协商，其余 ACK 对应二维码刷新。 */
+  onRoomReady(frame: RemoteControlRoomReadyFrame, refresh?: boolean): void;
   onPairingRequested(frame: RemoteControlPairingRequestedFrame): void;
   onPairingAccepted(frame: RemoteControlPairingAcceptedFrame): void;
   onPairingCancelled?(frame: RemoteControlPairingCancelledFrame): void;
@@ -80,26 +89,12 @@ export interface RemoteControlTunnelStartParams {
   hostToken: string;
   roomId: string;
   persistentRoom?: boolean;
+  /** 启动恢复可在同一房间身份下重试首次注册；手动开启沿用原失败语义。 */
+  retryInitialRegistration?: boolean;
   capHash: string;
   ttlMs: number;
   multiDevice?: true;
   devices: Array<{ deviceId: string; credHash: string; deviceName: string }>;
-}
-
-/** 测试注入用最小 socket 面;生产实现见 createWsTunnelSocket。 */
-export interface RemoteControlTunnelSocket {
-  sendText(data: string): void;
-  sendBinary(data: Uint8Array): void;
-  close(code: number, reason: string): void;
-  onOpen(listener: () => void): void;
-  onText(listener: (data: string) => void): void;
-  onBinary(listener: (data: Uint8Array) => void): void;
-  onClose(listener: (code: number, reason: string) => void): void;
-  onError(listener: (error: Error) => void): void;
-  /** 升级被 HTTP 状态码拒绝(接入 Key 错误 → 401)。 */
-  onUpgradeRejected(listener: (statusCode: number) => void): void;
-  /** 反压执行点(帧泵 port 流控暂停/恢复底层 WS 读)。 */
-  setReadPaused?(paused: boolean): void;
 }
 
 export interface RemoteControlTunnelSession {
@@ -132,59 +127,28 @@ export interface RemoteControlTunnelOptions {
   nowImpl?: () => number;
 }
 
-function defaultCreateSocket(
-  url: string,
-  headers: Record<string, string>,
-): RemoteControlTunnelSocket {
-  const socket = new WebSocket(url, { headers });
-  const openListeners: Array<() => void> = [];
-  const textListeners: Array<(data: string) => void> = [];
-  const binaryListeners: Array<(data: Uint8Array) => void> = [];
-  const closeListeners: Array<(code: number, reason: string) => void> = [];
-  const errorListeners: Array<(error: Error) => void> = [];
-  const upgradeRejectedListeners: Array<(statusCode: number) => void> = [];
-  socket.on("open", () => openListeners.forEach((listener) => listener()));
-  socket.on("message", (data, isBinary) => {
-    if (isBinary) {
-      const payload = new Uint8Array(data as Buffer);
-      binaryListeners.forEach((listener) => listener(payload));
-      return;
-    }
-    textListeners.forEach((listener) => listener((data as Buffer).toString("utf8")));
-  });
-  socket.on("close", (code, reason) =>
-    closeListeners.forEach((listener) => listener(code, reason.toString("utf8"))),
-  );
-  socket.on("error", (error) =>
-    errorListeners.forEach((listener) =>
-      listener(error instanceof Error ? error : new Error(String(error))),
-    ),
-  );
-  socket.on("unexpected-response", (_req, res) =>
-    upgradeRejectedListeners.forEach((listener) => listener(res.statusCode ?? 0)),
-  );
-  return {
-    sendText: (data) => socket.send(data),
-    sendBinary: (data) => {
-      // ws 在 CLOSING/CLOSED 时可能静默丢弃；让帧泵立即停泵，避免残帧污染后续 RPC。
-      if (socket.readyState !== WebSocket.OPEN) throw new Error("remote control socket not open");
-      socket.send(data, { binary: true });
-    },
-    close: (code, reason) => socket.close(code, reason),
-    onOpen: (listener) => openListeners.push(listener),
-    onText: (listener) => textListeners.push(listener),
-    onBinary: (listener) => binaryListeners.push(listener),
-    onClose: (listener) => closeListeners.push(listener),
-    onError: (listener) => errorListeners.push(listener),
-    onUpgradeRejected: (listener) => upgradeRejectedListeners.push(listener),
-    setReadPaused: (paused) => {
-      // ws 没有公开 pause API;反压直接作用于底层 TCP socket,避免帧泵缓存业务帧。
-      const tcp = (socket as unknown as { _socket?: import("node:net").Socket })._socket;
-      if (!tcp) return;
-      if (paused) tcp.pause();
-      else tcp.resume();
-    },
-  };
+function readDesktopName(): string | undefined {
+  try {
+    return (
+      hostname()
+        .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
+        .trim()
+        .slice(0, REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH)
+        .replace(/[\uD800-\uDBFF]$/u, "")
+        .trimEnd() || undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+function isTransientRegistrationFailure(code: number, upgradeRejected: boolean): boolean {
+  if (upgradeRejected) {
+    return (
+      code === 408 || code === 429 || (code >= 500 && code <= 599 && code !== 501 && code !== 505)
+    );
+  }
+  return [1001, 1006, 1011, 1012, 1013, 1014, 4001].includes(code);
 }
 
 export function createRemoteControlTunnelSession(
@@ -199,8 +163,7 @@ export function createRemoteControlTunnelSession(
   const setTimeoutImpl = options.setTimeoutImpl ?? ((callback, ms) => setTimeout(callback, ms));
   const clearTimeoutImpl = options.clearTimeoutImpl ?? ((timer) => clearTimeout(timer));
   const nowImpl = options.nowImpl ?? (() => Date.now());
-  const createSocket =
-    options.createSocket ?? ((url, headers) => defaultCreateSocket(url, headers));
+  const createSocket = options.createSocket ?? createWsTunnelSocket;
 
   const upgradeUrl = `${params.workerBaseUrl}/connect/host?roomId=${encodeURIComponent(params.roomId)}`;
   const upgradeHeaders: Record<string, string> = {
@@ -220,6 +183,7 @@ export function createRemoteControlTunnelSession(
   let multiDevice = false;
   const bridgeDevices = new Set<string>();
   const liveDevices = params.devices.map((device) => ({ ...device }));
+  const desktopName = readDesktopName();
   function buildRoomCreateFrame(): Record<string, unknown> {
     return remoteControlRoomCreateFrameSchema.parse({
       type: "room.create",
@@ -229,6 +193,7 @@ export function createRemoteControlTunnelSession(
       ttlMs: liveTtlMs,
       ...(params.multiDevice ? { multiDevice: true } : {}),
       ...(params.persistentRoom ? { persistentRoom: true } : {}),
+      ...(desktopName ? { desktopName } : {}),
       devices: liveDevices,
     });
   }
@@ -236,13 +201,15 @@ export function createRemoteControlTunnelSession(
   let socket: RemoteControlTunnelSocket | null = null;
   let socketGeneration = 0;
   let heartbeatTimer: NodeJS.Timeout | null = null;
+  let registrationTimer: NodeJS.Timeout | null = null;
   let reconnectTimer: NodeJS.Timeout | null = null;
-  let reconnectDeadlineAt = 0;
+  let reconnectDeadlineAt = params.retryInitialRegistration ? nowImpl() + reconnectGraceMs : 0;
   let running = true;
   let stopRequested = false;
   let bridged = false;
-  /** room.create 已在本条 socket 上发出;重连后重发(幂等,§3.3)。 */
+  /** 本隧道是否曾完成注册；每条 socket 仍须等自己的首个 room.ready。 */
   let registered = false;
+  let awaitingRoomReady = true;
   /**
    * 宽限重连窗口内积累的高优控制帧(用户裁决/吊销);重连成功后补发,终态时清空。
    * 这些帧表达用户意图,不允许被静默丢弃。
@@ -266,6 +233,12 @@ export function createRemoteControlTunnelSession(
     if (!reconnectTimer) return;
     clearTimeoutImpl(reconnectTimer);
     reconnectTimer = null;
+  }
+
+  function clearRegistrationTimer(): void {
+    if (!registrationTimer) return;
+    clearTimeoutImpl(registrationTimer);
+    registrationTimer = null;
   }
 
   function sendControlFrame(frame: Record<string, unknown>): void {
@@ -341,13 +314,21 @@ export function createRemoteControlTunnelSession(
     }
     const frame = parsed.data;
     switch (frame.type) {
-      case "room.ready":
+      case "room.ready": {
+        if (frame.roomId !== params.roomId) {
+          close(CLOSE_PROTOCOL_VIOLATION, "room.ready for a different room");
+          return;
+        }
+        const refresh = !awaitingRoomReady;
+        awaitingRoomReady = false;
         multiDevice = params.multiDevice === true && frame.multiDevice === true;
         registered = true;
+        clearRegistrationTimer();
         // room.ready 即重连成功:重置宽限截止,让下一次断开重新获得完整 30s 宽限(§3.3)。
         reconnectDeadlineAt = 0;
-        delegate.onRoomReady(frame);
+        delegate.onRoomReady(frame, refresh);
         break;
+      }
       case "pairing.requested":
         delegate.onPairingRequested(frame);
         break;
@@ -431,6 +412,12 @@ export function createRemoteControlTunnelSession(
     const nextSocket = createSocket(upgradeUrl, upgradeHeaders);
     const generation = ++socketGeneration;
     socket = nextSocket;
+    awaitingRoomReady = true;
+    function abandonSocket(): void {
+      // 过期/HTTP 拒绝已在此收口，忽略底层 close 的迟到回调。
+      socketGeneration += 1;
+      close(1000, "host registration interrupted");
+    }
     nextSocket.onOpen(() => {
       if (socket !== nextSocket || !running || stopRequested) return;
       // 升级后第一个控制帧必须携带 proto:1(§1.2);room.create 即首帧。
@@ -451,7 +438,9 @@ export function createRemoteControlTunnelSession(
     nextSocket.onClose((code, reason) => {
       // 本地主动 close 已清 socket 引用，但同代数的 close 仍负责终态通知。
       if (generation !== socketGeneration) return;
+      socketGeneration += 1;
       clearHeartbeat();
+      clearRegistrationTimer();
       if (socket === nextSocket) socket = null;
       handleClose(code, reason);
     });
@@ -460,26 +449,39 @@ export function createRemoteControlTunnelSession(
     });
     nextSocket.onUpgradeRejected((statusCode) => {
       if (socket !== nextSocket) return;
-      clearHeartbeat();
-      running = false;
-      if (socket === nextSocket) socket = null;
+      abandonSocket();
       if (statusCode === 401) {
         // 接入 Key 错误:房间尚未注册,不计房间失败计数,也不重连(§1.1)。
         delegate.onAuthRejected();
-        delegate.onClosed({ code: statusCode, reason: "access key rejected" });
-        return;
       }
-      delegate.onClosed({ code: statusCode, reason: "upgrade rejected" });
+      handleClose(
+        statusCode,
+        statusCode === 401 ? "access key rejected" : "upgrade rejected",
+        true,
+      );
     });
+    if (!registered && params.retryInitialRegistration) {
+      // 升级或首个 ACK 卡住时也消耗同一个恢复期限，避免计时器只在 close 后才生效。
+      const attemptMs = Math.min(
+        REMOTE_CONTROL_REGISTRATION_ATTEMPT_MS,
+        reconnectDeadlineAt - nowImpl(),
+      );
+      registrationTimer = setTimeoutImpl(() => {
+        if (socket !== nextSocket || !running || stopRequested) return;
+        abandonSocket();
+        handleClose(1006, "host registration timed out");
+      }, attemptMs);
+      registrationTimer.unref?.();
+    }
   }
 
-  function handleClose(code: number, reason: string): void {
+  function handleClose(code: number, reason: string, upgradeRejected = false): void {
     if (!running || stopRequested) {
       if (!running) delegate.onClosed({ code, reason });
       return;
     }
     // 4001 只表示传输心跳超时。误当终态会使 Host 放弃恢复，Worker 30s 后清房，手机随后收到 4004。
-    // 已注册房间应复用下方有界重连路径；鉴权/协议/房间终态仍停止，首次未注册仍由原门禁拒绝重试。
+    // 已注册房间沿用有界重连；启动恢复首次注册只重试明确的传输/服务暂时故障。
     const permanent =
       code === CLOSE_AUTH_FAILED ||
       code === CLOSE_PROTOCOL_VIOLATION ||
@@ -489,13 +491,10 @@ export function createRemoteControlTunnelSession(
       code === CLOSE_ROOM_STOPPED ||
       code === CLOSE_ROOM_BUSY ||
       code === 1000;
-    if (permanent) {
-      running = false;
-      delegate.onClosed({ code, reason });
-      return;
-    }
-    if (!registered) {
-      // 首次注册尚未成功(如 4004/网络拒绝):不进入重连循环,交由上层重新开启等待。
+    const canRetry = registered
+      ? !upgradeRejected && !permanent
+      : params.retryInitialRegistration && isTransientRegistrationFailure(code, upgradeRejected);
+    if (!canRetry) {
       running = false;
       delegate.onClosed({ code, reason });
       return;
@@ -510,13 +509,9 @@ export function createRemoteControlTunnelSession(
       });
       return;
     }
-    delegate.onTransportSuspended({
-      code,
-      reason,
-      graceDeadlineAt: reconnectDeadlineAt,
-    });
     reconnectTimer = setTimeoutImpl(() => {
       reconnectTimer = null;
+      if (!running || stopRequested) return;
       // 重连计时器到点时复查宽限:避免在宽限尽头仍发起注定失败的尝试(§3.3)。
       if (nowImpl() >= reconnectDeadlineAt) {
         running = false;
@@ -526,10 +521,12 @@ export function createRemoteControlTunnelSession(
       openSocket();
     }, reconnectRetryDelayMs);
     reconnectTimer.unref?.();
+    delegate.onTransportSuspended({ code, reason, graceDeadlineAt: reconnectDeadlineAt });
   }
 
   function close(code: number, reason: string): void {
     clearHeartbeat();
+    clearRegistrationTimer();
     clearReconnectTimer();
     try {
       socket?.close(code, reason);
@@ -641,15 +638,8 @@ export function createRemoteControlTunnelSession(
     dispose() {
       running = false;
       stopRequested = true;
-      clearHeartbeat();
-      clearReconnectTimer();
       clearPendingControlFrames();
-      try {
-        socket?.close(1000, "desktop exiting");
-      } catch {
-        // 忽略退出路径上的 close 异常。
-      }
-      socket = null;
+      close(1000, "desktop exiting");
     },
   };
 }

@@ -851,6 +851,104 @@ test("宽限耗尽后放弃重连并上报终态", () => {
   assert.equal(factory.sockets.length, socketsBefore);
 });
 
+test("启动恢复在网络断开、HTTP 限速和服务异常后继续注册原房间", () => {
+  const factory = makeSocketFactory();
+  const clock = makeClock();
+  const { events, delegate } = makeDelegate();
+  const roomReadyKinds: Array<boolean | undefined> = [];
+  delegate.onRoomReady = (_frame, refresh) => roomReadyKinds.push(refresh);
+  const session = createRemoteControlTunnelSession(
+    { ...baseParams(), multiDevice: true, persistentRoom: true, retryInitialRegistration: true },
+    delegate,
+    {
+      createSocket: factory.createSocket,
+      setTimeoutImpl: clock.setTimeout,
+      clearTimeoutImpl: clock.clearTimeout,
+      nowImpl: clock.now,
+    },
+  );
+  const first = factory.sockets[0]!;
+  first.emitOpen();
+  first.emitClose(1006, "network");
+  clock.advance(2000);
+  factory.sockets[1]!.emitUpgradeRejected(429);
+  clock.advance(2000);
+  factory.sockets[2]!.emitUpgradeRejected(503);
+  clock.advance(2000);
+
+  const current = factory.sockets[3]!;
+  current.emitOpen();
+  const roomReady = {
+    type: "room.ready",
+    proto: 1,
+    roomId: baseParams().roomId,
+    expiresAt: 123,
+    multiDevice: true,
+  };
+  // 同一房间/身份、设备表和名称贯穿所有尝试；旧 socket 的迟到 ACK 不可当作注册成功。
+  assert.deepEqual(new Set(factory.urls), new Set([factory.urls[0]]));
+  assert.deepEqual(
+    factory.headers,
+    factory.headers.map(() => factory.headers[0]),
+  );
+  assert.deepEqual(current.sentText, first.sentText);
+  assert.match(JSON.parse(current.sentText[0]!).desktopName, /^[^\p{Cc}\p{Cf}]{1,64}$/u);
+  first.emitText(JSON.stringify(roomReady));
+  assert.deepEqual(roomReadyKinds, []);
+  current.emitText(JSON.stringify({ ...roomReady, persistentRoom: true }));
+  current.emitText(JSON.stringify(roomReady));
+  assert.deepEqual(roomReadyKinds, [false, true]);
+  assert.equal(events.filter((event) => event.kind === "suspended").length, 3);
+  assert.equal(events.filter((event) => event.kind === "closed").length, 0);
+  assert.equal(clock.pendingCount(), 1); // 只剩心跳，注册时限已取消。
+
+  current.emitClose(1006, "network");
+  clock.advance(2000);
+  const replacement = factory.sockets[4]!;
+  replacement.emitOpen();
+  replacement.emitText(JSON.stringify(roomReady));
+  assert.deepEqual(roomReadyKinds, [false, true, false]);
+  session.dispose();
+});
+
+for (const action of ["deadline", "stopRoom", "dispose"] as const) {
+  test(`启动恢复无 ACK 时按 ${action} 停止重试`, () => {
+    const factory = makeSocketFactory();
+    const clock = makeClock();
+    const { events, delegate } = makeDelegate();
+    const session = createRemoteControlTunnelSession(
+      { ...baseParams(), retryInitialRegistration: true },
+      delegate,
+      {
+        createSocket: factory.createSocket,
+        setTimeoutImpl: clock.setTimeout,
+        clearTimeoutImpl: clock.clearTimeout,
+        nowImpl: clock.now,
+        reconnectGraceMs: 15_000,
+      },
+    );
+    factory.sockets[0]!.emitOpen();
+    clock.advance(10_000);
+    assert.equal(factory.sockets[0]!.closed.length, 1);
+    assert.equal(session.isRunning(), true);
+    if (action === "deadline") {
+      clock.advance(2_000);
+      factory.sockets[1]!.emitOpen();
+      clock.advance(3_000);
+      assert.equal(factory.sockets[1]!.closed.length, 1);
+      assert.equal(events.filter((event) => event.kind === "closed").length, 1);
+    } else {
+      session[action]();
+      assert.equal(factory.sockets.length, 1);
+    }
+    assert.equal(session.isRunning(), false);
+    assert.equal(clock.pendingCount(), 0);
+    const attempts = factory.sockets.length;
+    clock.advance(60_000);
+    assert.equal(factory.sockets.length, attempts);
+  });
+}
+
 for (const multiDevice of [false, true]) {
   test(`心跳超时沿用同房间重连、恢复传输并忽略旧 socket（multiDevice=${multiDevice}）`, () => {
     const factory = makeSocketFactory();
@@ -1008,11 +1106,11 @@ for (const code of [1000, 4001, 4002, 4003, 4004, 4005, 4006, 4007, 4008]) {
   });
 }
 
-test("升级 401 拒绝:不重连并上报 auth-rejected", () => {
+test("启动恢复遇到升级 401 拒绝，不重连并上报 auth-rejected", () => {
   const factory = makeSocketFactory();
   const clock = makeClock();
   const { events, delegate } = makeDelegate();
-  createRemoteControlTunnelSession(baseParams(), delegate, {
+  createRemoteControlTunnelSession({ ...baseParams(), retryInitialRegistration: true }, delegate, {
     createSocket: factory.createSocket,
     setTimeoutImpl: clock.setTimeout,
     clearTimeoutImpl: clock.clearTimeout,
@@ -1020,8 +1118,34 @@ test("升级 401 拒绝:不重连并上报 auth-rejected", () => {
   });
   factory.sockets[0]!.emitUpgradeRejected(401);
   assert.ok(events.some((event) => event.kind === "auth-rejected"));
+  assert.equal(clock.pendingCount(), 0);
   clock.advance(60_000);
   assert.equal(factory.sockets.length, 1);
+});
+
+test("启动恢复首次注册收到房间终态，不重试或更换身份", () => {
+  const factory = makeSocketFactory();
+  const clock = makeClock();
+  const { events, delegate } = makeDelegate();
+  const session = createRemoteControlTunnelSession(
+    { ...baseParams(), retryInitialRegistration: true },
+    delegate,
+    {
+      createSocket: factory.createSocket,
+      setTimeoutImpl: clock.setTimeout,
+      clearTimeoutImpl: clock.clearTimeout,
+      nowImpl: clock.now,
+    },
+  );
+  factory.sockets[0]!.emitOpen();
+  factory.sockets[0]!.emitClose(4006, "room invalidated");
+  assert.equal(session.isRunning(), false);
+  assert.equal(clock.pendingCount(), 0);
+  clock.advance(60_000);
+  assert.equal(factory.sockets.length, 1);
+  assert.deepEqual(events, [
+    { kind: "closed", payload: { code: 4006, reason: "room invalidated" } },
+  ]);
 });
 
 test("非 JSON TEXT 按 4003 违规关闭", () => {

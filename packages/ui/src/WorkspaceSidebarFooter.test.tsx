@@ -74,9 +74,9 @@ function renderFooter(props: Partial<Parameters<typeof WorkspaceSidebarFooter>[0
   );
 }
 
-test("footer 远程控制快捷入口渲染在设置按钮之前，点击弹出手机配对弹框", () => {
+test("footer 远程控制快捷入口位于设置按钮之前并标明初始状态", () => {
   const markup = renderFooter({
-    remoteControlPanel: <div data-testid="mobile-remote-control-panel">弹框内容桩</div>,
+    remoteControl: {},
   });
   const remoteIndex = markup.indexOf('data-testid="footer-remote-control-button"');
   const settingsIndex = markup.indexOf('data-testid="task-settings-button"');
@@ -84,10 +84,10 @@ test("footer 远程控制快捷入口渲染在设置按钮之前，点击弹出�
   assert.ok(settingsIndex >= 0, "应渲染设置按钮");
   // 入口位置契约：位于「连接使用」账户入口与设置按钮之间、设置按钮之前。
   assert.ok(remoteIndex < settingsIndex, "远程控制入口必须出现在设置按钮之前");
-  assert.match(markup, /aria-label="远程控制"/);
+  assert.match(markup, /aria-label="远程控制 · 状态未知"/);
 });
 
-test("未传 remoteControlPanel 时不渲染远程控制入口（Web/手机平台门禁由调用方收口）", () => {
+test("未传 remoteControl 时不渲染远程控制入口（Web/手机平台门禁由调用方收口）", () => {
   const markup = renderFooter({});
   assert.doesNotMatch(markup, /footer-remote-control-button/);
 });

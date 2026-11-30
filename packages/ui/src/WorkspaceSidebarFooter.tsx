@@ -1,9 +1,8 @@
 /* oxlint-disable max-lines -- footer 聚合账户、主题、模式和快捷键菜单。 */
 import type { Locale, UserInfo } from "@lcode/shared";
-import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import {
   DesktopCommandIds,
-  TID_FOOTER_REMOTE_CONTROL_BUTTON,
   TID_LOGIN_MENU_ITEM,
   TID_LOGIN_TRIGGER,
   TID_LOGOUT_BUTTON,
@@ -28,7 +27,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import {
   PencilRuler,
   Globe,
@@ -38,7 +36,6 @@ import {
   Maximize,
   Palette,
   Settings,
-  Smartphone,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -49,6 +46,10 @@ import { useLCodeStore } from "@/store/StoreProvider.js";
 import { normalizeInterfaceMode } from "@/lib/interfaceMode.js";
 import { THEME_OPTIONS } from "@/useTheme.js";
 import type { Theme } from "@/useTheme.js";
+import {
+  WorkspaceSidebarRemoteControl,
+  type WorkspaceSidebarRemoteControlProps,
+} from "@/WorkspaceSidebar/WorkspaceSidebarRemoteControl.js";
 const DESKTOP_ZOOM_MIN_LEVEL = -3;
 const DESKTOP_ZOOM_MAX_LEVEL = 5;
 
@@ -87,7 +88,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   onThemeChange,
   onSettingsButtonClick,
   onSettingsButtonIntent,
-  remoteControlPanel,
+  remoteControl,
   onLogin,
   onLogout,
   settingsButtonMode = "settings",
@@ -101,11 +102,8 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   onThemeChange: (value: string) => void;
   onSettingsButtonClick?: () => void;
   onSettingsButtonIntent?: () => void;
-  /**
-   * 远程控制快捷入口（身份入口与设置按钮之间）的弹框内容，即独立的手机配对块
-   * MobileRemoteControlPanel；不传则不渲染入口，平台门禁与 workspace 上下文由调用方决定。
-   */
-  remoteControlPanel?: ReactNode;
+  /** 平台门禁和镜像 workspace 上下文由调用方决定。 */
+  remoteControl?: WorkspaceSidebarRemoteControlProps;
   onUsageClick?: () => void;
   onLogin?: () => void;
   onLogout?: () => void;
@@ -399,29 +397,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="flex shrink-0 items-center gap-1.5">
-          {remoteControlPanel ? (
-            <Popover>
-              <ControlHintTooltip
-                title={intl.formatMessage({ id: "settings.remoteControl.title" })}
-              >
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-lg"
-                    data-testid={TID_FOOTER_REMOTE_CONTROL_BUTTON}
-                    aria-label={intl.formatMessage({ id: "settings.remoteControl.title" })}
-                  >
-                    <Smartphone className="size-4" />
-                  </Button>
-                </PopoverTrigger>
-              </ControlHintTooltip>
-              {/* footer 贴屏幕底边：向上弹出；宽度收到视口内，224px 二维码可完整容纳。 */}
-              <PopoverContent side="top" align="start" className="w-[min(92vw,400px)] p-0">
-                {remoteControlPanel}
-              </PopoverContent>
-            </Popover>
-          ) : null}
+          {remoteControl ? <WorkspaceSidebarRemoteControl {...remoteControl} /> : null}
           <ControlHintTooltip title={settingsButtonLabel}>
             <Button
               type="button"

@@ -6,6 +6,8 @@ import { useRemoteControl } from "@/hooks/useRemoteControl.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { RemotePairingPanel } from "@/settings/RemotePairingPanel.js";
+import { WorkspaceSidebarRemoteControl } from "@/WorkspaceSidebar/WorkspaceSidebarRemoteControl.js";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { MobilePairingPage } from "../../src/remote/MobilePairingPage.js";
 import { parsePairingDeepLink } from "../../src/remote/pairingDeepLink.js";
 import "@/styles.css";
@@ -135,6 +137,73 @@ function DesktopMultiPanel() {
   );
 }
 
+function FooterFixtureSettings() {
+  const remote = useRemoteControl(footerPlatform);
+  return (
+    <button
+      disabled={!remote.config || remote.config.enabled}
+      onClick={() => void remote.saveConfig({ enabled: true })}
+    >
+      重新启用远控
+    </button>
+  );
+}
+
+function DesktopFooter() {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  return (
+    <PlatformProvider platform={footerPlatform}>
+      <LCodeIntlProvider initialLocale="zh-CN">
+        <TooltipProvider>
+          <WorkspaceSidebarRemoteControl
+            mirrorWorkspace={{ workspacePath: "/workspace" }}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+          {settingsOpen ? <FooterFixtureSettings /> : null}
+        </TooltipProvider>
+      </LCodeIntlProvider>
+    </PlatformProvider>
+  );
+}
+
+let footerEnabled = true;
+let footerPairing: RemotePairingStatePush | null = null;
+const footerPlatform = {
+  ...multiPlatform,
+  getRemoteControlConfig: async () => ({
+    ...(await multiPlatform.getRemoteControlConfig!()),
+    enabled: footerEnabled,
+    pairing: footerPairing,
+    pairingUrl: null,
+  }),
+  setRemoteControlConfig: async ({ enabled }: { enabled?: boolean }) => {
+    if (enabled !== undefined) footerEnabled = enabled;
+    return { success: true };
+  },
+  onRemotePairingState: (listener: (event: RemotePairingStatePush) => void) => {
+    const count = Number(document.body.dataset.remoteSubscriptions ?? 0);
+    document.body.dataset.remoteSubscriptions = String(count + 1);
+    const handleState = (event: Event) => {
+      const { state, enabled } = (
+        event as CustomEvent<{ state: RemotePairingStatePush["state"]; enabled?: boolean }>
+      ).detail;
+      if (enabled !== undefined) footerEnabled = enabled;
+      footerPairing = { state };
+      listener(footerPairing);
+    };
+    document.addEventListener("test-remote-state", handleState);
+    return () => document.removeEventListener("test-remote-state", handleState);
+  },
+} as IPlatformService;
+
 createRoot(document.getElementById("root")!).render(
-  query.has("multi") ? <DesktopMultiPanel /> : query.has("panel") ? <DesktopPanel /> : <App />,
+  query.has("footer") ? (
+    <DesktopFooter />
+  ) : query.has("multi") ? (
+    <DesktopMultiPanel />
+  ) : query.has("panel") ? (
+    <DesktopPanel />
+  ) : (
+    <App />
+  ),
 );

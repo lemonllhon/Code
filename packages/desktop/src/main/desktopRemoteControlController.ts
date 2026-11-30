@@ -391,9 +391,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
         pairingUrl: buildRemotePairingUrl({ workerBaseUrl, roomId: session.roomId, capability }),
       };
     }
-    // 未协商多设备的兼容房间仍按一次性链接重建。
     await stopPairingInternal("pairing-restart", false);
-    // stopPairing 推过 stopped;重新开启等待会紧跟 waiting,面板无需特殊处理。
 
     // 原入口带 roomId；每次进程启动随机换房会让已授权浏览器永远只能重新扫码。
     // 仅复用 Worker 已确认保留 host 身份绑定的房间，避免离线旧入口被重新认领。
@@ -429,6 +427,7 @@ export function createRemoteControlController(options: RemoteControlControllerOp
         ttlMs: persistedConfig.pairingTtlMs,
         multiDevice: true,
         persistentRoom: true,
+        retryInitialRegistration: restoreOnly,
         devices: devices.map((device) => ({
           deviceId: device.deviceId,
           credHash: device.credHash,
@@ -436,22 +435,20 @@ export function createRemoteControlController(options: RemoteControlControllerOp
         })),
       },
       {
-        onRoomReady: (frame) => {
-          if (session?.generation !== generation) return;
-          // ACK 是长期身份绑定的唯一证据；旧 Worker 不能安全恢复已清理的房间。
-          // 已接收的 ACK 必须随退出屏障提交，不能在异步落盘时再用退出后的代数拒绝。
-          void store
-            .updateRecovery((current) =>
-              current?.roomId === roomId && current.listening
-                ? {
-                    ...current,
-                    persistentRoom: frame.multiDevice === true && frame.persistentRoom === true,
-                  }
-                : current,
-            )
-            .catch((error) =>
-              options.logger.warn("[remote-control] persist recovery state failed:", error),
-            );
+        onRoomReady: (frame, refresh) => {
+          if (session?.generation !== generation || frame.roomId !== roomId) return;
+          // 旧 Worker 的刷新 ACK 会省略持久化字段；已接受的注册 ACK 随退出屏障提交。
+          const persistentRoom = frame.multiDevice === true && frame.persistentRoom === true;
+          if (!refresh)
+            void store
+              .updateRecovery((current) =>
+                current?.roomId === roomId && current.listening
+                  ? { ...current, persistentRoom }
+                  : current,
+              )
+              .catch((error) =>
+                options.logger.warn("[remote-control] persist recovery state failed:", error),
+              );
           session.expiresAt = frame.expiresAt;
           session.multiDevice = frame.multiDevice === true;
           if (session.multiDevice) {
@@ -686,7 +683,10 @@ export function createRemoteControlController(options: RemoteControlControllerOp
     };
     activeIdleDisconnectMs = persistedConfig.idleDisconnectMs;
     armIdleDisconnectTimer(activeIdleDisconnectMs);
-    pushState({ state: "waiting", roomId, expiresAt });
+    // 原入口可重试，但首次注册确认前不能显示已开始等待。
+    pushState(
+      restoreOnly ? { state: "reconnecting", roomId } : { state: "waiting", roomId, expiresAt },
+    );
     return { success: true, roomId, pairingUrl, expiresAt };
   }
 

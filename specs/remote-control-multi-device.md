@@ -43,6 +43,8 @@ desktop-continuous 不变，不另建 Agent、Local Host 或远程会话。
   幂等补发 bridge.open，Main 复用 port 并重发 Initialize，避免依赖 Worker 缓冲跨休眠存活。
 - pairing.refresh 按 capHash 幂等更新，重复 room.create 不延长同一链接 TTL。
   bridge.close 仅关闭指定 transport；device.revoke 移除指定授权；room.stop 才关闭全部。
+- Desktop Main 可在 `room.create` 发送本机名称 `desktopName`，Worker 将名称写入该房间的连接元数据，并在设备鉴权成功后的手机 `bridge.open` 返回。二维码和未授权响应保持现有字段。名称为可选扩展，旧端继续使用原有流程。
+- LLink 按本机设备条目保存获授权房间返回的名称，本机备注优先。更换房间时等待该房间完成鉴权再刷新名称。
 
 ## 前端
 
@@ -58,10 +60,12 @@ sequenceDiagram
   participant W as Worker Room
   participant M as Desktop Main
   participant H as 同一窗口 Host / CLI
+  M->>W: room.create，附可选桌面名称
   A->>W: 有效链接请求 A
   W->>M: 独立裁决 A
   M->>W: 允许 A
   M->>H: replayable attachment A
+  W-->>A: 已鉴权 bridge.open，可选桌面名称
   B->>W: 同一链接请求 B
   W->>M: 独立裁决 B（保留 A）
   M->>W: 允许 B

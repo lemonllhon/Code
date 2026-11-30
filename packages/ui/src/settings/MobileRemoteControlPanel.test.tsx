@@ -20,6 +20,7 @@ registerHooks({
 
 const { LCodeIntlProvider } = await import("@/i18n/IntlProvider.js");
 const { PlatformProvider } = await import("@/hooks/usePlatform.js");
+const { useRemoteControl } = await import("@/hooks/useRemoteControl.js");
 const { MobileRemoteControlPanel } = await import("./MobileRemoteControlPanel.js");
 const { RemotePairingPanel } = await import("./RemotePairingPanel.js");
 
@@ -168,14 +169,16 @@ function makeBridgePlatformStub(configOverrides: Record<string, unknown> = {}) {
   } as unknown as IPlatformService;
 }
 
-function renderPanel(
-  platform: IPlatformService,
-  props?: Partial<Parameters<typeof MobileRemoteControlPanel>[0]>,
-): string {
+type PanelProps = Omit<Parameters<typeof MobileRemoteControlPanel>[0], "remote">;
+
+function renderPanel(platform: IPlatformService, props?: PanelProps): string {
+  function Panel() {
+    return <MobileRemoteControlPanel remote={useRemoteControl(platform)} {...props} />;
+  }
   return renderToStaticMarkup(
     <LCodeIntlProvider initialLocale="zh-CN">
       <PlatformProvider platform={platform}>
-        <MobileRemoteControlPanel {...props} />
+        <Panel />
       </PlatformProvider>
     </LCodeIntlProvider>,
   );

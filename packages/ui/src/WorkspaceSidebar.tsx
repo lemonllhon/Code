@@ -12,7 +12,6 @@ import { useLCodeStore } from "@/store/StoreProvider.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceReadOnly, isWorkspaceTab } from "@/store/tabStore.js";
 import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
-import { MobileRemoteControlPanel } from "@/settings/MobileRemoteControlPanel.js";
 import { hasDesktopPlatformCapability } from "@/settings/settingsPageConfig.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { isThemeValue, type Theme } from "@/useTheme.js";
@@ -309,17 +308,17 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
             onThemeChange={handleThemeChange}
             onSettingsButtonClick={openSettingsTab}
             onSettingsButtonIntent={preloadSettingsPage}
-            remoteControlPanel={
-              showRemoteControlFooterEntry ? (
-                <MobileRemoteControlPanel
-                  mirrorWorkspace={{
-                    remoteSessionId: workspaceRemoteSessionId,
-                    workspacePath,
-                    workspaceIdentity,
-                  }}
-                  onOpenSettings={openRemoteControlSettings}
-                />
-              ) : undefined
+            remoteControl={
+              showRemoteControlFooterEntry
+                ? {
+                    mirrorWorkspace: {
+                      remoteSessionId: workspaceRemoteSessionId,
+                      workspacePath,
+                      workspaceIdentity,
+                    },
+                    onOpenSettings: openRemoteControlSettings,
+                  }
+                : undefined
             }
             onUsageClick={openSettingsTab}
             onLogin={onLogin}

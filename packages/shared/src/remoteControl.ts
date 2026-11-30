@@ -2,7 +2,14 @@
  * 契约唯一事实源:cfworker-remote/PROTOCOL.md(§2 控制帧、§4 凭据、§5 配对 URL、§6.3 桌面内部 IPC)。
  * 本文件只覆盖 Desktop Main 侧需要序列化/校验的契约面;Worker DO 内部状态不在此建模。 */
 import { z } from "zod";
+import {
+  assertNoControlCharacters,
+  REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH,
+  remoteControlDisplayNameSchema,
+} from "./remoteControlDisplayName.js";
 import { nonEmptyStringSchema } from "./validation.js";
+
+export { REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH };
 
 /** 控制帧协议版本位;每条 socket 的第一个控制帧必须携带 proto:1(PROTOCOL.md §1.2)。 */
 export const REMOTE_CONTROL_PROTO_VERSION = 1;
@@ -12,8 +19,6 @@ export const DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL = "https://code.lemon.vin";
 export const DEFAULT_REMOTE_CONTROL_PAIRING_TTL_MS = 300_000;
 /** room.create 携带的已授权设备凭据哈希上限(PROTOCOL.md §4.3.2)。 */
 export const REMOTE_CONTROL_MAX_PERSISTED_DEVICES = 64;
-/** deviceName 由手机端从 UA 派生,Worker 侧保证去控制字符后的长度上限(PROTOCOL.md §2.2)。 */
-export const REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH = 64;
 export const REMOTE_CONTROL_UA_MAX_LENGTH = 256;
 /** 配对 URL 的 capability 固定经 fragment 传递,键名 c= 留扩展位(PROTOCOL.md §5)。 */
 export const REMOTE_CONTROL_PAIRING_FRAGMENT_KEY = "c";
@@ -22,18 +27,6 @@ const base64UrlSchema = z
   .string()
   .min(1)
   .regex(/^[A-Za-z0-9_-]+$/, "must be base64url");
-
-/** deviceName/ua 由手机端从 UA 派生,Worker 保证去控制字符;桌面侧入库前同样拒绝控制字符。
- * 逐字符判断避免安全正则本身触发 lint 的 no-control-regex 警告(与 officeFilePreview 同做法)。 */
-function assertNoControlCharacters(value: string): boolean {
-  for (const char of value) {
-    const codePoint = char.codePointAt(0) ?? 0;
-    if (codePoint <= 0x1f || codePoint === 0x7f) {
-      return false;
-    }
-  }
-  return true;
-}
 
 // ============================================================================
 // Worker 控制帧词表 —— 桌面 host socket 上发送/接收的 TEXT 帧(PROTOCOL.md §2.2/§2.3)
@@ -50,6 +43,8 @@ export const remoteControlRoomCreateFrameSchema = z
     multiDevice: z.literal(true).optional(),
     /** 保留已授权房间的 host 身份绑定，支持桌面重启恢复。 */
     persistentRoom: z.literal(true).optional(),
+    /** 房间的桌面名称，仅在 Worker 验证设备凭据后告知手机。 */
+    desktopName: remoteControlDisplayNameSchema.optional(),
     devices: z
       .array(
         z
@@ -144,11 +139,7 @@ export const remoteControlPairingRequestedFrameSchema = z
     proto: z.literal(REMOTE_CONTROL_PROTO_VERSION),
     requestId: nonEmptyStringSchema,
     roomId: base64UrlSchema,
-    deviceName: z
-      .string()
-      .min(1)
-      .max(REMOTE_CONTROL_DEVICE_NAME_MAX_LENGTH)
-      .refine(assertNoControlCharacters, "must not contain control characters"),
+    deviceName: remoteControlDisplayNameSchema,
     ua: z
       .string()
       .max(REMOTE_CONTROL_UA_MAX_LENGTH)
