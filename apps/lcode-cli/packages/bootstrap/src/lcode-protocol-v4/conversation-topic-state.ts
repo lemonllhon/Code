@@ -7,6 +7,7 @@ import type {
   SubscribeAck,
 } from "@lcode/shared/lcode-protocol-v4";
 import { PROTOCOL_V4_LIMITS } from "@lcode/shared/lcode-protocol-v4";
+import type { DeferredFileChangeHydrator } from "./deferred-file-change-summaries.js";
 import { ProductProjection } from "./product-projection.js";
 import type { TopicFrameReservation } from "./topic-frame-reservation.js";
 import { getWireSnapshot, measureWireSnapshotBytes } from "./conversation-topic-queries.js";
@@ -83,6 +84,14 @@ export type ConversationSubscriberBufferResult =
     }
   | { kind: "overflow" };
 
+export interface ConversationHydrationTiming {
+  cliResumeMs?: number;
+  cliHydrateLoadMs?: number;
+  cliFileChangesMs?: number;
+  cliRehydrateMs?: number;
+  deferredFileChangeTurns?: number;
+}
+
 export interface ConversationTopicState {
   readonly sessionId: string;
   logEpoch: string;
@@ -104,6 +113,10 @@ export interface ConversationTopicState {
   nextLogicalFrameSerial: number;
   /** 当前 snapshot logical frame 的保守上界；流式追加只累计增量，逼近上限才精确序列化。 */
   wireSnapshotBytesUpperBound: number;
+  /** 长会话冷打开阶段延后的历史文件变更按需加载器；rehydrate 换代时原子替换。 */
+  deferredFileChangeHydrator: DeferredFileChangeHydrator | null;
+  /** 最近一次冷恢复/重物化的子阶段耗时诊断（仅用于冷 subscribe ACK openTiming）。 */
+  lastHydrationTiming: ConversationHydrationTiming | null;
 }
 
 export function createConversationTopicState(
@@ -141,6 +154,8 @@ export function createConversationTopicState(
     nextSubscriptionSerial: 1,
     nextLogicalFrameSerial: 1,
     wireSnapshotBytesUpperBound: 0,
+    deferredFileChangeHydrator: null,
+    lastHydrationTiming: null,
   };
   state.wireSnapshotBytesUpperBound = measureWireSnapshotBytes(state, getWireSnapshot(state));
   return state;

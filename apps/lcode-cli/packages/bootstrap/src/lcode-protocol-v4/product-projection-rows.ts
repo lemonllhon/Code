@@ -1,7 +1,7 @@
 // 行身份、已有索引和 runtime/product turn 寻址；不新增索引或行状态。
 // host 是 ProductProjection 原实例的窄借用视图；函数不持有副本或另建 owner。
 import type { ProductProjectionState, ConversationEditTarget } from "./product-projection-state.js";
-import type { SessionEvent } from "@lcode/contracts";
+import type { SessionEvent, TurnFileChangeSummary } from "@lcode/contracts";
 import type {
   ConversationRow,
   ConversationDelta,
@@ -187,4 +187,71 @@ export function pruneRemovedSubagentIndexes(host: FindSubagentRowHost): void {
     // 避免长会话随已删除历史持续增长；普通事件不会扫描该索引。
     host.subagentRowIdByAgentId.delete(agentId);
   }
+}
+
+/**
+ * 将冷打开阶段延后读取的真实文件变更摘要回填到历史 turnHeader 行。
+ *
+ * 保持 revision / logEpoch 不变、保留已有 fileChanges.state（如 reverted）；
+ * 若某轮所有快照缺失或无有效文件变更，则清除占位 fileChanges 与 canRewindFiles。
+ */
+export function hydrateDeferredTurnFileChanges(
+  host: FindRowHost,
+  updates: ReadonlyArray<{ rowId: number; summary: TurnFileChangeSummary | null }>,
+): number[] {
+  if (updates.length === 0) return [];
+  let nextWindow: ConversationRow[] | null = null;
+  const updatedRowIds: number[] = [];
+  for (const { rowId, summary } of updates) {
+    const index = host.rowIndexById.get(rowId);
+    if (index === undefined) continue;
+    const row = (nextWindow ?? host.snapshot.rows.window)[index];
+    if (row?.kind !== "turnHeader") continue;
+    if (!summary || summary.files <= 0) {
+      if (!row.fileChanges && !row.actions?.canRewindFiles) continue;
+      const nextRow: ConversationRow = { ...row };
+      delete nextRow.fileChanges;
+      if (nextRow.actions?.canRewindFiles) {
+        const nextActions = { ...nextRow.actions };
+        delete nextActions.canRewindFiles;
+        if (Object.keys(nextActions).length > 0) nextRow.actions = nextActions;
+        else delete nextRow.actions;
+      }
+      nextWindow ??= [...host.snapshot.rows.window];
+      nextWindow[index] = nextRow;
+      updatedRowIds.push(rowId);
+      continue;
+    }
+    const state = row.fileChanges?.state ?? "active";
+    if (
+      row.fileChanges &&
+      row.fileChanges.files === summary.files &&
+      row.fileChanges.additions === summary.additions &&
+      row.fileChanges.deletions === summary.deletions &&
+      row.fileChanges.state === state
+    ) {
+      continue;
+    }
+    nextWindow ??= [...host.snapshot.rows.window];
+    nextWindow[index] = {
+      ...row,
+      fileChanges: {
+        additions: summary.additions,
+        deletions: summary.deletions,
+        files: summary.files,
+        state,
+      },
+    };
+    updatedRowIds.push(rowId);
+  }
+  if (nextWindow) {
+    host.snapshot = {
+      ...host.snapshot,
+      rows: {
+        ...host.snapshot.rows,
+        window: nextWindow,
+      },
+    };
+  }
+  return updatedRowIds;
 }

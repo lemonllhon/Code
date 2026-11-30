@@ -83,6 +83,7 @@ import {
   reconcileFollowingForContentAnchor,
   resolveFollowingAfterScroll,
   resolvePendingScrollMemoryRestoreWait,
+  resolveUserScrollIntentAction,
   shouldAdjustVirtualizerForItemSizeChange,
   shouldShowBackToBottom,
   shouldTriggerLoadOlder,
@@ -93,6 +94,10 @@ import {
   type PrependVirtualAnchor,
   type TimelineUserScrollIntent,
 } from "@/v4/timelineScrollAnchor.js";
+import {
+  isEditableScrollTarget,
+  isScrollIntentConsumedByNestedTarget,
+} from "@/v4/timelineScrollNestedTarget.js";
 import { useConversationTimelineFind } from "@/v4/useConversationTimelineFind.js";
 import { ConversationSelectionTooltip } from "@/v4/ConversationSelectionTooltip.js";
 import type { ConversationSelectionReference } from "@/lib/conversationSelectionReference.js";
@@ -117,16 +122,6 @@ function scheduleMicrotask(callback: () => void): void {
     return;
   }
   void Promise.resolve().then(callback);
-}
-
-function isEditableScrollTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return (
-    target.isContentEditable ||
-    target.tagName === "INPUT" ||
-    target.tagName === "TEXTAREA" ||
-    target.tagName === "SELECT"
-  );
 }
 
 // v4 时间线重写滚动控件时把可访问名称误做成了可见文字，偏离旧版
@@ -459,6 +454,8 @@ function ConversationTimelineImpl({
   // loadOlder 相关值经 ref 读取，保持 handleScroll 稳定引用。
   const loadOlderRef = useRef({ canLoadOlder, loadingOlder, onLoadOlder });
   loadOlderRef.current = { canLoadOlder, loadingOlder, onLoadOlder };
+  const backgroundScrollLockedRef = useRef(backgroundScrollLocked);
+  backgroundScrollLockedRef.current = backgroundScrollLocked;
   const followingRef = useRef(initialFollowing());
   const programmaticScrollFrameRef = useRef<number | null>(null);
   const userScrollIntentRef = useRef<{
@@ -682,15 +679,39 @@ function ConversationTimelineImpl({
   }, []);
 
   const markUserScrollIntent = useCallback(
-    (intent: TimelineUserScrollIntent) => {
-      if (intent === "none") return;
-      userScrollIntentRef.current = { intent, observedAt: Date.now() };
+    (intent: TimelineUserScrollIntent, target?: EventTarget | null) => {
+      if (intent === "none" || backgroundScrollLockedRef.current) return;
       const element = scrollRef.current;
-      // running -> terminal 会在同一帧迁移 live tail、折叠工作历史并触发
-      // virtualizer 测高。向上滚动必须在 scroll 事件之前先拿走滚动权，否则终态
-      // layout effect 会拿过期的 following=true 把用户重新拽到底部。
-      if (intent === "awayFromBottom" && element && element.scrollHeight > element.clientHeight) {
+      if (element && isScrollIntentConsumedByNestedTarget(element, target, intent)) return;
+      userScrollIntentRef.current = { intent, observedAt: Date.now() };
+      if (!element) return;
+      const loadOlder = loadOlderRef.current;
+      const triggerPx = historyPrefetchTriggerPx(element.clientHeight);
+      // 根因：单轮折叠工作历史常使内容不足一屏或停在 scrollTop=0，浏览器不派发 scroll 事件；
+      // 向上意图必须在此直接解除跟随并按预取阈值拉取更早历史，且受 backgroundScrollLocked 保护。
+      const action = resolveUserScrollIntentAction({
+        intent,
+        backgroundScrollLocked: backgroundScrollLockedRef.current,
+        metrics: {
+          scrollTop: element.scrollTop,
+          viewportHeight: element.clientHeight,
+          contentHeight: element.scrollHeight,
+        },
+        canLoadOlder: loadOlder.canLoadOlder,
+        loadingOlder: loadOlder.loadingOlder,
+        triggerPx,
+      });
+      if (action.nextFollowing === false) {
         commitFollowing(false);
+        pendingDetachedScrollRestoreRef.current = null;
+        userAdjustedScrollSinceRestoreRef.current = true;
+      } else if (action.nextFollowing === true) commitFollowing(true);
+      if (action.triggerLoadOlder) {
+        logger.debug("[v4-timeline] 向上滚动意图触发更早历史加载", {
+          scrollTop: element.scrollTop,
+          triggerPx,
+        });
+        loadOlder.onLoadOlder?.();
       }
     },
     [commitFollowing],
@@ -698,7 +719,8 @@ function ConversationTimelineImpl({
 
   const handleWheelCapture = useCallback(
     (event: ReactWheelEvent<HTMLDivElement>) => {
-      markUserScrollIntent(timelineWheelScrollIntent(event.deltaY));
+      if (event.ctrlKey || event.metaKey) return;
+      markUserScrollIntent(timelineWheelScrollIntent(event.deltaY, event.deltaX), event.target);
     },
     [markUserScrollIntent],
   );
@@ -712,7 +734,7 @@ function ConversationTimelineImpl({
       const nextClientY = event.touches[0]?.clientY;
       const previousClientY = touchClientYRef.current;
       if (nextClientY === undefined || previousClientY === null) return;
-      markUserScrollIntent(timelineTouchScrollIntent(previousClientY, nextClientY));
+      markUserScrollIntent(timelineTouchScrollIntent(previousClientY, nextClientY), event.target);
       touchClientYRef.current = nextClientY;
     },
     [markUserScrollIntent],
@@ -730,6 +752,7 @@ function ConversationTimelineImpl({
           shiftKey: event.shiftKey,
           editableTarget: isEditableScrollTarget(event.target),
         }),
+        event.target,
       );
     },
     [markUserScrollIntent],
@@ -854,6 +877,7 @@ function ConversationTimelineImpl({
         following: followingRef.current,
         metrics,
         lastObservedScrollTop: lastObservedScrollTopRef.current,
+        userScrollIntent: getActiveUserScrollIntent(),
       });
       return {
         scrollTop: element.scrollTop,
@@ -863,7 +887,7 @@ function ConversationTimelineImpl({
         updatedAt: Date.now(),
       };
     },
-    [],
+    [getActiveUserScrollIntent],
   );
 
   const cacheCurrentScrollMemoryState = useCallback(
@@ -1104,6 +1128,7 @@ function ConversationTimelineImpl({
     const following = resolveFollowingAfterScroll({
       following: followingRef.current,
       source: scrollSource,
+      userScrollIntent,
       metrics: {
         scrollTop: element.scrollTop,
         viewportHeight: element.clientHeight,

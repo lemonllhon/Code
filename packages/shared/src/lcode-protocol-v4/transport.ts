@@ -22,6 +22,7 @@ import {
   runtimeEnvironmentProtocolCapabilitySchema,
   type RuntimeEnvironmentAction,
 } from "../runtimeEnvironment.js";
+import { conversationOpenTimingSchema, type ConversationOpenTiming } from "./open-timing.js";
 import { createTopicWireFrameSchema, topicWireFrameCandidateSchema } from "./wire.js";
 
 // ── 连接与握手 ──
@@ -116,29 +117,7 @@ export const subscribeAckSchema = z.object({
 });
 export type SubscribeAck = z.infer<typeof subscribeAckSchema>;
 
-const openTimingMsSchema = z.number().int().nonnegative().optional();
-const openTimingCountSchema = z.number().int().nonnegative().optional();
-
-/**
- * Desktop session 首次打开的低频诊断 timing；只挂在 conversation subscribe ACK，
- * 不进入 snapshot、delta、sessions-index 或 workspace-config。
- */
-export const conversationOpenTimingSchema = z
-  .object({
-    version: z.literal(1),
-    hostPrepareMs: openTimingMsSchema,
-    providerRegistrySyncMs: openTimingMsSchema,
-    taskMetaReadMs: openTimingMsSchema,
-    cliRequestMs: openTimingMsSchema,
-    cliBootstrapMs: openTimingMsSchema,
-    cliSessionRestoreMs: openTimingMsSchema,
-    initialFrameEncodeMs: openTimingMsSchema,
-    cliProcessState: z.enum(["spawned", "reused"]).optional(),
-    sessionRuntimeState: z.enum(["cold", "warm"]).optional(),
-    snapshotRowCount: openTimingCountSchema,
-  })
-  .strict();
-export type ConversationOpenTiming = z.infer<typeof conversationOpenTimingSchema>;
+export { conversationOpenTimingSchema, type ConversationOpenTiming };
 
 const conversationSubscribeAckSchema = subscribeAckSchema.extend({
   openTiming: conversationOpenTimingSchema.optional(),

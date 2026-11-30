@@ -20,8 +20,9 @@ import type {
 } from "@lcode/shared/lcode-protocol-v4";
 import type { ConversationNormalizationDiagnostic } from "./event-normalizer.js";
 import { establishedStreamingAppend } from "./product-projection-model-stream.js";
-import type { SessionEvent } from "@lcode/contracts";
+import type { SessionEvent, TurnFileChangeSummary } from "@lcode/contracts";
 import { seedConfig, seedUsage } from "./product-projection-model-config.js";
+import { hydrateDeferredTurnFileChanges } from "./product-projection-rows.js";
 import { seedSharedContextImport } from "./product-projection-session.js";
 import { seedSubagents } from "./product-projection-subagent-manifest.js";
 import {
@@ -164,7 +165,10 @@ export class ProductProjection {
   constructor(
     sessionId: string,
     logEpoch: string,
-    blockers: Pick<ConversationSnapshot, "workflowOwnerUnavailable" | "worktreeRecoveryRequired"> = {},
+    blockers: Pick<
+      ConversationSnapshot,
+      "workflowOwnerUnavailable" | "worktreeRecoveryRequired"
+    > = {},
   ) {
     this.snapshot = createInitialConversationSnapshot(sessionId, logEpoch);
     if (blockers.workflowOwnerUnavailable)
@@ -219,6 +223,12 @@ export class ProductProjection {
 
   seedSubagents(seed: SessionSubagentsSeed): void {
     seedSubagents(this.projectionState, seed);
+  }
+
+  hydrateDeferredTurnFileChanges(
+    updates: ReadonlyArray<{ rowId: number; summary: TurnFileChangeSummary | null }>,
+  ): number[] {
+    return hydrateDeferredTurnFileChanges(this.projectionState, updates);
   }
 
   /**

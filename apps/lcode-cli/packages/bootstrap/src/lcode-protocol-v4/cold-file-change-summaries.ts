@@ -27,13 +27,13 @@ interface FileChangeAggregate {
   writeCount: number;
 }
 
-interface WorkspaceCheckpointWithTurn {
+export interface WorkspaceCheckpointWithTurn {
   checkpoint: ReturnType<typeof parseCheckpointCreatedPayload>;
   turnId: string | null;
 }
 
-type ReadArtifact = (snapshotRef: string) => Promise<string>;
-const MAX_PARALLEL_ARTIFACT_READS = 8;
+export type ReadArtifact = (snapshotRef: string) => Promise<string>;
+export const MAX_PARALLEL_ARTIFACT_READS = 8;
 
 function isSplitProductTurnId(turnId: string | null | undefined): boolean {
   return Boolean(turnId?.includes("~"));
@@ -253,52 +253,69 @@ export async function readConversationFileChangesFromEvents(input: {
   );
 }
 
-export async function buildColdFileChangeSummaries(input: {
-  events: readonly SessionEvent[];
-  messageIds: readonly string[];
-  onArtifactError?: (messageId: string, error: unknown) => void;
-  readArtifact: ReadArtifact;
-}): Promise<ReadonlyMap<string, TurnFileChangeSummary>> {
-  const durableMessageIds = new Set(input.messageIds);
+export function groupWorkspaceCheckpointsByMessageId(
+  events: readonly SessionEvent[],
+  messageIds: readonly string[],
+): Map<string, WorkspaceCheckpointWithTurn[]> {
+  const durableMessageIds = new Set(messageIds);
   const checkpointsByMessageId = new Map<string, WorkspaceCheckpointWithTurn[]>();
-  for (const entry of workspaceCheckpoints(input.events)) {
+  for (const entry of workspaceCheckpoints(events)) {
     const messageId = String(entry.checkpoint.targetMessageId ?? entry.checkpoint.messageId);
     if (!durableMessageIds.has(messageId)) continue;
     const entries = checkpointsByMessageId.get(messageId) ?? [];
     entries.push(entry);
     checkpointsByMessageId.set(messageId, entries);
   }
+  return checkpointsByMessageId;
+}
 
+export async function aggregateCheckpointGroupToTurnSummary(input: {
+  checkpoints: readonly WorkspaceCheckpointWithTurn[];
+  concurrency?: number;
+  readArtifact: ReadArtifact;
+}): Promise<TurnFileChangeSummary | null> {
+  const result = await aggregateWorkspaceCheckpoints(
+    input.checkpoints,
+    input.readArtifact,
+    input.concurrency ?? 1,
+  );
+  if (result.items.length === 0) return null;
+  return {
+    additions: result.additions,
+    deletions: result.deletions,
+    files: result.files,
+    items: result.items.map((item) => ({
+      additions: item.additions,
+      deletions: item.deletions,
+      path: item.path,
+      toolNames: item.toolNames,
+      writeCount: item.writeCount,
+    })),
+  };
+}
+
+export async function buildColdFileChangeSummariesForGroups(input: {
+  groups: ReadonlyArray<readonly [string, readonly WorkspaceCheckpointWithTurn[]]>;
+  onArtifactError?: (messageId: string, error: unknown) => void;
+  readArtifact: ReadArtifact;
+}): Promise<Map<string, TurnFileChangeSummary>> {
   const summaries = new Map<string, TurnFileChangeSummary>();
-  const groups = [...checkpointsByMessageId.entries()];
   let cursor = 0;
-  const workerCount = Math.min(MAX_PARALLEL_ARTIFACT_READS, groups.length);
+  const workerCount = Math.min(MAX_PARALLEL_ARTIFACT_READS, input.groups.length);
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
-      while (cursor < groups.length) {
-        const group = groups[cursor];
+      while (cursor < input.groups.length) {
+        const group = input.groups[cursor];
         cursor += 1;
         if (!group) continue;
         const [messageId, checkpoints] = group;
         try {
-          const result = await aggregateWorkspaceCheckpoints(
+          const summary = await aggregateCheckpointGroupToTurnSummary({
             checkpoints,
-            input.readArtifact,
-            Math.floor(MAX_PARALLEL_ARTIFACT_READS / workerCount),
-          );
-          if (result.items.length === 0) continue;
-          summaries.set(messageId, {
-            additions: result.additions,
-            deletions: result.deletions,
-            files: result.files,
-            items: result.items.map((item) => ({
-              additions: item.additions,
-              deletions: item.deletions,
-              path: item.path,
-              toolNames: item.toolNames,
-              writeCount: item.writeCount,
-            })),
+            concurrency: Math.floor(MAX_PARALLEL_ARTIFACT_READS / workerCount),
+            readArtifact: input.readArtifact,
           });
+          if (summary) summaries.set(messageId, summary);
         } catch (error) {
           input.onArtifactError?.(messageId, error);
         }
@@ -306,6 +323,23 @@ export async function buildColdFileChangeSummaries(input: {
     }),
   );
   return summaries;
+}
+
+export async function buildColdFileChangeSummaries(input: {
+  events: readonly SessionEvent[];
+  messageIds: readonly string[];
+  onArtifactError?: (messageId: string, error: unknown) => void;
+  readArtifact: ReadArtifact;
+}): Promise<ReadonlyMap<string, TurnFileChangeSummary>> {
+  const checkpointsByMessageId = groupWorkspaceCheckpointsByMessageId(
+    input.events,
+    input.messageIds,
+  );
+  return buildColdFileChangeSummariesForGroups({
+    groups: [...checkpointsByMessageId.entries()],
+    onArtifactError: input.onArtifactError,
+    readArtifact: input.readArtifact,
+  });
 }
 
 function createFinalPatch(path: string, beforeContent: string, afterContent: string): DiffHunk[] {

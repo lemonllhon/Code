@@ -71,11 +71,13 @@ export function ensureColdReadyPublisher(
   const operation = Promise.resolve().then(async () => {
     // 查询可能已建历史投影。先等该投影收口，实际恢复后再补 live config 和事件源。
     await gateway.hydrationInFlight.get(sessionId)?.catch(() => undefined);
+    const resumeStartedAt = performance.now();
     const outcome = await gateway.coldResume.ensureResumed(
       sessionId,
       resumeThoughtLevel,
       workspace,
     );
+    const cliResumeMs = Math.max(0, Math.round(performance.now() - resumeStartedAt));
     const blockers = outcome.status === "observed" ? outcome : undefined;
     const previous = gateway.publishers.get(sessionId)?.getSnapshot();
     const recoveryChanged =
@@ -97,6 +99,7 @@ export function ensureColdReadyPublisher(
           }
         : undefined,
     );
+    publisher.recordColdResumeMs(cliResumeMs);
     gateway.coldResume.markObservedReady(sessionId, outcome);
     if (outcome.status === "resumed") gateway.detachedTerminalAt.delete(sessionId);
     return publisher;
@@ -164,12 +167,10 @@ export function hydratePublisher(
     workspace,
     recovery,
   ).finally(() => {
-    if (gateway.hydrationBuffers.get(sessionId) === buffer) {
+    if (gateway.hydrationBuffers.get(sessionId) === buffer)
       gateway.hydrationBuffers.delete(sessionId);
-    }
-    if (gateway.hydrationInFlight.get(sessionId) === hydration) {
+    if (gateway.hydrationInFlight.get(sessionId) === hydration)
       gateway.hydrationInFlight.delete(sessionId);
-    }
   });
   gateway.hydrationInFlight.set(sessionId, hydration);
   return hydration;
@@ -211,15 +212,15 @@ export async function performHydration(
         })
     : { events: [] as SessionEvent[], synthesized: false, sourceEventSeq: 0 };
 
+  const cliHydrateLoadMs = Math.max(0, Math.round(performance.now() - hydrationStartedAt));
   gateway.host.onDebug?.(
     `v4 hydrate loaded session=${sessionId} events=${loaded.events.length} ` +
       `synthesized=${String(loaded.synthesized)} sourceEventSeq=${String(loaded.sourceEventSeq ?? 0)} ` +
-      `durationMs=${String(Math.max(0, Math.round(performance.now() - hydrationStartedAt)))}`,
+      `durationMs=${String(cliHydrateLoadMs)}`,
   );
 
-  if (gateway.disposed || buffer.cancelled) {
+  if (gateway.disposed || buffer.cancelled)
     throw new Error(`v4 hydration cancelled for session ${sessionId}`);
-  }
 
   const latestPublisher = gateway.publishers.get(sessionId);
   const repairingContent =
@@ -282,9 +283,8 @@ export async function performHydration(
     gateway.hydrationBuffers.delete(sessionId);
     seedPublisherConfig(gateway, sessionId, latestPublisher);
     if (loaded.configSeed) latestPublisher.seedConfig(loaded.configSeed);
-    if (loaded.sharedContextImport) {
+    if (loaded.sharedContextImport)
       latestPublisher.seedSharedContextImport(loaded.sharedContextImport);
-    }
     await seedPublisherUsage(
       gateway,
       sessionId,
@@ -316,6 +316,8 @@ export async function performHydration(
   publisher.rehydrate(events, {
     // 修复会替换已丢内容的历史，即使新旧 seq 相同，旧 base 也不能续传。
     ...(repairingContent ? { logEpoch: gateway.createLogEpoch(sessionId) } : {}),
+    deferredFileChangeHydrator: loaded.deferredFileChangeHydrator ?? null,
+    hydrationTiming: { cliHydrateLoadMs, ...loaded.loadTiming },
     preserveReservation: (reservation) => gateway.controlReservations.has(reservation),
     ...(recovery ? { recovery } : {}),
     // 恢复时 transcript/event store 可能仍含运行期已拒绝的超大正文。不能让同一事实
@@ -350,9 +352,7 @@ export async function performHydration(
     )
       recordDetachedTurnLifecycle(gateway, sessionId, publisher, lastBoundary);
   }
-  if (loaded.sharedContextImport) {
-    publisher.seedSharedContextImport(loaded.sharedContextImport);
-  }
+  if (loaded.sharedContextImport) publisher.seedSharedContextImport(loaded.sharedContextImport);
   if (loaded.subagentsSeed) publisher.seedSubagents(loaded.subagentsSeed);
   // 同次恢复的种子先应用，再补 live buffer；较新的使用量和选模事件始终获胜。
   if (loaded.usageSeed) publisher.seedUsage(loaded.usageSeed);
@@ -409,19 +409,16 @@ export async function performHydration(
   }
   // publisher 已替换且 buffer 已同步补齐；在 usage seed 的异步等待窗口内，新 raw
   // event 直接走上面的 per-session sequence state 进入新 publisher，不再需要二次 replay。
-  if (gateway.hydrationBuffers.get(sessionId) === buffer) {
+  if (gateway.hydrationBuffers.get(sessionId) === buffer)
     gateway.hydrationBuffers.delete(sessionId);
-  }
   // 冷恢复种子（重放之后）：resume 已把历史会话的上次选型写回 runtime
   // （reconcileResumedRuntimeSettings），而合成/持久化事件里可能没有 ModelSelected——
   // 种子只填事件未触碰的字段，日志有值时以日志为准（冷恢复口径）。
   seedPublisherConfig(gateway, sessionId, publisher);
-  if (loaded.usageSeed === undefined) {
+  if (loaded.usageSeed === undefined)
     await seedPublisherUsage(gateway, sessionId, publisher, persistedMessages);
-  }
-  if (gateway.disposed || buffer.cancelled || gateway.publishers.get(sessionId) !== publisher) {
+  if (gateway.disposed || buffer.cancelled || gateway.publishers.get(sessionId) !== publisher)
     throw new Error(`v4 hydration cancelled for session ${sessionId}`);
-  }
   if (publisher.getDroppedContentStreamEventCount() === 0) {
     gateway.hydratedSessions.add(sessionId);
     if (repair && gateway.contentRepairs.get(sessionId) === repair)

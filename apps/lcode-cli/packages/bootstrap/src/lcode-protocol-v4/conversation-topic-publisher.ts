@@ -1,6 +1,7 @@
 import { type SessionEvent } from "@lcode/contracts";
 import type {
   CommandEnvelope,
+  ConversationRow,
   ConversationRowTarget,
   ConversationSnapshot,
   ConversationTopicFrame,
@@ -18,6 +19,7 @@ import {
 } from "./product-projection.js";
 import type { TopicFrameReservation } from "./topic-frame-reservation.js";
 import {
+  type ConversationHydrationTiming,
   type ConversationSubscribeParams,
   type ConversationSubscribeResult,
   type ConversationResyncRequest,
@@ -27,6 +29,7 @@ import {
 } from "./conversation-topic-state.js";
 
 import * as queries from "./conversation-topic-queries.js";
+import * as deferredFiles from "./conversation-topic-deferred-files.js";
 import * as ingest from "./conversation-topic-ingest.js";
 import * as hydration from "./conversation-topic-hydration.js";
 import * as subscriptions from "./conversation-topic-subscriptions.js";
@@ -89,6 +92,25 @@ export class ConversationTopicPublisher {
     deliveryProfile: DeliveryProfileName = "replayable",
   ): V4ConversationRowsRangeResult {
     return queries.getRowsRange(this.state, params, deliveryProfile);
+  }
+
+  getWireSnapshotRows(deliveryProfile: DeliveryProfileName = "replayable"): ConversationRow[] {
+    return deferredFiles.getWireSnapshotRows(this.state, deliveryProfile);
+  }
+
+  ensureFileChangeSummariesForRows(rows: readonly ConversationRow[]): Promise<boolean> {
+    return deferredFiles.ensureDeferredFileChangeSummariesForRows(this.state, rows);
+  }
+
+  recordColdResumeMs(cliResumeMs: number): void {
+    this.state.lastHydrationTiming = {
+      ...this.state.lastHydrationTiming,
+      cliResumeMs,
+    };
+  }
+
+  getLastHydrationTiming(): ConversationHydrationTiming | null {
+    return this.state.lastHydrationTiming;
   }
 
   getPlans(): V4ConversationPlansResult {

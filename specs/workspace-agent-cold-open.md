@@ -17,10 +17,13 @@ SQLite 读取本地会话消息时按持久顺序逐行解码消息和 part。�
 
 普通阅读首帧只为时间线和可见目录处理会话行。局部分享的轮次、预览和可选项按分享草稿的作用域生成。用户进入局部分享时，选择面板立即读取当前窗口；退出后新到的窗口只更新阅读视图。分享草稿和会话投影分别由既有 store 管理。
 
-旧历史按窗口前插。发起分页后，时间线仍响应滚轮、触屏与滚动条。真正提交前插时，Renderer 从旧 DOM 读取此刻可见的轮次和视口偏移，按新窗口中同一轮次的位置补偿插入高度。分页期间移动或切换会话分别使用当前视口或新会话作用域。测高完成后继续使用既有虚拟列表补偿。布局产生的滚动事件不触发下一页，连续向上阅读仍可按需预取。
+旧历史按窗口前插。发起分页后，时间线仍响应滚轮、触屏与滚动条。真正提交前插时，Renderer 从旧 DOM 读取此刻可见的轮次和视口偏移，按新窗口中同一轮次的位置补偿插入高度。分页期间移动或切换会话分别使用当前视口或新会话作用域。测高完成后继续使用既有虚拟列表补偿。布局产生的滚动事件不触发下一页，连续向上阅读仍可按需预取。用户通过滚轮、触屏或键盘发出明确向上阅读意图（`awayFromBottom`）时，即使平滑滚动首帧仍落在底部 48 px 容差内也不得回判为跟随底部；当当前窗口不足一屏（无垂直溢出）或已停留在顶部且仍有更早历史（`canLoadOlder=true`）时，向上阅读意图直接解除跟随并按顶部预取阈值触发 `loadOlder`，同时尊重 `backgroundScrollLocked` 并忽略 Portal 浮层或可自行承接该方向滚动的嵌套滚动容器。
 
 ```text
-滚动触发预取 → 用户继续阅读 → React 变更前捕获当前轮次 → 前插窗口 → 按同一轮次校正
+向上滚动意图（滚轮/触屏/键盘） → 忽略 Portal / 可滚动子容器 / backgroundScrollLocked
+  → 解除 following（平滑滚动 48px 内不回弹）
+  → 视口无溢出或 scrollTop ≤ 预取阈值且 canLoadOlder → 直接触发 loadOlder
+  → React 变更前捕获当前轮次 → 前插窗口 → 按同一轮次校正
 ```
 
 长工作段在一行内更新当前动作和耗时，警示图标提示存在诊断。鼠标悬停或键盘聚焦时显示失败工具及具名非零退出码，退出码详情标明发出结果的已结束工具步骤，只识别同一行的具名退出码，不从另一行补检查名。后续动作单独显示，历史证据不决定当前会话状态。触屏点开展示相同信息；折叠保留工具与进度原文，最终答复独立。普通问答直接阅读，缺少可靠阶段信息时保留原记录。明确记录的主任务 TodoWrite 活动项变化可以划分阶段。按当时的状态向后关联原文，空白、歧义和旧记录按原序展示。阶段展开后可独立查阅工具与正文。需要确认的交互保持可操作。完成和换段尊重手动展开。运行时进度说明只报告有变化的事实。
@@ -61,13 +64,16 @@ Renderer 时间线持有当前会话、投影代和工作段的阅读选择。�
 - CLI 冷投影沿既有会话 reader 的身份和源水位取数，复用本次 reader 已读的 session 元数据，避免第二次获取分支和标题字段。不可变文件快照摘要与配置及 usage 取数并行，保留配置先于 usage 查询及 usage 内部的持久事实和实时投影顺序。完成后继续原合并、子任务校验和首帧序列，未改数据库和 wire schema。
 - 一次冷订阅只读取并解码一次目标会话的持久消息和 parts。正文使用当前分支，普通会话的子任务关系校验复用同批完整消息，选区辅助会话只校验自身的投影消息。桌面连续订阅和手机补放遵循相同的规则。
 - CLI 重建文件变更摘要时，在所有轮次之间共享八个不可变快照读取名额。单轮多次编辑可以并发读取，结果必须按原写入顺序合并为第一次写入前至最后一次写入后的净变更。单轮对同一文件仅编辑一次且快照已携带非空 `structuredPatch` 时，直接复用该补丁与行列计数，避免重复 `applyPatch` 与 `structuredPatch`；同一文件在单轮内多次编辑时，仅按需从最后一条可还原内容的快照解析最终正文，跳过中间写入的 `applyPatch`。单条快照缺失只影响该轮摘要，其余轮次可继续显示。
-- CLI 冷恢复在桥接水合层记录子阶段耗时诊断（`lcode_protocol.v4.cold_hydrate_materialization`：`materializationMs`、`fileChangesMs`、`checkpointCount`、`runtimeSeedMs`、`mergeMs`、`messageCount`、`eventCount`、`totalMs`），配合既有的 `lcode_protocol.session.resume_completed`（`durationMs`）与 Host `v4.conversation.subscribe.cold_phases`（`cliSessionRestoreMs`）定位长会话冷打开瓶颈；诊断日志不改变 wire schema、状态所有者与既有 `openTiming` 字段语义。
+- 长会话冷打开阶段，CLI 采用「尾窗急切 + 历史按需」策略重建文件变更摘要：仅急切读取末尾消息窗口（`120` 条消息）内的工作区 checkpoint artifact，并在首帧编码前兜底确保 60 行 wire 尾窗内全部 `turnHeader` 已就绪，使冷首帧与全量急切读取逐字节一致。更早轮次在冷合并阶段仅登记存在性占位与按 `messageId` 单飞的延迟加载器（保留 `RewindPerformed` 的 `state="reverted"` 与 `canRewindFiles` 裁决，且延迟加载器不持有完整 `reader` / 内存事件引用）；当 `rowsRange` 命中尚未物化的历史 `turnHeader` 时，按需并发（上限 8）读取其 checkpoint artifact 并就地回填真实 `files / additions / deletions`（全部快照缺失或无有效变更时清除该轮 `fileChanges` 与 `canRewindFiles`），不递增 `revision` / `logEpoch`，也不额外落库。
+- CLI 批量冷重放（`tryBatchHydration`）利用 `rows.window` 的 `rowId` 单调递增不变量以 O(1) 边界判断替代逐事件 `slice(-60)` / `Set` 分配，并用零分配的保守 JSON UTF-8 字节上界估算替代逐事件 `JSON.stringify`；触及 16 MiB 阈值与末条事件仍执行精确 `measureWireSnapshotBytes`，保留原有 fail-closed 与 strict fallback 语义。
+- CLI 冷恢复在桥接水合层记录子阶段耗时诊断（`lcode_protocol.v4.cold_hydrate_materialization`：`materializationMs`、`fileChangesMs`、`checkpointCount`、`deferredFileChangeTurns`、`runtimeSeedMs`、`mergeMs`、`messageCount`、`eventCount`、`totalMs`），同时在 `conversationOpenTimingSchema`（仅挂在 subscribe ACK，不进入 snapshot/delta/sessions-index/workspace-config）增加可选非负子阶段字段（`cliResumeMs`、`cliHydrateLoadMs`、`cliFileChangesMs`、`cliRehydrateMs`、`deferredFileChangeTurns`），供 Host `v4.conversation.subscribe.cold_phases` 直接输出长会话冷恢复拆解。
 - Renderer 侧的会话手动提交文件范围收集（`useSessionCommitMessageFiles`）按权威作用域与历史水位（含 `scopeKey`、`sessionId`、源工作区身份、`remoteSessionId`、`refreshKey` 与 `candidatePathsKey`）做有界 LRU 复用，并在切回同一未变更会话时直接命中，避免每次切换长会话都重复串行翻页扫描全量 `rowsRange`。`logEpoch`、终态 `fileChangesRevision`、子任务/工作流完成状态或显式刷新版本变化时自动失效重扫，不保存跨代过期范围。
 - 每个只读投影为批量 artifact 读取建立独立作用域。同会话目录的并发读取共享一次文件名枚举，正文仍随每次读请求取回。索引未收录的文件或已移动的路径沿用实时查找，支持旧 URI 和其他进程刚写入的快照。
 
 ```text
-CLI 冷投影 → 按消息收集工作区 checkpoint → 有界并发读取不可变 artifact
-          → 按各消息原写入顺序聚合 → 附上净变更摘要 → 返回正式首帧
+CLI 冷投影 → 按消息分组工作区 checkpoint
+           ├─ 尾窗消息（120 条）→ 有界并发读取 artifact → 附上净变更摘要 → 首帧尾窗兜底校验 → 返回正式首帧
+           └─ 更早消息 → 存在性占位 + 单飞延迟加载器（保留 reverted/canRewindFiles）→ rowsRange 命中时按需补齐
 ```
 
 ## 所有者与时序

@@ -60,9 +60,16 @@ export function resolveFollowingAfterScroll(input: {
   following: boolean;
   metrics: TimelineScrollMetrics;
   source: TimelineScrollEventSource;
+  /** 活跃用户滚动意图；平滑滚轮上滚首帧仍落在 48px 底部容差内时不得回判为贴底。 */
+  userScrollIntent?: TimelineUserScrollIntent;
   epsilonPx?: number;
 }): boolean {
   if (input.source !== "user") return input.following;
+  // 根因：Windows Electron/Chromium 平滑滚轮上滚首帧常仅移动 10–30px（仍 <= 48px 底部容差），
+  // 过去仅按 isAtBottom 裁决会把 following 立刻翻回 true，阻断 loadOlder 并让后续
+  // layout/ResizeObserver effect 把滚动条拽回底部。
+  // 修复依据：活跃用户意图明确向上（awayFromBottom）时，scroll 事件必须保持解除跟随。
+  if (input.userScrollIntent === "awayFromBottom") return false;
   return nextFollowingAfterScroll(input.metrics, input.epsilonPx);
 }
 
@@ -99,8 +106,12 @@ const UNOBSERVED_SCROLL_EPSILON_PX = 2;
 
 export type TimelineUserScrollIntent = "none" | "awayFromBottom" | "towardBottom" | "unknown";
 
-/** wheel 的 deltaY 与 scrollTop 同向：负值阅读更早内容，正值靠近底部。 */
-export function timelineWheelScrollIntent(deltaY: number): TimelineUserScrollIntent {
+/** wheel 的 deltaY 与 scrollTop 同向：负值阅读更早内容，正值靠近底部；横向滑动不计入纵轴。 */
+export function timelineWheelScrollIntent(
+  deltaY: number,
+  deltaX: number = 0,
+): TimelineUserScrollIntent {
+  if (Math.abs(deltaX) > Math.abs(deltaY)) return "none";
   if (deltaY < 0) return "awayFromBottom";
   if (deltaY > 0) return "towardBottom";
   return "none";
@@ -274,6 +285,73 @@ export function shouldTriggerLoadOlder(input: {
     !input.loadingOlder &&
     input.scrollTop <= (input.triggerPx ?? LOAD_OLDER_TRIGGER_PX)
   );
+}
+
+/**
+ * 向上意图到达时是否立即解除跟随。
+ * 根因：折叠工作段常使首屏无垂直溢出，旧逻辑要求 scrollHeight > clientHeight 才解除跟随。
+ * 修复依据：仍有更早历史（canLoadOlder=true）时也解除跟随；受 backgroundScrollLocked 保护。
+ */
+export function shouldDetachFollowingOnUserIntent(input: {
+  intent: TimelineUserScrollIntent;
+  backgroundScrollLocked?: boolean;
+  metrics: Pick<TimelineScrollMetrics, "viewportHeight" | "contentHeight">;
+  canLoadOlder: boolean;
+}): boolean {
+  if (input.backgroundScrollLocked || input.intent !== "awayFromBottom") return false;
+  return input.metrics.contentHeight > input.metrics.viewportHeight || input.canLoadOlder;
+}
+
+/** 向下意图且已在底部容差内（含无溢出或贴底无新 scroll 事件时）恢复底部跟随。 */
+export function shouldRestoreFollowingOnUserIntent(input: {
+  intent: TimelineUserScrollIntent;
+  backgroundScrollLocked?: boolean;
+  metrics: TimelineScrollMetrics;
+  epsilonPx?: number;
+}): boolean {
+  if (input.backgroundScrollLocked || input.intent !== "towardBottom") return false;
+  return isAtBottom(input.metrics, input.epsilonPx);
+}
+
+/**
+ * 向上意图到达时是否直接触发 loadOlder。
+ * 根因：无垂直溢出或已在 scrollTop === 0 时滚轮不派发 scroll 事件，仅靠 onScroll 会卡死。
+ * 修复依据：明确向上且 scrollTop <= 预取阈值时直接复用单飞 loadOlder，受锁滚动保护。
+ */
+export function shouldTriggerLoadOlderOnUserIntent(input: {
+  intent: TimelineUserScrollIntent;
+  backgroundScrollLocked?: boolean;
+  metrics: TimelineScrollMetrics;
+  canLoadOlder: boolean;
+  loadingOlder: boolean;
+  triggerPx?: number;
+}): boolean {
+  if (input.backgroundScrollLocked || input.intent !== "awayFromBottom") return false;
+  return shouldTriggerLoadOlder({
+    scrollTop: input.metrics.scrollTop,
+    canLoadOlder: input.canLoadOlder,
+    loadingOlder: input.loadingOlder,
+    triggerPx: input.triggerPx,
+  });
+}
+
+/** 统一裁决单次用户滚动意图（wheel / touch / keyboard）对跟随态与 loadOlder 的动作。 */
+export function resolveUserScrollIntentAction(input: {
+  intent: TimelineUserScrollIntent;
+  backgroundScrollLocked?: boolean;
+  metrics: TimelineScrollMetrics;
+  canLoadOlder: boolean;
+  loadingOlder: boolean;
+  triggerPx?: number;
+}): { nextFollowing: boolean | null; triggerLoadOlder: boolean } {
+  return {
+    nextFollowing: shouldDetachFollowingOnUserIntent(input)
+      ? false
+      : shouldRestoreFollowingOnUserIntent(input)
+        ? true
+        : null,
+    triggerLoadOlder: shouldTriggerLoadOlderOnUserIntent(input),
+  };
 }
 
 const SCROLL_MEMORY_RESTORE_TOLERANCE_PX = 1;

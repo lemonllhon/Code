@@ -42,14 +42,17 @@ export async function rowsRange(
 ): Promise<V4ConversationRowsRangeResult> {
   const params = v4ConversationRowsRangeParamsSchema.parse(rawParams);
   const publisher = await hydratePublisherForRead(gateway, params.sessionId);
-  return publisher.getRowsRange(
-    {
-      ...(params.beforeRowId !== undefined ? { beforeRowId: params.beforeRowId } : {}),
-      limit: params.limit,
-    },
-    // clientMode 决定行可见性过滤档位：桌面 continuous（默认）/ 断线恢复 replayable。
-    params.clientMode === "desktop-continuous" ? "continuous" : "replayable",
-  );
+  const rangeParams = {
+    ...(params.beforeRowId !== undefined ? { beforeRowId: params.beforeRowId } : {}),
+    limit: params.limit,
+  };
+  // clientMode 决定行可见性过滤档位：桌面 continuous（默认）/ 断线恢复 replayable。
+  const deliveryProfile = params.clientMode === "desktop-continuous" ? "continuous" : "replayable";
+  const initial = publisher.getRowsRange(rangeParams, deliveryProfile);
+  // 长会话冷打开阶段延后的历史 turnHeader 文件摘要在命中本页时按需补齐，
+  // 不改变 revision / logEpoch，且 fast path 无待补齐项时不产生额外分配或等待。
+  const hydrated = await publisher.ensureFileChangeSummariesForRows(initial.rows);
+  return hydrated ? publisher.getRowsRange(rangeParams, deliveryProfile) : initial;
 }
 
 /** 完整有效 projection 的终态计划目录；冷会话复用订阅 hydration。 */

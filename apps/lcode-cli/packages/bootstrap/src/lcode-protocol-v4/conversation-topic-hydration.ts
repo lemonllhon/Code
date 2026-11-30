@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { type SessionEvent } from "@lcode/contracts";
 import {
   PROTOCOL_V4_LIMITS,
@@ -8,20 +7,62 @@ import {
 import { getWireSnapshot, measureWireSnapshotBytes } from "./conversation-topic-queries.js";
 import { ingest, projectionLimitForEvent } from "./conversation-topic-ingest.js";
 import {
+  type ConversationHydrationTiming,
   type ConversationTopicState,
   createConversationTopicState,
 } from "./conversation-topic-state.js";
 import { ProjectionPayloadTooLargeError } from "./conversation-topic-buffer.js";
+import type { DeferredFileChangeHydrator } from "./deferred-file-change-summaries.js";
 import type { TopicFrameReservation } from "./topic-frame-reservation.js";
 
 /**
- * cold replay 会高频测量临时 delta；TextEncoder 会为每次测量再分配完整 Uint8Array。
- * CLI 已固定运行在 Node，这里对同一 JSON 文本直接计算精确 UTF-8 字节数，不做近似估算。
+ * 零分配的保守 JSON UTF-8 字节上界估算，替代冷重放阶段每条事件的 JSON.stringify。
+ *
+ * 根因：长会话冷重放可达数万条事件，过去每条事件都构造 wireDeltas 并调用 JSON.stringify +
+ * Buffer.byteLength，产生大量瞬时字符串与 GC 压力。
+ * 修复依据：按 JSON 编码最坏展开（UTF-16 码元 <= 6 bytes、有限数字 <= 24 bytes、布尔 <= 5 bytes）
+ * 递归累加，数学上恒满足 estimate(v) >= Buffer.byteLength(JSON.stringify(v), "utf8")；
+ * 当上界逼近 16 MiB 限制或抵达末条事件时，仍执行精确 measureWireSnapshotBytes 兜底。
  */
-function coldHydrationJsonByteLength(value: unknown): number {
-  const json = JSON.stringify(value);
-  return json === undefined ? 0 : Buffer.byteLength(json, "utf8");
+export function estimateJsonUtf8ByteLengthUpperBound(value: unknown): number {
+  if (value === null || value === undefined) return 4;
+  switch (typeof value) {
+    case "string":
+      return value.length * 6 + 2;
+    case "number":
+      return 24;
+    case "boolean":
+      return 5;
+    case "object": {
+      if (Array.isArray(value)) {
+        let total = 2;
+        for (let index = 0; index < value.length; index += 1) {
+          total += 1 + estimateJsonUtf8ByteLengthUpperBound(value[index]);
+        }
+        return total;
+      }
+      const record = value as Record<string, unknown>;
+      if (typeof record.toJSON === "function") {
+        return estimateJsonUtf8ByteLengthUpperBound((record.toJSON as () => unknown).call(record));
+      }
+      let total = 2;
+      for (const key in record) {
+        if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+        const entry = record[key];
+        if (entry === undefined || typeof entry === "function" || typeof entry === "symbol") {
+          continue;
+        }
+        total += key.length * 6 + 4 + estimateJsonUtf8ByteLengthUpperBound(entry);
+      }
+      return total;
+    }
+    default:
+      return 4;
+  }
 }
+
+// `{"kind":"deltas","deltas":[]}` 的固定 UTF-8 包装长度（28 bytes）。
+const HYDRATION_DELTAS_ENVELOPE_BYTES = 28;
 
 // row.actions 的 schema 只有 4 个 true 布尔值和一个短枚举；含 JSON key/父级包装不足
 // 128 bytes。批量 checkpoint 之间按 wire tail 的每行完整预留，保证延迟 materialize
@@ -39,6 +80,8 @@ function hydrationSequenceNumberBytes(sequenceNumber: number): number {
 
 export interface ConversationRehydrateOptions {
   logEpoch?: string;
+  deferredFileChangeHydrator?: DeferredFileChangeHydrator | null;
+  hydrationTiming?: Omit<ConversationHydrationTiming, "cliResumeMs" | "cliRehydrateMs">;
   onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError, event: SessionEvent) => void;
   preserveReservation?: (reservation: TopicFrameReservation<ConversationTopicFrame>) => boolean;
   recovery?: {
@@ -56,7 +99,9 @@ export interface ConversationRehydrateOptions {
 export function rehydrate(
   state: Pick<
     ConversationTopicState,
+    | "deferredFileChangeHydrator"
     | "floorSeq"
+    | "lastHydrationTiming"
     | "log"
     | "logBytes"
     | "logEpoch"
@@ -76,6 +121,7 @@ export function rehydrate(
   // 重放不能先清空当前 projection/log/subscription delivery，再逐条 replay：
   // 任一普通 reducer 异常都会把 topic 留在半重放状态。候选 publisher 不承接订阅，
   // 完整 replay（含 logical size 校验）成功后才一次 adopt 权威数据面。
+  const rehydrateStartedAt = performance.now();
   const logEpoch = options.recovery?.logEpoch ?? options.logEpoch ?? state.logEpoch;
   const blockers = options.recovery ?? state.projection.getSnapshot();
   const candidateOptions = {
@@ -106,6 +152,11 @@ export function rehydrate(
 
   state.projection = candidate.projection;
   state.logEpoch = logEpoch;
+  state.deferredFileChangeHydrator = options.deferredFileChangeHydrator ?? null;
+  state.lastHydrationTiming = {
+    ...options.hydrationTiming,
+    cliRehydrateMs: Math.max(0, Math.round(performance.now() - rehydrateStartedAt)),
+  };
   if (usedBatchHydration) {
     // 批量重放会把派生 actions 延迟到最终 materialization；若允许客户端
     // 用逐事件旧快照的中间 base 续这份日志，batch 从未持有的旧 canEdit/canRetry 无法被
@@ -162,22 +213,26 @@ export function tryBatchHydration(
     if (finalEvent) state.projection.completeHydrationReplay();
     const snapshot = state.projection.getSnapshot();
     if (!mustMeasureSnapshot && deltas.length > 0) {
-      let wireRowIds: Set<number> | undefined;
-      const wireDeltas = deltas.filter((delta) => {
-        if (delta.op === "state.updated" || delta.op === "row.appended") return true;
-        if (delta.op === "row.removed") return false;
-        wireRowIds ??= new Set(
-          snapshot.rows.window
-            .slice(-PROTOCOL_V4_LIMITS.snapshotTailWindowRows)
-            .map((row) => row.rowId),
-        );
-        const rowId = delta.op === "row.upserted" ? delta.row.rowId : delta.rowId;
-        return wireRowIds.has(rowId);
-      });
-      if (wireDeltas.length > 0) {
+      // rows.window 的 rowId 严格单调递增；直接取末尾窗口首行 rowId 做 O(1) 边界判断，
+      // 替代每条事件都 slice(-60).map().new Set() 的瞬时分配。
+      const window = snapshot.rows.window;
+      const tailStartIndex = Math.max(0, window.length - PROTOCOL_V4_LIMITS.snapshotTailWindowRows);
+      const tailMinRowId = window[tailStartIndex]?.rowId;
+      let wireDeltasBytes = 0;
+      for (let deltaIndex = 0; deltaIndex < deltas.length; deltaIndex += 1) {
+        const delta = deltas[deltaIndex]!;
+        if (delta.op === "row.removed") continue;
+        const inWireTail =
+          delta.op === "state.updated" ||
+          delta.op === "row.appended" ||
+          (tailMinRowId !== undefined &&
+            (delta.op === "row.upserted" ? delta.row.rowId : delta.rowId) >= tailMinRowId);
+        if (!inWireTail) continue;
+        wireDeltasBytes += 1 + estimateJsonUtf8ByteLengthUpperBound(delta);
+      }
+      if (wireDeltasBytes > 0) {
         encodedGrowthSinceMeasurement +=
-          coldHydrationJsonByteLength({ kind: "deltas", deltas: wireDeltas }) +
-          HYDRATION_EVENT_WIRE_OVERHEAD_BYTES;
+          HYDRATION_DELTAS_ENVELOPE_BYTES + wireDeltasBytes + HYDRATION_EVENT_WIRE_OVERHEAD_BYTES;
       }
     }
 

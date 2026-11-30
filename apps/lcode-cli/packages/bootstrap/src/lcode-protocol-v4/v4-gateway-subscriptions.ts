@@ -70,12 +70,16 @@ export async function subscribeReserved(
     (current.workflowOwnerUnavailable || current.worktreeRecoveryRequired)
   )
     await gateway.host.validateConversationReadScope?.(sessionId, params.workspace, true);
-  const cliSessionRestoreMs = !isLiveConversation
-    ? Math.max(0, Math.round(performance.now() - restoreStartedAt))
-    : undefined;
   // 旧入口允许 UI 自选 deliveryProfile，桌面调用遗漏时还会默认成
   // replayable。现在只认 host attachment 注入的可信 clientMode。
   const profileName = params.clientMode === "desktop-continuous" ? "continuous" : "replayable";
+  // 安全网：若末尾单一长轮跨越超过急切预取消息窗口，在首帧编码前补齐 wire 尾窗内
+  // 残留的延迟 turnHeader 文件摘要，确保冷首帧与全量急切读取逐字节一致。
+  await publisher.ensureFileChangeSummariesForRows(publisher.getWireSnapshotRows(profileName));
+  const cliSessionRestoreMs = !isLiveConversation
+    ? Math.max(0, Math.round(performance.now() - restoreStartedAt))
+    : undefined;
+  const coldHydrationTiming = !isLiveConversation ? publisher.getLastHydrationTiming() : null;
   // subscribeReserved 已构建 wire projection；若在它之后才开始计时，大会话的
   // 行过滤/窗口截断会落在 restore 与 encode 两段之外。起点必须覆盖构建与 physical encode。
   const initialFrameEncodeStartedAt = performance.now();
@@ -103,6 +107,7 @@ export async function subscribeReserved(
       openTiming: {
         version: 1,
         ...(cliSessionRestoreMs !== undefined ? { cliSessionRestoreMs } : {}),
+        ...coldHydrationTiming,
         initialFrameEncodeMs: Math.max(
           0,
           Math.round(performance.now() - initialFrameEncodeStartedAt),

@@ -12,7 +12,7 @@ import type { V4GatewayHost } from "../lcode-protocol-v4/v4-gateway.js";
 // 本文件在旧目录，import v4 executor 合法；v4 目录禁止反向 import 本目录任何模块。
 import { type LCodeSessionContextUsage } from "@lcode/shared";
 
-import { buildColdFileChangeSummaries } from "../lcode-protocol-v4/cold-file-change-summaries.js";
+import { buildColdFileChangeSummariesTailFirst } from "../lcode-protocol-v4/deferred-file-change-summaries.js";
 
 import {
   loadPersistedConversationMaterialization,
@@ -208,13 +208,14 @@ export function createV4HydrationHost(
       );
       // live ModelComplete.fileChanges 只存在于内存事件；cold merge 以持久
       // transcript 为正文权威时会压掉该事件，而 transcript 本身没有文件摘要字段。
-      // workspace checkpoint + artifact 才是跨进程持久事实，这里按 user messageId
-      // 重建摘要，再交给 transcript hydration 合成同构 ModelComplete。
+      // workspace checkpoint + artifact 才是跨进程持久事实，这里对尾窗消息急切重建摘要，
+      // 更早轮次仅登记存在性占位与单飞延迟加载器，避免延迟闭包持有完整 reader / memoryEvents。
+      const readArtifact = reader.readArtifact;
       const fileChangesStartedAt = performance.now();
-      const fileChanges = buildColdFileChangeSummaries({
+      const fileChanges = buildColdFileChangeSummariesTailFirst({
         events: source.memoryEvents,
         messageIds: projectionMessages.map((message) => String(message.info.id)),
-        readArtifact: async (snapshotRef) => reader.readArtifact(snapshotRef),
+        readArtifact,
         onArtifactError: (messageId, error) =>
           context.logger?.warn("v4 cold file change artifact read failed", {
             error: error instanceof Error ? error.message : String(error),
@@ -223,8 +224,8 @@ export function createV4HydrationHost(
             module: "bootstrap.lcode_protocol",
             sessionId,
           }),
-      }).then((summaries) => ({
-        summaries,
+      }).then((result) => ({
+        ...result,
         fileChangesMs: Math.max(0, Math.round(performance.now() - fileChangesStartedAt)),
       }));
       // 文件摘要只读取本次水位的不可变 artifact，不能阻塞独立的配置和 usage 读取。
@@ -241,7 +242,12 @@ export function createV4HydrationHost(
       const [fileResult, runtimeResult] = await Promise.allSettled([fileChanges, runtimeSeed]);
       if (fileResult.status === "rejected") throw fileResult.reason;
       if (runtimeResult.status === "rejected") throw runtimeResult.reason;
-      const { summaries: fileChangeSummariesByMessageId, fileChangesMs } = fileResult.value;
+      const {
+        summaries: fileChangeSummariesByMessageId,
+        deferredCheckpointsByMessageId,
+        deferredHydrator: deferredFileChangeHydrator,
+        fileChangesMs,
+      } = fileResult.value;
       const { configuration, contextUsage, runtimeSeedMs } = runtimeResult.value;
       const contextWindow = configuration.contextWindow;
       const usageSeed = sessionUsageSeedFromRuntimeContextUsage(
@@ -298,6 +304,7 @@ export function createV4HydrationHost(
             );
       context.logger?.info("LCode Protocol v4 cold hydrate materialization phases", {
         checkpointCount,
+        deferredFileChangeTurns: deferredCheckpointsByMessageId.size,
         event: "lcode_protocol.v4.cold_hydrate_materialization",
         eventCount: merged.events.length,
         fileChangesMs,
@@ -324,6 +331,11 @@ export function createV4HydrationHost(
         },
         ...(source.sharedContextImport ? { sharedContextImport: source.sharedContextImport } : {}),
         sourceEventSeq,
+        deferredFileChangeHydrator,
+        loadTiming: {
+          cliFileChangesMs: fileChangesMs,
+          deferredFileChangeTurns: deferredCheckpointsByMessageId.size,
+        },
       };
     },
   };

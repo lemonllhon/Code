@@ -33,6 +33,7 @@ import type {
 } from "@lcode/shared/lcode-protocol-v4";
 import { type ColdSessionResumeOutcome } from "./cold-session-resume.js";
 import type { V4CommandAdmission } from "./commands/types.js";
+import type { DeferredFileChangeHydrator } from "./deferred-file-change-summaries.js";
 import type {
   SessionConfigSeed,
   SessionSubagentsSeed,
@@ -52,6 +53,13 @@ export interface PersistedEventsLoadResult {
   usageSeed?: SessionUsageSeed | null;
   /** 同次只读历史查询的模型/身份种子，不能作为执行 READY 或 runtime 绑定。 */
   configSeed?: SessionConfigSeed;
+  /** 冷打开延后到 rowsRange 按需物化的历史文件变更加载器。 */
+  deferredFileChangeHydrator?: DeferredFileChangeHydrator | null;
+  /** 冷打开子阶段耗时与延后轮次计数（透传至冷 subscribe ACK openTiming）。 */
+  loadTiming?: {
+    cliFileChangesMs?: number;
+    deferredFileChangeTurns?: number;
+  };
 }
 
 export type V4GatewayErrorContext = Record<string, unknown>;
