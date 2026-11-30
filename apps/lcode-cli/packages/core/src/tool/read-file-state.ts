@@ -144,6 +144,27 @@ export function invalidateReadFileState(
   return removed;
 }
 
+/**
+ * 仅解除 Read 的 file_unchanged 去重而不作废同版本文件的可编辑授权。
+ * 用于 old_string_not_found / ambiguous_old_string：文件磁盘版本未变，模型既可直接修正重试，
+ * 也可主动 Read 拿到真实正文而非 file_unchanged。
+ */
+export function markReadFileStateNeedsContentReplay(
+  state: ReadFileStateMap | undefined,
+  filePath: string,
+  platform: ReadFileStatePlatform = currentPlatform,
+): number {
+  if (!state) return 0;
+  const pathKey = createReadFileStatePathKey(filePath, platform);
+  let updated = 0;
+  for (const [key, entry] of state) {
+    if (createReadFileStatePathKey(entry.path, platform) !== pathKey) continue;
+    state.set(key, { ...entry, needsContentReplay: true });
+    updated++;
+  }
+  return updated;
+}
+
 function findLatestReadFileStateByPath(
   readFileState: ReadFileStateMap,
   filePath: string,

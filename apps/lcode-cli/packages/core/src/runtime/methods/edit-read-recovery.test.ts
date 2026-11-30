@@ -117,17 +117,10 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
             assert.ok(feedback?.isError);
             assert.match(JSON.stringify(feedback.content), /old_string_not_found/);
             invalidatedTranscript = transcript([...persisted.values()]);
-            return call("blind-retry", "Edit", edit);
+            return call("reread", "Read", { file_path: f.file });
           }
           if (step === 5) {
             assert.equal(f.writes.length, 0);
-            const feedback = request.messages.find(
-              (m) => m.role === "tool" && m.toolCallId === "blind-retry",
-            );
-            assert.match(JSON.stringify(feedback?.content), /missing_read/);
-            return call("reread", "Read", { file_path: f.file });
-          }
-          if (step === 6) {
             const content = request.messages.find(
               (m) => m.role === "tool" && m.toolCallId === "reread",
             )?.content;
@@ -151,9 +144,9 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
         assert.equal(siblings, 1);
         assert.equal(f.reads(), 2);
         assert.equal(f.text(), "ALPHA\nbeta\n");
-        for (const [messages, expected] of [
-          [invalidatedTranscript, 0],
-          [rereadTranscript, 1],
+        for (const [messages, expectedReplay] of [
+          [invalidatedTranscript, true],
+          [rereadTranscript, undefined],
         ] as const) {
           const state: ReadFileStateMap = new Map();
           await hydrateReadFileStateFromSession({
@@ -164,8 +157,13 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           });
           assert.equal(
             state.size,
-            expected,
-            "resume must not resurrect invalidated read authorization",
+            1,
+            "old_string_not_found preserves same-version read authorization on resume",
+          );
+          assert.equal(
+            [...state.values()][0]?.needsContentReplay,
+            expectedReplay,
+            "resume replays needsContentReplay for old_string_not_found until reread",
           );
         }
         const foreignState: ReadFileStateMap = new Map();
@@ -202,7 +200,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           JSON.stringify(failure.message.content),
           /old_string_not_found.*Next call Read/s,
         );
-        assert.equal(persisted.size, 7, "each tool call closes exactly once");
+        assert.equal(persisted.size, 6, "each tool call closes exactly once");
       });
 
 test("invalidation metadata validates versions, reasons, paths and counts without interpreting error text", () => {

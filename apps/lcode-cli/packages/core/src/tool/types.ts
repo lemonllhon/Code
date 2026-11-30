@@ -84,7 +84,10 @@ import type { ToolExecutionContext, ToolRuntimeScope } from "./execution-context
 export interface ToolHandlerFailure {
   result: false;
   errorCode: number;
+  /** 面向 UI、日志与遥测的简短错误消息；不包含模型恢复指令或源码片段。 */
   message: string;
+  /** 仅喂给 LLM 的完整恢复反馈（可选）；缺省时回退到 message。 */
+  modelMessage?: string;
   /** 工具专属初始来源判定；只用于内部 debug，不能对归一化执行态再运行二选一。 */
   sourceInputError?: {
     reason: "conflict" | "missing";

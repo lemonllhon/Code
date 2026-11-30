@@ -3,6 +3,8 @@ import { projectExecutionErrorPayload } from "../../errors/error-payload.js";
 import type { ExecutableToolCall, ToolExecutionResult, ToolHandlerFailure } from "../types.js";
 import { getInitialInputValidationModelContent } from "./validation.js";
 
+const HANDLER_FAILURE_MODEL_MESSAGES = new WeakMap<Error, string>();
+
 export function createErrorResult(
   toolCall: ExecutableToolCall,
   error: Error,
@@ -18,9 +20,13 @@ export function createErrorResult(
   // 根因：通用错误层按 tool name 拼接 provider 文案会反向依赖具体工具。
   // handler 只返回自己的 code/message；这里统一组装 envelope，并保留裸 message 给 UI 和日志。
   const inputValidationContent = getInitialInputValidationModelContent(error);
+  const handlerModelMessage = HANDLER_FAILURE_MODEL_MESSAGES.get(error) ?? handlerFailure?.modelMessage;
+  // 分离模型恢复通道与 UI/日志错误通道：modelMessage 仅进入 LLM tool_result，不污染 UI 与遥测。
   const modelContent =
     inputValidationContent ??
-    (handlerFailure ? `<tool_use_error>${handlerFailure.message}</tool_use_error>` : undefined);
+    (handlerFailure
+      ? `<tool_use_error>${handlerModelMessage ?? handlerFailure.message}</tool_use_error>`
+      : undefined);
   // subagent/turn/model 错误常把真实 provider 原因包在 cause 链里；
   // tool result 是父模型和 UI hover 的共同来源，必须在这里统一投影成可读摘要。
   const projectedError = projectExecutionErrorPayload(error);
@@ -74,15 +80,19 @@ export function createToolHandlerFailureError(
   toolCall: ExecutableToolCall,
   failure: ToolHandlerFailure,
 ): Error {
-  return createCoreError(CoreErrorType.ToolExecutionFailed, failure.message, {
+  // modelMessage 可能包含局部源码快照，不能进入可序列化的 error.context 避免落盘生产日志。
+  const { modelMessage, ...safeFailure } = failure;
+  const err = createCoreError(CoreErrorType.ToolExecutionFailed, failure.message, {
     context: {
       code: failure.errorCode,
-      toolHandlerFailure: failure,
+      toolHandlerFailure: safeFailure,
       toolCallId: toolCall.id,
       toolName: toolCall.name,
     },
     recoverable: true,
   });
+  if (modelMessage !== undefined) HANDLER_FAILURE_MODEL_MESSAGES.set(err, modelMessage);
+  return err;
 }
 
 export function isToolHandlerFailure(value: unknown): value is ToolHandlerFailure {

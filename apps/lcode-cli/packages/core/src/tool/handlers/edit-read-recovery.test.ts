@@ -79,8 +79,10 @@ test("a routed member with the same file path cannot invalidate the primary memb
   const failure = await f.edit({ projectMemberId: "other", old_string: "missing" });
   assert.equal(failure.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
   assert.equal(failure.readFileStateInvalidation?.workspaceKey, "other-member-identity");
-  assert.equal(f.memberReads.size, 0);
+  assert.equal(f.memberReads.size, 1);
+  assert.equal([...f.memberReads.values()][0]?.needsContentReplay, true);
   assert.equal(f.readFileState.size, 1);
+  assert.equal([...f.readFileState.values()][0]?.needsContentReplay, undefined);
   assert.equal((await f.edit()).success, true);
 });
 
@@ -113,7 +115,7 @@ test("unread Edit gives actionable paired failure without granting read access o
   assert.equal(f.reads(), 1);
 });
 
-test("mismatch evicts all same-file ranges, blocks blind retries and makes identical Read return text", async () => {
+test("mismatch marks same-file ranges for replay, allows direct same-version retry, and makes identical Read return text", async () => {
   const f = fixture();
   await f.read();
   await f.read({ offset: 2, limit: 1 });
@@ -122,14 +124,15 @@ test("mismatch evicts all same-file ranges, blocks blind retries and makes ident
   f.readFileState.set(createReadFileStateKey(other, 1, undefined), { ...observation, path: other });
   const result = await f.edit({ old_string: "private-obsolete-patch" });
   assert.equal(result.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  // UI/log 通道保持简短事实，不包含模型恢复指令。
+  assert.equal(result.error?.message, "String to replace not found in file.");
   assert.match(String(result.modelContent), /Search.*Next call Read/s);
   assert.doesNotMatch(String(result.modelContent), /explicit offset/);
   assert.equal(result.readFileStateInvalidation?.invalidatedEntries, 2);
-  assert.deepEqual(
-    [...f.readFileState.values()].map((entry) => entry.path),
-    [other],
-  );
-  assert.equal((await f.edit()).error?.code, String(EditErrorCode.FILE_NOT_READ));
+  // 同文件观察保留版本授权但置位 needsContentReplay；其他文件不受影响。
+  for (const entry of f.readFileState.values()) {
+    assert.equal(entry.needsContentReplay, entry.path === f.file ? true : undefined);
+  }
   assert.equal(f.writes.length, 0);
   const fresh = await f.read();
   assert.equal((fresh.output as { type: string }).type, "text");
@@ -144,7 +147,7 @@ test("mismatch evicts all same-file ranges, blocks blind retries and makes ident
   assert.doesNotMatch(JSON.stringify(diagnostic), /source\.ts/);
 });
 
-test("mismatch recovery directs Read to a verified anchor in a long file", async () => {
+test("mismatch recovery provides bounded inline snippet in modelContent while keeping error.message and logs clean", async () => {
   const prefix = Array.from({ length: 240 }, (_, index) => `// fixture line ${index + 1}`);
   const anchor = "const stableFixtureAnchor = true;";
   const original = [...prefix, anchor, "const fixtureValue = 2;", ""].join("\n");
@@ -155,13 +158,17 @@ test("mismatch recovery directs Read to a verified anchor in a long file", async
     new_string: `${anchor}\nconst fixtureValue = 3;`,
   });
   assert.equal(failure.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  // UI/日志错误消息简洁且不回显源码
+  assert.equal(failure.error?.message, "String to replace not found in file.");
+  assert.doesNotMatch(JSON.stringify(f.logs), /stableFixtureAnchor|fixtureValue/);
+  // Model 恢复通道提供精确定位与 L±8 真实局部窗口，支持 1 轮直接重试
   assert.match(String(failure.modelContent), /line 241.*offset 221 and limit 200/s);
-  assert.doesNotMatch(String(failure.modelContent), /stableFixtureAnchor|fixtureValue/);
+  assert.match(String(failure.modelContent), /241\tconst stableFixtureAnchor = true;/);
+  assert.match(String(failure.modelContent), /242\tconst fixtureValue = 2;/);
   assert.equal(f.text(), original);
   assert.equal(f.writes.length, 0);
 
-  const reread = await f.read({ offset: 221, limit: 200 });
-  assert.match(String(reread.modelContent), /const fixtureValue = 2;/);
+  // 同版本文件已读授权保持有效，无需多余 Read 即可一次修正成功
   assert.equal(
     (await f.edit({ old_string: "const fixtureValue = 2;", new_string: "const fixtureValue = 3;" }))
       .success,
@@ -258,8 +265,83 @@ test("token partial and ambiguous matches have distinct recovery reasons and zer
       partial ? "partial_read" : "ambiguous_old_string",
     );
     assert.equal(f.writes.length, 0);
-    assert.equal(f.readFileState.size, 0);
+    if (partial) {
+      assert.equal(f.readFileState.size, 0);
+    } else {
+      assert.equal(f.readFileState.size, 1);
+      assert.equal([...f.readFileState.values()][0]?.needsContentReplay, true);
+      assert.match(String(result.error?.message), /lines 1, 2/);
+    }
   }
+});
+
+test("single-line close match locates punctuation and version mismatches and provides inline snippet", async () => {
+  const doc = [
+    "# Release Spec",
+    "### v5.1.6 纯版本发行（2026-11-29）",
+    "- 请求失败重试，仍失败标记 `?`。",
+    "| `--resume` | 以命中 CSV 的邮箱为键，跳过已成功账号 |",
+    "",
+  ].join("\n");
+  const f = fixture(doc);
+  await f.read();
+
+  // 1. 末尾中文分号 vs 句号
+  const punctFail = await f.edit({
+    old_string: "- 请求失败重试，仍失败标记 `?`；",
+    new_string: "- 请求失败按相似度 0 处理。",
+  });
+  assert.equal(punctFail.error?.message, "String to replace not found in file.");
+  assert.match(String(punctFail.modelContent), /close single-line match exists at line 3/);
+  assert.match(String(punctFail.modelContent), /3\t- 请求失败重试，仍失败标记 `\?`。/);
+
+  // 2. 版本号偏差（v5.3.2 vs v5.1.6）
+  const versionFail = await f.edit({
+    old_string: "### v5.3.2 纯版本发行（2026-11-30）",
+    new_string: "### v5.4.0 纯版本发行（2026-11-30）",
+  });
+  assert.match(String(versionFail.modelContent), /close single-line match exists at line 2/);
+  assert.match(String(versionFail.modelContent), /2\t### v5\.1\.6 纯版本发行（2026-11-29）/);
+
+  // 3. 反引号标识符定位（`--resume`）
+  const tokenFail = await f.edit({
+    old_string: "| `--resume` | 以邮箱为键跳过已跑过的 |",
+    new_string: "| `--resume` | 跳过已成功账号 |",
+  });
+  assert.match(String(tokenFail.modelContent), /close single-line match exists at line 4/);
+  assert.match(String(tokenFail.modelContent), /4\t\| `--resume` \|/);
+
+  // 直接用快照中的真实文本重试，无需额外 Read 即可一次成功
+  assert.equal(
+    (
+      await f.edit({
+        old_string: "- 请求失败重试，仍失败标记 `?`。",
+        new_string: "- 请求失败按相似度 0 处理。",
+      })
+    ).success,
+    true,
+  );
+  assert.equal(f.writes.length, 1);
+});
+
+test("batch additional_edits dry-runs all items and reports every failure atomically", async () => {
+  const f = fixture("line one\nline two\nline three\nline four\n");
+  await f.read();
+  const failure = await f.edit({
+    old_string: "line one",
+    new_string: "LINE ONE",
+    additional_edits: [
+      { old_string: "missing second", new_string: "TWO" },
+      { old_string: "line three", new_string: "LINE THREE" },
+      { old_string: "missing fourth", new_string: "FOUR" },
+    ],
+  });
+  assert.equal(failure.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.equal(failure.error?.message, "Edit 2 of 4: String to replace not found in file.");
+  assert.match(String(failure.modelContent), /Additional batch failures \(1\)/);
+  assert.match(String(failure.modelContent), /Edit 4 of 4: String to replace not found in file\./);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.text(), "line one\nline two\nline three\nline four\n");
 });
 
 test("later batch mismatch publishes no staged prefix and cancellation leaves read evidence intact", async () => {

@@ -30,7 +30,7 @@ const EDIT_PROVIDER_DESCRIPTION = [
   "Performs exact string replacement in a file.",
   "",
   "- Read the target file before editing its existing contents. Use search matches, including PowerShell Select-String, to locate the lines to Read.",
-  "- `old_string` must match the file exactly, including indentation, and be unique — the edit fails otherwise. Strip the Read line prefix (line number + tab) before matching.",
+  "- `old_string` must match the file exactly, including indentation, and be unique — the edit fails otherwise. Strip the Read line prefix (line number + tab) before matching. For single-line edits, include 1-2 stable surrounding lines when practical.",
   "- `replace_all: true` replaces every occurrence instead.",
   "- Group known changes to this file in one call: put the first replacement in old_string/new_string and up to 31 more in additional_edits. Each later old_string must match the text after earlier replacements. Any failure rolls back the whole batch. The file is written once with its original version check.",
 ].join("\n");

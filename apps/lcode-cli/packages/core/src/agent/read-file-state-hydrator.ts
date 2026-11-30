@@ -7,11 +7,15 @@ import {
 import {
   createReadFileStateKey,
   invalidateReadFileState,
+  markReadFileStateNeedsContentReplay,
   workspaceReadState,
   normalizeReadFileStateMtimeMs,
   READ_FILE_UNCHANGED_STUB,
 } from "../tool/read-file-state.js";
-import { parseReadFileStateInvalidation } from "../tool/read-file-state-invalidation.js";
+import {
+  parseReadFileStateInvalidation,
+  shouldEvictReadAuthorization,
+} from "../tool/read-file-state-invalidation.js";
 import type { ReadFileStateMap } from "../tool/types.js";
 import { activeSessionMessages } from "./session-history-hydrator.js";
 
@@ -71,10 +75,17 @@ export async function hydrateReadFileStateFromSession(input: {
 
     for (const part of dedupeParts(message.parts)) {
       if (part.type === "tool" && part.tool === "Edit" && part.state.status === "error") {
-        // 失败后撤销的缓存必须按分支顺序重放，不能在 resume 时复活此前成功 Read 的旧授权。
+        // 按恢复原因区分冷恢复语义：stale/missing/partial 必须撤销授权；
+        // old_string_not_found/ambiguous 保留同版本授权并标记 needsContentReplay。
         const invalidation = parseReadFileStateInvalidation(part.state.metadata);
-        if (invalidation)
-          invalidateReadFileState(states.get(invalidation.workspaceKey), invalidation.path);
+        if (invalidation) {
+          const targetState = states.get(invalidation.workspaceKey);
+          if (shouldEvictReadAuthorization(invalidation.reason)) {
+            invalidateReadFileState(targetState, invalidation.path);
+          } else {
+            markReadFileStateNeedsContentReplay(targetState, invalidation.path);
+          }
+        }
       }
       if (!isCompletedToolPart(part)) continue;
       if (part.tool === "Read" && !isHistoricalFullReadWindow(asRecord(part.state.input) ?? {})) {

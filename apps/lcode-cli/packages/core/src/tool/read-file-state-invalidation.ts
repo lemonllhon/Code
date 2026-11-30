@@ -21,6 +21,11 @@ const REASONS: ReadonlySet<string> = new Set<EditReadRecoveryReason>([
   "ambiguous_old_string",
 ]);
 
+/** 仅未读、截断读或外部变更才作废已读授权；版本未变的匹配失败仅强制下次 Read 返回正文。 */
+export function shouldEvictReadAuthorization(reason: EditReadRecoveryReason): boolean {
+  return reason === "missing_read" || reason === "partial_read" || reason === "stale_read";
+}
+
 export function parseReadFileStateInvalidation(
   metadata: unknown,
 ): PersistedReadFileStateInvalidation | undefined {
