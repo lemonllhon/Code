@@ -96,3 +96,93 @@ test("missing checkpoints omit only their message summary", async (t) => {
     ["damaged"],
   );
 });
+
+test("single-write edit checkpoint reuses structuredPatch without re-diffing full content", async () => {
+  const events = [checkpointEvent(0, "single-edit")];
+  const summaries = await buildColdFileChangeSummaries({
+    events,
+    messageIds: ["single-edit"],
+    readArtifact: async () =>
+      JSON.stringify({
+        version: 1,
+        kind: "workspace_file_before_change",
+        createdAt: "fixture",
+        toolCallId: "0",
+        toolName: "Edit",
+        files: [
+          {
+            path: "src/app.ts",
+            existedBefore: true,
+            beforeContent: "const x = 1;\nconst y = 2;\n",
+            structuredPatch: [
+              {
+                oldStart: 1,
+                oldLines: 2,
+                newStart: 1,
+                newLines: 3,
+                lines: [" const x = 1;", "-const y = 2;", "+const y = 3;", "+const z = 4;"],
+              },
+            ],
+          },
+        ],
+      }),
+  });
+  const summary = summaries.get("single-edit");
+  assert.equal(summary?.files, 1);
+  assert.equal(summary?.additions, 2);
+  assert.equal(summary?.deletions, 1);
+  assert.equal(summary?.items[0]?.writeCount, 1);
+});
+
+test("multi-write turn computes net diff from first beforeContent to latest resolvable afterContent", async () => {
+  const events = [checkpointEvent(0, "multi"), checkpointEvent(1, "multi")];
+  const summaries = await buildColdFileChangeSummaries({
+    events,
+    messageIds: ["multi"],
+    readArtifact: async (uri) =>
+      JSON.stringify({
+        version: 1,
+        kind: "workspace_file_before_change",
+        createdAt: "fixture",
+        toolCallId: uri,
+        toolName: "Edit",
+        files: [
+          uri === "0"
+            ? {
+                path: "src/net.ts",
+                existedBefore: true,
+                beforeContent: "line1\nline2\n",
+                structuredPatch: [
+                  {
+                    oldStart: 1,
+                    oldLines: 2,
+                    newStart: 1,
+                    newLines: 2,
+                    lines: [" line1", "-line2", "+line2-temp"],
+                  },
+                ],
+              }
+            : {
+                path: "src/net.ts",
+                existedBefore: true,
+                beforeContent: "line1\nline2-temp\n",
+                structuredPatch: [
+                  {
+                    oldStart: 1,
+                    oldLines: 2,
+                    newStart: 1,
+                    newLines: 2,
+                    lines: [" line1", "-line2-temp", "+line2"],
+                  },
+                ],
+              },
+        ],
+      }),
+  });
+  const summary = summaries.get("multi");
+  assert.equal(summary?.files, 1);
+  // 两次编辑互相抵消，净变更必须为 +0 / -0（而不是累加两次 patch 的 +2 / -2）。
+  assert.equal(summary?.additions, 0);
+  assert.equal(summary?.deletions, 0);
+  assert.equal(summary?.items[0]?.writeCount, 2);
+});

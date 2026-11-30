@@ -11,6 +11,60 @@ export interface SessionCommitFileReader {
 }
 
 const MAX_TERMINAL_TURN_FILE_PATHS_CACHE_ENTRIES = 500;
+const MAX_SESSION_COMMIT_FILE_SCOPE_CACHE_ENTRIES = 64;
+
+export interface SessionCommitFileScopeCacheKeyInput {
+  scopeKey: string;
+  sessionId: string;
+  originWorkspaceKey: string;
+  remoteSessionId?: string | null;
+  refreshKey: string;
+  candidatePathsKey: string;
+}
+
+/**
+ * 构造会话级历史文件范围缓存键。包含 scopeKey（含 logEpoch）、refreshKey（含
+ * fileChangesRevision / subagents / workflowRuns / 手动刷新版本）与候选路径键，
+ * 确保任意历史变更、回退或跨工作区切换自动失效，不复用过期范围。
+ */
+export function buildSessionCommitFileScopeCacheKey(
+  input: SessionCommitFileScopeCacheKeyInput,
+): string {
+  return JSON.stringify([
+    input.scopeKey,
+    input.sessionId,
+    input.originWorkspaceKey,
+    input.remoteSessionId ?? null,
+    input.refreshKey,
+    input.candidatePathsKey,
+  ]);
+}
+
+export function readCachedSessionCommitFileScope(
+  cache: Map<string, readonly string[]>,
+  key: string,
+): readonly string[] | undefined {
+  const hit = cache.get(key);
+  if (!hit) return undefined;
+  cache.delete(key);
+  cache.set(key, hit);
+  return hit;
+}
+
+export function writeCachedSessionCommitFileScope(
+  cache: Map<string, readonly string[]>,
+  key: string,
+  paths: readonly string[],
+  maxEntries = MAX_SESSION_COMMIT_FILE_SCOPE_CACHE_ENTRIES,
+): void {
+  cache.delete(key);
+  cache.set(key, paths);
+  while (cache.size > maxEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
 
 /**
  * 为已进入终态的 turn 构造文件路径缓存键；包含 logEpoch 与 fileChanges 状态，

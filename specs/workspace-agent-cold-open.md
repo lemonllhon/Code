@@ -60,7 +60,9 @@ Renderer 时间线持有当前会话、投影代和工作段的阅读选择。�
 - 打开目标会话时，Host 并行发起目标 Agent 取得和 tasks-index 思考等级提示读取。账号配置仍先于同一 client 的会话订阅；CLI 已持久的模型选择优先。索引失败沿原语义继续无提示订阅。各阶段计时记录该阶段的完整时长，重叠阶段不能相加代替总耗时。
 - CLI 冷投影沿既有会话 reader 的身份和源水位取数，复用本次 reader 已读的 session 元数据，避免第二次获取分支和标题字段。不可变文件快照摘要与配置及 usage 取数并行，保留配置先于 usage 查询及 usage 内部的持久事实和实时投影顺序。完成后继续原合并、子任务校验和首帧序列，未改数据库和 wire schema。
 - 一次冷订阅只读取并解码一次目标会话的持久消息和 parts。正文使用当前分支，普通会话的子任务关系校验复用同批完整消息，选区辅助会话只校验自身的投影消息。桌面连续订阅和手机补放遵循相同的规则。
-- CLI 重建文件变更摘要时，在所有轮次之间共享八个不可变快照读取名额。单轮多次编辑可以并发读取，结果必须按原写入顺序合并为第一次写入前至最后一次写入后的净变更。单条快照缺失只影响该轮摘要，其余轮次可继续显示。
+- CLI 重建文件变更摘要时，在所有轮次之间共享八个不可变快照读取名额。单轮多次编辑可以并发读取，结果必须按原写入顺序合并为第一次写入前至最后一次写入后的净变更。单轮对同一文件仅编辑一次且快照已携带非空 `structuredPatch` 时，直接复用该补丁与行列计数，避免重复 `applyPatch` 与 `structuredPatch`；同一文件在单轮内多次编辑时，仅按需从最后一条可还原内容的快照解析最终正文，跳过中间写入的 `applyPatch`。单条快照缺失只影响该轮摘要，其余轮次可继续显示。
+- CLI 冷恢复在桥接水合层记录子阶段耗时诊断（`lcode_protocol.v4.cold_hydrate_materialization`：`materializationMs`、`fileChangesMs`、`checkpointCount`、`runtimeSeedMs`、`mergeMs`、`messageCount`、`eventCount`、`totalMs`），配合既有的 `lcode_protocol.session.resume_completed`（`durationMs`）与 Host `v4.conversation.subscribe.cold_phases`（`cliSessionRestoreMs`）定位长会话冷打开瓶颈；诊断日志不改变 wire schema、状态所有者与既有 `openTiming` 字段语义。
+- Renderer 侧的会话手动提交文件范围收集（`useSessionCommitMessageFiles`）按权威作用域与历史水位（含 `scopeKey`、`sessionId`、源工作区身份、`remoteSessionId`、`refreshKey` 与 `candidatePathsKey`）做有界 LRU 复用，并在切回同一未变更会话时直接命中，避免每次切换长会话都重复串行翻页扫描全量 `rowsRange`。`logEpoch`、终态 `fileChangesRevision`、子任务/工作流完成状态或显式刷新版本变化时自动失效重扫，不保存跨代过期范围。
 - 每个只读投影为批量 artifact 读取建立独立作用域。同会话目录的并发读取共享一次文件名枚举，正文仍随每次读请求取回。索引未收录的文件或已移动的路径沿用实时查找，支持旧 URI 和其他进程刚写入的快照。
 
 ```text

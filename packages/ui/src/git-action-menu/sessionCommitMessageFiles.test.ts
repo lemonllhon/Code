@@ -5,7 +5,10 @@ import type {
   V4ConversationFileChangesResult,
 } from "@lcode/shared/lcode-protocol-v4";
 import {
+  buildSessionCommitFileScopeCacheKey,
   collectSessionCommitFilePaths,
+  readCachedSessionCommitFileScope,
+  writeCachedSessionCommitFileScope,
   type SessionCommitFileReader,
 } from "./sessionCommitMessageFiles.js";
 import { canGenerateSessionCommitSummary } from "./autoCommitMessage.js";
@@ -198,4 +201,39 @@ test("手动入口仍受自动提交设置、终态、仓库与会话权限控�
   ]) {
     assert.equal(canGenerateSessionCommitSummary({ ...input, ...patch }), false);
   }
+});
+
+test("会话级文件范围缓存按权威作用域与历史水位命中并在超限时按 LRU 淘汰", () => {
+  const cache = new Map<string, readonly string[]>();
+  const baseInput = {
+    scopeKey: '["ws-a","epoch-1"]',
+    sessionId: "sess-long",
+    originWorkspaceKey: "ws-a",
+    remoteSessionId: null,
+    refreshKey: '["epoch-1","completedSuccess",0,[],3,0]',
+    candidatePathsKey: "[]",
+  };
+  const keyA = buildSessionCommitFileScopeCacheKey(baseInput);
+  const keyB = buildSessionCommitFileScopeCacheKey({ ...baseInput, sessionId: "sess-b" });
+  const keyC = buildSessionCommitFileScopeCacheKey({ ...baseInput, sessionId: "sess-c" });
+  const keyNextRevision = buildSessionCommitFileScopeCacheKey({
+    ...baseInput,
+    refreshKey: '["epoch-1","completedSuccess",0,[],4,0]',
+  });
+  const keyNextEpoch = buildSessionCommitFileScopeCacheKey({
+    ...baseInput,
+    scopeKey: '["ws-a","epoch-2"]',
+  });
+
+  writeCachedSessionCommitFileScope(cache, keyA, ["a.ts", "b.ts"], 2);
+  writeCachedSessionCommitFileScope(cache, keyB, ["c.ts"], 2);
+  // 访问 keyA 刷新其 LRU 顺序，随后写入 keyC 应淘汰最久未用的 keyB。
+  assert.deepEqual(readCachedSessionCommitFileScope(cache, keyA), ["a.ts", "b.ts"]);
+  writeCachedSessionCommitFileScope(cache, keyC, ["d.ts"], 2);
+
+  assert.deepEqual(readCachedSessionCommitFileScope(cache, keyA), ["a.ts", "b.ts"]);
+  assert.equal(readCachedSessionCommitFileScope(cache, keyB), undefined);
+  assert.deepEqual(readCachedSessionCommitFileScope(cache, keyC), ["d.ts"]);
+  assert.equal(readCachedSessionCommitFileScope(cache, keyNextRevision), undefined);
+  assert.equal(readCachedSessionCommitFileScope(cache, keyNextEpoch), undefined);
 });

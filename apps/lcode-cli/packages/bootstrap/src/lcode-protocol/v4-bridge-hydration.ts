@@ -163,6 +163,7 @@ export function createV4HydrationHost(
     // 是已完成正文权威，session_entry 只补 legacy goal，内存事件只补
     // 未持久 in-flight 和 queue/permission/control 等 ephemeral 状态。
     loadPersistedEvents: async (sessionId, persistedMessages, workspace) => {
+      const loadStartedAt = performance.now();
       // 观察读取与执行 READY 分离；无 parent runtime 时仍读取同一持久源。
       const reader = await resolveConversationReader(context, sessionId, workspace);
       const { record, memoryEvents: liveEvents, sourceEventSeq } = reader;
@@ -172,6 +173,7 @@ export function createV4HydrationHost(
       const replayed = await replayDynamicWorkflowRunEvents(context, sessionId, record, liveEvents);
       const events = replayed.length === 0 ? liveEvents : [...replayed, ...liveEvents];
       const store = context.deps.sessionStore;
+      const materializationStartedAt = performance.now();
       const source = await loadPersistedConversationMaterialization({
         workspaceEventsFromEntries: reader.workspaceEventsFromEntries,
         memoryEvents: events,
@@ -192,14 +194,23 @@ export function createV4HydrationHost(
             }
           : {}),
       });
+      const materializationMs = Math.max(
+        0,
+        Math.round(performance.now() - materializationStartedAt),
+      );
       const projectionMessages = selectionSideChatProjectionMessages(
         source.messages,
         reader.stored,
+      );
+      const checkpointCount = source.memoryEvents.reduce(
+        (count, event) => (event.type === SessionEventType.CheckpointCreated ? count + 1 : count),
+        0,
       );
       // live ModelComplete.fileChanges 只存在于内存事件；cold merge 以持久
       // transcript 为正文权威时会压掉该事件，而 transcript 本身没有文件摘要字段。
       // workspace checkpoint + artifact 才是跨进程持久事实，这里按 user messageId
       // 重建摘要，再交给 transcript hydration 合成同构 ModelComplete。
+      const fileChangesStartedAt = performance.now();
       const fileChanges = buildColdFileChangeSummaries({
         events: source.memoryEvents,
         messageIds: projectionMessages.map((message) => String(message.info.id)),
@@ -212,21 +223,26 @@ export function createV4HydrationHost(
             module: "bootstrap.lcode_protocol",
             sessionId,
           }),
-      });
+      }).then((summaries) => ({
+        summaries,
+        fileChangesMs: Math.max(0, Math.round(performance.now() - fileChangesStartedAt)),
+      }));
       // 文件摘要只读取本次水位的不可变 artifact，不能阻塞独立的配置和 usage 读取。
       // 配置仍先于 usage 读取，按恢复/退避后的模型取容量。
+      const runtimeSeedStartedAt = performance.now();
       const runtimeSeed = reader
         .configuration(source.messages, source.memoryEvents)
         .then(async (configuration) => ({
           configuration,
           contextUsage: await readSessionContextUsage(context, sessionId, source.messages),
+          runtimeSeedMs: Math.max(0, Math.round(performance.now() - runtimeSeedStartedAt)),
         }));
       // 两支都在同一个 hydration lease 内收尾，失败也不能让下一次订阅接手时还有旧 artifact 读取。
       const [fileResult, runtimeResult] = await Promise.allSettled([fileChanges, runtimeSeed]);
       if (fileResult.status === "rejected") throw fileResult.reason;
       if (runtimeResult.status === "rejected") throw runtimeResult.reason;
-      const fileChangeSummariesByMessageId = fileResult.value;
-      const { configuration, contextUsage } = runtimeResult.value;
+      const { summaries: fileChangeSummariesByMessageId, fileChangesMs } = fileResult.value;
+      const { configuration, contextUsage, runtimeSeedMs } = runtimeResult.value;
       const contextWindow = configuration.contextWindow;
       const usageSeed = sessionUsageSeedFromRuntimeContextUsage(
         contextUsage,
@@ -235,6 +251,7 @@ export function createV4HydrationHost(
         source.memoryEvents,
         sessionId,
       );
+      const mergeStartedAt = performance.now();
       const merged = mergeColdConversationEvents({
         contextWindow,
         fileChangeSummariesByMessageId,
@@ -246,6 +263,7 @@ export function createV4HydrationHost(
           ? { target: source.target }
           : {}),
       });
+      const mergeMs = Math.max(0, Math.round(performance.now() - mergeStartedAt));
       for (const diagnostic of merged.diagnostics) {
         const fields = {
           ...diagnostic,
@@ -278,6 +296,19 @@ export function createV4HydrationHost(
                 ? projectionMessages
                 : source.persistedMessages,
             );
+      context.logger?.info("LCode Protocol v4 cold hydrate materialization phases", {
+        checkpointCount,
+        event: "lcode_protocol.v4.cold_hydrate_materialization",
+        eventCount: merged.events.length,
+        fileChangesMs,
+        materializationMs,
+        mergeMs,
+        messageCount: projectionMessages.length,
+        module: "bootstrap.lcode_protocol",
+        runtimeSeedMs,
+        sessionId,
+        totalMs: Math.max(0, Math.round(performance.now() - loadStartedAt)),
+      });
       return {
         events: merged.events,
         configSeed: configuration.configSeed,

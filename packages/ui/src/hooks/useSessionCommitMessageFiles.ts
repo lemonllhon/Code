@@ -1,9 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useServices } from "./useServices.js";
 import { useV4Conversation } from "@/v4/V4ConversationContext.js";
-import { collectSessionCommitFilePaths } from "@/git-action-menu/sessionCommitMessageFiles.js";
+import {
+  buildSessionCommitFileScopeCacheKey,
+  collectSessionCommitFilePaths,
+  readCachedSessionCommitFileScope,
+  writeCachedSessionCommitFileScope,
+} from "@/git-action-menu/sessionCommitMessageFiles.js";
 import { filterGitFilesByCurrentSession } from "@/git-action-menu/currentSessionFileScope.js";
 import { logger } from "@/logger.js";
+
+// 跨组件挂载共享的有界 LRU 缓存：切换回同一未变更长会话（同 logEpoch 与 fileChangesRevision）时
+// 直接命中，避免每次切会话重复串行发 60+ 页 conversationRowsRangeV4 扫描整段历史。
+const sharedSessionHistoryPathsCache = new Map<string, readonly string[]>();
+const sharedTerminalTurnFilePathsCache = new Map<string, readonly string[]>();
 
 export function useSessionCommitMessageFiles(options: {
   enabled: boolean;
@@ -34,7 +44,6 @@ export function useSessionCommitMessageFiles(options: {
   } = options;
   const { gitService, lcodeAgentService } = useServices();
   const { rowsRange, fileChanges } = useV4Conversation();
-  const turnFilePathsCacheRef = useRef<Map<string, readonly string[]>>(new Map());
   const [historyCandidates, setHistoryCandidates] = useState<{
     scopeKey: string;
     paths: string[];
@@ -42,12 +51,33 @@ export function useSessionCommitMessageFiles(options: {
   const [result, setResult] = useState<{ scopeKey: string; paths: string[] } | null>(null);
 
   // 根因：原先把 gitDirtyFileCount / gitWorktreeChangeSummary 混进同一 effect 依赖，
-  // 工作区每编辑一个文件都会重调 listSessionSubagents + 全量 rowsRange + 全历史 fileChanges（日均 12,263 次）。
-  // 修复依据：将“会话历史修改路径收集”与“按当前 Git 脏状态过滤”拆成两段独立 effect，
-  // 历史段仅响应会话历史水位并复用终态 turn 路径缓存，同时通过 fileScopeOnly=true 跳过 CLI 全量消息反序列化。
+  // 且终态 turn 缓存挂在组件局部 useRef，切换回长会话时仍会重新全量翻页扫描 rowsRange。
+  // 修复依据：历史段仅响应权威会话水位，并按 (scopeKey, sessionId, originWorkspace, remoteSessionId,
+  // refreshKey, candidatePathsKey) 命中跨切换有界 LRU；未命中时再复用共享终态 turn 缓存扫描。
   useEffect(() => {
     if (!enabled || !sessionId) {
       setHistoryCandidates(null);
+      return;
+    }
+    const originWorkspaceKey =
+      originWorkspaceIdentity?.trim() ||
+      originWorkspacePath ||
+      workspaceIdentity?.trim() ||
+      workspacePath;
+    const cacheKey = buildSessionCommitFileScopeCacheKey({
+      scopeKey,
+      sessionId,
+      originWorkspaceKey,
+      remoteSessionId,
+      refreshKey,
+      candidatePathsKey,
+    });
+    const cachedHistoryPaths = readCachedSessionCommitFileScope(
+      sharedSessionHistoryPathsCache,
+      cacheKey,
+    );
+    if (cachedHistoryPaths) {
+      setHistoryCandidates({ scopeKey, paths: [...cachedHistoryPaths] });
       return;
     }
     let alive = true;
@@ -70,12 +100,14 @@ export function useSessionCommitMessageFiles(options: {
           { rowsRange, fileChanges },
           directory.fileScopeSessionIds,
           () => alive,
-          turnFilePathsCacheRef.current,
+          sharedTerminalTurnFilePathsCache,
         );
         for (const path of paths) candidates.add(path);
       }
       if (!alive) return;
-      setHistoryCandidates({ scopeKey, paths: [...candidates].sort() });
+      const sortedPaths = [...candidates].sort();
+      writeCachedSessionCommitFileScope(sharedSessionHistoryPathsCache, cacheKey, sortedPaths);
+      setHistoryCandidates({ scopeKey, paths: sortedPaths });
     })().catch((error: unknown) => {
       if (!alive) return;
       setHistoryCandidates({ scopeKey, paths: [] });

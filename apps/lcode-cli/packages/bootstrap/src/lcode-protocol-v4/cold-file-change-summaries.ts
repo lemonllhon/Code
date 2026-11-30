@@ -7,13 +7,17 @@ import {
   type SessionEvent,
   type TurnFileChangeSummary,
   type TurnId,
+  type WorkspaceCheckpointArtifact,
 } from "@lcode/contracts";
 import type { V4ConversationFileChangesResult } from "@lcode/shared/lcode-protocol-v4";
 import { structuredPatch } from "diff";
 import { resolveWorkspaceCheckpointAfterContent as resolveCheckpointAfterContent } from "../checkpoint-file-content.js";
 
+type CheckpointFileEntry = WorkspaceCheckpointArtifact["files"][number];
+
 interface FileChangeAggregate {
-  afterContent?: string;
+  /** 按写入顺序保存快照条目；单写且已有 structuredPatch 时跳过 applyPatch，多写时仅从尾部惰性解析。 */
+  checkpointFiles: CheckpointFileEntry[];
   beforeContent: string | null;
   fallbackAdditions: number;
   fallbackDeletions: number;
@@ -134,22 +138,21 @@ async function aggregateWorkspaceCheckpoints(
     const artifact = parseWorkspaceCheckpointArtifact(JSON.parse(raw));
     for (const file of artifact.files) {
       const fallback = countPatchLines(file.structuredPatch);
-      const afterContent = resolveCheckpointAfterContent(file);
       const existing = byPath.get(file.path);
       if (!existing) {
         byPath.set(file.path, {
-          afterContent,
+          checkpointFiles: [file],
           beforeContent: file.beforeContent,
           fallbackAdditions: fallback.additions,
           fallbackDeletions: fallback.deletions,
-          patches: file.structuredPatch,
+          patches: [...file.structuredPatch],
           path: file.path,
           toolNames: new Set([artifact.toolName]),
           writeCount: 1,
         });
         continue;
       }
-      existing.afterContent = afterContent ?? existing.afterContent;
+      existing.checkpointFiles.push(file);
       existing.fallbackAdditions += fallback.additions;
       existing.fallbackDeletions += fallback.deletions;
       existing.patches.push(...file.structuredPatch);
@@ -160,12 +163,20 @@ async function aggregateWorkspaceCheckpoints(
 
   const items = Array.from(byPath.values())
     .map((entry) => {
+      // 根因：单轮只写一次且快照已有非空 structuredPatch 时，过去先 applyPatch 还原全文再
+      // structuredPatch 重算整文件 diff，在千级 checkpoint 长会话冷打开时浪费大量主线程 CPU。
+      // 修复依据：单写直接复用已有 structuredPatch 与行列统计；多写或缺少 patch 时再从最后一条
+      // 可还原内容的快照惰性解析 afterContent 计算净 diff，保留首次写入前到末次写入后的净变更语义。
+      const reuseSingleWritePatch = entry.writeCount === 1 && entry.patches.length > 0;
+      const afterContent = reuseSingleWritePatch
+        ? undefined
+        : resolveLatestCheckpointAfterContent(entry.checkpointFiles);
       const patches =
-        entry.afterContent === undefined
+        afterContent === undefined
           ? entry.patches
-          : createFinalPatch(entry.path, entry.beforeContent ?? "", entry.afterContent);
+          : createFinalPatch(entry.path, entry.beforeContent ?? "", afterContent);
       const stat =
-        entry.afterContent === undefined
+        afterContent === undefined
           ? {
               additions: entry.fallbackAdditions,
               deletions: entry.fallbackDeletions,
@@ -188,6 +199,18 @@ async function aggregateWorkspaceCheckpoints(
     deletions: items.reduce((total, item) => total + item.deletions, 0),
     items,
   };
+}
+
+function resolveLatestCheckpointAfterContent(
+  files: readonly CheckpointFileEntry[],
+): string | undefined {
+  for (let index = files.length - 1; index >= 0; index -= 1) {
+    const candidate = files[index];
+    if (!candidate) continue;
+    const afterContent = resolveCheckpointAfterContent(candidate);
+    if (afterContent !== undefined) return afterContent;
+  }
+  return undefined;
 }
 
 async function* readCheckpointsInOrder(
