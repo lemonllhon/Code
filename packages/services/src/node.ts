@@ -470,11 +470,9 @@ import {
   isCuaHelperError,
   isOfficialCuaPluginEnabledForWorkspace,
   isPotentialLCodeCuaAgentMcpServer,
-  isScreenCaptureProbeSuccess,
   markCuaProductHelperAgentEnvUnavailable,
   queryHelperScreenRecordingPreflightViaLaunchServices,
   reapOrphanedHelpers,
-  shouldRunCuaScreenCaptureProbe,
   waitForCuaHelperStartup,
   type CuaHelperHost,
   type CuaHelperTransportHandle,
@@ -498,6 +496,7 @@ import { createCanonicalCuaHelperInstaller } from "./cua-permission-broker/cuaHe
 import { WindowsCuaHelperHost } from "#src/cua-permission-broker/windowsCuaDevHelperHost.js";
 import { HELPER_APP_NAME } from "@lcode/lcode-cua/broker/helperConstants";
 import { createComputerUseRuntime } from "@lcode/lcode-cua";
+import { readMacCuaPermissionStatus } from "./cua-permission-broker/macCuaPermissionStatus.js";
 import { probeDesktopWindow } from "./cua-permission-broker/cuaWindowRead.js";
 import {
   LCODE_JWT_INVALID_BROADCAST_CHANNEL,
@@ -782,46 +781,10 @@ export function shouldEnableCuaOperationStateReporter(opts: {
   return opts.hasReporter && opts.serviceAuthorityMode === "desktop-local";
 }
 
-export async function runCuaScreenCaptureReadinessProbe(
-  host: Pick<CuaHelperHost, "queryScreenCaptureProbe">,
-  screenRecording: "granted" | "denied" | "unknown",
-  queryOptions?: CuaPermissionStatusQueryOptions,
-): Promise<boolean> {
-  if (!shouldRunCuaScreenCaptureProbe(screenRecording, queryOptions)) {
-    return false;
-  }
-  try {
-    return isScreenCaptureProbeSuccess(await host.queryScreenCaptureProbe());
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Screen Recording 的展示态取值：优先短命 Helper 读到的 TCC 真值，拿不到才沿用常驻 Helper 的报告。
- *
- * 为什么不能直接信常驻 Helper：macOS 撤销 Screen Recording 对**已运行进程**不生效 ——
- * 进程在退出前保留已获得的录屏能力，`CGPreflightScreenCaptureAccess()` 也继续返回撤销前的值。
- * 于是用户在系统设置里关掉授权后，常驻 broker Helper 会一直报 granted 直到它自己重启，
- * 设置页跟着显示「已授权」；而下一次 Helper 重启 CUA 就真的不可用了。
- * 授予方向同样陈旧：刚授权完常驻 Helper 仍可能报 denied。
- *
- * fail-open 是刻意的：预检失败（open 失败 / 超时 / 结果不合法）时沿用报告值，
- * 不比不做预检更糟。硬报 denied 会把已授权用户推进一次无意义的授权引导。
- */
-export async function resolveCuaScreenRecordingState(
-  host: Pick<CuaHelperHost, "queryScreenRecordingPreflight">,
-  reported: "granted" | "denied" | "unknown",
-): Promise<"granted" | "denied" | "unknown"> {
-  // unknown 表示连 CGPreflight 符号都没拿到（macOS 10.15 前）。预检跑的是同一个 native 调用，
-  // 换个进程也只会得到 unknown，不值得花一次 LaunchServices 冷启。
-  if (reported === "unknown") return reported;
-  try {
-    return (await host.queryScreenRecordingPreflight()) ?? reported;
-  } catch {
-    return reported;
-  }
-}
+export {
+  resolveCuaScreenRecordingState,
+  runCuaScreenCaptureReadinessProbe,
+} from "./cua-permission-broker/macCuaPermissionStatus.js";
 
 export function createDynamicCuaProductMcpServerResolver(options: {
   isPluginEnabled: (context?: CuaProductMcpServerResolverContext) => boolean;
@@ -1811,6 +1774,7 @@ export function createLocalServices(options: {
   // 用户授权后从明确入口精确重启一次 Helper。重启**必须走 resolver.restart()**（不是裸 host.restart），
   // 因为 resolver 优先复用既有 socket/token；裸 host.restart() 可能 fresh 新凭据，使已有 Agent
   // 继续持有旧 transport，无法连接新的 broker。
+  const cuaPermissionLogger = createServiceLogger("cua-permission");
   const cuaPermissionService: ICuaPermissionService = {
     async testWindowRead(workspacePath, workspaceIdentity) {
       const pid = Number(process.env.LCODE_CUA_LAUNCHER_PID);
@@ -1878,49 +1842,12 @@ export function createLocalServices(options: {
         };
       }
       try {
-        const report = await host.queryPermissionStatus();
-        if (!helper || !isDefaultCuaProductHelperCurrent(helper)) {
-          return {
-            available: false,
-            reason: "LCode Computer Use lifecycle is disposed.",
-          };
-        }
-        // Screen Recording 的真值必须来自一个新进程：撤销对已运行的常驻 Helper 不生效，
-        // 它会一直报撤销前的 granted。拿不到真值时 fail-open 沿用 report 值。
-        const screenRecording = await resolveCuaScreenRecordingState(host, report.screen_recording);
-        if (!isDefaultCuaProductHelperCurrent(helper)) {
-          return {
-            available: false,
-            reason: "LCode Computer Use lifecycle is disposed.",
-          };
-        }
-        // 真实 screen-capture 探针：TCC screen_recording === "granted" 只说明系统记录了授权，并不保证
-        // WindowServer 已对本进程放行像素（wallpaper-frame / SR-not-live 背离）。只有真的抓到非空像素
-        // 才算 screen 端到端可用——UI 的"就绪/自动关闭"据此判定。fail-closed：探测抛错/超时一律 false。
-        // 用预检后的 state 做门控：预检已判 denied 时没有必要再花一次抓屏。
-        const screenCaptureProbeOk = await runCuaScreenCaptureReadinessProbe(
+        return await readMacCuaPermissionStatus(
           host,
-          screenRecording,
+          () => isDefaultCuaProductHelperCurrent(helper),
+          cuaPermissionLogger,
           queryOptions,
         );
-        if (!isDefaultCuaProductHelperCurrent(helper)) {
-          return {
-            available: false,
-            reason: "LCode Computer Use lifecycle is disposed.",
-          };
-        }
-        const reportedOwnerDisplayName =
-          typeof report.owner?.display_name === "string" ? report.owner.display_name : undefined;
-        return {
-          grantOwner: report.grant_owner,
-          grantOwnerDisplayName: reportedOwnerDisplayName ?? report.grant_owner,
-          accessibility: report.accessibility,
-          accessibilityProbeOk:
-            report.accessibility_probe?.ok === true &&
-            report.accessibility_probe?.classification === "functional",
-          screenRecording,
-          screenCaptureProbeOk,
-        };
       } catch (error) {
         return {
           available: false,

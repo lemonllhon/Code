@@ -384,6 +384,6 @@ export declare function requestHelperScreenRecordingPermissionViaLaunchServices(
 
 export declare function queryHelperScreenRecordingPreflightViaLaunchServices(
   options?: HelperPermissionRequestOptions,
-): Promise<"granted" | "denied" | undefined>;
+): Promise<"granted" | "denied" | "unknown" | undefined>;
 
 export type { CuaPermissionRestartOptions, CuaPermissionRestartResult };

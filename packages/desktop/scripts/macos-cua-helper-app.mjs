@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { promisify } from "node:util";
 import { signMacExecutable } from "./macos-code-signing.mjs";
+import { stageKoffiIntoBundledAgents } from "./koffi-package-assets.mjs";
 import {
   collectWindowsCuaRuntimeManifestFiles,
   requireCanonicalWindowsRuntimePath,
@@ -470,6 +471,12 @@ export async function stageMacCuaHelperApp({
       runtimeRoot,
       dependencyPackageRoots,
       runtimeContractName: "macos",
+    });
+    // 独立安装的 Helper 必须从自己的已签名 runtime 加载权限预检所需的目标架构绑定。
+    await stageKoffiIntoBundledAgents({
+      koffiPackageRoot: dependencyPackageRoots?.koffi ?? lcodeCuaRoot,
+      glmDir: runtimeRoot,
+      targetPlatform: macTarget,
     });
     const infoPlistPath = resolve(stagingRoot, ...INFO_PLIST_RELATIVE_PATH.split("/"));
     await writeFile(infoPlistPath, createMacCuaInfoPlist(appVersion, buildVersion), "utf8");

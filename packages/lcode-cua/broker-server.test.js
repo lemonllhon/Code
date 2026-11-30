@@ -645,7 +645,7 @@ test("macOS product host owns one launch, permission queries, and transport-pres
           grant_owner: HELPER_BUNDLE_ID,
           accessibility: "granted",
           screen_recording: "granted",
-          screen_capture_probe: { ok: true, classification: "functional" },
+          screen_capture_probe: { ok: request.params.probeScreenCapture === true },
         };
       }
       return { stopped: true };
@@ -1072,6 +1072,16 @@ test("LaunchServices screen preflight rejects malformed or ambiguous diagnostics
     });
 
   assert.equal(await run('{"event":"permission_preflight","state":"granted"}\n'), undefined);
+  assert.equal(
+    await run(
+      JSON.stringify({
+        event: "permission_preflight",
+        capability: "screen_recording",
+        state: "unknown",
+      }),
+    ),
+    "unknown",
+  );
   assert.equal(
     await run(
       `${JSON.stringify({

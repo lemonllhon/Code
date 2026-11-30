@@ -11,6 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import * as signingFixture from "./macos-cua-signing-fixture.mjs";
@@ -98,6 +99,7 @@ async function createFixture(t) {
     nodeVersion: process.versions.node,
     nodeSha256: sha256(await readFile(nodeExecutablePath)),
     dependencyPackageRoots: {
+      koffi: dirname(createRequire(import.meta.url).resolve("koffi/package.json")),
       "@crowecawcaw/xa11y": xa11yRoot,
       [ARM64_NATIVE_PACKAGE]: arm64NativeRoot,
       [X64_NATIVE_PACKAGE]: x64NativeRoot,
@@ -199,16 +201,10 @@ test("stages an open macOS Helper.app with the target xa11y package and full man
   assert.deepEqual(manifest, result.manifest);
   await signingFixture.verifyMacCuaIcon(result.appRoot, plist, manifest);
   assert.ok(manifest.files.some((file) => file.path === "Contents/MacOS/LCode Computer Use"));
-  assert.ok(
-    manifest.files.some(
-      (file) => file.path === `Contents/MacOS/${MAC_CUA_PIP_PRESENTER_EXECUTABLE_NAME}`,
-    ),
-  );
+  assert.ok(manifest.files.some((file) => file.path === manifest.presenter));
   assert.ok(manifest.files.some((file) => file.path.endsWith("xa11y.darwin-arm64.node")));
   assert.ok(manifest.signedMutablePaths.includes("Contents/MacOS/LCode Computer Use"));
-  assert.ok(
-    manifest.signedMutablePaths.includes(`Contents/MacOS/${MAC_CUA_PIP_PRESENTER_EXECUTABLE_NAME}`),
-  );
+  assert.ok(manifest.signedMutablePaths.includes(manifest.presenter));
   assert.ok(manifest.signedMutablePaths.some((path) => path.endsWith(".node")));
   for (const file of manifest.files) {
     assert.equal(
@@ -251,6 +247,7 @@ test("PiP sealing precedes manifest hashing for both macOS architectures", async
       },
     });
     assert.equal(result.manifest.arch, arch);
+    await signingFixture.verifyMacPermissionBinding(result, arch);
     assert.equal(
       result.nativePackageName,
       arch === "x64" ? X64_NATIVE_PACKAGE : ARM64_NATIVE_PACKAGE,

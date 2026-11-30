@@ -1388,7 +1388,7 @@ export function createProductCuaHelperHost(options = {}) {
         generation: handle.generation ?? generation,
       });
     },
-    async queryPermissionStatus() {
+    async queryPermissionStatus({ probeScreenCapture = false } = {}) {
       const handle = currentHandle ?? (await start());
       return normalizePermissionReport(
         await brokerCall({
@@ -1396,13 +1396,13 @@ export function createProductCuaHelperHost(options = {}) {
           capability: handle.pluginAuthority,
           generation: handle.generation ?? generation,
           method: "permission_status",
-          params: {},
+          params: probeScreenCapture ? { probeScreenCapture: true } : {},
           timeoutMs: options.permissionTimeoutMs ?? 3_000,
         }),
       );
     },
     async queryScreenCaptureProbe() {
-      const report = await host.queryPermissionStatus();
+      const report = await host.queryPermissionStatus({ probeScreenCapture: true });
       const probe = report.screen_capture_probe;
       return isRecord(probe) && typeof probe.ok === "boolean"
         ? probe
@@ -1865,7 +1865,7 @@ async function readPermissionPreflightState(exitLogPath) {
       !isRecord(record) ||
       record.event !== "permission_preflight" ||
       record.capability !== "screen_recording" ||
-      (record.state !== "granted" && record.state !== "denied")
+      !["granted", "denied", "unknown"].includes(record.state)
     ) {
       return undefined;
     }

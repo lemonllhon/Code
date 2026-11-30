@@ -27,6 +27,7 @@ import {
 import { CUA_APP_ASSOCIATIONS_META_KEY } from "./host-display-contract.js";
 import { createInstalledAppLauncher } from "./installed-app-launcher.js";
 import { preflightLinuxHelperCapabilities } from "./linux-helper-preflight.js";
+import { readMacPermissionGrant } from "./macos-permission-preflight.js";
 import { createMacOsPipPresenter } from "./pip-presentation-macos.js";
 import { createPipSessionCoordinator } from "./pip-session-coordinator.js";
 import { createPipSessionServer } from "./pip-session-server.js";
@@ -372,37 +373,84 @@ async function probePermission(xa11y, capability) {
   }
 }
 
-export async function readHelperPermissionStatus(xa11y) {
-  const [accessibility, screenRecording] = await Promise.all([
-    probePermission(xa11y, "accessibility"),
-    probePermission(xa11y, "screen_recording"),
-  ]);
+async function readPermissionCapability(xa11y, capability, grant, checkFunction) {
+  if (grant) {
+    if (grant.state !== "granted") {
+      return { state: grant.state, probe: { ok: false, reason: grant.error ?? "not_granted" } };
+    }
+    if (!checkFunction)
+      return { state: grant.state, probe: { ok: false, classification: "not_probed" } };
+    const result = await probePermission(xa11y, capability);
+    const probe =
+      result.state === "granted"
+        ? { ok: true, classification: "functional" }
+        : { ok: false, reason: `${capability}_probe_failed` };
+    return { state: grant.state, probe };
+  }
+  if (!checkFunction)
+    return { state: "unknown", probe: { ok: false, classification: "not_probed" } };
+  const result = await probePermission(xa11y, capability);
   return {
-    available: true,
-    platform: process.platform,
-    grant_owner: HELPER_BUNDLE_ID,
-    owner: { bundle_id: HELPER_BUNDLE_ID, display_name: HELPER_DISPLAY_NAME },
-    accessibility: accessibility.state,
-    accessibility_probe_ok: accessibility.state === "granted",
-    screen_recording: screenRecording.state,
-    screen_capture_probe: {
-      ok: screenRecording.state === "granted",
-      ...(screenRecording.error ? { reason: screenRecording.error } : {}),
-    },
+    state: result.state,
+    probe: { ok: result.state === "granted", ...(result.error ? { reason: result.error } : {}) },
   };
 }
 
-function createPermissionAdapter(xa11y) {
+export async function readHelperPermissionStatus(xa11y, options = {}) {
+  const isMac = (options.platform ?? process.platform) === "darwin";
+  const [axGrant, screenGrant] = isMac
+    ? await Promise.all([
+        readMacPermissionGrant("accessibility", options.preflight),
+        readMacPermissionGrant("screen_recording", options.preflight),
+      ])
+    : [];
+  const [accessibility, screenRecording] = await Promise.all([
+    readPermissionCapability(
+      xa11y,
+      "accessibility",
+      axGrant,
+      !isMac || screenGrant.state === "granted",
+    ),
+    readPermissionCapability(
+      xa11y,
+      "screen_recording",
+      screenGrant,
+      options.probeScreenCapture === true,
+    ),
+  ]);
+  return {
+    available: true,
+    platform: options.platform ?? process.platform,
+    grant_owner: HELPER_BUNDLE_ID,
+    owner: { bundle_id: HELPER_BUNDLE_ID, display_name: HELPER_DISPLAY_NAME },
+    accessibility: accessibility.state,
+    accessibility_probe_ok: accessibility.probe.ok,
+    accessibility_probe: accessibility.probe,
+    screen_recording: screenRecording.state,
+    screen_capture_probe: screenRecording.probe,
+  };
+}
+
+function createPermissionAdapter(xa11y, options) {
   return async ({ capabilities }) => {
     const requested =
       Array.isArray(capabilities) && capabilities.length > 0
         ? capabilities
         : ["accessibility", "screen_recording"];
-    const status = {};
-    for (const capability of requested) {
-      status[capability] = (await probePermission(xa11y, capability)).state;
-    }
-    return { ready: Object.values(status).every((state) => state === "granted"), status };
+    const checks = await Promise.all(
+      requested.map(async (capability) => {
+        const grant =
+          (options.platform ?? process.platform) === "darwin"
+            ? await readMacPermissionGrant(capability, options.preflight)
+            : undefined;
+        const check = await readPermissionCapability(xa11y, capability, grant, true);
+        return [capability, check];
+      }),
+    );
+    return {
+      ready: checks.every(([, check]) => check.probe.ok),
+      status: Object.fromEntries(checks.map(([capability, check]) => [capability, check.state])),
+    };
   };
 }
 
@@ -503,9 +551,21 @@ export function createHelperBackend(options) {
       options.onActivity?.();
       return { bundleId: options.bundleId ?? null, pid: process.pid };
     },
-    permission_status() {
+    permission_status(params, context) {
+      const probeScreenCapture = params?.probeScreenCapture === true;
+      // 权限面板的默认查询可匿名读取。真实抓屏必须经过 broker 验证的 capability 和 generation。
+      if (probeScreenCapture && context?.anonymous !== false) {
+        throw new CuaHelperError("Screen capture probe requires authorization.", {
+          code: "not_authorized",
+        });
+      }
       options.onActivity?.();
-      return options.permissionStatus?.() ?? { available: !disposed, platform: process.platform };
+      return (
+        options.permissionStatus?.({ probeScreenCapture }) ?? {
+          available: !disposed,
+          platform: process.platform,
+        }
+      );
     },
     execute(params) {
       options.onActivity?.();
@@ -692,7 +752,10 @@ export async function runHelperPermissionMode(options) {
   const { args, xa11y } = options;
   const capability = args.permissionRequest ?? args.permissionPreflight;
   if (!capability) return undefined;
-  const result = await probePermission(xa11y, capability);
+  const result =
+    args.permissionPreflight && (options.platform ?? process.platform) === "darwin"
+      ? await readMacPermissionGrant(capability, options.preflight)
+      : await probePermission(xa11y, capability);
   await options.logExit?.(args.permissionRequest ? "permission_request" : "permission_preflight", {
     capability,
     state: result.state,
@@ -807,8 +870,11 @@ export async function runHelperProcess(options = {}) {
   const permissionMode =
     args.permissionRequest !== undefined || args.permissionPreflight !== undefined;
   if (permissionMode) {
+    if (args.permissionPreflight && (options.platform ?? process.platform) === "darwin") {
+      return runHelperPermissionMode({ ...options, args, logExit });
+    }
     const xa11y = options.xa11y ?? (await loadXa11y({ env: options.env }));
-    return runHelperPermissionMode({ args, xa11y, logExit });
+    return runHelperPermissionMode({ ...options, args, xa11y, logExit });
   }
   const credentials =
     args.parentPid === undefined
@@ -820,8 +886,6 @@ export async function runHelperProcess(options = {}) {
         });
   // 正常常驻模式必须先拿到一次性 IPC tuple，之后才允许加载原生绑定或绑定 socket。
   const xa11y = options.xa11y ?? (await loadXa11y({ env: options.env }));
-  const permissionResult = await runHelperPermissionMode({ args, xa11y, logExit });
-  if (permissionResult) return permissionResult;
   await preflightLinuxHelperCapabilities({
     platform: options.platform,
     env: options.env,
@@ -839,7 +903,7 @@ export async function runHelperProcess(options = {}) {
     createXa11yProducer({
       loadXa11y: async () => xa11y,
       platform: options.platform,
-      requestAccess: createPermissionAdapter(xa11y),
+      requestAccess: createPermissionAdapter(xa11y, options),
       paste: createPasteAdapter(xa11y),
       launcher:
         options.launcher ??
@@ -874,7 +938,7 @@ export async function runHelperProcess(options = {}) {
     producer,
     bundleId:
       options.platform === "darwin" || process.platform === "darwin" ? HELPER_BUNDLE_ID : null,
-    permissionStatus: () => readHelperPermissionStatus(xa11y),
+    permissionStatus: (query) => readHelperPermissionStatus(xa11y, { ...options, ...query }),
     onActivity: touchActivity,
     onTrustedCapture: async (capture) => {
       if (!pipCoordinator) return;

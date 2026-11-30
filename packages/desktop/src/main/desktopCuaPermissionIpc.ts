@@ -101,7 +101,6 @@ function waitForCuaApplicationReturn({
       app.removeListener("browser-window-blur", onBlur);
       app.removeListener("browser-window-focus", onFocus);
       app.removeListener("activate", onFocus);
-      app.removeListener("before-quit", onQuit);
       signal.removeEventListener("abort", onAbort);
     };
     const finish = (error?: unknown) => {
@@ -194,7 +193,6 @@ function waitForCuaApplicationReturn({
       inspectFrontmost();
       maybeFinishReturn();
     };
-    const onQuit = () => finish(new Error("LCode quit during CUA permission onboarding"));
     const onAbort = () =>
       finish(signal.reason ?? new Error("CUA permission onboarding origin window closed"));
     observationTimer = setTimeout(
@@ -208,7 +206,6 @@ function waitForCuaApplicationReturn({
     app.on("browser-window-blur", onBlur);
     app.on("browser-window-focus", onFocus);
     app.on("activate", onFocus);
-    app.on("before-quit", onQuit);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) {
       onAbort();
@@ -432,6 +429,13 @@ export function registerCuaPermissionIpcHandlers(options: {
     }
     const abortForDestroyedOrigin = () =>
       originController.abort(new Error("CUA permission onboarding origin window closed"));
+    // 系统设置可能提示退出应用以应用授权。正常退出应取消每个窗口的参与，
+    // 让共享会话在最后一个窗口退出时收尾，否则页面会把这次退出提示为授权引导失败。
+    const abortForQuit = (event: Electron.Event) => {
+      if (event.defaultPrevented) return;
+      originController.abort(new Error("LCode quit during CUA permission onboarding"));
+    };
+    app.on("before-quit", abortForQuit);
     if (sender.isDestroyed?.()) abortForDestroyedOrigin();
     else sender.once?.("destroyed", abortForDestroyedOrigin);
 
@@ -499,6 +503,7 @@ export function registerCuaPermissionIpcHandlers(options: {
       // 会话终态（成功/取消/超时/origin destroyed）一律销毁浮窗。PiP 面板曾因为缺少这条
       // 无条件清理而凭空常驻，这里放在 finally 里，不依赖任何成功路径。
       dragPanel?.destroy();
+      app.removeListener("before-quit", abortForQuit);
       sender.removeListener?.("destroyed", abortForDestroyedOrigin);
       if (
         participantOperationKey &&

@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { stageMacCuaHelperApp } from "./macos-cua-helper-app.mjs";
 
 const exec = promisify(execFile);
+
+export async function verifyMacPermissionBinding(result, arch) {
+  const nativeKoffi = `Contents/Resources/runtime/node_modules/koffi/build/koffi/darwin_${arch}/koffi.node`;
+  assert.deepEqual(
+    result.manifest.signedMutablePaths.filter((path) => path.endsWith("/koffi.node")),
+    [nativeKoffi],
+  );
+  assert.deepEqual(await readdir(resolve(result.runtimeRoot, "node_modules/koffi/build/koffi")), [
+    `darwin_${arch}`,
+  ]);
+}
 
 export async function verifyMacCuaIcon(appRoot, plist, manifest) {
   assert.ok(manifest.files.some((file) => file.path === "Contents/Info.plist"));
@@ -55,6 +66,22 @@ export async function verifyMacCuaSignatureRewrite(fixture) {
 }
 
 export async function verifyNativeMacCuaSigning(fixture) {
+  await copyFile(
+    resolve(import.meta.dirname, "../../lcode-cua/macos-permission-preflight.js"),
+    resolve(fixture.lcodeCuaRoot, "macos-permission-preflight.js"),
+  );
+  await writeFile(
+    resolve(fixture.lcodeCuaRoot, "helper-entry.js"),
+    `
+    import { queryMacPermission } from "./macos-permission-preflight.js";
+    export const parseHelperArguments = (args) => args;
+    export async function runHelperProcess() {
+      const ax = await queryMacPermission("accessibility");
+      const screen = await queryMacPermission("screen_recording");
+      console.log(JSON.stringify([ax, screen]));
+    }
+  `,
+  );
   const appRoot = resolve(fixture.resourcesDir, "../..");
   const source = resolve(dirname(appRoot), "launcher.c");
   await writeFile(source, "int main(void) { return 0; }\n");
@@ -131,5 +158,7 @@ export async function verifyNativeMacCuaSigning(fixture) {
   assert.match(icon.stdout, /format: icns/u);
   // 单独验签无法发现 SEA 清单拒绝已重签资源，必须实跑到入口模块。
   const { stdout } = await exec(result.executablePath, ["--fixture"], { timeout: 10_000 });
-  assert.equal(stdout.trim(), "helper-entry --fixture");
+  const grants = JSON.parse(stdout);
+  assert.equal(grants.length, 2);
+  assert.ok(grants.every((state) => typeof state === "boolean"));
 }

@@ -10,6 +10,71 @@ const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("tsup"))("esbuild");
 const rendererDir = resolve(desktopRoot, "src/renderer");
 
+test("在系统设置中退出应用会取消每个窗口的引导，真正的打开失败仍返回错误", async (t) => {
+  const { registerCuaPermissionIpcHandlers, testElectron } = await loadSource(
+    t,
+    "src/main/desktopCuaPermissionIpc.ts",
+    {
+      electron: `
+        import { EventEmitter } from 'node:events';
+        export const app = new EventEmitter(), handlers = new Map(), panelShown = Promise.withResolvers();
+        export const ipcMain = {handle: (name, handler) => handlers.set(name, handler), on() {}};
+        export const shell = {openExternal: async () => {}};
+        export const nativeImage = {}, clipboard = {};
+      `,
+      "node:child_process": `export function execFile(_file, _args, _options, callback) { callback(null, {stdout: ""}); }`,
+      "./cuaPermissionDragPanel.js": `
+        import {panelShown} from 'electron';
+        export const createDragPanelForSession = () => ({show: panelShown.resolve, hide() {}, destroy() {}});
+      `,
+      "./desktopCuaHelperInstaller.js": `
+        export const createDesktopCuaHelperInstaller = () => ({
+          ensureInstalled: async () => '/fixture/Helper.app',
+          verifyInstalled: async () => {}
+        });
+      `,
+      "@lcode/services/cua-permission-broker": `
+        export const resolveHelperPermissionSubjectIdentity = async (appPath) =>
+          ({appPath, bundleId: 'fixture', displayName: 'Helper', executablePath: appPath + '/Contents/MacOS/helper'});
+      `,
+    },
+    {
+      define: { "process.platform": '"darwin"', "process.getSystemVersion": "fixtureMacOSVersion" },
+      banner: { js: "const fixtureMacOSVersion = () => '27.3';" },
+    },
+  );
+  registerCuaPermissionIpcHandlers({
+    logger: { info() {}, warn() {} },
+    currentApplicationLocale: () => "zh-CN",
+  });
+  const open = testElectron.handlers.get("lcode:open-cua-permission-onboarding");
+  const participants = [1, 2].map((id) =>
+    open({ sender: { id } }, { operationId: "settings", requiredPermissions: ["accessibility"] }),
+  );
+  await testElectron.panelShown.promise;
+  testElectron.app.emit("before-quit", { defaultPrevented: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(testElectron.app.listenerCount("browser-window-focus"), 1);
+  testElectron.app.emit("before-quit", { defaultPrevented: false });
+  for (const result of await Promise.all(participants)) {
+    assert.equal(result.success, false);
+    assert.equal(result.canceled, true);
+    assert.equal(result.returnedFromSettings, false);
+    assert.equal(result.restartHelperAfterReturn, undefined);
+  }
+  assert.equal(testElectron.app.listenerCount("browser-window-focus"), 0);
+  assert.equal(testElectron.app.listenerCount("before-quit"), 0);
+
+  testElectron.shell.openExternal = async () => {
+    throw new Error("System Settings unavailable");
+  };
+  const failure = await open({ sender: { id: 1 } }, { operationId: "settings" });
+  assert.equal(failure.success, false);
+  assert.equal(failure.canceled, undefined);
+  assert.match(failure.error, /System Settings unavailable/u);
+  assert.equal(testElectron.app.listenerCount("before-quit"), 0);
+});
+
 test("系统版本与权限阶段决定使用选择器还是拖拽", async (t) => {
   const { cuaPermissionPanelMode } = await loadSource(t, "src/main/cuaOsSupport.ts");
   for (const [version, permission, mode] of [

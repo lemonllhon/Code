@@ -20,8 +20,15 @@ sequenceDiagram
     Panel->>Main: 请求复制
     Main->>Main: 核对来源、阶段及 Helper 指纹并写入剪贴板
     User->>Settings: 点＋并选择 Helper，处理系统提示
-    User->>Main: 返回 LCode
-    Main->>Main: 沿现有流程重新检查 Helper 身份与权限
+    alt 用户返回 LCode
+        User->>Main: 返回应用窗口
+        Main->>Main: 重新检查 Helper 身份与权限
+    else 用户在引导期间退出 LCode
+        User->>Main: 退出应用
+        Main->>Main: 取消所有参与窗口的请求并释放浮窗
+    end
 ```
 
 自动验收覆盖 27.2、27.3 及之后版本，验证选择器模式下不可拖拽、可复制路径，以及切换到录屏阶段后恢复拖拽。系统原生验收在 macOS 27.3 实机上从 LCode 打开控制权限页，使用「＋」添加 Helper，处理系统提示后返回 LCode 重新检查权限。
+
+在系统设置尚未返回时退出 LCode，Main 通过原有 IPC 取消结果结束引导。若用户在退出确认框选择留下，引导继续等待。确认退出时，参与窗口不弹失败提示，也不取得重启 Helper 的恢复权。下次启动时按当前 Helper 的检测结果显示权限。若系统设置打开失败，参与窗口仍能看到具体错误。

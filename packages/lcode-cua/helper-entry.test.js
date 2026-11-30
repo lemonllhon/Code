@@ -497,16 +497,19 @@ test("permission mode performs a real xa11y probe and records a fail-closed resu
 });
 
 test("permission status reports independent accessibility and screen probes", async () => {
-  const status = await readHelperPermissionStatus({
-    App: {
-      async list() {
-        return [];
+  const status = await readHelperPermissionStatus(
+    {
+      App: {
+        async list() {
+          return [];
+        },
+      },
+      async screenshot() {
+        throw new Error("screen denied");
       },
     },
-    async screenshot() {
-      throw new Error("screen denied");
-    },
-  });
+    { platform: "win32", probeScreenCapture: true },
+  );
   assert.equal(status.grant_owner, "dev.lcode.cua-helper");
   assert.equal(status.accessibility, "granted");
   assert.equal(status.screen_recording, "denied");
@@ -514,15 +517,148 @@ test("permission status reports independent accessibility and screen probes", as
 });
 
 test("permission probes reject malformed native results instead of reporting granted", async () => {
-  const status = await readHelperPermissionStatus({
-    App: { async list() {} },
-    async screenshot() {
-      return { width: 1, height: 1, toPng: () => Buffer.alloc(0) };
+  const status = await readHelperPermissionStatus(
+    {
+      App: { async list() {} },
+      async screenshot() {
+        return { width: 1, height: 1, toPng: () => Buffer.alloc(0) };
+      },
     },
-  });
+    { platform: "win32", probeScreenCapture: true },
+  );
   assert.equal(status.accessibility, "denied");
   assert.equal(status.screen_recording, "denied");
   assert.match(status.screen_capture_probe.reason, /invalid screenshot/u);
+});
+
+test("macOS reports the process grants even when xa11y requires another grant", async () => {
+  const checked = [];
+  const status = await readHelperPermissionStatus(
+    {
+      App: {
+        async list() {
+          throw new Error("screen recording is required");
+        },
+      },
+      async screenshot() {
+        checked.push("capture");
+      },
+    },
+    {
+      platform: "darwin",
+      preflight: (capability) => capability === "accessibility",
+    },
+  );
+  assert.equal(status.accessibility, "granted");
+  assert.equal(status.screen_recording, "denied");
+  assert.equal(status.accessibility_probe.ok, false);
+  assert.deepEqual(checked, []);
+});
+
+test("macOS preflight failure only affects the corresponding grant", async () => {
+  const status = await readHelperPermissionStatus(
+    {
+      App: {
+        async list() {
+          throw new Error("not called");
+        },
+      },
+      async screenshot() {
+        return { width: 1, height: 1, toPng: () => Buffer.from("png") };
+      },
+    },
+    {
+      platform: "darwin",
+      probeScreenCapture: true,
+      preflight(capability) {
+        if (capability === "accessibility") throw new Error("symbol unavailable");
+        return true;
+      },
+    },
+  );
+  assert.equal(status.accessibility, "unknown");
+  assert.equal(status.screen_recording, "granted");
+  assert.deepEqual(status.screen_capture_probe, { ok: true, classification: "functional" });
+});
+
+test("macOS preserves both grants when the functional probes fail after restart", async () => {
+  const broken = async () => {
+    throw new Error("WindowServer temporarily unavailable");
+  };
+  const report = await readHelperPermissionStatus(
+    { App: { list: broken }, screenshot: broken },
+    { platform: "darwin", preflight: () => true, probeScreenCapture: true },
+  );
+  assert.equal(report.accessibility, "granted");
+  assert.equal(report.screen_recording, "granted");
+  assert.deepEqual(report.accessibility_probe, { ok: false, reason: "accessibility_probe_failed" });
+  assert.deepEqual(report.screen_capture_probe, {
+    ok: false,
+    reason: "screen_recording_probe_failed",
+  });
+});
+
+test("permission_status captures pixels only for an explicit authenticated request", async () => {
+  let captures = 0;
+  const xa11y = {
+    App: { list: async () => [{ pid: 33 }] },
+    screenshot: async () => {
+      captures++;
+      return { width: 1, height: 1, toPng: () => Buffer.from("png") };
+    },
+  };
+  const backend = createHelperBackend({
+    capability: "secret",
+    generation: 2,
+    producer: mockProducer(),
+    permissionStatus: (query) =>
+      readHelperPermissionStatus(xa11y, {
+        platform: "darwin",
+        preflight: () => true,
+        ...query,
+      }),
+  });
+  const socketPath = mintBrokerSocketPath();
+  const server = await createHelperBrokerServer({ socketPath, backend });
+  try {
+    const base = { socketPath, method: "permission_status" };
+    const auth = { capability: "secret", generation: 2 };
+    const params = { probeScreenCapture: true };
+    assert.equal((await callBrokerMethod(base)).screen_recording, "granted");
+    assert.equal((await callBrokerMethod({ ...base, ...auth })).accessibility_probe.ok, true);
+    await assert.rejects(callBrokerMethod({ ...base, params }), { code: "not_authorized" });
+    await assert.rejects(callBrokerMethod({ ...base, ...auth, generation: 1, params }), {
+      code: "not_authorized",
+    });
+    assert.equal(captures, 0);
+    assert.equal(
+      (await callBrokerMethod({ ...base, ...auth, params })).screen_capture_probe.ok,
+      true,
+    );
+    assert.equal(captures, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test("fresh macOS screen preflight reads only the native grant without loading xa11y", async () => {
+  const rows = [];
+  const result = await runHelperProcess({
+    args: { socketPath: "permission-only", permissionPreflight: "screen_recording" },
+    platform: "darwin",
+    preflight(capability) {
+      assert.equal(capability, "screen_recording");
+      return true;
+    },
+    loadXa11y() {
+      throw new Error("read-only preflight loaded xa11y");
+    },
+    logExit: (event, details) => rows.push({ event, ...details }),
+  });
+  assert.equal(result.state, "granted");
+  assert.deepEqual(rows, [
+    { event: "permission_preflight", capability: "screen_recording", state: "granted" },
+  ]);
 });
 
 test("only an authorized mutation refreshes Helper activity", async () => {
