@@ -1,14 +1,5 @@
 import { useRef, useState } from "react";
-import {
-  Boxes,
-  ChevronRight,
-  FolderOpen,
-  LoaderCircle,
-  Pencil,
-  Plus,
-  Server,
-  Terminal,
-} from "lucide-react";
+import { Boxes, FolderOpen, LoaderCircle, Pencil, Plus, Server, Terminal } from "lucide-react";
 import type { RemoteDevice } from "@/lib/remoteDevices.js";
 import type { RemoteDeviceManagement } from "@/hooks/useRemoteDeviceManagement.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
@@ -20,6 +11,7 @@ import {
 } from "@/lib/remoteWorkspaceHistory.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
 
 export function RemoteDevicesSection({ management }: { management?: RemoteDeviceManagement }) {
@@ -187,12 +179,8 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
                       {text("remove")}
                     </Button>
                   </div>
-                  <details className="group text-ui-sm">
-                    <summary className="flex cursor-pointer list-none items-center gap-1 text-foreground-subtle">
-                      <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
-                      {text("projects", { count: device.projects.length })}
-                    </summary>
-                    <div className="mt-2 space-y-1">
+                  <Disclosure label={text("projects", { count: device.projects.length })}>
+                    <div className="mt-2 max-h-52 space-y-1 overflow-auto">
                       {device.projects.map((project) => (
                         <Button
                           key={buildWorkspaceSessionKey(project)}
@@ -212,7 +200,7 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
                         </Button>
                       ))}
                     </div>
-                  </details>
+                  </Disclosure>
                   {failed ? (
                     <p className="break-words text-ui-sm text-destructive">
                       {
@@ -222,12 +210,16 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
                     </p>
                   ) : null}
                 </div>
-                <details className="group border-t border-border px-4 py-3 text-ui-sm sm:px-5">
-                  <summary className="flex cursor-pointer list-none items-center gap-1 text-foreground-subtle">
-                    <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
-                    {text("logs", { count: logs.length })}
-                  </summary>
-                  <div className="mt-3 max-h-52 space-y-1 overflow-auto font-mono text-ui-sm text-foreground-subtle">
+                <Disclosure
+                  className="border-t border-border px-4 py-3 sm:px-5"
+                  label={text("logs", { count: logs.length })}
+                >
+                  <div
+                    role="region"
+                    aria-label={text("logs", { count: logs.length })}
+                    tabIndex={0}
+                    className="mt-2 max-h-52 space-y-1 overflow-auto px-2 font-mono text-ui-sm text-foreground-subtle"
+                  >
                     {logs.length ? (
                       logs.map((log, index) => (
                         <p key={`${log.id}:${index}`} className="break-words">
@@ -238,7 +230,7 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
                       <p>{text("noLogs")}</p>
                     )}
                   </div>
-                </details>
+                </Disclosure>
               </article>
             );
           })}

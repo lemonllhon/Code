@@ -9,7 +9,10 @@ test(
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
     for (const width of [390, 1280]) {
-      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const page = await browser.newPage({
+        viewport: { width, height: 900 },
+        hasTouch: width === 390,
+      });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(
@@ -88,7 +91,22 @@ test(
       await click("ssh");
       await page.waitForFunction(() => window.__reconnectFixture.requestTargets.length === 4);
       await page.evaluate(() => window.__reconnectFixture.release());
-      await page.getByText("fixture reconnect failed", { exact: true }).waitFor();
+      const errorTrigger = page.getByTestId("row-ssh").getByTestId("sidebar-remote-error");
+      if (width === 390) await errorTrigger.tap();
+      else await errorTrigger.press("Enter");
+      const errorDetails = page.getByTestId("sidebar-remote-error-details");
+      await errorDetails.getByText("fixture reconnect failed", { exact: true }).waitFor();
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await errorDetails.getByRole("button", { name: /^(Copy|复制)$/i }).click();
+      assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        "fixture reconnect failed",
+      );
+      await page.keyboard.press("Escape");
+      await errorDetails.waitFor({ state: "hidden" });
+      await page.waitForFunction(
+        () => document.activeElement?.getAttribute("data-testid") === "sidebar-remote-error",
+      );
       await page.getByTestId("pending").getByText("[]", { exact: true }).waitFor();
       assert.equal(await page.evaluate(() => window.__reconnectFixture.nativeSettled), 1);
       assert.equal(await page.evaluate(() => window.__reconnectFixture.desktopCalls.length), 4);

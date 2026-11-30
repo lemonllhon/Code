@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
 import { DirectoryBrowser } from "@/DirectoryBrowser.js";
 import type { GitOperationScope } from "@/hooks/useGitOperationSession.js";
@@ -134,13 +135,11 @@ export function GitRepositoryImportForm({
               onChange={(event) => setInitialBranch(event.target.value)}
             />
           </label>
-          <label className="flex items-center gap-2 text-ui-xs">
-            <input
-              type="checkbox"
+          <label className="flex items-center gap-2 text-ui-xs cursor-pointer has-disabled:cursor-not-allowed">
+            <Checkbox
               checked={allowNested}
               disabled={session.pending}
-              onChange={(event) => setAllowNested(event.target.checked)}
-              className="size-3.5"
+              onCheckedChange={(checked) => setAllowNested(checked === true)}
             />
             {t("allowNested")}
           </label>

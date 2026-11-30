@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
 import {
   Select,
@@ -26,8 +27,13 @@ export function GitPublishPresets(props: GitPublishPresetControls & { disabled: 
   const disabled = props.disabled;
   const text = (key: string) => intl.formatMessage({ id: "git.publish." + key });
   return (
-    <details className="space-y-2 border-t border-border pt-3" data-testid="git-publish-presets">
-      <summary className="cursor-pointer font-medium">{text("presets")}</summary>
+    <Disclosure
+      label={text("presets")}
+      className="border-t border-border pt-2"
+      contentClassName="space-y-2 px-2 pt-2"
+      data-testid="git-publish-presets"
+      keepMounted
+    >
       <Input
         data-testid="git-publish-preset-name"
         aria-label={text("presetName")}
@@ -93,6 +99,6 @@ export function GitPublishPresets(props: GitPublishPresetControls & { disabled: 
           </div>
         </>
       ) : null}
-    </details>
+    </Disclosure>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import type { GitOperationScope } from "@/hooks/useGitOperationSession.js";
 import { useGitConflicts } from "@/hooks/useGitConflicts.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -145,21 +146,19 @@ export function GitConflictsPane({
             </p>
             <p className="text-ui-xs text-foreground-subtle">{t(`${c.confirmation.kind}Hint`)}</p>
             {snapshot?.nativeCheck ? (
-              <label className="flex items-start gap-2 text-ui-xs">
-                <input
-                  type="checkbox"
+              <label className="flex items-start gap-2 text-ui-xs cursor-pointer has-disabled:cursor-not-allowed">
+                <Checkbox
                   checked={nativeChecked}
-                  onChange={(event) => setNativeChecked(event.target.checked)}
+                  onCheckedChange={(checked) => setNativeChecked(checked === true)}
                 />
                 {t("nativeCheck")}
               </label>
             ) : null}
             {c.confirmation.kind === "mark" && !file?.editable ? (
-              <label className="flex items-start gap-2 text-ui-xs">
-                <input
-                  type="checkbox"
+              <label className="flex items-start gap-2 text-ui-xs cursor-pointer has-disabled:cursor-not-allowed">
+                <Checkbox
                   checked={specialChecked}
-                  onChange={(event) => setSpecialChecked(event.target.checked)}
+                  onCheckedChange={(checked) => setSpecialChecked(checked === true)}
                 />
                 {t("specialCheck")}
               </label>

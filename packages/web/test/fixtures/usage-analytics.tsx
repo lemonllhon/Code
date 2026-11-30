@@ -33,22 +33,15 @@ import {
   first,
   second,
   now,
-  view as defaultView,
+  view,
   snapshot as defaultSnapshot,
+  snapshotWithRetiredProvider,
 } from "./usage-analytics-data.js";
-import { view as historicalView, snapshot as historicalSnapshot } from "./usage-analytics-data.ts";
 import "@/styles.css";
 
 const query = new URLSearchParams(location.search);
-// 退役验收使用包含历史渠道的专用数据，当前账号列表仍来自已删除旧渠道后的视图。
-const retiredScenario = query.get("scenario") === "retired-provider";
-const view = retiredScenario
-  ? {
-      ...historicalView,
-      channels: historicalView.channels.filter((channel) => channel.id !== "antigravity"),
-    }
-  : defaultView;
-const snapshot = retiredScenario ? historicalSnapshot : defaultSnapshot;
+const snapshot =
+  query.get("scenario") === "retired-provider" ? snapshotWithRetiredProvider : defaultSnapshot;
 applyTheme(query.get("theme") === "light" ? "zai-light" : "zai-dark");
 if (query.get("scenario") === "long-labels")
   view.accounts[0].displayName = `${"long-account-name".repeat(8)}@example.test`;

@@ -37,9 +37,10 @@ export async function runGitPublishEditingCases(t, { page, url }) {
     }
   };
   const openPresets = async () => {
-    const presets = page.getByTestId("git-publish-presets");
-    if (!(await presets.evaluate((element) => element.open)))
-      await presets.locator("summary").click();
+    const presets = page
+      .getByTestId("git-publish-presets")
+      .getByRole("button", { name: "工作区发布预设", exact: true });
+    if ((await presets.getAttribute("aria-expanded")) !== "true") await presets.press("Enter");
   };
   const load = async (query = "") => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -171,8 +172,11 @@ export async function runGitPublishEditingCases(t, { page, url }) {
     await tagMode("create-and-push");
     await page.getByTestId("git-publish-tag-name").fill("v1.10.1");
     assert.equal(
-      await page.getByTestId("git-publish-presets").evaluate((element) => element.open),
-      false,
+      await page
+        .getByTestId("git-publish-presets")
+        .getByRole("button", { name: "工作区发布预设", exact: true })
+        .getAttribute("aria-expanded"),
+      "false",
     );
     await openPresets();
     await page.getByTestId("git-publish-preset-name").fill("发布预览");

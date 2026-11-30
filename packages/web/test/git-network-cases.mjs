@@ -34,6 +34,13 @@ export async function runGitNetworkCases(t, { page, url }) {
   };
   await t.test("右侧远端入口与刷新保持离线；Fetch 独立选择，部分成功逐项显示", async () => {
     await go();
+    const branches = page.getByRole("button", { name: /本地分支跟踪关系/ });
+    const tracking = page.getByText("main → origin/main", { exact: true });
+    assert.equal(await branches.getAttribute("aria-expanded"), "false");
+    await branches.press("Enter");
+    await tracking.waitFor();
+    await branches.press("Space");
+    await tracking.waitFor({ state: "hidden" });
     assert.deepEqual(await writes(), []);
     assert.equal(await page.getByTestId("git-network-fetch").isDisabled(), true);
     await page.getByRole("button", { name: "刷新本地状态", exact: true }).click();

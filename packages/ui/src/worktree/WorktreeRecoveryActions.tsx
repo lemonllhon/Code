@@ -5,6 +5,7 @@ import { usePreparationRepairStore } from "@/store/preparationRepairStore.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 
@@ -136,8 +137,7 @@ export function WorktreeRecoveryActions({
         ) : null}
       </div>
       {!active ? (
-        <details>
-          <summary className="cursor-pointer">{text("custom")}</summary>
+        <Disclosure label={text("custom")} keepMounted>
           <div className="mt-2 space-y-2">
             <Textarea
               aria-label={text("instructions")}
@@ -162,7 +162,7 @@ export function WorktreeRecoveryActions({
               </Button>
             ) : null}
           </div>
-        </details>
+        </Disclosure>
       ) : null}
       {error ? (
         <p role="alert" className="break-words text-destructive">

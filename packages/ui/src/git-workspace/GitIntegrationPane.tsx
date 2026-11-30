@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { GitIntegrationMode } from "@lcode/shared";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { TextSuggestions } from "@/components/ui/text-suggestions.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useGitIntegration } from "@/hooks/useGitIntegration.js";
@@ -167,18 +169,19 @@ export function GitIntegrationPane({
           </div>
         ) : null}
         {snapshot?.changedFiles.length ? (
-          <details open className="border-b border-border px-3 py-2">
-            <summary className="cursor-pointer text-ui-xs">
-              {t("changes")} · {snapshot.changedFiles.length}
-            </summary>
-            <ul className="max-h-48 overflow-auto py-1 font-mono text-ui-xs">
+          <Disclosure
+            defaultOpen
+            label={`${t("changes")} · ${snapshot.changedFiles.length}`}
+            className="border-b border-border px-1 py-1"
+          >
+            <ul className="max-h-48 overflow-y-auto overscroll-contain px-2 py-1 font-mono text-ui-xs">
               {snapshot.changedFiles.map((path) => (
                 <li className="break-all py-0.5" key={path}>
                   {path}
                 </li>
               ))}
             </ul>
-          </details>
+          </Disclosure>
         ) : null}
         {confirmation ? (
           <section
@@ -206,13 +209,12 @@ export function GitIntegrationPane({
                 <p className="break-all text-ui-xs">{confirmation.snapshot.root}</p>
                 <p className="break-all font-mono text-ui-xs">{confirmation.snapshot.head}</p>
                 {confirmation.kind === "abort" ? (
-                  <label className="flex items-start gap-2 text-ui-xs text-destructive">
-                    <input
-                      className="mt-0.5 size-3.5 shrink-0"
-                      type="checkbox"
+                  <label className="flex items-start gap-2 text-ui-xs text-destructive cursor-pointer has-disabled:cursor-not-allowed">
+                    <Checkbox
+                      className="mt-0.5"
                       data-testid="git-integration-discard-check"
                       checked={discardChecked}
-                      onChange={(event) => setDiscardChecked(event.target.checked)}
+                      onCheckedChange={(checked) => setDiscardChecked(checked === true)}
                     />
                     {t("abortWarning")}
                   </label>
@@ -220,12 +222,11 @@ export function GitIntegrationPane({
                   <p className="text-ui-xs">{t("continueHint")}</p>
                 )}
                 {confirmation.snapshot.needsNativeConfirmation ? (
-                  <label className="flex items-start gap-2 text-ui-xs">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 size-3.5 shrink-0"
+                  <label className="flex items-start gap-2 text-ui-xs cursor-pointer has-disabled:cursor-not-allowed">
+                    <Checkbox
+                      className="mt-0.5"
                       checked={nativeChecked}
-                      onChange={(event) => setNativeChecked(event.target.checked)}
+                      onCheckedChange={(checked) => setNativeChecked(checked === true)}
                     />
                     {intl.formatMessage({ id: "git.workspace.confirmNativeStopped" })}
                   </label>

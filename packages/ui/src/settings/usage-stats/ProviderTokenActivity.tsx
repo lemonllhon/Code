@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ProviderUsageSnapshot } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import {
   HeatmapColumn,
@@ -145,11 +146,13 @@ export function ProviderTokenActivity({ snapshot }: { snapshot: ProviderUsageSna
           </div>
         ))}
       </div>
-      <details className="text-ui-sm">
-        <summary className="cursor-pointer rounded-sm text-foreground-subtle hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused">
-          {intl.formatMessage({ id: "settings.oauthUsage.activityDetails" })}
-        </summary>
-        <div className="max-h-52 overflow-auto">
+      <Disclosure label={intl.formatMessage({ id: "settings.oauthUsage.activityDetails" })}>
+        <div
+          role="region"
+          aria-label={intl.formatMessage({ id: "settings.oauthUsage.activityDetails" })}
+          tabIndex={0}
+          className="mt-2 max-h-52 overflow-auto px-2 text-ui-sm"
+        >
           <table className="w-full text-left">
             <thead>
               <tr>
@@ -174,7 +177,7 @@ export function ProviderTokenActivity({ snapshot }: { snapshot: ProviderUsageSna
             </tbody>
           </table>
         </div>
-      </details>
+      </Disclosure>
       {snapshot.activity?.dailyTruncated && (
         <p className="text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "settings.oauthUsage.activityTruncated" })}

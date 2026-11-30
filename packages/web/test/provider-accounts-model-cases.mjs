@@ -33,6 +33,27 @@ test(
     );
     await editor.locator("[data-model-interaction-protocol]").waitFor();
     await editor.locator('[data-model-input-modality="image"]').click();
+    const chip = editor.locator("[data-model-reasoning-chip]").filter({ hasText: "low" });
+    const editing = editor.locator("[data-model-reasoning-level-input]");
+    await chip.getByRole("button", { name: "low", exact: true }).press("Enter");
+    await editing.waitFor();
+    const focusStyles = await editing.evaluate((input) => ({
+      focused: input.ownerDocument.activeElement === input,
+      border: getComputedStyle(input.parentElement).borderColor,
+    }));
+    assert.equal(focusStyles.focused, true);
+    const expectedFocus = await editing.evaluate((input) => {
+      const swatch = input.ownerDocument.createElement("span");
+      swatch.style.color = "var(--color-input-border-focused)";
+      input.parentElement.append(swatch);
+      const resolved = getComputedStyle(swatch).color;
+      swatch.remove();
+      return resolved;
+    });
+    assert.equal(focusStyles.border, expectedFocus);
+    await editing.press("Escape");
+    await editing.waitFor({ state: "hidden" });
+    assert.equal(await editor.isVisible(), true);
     await editor.locator("[data-model-reasoning-level-add]").click();
     await editor.locator("[data-model-reasoning-level-input]").fill("xhigh");
     await editor.locator("[data-model-reasoning-level-input]").press("Enter");

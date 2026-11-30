@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { worktreeBranchNameSchema, type GitLocalBranch } from "@lcode/shared";
 import { ChevronDownIcon, GitBranchIcon, LoaderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import {
@@ -172,13 +173,11 @@ export function WorktreeBaseBranchPicker({
                 {intl.formatMessage({ id: branchError })}
               </p>
             ) : null}
-            <details>
-              <summary
-                data-testid="worktree-custom-base"
-                className="text-ui-sm text-foreground-subtle"
-              >
-                {intl.formatMessage({ id: "worktree.flex.otherBase" })}
-              </summary>
+            <Disclosure
+              label={intl.formatMessage({ id: "worktree.flex.otherBase" })}
+              triggerProps={{ "data-testid": "worktree-custom-base" }}
+              keepMounted
+            >
               <div className="mt-2 flex min-w-0 items-center gap-2">
                 <Input
                   data-testid="worktree-base-ref"
@@ -209,7 +208,7 @@ export function WorktreeBaseBranchPicker({
                   {intl.formatMessage({ id: "common.confirm" })}
                 </Button>
               </div>
-            </details>
+            </Disclosure>
           </div>
         </PopoverContent>
       </Popover>

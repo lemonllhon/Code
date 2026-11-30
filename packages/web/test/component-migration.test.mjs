@@ -99,6 +99,40 @@ test(
           await tool.press("Enter");
           assert.equal(await tool.getAttribute("aria-expanded"), "true");
           await touch.getByText("工具输出正文").waitFor();
+          assert.equal(await tool.locator("..").getAttribute("title"), null);
+
+          const command = touch.getByTestId("tool-summary-trigger-chat-command");
+          await command.press("Enter");
+          const commandBlock = touch.getByTestId("tool-command-code");
+          await commandBlock.waitFor();
+          await commandBlock.getByRole("button", { name: "自动换行" }).press("Enter");
+          assert.equal(
+            await commandBlock
+              .getByRole("button", { name: "自动换行" })
+              .getAttribute("aria-pressed"),
+            "false",
+          );
+          await commandBlock.getByRole("button", { name: "复制命令" }).press("Enter");
+          await touch.waitForFunction(
+            async () =>
+              (await navigator.clipboard.readText()) ===
+              "echo first\necho second\necho third\necho last",
+          );
+          const fallback = touch.getByTestId("tool-summary-trigger-chat-fallback");
+          await fallback.press("Enter");
+          await touch.getByText("自定义工具失败", { exact: true }).first().waitFor();
+          const rawTrigger = touch.getByRole("button", { name: "查看原始数据", exact: true });
+          const raw = touch.getByTestId("tool-fallback-json");
+          await rawTrigger.waitFor();
+          assert.equal(await raw.count(), 0);
+          await rawTrigger.press("Enter");
+          await raw.getByRole("button", { name: "复制代码" }).press("Enter");
+          await touch.waitForFunction(async () => {
+            const text = await navigator.clipboard.readText();
+            return (
+              text.startsWith("{") && JSON.parse(text).input.fixture === "raw details are preserved"
+            );
+          });
 
           const diagnostics = touch.getByTestId("conversation-share-success-warning");
           const warning = diagnostics.getByRole("button");

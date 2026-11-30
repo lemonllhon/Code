@@ -26,9 +26,15 @@ export async function runWorktreeFlexibilityCases({ t, page, url, calls }) {
     await page.getByTestId("draft-execution-mode").click();
     await page.getByRole("option", { name: "独立工作树", exact: true }).click();
     await page.getByTestId("worktree-base-trigger").click();
-    await page.getByTestId("worktree-custom-base").click();
-    await page.getByTestId("worktree-base-ref").fill("refs/tags/v1");
-    await page.getByTestId("worktree-base-ref").press("Enter");
+    const customBase = page.getByTestId("worktree-custom-base");
+    const baseRef = page.getByTestId("worktree-base-ref");
+    await customBase.press("Enter");
+    await baseRef.fill("refs/tags/v1");
+    await customBase.press("Space");
+    await baseRef.waitFor({ state: "hidden" });
+    await customBase.press("Space");
+    assert.equal(await baseRef.inputValue(), "refs/tags/v1");
+    await baseRef.press("Enter");
     assert.match(await page.getByTestId("worktree-base-trigger").innerText(), /refs\/tags\/v1/);
     assert.equal(
       (await calls()).some((call) => ["prepare", "switchBranch"].includes(call.method)),

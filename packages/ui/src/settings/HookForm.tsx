@@ -1,7 +1,8 @@
 /* eslint-disable max-lines -- Hook 表单集中维护 runner 类型、Scope 与高级兼容字段。 */
 import { useCallback, useState, type ReactNode } from "react";
-import { ChevronRight, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
 import { Label } from "@/components/ui/label.js";
 import {
@@ -304,14 +305,11 @@ export function HookForm({
           </div>
         )}
 
-        <details className="group/advanced border-t border-border pt-3">
-          <summary className="flex cursor-pointer list-none items-center gap-1 rounded-sm text-ui-base font-medium text-foreground-subtle hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused">
-            <ChevronRight
-              className="size-3.5 transition-transform group-open/advanced:rotate-90"
-              aria-hidden="true"
-            />
-            {intl.formatMessage({ id: "settings.hooks.advanced" })}
-          </summary>
+        <Disclosure
+          className="border-t border-border pt-3"
+          label={intl.formatMessage({ id: "settings.hooks.advanced" })}
+          keepMounted
+        >
           <div className="mt-3 space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={intl.formatMessage({ id: "settings.hooks.timeout" })} htmlFor="timeout">
@@ -362,7 +360,7 @@ export function HookForm({
               {customError ? <p className="text-ui-base text-destructive">{customError}</p> : null}
             </Field>
           </div>
-        </details>
+        </Disclosure>
 
         <SettingsFormActions
           leadingAction={

@@ -3,7 +3,6 @@ import { Loader2Icon, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -26,6 +25,7 @@ import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
 import { TECHNICAL_INPUT_ATTRIBUTES } from "@/lib/technicalInputAttributes.js";
 import {
   ProviderModelMetadataDialogActions,
+  ProviderModelMetadataDialogPanel,
   ModelSmartConfigSwitch,
   ModelConfigDraftFeedback,
   ModelConfigRestoreButton,
@@ -155,12 +155,7 @@ export function ProviderModelMetadataDialog({
           </Button>
         </DialogTrigger>
       ) : null}
-      <DialogContent
-        // overflow-hidden 仍允许聚焦触发外层滚动；语言换行后曾滚走标题。仅正文滚动，外框只裁切。
-        className="w-[min(64rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto_auto] overflow-clip"
-        data-no-model-drag="true"
-        data-testid={contentTestId}
-      >
+      <ProviderModelMetadataDialogPanel testId={contentTestId}>
         <DialogHeader className="pr-8">
           <DialogTitle className="truncate">
             {intl.formatMessage({
@@ -402,7 +397,7 @@ export function ProviderModelMetadataDialog({
           onSave={() => void commit()}
           onCancel={() => onOpenChange(false)}
         />
-      </DialogContent>
+      </ProviderModelMetadataDialogPanel>
     </Dialog>
   );
 }

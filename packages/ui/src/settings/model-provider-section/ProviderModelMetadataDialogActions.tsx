@@ -1,9 +1,38 @@
 import { Loader2Icon, CircleAlertIcon, CheckCircle2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button.js";
+import { DialogContent } from "@/components/ui/dialog.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { ModelConfigHelp } from "@/settings/model-provider-section/ModelConfigHelp.js";
+
+export function ProviderModelMetadataDialogPanel({
+  testId,
+  children,
+}: {
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <DialogContent
+      // overflow-hidden 仍允许聚焦触发外层滚动；语言换行后曾滚走标题。仅正文滚动，外框只裁切。
+      className="w-[min(64rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto_auto] overflow-clip"
+      onEscapeKeyDown={(event) => {
+        // Radix 在文档捕获阶段处理 Escape；就地编辑的取消应由输入框消费。
+        if (
+          event.target instanceof HTMLElement &&
+          event.target.hasAttribute("data-model-reasoning-level-input")
+        ) {
+          event.preventDefault();
+        }
+      }}
+      data-no-model-drag="true"
+      data-testid={testId}
+    >
+      {children}
+    </DialogContent>
+  );
+}
 
 export function ModelConfigRestoreButton({
   disabled,

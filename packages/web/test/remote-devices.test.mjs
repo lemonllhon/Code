@@ -18,7 +18,10 @@ test(
       fixture.emitLog("attempt-one", "stage=handshake first failure");
     });
     const card = page.getByTestId("remote-device-card").filter({ hasText: "zero.invalid" });
-    await card.locator("details").last().locator("summary").click();
+    const logs = card.getByRole("button", { name: /^Recent connection logs/ });
+    await logs.waitFor({ timeout: 5_000 });
+    assert.equal(await logs.getAttribute("aria-expanded"), "false");
+    await logs.press("Enter");
     await card.getByText(/stage=handshake first failure/).waitFor();
     await page.evaluate(() => {
       const fixture = globalThis.__remoteDevicesFixture;
@@ -28,6 +31,11 @@ test(
     });
     await card.getByText(/stage=authentication second failure/).waitFor();
     assert.equal(await card.getByText(/first failure|stale attempt/).count(), 0);
+    await logs.press("Space");
+    await card.getByText(/stage=authentication second failure/).waitFor({ state: "hidden" });
+    assert.equal(await logs.getAttribute("aria-expanded"), "false");
+    await logs.press("Enter");
+    await card.getByText(/stage=authentication second failure/).waitFor();
     await page.evaluate(() => globalThis.__remoteDevicesFixture.projectConnecting(true));
     await page.waitForFunction(() => globalThis.__remoteDevicesFixture.projectIsConnecting());
     await page.evaluate(() =>
@@ -150,12 +158,11 @@ test(
       ),
     );
     assert.equal(await ssh.getByRole("button", { name: "Open folder", exact: true }).count(), 0);
-    await ssh.locator("summary").filter({ hasText: "2 projects" }).click();
+    const projects = ssh.getByRole("button", { name: "2 projects", exact: true });
+    await projects.press("Enter");
+    assert.equal(await projects.getAttribute("aria-expanded"), "true");
     await ssh.getByRole("button", { name: "/one", exact: true }).click();
-    await ssh
-      .locator("summary")
-      .filter({ hasText: /Recent connection logs/ })
-      .click();
+    await ssh.getByRole("button", { name: /^Recent connection logs/ }).click();
     await ssh.getByText("12:00:00 Fixture connection ready", { exact: true }).waitFor();
     await mkdir(".artifacts/remote-devices", { recursive: true });
     await page.screenshot({ path: ".artifacts/remote-devices/desktop-dark.png", fullPage: true });

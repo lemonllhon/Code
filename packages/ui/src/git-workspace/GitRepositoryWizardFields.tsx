@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
 import { DirectoryBrowser } from "@/DirectoryBrowser.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -108,13 +109,12 @@ export function GitRepositoryWizardFields({
         ) : (
           <>
             {field(t("initialBranch"), git.initialBranch, git.setInitialBranch)}
-            <label className="flex items-start gap-2 text-ui-base">
-              <input
-                type="checkbox"
+            <label className="flex items-start gap-2 text-ui-base cursor-pointer has-disabled:cursor-not-allowed">
+              <Checkbox
                 checked={git.allowNested}
                 disabled={disabled}
-                className="mt-1 size-4 shrink-0"
-                onChange={(e) => git.setAllowNested(e.target.checked)}
+                className="mt-1"
+                onCheckedChange={(checked) => git.setAllowNested(checked === true)}
               />
               <span>{t("allowNested")}</span>
             </label>

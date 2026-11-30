@@ -4,7 +4,6 @@ import {
   Anchor,
   ArrowRight,
   Bot,
-  ChevronRight,
   ExternalLink,
   Loader2,
   MessagesSquare,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 import type { LCodePluginComponentKind, LCodePluginsDescribeResult } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
@@ -477,18 +477,13 @@ function pickHttpsUrl(...candidates: Array<string | undefined>): string | undefi
 export function PluginStoreAdvancedSection({ children }: { children: ReactNode }) {
   const { intl } = useLCodeIntl();
   return (
-    <details
-      className="group/advanced border-t border-border pt-4"
+    <Disclosure
+      className="border-t border-border pt-4"
       data-testid="plugin-store-advanced"
+      label={intl.formatMessage({ id: "settings.plugins.detail.moreDetails" })}
+      keepMounted
     >
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-ui-base font-medium text-foreground-subtle transition-colors hover:text-foreground">
-        <ChevronRight
-          className="size-3.5 transition-transform group-open/advanced:rotate-90"
-          aria-hidden="true"
-        />
-        {intl.formatMessage({ id: "settings.plugins.detail.moreDetails" })}
-      </summary>
       <div className="mt-3 space-y-3">{children}</div>
-    </details>
+    </Disclosure>
   );
 }

@@ -134,8 +134,9 @@ test(
       assert.match(await page.getByTestId("plugin-store-menu-enabled").textContent(), /停用/);
       await page.keyboard.press("Escape");
       await page.getByTestId("plugin-store-try-now").click();
-      await page.getByText("高级信息", { exact: true }).click();
-      assert.equal(await page.getByTestId("plugin-store-advanced").getAttribute("open"), "");
+      const advanced = page.getByRole("button", { name: "高级信息", exact: true });
+      await advanced.press("Enter");
+      assert.equal(await advanced.getAttribute("aria-expanded"), "true");
       assert.equal(
         await page.getByText(plugin.rootPath, { exact: true }).textContent(),
         plugin.rootPath,

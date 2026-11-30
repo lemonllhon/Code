@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type KeyboardEvent } from "react";
 import { GitMergeIcon, MoreHorizontal } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -92,17 +93,15 @@ export function GitGraphRow({
       onMouseLeave={() => onHover(null)}
     >
       {onToggle ? (
-        <input
-          type="checkbox"
+        <Checkbox
           checked={checked}
           disabled={disabled}
-          onChange={onToggle}
+          onCheckedChange={onToggle}
           aria-label={intl.formatMessage(
             { id: "git.history.selectCommit" },
             { hash: getShortHash(commit.hash) },
           )}
-          className="absolute left-1 z-1 size-3.5"
-          style={{ top: height / 2 - 7 }}
+          className="absolute top-1/2 left-1 z-1 -translate-y-1/2 after:absolute after:-inset-1"
         />
       ) : null}
       <button

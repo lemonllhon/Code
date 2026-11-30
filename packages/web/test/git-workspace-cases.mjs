@@ -51,12 +51,19 @@ export async function runGitWorkspaceCases(t, { page, url }) {
     await go();
     assert.deepEqual(await writes(), []);
     await page.getByRole("button", { name: "查看 Stash 差异 stash@{0}", exact: true }).click();
-    assert.match(
-      await page.getByTestId("git-stash-preview").innerText(),
-      /暂存区[\s\S]*工作区[\s\S]*未跟踪文件/,
-    );
+    const preview = page.getByTestId("git-stash-preview");
+    assert.match(await preview.innerText(), /暂存区[\s\S]*工作区[\s\S]*未跟踪文件/);
+    const staged = preview.getByRole("button", { name: "暂存区", exact: true });
+    assert.equal(await staged.getAttribute("aria-expanded"), "true");
+    await staged.press("Enter");
+    assert.equal(await staged.getAttribute("aria-expanded"), "false");
+    await staged.press("Space");
+    assert.equal(await staged.getAttribute("aria-expanded"), "true");
     await page.getByRole("textbox", { name: "Stash 说明（可选）" }).fill("keep my changes");
-    await page.getByRole("checkbox", { name: "包含未跟踪文件", exact: true }).check();
+    const includeUntracked = page.getByRole("checkbox", { name: "包含未跟踪文件", exact: true });
+    await page.getByText("包含未跟踪文件", { exact: true }).click();
+    assert.equal(await includeUntracked.getAttribute("data-slot"), "checkbox");
+    assert.equal(await includeUntracked.isChecked(), true);
     await page.getByTestId("git-stash-save").click();
     assert.match(
       await page.getByTestId("git-stash-confirmation").innerText(),

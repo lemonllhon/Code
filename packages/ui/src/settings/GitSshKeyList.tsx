@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound } from "lucide-react";
 import type { GitDetectedSshKey } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { Textarea } from "@/components/ui/textarea.js";
 
 function SshKeyItem({ item }: { item: GitDetectedSshKey }) {
   const { intl } = useLCodeIntl(),
@@ -61,11 +62,11 @@ function SshKeyItem({ item }: { item: GitDetectedSshKey }) {
           {item.publicKey ? (
             <label className="flex min-w-0 flex-col gap-2 text-ui-sm">
               <span>{t("publicKey")}</span>
-              <textarea
+              <Textarea
                 readOnly
                 value={item.publicKey}
                 rows={3}
-                className="w-full min-w-0 resize-y rounded-md border border-input-border bg-input px-2 py-1 font-mono text-ui-base text-foreground outline-none focus-visible:border-input-border-focused"
+                className="max-h-32 min-w-0 field-sizing-fixed overflow-auto font-mono"
               />
             </label>
           ) : (

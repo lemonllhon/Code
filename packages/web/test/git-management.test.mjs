@@ -335,11 +335,15 @@ test("Git 管理、账号及向导共享认证", { timeout: 180000 }, async (t) 
     const details = list.getByTestId("git-ssh-key-details");
     await details.waitFor();
     assert.ok((await details.textContent()).includes("SHA256:fixture-public-fingerprint"));
-    assert.ok(
-      (await details.getByRole("textbox", { name: "公钥", exact: true }).inputValue()).startsWith(
-        "ssh-ed25519 ",
-      ),
-    );
+    const publicKey = details.getByRole("textbox", { name: "公钥", exact: true });
+    assert.ok((await publicKey.inputValue()).startsWith("ssh-ed25519 "));
+    assert.equal(await publicKey.getAttribute("data-slot"), "textarea");
+    const textArea = await publicKey.evaluate((element) => ({
+      readOnly: element.readOnly,
+      resize: getComputedStyle(element).resize,
+      overflow: getComputedStyle(element).overflowY,
+    }));
+    assert.deepEqual(textArea, { readOnly: true, resize: "none", overflow: "auto" });
     await list.screenshot({ path: "artifacts/git-management-layout/ssh-key-details.png" });
     await list
       .getByRole("button", { name: "收起 id_ed25519 的密钥信息", exact: true })

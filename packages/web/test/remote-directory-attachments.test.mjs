@@ -122,7 +122,11 @@ test(
     await dropFolder();
     await page.locator("[data-composer-attachment-remove]").waitFor();
     assert.equal(await page.getByTestId("v4-composer-send").isDisabled(), true);
-    await page.getByRole("button", { name: /移除附件|Remove attachment/ }).click();
+    const remove = page.getByRole("button", { name: /移除附件|Remove attachment/ });
+    assert.ok((await remove.boundingBox())?.width >= 28);
+    await remove.press("Enter");
+    const editor = page.getByTestId("v4-composer-input");
+    assert.ok(await editor.evaluate((element) => document.activeElement === element));
     await page.waitForFunction(
       () => !document.querySelector('[data-testid="v4-composer-send"]').disabled,
     );
@@ -133,11 +137,44 @@ test(
     await wakeQuickConversation(page);
     await dropFolder();
     await page.locator('[data-upload-status="failed"]').waitFor();
+    const retry = page.getByRole("button", { name: /重试上传|Retry upload/ });
+    assert.ok((await retry.boundingBox())?.width >= 28);
     assert.ok(
       (await page
         .locator('[aria-label*="远端附件上传失败"], [title*="远端附件上传失败"]')
         .count()) > 0,
     );
     assert.equal(await page.getByTestId("v4-composer-send").isDisabled(), true);
+    const touch = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      await touch.goto(`http://127.0.0.1:${port}/test/fixtures/conversation-send.html?existing`);
+      await touch.getByTestId("v4-composer-input").waitFor();
+      const input = touch.locator('input[type="file"][multiple]');
+      const image = {
+        name: "preview.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLfcAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      };
+      await input.setInputFiles(image);
+      const preview = touch.getByRole("button", { name: /打开图片预览|Open image preview/ });
+      const removeImage = touch.locator("[data-composer-attachment-remove]");
+      const gallery = touch.getByRole("dialog");
+      await preview.tap();
+      await gallery.waitFor();
+      await touch.keyboard.press("Escape");
+      await gallery.waitFor({ state: "hidden" });
+      await removeImage.press("Enter");
+      await preview.waitFor({ state: "detached" });
+      assert.equal(await gallery.isVisible(), false);
+      await input.setInputFiles(image);
+      await removeImage.tap();
+      await preview.waitFor({ state: "detached" });
+      assert.equal(await gallery.isVisible(), false);
+    } finally {
+      await touch.close();
+    }
   },
 );

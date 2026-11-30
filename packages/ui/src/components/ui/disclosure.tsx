@@ -7,6 +7,9 @@ interface DisclosureProps extends ComponentProps<typeof Collapsible> {
   label: ReactNode;
   icon?: ReactNode;
   triggerClassName?: string;
+  triggerProps?: ComponentProps<typeof CollapsibleTrigger> & { "data-testid"?: string };
+  contentClassName?: string;
+  keepMounted?: boolean;
 }
 
 export function Disclosure({
@@ -15,14 +18,19 @@ export function Disclosure({
   children,
   className,
   triggerClassName,
+  triggerProps,
+  contentClassName,
+  keepMounted,
   ...props
 }: DisclosureProps) {
   return (
     <Collapsible className={cn("min-w-0", className)} {...props}>
       <CollapsibleTrigger
+        {...triggerProps}
         className={cn(
           "group/disclosure flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-start text-ui-sm font-medium text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused data-[state=open]:text-foreground",
           triggerClassName,
+          triggerProps?.className,
         )}
       >
         {icon && <span className="shrink-0 [&_svg]:size-4">{icon}</span>}
@@ -32,7 +40,12 @@ export function Disclosure({
           className="size-3.5 shrink-0 text-foreground-subtle transition-transform group-data-[state=open]/disclosure:rotate-90 rtl:-scale-x-100 motion-reduce:transition-none"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent>{children}</CollapsibleContent>
+      <CollapsibleContent
+        forceMount={keepMounted ? true : undefined}
+        className={cn(contentClassName, keepMounted && "data-closed:hidden")}
+      >
+        {children}
+      </CollapsibleContent>
     </Collapsible>
   );
 }

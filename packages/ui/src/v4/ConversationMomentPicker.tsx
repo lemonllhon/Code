@@ -4,6 +4,7 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -42,6 +43,8 @@ export function ConversationMomentPicker({
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState(MENU_PAGE);
   const pickerRef = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const [hintOpen, setHintOpen] = useState(false);
   const { messageStreamShowTodos, messageStreamShowReasoning, messageStreamFirstReasoningRowId } =
     visibility;
   const options = useMemo(
@@ -94,26 +97,40 @@ export function ConversationMomentPicker({
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
-          if (next) setLimit(MENU_PAGE);
+          if (next) {
+            setLimit(MENU_PAGE);
+            setHintOpen(false);
+          }
         }}
       >
-        <DropdownMenuTrigger asChild>
-          <Button
-            ref={pickerRef}
-            size="default"
-            variant="outline"
-            className={cn(
-              "min-w-9 shrink gap-1.5 rounded-full px-2 text-ui-sm font-medium text-foreground-subtle hover:bg-hover aria-expanded:border-border-hover aria-expanded:bg-selected",
-              selected && "border-border-hover bg-selected text-foreground",
-            )}
-            data-testid="conversation-moment-picker"
-            aria-label={selected ? label + " · " + title : label}
-            title={title}
-          >
-            <Clock3Icon aria-hidden className="size-3.5" />
-            <span className="truncate">{title}</span>
-          </Button>
-        </DropdownMenuTrigger>
+        <ControlHintTooltip
+          title={title}
+          side="top"
+          open={Boolean(selected) && hintOpen && !open}
+          onOpenChange={(next) => {
+            const text = titleRef.current;
+            setHintOpen(Boolean(next && !open && text && text.scrollWidth > text.clientWidth));
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={pickerRef}
+              size="default"
+              variant="outline"
+              className={cn(
+                "min-w-9 shrink gap-1.5 rounded-full px-2 text-ui-sm font-medium text-foreground-subtle hover:bg-hover aria-expanded:border-border-hover aria-expanded:bg-selected",
+                selected && "border-border-hover bg-selected text-foreground",
+              )}
+              data-testid="conversation-moment-picker"
+              aria-label={selected ? label + " · " + title : label}
+            >
+              <Clock3Icon aria-hidden className="size-3.5" />
+              <span ref={titleRef} className="truncate">
+                {title}
+              </span>
+            </Button>
+          </DropdownMenuTrigger>
+        </ControlHintTooltip>
         {open && (
           <DropdownMenuContent
             align="end"
@@ -124,6 +141,7 @@ export function ConversationMomentPicker({
           >
             {moments.length > limit && (
               <DropdownMenuItem
+                className="sticky top-0 z-10 bg-menu border-b border-border"
                 onSelect={(event) => {
                   event.preventDefault();
                   setLimit((value) => value + MENU_PAGE);
@@ -171,7 +189,6 @@ export function ConversationMomentPicker({
           variant="ghost"
           // 窄屏先留出回到最新的文字空间，长时刻标题缩短为时钟入口。
           className="max-w-[calc(100%-2.5rem)] shrink-0 whitespace-normal text-start text-ui-sm text-foreground-subtle"
-          title={back}
           aria-label={back}
           data-testid="conversation-moment-latest"
           onClick={(event) => {

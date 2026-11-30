@@ -6075,6 +6075,8 @@ const enUS: Record<string, string> = {
   "chat.toolCall.changesGroup.tool.other": "{count} tools",
   "chat.toolCall.execute.terminal": "Terminal",
   "chat.toolCall.execute.noOutput": "No output.",
+  "chat.toolCall.execute.command": "Command",
+  "chat.toolCall.execute.copyCommand": "Copy command",
   "chat.toolCall.executeGroup.command.one": "{count} command",
   "chat.toolCall.executeGroup.command.other": "{count} commands",
   "chat.toolCall.executeGroup.failed": "{count} failed",

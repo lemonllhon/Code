@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Eye, Play, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
 import { useGitStash } from "@/hooks/useGitStash.js";
 import type { GitOperationScope } from "@/hooks/useGitOperationSession.js";
@@ -63,13 +65,11 @@ export function GitStashPane({
             disabled={!writable}
             onChange={(event) => setMessage(event.target.value)}
           />
-          <label className="flex items-center gap-2 text-ui-xs">
-            <input
-              type="checkbox"
+          <label className="flex items-center gap-2 text-ui-xs cursor-pointer has-disabled:cursor-not-allowed">
+            <Checkbox
               checked={includeUntracked}
               disabled={!writable}
-              onChange={(event) => setIncludeUntracked(event.target.checked)}
-              className="size-3.5"
+              onCheckedChange={(checked) => setIncludeUntracked(checked === true)}
             />
             {t("includeUntracked")}
           </label>
@@ -102,13 +102,11 @@ export function GitStashPane({
             void stash.refresh();
           }}
         />
-        <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-ui-xs">
-          <input
-            type="checkbox"
+        <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-ui-xs cursor-pointer has-disabled:cursor-not-allowed">
+          <Checkbox
             checked={restoreIndex}
             disabled={!writable}
-            onChange={(event) => setRestoreIndex(event.target.checked)}
-            className="size-3.5"
+            onCheckedChange={(checked) => setRestoreIndex(checked === true)}
           />
           {t("restoreIndex")}
         </label>
@@ -258,17 +256,19 @@ export function GitStashPane({
           <section className="min-w-0 border-b border-border" data-testid="git-stash-preview">
             <p className="truncate px-3 py-2 font-mono text-ui-xs">{stash.preview.oid}</p>
             {stash.preview.sections.map((section) => (
-              <details key={section.source} open className="min-w-0 border-t border-border">
-                <summary className="cursor-pointer px-3 py-1.5 font-medium">
-                  {t(`source.${section.source}`)}
-                </summary>
+              <Disclosure
+                key={section.source}
+                defaultOpen
+                label={t(`source.${section.source}`)}
+                className="border-t border-border px-1 py-1"
+              >
                 <pre className="max-h-80 overflow-auto bg-surface px-3 py-2 font-mono text-ui-xs">
                   {section.patch || t("noDiff")}
                 </pre>
                 {section.truncated ? (
                   <p className="px-3 py-1 text-ui-xs text-warning">{t("truncated")}</p>
                 ) : null}
-              </details>
+              </Disclosure>
             ))}
           </section>
         ) : null}

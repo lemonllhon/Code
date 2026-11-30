@@ -248,3 +248,34 @@ export function snapshot(request) {
     limit,
   };
 }
+
+// 退役渠道只存在于历史统计，在当前可用账号里没有对应项。
+export function snapshotWithRetiredProvider(request) {
+  const result = snapshot(request);
+  const provider = "oauth:antigravity";
+  const channel = "antigravity";
+  const retiredAccount = "44444444-4444-4444-8444-444444444444";
+  const historicalUsage = metrics({ requestCount: 3, successCount: 3 });
+  const providerGroup = group(provider, channel, null, null, historicalUsage);
+  const accountGroup = group(provider, channel, retiredAccount, null, historicalUsage);
+  if (request.providerId !== provider) {
+    if (request.providerId) return result;
+    return {
+      ...result,
+      providers: [...result.providers, providerGroup],
+      accounts: [...result.accounts, accountGroup],
+    };
+  }
+  return {
+    ...result,
+    summary: historicalUsage,
+    activity: undefined,
+    daily: [],
+    dailyModels: [],
+    providers: [providerGroup],
+    accounts: [accountGroup],
+    models: [],
+    requests: [],
+    totalRequests: 0,
+  };
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Input } from "@/components/ui/input.js";
 import { cn } from "@/components/lib/utils.js";
 import { TECHNICAL_INPUT_ATTRIBUTES } from "@/lib/technicalInputAttributes.js";
 import { modelEditorControlStyle } from "@/settings/model-provider-section/modelEditorControlStyle.js";
@@ -104,15 +105,17 @@ export function ProviderModelReasoningLevelEditor({
           className={cn(
             "group box-border inline-flex h-8 select-none items-center rounded-lg border focus-within:bg-hover",
             modelEditorControlStyle(overridden, false),
+            // 进入就地编辑后焦点在内部输入，字段外围负责持续显示焦点边框。
+            "focus-within:border-input-border-focused focus-within:bg-input-focused",
             draggingIndex === index && "opacity-60",
           )}
         >
           {editingIndex === index ? (
-            <input
+            <Input
               {...TECHNICAL_INPUT_ATTRIBUTES}
               ref={inputRef}
               value={editingValue}
-              className="h-8 field-sizing-content min-w-10 max-w-32 border-0 bg-transparent px-2 text-ui-base text-foreground outline-none"
+              className="h-full min-h-0 w-auto min-w-10 max-w-32 field-sizing-content border-0 bg-transparent px-2 py-0 focus-visible:bg-transparent"
               data-model-reasoning-level-input="true"
               onChange={(event) => setEditingValue(event.target.value)}
               onBlur={commitEdit}
@@ -152,14 +155,12 @@ export function ProviderModelReasoningLevelEditor({
         </div>
       ))}
       {editingIndex === values.length ? (
-        <input
+        <Input
           {...TECHNICAL_INPUT_ATTRIBUTES}
           ref={inputRef}
           value={editingValue}
-          className={cn(
-            "h-8 field-sizing-content min-w-10 max-w-32 rounded-lg border px-2 text-ui-base text-foreground",
-            modelEditorControlStyle(false),
-          )}
+          size="lg"
+          className="h-8 w-auto min-w-10 max-w-32 field-sizing-content px-2 py-0"
           data-model-reasoning-level-input="true"
           onChange={(event) => setEditingValue(event.target.value)}
           onBlur={commitEdit}

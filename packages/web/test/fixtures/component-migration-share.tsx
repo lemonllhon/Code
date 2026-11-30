@@ -5,6 +5,9 @@ import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { PromptEditorFocusRef } from "@/prompt-editor/editorFocus.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
+import { ExecuteToolCallBlock } from "@/ToolCallBlocks/renderers/execute.js";
+import { FallbackToolCallBlock } from "@/ToolCallBlocks/renderers/fallback.js";
+import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
 import { CodeCommentAttachmentChip } from "@/v4/composer/CodeCommentAttachmentChip.js";
 import { ConversationShareConfirmationDock } from "@/v4/ConversationShareConfirmationDock.js";
 import { ConversationShareSuccessDock } from "@/v4/ConversationShareSuccessDock.js";
@@ -68,6 +71,24 @@ function ChatControlsFixture() {
   const [opens, setOpens] = useState(0);
   const editor = useRef<HTMLInputElement>(null);
   const removeLast = new URLSearchParams(location.search).has("remove-last");
+  const toolContext: Omit<ToolCallBlockRenderContext, "toolCallNode"> = {
+    workspacePath: "/project",
+    viewerSource: null,
+    rawFileSummaries: [],
+    childToolList: null,
+    statusLabel: "已完成",
+    isRunning: false,
+    displayModel: {
+      inlinePreview: { type: "none" },
+      planResult: null,
+      viewerSource: null,
+      viewerLabelId: "codeViewer.viewCode",
+      showSummaryFileLink: false,
+      showKind: false,
+      showInput: false,
+      showOutput: false,
+    },
+  };
   return (
     <main className="grid min-w-0 gap-4 p-4">
       <PromptEditorFocusRef value={editor}>
@@ -97,10 +118,37 @@ function ChatControlsFixture() {
         toolId="chat-controls"
         icon={null}
         kindLabel="查阅"
+        title="需要完整阅读的很长的工具摘要说明"
         primaryText={<button onClick={() => setOpens((count) => count + 1)}>查看文件</button>}
         content={<p>工具输出正文</p>}
       />
       <output data-testid="opened-files">{opens}</output>
+      <ExecuteToolCallBlock
+        {...toolContext}
+        toolCallNode={{
+          childToolCalls: [],
+          toolCall: {
+            toolId: "chat-command",
+            kind: "execute",
+            status: "completed",
+            input: { command: "echo first\necho second\necho third\necho last" },
+          },
+        }}
+      />
+      <FallbackToolCallBlock
+        {...toolContext}
+        toolCallNode={{
+          childToolCalls: [],
+          toolCall: {
+            toolId: "chat-fallback",
+            kind: "custom",
+            status: "failed",
+            input: { fixture: "raw details are preserved" },
+            error: "自定义工具失败",
+          },
+        }}
+        errorText="自定义工具失败"
+      />
       <ConversationShareSuccessDock
         title="回归记录"
         warnings={{ issues: [{ code: "payload_size_limit" }], issueCount: 1 }}

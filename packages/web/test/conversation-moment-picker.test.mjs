@@ -91,6 +91,7 @@ test(
           { cause: error },
         );
       });
+      assert.equal(await picker.getAttribute("title"), null);
       await page.locator("html").evaluate((root, compact) => {
         root.className = compact ? "dark theme-zai-dark" : "theme-zai-light";
       }, width === 320);

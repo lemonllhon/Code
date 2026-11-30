@@ -69,11 +69,11 @@ import {
   shouldSuppressChatErrorBanner,
 } from "@/ChatErrorBanner.js";
 import {
-  Attachment,
   Attachments,
   AttachmentInfo,
   AttachmentPreview,
 } from "@/components/ai-elements/attachments.js";
+import { ComposerAttachmentCard } from "@/v4/composer/ComposerAttachmentCard.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -2248,7 +2248,7 @@ function ConversationComposerImpl({
                 !attachment.localZeroCopy &&
                 (attachment.uploadStatus !== "ready" || attachment.showComplete);
               return (
-                <Attachment
+                <ComposerAttachmentCard
                   key={attachment.id}
                   variant={isMediaAttachment ? "grid" : "inline"}
                   data-composer-attachment-kind={
@@ -2264,8 +2264,8 @@ function ConversationComposerImpl({
                   data-upload-status={attachment.uploadStatus}
                   className={
                     isMediaAttachment
-                      ? "relative size-12 overflow-hidden rounded-lg bg-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:border after:border-border after:content-['']"
-                      : "h-12 w-fit max-w-full min-w-0 gap-2 rounded-lg border border-border bg-surface p-1.5 pr-6 [--attachment-bg:var(--color-surface)] hover:bg-surface-hover"
+                      ? "flex h-12 w-fit gap-1 rounded-lg border border-border bg-surface pr-1"
+                      : "h-12 w-fit max-w-full min-w-0 gap-1 rounded-lg border border-border bg-surface p-1.5 [--attachment-bg:var(--color-surface)]"
                   }
                   data={{
                     id: attachment.id,
@@ -2290,7 +2290,38 @@ function ConversationComposerImpl({
                     mediaType,
                     url: attachment.objectUrl ?? "",
                   }}
-                  onRemove={() => attachmentsApi.removeAttachment(attachment.id)}
+                  actions={
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {attachment.uploadStatus === "failed" && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-md"
+                          data-testid={testId(TID_V4_ATTACHMENT_UPLOAD_RETRY, attachment.id)}
+                          aria-label={intl.formatMessage({ id: "chat.attachments.upload.retry" })}
+                          className="text-destructive"
+                          onClick={() => attachmentsApi.retryAttachment(attachment.id)}
+                        >
+                          <RotateCcwIcon className="size-3.5" />
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-md"
+                        data-composer-attachment-remove={attachment.id}
+                        aria-label={intl.formatMessage({ id: "chat.attachments.remove" })}
+                        onClick={(event) => {
+                          // 键盘移除末项后原按钮会卸载，提前交还输入焦点。触屏保留软键盘状态。
+                          if (event.detail === 0 && composerAttachments.length === 1)
+                            inputApiRef.current?.focus();
+                          attachmentsApi.removeAttachment(attachment.id);
+                        }}
+                      >
+                        <XIcon className="size-3.5" />
+                      </Button>
+                    </div>
+                  }
                   // 附件支持非图片格式，PDF 走独立 PdfViewer，
                   // 其他文件展示类型图标和文件名，避免 doc 等普通文件被当成图片渲染失败。
                   // 图片与视频统一按添加顺序进入发送前 gallery，
@@ -2329,7 +2360,9 @@ function ConversationComposerImpl({
                   <div
                     className={cn(
                       "relative shrink-0",
-                      isMediaAttachment ? "size-full" : "size-9 rounded-md bg-background",
+                      isMediaAttachment
+                        ? "size-11 overflow-hidden rounded-md"
+                        : "size-9 rounded-md bg-background",
                     )}
                   >
                     <AttachmentPreview
@@ -2425,43 +2458,7 @@ function ConversationComposerImpl({
                         : uploadStatusLabel}
                     </span>
                   ) : null}
-                  {attachment.uploadStatus === "failed" ? (
-                    <button
-                      type="button"
-                      data-testid={testId(TID_V4_ATTACHMENT_UPLOAD_RETRY, attachment.id)}
-                      aria-label={intl.formatMessage({
-                        id: "chat.attachments.upload.retry",
-                      })}
-                      title={uploadStatusLabel}
-                      className="grid size-5 shrink-0 place-items-center rounded-md text-destructive hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        attachmentsApi.retryAttachment(attachment.id);
-                      }}
-                    >
-                      <RotateCcwIcon className="size-3" />
-                    </button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    data-composer-attachment-remove={attachment.id}
-                    aria-label={intl.formatMessage({
-                      id: "chat.attachments.remove",
-                    })}
-                    className="absolute right-0.5 top-0.5 z-20 size-3.5 rounded-full bg-primary p-0 text-primary-foreground opacity-0 transition-opacity hover:bg-primary/80 hover:text-primary-foreground group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      attachmentsApi.removeAttachment(attachment.id);
-                    }}
-                  >
-                    <XIcon className="size-2.5" />
-                  </Button>
-                </Attachment>
+                </ComposerAttachmentCard>
               );
             })}
           </Attachments>

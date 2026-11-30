@@ -1,9 +1,16 @@
-import { useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { testId, TID_TOOL_SUMMARY_TRIGGER } from "@lcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { CollapsibleTrigger } from "@/components/ui/collapsible.js";
+import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { QueuedSummaryContent } from "@/ToolCallBlocks/QueuedSummaryContent.js";
 
 export interface ToolSummaryAction {
@@ -191,6 +198,9 @@ function SummaryContent({
 export function ToolSummaryRow(props: ToolSummaryRowProps) {
   const { action, canToggle, forceOpen, isExpanded, title, toggleAriaLabel, toolId } = props;
   const expandButton = useRef<HTMLButtonElement>(null);
+  // 标题使用共享提示，避免系统气泡遮挡同一行的展开与文件入口。
+  const summaryWithHint = (row: ReactElement) =>
+    title ? <ControlHintTooltip title={title}>{row}</ControlHintTooltip> : row;
   const sharedContent = (
     <>
       <SummaryLeadingContent {...props} />
@@ -199,7 +209,7 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
   );
 
   if (action) {
-    return (
+    return summaryWithHint(
       <div
         data-testid={action.testId ?? testId(TID_TOOL_SUMMARY_TRIGGER, toolId)}
         role="button"
@@ -214,15 +224,14 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
           }
         }}
         className="group/tool-summary inline-flex max-w-full cursor-pointer items-center gap-2 self-start text-left text-ui-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-        title={title}
       >
         {sharedContent}
-      </div>
+      </div>,
     );
   }
 
   if (canToggle) {
-    return (
+    return summaryWithHint(
       <div
         className={cn(
           "inline-flex max-w-full min-w-0 items-center gap-1 self-start rounded-lg text-start text-ui-base select-text",
@@ -231,7 +240,6 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
         onClick={(event) => {
           if (shouldActivateSummary(event)) expandButton.current?.click();
         }}
-        title={title}
       >
         <div className="inline-flex max-w-full min-w-0 items-center gap-2">{sharedContent}</div>
         <CollapsibleTrigger asChild>
@@ -254,17 +262,16 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
             />
           </Button>
         </CollapsibleTrigger>
-      </div>
+      </div>,
     );
   }
 
-  return (
+  return summaryWithHint(
     <div
       data-testid={testId(TID_TOOL_SUMMARY_TRIGGER, toolId)}
       className="group/tool-summary cursor-default flex w-full items-center gap-2 text-left text-ui-base transition-colors focus-visible:outline-none"
-      title={title}
     >
       {sharedContent}
-    </div>
+    </div>,
   );
 }

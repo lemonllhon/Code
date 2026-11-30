@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { GitNetworkOperation } from "@lcode/shared";
 import type { GitOperationSession } from "@/hooks/useGitOperationSession.js";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function GitOperationRecovery({
@@ -59,12 +60,11 @@ export function GitOperationRecovery({
             <p>{t("recoveryReady")}</p>
           )}
           {preview.needsNativeConfirmation ? (
-            <label className="flex items-start gap-2 text-ui-xs">
-              <input
-                type="checkbox"
+            <label className="flex items-start gap-2 text-ui-xs cursor-pointer has-disabled:cursor-not-allowed">
+              <Checkbox
                 checked={checked}
-                onChange={(event) => setChecked(event.target.checked)}
-                className="mt-0.5 size-3.5 shrink-0"
+                onCheckedChange={(checked) => setChecked(checked === true)}
+                className="mt-0.5"
               />
               {t("confirmNativeStopped")}
             </label>

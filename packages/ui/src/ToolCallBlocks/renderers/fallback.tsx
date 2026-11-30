@@ -1,8 +1,15 @@
-import { WrenchIcon } from "lucide-react";
+import { ChevronRightIcon, WrenchIcon } from "lucide-react";
 import { useCallback, type ReactNode } from "react";
 import { ToolCallBody } from "@/ToolCallBlocks/ToolCallBody.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { Button } from "@/components/ui/button.js";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible.js";
+import { ToolCodeDetails } from "@/ToolCallBlocks/renderers/ToolCodeDetails.js";
 import { ToolLayout } from "../ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "../shared.js";
 
@@ -22,6 +29,7 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
     isRunning,
     statusLabel,
     errorText,
+    hideRawFallback,
     childToolList,
     displayModel,
     workspacePath,
@@ -37,10 +45,17 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
       ? toolCall.kind[0]!.toUpperCase() + toolCall.kind.slice(1)
       : toolCall.kind;
   const hasInlinePreview = displayModel.inlinePreview.type !== "none";
+  const rawLabel = intl.formatMessage({ id: "chat.toolCall.cua.details.raw" });
+  const failure = toolCall.status === "failed" ? (errorText ?? toolCall.error) : undefined;
   const handleLoadFullToolCallFields = context.onLoadFullToolCallFields;
   const renderContent = useCallback(
     () => (
       <>
+        {failure && (!displayModel.showOutput || !toolCall.error) && (
+          <p className="min-w-0 whitespace-pre-wrap text-ui-sm text-destructive [overflow-wrap:anywhere]">
+            {failure}
+          </p>
+        )}
         <ToolCallBody
           childToolList={childToolList}
           displayModel={displayModel}
@@ -60,10 +75,18 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
               : undefined
           }
         />
-        {!hasInlinePreview && !context.hideRawFallback ? (
-          <pre className="px-4 py-3 rounded-xl bg-surface text-ui-xs mt-1 text-foreground-subtle max-h-50 overflow-auto">
-            {JSON.stringify(toolCall, null, 2)}
-          </pre>
+        {!hasInlinePreview && !hideRawFallback ? (
+          <Collapsible>
+            <CollapsibleTrigger asChild>
+              <Button type="button" variant="ghost" size="sm" className="group">
+                <ChevronRightIcon aria-hidden className="size-3.5 group-aria-expanded:rotate-90" />
+                {rawLabel}
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <RawToolCodeDetails toolCall={toolCall} />
+            </CollapsibleContent>
+          </Collapsible>
         ) : null}
       </>
     ),
@@ -71,11 +94,14 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
       childToolList,
       codePreviewSettings,
       displayModel,
+      failure,
       handleLoadFullToolCallFields,
       hasInlinePreview,
+      hideRawFallback,
       onOpenBrowserUrl,
       onOpenCodeViewer,
       onOpenFileLink,
+      rawLabel,
       theme,
       toolCall,
       workspacePath,
@@ -107,6 +133,22 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
           : toolCall.title
       }
       renderContent={renderContent}
+    />
+  );
+}
+
+function RawToolCodeDetails({
+  toolCall,
+}: {
+  toolCall: ToolCallBlockRenderContext["toolCallNode"]["toolCall"];
+}) {
+  // 原始数据区域挂载时才序列化，查看普通失败原因无需遍历整份工具快照。
+  return (
+    <ToolCodeDetails
+      code={JSON.stringify(toolCall, null, 2)}
+      language="json"
+      label="JSON"
+      testId="tool-fallback-json"
     />
   );
 }

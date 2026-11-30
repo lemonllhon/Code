@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { GitHistoryController } from "@/hooks/useGitHistory.js";
 export function GitHistoryConfirmation({ history }: { history: GitHistoryController }) {
@@ -71,13 +72,12 @@ export function GitHistoryConfirmation({ history }: { history: GitHistoryControl
           </p>
           <p className="text-ui-xs text-foreground-subtle">{t("resetBackup")}</p>
           {hard ? (
-            <label className="flex items-start gap-2 text-ui-sm">
-              <input
-                type="checkbox"
-                className="mt-0.5 size-3.5 shrink-0"
+            <label className="flex items-start gap-2 text-ui-sm cursor-pointer has-disabled:cursor-not-allowed">
+              <Checkbox
+                className="mt-0.5"
                 disabled={!enabled}
                 checked={discard}
-                onChange={(event) => setDiscard(event.target.checked)}
+                onCheckedChange={(checked) => setDiscard(checked === true)}
               />
               {t(confirmation.preview.recovery ? "restoreConfirm" : "resetDiscard")}
             </label>

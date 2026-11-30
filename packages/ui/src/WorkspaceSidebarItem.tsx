@@ -18,6 +18,8 @@ import { SidebarPlacementItems } from "@/WorkspaceSidebar/SidebarPlacementItems.
 import { projectRef } from "@/WorkspaceSidebar/sidebarReferences.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 import { SidebarSourceReadError } from "@/WorkspaceSidebar/SidebarSourceReadError.js";
+import { SidebarRemoteError } from "@/WorkspaceSidebar/SidebarRemoteError.js";
+import { WorkspacePathDetails } from "@/WorkspaceSidebar/WorkspacePathDetails.js";
 import { useFileContextActions } from "@/hooks/useFileContextActions.js";
 /* eslint-disable max-lines -- workspace 行同时承载折叠、远端状态和快捷操作，先保持同文件收口。 */
 import {
@@ -30,9 +32,7 @@ import {
   type MouseEvent,
 } from "react";
 import {
-  CheckIcon,
   CircleAlert,
-  CopyIcon,
   Ellipsis,
   Folder,
   FolderOpen,
@@ -233,7 +233,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   sortableBindings?: SortableBindings;
   isDragging?: boolean;
 }) {
-  const { intl } = useLCodeIntl();
+  const { intl, locale } = useLCodeIntl();
   const workspaceLCodeState = useLCodeSessionStore((state) =>
     selectWorkspaceLCodeState(state, tab.workspacePath, tab.workspaceIdentity),
   );
@@ -340,7 +340,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   // 这里复用 BorderBeam，只在重连进行中激活，让连接态反馈更清晰，
   // 同时避免在普通空闲态或断连态误显示为“仍在运行”。
   const shouldShowRemoteConnectingBorderBeam = isReconnectPending;
-  const [isRemoteErrorCopied, setIsRemoteErrorCopied] = useState(false);
   const [remoteSkillSyncOpen, setRemoteSkillSyncOpen] = useState(false);
   const openWorktreeSettings = useOpenWorktreeSettings();
   const openPromptSettings = useOpenPromptSettings();
@@ -371,21 +370,12 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     // 浮层定位完成前误认隐藏 trigger，短暂显示到错误位置。改为交互时挂载，菜单打开时保活。
     // 读取错误行需要稳定的操作区宽度，防止错误入口在按下与抬起之间因聚焦挂载按钮而移位。
     Boolean(sourceReadError) ||
+    showRemoteConnectionErrorNotice ||
     workspaceRowHovered ||
     workspaceRowFocusWithin ||
     workspaceActionMenuOpen ||
     projectContextOpen ||
     isHoverNone;
-  const remoteErrorCopyResetRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (remoteErrorCopyResetRef.current !== null) {
-        window.clearTimeout(remoteErrorCopyResetRef.current);
-      }
-    };
-  }, []);
-
   const handleWorkspaceOpenChange = useCallback(
     (nextOpen: boolean) => {
       if (isDisconnectedRemoteWorkspace) {
@@ -738,22 +728,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     ],
   );
 
-  const handleCopyRemoteWorkspaceError = useCallback(() => {
-    if (!remoteWorkspaceError || remoteWorkspaceError.trim().length === 0) {
-      return;
-    }
-
-    navigator.clipboard.writeText(remoteWorkspaceError).then(() => {
-      setIsRemoteErrorCopied(true);
-      if (remoteErrorCopyResetRef.current !== null) {
-        window.clearTimeout(remoteErrorCopyResetRef.current);
-      }
-      remoteErrorCopyResetRef.current = window.setTimeout(() => {
-        setIsRemoteErrorCopied(false);
-        remoteErrorCopyResetRef.current = null;
-      }, 1500);
-    });
-  }, [remoteWorkspaceError]);
   const workspaceLabelContent = (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <ProjectSourceIcon
@@ -776,13 +750,24 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
         {workspaceSidebarLabel}
       </div>
       {projectDefinition && projectDefinition.sourceFolderPaths.length > 1 ? (
-        <span
-          className="shrink-0 rounded-md bg-surface px-1.5 text-ui-xs text-foreground-subtlest"
-          title={projectDefinition.sourceFolderPaths.join("\n")}
-          data-project-folder-count
-        >
-          {projectDefinition.sourceFolderPaths.length}
-        </span>
+        <WorkspacePathDetails
+          label={locale.startsWith("zh") ? "项目目录" : "Project folders"}
+          paths={projectDefinition.sourceFolderPaths}
+          trigger={
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="shrink-0 bg-surface px-1.5 text-ui-xs text-foreground-subtle"
+              data-project-folder-count
+              aria-label={locale.startsWith("zh") ? "查看项目目录" : "View project folders"}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => event.stopPropagation()}
+            >
+              {projectDefinition.sourceFolderPaths.length}
+            </Button>
+          }
+        />
       ) : null}
       {!isExpanded && taskListHasUnread ? (
         <span
@@ -1142,83 +1127,13 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                               </TaskRowActionButton>
                             </span>
                           ) : null}
-                          {showRemoteConnectionErrorNotice ? (
-                            remoteWorkspaceError ? (
-                              <TooltipProvider>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <div
-                                      role="img"
-                                      tabIndex={0}
-                                      className="flex size-6 shrink-0 items-center justify-center !text-warning cursor-help"
-                                      aria-label={intl.formatMessage({
-                                        id: "workspaceSidebar.notConnected",
-                                      })}
-                                    >
-                                      <CircleAlert className="h-3.5 w-3.5" />
-                                    </div>
-                                  </TooltipTrigger>
-                                  <TooltipContent
-                                    side="top"
-                                    align="center"
-                                    sideOffset={4}
-                                    className="w-72 max-w-72 items-center gap-2 p-2.5"
-                                  >
-                                    {/*
-                                     * 远端连接失败 tooltip 之前拆成“标题 + 内层卡片”两段结构，
-                                     * 在 sidebar 这种高密度区域里会显得层级过多，像一个迷你弹窗，不够轻。
-                                     * 这里收敛回普通 tooltip 语义：一层浮层里直接放错误正文和复制按钮，
-                                     * 保留可读性与复制能力，同时避免视觉上过度设计。
-                                     */}
-                                    <pre className="max-h-32 min-w-0 flex-1 overflow-auto text-ui-sm/relaxed whitespace-pre-wrap break-words font-mono text-tooltip-foreground">
-                                      {remoteWorkspaceError}
-                                    </pre>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon-md"
-                                      className="mt-0.5 size-6 shrink-0 text-tooltip-foreground/80 hover:bg-tooltip-tag hover:text-tooltip-foreground"
-                                      onClick={(event) => {
-                                        event.preventDefault();
-                                        event.stopPropagation();
-                                        handleCopyRemoteWorkspaceError();
-                                      }}
-                                      title={intl.formatMessage({
-                                        id: isRemoteErrorCopied
-                                          ? "chat.toolCall.copyError.copied"
-                                          : "chat.toolCall.copyError",
-                                      })}
-                                      aria-label={intl.formatMessage({
-                                        id: isRemoteErrorCopied
-                                          ? "chat.toolCall.copyError.copied"
-                                          : "chat.toolCall.copyError",
-                                      })}
-                                    >
-                                      {isRemoteErrorCopied ? (
-                                        <CheckIcon className="size-3" />
-                                      ) : (
-                                        <CopyIcon className="size-3" />
-                                      )}
-                                    </Button>
-                                  </TooltipContent>
-                                </Tooltip>
-                              </TooltipProvider>
-                            ) : (
-                              <ControlHintTooltip
-                                title={intl.formatMessage({
-                                  id: "workspaceSidebar.notConnected",
-                                })}
-                              >
-                                <div
-                                  className="flex size-6 shrink-0 items-center justify-center !text-warning"
-                                  aria-label={intl.formatMessage({
-                                    id: "workspaceSidebar.notConnected",
-                                  })}
-                                >
-                                  <CircleAlert className="h-3.5 w-3.5" />
-                                </div>
-                              </ControlHintTooltip>
-                            )
+                          {showRemoteConnectionErrorNotice && remoteWorkspaceError ? (
+                            <SidebarRemoteError
+                              error={remoteWorkspaceError}
+                              onReconnect={() =>
+                                void onReconnectRemoteWorkspace(remoteWorkspaceKey)
+                              }
+                            />
                           ) : null}
                           {showReconnectAction ? (
                             isReconnectPending ? null : (

@@ -63,6 +63,16 @@ test(
     await page.waitForFunction(
       () => document.querySelector('[data-testid="directory-browser-path"]')?.value === "/app",
     );
+    const currentPath = picker.getByTestId("remote-current-folder-details");
+    await currentPath.focus();
+    await currentPath.press("Enter");
+    const fullPath = page.getByTestId("workspace-path-details");
+    await fullPath.getByText("/app", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await fullPath.waitFor({ state: "hidden" });
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("data-testid") === "remote-current-folder-details",
+    );
     const list = picker.getByTestId("directory-browser-list");
     assert.equal(await list.getByRole("button", { name: "README.md", exact: true }).count(), 0);
     await picker.getByRole("button", { name: "File system root", exact: true }).click();

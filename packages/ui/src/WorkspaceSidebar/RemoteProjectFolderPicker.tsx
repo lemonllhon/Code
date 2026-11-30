@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select.js";
 import { DirectoryBrowser } from "@/DirectoryBrowser.js";
 import { DialogHeader, DialogTitle, DialogBody, DialogFooter } from "@/components/ui/dialog.js";
+import { WorkspacePathDetails } from "./WorkspacePathDetails.js";
 
 export function RemoteProjectFolderPicker({
   onAdd,
@@ -213,9 +214,26 @@ export function RemoteProjectFolderPicker({
       <DialogFooter className="flex-col items-stretch sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1 text-ui-sm text-foreground-subtle">
           <span>{t("当前目录", "Current folder")}</span>
-          <p className="truncate font-mono text-foreground" title={path}>
-            {path || "—"}
-          </p>
+          {path ? (
+            <WorkspacePathDetails
+              label={t("当前目录", "Current folder")}
+              paths={[path]}
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="flex max-w-full justify-start px-1 font-mono"
+                  aria-label={t("查看当前目录", "View current folder")}
+                  data-testid="remote-current-folder-details"
+                >
+                  <span className="truncate">{path}</span>
+                </Button>
+              }
+            />
+          ) : (
+            <p>—</p>
+          )}
         </div>
         <div className="flex shrink-0 justify-end gap-2">
           <Button variant="ghost" disabled={busy} onClick={onCancel}>

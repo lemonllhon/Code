@@ -193,9 +193,29 @@ test(
     const activity = page.getByTestId("oauth-token-activity");
     await activity.getByRole("tab", { name: "Weekly", exact: true }).click();
     await page.getByTestId("oauth-activity-weekly").waitFor();
-    await activity.locator("summary").focus();
-    await page.keyboard.press("Enter");
-    await activity.getByRole("table").waitFor();
+    const details = activity.getByRole("button", { name: "View daily activity details" });
+    await details.waitFor({ timeout: 5_000 });
+    assert.equal(await details.getAttribute("aria-expanded"), "false");
+    await details.press("Enter");
+    const table = activity.getByRole("table");
+    await table.waitFor();
+    assert.equal(await details.getAttribute("aria-expanded"), "true");
+    const scrolling = await table.evaluate((element) => {
+      const panel = element.parentElement;
+      return {
+        overflow: getComputedStyle(panel).overflowY,
+        maxHeight: Number.parseFloat(getComputedStyle(panel).maxHeight),
+        height: panel.clientHeight,
+      };
+    });
+    assert.equal(scrolling.overflow, "auto");
+    assert.ok(scrolling.height <= scrolling.maxHeight && scrolling.maxHeight > 0);
+    await details.press("Space");
+    await table.waitFor({ state: "hidden" });
+    assert.equal(await details.getAttribute("aria-expanded"), "false");
+    assert.equal(await details.evaluate((button) => button === document.activeElement), true);
+    await details.press("Enter");
+    await table.waitFor();
     await page.getByTestId("oauth-model-usage").locator("svg.recharts-surface").first().waitFor();
     assert.match(await page.getByTestId("oauth-model-usage").innerText(), /Codex · shared-model/);
     assert.match(await page.getByTestId("oauth-model-usage").innerText(), /Claude · shared-model/);

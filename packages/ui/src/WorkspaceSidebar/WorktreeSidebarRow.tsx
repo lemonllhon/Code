@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { SidebarSourceReadError } from "./SidebarSourceReadError.js";
 import { SidebarPlacementItems } from "./SidebarPlacementItems.js";
 import { treeProjectOwner, treeRef } from "./sidebarReferences.js";
@@ -203,23 +204,28 @@ export function WorktreeSidebarRow({
           data-binding-id={binding.id}
           onContextMenu={(event) => event.stopPropagation()}
         >
-          <button
-            type="button"
-            className="-mx-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 text-left text-ui-base hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused"
-            aria-expanded={onToggle ? !collapsed : undefined}
-            aria-label={label}
-            onClick={onToggle}
+          <ControlHintTooltip
+            title={`${origin.label} · ${binding.branch} · ${status}`}
+            side="right"
+            triggerClassName="shrink"
+            standalone
           >
-            {onToggle ? (
-              <ChevronRight
-                className={`size-3.5 shrink-0 transition-transform ${collapsed ? "" : "rotate-90"}`}
-              />
-            ) : null}
-            <GitBranch className="size-3.5 shrink-0 text-foreground-subtle" />
-            <span className="min-w-0 truncate" title={`${origin.label} · ${binding.branch}`}>
-              {label}
-            </span>
-          </button>
+            <button
+              type="button"
+              className="-mx-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 text-left text-ui-base hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused"
+              aria-expanded={onToggle ? !collapsed : undefined}
+              aria-label={label}
+              onClick={onToggle}
+            >
+              {onToggle ? (
+                <ChevronRight
+                  className={`size-3.5 shrink-0 transition-transform ${collapsed ? "" : "rotate-90"}`}
+                />
+              ) : null}
+              <GitBranch className="size-3.5 shrink-0 text-foreground-subtle" />
+              <span className="min-w-0 truncate">{label}</span>
+            </button>
+          </ControlHintTooltip>
           {sourceReadError ? (
             <SidebarSourceReadError
               label={label}
@@ -229,16 +235,12 @@ export function WorktreeSidebarRow({
               onRefresh={onRefreshSource}
             />
           ) : null}
-          <span
-            className="max-w-20 truncate text-ui-xs text-foreground-subtlest"
-            title={`${sidebarText(remote ? "remoteTree" : "localTree")} · ${origin.label}`}
-          >
+          <span className="max-w-20 truncate text-ui-xs text-foreground-subtlest">
             {sidebarText(remote ? "remoteTree" : "localTree")} · {origin.label}
           </span>
           <span
             role="img"
             aria-label={status}
-            title={status}
             className="flex shrink-0 px-1 text-foreground-subtle"
           >
             <Status
@@ -248,28 +250,30 @@ export function WorktreeSidebarRow({
           <span
             className={`flex shrink-0 items-center ${contextOpen || moreOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"}`}
           >
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="size-6 shrink-0"
-              aria-label={text("worktree.openFolder")}
-              title={binding.checkoutPath}
-              disabled={!ready || !onOpenFileTree}
-              onClick={openFolder}
-            >
-              <FolderOpen className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="size-6 shrink-0"
-              aria-label={text("worktree.newTask")}
-              title={text("worktree.newTask")}
-              disabled={!ready || !onCreateTask}
-              onClick={create}
-            >
-              <Plus className="size-3.5" />
-            </Button>
+            <ControlHintTooltip title={binding.checkoutPath} standalone>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-6 shrink-0"
+                aria-label={text("worktree.openFolder")}
+                disabled={!ready || !onOpenFileTree}
+                onClick={openFolder}
+              >
+                <FolderOpen className="size-3.5" />
+              </Button>
+            </ControlHintTooltip>
+            <ControlHintTooltip title={text("worktree.newTask")} standalone>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-6 shrink-0"
+                aria-label={text("worktree.newTask")}
+                disabled={!ready || !onCreateTask}
+                onClick={create}
+              >
+                <Plus className="size-3.5" />
+              </Button>
+            </ControlHintTooltip>
             <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
               <DropdownMenuTrigger asChild>
                 <Button

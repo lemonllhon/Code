@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Group } from "react-resizable-panels";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
 import { OptionSelect } from "@/components/ui/option-select.js";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable.js";
@@ -137,14 +138,13 @@ export function GitHistoryDetail({
                       history.cancel();
                     }}
                   />
-                  <label className="flex items-start gap-2 text-ui-sm">
-                    <input
-                      type="checkbox"
+                  <label className="flex items-start gap-2 text-ui-sm cursor-pointer has-disabled:cursor-not-allowed">
+                    <Checkbox
                       checked={signed}
-                      className="mt-0.5 size-3.5"
+                      className="mt-0.5"
                       disabled={!enabled}
-                      onChange={(event) => {
-                        setSigned(event.target.checked);
+                      onCheckedChange={(checked) => {
+                        setSigned(checked === true);
                         history.cancel();
                       }}
                     />

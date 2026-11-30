@@ -7,6 +7,7 @@ import { SquareTerminalIcon } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
+import { ToolCodeDetails } from "@/ToolCallBlocks/renderers/ToolCodeDetails.js";
 import { ToolLayout } from "../ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "../shared.js";
 
@@ -297,14 +298,16 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
   const renderContent = useCallback(
     () => (
       <div className="space-y-3 mb-2 rounded-xl border border-border bg-panel px-4 py-3">
-        <div className="space-y-1">
-          <div className="flex items-start gap-2 font-sans text-ui-base text-foreground">
-            <span className="shrink-0 text-foreground-subtle">$</span>
-            <pre className="min-w-0 flex-1 block max-h-15 overflow-over truncate whitespace-pre-wrap break-words">
-              {contentParts.executionCommand}
-            </pre>
-          </div>
-        </div>
+        {/* 收起行可以省略命令，展开区的换行与滚动保留每一行，复制使用完整命令。 */}
+        {contentParts.executionCommand && (
+          <ToolCodeDetails
+            code={contentParts.executionCommand}
+            language="text"
+            label={intl.formatMessage({ id: "chat.toolCall.execute.command" })}
+            copyLabel={intl.formatMessage({ id: "chat.toolCall.execute.copyCommand" })}
+            testId="tool-command-code"
+          />
+        )}
 
         {outputPreview || failureVisibleText || resultText ? (
           <ExecuteOutput

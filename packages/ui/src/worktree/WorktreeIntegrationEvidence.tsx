@@ -4,6 +4,7 @@ import { parseRemoteWorkspaceIdentity } from "@lcode/shared";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { ReviewDetails } from "@/git-action-menu/ReviewDetails.js";
 import { integrationOutcome } from "./integrationOutcome.js";
 
@@ -157,13 +158,14 @@ export function WorktreeSnapshotSummary({
         {intl.formatMessage({ id: "worktree.snapshotSavedAt" }, { time: snapshot.createdAt })}
       </p>
       {snapshot.ignoredPaths.length ? (
-        <details data-testid="worktree-ignored-omissions">
-          <summary className="cursor-pointer">
-            {intl.formatMessage(
-              { id: "worktree.ignoredOmissions" },
-              { count: snapshot.ignoredPaths.length },
-            )}
-          </summary>
+        <Disclosure
+          data-testid="worktree-ignored-omissions"
+          label={intl.formatMessage(
+            { id: "worktree.ignoredOmissions" },
+            { count: snapshot.ignoredPaths.length },
+          )}
+          contentClassName="space-y-2 px-2 pt-1"
+        >
           <p>{intl.formatMessage({ id: "worktree.ignoredListDescription" })}</p>
           {onOpenFiles ? (
             <Button
@@ -176,7 +178,7 @@ export function WorktreeSnapshotSummary({
               {intl.formatMessage({ id: "worktree.openOmissions" })}
             </Button>
           ) : null}
-        </details>
+        </Disclosure>
       ) : null}
     </div>
   );

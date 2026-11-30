@@ -9,6 +9,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
 import { OptionSelect } from "@/components/ui/option-select.js";
 import { useGitNetwork } from "@/hooks/useGitNetwork.js";
@@ -152,21 +154,21 @@ export function GitNetworkPane(props: {
         {remotes.map((remote) => (
           <div key={remote.name} className="border-b border-border">
             <div className="group flex items-center gap-2 px-3 py-1.5 hover:bg-surface-hover">
-              <input
-                type="checkbox"
-                aria-label={`${t("selectRemote")} ${remote.name}`}
-                checked={targets.includes(remote.name)}
-                disabled={!network.ready}
-                onChange={(event) =>
-                  setSelected((current) =>
-                    event.target.checked
-                      ? [...current, remote.name]
-                      : current.filter((name) => name !== remote.name),
-                  )
-                }
-                className="size-3.5 shrink-0 accent-brand"
-              />
-              <span className="min-w-0 flex-1 truncate font-medium">{remote.name}</span>
+              <label className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed">
+                <Checkbox
+                  aria-label={`${t("selectRemote")} ${remote.name}`}
+                  checked={targets.includes(remote.name)}
+                  disabled={!network.ready}
+                  onCheckedChange={(checked) =>
+                    setSelected((current) =>
+                      checked === true
+                        ? [...current, remote.name]
+                        : current.filter((name) => name !== remote.name),
+                    )
+                  }
+                />
+                <span className="min-w-0 truncate font-medium">{remote.name}</span>
+              </label>
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -329,11 +331,11 @@ export function GitNetworkPane(props: {
         ) : null}
         {receipt ? (
           <section
-            className="space-y-1 border-b border-border px-3 py-2 text-ui-xs"
+            className="m-2 space-y-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-ui-xs"
             role="status"
             data-testid="git-network-receipt"
           >
-            <p>
+            <p className="font-medium text-foreground">
               {t(`kind.${receipt.kind}`)} · {t(`status.${receipt.status}`)}
             </p>
             <p className="text-foreground-subtle">{receipt.finishedAt ?? receipt.startedAt}</p>
@@ -349,20 +351,18 @@ export function GitNetworkPane(props: {
           </section>
         ) : null}
         {snapshot?.branches.length ? (
-          <details className="px-3 py-2">
-            <summary className="cursor-pointer text-ui-xs text-foreground-subtle">
-              {t("localBranches")} · {snapshot.branches.length}
-            </summary>
-            {snapshot.branches.map((branch) => (
-              <p
-                key={branch.name}
-                className="truncate py-1 text-ui-xs"
-                title={`${branch.name} → ${branch.upstream ?? "—"}`}
-              >
-                {branch.name} → {branch.upstream ?? "—"}
-              </p>
-            ))}
-          </details>
+          <Disclosure
+            label={`${t("localBranches")} · ${snapshot.branches.length}`}
+            className="px-1 py-1"
+          >
+            <ul className="max-h-48 overflow-y-auto overscroll-contain px-2 py-1 text-ui-xs">
+              {snapshot.branches.map((branch) => (
+                <li key={branch.name} className="wrap-anywhere py-1">
+                  {branch.name} → {branch.upstream ?? "—"}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
         ) : null}
       </div>
       <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2">
