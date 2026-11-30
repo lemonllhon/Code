@@ -1,10 +1,31 @@
-import { mkdir, rm, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { constants as fsConstants } from "node:fs";
+import { access, mkdir, rm, stat } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
 import { CuaHelperError } from "./broker.js";
 
 const activeInstallLocks = new Map();
 const INSTALL_LOCK_TIMEOUT_MS = 30_000;
 const INSTALL_LOCK_STALE_MS = 60_000;
+
+export async function pathExists(path) {
+  try {
+    await access(path, fsConstants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function removeInstallScratch(path, installRoot) {
+  const rel = relative(resolve(installRoot), resolve(path));
+  const inside = rel === "" || (!rel.startsWith(`..${sep}`) && rel !== "..");
+  if (!inside || resolve(path) === resolve(installRoot)) {
+    throw new CuaHelperError("Refusing to remove an unsafe Helper install path.", {
+      code: "unsafe_path",
+    });
+  }
+  await rm(path, { recursive: true, force: true });
+}
 
 // 修复：Main（授权/拖拽）与 Local Host（运行/预检）会并发调用 ensureInstalled；
 // 通过 installRoot 下的目录锁与进程内队列串行化，防止并发 rename/回滚互相破坏。

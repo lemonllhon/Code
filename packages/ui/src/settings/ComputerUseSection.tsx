@@ -800,9 +800,7 @@ export function ComputerUseSection({
               />
               <SettingsRow
                 controlLayout="wide"
-                label={intl.formatMessage({
-                  id: "cuaPermission.perm.screenRecording",
-                })}
+                label={intl.formatMessage({ id: "cuaPermission.perm.screenRecording" })}
                 description={intl.formatMessage({
                   id: "cuaPermission.perm.screenRecording.purpose",
                 })}
@@ -812,9 +810,14 @@ export function ComputerUseSection({
                   availableStatus?.screenRecording,
                 )}
                 detail={
-                  availableStatus?.screenRecording === "granted" ? undefined
-                    : availableStatus?.screenRecording === "unknown" ? renderRestartDetail()
-                    : renderGrantDetail("screen_recording", "chat.cuaPermission.openScreenRecording")
+                  availableStatus?.screenRecording === "granted"
+                    ? undefined
+                    : availableStatus?.screenRecording === "unknown"
+                      ? renderRestartDetail()
+                      : renderGrantDetail(
+                          "screen_recording",
+                          "chat.cuaPermission.openScreenRecording",
+                        )
                 }
               />
             </SettingsGroupCard>

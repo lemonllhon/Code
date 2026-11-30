@@ -1,9 +1,8 @@
 /* oxlint-disable max-lines -- The public compatibility barrel intentionally keeps the former broker/server API in one file. */
 import { execFile as execFileCallback, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { constants as fsConstants, existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import {
-  access,
   mkdir,
   mkdtemp,
   readFile,
@@ -18,7 +17,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { createCredentialFreeHelperEnv, launchManagedMacHelper } from "./macos-managed-launch.js";
-import { withHelperInstallLock } from "./helper-install-lock.js";
+import { pathExists, removeInstallScratch, withHelperInstallLock } from "./helper-install-lock.js";
 
 import {
   BROKER_GENERATION_ENV,
@@ -374,23 +373,12 @@ export const defaultCuaHelperVerifierDependencies = Object.freeze({
 });
 
 function normalizeArchitecture(value) {
-  switch (
-    String(value ?? "")
-      .trim()
-      .toLowerCase()
-  ) {
-    case "amd64":
-    case "x86_64":
-    case "x64":
-      return "x64";
-    case "aarch64":
-    case "arm64":
-      return "arm64";
-    default:
-      return String(value ?? "")
-        .trim()
-        .toLowerCase();
-  }
+  const normalized = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  if (normalized === "amd64" || normalized === "x86_64" || normalized === "x64") return "x64";
+  if (normalized === "aarch64" || normalized === "arm64") return "arm64";
+  return normalized;
 }
 
 function resolveHelperInstallPlan(options, env) {
@@ -405,9 +393,13 @@ function resolveHelperInstallPlan(options, env) {
       ? "preview"
       : "stable";
   const root = resolve(
-    options.installRoot ?? options.plan?.installRoot ??
+    options.installRoot ??
+      options.plan?.installRoot ??
       // 修复：LCODE_HOME/ZCODE_HOME 未设置时落到 ~/.lcode/computer-use，与 desktopRuntimeEnv/日志路径一致。
-      join(env.LCODE_HOME?.trim() || env.ZCODE_HOME?.trim() || join(homedir(), ".lcode"), "computer-use"),
+      join(
+        env.LCODE_HOME?.trim() || env.ZCODE_HOME?.trim() || join(homedir(), ".lcode"),
+        "computer-use",
+      ),
   );
   const appName = variant === "dev" ? DEV_HELPER_APP_NAME : HELPER_APP_NAME;
   const variantRoot = variant === "stable" ? root : join(root, variant);
@@ -431,22 +423,6 @@ function resolveHelperInstallPlan(options, env) {
         ? new Set([DEV_CUA_HELPER_BUNDLE_ID, HELPER_BUNDLE_ID])
         : new Set([HELPER_BUNDLE_ID]),
   };
-}
-
-async function pathExists(path) {
-  try {
-    await access(path, fsConstants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function removeInstallScratch(path, installRoot) {
-  if (!isPathInside(installRoot, path) || resolve(path) === resolve(installRoot)) {
-    throw helperError("Refusing to remove an unsafe Helper install path.", "unsafe_path");
-  }
-  await rm(path, { recursive: true, force: true });
 }
 
 export function createCuaHelperInstaller(options = {}) {
@@ -607,9 +583,12 @@ export function createCuaHelperInstaller(options = {}) {
     }
   };
 
-  const ensureInstalled = () => withHelperInstallLock(plan.root, ensureInstalledUnlocked, (error) => {
-    log(options, "warn", "Computer Use Helper install lock cleanup failed.", { error: stringifyError(error) });
-  });
+  const ensureInstalled = () =>
+    withHelperInstallLock(plan.root, ensureInstalledUnlocked, (error) => {
+      log(options, "warn", "Computer Use Helper install lock cleanup failed.", {
+        error: stringifyError(error),
+      });
+    });
 
   return { ensureInstalled, verifyInstalled };
 }
@@ -1316,7 +1295,11 @@ export function createProductCuaHelperHost(options = {}) {
           timeoutMs: 1_000,
         }).catch(() => undefined);
         // 根因：shutdown ACK 只确认收到了请求；旧进程尾部仍会 unlink，直接复用会删掉新 socket。
-        const exitWait = () => waitForProcessExit(handle.pid, { timeoutMs: helperExitTimeoutMs, isProcessAlive: options.isProcessAlive }).catch(() => false);
+        const exitWait = () =>
+          waitForProcessExit(handle.pid, {
+            timeoutMs: helperExitTimeoutMs,
+            isProcessAlive: options.isProcessAlive,
+          }).catch(() => false);
         let exited = await exitWait();
         // 修复：若 Helper 阻塞或 socket 断开导致 RPC shutdown 未能退出，调用 terminate() 强制回收并复查。
         if (exited !== true && typeof handle.terminate === "function") {
@@ -1827,11 +1810,25 @@ async function requestPermissionViaLaunchServices(kind, options = {}) {
     if (!helperAppPath) {
       throw helperError("Computer Use Helper app path is required.", "helper_bundle_missing");
     }
-    const socketPath = options.socketPath ?? mintBrokerSocketPath({ platform, dir: options.socketDirectory });
+    const socketPath =
+      options.socketPath ?? mintBrokerSocketPath({ platform, dir: options.socketDirectory });
     const ownedExitLogPath = options.exitLogPath ? undefined : `${socketPath}.permission.exit.log`;
-    const args = buildHelperOpenArgs({ appPath: helperAppPath, socketPath, permissionRequest: kind, exitLogPath: options.exitLogPath ?? ownedExitLogPath }, options.launcherPid ?? process.pid);
+    const args = buildHelperOpenArgs(
+      {
+        appPath: helperAppPath,
+        socketPath,
+        permissionRequest: kind,
+        exitLogPath: options.exitLogPath ?? ownedExitLogPath,
+      },
+      options.launcherPid ?? process.pid,
+    );
     try {
-      await (options.launchApplication ?? defaultLaunchViaLaunchServices)({ appPath: helperAppPath, args, timeoutMs: options.timeoutMs ?? DEFAULT_PERMISSION_LAUNCH_TIMEOUT_MS, env: createCredentialFreeHelperEnv(options.env ?? process.env) });
+      await (options.launchApplication ?? defaultLaunchViaLaunchServices)({
+        appPath: helperAppPath,
+        args,
+        timeoutMs: options.timeoutMs ?? DEFAULT_PERMISSION_LAUNCH_TIMEOUT_MS,
+        env: createCredentialFreeHelperEnv(options.env ?? process.env),
+      });
       return { ok: true };
     } finally {
       if (ownedExitLogPath) await rm(ownedExitLogPath, { force: true }).catch(() => undefined);

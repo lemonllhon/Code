@@ -91,7 +91,10 @@ function waitForCuaApplicationReturn({
     // LCode focus 边沿之后才返回 bundle id。用单调序号配对“探针开始/期间 blur”与
     // 后续 focus，既不丢失真实返回，也不复活 BrowserWindow.isFocused() 的旧快照。
     // 修复：前置异步准备期间用户可能已切出 LCode；监听安装时若已失焦则初始化为 away 状态，避免卡死至 2 分钟超时。
-    const alreadyBlurred = !electron.BrowserWindow?.getAllWindows?.().some((win) => !win.isDestroyed() && win.isFocused()) && typeof electron.BrowserWindow?.getAllWindows === "function";
+    const alreadyBlurred =
+      !electron.BrowserWindow?.getAllWindows?.().some(
+        (win) => !win.isDestroyed() && win.isFocused(),
+      ) && typeof electron.BrowserWindow?.getAllWindows === "function";
     let applicationEventSequence = alreadyBlurred ? 1 : 0;
     let latestBlurSequence = alreadyBlurred ? 1 : 0;
     let latestLCodeReturnSequence = 0;
@@ -153,19 +156,12 @@ function waitForCuaApplicationReturn({
             inspectionStartedWhileAway &&
             inspectionStartedAtSequence >= latestBlurSequence
           ) {
-            // 如果本次查询期间又收到 blur，该 blur 也必须早于可接受的 LCode
-            // return edge。这会排除“先在 LCode 内部切窗，后打开 Settings”的旧 focus。
-            // LaunchServices 的结果可早于 Electron blur 投递。若 pre-open 探针先读到
-            // Settings，而探测启动前恰有一次 LCode focus/activate，立即把旧 focus 当成「返回」会误判。
-            // 探针必须在最近一次 blur 后、return focus 前启动：仅检查“曾经 blur”仍会借用一次
-            // 更早的内部切窗 blur；而 focus 后才启动的探针可能读到 LaunchServices 的滞后值并永久
-            // 清掉超时。两类结果都忽略，交给 blur-bound/away-interval 探针确认。
+            // 仅接受 blur 后、return focus 前启动的探针结果，排除内部切窗旧 focus 与滞后探针。
             observedSystemSettingsAfterSequence = Math.max(
               inspectionStartedAtSequence,
               latestBlurSequence,
             );
-            // 旧 timer 把“系统设置是否打开”的机器 SLA 错当成用户操作时限。确认设置页
-            // 已在前台后立即清掉；用户停留多久都不丢 return/restart，只由显式生命周期信号结束。
+            // 确认设置页已在前台后清掉打开超时，用户停留操作不受墙钟倒计时限制。
             if (observationTimer) {
               clearTimeout(observationTimer);
               observationTimer = undefined;
@@ -328,10 +324,7 @@ export function registerCuaPermissionIpcHandlers(options: {
       void refreshVerifiedHelperAppPath();
       return;
     }
-    // TOCTOU 门：prepare(验签) 之后到此刻，同 UID 攻击者可能覆写 Helper.app，而 TCC 授权绑定的正是
-    // 被拖入的那个 bundle 身份。同步比对字节指纹（ino/ctime/size，ctime 用户态不可回拨）；不符即
-    // 拒拖 + 清缓存重新 prepare，绝不把可能被替换的 bundle 拖进 Accessibility/Screen Recording。
-    // 该比对是同步的（微秒级），不会错过拖拽手势。
+    // TOCTOU 门：同步比对字节指纹（ino/ctime/size）；不符即拒拖并清缓存重新 prepare。
     if (!cuaHelperBundleFingerprintUnchanged(helperAppPath, fingerprint)) {
       options.logger.warn(
         "[cua-permission-onboarding] cached helper changed since verification; refusing to drag a possibly-tampered bundle",
@@ -345,7 +338,6 @@ export function registerCuaPermissionIpcHandlers(options: {
       height: CUA_DRAG_ICON_SIZE,
     });
     try {
-      // 同步启动原生文件拖拽 —— 只有这样 OS 才会真的把 Helper.app 拖出到系统设置。
       event.sender.startDrag({ file: helperAppPath, icon });
       dragSessionStarted = true;
     } catch (error) {
@@ -355,11 +347,7 @@ export function registerCuaPermissionIpcHandlers(options: {
       );
       return;
     }
-    // 拖拽已落地：系统设置随后会弹模态提示，继续跟踪窗口会让浮窗追着提示框跑并被压到它下面。
     activeDragPanel?.freezePosition();
-    // 后续若收到 dragend/mouseup 会把浮窗直接收走（见下方 handler）；freeze 是那条信号
-    // 不到时的兜底 —— 至少不让浮窗追着系统提示框跑。
-    // 后台刷新缓存（Helper 可能被后台重装/升级），保证下次拖拽仍是最新的已验证路径 + 指纹。
     void refreshVerifiedHelperAppPath();
   });
 
@@ -444,8 +432,7 @@ export function registerCuaPermissionIpcHandlers(options: {
     }
     const abortForDestroyedOrigin = () =>
       originController.abort(new Error("CUA permission onboarding origin window closed"));
-    // 系统设置可能提示退出应用以应用授权。正常退出应取消每个窗口的参与，
-    // 让共享会话在最后一个窗口退出时收尾，否则页面会把这次退出提示为授权引导失败。
+    // 系统设置可能提示退出应用以应用授权。正常退出取消每个窗口的参与，由最后离开者收尾。
     const abortForQuit = (event: Electron.Event) => {
       if (event.defaultPrevented) return;
       originController.abort(new Error("LCode quit during CUA permission onboarding"));
@@ -463,21 +450,31 @@ export function registerCuaPermissionIpcHandlers(options: {
           logger: options.logger,
           getLocale: options.currentApplicationLocale,
           getIconDataUrl: () =>
-            resolveLCodeIcon().resize({ width: CUA_DRAG_ICON_SIZE, height: CUA_DRAG_ICON_SIZE }).toDataURL(),
+            resolveLCodeIcon()
+              .resize({ width: CUA_DRAG_ICON_SIZE, height: CUA_DRAG_ICON_SIZE })
+              .toDataURL(),
         });
         sessionDragPanels.set(sessionId, created);
         return created;
       } catch (error) {
-        options.logger.warn("[cua-permission-onboarding] drag panel unavailable", error instanceof Error ? error.message : String(error));
+        options.logger.warn(
+          "[cua-permission-onboarding] drag panel unavailable",
+          error instanceof Error ? error.message : String(error),
+        );
         return null;
       }
     };
     let result: Awaited<ReturnType<typeof openCuaPermissionOnboarding>>;
     try {
       result = await openCuaPermissionOnboarding({
-        initialPermission: payloadRecord?.initialPermission === "screen_recording" ? "screen_recording" : "accessibility",
+        initialPermission:
+          payloadRecord?.initialPermission === "screen_recording"
+            ? "screen_recording"
+            : "accessibility",
         ...(requiredPermissions !== undefined ? { requiredPermissions } : {}),
-        ...(typeof sender.id === "number" && Number.isInteger(sender.id) ? { participantKey: `webContents:${sender.id}` } : {}),
+        ...(typeof sender.id === "number" && Number.isInteger(sender.id)
+          ? { participantKey: `webContents:${sender.id}` }
+          : {}),
         signal: originController.signal,
         openSettingsAndWaitForReturn: async (stage) => {
           try {
@@ -489,7 +486,10 @@ export function registerCuaPermissionIpcHandlers(options: {
                 const dragPanel = getOrCreateSessionDragPanel(stage.sessionId);
                 dragSessionStarted = false;
                 activeDragPanel = dragPanel;
-                dragPanel?.show(stage.permission, cuaPermissionPanelMode(process.getSystemVersion(), stage.permission));
+                dragPanel?.show(
+                  stage.permission,
+                  cuaPermissionPanelMode(process.getSystemVersion(), stage.permission),
+                );
               },
             });
           } finally {
