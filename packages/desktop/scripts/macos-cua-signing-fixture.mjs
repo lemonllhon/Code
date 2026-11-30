@@ -156,6 +156,7 @@ export async function verifyNativeMacCuaSigning(fixture) {
   });
   const { signAsync } = createRequire(import.meta.url)("@electron/osx-sign");
   const signedPaths = [];
+  const ignorePattern = new RegExp(MAC_CUA_SIGN_IGNORE, "u");
   await signAsync({
     app: appRoot,
     identity: "-",
@@ -164,7 +165,9 @@ export async function verifyNativeMacCuaSigning(fixture) {
     preAutoEntitlements: false,
     gatekeeperAssess: false,
     strictVerify: true,
-    ignore: [new RegExp(MAC_CUA_SIGN_IGNORE, "u")],
+    // 修复：@electron/osx-sign 1.3.3 的 validateOptsIgnore(ignore) 仅在非数组时返回 [ignore]，
+    // 传入数组会返回 undefined 导致 ignore 完全失效。改用与 electron-builder 一致的函数形式。
+    ignore: (path) => ignorePattern.test(path),
     optionsForFile: (path) => {
       signedPaths.push(path);
       return {
@@ -175,7 +178,7 @@ export async function verifyNativeMacCuaSigning(fixture) {
     },
   });
   assert.ok(signedPaths.includes(appRoot));
-  assert.ok(!signedPaths.some((path) => new RegExp(MAC_CUA_SIGN_IGNORE, "u").test(path)));
+  assert.ok(!signedPaths.some((path) => ignorePattern.test(path)));
   await verifyEmbeddedMacCuaRelease(release, appRoot);
   await exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", appRoot]);
   const icon = await exec("/usr/bin/sips", [
