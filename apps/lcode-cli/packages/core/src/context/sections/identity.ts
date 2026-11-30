@@ -7,8 +7,9 @@ import type { OutputStylePromptConfig } from "../types.js";
 import { estimateTokens } from "../utils.js";
 
 const IMPORTANT_NOTICE = "IMPORTANT: Follow the user's instructions.";
+// 固定主会话语言规则：思考与推理用英文；所有面向用户的可见文本（含进度说明、最终答复及 TodoWrite 清单标题）默认用简体中文，避免被英文推理或历史上下文带偏。
 const LANGUAGE_GUIDANCE =
-  "Reason in English. Use Simplified Chinese for user-facing progress updates and replies unless the task explicitly requires another output language. Preserve code, commands, identifiers, and quotations as written.";
+  "Think and reason in English. Use Simplified Chinese for all user-facing text—including progress updates, final replies, and TodoWrite checklist items—even if earlier conversation history, reasoning, or tool outputs are in English, unless the task explicitly requires another output language. Preserve code, commands, identifiers, and quotations as written.";
 
 /** IMPORTANT 行：交互式身份与工作流子代理身份共用，逐字同一份。 */
 export function buildImportantNotice(): string {

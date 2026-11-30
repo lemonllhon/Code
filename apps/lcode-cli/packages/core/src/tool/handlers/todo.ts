@@ -132,8 +132,9 @@ export const todoWriteToolEntry: ToolEntry = {
     "Replace the current session todo list to track multi-step task progress and resume state",
   metadata: {
     name: "TodoWrite",
+    // 明确清单标题面向用户展示并遵循简体中文等输出语言规则，避免长会话中漂移为英文。
     description:
-      "Replace the user-visible session checklist with the complete updated list. Mark steps in_progress while they run and completed when they finish.",
+      "Replace the user-visible session checklist with the complete updated list. Write checklist item titles in the user-facing output language (default Simplified Chinese unless another output language is explicitly requested), and mark steps in_progress while they run and completed when they finish.",
     readOnly: true,
     destructive: false,
     concurrentSafe: false,

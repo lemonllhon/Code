@@ -16,6 +16,10 @@ test("planning descriptors match approval boundaries and parallel todo support",
   assert.equal(exitPlanModeToolEntry.requiresUserInteraction, true);
   assert.match(exitPlanModeToolEntry.metadata.description, /approval/i);
   assert.doesNotMatch(todoWriteToolEntry.metadata.description, /one item `in_progress` at a time/);
+  assert.match(
+    todoWriteToolEntry.metadata.description,
+    /user-facing output language \(default Simplified Chinese/i,
+  );
   assert.doesNotMatch(JSON.stringify(TodoWriteInputJsonSchema), /at most one item/i);
 });
 

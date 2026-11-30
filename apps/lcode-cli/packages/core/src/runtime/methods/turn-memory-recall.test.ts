@@ -349,8 +349,9 @@ test("bound guidance follows the built-in system prefix and changes only at requ
       .slice(0, prefixLength)
       .map(({ content }) => content)
       .join("\n");
-    assert.equal(prefix.match(/Reason in English\./gu)?.length, 1);
-    assert.match(prefix, /Simplified Chinese for user-facing/);
+    assert.equal(prefix.match(/Think and reason in English\./gu)?.length, 1);
+    assert.match(prefix, /Simplified Chinese for all user-facing text/);
+    assert.match(prefix, /TodoWrite checklist items/);
   }
 });
 
