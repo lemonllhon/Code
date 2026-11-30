@@ -194,6 +194,9 @@ function findLocalModuleSpecifiers(source, fileName) {
 }
 
 export async function collectRuntimeModuleClosure(packageRootRealPath, entryPaths) {
+  // 修复：macOS 上 tmpdir() 为 /var -> /private/var 符号链接，调用方若传入未 realpath 的根目录，
+  // requireRegularFile 对文件做 realpath 后会误判逃逸包根目录。统一在入口 realpath 归一化。
+  const rootRealPath = await realpath(packageRootRealPath);
   const pending = [...entryPaths];
   const visited = new Set();
 
@@ -201,7 +204,7 @@ export async function collectRuntimeModuleClosure(packageRootRealPath, entryPath
     const relativePath = pending.pop();
     if (visited.has(relativePath)) continue;
     const sourcePath = await requireRegularFile(
-      packageRootRealPath,
+      rootRealPath,
       relativePath,
       `runtime module ${relativePath}`,
     );
@@ -220,12 +223,12 @@ export async function collectRuntimeModuleClosure(packageRootRealPath, entryPath
         );
       }
       const importedPath = resolve(dirname(sourcePath), specifier);
-      if (!isPathContainedBy(packageRootRealPath, importedPath)) {
+      if (!isPathContainedBy(rootRealPath, importedPath)) {
         throw new Error(
           `[windows-cua-runtime-assets] runtime import escapes package root: ${specifier}`,
         );
       }
-      const importedRelativePath = relative(packageRootRealPath, importedPath).replaceAll(sep, "/");
+      const importedRelativePath = relative(rootRealPath, importedPath).replaceAll(sep, "/");
       requireCanonicalWindowsRuntimePath(importedRelativePath, `runtime import ${specifier}`);
       pending.push(importedRelativePath);
     }
