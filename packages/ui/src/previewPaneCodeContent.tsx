@@ -12,6 +12,7 @@ import type { Theme } from "@/useTheme.js";
 interface CodeContentProps {
   code: string;
   language: BundledLanguage;
+  enableSyntaxHighlighting?: boolean;
   codePreviewSettings: CodePreviewSettings;
   codeTheme: BundledTheme;
   /** 应用主题（store 耦合剥离）：透传给 Mermaid 预览，缺省按 "system" 兜底。 */
@@ -42,6 +43,7 @@ interface CodeContentProps {
 export function CodeContent({
   code,
   language,
+  enableSyntaxHighlighting = true,
   codePreviewSettings,
   codeTheme,
   theme,
@@ -63,7 +65,7 @@ export function CodeContent({
   scrollContainerRef,
   className,
 }: CodeContentProps) {
-  if (isMermaidLanguage(language)) {
+  if (enableSyntaxHighlighting && isMermaidLanguage(language)) {
     return (
       <div
         ref={scrollContainerRef}
@@ -82,6 +84,7 @@ export function CodeContent({
   return (
     <CodeViewer
       code={code}
+      enableSyntaxHighlighting={enableSyntaxHighlighting}
       language={language}
       showLineNumbers={codePreviewSettings.showLineNumbers}
       theme={codeTheme}

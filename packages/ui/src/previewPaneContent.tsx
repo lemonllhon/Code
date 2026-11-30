@@ -3,8 +3,9 @@ import type { MarkdownSelectionTarget } from "@/lib/conversationSelectionReferen
 import type { BundledTheme } from "shiki";
 import { useMemo, type Ref, type SyntheticEvent, type UIEventHandler } from "react";
 import type { FileBinaryPreview, FileMediaPreview, FileTextSlice } from "@lcode/shared";
-import { inferCodeLanguage } from "@/lib/codeViewer.js";
-import type { CodeViewerSource } from "@/lib/codeViewer.js";
+import { inferCodeLanguage, type CodeViewerSource } from "@/lib/codeViewer.js";
+import { shouldEnablePreviewSyntaxHighlighting } from "@/lib/textPreviewPolicy.js";
+import { PreviewPaneTruncatedShell } from "@/previewPaneTruncatedNotice.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { CodePreviewSettings } from "@/store/index.js";
 import type { CodeCommentLabels } from "@/components/ui/code-viewer.js";
@@ -30,7 +31,8 @@ import { resolveCodeReviewContentProjection } from "@/previewPaneCodeReview.js";
 interface PreviewPaneContentProps {
   source: CodeViewerSource;
   filePreview: FileTextSlice | null;
-  fileTooLarge: boolean;
+  onOpenInEditor?: () => void;
+  openInEditorLabel?: string;
   loadingInitial: boolean;
   loadingImagePreview: boolean;
   imagePreview: FileMediaPreview | null;
@@ -91,7 +93,8 @@ function getPreviewPaneErrorTextClass(
 export function PreviewPaneContent({
   source,
   filePreview,
-  fileTooLarge,
+  onOpenInEditor,
+  openInEditorLabel,
   loadingInitial,
   loadingImagePreview,
   imagePreview,
@@ -365,14 +368,6 @@ export function PreviewPaneContent({
     );
   }
 
-  if (fileTooLarge) {
-    return (
-      <div className="p-3 text-ui-base text-foreground-subtle">
-        {intl.formatMessage({ id: "codeViewer.fileTooLarge" })}
-      </div>
-    );
-  }
-
   if (!filePreview) {
     return null;
   }
@@ -385,7 +380,7 @@ export function PreviewPaneContent({
     );
   }
 
-  if (filePreview.content.length === 0) {
+  if (!filePreview.truncated && filePreview.content.length === 0) {
     return (
       <div className="p-3 text-ui-base text-foreground-subtle">
         {intl.formatMessage({ id: "codeViewer.empty" })}
@@ -398,15 +393,11 @@ export function PreviewPaneContent({
     source.type === "code-review"
       ? resolveCodeReviewContentProjection(source, filePreview.content)
       : null;
-  const isMarkdownFile = fileLanguage === "markdown";
-  const isSvgFile = isSvgPath(source.path);
-  const anchoredFile = source.type === "file" && source.lineNumber !== undefined;
-  if (
+  const canRenderRichPreview =
+    !filePreview.truncated &&
     source.type !== "code-review" &&
-    !anchoredFile &&
-    isMarkdownFile &&
-    markdownViewMode === "preview"
-  ) {
+    !(source.type === "file" && source.lineNumber !== undefined);
+  if (canRenderRichPreview && fileLanguage === "markdown" && markdownViewMode === "preview") {
     return (
       <MarkdownPreviewContent
         selectionTarget={markdownSelectionTarget}
@@ -419,48 +410,53 @@ export function PreviewPaneContent({
       />
     );
   }
-
-  if (source.type !== "code-review" && !anchoredFile && isSvgFile && svgViewMode === "preview") {
+  if (canRenderRichPreview && isSvgPath(source.path) && svgViewMode === "preview") {
     return <SvgPreviewContent title={source.title} svgContent={filePreview.content} />;
   }
-
   return (
-    <CodeContent
-      code={filePreview.content}
-      language={fileLanguage}
-      codePreviewSettings={codePreviewSettings}
-      codeTheme={codeTheme}
-      theme={theme}
-      wrapLongLines={wrapLongLines}
-      comments={codeReviewProjection?.inlineComments ?? codeComments}
-      topComment={codeReviewProjection?.topComment}
-      topCommentShowRange={false}
-      topCommentNotice={
-        codeReviewProjection?.targetLineOutOfRange
-          ? intl.formatMessage({ id: "codeViewer.review.targetLineMissing" })
-          : undefined
-      }
-      focusedRange={
-        codeReviewProjection?.focusedRange ??
-        (source.type === "file" && source.lineNumber
-          ? { startLine: source.lineNumber, endLine: source.lineNumber }
-          : undefined)
-      }
-      focusColumn={source.type === "file" ? source.columnNumber : undefined}
-      focusRequestId={
-        source.type === "code-review"
-          ? source.review.requestId
-          : source.type === "file" && source.lineNumber
-            ? JSON.stringify([source.path, source.lineNumber, source.columnNumber])
+    <PreviewPaneTruncatedShell
+      filePreview={filePreview}
+      onOpenInEditor={onOpenInEditor}
+      openInEditorLabel={openInEditorLabel}
+    >
+      <CodeContent
+        code={filePreview.content}
+        language={fileLanguage}
+        enableSyntaxHighlighting={shouldEnablePreviewSyntaxHighlighting(filePreview)}
+        codePreviewSettings={codePreviewSettings}
+        codeTheme={codeTheme}
+        theme={theme}
+        wrapLongLines={wrapLongLines}
+        comments={codeReviewProjection?.inlineComments ?? codeComments}
+        topComment={codeReviewProjection?.topComment}
+        topCommentShowRange={false}
+        topCommentNotice={
+          codeReviewProjection?.targetLineOutOfRange
+            ? intl.formatMessage({ id: "codeViewer.review.targetLineMissing" })
             : undefined
-      }
-      enableLineSelection={source.type === "code-review" ? false : enableCodeLineSelection}
-      enableGutterUtility={source.type === "code-review" ? false : enableCodeGutterUtility}
-      labels={codeCommentLabels}
-      onSubmitCodeComment={source.type === "code-review" ? undefined : onSubmitCodeComment}
-      onDeleteCodeComment={source.type === "code-review" ? undefined : onDeleteCodeComment}
-      onScroll={onScroll}
-      scrollContainerRef={scrollContainerRef}
-    />
+        }
+        focusedRange={
+          codeReviewProjection?.focusedRange ??
+          (source.type === "file" && source.lineNumber
+            ? { startLine: source.lineNumber, endLine: source.lineNumber }
+            : undefined)
+        }
+        focusColumn={source.type === "file" ? source.columnNumber : undefined}
+        focusRequestId={
+          source.type === "code-review"
+            ? source.review.requestId
+            : source.type === "file" && source.lineNumber
+              ? JSON.stringify([source.path, source.lineNumber, source.columnNumber])
+              : undefined
+        }
+        enableLineSelection={source.type === "code-review" ? false : enableCodeLineSelection}
+        enableGutterUtility={source.type === "code-review" ? false : enableCodeGutterUtility}
+        labels={codeCommentLabels}
+        onSubmitCodeComment={source.type === "code-review" ? undefined : onSubmitCodeComment}
+        onDeleteCodeComment={source.type === "code-review" ? undefined : onDeleteCodeComment}
+        onScroll={onScroll}
+        scrollContainerRef={scrollContainerRef}
+      />
+    </PreviewPaneTruncatedShell>
   );
 }

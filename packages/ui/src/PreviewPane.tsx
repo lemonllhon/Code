@@ -208,28 +208,6 @@ function readPreviewPaneScrollMetrics(
   };
 }
 
-function resolvePreviewPaneTextFileResult(result: FileTextSlice): {
-  filePreview: FileTextSlice | null;
-  fileTooLarge: boolean;
-} {
-  if (result.isBinary) {
-    return {
-      filePreview: result,
-      fileTooLarge: false,
-    };
-  }
-
-  return result.truncated
-    ? {
-        filePreview: null,
-        fileTooLarge: true,
-      }
-    : {
-        filePreview: result,
-        fileTooLarge: false,
-      };
-}
-
 function isSvgFilePath(path?: string): boolean {
   return path?.toLowerCase().endsWith(".svg") ?? false;
 }
@@ -406,15 +384,20 @@ function getPreviewPaneDisplayOptions(
   viewModes: {
     markdownViewMode?: "preview" | "code";
     svgViewMode?: "preview" | "code";
+    isTruncatedTextPreview?: boolean;
   } = {},
 ) {
+  const isTruncated = Boolean(viewModes.isTruncatedTextPreview);
   const canToggleMarkdownView =
+    !isTruncated &&
     source !== null &&
     (isMarkdownSource(source) || (source.type === "file" && isMarkdownFilePath(source.path)));
   const canToggleSvgView =
+    !isTruncated &&
     source !== null &&
     (isSvgSource(source) || (source.type === "file" && isSvgFilePath(source.path)));
   const canToggleCodeWrap =
+    isTruncated ||
     isPlainCodeSource(source) ||
     (canToggleMarkdownView && viewModes.markdownViewMode === "code") ||
     (canToggleSvgView && viewModes.svgViewMode === "code");
@@ -545,7 +528,6 @@ function PreviewPaneViewer({
     source?.workspaceIdentity,
   );
   const [filePreview, setFilePreview] = useState<FileTextSlice | null>(null);
-  const [fileTooLarge, setFileTooLarge] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(false);
   const [loadingImagePreview, setLoadingImagePreview] = useState(false);
   const [imagePreview, setImagePreview] = useState<FileMediaPreview | null>(null);
@@ -657,13 +639,17 @@ function PreviewPaneViewer({
   const canCreateCodeComment = Boolean(
     source?.type !== "code-review" && source?.path && sourceWorkspacePath,
   );
+  const isTruncatedTextPreview = Boolean(
+    filePreview && !filePreview.isBinary && filePreview.truncated,
+  );
   const displayOptions = useMemo(
     () =>
       getPreviewPaneDisplayOptions(source, {
         markdownViewMode,
         svgViewMode,
+        isTruncatedTextPreview,
       }),
-    [markdownViewMode, source, svgViewMode],
+    [isTruncatedTextPreview, markdownViewMode, source, svgViewMode],
   );
   const { canToggleCodeWrap, canToggleMarkdownView, canToggleSvgView, hasMoreMenu } =
     displayOptions;
@@ -903,7 +889,6 @@ function PreviewPaneViewer({
       scrollTop: 0,
     };
     setFilePreview(null);
-    setFileTooLarge(false);
     setError(null);
     setLoadingInitial(Boolean(fileSource));
     if (scrollContainerRef.current) {
@@ -916,9 +901,8 @@ function PreviewPaneViewer({
       };
     }
 
-    // 把传输分块直接当成多个文档解码和渲染，会在 UTF-8 字符中间产生乱码，
-    // 同时让每块行号从 1 重置。文本预览现在只读取 service 允许的完整上限；
-    // 非二进制结果返回 truncated 时丢弃局部文本并提示文件过大，不再拼接分块。
+    // 文本预览单次读取上限为 2 MB；服务端在截断时会按 UTF-8 字符边界安全回退。
+    // 超限返回 truncated 时保留前段文本，由 PreviewPaneContent 降级为纯文本预览并展示截断提示栏。
     void fileService
       .readTextFile({
         path: fileSource.path,
@@ -930,9 +914,7 @@ function PreviewPaneViewer({
           return;
         }
 
-        const nextFileState = resolvePreviewPaneTextFileResult(result);
-        setFilePreview(nextFileState.filePreview);
-        setFileTooLarge(nextFileState.fileTooLarge);
+        setFilePreview(result);
       })
       .catch((readError: unknown) => {
         if (disposed) {
@@ -1552,6 +1534,10 @@ function PreviewPaneViewer({
     onOpenCodeViewer?.(diffFilePreviewSource);
   };
 
+  const openInEditorLabel = selectedEditor
+    ? intl.formatMessage({ id: "appHeader.openInEditor" }, { editor: selectedEditor.name })
+    : intl.formatMessage({ id: "chat.changeSummary.openInEditor" });
+
   const deferredBodyStyle: CSSProperties | undefined =
     !renderHeavyContent && preservedScrollMetricsRef.current.scrollHeight > 0
       ? {
@@ -1746,22 +1732,8 @@ function PreviewPaneViewer({
               void handleOpenInEditor();
             }}
             disabled={!canOpenInEditor}
-            title={
-              selectedEditor
-                ? intl.formatMessage(
-                    { id: "appHeader.openInEditor" },
-                    { editor: selectedEditor.name },
-                  )
-                : intl.formatMessage({ id: "chat.changeSummary.openInEditor" })
-            }
-            aria-label={
-              selectedEditor
-                ? intl.formatMessage(
-                    { id: "appHeader.openInEditor" },
-                    { editor: selectedEditor.name },
-                  )
-                : intl.formatMessage({ id: "chat.changeSummary.openInEditor" })
-            }
+            title={openInEditorLabel}
+            aria-label={openInEditorLabel}
           >
             <ExternalLinkIcon className="size-3.5" />
           </Button>
@@ -1772,7 +1744,14 @@ function PreviewPaneViewer({
           <PreviewPaneContent
             source={pptxSource ?? imageSource ?? pdfSource ?? mediaSource ?? source}
             filePreview={filePreview}
-            fileTooLarge={fileTooLarge}
+            onOpenInEditor={
+              canOpenInEditor
+                ? () => {
+                    void handleOpenInEditor();
+                  }
+                : undefined
+            }
+            openInEditorLabel={openInEditorLabel}
             loadingInitial={loadingInitial}
             loadingImagePreview={loadingImagePreview}
             imagePreview={imagePreview}

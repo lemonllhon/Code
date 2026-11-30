@@ -22,7 +22,7 @@ import {
 
 export { buildUnifiedDiff } from "@/lib/toolDiffPreview.js";
 
-export const FILE_VIEWER_MAX_TEXT_BYTES = 256 * 1024;
+export { FILE_VIEWER_MAX_TEXT_BYTES } from "./textPreviewPolicy.js";
 export interface FileCodeViewerSource extends CodeViewerWorkspaceScope {
   sessionFileLink?: boolean;
   absolutePathCandidate?: string;

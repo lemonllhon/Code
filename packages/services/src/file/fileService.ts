@@ -30,8 +30,9 @@ import {
 import { createServiceLogger } from "../logger/serviceLogger.js";
 import { getConversationWorkspaceDir, getPromptLibraryPath } from "../paths.js";
 import { createPromptFileOperations } from "./promptFiles.js";
+import { decodeTextFileSlice } from "./textSliceUtf8.js";
 const DEFAULT_TEXT_READ_BYTES = 128 * 1024;
-const MAX_TEXT_READ_BYTES = 256 * 1024;
+const MAX_TEXT_READ_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MEDIA_PREVIEW_BYTES = 4 * 1024 * 1024;
 const MAX_MEDIA_PREVIEW_BYTES = 8 * 1024 * 1024;
 const DEFAULT_BINARY_READ_BYTES = 256 * 1024;
@@ -90,24 +91,6 @@ function inferMediaTypeFromPath(path: string): string {
     getMediaPreviewFormat(path)?.mediaType ??
     "application/octet-stream"
   );
-}
-function isProbablyBinary(buffer: Buffer): boolean {
-  if (buffer.length === 0) {
-    return false;
-  }
-  let suspiciousBytes = 0;
-  for (const value of buffer) {
-    if (value === 0) {
-      return true;
-    }
-    const isCommonWhitespace = value === 9 || value === 10 || value === 12 || value === 13;
-    const isControlChar =
-      (value >= 1 && value <= 8) || (value >= 14 && value <= 31) || value === 127;
-    if (!isCommonWhitespace && isControlChar) {
-      suspiciousBytes += 1;
-    }
-  }
-  return suspiciousBytes / buffer.length > 0.3;
 }
 const SCRATCH_WORKSPACE_ROOT_NAME = "LCodeProject";
 function validateScratchWorkspaceName(name: string): string {
@@ -511,19 +494,12 @@ export function createFileService(options: CreateFileServiceOptions = {}): IFile
       try {
         const buffer = Buffer.allocUnsafe(readLength);
         const { bytesRead } = await handle.read(buffer, 0, readLength, offset);
-        const chunk = buffer.subarray(0, bytesRead);
-        const isBinary = isProbablyBinary(chunk);
-        // 性能说明：文本读取始终受 256KB 硬上限约束，调用方可据 truncated 决定是否展示，
-        // 避免大文件或远程文件一次性 readFile 把 utility process 和 renderer 一起拖慢。
-        return {
+        return decodeTextFileSlice({
           path: params.path,
-          content: isBinary ? "" : chunk.toString("utf-8"),
+          chunk: buffer.subarray(0, bytesRead),
           offset,
-          bytesRead,
           totalBytes: fileStat.size,
-          truncated: offset + bytesRead < fileStat.size,
-          isBinary,
-        };
+        });
       } finally {
         await handle.close();
       }
