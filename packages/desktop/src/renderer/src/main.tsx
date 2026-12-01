@@ -1,4 +1,5 @@
 import { applyTheme, isThemeValue } from "@lcode/ui/useTheme";
+import { THEME_STORAGE_KEY } from "@lcode/ui/theme-config";
 import { DatabaseStartupAdmission } from "./databaseStartupAdmission.js";
 import { notifyStartupShellReady, notifyStartupSurface } from "./startup/bridge.js";
 import { initializeDesktopLocalTtft } from "./localTtftBootstrap.js";
@@ -75,9 +76,9 @@ function registerE2EStoreBridgesIfEnabled() {
   });
 }
 
-// 首屏复用全局解析与 DOM 投影，兼容旧键，新增主题无需维护入口白名单。
+// 首屏复用全局解析与 DOM 投影。LCode 各入口从同一存储键读取偏好。
 {
-  const saved = localStorage.getItem("lcode-theme") || localStorage.getItem("zcode-theme");
+  const saved = localStorage.getItem(THEME_STORAGE_KEY);
   applyTheme(isThemeValue(saved) ? saved : "zai-dark");
 }
 

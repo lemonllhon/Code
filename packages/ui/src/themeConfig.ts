@@ -101,7 +101,7 @@ export function createThemeBootstrapScript(): string {
     const resolveAppliedThemeOption = ${resolveAppliedThemeOption.toString()};
     let saved = DEFAULT_THEME;
     try {
-      saved = localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)}) || localStorage.getItem("zcode-theme") || (/^\\/(?:cn\\/)?share(?:\\/|$)/.test(location.pathname) ? "zai-light" : DEFAULT_THEME);
+      saved = localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)}) || (/^\\/(?:cn\\/)?share(?:\\/|$)/.test(location.pathname) ? "zai-light" : DEFAULT_THEME);
     } catch { /* 本地存储不可用时保留产品默认主题。 */ }
     const option = resolveAppliedThemeOption(saved, !!window.matchMedia?.("(prefers-color-scheme: dark)").matches);
     const root = document.documentElement;

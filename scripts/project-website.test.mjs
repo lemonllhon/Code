@@ -298,6 +298,29 @@ test("官网与下载：真实页面、手机布局、目录降级和根入口�
       await context.close();
     }
   });
+  await t.test("根入口忽略同源 ZCode 配对记录", async () => {
+    const { context, worker } = await pairedContext(browser);
+    try {
+      const page = await context.newPage();
+      const foreignKey = "zcode:remote-pairing:device";
+      await page.goto(`${origin}/?view=site`);
+      await page.evaluate(
+        ({ foreignKey, grant }) => sessionStorage.setItem(foreignKey, JSON.stringify(grant)),
+        { foreignKey, grant },
+      );
+      await page.goto(origin);
+      await page.locator(".hero h1").waitFor();
+      assert.equal(worker.dataCalls, 0);
+      assert.equal(worker.pairCalls, 0);
+      assert.equal(await page.evaluate((key) => localStorage.getItem(key), storageKey), null);
+      assert.equal(
+        await page.evaluate((key) => sessionStorage.getItem(key), foreignKey),
+        JSON.stringify(grant),
+      );
+    } finally {
+      await context.close();
+    }
+  });
   assert.equal(
     state.requests.some((path) => path === "/site/assets/remote-entry.js"),
     true,

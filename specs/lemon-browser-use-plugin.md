@@ -11,7 +11,7 @@
   新键（包含 false）优先，User/Workspace 分别规范化后按现有优先级合并。
 - 缓存物理命名空间统一为 `plugins/cache/lcode-plugins-official`；历史身份与插件 data 的
   兼容键保留，不迁移浏览器 profile、cookie、登录状态或 tab，不开启 ZCode 订阅。
-  既有品牌迁移继续排除 ZCode 插件 inventory，发布物只从当前仓库重新 seed。
+  发布物只从当前仓库重新 seed，使用 LCode 自身的插件 inventory。
 - 保持 Browser Use 默认启用；显式关闭或卸载优先，不因版本降到 `0.1.0` 恢复开关。
 - 保留当前 IAB 与显式 CLI headless CDP 能力：发现 backend、打开/导航、DOM/locator、
   点击/输入、截图、录屏和页面验证。主会话、子代理及 workflow actor 继续复用同一链路。

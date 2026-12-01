@@ -75,7 +75,7 @@ Git 备份包含选定仓库的 `.git` 历史，未提交的工作文件请另�
 
 ## 与官方开源版的关系
 
-本项目独立维护，源自 zai-org/ZCode。上游安全修复由维护者逐项审阅、适配并验证后合入。[品牌迁移约定](specs/brand-migration-lcode.md)
+本项目独立维护，源自 zai-org/ZCode。上游安全修复由维护者逐项审阅、适配并验证后合入。[LCode 数据独立](specs/lcode-data-isolation.md) · [产品身份与外部契约](specs/brand-migration-lcode.md)
 
 ## 开发指南
 

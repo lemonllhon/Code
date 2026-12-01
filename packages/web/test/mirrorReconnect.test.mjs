@@ -6,8 +6,10 @@ import {
   DATA_SOCKET_RETRY_KEYS,
   MIRROR_RECONNECT_KEYS,
   MIRROR_RELOAD_BUDGET,
+  MIRROR_RELOAD_BUDGET_KEY,
   MIRROR_RELOAD_WINDOW_MS,
   planMirrorReconnectReload,
+  scheduleMirrorReconnectReload,
   shouldFallbackToPairingCapability,
 } from "../src/remote/mirrorReconnect.ts";
 
@@ -123,5 +125,30 @@ describe("mirrorReconnect policy", () => {
     const plan = planMirrorReconnectReload("garbage", 5_000_000);
     assert.equal(plan.reload, true);
     assert.deepEqual(plan.next, [5_000_000]);
+  });
+
+  it("自动刷新预算从 LCode 键开始计数，保留 ZCode 记录", (t) => {
+    const foreignKey = "zcode:remote-pairing:reconnect-reloads";
+    const exhaustedBudget = JSON.stringify(Array(MIRROR_RELOAD_BUDGET).fill(Date.now()));
+    const entries = new Map([[foreignKey, exhaustedBudget]]);
+    let reloads = 0;
+    globalThis.window = {
+      sessionStorage: {
+        getItem: (key) => entries.get(key) ?? null,
+        setItem: (key, value) => entries.set(key, value),
+      },
+      location: {
+        reload: () => reloads++,
+      },
+    };
+    t.after(() => delete globalThis.window);
+
+    scheduleMirrorReconnectReload("network");
+    assert.equal(reloads, 1);
+    assert.equal(JSON.parse(entries.get(MIRROR_RELOAD_BUDGET_KEY)).length, 1);
+    assert.equal(entries.get(foreignKey), exhaustedBudget);
+    entries.set(MIRROR_RELOAD_BUDGET_KEY, exhaustedBudget);
+    scheduleMirrorReconnectReload("network");
+    assert.equal(reloads, 1);
   });
 });

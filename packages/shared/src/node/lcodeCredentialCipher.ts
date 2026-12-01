@@ -1,5 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { CREDENTIAL_DECRYPT_ERROR_CODE, CREDENTIAL_DECRYPT_ERROR_PREFIX } from "../oauth.js";
+import {
+  CREDENTIAL_DECRYPT_ERROR_CODE,
+  CREDENTIAL_DECRYPT_ERROR_PREFIX,
+  CREDENTIAL_FORMAT_UNSUPPORTED_ERROR_CODE,
+} from "../oauth.js";
 
 export const LCODE_CREDENTIAL_PREFIX = "enc:lcode:v2:";
 const ALGORITHM = "aes-256-gcm";
@@ -29,7 +33,9 @@ export function createLCodeCipher(key: Buffer): LCodeCredentialCipher {
     decrypt(value) {
       if (!value.startsWith("enc:")) return value;
       if (!value.startsWith(LCODE_CREDENTIAL_PREFIX)) {
-        throw credentialDecryptError("凭据需要先完成 LCode 独立密钥迁移");
+        throw Object.assign(new Error("LCode 无法读取此凭据密文格式"), {
+          code: CREDENTIAL_FORMAT_UNSUPPORTED_ERROR_CODE,
+        });
       }
       return decryptCredentialPayload(value.slice(LCODE_CREDENTIAL_PREFIX.length), key);
     },

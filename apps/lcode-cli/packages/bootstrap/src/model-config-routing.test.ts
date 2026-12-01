@@ -13,7 +13,7 @@ import {
   ModelConfig,
   createRegistryModelConfig,
 } from "@lcode/provider";
-test("XQP-11 bootstrap shares the existing data directory and its legacy alias without IO", () => {
+test("XQP-11 bootstrap resolves routing quotas from LCode's data directory without IO", () => {
   const base = process.cwd();
   const expected = join(base, ".lcode", "v2", "routing-quotas-v1");
   assert.equal(
@@ -22,7 +22,7 @@ test("XQP-11 bootstrap shares the existing data directory and its legacy alias w
   );
   assert.equal(
     createRuntimeAiSdkModelExecutionConfig({ ZCODE_DATA_BASE_DIR: base }).routingQuotaDirectory,
-    expected,
+    createRuntimeAiSdkModelExecutionConfig({}).routingQuotaDirectory,
   );
 });
 

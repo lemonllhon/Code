@@ -1,4 +1,5 @@
 import { applyTheme } from "@lcode/ui/useTheme";
+import { THEME_STORAGE_KEY } from "@lcode/ui/theme-config";
 /* eslint-disable max-lines -- Web 入口集中编排启动、路由与 workspace shell wiring，与 Root.tsx 同样先保持入口收口，避免跨层状态拆散。 */
 import { useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -40,11 +41,10 @@ import { WEB_DEFAULT_THEME, resolveWebInitialTheme } from "./webThemeSeed.js";
 import { saveWebFile } from "./saveWebFile.js";
 
 function resolveWebThemePreference(defaultTheme: Theme = WEB_DEFAULT_THEME): Theme {
-  const saved = localStorage.getItem("lcode-theme") || localStorage.getItem("zcode-theme");
+  const saved = localStorage.getItem(THEME_STORAGE_KEY);
   return resolveWebInitialTheme({ storedTheme: saved, defaultTheme });
 }
 
-// 首屏与运行时共享唯一主题注册表；分享页未保存偏好时使用浅色。
 applyTheme(
   resolveWebThemePreference(
     isConversationSharePath(window.location.pathname) ? "zai-light" : undefined,

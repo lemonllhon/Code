@@ -117,7 +117,6 @@ import {
 import { spawnCronScheduler, type CronSchedulerHandle } from "./desktopCronScheduler.js";
 import { createCronSchedulerResidency } from "./cronSchedulerResidency.js";
 import { queryCronSchedulerDemand } from "./cronSchedulerDemandQuery.js";
-import { migrateDesktopIdentityDataSync } from "./desktopDataBaseDirBootstrap.js";
 import {
   createDeepLinkSingleInstanceData,
   extractDeepLinkUrlFromArgs,
@@ -280,8 +279,6 @@ if (!shouldUseElectronDefaultUserDataPath) {
       "Desktop runtime data paths are required when Electron default userData is disabled",
     );
   }
-  // 品牌迁移：userData 与 Chromium 分区先于 Electron 使用它们完成迁移（幂等）。
-  migrateDesktopIdentityDataSync();
   app.setPath("userData", runtimeUserDataPath);
   app.setPath("sessionData", runtimeSessionDataPath);
 }

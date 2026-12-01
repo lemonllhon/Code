@@ -1,15 +1,10 @@
-// stdio 握手往返端到端测试（品牌迁移后 wire 值 lcode-hello/lcode-hello-ack 的真实进程验证）
-// 同时覆盖：services 迁移接线（entry-stdio 首行）、LCODE_DATA_BASE_DIR 旧名 ZCODE_DATA_BASE_DIR 回退。
+// stdio 握手往返端到端测试：真实进程的协议帧与独立数据目录。
 //
-// 边界说明：直接运行 tsc 产物时，初始化会在 "未嵌入 LCode Built-in Provider Config" 处 fatal——
-// built-in provider config 是打包期 define 注入的（build-remote/打包流程），与品牌迁移无关的既有设计。
-// 因此本测试验证到「握手完成 + ack 被 schema 校验接受（client connected 日志）」为止。
+// 内置供应商配置由打包注入，本测试验证到 ack 被服务端接受为止。
 //
-// 运行：npx tsx --test scripts/lcode-stdio-handshake.test.mjs
-// 前置：pnpm build（需要 packages/server/dist/entry-stdio.js）
+// 运行：node --test scripts/lcode-stdio-handshake.test.mjs
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { spawn } from "node:child_process";
@@ -17,18 +12,15 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const entry = join(repoRoot, "packages/server/dist/entry-stdio.js");
+const entry = join(repoRoot, "packages/server/src/entry-stdio.ts");
 
 function runHandshake({ dataBaseDirEnv }) {
   return new Promise((resolveTest, rejectTest) => {
-    // server 产物经 workspace exports 直接引用 TS 源，需要 tsx loader 解析 .js→.ts
     const child = spawn(process.execPath, ["--import", "tsx", entry], {
       cwd: repoRoot,
       env: {
         ...process.env,
-        // 故意只用旧名环境变量：验证 services getDataBaseDir 的旧名回退仍在生效。
-        ZCODE_DATA_BASE_DIR: dataBaseDirEnv,
-        LCODE_DATA_BASE_DIR: "",
+        LCODE_DATA_BASE_DIR: dataBaseDirEnv,
         LCODE_TELEMETRY: "false",
       },
       stdio: ["pipe", "pipe", "pipe"],
@@ -85,7 +77,7 @@ function runHandshake({ dataBaseDirEnv }) {
       }
       // Phase 2: 回 hello-ack（客户端角色）
       child.stdin.write(
-        `${JSON.stringify({ type: "lcode-hello-ack", version: "smoke-test", clientId: "lcode-brand-check" })}\n`,
+        `${JSON.stringify({ type: "lcode-hello-ack", version: "smoke-test", clientId: "lcode-handshake-check" })}\n`,
       );
     });
     child.stderr.on("data", (chunk) => {
@@ -106,11 +98,13 @@ function runHandshake({ dataBaseDirEnv }) {
 }
 
 test("stdio 握手往返：server 发合法 lcode-hello，ack 被 schema 校验接受", async () => {
-  assert.ok(existsSync(entry), `缺少 server 产物 ${entry}，先 pnpm build`);
   const dataRoot = await mkdtemp(join(tmpdir(), "lcode-handshake-"));
   try {
+    const legacyDir = join(dataRoot, ".zcode", "v2");
+    const legacySettings = JSON.stringify({ theme: "legacy-fixture" });
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(join(legacyDir, "setting.json"), legacySettings);
     const { stderr, helloFrame } = await runHandshake({ dataBaseDirEnv: dataRoot });
-    // hello 帧必须是改名后的 wire 值与结构
     assert.ok(helloFrame, `未收到 hello；stderr=${stderr.slice(-1200)}`);
     assert.equal(helloFrame.type, "lcode-hello");
     assert.equal(typeof helloFrame.version, "string");
@@ -118,16 +112,17 @@ test("stdio 握手往返：server 发合法 lcode-hello，ack 被 schema 校验�
     assert.equal(helloFrame.platform, process.platform);
     assert.equal(helloFrame.arch, process.arch);
     assert.equal(typeof helloFrame.pid, "number");
-    // ack 被 zod schema 接受（改名后的 lcode-hello-ack literal 校验通过）
     assert.match(
       stderr,
-      /client connected: lcode-brand-check/,
+      /client connected: lcode-handshake-check/,
       `ack 未被接受；stderr=${stderr.slice(-1200)}`,
     );
     assert.doesNotMatch(stderr, /Invalid hello-ack|Failed to parse hello-ack/);
     assert.ok(stderr.includes("lcode-server:stdio"), "log 前缀缺失");
-    // 旧名回退生效：进程按 ZCODE_DATA_BASE_DIR 指向的目录初始化（启动阶段无 fatal 路径错误）
-    assert.doesNotMatch(stderr, /ENOENT.*lcode|EPERM/);
+    assert.equal(await readFile(join(legacyDir, "setting.json"), "utf8"), legacySettings);
+    await assert.rejects(readFile(join(dataRoot, ".lcode", "v2", "setting.json")), {
+      code: "ENOENT",
+    });
   } finally {
     await rm(dataRoot, { recursive: true, force: true });
   }

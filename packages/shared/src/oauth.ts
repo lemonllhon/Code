@@ -16,6 +16,12 @@ export const CREDENTIAL_DECRYPT_ERROR_PREFIX = "凭据解密失败：" as const;
 
 /** 凭据解密失败稳定错误码 */
 export const CREDENTIAL_DECRYPT_ERROR_CODE = "LCODE_CREDENTIAL_DECRYPT_FAILED" as const;
+export const CREDENTIAL_FORMAT_UNSUPPORTED_ERROR_CODE =
+  "LCODE_CREDENTIAL_FORMAT_UNSUPPORTED" as const;
+
+export function isCredentialFormatUnsupportedError(error: unknown): boolean {
+  return readCredentialErrorCode(error) === CREDENTIAL_FORMAT_UNSUPPORTED_ERROR_CODE;
+}
 
 /** 判断错误是否来自本地凭据解密失败 */
 export function isCredentialDecryptError(error: unknown): boolean {

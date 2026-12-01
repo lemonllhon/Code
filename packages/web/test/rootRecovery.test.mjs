@@ -54,7 +54,7 @@ test("无凭据、损坏权威记录和不可读存储保持官网，不复活�
   const state = browser("/", null);
   assert.equal(getRootRecoveryTarget(window.location), null);
   state.local.set(key, "broken");
-  state.session.set("zcode:remote-pairing:device", JSON.stringify(grant));
+  state.session.set("lcode:remote-pairing:device", JSON.stringify(grant));
   assert.equal(getRootRecoveryTarget(window.location), null);
   Object.defineProperty(window, "localStorage", {
     get() {
@@ -67,6 +67,14 @@ test("无凭据、损坏权威记录和不可读存储保持官网，不复活�
     },
   });
   assert.equal(getRootRecoveryTarget(window.location), null);
+});
+test("只有 ZCode 配对记录时保持官网，且不创建 LCode 授权", () => {
+  const state = browser("/", null);
+  const foreignKey = "zcode:remote-pairing:device";
+  state.session.set(foreignKey, JSON.stringify(grant));
+  assert.equal(getRootRecoveryTarget(window.location), null);
+  assert.equal(state.local.has(key), false);
+  assert.equal(state.session.get(foreignKey), JSON.stringify(grant));
 });
 test("显式官网、下载、说明、分享和回调均不读取配对存储", () => {
   for (const path of ["/?view=site", "/download", "/remote", "/share/123", "/oauth/callback"]) {

@@ -395,11 +395,8 @@ function resolveHelperInstallPlan(options, env) {
   const root = resolve(
     options.installRoot ??
       options.plan?.installRoot ??
-      // 修复：LCODE_HOME/ZCODE_HOME 未设置时落到 ~/.lcode/computer-use，与 desktopRuntimeEnv/日志路径一致。
-      join(
-        env.LCODE_HOME?.trim() || env.ZCODE_HOME?.trim() || join(homedir(), ".lcode"),
-        "computer-use",
-      ),
+      // 未设置 LCODE_HOME 时使用 ~/.lcode/computer-use，与 Desktop 的路径一致。
+      join(env.LCODE_HOME?.trim() || join(homedir(), ".lcode"), "computer-use"),
   );
   const appName = variant === "dev" ? DEV_HELPER_APP_NAME : HELPER_APP_NAME;
   const variantRoot = variant === "stable" ? root : join(root, variant);
@@ -1473,8 +1470,7 @@ export function isOfficialCuaPluginEnabledForWorkspace(options = {}) {
   const configs = [];
   if (isRecord(options.userConfig)) configs.push(options.userConfig);
   else {
-    // 旧名兼容：LCODE_HOME 未设时回退旧 ZCODE_HOME。
-    const home = env.LCODE_HOME?.trim() || env.ZCODE_HOME?.trim() || join(homedir(), ".lcode");
+    const home = env.LCODE_HOME?.trim() || join(homedir(), ".lcode");
     const userConfig = parseJsonFile(options.userConfigPath ?? join(home, "cli", "config.json"));
     if (userConfig) configs.push(userConfig);
   }

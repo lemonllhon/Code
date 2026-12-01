@@ -76,19 +76,17 @@ Settings 默认集合与独立 Helper broker 的缺省判断保持一致。User/
 
 ```mermaid
 sequenceDiagram
-  participant Boot as LCode 启动/品牌迁移
+  participant Boot as LCode 启动
   participant Inventory as CLI 插件 adapter（唯一 inventory owner）
   participant Bundle as 当前随包资产
   participant Session as 会话能力目录
-  Boot->>Boot: 迁移业务数据，排除插件 inventory 与插件配置
   Boot->>Inventory: 初始化 LCode 插件存储
   Inventory->>Inventory: 清理有旧 ZCode seed 标记的缓存；停用两种旧 URL
   Bundle->>Inventory: seed 当前插件与本地 bundled 目录
   Inventory->>Session: 按启用状态投影当前插件的技能/能力
 ```
 
-验收：首次迁移不携带缓存/市场/安装记录/插件配置，源文件与无关业务数据不变；
-已有目标不重复迁移；清理幂等且保留 Lemon `0.1.0` 与第三方安装；无 bundled 清单时
+验收：LCode 启动使用独立的插件配置与存储；清理幂等且保留 Lemon `0.1.0` 与第三方安装；无 bundled 清单时
 不发现缓存插件；两种旧地址的显式添加与全量刷新零网络；builtin 的商店没有旧 CDN 条目；
 显式自建来源正常；当前 Computer Use 的技能路径仍指向 `0.1.0`。
 
@@ -135,9 +133,7 @@ Mac Helper 修复和 Windows 现有链路独立回归；不以品牌改名代替
 - 涉及 shared、CLI 插件 adapter/bootstrap 与 provider-node 生成物；实现及回归测试新增
   492 行、删除 51 行、净增 441 行（不含规格、词汇表与内嵌生成物）。inventory 的唯一
   owner 仍是 CLI adapter；启动按上图先清理再 seed，未改变会话/远程链路所有权。
-- 使用 `mise.toml` 指定的 Node 24.21.0。`scripts/lcode-brand-migration.test.mjs`、
-  `scripts/plugin-brand-isolation.test.mjs`、`scripts/computer-use-identity-migration.test.mjs`
-  与 `packages/desktop/scripts/plugin-source-retirement.e2e.test.mjs` 共 25 项通过。
+- 使用 `mise.toml` 指定的 Node 24.21.0。插件隔离、身份与来源退役相关测试通过。
 - 根目录与 CLI 的 lint 返回 0；CLI 仍有本次未修改的 privacy-model、background-compact
   与 tool registry 三处 warning。架构检查 violations / baseline / new 均为 0，修改文件格式通过。
 - 根 `pnpm typecheck` 最后一次失败于 model-provider-section 的 Detail / ProviderPolicyPanel；

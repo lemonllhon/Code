@@ -68,16 +68,32 @@ describe("pairingCredentialStore", () => {
     assert.deepEqual(loadStoredPairingCredential(), CREDENTIAL);
   });
 
-  it("迁移旧 lcode/zcode 会话凭据，迁移后旧键不再是第二写入路径", () => {
-    for (const key of ["lcode:remote-pairing:device", "zcode:remote-pairing:device"]) {
-      const persistent = new Map();
-      const backing = installSessionStorage({ persistent });
-      backing.set(key, JSON.stringify(CREDENTIAL));
-      assert.deepEqual(loadStoredPairingCredential(), CREDENTIAL);
-      assert.equal(backing.size, 0);
-      installSessionStorage({ persistent });
-      assert.deepEqual(loadStoredPairingCredential(), CREDENTIAL);
-    }
+  it("迁移旧 LCode 会话凭据，迁移后旧键不再是第二写入路径", () => {
+    const persistent = new Map();
+    const backing = installSessionStorage({ persistent });
+    backing.set("lcode:remote-pairing:device", JSON.stringify(CREDENTIAL));
+    assert.deepEqual(loadStoredPairingCredential(), CREDENTIAL);
+    assert.equal(backing.size, 0);
+    installSessionStorage({ persistent });
+    assert.deepEqual(loadStoredPairingCredential(), CREDENTIAL);
+  });
+
+  it("读取、保存和清理配对凭据均不接触 ZCode 记录", () => {
+    const key = "zcode:remote-pairing:device";
+    const foreign = JSON.stringify(CREDENTIAL);
+    const persistent = new Map([[key, foreign]]);
+    const backing = installSessionStorage({ persistent });
+    backing.set(key, foreign);
+    assert.equal(loadStoredPairingCredential(), null);
+    assert.deepEqual([...persistent], [[key, foreign]]);
+    assert.deepEqual([...backing], [[key, foreign]]);
+    saveStoredPairingCredential(CREDENTIAL);
+    assert.deepEqual(loadStoredPairingCredential(), CREDENTIAL);
+    clearStoredPairingCredential(CREDENTIAL.roomId, CREDENTIAL.deviceCredential);
+    clearStoredPairingCredential();
+    assert.equal(loadStoredPairingCredential(), null);
+    assert.deepEqual([...persistent], [[key, foreign]]);
+    assert.deepEqual([...backing], [[key, foreign]]);
   });
 
   it("持久存储不可用时保持当前标签页会话能力", () => {
@@ -109,7 +125,7 @@ describe("pairingCredentialStore", () => {
   it("清理撤销凭据时同时移除旧键，不能从旧记录复活", () => {
     const persistent = new Map();
     const backing = installSessionStorage({ persistent });
-    backing.set("zcode:remote-pairing:device", JSON.stringify(CREDENTIAL));
+    backing.set("lcode:remote-pairing:device", JSON.stringify(CREDENTIAL));
     assert.deepEqual(loadStoredPairingCredential(), CREDENTIAL);
     clearStoredPairingCredential(CREDENTIAL.roomId, CREDENTIAL.deviceCredential);
     assert.equal(loadStoredPairingCredential(), null);
@@ -132,7 +148,7 @@ describe("pairingCredentialStore", () => {
   it("损坏的持久凭据不能回退复活旧会话凭据", () => {
     const persistent = new Map([["lcode:remote-pairing:device:v1", "{invalid"]]);
     const backing = installSessionStorage({ persistent });
-    backing.set("zcode:remote-pairing:device", JSON.stringify(CREDENTIAL));
+    backing.set("lcode:remote-pairing:device", JSON.stringify(CREDENTIAL));
     assert.equal(loadStoredPairingCredential(), null);
   });
 
@@ -142,13 +158,13 @@ describe("pairingCredentialStore", () => {
 
     installSessionStorage();
     globalThis.window.sessionStorage.setItem(
-      "zcode:remote-pairing:device",
+      "lcode:remote-pairing:device",
       JSON.stringify({ roomId: "r" }),
     );
     assert.equal(loadStoredPairingCredential(), null);
 
     installSessionStorage();
-    globalThis.window.sessionStorage.setItem("zcode:remote-pairing:device", "{not json");
+    globalThis.window.sessionStorage.setItem("lcode:remote-pairing:device", "{not json");
     assert.equal(loadStoredPairingCredential(), null);
   });
 

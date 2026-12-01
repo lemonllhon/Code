@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { homedir, platform, userInfo } from "node:os";
 import {
-  credentialDecryptError,
   decryptCredentialPayload,
   LCODE_CREDENTIAL_PREFIX,
   type LCodeCredentialCipher,
@@ -20,15 +19,12 @@ function legacyKeys(env: NodeJS.ProcessEnv): Buffer[] {
     env.LCODE_CREDENTIAL_SECRET,
     env.LCODE_CREDENTIAL_SECRET?.trim(),
     `lcode-credential-fallback:${platform()}:${homedir()}:${username}`,
-    env.ZCODE_CREDENTIAL_SECRET,
-    env.ZCODE_CREDENTIAL_SECRET?.trim(),
-    `zcode-credential-fallback:${platform()}:${homedir()}:${username}`,
   ]
     .filter((secret): secret is string => Boolean(secret))
     .map((secret) => createHash("sha256").update(secret).digest());
 }
 
-/** 只转换传入的 LCode 副本，不读取或修改 ZCode 数据根。 */
+/** 在原文件内升级可验证的历史 LCode 凭据。 */
 export function migrateLegacyCredentialRecord(
   record: Record<string, unknown>,
   cipher: LCodeCredentialCipher,
@@ -43,26 +39,24 @@ export function migrateLegacyCredentialRecord(
       cipher.decrypt(value);
       continue;
     }
+    if (name === "zcodejwttoken") continue;
     let plaintext = value;
     if (value.startsWith(LEGACY_PREFIX)) {
       keys ??= legacyKeys(env);
-      plaintext = decryptLegacy(value, keys);
+      const legacyPlaintext = tryDecryptLegacy(value, keys);
+      if (legacyPlaintext === null) continue;
+      plaintext = legacyPlaintext;
     } else if (value.startsWith("enc:")) {
-      throw credentialDecryptError("未知凭据密文版本");
+      // 旧目录副本可能留下外来密文。保留其原值，避免阻断有效条目的读取和升级。
+      continue;
     }
-    // 修复：复制旧密文却只更改品牌派生前缀会使首次 Provisioning 解密失败；
-    // 旧 key 仅在这里读取，所有新密文都由独立的 LCode key 生成。
     next[name] = cipher.encrypt(plaintext);
-    changed = true;
-  }
-  if (typeof next.zcodejwttoken === "string" && !Object.hasOwn(next, "lcodejwttoken")) {
-    next.lcodejwttoken = next.zcodejwttoken;
     changed = true;
   }
   return { record: next, changed };
 }
 
-function decryptLegacy(value: string, keys: readonly Buffer[]): string {
+function tryDecryptLegacy(value: string, keys: readonly Buffer[]): string | null {
   for (const key of keys) {
     try {
       return decryptCredentialPayload(value.slice(LEGACY_PREFIX.length), key);
@@ -70,5 +64,5 @@ function decryptLegacy(value: string, keys: readonly Buffer[]): string {
       /* 认证失败时仅尝试下一个明确的历史 key，不把坏密文当作明文。 */
     }
   }
-  throw credentialDecryptError("旧凭据无法迁移，缺少匹配的旧密钥或密文已损坏");
+  return null;
 }

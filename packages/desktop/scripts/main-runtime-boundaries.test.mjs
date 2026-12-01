@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import test from "node:test";
 import { EventEmitter } from "node:events";
@@ -126,19 +126,36 @@ test("PDF IPC copies only visible bytes into an independent ArrayBuffer", async 
   assert.deepEqual([...new Uint8Array(result.data)], [1, 2, 3, 4]);
 });
 
-test("isolated default-userData startup never copies identity data", async (t) => {
-  const { migrateDesktopIdentityDataSync } = await loadSource(
-    t,
-    "src/main/desktopDataBaseDirBootstrap.ts",
-    {
-      "./desktopRuntimeEnv.js":
-        "export const runtimeApplicationName='LCode Dev', runtimeUserDataPath=undefined;",
-      "@lcode/services/desktop-main": "export const setDataBaseDir=()=>{};",
-      "@lcode/shared/node":
-        "export const migrateDirCopyStyleSync=()=>{throw Error('unexpected data migration')};",
-    },
-  );
-  assert.doesNotThrow(() => migrateDesktopIdentityDataSync());
+test("Desktop early startup honors only the LCode profile's existing custom data root", async (t) => {
+  const home = await mkdtemp(join(desktopRoot, "node_modules/.cache/data-root-test-"));
+  t.after(() => cleanupFixtureDirectory(home));
+  const legacyDir = join(home, ".zcode", "v2");
+  const legacySettings = JSON.stringify({ dataBaseDir: join(home, "zcode-profile") });
+  await mkdir(legacyDir, { recursive: true });
+  await writeFile(join(legacyDir, "setting.json"), legacySettings);
+  const adapters = {
+    "node:os": `export const homedir=()=>${JSON.stringify(home)};`,
+    "./desktopRuntimeEnv.js":
+      "export const runtimeApplicationName='LCode Dev', runtimeUserDataPath=undefined;",
+    "@lcode/services/desktop-main":
+      "import {roots} from 'electron'; export const setDataBaseDir=(path)=>roots.push(path);",
+    "@lcode/shared/node": `
+      export const migrateHomeBrandDataRootSync=()=>{throw Error('unexpected data migration')};
+      export const migrateDirCopyStyleSync=()=>{throw Error('unexpected data migration')};`,
+    electron:
+      "export const roots=[], app={getPath:()=>{throw Error('unexpected application path lookup')}};",
+  };
+  const earlyBootstrap = "src/main/desktopEarlyDataBaseDirBootstrap.ts";
+  const zcodeOnly = await loadSource(t, earlyBootstrap, adapters);
+  assert.deepEqual(zcodeOnly.testElectron.roots, []);
+  assert.equal(await readFile(join(legacyDir, "setting.json"), "utf8"), legacySettings);
+
+  const lcodeDir = join(home, ".lcode", "v2");
+  const customRoot = join(home, "lcode-profile");
+  await mkdir(lcodeDir, { recursive: true });
+  await writeFile(join(lcodeDir, "setting.json"), JSON.stringify({ dataBaseDir: customRoot }));
+  const withLCode = await loadSource(t, earlyBootstrap, adapters);
+  assert.deepEqual(withLCode.testElectron.roots, [customRoot]);
 });
 
 test("save-file IPC retains the validated payload across the save dialog", async (t) => {
@@ -159,7 +176,6 @@ test("save-file IPC retains the validated payload across the save dialog", async
   const handler = [...testElectron.handlers.values()][0];
   const result = await handler({ sender: {} }, payload);
   assert.equal(result.success, true);
-  const { readFile } = await import("node:fs/promises");
   assert.deepEqual([...(await readFile(target))], [2, 4, 6]);
 });
 

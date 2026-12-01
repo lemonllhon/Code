@@ -20,7 +20,7 @@ test("CLI default memory, session database and config share the desktop data bas
   assert.equal(config.sources.user.path, getDefaultConfigPath(env));
 });
 
-test("explicit storage/database and config paths keep precedence and legacy base is supported", () => {
+test("explicit storage/database and config paths keep precedence and the ZCode base is ignored", () => {
   const env = {
     ZCODE_DATA_BASE_DIR: "legacy-profile",
     LCODE_DATA_BASE_DIR: "current-profile",
@@ -39,8 +39,9 @@ test("explicit storage/database and config paths keep precedence and legacy base
   assert.ok(config.sources.user.path.endsWith("explicit-config.json"));
   assert.equal(
     getDefaultConfigPath({ ZCODE_DATA_BASE_DIR: "legacy-profile" }),
-    join(process.cwd(), "legacy-profile", ".lcode", "cli", "config.json"),
+    getDefaultConfigPath({}),
   );
+  assert.equal(parseEnvConfig({ ZCODE_DATA_BASE_DIR: "legacy-profile" }).storage, undefined);
   assert.equal(parseEnvConfig({}).storage, undefined);
   assert.equal(parseEnvConfig({ LCODE_DATA_BASE_DIR: "   " }).storage, undefined);
 });

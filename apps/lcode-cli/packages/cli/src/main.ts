@@ -1,10 +1,5 @@
-import { homedir } from "node:os";
 import { LCODE_GIT_CREDENTIAL_HELPER_COMMAND } from "@lcode/shared";
-import {
-  migrateHomeBrandDataRootSync,
-  migrateWorkspaceBrandDirsSync,
-  installRuntimeMemoryTelemetry,
-} from "@lcode/shared/node";
+import { installRuntimeMemoryTelemetry } from "@lcode/shared/node";
 import { interceptTuiStderr, isTuiInvocation } from "./tui-stderr.js";
 import { interceptKnownRuntimeWarnings } from "./runtime-warnings.js";
 import { installStderrConsoleBoundary } from "./protocol-console.js";
@@ -32,10 +27,6 @@ async function main(): Promise<void> {
     }
     return;
   }
-  // 品牌迁移（复制式、幂等）先于任何配置/会话库访问：~/.zcode → ~/.lcode，
-  // 工作区 .zcode/.zcode-plugin → .lcode/.lcode-plugin（specs/brand-migration-lcode.md）。
-  migrateHomeBrandDataRootSync(homedir());
-  migrateWorkspaceBrandDirsSync(process.cwd());
   // 存储模式也可运行在 Host Worker 中，不能修改整个 Host 的进程名称。
   if (!argv.includes("--prepare-storage")) setCliProcessTitle();
   // 真实 lcode CLI 进程里仍可能有少量路径直接读取 process.env。

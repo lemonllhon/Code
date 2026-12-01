@@ -10,7 +10,15 @@ import test from "node:test";
 import { prepareLCodeCredentialStore } from "../packages/shared/src/node/lcodeCredentialStore.ts";
 import { createCredentialService } from "../packages/services/src/credential/credentialService.ts";
 import { setDataBaseDir } from "../packages/services/src/paths.ts";
+import { ProviderAccounts } from "../packages/services/src/model-provider/providerAccounts.ts";
+import { createProviderAccountsSource } from "../packages/services/src/model-provider/providerAccountsSource.ts";
+import { createProviderConfigRuntime } from "../packages/services/src/model-provider/providerConfigRuntime.ts";
+import {
+  createProviderRuntimeFromConfigRuntime,
+  EmptyAccountProviderConfigSource,
+} from "../packages/services/src/model-provider/providerRuntime.ts";
 import { createProviderProvisioningSource } from "../packages/services/src/model-provider/providerProvisioningSource.ts";
+import { OAuthCredentialRepo } from "../packages/services/src/oauth/repo/oauthCredentialRepo.ts";
 import {
   decodeProviderConfigFile,
   encodeProviderConfigFile,
@@ -36,7 +44,7 @@ async function fixture(t) {
 }
 
 function legacy(value) {
-  const secret = `zcode-credential-fallback:${platform()}:${homedir()}:${userInfo().username}`;
+  const secret = `lcode-credential-fallback:${platform()}:${homedir()}:${userInfo().username}`;
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", createHash("sha256").update(secret).digest(), iv);
   const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
@@ -78,14 +86,38 @@ test("Desktop services 与 CLI 共用 LCode key，条件写入和并发更新不
   assert.ok(Object.values(record).every((value) => value.startsWith("enc:lcode:v2:")));
 });
 
-test("Provider 首次同步迁移旧副本并导出 allowlist，远端使用不同 key", async (t) => {
+test("供应商设置和远端同步可使用有效 LCode 凭据，保留无关的外来密文", async (t) => {
   const { root, file } = await fixture(t);
+  const foreign = "enc:v2:os:fixture";
   await writeFile(
     file,
     JSON.stringify({
-      zcodejwttoken: legacy("fixture-jwt"),
+      lcodejwttoken: legacy("fixture-jwt"),
       "account-provider:fixture:api-key": legacy("fixture-api-key"),
-      "unrelated-broken-entry": { ignored: true },
+      "unrelated-foreign-entry": foreign,
+      "model-provider-oauth-accounts-v1": legacy(
+        JSON.stringify({
+          version: 1,
+          accounts: [
+            {
+              connectionId: "00000000-0000-4000-8000-000000000001",
+              channelId: "fixture",
+              displayName: "Fixture OAuth",
+              generation: 1,
+              grant: { type: "oauth", access: "fixture-only" },
+              enabled: true,
+              models: [
+                {
+                  id: "fixture-model",
+                  name: "Fixture model",
+                  protocol: "openai-chat-completions",
+                  baseURL: "https://fixture.invalid/v1",
+                },
+              ],
+            },
+          ],
+        }),
+      ),
     }),
   );
   const personalFile = join(dirname(file), "provider_config.json");
@@ -97,6 +129,31 @@ test("Provider 首次同步迁移旧副本并导出 allowlist，远端使用不�
     },
   };
   await writeFile(personalFile, JSON.stringify(input));
+  const configRuntime = createProviderConfigRuntime({
+    lcodeBuiltinFilePath: resolve("config/provider/lcode-builtin.json"),
+    personalFilePath: personalFile,
+    personalPollingIntervalMs: false,
+    watch: false,
+  });
+  const accounts = new ProviderAccounts({
+    credentials: createCredentialService(),
+    lockPath: join(dirname(file), "oauth-provider-accounts"),
+    channels: [{ id: "fixture", name: "Fixture OAuth" }],
+  });
+  const runtime = createProviderRuntimeFromConfigRuntime({
+    configRuntime,
+    accountSource: createProviderAccountsSource(
+      new EmptyAccountProviderConfigSource(configRuntime.configService),
+      accounts,
+    ),
+    disposeAccountSource: () => accounts.dispose(),
+  });
+  try {
+    const view = await runtime.providerSettings.getView();
+    assert.ok(view.providers.some((provider) => provider.providerId === "oauth:fixture"));
+  } finally {
+    await runtime.disposeAndWait();
+  }
   const personal = decodeProviderConfigFile(input);
   const revision = createHash("sha256")
     .update(JSON.stringify(encodeProviderConfigFile(personal)))
@@ -115,6 +172,19 @@ test("Provider 首次同步迁移旧副本并导出 allowlist，远端使用不�
   );
   const localKey = JSON.parse(await readFile(join(dirname(file), "credentials.key"), "utf8"));
   assert.ok(!JSON.stringify(envelope).includes(localKey.key));
+  const localRecord = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(localRecord["unrelated-foreign-entry"], foreign);
+  const unreadableRecord = JSON.stringify({ ...localRecord, "oauth:active_provider": foreign });
+  await writeFile(file, unreadableRecord);
+  const credentials = createCredentialService();
+  await assert.rejects(credentials.load("oauth:active_provider"), {
+    code: "LCODE_CREDENTIAL_FORMAT_UNSUPPORTED",
+  });
+  assert.equal(await new OAuthCredentialRepo(credentials).loadActiveProvider(), null);
+  assert.equal(await readFile(file, "utf8"), unreadableRecord);
+  await assert.rejects(source.read("fixture-unreadable-allowlist"), {
+    failure: { stage: "local-credentials", code: "credential-decrypt" },
+  });
   const remoteRoot = join(root, "remote-host");
   setDataBaseDir(remoteRoot);
   const remote = createCredentialService();
@@ -125,7 +195,6 @@ test("Provider 首次同步迁移旧副本并导出 allowlist，远端使用不�
     await readFile(join(dirname(remoteFile), "credentials.key"), "utf8"),
   );
   assert.notEqual(remoteKey.key, localKey.key);
-  const localRecord = JSON.parse(await readFile(file, "utf8"));
   assert.throws(() => remoteCipher.decrypt(localRecord.lcodejwttoken));
   assert.equal(await remote.load("lcodejwttoken"), "fixture-jwt");
 });

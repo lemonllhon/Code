@@ -6,7 +6,12 @@ import type {
   OAuthTokenSet,
   OAuthUserProfile,
 } from "@lcode/shared";
-import { BIGMODEL_PROVIDER_ID, isCredentialDecryptError, ZAI_PROVIDER_ID } from "@lcode/shared";
+import {
+  BIGMODEL_PROVIDER_ID,
+  isCredentialDecryptError,
+  isCredentialFormatUnsupportedError,
+  ZAI_PROVIDER_ID,
+} from "@lcode/shared";
 import type { ICredentialService } from "../../credential/credential.js";
 import { createServiceLogger } from "../../logger/serviceLogger.js";
 
@@ -157,16 +162,9 @@ export class OAuthCredentialRepo {
   }
 
   async loadActiveProvider(): Promise<OAuthProviderId | null> {
-    try {
-      return await this.credentialService.load(ACTIVE_PROVIDER_KEY);
-    } catch (error) {
-      if (!isCredentialDecryptError(error)) {
-        throw error;
-      }
-
-      await this.clearCorruptOAuthSession();
-      return null;
-    }
+    return this.loadCredential(ACTIVE_PROVIDER_KEY).catch((error) =>
+      this.clearCorruptOAuthSession(error),
+    );
   }
 
   async saveActiveProvider(provider: OAuthProviderId | null): Promise<void> {
@@ -241,7 +239,7 @@ export class OAuthCredentialRepo {
   async loadLoginAttribution(): Promise<OAuthLoginAttribution | null> {
     let raw: string | null;
     try {
-      raw = await this.credentialService.load(LOGIN_ATTRIBUTION_KEY);
+      raw = await this.loadCredential(LOGIN_ATTRIBUTION_KEY);
     } catch (error) {
       if (!isCredentialDecryptError(error)) {
         throw error;
@@ -291,16 +289,16 @@ export class OAuthCredentialRepo {
 
   async loadTokenSet(provider: OAuthProviderId): Promise<OAuthTokenSet | null> {
     try {
-      const accessToken = await this.credentialService.load(accessTokenKey(provider));
+      const accessToken = await this.loadCredential(accessTokenKey(provider));
       if (!accessToken) {
         return null;
       }
 
-      const refreshToken = await this.credentialService.load(refreshTokenKey(provider));
+      const refreshToken = await this.loadCredential(refreshTokenKey(provider));
 
       const lcodeJwtToken =
         provider === ZAI_PROVIDER_ID || provider === BIGMODEL_PROVIDER_ID
-          ? await this.credentialService.load(LCODE_JWT_TOKEN_KEY)
+          ? await this.loadCredential(LCODE_JWT_TOKEN_KEY)
           : null;
 
       return {
@@ -309,12 +307,7 @@ export class OAuthCredentialRepo {
         ...(lcodeJwtToken ? { lcodeJwtToken } : {}),
       };
     } catch (error) {
-      if (!isCredentialDecryptError(error)) {
-        throw error;
-      }
-
-      await this.clearCorruptOAuthSession();
-      return null;
+      return this.clearCorruptOAuthSession(error);
     }
   }
 
@@ -349,14 +342,9 @@ export class OAuthCredentialRepo {
   ): Promise<OAuthUserProfile | null> {
     let raw: string | null;
     try {
-      raw = await this.credentialService.load(key);
+      raw = await this.loadCredential(key);
     } catch (error) {
-      if (!isCredentialDecryptError(error)) {
-        throw error;
-      }
-
-      await this.clearCorruptOAuthSession();
-      return null;
+      return this.clearCorruptOAuthSession(error);
     }
 
     if (!raw) {
@@ -429,7 +417,18 @@ export class OAuthCredentialRepo {
     await this.saveActiveProvider(null);
   }
 
-  private async clearCorruptOAuthSession(): Promise<void> {
+  private async loadCredential(key: string): Promise<string | null> {
+    try {
+      return await this.credentialService.load(key);
+    } catch (error) {
+      // 被跳过的旧密文只影响当前读取，不能走损坏登录态的整组清理。
+      if (isCredentialFormatUnsupportedError(error)) return null;
+      throw error;
+    }
+  }
+
+  private async clearCorruptOAuthSession(cause: unknown): Promise<null> {
+    if (!isCredentialDecryptError(cause)) throw cause;
     // AES-GCM 解密失败说明当前运行时已经无法信任本地 OAuth 登录态。
     // 等价于强制登出已注册 OAuth provider：先清 provider 命名空间与共享 lcode JWT，
     // 再通知 service 层清理 Start/Coding Plan 这类派生模型凭据，同时避免误删 SSH 等其他独立凭据。
@@ -444,6 +443,7 @@ export class OAuthCredentialRepo {
       // 主 OAuth 凭据已经删除，用户必须能回到可重新登录的未登录态。
       log.warn(undefined, "clear derived provider keys after corrupt OAuth session failed", error);
     }
+    return null;
   }
 }
 

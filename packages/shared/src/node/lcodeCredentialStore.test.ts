@@ -48,23 +48,33 @@ test("默认每目录生成独立的 256 位随机 key，日常 cipher 拒绝旧
   await assert.rejects(readFile(first.file), { code: "ENOENT" });
 });
 
-test("旧 ZCode 副本一次性重加密、补新键、源文件不变且重入不写", async (t) => {
+test("保留此前复制的 ZCode 密文，不读取旧品牌密钥或补写 LCode JWT", async (t) => {
   const { root, file, keyFile } = await fixture(t);
   const source = join(root, ".zcode", "v2", "credentials.json");
-  const raw = JSON.stringify({
-    zcodejwttoken: encryptLegacy("fixture-jwt", legacySecret("zcode")),
-    "oauth:active_provider": encryptLegacy("bigmodel", legacySecret("zcode")),
-    "account-provider:fixture:api-key": encryptLegacy("fixture-api-key", legacySecret("zcode")),
-  });
+  const foreign = {
+    zcodejwttoken: "fixture-old-brand-jwt",
+    "oauth:active_provider": encryptLegacy("bigmodel", "fixture-legacy-zcode-secret"),
+    "unrelated-copied-token": "enc:v2:os:fixture",
+    "unrelated-derived-token": encryptLegacy("fixture", legacySecret("zcode")),
+  };
+  const raw = JSON.stringify(foreign);
   await mkdir(dirname(source), { recursive: true });
   await writeFile(source, raw);
-  await writeFile(file, raw);
-  const cipher = await prepareLCodeCredentialStore(file, { env: {} });
+  await writeFile(
+    file,
+    JSON.stringify({ ...foreign, lcode: encryptLegacy("local", legacySecret("lcode")) }),
+  );
+  const cipher = await prepareLCodeCredentialStore(file, {
+    env: { ZCODE_CREDENTIAL_SECRET: "fixture-legacy-zcode-secret" },
+  });
   const migrated = await readFile(file, "utf8");
   const record = JSON.parse(migrated);
-  assert.equal(cipher.decrypt(record.lcodejwttoken), "fixture-jwt");
-  assert.equal(cipher.decrypt(record["account-provider:fixture:api-key"]), "fixture-api-key");
-  assert.ok(Object.values(record).every((value) => String(value).startsWith("enc:lcode:v2:")));
+  assert.equal(cipher.decrypt(record.lcode), "local");
+  assert.equal(record.lcodejwttoken, undefined);
+  for (const [key, value] of Object.entries(foreign)) assert.equal(record[key], value);
+  assert.throws(() => cipher.decrypt(record["unrelated-copied-token"]), {
+    code: "LCODE_CREDENTIAL_FORMAT_UNSUPPORTED",
+  });
   const key = await readFile(keyFile, "utf8");
   await prepareLCodeCredentialStore(file, { env: {} });
   assert.equal(await readFile(file, "utf8"), migrated);
@@ -80,17 +90,17 @@ test("此前 LCode 派生 key、旧显式 secret 与明文均迁移到独立 key
     file,
     JSON.stringify({
       lcode: encryptLegacy("lcode-token", legacySecret("lcode")),
-      zcode: encryptLegacy("zcode-token", "fixture-legacy-secret"),
+      explicit: encryptLegacy("explicit-token", STRONG_SECRET),
       plain: "fixture-plaintext",
       ignored: { invalid: true },
     }),
   );
   const cipher = await prepareLCodeCredentialStore(file, {
-    env: { ZCODE_CREDENTIAL_SECRET: "fixture-legacy-secret" },
+    env: { LCODE_CREDENTIAL_SECRET: STRONG_SECRET },
   });
   const record = JSON.parse(await readFile(file, "utf8"));
   assert.equal(cipher.decrypt(record.lcode), "lcode-token");
-  assert.equal(cipher.decrypt(record.zcode), "zcode-token");
+  assert.equal(cipher.decrypt(record.explicit), "explicit-token");
   assert.equal(cipher.decrypt(record.plain), "fixture-plaintext");
   assert.deepEqual(record.ignored, { invalid: true });
 });
@@ -132,19 +142,17 @@ test("LCode 强显式 secret 独立使用，弱 secret 不降级", async (t) => 
   assert.equal(await readFile(file, "utf8"), before);
 });
 
-test("迁移完整失败保留原文件，已生成 key 可在修复坏条目后继续", async (t) => {
+test("暂不可读取的 LCode v1 保留原值，下一次可用匹配的旧密钥升级", async (t) => {
   const { file, keyFile } = await fixture(t);
-  const raw = JSON.stringify({
-    good: encryptLegacy("fixture-good", legacySecret("zcode")),
-    bad: encryptLegacy("fixture-bad", "unknown-secret"),
-  });
+  const raw = JSON.stringify({ token: encryptLegacy("fixture", STRONG_SECRET) });
   await writeFile(file, raw);
-  await assert.rejects(prepareLCodeCredentialStore(file, { env: {} }));
+  await prepareLCodeCredentialStore(file, { env: {} });
   assert.equal(await readFile(file, "utf8"), raw);
   const key = await readFile(keyFile, "utf8");
-  await writeFile(file, JSON.stringify({ good: JSON.parse(raw).good }));
-  const cipher = await prepareLCodeCredentialStore(file, { env: {} });
-  assert.equal(cipher.decrypt(JSON.parse(await readFile(file, "utf8")).good), "fixture-good");
+  const cipher = await prepareLCodeCredentialStore(file, {
+    env: { LCODE_CREDENTIAL_SECRET: STRONG_SECRET },
+  });
+  assert.equal(cipher.decrypt(JSON.parse(await readFile(file, "utf8")).token), "fixture");
   assert.equal(await readFile(keyFile, "utf8"), key);
 });
 
@@ -167,7 +175,7 @@ test("丢失或损坏 key 不会重新生成并覆盖已有 v2 凭据", async (t
 
 test("并发首次准备与迁移只创建一个 key，所有 caller 互相解密", async (t) => {
   const { file } = await fixture(t);
-  await writeFile(file, JSON.stringify({ token: encryptLegacy("fixture", legacySecret("zcode")) }));
+  await writeFile(file, JSON.stringify({ token: encryptLegacy("fixture", legacySecret("lcode")) }));
   const ciphers = await Promise.all(
     Array.from({ length: 12 }, () => prepareLCodeCredentialStore(file, { env: {} })),
   );
@@ -190,17 +198,22 @@ test("同目录不同凭据文件并发初始化也不能相互覆盖 key", asyn
   });
 });
 
-test("坏 JSON、篡改 v2 或未知加密格式均不覆盖凭据", async (t) => {
+test("坏 JSON 或非法的当前 v2 密文均不覆盖凭据", async (t) => {
   const { file } = await fixture(t);
-  for (const raw of [
-    "{broken",
-    '{"token":"enc:unknown:payload"}',
-    '{"token":"enc:lcode:v2:invalid"}',
-  ]) {
+  await prepareLCodeCredentialStore(file, { env: {} });
+  for (const raw of ["{broken", '{"valid":"fixture","token":"enc:lcode:v2:invalid"}']) {
     await writeFile(file, raw);
     await assert.rejects(prepareLCodeCredentialStore(file, { env: {} }));
     assert.equal(await readFile(file, "utf8"), raw);
   }
+});
+
+test("只有未知密文时不重写凭据文件", async (t) => {
+  const { file } = await fixture(t);
+  const raw = '{"token":"enc:unknown:payload"}';
+  await writeFile(file, raw);
+  await prepareLCodeCredentialStore(file, { env: {} });
+  assert.equal(await readFile(file, "utf8"), raw);
 });
 
 test("认证标签篡改失败保留原文件，不能回退到旧 key", async (t) => {

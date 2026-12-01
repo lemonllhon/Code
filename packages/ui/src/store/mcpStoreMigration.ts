@@ -108,12 +108,12 @@ export async function migrateStoredCommonMcpToLCodeAgent(
     return nativeServers;
   }
 
-  // 旧通用 MCP 保存在 localStorage，不迁移就直接去掉 common 读取会让用户配置从设置页和运行时消失。
+  // 旧版 LCode 的通用 MCP 保存在自己的 localStorage 键，从这里升级到当前 user 配置。
   const migration = await importLegacyCommonServersToLCodeAgent(
     platform,
     legacyServers,
     nativeServers,
-    "localStorage:zcode-mcp-config",
+    "localStorage:lcode-mcp-config",
   );
   if (migration.completed) {
     // 只有确认写入 lcode agent 目录后才清理旧数据，避免 Web 端没有 desktop bridge 时丢配置。

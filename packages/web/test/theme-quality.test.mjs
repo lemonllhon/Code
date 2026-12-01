@@ -280,41 +280,41 @@ test(
       async () => {
         // 读取真实 Vite HTML，只阻止模块执行，观察内联首屏投影而非 React 最终状态。
         await page.route(`${origin}/src/main.tsx*`, (route) => route.abort());
+        const navigation = { waitUntil: "commit", timeout: 60_000 };
+        const projected = page.locator("html[data-lcode-bootstrap-theme]");
+        await page.goto(`${origin}/`, navigation);
+        await projected.waitFor({ state: "attached" });
         for (const entry of [
           ...themes,
           ["light", "", "", "light", "#f8fafc"],
           ["dark", "", "", "dark", "#0c0c0e"],
           ["invalid", "", "", "dark", "#0c0c0e"],
         ]) {
-          await page.goto(fixture);
           await page.evaluate((id) => localStorage.setItem("lcode-theme", id), entry[0]);
-          await page.goto(`${origin}/`);
+          await page.reload(navigation);
+          assert.equal(await projected.getAttribute("data-lcode-bootstrap-theme"), entry[3]);
           assert.equal(
             await page.locator('meta[name="theme-color"]').getAttribute("content"),
             entry[4],
           );
-          assert.equal(
-            await page.locator("html").getAttribute("data-lcode-bootstrap-theme"),
-            entry[3],
-          );
         }
-        await page.goto(fixture);
         await page.evaluate(() => localStorage.setItem("lcode-theme", "system"));
         await page.emulateMedia({ colorScheme: "light" });
-        await page.goto(`${origin}/`);
-        assert.equal(
-          await page.locator("html").getAttribute("data-lcode-bootstrap-theme"),
-          "light",
-        );
-        await page.goto(fixture);
-        await page.evaluate(() => localStorage.removeItem("lcode-theme"));
+        await page.reload(navigation);
+        assert.equal(await projected.getAttribute("data-lcode-bootstrap-theme"), "light");
+        await page.evaluate(() => {
+          localStorage.removeItem("lcode-theme");
+          localStorage.setItem("zcode-theme", "zai-light");
+        });
+        await page.reload(navigation);
+        assert.equal(await projected.getAttribute("data-lcode-bootstrap-theme"), "dark");
+        assert.equal(await page.evaluate(() => localStorage.getItem("zcode-theme")), "zai-light");
+        assert.equal(await page.evaluate(() => localStorage.getItem("lcode-theme")), null);
         for (const path of ["/share", "/share/example", "/cn/share", "/cn/share/example"]) {
-          await page.goto(origin + path);
-          assert.equal(
-            await page.locator("html").getAttribute("data-lcode-bootstrap-theme"),
-            "light",
-          );
+          await page.goto(origin + path, navigation);
+          assert.equal(await projected.getAttribute("data-lcode-bootstrap-theme"), "light");
         }
+        await page.evaluate(() => localStorage.removeItem("zcode-theme"));
         await page.unroute(`${origin}/src/main.tsx*`);
       },
     );

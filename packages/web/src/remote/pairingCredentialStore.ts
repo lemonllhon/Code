@@ -1,6 +1,6 @@
 /** 设备凭据唯一存储入口；规则见 specs/mobile-remote-reconnect.md。 */
 const STORAGE_KEY = "lcode:remote-pairing:device:v1";
-const LEGACY_KEYS = ["lcode:remote-pairing:device", "zcode:remote-pairing:device"] as const;
+const LEGACY_STORAGE_KEY = "lcode:remote-pairing:device";
 
 export interface StoredPairingCredential {
   roomId: string;
@@ -73,14 +73,11 @@ export function loadStoredPairingCredential(): StoredPairingCredential | null {
   const persisted = read(getStorage("localStorage"), STORAGE_KEY);
   // 已存在的版本化记录即权威来源；损坏时不能复活旧会话里的已撤销凭据。
   if (persisted !== null) return parse(persisted);
-  for (const key of LEGACY_KEYS) {
-    const raw = read(session, key);
-    if (raw === null) continue;
-    const credential = parse(raw);
-    if (credential) saveStoredPairingCredential(credential);
-    return credential;
-  }
-  return null;
+  // 两个品牌可能共用一个浏览器来源，回填只能使用 LCode 自己的旧键。
+  const legacy = read(session, LEGACY_STORAGE_KEY);
+  const credential = legacy === null ? null : parse(legacy);
+  if (credential) saveStoredPairingCredential(credential);
+  return credential;
 }
 
 export function saveStoredPairingCredential(credential: StoredPairingCredential): void {
@@ -97,14 +94,14 @@ export function saveStoredPairingCredential(credential: StoredPairingCredential)
     // 原 sessionStorage 会随标签页关闭丢失，重开旧链接就重放 consume-once capability。
     // 记住设备后以同源持久存储为唯一来源，成功写入才移除旧会话副本。
     persistent.setItem(STORAGE_KEY, raw);
-    remove(session, [STORAGE_KEY, ...LEGACY_KEYS]);
+    remove(session, [STORAGE_KEY, LEGACY_STORAGE_KEY]);
     return;
   } catch {
     // 持久存储不可用时保留本标签页能力；不承诺关闭页面后仍能恢复。
   }
   try {
     session?.setItem(STORAGE_KEY, raw);
-    if (session) remove(session, LEGACY_KEYS);
+    if (session) remove(session, [LEGACY_STORAGE_KEY]);
   } catch {
     // 两种存储都不可用时仍允许当前已获授权的连接，不把凭据写到其它载体。
   }
@@ -115,7 +112,7 @@ export function clearStoredPairingCredential(roomId?: string, deviceCredential?:
   // 分别比较各载体的记录：会话降级中的旧失败不能擦除另一标签页的新持久授权。
   for (const kind of ["localStorage", "sessionStorage"] as const) {
     const storage = getStorage(kind);
-    for (const key of [STORAGE_KEY, ...LEGACY_KEYS]) {
+    for (const key of [STORAGE_KEY, LEGACY_STORAGE_KEY]) {
       if (roomId !== undefined || deviceCredential !== undefined) {
         const raw = read(storage, key);
         const current = raw === null ? null : parse(raw);
@@ -123,7 +120,7 @@ export function clearStoredPairingCredential(roomId?: string, deviceCredential?:
         if (deviceCredential !== undefined && current?.deviceCredential !== deviceCredential)
           continue;
       }
-      // 同一撤销凭据的所有旧副本必须退休，不能从旧 zcode 记录复活。
+      // 同一撤销凭据的 LCode 旧副本也要清理，避免被后续读取复活。
       remove(storage, [key]);
     }
   }

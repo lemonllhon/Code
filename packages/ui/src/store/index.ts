@@ -24,6 +24,7 @@ import {
 } from "@/lib/taskNotificationPreferences.js";
 import type { Theme } from "../useTheme.js";
 import { applyTheme, isThemeValue, normalizeThemePreference, resolveTheme } from "../useTheme.js";
+import { THEME_STORAGE_KEY } from "../themeConfig.js";
 
 import {
   INTERFACE_MODE_STORAGE_KEY,
@@ -210,21 +211,19 @@ export function createLCodeStore(
     // 仍然优先尊重 localStorage 中已保存的用户选择，不覆盖已有偏好。
     // localStorage 可能被手改或旧版本污染：非法主题值不得进入 store，统一回落默认 zai-dark。
     theme: (() => {
-      const storedTheme =
-        readSafeLocalStorage("lcode-theme") ?? readSafeLocalStorage("zcode-theme");
+      const storedTheme = readSafeLocalStorage(THEME_STORAGE_KEY);
       return isThemeValue(storedTheme) ? normalizeThemePreference(storedTheme) : "zai-dark";
     })(),
     setTheme: (theme: Theme) => {
       const normalizedTheme = normalizeThemePreference(theme);
-      writeSafeLocalStorage("lcode-theme", normalizedTheme);
+      writeSafeLocalStorage(THEME_STORAGE_KEY, normalizedTheme);
       syncSystemThemeListener(normalizedTheme);
       applyTheme(normalizedTheme);
 
       set({ theme: normalizedTheme });
     },
 
-    locale:
-      (readSafeLocalStorage("lcode-locale") ?? readSafeLocalStorage("zcode-locale")) || "zh-CN",
+    locale: readSafeLocalStorage("lcode-locale") || "zh-CN",
     setLocale: (locale: string) => {
       writeSafeLocalStorage("lcode-locale", locale);
       set({ locale });

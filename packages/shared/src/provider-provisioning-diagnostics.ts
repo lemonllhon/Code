@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CREDENTIAL_FORMAT_UNSUPPORTED_ERROR_CODE } from "./oauth.js";
 
 export const providerConfigCandidateStateSchema = z.enum([
   "available",
@@ -113,6 +114,7 @@ export type ProviderProvisioningFailure = z.infer<typeof providerProvisioningFai
 
 const codes: Record<string, ProviderProvisioningFailure["code"]> = {
   LCODE_CREDENTIAL_DECRYPT_FAILED: "credential-decrypt",
+  [CREDENTIAL_FORMAT_UNSUPPORTED_ERROR_CODE]: "credential-decrypt",
   LCODE_CREDENTIAL_KEY_MISSING: "credential-key-missing",
   LCODE_CREDENTIAL_KEY_INVALID: "credential-key-invalid",
   LCODE_CREDENTIAL_SECRET_WEAK: "weak-secret",

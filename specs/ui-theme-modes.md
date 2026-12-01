@@ -23,6 +23,7 @@
 
 - packages/ui/src/themeConfig.ts 为纯主题注册表，拥有 id、基底、i18n key、色板、白名单和 legacy 归一；公开入口 @lcode/ui/theme-config。useTheme.ts 重导出既有接口。
 - Zustand store/index.ts 的 theme / setTheme 是主窗口唯一运行时所有者，localStorage 的 lcode-theme 为持久化偏好；applyTheme 为 DOM 投影写点。设置、侧栏、引导入口均由 THEME_OPTIONS 派生，经既有 store 路径写入。
+- 桌面主窗口和资源管理器、Web 首屏和 Zustand 只从 `lcode-theme` 读取主题。Zustand 只从 `lcode-locale` 恢复语言。浏览器中仅存有 ZCode 偏好时，LCode 各入口应用自己的默认值。
 - Desktop / Web 入口在 React 渲染前复用 applyTheme；Web HTML 内联首屏脚本在 Vite transformIndexHtml 中由同一注册表生成，禁止另存手工白名单。CSS 加载前使用选中主题的真实色板作为背景、文字和 theme-color 种子。
 - 资源管理器没有业务 store：复用 applyTheme，监听 storage；system 模式也响应 matchMedia 变化。它只读取偏好，不回写或参与业务广播。
 - 主窗口广播仍由 applyingBroadcast 防回环；主题是 UI 偏好，不进入 Host/session/remote attachment 协议。

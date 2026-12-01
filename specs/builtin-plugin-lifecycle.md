@@ -23,7 +23,7 @@
   各自实际当前 seed 目录；manifest 版本、维护者、SDK/执行器和 seed 来源可实际核对。
 - 当前缓存根必须为 `plugins/cache/lcode-plugins-official`，高级信息展示对应真实物理路径；
   `zcode-plugins-official` 只可保留为历史身份/data 兼容键，不能继续作为当前缓存根。
-  不能仅改显示文本掩盖实际加载旧缓存。品牌迁移排除旧 inventory 的规则继续有效。
+  当前安装记录与真实缓存目录保持一致。LCode 使用自身插件 inventory。
 - 启动先从当前仓库 seed 并校验新根、manifest、marker 与必需 SDK/执行器，再清理旧命名
   空间中有 seed 来源证据的同一内置插件版本，并更新指向旧缓存的安装记录。失败保留旧
   文件且不把未验证新根当作可用；插件 data 与显式开关不迁移、不删除。清理幂等。
