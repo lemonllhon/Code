@@ -13,77 +13,15 @@ import {
   type TraceId,
 } from "@lcode/contracts";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
+import {
+  formatRevertWatermark,
+  readCachedCheckpointPaths,
+  readCachedScopeResult,
+  writeCachedCheckpointPaths,
+  writeCachedScopeResult,
+} from "./session-file-scope-cache.js";
 
-const MAX_CHECKPOINT_FILE_PATHS_CACHE_ENTRIES = 8_000;
-const MAX_SCOPE_RESULT_CACHE_ENTRIES = 128;
 const MAX_PARALLEL_SCOPE_ARTIFACT_READS = 8;
-
-/**
- * 进程级不可变 checkpoint artifact 路径缓存（snapshotRef -> 去重路径列表）。
- *
- * 根因：长会话打开后，手动提交纪要按钮过去在前端串行发 60+ 次 rowsRange 与 120+ 次
- * fileChanges RPC 扫描整段历史，既触发数秒 RPC 风暴，又迫使 CLI 急切解码延迟摘要。
- * 修复依据：workspace checkpoint artifact 按 snapshotRef 不可变落盘；CLI 在单次
- * session/subagents(fileScopeOnly, includeFilePaths) 内仅单遍轻量提取 checkpoint/rewind 索引与
- * JSON files[].path，并按不可变 ref 有界缓存、分批让出事件循环，避免重复 Zod 校验与主线程阻塞。
- */
-const checkpointFilePathsByRef = new Map<string, readonly string[]>();
-
-/**
- * 进程级按严格会话水位建键的 fileScopePaths 有界 LRU 缓存。
- * 根因：存在历史 revert 的超长会话在同一进程内重复请求 fileScopePaths 时，即便全部 artifact
- * 命中缓存，仍会重复解码消息与遍历千级 checkpoint 造成 800ms+ 开销。
- * 修复依据：缓存键包含谱系每个会话的更新时间、revert 锚点、checkpoint/rewind 数量与尾项 ID 及
- * 实时事件数与尾项 ID，任一变化立即失效，且跳过任何 artifact 读取失败的结果。
- */
-const fileScopePathsByWatermark = new Map<string, readonly string[]>();
-
-function readCachedScopeResult(key: string): readonly string[] | undefined {
-  const hit = fileScopePathsByWatermark.get(key);
-  if (!hit) return undefined;
-  fileScopePathsByWatermark.delete(key);
-  fileScopePathsByWatermark.set(key, hit);
-  return hit;
-}
-
-function writeCachedScopeResult(key: string, paths: readonly string[]): void {
-  fileScopePathsByWatermark.delete(key);
-  fileScopePathsByWatermark.set(key, paths);
-  while (fileScopePathsByWatermark.size > MAX_SCOPE_RESULT_CACHE_ENTRIES) {
-    const oldest = fileScopePathsByWatermark.keys().next().value;
-    if (oldest === undefined) break;
-    fileScopePathsByWatermark.delete(oldest);
-  }
-}
-
-function formatRevertWatermark(revert: SessionInfo["revert"]): string {
-  if (!revert?.targetMessageID) return "";
-  return [
-    revert.targetMessageID,
-    revert.branchCutAfterMessageID ?? "",
-    revert.createdMessageID ?? "",
-    revert.branchGeneration ?? 0,
-    revert.keptMessageIDs?.length ?? 0,
-  ].join(":");
-}
-
-function readCachedCheckpointPaths(snapshotRef: string): readonly string[] | undefined {
-  const hit = checkpointFilePathsByRef.get(snapshotRef);
-  if (!hit) return undefined;
-  checkpointFilePathsByRef.delete(snapshotRef);
-  checkpointFilePathsByRef.set(snapshotRef, hit);
-  return hit;
-}
-
-function writeCachedCheckpointPaths(snapshotRef: string, paths: readonly string[]): void {
-  checkpointFilePathsByRef.delete(snapshotRef);
-  checkpointFilePathsByRef.set(snapshotRef, paths);
-  while (checkpointFilePathsByRef.size > MAX_CHECKPOINT_FILE_PATHS_CACHE_ENTRIES) {
-    const oldest = checkpointFilePathsByRef.keys().next().value;
-    if (oldest === undefined) break;
-    checkpointFilePathsByRef.delete(oldest);
-  }
-}
 
 function extractCheckpointArtifactFilePaths(raw: string): readonly string[] {
   const parsed = JSON.parse(raw) as { files?: unknown } | null;
@@ -303,6 +241,30 @@ export async function collectSessionFileScopePaths(options: {
     }
   }
 
+  // Tier 2 持久化 SQLite 批量查询：跨进程/跨重启复用不可变 snapshotRef 的路径提取结果，
+  // 避免重新打开和解析数百个含完整 beforeContent 的大体积 checkpoint JSON。
+  let sqliteCacheHitCount = 0;
+  if (pendingReads.size > 0 && store.readCheckpointFilePaths) {
+    try {
+      const persistedHits = await store.readCheckpointFilePaths({
+        snapshotRefs: [...pendingReads.keys()],
+      });
+      for (const [snapshotRef, paths] of persistedHits) {
+        writeCachedCheckpointPaths(snapshotRef, paths);
+        for (const filePath of paths) collectedPaths.add(filePath);
+        pendingReads.delete(snapshotRef);
+        sqliteCacheHitCount += 1;
+      }
+    } catch (error) {
+      context.logger?.warn("LCode Protocol checkpoint file paths SQLite cache read failed", {
+        error: error instanceof Error ? error.message : String(error),
+        event: "lcode_protocol.session.file_scope_cache_read_failed",
+        module: "bootstrap.lcode_protocol",
+        sessionId: parentSession.id,
+      });
+    }
+  }
+
   if (pendingReads.size === 0) {
     const sorted = [...collectedPaths].sort();
     writeCachedScopeResult(scopeCacheKey, sorted);
@@ -316,6 +278,7 @@ export async function collectSessionFileScopePaths(options: {
       revertBranchCount,
       sessionCount: scopeEntries.length,
       sessionId: parentSession.id,
+      sqliteCacheHitCount,
       uncachedArtifactCount: 0,
     });
     return sorted;
@@ -342,6 +305,7 @@ export async function collectSessionFileScopePaths(options: {
   };
 
   const queue = [...pendingReads.values()];
+  const newlyResolvedEntries: Array<{ snapshotRef: string; paths: readonly string[] }> = [];
   let unsupportedArtifactRead = false;
   let hadArtifactReadError = false;
   // 按小批次并发读取并在批次间让出事件循环，防止后台扫描阻塞用户并发触发的上滚 rowsRange RPC。
@@ -358,6 +322,7 @@ export async function collectSessionFileScopePaths(options: {
           }
           const paths = extractCheckpointArtifactFilePaths(raw);
           writeCachedCheckpointPaths(item.snapshotRef, paths);
+          newlyResolvedEntries.push({ snapshotRef: item.snapshotRef, paths });
           for (const filePath of paths) collectedPaths.add(filePath);
         } catch (error) {
           hadArtifactReadError = true;
@@ -371,6 +336,21 @@ export async function collectSessionFileScopePaths(options: {
         }
       }),
     );
+  }
+
+  // 仅持久化成功解析的不可变路径条目；写入失败降级为 warn，不阻断本次结果返回。
+  if (newlyResolvedEntries.length > 0 && store.writeCheckpointFilePaths) {
+    try {
+      await store.writeCheckpointFilePaths({ entries: newlyResolvedEntries });
+    } catch (error) {
+      context.logger?.warn("LCode Protocol checkpoint file paths SQLite cache write failed", {
+        entryCount: newlyResolvedEntries.length,
+        error: error instanceof Error ? error.message : String(error),
+        event: "lcode_protocol.session.file_scope_cache_write_failed",
+        module: "bootstrap.lcode_protocol",
+        sessionId: parentSession.id,
+      });
+    }
   }
 
   // 若宿主未提供任何 checkpoint artifact 读取能力，返回 undefined 让客户端平滑回退到旧扫描路径。
@@ -389,6 +369,7 @@ export async function collectSessionFileScopePaths(options: {
     revertBranchCount,
     sessionCount: scopeEntries.length,
     sessionId: parentSession.id,
+    sqliteCacheHitCount,
     uncachedArtifactCount: queue.length,
   });
   return sorted;

@@ -66,6 +66,8 @@ type ContextCapsuleMethods = StoreMethods<typeof contextCapsuleMethods>;
 type TargetMethods = StoreMethods<typeof sessionTargetMethods>;
 type AuxiliaryMethods = StoreMethods<typeof auxiliaryStoreMethods>;
 type WorkflowJournalMethods = StoreMethods<typeof workflowJournalMethods>;
+type MessagePartMethods = StoreMethods<typeof messagePartMethods>;
+type SessionInputMethods = StoreMethods<typeof sessionInputMethods>;
 const deferredStartup = Symbol("deferredSqliteStartup");
 
 export class SqliteSessionStore
@@ -299,15 +301,15 @@ export class SqliteSessionStore
     return messageRepository.messages(this.db, input);
   }
 
-  declare countMessages: StoreMethods<typeof messagePartMethods>["countMessages"];
-  declare readMessagePrefix: StoreMethods<typeof messagePartMethods>["readMessagePrefix"];
-  declare messageInfos: StoreMethods<typeof messagePartMethods>["messageInfos"];
-  declare messagesByIds: StoreMethods<typeof messagePartMethods>["messagesByIds"];
-  declare countParts: StoreMethods<typeof messagePartMethods>["countParts"];
-  declare readCompactionParts: StoreMethods<typeof messagePartMethods>["readCompactionParts"];
-  declare findMessageIdsWithToolName: StoreMethods<
-    typeof messagePartMethods
-  >["findMessageIdsWithToolName"];
+  declare countMessages: MessagePartMethods["countMessages"];
+  declare readMessagePrefix: MessagePartMethods["readMessagePrefix"];
+  declare messageInfos: MessagePartMethods["messageInfos"];
+  declare messagesByIds: MessagePartMethods["messagesByIds"];
+  declare countParts: MessagePartMethods["countParts"];
+  declare readCompactionParts: MessagePartMethods["readCompactionParts"];
+  declare findMessageIdsWithToolName: MessagePartMethods["findMessageIdsWithToolName"];
+  declare readCheckpointFilePaths: MessagePartMethods["readCheckpointFilePaths"];
+  declare writeCheckpointFilePaths: MessagePartMethods["writeCheckpointFilePaths"];
 
   async commitTranscriptSeed(
     input: Parameters<NonNullable<SessionStorePort["commitTranscriptSeed"]>>[0],
@@ -372,18 +374,14 @@ export class SqliteSessionStore
 
   // ── session_input 账本──
 
-  declare saveSessionInput: StoreMethods<typeof sessionInputMethods>["saveSessionInput"];
-  declare commitPermissionFullAccess: StoreMethods<
-    typeof sessionInputMethods
-  >["commitPermissionFullAccess"];
-  declare updateSessionInputs: StoreMethods<typeof sessionInputMethods>["updateSessionInputs"];
-  declare promoteSessionInput: StoreMethods<typeof sessionInputMethods>["promoteSessionInput"];
-  declare markSessionInputPromoted: StoreMethods<
-    typeof sessionInputMethods
-  >["markSessionInputPromoted"];
-  declare settleSessionInput: StoreMethods<typeof sessionInputMethods>["settleSessionInput"];
-  declare listSessionInputs: StoreMethods<typeof sessionInputMethods>["listSessionInputs"];
-  declare getSessionInputById: StoreMethods<typeof sessionInputMethods>["getSessionInputById"];
+  declare saveSessionInput: SessionInputMethods["saveSessionInput"];
+  declare commitPermissionFullAccess: SessionInputMethods["commitPermissionFullAccess"];
+  declare updateSessionInputs: SessionInputMethods["updateSessionInputs"];
+  declare promoteSessionInput: SessionInputMethods["promoteSessionInput"];
+  declare markSessionInputPromoted: SessionInputMethods["markSessionInputPromoted"];
+  declare settleSessionInput: SessionInputMethods["settleSessionInput"];
+  declare listSessionInputs: SessionInputMethods["listSessionInputs"];
+  declare getSessionInputById: SessionInputMethods["getSessionInputById"];
 
   async setRevert(input: {
     sessionID: SessionId;

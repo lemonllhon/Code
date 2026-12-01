@@ -50,7 +50,7 @@ import type { LCodeAgentPresentationSurface } from "./lcodeAgentPresentationSurf
 import { shouldSpawnInDetachedProcessGroup } from "../process/processTreeTerminator.js";
 import type { RuntimeProcessLifecycleReporter } from "../process/runtimeProcessLifecycle.js";
 import { buildAgentWorkspaceIdentityEnv } from "../runtime-tools/agentProxyEnv.js";
-import { readAgentEntrySha256 } from "./lcodeAgentBuildIdentity.js";
+import { buildAgentCompileCacheEnv, readAgentEntrySha256 } from "./lcodeAgentBuildIdentity.js";
 import { getPromptLibraryPath } from "../paths.js";
 
 export interface LCodeAgentCommand {
@@ -1360,6 +1360,7 @@ export class LCodeAgentProcessManager {
           [LCODE_RUNTIME_ENV_KEY]: runtimeEnv,
           ...spawnEnv,
           ...effectiveCommand.env,
+          ...buildAgentCompileCacheEnv(effectiveCommand, { ...process.env, ...spawnEnv }),
           [LCODE_PROMPT_LIBRARY_FILE_ENV]: getPromptLibraryPath(),
           NODE_OPTIONS: withRuntimeHeapLimit(inheritedNodeOptions, memoryLease.heapMb),
           // 身份/隔离语义使用 workspaceIdentity；cwd 继续使用 workspacePath。

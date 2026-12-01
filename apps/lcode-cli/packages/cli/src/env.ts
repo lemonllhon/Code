@@ -11,6 +11,8 @@ import {
   type LCodeRuntimeEnv,
 } from "@lcode/shared/runtime-env";
 
+const LCODE_AGENT_COMPILE_CACHE_INJECTED_ENV = "LCODE_AGENT_COMPILE_CACHE_INJECTED";
+
 export type CliEnv = Record<string, string | undefined>;
 
 export type DotenvLoadResult = {
@@ -112,8 +114,19 @@ export function shouldLoadCliDotenvForProtocolServer(env: CliEnv): boolean {
 }
 
 function applyCliRuntimeEnvDefaults(env: CliEnv, argv: readonly string[]): void {
+  stripInjectedAgentCompileCacheEnv(env);
   env[LCODE_RUNTIME_ENV_KEY] = resolveCliRuntimeEnv(env, argv);
   applyBetaStorageDefault(env, argv);
+}
+
+function stripInjectedAgentCompileCacheEnv(env: CliEnv): void {
+  // Host 仅为了加速 lcode.cjs 冷启而注入 NODE_COMPILE_CACHE；
+  // Node 启动阶段已读取该目录，CLI 清洗时移除它，避免透传给用户 Bash 或 MCP 子进程。
+  // 若用户自行设置了 NODE_COMPILE_CACHE（无注入标记），则保持原值。
+  if (env[LCODE_AGENT_COMPILE_CACHE_INJECTED_ENV] === "1") {
+    delete env.NODE_COMPILE_CACHE;
+  }
+  delete env[LCODE_AGENT_COMPILE_CACHE_INJECTED_ENV];
 }
 
 function resolveCliRuntimeEnv(env: CliEnv, argv: readonly string[]): LCodeRuntimeEnv {

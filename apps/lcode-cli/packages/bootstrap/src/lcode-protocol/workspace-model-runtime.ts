@@ -19,8 +19,6 @@ import {
 } from "./server-types.js";
 import { runSessionModelConfigMutation } from "../lcode-protocol-v4/model-config-mutation.js";
 import { createProviderRuntimeHeadersPort } from "./provider-runtime-headers.js";
-import { classifyModelConnectivityFailure } from "./connectivity-failure.js";
-import { classifyOutputTokenRejection, measureOutputTokenRange } from "./output-token-probe.js";
 import { originWorkspaceRef } from "./workspace.js";
 import { createProjectEnvironmentOverlayResolver } from "./project-environment-overlay.js";
 import { createSessionPromptPolicyReader } from "./workspace-prompt-policy.js";
@@ -66,6 +64,9 @@ export async function testProviderModelConnectivity(
     }));
   try {
     if (params.measureOutputTokens) {
+      // 仅在真正触发输出上限探测时按需加载模型错误分类模块，避免 app-server 冷启提前求值 AI SDK。
+      const { classifyOutputTokenRejection, measureOutputTokenRange } =
+        await import("./output-token-probe.js");
       const signal = AbortSignal.any([
         AbortSignal.timeout(25_000),
         ...(abortSignal ? [abortSignal] : []),
@@ -104,6 +105,7 @@ export async function testProviderModelConnectivity(
   } catch (error) {
     // RPC 参数/反向请求故障仍由协议归一化；仅模型执行错误形成可供设置页消费的安全结果。
     if (error instanceof ProtocolRequestError) throw error;
+    const { classifyModelConnectivityFailure } = await import("./connectivity-failure.js");
     return classifyModelConnectivityFailure(error, abortSignal);
   } finally {
     if (!active) await app.close?.();

@@ -59,6 +59,9 @@ Renderer 时间线持有当前会话、投影代和工作段的阅读选择。�
 
 - 启动仍只预热当前可见的有效本地工作区。切换项目沿用 workspace identity 单飞、现有保温与回收，保留无项目对话策略。预热不发送模型请求。本地工作区连接引用归零后的默认保温窗口调整为 180 秒（测试环境保持可配置/可控计时），避免在 2–3 个工作区之间短时切换时过早触发 `workspace-idle` 回收并重新冷启 CLI；内存预算与活跃工作保护规则保持不变。
 - Host 启动 Agent 时，让入口摘要、启动目录探测和环境解析重叠。环境解析仍在首次启动准入之后执行。再次准入、stale generation 校验、内存租约和实际 spawn 的顺序保留，进程树和预算继续归 ProcessManager。
+  - `readAgentEntrySha256` 按 `(resolvedPath, size, mtimeMs)` 缓存本地入口文件摘要，每次启动先做轻量 `stat` 校验，仅在文件变更或首次读取时流式计算 SHA-256，保留原修改检测与未知命令忽略边界。
+  - 对本地非 `.bytecode.cjs` 的 `lcode.cjs` 启动，Host 在调用方未显式设置 `NODE_COMPILE_CACHE` / `NODE_DISABLE_COMPILE_CACHE` 时注入应用数据目录下的 `NODE_COMPILE_CACHE`（`~/.lcode/v2/cache/agent-compile-cache`）与内部注入标记，供 Node/Electron V8 复用编译缓存；CLI 进程在读取缓存初始化完成后即从 `process.env` 清除宿主注入的 `NODE_COMPILE_CACHE`（不透传给用户 `Bash` 子进程），并在 `app-server` 启动就绪后经 `setImmediate` 非阻塞调用 `module.flushCompileCache()`，确保常驻进程即便被强制结束也能沉淀编译缓存。
+  - CLI `app-server` 入口走独立的 `@lcode/bootstrap/protocol-entrypoint` 路径且按需动态导入非协议子命令（`tui`/`prompt`/`plugins`/`skills`/`doctor` 等）与 `createLCodeApp`，避免冷启动和只读冷订阅阶段提前求值 TUI、交互命令与完整工具/模型运行期模块。
 - 工作区外观请求读取模式和斜杠命令目录，沿用工作流策略和自定义命令来源。账号同步仍由需要模型或模型投影的操作排队请求，与菜单读取解耦。
 - 打开目标会话时，Host 并行发起目标 Agent 取得和 tasks-index 思考等级提示读取。账号配置仍先于同一 client 的会话订阅；CLI 已持久的模型选择优先。索引失败沿原语义继续无提示订阅。各阶段计时记录该阶段的完整时长，重叠阶段不能相加代替总耗时。
 - CLI 冷投影沿既有会话 reader 的身份和源水位取数，复用本次 reader 已读的 session 元数据，避免第二次获取分支和标题字段。不可变文件快照摘要与配置及 usage 取数并行，保留配置先于 usage 查询及 usage 内部的持久事实和实时投影顺序。完成后继续原合并、子任务校验和首帧序列，未改数据库和 wire schema。
@@ -76,7 +79,7 @@ Renderer 时间线持有当前会话、投影代和工作段的阅读选择。�
 - 运行时冷恢复（`activateSessionForResume` / `resumeFromStore`）与单轮文件查询优化热路径：同一进程内对同一 `pluginStorageRoot` 的一次性插件存储迁移（`retireLegacyZCodePluginInventory`、`completeOfficialPluginCacheMigration`）按单飞幂等缓存，避免每次建 App 重复获取文件锁；`restoreWorkspaceCheckpointEntries` 与 `restoreWorkspaceFileRewindEntries` 在排序前预解析一次并优先使用 `eventStore.appendBatch` 批量导入；`resumeFromStore` 复用预计算的 `activeMessages` 并在无有效 `modelContentLayout` 时跳过无用工具附件读盘；单轮 `fileChanges` 查询按目标 `messageId / turnId` 预过滤后再执行 Zod payload 校验。
 - Renderer 侧的会话手动提交文件范围收集（`useSessionCommitMessageFiles`）优先通过 `session/subagents` 的可选参数 `includeFilePaths: true`（配合 `includeFileScope: true, fileScopeOnly: true`）在单次 CLI RPC 中获取权威谱系的活跃已修改文件路径列表（`fileScopePaths`）：
   1. Renderer 侧按完整 `cacheKey` 做进程级在途请求去重，且请求完成后无论原组件是否已切走都回填跨切换有界 LRU 缓存（仅 `setState` 受组件存活状态门控），消除切走未落缓存导致的重复 RPC；
-  2. CLI 侧单遍轻量解析谱系各会话的持久 checkpoint 与 file-rewind entry；当会话存在 `revert.targetMessageID` 时优先走轻量 `messageInfos`（零 `part` 解码）裁出活跃分支；并按会话更新水位、revert 标识、checkpoint/rewind 计数与实时事件数构造严格缓存键缓存整次 `fileScopePaths` 结果，结合不可变 `snapshotRef -> paths` 缓存与分批 `setImmediate` 让出事件循环，避免重复扫描与主线程阻塞。旧远端 CLI 拒绝未知字段（`-32602`）或未返回 `fileScopePaths` 时自动降级回既有 `collectSessionCommitFilePaths` 与跨切换 LRU 缓存。
+  2. CLI 侧单遍轻量解析谱系各会话的持久 checkpoint 与 file-rewind entry；当会话存在 `revert.targetMessageID` 时优先走轻量 `messageInfos`（零 `part` 解码）裁出活跃分支；并按会话更新水位、revert 标识、checkpoint/rewind 计数与实时事件数构造严格缓存键缓存整次 `fileScopePaths` 结果，结合内存 LRU 与 SQLite 持久化 `checkpoint_file_paths(snapshot_ref, paths_json)` 两级不可变 `snapshotRef -> paths` 缓存（首次读盘提取后批量落库，跨进程/跨重启复用，单条读取失败不写缓存）及分批 `setImmediate` 让出事件循环，避免重复扫描与主线程阻塞。旧远端 CLI 拒绝未知字段（`-32602`）或未返回 `fileScopePaths` 时自动降级回既有 `collectSessionCommitFilePaths` 与跨切换 LRU 缓存。
 - 每个只读投影为批量 artifact 读取建立独立作用域。同会话目录的并发读取共享一次文件名枚举，正文仍随每次读请求取回。索引未收录的文件或已移动的路径沿用实时查找，支持旧 URI 和其他进程刚写入的快照。
 
 ```text

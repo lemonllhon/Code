@@ -1,5 +1,6 @@
 import { readInheritedSelectionContext } from "./repositories/selection-context-read.js";
 import { countMessages, readMessagePrefix, saveMessageSync } from "./repositories/messages.js";
+import * as checkpointFilePaths from "./repositories/checkpoint-file-paths.js";
 import * as tailRead from "./repositories/message-tail-read.js";
 import type {
   MessageId,
@@ -96,5 +97,18 @@ export const messagePartMethods = {
     input: { sessionID: SessionId; toolName: string },
   ): Promise<MessageId[]> {
     return tailRead.findMessageIdsWithToolName(this.db, input.sessionID, input.toolName);
+  },
+  async readCheckpointFilePaths(
+    this: SqliteStoreAccess,
+    input: { snapshotRefs: readonly string[] },
+  ): Promise<Map<string, readonly string[]>> {
+    return checkpointFilePaths.readCheckpointFilePaths(this.db, input.snapshotRefs);
+  },
+  async writeCheckpointFilePaths(
+    this: SqliteStoreAccess,
+    input: { entries: readonly { snapshotRef: string; paths: readonly string[] }[] },
+  ): Promise<void> {
+    this.throwBeforeWrite();
+    checkpointFilePaths.writeCheckpointFilePaths(this.db, input.entries);
   },
 };

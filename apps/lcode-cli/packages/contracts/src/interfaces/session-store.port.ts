@@ -345,6 +345,17 @@ export interface SessionStorePort {
     summary?: { additions: number; deletions: number; files: number; diffs?: FileDiff[] };
   }): Promise<void>;
   clearRevert(sessionID: SessionId): Promise<void>;
+  /**
+   * 按不可变 `snapshotRef` 批量读取持久化检查点文件相对路径缓存。
+   * 缺失或损坏条目按未命中处理，由调用方回源读取磁盘 checkpoint artifact。
+   */
+  readCheckpointFilePaths?(input: {
+    snapshotRefs: readonly string[];
+  }): Promise<Map<string, readonly string[]>>;
+  /** 按不可变 `snapshotRef` 批量写入检查点文件相对路径缓存（幂等 upsert）。 */
+  writeCheckpointFilePaths?(input: {
+    entries: readonly { snapshotRef: string; paths: readonly string[] }[];
+  }): Promise<void>;
 }
 
 export * from "./session-store/exports.js";

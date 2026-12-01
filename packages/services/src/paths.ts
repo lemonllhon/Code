@@ -58,6 +58,11 @@ export function getPromptLibraryPath(): string {
   return join(getAppConfigDir(), "prompt-library.json");
 }
 
+/** Host 托管本地 lcode.cjs 子进程复用的 V8 编译缓存目录。 */
+export function getAgentCompileCacheDir(): string {
+  return join(getAppConfigDir(), "cache", "agent-compile-cache");
+}
+
 function readEnvValue(env: Record<string, string | undefined>, key: string): string | undefined {
   const direct = env[key]?.trim();
   if (direct) {

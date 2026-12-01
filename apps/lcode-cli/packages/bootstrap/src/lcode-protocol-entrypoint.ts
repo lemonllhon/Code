@@ -1,11 +1,7 @@
-import type { SessionId } from "@lcode/contracts";
-import { createConfig, resolvePath } from "@lcode/adapters/config";
 import { join } from "node:path";
-import { createNodeToolArtifactStore } from "@lcode/adapters/storage";
+import { createConfig, resolvePath } from "@lcode/adapters/config";
+import { createNodeToolArtifactStore, type SqliteSessionStore } from "@lcode/adapters/storage";
 import { createConversationReadPorts } from "./app/conversation-read-ports.js";
-import { deleteModelIODebugRecords, deleteSessionRuntimeArtifacts } from "@lcode/adapters";
-import { createNodeModelSelectionFacade } from "@lcode/provider-node";
-import { resolveModelSelectionSpeed } from "@lcode/provider";
 import { createNodeLoggerFactory } from "@lcode/adapters/logging";
 import {
   createMcpAdapterConnectionPool,
@@ -14,15 +10,21 @@ import {
   type McpTelemetryTracker,
 } from "@lcode/adapters/mcp";
 import {
+  createOfficialMcpTrustedOriginRegistry,
+  LCODE_WORKSPACE_IDENTITY_ENV,
   lcodeProtocolNotifications,
+  OFFICIAL_MCP_DEV_TRUSTED_ORIGINS_ENV,
+  resolveRuntimeLCodeEndpointOrigin,
   type LCodeMcpResourceSample,
   type LCodeMcpTelemetryEvent,
 } from "@lcode/shared";
-import type { SqliteSessionStore } from "@lcode/adapters/storage";
-import { traceContextToLogContext, createRootTraceContext } from "@lcode/contracts";
-import type { McpPort } from "@lcode/contracts";
+import {
+  createRootTraceContext,
+  traceContextToLogContext,
+  type McpPort,
+  type SessionId,
+} from "@lcode/contracts";
 import type { RunLCodeProtocolAgentOptions } from "./app/types.js";
-import { createLCodeApp } from "./app/create-app.js";
 import {
   createNodeReplBrowserBroker,
   type NodeReplBrowserBroker,
@@ -40,12 +42,6 @@ import {
   createOfficialMcpAuthHeadersPort,
   type OfficialMcpAuthRequestContext,
 } from "./lcode-protocol/official-mcp-auth-port.js";
-import {
-  createOfficialMcpTrustedOriginRegistry,
-  OFFICIAL_MCP_DEV_TRUSTED_ORIGINS_ENV,
-  LCODE_WORKSPACE_IDENTITY_ENV,
-  resolveRuntimeLCodeEndpointOrigin,
-} from "@lcode/shared";
 import { LCodeProtocolAgentServer } from "./lcode-protocol/server.js";
 import { LCodeProtocolNdjsonConnection } from "./lcode-protocol/transport.js";
 import {
@@ -56,7 +52,9 @@ import { resolveProtocolRuntimeSurface } from "./lcode-protocol/runtime-surface.
 import {
   applyProtocolPresentationSurface,
   applyProtocolProviderRegistry,
+  createProtocolEffectiveModelSelectionResolver,
 } from "./lcode-protocol/runtime-app-options.js";
+import { scheduleProtocolCompileCacheFlush } from "./lcode-protocol/compile-cache.js";
 import { startProtocolResourceSampler } from "./lcode-protocol/resource-sampler.js";
 import { acquireProtocolStartupResource } from "./lcode-protocol/startup-resource.js";
 import type { LCodeProcessResourceSampler } from "./process-resource-sampler.js";
@@ -113,6 +111,7 @@ export async function runLCodeProtocolAgent(
   let mcpResourceSink: ((samples: LCodeMcpResourceSample[]) => void) | undefined;
   let mcpTelemetrySink: ((event: LCodeMcpTelemetryEvent) => void) | undefined;
   let processResourceSampler: LCodeProcessResourceSampler | undefined;
+  let cancelCompileCacheFlush: (() => void) | undefined;
   let providerRegistryRuntime:
     | Awaited<ReturnType<typeof acquireProtocolProviderRegistryRuntime>>
     | undefined;
@@ -239,7 +238,7 @@ export async function runLCodeProtocolAgent(
           });
     mcpPort = mcpConnectionPool?.acquireLease({ leaseId: "protocol-settings" });
     const activeProviderRegistryRuntime = providerRegistryRuntime;
-    const modelSelectionFacade = createNodeModelSelectionFacade(
+    const resolveEffectiveModelSelection = createProtocolEffectiveModelSelectionResolver(
       activeProviderRegistryRuntime.runtime.registryService,
     );
     options.lifecycle?.signal.throwIfAborted();
@@ -252,10 +251,13 @@ export async function runLCodeProtocolAgent(
     });
     const server = (serverForCleanup = new LCodeProtocolAgentServer({
       deleteSessionDiagnostics: async (ids) => {
+        // 按需加载模型诊断清理辅助，避免 app-server 冷启提前拉起 @lcode/adapters 根入口与 AI SDK。
+        const { deleteModelIODebugRecords, deleteSessionRuntimeArtifacts } =
+          await import("@lcode/adapters/model");
         const cliRoot = getCliStorageRoot(storageRoot);
         await deleteModelIODebugRecords(ids, [
-          getModelIoDir(getCliStorageRoot(storageRoot), false),
-          getModelIoDir(getCliStorageRoot(storageRoot), true),
+          getModelIoDir(cliRoot, false),
+          getModelIoDir(cliRoot, true),
         ]);
         await deleteSessionRuntimeArtifacts(ids, cliRoot);
       },
@@ -272,36 +274,16 @@ export async function runLCodeProtocolAgent(
         workspaceArtifacts.beginPromptAttachment(`draft-${draftId}` as SessionId, mime),
       readWorkspaceCheckpointArtifact: async (uri) =>
         (await workspaceArtifacts.readToolResultArtifact({ uri })).content,
-      createLCodeApp: (appOptions = {}) =>
-        createLCodeApp({
+      createLCodeApp: async (appOptions = {}) => {
+        // 延迟到首个写路径/执行路径才加载 create-app 与完整工具/模型模块，冷启只读订阅免去其求值开销。
+        const { createLCodeApp } = await import("./app/create-app.js");
+        return createLCodeApp({
           ...applyProtocolProviderRegistry(
             applyProtocolPresentationSurface(appOptions, presentationSurface),
             activeProviderRegistryRuntime.runtime.registryService,
             activeProviderRegistryRuntime.configuredDefaultModelSelection,
           ),
-          // 只读同进程已应用快照；不为子任务另发 Host RPC，也不在 ModelFactory 偷换模型。
-          resolveEffectiveModelSelection: (selection, parent) => {
-            let view = modelSelectionFacade.getView(undefined, undefined, { selection });
-            if (
-              selection.options?.speed === undefined &&
-              !view.selectionIssue &&
-              view.effectiveSelection
-            ) {
-              // 先按原规则对应账号，再给未来模板继承父速度；目标不支持则由同一规则选正常默认。
-              const candidate = { ...selection, providerId: view.effectiveSelection.providerId };
-              const inherited = resolveModelSelectionSpeed(
-                activeProviderRegistryRuntime.runtime.registryService.getView(),
-                candidate,
-                parent,
-              );
-              if (inherited !== candidate)
-                view = modelSelectionFacade.getView(undefined, undefined, { selection: inherited });
-            }
-            return {
-              effectiveSelection: view.effectiveSelection ?? null,
-              selectionIssue: view.selectionIssue,
-            };
-          },
+          resolveEffectiveModelSelection,
           env: {
             ...telemetryEnv,
             ...appOptions.env,
@@ -320,7 +302,8 @@ export async function runLCodeProtocolAgent(
           sourceTitle: "electron",
           onToolExecResource: (params) =>
             connection.send({ method: lcodeProtocolNotifications.toolExecResource, params }),
-        }),
+        });
+      },
       cwd: options.cwd,
       env: options.env,
       loggerFactory,
@@ -389,6 +372,7 @@ export async function runLCodeProtocolAgent(
       event: "lcode_protocol.startup.completed",
       stage: "total",
     });
+    cancelCompileCacheFlush = scheduleProtocolCompileCacheFlush();
     await connection.waitForClose();
   } catch (error) {
     options.lifecycle?.requestShutdown(
@@ -400,6 +384,7 @@ export async function runLCodeProtocolAgent(
     });
     throw error;
   } finally {
+    cancelCompileCacheFlush?.();
     options.lifecycle?.requestShutdown();
     await finalizeProtocolRuntime({
       cleanup,

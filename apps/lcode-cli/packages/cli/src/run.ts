@@ -1,4 +1,3 @@
-import { runDoctor } from "./doctor-command.js";
 import {
   pluginsCommandFlags,
   commandName,
@@ -14,7 +13,7 @@ import {
   buildHeadlessTargetCommand,
 } from "./run-options.js";
 import { extractDisallowedToolsArgs, parseGlobalArgs } from "./arguments.js";
-import { createNodeLoggerFactory } from "@lcode/adapters";
+import { createNodeLoggerFactory } from "@lcode/adapters/logging";
 import type { PresentationSurface } from "@lcode/core";
 import type { UiLocale } from "@lcode/i18n";
 import type { RunContext, GlobalOptions } from "@lcode/shared-types";
@@ -25,19 +24,11 @@ import {
   shouldLoadCliDotenvForProtocolServer,
 } from "./env.js";
 import { formatCliHelp } from "./help.js";
-import { runHooksCommand } from "./hooks-trust-command.js";
 import { detectCliLocale } from "./locale.js";
-import { loadBootstrapModule } from "./bootstrap-loader.js";
-import { runEmbeddedSearchCli } from "./internal-search/embedded-search-cli.js";
-import { runCommandsCommand } from "./commands-command.js";
+import { loadProtocolEntrypointModule } from "./bootstrap-loader.js";
 import { resolveCliCwd } from "./cwd.js";
-import { runLoginCommand, runLogoutCommand } from "./login-command.js";
 import { isPluginHostInvocation, runPluginHostCommand } from "./plugin-host-command.js";
 import { isDwfChildInvocation, runDwfChildCommand } from "./dwf-child-command.js";
-import { runPrompt } from "./prompt-command.js";
-import { runPluginsCommand } from "./plugins-command.js";
-import { runSkillsCommand } from "./skills-command.js";
-import { runTuiCommand } from "./tui-command.js";
 import type {
   CliPermissionMode,
   CliResumeRequest,
@@ -102,7 +93,7 @@ const runLCodeProtocolCommand = async (
     }
 
     const runProtocolAgent =
-      deps.runLCodeProtocolAgent ?? (await loadBootstrapModule()).runLCodeProtocolAgent;
+      deps.runLCodeProtocolAgent ?? (await loadProtocolEntrypointModule()).runLCodeProtocolAgent;
     await runProtocolAgent({
       lifecycle: deps.protocolLifecycle,
       cwd: workingDirectory,
@@ -126,6 +117,7 @@ const runLCodeProtocolCommand = async (
 
 export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<number> => {
   if (ctx.argv[0] === "__internal-search") {
+    const { runEmbeddedSearchCli } = await import("./internal-search/embedded-search-cli.js");
     return runEmbeddedSearchCli(ctx.argv.slice(1), {
       cwd: (deps.cwd ?? process.cwd)(),
       stderr: ctx.stderr,
@@ -145,6 +137,7 @@ export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<
   }
 
   if (ctx.argv[0] === "hooks") {
+    const { runHooksCommand } = await import("./hooks-trust-command.js");
     return await runHooksCommand(ctx, deps, version);
   }
 
@@ -336,31 +329,17 @@ export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<
     },
   };
 
-  if (typeof parsed.values.prompt === "string") {
+  if (typeof parsed.values.prompt === "string" || targetRequest) {
+    const { runPrompt } = await import("./prompt-command.js");
+    const isPrompt = typeof parsed.values.prompt === "string";
     return await runPrompt(
       ctx,
-      parsed.values.prompt,
-      parsed.values.attach ?? [],
+      isPrompt ? (parsed.values.prompt as string) : buildHeadlessTargetCommand(targetRequest!),
+      isPrompt ? (parsed.values.attach ?? []) : [],
       options,
       commandDeps,
       version,
-      mode ?? DEFAULT_HEADLESS_PROMPT_MODE,
-      resumeRequest,
-      toolDisallowlist,
-      forceMcs,
-      presentationSurface,
-    );
-  }
-
-  if (targetRequest) {
-    return await runPrompt(
-      ctx,
-      buildHeadlessTargetCommand(targetRequest),
-      [],
-      options,
-      commandDeps,
-      version,
-      mode,
+      isPrompt ? (mode ?? DEFAULT_HEADLESS_PROMPT_MODE) : mode,
       resumeRequest,
       toolDisallowlist,
       forceMcs,
@@ -385,9 +364,16 @@ export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<
         parsed.values["prepare-storage"] === true,
       );
     case "doctor":
-      return runDoctor(ctx, options, workingDirectory, version);
+      return (await import("./doctor-command.js")).runDoctor(
+        ctx,
+        options,
+        workingDirectory,
+        version,
+      );
     case "login":
-      return await runLoginCommand(
+      return await (
+        await import("./login-command.js")
+      ).runLoginCommand(
         ctx,
         options,
         commandDeps,
@@ -395,12 +381,16 @@ export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<
         parsed.positionals.slice(1),
       );
     case "logout":
-      return await runLogoutCommand(ctx, options, commandDeps);
+      return await (await import("./login-command.js")).runLogoutCommand(ctx, options, commandDeps);
     case "commands":
-      return await runCommandsCommand(ctx, options, commandDeps, parsed.positionals.slice(1));
+      return await (
+        await import("./commands-command.js")
+      ).runCommandsCommand(ctx, options, commandDeps, parsed.positionals.slice(1));
     case "plugin":
     case "plugins":
-      return await runPluginsCommand(
+      return await (
+        await import("./plugins-command.js")
+      ).runPluginsCommand(
         ctx,
         options,
         commandDeps,
@@ -408,9 +398,13 @@ export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<
         pluginsCommandFlags(parsed.values),
       );
     case "skills":
-      return await runSkillsCommand(ctx, options, commandDeps, parsed.positionals.slice(1));
+      return await (
+        await import("./skills-command.js")
+      ).runSkillsCommand(ctx, options, commandDeps, parsed.positionals.slice(1));
     case "tui":
-      return await runTuiCommand(
+      return await (
+        await import("./tui-command.js")
+      ).runTuiCommand(
         ctx,
         options,
         commandDeps,

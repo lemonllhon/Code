@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./protocol-entrypoint": {
+      "types": "./dist/lcode-protocol-entrypoint.d.ts",
+      "import": "./dist/lcode-protocol-entrypoint.js"
+    },
     "./v4-replay": {
       "types": "./dist/lcode-protocol-v4/replay.d.ts",
       "import": "./dist/lcode-protocol-v4/replay.js"
