@@ -1,6 +1,14 @@
 import { readInheritedSelectionContext } from "./repositories/selection-context-read.js";
-import { saveMessageSync } from "./repositories/messages.js";
-import type { MessagePart, SessionStorePort } from "@lcode/contracts";
+import { countMessages, readMessagePrefix, saveMessageSync } from "./repositories/messages.js";
+import * as tailRead from "./repositories/message-tail-read.js";
+import type {
+  MessageId,
+  MessageInfo,
+  MessagePart,
+  MessageWithParts,
+  SessionId,
+  SessionStorePort,
+} from "@lcode/contracts";
 import type { SqliteStoreAccess } from "./store-access.js";
 import * as parts from "./repositories/message-parts.js";
 
@@ -52,5 +60,41 @@ export const messagePartMethods = {
   ): Promise<void> {
     this.throwBeforeWrite();
     parts.saveParts(this.db, input, () => materializeInheritedMessage(this, input));
+  },
+  async countMessages(this: SqliteStoreAccess, input: { sessionID: SessionId }): Promise<number> {
+    return countMessages(this.db, input.sessionID);
+  },
+  async readMessagePrefix(
+    this: SqliteStoreAccess,
+    input: { sessionID: SessionId; limit: number },
+  ): Promise<MessageWithParts[]> {
+    return readMessagePrefix(this.db, input.sessionID, input.limit);
+  },
+  async messageInfos(
+    this: SqliteStoreAccess,
+    input: { sessionID: SessionId },
+  ): Promise<MessageInfo[]> {
+    return tailRead.readMessageInfos(this.db, input.sessionID);
+  },
+  async messagesByIds(
+    this: SqliteStoreAccess,
+    input: { sessionID: SessionId; messageIDs: readonly MessageId[] },
+  ): Promise<MessageWithParts[]> {
+    return tailRead.readMessagesByIds(this.db, input.sessionID, input.messageIDs);
+  },
+  async countParts(this: SqliteStoreAccess, input: { sessionID: SessionId }): Promise<number> {
+    return tailRead.countParts(this.db, input.sessionID);
+  },
+  async readCompactionParts(
+    this: SqliteStoreAccess,
+    input: { sessionID: SessionId },
+  ): Promise<MessagePart[]> {
+    return tailRead.readCompactionParts(this.db, input.sessionID);
+  },
+  async findMessageIdsWithToolName(
+    this: SqliteStoreAccess,
+    input: { sessionID: SessionId; toolName: string },
+  ): Promise<MessageId[]> {
+    return tailRead.findMessageIdsWithToolName(this.db, input.sessionID, input.toolName);
   },
 };

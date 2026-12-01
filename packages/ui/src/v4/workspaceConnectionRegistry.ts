@@ -86,8 +86,12 @@ const registry = new Map<string, RegistryEntry>();
 /** 本机 endpoint 的保留键（与 sessionsIndexRegistry / task list shardKey 口径一致）。 */
 const LOCAL_WORKSPACE_CONNECTION_ENDPOINT = "__base__";
 
-/** 引用归零后延迟释放窗口（ms）；与 SessionDataLayer keep-warm 同标度。 */
-const WORKSPACE_CONNECTION_KEEP_WARM_MS = 30_000;
+/**
+ * 引用归零后延迟释放窗口（ms）：180 秒。
+ * 根因：原 30 秒过短，用户在 2–3 个工作区之间短时切回时频繁触发 workspace-idle 回收，
+ * 导致 1.5–1.8s CLI 冷重启并清空内存缓存；SessionDataLayer 仍保持 30 秒回收渲染订阅。
+ */
+const WORKSPACE_CONNECTION_KEEP_WARM_MS = 180_000;
 
 /** 注册表条目键 = endpoint + workspaceKey（同 workspaceKey 不同 endpoint 不共用）。 */
 function buildWorkspaceConnectionKey(scope: WorkspaceConnectionScope): string {

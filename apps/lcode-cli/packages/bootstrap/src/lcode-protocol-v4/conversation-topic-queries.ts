@@ -125,26 +125,32 @@ export function seedSubagents(
  * （rows/range 数据源 + findRow/messageId 锚点都依赖它），只在打帧边界截断。
  */
 export function getWireSnapshot(
-  state: Pick<ConversationTopicState, "projection">,
+  state: Pick<ConversationTopicState, "projection"> &
+    Partial<Pick<ConversationTopicState, "deferredOlderHistory">>,
   snapshot = state.projection.getSnapshot(),
 ): ConversationSnapshot {
   return getWireSnapshotForProfile(state, DELIVERY_PROFILES.continuous, snapshot);
 }
 
 export function getWireSnapshotForProfile(
-  state: Pick<ConversationTopicState, "projection">,
+  state: Pick<ConversationTopicState, "projection"> &
+    Partial<Pick<ConversationTopicState, "deferredOlderHistory">>,
   profile: DeliveryProfile,
   snapshot = state.projection.getSnapshot(),
 ): ConversationSnapshot {
   const visibleRows = filterConversationRowsForProfile(snapshot.rows.window, profile);
+  const deferredOlderHistory = state.deferredOlderHistory;
+  const hasDeferredOlder = Boolean(deferredOlderHistory?.hasRemaining());
   // 完整可见投影是只读视图。仅复制交付窗口，避免长历史每次订阅都复制全量行。
   return {
     ...snapshot,
     rows: {
       ...snapshot.rows,
       window: visibleRows.slice(-PROTOCOL_V4_LIMITS.snapshotTailWindowRows),
-      totalCount: visibleRows.length,
-      firstRowId: visibleRows[0]?.rowId ?? null,
+      totalCount:
+        visibleRows.length +
+        (hasDeferredOlder ? deferredOlderHistory!.estimatedRemainingRows() : 0),
+      firstRowId: hasDeferredOlder ? 1 : (visibleRows[0]?.rowId ?? null),
     },
   };
 }
@@ -254,7 +260,8 @@ export function measureWireSnapshotBytes(
  * 只读、无状态、超时重发安全；atLogEpoch 供客户端陈旧读整体丢弃。
  */
 export function getRowsRange(
-  state: Pick<ConversationTopicState, "logEpoch" | "projection">,
+  state: Pick<ConversationTopicState, "logEpoch" | "projection"> &
+    Partial<Pick<ConversationTopicState, "deferredOlderHistory">>,
   params: { beforeRowId?: number; limit: number },
   deliveryProfile: DeliveryProfileName = "replayable",
 ): V4ConversationRowsRangeResult {
@@ -282,7 +289,7 @@ export function getRowsRange(
     atSeq: snapshot.seq,
     atRevision: snapshot.revision,
     atLogEpoch: state.logEpoch,
-    hasMore: start > 0,
+    hasMore: start > 0 || Boolean(state.deferredOlderHistory?.hasRemaining()),
   };
 }
 

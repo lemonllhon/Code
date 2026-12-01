@@ -13,6 +13,8 @@ import {
 } from "./conversation-topic-state.js";
 import { ProjectionPayloadTooLargeError } from "./conversation-topic-buffer.js";
 import type { DeferredFileChangeHydrator } from "./deferred-file-change-summaries.js";
+import type { DeferredOlderHistoryController } from "./deferred-older-history.js";
+import type { TurnModelBaseline } from "./product-projection-state.js";
 import type { TopicFrameReservation } from "./topic-frame-reservation.js";
 
 /**
@@ -80,7 +82,10 @@ function hydrationSequenceNumberBytes(sequenceNumber: number): number {
 
 export interface ConversationRehydrateOptions {
   logEpoch?: string;
+  initialRowIdOffset?: number;
+  initialLastTurnModel?: TurnModelBaseline;
   deferredFileChangeHydrator?: DeferredFileChangeHydrator | null;
+  deferredOlderHistory?: DeferredOlderHistoryController | null;
   hydrationTiming?: Omit<ConversationHydrationTiming, "cliResumeMs" | "cliRehydrateMs">;
   onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError, event: SessionEvent) => void;
   preserveReservation?: (reservation: TopicFrameReservation<ConversationTopicFrame>) => boolean;
@@ -100,6 +105,7 @@ export function rehydrate(
   state: Pick<
     ConversationTopicState,
     | "deferredFileChangeHydrator"
+    | "deferredOlderHistory"
     | "floorSeq"
     | "lastHydrationTiming"
     | "log"
@@ -132,6 +138,8 @@ export function rehydrate(
     subscriberBufferMaxBytes: state.subscriberBufferMaxBytes,
     workflowOwnerUnavailable: blockers.workflowOwnerUnavailable,
     worktreeRecoveryRequired: blockers.worktreeRecoveryRequired,
+    ...(options.initialRowIdOffset ? { initialRowIdOffset: options.initialRowIdOffset } : {}),
+    ...(options.initialLastTurnModel ? { initialLastTurnModel: options.initialLastTurnModel } : {}),
   };
   let candidate = createConversationTopicState(state.sessionId, logEpoch, candidateOptions);
   const usedBatchHydration = tryBatchHydration(candidate, events);
@@ -153,6 +161,7 @@ export function rehydrate(
   state.projection = candidate.projection;
   state.logEpoch = logEpoch;
   state.deferredFileChangeHydrator = options.deferredFileChangeHydrator ?? null;
+  state.deferredOlderHistory = options.deferredOlderHistory ?? null;
   state.lastHydrationTiming = {
     ...options.hydrationTiming,
     cliRehydrateMs: Math.max(0, Math.round(performance.now() - rehydrateStartedAt)),

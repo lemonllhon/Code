@@ -65,6 +65,24 @@ export function mergeOlderRows(
   return [...older, ...window];
 }
 
+/** 合并 rows/range 响应并在 `hasMore === false` 时收敛 `firstRowId`，避免空洞首行重复翻页。 */
+export function applyOlderRowsPage(
+  snapshot: ConversationSnapshot,
+  fetched: readonly ConversationRow[],
+  hasMore: boolean,
+): ConversationSnapshot | null {
+  const merged = mergeOlderRows(snapshot.rows.window, fetched);
+  const nextWindow = merged ?? snapshot.rows.window;
+  const nextFirstRowId = !hasMore
+    ? (nextWindow[0]?.rowId ?? snapshot.rows.firstRowId)
+    : snapshot.rows.firstRowId;
+  if (merged === null && nextFirstRowId === snapshot.rows.firstRowId) return null;
+  return {
+    ...snapshot,
+    rows: { ...snapshot.rows, window: nextWindow, firstRowId: nextFirstRowId },
+  };
+}
+
 function isTurnLightBoundary(row: ConversationRow | undefined, turnId: string): boolean {
   return (
     row !== undefined &&

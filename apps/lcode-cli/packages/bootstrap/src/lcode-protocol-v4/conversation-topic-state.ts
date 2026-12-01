@@ -8,7 +8,9 @@ import type {
 } from "@lcode/shared/lcode-protocol-v4";
 import { PROTOCOL_V4_LIMITS } from "@lcode/shared/lcode-protocol-v4";
 import type { DeferredFileChangeHydrator } from "./deferred-file-change-summaries.js";
+import type { DeferredOlderHistoryController } from "./deferred-older-history.js";
 import { ProductProjection } from "./product-projection.js";
+import type { TurnModelBaseline } from "./product-projection-state.js";
 import type { TopicFrameReservation } from "./topic-frame-reservation.js";
 import { getWireSnapshot, measureWireSnapshotBytes } from "./conversation-topic-queries.js";
 import { nonNegativeHardBound } from "./conversation-topic-buffer.js";
@@ -59,6 +61,8 @@ export interface ConversationResyncRequest {
 export interface ConversationTopicPublisherOptions {
   workflowOwnerUnavailable?: ConversationSnapshot["workflowOwnerUnavailable"];
   worktreeRecoveryRequired?: ConversationSnapshot["worktreeRecoveryRequired"];
+  initialRowIdOffset?: number;
+  initialLastTurnModel?: TurnModelBaseline;
   /** CLI 时钟（frame.sentAt / clockOffset 估计源）。 */
   now?: () => number;
   /** 事件保留窗（条），默认 PROTOCOL_V4_LIMITS.eventRetentionPerSession。 */
@@ -115,6 +119,8 @@ export interface ConversationTopicState {
   wireSnapshotBytesUpperBound: number;
   /** 长会话冷打开阶段延后的历史文件变更按需加载器；rehydrate 换代时原子替换。 */
   deferredFileChangeHydrator: DeferredFileChangeHydrator | null;
+  /** 长会话尾窗冷加载尚未物化的更早历史分块控制器；rehydrate 换代时原子替换。 */
+  deferredOlderHistory: DeferredOlderHistoryController | null;
   /** 最近一次冷恢复/重物化的子阶段耗时诊断（仅用于冷 subscribe ACK openTiming）。 */
   lastHydrationTiming: ConversationHydrationTiming | null;
 }
@@ -155,6 +161,7 @@ export function createConversationTopicState(
     nextLogicalFrameSerial: 1,
     wireSnapshotBytesUpperBound: 0,
     deferredFileChangeHydrator: null,
+    deferredOlderHistory: null,
     lastHydrationTiming: null,
   };
   state.wireSnapshotBytesUpperBound = measureWireSnapshotBytes(state, getWireSnapshot(state));

@@ -162,6 +162,22 @@ export interface SessionStorePort {
   /** 与 messages 相同的可见顺序；普通 actor 的计数不加载正文。 */
   countMessages?(input: { sessionID: SessionId }): Promise<number>;
   readMessagePrefix?(input: { sessionID: SessionId; limit: number }): Promise<MessageWithParts[]>;
+  /** 与 messages 相同的可见顺序，但仅解码 message 表头（不读 part 表），供 revert 裁剪与尾窗切分复用。 */
+  messageInfos?(input: { sessionID: SessionId }): Promise<MessageInfo[]>;
+  /** 按精确 messageIDs 集合加载对应消息及其全部 part（保序）。 */
+  messagesByIds?(input: {
+    sessionID: SessionId;
+    messageIDs: readonly MessageId[];
+  }): Promise<MessageWithParts[]>;
+  /** 统计目标会话的物理 part 行数，供尾窗冷加载计算安全 rowId 预留基址。 */
+  countParts?(input: { sessionID: SessionId }): Promise<number>;
+  /** 仅读取目标会话中用于上下文趋势的 compaction / context_compaction part。 */
+  readCompactionParts?(input: { sessionID: SessionId }): Promise<MessagePart[]>;
+  /** 查找目标会话中包含指定工具名调用的 messageID 列表（如 ExitPlanMode 计划目录按需补齐）。 */
+  findMessageIdsWithToolName?(input: {
+    sessionID: SessionId;
+    toolName: string;
+  }): Promise<MessageId[]>;
   /** 与种子完成凭据同事务写入；已有目标尾部保留。 */
   commitTranscriptSeed?(input: {
     entry: SessionEntryInfo;

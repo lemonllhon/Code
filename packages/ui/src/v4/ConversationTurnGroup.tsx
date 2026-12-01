@@ -618,6 +618,14 @@ function ConversationWorkSegmentFlow({
     segment.workStatus?.state === "running" && segment.overview && !reviewing
       ? segment.assistantHistoryRows.findLast((row) => row.kind === "assistantText")
       : undefined;
+  const foldedTextNode = foldedText ? (
+    <ConversationTurnRow
+      row={foldedText}
+      context={context}
+      hideAssistantActions
+      assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+    />
+  ) : null;
   const shouldShowHistoryStatus =
     segment.workStatus !== undefined &&
     (segment.assistantHistoryRows.length > 0 || segment.workStatus.state !== "completed");
@@ -732,14 +740,7 @@ function ConversationWorkSegmentFlow({
             return (
               <Fragment key={itemKey}>
                 {showHistoryStatus && historyHeader}
-                {foldedText && item.rows.includes(foldedText) ? (
-                  <ConversationTurnRow
-                    row={foldedText}
-                    context={context}
-                    hideAssistantActions
-                    assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-                  />
-                ) : null}
+                {foldedText && item.rows.includes(foldedText) ? foldedTextNode : null}
               </Fragment>
             );
           }
@@ -755,6 +756,8 @@ function ConversationWorkSegmentFlow({
                 <div className="pt-5">
                   <ConversationWorkPhases
                     rows={item.rows}
+                    visibility={context}
+                    liveTextPreview={foldedText && { row: foldedText, content: foldedTextNode }}
                     livePreview={
                       latestRow && {
                         row: latestRow,

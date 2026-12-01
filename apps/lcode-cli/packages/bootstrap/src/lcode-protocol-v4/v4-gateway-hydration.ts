@@ -257,7 +257,10 @@ export async function performHydration(
   publisher.rehydrate(events, {
     // 修复会替换已丢内容的历史，即使新旧 seq 相同，旧 base 也不能续传。
     ...(repairingContent ? { logEpoch: gateway.createLogEpoch(sessionId) } : {}),
+    ...(loaded.initialRowIdOffset ? { initialRowIdOffset: loaded.initialRowIdOffset } : {}),
+    ...(loaded.initialLastTurnModel ? { initialLastTurnModel: loaded.initialLastTurnModel } : {}),
     deferredFileChangeHydrator: loaded.deferredFileChangeHydrator ?? null,
+    deferredOlderHistory: loaded.deferredOlderHistory ?? null,
     hydrationTiming: { cliHydrateLoadMs, ...loaded.loadTiming },
     preserveReservation: (reservation) => gateway.controlReservations.has(reservation),
     ...(recovery ? { recovery } : {}),
@@ -279,6 +282,11 @@ export async function performHydration(
       });
     },
   });
+  if (loaded.deferredOlderHistory?.hasRemaining()) {
+    await publisher.ensureInitialTailWindowSufficient();
+    if (gateway.disposed || buffer.cancelled || gateway.publishers.get(sessionId) !== publisher)
+      throw new Error(`v4 hydration cancelled for session ${sessionId}`);
+  }
   if (gateway.detachedLiveSessions.has(sessionId)) {
     const lastBoundary = events.findLast(
       (event) =>

@@ -14,6 +14,7 @@ import {
   ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS,
   KEEP_WARM_WINDOW_MAX_ROWS,
   LEADING_TURN_COMPLETE_MAX_PAGES,
+  applyOlderRowsPage,
   mergeLeadingTurnCompletionRows,
   trimWindowHeadToBudget,
 } from "./conversationWindowBudget.js";
@@ -361,4 +362,24 @@ test("trimWindowHeadToBudget never splits a large running last turn", () => {
 
   // 整个窗口只剩这一个运行中超长轮时不再裁剪。
   assert.equal(trimWindowHeadToBudget(trimmed, 180, 360), null);
+});
+
+test("applyOlderRowsPage converges firstRowId when tail-window paging exhausts older history", () => {
+  const placeholderFirst = makeTurnRows("turn-first", 1, 1);
+  const tailRows = makeTurnRows("turn-tail", 1001, 5);
+  const snapshot = makeSnapshot([...placeholderFirst, ...tailRows], tailRows, 1);
+
+  // 服务端按尾窗预留 rowId 后返回最后一批更早行且 hasMore=false，firstRowId 收敛到窗口真实首行。
+  const olderChunk = makeTurnRows("turn-old", 12, 3);
+  const converged = applyOlderRowsPage(snapshot, olderChunk, false);
+  assert.ok(converged);
+  assert.equal(converged.rows.window[0]?.rowId, 12);
+  assert.equal(converged.rows.firstRowId, 12);
+  assert.equal(hasOlderRows(converged), false);
+
+  // 空页 + hasMore=false 同样收敛 firstRowId，避免对预留空洞无限翻页。
+  const emptyExhausted = applyOlderRowsPage(snapshot, [], false);
+  assert.ok(emptyExhausted);
+  assert.equal(emptyExhausted.rows.firstRowId, 1001);
+  assert.equal(hasOlderRows(emptyExhausted), false);
 });

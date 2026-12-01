@@ -48,6 +48,8 @@ export async function loadHydrationSubagentsSeed(options: {
   parentSession?: SessionInfo | null;
   liveParent?: LCodeProtocolSessionRecord;
   messages: readonly MessageWithParts[];
+  /** 尾窗冷加载时同步列出持久子会话表，确保更早历史已持久化的 subagent_child ID 不被遗漏。 */
+  includePersistedChildListing?: boolean;
 }): Promise<HydrationSubagentsSeed> {
   const { context, sessionId, liveParent, messages } = options;
   const store = context.deps.sessionStore;
@@ -71,8 +73,21 @@ export async function loadHydrationSubagentsSeed(options: {
     : [];
   const candidates = collectCandidates(parentSession, messages, parentEvents);
   const revision = liveParent?.stateRevision ?? parentSession.time.updated;
+  const listedChildIds = options.includePersistedChildListing
+    ? (
+        await store.listSessions({
+          parentID: parentSession.id,
+          taskTypes: ["subagent_child"],
+          includeArchived: true,
+        })
+      )
+        .filter(
+          (child) => child.parentID === parentSession.id && child.taskType === "subagent_child",
+        )
+        .map((child) => String(child.id))
+    : [];
   if (candidates.length === 0) {
-    return { revision, childSessionIds: [], running: [] };
+    return { revision, childSessionIds: listedChildIds, running: [] };
   }
   const parentProjection = liveParent
     ? await liveParent.app.runtime.getProjection().catch(() => undefined)
@@ -110,7 +125,7 @@ export async function loadHydrationSubagentsSeed(options: {
     (entry): entry is NonNullable<typeof entry> => entry !== null,
   );
   if (persistedChildren.length === 0) {
-    return { revision, childSessionIds: [], running: [] };
+    return { revision, childSessionIds: listedChildIds, running: [] };
   }
 
   const projection = projectSessionSubagents({
@@ -132,9 +147,12 @@ export async function loadHydrationSubagentsSeed(options: {
     ...(parentEvents.length > 0 ? { parentEvents } : {}),
   });
 
+  const childSessionIds = [
+    ...new Set([...listedChildIds, ...persistedChildren.map((entry) => entry.childSessionId)]),
+  ];
   return {
     revision: projection.revision,
-    childSessionIds: persistedChildren.map((entry) => entry.childSessionId),
+    childSessionIds,
     running: projection.running,
   };
 }

@@ -15,6 +15,7 @@ import {
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
 const MAX_CHECKPOINT_FILE_PATHS_CACHE_ENTRIES = 8_000;
+const MAX_SCOPE_RESULT_CACHE_ENTRIES = 128;
 const MAX_PARALLEL_SCOPE_ARTIFACT_READS = 8;
 
 /**
@@ -27,6 +28,44 @@ const MAX_PARALLEL_SCOPE_ARTIFACT_READS = 8;
  * JSON files[].path，并按不可变 ref 有界缓存、分批让出事件循环，避免重复 Zod 校验与主线程阻塞。
  */
 const checkpointFilePathsByRef = new Map<string, readonly string[]>();
+
+/**
+ * 进程级按严格会话水位建键的 fileScopePaths 有界 LRU 缓存。
+ * 根因：存在历史 revert 的超长会话在同一进程内重复请求 fileScopePaths 时，即便全部 artifact
+ * 命中缓存，仍会重复解码消息与遍历千级 checkpoint 造成 800ms+ 开销。
+ * 修复依据：缓存键包含谱系每个会话的更新时间、revert 锚点、checkpoint/rewind 数量与尾项 ID 及
+ * 实时事件数与尾项 ID，任一变化立即失效，且跳过任何 artifact 读取失败的结果。
+ */
+const fileScopePathsByWatermark = new Map<string, readonly string[]>();
+
+function readCachedScopeResult(key: string): readonly string[] | undefined {
+  const hit = fileScopePathsByWatermark.get(key);
+  if (!hit) return undefined;
+  fileScopePathsByWatermark.delete(key);
+  fileScopePathsByWatermark.set(key, hit);
+  return hit;
+}
+
+function writeCachedScopeResult(key: string, paths: readonly string[]): void {
+  fileScopePathsByWatermark.delete(key);
+  fileScopePathsByWatermark.set(key, paths);
+  while (fileScopePathsByWatermark.size > MAX_SCOPE_RESULT_CACHE_ENTRIES) {
+    const oldest = fileScopePathsByWatermark.keys().next().value;
+    if (oldest === undefined) break;
+    fileScopePathsByWatermark.delete(oldest);
+  }
+}
+
+function formatRevertWatermark(revert: SessionInfo["revert"]): string {
+  if (!revert?.targetMessageID) return "";
+  return [
+    revert.targetMessageID,
+    revert.branchCutAfterMessageID ?? "",
+    revert.createdMessageID ?? "",
+    revert.branchGeneration ?? 0,
+    revert.keptMessageIDs?.length ?? 0,
+  ].join(":");
+}
 
 function readCachedCheckpointPaths(snapshotRef: string): readonly string[] | undefined {
   const hit = checkpointFilePathsByRef.get(snapshotRef);
@@ -127,25 +166,68 @@ export async function collectSessionFileScopePaths(options: {
   parentSession: SessionInfo;
   fileScopeSessionIds: readonly string[];
 }): Promise<string[] | undefined> {
+  const startedAt = performance.now();
   const { context, store, parentSession, fileScopeSessionIds } = options;
+  const uniqueSessionIds = [...new Set(fileScopeSessionIds)];
+  const scopeEntries = await Promise.all(
+    uniqueSessionIds.map(async (sessionId) => {
+      const sid = sessionId as SessionId;
+      const session = sessionId === parentSession.id ? parentSession : await store.getSession(sid);
+      const liveRecord = context.sessions.get(sessionId);
+      const [checkpointEntries, rewindEntries, liveEvents] = await Promise.all([
+        store.sessionEntries?.({
+          sessionID: sid,
+          type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+        }) ?? Promise.resolve([]),
+        store.sessionEntries?.({
+          sessionID: sid,
+          type: SESSION_ENTRY_WORKSPACE_FILE_REWIND,
+        }) ?? Promise.resolve([]),
+        liveRecord ? liveRecord.eventStore.getEvents(sid).catch(() => []) : Promise.resolve([]),
+      ]);
+      const watermark = [
+        sessionId,
+        session?.time.updated ?? 0,
+        formatRevertWatermark(session?.revert),
+        checkpointEntries.length,
+        checkpointEntries.at(-1)?.id ?? "",
+        rewindEntries.length,
+        rewindEntries.at(-1)?.id ?? "",
+        liveEvents.length,
+        liveEvents.at(-1)?.id ?? "",
+      ].join("|");
+      return { sessionId, sid, session, checkpointEntries, rewindEntries, liveEvents, watermark };
+    }),
+  );
+
+  const scopeCacheKey = scopeEntries.map((entry) => entry.watermark).join(";");
+  const cachedScopeResult = readCachedScopeResult(scopeCacheKey);
+  if (cachedScopeResult) {
+    context.logger?.info("LCode Protocol session file scope paths resolved", {
+      cacheHit: true,
+      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      event: "lcode_protocol.session.file_scope_paths",
+      module: "bootstrap.lcode_protocol",
+      pathCount: cachedScopeResult.length,
+      sessionCount: scopeEntries.length,
+      sessionId: parentSession.id,
+    });
+    return [...cachedScopeResult];
+  }
+
   const collectedPaths = new Set<string>();
   const pendingReads = new Map<string, PendingSnapshotRead>();
+  let totalCheckpointCount = 0;
+  let revertBranchCount = 0;
 
-  for (const sessionId of new Set(fileScopeSessionIds)) {
-    const sid = sessionId as SessionId;
-    const session = sessionId === parentSession.id ? parentSession : await store.getSession(sid);
-    const liveRecord = context.sessions.get(sessionId);
-    const [checkpointEntries, rewindEntries, liveEvents] = await Promise.all([
-      store.sessionEntries?.({
-        sessionID: sid,
-        type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
-      }) ?? Promise.resolve([]),
-      store.sessionEntries?.({
-        sessionID: sid,
-        type: SESSION_ENTRY_WORKSPACE_FILE_REWIND,
-      }) ?? Promise.resolve([]),
-      liveRecord ? liveRecord.eventStore.getEvents(sid).catch(() => []) : Promise.resolve([]),
-    ]);
+  for (const {
+    sessionId,
+    sid,
+    session,
+    checkpointEntries,
+    rewindEntries,
+    liveEvents,
+  } of scopeEntries) {
     if (checkpointEntries.length === 0 && rewindEntries.length === 0 && liveEvents.length === 0) {
       continue;
     }
@@ -180,12 +262,16 @@ export async function collectSessionFileScopePaths(options: {
       }
     }
     if (checkpointsById.size === 0) continue;
+    totalCheckpointCount += checkpointsById.size;
 
-    // 仅当该会话存在 conversation revert 时才读取消息列表裁剪活跃分支；常规会话零消息读取。
+    // 仅当该会话存在 conversation revert 时才裁剪活跃分支；优先读取轻量 messageInfos 避免解码全量 part。
     let activeMessageIds: Set<string> | null = null;
     if (session?.revert?.targetMessageID) {
-      const messages = await store.messages({ sessionID: sid });
-      const activeBranch = selectActiveConversationBranch(messages, {
+      revertBranchCount += 1;
+      const branchSource = store.messageInfos
+        ? (await store.messageInfos({ sessionID: sid })).map((info) => ({ info }))
+        : await store.messages({ sessionID: sid });
+      const activeBranch = selectActiveConversationBranch(branchSource, {
         branchCutAfterMessageId: session.revert.branchCutAfterMessageID,
         rewindCreatedMessageId: session.revert.createdMessageID,
         rewindKeptMessageIds: session.revert.keptMessageIDs,
@@ -218,7 +304,21 @@ export async function collectSessionFileScopePaths(options: {
   }
 
   if (pendingReads.size === 0) {
-    return [...collectedPaths].sort();
+    const sorted = [...collectedPaths].sort();
+    writeCachedScopeResult(scopeCacheKey, sorted);
+    context.logger?.info("LCode Protocol session file scope paths resolved", {
+      cacheHit: false,
+      checkpointCount: totalCheckpointCount,
+      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      event: "lcode_protocol.session.file_scope_paths",
+      module: "bootstrap.lcode_protocol",
+      pathCount: sorted.length,
+      revertBranchCount,
+      sessionCount: scopeEntries.length,
+      sessionId: parentSession.id,
+      uncachedArtifactCount: 0,
+    });
+    return sorted;
   }
 
   const ports = context.deps.conversationReadPorts;
@@ -243,6 +343,7 @@ export async function collectSessionFileScopePaths(options: {
 
   const queue = [...pendingReads.values()];
   let unsupportedArtifactRead = false;
+  let hadArtifactReadError = false;
   // 按小批次并发读取并在批次间让出事件循环，防止后台扫描阻塞用户并发触发的上滚 rowsRange RPC。
   for (let offset = 0; offset < queue.length; offset += MAX_PARALLEL_SCOPE_ARTIFACT_READS) {
     if (offset > 0) await yieldEventLoop();
@@ -259,6 +360,7 @@ export async function collectSessionFileScopePaths(options: {
           writeCachedCheckpointPaths(item.snapshotRef, paths);
           for (const filePath of paths) collectedPaths.add(filePath);
         } catch (error) {
+          hadArtifactReadError = true;
           context.logger?.warn("LCode Protocol session file scope artifact read failed", {
             error: error instanceof Error ? error.message : String(error),
             event: "lcode_protocol.session.file_scope_artifact_read_failed",
@@ -273,5 +375,21 @@ export async function collectSessionFileScopePaths(options: {
 
   // 若宿主未提供任何 checkpoint artifact 读取能力，返回 undefined 让客户端平滑回退到旧扫描路径。
   if (unsupportedArtifactRead && collectedPaths.size === 0) return undefined;
-  return [...collectedPaths].sort();
+  const sorted = [...collectedPaths].sort();
+  if (!unsupportedArtifactRead && !hadArtifactReadError) {
+    writeCachedScopeResult(scopeCacheKey, sorted);
+  }
+  context.logger?.info("LCode Protocol session file scope paths resolved", {
+    cacheHit: false,
+    checkpointCount: totalCheckpointCount,
+    durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+    event: "lcode_protocol.session.file_scope_paths",
+    module: "bootstrap.lcode_protocol",
+    pathCount: sorted.length,
+    revertBranchCount,
+    sessionCount: scopeEntries.length,
+    sessionId: parentSession.id,
+    uncachedArtifactCount: queue.length,
+  });
+  return sorted;
 }

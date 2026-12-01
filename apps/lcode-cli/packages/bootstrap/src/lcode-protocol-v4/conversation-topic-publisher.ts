@@ -94,6 +94,17 @@ export class ConversationTopicPublisher {
     return queries.getRowsRange(this.state, params, deliveryProfile);
   }
 
+  ensureOlderRowsForRange(
+    params: { beforeRowId?: number; limit: number },
+    deliveryProfile: DeliveryProfileName = "replayable",
+  ): Promise<boolean> {
+    return deferredFiles.ensureOlderRowsForRange(this.state, params, deliveryProfile);
+  }
+
+  ensureInitialTailWindowSufficient(): Promise<boolean> {
+    return deferredFiles.ensureInitialTailWindowSufficient(this.state);
+  }
+
   getWireSnapshotRows(deliveryProfile: DeliveryProfileName = "replayable"): ConversationRow[] {
     return deferredFiles.getWireSnapshotRows(this.state, deliveryProfile);
   }
@@ -115,6 +126,10 @@ export class ConversationTopicPublisher {
 
   getPlans(): V4ConversationPlansResult {
     return queries.getPlans(this.state);
+  }
+
+  getPlansWithDeferredHistory(): Promise<V4ConversationPlansResult> {
+    return deferredFiles.getPlansWithDeferredHistory(this.state);
   }
 
   getMessageIdForRow(rowId: number): string | null {

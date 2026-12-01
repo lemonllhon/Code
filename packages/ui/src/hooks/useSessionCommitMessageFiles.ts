@@ -14,6 +14,12 @@ import { logger } from "@/logger.js";
 // 直接命中，避免每次切会话重复串行发 60+ 页 conversationRowsRangeV4 扫描整段历史。
 const sharedSessionHistoryPathsCache = new Map<string, readonly string[]>();
 const sharedTerminalTurnFilePathsCache = new Map<string, readonly string[]>();
+// 同 cacheKey 的单飞去重表：快速切走再切回同一未变更会话时复用同一在途 RPC，
+// 且完成后无论原组件是否已卸载都先回填 LRU 缓存，避免重复触发 800ms+ 后端扫描。
+const inFlightSessionHistoryPaths = new Map<
+  string,
+  { promise: Promise<readonly string[] | null>; subscribers: number }
+>();
 
 export function useSessionCommitMessageFiles(options: {
   enabled: boolean;
@@ -81,50 +87,75 @@ export function useSessionCommitMessageFiles(options: {
       return;
     }
     let alive = true;
-    void (async () => {
-      const candidates = new Set<string>(JSON.parse(candidatePathsKey) as string[]);
-      if (rowsRange) {
-        // actor ID 可能仅预分配而未持久化；文件谱系只认 Host 的父子关系，不能合并 UI 历史 ID。
-        // 优先经单次 session/subagents(fileScopeOnly, includeFilePaths) 直接拿回 CLI 权威路径，
-        // 消除打开长会话后串行翻页 60+ rowsRange 与 120+ fileChanges 的 RPC 风暴；
-        // 旧远端 CLI 未返回 fileScopePaths 时平滑回退到现有 collectSessionCommitFilePaths。
-        const directory = await lcodeAgentService.listSessionSubagents({
-          workspacePath: originWorkspacePath ?? workspacePath,
-          workspaceIdentity: originWorkspaceIdentity ?? workspaceIdentity,
-          sessionId,
-          includeFileScope: true,
-          fileScopeOnly: true,
-          includeFilePaths: true,
-          remoteSessionId: remoteSessionId ?? undefined,
-        });
-        if (!directory.fileScopeSessionIds?.includes(sessionId)) {
-          throw new Error("Host does not provide authoritative session file scope");
+    let inFlight = inFlightSessionHistoryPaths.get(cacheKey);
+    if (inFlight) {
+      inFlight.subscribers += 1;
+    } else {
+      const entry: { promise: Promise<readonly string[] | null>; subscribers: number } = {
+        promise: Promise.resolve(null),
+        subscribers: 1,
+      };
+      entry.promise = (async (): Promise<readonly string[] | null> => {
+        const candidates = new Set<string>(JSON.parse(candidatePathsKey) as string[]);
+        if (rowsRange) {
+          // actor ID 可能仅预分配而未持久化；文件谱系只认 Host 的父子关系，不能合并 UI 历史 ID。
+          // 优先经单次 session/subagents(fileScopeOnly, includeFilePaths) 直接拿回 CLI 权威路径，
+          // 消除打开长会话后串行翻页 60+ rowsRange 与 120+ fileChanges 的 RPC 风暴；
+          // 旧远端 CLI 未返回 fileScopePaths 时平滑回退到现有 collectSessionCommitFilePaths。
+          const directory = await lcodeAgentService.listSessionSubagents({
+            workspacePath: originWorkspacePath ?? workspacePath,
+            workspaceIdentity: originWorkspaceIdentity ?? workspaceIdentity,
+            sessionId,
+            includeFileScope: true,
+            fileScopeOnly: true,
+            includeFilePaths: true,
+            remoteSessionId: remoteSessionId ?? undefined,
+          });
+          if (!directory.fileScopeSessionIds?.includes(sessionId)) {
+            throw new Error("Host does not provide authoritative session file scope");
+          }
+          if (directory.fileScopePaths !== undefined) {
+            for (const path of directory.fileScopePaths) candidates.add(path);
+          } else {
+            if (entry.subscribers <= 0) return null;
+            const paths = await collectSessionCommitFilePaths(
+              { rowsRange, fileChanges },
+              directory.fileScopeSessionIds,
+              () => entry.subscribers > 0,
+              sharedTerminalTurnFilePathsCache,
+            );
+            if (entry.subscribers <= 0) return null;
+            for (const path of paths) candidates.add(path);
+          }
         }
-        const paths =
-          directory.fileScopePaths !== undefined
-            ? directory.fileScopePaths
-            : await collectSessionCommitFilePaths(
-                { rowsRange, fileChanges },
-                directory.fileScopeSessionIds,
-                () => alive,
-                sharedTerminalTurnFilePathsCache,
-              );
-        for (const path of paths) candidates.add(path);
-      }
-      if (!alive) return;
-      const sortedPaths = [...candidates].sort();
-      writeCachedSessionCommitFileScope(sharedSessionHistoryPathsCache, cacheKey, sortedPaths);
-      setHistoryCandidates({ scopeKey, paths: sortedPaths });
-    })().catch((error: unknown) => {
-      if (!alive) return;
-      setHistoryCandidates({ scopeKey, paths: [] });
-      logger.lifecycle.warn("[v4-pane] 手动提交纪要文件范围读取失败", {
-        sessionId,
-        error: String(error),
+        const sortedPaths = [...candidates].sort();
+        writeCachedSessionCommitFileScope(sharedSessionHistoryPathsCache, cacheKey, sortedPaths);
+        return sortedPaths;
+      })().finally(() => {
+        if (inFlightSessionHistoryPaths.get(cacheKey) === entry) {
+          inFlightSessionHistoryPaths.delete(cacheKey);
+        }
       });
-    });
+      inFlight = entry;
+      inFlightSessionHistoryPaths.set(cacheKey, entry);
+    }
+    const activeEntry = inFlight;
+    void activeEntry.promise
+      .then((sortedPaths) => {
+        if (!alive || !sortedPaths) return;
+        setHistoryCandidates({ scopeKey, paths: [...sortedPaths] });
+      })
+      .catch((error: unknown) => {
+        if (!alive) return;
+        setHistoryCandidates({ scopeKey, paths: [] });
+        logger.lifecycle.warn("[v4-pane] 手动提交纪要文件范围读取失败", {
+          sessionId,
+          error: String(error),
+        });
+      });
     return () => {
       alive = false;
+      activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
     };
   }, [
     enabled,

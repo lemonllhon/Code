@@ -38,6 +38,11 @@ import {
   getTurnRewindAnchor,
 } from "./product-projection-targets.js";
 import {
+  extractHistoricalPrefixChunk,
+  prependHistoricalPrefixChunk,
+  type HistoricalPrefixChunk,
+} from "./product-projection-prefix.js";
+import {
   applyEventInternal,
   beginHydrationReplay,
   applyHydrationEvent,
@@ -168,9 +173,18 @@ export class ProductProjection {
     blockers: Pick<
       ConversationSnapshot,
       "workflowOwnerUnavailable" | "worktreeRecoveryRequired"
-    > = {},
+    > & {
+      initialRowIdOffset?: number;
+      initialLastTurnModel?: ProductProjectionState["lastTurnModel"];
+    } = {},
   ) {
     this.snapshot = createInitialConversationSnapshot(sessionId, logEpoch);
+    if (blockers.initialRowIdOffset && blockers.initialRowIdOffset > 1) {
+      this.nextRowId = blockers.initialRowIdOffset;
+    }
+    if (blockers.initialLastTurnModel) {
+      this.lastTurnModel = blockers.initialLastTurnModel;
+    }
     if (blockers.workflowOwnerUnavailable)
       this.snapshot.workflowOwnerUnavailable = blockers.workflowOwnerUnavailable;
     if (blockers.worktreeRecoveryRequired)
@@ -229,6 +243,14 @@ export class ProductProjection {
     updates: ReadonlyArray<{ rowId: number; summary: TurnFileChangeSummary | null }>,
   ): number[] {
     return hydrateDeferredTurnFileChanges(this.projectionState, updates);
+  }
+
+  extractHistoricalPrefixChunk(baseRowId: number): HistoricalPrefixChunk {
+    return extractHistoricalPrefixChunk(this.projectionState, baseRowId);
+  }
+
+  prependHistoricalPrefixChunk(chunk: HistoricalPrefixChunk): void {
+    prependHistoricalPrefixChunk(this.projectionState, chunk);
   }
 
   /**

@@ -346,3 +346,136 @@ test("fileScopeOnly + includeFilePaths excludes checkpoints pruned by conversati
   );
   assert.deepEqual(result.fileScopePaths, ["kept.ts", "new-branch.ts"]);
 });
+
+test("session/subagents fileScopePaths uses lightweight messageInfos for revert and caches by strict watermark", async () => {
+  const f = childHistoryFixture();
+  const parent = f.stored as SessionInfo;
+  parent.time.updated = 1000;
+  parent.revert = {
+    messageID: "m2" as MessageId,
+    targetMessageID: "m2" as MessageId,
+    branchCutAfterMessageID: "m2" as MessageId,
+    keptMessageIDs: ["m1" as MessageId],
+    branchGeneration: 1,
+  };
+  f.store.listSessions = async () => [];
+  let fullMessagesCalls = 0;
+  let messageInfosCalls = 0;
+  f.store.messages = async () => {
+    fullMessagesCalls += 1;
+    throw new Error("should not decode full parts when messageInfos is available");
+  };
+  f.store.messageInfos = async () => {
+    messageInfosCalls += 1;
+    return [
+      { id: "m1" as MessageId, sessionID: f.sessionId as SessionId, role: "assistant" },
+      { id: "m2" as MessageId, sessionID: f.sessionId as SessionId, role: "assistant" },
+      { id: "m3" as MessageId, sessionID: f.sessionId as SessionId, role: "assistant" },
+    ] as unknown as Awaited<ReturnType<NonNullable<typeof f.store.messageInfos>>>;
+  };
+  const checkpoints = [
+    {
+      id: "workspace-checkpoint:cp-wm-1",
+      sessionID: f.sessionId as SessionId,
+      type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+      time: { created: 10, updated: 10 },
+      data: {
+        eventId: "cp-wm-1",
+        sequenceNumber: 1,
+        traceId: "trace-1",
+        payload: {
+          checkpointId: "cp-wm-1",
+          scope: RewindScope.Workspace,
+          messageId: "m1",
+          targetMessageId: "m1",
+          snapshotRef: "ref://wm-kept-1",
+        },
+      },
+    },
+    {
+      id: "workspace-checkpoint:cp-wm-2",
+      sessionID: f.sessionId as SessionId,
+      type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+      time: { created: 20, updated: 20 },
+      data: {
+        eventId: "cp-wm-2",
+        sequenceNumber: 2,
+        traceId: "trace-1",
+        payload: {
+          checkpointId: "cp-wm-2",
+          scope: RewindScope.Workspace,
+          messageId: "m2",
+          targetMessageId: "m2",
+          snapshotRef: "ref://wm-pruned-2",
+        },
+      },
+    },
+  ];
+  f.store.sessionEntries = async ({ type }) =>
+    type === SESSION_ENTRY_WORKSPACE_CHECKPOINT ? [...checkpoints] : [];
+  let artifactReads = 0;
+  f.context.deps.readWorkspaceCheckpointArtifact = async (uri) => {
+    artifactReads += 1;
+    if (uri === "ref://wm-kept-1") return JSON.stringify({ files: [{ path: "kept.ts" }] });
+    if (uri === "ref://wm-added-3") return JSON.stringify({ files: [{ path: "added.ts" }] });
+    return JSON.stringify({ files: [{ path: "pruned.ts" }] });
+  };
+
+  const first = lcodeSessionSubagentsResultSchema.parse(
+    await listSessionSubagents(f.context, {
+      sessionId: f.sessionId,
+      includeFileScope: true,
+      fileScopeOnly: true,
+      includeFilePaths: true,
+    }),
+  );
+  assert.deepEqual(first.fileScopePaths, ["kept.ts"]);
+  assert.equal(fullMessagesCalls, 0);
+  assert.equal(messageInfosCalls, 1);
+  assert.equal(artifactReads, 1);
+
+  // 同水位二次请求直接命中严格水位缓存，不再重扫 messageInfos 或 artifact。
+  const second = lcodeSessionSubagentsResultSchema.parse(
+    await listSessionSubagents(f.context, {
+      sessionId: f.sessionId,
+      includeFileScope: true,
+      fileScopeOnly: true,
+      includeFilePaths: true,
+    }),
+  );
+  assert.deepEqual(second.fileScopePaths, ["kept.ts"]);
+  assert.equal(messageInfosCalls, 1);
+  assert.equal(artifactReads, 1);
+
+  // 新增 checkpoint 并推进会话更新时间后缓存立即失效并读取新路径。
+  parent.time.updated = 2000;
+  checkpoints.push({
+    id: "workspace-checkpoint:cp-wm-3",
+    sessionID: f.sessionId as SessionId,
+    type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+    time: { created: 30, updated: 30 },
+    data: {
+      eventId: "cp-wm-3",
+      sequenceNumber: 3,
+      traceId: "trace-1",
+      payload: {
+        checkpointId: "cp-wm-3",
+        scope: RewindScope.Workspace,
+        messageId: "m3",
+        targetMessageId: "m3",
+        snapshotRef: "ref://wm-added-3",
+      },
+    },
+  });
+  const third = lcodeSessionSubagentsResultSchema.parse(
+    await listSessionSubagents(f.context, {
+      sessionId: f.sessionId,
+      includeFileScope: true,
+      fileScopeOnly: true,
+      includeFilePaths: true,
+    }),
+  );
+  assert.deepEqual(third.fileScopePaths, ["added.ts", "kept.ts"]);
+  assert.equal(fullMessagesCalls, 0);
+  assert.equal(messageInfosCalls, 2);
+});

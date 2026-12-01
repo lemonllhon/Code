@@ -23,12 +23,18 @@ export interface ConversationWorkMoment {
 }
 
 type MomentRow = AssistantTextRow | ToolCallRow;
-type Visibility = ConversationReasoningVisibility & { messageStreamShowTodos?: boolean };
+export type ConversationWorkMomentVisibility = ConversationReasoningVisibility & {
+  messageStreamShowTodos?: boolean;
+};
+type Visibility = ConversationWorkMomentVisibility;
 type ActionKind = "readDocs" | "read" | "editDocs" | "edit" | "execute";
-type Labels = Record<ActionKind, string> & { failed: (action: string) => string };
+export type ConversationWorkMomentLabels = Record<ActionKind, string> & {
+  failed: (action: string) => string;
+};
+type Labels = ConversationWorkMomentLabels;
 
 // 旧记录也可能把状态写进旁白、计划名或终端说明。只识别整条状态，保留描述具体工作的名称。
-function isThinkingStatus(text: string | undefined): boolean {
+export function isConversationThinkingStatus(text: string | undefined): boolean {
   if (!text || text.length > 120) return false;
   const label = text
     .trim()
@@ -41,6 +47,8 @@ function isThinkingStatus(text: string | undefined): boolean {
     )
   );
 }
+
+const isThinkingStatus = isConversationThinkingStatus;
 
 function visible(row: AssistantWorkRow, options: Visibility): row is MomentRow {
   switch (row.kind) {
@@ -156,9 +164,21 @@ export function resolvePinnedMomentRows(
   return result;
 }
 
-function momentAction(
-  row: MomentRow,
-): { kind: ActionKind; description?: string; failed: boolean } | undefined {
+export interface ConversationMomentAction {
+  kind: ActionKind;
+  description?: string;
+  failed: boolean;
+}
+
+export function classifyConversationMomentAction(
+  row: AssistantWorkRow,
+  options: Visibility,
+): ConversationMomentAction | undefined {
+  if (!visible(row, options)) return undefined;
+  return momentAction(row);
+}
+
+function momentAction(row: MomentRow): ConversationMomentAction | undefined {
   if (row.kind !== "toolCall") return;
   const tool = { kind: row.toolName, input: row.input };
   const family = resolveToolCallIdentity(tool).family;

@@ -34,6 +34,8 @@ import type {
 import { type ColdSessionResumeOutcome } from "./cold-session-resume.js";
 import type { V4CommandAdmission } from "./commands/types.js";
 import type { DeferredFileChangeHydrator } from "./deferred-file-change-summaries.js";
+import type { DeferredOlderHistoryController } from "./deferred-older-history.js";
+import type { TurnModelBaseline } from "./product-projection-state.js";
 import type {
   SessionConfigSeed,
   SessionSubagentsSeed,
@@ -53,8 +55,14 @@ export interface PersistedEventsLoadResult {
   usageSeed?: SessionUsageSeed | null;
   /** 同次只读历史查询的模型/身份种子，不能作为执行 READY 或 runtime 绑定。 */
   configSeed?: SessionConfigSeed;
+  /** 尾窗冷加载为更早历史预留的起始 rowId 基址（缺省从 1 起）。 */
+  initialRowIdOffset?: number;
+  /** 尾窗首轮前的模型基线，用于保持 modelChange marker 一致性。 */
+  initialLastTurnModel?: TurnModelBaseline;
   /** 冷打开延后到 rowsRange 按需物化的历史文件变更加载器。 */
   deferredFileChangeHydrator?: DeferredFileChangeHydrator | null;
+  /** 尾窗冷加载延后到 rowsRange / plans 按需物化的更早历史控制器。 */
+  deferredOlderHistory?: DeferredOlderHistoryController | null;
   /** 冷打开子阶段耗时与延后轮次计数（透传至冷 subscribe ACK openTiming）。 */
   loadTiming?: {
     cliFileChangesMs?: number;

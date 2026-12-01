@@ -26,7 +26,7 @@ SQLite 读取本地会话消息时按持久顺序逐行解码消息和 part。�
   → React 变更前捕获当前轮次 → 前插窗口 → 按同一轮次校正
 ```
 
-长工作段在一行内更新当前动作和耗时，警示图标提示存在诊断。鼠标悬停或键盘聚焦时显示失败工具及具名非零退出码，退出码详情标明发出结果的已结束工具步骤，只识别同一行的具名退出码，不从另一行补检查名。后续动作单独显示，历史证据不决定当前会话状态。触屏点开展示相同信息；折叠保留工具与进度原文，最终答复独立。普通问答直接阅读，缺少可靠阶段信息时保留原记录。明确记录的主任务 TodoWrite 活动项变化可以划分阶段。按当时的状态向后关联原文，空白、歧义和旧记录按原序展示。阶段展开后可独立查阅工具与正文。需要确认的交互保持可操作。完成和换段尊重手动展开。运行时进度说明只报告有变化的事实。
+长工作段在一行内更新当前动作和耗时，警示图标提示存在诊断。鼠标悬停或键盘聚焦时显示失败工具及具名非零退出码，退出码详情标明发出结果的已结束工具步骤，只识别同一行的具名退出码，不从另一行补检查名。后续动作单独显示，历史证据不决定当前会话状态。触屏点开展示相同信息；折叠保留工具与进度原文，最终答复独立。普通问答直接阅读，缺少可靠阶段信息时保留原记录。明确记录的主任务 TodoWrite 活动项变化可以划分阶段；无单一进行中主任务计划的工作片段沿用与「时刻」菜单相同的具名动作分组规则（查阅/编辑文档与文件、具名命令、明确失败步骤），折叠为同类可展开的时刻行，运行中切入新时刻时上一时刻默认保持折叠，并尊重用户已手动展开的阶段。首个折叠时刻前的纯思考/开场说明归入首个时刻内展开查看，避免旧开场白常驻顶部。展开运行中的工作段时，若最新一条过程进度正文与最新过程行位于尚未手动展开的折叠时刻内，在底部折叠预览区一并展示最新正文与最新过程行（位于各折叠时刻行下方，与折叠态保持一致，手动展开该时刻后不重复显示）。阶段展开后可独立查阅工具与正文。需要确认的交互保持可操作。完成和换段尊重手动展开。运行时进度说明只报告有变化的事实。
 
 折叠工作段按命令自身的返回码语义生成诊断。Bash 已完成步骤输出里，标签恰为 robocopy 或 robocopy.exe（忽略大小写）时，0 到 7 不生成失败提示，8 及以上仍生成。其他具名非零值和真实工具错误继续进入诊断。Git 请求因输入校验在执行前被拒绝时，摘要显示参数被拒绝，展开仍可查阅原错误。实时和历史回放使用同一行投影和显示规则。
 
@@ -57,7 +57,7 @@ Renderer 时间线持有当前会话、投影代和工作段的阅读选择。�
 
 ## 产品规则
 
-- 启动仍只预热当前可见的有效本地工作区。切换项目沿用 workspace identity 单飞、现有保温与回收，保留无项目对话策略。预热不发送模型请求。
+- 启动仍只预热当前可见的有效本地工作区。切换项目沿用 workspace identity 单飞、现有保温与回收，保留无项目对话策略。预热不发送模型请求。本地工作区连接引用归零后的默认保温窗口调整为 180 秒（测试环境保持可配置/可控计时），避免在 2–3 个工作区之间短时切换时过早触发 `workspace-idle` 回收并重新冷启 CLI；内存预算与活跃工作保护规则保持不变。
 - Host 启动 Agent 时，让入口摘要、启动目录探测和环境解析重叠。环境解析仍在首次启动准入之后执行。再次准入、stale generation 校验、内存租约和实际 spawn 的顺序保留，进程树和预算继续归 ProcessManager。
 - 工作区外观请求读取模式和斜杠命令目录，沿用工作流策略和自定义命令来源。账号同步仍由需要模型或模型投影的操作排队请求，与菜单读取解耦。
 - 打开目标会话时，Host 并行发起目标 Agent 取得和 tasks-index 思考等级提示读取。账号配置仍先于同一 client 的会话订阅；CLI 已持久的模型选择优先。索引失败沿原语义继续无提示订阅。各阶段计时记录该阶段的完整时长，重叠阶段不能相加代替总耗时。
@@ -67,20 +67,30 @@ Renderer 时间线持有当前会话、投影代和工作段的阅读选择。�
 - 长会话冷打开阶段，CLI 采用「尾窗急切 + 历史按需」策略重建文件变更摘要：仅急切读取末尾消息窗口（`120` 条消息）内的工作区 checkpoint artifact，并在首帧编码前兜底确保 60 行 wire 尾窗内全部 `turnHeader` 已就绪，使冷首帧与全量急切读取逐字节一致。更早轮次在冷合并阶段仅登记存在性占位与按 `messageId` 单飞的延迟加载器（保留 `RewindPerformed` 的 `state="reverted"` 与 `canRewindFiles` 裁决，且延迟加载器不持有完整 `reader` / 内存事件引用）；当 `rowsRange` 命中尚未物化的历史 `turnHeader` 时，按需并发（上限 8）读取其 checkpoint artifact 并就地回填真实 `files / additions / deletions`（全部快照缺失或无有效变更时清除该轮 `fileChanges` 与 `canRewindFiles`），不递增 `revision` / `logEpoch`，也不额外落库。
 - CLI 批量冷重放（`tryBatchHydration`）利用 `rows.window` 的 `rowId` 单调递增不变量以 O(1) 边界判断替代逐事件 `slice(-60)` / `Set` 分配，并用零分配的保守 JSON UTF-8 字节上界估算替代逐事件 `JSON.stringify`；触及 16 MiB 阈值与末条事件仍执行精确 `measureWireSnapshotBytes`，保留原有 fail-closed 与 strict fallback 语义。
 - CLI 冷恢复在桥接水合层记录子阶段耗时诊断（`lcode_protocol.v4.cold_hydrate_materialization`：`materializationMs`、`fileChangesMs`、`checkpointCount`、`deferredFileChangeTurns`、`runtimeSeedMs`、`mergeMs`、`messageCount`、`eventCount`、`totalMs`），同时在 `conversationOpenTimingSchema`（仅挂在 subscribe ACK，不进入 snapshot/delta/sessions-index/workspace-config）增加可选非负子阶段字段（`cliResumeMs`、`cliHydrateLoadMs`、`cliFileChangesMs`、`cliRehydrateMs`、`deferredFileChangeTurns`），供 Host `v4.conversation.subscribe.cold_phases` 直接输出长会话冷恢复拆解。
-- 普通历史会话冷订阅采用「只读首帧优先 + 命令按需激活」策略（Read-First Cold Subscribe）：`v4/conversation/subscribe` 先经轻量的只读预检（`observeColdSessionForRead`）确认会话存在性、只读子会话归属以及是否存在 worktree 绑定或真实 workflow execution owner 冲突 / 未收口 `pending/running` workflow run；其中 workflow owner 预检纯只读核对 `local_setting` 记录（已正常 `retired` 或原进程已退出的同工作区记录不视为冲突，不写库、不抢 lease），仅当存在活跃进程冲突、跨工作区/损坏绑定、无法验证或未收口 run 时回落即时激活。无上述执行阻塞风险的普通历史会话直接通过 `hydratePublisher` 构建权威投影并返回首帧（跳过同步 `activateSessionForResume` / `createLCodeApp` / context 与全历史模型消息水合，`openTiming.cliResumeMs = 0`），同时在网关登记延迟激活意图（`deferredActivations`）。冷水合构造 `subagentsSeed`（仅消费 `revision / childSessionIds / running`）时仅对可能仍活跃的后台异步子会话按需读取消息，跳过已完成子会话的全量消息反序列化。再次切回同一已水合会话直接复用内存投影（热路径）；当会话收到首个需要运行时的命令（如 `sendText`、`editUserQuery`、`retryTurn`、`forkAssistant`、`switchModelConfig`、`switchCollaborationMode`、`applyFileRewind` 等）或附件上传时，网关在准入前经同一 `ensureColdReadyPublisher` 单飞门无缝激活运行时，若持久 transcript 未发生修复且阻塞态未变化则原地对齐 `rawSequenceStates` 与配置种子，保留原 `revision / logEpoch / rowId` 且不触发整窗快照闪烁。存在 worktree 绑定、活跃/冲突 workflow owner、未收口 run 或显式 `retryWorkflowExecution` 时仍走即时 `ensureColdReadyPublisher`，完整保留 `worktreeRecoveryRequired` 与 `workflowOwnerUnavailable` 语义。桌面 `desktop-continuous` 与手机 `web-remote-replayable` 共用同一只读首帧与按需激活状态机。
+- 普通历史会话冷订阅采用「只读首帧优先 + 尾窗分页冷加载 + 命令按需激活」策略（Read-First + Tail-Window Cold Read）：
+  1. `v4/conversation/subscribe` 先经轻量的只读预检（`observeColdSessionForRead`）确认会话存在性、只读子会话归属以及是否存在 worktree 绑定或真实 workflow execution owner 冲突 / 未收口 `pending/running` workflow run；其中 workflow owner 预检纯只读核对 `local_setting` 记录（已正常 `retired` 或原进程已退出的同工作区记录不视为冲突，不写库、不抢 lease），仅当存在活跃进程冲突、跨工作区/损坏绑定、无法验证或未收口 run 时回落即时激活。无上述执行阻塞风险的普通历史会话直接通过 `hydratePublisher` 构建权威投影并返回首帧（跳过同步 `activateSessionForResume` / `createLCodeApp` / context 与全历史模型消息水合，`openTiming.cliResumeMs = 0`），同时在网关登记延迟激活意图（`deferredActivations`）。
+  2. 当普通只读冷会话无内存未持久事件、非选区继承子会话且活跃分支消息数超过尾窗阈值（`160` 条）时，CLI 优先读取轻量消息头（`messageInfos`，不解码 `part` 表）并用同一 `selectActiveConversationBranch` 裁出完整活跃分支、恢复配置种子与全历史 token 累计/上下文趋势（仅按需读取极少数 `compaction` / `context_compaction` part），随后按 `user` 轮次边界切出末尾窗口（至少 `120` 条活跃消息）仅解码该尾窗的 `part` 行并构建首帧投影；首帧为更早历史预留单调递增的 `rowId` 基址（`tailRowIdBase > 1`）并对外保留 `firstRowId = 1`（或末块装满后的真实首行 ID），若该尾窗对 `replayable` / `continuous` 可见行不足 60 行则继续向前补拉分块直至满足首屏 60 行或到顶。
+  3. 向上翻页（`rowsRange`）触及当前已物化尾缀之前时，CLI 按 `user` 轮次边界单飞分块加载更早消息（每块约 `120` 条），为该分块分配严格小于当前最低 `rowId` 且连续单调的新 `rowId`（最旧分块首行对齐 `1`）并原地前插至同一 `ProductProjection` 与行目标索引表（保留 `messageIdByRowId`、`entityIdByRowId`、`turnHeaderRowIdByTurnId` 及历史轮 `canFork`，不赋 `canEdit`/`canRetry`，不递增 `revision`/`logEpoch`），同时把历史文件变更仍交给既有按需延迟加载器。Renderer 在 `rowsRange` 返回 `hasMore === false` 时原地收敛 `firstRowId` 至当前窗口首行，避免空洞首行引发多余翻页。
+  4. `v4/conversation/plans` 在存在未物化更早历史时仅按需查询 `ExitPlanMode` 工具所属消息并合并到终态计划目录，不迫使整段非计划 `part` 解码；发消息或执行写命令触发按需激活时，`resumeFromStore` 仍完整读取持久历史、项目记忆与跨会话历史召回，不受 UI 尾窗冷加载影响。
+  5. 冷水合构造 `subagentsSeed`（仅消费 `revision / childSessionIds / running`）时仅对可能仍活跃的后台异步子会话按需读取消息，跳过已完成子会话的全量消息反序列化。再次切回同一已水合会话直接复用内存投影（热路径）；当会话收到首个需要运行时的命令或附件上传时，网关在准入前经同一 `ensureColdReadyPublisher` 单飞门无缝激活运行时，若持久 transcript 未发生修复且阻塞态未变化则原地对齐 `rawSequenceStates` 与配置种子，保留原 `revision / logEpoch / rowId` 且不触发整窗快照闪烁。桌面 `desktop-continuous` 与手机 `web-remote-replayable` 共用同一尾窗冷读与按需激活状态机。
 - 运行时冷恢复（`activateSessionForResume` / `resumeFromStore`）与单轮文件查询优化热路径：同一进程内对同一 `pluginStorageRoot` 的一次性插件存储迁移（`retireLegacyZCodePluginInventory`、`completeOfficialPluginCacheMigration`）按单飞幂等缓存，避免每次建 App 重复获取文件锁；`restoreWorkspaceCheckpointEntries` 与 `restoreWorkspaceFileRewindEntries` 在排序前预解析一次并优先使用 `eventStore.appendBatch` 批量导入；`resumeFromStore` 复用预计算的 `activeMessages` 并在无有效 `modelContentLayout` 时跳过无用工具附件读盘；单轮 `fileChanges` 查询按目标 `messageId / turnId` 预过滤后再执行 Zod payload 校验。
-- Renderer 侧的会话手动提交文件范围收集（`useSessionCommitMessageFiles`）优先通过 `session/subagents` 的可选参数 `includeFilePaths: true`（配合 `includeFileScope: true, fileScopeOnly: true`）在单次 CLI RPC 中获取权威谱系的活跃已修改文件路径列表（`fileScopePaths`）：CLI 单遍轻量解析谱系各会话的持久 checkpoint 与 file-rewind entry（仅当存在 conversation `revert` 时才按需解码消息裁分支）、利用不可变 `snapshotRef -> paths` 有界缓存并发分批提取文件路径并在批次间让出事件循环（不饿死并发上滚 `rowsRange`）、不触发全量 `rowsRange` 翻页与 100+ 次 `fileChanges` 瀑布、也不迫使冷打开延后的历史 diff 统计提前读盘。旧远端 CLI 拒绝未知字段（`-32602`）或未返回 `fileScopePaths` 时自动降级回既有 `collectSessionCommitFilePaths` 与跨切换 LRU 缓存。
+- Renderer 侧的会话手动提交文件范围收集（`useSessionCommitMessageFiles`）优先通过 `session/subagents` 的可选参数 `includeFilePaths: true`（配合 `includeFileScope: true, fileScopeOnly: true`）在单次 CLI RPC 中获取权威谱系的活跃已修改文件路径列表（`fileScopePaths`）：
+  1. Renderer 侧按完整 `cacheKey` 做进程级在途请求去重，且请求完成后无论原组件是否已切走都回填跨切换有界 LRU 缓存（仅 `setState` 受组件存活状态门控），消除切走未落缓存导致的重复 RPC；
+  2. CLI 侧单遍轻量解析谱系各会话的持久 checkpoint 与 file-rewind entry；当会话存在 `revert.targetMessageID` 时优先走轻量 `messageInfos`（零 `part` 解码）裁出活跃分支；并按会话更新水位、revert 标识、checkpoint/rewind 计数与实时事件数构造严格缓存键缓存整次 `fileScopePaths` 结果，结合不可变 `snapshotRef -> paths` 缓存与分批 `setImmediate` 让出事件循环，避免重复扫描与主线程阻塞。旧远端 CLI 拒绝未知字段（`-32602`）或未返回 `fileScopePaths` 时自动降级回既有 `collectSessionCommitFilePaths` 与跨切换 LRU 缓存。
 - 每个只读投影为批量 artifact 读取建立独立作用域。同会话目录的并发读取共享一次文件名枚举，正文仍随每次读请求取回。索引未收录的文件或已移动的路径沿用实时查找，支持旧 URI 和其他进程刚写入的快照。
 
 ```text
 冷打开普通历史会话 → observeColdSessionForRead (<2ms: 查存在性 / worktree / workflow owner)
-  ├─ 普通历史 (deferred) → hydratePublisher (尾窗急切 + 历史按需) → 直接交付正式首帧 (cliResumeMs=0)
-  │                        └→ 首个写命令到达 → ensureColdReadyPublisher 单飞激活 → 原地对齐 sequence/config（保 revision/logEpoch）
+  ├─ 普通历史 (deferred) → 尾窗冷加载（messageInfos 裁活跃分支 + 仅解尾窗 120 消息 parts + 预留 tailRowIdBase）
+  │                        ├─ 直接交付 60 行权威首帧 (cliResumeMs=0, firstRowId=1)
+  │                        ├─ 上滚 rowsRange → 按 user 轮边界单飞分块加载更早消息 → 分配 < floor 的单调 rowId 原地前插
+  │                        ├─ plans 查询 → 仅按需查询 ExitPlanMode 所属消息补齐计划目录
+  │                        └─ 首个写命令到达 → ensureColdReadyPublisher 单飞激活（完整 resumeFromStore / 记忆召回不受影响）
   ├─ 有 worktree / workflow owner / retry → 即时 ensureColdReadyPublisher（保留既有阻塞提示）
   └─ 只读子会话 (observed) → hydratePublisher 只读投影
 
-手动提交文件范围收集 → session/subagents(includeFileScope, fileScopeOnly, includeFilePaths)
-  ├─ 新 CLI → 单次 RPC 提取活跃 checkpoint 路径（不可变 snapshotRef 路径缓存）→ 直接与 git 脏文件求交
+手动提交文件范围收集 → Renderer in-flight 去重 + 跨卸载回填 LRU → session/subagents(fileScopeOnly, includeFilePaths)
+  ├─ 新 CLI → 谱系 checkpoint/rewind + 轻量 messageInfos 裁 revert + 严格水位缓存 + 不可变 snapshotRef 路径缓存
   └─ 旧 CLI (-32602 / 无 fileScopePaths) → 自动降级既有 rowsRange + fileChanges + LRU 缓存
 ```
 

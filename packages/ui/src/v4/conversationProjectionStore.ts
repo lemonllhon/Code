@@ -35,6 +35,7 @@ import {
   KEEP_WARM_WINDOW_MAX_ROWS,
   KEEP_WARM_WINDOW_TARGET_ROWS,
   LEADING_TURN_COMPLETE_MAX_PAGES,
+  applyOlderRowsPage,
   hasOlderRows,
   mergeLeadingTurnCompletionRows,
   mergeOlderRows,
@@ -1167,11 +1168,8 @@ export class ConversationProjectionStore {
       // 在途期间游标失效（row.removed 截断 / snapshot resync 整体替换）→ 结果作废，
       // 防止把权威侧已移除的历史行复活；下次触发按新窗口重新拉。
       if (current.rows.window[0]?.rowId !== beforeRowId) return;
-      const window = mergeOlderRows(current.rows.window, result.rows);
-      if (window === null) return;
-      this.setState({
-        snapshot: { ...current, rows: { ...current.rows, window } },
-      });
+      const nextSnapshot = applyOlderRowsPage(current, result.rows, result.hasMore);
+      if (nextSnapshot) this.setState({ snapshot: nextSnapshot });
     } catch (error) {
       // query 只读且可重发：失败不进 error 态，留给下次触发重试。
       logger.warn(
@@ -1251,6 +1249,7 @@ export class ConversationProjectionStore {
 
         const older = result.rows.filter((row) => row.rowId < beforeRowId);
         const nextBeforeRowId = older[0]?.rowId;
+        if (nextBeforeRowId === undefined && !result.hasMore) break;
         if (nextBeforeRowId === undefined || nextBeforeRowId >= beforeRowId) {
           logger.warn("[v4-store] 完整问题目录 rows/range 未推进游标，停止补拉", {
             beforeRowId,

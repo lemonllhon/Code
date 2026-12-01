@@ -37,6 +37,10 @@ import { HYDRATION_TRACE_ID } from "../lcode-protocol-v4/projection-state.js";
 import { readSessionContextUsage } from "./server-operations.js";
 import { loadHydrationSubagentsSeed } from "./subagent-hydration-seed.js";
 import { selectionSideChatProjectionMessages } from "./selection-side-projection.js";
+import {
+  buildDeferredOlderHistory,
+  tryLoadTailWindowColdMaterialization,
+} from "./v4-bridge-tail-cold-read.js";
 
 import type {
   LCodeProtocolAgentServerContext,
@@ -175,34 +179,58 @@ export function createV4HydrationHost(
       const events = replayed.length === 0 ? liveEvents : [...replayed, ...liveEvents];
       const store = context.deps.sessionStore;
       const materializationStartedAt = performance.now();
-      const source = await loadPersistedConversationMaterialization({
-        workspaceEventsFromEntries: reader.workspaceEventsFromEntries,
-        memoryEvents: events,
-        persistedMessages,
-        session: reader.stored,
-        sessionId,
-        ...(store
-          ? {
-              store: {
-                messages: (input) => store.messages(input),
-                readTarget: (input) => store.readTarget(input),
-                ...(store.sessionEntries
-                  ? {
-                      sessionEntries: (input) => store.sessionEntries!(input),
-                    }
-                  : {}),
-              },
-            }
-          : {}),
-      });
+      const tailMaterialized =
+        !record && liveEvents.length === 0 && persistedMessages === undefined
+          ? await tryLoadTailWindowColdMaterialization({
+              memoryEvents: events,
+              session: reader.stored,
+              sessionId,
+              store,
+              workspaceEventsFromEntries: reader.workspaceEventsFromEntries,
+            })
+          : null;
+      const source = tailMaterialized
+        ? {
+            goalVerificationEntries: tailMaterialized.goalVerificationEntries,
+            memoryEvents: tailMaterialized.memoryEvents,
+            persistedMessages: tailMaterialized.persistedMessages,
+            messages: tailMaterialized.metadataMessages,
+            ...(tailMaterialized.sharedContextImport
+              ? { sharedContextImport: tailMaterialized.sharedContextImport }
+              : {}),
+            target: tailMaterialized.target,
+          }
+        : await loadPersistedConversationMaterialization({
+            workspaceEventsFromEntries: reader.workspaceEventsFromEntries,
+            memoryEvents: events,
+            persistedMessages,
+            session: reader.stored,
+            sessionId,
+            ...(store
+              ? {
+                  store: {
+                    messages: (input) => store.messages(input),
+                    readTarget: (input) => store.readTarget(input),
+                    ...(store.sessionEntries
+                      ? {
+                          sessionEntries: (input) => store.sessionEntries!(input),
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+          });
       const materializationMs = Math.max(
         0,
         Math.round(performance.now() - materializationStartedAt),
       );
-      const projectionMessages = selectionSideChatProjectionMessages(
-        source.messages,
-        reader.stored,
-      );
+      const isTailWindow = tailMaterialized?.isTailWindow === true;
+      const projectionMessages = isTailWindow
+        ? tailMaterialized.projectionMessages
+        : selectionSideChatProjectionMessages(source.messages, reader.stored);
+      const allActiveMessageIds = isTailWindow
+        ? source.messages.map((message) => String(message.info.id))
+        : projectionMessages.map((message) => String(message.info.id));
       const checkpointCount = source.memoryEvents.reduce(
         (count, event) => (event.type === SessionEventType.CheckpointCreated ? count + 1 : count),
         0,
@@ -215,7 +243,7 @@ export function createV4HydrationHost(
       const fileChangesStartedAt = performance.now();
       const fileChanges = buildColdFileChangeSummariesTailFirst({
         events: source.memoryEvents,
-        messageIds: projectionMessages.map((message) => String(message.info.id)),
+        messageIds: allActiveMessageIds,
         readArtifact,
         onArtifactError: (messageId, error) =>
           context.logger?.warn("v4 cold file change artifact read failed", {
@@ -291,11 +319,19 @@ export function createV4HydrationHost(
       // transcript 可恢复 Agent row，却不能证明 child session 已经落库。
       // 这里在 gateway 的 raw-event buffer 补回前生成校验种子，既排除旧幽灵引用，
       // 又跳过已完成历史子会话的全量消息解码，避免拖慢长会话冷打开。
+      const deferredOlderHistory = buildDeferredOlderHistory({
+        contextWindow,
+        fileChangeSummariesByMessageId,
+        sessionId,
+        store,
+        tailMaterialized,
+      });
       const subagents =
         !reader.stored && record?.persistence === "deferred"
           ? { revision: record.stateRevision, childSessionIds: [], running: [] }
           : await loadHydrationSubagentsSeed({
               context,
+              includePersistedChildListing: isTailWindow,
               sessionId,
               parentSession: reader.stored,
               liveParent: context.sessions.get(sessionId),
@@ -307,6 +343,7 @@ export function createV4HydrationHost(
       context.logger?.info("LCode Protocol v4 cold hydrate materialization phases", {
         checkpointCount,
         deferredFileChangeTurns: deferredCheckpointsByMessageId.size,
+        deferredOlderMessages: tailMaterialized?.olderMessageInfos.length ?? 0,
         event: "lcode_protocol.v4.cold_hydrate_materialization",
         eventCount: merged.events.length,
         fileChangesMs,
@@ -316,6 +353,7 @@ export function createV4HydrationHost(
         module: "bootstrap.lcode_protocol",
         runtimeSeedMs,
         sessionId,
+        tailWindow: isTailWindow,
         totalMs: Math.max(0, Math.round(performance.now() - loadStartedAt)),
       });
       return {
@@ -333,7 +371,14 @@ export function createV4HydrationHost(
         },
         ...(source.sharedContextImport ? { sharedContextImport: source.sharedContextImport } : {}),
         sourceEventSeq,
+        ...(tailMaterialized?.initialRowIdOffset
+          ? { initialRowIdOffset: tailMaterialized.initialRowIdOffset }
+          : {}),
+        ...(tailMaterialized?.initialLastTurnModel
+          ? { initialLastTurnModel: tailMaterialized.initialLastTurnModel }
+          : {}),
         deferredFileChangeHydrator,
+        deferredOlderHistory,
         loadTiming: {
           cliFileChangesMs: fileChangesMs,
           deferredFileChangeTurns: deferredCheckpointsByMessageId.size,

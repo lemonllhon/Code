@@ -45,14 +45,14 @@ test(
     await lease.waitFor();
     await leave();
     await lease.waitFor({ state: "detached" });
-    await page.clock.fastForward(15_000);
+    await page.clock.fastForward(90_000);
     await enter();
     await lease.waitFor();
-    await page.clock.fastForward(31_000);
+    await page.clock.fastForward(181_000);
     assert.equal(await keys(), "");
     await leave();
     await lease.waitFor({ state: "detached" });
-    await page.clock.fastForward(31_000);
+    await page.clock.fastForward(181_000);
     assert.equal(await keys(), "fixture-local");
   },
 );

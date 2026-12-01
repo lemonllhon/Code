@@ -48,6 +48,8 @@ export async function rowsRange(
   };
   // clientMode 决定行可见性过滤档位：桌面 continuous（默认）/ 断线恢复 replayable。
   const deliveryProfile = params.clientMode === "desktop-continuous" ? "continuous" : "replayable";
+  // 尾窗冷加载场景下，若游标前方已物化可见行不足一页则先按 user 轮边界单飞补拉更早分块。
+  await publisher.ensureOlderRowsForRange(rangeParams, deliveryProfile);
   const initial = publisher.getRowsRange(rangeParams, deliveryProfile);
   // 长会话冷打开阶段延后的历史 turnHeader 文件摘要在命中本页时按需补齐，
   // 不改变 revision / logEpoch，且 fast path 无待补齐项时不产生额外分配或等待。
@@ -62,7 +64,7 @@ export async function plans(
 ): Promise<V4ConversationPlansResult> {
   const params = v4ConversationPlansParamsSchema.parse(rawParams);
   const publisher = await hydratePublisherForRead(gateway, params.sessionId);
-  return publisher.getPlans();
+  return publisher.getPlansWithDeferredHistory();
 }
 
 export async function fileChanges(

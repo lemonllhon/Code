@@ -299,16 +299,15 @@ export class SqliteSessionStore
     return messageRepository.messages(this.db, input);
   }
 
-  async countMessages(input: { sessionID: SessionId }): Promise<number> {
-    return messageRepository.countMessages(this.db, input.sessionID);
-  }
-
-  async readMessagePrefix(input: {
-    sessionID: SessionId;
-    limit: number;
-  }): Promise<MessageWithParts[]> {
-    return messageRepository.readMessagePrefix(this.db, input.sessionID, input.limit);
-  }
+  declare countMessages: StoreMethods<typeof messagePartMethods>["countMessages"];
+  declare readMessagePrefix: StoreMethods<typeof messagePartMethods>["readMessagePrefix"];
+  declare messageInfos: StoreMethods<typeof messagePartMethods>["messageInfos"];
+  declare messagesByIds: StoreMethods<typeof messagePartMethods>["messagesByIds"];
+  declare countParts: StoreMethods<typeof messagePartMethods>["countParts"];
+  declare readCompactionParts: StoreMethods<typeof messagePartMethods>["readCompactionParts"];
+  declare findMessageIdsWithToolName: StoreMethods<
+    typeof messagePartMethods
+  >["findMessageIdsWithToolName"];
 
   async commitTranscriptSeed(
     input: Parameters<NonNullable<SessionStorePort["commitTranscriptSeed"]>>[0],
