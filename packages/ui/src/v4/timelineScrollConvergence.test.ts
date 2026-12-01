@@ -3,6 +3,7 @@ import test from "node:test";
 import { Virtualizer } from "@tanstack/virtual-core";
 import {
   createStickToBottomConvergenceState,
+  isProgrammaticTimelineScroll,
   resetStickToBottomConvergence,
   shouldAllowMountedRowsStickToBottom,
   shouldDispatchScrollObserverSync,
@@ -43,6 +44,45 @@ test("仅当 virtualizer scrollOffset 缺失或与真实 scrollTop 偏差 >= 1px
   assert.equal(shouldDispatchScrollObserverSync(100, 101), true);
   assert.equal(shouldDispatchScrollObserverSync(100, 99), true);
   assert.equal(shouldDispatchScrollObserverSync(100, Number.NaN), false);
+});
+
+test("合成观察者同步 scroll 在 markProgrammaticScroll rAF 已先清空时仍归类为 programmatic，真实用户移动则优先归类为 user", () => {
+  assert.equal(
+    isProgrammaticTimelineScroll({
+      hasProgrammaticFrame: false,
+      dispatchingObserverSync: true,
+      actualScrollTop: 1200,
+      lastObservedScrollTop: 1200.4,
+    }),
+    true,
+  );
+  assert.equal(
+    isProgrammaticTimelineScroll({
+      hasProgrammaticFrame: false,
+      dispatchingObserverSync: true,
+      actualScrollTop: 1180,
+      lastObservedScrollTop: 1200,
+    }),
+    false,
+  );
+  assert.equal(
+    isProgrammaticTimelineScroll({
+      hasProgrammaticFrame: true,
+      dispatchingObserverSync: false,
+      actualScrollTop: 500,
+      lastObservedScrollTop: 500,
+    }),
+    true,
+  );
+  assert.equal(
+    isProgrammaticTimelineScroll({
+      hasProgrammaticFrame: false,
+      dispatchingObserverSync: false,
+      actualScrollTop: 500,
+      lastObservedScrollTop: 500,
+    }),
+    false,
+  );
 });
 
 test("真实 @tanstack/virtual-core 在未测量混合高度边界下不会进入微任务饥饿或无限震荡", async () => {

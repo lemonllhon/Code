@@ -2,6 +2,7 @@ import {
   CoreErrorType,
   SessionEventType,
   createModelUsageSummaryFromEvents,
+  traceContextToLogContext,
   TurnMachineImpl,
 } from "../deps.js";
 import type { HookRunResult, MessageId, SessionEvent, SessionGoal } from "../deps.js";
@@ -76,28 +77,31 @@ export async function failRegularTurn(
       });
     }
   }
-  // 普通 TurnError 只结束当前 turn，不撤销已经 accepted 的 future input。
-  // V4 TurnError 投影将队列切成 error-paused，runtime 同步关闭行内 drain，
-  // 保留排队输入，等待用户显式继续。
-  // 根因：checkout 校验等准备期失败发生在 beginActiveTurn 之前，过去跳过队列暂停，与投影分叉。
-  if (coreError.type !== CoreErrorType.TurnCancelled) {
-    const pendingInputs = (await this.rebuildProjection()).pendingSteerInputs;
-    if (pendingInputs.length > 0) {
+  // 普通 TurnError / 非保留取消只结束当前 turn，不撤销已经 accepted 的 future input。
+  // 仅当 runtime 自动 drain 门仍打开时才检查待 drain 排队项；若 rebuildProjection 异常则保守关闭自动 drain，
+  // 绝不能因投影读取失败阻断下方 appendTurnOutcomeEvent 写入终态事件。
+  const shouldPauseQueueDrain =
+    coreError.type !== CoreErrorType.TurnCancelled || !preserveQueueAutoDrainOnCancel;
+  if (shouldPauseQueueDrain && (this.queueAutoDrain || this.queueExternalDrainActive)) {
+    let hasPendingInputs = activeTurn ? activeTurn.pendingInputs.length > 0 : false;
+    if (!hasPendingInputs) {
+      try {
+        hasPendingInputs = (await this.rebuildProjection()).pendingSteerInputs.length > 0;
+      } catch (projectionError) {
+        hasPendingInputs = true;
+        this.logger?.warn("Failed to inspect pending queue during turn failure cleanup", {
+          ...traceContextToLogContext(turnTraceContext),
+          errorMessage:
+            projectionError instanceof Error ? projectionError.message : String(projectionError),
+          event: "turn.failure_queue_pause_projection_failed",
+          module: "core.runtime",
+        });
+      }
+    }
+    if (hasPendingInputs) {
       this.queueAutoDrain = false;
       this.queueExternalDrainActive = false;
     }
-  } else if (
-    coreError.type === CoreErrorType.TurnCancelled &&
-    !preserveQueueAutoDrainOnCancel &&
-    (activeTurn
-      ? activeTurn.pendingInputs.length > 0
-      : (await this.rebuildProjection()).pendingSteerInputs.length > 0)
-  ) {
-    // runtime 授权位与投影同步：投影在 TurnComplete(cancelled)+queue>0 时把
-    // queue.autoDrain 置 false（held），runtime 的 drain 门也必须同步翻转，
-    // 否则 held 期间新起的 turn 会把后续入队项 drain 掉，与投影语义分叉。
-    this.queueAutoDrain = false;
-    this.queueExternalDrainActive = false;
   }
 
   // background wake 可能在 loopState 初始化前取消；此时仍要保留已 dequeue 的结果事实。

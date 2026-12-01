@@ -93,9 +93,11 @@ import {
 } from "@/v4/ConversationScrollMemoryScopeCapture.js";
 import {
   createStickToBottomConvergenceState,
+  isProgrammaticTimelineScroll,
   resetStickToBottomConvergence,
   shouldAllowMountedRowsStickToBottom,
   shouldDispatchScrollObserverSync,
+  type StickToBottomEpoch,
 } from "@/v4/timelineScrollConvergence.js";
 import {
   isEditableScrollTarget,
@@ -389,6 +391,7 @@ function ConversationTimelineImpl({
   const followingRef = useRef(initialFollowing());
   const programmaticScrollFrameRef = useRef<number | null>(null);
   const scrollObserverSyncFrameRef = useRef<number | null>(null);
+  const dispatchingObserverSyncScrollRef = useRef(false);
   const stickToBottomConvergenceRef = useRef(createStickToBottomConvergenceState());
   const userScrollIntentRef = useRef<{
     intent: TimelineUserScrollIntent;
@@ -851,7 +854,14 @@ function ConversationTimelineImpl({
         if (!shouldDispatchScrollObserverSync(virtualizer.scrollOffset, element.scrollTop)) {
           return;
         }
-        element.dispatchEvent(new Event("scroll"));
+        // 原因：markProgrammaticScroll 的 rAF 会按 FIFO 先于本帧清空 programmaticScrollFrameRef；
+        // 派发期间置同步标志，由 handleScroll 结合 scrollTop 偏差归类，避免把合成同步误判为 user。
+        dispatchingObserverSyncScrollRef.current = true;
+        try {
+          element.dispatchEvent(new Event("scroll"));
+        } finally {
+          dispatchingObserverSyncScrollRef.current = false;
+        }
       });
     },
     [virtualizer],
@@ -998,6 +1008,8 @@ function ConversationTimelineImpl({
       });
       commitFollowing(following);
       if (anchorActionAfterContentChange(following, isContentWidthChanging()) === "stickToBottom") {
+        // liveTail 位于 virtualizer 之外，异步增高不改变 rows/totalSize；先重置收敛纪元再贴底。
+        resetStickToBottomConvergence(stickToBottomConvergenceRef.current);
         scrollToBottom();
       }
     });
@@ -1041,12 +1053,14 @@ function ConversationTimelineImpl({
       syncTurnNavigatorViewport(element);
       userAdjustedScrollSinceRestoreRef.current = false;
       cacheCurrentScrollMemoryState(element);
+      notifyScrollObserversAfterCommit(element);
     },
     [
       cacheCurrentScrollMemoryState,
       clearUserScrollIntent,
       commitFollowing,
       markProgrammaticScroll,
+      notifyScrollObserversAfterCommit,
       syncTurnNavigatorViewport,
     ],
   );
@@ -1054,9 +1068,12 @@ function ConversationTimelineImpl({
   const handleScroll = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
-    const programmaticScroll =
-      programmaticScrollFrameRef.current !== null &&
-      Math.abs(element.scrollTop - lastObservedScrollTopRef.current) < 1;
+    const programmaticScroll = isProgrammaticTimelineScroll({
+      hasProgrammaticFrame: programmaticScrollFrameRef.current !== null,
+      dispatchingObserverSync: dispatchingObserverSyncScrollRef.current,
+      actualScrollTop: element.scrollTop,
+      lastObservedScrollTop: lastObservedScrollTopRef.current,
+    });
     const userScrollIntent = getActiveUserScrollIntent();
     // 与程序化写入坐标相同的通知只同步虚拟列表。坐标继续变化时按用户意图处理。
     // guard 外的未归类事件仍兼容原生滚动条和辅助技术。
@@ -1328,6 +1345,12 @@ function ConversationTimelineImpl({
   const rowCount = renderUnits.length;
   const rowWindowKey = `${rows.length}:${rows[0]?.rowId ?? "none"}:${rows[rows.length - 1]?.rowId ?? "none"}`;
   const pendingGuideKey = pendingGuides.map((item) => item.queueItemId).join(":");
+  const stickToBottomEpoch = useMemo<StickToBottomEpoch>(
+    () => ({ sessionKey, rows, rowCount, totalSize, headerSlotHeight, pendingGuideKey }),
+    [headerSlotHeight, pendingGuideKey, rowCount, rows, sessionKey, totalSize],
+  );
+  const latestStickToBottomRef = useRef({ epoch: stickToBottomEpoch, mountedRowsKey });
+  latestStickToBottomRef.current = { epoch: stickToBottomEpoch, mountedRowsKey };
 
   // V4 迁移删除旧 ChatView 滚动 hook 后，sessionKey effect 仍固定滚到底部，
   // 导致残留的 renderer-local 记忆模块彻底断线。这里在清测高并重新 measure 后按 scope
@@ -1374,6 +1397,15 @@ function ConversationTimelineImpl({
     };
 
     restore();
+    if (!restoredState || restoredState.wasPinnedToBottom === true) {
+      // 同 commit 已贴底，登记当前收敛纪元，避免下方内容锚定 effect 重复执行第二次 scrollToBottom。
+      const latest = latestStickToBottomRef.current;
+      shouldAllowMountedRowsStickToBottom(
+        stickToBottomConvergenceRef.current,
+        latest.epoch,
+        latest.mountedRowsKey,
+      );
+    }
     let releaseGuardFrame: number | null = null;
     const correctionFrame = window.requestAnimationFrame(() => {
       if (!userAdjustedScrollSinceRestoreRef.current) {
@@ -1539,32 +1571,20 @@ function ConversationTimelineImpl({
         "stickToBottom" &&
       shouldAllowMountedRowsStickToBottom(
         stickToBottomConvergenceRef.current,
-        {
-          sessionKey,
-          rows,
-          rowCount,
-          totalSize,
-          headerSlotHeight,
-          pendingGuideKey,
-        },
+        stickToBottomEpoch,
         mountedRowsKey,
       )
     ) {
       scrollToBottom();
     }
   }, [
+    commitFollowing,
     getActiveUserScrollIntent,
     isContentWidthChanging,
     markLayoutScrollGuard,
-    commitFollowing,
-    headerSlotHeight,
     mountedRowsKey,
-    pendingGuideKey,
-    rowCount,
-    rows,
     scrollToBottom,
-    sessionKey,
-    totalSize,
+    stickToBottomEpoch,
   ]);
 
   useLayoutEffect(() => {

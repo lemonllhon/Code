@@ -87,3 +87,25 @@ export function shouldDispatchScrollObserverSync(
   if (recordedOffset === null || !Number.isFinite(recordedOffset)) return true;
   return Math.abs(recordedOffset - actualScrollTop) >= SCROLL_OBSERVER_SYNC_EPSILON_PX;
 }
+
+/**
+ * 判定本次 scroll 回调是否属于程序化写入/观察者同步通知。
+ * 原因：markProgrammaticScroll 与 notifyScrollObserversAfterCommit 同帧注册的 rAF 按 FIFO 执行，
+ * 前者会先清掉 programmaticScrollFrameRef，若仅看该 ref 会把后者派发的合成 scroll 误判为 user；
+ * 修复依据：派发合成观察者通知期间启用同步标志，且仍要求真实 scrollTop 与程序化落点偏差小于 1px，
+ * 确保同帧真实用户滚动始终优先归类为 user。
+ */
+export function isProgrammaticTimelineScroll(options: {
+  hasProgrammaticFrame: boolean;
+  dispatchingObserverSync: boolean;
+  actualScrollTop: number;
+  lastObservedScrollTop: number;
+}): boolean {
+  if (!options.hasProgrammaticFrame && !options.dispatchingObserverSync) {
+    return false;
+  }
+  return (
+    Math.abs(options.actualScrollTop - options.lastObservedScrollTop) <
+    SCROLL_OBSERVER_SYNC_EPSILON_PX
+  );
+}

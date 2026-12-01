@@ -121,6 +121,7 @@ export const sessionErrorInfoSchema = z.object({
   recoverable: z.boolean(),
   at: timestampSchema,
   source: z.enum(["provider", "runtime", "tool", "network"]),
+  sourceCommandId: z.string().optional(),
   traceId: z.string().optional(),
   detail: z.string().optional(),
   underlyingErrorMessage: z.string().optional(),
@@ -139,16 +140,15 @@ export type ApiRetryState = z.infer<typeof apiRetryStateSchema>;
 
 export const sessionControlSchema = z.object({
   phase: sessionPhaseSchema,
-  // 派生值（= phase ∈ completed*），为 UI 便利保留。
   sessionEnded: z.boolean(),
   canStop: z.boolean(),
   stopState: z.enum(["idle", "stoppable", "stopping"]),
   stopTargetKind: stopTargetKindSchema,
-  // 轻量证据/悬浮提示用，UI 不得据此推导 flag。
-  // hasBackgroundWork 不在载荷内：客户端按 backgroundWorks.some(w => w.status === "running") 一行派生。
+  // 轻量证据/悬浮提示用，UI 不得据此推导 flag；hasBackgroundWork 由 backgroundWorks 派生。
   activeWorks: z.array(activeWorkSummarySchema),
   lastError: sessionErrorInfoSchema.nullable(),
   apiRetry: apiRetryStateSchema.nullable(),
+  lastSettledInputCommandId: z.string().optional(),
 });
 export type SessionControl = z.infer<typeof sessionControlSchema>;
 

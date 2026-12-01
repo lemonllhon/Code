@@ -70,6 +70,21 @@ test("pending optimistic command protects its original view from count eviction"
   await new Promise(setImmediate);
 });
 
+test("settled non-sendText or failed commands restore warm projection LRU eviction eligibility", async () => {
+  const layer = new SessionDataLayer({
+    transport: transport(),
+    keepWarmMs: 60_000,
+    maxKeepWarmEntries: 0,
+  });
+  const stopped = layer.acquire("stopped-session");
+  stopped.store.markCommandPending({ commandId: "stop-1", type: "stop", issuedAt: 1 });
+  stopped.store.settleCommand("stop-1");
+  stopped.release();
+  assert.equal(stopped.store.getState().status, "closed");
+  layer.dispose();
+  await new Promise(setImmediate);
+});
+
 test("a warm view suspends runtime recovery until a pane reacquires it", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const lifecycle = new Set<(state: "available" | "unavailable") => void>();

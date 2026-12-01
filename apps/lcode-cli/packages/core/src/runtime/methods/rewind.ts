@@ -41,6 +41,7 @@ export async function executeRewindCommand(
   turnTraceContext: TraceContext,
   abortSignal?: AbortSignal,
   inputId?: string,
+  onOutcomeRecorded?: () => void,
 ): Promise<TurnResult> {
   const events: SessionEvent[] = [];
   const startedAt = Date.now();
@@ -55,17 +56,18 @@ export async function executeRewindCommand(
       status: "started",
     });
 
-    await this.ensureSessionPersisted(input, turnTraceContext);
-
-    const turnStartedEvent = this.createEvent(
-      SessionEventType.TurnStarted,
-      { turnNumber: this.turnNumber, input, inputId },
-      turnTraceContext,
-    );
-    await this.appendEvent(turnStartedEvent, turnTraceContext);
-    events.push(turnStartedEvent);
-
+    // 原因：ensureSessionPersisted / TurnStarted 落库失败此前位于 try 之外，会直接逃逸且不写 TurnError；
+    // 修复依据：纳入子命令统一 try/catch，并在终态事件写入成功后回调 onOutcomeRecorded。
     try {
+      await this.ensureSessionPersisted(input, turnTraceContext);
+
+      const turnStartedEvent = this.createEvent(
+        SessionEventType.TurnStarted,
+        { turnNumber: this.turnNumber, input, inputId },
+        turnTraceContext,
+      );
+      await this.appendEvent(turnStartedEvent, turnTraceContext);
+      events.push(turnStartedEvent);
       throwIfTurnAborted(abortSignal);
       const response =
         command.action === "status"
@@ -165,6 +167,7 @@ export async function executeRewindCommand(
         logEvent: "rewind.failed",
         logLabel: "Rewind",
       });
+      onOutcomeRecorded?.();
       await recordTurnUsageFact(this, {
         completedAt: Date.now(),
         error: coreError,

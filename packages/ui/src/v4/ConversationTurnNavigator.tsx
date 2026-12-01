@@ -106,6 +106,7 @@ function ConversationTurnNavigatorImpl({
     interactionItemIndex,
   });
   const railScrollRef = useRef<HTMLDivElement>(null);
+  const dispatchingRailObserverSyncScrollRef = useRef(false);
   const getRailScrollElement = useCallback(() => railScrollRef.current, []);
   const getRailItemKey = useCallback((index: number) => items[index]?.key ?? index, [items]);
   const railVirtualizer = useVirtualizer({
@@ -131,10 +132,13 @@ function ConversationTurnNavigatorImpl({
       if (!shouldDispatchScrollObserverSync(railVirtualizer.scrollOffset, element.scrollTop)) {
         return;
       }
-      // 目录从 tail 一次扩展到上千项时，scrollToIndex 与 virtualizer 的
-      // measurement 更新处于同一个 commit，Chromium 可能合并 scroll 通知。补发通知
-      // 只同步 rail observer，确保活动项对应的可视窗口立即挂载。
-      element.dispatchEvent(new Event("scroll"));
+      // 原因：合成 scroll 通知只用于对齐 rail virtualizer，不应误触 React onScroll 清空用户当前悬停态。
+      dispatchingRailObserverSyncScrollRef.current = true;
+      try {
+        element.dispatchEvent(new Event("scroll"));
+      } finally {
+        dispatchingRailObserverSyncScrollRef.current = false;
+      }
     });
     return () => {
       window.cancelAnimationFrame(frameId);
@@ -160,7 +164,10 @@ function ConversationTurnNavigatorImpl({
         // hover 山峰横向放大后便可能触发横向滚动条，因此 rail 必须只开放纵向滚动。
         className="!scrollbar-hide pointer-events-auto absolute left-3 top-1/2 max-h-[calc(100%-6rem)] w-9 -translate-y-1/2 overflow-x-hidden overflow-y-auto py-1"
         onPointerLeave={() => setInteractionItemIndex(undefined)}
-        onScroll={() => setInteractionItemIndex(undefined)}
+        onScroll={() => {
+          if (dispatchingRailObserverSyncScrollRef.current) return;
+          setInteractionItemIndex(undefined);
+        }}
       >
         <div className="relative w-9" style={{ height: `${railVirtualizer.getTotalSize()}px` }}>
           {virtualRows.map((virtualRow) => {

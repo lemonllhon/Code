@@ -162,6 +162,54 @@ sequenceDiagram
 
 ### 验收场景
 
-1. **纯状态机与真实 `@tanstack/virtual-core` 震荡回归**：在 `timelineScrollAnchor.test.ts` 中覆盖同纪元区间震荡（`A → B → A`）阻断、新纪元（`totalSize` / `rows` 变化）重置，并用真实 `@tanstack/virtual-core` 重现“多短尾轮次 + 上方高轮次 + `estimateSize=72` + `overscan=8`”场景，断言宏任务与帧调度在有限步内收敛、不发生微任务饥饿。
+1. **纯状态机与真实 `@tanstack/virtual-core` 震荡回归**：在 `timelineScrollConvergence.test.ts` 中覆盖同纪元区间震荡（`A → B → A`）阻断、新纪元（`totalSize` / `rows` 变化）重置，并用真实 `@tanstack/virtual-core` 重现“多短尾轮次 + 上方高轮次 + `estimateSize=72` + `overscan=8`”场景，断言宏任务与帧调度在有限步内收敛、不发生微任务饥饿。
 2. **浏览器 E2E 回归（1280px 桌面 + 390px 手机）**：在 `conversation-timeline-depth.test.mjs` 中新增“混合高度未测量多轮（含异步增高节点与延迟 `ResizeObserver`）切回贴底”场景，断言无 `pageerror`、宏任务定时器与 `requestAnimationFrame` 持续响应、挂载区间快速收敛且无相邻轮次重叠；既有 60 行首屏、顶部前插锚定、会话切换、错误边界重试与全文查找场景全部保持通过。
 3. **验证门禁**：执行相关单测、浏览器 E2E、`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 与修改文件格式检查。
+
+## 滚动观察者同步竞态、时间线收敛细节与乐观命令收口（2026-12-02）
+
+### 根因与产品规则
+
+- **消除合成 `scroll` 与 `markProgrammaticScroll` 的 rAF FIFO 竞态**：`scrollToBottom`、顶部前插锚定与 `restoreScrollMemory` 在调用 `markProgrammaticScroll()` 后调度 `notifyScrollObserversAfterCommit(element)`。两者的 `requestAnimationFrame` 同帧按 FIFO 执行，前者先清空 `programmaticScrollFrameRef`，导致后者派发的合成 `Event("scroll")` 被 `handleScroll` 误判为 `"user"`，从而在 prepend 后触发多余 `loadOlder()`，或在切会话/回底/宽 resize 后误重置收敛状态并改写滚动记忆。修复为：派发同步观察者 `scroll` 期间设置同步标志，仅当真实 `scrollTop` 仍与程序化落点偏差 `< 1px` 时按 `"programmatic"` 归类；若同帧用户已真实滚动改变 `scrollTop`，仍优先交还 `"user"`。
+- **时间线与目录导航收敛细节**：
+  - `restoreScrollMemory` 写入离底坐标后统一调用 `notifyScrollObserversAfterCommit(element)`，避免首帧原生 `scroll` 被合并时 virtualizer 偏移落后。
+  - `sessionKey` 切换贴底在首个 layout 写入后即登记当前收敛纪元的 `mountedRowsKey`，避免同一 commit 内的内容锚定 `useLayoutEffect` 重复执行第二次 `scrollToBottom()`。
+  - `liveTailRef` 位于 `virtualizer` 之外，其 `ResizeObserver` 观测到高度变化（如图片/表格加载）时先重置贴底收敛纪元再贴底，避免异步增高被误判为同纪元区间震荡。
+  - `ConversationTurnNavigator` 派发 rAF 合成 `scroll` 同步 rail virtualizer 期间设置同步标志，避免触发 `onScroll` 清空用户正在悬停的目录高亮态。
+- **乐观命令收口与 keepWarm 缓存预算一致**：
+  - `ConversationProjectionStore` 继续唯一拥有 `optimisticCommands`、2 秒输入投影 watchdog 与窗口头部裁剪；`SessionDataLayer` 继续唯一拥有暖缓存 LRU 淘汰；CLI `ProductProjection` 唯一拥有会话控制终态。
+  - 非 `sendText` 命令（`stop`、`compact`、`respondPermission`、`updateSessionModel`、队列操作等）仅在 RPC 上行等待 ACK 期间存在于 `optimisticCommands`；一旦收到 `accepted`/`duplicate`（或任意拒绝/失败 ACK），由于 V4 协议不将非输入命令写入 `snapshot.pendingCommands`，`SessionPane` 立即调用 `settleCommand` 收口，不再永久滞留并阻塞 `keepWarm` 头部裁剪与 LRU 淘汰。
+  - 已 `accepted`/`duplicate` 的 `sendText` 命令在 `TurnStarted` 之前发生失败（`TurnError`）或取消（`TurnComplete(cancelled)`）时，服务端通过 `SessionControl.lastSettledInputCommandId`（及失败时的 `SessionErrorInfo.sourceCommandId`）下发权威终态归属；Desktop `desktop-continuous` 实时 delta 与手机 `web-remote-replayable` 快照恢复消费同一字段，命中后立即移除 `optimisticCommands`、取消 2 秒 `accepted input projection` watchdog（不再触发无效 `resyncConversationV4`），并即时落定 `conversationTelemetry` 的 `send_result` 指标（无需干等 30 秒 `render_timeout`）。
+
+### 所有者与事件顺序
+
+```mermaid
+sequenceDiagram
+    participant U as SessionPane / Telemetry
+    participant S as ConversationProjectionStore (optimistic owner)
+    participant D as SessionDataLayer (keepWarm LRU owner)
+    participant C as CLI CommandInbox & ProductProjection
+
+    U->>S: markCommandPending(cmdId, type)
+    U->>C: sendCommand(cmdId, type)
+    C-->>U: CommandAck(accepted)
+    alt type !== "sendText"
+        U->>S: settleCommand(cmdId)（ACK 即收口，不滞留）
+    else type === "sendText"
+        U->>S: expectAcceptedInputProjection(cmdId) (2s watchdog)
+        alt 准备期失败 / 取消（无 TurnStarted）
+            C-->>S: desktop-continuous delta / web-remote-replayable snapshot<br/>control.lastSettledInputCommandId = cmdId (+ lastError.sourceCommandId)
+            S->>S: 命中终态收口 → 清除 optimisticCommands & 取消 2s watchdog
+            U->>U: 即时落定 send_result(fail / cancelled)，不等待 30s 超时
+        else 正常进入排队或 TurnStarted
+            C-->>S: queue.items / userInput(sourceCommandId=cmdId)
+            S->>S: 权威投影接管 → 清除 optimisticCommands & 取消 watchdog
+        end
+    end
+    Note over S,D: optimisticCommands 归零后，keepWarm 头部裁剪与 LRU 预算恢复生效
+```
+
+### 验收补充
+
+1. **rAF 同步分类与防误判**：单测与浏览器回归覆盖 `scrollToBottom`、顶部前插与 `restoreScrollMemory` 的合成 `scroll` 同步，确认不触发多余 `loadOlder()`、不误重置收敛状态、且真实用户同帧滚离仍优先归类为 `"user"`；确认 `ConversationTurnNavigator` 合成 `scroll` 不清空悬停态。
+2. **乐观命令与准备期终态收口**：单测覆盖（a）非 `sendText` 命令 `accepted` 后立即清零 `optimisticCommands` 并允许 `keepWarm` 头部裁剪与 `SessionDataLayer` LRU 淘汰；（b）`sendText` 在 `TurnStarted` 前收到 `TurnError` / `TurnComplete(cancelled)`（分别经在线 delta 与 replayable snapshot）时立即收口 `optimisticCommands`、不触发 2s `resyncConversationV4`，并即时落定 `send_result` telemetry。

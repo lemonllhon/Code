@@ -27,6 +27,7 @@ export async function executeManualCompact(
   abortSignal?: AbortSignal,
   inputId?: string,
   model?: Model,
+  onOutcomeRecorded?: () => void,
 ): Promise<TurnResult> {
   const events: SessionEvent[] = [];
   const startedAt = Date.now();
@@ -40,24 +41,25 @@ export async function executeManualCompact(
       status: "started",
     });
 
-    await this.ensureSessionPersisted(input, turnTraceContext);
-
-    const turnStartedEvent = this.createEvent(
-      SessionEventType.TurnStarted,
-      {
-        turnNumber: this.turnNumber,
-        input,
-        inputId,
-        // 手动 /compact 是维护命令，不是用户真实 query。
-        // 事件仍保留 raw input 便于恢复/排查，但 v4 投影不能把它渲染成 user bubble。
-        inputVisibility: "model-only",
-      },
-      turnTraceContext,
-    );
-    await this.appendEvent(turnStartedEvent, turnTraceContext);
-    events.push(turnStartedEvent);
-
+    // 原因：ensureSessionPersisted / TurnStarted 落库失败此前位于 try 之外，会直接逃逸且不写 TurnError；
+    // 修复依据：纳入子命令统一 try/catch，并在终态事件写入成功后回调 onOutcomeRecorded。
     try {
+      await this.ensureSessionPersisted(input, turnTraceContext);
+
+      const turnStartedEvent = this.createEvent(
+        SessionEventType.TurnStarted,
+        {
+          turnNumber: this.turnNumber,
+          input,
+          inputId,
+          // 手动 /compact 是维护命令，不是用户真实 query。
+          // 事件仍保留 raw input 便于恢复/排查，但 v4 投影不能把它渲染成 user bubble。
+          inputVisibility: "model-only",
+        },
+        turnTraceContext,
+      );
+      await this.appendEvent(turnStartedEvent, turnTraceContext);
+      events.push(turnStartedEvent);
       throwIfTurnAborted(abortSignal);
       const compactResult = await this.compactActiveConversation(
         customInstructions,
@@ -140,6 +142,7 @@ export async function executeManualCompact(
         logLabel: "Compact",
         preserveQueueAutoDrainOnCancel,
       });
+      onOutcomeRecorded?.();
       await recordTurnUsageFact(this, {
         completedAt: Date.now(),
         error: coreError,

@@ -100,6 +100,7 @@ import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import type { SessionOpenTrigger } from "@/lib/sessionOpenArmsTelemetry.js";
 import { useDynamicWorkflowAvailability } from "@/hooks/useDynamicWorkflowAvailability.js";
 import { resolveWorkflowResumeHandler } from "@/v4/workflowResumeGate.js";
+import { resolveTerminalFailedSendCommandId } from "@/v4/conversationProjectionHelpers.js";
 import {
   workflowSessionModelOf,
   type WorkflowRunSettingsChange,
@@ -1120,19 +1121,16 @@ export function SessionPane({
   const pluginReferenceIconsEnabled =
     isSessionPluginCatalogReady(state.status, sessionId, snapshot?.sessionId) &&
     hasPluginReferenceUserRows(snapshot?.rows.window ?? []);
-  // send_result 的落定信号：用户消息真正画进对话历史。z-code 没有乐观渲染，
-  // 气泡必须等投影回流出 userInput row 才出现，所以 ACK accepted 不能算发送完成。
-  // 取 useEffect 而非 store 订阅回调 —— effect 在 DOM commit 之后跑，此刻气泡已在屏幕上。
+  // send_result 落定：优先按已提交 DOM 的 userInput row 记成功；若准备期失败/取消未产出气泡，则按控制终态即时落定。
   useEffect(() => {
-    const rows = snapshot?.rows.window;
-    if (!rows || rows.length === 0) return;
-    // 不能只取最后一条 userInput：后台结果行可能紧随其后插到尾部，
-    // 只看尾部会漏掉用户自己那条，误判成 render_timeout。supervisor 侧按
-    // 待渲染表 O(1) 过滤，历史回填 / 切会话重载推来的老 row 不会误触发。
-    for (const row of rows) {
+    for (const row of snapshot?.rows.window ?? []) {
       if (row.kind === "userInput" && row.sourceCommandId) {
         conversationTelemetry?.notifyUserInputRendered(row.sourceCommandId);
       }
+    }
+    const failedSendCommandId = resolveTerminalFailedSendCommandId(snapshot ?? null);
+    if (failedSendCommandId) {
+      conversationTelemetry?.notifyUserInputFailed(failedSendCommandId);
     }
   }, [conversationTelemetry, snapshot]);
   const fileChangesRequestCache = useMemo(
@@ -2063,12 +2061,13 @@ export function SessionPane({
         // target 发命令；统一 same-sub recovery 后才能基于同代 rowId/entityId 再裁决。
         lease?.store?.recoverFromStaleAuthority();
       }
-      // rejected/stale/failed 时若不 settle，optimistic overlay 会永久残留。
+      // 原因：V4 投影不向 snapshot.pendingCommands 写入非输入命令，若在 accepted 后不收口，
+      // optimisticCommands 会永久残留并阻断 keepWarm 窗口裁剪与 SessionDataLayer LRU 淘汰；
+      // 只有 accepted/duplicate 的 sendText 需要等投影出现 queue/userInput 或终态控制收口。
       if (
         lease?.store &&
         type !== "createSession" &&
-        ack.status !== "accepted" &&
-        ack.status !== "duplicate"
+        (type !== "sendText" || (ack.status !== "accepted" && ack.status !== "duplicate"))
       ) {
         lease.store.settleCommand(envelope.commandId);
       }

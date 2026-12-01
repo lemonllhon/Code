@@ -641,10 +641,7 @@ export class ConversationTelemetrySupervisor {
     });
   }
 
-  /**
-   * ACK 已 accepted/duplicate：命令被 Host 收下了，但用户消息还没画到屏幕上。
-   * 登记待渲染并挂超时定时器，等 notifyUserInputRendered 或超时任一先到再落定。
-   */
+  /** ACK 已 accepted/duplicate 后登记待渲染定时器，等气泡渲染、准备期失败或 30s 超时任一先到即落定。 */
   awaitSendRender(input: {
     seed: ConversationPromptTelemetrySeed;
     sessionId: string | null;
@@ -682,11 +679,8 @@ export class ConversationTelemetrySupervisor {
     });
   }
 
-  /**
-   * 用户消息已渲染进对话历史（投影回流出 userInput row，且 React 完成 commit）。
-   * 没登记过的 commandId 直接忽略——历史消息回填、切会话重载都会推一堆 row 过来。
-   */
-  notifyUserInputRendered(commandId: string): void {
+  /** 用户消息已渲染进对话历史（或准备期终态失败未产出气泡时传失败原因码）；未登记 commandId 忽略。 */
+  notifyUserInputRendered(commandId: string, reason?: ConversationSendFailureReason): void {
     if (this.disposed) return;
     const wait = this.pendingSendRenderWaits.get(commandId);
     if (!wait) return;
@@ -696,10 +690,16 @@ export class ConversationTelemetrySupervisor {
       seed: wait.seed,
       sessionId: wait.sessionId,
       commandId,
-      status: "success",
+      status: reason ? "fail" : "success",
       ackStatus: wait.ackStatus,
+      ...(reason ? { reasonCode: reason } : {}),
       ackCostMs: wait.ackCostMs,
     });
+  }
+
+  /** 准备期终态失败/取消未产出 userInput row 时即时落定 send_result，不等 30s 超时。 */
+  notifyUserInputFailed(commandId: string): void {
+    this.notifyUserInputRendered(commandId, "failed");
   }
 
   /** ACK=accepted 后才建立 seed；duplicate/retry/promotion 不会重复上报 send_btn。 */

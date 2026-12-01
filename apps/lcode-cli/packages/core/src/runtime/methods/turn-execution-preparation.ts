@@ -28,6 +28,7 @@ import { createTurnModel } from "./turn-model.js";
 export interface TurnPhaseTracker {
   start(phase: string): number;
   complete(phase: string, startedAt: number): void;
+  dispose(): void;
   readonly phase: string;
 }
 
@@ -37,6 +38,13 @@ export function createTurnPhaseTracker(
 ): TurnPhaseTracker {
   let turnPhase = "queued";
   let finishPreparation: () => void = () => {};
+  // 原因：准备阶段抛错会跳过 completeTurnPhase，导致 beginLocalTurnPreparation 未闭合；
+  // 修复依据：集中幂等收口函数，在切换下一阶段、阶段完成及 turn finally 时统一闭合。
+  const closePreparation = (): void => {
+    const finish = finishPreparation;
+    finishPreparation = () => {};
+    finish();
+  };
   const preparationStages: Record<string, LocalTtftDetail["stage"]> = {
     context_initialization: "context",
     session_start_hooks: "hooks",
@@ -46,6 +54,7 @@ export function createTurnPhaseTracker(
     target_accounting: "persistence",
   };
   const startTurnPhase = (phase: string): number => {
+    closePreparation();
     const stage = preparationStages[phase];
     finishPreparation =
       stage && stage !== "attempt" && stage !== "retry_wait" && stage !== "user_confirmation"
@@ -63,7 +72,7 @@ export function createTurnPhaseTracker(
     return startedAt;
   };
   const completeTurnPhase = (phase: string, startedAt: number): void => {
-    finishPreparation();
+    closePreparation();
     runtime.logger?.info("Turn phase completed", {
       ...traceContextToLogContext(turnTraceContext),
       durationMs: Date.now() - startedAt,
@@ -77,6 +86,7 @@ export function createTurnPhaseTracker(
   return {
     start: startTurnPhase,
     complete: completeTurnPhase,
+    dispose: closePreparation,
     get phase() {
       return turnPhase;
     },

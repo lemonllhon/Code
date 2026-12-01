@@ -156,9 +156,9 @@ export function onTurnComplete(host: TurnCompleteHost, event: SessionEvent): Con
           stopState: "idle",
           stopTargetKind: "unknown",
           activeWorks: [],
-          // 旧 V4 reducer 没有消费 ModelNetworkStatus，补投影后若 turn
-          // 直接进入终态仍不清理，会让“重新连接中”残留到下一轮。
+          // 终态清理重试状态，并透传 inputId 供准备期取消收口 optimistic overlay。
           apiRetry: null,
+          ...(payload.inputId ? { lastSettledInputCommandId: payload.inputId } : {}),
         },
         pausedGoal,
         heldQueue,
@@ -240,14 +240,13 @@ export function onTurnError(host: TurnErrorHost, event: SessionEvent): Conversat
           stopState: "idle",
           stopTargetKind: "unknown",
           activeWorks: [],
-          // 事件侧尚未携带 fault.* 分类，先透传错误类型，待补齐分类后再细化映射。
           lastError: {
             code: payload.error.code ?? payload.error.type ?? "fault.runtime.unknown",
             message: payload.error.message,
             recoverable: payload.error.retryable ?? LEGACY_TURN_ERROR_RECOVERABLE_FALLBACK,
             at: ms(event),
-            // 旧投影把所有 TurnError 都写成 runtime，丢失 adapter 已识别的 provider/network 事实。
             source: payload.error.attribution?.source ?? "runtime",
+            ...(payload.inputId ? { sourceCommandId: payload.inputId } : {}),
             traceId: String(event.traceId),
             ...(payload.error.detail ? { detail: payload.error.detail } : {}),
             ...(payload.error.underlyingErrorMessage
@@ -258,8 +257,8 @@ export function onTurnError(host: TurnErrorHost, event: SessionEvent): Conversat
               : {}),
             ...(payload.error.attribution ? { attribution: payload.error.attribution } : {}),
           },
-          // 同 onTurnComplete：终态是重试生命周期的兜底清理边界。
           apiRetry: null,
+          ...(payload.inputId ? { lastSettledInputCommandId: payload.inputId } : {}),
         },
         undefined,
         heldQueue,

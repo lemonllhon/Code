@@ -166,9 +166,7 @@ test("checkout lease rejection emits a single TurnError without unhandled_reject
     logger,
     checkoutExecutionPort: {
       acquire: async () => {
-        throw new Error(
-          "Git checkout changed from main to feat/rebrand. This session uses main.",
-        );
+        throw new Error("Git checkout changed from main to feat/rebrand. This session uses main.");
       },
     },
   });
@@ -221,10 +219,7 @@ test("abort during checkout lease acquisition emits cancelled TurnComplete inste
     (error: unknown) => (error as { type?: string }).type === CoreErrorType.TurnCancelled,
   );
 
-  assert.equal(
-    storedEvents.filter((event) => event.type === SessionEventType.TurnError).length,
-    0,
-  );
+  assert.equal(storedEvents.filter((event) => event.type === SessionEventType.TurnError).length, 0);
   const completes = storedEvents.filter((event) => event.type === SessionEventType.TurnComplete);
   assert.equal(completes.length, 1);
   const payload = completes[0]!.payload as TurnCompletePayload;
@@ -310,5 +305,94 @@ test("outcome persistence failure still logs turn.lifecycle.unhandled_rejection"
   assert.equal(
     logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),
     true,
+  );
+});
+
+test("/compact and /rewind emit TurnError when ensureSessionPersisted fails before inner try, and log unhandled_rejection if outcome append fails", async () => {
+  for (const [commandText, expectedPhase] of [
+    ["/compact", "compact"],
+    ["/rewind status", "rewind"],
+  ] as const) {
+    const { logger, logs } = createCapturingLogger();
+    const { runtime, storedEvents } = createMockRuntime({}, undefined, undefined, { logger });
+    runtime.ensureSessionPersisted = async () => {
+      throw new Error(`${expectedPhase} session persistence failed`);
+    };
+
+    await assert.rejects(
+      executeTurnCommand.call(runtime, commandText, undefined, {
+        inputId: `input-${expectedPhase}-persist-fail`,
+      }),
+    );
+
+    const turnErrors = storedEvents.filter((event) => event.type === SessionEventType.TurnError);
+    assert.equal(turnErrors.length, 1);
+    const payload = turnErrors[0]!.payload as TurnErrorPayload;
+    assert.equal(payload.turnPhase, expectedPhase);
+    assert.equal(payload.inputId, `input-${expectedPhase}-persist-fail`);
+    assert.equal(
+      logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),
+      false,
+    );
+  }
+
+  // 若子命令自身连 TurnError 都持久化失败，外层仍保留 turn.lifecycle.unhandled_rejection 告警且不重复再发 regular TurnError
+  const broken = createCapturingLogger();
+  const brokenFixture = createMockRuntime({}, undefined, undefined, { logger: broken.logger });
+  brokenFixture.runtime.ensureSessionPersisted = async () => {
+    throw new Error("compact persistence failed");
+  };
+  let appendCalls = 0;
+  brokenFixture.runtime.appendEvent = async () => {
+    appendCalls += 1;
+    throw new Error("eventStore offline");
+  };
+  await assert.rejects(
+    executeTurnCommand.call(brokenFixture.runtime, "/compact", undefined, {
+      inputId: "input-compact-broken-store",
+    }),
+    /eventStore offline/,
+  );
+  assert.equal(appendCalls, 1, "外层不得在子命令终态写入失败后重复调用 failRegularTurn 再次落库");
+  assert.equal(
+    broken.logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),
+    true,
+  );
+});
+
+test("failRegularTurn still emits TurnError and conservatively pauses autoDrain when rebuildProjection throws", async () => {
+  const { logger, logs } = createCapturingLogger();
+  const { runtime, storedEvents } = createMockRuntime({}, undefined, undefined, {
+    logger,
+    checkoutExecutionPort: {
+      acquire: async () => {
+        throw new Error("Git checkout changed from main to feat/x");
+      },
+    },
+  });
+  runtime.queueAutoDrain = true;
+  runtime.queueExternalDrainActive = true;
+  runtime.rebuildProjection = async () => {
+    throw new Error("projection store corrupted");
+  };
+
+  await assert.rejects(
+    executeTurnCommand.call(runtime, "follow up", undefined, {
+      inputId: "input-projection-throw",
+    }),
+  );
+
+  const turnErrors = storedEvents.filter((event) => event.type === SessionEventType.TurnError);
+  assert.equal(turnErrors.length, 1);
+  assert.equal((turnErrors[0]!.payload as TurnErrorPayload).inputId, "input-projection-throw");
+  assert.equal(runtime.queueAutoDrain, false);
+  assert.equal(runtime.queueExternalDrainActive, false);
+  assert.equal(
+    logs.some((entry) => entry.context?.event === "turn.failure_queue_pause_projection_failed"),
+    true,
+  );
+  assert.equal(
+    logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),
+    false,
   );
 });

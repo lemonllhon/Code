@@ -100,6 +100,10 @@ export async function executeTurnCommand(
   // 线上“已工作 N 秒”但没有终态的根因候选是：内层 Turn try/catch 之前的 await
   // 拒绝直接穿出。记录当前阶段并区分是否已被内层处理，便于生产日志还原卡点。
   let turnFailureHandled = false;
+  let delegateFailureToSubcommand = false;
+  const markTurnFailureHandled = () => {
+    turnFailureHandled = true;
+  };
   const turnPhases = createTurnPhaseTracker(this, turnTraceContext);
   const { start: startTurnPhase, complete: completeTurnPhase } = turnPhases;
   const turnTelemetry = this.agentTelemetry.turn({
@@ -140,9 +144,7 @@ export async function executeTurnCommand(
             turnTraceContext,
           },
           turnPhases,
-          () => {
-            turnFailureHandled = true;
-          },
+          markTurnFailureHandled,
         );
 
         if (compactInstructions !== null) {
@@ -153,7 +155,7 @@ export async function executeTurnCommand(
             options?.modelExecution,
             admittedModel,
           );
-          turnFailureHandled = true;
+          delegateFailureToSubcommand = true;
           return await this.executeManualCompact(
             input,
             compactInstructions,
@@ -162,10 +164,11 @@ export async function executeTurnCommand(
             turnAbortSignal,
             options?.inputId,
             compactModel,
+            markTurnFailureHandled,
           );
         }
         if (rewindCommand !== null) {
-          turnFailureHandled = true;
+          delegateFailureToSubcommand = true;
           return await this.executeRewindCommand(
             input,
             rewindCommand,
@@ -173,6 +176,7 @@ export async function executeTurnCommand(
             turnTraceContext,
             turnAbortSignal,
             options?.inputId,
+            markTurnFailureHandled,
           );
         }
         activeTurn = this.beginActiveTurn(
@@ -330,7 +334,7 @@ export async function executeTurnCommand(
           turnTraceContext,
         });
       } catch (error) {
-        if (turnFailureHandled) throw error;
+        if (turnFailureHandled || delegateFailureToSubcommand) throw error;
         return await failRegularTurn.call(
           this,
           error,
@@ -348,9 +352,7 @@ export async function executeTurnCommand(
             turnStartedAtMs,
             turnTraceContext,
             userMessageId,
-            onOutcomeRecorded: () => {
-              turnFailureHandled = true;
-            },
+            onOutcomeRecorded: markTurnFailureHandled,
           },
           (target) => {
             startedTarget = target;
@@ -390,6 +392,7 @@ export async function executeTurnCommand(
     this.releaseTurnStart(turnId);
     clearBrowserTurnState(this.sessionId, turnId);
     this.finishActiveTurn(activeTurn);
+    turnPhases.dispose();
     turnAbortScope.dispose();
     await cleanupBrowserTurnControl(this, turnId, turnTraceContext);
     await checkoutLease?.release();

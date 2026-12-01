@@ -89,6 +89,7 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
     abortSignal?: AbortSignal,
     inputId?: string,
     model?: Model,
+    onOutcomeRecorded?: () => void,
   ): Promise<TurnResult>;
   executeRewindCommand(
     input: string,
@@ -97,6 +98,7 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
     turnTraceContext: TraceContext,
     abortSignal?: AbortSignal,
     inputId?: string,
+    onOutcomeRecorded?: () => void,
   ): Promise<TurnResult>;
   formatRewindStatus(): Promise<string>;
   rewindWorkspaceToCheckpoint(options: {

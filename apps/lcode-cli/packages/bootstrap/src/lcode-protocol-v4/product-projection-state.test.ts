@@ -3,6 +3,7 @@ import test from "node:test";
 import { SessionEventType, type SessionEvent } from "@lcode/contracts";
 import {
   applyConversationDeltas,
+  conversationSnapshotSchema,
   type ConversationSnapshot,
 } from "@lcode/shared/lcode-protocol-v4";
 import { ProductProjection } from "./product-projection.js";
@@ -312,4 +313,53 @@ test("ProductProjection retains public prototype methods and callable arity", ()
     assert.equal(descriptor?.value.length, arity, name);
   }
   assert.equal(ProductProjection.length, 2);
+});
+
+test("pre-TurnStarted TurnError and cancelled TurnComplete project inputId onto control and pass schema validation", () => {
+  const errorProjection = new ProductProjection("session-pre-error", "epoch-one");
+  errorProjection.applyEvent({
+    id: "event-pre-err" as SessionEvent["id"],
+    sessionId: "session-pre-error" as SessionEvent["sessionId"],
+    traceId: "trace-pre-err" as SessionEvent["traceId"],
+    turnId: "turn-pre-err" as SessionEvent["turnId"],
+    timestamp: new Date(1_000),
+    sequenceNumber: 1,
+    type: SessionEventType.TurnError,
+    payload: {
+      inputId: "cmd-checkout-mismatch",
+      turnPhase: "checkout_execution_lease",
+      error: {
+        type: "unknown_error",
+        message: "Git checkout changed from main to feat/rebrand",
+        retryable: true,
+      },
+    },
+  });
+  const errorSnapshot = conversationSnapshotSchema.parse(errorProjection.getSnapshot());
+  assert.equal(errorSnapshot.control.phase, "error");
+  assert.equal(errorSnapshot.control.lastSettledInputCommandId, "cmd-checkout-mismatch");
+  assert.equal(errorSnapshot.control.lastError?.sourceCommandId, "cmd-checkout-mismatch");
+
+  const cancelProjection = new ProductProjection("session-pre-cancel", "epoch-one");
+  cancelProjection.applyEvent({
+    id: "event-pre-cancel" as SessionEvent["id"],
+    sessionId: "session-pre-cancel" as SessionEvent["sessionId"],
+    traceId: "trace-pre-cancel" as SessionEvent["traceId"],
+    turnId: "turn-pre-cancel" as SessionEvent["turnId"],
+    timestamp: new Date(2_000),
+    sequenceNumber: 1,
+    type: SessionEventType.TurnComplete,
+    payload: {
+      response: "",
+      tokenCount: 0,
+      toolCallCount: 0,
+      duration: 12,
+      resultType: "cancelled",
+      inputId: "cmd-pre-cancel",
+    },
+  });
+  const cancelSnapshot = conversationSnapshotSchema.parse(cancelProjection.getSnapshot());
+  assert.equal(cancelSnapshot.control.phase, "completedInterrupted");
+  assert.equal(cancelSnapshot.control.lastSettledInputCommandId, "cmd-pre-cancel");
+  assert.equal(cancelSnapshot.control.lastError, null);
 });

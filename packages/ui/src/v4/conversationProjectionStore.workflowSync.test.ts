@@ -7,6 +7,7 @@ import {
   type V4ConversationSubscribeResult,
 } from "@lcode/shared/lcode-protocol-v4";
 import { logger } from "@/logger.js";
+import { resolveTerminalFailedSendCommandId } from "./conversationProjectionHelpers.js";
 import { ConversationProjectionStore } from "./conversationProjectionStore.js";
 import type { ConversationTransport } from "./transport.js";
 
@@ -344,3 +345,88 @@ test("a newer online snapshot followed by a gap keeps syncing through the next r
   await Promise.resolve();
   assert.equal(store.getState().syncing, false);
 });
+
+for (const profile of ["desktop-continuous", "web-remote-replayable"] as const) {
+  for (const outcome of ["error", "cancelled"] as const) {
+    test(`${profile}: pre-TurnStarted ${outcome} settles optimistic sendText without triggering 2s recovery`, async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const { store, transport } = harness();
+      t.after(() => store.close());
+      let resyncCalls = 0;
+      transport.resync = async () => {
+        resyncCalls += 1;
+        return { ack: { subscriptionId: "sub-1", mode: "snapshot", logEpoch: "epoch" } };
+      };
+      await store.connect();
+      store.handleFrame(frame("sub-1", 1), { deliveryKind: "initial" });
+
+      const commandId = `cmd-${profile}-${outcome}`;
+      store.markCommandPending({ commandId, type: "sendText", issuedAt: 100 });
+      store.expectAcceptedInputProjection(commandId);
+
+      const base = snapshot(2);
+      const terminalControl =
+        outcome === "error"
+          ? {
+              ...base.control,
+              phase: "error" as const,
+              sessionEnded: false,
+              canStop: false,
+              stopState: "idle" as const,
+              lastSettledInputCommandId: commandId,
+              lastError: {
+                code: "fault.runtime.unknown",
+                message: "Git checkout changed from main to feat/rebrand",
+                recoverable: true,
+                at: 2_000,
+                source: "runtime" as const,
+                sourceCommandId: commandId,
+              },
+            }
+          : {
+              ...base.control,
+              phase: "completedInterrupted" as const,
+              sessionEnded: true,
+              canStop: false,
+              stopState: "idle" as const,
+              lastSettledInputCommandId: commandId,
+              lastError: null,
+            };
+
+      const deliveryFrame: ConversationTopicFrame =
+        profile === "desktop-continuous"
+          ? {
+              topic,
+              subscriptionId: "sub-1",
+              fromSeq: 1,
+              toSeq: 2,
+              sentAt: 6_000,
+              payload: {
+                kind: "deltas",
+                deltas: [{ op: "state.updated", patch: { control: terminalControl } }],
+              },
+            }
+          : {
+              topic,
+              subscriptionId: "sub-1",
+              fromSeq: 0,
+              toSeq: 2,
+              sentAt: 6_000,
+              payload: {
+                kind: "snapshot",
+                snapshot: { ...base, control: terminalControl },
+              },
+            };
+
+      store.handleFrame(deliveryFrame, {
+        deliveryKind: profile === "desktop-continuous" ? "online" : "recovery",
+      });
+      assert.deepEqual(store.getState().optimisticCommands, []);
+      assert.equal(resolveTerminalFailedSendCommandId(store.getState().snapshot), commandId);
+
+      // 超过 2 秒宽限期后仍不应触发静默投影 recovery
+      t.mock.timers.tick(3_000);
+      assert.equal(resyncCalls, 0);
+    });
+  }
+}

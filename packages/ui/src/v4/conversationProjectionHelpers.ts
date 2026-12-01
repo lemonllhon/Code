@@ -28,11 +28,39 @@ export function isRuntimeRecycleError(error: unknown): boolean {
   );
 }
 
+/**
+ * 准备期在 TurnStarted 之前失败或取消时，投影不会产出 userInput/queue 行，但权威控制态会携带
+ * lastSettledInputCommandId / lastError.sourceCommandId；桌面实时流与手机快照恢复统一按此收口。
+ */
+export function isCommandSettledByTerminalControl(
+  snapshot: ConversationSnapshot | null,
+  commandId: string,
+): boolean {
+  if (!snapshot) return false;
+  return (
+    snapshot.control.lastSettledInputCommandId === commandId ||
+    snapshot.control.lastError?.sourceCommandId === commandId
+  );
+}
+
+export function resolveTerminalFailedSendCommandId(
+  snapshot: ConversationSnapshot | null,
+): string | null {
+  if (!snapshot) return null;
+  const { lastError, lastSettledInputCommandId, phase } = snapshot.control;
+  if (lastError?.sourceCommandId) return lastError.sourceCommandId;
+  if (lastSettledInputCommandId && (phase === "completedInterrupted" || phase === "error")) {
+    return lastSettledInputCommandId;
+  }
+  return null;
+}
+
 export function hasAcceptedInputProjection(
   snapshot: ConversationSnapshot | null,
   commandId: string,
 ): boolean {
   if (!snapshot) return false;
+  if (isCommandSettledByTerminalControl(snapshot, commandId)) return true;
   if (snapshot.queue.items.some((item) => item.sourceCommandId === commandId)) return true;
   return snapshot.rows.window.some(
     (row) =>
@@ -51,6 +79,14 @@ export function computeRemainingOptimisticCommands<
     snapshot.pendingCommands.map((command) => command.commandId),
   );
   const inputProjectionIds = new Set<string>();
+  if (snapshot.control.lastSettledInputCommandId) {
+    acknowledged.add(snapshot.control.lastSettledInputCommandId);
+    inputProjectionIds.add(snapshot.control.lastSettledInputCommandId);
+  }
+  if (snapshot.control.lastError?.sourceCommandId) {
+    acknowledged.add(snapshot.control.lastError.sourceCommandId);
+    inputProjectionIds.add(snapshot.control.lastError.sourceCommandId);
+  }
   for (const item of snapshot.queue.items) {
     inputProjectionIds.add(item.sourceCommandId);
   }
