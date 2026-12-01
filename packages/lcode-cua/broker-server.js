@@ -18,6 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { createCredentialFreeHelperEnv, launchManagedMacHelper } from "./macos-managed-launch.js";
 import { pathExists, removeInstallScratch, withHelperInstallLock } from "./helper-install-lock.js";
+import { readMacExecutableArchs } from "./macos-executable-archs.js";
 
 import {
   BROKER_GENERATION_ENV,
@@ -327,10 +328,7 @@ async function readCodeSignatureDetails(appPath) {
 }
 
 export const defaultCuaHelperVerifierDependencies = Object.freeze({
-  async readExecutableArchs(executablePath) {
-    const { stdout } = await execFileResult("/usr/bin/lipo", ["-archs", executablePath]);
-    return stdout.trim().split(/\s+/u).filter(Boolean);
-  },
+  readExecutableArchs: readMacExecutableArchs,
   async verifyCodeSignature(appPath) {
     await execFileResult("/usr/bin/codesign", [
       "--verify",
