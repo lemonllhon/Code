@@ -17,8 +17,11 @@ export const workflowJournalMethods = {
     }
     return journal;
   },
-  hasWorkflowExecutionOwnerOrActiveRun(this: SqliteStoreAccess, parentSessionId: string): boolean {
-    return hasWorkflowJournalOwnerOrActiveRun(this.db, parentSessionId);
+  hasWorkflowExecutionOwnerOrActiveRun(
+    this: SqliteStoreAccess,
+    input: { parentSessionId: string; workspaceKey: string },
+  ): Promise<boolean> {
+    return hasWorkflowJournalOwnerOrActiveRun(this.db, input);
   },
   acquireWorkflowExecutionOwner(
     this: SqliteStoreAccess,

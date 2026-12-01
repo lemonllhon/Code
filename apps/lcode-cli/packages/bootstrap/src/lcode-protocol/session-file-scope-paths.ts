@@ -4,15 +4,14 @@ import {
   SESSION_ENTRY_WORKSPACE_FILE_REWIND,
   SessionEventType,
   createRootTraceContext,
-  parseCheckpointCreatedPayload,
-  parseRewindTriggeredPayload,
   selectActiveConversationBranch,
+  type SessionEntryInfo,
+  type SessionEvent,
   type SessionId,
   type SessionInfo,
   type SessionStorePort,
   type TraceId,
 } from "@lcode/contracts";
-import { workspaceEventsFromSessionEntries } from "@lcode/core";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
 const MAX_CHECKPOINT_FILE_PATHS_CACHE_ENTRIES = 8_000;
@@ -24,8 +23,8 @@ const MAX_PARALLEL_SCOPE_ARTIFACT_READS = 8;
  * 根因：长会话打开后，手动提交纪要按钮过去在前端串行发 60+ 次 rowsRange 与 120+ 次
  * fileChanges RPC 扫描整段历史，既触发数秒 RPC 风暴，又迫使 CLI 急切解码延迟摘要。
  * 修复依据：workspace checkpoint artifact 按 snapshotRef 不可变落盘；CLI 在单次
- * session/subagents(fileScopeOnly, includeFilePaths) 内仅读 checkpoint/rewind 索引与
- * 轻量 JSON files[].path，并按不可变 ref 有界缓存，避免重复磁盘 I/O 与 diff 重算。
+ * session/subagents(fileScopeOnly, includeFilePaths) 内仅单遍轻量提取 checkpoint/rewind 索引与
+ * JSON files[].path，并按不可变 ref 有界缓存、分批让出事件循环，避免重复 Zod 校验与主线程阻塞。
  */
 const checkpointFilePathsByRef = new Map<string, readonly string[]>();
 
@@ -59,8 +58,61 @@ function extractCheckpointArtifactFilePaths(raw: string): readonly string[] {
   return [...paths];
 }
 
-function isWorkspaceCheckpointScope(scope: RewindScope): boolean {
-  return scope === RewindScope.Workspace || scope === RewindScope.Both;
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+interface LightweightCheckpoint {
+  checkpointId: string;
+  targetMessageId: string;
+  snapshotRef: string;
+}
+
+function extractLightweightCheckpoint(payload: unknown): LightweightCheckpoint | null {
+  const record = asRecord(payload);
+  if (!record) return null;
+  const scope = record.scope;
+  if (scope !== RewindScope.Workspace && scope !== RewindScope.Both) return null;
+  const checkpointId = record.checkpointId;
+  const snapshotRef = record.snapshotRef;
+  const targetMessageId = record.targetMessageId ?? record.messageId;
+  if (
+    typeof checkpointId !== "string" ||
+    checkpointId.length === 0 ||
+    typeof snapshotRef !== "string" ||
+    snapshotRef.length === 0 ||
+    typeof targetMessageId !== "string" ||
+    targetMessageId.length === 0
+  ) {
+    return null;
+  }
+  return { checkpointId, targetMessageId, snapshotRef };
+}
+
+function collectFileSummaryRewindTargets(
+  payload: unknown,
+  revertedMessageIds: Set<string>,
+  revertedCheckpointIds: Set<string>,
+): void {
+  const record = asRecord(payload);
+  if (!record) return;
+  if (record.scope !== RewindScope.Workspace || record.reason !== "file_summary_rewind") return;
+  if (typeof record.targetMessageId === "string" && record.targetMessageId.length > 0) {
+    revertedMessageIds.add(record.targetMessageId);
+  }
+  if (typeof record.targetCheckpointId === "string" && record.targetCheckpointId.length > 0) {
+    revertedCheckpointIds.add(record.targetCheckpointId);
+  }
+}
+
+function entryPayload(entry: SessionEntryInfo): unknown {
+  return asRecord(entry.data)?.payload;
+}
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 interface PendingSnapshotRead {
@@ -94,22 +146,40 @@ export async function collectSessionFileScopePaths(options: {
       }) ?? Promise.resolve([]),
       liveRecord ? liveRecord.eventStore.getEvents(sid).catch(() => []) : Promise.resolve([]),
     ]);
-    const entries =
-      rewindEntries.length === 0 ? checkpointEntries : [...checkpointEntries, ...rewindEntries];
-    if (entries.length === 0 && liveEvents.length === 0) continue;
+    if (checkpointEntries.length === 0 && rewindEntries.length === 0 && liveEvents.length === 0) {
+      continue;
+    }
 
-    const events = workspaceEventsFromSessionEntries(sid, entries, liveEvents);
     const revertedMessageIds = new Set<string>();
     const revertedCheckpointIds = new Set<string>();
-    for (const event of events) {
-      if (event.type !== SessionEventType.RewindTriggered) continue;
-      const rewind = parseRewindTriggeredPayload(event.payload);
-      if (rewind.scope !== RewindScope.Workspace || rewind.reason !== "file_summary_rewind") {
-        continue;
+    const checkpointsById = new Map<string, LightweightCheckpoint>();
+
+    // 单遍轻量提取并按 checkpointId 去重，避免先 workspaceEventsFromSessionEntries 全量 Zod 校验
+    // 再二次 parseCheckpointCreatedPayload 造成千级 checkpoint 重复 CPU 开销。
+    for (const event of liveEvents as readonly SessionEvent[]) {
+      if (event.type === SessionEventType.RewindTriggered) {
+        collectFileSummaryRewindTargets(event.payload, revertedMessageIds, revertedCheckpointIds);
+      } else if (event.type === SessionEventType.CheckpointCreated) {
+        const checkpoint = extractLightweightCheckpoint(event.payload);
+        if (checkpoint && !checkpointsById.has(checkpoint.checkpointId)) {
+          checkpointsById.set(checkpoint.checkpointId, checkpoint);
+        }
       }
-      if (rewind.targetMessageId) revertedMessageIds.add(String(rewind.targetMessageId));
-      if (rewind.targetCheckpointId) revertedCheckpointIds.add(String(rewind.targetCheckpointId));
     }
+    for (const entry of rewindEntries) {
+      collectFileSummaryRewindTargets(
+        entryPayload(entry),
+        revertedMessageIds,
+        revertedCheckpointIds,
+      );
+    }
+    for (const entry of checkpointEntries) {
+      const checkpoint = extractLightweightCheckpoint(entryPayload(entry));
+      if (checkpoint && !checkpointsById.has(checkpoint.checkpointId)) {
+        checkpointsById.set(checkpoint.checkpointId, checkpoint);
+      }
+    }
+    if (checkpointsById.size === 0) continue;
 
     // 仅当该会话存在 conversation revert 时才读取消息列表裁剪活跃分支；常规会话零消息读取。
     let activeMessageIds: Set<string> | null = null;
@@ -124,18 +194,14 @@ export async function collectSessionFileScopePaths(options: {
       activeMessageIds = new Set(activeBranch.map((message) => String(message.info.id)));
     }
 
-    for (const event of events) {
-      if (event.type !== SessionEventType.CheckpointCreated) continue;
-      const checkpoint = parseCheckpointCreatedPayload(event.payload);
-      if (!isWorkspaceCheckpointScope(checkpoint.scope)) continue;
-      const targetMessageId = String(checkpoint.targetMessageId ?? checkpoint.messageId);
+    for (const checkpoint of checkpointsById.values()) {
       if (
-        revertedMessageIds.has(targetMessageId) ||
+        revertedMessageIds.has(checkpoint.targetMessageId) ||
         revertedCheckpointIds.has(checkpoint.checkpointId)
       ) {
         continue;
       }
-      if (activeMessageIds && !activeMessageIds.has(targetMessageId)) continue;
+      if (activeMessageIds && !activeMessageIds.has(checkpoint.targetMessageId)) continue;
       const cached = readCachedCheckpointPaths(checkpoint.snapshotRef);
       if (cached) {
         for (const filePath of cached) collectedPaths.add(filePath);
@@ -177,19 +243,17 @@ export async function collectSessionFileScopePaths(options: {
 
   const queue = [...pendingReads.values()];
   let unsupportedArtifactRead = false;
-  let cursor = 0;
-  const workerCount = Math.min(MAX_PARALLEL_SCOPE_ARTIFACT_READS, queue.length);
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (cursor < queue.length) {
-        const item = queue[cursor];
-        cursor += 1;
-        if (!item) continue;
+  // 按小批次并发读取并在批次间让出事件循环，防止后台扫描阻塞用户并发触发的上滚 rowsRange RPC。
+  for (let offset = 0; offset < queue.length; offset += MAX_PARALLEL_SCOPE_ARTIFACT_READS) {
+    if (offset > 0) await yieldEventLoop();
+    const batch = queue.slice(offset, offset + MAX_PARALLEL_SCOPE_ARTIFACT_READS);
+    await Promise.all(
+      batch.map(async (item) => {
         try {
           const raw = await readCheckpointRaw(item);
           if (raw === null) {
             unsupportedArtifactRead = true;
-            continue;
+            return;
           }
           const paths = extractCheckpointArtifactFilePaths(raw);
           writeCachedCheckpointPaths(item.snapshotRef, paths);
@@ -203,9 +267,9 @@ export async function collectSessionFileScopePaths(options: {
             snapshotRef: item.snapshotRef,
           });
         }
-      }
-    }),
-  );
+      }),
+    );
+  }
 
   // 若宿主未提供任何 checkpoint artifact 读取能力，返回 undefined 让客户端平滑回退到旧扫描路径。
   if (unsupportedArtifactRead && collectedPaths.size === 0) return undefined;

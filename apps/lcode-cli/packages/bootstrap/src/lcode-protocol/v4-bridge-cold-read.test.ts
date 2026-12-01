@@ -9,6 +9,7 @@ function makeContext(overrides: {
   session?: Partial<SessionInfo> | null;
   worktreeEntries?: unknown[];
   hasWorkflowOwnerOrActiveRun?: boolean;
+  onWorkflowProbe?: (input: { parentSessionId: string; workspaceKey: string }) => void;
   omitReadOnlyWorkflowProbe?: boolean;
   hasAcquireWorkflowOwner?: boolean;
 }) {
@@ -30,8 +31,13 @@ function makeContext(overrides: {
     store.acquireWorkflowExecutionOwner = () => ({ acquired: true });
   }
   if (!overrides.omitReadOnlyWorkflowProbe) {
-    store.hasWorkflowExecutionOwnerOrActiveRun = () =>
-      overrides.hasWorkflowOwnerOrActiveRun === true;
+    store.hasWorkflowExecutionOwnerOrActiveRun = async (input: {
+      parentSessionId: string;
+      workspaceKey: string;
+    }) => {
+      overrides.onWorkflowProbe?.(input);
+      return overrides.hasWorkflowOwnerOrActiveRun === true;
+    };
   }
   return {
     sessions: new Map(),
@@ -93,7 +99,18 @@ test("observeColdSessionForRead classifies notFound, observed child, blockers, a
     { status: "requiresActivation" },
   );
 
-  assert.deepEqual(await observeColdSessionForRead(makeContext({}), "sess-1"), {
-    status: "deferred",
-  });
+  let probedInput: { parentSessionId: string; workspaceKey: string } | undefined;
+  assert.deepEqual(
+    await observeColdSessionForRead(
+      makeContext({
+        session: { workspaceID: "ws-identity-1" as SessionInfo["workspaceID"] },
+        onWorkflowProbe: (input) => {
+          probedInput = input;
+        },
+      }),
+      "sess-1",
+    ),
+    { status: "deferred" },
+  );
+  assert.deepEqual(probedInput, { parentSessionId: "sess-1", workspaceKey: "ws-identity-1" });
 });

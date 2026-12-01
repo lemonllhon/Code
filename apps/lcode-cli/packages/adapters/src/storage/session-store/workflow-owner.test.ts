@@ -8,7 +8,10 @@ import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { createSqliteSessionStore } from "../index.js";
 import { createDwfJournalStore } from "./repositories/dwf-journal.js";
-import { acquireWorkflowJournalOwner } from "./repositories/workflow-journal-owner.js";
+import {
+  acquireWorkflowJournalOwner,
+  hasWorkflowJournalOwnerOrActiveRun,
+} from "./repositories/workflow-journal-owner.js";
 import type { RunRecord } from "@lcode/dynamic-workflow";
 
 const run = (id = "live", parentSessionId = "parent"): RunRecord => ({
@@ -131,6 +134,86 @@ test("unknown process validity never retires an active owner", async (t) => {
   );
   original.assertOwned();
   original.release();
+});
+
+test("hasWorkflowJournalOwnerOrActiveRun allows retired or dead-process owners and flags real conflicts or active runs", async (t) => {
+  const f = await fixture(t);
+  assert.equal(
+    await hasWorkflowJournalOwnerOrActiveRun(f.db, {
+      parentSessionId: "parent",
+      workspaceKey: "fixture-identity",
+    }),
+    false,
+  );
+
+  // 存活进程持有 active owner 时必须判定需要激活校验，不能放行 Read-First。
+  const liveLease = await f.acquire();
+  assert.equal(
+    await hasWorkflowJournalOwnerOrActiveRun(f.db, {
+      parentSessionId: "parent",
+      workspaceKey: "fixture-identity",
+    }),
+    true,
+  );
+
+  // 模拟进程已退出（probeOwner -> retired）且无活跃 run：应安全放行 Read-First。
+  assert.equal(
+    await hasWorkflowJournalOwnerOrActiveRun(f.db, {
+      parentSessionId: "parent",
+      workspaceKey: "fixture-identity",
+      probeOwner: async () => "retired",
+    }),
+    false,
+  );
+
+  // 正常 release 标记为 state="retired" 后，同工作区应返回 false，跨工作区应返回 true。
+  liveLease.release();
+  assert.equal(
+    await hasWorkflowJournalOwnerOrActiveRun(f.db, {
+      parentSessionId: "parent",
+      workspaceKey: "fixture-identity",
+    }),
+    false,
+  );
+  assert.equal(
+    await hasWorkflowJournalOwnerOrActiveRun(f.db, {
+      parentSessionId: "parent",
+      workspaceKey: "other-identity",
+    }),
+    true,
+  );
+
+  // 即使 owner 已 retired，只要存在 pending/running 的未收口 dwf_run，仍须激活以执行中断收敛。
+  f.journal.createRun(run());
+  assert.equal(
+    await hasWorkflowJournalOwnerOrActiveRun(f.db, {
+      parentSessionId: "parent",
+      workspaceKey: "fixture-identity",
+    }),
+    true,
+  );
+  f.journal.updateRunStatus("live", "completed");
+  assert.equal(
+    await hasWorkflowJournalOwnerOrActiveRun(f.db, {
+      parentSessionId: "parent",
+      workspaceKey: "fixture-identity",
+    }),
+    false,
+  );
+
+  // 损坏的 owner JSON 必须 fail-closed 返回 true。
+  f.db
+    .prepare(
+      "update local_setting set value = ? where scope = 'session' and scope_id = ? and namespace = 'workflow.execution' and key = 'owner'",
+    )
+    .run("{broken-json", "parent");
+  assert.equal(
+    await hasWorkflowJournalOwnerOrActiveRun(f.db, {
+      parentSessionId: "parent",
+      workspaceKey: "fixture-identity",
+    }),
+    true,
+  );
 });
 
 for (const operation of ["appendEvent", "reconcileInterrupted"] as const) {

@@ -53,20 +53,35 @@ export async function observeColdSessionForRead(
   if ((worktreeEntries?.length ?? 0) > 0) {
     return { status: "requiresActivation" };
   }
+  const resolvedWorkspace = await resolveConversationReadWorkspace(
+    context,
+    sessionId,
+    persisted,
+    workspace,
+  );
+  const workspaceKey =
+    resolvedWorkspace.workspaceIdentity?.trim() || resolvedWorkspace.workspacePath;
   const workflowStore = store as
     | (NonNullable<typeof store> & {
         acquireWorkflowExecutionOwner?: unknown;
-        hasWorkflowExecutionOwnerOrActiveRun?: (parentSessionId: string) => boolean;
+        hasWorkflowExecutionOwnerOrActiveRun?: (input: {
+          parentSessionId: string;
+          workspaceKey: string;
+        }) => boolean | Promise<boolean>;
       })
     | undefined;
   if (typeof workflowStore?.hasWorkflowExecutionOwnerOrActiveRun === "function") {
-    if (workflowStore.hasWorkflowExecutionOwnerOrActiveRun(sessionId)) {
+    if (
+      await workflowStore.hasWorkflowExecutionOwnerOrActiveRun({
+        parentSessionId: sessionId,
+        workspaceKey,
+      })
+    ) {
       return { status: "requiresActivation" };
     }
   } else if (typeof workflowStore?.acquireWorkflowExecutionOwner === "function") {
     // 自定义/测试 store 未实现只读探测时保守回落完整 activation，不漏检 workflow owner 冲突。
     return { status: "requiresActivation" };
   }
-  await resolveConversationReadWorkspace(context, sessionId, persisted, workspace);
   return { status: "deferred" };
 }

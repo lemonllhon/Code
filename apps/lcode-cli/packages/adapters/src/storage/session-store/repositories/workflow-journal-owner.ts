@@ -47,25 +47,52 @@ export class WorkflowExecutionOwnerError extends Error {
 }
 
 /**
- * 只读探测该父会话是否已存在持久化 workflow owner 记录或未收口 run。
- * 用于冷打开 Read-First 预检：存在风险时回落完整 activation，不写库、不获取 lease。
+ * 只读探测该父会话是否存在真实的 workflow execution owner 冲突或未收口 run。
+ *
+ * 根因：会话关闭时 release() 会把 local_setting 中的 workflow.execution/owner 更新为
+ * state="retired" 而非删除该行；原先只查 "select 1 ... limit 1" 会把 100% 曾打开过的
+ * 历史会话都判为需要同步完整激活，导致 Read-First 冷订阅完全未命中。
+ * 修复依据：复用 acquireWorkflowJournalOwner 同一校验口径（纯只读、不写库、不获取 lease）：
+ * 仅当存在未收口 pending/running run、损坏/跨工作区绑定，或 active owner 仍指向存活/未知进程时返回 true；
+ * 正常 retired 或旧进程已退出（ESRCH/已回收）的同工作区记录安全返回 false，放行 Read-First。
  */
-export function hasWorkflowJournalOwnerOrActiveRun(
+export async function hasWorkflowJournalOwnerOrActiveRun(
   db: DatabaseSync,
-  parentSessionId: string,
-): boolean {
-  const ownerRow = db
-    .prepare(
-      "select 1 from local_setting where scope = 'session' and scope_id = ? and namespace = ? and key = ? limit 1",
-    )
-    .get(parentSessionId, OWNER_NAMESPACE, OWNER_KEY);
-  if (ownerRow !== undefined) return true;
+  input: {
+    parentSessionId: string;
+    workspaceKey: string;
+    processIdentity?: WorkflowProcessIdentity;
+    probeOwner?: (
+      owner: WorkflowProcessIdentity,
+      current: WorkflowProcessIdentity,
+    ) => Promise<"alive" | "retired" | "unknown">;
+  },
+): Promise<boolean> {
+  const { parentSessionId, workspaceKey } = input;
   const activeRun = db
     .prepare(
       "select 1 from dwf_run where parent_session_id = ? and status in ('pending', 'running') limit 1",
     )
     .get(parentSessionId);
-  return activeRun !== undefined;
+  if (activeRun !== undefined) return true;
+  const ownerRow = db
+    .prepare(
+      "select value from local_setting where scope = 'session' and scope_id = ? and namespace = ? and key = ? limit 1",
+    )
+    .get(parentSessionId, OWNER_NAMESPACE, OWNER_KEY) as { value: string } | undefined;
+  if (ownerRow === undefined) return false;
+  let parsed: ReturnType<typeof ownerSchema.safeParse>;
+  try {
+    parsed = ownerSchema.safeParse(JSON.parse(ownerRow.value));
+  } catch {
+    return true;
+  }
+  if (!parsed.success) return true;
+  if (parsed.data.workspaceKey !== workspaceKey) return true;
+  if (parsed.data.state === "retired") return false;
+  const identity = input.processIdentity ?? currentWorkflowProcessIdentity();
+  const state = await (input.probeOwner ?? probeWorkflowOwner)(parsed.data, identity);
+  return state !== "retired";
 }
 
 /** 现有 KV 中保存一个执行 lease；没有 schema migration，也不复制 run 状态。 */

@@ -34,7 +34,8 @@ import type {
 
 import { HYDRATION_TRACE_ID } from "../lcode-protocol-v4/projection-state.js";
 
-import { listSessionSubagents, readSessionContextUsage } from "./server-operations.js";
+import { readSessionContextUsage } from "./server-operations.js";
+import { loadHydrationSubagentsSeed } from "./subagent-hydration-seed.js";
 import { selectionSideChatProjectionMessages } from "./selection-side-projection.js";
 
 import type {
@@ -289,19 +290,20 @@ export function createV4HydrationHost(
       }
       // transcript 可恢复 Agent row，却不能证明 child session 已经落库。
       // 这里在 gateway 的 raw-event buffer 补回前生成校验种子，既排除旧幽灵引用，
-      // 又避免异步查询覆盖 seed 之后新到达的 live spawn/stop。
+      // 又跳过已完成历史子会话的全量消息解码，避免拖慢长会话冷打开。
       const subagents =
         !reader.stored && record?.persistence === "deferred"
           ? { revision: record.stateRevision, childSessionIds: [], running: [] }
-          : await listSessionSubagents(
+          : await loadHydrationSubagentsSeed({
               context,
-              { sessionId, endedLimit: 1 },
-              // 冷订阅未传入 persistedMessages 时，复用上面已解码的完整记录，
-              // 否则校验子任务会第二次读全量正文。选区辅助对话仍须排除父消息。
-              reader.stored?.taskType === "selection_side_chat"
-                ? projectionMessages
-                : source.persistedMessages,
-            );
+              sessionId,
+              parentSession: reader.stored,
+              liveParent: context.sessions.get(sessionId),
+              messages:
+                reader.stored?.taskType === "selection_side_chat"
+                  ? projectionMessages
+                  : source.persistedMessages,
+            });
       context.logger?.info("LCode Protocol v4 cold hydrate materialization phases", {
         checkpointCount,
         deferredFileChangeTurns: deferredCheckpointsByMessageId.size,
