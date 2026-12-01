@@ -173,13 +173,16 @@ test("tail-window SQLite cold read delivers 60-row tail, preserves usage/plans, 
       goalVerificationEntries: materialized.goalVerificationEntries,
       target: materialized.target,
     });
+    let planScanCalls = 0;
     const controller = createDeferredOlderHistoryController({
       sessionId,
       olderMessageInfos: materialized.olderMessageInfos,
       goalVerificationEntries: materialized.goalVerificationEntries,
       loadMessagesByIds: (messageIDs) => store.messagesByIds({ sessionID: sessionId, messageIDs }),
-      findPlanMessageIds: () =>
-        store.findMessageIdsWithToolName({ sessionID: sessionId, toolName: "ExitPlanMode" }),
+      findPlanMessageIds: async () => {
+        planScanCalls += 1;
+        return store.findMessageIdsWithToolName({ sessionID: sessionId, toolName: "ExitPlanMode" });
+      },
     });
 
     const publisher = new ConversationTopicPublisher(sessionId, "epoch-tail");
@@ -201,6 +204,15 @@ test("tail-window SQLite cold read delivers 60-row tail, preserves usage/plans, 
     const plansResult = await publisher.getPlansWithDeferredHistory();
     assert.equal(plansResult.plans.length, 1);
     assert.equal(plansResult.plans[0]!.toolCallId, "call_plan_5");
+    assert.equal(planScanCalls, 1);
+
+    // Page one older chunk and re-query plans: cached older plans must survive paging without re-scanning SQLite.
+    const firstCursor = publisher.getWireSnapshotRows("continuous")[0]!.rowId;
+    await publisher.ensureOlderRowsForRange({ beforeRowId: firstCursor, limit: 200 }, "continuous");
+    const plansAfterPartialPage = await publisher.getPlansWithDeferredHistory();
+    assert.equal(plansAfterPartialPage.plans.length, 1);
+    assert.equal(plansAfterPartialPage.plans[0]!.toolCallId, "call_plan_5");
+    assert.equal(planScanCalls, 1, "paging older chunks must not invalidate cached older plans");
 
     // Page backwards via rowsRange all the way to the start of history under both profiles.
     const seenIds = new Set<number>();

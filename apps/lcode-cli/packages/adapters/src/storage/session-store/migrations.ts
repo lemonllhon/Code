@@ -1,4 +1,5 @@
 import { SELECTION_CONTEXT_MIGRATION_SQL } from "./migrations/0026-selection-context.js";
+import { PART_TAIL_READ_INDEXES_MIGRATION_SQL } from "./migrations/0027-part-tail-read-indexes.js";
 import { PROVIDER_MODEL_SELECTION_MIGRATION_SQL } from "./migrations/0020-provider-model-selection.js";
 import { OAUTH_USAGE_MIGRATION_SQL } from "./migrations/0025-oauth-usage.js";
 import { GOAL_ACCEPTANCE_MIGRATION_SQL } from "./migrations/0024-goal-acceptance.js";
@@ -41,4 +42,9 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
   { appVersion: "0.16.9", id: "0024_goal_acceptance", sql: GOAL_ACCEPTANCE_MIGRATION_SQL },
   { appVersion: "0.16.9", id: "0025_oauth_usage", sql: OAUTH_USAGE_MIGRATION_SQL },
   { appVersion: "0.16.9", id: "0026_selection_context", sql: SELECTION_CONTEXT_MIGRATION_SQL },
+  {
+    appVersion: "0.16.9",
+    id: "0027_part_tail_read_indexes",
+    sql: PART_TAIL_READ_INDEXES_MIGRATION_SQL,
+  },
 ];

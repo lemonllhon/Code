@@ -140,9 +140,14 @@ export function createDeferredOlderHistoryController(input: {
 }): DeferredOlderHistoryController {
   let remainingCount = input.olderMessageInfos.length;
   const allOlderInfos = [...input.olderMessageInfos];
+  const olderMessageIndexById = new Map(
+    allOlderInfos.map((info, index) => [String(info.id), index]),
+  );
   let inFlightChunk: Promise<HistoricalPrefixChunk | null> | null = null;
-  let cachedOlderPlans: ToolCallRow[] | null = null;
-  let inFlightPlans: Promise<ToolCallRow[]> | null = null;
+  // 延迟前缀列表在当前投影代内不可变：首次查得全部历史旧计划并记录其在 allOlderInfos 中的位置，
+  // 后续上滑推进 remainingCount 时只按索引过滤，不再清空缓存重扫 SQLite。
+  let cachedAllOlderPlans: readonly { messageIndex: number; row: ToolCallRow }[] | null = null;
+  let inFlightPlans: Promise<readonly { messageIndex: number; row: ToolCallRow }[]> | null = null;
 
   const projectMessages = (
     messages: readonly MessageWithParts[],
@@ -216,8 +221,6 @@ export function createDeferredOlderHistoryController(input: {
             : Math.max(2, safeUpperBase);
         const finalChunk = projected.extractHistoricalPrefixChunk(baseRowId);
         remainingCount = chunkStart;
-        // 历史前缀推进后缓存的旧 plan 子集可能已进入主投影，交由下次 plans() 重新合并去重。
-        cachedOlderPlans = null;
         return finalChunk;
       })().finally(() => {
         if (inFlightChunk === flight) inFlightChunk = null;
@@ -227,44 +230,49 @@ export function createDeferredOlderHistoryController(input: {
     },
     async loadOlderPlans(): Promise<ToolCallRow[]> {
       if (remainingCount <= 0 || !input.findPlanMessageIds) return [];
-      if (cachedOlderPlans !== null) return cachedOlderPlans;
-      if (inFlightPlans) return inFlightPlans;
-      const flight = (async (): Promise<ToolCallRow[]> => {
-        const snapshotRemaining = remainingCount;
-        if (snapshotRemaining <= 0) return [];
-        const remainingIds = new Set(
-          allOlderInfos.slice(0, snapshotRemaining).map((info) => String(info.id)),
-        );
+      const selectRemaining = (
+        entries: readonly { messageIndex: number; row: ToolCallRow }[],
+      ): ToolCallRow[] =>
+        entries.filter((entry) => entry.messageIndex < remainingCount).map((entry) => entry.row);
+      if (cachedAllOlderPlans !== null) return selectRemaining(cachedAllOlderPlans);
+      if (inFlightPlans) return selectRemaining(await inFlightPlans);
+      const flight = (async (): Promise<readonly { messageIndex: number; row: ToolCallRow }[]> => {
         const candidateIds = (await input.findPlanMessageIds!()).filter((id) =>
-          remainingIds.has(String(id)),
+          olderMessageIndexById.has(String(id)),
         );
         if (candidateIds.length === 0) {
-          if (remainingCount === snapshotRemaining) cachedOlderPlans = [];
-          return [];
+          cachedAllOlderPlans = [];
+          return cachedAllOlderPlans;
         }
         const messages = await input.loadMessagesByIds(candidateIds);
         const messageById = new Map(messages.map((message) => [String(message.info.id), message]));
         const orderedMessages = allOlderInfos
-          .slice(0, snapshotRemaining)
           .map((info) => messageById.get(String(info.id)))
           .filter((message): message is MessageWithParts => message !== undefined);
         const chunk = projectMessages(orderedMessages, {
           kind: "silentInitial",
         }).extractHistoricalPrefixChunk(1);
-        const plans = chunk.rows.filter(
-          (row): row is ToolCallRow =>
-            row.kind === "toolCall" &&
-            row.toolName === "ExitPlanMode" &&
-            TERMINAL_PLAN_STATUSES.has(row.status) &&
-            hasPlanMarkdown(row),
-        );
-        if (remainingCount === snapshotRemaining) cachedOlderPlans = plans;
-        return plans;
+        const entries = chunk.rows
+          .filter(
+            (row): row is ToolCallRow =>
+              row.kind === "toolCall" &&
+              row.toolName === "ExitPlanMode" &&
+              TERMINAL_PLAN_STATUSES.has(row.status) &&
+              hasPlanMarkdown(row),
+          )
+          .map((row) => {
+            const messageId = chunk.messageIdByRowId.get(row.rowId);
+            const messageIndex =
+              messageId !== undefined ? (olderMessageIndexById.get(messageId) ?? -1) : -1;
+            return { messageIndex, row };
+          });
+        cachedAllOlderPlans = entries;
+        return entries;
       })().finally(() => {
         if (inFlightPlans === flight) inFlightPlans = null;
       });
       inFlightPlans = flight;
-      return flight;
+      return selectRemaining(await flight);
     },
   };
 }

@@ -82,14 +82,27 @@ export function countParts(db: DatabaseSync, sessionID: SessionId): number {
 }
 
 export function readCompactionParts(db: DatabaseSync, sessionID: SessionId): MessagePart[] {
+  // 根因：此前用 data LIKE 过滤会逐行扫描整会话数十 MB 的 part.data 溢出页（5k+ 消息耗时 ~284ms）；
+  // 单条 OR 谓词在无 ANALYZE 统计时又会被 SQLite 规划器退回单列索引 part_session_message_sequence_idx。
+  // 修复依据：拆分 UNION ALL 分别精确命中 migration 0027 的双等值键部分索引
+  // part_session_compaction_idx 与 part_session_timeline_compaction_idx，并由 json_valid(data) 跳过损坏行。
   const rows = db
     .prepare(
-      `select * from part
-       where session_id=?
-         and (data like '%"compaction"%' or data like '%"context_compaction"%')
+      `select * from (
+         select * from part
+         where session_id=?
+           and json_valid(data)
+           and json_extract(data, '$.type') = 'compaction'
+         union all
+         select * from part
+         where session_id=?
+           and json_valid(data)
+           and json_extract(data, '$.type') = 'timeline'
+           and json_extract(data, '$.timelineType') = 'context_compaction'
+       )
        order by message_id, sequence is null, sequence, time_created, id`,
     )
-    .iterate(sessionID);
+    .iterate(sessionID, sessionID);
   const parts: MessagePart[] = [];
   for (const row of rows) {
     const part = decodePartRow(row as unknown as PartRow);
@@ -109,21 +122,27 @@ export function findMessageIdsWithToolName(
   toolName: string,
 ): MessageId[] {
   if (!toolName) return [];
-  const escaped = toolName.replace(/[\\%_]/g, "\\$&");
+  // 根因：此前用 data LIKE 扫描全部 part.data（5k+ 消息耗时 ~170ms），打开会话后 plans 查询会
+  // 阻塞同进程内并行的 rowsRange 首轮补齐。
+  // 修复依据：命中 migration 0027 的 part_session_tool_name_idx 部分表达式索引，且仅取 message_id，
+  // 避免读取并解码大体积工具参数与输出 JSON。
   const rows = db
     .prepare(
-      `select * from part
-       where session_id=? and data like '%"tool"%' and data like ? escape '\\'
+      `select message_id from part
+       where session_id=?
+         and json_valid(data)
+         and json_extract(data, '$.type') = 'tool'
+         and json_extract(data, '$.tool') = ?
        order by message_id, sequence is null, sequence, time_created, id`,
     )
-    .iterate(sessionID, `%"${escaped}"%`);
+    .iterate(sessionID, toolName);
   const seen = new Set<string>();
   const result: MessageId[] = [];
   for (const row of rows) {
-    const part = decodePartRow(row as unknown as PartRow);
-    if (part.type === "tool" && part.tool === toolName && !seen.has(String(part.messageID))) {
-      seen.add(String(part.messageID));
-      result.push(part.messageID);
+    const messageID = String((row as { message_id: string }).message_id);
+    if (!seen.has(messageID)) {
+      seen.add(messageID);
+      result.push(messageID as MessageId);
     }
   }
   return result;
