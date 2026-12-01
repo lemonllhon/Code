@@ -30,6 +30,7 @@ import {
 } from "./v4-gateway-attachment-authorization.js";
 import { readAttachmentPage } from "./v4-gateway-binary-cache.js";
 
+import { ensureColdReadyPublisher, type ColdReadyGateway } from "./v4-gateway-cold-ready.js";
 import {
   hydratePublisherForRead,
   type ConversationProjectionReadState,
@@ -37,7 +38,7 @@ import {
 
 /** begin 只 admission metadata，不解码/暂存 full payload。 */
 export async function attachmentBegin(
-  gateway: Pick<V4GatewayState, "attachmentUploads" | "coldResume" | "host">,
+  gateway: ColdReadyGateway & Pick<V4GatewayState, "attachmentUploads">,
   rawParams: unknown,
 ): Promise<V4AttachmentBeginResult> {
   const params = v4AttachmentBeginParamsSchema.parse(rawParams);
@@ -49,8 +50,27 @@ export async function attachmentBegin(
     if (!gateway.host.putSessionAttachment || !params.sessionId)
       throw new Error("fault.attachment.putUnsupported");
     if (!gateway.host.sessionExists(params.sessionId)) {
-      const outcome = await gateway.coldResume.ensureResumed(params.sessionId);
-      if (outcome.status === "observed") throw new Error("fault.attachment.sessionNotWritable");
+      const deferred = gateway.deferredActivations.get(params.sessionId);
+      if (deferred || gateway.readyFlights.has(params.sessionId)) {
+        // Read-First 延迟激活的会话在粘贴附件前需经同一 READY 单飞门激活，避免绕过投影复用与并发序列化。
+        const publisher = await ensureColdReadyPublisher(
+          gateway,
+          params.sessionId,
+          deferred?.resumeThoughtLevel,
+          deferred?.workspace,
+        );
+        const snap = publisher.getSnapshot();
+        if (
+          !gateway.host.sessionExists(params.sessionId) ||
+          snap.workflowOwnerUnavailable ||
+          snap.worktreeRecoveryRequired
+        ) {
+          throw new Error("fault.attachment.sessionNotWritable");
+        }
+      } else {
+        const outcome = await gateway.coldResume.ensureResumed(params.sessionId);
+        if (outcome.status === "observed") throw new Error("fault.attachment.sessionNotWritable");
+      }
     }
   }
   return gateway.attachmentUploads.begin(params);

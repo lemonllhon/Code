@@ -1,4 +1,6 @@
 import type { SessionInfo, SessionStorePort, SessionTaskType } from "@lcode/contracts";
+import type { LCodeProtocolAgentServerContext } from "./server-types.js";
+import { collectSessionFileScopePaths } from "./session-file-scope-paths.js";
 
 const EXECUTION_CHILD_TYPES: SessionTaskType[] = [
   "subagent_child",
@@ -39,23 +41,66 @@ export async function collectSessionFileScope(
   return sessions.map((session) => session.id);
 }
 
-/** fileScopeOnly 轻量结果：跳过父子会话全量消息与 part 反序列化，仅返回持久化谱系 ID。 */
-export async function buildFileScopeOnlySubagentsResult(options: {
-  store: Pick<SessionStorePort, "listSessions">;
-  parentSession: SessionInfo;
-  revision: number;
-  resolveWorkspaceKey: (session: SessionInfo) => Promise<string>;
-}) {
+/**
+ * fileScopeOnly 轻量结果：跳过父子会话全量消息与 part 反序列化，仅返回持久化谱系 ID；
+ * 当 includeFilePaths=true 时，在单次 RPC 内一并返回未回退的会话修改文件路径列表。
+ */
+export async function buildFileScopeOnlySubagentsResult(
+  context: LCodeProtocolAgentServerContext,
+  options: {
+    includeFilePaths?: boolean;
+    parentSession: SessionInfo;
+    revision: number;
+    resolveWorkspaceKey: (session: SessionInfo) => Promise<string>;
+  },
+) {
+  const store = context.deps.sessionStore!;
   const fileScopeSessionIds = await collectSessionFileScope(
-    options.store,
+    store,
     options.parentSession,
     options.resolveWorkspaceKey,
   );
+  const fileScopePaths = options.includeFilePaths
+    ? await collectSessionFileScopePaths({
+        context,
+        store,
+        parentSession: options.parentSession,
+        fileScopeSessionIds,
+      })
+    : undefined;
   return {
     revision: options.revision,
     childSessionIds: fileScopeSessionIds.filter((id) => id !== options.parentSession.id),
     fileScopeSessionIds,
+    ...(fileScopePaths !== undefined ? { fileScopePaths } : {}),
     running: [],
     ended: { total: 0, items: [] },
   };
+}
+
+export async function loadPersistedSubagentChildren(
+  context: LCodeProtocolAgentServerContext,
+  store: SessionStorePort,
+  parentSessionId: SessionInfo["id"],
+  childSessionIds: readonly string[],
+) {
+  const childEntries = await Promise.all(
+    childSessionIds.map(async (childSessionId) => {
+      const childSession = await store.getSession(childSessionId as SessionInfo["id"]);
+      if (
+        !childSession ||
+        childSession.taskType !== "subagent_child" ||
+        childSession.parentID !== parentSessionId
+      ) {
+        return null;
+      }
+      const childMessages = await store.messages({ sessionID: childSession.id });
+      const liveChild = context.sessions.get(childSessionId);
+      const childProjection = liveChild
+        ? await liveChild.app.runtime.getProjection().catch(() => undefined)
+        : undefined;
+      return { childMessages, childProjection, childSession, childSessionId };
+    }),
+  );
+  return childEntries.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 }

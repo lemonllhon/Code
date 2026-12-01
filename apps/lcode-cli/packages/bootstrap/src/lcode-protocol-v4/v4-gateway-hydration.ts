@@ -31,7 +31,7 @@ import {
 import { flushRehydratedConversation } from "./v4-gateway-delivery.js";
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
 
-type HydrationGateway = Pick<
+export type HydrationGateway = Pick<
   V4GatewayState,
   | "controlReservations"
   | "createLogEpoch"
@@ -53,65 +53,6 @@ type HydrationGateway = Pick<
   | "publishers"
   | "rawSequenceStates"
 >;
-
-/**
- * 冷恢复 READY 只在明确需要 activation 的入口创建；hydratePublisher 保持 projection-only。
- * 注册 promise 早于 activation，避免 record 提前入册后并发 command/query 越过恢复水位。
- */
-export function ensureColdReadyPublisher(
-  gateway: HydrationGateway &
-    Pick<V4GatewayState, "coldResume" | "detachedTerminalAt" | "readyFlights">,
-  sessionId: string,
-  resumeThoughtLevel?: string,
-  workspace?: LCodeWorkspaceRef,
-): Promise<ConversationTopicPublisher> {
-  const existingFlight = gateway.readyFlights.get(sessionId);
-  if (existingFlight) return existingFlight;
-  // 先登记同一个 READY，再开始所有耗时工作。
-  const operation = Promise.resolve().then(async () => {
-    // 查询可能已建历史投影。先等该投影收口，实际恢复后再补 live config 和事件源。
-    await gateway.hydrationInFlight.get(sessionId)?.catch(() => undefined);
-    const resumeStartedAt = performance.now();
-    const outcome = await gateway.coldResume.ensureResumed(
-      sessionId,
-      resumeThoughtLevel,
-      workspace,
-    );
-    const cliResumeMs = Math.max(0, Math.round(performance.now() - resumeStartedAt));
-    const blockers = outcome.status === "observed" ? outcome : undefined;
-    const previous = gateway.publishers.get(sessionId)?.getSnapshot();
-    const recoveryChanged =
-      previous?.workflowOwnerUnavailable !== blockers?.workflowOwnerUnavailable ||
-      previous?.worktreeRecoveryRequired !== blockers?.worktreeRecoveryRequired;
-    const publisher = await hydratePublisher(
-      gateway,
-      sessionId,
-      outcome.persistedMessages,
-      recoveryChanged ||
-        (outcome.status === "resumed" && gateway.detachedTerminalAt.has(sessionId)),
-      workspace,
-      // 阻塞态切换后，旧 replay base 即使有相同 seq 也必须取新快照。
-      recoveryChanged
-        ? {
-            logEpoch: gateway.createLogEpoch(sessionId),
-            workflowOwnerUnavailable: blockers?.workflowOwnerUnavailable,
-            worktreeRecoveryRequired: blockers?.worktreeRecoveryRequired,
-          }
-        : undefined,
-    );
-    publisher.recordColdResumeMs(cliResumeMs);
-    gateway.coldResume.markObservedReady(sessionId, outcome);
-    if (outcome.status === "resumed") gateway.detachedTerminalAt.delete(sessionId);
-    return publisher;
-  });
-  gateway.readyFlights.set(sessionId, operation);
-  // 成功和失败都由同一清理函数释放；不创建会重复传播 rejection 的派生 promise。
-  const clear = () => {
-    if (gateway.readyFlights.get(sessionId) === operation) gateway.readyFlights.delete(sessionId);
-  };
-  void operation.then(clear, clear);
-  return operation;
-}
 
 export type ConversationProjectionReadState = Parameters<typeof hydratePublisher>[0] &
   Pick<V4GatewayState, "detachedLiveSessions" | "detachedTerminalAt" | "readyFlights">;

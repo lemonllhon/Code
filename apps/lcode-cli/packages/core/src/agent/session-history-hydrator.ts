@@ -16,7 +16,11 @@ import { persistedTokenUsageBaseline } from "./message-history-usage.js";
 import type { MessageHistory, ToolCallInput } from "./message-history.js";
 import { createRuntimeAssistantEntry, createRuntimeToolResultEntry } from "./message-history.js";
 import { parseReadFileStateMetadata } from "../tool/read-file-state-metadata.js";
-import { filePartToContentBlock, projectPersistedToolMediaContent } from "./file-part-hydration.js";
+import {
+  filePartToContentBlock,
+  hasPersistedToolMediaLayout,
+  projectPersistedToolMediaContent,
+} from "./file-part-hydration.js";
 import { selectToolPartsForHistory } from "./tool-part-order.js";
 import {
   syntheticSystemReminderAttachmentFromParts,
@@ -33,6 +37,7 @@ export interface SessionHistoryHydrationResult {
 }
 
 export async function hydrateMessageHistoryFromSession(input: {
+  activeMessages?: MessageWithParts[];
   artifactStore?: ToolArtifactStorePort;
   branchCutAfterMessageId?: MessageId;
   history: MessageHistory;
@@ -41,12 +46,14 @@ export async function hydrateMessageHistoryFromSession(input: {
   rewindKeptMessageIds?: readonly MessageId[];
   rewindTargetMessageId?: MessageId;
 }): Promise<SessionHistoryHydrationResult> {
-  const activeMessages = activeSessionMessages(input.messages, {
-    branchCutAfterMessageId: input.branchCutAfterMessageId,
-    rewindCreatedMessageId: input.rewindCreatedMessageId,
-    rewindKeptMessageIds: input.rewindKeptMessageIds,
-    rewindTargetMessageId: input.rewindTargetMessageId,
-  });
+  const activeMessages =
+    input.activeMessages ??
+    activeSessionMessages(input.messages, {
+      branchCutAfterMessageId: input.branchCutAfterMessageId,
+      rewindCreatedMessageId: input.rewindCreatedMessageId,
+      rewindKeptMessageIds: input.rewindKeptMessageIds,
+      rewindTargetMessageId: input.rewindTargetMessageId,
+    });
   let appliedMessageCount = 0,
     interruptedToolCount = 0,
     partCount = 0;
@@ -159,17 +166,18 @@ export async function hydrateMessageHistoryFromSession(input: {
       for (const part of toolParts) {
         const providerToolName = providerToolNameFromPart(part);
         if (part.state.status === "completed") {
-          // live tool result 使用结构化媒体，但旧恢复只读取 output 摘要，
-          // 导致模型切换或冷恢复后丢失 Read/MCP 产生的真实媒体。
-          const attachmentBlocks = part.state.attachments
+          // 根因：旧实现无条件先读所有 tool attachment artifact，再在 layout 无效时丢弃结果。
+          // 修复依据：先校验 modelContentLayout 合法性，仅有效时才读取磁盘/artifact 媒体块。
+          const shouldLoadToolMedia =
+            Boolean(part.state.attachments?.length) &&
+            hasPersistedToolMediaLayout(part.state.metadata?.modelContentLayout);
+          const attachmentBlocks = shouldLoadToolMedia
             ? await Promise.all(
-                part.state.attachments.map((attachment) =>
+                part.state.attachments!.map((attachment) =>
                   filePartToContentBlock(attachment, input.artifactStore),
                 ),
               )
             : [];
-          // 旧 completed part 也可能有 attachments；只有完整有效的 layout 才能证明
-          // 它们属于新的 provider-visible 媒体内容，缺失或损坏时必须保留 legacy output。
           const projectedMediaContent =
             attachmentBlocks.length > 0
               ? projectPersistedToolMediaContent(
@@ -211,11 +219,16 @@ export async function hydrateMessageHistoryFromSession(input: {
 
         if (part.state.status === "error") {
           const persistedModelContent = part.state.metadata?.modelContent;
-          const attachmentBlocks = await Promise.all(
-            (part.state.attachments ?? []).map((attachment) =>
-              filePartToContentBlock(attachment, input.artifactStore),
-            ),
-          );
+          const shouldLoadToolMedia =
+            Boolean(part.state.attachments?.length) &&
+            hasPersistedToolMediaLayout(part.state.metadata?.modelContentLayout);
+          const attachmentBlocks = shouldLoadToolMedia
+            ? await Promise.all(
+                part.state.attachments!.map((attachment) =>
+                  filePartToContentBlock(attachment, input.artifactStore),
+                ),
+              )
+            : [];
           const media = attachmentBlocks.length
             ? projectPersistedToolMediaContent(
                 part.state.metadata?.modelContentLayout,

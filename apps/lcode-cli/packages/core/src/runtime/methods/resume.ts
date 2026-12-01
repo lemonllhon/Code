@@ -147,9 +147,24 @@ export async function resumeFromStore(
   this.contextBuilder = null;
   this.contextInitialized = false;
   this.lastEmittedLocalDate = undefined;
+  // 预先单次筛选两种活跃消息视图，避免在 readFileState、messageHistory 与主流程中重复全表扫描。
+  const timelineActiveMessages = activeSessionMessages(messages, {
+    branchCutAfterMessageId,
+    includeCompactPreservedSegment: false,
+    rewindCreatedMessageId,
+    rewindKeptMessageIds,
+    rewindTargetMessageId,
+  });
+  const activeMessages = activeSessionMessages(messages, {
+    branchCutAfterMessageId,
+    rewindCreatedMessageId,
+    rewindKeptMessageIds,
+    rewindTargetMessageId,
+  });
   // cold resume 的历史 hydration 会先清空 runtime-local read-state；必须在
   // Context 初始化前完成，确保随后单次加载的 MEMORY.md 状态与 provider 所见内容一致。
   const readFileStateHydration = await hydrateReadFileStateFromSession({
+    activeMessages: timelineActiveMessages,
     branchCutAfterMessageId,
     messages,
     readFileState: this.readFileState,
@@ -170,6 +185,7 @@ export async function resumeFromStore(
     traceContext,
   );
   const hydration = await hydrateMessageHistoryFromSession({
+    activeMessages,
     artifactStore: this.artifactStore,
     branchCutAfterMessageId,
     history: this.messageHistory,
@@ -181,21 +197,6 @@ export async function resumeFromStore(
   announceSessionShellEnvironmentNoticeAfterResume(this, {
     persistedEnvInfo,
     restore: shellRestore,
-  });
-  const activeMessages = activeSessionMessages(messages, {
-    branchCutAfterMessageId,
-    rewindCreatedMessageId,
-    rewindKeptMessageIds,
-    rewindTargetMessageId,
-  });
-  // compact preserved segment 会把 compact 前消息插回 provider 上下文，
-  // 但它不是 compact 后时间线的 latest anchor，不能用于后续 compact parentID。
-  const timelineActiveMessages = activeSessionMessages(messages, {
-    branchCutAfterMessageId,
-    includeCompactPreservedSegment: false,
-    rewindCreatedMessageId,
-    rewindKeptMessageIds,
-    rewindTargetMessageId,
   });
   const latestAssistant = [...timelineActiveMessages]
     .reverse()

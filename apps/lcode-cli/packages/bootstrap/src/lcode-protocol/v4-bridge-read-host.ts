@@ -8,7 +8,12 @@ import { V4CapabilityUnsupportedError } from "../lcode-protocol-v4/commands/hand
 
 import { readConversationFileChangesFromEvents } from "../lcode-protocol-v4/cold-file-change-summaries.js";
 
-import type { MessageId, SessionId, TurnId } from "@lcode/contracts";
+import {
+  SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+  type MessageId,
+  type SessionId,
+  type TurnId,
+} from "@lcode/contracts";
 
 import type {
   LCodeProtocolAgentServerContext,
@@ -114,9 +119,12 @@ export function createV4ReadHost(
 
     getConversationFileChanges: async (sessionId, _targetRowId, messageIds, targetTurnId) => {
       const reader = await resolveConversationReader(context, sessionId);
+      // 根因：单轮 fileChanges 只消费 CheckpointCreated 与内存 ModelComplete，过去按无 type
+      // 条件加载该会话全部 session_entry，在长会话上触发大量无关行的反序列化。
       const entries =
         (await context.deps.sessionStore?.sessionEntries?.({
           sessionID: sessionId as SessionId,
+          type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
         })) ?? [];
       const events = reader.workspaceEventsFromEntries(entries, reader.memoryEvents);
       return readConversationFileChangesFromEvents({

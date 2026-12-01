@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SessionInfo } from "@lcode/contracts";
+import {
+  RewindScope,
+  SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+  SESSION_ENTRY_WORKSPACE_FILE_REWIND,
+  type MessageId,
+  type MessageWithParts,
+  type SessionEntryInfo,
+  type SessionId,
+  type SessionInfo,
+} from "@lcode/contracts";
 import { collectSessionFileScope } from "./session-file-scope.js";
 import { listSessionSubagents } from "./server-operations.js";
 import {
@@ -106,5 +115,234 @@ test("fileScopeOnly skips loading parent and child messages while preserving aut
   assert.deepEqual(result.fileScopeSessionIds, [f.sessionId, "child-1"]);
   assert.deepEqual(result.childSessionIds, ["child-1"]);
   assert.equal(messageReads, 0, "fileScopeOnly must not deserialize session messages/parts");
+  assert.equal(result.fileScopePaths, undefined);
   assert.equal(f.appCreations(), 0);
+});
+
+test("fileScopeOnly + includeFilePaths collects active non-reverted checkpoint paths in one RPC and caches immutable refs", async () => {
+  const f = childHistoryFixture();
+  const childId = "child-scope-paths";
+  let messageReads = 0;
+  const artifactReads: string[] = [];
+
+  f.store.messages = async () => {
+    messageReads += 1;
+    return [];
+  };
+  f.store.listSessions = async (input) =>
+    input?.parentID === f.sessionId
+      ? [
+          {
+            id: childId,
+            parentID: f.sessionId,
+            taskType: "subagent_child",
+            workspaceID: f.stored.workspaceID,
+            directory: f.stored.directory,
+          } as SessionInfo,
+        ]
+      : [];
+  const baseGetSession = f.store.getSession.bind(f.store);
+  f.store.getSession = async (id) => {
+    if (String(id) === childId) {
+      return {
+        id: childId as SessionId,
+        parentID: f.sessionId as SessionId,
+        taskType: "subagent_child",
+        workspaceID: f.stored.workspaceID,
+        directory: f.stored.directory,
+        time: { created: 1, updated: 2 },
+      } as SessionInfo;
+    }
+    return baseGetSession(id);
+  };
+
+  const checkpointEntry = (
+    sid: string,
+    id: string,
+    msgId: string,
+    snapshotRef: string,
+    seq: number,
+  ): SessionEntryInfo => ({
+    id: `workspace-checkpoint:${id}`,
+    sessionID: sid as SessionId,
+    type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+    time: { created: seq * 10, updated: seq * 10 },
+    data: {
+      eventId: id,
+      sequenceNumber: seq,
+      traceId: "trace-1",
+      payload: {
+        checkpointId: id,
+        scope: RewindScope.Workspace,
+        messageId: msgId,
+        targetMessageId: msgId,
+        snapshotRef,
+      },
+    },
+  });
+
+  const entriesBySession = new Map<string, SessionEntryInfo[]>([
+    [
+      f.sessionId,
+      [
+        checkpointEntry(f.sessionId, "cp-active", "m1", "ref://unique-active-1", 1),
+        checkpointEntry(f.sessionId, "cp-reverted", "m2", "ref://unique-reverted-2", 2),
+        checkpointEntry(f.sessionId, "cp-corrupt", "m3", "ref://unique-corrupt-3", 3),
+        {
+          id: "workspace-file-rewind:rw-1",
+          sessionID: f.sessionId as SessionId,
+          type: SESSION_ENTRY_WORKSPACE_FILE_REWIND,
+          time: { created: 40, updated: 40 },
+          data: {
+            eventId: "rw-1",
+            sequenceNumber: 4,
+            traceId: "trace-1",
+            payload: {
+              rewindId: "rw-1",
+              scope: RewindScope.Workspace,
+              strategy: "active_chain",
+              targetMessageId: "m2",
+              targetCheckpointId: "cp-reverted",
+              reason: "file_summary_rewind",
+            },
+          },
+        },
+      ],
+    ],
+    [childId, [checkpointEntry(childId, "cp-child", "cm1", "ref://unique-child-4", 1)]],
+  ]);
+
+  f.store.sessionEntries = async ({ sessionID, type }) =>
+    (entriesBySession.get(String(sessionID)) ?? []).filter((entry) => !type || entry.type === type);
+
+  f.context.deps.readWorkspaceCheckpointArtifact = async (uri) => {
+    artifactReads.push(uri);
+    if (uri === "ref://unique-active-1") {
+      return JSON.stringify({ files: [{ path: "src/a.ts" }, { path: "src/b.ts" }] });
+    }
+    if (uri === "ref://unique-child-4") {
+      return JSON.stringify({ files: [{ path: "src/c.ts" }, { path: "src/a.ts" }] });
+    }
+    throw new Error("corrupt artifact");
+  };
+
+  const first = lcodeSessionSubagentsResultSchema.parse(
+    await listSessionSubagents(f.context, {
+      sessionId: f.sessionId,
+      includeFileScope: true,
+      fileScopeOnly: true,
+      includeFilePaths: true,
+    }),
+  );
+  assert.deepEqual(first.fileScopePaths, ["src/a.ts", "src/b.ts", "src/c.ts"]);
+  assert.equal(messageReads, 0, "sessions without conversation revert must not load messages");
+  assert.equal(
+    artifactReads.includes("ref://unique-reverted-2"),
+    false,
+    "reverted checkpoint artifacts must not be read",
+  );
+  assert.equal(f.appCreations(), 0);
+
+  // 第二次调用应直接命中不可变 snapshotRef 缓存（有效 ref 不再重复读盘，仅失败 ref 会重试）。
+  artifactReads.length = 0;
+  const second = lcodeSessionSubagentsResultSchema.parse(
+    await listSessionSubagents(f.context, {
+      sessionId: f.sessionId,
+      includeFileScope: true,
+      fileScopeOnly: true,
+      includeFilePaths: true,
+    }),
+  );
+  assert.deepEqual(second.fileScopePaths, ["src/a.ts", "src/b.ts", "src/c.ts"]);
+  assert.deepEqual(artifactReads, ["ref://unique-corrupt-3"]);
+});
+
+test("fileScopeOnly + includeFilePaths excludes checkpoints pruned by conversation revert", async () => {
+  const f = childHistoryFixture();
+  (f.stored as SessionInfo).revert = {
+    messageID: "m2" as MessageId,
+    targetMessageID: "m2" as MessageId,
+    branchCutAfterMessageID: "m2" as MessageId,
+  };
+  f.store.listSessions = async () => [];
+  f.store.messages = async () =>
+    [
+      { info: { id: "m1" as MessageId }, parts: [] },
+      { info: { id: "m2" as MessageId }, parts: [] },
+      { info: { id: "m3" as MessageId }, parts: [] },
+    ] as unknown as MessageWithParts[];
+  f.store.sessionEntries = async ({ type }) =>
+    type === SESSION_ENTRY_WORKSPACE_CHECKPOINT
+      ? [
+          {
+            id: "workspace-checkpoint:cp-kept",
+            sessionID: f.sessionId as SessionId,
+            type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+            time: { created: 10, updated: 10 },
+            data: {
+              eventId: "cp-kept",
+              sequenceNumber: 1,
+              traceId: "trace-1",
+              payload: {
+                checkpointId: "cp-kept",
+                scope: RewindScope.Workspace,
+                messageId: "m1",
+                targetMessageId: "m1",
+                snapshotRef: "ref://branch-kept-1",
+              },
+            },
+          },
+          {
+            id: "workspace-checkpoint:cp-pruned",
+            sessionID: f.sessionId as SessionId,
+            type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+            time: { created: 20, updated: 20 },
+            data: {
+              eventId: "cp-pruned",
+              sequenceNumber: 2,
+              traceId: "trace-1",
+              payload: {
+                checkpointId: "cp-pruned",
+                scope: RewindScope.Workspace,
+                messageId: "m2",
+                targetMessageId: "m2",
+                snapshotRef: "ref://branch-pruned-2",
+              },
+            },
+          },
+          {
+            id: "workspace-checkpoint:cp-new-branch",
+            sessionID: f.sessionId as SessionId,
+            type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+            time: { created: 30, updated: 30 },
+            data: {
+              eventId: "cp-new-branch",
+              sequenceNumber: 3,
+              traceId: "trace-1",
+              payload: {
+                checkpointId: "cp-new-branch",
+                scope: RewindScope.Workspace,
+                messageId: "m3",
+                targetMessageId: "m3",
+                snapshotRef: "ref://branch-new-3",
+              },
+            },
+          },
+        ]
+      : [];
+  f.context.deps.readWorkspaceCheckpointArtifact = async (uri) => {
+    if (uri === "ref://branch-kept-1") return JSON.stringify({ files: [{ path: "kept.ts" }] });
+    if (uri === "ref://branch-pruned-2") return JSON.stringify({ files: [{ path: "pruned.ts" }] });
+    return JSON.stringify({ files: [{ path: "new-branch.ts" }] });
+  };
+
+  const result = lcodeSessionSubagentsResultSchema.parse(
+    await listSessionSubagents(f.context, {
+      sessionId: f.sessionId,
+      includeFileScope: true,
+      fileScopeOnly: true,
+      includeFilePaths: true,
+    }),
+  );
+  assert.deepEqual(result.fileScopePaths, ["kept.ts", "new-branch.ts"]);
 });

@@ -1,6 +1,7 @@
 import { LocalTtftRecorder } from "./local-ttft.js";
 import { localTtftNow, localTtftFactsSchema } from "@lcode/shared/lcode-protocol-v4";
 import type { SessionEvent } from "@lcode/contracts";
+import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type { CommandEnvelope, ConversationRowTarget } from "@lcode/shared/lcode-protocol-v4";
 import { PROTOCOL_V4_LIMITS } from "@lcode/shared/lcode-protocol-v4";
 import { AttachmentUploadRegistry } from "./attachment-upload-registry.js";
@@ -118,6 +119,11 @@ export interface V4GatewayState {
   readonly detachedChildParent: Map<string, string>;
   readonly detachedChildrenByParent: Map<string, Set<string>>;
   readonly detachedTerminalAt: Map<string, number>;
+  /** Read-First 冷订阅登记的延迟激活上下文；首个需要运行时的命令到达时经同一 READY 门激活。 */
+  readonly deferredActivations: Map<
+    string,
+    { resumeThoughtLevel?: string; workspace?: LCodeWorkspaceRef }
+  >;
   /** 冷恢复协调器（既有 activation 单飞 + 错误分型）。 */
   readonly coldResume: ColdSessionResumeCoordinator;
   /** 订阅 → flush 调度状态（publisher 内部不持有定时器，调度归网关）。 */
@@ -184,6 +190,7 @@ export function createGatewayState(
     detachedChildParent: new Map<string, string>(),
     detachedChildrenByParent: new Map<string, Set<string>>(),
     detachedTerminalAt: new Map<string, number>(),
+    deferredActivations: new Map(),
     coldResume: new ColdSessionResumeCoordinator(host, (sessionId) => {
       // 观察态仅登记回收时间；真实 live ingest 仍拥有原 lifecycle，不伪造执行身份。
       if (!state.detachedLiveSessions.has(sessionId))

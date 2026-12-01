@@ -85,23 +85,30 @@ export function useSessionCommitMessageFiles(options: {
       const candidates = new Set<string>(JSON.parse(candidatePathsKey) as string[]);
       if (rowsRange) {
         // actor ID 可能仅预分配而未持久化；文件谱系只认 Host 的父子关系，不能合并 UI 历史 ID。
+        // 优先经单次 session/subagents(fileScopeOnly, includeFilePaths) 直接拿回 CLI 权威路径，
+        // 消除打开长会话后串行翻页 60+ rowsRange 与 120+ fileChanges 的 RPC 风暴；
+        // 旧远端 CLI 未返回 fileScopePaths 时平滑回退到现有 collectSessionCommitFilePaths。
         const directory = await lcodeAgentService.listSessionSubagents({
           workspacePath: originWorkspacePath ?? workspacePath,
           workspaceIdentity: originWorkspaceIdentity ?? workspaceIdentity,
           sessionId,
           includeFileScope: true,
           fileScopeOnly: true,
+          includeFilePaths: true,
           remoteSessionId: remoteSessionId ?? undefined,
         });
         if (!directory.fileScopeSessionIds?.includes(sessionId)) {
           throw new Error("Host does not provide authoritative session file scope");
         }
-        const paths = await collectSessionCommitFilePaths(
-          { rowsRange, fileChanges },
-          directory.fileScopeSessionIds,
-          () => alive,
-          sharedTerminalTurnFilePathsCache,
-        );
+        const paths =
+          directory.fileScopePaths !== undefined
+            ? directory.fileScopePaths
+            : await collectSessionCommitFilePaths(
+                { rowsRange, fileChanges },
+                directory.fileScopeSessionIds,
+                () => alive,
+                sharedTerminalTurnFilePathsCache,
+              );
         for (const path of paths) candidates.add(path);
       }
       if (!alive) return;

@@ -21,13 +21,52 @@ import { resolveStartupPlugins } from "./startup-marks.js";
 import type { AppStartupContext } from "./app-startup-context.js";
 import { withPluginStorageLock } from "../lib/plugin-storage-lock.js";
 
+/**
+ * 进程级幂等缓存：同一 pluginStorageRoot 的一次性旧库存清理与官方插件缓存迁移
+ * 过去在每次冷恢复/建 App 时都重复加文件锁并扫描目录；同一 CLI 进程内完成后无需重复执行。
+ * 失败路径不写入 completed 集合，保留后续重试机会。
+ */
+const completedLegacyPluginInventoryRetirements = new Set<string>();
+const inFlightLegacyPluginInventoryRetirements = new Map<string, Promise<string[]>>();
+const completedOfficialPluginCacheMigrations = new Set<string>();
+const inFlightOfficialPluginCacheMigrations = new Map<string, Promise<void>>();
+
+function runOncePerPluginStorageRoot<T>(
+  completed: Set<string>,
+  inFlight: Map<string, Promise<T>>,
+  pluginStorageRoot: string,
+  skippedValue: T,
+  task: () => Promise<T>,
+): Promise<T> {
+  if (completed.has(pluginStorageRoot)) return Promise.resolve(skippedValue);
+  const existing = inFlight.get(pluginStorageRoot);
+  if (existing) return existing;
+  const promise = task()
+    .then((result) => {
+      completed.add(pluginStorageRoot);
+      return result;
+    })
+    .finally(() => {
+      if (inFlight.get(pluginStorageRoot) === promise) inFlight.delete(pluginStorageRoot);
+    });
+  inFlight.set(pluginStorageRoot, promise);
+  return promise;
+}
+
 export async function prepareAppConfiguration(startup: AppStartupContext) {
   const { options, configResult, workingDirectory, logger, startupTimer } = startup;
   const storageRoot = resolvePath(configResult.config.storage.dir);
   const cliStorageRoot = getCliStorageRoot(storageRoot);
   const pluginStorageRoot = options.pluginStorageRoot ?? join(cliStorageRoot, "plugins");
-  const retiredInventory = await withPluginStorageLock(pluginStorageRoot, () =>
-    retireLegacyZCodePluginInventory(pluginStorageRoot),
+  const retiredInventory = await runOncePerPluginStorageRoot(
+    completedLegacyPluginInventoryRetirements,
+    inFlightLegacyPluginInventoryRetirements,
+    pluginStorageRoot,
+    [],
+    () =>
+      withPluginStorageLock(pluginStorageRoot, () =>
+        retireLegacyZCodePluginInventory(pluginStorageRoot),
+      ),
   );
   if (retiredInventory.length > 0) {
     logger.info("Legacy ZCode plugin inventory retired", {
@@ -53,16 +92,23 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
     startupTimer,
     workingDirectory,
   });
-  await withPluginStorageLock(pluginStorageRoot, () =>
-    completeOfficialPluginCacheMigration(
-      pluginStorageRoot,
-      OFFICIAL_PLUGIN_DEFINITIONS.map((definition) => ({
-        name: definition.name,
-        version: definition.version,
-        rootPath: officialPluginCacheRoot(pluginStorageRoot, definition),
-        requiredPaths: definition.requiredSeedPaths ?? [],
-      })),
-    ),
+  await runOncePerPluginStorageRoot(
+    completedOfficialPluginCacheMigrations,
+    inFlightOfficialPluginCacheMigrations,
+    pluginStorageRoot,
+    undefined,
+    () =>
+      withPluginStorageLock(pluginStorageRoot, () =>
+        completeOfficialPluginCacheMigration(
+          pluginStorageRoot,
+          OFFICIAL_PLUGIN_DEFINITIONS.map((definition) => ({
+            name: definition.name,
+            version: definition.version,
+            rootPath: officialPluginCacheRoot(pluginStorageRoot, definition),
+            requiredPaths: definition.requiredSeedPaths ?? [],
+          })),
+        ),
+      ).then(() => undefined),
   );
   const pluginSubagentProfiles = loadPluginAgentProfiles({
     logger,

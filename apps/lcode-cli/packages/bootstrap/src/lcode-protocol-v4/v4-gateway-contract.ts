@@ -75,10 +75,21 @@ export interface V4ContentRepairResult {
   droppedAfter: number;
 }
 
+export type ColdSessionReadObservation =
+  | { status: "deferred" }
+  | { status: "observed" }
+  | { status: "requiresActivation" }
+  | { status: "notFound" };
+
 export interface V4GatewayHost {
   cliVersion?: string;
   /** 会话是否在宿主注册表中活跃（inbox 的 sessionNotFound 裁决依据）。 */
   sessionExists(sessionId: string): boolean;
+  /** 冷打开只读预检：无执行阻塞风险的普通历史会话先交付首帧，待首个写命令再按需激活。 */
+  observeColdSessionForRead?(
+    sessionId: string,
+    workspace?: LCodeWorkspaceRef,
+  ): Promise<ColdSessionReadObservation>;
   /** 只为显式文件命令提供观察态 revision，不能据 publisher 的存在授予通用执行权。 */
   supportsHistoricalFileRewind?: boolean;
   supportsHistoricalFeedback?: boolean;

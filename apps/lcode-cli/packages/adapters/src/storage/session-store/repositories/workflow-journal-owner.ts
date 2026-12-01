@@ -46,6 +46,28 @@ export class WorkflowExecutionOwnerError extends Error {
   }
 }
 
+/**
+ * 只读探测该父会话是否已存在持久化 workflow owner 记录或未收口 run。
+ * 用于冷打开 Read-First 预检：存在风险时回落完整 activation，不写库、不获取 lease。
+ */
+export function hasWorkflowJournalOwnerOrActiveRun(
+  db: DatabaseSync,
+  parentSessionId: string,
+): boolean {
+  const ownerRow = db
+    .prepare(
+      "select 1 from local_setting where scope = 'session' and scope_id = ? and namespace = ? and key = ? limit 1",
+    )
+    .get(parentSessionId, OWNER_NAMESPACE, OWNER_KEY);
+  if (ownerRow !== undefined) return true;
+  const activeRun = db
+    .prepare(
+      "select 1 from dwf_run where parent_session_id = ? and status in ('pending', 'running') limit 1",
+    )
+    .get(parentSessionId);
+  return activeRun !== undefined;
+}
+
 /** 现有 KV 中保存一个执行 lease；没有 schema migration，也不复制 run 状态。 */
 export async function acquireWorkflowJournalOwner(options: {
   db: DatabaseSync;

@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { SessionEventType, type SessionEvent } from "@lcode/contracts";
+import type { RoutedTopicWireFrame } from "@lcode/shared/lcode-protocol-v4";
+import { ConversationV4Gateway, type V4GatewayHost } from "./v4-gateway.js";
+
+function titleEvent(sequenceNumber: number, sessionId = "session-one"): SessionEvent {
+  return {
+    id: `event-${sequenceNumber}`,
+    type: SessionEventType.SessionTitleUpdated,
+    sessionId,
+    traceId: "trace-one",
+    timestamp: new Date(1_000 + sequenceNumber),
+    sequenceNumber,
+    payload: { title: `Title ${sequenceNumber}` },
+  } as SessionEvent;
+}
+
+function resumedEvent(sequenceNumber: number, sessionId = "session-one"): SessionEvent {
+  return {
+    id: `resumed-${sequenceNumber}`,
+    type: SessionEventType.SessionResumed,
+    sessionId,
+    traceId: "trace-resume",
+    timestamp: new Date(2_000 + sequenceNumber),
+    sequenceNumber,
+    payload: { checkpointVersion: 1 },
+  } as SessionEvent;
+}
+
+function createFixture(overrides: Partial<V4GatewayHost> = {}) {
+  const wires: RoutedTopicWireFrame[] = [];
+  let epochSeq = 0;
+  const gateway = new ConversationV4Gateway(
+    {
+      sessionExists: () => false,
+      emitWireFrame: (wire) => wires.push(wire),
+      executeCommand: async () => undefined,
+      ...overrides,
+    },
+    { now: () => 1_000, createLogEpoch: () => `epoch-${++epochSeq}` },
+  );
+  return { gateway, wires };
+}
+
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  test(`${clientMode}: Read-First cold subscribe skips synchronous resume and activates transparently on first command`, async (t) => {
+    let active = false;
+    let resumeCalls = 0;
+    let loadCalls = 0;
+    const executedCommands: string[] = [];
+
+    const { gateway, wires } = createFixture({
+      sessionExists: () => active,
+      observeColdSessionForRead: async () => ({ status: "deferred" }),
+      loadPersistedEvents: async () => {
+        loadCalls += 1;
+        return { events: [titleEvent(1)], synthesized: true, sourceEventSeq: 0 };
+      },
+      resumePersistedSession: async (sessionId) => {
+        resumeCalls += 1;
+        active = true;
+        // 模拟真实 resumeFromStore：发出 SessionResumed 事件，测试 sequence 对齐且不触发整窗重物化或快照闪烁。
+        gateway.ingest(sessionId, resumedEvent(5, sessionId));
+        return { status: "resumed" };
+      },
+      executeCommand: async (envelope) => {
+        assert.equal(active, true, "command must execute only after runtime activation");
+        executedCommands.push(envelope.commandId);
+        return undefined;
+      },
+    });
+    t.after(() => gateway.dispose());
+
+    const sub1 = await gateway.subscribe({
+      topic: "conversation/session-one",
+      connectionId: "conn-1",
+      clientMode,
+    });
+    assert.equal(resumeCalls, 0);
+    assert.equal(loadCalls, 1);
+    assert.equal(sub1.ack.openTiming?.cliResumeMs, 0);
+    assert.equal(sub1.ack.openTiming?.sessionRuntimeState, "cold");
+    assert.equal(sub1.initialFrame?.payload.kind, "snapshot");
+    const initialSnapshot = sub1.initialFrame.payload.snapshot;
+    assert.equal(initialSnapshot.meta.title, "Title 1");
+
+    // 第二次订阅同一延迟会话应直接复用已水合投影（warm），既不重读也不激活 runtime。
+    const sub2 = await gateway.subscribe({
+      topic: "conversation/session-one",
+      connectionId: "conn-2",
+      clientMode,
+    });
+    assert.equal(resumeCalls, 0);
+    assert.equal(loadCalls, 1);
+    assert.equal(sub2.ack.openTiming?.sessionRuntimeState, "warm");
+
+    const wiresBeforeCommand = wires.length;
+    // 并发两条写命令必须共享单飞 READY，只激活一次且保留原 revision / logEpoch。
+    const [ack1, ack2] = await Promise.all([
+      gateway.handleCommand({
+        commandId: "cmd-1",
+        clientId: "client-1",
+        sessionId: "session-one",
+        type: "sendText",
+        issuedAt: 1_000,
+        payload: { text: "hello" },
+      }),
+      gateway.handleCommand({
+        commandId: "cmd-2",
+        clientId: "client-1",
+        sessionId: "session-one",
+        type: "switchCollaborationMode",
+        baseRevision: initialSnapshot.revision,
+        issuedAt: 1_001,
+        payload: { mode: "plan" },
+      }),
+    ]);
+
+    assert.equal(resumeCalls, 1);
+    assert.equal(loadCalls, 1, "unchanged transcript must reuse deferred hydrated publisher");
+    assert.equal(ack1.status, "accepted");
+    assert.equal(ack2.status, "accepted");
+    assert.deepEqual(executedCommands.sort(), ["cmd-1", "cmd-2"]);
+    assert.equal(
+      wires.length,
+      wiresBeforeCommand,
+      "activation reuse must not push snapshot/resync flash frames",
+    );
+    const subAfter = await gateway.subscribe({
+      topic: "conversation/session-one",
+      connectionId: "conn-after",
+      clientMode,
+    });
+    assert.equal(subAfter.initialFrame?.payload.kind, "snapshot");
+    const snapAfter = subAfter.initialFrame.payload.snapshot;
+    assert.equal(snapAfter.logEpoch, initialSnapshot.logEpoch);
+    assert.equal(snapAfter.revision, initialSnapshot.revision);
+  });
+}
+
+test("Read-First deferred activation reloads projection when resume reports persistedMessagesReloadRequired", async (t) => {
+  let active = false;
+  let loadCalls = 0;
+  const { gateway } = createFixture({
+    sessionExists: () => active,
+    observeColdSessionForRead: async () => ({ status: "deferred" }),
+    loadPersistedEvents: async () => {
+      loadCalls += 1;
+      return { events: [titleEvent(loadCalls)], synthesized: true, sourceEventSeq: 0 };
+    },
+    resumePersistedSession: async () => {
+      active = true;
+      return { status: "resumed", persistedMessagesReloadRequired: true };
+    },
+  });
+  t.after(() => gateway.dispose());
+
+  const sub = await gateway.subscribe({
+    topic: "conversation/session-one",
+    connectionId: "conn-1",
+    clientMode: "desktop-continuous",
+  });
+  assert.equal(sub.initialFrame?.payload.kind, "snapshot");
+  assert.equal(sub.initialFrame.payload.snapshot.meta.title, "Title 1");
+
+  const ack = await gateway.handleCommand({
+    commandId: "cmd-reload",
+    clientId: "client-1",
+    sessionId: "session-one",
+    type: "sendText",
+    issuedAt: 1_000,
+    payload: { text: "hi" },
+  });
+  assert.equal(ack.status, "accepted");
+  assert.equal(loadCalls, 2);
+  const subAfter = await gateway.subscribe({
+    topic: "conversation/session-one",
+    connectionId: "conn-after",
+    clientMode: "desktop-continuous",
+  });
+  assert.equal(subAfter.initialFrame?.payload.kind, "snapshot");
+  assert.equal(subAfter.initialFrame.payload.snapshot.meta.title, "Title 2");
+});
+
+test("Read-First deferred session does not activate on duplicate sendText receipt", async (t) => {
+  let resumeCalls = 0;
+  const { gateway } = createFixture({
+    observeColdSessionForRead: async () => ({ status: "deferred" }),
+    loadPersistedEvents: async () => ({ events: [titleEvent(1)], synthesized: true }),
+    lookupTranscriptCommand: async ({ commandId }) =>
+      commandId === "dup-cmd"
+        ? { commandId: "dup-cmd", status: "accepted", revisionAtDecision: 1 }
+        : null,
+    resumePersistedSession: async () => {
+      resumeCalls += 1;
+      return { status: "resumed" };
+    },
+  });
+  t.after(() => gateway.dispose());
+
+  await gateway.subscribe({
+    topic: "conversation/session-one",
+    connectionId: "conn-1",
+    clientMode: "desktop-continuous",
+  });
+  const ack = await gateway.handleCommand({
+    commandId: "dup-cmd",
+    clientId: "client-1",
+    sessionId: "session-one",
+    type: "sendText",
+    issuedAt: 1_000,
+    payload: { text: "already sent" },
+  });
+  assert.equal(ack.status, "duplicate");
+  assert.equal(resumeCalls, 0);
+});
+
+test("Read-First deferred session activates transparently on attachmentBegin", async (t) => {
+  let active = false;
+  let resumeCalls = 0;
+  let loadCalls = 0;
+  const { gateway } = createFixture({
+    sessionExists: () => active,
+    observeColdSessionForRead: async () => ({ status: "deferred" }),
+    loadPersistedEvents: async () => {
+      loadCalls += 1;
+      return { events: [titleEvent(1)], synthesized: true };
+    },
+    resumePersistedSession: async () => {
+      resumeCalls += 1;
+      active = true;
+      return { status: "resumed" };
+    },
+    putSessionAttachment: async () => ({ ref: "att-1" }),
+  });
+  t.after(() => gateway.dispose());
+
+  await gateway.subscribe({
+    topic: "conversation/session-one",
+    connectionId: "conn-1",
+    clientMode: "desktop-continuous",
+  });
+  assert.equal(resumeCalls, 0);
+
+  const begun = await gateway.attachmentBegin({
+    connectionId: "conn-1",
+    uploadId: "upload-1",
+    sessionId: "session-one",
+    fileName: "sample.png",
+    mime: "image/png",
+    totalBytes: 128,
+    totalChunks: 1,
+    checksum: `sha256:${"a".repeat(64)}`,
+  });
+  assert.equal(begun.state, "staging");
+  assert.equal(resumeCalls, 1);
+  assert.equal(loadCalls, 1);
+});
+
+test("Read-First precheck honors notFound, observed, and requiresActivation outcomes", async (t) => {
+  let mode: "notFound" | "observed" | "requiresActivation" = "notFound";
+  let resumeCalls = 0;
+  const { gateway } = createFixture({
+    observeColdSessionForRead: async () => ({ status: mode }),
+    loadPersistedEvents: async () => ({ events: [titleEvent(1)], synthesized: true }),
+    resumePersistedSession: async () => {
+      resumeCalls += 1;
+      return { status: "observed", worktreeRecoveryRequired: "Missing checkout" };
+    },
+  });
+  t.after(() => gateway.dispose());
+
+  await assert.rejects(
+    gateway.subscribe({
+      topic: "conversation/missing",
+      connectionId: "conn-1",
+      clientMode: "desktop-continuous",
+    }),
+    /fault\.subscribe\.sessionNotFound/,
+  );
+
+  mode = "observed";
+  const observedSub = await gateway.subscribe({
+    topic: "conversation/child-1",
+    connectionId: "conn-1",
+    clientMode: "desktop-continuous",
+  });
+  assert.equal(observedSub.initialFrame?.payload.kind, "snapshot");
+  assert.equal(resumeCalls, 0);
+
+  mode = "requiresActivation";
+  const blockedSub = await gateway.subscribe({
+    topic: "conversation/worktree-1",
+    connectionId: "conn-1",
+    clientMode: "desktop-continuous",
+  });
+  assert.equal(resumeCalls, 1);
+  assert.equal(blockedSub.initialFrame?.payload.kind, "snapshot");
+  assert.equal(
+    blockedSub.initialFrame.payload.snapshot.worktreeRecoveryRequired,
+    "Missing checkout",
+  );
+});

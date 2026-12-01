@@ -16,11 +16,14 @@ import { ConversationTopicPublisher } from "./conversation-topic-publisher.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
 import { V4CommandNoopError, V4CommandNotImplementedError } from "./v4-gateway-errors.js";
 import { ensurePublisher } from "./v4-gateway-publishers.js";
-import { ensureColdReadyPublisher } from "./v4-gateway-hydration.js";
+import { ensureColdReadyPublisher } from "./v4-gateway-cold-ready.js";
 
 function recoveryGuard(snapshot: ConversationSnapshot | undefined) {
   if (snapshot?.worktreeRecoveryRequired)
-    return { reasonCode: "guard.worktreeRecoveryRequired", message: snapshot.worktreeRecoveryRequired };
+    return {
+      reasonCode: "guard.worktreeRecoveryRequired",
+      message: snapshot.worktreeRecoveryRequired,
+    };
   if (snapshot?.workflowOwnerUnavailable)
     return {
       reasonCode: "guard.workflowOwnerUnavailable",
@@ -48,9 +51,44 @@ export async function handleCommand(
     const sessionId = envelope.sessionId;
     const ready = sessionId ? gateway.readyFlights.get(sessionId) : undefined;
     if (ready) await ready;
+    const deferred =
+      sessionId && !gateway.host.sessionExists(sessionId)
+        ? gateway.deferredActivations.get(sessionId)
+        : undefined;
+    if (sessionId && deferred) {
+      try {
+        if (envelope.activationWorkspace) {
+          const guard = gateway.host.validateConversationReadScope;
+          if (!guard) throw new Error("Cold command workspace validation is unavailable");
+          await guard.call(gateway.host, sessionId, envelope.activationWorkspace, true);
+        }
+        const declined = await activateColdCommandSession(
+          gateway,
+          sessionId,
+          envelope.commandId,
+          envelope.type === "sendText",
+          deferred.resumeThoughtLevel,
+          envelope.activationWorkspace ?? deferred.workspace,
+        );
+        if (declined) return declined;
+      } catch (error) {
+        const currentSnapshot = gateway.publishers.get(sessionId)?.getSnapshot();
+        return {
+          commandId: envelope.commandId,
+          status: "rejected",
+          reasonCode:
+            typeof (error as { reasonCode?: unknown } | null)?.reasonCode === "string"
+              ? (error as { reasonCode: string }).reasonCode
+              : "fault.command.activationUnavailable",
+          revisionAtDecision: currentSnapshot?.revision ?? 0,
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
     const snapshot = sessionId ? gateway.publishers.get(sessionId)?.getSnapshot() : undefined;
     // 恢复失败的根会话只能读；早于 inbox，避免把重试写成已接受的操作。
-    const fault = recoveryGuard(snapshot) ?? (await gateway.host.validateCommandAdmission?.(envelope));
+    const fault =
+      recoveryGuard(snapshot) ?? (await gateway.host.validateCommandAdmission?.(envelope));
     if (fault)
       return {
         commandId: envelope.commandId,
@@ -64,10 +102,12 @@ export async function handleCommand(
       try {
         if (!guard) throw new Error("Cold command workspace validation is unavailable");
         await guard.call(gateway.host, sessionId, workspace, true);
-        const declined = await activateColdTextCommand(
+        const declined = await activateColdCommandSession(
           gateway,
           sessionId,
           envelope.commandId,
+          true,
+          undefined,
           workspace,
         );
         if (declined) return declined;
@@ -239,24 +279,28 @@ export async function handleCommand(
   }
 }
 
-async function activateColdTextCommand(
+async function activateColdCommandSession(
   gateway: V4GatewayState,
   sessionId: string,
   commandId: string,
-  workspace: LCodeWorkspaceRef,
+  checkReceiptFirst: boolean,
+  resumeThoughtLevel?: string,
+  workspace?: LCodeWorkspaceRef,
 ): Promise<CommandAck | undefined> {
   const existing = gateway.readyFlights.get(sessionId);
   if (!existing && gateway.host.sessionExists(sessionId)) return;
-  const [receipt] = await gateway.inbox.query([{ sessionId, commandId }]);
-  // 回执已知时仍交同一 inbox 判重。历史读取本身没有可供 sendText 使用的 App record。
-  if (receipt?.result !== "unknown") {
-    if (receipt?.result.reasonCode === "fault.command.queryUnavailable") return receipt.result;
-    return;
+  if (checkReceiptFirst) {
+    const [receipt] = await gateway.inbox.query([{ sessionId, commandId }]);
+    // 回执已知时仍交同一 inbox 判重。历史读取本身没有可供 sendText 使用的 App record。
+    if (receipt?.result !== "unknown") {
+      if (receipt?.result.reasonCode === "fault.command.queryUnavailable") return receipt.result;
+      return;
+    }
   }
   const pending = gateway.readyFlights.get(sessionId) ?? existing;
   if (!pending && gateway.host.sessionExists(sessionId)) return;
   const publisher = await (pending ??
-    ensureColdReadyPublisher(gateway, sessionId, undefined, workspace));
+    ensureColdReadyPublisher(gateway, sessionId, resumeThoughtLevel, workspace));
   const updated = publisher.getSnapshot();
   const fault = recoveryGuard(updated);
   if (!fault) return;

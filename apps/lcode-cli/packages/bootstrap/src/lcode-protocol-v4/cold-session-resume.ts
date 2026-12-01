@@ -14,7 +14,11 @@ import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
 
 export type ColdSessionResumeOutcome =
-  | { status: "resumed"; persistedMessages?: MessageWithParts[] }
+  | {
+      status: "resumed";
+      persistedMessages?: MessageWithParts[];
+      persistedMessagesReloadRequired?: boolean;
+    }
   | {
       status: "observed";
       persistedMessages?: MessageWithParts[];
@@ -36,7 +40,7 @@ interface ColdSessionResumeHost {
 }
 
 /** 订阅不可用会话的结构化错误（reasonCode 见文件头）。 */
-class V4SubscribeSessionUnavailableError extends Error {
+export class V4SubscribeSessionUnavailableError extends Error {
   constructor(
     readonly sessionId: string,
     readonly reasonCode: "fault.subscribe.sessionNotFound" | "fault.subscribe.resumeFailed",

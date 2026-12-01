@@ -26,3 +26,21 @@ test("an event range distinguishes pending publication, committed facts and disc
   ]);
   assert.deepEqual(await store.readSettledEventRange("other" as SessionId, 0, 3), []);
 });
+
+test("appendBatch preserves explicit and auto sequence numbers and updates latestSequenceNumber", async () => {
+  const store = createInMemorySessionEventStore();
+  const sessionId = "batch-session" as SessionId;
+  const first = createSessionEvent(SessionEventType.SessionTitleUpdated, sessionId, {
+    title: "first",
+  });
+  first.sequenceNumber = 5;
+  const second = createSessionEvent(SessionEventType.SessionTitleUpdated, sessionId, {
+    title: "second",
+  });
+  const stored = await store.appendBatch([first, second]);
+  assert.equal(stored.length, 2);
+  assert.equal(stored[0]?.sequenceNumber, 5);
+  assert.equal(stored[1]?.sequenceNumber, 6);
+  assert.equal(await store.getLatestSequenceNumber(sessionId), 6);
+  assert.equal((await store.getEvents(sessionId)).length, 2);
+});

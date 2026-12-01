@@ -45,14 +45,17 @@ function isWorkspaceCheckpoint(
   return checkpoint.scope === RewindScope.Workspace || checkpoint.scope === RewindScope.Both;
 }
 
-function workspaceCheckpoints(events: readonly SessionEvent[]): WorkspaceCheckpointWithTurn[] {
-  return events
-    .filter((event) => event.type === SessionEventType.CheckpointCreated)
-    .map((event) => ({
-      checkpoint: parseCheckpointCreatedPayload(event.payload),
-      turnId: event.turnId ? String(event.turnId) : null,
-    }))
-    .filter(({ checkpoint }) => isWorkspaceCheckpoint(checkpoint));
+function rawCheckpointTargetMessageId(payload: unknown): string | null {
+  if (typeof payload !== "object" || payload === null) return null;
+  const record = payload as { targetMessageId?: unknown; messageId?: unknown };
+  const raw = record.targetMessageId ?? record.messageId;
+  return typeof raw === "string" ? raw : null;
+}
+
+function parseWorkspaceCheckpoint(event: SessionEvent): WorkspaceCheckpointWithTurn | null {
+  const checkpoint = parseCheckpointCreatedPayload(event.payload);
+  if (!isWorkspaceCheckpoint(checkpoint)) return null;
+  return { checkpoint, turnId: event.turnId ? String(event.turnId) : null };
 }
 
 function selectWorkspaceCheckpointsForFileSummary(
@@ -61,10 +64,21 @@ function selectWorkspaceCheckpointsForFileSummary(
   targetTurnId?: TurnId | null,
 ): WorkspaceCheckpointWithTurn[] {
   const messageIdSet = new Set(messageIds);
-  const checkpoints = workspaceCheckpoints(events);
-  const byMessageId = checkpoints.filter(({ checkpoint }) =>
-    messageIdSet.has(String(checkpoint.targetMessageId ?? checkpoint.messageId)),
-  );
+  // 根因：长会话可含千级 checkpoint，过去每次单轮 fileChanges 查询都对全部事件执行 Zod 解析。
+  // 修复依据：先按原始 targetMessageId/messageId（以及兜底 turnId）粗筛候选事件，仅对命中项严格解析。
+  const byMessageId: WorkspaceCheckpointWithTurn[] = [];
+  for (const event of events) {
+    if (event.type !== SessionEventType.CheckpointCreated) continue;
+    const rawTarget = rawCheckpointTargetMessageId(event.payload);
+    if (rawTarget === null || !messageIdSet.has(rawTarget)) continue;
+    const parsed = parseWorkspaceCheckpoint(event);
+    if (
+      parsed &&
+      messageIdSet.has(String(parsed.checkpoint.targetMessageId ?? parsed.checkpoint.messageId))
+    ) {
+      byMessageId.push(parsed);
+    }
+  }
   if (byMessageId.length > 0 || !targetTurnId || isSplitProductTurnId(String(targetTurnId))) {
     return byMessageId;
   }
@@ -72,7 +86,15 @@ function selectWorkspaceCheckpointsForFileSummary(
   // 旧事件和缺失 user messageId 映射的普通 TurnStarted
   // 只能用事件 turnId 兜底。split product turn 带 "~q" 后缀，禁止按 runtime turnId
   // 合并，避免 queued/drained 场景串轮。
-  return checkpoints.filter(({ turnId }) => turnId === String(targetTurnId));
+  const expectedTurnId = String(targetTurnId);
+  const byTurnId: WorkspaceCheckpointWithTurn[] = [];
+  for (const event of events) {
+    if (event.type !== SessionEventType.CheckpointCreated) continue;
+    if (!event.turnId || String(event.turnId) !== expectedTurnId) continue;
+    const parsed = parseWorkspaceCheckpoint(event);
+    if (parsed) byTurnId.push(parsed);
+  }
+  return byTurnId;
 }
 
 function readModelCompleteFileChangesFallback(
@@ -259,7 +281,12 @@ export function groupWorkspaceCheckpointsByMessageId(
 ): Map<string, WorkspaceCheckpointWithTurn[]> {
   const durableMessageIds = new Set(messageIds);
   const checkpointsByMessageId = new Map<string, WorkspaceCheckpointWithTurn[]>();
-  for (const entry of workspaceCheckpoints(events)) {
+  for (const event of events) {
+    if (event.type !== SessionEventType.CheckpointCreated) continue;
+    const rawTarget = rawCheckpointTargetMessageId(event.payload);
+    if (rawTarget === null || !durableMessageIds.has(rawTarget)) continue;
+    const entry = parseWorkspaceCheckpoint(event);
+    if (!entry) continue;
     const messageId = String(entry.checkpoint.targetMessageId ?? entry.checkpoint.messageId);
     if (!durableMessageIds.has(messageId)) continue;
     const entries = checkpointsByMessageId.get(messageId) ?? [];

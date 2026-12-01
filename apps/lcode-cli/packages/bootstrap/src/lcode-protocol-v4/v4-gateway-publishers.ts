@@ -92,3 +92,41 @@ export async function seedPublisherUsage(
     gateway.host.onError?.("v4.usageSeed", error);
   }
 }
+
+/**
+ * Read-First 冷订阅的会话在首个写命令到达时才激活 runtime：
+ * 若持久 transcript 未在 resume 中发生修复且阻塞态无变化，且当前投影已完整水合，
+ * 则直接补种 runtime 配置并清理延迟标记，保留原 revision / logEpoch / rowId，
+ * 避免对已订阅客户端触发整窗重物化与快照闪烁（SessionResumed 已由 sequence 层对齐水位）。
+ */
+export function tryReuseDeferredHydratedPublisher(
+  gateway: Pick<
+    V4GatewayState,
+    "deferredActivations" | "detachedTerminalAt" | "host" | "hydratedSessions" | "publishers"
+  >,
+  sessionId: string,
+  input: {
+    wasDeferred: boolean;
+    resumed: boolean;
+    recoveryChanged: boolean;
+    persistedMessagesReloadRequired?: boolean;
+    cliResumeMs: number;
+  },
+): ConversationTopicPublisher | null {
+  if (
+    !input.wasDeferred ||
+    !input.resumed ||
+    input.recoveryChanged ||
+    input.persistedMessagesReloadRequired ||
+    !gateway.hydratedSessions.has(sessionId)
+  ) {
+    return null;
+  }
+  const existing = gateway.publishers.get(sessionId);
+  if (!existing || existing.getDroppedContentStreamEventCount() !== 0) return null;
+  seedPublisherConfig(gateway, sessionId, existing);
+  existing.recordColdResumeMs(input.cliResumeMs);
+  gateway.deferredActivations.delete(sessionId);
+  gateway.detachedTerminalAt.delete(sessionId);
+  return existing;
+}

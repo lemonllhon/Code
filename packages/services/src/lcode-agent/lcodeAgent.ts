@@ -9,6 +9,7 @@ import type { AppUsageRange, AppUsageSnapshot, LCodeTaskTokenUsageResult } from 
 import type { ProviderUsageRequest, ProviderUsageSnapshot } from "@lcode/shared";
 import type { LCodeAutomation, LCodeAutomationRun } from "@lcode/shared";
 import type {
+  LCodeSessionSubagentsParams,
   LCodeStorageStartupState,
   LCodeDeliveryKind,
   LCodeAgentMcpServer,
@@ -215,11 +216,8 @@ export interface LCodeAgentListSessionsParams extends LCodeAgentWorkspaceTarget 
   limit?: number;
 }
 
-export interface LCodeAgentListSessionSubagentsParams extends LCodeAgentSessionTarget {
-  includeFileScope?: boolean;
-  fileScopeOnly?: boolean;
-  endedCursor?: string;
-  endedLimit?: number;
+export interface LCodeAgentListSessionSubagentsParams
+  extends LCodeAgentSessionTarget, Partial<Omit<LCodeSessionSubagentsParams, "sessionId">> {
   remoteSessionId?: string; // 远程 workspace 的宿主连接身份；只用于选择现有 Host，不进入 CLI wire query。
 }
 

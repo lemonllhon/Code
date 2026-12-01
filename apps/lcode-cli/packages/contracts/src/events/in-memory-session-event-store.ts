@@ -85,6 +85,40 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
     return storedEvent;
   }
 
+  /**
+   * 批量写入已排序历史事件（例如冷恢复千级 workspace checkpoint）：
+   * 单次同步循环完成序号分配与驻留策略更新，避免上千次 await 微任务调度，
+   * 并在批次末合并一次瞬态淘汰扫描。
+   */
+  async appendBatch(events: readonly SessionEvent[]): Promise<SessionEvent[]> {
+    if (events.length === 0) return [];
+    const stored: SessionEvent[] = [];
+    const nowMs = this.now();
+    const pendingEvictions = new Map<SessionEventState, Set<string>>();
+    for (const event of events) {
+      const state = this.stateFor(event.sessionId);
+      const sequenceNumber =
+        event.sequenceNumber > 0 ? event.sequenceNumber : state.latestSequenceNumber + 1;
+      state.latestSequenceNumber = Math.max(state.latestSequenceNumber, sequenceNumber);
+      const storedEvent = { ...event, sequenceNumber };
+      state.events.push(storedEvent);
+      const evictTurnIds = state.policy.onAppend(storedEvent, nowMs);
+      if (evictTurnIds.length > 0) {
+        let bucket = pendingEvictions.get(state);
+        if (!bucket) {
+          bucket = new Set<string>();
+          pendingEvictions.set(state, bucket);
+        }
+        for (const turnId of evictTurnIds) bucket.add(turnId);
+      }
+      stored.push(storedEvent);
+    }
+    for (const [state, turnIds] of pendingEvictions) {
+      this.evictTransientEvents(state, turnIds);
+    }
+    return stored;
+  }
+
   settlePublication(event: SessionEvent, published: boolean): void {
     const state = this.sessions.get(event.sessionId);
     if (state?.pendingPublication.delete(event.id) && !published) state.discarded.add(event.id);

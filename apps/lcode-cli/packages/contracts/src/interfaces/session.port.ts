@@ -61,6 +61,8 @@ export interface SettledSessionEvent {
 
 export interface SessionEventStorePort {
   append(event: SessionEvent, options?: { pendingPublication?: boolean }): Promise<SessionEvent>;
+  /** 批量恢复历史事件（如 checkpoint/rewind）的快路径，避免逐条 Promise 微任务开销。 */
+  appendBatch?(events: readonly SessionEvent[]): Promise<SessionEvent[]>;
   /** 原始序号先分配，提交成功或明确失败后才允许 gateway 补读该序号。 */
   settlePublication?(event: SessionEvent, published: boolean): void;
   getReplayableSequenceNumber?(sessionId: SessionId): number;

@@ -65,6 +65,7 @@ type SharedContextMethods = StoreMethods<typeof sharedContextMethods>;
 type ContextCapsuleMethods = StoreMethods<typeof contextCapsuleMethods>;
 type TargetMethods = StoreMethods<typeof sessionTargetMethods>;
 type AuxiliaryMethods = StoreMethods<typeof auxiliaryStoreMethods>;
+type WorkflowJournalMethods = StoreMethods<typeof workflowJournalMethods>;
 const deferredStartup = Symbol("deferredSqliteStartup");
 
 export class SqliteSessionStore
@@ -128,10 +129,9 @@ export class SqliteSessionStore
   declare worktreeCleanup: StoreMethods<typeof worktreeCleanupMethods>["worktreeCleanup"];
   declare workspaceCleanup: StoreMethods<typeof workspaceCleanupMethods>["workspaceCleanup"];
   declare worktreeRebind: StoreMethods<typeof worktreeRebindMethods>["worktreeRebind"];
-  declare workflowJournalStore: StoreMethods<typeof workflowJournalMethods>["workflowJournalStore"];
-  declare acquireWorkflowExecutionOwner: StoreMethods<
-    typeof workflowJournalMethods
-  >["acquireWorkflowExecutionOwner"];
+  declare workflowJournalStore: WorkflowJournalMethods["workflowJournalStore"];
+  declare hasWorkflowExecutionOwnerOrActiveRun: WorkflowJournalMethods["hasWorkflowExecutionOwnerOrActiveRun"];
+  declare acquireWorkflowExecutionOwner: WorkflowJournalMethods["acquireWorkflowExecutionOwner"];
 
   private readonly db: DatabaseSync;
   private readonly dbPath: string;

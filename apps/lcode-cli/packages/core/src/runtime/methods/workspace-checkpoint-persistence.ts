@@ -151,15 +151,21 @@ export async function restoreWorkspaceCheckpointEntries(
       }
     }),
   );
-  const orderedEntries = [...entries].sort((left, right) => {
-    const leftSequence = readPersistedWorkspaceCheckpoint(left.data)?.sequenceNumber ?? 0;
-    const rightSequence = readPersistedWorkspaceCheckpoint(right.data)?.sequenceNumber ?? 0;
-    return leftSequence - rightSequence || left.time.created - right.time.created;
-  });
+  // 根因：过去在 sort 比较器内反复解析每条 entry（O(N log N)），且逐条 await eventStore.append。
+  // 修复依据：先一次性解析并过滤无效 envelope，再排序并通过 appendBatch 合并写入。
+  const orderedEntries = entries
+    .flatMap((entry) => {
+      const data = readPersistedWorkspaceCheckpoint(entry.data);
+      return data ? [{ entry, data }] : [];
+    })
+    .sort(
+      (left, right) =>
+        left.data.sequenceNumber - right.data.sequenceNumber ||
+        left.entry.time.created - right.entry.time.created,
+    );
 
-  for (const entry of orderedEntries) {
-    const data = readPersistedWorkspaceCheckpoint(entry.data);
-    if (!data) continue;
+  const eventsToAppend: SessionEvent[] = [];
+  for (const { entry, data } of orderedEntries) {
     try {
       const payload = parseCheckpointCreatedPayload(data.payload);
       if (existingCheckpointIds.has(payload.checkpointId)) continue;
@@ -174,7 +180,7 @@ export async function restoreWorkspaceCheckpointEntries(
       );
       event.timestamp = new Date(entry.time.created);
       event.sequenceNumber = data.sequenceNumber;
-      await runtime.eventStore.append(event);
+      eventsToAppend.push(event);
       existingCheckpointIds.add(payload.checkpointId);
     } catch (error) {
       runtime.logger?.warn("Skipped invalid persisted workspace checkpoint", {
@@ -187,6 +193,7 @@ export async function restoreWorkspaceCheckpointEntries(
       });
     }
   }
+  await appendRestoredWorkspaceEvents(runtime, eventsToAppend);
 }
 
 export async function restoreWorkspaceFileRewindEntries(
@@ -222,15 +229,19 @@ export async function restoreWorkspaceFileRewindEntries(
       }
     }),
   );
-  const orderedEntries = [...entries].sort((left, right) => {
-    const leftSequence = readPersistedWorkspaceEvent(left.data)?.sequenceNumber ?? 0;
-    const rightSequence = readPersistedWorkspaceEvent(right.data)?.sequenceNumber ?? 0;
-    return leftSequence - rightSequence || left.time.created - right.time.created;
-  });
+  const orderedEntries = entries
+    .flatMap((entry) => {
+      const data = readPersistedWorkspaceEvent(entry.data);
+      return data ? [{ entry, data }] : [];
+    })
+    .sort(
+      (left, right) =>
+        left.data.sequenceNumber - right.data.sequenceNumber ||
+        left.entry.time.created - right.entry.time.created,
+    );
 
-  for (const entry of orderedEntries) {
-    const data = readPersistedWorkspaceEvent(entry.data);
-    if (!data) continue;
+  const eventsToAppend: SessionEvent[] = [];
+  for (const { entry, data } of orderedEntries) {
     try {
       const payload = parseRewindTriggeredPayload(data.payload);
       if (
@@ -251,7 +262,7 @@ export async function restoreWorkspaceFileRewindEntries(
       );
       event.timestamp = new Date(entry.time.created);
       event.sequenceNumber = data.sequenceNumber;
-      await runtime.eventStore.append(event);
+      eventsToAppend.push(event);
       existingRewindIds.add(payload.rewindId);
     } catch (error) {
       runtime.logger?.warn("Skipped invalid persisted workspace file rewind", {
@@ -263,6 +274,21 @@ export async function restoreWorkspaceFileRewindEntries(
         status: "failed",
       });
     }
+  }
+  await appendRestoredWorkspaceEvents(runtime, eventsToAppend);
+}
+
+async function appendRestoredWorkspaceEvents(
+  runtime: AgentRuntimeInternal,
+  events: readonly SessionEvent[],
+): Promise<void> {
+  if (events.length === 0) return;
+  if (runtime.eventStore.appendBatch) {
+    await runtime.eventStore.appendBatch(events);
+    return;
+  }
+  for (const event of events) {
+    await runtime.eventStore.append(event);
   }
 }
 
@@ -277,34 +303,44 @@ export function workspaceEventsFromSessionEntries(
   memoryEvents: readonly SessionEvent[] = [],
 ): SessionEvent[] {
   const events = [...memoryEvents];
-  const key = (event: SessionEvent) =>
-    event.type === SessionEventType.CheckpointCreated
-      ? `checkpoint:${parseCheckpointCreatedPayload(event.payload).checkpointId}`
-      : event.type === SessionEventType.RewindTriggered
-        ? `rewind:${parseRewindTriggeredPayload(event.payload).rewindId}`
-        : String(event.id);
-  const seen = new Set(events.map(key));
-  for (const entry of [...entries].sort((a, b) => a.time.created - b.time.created)) {
-    if (
-      entry.type !== SESSION_ENTRY_WORKSPACE_CHECKPOINT &&
-      entry.type !== SESSION_ENTRY_WORKSPACE_FILE_REWIND
+  const seen = new Set(
+    events.map((event) =>
+      event.type === SessionEventType.CheckpointCreated
+        ? `checkpoint:${parseCheckpointCreatedPayload(event.payload).checkpointId}`
+        : event.type === SessionEventType.RewindTriggered
+          ? `rewind:${parseRewindTriggeredPayload(event.payload).rewindId}`
+          : String(event.id),
+    ),
+  );
+  // 先过滤出 checkpoint/rewind 再排序，且复用已解析 payload 构造去重 key，避免重复 Zod 校验。
+  const workspaceEntries = entries
+    .filter(
+      (entry) =>
+        entry.type === SESSION_ENTRY_WORKSPACE_CHECKPOINT ||
+        entry.type === SESSION_ENTRY_WORKSPACE_FILE_REWIND,
     )
-      continue;
+    .sort((a, b) => a.time.created - b.time.created);
+  for (const entry of workspaceEntries) {
     const data = readPersistedWorkspaceEvent(entry.data);
     if (!data) throw new Error("Invalid persisted workspace event");
-    const type =
-      entry.type === SESSION_ENTRY_WORKSPACE_CHECKPOINT
-        ? SessionEventType.CheckpointCreated
-        : SessionEventType.RewindTriggered;
-    const payload =
-      type === SessionEventType.CheckpointCreated
-        ? parseCheckpointCreatedPayload(data.payload)
-        : parseRewindTriggeredPayload(data.payload);
-    if (type === SessionEventType.RewindTriggered) {
+    const isCheckpoint = entry.type === SESSION_ENTRY_WORKSPACE_CHECKPOINT;
+    const type = isCheckpoint
+      ? SessionEventType.CheckpointCreated
+      : SessionEventType.RewindTriggered;
+    let payload: unknown;
+    let dedupeKey: string;
+    if (isCheckpoint) {
+      const checkpoint = parseCheckpointCreatedPayload(data.payload);
+      payload = checkpoint;
+      dedupeKey = `checkpoint:${checkpoint.checkpointId}`;
+    } else {
       const rewind = parseRewindTriggeredPayload(data.payload);
       if (rewind.scope !== RewindScope.Workspace || rewind.reason !== "file_summary_rewind")
         continue;
+      payload = rewind;
+      dedupeKey = `rewind:${rewind.rewindId}`;
     }
+    if (seen.has(dedupeKey)) continue;
     const event = createSessionEvent(type, sessionId, payload, {
       traceId: data.traceId as TraceId,
       ...(data.turnId ? { turnId: data.turnId as TurnId } : {}),
@@ -312,10 +348,8 @@ export function workspaceEventsFromSessionEntries(
     event.id = data.eventId as SessionEvent["id"];
     event.timestamp = new Date(entry.time.created);
     event.sequenceNumber = data.sequenceNumber;
-    if (!seen.has(key(event))) {
-      seen.add(key(event));
-      events.push(event);
-    }
+    seen.add(dedupeKey);
+    events.push(event);
   }
   return events;
 }

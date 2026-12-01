@@ -8,6 +8,7 @@ export interface ActivatedSessionForResume {
   record: LCodeProtocolSessionRecord;
   knownSession?: SessionInfo;
   persistedMessages?: MessageWithParts[];
+  persistedMessagesReloadRequired?: boolean;
 }
 
 /** context 是唯一执行 owner；projection READY 水位仍由 gateway 管理。 */

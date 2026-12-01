@@ -33,6 +33,7 @@ type CompletedToolPart = ToolPart & {
 };
 
 export async function hydrateReadFileStateFromSession(input: {
+  activeMessages?: MessageWithParts[];
   branchCutAfterMessageId?: MessageId;
   messages: MessageWithParts[];
   readFileState: ReadFileStateMap;
@@ -51,13 +52,15 @@ export async function hydrateReadFileStateFromSession(input: {
   states.clear();
   input.readFileState.clear();
   states.set(primary, input.readFileState);
-  const activeMessages = activeSessionMessages(input.messages, {
-    branchCutAfterMessageId: input.branchCutAfterMessageId,
-    includeCompactPreservedSegment: false,
-    rewindCreatedMessageId: input.rewindCreatedMessageId,
-    rewindKeptMessageIds: input.rewindKeptMessageIds,
-    rewindTargetMessageId: input.rewindTargetMessageId,
-  });
+  const activeMessages =
+    input.activeMessages ??
+    activeSessionMessages(input.messages, {
+      branchCutAfterMessageId: input.branchCutAfterMessageId,
+      includeCompactPreservedSegment: false,
+      rewindCreatedMessageId: input.rewindCreatedMessageId,
+      rewindKeptMessageIds: input.rewindKeptMessageIds,
+      rewindTargetMessageId: input.rewindTargetMessageId,
+    });
 
   const result: ReadFileStateHydrationResult = {
     restoredCount: 0,

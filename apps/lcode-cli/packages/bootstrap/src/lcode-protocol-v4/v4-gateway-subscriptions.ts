@@ -9,8 +9,10 @@ import {
 } from "@lcode/shared/lcode-protocol-v4";
 import { type V4SubscribeDispatchResult } from "./v4-gateway-contract.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
+import { V4SubscribeSessionUnavailableError } from "./cold-session-resume.js";
 import { hasLiveConversation } from "./v4-gateway-publishers.js";
-import { ensureColdReadyPublisher, hydratePublisher } from "./v4-gateway-hydration.js";
+import { ensureColdReadyPublisher } from "./v4-gateway-cold-ready.js";
+import { hydratePublisher } from "./v4-gateway-hydration.js";
 import { scheduleRawGapRecovery } from "./v4-gateway-ingest.js";
 import { scheduleFlush, subscribeDispatch, subscriptionRouteKey } from "./v4-gateway-delivery.js";
 
@@ -52,16 +54,75 @@ export async function subscribeReserved(
   const restoreStartedAt = performance.now();
   const existingReady = gateway.readyFlights.get(sessionId);
   const reuseBlockedHistory = wasBlocked && !isLiveConversation && !params.retryWorkflowExecution;
-  const publisher = existingReady
-    ? await existingReady
-    : (!isLiveConversation || wasBlocked) && !reuseBlockedHistory
-      ? await ensureColdReadyPublisher(
-          gateway,
-          sessionId,
-          params.resumeThoughtLevel,
-          params.workspace,
-        )
-      : await hydratePublisher(gateway, sessionId);
+  const existingDeferredPublisher =
+    !isLiveConversation &&
+    !wasBlocked &&
+    !params.retryWorkflowExecution &&
+    !existingReady &&
+    gateway.deferredActivations.has(sessionId) &&
+    gateway.hydratedSessions.has(sessionId)
+      ? gateway.publishers.get(sessionId)
+      : undefined;
+  const warmDeferredProjection =
+    existingDeferredPublisher !== undefined &&
+    existingDeferredPublisher.getDroppedContentStreamEventCount() === 0;
+  let publisher;
+  if (warmDeferredProjection) {
+    const priorDeferred = gateway.deferredActivations.get(sessionId);
+    gateway.deferredActivations.set(sessionId, {
+      resumeThoughtLevel: params.resumeThoughtLevel ?? priorDeferred?.resumeThoughtLevel,
+      workspace: params.workspace ?? priorDeferred?.workspace,
+    });
+    publisher = existingDeferredPublisher;
+  } else if (existingReady) {
+    publisher = await existingReady;
+  } else if (
+    !isLiveConversation &&
+    !wasBlocked &&
+    !params.retryWorkflowExecution &&
+    gateway.host.observeColdSessionForRead
+  ) {
+    // Read-First 冷订阅：先以 <2ms 只读预检确认无 worktree/workflow 阻塞风险，
+    // 普通历史会话直接构建只读投影交付首帧，将重型 runtime 激活延后到首个写命令。
+    const observation = await gateway.host.observeColdSessionForRead(sessionId, params.workspace);
+    if (observation.status === "notFound") {
+      throw new V4SubscribeSessionUnavailableError(
+        sessionId,
+        "fault.subscribe.sessionNotFound",
+        `Session is not active and not persisted: ${sessionId}`,
+      );
+    }
+    if (observation.status === "deferred" || observation.status === "observed") {
+      if (observation.status === "deferred") {
+        gateway.deferredActivations.set(sessionId, {
+          resumeThoughtLevel: params.resumeThoughtLevel,
+          workspace: params.workspace,
+        });
+      }
+      publisher = await hydratePublisher(gateway, sessionId, undefined, false, params.workspace);
+      if (!hasLiveConversation(gateway, sessionId)) {
+        gateway.detachedTerminalAt.set(sessionId, gateway.now());
+      }
+      if (observation.status === "deferred") publisher.recordColdResumeMs(0);
+    } else {
+      publisher = await ensureColdReadyPublisher(
+        gateway,
+        sessionId,
+        params.resumeThoughtLevel,
+        params.workspace,
+      );
+    }
+  } else if ((!isLiveConversation || wasBlocked) && !reuseBlockedHistory) {
+    publisher = await ensureColdReadyPublisher(
+      gateway,
+      sessionId,
+      params.resumeThoughtLevel,
+      params.workspace,
+    );
+  } else {
+    publisher = await hydratePublisher(gateway, sessionId);
+  }
+  const isWarmSession = isLiveConversation || warmDeferredProjection;
   // 首次恢复的并发订阅可能加入另一 attachment 的 READY，需独立校验降级读权限。
   const current = publisher.getSnapshot();
   if (
@@ -76,10 +137,10 @@ export async function subscribeReserved(
   // 安全网：若末尾单一长轮跨越超过急切预取消息窗口，在首帧编码前补齐 wire 尾窗内
   // 残留的延迟 turnHeader 文件摘要，确保冷首帧与全量急切读取逐字节一致。
   await publisher.ensureFileChangeSummariesForRows(publisher.getWireSnapshotRows(profileName));
-  const cliSessionRestoreMs = !isLiveConversation
+  const cliSessionRestoreMs = !isWarmSession
     ? Math.max(0, Math.round(performance.now() - restoreStartedAt))
     : undefined;
-  const coldHydrationTiming = !isLiveConversation ? publisher.getLastHydrationTiming() : null;
+  const coldHydrationTiming = !isWarmSession ? publisher.getLastHydrationTiming() : null;
   // subscribeReserved 已构建 wire projection；若在它之后才开始计时，大会话的
   // 行过滤/窗口截断会落在 restore 与 encode 两段之外。起点必须覆盖构建与 physical encode。
   const initialFrameEncodeStartedAt = performance.now();
@@ -112,7 +173,7 @@ export async function subscribeReserved(
           0,
           Math.round(performance.now() - initialFrameEncodeStartedAt),
         ),
-        sessionRuntimeState: isLiveConversation ? "warm" : "cold",
+        sessionRuntimeState: isWarmSession ? "warm" : "cold",
         snapshotRowCount: publisher.getSnapshot().rows.window.length,
       },
     };

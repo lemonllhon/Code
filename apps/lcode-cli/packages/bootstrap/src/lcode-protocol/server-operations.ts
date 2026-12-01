@@ -143,7 +143,11 @@ import {
   resolveConversationReadWorkspace,
 } from "./conversation-read-workspace.js";
 import { originWorkspaceRef } from "./workspace.js";
-import { buildFileScopeOnlySubagentsResult, collectSessionFileScope } from "./session-file-scope.js";
+import {
+  buildFileScopeOnlySubagentsResult,
+  collectSessionFileScope,
+  loadPersistedSubagentChildren,
+} from "./session-file-scope.js";
 import {
   WORKTREE_BINDING_ENTRY,
   WorktreePreparationError,
@@ -1672,7 +1676,12 @@ async function materializeSessionForResume(
     return {
       knownSession: session,
       record,
-      ...(options.reusePersistedMessages ? { persistedMessages } : {}),
+      ...(options.reusePersistedMessages
+        ? {
+            persistedMessages,
+            persistedMessagesReloadRequired: resumeResult.persistedMessagesReloadRequired,
+          }
+        : {}),
     };
   } catch (cause) {
     // 未 READY 候选不能污染 sessions；旧失败也不能删除并发新代。
@@ -1914,8 +1923,8 @@ export async function listSessionSubagents(
   const resolveReadWorkspaceKey = async (session: SessionInfo) =>
     conversationWorkspaceKey(await resolveConversationReadWorkspace(context, session.id, session));
   if (params.includeFileScope && params.fileScopeOnly)
-    return buildFileScopeOnlySubagentsResult({
-      store,
+    return buildFileScopeOnlySubagentsResult(context, {
+      includeFilePaths: params.includeFilePaths === true,
       parentSession,
       revision: liveParent?.stateRevision ?? parentSession.time.updated,
       resolveWorkspaceKey: resolveReadWorkspaceKey,
@@ -1925,27 +1934,11 @@ export async function listSessionSubagents(
     ? await liveParent.eventStore.getEvents(parentSession.id).catch(() => [])
     : [];
   const childSessionIds = collectSubagentChildSessionIds(parentSession, messages, parentEvents);
-  const childEntries = await Promise.all(
-    childSessionIds.map(async (childSessionId) => {
-      const childSession = await store.getSession(childSessionId as SessionId);
-      if (
-        !childSession ||
-        childSession.taskType !== "subagent_child" ||
-        childSession.parentID !== parentSession.id
-      )
-        return null;
-      const childMessages = await store.messages({
-        sessionID: childSession.id,
-      });
-      const liveChild = context.sessions.get(childSessionId);
-      const childProjection = liveChild
-        ? await liveChild.app.runtime.getProjection().catch(() => undefined)
-        : undefined;
-      return { childMessages, childProjection, childSession, childSessionId };
-    }),
-  );
-  const persistedChildren = childEntries.filter(
-    (entry): entry is NonNullable<typeof entry> => entry !== null,
+  const persistedChildren = await loadPersistedSubagentChildren(
+    context,
+    store,
+    parentSession.id,
+    childSessionIds,
   );
   const parentProjection = liveParent
     ? await liveParent.app.runtime.getProjection().catch(() => undefined)
@@ -1976,7 +1969,13 @@ export async function listSessionSubagents(
     revision: projection.revision,
     childSessionIds: persistedChildren.map((entry) => entry.childSessionId),
     ...(params.includeFileScope
-      ? { fileScopeSessionIds: await collectSessionFileScope(store, parentSession, resolveReadWorkspaceKey) }
+      ? {
+          fileScopeSessionIds: await collectSessionFileScope(
+            store,
+            parentSession,
+            resolveReadWorkspaceKey,
+          ),
+        }
       : {}),
     running: projection.running,
     ended: {

@@ -63,6 +63,10 @@ type PersistedToolMediaLayoutEntry =
   | { type: "attachment"; attachmentIndex: number }
   | { type: "text"; text: string };
 
+export function hasPersistedToolMediaLayout(value: unknown): boolean {
+  return parsePersistedToolMediaLayout(value) !== undefined;
+}
+
 export function projectPersistedToolMediaContent(
   value: unknown,
   attachmentBlocks: ModelMessageContentBlock[],

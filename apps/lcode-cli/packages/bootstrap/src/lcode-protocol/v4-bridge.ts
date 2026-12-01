@@ -58,6 +58,7 @@ import { isConversationInputAdmissionCommand } from "./v4-bridge-admission-input
 import { createV4ReadHost } from "./v4-bridge-read-host.js";
 
 import { createV4HydrationHost } from "./v4-bridge-hydration.js";
+import { observeColdSessionForRead } from "./v4-bridge-cold-read.js";
 import {
   isReadOnlyChildTaskType,
   isChildExecutionCommand,
@@ -186,6 +187,8 @@ export function createConversationV4Gateway(
           });
         });
     },
+    observeColdSessionForRead: (sessionId, workspace) =>
+      observeColdSessionForRead(context, sessionId, workspace),
     // Gateway 的单一 READY promise 负责并发与水位；binder 只恢复 runtime。
     resumePersistedSession: async (
       sessionId,
@@ -218,7 +221,13 @@ export function createConversationV4Gateway(
           },
           { reusePersistedMessages: true },
         );
-        return { status: "resumed", persistedMessages: activated.persistedMessages };
+        return {
+          status: "resumed",
+          persistedMessages: activated.persistedMessages,
+          ...(activated.persistedMessagesReloadRequired
+            ? { persistedMessagesReloadRequired: true }
+            : {}),
+        };
       } catch (error) {
         const worktreeFault = executionSetRecoveryFaultSchema.safeParse(
           error instanceof ProtocolRequestError ? error.data : undefined,
