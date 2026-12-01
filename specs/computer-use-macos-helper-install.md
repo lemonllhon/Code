@@ -63,6 +63,8 @@ macOS 安装版日志记录 `Helper installation failed: ... path is not an appl
 - `ensureInstalled()` 对同一 `installRoot` 使用进程内队列与锁文件串行化，防止 Main 与 Host 并发安装/升级时在 rename 和回滚阶段互相破坏。
 - 非打包开发态显式注入 `bundledHelperAppPath` 时不剥离 `LCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL`；`services` 解析随包路径尊重调用方传入的 `env`，不回退到未打包 `Electron.app` 资源目录。
 - 独立发布脚本重试草稿发布时，自动清理 GitHub 中断上传遗留的 `state: "starter"` 资源后再重新上传。
+- macOS Local Host（`packages/desktop/src/host/index.ts`）不覆写 `process.title`，保留 Electron `utilityProcess.fork()` 的原始 `--utility-sub-type=node.mojom.NodeService` 参数（进程识别由 `serviceName` 与主进程注册表承担），避免 `uv_set_process_title` 改写 `argv` 导致 Helper 侧 `verifyMacHost()` 握手失败。
+- macOS Helper 在 `receiveMacBootstrap()` 校验失败时，在关闭 bootstrap socket 之前将错误原因写入 `--exit-log`（`startup_failed` 事件）；Host 侧 `launchManagedMacHelper()` 遇到 `Incomplete Helper bootstrap frame.` 时读取本次启动后的最新 `startup_failed` 原因并附加到错误消息中，不再吞掉根因。
 
 ```mermaid
 sequenceDiagram

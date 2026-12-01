@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -69,8 +69,34 @@ async function launchWithWorkspace(identity, args, timeout) {
   };
 }
 
+async function readBootstrapStartupFailure(args, startedAt) {
+  const index = Array.isArray(args) ? args.indexOf("--exit-log") : -1;
+  const exitLogPath = index >= 0 && typeof args[index + 1] === "string" ? args[index + 1] : "";
+  if (!exitLogPath) return undefined;
+  try {
+    const content = await readFile(exitLogPath, "utf8");
+    const lines = content.trim().split("\n").reverse();
+    for (const line of lines) {
+      try {
+        const entry = JSON.parse(line);
+        const ts = typeof entry?.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
+        if (Number.isFinite(ts) && ts < startedAt - 1000) continue;
+        if (entry?.event === "startup_failed" && typeof entry.error === "string" && entry.error) {
+          return entry.error.slice(0, 300);
+        }
+      } catch {
+        // 忽略不完整的日志行，继续向前回溯有效记录。
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export async function launchManagedMacHelper(options) {
   const { identity, args, timeoutMs, credential } = options;
+  const startedAt = Date.now();
   const directory = process.platform === "win32" ? undefined : await mkdtemp("/tmp/lcode-cu-");
   const path = directory ? join(directory, "bootstrap") : "\\\\.\\pipe\\lcode-cu-" + randomUUID();
   const server = createServer();
@@ -119,6 +145,10 @@ export async function launchManagedMacHelper(options) {
     };
   } catch (error) {
     await instance?.terminate?.().catch(() => {});
+    if (error instanceof Error && error.message === "Incomplete Helper bootstrap frame.") {
+      const reason = await readBootstrapStartupFailure(args, startedAt);
+      if (reason) throw new Error(`${error.message} (${reason})`, { cause: error });
+    }
     throw error;
   } finally {
     clearTimeout(timer);

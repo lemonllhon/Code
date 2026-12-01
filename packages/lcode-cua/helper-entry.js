@@ -812,7 +812,16 @@ export async function runHelperProcess(options = {}) {
     throw new CuaHelperError("macOS bootstrap requires macOS.", { code: "invalid_request" });
   }
   const credentials = args.macBootstrap
-    ? await receiveMacBootstrap(args.macBootstrap, args.parentPid)
+    ? await (options.receiveMacBootstrap ?? receiveMacBootstrap)(
+        args.macBootstrap,
+        args.parentPid,
+        {
+          onError: (error) =>
+            logExit("startup_failed", {
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        },
+      )
     : args.parentPid === undefined
       ? { capability: randomBytes(32).toString("base64url"), generation: 0 }
       : await (options.waitForCredentialBootstrap ?? waitForHelperCredentialBootstrap)({

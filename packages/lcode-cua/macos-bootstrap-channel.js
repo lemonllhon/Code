@@ -125,7 +125,7 @@ export async function readBootstrapFrame(socket) {
   throw new Error("Incomplete Helper bootstrap frame.");
 }
 
-export async function receiveMacBootstrap(path, parentPid) {
+export async function receiveMacBootstrap(path, parentPid, options = {}) {
   const socket = createConnection(path);
   const timer = setTimeout(() => socket.destroy(new Error("Helper bootstrap timed out.")), 30000);
   socket.on("error", () => {});
@@ -140,6 +140,10 @@ export async function receiveMacBootstrap(path, parentPid) {
       throw new Error("Invalid Host bootstrap response.");
     }
     return { capability: credentials.capability, generation: credentials.generation };
+  } catch (error) {
+    // 修复：在销毁 socket 触发 Host 侧 EOF 之前先落盘启动失败原因，避免 Launch Services 模式下吞掉真实报错。
+    await options.onError?.(error);
+    throw error;
   } finally {
     clearTimeout(timer);
     socket.destroy();

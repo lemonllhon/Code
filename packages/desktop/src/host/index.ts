@@ -198,9 +198,9 @@ type RemoteAssetDirs = Pick<
 
 const { parentPort } = process;
 
-// 进程检索体验优化：host 由 utilityProcess 拉起时外壳仍是 Electron Helper，
-// 这里根据 main 传入的窗口 label 补一层稳定的 lcode-* title，方便系统进程列表过滤。
-process.title = formatLCodeHostProcessName(process.env["LCODE_PROCESS_LABEL"]);
+// 修复：macOS 覆写 process.title 会覆盖 argv 导致 ps 丢失 NodeService 参数，进而阻断 CUA Helper 握手；macOS 改由 serviceName 标识。
+if (process.platform !== "darwin")
+  process.title = formatLCodeHostProcessName(process.env["LCODE_PROCESS_LABEL"]);
 
 interface PendingFeedbackLogArchiveRequest {
   resolve: (archive: { path: string; size: number }) => void;
