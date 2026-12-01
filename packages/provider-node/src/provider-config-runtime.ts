@@ -2,6 +2,7 @@ import {
   ProviderConfigService,
   type ProviderConfigLayerSnapshot,
   type ProviderConfigLayerUpdate,
+  type ProviderConfigSnapshot,
 } from "@lcode/provider";
 import {
   NodeLCodeBuiltinProviderConfigSource,
@@ -50,7 +51,7 @@ export class NodeProviderConfigRuntime {
   readonly #personalRepository: NodePersonalProviderConfigRepository;
   readonly #remoteSynchronizer?: LCodeBuiltinRemoteSynchronizer;
   readonly #onRemoteRefreshError?: (error: unknown) => void;
-  #startPromise: Promise<void> | null = null;
+  #startPromise: Promise<ProviderConfigSnapshot> | null = null;
   #disposed = false;
   readonly #checkListeners = new Set<() => Promise<void>>();
   #checkTimer: ReturnType<typeof setInterval> | null = null;
@@ -112,10 +113,15 @@ export class NodeProviderConfigRuntime {
   }
 
   start(): Promise<void> {
+    return this.startAndReadInitialConfig().then(() => undefined);
+  }
+
+  /** 启动配置运行时并返回首次读到的权威配置快照，供外层 Registry 启动单次复用。 */
+  startAndReadInitialConfig(): Promise<ProviderConfigSnapshot> {
     if (this.#disposed) throw new Error("NodeProviderConfigRuntime 已 dispose");
     if (this.#startPromise) return this.#startPromise;
-    const startPromise = this.configService.read().then(() => {
-      if (this.#disposed) return;
+    const startPromise = this.configService.read().then((initialConfig) => {
+      if (this.#disposed) return initialConfig;
       void this.#checkBackground();
       // Managed Worker 无下载配置也无恢复 owner，不建立周期任务。
       if (
@@ -128,6 +134,7 @@ export class NodeProviderConfigRuntime {
         }, 60_000);
         this.#checkTimer.unref?.();
       }
+      return initialConfig;
     });
     this.#startPromise = startPromise;
     void startPromise.catch(() => {

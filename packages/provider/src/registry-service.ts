@@ -62,6 +62,7 @@ export class ProviderRegistryService {
   readonly #pendingReasons = new Set<string>();
   readonly #refreshWaiters: RefreshWaiter[] = [];
   #snapshot: ProviderRegistryServiceSnapshot | null = null;
+  #initialConfigForStart: ProviderConfigSnapshot | null = null;
   #requestedGeneration = 0;
   #completedGeneration = 0;
   #refreshInFlight: Promise<void> | null = null;
@@ -74,10 +75,12 @@ export class ProviderRegistryService {
     this.#resolver = dependencies.resolver ?? new ProviderConfigResolver();
   }
 
-  async start(): Promise<void> {
+  async start(options?: { readonly initialConfig?: ProviderConfigSnapshot }): Promise<void> {
     this.#assertNotDisposed();
     if (!this.#started) {
       this.#started = true;
+      // 复用外层启动刚刚校验完毕的初始配置快照，避免进程冷启时对同一 ConfigSource 连续重复读盘与加锁。
+      this.#initialConfigForStart = options?.initialConfig ?? null;
       this.#sourceDisposers.push(
         this.#configSource.onDidChange((reason) => this.#refreshFromSource("config", reason)),
         this.#accountSource.onDidChange((reason) => this.#refreshFromSource("account", reason)),
@@ -193,9 +196,11 @@ export class ProviderRegistryService {
 
       let config: ProviderConfigSnapshot;
       let account: AccountProviderConfigSnapshot;
+      const preloadedConfig = generation === 1 ? this.#initialConfigForStart : null;
+      this.#initialConfigForStart = null;
       try {
         [config, account] = await Promise.all([
-          this.#configSource.read(),
+          preloadedConfig ? Promise.resolve(preloadedConfig) : this.#configSource.read(),
           this.#accountSource.read(),
         ]);
       } catch (error) {

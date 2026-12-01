@@ -118,7 +118,8 @@ export class ProviderAccounts implements IProviderAccountService {
       retire: (driver) => void this.#driverCleanup.retireInBackground(driver, "idle-timeout"),
     });
     this.#refreshOwner = new ProviderAccountRefreshOwner(options.lockPath);
-    this.#storage = new ProviderAccountStorage(options.credentials, options.lockPath);
+    const { credentials, lockPath, watchFile } = options;
+    this.#storage = new ProviderAccountStorage(credentials, lockPath, watchFile);
     // Channel 按字符串反射实例方法，私密备份端口必须留在 WeakMap，不能成为公开账号方法。
     registerProviderAccountBackupPort(this, {
       exportBackupAccounts: async () => exportProviderBackupAccounts(await this.#storage.read()),
@@ -364,6 +365,7 @@ export class ProviderAccounts implements IProviderAccountService {
     return this.#publish();
   }
   readonly readAccounts = () => this.#storage.readPublic();
+  readonly readAccountsSnapshot = () => this.#storage.readPublicSnapshot();
   async #replaceBackupAccounts(input: StoredAccount[]): Promise<void> {
     const changedIds = await replaceProviderBackupAccounts(input, (update) => this.#mutate(update));
     for (const id of changedIds) this.#retireCommittedAccountDriver(id);

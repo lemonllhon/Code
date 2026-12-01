@@ -146,7 +146,9 @@ export async function startProcessProviderRegistryRuntime(
       personalRepository: runtime.personalRepository,
     });
     try {
-      const configuredDefaultModelSelection = await modelSelectionConfigRepository.read();
+      // 复用刚完成的 runtime.start() 同一份 Personal Config 快照中的默认模型选择，
+      // 避免启动路径再次进入 withProviderMutationBarrier 文件锁。
+      const configuredDefaultModelSelection = snapshot.config.personalDefaultModelSelection;
       return Object.freeze({
         accountSource: standaloneAccount ?? accountSource,
         async syncAccountProviderConfig(next: AccountProviderConfigSnapshot): Promise<boolean> {

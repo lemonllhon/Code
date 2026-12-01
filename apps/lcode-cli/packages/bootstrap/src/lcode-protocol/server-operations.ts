@@ -9,6 +9,10 @@ import {
   withSessionResumeFlight,
   type ActivatedSessionForResume,
 } from "./session-resume-flight.js";
+import {
+  derivePersistedSessionMode,
+  loadPersistedMessagesForResume,
+} from "./session-resume-messages.js";
 /* eslint-disable max-lines -- LCode Protocol 的 session/workspace 方法共享同一个 server context 与 snapshot helpers，迁移期先集中维护。 */
 import { resolveEffectiveBashShellSelection } from "@lcode/adapters/exec";
 import {
@@ -1611,8 +1615,8 @@ async function materializeSessionForResume(
     }),
   });
   const workspace = restoredExecution.workspace;
-  let persistedMessages = await readPersistedSessionMessages(context, params.sessionId);
-  const mode = derivePersistedSessionMode(persistedMessages);
+  let loadedMessages = await loadPersistedMessagesForResume(context.deps.sessionStore, session);
+  const mode = derivePersistedSessionMode(loadedMessages.messages);
   // 冷恢复通过 Host user-execution 偏好读取当前 Shell；持久化快照仅作 fallback，
   // 不从 resume 请求参数注入第二份选择事实。
   const record = await materializeSessionRecord(
@@ -1646,15 +1650,27 @@ async function materializeSessionForResume(
   try {
     context.assertServing?.();
     const resumeResult = await runSessionModelConfigMutation(record.app, async () => {
-      const result = options.reusePersistedMessages
-        ? await record.app.resume({ persistedMessages })
-        : await record.app.resume();
+      const resumeInput =
+        options.reusePersistedMessages || context.deps.sessionStore
+          ? { persistedMessages: loadedMessages.messages }
+          : undefined;
+      const result = resumeInput ? await record.app.resume(resumeInput) : await record.app.resume();
       // 仅用于首次投影种子，包含有效模型+空档位；它不是第二份可执行 Runtime 选择。
       record.restoredModelSelection = result.modelSelection;
       return result;
     });
-    if (options.reusePersistedMessages && resumeResult.persistedMessagesReloadRequired) {
-      persistedMessages = await readPersistedSessionMessages(context, params.sessionId);
+    if (
+      options.reusePersistedMessages &&
+      loadedMessages.isFullTranscript &&
+      resumeResult.persistedMessagesReloadRequired
+    ) {
+      loadedMessages = {
+        messages:
+          (await context.deps.sessionStore?.messages({
+            sessionID: params.sessionId as SessionId,
+          })) ?? [],
+        isFullTranscript: true,
+      };
     }
     context.assertServing?.();
     const current = context.sessions.get(params.sessionId);
@@ -1669,7 +1685,11 @@ async function materializeSessionForResume(
       durationMs: Math.max(0, Date.now() - resumeStartedAt),
       event: "lcode_protocol.session.resume_completed",
       module: "bootstrap.lcode_protocol",
-      persistedMessageCount: persistedMessages.length,
+      narrowResumeWindow: !loadedMessages.isFullTranscript,
+      ...(loadedMessages.narrowLoadedCount !== undefined
+        ? { narrowLoadedMessageCount: loadedMessages.narrowLoadedCount }
+        : {}),
+      persistedMessageCount: loadedMessages.messages.length,
       sessionId: params.sessionId,
       traceId: record.traceContext.traceId,
     });
@@ -1678,7 +1698,11 @@ async function materializeSessionForResume(
       record,
       ...(options.reusePersistedMessages
         ? {
-            persistedMessages,
+            // 窄窗口仅包含活跃尾段完整 part，不向 V4 水合层回传不完整的 persistedMessages；
+            // Read-First 延迟激活直接原位复用已水合投影，其余路径交由 V4 尾窗冷读按需物化。
+            ...(loadedMessages.isFullTranscript
+              ? { persistedMessages: loadedMessages.messages }
+              : {}),
             persistedMessagesReloadRequired: resumeResult.persistedMessagesReloadRequired,
           }
         : {}),
@@ -3660,37 +3684,6 @@ async function createRecord(
     }
     throw cause;
   }
-}
-
-async function readPersistedSessionMessages(
-  context: LCodeProtocolAgentServerContext,
-  sessionId: string,
-): Promise<MessageWithParts[]> {
-  return await (context.deps.sessionStore?.messages({
-    sessionID: sessionId as SessionId,
-  }) ?? []);
-}
-
-function derivePersistedSessionMode(
-  messages: readonly MessageWithParts[],
-): LCodeSessionCreateParams["mode"] | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const info = messages[index]?.info;
-    if (info?.role === "assistant" && isLCodeSessionMode(info.mode)) return info.mode;
-  }
-  return undefined;
-}
-
-function isLCodeSessionMode(
-  value: unknown,
-): value is NonNullable<LCodeSessionCreateParams["mode"]> {
-  return (
-    value === "plan" ||
-    value === "build" ||
-    value === "edit" ||
-    value === "yolo" ||
-    value === "auto"
-  );
 }
 
 function toRuntimeModelSelection(

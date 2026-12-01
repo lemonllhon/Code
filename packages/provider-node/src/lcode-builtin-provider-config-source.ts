@@ -19,6 +19,7 @@ import {
   LCodeBuiltinUnavailableError,
   type ReleaseCandidate,
 } from "./lcode-builtin-availability.js";
+import { ProviderConfigSnapshotCache } from "./providerConfigSnapshotCache.js";
 
 export interface LCodeBuiltinRecoveryEvent {
   readonly sourceState: ProviderBuiltinAvailability["bundled"];
@@ -44,9 +45,11 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
   readonly #watchEnabled: boolean;
   readonly #listeners = new Set<(reason: string) => void>();
   readonly #onRecovery?: (event: LCodeBuiltinRecoveryEvent) => void;
+  readonly #snapshotCache: ProviderConfigSnapshotCache;
   #bundledBaseline: LCodeBuiltinRelease | null;
   #lastRecovery: string | null = null;
   #watcher: FSWatcher | null = null;
+  #dirEnsured = false;
   #observedSignature: string | null = null;
   #watchRefresh = Promise.resolve();
   #disposed = false;
@@ -62,6 +65,11 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
     this.#watchEnabled = options.watch !== false;
     this.#onRecovery = options.onRecovery;
     this.#bundledBaseline = options.bundledBaseline ?? null;
+    this.#snapshotCache = new ProviderConfigSnapshotCache(
+      this.#activeFilePath === this.#bundledFilePath
+        ? [this.#activeFilePath]
+        : [this.#bundledFilePath, this.#activeFilePath],
+    );
   }
 
   get activeFilePath(): string {
@@ -75,23 +83,34 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
 
   async read(): Promise<ProviderConfigLayerSnapshot> {
     this.#assertNotDisposed();
-    let release: LCodeBuiltinRelease;
     try {
       await this.#ensureWatcher();
-      release = await withFileLock(this.#activeFilePath, () => this.#readAndMaterializeLocked());
+      // 复用已校验的 stat 签名快照缓存，避免冷启动及首轮 provider/updateAccountConfig
+      // 反复获取 OS 文件锁并对未变更的 lcode-builtin.json 重做全量 JSON/Zod 解析。
+      const snapshot = await this.#snapshotCache.read(async () => {
+        const release = await withFileLock(this.#activeFilePath, () =>
+          this.#readAndMaterializeLocked(),
+        );
+        this.#assertNotDisposed();
+        this.#observedSignature ??= signatureOf(release);
+        return snapshotFromRelease(release, this.#sourceKey);
+      });
+      this.#assertNotDisposed();
+      return snapshot;
     } catch {
       this.#assertNotDisposed();
+      this.#snapshotCache.clear();
       // 修复：普通用户的 watch/缓存写入失败不代表 Active 失效；
       // 原子文件可直接校验读取，不能在回退时丢掉仍然有效的 Active。
       const [bundled, active] = await Promise.all([
         this.#readBundledCandidate(),
         readReleaseCandidate(this.#activeFilePath),
       ]);
-      release = selectReleaseCandidate(bundled, active);
+      const release = selectReleaseCandidate(bundled, active);
+      this.#assertNotDisposed();
+      this.#observedSignature ??= signatureOf(release);
+      return snapshotFromRelease(release, this.#sourceKey);
     }
-    this.#assertNotDisposed();
-    this.#observedSignature ??= signatureOf(release);
-    return snapshotFromRelease(release, this.#sourceKey);
   }
 
   async applyRemoteRelease(release: LCodeBuiltinRelease): Promise<ApplyLCodeBuiltinReleaseResult> {
@@ -109,6 +128,7 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
         throw new Error(`LCode Built-in 相同 revision ${release.revision} 对应不同内容`);
       }
       await this.#writeActiveLocked(release);
+      this.#snapshotCache.clear();
       this.#observedSignature = signatureOf(release);
       return "updated" as const;
     });
@@ -125,6 +145,7 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#snapshotCache.clear();
     this.#watcher?.close();
     this.#watcher = null;
     this.#listeners.clear();
@@ -205,7 +226,10 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
   }
 
   async #ensureWatcher(): Promise<void> {
-    await mkdir(dirname(this.#activeFilePath), { recursive: true });
+    if (!this.#dirEnsured) {
+      await mkdir(dirname(this.#activeFilePath), { recursive: true });
+      this.#dirEnsured = true;
+    }
     if (!this.#watchEnabled || this.#watcher || this.#disposed) return;
     const target = basename(this.#activeFilePath);
     const watcher = watch(dirname(this.#activeFilePath), (eventType, fileName) => {
@@ -214,6 +238,7 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
         fileName?.toString() === basename(dirname(this.#activeFilePath))
       ) {
         if (this.#watcher === watcher) this.#watcher = null;
+        this.#dirEnsured = false;
         watcher.close();
         this.#scheduleWatchRefresh();
       }
@@ -222,6 +247,7 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
     this.#watcher = watcher;
     watcher.on("error", () => {
       if (this.#watcher === watcher) this.#watcher = null;
+      this.#dirEnsured = false;
       watcher.close();
       this.#emit("watch-error");
     });
@@ -230,6 +256,7 @@ export class NodeLCodeBuiltinProviderConfigSource implements ProviderSource<Prov
   #scheduleWatchRefresh(): void {
     this.#watchRefresh = this.#watchRefresh.then(async () => {
       if (this.#disposed) return;
+      this.#snapshotCache.clear();
       try {
         await this.#ensureWatcher();
         const release = await withFileLock(this.#activeFilePath, () =>

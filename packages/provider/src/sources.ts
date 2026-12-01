@@ -8,6 +8,7 @@ import {
 import type { AccountProviderStates } from "./account-provider-state.js";
 import type { ProxyProfile } from "@lcode/shared/network-proxy";
 import type { AccountModelCatalog } from "@lcode/shared/model-catalog";
+import type { ModelSelection } from "@lcode/shared/model-selection";
 
 export interface ProviderSource<TSnapshot> {
   read(): Promise<TSnapshot>;
@@ -25,6 +26,8 @@ export interface ProviderConfigSnapshot {
   readonly lcodeBuiltinModelRules: ModelConfigRules;
   readonly personalModels: ModelConfigRules;
   readonly personalProviderOrder?: readonly string[];
+  /** Personal 配置里已持久化的默认模型选择，供进程启动复用，避免二次读盘。 */
+  readonly personalDefaultModelSelection?: ModelSelection;
   /** 不参与业务 revision 的每供应商保存代次。 */
   readonly personalSaveGenerations?: Readonly<Record<string, string>>;
 }

@@ -400,6 +400,37 @@ test("EOF drains independent probes including a trailing NDJSON line before clos
   }
 });
 
+test("workspace/readPresentation runs independently without blocking provider/updateAccountConfig", async () => {
+  const presentation = deferred();
+  const order: string[] = [];
+  const h = harness(async (message) => {
+    if (!("id" in message) || !("method" in message)) return;
+    order.push(String(message.id));
+    if (message.method === lcodeProtocolMethods.workspaceReadPresentation) {
+      await presentation.promise;
+    }
+    return { id: message.id, result: {} };
+  });
+  try {
+    h.send(
+      { id: "pres-1", method: lcodeProtocolMethods.workspaceReadPresentation, params: {} },
+      config("acct-sync-1"),
+    );
+    await tick();
+    assert.deepEqual(order, ["pres-1", "acct-sync-1"]);
+    assert.deepEqual(
+      h.responses.map((response) => ("id" in response ? response.id : undefined)),
+      ["acct-sync-1"],
+    );
+    presentation.resolve();
+    await tick();
+    assert.equal(h.responses.length, 2);
+  } finally {
+    presentation.resolve();
+    await h.close();
+  }
+});
+
 test("EOF deadline and abort do not wait forever for an independent probe or emit late responses", async () => {
   for (const closeKind of ["eof", "abort"] as const) {
     const pending = deferred();

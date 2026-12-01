@@ -130,6 +130,7 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
       this.#lcodeBuiltinSource.read(),
       this.#personalRepository.read(),
     ]);
+    const { defaultModelSelection: dms, saveGenerations: sg } = personal;
     return Object.freeze({
       revision: JSON.stringify([lcodeBuiltin.revision, personal.revision]),
       lcodeBuiltinRevision: lcodeBuiltin.revision,
@@ -141,9 +142,8 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
       personalModels: personal.models,
       personalProviderOrder: personal.providerOrder ?? [],
       proxyProfiles: personal.proxyProfiles ?? [],
-      ...(personal.saveGenerations === undefined
-        ? {}
-        : { personalSaveGenerations: personal.saveGenerations }),
+      ...(dms && { personalDefaultModelSelection: dms }),
+      ...(sg && { personalSaveGenerations: sg }),
     });
   }
 

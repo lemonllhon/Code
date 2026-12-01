@@ -40,17 +40,19 @@ export class NodeProviderRegistryRuntime {
 
   async start(): Promise<void> {
     this.#assertNotDisposed();
-    await this.#configRuntime.start();
+    // 启动链路单次读取配置快照并透传给 fail-closed Account Overlay 与 Registry 首轮构建，
+    // 消除冷启动期间对 ConfigSource 连续 3 次重复读盘与加锁。
+    const initialConfig = await this.#configRuntime.startAndReadInitialConfig();
     if (this.#accountSource instanceof MutableAccountProviderConfigSource) {
       const account = await this.#accountSource.read();
       if (account.basedOnLCodeBuiltinRevision === "uninitialized") {
         this.#accountSource.replace(
-          createFailClosedAccountProviderConfigSnapshot(await this.configService.read()),
+          createFailClosedAccountProviderConfigSnapshot(initialConfig),
           "initial-fail-closed",
         );
       }
     }
-    return this.registryService.start();
+    return this.registryService.start({ initialConfig });
   }
 
   get personalRepository(): NodeProviderConfigRuntime["personalRepository"] {

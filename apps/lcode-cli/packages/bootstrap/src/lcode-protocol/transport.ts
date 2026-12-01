@@ -210,9 +210,12 @@ export class LCodeProtocolNdjsonConnection {
       (message.method === PROJECT_NATIVE_METHOD ||
         message.method === lcodeProtocolMethods.providerTestModelConnectivity ||
         message.method === lcodeProtocolMethods.runtimeCapabilities ||
+        message.method === lcodeProtocolMethods.workspaceReadPresentation ||
         message.method === lcodeProtocolMethods.workspaceGenerateText ||
         message.method === lcodeProtocolMethods.workspaceCancelGenerateText)
     ) {
+      // workspace/readPresentation 为纯只读斜杠命令/技能目录扫描，并行调度避免队头阻塞
+      // 新工作区冷启时的 provider/updateAccountConfig 与 v4/conversation/subscribe。
       this.dispatchIndependentRequest(message);
       return;
     }

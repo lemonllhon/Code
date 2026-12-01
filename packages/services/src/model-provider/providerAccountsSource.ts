@@ -24,11 +24,17 @@ export function createProviderAccountsSource(
   base: ProviderSource<AccountProviderConfigSnapshot> & {
     refresh?(reason: string): Promise<AccountProviderConfigSnapshot>;
   },
-  accounts: Pick<ProviderAccounts, "readAccounts" | "channelName" | "onDidChange">,
+  accounts: Pick<ProviderAccounts, "readAccounts" | "channelName" | "onDidChange"> &
+    Partial<Pick<ProviderAccounts, "readAccountsSnapshot">>,
 ) {
-  async function project(
+  let cachedProjection:
+    | { readonly key: string; readonly snapshot: AccountProviderConfigSnapshot }
+    | undefined;
+
+  function projectFromAccounts(
     snapshot: AccountProviderConfigSnapshot,
-  ): Promise<AccountProviderConfigSnapshot> {
+    accountList: Awaited<ReturnType<typeof accounts.readAccounts>>,
+  ): AccountProviderConfigSnapshot {
     const normalized = normalizeProviderAuthConfig({
       providers: snapshot.providers,
       models: snapshot.modelRules ?? ModelConfigRules.empty(),
@@ -58,7 +64,7 @@ export function createProviderAccountsSource(
         billing: Map<string, (ModelBilling | undefined)[]>;
       }
     >();
-    for (const account of await accounts.readAccounts()) {
+    for (const account of accountList) {
       const channelId = normalizeProviderAuthChannelId(account.channelId);
       const id = oauthProviderId(channelId);
       let pool = pools.get(id);
@@ -139,12 +145,45 @@ export function createProviderAccountsSource(
       revision: `${snapshot.revision}:oauth:${JSON.stringify([providers.toJSON(), rules.map((rule) => rule.config.toJSON()), modelCatalog])}`,
     };
   }
+
   return {
-    read: async () => project(await base.read()),
-    refresh: async (reason: string) => project(await (base.refresh?.(reason) ?? base.read())),
+    read: async () => {
+      const [baseSnapshot, accountsSnap] = await Promise.all([
+        base.read(),
+        accounts.readAccountsSnapshot
+          ? accounts.readAccountsSnapshot()
+          : accounts.readAccounts().then((list) => ({ accounts: list, cacheKey: undefined })),
+      ]);
+      const cacheKey = accountsSnap.cacheKey
+        ? `${baseSnapshot.revision}\0${accountsSnap.cacheKey}`
+        : undefined;
+      if (cacheKey && cachedProjection?.key === cacheKey) {
+        return cachedProjection.snapshot;
+      }
+      const projected = projectFromAccounts(
+        baseSnapshot,
+        accountsSnap.accounts as Awaited<ReturnType<typeof accounts.readAccounts>>,
+      );
+      cachedProjection = cacheKey ? { key: cacheKey, snapshot: projected } : undefined;
+      return projected;
+    },
+    refresh: async (reason: string) => {
+      cachedProjection = undefined;
+      const [baseSnapshot, accountList] = await Promise.all([
+        base.refresh?.(reason) ?? base.read(),
+        accounts.readAccounts(),
+      ]);
+      return projectFromAccounts(baseSnapshot, accountList);
+    },
     onDidChange(listener: (reason: string) => void) {
-      const offBase = base.onDidChange(listener);
-      const offAccounts = accounts.onDidChange(() => listener("oauth-accounts"));
+      const offBase = base.onDidChange((reason) => {
+        cachedProjection = undefined;
+        listener(reason);
+      });
+      const offAccounts = accounts.onDidChange(() => {
+        cachedProjection = undefined;
+        listener("oauth-accounts");
+      });
       return () => {
         offBase();
         offAccounts.dispose();
