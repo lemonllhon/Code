@@ -1425,16 +1425,48 @@ function TimelineDepthFixture() {
     release: null as (() => void) | null,
   }));
   const [session, setSession] = useState("first");
+  const [mixedMode, setMixedMode] = useState(false);
   const [mounted, setMounted] = useState(true);
   const [revision, setRevision] = useState(0);
   const [findState, setFindState] = useState({ matchCount: 0, activeIndex: -1 });
-  const rows = allRows.slice(-visibleCount).map((row) => ({
-    ...row,
-    ...(revision ? { createdAtSeq: revision } : {}),
-    ...(revision && row.kind === "assistantText"
-      ? { text: `${row.text}\n\nMeasurement growth ${"Long history paragraph. ".repeat(240)}` }
-      : {}),
-  }));
+  // 合成高/短混排多轮（34 轮：尾部多为紧凑短轮，上方穿插长正文轮），用于回归切回贴底时的未测量边界震荡。
+  const mixedRows = useMemo(() => {
+    const built: ConversationRow[] = [];
+    for (let turn = 0; turn < 34; turn += 1) {
+      const rowId = turn * 2 + 1;
+      const base = { turnId: `mixed-turn-${turn}`, createdAt: turn, createdAtSeq: turn };
+      const tall =
+        turn === 0 ||
+        turn === 5 ||
+        turn === 16 ||
+        turn === 17 ||
+        turn === 18 ||
+        turn === 20 ||
+        turn === 28;
+      built.push(
+        { ...base, rowId, kind: "userInput", origin: "realUser", text: `Mixed question ${turn}` },
+        {
+          ...base,
+          rowId: rowId + 1,
+          kind: "assistantText",
+          text: tall
+            ? `Tall mixed reply ${turn}\n\n${"Paragraph block with mixed markdown height. ".repeat(65)}`
+            : `Short reply ${turn}`,
+          state: "complete",
+        },
+      );
+    }
+    return built;
+  }, []);
+  const rows = mixedMode
+    ? mixedRows
+    : allRows.slice(-visibleCount).map((row) => ({
+        ...row,
+        ...(revision ? { createdAtSeq: revision } : {}),
+        ...(revision && row.kind === "assistantText"
+          ? { text: `${row.text}\n\nMeasurement growth ${"Long history paragraph. ".repeat(240)}` }
+          : {}),
+      }));
   const rowContext = useMemo(
     () => ({
       workspacePath,
@@ -1478,6 +1510,14 @@ function TimelineDepthFixture() {
       loadOlder: () => setVisibleCount((count) => Math.min(allRows.length, count + 60)),
       loadAll: () => setVisibleCount(allRows.length),
       switchSession: () => setSession((current) => (current === "first" ? "second" : "first")),
+      enterMixedOscillationSession: () => {
+        setMixedMode(true);
+        setSession("mixed-oscillation");
+      },
+      leaveMixedOscillationSession: () => {
+        setMixedMode(false);
+        setSession("first");
+      },
       retry: () => {
         setMounted(false);
         requestAnimationFrame(() => setMounted(true));
@@ -1491,11 +1531,11 @@ function TimelineDepthFixture() {
       {mounted ? (
         <ConversationTimeline
           rows={rows}
-          totalCount={allRows.length}
+          totalCount={mixedMode ? mixedRows.length : allRows.length}
           sessionKey={session}
           scrollMemoryKey={`timeline-depth:${session}`}
           rowContext={rowContext}
-          canLoadOlder={visibleCount < allRows.length}
+          canLoadOlder={mixedMode ? false : visibleCount < allRows.length}
           loadingOlder={loadingOlder}
           onLoadOlder={handleLoadOlder}
           conversationFindQuery={findQuery}

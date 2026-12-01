@@ -43,7 +43,11 @@ import {
 import { prepareTurnInput } from "./turn-input-preparation.js";
 import { createRegularTurnLoopState } from "./turn-loop-initialize.js";
 import { completeRegularTurn } from "./turn-complete.js";
-import { completeHookBlockedTurn, failRegularTurn } from "./turn-outcomes.js";
+import {
+  cleanupBrowserTurnControl,
+  completeHookBlockedTurn,
+  failRegularTurn,
+} from "./turn-outcomes.js";
 import { acquireCheckoutExecutionLease } from "./checkout-execution-lease.js";
 export { executeTurn } from "./runtime-command-submit.js";
 
@@ -106,139 +110,144 @@ export async function executeTurnCommand(
 
   const execute = () =>
     runWithContextAsync(turnTraceContext, async () => {
-      const executionStartedAt = performance.timeOrigin + performance.now();
-      beginLocalTurnPreparation(turnTraceContext, "execution")();
-      throwIfTurnAborted(turnAbortSignal);
-      checkoutLease = await acquireCheckoutExecutionLease(
-        this,
-        String(turnId),
-        turnAbortSignal,
-        options?.intent?.projectContext ??
-          this.inheritedProjectContext ??
-          (options?.inputVisibility === "model-only" ? this.projectContextForTools : undefined),
-      );
-      throwIfTurnAborted(turnAbortSignal);
-      const admittedModel = await prepareTurnExecutionModel.call(
-        this,
-        {
-          admittedModelSelection,
-          events,
-          options,
-          rewindCommand,
+      // 根因：acquireCheckoutExecutionLease（如源目录切分支拒绝）及上下文/Hook/持久化准备步骤
+      // 此前位于内层 try 之外，抛错直接逃逸为 turn.lifecycle.unhandled_rejection 且不发 TurnError。
+      // 修复依据：将准备期与主循环纳入同一失败边界，统一经 failRegularTurn 发射终态事件。
+      try {
+        const executionStartedAt = performance.timeOrigin + performance.now();
+        beginLocalTurnPreparation(turnTraceContext, "execution")();
+        throwIfTurnAborted(turnAbortSignal);
+        let phaseStartedAt = startTurnPhase("checkout_execution_lease");
+        checkoutLease = await acquireCheckoutExecutionLease(
+          this,
+          String(turnId),
           turnAbortSignal,
-          turnStartedAtMs,
-          turnTraceContext,
-        },
-        turnPhases,
-        () => {
-          turnFailureHandled = true;
-        },
-      );
-      let phaseStartedAt: number;
+          options?.intent?.projectContext ??
+            this.inheritedProjectContext ??
+            (options?.inputVisibility === "model-only" ? this.projectContextForTools : undefined),
+        );
+        completeTurnPhase("checkout_execution_lease", phaseStartedAt);
+        throwIfTurnAborted(turnAbortSignal);
+        const admittedModel = await prepareTurnExecutionModel.call(
+          this,
+          {
+            admittedModelSelection,
+            events,
+            options,
+            rewindCommand,
+            turnAbortSignal,
+            turnStartedAtMs,
+            turnTraceContext,
+          },
+          turnPhases,
+          () => {
+            turnFailureHandled = true;
+          },
+        );
 
-      if (compactInstructions !== null) {
-        const compactModel = await applySubmissionExecutionState(
+        if (compactInstructions !== null) {
+          const compactModel = await applySubmissionExecutionState(
+            this,
+            options?.intent,
+            turnTraceContext,
+            options?.modelExecution,
+            admittedModel,
+          );
+          turnFailureHandled = true;
+          return await this.executeManualCompact(
+            input,
+            compactInstructions,
+            turnId,
+            turnTraceContext,
+            turnAbortSignal,
+            options?.inputId,
+            compactModel,
+          );
+        }
+        if (rewindCommand !== null) {
+          turnFailureHandled = true;
+          return await this.executeRewindCommand(
+            input,
+            rewindCommand,
+            turnId,
+            turnTraceContext,
+            turnAbortSignal,
+            options?.inputId,
+          );
+        }
+        activeTurn = this.beginActiveTurn(
+          turnId,
+          turnTraceContext,
+          "regular",
+          true,
+          options?.inputId === undefined ? {} : { inputId: options.inputId },
+        );
+        this.logger?.info("Turn started", {
+          ...traceContextToLogContext(turnTraceContext),
+          event: "turn.started",
+          inputLength: input.length,
+          module: "core.runtime",
+          status: "started",
+        });
+
+        turnMachine = new TurnMachineImpl(turnMachine.start());
+        phaseStartedAt = startTurnPhase("session_persistence");
+        await this.ensureSessionPersisted(displayInput, turnTraceContext);
+        // execution-scoped 临时 Provider 拥有本轮自己的模型，普通 Submission 才应用原子选择。
+        const submissionModel = await applySubmissionExecutionState(
           this,
           options?.intent,
           turnTraceContext,
           options?.modelExecution,
           admittedModel,
         );
-        return this.executeManualCompact(
-          input,
-          compactInstructions,
-          turnId,
-          turnTraceContext,
-          turnAbortSignal,
-          options?.inputId,
-          compactModel,
-        );
-      }
-      if (rewindCommand !== null) {
-        return this.executeRewindCommand(
-          input,
-          rewindCommand,
-          turnId,
-          turnTraceContext,
-          turnAbortSignal,
-          options?.inputId,
-        );
-      }
-      activeTurn = this.beginActiveTurn(
-        turnId,
-        turnTraceContext,
-        "regular",
-        true,
-        options?.inputId === undefined ? {} : { inputId: options.inputId },
-      );
-      this.logger?.info("Turn started", {
-        ...traceContextToLogContext(turnTraceContext),
-        event: "turn.started",
-        inputLength: input.length,
-        module: "core.runtime",
-        status: "started",
-      });
-
-      turnMachine = new TurnMachineImpl(turnMachine.start());
-      phaseStartedAt = startTurnPhase("session_persistence");
-      await this.ensureSessionPersisted(displayInput, turnTraceContext);
-      // execution-scoped 临时 Provider（例如闲时任务）拥有本轮自己的模型，不改写
-      // Session Selection；普通 Submission 才在真正开跑时应用其原子选择。
-      const submissionModel = await applySubmissionExecutionState(
-        this,
-        options?.intent,
-        turnTraceContext,
-        options?.modelExecution,
-        admittedModel,
-      );
-      startedTarget = await this.readSessionTargetForContext(turnTraceContext);
-      completeTurnPhase("target_read", phaseStartedAt);
-      if (startedTarget?.status !== "active") {
-        startedTarget = null;
-      }
-      userMessageId =
-        options?.skipInputRecord === true
-          ? (options.recordedInputMessageId ?? createMessageId())
-          : createMessageId();
-      await persistTurnStartedEvent.call(
-        this,
-        {
-          attachments,
-          displayInput,
-          events,
-          executionStartedAt,
-          options,
-          queryId,
-          turnTraceContext,
-          userMessageId,
-        },
-        turnPhases,
-      );
-      phaseStartedAt = startTurnPhase("target_accounting");
-      startedTarget = await this.startTargetTurnAccounting({
-        inputID: targetRunInputID,
-        startedAtMs: turnStartedAtMs,
-        startedTarget,
-        traceContext: turnTraceContext,
-      });
-      completeTurnPhase("target_accounting", phaseStartedAt);
-      if (startedTarget && this.sessionStore?.heartbeatTargetRun) {
-        targetRunHeartbeat = setInterval(() => {
-          void this.trackResidencyBlockingWork(
-            this.heartbeatTargetTurnAccounting({
-              inputID: targetRunInputID,
-              seenAtMs: Date.now(),
-              startedTarget,
-              traceContext: turnTraceContext,
-            }),
-          );
-        }, TARGET_RUN_HEARTBEAT_MS);
-        if (typeof targetRunHeartbeat === "object" && "unref" in targetRunHeartbeat) {
-          targetRunHeartbeat.unref();
+        startedTarget = await this.readSessionTargetForContext(turnTraceContext);
+        completeTurnPhase("target_read", phaseStartedAt);
+        if (startedTarget?.status !== "active") {
+          startedTarget = null;
         }
-      }
+        userMessageId =
+          options?.skipInputRecord === true
+            ? (options.recordedInputMessageId ?? createMessageId())
+            : createMessageId();
+        await persistTurnStartedEvent.call(
+          this,
+          {
+            attachments,
+            displayInput,
+            events,
+            executionStartedAt,
+            options,
+            queryId,
+            turnTraceContext,
+            userMessageId,
+          },
+          turnPhases,
+        );
+        phaseStartedAt = startTurnPhase("target_accounting");
+        startedTarget = await this.startTargetTurnAccounting({
+          inputID: targetRunInputID,
+          startedAtMs: turnStartedAtMs,
+          startedTarget,
+          traceContext: turnTraceContext,
+        });
+        completeTurnPhase("target_accounting", phaseStartedAt);
+        if (startedTarget && this.sessionStore?.heartbeatTargetRun) {
+          targetRunHeartbeat = setInterval(() => {
+            void this.trackResidencyBlockingWork(
+              this.heartbeatTargetTurnAccounting({
+                inputID: targetRunInputID,
+                seenAtMs: Date.now(),
+                startedTarget,
+                traceContext: turnTraceContext,
+              }),
+            );
+          }, TARGET_RUN_HEARTBEAT_MS);
+          if (typeof targetRunHeartbeat === "object" && "unref" in targetRunHeartbeat) {
+            targetRunHeartbeat.unref();
+          }
+        }
 
-      try {
         phaseStartedAt = startTurnPhase("user_prompt_hooks");
         const userPromptHookResult: HookRunResult = options?.skipUserPromptSubmitHooks
           ? { additionalContexts: [] }
@@ -321,7 +330,7 @@ export async function executeTurnCommand(
           turnTraceContext,
         });
       } catch (error) {
-        turnFailureHandled = true;
+        if (turnFailureHandled) throw error;
         return await failRegularTurn.call(
           this,
           error,
@@ -335,9 +344,13 @@ export async function executeTurnCommand(
             turnAbortSignal,
             turnId,
             turnMachine,
+            turnPhase: activeTurn ? turnMachine.state.phase : turnPhases.phase,
             turnStartedAtMs,
             turnTraceContext,
             userMessageId,
+            onOutcomeRecorded: () => {
+              turnFailureHandled = true;
+            },
           },
           (target) => {
             startedTarget = target;
@@ -378,27 +391,7 @@ export async function executeTurnCommand(
     clearBrowserTurnState(this.sessionId, turnId);
     this.finishActiveTurn(activeTurn);
     turnAbortScope.dispose();
-    try {
-      const cleanup = await this.browserControlPort?.turnEnded?.({
-        sessionId: this.sessionId,
-        turnId: String(turnId),
-        traceContext: turnTraceContext,
-      });
-      if (cleanup?.phase === "cleanup_pending")
-        this.logger?.warn("Browser turn cleanup awaiting confirmation", {
-          event: "browser.turn_cleanup.pending",
-          reason: cleanup.reason,
-          turnId: String(turnId),
-          traceId: turnTraceContext.traceId,
-        });
-    } catch (error) {
-      // 生命周期清理失败不能覆盖已经完成/失败的主 turn；backend 会在 session close 再兜底释放。
-      this.logger?.warn("Browser turn cleanup failed", {
-        error: error instanceof Error ? error.message : String(error),
-        event: "browser.turn_cleanup.failed",
-        turnId: String(turnId),
-      });
-    }
+    await cleanupBrowserTurnControl(this, turnId, turnTraceContext);
     await checkoutLease?.release();
   });
 }

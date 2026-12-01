@@ -8,7 +8,15 @@ import {
   SessionEventType,
   TurnMachineImpl,
 } from "../deps.js";
-import type { ModelStreamEvent, SessionEvent, TraceContext } from "../deps.js";
+import type {
+  LogContext,
+  Logger,
+  ModelStreamEvent,
+  SessionEvent,
+  TraceContext,
+  TurnCompletePayload,
+  TurnErrorPayload,
+} from "../deps.js";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
 import { executeTurnCommand } from "./turn.js";
 import { completeHookBlockedTurn } from "./turn-outcomes.js";
@@ -135,4 +143,172 @@ test("turn completion keeps admission trace when inline guide advances the model
   });
   assert.deepEqual(observed, [admissionTrace, admissionTrace]);
   assert.equal(state.turnTraceContext, guidedTrace);
+});
+
+function createCapturingLogger() {
+  const logs: Array<{ level: string; message: string; context?: LogContext }> = [];
+  const push = (level: string) => (message: string, context?: LogContext) => {
+    logs.push({ level, message, context });
+  };
+  const logger: Logger = {
+    child: () => logger,
+    debug: push("debug"),
+    info: push("info"),
+    warn: push("warn"),
+    error: (message, _error, context) => push("error")(message, context),
+  };
+  return { logger, logs };
+}
+
+test("checkout lease rejection emits a single TurnError without unhandled_rejection and pauses queued autoDrain", async () => {
+  const { logger, logs } = createCapturingLogger();
+  const { runtime, storedEvents } = createMockRuntime({}, undefined, undefined, {
+    logger,
+    checkoutExecutionPort: {
+      acquire: async () => {
+        throw new Error(
+          "Git checkout changed from main to feat/rebrand. This session uses main.",
+        );
+      },
+    },
+  });
+  runtime.queueAutoDrain = true;
+  runtime.queueExternalDrainActive = true;
+  runtime.rebuildProjection = async () =>
+    ({ pendingSteerInputs: [{ inputId: "queued-1" }] }) as never;
+
+  await assert.rejects(
+    executeTurnCommand.call(runtime, "follow up", undefined, {
+      inputId: "input-checkout-mismatch",
+    }),
+  );
+
+  const turnErrors = storedEvents.filter((event) => event.type === SessionEventType.TurnError);
+  assert.equal(turnErrors.length, 1);
+  const payload = turnErrors[0]!.payload as TurnErrorPayload;
+  assert.equal(payload.inputId, "input-checkout-mismatch");
+  assert.equal(payload.turnPhase, "checkout_execution_lease");
+  assert.match(payload.error.message, /Git checkout changed from main to feat\/rebrand/);
+  assert.equal(
+    logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),
+    false,
+  );
+  assert.equal(runtime.queueAutoDrain, false);
+  assert.equal(runtime.queueExternalDrainActive, false);
+  assert.equal(runtime.activeTurn, undefined);
+  assert.equal(runtime.activeTurnStartReservation, undefined);
+});
+
+test("abort during checkout lease acquisition emits cancelled TurnComplete instead of TurnError or unhandled_rejection", async () => {
+  const { logger, logs } = createCapturingLogger();
+  const controller = new AbortController();
+  const { runtime, storedEvents } = createMockRuntime({}, undefined, undefined, {
+    logger,
+    checkoutExecutionPort: {
+      acquire: async ({ signal }) => {
+        controller.abort(new Error("user stopped"));
+        signal.throwIfAborted();
+        return { release: async () => undefined };
+      },
+    },
+  });
+
+  await assert.rejects(
+    executeTurnCommand.call(runtime, "cancelled before lease", undefined, {
+      abortSignal: controller.signal,
+      inputId: "input-checkout-abort",
+    }),
+    (error: unknown) => (error as { type?: string }).type === CoreErrorType.TurnCancelled,
+  );
+
+  assert.equal(
+    storedEvents.filter((event) => event.type === SessionEventType.TurnError).length,
+    0,
+  );
+  const completes = storedEvents.filter((event) => event.type === SessionEventType.TurnComplete);
+  assert.equal(completes.length, 1);
+  const payload = completes[0]!.payload as TurnCompletePayload;
+  assert.equal(payload.resultType, "cancelled");
+  assert.equal(payload.inputId, "input-checkout-abort");
+  assert.equal(
+    logs.some(
+      (entry) =>
+        entry.level === "error" || entry.context?.event === "turn.lifecycle.unhandled_rejection",
+    ),
+    false,
+  );
+  assert.equal(runtime.activeTurn, undefined);
+  assert.equal(runtime.activeTurnStartReservation, undefined);
+});
+
+test("context initialization failure emits TurnError once; model creation failure does not emit duplicate TurnError", async () => {
+  const { logger, logs } = createCapturingLogger();
+  const { runtime, storedEvents } = createMockRuntime({}, undefined, undefined, { logger });
+  runtime.ensureContextInitialized = async () => {
+    throw new Error("Context store unavailable");
+  };
+
+  await assert.rejects(
+    executeTurnCommand.call(runtime, "context failure", undefined, {
+      inputId: "input-context-fail",
+    }),
+  );
+
+  const contextErrors = storedEvents.filter((event) => event.type === SessionEventType.TurnError);
+  assert.equal(contextErrors.length, 1);
+  assert.equal((contextErrors[0]!.payload as TurnErrorPayload).turnPhase, "context_initialization");
+  assert.match(
+    (contextErrors[0]!.payload as TurnErrorPayload).error.message,
+    /Context store unavailable/,
+  );
+  assert.equal(
+    logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),
+    false,
+  );
+
+  const modelRun = createCapturingLogger();
+  const modelFixture = createMockRuntime({}, undefined, undefined, {
+    logger: modelRun.logger,
+    modelFactory: () => {
+      throw new Error("Model unavailable");
+    },
+  });
+  await assert.rejects(
+    executeTurnCommand.call(modelFixture.runtime, "model failure", undefined, {
+      inputId: "input-model-fail",
+    }),
+  );
+  const modelErrors = modelFixture.storedEvents.filter(
+    (event) => event.type === SessionEventType.TurnError,
+  );
+  assert.equal(modelErrors.length, 1, "model_creation 失败不得被外层重复发出第二条 TurnError");
+  assert.equal((modelErrors[0]!.payload as TurnErrorPayload).turnPhase, "model_creation");
+  assert.equal(
+    modelRun.logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),
+    false,
+  );
+});
+
+test("outcome persistence failure still logs turn.lifecycle.unhandled_rejection", async () => {
+  const { logger, logs } = createCapturingLogger();
+  const { runtime } = createMockRuntime({}, undefined, undefined, {
+    logger,
+    checkoutExecutionPort: {
+      acquire: async () => {
+        throw new Error("Git checkout changed");
+      },
+    },
+  });
+  runtime.appendEvent = async () => {
+    throw new Error("SQLite disk full");
+  };
+
+  await assert.rejects(
+    executeTurnCommand.call(runtime, "disk full", undefined, { inputId: "input-disk-full" }),
+    /SQLite disk full/,
+  );
+  assert.equal(
+    logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),
+    true,
+  );
 });

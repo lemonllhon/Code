@@ -178,6 +178,47 @@ test(
               new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
           );
         }
+        // 回归：延迟 ResizeObserver 期间切入高/短混排 34 轮会话（含 1000px 视口高度），
+        // 宏任务定时器与 rAF 必须保持畅通，不能发生微任务饥饿或贴底区间死循环。
+        await page.setViewportSize({ width, height: 1000 });
+        await page.evaluate(() => {
+          window.__holdDepthMeasurements = true;
+          globalThis.__timelineDepthFixture.enterMixedOscillationSession();
+        });
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector('[data-v4-timeline-scroll="true"]')
+              ?.getAttribute("data-render-unit-count") === "34",
+        );
+        const heartbeat = await page.evaluate(async () => {
+          const startedAt = performance.now();
+          let timers = 0;
+          for (let index = 0; index < 4; index += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            timers += 1;
+          }
+          await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          return { timers, elapsedMs: performance.now() - startedAt };
+        });
+        assert.equal(heartbeat.timers, 4, "延迟测高期间宏任务事件循环不得被微任务饿死");
+        assert.ok(heartbeat.elapsedMs < 2_000, `事件循环响应超时: ${JSON.stringify(heartbeat)}`);
+        await assertNoTurnOverlap(page);
+        await page.evaluate(() => window.__releaseDepthMeasurements());
+        await nextPaint(page);
+        const mixedScrollState = await timeline.evaluate((element) => ({
+          scrollTop: element.scrollTop,
+          maxScrollTop: Math.max(0, element.scrollHeight - element.clientHeight),
+        }));
+        assert.ok(
+          mixedScrollState.maxScrollTop - mixedScrollState.scrollTop <= 48,
+          `释放测高后应稳定贴底: ${JSON.stringify(mixedScrollState)}`,
+        );
+        await assertNoTurnOverlap(page);
+        await page.evaluate(() => globalThis.__timelineDepthFixture.leaveMixedOscillationSession());
+        await page.setViewportSize({ width, height: 800 });
+        await nextPaint(page);
+
         await page.evaluate(() => globalThis.__timelineDepthFixture.resetHistory());
         await page.waitForFunction(
           () => globalThis.__timelineDepthFixture.state().visibleCount === 60,

@@ -123,3 +123,45 @@ sequenceDiagram
 - 浏览器 E2E：`node --test packages/web/test/conversation-timeline-depth.test.mjs packages/web/test/conversation-reading-preview.test.mjs` **10/10 通过**（覆盖 1280px 桌面与 390px 手机宽度，验证 `buildConversationTurnRenderUnits` 调用次数、首屏 60 行、上滑分页锚定、分享目录与切会话不回归）。
 - 静态与架构门禁：`pnpm typecheck` 通过；`pnpm --filter @lcode/ui lint`（1,872 文件）0 warning / 0 error；变更文件 `oxfmt --check` 与 `git diff --check` 通过；`pnpm architecture:check --changed` 通过（baseline 0 / new 0）。
 - 说明：根 `pnpm lint` 在预存未跟踪目录 `packages/desktop/.iced-host/` 上存在 25 条既有编译产物报错（非本任务引入，按规则保留未动）；CLI 侧冷恢复全量读库（P2）与提交文件范围服务端聚合（P3）不在本轮前端优化范围内。
+
+## 虚拟滚动微任务饥饿与贴底区间震荡治理（2026-12-02）
+
+### 根因与产品规则
+
+- **禁止微任务补发合成 `scroll` 导致事件循环饥饿**：`ConversationTimeline`（`notifyScrollObserversAfterCommit`）与 `ConversationTurnNavigator` 的提交后滚动观察者补发此前使用 `queueMicrotask` 派发合成 `scroll` 事件，配合 `@tanstack/react-virtual` 默认 `useFlushSync: true` 在微任务内同步 `flushSync(rerender)`，会在文档流虚拟列表存在未测量轮次（估算高度 `72px`）时形成 `scrollToBottom → queueMicrotask(dispatchEvent("scroll")) → flushSync → mountedRowsKey 变更 → useLayoutEffect → scrollToBottom` 的无限微任务闭环，持续占满单核 CPU、阻塞 Chromium 宏任务/IPC 心跳、`isScrollingResetDelay` 定时器与 `ResizeObserver` 测高，且在反复挂载/卸载轮次期间造成渲染进程工作集内存线性上涨。
+- **帧级合并补发与非同步刷新**：
+  - `ConversationTimeline` 与 `ConversationTurnNavigator` 的提交后滚动观察者补发统一改为单实例合并的 `requestAnimationFrame`，在组件卸载或下一次调度时取消前一次未执行帧，并仅当虚拟器当前记录的 `scrollOffset` 与容器真实 `scrollTop` 存在有效偏差（`>= 1px`）时才补发只读 `scroll` 事件，彻底杜绝微任务队列饥饿。
+  - `ConversationTimeline` 与 `ConversationTurnNavigator` 的 `useVirtualizer` 显式配置 `useFlushSync: false`，避免在合成或原生 `scroll` 事件中同步重入 `reactDom.flushSync`。
+- **文档流虚拟窗口贴底区间震荡收敛（纯状态机）**：
+  - 在 `packages/ui/src/v4/timelineScrollAnchor.ts` 中维护可单测的贴底区间收敛判定：对于同一未变化的内容/测量纪元（`sessionKey`、`rows` 引用、`rowCount`、`totalSize`、`headerSlotHeight`、`pendingGuideKey` 均未变化），每个 `mountedRowsKey` 最多允许触发一次因挂载窗口变化引起的程序化贴底跟随。
+  - 一旦检测到 `mountedRowsKey` 回访同一纪元内已经处理过的区间（如 `A → B → A`），立即停止继续触发 `scrollToBottom`，将渲染权交还浏览器帧与 `ResizeObserver`；待 `ResizeObserver` 写入真实测高并推进 `totalSize`（开启新纪元）后，再执行一次最终贴底收敛。
+  - 真实内容/测高变化、会话切换、显式「回到底部」或用户滚动意图均重置该纪元记录，不影响流式追加贴底、长回答首次换入贴底或顶部前插锚定。
+- **所有者与交付边界不变**：`ConversationProjectionStore` 仍为行窗口与游标唯一所有者；`ConversationTimeline` 仅拥有本地滚动与测高状态；Desktop `desktop-continuous` 与手机 `web-remote-replayable` 消费同一投影语义，不新增协议字段或跨层状态。
+
+### 所有者与事件顺序
+
+```mermaid
+sequenceDiagram
+    participant P as ConversationProjectionStore
+    participant T as ConversationTimeline (滚动/测高 owner)
+    participant A as timelineScrollAnchor (纯收敛状态机)
+    participant F as Browser Frame / rAF / ResizeObserver
+    participant V as @tanstack/react-virtual (useFlushSync=false)
+
+    P-->>T: 会话切换 / 尾窗快照 / 图片撑高
+    T->>A: 判定当前纪元 mountedRowsKey 是否重复
+    A-->>T: 首次见到该区间 → 允许贴底
+    T->>T: scrollToBottom() 写入 scrollTop
+    T->>F: 调度单个合并 rAF（不进 microtask 队列）
+    Note over F: 微任务排空；IPC 心跳 / 定时器 / ResizeObserver 正常执行
+    F->>V: ResizeObserver 回报真实高度，更新 itemSizeCache & totalSize
+    F->>V: 若 scrollOffset 仍落后 scrollTop(>=1px) 则补发一次 scroll
+    V-->>T: 非 flushSync 重渲染（若区间震荡回访，A 立即阻断重复贴底）
+    Note over T,V: totalSize 更新开启新纪元 → 最终单次贴底收敛
+```
+
+### 验收场景
+
+1. **纯状态机与真实 `@tanstack/virtual-core` 震荡回归**：在 `timelineScrollAnchor.test.ts` 中覆盖同纪元区间震荡（`A → B → A`）阻断、新纪元（`totalSize` / `rows` 变化）重置，并用真实 `@tanstack/virtual-core` 重现“多短尾轮次 + 上方高轮次 + `estimateSize=72` + `overscan=8`”场景，断言宏任务与帧调度在有限步内收敛、不发生微任务饥饿。
+2. **浏览器 E2E 回归（1280px 桌面 + 390px 手机）**：在 `conversation-timeline-depth.test.mjs` 中新增“混合高度未测量多轮（含异步增高节点与延迟 `ResizeObserver`）切回贴底”场景，断言无 `pageerror`、宏任务定时器与 `requestAnimationFrame` 持续响应、挂载区间快速收敛且无相邻轮次重叠；既有 60 行首屏、顶部前插锚定、会话切换、错误边界重试与全文查找场景全部保持通过。
+3. **验证门禁**：执行相关单测、浏览器 E2E、`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 与修改文件格式检查。

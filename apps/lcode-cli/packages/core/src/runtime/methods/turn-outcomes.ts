@@ -27,9 +27,11 @@ export async function failRegularTurn(
     turnAbortSignal: AbortSignal;
     turnId: TurnId;
     turnMachine: TurnMachineImpl;
+    turnPhase?: string;
     turnStartedAtMs: number;
     turnTraceContext: TraceContext;
     userMessageId: MessageId | undefined;
+    onOutcomeRecorded?: () => void;
   },
   updateStartedTarget: (target: SessionGoal | null) => void,
 ): Promise<never> {
@@ -77,17 +79,19 @@ export async function failRegularTurn(
   // 普通 TurnError 只结束当前 turn，不撤销已经 accepted 的 future input。
   // V4 TurnError 投影将队列切成 error-paused，runtime 同步关闭行内 drain，
   // 保留排队输入，等待用户显式继续。
-  if (activeTurn && coreError.type !== CoreErrorType.TurnCancelled) {
+  // 根因：checkout 校验等准备期失败发生在 beginActiveTurn 之前，过去跳过队列暂停，与投影分叉。
+  if (coreError.type !== CoreErrorType.TurnCancelled) {
     const pendingInputs = (await this.rebuildProjection()).pendingSteerInputs;
     if (pendingInputs.length > 0) {
       this.queueAutoDrain = false;
       this.queueExternalDrainActive = false;
     }
   } else if (
-    activeTurn &&
     coreError.type === CoreErrorType.TurnCancelled &&
     !preserveQueueAutoDrainOnCancel &&
-    activeTurn.pendingInputs.length > 0
+    (activeTurn
+      ? activeTurn.pendingInputs.length > 0
+      : (await this.rebuildProjection()).pendingSteerInputs.length > 0)
   ) {
     // runtime 授权位与投影同步：投影在 TurnComplete(cancelled)+queue>0 时把
     // queue.autoDrain 置 false（held），runtime 的 drain 门也必须同步翻转，
@@ -105,8 +109,8 @@ export async function failRegularTurn(
   await appendTurnOutcomeEvent(this, {
     coreError,
     events,
-    durationMs: Date.now() - turnMachine.state.startedAt.getTime(),
-    turnPhase: turnMachine.state.phase,
+    durationMs: Date.now() - (activeTurn ? turnMachine.state.startedAt.getTime() : turnStartedAtMs),
+    turnPhase: context.turnPhase ?? turnMachine.state.phase,
     inputId: options?.inputId,
     traceContext: turnTraceContext,
     fallbackMessage: "Turn execution failed",
@@ -117,6 +121,7 @@ export async function failRegularTurn(
     workflowResultConsumed,
     historyRoundCount: loopState?.historyRoundCount,
   });
+  context.onOutcomeRecorded?.();
   await recordTurnUsageFact(this, {
     completedAt: Date.now(),
     error: coreError,
@@ -133,6 +138,34 @@ export async function failRegularTurn(
     status: coreError.type === CoreErrorType.TurnCancelled ? "cancelled" : "error",
   });
   throw coreError;
+}
+
+export async function cleanupBrowserTurnControl(
+  runtime: AgentRuntimeInternal,
+  turnId: TurnId,
+  turnTraceContext: TraceContext,
+): Promise<void> {
+  try {
+    const cleanup = await runtime.browserControlPort?.turnEnded?.({
+      sessionId: runtime.sessionId,
+      turnId: String(turnId),
+      traceContext: turnTraceContext,
+    });
+    if (cleanup?.phase === "cleanup_pending")
+      runtime.logger?.warn("Browser turn cleanup awaiting confirmation", {
+        event: "browser.turn_cleanup.pending",
+        reason: cleanup.reason,
+        turnId: String(turnId),
+        traceId: turnTraceContext.traceId,
+      });
+  } catch (error) {
+    // 生命周期清理失败不能覆盖已经完成/失败的主 turn；backend 会在 session close 再兜底释放。
+    runtime.logger?.warn("Browser turn cleanup failed", {
+      error: error instanceof Error ? error.message : String(error),
+      event: "browser.turn_cleanup.failed",
+      turnId: String(turnId),
+    });
+  }
 }
 
 export async function completeHookBlockedTurn(

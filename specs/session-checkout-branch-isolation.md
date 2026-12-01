@@ -40,3 +40,38 @@ sequenceDiagram
 - 1280px 和 390px 下，只有选中的已检出分支 B 行显示开关。开启复用实际 B checkout，关闭保留 B 基线，可反复切换。外部 B 路径仍有改动时，接入保留原文件。同路径不同 identity 和接入失败均不能选中其它目录。
 - 草稿仍可复用同项目的已有工作树、切回使用源目录或明确选择工作树基线。远端和同路径不同 identity 的请求保持既有隔离及冻结规则。
 - 真实 Git 中同分支提交后可以续聊，在源目录被外部命令切换后，已有分支事实的会话不能在错误检出上执行。冷恢复继续使用同一持久事实。
+
+## 前置检出校验与 Turn 准备期失败收口（2026-12-02）
+
+### 根因与产品规则
+
+- **保留检出隔离，修复失败收口**：源目录检出分支或 detached HEAD 发生外部切换时，`checkSourceCheckout` 继续严格拒绝执行并立即释放已获取的 writer permit，绝不放宽校验或自动切回共享路径。
+- **准备期失败统一发射终态事件**：此前 `executeTurnCommand` 仅在进入主循环 `try/catch` 后才调用 `failRegularTurn`，导致 `acquireCheckoutExecutionLease`（含 `checkSourceCheckout`）、准备期取消、上下文初始化、`SessionStart` hook、持久化或目标记账等前置步骤抛错时直接逃逸到 `turn.lifecycle.unhandled_rejection`，既不写入 `TurnError` / `TurnComplete(cancelled)`，也不收敛已接纳的 `inputId`，导致桌面与手机端看不到结构化错误并被迫走恢复重同步。
+- **单一终态出口与防重发**：
+  - `executeTurnCommand` 将整个准备期与主循环纳入同一生命周期失败边界，并显式记录 `checkout_execution_lease` 阶段。
+  - 准备期抛错或取消时，统一经 `failRegularTurn` 发射带 `inputId`、当前 `turnPhase` 与去包装后可读根因消息（例如 `Git checkout changed from ...`）的 `TurnError`（取消则发 `TurnComplete(resultType: "cancelled")` 且日志级别为 `info`），并同步暂停队列自动 drain（若存在排队输入）及释放 `checkoutLease` / start reservation。
+  - `createTurnModel` 失败与手动 `/compact`、`/rewind` 子命令仍各自拥有其既定终态出口，外层不得重复发射 `TurnError`；仅当终态事件本身持久化失败时，才保留 `turn.lifecycle.unhandled_rejection` 告警。
+- **双链路一致**：Desktop `desktop-continuous` 实时流与手机 `web-remote-replayable` 恢复链路消费同一 `eventStore` 持久化的 `TurnError` / `TurnComplete(cancelled)` 事件，不新增命令、协议字段或客户端兜底状态。
+
+```mermaid
+sequenceDiagram
+  participant U as Desktop / Mobile UI
+  participant C as CLI CommandInbox / AgentRuntime
+  participant P as CheckoutExecutionPort / checkSourceCheckout
+  participant E as EventStore & V4 Projection
+
+  U->>C: sendText(inputId) (admitted)
+  C->>C: startTurnPhase("checkout_execution_lease")
+  C->>P: acquire({ sessionId, turnId, signal })
+  P->>P: 校验源目录 HEAD 引用不匹配 → 释放 writer permit 并抛错
+  P-->>C: Error("Git checkout changed from ...")
+  C->>C: failRegularTurn (pause queued autoDrain, unwrap cause)
+  C->>E: appendTurnOutcomeEvent(TurnError, inputId, turnPhase="checkout_execution_lease")
+  E-->>U: continuous 实时推送 / replayable 快照均收到结构化 lastError
+  Note over C: 不产生 turn.lifecycle.unhandled_rejection，不残留活跃 reservation
+```
+
+### 验收补充
+
+- 单元测试覆盖：`executeTurnCommand` 在 `acquireCheckoutExecutionLease` 拒绝（含源目录切分支场景）、准备期被取消（`AbortSignal`）、`SessionStart` / 上下文初始化失败时，均持久化且仅持久化 1 条 `TurnError`（取消为 `TurnComplete(cancelled)`），携带 `inputId`、准确 `turnPhase` 与原始可读原因，无 `turn.lifecycle.unhandled_rejection` 日志，且 `activeTurn` / `activeTurnStartReservation` / `checkoutLease` 均完全释放；`createTurnModel` 失败与 `/compact` / `/rewind` 失败不重复发出 `TurnError`；若 `appendEvent` 本身失败仍保留 `turn.lifecycle.unhandled_rejection` 诊断日志。
+- 保留既有 `source-checkout-branch.test.ts` 与 `checkout-execution-lease.test.ts` 全部通过。

@@ -1,6 +1,5 @@
 /* oxlint-disable max-lines -- ConversationTimeline 集中承载虚拟滚动、滚动锚定、loadOlder 与 find 高亮协调；拆散会让同一滚动状态跨文件传递。 */
 import {
-  Component,
   memo,
   useCallback,
   useEffect,
@@ -15,12 +14,7 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDownIcon } from "lucide-react";
-import {
-  extractMarkdownArtifactImageRefs,
-  TID_V4_TIMELINE,
-  TID_V4_TIMELINE_BOTTOM,
-} from "@lcode/shared";
+import { extractMarkdownArtifactImageRefs, TID_V4_TIMELINE } from "@lcode/shared";
 import type {
   ApiRetryState,
   AttachmentRef,
@@ -31,10 +25,9 @@ import type {
   SessionPhase,
 } from "@lcode/shared/lcode-protocol-v4";
 import { cn } from "@/components/lib/utils.js";
-import { runUserAction } from "@/lib/userActionTelemetry.js";
-import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
+import { ConversationBackToBottomButton } from "@/v4/ConversationBackToBottomButton.js";
 import { ConversationTurnGroup } from "@/v4/ConversationTurnGroup.js";
 import { ConversationPendingGuideList } from "@/v4/ConversationPendingGuideList.js";
 import type { AssistantFeedbackHandler } from "@/v4/ConversationRowView.js";
@@ -95,6 +88,16 @@ import {
   type TimelineUserScrollIntent,
 } from "@/v4/timelineScrollAnchor.js";
 import {
+  ConversationScrollMemoryScopeCapture,
+  type ConversationScrollMemoryScopeSnapshot,
+} from "@/v4/ConversationScrollMemoryScopeCapture.js";
+import {
+  createStickToBottomConvergenceState,
+  resetStickToBottomConvergence,
+  shouldAllowMountedRowsStickToBottom,
+  shouldDispatchScrollObserverSync,
+} from "@/v4/timelineScrollConvergence.js";
+import {
   isEditableScrollTarget,
   isScrollIntentConsumedByNestedTarget,
 } from "@/v4/timelineScrollNestedTarget.js";
@@ -113,107 +116,6 @@ const COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX = 96;
 const USER_SCROLL_INTENT_TTL_MS = 1200;
 const LAYOUT_SCROLL_GUARD_MS = 250;
 const CONTENT_WIDTH_RESIZE_SETTLE_MS = 120;
-
-function scheduleMicrotask(callback: () => void): void {
-  // 部分 WebView/最小 DOM 运行时没有 window.queueMicrotask；调度能力应从
-  // globalThis 注入，并保留 Promise 微任务降级，避免滚动恢复在 commit 阶段直接中断。
-  if (typeof globalThis.queueMicrotask === "function") {
-    globalThis.queueMicrotask(callback);
-    return;
-  }
-  void Promise.resolve().then(callback);
-}
-
-// v4 时间线重写滚动控件时把可访问名称误做成了可见文字，偏离旧版
-// 的圆形下箭头样式；这里集中渲染图标按钮，避免两个定位分支再次产生视觉差异。
-function ConversationBackToBottomButton({
-  className,
-  label,
-  onClick,
-}: {
-  className: string;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      aria-label={label}
-      title={label}
-      type="button"
-      size="icon"
-      variant="outline"
-      className={cn("rounded-full bg-card hover:bg-card-selected", className)}
-      data-testid={TID_V4_TIMELINE_BOTTOM}
-      onClick={() =>
-        runUserAction({
-          input: { featureId: "conversation.navigation", action: "jump_bottom", trigger: "button" },
-          operation: onClick,
-          completed: { resultSource: "local_commit" },
-          failureStage: "timeline_scroll",
-        })
-      }
-    >
-      <ArrowDownIcon className="size-4" />
-    </Button>
-  );
-}
-
-interface ConversationScrollMemoryScopeSnapshot {
-  key: string;
-  state: ChatSessionScrollMemoryState;
-}
-
-interface ConversationScrollMemoryScopeCaptureProps {
-  scopeKey: string | null;
-  sessionKey: string;
-  firstRowId: number | null;
-  capture: (previousKey: string | null) => ConversationScrollMemoryScopeSnapshot | null;
-  commit: (snapshot: ConversationScrollMemoryScopeSnapshot | null) => void;
-  capturePrepend: () => PrependVirtualAnchor | null;
-  commitPrepend: (anchor: PrependVirtualAnchor | null) => void;
-}
-
-type ScrollBeforeMutation =
-  | { kind: "scope"; memory: ConversationScrollMemoryScopeSnapshot | null }
-  | { kind: "prepend"; anchor: PrependVirtualAnchor | null };
-
-/** React 的 before-mutation snapshot：scope cleanup 时普通 layout effect 已看到新 DOM。 */
-class ConversationScrollMemoryScopeCapture extends Component<
-  ConversationScrollMemoryScopeCaptureProps,
-  unknown,
-  ScrollBeforeMutation | null
-> {
-  getSnapshotBeforeUpdate(
-    previous: ConversationScrollMemoryScopeCaptureProps,
-  ): ScrollBeforeMutation | null {
-    if (previous.scopeKey !== this.props.scopeKey) {
-      return { kind: "scope", memory: this.props.capture(previous.scopeKey) };
-    }
-    const nextFirstRowId = this.props.firstRowId;
-    if (
-      previous.sessionKey === this.props.sessionKey &&
-      previous.firstRowId !== null &&
-      nextFirstRowId !== null &&
-      nextFirstRowId < previous.firstRowId
-    ) {
-      return { kind: "prepend", anchor: this.props.capturePrepend() };
-    }
-    return null;
-  }
-
-  componentDidUpdate(
-    _previousProps: ConversationScrollMemoryScopeCaptureProps,
-    _previousState: unknown,
-    snapshot: ScrollBeforeMutation | null,
-  ): void {
-    if (snapshot?.kind === "scope") this.props.commit(snapshot.memory);
-    if (snapshot?.kind === "prepend") this.props.commitPrepend(snapshot.anchor);
-  }
-
-  render(): null {
-    return null;
-  }
-}
 
 /** tanstack 默认测量的竖向复刻：优先 ResizeObserver entry（不触发同步布局）。 */
 function measureRowHeight(element: Element, entry: ResizeObserverEntry | undefined): number {
@@ -454,10 +356,40 @@ function ConversationTimelineImpl({
   // loadOlder 相关值经 ref 读取，保持 handleScroll 稳定引用。
   const loadOlderRef = useRef({ canLoadOlder, loadingOlder, onLoadOlder });
   loadOlderRef.current = { canLoadOlder, loadingOlder, onLoadOlder };
+  // 根因：单次大滚轮或 wheel/scroll 同帧连续事件会在 React 提交父组件 loadingOlder=true 前
+  // 再次进入预取分支，导致单飞契约被同帧并发击穿；同步锁住本次调用直至 Promise 结束或切会话。
+  const loadOlderInFlightRef = useRef(false);
+  const loadOlderFlightTokenRef = useRef(0);
+  const triggerLoadOlder = useCallback(() => {
+    const {
+      canLoadOlder: canLoad,
+      loadingOlder: loading,
+      onLoadOlder: load,
+    } = loadOlderRef.current;
+    if (!canLoad || loading || loadOlderInFlightRef.current || !load) return;
+    loadOlderInFlightRef.current = true;
+    const token = loadOlderFlightTokenRef.current + 1;
+    loadOlderFlightTokenRef.current = token;
+    try {
+      const pending = load();
+      void Promise.resolve(pending).finally(() => {
+        if (loadOlderFlightTokenRef.current === token) {
+          loadOlderInFlightRef.current = false;
+        }
+      });
+    } catch (error) {
+      if (loadOlderFlightTokenRef.current === token) {
+        loadOlderInFlightRef.current = false;
+      }
+      throw error;
+    }
+  }, []);
   const backgroundScrollLockedRef = useRef(backgroundScrollLocked);
   backgroundScrollLockedRef.current = backgroundScrollLocked;
   const followingRef = useRef(initialFollowing());
   const programmaticScrollFrameRef = useRef<number | null>(null);
+  const scrollObserverSyncFrameRef = useRef<number | null>(null);
+  const stickToBottomConvergenceRef = useRef(createStickToBottomConvergenceState());
   const userScrollIntentRef = useRef<{
     intent: TimelineUserScrollIntent;
     observedAt: number;
@@ -598,6 +530,9 @@ function ConversationTimelineImpl({
     overscan: ROW_OVERSCAN,
     getItemKey,
     measureElement,
+    // 原因：默认 useFlushSync=true 会在 scroll 回调内同步重入 React 提交并跳过未测量项的同步测高；
+    // 结合文档流虚拟列表与贴底 effect 时易触发高频重入。改由正常渲染调度承接虚拟窗口更新。
+    useFlushSync: false,
     // headerSlot（分享导入的只读块）与虚拟列表同处一个滚动容器，
     // 且高度可观。不告知这段偏移，虚拟窗口会按 scrollTop 直接索引 item，
     // 渲染窗口整体偏移一个 header 高度，用户滚到的区域会是空白。
@@ -698,7 +633,7 @@ function ConversationTimelineImpl({
           contentHeight: element.scrollHeight,
         },
         canLoadOlder: loadOlder.canLoadOlder,
-        loadingOlder: loadOlder.loadingOlder,
+        loadingOlder: loadOlder.loadingOlder || loadOlderInFlightRef.current,
         triggerPx,
       });
       if (action.nextFollowing === false) {
@@ -711,10 +646,10 @@ function ConversationTimelineImpl({
           scrollTop: element.scrollTop,
           triggerPx,
         });
-        loadOlder.onLoadOlder?.();
+        triggerLoadOlder();
       }
     },
-    [commitFollowing],
+    [commitFollowing, triggerLoadOlder],
   );
 
   const handleWheelCapture = useCallback(
@@ -901,12 +836,26 @@ function ConversationTimelineImpl({
     [buildCurrentScrollMemoryState, scrollMemoryKey],
   );
 
-  const notifyScrollObserversAfterCommit = useCallback((element: HTMLDivElement) => {
-    scheduleMicrotask(() => {
-      if (scrollRef.current !== element) return;
-      element.dispatchEvent(new Event("scroll"));
-    });
-  }, []);
+  // 原因：过去用 queueMicrotask 派发合成 scroll 会阻止微任务队列排空，
+  // 导致 Chromium IPC 心跳、virtualizer isScrollingResetDelay 定时器与 ResizeObserver 全部饿死；
+  // 修复依据：改用单实例合并的 requestAnimationFrame，并仅当 virtualizer 记录的 scrollOffset
+  // 确实落后于真实 scrollTop 时才补发只读通知，既防止空白视口又保证宏任务与测高始终优先收敛。
+  const notifyScrollObserversAfterCommit = useCallback(
+    (element: HTMLDivElement) => {
+      if (scrollObserverSyncFrameRef.current !== null) {
+        window.cancelAnimationFrame(scrollObserverSyncFrameRef.current);
+      }
+      scrollObserverSyncFrameRef.current = window.requestAnimationFrame(() => {
+        scrollObserverSyncFrameRef.current = null;
+        if (scrollRef.current !== element) return;
+        if (!shouldDispatchScrollObserverSync(virtualizer.scrollOffset, element.scrollTop)) {
+          return;
+        }
+        element.dispatchEvent(new Event("scroll"));
+      });
+    },
+    [virtualizer],
+  );
 
   const captureScrollMemoryBeforeScopeMutation = useCallback(
     (previousKey: string | null): ConversationScrollMemoryScopeSnapshot | null => {
@@ -1137,6 +1086,7 @@ function ConversationTimelineImpl({
     });
     commitFollowing(following);
     if (scrollSource === "user") {
+      resetStickToBottomConvergence(stickToBottomConvergenceRef.current);
       pendingDetachedScrollRestoreRef.current = null;
       userAdjustedScrollSinceRestoreRef.current = true;
       saveCurrentScrollMemory();
@@ -1152,7 +1102,7 @@ function ConversationTimelineImpl({
       shouldTriggerLoadOlder({
         scrollTop: element.scrollTop,
         canLoadOlder: loadOlder.canLoadOlder,
-        loadingOlder: loadOlder.loadingOlder,
+        loadingOlder: loadOlder.loadingOlder || loadOlderInFlightRef.current,
         triggerPx,
       })
     ) {
@@ -1160,13 +1110,14 @@ function ConversationTimelineImpl({
         scrollTop: element.scrollTop,
         triggerPx,
       });
-      loadOlder.onLoadOlder?.();
+      triggerLoadOlder();
     }
   }, [
     commitFollowing,
     getActiveUserScrollIntent,
     saveCurrentScrollMemory,
     syncTurnNavigatorViewport,
+    triggerLoadOlder,
   ]);
 
   // 终态会把同一轮从实时尾部搬到虚拟历史。将阅读选择留在时间线，组件重挂也能继续看原处。
@@ -1182,6 +1133,7 @@ function ConversationTimelineImpl({
   } | null>(null);
   const handleBackToBottom = useCallback(() => {
     setPinned(null);
+    resetStickToBottomConvergence(stickToBottomConvergenceRef.current);
     pendingDetachedScrollRestoreRef.current = null;
     clearUserScrollIntent();
     commitFollowing(true);
@@ -1382,6 +1334,9 @@ function ConversationTimelineImpl({
   // 恢复；首个 layout 立即写入防闪动，下一帧再校正异步测高，但必须把滚动权让给用户。
   useLayoutEffect(() => {
     clearUserScrollIntent();
+    loadOlderFlightTokenRef.current += 1;
+    loadOlderInFlightRef.current = false;
+    resetStickToBottomConvergence(stickToBottomConvergenceRef.current);
     heightCacheRef.current?.clear();
     // prepend 锚定基线一并重置：rowId 跨会话可重复，禁止拿旧会话首行比较。
     prependAnchorRef.current = { firstRowId: null, totalSize: 0 };
@@ -1581,7 +1536,19 @@ function ConversationTimelineImpl({
     }
     if (
       anchorActionAfterContentChange(followingRef.current, isContentWidthChanging()) ===
-      "stickToBottom"
+        "stickToBottom" &&
+      shouldAllowMountedRowsStickToBottom(
+        stickToBottomConvergenceRef.current,
+        {
+          sessionKey,
+          rows,
+          rowCount,
+          totalSize,
+          headerSlotHeight,
+          pendingGuideKey,
+        },
+        mountedRowsKey,
+      )
     ) {
       scrollToBottom();
     }
@@ -1596,6 +1563,7 @@ function ConversationTimelineImpl({
     rowCount,
     rows,
     scrollToBottom,
+    sessionKey,
     totalSize,
   ]);
 
@@ -1622,6 +1590,10 @@ function ConversationTimelineImpl({
       if (programmaticScrollFrameRef.current !== null) {
         window.cancelAnimationFrame(programmaticScrollFrameRef.current);
         programmaticScrollFrameRef.current = null;
+      }
+      if (scrollObserverSyncFrameRef.current !== null) {
+        window.cancelAnimationFrame(scrollObserverSyncFrameRef.current);
+        scrollObserverSyncFrameRef.current = null;
       }
     };
   }, []);

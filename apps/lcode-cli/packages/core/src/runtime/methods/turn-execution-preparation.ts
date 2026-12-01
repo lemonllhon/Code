@@ -146,7 +146,6 @@ export async function prepareTurnExecutionModel(
     }
     // 同步滞后/模型失效可在内层 Turn try 之前创建失败。只写日志会让已接纳输入
     // 没有终态、桌面与手机都看不到错误；复用 outcome，不等待同步、不改原选择。
-    onModelCreationFailure();
     const coreError = createTurnFailureError(error, turnAbortSignal, "Model creation failed");
     await appendTurnOutcomeEvent(this, {
       coreError,
@@ -159,6 +158,8 @@ export async function prepareTurnExecutionModel(
       logEvent: "turn.failed",
       logLabel: "Turn",
     });
+    // 仅在终态事件成功持久化后标记已处理，避免落库失败时吞掉 unhandled_rejection 告警。
+    onModelCreationFailure();
     throw coreError;
   }
   if (this.executionFailoverScope?.backgroundWorkId && admittedModel) {

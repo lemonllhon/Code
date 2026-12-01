@@ -16,6 +16,7 @@ import {
   resolveConversationTurnNavigatorVisualFocusItemIndex,
   type ConversationTurnNavigatorVirtualItem,
 } from "@/v4/conversationTurnNavigatorHelpers.js";
+import { shouldDispatchScrollObserverSync } from "@/v4/timelineScrollConvergence.js";
 import type { ConversationTurnRenderUnit } from "@/v4/conversationTurnRenderUnits.js";
 
 interface ConversationTurnNavigatorProps {
@@ -113,6 +114,8 @@ function ConversationTurnNavigatorImpl({
     getItemKey: getRailItemKey,
     getScrollElement: getRailScrollElement,
     overscan: 6,
+    // 原因：默认 useFlushSync=true 会在 scroll 回调内同步重入 React 提交；禁用后与主时间线一致按正常渲染调度。
+    useFlushSync: false,
   });
   const virtualRows = railVirtualizer.getVirtualItems();
 
@@ -121,13 +124,21 @@ function ConversationTurnNavigatorImpl({
     railVirtualizer.scrollToIndex(activeItemIndex, { align: "auto" });
     const element = railScrollRef.current;
     if (!element) return;
-    window.queueMicrotask(() => {
+    // 原因：使用 queueMicrotask 派发合成 scroll 无法在卸载/重跑时取消，且可能阻塞宏任务队列；
+    // 修复依据：改用可取消的 requestAnimationFrame，并仅在 virtualizer offset 落后于真实 scrollTop 时补发。
+    const frameId = window.requestAnimationFrame(() => {
       if (railScrollRef.current !== element) return;
+      if (!shouldDispatchScrollObserverSync(railVirtualizer.scrollOffset, element.scrollTop)) {
+        return;
+      }
       // 目录从 tail 一次扩展到上千项时，scrollToIndex 与 virtualizer 的
       // measurement 更新处于同一个 commit，Chromium 可能合并 scroll 通知。补发通知
       // 只同步 rail observer，确保活动项对应的可视窗口立即挂载。
       element.dispatchEvent(new Event("scroll"));
     });
+    return () => {
+      window.cancelAnimationFrame(frameId);
+    };
   }, [activeItemIndex, items.length, railVirtualizer]);
 
   if (items.length < 2) {
