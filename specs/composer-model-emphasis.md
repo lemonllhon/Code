@@ -65,3 +65,30 @@ sequenceDiagram
 - 主题差异全部由输入壳的局部 CSS 变量表达；原 CSS 动画和唯一输入激发所有者不变。浅色键入 brightness 从 1 降至 0.75，白底对比增强；深色仍从 1 增至 1.9，速度、尺寸、档位映射与 750ms 复位保持。
 - 先补充浏览器回归，确认旧实现在浅色饱和度/底光边界失败，再调整样式。最终 Composer 4/4、队列停靠 4/4 通过；五种浅色火花/最高档共用色对输入表面对比均至少 4.5:1，底光、边缘、真实输入及复位有实际样式断言。覆盖 1280/390/320px、七主题、减少动态效果、强制颜色及冻结提交。
 - typecheck、lint、定向格式和变更架构检查通过，架构 0 violations / 0 baseline / 0 new。前后同状态截图及七主题图位于 .lcode/composer-light-theme/，结果见 design-qa.md；仍使用 Chromium 触摸模拟，未扩大到真实远端、系统输入法或原生跨平台验证。
+
+## 5 档分层差异化特效升级（2026-12-02）
+
+### 产品规则与性能底线
+
+- 取代原先「关闭/低/二档开启均落到同一 0.28 单一圆点」的平淡映射，按当前模型 `optionSpecs.reasoningLevel.values` 的有序目录与 `isNoThoughtLevel` 映射为 5 个视觉可一眼区分的语义层级 `data-thought-tier="off | low | medium | high | peak"`（仍为纯展示投影，不按模型名/系列猜测，不新增业务状态）：
+  - **`off`（强度 0）**：当用户显式选择关闭档（`off / disabled / none / false / ...`）或模型无效/禁用时，彻底停用输入框粒子、底光与流光特效，保持干净静默表面，零动画消耗。
+  - **`low`（强度 0.28）**：`default / minimal / low` 首档或无思考配置模型，展示轻柔底边微晕与 8 颗缓慢上升的圆点微火。
+  - **`medium`（强度 0.52–0.56）**：中等档位或二档开关（如 `disabled / enabled`）的 `开启` 态，展示清晰可见的主题底部光晕、1.5px 底边扫光条（`.composer-thought-sheen`）与 14 颗双尺寸稳态星流粒子。
+  - **`high`（强度 0.76）**：高档位，展示底部+左下角双层缓呼吸极光（`.composer-thought-aurora`）、更明显的底边扫光与 19 颗明快粒子（混入静态菱形星屑 `data-shape="diamond"`）。
+  - **`peak`（强度 1）**：多档模型的最高有效档（如 `xhigh / max / ultra`），展示双色调呼吸极光、1.5px GPU 旋转流光内嵌边框（`.composer-thought-rim`，由旋转静态 `conic-gradient` 底层与内层 `var(--color-input-focused)` 实心遮罩构成，**严禁 `mask-composite: exclude`**，且不改变输入壳自身 `borderColor` / `backgroundColor` / 尺寸几何），以及 24 颗含四角星芒（`data-shape="star"`）的全开粒子。
+- **浅色主题（落晖黄等 5 种浅色主题）高质感与可读性**：
+  - 保留中性输入卡片底色与外边框不染脏正文；中性浅色主题（如 `zai-light`）因原品牌色度为 0 保持中性无蓝晕，彩色浅色主题放宽色度上限至 `0.13`（仍确保粒子及最高档徽标对表面对比 ≥ 4.5:1），让底边微光、扫光细线与落晖/品牌星屑在暖纸底上清晰利落而不喧宾夺主；键入时浅色继续加深粒子并加速放大，深色继续增亮加速放大。
+- **GPU 合成层性能红线（0% 空闲主线程 RecalcStyle）**：
+  - 所有持续动画（`composer-spark-rise`、`composer-aurora-breathe`、`composer-sheen-sweep`、`composer-rim-spin`）的 `@keyframes` 仅动画化静态 `transform` 与 `opacity`，严禁在关键帧中引用 `var(--...)` 或动画化 `box-shadow` / `filter` / `background-position` / `clip-path`。
+  - 装饰层均声明 `contain: strict` 与 `pointer-events: none`、`aria-hidden="true"`；空闲态无容器 `filter`、无常驻 `requestAnimationFrame`；窗口失焦（`html[data-lcode-window-focus="blurred"]`）、后台隐藏（`data-lcode-visibility="hidden"`）与设置页遮挡（`data-root-workspace-surface="inert"]`）统一暂停全部装饰动画；`prefers-reduced-motion` 停止全部动画与粒子、保留静态层次，`forced-colors` 隐藏全部装饰。
+
+### 所有者与接口边界
+
+- [composerModelEmphasis.ts](../packages/ui/src/v4/composer/composerModelEmphasis.ts) 新增纯投影 `resolveComposerModelEmphasisState(selection, view) -> { strength, tier }`（保留 `resolveComposerModelEmphasis` 返回 `strength` 兼容既有调用）。
+- `ConversationComposer` 传入组合对象给 `ChatPromptEditor`（兼容 `number | ComposerModelEmphasisState`），后者挂出 `data-thought-tier` 与 `--composer-model-strength` 并将 `tier` 传给 `ComposerModelSparks`，无新增 store、协议或跨模块依赖。
+
+### 验收场景补充
+
+1. 单测覆盖 `off` 返回 `{ strength: 0, tier: "off" }`、二档 `[disabled, enabled]` 分别映射 `off (0)` 与 `medium (0.56)`、四档 `[default, low, high, ultra]` 分别映射 `low (0.28)` / `medium (0.52)` / `high (0.76)` / `peak (1)`、五档 `[off, low, medium, high, ultra]` 覆盖全部 5 档。
+2. 性能静态回归单测验证全部新增 `@keyframes` 无 `var(--`、无重绘属性、无 `mask-composite: exclude`，且失焦/隐藏暂停规则覆盖全部装饰层。
+3. 浏览器 E2E 覆盖 `off → low → medium → high → peak` 视觉层次递进、浅色 5 主题（含落晖黄）对比度 ≥ 4.5:1、深色主题、键入 750ms 激发与复位、`prefers-reduced-motion`、`forced-colors` 及输入壳几何不变，并核查各档截图。

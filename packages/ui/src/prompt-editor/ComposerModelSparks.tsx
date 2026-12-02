@@ -1,4 +1,40 @@
 import { memo, useEffect, useRef, type CSSProperties } from "react";
+import "./composerModelEmphasis.css";
+
+export type ComposerThoughtTier = "off" | "low" | "medium" | "high" | "peak";
+
+export interface ComposerModelEmphasisState {
+  strength: number;
+  tier: ComposerThoughtTier;
+}
+
+export function normalizeComposerModelEmphasis(
+  value: number | ComposerModelEmphasisState | undefined,
+): ComposerModelEmphasisState {
+  if (typeof value === "object" && value !== null) return value;
+  const strength = typeof value === "number" && Number.isFinite(value) ? value : 0;
+  if (strength <= 0) return { strength: 0, tier: "off" };
+  if (strength >= 0.99) return { strength, tier: "peak" };
+  if (strength >= 0.7) return { strength, tier: "high" };
+  if (strength >= 0.45) return { strength, tier: "medium" };
+  return { strength, tier: "low" };
+}
+
+export function resolveActiveComposerEmphasis(
+  value: number | ComposerModelEmphasisState | undefined,
+  disabled?: boolean,
+  submitting?: boolean,
+): ComposerModelEmphasisState & { active: boolean; style: CSSProperties } {
+  const normalized = normalizeComposerModelEmphasis(value);
+  const active = normalized.strength > 0 && !disabled && !submitting;
+  const strength = active ? normalized.strength : 0;
+  return {
+    active,
+    strength,
+    tier: active ? normalized.tier : "off",
+    style: { "--composer-model-strength": strength } as CSSProperties,
+  };
+}
 
 // 固定相位让重渲染保持同一片火花；窄屏保留的前 16 颗仍覆盖整个输入框。
 const SPARKS = [
@@ -40,11 +76,19 @@ const SPARKS = [
   };
 }) satisfies CSSProperties[];
 
+function resolveSparkShape(tier: ComposerThoughtTier, index: number): "dot" | "diamond" | "star" {
+  if (tier === "peak") return index % 2 === 0 ? "star" : index % 3 === 0 ? "diamond" : "dot";
+  if (tier === "high") return index % 3 === 0 ? "diamond" : "dot";
+  return "dot";
+}
+
 /** 装饰层只观察原生输入，不读取正文或参与 Composer 草稿写入。 */
 export const ComposerModelSparks = memo(function ComposerModelSparks({
   intensity,
+  tier = "low",
 }: {
   intensity: number;
+  tier?: ComposerThoughtTier;
 }) {
   const rootRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -109,16 +153,41 @@ export const ComposerModelSparks = memo(function ComposerModelSparks({
     };
   }, [intensity]);
 
+  const showRim = tier === "peak";
+  const showAurora = tier === "high" || tier === "peak";
+  const showSheen = tier === "medium" || tier === "high" || tier === "peak";
+
   return (
-    <span ref={rootRef} className="composer-model-sparks" aria-hidden="true">
-      {SPARKS.map((style, index) => (
-        <i
-          key={index}
-          className="composer-model-spark"
-          style={style}
-          data-active={index < Math.round(8 + intensity * 16)}
-        />
-      ))}
-    </span>
+    <>
+      {showRim ? (
+        <span className="composer-thought-rim" aria-hidden="true">
+          <span className="composer-thought-rim-rotor" />
+          <span className="composer-thought-rim-mask" />
+        </span>
+      ) : null}
+      {showAurora || showSheen ? (
+        <span className="composer-thought-aura" data-thought-tier={tier} aria-hidden="true">
+          {showAurora ? <span className="composer-thought-aurora" /> : null}
+          {showSheen ? <span className="composer-thought-sheen" /> : null}
+        </span>
+      ) : null}
+      <span
+        ref={rootRef}
+        className="composer-model-sparks"
+        data-thought-tier={tier}
+        aria-hidden="true"
+      >
+        {SPARKS.map((style, index) => (
+          <i
+            key={index}
+            className="composer-model-spark"
+            style={style}
+            data-shape={resolveSparkShape(tier, index)}
+            data-accent={tier === "peak" && index % 4 === 0 ? "true" : undefined}
+            data-active={index < Math.round(8 + intensity * 16)}
+          />
+        ))}
+      </span>
+    </>
   );
 });

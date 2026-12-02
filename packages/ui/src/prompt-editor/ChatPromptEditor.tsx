@@ -5,7 +5,6 @@ import type {
   DragEventHandler,
   FormEventHandler,
   MutableRefObject,
-  CSSProperties,
   ReactNode,
 } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -31,8 +30,11 @@ import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragSta
 import { PromptEditorFocusRef, runAfterFrame } from "@/prompt-editor/editorFocus.js";
 import { ChatPromptActionMenu } from "@/prompt-editor/ChatPromptActionMenu.js";
 import { useComposerToolbarFit } from "@/prompt-editor/useComposerToolbarFit.js";
-import { ComposerModelSparks } from "@/prompt-editor/ComposerModelSparks.js";
-import "./composerModelEmphasis.css";
+import {
+  ComposerModelSparks,
+  resolveActiveComposerEmphasis,
+  type ComposerModelEmphasisState,
+} from "@/prompt-editor/ComposerModelSparks.js";
 import "./promptBarSurface.css";
 
 export function ChatPromptEditor({
@@ -155,7 +157,7 @@ export function ChatPromptEditor({
   className?: string;
   shellClassName?: string;
   /** 当前模型/档位的纯视觉投影；选择仍由调用方 Composer 拥有。 */
-  modelEmphasis?: number;
+  modelEmphasis?: number | ComposerModelEmphasisState;
   presentation?: "default" | "prompt-bar";
   compactPlaceholder?: boolean;
   onChange?: (value: string) => void;
@@ -353,8 +355,7 @@ export function ChatPromptEditor({
     ],
   );
 
-  // file tree 拖进编辑框时走的是 mention 插入，不是附件上传。
-  // 这里单独使用 workspace file 文案，并从拖拽开始事件就点亮可投放状态，避免必须 over 到输入框才有反馈。
+  // file tree 拖进编辑框走 mention 插入；拖拽开始即点亮可投放态。
   const isWorkspaceFileDropActive = workspaceFileDragging || internalDragging;
   const isExternalFileDropActive = externalFileDragging || isDraggingOver;
   const draggingOverlayHint = isWorkspaceFileDropActive
@@ -362,6 +363,7 @@ export function ChatPromptEditor({
     : isExternalFileDropActive
       ? dragAttachmentHint
       : undefined;
+  const emphasis = resolveActiveComposerEmphasis(modelEmphasis, disabled, submitting);
 
   return (
     <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className={cn("relative", className)}>
@@ -381,10 +383,9 @@ export function ChatPromptEditor({
       ) : null}
       <div
         data-testid={shellTestId}
-        data-composer-model-emphasis={
-          modelEmphasis > 0 && !disabled && !submitting ? "true" : "false"
-        }
-        style={{ "--composer-model-strength": modelEmphasis } as CSSProperties}
+        data-composer-model-emphasis={emphasis.active ? "true" : "false"}
+        data-thought-tier={emphasis.tier}
+        style={emphasis.style}
         data-composer-presentation={presentation}
         data-composer-drop-active={
           isWorkspaceFileDropActive || isExternalFileDropActive ? "true" : undefined
@@ -402,8 +403,8 @@ export function ChatPromptEditor({
           shellClassName,
         )}
       >
-        {modelEmphasis > 0 && !disabled && !submitting ? (
-          <ComposerModelSparks intensity={modelEmphasis} />
+        {emphasis.active ? (
+          <ComposerModelSparks intensity={emphasis.strength} tier={emphasis.tier} />
         ) : null}
         {draggingOverlayHint ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">

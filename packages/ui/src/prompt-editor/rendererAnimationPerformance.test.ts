@@ -5,16 +5,33 @@ import test from "node:test";
 
 const uiSrcDir = resolve(import.meta.dirname, "..");
 
-test("ComposerModelSparks CSS 关键帧不含自定义属性，确保 GPU 合成器加速且空闲态无容器滤镜", () => {
+test("ComposerModelSparks CSS 关键帧不含自定义属性与重绘属性，确保 GPU 合成器加速且空闲态无容器滤镜", () => {
   const css = readFileSync(resolve(uiSrcDir, "prompt-editor/composerModelEmphasis.css"), "utf8");
-  const keyframeMatch = css.match(/@keyframes\s+composer-spark-rise\s*\{([\s\S]*?)\n\}/u);
-  assert.ok(keyframeMatch, "应存在 @keyframes composer-spark-rise");
-  assert.doesNotMatch(
-    keyframeMatch[1]!,
-    /var\(--/u,
-    "@keyframes 内引用 CSS 变量会阻止 Chromium 合成器线程加速",
-  );
+  for (const name of [
+    "composer-spark-rise",
+    "composer-aurora-breathe",
+    "composer-sheen-sweep",
+    "composer-rim-spin",
+  ]) {
+    const keyframeMatch = css.match(
+      new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`, "u"),
+    );
+    assert.ok(keyframeMatch, `应存在 @keyframes ${name}`);
+    assert.doesNotMatch(
+      keyframeMatch[1]!,
+      /var\(--/u,
+      `@keyframes ${name} 内引用 CSS 变量会阻止 Chromium 合成器线程加速`,
+    );
+    assert.doesNotMatch(
+      keyframeMatch[1]!,
+      /\b(?:box-shadow|background-position|filter|clip-path)\s*:/u,
+      `@keyframes ${name} 不应动画化逐帧重绘属性`,
+    );
+  }
+  assert.doesNotMatch(css, /mask-composite:\s*exclude/u);
   assert.match(css, /\.composer-model-sparks\s*\{[^}]*contain:\s*strict;/u);
+  assert.match(css, /\.composer-thought-rim\s*\{[^}]*contain:\s*strict;/u);
+  assert.match(css, /\.composer-thought-aura\s*\{[^}]*contain:\s*strict;/u);
   assert.doesNotMatch(css, /\.composer-model-sparks\s*\{[^}]*filter:/u);
   assert.match(
     css,
@@ -133,6 +150,9 @@ test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动
 
   for (const selector of [
     'html[data-lcode-window-focus="blurred"] .composer-model-spark',
+    'html[data-lcode-window-focus="blurred"] .composer-thought-aurora',
+    'html[data-lcode-window-focus="blurred"] .composer-thought-sheen',
+    'html[data-lcode-window-focus="blurred"] .composer-thought-rim-rotor',
     'html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before',
     'html[data-lcode-window-focus="blurred"] .wf-agent-avatar *',
     'html[data-lcode-window-focus="blurred"] .token-usage-wave',

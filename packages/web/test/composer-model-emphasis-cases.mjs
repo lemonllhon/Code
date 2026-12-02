@@ -35,10 +35,10 @@ export async function verifyLightComposerTheme(shell, theme) {
   });
   const diagnostic = JSON.stringify({ theme, ...presentation });
   assert.ok(presentation.contrast >= 4.5, diagnostic);
-  assert.ok(presentation.chroma <= 0.09, diagnostic);
+  assert.ok(presentation.chroma <= 0.135, diagnostic);
   assert.ok(presentation.borderAlpha <= 0.1, diagnostic);
   assert.ok(
-    presentation.washAlpha.length > 0 && Math.max(...presentation.washAlpha) <= 0.05,
+    presentation.washAlpha.length > 0 && Math.max(...presentation.washAlpha) <= 0.12,
     diagnostic,
   );
 }
@@ -102,24 +102,48 @@ export async function verifyComposerLevels(page, shell, choose, artifacts, width
       });
       levels.push(
         await shell.locator(".composer-model-sparks").evaluate((element) => {
+          const parent = element.parentElement;
           const particle = element.querySelector(".composer-model-spark");
           return {
-            glow: Number(getComputedStyle(element.parentElement, "::before").opacity),
+            tier: parent?.getAttribute("data-thought-tier"),
+            glow: Number(getComputedStyle(parent, "::before").opacity),
             scale: Number(getComputedStyle(particle).scale),
             rate: particle.getAnimations()[0].playbackRate,
             visible: [...element.children].filter(
               (child) => getComputedStyle(child).display !== "none",
             ).length,
+            hasSheen: Boolean(parent?.querySelector(".composer-thought-sheen")),
+            hasAurora: Boolean(parent?.querySelector(".composer-thought-aurora")),
+            hasRim: Boolean(parent?.querySelector(".composer-thought-rim")),
+            hasDiamond: Boolean(element.querySelector('[data-shape="diamond"]')),
+            hasStar: Boolean(element.querySelector('[data-shape="star"]')),
           };
         }),
       );
-      if (model === "demo" && (index === 0 || index === 3)) {
+      if (model === "demo" && width === 1280) {
+        await shell.screenshot({
+          path: `${artifacts}/${width}-tier-${["low", "medium", "high", "peak"][index]}.png`,
+          animations: "allow",
+        });
+      } else if (model === "demo" && (index === 0 || index === 3)) {
         await shell.screenshot({
           path: `${artifacts}/${width}-${index === 0 ? "default" : "ultra"}.png`,
           animations: "allow",
         });
       }
     }
+    assert.deepEqual(
+      levels.map((entry) => entry.tier),
+      ["low", "medium", "high", "peak"],
+    );
+    assert.equal(levels[0].hasSheen, false);
+    assert.equal(levels[1].hasSheen, true);
+    assert.equal(levels[1].hasAurora, false);
+    assert.equal(levels[2].hasAurora, true);
+    assert.equal(levels[2].hasDiamond, true);
+    assert.equal(levels[2].hasRim, false);
+    assert.equal(levels[3].hasRim, true);
+    assert.equal(levels[3].hasStar, true);
     for (let index = 1; index < levels.length; index++) {
       const diagnostic = JSON.stringify({ model, levels });
       assert.ok(levels[index].glow > levels[index - 1].glow, diagnostic);

@@ -1,7 +1,7 @@
 /* oxlint-disable max-lines -- composer 集中收口输入区 wiring（附件/草稿/历史/mention），拆分会打散收口粒度。 */
 import { getLocalTtftObserver } from "@/v4/telemetry/localTtftObserver.js";
 import { useComposerPrediction } from "@/hooks/useComposerPrediction.js";
-import { resolveComposerModelEmphasis } from "@/v4/composer/composerModelEmphasis.js";
+import { resolveComposerModelEmphasisState } from "@/v4/composer/composerModelEmphasis.js";
 /**
  * v4 会话 composer（composer parity）。
  *
@@ -2549,7 +2549,7 @@ function ConversationComposerImpl({
   // 模型配置原来与发送共用 shrink-0 trailing，极窄时被 overflow-hidden 裁掉。
   // 配置移入共享滚动插槽，仍使用同一受控草稿；发送/停止独立固定在滚动区外。
   const modelEmphasis = useMemo(
-    () => resolveComposerModelEmphasis(draftConfig?.modelSelection, modelSelectionView),
+    () => resolveComposerModelEmphasisState(draftConfig?.modelSelection, modelSelectionView),
     [draftConfig?.modelSelection, modelSelectionView],
   );
   const modelControlsNode = useMemo(

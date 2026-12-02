@@ -2,14 +2,130 @@
   isolation: isolate;
 }
 
-.composer-model-sparks {
-  --composer-spark-boost: 0;
+/* 最高档 GPU 旋转流光内嵌边框：静态 conic-gradient 旋转层 + 实心内表面遮罩，避免反相遮罩复合触发主线程重绘。 */
+.composer-thought-rim {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -3;
   overflow: hidden;
   contain: strict;
   border-radius: inherit;
+  pointer-events: none;
+}
+
+.composer-thought-rim-rotor {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 240%;
+  aspect-ratio: 1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 215deg,
+    color-mix(in srgb, var(--composer-spark-color, var(--color-brand)) 62%, transparent) 268deg,
+    var(--composer-peak-accent, var(--composer-spark-color, var(--color-brand))) 305deg,
+    color-mix(in srgb, var(--composer-spark-color, var(--color-brand)) 48%, transparent) 338deg,
+    transparent 360deg
+  );
+  will-change: transform;
+  animation: composer-rim-spin 5.4s linear infinite;
+}
+
+.composer-thought-rim-mask {
+  position: absolute;
+  inset: 1.5px;
+  border-radius: calc(var(--radius-2xl) - 1.5px);
+  background: var(--color-input-focused);
+}
+
+/* 极光与底边扫光独立承载层：不污染 .composer-model-sparks 的 24 颗粒子子集。 */
+.composer-thought-aura {
+  position: absolute;
+  inset: 1.5px;
+  z-index: -2;
+  overflow: hidden;
+  contain: strict;
+  border-radius: calc(var(--radius-2xl) - 1.5px);
+  pointer-events: none;
+}
+
+.composer-thought-aurora {
+  position: absolute;
+  inset: -12% -8% -24% -8%;
+  background:
+    radial-gradient(
+      68% 72% at 14% 100%,
+      color-mix(
+        in srgb,
+        var(--composer-spark-color, var(--color-brand)) var(--composer-aurora-alpha, 16%),
+        transparent
+      ),
+      transparent 70%
+    ),
+    radial-gradient(
+      56% 64% at 86% 100%,
+      color-mix(
+        in srgb,
+        var(--composer-peak-accent, var(--composer-spark-color, var(--color-brand)))
+          var(--composer-aurora-accent-alpha, 11%),
+        transparent
+      ),
+      transparent 72%
+    );
+  will-change: transform, opacity;
+  animation: composer-aurora-breathe 6.8s ease-in-out infinite;
+}
+
+.composer-thought-aura[data-thought-tier="peak"] .composer-thought-aurora {
+  animation-duration: 4.8s;
+}
+
+.composer-thought-sheen {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 46%;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(
+        in srgb,
+        var(--composer-spark-color, var(--color-brand)) var(--composer-sheen-alpha, 60%),
+        transparent
+      )
+      36%,
+    var(--composer-peak-accent, var(--composer-spark-color, var(--color-brand))) 52%,
+    color-mix(
+        in srgb,
+        var(--composer-spark-color, var(--color-brand)) var(--composer-sheen-alpha, 60%),
+        transparent
+      )
+      68%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: composer-sheen-sweep 4.6s ease-in-out infinite;
+}
+
+.composer-thought-aura[data-thought-tier="high"] .composer-thought-sheen {
+  animation-duration: 3.6s;
+}
+
+.composer-thought-aura[data-thought-tier="peak"] .composer-thought-sheen {
+  height: 2px;
+  animation-duration: 2.9s;
+}
+
+.composer-model-sparks {
+  --composer-spark-boost: 0;
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  overflow: hidden;
+  contain: strict;
+  border-radius: calc(var(--radius-2xl) - 1.5px);
   pointer-events: none;
   opacity: calc(0.35 + var(--composer-model-strength) * 0.65);
   mask-image: linear-gradient(to top, #000 0% 38%, rgb(0 0 0 / 75%) 66%, transparent 92%);
@@ -43,11 +159,26 @@
   animation: composer-spark-rise linear infinite;
 }
 
+/* 静态形状光栅化一次，不参与逐帧动画：high 混入菱形星屑，peak 混入四角星芒与双色高光。 */
+.composer-model-spark[data-shape="diamond"] {
+  border-radius: 1px;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+
+.composer-model-spark[data-shape="star"] {
+  border-radius: 0;
+  clip-path: polygon(50% 0%, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0% 50%, 36% 36%);
+}
+
+.composer-model-spark[data-accent="true"] {
+  background: var(--composer-peak-accent, var(--composer-spark-color, var(--color-brand)));
+}
+
 .composer-model-spark[data-active="false"] {
   display: none;
 }
 
-/* 静态 keyframe 不引用 CSS 变量，确保 24 颗粒子全部在 GPU 合成器线程执行，避免主线程每帧 RecalcStyle。 */
+/* 静态 keyframe 不引用 CSS 变量，确保全部装饰层完全在 GPU 合成器线程执行，避免主线程每帧 RecalcStyle。 */
 @keyframes composer-spark-rise {
   0% {
     opacity: 0;
@@ -77,6 +208,44 @@
   }
 }
 
+@keyframes composer-aurora-breathe {
+  0%,
+  100% {
+    opacity: 0.62;
+    transform: translate3d(-2%, 4%, 0) scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(2%, -2%, 0) scale(1.04);
+  }
+}
+
+@keyframes composer-sheen-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-115%, 0, 0);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(330%, 0, 0);
+  }
+}
+
+@keyframes composer-rim-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
 @container composer (width < 24rem) {
   .composer-model-spark:nth-child(n + 17) {
     display: none;
@@ -84,14 +253,23 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer-model-spark {
+  .composer-model-spark,
+  .composer-thought-sheen,
+  .composer-thought-rim-rotor {
     display: none;
     animation: none;
+  }
+
+  .composer-thought-aurora {
+    animation: none;
+    opacity: 0.75;
   }
 }
 
 @media (forced-colors: active) {
-  .composer-model-sparks {
+  .composer-model-sparks,
+  .composer-thought-aura,
+  .composer-thought-rim {
     display: none;
   }
 }

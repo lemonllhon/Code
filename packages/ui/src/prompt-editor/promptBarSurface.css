@@ -1,15 +1,22 @@
 .chat-prompt-shell[data-composer-presentation="prompt-bar"] {
-  /* 浅色品牌可能接近中性；强制提高色度会在白底制造蓝晕，故保留原色相并限制饱和度。 */
-  --composer-spark-color: oklch(from var(--color-brand) clamp(0.42, l, 0.54) min(c, 0.09) h);
-  --composer-spark-input-brightness: -0.25;
-  --composer-spark-glow-radius: 2px;
-  --composer-spark-glow-boost: 2px;
-  --composer-spark-glow-opacity: 30%;
+  /* 浅色中性主题（c=0）保持无蓝晕，彩色浅色主题（如落晖黄）适度保留原色相并保证 >= 4.5:1 对比度。 */
+  --composer-spark-color: oklch(from var(--color-brand) clamp(0.4, l, 0.5) min(c, 0.13) h);
+  --composer-peak-accent: oklch(
+    from var(--color-brand) clamp(0.44, l, 0.54) min(c, 0.15) calc(h + 26)
+  );
+  --composer-spark-input-brightness: -0.28;
+  --composer-spark-glow-radius: 3px;
+  --composer-spark-glow-boost: 3px;
+  --composer-spark-glow-opacity: 38%;
+  --composer-aurora-alpha: 13%;
+  --composer-aurora-accent-alpha: 9%;
+  --composer-sheen-alpha: 62%;
   --composer-edge-color: color-mix(in srgb, var(--color-foreground) 7%, transparent);
   --composer-ambient-light: linear-gradient(
     to top,
-    color-mix(in srgb, var(--color-foreground) 3.5%, transparent),
-    transparent 2.5rem
+    color-mix(in srgb, var(--composer-spark-color) 8%, transparent),
+    color-mix(in srgb, var(--color-foreground) 3%, transparent) 1.5rem,
+    transparent 3rem
   );
   border-color: var(--composer-edge-color);
   background: var(--color-input-focused);
@@ -17,15 +24,19 @@
 }
 
 .dark .chat-prompt-shell[data-composer-presentation="prompt-bar"] {
-  --composer-spark-color: oklch(from var(--color-brand) max(l, 0.76) max(c, 0.12) h);
+  --composer-spark-color: oklch(from var(--color-brand) max(l, 0.76) max(c, 0.13) h);
+  --composer-peak-accent: oklch(from var(--color-brand) max(l, 0.84) max(c, 0.16) calc(h + 32));
   --composer-spark-input-brightness: 0.9;
   --composer-spark-glow-radius: 6px;
   --composer-spark-glow-boost: 5px;
-  --composer-spark-glow-opacity: 75%;
+  --composer-spark-glow-opacity: 78%;
+  --composer-aurora-alpha: 24%;
+  --composer-aurora-accent-alpha: 18%;
+  --composer-sheen-alpha: 78%;
   --composer-edge-color: transparent;
   --composer-ambient-light: radial-gradient(
     140% 120% at 0% 100%,
-    color-mix(in srgb, var(--composer-spark-color) 26%, transparent),
+    color-mix(in srgb, var(--composer-spark-color) 28%, transparent),
     transparent 62%
   );
 }
@@ -33,9 +44,9 @@
 .chat-prompt-shell[data-composer-presentation="prompt-bar"]::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 1.5px;
   z-index: -2;
-  border-radius: inherit;
+  border-radius: calc(var(--radius-2xl) - 1.5px);
   pointer-events: none;
   opacity: 0;
   background: var(--composer-ambient-light);

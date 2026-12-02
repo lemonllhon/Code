@@ -143,6 +143,12 @@ test(
               "disabled",
           );
           assert.equal(await readTriggerThoughtLabel(), "关闭");
+          // 关闭思考时输入框特效静默（data-thought-tier="off" 且不渲染粒子层）。
+          assert.equal(
+            await page.locator(".chat-prompt-shell").getAttribute("data-thought-tier"),
+            "off",
+          );
+          assert.equal(await page.locator(".composer-model-sparks").count(), 0);
           await slider.press("ArrowRight");
           await page.waitForFunction(
             () =>
@@ -150,6 +156,10 @@ test(
               "low",
           );
           assert.equal(await readTriggerThoughtLabel(), "低");
+          assert.equal(
+            await page.locator(".chat-prompt-shell").getAttribute("data-thought-tier"),
+            "low",
+          );
           assert.equal(
             await slider.evaluate((el) => el === document.activeElement),
             true,

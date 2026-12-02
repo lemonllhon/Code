@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ModelSelectionView } from "@lcode/services";
-import { resolveComposerModelEmphasis } from "./composerModelEmphasis.js";
+import {
+  resolveComposerModelEmphasis,
+  resolveComposerModelEmphasisState,
+} from "./composerModelEmphasis.js";
 
 function catalog(ids: string[], levels = ["disabled", "low", "high"]) {
   return {
@@ -22,31 +25,55 @@ function selection(modelId = "custom-model", reasoningLevel = "low", providerId 
   return { providerId, modelId, options: { reasoningLevel, speed: "fast" } };
 }
 
-test("未知模型的每档均有特效，目录末档最强且不修改选择", () => {
+test("未知模型的每档映射独立视觉层级，目录末档为 peak 且不修改选择", () => {
   const view = catalog(["custom-model"], ["off", "economy", "deep"]);
   const chosen = selection("custom-model", "deep");
   const before = JSON.stringify({ view, chosen });
-  assert.equal(resolveComposerModelEmphasis(chosen, view), 1);
-  assert.equal(resolveComposerModelEmphasis(selection("custom-model", "economy"), view), 0.28);
+  assert.deepEqual(resolveComposerModelEmphasisState(chosen, view), { strength: 1, tier: "peak" });
+  assert.deepEqual(resolveComposerModelEmphasisState(selection("custom-model", "economy"), view), {
+    strength: 0.28,
+    tier: "low",
+  });
+  assert.deepEqual(resolveComposerModelEmphasisState(selection("custom-model", "off"), view), {
+    strength: 0,
+    tier: "off",
+  });
   assert.equal(JSON.stringify({ view, chosen }), before);
 });
 
-test("空、非法、关闭和单一开启档位保留基础效果", () => {
-  for (const value of ["", "missing", "disabled"]) {
-    assert.equal(
-      resolveComposerModelEmphasis(selection("custom-model", value), catalog(["custom-model"])),
-      0.28,
-    );
-  }
-  for (const levels of [["enabled"], ["off", "enabled"], ["low", "off"]]) {
-    assert.equal(
-      resolveComposerModelEmphasis(
-        selection("custom-model", levels.at(-1)),
-        catalog(["custom-model"], levels),
+test("关闭档静默为 off(0)，二档开关开启态为 medium(0.56)，空/非法/单固定档保留 low(0.28)", () => {
+  for (const offValue of ["disabled", "off", "none", "false"]) {
+    assert.deepEqual(
+      resolveComposerModelEmphasisState(
+        selection("custom-model", offValue),
+        catalog(["custom-model"]),
       ),
-      0.28,
+      { strength: 0, tier: "off" },
     );
   }
+  for (const value of ["", "missing"]) {
+    assert.deepEqual(
+      resolveComposerModelEmphasisState(
+        selection("custom-model", value),
+        catalog(["custom-model"]),
+      ),
+      { strength: 0.28, tier: "low" },
+    );
+  }
+  assert.deepEqual(
+    resolveComposerModelEmphasisState(
+      selection("custom-model", "enabled"),
+      catalog(["custom-model"], ["off", "enabled"]),
+    ),
+    { strength: 0.56, tier: "medium" },
+  );
+  assert.deepEqual(
+    resolveComposerModelEmphasisState(
+      selection("custom-model", "enabled"),
+      catalog(["custom-model"], ["enabled"]),
+    ),
+    { strength: 0.28, tier: "low" },
+  );
 });
 
 test("目录、模型或供应商不匹配时不强调，禁用模型也不触发", () => {
@@ -124,7 +151,7 @@ test("网关中各模型均有特效，日期别名与其他供应商不影响�
   assert.ok(resolveComposerModelEmphasis(selection("openai/gpt-6-astra"), isolated) > 0);
 });
 
-test("普通模型从 default、低、高到最高档逐级增强，任意目录长度按相对进度投影", () => {
+test("四档与五档模型分别覆盖 low/medium/high/peak 及 off 全部语义层级", () => {
   const ids = ["custom-model"];
   for (const levels of [
     ["default", "low", "high", "ultra"],
@@ -132,25 +159,45 @@ test("普通模型从 default、低、高到最高档逐级增强，任意目录
   ]) {
     const view = catalog(ids, levels);
     const before = JSON.stringify(view);
-    const strengths = levels.map((level) =>
-      resolveComposerModelEmphasis(selection(ids[0], level), view),
+    const states = levels.map((level) =>
+      resolveComposerModelEmphasisState(selection(ids[0], level), view),
     );
-    assert.equal(strengths[0], 0.28);
-    assert.equal(strengths.at(-1), 1);
-    for (let index = 1; index < strengths.length; index++) {
-      assert.ok(strengths[index]! > strengths[index - 1]!);
+    assert.deepEqual(
+      states.map((item) => item.tier),
+      ["low", "medium", "high", "peak"],
+    );
+    assert.equal(states[0]!.strength, 0.28);
+    assert.equal(states.at(-1)!.strength, 1);
+    for (let index = 1; index < states.length; index++) {
+      assert.ok(states[index]!.strength > states[index - 1]!.strength);
     }
     assert.equal(resolveComposerModelEmphasis(selection(ids[0], "invalid"), view), 0.28);
     assert.equal(JSON.stringify(view), before);
   }
+  const fiveLevelView = catalog(ids, ["off", "low", "medium", "high", "ultra"]);
+  assert.deepEqual(
+    ["off", "low", "medium", "high", "ultra"].map(
+      (level) => resolveComposerModelEmphasisState(selection(ids[0], level), fiveLevelView).tier,
+    ),
+    ["off", "low", "medium", "high", "peak"],
+  );
 });
 
-test("显式和未指定 default、无思考配置均保留基础效果", () => {
+test("显式和未指定 default、无思考配置均保留 low 基础效果", () => {
   const ids = ["custom-model", "gpt-6-luna", "gpt-6.1-sol"];
   const view = catalog(ids, ["default", "low", "high"]);
   for (const modelId of ids) {
-    assert.equal(resolveComposerModelEmphasis(selection(modelId, "default"), view), 0.28);
-    assert.equal(resolveComposerModelEmphasis({ providerId: "fixture", modelId }, view), 0.28);
-    assert.equal(resolveComposerModelEmphasis(selection(modelId), catalog(ids, [])), 0.28);
+    assert.deepEqual(resolveComposerModelEmphasisState(selection(modelId, "default"), view), {
+      strength: 0.28,
+      tier: "low",
+    });
+    assert.deepEqual(resolveComposerModelEmphasisState({ providerId: "fixture", modelId }, view), {
+      strength: 0.28,
+      tier: "low",
+    });
+    assert.deepEqual(resolveComposerModelEmphasisState(selection(modelId), catalog(ids, [])), {
+      strength: 0.28,
+      tier: "low",
+    });
   }
 });
