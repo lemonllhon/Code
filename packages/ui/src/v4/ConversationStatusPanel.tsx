@@ -361,7 +361,7 @@ function StatusSection({
               data-status-section-scroll={section}
               className={cn(
                 scrollViewportMaxHeightClass,
-                "min-h-0 overflow-x-hidden overflow-y-auto pr-1",
+                "lcode-panel-scroll min-h-0 overflow-x-hidden overflow-y-auto pr-1",
               )}
             >
               {children}
@@ -788,7 +788,7 @@ function TodoHiddenGroupPreview({
           <p className="flex h-8 shrink-0 items-center px-2 text-ui-base text-foreground-subtle">
             {label}
           </p>
-          <ul className="min-h-0 space-y-0 overflow-y-auto pr-1">
+          <ul className="lcode-panel-scroll min-h-0 space-y-0 overflow-y-auto pr-1">
             <PlanStatusItemRows items={items} />
           </ul>
         </div>
@@ -2050,7 +2050,7 @@ function ConversationStatusPanelImpl({
             单个区块限高后，多区块同时展开仍可能超过 shell；外层继续兜底滚动。 */}
         <div
           className={cn(
-            "min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto p-2",
+            "lcode-panel-scroll lcode-panel-scroll-card min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto p-2",
             variant === "mini"
               ? "hidden"
               : variant === "auto"

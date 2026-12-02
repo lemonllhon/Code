@@ -95,6 +95,47 @@ test(
         );
         await assertNoTurnOverlap(page);
 
+        const scrollbarCheck = await timeline.evaluate((element) => {
+          const style = getComputedStyle(element);
+          // Playwright headless Chromium 默认带 --hide-scrollbars，仅对 scrollbar-gutter: stable
+          // 保留自定义滚动条的真实布局宽度（与时间线容器一致），借此精确验证 6px 细轨已生效。
+          const probe = document.createElement("div");
+          probe.className = "lcode-panel-scroll lcode-panel-scroll-card";
+          probe.style.cssText =
+            "position:fixed;top:0;left:0;width:120px;height:80px;overflow-y:auto;scrollbar-gutter:stable;visibility:hidden;pointer-events:none;";
+          const inner = document.createElement("div");
+          inner.style.height = "240px";
+          probe.appendChild(inner);
+          document.body.appendChild(probe);
+          const panelStyle = getComputedStyle(probe);
+          const panelScrollbarColor = panelStyle.scrollbarColor;
+          const panelScrollbarWidthProp = panelStyle.scrollbarWidth;
+          const panelScrollbarPx = probe.offsetWidth - probe.clientWidth;
+          probe.remove();
+          return {
+            supportsWebkitScrollbar: CSS.supports("selector(::-webkit-scrollbar)"),
+            timelineScrollbarColor: style.scrollbarColor,
+            timelineScrollbarWidthProp: style.scrollbarWidth,
+            timelineScrollbarPx: element.offsetWidth - element.clientWidth,
+            panelScrollbarColor,
+            panelScrollbarWidthProp,
+            panelScrollbarPx,
+          };
+        });
+        assert.deepEqual(
+          scrollbarCheck,
+          {
+            supportsWebkitScrollbar: true,
+            timelineScrollbarColor: "auto",
+            timelineScrollbarWidthProp: "auto",
+            timelineScrollbarPx: 8,
+            panelScrollbarColor: "auto",
+            panelScrollbarWidthProp: "auto",
+            panelScrollbarPx: 6,
+          },
+          "Chromium 应启用自定义细滚动条（时间线 8px / 状态面板 6px），不得被 scrollbar-color 回退为 15px 经典粗滚动条",
+        );
+
         await page.evaluate(() => {
           window.__holdDepthMeasurements = true;
           globalThis.__timelineDepthFixture.resizeRows();

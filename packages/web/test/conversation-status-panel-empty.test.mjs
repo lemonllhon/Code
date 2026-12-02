@@ -78,6 +78,43 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
           .getByText("状态面板回归待办", { exact: true })
           .waitFor();
         assert.equal(await panel.isVisible(), true, "无 Git 时仍展示已有待办");
+        const panelScrollMeta = await panel.evaluate((element) => {
+          const cardScroller = element.querySelector(".lcode-panel-scroll.lcode-panel-scroll-card");
+          const planScroller = element.querySelector(
+            '[data-status-section-scroll="plan"].lcode-panel-scroll',
+          );
+          const cardStyle = cardScroller ? getComputedStyle(cardScroller) : null;
+          return {
+            hasCardScroller: Boolean(cardScroller),
+            hasPlanScroller: Boolean(planScroller),
+            cardScrollbarColor: cardStyle?.scrollbarColor ?? null,
+            cardScrollbarWidth: cardStyle?.scrollbarWidth ?? null,
+            restThumbVar:
+              cardStyle?.getPropertyValue("--lcode-panel-scrollbar-thumb").trim() ?? null,
+          };
+        });
+        assert.deepEqual(
+          panelScrollMeta,
+          {
+            hasCardScroller: true,
+            hasPlanScroller: true,
+            cardScrollbarColor: "auto",
+            cardScrollbarWidth: "auto",
+            restThumbVar: "transparent",
+          },
+          "浮层状态卡片和内部滚动区块应挂载细轨样式、常态隐藏滑块且不被 scrollbar-color 触发经典粗滚动条",
+        );
+        const cardScroller = panel.locator(".lcode-panel-scroll.lcode-panel-scroll-card");
+        await cardScroller.hover();
+        const hoveredThumbVar = await cardScroller.evaluate((element) =>
+          getComputedStyle(element).getPropertyValue("--lcode-panel-scrollbar-thumb").trim(),
+        );
+        assert.notEqual(
+          hoveredThumbVar,
+          "transparent",
+          "悬停浮层状态卡片时应通过 --lcode-panel-scrollbar-thumb 显现细轨滑块",
+        );
+        assert.ok(hoveredThumbVar.length > 0);
         await page.evaluate(() => globalThis.__gitCommitFixture.statusPanelPlan(false));
         await panel.waitFor({ state: "hidden" });
         assert.deepEqual(errors, []);

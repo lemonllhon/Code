@@ -1232,36 +1232,114 @@ textarea:autofill:focus {
   --animated-gradient-text-soft: color-mix(in oklab, #f5effa 22%, transparent);
 }
 
-/*
- * 之前只有 task 列表单独定制了滚动条，其他面板、下拉列表、代码区仍然保留系统默认样式，
- * 同一套界面里会出现粗细、圆角和轨道背景都不一致的问题。这里把这套透明轨道 + 圆角 thumb
- * 提升成全局原生滚动条样式，让 desktop/web、明暗主题下的视觉表现保持统一。
- */
-* {
-  scrollbar-width: auto;
-  scrollbar-color: var(--color-border) transparent;
+@layer base {
+  /*
+   * 原因：Chromium 121+（Electron / Chrome / Edge）一旦命中非 auto 的 scrollbar-color 或
+   * scrollbar-width，会直接禁用整套 ::-webkit-scrollbar 伪元素并回退到 Windows 经典 15px
+   * 带上下箭头的粗滚动条，同时全局 scrollbar-color 会诱发过渡/resize 时的非合成动画。
+   * 修复依据：仅对不支持 ::-webkit-scrollbar 的引擎（如 Firefox）使用标准属性回退；
+   * Chromium / WebKit 统一在 base 层渲染 8px 透明轨道 + 4px 圆角细胶囊（隐藏箭头），
+   * 并让 utilities（如 scrollbar-hide）与 components 样式自然覆盖。
+   */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in oklab, var(--color-foreground) 18%, transparent) transparent;
+    }
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  *::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    min-height: 28px;
+    min-width: 28px;
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-color: color-mix(in oklab, var(--color-foreground) 16%, transparent);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--color-foreground) 30%, transparent);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in oklab, var(--color-foreground) 44%, transparent);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background-color: transparent;
+  }
 }
 
-*::-webkit-scrollbar {
-  width: 14px;
-  height: 14px;
-}
+@layer components {
+  /*
+   * 浮层状态卡片（Git 工具 / 待办 / 计划等）紧邻主时间线滚动条，采用更克制的 6px 细轨 + 悬停显现，
+   * 外层卡片滚动条增加上下 10px 圆角安全内缩，避免顶破 rounded-2xl 圆角或挤压右上角操作按钮。
+   * 原因：Chromium/Blink 在容器切换 :hover/:focus-within 时不会可靠重绘
+   * `:hover::-webkit-scrollbar-thumb`，将滑块色放在容器自定义属性上可稳定触发重绘并复用至 Firefox。
+   */
+  .lcode-panel-scroll {
+    --lcode-panel-scrollbar-thumb: transparent;
+  }
 
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
+  .lcode-panel-scroll:hover,
+  .lcode-panel-scroll:focus-within {
+    --lcode-panel-scrollbar-thumb: color-mix(in oklab, var(--color-foreground) 22%, transparent);
+  }
 
-*::-webkit-scrollbar-thumb {
-  min-height: 32px;
-  min-width: 32px;
-  border: 3px solid transparent;
-  border-radius: 9999px;
-  background: var(--color-border);
-  background-clip: padding-box;
-}
+  @media (hover: none) {
+    .lcode-panel-scroll {
+      --lcode-panel-scrollbar-thumb: color-mix(in oklab, var(--color-foreground) 20%, transparent);
+    }
+  }
 
-*::-webkit-scrollbar-corner {
-  background: transparent;
+  @supports not selector(::-webkit-scrollbar) {
+    .lcode-panel-scroll {
+      scrollbar-color: var(--lcode-panel-scrollbar-thumb) transparent;
+    }
+  }
+
+  .lcode-panel-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .lcode-panel-scroll::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background-color: var(--lcode-panel-scrollbar-thumb);
+    background-clip: padding-box;
+  }
+
+  .lcode-panel-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--color-foreground) 36%, transparent);
+    background-clip: padding-box;
+  }
+
+  .lcode-panel-scroll::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in oklab, var(--color-foreground) 48%, transparent);
+    background-clip: padding-box;
+  }
+
+  .lcode-panel-scroll-card::-webkit-scrollbar-track {
+    margin-block: 10px;
+  }
 }
 
 /*
