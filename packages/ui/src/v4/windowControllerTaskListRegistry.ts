@@ -9,13 +9,13 @@ import {
   CONTROLLER_WORKSPACES_TOPIC,
   controllerResyncResultSchema,
   isWindowHostControllerFrameGap,
-  matchesTaskListMembershipKind,
   type WindowHostControllerCursor,
   type WindowHostControllerTaskFrame,
   type WindowHostControllerTaskRow,
 } from "@lcode/shared/lcode-protocol-v4";
 import { logger } from "@/logger.js";
 import { createAckActivationBarrier } from "./ackActivationBarrier.js";
+import { classifyTaskRowDelta, shouldEvictTaskListQuery } from "./windowControllerTaskListDelta.js";
 
 interface WindowControllerTaskListRegistry {
   subscribe(listener: () => void): () => void;
@@ -37,6 +37,8 @@ export interface WindowControllerTaskListVersion {
 
 const registries = new WeakMap<object, WindowControllerTaskListRegistry>();
 const SETTLED_QUERY_LIMIT = 40;
+/** 运行中任务高频 updatedAt/activity 帧合批窗口，避免单秒突发数十次重复 listTaskList RPC。 */
+const LIVE_ACTIVITY_COALESCE_MS = 250;
 
 interface SubscriptionRecovery {
   requestPending: boolean;
@@ -50,49 +52,6 @@ function taskAddressKey(address: WindowHostControllerTaskRow["address"]): string
     address.workspaceIdentity?.trim() || address.workspacePath,
     address.taskId,
   ]);
-}
-
-function normalizeRowWithoutActivityHeartbeat(row: WindowHostControllerTaskRow): unknown {
-  if (!row.activity) return row;
-  const { lastActivityAt: _ignored, ...restActivity } = row.activity;
-  return { ...row, activity: restActivity };
-}
-
-/**
- * 修复依据：运行中任务每秒上报的 sessions-index activity 帧通常只刷新 activity.lastActivityAt，
- * 列表标题、状态、阶段、成员关系和排序均无变化。原先每条心跳都会清空 queryCache 并触发 1Hz
- * window-controller.listTaskList RPC；识别纯心跳增量后仅更新内存行而不驱逐列表缓存。
- */
-function isHeartbeatOnlyTaskRowChange(
-  previous: WindowHostControllerTaskRow,
-  next: WindowHostControllerTaskRow,
-): boolean {
-  if (
-    previous.liveStatus !== next.liveStatus ||
-    previous.sourceAvailability !== next.sourceAvailability ||
-    previous.membership.pinned !== next.membership.pinned ||
-    previous.membership.archived !== next.membership.archived ||
-    previous.membership.active !== next.membership.active ||
-    previous.meta.updatedAt !== next.meta.updatedAt ||
-    previous.meta.status !== next.meta.status ||
-    previous.meta.title !== next.meta.title
-  ) {
-    return false;
-  }
-  return (
-    JSON.stringify(normalizeRowWithoutActivityHeartbeat(previous)) ===
-    JSON.stringify(normalizeRowWithoutActivityHeartbeat(next))
-  );
-}
-
-function queryContainsWorkspace(
-  query: LCodeTaskListQuery,
-  address: WindowHostControllerTaskRow["address"],
-): boolean {
-  const workspaceKey = address.workspaceIdentity?.trim() || address.workspacePath;
-  return query.workspaceScopes.some(
-    (scope) => (scope.workspaceIdentity?.trim() || scope.workspacePath) === workspaceKey,
-  );
 }
 
 function cacheVersionKey(version: WindowControllerTaskListVersion): string {
@@ -132,6 +91,7 @@ export function getWindowControllerTaskListRegistry(
   let started = false;
   let generation = 0;
   let notificationScheduled = false;
+  let liveCoalesceTimer: ReturnType<typeof setTimeout> | null = null;
   let frameDisposable: { dispose(): void } | null = null;
 
   const pruneQueries = (): void => {
@@ -146,7 +106,15 @@ export function getWindowControllerTaskListRegistry(
     }
   };
 
+  const clearLiveCoalesceTimer = (): void => {
+    if (liveCoalesceTimer !== null) {
+      clearTimeout(liveCoalesceTimer);
+      liveCoalesceTimer = null;
+    }
+  };
+
   const notifyOnce = (): void => {
+    clearLiveCoalesceTimer();
     if (notificationScheduled) return;
     notificationScheduled = true;
     queueMicrotask(() => {
@@ -157,10 +125,21 @@ export function getWindowControllerTaskListRegistry(
     });
   };
 
+  const notifyLiveCoalesced = (): void => {
+    if (notificationScheduled || liveCoalesceTimer !== null) return;
+    liveCoalesceTimer = setTimeout(() => {
+      liveCoalesceTimer = null;
+      if (!started) return;
+      revision += 1;
+      for (const listener of listeners) listener();
+    }, LIVE_ACTIVITY_COALESCE_MS);
+  };
+
   const stop = (): void => {
     if (!started) return;
     started = false;
     generation += 1;
+    clearLiveCoalesceTimer();
     frameDisposable?.dispose();
     frameDisposable = null;
     cursors.clear();
@@ -260,14 +239,14 @@ export function getWindowControllerTaskListRegistry(
         return;
       }
       const taskFrame = frame as WindowHostControllerTaskFrame;
-      let shouldNotify = false;
+      let notifyMode: "none" | "coalesced" | "immediate" = "none";
       if (taskFrame.payload.kind === "snapshot") {
         taskRows.clear();
         for (const row of taskFrame.payload.snapshot.tasks) {
           taskRows.set(taskAddressKey(row.address), row);
         }
         queryCache.clear();
-        shouldNotify = true;
+        notifyMode = "immediate";
       } else {
         for (const delta of taskFrame.payload.deltas) {
           const address = delta.op === "task.upserted" ? delta.task.address : delta.address;
@@ -277,29 +256,27 @@ export function getWindowControllerTaskListRegistry(
           if (next) taskRows.set(key, next);
           else taskRows.delete(key);
 
-          if (previous && next && isHeartbeatOnlyTaskRowChange(previous, next)) {
+          const deltaClass = classifyTaskRowDelta(previous, next);
+          if (deltaClass.kind === "heartbeat") {
             continue;
           }
-          shouldNotify = true;
+          notifyMode =
+            deltaClass.kind === "structural"
+              ? "immediate"
+              : notifyMode === "immediate"
+                ? "immediate"
+                : "coalesced";
 
           for (const [queryKey, cached] of queryCache) {
-            const touchesWorkspace = queryContainsWorkspace(cached.query, address);
-            if (!touchesWorkspace) continue;
-            // 以前任意 task delta 都 clear 全部 query。只有明确掌握旧 row 时，
-            // 才按变更前后 membership 精确失效；缺少旧 row 时无法排除它曾属于其他 kind，
-            // 因此对当前 workspace 保守失效，避免 timeline/active 留下陈旧项。
-            if (
-              !previous ||
-              matchesTaskListMembershipKind(previous.membership, cached.query.kind) ||
-              (next && matchesTaskListMembershipKind(next.membership, cached.query.kind))
-            ) {
+            if (shouldEvictTaskListQuery(cached.query, address, previous, next, deltaClass)) {
               queryCache.delete(queryKey);
             }
           }
         }
       }
-      // 同一 JavaScript 调度周期内的连续 task frame 合并成一个 renderer revision。
-      if (shouldNotify) notifyOnce();
+      // 结构性变更微任务立即刷新；运行中任务高频 updatedAt/activity 帧短窗口合批，抑制 RPC 风暴。
+      if (notifyMode === "immediate") notifyOnce();
+      else if (notifyMode === "coalesced") notifyLiveCoalesced();
       if (recovery) continueRecovery(frame.subscriptionId, recovery);
     });
     const upstream = controller.onDynamicControllerFrame()((frame) => barrier.accept(frame));

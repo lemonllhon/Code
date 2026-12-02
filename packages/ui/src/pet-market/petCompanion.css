@@ -13,18 +13,25 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: 5rem;
+  /* 宽度铺满 .pet-companion-path（calc(100% - 5rem)），使 translate3d(100%, 0, 0) 精确贴齐右边界，
+     避免用 left 动画每帧触发 Layout + Paint；透明尾区穿透点击，由内部 w-20 按钮承接交互。 */
+  width: 100%;
+  pointer-events: none;
+  will-change: transform;
   animation: pet-companion-patrol 8s linear infinite alternate;
+}
+.pet-companion-runner > button {
+  pointer-events: auto;
 }
 .pet-companion-runner[data-paused="true"] {
   animation-play-state: paused;
 }
 @keyframes pet-companion-patrol {
   from {
-    left: 0;
+    transform: translate3d(0, 0, 0);
   }
   to {
-    left: 100%;
+    transform: translate3d(100%, 0, 0);
   }
 }
 @media (prefers-reduced-motion: reduce) {

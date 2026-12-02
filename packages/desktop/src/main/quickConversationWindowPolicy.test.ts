@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 import {
   clampQuickConversationBounds,
@@ -128,4 +130,16 @@ test("全局快捷键只注册一次、覆盖/禁用生效，录制暂停且只�
   assert.deepEqual(owner.status().shortcuts, []);
   owner.dispose();
   assert.equal(registered.size, 0);
+});
+
+test("桌宠与悬浮快聊子窗口不得关闭 backgroundThrottling，避免拖累共享 Renderer 后台空转", () => {
+  const source = readFileSync(
+    resolve(import.meta.dirname, "desktopQuickConversationWindows.ts"),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    source,
+    /backgroundThrottling\s*:\s*false/u,
+    "关闭 backgroundThrottling 会导致隐藏/未聚焦的桌宠子窗口持续满帧合成并拉高主 Renderer CPU",
+  );
 });

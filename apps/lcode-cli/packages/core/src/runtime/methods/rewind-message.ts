@@ -7,8 +7,6 @@ import {
   activeSessionMessages,
   createMessageId,
   evaluateRewindTarget,
-  hydrateMessageHistoryFromSession,
-  hydrateReadFileStateFromSession,
   parseWorkspaceCheckpointArtifact,
   selectActiveConversationBranch,
   traceContextToLogContext,
@@ -19,7 +17,6 @@ import type {
   MessageWithParts,
   SessionEvent,
   TraceContext,
-  TurnId,
   WorkspaceCheckpointArtifact,
 } from "../deps.js";
 import {
@@ -28,7 +25,6 @@ import {
   createTurnCancelledError,
   formatUnavailableRewindResponse,
   formatWorkspaceRewindNoticeBody,
-  getLatestActiveSessionMessageId,
   isTurnCancellationError,
   selectCheckpointForMessage,
   selectCheckpointsForMessages,
@@ -40,8 +36,10 @@ import type {
   WorkspaceRewindResult,
 } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { rebuildContextPrefix } from "./context-refresh.js";
-import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
+import {
+  loadRewindPlanningMessages,
+  rebuildConversationDerivedState,
+} from "./rewind-message-store.js";
 
 export async function rewindToMessage(
   this: AgentRuntimeInternal,
@@ -202,9 +200,10 @@ async function readActiveMessagesForWorkspaceRewind(
   if (!this.sessionStore) return [];
 
   const session = await this.sessionStore.getSession(this.sessionId);
-  const persistedMessages = await this.sessionStore.messages({
-    sessionID: this.sessionId,
-  });
+  const { messages: persistedMessages } = await loadRewindPlanningMessages(
+    this.sessionStore,
+    this.sessionId,
+  );
   return activeSessionMessages(persistedMessages, {
     branchCutAfterMessageId: session?.revert?.branchCutAfterMessageID,
     rewindCreatedMessageId: session?.revert?.createdMessageID,
@@ -394,6 +393,7 @@ type ConversationRewindPlan =
       persistedMessages: MessageWithParts[];
       removedTurnIds: string[];
       rewindId: string;
+      tailHydratable: boolean;
     }
   | {
       evaluation?: NonNullable<ConversationRewindResult["evaluation"]>;
@@ -460,9 +460,10 @@ async function buildConversationRewindPlan(
   }
 
   const session = await this.sessionStore.getSession(this.sessionId);
-  const persistedMessages = await this.sessionStore.messages({
-    sessionID: this.sessionId,
-  });
+  const { messages: persistedMessages, tailHydratable } = await loadRewindPlanningMessages(
+    this.sessionStore,
+    this.sessionId,
+  );
   // rewind target 可以位于当前 compact boundary 之前。定位 edit target 时只能
   // 应用 append-only branch cut，compact scope 只用于 provider history，不能提前隐藏 target。
   const activeMessages = selectActiveConversationBranch(persistedMessages, {
@@ -537,6 +538,7 @@ async function buildConversationRewindPlan(
         message.info.anchor?.turnId ? [String(message.info.anchor.turnId)] : [],
       ),
     rewindId,
+    tailHydratable,
   };
 }
 
@@ -559,6 +561,7 @@ async function applyConversationRewindPlan(
     persistedMessages,
     removedTurnIds,
     rewindId,
+    tailHydratable,
   } = options.plan;
   await cancelRemovedBranchBackgroundTasks.call(this, {
     removedTurnIds,
@@ -583,10 +586,11 @@ async function applyConversationRewindPlan(
   cancelIdleBackgroundCompact(this);
   this.runtimeTaskRegistry.setActiveBranchGeneration?.(branchGeneration);
 
-  await rebuildConversationDerivedState.call(this, {
+  await rebuildConversationDerivedState(this, {
     branchCutAfterMessageId,
     keptMessageIds: keptMessages.map((message) => message.info.id as MessageId),
     persistedMessages,
+    tailHydratable,
     targetMessageId: options.targetMessageId,
     traceContext: options.traceContext,
   });
@@ -673,74 +677,6 @@ async function finishUnavailableConversationRewind(
     strategy: options.evaluation?.strategy ?? RewindStrategy.Unavailable,
     targetMessageId: options.targetMessageId,
   };
-}
-
-async function rebuildConversationDerivedState(
-  this: AgentRuntimeInternal,
-  options: {
-    branchCutAfterMessageId: MessageId;
-    keptMessageIds: MessageId[];
-    persistedMessages: MessageWithParts[];
-    targetMessageId: MessageId;
-    traceContext: TraceContext;
-  },
-): Promise<void> {
-  const branchOptions = {
-    branchCutAfterMessageId: options.branchCutAfterMessageId,
-    rewindKeptMessageIds: options.keptMessageIds,
-    rewindTargetMessageId: options.targetMessageId,
-  };
-
-  // branch 重建，避免 compact/microcompact/read cache 或 provider usage 泄漏旧分支。
-  this.messageHistory.reset();
-  await hydrateMessageHistoryFromSession({
-    artifactStore: this.artifactStore,
-    history: this.messageHistory,
-    messages: options.persistedMessages,
-    ...branchOptions,
-  });
-  await hydrateReadFileStateFromSession({
-    messages: options.persistedMessages,
-    readFileState: this.readFileState,
-    workspaceReadStates: this.workspaceReadStates,
-    hasProjectRouting: Boolean(
-      this.projectContextForTools || this.inheritedProjectContext || this.resumeProjectContext,
-    ),
-    workspaceIdentity: this.config.workspaceIdentity?.toString(),
-    workingDirectory: this.workingDirectory,
-    workspaceRoot: this.workspaceRoot,
-    ...branchOptions,
-  });
-  rebuildContextPrefix(this);
-  this.injectTargetStateIntoMessageHistory(
-    await this.readSessionTargetForContext(options.traceContext),
-  );
-
-  const activeMessages = activeSessionMessages(options.persistedMessages, branchOptions);
-  const timelineActiveMessages = activeSessionMessages(options.persistedMessages, {
-    ...branchOptions,
-    includeCompactPreservedSegment: false,
-  });
-  const latestAssistant = [...timelineActiveMessages]
-    .reverse()
-    .find((message) => message.info.role === "assistant");
-  this.latestConversationMessageId = getLatestActiveSessionMessageId(timelineActiveMessages);
-  this.latestAssistantMessageId = latestAssistant?.info.id;
-  this.latestAssistantTurnId = latestAssistant?.info.anchor?.turnId as TurnId | undefined;
-  this.lastAssistantCompletedAtMs =
-    latestAssistant && "completed" in latestAssistant.info.time
-      ? latestAssistant.info.time.completed
-      : undefined;
-  this.messageHistory.setCacheMiss();
-  this.mainTurnCacheHitAggregate = mainTurnCacheHitAggregateFromMessages({
-    activeMessages,
-    persistedMessages: options.persistedMessages,
-  });
-  this.turnNumber = activeMessages.filter(
-    (message) => message.info.role === "user" && !message.info.summary,
-  ).length;
-  this.currentTurnFileChanges = new Map();
-  this.autoCompactConsecutiveFailures = 0;
 }
 
 function isRewindableUserPrompt(message: MessageWithParts): boolean {

@@ -318,7 +318,9 @@ export function quickConversationWindowOptions(
       sandbox: true,
       webviewTag: false,
       webSecurity: true,
-      backgroundThrottling: false,
+      // 原因：桌宠/快聊子窗口与主窗口共享同一 Renderer 进程，永久 backgroundThrottling=false
+      // 会绕过主窗口的后台节流保护并导致 Renderer + GPU 进程持续满载；首次命中区域已由
+      // useDesktopPetInputRegions 经 queueMicrotask 同步，不依赖禁用后台节流。
       zoomFactor: kind === "pet" ? 1 : owner.window.webContents.getZoomFactor(),
     },
   };

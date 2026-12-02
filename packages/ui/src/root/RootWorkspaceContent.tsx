@@ -107,6 +107,19 @@ export function RootWorkspaceContent({
     });
   }, [isSettingsTabActive, workspaceShellPath]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const syncVisibility = () => {
+      document.documentElement.dataset.lcodeVisibility = document.hidden ? "hidden" : "visible";
+    };
+    syncVisibility();
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      delete document.documentElement.dataset.lcodeVisibility;
+    };
+  }, []);
+
   return (
     <>
       <div

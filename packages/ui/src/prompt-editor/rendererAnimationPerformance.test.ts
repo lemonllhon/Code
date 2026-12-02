@@ -53,3 +53,54 @@ test("工作流头像摆动关键帧不含自定义属性，避免高刷屏活�
     assert.doesNotMatch(match[1]!, /var\(--/u, `@keyframes ${name} 不应引用 CSS 变量`);
   }
 });
+
+test("tokenUsageStatusBar、渐变加载文案与桌宠动画仅使用 GPU 合成属性且隐藏窗口暂停动画", () => {
+  const tokenCss = readFileSync(resolve(uiSrcDir, "v4/composer/tokenUsageStatusBar.css"), "utf8");
+  const waveMatch = tokenCss.match(/@keyframes\s+token-usage-wave\s*\{([\s\S]*?)\n\}/u);
+  assert.ok(waveMatch, "应存在 @keyframes token-usage-wave");
+  assert.doesNotMatch(
+    waveMatch[1]!,
+    /var\(--/u,
+    "@keyframes token-usage-wave 不应引用 CSS 变量，避免退化为主线程每帧重算样式",
+  );
+  assert.match(
+    tokenCss,
+    /\.token-usage-statusbar\[data-active="true"\]\s+\.token-usage-activity\s*\{[^}]*scaleY\(var\(--token-usage-rate-scale/u,
+  );
+
+  const stylesCss = readFileSync(resolve(uiSrcDir, "styles.css"), "utf8");
+  for (const selector of [".animated-gradient-text", ".cua-group-gradient-text"]) {
+    const escaped = selector.replace(".", "\\.");
+    const block = stylesCss.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "u"));
+    assert.ok(block, `应存在 ${selector}`);
+    assert.match(block[1]!, /lcode-active-text-pulse/u);
+    assert.match(block[1]!, /will-change:\s*opacity/u);
+    assert.doesNotMatch(block[1]!, /background-position/u);
+  }
+  assert.doesNotMatch(
+    stylesCss,
+    /@keyframes\s+lcode-active-text-pulse\s*\{[^}]*background-position/u,
+  );
+  assert.match(
+    stylesCss,
+    /html\[data-lcode-visibility="hidden"\]\s*\*[\s\S]*?animation-play-state:\s*paused\s*!important;/u,
+  );
+
+  const petCompanionCss = readFileSync(resolve(uiSrcDir, "pet-market/petCompanion.css"), "utf8");
+  const patrolMatch = petCompanionCss.match(
+    /@keyframes\s+pet-companion-patrol\s*\{([\s\S]*?)\n\}/u,
+  );
+  assert.ok(patrolMatch, "应存在 @keyframes pet-companion-patrol");
+  assert.match(patrolMatch[1]!, /translate3d\(/u);
+  assert.doesNotMatch(
+    patrolMatch[1]!,
+    /\bleft\s*:/u,
+    "桌宠巡逻动画应使用 transform 合成位移而非触发布局重排的 left",
+  );
+
+  const petSpriteCss = readFileSync(resolve(uiSrcDir, "pet-market/petSprite.css"), "utf8");
+  assert.match(
+    petSpriteCss,
+    /\.pet-market-sprite\[data-animated="true"\]\s*\{[^}]*will-change:\s*transform;/u,
+  );
+});

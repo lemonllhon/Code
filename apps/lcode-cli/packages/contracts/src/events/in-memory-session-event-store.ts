@@ -16,6 +16,8 @@ import {
 export interface InMemorySessionEventStoreOptions {
   /** 默认 `turn-window`；`unbounded` 供回滚与对照测试。也可注入自定义策略工厂（按 session 创建）。 */
   retention?: SessionEventRetentionMode | (() => SessionEventRetentionPolicy);
+  /** 供测试覆盖单 session 瞬态事件上限；默认沿用 policy.maxRetainedTransient。 */
+  maxRetainedTransient?: number | null;
   /** 供测试注入的时钟；生产用 Date.now。 */
   now?: () => number;
 }
@@ -25,6 +27,7 @@ interface SessionEventState {
   latestSequenceNumber: number;
   policy: SessionEventRetentionPolicy;
   evictedEvents: number;
+  retainedTransientCount: number;
   pendingPublication: Map<SessionEvent["id"], number>;
   discarded: Set<SessionEvent["id"]>;
 }
@@ -39,6 +42,7 @@ interface SessionEventState {
 export class InMemorySessionEventStore implements SessionEventStorePort {
   private readonly sessions = new Map<SessionId, SessionEventState>();
   private readonly createPolicy: () => SessionEventRetentionPolicy;
+  private readonly maxRetainedTransientOverride?: number | null;
   private readonly now: () => number;
 
   constructor(options: InMemorySessionEventStoreOptions = {}) {
@@ -47,7 +51,16 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
       typeof retention === "function"
         ? retention
         : () => createSessionEventRetentionPolicy(retention);
+    this.maxRetainedTransientOverride = options.maxRetainedTransient;
     this.now = options.now ?? (() => Date.now());
+  }
+
+  private resolveTransientCap(state: SessionEventState): number | null {
+    const configured =
+      this.maxRetainedTransientOverride !== undefined
+        ? this.maxRetainedTransientOverride
+        : (state.policy.maxRetainedTransient ?? null);
+    return configured !== null && configured > 0 ? configured : null;
   }
 
   private stateFor(sessionId: SessionId): SessionEventState {
@@ -58,6 +71,7 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
         latestSequenceNumber: 0,
         policy: this.createPolicy(),
         evictedEvents: 0,
+        retainedTransientCount: 0,
         pendingPublication: new Map(),
         discarded: new Set(),
       };
@@ -78,10 +92,12 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
     const storedEvent = { ...event, sequenceNumber };
     if (options?.pendingPublication) state.pendingPublication.set(event.id, sequenceNumber);
     state.events.push(storedEvent);
+    if (isTransientSessionEvent(storedEvent)) state.retainedTransientCount += 1;
     const evictTurnIds = state.policy.onAppend(storedEvent, this.now());
     if (evictTurnIds.length > 0) {
       this.evictTransientEvents(state, new Set(evictTurnIds));
     }
+    this.trimExcessTransientEvents(state);
     return storedEvent;
   }
 
@@ -95,13 +111,16 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
     const stored: SessionEvent[] = [];
     const nowMs = this.now();
     const pendingEvictions = new Map<SessionEventState, Set<string>>();
+    const touchedStates = new Set<SessionEventState>();
     for (const event of events) {
       const state = this.stateFor(event.sessionId);
+      touchedStates.add(state);
       const sequenceNumber =
         event.sequenceNumber > 0 ? event.sequenceNumber : state.latestSequenceNumber + 1;
       state.latestSequenceNumber = Math.max(state.latestSequenceNumber, sequenceNumber);
       const storedEvent = { ...event, sequenceNumber };
       state.events.push(storedEvent);
+      if (isTransientSessionEvent(storedEvent)) state.retainedTransientCount += 1;
       const evictTurnIds = state.policy.onAppend(storedEvent, nowMs);
       if (evictTurnIds.length > 0) {
         let bucket = pendingEvictions.get(state);
@@ -116,12 +135,17 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
     for (const [state, turnIds] of pendingEvictions) {
       this.evictTransientEvents(state, turnIds);
     }
+    for (const state of touchedStates) {
+      this.trimExcessTransientEvents(state);
+    }
     return stored;
   }
 
   settlePublication(event: SessionEvent, published: boolean): void {
     const state = this.sessions.get(event.sessionId);
-    if (state?.pendingPublication.delete(event.id) && !published) state.discarded.add(event.id);
+    if (!state || !state.pendingPublication.delete(event.id)) return;
+    if (!published) state.discarded.add(event.id);
+    this.trimExcessTransientEvents(state);
   }
 
   getReplayableSequenceNumber(sessionId: SessionId): number {
@@ -182,7 +206,31 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
         !state.pendingPublication.has(event.id)
       ) {
         state.evictedEvents += 1;
+        state.retainedTransientCount = Math.max(0, state.retainedTransientCount - 1);
         state.discarded.delete(event.id);
+        continue;
+      }
+      retained.push(event);
+    }
+    state.events = retained;
+  }
+
+  /**
+   * 活跃长单轮瞬态事件滑窗裁剪：超出上限时按最旧顺序裁剪已发布瞬态事件至 75% 目标水位
+   *（均摊 O(1)），绝不裁剪在途 pendingPublication 或持久化事件。
+   */
+  private trimExcessTransientEvents(state: SessionEventState): void {
+    const cap = this.resolveTransientCap(state);
+    if (cap === null || state.retainedTransientCount <= cap) return;
+    const targetRetained = Math.max(1, Math.floor(cap * 0.75));
+    let toDrop = state.retainedTransientCount - targetRetained;
+    const retained: SessionEvent[] = [];
+    for (const event of state.events) {
+      if (toDrop > 0 && isTransientSessionEvent(event) && !state.pendingPublication.has(event.id)) {
+        state.evictedEvents += 1;
+        state.retainedTransientCount = Math.max(0, state.retainedTransientCount - 1);
+        state.discarded.delete(event.id);
+        toDrop -= 1;
         continue;
       }
       retained.push(event);
@@ -216,11 +264,7 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
     for (const state of this.sessions.values()) {
       events += state.events.length;
       evictedEvents += state.evictedEvents;
-      for (const event of state.events) {
-        if (isTransientSessionEvent(event)) {
-          retainedTransient += 1;
-        }
-      }
+      retainedTransient += state.retainedTransientCount;
     }
     return { sessions: this.sessions.size, events, evictedEvents, retainedTransient };
   }

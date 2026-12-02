@@ -3,6 +3,7 @@
 }
 /* Codex 每行尾部有空白格；按各动作的有效帧和停留时长跳帧，避免预览与桌宠周期性消失。 */
 .pet-market-sprite[data-animated="true"] {
+  will-change: transform;
   animation: var(--pet-frame-animation) var(--pet-frame-duration) steps(1, end) infinite;
 }
 [data-action="idle"] > .pet-market-sprite {

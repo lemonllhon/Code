@@ -1381,25 +1381,16 @@ textarea:autofill:focus {
     background-color: #484a58;
   }
 
+  /*
+   * 原因：background-position 属于非合成属性，每帧触发主线程 Paint + 4 条 raster 线程光栅化
+   * 与 GPU 纹理上传，运行期多处活跃状态文字叠加会把 Renderer/GPU CPU 长期推高至满载。
+   * 修复依据：改为纯合成器线程执行的 opacity 呼吸脉冲，保持语义前景色与无障碍关闭语义。
+   */
   .animated-gradient-text {
     display: inline-block;
-    background: linear-gradient(
-      90deg,
-      var(--animated-gradient-text-strong) 0%,
-      var(--animated-gradient-text-strong) 34%,
-      var(--animated-gradient-text-soft) 50%,
-      var(--animated-gradient-text-strong) 66%,
-      var(--animated-gradient-text-strong) 100%
-    );
-    background-size: 300% 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-    animation: gradient-flow 4s linear infinite;
-    will-change: background-position;
-    transform: translateZ(0);
-    backface-visibility: hidden;
+    color: var(--animated-gradient-text-strong);
+    animation: lcode-active-text-pulse 2.2s ease-in-out infinite;
+    will-change: opacity;
   }
 
   .animated-gradient-text-subtle {
@@ -1408,52 +1399,27 @@ textarea:autofill:focus {
 
   .cua-group-gradient-text {
     display: inline-block;
-    background: linear-gradient(
-      90deg,
-      var(--animated-gradient-text-strong) 0%,
-      var(--animated-gradient-text-soft) 40%,
-      var(--animated-gradient-text-soft) 60%,
-      var(--animated-gradient-text-strong) 100%
-    );
-    background-size: 200% 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-    animation: cua-group-gradient-flow 1s linear infinite;
+    color: var(--animated-gradient-text-strong);
+    animation: lcode-active-text-pulse 1.4s ease-in-out infinite;
     animation-delay: 0.5s;
-    will-change: background-position;
-    transform: translateZ(0);
-    backface-visibility: hidden;
+    will-change: opacity;
   }
 
-  @keyframes cua-group-gradient-flow {
-    0% {
-      background-position: 100% 0;
+  @keyframes lcode-active-text-pulse {
+    0%,
+    100% {
+      opacity: 1;
     }
 
-    100% {
-      background-position: -100% 0;
+    50% {
+      opacity: 0.48;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .animated-gradient-text,
     .cua-group-gradient-text {
       animation: none;
-    }
-  }
-
-  @keyframes gradient-flow {
-    0% {
-      background-position: 100% 0;
-    }
-
-    50% {
-      background-position: 0% 0;
-    }
-
-    100% {
-      background-position: 0% 0;
     }
   }
 }
@@ -1885,10 +1851,13 @@ textarea:autofill:focus {
   }
 }
 
-/* 设置页覆盖在工作区之上时工作区以 opacity:0 保留 DOM；暂停后台无限 CSS 动画避免空耗 CPU/GPU。 */
+/* 设置页覆盖在工作区之上或窗口隐藏/最小化时暂停后台无限 CSS 动画，避免空耗 CPU/GPU。 */
 [data-root-workspace-surface="inert"] *,
 [data-root-workspace-surface="inert"] *::before,
-[data-root-workspace-surface="inert"] *::after {
+[data-root-workspace-surface="inert"] *::after,
+html[data-lcode-visibility="hidden"] *,
+html[data-lcode-visibility="hidden"] *::before,
+html[data-lcode-visibility="hidden"] *::after {
   animation-play-state: paused !important;
 }
 

@@ -21,6 +21,14 @@ export const TRANSIENT_SESSION_EVENT_TYPES: ReadonlySet<SessionEventType> = new 
  */
 export const SEALED_TURN_TRANSIENT_GRACE_MS = 120_000;
 
+/**
+ * 单个活跃长 turn 内存瞬态事件上限。
+ * 根因：turn-window 仅在 turn 结束并被下一 turn 取代后才淘汰瞬态事件，
+ * 20+ 步的长单轮会话内 `ModelStreaming`/`ToolCallProgress` 会持续堆积至数千上万条。
+ * 保留最新 1024 条已足够支撑 replayable 断线补帧，超出时按最旧顺序裁剪已发布瞬态事件。
+ */
+export const MAX_OPEN_TURN_TRANSIENT_EVENTS = 1024;
+
 export function isTransientSessionEvent(event: Pick<SessionEvent, "type">): boolean {
   return TRANSIENT_SESSION_EVENT_TYPES.has(event.type);
 }
@@ -28,6 +36,8 @@ export function isTransientSessionEvent(event: Pick<SessionEvent, "type">): bool
 export type SessionEventRetentionMode = "unbounded" | "turn-window";
 
 export interface SessionEventRetentionPolicy {
+  /** 单 session 允许驻留的瞬态事件上限；`null` 表示不设上限（仅 `unbounded` 模式）。 */
+  readonly maxRetainedTransient?: number | null;
   /**
    * 每次 append 后调用一次。返回值是应从内存淘汰其瞬态事件的 turnId 列表；空数组表示不淘汰。
    * 策略只看事件序列本身，不依赖持久化结果。
@@ -43,7 +53,11 @@ export interface SessionEventRetentionPolicy {
 const NO_EVICTION: readonly string[] = [];
 
 function createUnboundedRetention(): SessionEventRetentionPolicy {
-  return { onAppend: () => NO_EVICTION, collectExpired: () => NO_EVICTION };
+  return {
+    maxRetainedTransient: null,
+    onAppend: () => NO_EVICTION,
+    collectExpired: () => NO_EVICTION,
+  };
 }
 
 /**
@@ -56,6 +70,7 @@ function createTurnWindowRetention(): SessionEventRetentionPolicy {
   const openTurns = new Set<string>();
   const sealedAt = new Map<string, number>();
   return {
+    maxRetainedTransient: MAX_OPEN_TURN_TRANSIENT_EVENTS,
     onAppend(event, nowMs) {
       const turnId = event.turnId;
       if (!turnId) {

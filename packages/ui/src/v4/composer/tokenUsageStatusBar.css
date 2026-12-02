@@ -78,9 +78,15 @@
     min-height: 1.75rem;
   }
 }
+.token-usage-statusbar[data-active="true"] .token-usage-activity {
+  /* 原因：在 @keyframes 内引用 CSS 变量会让 Chromium 退回主线程每帧 RecalcStyle；
+     将速率缩放放在外层静态容器，使波形关键帧仅含静态 transform/opacity 并由合成器线程执行。 */
+  transform: scaleY(var(--token-usage-rate-scale, 1));
+}
 .token-usage-wave {
   height: 0.625rem;
   transform: scaleY(0.45);
+  will-change: transform, opacity;
 }
 .token-usage-statusbar[data-animated="true"] .token-usage-wave {
   animation: token-usage-wave 1s ease-in-out infinite alternate;
@@ -103,7 +109,7 @@
     opacity: 0.55;
   }
   to {
-    transform: scaleY(var(--token-usage-rate-scale));
+    transform: scaleY(1);
     opacity: 1;
   }
 }

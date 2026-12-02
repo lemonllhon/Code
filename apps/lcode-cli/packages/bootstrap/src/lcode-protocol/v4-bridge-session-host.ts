@@ -9,7 +9,7 @@ import { resolveWorkspaceRefFromId } from "./mapper.js";
 import { hasSessionModelProvider } from "./workspace-model-runtime.js";
 
 import {
-  afterStateMutation,
+  afterLightweightStateMutation,
   createSessionRecordForV4,
   createWorktreeRepairRecord,
   ensureSessionModelAvailableForNextTurn,
@@ -84,7 +84,9 @@ export function createV4SessionHost(
     },
 
     afterLegacyStateMutation: async (record, reason) => {
-      await afterStateMutation(context, record as LCodeProtocolSessionRecord, reason);
+      // 根因：V4 命令（如 editUserQuery 的 session_rewound 与取消收尾 prompt_failed）只消费
+      // state.updated(settings)，调完整 afterStateMutation 会在 5k+ 消息会话上连跑多次全量快照。
+      await afterLightweightStateMutation(context, record as LCodeProtocolSessionRecord, reason);
       await autoDrainV4QueueIfReady(record as LCodeProtocolSessionRecord);
     },
 

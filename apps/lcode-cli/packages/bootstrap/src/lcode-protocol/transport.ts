@@ -12,8 +12,23 @@ import {
   lcodeProtocolMessageSchema,
   lcodeProtocolMethods,
 } from "@lcode/shared";
+import { V4_METHODS } from "@lcode/shared/lcode-protocol-v4";
 import type { Logger } from "@lcode/contracts";
 import { getWorkspaceGenerateOperationId } from "./server-operation-signals.js";
+
+/**
+ * 只读、无状态且客户端自带 logEpoch/revision 校验的 V4 查询方法：
+ * 独立调度避免被长写命令（如 editUserQuery/subscribe）队头阻塞，也不反向阻塞写命令与 stop。
+ */
+const INDEPENDENT_READ_ONLY_V4_METHODS: ReadonlySet<string> = new Set([
+  V4_METHODS.conversationRowsRange,
+  V4_METHODS.conversationPlans,
+  V4_METHODS.conversationFileChanges,
+  V4_METHODS.conversationFileRewindPreview,
+  V4_METHODS.backgroundBashOutput,
+  V4_METHODS.conversationWorkflowRuns,
+  V4_METHODS.conversationWorkflowRunEvents,
+]);
 
 type LCodeProtocolOutgoingMessage =
   | LCodeProtocolError
@@ -212,10 +227,10 @@ export class LCodeProtocolNdjsonConnection {
         message.method === lcodeProtocolMethods.runtimeCapabilities ||
         message.method === lcodeProtocolMethods.workspaceReadPresentation ||
         message.method === lcodeProtocolMethods.workspaceGenerateText ||
-        message.method === lcodeProtocolMethods.workspaceCancelGenerateText)
+        message.method === lcodeProtocolMethods.workspaceCancelGenerateText ||
+        INDEPENDENT_READ_ONLY_V4_METHODS.has(message.method))
     ) {
-      // workspace/readPresentation 为纯只读斜杠命令/技能目录扫描，并行调度避免队头阻塞
-      // 新工作区冷启时的 provider/updateAccountConfig 与 v4/conversation/subscribe。
+      // workspace/readPresentation 与无状态 V4 只读查询并行调度，避免与长写命令/冷订阅互相队头阻塞。
       this.dispatchIndependentRequest(message);
       return;
     }
