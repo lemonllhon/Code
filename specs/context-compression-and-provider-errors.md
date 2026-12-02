@@ -109,6 +109,7 @@ sequenceDiagram
 ## 2026-12-03：瞬态 TLS 记录传输故障可重试、Microcompact 防抖动门限与工具流首字口径
 
 现场长会话调查确认三项问题：
+
 1. 底层 BoringSSL/OpenSSL 在连接复用或链路波动时抛出的瞬态记录层错误（如 `SSLV3_ALERT_BAD_RECORD_MAC` / `SSL alert number 20`）既不属于证书信任失败，也未进入 `isNetworkFailure` / `isPrematureTransportClose`，被兜底判为 `reason: "unknown", retryable: false`，导致 21 分钟长任务在 `attempt: 1` 零重试中断。
 2. 当上下文接近工作预算且不可清理的推理/工具参数占比很高时，`microcompact` 默认仅需省 `256` tokens 即可触发 `token_pressure`，实测清理 10 条旧工具结果仅省 3.4k tokens（清理后仍高于 `172.8k` 阈值），却打碎 33.7k 前缀缓存并在 `172.8k–192k` 区间反复震荡。
 3. 模型直接流式输出 `tool_input_start` / `tool_input_delta` 而无前置文本或推理 delta 时，`firstModelTokenAt` 返回 `undefined`，导致 `model_usage.time_to_first_token_ms` 为 `null`。
@@ -132,3 +133,44 @@ sequenceDiagram
 - **E06**：`APICallError` 包装 `"Cannot connect to API: ... SSLV3_ALERT_BAD_RECORD_MAC ... SSL alert number 20"`、`UNEXPECTED_EOF_WHILE_READING`、`ECONNABORTED`/`EPIPE`/`UND_ERR_CLOSED` 归为 `network_error` 且 `retryable: true`；`CERT_HAS_EXPIRED` / `UNABLE_TO_VERIFY_LEAF_SIGNATURE` 仍为 `tls_error` 且 `retryable: false`；带 HTTP 400 状态码或 `SyntaxError` 即使文案含关键字也不误判为可重试网络错误。
 - **C10**：高阈值 `token_pressure` 场景下，仅省 ~3.5k tokens 且清理后仍高于阈值时跳过并返回 `below_min_savings`；可观回收（如 ≥ 5% 且落回阈值以下，或 ≥ 10%）正常应用；`TimeBased`、显式 `minTokenSavings` 及既有小阈值夹具回归保持通过。
 - **U01**：仅产出 `tool_input_start` / `tool_input_delta` 而无文本/推理 delta 的模型请求能正确算出 `firstTokenAt` 与 `timeToFirstTokenMs`，且有前置文本/推理 delta 时仍取最早事件时间戳。
+
+## 2026-12-03（续）：非正常空回复（finishReason=other/unknown/error）有界自动续跑
+
+现场长会话排查确认：上游流在仅输出少量思考（reasoning）后于未产出任何可见正文和工具调用时提前结束，返回 `finishReason: "other"`、`rawFinishReason: undefined` 及非零 `usage`（含输入与推理 token）。由于 adapter 层 `isZeroOutputModelCompletion` 与 core 层 `isSuspiciousEmptyModelResult` 均要求零用量以防盲目重放已计费请求，而 `turn-model-step-result.ts` 在无工具调用且未命中 `length` 续写时直接落入正常收口，最终把仅有半截思考的空回复标记为 `turn.completed` 静默结束。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Adapter as Runner / Adapter
+  participant Step as commitModelStepResult
+  participant State as TurnRequestState
+  participant Store as SessionStore
+  Adapter-->>Step: finishReason=other/unknown/error, text="", toolCalls=[], usage>0
+  Step->>State: classifyIncompleteEmptyContinuation(count < 2?)
+  alt count < 2 (continue)
+    Step->>Store: persistCompletedAssistantStep(includeEmptyAssistant=false)
+    Step->>State: appendIncompleteEmptyContinuation(queryScope=output_token_continuation)
+    Step-->>Step: return "output_continuation"（下一请求保前缀续跑）
+  else count >= 2 (exhausted)
+    Step->>Store: persistCompletedAssistantStep + persistOutputTokenLimitErrorCarrier
+    Step->>State: completeOutputTokenRecovery & steerable=false
+    Step-->>Step: throw retryable ModelError(reason=incomplete_empty_model_response)
+  end
+```
+
+- **边界与唯一所有者**（所有者：`turn-output-token-continuation.ts`、`turn-loop-state.ts`、`turn-model-step-result.ts`）：
+  - 不放宽 adapter 层零用量重试边界，保持已计费请求不在 adapter 静默重放的约束。
+  - 仅在同时满足以下条件时进入异常空回复恢复：非 `automationCreateLimitReached` 本地终态、未命中 `outputTokenContinuation`（`length`/`max_tokens`/`model_context_window_exceeded` 沿用既有 3 次输出续写）、未命中 `contextExceeded` 与零用量 `suspicious_empty`、可见正文长度为 `0`、provider 工具调用数为 `0`，且归一化后的 `finishReason` 为空或属于 `other` / `unknown` / `error`，同时 `rawFinishReason` 为空或同样属于 `other` / `unknown` / `error`。
+  - 严禁劫持 `stop`、`end_turn`、`tool-calls`、`content-filter`、`content_filter`、`refusal`、`pause_turn` 或 `length` 等明确语义终态。
+  - **有界自动续跑**：在 `TurnRequestState` 增加可选计数 `incompleteEmptyContinuationCount`，最多自动续跑 `2` 次；续跑提示复用 `queryScope: "output_token_continuation"`，确保只进入当轮 live provider 请求，不写入 canonical `MessageHistory`、持久化 `ModelRequest` 或压缩摘要。
+  - 续跑期间通过统一判定 `isTurnContinuationRecoveryActive` 跳过冗余的中间态 reminder/recall 准备；步骤提交沿用 `persistCompletedAssistantStep(..., { includeEmptyAssistant: false })`（含推理时保留账单/推理记录并在下次请求由既有 `normalizeReasoningHistory` 剥离孤立纯推理消息以维持前缀缓存，全空时清理空占位消息）；任一正常步骤或工具调用后重置计数。
+  - **耗尽收口**：连续超过 2 次仍返回非正常空回复时，清理恢复计数、关闭 `steerable`、通过 `persistOutputTokenLimitErrorCarrier` 持久化可冷恢复错误载体，并抛出可重试的 `CoreErrorType.ModelError`（`reason: "incomplete_empty_model_response"`、`providerCode: "incomplete_empty_model_response"`、`source: "provider"`、`recoverable: true`），绝不静默返回 `completed`。
+
+### 验收
+
+- **E07**：
+  - 含推理但无正文/工具调用且 `finishReason: "other"`（`rawFinishReason: undefined`、非零 usage）触发 `model.response.incomplete_empty` 告警、追加 turn-local 续跑条目并返回 `"output_continuation"`；下一正常步骤成功后清空计数且续跑条目不污染 `MessageHistory` / `recordedMessages`。
+  - 无推理且无正文/工具调用的非零用量 `finishReason: "other"` 清理空占位 assistant 行并自动续跑。
+  - 连续 3 次返回非正常空回复在耗尽 2 次续跑后持久化错误载体并抛出可重试 `ModelError(reason="incomplete_empty_model_response")`，不会静默完成。
+  - `finishReason: "stop"`、`finishReason: "content-filter"`、`rawFinishReason: "content_filter"` / `"refusal"` / `"stop"` 以及 `automationCreateLimitReached` 均不触发该恢复。

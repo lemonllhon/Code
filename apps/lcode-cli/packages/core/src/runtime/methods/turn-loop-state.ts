@@ -68,6 +68,8 @@ export interface TurnRequestState {
   readonly branchGeneration: number;
   entries: readonly RuntimeMessageEntry[];
   outputTokenContinuationCount: number;
+  /** 连续非正常空回复（other/unknown/error 且无可见正文与工具调用）的自动续跑次数。 */
+  incompleteEmptyContinuationCount?: number;
 }
 
 export interface RegularTurnLoopState {
@@ -240,7 +242,9 @@ export async function withTurnRecallOverlaysDetached<TResult>(
           const list = insertedAfterAnchor.get(anchor) ?? [];
           list.push(entry);
           insertedAfterAnchor.set(anchor, list);
-        } else {
+        } else if (entry.kind !== "attachment" || entry.metadata.source !== "read_budget_review") {
+          // read_budget_review 仅针对压缩前的旧阅读上下文；若全量 compact 已替换其原锚点，
+          // 自动释放该提示，不再将其追到压缩后的新历史尾部。
           trailing.push(entry);
         }
       }
@@ -262,7 +266,8 @@ function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
     (entry.metadata.source === "memory_recall" ||
       entry.metadata.source === "session_recall" ||
       entry.metadata.source === "git_context" ||
-      entry.metadata.source === "project_directory_rules")
+      entry.metadata.source === "project_directory_rules" ||
+      entry.metadata.source === "read_budget_review")
   );
 }
 

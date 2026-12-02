@@ -35,6 +35,7 @@ import {
   appendTurnRequestEntries,
   assertTurnRequestBranch,
   commitTurnRequestEntries,
+  isTurnContinuationRecoveryActive,
 } from "./turn-output-token-continuation.js";
 import { activateExecutionFailoverAtSafeBoundary } from "./model-failover-router.js";
 import { clearGitContextForModelStep } from "./turn-git-context.js";
@@ -97,7 +98,7 @@ export async function runRegularTurnLoop(
       );
     }
     throwIfTurnAborted(state.turnAbortSignal);
-    const outputTokenRecoveryActive = state.turnRequestState.outputTokenContinuationCount > 0;
+    const outputTokenRecoveryActive = isTurnContinuationRecoveryActive(state.turnRequestState);
     // guide 只允许由完整 tool result batch 设置这个一次性诊断；普通 queue 不在
     // model roundtrip 起点消费，避免把未来 turn 错并入当前 product turn。
     const drainedSteerForNextRequest = state.drainedSteerForNextRequest;

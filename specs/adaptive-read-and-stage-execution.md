@@ -65,3 +65,20 @@ sequenceDiagram
 - 架构检查 violations=0/new=0；原图 124 个唯一节点、188 条边端点有效，新增 2 个源码 seed 已核验。新职责拆入小模块，未新增状态 owner、独立队列或文件 writer。
 - macOS/Linux 没有原生系统实测，只有可跨平台运行的纯逻辑/参数分支及测试入口；本机 sh 仍是 Windows 环境，不作为 Linux 证明。没有真实 API 或浏览器操作测试，不声称实际模型技能遵循率、总完成时间或 RSS 已改善；真实对照仍须用户确认。
 - 需要重新构建、安装并重启使用新 Runtime；无新增默认开关、无 Agent 自动回收，也未生成桌面安装包。其他本地改动保持。
+
+## 2026-12-03：read_budget_review 改为缓存稳定的 turn-local overlay
+
+现场长会话分析确认：`beginTurnModelRequest` 此前仅把 `read_budget_review` 临时拼在单次请求的 `reviewedEntries` 尾部，导致该提示在触发当步抢占动态 `cacheControl` 断点，而紧接着的下一步该条目消失并被新的 `assistant` 消息覆盖，造成前缀缓存从该位置截断。
+
+### 规则与所有权
+
+- **原地固定为 turn-local overlay**（所有者：`turn-request-projection.ts`、`turn-loop-state.ts`）：
+  - `isTurnRecallOverlayEntry` 纳入 `metadata.source === "read_budget_review"`。
+  - 当 `beginTurnModelRequest` 产生 `read_budget_review` 提示（来自 `fileInvestigation.pending` 或 `prepareReadBudget`）时，一次性通过 `appendTurnRequestEntries` 原地写入 `state.turnRequestState.entries`，后续同轮步骤与重试保持原位不变、不重复追加，从而稳定前缀与 `cacheControl` 断点。
+  - 依然通过 `filterTurnRecallOverlayEntries` 排除在 canonical `MessageHistory`、持久化 `ModelRequest` 与压缩摘要之外，维持原有“不写入 accepted history / 不阻塞继续 / 新 turn 重置”的产品语义。
+  - 在 `withTurnRecallOverlaysDetached` 中：未发生压缩或仅微压缩保留原锚点时按原锚点复原；若全量压缩替换了其原锚点，则随旧阅读上下文自动丢弃，不重新追到压缩后尾部。
+
+### 验收
+
+- 触发 `read_budget_review` 的首次与后续同轮 `beginTurnModelRequest` 在 `supportsMidConversationSystem = true / false` 下均保持同一条 `read_budget_review` 原位稳定（仅出现一次，不因下一步消失而偏移索引）；`recordedMessages` 与 `MessageHistory` 不包含该提示。
+- `withTurnRecallOverlaysDetached` 在无变更与微压缩保留锚点时原位保留 `read_budget_review`，全量压缩替换其锚点时自动丢弃。

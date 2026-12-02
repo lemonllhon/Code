@@ -7,7 +7,10 @@ import {
 } from "../../memory/effect-observation.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { appendTurnRequestEntries } from "./turn-output-token-continuation.js";
+import {
+  appendTurnRequestEntries,
+  isTurnContinuationRecoveryActive,
+} from "./turn-output-token-continuation.js";
 
 export interface PreparedProjectMemoryRecall {
   attachment?: string;
@@ -22,7 +25,7 @@ export async function prepareProjectMemoryRecallForTurn(
   if (
     state.memoryRecallAttempted ||
     state.modelStepCount !== 0 ||
-    state.turnRequestState.outputTokenContinuationCount > 0
+    isTurnContinuationRecoveryActive(state.turnRequestState)
   ) {
     return {};
   }

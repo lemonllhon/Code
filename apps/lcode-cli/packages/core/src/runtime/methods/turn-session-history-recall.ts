@@ -14,7 +14,10 @@ import { isSessionHistorySearchTaskType } from "../../session-context/session-hi
 import { searchSessionHistory } from "../../session-context/session-history-search-service.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { appendTurnRequestEntries } from "./turn-output-token-continuation.js";
+import {
+  appendTurnRequestEntries,
+  isTurnContinuationRecoveryActive,
+} from "./turn-output-token-continuation.js";
 
 const INFO_SUMMARY_LATENCY_THRESHOLD_MS = 50;
 
@@ -66,7 +69,7 @@ export async function prepareSessionHistoryRecallForTurn(
   if (
     state.sessionHistoryRecallAttempted ||
     state.modelStepCount !== 0 ||
-    state.turnRequestState.outputTokenContinuationCount > 0
+    isTurnContinuationRecoveryActive(state.turnRequestState)
   ) {
     return {};
   }

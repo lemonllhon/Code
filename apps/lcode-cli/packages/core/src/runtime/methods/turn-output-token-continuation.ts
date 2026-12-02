@@ -1,6 +1,11 @@
 import type { RuntimeModelTextResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { createTurnCancelledError, toTokenUsageInfo } from "../helpers/index.js";
+import { CoreErrorType, createCoreError } from "../deps.js";
+import {
+  createTurnCancelledError,
+  projectExecutionErrorPayload,
+  toTokenUsageInfo,
+} from "../helpers/index.js";
 import {
   countContextPrefixMessages,
   createRuntimeAssistantEntry,
@@ -12,15 +17,23 @@ import type { RegularTurnLoopState, TurnRequestState } from "./turn-loop-state.j
 const OUTPUT_TOKEN_CONTINUE_PROMPT =
   "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.";
 
+const INCOMPLETE_EMPTY_CONTINUE_PROMPT =
+  "Your previous response ended unexpectedly before producing a reply or tool call. Continue directly — no apology, no recap.";
+
 export const OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE =
   "The model's response exceeded the output token maximum.";
 
+export const INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE =
+  "The model response ended unexpectedly without producing any text or tool call.";
+
 const MAX_OUTPUT_TOKEN_CONTINUATIONS = 3;
+export const MAX_INCOMPLETE_EMPTY_CONTINUATIONS = 2;
 const OUTPUT_LIMIT_RAW_REASONS = new Set([
   "max_tokens",
   "max_output_tokens",
   "model_context_window_exceeded",
 ]);
+const INCOMPLETE_EMPTY_FINISH_REASONS = new Set(["other", "unknown", "error"]);
 
 type OutputTokenContinuationDecision = "continue" | "exhausted" | "none";
 
@@ -35,6 +48,39 @@ export function classifyOutputTokenContinuation(input: {
     return "none";
   }
   return input.continuationCount < MAX_OUTPUT_TOKEN_CONTINUATIONS ? "continue" : "exhausted";
+}
+
+export function isIncompleteEmptyFinishReason(
+  finishReason: string | undefined,
+  rawFinishReason: string | undefined,
+): boolean {
+  const normalizedFinish = finishReason?.trim().toLowerCase() ?? "";
+  if (normalizedFinish.length > 0 && !INCOMPLETE_EMPTY_FINISH_REASONS.has(normalizedFinish)) {
+    return false;
+  }
+  const normalizedRaw = rawFinishReason?.trim().toLowerCase() ?? "";
+  if (normalizedRaw.length > 0 && !INCOMPLETE_EMPTY_FINISH_REASONS.has(normalizedRaw)) {
+    return false;
+  }
+  return true;
+}
+
+export function classifyIncompleteEmptyContinuation(input: {
+  finishReason: string | undefined;
+  rawFinishReason: string | undefined;
+  responseLength: number;
+  toolCallCount: number;
+  continuationCount: number;
+}): OutputTokenContinuationDecision {
+  // 根因：上游流在仅输出少量思考后以 finishReason=other/unknown/error 提前结束时，
+  // 因 usage 非零不会被 adapter/core 的零用量空响应保护拦截，此前会静默结束为空回复。
+  // 修复依据：仅在无可见正文、无工具调用且原始/归一化 finishReason 均非明确终态（如 stop/
+  // content-filter/refusal/length）时允许有界自动续跑，耗尽后转显式可重试错误。
+  if (input.responseLength > 0 || input.toolCallCount > 0) return "none";
+  if (!isIncompleteEmptyFinishReason(input.finishReason, input.rawFinishReason)) {
+    return "none";
+  }
+  return input.continuationCount < MAX_INCOMPLETE_EMPTY_CONTINUATIONS ? "continue" : "exhausted";
 }
 
 export function isOutputTokenLimitFinishReason(
@@ -59,6 +105,13 @@ export function isOutputTokenLimitFinishReason(
 function createOutputTokenContinuationEntry(): RuntimeMessageEntry {
   return {
     ...createRuntimeUserEntry(OUTPUT_TOKEN_CONTINUE_PROMPT),
+    queryScope: "output_token_continuation",
+  };
+}
+
+function createIncompleteEmptyContinuationEntry(): RuntimeMessageEntry {
+  return {
+    ...createRuntimeUserEntry(INCOMPLETE_EMPTY_CONTINUE_PROMPT),
     queryScope: "output_token_continuation",
   };
 }
@@ -158,10 +211,66 @@ export function appendOutputTokenContinuation(state: TurnRequestState): void {
   state.outputTokenContinuationCount += 1;
 }
 
+export function appendIncompleteEmptyContinuation(state: TurnRequestState): void {
+  appendTurnRequestEntries(state, [createIncompleteEmptyContinuationEntry()]);
+  state.incompleteEmptyContinuationCount = (state.incompleteEmptyContinuationCount ?? 0) + 1;
+}
+
+export function isTurnContinuationRecoveryActive(state: TurnRequestState): boolean {
+  return (
+    state.outputTokenContinuationCount > 0 || (state.incompleteEmptyContinuationCount ?? 0) > 0
+  );
+}
+
 export function completeOutputTokenRecovery(state: TurnRequestState): void {
   state.outputTokenContinuationCount = 0;
+  state.incompleteEmptyContinuationCount = 0;
 }
 
 export function finishOutputTokenRecovery(state: TurnRequestState): void {
   completeOutputTokenRecovery(state);
+}
+
+export function createContinuationExhaustedError(input: {
+  kind: "output_limit" | "incomplete_empty";
+  finishReason?: string;
+  rawFinishReason?: string;
+}): {
+  error: ReturnType<typeof createCoreError>;
+  persistedError: { data: Record<string, unknown>; name: string };
+} {
+  const isOutputLimit = input.kind === "output_limit";
+  const message = isOutputLimit
+    ? OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE
+    : INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE;
+  const reason = isOutputLimit ? "model_output_limit_exceeded" : "incomplete_empty_model_response";
+  const error = createCoreError(CoreErrorType.ModelError, message, {
+    context: {
+      providerCode: reason,
+      reason,
+      source: "provider",
+      ...(!isOutputLimit && input.finishReason !== undefined
+        ? { finishReason: input.finishReason }
+        : {}),
+      ...(!isOutputLimit && input.rawFinishReason !== undefined
+        ? { rawFinishReason: input.rawFinishReason }
+        : {}),
+    },
+    recoverable: true,
+  });
+  const projection = projectExecutionErrorPayload(error, message);
+  return {
+    error,
+    persistedError: {
+      name: projection.code ?? error.type,
+      data: {
+        ...(projection.code ? { code: projection.code } : {}),
+        message: projection.message,
+        // 既有 cold hydration 用 retryable 恢复 UI recoverable；这里复用该字段，
+        // 不为单一错误扩展 transcript/hydration schema。
+        retryable: error.recoverable,
+        ...(projection.attribution ? { attribution: projection.attribution } : {}),
+      },
+    },
+  };
 }

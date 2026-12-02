@@ -4,9 +4,7 @@ import {
 } from "@lcode/shared/provider-execution-policy";
 import { persistAssistantContent } from "./assistant-content-persistence.js";
 import {
-  CoreErrorType,
   SessionEventType,
-  createCoreError,
   getModelUsageTotalTokens,
   traceContextToLogContext,
   TurnMachineImpl,
@@ -14,7 +12,6 @@ import {
 import {
   createModelContextExceededFinishError,
   objectKeys,
-  projectExecutionErrorPayload,
   finalizeSuspiciousEmptyModelResult,
   isContextExceededFinishReason,
   isSuspiciousEmptyModelResult,
@@ -34,11 +31,14 @@ import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { recordModelHistoryRound } from "./turn-loop-state.js";
 import { recordMainTurnCacheHitUsage, recordMainTurnModelUsage } from "./turn-model-step-usage.js";
 import {
+  appendIncompleteEmptyContinuation,
   appendOutputTokenContinuation,
+  classifyIncompleteEmptyContinuation,
   classifyOutputTokenContinuation,
   commitAssistantToTurnRequest,
   completeOutputTokenRecovery,
-  OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE,
+  createContinuationExhaustedError,
+  MAX_INCOMPLETE_EMPTY_CONTINUATIONS,
 } from "./turn-output-token-continuation.js";
 import { hasExecutionFailoverTarget } from "./model-failover-router.js";
 import type {
@@ -280,7 +280,40 @@ export async function commitModelStepResult(
   const executableToolCalls = toolCalls.filter((toolCall) => !toolCall.providerExecuted);
   const streamedToolResults = await streamingToolCoordinator.drain(executableToolCalls);
   if (toolCalls.length > 0) state.continuedAnswerParts = undefined;
-  if (outputTokenContinuation !== "none") {
+  const incompleteEmptyContinuation =
+    localTerminalResponse || outputTokenContinuation !== "none"
+      ? "none"
+      : classifyIncompleteEmptyContinuation({
+          continuationCount: state.turnRequestState.incompleteEmptyContinuationCount ?? 0,
+          finishReason: result.finishReason,
+          rawFinishReason,
+          responseLength,
+          toolCallCount: providerToolCallCount,
+        });
+  const activeContinuation =
+    outputTokenContinuation !== "none"
+      ? ({ kind: "output_limit", decision: outputTokenContinuation } as const)
+      : incompleteEmptyContinuation !== "none"
+        ? ({ kind: "incomplete_empty", decision: incompleteEmptyContinuation } as const)
+        : undefined;
+  if (activeContinuation) {
+    if (activeContinuation.kind === "incomplete_empty") {
+      this.logger?.warn("Model response ended unexpectedly without text or tool calls", {
+        ...traceContextToLogContext(modelTraceContext),
+        continuationCount: state.turnRequestState.incompleteEmptyContinuationCount ?? 0,
+        decision: activeContinuation.decision,
+        event: "model.response.incomplete_empty",
+        finishReason: result.finishReason,
+        maxContinuations: MAX_INCOMPLETE_EMPTY_CONTINUATIONS,
+        module: "core.runtime",
+        rawFinishReason,
+        reasoningBlockCount: result.reasoning?.length ?? 0,
+        status: "completed",
+        usageInputTokens: usage.inputTokens,
+        usageOutputTokens: usage.outputTokens,
+        usageReasoningTokens: usage.reasoningTokens,
+      });
+    }
     // 召回和续写已在当轮工作集；发送时注入的项目指令若回灌，续步会重复携带旧版本。
     const assistantCommitted = await persistCompletedAssistantStep(this, state, {
       assistantPersistenceAnchor,
@@ -291,45 +324,30 @@ export async function commitModelStepResult(
       result,
     });
     if (assistantCommitted) recordModelHistoryRound(state);
-    if (outputTokenContinuation === "continue") {
-      if (assistantCommitted) (state.continuedAnswerParts ??= []).push(state.modelResponse);
-      appendOutputTokenContinuation(state.turnRequestState);
+    if (activeContinuation.decision === "continue") {
+      if (activeContinuation.kind === "output_limit") {
+        if (assistantCommitted) (state.continuedAnswerParts ??= []).push(state.modelResponse);
+        appendOutputTokenContinuation(state.turnRequestState);
+      } else {
+        // 根因：上游流在仅输出少量思考后以 finishReason=other/unknown/error 提前断开，
+        // 非零用量绕过 adapter/core 零用量保护，此前会静默结束为空回复。
+        // 修复依据：在步骤提交边界复用 turn-local continuation 自动续跑（最多 2 次），
+        // 保留前序推理与前缀缓存，耗尽时显式抛出可重试错误而非静默 completed。
+        appendIncompleteEmptyContinuation(state.turnRequestState);
+      }
       state.reactiveCompactAttemptedInCurrentModelStep = false;
       state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
       return "output_continuation";
     }
 
-    const exhaustedError = createCoreError(
-      CoreErrorType.ModelError,
-      OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE,
-      {
-        context: {
-          providerCode: "model_output_limit_exceeded",
-          reason: "model_output_limit_exceeded",
-          source: "provider",
-        },
-        recoverable: true,
-      },
-    );
-    const exhaustedErrorProjection = projectExecutionErrorPayload(
-      exhaustedError,
-      OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE,
-    );
+    const { error: exhaustedError, persistedError } = createContinuationExhaustedError({
+      kind: activeContinuation.kind,
+      finishReason: result.finishReason,
+      rawFinishReason,
+    });
     completeOutputTokenRecovery(state.turnRequestState);
     await persistOutputTokenLimitErrorCarrier(this, state, {
-      error: {
-        name: exhaustedErrorProjection.code ?? exhaustedError.type,
-        data: {
-          ...(exhaustedErrorProjection.code ? { code: exhaustedErrorProjection.code } : {}),
-          message: exhaustedErrorProjection.message,
-          // 既有 cold hydration 用 retryable 恢复 UI recoverable；这里复用该字段，
-          // 不为单一错误扩展 transcript/hydration schema。
-          retryable: exhaustedError.recoverable,
-          ...(exhaustedErrorProjection.attribution
-            ? { attribution: exhaustedErrorProjection.attribution }
-            : {}),
-        },
-      },
+      error: persistedError,
       finishReason: result.finishReason,
       model,
       modelTraceContext,

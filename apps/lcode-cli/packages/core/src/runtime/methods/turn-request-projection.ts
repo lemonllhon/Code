@@ -89,16 +89,26 @@ export function beginTurnModelRequest(
       systemReminderAttachmentEntry("project_directory_rules", directoryRuleAttachmentBody),
     ]);
   }
-  const originalEntries = state.turnRequestState.entries;
-  const readReview = prepareReadBudget(originalEntries, state.readReviewNoticeIssued);
+  const readReview = prepareReadBudget(
+    state.turnRequestState.entries,
+    state.readReviewNoticeIssued,
+  );
   state.readBudget = readReview.budget;
   state.readReviewNoticeIssued = readReview.noticeIssued;
   const investigationNotice = state.fileInvestigation?.pending;
   if (state.fileInvestigation) state.fileInvestigation.pending = undefined;
   const notice = investigationNotice ?? readReview.notice;
-  const reviewedEntries = notice
-    ? [...originalEntries, systemReminderAttachmentEntry("read_budget_review", notice)]
-    : originalEntries;
+  // 根因：此前 read_budget_review 仅临时追加到单次请求尾部，当步抢占动态 cacheControl
+  // 断点后在下一步消失并被新的 assistant 覆盖，导致前缀缓存从该位置断裂。
+  // 修复依据：改为 turn-local overlay 原地写入 state.turnRequestState.entries（由
+  // filterTurnRecallOverlayEntries 排除持久化、accepted history 与压缩摘要；
+  // 全量压缩替换其锚点时自动释放），确保同轮后续步骤前缀与缓存断点连续稳定。
+  if (notice) {
+    appendTurnRequestEntries(state.turnRequestState, [
+      systemReminderAttachmentEntry("read_budget_review", notice),
+    ]);
+  }
+  const originalEntries = state.turnRequestState.entries;
   const execution = runtime.activeForegroundExecution;
   const override =
     execution?.foregroundExecutionId === state.foregroundExecutionId
@@ -111,7 +121,7 @@ export function beginTurnModelRequest(
       : state.promptInstruction;
   const promptInstruction =
     candidate && !promptInstructionMatchesModel(candidate, state.model) ? null : candidate;
-  let requestEntries = reviewedEntries;
+  let requestEntries = originalEntries;
   if (promptInstruction) {
     // 常规 prompt_attachment 会被投影到对话中段。项目提示词在每次请求中单独作为系统前缀，
     // 放在内置系统指令之后，兼容只允许开头 system 的供应商，也不进入会话历史。
@@ -168,7 +178,7 @@ export function beginTurnModelRequest(
 
   return {
     latestRealUserMessageIndex: providerProjection.diagnostics.latestRealUserMessageIndex,
-    // 复核提示经过原模型能力/消息顺序投影，不写 accepted history 或召回覆盖层。
+    // 复核提示作为 turn-local overlay 经过原模型能力/消息顺序投影，不写 accepted history 或持久化请求。
     messages: providerProjection.messages,
     recordedMessages: recordableProjection.messages,
     requestEntries,
