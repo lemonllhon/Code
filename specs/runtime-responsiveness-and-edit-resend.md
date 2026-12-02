@@ -155,3 +155,79 @@ windowControllerTaskListRegistry [唯一 Renderer 列表索引缓存所有者]
 2. **渲染动画与失焦暂停回归测试**：扩展 `rendererAnimationPerformance.test.ts`，验证 6 个动画不再使用 `box-shadow` / `background-position` / `background-color` / `fill` + `var(--`、存在 `html[data-lcode-window-focus="blurred"]` 暂停规则、以及 `aemeathWallpaper.ts` 在非眨眼期间采用定时调度而非持续 `rAF`。
 3. **重复快照去重单测**：扩展 `windowControllerTaskListRegistry.budget.test.ts`，验证等价快照不驱逐缓存、不触发通知，内容变化快照正常刷新。
 4. **外观设置与动态壁纸 E2E**：验证工作区背景关闭隐藏调节项且重新开启恢复参数、启动动画关闭/静音场景隐藏无关控件、桌面宠物设置显示当前宠物与窄屏无溢出、以及 `wallpaper-visibility` / `composer-model-emphasis` / `startup-scene-editor` / `appearance-wallpaper` 回归全部通过。
+
+---
+
+## 第三轮治理：后端全链路性能优化（Git 子进程、SQLite、V4 订阅重连、MCP 连接池与后台记忆提取）（2026-12-02）
+
+### 实测证据（`2026-12-02 13:43–14:58`，72 分钟真实使用日志与 SQLite 剖析）
+
+基于 `C:\Users\Lemon\.lcode\v2\logs\2026-12-02.log`（`8.91 MB`）、`lcode-2026-12-02.jsonl`（`11.33 MB`）、`db.sqlite`（`388.16 MB` / WAL `15.83 MB`）与本地微基准，定位五类后端高频耗时与误报故障：
+
+1. **`git.refresh` 子进程风暴（399 次 / 72 分钟，均耗 `229.7ms`，峰值 `1,390ms`，累计 `~91.6s`）**：
+   - `gitCliRepo.resolveRepository` 仅做在途并发去重，每次 `git.refresh` 都重跑 `git rev-parse`（`~41ms`）；
+   - `gitCliRepo.getStatus` 无条件并行拉起 3 个 `git.exe`（`status` + `diff --cached --numstat` + `diff --numstat`），即使仓库干净或无暂存区更改也执行全部 diff；
+   - `fileWatcherService.isIgnoredRecursiveWatchChange` 仅过滤 `node_modules` 与 `.git/{objects,logs,fsmonitor--daemon,*.lock}`，构建/测试缓存目录（`.e2e-artifacts`、`.e2e-cache`、`.iced-host`、`.turbo`、`.vite`、`.next` 等）变化持续触发刷新；
+   - `gitRefreshScheduler` 对连续后台文件事件无冷却合批，在工作区打开或文件突发期 1 秒内触发 3 次刷新、峰值 `32 次/分钟`。
+2. **SQLite 388 MB 大库保守 PRAGMA 与残余全表 `store.messages()` 扫描**：
+   - `cli/db/db.sqlite`（`388.16 MB`，`freelist_count=7,944`）仍使用默认 `synchronous=FULL` 与 `cache_size=-2000`（2 MB）；Host `tasks-index.sqlite` 未配置扩展页缓存与 `temp_store=MEMORY`；
+   - 最大会话 `sess_01a15431`（`5,829` 条消息、`26,125` 条 part、`70.42 MB`）全表 `messages()` 耗时 **`741.0ms`**，仅读 `message` 元数据耗时 `77.5ms`（**9.6×**），单条主键查询 `< 1ms`。当前 V4 `v4-bridge-query-host.ts`（`resolveTurnUserPrompt`、`resolveUserMessageIdForRow`、`resolveStableForkTarget`）与 `v4-bridge-fork-host.ts`（`forkStableConversation`、`forkConversationBeforeInput`）仍在 Retry / Fork / Row 解析热路径全表扫描 `store.messages()`。
+3. **空闲 CLI 回收后的 `fault.subscription.runtimeRestarted` 假重连与冷启动抖动**：
+   - 工作区空闲回收退出 generation 1 后，Host 已发布 `onAgentRuntimeLifecycle("unavailable")`。随后用户切回该工作区，新订阅触发冷启动 generation 2；`lcodeAgentProcessManager.reportRuntimeAvailable` 在 `child.once("spawn")` 时因 `generation > 1` 发布 `runtimeRestarted` 与 `available`，此时 `subscribeConversationV4` 甚至尚未向 generation 2 发送 `conversation/subscribe`。
+   - `agentConversationTransport.ts`（及 `agentSessionsIndexTransport.ts`）错误地在 `onAgentRuntimeRestarted` / `available` 回调中递增 `runtimeGeneration` 并 `barrier.clear()`，导致刚返回的新一代 ACK 被当成过时 ACK 拒绝（`fault.subscription.runtimeRestarted`），白白增加一次退避重试与二次冷订阅（`lcodeAgentConnectionScope.ts` 已以 `unavailable` 作为唯一失效边界，但 UI transport 尚未对齐）。
+   - `WORKSPACE_CONNECTION_KEEP_WARM_MS` 为 3 分钟（180s），多项目切换期间 72 分钟内反复冷重启 CLI 10 次；`pluginProcessManager` 空闲 5 分钟即退出，导致每次隔数分钟打开设置页均需付出 `~1,000ms` 冷拉起成本（实际 `plugins/list` + `plugins/overview` 仅 ~32ms）。
+4. **MCP 连接池过短空闲宽限（30s）**：
+   - `createMcpConnectionPool` 的 `DEFAULT_IDLE_GRACE_MS = 30_000` 导致 `context7`（单次连接 `~1,158ms`）与 `node_repl` 在会话租约释放 30 秒后即被关闭，短时切换会话后反复冷重连。
+5. **后台项目记忆提取二阶段共享超时饿死（3/3 `request_timeout` 全部死在 `verification`）**：
+   - `automatic-review-segments.ts` 将单个 `MEMORY_LEARNING_REQUEST_MS`（`120s`）共享给整个 segment 的两次串行模型请求（`generation` + `verification`），当 `generation` 耗时 60–80s 后，`verification` 仅剩 40–60s 被强杀并浪费全部前置 token。
+
+### 状态所有者与时序设计
+
+```text
+1. Git 只读刷新分层收敛（gitCliRepo + fileWatcherService + gitRefreshScheduler）：
+   fs.watch ──▶ fileWatcherService.isIgnoredRecursiveWatchChange（过滤构建/测试缓存段）
+     ▼
+   useGitRepository ──▶ createGitRefreshScheduler(minIntervalMs=400，extended=true 零延迟直通)
+     ▼
+   gitCliRepo [唯一 Git CLI 读取缓存所有者]
+     ├─ resolveRepository：成功仓库缓存 15s（invalidate() 或 git status 异常立即失效）
+     └─ getStatus：先跑 git status --porcelain=v2 -z
+           ├─ 无暂存变更 → 跳过 git diff --cached --numstat
+           └─ 无已跟踪工作树变更 → 跳过 git diff --numstat
+           （干净仓库 4 次 git.exe → 1 次；纯未暂存改动 4 次 → 2 次）
+
+2. SQLite 与 V4 点查收敛（adapters/storage + bootstrap/lcode-protocol）：
+   - migration-runner（非 :memory: WAL）：synchronous=NORMAL, cache_size=-32768, temp_store=MEMORY, mmap_size=67108864（best-effort）；close() 前 best-effort PRAGMA optimize。
+   - taskIndexRepo / automationRepo：补充 cache_size=-8192, temp_store=MEMORY。
+   - v4-bridge-query-host / stable-fork-target / v4-bridge-fork-host：
+       优先使用 sessionStore.messageWithParts（主键点查）与 messageInfos + messagesByIds（零无关 part 解码），缺失可选端口方法时回退至 sessionStore.messages()。
+
+3. V4 订阅换代失效边界对齐（与 lcodeAgentConnectionScope 完全一致）：
+   Gen 1 退出（idle / crash / recycle）
+     ──▶ Host 发 onAgentRuntimeLifecycle("unavailable")
+     ──▶ agentConversationTransport / agentSessionsIndexTransport：
+           唯一在此边界 runtimeGeneration++ + barrier.clear() + decoder.clear()
+   随后冷订阅 Gen 2：
+     ──▶ subscribe() 登记 pending（记 subscribeRuntimeGeneration）
+     ──▶ Host spawn Gen 2 → 发 available / runtimeRestarted（不再误清 Gen 2 的 pending！）
+     ──▶ Host 向 Gen 2 发 conversation/subscribe → ACK 返回 → 直接激活，0 次假重连
+   （无 onAgentRuntimeLifecycle 的旧兼容路径仍回退到 onAgentRuntimeRestarted 失效。）
+   desktop-continuous 与 web-remote-replayable 共享同一 Host 路由与序列边界，不改变重放语义。
+
+4. 保活与超时边界：
+   - WORKSPACE_CONNECTION_KEEP_WARM_MS：180_000 → 600_000（仍受 runtimeMemoryBudget 压力回收约束）；
+   - pluginProcessManager 空闲回收：独立常量 PLUGIN_LANE_IDLE_TIMEOUT_MS = 15 * 60_000（保持独立控制面进程与 chat 队列隔离，测试仍可通过 pluginIdleTimeoutMs 覆盖）；
+   - MCP 连接池 DEFAULT_IDLE_GRACE_MS：30_000 → 180_000（managed projectEnvironment stdio 仍在 refCount===0 立即关闭；pool.close() 仍立即全清）；
+   - 项目记忆提取：automatic-review-segments 保留总段上限（2 × MEMORY_LEARNING_REQUEST_MS）并将单次模型请求超时 MEMORY_LEARNING_REQUEST_MS 分别施加于 generation 与 verification 阶段，避免第二阶段被第一阶段耗尽预算。
+```
+
+### 第三轮验收场景
+
+1. **Git 仓库缓存与按需 `numstat` 单测**：验证 `gitCliRepo` 在 TTL 内复刷新不再重复执行 `rev-parse`（`invalidate()` 后重查）、干净仓库跳过全部 `diff --numstat`、仅未暂存改动跳过 `diff --cached --numstat`、仅暂存改动跳过未暂存 `diff --numstat`，且 `gitRefresh.integration.test.ts` 全量通过。
+2. **FileWatcher 与调度合批单测**：验证 `.e2e-artifacts` / `.iced-host` / `.turbo` / `.vite` 等缓存目录变更被 `fileWatcherService` 忽略；验证 `gitRefreshScheduler` 配置 `minIntervalMs` 后合并连续后台刷新，但首次请求与 `extended=true` 立即执行。
+3. **SQLite PRAGMA 与 V4 零全表扫描单测**：
+   - 验证 `SqliteSessionStore`（磁盘库）开启 `synchronous=NORMAL`、`cache_size=-32768`、`temp_store=MEMORY`；
+   - 验证 `resolveTurnUserPrompt`、`resolveUserMessageIdForRow`、`resolveStableForkTarget`、`forkStableConversation`、`forkConversationBeforeInput` 在提供 `messageWithParts` / `messageInfos` / `messagesByIds` 时**零次**调用全量 `store.messages()`，且行为与全量路径完全等价。
+4. **冷重启无假 `runtimeRestarted` 单测**：在 `agentConversationTransport` 与 `agentSessionsIndexTransport` 单测中复现“Gen 1 `unavailable` → 新订阅在途触发 Gen 2 `available` + `runtimeRestarted` → Gen 2 ACK 返回”，断言首次订阅直接成功且无 `fault.subscription.runtimeRestarted`；同时验证 Gen 1 在途订阅期间收到 `unavailable` 仍准确拒绝迟到 ACK，以及无 `onAgentRuntimeLifecycle` 时兼容回退。
+5. **MCP 连接池与记忆提取超时单测**：验证 `createMcpConnectionPool` 默认空闲宽限为 3 分钟且显式覆盖生效；验证 `runAutomaticMemoryReview` 中 `generation` 与 `verification` 各自拥有独立的 `MEMORY_LEARNING_REQUEST_MS` 单请求截止时间，且显式取消（`AbortError`）与超时（`TimeoutError`）错误码稳定。
+6. **全量验证门禁**：执行相关单元测试、`pnpm architecture:check --changed`（`violations: 0`）、变更文件 `oxfmt --check` 与 `oxlint`、根工作区 `pnpm typecheck`（8 GiB 堆）并如实汇报结果。

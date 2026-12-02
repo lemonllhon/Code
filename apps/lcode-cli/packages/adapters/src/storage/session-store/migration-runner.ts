@@ -47,6 +47,14 @@ const DEFAULT_SQLITE_MIGRATION_WAIT_MS = 60 * 60_000;
 const ASYNC_NATIVE_BUSY_TIMEOUT_MS = 25;
 type MigrationStep = SqliteMigrationProgress | { delayMs: number };
 
+export function optimizeSqliteSessionDatabase(db: DatabaseSync): void {
+  try {
+    db.exec("pragma optimize");
+  } catch {
+    /* 关闭阶段最佳努力刷新查询统计，不影响句柄回收。 */
+  }
+}
+
 export function runSqliteSessionMigrations(
   db: DatabaseSync,
   dbPath: string,
@@ -160,6 +168,19 @@ function* migrationSteps(
         );
       }
     });
+    if (dbPath !== ":memory:") {
+      // 根因：388 MB 磁盘会话库默认 synchronous=FULL + cache_size=-2000（2 MB），
+      // Windows NTFS 下每笔写事务触发额外 fsync 且高频回盘。
+      // 修复依据：WAL 确认后启用 NORMAL 同步、32 MB 页缓存、内存临时表与 64 MB 最佳努力 mmap。
+      db.exec(
+        "pragma synchronous = normal; pragma cache_size = -32768; pragma temp_store = memory",
+      );
+      try {
+        db.exec("pragma mmap_size = 67108864");
+      } catch {
+        /* 平台或只读环境不支持 mmap 时保持普通页缓存。 */
+      }
+    }
     // 预检只决定展示；真正执行仍在拿锁后逐项核对，其他窗口完成后不会重复迁移。
     yield* acquire(() => {
       migrationFacts = {

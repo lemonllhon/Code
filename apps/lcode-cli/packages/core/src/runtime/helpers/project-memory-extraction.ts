@@ -221,7 +221,7 @@ async function executeProjectMemoryExtraction(
   });
   const abortSignal = runtime.sessionStore?.readMemoryReviewEvidence
     ? input.abortSignal
-    : AbortSignal.any([input.abortSignal, AbortSignal.timeout(MEMORY_LEARNING_REQUEST_MS)]);
+    : AbortSignal.any([input.abortSignal, AbortSignal.timeout(MEMORY_LEARNING_REQUEST_MS * 2)]);
   const telemetry = runtime.agentTelemetry.detached({
     causation: input.snapshot.causation,
     executionKind: "background",

@@ -24,10 +24,26 @@ interface WatcherInstance {
 }
 
 const IGNORED_RECURSIVE_GIT_SEGMENTS = new Set(["objects", "logs", "fsmonitor--daemon"]);
+// 根因：构建、打包与测试运行期会在工作区内高频写入缓存/产物目录，递归 watcher 将其放大成连续 git.refresh。
+// 修复依据：补充明确的非源码缓存与测试产物目录段，仍保留 dist/out/build 与普通源码文件透传。
+const IGNORED_RECURSIVE_WORKSPACE_SEGMENTS = new Set([
+  "node_modules",
+  ".e2e-artifacts",
+  ".e2e-cache",
+  ".iced-host",
+  ".turbo",
+  ".vite",
+  ".next",
+  ".nuxt",
+  ".parcel-cache",
+  ".cache",
+  "__pycache__",
+  ".pytest_cache",
+]);
 
 /**
- * 根因：递归监听工作区根目录与 .git 目录时，node_modules、.git/objects、.git/logs、.git/*.lock
- * 等高频内部噪音事件每 500ms 触发一次，放大成日均 3,006 次（18.5 分钟）git.refresh 子进程风暴。
+ * 根因：递归监听工作区根目录与 .git 目录时，node_modules、构建/测试缓存目录与
+ * .git/objects、.git/logs、.git/*.lock 等高频内部噪音事件每 500ms 触发一次，放大成 git.refresh 子进程风暴。
  * 修复依据：仅在 recursive=true 时过滤明确无关的内部噪音路径；普通源码文件与 .git/HEAD、.git/index、
  * .git/refs 等核心状态文件仍原样透传。
  */
@@ -39,7 +55,7 @@ export function isIgnoredRecursiveWatchChange(
   const normalizedRel = fileName.toString().trim().replaceAll("\\", "/").replace(/^\/+/, "");
   if (!normalizedRel) return false;
   const segments = normalizedRel.split("/").filter(Boolean);
-  if (segments.some((segment) => segment === "node_modules")) return true;
+  if (segments.some((segment) => IGNORED_RECURSIVE_WORKSPACE_SEGMENTS.has(segment))) return true;
 
   const normalizedWatched = watchedDirectoryPath.replaceAll("\\", "/").replace(/\/+$/, "");
   const watchingGitDir =

@@ -121,3 +121,88 @@ test("request deadline and explicit cancellation have distinct stable codes with
     );
   }
 });
+
+test("generation and verification each receive independent per-request AbortSignals", async () => {
+  const h = reviewHarness({ allowDerivedSignals: true });
+  h.context.reviewMode = "incremental";
+  h.context.turnId = "turn_independent_signals" as import("@lcode/contracts").TurnId;
+  h.context.reviewBoundary = {
+    sessionId: REVIEW_CURRENT_SESSION,
+    startMessageId: "user",
+    messageId: "end",
+  };
+  const session = await h.context.sessionStore!.getSession(h.context.sessionId);
+  h.context.fileSystemPort!.projectMemory = {
+    inspectCapacity: async () => ({ available: true }),
+    readFile: async () => null,
+    listFiles: async () => [],
+    saveReview: async ({ draft, verification }) => ({
+      id: "prop-1",
+      revision: 1,
+      draft,
+      verification,
+      appliedItems: {},
+    }),
+    applyReview: async () => {},
+  } as unknown as ProjectMemoryPort;
+  h.context.sessionStore!.readMemoryReviewEvidence = async () => ({
+    session,
+    status: "ready",
+    startMessageID: "user",
+    throughMessageID: "end",
+    selection: "b".repeat(64),
+    content: "User: Always run pnpm test before merge. Assistant: Noted.",
+    projectedRows: 1,
+  });
+
+  const seenSignals: AbortSignal[] = [];
+  let callIndex = 0;
+  h.state.reply = (request) => {
+    seenSignals.push(request.abortSignal!);
+    callIndex += 1;
+    if (callIndex === 1) {
+      const payload = JSON.parse(String(request.messages[1]!.content)) as {
+        sources: Array<{ id: string }>;
+      };
+      return {
+        text: JSON.stringify({
+          summary: "Found workflow convention",
+          items: [
+            {
+              fileName: "workflow.md",
+              content: "Always run pnpm test before merge.",
+              reason: "Explicit user project workflow rule",
+              sourceIds: [payload.sources[0]!.id],
+            },
+          ],
+        }),
+      };
+    }
+    const payload = JSON.parse(String(request.messages[1]!.content)) as {
+      items: Array<{ itemId: string }>;
+    };
+    return {
+      text: JSON.stringify({
+        decisions: payload.items.map((item) => ({
+          itemId: item.itemId,
+          accept: false,
+          reason: "test rejection",
+        })),
+      }),
+    };
+  };
+
+  const result = await runAutomaticMemoryReview({
+    query: "Review fixture facts",
+    context: h.context,
+  });
+  assert.equal(result.status, "no-change");
+  assert.equal(seenSignals.length, 2);
+  assert.notEqual(
+    seenSignals[0],
+    seenSignals[1],
+    "generation 与 verification 必须持有独立 AbortSignal，避免首阶段耗尽次阶段超时预算",
+  );
+  assert.equal(seenSignals[0]!.aborted, false);
+  assert.equal(seenSignals[1]!.aborted, false);
+});

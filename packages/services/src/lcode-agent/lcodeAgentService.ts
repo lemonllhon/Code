@@ -360,6 +360,8 @@ const cuaOperationLogger = createServiceLogger("cua-operation-turn");
 const PLUGIN_MANAGEMENT_WORKSPACE_DIR_NAME = "plugin-workspace";
 // 状态探测完成后释放闲置的 MCP 子进程；只作用于控制面，不回收会话进程。
 const MCP_STATUS_LANE_IDLE_TIMEOUT_MS = 5 * 60_000;
+// 插件管理控制面在多次打开设置页之间保留 15 分钟热态，避免每次 listPlugins/getPluginsOverview 重复付出 ~1s 冷启动。
+const PLUGIN_LANE_IDLE_TIMEOUT_MS = 15 * 60_000;
 // 官方 Claude marketplace 首次接入需要 clone/copy GitHub 仓库，30s 默认协议超时会杀掉健康 agent。
 // 插件市场管理属于低频网络 I/O 操作，单独放宽超时，不影响普通会话消息的实时失败边界。
 const PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS = 5 * 60_000;
@@ -1095,7 +1097,7 @@ export function createLCodeAgentService(
     processLifecycleReporter: options?.processLifecycleReporter,
     lane: "plugin",
     // 插件管理 RPC 在写入完成后才返回；反向 Host 请求也由 manager 的空闲资格保护。
-    idleTimeoutMs: options?.pluginIdleTimeoutMs ?? MCP_STATUS_LANE_IDLE_TIMEOUT_MS,
+    idleTimeoutMs: options?.pluginIdleTimeoutMs ?? PLUGIN_LANE_IDLE_TIMEOUT_MS,
     waitForSpawnAdmission,
     onProcessCleanupCompleted: settleWorktreeClient,
   });

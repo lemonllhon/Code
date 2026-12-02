@@ -87,11 +87,12 @@ const registry = new Map<string, RegistryEntry>();
 const LOCAL_WORKSPACE_CONNECTION_ENDPOINT = "__base__";
 
 /**
- * 引用归零后延迟释放窗口（ms）：180 秒。
- * 根因：原 30 秒过短，用户在 2–3 个工作区之间短时切回时频繁触发 workspace-idle 回收，
- * 导致 1.5–1.8s CLI 冷重启并清空内存缓存；SessionDataLayer 仍保持 30 秒回收渲染订阅。
+ * 引用归零后延迟释放窗口（ms）：10 分钟（600 秒）。
+ * 根因：180 秒窗口下在 2–3 个活跃项目之间切换 72 分钟仍触发 10 次 workspace-idle 回收与 ~1.2s CLI 冷重启；
+ * 修复依据：延长本地空闲保活窗口至 10 分钟（仍受 Host runtimeMemoryBudget 内存压力回收约束），
+ * SessionDataLayer 仍保持 30 秒回收渲染订阅。
  */
-const WORKSPACE_CONNECTION_KEEP_WARM_MS = 180_000;
+const WORKSPACE_CONNECTION_KEEP_WARM_MS = 600_000;
 
 /** 注册表条目键 = endpoint + workspaceKey（同 workspaceKey 不同 endpoint 不共用）。 */
 function buildWorkspaceConnectionKey(scope: WorkspaceConnectionScope): string {

@@ -295,3 +295,33 @@ test("pool close attempts every adapter even when one close fails", async () => 
   assert.deepEqual(pool.stats(), { activeConnections: 0, pendingCloseConnections: 0 });
   assert.throws(() => pool.acquireLease(), /pool is closed/);
 });
+
+test("default idle grace keeps released MCP connection warm for 180s before closing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"], now: 0 });
+  const created: ReturnType<typeof fakeAdapter>[] = [];
+  const pool = createMcpConnectionPool({
+    createAdapter: ({ serverName }) => {
+      const fake = fakeAdapter(serverName);
+      created.push(fake);
+      return fake.adapter;
+    },
+  });
+  try {
+    const lease = pool.acquireLease({ sessionId: "sess-a" });
+    await lease.connectServer("context7", config, { workingDirectory: "/ws" });
+    await lease.close();
+    assert.equal(created[0]!.counts().closes, 0);
+
+    // 原 30s 窗口已过但未到 180s：连接仍保持热态可供下次复用
+    t.mock.timers.tick(60_000);
+    await Promise.resolve();
+    assert.equal(created[0]!.counts().closes, 0);
+
+    // 达到 180s 后自动关闭回收
+    t.mock.timers.tick(120_000);
+    await Promise.resolve();
+    assert.equal(created[0]!.counts().closes, 1);
+  } finally {
+    await pool.close();
+  }
+});

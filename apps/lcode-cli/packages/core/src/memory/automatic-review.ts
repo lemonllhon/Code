@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   isFileSystemPortError,
+  MEMORY_LEARNING_REQUEST_MS,
   ProjectMemoryReviewDraftSchema,
   ProjectMemoryReviewItemSchema,
   ProjectMemoryVerificationSchema,
@@ -84,7 +85,22 @@ async function applyAutomaticMemoryReview(input: {
   const port = context.fileSystemPort!.projectMemory!;
   const rootDir = context.memoryRoot!;
   context.observeMemoryReviewPhase?.("generation");
-  const draft = ProjectMemoryReviewDraftSchema.parse(await generateMemoryReviewDraft(input));
+  // 根因：后台增量学习的 generation 与 verification 两次串行模型请求过去共享同一个 120s segment 超时，
+  // 导致 generation 耗时 60–80s 后 verification 预算被饿死（实测 3/3 request_timeout 均死在核验阶段）。
+  // 修复依据：增量模式两阶段各自绑定独立单请求超时 MEMORY_LEARNING_REQUEST_MS；全量前景模式保持调用方原 signal。
+  const phaseContext = () =>
+    context.reviewMode === "incremental"
+      ? {
+          ...context,
+          abortSignal: AbortSignal.any([
+            context.abortSignal,
+            AbortSignal.timeout(MEMORY_LEARNING_REQUEST_MS),
+          ]),
+        }
+      : context;
+  const draft = ProjectMemoryReviewDraftSchema.parse(
+    await generateMemoryReviewDraft({ ...input, context: phaseContext() }),
+  );
   if (draft.items.length === 0) {
     return {
       status: "no-change",
@@ -98,7 +114,7 @@ async function applyAutomaticMemoryReview(input: {
   // 第二次请求只有冻结候选和实际来源，不继承生成者的对话/推理；模型没有写端口。
   context.observeMemoryReviewPhase?.("verification");
   const verification = ProjectMemoryVerificationSchema.parse(
-    await verifyMemoryReviewDraft({ draft, context }),
+    await verifyMemoryReviewDraft({ draft, context: phaseContext() }),
   );
   const ids = new Set(draft.items.map((item) => item.id));
   const accepted = new Set(verification.acceptedItemIds);

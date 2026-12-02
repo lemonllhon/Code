@@ -18,7 +18,7 @@ import { persistAssistantFeedback } from "../lcode-protocol-v4/assistant-feedbac
 import { createInMemorySessionEventStore } from "@lcode/contracts";
 import { resolveConversationReader } from "./conversation-reader.js";
 
-import type { SessionId } from "@lcode/contracts";
+import type { MessageId, MessageWithParts, SessionId } from "@lcode/contracts";
 
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
@@ -92,6 +92,16 @@ export function createV4QueryHost(
       if (!candidate.ok) return candidate;
       const store = context.deps.sessionStore;
       if (!store) return { ok: false, reasonCode: "guard.forkTargetAmbiguous" };
+      // 根因：长会话全表 messages() 需要解码数万条 part（实测 741ms）。
+      // 修复依据：优先使用轻量 messageInfos 元数据路径，缺失该端口能力时回退全表 messages()。
+      if (typeof store.messageInfos === "function") {
+        const messageInfos = await store.messageInfos({ sessionID: sessionId as SessionId });
+        return await resolveStableForkTargetFromTranscript({
+          candidate: candidate.candidate,
+          messageInfos,
+          store,
+        });
+      }
       const messages = await store.messages({ sessionID: sessionId as SessionId });
       return await resolveStableForkTargetFromTranscript({
         candidate: candidate.candidate,
@@ -119,9 +129,38 @@ export function createV4QueryHost(
       const turnId = context.v4Gateway?.getTurnIdForRow(sessionId, rowId) ?? null;
       const sessionStore = context.deps.sessionStore;
       if (!turnId || !sessionStore) return null;
-      const messages = await sessionStore.messages({
-        sessionID: sessionId as SessionId,
-      });
+      const sessionID = sessionId as SessionId;
+      // 根因：按 turnId 定位真实 user 起点只需检查该 turn 的 1-2 条 user 消息，无需全表解码历史 parts。
+      if (typeof sessionStore.messageInfos === "function") {
+        const infos = await sessionStore.messageInfos({ sessionID });
+        const candidateIds = infos
+          .filter((info) => info.role === "user" && String(info.anchor?.turnId ?? "") === turnId)
+          .map((info) => info.id);
+        if (candidateIds.length === 0) return null;
+        const candidates =
+          typeof sessionStore.messagesByIds === "function"
+            ? await sessionStore.messagesByIds({ sessionID, messageIDs: candidateIds })
+            : typeof sessionStore.messageWithParts === "function"
+              ? (
+                  await Promise.all(
+                    candidateIds.map((messageID) =>
+                      sessionStore.messageWithParts({ sessionID, messageID }),
+                    ),
+                  )
+                ).filter((message): message is MessageWithParts => message !== null)
+              : (await sessionStore.messages({ sessionID })).filter((message) =>
+                  candidateIds.includes(message.info.id),
+                );
+        const byId = new Map(candidates.map((message) => [message.info.id, message]));
+        for (let index = candidateIds.length - 1; index >= 0; index -= 1) {
+          const message = byId.get(candidateIds[index]!);
+          if (message && isConversationRealUserTurnStarter(message)) {
+            return String(message.info.id);
+          }
+        }
+        return null;
+      }
+      const messages = await sessionStore.messages({ sessionID });
       const user = messages
         .filter(
           (message) =>
@@ -139,14 +178,27 @@ export function createV4QueryHost(
     resolveTurnUserPrompt: async (sessionId, assistantMessageId) => {
       const sessionStore = context.deps.sessionStore;
       if (!sessionStore) return null;
-      const messages = await sessionStore.messages({
-        sessionID: sessionId as SessionId,
-      });
-      const assistantInfo = messages.find(
-        (message) => message.info.id === assistantMessageId,
-      )?.info;
-      if (assistantInfo?.role !== "assistant") return null;
-      const user = messages.find((message) => message.info.id === assistantInfo.parentID);
+      const sessionID = sessionId as SessionId;
+      // 根因：retryTurn 只需读 2 条主键记录（assistant 与其 parentID user），全表 messages() 在长会话耗时 ~741ms。
+      let user: MessageWithParts | null | undefined;
+      if (typeof sessionStore.messageWithParts === "function") {
+        const assistant = await sessionStore.messageWithParts({
+          sessionID,
+          messageID: assistantMessageId as MessageId,
+        });
+        if (assistant?.info.role !== "assistant") return null;
+        user = await sessionStore.messageWithParts({
+          sessionID,
+          messageID: assistant.info.parentID,
+        });
+      } else {
+        const messages = await sessionStore.messages({ sessionID });
+        const assistantInfo = messages.find(
+          (message) => message.info.id === assistantMessageId,
+        )?.info;
+        if (assistantInfo?.role !== "assistant") return null;
+        user = messages.find((message) => message.info.id === assistantInfo.parentID);
+      }
       if (!user || user.info.role !== "user") return null;
       const text = user.parts
         .filter(

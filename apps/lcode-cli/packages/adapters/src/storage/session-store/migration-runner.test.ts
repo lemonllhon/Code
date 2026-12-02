@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
@@ -166,4 +169,34 @@ test("startup closes rejected connections and can retry with a fresh owner", asy
     store.close();
   }
   assert.equal(closeCount, 2);
+});
+
+test("disk session database applies WAL performance PRAGMAs after migration", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "lcode-sqlite-pragma-"));
+  const dbPath = join(dir, "session.sqlite");
+  const db = new DatabaseSync(dbPath);
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  await runSqliteSessionMigrationsAsync(db, dbPath);
+
+  assert.equal(
+    String(
+      (db.prepare("pragma journal_mode").get() as { journal_mode?: string })?.journal_mode,
+    ).toLowerCase(),
+    "wal",
+  );
+  // SQLite synchronous: 1 === NORMAL
+  assert.equal(
+    (db.prepare("pragma synchronous").get() as { synchronous?: number })?.synchronous,
+    1,
+  );
+  assert.equal(
+    (db.prepare("pragma cache_size").get() as { cache_size?: number })?.cache_size,
+    -32768,
+  );
+  // SQLite temp_store: 2 === MEMORY
+  assert.equal((db.prepare("pragma temp_store").get() as { temp_store?: number })?.temp_store, 2);
 });

@@ -145,3 +145,71 @@ test("local status errors still reject refresh instead of becoming empty local l
   // status 失败不代表同批启动的 numstat 子进程已退出；等待本测试持有的进程后才能清理临时仓库。
   while (pending.size) await Promise.allSettled(pending);
 });
+
+test("refresh 复用仓库解析缓存并按实际变更按需跳过无关 diff --numstat 子进程", async (t) => {
+  const argsSeen: string[][] = [];
+  const fixture = await publishFixture(t, (command) => ({
+    ...command,
+    run: async (options) => {
+      argsSeen.push(options.args);
+      return command.run(options);
+    },
+  }));
+
+  // 1. 干净仓库：首次解析执行 rev-parse + status，跳过全部 diff --numstat。
+  await fixture.service.refresh({ ...fixture.request, includeBranchComparison: false });
+  assert.equal(
+    argsSeen.filter((args) => args[0] === "rev-parse").length,
+    1,
+    "首次刷新应解析一次仓库",
+  );
+  assert.equal(
+    argsSeen.some((args) => args.includes("--numstat")),
+    false,
+    "干净仓库不得拉起任何 diff --numstat 子进程",
+  );
+
+  // 2. TTL 内二次刷新：复用 rev-parse 缓存，仅未暂存修改跳过 diff --cached --numstat。
+  argsSeen.length = 0;
+  await writeFile(join(fixture.root, "a.txt"), "unstaged edit\n");
+  const unstagedResult = await fixture.service.refresh({
+    ...fixture.request,
+    includeBranchComparison: false,
+  });
+  assert.equal(unstagedResult.unstagedChanges.length, 1);
+  assert.equal(
+    argsSeen.some((args) => args[0] === "rev-parse"),
+    false,
+    "TTL 内二次刷新应命中 rev-parse 缓存",
+  );
+  assert.equal(
+    argsSeen.some((args) => args.includes("--cached") && args.includes("--numstat")),
+    false,
+    "无暂存变更时应跳过 diff --cached --numstat",
+  );
+  assert.equal(
+    argsSeen.some((args) => !args.includes("--cached") && args.includes("--numstat")),
+    true,
+    "存在未暂存跟踪修改时应查询 diff --numstat",
+  );
+
+  // 3. 仅暂存修改：跳过未暂存 diff --numstat，只查 diff --cached --numstat。
+  await fixture.git("add", "a.txt");
+  argsSeen.length = 0;
+  const stagedResult = await fixture.service.refresh({
+    ...fixture.request,
+    includeBranchComparison: false,
+  });
+  assert.equal(stagedResult.stagedChanges.length, 1);
+  assert.equal(stagedResult.unstagedChanges.length, 0);
+  assert.equal(
+    argsSeen.some((args) => args.includes("--cached") && args.includes("--numstat")),
+    true,
+    "存在暂存变更时应查询 diff --cached --numstat",
+  );
+  assert.equal(
+    argsSeen.some((args) => !args.includes("--cached") && args.includes("--numstat")),
+    false,
+    "无未暂存修改时应跳过工作树 diff --numstat",
+  );
+});

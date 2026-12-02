@@ -530,11 +530,10 @@ export class TaskIndexRepo {
     if (!this.db) {
       this.db = new DatabaseSync(path);
       this.dbPath = path;
-      // 多窗口 Host 共用 tasks-index；写事务和首次 schema 升级应短暂等待，而不是立即 SQLITE_BUSY。
-      this.db.exec(`PRAGMA busy_timeout = ${this.startupBusyTimeoutMs}`);
-      this.db.exec("PRAGMA foreign_keys = ON");
-      this.db.exec("PRAGMA journal_mode = WAL");
-      this.db.exec("PRAGMA synchronous = NORMAL");
+      // 多窗口 Host 共用 tasks-index；写事务和首次 schema 升级应短暂等待，同时配 8 MB 页缓存与内存临时表。
+      this.db.exec(
+        `PRAGMA busy_timeout = ${this.startupBusyTimeoutMs}; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -8192; PRAGMA temp_store = MEMORY`,
+      );
     }
     // Worker 已完成该路径的原始准备，业务连接不再重复全表修复。
     if (isTasksStoragePrepared(path, this.db)) return;

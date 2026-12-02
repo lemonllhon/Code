@@ -36,6 +36,7 @@ import { SqliteSessionMigrationError } from "./errors.js";
 import { workflowJournalMethods } from "./store-workflow-journal.js";
 import {
   DEFAULT_SQLITE_STARTUP_LOCK_TIMEOUT_MS,
+  optimizeSqliteSessionDatabase,
   runSqliteSessionMigrations,
   runSqliteSessionMigrationsAsync,
   type AsyncSqliteMigrationOptions,
@@ -203,6 +204,7 @@ export class SqliteSessionStore
 
   close(): void {
     clearSelectionContextCache(this.db);
+    optimizeSqliteSessionDatabase(this.db);
     this.db.close();
   }
 

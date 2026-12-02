@@ -368,7 +368,7 @@ export function useGitRepository(options: {
       return;
     }
     const scheduler = createGitRefreshScheduler({
-      // 单次 RPC 同时提供 summary/staged/unstaged，避免一轮三次 git status。
+      minIntervalMs: 400, // 合并高频文件事件突发；首次读取与 extended=true 零延迟直通。
       read: (extended: boolean) =>
         gitService.refresh({
           workspacePath,

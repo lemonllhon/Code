@@ -6,7 +6,13 @@ import {
   createSessionId,
 } from "@lcode/contracts";
 
-import type { SessionId, StableForkGoalBoundaryMetadata } from "@lcode/contracts";
+import type {
+  MessageId,
+  MessageWithParts,
+  SessionId,
+  SessionStorePort,
+  StableForkGoalBoundaryMetadata,
+} from "@lcode/contracts";
 
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
@@ -27,6 +33,19 @@ import {
 } from "./v4-bridge-admission-input.js";
 import { createSidebarForkHost } from "./v4-bridge-sidebar-fork.js";
 import { prepareForkWorktree } from "./worktree-fork-execution.js";
+
+async function loadSingleMessage(
+  store: SessionStorePort,
+  sessionID: SessionId,
+  messageID: string,
+): Promise<MessageWithParts | null> {
+  // 根因：fork 边界与编辑前分叉仅需读取单条目标消息元数据，全表 messages() 在长会话耗时 ~741ms。
+  if (typeof store.messageWithParts === "function") {
+    return await store.messageWithParts({ sessionID, messageID: messageID as MessageId });
+  }
+  const messages = await store.messages({ sessionID });
+  return messages.find((message) => String(message.info.id) === messageID) ?? null;
+}
 
 export function createV4ForkHost(
   context: LCodeProtocolAgentServerContext,
@@ -80,9 +99,10 @@ export function createV4ForkHost(
       if (!record) throw new Error("proto.sessionNotFound");
       const store = context.deps.sessionStore;
       if (!store) throw new Error("fault.command.stableForkStoreUnavailable");
-      const messages = await store.messages({ sessionID: sessionId as SessionId });
-      const boundary = messages.find(
-        (message) => String(message.info.id) === target.boundaryMessageId,
+      const boundary = await loadSingleMessage(
+        store,
+        sessionId as SessionId,
+        target.boundaryMessageId,
       );
       if (boundary?.info.role !== "assistant") {
         throw new Error("guard.forkTargetAmbiguous");
@@ -152,11 +172,10 @@ export function createV4ForkHost(
       if (!record) throw new Error("proto.sessionNotFound");
       const store = context.deps.sessionStore;
       if (!store) throw new Error("fault.command.stableForkStoreUnavailable");
-      const messages = await store.messages({
-        sessionID: sessionId as SessionId,
-      });
-      const targetMessage = messages.find(
-        (message) => String(message.info.id) === editTarget.transcriptMessageId,
+      const targetMessage = await loadSingleMessage(
+        store,
+        sessionId as SessionId,
+        editTarget.transcriptMessageId,
       );
       if (targetMessage?.info.role !== "user") {
         throw new Error("guard.latestQueryEditOnly");
@@ -223,12 +242,19 @@ export function createV4ForkHost(
         };
       }
       if (!goalBoundary) {
-        const targetIndex = messages.indexOf(targetMessage);
-        const previousAssistant = messages
-          .slice(0, targetIndex)
+        const infos =
+          typeof store.messageInfos === "function"
+            ? await store.messageInfos({ sessionID: sessionId as SessionId })
+            : (await store.messages({ sessionID: sessionId as SessionId })).map(
+                (message) => message.info,
+              );
+        const targetIndex = infos.findIndex(
+          (info) => String(info.id) === editTarget.transcriptMessageId,
+        );
+        const previousAssistant = (targetIndex >= 0 ? infos.slice(0, targetIndex) : [])
           .reverse()
-          .find((message) => message.info.role === "assistant");
-        goalBoundary = previousAssistant?.info.anchor?.goalBoundary ?? null;
+          .find((info) => info.role === "assistant");
+        goalBoundary = previousAssistant?.anchor?.goalBoundary ?? null;
         if (!previousAssistant) goalBoundary = { kind: "none" };
       }
       if (!goalBoundary) {

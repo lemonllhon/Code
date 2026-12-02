@@ -14,8 +14,17 @@ test("递归监听忽略 node_modules 与 .git 内部噪音路径，同时保留
   assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "index.lock"), true);
   assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "objects\\pack\\tmp"), true);
   assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "logs\\refs\\heads\\main"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".e2e-artifacts\\shot.png"), true);
+  assert.equal(
+    isIgnoredRecursiveWatchChange("E:\\repo", "packages\\desktop\\.iced-host\\a.js"),
+    true,
+  );
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".turbo\\cache\\entry"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", "apps\\web\\.vite\\deps\\chunk.js"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", "pkg\\__pycache__\\mod.pyc"), true);
 
   assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", "src\\index.ts"), false);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", "dist\\index.js"), false);
   assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".git\\HEAD"), false);
   assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".git\\index"), false);
   assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "HEAD"), false);

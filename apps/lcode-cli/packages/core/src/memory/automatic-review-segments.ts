@@ -72,12 +72,13 @@ export async function runAutomaticReviewSegments(
     coverage.update(JSON.stringify([page.selection, page.content, page.nextCursor]));
     if (page.content) {
       segments++;
-      // 超时属于单段工作，长轮次不会因累计时长而被当成内容超限。
+      // 单段含 generation 与 verification 两次串行请求，各阶段在 applyAutomaticMemoryReview 内
+      // 独立受 MEMORY_LEARNING_REQUEST_MS 约束，段级总上限保留为 2 倍避免二阶段预算被饿死。
       const result = await run({
         ...context,
         abortSignal: AbortSignal.any([
           context.abortSignal,
-          AbortSignal.timeout(MEMORY_LEARNING_REQUEST_MS),
+          AbortSignal.timeout(MEMORY_LEARNING_REQUEST_MS * 2),
         ]),
         reviewSegment: { startMessageID, cursor, previous, maxCharacters, turnId: context.turnId },
       });

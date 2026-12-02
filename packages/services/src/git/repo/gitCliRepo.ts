@@ -59,6 +59,7 @@ import {
   type GitResolvedRepository,
   type GitStatusSnapshot,
 } from "./gitCliTypes.js";
+import { createRepositoryResolutionCache, planStatusNumstatQueries } from "./gitStatusPlan.js";
 
 export type {
   GitBranchComparisonChange,
@@ -514,6 +515,7 @@ function parseRemoteList(stdout: string): string[] {
 export function createGitCliRepo(options?: { commandProvider?: GitCommandProvider }): GitCliRepo {
   const commandProvider = options?.commandProvider ?? createGitCommandProvider();
   const repositoryResolutionRequests = new Map<string, Promise<GitResolvedRepository>>();
+  const repositoryResolutionCache = createRepositoryResolutionCache();
   const workspaceRepositoryInfoRequests = new Map<string, Promise<GitWorkspaceRepositoryInfo>>();
   const statusRequests = new Map<string, Promise<GitStatusSnapshot>>();
   const collapsedUntrackedRepoRoots = new Set<string>();
@@ -569,6 +571,7 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
   }
 
   function invalidate(workspacePath: string): void {
+    repositoryResolutionCache.delete(workspacePath);
     repositoryResolutionRequests.delete(workspacePath);
     workspaceRepositoryInfoRequests.delete(workspacePath);
     statusRequests.delete(workspacePath);
@@ -687,8 +690,9 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
     invalidate,
 
     async resolveRepository(workspacePath: string): Promise<GitResolvedRepository> {
-      // 启动阶段 summary / changes / branch / identity 会并发读取同一个 workspace，
-      // 这里复用进行中的仓库解析，避免一轮刷新里重复执行多次 `git rev-parse`。
+      const cached = repositoryResolutionCache.get(workspacePath);
+      if (cached) return cached;
+      // 复用进行中与短时 TTL 仓库解析，避免每轮 git.refresh 重复执行 `git rev-parse`。
       return await reuseInFlightRequest(repositoryResolutionRequests, workspacePath, async () => {
         const gitBinary = await commandProvider.resolveGitBinary();
         if (!gitBinary) {
@@ -714,21 +718,8 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
           timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
         });
         if (result.exitCode !== 0) {
-          // 测试/窗口切换时 workspace 目录可能在并发请求过程中被删除（例如临时目录清理）。
-          // 之前这里会直接抛错，若调用方是 fire-and-forget 链路就会形成 unhandled rejection，
-          // 进而把 Vitest 跑挂成超时。目录缺失不属于“Git 协议失败”，应按“当前非可用仓库”降级返回。
-          if (isMissingWorkingDirectoryResult(result)) {
-            return {
-              workspacePath,
-              repoRoot: workspacePath,
-              workspaceInRepoPath: ".",
-              autoRefreshWatchPaths: [],
-              isGitAvailable: true,
-              isRepository: false,
-            };
-          }
-
-          if (isNotRepositoryResult(result)) {
+          // 目录缺失或非仓库不属于“Git 协议失败”，按“当前非可用仓库”降级返回。
+          if (isMissingWorkingDirectoryResult(result) || isNotRepositoryResult(result)) {
             return {
               workspacePath,
               repoRoot: workspacePath,
@@ -748,7 +739,7 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
           throw new Error("Failed to resolve Git repository root");
         }
 
-        return {
+        const resolved: GitResolvedRepository = {
           workspacePath,
           repoRoot,
           workspaceInRepoPath: normalizeWorkspaceInRepoPath(lines[1] ?? ""),
@@ -760,6 +751,8 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
           isGitAvailable: true,
           isRepository: true,
         };
+        repositoryResolutionCache.set(workspacePath, resolved);
+        return resolved;
       });
     },
 
@@ -845,41 +838,46 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
           };
         }
 
-        const [statusResult, stagedStatsResult, unstagedStatsResult] = await Promise.all([
-          // 默认保留逐文件未跟踪状态；只有确认当前 repoRoot 超限后，runGitStatus 才降级为目录折叠。
-          runGitStatus(resolution),
-          commandProvider.run({
-            cwd: resolution.repoRoot,
-            args: ["diff", "--cached", "--numstat", "-z", "--find-renames", "--"],
-            env: { GIT_OPTIONAL_LOCKS: "0" },
-            timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
-            maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
-          }),
-          commandProvider.run({
-            cwd: resolution.repoRoot,
-            // Git diff 的 autoRefreshIndex 仍可能在 OPTIONAL_LOCKS=0 时回写 stat；
-            // 固定旧 mtime 的真实仓库回归已复现，必须显式关闭这条隐式写入路径。
-            args: [
-              "-c",
-              "diff.autoRefreshIndex=false",
-              "diff",
-              "--numstat",
-              "-z",
-              "--find-renames",
-              "--",
-            ],
-            env: { GIT_OPTIONAL_LOCKS: "0" },
-            timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
-            maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
-          }),
-        ]);
-
+        // 先执行 status 再按实际暂存/未暂存条目决定是否查询 numstat，避免干净或无暂存仓库白启 diff 子进程。
+        const statusResult = await runGitStatus(resolution);
+        if (statusResult.exitCode !== 0 || statusResult.timedOut || statusResult.outputTruncated) {
+          repositoryResolutionCache.delete(workspacePath);
+        }
         ensureGitCommandSucceeded("git status", statusResult);
-        ensureGitCommandSucceeded("git diff --cached --numstat", stagedStatsResult);
-        ensureGitCommandSucceeded("git diff --numstat", unstagedStatsResult);
 
         const parsedStatus = parseStatusPorcelain(statusResult.stdout);
-        const untrackedStats = await buildUntrackedStats(resolution.repoRoot, parsedStatus.entries);
+        const { needStaged, needUnstaged } = planStatusNumstatQueries(parsedStatus.entries);
+        const runNumstat = (args: string[]) =>
+          commandProvider.run({
+            cwd: resolution.repoRoot,
+            args,
+            env: { GIT_OPTIONAL_LOCKS: "0" },
+            timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+            maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+          });
+        const [stagedStatsResult, unstagedStatsResult, untrackedStats] = await Promise.all([
+          needStaged
+            ? runNumstat(["diff", "--cached", "--numstat", "-z", "--find-renames", "--"])
+            : Promise.resolve(null),
+          // 显式关闭 diff.autoRefreshIndex，避免只读刷新回写 index stat 触发自身监听回环。
+          needUnstaged
+            ? runNumstat([
+                "-c",
+                "diff.autoRefreshIndex=false",
+                "diff",
+                "--numstat",
+                "-z",
+                "--find-renames",
+                "--",
+              ])
+            : Promise.resolve(null),
+          buildUntrackedStats(resolution.repoRoot, parsedStatus.entries),
+        ]);
+
+        if (stagedStatsResult)
+          ensureGitCommandSucceeded("git diff --cached --numstat", stagedStatsResult);
+        if (unstagedStatsResult)
+          ensureGitCommandSucceeded("git diff --numstat", unstagedStatsResult);
 
         return {
           resolution,
@@ -898,8 +896,8 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
             isRepository: true,
           },
           entries: parsedStatus.entries,
-          stagedStats: parseNumstat(stagedStatsResult.stdout),
-          unstagedStats: parseNumstat(unstagedStatsResult.stdout),
+          stagedStats: stagedStatsResult ? parseNumstat(stagedStatsResult.stdout) : new Map(),
+          unstagedStats: unstagedStatsResult ? parseNumstat(unstagedStatsResult.stdout) : new Map(),
           untrackedStats,
         };
       });

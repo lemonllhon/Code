@@ -22,7 +22,7 @@ import { summarizeMcpPoolStartup } from "./pool-startup.js";
 import { callMcpPoolTool, createMcpStartupCatalog, startupCatalogKey } from "./pool-catalog.js";
 import { closeMcpPoolEntry, scheduleMcpPoolEntryClose } from "./pool-close.js";
 
-const DEFAULT_IDLE_GRACE_MS = 30_000;
+const DEFAULT_IDLE_GRACE_MS = 180_000;
 
 interface CreateMcpAdapterForPoolInput {
   connectionContext: McpConnectionContext;

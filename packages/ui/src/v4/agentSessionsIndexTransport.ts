@@ -111,7 +111,43 @@ export function createAgentSessionsIndexTransport(
   let lifecycleUpstream: { dispose(): void } | null = null;
   let activeSubscriptionId: string | null = null;
   let runtimeGeneration = 0;
+  const hasRuntimeLifecycle = typeof agentService.onAgentRuntimeLifecycle === "function";
   const targetWorkspaceKey = target.workspaceIdentity?.trim() || target.workspacePath;
+
+  const invalidateRuntimeOwnership = (): void => {
+    runtimeGeneration += 1;
+    barrier.clear();
+    decoder.clear();
+    activeSubscriptionId = null;
+  };
+
+  // 根因：与 agentConversationTransport 相同，冷启动新 generation 期间发布的 available/runtimeRestarted
+  // 会误清当次订阅的 pending barrier。对齐 lcodeAgentConnectionScope：有 lifecycle 事件源时仅在
+  // unavailable 边界失效本地 ownership。
+  const ensureLifecycleUpstream = (): void => {
+    if (!hasRuntimeLifecycle || lifecycleUpstream) return;
+    lifecycleUpstream =
+      agentService.onAgentRuntimeLifecycle?.((event) => {
+        if (event.workspaceKey !== targetWorkspaceKey) return;
+        if (event.state === "unavailable") {
+          invalidateRuntimeOwnership();
+        }
+        for (const lifecycleListener of runtimeLifecycleListeners) {
+          lifecycleListener(event.state);
+        }
+      }) ?? null;
+  };
+
+  const maybeDetachLifecycleUpstream = (): void => {
+    if (
+      runtimeLifecycleListeners.size === 0 &&
+      restartListeners.size === 0 &&
+      listeners.size === 0
+    ) {
+      lifecycleUpstream?.dispose();
+      lifecycleUpstream = null;
+    }
+  };
   return {
     async subscribe(params) {
       await ensureHandshake();
@@ -187,11 +223,13 @@ export function createAgentSessionsIndexTransport(
       upstream ??= agentService.onDynamicSessionsIndexFrame(workspace)((frame) =>
         barrier.accept(frame),
       );
+      ensureLifecycleUpstream();
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0) {
           upstream?.dispose();
           upstream = null;
+          maybeDetachLifecycleUpstream();
         }
       };
     },
@@ -201,12 +239,12 @@ export function createAgentSessionsIndexTransport(
     },
     onRuntimeRestart(listener) {
       restartListeners.add(listener);
+      ensureLifecycleUpstream();
       restartUpstream ??= agentService.onAgentRuntimeRestarted((event) => {
         if (event.workspaceKey !== targetWorkspaceKey) return;
-        runtimeGeneration += 1;
-        barrier.clear();
-        decoder.clear();
-        activeSubscriptionId = null;
+        if (!hasRuntimeLifecycle) {
+          invalidateRuntimeOwnership();
+        }
         for (const restartListener of restartListeners) restartListener();
       });
       return () => {
@@ -215,30 +253,17 @@ export function createAgentSessionsIndexTransport(
           restartUpstream?.dispose();
           restartUpstream = null;
         }
+        maybeDetachLifecycleUpstream();
       };
     },
     ...(agentService.onAgentRuntimeLifecycle
       ? {
           onRuntimeLifecycle(listener: (state: "available" | "unavailable") => void) {
-            const lifecycleListeners = runtimeLifecycleListeners;
-            lifecycleListeners.add(listener);
-            lifecycleUpstream ??=
-              agentService.onAgentRuntimeLifecycle?.((event) => {
-                if (event.workspaceKey !== targetWorkspaceKey) return;
-                runtimeGeneration += 1;
-                barrier.clear();
-                decoder.clear();
-                activeSubscriptionId = null;
-                for (const lifecycleListener of lifecycleListeners) {
-                  lifecycleListener(event.state);
-                }
-              }) ?? null;
+            runtimeLifecycleListeners.add(listener);
+            ensureLifecycleUpstream();
             return () => {
-              lifecycleListeners.delete(listener);
-              if (lifecycleListeners.size === 0) {
-                lifecycleUpstream?.dispose();
-                lifecycleUpstream = null;
-              }
+              runtimeLifecycleListeners.delete(listener);
+              maybeDetachLifecycleUpstream();
             };
           },
         }

@@ -143,11 +143,44 @@ export function createAgentConversationTransport(
   let runtimeRestartUpstream: { dispose(): void } | null = null;
   let runtimeLifecycleUpstream: { dispose(): void } | null = null;
   let runtimeGeneration = 0;
+  const hasRuntimeLifecycle = typeof agentService.onAgentRuntimeLifecycle === "function";
   const targetWorkspaceKey = target.workspaceIdentity?.trim() || target.workspacePath;
   const lifecycleContext = {
     workspaceKey: targetWorkspaceKey,
     workspacePath: target.workspacePath,
     ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
+  };
+
+  const invalidateRuntimeOwnership = (): void => {
+    if (!target.workspaceIdentity?.trim()) getLocalTtftObserver()?.interrupt(target.workspacePath);
+    runtimeGeneration += 1;
+    // runtime generation 可复用 subId/ordinal；ownership 与 assembler 必须原子失效。
+    barrier.clear();
+    decoder.clear();
+    topicBySubscriptionId.clear();
+  };
+
+  // 根因：工作区空闲回收退出 Gen 1 后，冷订阅触发启动 Gen 2 会在发送前发布 runtimeRestarted/available，
+  // 导致 Gen 2 的合法 ACK 被误判为过时。对齐 lcodeAgentConnectionScope：有 lifecycle 源时仅在 unavailable 失效。
+  const ensureRuntimeLifecycleUpstream = (): void => {
+    if (!hasRuntimeLifecycle || runtimeLifecycleUpstream) return;
+    runtimeLifecycleUpstream =
+      agentService.onAgentRuntimeLifecycle?.((event) => {
+        if (event.workspaceKey !== targetWorkspaceKey) return;
+        if (event.state === "unavailable") invalidateRuntimeOwnership();
+        for (const lifecycleListener of runtimeLifecycleListeners) lifecycleListener(event.state);
+      }) ?? null;
+  };
+
+  const maybeDetachRuntimeLifecycleUpstream = (): void => {
+    if (
+      runtimeLifecycleListeners.size === 0 &&
+      runtimeRestartListeners.size === 0 &&
+      listeners.size === 0
+    ) {
+      runtimeLifecycleUpstream?.dispose();
+      runtimeLifecycleUpstream = null;
+    }
   };
 
   const decodeBase64Chunk = (value: string): Uint8Array => {
@@ -522,6 +555,7 @@ export function createAgentConversationTransport(
         upstream = agentService.onDynamicConversationFrame(workspace)((frame) =>
           barrier.accept(frame),
         );
+        ensureRuntimeLifecycleUpstream();
         logger.lifecycle.info("v4 conversation frame upstream attached", {
           ...lifecycleContext,
           event: "v4.conversation.frames.upstream_attached",
@@ -538,6 +572,7 @@ export function createAgentConversationTransport(
           ttftUpstream?.dispose();
           ttftUpstream = undefined;
           upstream = null;
+          maybeDetachRuntimeLifecycleUpstream();
           logger.lifecycle.info("v4 conversation frame upstream detached", {
             ...lifecycleContext,
             event: "v4.conversation.frames.upstream_detached",
@@ -555,15 +590,12 @@ export function createAgentConversationTransport(
     },
     onRuntimeRestart(listener) {
       runtimeRestartListeners.add(listener);
+      ensureRuntimeLifecycleUpstream();
       runtimeRestartUpstream ??= agentService.onAgentRuntimeRestarted((event) => {
         if (event.workspaceKey !== targetWorkspaceKey) return;
-        if (!target.workspaceIdentity?.trim())
-          getLocalTtftObserver()?.interrupt(target.workspacePath);
-        runtimeGeneration += 1;
-        // runtime generation 可复用 subId/ordinal；ownership 与 assembler 必须原子失效。
-        barrier.clear();
-        decoder.clear();
-        topicBySubscriptionId.clear();
+        if (!hasRuntimeLifecycle) {
+          invalidateRuntimeOwnership();
+        }
         for (const restartListener of runtimeRestartListeners) restartListener("runtimeRestart");
       });
       return () => {
@@ -572,31 +604,17 @@ export function createAgentConversationTransport(
           runtimeRestartUpstream?.dispose();
           runtimeRestartUpstream = null;
         }
+        maybeDetachRuntimeLifecycleUpstream();
       };
     },
     ...(agentService.onAgentRuntimeLifecycle
       ? {
           onRuntimeLifecycle(listener: (state: "available" | "unavailable") => void) {
             runtimeLifecycleListeners.add(listener);
-            runtimeLifecycleUpstream ??=
-              agentService.onAgentRuntimeLifecycle?.((event) => {
-                if (event.workspaceKey !== targetWorkspaceKey) return;
-                if (event.state === "unavailable" && !target.workspaceIdentity?.trim())
-                  getLocalTtftObserver()?.interrupt(target.workspacePath);
-                // 只转发、不动 runtimeGeneration/barrier/decoder/topicBySubscriptionId：那是
-                // onRuntimeRestart 的语义（新 runtime 已存在、可安全重订阅）。unavailable 时
-                // 旧 CLI 已死不会再有帧到达，而提前递增 generation 会让随后 restart 的
-                // ownership 判定错位。available 与 restart 同刻到达，清理由那一路完成。
-                for (const lifecycleListener of runtimeLifecycleListeners) {
-                  lifecycleListener(event.state);
-                }
-              }) ?? null;
+            ensureRuntimeLifecycleUpstream();
             return () => {
               runtimeLifecycleListeners.delete(listener);
-              if (runtimeLifecycleListeners.size === 0) {
-                runtimeLifecycleUpstream?.dispose();
-                runtimeLifecycleUpstream = null;
-              }
+              maybeDetachRuntimeLifecycleUpstream();
             };
           },
         }

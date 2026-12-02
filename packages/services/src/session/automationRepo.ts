@@ -322,9 +322,9 @@ export class AutomationRepo {
     if (!this.db) {
       this.db = new DatabaseSync(path);
       this.dbPath = path;
-      this.db.exec(`PRAGMA busy_timeout = ${this.startupBusyTimeoutMs}`);
-      this.db.exec("PRAGMA journal_mode = WAL");
-      this.db.exec("PRAGMA synchronous = NORMAL");
+      this.db.exec(
+        `PRAGMA busy_timeout = ${this.startupBusyTimeoutMs}; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -8192; PRAGMA temp_store = MEMORY`,
+      );
     }
     // Worker 已完成该路径的原始准备，业务连接不再重复全表修复。
     if (isTasksStoragePrepared(path, this.db)) return;
