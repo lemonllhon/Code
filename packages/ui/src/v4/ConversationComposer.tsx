@@ -32,6 +32,7 @@ import {
 import type { ImageDraftAttachmentTarget } from "@/components/ai-elements/image-draft-attachment-context.js";
 import { cn } from "@/components/lib/utils.js";
 import { useTokenUsageStatusBarSettings } from "@/hooks/useTokenUsageStatusBarSettings.js";
+import { shouldReserveTokenUsageStatusBarSlot } from "@/v4/composer/tokenUsageStatusBarModel.js";
 import {
   TID_CHAT_ATTACHMENT_BUTTON,
   TID_CHAT_ATTACHMENT_MENU_ITEM,
@@ -2521,17 +2522,16 @@ function ConversationComposerImpl({
     openPptxElementReference,
   ]);
 
-  // 发送/停止控制簇（对齐旧 ChatViewComposer.submitControlNode 结构：
-  // 左侧 model/thought/usage 簇 + 右侧 stop 或 send）。
-  // useMemo：composer 随流式 snapshot 高频重渲染，控制簇只在语义依赖变化时重建，
-  // 避免每个 token 批次都重建 Tooltip/Select 子树。
+  // 发送/停止控制簇仅在语义依赖变化时重建；队列接管上方插槽时迁移同一 portal。
   const composerUsage = snapshot?.usage ?? null;
   const { preferences: statusBarPreferences } = useTokenUsageStatusBarSettings();
   const [statusBarContainer, setStatusBarContainer] = useState<HTMLDivElement | null>(null);
-  // 队列在输入框外，原 above 插槽会把用量栏夹在两者之间；只迁移同一 portal，不写位置设置。
   const activeStatusBarContainer =
     queueStatusBarContainer === undefined ? statusBarContainer : queueStatusBarContainer;
   const statusBarPositionOverride = queueStatusBarContainer === undefined ? undefined : "above";
+  const reserveStatusBarSlot =
+    queueStatusBarContainer === undefined &&
+    shouldReserveTokenUsageStatusBarSlot(statusBarPreferences, draftMode, sessionId, snapshot);
   const handleSelectModelTrace = useCallback(
     (nextProvider: string, nextModel: string, sourceModel: ModelSelectionSource | null) =>
       runUserAction({
@@ -2870,6 +2870,7 @@ function ConversationComposerImpl({
           onStatusBarContainerChange={
             queueStatusBarContainer === undefined ? setStatusBarContainer : undefined
           }
+          reserveStatusBarSlot={reserveStatusBarSlot}
           statusBarPosition={statusBarPreferences.position}
           submitControl={submitControlNode}
           className="p-0"

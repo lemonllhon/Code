@@ -69,6 +69,7 @@ export function ChatPromptEditor({
   betweenCancelAndSubmitAction,
   submitControl,
   onStatusBarContainerChange,
+  reserveStatusBarSlot = false,
   statusBarPosition = "inside",
   inputTestId,
   shellTestId,
@@ -141,6 +142,7 @@ export function ChatPromptEditor({
   submitControl?: ReactNode;
   /** 仅提供原生状态栏布局插槽，不持有会话数据。 */
   onStatusBarContainerChange?: (container: HTMLDivElement | null) => void;
+  reserveStatusBarSlot?: boolean;
   statusBarPosition?: "inside" | "below" | "above";
   inputTestId?: string;
   shellTestId?: string;
@@ -373,7 +375,7 @@ export function ChatPromptEditor({
       {statusBarPosition === "above" && onStatusBarContainerChange ? (
         <div
           ref={onStatusBarContainerChange}
-          className="mb-1 min-w-0 empty:hidden"
+          className={cn("mb-1 min-w-0", reserveStatusBarSlot ? "min-h-[1.625rem]" : "empty:hidden")}
           data-composer-statusbar-slot="above"
         />
       ) : null}
@@ -533,7 +535,10 @@ export function ChatPromptEditor({
         {statusBarPosition === "inside" && onStatusBarContainerChange ? (
           <div
             ref={onStatusBarContainerChange}
-            className="-mx-1 -mb-1 -mt-2 min-w-0 empty:hidden"
+            className={cn(
+              "-mx-1 -mb-1 -mt-2 min-w-0",
+              reserveStatusBarSlot ? "min-h-[1.375rem]" : "empty:hidden",
+            )}
             data-composer-statusbar-slot="inside"
           />
         ) : null}
@@ -541,7 +546,7 @@ export function ChatPromptEditor({
       {statusBarPosition === "below" && onStatusBarContainerChange ? (
         <div
           ref={onStatusBarContainerChange}
-          className="min-w-0 empty:hidden"
+          className={cn("min-w-0", reserveStatusBarSlot ? "min-h-[1.625rem]" : "empty:hidden")}
           data-composer-statusbar-slot="below"
         />
       ) : null}

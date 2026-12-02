@@ -8,7 +8,10 @@ import {
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useWorkspaceServicesResolution } from "./useWorkspaceServices.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
-import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
+import {
+  acquireWorkspaceConnection,
+  peekWarmWorkspaceSessionState,
+} from "@/v4/workspaceConnectionRegistry.js";
 
 class PreviewFailure extends Error {}
 
@@ -116,7 +119,20 @@ export function useActiveExecutionWorkspace(
       readyKey = nextReadyKey;
       const currentAttempt = ++attempt;
       const projectedWorkspace = projection.snapshot.executionWorkspace;
-      setState(owner);
+      // 根因：非工作树/非集合普通会话在快照已就绪时仍先清空 workspace 再等待异步 getBinding，
+      // 导致 Git 摘要短暂消失、右侧「Git 工具」卸载再弹出并触发正文列 -168px 横向跳动。
+      // 修复依据：无 executionBindingId/executionSetRef 时同步发布权威目录；含工作树或集合绑定
+      // 时保持原有异步验证门禁，不向未验证/失效工作树透传原项目摘要。
+      const canPublishProjectedSynchronously = Boolean(
+        projectedWorkspace &&
+        !projectedWorkspace.executionSetRef &&
+        !projectedWorkspace.executionBindingId,
+      );
+      if (canPublishProjectedSynchronously && projectedWorkspace) {
+        setState({ ...owner, workspace: projectedWorkspace });
+      } else {
+        setState(owner);
+      }
       void (async () => {
         // live 只保证投影就绪，冷 child 没有可执行 record。优先读同代权威目录，
         // 避免 readSession 的 inactiveSession 将正常历史误判为不可用；旧 CLI 仍兼容原入口。
@@ -275,13 +291,34 @@ export function useActiveExecutionWorkspace(
       retry,
     };
   // 相同路径的远端 attachment / service 换代也属于 owner 切换，旧结果不能短暂冒充新目录。
-  return state.scope === scope &&
+  if (
+    state.scope === scope &&
     state.generation === generation &&
     resolution.rpcReady &&
     state.service === service &&
     state.agentService === lcodeAgentService &&
     state.worktreeService === worktreeService &&
     state.projectExecutionSetService === projectExecutionSetService
-    ? { ...state, pending: !state.workspace && !state.error, retry }
-    : { workspace: undefined, binding: undefined, pending: true, retry };
+  ) {
+    return { ...state, pending: !state.workspace && !state.error, retry };
+  }
+  if (resolution.rpcReady) {
+    const warmProjection = peekWarmWorkspaceSessionState(
+      {
+        workspacePath,
+        workspaceIdentity,
+        ...(resolution.remoteSessionId ? { remoteSessionId: resolution.remoteSessionId } : {}),
+      },
+      lcodeAgentService,
+      taskId,
+    );
+    const warmWorkspace =
+      warmProjection?.status === "live" && !warmProjection.syncing
+        ? warmProjection.snapshot?.executionWorkspace
+        : undefined;
+    if (warmWorkspace && !warmWorkspace.executionSetRef && !warmWorkspace.executionBindingId) {
+      return { workspace: warmWorkspace, binding: undefined, pending: false, retry };
+    }
+  }
+  return { workspace: undefined, binding: undefined, pending: true, retry };
 }

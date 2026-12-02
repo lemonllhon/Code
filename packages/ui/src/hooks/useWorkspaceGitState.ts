@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type { GitPaneDataset } from "@/hooks/useGitRepository.js";
 import { useActiveExecutionWorkspace } from "@/hooks/useActiveExecutionWorkspace.js";
 import { useGitRepository } from "@/hooks/useGitRepository.js";
@@ -30,6 +32,19 @@ export function useWorkspaceGitState(options: {
     options.workspaceRemoteSessionId,
   );
   const workspace = execution.workspace;
+  const originKey = `${options.workspaceRemoteSessionId ?? "__local__"}\0${options.workspaceIdentity?.trim() || options.workspacePath}`;
+  // 根因：切会话短暂 pending 期间 execution.workspace 变 undefined 会反复卸载并重建 fs.watch。
+  // 修复依据：仅在同一源工作区且未报错的 pending 过渡期保活上次确认的监听目录，不向业务层透传未验证路径。
+  const lastWatchWorkspaceRef = useRef<{ originKey: string; workspace: LCodeWorkspaceRef } | null>(
+    null,
+  );
+  if (workspace) {
+    lastWatchWorkspaceRef.current = { originKey, workspace };
+  } else if (execution.error || lastWatchWorkspaceRef.current?.originKey !== originKey) {
+    lastWatchWorkspaceRef.current = null;
+  }
+  const autoRefreshWorkspace =
+    workspace ?? (execution.pending ? lastWatchWorkspaceRef.current?.workspace : undefined);
   const lastTurnDataset: GitPaneDataset = useSessionGitLastTurn({
     workspacePath: options.workspacePath,
     workspaceIdentity: options.workspaceIdentity,
@@ -52,12 +67,12 @@ export function useWorkspaceGitState(options: {
     remoteTarget: options.rpcTarget?.remoteTarget,
   });
   useGitAutoRefresh({
-    workspacePath: workspace?.workspacePath ?? "",
-    workspaceIdentity: workspace?.workspaceIdentity,
+    workspacePath: autoRefreshWorkspace?.workspacePath ?? "",
+    workspaceIdentity: autoRefreshWorkspace?.workspaceIdentity,
     remoteSessionId: options.rpcTarget?.remoteSessionId ?? null,
     gitSummary: gitState.summary,
     gitSummaryWorkspaceKey: gitState.workspaceKey,
-    enabled: options.autoRefreshEnabled && Boolean(workspace),
+    enabled: options.autoRefreshEnabled && Boolean(autoRefreshWorkspace),
     livePanelVisible: options.livePanelVisible,
     onRefreshGit: options.onAutoRefresh,
   });

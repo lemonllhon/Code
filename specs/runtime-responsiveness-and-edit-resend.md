@@ -231,3 +231,65 @@ windowControllerTaskListRegistry [唯一 Renderer 列表索引缓存所有者]
 4. **冷重启无假 `runtimeRestarted` 单测**：在 `agentConversationTransport` 与 `agentSessionsIndexTransport` 单测中复现“Gen 1 `unavailable` → 新订阅在途触发 Gen 2 `available` + `runtimeRestarted` → Gen 2 ACK 返回”，断言首次订阅直接成功且无 `fault.subscription.runtimeRestarted`；同时验证 Gen 1 在途订阅期间收到 `unavailable` 仍准确拒绝迟到 ACK，以及无 `onAgentRuntimeLifecycle` 时兼容回退。
 5. **MCP 连接池与记忆提取超时单测**：验证 `createMcpConnectionPool` 默认空闲宽限为 3 分钟且显式覆盖生效；验证 `runAutomaticMemoryReview` 中 `generation` 与 `verification` 各自拥有独立的 `MEMORY_LEARNING_REQUEST_MS` 单请求截止时间，且显式取消（`AbortError`）与超时（`TimeoutError`）错误码稳定。
 6. **全量验证门禁**：执行相关单元测试、`pnpm architecture:check --changed`（`violations: 0`）、变更文件 `oxfmt --check` 与 `oxlint`、根工作区 `pnpm typecheck`（8 GiB 堆）并如实汇报结果。
+
+---
+
+## 第四轮治理：打开/切换会话页面跳动（横向 `-168px` 位移与底部状态栏顶动）（2026-12-02）
+
+### 实测现象与已确认根因
+
+结合用户桌面真机打开会话瞬间与稳定后的两帧对比截图及源码排查，确认三类叠加导致页面跳动的根因：
+
+1. **同项目切换/打开会话时 Git 状态闪断重建，引发右侧「Git 工具」先消失再弹出并推动正文列左移 `168px`**：
+   - `useActiveExecutionWorkspace.ts` 将 `taskId` 纳入 `scope`，切换会话瞬间 `state.scope !== scope` 返回 `{ workspace: undefined, pending: true }`；即使会话快照 `projection.snapshot.executionWorkspace` 已就绪且无 `executionBindingId` / `executionSetRef`，`observe()` 仍先调用 `setState(owner)` 清空 `workspace` 并等待异步 `worktreeService.getBinding`。
+   - `useWorkspaceGitState.ts` 收到 `execution.workspace === undefined` 后，将 `workspacePath: ""`、`enabled: false` 传给 `useGitRepository` 与 `useGitAutoRefresh`，瞬间把 `repositoryState` 重置为 `isRepository: false` 并卸载/重建 `fs.watch`；目录恢复后再重新执行一轮 `gitService.refresh`（~100–300ms）。
+   - `SessionPane` 在 `gitSummary` 缺席期间算得 `statusPanelLayout = "none"`（正文列无偏移），数百毫秒后 `gitService.refresh` 返回使 `statusPanelLayout` 翻为 `"auto"`，右侧 `ConversationStatusPanel` 弹出同时 `ConversationTimeline` 与底部 composer 突然施加 `@min-[1280px]/conversation:-translate-x-42`（左移 `168px`）。
+2. **`SessionPane` 布局让位条件与 `ConversationStatusPanel` 实际显隐条件不一致，且会话切换触发了 `150ms` 横移补间**：
+   - `SessionPane.tsx` 计算 `statusPanelModel` 传入的是 `gitSummary` 而非 `effectiveGitSummary`，且 `shouldUseStatusPanelInlineLayout` 仅看 `statusPanelModel.hasContent`，漏掉了 `ConversationStatusPanel` 实际仍会展示卡片的 `canRenderGit`（干净 Git 仓库）、`canRenderEndedWorkflows` 与 `canRenderEndedAgents`。
+   - 从草稿或另一会话切换过来时，`ConversationTimeline` 内容列与 composer dock 沿用 `transition-[width,max-width,transform] duration-150`，把导航布局切换播放成肉眼可见的 `150ms` 滑动跳变。
+3. **底部 `TokenUsageStatusBar` 延迟挂载引发约 `26px` 纵向顶动**：
+   - `ConversationComposer` 首次渲染时 `statusBarContainer` ref 尚未回调，或冷开已有会话时 `sessionSnapshot` 尚未到达，导致 `ChatPromptEditor` 中带 `empty:hidden` 的状态栏插槽先以 `0px` 高度渲染，随后状态栏挂载撑出 `26px`，把输入框与消息尾端向上顶起。
+
+### 设计与状态所有者
+
+```text
+1. 非工作树会话执行目录同步直通 + Git 仓库读取缓存（不破坏工作树/跨项目隔离）：
+   - SessionDataLayer.peek(sessionId) / workspaceConnectionRegistry.peekWarmWorkspaceSessionState：
+       只读探查当前同代连接内存投影，不改 refCount、不建新连接。
+   - useActiveExecutionWorkspace：
+       · 若暖投影已 live 且 !executionBindingId && !executionSetRef，渲染期与 observe() 均同步发布 workspace，
+         不清空为 undefined、不阻塞在 worktreeService.getBinding 之后；
+       · 含 executionBindingId 或 executionSetRef 的工作树/集合会话保持原有异步鉴权与失败隔离边界（0c8788af）。
+   - gitRepositoryCache.ts + useGitRepository：
+       · 按 (remoteSessionId, workspaceKey, workspacePath) 严格隔离的有界只读 UI 缓存（上限 20 条）；
+       · 目录切回已知工作区时首帧同步回填上次已就绪快照（isRepository / branch / datasets），后台照常刷新，
+         绝不跨工作区/跨 worktree/跨远端串台。
+   - useWorkspaceGitState：
+       · 同源项目内 execution.pending 过渡期保持 useGitAutoRefresh 稳定挂载上次已确认目录，避免切会话反复拆建 fs.watch
+         （execution.error 或切换源项目时立即释放）。
+
+2. 状态面板显隐与正文让位单一真相 + 导航切换零补间：
+   - conversationLayout.ts 新增 hasVisibleConversationStatusPanel(...)：
+       统一纳入 model.hasContent || canRenderGit || canRenderEndedWorkflows || canRenderEndedAgents；
+   - SessionPane.tsx：
+       buildConversationStatusPanelModel 改用 effectiveGitSummary，并以 hasVisibleConversationStatusPanel 驱动 statusPanelLayout；
+   - ConversationTimeline.tsx：
+       记录上一次 sessionKey，在 sessionKey 变更当帧跳过 width/max-width/transform 过渡动画，
+       保留同会话内交互切换面板时的 150ms 平滑过渡。
+
+3. 底部 Token 用量状态栏已有会话稳定占位：
+   - tokenUsageStatusBarModel.ts 新增 shouldReserveTokenUsageStatusBarSlot(preferences, draftMode, sessionId, snapshot)：
+       仅在已有会话（!draftMode && sessionId）且状态栏开启并勾选了 session/context 常驻指标、且非 draft 相位时返回 true；
+   - ConversationComposer + ChatPromptEditor：
+       reserveStatusBarSlot=true 时为 above/below 预留 min-h-[1.625rem]（26px）、inside 预留 min-h-[1.375rem]（22px）；
+       草稿态、关闭状态栏或队列接管插槽时仍保持 empty:hidden 零占位。
+```
+
+### 第四轮验收场景
+
+1. **Git 仓库缓存隔离单测**：验证 `gitRepositoryCache` 按 `(remoteSessionId, workspaceKey, workspacePath)` 严格隔离，工作区短暂切换或 `enabled` 翻转后切回同路径立即命中缓存且不串台，超过上限按 LRU 驱逐。
+2. **布局让位与状态栏占位单测**：
+   - 验证 `hasVisibleConversationStatusPanel` 对干净仓库（`canRenderGit=true`）、历史 workflow/subagent 与空面板的判定一致；
+   - 验证 `shouldReserveTokenUsageStatusBarSlot` 在草稿、关闭状态栏、仅勾选瞬态指标（如 `speed`/`request`）时不占位，在已有会话且勾选 `session`/`context` 时预留高度；
+   - 验证 `ConversationStatusPanel.mount.test.mjs` 与 `tokenUsageStatusBar.test.ts` 全部通过。
+3. **E2E 与全量验证门禁**：运行 `packages/web/test/token-usage-statusbar.test.mjs`、`pnpm architecture:check --changed`（`violations: 0`）、变更文件 `oxfmt --check` 与 `oxlint`、以及根工作区 `pnpm typecheck`（8 GiB 堆）。

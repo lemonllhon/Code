@@ -7,6 +7,7 @@
 // - agentService 换代：远程条目保持 layer/transport 身份并单向切换最新 proxy；
 //   本地 __base__ 用新 service 重建条目。
 import type { ILCodeAgentService } from "@lcode/services";
+import type { ConversationStoreState } from "@/v4/conversationProjectionStore.js";
 import { createAgentConversationTransport } from "@/v4/agentConversationTransport.js";
 import { remoteAgentServiceGeneration } from "@/lib/remoteAgentServiceGeneration.js";
 import { ReplaceableConversationTransport } from "@/v4/replaceableConversationTransport.js";
@@ -162,6 +163,21 @@ function releaseEntry(entry: RegistryEntry): void {
     refCount: 0,
     status: "keep_warm",
   });
+}
+
+/** 只读探查当前同代连接中已就绪的会话投影，不增加引用计数、不触发连接创建。 */
+export function peekWarmWorkspaceSessionState(
+  scope: WorkspaceConnectionScope,
+  agentService: WorkspaceConnectionAgentService,
+  sessionId: string,
+): ConversationStoreState | null {
+  const existing = registry.get(buildWorkspaceConnectionKey(scope));
+  if (!existing || existing.stale) return null;
+  const isRemote =
+    (scope.remoteSessionId ?? LOCAL_WORKSPACE_CONNECTION_ENDPOINT) !==
+    LOCAL_WORKSPACE_CONNECTION_ENDPOINT;
+  if (!isRemote && existing.agentService !== agentService) return null;
+  return existing.layer.peek(sessionId)?.getState() ?? null;
 }
 
 /**

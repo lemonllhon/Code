@@ -133,6 +133,11 @@ export class SessionDataLayer {
     };
   }
 
+  /** 只读探查当前内存投影，不改动引用计数或订阅生命周期。 */
+  peek(sessionId: string): ConversationProjectionStore | null {
+    return this.entries.get(conversationTopic(sessionId))?.store ?? null;
+  }
+
   /** 当前活跃（含 keep-warm 中）的 session 数，测试与调试观测点。 */
   get size(): number {
     return this.entries.size;

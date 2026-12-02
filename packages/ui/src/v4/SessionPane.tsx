@@ -224,6 +224,7 @@ import { buildConversationTurnRenderUnits } from "@/v4/conversationTurnRenderUni
 import { buildConversationTurnNavigatorItems } from "@/v4/conversationTurnNavigatorHelpers.js";
 import { SessionPluginReferenceIconBoundary } from "@/v4/SessionPluginReferenceIconProvider.js";
 import {
+  hasVisibleConversationStatusPanel,
   resolveConversationStatusPanelVariant,
   shouldUseConversationStatusPanelInlineLayout,
 } from "@/v4/conversationLayout.js";
@@ -5076,7 +5077,7 @@ export function SessionPane({
       buildConversationStatusPanelModel({
         isOfficeMode,
         workspacePath,
-        gitSummary,
+        gitSummary: effectiveGitSummary,
         gitDirtyFileCount,
         gitWorktreeChangeSummary,
         goal: selectionSideChat ? null : (snapshot?.goal ?? null),
@@ -5090,7 +5091,7 @@ export function SessionPane({
     [
       isOfficeMode,
       gitDirtyFileCount,
-      gitSummary,
+      effectiveGitSummary,
       gitWorktreeChangeSummary,
       snapshot?.backgroundWorks,
       snapshot?.goal,
@@ -5162,12 +5163,18 @@ export function SessionPane({
   const statusPanelVariant = resolveConversationStatusPanelVariant({
     variantOverride: effectiveSummaryPanelVariantOverride,
   });
-  // 若只有 status panel 内部知道自动展开态，而 timeline/composer 未同步调整布局，
-  // 宽屏下就会出现面板覆盖内容。因此外层布局也必须使用同一展开状态。
+  const hasVisibleStatusPanel = hasVisibleConversationStatusPanel({
+    hasModelContent: statusPanelModel.hasContent,
+    canRenderGit: Boolean(effectiveGitSummary?.isGitAvailable && effectiveGitSummary.isRepository),
+    canRenderEndedWorkflows: Boolean(
+      endedWorkflowRunCount > 0 && sessionId && onOpenWorkflowRunDirectory,
+    ),
+    canRenderEndedAgents: Boolean(subagents.endedTotal > 0 && sessionId && onOpenSubagentDirectory),
+  });
   const shouldUseStatusPanelInlineLayout =
     !isDraft &&
     shouldUseConversationStatusPanelInlineLayout({
-      hasContent: statusPanelModel.hasContent,
+      hasContent: hasVisibleStatusPanel,
       variant: statusPanelVariant,
     });
   const statusPanelLayout = !shouldUseStatusPanelInlineLayout

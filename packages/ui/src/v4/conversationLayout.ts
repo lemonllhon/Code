@@ -30,6 +30,22 @@ export function resolveConversationStatusPanelVariant(params: {
   return params.variantOverride ?? "auto";
 }
 
+export function hasVisibleConversationStatusPanel(params: {
+  hasModelContent: boolean;
+  canRenderGit: boolean;
+  canRenderEndedWorkflows: boolean;
+  canRenderEndedAgents: boolean;
+}): boolean {
+  // 根因：干净 Git 仓库与仅剩历史记录的会话仍会展示右侧状态卡，但外层布局只看 model.hasContent，
+  // 导致正文列让位状态与面板实际显隐错位并在异步状态到达时触发 -168px 横向跳动。
+  return (
+    params.hasModelContent ||
+    params.canRenderGit ||
+    params.canRenderEndedWorkflows ||
+    params.canRenderEndedAgents
+  );
+}
+
 export function shouldUseConversationStatusPanelInlineLayout(params: {
   hasContent: boolean;
   variant: ConversationStatusPanelResolvedVariant;

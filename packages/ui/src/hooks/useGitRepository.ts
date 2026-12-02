@@ -10,6 +10,15 @@ import type {
   GitRepositorySummary,
 } from "@lcode/shared";
 import { createGitRefreshScheduler } from "@/hooks/gitRefreshScheduler.js";
+import {
+  buildGitRepositoryCacheKey,
+  buildGitSourceOptions,
+  createEmptyGitDataset,
+  createInitialGitRepositoryState,
+  EMPTY_GIT_IDENTITY,
+  getCachedGitRepositoryState,
+  setCachedGitRepositoryState,
+} from "@/hooks/gitRepositoryCache.js";
 import { logger } from "@/logger.js";
 import { shouldEnableWorkspaceRpc } from "@/lib/workspaceRpcAvailability.js";
 import { useServices } from "@/hooks/useServices.js";
@@ -103,14 +112,6 @@ const SECTION_ORDER_BY_SOURCE: Record<GitRepositorySourceId, readonly GitChangeS
   branch: ["branch"],
 };
 
-const EMPTY_IDENTITY: GitIdentity = {
-  userName: null,
-  userEmail: null,
-  nameSource: null,
-  emailSource: null,
-  scopeLabel: null,
-};
-
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message || error.name || String(error);
@@ -124,103 +125,6 @@ function getErrorMessage(error: unknown): string {
   }
 
   return String(error);
-}
-
-function sumSectionCount(sections: readonly GitPaneSection[]): number {
-  return sections.reduce((count, section) => count + section.changes.length, 0);
-}
-
-function createEmptySummary(workspacePath: string): GitRepositorySummary {
-  return {
-    workspacePath,
-    repoRoot: workspacePath,
-    workspaceInRepoPath: ".",
-    autoRefreshWatchPaths: [],
-    branchName: null,
-    trackingBranchName: null,
-    headRefType: "branch",
-    ahead: 0,
-    behind: 0,
-    isDirty: false,
-    isGitAvailable: false,
-    isRepository: false,
-  };
-}
-
-function createEmptyDataset(id: GitChangeSourceId, readonly: boolean): GitPaneDataset {
-  return {
-    id,
-    readonly,
-    sections: [],
-    comparisonLabel: null,
-    turnIndex: null,
-  };
-}
-
-function createEmptyDatasets(): Record<GitChangeSourceId, GitPaneDataset> {
-  return {
-    unstaged: createEmptyDataset("unstaged", false),
-    staged: createEmptyDataset("staged", false),
-    branch: createEmptyDataset("branch", true),
-    "last-turn": createEmptyDataset("last-turn", true),
-  };
-}
-
-function buildSourceOptions(
-  datasets: Record<GitChangeSourceId, GitPaneDataset>,
-): GitPaneSourceOption[] {
-  return [
-    {
-      id: "unstaged",
-      count: sumSectionCount(datasets.unstaged.sections),
-      readonly: false,
-      disabled: false,
-    },
-    {
-      id: "staged",
-      count: sumSectionCount(datasets.staged.sections),
-      readonly: false,
-      disabled: false,
-    },
-    {
-      id: "branch",
-      count: sumSectionCount(datasets.branch.sections),
-      readonly: true,
-      disabled: false,
-      comparisonLabel: datasets.branch.comparisonLabel,
-    },
-    {
-      id: "last-turn",
-      count: sumSectionCount(datasets["last-turn"].sections),
-      readonly: true,
-      disabled: false,
-    },
-  ];
-}
-
-function createInitialState(
-  workspacePath: string,
-  options?: {
-    workspaceKey?: string;
-    loading?: boolean;
-    error?: string | null;
-    revision?: number;
-  },
-): GitPaneRepositoryState {
-  const datasets = createEmptyDatasets();
-  return {
-    workspaceKey: options?.workspaceKey ?? workspacePath,
-    summary: createEmptySummary(workspacePath),
-    identity: EMPTY_IDENTITY,
-    placeholder: {
-      enabled: false,
-    },
-    loading: options?.loading ?? true,
-    error: options?.error ?? null,
-    revision: options?.revision ?? 0,
-    sourceOptions: buildSourceOptions(datasets),
-    datasets,
-  };
 }
 
 function toPaneFileChange(
@@ -354,18 +258,28 @@ export function useGitRepository(options: {
       remoteTarget,
     });
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
-  const [repositoryState, setRepositoryState] = useState<GitPaneRepositoryState>(() =>
-    createInitialState(workspacePath, { workspaceKey }),
+  const cacheKey = buildGitRepositoryCacheKey({ remoteSessionId, workspaceKey, workspacePath });
+  const [repositoryState, setRepositoryState] = useState<GitPaneRepositoryState>(
+    () =>
+      (workspaceRpcEnabled ? getCachedGitRepositoryState(cacheKey) : undefined) ??
+      createInitialGitRepositoryState(workspacePath, { workspaceKey }),
   );
-  const revisionRef = useRef(0);
+  const revisionRef = useRef(repositoryState.revision);
   const lastLiveRefreshInputRef = useRef<GitLiveDataRefreshInput | null>(null);
   const schedulerRef = useRef<ReturnType<typeof createGitRefreshScheduler> | null>(null);
 
   useEffect(() => {
     lastLiveRefreshInputRef.current = null;
     if (!workspaceRpcEnabled) {
-      setRepositoryState(createInitialState(workspacePath, { workspaceKey, loading: false }));
+      setRepositoryState(
+        createInitialGitRepositoryState(workspacePath, { workspaceKey, loading: false }),
+      );
       return;
+    }
+    const cached = getCachedGitRepositoryState(cacheKey);
+    if (cached) {
+      revisionRef.current = Math.max(revisionRef.current, cached.revision);
+      setRepositoryState(cached);
     }
     const scheduler = createGitRefreshScheduler({
       minIntervalMs: 400, // 合并高频文件事件突发；首次读取与 extended=true 零延迟直通。
@@ -376,12 +290,15 @@ export function useGitRepository(options: {
           includeBranchComparison: extended,
         }),
       onStart: () =>
-        setRepositoryState((current) =>
-          current.workspaceKey === workspaceKey && current.summary.workspacePath === workspacePath
-            ? // 后台刷新沿用同一目录最近一次读取结果；失败后的重试必须等成功才能再次发布能力。
-              { ...current, loading: true }
-            : createInitialState(workspacePath, { workspaceKey }),
-        ),
+        setRepositoryState((current) => {
+          const base =
+            current.workspaceKey === workspaceKey && current.summary.workspacePath === workspacePath
+              ? current
+              : getCachedGitRepositoryState(cacheKey);
+          return base
+            ? { ...base, loading: true }
+            : createInitialGitRepositoryState(workspacePath, { workspaceKey });
+        }),
       onResult: ({
         summary,
         identity,
@@ -397,25 +314,27 @@ export function useGitRepository(options: {
             branchComparison: branchComparison ?? EMPTY_BRANCH_COMPARISON,
             branchComparisonError,
           }),
-          "last-turn": createEmptyDataset("last-turn", true),
+          "last-turn": createEmptyGitDataset("last-turn", true),
         };
-        setRepositoryState({
+        const nextState: GitPaneRepositoryState = {
           workspaceKey,
           summary,
-          identity: identity ?? EMPTY_IDENTITY,
+          identity: identity ?? EMPTY_GIT_IDENTITY,
           placeholder: { enabled: false },
           loading: false,
           error: null,
           revision: ++revisionRef.current,
-          sourceOptions: buildSourceOptions(datasets),
+          sourceOptions: buildGitSourceOptions(datasets),
           datasets,
-        });
+        };
+        setCachedGitRepositoryState(cacheKey, nextState);
+        setRepositoryState(nextState);
       },
       onError: (error: unknown) => {
         const message = getErrorMessage(error);
         logger.warn("[useGitRepository] 读取 Git 仓库状态失败", { workspacePath, error: message });
         setRepositoryState(
-          createInitialState(workspacePath, {
+          createInitialGitRepositoryState(workspacePath, {
             workspaceKey,
             loading: false,
             error: message,
@@ -426,12 +345,11 @@ export function useGitRepository(options: {
     });
     schedulerRef.current = scheduler;
     return () => {
-      // owner 切换才废弃请求；刷新 token 的变化仅合并后续读取，避免慢请求一直无法落地。
       scheduler.dispose();
       if (schedulerRef.current === scheduler) schedulerRef.current = null;
       lastLiveRefreshInputRef.current = null;
     };
-  }, [gitService, workspaceKey, workspacePath, workspaceRpcEnabled]);
+  }, [cacheKey, gitService, workspaceKey, workspacePath, workspaceRpcEnabled]);
 
   useEffect(() => {
     const next: GitLiveDataRefreshInput = {
@@ -455,23 +373,27 @@ export function useGitRepository(options: {
   ]);
 
   return useMemo(() => {
-    // useEffect 在 workspace 切换后的 commit 才会清理旧状态。render 阶段先按
-    // workspaceKey 投影为空状态，避免旧机器的 Git 路径通过新远端 fileWatcherService 注册。
     const currentRepositoryState =
       repositoryState.workspaceKey === workspaceKey &&
       repositoryState.summary.workspacePath === workspacePath
         ? repositoryState
-        : createInitialState(workspacePath, { workspaceKey });
+        : ((workspaceRpcEnabled ? getCachedGitRepositoryState(cacheKey) : undefined) ??
+          createInitialGitRepositoryState(workspacePath, { workspaceKey }));
     const datasets = {
       ...currentRepositoryState.datasets,
+      "last-turn": options.lastTurnDataset ?? createEmptyGitDataset("last-turn", true),
     };
-    // 历史来源由 V4 只读查询提供，不能从当前 Git 状态或已废弃的 task map 推导。
-    datasets["last-turn"] = options.lastTurnDataset ?? createEmptyDataset("last-turn", true);
-
     return {
       ...currentRepositoryState,
-      sourceOptions: buildSourceOptions(datasets),
+      sourceOptions: buildGitSourceOptions(datasets),
       datasets,
     };
-  }, [options.lastTurnDataset, repositoryState, workspaceKey, workspacePath]);
+  }, [
+    cacheKey,
+    options.lastTurnDataset,
+    repositoryState,
+    workspaceKey,
+    workspacePath,
+    workspaceRpcEnabled,
+  ]);
 }
