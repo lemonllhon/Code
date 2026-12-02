@@ -7,6 +7,22 @@ export function patchOctoberProvider(path, source) {
   // 0.1.14 已移除默认 pin 与 unpin 重发，删除被上游替代的旧补丁。
   if (path === "cline/index.mjs") return source;
   if (path === "cursor/index.mjs") {
+    // 只有当前账号的最新额度同时证明另一模型池可用时，才缩小这次拒绝的作用域。
+    source = replacePinned(
+      source,
+      "return { ...e, message: `${e.message.replace",
+      'return { ...e, rateLimitScope: "model", message: `${e.message.replace',
+    );
+    source = replacePinned(
+      source,
+      "const errorResponse = ({ status, message })",
+      "const errorResponse = ({ status, message, rateLimitScope })",
+    );
+    source = replacePinned(
+      source,
+      'headers: { "Content-Type": "application/json", "X-Magpie-Sign-In": "kept" }',
+      'headers: { "Content-Type": "application/json", "X-Magpie-Sign-In": "kept", ...(rateLimitScope === "model" ? { "x-lcode-rate-limit-scope": "model" } : {}) }',
+    );
     source = replacePinned(
       source,
       'name: "Enterprise",',

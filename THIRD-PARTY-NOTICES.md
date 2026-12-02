@@ -2546,6 +2546,14 @@ The original import revisions of copied components are not recorded in the curre
 
 - bip39-english-privacy-wordlist (MIT): packages/shared/src/privacy-bip39-english.ts. License reference: https://raw.githubusercontent.com/trezor/python-mnemonic/f3348b32217d2bacf7438f5c40e8da4653887c70/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
 
+- Cursor checkpoints and model pool hints (0.2.62) (MIT): packages/provider-node/src/provider-auth/vendor/cursor, packages/provider-node/src/provider-auth/plugins/vendor-cursor-tool-continuation-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/3eb4d46c21eb57b682470abec1205880a66297de/LICENSE. Original import revision: 3eb4d46c21eb57b682470abec1205880a66297de.
+
+- Trae CN plan catalog (0.2.61) (MIT): packages/provider-node/src/provider-auth/vendor/trae, packages/provider-node/src/provider-auth/plugins/vendor-remaining-providers-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/f43ec7301aba6a075a8222170f3643f004717e91/LICENSE. Original import revision: f43ec7301aba6a075a8222170f3643f004717e91.
+
+- WorkBuddy credit carryover (MIT): packages/provider-node/src/provider-auth/plugins/vendor-workbuddy-carryover-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/b57463969fe37d18f87f60d3c33a2c14bc13208f/LICENSE. Original import revision: b57463969fe37d18f87f60d3c33a2c14bc13208f.
+
+- Antigravity CLI explicit quota reads (MIT): packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/e4dce39f5dd2fd561b15d5af894b396a2f02611f/packages/agy-cli/LICENSE. Original import revision: e4dce39f5dd2fd561b15d5af894b396a2f02611f.
+
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
 ## Embedded native and WASM components
@@ -40278,6 +40286,12 @@ SOFTWARE.
 
 - plugins existing OAuth upgrade 2026-11-16: https://raw.githubusercontent.com/magpie-community/plugins/b35d4b35b2446bd929896ddeb58f3cb299e9e2d1/LICENSE
 
+- Cursor checkpoints and model pool hints (0.2.62): https://raw.githubusercontent.com/magpie-community/plugins/3eb4d46c21eb57b682470abec1205880a66297de/LICENSE
+
+- Trae CN plan catalog (0.2.61): https://raw.githubusercontent.com/magpie-community/plugins/f43ec7301aba6a075a8222170f3643f004717e91/LICENSE
+
+- WorkBuddy credit carryover: https://raw.githubusercontent.com/magpie-community/plugins/b57463969fe37d18f87f60d3c33a2c14bc13208f/LICENSE
+
 
 
 ````text
@@ -40495,6 +40509,8 @@ SOFTWARE.
 ### Notice 46f74979a7382f51ececa310eb3f3bd2a04addcd2b4dc3e27721c8eada0a07bd
 
 - plugins OAuth and agy ACP 2026-11-23: https://raw.githubusercontent.com/magpie-community/plugins/c18d87f7439cb9a62bbd93e338e7d06c428c1ade/packages/agy-cli/LICENSE
+
+- Antigravity CLI explicit quota reads: https://raw.githubusercontent.com/magpie-community/plugins/e4dce39f5dd2fd561b15d5af894b396a2f02611f/packages/agy-cli/LICENSE
 
 
 

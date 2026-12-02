@@ -123,6 +123,9 @@ export function windowOf(
         ? { quality: value.quality }
         : {}),
     ...(date(value.expiresAt) ? { expiresAt: date(value.expiresAt) } : {}),
+    ...(number(value.carryoverAmount) !== undefined
+      ? { carryoverAmount: number(value.carryoverAmount) }
+      : {}),
     ...(number(value.expiringAmount) !== undefined
       ? { expiringAmount: number(value.expiringAmount) }
       : {}),

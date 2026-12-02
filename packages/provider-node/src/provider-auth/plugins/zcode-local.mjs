@@ -205,10 +205,16 @@ export function zcodeLocalChallenge(channel, options) {
       if (!own && protectedStore)
         return {
           type: "failed",
+          code: "OAUTH_ZCODE_KEYSTORE_PROTECTED",
           error:
             "ZCode protects this sign-in with the system key store. Choose browser authorization for this account.",
         };
-      if (!own) return { type: "failed", error: "ZCode has no signed-in account for this site" };
+      if (!own)
+        return {
+          type: "failed",
+          code: "OAUTH_LOCAL_SIGNIN_MISSING",
+          error: "ZCode has no signed-in account for this site",
+        };
       const identityKey = identity(channel, own);
       return {
         type: "success",

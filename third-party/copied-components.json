@@ -912,5 +912,62 @@
     "roots": ["packages/shared/src/privacy-bip39-english.ts"],
     "scope": "The 2048 English BIP-0039 words only. Copyright (c) 2013-2016 Pavol Rusnak. Magpie integration is MIT copyright (c) 2026 yetone.",
     "license": "MIT"
+  },
+  {
+    "id": "Cursor checkpoints and model pool hints (0.2.62)",
+    "referenceRevision": "3eb4d46c21eb57b682470abec1205880a66297de",
+    "importRevision": "3eb4d46c21eb57b682470abec1205880a66297de",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/3eb4d46c21eb57b682470abec1205880a66297de/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
+    "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor/cursor",
+      "packages/provider-node/src/provider-auth/plugins/vendor-cursor-tool-continuation-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs"
+    ],
+    "provenance": "Account-bound checkpoints and per-pool model availability, adapted to Host session ownership.",
+    "scope": "LCode OAuth provider integration.",
+    "license": "MIT"
+  },
+  {
+    "id": "Trae CN plan catalog (0.2.61)",
+    "referenceRevision": "f43ec7301aba6a075a8222170f3643f004717e91",
+    "importRevision": "f43ec7301aba6a075a8222170f3643f004717e91",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/f43ec7301aba6a075a8222170f3643f004717e91/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
+    "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor/trae",
+      "packages/provider-node/src/provider-auth/plugins/vendor-remaining-providers-patch.mjs"
+    ],
+    "provenance": "CN plan identity and model restrictions. Enterprise and Global retain their own authorization.",
+    "scope": "LCode OAuth provider integration.",
+    "license": "MIT"
+  },
+  {
+    "id": "WorkBuddy credit carryover",
+    "referenceRevision": "b57463969fe37d18f87f60d3c33a2c14bc13208f",
+    "importRevision": "b57463969fe37d18f87f60d3c33a2c14bc13208f",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/b57463969fe37d18f87f60d3c33a2c14bc13208f/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
+    "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
+    "roots": [
+      "packages/provider-node/src/provider-auth/plugins/vendor-workbuddy-carryover-patch.mjs"
+    ],
+    "provenance": "Selective backport of package-expiry accounting to the pinned WorkBuddy source.",
+    "scope": "LCode OAuth provider integration.",
+    "license": "MIT"
+  },
+  {
+    "id": "Antigravity CLI explicit quota reads",
+    "referenceRevision": "e4dce39f5dd2fd561b15d5af894b396a2f02611f",
+    "importRevision": "e4dce39f5dd2fd561b15d5af894b396a2f02611f",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/e4dce39f5dd2fd561b15d5af894b396a2f02611f/packages/agy-cli/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/agy-cli/LICENSE",
+    "sha256": "46f74979a7382f51ececa310eb3f3bd2a04addcd2b4dc3e27721c8eada0a07bd",
+    "roots": ["packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs"],
+    "provenance": "Print-only quota mode, with cancellation and serialization owned by LCode.",
+    "scope": "LCode OAuth provider integration.",
+    "license": "MIT"
   }
 ]

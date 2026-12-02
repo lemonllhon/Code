@@ -944,6 +944,11 @@ const zhCN: Record<string, string> = {
   "settings.oauth.copy.antigravity-cli.0.label": "读取当前 agy 登录态",
   "settings.oauth.agyBridgeRequired":
     "缺少 Windows agy 工具桥接所需的系统 .NET Framework 编译器。请修复 Windows 的 .NET Framework 组件后重试。",
+  "settings.oauth.localSigninMissing": "请先在本机客户端登录，再重新读取账号。",
+  "settings.oauth.localSigninUnreadable":
+    "无法读取本机登录记录。请检查文件权限或解锁系统密钥库后重试。",
+  "settings.oauth.zcodeKeystoreProtected":
+    "ZCode 使用系统密钥库保护此账号。请选择当前站点的浏览器授权。",
   "settings.oauth.agyKeyringRequired":
     "无法读取 Linux agy 钥匙环。请在当前 Host 安装 libsecret 的 secret-tool，解锁钥匙环，并确认 LCode 与 agy 使用相同用户和 D-Bus 会话。也可选择“添加另一个 Google 账号”使用隔离登录。",
   "settings.oauth.copy.antigravity-cli.description":
@@ -4228,6 +4233,7 @@ const zhCN: Record<string, string> = {
   "settings.oauthUsage.quota.removed": "账号已移除",
   "settings.oauthUsage.stale": "正在显示上次成功读取的数据",
   "settings.oauthUsage.unlimited": "无限制",
+  "settings.oauthUsage.carryoverAmount": "重置后可结转",
   "settings.oauthUsage.remaining": "剩余额度",
   "settings.oauthUsage.resets": "重置于",
   "settings.oauthUsage.checkedAt": "更新于",

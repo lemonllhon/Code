@@ -978,6 +978,11 @@ const enUS: Record<string, string> = {
   "settings.oauth.copy.antigravity-cli.0.label": "Import current agy sign-in",
   "settings.oauth.agyBridgeRequired":
     "The Windows agy tool bridge requires the system .NET Framework compiler. Repair the Windows .NET Framework component, then retry.",
+  "settings.oauth.localSigninMissing": "Sign in to the local client, then read its account again.",
+  "settings.oauth.localSigninUnreadable":
+    "LCode could not read the local sign-in. Check file permission or unlock the system key store, then retry.",
+  "settings.oauth.zcodeKeystoreProtected":
+    "ZCode protects this account with the system key store. Choose browser authorization for this site.",
   "settings.oauth.agyKeyringRequired":
     "Cannot read the Linux agy keyring. Install libsecret's secret-tool on this Host, unlock the keyring, and ensure LCode and agy use the same user and D-Bus session. You can also use Add another Google account for an isolated sign-in.",
   "settings.oauth.copy.antigravity-cli.description":
@@ -4485,6 +4490,7 @@ const enUS: Record<string, string> = {
   "settings.oauthUsage.quota.removed": "Account removed",
   "settings.oauthUsage.stale": "Showing the last successful reading",
   "settings.oauthUsage.unlimited": "Unlimited",
+  "settings.oauthUsage.carryoverAmount": "Carries over at reset",
   "settings.oauthUsage.remaining": "Remaining",
   "settings.oauthUsage.resets": "Resets",
   "settings.oauthUsage.checkedAt": "Last successful reading",

@@ -237,3 +237,27 @@ export function createQuotaFacts(channel, signal) {
     },
   };
 }
+
+export async function readPluginQuota(
+  channel,
+  hooks,
+  currentGrant,
+  provider,
+  scope,
+  printOnly,
+  report,
+) {
+  // Zen Free 的 hook 只返回静态套餐名称，没有额度接口；不能把它当作尚未获取。
+  if (channel === "opencode-zen-free" || !hooks.auth.usage) return { status: "unsupported" };
+  scope.quotaFacts = createQuotaFacts(channel, scope.controller.signal);
+  const result =
+    channel === "antigravity-cli"
+      ? await hooks.auth.usage(currentGrant, provider, {
+          printOnly,
+          signal: scope.controller.signal,
+        })
+      : await hooks.auth.usage(currentGrant, provider);
+  scope.controller.signal.throwIfAborted();
+  if (["expired", "kept", "renewed"].includes(result?.signIn)) await report(result.signIn);
+  return scope.quotaFacts ? scope.quotaFacts.apply(result) : result;
+}

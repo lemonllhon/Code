@@ -107,3 +107,27 @@ test("missing or cancelled usage never becomes a vendor allowance", async () => 
     { name: "AbortError" },
   );
 });
+
+test("WorkBuddy China counts only this connection and this channel for its local observation", async () => {
+  const window = await readWorkBuddyUsageObservation(
+    { ...account, channelId: "workbuddy" },
+    async (query) => {
+      assert.equal(query.providerId, "oauth:workbuddy");
+      const data = snapshot(query.modelId!);
+      return {
+        ...data,
+        models: [
+          ...data.models,
+          ...data.models.map((m) => ({
+            ...m,
+            providerId: "oauth:workbuddy",
+            authChannelId: "workbuddy",
+          })),
+        ],
+      };
+    },
+    new AbortController().signal,
+  );
+  assert.equal(window?.used, 220);
+  assert.equal(window?.kind, "informational");
+});

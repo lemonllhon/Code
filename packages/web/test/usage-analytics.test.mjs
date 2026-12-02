@@ -264,6 +264,7 @@ test(
     assert.match(await card.innerText(), /25%/);
     assert.match(await card.innerText(), /Used\s+10 USD/);
     assert.match(await card.innerText(), /Remaining\s+30 USD/);
+    assert.match(await card.innerText(), /Carries over at reset\s+8 USD/);
     assert.match(await card.innerText(), /Limit\s+40 USD/);
     assert.match(await card.innerText(), /Remaining\s+0 tokens/);
     assert.match(await card.innerText(), /Used\s+0 requests/);

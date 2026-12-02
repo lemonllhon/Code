@@ -103,10 +103,19 @@ test("ZCode protected local records distinguish the selected site and offer brow
     (await zcodeLocalChallenge("bigmodel", { home }).callback()).error,
     /system.*browser/i,
   );
+  const { grantFrom } = await import("./compatibility.mjs");
+  const denied = await zcodeLocalChallenge("bigmodel", { home }).callback();
+  assert.throws(() => grantFrom(denied), /OAUTH_ZCODE_KEYSTORE_PROTECTED/);
   assert.doesNotMatch(
     (await zcodeLocalChallenge("zai", { home }).callback()).error,
     /system.*browser/i,
   );
+  await writeFile(
+    join(dir, "credentials.json"),
+    JSON.stringify({ "oauth:zai:access_token": "enc:v2:os:fixture" }),
+  );
+  const intl = await zcodeLocalChallenge("zai", { home }).callback();
+  assert.throws(() => grantFrom(intl), /OAUTH_ZCODE_KEYSTORE_PROTECTED/);
 });
 
 test("Kiro estimates the sent prompt and Devin only emits Gemini signatures on Gemini", async () => {
@@ -187,4 +196,141 @@ test("Antigravity revalidates an hour-old ACP offer and renews the age on identi
   assert.equal(state.offeredStale, true);
   forgetOffered();
   assert.equal(state.offeredProbePromise, null);
+});
+
+test("Trae reads the CN pack table independently of Global", async () => {
+  const { _internal: api } = await loadPatchedVendor("trae/index.mjs");
+  const identity = (types, realm) =>
+    api.identityOf(
+      {
+        user_entitlement_pack_list: types.map((product_type) => ({
+          entitlement_base_info: { product_type },
+        })),
+      },
+      api.SITES[realm].plans,
+    );
+  assert.equal(identity([], "trae-cn"), 0);
+  assert.equal(identity([8], "trae-cn"), 5);
+  assert.equal(identity([8, 100], "trae-cn"), 100);
+  assert.equal(identity([8], "trae-global"), null);
+  assert.equal(api.identityOf({}, api.SITES["trae-cn"].plans), null);
+});
+
+test("WorkBuddy carryover is bounded by the actual remaining extras", async () => {
+  const { totalOf } = await loadPatchedVendor("workbuddy/index.mjs", ["totalOf"]);
+  const plan = { amount: 5, limit: 5, resetsAt: "2026-12-15T00:00:00Z" };
+  const extra = { amount: 2, limit: 6 };
+  assert.equal(totalOf({ ...plan }, { ...extra }, 9).outlasts, 4);
+  assert.equal(totalOf({ ...plan, resetsAt: undefined }, { ...extra }, 9).outlasts, undefined);
+});
+
+test("Cursor checkpoint lookup excludes another account", async () => {
+  const { NativeSessionPool, historyDigest, keptControlsOf } = await loadPatchedVendor(
+    "cursor/native-session.mjs",
+    ["historyDigest", "keptControlsOf"],
+  );
+  const pool = new NativeSessionPool();
+  const first = { role: "user", content: "question" };
+  const history = [first, { role: "assistant", content: "answer" }];
+  const chat = { model: "fixture", messages: [...history, { role: "user", content: "next" }] };
+  const controls = keptControlsOf(chat, [], "workspace-session");
+  const entry = {
+    account: "first",
+    conv: "first:selector",
+    at: Date.now(),
+    prefixLength: 1,
+    prefixDigest: historyDigest([first]),
+    controls,
+    content: "answer",
+    reasoning: "",
+    forkable: true,
+  };
+  pool.saved.set("first-turn", entry);
+  assert.equal(pool.savedFor("first", "selector", controls, chat).entry, entry);
+  assert.equal(pool.savedFor("first", "fork", controls, chat).entry, entry);
+  assert.equal(pool.savedFor("second", "selector", controls, chat).why, "none");
+  assert.equal(
+    pool.savedFor("first", "fork", keptControlsOf(chat, [], "another-workspace"), chat).why,
+    "changed",
+  );
+  const edited = {
+    ...chat,
+    messages: [first, { role: "assistant", content: "edited" }, chat.messages.at(-1)],
+  };
+  assert.equal(pool.savedFor("first", "selector", controls, edited).entry, undefined);
+});
+
+test("Antigravity print-only quota reads propagate cancellation and keep mode and credential separate", async () => {
+  const { createUsageReader } = await loadPatchedVendor("agy-cli/usage.mjs");
+  let fp = "one";
+  const calls = [];
+  const read = createUsageReader(() => "agy", {
+    now: () => 1000,
+    signIn: async () => ({ state: "present", fp, canRenew: true, expiresAt: 6000 }),
+    query: async (_agy, options) => {
+      calls.push(options);
+      return { windows: [] };
+    },
+  });
+  await read({ printOnly: true });
+  await read();
+  fp = "two";
+  const controller = new AbortController();
+  await read({ printOnly: true, signal: controller.signal });
+  assert.deepEqual(
+    calls.map((c) => [c.printOnly, c.direct]),
+    [
+      [true, false],
+      [false, true],
+      [true, false],
+    ],
+  );
+  assert.equal(calls[2].signal, controller.signal);
+});
+
+test("Cursor scopes a 429 to its model only with current pool evidence for that account", async () => {
+  const { poolsHint, notePools, errorResponse } = await loadPatchedVendor("cursor/index.mjs", [
+    "poolsHint",
+    "notePools",
+    "errorResponse",
+  ]);
+  const e = { status: 429, message: "usage limit reached" };
+  notePools("fixture-a", {
+    cursor: 15,
+    other: 100,
+    inCursor: (m) => m === "available",
+    named: ["available"],
+    resets: Date.now() + 3600000,
+  });
+  const scope = (account, model, now) =>
+    errorResponse(poolsHint(account, model, e, now)).headers.get("x-lcode-rate-limit-scope");
+  assert.equal(scope("fixture-a", "limited"), "model");
+  assert.equal(scope("fixture-a", "available"), null);
+  assert.equal(scope("fixture-b", "limited"), null);
+  assert.equal(scope("fixture-a", "limited", Date.now() + 7200000), null);
+});
+
+test("cancelled quota reads cannot persist a late sign-in observation", async () => {
+  const { readPluginQuota } = await import("./quota-facts.mjs");
+  const controller = new AbortController();
+  const hooks = {
+    auth: {
+      usage: async () => {
+        controller.abort();
+        return { signIn: "expired" };
+      },
+    },
+  };
+  await assert.rejects(
+    readPluginQuota(
+      "antigravity-cli",
+      hooks,
+      async () => ({}),
+      {},
+      { controller },
+      true,
+      () => assert.fail("late write"),
+    ),
+    { name: "AbortError" },
+  );
 });

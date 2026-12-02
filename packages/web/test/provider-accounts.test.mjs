@@ -374,29 +374,27 @@ test(
     await page.getByTestId("oauth-channel-fixture").click();
     const start = page.getByRole("button", { name: "Start authorization", exact: true });
     const complete = page.getByRole("button", { name: "Complete authorization", exact: true });
-    for (const error of ["OAUTH_GROK_CLI_REQUIRED", "fixture-sensitive-upstream-response"]) {
+    for (const [error, expected] of [
+      ["OAUTH_GROK_CLI_REQUIRED", /Missing Grok Build CLI.*GROK_BIN_DIR/u],
+      ["OAUTH_ZCODE_KEYSTORE_PROTECTED", /browser authorization/u],
+      ["OAUTH_LOCAL_SIGNIN_UNREADABLE", /permission/u],
+      ["OAUTH_LOCAL_SIGNIN_MISSING", /Sign in/u],
+      ["fixture-sensitive-upstream-response", /Authorization failed/u],
+    ]) {
+      const dependencyError = error.startsWith("OAUTH_");
       await page.evaluate((value) => {
         window.__providerAccounts.completionFailure = value;
       }, error);
       await start.click();
       await page.getByLabel("Authorization code", { exact: true }).fill("fixture-code");
       await complete.click();
-      const notice =
-        error === "OAUTH_GROK_CLI_REQUIRED"
-          ? page.getByTestId("oauth-authorization-dependency")
-          : page.getByRole("alert");
+      const notice = dependencyError
+        ? page.getByTestId("oauth-authorization-dependency")
+        : page.getByRole("alert");
       await notice.waitFor();
-      assert.equal(
-        await notice.getAttribute("role"),
-        error === "OAUTH_GROK_CLI_REQUIRED" ? "status" : "alert",
-      );
+      assert.equal(await notice.getAttribute("role"), dependencyError ? "status" : "alert");
       const content = await notice.textContent();
-      assert.match(
-        content,
-        error === "OAUTH_GROK_CLI_REQUIRED"
-          ? /Missing Grok Build CLI.*GROK_BIN_DIR/u
-          : /Authorization failed/u,
-      );
+      assert.match(content, expected);
       assert.equal((await page.locator("body").textContent()).includes(error), false);
       assert.equal(await page.evaluate(() => window.__providerAccounts.accounts.length), 0);
     }

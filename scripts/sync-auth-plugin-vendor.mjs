@@ -8,13 +8,12 @@ import { fileURLToPath } from "node:url";
 // Explicit maintenance command; never runs while a user signs in.
 const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
 const latestReviewedRevision = "89df5a62c5ab27b426e585eaa852a52f1316162d";
-const november23Revision = "18fa1467fe50d760133bc0955f3ff3dbec735688";
 const november29Revision = "01b3ce7edf921c2eecd414c30975f2ed57f1da26";
 const overrides = {
   "agy-cli": { revision: "c18d87f7439cb9a62bbd93e338e7d06c428c1ade", version: "0.1.95" },
   cline: { revision: november29Revision, version: "0.1.16" },
   commandcode: { revision: november29Revision, version: "0.1.26" },
-  cursor: { revision: november29Revision, version: "0.2.52" },
+  cursor: { revision: "3eb4d46c21eb57b682470abec1205880a66297de", version: "0.2.62" },
   devin: { revision: "aeac2b32ea7bf2105f1c97aecd4a94c63b867522", version: "0.1.50" },
   factory: { revision: "ec1c675f72f885f99248e64fc731be52c420146a", version: "0.1.49" },
   grok: { revision: "aeac2b32ea7bf2105f1c97aecd4a94c63b867522", version: "0.2.13" },
@@ -22,7 +21,7 @@ const overrides = {
   minimax: { revision: november29Revision, version: "0.2.11" },
   mimo: { revision: november29Revision, version: "0.1.11" },
   qoder: { revision: latestReviewedRevision, version: "0.2.71" },
-  trae: { revision: november23Revision, version: "0.2.48" },
+  trae: { revision: "f43ec7301aba6a075a8222170f3643f004717e91", version: "0.2.61" },
   workbuddy: { revision: "a34ab4b72dd20fa9a447f733e45cbf13852da5e2", version: "0.2.38" },
   zcode: { revision: "34e9057c3c6c0ab44152b289364ca2e123c584f9", version: "0.1.71" },
   zed: { revision: november29Revision, version: "0.1.20" },

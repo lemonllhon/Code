@@ -6,6 +6,9 @@ export function getProviderAccountDependencyError(
   | "awsQuickKeyringRequired"
   | "claudeCliRequired"
   | "grokCliRequired"
+  | "localSigninMissing"
+  | "localSigninUnreadable"
+  | "zcodeKeystoreProtected"
   | "agyCliRequired"
   | "agyDownloadFailed"
   | "agyChecksumFailed"
@@ -27,6 +30,12 @@ export function getProviderAccountDependencyError(
   if (value === "OAUTH_CLAUDE_CLI_REQUIRED" || value === "claudeCliRequired")
     return "claudeCliRequired";
   if (value === "OAUTH_GROK_CLI_REQUIRED" || value === "grokCliRequired") return "grokCliRequired";
+  if (value === "OAUTH_LOCAL_SIGNIN_MISSING" || value === "localSigninMissing")
+    return "localSigninMissing";
+  if (value === "OAUTH_LOCAL_SIGNIN_UNREADABLE" || value === "localSigninUnreadable")
+    return "localSigninUnreadable";
+  if (value === "OAUTH_ZCODE_KEYSTORE_PROTECTED" || value === "zcodeKeystoreProtected")
+    return "zcodeKeystoreProtected";
   if (value === "OAUTH_AGY_CLI_REQUIRED" || value === "agyCliRequired") return "agyCliRequired";
   // 下载与安装属于 Host 依赖准备，不能将其显示成 Google 拒绝授权。
   if (value === "OAUTH_AGY_DOWNLOAD_FAILED" || value === "agyDownloadFailed")

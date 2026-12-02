@@ -84,6 +84,12 @@ export async function authorize(hooks, channel, methodId, supplied) {
 }
 
 export function grantFrom(result) {
+  // 受保护的本地记录只能重新走浏览器授权。只转发已知原因码。
+  if (
+    result?.type === "failed" &&
+    ["OAUTH_ZCODE_KEYSTORE_PROTECTED", "OAUTH_LOCAL_SIGNIN_MISSING"].includes(result.code)
+  )
+    throw new Error(result.code);
   if (result?.type !== "success")
     throw new Error(string(result?.error) || "Provider did not complete authorization");
   const { type: _type, provider: _provider, ...grant } = result;

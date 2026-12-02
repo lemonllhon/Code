@@ -5,7 +5,10 @@ import {
 } from "@lcode/shared";
 import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
-import { normalizeProviderAccountQuota } from "./providerAccountQuotaNormalization.js";
+import {
+  normalizeProviderAccountQuota,
+  lastSuccessfulReading,
+} from "./providerAccountQuotaNormalization.js";
 import { quotaReadContext, waitForQuotaRead as abortable } from "./providerAccountQuotaContext.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 
@@ -32,6 +35,7 @@ interface CachedQuota {
   value: ProviderAccountQuota;
 }
 interface Flight {
+  printOnly: boolean;
   generation: number;
   promise: Promise<ProviderAccountQuota>;
   controller: AbortController;
@@ -41,22 +45,6 @@ const TIMEOUT = 30_000;
 const ROUTING_RETRY_BASE = 1000;
 const ROUTING_RETRY_MAX = 30_000;
 const log = createServiceLogger("provider-account-quota");
-
-function lastSuccessfulReading(previous?: ProviderAccountQuota): Partial<ProviderAccountQuota> {
-  if (!previous?.checkedAt) return {};
-  // 失败只能回显同一账号上一份成功事实，账期和部分成功标记须与其窗口一起保留。
-  const { windows, checkedAt, plan, balance, partial, planExpiresAt, renewal } = previous;
-  return {
-    windows: windows.map((window) => ({ ...window, quality: "stale" as const })),
-    checkedAt,
-    stale: true,
-    ...(plan ? { plan } : {}),
-    ...(balance ? { balance } : {}),
-    ...(partial ? { partial } : {}),
-    ...(planExpiresAt ? { planExpiresAt } : {}),
-    ...(renewal ? { renewal } : {}),
-  };
-}
 
 function windowSource(window: ProviderAccountQuotaWindow): string {
   // 沿用原窗口身份，只比较原来源字段；不制造新 resource id、账期或覆盖水位。
@@ -271,13 +259,19 @@ export class ProviderAccountQuotas {
       cached.expiresAt > this.now()
     )
       return structuredClone(cached.value);
+    const printOnly =
+      account.channelId === "antigravity-cli" && force && recoveryRevision === undefined;
     const existing = this.#flights.get(connectionId) ?? active;
-    if (existing?.generation === account.generation && !existing.controller.signal.aborted)
-      return structuredClone(await existing.promise);
+    if (existing?.generation === account.generation && !existing.controller.signal.aborted) {
+      const value = await existing.promise;
+      // 显式刷新必须执行 CLI print 查询。先让普通读取完成，保持账号唯一写入顺序。
+      if (printOnly && !existing.printOnly) return this.#get(connectionId, force, recoveryRevision);
+      return structuredClone(value);
+    }
     // 外部窗口已推进凭据版本时，旧读取即使忽略取消，也没有写缓存的资格。
     existing?.controller.abort();
     const controller = this.host.track(connectionId);
-    const flight = { generation: account.generation, controller } as Flight;
+    const flight = { generation: account.generation, controller, printOnly } as Flight;
     // token 轮换不改变额度身份；刷新失败不能把同一授权已知的耗尽事实丢成未知。
     const previous =
       cached?.routingEpoch === (account.routingEpoch ?? 0) ? cached.value : undefined;
@@ -324,7 +318,7 @@ export class ProviderAccountQuotas {
         if (!driver.quota) return { status: "unsupported" };
         const context = this.host.context(latest, controller.signal);
         return driver.quota(
-          quotaReadContext(context, assertCurrent, () => {
+          quotaReadContext({ ...context, quotaPrintOnly: flight.printOnly }, assertCurrent, () => {
             generation++;
             flight.generation = generation;
           }),
@@ -333,7 +327,7 @@ export class ProviderAccountQuotas {
       const raw = await abortable(operation, controller.signal);
       await assertCurrent();
       reading = normalizeProviderAccountQuota(channelId, raw, this.now());
-      if (channelId === "workbuddy-ai" && this.host.observeUsage) {
+      if ((channelId === "workbuddy-ai" || channelId === "workbuddy") && this.host.observeUsage) {
         const observation = await abortable(
           this.host.observeUsage(account, controller.signal),
           controller.signal,

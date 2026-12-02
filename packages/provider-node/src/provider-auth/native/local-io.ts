@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile, open, rename, rm } from "node:fs/promises";
+import { readFile, open, rename, rm, stat } from "node:fs/promises";
 import { dirname, basename, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -18,6 +18,7 @@ export interface LocalIO {
     signal?: AbortSignal,
     environment?: NodeJS.ProcessEnv,
   ): Promise<string>;
+  isExecutable?(path: string): Promise<boolean>;
   wslHomes?(): Promise<readonly string[]>;
 }
 const execute = promisify(execFile);
@@ -26,6 +27,10 @@ export const defaultLocalIO: LocalIO = {
   home: homedir(),
   environment: process.env,
   read: (path) => readFile(path, "utf8"),
+  async isExecutable(path) {
+    const info = await stat(path);
+    return info.isFile() && (process.platform === "win32" || (info.mode & 0o111) !== 0);
+  },
   async write(path, content) {
     const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
     const file = await open(temporary, "wx", 0o600);
@@ -44,6 +49,7 @@ export const defaultLocalIO: LocalIO = {
     const cli = command === "claude" ? await resolveClaudeCommand() : undefined;
     const output = await execute(cli?.command || command, [...(cli?.prefix || []), ...args], {
       windowsHide: true,
+      ...(args.length === 1 && args[0] === "--version" ? { cwd: homedir() } : {}),
       shell: false,
       timeout: 15_000,
       maxBuffer: 262144,

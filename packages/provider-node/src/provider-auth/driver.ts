@@ -51,6 +51,8 @@ export interface AuthModel {
   inputModalities?: readonly ("text" | "image" | "video" | "audio" | "pdf")[];
 }
 export interface AuthDriverContext {
+  /** 用户显式要求通过 Antigravity CLI 的 print 模式读取额度。 */
+  readonly quotaPrintOnly?: boolean;
   /** Enhanced routing owns retries: at most one inference POST in this fetch. */
   readonly routingSingleAttempt?: true;
   readonly connectionId?: string;

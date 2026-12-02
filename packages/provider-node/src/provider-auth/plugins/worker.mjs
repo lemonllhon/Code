@@ -1,6 +1,6 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createQuotaFacts } from "./quota-facts.mjs";
+import { readPluginQuota } from "./quota-facts.mjs";
 import { trackWorkerResources } from "./worker-resources.mjs";
 
 import { plugins, assertGrantChannel } from "./catalog.mjs";
@@ -213,16 +213,16 @@ async function call(message, scope) {
   }
   await fresh(hooks);
   const provider = await (listing ??= buildPluginProvider(hooks));
-  if (message.operation === "quota") {
-    // Zen Free 的 hook 只返回静态套餐名称，没有额度接口；不能把它当作尚未获取。
-    if (workerData.channel === "opencode-zen-free" || !hooks.auth.usage)
-      return { status: "unsupported" };
-    scope.quotaFacts = createQuotaFacts(workerData.channel, scope.controller.signal);
-    const result = await hooks.auth.usage(currentGrant, provider);
-    if (["expired", "kept", "renewed"].includes(result?.signIn))
-      await credentials.call("signin", result.signIn);
-    return scope.quotaFacts ? scope.quotaFacts.apply(result) : result;
-  }
+  if (message.operation === "quota")
+    return readPluginQuota(
+      workerData.channel,
+      hooks,
+      currentGrant,
+      provider,
+      scope,
+      message.printOnly === true,
+      (status) => credentials.call("signin", status),
+    );
   const loader = await hooks.auth.loader(currentGrant, provider);
   check();
   if (message.operation === "checkin") {

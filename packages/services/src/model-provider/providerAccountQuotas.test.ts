@@ -631,3 +631,29 @@ test("ProviderAccounts exposes quota through the real account lifecycle and canc
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("an Antigravity manual refresh waits for automatic quota and runs exactly one print query", async () => {
+  const started = deferred<void>(),
+    release = deferred<void>();
+  const modes: boolean[] = [];
+  const f = fixture(async (context) => {
+    modes.push(context.quotaPrintOnly === true);
+    if (modes.length === 1) {
+      started.resolve();
+      await release.promise;
+    }
+    return { windows: [{ name: "Quota", used: 20 }] };
+  });
+  f.accounts[0]!.channelId = "antigravity-cli";
+  try {
+    const automatic = f.owner.get("a");
+    await started.promise;
+    const manual = [f.owner.get("a", true), f.owner.get("a", true)];
+    release.resolve();
+    await Promise.all([automatic, ...manual]);
+    assert.deepEqual(modes, [false, true]);
+  } finally {
+    release.resolve();
+    f.owner.dispose();
+  }
+});

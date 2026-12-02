@@ -102,7 +102,7 @@ function QuotaWindow({ window }: { window: ProviderAccountQuotaWindow }) {
   const number = (value: number) => numberFormat.format(value);
   const remaining =
     window.remainingPercent ?? (window.usedPercent === undefined ? null : 100 - window.usedPercent);
-  const counts = (["used", "remaining", "limit"] as const).flatMap((key) =>
+  const counts = (["used", "remaining", "limit", "carryoverAmount"] as const).flatMap((key) =>
     window[key] === undefined ? [] : [{ key, value: window[key] }],
   );
   const hasReading = window.unlimited || remaining !== null || window.display || counts.length;

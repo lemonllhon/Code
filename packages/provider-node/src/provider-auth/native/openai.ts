@@ -1,4 +1,5 @@
 import { prepareResponses } from "./openai-request.js";
+import { codexCatalogVersion } from "./codex-catalog-version.js";
 import { OpenAIRefresh } from "./openai-refresh.js";
 import { tokenGrant, type OpenAIChannel } from "./openai-grant.js";
 import { codexDeviceChallenge } from "./openai-device.js";
@@ -37,10 +38,10 @@ const CODEX_BASE = "https://chatgpt.com/backend-api/codex";
 const API_BASE = "https://api.openai.com/v1";
 const AUTH = "https://auth.openai.com";
 // 修复：旧客户端版本会让服务端隐藏新模型；目录与请求头保持同一已审阅版本。
-const VERSION = "0.169.1";
 
 export class OpenAIAuthDriver implements AuthDriver {
   readonly routingSingleAttempt = true;
+  private catalogVersion?: Promise<string>;
   private readonly lifetime = new AbortController();
   private readonly refreshOwner: OpenAIRefresh;
   constructor(
@@ -63,7 +64,7 @@ export class OpenAIAuthDriver implements AuthDriver {
           ...(api ? { resource: API_BASE } : {}),
         },
         signal,
-        api ? undefined : this.clientHeaders(),
+        api ? undefined : await this.clientHeaders(),
       );
       return tokenGrant(result, grant, this.channel);
     });
@@ -115,7 +116,7 @@ export class OpenAIAuthDriver implements AuthDriver {
   ): Promise<AuthChallenge> {
     signal = joinedSignal(signal, this.lifetime.signal);
     if (method === "device" && this.channel === "codex")
-      return codexDeviceChallenge(this.request, signal, CODEX_CLIENT, this.clientHeaders());
+      return codexDeviceChallenge(this.request, signal, CODEX_CLIENT, await this.clientHeaders());
     if (method === "local" && this.channel === "codex")
       return {
         method: "auto" as const,
@@ -222,32 +223,39 @@ export class OpenAIAuthDriver implements AuthDriver {
   private fresh(context: AuthDriverContext, force = false): Promise<AuthGrant> {
     return this.refreshOwner.fresh(context, force);
   }
-  private headers(grant: AuthGrant): Headers {
+  private async headers(grant: AuthGrant): Promise<Headers> {
     const headers = new Headers({
       authorization: `Bearer ${grant.access}`,
       "content-type": "application/json",
     });
     if (this.channel === "codex") {
-      for (const [key, value] of this.clientHeaders()) headers.set(key, value);
+      for (const [key, value] of await this.clientHeaders()) headers.set(key, value);
       if (grant.accountId) headers.set("chatgpt-account-id", grant.accountId);
     }
     return headers;
   }
-  private clientHeaders(): Headers {
+  private async clientHeaders(): Promise<Headers> {
+    const version = await (this.catalogVersion ??= codexCatalogVersion(
+      this.localIO,
+      this.lifetime.signal,
+    ));
     const headers = new Headers();
     headers.set("originator", "codex_cli_rs");
-    headers.set("version", VERSION);
-    headers.set("user-agent", `codex_cli_rs/${VERSION}`);
+    headers.set("version", version);
+    headers.set("user-agent", `codex_cli_rs/${version}`);
     headers.set("OpenAI-Beta", "responses=experimental");
     return headers;
   }
   async models(context: AuthDriverContext): Promise<readonly AuthModel[]> {
     const grant = await this.fresh(context);
     const baseURL = this.channel === "codex" ? CODEX_BASE : API_BASE;
+    const headers = await this.headers(grant);
     const data = await json(
       this.request,
-      baseURL + "/models" + (this.channel === "codex" ? `?client_version=${VERSION}` : ""),
-      { headers: this.headers(grant), signal: joinedSignal(context.signal, this.lifetime.signal) },
+      baseURL +
+        "/models" +
+        (this.channel === "codex" ? `?client_version=${headers.get("version")}` : ""),
+      { headers, signal: joinedSignal(context.signal, this.lifetime.signal) },
     );
     const prompts: Record<string, string> = {};
     const models = list(data.models ?? data.data)
@@ -314,8 +322,8 @@ export class OpenAIAuthDriver implements AuthDriver {
       this.channel,
       text(record(grant.modelInstructions)[text(incoming.model)]),
     );
-    const send = (auth: AuthGrant) => {
-      const headers = this.headers(auth);
+    const send = async (auth: AuthGrant) => {
+      const headers = await this.headers(auth);
       headers.set("accept", "text/event-stream");
       const key = text(prepared.prompt_cache_key);
       if (key) {
@@ -356,7 +364,7 @@ export class OpenAIAuthDriver implements AuthDriver {
     const grant = await this.fresh(context);
     const signal = joinedSignal(context.signal, this.lifetime.signal);
     const raw = await json(this.request, "https://chatgpt.com/backend-api/wham/usage", {
-      headers: this.headers(grant),
+      headers: await this.headers(grant),
       signal,
     });
     if (!(Number(record(raw.rate_limit_reset_credits).available_count) > 0)) return raw;
@@ -365,7 +373,7 @@ export class OpenAIAuthDriver implements AuthDriver {
         this.request,
         "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
         {
-          headers: this.headers(grant),
+          headers: await this.headers(grant),
           signal: joinedSignal(signal, AbortSignal.timeout(4000)),
         },
       );

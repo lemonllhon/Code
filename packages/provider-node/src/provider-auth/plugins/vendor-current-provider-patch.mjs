@@ -1,3 +1,4 @@
+import { patchWorkBuddyCarryover } from "./vendor-workbuddy-carryover-patch.mjs";
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 import { patchQoderMessages } from "./vendor-qoder-session-patch.mjs";
 import { patchKiroRuntime } from "./vendor-kiro-runtime-patch.mjs";
@@ -74,6 +75,7 @@ export function patchCurrentProvider(path, source) {
   }
   if (path === "commandcode/index.mjs") return source;
   if (path === "workbuddy/index.mjs") {
+    source = patchWorkBuddyCarryover(source);
     // 非个人登录缺少企业 ID 时不能降为个人号，避免覆盖已有个人凭据与额度。
     source = replacePinned(
       source,

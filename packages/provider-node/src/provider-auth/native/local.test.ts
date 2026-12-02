@@ -192,5 +192,50 @@ test("Claude logout is authoritative even while a stale local profile survives",
           : { oauthAccount: { emailAddress: "old@example.test", organizationUuid: "org" } },
       ),
   };
-  await assert.rejects(localAccount("claude", io), /changed|signed out/);
+  await assert.rejects(localAccount("claude", io), { code: "OAUTH_LOCAL_SIGNIN_MISSING" });
+});
+
+test("native sign-in distinguishes missing and unreadable local state on every platform", async () => {
+  for (const platform of ["win32", "darwin", "linux"] as const) {
+    for (const channel of ["codex", "claude", "gemini", "copilot"] as const) {
+      for (const code of ["ENOENT", "EACCES", "EPERM"]) {
+        const fail = async (): Promise<never> => {
+          throw Object.assign(new Error("fixture"), { code });
+        };
+        const expected =
+          code === "ENOENT" ? "OAUTH_LOCAL_SIGNIN_MISSING" : "OAUTH_LOCAL_SIGNIN_UNREADABLE";
+        await assert.rejects(
+          localAccount(channel, {
+            platform,
+            home: "/fixture",
+            environment: {},
+            read: fail,
+            run: fail,
+            write: fail,
+          }),
+          { code: expected },
+        );
+      }
+    }
+  }
+});
+
+test("Copilot distinguishes a locked Linux keyring from an empty one", async () => {
+  const io: LocalIO = {
+    ...defaultLocalIO,
+    home: "/fixture",
+    environment: {},
+    platform: "linux",
+    read: async (path) =>
+      path.endsWith("config.json")
+        ? JSON.stringify({ lastLoggedInUser: { host: "https://github.com", login: "fixture" } })
+        : "{}",
+    run: async () => {
+      throw Object.assign(new Error("fixture"), {
+        code: 1,
+        stderr: "org.freedesktop.Secret.Error.IsLocked",
+      });
+    },
+  };
+  await assert.rejects(localAccount("copilot", io), { code: "OAUTH_LOCAL_SIGNIN_UNREADABLE" });
 });

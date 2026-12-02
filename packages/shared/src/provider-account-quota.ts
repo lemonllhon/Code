@@ -15,6 +15,7 @@ export const providerAccountQuotaWindowSchema = z
     resetAt: timestamp.optional(),
     expiresAt: timestamp.optional(),
     // 即将到期的只是余额子集，不能把整钱包或套餐重置时间当成到期事实。
+    carryoverAmount: finiteCount.optional(),
     expiringAmount: finiteCount.optional(),
     expiringAt: timestamp.optional(),
     unlimited: z.boolean().optional(),

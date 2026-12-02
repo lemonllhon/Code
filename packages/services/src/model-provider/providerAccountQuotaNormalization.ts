@@ -1,3 +1,4 @@
+import type { ProviderAccountQuota } from "@lcode/shared";
 import {
   record,
   list,
@@ -25,6 +26,8 @@ function pluginWindow(
   if (channel === "workbuddy" || channel === "workbuddy-ai") {
     if (number(value.balance) !== undefined) scoped.remaining = number(value.balance);
     if (date(value.runsOutAt)) scoped.expiringAt = date(value.runsOutAt);
+    if (date(value.resetsAt) && number(value.outlasts) !== undefined)
+      scoped.carryoverAmount = number(value.outlasts);
     if (number(value.runsOut) !== undefined) scoped.expiringAmount = number(value.runsOut);
   }
   for (const [canonical, legacy] of [
@@ -149,5 +152,23 @@ export function normalizeProviderAccountQuota(
     ...(raw.error || raw.partial === true || incomplete ? { partial: true } : {}),
     ...(planExpiresAt ? { planExpiresAt } : {}),
     ...(raw.renew === "auto" || raw.renew === "off" ? { renewal: raw.renew } : {}),
+  };
+}
+
+export function lastSuccessfulReading(
+  previous?: ProviderAccountQuota,
+): Partial<ProviderAccountQuota> {
+  if (!previous?.checkedAt) return {};
+  // 失败只能回显同一账号上一份成功事实，账期和部分成功标记须与其窗口一起保留。
+  const { windows, checkedAt, plan, balance, partial, planExpiresAt, renewal } = previous;
+  return {
+    windows: windows.map((window) => ({ ...window, quality: "stale" as const })),
+    checkedAt,
+    stale: true,
+    ...(plan ? { plan } : {}),
+    ...(balance ? { balance } : {}),
+    ...(partial ? { partial } : {}),
+    ...(planExpiresAt ? { planExpiresAt } : {}),
+    ...(renewal ? { renewal } : {}),
   };
 }

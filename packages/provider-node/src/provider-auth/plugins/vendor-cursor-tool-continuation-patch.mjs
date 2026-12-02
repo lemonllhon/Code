@@ -5,8 +5,8 @@ export function patchCursorToolContinuation(path, source) {
   if (path === "cursor/index.mjs") {
     source = replacePinned(
       source,
-      "import { NATIVE_LIMITS, nativeSessions,",
-      "import { lcodeSetToolContinuationReporter, NATIVE_LIMITS, nativeSessions,",
+      " StepScale, stepScale, nativeSessions,",
+      " StepScale, stepScale, lcodeSetToolContinuationReporter, nativeSessions,",
     );
     source = replacePinned(
       source,
@@ -16,12 +16,32 @@ export function patchCursorToolContinuation(path, source) {
     return replacePinned(
       source,
       "  const prepared = nativeSessions.prepare(tok, chat, convID, tools)",
-      `  const prepared = nativeSessions.prepare(tok, chat, convID, tools)
+      `  const prepared = nativeSessions.prepare(tok, chat, convID, tools, session)
   prepared.lcodeSessionScope = /^[0-9a-f]{64}$/.test(session) ? session : ""
   prepared.lcodeLeaseModel = chat.model`,
     );
   }
   if (path !== "cursor/native-session.mjs") return source;
+  // 已完成的检查点也须绑定 Host 会话。相同账号在两个工作区提交相同历史时仍应隔离。
+  source = replacePinned(
+    source,
+    "prepare(tok, chat, selector, tools) {",
+    'prepare(tok, chat, selector, tools, sessionScope = "") {',
+  );
+  source = source.replaceAll(
+    "keptControlsOf(chat, tools)",
+    "keptControlsOf(chat, tools, sessionScope)",
+  );
+  source = replacePinned(
+    source,
+    "function keptControlsOf(chat, tools, sessionScope) {",
+    'function keptControlsOf(chat, tools, sessionScope = "") {',
+  );
+  source = replacePinned(
+    source,
+    'return controlsOf(rest, "", tools)',
+    "return controlsOf(rest, sessionScope, tools)",
+  );
   source = replacePinned(
     source,
     "export class NativeSessionPool {",
@@ -73,8 +93,8 @@ export class NativeSessionPool {`,
   );
   for (const [before, after] of [
     [
-      "    owner.lastStepUsage = null\n  }\n  async clear()",
-      "    owner.lastStepUsage = null\n    lcodeReportToolContinuation(owner)\n  }\n  async clear()",
+      "    owner.lastStepUsage = null\n  }\n  dropAll()",
+      "    owner.lastStepUsage = null\n    lcodeReportToolContinuation(owner)\n  }\n  dropAll()",
     ],
     [
       "    this.transportClosed = true\n    clearInterval(this.runHeartbeat)",

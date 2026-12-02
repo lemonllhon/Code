@@ -41,7 +41,61 @@ export function patchAgy(path, source) {
       "createRequire(import.meta.url)",
       "createRequire(process.execPath)",
     );
+  if (path === "agy-cli/usage.mjs") {
+    source = replacePinned(source, "  direct = false,", "  direct = false, printOnly = false,");
+    source = replacePinned(
+      source,
+      'if (failure.kind !== "auth" && refusedEligibility(said)',
+      'if (!printOnly && failure.kind !== "auth" && refusedEligibility(said)',
+    );
+    source = replacePinned(
+      source,
+      "...fetchOptions } = options",
+      "query = fetchUsage, ...fetchOptions } = options",
+    );
+    source = replacePinned(
+      source,
+      "  return async () => {\n    let stored",
+      "  return async ({printOnly = false, signal} = {}) => {\n    signal?.throwIfAborted()\n    let stored",
+    );
+    source = replacePinned(
+      source,
+      "const direct = stored?.state",
+      "const direct = !printOnly && stored?.state",
+    );
+    source = replacePinnedRegion(
+      source,
+      "      if (!pending.has(agy))",
+      "      held = null",
+      `      // Host 合并同一账号的显式刷新。不同取消域各自拥有子进程。
+      const reading = signal ?? JSON.stringify([agy, key, printOnly])
+      if (!pending.has(reading)) {
+        const work = query(agy, { ...fetchOptions, direct, printOnly, signal }).finally(() => {
+          if (pending.get(reading) === work) pending.delete(reading)
+        })
+        pending.set(reading, work)
+      }
+      const result = { ...structuredClone(await pending.get(reading)), signIn: saidExpired ? "renewed" : "kept" }
+`,
+    );
+    return source;
+  }
   if (path !== "agy-cli/index.mjs") return source;
+  source = replacePinned(
+    source,
+    'function readUsageOf(home) {\n  const key = home ?? ""',
+    'function readUsageOf(home, options = {}) {\n  const key = JSON.stringify([home ?? "", options.printOnly === true])',
+  );
+  source = replacePinned(
+    source,
+    "return inAccount(home, () => read())",
+    "return inAccount(home, () => read(options))",
+  );
+  source = replacePinned(
+    source,
+    "usage: async (getAuth) => readUsageOf(await homeOfAuth(getAuth))",
+    "usage: async (getAuth, _provider, options) => readUsageOf(await homeOfAuth(getAuth), options)",
+  );
   // 纯图像型号也可能出现在 ACP offer，聊天目录和别名路由必须同时过滤。
   source = replacePinned(
     source,

@@ -159,7 +159,8 @@ function createDriver(
         context,
       ),
     fetch: (request, context) => worker.fetch(request, context),
-    quota: (context) => worker.call<unknown>("quota", {}, context),
+    quota: (context) =>
+      worker.call<unknown>("quota", { printOnly: context.quotaPrintOnly === true }, context),
     ...([
       "dumate",
       "workbuddy",

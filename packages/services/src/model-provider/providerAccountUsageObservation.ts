@@ -15,14 +15,16 @@ export async function readWorkBuddyUsageObservation(
   readUsage: ReadProviderUsage | undefined,
   signal: AbortSignal,
 ): Promise<ProviderAccountQuotaWindow | undefined> {
-  if (account.channelId !== "workbuddy-ai" || !readUsage) return;
+  const channel = account.channelId;
+  if ((channel !== "workbuddy" && channel !== "workbuddy-ai") || !readUsage) return;
+  const providerId = "oauth:" + channel;
   try {
     const snapshots = await Promise.all(
       MODELS.map(async (modelId) =>
         providerUsageSnapshotSchema.parse(
           await readUsage({
             range: "24h",
-            providerId: "oauth:workbuddy-ai",
+            providerId,
             connectionId: account.connectionId,
             modelId,
             limit: 1,
@@ -34,8 +36,8 @@ export async function readWorkBuddyUsageObservation(
     const groups = snapshots.flatMap((snapshot, index) =>
       snapshot.models.filter(
         (group) =>
-          group.providerId === "oauth:workbuddy-ai" &&
-          group.authChannelId === "workbuddy-ai" &&
+          group.providerId === providerId &&
+          group.authChannelId === channel &&
           group.accountConnectionId === account.connectionId &&
           group.modelId === MODELS[index],
       ),

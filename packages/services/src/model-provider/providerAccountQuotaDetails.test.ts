@@ -120,3 +120,53 @@ test("Gemini deduplicates model buckets and preserves unknown remaining quota", 
   assert.equal(gemini.windows[0]?.remainingPercent, undefined);
   assert.equal(gemini.plan, "Pro");
 });
+
+test("Codex requires a measurable spend cap and computes usage from amounts", () => {
+  const cap = (individual_limit: Record<string, unknown>) =>
+    normalize("codex", { spend_control: { individual_limit } }, now).windows.find(
+      (w) => w.id === "spend-cap",
+    );
+  for (const value of [
+    { limit: 0, used: 0 },
+    { limit: 100, used_percent: 100 },
+    { limit: 50, used: -1 },
+    { limit: Infinity, used: 0 },
+  ]) {
+    assert.equal(cap(value), undefined);
+  }
+  assert.equal(cap({ limit: 100, used: 12.34, used_percent: 12 })?.usedPercent, 12.34);
+});
+
+test("WorkBuddy keeps proven carryover alongside the current credit balance", () => {
+  for (const channel of ["workbuddy", "workbuddy-ai"]) {
+    const value = normalize(
+      channel,
+      {
+        windows: [
+          {
+            name: "Total credits",
+            amount: 8,
+            limit: 20,
+            outlasts: 5,
+            resetsAt: "2026-12-31T00:00:00Z",
+          },
+        ],
+      },
+      now,
+    ).windows[0]!;
+    assert.equal(value.carryoverAmount, 5);
+    assert.equal(value.remaining, 12);
+    assert.equal(value.expiresAt, undefined);
+  }
+});
+
+test("Codex retains a measured Plus allowance ahead of a workspace spend fallback", () => {
+  const raw = {
+    rate_limit: { primary_window: { used_percent: 30 } },
+    spend_control: { individual_limit: { limit: 15, used: 15 } },
+  };
+  assert.deepEqual(
+    normalize("codex", raw, now).windows.map((w) => w.id),
+    ["primary_window"],
+  );
+});

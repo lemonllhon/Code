@@ -9,11 +9,13 @@ import {
   stableNativeAccountIdentity,
 } from "./identity.js";
 import { defaultLocalIO, type LocalIO } from "./local-io.js";
+import { observeLocalAccess } from "./local-access.js";
 import { parseLocalJSON } from "./local-json.js";
 
 type LocalChannel = "codex" | "claude" | "gemini" | "copilot";
 const changed = () =>
   new Error("The local application changed account or signed out; detect its account again");
+const recordMissing = () => Object.assign(changed(), { code: "LOCAL_RECORD_NOT_FOUND" });
 const pathOf = (io: LocalIO, key: string, fallback: string) =>
   io.environment[key] && isAbsolute(io.environment[key]!)
     ? io.environment[key]!
@@ -51,7 +53,7 @@ async function codex(io: LocalIO): Promise<AuthGrant> {
   const raw = await object(io, path);
   const tokens = record(raw.tokens);
   if (raw.auth_mode === "apikey" || !text(tokens.access_token) || !text(tokens.refresh_token))
-    throw changed();
+    throw recordMissing();
   const grant = openAIIdentity(
     {
       type: "oauth",
@@ -102,7 +104,7 @@ async function claude(io: LocalIO, signal: AbortSignal): Promise<AuthGrant> {
     }
   }
   const oauth = record(raw.claudeAiOauth);
-  if (!text(oauth.refreshToken)) throw changed();
+  if (!text(oauth.refreshToken)) throw recordMissing();
   const profile = await object(
     io,
     custom ? join(dir, ".claude.json") : join(io.home, ".claude.json"),
@@ -132,7 +134,8 @@ async function claude(io: LocalIO, signal: AbortSignal): Promise<AuthGrant> {
       signal.throwIfAborted();
     }
     // CLI登出可能保留旧profile；必须听取auth status而不能只相信残留的邮箱。
-    if (status.loggedIn === false) throw changed();
+    if (status.loggedIn === false)
+      throw Object.assign(changed(), { code: "OAUTH_LOCAL_SIGNIN_MISSING" });
     const savedEmail = text(record(profile.oauthAccount).emailAddress);
     if (
       savedEmail &&
@@ -149,7 +152,7 @@ async function claude(io: LocalIO, signal: AbortSignal): Promise<AuthGrant> {
 async function gemini(io: LocalIO): Promise<AuthGrant> {
   const dir = join(io.home, ".gemini");
   const raw = await object(io, join(dir, "oauth_creds.json"));
-  if (!text(raw.refresh_token)) throw changed();
+  if (!text(raw.refresh_token)) throw recordMissing();
   const client = text(jwt(text(raw.id_token)).aud);
   if (
     client &&
@@ -243,7 +246,7 @@ async function copilot(io: LocalIO, signal: AbortSignal): Promise<AuthGrant> {
     }
   }
   if (enterprise) return enterprise;
-  throw changed();
+  throw recordMissing();
 }
 export async function localAccount(
   channel: LocalChannel,
@@ -251,13 +254,27 @@ export async function localAccount(
   signal: AbortSignal = new AbortController().signal,
 ): Promise<AuthGrant> {
   signal.throwIfAborted();
-  const grant = await (channel === "codex"
-    ? codex(io)
-    : channel === "claude"
-      ? claude(io, signal)
-      : channel === "gemini"
-        ? gemini(io)
-        : copilot(io, signal));
+  const observed = observeLocalAccess(io);
+  io = observed.io;
+  const grant = await (
+    channel === "codex"
+      ? codex(io)
+      : channel === "claude"
+        ? claude(io, signal)
+        : channel === "gemini"
+          ? gemini(io)
+          : copilot(io, signal)
+  ).catch((error: unknown) => {
+    signal.throwIfAborted();
+    if ((error as NodeJS.ErrnoException)?.code === "LOCAL_RECORD_NOT_FOUND") {
+      if (observed.denied())
+        throw Object.assign(new Error("OAUTH_LOCAL_SIGNIN_UNREADABLE"), {
+          code: "OAUTH_LOCAL_SIGNIN_UNREADABLE",
+        });
+      throw Object.assign(changed(), { code: "OAUTH_LOCAL_SIGNIN_MISSING" });
+    }
+    throw error;
+  });
   signal.throwIfAborted();
   if (channel === "gemini" || channel === "copilot")
     grant.localSource = {

@@ -185,6 +185,7 @@ const services = {
               usedPercent: 25,
               used: 10,
               remaining: 30,
+              carryoverAmount: 8,
               limit: 40,
               unit: "USD",
               display: "$30.00 remaining of $40.00",

@@ -33,6 +33,7 @@ export function codex(raw: Data, now: number): QuotaReading {
       ),
     );
   }
+  const hasRateWindow = windows.some((window) => window.usedPercent !== undefined);
   const credits = record(raw.credits),
     balance = number(credits.balance);
   if (credits.unlimited === true) windows.push({ id: "credits", name: "Credits", unlimited: true });
@@ -58,16 +59,17 @@ export function codex(raw: Data, now: number): QuotaReading {
     });
   }
   const cap = record(record(raw.spend_control).individual_limit);
-  if (Object.keys(cap).length)
+  // 厂商的展示百分比经过舍入，缺失金额不能证明已用尽。
+  const limit = number(cap.limit),
+    used = number(cap.used);
+  if (!hasRateWindow && limit !== undefined && limit > 0 && used !== undefined)
     windows.push(
       windowOf(
         "spend-cap",
         "Workspace spending limit",
         {
-          used: cap.used_percent,
-          amount: cap.used,
-          remaining: cap.remaining,
-          limit: cap.limit,
+          amount: used,
+          limit,
           unit: cap.unit,
           resetsAt: cap.reset_at,
           resetSecs: cap.reset_after_seconds,

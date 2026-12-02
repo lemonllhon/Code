@@ -67,16 +67,6 @@ async function readIDE() {`,
 `,
     );
   }
-  if (path === "cursor/index.mjs") {
-    // Cursor 的临时网络错误也使用 resource_exhausted，不能据此冻结账号额度。
-    const at = '  if (code === "resource_exhausted" || low.includes("quota")';
-    return replacePinned(
-      source,
-      at,
-      '  if (code === "resource_exhausted" && !/quota|\\blimit\\b/.test(low) && /network error|trouble connecting|temporar|try again/.test(low)) return out(503, msg)\n' +
-        at,
-    );
-  }
   if (path === "qoder/index.mjs") {
     // 保留厂商的内容拒绝分类；队列已发出 HTTP 200 时由 SSE 末帧承载。
     source = replacePinned(
@@ -220,40 +210,13 @@ function changed(a, b) {`,
       'await opened(res, chat.tool_choice !== "none" ? (chat.tools ?? []).filter((t) => t?.type === "function") : [], callSignal)',
     );
   }
-  if (path === "trae/index.mjs") {
-    // 企业登录可只返回域名；仍需在原 HTTPS 和域名校验后使用。
-    source = replacePinned(
-      source,
-      'const u = new URL(String(h ?? "").trim())',
-      `const named = String(h ?? "").trim()
-    const u = new URL(/^[a-z0-9.-]+(?:\\/|$)/i.test(named) ? "https://" + named : named)`,
-    );
-    source = replacePinned(
-      source,
-      "function fromAuth(auth, site) {",
-      `function seatHost(auth, site) {
-  if (auth.api || auth.host) return ""
-  try {
-    const payload = JSON.parse(Buffer.from(auth.access.split(".")[1], "base64url").toString())
-    const scope = typeof payload.scope === "string" ? payload.scope : payload.data?.scope
-    return String(scope).toLowerCase() === "saas" ? traeHost(site.consoleHost) : ""
-  } catch { return "" }
-}
-function fromAuth(auth, site) {`,
-    );
-    source = replacePinned(
-      source,
-      'if (auth?.type !== "oauth" || !auth.access) return null',
-      'if (auth?.type !== "oauth" || !auth.access) return null\n  const enterpriseHost = seatHost(auth, site)',
-    );
-    source = replacePinned(source, 'api: auth.api || "",', "api: auth.api || enterpriseHost,");
-    source = replacePinned(source, 'host: auth.host || "",', "host: auth.host || enterpriseHost,");
+  // 所有读取方都可收到裸企业域名；复用上游的命名归一化和 HTTPS 域校验。
+  if (path === "trae/index.mjs")
     return replacePinned(
       source,
-      'const host = q.get("host") || info.Host || (enterprise ? q.get("consoleHost") || "" : "")',
-      'const host = [q.get("host"), info.Host, ...(enterprise ? [q.get("consoleHost"), site.consoleHost] : [])].map(traeHost).find(Boolean) || ""',
+      'const u = new URL(String(h ?? "").trim())',
+      "const u = new URL(namedHost(h))",
     );
-  }
   if (path === "zcode/index.mjs") {
     // 国内授权由 Z.ai China 签发，套餐仍归 BigModel，不能混入国际站账号池。
     source = replacePinned(
