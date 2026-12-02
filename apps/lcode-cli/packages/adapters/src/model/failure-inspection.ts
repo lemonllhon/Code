@@ -260,18 +260,14 @@ export function isProxyFailure(code?: string): boolean {
   return code?.toUpperCase().includes("PROXY") ?? false;
 }
 
+const NETWORK_ERROR_CODES = new Set(
+  "ECONNRESET,ECONNREFUSED,ECONNABORTED,EPIPE,EAI_AGAIN,ENOTFOUND,ENETUNREACH,EHOSTUNREACH,UND_ERR_SOCKET,UND_ERR_CONNECT_TIMEOUT,UND_ERR_CLOSED".split(
+    ",",
+  ),
+);
+
 export function isNetworkFailure(code?: string): boolean {
-  const normalized = code?.toUpperCase();
-  return (
-    normalized === "ECONNRESET" ||
-    normalized === "ECONNREFUSED" ||
-    normalized === "EAI_AGAIN" ||
-    normalized === "ENOTFOUND" ||
-    normalized === "ENETUNREACH" ||
-    normalized === "EHOSTUNREACH" ||
-    normalized === "UND_ERR_SOCKET" ||
-    normalized === "UND_ERR_CONNECT_TIMEOUT"
-  );
+  return Boolean(code && NETWORK_ERROR_CODES.has(code.toUpperCase()));
 }
 
 export function isPrematureTransportClose(error: unknown): boolean {

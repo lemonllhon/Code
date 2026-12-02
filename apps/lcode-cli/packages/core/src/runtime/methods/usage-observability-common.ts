@@ -35,10 +35,16 @@ export function firstModelTokenAt(
   for (const event of events.slice(startIndex)) {
     if (event.type !== SessionEventType.ModelStreaming) continue;
     const payload = event.payload as { delta?: string; kind?: string };
+    // 根因：部分模型步骤直接流式返回 tool_input_start/tool_input_delta 而无前置文本或推理 delta，
+    // 此前只匹配 text_delta/reasoning_delta 导致 model_usage.time_to_first_token_ms 为 null。
+    // 修复依据：将 tool_input_start 与非空 tool_input_delta 纳入首字事件，并保持取最早流时间戳。
     if (
-      (payload.kind === "text_delta" || payload.kind === "reasoning_delta") &&
-      payload.delta &&
-      payload.delta.length > 0
+      payload.kind === "tool_input_start" ||
+      ((payload.kind === "text_delta" ||
+        payload.kind === "reasoning_delta" ||
+        payload.kind === "tool_input_delta") &&
+        payload.delta &&
+        payload.delta.length > 0)
     ) {
       return event.timestamp.getTime();
     }

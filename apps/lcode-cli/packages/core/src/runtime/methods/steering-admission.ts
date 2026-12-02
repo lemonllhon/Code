@@ -85,9 +85,10 @@ export async function steerTurn(
   const queryId = request.queryId ?? (request.inputId as QueryId | undefined) ?? createQueryId();
   const commandKind = request.commandKind;
   const source: TurnSteerSource | undefined = request.source;
+  // project_scope 变更采用只追加以保持前缀缓存稳定，因此这里必须取最新一条而非第一条。
   const currentScope = this.messageHistory
     .borrowReadOnlyRuntimeEntries()
-    .find((entry) => entry.metadata?.source === "project_scope");
+    .findLast((entry) => entry.metadata?.source === "project_scope");
   const currentScopeText =
     currentScope && currentScope.kind !== "attachment" ? currentScope.message.content : undefined;
   const nextScopeText = request.intent?.projectContext

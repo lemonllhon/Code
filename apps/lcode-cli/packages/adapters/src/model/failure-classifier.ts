@@ -21,7 +21,7 @@ import {
 } from "./failure-inspection.js";
 import { classifyRoutingFailure } from "./failure-routing.js";
 import { readMappedAiSdkProviderBusinessError } from "./failure-ai-sdk-provider-error.js";
-import { isTlsFailure } from "./failure-tls.js";
+import { isTlsFailure, isTransientTlsTransportFailure } from "./failure-tls.js";
 import { isModelStreamIdleTimeoutError } from "./stream-idle-timeout.js";
 
 import type { ClassifiedModelFailure } from "./failure-types.js";
@@ -265,8 +265,14 @@ export function classifyModelFailure(
     };
   }
 
-  // SDK 在 HTTP 200 响应读取中把无错误码的对端断连包在 cause 链里。
-  if (isNetworkFailure(code) || isPrematureTransportClose(unwrapped)) {
+  // 根因：BoringSSL/OpenSSL 在复用连接或网络波动时抛出的 SSLV3_ALERT_BAD_RECORD_MAC（SSL alert 20）
+  // 等瞬态 TLS 记录传输故障不属于证书校验失败，此前未命中网络分类而落入 unknown/retryable=false，
+  // 导致长任务零重试中断。修复依据：在无 HTTP 状态码且排除证书失败时，将瞬态 TLS 传输异常归为可重试网络错误。
+  if (
+    isNetworkFailure(code) ||
+    isPrematureTransportClose(unwrapped) ||
+    (statusCode === undefined && isTransientTlsTransportFailure(unwrapped))
+  ) {
     return {
       code: ModelErrorCode.ModelRequestFailed,
       message: "Network connection failed for the provider request.",

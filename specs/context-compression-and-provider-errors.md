@@ -105,3 +105,30 @@ sequenceDiagram
 - 真实模型请求数为 0；未测试真实压缩质量、首字时延、供应商原生压缩、实际内存收益或发布安装包。macOS/Linux 原生运行和真实手机本轮未实测。
 
 默认 192K 及 128K/256K 候选只完成合成策略回归，不作为实际供应商的最优值结论。P3/P4 与后置统计仍在后续阶段，新增缓存管理/写入继续搁置。供应商配置、推理档位、记忆、自动历史召回及 Agent 生命周期未变；未修改数据库结构、原文保留期限或 Shell 行为。
+
+## 2026-12-03：瞬态 TLS 记录传输故障可重试、Microcompact 防抖动门限与工具流首字口径
+
+现场长会话调查确认三项问题：
+1. 底层 BoringSSL/OpenSSL 在连接复用或链路波动时抛出的瞬态记录层错误（如 `SSLV3_ALERT_BAD_RECORD_MAC` / `SSL alert number 20`）既不属于证书信任失败，也未进入 `isNetworkFailure` / `isPrematureTransportClose`，被兜底判为 `reason: "unknown", retryable: false`，导致 21 分钟长任务在 `attempt: 1` 零重试中断。
+2. 当上下文接近工作预算且不可清理的推理/工具参数占比很高时，`microcompact` 默认仅需省 `256` tokens 即可触发 `token_pressure`，实测清理 10 条旧工具结果仅省 3.4k tokens（清理后仍高于 `172.8k` 阈值），却打碎 33.7k 前缀缓存并在 `172.8k–192k` 区间反复震荡。
+3. 模型直接流式输出 `tool_input_start` / `tool_input_delta` 而无前置文本或推理 delta 时，`firstModelTokenAt` 返回 `undefined`，导致 `model_usage.time_to_first_token_ms` 为 `null`。
+
+### 规则与所有权
+
+- **瞬态 TLS 记录传输错误分类**（所有者：`failure-classifier.ts` / `failure-inspection.ts`）：
+  - 证书校验/信任/配置错误（`isTlsFailure`：`CERT_*`、`CERTIFICATE`、`TLS`、`UNABLE_TO_VERIFY_LEAF_SIGNATURE`、`MODEL_TLS_VALIDATION_FAILED`）保持 `reason: "tls_error", retryable: false`。
+  - 已建立链路上的瞬态传输错误纳入 `reason: "network_error", retryable: true`：错误码补充 `ECONNABORTED`、`EPIPE`、`UND_ERR_CLOSED` 及 OpenSSL/BoringSSL 记录/意外 EOF 码（`ERR_SSL_SSLV3_ALERT_BAD_RECORD_MAC`、`ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC`、`ERR_SSL_BAD_RECORD_MAC`、`ERR_SSL_UNEXPECTED_EOF_WHILE_READING`）；当无 HTTP `statusCode`、非 `SyntaxError` 且未命中 `isTlsFailure` 时，错误/cause 链中的明确记录层传输信号（`SSLV3_ALERT_BAD_RECORD_MAC`、`DECRYPTION_FAILED_OR_BAD_RECORD_MAC`、`BAD_RECORD_MAC`、`SSL alert number 20`、`UNEXPECTED_EOF_WHILE_READING`、`Client network socket disconnected before secure TLS connection was established`）同样归为可重试网络错误。
+  - 继续受现有 Runner 重试预算、退避、取消和已提交输出不盲目重放边界约束。
+- **Microcompact `token_pressure` 防抖动收益门限**（所有者：`compact/microcompact.ts`）：
+  - `TimeBased`（空闲超 60 分钟，服务端 KV 缓存通常已过期）与显式传入 `config.minTokenSavings` 的调用保持原有门限语义不变。
+  - `TokenPressure` 且未显式覆写 `minTokenSavings` 时，有效最低收益提高到 `max(DEFAULT_MICROCOMPACT_MIN_TOKEN_SAVINGS, floor(thresholdTokens * 0.05))`（5% 阈值比例，例如 172.8k 阈值下至少需回收 8,640 tokens；小阈值 ≤ 5,120 仍为 256）。
+  - 若清理全部合格旧工具结果后 `postTokenCount` 仍 `>= thresholdTokens`（未能把上下文拉回阈值以下）且 `thresholdTokens >= MIN_COMPACT_RECLAIMABLE_TOKENS`（真实工作预算而非小夹具），则至少要求回收 `floor(thresholdTokens * 0.10)`（10% 阈值比例，例如 172.8k 下至少 17,280 tokens）；否则返回 `below_min_savings` 跳过，保护热前缀缓存并交由后续完整/后台压缩一次性整理。
+  - 既有分支代际隔离契约（`runtime/microcompact` 严格按当前会话与 `branchGeneration` 重放，rewind 恢复活动分支原文）保持不变。
+- **工具流首字计时口径**（所有者：`usage-observability-common.ts`）：
+  - `firstModelTokenAt` 在原有非空 `text_delta` / `reasoning_delta` 基础上，识别 `tool_input_start` 与非空 `tool_input_delta` 流事件，使纯工具调用步骤准确记录首字延迟。
+
+### 验收
+
+- **E06**：`APICallError` 包装 `"Cannot connect to API: ... SSLV3_ALERT_BAD_RECORD_MAC ... SSL alert number 20"`、`UNEXPECTED_EOF_WHILE_READING`、`ECONNABORTED`/`EPIPE`/`UND_ERR_CLOSED` 归为 `network_error` 且 `retryable: true`；`CERT_HAS_EXPIRED` / `UNABLE_TO_VERIFY_LEAF_SIGNATURE` 仍为 `tls_error` 且 `retryable: false`；带 HTTP 400 状态码或 `SyntaxError` 即使文案含关键字也不误判为可重试网络错误。
+- **C10**：高阈值 `token_pressure` 场景下，仅省 ~3.5k tokens 且清理后仍高于阈值时跳过并返回 `below_min_savings`；可观回收（如 ≥ 5% 且落回阈值以下，或 ≥ 10%）正常应用；`TimeBased`、显式 `minTokenSavings` 及既有小阈值夹具回归保持通过。
+- **U01**：仅产出 `tool_input_start` / `tool_input_delta` 而无文本/推理 delta 的模型请求能正确算出 `firstTokenAt` 与 `timeToFirstTokenMs`，且有前置文本/推理 delta 时仍取最早事件时间戳。

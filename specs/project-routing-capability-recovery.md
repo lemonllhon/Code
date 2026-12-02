@@ -77,3 +77,22 @@ sequenceDiagram
 - 11:08 文件变更查询返回一次 `proto.staleRevision`；当前 UI 已有 same-sub authority resync，保留版本/epoch fencing，不为了消除日志跳过校验。
 - 启动时原生二进制缺失告警与随后 `lcode.cjs` 成功启动、ready 并存：启动诊断只查原生入口，而实际 Agent 可以使用 Node bundle。属于诊断口径缺口，不是该日志中 Agent 启动失败的证据；本次未扩大到启动流程改动。
 - 无崩溃或未处理异常证据；关闭过程的 disposed 订阅清理、已禁用 CUA 的事件丢弃、一次 CDP release pending timeout 和无效远控配置校验需按各自生命周期核对，不能仅凭 warn 判定为当前路由根因。
+
+## 2026-12-03：project_scope 跨轮前缀缓存稳定化
+
+已确认：长会话中 `prepareTurnProjectContext` 在每轮用户输入开始时先调用 `entries.filter(source !== "project_scope")` 删掉早期历史里的 `project_scope` 消息，再在尾部重新追加相同正文。即使项目协作范围未变化，删除早期条目仍会让其后全部消息下标前移一位，导致跨轮前缀缓存大面积失效（实测单次失效 154k tokens、TTFT 达 114.5s）。
+
+### 规则与所有权
+
+1. `prepareTurnProjectContext` 仍是 `runtime.projectContextForTools` 与 `source === "project_scope"` 历史条目的唯一所有者；`steerTurn` 通过查找最新一条 `project_scope` 条目（`findLast`）比较范围是否变更。
+2. 新用户输入携带有效项目范围时，先完成目录 `stat`、本地文件系统 MCP 准备与 `AbortSignal` 复查，再更新 `messageHistory`：
+   - 若格式化后的快照正文与当前历史中最新一条 `project_scope` 条目完全一致，则**原地保留**该条目，不删除、不重复尾插，保持既有消息前缀下标不变。
+   - 若快照正文发生变化（例如成员列表、主目录或 `revision` 变更），采用**只追加（append-only）**在当前历史末尾写入新快照，不回删早期条目（快照正文已声明新版本覆盖旧版本），避免改写既有历史前缀。
+3. 新用户输入无项目范围、目录校验失败或准备期间被取消时，仍清空 `runtime.projectContextForTools` 并移除已有的 `project_scope` 历史条目，防止失效或未准入的范围残留。
+4. 完整压缩后历史被摘要替换，下一轮自然重新追加当前有效快照；`model-only` 内部续跑仍沿用原有 `preserveCurrentScope` 规则。
+
+### 验收
+
+- 同项目多轮输入之间 `project_scope` 保持在原下标且数量仍为 1，不引起其后消息移位。
+- 项目范围实际变更（revision 或成员变化）时，新快照仅追加到末尾，早期消息下标不变，且后续 `steerTurn` 的 `guide` 校验以最新一条 `project_scope` 为准。
+- 无项目新输入、目录缺失报错或 `AbortSignal` 取消时，旧 `project_scope` 与工具路由均被清理，不留陈旧范围。

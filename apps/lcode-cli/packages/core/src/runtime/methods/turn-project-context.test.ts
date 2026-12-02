@@ -155,3 +155,112 @@ test("guide retains the active project scope and queues changes for the next tur
     "guide.projectScopeChanged",
   );
 });
+
+test("unchanged project_scope stays pinned in-place across turns and revisions append without shifting prefix", async () => {
+  const rev1 = projectContextForDefinition(
+    {
+      id: "p",
+      name: "Project",
+      revision: 1,
+      primaryFolderPath: "/web",
+      sourceFolderPaths: ["/web", "/api"],
+    },
+    { workspacePath: "/web" },
+  );
+  const rev2 = projectContextForDefinition(
+    {
+      id: "p",
+      name: "Project",
+      revision: 2,
+      primaryFolderPath: "/web",
+      sourceFolderPaths: ["/web", "/api"],
+    },
+    { workspacePath: "/web" },
+  );
+  const messageHistory = new MessageHistoryImpl();
+  messageHistory.init("system");
+  const runtime = {
+    messageHistory,
+    setWorkingDirectory: (_cwd: string) => {},
+    fileSystemPort: { stat: async () => ({ kind: "directory" }) },
+    sessionId: "chat",
+    activeTurn: {
+      turnId: "turn",
+      steerable: true,
+      traceContext: { traceId: "trace" },
+      pendingInputs: [] as Array<{ delivery?: string; intent?: { fallbackReasonCode?: string } }>,
+    },
+    appendEvent: async () => {},
+    createPendingInputId: () => "input",
+  };
+
+  messageHistory.addUser("turn 1 prompt");
+  await prepareTurnProjectContext(
+    runtime as never,
+    { projectContext: rev1 } as never,
+    new AbortController().signal,
+  );
+  messageHistory.addAssistant("turn 1 reply");
+  const beforeEntries = messageHistory.borrowReadOnlyRuntimeEntries().slice();
+  const rev1Index = beforeEntries.findIndex((entry) => entry.metadata?.source === "project_scope");
+  const replyIndex = beforeEntries.findIndex(
+    (entry) => entry.kind !== "attachment" && entry.message.content === "turn 1 reply",
+  );
+  assert.ok(rev1Index >= 0);
+  assert.ok(replyIndex > rev1Index);
+
+  // Turn 2 with identical project_scope must keep the prefix indices intact (no delete + re-append).
+  messageHistory.addUser("turn 2 prompt");
+  await prepareTurnProjectContext(
+    runtime as never,
+    { projectContext: structuredClone(rev1) } as never,
+    new AbortController().signal,
+  );
+  const afterSameScope = messageHistory.borrowReadOnlyRuntimeEntries();
+  assert.equal(
+    afterSameScope.findIndex((entry) => entry.metadata?.source === "project_scope"),
+    rev1Index,
+  );
+  assert.equal(
+    afterSameScope.findIndex(
+      (entry) => entry.kind !== "attachment" && entry.message.content === "turn 1 reply",
+    ),
+    replyIndex,
+  );
+  assert.equal(
+    afterSameScope.filter((entry) => entry.metadata?.source === "project_scope").length,
+    1,
+  );
+
+  // Turn 3 with changed revision appends the updated scope at the tail without shifting earlier indices,
+  // and steerTurn checks against the latest scope entry.
+  messageHistory.addUser("turn 3 prompt");
+  await prepareTurnProjectContext(
+    runtime as never,
+    { projectContext: rev2 } as never,
+    new AbortController().signal,
+  );
+  const afterRev2 = messageHistory.borrowReadOnlyRuntimeEntries();
+  assert.equal(
+    afterRev2.findIndex(
+      (entry) => entry.kind !== "attachment" && entry.message.content === "turn 1 reply",
+    ),
+    replyIndex,
+  );
+  assert.equal(afterRev2.at(-1)?.metadata?.source, "project_scope");
+  assert.equal(afterRev2.filter((entry) => entry.metadata?.source === "project_scope").length, 2);
+  await steerTurn.call(
+    runtime as never,
+    { input: "guide matching rev2", delivery: "guide", intent: { projectContext: rev2 } } as never,
+  );
+  assert.equal(runtime.activeTurn.pendingInputs[0]?.delivery, "guide");
+  await steerTurn.call(
+    runtime as never,
+    { input: "guide stale rev1", delivery: "guide", intent: { projectContext: rev1 } } as never,
+  );
+  assert.equal(runtime.activeTurn.pendingInputs[1]?.delivery, "queue");
+  assert.equal(
+    runtime.activeTurn.pendingInputs[1]?.intent?.fallbackReasonCode,
+    "guide.projectScopeChanged",
+  );
+});

@@ -3,6 +3,7 @@ import test from "node:test";
 import { invocationNetworkEvents, modelUsageAttribution } from "./usage-model-attribution.js";
 import { SessionEventType } from "@lcode/contracts";
 import { recordModelUsageFact } from "./usage-observability.js";
+import { firstModelTokenAt } from "./usage-observability-common.js";
 import { persistAssistantMessage } from "./message-persistence.js";
 
 const model = {
@@ -169,4 +170,51 @@ test("assistant persistence retains frozen invocation capacity instead of curren
   );
   assert.equal(saved?.providerId, "oauth:zed");
   assert.deepEqual(saved?.metadata, { contextWindowTokens: 1000 });
+});
+
+test("U01 firstModelTokenAt captures direct tool_input_start/tool_input_delta streams while preserving earliest text/reasoning delta", () => {
+  const streamEvent = (ts: number, kind: string, delta = "") => ({
+    type: SessionEventType.ModelStreaming,
+    timestamp: new Date(ts),
+    payload: { kind, delta },
+  });
+
+  // Direct tool-call step with no text or reasoning delta still records TTFT on tool_input_start.
+  assert.equal(
+    firstModelTokenAt(
+      [
+        streamEvent(100, "start"),
+        streamEvent(250, "tool_input_start"),
+        streamEvent(300, "tool_input_delta", '{"command":"ls"}'),
+      ] as never,
+      0,
+    ),
+    250,
+  );
+
+  // Fallback to non-empty tool_input_delta when tool_input_start is absent.
+  assert.equal(
+    firstModelTokenAt(
+      [
+        streamEvent(100, "start"),
+        streamEvent(200, "tool_input_delta", ""),
+        streamEvent(310, "tool_input_delta", '{"a":1}'),
+      ] as never,
+      0,
+    ),
+    310,
+  );
+
+  // Earlier reasoning/text delta still wins over later tool_input_start.
+  assert.equal(
+    firstModelTokenAt(
+      [
+        streamEvent(100, "start"),
+        streamEvent(180, "reasoning_delta", "think"),
+        streamEvent(260, "tool_input_start"),
+      ] as never,
+      0,
+    ),
+    180,
+  );
 });

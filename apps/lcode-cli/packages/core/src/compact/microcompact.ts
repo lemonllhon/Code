@@ -9,12 +9,15 @@ import {
 import type { CompactModelMessage } from "./manual.js";
 import { estimateMessageTokens } from "./manual.js";
 import { ARCHIVED_TOOL_RESULT_PREFIX } from "./tool-result-reference.js";
+import { MIN_COMPACT_RECLAIMABLE_TOKENS } from "./working-budget.js";
 
 export const MICROCOMPACT_CLEARED_TOOL_RESULT_PREFIX = "[Old tool result content cleared]";
 export const MICROCOMPACT_CLEARED_TOOL_RESULT_MESSAGE = "[Old tool result content cleared]";
 export const DEFAULT_MICROCOMPACT_KEEP_RECENT_TOOL_RESULTS = 5;
 const DEFAULT_MICROCOMPACT_IDLE_THRESHOLD_MINUTES = 60;
 export const DEFAULT_MICROCOMPACT_MIN_TOKEN_SAVINGS = 256;
+const DEFAULT_MICROCOMPACT_MIN_SAVINGS_RATIO = 0.05;
+const DEFAULT_MICROCOMPACT_UNRELIEVED_MIN_SAVINGS_RATIO = 0.1;
 export const DEFAULT_MICROCOMPACT_THRESHOLD_RATIO = 0.9;
 export const DEFAULT_MICROCOMPACT_THRESHOLD_BUFFER_TOKENS = 2_000;
 export const DEFAULT_MICROCOMPACT_COMPACTABLE_TOOLS = [
@@ -155,7 +158,12 @@ export function maybeLocalMicrocompactMessages<T extends LocalMicrocompactMessag
   }
   const postTokenCount = estimateMessageTokens(messages);
   const tokensSaved = Math.max(0, estimatedTokenCount - postTokenCount);
-  const minSavings = positiveInt(config.minTokenSavings) ?? DEFAULT_MICROCOMPACT_MIN_TOKEN_SAVINGS;
+  const minSavings = resolveEffectiveMinSavings({
+    configuredMinSavings: config.minTokenSavings,
+    postTokenCount,
+    thresholdTokens,
+    trigger,
+  });
   if (tokensSaved < minSavings) {
     return {
       decision: { estimatedTokenCount, reason: "below_min_savings", thresholdTokens, trigger },
@@ -273,6 +281,43 @@ function hasMediaToolResultContent(content: ModelMessageContent): boolean {
     // video 与 image/file 同为受保护媒体：Read 视频结果漏判会被 microcompact 清掉。
     return block.type === "image" || block.type === "video" || block.type === "file";
   });
+}
+
+function resolveEffectiveMinSavings(input: {
+  configuredMinSavings?: number;
+  postTokenCount: number;
+  thresholdTokens?: number;
+  trigger: MicrocompactTrigger;
+}): number {
+  const configured = positiveInt(input.configuredMinSavings);
+  if (configured !== undefined) {
+    return configured;
+  }
+  if (
+    input.trigger !== MicrocompactTrigger.TokenPressure ||
+    input.thresholdTokens === undefined ||
+    input.thresholdTokens <= 0
+  ) {
+    return DEFAULT_MICROCOMPACT_MIN_TOKEN_SAVINGS;
+  }
+  // 根因：长会话热缓存区间下，默认仅要求省 256 tokens 会令高不可清理占比历史反复微省数千 token
+  // 却打碎数万 token 前缀缓存，且清理后仍高于阈值持续震荡。
+  // 修复依据：token_pressure 默认至少回收阈值的 5%；若清理后仍未能回落至阈值以下且处于真实工作预算，
+  // 则要求回收阈值的 10%，否则跳过并保留热缓存交由后续完整/后台压缩一次性整理。
+  const relievedFloor = Math.max(
+    DEFAULT_MICROCOMPACT_MIN_TOKEN_SAVINGS,
+    Math.floor(input.thresholdTokens * DEFAULT_MICROCOMPACT_MIN_SAVINGS_RATIO),
+  );
+  if (
+    input.postTokenCount >= input.thresholdTokens &&
+    input.thresholdTokens >= MIN_COMPACT_RECLAIMABLE_TOKENS
+  ) {
+    return Math.max(
+      relievedFloor,
+      Math.floor(input.thresholdTokens * DEFAULT_MICROCOMPACT_UNRELIEVED_MIN_SAVINGS_RATIO),
+    );
+  }
+  return relievedFloor;
 }
 
 function positiveInt(value: number | undefined): number | undefined {

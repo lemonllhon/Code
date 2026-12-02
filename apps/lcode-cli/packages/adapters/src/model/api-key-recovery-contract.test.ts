@@ -236,3 +236,43 @@ test("RCD-13 dispersed indexed API routing refreshes cooldown deadlines and prob
   originalModel.release();
   pool.dispose();
 });
+
+test("E06 transient TLS record/EOF transport drops retry as network_error while certificate errors stay non-retryable", () => {
+  const badRecordMac = new Error(
+    "Cannot connect to API: 112384:error:100003fc:SSL routines:OPENSSL_internal:SSLV3_ALERT_BAD_RECORD_MAC:..\\..\\third_party\\boringssl\\src\\ssl\\tls_record.cc:486:SSL alert number 20",
+  );
+  const classifiedMac = classifyModelFailure(badRecordMac);
+  assert.equal(classifiedMac.reason, "network_error");
+  assert.equal(classifiedMac.retryReason, "network_error");
+  assert.equal(classifiedMac.retryable, true);
+
+  for (const transient of [
+    new Error("Cannot connect to API: SSL routines::UNEXPECTED_EOF_WHILE_READING"),
+    new Error("Client network socket disconnected before secure TLS connection was established"),
+    Object.assign(new Error("socket aborted"), { code: "ECONNABORTED" }),
+    Object.assign(new Error("broken pipe"), { code: "EPIPE" }),
+    Object.assign(new Error("closed"), { code: "UND_ERR_CLOSED" }),
+    Object.assign(new Error("bad mac"), { code: "ERR_SSL_SSLV3_ALERT_BAD_RECORD_MAC" }),
+  ]) {
+    const result = classifyModelFailure(transient);
+    assert.equal(result.reason, "network_error");
+    assert.equal(result.retryable, true);
+  }
+
+  for (const certError of [
+    Object.assign(new Error("certificate expired"), { code: "CERT_HAS_EXPIRED" }),
+    Object.assign(new Error("untrusted leaf"), { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" }),
+    Object.assign(new Error("BAD_RECORD_MAC"), { code: "CERT_HAS_EXPIRED" }),
+  ]) {
+    const result = classifyModelFailure(certError);
+    assert.equal(result.reason, "tls_error");
+    assert.equal(result.retryable, false);
+  }
+
+  const http400 = Object.assign(new Error("SSLV3_ALERT_BAD_RECORD_MAC"), { statusCode: 400 });
+  assert.equal(classifyModelFailure(http400).retryable, false);
+  const http404 = Object.assign(new Error("SSLV3_ALERT_BAD_RECORD_MAC"), { statusCode: 404 });
+  assert.equal(classifyModelFailure(http404).retryable, false);
+  const syntaxError = new SyntaxError("SSLV3_ALERT_BAD_RECORD_MAC");
+  assert.equal(classifyModelFailure(syntaxError).retryable, false);
+});
