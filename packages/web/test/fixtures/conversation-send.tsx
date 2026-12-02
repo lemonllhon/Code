@@ -127,7 +127,12 @@ const baseView = {
         config: {
           optionSpecs: {
             reasoningLevel: {
-              values: query.get("thoughtLevels")?.split(",") ?? ["low", "high"],
+              values: query.has("thoughtLevels")
+                ? (query
+                    .get("thoughtLevels")
+                    ?.split(",")
+                    .filter((value) => value.length > 0) ?? [])
+                : ["low", "high"],
               map: "{}",
             },
             maxOutputTokens: { max: 4096, map: "{}" },

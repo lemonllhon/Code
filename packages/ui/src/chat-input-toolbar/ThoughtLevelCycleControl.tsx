@@ -17,11 +17,9 @@ import {
   isCoarseTouchDevice,
   shouldRestoreChatInputFocusAfterPickerClose,
 } from "@/lib/pickerFocus.js";
-import {
-  getThoughtLevelLabel,
-  isNoThoughtLevel,
-} from "@/chat-input-toolbar/thoughtLevelOptions.js";
+import { getThoughtLevelLabel } from "@/chat-input-toolbar/thoughtLevelOptions.js";
 import { RollingToolbarLabel } from "@/chat-input-toolbar/RollingToolbarLabel.js";
+import { resolveThoughtLevelPresentation } from "@/chat-input-toolbar/ThoughtLevelSliderContent.js";
 import { ThoughtLevelSliderPopover } from "@/chat-input-toolbar/ThoughtLevelSliderPopover.js";
 
 type ThoughtLevelInteractionMode = "select" | "cycle" | "slider";
@@ -90,23 +88,17 @@ export function ThoughtLevelCycleControl({
     });
   };
 
-  const entries = option.type === "select" ? (option.options ?? []) : [];
-
-  const selectedEntryIndex = entries.findIndex((entry) => entry.value === option.currentValue);
-  const currentValueIsValid = selectedEntryIndex >= 0;
-  const shouldShowInvalidCurrentValue =
-    showInvalidCurrentValue &&
-    !currentValueIsValid &&
-    Boolean(String(option.currentValue ?? "").trim());
-  const currentIndex = Math.max(0, selectedEntryIndex);
-  const currentEntry = entries[currentIndex] ?? entries[0];
-  const isFixedThoughtLevel = entries.length === 1 && currentValueIsValid;
-
-  const currentLabel = shouldShowInvalidCurrentValue
-    ? String(option.currentValue)
-    : currentValueIsValid && currentEntry
-      ? getThoughtLevelLabel(intl, provider, option, currentEntry)
-      : intl.formatMessage({ id: "chat.toolbar.thoughtLevel.placeholder" });
+  const {
+    entries,
+    currentValueIsValid,
+    currentIndex,
+    currentEntry,
+    isFixedThoughtLevel,
+    currentLabel,
+    reserveLabels,
+    progressPercent,
+    isPeakThought,
+  } = resolveThoughtLevelPresentation(option, intl, provider, { showInvalidCurrentValue });
   const tooltipTitle = intl.formatMessage({
     id: "chat.toolbar.thoughtLevel.tooltip",
   });
@@ -140,17 +132,6 @@ export function ThoughtLevelCycleControl({
     };
   }, [currentLabel, labelVisibilityClassName]);
 
-  // 配置顺序不再经过名称排序，关闭项可能位于任意位置；只计算当前项之前的非关闭项。
-  // 未选／失效及关闭值始终为零进度，不能把缺失选择投影成首档。
-  const thinkingEntries = entries.filter((entry) => !isNoThoughtLevel(entry));
-  const activeDotCount =
-    !currentValueIsValid || !currentEntry || isNoThoughtLevel(currentEntry)
-      ? 0
-      : thinkingEntries.indexOf(currentEntry) + 1;
-  const dotCount = Math.max(1, thinkingEntries.length);
-  const progressPercent = (activeDotCount / dotCount) * 100;
-  const isPeakThought =
-    currentValueIsValid && thinkingEntries.length > 1 && activeDotCount === dotCount;
   const ThoughtIcon = interactionMode === "slider" && isPeakThought ? SparklesIcon : BrainIcon;
 
   if (option.type !== "select" || entries.length === 0 || !currentEntry) {
@@ -216,11 +197,7 @@ export function ThoughtLevelCycleControl({
       <span ref={labelRef} className={cn("min-w-0 whitespace-nowrap", labelVisibilityClassName)}>
         <RollingToolbarLabel
           label={currentLabel}
-          reserveLabels={
-            interactionMode === "slider"
-              ? entries.map((entry) => getThoughtLevelLabel(intl, provider, option, entry))
-              : undefined
-          }
+          reserveLabels={interactionMode === "slider" ? reserveLabels : undefined}
         />
       </span>
     </>

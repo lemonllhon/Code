@@ -662,3 +662,6 @@ nul
 
 # 大文件编辑预览的调用栈回归。
 !/packages/ui/src/lib/toolDiffPreview.test.ts
+
+# Composer 供应商与思考级别合一组件的永久交互回归。
+!/packages/web/test/unified-model-thought-picker.test.mjs

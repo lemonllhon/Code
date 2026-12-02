@@ -91,12 +91,21 @@
   :is(
     .composer-model-trigger,
     .composer-speed-trigger,
-    [data-composer-control="thought"],
+    [data-composer-control="thought"]:not(
+      .composer-model-trigger [data-composer-control="thought"]
+    ),
     [data-composer-control="add"],
     [data-composer-control="mode"]:not([data-composer-warning="true"])
   ):is(:hover, [aria-expanded="true"]) {
   color: var(--color-foreground);
   background: color-mix(in srgb, var(--color-foreground) 8%, transparent);
+}
+
+.chat-prompt-shell[data-composer-presentation="prompt-bar"]
+  [data-composer-toolbar]
+  .composer-model-trigger:is(:hover, [aria-expanded="true"])
+  [data-composer-control="thought"]:not([data-thought-peak="true"]) {
+  color: var(--color-foreground);
 }
 
 .chat-prompt-shell[data-composer-presentation="prompt-bar"]

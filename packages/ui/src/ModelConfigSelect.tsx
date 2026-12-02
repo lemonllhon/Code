@@ -100,50 +100,40 @@ const MODEL_OPTION_GROUP_CLASS_NAME =
 const MODEL_OPTION_ROW_CLASS_NAME =
   "col-span-full grid min-h-8 grid-cols-subgrid items-center gap-x-2 pl-2 pr-1 text-ui-base";
 
-function shouldShowModelProviderLevel(modelGroups: readonly ModelSelectGroup[]): boolean {
-  return modelGroups.length > 0;
-}
+const shouldShowModelProviderLevel = (modelGroups: readonly ModelSelectGroup[]) =>
+  modelGroups.length > 0;
 
-function isFamilyConnectionGroup(
+const isFamilyConnectionGroup = (
   group: Pick<ModelSelectGroup, "connectionOptions" | "key" | "labelBadge">,
-): boolean {
-  return (
-    group.key.startsWith("family:") ||
-    Boolean(group.labelBadge?.trim()) ||
-    (group.connectionOptions?.length ?? 0) > 0
-  );
-}
+) =>
+  group.key.startsWith("family:") ||
+  Boolean(group.labelBadge?.trim()) ||
+  (group.connectionOptions?.length ?? 0) > 0;
 
-function shouldRenderModelGroupSeparator(
+const shouldRenderModelGroupSeparator = (
   previousGroup: Pick<ModelSelectGroup, "connectionOptions" | "key" | "labelBadge"> | undefined,
   currentGroup: Pick<ModelSelectGroup, "connectionOptions" | "key" | "labelBadge">,
-): boolean {
-  if (!previousGroup) {
-    return false;
-  }
-  return isFamilyConnectionGroup(previousGroup) || isFamilyConnectionGroup(currentGroup);
-}
+) =>
+  Boolean(
+    previousGroup &&
+    (isFamilyConnectionGroup(previousGroup) || isFamilyConnectionGroup(currentGroup)),
+  );
 
-function isModelSelectGroupSelected(
+const isModelSelectGroupSelected = (
   group: Pick<ModelSelectGroup, "items">,
   normalizedValue: string,
-): boolean {
-  return group.items.some((item) => item.value === normalizedValue);
-}
+) => group.items.some((item) => item.value === normalizedValue);
 
-function getModelTriggerLabelClassName({
+const getModelTriggerLabelClassName = ({
   labelVisibilityClassName,
   triggerLabelClassName,
 }: {
   labelVisibilityClassName: string | undefined;
   triggerLabelClassName?: string;
-}): string {
-  if (triggerLabelClassName?.trim()) {
-    return triggerLabelClassName;
-  }
-
-  return cn("min-w-0 text-left", labelVisibilityClassName);
-}
+}) =>
+  triggerLabelClassName?.trim()
+    ? triggerLabelClassName
+    : cn("min-w-0 text-left", labelVisibilityClassName);
 
 interface ModelConfigSelectProps {
   modelGroups: readonly ModelSelectGroup[];
@@ -194,6 +184,8 @@ interface ModelConfigSelectProps {
   leadingItems?: readonly ModelSelectGroupItem[];
   /** 触发器里标签之后的小徽标（如「会话模型」「不可用」）；缺省即无。 */
   triggerBadge?: ReactNode;
+  /** 模型列表与底部操作之间嵌入的面板区块（如 Composer 思考级别滑块）；缺省即无。 */
+  embeddedSection?: ReactNode;
 }
 
 export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
@@ -237,6 +229,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   contentAlign = "start",
   leadingItems,
   triggerBadge,
+  embeddedSection,
 }: ModelConfigSelectProps) {
   const { intl } = useLCodeIntl();
   const boundPromptLabel = intl.formatMessage({ id: "settings.prompts.boundModelBadge" });
@@ -249,15 +242,12 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   // 闲时任务白名单只有一层模型值；只要存在 group 就强制展示 provider 层的话，
   // 下方已有的扁平模型分支永远不可达，也无法复用 New Task 模型选择器。
   const shouldShowProviderLevel = showProviderLevel ?? shouldShowModelProviderLevel(modelGroups);
-  // 模型名和上游占位值可能大小写敏感，强制大写会把 `<synthetic>` 改成 `<SYNTHETIC>` 这类非原始值。
-  const triggerDisplayLabel = triggerLabel;
-  const renderedTriggerDisplayLabel =
-    formatTriggerLabel?.(triggerDisplayLabel) ?? triggerDisplayLabel;
+  const renderedTriggerDisplayLabel = formatTriggerLabel?.(triggerLabel) ?? triggerLabel;
   const renderedPendingLabel =
     pendingLabel && formatTriggerLabel ? formatTriggerLabel(pendingLabel) : pendingLabel;
   const currentTriggerLabel =
     pending && renderedPendingLabel ? renderedPendingLabel : renderedTriggerDisplayLabel;
-  const currentTriggerTitle = pending && pendingLabel ? pendingLabel : triggerDisplayLabel;
+  const currentTriggerTitle = pending && pendingLabel ? pendingLabel : triggerLabel;
   const triggerLabelClassName = getModelTriggerLabelClassName({
     labelVisibilityClassName,
     triggerLabelClassName: customTriggerLabelClassName,
@@ -265,40 +255,25 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
 
   const handlePopoverOpenChange = useCallback(
     (nextOpen: boolean) => {
-      if (controlledOpen === undefined) {
-        setUncontrolledOpen(nextOpen);
-      }
+      if (controlledOpen === undefined) setUncontrolledOpen(nextOpen);
       onOpenChange?.(nextOpen);
     },
     [controlledOpen, onOpenChange],
   );
 
   useEffect(() => {
-    if (openRequestKey <= 0 || openRequestKey === lastOpenRequestKeyRef.current) {
-      return;
-    }
+    if (openRequestKey <= 0 || openRequestKey === lastOpenRequestKeyRef.current) return;
     lastOpenRequestKeyRef.current = openRequestKey;
-
-    if (disabled) {
-      return;
-    }
-
+    if (disabled) return;
     // 模型菜单是受控 DropdownMenu，快捷键不能依赖模拟 click 触发。
     // Tooltip/Dropdown 多层 asChild 合并 ref 时，click 可能找不到真实 trigger；这里直接打开菜单状态。
     handlePopoverOpenChange(true);
     triggerRef?.current?.focus();
   }, [disabled, handlePopoverOpenChange, openRequestKey, triggerRef]);
 
-  const handleModelValueChange = useCallback(
-    (nextValue: string) => {
-      onValueChange(nextValue);
-    },
-    [onValueChange],
-  );
-
-  const triggerAriaLabel = useMemo(() => {
-    return pending && pendingLabel ? pendingLabel : (tooltipTitle ?? currentTriggerTitle);
-  }, [currentTriggerTitle, pending, pendingLabel, tooltipTitle]);
+  const handleModelValueChange = onValueChange;
+  const triggerAriaLabel =
+    pending && pendingLabel ? pendingLabel : (tooltipTitle ?? currentTriggerTitle);
 
   const renderModelItem = useCallback(
     (item: ModelSelectGroupItem) => {
@@ -570,6 +545,96 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
     </DropdownMenuTrigger>
   );
 
+  const hasLeadingItems = leadingItems !== undefined && leadingItems.length > 0;
+  const listBody = !open ? null : (
+    <>
+      {hasLeadingItems ? (
+        <>
+          {renderModelItems(leadingItems)}
+          {hasSelectableModel ? <DropdownMenuSeparator /> : null}
+        </>
+      ) : null}
+      {hasSelectableModel && shouldShowProviderLevel
+        ? modelGroups.map((group, index) => {
+            const groupSeparator = shouldRenderModelGroupSeparator(
+              modelGroups[index - 1],
+              group,
+            ) ? (
+              <DropdownMenuSeparator />
+            ) : null;
+            // 窄屏并排子菜单不足以容纳名称和计费列；沿用同一分组数据直接展开。
+            if (group.directItems || narrow) {
+              return (
+                <Fragment key={group.key}>
+                  {groupSeparator}
+                  <div>
+                    <DropdownMenuLabel
+                      className="flex min-h-8 items-center px-2 py-1"
+                      data-testid={testId(TID_CHAT_MODEL_SELECT_GROUP, group.key)}
+                      data-model-provider-key={group.key}
+                    >
+                      {renderGroupLabel(group)}
+                    </DropdownMenuLabel>
+                    {renderProviderConnectionHeader(group)}
+                    {renderModelItems(group.items)}
+                  </div>
+                </Fragment>
+              );
+            }
+
+            const groupSelected = isModelSelectGroupSelected(group, normalizedValue);
+            return (
+              <Fragment key={group.key}>
+                {groupSeparator}
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger
+                    className="min-h-8"
+                    data-testid={testId(TID_CHAT_MODEL_SELECT_GROUP, group.key)}
+                    data-model-provider-key={group.key}
+                    data-model-provider-selected={groupSelected ? "true" : undefined}
+                  >
+                    {renderGroupLabel(group)}
+                    {groupSelected ? <CheckIcon className="size-4 text-foreground-subtle" /> : null}
+                  </DropdownMenuSubTrigger>
+                  {/* 子菜单须独立 Portal；父层的 transform/overflow 会裁掉窄屏子菜单。 */}
+                  <DropdownMenuPortal>
+                    <DropdownMenuSubContent
+                      className={cn(
+                        "max-h-72 overflow-y-auto",
+                        providerSubmenuClassName ??
+                          "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)",
+                      )}
+                    >
+                      {renderModelItems(group.items)}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuPortal>
+                </DropdownMenuSub>
+              </Fragment>
+            );
+          })
+        : hasSelectableModel
+          ? renderModelItems(modelGroups[0]?.items ?? [])
+          : null}
+    </>
+  );
+  const footerActionItems = !open
+    ? null
+    : renderedFooterActions.map((action) => (
+        <DropdownMenuItem
+          key={action.key}
+          className="min-h-8 gap-2 px-2"
+          data-model-footer-action={action.key}
+          data-model-footer-action-selected={action.selected ? "true" : undefined}
+          onSelect={() => {
+            handlePopoverOpenChange(false);
+            action.onSelect?.();
+          }}
+        >
+          <span className="min-w-0 flex-1 truncate">{action.label}</span>
+          {action.selected ? <CheckIcon className="size-4 text-foreground-subtle" /> : null}
+        </DropdownMenuItem>
+      ));
+
   return (
     <DropdownMenu open={open} onOpenChange={handlePopoverOpenChange}>
       {tooltipTitle ? (
@@ -588,18 +653,16 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
       {open ? (
         <DropdownMenuContent
           className={cn(
-            shouldShowProviderLevel
-              ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
-              : "w-max min-w-64 max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto",
+            embeddedSection
+              ? "w-80 max-w-[calc(100vw-2rem)]"
+              : shouldShowProviderLevel
+                ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
+                : "w-max min-w-64 max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto",
           )}
           align={contentAlign}
           side={contentSide}
           onCloseAutoFocus={(event) => {
-            if (!focusSelectorOnClose) {
-              // Automations 没有聊天输入框可恢复；保留 Radix 默认行为，
-              // 让键盘焦点回到触发器，而不是 preventDefault 后掉到 body。
-              return;
-            }
+            if (!focusSelectorOnClose) return;
             event.preventDefault();
             if (
               !shouldRestoreChatInputFocusAfterPickerClose({
@@ -608,103 +671,37 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             ) {
               return;
             }
-            // 聊天输入框的 data-testid 挂在 contenteditable 自身上，不是父节点。
-            // 这里与 mode 选择器保持同一个入口，避免关闭模型弹层后找不到输入框而丢失焦点。
-            // 悬浮窗沿同一 document 查找输入框，原窗口已不再包含它。
-            const input = ownerDocument.querySelector<HTMLElement>(focusSelectorOnClose);
-            input?.focus();
+            // 聊天输入框的 data-testid 挂在 contenteditable 自身上；悬浮窗沿同一 document 查找。
+            ownerDocument.querySelector<HTMLElement>(focusSelectorOnClose)?.focus();
           }}
         >
-          {leadingItems !== undefined && leadingItems.length > 0 ? (
+          {embeddedSection ? (
             <>
-              {renderModelItems(leadingItems)}
-              {hasSelectableModel ? <DropdownMenuSeparator /> : null}
+              <div className="flex min-h-20 flex-1 flex-col gap-0.5 overflow-y-auto">
+                {listBody}
+              </div>
+              <div className="shrink-0 bg-menu">
+                {hasSelectableModel || hasLeadingItems ? <DropdownMenuSeparator /> : null}
+                {embeddedSection}
+                {renderedFooterActions.length > 0 ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    {footerActionItems}
+                  </>
+                ) : null}
+              </div>
             </>
-          ) : null}
-          {hasSelectableModel && shouldShowProviderLevel
-            ? modelGroups.map((group, index) => {
-                const groupSeparator = shouldRenderModelGroupSeparator(
-                  modelGroups[index - 1],
-                  group,
-                ) ? (
-                  <DropdownMenuSeparator />
-                ) : null;
-                // 窄屏并排子菜单不足以容纳名称和计费列；沿用同一分组数据直接展开。
-                if (group.directItems || narrow) {
-                  return (
-                    <Fragment key={group.key}>
-                      {groupSeparator}
-                      <div>
-                        <DropdownMenuLabel
-                          className="flex min-h-8 items-center px-2 py-1"
-                          data-testid={testId(TID_CHAT_MODEL_SELECT_GROUP, group.key)}
-                          data-model-provider-key={group.key}
-                        >
-                          {renderGroupLabel(group)}
-                        </DropdownMenuLabel>
-                        {renderProviderConnectionHeader(group)}
-                        {renderModelItems(group.items)}
-                      </div>
-                    </Fragment>
-                  );
-                }
-
-                const groupSelected = isModelSelectGroupSelected(group, normalizedValue);
-                return (
-                  <Fragment key={group.key}>
-                    {groupSeparator}
-                    <DropdownMenuSub>
-                      <DropdownMenuSubTrigger
-                        className="min-h-8"
-                        data-testid={testId(TID_CHAT_MODEL_SELECT_GROUP, group.key)}
-                        data-model-provider-key={group.key}
-                        data-model-provider-selected={groupSelected ? "true" : undefined}
-                      >
-                        {renderGroupLabel(group)}
-                        {groupSelected ? (
-                          <CheckIcon className="size-4 text-foreground-subtle" />
-                        ) : null}
-                      </DropdownMenuSubTrigger>
-                      {/* 子菜单须独立 Portal；父层的 transform/overflow 会裁掉窄屏子菜单。 */}
-                      <DropdownMenuPortal>
-                        <DropdownMenuSubContent
-                          className={cn(
-                            "max-h-72 overflow-y-auto",
-                            // 固定宽度会提前截断模型名；按内容扩展，并让可用空间优先于最小宽度。
-                            providerSubmenuClassName ??
-                              "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)",
-                          )}
-                        >
-                          {renderModelItems(group.items)}
-                        </DropdownMenuSubContent>
-                      </DropdownMenuPortal>
-                    </DropdownMenuSub>
-                  </Fragment>
-                );
-              })
-            : hasSelectableModel
-              ? renderModelItems(modelGroups[0]?.items ?? [])
-              : null}
-          {renderedFooterActions.length > 0 ? (
-            <div className="sticky bottom-0 z-10 bg-menu after:absolute after:left-0 after:top-full after:h-1 after:w-full after:bg-menu after:content-['']">
-              {hasSelectableModel ? <DropdownMenuSeparator /> : null}
-              {renderedFooterActions.map((action) => (
-                <DropdownMenuItem
-                  key={action.key}
-                  className="min-h-8 gap-2 px-2"
-                  data-model-footer-action={action.key}
-                  data-model-footer-action-selected={action.selected ? "true" : undefined}
-                  onSelect={() => {
-                    handlePopoverOpenChange(false);
-                    action.onSelect?.();
-                  }}
-                >
-                  <span className="min-w-0 flex-1 truncate">{action.label}</span>
-                  {action.selected ? <CheckIcon className="size-4 text-foreground-subtle" /> : null}
-                </DropdownMenuItem>
-              ))}
-            </div>
-          ) : null}
+          ) : (
+            <>
+              {listBody}
+              {renderedFooterActions.length > 0 ? (
+                <div className="sticky bottom-0 z-10 bg-menu after:absolute after:left-0 after:top-full after:h-1 after:w-full after:bg-menu after:content-['']">
+                  {hasSelectableModel ? <DropdownMenuSeparator /> : null}
+                  {footerActionItems}
+                </div>
+              ) : null}
+            </>
+          )}
         </DropdownMenuContent>
       ) : null}
     </DropdownMenu>

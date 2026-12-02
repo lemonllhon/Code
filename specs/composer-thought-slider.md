@@ -85,3 +85,42 @@ sequenceDiagram
 - 多档浮层移除轨道下方的档位文字按钮及底部操作提示，保留顶部当前档位和刻度；同步清理无调用的中英文提示文案。单档失效值仍可明确选回合法值。选择继续由 Composer draft 持有，接口与事件顺序沿用上图。
 - `node --test packages/web/test/model-speed.test.mjs`：12/12 通过，覆盖 1280/390/320px、手机触摸选档、中英文及英文 20px UI 字号、键盘选档和真实 Composer 冻结提交；原有速度菜单回归通过。手机夹具补充标准 viewport 声明，截图位于 `.lcode/thought-slider/labels-removed-*.png`。后续回归同时断言中英文底部操作提示均不显示。
 - `pnpm typecheck`、`pnpm lint`、本轮四个文件的格式及 diff 检查通过；`pnpm architecture:check --changed` 为 0 violations / 0 baseline / 0 new。验证环境为 Windows / Node 24.21.0 / Chromium，手机使用浏览器模拟。
+
+## Composer 供应商与思考级别合一（2026-12-02）
+
+### 产品规则
+
+- 聊天 Composer 工具条不再并排渲染独立的模型触发器和思考级别触发器，改为在单个 `ModelConfigSelect` 触发器与同一份下拉浮层内统一呈现：
+  - **统一触发器**：左侧展示当前供应商/模型名称（沿用既有前缀响应式收起与截断），右侧在同一按钮内以轻量分隔展示当前思考档位（脑形图标，最高有效档为 Sparkles 图标与 `--composer-spark-color`，搭配定宽预留的 `RollingToolbarLabel`）。模型无思考档位时不渲染思考徽标；窄屏或图标紧凑模式下收起文字，仅保留紧凑图标。
+  - **统一浮层**：上方为既有供应商/模型选择列表（含子菜单、窄屏展开、连接方式、计费与能力徽标，长列表独立纵向滚动），中间为分隔线与嵌入式思考级别滑块区，底部为分隔线与「管理模型」入口（固定可见，不被长供应商列表挤出视口）。
+- 交互语义保持明确边界：
+  - 点击模型项：按原有路径更新草稿模型并立即关闭浮层。
+  - 拖动/点击思考滑块轨道或按方向键、`Home`/`End`：按原有 `onSelectThought` 更新草稿思考档位，**保持浮层打开**且不触发菜单焦点抢占；按 `Escape` 或点击外部关闭浮层并沿用原焦点恢复策略（桌面回焦输入框，触摸手机不弹出软键盘）。
+  - 单档模型在浮层内显示静态档位（无拖动滑块），单档失效值保留明确选回合法值的按钮，无思考档位模型不显示思考区块。
+  - 快捷键沿用原命令：`Ctrl+M` 打开合一浮层，`Ctrl+T` 直接循环思考档位并刷新触发器内联档位与 Spark 强度。
+- 非 Composer 调用方（Workflow、Automations、Subagents、`ThoughtLevelCycleControl` 独立用法）保持原组件契约与外观，不受本次合一影响。
+
+### 所有者与接口边界
+
+- 单一状态所有者不变：`ModelSelectionView` 拥有模型与档位目录，Composer draft（`useDraftConfigControl`）拥有下一次提交的完整 `ModelSelection`，`activeConfigPicker` 以 `"model"` 统一管理合一菜单的开关排他。
+- 抽取共享纯展示组件 `ThoughtLevelSliderContent`（与派生工具 `resolveThoughtLevelPresentation`）供独立 `ThoughtLevelSliderPopover` 与 `ModelConfigSelect` 的可选 `embeddedSection` 插槽共同复用，避免维护第二份滑块实现或第二份选择状态。
+- `ModelConfigSelect` 仅新增可选 `embeddedSection` 插槽（不感知思考业务状态），无插槽时保持原紧凑菜单宽度与布局。
+
+### 验收场景
+
+1. Composer 工具条仅渲染一个模型/思考合一按钮（无独立思考按钮），点击后同一 `dropdown-menu-content` 同时包含供应商列表、思考滑块与「管理模型」。
+2. 在合一浮层内用指针拖动、点击轨道、触摸拖动及键盘方向键/`Home`/`End` 切档，草稿 `data-thought`、标题与触发器内联档位同步更新，浮层保持打开且焦点不离开 `role="slider"`；按 `Escape` 关闭并按桌面/手机规则处理焦点。
+3. 在同一浮层内切换模型立即生效并关闭浮层；切换至无思考档或单档模型时思考区按规则隐藏或静态展示。
+4. `Ctrl+M` 打开合一浮层，`Ctrl+T` 循环思考档位；最高档内联触发器显示 Sparkles 与主题强调色，跨档不改变触发器/浮层/滑轨几何。
+5. 1280px、390px、320px（含英文 20px 字号）、七种主题与 `prefers-reduced-motion` 下无横向溢出，提交时冻结正确的 `providerId`、`modelId`、`reasoningLevel` 与 `speed`；独立滑块、壁纸隔离与非 Composer 表单回归保持通过。
+
+### 实施与验证记录（2026-12-02）
+
+- 变更文件集中在 `packages/ui`（`ThoughtLevelSliderContent.tsx`、`ThoughtLevelSliderPopover.tsx`、`ThoughtLevelCycleControl.tsx`、`ModelConfigSelect.tsx`、`V4ComposerToolbar.tsx`、`promptBarSurface.css`）与 `packages/web/test`（`conversation-send.tsx`、`unified-model-thought-picker.test.mjs`）；唯一状态所有者与既有写入路径保持不变。
+- 实测通过：
+  - UI 单元测试（`useComposerToolbarFit.test.ts`、`RollingToolbarLabel.test.tsx`）：9/9 通过；
+  - 浏览器 E2E：`thought-slider.test.mjs` + `model-speed.test.mjs`（43/43 通过）、`composer-model-emphasis.test.mjs` + `remote-provider-models.test.mjs`（13/13 通过）、`subagent-speed.test.mjs`（2/2 通过）、新增 `unified-model-thought-picker.test.mjs`（4/4 通过，覆盖 1280/390/320px、中文/英文 20px、落晖黄与暗夜黑、拖动/触摸/键盘/快捷键、单档与无思考档模型）；
+  - `pnpm typecheck` 全仓通过；本次变更文件 `oxlint`（0 warnings / 0 errors）、`oxfmt --check` 与 `pnpm architecture:check --changed`（0 violations / 0 baseline / 0 new）全部通过。
+- 环境与既有项如实说明：
+  - `wallpaper-thought-interaction.test.mjs` 需拉起 Electron 原生进程，在当前无桌面会话测试环境中启动失败未完成；
+  - 全仓 `pnpm lint` 仍受工作区既有无关未提交产物 `packages/desktop/.iced-host/` 与既有脏文件 `packages/web/test/conversation-reading-preview.test.mjs` 影响报错，与本次改动无关。

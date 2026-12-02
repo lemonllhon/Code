@@ -33,7 +33,10 @@ import type {
 import { ModelConfigSelect, type ModelSelectGroup } from "@/ModelConfigSelect.js";
 import { Button } from "@/components/ui/button.js";
 import { ChatContextUsage } from "@/chat-input-toolbar/display.js";
-import { ThoughtLevelCycleControl } from "@/chat-input-toolbar/ThoughtLevelCycleControl.js";
+import {
+  ThoughtLevelSliderContent,
+  ThoughtLevelTriggerBadge,
+} from "@/chat-input-toolbar/ThoughtLevelSliderContent.js";
 import { ModelSpeedControl } from "@/chat-input-toolbar/ModelSpeedControl.js";
 import { displayModelSpeeds, MODEL_DEFAULT_SPEED } from "@/chat-input-toolbar/modelSpeedOptions.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
@@ -175,23 +178,15 @@ function V4ComposerModelControlsImpl({
   );
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const modelTriggerRef = useRef<HTMLSpanElement | null>(null);
-  const thoughtTriggerRef = useRef<HTMLSpanElement | null>(null);
   // Ctrl+M 热键：递增 openRequestKey 请求 ModelConfigSelect 打开菜单（旧 handleOpenModelMenuShortcut 语义）。
   const [modelMenuOpenRequestKey, setModelMenuOpenRequestKey] = useState(0);
   const [recoveryPending, setRecoveryPending] = useState(false);
-  const handleOpenModelMenuShortcut = useCallback(() => {
-    setModelMenuOpenRequestKey((current) => current + 1);
-  }, []);
-  const handleModelPickerOpenChange = useCallback(
-    (open: boolean) => {
-      onConfigPickerOpenChange("model", open);
-    },
-    [onConfigPickerOpenChange],
+  const handleOpenModelMenuShortcut = useCallback(
+    () => setModelMenuOpenRequestKey((current) => current + 1),
+    [],
   );
-  const handleThoughtPickerOpenChange = useCallback(
-    (open: boolean) => {
-      onConfigPickerOpenChange("thought", open);
-    },
+  const handleModelPickerOpenChange = useCallback(
+    (open: boolean) => onConfigPickerOpenChange("model", open),
     [onConfigPickerOpenChange],
   );
   const handleSpeedPickerOpenChange = useCallback(
@@ -443,14 +438,9 @@ function V4ComposerModelControlsImpl({
 
   // Ctrl+T 热键：按目录顺序循环下一次 Submission 的思考深度。
   const handleCycleThoughtLevel = useCallback(() => {
-    if (!thoughtOption || thoughtOption.type !== "select") {
-      return;
-    }
+    if (!thoughtOption || thoughtOption.type !== "select" || !effectiveConfig) return;
     const nextValue = getNextThoughtLevelValue(thoughtOption);
-    if (nextValue == null) {
-      return;
-    }
-    if (!effectiveConfig) return;
+    if (nextValue == null) return;
     onSelectThought(nextValue, {
       provider: effectiveConfig.provider,
       model: effectiveConfig.model,
@@ -470,7 +460,6 @@ function V4ComposerModelControlsImpl({
   // 工具条热键已转正为命令表命令：tooltip 快捷键文案读生效表，
   // 改绑后按钮提示即时跟随（不能用硬编码文案）。
   const modelShortcutLabel = useShortcutCommandLabel("openModelMenu");
-  const thoughtShortcutLabel = useShortcutCommandLabel("cycleThoughtLevel");
   const isModelOptionLocked = useCallback(() => false, []);
   const { preferences: statusBarPreferences } = useTokenUsageStatusBarSettings();
   const hasContextControl = Boolean(
@@ -496,7 +485,8 @@ function V4ComposerModelControlsImpl({
   // 模型留空是正常的待选择状态，包括已有会话；不能因为没有已选模型隐藏重选入口。
   // 有可选组时正常显示；无组但有「管理模型」入口时也显示，避免用户零模型入口。
   const modelMenuVisible = modelSelectGroups.length > 0 || showManageModelsAction;
-  const providerSubmenuClassName = undefined;
+  const hasThoughtOption =
+    thoughtOption?.type === "select" && (thoughtOption.options?.length ?? 0) > 0;
   useToolbarShortcutBindings({
     hasAnyOption: Boolean(modelOption) || Boolean(thoughtOption),
     toolbarDisabled: disabled || recoveryPending,
@@ -611,29 +601,35 @@ function V4ComposerModelControlsImpl({
           openRequestKey={modelMenuOpenRequestKey}
           labelVisibilityClassName="hidden @sm/composer:inline-flex"
           indicatorClassName="hidden @sm/composer:block group-data-[composer-model-icon=true]/toolbar:hidden"
-          triggerLabelClassName="hidden min-w-0 text-left @sm/composer:block group-data-[composer-model-icon=true]/toolbar:hidden [&>span]:max-w-full [&_[data-toolbar-label-content=true]]:block [&_[data-toolbar-label-content=true]]:truncate"
-          triggerClassName="composer-model-trigger max-w-[var(--composer-model-max-width,none)] group-data-[composer-model-icon=true]/toolbar:size-7 group-data-[composer-model-icon=true]/toolbar:p-0 group-data-[composer-model-icon=true]/toolbar:gap-0 group-data-[composer-model-icon=true]/toolbar:justify-center @max-sm/composer:size-7 @max-sm/composer:justify-center @max-sm/composer:gap-0 @max-sm/composer:p-0"
+          triggerLabelClassName="hidden min-w-0 flex-1 overflow-hidden text-left @sm/composer:block group-data-[composer-model-icon=true]/toolbar:hidden [&>span]:max-w-full [&_[data-toolbar-label-content=true]]:block [&_[data-toolbar-label-content=true]]:truncate"
+          triggerClassName={
+            hasThoughtOption
+              ? "composer-model-trigger max-w-[var(--composer-model-max-width,none)] group-data-[composer-model-icon=true]/toolbar:h-7 group-data-[composer-model-icon=true]/toolbar:px-1.5 group-data-[composer-model-icon=true]/toolbar:gap-1 group-data-[composer-model-icon=true]/toolbar:justify-center @max-sm/composer:h-7 @max-sm/composer:justify-center @max-sm/composer:gap-1 @max-sm/composer:px-1.5"
+              : "composer-model-trigger max-w-[var(--composer-model-max-width,none)] group-data-[composer-model-icon=true]/toolbar:size-7 group-data-[composer-model-icon=true]/toolbar:p-0 group-data-[composer-model-icon=true]/toolbar:gap-0 group-data-[composer-model-icon=true]/toolbar:justify-center @max-sm/composer:size-7 @max-sm/composer:justify-center @max-sm/composer:gap-0 @max-sm/composer:p-0"
+          }
           triggerIconClassName="inline-flex @sm/composer:hidden group-data-[composer-model-icon=true]/toolbar:inline-flex"
+          triggerBadge={
+            hasThoughtOption && thoughtOption ? (
+              <ThoughtLevelTriggerBadge
+                option={thoughtOption}
+                provider={displayProvider}
+                intl={intl}
+              />
+            ) : undefined
+          }
+          embeddedSection={
+            hasThoughtOption && thoughtOption ? (
+              <ThoughtLevelSliderContent
+                embedded
+                option={thoughtOption}
+                provider={displayProvider}
+                intl={intl}
+                disabled={disabled || recoveryPending}
+                onValueChange={handleThoughtValueChange}
+              />
+            ) : undefined
+          }
           focusSelectorOnClose={V4_COMPOSER_INPUT_SELECTOR}
-          providerSubmenuClassName={providerSubmenuClassName}
-        />
-      ) : null}
-      {thoughtOption ? (
-        <ThoughtLevelCycleControl
-          interactionMode="slider"
-          labelVisibilityClassName="hidden @sm/composer:inline-flex"
-          indicatorClassName="hidden @xl/composer:block"
-          triggerClassName="@max-sm/composer:size-7 @max-sm/composer:justify-center @max-sm/composer:p-0"
-          option={thoughtOption}
-          onValueChange={handleThoughtValueChange}
-          disabled={disabled || recoveryPending}
-          intl={intl}
-          provider={displayProvider}
-          shortcutLabel={thoughtShortcutLabel}
-          triggerRef={thoughtTriggerRef}
-          open={activeConfigPicker === "thought"}
-          onOpenChange={handleThoughtPickerOpenChange}
-          restoreFocusSelector={V4_COMPOSER_INPUT_SELECTOR}
         />
       ) : null}
       {speedTarget ? (
