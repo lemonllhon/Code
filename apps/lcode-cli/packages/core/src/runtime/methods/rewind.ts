@@ -1,5 +1,4 @@
 import {
-  CoreErrorType,
   RewindScope,
   RewindStrategy,
   SessionEventType,
@@ -24,14 +23,13 @@ import {
   formatWorkspaceRewindNoticeBody,
   formatUnavailableRewindResponse,
   throwIfTurnAborted,
-  createTurnFailureError,
   createTurnCancelledError,
   isTurnCancellationError,
-  appendTurnOutcomeEvent,
 } from "../helpers/index.js";
 import type { TurnResult, WorkspaceRewindResult, ParsedRewindCommand } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
+import { failSubcommandTurn } from "./turn-outcomes.js";
 
 export async function executeRewindCommand(
   this: AgentRuntimeInternal,
@@ -155,30 +153,20 @@ export async function executeRewindCommand(
         projection,
       };
     } catch (error) {
-      const coreError = createTurnFailureError(error, abortSignal, "Rewind failed");
-      await appendTurnOutcomeEvent(this, {
-        coreError,
+      return await failSubcommandTurn(this, error, {
+        abortSignal,
+        activeTurn,
         events,
-        durationMs: Date.now() - startedAt,
-        turnPhase: "rewind",
-        inputId,
-        traceContext: turnTraceContext,
         fallbackMessage: "Rewind failed",
+        inputId,
         logEvent: "rewind.failed",
         logLabel: "Rewind",
-      });
-      onOutcomeRecorded?.();
-      await recordTurnUsageFact(this, {
-        completedAt: Date.now(),
-        error: coreError,
-        events,
+        onOutcomeRecorded,
         startedAt,
-        status: coreError.type === CoreErrorType.TurnCancelled ? "cancelled" : "error",
-        traceContext: turnTraceContext,
         turnId,
+        turnPhase: "rewind",
+        turnTraceContext,
       });
-
-      throw coreError;
     }
   }).finally(() => {
     this.finishActiveTurn(activeTurn);

@@ -15,6 +15,112 @@ import { cleanupTurnBackgroundBash } from "./background.js";
 import { recordMemoryEffectTurn } from "./memory-effect-observation.js";
 import type { TraceContext, TraceId, TurnId } from "../deps.js";
 
+/**
+ * 统一同步 runtime 队列自动 drain 门与 V4 投影（TurnError / 非保留 TurnCancelled 暂停自动 drain）。
+ * 仅当自动 drain 门仍打开时才检查待 drain 项，并对 rebuildProjection 异常做保守降级，
+ * 确保投影读取异常绝不阻断 appendTurnOutcomeEvent 写入终态事件。
+ */
+export async function pauseQueueAutoDrainOnTurnFailure(
+  runtime: AgentRuntimeInternal,
+  options: {
+    activeTurn: ActiveTurnSteeringState | undefined;
+    coreError: { type: CoreErrorType };
+    preserveQueueAutoDrainOnCancel: boolean;
+    turnTraceContext: TraceContext;
+    pauseEvenWhenQueueEmptyOnCancel?: boolean;
+  },
+): Promise<void> {
+  const {
+    activeTurn,
+    coreError,
+    preserveQueueAutoDrainOnCancel,
+    turnTraceContext,
+    pauseEvenWhenQueueEmptyOnCancel,
+  } = options;
+  const isCancelled = coreError.type === CoreErrorType.TurnCancelled;
+  if (isCancelled && preserveQueueAutoDrainOnCancel) return;
+  if (!runtime.queueAutoDrain && !runtime.queueExternalDrainActive) return;
+  if (isCancelled && pauseEvenWhenQueueEmptyOnCancel) {
+    runtime.queueAutoDrain = false;
+    runtime.queueExternalDrainActive = false;
+    return;
+  }
+  let hasPendingInputs = activeTurn ? activeTurn.pendingInputs.length > 0 : false;
+  if (!hasPendingInputs) {
+    try {
+      hasPendingInputs = (await runtime.rebuildProjection()).pendingSteerInputs.length > 0;
+    } catch (projectionError) {
+      hasPendingInputs = true;
+      runtime.logger?.warn("Failed to inspect pending queue during turn failure cleanup", {
+        ...traceContextToLogContext(turnTraceContext),
+        errorMessage:
+          projectionError instanceof Error ? projectionError.message : String(projectionError),
+        event: "turn.failure_queue_pause_projection_failed",
+        module: "core.runtime",
+      });
+    }
+  }
+  if (hasPendingInputs) {
+    runtime.queueAutoDrain = false;
+    runtime.queueExternalDrainActive = false;
+  }
+}
+
+export async function failSubcommandTurn(
+  runtime: AgentRuntimeInternal,
+  error: unknown,
+  options: {
+    abortSignal?: AbortSignal;
+    activeTurn: ActiveTurnSteeringState;
+    events: SessionEvent[];
+    fallbackMessage: string;
+    inputId?: string;
+    logEvent: string;
+    logLabel: string;
+    onOutcomeRecorded?: () => void;
+    pauseEvenWhenQueueEmptyOnCancel?: boolean;
+    startedAt: number;
+    turnId: TurnId;
+    turnPhase: "compact" | "rewind";
+    turnTraceContext: TraceContext;
+  },
+): Promise<never> {
+  const coreError = createTurnFailureError(error, options.abortSignal, options.fallbackMessage);
+  const preserveQueueAutoDrainOnCancel =
+    coreError.type === CoreErrorType.TurnCancelled &&
+    runtime.activeForegroundExecution?.preserveQueueAutoDrainOnCancel === true;
+  await pauseQueueAutoDrainOnTurnFailure(runtime, {
+    activeTurn: options.activeTurn,
+    coreError,
+    preserveQueueAutoDrainOnCancel,
+    turnTraceContext: options.turnTraceContext,
+    pauseEvenWhenQueueEmptyOnCancel: options.pauseEvenWhenQueueEmptyOnCancel,
+  });
+  await appendTurnOutcomeEvent(runtime, {
+    coreError,
+    events: options.events,
+    durationMs: Date.now() - options.startedAt,
+    turnPhase: options.turnPhase,
+    inputId: options.inputId,
+    traceContext: options.turnTraceContext,
+    fallbackMessage: options.fallbackMessage,
+    logEvent: options.logEvent,
+    logLabel: options.logLabel,
+    preserveQueueAutoDrainOnCancel,
+  });
+  options.onOutcomeRecorded?.();
+  await recordTurnUsageFact(runtime, {
+    completedAt: Date.now(),
+    error: coreError,
+    events: options.events,
+    startedAt: options.startedAt,
+    status: coreError.type === CoreErrorType.TurnCancelled ? "cancelled" : "error",
+    traceContext: options.turnTraceContext,
+    turnId: options.turnId,
+  });
+  throw coreError;
+}
+
 export async function failRegularTurn(
   this: AgentRuntimeInternal,
   error: unknown,
@@ -77,32 +183,12 @@ export async function failRegularTurn(
       });
     }
   }
-  // 普通 TurnError / 非保留取消只结束当前 turn，不撤销已经 accepted 的 future input。
-  // 仅当 runtime 自动 drain 门仍打开时才检查待 drain 排队项；若 rebuildProjection 异常则保守关闭自动 drain，
-  // 绝不能因投影读取失败阻断下方 appendTurnOutcomeEvent 写入终态事件。
-  const shouldPauseQueueDrain =
-    coreError.type !== CoreErrorType.TurnCancelled || !preserveQueueAutoDrainOnCancel;
-  if (shouldPauseQueueDrain && (this.queueAutoDrain || this.queueExternalDrainActive)) {
-    let hasPendingInputs = activeTurn ? activeTurn.pendingInputs.length > 0 : false;
-    if (!hasPendingInputs) {
-      try {
-        hasPendingInputs = (await this.rebuildProjection()).pendingSteerInputs.length > 0;
-      } catch (projectionError) {
-        hasPendingInputs = true;
-        this.logger?.warn("Failed to inspect pending queue during turn failure cleanup", {
-          ...traceContextToLogContext(turnTraceContext),
-          errorMessage:
-            projectionError instanceof Error ? projectionError.message : String(projectionError),
-          event: "turn.failure_queue_pause_projection_failed",
-          module: "core.runtime",
-        });
-      }
-    }
-    if (hasPendingInputs) {
-      this.queueAutoDrain = false;
-      this.queueExternalDrainActive = false;
-    }
-  }
+  await pauseQueueAutoDrainOnTurnFailure(this, {
+    activeTurn,
+    coreError,
+    preserveQueueAutoDrainOnCancel,
+    turnTraceContext,
+  });
 
   // background wake 可能在 loopState 初始化前取消；此时仍要保留已 dequeue 的结果事实。
   const backgroundSubagentResultConsumed =

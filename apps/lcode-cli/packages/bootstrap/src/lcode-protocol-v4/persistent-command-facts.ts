@@ -43,10 +43,11 @@ export async function loadPersistentCommandFacts(
       ? (store.listSessionInputs?.({ sessionID: sessionId }) ?? [])
       : Promise.all([
           store.listSessionInputs?.({ sessionID: sessionId, status: "discarded" }) ?? [],
-          // cancelled 也是 durable terminal input fact：若这里只读 discarded，用户主动删除
-          // 的 queue item 在 512 LRU 淘汰后会退成 unknown，并可能以同 commandId 再执行。
+          // cancelled / failed 均是 durable terminal input fact：若漏读，在 512 LRU 淘汰后
+          // 会退成 unknown，并可能以同 commandId 再执行。
           store.listSessionInputs?.({ sessionID: sessionId, status: "cancelled" }) ?? [],
-        ]).then(([discarded, cancelled]) => [...discarded, ...cancelled]),
+          store.listSessionInputs?.({ sessionID: sessionId, status: "failed" }) ?? [],
+        ]).then(([discarded, cancelled, failed]) => [...discarded, ...cancelled, ...failed]),
   ]);
   const facts: Record<PersistentCommandFactSource, Map<string, CommandAck>> = {
     transcript: new Map(),
@@ -98,7 +99,11 @@ export async function loadPersistentCommandFacts(
       terminalStatus = "discarded";
       terminalReason = "session_resumed";
     }
-    if (terminalStatus !== "discarded" && terminalStatus !== "cancelled") {
+    if (
+      terminalStatus !== "discarded" &&
+      terminalStatus !== "cancelled" &&
+      terminalStatus !== "failed"
+    ) {
       continue;
     }
     const sourceCommandId = discardedSourceCommandId(record);

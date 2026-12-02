@@ -50,10 +50,13 @@ sequenceDiagram
 - **单一终态出口与防重发**：
   - `executeTurnCommand` 将整个准备期与主循环纳入同一生命周期失败边界，并显式记录 `checkout_execution_lease` 阶段。
   - 准备期抛错或取消时，统一经 `failRegularTurn` 发射带 `inputId`、当前 `turnPhase` 与去包装后可读根因消息（例如 `Git checkout changed from ...`）的 `TurnError`（取消则发 `TurnComplete(resultType: "cancelled")` 且日志级别为 `info`），并同步暂停队列自动 drain（若存在排队输入）及释放 `checkoutLease` / start reservation。
-  - `failRegularTurn` 仅在 `queueAutoDrain || queueExternalDrainActive` 为真时检查待 drain 排队输入，并对 `rebuildProjection()` 读取异常做容错降级（记警告并保守关闭自动 drain），确保任何投影读取异常都不阻断 `appendTurnOutcomeEvent` 写入终态事件。
+  - `failRegularTurn`、`executeManualCompact` 与 `executeRewindCommand` 共用同一队列暂停逻辑：仅在 `queueAutoDrain || queueExternalDrainActive` 为真时检查待 drain 排队项，在普通 `TurnError` 与非保留 `TurnCancelled` 时同步关闭 `queueAutoDrain` / `queueExternalDrainActive`（与 V4 投影 `onTurnError` / `onTurnComplete(cancelled)` 严格对齐），并对 `rebuildProjection()` 读取异常做容错降级（记警告并保守关闭自动 drain），确保任何投影读取异常都不阻断 `appendTurnOutcomeEvent` 写入终态事件。
   - `createTurnModel` 失败与手动 `/compact`、`/rewind` 子命令仍各自拥有其既定终态出口，并将 `ensureSessionPersisted` 与 `appendEvent(turnStartedEvent)` 纳入各自 `try/catch` 失败边界；外层仅在子命令确实完成终态落库后才标记 `turnFailureHandled = true`，绝不吞掉持久化前的失败或 `turn.lifecycle.unhandled_rejection` 告警。
   - `createTurnPhaseTracker` 在启动下一阶段前及 `executeTurnCommand` 退出 `finally` 时闭合尚未结束的 `beginLocalTurnPreparation` 计时 span，防止准备期抛错时泄漏未闭合准备阶段。
-- **双链路一致与协议收口**：Desktop `desktop-continuous` 实时流与手机 `web-remote-replayable` 恢复链路消费同一 `eventStore` 持久化的 `TurnError` / `TurnComplete(cancelled)` 事件。V4 协议新增可选字段 `SessionErrorInfo.sourceCommandId` 与 `SessionControl.lastSettledInputCommandId`（由 `ProductProjection` 从 `TurnError.payload.inputId` / `TurnComplete.payload.inputId` 投影），供两端立即识别并收口准备期失败或取消的 `sendText` 乐观占位与 2 秒投影 watchdog，无需客户端兜底状态。
+- **双链路一致、协议收口与持久输入账本一致**：
+  - Desktop `desktop-continuous` 实时流与手机 `web-remote-replayable` 恢复链路消费同一 `eventStore` 持久化的 `TurnError` / `TurnComplete(cancelled)` 事件。V4 协议可选字段 `SessionErrorInfo.sourceCommandId` 与 `SessionControl.lastSettledInputCommandId`（由 `ProductProjection` 从 `TurnError.payload.inputId` / `TurnComplete.payload.inputId` 投影）供两端立即收口 `optimisticCommands`、2 秒投影 watchdog、`send_result` 遥测以及 `pendingCommandRegistry`（`localStorage` 恢复账本）。
+  - 后台 `startPromptTurn` 捕获 `admission.completion` 拒绝后，复用 `host.cancelInputCommand(sessionId, queueItemId, reason)`（`reason` 为 `fault.command.turnCancelledBeforeStart` 或 `fault.command.turnFailedBeforeStart`）收口 SQLite 中仍停留在 `status = 'admitted'` 的未推广 `session_input` 记录并归还关联的 `reserved` `shared_context_import`，同时使 `persistentCommands` 缓存失效；已 `promoted` 的正常中途失败受 SQLite `WHERE status = 'admitted'` 保护保持不变。
+  - `v4-gateway-ingest` 消费带 `inputId` 的 `TurnError` / `TurnComplete` 时释放 `CommandInbox` 中对应 live pin 并失效 `persistentCommands` 缓存；`loadPersistentCommandFacts` 同步读取 `discarded`、`cancelled` 与 `failed` 三种终态 `session_input`（均按明确非重启原因映射，不伪造 `fault.command.inputDiscardedOnRestart`），杜绝准备期失败后重启弹出虚假重发恢复横幅。
 
 ```mermaid
 sequenceDiagram
@@ -76,6 +79,7 @@ sequenceDiagram
 
 ### 验收补充
 
-- 单元测试覆盖：`executeTurnCommand` 在 `acquireCheckoutExecutionLease` 拒绝（含源目录切分支场景）、准备期被取消（`AbortSignal`）、`SessionStart` / 上下文初始化失败时，均持久化且仅持久化 1 条 `TurnError`（取消为 `TurnComplete(cancelled)`），携带 `inputId`、准确 `turnPhase` 与原始可读原因，无 `turn.lifecycle.unhandled_rejection` 日志，且 `activeTurn` / `activeTurnStartReservation` / `checkoutLease` / preparation span 均完全释放；`createTurnModel` 失败与 `/compact` / `/rewind` 在 `ensureSessionPersisted` / `TurnStarted` 前置落库失败时均发出且仅发出 1 条 `TurnError`；`failRegularTurn` 在 `rebuildProjection()` 抛错时仍成功写入 `TurnError`；若 `appendEvent` 本身失败仍保留 `turn.lifecycle.unhandled_rejection` 诊断日志。
+- 单元测试覆盖：`executeTurnCommand` 在 `acquireCheckoutExecutionLease` 拒绝（含源目录切分支场景）、准备期被取消（`AbortSignal`）、`SessionStart` / 上下文初始化失败时，均持久化且仅持久化 1 条 `TurnError`（取消为 `TurnComplete(cancelled)`），携带 `inputId`、准确 `turnPhase` 与原始可读原因，无 `turn.lifecycle.unhandled_rejection` 日志，且 `activeTurn` / `activeTurnStartReservation` / `checkoutLease` / preparation span 均完全释放；`createTurnModel` 失败与 `/compact` / `/rewind` 在 `ensureSessionPersisted` / `TurnStarted` 前置落库失败时均发出且仅发出 1 条 `TurnError` 并同步暂停队列自动 drain（`/rewind` 与 `/compact` 保留 `preserveQueueAutoDrainOnCancel` 例外）；`failRegularTurn` 在 `rebuildProjection()` 抛错时仍成功写入 `TurnError`；若 `appendEvent` 本身失败仍保留 `turn.lifecycle.unhandled_rejection` 诊断日志。
+- 持久化命令账本单测覆盖：`startPromptTurn` 在 `admission.completion` 拒绝后调用 `cancelInputCommand` 以 `fault.command.turnFailedBeforeStart` / `fault.command.turnCancelledBeforeStart` 收口未推广输入；`loadPersistentCommandFacts` 消费 `status = "cancelled" | "failed" | "discarded"` 时不为准备期失败/取消生成 `fault.command.inputDiscardedOnRestart`；`pendingCommandRegistry.reconcileSnapshot` 命中 `control.lastSettledInputCommandId` / `control.lastError.sourceCommandId` 时立即清理 `localStorage` 条目。
 - V4 投影单测覆盖：`onTurnError` / `onTurnComplete` 将 `inputId` 投影为 `control.lastSettledInputCommandId`（及失败时 `control.lastError.sourceCommandId`），在实时 delta 与快照恢复两种路径下均通过协议 schema 校验。
 - 保留既有 `source-checkout-branch.test.ts` 与 `checkout-execution-lease.test.ts` 全部通过。

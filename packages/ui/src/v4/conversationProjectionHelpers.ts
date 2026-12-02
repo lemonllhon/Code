@@ -55,6 +55,27 @@ export function resolveTerminalFailedSendCommandId(
   return null;
 }
 
+/** 从权威快照收集已完成入队、转正、维护执行或准备期终态收口的 commandId（供本地账本结算）。 */
+export function collectSettledCommandIdsFromSnapshot(snapshot: ConversationSnapshot): Set<string> {
+  const settled = new Set<string>();
+  if (snapshot.control.lastSettledInputCommandId) {
+    settled.add(snapshot.control.lastSettledInputCommandId);
+  }
+  if (snapshot.control.lastError?.sourceCommandId) {
+    settled.add(snapshot.control.lastError.sourceCommandId);
+  }
+  for (const item of snapshot.queue.items) {
+    if (item.sourceCommandId) settled.add(item.sourceCommandId);
+  }
+  for (const row of snapshot.rows.window) {
+    if (row.kind === "userInput" && row.sourceCommandId) settled.add(row.sourceCommandId);
+    if (row.kind === "timelineMarker" && row.marker.type === "compact" && row.sourceCommandId) {
+      settled.add(row.sourceCommandId);
+    }
+  }
+  return settled;
+}
+
 export function hasAcceptedInputProjection(
   snapshot: ConversationSnapshot | null,
   commandId: string,

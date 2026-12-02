@@ -110,7 +110,7 @@ export function createConversationV4Gateway(
       warn: (message, fields) => context.logger?.warn(message, fields),
     },
     ...createV4QueryHost(context),
-    ...createV4AdmissionHost(context),
+    ...createV4AdmissionHost(context, (sessionId) => persistentCommands.invalidate(sessionId)),
     recordPersistentCommandFact: async (sessionId, source, ack, metadata) => {
       const store = context.deps.sessionStore;
       const live = context.sessions.get(sessionId);

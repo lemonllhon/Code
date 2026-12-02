@@ -502,9 +502,7 @@ export class ConversationProjectionStore {
         this.deferredConnect ??= { forceSnapshot: false };
       }
       // 切走会话进入 keepWarm 时收缩头部历史行，避免多大会话暖缓存累计上万行。
-      if (this.state.optimisticCommands.length === 0 && !this.state.loadingOlder) {
-        this.trimWindowHead(KEEP_WARM_WINDOW_TARGET_ROWS, KEEP_WARM_WINDOW_MAX_ROWS);
-      }
+      this.trimKeepWarmWindowIfEligible();
       return;
     }
     if (this.deferredConnect) {
@@ -1444,6 +1442,7 @@ export class ConversationProjectionStore {
     );
     if (remaining.length !== this.state.optimisticCommands.length) {
       this.setState({ optimisticCommands: remaining });
+      this.trimKeepWarmWindowIfEligible();
     }
   }
 
@@ -1457,7 +1456,14 @@ export class ConversationProjectionStore {
     );
     if (remaining.length !== this.state.optimisticCommands.length) {
       this.setState({ optimisticCommands: remaining });
+      this.trimKeepWarmWindowIfEligible();
     }
+  }
+
+  private trimKeepWarmWindowIfEligible(): void {
+    if (this.hasViewDemand || this.state.loadingOlder || this.state.optimisticCommands.length > 0)
+      return;
+    this.trimWindowHead(KEEP_WARM_WINDOW_TARGET_ROWS, KEEP_WARM_WINDOW_MAX_ROWS);
   }
 
   private reconcileAcceptedInputProjection(snapshot: ConversationSnapshot): void {

@@ -13,6 +13,7 @@ import type { TurnAttachment } from "@lcode/core";
 import type { SendInputOptions, SendInputResult } from "../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../lcode-protocol/session-residency.js";
 import { SessionEventType } from "@lcode/core";
+import { queueItemIdForCommand } from "../command-inbox.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "./types.js";
 
 interface StartPromptTurnParamsBase {
@@ -162,6 +163,27 @@ export async function startPromptTurn(
       await host.settlePreparationRepair?.(record.app.sessionId, false);
       // 原因：Core 主动取消已按正常终态收尾，命令层不能再次把编辑/切模型抢占报为后台故障。
       const cancelled = isCoreError(error) && error.type === CoreErrorType.TurnCancelled;
+      // 原因：准备期在 TurnStarted/persistUserPrompt 之前失败或取消时，SQLite session_input 仍滞留
+      // status='admitted'；重启会被误标为 inputDiscardedOnRestart 并弹出虚假重发横幅。
+      // 修复依据：复用的 cancelInputCommand 受 WHERE status='admitted' 保护，已 promoted 的轮次为安全 no-op，
+      // 未推广输入则精准收口并归还 reserved shared_context_import。
+      const queueItemId = params.intent?.queueItemId ?? queueItemIdForCommand(params.inputId);
+      try {
+        await host.cancelInputCommand?.(
+          record.app.sessionId,
+          queueItemId,
+          cancelled
+            ? "fault.command.turnCancelledBeforeStart"
+            : "fault.command.turnFailedBeforeStart",
+        );
+      } catch (cancelError) {
+        host.logger?.warn?.("v4 background turn failed to settle unpromoted session input", {
+          cancelError: cancelError instanceof Error ? cancelError.message : String(cancelError),
+          inputId: params.inputId,
+          queueItemId,
+          sessionId: record.app.sessionId,
+        });
+      }
       host.logger?.[cancelled ? "info" : "warn"]?.(
         cancelled ? "v4 background turn cancelled" : "v4 background turn failed",
         {

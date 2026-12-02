@@ -323,6 +323,15 @@ function ingestNormalizedEvent(
   ) {
     gateway.projectionFaultedSessions.delete(sessionId);
   }
+  if (event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError) {
+    const settledInputId = (event.payload as { inputId?: string }).inputId;
+    if (settledInputId) {
+      // 原因：已从 queue 提拔但尚未发出 SessionInputPromoted 即在准备期失败/取消的输入，
+      // 此前未解除 inbox live pin 且未失效持久命令缓存；终态事件到达时统一收口。
+      gateway.host.invalidatePersistentCommandFacts?.(sessionId);
+      gateway.inbox.releaseLiveInput({ sessionId, commandId: settledInputId });
+    }
+  }
   if (event.type === SessionEventType.TurnSteerQueued) {
     const queueItemId = (event.payload as { pendingInputId?: string }).pendingInputId;
     const item = queueItemId

@@ -396,3 +396,65 @@ test("failRegularTurn still emits TurnError and conservatively pauses autoDrain 
     false,
   );
 });
+
+test("/compact error and /rewind error/cancel pause runtime queueAutoDrain to match V4 projection", async () => {
+  for (const [commandText, expectedPhase] of [
+    ["/compact", "compact"],
+    ["/rewind status", "rewind"],
+  ] as const) {
+    const { logger } = createCapturingLogger();
+    const { runtime, storedEvents } = createMockRuntime({}, undefined, undefined, { logger });
+    runtime.queueAutoDrain = true;
+    runtime.queueExternalDrainActive = true;
+    runtime.rebuildProjection = async () =>
+      ({ pendingSteerInputs: [{ inputId: "queued-after-subcmd" }] }) as never;
+    runtime.ensureSessionPersisted = async () => {
+      throw new Error(`${expectedPhase} failed with queued input`);
+    };
+
+    await assert.rejects(
+      executeTurnCommand.call(runtime, commandText, undefined, {
+        inputId: `input-${expectedPhase}-queue-pause`,
+      }),
+    );
+    assert.equal(
+      storedEvents.filter((event) => event.type === SessionEventType.TurnError).length,
+      1,
+    );
+    assert.equal(runtime.queueAutoDrain, false);
+    assert.equal(runtime.queueExternalDrainActive, false);
+  }
+
+  // /rewind 取消同样暂停队列自动 drain；若声明 preserveQueueAutoDrainOnCancel 则保留。
+  for (const preserve of [false, true]) {
+    const controller = new AbortController();
+    const { runtime, storedEvents } = createMockRuntime({});
+    runtime.queueAutoDrain = true;
+    runtime.queueExternalDrainActive = true;
+    runtime.activeForegroundExecution = {
+      foregroundExecutionId: "fg-rewind",
+      preserveQueueAutoDrainOnCancel: preserve,
+    } as never;
+    runtime.rebuildProjection = async () =>
+      ({ pendingSteerInputs: [{ inputId: "queued-during-rewind" }] }) as never;
+    runtime.ensureSessionPersisted = async () => {
+      controller.abort(new Error("stop rewind"));
+      throw new Error("stop rewind");
+    };
+
+    await assert.rejects(
+      executeTurnCommand.call(runtime, "/rewind status", undefined, {
+        abortSignal: controller.signal,
+        inputId: `input-rewind-cancel-${String(preserve)}`,
+      }),
+    );
+    const completes = storedEvents.filter((event) => event.type === SessionEventType.TurnComplete);
+    assert.equal(completes.length, 1);
+    assert.equal(
+      (completes[0]!.payload as TurnCompletePayload).preserveQueueAutoDrainOnCancel,
+      preserve ? true : undefined,
+    );
+    assert.equal(runtime.queueAutoDrain, preserve);
+    assert.equal(runtime.queueExternalDrainActive, preserve);
+  }
+});

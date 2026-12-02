@@ -9,6 +9,7 @@ import {
 import { logger } from "@/logger.js";
 import { resolveTerminalFailedSendCommandId } from "./conversationProjectionHelpers.js";
 import { ConversationProjectionStore } from "./conversationProjectionStore.js";
+import { pendingCommandRegistry } from "./pendingCommandRegistry.js";
 import type { ConversationTransport } from "./transport.js";
 
 const topic = "conversation/workflow-parent";
@@ -430,3 +431,143 @@ for (const profile of ["desktop-continuous", "web-remote-replayable"] as const) 
     });
   }
 }
+
+test("pendingCommandRegistry.reconcileSnapshot settles pre-TurnStarted failed/cancelled commands via terminal control", () => {
+  const sessionId = "workflow-parent";
+  const commandId = "cmd-pending-pre-turn-err";
+  const envelope = {
+    commandId,
+    clientId: "desktop-test",
+    sessionId,
+    type: "sendText" as const,
+    issuedAt: 100,
+    payload: { text: "hello" },
+  };
+  pendingCommandRegistry.record(envelope);
+  pendingCommandRegistry.applyAck(envelope, {
+    commandId,
+    status: "accepted",
+    revisionAtDecision: 1,
+  });
+  assert.equal(pendingCommandRegistry.list(sessionId).length, 1);
+
+  const base = snapshot(2);
+  pendingCommandRegistry.reconcileSnapshot({
+    ...base,
+    control: {
+      ...base.control,
+      phase: "error",
+      lastSettledInputCommandId: commandId,
+      lastError: {
+        code: "fault.runtime.unknown",
+        message: "Git checkout changed",
+        recoverable: true,
+        at: 200,
+        source: "runtime",
+        sourceCommandId: commandId,
+      },
+    },
+  });
+  assert.deepEqual(pendingCommandRegistry.list(sessionId), []);
+});
+
+test("keepWarm immediately trims oversized row window once the last optimistic command settles", async (t) => {
+  const { store } = harness();
+  t.after(() => store.close());
+  await store.connect();
+
+  const rows: ConversationSnapshot["rows"]["window"] = [];
+  for (let turn = 1; turn <= 100; turn += 1) {
+    const turnId = `turn-${turn}`;
+    const baseRowId = (turn - 1) * 2 + 1;
+    rows.push(
+      {
+        rowId: baseRowId,
+        createdAt: turn * 10,
+        createdAtSeq: baseRowId,
+        turnId,
+        entityId: turnId,
+        kind: "turnHeader",
+        origin: "userInput",
+        executionKind: "agent",
+        state: "completedSuccess",
+        startedAt: turn * 10,
+      },
+      {
+        rowId: baseRowId + 1,
+        createdAt: turn * 10 + 1,
+        createdAtSeq: baseRowId + 1,
+        turnId,
+        entityId: `user-${turnId}`,
+        kind: "userInput",
+        origin: "realUser",
+        text: `q-${turn}`,
+      },
+    );
+  }
+  const large = snapshot(1);
+  store.handleFrame(
+    {
+      topic,
+      subscriptionId: "sub-1",
+      fromSeq: 0,
+      toSeq: 1,
+      sentAt: 5_000,
+      payload: {
+        kind: "snapshot",
+        snapshot: {
+          ...large,
+          rows: { window: rows, totalCount: rows.length, firstRowId: 1 },
+        },
+      },
+    },
+    { deliveryKind: "initial" },
+  );
+
+  // 发送后立刻切走进入 keepWarm：有在途 optimisticCommand 时暂不裁剪
+  store.markCommandPending({ commandId: "cmd-keepwarm-fail", type: "sendText", issuedAt: 100 });
+  store.setViewDemand(false);
+  assert.equal(store.getState().snapshot?.rows.window.length, 200);
+
+  // 准备期 TurnError 收口最后一条 optimisticCommand 后，keepWarm 立即补裁回 <= 180（目标 ~120 行）
+  store.handleFrame(
+    {
+      topic,
+      subscriptionId: "sub-1",
+      fromSeq: 1,
+      toSeq: 2,
+      sentAt: 5_500,
+      payload: {
+        kind: "deltas",
+        deltas: [
+          {
+            op: "state.updated",
+            patch: {
+              control: {
+                ...large.control,
+                phase: "error",
+                canStop: false,
+                stopState: "idle",
+                lastSettledInputCommandId: "cmd-keepwarm-fail",
+                lastError: {
+                  code: "fault.runtime.unknown",
+                  message: "Git checkout changed",
+                  recoverable: true,
+                  at: 5_500,
+                  source: "runtime",
+                  sourceCommandId: "cmd-keepwarm-fail",
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
+    { deliveryKind: "online" },
+  );
+  assert.deepEqual(store.getState().optimisticCommands, []);
+  assert.ok(
+    (store.getState().snapshot?.rows.window.length ?? 999) <= 130,
+    `expected keepWarm trim to ~120 rows, got ${store.getState().snapshot?.rows.window.length}`,
+  );
+});

@@ -1,22 +1,18 @@
 import {
   CompactPhase,
   CompactReason,
-  CoreErrorType,
   SessionEventType,
   createModelUsageSummaryFromEvents,
   runWithContextAsync,
   traceContextToLogContext,
 } from "../deps.js";
 import type { SessionEvent, TraceContext, TurnId } from "../deps.js";
-import {
-  throwIfTurnAborted,
-  createTurnFailureError,
-  appendTurnOutcomeEvent,
-} from "../helpers/index.js";
+import { throwIfTurnAborted } from "../helpers/index.js";
 import type { TurnResult } from "../types.js";
 import type { Model } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
+import { failSubcommandTurn } from "./turn-outcomes.js";
 
 export async function executeManualCompact(
   this: AgentRuntimeInternal,
@@ -121,39 +117,21 @@ export async function executeManualCompact(
         projection,
       };
     } catch (error) {
-      const coreError = createTurnFailureError(error, abortSignal, "Compact failed");
-      const preserveQueueAutoDrainOnCancel =
-        coreError.type === CoreErrorType.TurnCancelled &&
-        this.activeForegroundExecution?.preserveQueueAutoDrainOnCancel === true;
-      if (coreError.type === CoreErrorType.TurnCancelled && !preserveQueueAutoDrainOnCancel) {
-        // Stop compact 与普通 Stop 语义一致：队列重新暂停，外层 FIFO 恢复窗口同时关闭。
-        this.queueAutoDrain = false;
-        this.queueExternalDrainActive = false;
-      }
-      await appendTurnOutcomeEvent(this, {
-        coreError,
+      return await failSubcommandTurn(this, error, {
+        abortSignal,
+        activeTurn,
         events,
-        durationMs: Date.now() - startedAt,
-        turnPhase: "compact",
-        inputId,
-        traceContext: turnTraceContext,
         fallbackMessage: "Compact failed",
+        inputId,
         logEvent: "compact.failed",
         logLabel: "Compact",
-        preserveQueueAutoDrainOnCancel,
-      });
-      onOutcomeRecorded?.();
-      await recordTurnUsageFact(this, {
-        completedAt: Date.now(),
-        error: coreError,
-        events,
+        onOutcomeRecorded,
+        pauseEvenWhenQueueEmptyOnCancel: true,
         startedAt,
-        status: coreError.type === CoreErrorType.TurnCancelled ? "cancelled" : "error",
-        traceContext: turnTraceContext,
         turnId,
+        turnPhase: "compact",
+        turnTraceContext,
       });
-
-      throw coreError;
     }
   }).finally(() => {
     this.finishActiveTurn(activeTurn);

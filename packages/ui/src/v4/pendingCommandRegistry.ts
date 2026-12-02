@@ -9,6 +9,7 @@ import type {
   ConversationSnapshot,
 } from "@lcode/shared/lcode-protocol-v4";
 import type { PendingCommandClientContext } from "@/v4/pendingCommandWorkspace.js";
+import { collectSettledCommandIdsFromSnapshot } from "@/v4/conversationProjectionHelpers.js";
 import { pendingCommandReplayFor, type PendingCommandReplay } from "@/v4/pendingCommandReplay.js";
 export type { PendingCommandReplay } from "@/v4/pendingCommandReplay.js";
 
@@ -246,24 +247,7 @@ class PendingCommandRegistry {
   }
 
   reconcileSnapshot(snapshot: ConversationSnapshot): void {
-    const settled = new Set<string>();
-    for (const item of snapshot.queue.items) {
-      if (item.sourceCommandId) {
-        // 把“进入 queue”当成仍未投递的话，直到 transcript 才清理
-        // localStorage；App/CLI 重启后旧 runtime queue 被正常丢弃，却又触发重发提示。
-        // queue projection 已是 CLI 权威接收证据，renderer ingress 账本应在此结算。
-        settled.add(item.sourceCommandId);
-      }
-    }
-    for (const row of snapshot.rows.window) {
-      if (row.kind === "userInput" && row.sourceCommandId) {
-        settled.add(row.sourceCommandId);
-      }
-      if (row.kind === "timelineMarker" && row.marker.type === "compact" && row.sourceCommandId) {
-        // compact 不产生 user row；timeline marker 是该维护命令已开始执行的权威证据。
-        settled.add(row.sourceCommandId);
-      }
-    }
+    const settled = collectSettledCommandIdsFromSnapshot(snapshot);
     if (settled.size === 0) return;
     let changed = false;
     for (const commandId of settled) {

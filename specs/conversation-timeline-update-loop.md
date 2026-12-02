@@ -179,7 +179,8 @@ sequenceDiagram
 - **乐观命令收口与 keepWarm 缓存预算一致**：
   - `ConversationProjectionStore` 继续唯一拥有 `optimisticCommands`、2 秒输入投影 watchdog 与窗口头部裁剪；`SessionDataLayer` 继续唯一拥有暖缓存 LRU 淘汰；CLI `ProductProjection` 唯一拥有会话控制终态。
   - 非 `sendText` 命令（`stop`、`compact`、`respondPermission`、`updateSessionModel`、队列操作等）仅在 RPC 上行等待 ACK 期间存在于 `optimisticCommands`；一旦收到 `accepted`/`duplicate`（或任意拒绝/失败 ACK），由于 V4 协议不将非输入命令写入 `snapshot.pendingCommands`，`SessionPane` 立即调用 `settleCommand` 收口，不再永久滞留并阻塞 `keepWarm` 头部裁剪与 LRU 淘汰。
-  - 已 `accepted`/`duplicate` 的 `sendText` 命令在 `TurnStarted` 之前发生失败（`TurnError`）或取消（`TurnComplete(cancelled)`）时，服务端通过 `SessionControl.lastSettledInputCommandId`（及失败时的 `SessionErrorInfo.sourceCommandId`）下发权威终态归属；Desktop `desktop-continuous` 实时 delta 与手机 `web-remote-replayable` 快照恢复消费同一字段，命中后立即移除 `optimisticCommands`、取消 2 秒 `accepted input projection` watchdog（不再触发无效 `resyncConversationV4`），并即时落定 `conversationTelemetry` 的 `send_result` 指标（无需干等 30 秒 `render_timeout`）。
+  - 已 `accepted`/`duplicate` 的 `sendText` 命令在 `TurnStarted` 之前发生失败（`TurnError`）或取消（`TurnComplete(cancelled)`）时，服务端通过 `SessionControl.lastSettledInputCommandId`（及失败时的 `SessionErrorInfo.sourceCommandId`）下发权威终态归属；Desktop `desktop-continuous` 实时 delta 与手机 `web-remote-replayable` 快照恢复消费同一字段，命中后立即移除 `optimisticCommands`、取消 2 秒 `accepted input projection` watchdog（不再触发无效 `resyncConversationV4`）、清理 `pendingCommandRegistry` 本地账本，并即时落定 `conversationTelemetry` 的 `send_result` 指标（无需干等 30 秒 `render_timeout`）。
+  - 当会话已处于 `keepWarm`（`hasViewDemand = false`）且最后一条 `optimisticCommand` 在 `reconcileOptimistic` 或 `settleCommand` 中归零时，若无 `loadOlder` 在途且当前窗口超过 `180` 行，立即补裁头部回 `120` 行目标尾窗，避免发送后立刻切走并触发准备期失败时重型窗口一直滞留到 30 秒定时器过期。
 
 ### 所有者与事件顺序
 

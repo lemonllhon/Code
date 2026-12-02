@@ -6,7 +6,10 @@ import {
 import type { V4CommandCoreHost } from "../lcode-protocol-v4/commands/types.js";
 
 import type { SessionId } from "@lcode/contracts";
-import { DIRECTORY_INSTRUCTION_MAX_SOURCES, directoryInstructionSnapshotsSchema } from "@lcode/shared";
+import {
+  DIRECTORY_INSTRUCTION_MAX_SOURCES,
+  directoryInstructionSnapshotsSchema,
+} from "@lcode/shared";
 
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
@@ -25,16 +28,28 @@ const PROJECT_PROMPT_SUBMISSIONS: ReadonlySet<CommandEnvelope["type"]> = new Set
 
 export function createV4AdmissionHost(
   context: LCodeProtocolAgentServerContext,
-): Pick<V4CommandCoreHost, "admitInputCommand" | "cancelInputCommand" | "discardSharedContext" | "readRetryDirectoryInstructions"> {
+  onInputSettled?: (sessionId: string) => void,
+): Pick<
+  V4CommandCoreHost,
+  | "admitInputCommand"
+  | "cancelInputCommand"
+  | "discardSharedContext"
+  | "readRetryDirectoryInstructions"
+> {
   return {
     async readRetryDirectoryInstructions(sessionId, parentMessageId) {
-      const messages = await context.deps.sessionStore?.messages?.({ sessionID: sessionId as SessionId });
+      const messages = await context.deps.sessionStore?.messages?.({
+        sessionID: sessionId as SessionId,
+      });
       const sources = [];
       for (const message of messages ?? []) {
-        if (message.info.role !== "assistant" || message.info.parentID !== parentMessageId) continue;
+        if (message.info.role !== "assistant" || message.info.parentID !== parentMessageId)
+          continue;
         for (const part of message.parts) {
           if (part.type !== "step-start") continue;
-          const rules = directoryInstructionSnapshotsSchema.safeParse(part.directoryInstructionSnapshots);
+          const rules = directoryInstructionSnapshotsSchema.safeParse(
+            part.directoryInstructionSnapshots,
+          );
           if (rules.success) sources.push(...rules.data);
         }
       }
@@ -213,6 +228,7 @@ export function createV4AdmissionHost(
             status: "failed",
             reason: "shared_context_not_attachable",
           });
+          onInputSettled?.(sessionId);
           throw new Error("fault.command.sharedContextNotAttachable");
         }
         const entry = (
@@ -256,6 +272,7 @@ export function createV4AdmissionHost(
         status: "cancelled",
         reason,
       });
+      onInputSettled?.(sessionId);
       const store = context.deps.sessionStore;
       const entries = await store?.sessionEntries?.({
         sessionID: sessionId as SessionId,
