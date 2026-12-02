@@ -54,6 +54,7 @@ const channels = [
   "mimo-app",
   "qoder",
   "qoder-cn",
+  "qoder-team",
   "trae-cn",
   "trae-global",
   "workbuddy",

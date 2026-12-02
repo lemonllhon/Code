@@ -173,6 +173,7 @@ test(
     await f.restart();
     const catalog = await f.driver.modelCatalog!(f.context);
     assert.ok(catalog.models.some((m) => m.id === "gemini-fixture"));
+    assert.ok(catalog.models.every((m) => !m.id.startsWith("gemini-3.1-flash-image")));
     assert.ok(catalog.models.every((m) => m.baseURL === "https://agy.lcode.invalid/v1"));
     assert.ok(catalog.models.every((m) => m.routingPortability === "provider-session-bound"));
     await f.saveIdentity("second@example.test");

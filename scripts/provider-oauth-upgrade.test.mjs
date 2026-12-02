@@ -4,7 +4,7 @@ import { loadPatchedVendor } from "../packages/provider-node/src/provider-auth/p
 import { normalizeProviderAccountQuota } from "../packages/services/src/model-provider/providerAccountQuotaNormalization.ts";
 import { ProviderAccountScheduler } from "../packages/services/src/model-provider/providerAccountScheduler.ts";
 
-for (const channel of ["qoder", "qoder-cn"])
+for (const channel of ["qoder", "qoder-cn", "qoder-team"])
   for (const [custom, used, unit, admitted] of [
     [false, 0, "credits", true],
     [true, 0, "credits", true],

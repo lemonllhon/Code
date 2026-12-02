@@ -85,11 +85,12 @@ export function isPluginRefreshRequest(channel, input, init = {}, authority) {
       path === "/oauth2/token" &&
       grant === "refresh_token"
     );
-  if (channel === "qoder" || channel === "qoder-cn") {
+  if (["qoder", "qoder-cn", "qoder-team"].includes(channel)) {
     const expected =
       channel === "qoder"
         ? host === "openapi.qoder.sh"
-        : host === "openapi.qoder.com.cn" || /^[a-z0-9-]+-openapi\.vpc\.qoder\.com\.cn$/.test(host);
+        : host === "openapi.qoder.com.cn" ||
+          (channel === "qoder-cn" && /^[a-z0-9-]+-openapi\.vpc\.qoder\.com\.cn$/.test(host));
     // 专属域只从当前 Host grant 的安全投影扩展，不信任请求 header/正文自报的域。
     return (
       (expected || url.origin === accountOrigin) &&

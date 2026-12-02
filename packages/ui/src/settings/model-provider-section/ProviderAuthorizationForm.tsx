@@ -204,7 +204,12 @@ export function ProviderAuthorizationForm({
             {/* 窄屏允许换行；英文完成按钮较长时，取消动作不能被弹框裁掉。 */}
             <div className="flex flex-wrap items-center gap-3">
               {attempt.method === "code" ? (
-                <Button type="submit" size="sm" disabled={busy || !code.trim()}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="max-sm:px-1"
+                  disabled={busy || !code.trim()}
+                >
                   {message("complete")}
                 </Button>
               ) : null}
@@ -212,6 +217,7 @@ export function ProviderAuthorizationForm({
                 type="button"
                 variant="ghost"
                 size="sm"
+                className="max-sm:px-1"
                 disabled={accounts.busy === "cancel"}
                 onClick={() => void accounts.cancel()}
               >

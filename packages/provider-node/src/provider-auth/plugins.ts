@@ -29,6 +29,7 @@ const channels = new Set([
   "mimo-app",
   "qoder",
   "qoder-cn",
+  "qoder-team",
   "trae-cn",
   "trae-global",
   "workbuddy",
@@ -167,6 +168,7 @@ function createDriver(
       "minimax-code-global",
       "qoder",
       "qoder-cn",
+      "qoder-team",
       "zai",
       "bigmodel",
     ].includes(channel)

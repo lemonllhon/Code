@@ -67,12 +67,16 @@ export async function readZCodeLocal(channel, options = {}) {
     json(join(directory, "setting.json")),
   ]);
   if (!store || typeof store !== "object" || Array.isArray(store)) return null;
-  const read = (name) => decrypt(key, store[name]);
+  const decode = (value) => {
+    if (typeof value === "string" && value.startsWith("enc:v2:os:")) options.onProtected?.();
+    return decrypt(key, value);
+  };
+  const read = (name) => decode(store[name]);
   let apiKey = "";
   for (const [name, value] of Object.entries(store)) {
     if (!name.includes(":coding-plan:") || !name.endsWith(":api-key")) continue;
     if ((name.includes(":bigmodel-") ? "bigmodel" : "zai") !== channel) continue;
-    const candidate = decrypt(key, value);
+    const candidate = decode(value);
     if (candidate.includes(".")) {
       apiKey = candidate;
       break;
@@ -104,7 +108,9 @@ export async function readZCodeLocal(channel, options = {}) {
         } catch {}
     }
   }
-  const jwt = text(read("zcodejwttoken")).replace(/^Bearer /, "");
+  const jwt = text(
+    channel === "zai" ? read("zcodejwttoken") : decrypt(key, store.zcodejwttoken),
+  ).replace(/^Bearer /, "");
   const token = text(read(`oauth:${channel}:access_token`));
   const base = bases[channel];
   // 不能让另一站的优先key/团队选择覆盖当前channel；不更改进程环境或外部文件。
@@ -189,7 +195,19 @@ export function zcodeLocalChallenge(channel, options) {
     instructions:
       "Follows renewed credentials for this ZCode account and team. Detect again after switching account or team; keeps the imported snapshot if ZCode signs out.",
     async callback() {
-      const own = await readZCodeLocal(channel, options);
+      let protectedStore = false;
+      const own = await readZCodeLocal(channel, {
+        ...options,
+        onProtected: () => {
+          protectedStore = true;
+        },
+      });
+      if (!own && protectedStore)
+        return {
+          type: "failed",
+          error:
+            "ZCode protects this sign-in with the system key store. Choose browser authorization for this account.",
+        };
       if (!own) return { type: "failed", error: "ZCode has no signed-in account for this site" };
       const identityKey = identity(channel, own);
       return {

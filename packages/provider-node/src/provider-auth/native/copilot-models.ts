@@ -11,7 +11,42 @@ export function copilotProtocols(endpoints: unknown): AuthWireProtocol[] {
     ...(values.includes("/v1/messages") ? ["anthropic-messages" as const] : []),
   ];
 }
-export function copilotCatalog(response: Json, base: string, tokenBased?: boolean) {
+const planTiers = new Map(
+  Object.entries({
+    individual: "pro",
+    individual_pro: "pro_plus",
+    individual_max: "max",
+    individual_edu: "edu",
+    pro: "pro",
+    pro_plus: "pro_plus",
+    max: "max",
+    edu: "edu",
+    free: "free",
+    business: "business",
+    enterprise: "enterprise",
+  }),
+);
+export function copilotCatalog(response: Json, base: string, billing?: boolean | Json) {
+  const entitlement = typeof billing === "object" ? billing : undefined;
+  let tokenBased = typeof billing === "boolean" ? billing : undefined;
+  if (entitlement) {
+    const modes = Object.values(record(entitlement.quota_snapshots))
+      .map((item) => record(item).token_based_billing)
+      .filter((mode): mode is boolean => typeof mode === "boolean");
+    tokenBased =
+      typeof entitlement.token_based_billing === "boolean"
+        ? entitlement.token_based_billing
+        : modes.length && modes.every((mode) => mode === modes[0])
+          ? modes[0]
+          : undefined;
+  }
+  const sku = entitlement?.access_type_sku;
+  const tier =
+    sku === "free_educational_quota"
+      ? "edu"
+      : sku === "free_limited_copilot"
+        ? "free"
+        : planTiers.get(text(entitlement?.copilot_plan).toLowerCase());
   const models: AuthModel[] = [
     { id: "auto", name: "Auto", protocol: "openai-chat-completions", baseURL: base },
   ];
@@ -24,6 +59,11 @@ export function copilotCatalog(response: Json, base: string, tokenBased?: boolea
     const capabilities = record(item.capabilities);
     if (!id || id === "auto" || capabilities.type !== "chat") continue;
     const protocols = copilotProtocols(item.supported_endpoints);
+    // 账号套餐与模型策略独立，GitHub 可能将不在本套餐内的模型同样标为 enabled。
+    const plans = list(record(item.billing).restricted_to).filter(
+      (plan): plan is string => typeof plan === "string" && !!plan,
+    );
+    if (tier && plans.length && !plans.includes(tier)) continue;
     seen.set(id, protocols);
     if (
       !protocols.length ||

@@ -21,7 +21,7 @@ const explicitIdentity = (grant: AuthGrant, channel: string) => {
   if (subject) return subject;
   // 企业域的显示名和邮箱会变；同 uid 也不能跨组织或专属域合并凭据。
   if (
-    (channel === "qoder" || channel === "qoder-cn") &&
+    ["qoder", "qoder-cn", "qoder-team"].includes(channel) &&
     typeof grant.uid === "string" &&
     grant.uid.trim()
   ) {

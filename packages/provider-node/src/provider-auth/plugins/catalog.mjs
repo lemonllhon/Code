@@ -1,4 +1,8 @@
-import { ZCodeAuthPlugin, _internal as zcodeInternal } from "../vendor/zcode/index.mjs.source";
+import {
+  ZCodeAuthPlugin,
+  authorizeChina,
+  _internal as zcodeInternal,
+} from "../vendor/zcode/index.mjs.source";
 
 // 一个账号只初始化自己的供应商；完整静态 bundle 不等于要执行所有 vendor 的模块副作用。
 const lazy =
@@ -6,11 +10,20 @@ const lazy =
   async (...args) =>
     (await load())[name](...args);
 
-async function zcodePlugin(options) {
+async function zcodePlugin(options, china = false) {
   const hooks = await ZCodeAuthPlugin(options);
   // 修复：0.1.24 插入团队入口后本机/API 编号后移；保留旧编号，避免本机检测误走团队登录。
   const [team] = hooks.auth.methods.splice(2, 1);
   hooks.auth.methods.push(team);
+  if (china)
+    hooks.auth.methods.push(
+      { type: "oauth", label: "Z.ai China (BigModel)", authorize: () => authorizeChina(false) },
+      {
+        type: "oauth",
+        label: "Z.ai China (BigModel Teams)",
+        authorize: () => authorizeChina(true),
+      },
+    );
   return hooks;
 }
 
@@ -36,6 +49,7 @@ export const plugins = {
   "mimo-app": lazy(() => import("../vendor/mimo/index.mjs.source"), "MimoAuthPlugin"),
   qoder: lazy(() => import("../vendor/qoder/index.mjs.source"), "QoderAuthPlugin"),
   "qoder-cn": lazy(() => import("../vendor/qoder/index.mjs.source"), "QoderCNAuthPlugin"),
+  "qoder-team": lazy(() => import("../vendor/qoder/index.mjs.source"), "QoderTeamAuthPlugin"),
   "trae-cn": lazy(() => import("../vendor/trae/index.mjs.source"), "TraeCNAuthPlugin"),
   "trae-global": lazy(() => import("../vendor/trae/index.mjs.source"), "TraeGlobalAuthPlugin"),
   workbuddy: lazy(() => import("../vendor/workbuddy/index.mjs.source"), "WorkBuddyAuthPlugin"),
@@ -43,7 +57,7 @@ export const plugins = {
     () => import("../vendor/workbuddy/index.mjs.source"),
     "WorkBuddyAIAuthPlugin",
   ),
-  bigmodel: zcodePlugin,
+  bigmodel: (options) => zcodePlugin(options, true),
   zai: zcodePlugin,
   zed: lazy(() => import("../vendor/zed/index.mjs.source"), "ZedAuthPlugin"),
   "opencode-zen-free": lazy(() => import("../vendor/zen-free/index.mjs.source"), "ZenFreePlugin"),

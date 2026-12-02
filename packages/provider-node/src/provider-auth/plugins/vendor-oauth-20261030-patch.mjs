@@ -92,21 +92,38 @@ const GZIP_AT = 8 << 10`,
       "return { it: keep ? keptAfter(r.it, keep, { key, server, msg, sentAt: r.sentAt }) : r.it, uid }",
       "return { it: keep ? keptAfter(r.it, keep, { key, server, msg, sentAt: r.sentAt }) : r.it, uid, cancel: r.cancel }",
     );
-    // 新版 Chat 与 Messages 各有一个流出口，二者均须先取消原 reader 再归还迭代器。
-    for (const [original, replacement] of [
-      [
-        "    cancel() {\n      it.return?.()\n    },",
-        "    async cancel() {\n      await rt.cancel?.()\n      await it.return?.()\n    },",
-      ],
-      [
-        "        ctl.close()\n      }\n    },",
-        "        await rt.cancel?.()\n        await it.return?.()\n        ctl.close()\n      }\n    },",
-      ],
-    ]) {
-      if (source.split(original).length !== 3)
-        throw new Error("Pinned Devin stream exits no longer match");
-      source = source.replaceAll(original, replacement);
-    }
+    // 两种流的取消都要触及真实 reader；新版 Chat 将错误终态移到了 send 中。
+    const cancel = "    cancel() {\n      it.return?.()\n    },";
+    if (source.split(cancel).length !== 3) throw new Error("Pinned Devin cancel exits changed");
+    source = source.replaceAll(
+      cancel,
+      "    async cancel() {\n      await rt.cancel?.()\n      await it.return?.()\n    },",
+    );
+    source = replacePinned(
+      source,
+      "        ctl.close()\n      }\n    },",
+      "        await rt.cancel?.()\n        await it.return?.()\n        ctl.close()\n      }\n    },",
+    );
+    source = replacePinned(
+      source,
+      "const send = (ctl, e, extra = null) => {",
+      "const send = async (ctl, e, extra = null) => {",
+    );
+    source = replacePinned(
+      source,
+      "      ctl.close()\n    }\n  }\n  // A Gemini step",
+      "      await rt.cancel?.()\n      await it.return?.()\n      ctl.close()\n    }\n  }\n  // A Gemini step",
+    );
+    source = replacePinned(
+      source,
+      "          send(ctl, first, geminiExtra",
+      "          await send(ctl, first, geminiExtra",
+    );
+    source = replacePinned(
+      source,
+      "for (const q of rest) send(ctl, q)",
+      "for (const q of rest) await send(ctl, q)",
+    );
     // 后台 cache ping 也是模型请求；路由单次派发不能由插件选项绕过。
     return replacePinned(
       source,

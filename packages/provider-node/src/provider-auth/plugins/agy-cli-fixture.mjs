@@ -8,7 +8,7 @@ const log = new URL("./calls.jsonl", import.meta.url);
 if (args.includes("--help")) {
   process.stdout.write("--settings --include-default-customizations --disable-telemetry\n");
 } else if (args.includes("models")) {
-  process.stdout.write("gemini-fixture  Gemini fixture\n");
+  process.stdout.write("gemini-fixture  Gemini fixture\ngemini-3.1-flash-image  Gemini Image\n");
 } else if (args.includes("acp")) {
   let session = "fixture-session";
   let permissionPrompt;
@@ -102,7 +102,10 @@ if (args.includes("--help")) {
           sessionId: session,
           models: {
             currentModelId: "gemini-fixture",
-            availableModels: [{ modelId: "gemini-fixture", name: "Gemini fixture" }],
+            availableModels: [
+              { modelId: "gemini-3.1-flash-image", name: "Image" },
+              { modelId: "gemini-fixture", name: "Gemini fixture" },
+            ],
           },
         },
       });

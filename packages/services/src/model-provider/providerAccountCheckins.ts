@@ -154,7 +154,7 @@ export class ProviderAccountCheckins {
     if (last.validUntil) return Date.parse(last.validUntil) > this.now();
     if (last.day !== providerCheckinDay(this.now())) return false;
     if (last.outcome === "failed") return automatic && age < EVERY;
-    if (["qoder", "qoder-cn", "zai", "bigmodel"].includes(account.channelId))
+    if (["qoder", "qoder-cn", "qoder-team", "zai", "bigmodel"].includes(account.channelId))
       return automatic && age < EVERY;
     return true;
   }

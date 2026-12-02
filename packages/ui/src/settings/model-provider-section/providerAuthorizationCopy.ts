@@ -29,6 +29,7 @@ const providers: Readonly<Record<string, string>> = {
   "mimo-app": "小米",
   qoder: "Qoder",
   "qoder-cn": "Qoder CN",
+  "qoder-team": "Qoder CN Teams",
   "trae-cn": "Trae CN",
   "trae-global": "Trae Global",
   workbuddy: "WorkBuddy",
@@ -147,7 +148,7 @@ export function localizeAuthorizationChannel(
       if (channel.id === "grok" && has("path")) {
         label = copy(intl, "cpaFile");
         description = copy(intl, "description.grokCPA");
-      } else if (["qoder", "qoder-cn"].includes(channel.id) && has("pat")) {
+      } else if (["qoder", "qoder-cn", "qoder-team"].includes(channel.id) && has("pat")) {
         label = copy(intl, "patAuthorization", { provider });
         description = copy(intl, "description.pat");
       } else if (method.kind === "local") {
@@ -182,7 +183,7 @@ export function localizeAuthorizationChannel(
             : channel.id === "kiro"
               ? "kiroBrowser"
               : ["bigmodel", "zai"].includes(channel.id)
-                ? method.id === "4"
+                ? ["4", "6"].includes(method.id)
                   ? "teamBrowser"
                   : "personalBrowser"
                 : channel.id === "qoder-cn" && has("vpc")
@@ -193,7 +194,10 @@ export function localizeAuthorizationChannel(
                         (channel.id === "codex" && method.id === "device")
                       ? "deviceBrowser"
                       : "browser";
-        label = copy(intl, key, { provider });
+        label = copy(intl, key, {
+          provider:
+            channel.id === "bigmodel" && ["5", "6"].includes(method.id) ? "Z.ai China" : provider,
+        });
         if (["workbuddy", "workbuddy-ai"].includes(channel.id))
           description = copy(intl, "description.workbuddyBrowser", { provider });
         if (channel.id === "grok") description = copy(intl, "description.grokBrowser");

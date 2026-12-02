@@ -100,6 +100,7 @@ const oauthLogoKeys: Readonly<Record<string, string>> = {
   kiro: "kiro",
   qoder: "qoder",
   "qoder-cn": "qoder",
+  "qoder-team": "qoder",
   "trae-cn": "trae",
   "trae-global": "trae",
   workbuddy: "workbuddy",

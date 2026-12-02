@@ -42,6 +42,33 @@ export function patchAgy(path, source) {
       "createRequire(process.execPath)",
     );
   if (path !== "agy-cli/index.mjs") return source;
+  // 纯图像型号也可能出现在 ACP offer，聊天目录和别名路由必须同时过滤。
+  source = replacePinned(
+    source,
+    "list = list.filter(model => !isOrchestrator(model))",
+    'list = list.filter(model => !isOrchestrator(model) && model.id !== "gemini-3.1-flash-image" && modelFamilyId(model) !== "gemini-3.1-flash-image")',
+  );
+  // 厂商可在不更换客户端路径的情况下更改套餐提供的模型；按当前账号和最近一次真实声明计时。
+  source = replacePinned(
+    source,
+    "      offeredStale: false,",
+    "      offeredStale: false,\n      offeredAt: null,",
+  );
+  source = replacePinned(
+    source,
+    "  ms().offeredStale = false\n  const names",
+    "  ms().offeredStale = false\n  ms().offeredAt = Date.now()\n  const names",
+  );
+  source = replacePinned(
+    source,
+    "  ms().offeredStale = false\n  ms().offeredProbePromise",
+    "  ms().offeredStale = false\n  ms().offeredAt = null\n  ms().offeredProbePromise",
+  );
+  source = replacePinned(
+    source,
+    "function probeOfferedOnce(agyPath) {",
+    "function probeOfferedOnce(agyPath) {\n  if (ms().offeredAt !== null && Date.now() - ms().offeredAt >= 60 * 60 * 1000) ms().offeredStale = true",
+  );
   // agy 将未声明字段的开放对象当成封闭对象，只在递归修整后的发送副本上明确其原始语义。
   source = replacePinned(
     source,

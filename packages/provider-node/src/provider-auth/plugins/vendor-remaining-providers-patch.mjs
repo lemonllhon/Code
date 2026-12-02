@@ -3,6 +3,12 @@ import { replacePinned } from "./vendor-source-patch.mjs";
 
 export function patchRemainingProviders(path, source) {
   if (path === "kiro/index.mjs") {
+    // 调用者的系统提示由 LCode 管理，保留原文。
+    source = replacePinned(
+      source,
+      "let system = withoutBillingLine(req.system)",
+      'let system = typeof req.system === "string" ? req.system : textOf(req.system)',
+    );
     // IDE 回调文件不能为 Entra 刷新凭据指定任意目的地。
     source = replacePinned(
       source,
@@ -61,7 +67,89 @@ async function readIDE() {`,
 `,
     );
   }
+  if (path === "cursor/index.mjs") {
+    // Cursor 的临时网络错误也使用 resource_exhausted，不能据此冻结账号额度。
+    const at = '  if (code === "resource_exhausted" || low.includes("quota")';
+    return replacePinned(
+      source,
+      at,
+      '  if (code === "resource_exhausted" && !/quota|\\blimit\\b/.test(low) && /network error|trouble connecting|temporar|try again/.test(low)) return out(503, msg)\n' +
+        at,
+    );
+  }
   if (path === "qoder/index.mjs") {
+    // 保留厂商的内容拒绝分类；队列已发出 HTTP 200 时由 SSE 末帧承载。
+    source = replacePinned(
+      source,
+      "  if (REQUEST_CODES.has(code))",
+      `  if (code === "406" || (status === 406 && !/^\\d+$/.test(code)))
+    return { status:400, message:msg, type:"content_filter", code:406, signIn:"" }
+  if (REQUEST_CODES.has(code))`,
+    );
+    source = replacePinned(
+      source,
+      'retryAfter }) =>\n  new Response(JSON.stringify({ error: { message, type: "qoder_error", code: status } })',
+      'retryAfter, type = "qoder_error", code = status }) =>\n  new Response(JSON.stringify({ error: { message, type, code } })',
+    );
+    source = replacePinned(
+      source,
+      "code: e.error.status }",
+      "code: e.error.code ?? e.error.status, ...(e.error.type ? {type:e.error.type} : {}) }",
+    );
+    source = replacePinned(
+      source,
+      "      let message = res.statusText || `HTTP ${res.status}`",
+      "      let refusal = {code:res.status}\n      let message = res.statusText || `HTTP ${res.status}`",
+    );
+    source = replacePinned(
+      source,
+      "message = (await res.json())?.error?.message ?? message",
+      'const e = (await res.json())?.error\n        message = e?.message ?? message\n        if(e?.type === "content_filter") refusal = {type:e.type,code:e.code ?? res.status}',
+    );
+    source = replacePinned(
+      source,
+      "error: { message, code: res.status }",
+      "error: { message, ...refusal }",
+    );
+
+    source = replacePinned(
+      source,
+      "const makePlugin = (site)",
+      `SITES["qoder-team"] = { ...SITES["qoder-cn"], id:"qoder-team", name:"Qoder CN Teams", web:"https://qoder.com.cn", vpcDomain:undefined }
+function teamGrant(site, user, uid, label) {
+  if (site.id !== "qoder-team") return {}
+  const org = user?.organization
+  const identifier = value => typeof value === "string" || typeof value === "number" && Number.isFinite(value) ? String(value).trim() : ""
+  uid = identifier(uid)
+  const orgId = identifier(user?.organization_id ?? user?.organizationId ?? user?.orgId ?? org?.id ?? org?.org_id ?? org?.orgId)
+  const orgName = identifier(user?.organization_name ?? user?.organizationName ?? org?.name ?? org?.org_name ?? org?.orgName)
+  if (!orgId || !uid) throw new Error("Qoder Teams sign-in did not identify the organization or user.")
+  const displayName = (label || uid) + " · " + (orgName || orgId)
+  return { uid, orgId, orgName, accountId: JSON.stringify([uid,orgId]), cardName:displayName, displayName }
+}
+const makePlugin = (site)`,
+    );
+    source = replacePinned(
+      source,
+      "const runtime = RUNTIMES[ID]",
+      'const runtime = RUNTIMES[ID === "qoder-team" ? "qoder-cn" : ID]',
+    );
+    source = replacePinned(
+      source,
+      "        ...identity,\n        ...(site.vpc",
+      "        ...identity,\n        ...teamGrant(site,user,uid,email || name),\n        ...(site.vpc",
+    );
+    source = replacePinned(
+      source,
+      "    cardName: realEmailOf(email) || phoneLabelOf(user, email, name),\n    uid,",
+      "    cardName: realEmailOf(email) || phoneLabelOf(user, email, name),\n    uid,\n    ...teamGrant(site,user,uid,email || name),",
+    );
+    source = replacePinned(
+      source,
+      "export const QoderCNAuthPlugin =",
+      'export const QoderTeamAuthPlugin = makePlugin(SITES["qoder-team"])\nexport const QoderCNAuthPlugin =',
+    );
+
     // 相同 token 的续期也可能延长有效期；不产生空写入或错误的登录状态变更。
     source = replacePinned(
       source,
@@ -167,6 +255,54 @@ function fromAuth(auth, site) {`,
     );
   }
   if (path === "zcode/index.mjs") {
+    // 国内授权由 Z.ai China 签发，套餐仍归 BigModel，不能混入国际站账号池。
+    source = replacePinned(
+      source,
+      "async function authorize(site, log, onTeam = false) {",
+      'export const authorizeChina = onTeam => authorize("bigmodel", () => {}, onTeam, true)\nasync function authorize(site, log, onTeam = false, regional = false) {',
+    );
+    source = replacePinned(
+      source,
+      "body: { provider: site }, device",
+      'body: { provider: regional ? "zai_cn" : site }, device',
+    );
+    source = replacePinned(
+      source,
+      'if (!flow?.flow_id || u?.protocol !== "https:")',
+      'if (!flow?.flow_id || u?.protocol !== "https:" || (regional && u.origin !== "https://zchat.z.ai"))',
+    );
+    source = replacePinned(
+      source,
+      'redirect: "zcode://oauth/callback", app_version: APP_VERSION',
+      'redirect: "zcode://oauth/callback", app_version: APP_VERSION, ...(regional ? {provider:"zai_cn"} : {})',
+    );
+    source = replacePinned(
+      source,
+      'u.searchParams.set(site === "bigmodel"',
+      'u.searchParams.set(!regional && site === "bigmodel"',
+    );
+    source = replacePinned(
+      source,
+      'if (got.status === "ready" && !token)',
+      `if (got.status === "ready" && regional && !first(got.token)) return fail("Z.ai China sign-in returned no ZCode session.")
+        if (got.status === "ready" && regional && !token && onTeam) return fail("No linked BigModel team account was found.")
+        if (got.status === "ready" && !token && !regional)`,
+    );
+    source = replacePinned(
+      source,
+      'got.status !== "ready" || !token',
+      'got.status !== "ready" || (!token && !regional)',
+    );
+    source = replacePinned(
+      source,
+      "s = await signedIn(site, token, first(got.token), device, onTeam)",
+      `if (regional && !token) {
+            const jwt = first(got.token)
+            const plan = await startPlan(jwt, device, true)
+            if (!plan) return fail("No linked BigModel account or active ZCode Start Plan was found.")
+            s = {base:SITES[site].base, jwt, plan:plan.name}
+          } else s = await signedIn(site, token, first(got.token), device, onTeam)`,
+    );
     // 正常结果也可能带 code:0；只诊断精确的空响应封装。
     return replacePinned(
       source,

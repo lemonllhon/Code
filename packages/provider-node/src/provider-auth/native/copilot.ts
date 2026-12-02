@@ -261,25 +261,16 @@ export class CopilotAuthDriver implements AuthDriver {
       headers: { ...headersFor(grant), authorization: `Bearer ${grant.sessionToken}` },
       signal: joinedSignal(context.signal, this.lifetime.signal),
     });
-    let tokenBased: boolean | undefined;
+    let entitlement: ReturnType<typeof record> | undefined;
     if (list(response.data).some((item) => record(item).billing)) {
       try {
-        const quota = record(await this.quota(context));
-        const modes = Object.values(record(quota.quota_snapshots))
-          .map((item) => record(item).token_based_billing)
-          .filter((mode): mode is boolean => typeof mode === "boolean");
-        tokenBased =
-          typeof quota.token_based_billing === "boolean"
-            ? quota.token_based_billing
-            : modes.length && modes.every((mode) => mode === modes[0])
-              ? modes[0]
-              : undefined;
+        entitlement = record(await this.quota(context));
       } catch {
         context.signal?.throwIfAborted();
       }
     }
     this.policies.clear();
-    this.catalog = copilotCatalog(response, base, tokenBased);
+    this.catalog = copilotCatalog(response, base, entitlement);
     for (const model of this.catalog.policies) this.policies.add(model);
     return this.catalog.models.filter((model) => !this.auto.isRefused(model.id));
   }
