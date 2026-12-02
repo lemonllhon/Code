@@ -62,21 +62,63 @@ test(
           await sliderPanel.waitFor();
           const manageModels = menu.locator('[data-model-footer-action="manage-models"]');
           await manageModels.waitFor();
-          const [lastProviderBox, sliderPanelBox, manageBox] = await Promise.all([
+          const [
+            menuBox,
+            lastProviderBox,
+            sliderPanelBox,
+            manageBox,
+            trackBox,
+            thumbBox,
+            energyBox,
+          ] = await Promise.all([
+            menu.boundingBox(),
             menu.locator("[data-model-provider-key]").last().boundingBox(),
             sliderPanel.boundingBox(),
             manageModels.boundingBox(),
+            sliderPanel.locator(".thought-level-track").boundingBox(),
+            sliderPanel.locator(".thought-level-thumb").boundingBox(),
+            sliderPanel.locator(".thought-level-energy").boundingBox(),
           ]);
-          assert.ok(lastProviderBox && sliderPanelBox && manageBox);
+          assert.ok(
+            menuBox &&
+              lastProviderBox &&
+              sliderPanelBox &&
+              manageBox &&
+              trackBox &&
+              thumbBox &&
+              energyBox,
+          );
           assert.ok(lastProviderBox.y + lastProviderBox.height <= sliderPanelBox.y + 1);
           assert.ok(sliderPanelBox.y + sliderPanelBox.height <= manageBox.y + 1);
+          // 嵌入式思考区缩紧占地：隐藏更快/更深副行、总高显著收敛、浮层不再被 w-80 拉宽、滑轨/手柄/能量带同为 24px。
+          assert.equal(await sliderPanel.getByText("更快响应").count(), 0);
+          assert.equal(await sliderPanel.getByText("更深入思考").count(), 0);
+          assert.ok(
+            sliderPanelBox.height <= 74,
+            `expected compact embedded thought panel height <= 74px, got ${sliderPanelBox.height}`,
+          );
+          assert.ok(
+            menuBox.width <= 264,
+            `expected compact unified menu width <= 264px, got ${menuBox.width}`,
+          );
+          assert.ok(Math.abs(trackBox.height - 24) <= 1, `track height ${trackBox.height}`);
+          assert.ok(Math.abs(thumbBox.height - 24) <= 1, `thumb height ${thumbBox.height}`);
+          assert.ok(Math.abs(energyBox.height - 24) <= 1, `energy height ${energyBox.height}`);
+
+          const triggerThought = page.getByTestId("chat-thought-level-select-trigger");
+          const readTriggerThoughtLabel = () =>
+            triggerThought
+              .locator('[data-toolbar-label-content="true"]')
+              .last()
+              .innerText()
+              .then((text) => text.trim());
+          assert.equal(await readTriggerThoughtLabel(), "高");
 
           await page.screenshot({ path: `${artifacts}/desktop-sepia-unified.png` });
 
-          // 指针拖动滑块跨档更新草稿，同时保持合一弹层打开。
+          // 指针拖动滑块跨档更新草稿与触发器对应档位，同时保持合一弹层打开且宽度不抖动。
           const slider = sliderPanel.getByRole("slider", { name: "思考级别" });
-          const track = await sliderPanel.locator(".thought-level-track").boundingBox();
-          assert.ok(track);
+          const track = trackBox;
           await page.mouse.move(track.x + track.width * 0.75, track.y + track.height / 2);
           await page.mouse.down();
           await page.mouse.move(track.x + track.width, track.y + track.height / 2);
@@ -87,14 +129,12 @@ test(
               "ultra",
           );
           assert.equal(await menu.isVisible(), true);
-          assert.equal(
-            await page
-              .getByTestId("chat-thought-level-select-trigger")
-              .getAttribute("data-thought-peak"),
-            "true",
-          );
+          assert.equal(await triggerThought.getAttribute("data-thought-peak"), "true");
+          assert.equal(await readTriggerThoughtLabel(), "极致");
+          const menuBoxAtUltra = await menu.boundingBox();
+          assert.ok(menuBoxAtUltra && Math.abs(menuBoxAtUltra.width - menuBox.width) <= 1);
 
-          // 键盘方向键与 Home/End 在 DropdownMenu 内由滑块消费，不丢焦点也不关闭弹层。
+          // 键盘方向键与 Home/End 在 DropdownMenu 内由滑块消费：关闭显示「关闭」，调高显示「低」。
           await slider.focus();
           await slider.press("Home");
           await page.waitForFunction(
@@ -102,12 +142,14 @@ test(
               document.querySelector("[data-thought-levels]")?.getAttribute("data-thought") ===
               "disabled",
           );
+          assert.equal(await readTriggerThoughtLabel(), "关闭");
           await slider.press("ArrowRight");
           await page.waitForFunction(
             () =>
               document.querySelector("[data-thought-levels]")?.getAttribute("data-thought") ===
               "low",
           );
+          assert.equal(await readTriggerThoughtLabel(), "低");
           assert.equal(
             await slider.evaluate((el) => el === document.activeElement),
             true,

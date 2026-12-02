@@ -91,8 +91,10 @@ sequenceDiagram
 ### 产品规则
 
 - 聊天 Composer 工具条不再并排渲染独立的模型触发器和思考级别触发器，改为在单个 `ModelConfigSelect` 触发器与同一份下拉浮层内统一呈现：
-  - **统一触发器**：左侧展示当前供应商/模型名称（沿用既有前缀响应式收起与截断），右侧在同一按钮内以轻量分隔展示当前思考档位（脑形图标，最高有效档为 Sparkles 图标与 `--composer-spark-color`，搭配定宽预留的 `RollingToolbarLabel`）。模型无思考档位时不渲染思考徽标；窄屏或图标紧凑模式下收起文字，仅保留紧凑图标。
-  - **统一浮层**：上方为既有供应商/模型选择列表（含子菜单、窄屏展开、连接方式、计费与能力徽标，长列表独立纵向滚动），中间为分隔线与嵌入式思考级别滑块区，底部为分隔线与「管理模型」入口（固定可见，不被长供应商列表挤出视口）。
+  - **统一触发器**：左侧展示当前供应商/模型名称（沿用既有前缀响应式收起与截断），右侧在同一按钮内以轻量分隔展示当前思考档位（脑形图标，最高有效档为 Sparkles 图标与 `--composer-spark-color`，搭配定宽预留的 `RollingToolbarLabel`）。档位调高时显示对应本地化档位（`极低/低/中/高/极高/最高/极致`，双档开关模型显示 `开启`），关闭时显示 `关闭`；模型无思考档位时不渲染思考徽标；窄屏或图标紧凑模式下收起文字，仅保留紧凑图标。
+  - **统一浮层与紧凑嵌入式思考区**：上方为既有供应商/模型选择列表（含子菜单、窄屏展开、连接方式、计费与能力徽标，长列表独立纵向滚动），中间为分隔线与紧凑嵌入式思考级别滑块区，底部为分隔线与「管理模型」入口（固定可见，不被长供应商列表挤出视口）。
+    - 嵌入式浮层宽度收敛为 `w-max min-w-56 max-w-[min(20rem,calc(100vw-2rem))]`，避免固定 `w-80` 拉宽整张供应商菜单；
+    - 嵌入式思考区（`embedded=true`，标记 `data-embedded="true"`）省略独立 Popover 中的「更快响应 / 更深入思考」副标题行，标题与当前档位采用 `text-ui-sm`，内边距与间距收紧为 `px-2 py-1.5 gap-1`，滑轨、粒子区域与脑形手柄同步缩紧至 `24px`（外容器 `30px`，圆角 `7px`，手柄图标 `14px`），在保持精确拖动、触摸命中、刻度与粒子动效的同时显著缩小纵向与横向占地面积；独立 `ThoughtLevelSliderPopover` 保持原 `w-80` 与 `36px` 契约不变。
 - 交互语义保持明确边界：
   - 点击模型项：按原有路径更新草稿模型并立即关闭浮层。
   - 拖动/点击思考滑块轨道或按方向键、`Home`/`End`：按原有 `onSelectThought` 更新草稿思考档位，**保持浮层打开**且不触发菜单焦点抢占；按 `Escape` 或点击外部关闭浮层并沿用原焦点恢复策略（桌面回焦输入框，触摸手机不弹出软键盘）。
@@ -113,6 +115,7 @@ sequenceDiagram
 3. 在同一浮层内切换模型立即生效并关闭浮层；切换至无思考档或单档模型时思考区按规则隐藏或静态展示。
 4. `Ctrl+M` 打开合一浮层，`Ctrl+T` 循环思考档位；最高档内联触发器显示 Sparkles 与主题强调色，跨档不改变触发器/浮层/滑轨几何。
 5. 1280px、390px、320px（含英文 20px 字号）、七种主题与 `prefers-reduced-motion` 下无横向溢出，提交时冻结正确的 `providerId`、`modelId`、`reasoningLevel` 与 `speed`；独立滑块、壁纸隔离与非 Composer 表单回归保持通过。
+6. 嵌入式思考区相比独立 Popover 显著缩紧（桌面端高度显著收紧、不显示「更快响应 / 更深入思考」副行、滑轨与手柄保持 24px 同高且浮层宽度紧贴供应商列表）；触发器内联档位在调高时准确展示对应档位文案（`低`/`中`/`高`/`极高`/`极致`/`开启`），关闭时展示 `关闭`，跨档不引起浮层宽度抖动。
 
 ### 实施与验证记录（2026-12-02）
 
@@ -124,3 +127,11 @@ sequenceDiagram
 - 环境与既有项如实说明：
   - `wallpaper-thought-interaction.test.mjs` 需拉起 Electron 原生进程，在当前无桌面会话测试环境中启动失败未完成；
   - 全仓 `pnpm lint` 仍受工作区既有无关未提交产物 `packages/desktop/.iced-host/` 与既有脏文件 `packages/web/test/conversation-reading-preview.test.mjs` 影响报错，与本次改动无关。
+
+### 嵌入式紧凑收紧迭代（2026-12-02）
+
+- 变更文件：`packages/ui/src/chat-input-toolbar/thoughtLevelPresentation.ts`（拆分纯推导以保持单文件 ≤ 400 行）、`ThoughtLevelSliderContent.tsx`、`thoughtLevelSlider.css`、`ModelConfigSelect.tsx`、`packages/web/test/unified-model-thought-picker.test.mjs`、`specs/composer-thought-slider.md`。
+- 实测通过：
+  - UI 单元测试（`useComposerToolbarFit.test.ts`、`RollingToolbarLabel.test.tsx`、`composerModelEmphasis.test.ts`）：16/16 通过；
+  - 浏览器 E2E：`unified-model-thought-picker.test.mjs` + `thought-slider.test.mjs` + `model-speed.test.mjs`（47/47 通过，实测断言嵌入式高度 ≤ 74px、浮层宽度 ≤ 264px、滑轨/手柄/能量带同为 24px、无副行文案、跨档宽度不抖动以及触发器 `高`/`极致`/`关闭`/`低` 文案同步）、`composer-model-emphasis.test.mjs`（4/4 通过）、`subagent-speed.test.mjs`（2/2 通过）、`remote-provider-models.test.mjs`（单独复跑 9/9 通过）；
+  - `pnpm typecheck` 全仓通过；本次变更文件 `oxlint`（0 warnings / 0 errors）、`oxfmt --check`、`pnpm architecture:check --changed`（0 violations / 0 baseline / 0 new）全部通过；全仓 `pnpm lint` 仅存在既有 `.iced-host/` 与 `conversation-reading-preview.test.mjs` 报错。

@@ -1,7 +1,6 @@
 import {
   useCallback,
   useRef,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -15,12 +14,24 @@ import {
 } from "@lcode/shared";
 import { Slider } from "@/components/controls/Slider.js";
 import { Button } from "@/components/ui/button.js";
+import { cn } from "@/components/lib/utils.js";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
-import { getThoughtLevelLabel, isNoThoughtLevel } from "./thoughtLevelOptions.js";
+import { getThoughtLevelLabel } from "./thoughtLevelOptions.js";
+import {
+  buildThoughtLevelPanelStyle,
+  EMBEDDED_THUMB_SIZE,
+  resolveThoughtLevelPresentation,
+  THUMB_SIZE,
+  type ThoughtLevelPresentation,
+} from "./thoughtLevelPresentation.js";
 import { RollingToolbarLabel } from "./RollingToolbarLabel.js";
 import "./thoughtLevelSlider.css";
 
-const THUMB_SIZE = 36;
+export {
+  buildThoughtLevelPanelStyle,
+  resolveThoughtLevelPresentation,
+  type ThoughtLevelPresentation,
+};
 
 // 独立网格与哈希打散空格、亮度及尺寸，避免原先两个线性取模形成斜线。
 const PARTICLES = Array.from({ length: 44 * 6 }, (_, index) => {
@@ -50,94 +61,6 @@ const EMBEDDED_SLIDER_KEYS = new Set([
   "PageDown",
 ]);
 
-export interface ThoughtLevelPresentation {
-  entries: NonNullable<LCodeConfigOption["options"]>;
-  selectedEntryIndex: number;
-  currentValueIsValid: boolean;
-  currentIndex: number;
-  currentEntry: NonNullable<LCodeConfigOption["options"]>[number] | undefined;
-  isFixedThoughtLevel: boolean;
-  currentLabel: string;
-  reserveLabels: string[];
-  thinkingEntries: NonNullable<LCodeConfigOption["options"]>;
-  activeDotCount: number;
-  dotCount: number;
-  progressPercent: number;
-  strength: number;
-  progress: number;
-  isPeakThought: boolean;
-}
-
-export function resolveThoughtLevelPresentation(
-  option: LCodeConfigOption,
-  intl: IntlInstance,
-  provider?: LCodeProvider,
-  options?: { showInvalidCurrentValue?: boolean },
-): ThoughtLevelPresentation {
-  const entries = option.type === "select" ? (option.options ?? []) : [];
-  const selectedEntryIndex = entries.findIndex((entry) => entry.value === option.currentValue);
-  const currentValueIsValid = selectedEntryIndex >= 0;
-  const shouldShowInvalidCurrentValue =
-    Boolean(options?.showInvalidCurrentValue) &&
-    !currentValueIsValid &&
-    Boolean(String(option.currentValue ?? "").trim());
-  const currentIndex = Math.max(0, selectedEntryIndex);
-  const currentEntry = entries[currentIndex] ?? entries[0];
-  const isFixedThoughtLevel = entries.length === 1 && currentValueIsValid;
-  const currentLabel = shouldShowInvalidCurrentValue
-    ? String(option.currentValue)
-    : currentValueIsValid && currentEntry
-      ? getThoughtLevelLabel(intl, provider, option, currentEntry)
-      : intl.formatMessage({ id: "chat.toolbar.thoughtLevel.placeholder" });
-  const reserveLabels = entries.map((entry) => getThoughtLevelLabel(intl, provider, option, entry));
-  // 配置顺序不再经过名称排序，关闭项可能位于任意位置；只计算当前项之前的非关闭项。
-  // 未选／失效及关闭值始终为零进度，不能把缺失选择投影成首档。
-  const thinkingEntries = entries.filter((entry) => !isNoThoughtLevel(entry));
-  const activeDotCount =
-    !currentValueIsValid || !currentEntry || isNoThoughtLevel(currentEntry)
-      ? 0
-      : thinkingEntries.indexOf(currentEntry) + 1;
-  const dotCount = Math.max(1, thinkingEntries.length);
-  const progressPercent = (activeDotCount / dotCount) * 100;
-  const maxIndex = Math.max(1, entries.length - 1);
-  const strength =
-    currentValueIsValid && currentEntry && !isNoThoughtLevel(currentEntry)
-      ? activeDotCount / thinkingEntries.length
-      : 0;
-  const progress = strength > 0 ? (Math.max(0, selectedEntryIndex) / maxIndex) * 100 : 0;
-  const isPeakThought =
-    currentValueIsValid && thinkingEntries.length > 1 && activeDotCount === dotCount;
-
-  return {
-    entries,
-    selectedEntryIndex,
-    currentValueIsValid,
-    currentIndex,
-    currentEntry,
-    isFixedThoughtLevel,
-    currentLabel,
-    reserveLabels,
-    thinkingEntries,
-    activeDotCount,
-    dotCount,
-    progressPercent,
-    strength,
-    progress,
-    isPeakThought,
-  };
-}
-
-export function buildThoughtLevelPanelStyle(
-  presentation: Pick<ThoughtLevelPresentation, "progress" | "strength">,
-): CSSProperties {
-  return {
-    "--thought-level-progress": `${presentation.progress}%`,
-    "--thought-level-size": `${THUMB_SIZE}px`,
-    "--thought-level-pixel-opacity": Math.max(0, (presentation.strength - 0.2) / 0.8),
-    "--thought-level-flow-duration": `${5 - presentation.strength * 3.2}s`,
-  } as CSSProperties;
-}
-
 export interface ThoughtLevelSliderContentProps {
   option: LCodeConfigOption;
   provider?: LCodeProvider;
@@ -145,7 +68,7 @@ export interface ThoughtLevelSliderContentProps {
   intl: IntlInstance;
   disabled?: boolean;
   onValueChange: (value: string) => void;
-  /** 嵌入 DropdownMenuContent 时自带隔离外壳、静态单档分支与键盘/指针冒泡防护。 */
+  /** 嵌入 DropdownMenuContent 时自带隔离外壳、紧凑尺寸、静态单档分支与键盘/指针冒泡防护。 */
   embedded?: boolean;
 }
 
@@ -164,6 +87,8 @@ export function ThoughtLevelSliderContent({
   const currentLabel = currentLabelOverride ?? presentation.currentLabel;
   const maxIndex = Math.max(1, entries.length - 1);
   const title = intl.formatMessage({ id: "chat.toolbar.thoughtLevel.tooltip" });
+  const thumbSize = embedded ? EMBEDDED_THUMB_SIZE : THUMB_SIZE;
+  const sliderHeight = thumbSize + (embedded ? 6 : 8);
   const interactionRef = useRef({ option, disabled, onValueChange });
   interactionRef.current = { option, disabled, onValueChange };
 
@@ -199,11 +124,12 @@ export function ThoughtLevelSliderContent({
     return null;
   }
 
+  const headerTextClass = embedded ? "text-ui-sm" : "text-ui-base";
   const headerRow = (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-      <span className="text-ui-base text-foreground-subtle">{title}</span>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+      <span className={cn(headerTextClass, "text-foreground-subtle")}>{title}</span>
       <span
-        className="min-w-0 max-w-full text-ui-base font-medium text-foreground"
+        className={cn("min-w-0 max-w-full font-medium text-foreground", headerTextClass)}
         data-thought-level-current-label
       >
         <RollingToolbarLabel
@@ -220,11 +146,12 @@ export function ThoughtLevelSliderContent({
       <div
         className="thought-level-panel flex flex-col gap-1 px-2 py-1.5"
         aria-label={title}
+        data-embedded="true"
         data-testid="chat-thought-level-slider-panel"
         data-thought-level-fixed="true"
         data-energy={strength > 0 ? "active" : "off"}
         data-peak="false"
-        style={buildThoughtLevelPanelStyle(presentation)}
+        style={buildThoughtLevelPanelStyle(presentation, EMBEDDED_THUMB_SIZE)}
         onPointerMove={handleEmbeddedPointerMove}
       >
         {headerRow}
@@ -232,15 +159,18 @@ export function ThoughtLevelSliderContent({
     );
   }
 
+  const brainIconClass = embedded ? "size-3.5" : "size-5";
   const sliderBody = (
     <>
       {headerRow}
-      <div className="flex justify-between gap-3 text-ui-xs text-foreground-subtle">
-        <span>{intl.formatMessage({ id: "chat.toolbar.thoughtLevel.faster" })}</span>
-        <span className="text-right">
-          {intl.formatMessage({ id: "chat.toolbar.thoughtLevel.deeper" })}
-        </span>
-      </div>
+      {!embedded ? (
+        <div className="flex justify-between gap-3 text-ui-xs text-foreground-subtle">
+          <span>{intl.formatMessage({ id: "chat.toolbar.thoughtLevel.faster" })}</span>
+          <span className="text-right">
+            {intl.formatMessage({ id: "chat.toolbar.thoughtLevel.deeper" })}
+          </span>
+        </div>
+      ) : null}
       <div className="relative">
         {entries.length > 1 ? (
           <Slider
@@ -257,15 +187,18 @@ export function ThoughtLevelSliderContent({
             thumbChildren={
               // 最高档的 SVG 缩放/滤镜与动画 AVIF 在 Windows 实机出现闪烁；将动效收敛到局部 HTML 层。
               <span
-                className="thought-level-brain inline-flex size-5 items-center justify-center"
+                className={cn(
+                  "thought-level-brain inline-flex items-center justify-center",
+                  brainIconClass,
+                )}
                 aria-hidden="true"
               >
-                <BrainIcon className="size-5" />
+                <BrainIcon className={brainIconClass} />
               </span>
             }
-            thumbSize={THUMB_SIZE}
-            size={THUMB_SIZE / 2}
-            style={{ width: "100%", height: THUMB_SIZE + 8 }}
+            thumbSize={thumbSize}
+            size={thumbSize / 2}
+            style={{ width: "100%", height: sliderHeight }}
             classNames={{
               root: "thought-level-root",
               track: "thought-level-track",
@@ -342,12 +275,13 @@ export function ThoughtLevelSliderContent({
 
   return (
     <div
-      className="thought-level-panel flex flex-col gap-2 px-2 py-2"
+      className="thought-level-panel flex flex-col gap-1 px-2 py-1.5"
       aria-label={title}
+      data-embedded="true"
       data-testid="chat-thought-level-slider-panel"
       data-energy={strength > 0 ? "active" : "off"}
       data-peak={strength === 1 ? "true" : "false"}
-      style={buildThoughtLevelPanelStyle(presentation)}
+      style={buildThoughtLevelPanelStyle(presentation, EMBEDDED_THUMB_SIZE)}
       onKeyDown={handleEmbeddedKeyDown}
       onPointerMove={handleEmbeddedPointerMove}
     >

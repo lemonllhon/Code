@@ -20,6 +20,10 @@
     box-shadow 160ms ease;
 }
 
+.thought-level-panel[data-embedded="true"] .thought-level-thumb {
+  border-radius: 7px;
+}
+
 .thought-level-panel .thought-level-thumb[data-dragging] {
   cursor: grabbing;
   transform: translate(-50%, -50%);
@@ -156,6 +160,24 @@
   width: 5px;
   height: 4px;
   background: var(--color-brand);
+}
+
+.thought-level-panel[data-embedded="true"] .thought-level-ticks {
+  height: 3px;
+}
+
+.thought-level-panel[data-embedded="true"] .thought-level-ticks span {
+  width: 2.5px;
+  height: 2.5px;
+}
+
+.thought-level-panel[data-embedded="true"] .thought-level-ticks span[data-selected="true"] {
+  width: 4px;
+  height: 3px;
+}
+
+.thought-level-panel[data-embedded="true"][data-peak="true"] .thought-level-thumb::before {
+  inset: -3px;
 }
 
 .thought-level-option {

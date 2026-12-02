@@ -654,7 +654,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
         <DropdownMenuContent
           className={cn(
             embeddedSection
-              ? "w-80 max-w-[calc(100vw-2rem)]"
+              ? "w-max min-w-56 max-w-[min(20rem,calc(100vw-2rem))]"
               : shouldShowProviderLevel
                 ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
                 : "w-max min-w-64 max-w-[calc(100vw-2rem)] max-h-72 overflow-y-auto",
@@ -677,9 +677,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
         >
           {embeddedSection ? (
             <>
-              <div className="flex min-h-20 flex-1 flex-col gap-0.5 overflow-y-auto">
-                {listBody}
-              </div>
+              <div className="flex min-h-8 flex-1 flex-col gap-0.5 overflow-y-auto">{listBody}</div>
               <div className="shrink-0 bg-menu">
                 {hasSelectableModel || hasLeadingItems ? <DropdownMenuSeparator /> : null}
                 {embeddedSection}
