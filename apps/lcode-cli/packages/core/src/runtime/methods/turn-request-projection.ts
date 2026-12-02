@@ -7,7 +7,10 @@ import {
   isAutomationMutationRestrictedTurn,
   type RegularTurnLoopState,
 } from "./turn-loop-state.js";
-import { filterOutputTokenContinuationEntries } from "./turn-output-token-continuation.js";
+import {
+  appendTurnRequestEntries,
+  filterOutputTokenContinuationEntries,
+} from "./turn-output-token-continuation.js";
 import { prepareReadBudget } from "./turn-read-budget.js";
 import {
   isRuntimeAttachmentEntry,
@@ -68,6 +71,24 @@ export function beginTurnModelRequest(
   state: RegularTurnLoopState,
   archiveReadAvailable?: boolean,
 ) {
+  // 根因：此前每次模型请求都把全量 project_directory_rules 临时追加到数组末尾，导致 Step 0→1
+  // 改写首轮系统块破坏缓存前缀，且后续每步工具循环都在 cacheControl 之后重复冷预填充相同规则正文。
+  // 修复依据：改为 turn-local overlay 写入 state.turnRequestState.entries 原地锁定（由
+  // filterTurnRecallOverlayEntries/withTurnRecallOverlaysDetached 排除持久化和压缩并在全量压缩后恢复）；
+  // 后续步骤仅在加载到未交付的新目录规则/目标扩展/事实时增量追加。
+  const directoryRules = runtime.turnDirectoryInstructions?.publish();
+  const hasDirectoryRulesOverlay = state.turnRequestState.entries.some(
+    (entry) =>
+      isRuntimeAttachmentEntry(entry) && entry.metadata.source === "project_directory_rules",
+  );
+  const directoryRuleAttachmentBody = hasDirectoryRulesOverlay
+    ? directoryRules?.deltaBody
+    : directoryRules?.body;
+  if (directoryRuleAttachmentBody) {
+    appendTurnRequestEntries(state.turnRequestState, [
+      systemReminderAttachmentEntry("project_directory_rules", directoryRuleAttachmentBody),
+    ]);
+  }
   const originalEntries = state.turnRequestState.entries;
   const readReview = prepareReadBudget(originalEntries, state.readReviewNoticeIssued);
   state.readBudget = readReview.budget;
@@ -78,7 +99,6 @@ export function beginTurnModelRequest(
   const reviewedEntries = notice
     ? [...originalEntries, systemReminderAttachmentEntry("read_budget_review", notice)]
     : originalEntries;
-  const directoryRules = runtime.turnDirectoryInstructions?.publish();
   const execution = runtime.activeForegroundExecution;
   const override =
     execution?.foregroundExecutionId === state.foregroundExecutionId
@@ -91,13 +111,7 @@ export function beginTurnModelRequest(
       : state.promptInstruction;
   const promptInstruction =
     candidate && !promptInstructionMatchesModel(candidate, state.model) ? null : candidate;
-  const entriesWithDirectoryRules = directoryRules?.body
-    ? [
-        ...reviewedEntries,
-        systemReminderAttachmentEntry("project_directory_rules", directoryRules.body),
-      ]
-    : reviewedEntries;
-  let requestEntries = entriesWithDirectoryRules;
+  let requestEntries = reviewedEntries;
   if (promptInstruction) {
     // 常规 prompt_attachment 会被投影到对话中段。项目提示词在每次请求中单独作为系统前缀，
     // 放在内置系统指令之后，兼容只允许开头 system 的供应商，也不进入会话历史。

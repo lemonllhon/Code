@@ -42,31 +42,49 @@ export async function discoverSessionHistory(
   const sessions = historySessions(db, input);
   let partial = sessions.length > HISTORY_DISCOVERY_SESSION_LIMIT;
   // 仅通过 part_session_text_idx 扫描有效 text part，避免全表扫 95%+ 体积的 tool/reasoning 大对象。
-  const readParts =
-    db.prepare(`with selected as materialized (select p.rowid as ordinal, p.message_id, p.data,
-    length(cast(p.data as blob)) as data_bytes
+  // 根因：此前发现阶段不感知 session.revert 边界，会命中回退已废弃分支的消息并把 anchor 选在旧分支，
+  // 导致下游 activeReviewWindowMessages fail-closed 记为 failedSessionCount 并让活动分支无法召回。
+  // 修复依据：按与 activeReviewWindowMessages 一致的分支规则（branchCutAfterMessageID /
+  // createdMessageID / keptMessageIDs）在发现阶段限定仅扫描有效活动分支并据此解析消息边界。
+  const buildReadPartsSql = (branchWhereClause: string) => `with selected as materialized (
+    select p.rowid as ordinal, p.message_id, p.data,
+      length(cast(p.data as blob)) as data_bytes
     from part p join message m on m.id = p.message_id and m.session_id = p.session_id
     where p.session_id = ?
       and json_valid(p.data)
       and json_extract(p.data, '$.type') = 'text'
+      ${branchWhereClause}
     order by m.sequence is null desc, m.sequence desc, m.time_created desc,
       m.rowid desc, p.sequence is null desc, p.sequence desc, p.time_created desc, p.rowid desc limit ?)
     select message_id, data_bytes,
       case when data_bytes <= ${HISTORY_DISCOVERY_PART_BYTES} and
         sum(case when data_bytes <= ${HISTORY_DISCOVERY_PART_BYTES} then data_bytes else 0 end)
           over (order by ordinal desc rows between unbounded preceding and current row) <= ?
-      then data else null end as data from selected order by ordinal desc`);
+      then data else null end as data from selected order by ordinal desc`;
+  const readParts = db.prepare(buildReadPartsSql(""));
+  const readPartsAfter = db.prepare(
+    buildReadPartsSql(
+      "and (m.sequence is null, coalesce(m.sequence, 0), m.time_created, m.rowid) > (?, ?, ?, ?)",
+    ),
+  );
+  const readPartsFrom = db.prepare(
+    buildReadPartsSql(
+      "and (m.sequence is null, coalesce(m.sequence, 0), m.time_created, m.rowid) >= (?, ?, ?, ?)",
+    ),
+  );
   let remainingBytes = HISTORY_DISCOVERY_TOTAL_BYTES;
   const ranked: Array<{
     session: ReturnType<typeof decodeSessionRow>;
     score: number;
     anchor: string | undefined;
     fullyScanned: boolean;
+    branchFilter: ActiveBranchFilter;
   }> = [];
   for (const session of sessions.slice(0, HISTORY_DISCOVERY_SESSION_LIMIT)) {
     input.signal?.throwIfAborted();
     if (excludedSessionIds.has(session.id) || (session.parentID && session.taskType !== "fork"))
       continue;
+    const branchFilter = resolveActiveBranchFilter(db, session);
     const titleScore = score(
       session.title.slice(0, SESSION_HISTORY_SEARCH_TITLE_CHARACTER_LIMIT),
       terms,
@@ -74,11 +92,29 @@ export async function discoverSessionHistory(
     let bodyScore = 0;
     let anchor: string | undefined;
     let sessionTruncated = false;
-    if (remainingBytes <= 0) {
+    if (branchFilter.kind === "none") {
+      sessionTruncated = true;
+    } else if (remainingBytes <= 0) {
       partial = true;
       sessionTruncated = true;
     } else {
-      const parts = readParts.all(session.id, HISTORY_DISCOVERY_PART_LIMIT, remainingBytes) as {
+      const parts = (
+        branchFilter.kind === "after"
+          ? readPartsAfter.all(
+              session.id,
+              ...branchFilter.cursor,
+              HISTORY_DISCOVERY_PART_LIMIT,
+              remainingBytes,
+            )
+          : branchFilter.kind === "from"
+            ? readPartsFrom.all(
+                session.id,
+                ...branchFilter.cursor,
+                HISTORY_DISCOVERY_PART_LIMIT,
+                remainingBytes,
+              )
+            : readParts.all(session.id, HISTORY_DISCOVERY_PART_LIMIT, remainingBytes)
+      ) as {
         message_id: string;
         data: string | null;
         data_bytes: number;
@@ -94,6 +130,7 @@ export async function discoverSessionHistory(
           continue;
         }
         remainingBytes -= row.data_bytes;
+        if (branchFilter.kind === "kept" && !branchFilter.keptSet.has(row.message_id)) continue;
         const part = JSON.parse(row.data);
         if (
           part.type !== "text" ||
@@ -114,6 +151,7 @@ export async function discoverSessionHistory(
       score: titleScore + bodyScore,
       anchor,
       fullyScanned: !sessionTruncated,
+      branchFilter,
     });
   }
   ranked.sort(
@@ -129,12 +167,17 @@ export async function discoverSessionHistory(
   return {
     candidates: ranked
       .slice(0, limit)
-      .map(({ session, score: discoveryScore, anchor, fullyScanned }) => ({
-        session,
-        throughMessageID: readBoundary(db, session.id, anchor),
-        discoveryScore,
-        fullyScanned,
-      })),
+      .map(({ session, score: discoveryScore, anchor, fullyScanned, branchFilter }) => {
+        const throughMessageID = readBoundary(db, session.id, anchor, branchFilter);
+        const hasUnscannedKeptPrefix =
+          throughMessageID === undefined && (session.revert?.keptMessageIDs?.length ?? 0) > 0;
+        return {
+          session,
+          throughMessageID,
+          discoveryScore,
+          fullyScanned: fullyScanned && !hasUnscannedKeptPrefix,
+        };
+      }),
     partial: partial || ranked.length > limit,
   };
 }
@@ -163,6 +206,56 @@ function historySessions(db: DatabaseSync, input: DiscoverSessionHistoryInput) {
   return rows.map(decodeSessionRow);
 }
 
+type MessageOrderCursor = readonly [number, number, number, number];
+type ActiveBranchFilter =
+  | { kind: "all" }
+  | { kind: "none" }
+  | { kind: "after"; cursor: MessageOrderCursor }
+  | { kind: "from"; cursor: MessageOrderCursor }
+  | { kind: "kept"; keptSet: ReadonlySet<string> };
+
+function readMessageCursor(
+  db: DatabaseSync,
+  sessionID: string,
+  messageID: string,
+): MessageOrderCursor | undefined {
+  const row = db
+    .prepare(
+      "select sequence, time_created, rowid as storage_rowid from message where session_id = ? and id = ?",
+    )
+    .get(sessionID, messageID) as
+    | { sequence: number | null; time_created: number; storage_rowid: number }
+    | undefined;
+  if (!row) return undefined;
+  return [Number(row.sequence === null), row.sequence ?? 0, row.time_created, row.storage_rowid];
+}
+
+function resolveActiveBranchFilter(
+  db: DatabaseSync,
+  session: ReturnType<typeof decodeSessionRow>,
+): ActiveBranchFilter {
+  const revert = session.revert;
+  if (!revert) return { kind: "all" };
+  const hasBranch = Boolean(
+    revert.targetMessageID ||
+    revert.createdMessageID ||
+    revert.branchCutAfterMessageID ||
+    revert.keptMessageIDs,
+  );
+  if (!hasBranch) return { kind: "all" };
+  if (!revert.targetMessageID) return { kind: "none" };
+  if (revert.branchCutAfterMessageID) {
+    const cursor = readMessageCursor(db, session.id, revert.branchCutAfterMessageID);
+    return cursor ? { kind: "after", cursor } : { kind: "none" };
+  }
+  if (revert.createdMessageID) {
+    const cursor = readMessageCursor(db, session.id, revert.createdMessageID);
+    return cursor ? { kind: "from", cursor } : { kind: "none" };
+  }
+  const keptSet = new Set<string>(revert.keptMessageIDs ?? []);
+  return keptSet.size > 0 ? { kind: "kept", keptSet } : { kind: "none" };
+}
+
 function score(text: string, terms: readonly string[]): number {
   const normalized = text.normalize("NFKC").toLowerCase();
   return terms.reduce((sum, term) => sum + Number(normalized.includes(term)), 0);
@@ -171,35 +264,60 @@ function score(text: string, terms: readonly string[]): number {
 function readBoundary(
   db: DatabaseSync,
   sessionID: string,
-  anchorID?: string,
+  anchorID: string | undefined,
+  branchFilter: ActiveBranchFilter,
 ): MessageId | undefined {
-  const latest = () =>
-    (
+  if (branchFilter.kind === "none") return undefined;
+  if (!anchorID) {
+    if (branchFilter.kind === "after") {
+      return (
+        db
+          .prepare(`select id from message where session_id = ?
+            and (sequence is null, coalesce(sequence, 0), time_created, rowid) > (?, ?, ?, ?)
+            order by sequence is null desc, sequence desc, time_created desc, rowid desc limit 1`)
+          .get(sessionID, ...branchFilter.cursor) as { id: MessageId } | undefined
+      )?.id;
+    }
+    if (branchFilter.kind === "from") {
+      return (
+        db
+          .prepare(`select id from message where session_id = ?
+            and (sequence is null, coalesce(sequence, 0), time_created, rowid) >= (?, ?, ?, ?)
+            order by sequence is null desc, sequence desc, time_created desc, rowid desc limit 1`)
+          .get(sessionID, ...branchFilter.cursor) as { id: MessageId } | undefined
+      )?.id;
+    }
+    if (branchFilter.kind === "kept") {
+      const ids = [...branchFilter.keptSet];
+      const placeholders = ids.map(() => "?").join(", ");
+      return (
+        db
+          .prepare(`select id from message where session_id = ? and id in (${placeholders})
+            order by sequence is null desc, sequence desc, time_created desc, rowid desc limit 1`)
+          .get(sessionID, ...ids) as { id: MessageId } | undefined
+      )?.id;
+    }
+    return (
       db
         .prepare(`select id from message where session_id = ?
-    order by sequence is null desc, sequence desc, time_created desc, rowid desc limit 1`)
+          order by sequence is null desc, sequence desc, time_created desc, rowid desc limit 1`)
         .get(sessionID) as { id: MessageId } | undefined
     )?.id;
-  if (!anchorID) return latest();
-  const anchor = db
-    .prepare(
-      "select sequence, time_created, rowid as storage_rowid from message where session_id = ? and id = ?",
-    )
-    .get(sessionID, anchorID) as
-    | { sequence: number | null; time_created: number; storage_rowid: number }
-    | undefined;
-  if (!anchor) return undefined;
+  }
+  const anchorCursor = readMessageCursor(db, sessionID, anchorID);
+  if (!anchorCursor) return undefined;
   const following = db
     .prepare(`select id from message where session_id = ?
     and (sequence is null, coalesce(sequence, 0), time_created, rowid) > (?, ?, ?, ?)
     order by sequence is null, sequence, time_created, rowid limit ?`)
-    .all(
-      sessionID,
-      Number(anchor.sequence === null),
-      anchor.sequence ?? 0,
-      anchor.time_created,
-      anchor.storage_rowid,
-      FOLLOWING_MESSAGES,
-    ) as { id: MessageId }[];
+    .all(sessionID, ...anchorCursor, FOLLOWING_MESSAGES) as { id: MessageId }[];
+  if (branchFilter.kind === "kept") {
+    let boundary = anchorID as MessageId;
+    for (const row of following) {
+      if (!branchFilter.keptSet.has(row.id)) break;
+      boundary = row.id;
+    }
+    return boundary;
+  }
   return following.at(-1)?.id ?? (anchorID as MessageId);
 }

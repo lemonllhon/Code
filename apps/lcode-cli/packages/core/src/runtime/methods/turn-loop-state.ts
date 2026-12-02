@@ -261,7 +261,8 @@ function isTurnRecallOverlayEntry(entry: RuntimeMessageEntry): boolean {
     entry.kind === "attachment" &&
     (entry.metadata.source === "memory_recall" ||
       entry.metadata.source === "session_recall" ||
-      entry.metadata.source === "git_context")
+      entry.metadata.source === "git_context" ||
+      entry.metadata.source === "project_directory_rules")
   );
 }
 

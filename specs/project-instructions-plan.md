@@ -50,6 +50,13 @@
 
 每次模型请求从本轮规则投影附加说明和来源摘要，正文不进入公开转录。来源摘要保留 turnHeader 的 live/cold 投影以兼容现有会话。桌面和手机共享的会话渲染器省略该字段的展示。重试所需的正文与定位信息沿现有私有 step-start 记录保存，在原轮回退前读取，恢复时还需和当前获准路径匹配。缺少该记录的旧会话沿用现有兼容路径。
 
+2026-12-02 缓存稳定落点补充：
+
+- `project_directory_rules` 作为 turn-local overlay 写入当前 `TurnRequestState.entries`（由 `withTurnRecallOverlaysDetached` / `filterTurnRecallOverlayEntries` 统一管理，仍不进入 canonical `MessageHistory`、持久化 `ModelRequest` 事件或 compact 摘要）。
+- 首步（或当前 `TurnRequestState` 尚无 `project_directory_rules` overlay 时）交付初始已加载规则正文并原地固定，使首步与后续工具步共享稳定的 KV 缓存前缀；后续工具步若未发现尚未交付的新目录规则、新受限范围、新事实或上限提示，则不再在请求尾部重复追加相同规则正文。
+- 当工具访问新子目录/成员加载出未交付的新规则或新目标时，仅在当前步骤增量追加一次新的 `project_directory_rules` overlay（共享已交付规则文件正文的新兄弟目标仅追加目标扩展说明，不重复拼接全文），随后同样原地锁定。
+- 非压缩工具步保持原位，microcompact 按原锚点挂回，全量 compact 替换历史后自动将已交付的目录规则重新附回新历史，确保压缩后规则不丢失。
+
 | 状态                         | 所有者                               | 接入面                                                                                   |
 | ---------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
 | 项目身份、项目关系与默认目录 | 项目注册表和 Host 准入               | 复用 `projectId` 和 `ProjectContextSnapshot`。复用现有工作树、连接和会话路由             |

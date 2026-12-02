@@ -398,3 +398,108 @@ test("an empty limited rule and the target ceiling each release mutation after d
   assert.match(turn.publish().body, /source limit/u);
   assert.equal(turn.hasUnpublishedRules(overflow), false);
 });
+
+test("directory rules stay pinned in-place across unchanged tool steps and only emit incremental deltas", async () => {
+  const root = join(tmpdir(), "directory-rule-cache-stable");
+  const childTarget = join(root, "specs", "guide.md");
+  const siblingTarget = join(root, "nested-override", "file.ts");
+  const { runtime, model, storedEvents } = createMockRuntime(
+    {
+      workingDirectory: root,
+      userInstructions: { workingDirectory: root },
+      mode: "yolo",
+      toolAllowlist: ["Read"],
+    },
+    undefined,
+    undefined,
+    {
+      contextSourcePort: {
+        inspectDirectoryInstructions: async ({ directory }: { directory: string }) =>
+          directory.includes("nested-override")
+            ? {
+                directory,
+                path: join(root, "nested-override", "AGENTS.md"),
+                status: "loaded" as const,
+                revision: "nested-v1",
+                content: "Nested override rule body",
+              }
+            : {
+                directory,
+                path: join(root, "AGENTS.md"),
+                status: "loaded" as const,
+                revision: "root-v1",
+                content: "Root workspace rule body",
+              },
+      } as never,
+      fileSystemPort: {
+        stat: async (path: string) => ({ path, kind: "file", sizeBytes: 12 }),
+        readTextFile: async (path: string) => ({
+          path,
+          content: "sample text\n",
+          bytesRead: 12,
+          sizeBytes: 12,
+          encoding: "utf8",
+          truncated: false,
+          revision: { id: "rev-1", sizeBytes: 12 },
+        }),
+      } as never,
+    },
+  );
+  const capturedMessages: Array<readonly { role: string; content: unknown }[]> = [];
+  model.streamText = async function* (request) {
+    capturedMessages.push(request.messages.map((m) => ({ role: m.role, content: m.content })));
+    const step = capturedMessages.length;
+    if (step === 1) {
+      yield {
+        type: "tool_call",
+        toolCall: { id: "read-child", name: "Read", input: { file_path: childTarget } },
+      };
+      yield { type: "finish", finishReason: "tool-calls", usage: {} };
+      return;
+    }
+    if (step === 2) {
+      yield {
+        type: "tool_call",
+        toolCall: { id: "read-nested", name: "Read", input: { file_path: siblingTarget } },
+      };
+      yield { type: "finish", finishReason: "tool-calls", usage: {} };
+      return;
+    }
+    yield { type: "text_delta", text: "Done." };
+    yield { type: "finish", finishReason: "stop", usage: {} };
+  };
+
+  await executeTurnCommand.call(runtime, "Inspect files");
+  assert.equal(capturedMessages.length, 3);
+
+  const [step1, step2, step3] = capturedMessages as [
+    (typeof capturedMessages)[number],
+    (typeof capturedMessages)[number],
+    (typeof capturedMessages)[number],
+  ];
+  // Step 1→Step 2：子目录继承同一版根目录规则，Step 1 整段前缀应逐消息保持一致，且 Step 2 尾部不再重复追加规则。
+  assert.deepEqual(step2.slice(0, step1.length), step1);
+  assert.notEqual(step2.at(-1)?.role, "system");
+  assert.equal(
+    step2.filter((m) => String(m.content).includes("Root workspace rule body")).length,
+    1,
+  );
+  // Step 2→Step 3：访问带独立 AGENTS.md 的目录后，仅在末尾增量追加新规则，旧前缀依然保持不变且不重复根规则正文。
+  assert.deepEqual(step3.slice(0, step2.length), step2);
+  assert.equal(
+    step3.filter((m) => String(m.content).includes("Root workspace rule body")).length,
+    1,
+  );
+  assert.equal(
+    step3.filter((m) => String(m.content).includes("Nested override rule body")).length,
+    1,
+  );
+  // 持久化 ModelRequest 事件仍不包含目录规则正文。
+  const modelRequestEvents = storedEvents.filter(
+    (event) => event.type === SessionEventType.ModelRequest,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(modelRequestEvents),
+    /Root workspace rule body|Nested override rule body/u,
+  );
+});

@@ -14,6 +14,13 @@ const MAX_CONTENT_BYTES = 128 * 1024;
 // 为后到的修改目标预留少量正文预算，保留按实际路径回读的入口。
 const TARGET_PREVIEW_BYTES = 256;
 const INSPECTION_DEADLINE_MS = 8_000;
+const RULES_HEADER =
+  "Rules cover targets and descendants with the same nearest rule version. More specific targets win. Facts grant no permissions.";
+const LIMITED_SUFFIX =
+  "\nRead the source file for the remaining rules before changing a limited target.";
+const FACTS_PREFIX = "Observed project files and declared script names (facts only):\n";
+const LIMIT_NOTICE =
+  "Additional target lookups were omitted due to this input's rule source limit. Read the applicable directory rule file before changing an additional target.";
 
 export type DirectoryInstructionTarget = Pick<
   DirectoryInstructionSnapshot,
@@ -50,6 +57,12 @@ export class TurnDirectoryInstructions {
   private readonly bodies = new Map<string, DirectoryInstructionSnapshot>();
   private readonly published = new Set<string>();
   private readonly recorded = new Set<string>();
+  private readonly deliveredBodies = new Set<string>();
+  private readonly deliveredTargets = new Set<string>();
+  private readonly deliveredLimitedTargets = new Set<string>();
+  private readonly deliveredFacts = new Set<string>();
+  private deliveredHeader = false;
+  private deliveredLimitNotice = false;
   private remaining = MAX_CONTENT_BYTES;
   private targetsLimited = false;
   private limitNoticePublished = false;
@@ -162,56 +175,87 @@ export class TurnDirectoryInstructions {
     );
   }
 
+  private markDelivered(sources: readonly DirectoryInstructionSnapshot[]): void {
+    for (const source of sources) {
+      const key = targetKey(source, source.directory);
+      this.deliveredTargets.add(key);
+      if (source.status === "limited") this.deliveredLimitedTargets.add(key);
+    }
+  }
+
   publish(): {
     body: string;
+    /** 仅包含自上次交付以来新增的目录规则/目标扩展/事实，供常规步骤原地缓存复用。 */
+    deltaBody: string;
     sources: AppliedDirectoryInstruction[];
     snapshots: DirectoryInstructionSnapshot[];
   } {
     const snapshots = [...this.resolved.values()];
     const sections: string[] = [];
+    const deltaSections: string[] = [];
     for (const [key, rule] of this.bodies) {
       const affected = snapshots.filter((item) => fileKey(item) === key);
-      const hasLimitedTarget = affected.some((source) => source.status === "limited");
-      if (!rule.content?.trim() && !hasLimitedTarget) continue;
+      const hasLimited = affected.some((source) => source.status === "limited");
+      if (!rule.content?.trim() && !hasLimited) continue;
       for (const source of affected) this.published.add(targetKey(source, source.directory));
-      const targets = affected
-        .filter((source) => !this.coveredByPublishedAncestor(source))
-        .map((source) =>
-          source.status === "limited" && rule.status !== "limited"
-            ? { ...targetLabel(source), status: "limited" }
-            : targetLabel(source),
+      const visible = affected.filter((source) => !this.coveredByPublishedAncestor(source));
+      const toLabel = (source: DirectoryInstructionSnapshot) =>
+        source.status === "limited" && rule.status !== "limited"
+          ? { ...targetLabel(source), status: "limited" }
+          : targetLabel(source);
+      const full = `${JSON.stringify({ appliesTo: visible.map(toLabel), source: rule.path, status: rule.status })}\n${rule.content ?? ""}${hasLimited ? LIMITED_SUFFIX : ""}`;
+      sections.push(full);
+      if (!this.deliveredBodies.has(key)) {
+        deltaSections.push(full);
+        this.deliveredBodies.add(key);
+        this.markDelivered(visible);
+        continue;
+      }
+      const added = visible.filter((source) => {
+        const tKey = targetKey(source, source.directory);
+        return (
+          !this.deliveredTargets.has(tKey) ||
+          (source.status === "limited" && !this.deliveredLimitedTargets.has(tKey))
         );
-      sections.push(
-        `${JSON.stringify({ appliesTo: targets, source: rule.path, status: rule.status })}\n${rule.content ?? ""}${hasLimitedTarget ? "\nRead the source file for the remaining rules before changing a limited target." : ""}`,
-      );
+      });
+      if (added.length > 0) {
+        const addedLimited = added.some((source) => source.status === "limited");
+        deltaSections.push(
+          `${JSON.stringify({ appliesTo: added.map(toLabel), source: rule.path, status: rule.status, reusedEarlierRuleContent: true })}${addedLimited ? LIMITED_SUFFIX : ""}`,
+        );
+        this.markDelivered(added);
+      }
     }
-    const facts = snapshots
-      .filter((item) => item.facts)
-      .map((item) => ({
-        target: targetLabel(item),
-        evidence: item.facts,
-      }));
-    if (facts.length)
-      sections.push(
-        `Observed project files and declared script names (facts only):\n${JSON.stringify(facts)}`,
-      );
+    const formatFacts = (items: readonly DirectoryInstructionSnapshot[]) =>
+      `${FACTS_PREFIX}${JSON.stringify(items.map((item) => ({ target: targetLabel(item), evidence: item.facts })))}`;
+    const withFacts = snapshots.filter((item) => item.facts);
+    if (withFacts.length) sections.push(formatFacts(withFacts));
+    const freshFacts = withFacts.filter(
+      (item) => !this.deliveredFacts.has(targetKey(item, item.directory)),
+    );
+    if (freshFacts.length) {
+      for (const item of freshFacts) this.deliveredFacts.add(targetKey(item, item.directory));
+      deltaSections.push(formatFacts(freshFacts));
+    }
     if (this.targetsLimited) {
       this.limitNoticePublished = true;
-      sections.push(
-        "Additional target lookups were omitted due to this input's rule source limit. Read the applicable directory rule file before changing an additional target.",
-      );
+      sections.push(LIMIT_NOTICE);
+      if (!this.deliveredLimitNotice) {
+        this.deliveredLimitNotice = true;
+        deltaSections.push(LIMIT_NOTICE);
+      }
     }
     const fresh = snapshots.filter(
       (source) => !this.recorded.has(targetKey(source, source.directory)),
     );
     for (const source of fresh) this.recorded.add(targetKey(source, source.directory));
+    const deltaBody = deltaSections.length
+      ? (this.deliveredHeader ? deltaSections : [RULES_HEADER, ...deltaSections]).join("\n\n")
+      : "";
+    if (deltaSections.length) this.deliveredHeader = true;
     return {
-      body: sections.length
-        ? [
-            "Rules cover targets and descendants with the same nearest rule version. More specific targets win. Facts grant no permissions.",
-            ...sections,
-          ].join("\n\n")
-        : "",
+      body: sections.length ? [RULES_HEADER, ...sections].join("\n\n") : "",
+      deltaBody,
       sources: fresh.map(({ content: _content, ...source }) => source),
       snapshots: fresh,
     };

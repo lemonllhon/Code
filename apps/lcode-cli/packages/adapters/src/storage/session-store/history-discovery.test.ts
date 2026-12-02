@@ -355,3 +355,138 @@ test("SAR-22 migration 0029 part_session_text_idx skips large tool/reasoning blo
     true,
   );
 });
+
+test("SAR-25 discovery skips discarded rewind branches so active branch anchors stay valid", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "lcode-history-rewind-branch-"));
+  const store = createSqliteSessionStore({ dbPath: join(base, "sessions.db") });
+  t.after(async () => {
+    store.close();
+    await rm(base, { recursive: true, force: true });
+  });
+
+  const activeRewindId = "sess_rewind_active" as SessionId;
+  const cutOnlyRewindId = "sess_rewind_cut_only" as SessionId;
+  for (const [id, title] of [
+    [activeRewindId, "Rewound session with replacement"],
+    [cutOnlyRewindId, "Rewound session without replacement"],
+  ] as const) {
+    await store.createSession({
+      id,
+      projectID: "fixture" as ProjectId,
+      directory: "/fixture-rewind",
+      taskType: "interactive",
+      title,
+      slug: id,
+      version: "1",
+      time: { created: 10, updated: 10 },
+    });
+  }
+
+  // 会话 1：kept -> discarded（高分重复关键词）-> cut -> active（正常关键词）
+  const seq1: Array<[string, string]> = [
+    ["m_kept", "initial context"],
+    ["m_discarded", "rewind_needle rewind_needle discarded_secret_phrase"],
+    ["m_cut", "discarded tail before branch cut"],
+    ["m_active", "rewind_needle active replacement answer"],
+  ];
+  for (const [index, [id, text]] of seq1.entries()) {
+    await store.saveMessage({
+      id: id as MessageId,
+      sessionID: activeRewindId,
+      role: "user",
+      agent: "build",
+      time: { created: index + 1 },
+    });
+    await store.savePart({
+      id: `p_${id}` as PartId,
+      sessionID: activeRewindId,
+      messageID: id as MessageId,
+      type: "text",
+      text,
+    });
+  }
+  await store.updateSession({
+    id: activeRewindId,
+    revert: {
+      branchCutAfterMessageID: "m_cut" as MessageId,
+      branchGeneration: 1,
+      keptMessageIDs: ["m_kept" as MessageId],
+      kind: "conversation_rewind",
+      messageID: "m_kept" as MessageId,
+      scope: "conversation",
+      targetMessageID: "m_discarded" as MessageId,
+    },
+  });
+
+  // 会话 2：cut 之后没有新消息（仅剩 kept 前缀）
+  for (const [index, [id, text]] of [
+    ["c_kept", "kept prefix before cut"],
+    ["c_cut", "discarded_only_secret"],
+  ].entries()) {
+    await store.saveMessage({
+      id: id as MessageId,
+      sessionID: cutOnlyRewindId,
+      role: "user",
+      agent: "build",
+      time: { created: index + 1 },
+    });
+    await store.savePart({
+      id: `p_${id}` as PartId,
+      sessionID: cutOnlyRewindId,
+      messageID: id as MessageId,
+      type: "text",
+      text,
+    });
+  }
+  await store.updateSession({
+    id: cutOnlyRewindId,
+    revert: {
+      branchCutAfterMessageID: "c_cut" as MessageId,
+      branchGeneration: 1,
+      keptMessageIDs: ["c_kept" as MessageId],
+      kind: "conversation_rewind",
+      messageID: "c_kept" as MessageId,
+      scope: "conversation",
+      targetMessageID: "c_cut" as MessageId,
+    },
+  });
+
+  const discovered = await store.discoverSessionHistory!({
+    workspaceRoot: "/fixture-rewind",
+    excludeSessionID: "current" as SessionId,
+    queryTerms: ["rewind_needle", "discarded_secret_phrase", "discarded_only_secret"],
+    limit: 8,
+  });
+
+  const activeCand = discovered.candidates.find((c) => c.session.id === activeRewindId);
+  assert.equal(activeCand?.throughMessageID, "m_active");
+  assert.equal(
+    activeCand?.discoveryScore,
+    1,
+    "must only score active branch, not discarded secret",
+  );
+
+  const cutOnlyCand = discovered.candidates.find((c) => c.session.id === cutOnlyRewindId);
+  assert.equal(
+    cutOnlyCand?.throughMessageID,
+    undefined,
+    "no post-cut message must not point at cut",
+  );
+  assert.equal(cutOnlyCand?.discoveryScore, 0);
+  assert.equal(
+    cutOnlyCand?.fullyScanned,
+    false,
+    "unscanned kept prefix must remain fallback-eligible",
+  );
+
+  // 用返回的 throughMessageID 读取窗口必须完整命中活动分支且不包含废弃文本。
+  const win = await store.readTranscriptWindow({
+    sessionID: activeRewindId,
+    throughMessageID: activeCand!.throughMessageID!,
+    partFilter: "searchable_text",
+    limits: { maxMessageRows: 96, maxPartRows: 384, maxDataBytes: 98_304 },
+  });
+  assert.equal(win.boundaryFound, true);
+  assert.equal(win.truncated, false);
+  assert.ok(win.messages.some((m) => m.info.id === "m_active"));
+});
