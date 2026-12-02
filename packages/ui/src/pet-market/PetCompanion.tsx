@@ -63,7 +63,14 @@ function RoamingCompanion({
             aria-label={intl.formatMessage({ id: "petMarket.talkTo" }, { name })}
             className="flex w-20 items-center justify-center rounded-lg p-1 focus-visible:outline-2 focus-visible:outline-brand [app-region:no-drag]"
           >
-            <PetSprite id={id} installed expression={status} action={action} animated />
+            <PetSprite
+              id={id}
+              installed
+              expression={status}
+              action={action}
+              animated
+              steppingMode="discrete"
+            />
           </button>
         </div>
       </div>

@@ -48,7 +48,15 @@ function PetBody({
       title={intl.formatMessage({ id: "petMarket.dragDesktop" })}
       className="flex h-32 w-28 shrink-0 items-center justify-center self-center rounded-lg text-ui-sm focus-visible:outline-2 focus-visible:outline-brand [app-region:no-drag]"
     >
-      <PetSprite id={id} installed animated expression={status} action={action} size={112} />
+      <PetSprite
+        id={id}
+        installed
+        animated
+        steppingMode="discrete"
+        expression={status}
+        action={action}
+        size={112}
+      />
     </button>
   );
 }

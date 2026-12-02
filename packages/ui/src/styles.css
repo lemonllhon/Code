@@ -1459,25 +1459,33 @@ textarea:autofill:focus {
   }
 }
 
-/* 会话引用 armed 状态只改变边框/阴影，不移动布局；reduced-motion 保留静态目标提示。 */
-.session-reference-target {
+/* 会话引用 armed 状态只改变伪元素描边透明度，避免动画 box-shadow + CSS 变量触发每帧重绘；
+   reduced-motion 保留静态目标提示。 */
+.session-reference-target::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 62%, transparent);
+  will-change: opacity;
   animation: session-reference-breathe 1.6s ease-in-out infinite;
 }
 
 @keyframes session-reference-breathe {
   0%,
   100% {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 28%, transparent);
+    opacity: 0.45;
   }
   50% {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 62%, transparent);
+    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .session-reference-target {
+  .session-reference-target::after {
     animation: none;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 50%, transparent);
+    opacity: 0.8;
   }
 }
 
@@ -1526,13 +1534,15 @@ textarea:autofill:focus {
   }
 }
 
+/* 改用纯合成器 opacity 呼吸，避免 background-position 每帧触发图片占位重绘。 */
 @keyframes markdown-image-loading-shimmer {
-  from {
-    background-position: 100% 0;
+  0%,
+  100% {
+    opacity: 0.6;
   }
 
-  to {
-    background-position: -100% 0;
+  50% {
+    opacity: 1;
   }
 }
 
@@ -1544,13 +1554,14 @@ textarea:autofill:focus {
     var(--color-background) 50%,
     var(--color-card) 100%
   );
-  background-size: 240% 100%;
-  animation: markdown-image-loading-shimmer 1.8s linear infinite;
+  will-change: opacity;
+  animation: markdown-image-loading-shimmer 1.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .markdown-image-loading-shimmer {
     animation: none;
+    opacity: 1;
   }
 }
 
@@ -1717,16 +1728,15 @@ textarea:autofill:focus {
   }
 }
 
+/* 改用纯合成器 opacity 呼吸，避免 background-color/box-shadow + CSS 变量触发主线程每帧重算。 */
 @keyframes workspace-remote-connecting-breathe {
   0%,
   100% {
-    background-color: color-mix(in oklab, var(--color-brand) 10%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-brand) 10%, transparent);
+    opacity: 0.65;
   }
 
   50% {
-    background-color: color-mix(in oklab, var(--color-brand) 16%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-brand) 18%, transparent);
+    opacity: 1;
   }
 }
 
@@ -1752,6 +1762,9 @@ textarea:autofill:focus {
 }
 
 .workspace-remote-connecting-breathe {
+  background-color: color-mix(in oklab, var(--color-brand) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-brand) 16%, transparent);
+  will-change: opacity;
   animation: workspace-remote-connecting-breathe 1.8s ease-in-out infinite;
 }
 
@@ -1858,6 +1871,28 @@ textarea:autofill:focus {
 html[data-lcode-visibility="hidden"] *,
 html[data-lcode-visibility="hidden"] *::before,
 html[data-lcode-visibility="hidden"] *::after {
+  animation-play-state: paused !important;
+}
+
+/* 窗口失焦未最小化时（Windows document.hidden 仍为 false）暂停工作区装饰性无限动画，
+   避免高刷屏后台持续唤醒合成器与 GPU；不影响一次性交互过渡或功能倒计时。 */
+html[data-lcode-window-focus="blurred"] .composer-model-spark,
+html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before,
+html[data-lcode-window-focus="blurred"] .wf-agent-avatar *,
+html[data-lcode-window-focus="blurred"] .thought-level-pixel-belt,
+html[data-lcode-window-focus="blurred"] .thought-level-brain,
+html[data-lcode-window-focus="blurred"] .thought-level-thumb::before,
+html[data-lcode-window-focus="blurred"] .token-usage-wave,
+html[data-lcode-window-focus="blurred"] .token-usage-live-dot,
+html[data-lcode-window-focus="blurred"] .animated-gradient-text,
+html[data-lcode-window-focus="blurred"] .cua-group-gradient-text,
+html[data-lcode-window-focus="blurred"] .wf-ws-shine,
+html[data-lcode-window-focus="blurred"] .wf-lamp-running,
+html[data-lcode-window-focus="blurred"] .session-reference-target::after,
+html[data-lcode-window-focus="blurred"] .markdown-image-loading-shimmer,
+html[data-lcode-window-focus="blurred"] .workspace-remote-connecting-breathe,
+html[data-lcode-window-focus="blurred"] .browser-use-operation-breathe,
+html[data-lcode-window-focus="blurred"] .generated-image-cell {
   animation-play-state: paused !important;
 }
 
@@ -2335,6 +2370,7 @@ html[data-lcode-visibility="hidden"] *::after {
 }
 @media (prefers-reduced-motion: no-preference) {
   .wf-lamp-running {
+    will-change: transform, opacity;
     animation: wf-beat var(--wf-beat, 1.6s) var(--wf-ease, ease-in-out) infinite;
   }
 }
@@ -2386,18 +2422,11 @@ html[data-lcode-visibility="hidden"] *::after {
   transform-origin: left center;
   animation: wf-rail-grow var(--wf-t-ink) var(--wf-ease);
 }
+/* 改用纯合成器 opacity 呼吸，避免 background-position + background-clip:text 每帧重栅格文字。 */
 .wf-ws-shine {
-  color: transparent;
-  background: linear-gradient(
-    90deg,
-    var(--color-foreground-subtle) 0%,
-    var(--color-foreground) 40%,
-    var(--color-foreground-subtle) 80%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: wf-ws-shine 2.4s linear infinite;
+  color: var(--color-foreground-subtle);
+  will-change: opacity;
+  animation: wf-ws-shine 2.4s ease-in-out infinite;
 }
 @keyframes wf-ws-land {
   0% {
@@ -2411,8 +2440,12 @@ html[data-lcode-visibility="hidden"] *::after {
   }
 }
 @keyframes wf-ws-shine {
-  to {
-    background-position: 200% 0;
+  0%,
+  100% {
+    opacity: 0.58;
+  }
+  50% {
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2424,8 +2457,7 @@ html[data-lcode-visibility="hidden"] *::after {
   }
   .wf-ws-shine {
     animation: none;
-    color: var(--color-foreground-subtle);
-    background: none;
+    opacity: 1;
   }
 }
 /* 面板保持明亮、五官保持深色，避免主题切换把角色反转成黑色屏幕脸。 */
@@ -2678,6 +2710,7 @@ html[data-lcode-visibility="hidden"] *::after {
     animation-delay: var(--wf-avatar-phase);
   }
   .wf-sprout-key-active {
+    fill: var(--wf-sprout-yellow);
     animation: wf-sprout-key 520ms ease-in-out infinite;
     animation-delay: var(--wf-avatar-phase);
   }
@@ -2827,14 +2860,15 @@ html[data-lcode-visibility="hidden"] *::after {
     transform: translateY(1.1px);
   }
 }
+/* 改用 opacity 闪烁替代 SVG fill + CSS 变量动画，避免每帧触发主线程样式重算与 SVG 重绘。 */
 @keyframes wf-sprout-key {
   0%,
   100% {
-    fill: var(--wf-sprout-paper);
+    opacity: 0.45;
   }
   45%,
   65% {
-    fill: var(--wf-sprout-yellow);
+    opacity: 1;
   }
 }
 @keyframes wf-sprout-rain {
@@ -2973,24 +3007,20 @@ html[data-lcode-visibility="hidden"] *::after {
     transform: scale(0.6);
   }
 }
+/* 静态 3px 光晕留在 .wf-lamp-running 上，心跳关键帧只做 transform/opacity 合成，消除每帧 box-shadow 重绘。 */
 @keyframes wf-beat {
-  0% {
+  0%,
+  100% {
     transform: scale(1);
-    box-shadow:
-      0 0 0 3px color-mix(in oklab, var(--color-warning) 20%, transparent),
-      0 0 0 3px color-mix(in oklab, var(--color-warning) 35%, transparent);
+    opacity: 0.85;
   }
   12% {
     transform: scale(1.12);
+    opacity: 1;
   }
   40% {
     transform: scale(1);
-  }
-  70%,
-  100% {
-    box-shadow:
-      0 0 0 3px color-mix(in oklab, var(--color-warning) 20%, transparent),
-      0 0 0 8px color-mix(in oklab, var(--color-warning) 0%, transparent);
+    opacity: 0.92;
   }
 }
 @media (prefers-reduced-motion: reduce) {

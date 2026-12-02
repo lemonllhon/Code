@@ -31,11 +31,13 @@ test(
     const wallpaper = page.getByTestId("wallpaper-settings");
     await wallpaper.getByRole("combobox", { name: "壁纸选择", exact: true }).waitFor();
     assert.equal(await wallpaper.getByRole("button", { name: "选择图片", exact: true }).count(), 0);
+    assert.equal(await wallpaper.getByTestId("wallpaper-appearance-controls").count(), 0);
     assert.equal(await page.locator("#searches").textContent(), "0");
     await wallpaper.getByRole("combobox", { name: "壁纸选择", exact: true }).click();
     const custom = page.getByRole("option", { name: "自选图片", exact: true });
     assert.equal(await custom.getAttribute("data-disabled"), null);
     await custom.click();
+    await wallpaper.getByTestId("wallpaper-appearance-controls").waitFor();
     await wallpaper.getByRole("button", { name: "选择图片", exact: true }).click();
     const dialog = page.getByTestId("wallpaper-market");
     await dialog.getByTestId("wallpaper-market-abc123").waitFor();
@@ -187,6 +189,7 @@ test(
       0,
     );
     assert.equal(await wallpaper.getByTestId("wallpaper-slideshow").count(), 0);
+    assert.equal(await wallpaper.getByTestId("wallpaper-appearance-controls").count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
     for (const mode of ["web", "offline"]) {

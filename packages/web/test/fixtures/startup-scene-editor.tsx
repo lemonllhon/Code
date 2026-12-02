@@ -27,10 +27,14 @@ let directSettings = value;
 let settings: AppSettings = { desktopStartupAnimation: { ...value, mode: "cinematic" } };
 let finishStorage: (() => void) | undefined;
 let lastResult: StartupAnimationUpdateResult | undefined;
+let settingsReads = 0;
 const listeners = new Set<() => void>();
 const services = {
   settingService: {
-    get: async () => settings,
+    get: async () => {
+      settingsReads += 1;
+      return settings;
+    },
     updateStartupAnimation: async (request: StartupAnimationUpdate) => {
       lastResult = applyStartupAnimationUpdate(settings.desktopStartupAnimation, request);
       if (lastResult.status === "applied") {
@@ -69,6 +73,9 @@ const fixture = {
   storedMedia,
   imageId,
   readSettings: () => settings,
+  get settingsReads() {
+    return settingsReads;
+  },
   get lastResult() {
     return lastResult;
   },

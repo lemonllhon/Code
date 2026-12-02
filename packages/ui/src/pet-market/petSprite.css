@@ -6,6 +6,10 @@
   will-change: transform;
   animation: var(--pet-frame-animation) var(--pet-frame-duration) steps(1, end) infinite;
 }
+/* 实时桌宠表面使用离散帧边界定时器更新 transform，不挂载无限 CSS 动画以避免高刷空唤醒。 */
+.pet-market-sprite[data-animated="discrete"] {
+  will-change: transform;
+}
 [data-action="idle"] > .pet-market-sprite {
   --pet-frame-animation: pet-market-idle;
   --pet-frame-duration: 6600ms;

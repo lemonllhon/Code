@@ -69,7 +69,10 @@ export function WallpaperSettingsSection() {
         ) : null}
       </div>
       {record.source === "custom" ? <WallpaperSlideshowControls /> : null}
-      <WallpaperAppearanceControls />
+      {/* 背景关闭时隐藏外观调节区（IndexedDB 参数继续保留），避免误导用户以为模糊/遮罩仍在生效。 */}
+      {record.source !== "none" ? (
+        <WallpaperAppearanceControls showFill={record.source !== "aemeath"} disabled={busy} />
+      ) : null}
       <WallpaperMarketDialog open={open && record.source === "custom"} onOpenChange={setOpen} />
       {(record.source === "baili" || record.source === "aemeath") && !builtinUrl(record.source) ? (
         <p className="text-ui-caption text-foreground-subtle">{text("unavailable")}</p>

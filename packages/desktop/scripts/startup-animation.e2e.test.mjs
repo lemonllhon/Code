@@ -330,13 +330,20 @@ test(
           0,
         );
         await page.getByRole("option", { name: "关闭", exact: true }).click();
-        await page.getByRole("button", { name: "预览动画", exact: true }).waitFor();
+        await page.waitForFunction(() =>
+          document.querySelector('[aria-label="启动动画"]')?.textContent?.includes("关闭"),
+        );
+        assert.equal(await page.getByRole("button", { name: "预览动画", exact: true }).count(), 0);
+        assert.equal(await page.getByRole("combobox", { name: "视频音量" }).count(), 0);
         await animation.click();
         await page.getByRole("option", { name: hasMedia ? "白璃" : "原始", exact: true }).click();
+        await page.getByRole("button", { name: "预览动画", exact: true }).waitFor();
         const volume = page.getByRole("combobox", { name: "视频音量" });
         if (hasMedia) {
           await volume.click();
           await page.getByRole("option", { name: "25%", exact: true }).click();
+        } else {
+          assert.equal(await volume.count(), 0);
         }
         await page.reload();
         await animation.waitFor();

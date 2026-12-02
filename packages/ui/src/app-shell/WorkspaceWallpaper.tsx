@@ -95,6 +95,9 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   const [foreground, setForeground] = useState(
     () => typeof document !== "undefined" && !document.hidden,
   );
+  // 初始不读 !document.hasFocus()，避免 showInactive() 启动窗口的正常壁纸播放被拦截；
+  // 仅在显式失焦（blur）后暂停，并在 focus / 交互 / 前台可见恢复时立即续播。
+  const [windowBlurred, setWindowBlurred] = useState(false);
   const [starting, setStarting] = useState(
     () =>
       typeof document !== "undefined" &&
@@ -108,7 +111,8 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   const hasCustomImage = record.source === "custom" && Boolean(image);
   // 最小化曾卸载壁纸并清空 ready，恢复解码前右侧会露出主题底色；后台只暂停，保留展示实例。
   const enabled = supported && active && visible && !starting && record.source !== "none";
-  useWallpaperSlideshow(enabled && foreground && !reduced);
+  const playbackPaused = !foreground || windowBlurred;
+  useWallpaperSlideshow(enabled && !playbackPaused && !reduced);
   useEffect(() => {
     if (!supported || !layer.current) return;
     const shell = layer.current.parentElement!;
@@ -116,7 +120,13 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
       setVisible(entry?.isIntersecting ?? false),
     );
     observer.observe(shell);
-    const visibility = () => setForeground(!document.hidden);
+    const visibility = () => {
+      const nextForeground = !document.hidden;
+      setForeground(nextForeground);
+      if (nextForeground) setWindowBlurred(false);
+    };
+    const handleBlur = () => setWindowBlurred(true);
+    const handleFocus = () => setWindowBlurred(false);
     const startup = new MutationObserver(() =>
       setStarting(document.documentElement.classList.contains("lcode-startup-active")),
     );
@@ -124,11 +134,19 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const change = () => setReduced(motion.matches);
     document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("blur", handleBlur);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("pointerdown", handleFocus, { capture: true, passive: true });
+    window.addEventListener("keydown", handleFocus, { capture: true, passive: true });
     motion.addEventListener("change", change);
     return () => {
       observer.disconnect();
       startup.disconnect();
       document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("blur", handleBlur);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("pointerdown", handleFocus, { capture: true });
+      window.removeEventListener("keydown", handleFocus, { capture: true });
       motion.removeEventListener("change", change);
     };
   }, [supported]);
@@ -166,28 +184,30 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
       data-testid="workspace-wallpaper"
     >
       {enabled ? (
-        <div
-          className="absolute inset-0"
-          data-testid="wallpaper-media"
-          style={{ filter: appearance.blur ? `blur(${appearance.blur}px)` : undefined }}
-        >
-          <WallpaperMedia
-            key={record.source}
-            record={record}
-            image={image}
-            fill={appearance.fill}
-            url={url}
-            reduced={reduced}
-            paused={!foreground}
-            onReady={setReady}
+        <>
+          <div
+            className="absolute inset-0"
+            data-testid="wallpaper-media"
+            style={{ filter: appearance.blur ? `blur(${appearance.blur}px)` : undefined }}
+          >
+            <WallpaperMedia
+              key={record.source}
+              record={record}
+              image={image}
+              fill={appearance.fill}
+              url={url}
+              reduced={reduced}
+              paused={playbackPaused}
+              onReady={setReady}
+            />
+          </div>
+          <div
+            className="absolute inset-0"
+            data-wallpaper-tint="true"
+            style={{ opacity: appearance.maskOpacity }}
           />
-        </div>
+        </>
       ) : null}
-      <div
-        className="absolute inset-0"
-        data-wallpaper-tint="true"
-        style={{ opacity: appearance.maskOpacity }}
-      />
     </div>
   );
 }

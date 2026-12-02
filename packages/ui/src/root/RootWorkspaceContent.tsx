@@ -108,15 +108,36 @@ export function RootWorkspaceContent({
   }, [isSettingsTabActive, workspaceShellPath]);
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const syncVisibility = () => {
-      document.documentElement.dataset.lcodeVisibility = document.hidden ? "hidden" : "visible";
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const root = document.documentElement;
+    // 窗口失焦未最小化时 Windows 上 document.hidden 仍为 false；通过独立焦点态暂停工作区装饰性无限动画。
+    // 初始默认 focused（不读 !document.hasFocus()），避免 showInactive() 启动窗口或自动化测试被误暂停。
+    const setFocusState = (state: "focused" | "blurred") => {
+      if (root.dataset.lcodeWindowFocus !== state) {
+        root.dataset.lcodeWindowFocus = state;
+      }
     };
+    const syncVisibility = () => {
+      root.dataset.lcodeVisibility = document.hidden ? "hidden" : "visible";
+      if (!document.hidden) setFocusState("focused");
+    };
+    const handleBlur = () => setFocusState("blurred");
+    const handleFocus = () => setFocusState("focused");
+    setFocusState("focused");
     syncVisibility();
     document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("blur", handleBlur);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("pointerdown", handleFocus, { capture: true, passive: true });
+    window.addEventListener("keydown", handleFocus, { capture: true, passive: true });
     return () => {
       document.removeEventListener("visibilitychange", syncVisibility);
-      delete document.documentElement.dataset.lcodeVisibility;
+      window.removeEventListener("blur", handleBlur);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("pointerdown", handleFocus, { capture: true });
+      window.removeEventListener("keydown", handleFocus, { capture: true });
+      delete root.dataset.lcodeVisibility;
+      delete root.dataset.lcodeWindowFocus;
     };
   }, []);
 

@@ -102,3 +102,56 @@ windowControllerTaskListRegistry [唯一 Renderer 列表索引缓存所有者]
 5. **`listTaskList` 合批单测**：扩展 `windowControllerTaskListRegistry.budget.test.ts`，验证高频非结构性 `updatedAt`/activity 突发增量被合批为单次通知且不驱逐 `sortBy: "created"` 或无关 `kind` 缓存，同时结构性状态变更仍微任务即时生效。
 6. **长单轮瞬态事件上限单测**：在 `InMemorySessionEventStore` 单测中模拟单个长 turn 持续追加 > 2,000 条 `ModelStreaming` / `ToolCallProgress`，断言 `retainedTransient <= 1024`、`pendingPublication` 未被误淘汰、持久化事件零丢失、`latestSequenceNumber` 单调递增，且 `unbounded` 模式不受影响。
 7. **全量验证门禁**：执行相关单元测试、`pnpm architecture:check --changed`、变更文件 `oxfmt --check` 与 `oxlint`、以及根工作区 `pnpm typecheck`（8 GiB 堆）与 Playwright E2E 回归验证。
+
+---
+
+## 第二轮治理：失焦高刷零空耗、桌宠离散跳帧、残余重绘动画、重复快照与外观设置收敛（2026-12-02）
+
+### 实测对照证据（240Hz RTX 3070 Laptop 真机 `14:07–14:15`）
+
+第一轮修复后，长会话编辑重发（`editUserQuery` 59ms 纯回退入队）、只读查询（0.6–43.9ms）、瞬态事件驻留（<= 1024）与 CLI 堆内存（105–140 MB）全部收敛；但 240Hz 屏下仍有剩余空闲 CPU/GPU 占用，并通过“切到设置页（工作区 `inert`）vs 停留在工作区”的真机 A/B 实测锁定全部来源：
+
+- 工作区可见但窗口失焦（Windows 未最小化，`document.hidden === false`）：Renderer `43.2%` / GPU `58.9%`；
+- 切到设置页暂停工作区动画后：立即降至 Renderer `7.8%`（`-35.4%`） / GPU `18.2%`（`-40.7%`）；
+- 剩余 `7.8%` Renderer / `18.2%` GPU 全部来自始终置顶的透明桌面宠物 `BrowserWindow`：CSS `steps(1, end) infinite` 在 240Hz 屏上每秒唤醒合成器 240 次，只为渲染 `0.9 FPS` 的待机精灵图。
+- 同时结合外观设置页现状：工作区背景关闭时仍展示并可拖动 4 项调节控件、启动动画关闭/静音模板时仍占位显示置灰的「视频音量」「预览动画」、桌面宠物仅显示「显示位置」却不告知当前已启用的宠物及其活跃状态。
+
+### 设计与状态所有者
+
+```text
+1. 窗口失焦装饰动画暂停（RootWorkspaceContent 唯一写 data-lcode-window-focus）：
+   初始 "focused"（绝不用 !document.hasFocus() 初始化，兼容 showInactive() 测试）
+     ├─ window blur  ──▶ html[data-lcode-window-focus="blurred"]（CSS 暂停工作区装饰性无限动画）
+     └─ window focus / pointerdown / keydown / !document.hidden ──▶ 恢复 "focused"
+
+2. 桌面宠物实时面离散步进（petSpriteFrames.ts + PetSprite steppingMode="discrete"）：
+   DesktopPetSurface / PetCompanion ──▶ steppingMode="discrete"
+     ├─ data-animated="discrete"（不挂 CSS @keyframes，帧间零 VSync 唤醒）
+     ├─ 按 Codex Pets 精确帧间隔 setTimeout 推进 transform: translate3d(-frame*12.5%, 0, 0)
+     │    · idle：6 帧 / 6600ms（< 1 次/秒，较 240Hz 降低 264×）
+     │    · reduced-motion 或 ownerDocument.hidden 自动暂停并归位
+     └─ PetActionPreviewGrid 保留默认 steppingMode="css"，不破坏预览动画测试契约
+
+3. 残余 6 处非合成无限 CSS 动画（styles.css）：
+   - session-reference-breathe：改为伪元素 ::after + opacity 呼吸
+   - markdown-image-loading-shimmer：改为静态渐变 + opacity 呼吸
+   - workspace-remote-connecting-breathe：改为静态底色/边框 + opacity 呼吸
+   - wf-ws-shine：改为语义前景色 + opacity 呼吸
+   - wf-sprout-key：改为固定黄键填充 + opacity 呼吸（保留 WorkflowAgentFace 既有断言）
+   - wf-beat：改为静态 3px 光晕 + transform/opacity 搏动（去除 keyframe 内 box-shadow 与 CSS 变量）
+
+4. 外观设置页状态一致性（Settings UI，状态所有者不变）：
+   - WallpaperSettingsSection：source==="none" 隐藏外观调节控件（IndexedDB 参数保留）；source==="aemeath" 隐藏不生效的填充方式；busy 期间禁用调节控件；WorkspaceWallpaper 关闭时不挂载 data-wallpaper-tint。
+   - StartupAnimationSettingsSection：mode==="off" 隐藏视频音量与预览动画；非视频音频模式（simple 或已配置静音场景模板）隐藏视频音量。
+   - PetSettingsSection：修正描述文案覆盖桌面与快捷对话；展示当前已启用宠物名称（关闭显示时标明已暂停显示）及快捷停用入口，未启用宠物时给出清晰提示，保留 data-testid="pet-display-mode" 契约。
+
+5. 任务列表重复快照去重（windowControllerTaskListRegistry.ts）：
+   - 首次快照照常清空缓存并通知；后续若收到内容与现有 taskRows 等价（仅允许心跳 lastActivityAt 变化）的快照帧，更新行投影但不清空 queryCache、不触发多余 listTaskList 通知。
+```
+
+### 第二轮验收场景
+
+1. **宠物离散帧调度单测**：验证 `petSpriteFrames.ts` 9 个动作的总周期、帧数和逐帧时长与 `petSprite.css` 完全对齐，以及 `PetSprite` `steppingMode="discrete"` 的属性与无 CSS 动画行为。
+2. **渲染动画与失焦暂停回归测试**：扩展 `rendererAnimationPerformance.test.ts`，验证 6 个动画不再使用 `box-shadow` / `background-position` / `background-color` / `fill` + `var(--`、存在 `html[data-lcode-window-focus="blurred"]` 暂停规则、以及 `aemeathWallpaper.ts` 在非眨眼期间采用定时调度而非持续 `rAF`。
+3. **重复快照去重单测**：扩展 `windowControllerTaskListRegistry.budget.test.ts`，验证等价快照不驱逐缓存、不触发通知，内容变化快照正常刷新。
+4. **外观设置与动态壁纸 E2E**：验证工作区背景关闭隐藏调节项且重新开启恢复参数、启动动画关闭/静音场景隐藏无关控件、桌面宠物设置显示当前宠物与窄屏无溢出、以及 `wallpaper-visibility` / `composer-model-emphasis` / `startup-scene-editor` / `appearance-wallpaper` 回归全部通过。

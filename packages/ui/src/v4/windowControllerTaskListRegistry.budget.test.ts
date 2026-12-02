@@ -271,8 +271,45 @@ test("Controller ignores lastActivityAt-only heartbeat deltas but invalidates st
     } as unknown as WindowHostControllerFrame);
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(notifications, initialNotifications + 1);
-    await registry.list("active-q", version, query);
+    const updatedCached = registry.list("active-q", version, query);
+    await updatedCached;
     assert.equal(listCalls, 2);
+
+    // 后续若下发内容与当前投影等价（仅允许心跳时间戳变化）的重复快照，不应清空缓存或触发多余通知。
+    emit({
+      topic,
+      subscriptionId: topic,
+      logEpoch: "epoch",
+      fromSeq: 0,
+      toSeq: 4,
+      sentAt: 4,
+      payload: {
+        kind: "snapshot",
+        snapshot: { protocolVersion: 1, logEpoch: "epoch", tasks: [makeRow(4000, "idle")] },
+      },
+    } as unknown as WindowHostControllerFrame);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(notifications, initialNotifications + 1);
+    assert.equal(registry.list("active-q", version, query), updatedCached);
+    assert.equal(listCalls, 2);
+
+    // 内容发生真实变化的新快照必须立即失效缓存并通知订阅者。
+    emit({
+      topic,
+      subscriptionId: topic,
+      logEpoch: "epoch",
+      fromSeq: 0,
+      toSeq: 5,
+      sentAt: 5,
+      payload: {
+        kind: "snapshot",
+        snapshot: { protocolVersion: 1, logEpoch: "epoch", tasks: [makeRow(5000, "running")] },
+      },
+    } as unknown as WindowHostControllerFrame);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(notifications, initialNotifications + 2);
+    await registry.list("active-q", version, query);
+    assert.equal(listCalls, 3);
   } finally {
     dispose();
   }

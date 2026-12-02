@@ -108,3 +108,22 @@ export function shouldEvictTaskListQuery(
     (next !== undefined && matchesTaskListMembershipKind(next.membership, query.kind))
   );
 }
+
+/**
+ * 判断后续快照是否与当前行投影内容等价（仅允许 `activity.lastActivityAt` 心跳差异），
+ * 避免启动初始化或重复重同步下发等价快照时无谓清空 queryCache 并触发 listTaskList 突发风暴。
+ */
+export function isTaskSnapshotEquivalent(
+  previousRows: ReadonlyMap<string, WindowHostControllerTaskRow>,
+  nextTasks: readonly WindowHostControllerTaskRow[],
+  keyOf: (address: WindowHostControllerTaskRow["address"]) => string,
+): boolean {
+  if (previousRows.size !== nextTasks.length) return false;
+  for (const row of nextTasks) {
+    const previous = previousRows.get(keyOf(row.address));
+    if (!previous || !isHeartbeatOnlyTaskRowChange(previous, row)) {
+      return false;
+    }
+  }
+  return true;
+}

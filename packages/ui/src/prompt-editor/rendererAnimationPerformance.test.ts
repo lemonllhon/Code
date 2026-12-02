@@ -103,4 +103,53 @@ test("tokenUsageStatusBar、渐变加载文案与桌宠动画仅使用 GPU 合�
     petSpriteCss,
     /\.pet-market-sprite\[data-animated="true"\]\s*\{[^}]*will-change:\s*transform;/u,
   );
+  assert.match(
+    petSpriteCss,
+    /\.pet-market-sprite\[data-animated="discrete"\]\s*\{[^}]*will-change:\s*transform;/u,
+  );
+});
+
+test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动画，爱弥斯壁纸睁眼间歇不持续空跑 rAF", () => {
+  const stylesCss = readFileSync(resolve(uiSrcDir, "styles.css"), "utf8");
+  for (const name of [
+    "session-reference-breathe",
+    "markdown-image-loading-shimmer",
+    "workspace-remote-connecting-breathe",
+    "wf-ws-shine",
+    "wf-sprout-key",
+    "wf-beat",
+  ]) {
+    const match = stylesCss.match(
+      new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`, "u"),
+    );
+    assert.ok(match, `应存在 @keyframes ${name}`);
+    assert.doesNotMatch(
+      match[1]!,
+      /\b(?:box-shadow|background-position|background-color|fill)\s*:/u,
+      `@keyframes ${name} 不应动画触发每帧重绘的样式属性`,
+    );
+    assert.doesNotMatch(match[1]!, /var\(--/u, `@keyframes ${name} 不应引用 CSS 变量`);
+  }
+
+  for (const selector of [
+    'html[data-lcode-window-focus="blurred"] .composer-model-spark',
+    'html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before',
+    'html[data-lcode-window-focus="blurred"] .wf-agent-avatar *',
+    'html[data-lcode-window-focus="blurred"] .token-usage-wave',
+  ]) {
+    assert.ok(stylesCss.includes(selector), `窗口失焦规则应覆盖 ${selector}`);
+  }
+
+  const aemeathPath = resolve(
+    uiSrcDir,
+    "../../desktop/src/renderer/src/startup/aemeathWallpaper.ts",
+  );
+  const aemeathSrc = readFileSync(aemeathPath, "utf8");
+  assert.match(aemeathSrc, /window\.setTimeout\(/u, "睁眼间歇应通过定时器低频推进时钟");
+  assert.match(aemeathSrc, /window\.addEventListener\("blur"/u, "窗口失焦应暂停爱弥斯时钟");
+  assert.doesNotMatch(
+    aemeathSrc,
+    /windowBlurred\s*=\s*!document\.hasFocus\(\)/u,
+    "初始不得按 hasFocus 拦截无焦点启动窗口",
+  );
 });

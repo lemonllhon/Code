@@ -1,21 +1,20 @@
+import { useEffect, useRef } from "react";
 import { PawPrint } from "lucide-react";
+import { useOwnerDocument } from "@/components/ui/owner-document.js";
 import { usePetImage } from "@/hooks/usePetMarket.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import {
+  getNextPetSpriteFrameIndex,
+  getPetSpriteFrameDurationMs,
+  getPetSpriteFrameTransform,
+  petActions,
+  type PetAction,
+} from "./petSpriteFrames.js";
 import "./petSprite.css";
 
+export { petActions, type PetAction };
 export type PetExpression = "idle" | "running" | "needsInput" | "ready" | "error" | "offline";
-export const petActions = [
-  "idle",
-  "runningRight",
-  "runningLeft",
-  "waving",
-  "jumping",
-  "failed",
-  "waiting",
-  "running",
-  "review",
-] as const;
-export type PetAction = (typeof petActions)[number];
+export type PetSpriteSteppingMode = "css" | "discrete";
 const expressions: Record<PetExpression, PetAction> = {
   idle: "idle",
   running: "running",
@@ -30,6 +29,7 @@ export function PetSprite({
   expression = "idle",
   size = 72,
   animated = false,
+  steppingMode = "css",
   action,
 }: {
   id: string;
@@ -37,6 +37,7 @@ export function PetSprite({
   expression?: PetExpression;
   size?: number;
   animated?: boolean;
+  steppingMode?: PetSpriteSteppingMode;
   action?: PetAction;
 }) {
   const { media, failed } = usePetImage(id, installed);
@@ -48,6 +49,7 @@ export function PetSprite({
       expression={expression}
       size={size}
       animated={animated}
+      steppingMode={steppingMode}
       action={action}
     />
   );
@@ -59,6 +61,7 @@ export function PetSpriteFrame({
   expression = "idle",
   size = 72,
   animated = false,
+  steppingMode = "css",
   action,
 }: {
   id: string;
@@ -67,12 +70,76 @@ export function PetSpriteFrame({
   expression?: PetExpression;
   size?: number;
   animated?: boolean;
+  steppingMode?: PetSpriteSteppingMode;
   action?: PetAction;
 }) {
   const { intl } = useLCodeIntl();
+  const ownerDoc = useOwnerDocument() ?? (typeof document !== "undefined" ? document : undefined);
+  const spriteRef = useRef<HTMLSpanElement>(null);
   const currentAction = action ?? expressions[expression];
+  const discrete = animated && steppingMode === "discrete";
   const count = media?.image.version === 2 ? 11 : 9;
   const height = media ? (size * (media.image.height / count)) / (media.image.width / 8) : size;
+
+  useEffect(() => {
+    const element = spriteRef.current;
+    if (!discrete || !media || !element) {
+      if (element) element.style.transform = "";
+      return;
+    }
+    // 根因：透明置顶桌宠窗口使用 CSS steps(1, end) infinite 会在 240Hz 屏上每秒唤醒合成器 240 次。
+    // 改由定时器仅在真实帧边界更新 translate3d（待机 < 1 次/秒），帧间零 VSync 唤醒且不触发 React 重渲染。
+    let frameIndex = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const view = ownerDoc?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
+    const motion =
+      typeof view?.matchMedia === "function"
+        ? view.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    const applyFrame = (index: number) => {
+      element.style.transform = getPetSpriteFrameTransform(index);
+    };
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = () => {
+      clearTimer();
+      if (ownerDoc?.hidden || motion?.matches) return;
+      const delay = getPetSpriteFrameDurationMs(currentAction, frameIndex);
+      timer = setTimeout(() => {
+        timer = null;
+        if (ownerDoc?.hidden || motion?.matches) return;
+        frameIndex = getNextPetSpriteFrameIndex(currentAction, frameIndex);
+        applyFrame(frameIndex);
+        schedule();
+      }, delay);
+    };
+    const sync = () => {
+      if (ownerDoc?.hidden || motion?.matches) {
+        clearTimer();
+        if (motion?.matches) {
+          frameIndex = 0;
+          applyFrame(0);
+        }
+        return;
+      }
+      applyFrame(frameIndex);
+      schedule();
+    };
+    applyFrame(0);
+    schedule();
+    ownerDoc?.addEventListener("visibilitychange", sync);
+    motion?.addEventListener("change", sync);
+    return () => {
+      clearTimer();
+      ownerDoc?.removeEventListener("visibilitychange", sync);
+      motion?.removeEventListener("change", sync);
+    };
+  }, [discrete, media, currentAction, ownerDoc]);
+
   return (
     <span
       aria-hidden="true"
@@ -87,8 +154,9 @@ export function PetSpriteFrame({
     >
       {media ? (
         <span
+          ref={spriteRef}
           className="pet-market-sprite block"
-          data-animated={animated}
+          data-animated={animated ? (discrete ? "discrete" : "true") : "false"}
           style={{
             width: "800%",
             height: "100%",

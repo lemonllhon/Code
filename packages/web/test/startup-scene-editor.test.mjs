@@ -169,6 +169,11 @@ test(
     await page.getByText("scene.png", { exact: true }).waitFor();
     await page.getByRole("button", { name: "保存动画" }).click();
     await page.waitForFunction(() => globalThis.startupSceneEditorFixture.storedMedia.length === 1);
+    // 静音自定义模板（爱弥斯）不显示无效的视频音量选择器；改等外部设置变更完成重读。
+    assert.equal(await page.getByRole("combobox", { name: "视频音量" }).count(), 0);
+    const readsBeforeExternal = await page.evaluate(
+      () => globalThis.startupSceneEditorFixture.settingsReads,
+    );
     await page.evaluate(async () => {
       const fixture = globalThis.startupSceneEditorFixture;
       await fixture.applyExternalChange({ type: "preferences", volume: 0.75 });
@@ -179,7 +184,10 @@ test(
         scene: { accent: "#010203" },
       });
     });
-    await page.getByRole("combobox", { name: "视频音量" }).filter({ hasText: "75%" }).waitFor();
+    await page.waitForFunction(
+      (previous) => globalThis.startupSceneEditorFixture.settingsReads > previous,
+      readsBeforeExternal,
+    );
     await page.evaluate(() => globalThis.startupSceneEditorFixture.finishStorage());
     await page.getByRole("status", { name: "" }).waitFor();
     const settings = await page.evaluate(

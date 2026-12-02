@@ -15,7 +15,11 @@ import {
 } from "@lcode/shared/lcode-protocol-v4";
 import { logger } from "@/logger.js";
 import { createAckActivationBarrier } from "./ackActivationBarrier.js";
-import { classifyTaskRowDelta, shouldEvictTaskListQuery } from "./windowControllerTaskListDelta.js";
+import {
+  classifyTaskRowDelta,
+  isTaskSnapshotEquivalent,
+  shouldEvictTaskListQuery,
+} from "./windowControllerTaskListDelta.js";
 
 interface WindowControllerTaskListRegistry {
   subscribe(listener: () => void): () => void;
@@ -87,6 +91,7 @@ export function getWindowControllerTaskListRegistry(
     }
   >();
   const taskRows = new Map<string, WindowHostControllerTaskRow>();
+  let hasAppliedSnapshot = false;
   let revision = 0;
   let started = false;
   let generation = 0;
@@ -146,6 +151,7 @@ export function getWindowControllerTaskListRegistry(
     recoveries.clear();
     queryCache.clear();
     taskRows.clear();
+    hasAppliedSnapshot = false;
     const ids = Array.from(subscriptionIds);
     subscriptionIds.clear();
     for (const subscriptionId of ids) {
@@ -241,12 +247,20 @@ export function getWindowControllerTaskListRegistry(
       const taskFrame = frame as WindowHostControllerTaskFrame;
       let notifyMode: "none" | "coalesced" | "immediate" = "none";
       if (taskFrame.payload.kind === "snapshot") {
+        // 首次快照照常清空缓存并通知；后续若内容与当前行投影完全等价（仅允许心跳时间戳变化），
+        // 仅更新行投影但不清空 queryCache、不触发多余 listTaskList RPC。
+        const nextTasks = taskFrame.payload.snapshot.tasks;
+        const equivalent =
+          hasAppliedSnapshot && isTaskSnapshotEquivalent(taskRows, nextTasks, taskAddressKey);
         taskRows.clear();
-        for (const row of taskFrame.payload.snapshot.tasks) {
+        for (const row of nextTasks) {
           taskRows.set(taskAddressKey(row.address), row);
         }
-        queryCache.clear();
-        notifyMode = "immediate";
+        hasAppliedSnapshot = true;
+        if (!equivalent) {
+          queryCache.clear();
+          notifyMode = "immediate";
+        }
       } else {
         for (const delta of taskFrame.payload.deltas) {
           const address = delta.op === "task.upserted" ? delta.task.address : delta.address;

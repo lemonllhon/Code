@@ -141,7 +141,7 @@ sequenceDiagram
 - 颜色搜索使用 [Wallhaven 官方 API](https://wallhaven.cc/help/api) 的 `colors` 参数（单个无 # 的预设十六进制色值），与关键词、分类及 SFW 条件组合。UI hook → 既有平台 searchWallpaperMarket → Main 传递同一可选 color 字段，shared 契约严格校验；不限颜色时不发送 colors。筛选或主题推荐色变化后从第一页请求，翻页和刷新保留当前色；关闭或新请求后丢弃晚到结果，手动指定色不受主题变化影响。
 - 填充方式为覆盖 cover、适应 contain、居中 center、平铺 tile。自选图片支持全部方式；动态视频支持前三种，平铺按居中显示；爱弥斯使用原有角色绘制布局。
 - 遮罩不透明度范围 0–99%，图片模糊 0–24 px，面板不透明度 0–100%。遮罩跟随主题背景色，只叠一次；模糊只影响媒体，不模糊文字；面板参数仅作用于项目结构侧栏/面板/标题栏，卡片、输入和 Portal 继续使用主题颜色，不修改窗口透明度。
-- 显示参数与图片、来源由 wallpaperStore 唯一持有，在同一 IndexedDB 记录中串行写入。导入/切换保留显示参数，关闭仍可调整；保存成功即发布，重启恢复。旧记录缺少参数时默认 cover / 80% 遮罩 / 0 px 模糊 / 0% 面板，保持原有外观；非法持久化参数归一为默认值，不增加迁移写入。
+- 显示参数与图片、来源由 wallpaperStore 唯一持有，在同一 IndexedDB 记录中串行写入。导入/切换保留显示参数；来源为「关闭」时设置页隐藏外观调节区，但保留已保存参数以便重新开启后立即恢复；来源为「爱弥斯（动态）」时隐藏不生效的填充方式控件。保存成功即发布，重启恢复。旧记录缺少参数时默认 cover / 80% 遮罩 / 0 px 模糊 / 0% 面板，保持原有外观；非法持久化参数归一为默认值，不增加迁移写入。
 - 网络通过 UI hook → IPlatformService → Desktop IPC 执行，Main 仅做受限外部请求，不持有背景业务状态。严格校验请求和响应，URL 与重定向仅允许 HTTPS Wallhaven 域，保留时长与格式校验；列表 JSON 与缩略图继续使用各 2 MiB 响应上限，壁纸原图不设字节上限。图片只下载到本机记录。市场不加入 AppSettings、Host、Agent 协议、relay 或远控恢复链路；Web/手机维持零壁纸 IO。
 
 ```mermaid
@@ -167,7 +167,8 @@ sequenceDiagram
 
 - 壁纸选择增加「爱弥斯（动态）」：内置角色原图配合双眼眨眼，不叠加启动阶段、标题或副标题，也不读取制作动画的自选背景或位置配置。仍由 wallpaperStore 唯一持久化选择，保存/重启恢复使用现有串行路径。
 - 眼部以外继续绘制原图。原始像素回归允许 GPU 读回重采样在极少数像素产生 1/255 舍入，禁止更大色差或可见变化；不以跨 GPU 的逐字节一致替代实际视觉验收。
-- Desktop 经 `IPlatformService.mountAemeathWallpaper` 提供局部 Canvas 展示控制器；UI hook 只负责挂载及 play/pause/dispose。与启动使用同一眨眼绘制器。项目隐藏/设置页/启动期间卸载；窗口后台/最小化保留 Canvas 并由展示器暂停时钟，恢复原实例续播；减少动态效果暂停并绘制睁眼静帧；加载失败回主题背景，过期加载不能重新激活。Web 不实现此能力，不创建媒体或读取本机配置。
+- Desktop 经 `IPlatformService.mountAemeathWallpaper` 提供局部 Canvas 展示控制器；UI hook 只负责挂载及 play/pause/dispose。与启动使用同一眨眼绘制器。项目隐藏/设置页/启动期间卸载；窗口后台/最小化或失焦保留 Canvas 并由展示器暂停时钟，恢复原实例续播；睁眼间歇使用低频定时推进时钟（约 20Hz），仅在临近及处于眨眼窗口时进入 `requestAnimationFrame` 绘制；减少动态效果暂停并绘制睁眼静帧；加载失败回主题背景，过期加载不能重新激活。Web 不实现此能力，不创建媒体或读取本机配置。
+- 壁纸关闭或不可见时不挂载遮罩层（`data-wallpaper-tint`）；窗口失焦（显式触发 `window` `blur` 后）暂停动态视频、幻灯片计时与爱弥斯 Canvas 眨眼，收到 `focus`、交互事件或前台 `visibilitychange` 后立即续播，且不以初始 `document.hasFocus()` 拦截无焦点启动窗口（如 `showInactive()`）的正常渲染。
 
 ```mermaid
 sequenceDiagram
