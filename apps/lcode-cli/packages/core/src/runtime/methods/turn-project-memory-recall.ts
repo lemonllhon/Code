@@ -1,0 +1,127 @@
+import { traceContextToLogContext } from "../deps.js";
+import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
+import { ProjectMemoryRecallIndex } from "../../memory/recall/index.js";
+import {
+  freezeMemoryInjection,
+  memoryEffectWorkspaceKey,
+} from "../../memory/effect-observation.js";
+import type { AgentRuntimeInternal } from "../internal.js";
+import type { RegularTurnLoopState } from "./turn-loop-state.js";
+import { appendTurnRequestEntries } from "./turn-output-token-continuation.js";
+
+export interface PreparedProjectMemoryRecall {
+  attachment?: string;
+  injection?: RegularTurnLoopState["memoryEffectInjection"];
+  scope?: RegularTurnLoopState["memoryEffectScope"];
+}
+
+export async function prepareProjectMemoryRecallForTurn(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+): Promise<PreparedProjectMemoryRecall> {
+  if (
+    state.memoryRecallAttempted ||
+    state.modelStepCount !== 0 ||
+    state.turnRequestState.outputTokenContinuationCount > 0
+  ) {
+    return {};
+  }
+
+  // attempt 必须先于任何 I/O 落位；否则失败重试或 provider failover 会重复扫描与注入。
+  state.memoryRecallAttempted = true;
+  const query = state.turnRecallQuery?.trim();
+  if (!query || !runtime.memoryRoot || !runtime.fileSystemPort) return {};
+
+  const startedAt = Date.now();
+  runtime.projectMemoryRecallIndex ??= new ProjectMemoryRecallIndex();
+  try {
+    const outcome = await runtime.projectMemoryRecallIndex.recall({
+      fileSystem: runtime.fileSystemPort,
+      query,
+      rootDir: runtime.memoryRoot,
+      signal: state.turnAbortSignal,
+      traceContext: state.turnTraceContext,
+      ...(runtime.config?.memory?.rankingExperimentEnabled === true
+        ? {
+            rankingExperiment: {
+              workspaceKey: memoryEffectWorkspaceKey(
+                runtime.config.memory.workspaceIdentity,
+                runtime.workspaceRoot,
+              ),
+              onUnavailable: () =>
+                runtime.logger?.warn("Memory ranking experiment unavailable", {
+                  event: "memory.ranking.unavailable",
+                  module: "core.runtime",
+                }),
+            },
+          }
+        : {}),
+    });
+    const prepared: PreparedProjectMemoryRecall = {};
+    if (outcome.attachment) {
+      prepared.attachment = outcome.attachment;
+      if (runtime.config?.memory?.observationEnabled === true) {
+        prepared.injection = freezeMemoryInjection(outcome.results);
+        prepared.scope = {
+          rootDir: runtime.memoryRoot,
+          workspaceKey: memoryEffectWorkspaceKey(
+            runtime.config.memory.workspaceIdentity,
+            runtime.workspaceRoot,
+          ),
+        };
+      }
+    }
+    if ((outcome.scan?.failedDirectories ?? 0) > 0 || (outcome.health?.failedFileCount ?? 0) > 0) {
+      // 部分扫描失败是显式健康事实，不应被当作完整的无匹配结果，也不能把原始路径写日志。
+      runtime.logger?.warn("Project memory recall was incomplete", {
+        ...traceContextToLogContext(state.turnTraceContext),
+        event: "memory.recall.incomplete",
+        failedDirectories: outcome.scan?.failedDirectories ?? 0,
+        failedFileCount: outcome.health?.failedFileCount ?? 0,
+        module: "core.runtime",
+      });
+    }
+    runtime.logger?.debug("Project memory recall completed", {
+      ...traceContextToLogContext(state.turnTraceContext),
+      candidateCount: outcome.candidateCount,
+      durationMs: Date.now() - startedAt,
+      event: "memory.recall.completed",
+      indexedCount: outcome.indexedCount,
+      matchCount: outcome.matchCount,
+      module: "core.runtime",
+      outputCharacterCount: outcome.attachment?.length ?? 0,
+    });
+    return prepared;
+  } catch (error) {
+    if (state.turnAbortSignal.aborted) return {};
+    // Recall 是可恢复的辅助上下文：扫描失败不能阻断用户主 turn，也不能回退注入整库正文。
+    runtime.logger?.warn("Project memory recall failed", {
+      ...traceContextToLogContext(state.turnTraceContext),
+      durationMs: Date.now() - startedAt,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      event: "memory.recall.failed",
+      module: "core.runtime",
+    });
+    return {};
+  }
+}
+
+export function commitPreparedProjectMemoryRecall(
+  state: RegularTurnLoopState,
+  prepared: PreparedProjectMemoryRecall,
+): void {
+  if (!prepared.attachment) return;
+  appendTurnRequestEntries(state.turnRequestState, [
+    systemReminderAttachmentEntry("memory_recall", prepared.attachment),
+  ]);
+  if (prepared.injection) state.memoryEffectInjection = prepared.injection;
+  if (prepared.scope) state.memoryEffectScope = prepared.scope;
+}
+
+export async function appendProjectMemoryRecallForTurn(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+): Promise<void> {
+  const prepared = await prepareProjectMemoryRecallForTurn(runtime, state);
+  commitPreparedProjectMemoryRecall(state, prepared);
+}

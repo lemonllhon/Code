@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   MessagePart,
   ReadSessionTranscriptWindowInput,
+  SessionTranscriptPartFilter,
   SessionTranscriptSnapshotLimits,
   SessionTranscriptWindow,
 } from "@lcode/contracts";
@@ -85,7 +86,8 @@ function readWindow(
       anchor.storage_rowid,
       limits.maxMessageRows + 1,
     ) as { id: string }[];
-  const messageIDs = selectCompleteSuffix(db, input.sessionID, candidates, limits);
+  const partFilter: SessionTranscriptPartFilter = input.partFilter ?? "all";
+  const messageIDs = selectCompleteSuffix(db, input.sessionID, candidates, limits, partFilter);
   if (messageIDs.length === 0) {
     return {
       ...empty,
@@ -101,6 +103,7 @@ function readWindow(
     boundedMessages.rows.map((row) => row.id),
     limits.maxPartRows,
     limits.maxDataBytes - boundedMessages.loadedDataBytes,
+    partFilter,
   );
   const partsByMessage = new Map<string, MessagePart[]>();
   for (const row of boundedParts.rows) {
@@ -136,26 +139,91 @@ function selectCompleteSuffix(
   sessionID: string,
   candidates: readonly { id: string }[],
   limits: SessionTranscriptSnapshotLimits,
+  partFilter: SessionTranscriptPartFilter,
 ): string[] {
-  // 先装入消息、再升序分配 parts 会让旧巨大 Read 抢光新轮预算。
-  // 从锚点逆序按完整 message+parts 准入；超额旧消息连同更早历史一起截掉，不留证据缺口。
-  const measure = db.prepare(`
-    select length(cast(data as blob)) as message_bytes,
-      (select count(*) from part where session_id = m.session_id and message_id = m.id) as part_count,
-      (select coalesce(sum(length(cast(data as blob))), 0) from part
-        where session_id = m.session_id and message_id = m.id) as part_bytes
-    from message m where session_id = ? and id = ?
-  `);
+  const candidateSlice = candidates.slice(0, limits.maxMessageRows);
+  if (candidateSlice.length === 0) return [];
+  const candidateIds = candidateSlice.map((candidate) => candidate.id);
+  const placeholders = candidateIds.map(() => "?").join(", ");
+  // 单次批量聚合替代逐条 N+1 measure 子查询；searchable_text 模式下仅按 text + compaction
+  // 计入预算（通过部分索引跳过 95%+ 体积的 tool/reasoning 大对象，避免预算被无关输出耗尽）。
+  const measuredRows =
+    partFilter === "searchable_text"
+      ? (db
+          .prepare(`
+            with relevant_parts as (
+              select message_id, length(cast(data as blob)) as data_bytes
+              from part
+              where session_id = ?
+                and json_valid(data)
+                and json_extract(data, '$.type') = 'text'
+                and message_id in (${placeholders})
+              union all
+              select message_id, length(cast(data as blob)) as data_bytes
+              from part
+              where session_id = ?
+                and json_valid(data)
+                and json_extract(data, '$.type') = 'compaction'
+                and message_id in (${placeholders})
+            ),
+            part_stats as (
+              select message_id, count(*) as part_count, coalesce(sum(data_bytes), 0) as part_bytes
+              from relevant_parts
+              group by message_id
+            )
+            select m.id,
+              length(cast(m.data as blob)) as message_bytes,
+              coalesce(ps.part_count, 0) as part_count,
+              coalesce(ps.part_bytes, 0) as part_bytes
+            from message m
+            left join part_stats ps on ps.message_id = m.id
+            where m.session_id = ? and m.id in (${placeholders})
+          `)
+          .all(
+            sessionID,
+            ...candidateIds,
+            sessionID,
+            ...candidateIds,
+            sessionID,
+            ...candidateIds,
+          ) as {
+          id: string;
+          message_bytes: number;
+          part_count: number;
+          part_bytes: number;
+        }[])
+      : (db
+          .prepare(`
+            with part_stats as (
+              select message_id, count(*) as part_count,
+                coalesce(sum(length(cast(data as blob))), 0) as part_bytes
+              from part
+              where session_id = ? and message_id in (${placeholders})
+              group by message_id
+            )
+            select m.id,
+              length(cast(m.data as blob)) as message_bytes,
+              coalesce(ps.part_count, 0) as part_count,
+              coalesce(ps.part_bytes, 0) as part_bytes
+            from message m
+            left join part_stats ps on ps.message_id = m.id
+            where m.session_id = ? and m.id in (${placeholders})
+          `)
+          .all(sessionID, ...candidateIds, sessionID, ...candidateIds) as {
+          id: string;
+          message_bytes: number;
+          part_count: number;
+          part_bytes: number;
+        }[]);
+  const sizeByMessageId = new Map(measuredRows.map((row) => [row.id, row]));
   const selected: string[] = [];
   let dataBytes = 0;
   let partCount = 0;
-  for (const candidate of candidates.slice(0, limits.maxMessageRows)) {
-    // 只返回长度和数量，不把超额 JSON 带进 JS；同 savepoint 防止测量与读取之间发生改写。
-    const size = measure.get(sessionID, candidate.id) as {
-      message_bytes: number;
-      part_count: number;
-      part_bytes: number;
-    };
+  // 先装入消息、再升序分配 parts 会让旧巨大 Read 抢光新轮预算。
+  // 从锚点逆序按完整 message+parts 准入；超额旧消息连同更早历史一起截掉，不留证据缺口。
+  for (const candidate of candidateSlice) {
+    const size = sizeByMessageId.get(candidate.id);
+    if (!size) break;
     const nextBytes = dataBytes + size.message_bytes + size.part_bytes;
     const nextParts = partCount + size.part_count;
     if (nextBytes > limits.maxDataBytes || nextParts > limits.maxPartRows) break;

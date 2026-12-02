@@ -39,6 +39,25 @@ runtime.
 
 ## Ownership and interfaces
 
+2026-12-02: full-stack optimization of trigger gating, cache-stable overlay placement, parallel turn preparation, SQLite text-only discovery/windowing, relevance scoring, and privacy-safe observability:
+
+- **Trigger gating & deduplication**:
+  - Automatic recall evaluates query lexical signal before reading storage. Pure acknowledgements, short conversational fillers, and queries with no substantive signal after stripping discourse stopwords/particles skip storage reads (`skipReason: "low_signal_query"`).
+  - Explicit session IDs referenced in the user query (`#sess_...` or bare `sess_...`) and prior sessions whose unarchived, successful `ReadSessionContext` output is already live in `TurnRequestState.entries` (derived directly from canonical `MessageHistory`, with no second duplicate runtime set) are excluded from auto-recall candidates.
+  - If removing explicit session IDs from the query leaves no substantive topic signal, automatic recall skips (`skipReason: "explicit_reference_only"`) because the user already directed the agent to the target session(s).
+- **Prompt cache stability**:
+  - `withTurnRecallOverlaysDetached` preserves the exact in-place positions of `memory_recall` and `session_recall` overlays whenever `operation` leaves `TurnRequestState.entries` unchanged (the common non-compacting tool-step case), and re-anchors them immediately after their original predecessor entry when only earlier entries were rewritten (e.g. microcompact). Only full compaction/replacement that drops the predecessor reattaches overlays at the tail. This prevents Step 0→1 prefix invalidation and prevents recall overlays from teleporting past `cacheControl` on every tool-loop step.
+- **Parallel preparation**:
+  - After `mcp` and `compaction`, the independent read-only `project_memory` and `session_history` preparation steps run concurrently, record their individual `local_ttft` spans (`:project_memory` and `:session_history`), and commit attachments in deterministic order (`memory_recall` before `session_recall`).
+- **SQLite partial text index & text-focused discovery/windowing**:
+  - Additive SQLite migration `0029_part_text_history_index` creates partial expression index `part_session_text_idx` on `part(session_id, json_extract(data, '$.type'), message_id, sequence, time_created, id) where json_valid(data) and json_extract(data, '$.type') = 'text'` (matching the migration `0027` pattern with `json_valid(data)` tolerance for malformed legacy JSON).
+  - `discoverSessionHistory` filters to valid non-synthetic, non-ignored `type = 'text'` parts via `part_session_text_idx` (never scanning `tool`, `reasoning`, or `step-*` blobs), computes `readBoundary()` only for the final top-`limit` candidates rather than all 256 scanned sessions, and returns additive `discoveryScore` and `fullyScanned` facts so `searchSessionHistory` skips reopening `readTranscriptWindow` for zero-score fully-scanned sessions.
+  - `readTranscriptWindow` batches its suffix byte/count measurement into a single SQL query (eliminating the per-message N+1 `measure` loop) and accepts an optional additive `partFilter?: "all" | "searchable_text"` (default `"all"`). History search uses `partFilter: "searchable_text"` so SQLite measures and loads only `text` and `compaction` parts — preventing large `tool` and `reasoning` blobs from starving the 96 KB window budget while preserving rewind and compaction active-branch safety.
+- **Relevance scoring**:
+  - Query signal extraction strips high-frequency discourse stopwords and splits Chinese runs on particles/stop-characters to avoid cross-boundary noise bigrams, while preserving exact-phrase matching and multilingual identifier tokenization.
+  - Candidate ranking applies deterministic IDF rarity weighting and technical identifier emphasis.
+  - Automatic recall (`mode: "auto_recall"`) enforces a minimum signal coverage / relevance gate on multi-token queries so a single casual common-bigram hit cannot inject an unrelated prior session; explicit `SessionHistorySearch` retains wider positive-score recall.
+
 2026-10-23: prior-session previews remain optional historical background, not current progress,
 account state or permission. Apply relevant facts silently; an explicit user question or relevant
 changed fact/error may still be explained. ReadSessionContext is required only when relying on
@@ -94,16 +113,20 @@ Cold resume without a new query never guesses from titles.
 ```text
 persist real user input
   → establish TurnRequestState
-  → micro/auto compact
-  → optional Project Memory recall
-  → opt-in session history recall (once per turn)
+  → mcp
+  → micro/auto compact (in-place overlay preservation when no compact occurs)
+  → parallel [Project Memory recall, opt-in session history recall (trigger-gated, once per turn)]
+  → deterministic overlay commit (memory_recall then session_recall)
   → initialize remaining request dependencies
   → first provider request
 ```
 
 The attempt bit is set before storage I/O. Provider failover and later tool/model steps reuse the same
-overlay and cannot repeat the search. Micro/auto/reactive compact temporarily detaches both Project
-Memory and session-history recall overlays, then restores them in `finally`.
+overlay in-place (keeping the prompt prefix cache-stable) and cannot repeat the search. Micro/auto/reactive
+compact temporarily detaches both Project Memory and session-history recall overlays; if entries are unchanged
+it restores the exact original array, if the original predecessor entry survives (e.g. microcompact) it
+re-anchors overlays right after that predecessor, and only when full compaction replaces the predecessor does
+it reattach them at the tail.
 
 ## Isolation, ranking, and automatic budgets
 
@@ -136,9 +159,10 @@ Storage unavailability, list failure, per-session failure, formatter failure, or
 best-effort miss and cannot fail the main turn. Cancellation is checked between reads; after the helper
 returns, the normal turn abort check remains authoritative.
 
-Completion logs only duration and bounded count/character/truncation fields. Failure logs only a stable
-reason or error class. Queries, titles, previews, session IDs, workspace identity, paths, and raw storage
-errors are never logged.
+Completion logs only duration, stable skip reasons, and bounded count/character/truncation fields.
+Failure logs only a stable reason or error class. Queries, titles, previews, session IDs, workspace
+identity, paths, and raw storage errors are never logged. Runs that inject matches or exceed 50 ms emit
+an `info`-level summary; fast skips and empty misses stay at `debug`.
 
 The engineering rollout gate requires representative offline evidence satisfying both:
 
@@ -174,6 +198,12 @@ passing the engineering gate. The reproducible corpus is defined in
 | SAR-16 | Pointer hovers or keyboard focuses the `?` trigger                 | Localized help text explains purpose, scope, read-only behavior, and timing                        |
 | SAR-17 | Onboarding preferences page opened with recall enabled in Settings | The checkbox shows checked; saving without touching it writes no `sessionRecallEnabled`            |
 | SAR-18 | User checks the onboarding checkbox, then completes onboarding     | Settings → Memory reads back enabled; skipping that page writes nothing and leaves the prior value |
+| SAR-19 | Short ack/filler turn ("好的", "继续", "全部优化") or bare `sess_...` | Auto-recall skips storage scan (`low_signal_query` / `explicit_reference_only`); no overlay      |
+| SAR-20 | Prompt cites `sess_A` or session already read `ReadSessionContext` | `sess_A` is excluded from auto-recall candidates without keeping a second runtime set              |
+| SAR-21 | Non-compact tool step after Step 0 recall injection                | `withTurnRecallOverlaysDetached` preserves in-place overlay position; prompt prefix stays cached   |
+| SAR-22 | Workspace with large `tool`/`reasoning` blobs                      | `part_session_text_idx` & `partFilter: "searchable_text"` skip non-text blobs; text fits in 96 KB  |
+| SAR-23 | Multi-token Chinese query with single casual bigram overlap        | Auto-recall quality gate suppresses single-bigram noise while keeping genuine multi-token matches  |
+| SAR-24 | Project Memory and Session History both enabled on Turn Step 0     | Both run concurrently with separate `local_ttft` spans and deterministic `memory`→`session` order  |
 
 ### UI interaction scenario
 
@@ -187,13 +217,16 @@ passing the engineering gate. The reproducible corpus is defined in
 
 ## Migration and rollback
 
-There is no database migration. The protocol change is an additive boolean with a `false` compatibility
-default. Rollback is setting `AppSettings.sessionRecallEnabled`/`sessionRecall.enabled` to `false` or
-removing the runtime call and reminder source. Persisted session history is unchanged.
+Additive SQLite migration `0029_part_text_history_index` adds a single partial expression index
+(`part_session_text_idx`) on existing `part` rows with `json_valid(data)` protection. It creates no
+tables or triggers and never mutates session data; rollback is `drop index if exists part_session_text_idx`.
+The protocol and contract extensions (`partFilter`, `excludeSessionIds`, `discoveryScore`, `fullyScanned`)
+are strictly additive with backward-compatible defaults. Rollback of runtime behavior is setting
+`AppSettings.sessionRecallEnabled`/`sessionRecall.enabled` to `false`. Persisted session history is unchanged.
 
 ## Out of scope
 
 - Default-on or automatic staged rollout.
-- Embeddings, vector search, FTS, or database migration.
-- Applying bounded snapshots outside history search/automatic recall.
+- Embeddings, vector search, or FTS virtual tables / write triggers.
+- Applying `searchable_text` part filtering outside history search/automatic recall.
 - Automatic deep reads, citations, dedicated recalled-result rendering, or a second recall cache.

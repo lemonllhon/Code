@@ -59,6 +59,32 @@ test("SAR-10 multilingual offline fixture satisfies precision and false-positive
   );
 });
 
+test("SAR-23 auto_recall suppresses single casual Chinese bigram overlap while keeping genuine multi-token matches", () => {
+  const candidates = [
+    candidate(
+      "sess_history_recall",
+      "自动历史召回与缓存优化",
+      "分析自动历史召回的触发门控、SQLite 文本索引以及缓存命中问题",
+    ),
+    candidate("sess_casual_auto", "自动更新构建脚本", "配置 release 自动打包上传流程与校验签名"),
+    candidate(
+      "sess_unrelated_filler",
+      "界面样式微调",
+      "这里有一些地方可以优化一下，没有什么其他问题",
+    ),
+  ];
+
+  const autoMatches = rankSessionHistorySearchCandidates({
+    candidates,
+    mode: "auto_recall",
+    query: "自动历史召回 有什么可以优化的地方么",
+  });
+  assert.deepEqual(
+    autoMatches.map((match) => match.session.id),
+    ["sess_history_recall"],
+  );
+});
+
 function candidate(id: string, title: string, searchText: string): SessionHistorySearchCandidate {
   return {
     projection: {

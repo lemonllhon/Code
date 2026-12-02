@@ -172,3 +172,186 @@ test("discovery admits at most two MiB of JSON before returning rows from SQLite
   assert.ok(loaded > HISTORY_DISCOVERY_TOTAL_BYTES - 16 * 1024);
   assert.equal(result.partial, true);
 });
+
+test("SAR-22 migration 0029 part_session_text_idx skips large tool/reasoning blobs in discovery and searchable_text windows", async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "lcode-history-text-idx-"));
+  const store = createSqliteSessionStore({ dbPath: join(base, "sessions.db") });
+  const db = new DatabaseSync(store.getDatabasePath());
+  t.after(async () => {
+    db.close();
+    store.close();
+    await rm(base, { recursive: true, force: true });
+  });
+
+  const targetId = "sess_text_idx_target" as SessionId;
+  const excludedId = "sess_text_idx_excluded" as SessionId;
+  const zeroHitId = "sess_text_idx_zero" as SessionId;
+  for (const [id, title, updated] of [
+    [targetId, "Generic coding work", 10],
+    [excludedId, "Explicitly excluded needle_token", 20],
+    [zeroHitId, "Completely unrelated topic", 30],
+  ] as const) {
+    await store.createSession({
+      id,
+      projectID: "fixture" as ProjectId,
+      directory: "/fixture-text-idx",
+      taskType: "interactive",
+      title,
+      slug: id,
+      version: "1",
+      time: { created: updated, updated },
+    });
+  }
+
+  // 目标会话前段包含真实 text 命中，后段塞满超大 tool/reasoning blob（超过 96KB 窗口上限）。
+  const hitMsgId = "msg_hit" as MessageId;
+  await store.saveMessage({
+    id: hitMsgId,
+    sessionID: targetId,
+    role: "user",
+    agent: "build",
+    time: { created: 1 },
+  });
+  await store.savePart({
+    id: "part_hit" as PartId,
+    sessionID: targetId,
+    messageID: hitMsgId,
+    type: "text",
+    text: "needle_token cache_prefix_stability root cause",
+  });
+  for (let i = 0; i < 6; i += 1) {
+    const msgId = `msg_blob_${i}` as MessageId;
+    await store.saveMessage({
+      id: msgId,
+      sessionID: targetId,
+      role: "assistant",
+      agent: "build",
+      parentID: hitMsgId,
+      mode: "build",
+      path: { cwd: "/fixture-text-idx", root: "/fixture-text-idx" },
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      time: { created: i + 2, completed: i + 2 },
+    });
+    await store.savePart({
+      id: `part_tool_${i}` as PartId,
+      sessionID: targetId,
+      messageID: msgId,
+      type: "tool",
+      tool: "Read",
+      callID: `call_${i}`,
+      state: {
+        status: "completed",
+        input: {},
+        metadata: {},
+        title: "Large file read",
+        output: "z".repeat(30_000),
+        time: { start: 1, end: 2 },
+      },
+    });
+    await store.savePart({
+      id: `part_reason_${i}` as PartId,
+      sessionID: targetId,
+      messageID: msgId,
+      type: "reasoning",
+      text: "r".repeat(12_000),
+      time: { start: 1, end: 2 },
+    });
+    await store.savePart({
+      id: `part_step_start_${i}` as PartId,
+      sessionID: targetId,
+      messageID: msgId,
+      type: "step-start",
+    });
+    await store.savePart({
+      id: `part_step_finish_${i}` as PartId,
+      sessionID: targetId,
+      messageID: msgId,
+      type: "step-finish",
+      reason: "stop",
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    });
+  }
+  await store.saveMessage({
+    id: "msg_zero" as MessageId,
+    sessionID: zeroHitId,
+    role: "user",
+    agent: "build",
+    time: { created: 1 },
+  });
+  await store.savePart({
+    id: "part_zero" as PartId,
+    sessionID: zeroHitId,
+    messageID: "msg_zero" as MessageId,
+    type: "text",
+    text: "nothing matching here",
+  });
+  // 全量模式下 6×42KB 非文本 blob 会挤爆 96KB 窗口导致抓不到最早的 msg_hit；
+  // searchable_text 模式跳过非文本 blob，96KB 内即可完整装入 msg_hit！
+  const allWindow = await store.readTranscriptWindow({
+    sessionID: targetId,
+    throughMessageID: "msg_blob_5" as MessageId,
+    limits: { maxMessageRows: 96, maxPartRows: 384, maxDataBytes: 98_304 },
+  });
+  // 损坏 JSON 行在部分索引存在时仍允许写入，且不破坏发现查询与 searchable_text 窗口读取。
+  db.prepare(
+    `insert into part(id, message_id, session_id, time_created, time_updated, data, sequence)
+     values ('part_corrupt', ?, ?, 99, 99, 'not-json', 99)`,
+  ).run("msg_blob_5", targetId);
+
+  const plan = db
+    .prepare(
+      `explain query plan
+       select p.rowid, p.message_id, p.data
+       from part p join message m on m.id = p.message_id and m.session_id = p.session_id
+       where p.session_id = ?
+         and json_valid(p.data)
+         and json_extract(p.data, '$.type') = 'text'`,
+    )
+    .all(targetId)
+    .map((row) => String((row as { detail: string }).detail));
+  assert.ok(
+    plan.some((detail) => detail.includes("part_session_text_idx")),
+    `expected part_session_text_idx in query plan, got: ${plan.join(" | ")}`,
+  );
+
+  const discovered = await store.discoverSessionHistory!({
+    workspaceRoot: "/fixture-text-idx",
+    excludeSessionID: "current" as SessionId,
+    excludeSessionIDs: [excludedId],
+    queryTerms: ["needle_token"],
+    limit: 8,
+  });
+  assert.equal(
+    discovered.candidates.some((c) => c.session.id === excludedId),
+    false,
+  );
+  assert.equal(discovered.candidates[0]?.session.id, targetId);
+  assert.ok((discovered.candidates[0]?.discoveryScore ?? 0) > 0);
+  assert.equal(discovered.candidates[0]?.fullyScanned, true);
+  const zeroEntry = discovered.candidates.find((c) => c.session.id === zeroHitId);
+  assert.equal(zeroEntry?.discoveryScore, 0);
+  assert.equal(zeroEntry?.fullyScanned, true);
+
+  const textWindow = await store.readTranscriptWindow({
+    sessionID: targetId,
+    throughMessageID: "msg_blob_5" as MessageId,
+    partFilter: "searchable_text",
+    limits: { maxMessageRows: 96, maxPartRows: 384, maxDataBytes: 98_304 },
+  });
+  assert.equal(
+    allWindow.messages.some((m) => m.info.id === hitMsgId),
+    false,
+  );
+  assert.equal(
+    textWindow.messages.some((m) => m.info.id === hitMsgId),
+    true,
+  );
+  assert.equal(
+    textWindow.messages.every((m) =>
+      m.parts.every((p) => p.type === "text" || p.type === "compaction"),
+    ),
+    true,
+  );
+});

@@ -87,6 +87,7 @@ export {
 } from "./transcript.js";
 
 export type {
+  SessionTranscriptPartFilter,
   SessionTranscriptSnapshotLimits,
   ReadSessionTranscriptSnapshotInput,
   ReadSessionTranscriptWindowInput,

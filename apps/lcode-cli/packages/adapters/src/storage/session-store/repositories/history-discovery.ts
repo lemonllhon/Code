@@ -35,13 +35,21 @@ export async function discoverSessionHistory(
         .filter(Boolean),
     ),
   ];
+  const excludedSessionIds = new Set<string>([
+    input.excludeSessionID,
+    ...(input.excludeSessionIDs ?? []),
+  ]);
   const sessions = historySessions(db, input);
   let partial = sessions.length > HISTORY_DISCOVERY_SESSION_LIMIT;
+  // 仅通过 part_session_text_idx 扫描有效 text part，避免全表扫 95%+ 体积的 tool/reasoning 大对象。
   const readParts =
     db.prepare(`with selected as materialized (select p.rowid as ordinal, p.message_id, p.data,
     length(cast(p.data as blob)) as data_bytes
     from part p join message m on m.id = p.message_id and m.session_id = p.session_id
-    where p.session_id = ? order by m.sequence is null desc, m.sequence desc, m.time_created desc,
+    where p.session_id = ?
+      and json_valid(p.data)
+      and json_extract(p.data, '$.type') = 'text'
+    order by m.sequence is null desc, m.sequence desc, m.time_created desc,
       m.rowid desc, p.sequence is null desc, p.sequence desc, p.time_created desc, p.rowid desc limit ?)
     select message_id, data_bytes,
       case when data_bytes <= ${HISTORY_DISCOVERY_PART_BYTES} and
@@ -49,10 +57,15 @@ export async function discoverSessionHistory(
           over (order by ordinal desc rows between unbounded preceding and current row) <= ?
       then data else null end as data from selected order by ordinal desc`);
   let remainingBytes = HISTORY_DISCOVERY_TOTAL_BYTES;
-  const ranked = [];
+  const ranked: Array<{
+    session: ReturnType<typeof decodeSessionRow>;
+    score: number;
+    anchor: string | undefined;
+    fullyScanned: boolean;
+  }> = [];
   for (const session of sessions.slice(0, HISTORY_DISCOVERY_SESSION_LIMIT)) {
     input.signal?.throwIfAborted();
-    if (session.id === input.excludeSessionID || (session.parentID && session.taskType !== "fork"))
+    if (excludedSessionIds.has(session.id) || (session.parentID && session.taskType !== "fork"))
       continue;
     const titleScore = score(
       session.title.slice(0, SESSION_HISTORY_SEARCH_TITLE_CHARACTER_LIMIT),
@@ -60,36 +73,47 @@ export async function discoverSessionHistory(
     );
     let bodyScore = 0;
     let anchor: string | undefined;
-    const parts = readParts.all(session.id, HISTORY_DISCOVERY_PART_LIMIT, remainingBytes) as {
-      message_id: string;
-      data: string | null;
-      data_bytes: number;
-    }[];
-    partial ||= parts.length >= HISTORY_DISCOVERY_PART_LIMIT;
-    for (const row of parts) {
-      if (row.data === null) {
+    let sessionTruncated = false;
+    if (remainingBytes <= 0) {
+      partial = true;
+      sessionTruncated = true;
+    } else {
+      const parts = readParts.all(session.id, HISTORY_DISCOVERY_PART_LIMIT, remainingBytes) as {
+        message_id: string;
+        data: string | null;
+        data_bytes: number;
+      }[];
+      if (parts.length >= HISTORY_DISCOVERY_PART_LIMIT) {
         partial = true;
-        continue;
+        sessionTruncated = true;
       }
-      remainingBytes -= row.data_bytes;
-      const part = JSON.parse(row.data);
-      if (
-        part.type !== "text" ||
-        part.synthetic === true ||
-        part.ignored === true ||
-        typeof part.text !== "string"
-      )
-        continue;
-      const current = score(part.text, terms);
-      if (current > bodyScore) {
-        bodyScore = current;
-        anchor = row.message_id;
+      for (const row of parts) {
+        if (row.data === null) {
+          partial = true;
+          sessionTruncated = true;
+          continue;
+        }
+        remainingBytes -= row.data_bytes;
+        const part = JSON.parse(row.data);
+        if (
+          part.type !== "text" ||
+          part.synthetic === true ||
+          part.ignored === true ||
+          typeof part.text !== "string"
+        )
+          continue;
+        const current = score(part.text, terms);
+        if (current > bodyScore) {
+          bodyScore = current;
+          anchor = row.message_id;
+        }
       }
     }
     ranked.push({
       session,
       score: titleScore + bodyScore,
-      throughMessageID: readBoundary(db, session.id, anchor),
+      anchor,
+      fullyScanned: !sessionTruncated,
     });
   }
   ranked.sort(
@@ -101,8 +125,16 @@ export async function discoverSessionHistory(
   const limit = Number.isFinite(input.limit)
     ? Math.max(1, Math.min(RESULT_LIMIT, Math.trunc(input.limit)))
     : RESULT_LIMIT;
+  // 仅对最终入选的前 limit 个候选计算消息边界，避免在 256 会话循环中做冗余查询。
   return {
-    candidates: ranked.slice(0, limit).map(({ score: _score, ...candidate }) => candidate),
+    candidates: ranked
+      .slice(0, limit)
+      .map(({ session, score: discoveryScore, anchor, fullyScanned }) => ({
+        session,
+        throughMessageID: readBoundary(db, session.id, anchor),
+        discoveryScore,
+        fullyScanned,
+      })),
     partial: partial || ranked.length > limit,
   };
 }

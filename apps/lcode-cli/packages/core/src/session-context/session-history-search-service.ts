@@ -26,9 +26,10 @@ import {
   projectSessionHistorySearchText,
   rankSessionHistorySearchCandidates,
   type SessionHistorySearchCandidate,
+  type SessionHistorySearchMode,
 } from "./session-history-search.js";
+import { selectDiscoveryQueryTerms } from "./session-history-query.js";
 import { canReadSessionContextFromWorkspace } from "./workspace-session-scope.js";
-import { tokenizeMemoryRecallText } from "../memory/recall/tokenizer.js";
 import { activeReviewWindowMessages } from "../memory/review-session-window.js";
 
 export interface SessionHistorySearchBounds {
@@ -57,6 +58,9 @@ export interface SearchSessionHistoryInput {
   abortSignal: AbortSignal;
   bounds?: Partial<SessionHistorySearchBounds>;
   currentSessionId: SessionId;
+  /** Additional session IDs excluded from candidate discovery/reads (e.g. explicitly cited or already deep-read). */
+  excludeSessionIds?: readonly SessionId[];
+  mode?: SessionHistorySearchMode;
   query: string;
   requestedLimit: number;
   sessionStore?: SessionStorePort;
@@ -70,10 +74,13 @@ export async function searchSessionHistory(
   const store = input.sessionStore;
   if (!store) return unavailable("session_store_unavailable");
 
+  const mode = input.mode ?? "explicit";
   const query = input.query.trim().slice(0, SESSION_HISTORY_SEARCH_QUERY_MAX_LENGTH);
   const bounds = normalizeBounds(input.bounds);
+  const excludedIds = new Set<string>([input.currentSessionId, ...(input.excludeSessionIds ?? [])]);
   let listed: SessionInfo[];
   const boundaries = new Map<SessionId, MessageId>();
+  const discoveryMeta = new Map<SessionId, { discoveryScore?: number; fullyScanned?: boolean }>();
   let discoveryPartial = false;
   try {
     if (store.discoverSessionHistory && store.readTranscriptWindow) {
@@ -81,15 +88,25 @@ export async function searchSessionHistory(
         workspaceRoot: input.workspaceRoot,
         workspaceIdentity: input.workspaceIdentity,
         excludeSessionID: input.currentSessionId,
-        queryTerms: [...new Set(tokenizeMemoryRecallText(query))]
-          .slice(0, HISTORY_DISCOVERY_TERM_LIMIT)
-          .map((term) => term.slice(0, HISTORY_DISCOVERY_TERM_CHARACTERS)),
+        ...(input.excludeSessionIds?.length ? { excludeSessionIDs: input.excludeSessionIds } : {}),
+        queryTerms: selectDiscoveryQueryTerms(
+          query,
+          HISTORY_DISCOVERY_TERM_LIMIT,
+          HISTORY_DISCOVERY_TERM_CHARACTERS,
+        ),
         limit: bounds.candidateLimit,
         signal: input.abortSignal,
       });
       listed = discovered.candidates.map((entry) => entry.session);
-      for (const entry of discovered.candidates)
+      for (const entry of discovered.candidates) {
         if (entry.throughMessageID) boundaries.set(entry.session.id, entry.throughMessageID);
+        if (entry.discoveryScore !== undefined || entry.fullyScanned !== undefined) {
+          discoveryMeta.set(entry.session.id, {
+            discoveryScore: entry.discoveryScore,
+            fullyScanned: entry.fullyScanned,
+          });
+        }
+      }
       discoveryPartial = discovered.partial;
     } else listed = await store.listSessions(buildSessionListInput(input, bounds.candidateLimit));
   } catch (error) {
@@ -103,12 +120,15 @@ export async function searchSessionHistory(
   };
   const scoped = listed.filter(
     (session) =>
-      session.id !== input.currentSessionId &&
+      !excludedIds.has(session.id) &&
       session.time.archived === undefined &&
       isSessionHistorySearchTaskType(session.taskType) &&
       canReadSessionContextFromWorkspace(session, workspace),
   );
   const sessions = scoped.slice(0, bounds.candidateLimit);
+  const hasPositiveDiscovery = sessions.some(
+    (session) => (discoveryMeta.get(session.id)?.discoveryScore ?? 0) > 0,
+  );
   let truncated =
     discoveryPartial ||
     listed.length >= storeLookaheadLimit(bounds.candidateLimit) ||
@@ -117,11 +137,21 @@ export async function searchSessionHistory(
   let projectedCharacterCount = 0;
   let scannedMessageCount = 0;
   let scannedSessionCount = 0;
+  let skippedZeroScoreSessions = 0;
   let successfulSessionSnapshots = 0;
   const candidates: SessionHistorySearchCandidate[] = [];
 
   for (const session of sessions) {
     throwIfSessionHistorySearchAborted(input.abortSignal);
+    const meta = discoveryMeta.get(session.id);
+    // 发现阶段已对整段文本全扫且 0 命中，或自动召回已有正向命中时，跳过 0 分会话的窗口精读。
+    if (
+      meta?.discoveryScore === 0 &&
+      (meta.fullyScanned === true || (mode === "auto_recall" && hasPositiveDiscovery))
+    ) {
+      skippedZeroScoreSessions += 1;
+      continue;
+    }
     if (projectedCharacterCount >= bounds.totalCharacterLimit) {
       truncated = true;
       break;
@@ -153,7 +183,7 @@ export async function searchSessionHistory(
     if (
       !refreshedSession ||
       refreshedSession.id !== session.id ||
-      refreshedSession.id === input.currentSessionId ||
+      excludedIds.has(refreshedSession.id) ||
       refreshedSession.time.archived !== undefined ||
       !isSessionHistorySearchTaskType(refreshedSession.taskType) ||
       !canReadSessionContextFromWorkspace(refreshedSession, workspace)
@@ -183,13 +213,15 @@ export async function searchSessionHistory(
     candidates.push({ projection, session: refreshedSession });
   }
 
-  if (sessions.length > 0 && successfulSessionSnapshots === 0) {
+  const attemptedSessionCount = sessions.length - skippedZeroScoreSessions;
+  if (attemptedSessionCount > 0 && successfulSessionSnapshots === 0) {
     return unavailable("session_messages_failed");
   }
-  if (scannedSessionCount < sessions.length) truncated = true;
+  if (scannedSessionCount + skippedZeroScoreSessions < sessions.length) truncated = true;
 
   const ranked = rankSessionHistorySearchCandidates({
     candidates,
+    mode,
     previewCharacterLimit: bounds.previewCharacterLimit,
     query,
   });
@@ -260,6 +292,7 @@ async function readSearchSnapshot(
     const window = await store.readTranscriptWindow({
       sessionID,
       throughMessageID,
+      partFilter: "searchable_text",
       limits: {
         maxDataBytes: bounds.transcriptDataByteLimit,
         maxMessageRows: bounds.transcriptMessageRowLimit,
@@ -280,6 +313,7 @@ async function readSearchSnapshot(
   if (store.readTranscriptSnapshot) {
     return store.readTranscriptSnapshot({
       sessionID,
+      partFilter: "searchable_text",
       limits: {
         maxDataBytes: bounds.transcriptDataByteLimit,
         maxMessageRows: bounds.transcriptMessageRowLimit,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  READ_SESSION_CONTEXT_TOOL_NAME,
   type ListSessionsInput,
   type MessageId,
   type MessageWithParts,
@@ -10,13 +11,20 @@ import {
   type SessionStorePort,
   type WorkspaceId,
 } from "@lcode/contracts";
-import { createRuntimeUserEntry } from "../../agent/message-history.js";
+import {
+  createRuntimeAssistantEntry,
+  createRuntimeToolResultEntry,
+  createRuntimeUserEntry,
+} from "../../agent/message-history.js";
 import {
   SESSION_HISTORY_AUTO_RECALL_ATTACHMENT_CHARACTER_LIMIT,
   formatSessionHistoryAutoRecallAttachment,
 } from "../../session-context/session-history-auto-recall.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { appendSessionHistoryRecallForTurn } from "./turn-session-history-recall.js";
+import {
+  appendSessionHistoryRecallForTurn,
+  collectLoadedPriorSessionIds,
+} from "./turn-session-history-recall.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 
 const WORKSPACE_ROOT = "C:\\workspace\\alpha";
@@ -180,6 +188,154 @@ test("SAR-9 formatter sanitizes adversarial reminder markup and enforces its att
   assert.ok(content.length <= SESSION_HISTORY_AUTO_RECALL_ATTACHMENT_CHARACTER_LIMIT);
   assert.doesNotMatch(content, /<\/?system-reminder/u);
   assert.match(content, /&lt;system-reminder/u);
+});
+
+test("SAR-19 low-signal filler and explicit-reference-only queries skip storage reads", async () => {
+  let storeCalls = 0;
+  const store = createStore({
+    sessions: [createSession("sess_any", { title: "继续 好的 全部优化" })],
+    listSessions: async () => {
+      storeCalls += 1;
+      return [];
+    },
+  });
+  const debugEvents: Record<string, unknown>[] = [];
+  const runtime = createRuntime(store, { sessionRecall: { enabled: true } }, [], debugEvents);
+
+  for (const filler of ["好的", "继续", "全部优化", "ok", "commit", "帮我看一下"]) {
+    const state = createRecallState(filler);
+    await appendSessionHistoryRecallForTurn(runtime, state);
+    assert.equal(state.turnRequestState.entries.length, 1, filler);
+    assert.equal(debugEvents.at(-1)?.skipReason, "low_signal_query", filler);
+  }
+
+  const refOnly = createRecallState("分析一下 sess_01a212aa-47fd-7fa5-84a3-1ba73433ce22");
+  await appendSessionHistoryRecallForTurn(runtime, refOnly);
+  assert.equal(refOnly.turnRequestState.entries.length, 1);
+  assert.equal(debugEvents.at(-1)?.skipReason, "explicit_reference_only");
+  assert.equal(storeCalls, 0);
+});
+
+test("SAR-20 excludes explicitly cited and live ReadSessionContext sessions and logs privacy-safe info summary", async () => {
+  const cited = createSession("sess_01a212aa-47fd-7fa5-84a3-1ba73433ce22", {
+    title: "Needle cited",
+  });
+  const alreadyRead = createSession("sess_already_read", { title: "Needle already read" });
+  const archivedRead = createSession("sess_archived_read", { title: "Needle archived read" });
+  const freshMatch = createSession("sess_fresh_match", { title: "Needle fresh architecture" });
+  const readIds: SessionId[] = [];
+  const store = createStore({
+    sessions: [cited, alreadyRead, archivedRead, freshMatch],
+    messages: async ({ sessionID }) => {
+      readIds.push(sessionID);
+      return [createUserMessage(sessionID, "needle architecture context")];
+    },
+  });
+
+  const entries = [
+    createRuntimeUserEntry("first"),
+    createRuntimeAssistantEntry("", [
+      {
+        id: "call_live",
+        name: READ_SESSION_CONTEXT_TOOL_NAME,
+        input: { sessionId: alreadyRead.id },
+      },
+      {
+        id: "call_archived",
+        name: READ_SESSION_CONTEXT_TOOL_NAME,
+        input: { sessionId: archivedRead.id },
+      },
+      {
+        id: "call_err",
+        name: READ_SESSION_CONTEXT_TOOL_NAME,
+        input: { sessionId: freshMatch.id },
+      },
+    ]),
+    createRuntimeToolResultEntry("call_live", READ_SESSION_CONTEXT_TOOL_NAME, "loaded content"),
+    {
+      ...createRuntimeToolResultEntry(
+        "call_archived",
+        READ_SESSION_CONTEXT_TOOL_NAME,
+        "archived stub",
+      ),
+      archivedToolResultHash: "hash-1",
+    },
+    createRuntimeToolResultEntry("call_err", READ_SESSION_CONTEXT_TOOL_NAME, "failed", true),
+    createRuntimeUserEntry(`结合 ${cited.id} 讨论 needle architecture`),
+  ];
+  assert.deepEqual(collectLoadedPriorSessionIds(entries), [alreadyRead.id]);
+
+  const infoSummaries: Record<string, unknown>[] = [];
+  const debugEvents: Record<string, unknown>[] = [];
+  const runtime = {
+    ...createRuntime(store, { sessionRecall: { enabled: true } }, [], debugEvents),
+    logger: {
+      debug(_message: string, metadata: Record<string, unknown>) {
+        debugEvents.push(metadata);
+      },
+      info(_message: string, metadata: Record<string, unknown>) {
+        infoSummaries.push(metadata);
+      },
+      warn() {},
+    },
+  } as unknown as AgentRuntimeInternal;
+
+  const state = createRecallState(`结合 ${cited.id} 讨论 needle architecture`);
+  state.turnRequestState.entries = entries;
+  await appendSessionHistoryRecallForTurn(runtime, state);
+
+  assert.equal(readIds.includes(cited.id), false);
+  assert.equal(readIds.includes(alreadyRead.id), false);
+  assert.equal(readIds.includes(archivedRead.id), true);
+  assert.equal(readIds.includes(freshMatch.id), true);
+  assert.equal(infoSummaries.length, 1);
+  assert.equal(infoSummaries[0]?.excludedSessionCount, 2);
+  assert.equal(infoSummaries[0]?.matchCount, 2);
+  assert.doesNotMatch(JSON.stringify(infoSummaries), /needle|sess_|Needle/u);
+});
+
+test("zero-score fully scanned discovery candidates skip readTranscriptWindow", async () => {
+  const matched = createSession("sess_discovered_hit", { title: "Needle hit" });
+  const zeroHit = createSession("sess_discovered_zero", { title: "Unrelated" });
+  const windowReads: SessionId[] = [];
+  const store = {
+    ...createStore({ sessions: [matched, zeroHit] }),
+    discoverSessionHistory: async () => ({
+      candidates: [
+        {
+          session: matched,
+          throughMessageID: "msg_1" as MessageId,
+          discoveryScore: 3,
+          fullyScanned: true,
+        },
+        {
+          session: zeroHit,
+          throughMessageID: "msg_2" as MessageId,
+          discoveryScore: 0,
+          fullyScanned: true,
+        },
+      ],
+      partial: false,
+    }),
+    readTranscriptWindow: async ({ sessionID }: { sessionID: SessionId }) => {
+      windowReads.push(sessionID);
+      return {
+        session: matched,
+        throughMessageID: "msg_1" as MessageId,
+        boundaryFound: true,
+        prefixTruncated: false,
+        messages: [createUserMessage(sessionID, "needle hit details")],
+        loadedMessageCount: 1,
+        loadedPartCount: 1,
+        loadedDataBytes: 64,
+        truncated: false,
+      };
+    },
+  } as unknown as SessionStorePort;
+  const runtime = createRuntime(store, { sessionRecall: { enabled: true } });
+  const state = createRecallState("needle hit");
+  await appendSessionHistoryRecallForTurn(runtime, state);
+  assert.deepEqual(windowReads, [matched.id]);
 });
 
 function createRecallState(query: string): RegularTurnLoopState {

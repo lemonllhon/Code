@@ -30,9 +30,13 @@ export interface SessionTranscriptSnapshotLimits {
   maxDataBytes: number;
 }
 
+export type SessionTranscriptPartFilter = "all" | "searchable_text";
+
 export interface ReadSessionTranscriptSnapshotInput {
   sessionID: SessionId;
   limits: SessionTranscriptSnapshotLimits;
+  /** Restrict loaded/measured parts (default `"all"`; `"searchable_text"` loads text + compaction boundaries). */
+  partFilter?: SessionTranscriptPartFilter;
 }
 
 export interface SessionTranscriptSnapshot {

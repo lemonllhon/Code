@@ -37,13 +37,17 @@ import {
   commitTurnRequestEntries,
 } from "./turn-output-token-continuation.js";
 import { activateExecutionFailoverAtSafeBoundary } from "./model-failover-router.js";
-import { ProjectMemoryRecallIndex } from "../../memory/recall/index.js";
 import { clearGitContextForModelStep } from "./turn-git-context.js";
 import {
-  freezeMemoryInjection,
-  memoryEffectWorkspaceKey,
-} from "../../memory/effect-observation.js";
-import { appendSessionHistoryRecallForTurn } from "./turn-session-history-recall.js";
+  commitPreparedProjectMemoryRecall,
+  prepareProjectMemoryRecallForTurn,
+  type PreparedProjectMemoryRecall,
+} from "./turn-project-memory-recall.js";
+import {
+  commitPreparedSessionHistoryRecall,
+  prepareSessionHistoryRecallForTurn,
+  type PreparedSessionHistoryRecall,
+} from "./turn-session-history-recall.js";
 import { runTimedTurnPreparation } from "./turn-preparation-timing.js";
 import { projectTurnRequestTools } from "./turn-capability-exposure.js";
 import { observeModelRequestStarted } from "./turn-context-statistics.js";
@@ -55,6 +59,7 @@ import { ensureNativeContextCompatible } from "./compact-native-context.js";
 import { activateBackgroundCompact } from "./compact-background.js";
 import { restoreArchiveOriginalsForTurn } from "./microcompact-store.js";
 export { beginTurnModelRequest } from "./turn-request-projection.js";
+export { appendProjectMemoryRecallForTurn } from "./turn-project-memory-recall.js";
 
 export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
@@ -115,6 +120,8 @@ export async function runRegularTurnLoop(
     // 仅首次慢准备补一条分段摘要，避免误判为 MCP 建连。
     const observePreparation = observeFirstPreparation;
     observeFirstPreparation = false;
+    let preparedMemoryRecall: PreparedProjectMemoryRecall = {};
+    let preparedSessionRecall: PreparedSessionHistoryRecall = {};
     await runTimedTurnPreparation({
       traceContext: state.turnTraceContext,
       signal: state.turnAbortSignal,
@@ -130,8 +137,23 @@ export async function runRegularTurnLoop(
             }
           },
         ],
-        ["project_memory", () => appendProjectMemoryRecallForTurn(this, state)],
-        ["session_history", () => appendSessionHistoryRecallForTurn(this, state)],
+        // project_memory（磁盘只读）与 session_history（SQLite 只读）相互独立，并发准备后再按固定顺序提交。
+        {
+          parallel: [
+            [
+              "project_memory",
+              async () => {
+                preparedMemoryRecall = await prepareProjectMemoryRecallForTurn(this, state);
+              },
+            ],
+            [
+              "session_history",
+              async () => {
+                preparedSessionRecall = await prepareSessionHistoryRecallForTurn(this, state);
+              },
+            ],
+          ],
+        },
       ],
       ...(observePreparation
         ? {
@@ -145,6 +167,8 @@ export async function runRegularTurnLoop(
           }
         : {}),
     });
+    commitPreparedProjectMemoryRecall(state, preparedMemoryRecall);
+    commitPreparedSessionHistoryRecall(state, preparedSessionRecall);
     const finishTools = beginLocalTurnPreparation(state.turnTraceContext, "tools");
     // automation 派发到已 active 会话或重试恢复时，入口 metadata 可能没有带到
     // loop state；但 queryId 仍是 automation-*。provider 请求边界必须按 queryId 再硬过滤
@@ -337,94 +361,4 @@ function canReadArchivedResults(
     state.model.properties.supportsToolCall &&
     tools.some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME)
   );
-}
-
-export async function appendProjectMemoryRecallForTurn(
-  runtime: AgentRuntimeInternal,
-  state: RegularTurnLoopState,
-): Promise<void> {
-  if (
-    state.memoryRecallAttempted ||
-    state.modelStepCount !== 0 ||
-    state.turnRequestState.outputTokenContinuationCount > 0
-  ) {
-    return;
-  }
-
-  // attempt 必须先于任何 I/O 落位；否则失败重试或 provider failover 会重复扫描与注入。
-  state.memoryRecallAttempted = true;
-  const query = state.turnRecallQuery?.trim();
-  if (!query || !runtime.memoryRoot || !runtime.fileSystemPort) return;
-
-  const startedAt = Date.now();
-  runtime.projectMemoryRecallIndex ??= new ProjectMemoryRecallIndex();
-  try {
-    const outcome = await runtime.projectMemoryRecallIndex.recall({
-      fileSystem: runtime.fileSystemPort,
-      query,
-      rootDir: runtime.memoryRoot,
-      signal: state.turnAbortSignal,
-      traceContext: state.turnTraceContext,
-      ...(runtime.config?.memory?.rankingExperimentEnabled === true
-        ? {
-            rankingExperiment: {
-              workspaceKey: memoryEffectWorkspaceKey(
-                runtime.config.memory.workspaceIdentity,
-                runtime.workspaceRoot,
-              ),
-              onUnavailable: () =>
-                runtime.logger?.warn("Memory ranking experiment unavailable", {
-                  event: "memory.ranking.unavailable",
-                  module: "core.runtime",
-                }),
-            },
-          }
-        : {}),
-    });
-    if (outcome.attachment) {
-      appendTurnRequestEntries(state.turnRequestState, [
-        systemReminderAttachmentEntry("memory_recall", outcome.attachment),
-      ]);
-      if (runtime.config?.memory?.observationEnabled === true) {
-        state.memoryEffectInjection = freezeMemoryInjection(outcome.results);
-        state.memoryEffectScope = {
-          rootDir: runtime.memoryRoot,
-          workspaceKey: memoryEffectWorkspaceKey(
-            runtime.config.memory.workspaceIdentity,
-            runtime.workspaceRoot,
-          ),
-        };
-      }
-    }
-    if ((outcome.scan?.failedDirectories ?? 0) > 0 || (outcome.health?.failedFileCount ?? 0) > 0) {
-      // 部分扫描失败是显式健康事实，不应被当作完整的无匹配结果，也不能把原始路径写日志。
-      runtime.logger?.warn("Project memory recall was incomplete", {
-        ...traceContextToLogContext(state.turnTraceContext),
-        event: "memory.recall.incomplete",
-        failedDirectories: outcome.scan?.failedDirectories ?? 0,
-        failedFileCount: outcome.health?.failedFileCount ?? 0,
-        module: "core.runtime",
-      });
-    }
-    runtime.logger?.debug("Project memory recall completed", {
-      ...traceContextToLogContext(state.turnTraceContext),
-      candidateCount: outcome.candidateCount,
-      durationMs: Date.now() - startedAt,
-      event: "memory.recall.completed",
-      indexedCount: outcome.indexedCount,
-      matchCount: outcome.matchCount,
-      module: "core.runtime",
-      outputCharacterCount: outcome.attachment?.length ?? 0,
-    });
-  } catch (error) {
-    if (state.turnAbortSignal.aborted) return;
-    // Recall 是可恢复的辅助上下文：扫描失败不能阻断用户主 turn，也不能回退注入整库正文。
-    runtime.logger?.warn("Project memory recall failed", {
-      ...traceContextToLogContext(state.turnTraceContext),
-      durationMs: Date.now() - startedAt,
-      errorName: error instanceof Error ? error.name : "UnknownError",
-      event: "memory.recall.failed",
-      module: "core.runtime",
-    });
-  }
 }

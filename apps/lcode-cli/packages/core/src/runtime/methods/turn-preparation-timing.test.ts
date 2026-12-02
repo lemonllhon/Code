@@ -191,3 +191,66 @@ test("diagnostics cannot fail a successful turn and can be omitted for subsequen
     now: () => now,
   });
 });
+
+test("SAR-24 parallel preparation group runs independent recalls concurrently with individual spans", async () => {
+  const facts: LocalTurnPreparationFact[] = [];
+  const queryId = "preparation-parallel-fixture";
+  const unsubscribe = observeLocalTurnPreparation(queryId, (fact) => facts.push(fact));
+  const timeline: string[] = [];
+  let releaseMemory!: () => void;
+  let releaseHistory!: () => void;
+  const memoryGate = new Promise<void>((resolve) => {
+    releaseMemory = resolve;
+  });
+  const historyGate = new Promise<void>((resolve) => {
+    releaseHistory = resolve;
+  });
+  try {
+    const run = runTimedTurnPreparation({
+      traceContext: { queryId, sessionId: "session-fixture", turnId: "turn-fixture" },
+      signal: new AbortController().signal,
+      ensureActive() {},
+      steps: [
+        [
+          "compaction",
+          async () => {
+            timeline.push("compaction");
+          },
+        ],
+        {
+          parallel: [
+            [
+              "project_memory",
+              async () => {
+                timeline.push("memory:start");
+                await memoryGate;
+                timeline.push("memory:end");
+              },
+            ],
+            [
+              "session_history",
+              async () => {
+                timeline.push("history:start");
+                await historyGate;
+                timeline.push("history:end");
+              },
+            ],
+          ],
+        },
+      ],
+    });
+    // 等待微任务让 parallel 两个分支同时进入
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(timeline, ["compaction", "memory:start", "history:start"]);
+    releaseHistory();
+    releaseMemory();
+    await run;
+
+    const closed = facts.filter((fact) => fact.end !== undefined);
+    assert.equal(closed.length, 3);
+    assert.ok(closed.some((fact) => fact.id.endsWith(":project_memory")));
+    assert.ok(closed.some((fact) => fact.id.endsWith(":session_history")));
+  } finally {
+    unsubscribe();
+  }
+});

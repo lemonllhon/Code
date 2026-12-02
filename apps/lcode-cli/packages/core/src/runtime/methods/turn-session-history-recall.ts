@@ -1,35 +1,102 @@
+import { READ_SESSION_CONTEXT_TOOL_NAME, type SessionId } from "@lcode/contracts";
 import { traceContextToLogContext } from "../deps.js";
-import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
+import {
+  systemReminderAttachmentEntry,
+  type RuntimeMessageEntry,
+} from "../../agent/message-history.js";
 import {
   SESSION_HISTORY_AUTO_RECALL_BOUNDS,
   SESSION_HISTORY_AUTO_RECALL_RESULT_LIMIT,
   formatSessionHistoryAutoRecallAttachment,
 } from "../../session-context/session-history-auto-recall.js";
+import { analyzeHistoryQuery } from "../../session-context/session-history-query.js";
 import { isSessionHistorySearchTaskType } from "../../session-context/session-history-search.js";
 import { searchSessionHistory } from "../../session-context/session-history-search-service.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { appendTurnRequestEntries } from "./turn-output-token-continuation.js";
 
-export async function appendSessionHistoryRecallForTurn(
+const INFO_SUMMARY_LATENCY_THRESHOLD_MS = 50;
+
+export interface PreparedSessionHistoryRecall {
+  attachment?: string;
+}
+
+/**
+ * 从当前 TurnRequestState（派生自 canonical MessageHistory）提取已被 ReadSessionContext 成功深读
+ * 且未归档/未压缩的历史会话 ID，避免同一会话在当前上下文已载入原文时被重复召回预览。
+ */
+export function collectLoadedPriorSessionIds(entries: readonly RuntimeMessageEntry[]): SessionId[] {
+  const callToSessionId = new Map<string, SessionId>();
+  const loaded = new Set<SessionId>();
+  for (const entry of entries) {
+    if (entry.kind === "attachment") continue;
+    const { message } = entry;
+    if (message.role === "assistant" && Array.isArray(message.toolCalls)) {
+      for (const toolCall of message.toolCalls) {
+        if (toolCall.name !== READ_SESSION_CONTEXT_TOOL_NAME) continue;
+        if (!toolCall.input || typeof toolCall.input !== "object") continue;
+        const sessionId = (toolCall.input as { sessionId?: unknown }).sessionId;
+        if (typeof sessionId === "string" && sessionId.trim().length > 0) {
+          callToSessionId.set(toolCall.id, sessionId.trim() as SessionId);
+        }
+      }
+      continue;
+    }
+    if (
+      message.role === "tool" &&
+      message.toolCallId &&
+      message.isError !== true &&
+      !entry.archivedToolResultHash
+    ) {
+      const targetSessionId = callToSessionId.get(message.toolCallId);
+      if (!targetSessionId) continue;
+      const text = typeof message.content === "string" ? message.content : "";
+      if (text.includes("No persisted session was found for ")) continue;
+      loaded.add(targetSessionId);
+    }
+  }
+  return [...loaded];
+}
+
+export async function prepareSessionHistoryRecallForTurn(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
-): Promise<void> {
+): Promise<PreparedSessionHistoryRecall> {
   if (
     state.sessionHistoryRecallAttempted ||
     state.modelStepCount !== 0 ||
     state.turnRequestState.outputTokenContinuationCount > 0
   ) {
-    return;
+    return {};
   }
 
   // attempt 必须先于配置判断和 I/O 落位；同 turn 的 failover/tool continuation 不能重跑。
   state.sessionHistoryRecallAttempted = true;
-  if (runtime.config.sessionRecall?.enabled !== true) return;
-  if (!isSessionHistorySearchTaskType(runtime.config.taskType ?? "interactive")) return;
+  if (runtime.config.sessionRecall?.enabled !== true) return {};
+  if (!isSessionHistorySearchTaskType(runtime.config.taskType ?? "interactive")) return {};
 
   const query = state.turnRecallQuery?.trim();
-  if (!query) return;
+  if (!query) return {};
+
+  const analysis = analyzeHistoryQuery(query);
+  if (!analysis.shouldAutoRecall) {
+    runtime.logger?.debug("Session history recall skipped", {
+      ...traceContextToLogContext(state.turnTraceContext),
+      durationMs: 0,
+      event: "session_history.recall.skipped",
+      module: "core.runtime",
+      skipReason: analysis.skipReason ?? "low_signal_query",
+    });
+    return {};
+  }
+
+  const excludeSessionIds = [
+    ...new Set<SessionId>([
+      ...analysis.explicitSessionIds,
+      ...collectLoadedPriorSessionIds(state.turnRequestState.entries),
+    ]),
+  ].filter((sessionId) => sessionId !== runtime.sessionId);
 
   const startedAt = Date.now();
   try {
@@ -37,35 +104,34 @@ export async function appendSessionHistoryRecallForTurn(
       abortSignal: state.turnAbortSignal,
       bounds: SESSION_HISTORY_AUTO_RECALL_BOUNDS,
       currentSessionId: runtime.sessionId,
-      query,
+      ...(excludeSessionIds.length > 0 ? { excludeSessionIds } : {}),
+      mode: "auto_recall",
+      query: analysis.queryWithoutSessionIds || query,
       requestedLimit: SESSION_HISTORY_AUTO_RECALL_RESULT_LIMIT,
       sessionStore: runtime.sessionStore,
       workspaceIdentity: runtime.config.workspaceIdentity?.toString(),
       workspaceRoot: runtime.workspaceRoot,
     });
+    const durationMs = Date.now() - startedAt;
     if (output.status === "unavailable") {
       runtime.logger?.warn("Session history recall unavailable", {
         ...traceContextToLogContext(state.turnTraceContext),
-        durationMs: Date.now() - startedAt,
+        durationMs,
         event: "session_history.recall.unavailable",
         module: "core.runtime",
         reason: output.reason,
         retryable: output.retryable,
       });
-      return;
+      return {};
     }
 
     const attachment = formatSessionHistoryAutoRecallAttachment(output);
-    if (attachment) {
-      appendTurnRequestEntries(state.turnRequestState, [
-        systemReminderAttachmentEntry("session_recall", attachment),
-      ]);
-    }
-    runtime.logger?.debug("Session history recall completed", {
+    const completionMetadata = {
       ...traceContextToLogContext(state.turnTraceContext),
       candidateSessionCount: output.candidateSessionCount,
-      durationMs: Date.now() - startedAt,
+      durationMs,
       event: "session_history.recall.completed",
+      excludedSessionCount: excludeSessionIds.length,
       failedSessionCount: output.failedSessionCount,
       matchCount: output.matches.length,
       module: "core.runtime",
@@ -74,9 +140,14 @@ export async function appendSessionHistoryRecallForTurn(
       scannedMessageCount: output.scannedMessageCount,
       scannedSessionCount: output.scannedSessionCount,
       truncated: output.truncated,
-    });
+    };
+    runtime.logger?.debug("Session history recall completed", completionMetadata);
+    if (output.matches.length > 0 || durationMs >= INFO_SUMMARY_LATENCY_THRESHOLD_MS) {
+      runtime.logger?.info?.("Session history recall summary", completionMetadata);
+    }
+    return attachment ? { attachment } : {};
   } catch (error) {
-    if (state.turnAbortSignal.aborted) return;
+    if (state.turnAbortSignal.aborted) return {};
     // 自动召回只是辅助上下文；异常不能阻断主 turn，也不能回退注入未过滤 transcript。
     runtime.logger?.warn("Session history recall failed", {
       ...traceContextToLogContext(state.turnTraceContext),
@@ -85,5 +156,24 @@ export async function appendSessionHistoryRecallForTurn(
       event: "session_history.recall.failed",
       module: "core.runtime",
     });
+    return {};
   }
+}
+
+export function commitPreparedSessionHistoryRecall(
+  state: RegularTurnLoopState,
+  prepared: PreparedSessionHistoryRecall,
+): void {
+  if (!prepared.attachment) return;
+  appendTurnRequestEntries(state.turnRequestState, [
+    systemReminderAttachmentEntry("session_recall", prepared.attachment),
+  ]);
+}
+
+export async function appendSessionHistoryRecallForTurn(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+): Promise<void> {
+  const prepared = await prepareSessionHistoryRecallForTurn(runtime, state);
+  commitPreparedSessionHistoryRecall(state, prepared);
 }

@@ -152,6 +152,31 @@ test("overlay primitive reattaches both recall sources after compact success and
   assert.deepEqual(failingState.entries, [canonical, sessionRecall]);
 });
 
+test("SAR-21 overlay detach preserves in-place position on non-compact steps and re-anchors on microcompact", async () => {
+  const olderTool = createRuntimeUserEntry("older tool turn");
+  const archivedTool = createRuntimeUserEntry("archived older tool turn");
+  const user0 = createRuntimeUserEntry("current user turn");
+  const recall = systemReminderAttachmentEntry("memory_recall", "remembered fact");
+  const sessionRecall = systemReminderAttachmentEntry("session_recall", "prior session fact");
+  const assistant0 = createRuntimeUserEntry("assistant tool step");
+  const state = {
+    entries: [olderTool, user0, recall, sessionRecall, assistant0],
+    outputTokenContinuationCount: 0,
+  };
+
+  // 无压缩的常规工具步骤：保持原位，不把 recall 搬到 assistant0 尾部破坏缓存前缀。
+  await withTurnRecallOverlaysDetached(state, async () => {
+    assert.deepEqual(state.entries, [olderTool, user0, assistant0]);
+  });
+  assert.deepEqual(state.entries, [olderTool, user0, recall, sessionRecall, assistant0]);
+
+  // 仅早期条目被 microcompact 改写、原锚点 user0 仍在时：仍挂回 user0 之后。
+  await withTurnRecallOverlaysDetached(state, async () => {
+    state.entries = [archivedTool, user0, assistant0];
+  });
+  assert.deepEqual(state.entries, [archivedTool, user0, recall, sessionRecall, assistant0]);
+});
+
 test("turn-loop micro and auto compact detach recall and restore it after canonical replacement", async () => {
   const canonical = createRuntimeUserEntry("canonical");
   const outputStyle = systemReminderAttachmentEntry("output_style", "style");

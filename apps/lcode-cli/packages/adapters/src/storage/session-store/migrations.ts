@@ -1,6 +1,7 @@
 import { SELECTION_CONTEXT_MIGRATION_SQL } from "./migrations/0026-selection-context.js";
 import { PART_TAIL_READ_INDEXES_MIGRATION_SQL } from "./migrations/0027-part-tail-read-indexes.js";
 import { CHECKPOINT_FILE_PATHS_MIGRATION_SQL } from "./migrations/0028-checkpoint-file-paths.js";
+import { PART_TEXT_HISTORY_INDEX_MIGRATION_SQL } from "./migrations/0029-part-text-history-index.js";
 import { PROVIDER_MODEL_SELECTION_MIGRATION_SQL } from "./migrations/0020-provider-model-selection.js";
 import { OAUTH_USAGE_MIGRATION_SQL } from "./migrations/0025-oauth-usage.js";
 import { GOAL_ACCEPTANCE_MIGRATION_SQL } from "./migrations/0024-goal-acceptance.js";
@@ -52,5 +53,10 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
     appVersion: "0.16.9",
     id: "0028_checkpoint_file_paths",
     sql: CHECKPOINT_FILE_PATHS_MIGRATION_SQL,
+  },
+  {
+    appVersion: "0.16.9",
+    id: "0029_part_text_history_index",
+    sql: PART_TEXT_HISTORY_INDEX_MIGRATION_SQL,
   },
 ];

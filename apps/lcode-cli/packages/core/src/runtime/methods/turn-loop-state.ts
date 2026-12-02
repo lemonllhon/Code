@@ -199,15 +199,60 @@ export async function withTurnRecallOverlaysDetached<TResult>(
   state: TurnRequestState,
   operation: () => Promise<TResult>,
 ): Promise<TResult> {
-  const overlayEntries = state.entries.filter(isTurnRecallOverlayEntry);
-  if (overlayEntries.length === 0) return await operation();
+  const originalEntries = state.entries;
+  const overlayAttachments: Array<{
+    anchor: RuntimeMessageEntry | undefined;
+    entry: RuntimeMessageEntry;
+  }> = [];
+  let lastNonOverlay: RuntimeMessageEntry | undefined;
+  for (const entry of originalEntries) {
+    if (isTurnRecallOverlayEntry(entry)) {
+      overlayAttachments.push({ anchor: lastNonOverlay, entry });
+    } else {
+      lastNonOverlay = entry;
+    }
+  }
+  if (overlayAttachments.length === 0) return await operation();
 
   // Recall 只属于 live provider request；compact summary/canonical replacement 不能把它固化。
-  state.entries = filterTurnRecallOverlayEntries(state.entries);
+  const detachedEntries = filterTurnRecallOverlayEntries(originalEntries);
+  state.entries = detachedEntries;
   try {
     return await operation();
   } finally {
-    state.entries = [...filterTurnRecallOverlayEntries(state.entries), ...overlayEntries];
+    // 根因：此前无论 compact 是否实际发生，finally 都无条件把 recall overlay 追到 entries 尾部，
+    // 导致每轮工具步骤都把 memory_recall / session_recall 从原位抽离并搬到尾部，破坏 Step 0→1
+    // 前缀缓存并让数千 token 的召回内容永远落在 cacheControl 之后、每步重复冷预填充。
+    // 修复依据：未修改 entries 时原样恢复原数组；仅改写早期消息（如 microcompact）且原锚点仍存在时
+    // 按原锚点复原；仅当全量 compact 替换了原锚点时才重新追加到新历史尾部。
+    const unchanged =
+      state.entries.length === detachedEntries.length &&
+      state.entries.every((entry, index) => entry === detachedEntries[index]);
+    if (unchanged) {
+      state.entries = originalEntries;
+    } else {
+      const cleaned = filterTurnRecallOverlayEntries(state.entries);
+      const insertedAfterAnchor = new Map<RuntimeMessageEntry, RuntimeMessageEntry[]>();
+      const trailing: RuntimeMessageEntry[] = [];
+      const cleanedSet = new Set(cleaned);
+      for (const { anchor, entry } of overlayAttachments) {
+        if (anchor && cleanedSet.has(anchor)) {
+          const list = insertedAfterAnchor.get(anchor) ?? [];
+          list.push(entry);
+          insertedAfterAnchor.set(anchor, list);
+        } else {
+          trailing.push(entry);
+        }
+      }
+      const restored: RuntimeMessageEntry[] = [];
+      for (const entry of cleaned) {
+        restored.push(entry);
+        const attached = insertedAfterAnchor.get(entry);
+        if (attached) restored.push(...attached);
+      }
+      restored.push(...trailing);
+      state.entries = restored;
+    }
   }
 }
 

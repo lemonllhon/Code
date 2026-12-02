@@ -9,6 +9,11 @@ import {
 import { tokenizeMemoryRecallText } from "../memory/recall/tokenizer.js";
 import { selectMemoryExcerpt } from "../memory/recall/excerpt.js";
 import { activeSessionMessagesForSession } from "./active-session-messages.js";
+import {
+  analyzeHistoryQuery,
+  isSignalIdentifierToken,
+  isTechnicalIdentifierToken,
+} from "./session-history-query.js";
 import { truncateText } from "./utils.js";
 
 import { LEGACY_REMINDER_WRAPPER } from "./parts.js";
@@ -55,7 +60,12 @@ export function projectSessionHistorySearchText(input: {
   const characterLimit = clampProjectionCharacterLimit(input.characterLimit);
   const activeMessages = activeSessionMessagesForSession(input.messages, input.session);
   const chunks: string[] = [];
-  const queryTokens = input.query ? tokenizeMemoryRecallText(input.query) : [];
+  const queryAnalysis = input.query ? analyzeHistoryQuery(input.query) : undefined;
+  const queryTokens = input.query
+    ? queryAnalysis && queryAnalysis.signalTokens.length > 0
+      ? queryAnalysis.signalTokens
+      : tokenizeMemoryRecallText(input.query)
+    : [];
   let projectedCharacterCount = 0;
   let truncated = false;
 
@@ -107,52 +117,113 @@ export function projectSessionHistorySearchText(input: {
   };
 }
 
+export type SessionHistorySearchMode = "explicit" | "auto_recall";
+
 export function rankSessionHistorySearchCandidates(input: {
   candidates: readonly SessionHistorySearchCandidate[];
+  mode?: SessionHistorySearchMode;
   previewCharacterLimit?: number;
   query: string;
 }): RankedSessionHistorySearchCandidate[] {
-  const normalizedQuery = input.query.normalize("NFKC").trim().toLowerCase();
-  const queryTokens = [...new Set(tokenizeMemoryRecallText(input.query))];
+  const mode = input.mode ?? "explicit";
+  const analysis = analyzeHistoryQuery(input.query);
+  const effectiveQuery = mode === "auto_recall" ? analysis.queryWithoutSessionIds : input.query;
+  const normalizedQuery = effectiveQuery.normalize("NFKC").trim().toLowerCase();
+  const queryTokens =
+    analysis.signalTokens.length > 0
+      ? analysis.signalTokens
+      : [...new Set(tokenizeMemoryRecallText(effectiveQuery))];
   if (!normalizedQuery && queryTokens.length === 0) return [];
   const previewCharacterLimit = clampPreviewCharacterLimit(input.previewCharacterLimit);
 
-  const ranked = input.candidates.flatMap((candidate) => {
+  const prepared = input.candidates.map((candidate) => {
     const boundedTitle = candidate.session.title.slice(
       0,
       SESSION_HISTORY_SEARCH_TITLE_CHARACTER_LIMIT,
     );
     const title = boundedTitle.normalize("NFKC").toLowerCase();
     const searchText = candidate.projection.searchText.normalize("NFKC").toLowerCase();
-    const documentTokens = countTokens(
-      tokenizeMemoryRecallText(`${boundedTitle}\n${candidate.projection.searchText}`),
-    );
     const titleTokens = new Set(tokenizeMemoryRecallText(boundedTitle));
-    let score = normalizedQuery && `${title}\n${searchText}`.includes(normalizedQuery) ? 20 : 0;
-
-    for (const token of queryTokens) {
-      const frequency = documentTokens.get(token) ?? 0;
-      if (frequency === 0) continue;
-      score += 2 + Math.min(frequency, 5);
-      if (titleTokens.has(token)) score += 3;
-    }
-    if (score <= 0) return [];
-
-    return [
-      {
-        ...candidate,
-        preview: buildQueryCenteredPreview(
-          candidate.projection.searchText,
-          normalizedQuery,
-          queryTokens,
-          previewCharacterLimit,
-        ),
-        previewTruncated: candidate.projection.searchText.length > previewCharacterLimit,
-        score,
-        title: boundedTitle,
-      },
-    ];
+    const documentTokens = countTokens([
+      ...tokenizeMemoryRecallText(boundedTitle),
+      ...tokenizeMemoryRecallText(candidate.projection.searchText),
+    ]);
+    return {
+      boundedTitle,
+      candidate,
+      documentTokens,
+      searchText,
+      title,
+      titleTokens,
+    };
   });
+
+  // 在候选集合内计算平滑 IDF，抑制常见词并提升技术标识符和稀有主题词区分度。
+  const documentFrequency = new Map<string, number>();
+  for (const token of queryTokens) {
+    let df = 0;
+    for (const entry of prepared) {
+      if ((entry.documentTokens.get(token) ?? 0) > 0) df += 1;
+    }
+    documentFrequency.set(token, df);
+  }
+  const candidateCount = prepared.length;
+
+  const ranked = prepared.flatMap(
+    ({ boundedTitle, candidate, documentTokens, searchText, title, titleTokens }) => {
+      const phraseHit = Boolean(
+        normalizedQuery && `${title}\n${searchText}`.includes(normalizedQuery),
+      );
+      let score = phraseHit ? 20 : 0;
+      let matchedTokenCount = 0;
+      let matchedTitleTokenCount = 0;
+      let matchedIdentifierCount = 0;
+      let matchedTechnicalIdentifierCount = 0;
+
+      for (const token of queryTokens) {
+        const frequency = documentTokens.get(token) ?? 0;
+        if (frequency === 0) continue;
+        matchedTokenCount += 1;
+        const inTitle = titleTokens.has(token);
+        if (inTitle) matchedTitleTokenCount += 1;
+        const isTech = isTechnicalIdentifierToken(token);
+        if (isTech) matchedTechnicalIdentifierCount += 1;
+        if (isSignalIdentifierToken(token)) matchedIdentifierCount += 1;
+
+        const df = documentFrequency.get(token) ?? 1;
+        const idf = roundScore(1 + Math.log((candidateCount + 1) / (df + 1)));
+        const techBoost = isTech ? 1.35 : 1;
+        score += roundScore((2 + Math.min(frequency, 5)) * idf * techBoost);
+        if (inTitle) score += roundScore(3 * idf);
+      }
+      if (score <= 0) return [];
+
+      // 自动召回宁缺毋滥：多词查询若无整句命中，要求至少命中 2 个信号词或强技术标识符/标题标识符，
+      // 防止中文单二元组偶发重合把无关历史会话注入主上下文。
+      if (mode === "auto_recall" && !phraseHit && queryTokens.length >= 2) {
+        const meetsSignalGate =
+          matchedTokenCount >= 2 ||
+          matchedTechnicalIdentifierCount >= 1 ||
+          (matchedIdentifierCount >= 1 && matchedTitleTokenCount >= 1);
+        if (!meetsSignalGate) return [];
+      }
+
+      return [
+        {
+          ...candidate,
+          preview: buildQueryCenteredPreview(
+            candidate.projection.searchText,
+            normalizedQuery,
+            queryTokens,
+            previewCharacterLimit,
+          ),
+          previewTruncated: candidate.projection.searchText.length > previewCharacterLimit,
+          score: roundScore(score),
+          title: boundedTitle,
+        },
+      ];
+    },
+  );
 
   ranked.sort((left, right) => {
     const scoreDifference = right.score - left.score;
@@ -164,6 +235,10 @@ export function rankSessionHistorySearchCandidates(input: {
     return leftId === rightId ? 0 : leftId < rightId ? -1 : 1;
   });
   return ranked;
+}
+
+function roundScore(value: number): number {
+  return Math.round(value * 1_000) / 1_000;
 }
 
 function searchableRole(message: MessageWithParts): "assistant" | "user" | undefined {

@@ -6,6 +6,7 @@ import {
   type MessagePart,
   type MessageWithParts,
   type ReadSessionTranscriptSnapshotInput,
+  type SessionTranscriptPartFilter,
   type SessionTranscriptSnapshot,
   type SessionTranscriptSnapshotLimits,
 } from "@lcode/contracts";
@@ -48,6 +49,7 @@ export function readTranscriptSnapshot(
       boundedMessages.rows.map((row) => row.id),
       limits.maxPartRows,
       remainingDataBytes,
+      input.partFilter ?? "all",
     );
     releaseSavepoint(db);
 
@@ -148,15 +150,43 @@ export function readPartRows(
   messageIDs: readonly string[],
   maxPartRows: number,
   maxDataBytes: number,
+  partFilter: SessionTranscriptPartFilter = "all",
 ): { rows: PartRow[]; loadedDataBytes: number; truncated: boolean } {
   if (messageIDs.length === 0) {
     return { rows: [], loadedDataBytes: 0, truncated: false };
   }
   const placeholders = messageIDs.map(() => "?").join(", ");
-  const rows = db
-    .prepare(
-      `
-      with prefix as (
+  const partSourceCte =
+    partFilter === "searchable_text"
+      ? `filtered_parts as (
+        select id, message_id, session_id, sequence, time_created, time_updated, data
+        from part
+        where session_id = ?
+          and json_valid(data)
+          and json_extract(data, '$.type') = 'text'
+          and message_id in (${placeholders})
+        union all
+        select id, message_id, session_id, sequence, time_created, time_updated, data
+        from part
+        where session_id = ?
+          and json_valid(data)
+          and json_extract(data, '$.type') = 'compaction'
+          and message_id in (${placeholders})
+      ), prefix as (
+        select
+          p.id,
+          p.message_id,
+          p.session_id,
+          p.sequence,
+          p.time_created,
+          p.time_updated,
+          p.data,
+          m.sequence as message_sequence,
+          m.time_created as message_time_created,
+          m.rowid as message_rowid
+        from filtered_parts p
+        inner join message m on m.id = p.message_id and m.session_id = p.session_id`
+      : `prefix as (
         select
           p.id,
           p.message_id,
@@ -170,7 +200,15 @@ export function readPartRows(
           m.rowid as message_rowid
         from part p
         inner join message m on m.id = p.message_id and m.session_id = p.session_id
-        where p.session_id = ? and p.message_id in (${placeholders})
+        where p.session_id = ? and p.message_id in (${placeholders})`;
+  const filterParams =
+    partFilter === "searchable_text"
+      ? [sessionID, ...messageIDs, sessionID, ...messageIDs]
+      : [sessionID, ...messageIDs];
+  const rows = db
+    .prepare(
+      `
+      with ${partSourceCte}
         order by
           m.sequence is null,
           m.sequence,
@@ -232,8 +270,7 @@ export function readPartRows(
       `,
     )
     .all(
-      sessionID,
-      ...messageIDs,
+      ...filterParams,
       maxPartRows + 1,
       maxPartRows,
       Math.max(0, maxDataBytes),
