@@ -50,7 +50,7 @@ function pluginWindow(
   const informational =
     hint ||
     // Qoder 0.2.45 仅为同单位顺序池提供权威 Total；独立限制和未知 aside 不旁置。
-    ((channel === "qoder" || channel === "qoder-cn") &&
+    (["qoder", "qoder-cn", "qoder-team"].includes(channel) &&
       qoderTotal &&
       (value.__lcodeSequentialCredits === true ||
         ["Credits", "Add-on credits", "Shared credits"].includes(name))) ||

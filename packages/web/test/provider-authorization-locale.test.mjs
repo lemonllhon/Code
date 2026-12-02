@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
 import { mkdir } from "node:fs/promises";
 import { register } from "tsx/esm/api";
 import { fileURLToPath } from "node:url";
@@ -18,13 +18,14 @@ for (const channel of PROVIDER_AUTH_CHANNELS) {
     await driver.dispose?.();
   }
 }
+// 共用 Vite 模块编译与浏览器进程，各场景仍使用独立的浏览器上下文和账号夹具。
+const { browser, port } = await startWorkflowProgressBrowser({ after });
 const artifacts = fileURLToPath(new URL("../../../.artifacts/oauth-settings", import.meta.url));
 
 test(
   "Antigravity code entry keeps complete and cancel aligned on desktop and mobile",
   { timeout: 90_000 },
-  async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+  async () => {
     for (const [width, locale] of [
       [1280, "zh-CN"],
       [390, "en-US"],
@@ -64,7 +65,10 @@ test(
         assert.equal(await done.isDisabled(), true);
         const [a, b] = await Promise.all([done.boundingBox(), cancel.boundingBox()]);
         assert.ok(a && b);
-        assert.ok(Math.abs(a.y - b.y) < 1 && Math.abs(a.height - b.height) < 1);
+        assert.ok(
+          Math.abs(a.y - b.y) < 1 && Math.abs(a.height - b.height) < 1,
+          JSON.stringify({ width, locale, a, b }),
+        );
         assert.ok(b.x - (a.x + a.width) >= 12);
         await cancel.click();
         await start.waitFor();
@@ -84,8 +88,7 @@ test(
 test(
   "all provider brand avatars load locally in light and dark desktop and mobile layouts",
   { timeout: 90_000 },
-  async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
+  async () => {
     for (const width of [1280, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       await page.addInitScript((catalog) => {
@@ -109,6 +112,7 @@ test(
         );
         assert.equal(await logos.count(), channels.length);
         for (const [id, brand] of [
+          ["qoder-team", "qoder"],
           ["dumate", "baidu"],
           ["aws-quick", "aws"],
         ]) {
@@ -193,15 +197,17 @@ for (const width of [1280, 390]) {
     `all OAuth methods are localized with one selected-method action at ${width}px`,
     { timeout: 120_000 },
     async (t) => {
-      const { browser, port } = await startWorkflowProgressBrowser(t);
       const page = await browser.newPage({ viewport: { width, height: 900 } });
+      t.after(() => page.close());
       page.setDefaultTimeout(10_000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.addInitScript((catalog) => {
         window.__providerAuthorizationChannels = catalog;
       }, channels);
-      await page.goto(`http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?theme=light`);
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?theme=light`, {
+        waitUntil: "commit",
+      });
       const oauth = page.getByRole("tab", { name: "OAuth", exact: true });
       await oauth.waitFor();
       assert.equal(await oauth.getAttribute("aria-selected"), "true");
@@ -227,6 +233,7 @@ for (const width of [1280, 390]) {
         for (const method of channel.methods) {
           await select.click();
           const options = page.getByRole("option");
+          await options.first().waitFor();
           const labels = await options.allTextContents();
           assert.equal(labels.length, channel.methods.length);
           assert.ok(
@@ -306,8 +313,8 @@ test(
   "English keeps driver labels and device authorization keeps its code in Chinese",
   { timeout: 90_000 },
   async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage();
+    t.after(() => page.close());
     await page.addInitScript((catalog) => {
       window.__providerAuthorizationChannels = catalog;
     }, channels);

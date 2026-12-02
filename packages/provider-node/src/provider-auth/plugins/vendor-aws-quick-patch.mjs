@@ -152,7 +152,7 @@ export function patchAwsQuick(path, source) {
       source,
       "        const detail = p.message",
       `        if (['error_type', 'errorType', 'failure_type', 'failureType', 'code', 'reason', 'error', 'type']
-          .some(key => p[key] === 'usage_limit') || evt.code === 'usage_limit')
+          .some(key => p[key] === 'usage_limit' || evt[key] === 'usage_limit'))
           throw new QuickWsError('Amazon Quick usage limit reached', { kind: 'quota', code: 'usage_limit' })
         const detail = p.message`,
     );

@@ -39,7 +39,7 @@ export function methodDetails(channel, index, method) {
       description:
         "Imports a CPA account file from this Host. Requires Grok Build CLI to maintain the sign-in. Stop using this account in CPA after import because its refresh token rotates.",
     };
-  if (["qoder", "qoder-cn"].includes(channel) && has("pat"))
+  if (["qoder", "qoder-cn", "qoder-team"].includes(channel) && has("pat"))
     return {
       kind: "credentials",
       description: "Uses a personal access token (PAT) issued by Qoder, beginning with pt-.",

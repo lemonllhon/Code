@@ -74,6 +74,7 @@ export const PROVIDER_AUTH_CHANNELS = [
   ["mimo-app", "MiMo"],
   ["qoder", "Qoder"],
   ["qoder-cn", "Qoder CN"],
+  ["qoder-team", "Qoder CN Teams"],
   ["trae-cn", "Trae CN"],
   ["trae-global", "Trae Global"],
   ["workbuddy", "WorkBuddy"],

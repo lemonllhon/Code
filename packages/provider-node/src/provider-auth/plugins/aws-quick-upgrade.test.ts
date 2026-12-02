@@ -389,3 +389,18 @@ test("Quick stable account device is sent on every socket, including a new Worke
     ids[0],
   );
 });
+
+test("Quick recognizes an explicit top-level usage-limit field on the error frame", async (t) => {
+  const f = await quickFixture(t, {
+    reply: () => [
+      { type: "error", failure_type: "usage_limit", payload: { message: "request refused" } },
+    ],
+  });
+  const response = await f.driver.fetch(
+    f.request([{ role: "user", content: "fixture" }]),
+    f.context,
+  );
+  assert.equal(response.status, 429);
+  assert.match(await response.text(), /rate_limit_error/);
+  assert.equal(f.turns.length, 1);
+});

@@ -22,7 +22,8 @@ export async function fetchPluginModel({
   let payload = body ? JSON.parse(body) : {};
   // 内部任务关联只能来自 Host 上下文，不能信任请求 JSON 中同名字段。
   const workbuddy = channel === "workbuddy" || channel === "workbuddy-ai";
-  if (channel === "qoder" || channel === "qoder-cn" || workbuddy) delete payload.__lcode_task_key;
+  if (["qoder", "qoder-cn", "qoder-team"].includes(channel) || workbuddy)
+    delete payload.__lcode_task_key;
   const addresses = [loader.baseURL, provider.api, model?.api?.url, model?.provider?.api].filter(
     Boolean,
   );
@@ -130,7 +131,7 @@ export async function fetchPluginModel({
     );
   }
   // 使用 Host 原会话事实，不能按首条提示词把不同 workspace/session 合成同一厂商会话。
-  if ((channel === "qoder" || channel === "qoder-cn") && requestSessionKey?.trim()) {
+  if (["qoder", "qoder-cn", "qoder-team"].includes(channel) && requestSessionKey?.trim()) {
     payload.prompt_cache_key = requestSessionKey;
     if (requestTurnKey?.trim())
       payload.__lcode_task_key = createHash("sha256")
@@ -159,6 +160,7 @@ export async function fetchPluginModel({
   const scopedChannel = [
     "qoder",
     "qoder-cn",
+    "qoder-team",
     "trae-cn",
     "trae-global",
     "workbuddy",

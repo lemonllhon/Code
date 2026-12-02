@@ -9,7 +9,7 @@ export function normalizePluginCheckinReply(value, channel) {
   );
   // 原生 hook 的 RuntimeMissing 不是活动资格拒绝，公开回复只保留有限依赖错误码。
   if (
-    ["qoder", "qoder-cn"].includes(channel) &&
+    ["qoder", "qoder-cn", "qoder-team"].includes(channel) &&
     value?.outcome === "ineligible" &&
     /^Qoder(?: CN)? check-in: device identity runtime not found\b/.test(value?.message ?? "")
   ) {

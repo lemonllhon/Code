@@ -321,3 +321,23 @@ test("legacy account IDs keep workspace boundaries when only the new grant has c
   assert.equal(second.status, "added");
   assert.equal(accounts.length, 2);
 });
+
+test("Teams separates organizations for the same Qoder uid and email", () => {
+  const accounts: StoredAccount[] = [];
+  const channel = { id: "qoder-team", name: "Qoder CN Teams" };
+  const grant = {
+    type: "oauth" as const,
+    access: "fixture",
+    uid: "shared",
+    accountId: "user",
+    email: "dev@example.test",
+    orgId: "one",
+  };
+  const first = admitProviderAccount(accounts, channel, grant);
+  const second = admitProviderAccount(accounts, channel, { ...grant, orgId: "two" });
+  assert.notEqual(first.connectionId, second.connectionId);
+  assert.equal(
+    admitProviderAccount(accounts, channel, { ...grant, orgName: "New name" }).connectionId,
+    first.connectionId,
+  );
+});

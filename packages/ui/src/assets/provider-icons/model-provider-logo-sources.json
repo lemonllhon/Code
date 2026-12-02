@@ -231,7 +231,7 @@
     {
       "brand": "Qoder",
       "file": "model-provider-qoder.svg",
-      "providerIds": ["qoder", "qoder-cn"],
+      "providerIds": ["qoder", "qoder-cn", "qoder-team"],
       "sourceUrl": "https://raw.githubusercontent.com/yetone/magpie/93c5d846ca2b05ac8ca961956304104e5d112845/internal/gui/assets/icons/qoder.svg",
       "sourceOwner": "Magpie icon assets (Lobe Icons attribution in docs/reference.md)",
       "sourceRevision": "93c5d846ca2b05ac8ca961956304104e5d112845",

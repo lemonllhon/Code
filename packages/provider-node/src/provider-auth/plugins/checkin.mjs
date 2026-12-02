@@ -3,6 +3,7 @@ const endpoints = {
   "trae-cn": "https://api.trae.cn/trae/api/v2/ug/checkin_credits",
   qoder: "https://openapi.qoder.sh/sash/api/v1/me/campaigns",
   "qoder-cn": "https://openapi.qoder.com.cn/sash/api/v1/me/campaigns",
+  "qoder-team": "https://openapi.qoder.com.cn/sash/api/v1/me/campaigns",
 };
 const number = (v) => {
   const n = typeof v === "string" && /^\d+(?:\.\d+)?$/.test(v) ? Number(v) : v;

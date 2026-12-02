@@ -35,6 +35,8 @@ test("selecting a reviewed provider does not initialize unrelated vendor modules
     "MimoAuthPlugin",
     "QoderAuthPlugin",
     "QoderCNAuthPlugin",
+    "QoderTeamAuthPlugin",
+    "authorizeChina",
     "TraeCNAuthPlugin",
     "TraeGlobalAuthPlugin",
     "WorkBuddyAuthPlugin",

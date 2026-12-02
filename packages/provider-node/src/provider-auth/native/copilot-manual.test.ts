@@ -133,3 +133,44 @@ test("an account refusal preserves model identity, records the refusal and expla
     driver.dispose();
   }
 });
+
+test("Copilot models honor the current account plan including education SKU precedence", async () => {
+  for (const [plan, sku, allowed] of [
+    ["individual", "", false],
+    ["individual_pro", "", true],
+    ["individual_pro", "free_educational_quota", false],
+    ["unknown", "", true],
+  ] as const) {
+    const driver = new CopilotAuthDriver(async (input) => {
+      const path = new URL(input instanceof Request ? input.url : input).pathname;
+      if (path === "/copilot_internal/user")
+        return Response.json({ copilot_plan: plan, access_type_sku: sku });
+      assert.equal(path, "/models");
+      return Response.json({
+        data: [
+          {
+            id: "restricted",
+            capabilities: { type: "chat" },
+            model_picker_enabled: true,
+            billing: { restricted_to: ["pro_plus"] },
+          },
+        ],
+      });
+    });
+    const grant: AuthGrant = {
+      type: "oauth",
+      access: "fixture",
+      sessionToken: "fixture",
+      sessionExpires: Date.now() + 3600000,
+    };
+    try {
+      const models = await driver.models({ read: async () => grant, write: async () => {} });
+      assert.equal(
+        models.some((m) => m.id === "restricted"),
+        allowed,
+      );
+    } finally {
+      driver.dispose();
+    }
+  }
+});

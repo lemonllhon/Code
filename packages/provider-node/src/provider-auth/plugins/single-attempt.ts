@@ -25,7 +25,7 @@ export class PluginSingleAttempt {
   preserve(response: Response): Response {
     // 仅放行固定 Qoder 对 10605 的 busy 归一化；其他渠道仍保留首个物理失败，避免 Cursor 丢状态/Retry-After。
     const qoderBusy =
-      (this.channel === "qoder" || this.channel === "qoder-cn") &&
+      ["qoder", "qoder-cn", "qoder-team"].includes(this.channel ?? "") &&
       !this.violated &&
       response.status === 503 &&
       response.headers.has("retry-after");
