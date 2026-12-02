@@ -105,6 +105,7 @@ sequenceDiagram
 ### 所有者与接口边界
 
 - 单一状态所有者不变：`ModelSelectionView` 拥有模型与档位目录，Composer draft（`useDraftConfigControl`）拥有下一次提交的完整 `ModelSelection`，`activeConfigPicker` 以 `"model"` 统一管理合一菜单的开关排他。
+- 展示目录与提交校验解耦：`useDraftConfigControl` 维护无输入稳定目录 `modelCatalogRead / modelCatalogView`（仅随目录本身更新）与带草稿选择输入的 `modelSelectionRead / modelSelectionView`（专用于提交门禁 `createComposerSubmissionConfig`）。会话时间线 `rowContext`（含所有 `modelChange` 分隔线名称解析）、模型切换提示与工具条菜单状态必须消费稳定目录 `modelCatalogView / modelCatalogRead`，避免滑动思考滑块引起 `modelSelectionRead` 短暂 `loading → null` 导致全会话分隔线回退原始 provider ID 闪烁或整树重渲染。
 - 抽取共享纯展示组件 `ThoughtLevelSliderContent`（与派生工具 `resolveThoughtLevelPresentation`）供独立 `ThoughtLevelSliderPopover` 与 `ModelConfigSelect` 的可选 `embeddedSection` 插槽共同复用，避免维护第二份滑块实现或第二份选择状态。
 - `ModelConfigSelect` 仅新增可选 `embeddedSection` 插槽（不感知思考业务状态），无插槽时保持原紧凑菜单宽度与布局。
 

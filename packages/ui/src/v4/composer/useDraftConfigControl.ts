@@ -83,6 +83,7 @@ function shouldHydrateWorkspaceCatalog(params: {
 }
 
 interface DraftConfigControl {
+  modelCatalogRead: ModelSelectionRead;
   modelSelectionRead: ModelSelectionRead;
   modelCatalogView: ModelSelectionView | null;
   /** 下一次提交配置；权限跟随当前任务事实，模型和 Plan 保留草稿意图。 */
@@ -163,8 +164,8 @@ export function useDraftConfigControl(params: {
   const [storedState, setStoredState] = useState(loadedScope);
   let currentState = storedState.scopeKey === scopeKey ? storedState : loadedScope;
   let draft = currentState.draft;
-  // 原因：带选择输入的 View 每次改档都会重新读取，loading 期间目录消失会卸载两个菜单。
-  // 无输入目录只用于展示；提交仍须等待带当前草稿输入的 View 校验完成。
+  // 原因：带选择输入的 View 每次改档都会重新读取，loading 期间目录消失会卸载菜单并令时间线分隔线回退原始 ID 闪烁。
+  // 无输入目录专供展示与菜单可用态；提交仍须等待带当前草稿输入的 View 校验完成。
   const modelCatalogRead = useModelSelectionServiceView(modelSelectionService);
   const modelCatalogView =
     modelCatalogRead.state.status === "ready" ? modelCatalogRead.state.view : null;
@@ -173,9 +174,7 @@ export function useDraftConfigControl(params: {
     modelSelectionService,
     true,
     "remote-waiting",
-    {
-      selection: requestedSelection,
-    },
+    { selection: requestedSelection },
   );
   const modelSelectionView =
     modelSelectionRead.state.status === "ready" ? modelSelectionRead.state.view : null;
@@ -586,6 +585,7 @@ export function useDraftConfigControl(params: {
   );
 
   return {
+    modelCatalogRead,
     modelSelectionRead,
     modelCatalogView,
     draftConfig,

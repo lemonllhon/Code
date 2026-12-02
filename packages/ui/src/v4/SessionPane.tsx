@@ -1493,6 +1493,7 @@ export function SessionPane({
   // Composer 保存下一次 Submission 的意图；已有任务权限跟随 Runtime，prewarm 仅承载预热。
   const {
     composerDraft,
+    modelCatalogRead,
     modelSelectionRead,
     modelCatalogView,
     draftConfig,
@@ -3032,7 +3033,7 @@ export function SessionPane({
       }
       const inherited = resolveSelectionSideInheritedModel(
         snapshotRef.current?.config,
-        modelSelectionView,
+        modelCatalogView,
       );
       const chosen = inherited;
       if (chosen === null) return false;
@@ -3061,7 +3062,7 @@ export function SessionPane({
     },
     [
       dispatchCommand,
-      modelSelectionView,
+      modelCatalogView,
       onOpenSelectionSideChat,
       remoteSessionId,
       selectionSideChatKey,
@@ -3226,7 +3227,8 @@ export function SessionPane({
       workspaceHomePath,
       workspaceIdentity: executionWorkspaceIdentity,
       workspaceRemoteSessionId: remoteSessionId ?? undefined,
-      modelSelectionView,
+      // 展示目录须用稳定的 modelCatalogView，避免滑档 loading→null 令 modelChange 分隔线闪烁。
+      modelSelectionView: modelCatalogView,
       logEpoch: snapshot?.logEpoch,
       theme,
       codePreviewSettings,
@@ -3299,7 +3301,7 @@ export function SessionPane({
       workspaceHomePath,
       executionWorkspaceIdentity,
       remoteSessionId,
-      modelSelectionView,
+      modelCatalogView,
       snapshot?.logEpoch,
       theme,
       codePreviewSettings,
@@ -3419,12 +3421,10 @@ export function SessionPane({
         !fromModelId ||
         !targetModel.model ||
         (fromModelId === targetModel.model && !providerChanged)
-      ) {
+      )
         return;
-      }
-
-      const fromProvider = resolveProviderLabel(fromProviderId, modelSelectionView);
-      const toProvider = resolveProviderLabel(targetModel.provider, modelSelectionView);
+      const fromProvider = resolveProviderLabel(fromProviderId, modelCatalogView);
+      const toProvider = resolveProviderLabel(targetModel.provider, modelCatalogView);
       const fromModel = formatModelChangeLabel(fromProviderId, fromProvider, fromModelId, intl);
       const toModel = formatModelChangeLabel(
         targetModel.provider,
@@ -3434,7 +3434,7 @@ export function SessionPane({
       );
       toast(intl.formatMessage({ id: "chat.modelChangeNotice.changed" }, { fromModel, toModel }));
     },
-    [intl, modelSelectionView, sessionId],
+    [intl, modelCatalogView, sessionId],
   );
 
   const handleOnlineModelTransition = useCallback(
@@ -4651,9 +4651,9 @@ export function SessionPane({
       let modelValue = value;
       if (!decoded.modelName) {
         const fallbackModel =
-          modelSelectionView?.providers.find(
+          modelCatalogView?.providers.find(
             (candidate) => candidate.providerId === decoded.providerId,
-          )?.models[0]?.modelId ?? (modelSelectionView ? null : undefined);
+          )?.models[0]?.modelId ?? (modelCatalogView ? null : undefined);
         if (!fallbackModel) {
           logger.warn("[v4-pane] custom provider 恢复跳过：provider 没有可用模型", {
             customProviderId: decoded.providerId,
@@ -5678,8 +5678,8 @@ export function SessionPane({
       remoteSessionId={remoteSessionId ?? undefined}
       modelSelectionView={modelCatalogView}
       promptBoundModelValues={promptBoundModelValues}
-      modelSelectionState={modelSelectionRead.state}
-      modelSelectionReload={modelSelectionRead.reload}
+      modelSelectionState={modelCatalogRead.state}
+      modelSelectionReload={modelCatalogRead.reload}
       attachmentSessionId={effectiveSessionId}
       attachmentPut={attachmentPut}
       onRuntimeRestart={onRuntimeRestart}
