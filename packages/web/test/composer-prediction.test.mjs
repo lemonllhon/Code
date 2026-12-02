@@ -5,7 +5,7 @@ import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
-  "composer predictions: live transition, draft isolation, keyboard, stale responses and mobile",
+  "composer predictions: live transition, clear-to-restore, Tab/Space/Enter two-step accept, stale guards and mobile",
   { timeout: 180_000 },
   async (t) => {
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
@@ -28,7 +28,7 @@ test(
       await ghost.waitFor();
     };
     await t.test(
-      "recovery has zero requests; completion displays without draft writes or automatic send",
+      "recovery has zero requests; Enter/Space/Tab fill editable text, clearing restores gray suggestion without extra calls",
       async () => {
         await load("recovery");
         assert.equal(await ghost.count(), 0);
@@ -39,9 +39,44 @@ test(
         assert.ok(
           (await page.evaluate(() => window.__prediction.drafts)).every((text) => text === ""),
         );
+        // 灰字须显著淡于正式输入文本色。
+        const colors = await page.evaluate(() => ({
+          ghost: getComputedStyle(document.querySelector('[data-testid="composer-prediction"]'))
+            .color,
+          editor: getComputedStyle(document.querySelector('[data-testid="prediction-editor"]'))
+            .color,
+        }));
+        assert.notEqual(colors.ghost, colors.editor);
+
+        // 1. 首次按 Enter：将灰字填入输入框变为可编辑正文，不直接发送。
         await editor.focus();
         await page.keyboard.press("Enter");
+        await page.getByTestId("draft").filter({ hasText: "补充断线重连的回归验证" }).waitFor();
+        assert.equal(await ghost.count(), 0);
         assert.deepEqual(await page.evaluate(() => window.__prediction.submits), []);
+
+        // 2. 清空已接受的建议 → 同一轮的灰字建议自动重新显示，不发第二次模型请求。
+        await editor.fill("");
+        await ghost.waitFor();
+        assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
+
+        // 3. 输入别的文本再清空 → 同一轮的灰字建议同样恢复显示，不发第二次模型请求。
+        await editor.fill("临时想法");
+        await ghost.waitFor({ state: "detached" });
+        await editor.fill("");
+        await ghost.waitFor();
+        assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
+
+        // 4. 空框按 Space：填入完整建议（无多余前导空格），不直接发送；清空后仍可按 Tab 接受并回车发送。
+        await editor.focus();
+        await page.keyboard.press("Space");
+        await page.getByTestId("draft").filter({ hasText: "补充断线重连的回归验证" }).waitFor();
+        assert.equal(await editor.innerText(), "补充断线重连的回归验证");
+        assert.deepEqual(await page.evaluate(() => window.__prediction.submits), []);
+
+        await editor.fill("");
+        await ghost.waitFor();
+        await editor.focus();
         await page.keyboard.press("Tab");
         await page.getByTestId("draft").filter({ hasText: "补充断线重连的回归验证" }).waitFor();
         assert.equal(await ghost.count(), 0);
@@ -56,6 +91,7 @@ test(
         await page.getByTestId("draft").filter({ hasText: "mobile checks" }).waitFor();
         await page.keyboard.press("Enter");
         assert.equal((await page.evaluate(() => window.__prediction.submits)).length, 1);
+        assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
       },
     );
     await t.test(
@@ -93,28 +129,41 @@ test(
         }
       },
     );
-    await t.test("Escape, Shift+Tab and IME preserve normal editor behavior", async () => {
-      await load();
-      await complete();
-      await editor.focus();
-      await page.keyboard.press("Shift+Tab");
-      assert.equal((await editor.innerText()).trim(), "");
-      await editor.focus();
-      await page.keyboard.press("Escape");
-      await ghost.waitFor({ state: "detached" });
-      await page.getByTestId("start").click();
-      await complete();
-      await editor.focus();
-      const ime = await page.context().newCDPSession(page);
-      await ime.send("Input.imeSetComposition", { text: "中", selectionStart: 1, selectionEnd: 1 });
-      await ghost.waitFor({ state: "detached" });
-      await ime.send("Input.insertText", { text: "中文" });
-      await page.getByTestId("draft").filter({ hasText: "中文" }).waitFor();
-      assert.deepEqual(await page.evaluate(() => window.__prediction.submits), []);
-      await ime.detach();
-    });
     await t.test(
-      "recovery completion after an observed running state never generates",
+      "Escape dismisses for the rest of the turn; Shift+Tab and IME behave cleanly",
+      async () => {
+        await load();
+        await complete();
+        await editor.focus();
+        await page.keyboard.press("Shift+Tab");
+        assert.equal((await editor.innerText()).trim(), "");
+        await editor.focus();
+        await page.keyboard.press("Escape");
+        await ghost.waitFor({ state: "detached" });
+        // 按 Escape 显式放弃后，即使再输入并清空，本轮不再重新冒出。
+        await editor.fill("abc");
+        await editor.fill("");
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        assert.equal(await ghost.count(), 0);
+
+        await page.getByTestId("start").click();
+        await complete();
+        await editor.focus();
+        const ime = await page.context().newCDPSession(page);
+        await ime.send("Input.imeSetComposition", {
+          text: "中",
+          selectionStart: 1,
+          selectionEnd: 1,
+        });
+        await ghost.waitFor({ state: "detached" });
+        await ime.send("Input.insertText", { text: "中文" });
+        await page.getByTestId("draft").filter({ hasText: "中文" }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.__prediction.submits), []);
+        await ime.detach();
+      },
+    );
+    await t.test(
+      "recovery completion never generates; post-completion snapshot sync preserves cached suggestion",
       async () => {
         await load();
         await page.getByTestId("recover").click();
@@ -123,10 +172,14 @@ test(
         await page.getByTestId("start").click();
         await complete();
         assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
+        // 完成后收到一次非 delta 快照刷新，不能把同轮已生成的建议抹掉。
+        await page.getByTestId("recover").click();
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        assert.equal(await ghost.count(), 1);
       },
     );
     await t.test(
-      "late results after typing, scope changes or setting changes are discarded",
+      "late results after scope or setting changes are discarded; typing and clearing restores resolved suggestion",
       async () => {
         for (const action of ["type", "switch-session", "switch-workspace", "setting"]) {
           await load();
@@ -140,7 +193,7 @@ test(
           await page.getByTestId("release").click();
           await page.waitForFunction(() => window.__prediction.settled === 1);
           await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-          assert.equal(await ghost.count(), 0);
+          assert.equal(await ghost.count(), action === "type" ? 1 : 0);
           assert.equal(await page.evaluate(() => window.__prediction.calls), 1);
         }
       },

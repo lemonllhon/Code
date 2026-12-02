@@ -9,7 +9,6 @@ import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
 import { useSettings } from "./useSettingService.js";
 import { useWorkspaceServicesResolution } from "./useWorkspaceServices.js";
 import { composerPredictionBoundary } from "@/v4/composer/composerPredictionPolicy.js";
-import { getComposerDraftRevision } from "@/v4/composer/composerDraftRevision.js";
 import { logger } from "@/logger.js";
 
 export function useComposerPrediction(input: {
@@ -36,9 +35,13 @@ export function useComposerPrediction(input: {
     input.sessionId,
   ]);
   const boundary = composerPredictionBoundary(input.snapshot);
+  const boundaryKey = boundary ? `${scope}\0${boundary}` : null;
   const phase = input.snapshot?.control.phase;
   const selection = input.snapshot?.config.modelSelection;
-  const eligible =
+  // 根因：旧逻辑把「暂时隐藏灰字（如输入中、切窗、非 delta 快照同步）」和「永久清空本轮缓存」混在一起，
+  // 导致用户键入别的内容再清空、或接受建议后删空时建议永久丢失且不再重发。
+  // 现在分离「触发请求条件」与「同轮展示缓存」：仅开关关闭、切会话/工作区、进入新轮次或显式 Escape 才清空。
+  const canRequest =
     enabled &&
     input.liveUpdate &&
     input.active &&
@@ -50,38 +53,57 @@ export function useComposerPrediction(input: {
     boundary: string;
     text: string;
   } | null>(null);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const previous = useRef({ scope, phase, boundary, active: input.active });
   const flight = useRef<AbortController | null>(null);
-  const current = useRef({ scope, boundary, eligible });
-  current.current = { scope, boundary, eligible };
-  const dismiss = useCallback(() => {
+  const current = useRef({ enabled, scope, boundary, boundaryKey, dismissedKey });
+  current.current = { enabled, scope, boundary, boundaryKey, dismissedKey };
+
+  const clearCache = useCallback(() => {
     flight.current?.abort();
     flight.current = null;
     setSuggestion(null);
   }, []);
 
+  const dismiss = useCallback(() => {
+    flight.current?.abort();
+    flight.current = null;
+    setSuggestion(null);
+    if (current.current.boundaryKey) {
+      setDismissedKey(current.current.boundaryKey);
+    }
+  }, []);
+
   useEffect(() => {
     const last = previous.current;
     previous.current = { scope, phase, boundary, active: input.active };
-    if (!eligible || scope !== last.scope) {
-      dismiss();
+    const scopeChanged = scope !== last.scope;
+    const boundaryChanged = boundary !== last.boundary;
+    if (!enabled || scopeChanged || !boundary) {
+      clearCache();
+      if (!enabled || scopeChanged || boundaryChanged) setDismissedKey(null);
       return;
     }
-    if (boundary !== last.boundary) dismiss();
+    if (boundaryChanged) {
+      clearCache();
+      setDismissedKey(null);
+    }
     if (
+      !canRequest ||
       !last.active ||
       last.phase !== "running" ||
       phase !== "completedSuccess" ||
       document.visibilityState !== "visible" ||
       !selection ||
       !input.sessionId ||
-      !boundary
-    )
+      !boundaryKey
+    ) {
       return;
-    dismiss();
+    }
+    clearCache();
     const controller = new AbortController();
     flight.current = controller;
-    const revision = getComposerDraftRevision(input.workspacePath, input.workspaceIdentity);
+    const requestBoundaryKey = boundaryKey;
     void service
       .generateWorkspaceText(
         {
@@ -99,27 +121,31 @@ export function useComposerPrediction(input: {
         if (
           controller.signal.aborted ||
           flight.current !== controller ||
+          !current.current.enabled ||
           current.current.scope !== scope ||
           current.current.boundary !== boundary ||
-          !current.current.eligible ||
-          document.visibilityState !== "visible" ||
-          revision !== getComposerDraftRevision(input.workspacePath, input.workspaceIdentity)
-        )
+          current.current.dismissedKey === requestBoundaryKey
+        ) {
           return;
+        }
         const text = result.text.trim();
-        if (!result.toolCalls?.length && isComposerPredictionText(text))
+        if (!result.toolCalls?.length && isComposerPredictionText(text)) {
           setSuggestion(text ? { scope, boundary, text } : null);
+        }
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
           logger.debug("Composer prediction unavailable", {
             code: error instanceof Error ? error.name : "unknown",
           });
+        }
       });
   }, [
     boundary,
-    dismiss,
-    eligible,
+    boundaryKey,
+    canRequest,
+    clearCache,
+    enabled,
     input.active,
     input.sessionId,
     input.workspaceIdentity,
@@ -132,20 +158,22 @@ export function useComposerPrediction(input: {
   ]);
 
   useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState !== "visible") dismiss();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      dismiss();
+      clearCache();
     };
-  }, [dismiss, scope, service]);
+  }, [clearCache, scope, service]);
+
+  const visible =
+    enabled &&
+    input.active &&
+    !input.hasDraft &&
+    Boolean(boundaryKey) &&
+    dismissedKey !== boundaryKey &&
+    suggestion?.scope === scope &&
+    suggestion.boundary === boundary;
+
   return {
-    text:
-      eligible && suggestion?.scope === scope && suggestion.boundary === boundary
-        ? suggestion.text
-        : "",
+    text: visible && suggestion ? suggestion.text : "",
     dismiss,
   };
 }

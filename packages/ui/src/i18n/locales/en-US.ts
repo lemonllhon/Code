@@ -3172,8 +3172,9 @@ const enUS: Record<string, string> = {
   "settings.memory.sessionRecall": "Automatic history recall",
   "settings.composerPredictions": "Next input suggestions",
   "settings.composerPredictionsDescription":
-    "Show an optional suggestion in the empty composer after a task completes. Uses up to one additional model request per turn and counts toward usage. Press Tab or tap to accept, then send manually.",
+    "Show an optional gray suggestion in the empty composer after a task completes. Uses up to one additional model request per turn and counts toward usage. Press Tab, Space, or Enter to fill the input, then edit or send manually.",
   "chat.composer.predictionAccept": "Accept input suggestion",
+  "chat.composer.predictionKeyHint": "Tab / Space / ↵",
   "settings.memory.sessionRecallDescription":
     "Before each turn, find relevant content in prior sessions from the same workspace. Applies to new or cold-restored sessions.",
   "settings.memory.sessionRecallHelpLabel": "About automatic history recall",

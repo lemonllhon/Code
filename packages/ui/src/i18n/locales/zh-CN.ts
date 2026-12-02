@@ -2982,8 +2982,9 @@ const zhCN: Record<string, string> = {
   "settings.memory.sessionRecall": "自动历史召回",
   "settings.composerPredictions": "下一步输入建议",
   "settings.composerPredictionsDescription":
-    "任务完成后，在空输入框显示可选建议。每轮最多一次额外模型请求，计入用量；按 Tab 或点击接受后仍需手动发送。",
+    "任务完成后，在空输入框以淡灰文字显示可选建议。每轮最多一次额外模型请求，计入用量；按 Tab、空格或回车填入输入框后可编辑并手动发送。",
   "chat.composer.predictionAccept": "接受输入建议",
+  "chat.composer.predictionKeyHint": "Tab / 空格 / ↵",
   "settings.memory.sessionRecallDescription":
     "在每轮开始前，从同一工作区的历史会话中查找与当前问题相关的内容。新建或冷恢复的会话生效。",
   "settings.memory.sessionRecallHelpLabel": "了解自动历史召回",

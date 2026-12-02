@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MessageWithParts, TurnId } from "@lcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { markComposerPredictionBoundary, withComposerPrediction } from "./composer-prediction.js";
+import {
+  markComposerPredictionBoundary,
+  parseComposerPredictionSuggestion,
+  withComposerPrediction,
+} from "./composer-prediction.js";
 import {
   reviewHarness,
   reviewMessage,
@@ -185,4 +189,37 @@ test("cached predictions revalidate source text without issuing a second model c
   if (part.type === "text") part.text = "Changed result";
   assert.equal((await withComposerPrediction(runtime, input, undefined, generate)).text, "");
   assert.equal(calls, 1);
+});
+
+test("parseComposerPredictionSuggestion unwraps fenced or prefixed JSON while keeping strict validation", async () => {
+  assert.equal(
+    parseComposerPredictionSuggestion('```json\n{"suggestion":"运行单元测试验证修复"}\n```'),
+    "运行单元测试验证修复",
+  );
+  assert.equal(
+    parseComposerPredictionSuggestion('Here is the JSON:\n{"suggestion":"按方案 A 更新规格并实现"}'),
+    "按方案 A 更新规格并实现",
+  );
+  // 未知字段、多行文本与非 JSON 文本仍严格拒绝。
+  assert.equal(parseComposerPredictionSuggestion('{"suggestion":"ok","extra":true}'), "");
+  assert.equal(parseComposerPredictionSuggestion('{"suggestion":"第一行\\n第二行"}'), "");
+  assert.equal(parseComposerPredictionSuggestion("直接回复正文"), "");
+
+  const { runtime, input } = fixture();
+  markComposerPredictionBoundary(
+    runtime,
+    input.composerPrediction.boundaryMessageId,
+    "turn_one" as TurnId,
+  );
+  let capturedMaxOutputTokens: number | undefined;
+  const result = await withComposerPrediction(runtime, input, undefined, async (prepared) => {
+    capturedMaxOutputTokens = prepared.maxOutputTokens;
+    return {
+      text: '```json\n{"suggestion":"补充边界回归测试"}\n```',
+      selection: input.selection,
+      finishReason: "stop",
+    };
+  });
+  assert.equal(capturedMaxOutputTokens, 512);
+  assert.equal(result.text, "补充边界回归测试");
 });
