@@ -12,7 +12,7 @@ import {
 } from "@lcode/contracts";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
 import { autoCompactIfNeeded } from "./compact.js";
-import { activateBackgroundCompact } from "./compact-background.js";
+import { activateBackgroundCompact, scheduleBackgroundCompact } from "./compact-background.js";
 import { resolveIdleCompactRetryDelayMs } from "./compact-background-idle.js";
 import { compactTurnRequestBeforeModelStep } from "./turn-loop.js";
 import type { AutoCompactLoopContext, RegularTurnLoopState } from "./turn-loop-state.js";
@@ -303,4 +303,188 @@ test("C11: resolveIdleCompactRetryDelayMs respects retryAfterMs clamped to [5min
     resolveIdleCompactRetryDelayMs({ cause: { context: { retryAfterMs: 120 * 60_000 } } }),
     60 * 60_000,
   );
+});
+
+test("C12: MidTurn still starts background compact without sync fallback after session_resumed prep was preempted by cancelPending", async (t) => {
+  const store = createInMemoryStore();
+  const { runtime, model } = await seedLargeConversation(store, "sess_mid_preempt", 10, 80_000);
+  const startedFirst = Promise.withResolvers<void>();
+  const startedSecond = Promise.withResolvers<void>();
+  const releaseSummary = Promise.withResolvers<void>();
+  t.after(async () => {
+    startedFirst.resolve();
+    startedSecond.resolve();
+    releaseSummary.resolve();
+    runtime.backgroundCompact?.dispose();
+    await Promise.all(runtime.pendingSessionStoreDependentCloseWork);
+  });
+
+  let streamCalls = 0;
+  let syncCompactCalls = 0;
+  runtime.compactActiveConversation = async () => {
+    syncCompactCalls++;
+    throw new Error("must not fall back to blocking foreground compact");
+  };
+  model.streamText = async function* (req) {
+    streamCalls++;
+    if (streamCalls === 1) startedFirst.resolve();
+    if (streamCalls === 2) startedSecond.resolve();
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => reject(req?.abortSignal?.reason ?? new Error("aborted"));
+      if (req?.abortSignal?.aborted) {
+        onAbort();
+        return;
+      }
+      req?.abortSignal?.addEventListener("abort", onAbort, { once: true });
+      void releaseSummary.promise.then(() => {
+        req?.abortSignal?.removeEventListener("abort", onAbort);
+        resolve();
+      });
+    });
+    yield { type: "text_start", id: "sum" };
+    yield { type: "text_delta", id: "sum", text: "<summary>ok</summary>" };
+    yield { type: "text_end", id: "sum" };
+    yield {
+      type: "finish",
+      finishReason: "stop",
+      usage: { inputTokens: 150000, outputTokens: 40 },
+    };
+  };
+
+  // 1) Simulate session_resumed idle background compact starting on the wire, then being preempted by foreground turn
+  const idleWork = scheduleBackgroundCompact(runtime, model, runtime.rootTraceContext);
+  assert.ok(idleWork);
+  await startedFirst.promise;
+  assert.equal(runtime.backgroundCompact?.state, "pending");
+  runtime.backgroundCompact?.cancelPending();
+  await idleWork.catch(() => {});
+  assert.equal(runtime.backgroundCompact?.state, "idle");
+
+  // 2) Immediately enter MidTurn in soft-budget safe zone (~200k < 268.8k < 926k)
+  const outcome = await autoCompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, {
+    model,
+    modelStepIndex: 1,
+    phase: CompactPhase.MidTurn,
+    compactReason: CompactReason.ContextLimit,
+    rapidRefill: { shouldBlock: false, consecutiveRapidRefills: 0, toolTurnsSinceCompact: 1 },
+    turnRequestState: {
+      branchGeneration: runtime.branchGeneration,
+      entries: runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
+      outputTokenContinuationCount: 0,
+    },
+  });
+  assert.equal(outcome, "skipped");
+  assert.equal(syncCompactCalls, 0);
+  assert.equal(runtime.backgroundCompact?.state, "pending");
+  await startedSecond.promise;
+  assert.equal(streamCalls, 2);
+});
+
+test("C12: MidTurn stays non-blocking during genuine background cooldown while below softSyncCeiling", async (t) => {
+  const store = createInMemoryStore();
+  const { runtime, model } = await seedLargeConversation(store, "sess_mid_cooldown", 10, 80_000);
+  t.after(async () => {
+    runtime.backgroundCompact?.dispose();
+    await Promise.all(runtime.pendingSessionStoreDependentCloseWork);
+  });
+
+  let syncCompactCalls = 0;
+  runtime.compactActiveConversation = async () => {
+    syncCompactCalls++;
+    throw new Error("must not synchronously block while below softSyncCeiling in cooldown");
+  };
+  model.streamText = () => {
+    throw new Error("transient summary failure");
+  };
+
+  // First background attempt fails -> puts BackgroundCompactCandidate in genuine 5m cooldown
+  const failedWork = scheduleBackgroundCompact(runtime, model, runtime.rootTraceContext);
+  assert.ok(failedWork);
+  await failedWork.catch(() => {});
+  assert.equal(runtime.backgroundCompact?.state, "idle");
+  assert.equal(runtime.backgroundCompact?.isCoolingDown(), true);
+
+  // MidTurn below softSyncCeiling must stay non-blocking rather than slamming into sync compact
+  const outcome = await autoCompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, {
+    model,
+    modelStepIndex: 2,
+    phase: CompactPhase.MidTurn,
+    compactReason: CompactReason.ContextLimit,
+    rapidRefill: { shouldBlock: false, consecutiveRapidRefills: 0, toolTurnsSinceCompact: 2 },
+    turnRequestState: {
+      branchGeneration: runtime.branchGeneration,
+      entries: runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
+      outputTokenContinuationCount: 0,
+    },
+  });
+  assert.equal(outcome, "skipped");
+  assert.equal(syncCompactCalls, 0);
+});
+
+test("C12: MidTurn reuses provider_usage decision when local token estimate is slightly below soft threshold", async (t) => {
+  const store = createInMemoryStore();
+  // 8 rounds * 70k chars => ~140k local estimated tokens (< 192k), but provider usage reports 198k (>= 192k)
+  const { runtime, model } = await seedLargeConversation(store, "sess_mid_usage", 8, 70_000);
+  const releaseSummary = Promise.withResolvers<void>();
+  t.after(async () => {
+    releaseSummary.resolve();
+    runtime.backgroundCompact?.dispose();
+    await Promise.all(runtime.pendingSessionStoreDependentCloseWork);
+  });
+
+  const entries = [...runtime.messageHistory.borrowReadOnlyRuntimeEntries()];
+  const lastIndex = entries.length - 1;
+  const lastEntry = entries[lastIndex]!;
+  if (lastEntry.kind !== "attachment") {
+    entries[lastIndex] = {
+      ...lastEntry,
+      tokens: {
+        input: 198_000,
+        output: 200,
+        total: 198_200,
+        reasoning: 0,
+        cache: { read: 0, write: 0 },
+      },
+    };
+  }
+
+  let syncCompactCalls = 0;
+  runtime.compactActiveConversation = async () => {
+    syncCompactCalls++;
+    throw new Error("provider_usage mid-turn must not degrade to sync compact via below_threshold");
+  };
+  model.streamText = async function* (req) {
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => reject(req?.abortSignal?.reason ?? new Error("aborted"));
+      req?.abortSignal?.addEventListener("abort", onAbort, { once: true });
+      void releaseSummary.promise.then(() => {
+        req?.abortSignal?.removeEventListener("abort", onAbort);
+        resolve();
+      });
+    });
+    yield { type: "text_start", id: "sum" };
+    yield { type: "text_delta", id: "sum", text: "<summary>ok</summary>" };
+    yield { type: "text_end", id: "sum" };
+    yield {
+      type: "finish",
+      finishReason: "stop",
+      usage: { inputTokens: 140000, outputTokens: 40 },
+    };
+  };
+
+  const outcome = await autoCompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, {
+    model,
+    modelStepIndex: 3,
+    phase: CompactPhase.MidTurn,
+    compactReason: CompactReason.ContextLimit,
+    rapidRefill: { shouldBlock: false, consecutiveRapidRefills: 0, toolTurnsSinceCompact: 2 },
+    turnRequestState: {
+      branchGeneration: runtime.branchGeneration,
+      entries,
+      outputTokenContinuationCount: 0,
+    },
+  });
+  assert.equal(outcome, "skipped");
+  assert.equal(syncCompactCalls, 0);
+  assert.equal(runtime.backgroundCompact?.state, "pending");
 });

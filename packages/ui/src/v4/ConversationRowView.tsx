@@ -123,6 +123,7 @@ import {
   splitUserInputEpilogue,
 } from "@/v4/ConversationUserInputEpilogue.js";
 import { ConversationHookDetailsAction } from "@/v4/ConversationHookDetailsAction.js";
+import { CompactTimelineMarkerLabel } from "@/v4/RunningCompactMarkerLabel.js";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { formatMessageTimeLabel } from "@/v4/messageTimeLabel.js";
 import { parseConversationShareContext } from "@/lib/conversationShareContext.js";
@@ -1766,28 +1767,19 @@ const TimelineMarkerRowView = memo(function TimelineMarkerRowView({
     running: boolean;
   } | null => {
     switch (marker.type) {
-      case "compact": {
-        const running = marker.status === "running";
-        const automaticOptimization = isOfficeMode && marker.origin === "auto";
-        const scope = automaticOptimization ? "chat.contextOptimization" : "chat.contextCompaction";
-        const statusMessage =
-          marker.status === "running"
-            ? "started"
-            : marker.status === "noop"
-              ? "skipped"
-              : marker.status === "cancelled"
-                ? "interrupted"
-                : marker.status === "failed"
-                  ? "failed"
-                  : marker.origin === "auto" && !automaticOptimization
-                    ? "completedAuto"
-                    : "completed";
+      case "compact":
         return {
           icon: MARKER_ARCHIVE_ICON,
-          label: intl.formatMessage({ id: `${scope}.${statusMessage}` }),
-          running,
+          label: (
+            <CompactTimelineMarkerLabel
+              marker={marker}
+              createdAt={row.createdAt}
+              sessionActivity={context.sessionActivity}
+              isOfficeMode={isOfficeMode}
+            />
+          ),
+          running: marker.status === "running",
         };
-      }
       case "forkNotice":
         return {
           icon: MARKER_FORK_ICON,
@@ -1856,7 +1848,7 @@ const TimelineMarkerRowView = memo(function TimelineMarkerRowView({
       default:
         return null;
     }
-  }, [intl, isOfficeMode, marker, modelSelectionView]);
+  }, [context.sessionActivity, intl, isOfficeMode, marker, modelSelectionView, row.createdAt]);
 
   // fork 跳父会话（Tier 1）：仅 forkNotice 且宿主提供 onNavigateToRow 时可点，
   // 切到 marker.parentSessionId（rowId 预留 Tier 2 精确滚动，当前恒 0 占位）。

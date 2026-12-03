@@ -8,6 +8,7 @@ import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
 
 export const LONG_CONTEXT_WAIT_THRESHOLD_MS = 5_000;
 export const LONG_CONTEXT_TOKEN_THRESHOLD = 80_000;
+export const COMPACTING_PROGRESS_THRESHOLD_MS = 5_000;
 
 const MAX_TARGET_CHARS = 40;
 const MAX_BASENAME_CHARS = 48;
@@ -186,14 +187,51 @@ export function formatCompactTokenCount(tokens: number): string {
   return String(Math.floor(tokens));
 }
 
+export interface CompactingProgressState {
+  showProgress: boolean;
+  elapsedMs: number;
+  formattedTokens?: string;
+  waitMsUntilProgress?: number;
+}
+
+export function resolveCompactingProgress(options: {
+  startedAt: number;
+  inputTokens?: number;
+  nowMs: number;
+}): CompactingProgressState {
+  const elapsedMs = Math.max(0, options.nowMs - options.startedAt);
+  if (elapsedMs < COMPACTING_PROGRESS_THRESHOLD_MS) {
+    return {
+      showProgress: false,
+      elapsedMs,
+      waitMsUntilProgress: COMPACTING_PROGRESS_THRESHOLD_MS - elapsedMs,
+    };
+  }
+  const formattedTokens =
+    options.inputTokens !== undefined &&
+    Number.isFinite(options.inputTokens) &&
+    options.inputTokens > 0
+      ? formatCompactTokenCount(options.inputTokens)
+      : undefined;
+  return {
+    showProgress: true,
+    elapsedMs,
+    ...(formattedTokens ? { formattedTokens } : {}),
+  };
+}
+
 export interface SessionActivityDisplay {
   messageId:
     | "chat.activity.preparing"
     | "chat.activity.waitingForModel"
     | "chat.activity.waitingForModelLongContext"
-    | "chat.activity.compacting";
+    | "chat.activity.compacting"
+    | "chat.activity.compactingWithElapsed"
+    | "chat.activity.compactingWithTokensAndElapsed";
   values?: { tokens: string };
+  elapsedMs?: number;
   waitMsUntilLongContext?: number;
+  tickIntervalMs?: number;
 }
 
 export function resolveSessionActivityDisplay(
@@ -204,7 +242,29 @@ export function resolveSessionActivityDisplay(
     return { messageId: "chat.activity.preparing" };
   }
   if (activity.phase === "compacting") {
-    return { messageId: "chat.activity.compacting" };
+    const progress = resolveCompactingProgress({
+      startedAt: activity.startedAt,
+      inputTokens: activity.inputTokens,
+      nowMs,
+    });
+    if (!progress.showProgress) {
+      return {
+        messageId: "chat.activity.compacting",
+        waitMsUntilLongContext: progress.waitMsUntilProgress,
+      };
+    }
+    return progress.formattedTokens
+      ? {
+          messageId: "chat.activity.compactingWithTokensAndElapsed",
+          values: { tokens: progress.formattedTokens },
+          elapsedMs: progress.elapsedMs,
+          tickIntervalMs: 1_000,
+        }
+      : {
+          messageId: "chat.activity.compactingWithElapsed",
+          elapsedMs: progress.elapsedMs,
+          tickIntervalMs: 1_000,
+        };
   }
   const inputTokens = activity.inputTokens ?? 0;
   if (inputTokens >= LONG_CONTEXT_TOKEN_THRESHOLD) {

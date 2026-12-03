@@ -75,3 +75,25 @@ sequenceDiagram
 - **L03**：`conversationWorkOperation` 与 `LiveToolSummary` 对 `Read`/`Edit`/`Write`/`Grep`/`Glob`/`Git`/`ReadSessionContext`/`SessionHistorySearch` 产出清晰目标文案；缺参时保持回退 `toolName`（不破坏既有单测）。
 - **L04**：运行中的 `Bash` 带流式多行/ANSI 输出时，辅助提取函数稳定返回去除控制符后的最新非空行；已完成或空输出时不展示。
 - **L05**：`preparing`、`waitingForModel`（普通与 ≥5s 且 ≥80k 长上下文）和 `compacting` 的中英文文案格式正确，符合 `DESIGN.md` 字体/语义色规范。
+
+## 2026-12-03（续）：压缩长等待时长与上下文规模反馈
+
+现场排查确认：当同步压缩因上游冷预填充耗时数十秒乃至 3 分钟以上时，无论展开态分隔线、折叠态运行中 `timelineMarker`，还是兜底 `control.activity` 都仅显示静态“正在压缩上下文”，用户无法判断压缩规模或是否仍在推进。
+
+### 规则与所有权
+
+- **协议投影**（所有者：`apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection-history.ts`）：
+  - `onCompactLifecycle` 在 `status === "running"` 时，将 `payload.preCompactTokenCount`（回退既有 `marker.tokensBefore` 或 `contextWindowState.usedTokens`）投影到 `control.activity.inputTokens`（正整数向下取整）；同一 `operationId` 重试（`retrying`）保持首次 `startedAt` 不重置，保证桌面 `desktop-continuous` 与手机 `web-remote-replayable` 计时连续且快照一致。
+  - 不变更既有 `sessionActivitySummarySchema` 字段结构（复用可选 `inputTokens`）。
+- **UI 展示**（所有者：`packages/ui/src/v4/conversationToolLiveSummary.ts`、`ConversationLiveProcessRow.tsx`、`ConversationRowView.tsx`、`packages/ui/src/i18n/locales/conversationHistory.ts`）：
+  - 定义 `COMPACTING_PROGRESS_THRESHOLD_MS = 5_000` 与纯判定函数 `resolveCompactingProgress`；运行不足 5 秒时保持简洁原文（“正在压缩上下文” / “正在优化对话”），避免极快压缩闪烁。
+  - 运行 ≥ 5 秒后按秒更新已等待时长（复用 `formatConversationWorkDuration`，中英文单位与工时保持一致），同时应用于：
+    1. 运行中 `compact` `timelineMarker`（展开态分隔线与折叠态浮出进展行共用 `RunningCompactMarkerLabel`）：标准模式带 token 数时显示“正在压缩上下文（约 {tokens} tokens，已等待 {duration}）”，无 token 数时显示“正在压缩上下文（已等待 {duration}）”；办公模式自动优化不暴露 token 术语，显示“正在优化对话（已等待 {duration}）”。
+    2. 兜底 `ConversationSessionActivityRow`（`phase === "compacting"`）：同理在 ≥ 5 秒后切换为带 token/时长的文案并按秒刷新；压缩结束或卸载后立即清除定时器，无残留定时任务。
+
+### 验收
+
+- **L06**：
+  - `ProductProjection` 收到带 `preCompactTokenCount` 的 `CompactStarted` 时，`control.activity` 含 `phase: "compacting"` 与对应 `inputTokens`；同一 `operationId` 随后收到 `retrying` 时保留原 `startedAt`；冷快照与实时增量一致。
+  - `resolveCompactingProgress` 与 `resolveSessionActivityDisplay` 在 `< 5s` 返回基础文案与倒计时等待量，在 `>= 5s` 分别按有无 `inputTokens` 返回对应带时长/规模文案并开启 1 秒刷新间隔。
+  - 中英文文案键齐全，`ConversationRowView.tsx` 不超过既有文件行数上限，符合 `DESIGN.md` 字体/语义色及移动端折行规范。

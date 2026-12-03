@@ -53,6 +53,10 @@ export function scheduleBackgroundCompact(
   options?: {
     entries?: readonly RuntimeMessageEntry[];
     reason?: "idle" | "mid_turn_soft_budget";
+    midTurnDecision?: {
+      threshold: number;
+      tokenCount: number;
+    };
   },
 ): Promise<void> | undefined {
   if (!backgroundCompactEligible(runtime)) return;
@@ -71,30 +75,41 @@ export function scheduleBackgroundCompact(
   const entries = [
     ...filterTurnRecallOverlayEntries(filterOutputTokenContinuationEntries(sourceEntries)),
   ];
-  const messages = buildProviderRequestMessages({ entries, applyCacheControl: false }).messages;
-  const isMidTurnSoftBudget = options?.reason === "mid_turn_soft_budget";
-  const resolvedWorkingContextTokens =
-    resolveModelCompactConfig(runtime.config.compact, model).workingContextTokens ??
-    DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS;
-  const config = {
-    ...resolveModelCompactConfig(runtime.config.compact, model),
-    contextWindow: model.properties.contextWindow,
-    maxOutputTokens: resolveNormalRequestMaxOutputTokens({
-      modelMaxOutputTokens: model.optionSpecs.maxOutputTokens.max,
-    }),
-    workingContextTokens: isMidTurnSoftBudget
-      ? resolvedWorkingContextTokens
-      : resolvedWorkingContextTokens * PREPARE_RATIO,
-    modelContextBudgetStrategy: runtime.config.modelContextBudgetStrategy,
-  };
-  const decision = shouldAutoCompact({
-    messages,
-    config,
-    consecutiveFailures: runtime.autoCompactConsecutiveFailures,
-  });
-  if (!decision.shouldCompact) {
-    skip(decision.reason);
-    return;
+  // 根因：轮中触发时 autoCompactIfNeeded 已结合权威 provider_usage 判定越过软预算；
+  // 若此处丢弃 tokenOverride 仅按本地字符估算重算，估算偏低会误报 below_threshold 并退回前台同步阻塞。
+  let decisionThreshold: number;
+  let decisionTokenCount: number;
+  if (options?.midTurnDecision) {
+    decisionThreshold = options.midTurnDecision.threshold;
+    decisionTokenCount = options.midTurnDecision.tokenCount;
+  } else {
+    const messages = buildProviderRequestMessages({ entries, applyCacheControl: false }).messages;
+    const isMidTurnSoftBudget = options?.reason === "mid_turn_soft_budget";
+    const resolvedWorkingContextTokens =
+      resolveModelCompactConfig(runtime.config.compact, model).workingContextTokens ??
+      DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS;
+    const config = {
+      ...resolveModelCompactConfig(runtime.config.compact, model),
+      contextWindow: model.properties.contextWindow,
+      maxOutputTokens: resolveNormalRequestMaxOutputTokens({
+        modelMaxOutputTokens: model.optionSpecs.maxOutputTokens.max,
+      }),
+      workingContextTokens: isMidTurnSoftBudget
+        ? resolvedWorkingContextTokens
+        : resolvedWorkingContextTokens * PREPARE_RATIO,
+      modelContextBudgetStrategy: runtime.config.modelContextBudgetStrategy,
+    };
+    const decision = shouldAutoCompact({
+      messages,
+      config,
+      consecutiveFailures: runtime.autoCompactConsecutiveFailures,
+    });
+    if (!decision.shouldCompact) {
+      skip(decision.reason);
+      return;
+    }
+    decisionThreshold = decision.threshold;
+    decisionTokenCount = decision.tokenCount;
   }
   const selection = selectCompactEntries({ entries, trigger: CompactTrigger.Auto });
   if (
@@ -108,13 +123,13 @@ export function scheduleBackgroundCompact(
   const frozenIdentity = identity(runtime, model, entries);
   const lastMessageId = runtime.latestConversationMessageId;
   const work = slot.start(frozenIdentity, async (abortSignal) => {
-    const context = backgroundAttempt(runtime, model, entries, traceContext, decision.threshold);
+    const context = backgroundAttempt(runtime, model, entries, traceContext, decisionThreshold);
     context.options.abortSignal = abortSignal;
     runtime.logger?.info("Background compact started", {
       event: "compact.background.started",
       module: "core.runtime",
       operationId: context.compactTimeline.operationId,
-      inputCount: decision.tokenCount,
+      inputCount: decisionTokenCount,
     });
     const tail = await selectPersistedCompactTail({
       sessionStore: runtime.sessionStore!,
@@ -290,9 +305,31 @@ export function maybeDeferMidTurnSoftBudgetCompact(
     scheduleBackgroundCompact(runtime, context.model, traceContext, {
       entries: activeEntries,
       reason: "mid_turn_soft_budget",
+      midTurnDecision: {
+        threshold: decision.threshold,
+        tokenCount: decision.tokenCount,
+      },
     });
   }
   if (runtime.backgroundCompact?.state !== "pending") {
+    if (runtime.backgroundCompact?.isCoolingDown()) {
+      // 根因：处于 192k–268.8k 软预算安全区间（距硬容量仍有充裕余量）时，若后台候选因上次
+      // 失败或消费处于 5 分钟冷却期，此前返回 false 会立刻跌落为阻塞前台数分钟的同步压缩。
+      // 修复依据：冷却期内继续非阻塞放行；冷却结束后自动重起后台，触达 softSyncCeiling 仍强同步兜底。
+      runtime.logger?.info(
+        "Mid-turn soft-budget compaction deferred while background cooldown active",
+        {
+          ...traceContextToLogContext(traceContext),
+          capacityThreshold: decision.capacityThreshold,
+          event: "compact.foreground.deferred",
+          inputCount: decision.tokenCount,
+          module: "core.runtime",
+          reason: "mid_turn_background_cooldown",
+          softSyncCeiling,
+        },
+      );
+      return true;
+    }
     return false;
   }
   runtime.logger?.info("Mid-turn soft-budget compaction deferred to background candidate", {

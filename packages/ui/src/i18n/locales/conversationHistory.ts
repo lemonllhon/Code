@@ -10,6 +10,13 @@ export const conversationHistoryEnUS = {
   "chat.activity.waitingForModelLongContext":
     "Loading long context ({tokens} tokens), waiting for model...",
   "chat.activity.compacting": "Compressing context...",
+  "chat.activity.compactingWithElapsed": "Compressing context ({duration})...",
+  "chat.activity.compactingWithTokensAndElapsed":
+    "Compressing context (~{tokens} tokens, {duration})...",
+  "chat.contextCompaction.startedWithElapsed": "Compressing context ({duration})",
+  "chat.contextCompaction.startedWithTokensAndElapsed":
+    "Compressing context (~{tokens} tokens, {duration})",
+  "chat.contextOptimization.startedWithElapsed": "Optimizing conversation ({duration})",
   "chat.toolCall.kind.sessionHistorySearch": "Session history",
   "chat.toolCall.kind.git": "Git",
   "chat.toolCall.kind.webSearch": "Web search",
@@ -28,6 +35,13 @@ export const conversationHistoryZhCN = {
   "chat.activity.waitingForModelLongContext":
     "正在加载较长上下文（{tokens} tokens），等待模型响应…",
   "chat.activity.compacting": "正在压缩上下文…",
+  "chat.activity.compactingWithElapsed": "正在压缩上下文（已等待 {duration}）…",
+  "chat.activity.compactingWithTokensAndElapsed":
+    "正在压缩上下文（约 {tokens} tokens，已等待 {duration}）…",
+  "chat.contextCompaction.startedWithElapsed": "正在压缩上下文（已等待 {duration}）",
+  "chat.contextCompaction.startedWithTokensAndElapsed":
+    "正在压缩上下文（约 {tokens} tokens，已等待 {duration}）",
+  "chat.contextOptimization.startedWithElapsed": "正在优化对话（已等待 {duration}）",
   "chat.toolCall.kind.sessionHistorySearch": "检索会话历史",
   "chat.toolCall.kind.git": "Git",
   "chat.toolCall.kind.webSearch": "网络搜索",

@@ -85,3 +85,49 @@ test("foreground cancellation never waits or adopts late results; dispose clears
   slot.dispose();
   assert.equal(slot.take(identity), undefined);
 });
+
+test("C12: foreground preemption via cancelPending clears cooldown, while real failure keeps 5m cooldown", async () => {
+  const preempted = new BackgroundCompactCandidate<string>();
+  const abortedWork = preempted.start(
+    identity,
+    async (signal) =>
+      new Promise<string>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      }),
+    1_000,
+  );
+  assert.ok(abortedWork);
+  assert.equal(preempted.isCoolingDown(2_000), true);
+  preempted.cancelPending();
+  await abortedWork;
+  assert.equal(preempted.isCoolingDown(2_000), false);
+  const restarted = preempted.start(identity, async () => "restarted-ok", 2_000);
+  assert.ok(
+    restarted,
+    "mid-turn start after foreground preemption must not be blocked by cooldown",
+  );
+  await restarted;
+  assert.equal(preempted.state, "ready");
+  assert.equal(preempted.isCoolingDown(3_000), true);
+
+  const failed = new BackgroundCompactCandidate<string>();
+  const failedWork = failed.start(
+    identity,
+    async () => {
+      throw new Error("provider failure");
+    },
+    10_000,
+  );
+  assert.ok(failedWork);
+  await assert.rejects(failedWork, /provider failure/);
+  assert.equal(failed.state, "idle");
+  assert.equal(failed.isCoolingDown(15_000), true);
+  assert.equal(
+    failed.start(identity, async () => "too-soon", 15_000),
+    undefined,
+  );
+  const afterCooldown = failed.start(identity, async () => "recovered", 10_000 + 5 * 60_000);
+  assert.ok(afterCooldown);
+  await afterCooldown;
+  assert.equal(failed.state, "ready");
+});

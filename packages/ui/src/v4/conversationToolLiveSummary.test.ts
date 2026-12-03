@@ -7,15 +7,21 @@ import {
 } from "./conversationLiveProcess.js";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
 import {
+  COMPACTING_PROGRESS_THRESHOLD_MS,
   extractRunningBashTailLine,
   formatCompactTokenCount,
   formatToolOperationLabel,
   formatToolOperationTarget,
   isLiveProcessRowActive,
+  resolveCompactingProgress,
   resolveSemanticToolKindMessageId,
   resolveSessionActivityDisplay,
 } from "./conversationToolLiveSummary.js";
 import { conversationWorkOperation } from "./conversationWorkOverview.js";
+import {
+  conversationHistoryEnUS,
+  conversationHistoryZhCN,
+} from "../i18n/locales/conversationHistory.js";
 
 function makeTool(
   rowId: number,
@@ -264,4 +270,52 @@ test("L02/L05: resolveWorkSegmentLiveFeedback surfaces folded compact marker and
   });
   assert.equal(activeTool.liveRow, runningTool);
   assert.equal(activeTool.liveActivity, undefined);
+});
+
+test("L06: resolveCompactingProgress and resolveSessionActivityDisplay expose elapsed duration and token count after 5s", () => {
+  const earlyProgress = resolveCompactingProgress({
+    startedAt: 10_000,
+    inputTokens: 209_146,
+    nowMs: 12_000,
+  });
+  assert.equal(earlyProgress.showProgress, false);
+  assert.equal(earlyProgress.waitMsUntilProgress, COMPACTING_PROGRESS_THRESHOLD_MS - 2_000);
+
+  const earlyActivity = resolveSessionActivityDisplay(
+    { phase: "compacting", startedAt: 10_000, inputTokens: 209_146 },
+    12_000,
+  );
+  assert.equal(earlyActivity.messageId, "chat.activity.compacting");
+  assert.equal(earlyActivity.waitMsUntilLongContext, 3_000);
+  assert.equal(earlyActivity.tickIntervalMs, undefined);
+
+  const longWithTokens = resolveSessionActivityDisplay(
+    { phase: "compacting", startedAt: 10_000, inputTokens: 209_146 },
+    10_000 + 220_000,
+  );
+  assert.equal(longWithTokens.messageId, "chat.activity.compactingWithTokensAndElapsed");
+  assert.deepEqual(longWithTokens.values, { tokens: "209k" });
+  assert.equal(longWithTokens.elapsedMs, 220_000);
+  assert.equal(longWithTokens.tickIntervalMs, 1_000);
+
+  const longWithoutTokens = resolveSessionActivityDisplay(
+    { phase: "compacting", startedAt: 10_000 },
+    10_000 + 18_000,
+  );
+  assert.equal(longWithoutTokens.messageId, "chat.activity.compactingWithElapsed");
+  assert.equal(longWithoutTokens.values, undefined);
+  assert.equal(longWithoutTokens.elapsedMs, 18_000);
+  assert.equal(longWithoutTokens.tickIntervalMs, 1_000);
+
+  // Verify zh-CN & en-US locale keys exist for both activity row and running compact marker
+  for (const key of [
+    "chat.activity.compactingWithElapsed",
+    "chat.activity.compactingWithTokensAndElapsed",
+    "chat.contextCompaction.startedWithElapsed",
+    "chat.contextCompaction.startedWithTokensAndElapsed",
+    "chat.contextOptimization.startedWithElapsed",
+  ] as const) {
+    assert.ok(conversationHistoryZhCN[key], `missing zh-CN locale key ${key}`);
+    assert.ok(conversationHistoryEnUS[key], `missing en-US locale key ${key}`);
+  }
 });

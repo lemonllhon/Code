@@ -21,6 +21,9 @@ export class BackgroundCompactCandidate<T> {
   get state(): "idle" | "pending" | "ready" {
     return this.pending ? (this.pending.ready ? "ready" : "pending") : "idle";
   }
+  isCoolingDown(now = Date.now()): boolean {
+    return this.lastStartedAt !== undefined && now - this.lastStartedAt < CANDIDATE_COOLDOWN_MS;
+  }
   restore(identity: CandidateIdentity, value: T): void {
     if (this.pending) return;
     this.pending = { identity, controller: new AbortController(), value, ready: true };
@@ -30,11 +33,7 @@ export class BackgroundCompactCandidate<T> {
     run: (signal: AbortSignal) => Promise<T>,
     now = Date.now(),
   ): Promise<void> | undefined {
-    if (
-      this.pending ||
-      (this.lastStartedAt !== undefined && now - this.lastStartedAt < CANDIDATE_COOLDOWN_MS)
-    )
-      return;
+    if (this.pending || this.isCoolingDown(now)) return;
     this.lastStartedAt = now;
     const pending = {
       identity,
@@ -60,6 +59,9 @@ export class BackgroundCompactCandidate<T> {
     if (!this.pending || this.pending.ready) return;
     this.pending.controller.abort();
     this.pending = undefined;
+    // 根因：cancelPending 是前台开始/抢占时的主动让路而非失败或已消费完成；
+    // 保留 lastStartedAt 会导致 5 分钟内的 mid_turn 后台预压缩被误判冷却并退化为前台同步阻塞。
+    this.lastStartedAt = undefined;
     this.deferred = true;
   }
   consumeDeferral(): boolean {

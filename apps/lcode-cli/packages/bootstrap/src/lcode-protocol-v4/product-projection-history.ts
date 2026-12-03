@@ -240,14 +240,34 @@ export function onCompactLifecycle(
   // compactingAcceptsFutureInput 由此驱动，与 formal-proof evaluateCompacting 对齐）。
   const otherWorks = host.snapshot.control.activeWorks.filter((work) => work.kind !== "compact");
   if (status === "running") {
+    // 根因：同步压缩可能持续数十秒至数分钟，control.activity 未携带 preCompactTokenCount 且重试时重置
+    // startedAt，导致 UI 仅显示静态文案。这里透传上下文规模并在同 operation 重试时保留首次起始时间。
+    const compactStartedAt =
+      prev && host.snapshot.control.activity?.phase === "compacting"
+        ? host.snapshot.control.activity.startedAt
+        : ms(event);
+    const compactInputTokens =
+      payload.preCompactTokenCount ??
+      prev?.tokensBefore ??
+      (host.contextWindowState.usedTokens > 0
+        ? host.contextWindowState.usedTokens
+        : host.snapshot.usage.contextWindow?.usedTokens);
     deltas.push({
       op: "state.updated",
       patch: controlPatch(host, {
-        activeWorks: [...otherWorks, { kind: "compact", startedAt: ms(event) }],
+        activeWorks: [...otherWorks, { kind: "compact", startedAt: compactStartedAt }],
         canStop: true,
         stopState: "stoppable",
         stopTargetKind: otherWorks.length > 0 ? "mixed" : "compact",
-        activity: { phase: "compacting", startedAt: ms(event) },
+        activity: {
+          phase: "compacting",
+          startedAt: compactStartedAt,
+          ...(compactInputTokens !== undefined &&
+          Number.isFinite(compactInputTokens) &&
+          compactInputTokens > 0
+            ? { inputTokens: Math.floor(compactInputTokens) }
+            : {}),
+        },
       }),
     });
   } else {

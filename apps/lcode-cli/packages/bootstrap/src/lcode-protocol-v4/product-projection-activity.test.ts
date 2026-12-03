@@ -110,7 +110,7 @@ test("L01: ProductProjection derives preparing -> waitingForModel -> cleared -> 
   });
   assert.equal("activity" in projection.getSnapshot().control, false);
 
-  // CompactStarted sets compacting and cannot be clobbered by model_request_started
+  // CompactStarted sets compacting with preCompactTokenCount and cannot be clobbered by model_request_started
   const compactStarted = send(SessionEventType.CompactStarted, {
     operationId: "cmp-1",
     trigger: "auto",
@@ -120,6 +120,21 @@ test("L01: ProductProjection derives preparing -> waitingForModel -> cleared -> 
   assert.deepEqual(compactStarted.snapshot.control.activity, {
     phase: "compacting",
     startedAt: compactStarted.event.timestamp.getTime(),
+    inputTokens: 188_500,
+  });
+  // Retrying on the same operationId keeps original startedAt for continuous elapsed timing
+  const compactRetrying = send(SessionEventType.CompactStarted, {
+    operationId: "cmp-1",
+    trigger: "auto",
+    status: "retrying",
+    attempt: 2,
+    maxAttempts: 3,
+    preCompactTokenCount: 188_500,
+  });
+  assert.deepEqual(compactRetrying.snapshot.control.activity, {
+    phase: "compacting",
+    startedAt: compactStarted.event.timestamp.getTime(),
+    inputTokens: 188_500,
   });
   send(SessionEventType.ModelNetworkStatus, {
     type: "model_request_started",
@@ -225,5 +240,33 @@ for (const deliveryProfile of ["continuous", "replayable"] as const) {
 
     assert.deepEqual(reconstructed.control.activity, resyncFrame.payload.snapshot.control.activity);
     assert.equal(resyncFrame.payload.snapshot.control.activity?.phase, "waitingForModel");
+
+    emit(SessionEventType.CompactStarted, {
+      operationId: "cmp-parity",
+      trigger: "auto",
+      status: "started",
+      preCompactTokenCount: 209_146,
+    });
+    const compactFlush = publisher.reserveFlush(subscribed.ack.subscriptionId);
+    assert.ok(compactFlush);
+    const compactDeltaFrame = transmit(compactFlush);
+    assert.equal(compactDeltaFrame.payload.kind, "deltas");
+    const reconstructedCompacting = applyConversationDeltas(
+      reconstructed,
+      compactDeltaFrame.payload.deltas,
+    );
+    const compactResync = publisher.resyncReserved(subscribed.ack.subscriptionId, {
+      base: null,
+      forceSnapshot: true,
+    });
+    assert.ok(compactResync?.reservation);
+    const compactResyncFrame = transmit(compactResync.reservation);
+    assert.equal(compactResyncFrame.payload.kind, "snapshot");
+    assert.deepEqual(
+      reconstructedCompacting.control.activity,
+      compactResyncFrame.payload.snapshot.control.activity,
+    );
+    assert.equal(compactResyncFrame.payload.snapshot.control.activity?.phase, "compacting");
+    assert.equal(compactResyncFrame.payload.snapshot.control.activity?.inputTokens, 209_146);
   });
 }

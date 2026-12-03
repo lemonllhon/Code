@@ -225,3 +225,46 @@ sequenceDiagram
   - 空闲预压缩遇到带 `retryAfterMs` 的错误时按夹紧后的退避时间重排，不固定 5 分钟盲试。
 - **E08**：
   - `ProviderBusinessError`（`statusCode: undefined` 或 HTTP `200`）携带 `providerMessage: "Cannot connect to API: ... SSLV3_ALERT_BAD_RECORD_MAC ... SSL alert number 20"` 时，分类结果为 `reason: "network_error", retryable: true`；带 HTTP `400` 状态码或证书校验错误码仍为 `retryable: false`。
+
+## 2026-12-03（四）：后台预压缩抢占冷却修正与轮中软预算冷却保护
+
+现场实跑（`sess_01a23a1a-8ee4-7762-ba57-edae9e924b20`）排查确认两项轮中后台预压缩退化根因：
+
+1. 会话冷恢复触发 `session_resumed` 空闲预压缩并写入 `BackgroundCompactCandidate.lastStartedAt`（5 分钟冷却）；数秒后用户发送消息，`beginForegroundExecution` / `runRegularTurnLoop` 调用 `cancelPending()` 主动抢占中止该预热，但 `lastStartedAt` 未清零。随后 5 分钟内进入 `MidTurn` 软预算区间（如 `214k < 268.8k < 966k`）时，`maybeDeferMidTurnSoftBudgetCompact` 尝试启动后台候选被 `candidate_or_cooldown` 拒绝，见 `state !== "pending"` 立即退化为前台同步阻塞压缩（冷预填充耗时 220.9 秒）。
+2. 当后台候选因真实失败或刚消费完而处于 5 分钟冷却期，或 `provider_usage`（`tokenOverride`）已越过 `192k` 软预算而本地字符估算略低于 `192k` 时，`scheduleBackgroundCompact` 此前会因 `candidate_or_cooldown` / `below_threshold` 返回 `undefined`，导致 `maybeDeferMidTurnSoftBudgetCompact` 返回 `false` 并在远低于 `softSyncCeiling` 与硬容量的安全区间直接跌落为同步阻塞压缩。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant FG as 前台 TurnLoop / compact.ts
+  participant BG as compact-background.ts
+  participant Slot as BackgroundCompactCandidate
+  Note over Slot: 唯一冷却与槽位所有者：BackgroundCompactCandidate
+  FG->>Slot: session_resumed 预热 start() → lastStartedAt = t0
+  FG->>Slot: 新消息到达 cancelPending() → 中止在途任务并清空 lastStartedAt（非失败不计冷却）
+  FG->>BG: MidTurn 命中软预算(threshold <= tokenCount < softSyncCeiling < capacity)
+  BG->>Slot: 携带权威 midTurnDecision 启动 start()
+  alt 成功启动或已有 pending
+    BG-->>FG: compact.foreground.deferred(mid_turn_background_started / pending)
+  else 槽位处于真实失败/消费后的 5 分钟冷却期
+    BG-->>FG: compact.foreground.deferred(mid_turn_background_cooldown)，继续非阻塞推进
+  else 触达 softSyncCeiling 或硬容量、或无 sessionStore/禁用后台
+    BG-->>FG: 返回 false → 执行前台同步压缩兜底
+  end
+```
+
+- **抢占取消与失败/消费冷却分离**（所有者：`apps/lcode-cli/packages/core/src/compact/background-candidate.ts`）：
+  - `cancelPending()` 表示前台主动抢占让路（非模型/持久化失败，也未消费完成），中止在途 `AbortController` 并清除 `pending` 时同步清空 `lastStartedAt`，不触发 5 分钟冷却；暴露只读 `isCoolingDown(now?)` 供调用方查询真实冷却态。
+  - 真实完成（`ready`/`take`）或非取消异常失败仍保留 5 分钟 `CANDIDATE_COOLDOWN_MS`，防止失败风暴和重复计费。
+- **轮中软预算安全区复用权威判定并防止冷却误跌落**（所有者：`apps/lcode-cli/packages/core/src/runtime/methods/compact-background.ts`）：
+  - `maybeDeferMidTurnSoftBudgetCompact` 调用 `scheduleBackgroundCompact`（`reason: "mid_turn_soft_budget"`）时透传 `autoCompactIfNeeded` 已结合 `provider_usage` 算出的权威 `midTurnDecision: { threshold, tokenCount }`，避免本地字符估算略低导致 `below_threshold` 误判而退化为同步阻塞；历史保护集检查（`selectCompactEntries` / `groupsPreserved > 0`）仍完整保留。
+  - 在 `MidTurn` 且 `decision.threshold < decision.capacityThreshold`、`decision.tokenCount < softSyncCeiling` 的软预算安全区间内，若后台候选未进入 `pending` 但 `runtime.backgroundCompact?.isCoolingDown()` 为 `true`，记录 `compact.foreground.deferred`（`reason: "mid_turn_background_cooldown"`）并返回 `true` 非阻塞放行；冷却期满后下一步自动重起后台候选，若上下文增长触达 `softSyncCeiling` 或硬容量则仍强制同步压缩。
+
+### 验收
+
+- **C12**：
+  - `BackgroundCompactCandidate` 在 `start()` 后被 `cancelPending()` 抢占取消，立即清空冷却（`isCoolingDown() === false`）且下一次 `start()` 立即可用；已完成/消费或非中止异常失败仍保持 5 分钟冷却。
+  - 端到端模拟 `session_resumed` 后台预热 → 几秒后前台发消息触发 `cancelPending()` → Step 1 `MidTurn` 命中软预算：必须成功非阻塞启动后台候选（0 次同步前台压缩），不再出现 `candidate_or_cooldown` 跌落。
+  - 当 `MidTurn` 处于软预算安全区（`< softSyncCeiling`）且后台槽位因前一次失败处于 5 分钟冷却期时，仍返回 `"skipped"`（`mid_turn_background_cooldown`）不阻塞前台；当上下文达到 `softSyncCeiling` 时仍执行同步压缩。
+  - 当 `provider_usage` 已越过 `192k` 软预算而本地估算略低于 `192k` 时，`mid_turn_soft_budget` 复用权威判定成功启动后台候选，不因 `below_threshold` 退化为同步压缩。

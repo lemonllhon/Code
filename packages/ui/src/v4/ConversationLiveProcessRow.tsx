@@ -1,21 +1,14 @@
-import { useEffect, useState } from "react";
 import {
   FilePenLineIcon,
   GitBranchIcon,
   GlobeIcon,
   HistoryIcon,
-  LoaderIcon,
   SearchIcon,
   SquareTerminalIcon,
   WrenchIcon,
 } from "lucide-react";
 import { getCompactToolCallStatusMessageId, getCompactToolCallSummary } from "@lcode/shared";
-import type {
-  ReasoningRow,
-  SessionActivitySummary,
-  TimelineMarkerRow,
-  ToolCallRow,
-} from "@lcode/shared/lcode-protocol-v4";
+import type { ReasoningRow, TimelineMarkerRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import { buildCuaSummaryPresentation, isCuaToolCall } from "@/ToolCallBlocks/renderers/cua.js";
 import { getLatestExploreChildSummary } from "@/ToolCallBlocks/renderers/explore.js";
@@ -30,9 +23,9 @@ import {
   extractRunningBashTailLine,
   formatToolOperationTarget,
   resolveSemanticToolKindMessageId,
-  resolveSessionActivityDisplay,
 } from "./conversationToolLiveSummary.js";
 import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
+export { ConversationSessionActivityRow } from "./RunningCompactMarkerLabel.js";
 
 function resolveLiveToolIcon(toolName: string, explore: boolean, shell: boolean, write: boolean) {
   if (explore) return SearchIcon;
@@ -131,30 +124,6 @@ function LiveToolSummary({
           {bashTailLine}
         </div>
       )}
-    </div>
-  );
-}
-
-export function ConversationSessionActivityRow({ activity }: { activity: SessionActivitySummary }) {
-  const { intl } = useLCodeIntl();
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const display = resolveSessionActivityDisplay(activity, Math.max(nowMs, Date.now()));
-  useEffect(() => {
-    if (!display.waitMsUntilLongContext) return;
-    const timer = setTimeout(() => setNowMs(Date.now()), display.waitMsUntilLongContext + 20);
-    return () => clearTimeout(timer);
-  }, [activity.phase, activity.startedAt, activity.inputTokens, display.waitMsUntilLongContext]);
-  const label = intl.formatMessage({ id: display.messageId }, display.values);
-  return (
-    <div
-      data-testid="conversation-live-activity-status"
-      role="status"
-      className="flex min-w-0 items-center gap-2 text-ui-base text-foreground-subtle"
-    >
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        <LoaderIcon aria-hidden="true" className="size-3.5 animate-spin text-foreground-subtle" />
-      </span>
-      <span className="min-w-0 truncate">{label}</span>
     </div>
   );
 }
