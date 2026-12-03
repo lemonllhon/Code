@@ -145,6 +145,7 @@ nul
 !/packages/web/test/sidebar-child-sorting.test.mjs
 !/packages/web/test/sidebar-sorting-mobile.test.mjs
 !/packages/web/test/remote-directory-picker.test.mjs
+!/packages/web/test/remote-directory-create-folder.test.mjs
 !/packages/web/test/provider-privacy-observations.test.mjs
 !/packages/web/test/session-migration.test.mjs
 !/packages/web/test/migration-completion.test.mjs

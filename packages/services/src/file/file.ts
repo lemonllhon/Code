@@ -37,6 +37,8 @@ export interface IFileService {
   /** Host 匹配并返回有界候选，避免 Renderer 下载完整文件索引。 */
   searchWorkspaceFiles(params: WorkspaceFileSearchParams): Promise<WorkspaceFileEntry[]>;
   readdir(params: { path: string; includeHidden?: boolean }): Promise<FileEntry[]>;
+  /** 在指定已存在的绝对父目录中原子创建单层子目录；已存在时以 EEXIST 拒绝。 */
+  createDirectory?(params: { parentPath: string; name: string }): Promise<{ path: string }>;
   stat(params: { path: string }): Promise<FileStat>;
   checkFilesExist(params: { paths: string[] }): Promise<Array<{ path: string; exists: boolean }>>;
   resolvePath(params: { path: string }): Promise<string>;

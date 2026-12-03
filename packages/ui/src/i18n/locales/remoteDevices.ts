@@ -33,6 +33,18 @@ export const remoteDevicesZhCN = {
   "settings.remoteDevices.removeTitle": "移除这台设备的记录？",
   "settings.remoteDevices.removeDescription":
     "移除连接配置，保留项目、文件及正在运行的任务。之后可重新添加设备。",
+  "directoryBrowser.newFolder": "新建文件夹",
+  "directoryBrowser.newFolderName": "新文件夹名称",
+  "directoryBrowser.newFolderPlaceholder": "输入新文件夹名称",
+  "directoryBrowser.create": "创建",
+  "directoryBrowser.errorCreateFolder": "无法新建文件夹：{error}",
+  "directoryBrowser.errorCreateFolderExists": "当前目录下已存在同名文件或文件夹",
+  "directoryBrowser.errorCreateFolderPermission": "没有权限在此目录中新建文件夹",
+  "directoryBrowser.errorCreateFolderParentMissing": "当前目录不存在或已变更，请重新浏览后再试",
+  "directoryBrowser.errorCreateFolderInvalidName":
+    "文件夹名称无效，不能包含路径分隔符或不支持的字符",
+  "directoryBrowser.errorCreateFolderUnsupported":
+    "当前远程服务版本暂不支持新建文件夹，请更新远程服务资源后重试",
 };
 
 export const remoteDevicesEnUS: Record<keyof typeof remoteDevicesZhCN, string> = {
@@ -75,4 +87,18 @@ export const remoteDevicesEnUS: Record<keyof typeof remoteDevicesZhCN, string> =
   "settings.remoteDevices.removeTitle": "Remove this device's records?",
   "settings.remoteDevices.removeDescription":
     "Remove the connection profile. Projects, files and running tasks are kept. You can add the device again later.",
+  "directoryBrowser.newFolder": "New folder",
+  "directoryBrowser.newFolderName": "New folder name",
+  "directoryBrowser.newFolderPlaceholder": "Enter new folder name",
+  "directoryBrowser.create": "Create",
+  "directoryBrowser.errorCreateFolder": "Failed to create folder: {error}",
+  "directoryBrowser.errorCreateFolderExists": "A file or folder with that name already exists",
+  "directoryBrowser.errorCreateFolderPermission":
+    "You do not have permission to create a folder here",
+  "directoryBrowser.errorCreateFolderParentMissing":
+    "The current folder is no longer available. Navigate again and retry.",
+  "directoryBrowser.errorCreateFolderInvalidName":
+    "Invalid folder name. Avoid path separators and unsupported characters.",
+  "directoryBrowser.errorCreateFolderUnsupported":
+    "This remote server version does not support creating folders yet. Update the remote server resources and try again.",
 };

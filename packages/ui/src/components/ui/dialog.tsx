@@ -55,6 +55,7 @@ function DialogContent({
   showOverlay = true,
   overlayClassName,
   overlayProps,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
@@ -79,6 +80,17 @@ function DialogContent({
           className,
         )}
         {...props}
+        onEscapeKeyDown={(event) => {
+          // 中文依据：Radix 在 document capture 阶段监听 Escape；目录浏览器行内新建文件夹激活时先由行内表单收起，不关闭外层弹框。
+          if (
+            event.target instanceof Element &&
+            event.target.closest("[data-directory-browser-new-folder]")
+          ) {
+            event.preventDefault();
+            return;
+          }
+          onEscapeKeyDown?.(event);
+        }}
       >
         {children}
         {showCloseButton && (

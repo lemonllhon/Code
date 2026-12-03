@@ -318,3 +318,70 @@ sequenceDiagram
 - 首次集成移除测试复现了“定义已删除但历史保存失败”的半删除状态；将定义和恢复历史收口到原 SettingService 文件锁内的一次提交后通过。窗口成功后只回收投影、入口及独占凭据；不删除源文件、设备档案和任务记录。
 - 目标 Git 账号/权限、真实 Git 操作退出码、派生运行时端口传递回归 25/25。配套远程运行资源重新构建完成，四平台共 32 个待发布资产；未替换安装版、发布 CDN 或更新真实设备。
 - 保留工作区其它账号额度、鉴权生成物及项目记忆改动；提交包含混合目录所需的目标 Git 账号路由依赖。累计文件/行数按本次提交记录计算，不能视为本轮独占新增。
+
+## 远程目录浏览中新建文件夹（2026-12-03）
+
+### 产品规则
+
+- 远程目录选择器（新建项目 / 编辑项目的“远程目录”）以及其它复用 `DirectoryBrowser` 的目录浏览入口，在已加载有效当前目录后，于顶部工具栏提供“新建文件夹 / New folder”按钮。
+- 点击“新建文件夹”在地址栏下方展开紧凑的行内输入栏（不新增二级弹窗），默认聚焦输入框；普通浏览态仍保持单个地址/筛选输入框，不额外占用列表高度。
+- 新建文件夹只接受当前目录下的单层目录名（去掉首尾空白后非空、长度 ≤ 255、非 `.` / `..`、不含 `/` / `\` 与控制字符；目标为 Windows 路径/平台时额外拒绝非法字符 `< > : " | ? *`、末尾 `.` 及设备保留名）。支持点号开头的单层目录名（如 `.workspace`）。
+- 服务端使用原子非递归 `mkdir` 在已存在的绝对 `parentPath` 下创建子目录，不递归补建缺失父目录，也不静默复用或覆盖已有同名文件/目录（已存在明确返回 `EEXIST`）。
+- 创建成功后关闭行内输入栏，并自动进入刚创建的子目录刷新列表与当前路径，使底部“当前目录”和“添加目录 / 选择此目录”可直接确认新文件夹；用户可通过返回上级回到原父目录。
+- 行内输入栏展开期间或创建提交期间，禁止确认旧目录（`ready = false`），避免把父目录误当作新目录添加；按 `Escape` 或点击“取消”只收起行内输入栏并将焦点还给触发按钮，不关闭外层项目弹窗。
+- 当地址栏处于未提交路径、正在加载、或当前目录读取失败时，禁用“新建文件夹”，防止在不确定父目录中建错位置；在名称筛选态下当前目录有效，允许新建文件夹。
+- 兼容既有远端资源：`IFileService.createDirectory` 作为可选方法扩展，不加入 `REQUIRED_SERVER_BUNDLE_MARKERS`，避免阻断连接尚未刷新远端 `lcode-server` 制品的旧设备；遇到旧远端返回 `Method not found: createDirectory` 时给出明确本地化提示，保留输入内容与当前浏览目录。
+
+### 状态所有者、接口与时序
+
+| 数据/动作              | 唯一所有者                                                              | 不变量                                                                                             |
+| ---------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 目标设备目录创建       | 目标 attachment 的 `IFileService.createDirectory({ parentPath, name })` | 校验绝对父目录存在且为目录、单层合法目录名、原子非递归 `mkdir`，返回 `{ path }`                    |
+| 行内新建草稿与导航序号 | `DirectoryBrowser`（单一 `requestGuardRef`）                            | 与 `readdir` 共享单调请求序号；导航、切换设备或卸载会作废在途创建；创建展开/提交中 `ready = false` |
+| 设备选择与最终确认     | `RemoteProjectFolderPicker`                                             | 仍经 `resolvePath` + `stat` 与 `services` 代次校验后追加草稿；不新增持久化或远控链路               |
+
+- Desktop `desktop-continuous` 与手机 `web-remote-replayable` 均复用目标 attachment 既有的 `IFileService` RPC 通道；不新建 Agent、Host、任务队列或恢复快照。
+
+```mermaid
+sequenceDiagram
+  participant U as 用户
+  participant B as DirectoryBrowser
+  participant P as RemoteProjectFolderPicker
+  participant F as 目标attachment FileService
+  U->>B: 点击“新建文件夹”
+  B->>P: ready=false（展开行内输入，禁止确认旧目录）
+  U->>B: 输入名称并提交（Enter / 创建）
+  B->>B: 客户端名称预校验 + begin(requestId)
+  B->>F: createDirectory({ parentPath, name })
+  alt 创建成功且 requestId 仍为最新
+    F-->>B: { path: createdPath }
+    B->>B: 收起行内输入，调用 navigateTo(createdPath)
+    B->>F: readdir(createdPath, includeHidden)
+    F-->>B: 子目录列表
+    B->>P: onPathChange(createdPath) + ready=true
+    U->>P: 点击“添加目录”
+    P->>F: resolvePath + stat
+  else 创建失败（EEXIST / EACCES / ENOENT / EINVAL / Method not found）
+    F-->>B: 带 code/message 的错误
+    B->>B: 保留输入与行内表单，显示本地化错误（ready 仍为 false）
+  else 切换设备/导航使 requestId 过期
+    F-->>B: 迟到响应被丢弃，不污染新设备状态
+  end
+```
+
+### 验收场景
+
+1. 连接远程设备并进入父目录（含空目录与多目录场景），点击“新建文件夹”输入合法名称提交后，目标设备 `FileService.createDirectory` 被调用，浏览器自动进入新目录，底部“当前目录”同步更新，“添加目录”变为可用并可把新目录加入项目草稿。
+2. 展开行内表单或提交期间，“添加目录”禁用；按 `Escape` 或点击“取消”仅收起行内表单、恢复“添加目录”可用，且外层新建项目弹窗不关闭。
+3. 输入非法名称（空白、`.`、`..`、含 `/` 或 `\`、Windows 路径下非法字符/保留名）在本地拦截并提示，不发起远端 RPC；服务端单测与真实 RPC 序列化单测同样拒绝非法名称、相对路径、非目录父路径及同名已存在（`EEXIST`）。
+4. 远端返回 `EEXIST`、无权限（`EACCES`/`EPERM`/`EROFS`）、父目录失效（`ENOENT`）或旧远端不支持（`Method not found: createDirectory`）时，保留已输入名称与行内表单并显示清晰本地化错误；修改名称后可继续提交。
+5. 未提交路径输入或目录读取失败态下“新建文件夹”禁用；在途 `createDirectory` 期间切换远程设备，旧设备的迟到响应不得污染新设备目录或触发导航。
+6. 桌面、390×640 窄屏、844×390 横屏、中文 20px 大字号与七主题下，工具栏、行内新建表单、错误提示和底栏均无横向溢出且可达。
+
+### 实际验证记录（2026-12-03）
+
+- 服务端与 UI 单测 9/9 通过（`createDirectory.test.ts` 4/4、`directoryBrowserHelpers.test.ts` 2/2，以及关联 `fileService.readTextFile.test.ts` 2/2、`markdownImageBytes.test.ts` 1/1）：覆盖跨平台单层目录名校验、原子非递归创建、`EEXIST` / `ENOTDIR` / `ENOENT` / `EINVAL` 拒绝、真实 RPC `ChannelServer`/`ChannelClient`/`ProxyChannel` 往返与错误码透传、以及旧远端缺少 `createDirectory` 时返回 `Method not found: createDirectory`。
+- 浏览器 E2E 测试 10/10 通过：`remote-directory-picker.test.mjs` 5/5、`remote-directory-create-folder.test.mjs` 1/1、`mixed-project-devices.test.mjs` 4/4。覆盖新建文件夹成功并自动进入后确认加入项目、未提交路径/读目录失败时禁用、展开行内表单禁用确认父目录、`Escape` 仅收起行内表单不关外层弹窗、非法名称本地拦截、重名/无权限/旧远端不支持错误保留输入、切换设备丢弃迟到创建响应，以及七主题、390×640 窄屏、844×390 横屏和中文 20px 大字号布局。已复查桌面深色、中文 20px 落晖黄桌面与 390px 窄屏新建态截图。
+- 根 `pnpm typecheck` 通过（含 CLI 27 tasks 及全部根工作区 tsconfig）；`pnpm architecture:check --changed` 通过（`violations=0 / baseline=0 / new=0`）；本次变更涉及的 14 个代码/测试文件 `oxlint` 0 warning / 0 error；`packages/formal-proof` 与 `apps/lcode-cli` lint 通过（保留 `core` 既有 1 条 warning）；16 个变更文件 `oxfmt --check` 与 `git diff --check` 通过。
+- 根 `pnpm lint` 在当前工作区退出码 1，原因为任务外已有改动导致：未跟踪目录 `packages/desktop/.iced-host/`（26 条错误）及已有本地修改 `packages/web/test/conversation-reading-preview.test.mjs`（1 条 `max-lines` 错误）；未改动这些任务外文件。
+- 改动模块为 `services` 与 `ui`（测试与夹具位于 `web`），生产代码净增 540 行（含 `DirectoryBrowser` 子组件拆分以保持旧文件行数不超上限）。未对真实 SSH/WSL/Docker 主机建连或重建桌面安装包；连接已部署旧版 `lcode-server` 制品的远程设备需更新配套远端服务端制品后方可使用远程建目录能力。

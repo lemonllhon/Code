@@ -30,6 +30,7 @@ import {
 import { createServiceLogger } from "../logger/serviceLogger.js";
 import { getConversationWorkspaceDir, getPromptLibraryPath } from "../paths.js";
 import { createPromptFileOperations } from "./promptFiles.js";
+import { createDirectoryAtParent } from "./createDirectory.js";
 import { decodeTextFileSlice } from "./textSliceUtf8.js";
 const DEFAULT_TEXT_READ_BYTES = 128 * 1024;
 const MAX_TEXT_READ_BYTES = 2 * 1024 * 1024;
@@ -383,6 +384,9 @@ export function createFileService(options: CreateFileServiceOptions = {}): IFile
         if (a.type !== b.type) return a.type === "directory" ? -1 : 1;
         return a.name.localeCompare(b.name);
       });
+    },
+    async createDirectory(params: { parentPath: string; name: string }): Promise<{ path: string }> {
+      return createDirectoryAtParent(params);
     },
     async stat(params: { path: string }) {
       const fileStat = await stat(params.path);

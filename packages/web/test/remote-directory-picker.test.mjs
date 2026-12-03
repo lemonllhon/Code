@@ -301,6 +301,19 @@ test(
           path: ".artifacts/remote-directory-picker/chinese-desktop.png",
           animations: "disabled",
         });
+        await picker.getByRole("button", { name: "新建文件夹", exact: true }).click();
+        await picker.getByTestId("directory-browser-new-folder-input").fill("新服务目录");
+        assert.ok(await picker.evaluate((node) => node.scrollWidth <= node.clientWidth));
+        const createFooter = await picker
+          .getByRole("button", { name: "添加目录", exact: true })
+          .boundingBox();
+        assert.ok(createFooter.y >= 0 && createFooter.y + createFooter.height <= viewport.height);
+        await picker.screenshot({
+          path: ".artifacts/remote-directory-picker/chinese-new-folder.png",
+          animations: "disabled",
+        });
+        await page.keyboard.press("Escape");
+        await picker.getByTestId("directory-browser-new-folder-form").waitFor({ state: "hidden" });
         await picker.getByRole("combobox").click();
         await page.getByRole("option", { name: /Device A/ }).waitFor();
         await page.screenshot({
@@ -308,6 +321,26 @@ test(
           animations: "disabled",
         });
         await page.keyboard.press("Escape");
+      }
+      if (viewport.width === 390) {
+        await picker.getByRole("button", { name: "主目录", exact: true }).click();
+        await picker
+          .getByTestId("directory-browser-list")
+          .getByRole("button", { name: "src", exact: true })
+          .waitFor();
+        await picker.getByRole("button", { name: "新建文件夹", exact: true }).click();
+        await picker.getByTestId("directory-browser-new-folder-input").fill("移动端目录");
+        assert.ok(await picker.evaluate((node) => node.scrollWidth <= node.clientWidth));
+        const mobileFooter = await picker
+          .getByRole("button", { name: "添加目录", exact: true })
+          .boundingBox();
+        assert.ok(mobileFooter.y >= 0 && mobileFooter.y + mobileFooter.height <= viewport.height);
+        await mkdir(".artifacts/remote-directory-picker", { recursive: true });
+        await picker.screenshot({
+          path: ".artifacts/remote-directory-picker/chinese-mobile-new-folder.png",
+          animations: "disabled",
+        });
+        await picker.getByTestId("directory-browser-new-folder-cancel").click();
       }
       await picker.getByRole("button", { name: "返回", exact: true }).click();
       const actions = page.getByTestId("project-folder-actions");
