@@ -177,9 +177,10 @@ export async function createAgyCliPlugin(input = {}) {
       };
     };
     const usage = hooks.auth.usage;
-    hooks.auth.usage = async (getAuth) => {
+    hooks.auth.usage = async (getAuth, provider, options) => {
       const grant = await current(getAuth);
-      return usage(async () => grant);
+      // 保留 Host 手动查询的 printOnly 和取消域，不能降级为后台读取。
+      return usage(async () => grant, provider, options);
     };
     const models = hooks.provider.models;
     hooks.provider.models = async (provider, context) => {

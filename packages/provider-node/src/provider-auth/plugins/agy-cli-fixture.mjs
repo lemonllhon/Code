@@ -1,13 +1,33 @@
 // 只在测试临时目录由受控 AGY_PATH 启动；不连接 Google，不执行任何工具。
 import { createInterface } from "node:readline";
 import { spawn } from "node:child_process";
-import { appendFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 const args = process.argv.slice(2);
 const log = new URL("./calls.jsonl", import.meta.url);
 if (args.includes("--help")) {
   process.stdout.write("--settings --include-default-customizations --disable-telemetry\n");
+} else if (args.includes("--version")) {
+  process.stdout.write("1.5.20");
+} else if (args.includes("/usage")) {
+  const disabled = await readFile(new URL("./usage-disabled", import.meta.url), "utf8").then(
+    () => true,
+    () => false,
+  );
+  const error = disabled
+    ? "PERMISSION_DENIED (code 403): This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product."
+    : "Please verify your account in your browser to continue: https://example.invalid/private-challenge";
+  process.stdout.write(JSON.stringify({ status: "ERROR", error }));
+  process.exitCode = 1;
 } else if (args.includes("models")) {
+  const mode = await readFile(new URL("./catalog-mode", import.meta.url), "utf8").catch(() => "");
+  if (mode === "verify") {
+    process.stderr.write(
+      "Eligibility check failed: Please verify your account in your browser to continue: https://example.invalid/private-challenge",
+    );
+    process.exit(1);
+  }
+  if (mode === "slow") await new Promise((resolve) => setTimeout(resolve, 1600));
   process.stdout.write("gemini-fixture  Gemini fixture\ngemini-3.1-flash-image  Gemini Image\n");
 } else if (args.includes("acp")) {
   let session = "fixture-session";

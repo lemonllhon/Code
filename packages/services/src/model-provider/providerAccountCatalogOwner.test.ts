@@ -8,6 +8,7 @@ function fixture() {
     calls = 0,
     fallback = false;
   let gate: Promise<void> | undefined;
+  let catalogError: Error | undefined;
   const rows: StoredAccount[] = [
     {
       connectionId: "a",
@@ -32,6 +33,7 @@ function fixture() {
       modelCatalog: async () => {
         calls++;
         await gate;
+        if (catalogError) throw catalogError;
         return {
           models: [
             {
@@ -73,6 +75,9 @@ function fixture() {
     controllers,
     get calls() {
       return calls;
+    },
+    fail: (message: string) => {
+      catalogError = new Error(message);
     },
     advance: (ms: number) => {
       now += ms;
@@ -220,4 +225,22 @@ test("a timed-out catalog cannot commit even when the driver ignores cancellatio
   assert.equal(f.rows[0]!.models[0]?.id, "model-1");
   assert.ok(f.rows[0]!.error);
   f.owner.dispose();
+});
+
+test("Antigravity verification keeps the last catalog and exposes only the recognized account issue", async (t) => {
+  const f = fixture();
+  t.after(() => f.owner.dispose());
+  const account = f.rows[0]!;
+  account.channelId = "antigravity-cli";
+  await f.owner.refresh("a");
+  const checkedAt = account.catalogCheckedAt;
+  f.advance(1000);
+  f.fail("agy_verification_required");
+  await f.owner.refresh("a");
+  assert.equal(account.error, "agy_verification_required");
+  assert.equal(account.catalogCheckedAt, checkedAt);
+  assert.equal(account.models[0]?.id, "model-1");
+  f.fail("unrecognized private upstream text");
+  await f.owner.refresh("a");
+  assert.equal(account.error, "Unable to load models; keeping the last available catalog.");
 });

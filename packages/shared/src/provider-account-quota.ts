@@ -2,6 +2,11 @@ import { z } from "zod";
 
 const finiteCount = z.number().finite().nonnegative();
 const timestamp = z.string().datetime();
+const agyReadIssues = ["agy_verification_required", "agy_account_disabled"] as const;
+export function readAntigravityAccountIssue(channel: string, value: unknown) {
+  if (channel !== "antigravity-cli") return;
+  return agyReadIssues.find((issue) => issue === value);
+}
 export const providerAccountQuotaWindowSchema = z
   .object({
     id: z.string().min(1).max(200),
@@ -61,7 +66,13 @@ export const providerAccountQuotaSchema = z
     renewal: z.enum(["auto", "off"]).optional(),
     balance: z.string().max(160).optional(),
     error: z
-      .enum(["request_failed", "invalid_response", "account_changed", "service_closed"])
+      .enum([
+        "request_failed",
+        "invalid_response",
+        "account_changed",
+        "service_closed",
+        ...agyReadIssues,
+      ])
       .optional(),
   })
   .strict();

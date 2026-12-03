@@ -2552,7 +2552,7 @@ The original import revisions of copied components are not recorded in the curre
 
 - WorkBuddy credit carryover (MIT): packages/provider-node/src/provider-auth/plugins/vendor-workbuddy-carryover-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/b57463969fe37d18f87f60d3c33a2c14bc13208f/LICENSE. Original import revision: b57463969fe37d18f87f60d3c33a2c14bc13208f.
 
-- Antigravity CLI explicit quota reads (MIT): packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/e4dce39f5dd2fd561b15d5af894b396a2f02611f/packages/agy-cli/LICENSE. Original import revision: e4dce39f5dd2fd561b15d5af894b396a2f02611f.
+- Antigravity CLI explicit quota reads (MIT): packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-agy-read-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/e4dce39f5dd2fd561b15d5af894b396a2f02611f/packages/agy-cli/LICENSE. Original import revision: e4dce39f5dd2fd561b15d5af894b396a2f02611f.
 
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 

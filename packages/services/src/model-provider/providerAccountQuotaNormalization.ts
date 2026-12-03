@@ -1,4 +1,4 @@
-import type { ProviderAccountQuota } from "@lcode/shared";
+import { readAntigravityAccountIssue, type ProviderAccountQuota } from "@lcode/shared";
 import {
   record,
   list,
@@ -121,7 +121,11 @@ export function normalizeProviderAccountQuota(
             );
   // Cline/MiniMax 的部分接口可失败；保留当次有效额度，不让旧缓存覆盖新的成功字段。
   if (raw.error && result.status !== "ready")
-    return { status: "error", windows: [], error: "request_failed" };
+    return {
+      status: "error",
+      windows: [],
+      error: readAntigravityAccountIssue(channel, raw.error) ?? "request_failed",
+    };
   const incomplete = result.windows.some(
     (window) =>
       window.quality === "partial" ||

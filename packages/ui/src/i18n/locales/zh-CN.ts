@@ -958,6 +958,10 @@ const zhCN: Record<string, string> = {
   "settings.oauth.grokCliRequired":
     "缺少 Grok Build CLI。请在当前执行环境安装 CLI，或通过 GROK_BIN_DIR 指定已安装程序所在目录，再开始授权。",
   "settings.oauth.channelUnavailable": "当前授权渠道不可用，请重试。",
+  "settings.oauth.agy_verification_required":
+    "Google 要求验证此账号。请用同一账号打开 Antigravity CLI，输入 /usage，然后在浏览器完成 Google 验证，再返回刷新。",
+  "settings.oauth.agy_account_disabled":
+    "Google 已停用此账号的 Antigravity 服务。请向 Google 提交申诉，恢复后再刷新。",
   "settings.oauth.modelCatalogError": "无法读取此账号的模型目录，请刷新模型或重新授权。",
   "worktree.preflight.loading": "正在检查来源提交与目标分支…",
   "worktree.preflight.contained": "目标已包含当前来源提交，本次无需新增合并。",

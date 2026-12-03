@@ -1,5 +1,9 @@
 import { RefreshCcw } from "lucide-react";
-import type { ProviderAccount, ProviderAccountQuotaWindow } from "@lcode/shared";
+import {
+  readAntigravityAccountIssue,
+  type ProviderAccount,
+  type ProviderAccountQuotaWindow,
+} from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { useProviderAccountQuota } from "@/hooks/useProviderUsageStats.js";
@@ -22,6 +26,8 @@ export function ProviderQuotaCard({
     revision,
     refreshEpoch,
   );
+  const issue =
+    quota?.status === "error" && readAntigravityAccountIssue(account.channelId, quota.error);
   const message = (key: string) => intl.formatMessage({ id: `settings.oauthUsage.${key}` });
   // 同名账号可同时属于不同供应商；额度卡必须展示两层身份，避免全部供应商视图无法区分。
   const title = `${providerName} · ${account.displayName}`;
@@ -50,7 +56,7 @@ export function ProviderQuotaCard({
       ) : null}
       {error || quota?.status === "error" ? (
         <p role="status" className="text-ui-sm text-destructive">
-          {message("quota.error")}
+          {issue ? intl.formatMessage({ id: `settings.oauth.${issue}` }) : message("quota.error")}
         </p>
       ) : null}
       {quota && quota.status !== "ready" && quota.status !== "error" ? (

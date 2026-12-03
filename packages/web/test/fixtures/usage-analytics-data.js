@@ -113,6 +113,10 @@ export const view = {
     },
   ],
 };
+if (new URLSearchParams(location.search).get("scenario") === "agy-verification") {
+  view.channels.push({ id: "antigravity-cli", name: "Antigravity CLI", methods: [] });
+  view.accounts[0].channelId = "antigravity-cli";
+}
 
 const TOTAL_REQUESTS = 40;
 const requestRecords = Array.from({ length: TOTAL_REQUESTS }, (_, index) => {

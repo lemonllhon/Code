@@ -1,3 +1,4 @@
+import { readAntigravityAccountIssue } from "@lcode/shared";
 import { z } from "zod";
 import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 import type { ProviderAccountView } from "@lcode/shared";
@@ -78,12 +79,16 @@ export async function refreshProviderAccountCatalog(
         delete current.error;
       }
     });
-  } catch {
+  } catch (error) {
     if (!controller.signal.aborted || timedOut)
       await host.mutate((accounts) => {
         const current = accounts.find((item) => item.connectionId === connectionId);
         if (current && context.isCurrent(current))
-          current.error = "Unable to load models; keeping the last available catalog.";
+          current.error =
+            readAntigravityAccountIssue(
+              current.channelId,
+              error instanceof Error ? error.message : undefined,
+            ) ?? "Unable to load models; keeping the last available catalog.";
       });
   } finally {
     clearTimeout(timer);

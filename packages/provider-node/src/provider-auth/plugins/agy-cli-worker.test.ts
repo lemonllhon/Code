@@ -459,3 +459,29 @@ test(
     assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
   },
 );
+
+test("Antigravity cold catalog waits for the account CLI and quota preserves verification", async (t) => {
+  const f = await setup(t);
+  await writeFile(join(f.root, "catalog-mode"), "slow");
+  const catalog = await f.driver.modelCatalog!(f.context);
+  assert.ok(catalog.models.some((model) => model.id === "gemini-fixture"));
+  assert.ok(!catalog.fallback);
+  const quota = (await f.driver.quota!({ ...f.context, quotaPrintOnly: true })) as {
+    error: string;
+    signIn: string;
+  };
+  assert.equal(quota.error, "agy_verification_required");
+  assert.equal(quota.signIn, "kept");
+});
+test("Antigravity catalog strips private Google verification challenges", async (t) => {
+  const f = await setup(t);
+  await writeFile(join(f.root, "catalog-mode"), "verify");
+  await assert.rejects(f.driver.modelCatalog!(f.context), { message: "agy_verification_required" });
+});
+
+test("Antigravity usage keeps sign-in and distinguishes a disabled service from verification", async (t) => {
+  const f = await setup(t);
+  await writeFile(join(f.root, "usage-disabled"), "1");
+  const quota = await f.driver.quota!({ ...f.context, quotaPrintOnly: true });
+  assert.deepEqual(quota, { windows: [], error: "agy_account_disabled", signIn: "kept" });
+});

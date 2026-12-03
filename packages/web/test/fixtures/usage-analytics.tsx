@@ -153,6 +153,15 @@ const services = {
           };
         });
       }
+      if (query.get("scenario") === "agy-verification" && id === first)
+        return {
+          connectionId: id,
+          source: "upstream",
+          status: "error",
+          stale: false,
+          windows: [],
+          error: "agy_verification_required",
+        };
       if (query.get("scenario") === "quota-rich") {
         if (id === second)
           return {

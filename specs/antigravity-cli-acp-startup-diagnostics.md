@@ -39,3 +39,23 @@ sequenceDiagram
 3. 取消、进程退出和超时互不冒充；stderr 中的假账号、Token、路径、代理 URL 不进入公开错误。
 4. 真实 Worker fetch 返回固定 HTTP status/code/message/diagnostic，不能仅停留在 helper 单测。现有成功的会话、工具和取消回归保持通过。
 5. Desktop continuous 和 mobile replayable 沿用相同模型错误投影，不新增各端 accepted 状态或重试预算。
+
+## 登录后的只读查询
+
+账号的模型目录和额度分别由现有 catalog 和 quota owner 管理。刷新目录时等待当前账号已经启动的 CLI 列表查询和 ACP offer 探测，然后读取同一份缓存。慢于 500ms 的首次实测目录应当在本次刷新返回。查询失败保留上次成功目录。工具调用和推理的启动流程沿用原路径。
+
+手动额度读取把 printOnly 和调用方的取消信号传递至所选账号的 usage reader。明确要求账号验证或申诉时停止后续读取。Host 仅持久化有明确证据的固定原因，设置页提供中英文恢复说明。验证链接、原始响应和账号标识不进入 UI 或日志；取消不能更新账号。
+
+```mermaid
+sequenceDiagram
+  participant U as 设置页
+  participant H as Host 账号服务
+  participant W as 当前账号 Worker
+  participant C as agy
+  U->>H: 刷新目录或额度
+  H->>W: 账号和取消信号
+  W->>C: models 与 offer，或 print /usage
+  C-->>W: 实测结果或厂商拒绝
+  W-->>H: 目录、额度或固定原因
+  H-->>U: 当前账号的结果和恢复提示
+```

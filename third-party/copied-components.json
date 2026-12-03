@@ -965,7 +965,10 @@
     "source": "https://raw.githubusercontent.com/magpie-community/plugins/e4dce39f5dd2fd561b15d5af894b396a2f02611f/packages/agy-cli/LICENSE",
     "file": "packages/provider-node/src/provider-auth/vendor/agy-cli/LICENSE",
     "sha256": "46f74979a7382f51ececa310eb3f3bd2a04addcd2b4dc3e27721c8eada0a07bd",
-    "roots": ["packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs"],
+    "roots": [
+      "packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/vendor-agy-read-patch.mjs"
+    ],
     "provenance": "Print-only quota mode, with cancellation and serialization owned by LCode.",
     "scope": "LCode OAuth provider integration.",
     "license": "MIT"

@@ -170,3 +170,14 @@ test("Codex retains a measured Plus allowance ahead of a workspace spend fallbac
     ["primary_window"],
   );
 });
+
+test("only Antigravity account read facts cross the quota boundary", () => {
+  for (const error of ["agy_verification_required", "agy_account_disabled"]) {
+    assert.equal(normalize("antigravity-cli", { windows: [], error }, now).error, error);
+    assert.equal(normalize("codex", { windows: [], error }, now).error, "request_failed");
+  }
+  assert.equal(
+    normalize("antigravity-cli", { windows: [], error: "private text" }, now).error,
+    "request_failed",
+  );
+});

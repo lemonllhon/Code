@@ -1,3 +1,4 @@
+import { readAntigravityAccountIssue } from "@lcode/shared";
 import type { ProviderAccount } from "@lcode/shared";
 import { useState } from "react";
 import { Button } from "@/components/ui/button.js";
@@ -256,7 +257,11 @@ function ProviderAccountCard({
       </div>
       {account.error ? (
         <p role="alert" className="break-words text-ui-base text-destructive">
-          {message(getProviderAccountDependencyError(account.error) ?? "modelCatalogError")}
+          {message(
+            readAntigravityAccountIssue(account.channelId, account.error) ??
+              getProviderAccountDependencyError(account.error) ??
+              "modelCatalogError",
+          )}
         </p>
       ) : null}
       {account.models.length ? (

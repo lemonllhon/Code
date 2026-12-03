@@ -380,3 +380,21 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test(
+  "Antigravity quota shows the Google verification action for the affected account",
+  { timeout: 120_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage();
+    await page.goto(
+      "http://127.0.0.1:" + port + "/test/fixtures/usage-analytics.html?scenario=agy-verification",
+    );
+    await page.getByRole("tab", { name: "请求与额度", exact: true }).click();
+    const card = page.getByTestId("quota-11111111-1111-4111-8111-111111111111");
+    await card.getByRole("heading", { name: "Antigravity CLI · Shared account" }).waitFor();
+    await card.getByRole("status").filter({ hasText: "Google 要求验证此账号" }).waitFor();
+    assert.match(await card.innerText(), /\/usage/);
+    assert.doesNotMatch(await card.innerText(), /额度读取失败/);
+  },
+);

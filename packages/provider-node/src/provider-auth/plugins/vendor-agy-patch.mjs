@@ -1,10 +1,12 @@
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
+import { patchAgyReads } from "./vendor-agy-read-patch.mjs";
 import { patchAgyStartup } from "./vendor-agy-startup-patch.mjs";
 import { patchAgyToolContinuation } from "./vendor-agy-tool-continuation-patch.mjs";
 
 /** 保留原 ACP / MCP 协议，安装、身份和派发政策由 LCode 原 owner 决定。 */
 export function patchAgy(path, source) {
   if (!path.startsWith("agy-cli/")) return source;
+  source = patchAgyReads(path, source);
   // 独立应用的会话文件不能与正在运行的 Magpie 互相接管。
   source = source.replaceAll('"magpie-agy-bridge"', '"lcode-agy-bridge"');
   // 托管 CLI 与账号会话一样属于 LCode，不能覆盖 Magpie 的私有安装。
