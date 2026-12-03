@@ -9,6 +9,11 @@ import type { RootProps } from "@/root/types.js";
 import type { IFeedbackService, IServiceAccessor } from "@lcode/services";
 import { ConversationTelemetryWorkspaceAttachment } from "@/v4/telemetry/ConversationTelemetryAttachment.js";
 import { LocalProjectsProvider } from "@/LocalProjectsContext.js";
+import {
+  getWindowVisualActivity,
+  subscribeWindowVisualActivity,
+  type WindowVisualActivityState,
+} from "@/lib/windowVisualActivity.js";
 
 const StableWorkspaceApp = memo(App);
 
@@ -110,32 +115,22 @@ export function RootWorkspaceContent({
   useEffect(() => {
     if (typeof document === "undefined" || typeof window === "undefined") return;
     const root = document.documentElement;
-    // 窗口失焦未最小化时 Windows 上 document.hidden 仍为 false；通过独立焦点态暂停工作区装饰性无限动画。
-    // 初始默认 focused（不读 !document.hasFocus()），避免 showInactive() 启动窗口或自动化测试被误暂停。
-    const setFocusState = (state: "focused" | "blurred") => {
-      if (root.dataset.lcodeWindowFocus !== state) {
-        root.dataset.lcodeWindowFocus = state;
+    // 消费单一视觉活跃度所有者同步 html 属性，避免多组件重复挂全局事件，
+    // 并防止失焦后经锁屏/遮挡恢复可见时把无焦点窗口误写回 focused。
+    const syncActivity = (state: WindowVisualActivityState) => {
+      const nextVisibility = state.hidden ? "hidden" : "visible";
+      const nextFocus = state.blurred ? "blurred" : "focused";
+      if (root.dataset.lcodeVisibility !== nextVisibility) {
+        root.dataset.lcodeVisibility = nextVisibility;
+      }
+      if (root.dataset.lcodeWindowFocus !== nextFocus) {
+        root.dataset.lcodeWindowFocus = nextFocus;
       }
     };
-    const syncVisibility = () => {
-      root.dataset.lcodeVisibility = document.hidden ? "hidden" : "visible";
-      if (!document.hidden) setFocusState("focused");
-    };
-    const handleBlur = () => setFocusState("blurred");
-    const handleFocus = () => setFocusState("focused");
-    setFocusState("focused");
-    syncVisibility();
-    document.addEventListener("visibilitychange", syncVisibility);
-    window.addEventListener("blur", handleBlur);
-    window.addEventListener("focus", handleFocus);
-    window.addEventListener("pointerdown", handleFocus, { capture: true, passive: true });
-    window.addEventListener("keydown", handleFocus, { capture: true, passive: true });
+    syncActivity(getWindowVisualActivity(document));
+    const unsubscribe = subscribeWindowVisualActivity(document, window, syncActivity);
     return () => {
-      document.removeEventListener("visibilitychange", syncVisibility);
-      window.removeEventListener("blur", handleBlur);
-      window.removeEventListener("focus", handleFocus);
-      window.removeEventListener("pointerdown", handleFocus, { capture: true });
-      window.removeEventListener("keydown", handleFocus, { capture: true });
+      unsubscribe();
       delete root.dataset.lcodeVisibility;
       delete root.dataset.lcodeWindowFocus;
     };

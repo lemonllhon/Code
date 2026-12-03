@@ -1,4 +1,8 @@
 import { memo, useEffect, useRef, type CSSProperties } from "react";
+import {
+  getWindowVisualActivity,
+  subscribeWindowVisualActivity,
+} from "@/lib/windowVisualActivity.js";
 import "./composerModelEmphasis.css";
 
 export type ComposerThoughtTier = "off" | "low" | "medium" | "high" | "peak";
@@ -129,6 +133,7 @@ export const ComposerModelSparks = memo(function ComposerModelSparks({
     const onInput = (event: Event) => {
       if (
         reducedMotion.matches ||
+        !getWindowVisualActivity(document).active ||
         !(event.target instanceof Element) ||
         !event.target.closest('[contenteditable="true"]')
       )
@@ -139,6 +144,10 @@ export const ComposerModelSparks = memo(function ComposerModelSparks({
       applyBoost(1);
       if (frame === undefined) frame = requestAnimationFrame(animateInput);
     };
+    const unsubscribeActivity = subscribeWindowVisualActivity(document, window, (state) => {
+      // 键入 750ms 激发衰减期内若立刻切换窗口或最小化，立即取消 rAF 并复位滤镜。
+      if (!state.active) reset();
+    });
     reset();
     // Lexical 会阻止 input 冒泡，首字符受控插入也可能没有 input；捕获 beforeinput 才覆盖完整键入。
     shell.addEventListener("beforeinput", onInput, true);
@@ -147,6 +156,7 @@ export const ComposerModelSparks = memo(function ComposerModelSparks({
     reducedMotion.addEventListener("change", reset);
     return () => {
       reset();
+      unsubscribeActivity();
       shell.removeEventListener("beforeinput", onInput, true);
       shell.removeEventListener("paste", onInput, true);
       reducedMotion.removeEventListener("change", reset);

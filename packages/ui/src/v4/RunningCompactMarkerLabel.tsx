@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LoaderIcon } from "lucide-react";
 import type { SessionActivitySummary, TimelineMarkerRow } from "@lcode/shared/lcode-protocol-v4";
+import { useWindowVisualActive } from "@/hooks/useForegroundNow.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   resolveCompactingProgress,
@@ -65,6 +66,8 @@ export function RunningCompactMarkerLabel({
   automaticOptimization: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
+  const isWindowActive = useWindowVisualActive();
+  const wasWindowActiveRef = useRef(isWindowActive);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const progress = resolveCompactingProgress({
     startedAt,
@@ -72,13 +75,22 @@ export function RunningCompactMarkerLabel({
     nowMs: Math.max(nowMs, Date.now()),
   });
   useEffect(() => {
+    if (!wasWindowActiveRef.current && isWindowActive) {
+      setNowMs(Date.now());
+    }
+    wasWindowActiveRef.current = isWindowActive;
+  }, [isWindowActive]);
+  useEffect(() => {
+    if (!isWindowActive) {
+      return;
+    }
     if (progress.waitMsUntilProgress) {
       const timer = setTimeout(() => setNowMs(Date.now()), progress.waitMsUntilProgress + 20);
       return () => clearTimeout(timer);
     }
     const timer = setInterval(() => setNowMs(Date.now()), 1_000);
     return () => clearInterval(timer);
-  }, [startedAt, tokensBefore, progress.waitMsUntilProgress]);
+  }, [isWindowActive, startedAt, tokensBefore, progress.waitMsUntilProgress]);
 
   if (!progress.showProgress) {
     return (
@@ -111,9 +123,20 @@ export function RunningCompactMarkerLabel({
 
 export function ConversationSessionActivityRow({ activity }: { activity: SessionActivitySummary }) {
   const { intl, locale } = useLCodeIntl();
+  const isWindowActive = useWindowVisualActive();
+  const wasWindowActiveRef = useRef(isWindowActive);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const display = resolveSessionActivityDisplay(activity, Math.max(nowMs, Date.now()));
   useEffect(() => {
+    if (!wasWindowActiveRef.current && isWindowActive) {
+      setNowMs(Date.now());
+    }
+    wasWindowActiveRef.current = isWindowActive;
+  }, [isWindowActive]);
+  useEffect(() => {
+    if (!isWindowActive) {
+      return undefined;
+    }
     if (display.waitMsUntilLongContext) {
       const timer = setTimeout(() => setNowMs(Date.now()), display.waitMsUntilLongContext + 20);
       return () => clearTimeout(timer);
@@ -124,6 +147,7 @@ export function ConversationSessionActivityRow({ activity }: { activity: Session
     }
     return undefined;
   }, [
+    isWindowActive,
     activity.phase,
     activity.startedAt,
     activity.inputTokens,

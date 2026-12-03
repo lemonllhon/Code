@@ -4,6 +4,10 @@ import { useOwnerDocument } from "@/components/ui/owner-document.js";
 import { usePetImage } from "@/hooks/usePetMarket.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import {
+  getWindowVisualActivity,
+  subscribeWindowVisualActivity,
+} from "@/lib/windowVisualActivity.js";
+import {
   getNextPetSpriteFrameIndex,
   getPetSpriteFrameDurationMs,
   getPetSpriteFrameTransform,
@@ -96,6 +100,14 @@ export function PetSpriteFrame({
       typeof view?.matchMedia === "function"
         ? view.matchMedia("(prefers-reduced-motion: reduce)")
         : null;
+    // 独立透明置顶桌宠窗口本身常驻无焦点，仅随 document.hidden 暂停；
+    // 主窗口内嵌桌宠在窗口失焦或隐藏时均暂停离散帧定时器。
+    const isDesktopPetSurface = ownerDoc?.documentElement?.dataset.lcodeSurface === "desktop-pet";
+    const isPaused = () => {
+      if (motion?.matches) return true;
+      if (isDesktopPetSurface) return Boolean(ownerDoc?.hidden);
+      return !getWindowVisualActivity(ownerDoc).active;
+    };
     const applyFrame = (index: number) => {
       element.style.transform = getPetSpriteFrameTransform(index);
     };
@@ -107,18 +119,18 @@ export function PetSpriteFrame({
     };
     const schedule = () => {
       clearTimer();
-      if (ownerDoc?.hidden || motion?.matches) return;
+      if (isPaused()) return;
       const delay = getPetSpriteFrameDurationMs(currentAction, frameIndex);
       timer = setTimeout(() => {
         timer = null;
-        if (ownerDoc?.hidden || motion?.matches) return;
+        if (isPaused()) return;
         frameIndex = getNextPetSpriteFrameIndex(currentAction, frameIndex);
         applyFrame(frameIndex);
         schedule();
       }, delay);
     };
     const sync = () => {
-      if (ownerDoc?.hidden || motion?.matches) {
+      if (isPaused()) {
         clearTimer();
         if (motion?.matches) {
           frameIndex = 0;
@@ -131,11 +143,19 @@ export function PetSpriteFrame({
     };
     applyFrame(0);
     schedule();
-    ownerDoc?.addEventListener("visibilitychange", sync);
+    const unsubscribeActivity = isDesktopPetSurface
+      ? undefined
+      : subscribeWindowVisualActivity(ownerDoc, view, sync);
+    if (isDesktopPetSurface) {
+      ownerDoc?.addEventListener("visibilitychange", sync);
+    }
     motion?.addEventListener("change", sync);
     return () => {
       clearTimer();
-      ownerDoc?.removeEventListener("visibilitychange", sync);
+      unsubscribeActivity?.();
+      if (isDesktopPetSurface) {
+        ownerDoc?.removeEventListener("visibilitychange", sync);
+      }
       motion?.removeEventListener("change", sync);
     };
   }, [discrete, media, currentAction, ownerDoc]);

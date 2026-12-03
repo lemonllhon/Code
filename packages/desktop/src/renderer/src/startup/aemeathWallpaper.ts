@@ -87,7 +87,11 @@ export function mountAemeathWallpaper(
   const visibility = () => {
     if (document.hidden) stop();
     else {
-      windowBlurred = false;
+      // 失焦后经锁屏/遮挡恢复可见但焦点仍在其他应用时，保持失焦暂停；
+      // 若原本未失焦（如 showInactive 最小化恢复）或当前确有焦点，则正常续播。
+      if (typeof document.hasFocus === "function" && document.hasFocus()) {
+        windowBlurred = false;
+      }
       resume();
     }
   };

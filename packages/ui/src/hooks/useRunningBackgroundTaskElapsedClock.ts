@@ -1,23 +1,6 @@
-import { useEffect, useState } from "react";
+import { useForegroundNow } from "@/hooks/useForegroundNow.js";
 
 export function useRunningBackgroundTaskElapsedClock(runningTaskCount: number) {
-  const [now, setNow] = useState(() => Date.now());
-  const hasRunningTasks = runningTaskCount > 0;
-
-  useEffect(() => {
-    if (!hasRunningTasks) {
-      return;
-    }
-
-    // 单个任务完成不应重启整组计时器，否则剩余任务的秒数会短暂停顿后跳变。
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-
-    return () => {
-      clearInterval(timer);
-    };
-  }, [hasRunningTasks]);
-
-  return now;
+  // 单个任务完成不应重启整组计时器；同时复用前景时钟在窗口最小化/失焦时暂停秒表，激活瞬间对齐。
+  return useForegroundNow(runningTaskCount > 0, 1000);
 }

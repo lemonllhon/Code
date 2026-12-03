@@ -1874,8 +1874,8 @@ html[data-lcode-visibility="hidden"] *::after {
   animation-play-state: paused !important;
 }
 
-/* 窗口失焦未最小化时（Windows document.hidden 仍为 false）暂停工作区装饰性无限动画，
-   避免高刷屏后台持续唤醒合成器与 GPU；不影响一次性交互过渡或功能倒计时。 */
+/* 窗口失焦未最小化时（Windows document.hidden 仍为 false）暂停工作区装饰性及通用无限动画，
+   避免高刷屏后台持续唤醒合成器与 GPU；仅匹配无限循环动效，不影响一次性弹层过渡（animate-in/out）。 */
 html[data-lcode-window-focus="blurred"] .composer-model-spark,
 html[data-lcode-window-focus="blurred"] .composer-thought-aurora,
 html[data-lcode-window-focus="blurred"] .composer-thought-sheen,
@@ -1894,8 +1894,59 @@ html[data-lcode-window-focus="blurred"] .session-reference-target::after,
 html[data-lcode-window-focus="blurred"] .markdown-image-loading-shimmer,
 html[data-lcode-window-focus="blurred"] .workspace-remote-connecting-breathe,
 html[data-lcode-window-focus="blurred"] .browser-use-operation-breathe,
-html[data-lcode-window-focus="blurred"] .generated-image-cell {
+html[data-lcode-window-focus="blurred"] .generated-image-cell,
+html[data-lcode-window-focus="blurred"] .animate-spin,
+html[data-lcode-window-focus="blurred"] .animate-pulse,
+html[data-lcode-window-focus="blurred"] .animate-bounce,
+html[data-lcode-window-focus="blurred"] .animate-ping,
+html[data-lcode-window-focus="blurred"] [class*="animate-spin"],
+html[data-lcode-window-focus="blurred"] [class*="animate-pulse"],
+html[data-lcode-window-focus="blurred"] [class*="animate-bounce"],
+html[data-lcode-window-focus="blurred"] [class*="animate-ping"],
+html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"])
+  .pet-companion-runner,
+html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"])
+  .pet-market-sprite[data-animated="true"],
+html[data-lcode-window-focus="blurred"] .onboarding-logo-sweep > div {
   animation-play-state: paused !important;
+}
+
+/* 后台隐藏、失焦或设置页遮挡期间同步释放装饰层 will-change，避免 26+ 独立合成纹理持续占显存；
+   窗口恢复激活后自动还原原有 will-change 合成层，零闪烁。 */
+:is(
+    html[data-lcode-visibility="hidden"],
+    html[data-lcode-window-focus="blurred"],
+    [data-root-workspace-surface="inert"]
+  )
+  :is(
+    .composer-model-spark,
+    .composer-thought-aurora,
+    .composer-thought-sheen,
+    .thought-level-pixel-belt,
+    .thought-level-brain,
+    .token-usage-wave,
+    .token-usage-live-dot,
+    .animated-gradient-text,
+    .cua-group-gradient-text,
+    .wf-ws-shine,
+    .wf-lamp-running,
+    .browser-use-operation-breathe,
+    .onboarding-logo-sweep > div
+  ),
+html[data-lcode-visibility="hidden"] .lcode-brand-avatar-halo::before,
+html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before,
+[data-root-workspace-surface="inert"] .lcode-brand-avatar-halo::before,
+html[data-lcode-visibility="hidden"] .thought-level-thumb::before,
+html[data-lcode-window-focus="blurred"] .thought-level-thumb::before,
+[data-root-workspace-surface="inert"] .thought-level-thumb::before,
+html[data-lcode-visibility="hidden"] .pet-companion-runner,
+html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"])
+  .pet-companion-runner,
+[data-root-workspace-surface="inert"] .pet-companion-runner,
+html[data-lcode-visibility="hidden"] .pet-market-sprite,
+html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) .pet-market-sprite,
+[data-root-workspace-surface="inert"] .pet-market-sprite {
+  will-change: auto !important;
 }
 
 /* 减少动效时保留静态光环（等同品牌描边），只停掉流动。 */

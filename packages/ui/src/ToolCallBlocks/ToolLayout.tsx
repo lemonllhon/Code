@@ -249,9 +249,14 @@ function ToolLayoutComponent({
                 {statusLabel}
               </span>
             </TooltipTrigger>
-            <TooltipContent side="top" align="start" className="max-w-96">
-              <div className="flex max-w-96 items-center gap-2">
-                <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap break-words">
+            <TooltipContent
+              side="top"
+              align="start"
+              className="max-w-[min(24rem,calc(100vw-1rem))]"
+            >
+              {/* 外层 TooltipContent 为 inline-flex；内层容器补齐 w-full min-w-0 并使用 anywhere 避免长路径越界。 */}
+              <div className="flex w-full min-w-0 items-center gap-2">
+                <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {statusTooltip}
                 </span>
                 {typeof statusTooltip === "string" && statusTooltip.trim().length > 0 ? (

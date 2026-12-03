@@ -72,3 +72,24 @@ sequenceDiagram
 - 原有 Electron 按需加载回归 1 项、文件树回归 5 个子场景通过，包含冷会话、工作树、挂起读取、同路径远端与断连隔离。新增 tooltip 单测 2 项和原 footer 单测 4 项通过；footer 旧 DOM 桩补齐当前主题投影需要的 style.removeProperty。
 - 根 pnpm typecheck（8 GiB 堆）和 pnpm lint 通过，目标文件格式检查及 git diff --check 通过。新增浏览器回归使用 Node 24.21.0；本机直接 pnpm 的 Volta shim 使用 24.14.1，随后显式将 Node 24.21.0 传入 pnpm 并修正子进程 PATH，根检查在固定版本下也通过。
 - Windows 本机独立浏览器页面完成悬停与设置内容外观核对，没有操作或替换安装版客户端。未进行 macOS/Linux 原生毛玻璃或实体手机验收；首次冷加载仍可显示本地化 loading，预加载不承诺消除所有加载时间。
+
+## Tooltip 超长无空格内容防越界与工具摘要行收缩加固（2026-12-03）
+
+### 原因与产品规则
+
+- 现场截图复现：悬停在折叠态 `Bash` 实时摘要行时，`ControlHintTooltip` 的外层 `TooltipContent` 为 `inline-flex` 且设置 `max-w-[min(28rem,calc(100vw-1rem))]`（448px），但直接 flex 子项 `<span>` 缺少 `min-w-0` 且使用 `break-words`（`overflow-wrap: break-word`）覆盖了父级 `[overflow-wrap:anywhere]`。按 CSS Sizing 规范，`break-word` 不会收缩 `min-content` 宽度，导致包含长无空格 Windows 路径的命令把子项撑宽至约 590px 并横向冲出白色气泡右边框。
+- `ControlHintTooltip` 约束：
+  - 无描述分支（`max-w-[min(28rem,calc(100vw-1rem))]`）的标题 `<span>` 必须声明 `min-w-0` 与 `[overflow-wrap:anywhere]`，并保留 `whitespace-pre-line`，移除覆盖 `anywhere` 的 `break-words`；短提示仍按 `w-fit` 自适应内容宽度，带快捷键时快捷键保持 `shrink-0` 不被挤压。
+  - 有描述分支（`max-w-72`）的标题容器与标题/描述 `<span>` 同样声明 `min-w-0` 与 `[overflow-wrap:anywhere]`，避免长无空格标识符溢出。
+- 同类组件加固：
+  - `ToolLayout` 失败态 `statusTooltip` 的 `TooltipContent` 限制为 `max-w-[min(24rem,calc(100vw-1rem))]`，内层 flex 容器声明 `w-full min-w-0`，错误文案 `<span>` 使用 `[overflow-wrap:anywhere]` 替代 `break-words`，兼顾桌面与 390px 手机视口。
+  - `ToolSummaryRow` 的 `action` 与非折叠（`canToggle === false`）渲染分支与 `canToggle === true` 对齐补齐 `min-w-0`；保持既有 `LiveToolSummary` 对 `Bash` 命令的展示契约不变。
+
+### 状态所有者与边界
+
+- 仅修改 `ui` 模块展示组件（`ControlHintTooltip.tsx`、`ToolLayout.tsx`、`ToolSummaryRow.tsx`），不新增状态、协议、服务接口或跨包依赖；桌面 `desktop-continuous` 与手机 `web-remote-replayable` 行为一致。
+
+### 验收
+
+1. 单测验证 `ControlHintTooltip`（无描述长路径、带快捷键、带描述）与 `ToolLayout` 失败提示均输出 `min-w-0` 与 `[overflow-wrap:anywhere]` 且不含 `break-words`。
+2. 真实 Chromium 浏览器测试在 1280px 与 390px 视口下悬停超长无空格 Windows 路径命令，断言 `tooltip` 子文本 `getBoundingClientRect().right <= tooltip.getBoundingClientRect().right + 0.5` 且 `tooltip.scrollWidth <= tooltip.clientWidth + 1`，气泡自身不超出视口右边界。

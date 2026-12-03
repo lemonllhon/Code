@@ -6,6 +6,10 @@ import type { WallpaperRecord, WallpaperImage } from "@/store/wallpaperStorage.j
 import { useWallpaperSlideshow } from "@/hooks/useWallpaperSlideshow.js";
 import type { WallpaperAppearance } from "@/store/wallpaperAppearance.js";
 import { releaseMediaDecoder } from "@/lib/releaseMediaDecoder.js";
+import {
+  getWindowVisualActivity,
+  subscribeWindowVisualActivity,
+} from "@/lib/windowVisualActivity.js";
 import { cn } from "@/components/lib/utils.js";
 
 function AemeathWallpaper({
@@ -92,12 +96,11 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   const { record, image, appearance, supported, builtinUrl } = useWallpaper();
   const layer = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [foreground, setForeground] = useState(
-    () => typeof document !== "undefined" && !document.hidden,
+  // 复用单一窗口视觉活跃度所有者：初始不读 !document.hasFocus() 兼容 showInactive()，
+  // 且失焦后经锁屏/遮挡恢复可见但仍无焦点时保持暂停，直到用户真正激活窗口。
+  const [windowActive, setWindowActive] = useState(
+    () => getWindowVisualActivity(typeof document !== "undefined" ? document : undefined).active,
   );
-  // 初始不读 !document.hasFocus()，避免 showInactive() 启动窗口的正常壁纸播放被拦截；
-  // 仅在显式失焦（blur）后暂停，并在 focus / 交互 / 前台可见恢复时立即续播。
-  const [windowBlurred, setWindowBlurred] = useState(false);
   const [starting, setStarting] = useState(
     () =>
       typeof document !== "undefined" &&
@@ -111,7 +114,7 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   const hasCustomImage = record.source === "custom" && Boolean(image);
   // 最小化曾卸载壁纸并清空 ready，恢复解码前右侧会露出主题底色；后台只暂停，保留展示实例。
   const enabled = supported && active && visible && !starting && record.source !== "none";
-  const playbackPaused = !foreground || windowBlurred;
+  const playbackPaused = !windowActive;
   useWallpaperSlideshow(enabled && !playbackPaused && !reduced);
   useEffect(() => {
     if (!supported || !layer.current) return;
@@ -120,33 +123,21 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
       setVisible(entry?.isIntersecting ?? false),
     );
     observer.observe(shell);
-    const visibility = () => {
-      const nextForeground = !document.hidden;
-      setForeground(nextForeground);
-      if (nextForeground) setWindowBlurred(false);
-    };
-    const handleBlur = () => setWindowBlurred(true);
-    const handleFocus = () => setWindowBlurred(false);
+    setWindowActive(getWindowVisualActivity(document).active);
+    const unsubscribeActivity = subscribeWindowVisualActivity(document, window, (state) => {
+      setWindowActive(state.active);
+    });
     const startup = new MutationObserver(() =>
       setStarting(document.documentElement.classList.contains("lcode-startup-active")),
     );
     startup.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const change = () => setReduced(motion.matches);
-    document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("blur", handleBlur);
-    window.addEventListener("focus", handleFocus);
-    window.addEventListener("pointerdown", handleFocus, { capture: true, passive: true });
-    window.addEventListener("keydown", handleFocus, { capture: true, passive: true });
     motion.addEventListener("change", change);
     return () => {
       observer.disconnect();
       startup.disconnect();
-      document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("blur", handleBlur);
-      window.removeEventListener("focus", handleFocus);
-      window.removeEventListener("pointerdown", handleFocus, { capture: true });
-      window.removeEventListener("keydown", handleFocus, { capture: true });
+      unsubscribeActivity();
       motion.removeEventListener("change", change);
     };
   }, [supported]);

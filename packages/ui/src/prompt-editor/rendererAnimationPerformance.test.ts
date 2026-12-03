@@ -151,9 +151,31 @@ test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动
     'html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before',
     'html[data-lcode-window-focus="blurred"] .wf-agent-avatar *',
     'html[data-lcode-window-focus="blurred"] .token-usage-wave',
+    'html[data-lcode-window-focus="blurred"] .animate-spin',
+    'html[data-lcode-window-focus="blurred"] .animate-pulse',
+    'html[data-lcode-window-focus="blurred"] .animate-bounce',
+    'html[data-lcode-window-focus="blurred"] .animate-ping',
+    'html[data-lcode-window-focus="blurred"] [class*="animate-spin"]',
+    'html[data-lcode-window-focus="blurred"] [class*="animate-pulse"]',
+    'html[data-lcode-window-focus="blurred"] .onboarding-logo-sweep > div',
   ]) {
     assert.ok(stylesCss.includes(selector), `窗口失焦规则应覆盖 ${selector}`);
   }
+  assert.match(
+    stylesCss,
+    /html\[data-lcode-window-focus="blurred"\]:not\(\[data-lcode-surface="desktop-pet"\]\)\s+\.pet-companion-runner/u,
+    "主窗口失焦应暂停内嵌桌宠巡逻动画且排除独立桌宠窗",
+  );
+  assert.doesNotMatch(
+    stylesCss,
+    /html\[data-lcode-window-focus="blurred"\][^{]*\.animate-(?:in|out)\b/u,
+    "失焦暂停规则不得误伤一次性弹层过渡 animate-in/animate-out",
+  );
+  assert.match(
+    stylesCss,
+    /will-change:\s*auto\s*!important;/u,
+    "隐藏/失焦/遮挡态应释放装饰层 will-change 合成层",
+  );
 
   const aemeathPath = resolve(
     uiSrcDir,
@@ -162,9 +184,24 @@ test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动
   const aemeathSrc = readFileSync(aemeathPath, "utf8");
   assert.match(aemeathSrc, /window\.setTimeout\(/u, "睁眼间歇应通过定时器低频推进时钟");
   assert.match(aemeathSrc, /window\.addEventListener\("blur"/u, "窗口失焦应暂停爱弥斯时钟");
+  assert.match(
+    aemeathSrc,
+    /document\.hasFocus\(\)/u,
+    "visibilitychange 恢复可见时必须检查 document.hasFocus()，防止失焦遮挡恢复误重启",
+  );
   assert.doesNotMatch(
     aemeathSrc,
     /windowBlurred\s*=\s*!document\.hasFocus\(\)/u,
     "初始不得按 hasFocus 拦截无焦点启动窗口",
+  );
+
+  const sparksSrc = readFileSync(
+    resolve(uiSrcDir, "prompt-editor/ComposerModelSparks.tsx"),
+    "utf8",
+  );
+  assert.match(
+    sparksSrc,
+    /subscribeWindowVisualActivity\(/u,
+    "ComposerModelSparks 应在窗口失焦或隐藏时立即取消键入 boost rAF",
   );
 });

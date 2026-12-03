@@ -126,8 +126,9 @@ export function ControlHintTooltip({
         )}
       >
         {description ? (
-          <div className="flex w-full items-start justify-between gap-3">
-            <span className="text-ui-sm font-medium leading-4 text-tooltip-foreground">
+          <div className="flex w-full min-w-0 items-start justify-between gap-3">
+            {/* 外层 TooltipContent 为 inline-flex，子项必须 min-w-0 + anywhere 防止无空格长路径撑出气泡边界。 */}
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ui-sm font-medium leading-4 text-tooltip-foreground">
               {title}
             </span>
             {shortcut ? (
@@ -141,14 +142,15 @@ export function ControlHintTooltip({
             ) : null}
           </div>
         ) : (
-          // 无描述的提示过去同时受 max-w-xs 和 nowrap 约束，长中英文文案会越界裁剪。
-          // 短提示继续按内容宽度展示，超过视口安全宽度时允许自然换行；显式换行用于结构化提示。
-          <span className="text-ui-sm font-medium whitespace-pre-line break-words text-tooltip-foreground">
+          // 根因：原 span 缺 min-w-0 且用 break-words（overflow-wrap: break-word）覆盖了父级 anywhere，
+          // 按 CSS Sizing 规范 break-word 不收缩 min-content，导致长无空格路径在 inline-flex 内横向冲出右边框。
+          // 修复依据：改为 min-w-0 + [overflow-wrap:anywhere]，短文案仍按 w-fit 展示，超长无空格串严格在气泡内折行。
+          <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere] text-ui-sm font-medium text-tooltip-foreground">
             {title}
           </span>
         )}
         {description ? (
-          <span className="max-w-64 text-ui-sm/relaxed text-tooltip-foreground/80">
+          <span className="w-full min-w-0 max-w-64 [overflow-wrap:anywhere] text-ui-sm/relaxed text-tooltip-foreground/80">
             {description}
           </span>
         ) : null}

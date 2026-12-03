@@ -11,6 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/colla
 import { cn } from "../lib/utils.js";
 import { TID_CHAT_REASONING_CONTENT, TID_CHAT_REASONING_TRIGGER } from "@lcode/shared";
 import { BrainIcon, ChevronRightIcon } from "lucide-react";
+import { useWindowVisualActive } from "@/hooks/useForegroundNow.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { QueuedSummaryContent } from "@/ToolCallBlocks/QueuedSummaryContent.js";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
@@ -111,6 +112,7 @@ export const Reasoning = memo(
     });
 
     const startTimeRef = useRef<number | null>(null);
+    const isWindowActive = useWindowVisualActive();
     const contentUnmountDelayRef = useRef<number | null>(null);
     const userInteractedRef = useRef(false);
     const previousAutoCollapseKeyRef = useRef<string | number | null>(null);
@@ -139,23 +141,18 @@ export const Reasoning = memo(
         startTimeRef.current = Date.now();
       }
 
-      // 收起态展示流式摘要，不需要为了隐藏的耗时每秒触发整块 reasoning 重渲染；
-      // 展开时再按同一个开始时间补算并持续更新时间。
-      if (!isOpen) {
-        return;
-      }
+      // 收起态或窗口失焦/隐藏期间暂停秒表；展开且回到前台时按同一开始时间补算并继续更新。
+      if (!isOpen || !isWindowActive) return;
 
       const updateDuration = () => {
-        if (startTimeRef.current === null) {
-          return;
-        }
+        if (startTimeRef.current === null) return;
         setDuration(Math.max(1, Math.ceil((Date.now() - startTimeRef.current) / MS_IN_S)));
       };
 
       updateDuration();
       const durationTimer = window.setInterval(updateDuration, MS_IN_S);
       return () => window.clearInterval(durationTimer);
-    }, [isOpen, isStreaming, setDuration]);
+    }, [isOpen, isStreaming, isWindowActive, setDuration]);
 
     useEffect(() => {
       const previousAutoCollapseKey = previousAutoCollapseKeyRef.current;

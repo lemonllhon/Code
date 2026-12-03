@@ -25,6 +25,7 @@ import type {
   SessionPhase,
 } from "@lcode/shared/lcode-protocol-v4";
 import { cn } from "@/components/lib/utils.js";
+import { useWindowVisualActive } from "@/hooks/useForegroundNow.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { ConversationBackToBottomButton } from "@/v4/ConversationBackToBottomButton.js";
@@ -303,6 +304,7 @@ function ConversationTimelineImpl({
     observer.observe(element);
     return () => observer.disconnect();
   }, [hasHeaderSlot]);
+  const isWindowActive = useWindowVisualActive();
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
   const renderUnitCache = useMemo(
     () => new ConversationTurnRenderUnitCache(sessionKey),
@@ -499,11 +501,12 @@ function ConversationTimelineImpl({
   }, [backgroundScrollLocked, selectionPanelLayoutContainerRef, syncShareSelectionPanelLayout]);
 
   useEffect(() => {
-    if (!hasRunningUnit) {
+    if (!hasRunningUnit || !isWindowActive) {
       return;
     }
 
     // 运行中的 assistant work 状态文案要显示“工作中 N 秒”并随时间推进；
+    // 窗口失焦或最小化时暂停秒表避免后台每秒重渲染时间线，激活瞬间立刻同步最新时间；
     // 完成态耗时由协议事实固定，builder 会拒绝把这个 UI 时钟用于已结束轮次。
     setLiveNowMs(Date.now());
     const timer = window.setInterval(() => {
@@ -511,7 +514,7 @@ function ConversationTimelineImpl({
     }, RUNNING_WORK_DURATION_TICK_MS);
 
     return () => window.clearInterval(timer);
-  }, [hasRunningUnit]);
+  }, [hasRunningUnit, isWindowActive]);
 
   const getScrollElement = useCallback(() => scrollRef.current, []);
   const getItemKey = useCallback(

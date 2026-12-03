@@ -293,3 +293,66 @@ windowControllerTaskListRegistry [唯一 Renderer 列表索引缓存所有者]
    - 验证 `shouldReserveTokenUsageStatusBarSlot` 在草稿、关闭状态栏、仅勾选瞬态指标（如 `speed`/`request`）时不占位，在已有会话且勾选 `session`/`context` 时预留高度；
    - 验证 `ConversationStatusPanel.mount.test.mjs` 与 `tokenUsageStatusBar.test.ts` 全部通过。
 3. **E2E 与全量验证门禁**：运行 `packages/web/test/token-usage-statusbar.test.mjs`、`pnpm architecture:check --changed`（`violations: 0`）、变更文件 `oxfmt --check` 与 `oxlint`、以及根工作区 `pnpm typecheck`（8 GiB 堆）。
+
+---
+
+## 第五轮治理：后台与失焦全量视觉休眠（无限工具动画、主窗装饰与秒级展示时钟暂停）（2026-12-03）
+
+### 排查发现的 5 类漏网消耗
+
+虽然第二轮已实现 `data-lcode-visibility="hidden"` 与 `data-lcode-window-focus="blurred"` 基础暂停，但在长任务后台运行（窗口最小化或切到其他应用处理别的事情）时，仍有 5 处视觉特效与展示时钟持续空转：
+
+1. **通用无限工具动画在失焦时未暂停**：`styles.css` 的 `html[data-lcode-window-focus="blurred"]` 仅枚举了 19 个自定义类名，未覆盖 Tailwind `animate-spin`、`animate-pulse`、`animate-bounce`、`animate-ping`（含 `ChatLoading`、压缩/长等待旋转图标、侧边栏运行任务图标、工作树准备等数十处），导致切到其他软件但 LCode 未最小化时仍以高刷屏速率持续唤醒 GPU 合成。
+2. **主窗口内嵌桌宠巡逻与引导扫光在失焦时未暂停**：`.pet-companion-runner`、`.pet-market-sprite[data-animated="true"]`、`.onboarding-logo-sweep > div` 及主窗口内 `PetSprite` 离散帧定时器未接入窗口失焦暂停（独立置顶透明桌宠窗 `html[data-lcode-surface="desktop-pet"]` 本身常驻无焦点，必须保持仅按 `document.hidden` 暂停）。
+3. **1 秒展示耗时秒表在最小化与失焦期间照常触发 React 重渲染**：`ConversationTimeline`（`liveNowMs`）、`ConversationStatusPanel`（3 处运行中终端/工作流/子智能体秒表）、`RunningCompactMarkerLabel` / `ConversationSessionActivityRow`、`Reasoning` 与 `useRunningBackgroundTaskElapsedClock` 均使用独立 `1000ms` `setInterval`。Chromium 后台节流最低只降到 `1000ms`，对 1 秒计时器零节流效果，导致后台跑长构建时持续空刷 React 树。
+4. **`visibilitychange` 恢复可见时误将仍失焦的窗口重写回 `focused`**：`RootWorkspaceContent`、`WorkspaceWallpaper` 与 `aemeathWallpaper.ts` 在 `!document.hidden` 时无条件置回 `focused`，导致“先切去别的软件（`blurred`）→ 锁屏 / Win+D / 全屏遮挡（`hidden`）→ 解锁/取消遮挡但焦点仍在别的软件上（`visible` 且 `!document.hasFocus()`）”时把全部后台动画与视频壁纸悄悄重启。
+5. **后台/失焦期间装饰层 `will-change` 仍占 GPU 合成纹理，且输入框 boost `rAF` 未在失焦时立即停**：暂停动画虽停止帧刷新，但持续保留 26+ 个装饰节点的 `will-change: transform, opacity` 仍占用独立显存合成层；且 `ComposerModelSparks` 在键入后 750ms 衰减期内若立即失焦未及时取消 `rAF`。
+
+### 唯一所有者与事件时序设计
+
+```text
+Browser Window / Document
+  ▼ (单组引用计数监听器，零重复绑定)
+windowVisualActivity.ts [唯一浏览器视觉活跃度所有者]
+  ├─ 初始状态：{ hidden: doc.hidden, blurred: false, active: !doc.hidden }
+  │    （绝不在初始化读 !doc.hasFocus()，兼容 showInactive() 与无头测试）
+  ├─ window.blur ──▶ blurred = true（active = false）
+  ├─ window.focus / pointerdown(capture) / keydown(capture) ──▶ blurred = false
+  └─ document.visibilitychange：
+       ├─ hidden=true  ──▶ hidden = true（active = false）
+       └─ hidden=false ──▶ hidden = false；仅当 doc.hasFocus() 为真时才将 blurred 置为 false
+                            （若原本未 blur，如 showInactive 后 minimize→restore，则 blurred 维持 false 立即恢复；
+                              若原本已 blur，则维持 blurred=true 直到用户真正激活窗口）
+  │
+  ├──▶ RootWorkspaceContent：唯一写 html[data-lcode-visibility] 与 html[data-lcode-window-focus]
+  │      └──▶ styles.css：
+  │             · hidden / inert：全部动画 animation-play-state: paused !important
+  │             · blurred（排除 desktop-pet 独立窗）：暂停全部 19 类装饰动画 + 无限 animate-spin/pulse/bounce/ping
+  │               （绝不暂停 animate-in/animate-out 一次性弹层过渡）+ 主窗内嵌桌宠巡逻/精灵/引导扫光
+  │             · hidden / inert / blurred：同步将装饰性合成层 will-change 降为 auto !important 释放后台显存
+  ├──▶ WorkspaceWallpaper & desktop aemeathWallpaper.ts：
+  │      对齐同一 visibilitychange 焦点语义，失焦遮挡恢复不再误重启壁纸播放
+  ├──▶ PetSprite（非 desktop-pet 表面）：随 !active 暂停离散帧定时器；desktop-pet 独立窗保持仅按 hidden 暂停
+  ├──▶ ComposerModelSparks：!active 时立即 cancelAnimationFrame 并复位 boost
+  └──▶ useForegroundNow.ts [唯一前景展示时钟 Hook]：
+         ConversationTimeline / ConversationStatusPanel(×3) / useRunningBackgroundTaskElapsedClock /
+         useNowTicker / RunningCompactMarkerLabel / ConversationSessionActivityRow / Reasoning
+           ├─ active=false ──▶ 清除全部展示用 1s setInterval / 阈值 setTimeout（0 后台 React 重渲染）
+           └─ active=true  ──▶ 激活瞬间立即同步 Date.now() 对齐真实耗时并恢复调度
+         （独立 desktop-pet 悬浮窗默认仅随 hidden 暂停；严格仅作用于纯展示特效与时钟，不中断 Agent 执行、RPC/SSE 流、快照更新与桌面/手机双链路）
+```
+
+### 第五轮验收场景
+
+1. **视觉活跃度状态机单测（`windowVisualActivity.test.ts`）**：
+   - 验证初始化即使 `document.hasFocus() === false` 仍保持 `blurred = false, active = true`；
+   - 验证 `blur → inactive`、`focus / pointerdown / keydown → active`；
+   - 验证 `showInactive` 场景（从未 blur → `hidden` → `visible` 且 `hasFocus()=false`）立即恢复 `active = true`；
+   - 验证“先 `blur` → 再 `hidden` → 再 `visible` 但 `hasFocus()=false`”保持 `blurred = true, active = false`，直到显式 `focus` 才恢复；
+   - 验证多订阅者共用单组监听器且全部取消订阅后清理干净。
+2. **前景展示时钟与动画性能单测**：
+   - 验证 `useForegroundNow` 底层调度逻辑在失焦/隐藏时停掉定时器，激活瞬间立即同步最新时间戳；
+   - 扩展 `rendererAnimationPerformance.test.ts`：断言 `styles.css` 在 `blurred` 下暂停 `.animate-spin` / `.animate-pulse` / `.animate-bounce` / `.animate-ping` / `.pet-companion-runner` / `.onboarding-logo-sweep > div` 且不误伤 `animate-in` / `animate-out`，断言 `hidden`/`inert`/`blurred` 对装饰层设置 `will-change: auto !important`，断言 `aemeathWallpaper.ts` 与 `WorkspaceWallpaper.tsx` 遵守 `document.hasFocus()` 恢复保护。
+3. **真实浏览器与 Electron E2E**：
+   - 浏览器测试验证窗口 `blur` 后主工作区 `.composer-model-spark` 与 `.animate-spin` 均进入 `animationPlayState === "paused"` 且 `will-change === "auto"`，`focus` 后立即恢复 `running`；验证 `blur → hidden → visible(未 focus)` 仍保持 `blurred`；
+   - 回归 `wallpaper-visibility.test.mjs`（含 Windows Electron 真机最小化/恢复）、`composer-model-emphasis.test.mjs`、`sidebar-hover-hints.test.mjs`、`conversation-work-moment-folding.test.mjs`、`conversation-reading-preview.test.mjs`。

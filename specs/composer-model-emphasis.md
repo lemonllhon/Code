@@ -103,7 +103,7 @@ sequenceDiagram
   - 在严格遵守既有对比度（浅色 ≥ 4.5:1）、色度上限（浅色 `chroma <= 0.135`）与底光 alpha 上限（浅色 `::before` `<= 0.12`）的前提下，适度提升：
     - 内部底部微光（`.composer-thought-aurora` 与 `.composer-thought-sheen`）在 `high` 与 `peak` 档的层次感与柔和度（`peak` 档提供三点底部柔和极光与带静光晕的底边扫光，清晰区分于 `high` 档，同时不染脏浅色正文区）；
     - 上升粒子（`.composer-model-spark`）的基础存在感、静光晕与星芒/菱形双色点缀（保持 24 颗固定粒子、窄屏 16 颗与各档单调递增、以及键入 750ms 加速/放大/对比激发不变）。
-- **GPU 性能红线保持不变**：仅保留 `composer-spark-rise`、`composer-aurora-breathe`、`composer-sheen-sweep` 三个静态 `transform` / `opacity` 关键帧，无 `var(--`、无逐帧重绘属性、无 `mask-composite: exclude`、空闲态无容器 `filter`；窗口失焦、隐藏与设置遮挡暂停规则同步清理已移除的 `.composer-thought-rim-rotor`。
+- **GPU 性能红线保持不变**：仅保留 `composer-spark-rise`、`composer-aurora-breathe`、`composer-sheen-sweep` 三个静态 `transform` / `opacity` 关键帧，无 `var(--`、无逐帧重绘属性、无 `mask-composite: exclude`、空闲态无容器 `filter`；窗口失焦、隐藏与设置遮挡暂停规则同步清理已移除的 `.composer-thought-rim-rotor`，并在后台/失焦/遮挡态将装饰层 `will-change` 降回 `auto` 释放显存，同时在失焦/隐藏瞬间取消进行中的键入 boost `rAF`。
 
 ### 验收补充
 

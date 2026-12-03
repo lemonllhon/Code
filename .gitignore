@@ -150,8 +150,11 @@ nul
 !/packages/web/test/migration-completion.test.mjs
 !/packages/web/test/onboarding-entry.test.mjs
 !/packages/web/test/mcp-version-probe.test.mjs
+!/packages/web/test/tooltip-and-window-blur-pause.test.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
+!/packages/web/test/fixtures/tooltip-and-window-pause.html
+!/packages/web/test/fixtures/tooltip-and-window-pause.tsx
 !/packages/web/test/fixtures/sidebar-member-reuse-fixture.ts
 !/packages/web/test/fixtures/project-member-worktree-service.ts
 !/packages/web/test/fixtures/browser-guest-probe.html
@@ -396,6 +399,8 @@ nul
 !/packages/ui/src/lib/releaseMediaDecoder.ts
 !/packages/ui/src/lib/textPreviewPolicy.ts
 !/packages/ui/src/lib/codeViewer.previewPolicy.test.ts
+!/packages/ui/src/lib/windowVisualActivity.ts
+!/packages/ui/src/lib/windowVisualActivity.test.ts
 # RPC 订阅失败隔离属于永久回归，覆盖维护者全局 test/ 忽略。
 !/packages/rpc/test/
 !/packages/rpc/test/channelServer.test.ts
