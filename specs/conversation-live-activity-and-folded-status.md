@@ -97,3 +97,47 @@ sequenceDiagram
   - `ProductProjection` 收到带 `preCompactTokenCount` 的 `CompactStarted` 时，`control.activity` 含 `phase: "compacting"` 与对应 `inputTokens`；同一 `operationId` 随后收到 `retrying` 时保留原 `startedAt`；冷快照与实时增量一致。
   - `resolveCompactingProgress` 与 `resolveSessionActivityDisplay` 在 `< 5s` 返回基础文案与倒计时等待量，在 `>= 5s` 分别按有无 `inputTokens` 返回对应带时长/规模文案并开启 1 秒刷新间隔。
   - 中英文文案键齐全，`ConversationRowView.tsx` 不超过既有文件行数上限，符合 `DESIGN.md` 字体/语义色及移动端折行规范。
+
+## 2026-12-03（续二）：实时摘要去重、展开态阶段预览互斥与中断/重启后折叠收口
+
+现场排查确认三类展示回归：
+1. `LiveToolSummary` 在 `search`（`Grep` / `Glob`）等已由 `getLatestExploreChildSummary` 将目标合入 `primaryText` 并刻意留空 `secondaryText` 的场景下，仍用 `summary?.secondaryText ?? path ?? semanticTarget` 回退，导致同一搜索模式连续渲染两遍（如 `查阅 · 查找 ^ return... ^ return... 已执行`）。
+2. `ConversationWorkPhases` 在折叠工作头已展开且 `liveActivity`（如“正在加载较长上下文（132k tokens），等待模型响应…”）激活时，仍将已完成（`已执行`）的 `latestRow` 传给 `livePreview`，与底部 `ConversationSessionActivityRow` 叠加重复展示。
+3. 当用户在执行中或上下文压缩期间主动停止、或升级重启软件留下 `completedInterrupted` / `failed` 轮次（典型如 `sess_01a23a1a`：中途旁白 `assistantText` 后紧跟上百条工具调用，后续又有新轮次）时，出现双重折叠泄露：
+   - CLI `materializeCommandRowActions` 跨轮回溯旧轮中途 `assistantText` 赋予 `canRetry = true`；
+   - UI `conversationTurnRenderUnits` / `conversationTurnWorkSegments` 将该中途 `assistantText` 提升为 `latestAssistantTextRow` / `visibleAssistantTextRow`，把后续上百条工具行切到 `assistantFollowingRows`（`<Collapsible>` 之外）永久无法折叠；同时 `shouldForceOpenAbnormalHistory` 对所有历史中断/失败轮次无条件强制展开。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Proj as ProductProjection (product-projection-actions.ts)
+  participant Unit as RenderUnit & WorkSegments (UI)
+  participant View as ConversationTurnGroup / LiveProcessRow
+  Proj->>Proj: canRetry 仅授予最新非控制轮且其后无执行工作行的终态 assistantText
+  Proj-->>Unit: 统一快照/增量 (desktop-continuous & web-remote-replayable)
+  Unit->>Unit: 中途 assistantText 后有执行工作行时全部归入 assistantHistoryRows
+  Unit->>Unit: resolveSegmentHistoryDefaultOpen 唯一裁决默认展开态
+  Unit-->>View: 有 overview 的中断/失败/历史轮默认收起；requiresAttention 始终展开
+  View->>View: liveActivity 激活时展开态阶段预览让位；LiveToolSummary 不重复拼接 secondaryText
+```
+
+- **CLI 投影动作所有者（`apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection-actions.ts`）**：
+  - `latestRetryable`（`canRetry`）仅允许指向当前时间线最新非 `controlOnly` 轮次内的终态 `assistantText`，不得跨过更新的真实用户轮回溯到历史轮次。
+  - 同轮内若该 `assistantText` 之后仍存在实质执行工作行（非 `EnterPlanMode` / `browser_turn_end` / `ExitPlanMode` / `AskUserQuestion` 的 `toolCall`、`subagent`、非空 `reasoning`、`guided` `userInput` 或 `lane === "assistantWork"` 的 `timelineMarker`），视其为轮中过程旁白而非轮尾最终答复，不授予 `canRetry`。
+  - Desktop `desktop-continuous` 与手机 `web-remote-replayable` 共用同一投影逻辑与冷/热恢复等价性。
+- **UI 折叠与实时预览所有者（`packages/ui/src/v4/`）**：
+  - `conversationTurnRenderUnits.ts` 与 `conversationTurnWorkSegments.ts` 共用同一判定：凡 `assistantText` 之后仍有非收尾交互执行工作行（`toolCall` 除 `ExitPlanMode` / `AskUserQuestion` 外、`subagent`、非空 `reasoning`、`assistantWork` `timelineMarker`），不得将其提升为外置 `latestAssistantTextRow` / `visibleAssistantTextRow`，防止旧快照或异常轮把后续工具行切入折叠区外的 `assistantFollowingRows`。
+  - 抽取唯一纯函数 `resolveSegmentHistoryDefaultOpen` 统一决定 `assistantHistoryDefaultOpen`（消除 `buildConversationTurnWorkSegments` 与 `normalizeRenderUnitPosition` 的重复条件）：
+    - `overview?.requiresAttention === true`（待审批/提问）始终默认展开；
+    - 存在 `overview` 的多步或失败工作段（含用户停止、软件升级重启、压缩中断及历史失败轮次）默认折叠收口在“已中断 / 已工作 …”头部内，点击按需展开；
+    - 无 `overview` 且仅含单条过程行（如单条压缩标记或单工具）的**最新**异常终态或运行中轮次默认展开，已被后续轮次取代的历史轮次默认折叠。
+  - `resolveWorkSegmentLiveFeedback` 同时输出 `expandedLiveRow = liveActivity ? undefined : latestRow` 供 `ConversationWorkPhases` 消费，保证 `liveActivity`（如长上下文等待）激活时，展开态折叠阶段底部不再叠加已完成的 `已执行` 工具预览。
+  - `LiveToolSummary`（`ConversationLiveProcessRow.tsx`）仅在未命中 `getLatestExploreChildSummary` 时才回退 `path ?? semanticTarget` 作为 `secondaryText`，消除 `Grep` / `Glob` 检索目标重复显示。
+
+### 验收
+
+- **L07**：
+  - CLI 投影单测验证：多轮会话中较早轮有中途 `assistantText` + 后续工具、较新轮被中断且无正文时，旧轮 `assistantText` 不再获得 `canRetry`；同轮中途旁白后跟 `Edit` / `Bash` / `compact` 标记也不获得 `canRetry`；正常轮尾回复与仅带 `browser_turn_end` 截图的轮尾回复仍保留 `canRetry`，冷/热投影一致。
+  - UI 单测复现 `sess_01a23a1a` 结构（历史中断轮含中途 `assistantText` + 多条后续工具、无正文中断轮、最新轮）：断言 `assistantFollowingRows` 为空、全部工具与中途旁白均归入 `assistantHistoryRows`，且有 `overview` 的历史与最新中断/压缩中断轮次 `assistantHistoryDefaultOpen === false`；`requiresAttention` 仍为 `true`；正常轮尾回复及 `ExitPlanMode` 收尾保持原语义。
+  - UI 渲染/单测验证：`Grep` 在 `LiveToolSummary` 中仅展示一次匹配模式；`open === true` 且 `liveActivity` 激活时 `expandedLiveRow` 为 `undefined`，不与等待提示叠加。

@@ -92,3 +92,20 @@ sequenceDiagram
 1. 单测覆盖 `off` 返回 `{ strength: 0, tier: "off" }`、二档 `[disabled, enabled]` 分别映射 `off (0)` 与 `medium (0.56)`、四档 `[default, low, high, ultra]` 分别映射 `low (0.28)` / `medium (0.52)` / `high (0.76)` / `peak (1)`、五档 `[off, low, medium, high, ultra]` 覆盖全部 5 档。
 2. 性能静态回归单测验证全部新增 `@keyframes` 无 `var(--`、无重绘属性、无 `mask-composite: exclude`，且失焦/隐藏暂停规则覆盖全部装饰层。
 3. 浏览器 E2E 覆盖 `off → low → medium → high → peak` 视觉层次递进、浅色 5 主题（含落晖黄）对比度 ≥ 4.5:1、深色主题、键入 750ms 激发与复位、`prefers-reduced-motion`、`forced-colors` 及输入壳几何不变，并核查各档截图。
+
+## 2026-12-03 去除外圈旋转流光边框并温和增强内部微光与粒子
+
+### 产品规则
+
+- 按用户最新视觉反馈，**彻底移除**最高档（`peak`）围绕输入框外圈的旋转流光边框（删除 `.composer-thought-rim` / `.composer-thought-rim-rotor` / `.composer-thought-rim-mask` 及 `@keyframes composer-rim-spin`），保持主输入框外轮廓干净克制，与 `prompt-bar` 中性边框一致。
+- **温和增强内部底边微光与粒子质感**：
+  - 将内部极光层（`.composer-thought-aura`）、底光伪元素（`::before`）与粒子层（`.composer-model-sparks`）齐边贴合输入壳内侧（`inset: 0; border-radius: inherit`），消除原 1.5px 边框遮罩留下的底边缝隙。
+  - 在严格遵守既有对比度（浅色 ≥ 4.5:1）、色度上限（浅色 `chroma <= 0.135`）与底光 alpha 上限（浅色 `::before` `<= 0.12`）的前提下，适度提升：
+    - 内部底部微光（`.composer-thought-aurora` 与 `.composer-thought-sheen`）在 `high` 与 `peak` 档的层次感与柔和度（`peak` 档提供三点底部柔和极光与带静光晕的底边扫光，清晰区分于 `high` 档，同时不染脏浅色正文区）；
+    - 上升粒子（`.composer-model-spark`）的基础存在感、静光晕与星芒/菱形双色点缀（保持 24 颗固定粒子、窄屏 16 颗与各档单调递增、以及键入 750ms 加速/放大/对比激发不变）。
+- **GPU 性能红线保持不变**：仅保留 `composer-spark-rise`、`composer-aurora-breathe`、`composer-sheen-sweep` 三个静态 `transform` / `opacity` 关键帧，无 `var(--`、无逐帧重绘属性、无 `mask-composite: exclude`、空闲态无容器 `filter`；窗口失焦、隐藏与设置遮挡暂停规则同步清理已移除的 `.composer-thought-rim-rotor`。
+
+### 验收补充
+
+1. `rendererAnimationPerformance.test.ts` 验证 `.composer-thought-rim` / `composer-rim-spin` 已彻底移除，且其余三个关键帧、容器 `contain: strict`、空闲无 `filter` 及失焦暂停规则全部合规。
+2. `composer-model-emphasis.test.mjs` 验证全部档位 `hasRim === false`，`low → medium → high → peak` 仍保持 `glow` / `rate` / `scale` / 可见粒子数单调递增与 `sheen` / `aurora` / `diamond` / `star` 递进，全部 7 主题（含浅色 5 主题对比度/色度/边界约束）、1280/390/320px、键入激发与复位、`prefers-reduced-motion` 和 `forced-colors` 均通过。

@@ -113,6 +113,10 @@ export function resolveWorkSegmentLiveFeedback(options: {
       : undefined;
   return {
     latestRow,
+    // 根因：折叠工作头展开后，ConversationWorkPhases 此前直接消费 latestRow，
+    // 导致 liveActivity（如长上下文等待模型响应）激活时仍叠加一条已完成的“已执行”工具预览。
+    // 修复依据：展开态阶段预览与折叠态共用同一互斥边界，liveActivity 激活时让位。
+    expandedLiveRow: liveActivity ? undefined : latestRow,
     liveRow: liveActivity ? undefined : liveRow,
     liveActivity,
     hideHeaderToolAction:

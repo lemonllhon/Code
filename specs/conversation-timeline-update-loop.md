@@ -214,3 +214,43 @@ sequenceDiagram
 
 1. **rAF 同步分类与防误判**：单测与浏览器回归覆盖 `scrollToBottom`、顶部前插与 `restoreScrollMemory` 的合成 `scroll` 同步，确认不触发多余 `loadOlder()`、不误重置收敛状态、且真实用户同帧滚离仍优先归类为 `"user"`；确认 `ConversationTurnNavigator` 合成 `scroll` 不清空悬停态。
 2. **乐观命令与准备期终态收口**：单测覆盖（a）非 `sendText` 命令 `accepted` 后立即清零 `optimisticCommands` 并允许 `keepWarm` 头部裁剪与 `SessionDataLayer` LRU 淘汰；（b）`sendText` 在 `TurnStarted` 前收到 `TurnError` / `TurnComplete(cancelled)`（分别经在线 delta 与 replayable snapshot）时立即收口 `optimisticCommands`、不触发 2s `resyncConversationV4`，并即时落定 `send_result` telemetry。
+
+## 滚轮步进阻尼与手感优化（2026-12-03）
+
+### 根因与产品规则
+
+- **问题**：Windows 桌面 Electron / Chromium 默认鼠标滚轮每拨一格派发 `100px`–`200px`（按系统 3–6 行设置）纵向位移，在紧凑的会话时间线中单格跳幅过大，容易越过多条折叠工作段或短回复。
+- **离散滚轮步进阻尼（仅收敛离散鼠标滚轮，不破坏触控板与嵌套滚动）**：
+  - 在 `packages/ui/src/v4/timelineWheelScroll.ts` 中维护纯计算规则 `resolveDampedTimelineWheelDelta` 与局部帧平滑控制器 `TimelineWheelDampingController`（归属单个 `ConversationTimeline` 实例，零 React 状态、空闲零 rAF）：
+    - 忽略修饰键缩放/横滚（`ctrlKey` / `metaKey` / `shiftKey`）、横向主导滑动（`|deltaX| > |deltaY|`）、`backgroundScrollLocked` 以及应由嵌套滚动容器或 Portal 浮层消费的事件（复用 `isScrollIntentConsumedByNestedTarget`）。
+    - **触控板细粒度保护**：`DOM_DELTA_PIXEL` 且 `|deltaY| < 48` 保持原生 1:1 透传，不干扰精密触控板与 macOS 惯性。
+    - **超大单次跳转直通**：`DOM_DELTA_PIXEL` 且 `|deltaY| > 360`（如无级滚轮急甩或程序化大跨度滚动）直接交由浏览器原生处理，不截断快翻与既有时间线大跨度测试。
+    - **离散鼠标滚轮阻尼**：`DOM_DELTA_PIXEL` 且 `48 <= |deltaY| <= 360`，或 `DOM_DELTA_LINE`（按 `32px/line` 换算后 `<= 360px`）乘以阻尼系数 `0.55`（如 Windows 标准 `100px` 一格收敛为 `55px`）。当容器已触达目标方向边界（顶边继续上滚或底边继续下滚）时不 `preventDefault`，保持边界原生语义并继续触发 `markUserScrollIntent` 与 `loadOlder`。
+    - **流畅短尾收敛与即时打断**：默认采用约 `~100ms` 指数衰减单 rAF 平滑推进 `scrollTop`，反方向滚轮立即清空旧余量确保跟手；`prefers-reduced-motion: reduce` 直接单步写入无动画；发生 `scrollToBottom`、`restoreScrollMemory`、顶部 `prepend` 锚定、`scrollToQuery`、切换会话、锁定滚动、拖拽滚动条、触摸/键盘滚动或组件卸载时立即取消残余 rAF，绝不与贴底或锚定抢权。
+  - `ConversationTimeline` 仅通过非 passive 原生 `wheel` 监听器接入上述控制器，不改动 `ConversationProjectionStore`、虚拟列表收敛状态机、Desktop `desktop-continuous` 或手机 `web-remote-replayable` 协议语义。
+
+### 所有者与事件顺序
+
+```mermaid
+sequenceDiagram
+    participant U as 鼠标滚轮 / 触控板
+    participant T as ConversationTimeline (唯一本地滚动 owner)
+    participant W as timelineWheelScroll (纯阻尼与局部 rAF)
+    participant H as handleScroll / timelineScrollAnchor
+    U->>T: native wheel (passive: false)
+    T->>T: 校验缩放/横滚/锁滚动/嵌套滚动容器
+    T->>W: resolveDampedTimelineWheelDelta(event)
+    alt 触控板细增量 / 超大跳转 / 已触边
+        W-->>T: null → 原生滚动
+    else 离散鼠标滚轮格 (48..360px 或 LINE)
+        W-->>T: dampedDelta (×0.55)
+        T->>T: preventDefault() + markUserScrollIntent
+        T->>W: 推进短尾 rAF (或 reduced-motion 直写 scrollTop)
+        W->>H: 触发原生 scroll (归类为 user) → 更新 following / loadOlder / 滚动记忆
+    end
+```
+
+### 验收补充
+
+1. 单元测试（`packages/ui/src/v4/timelineWheelScroll.test.ts`）覆盖标准鼠标 `100px`/`120px`/`200px` 像素格与 `DOM_DELTA_LINE` 阻尼比例、`< 48px` 触控板透传、`> 360px` 大跳转透传、`ctrlKey`/`metaKey`/`shiftKey`/横滚跳过、方向反转清零与边界停止、以及显式 cancel 终止 rAF。
+2. 既有 `timelineScrollAnchor.test.ts`、`timelineScrollConvergence.test.ts` 与浏览器 E2E `conversation-timeline-depth.test.mjs` 全部通过，桌面端离散滚轮单格位移明显收窄且嵌套滚动与向上分页锚定不回归。

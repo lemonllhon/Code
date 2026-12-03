@@ -2,21 +2,21 @@
   /* 浅色中性主题（c=0）保持无蓝晕，彩色浅色主题（如落晖黄）适度保留原色相并保证 >= 4.5:1 对比度。 */
   --composer-spark-color: oklch(from var(--color-brand) clamp(0.4, l, 0.5) min(c, 0.13) h);
   --composer-peak-accent: oklch(
-    from var(--color-brand) clamp(0.44, l, 0.54) min(c, 0.15) calc(h + 26)
+    from var(--color-brand) clamp(0.46, l, 0.56) min(c, 0.15) calc(h + 24)
   );
   --composer-spark-input-brightness: -0.28;
-  --composer-spark-glow-radius: 3px;
-  --composer-spark-glow-boost: 3px;
-  --composer-spark-glow-opacity: 38%;
-  --composer-aurora-alpha: 13%;
-  --composer-aurora-accent-alpha: 9%;
-  --composer-sheen-alpha: 62%;
+  --composer-spark-glow-radius: 4.5px;
+  --composer-spark-glow-boost: 4px;
+  --composer-spark-glow-opacity: 52%;
+  --composer-aurora-alpha: 18%;
+  --composer-aurora-accent-alpha: 13%;
+  --composer-sheen-alpha: 72%;
   --composer-edge-color: color-mix(in srgb, var(--color-foreground) 7%, transparent);
   --composer-ambient-light: linear-gradient(
     to top,
-    color-mix(in srgb, var(--composer-spark-color) 8%, transparent),
-    color-mix(in srgb, var(--color-foreground) 3%, transparent) 1.5rem,
-    transparent 3rem
+    color-mix(in srgb, var(--composer-spark-color) 9%, transparent),
+    color-mix(in srgb, var(--color-foreground) 3.5%, transparent) 1.65rem,
+    transparent 3.2rem
   );
   border-color: var(--composer-edge-color);
   background: var(--color-input-focused);
@@ -27,26 +27,26 @@
   --composer-spark-color: oklch(from var(--color-brand) max(l, 0.76) max(c, 0.13) h);
   --composer-peak-accent: oklch(from var(--color-brand) max(l, 0.84) max(c, 0.16) calc(h + 32));
   --composer-spark-input-brightness: 0.9;
-  --composer-spark-glow-radius: 6px;
-  --composer-spark-glow-boost: 5px;
-  --composer-spark-glow-opacity: 78%;
-  --composer-aurora-alpha: 24%;
-  --composer-aurora-accent-alpha: 18%;
-  --composer-sheen-alpha: 78%;
+  --composer-spark-glow-radius: 8px;
+  --composer-spark-glow-boost: 6px;
+  --composer-spark-glow-opacity: 88%;
+  --composer-aurora-alpha: 30%;
+  --composer-aurora-accent-alpha: 24%;
+  --composer-sheen-alpha: 88%;
   --composer-edge-color: transparent;
   --composer-ambient-light: radial-gradient(
     140% 120% at 0% 100%,
-    color-mix(in srgb, var(--composer-spark-color) 28%, transparent),
-    transparent 62%
+    color-mix(in srgb, var(--composer-spark-color) 32%, transparent),
+    transparent 64%
   );
 }
 
 .chat-prompt-shell[data-composer-presentation="prompt-bar"]::before {
   content: "";
   position: absolute;
-  inset: 1.5px;
+  inset: 0;
   z-index: -2;
-  border-radius: calc(var(--radius-2xl) - 1.5px);
+  border-radius: inherit;
   pointer-events: none;
   opacity: 0;
   background: var(--composer-ambient-light);

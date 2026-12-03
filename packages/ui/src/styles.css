@@ -1879,7 +1879,6 @@ html[data-lcode-visibility="hidden"] *::after {
 html[data-lcode-window-focus="blurred"] .composer-model-spark,
 html[data-lcode-window-focus="blurred"] .composer-thought-aurora,
 html[data-lcode-window-focus="blurred"] .composer-thought-sheen,
-html[data-lcode-window-focus="blurred"] .composer-thought-rim-rotor,
 html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before,
 html[data-lcode-window-focus="blurred"] .wf-agent-avatar *,
 html[data-lcode-window-focus="blurred"] .thought-level-pixel-belt,

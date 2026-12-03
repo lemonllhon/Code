@@ -8279,6 +8279,9 @@ const enUS: Record<string, string> = {
     "Some resources reuse the local host environment; isolation is partial.",
   "worktree.preparation.readyDescription":
     "The execution directory is ready. Task checks and merge validation run separately.",
+  "worktree.preparation.readySummary": "Directory ready",
+  "worktree.preparation.readySummaryNoEnvironment":
+    "Directory ready; dependencies handled on demand",
   "worktree.preparation.cancelledDescription":
     "This input did not run. It is preserved for editing and sending again.",
   "worktree.preparation.noEnvironment":

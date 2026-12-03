@@ -124,3 +124,22 @@ sequenceDiagram
 - 验收：非托管准备卡显示 `workspace=done`、`checkout=done`、`environment=running`；Windows Vite ANSI 输出下三个受影响的 E2E 测试能够进入页面；托管五阶段卡、时间线深度测试与根 typecheck/lint/architecture 检查不回归。
 - 验证记录（2026-10-06，Windows、Node 24.14.1、pnpm 10.33.2、本机 Chrome，未调用真实模型）：`conversation-send` 36/36、`conversation-queue` 7/7、`session-output-speed` 1/1、`worktree-ui` 36/36、`conversation-timeline-depth` 3/3；全部在默认终端颜色下运行，不再依赖 `NO_COLOR`。根 `pnpm typecheck` 通过、`pnpm lint` 0 warnings/0 errors、`pnpm architecture:check --changed` 0 violations / 0 baseline / 0 new、本次 5 个改动文件 `oxfmt --check` 通过。
 - 修复实现：`WorktreePreparationCard` 仅在 `runtimeStage` 存在时才把通用 `environment` 映射到工具/依赖子阶段，非托管三步直接使用 `environment` 索引；`conversation-send` 改为复用既有 `startWorkflowProgressBrowser` 启动辅助（已含 ANSI 归一化与进程清理，避免重复实现并守住 400 行上限），`conversation-queue`/`session-output-speed` 各自在就绪探测前调用 `stripVTControlCharacters`。
+
+## 2026-12-03 工作树就绪横幅样式与单行紧凑排布优化
+
+### 产品规则
+
+- 遵守 `DESIGN.md` 语义 token 与字号层级：`WorktreePreparationCard` 使用柔和表面底色与轻边界（`bg-surface/55 border-border/75`），消除原先无底色框体的生硬感，并兼容深色、浅色及暖纸（`sepia-light`）主题。
+- **就绪态（`stage === "ready"`）单行紧凑展示**：
+  - 将原先位于标题下方、占用两行的冗长说明（“执行目录已就绪。任务检查与合并前验证分别进行。” + “未识别到依赖准备规则，Agent 将在任务中按需处理。”）精简为短摘要，直接紧跟在「已创建工作树」状态标题之后利用右侧富余横向空间单行呈现：
+    - `environmentSource === "none"`：中文「目录已就绪，依赖将按需处理」/ 英文「Directory ready; dependencies handled on demand」；
+    - 其余就绪场景：中文「目录已就绪」/ 英文「Directory ready」。
+  - 窄屏（390px / 320px 手机 Web）允许头部自然换行且单行省略不撑宽页面；保持「已创建工作树」/「Worktree created」独立文本节点及「更多详情」/「More details」按钮名称不变。
+  - 完整说明（`readyDescription`、`noEnvironment`、`toolSource`）与 `checkoutPath`、准备日志统一收纳入点击「更多详情」后的展开区域，信息不丢失；准备中/失败/取消态保持原有步骤与工具来源实时展示。
+  - 当底部无可见操作按钮（重试/改用源目录/取消均不展示）时，不渲染多余空白按钮栏容器，减少垂直冗余留白。
+- 所有者不变：Host `WorktreeService` 仍为绑定与日志唯一所有者，`WorktreePreparationCard` 仅拥有局部 `expanded` 展开态，桌面与手机 Web 共用实现。
+
+### 验收补充
+
+1. 单元/渲染测试验证就绪态（含 `environmentSource === "none"` 与普通就绪）将精简摘要内联紧跟「已创建工作树」、无空操作栏容器、点击展开后可见完整说明与路径日志；准备中态继续直接展示工具来源标注与五步/三步状态。
+2. 既有浏览器 E2E（`conversation-send.test.mjs`、`worktree-ui.test.mjs`）在 1280px 与 390px 及中英文下全部通过，无横向溢出。

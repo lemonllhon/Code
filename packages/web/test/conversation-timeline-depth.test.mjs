@@ -260,6 +260,20 @@ test(
         await page.setViewportSize({ width, height: 800 });
         await nextPaint(page);
 
+        // 验证离散鼠标滚轮单格（-100px）经阻尼收敛至约 55px，避免单格跳幅过大。
+        if (width === 1280) {
+          await timeline.hover();
+          const beforeDiscreteWheel = await timeline.evaluate((element) => element.scrollTop);
+          await page.mouse.wheel(0, -100);
+          await page.waitForTimeout(240);
+          const afterDiscreteWheel = await timeline.evaluate((element) => element.scrollTop);
+          const wheelDelta = beforeDiscreteWheel - afterDiscreteWheel;
+          assert.ok(
+            wheelDelta >= 40 && wheelDelta <= 70,
+            `离散滚轮 -100px 应阻尼至 ~55px，实际位移=${wheelDelta} (${beforeDiscreteWheel} -> ${afterDiscreteWheel})`,
+          );
+        }
+
         await page.evaluate(() => globalThis.__timelineDepthFixture.resetHistory());
         await page.waitForFunction(
           () => globalThis.__timelineDepthFixture.state().visibleCount === 60,

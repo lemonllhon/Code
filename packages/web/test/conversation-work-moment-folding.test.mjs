@@ -172,7 +172,10 @@ test(
           .count(),
         0,
       );
-      assert.equal(await page.getByText(/README\.md/).count(), 0);
+      const historyContent = page
+        .locator('[data-testid^="chat-assistant-history-content"]')
+        .first();
+      assert.equal(await historyContent.getByText(/README\.md/).count(), 0);
 
       // 展开首个时刻即可查看被吸收的开场旁白。
       await firstMoment.click();
@@ -184,7 +187,7 @@ test(
 
       // 展开后续动作时刻即可查看对应文件编辑明细。
       await docsMoment.click();
-      await page
+      await historyContent
         .getByText(/README\.md/)
         .first()
         .waitFor({ timeout: 5000 });

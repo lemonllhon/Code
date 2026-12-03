@@ -598,8 +598,8 @@ function ConversationWorkSegmentFlow({
   );
   let historyChunkIndex = 0;
   const open = attention || reviewing || (historyOpen ?? segment.assistantHistoryDefaultOpen);
-  const { latestRow, liveRow, liveActivity, hideHeaderToolAction } = resolveWorkSegmentLiveFeedback(
-    {
+  const { expandedLiveRow, liveRow, liveActivity, hideHeaderToolAction } =
+    resolveWorkSegmentLiveFeedback({
       rows: segment.assistantWorkRows,
       flowItems: segment.flowItems,
       context,
@@ -607,8 +607,7 @@ function ConversationWorkSegmentFlow({
       reviewing,
       showLiveProcess,
       showMaintenanceLiveProcess,
-    },
-  );
+    });
   const historyHeader = shouldShowHistoryStatus && (
     <Fragment>
       <AssistantHistoryStatus
@@ -729,9 +728,11 @@ function ConversationWorkSegmentFlow({
                     visibility={context}
                     liveTextPreview={foldedText && { row: foldedText, content: foldedTextNode }}
                     livePreview={
-                      latestRow && {
-                        row: latestRow,
-                        content: <ConversationLiveProcessRow row={latestRow} context={context} />,
+                      expandedLiveRow && {
+                        row: expandedLiveRow,
+                        content: (
+                          <ConversationLiveProcessRow row={expandedLiveRow} context={context} />
+                        ),
                       }
                     }
                   >

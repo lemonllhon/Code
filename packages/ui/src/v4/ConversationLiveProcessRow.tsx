@@ -22,6 +22,7 @@ import type { ConversationRowRenderContext } from "./conversationRowContext.js";
 import {
   extractRunningBashTailLine,
   formatToolOperationTarget,
+  resolveLiveToolSummarySecondaryText,
   resolveSemanticToolKindMessageId,
 } from "./conversationToolLiveSummary.js";
 import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
@@ -97,7 +98,7 @@ function LiveToolSummary({
       : undefined;
   const path = !office && write ? getCompactToolCallSummary(toolCall).secondaryText : undefined;
   const semanticTarget = !office ? formatToolOperationTarget(row) : undefined;
-  const secondaryText = summary?.secondaryText ?? path ?? semanticTarget;
+  const secondaryText = resolveLiveToolSummarySecondaryText(summary, path, semanticTarget);
   const bashTailLine = !office && shell ? extractRunningBashTailLine(row) : undefined;
   return (
     <div className="min-w-0">

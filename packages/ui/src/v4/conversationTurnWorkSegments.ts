@@ -1,6 +1,7 @@
 import type {
   AssistantTextRow,
   ConversationRow,
+  SessionPhase,
   TurnHeaderRow,
   UserInputRow,
 } from "@lcode/shared/lcode-protocol-v4";
@@ -82,6 +83,76 @@ function isAssistantWorkRow(row: ConversationRow): row is AssistantWorkRow {
   return row.kind !== "turnHeader" && row.kind !== "userInput";
 }
 
+function isInteractiveTailTool(row: AssistantWorkRow): boolean {
+  return (
+    row.kind === "toolCall" &&
+    (row.toolName === "ExitPlanMode" || row.toolName === "AskUserQuestion")
+  );
+}
+
+/**
+ * 判断某条 assistantText 之后是否仍有非收尾交互的实质执行工作行。
+ * 根因：手动停止、升级重启或上下文压缩中断时，旧快照可能给中途旁白挂上 canRetry/canFork；
+ * 若将其提升为外置最终正文，会把后续工具行全部切进 Collapsible 之外的 assistantFollowingRows，
+ * 造成后续内容永久无法折叠。仅允许末尾无执行工作行（或仅余 ExitPlanMode/AskUserQuestion）时外置。
+ */
+export function hasFollowingExecutionWork(
+  rows: readonly AssistantWorkRow[],
+  assistantIndex: number,
+): boolean {
+  for (let index = assistantIndex + 1; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    if (row.kind === "toolCall" && !isInteractiveTailTool(row)) return true;
+    if (row.kind === "subagent") return true;
+    if (row.kind === "reasoning" && row.text.trim().length > 0) return true;
+    if (row.kind === "timelineMarker" && row.lane === "assistantWork") return true;
+  }
+  return false;
+}
+
+function isAbnormalTurnEnd(
+  header: TurnHeaderRow | undefined,
+  sessionPhase: SessionPhase | undefined,
+): boolean {
+  if (header) {
+    return header.state === "completedInterrupted" || header.state === "failed";
+  }
+  return sessionPhase === "completedInterrupted" || sessionPhase === "error";
+}
+
+/**
+ * 视觉工作段折叠区默认展开态唯一裁决函数（供 buildConversationTurnWorkSegments 与
+ * normalizeRenderUnitPosition 共用，消除重复分支与历史中断轮误展开）。
+ *
+ * 根因：此前 shouldForceOpenAbnormalHistory 对所有 completedInterrupted/failed 轮次无条件
+ * 强制展开，既不区分是否已被后续轮次取代，也不顾及工作段已有 overview 摘要，导致手动停止、
+ * 升级重启或压缩中断后整段工作记录在每次打开会话时直接摊开。
+ */
+export function resolveSegmentHistoryDefaultOpen(options: {
+  timelineOnly: boolean;
+  isActiveTailSegment: boolean;
+  header?: TurnHeaderRow;
+  sessionPhase?: SessionPhase;
+  overview?: ReturnType<typeof conversationWorkOverview>;
+  workStatus?: ConversationTurnWorkStatus;
+  segmentCount: number;
+  hasVisibleAssistantText: boolean;
+  historyRowCount: number;
+}): boolean {
+  if (options.timelineOnly) return false;
+  if (options.overview?.requiresAttention === true) return true;
+  // 多步/失败工作段已有折叠头部摘要（“已中断 / 已工作 …”），默认收起按需展开。
+  if (options.overview) return false;
+  if (!options.isActiveTailSegment) return false;
+  if (options.workStatus?.state === "running") return true;
+  if (isAbnormalTurnEnd(options.header, options.sessionPhase) && options.historyRowCount <= 1) {
+    return true;
+  }
+  return (
+    options.segmentCount === 1 && !options.hasVisibleAssistantText && options.historyRowCount === 1
+  );
+}
+
 function splitVisualWorkSegments(rows: readonly ConversationRow[]): DraftVisualWorkSegment[] {
   const segments: DraftVisualWorkSegment[] = [];
   let current: DraftVisualWorkSegment = { orderedRows: [] };
@@ -137,13 +208,13 @@ function resolveSegmentDurationMs(options: {
 export function buildConversationTurnWorkSegments(options: {
   key: string;
   header?: TurnHeaderRow;
+  sessionPhase?: SessionPhase;
   orderedRows: readonly ConversationRow[];
   assistantTailRows: readonly AssistantWorkRow[];
   latestAssistantTextRow?: AssistantTextRow;
   isRunning: boolean;
   isLastTurn: boolean;
   isInterrupted: boolean;
-  forceOpenHistory: boolean;
   timelineOnly: boolean;
   nowMs?: number;
 }): ConversationTurnWorkSegment[] {
@@ -155,9 +226,13 @@ export function buildConversationTurnWorkSegments(options: {
     const segmentFlowRows = segmentAssistantRows.filter((row) => !tailRowIds.has(row.rowId));
     const lastSegmentFlowRow = segmentFlowRows.at(-1);
     const segmentCompleted = segmentIndex < visualDrafts.length - 1 || !options.isRunning;
-    const productLatestAssistantTextRow = options.latestAssistantTextRow
-      ? segmentFlowRows.find((row) => row.rowId === options.latestAssistantTextRow?.rowId)
-      : undefined;
+    const productLatestIndex = options.latestAssistantTextRow
+      ? segmentFlowRows.findIndex((row) => row.rowId === options.latestAssistantTextRow?.rowId)
+      : -1;
+    const productLatestAssistantTextRow =
+      productLatestIndex >= 0 && !hasFollowingExecutionWork(segmentFlowRows, productLatestIndex)
+        ? segmentFlowRows[productLatestIndex]
+        : undefined;
     const visibleAssistantTextRow =
       productLatestAssistantTextRow && isAssistantTextRow(productLatestAssistantTextRow)
         ? productLatestAssistantTextRow
@@ -218,15 +293,17 @@ export function buildConversationTurnWorkSegments(options: {
       assistantWorkRows: segmentAssistantRows,
       assistantHistoryRows: segmentHistoryRows,
       assistantFollowingRows: segmentFollowingRows,
-      assistantHistoryDefaultOpen:
-        !options.timelineOnly &&
-        (options.forceOpenHistory ||
-          overview?.requiresAttention === true ||
-          (!overview && options.isLastTurn && segmentWorkStatus?.state === "running") ||
-          (!overview &&
-            visualDrafts.length === 1 &&
-            visibleAssistantTextRow === undefined &&
-            segmentFlowRows.length > 0)),
+      assistantHistoryDefaultOpen: resolveSegmentHistoryDefaultOpen({
+        timelineOnly: options.timelineOnly,
+        isActiveTailSegment: options.isLastTurn && segmentIndex === visualDrafts.length - 1,
+        header: options.header,
+        sessionPhase: options.sessionPhase,
+        overview,
+        workStatus: segmentWorkStatus,
+        segmentCount: visualDrafts.length,
+        hasVisibleAssistantText: visibleAssistantTextRow !== undefined,
+        historyRowCount: segmentHistoryRows.length,
+      }),
       ...(segmentWorkStatus ? { workStatus: segmentWorkStatus } : {}),
     };
   });

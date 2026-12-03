@@ -30,6 +30,39 @@ type MarkStableForkAssistantHost = Pick<
   | "currentTurnId"
 >;
 
+function isBrowserTurnEndScreenshot(row: ConversationRow): boolean {
+  return (
+    row.kind === "toolCall" &&
+    row.display?.kind === "node_repl_images" &&
+    row.display.source === "browser_turn_end"
+  );
+}
+
+/**
+ * 判断同轮内位于某条 assistantText 之后的行是否代表实质执行工作仍在继续。
+ * 根因：中途旁白（如“现在把参数接入各个解析器：”）后紧跟大量工具调用并最终中断时，
+ * 若把该中途旁白标为 canRetry，既不代表轮尾可重试回复，也会把前端渲染锚点拉到中途，
+ * 导致后续工具调用溢出折叠区之外。仅忽略无实质工作的内部模式切换、收尾交互与轮尾自动截图。
+ */
+function isSubsequentExecutionWorkRow(row: ConversationRow): boolean {
+  if (row.kind === "toolCall") {
+    if (
+      row.toolName === "EnterPlanMode" ||
+      row.toolName === "ExitPlanMode" ||
+      row.toolName === "AskUserQuestion" ||
+      isBrowserTurnEndScreenshot(row)
+    ) {
+      return false;
+    }
+    return true;
+  }
+  if (row.kind === "subagent") return true;
+  if (row.kind === "reasoning") return row.text.trim().length > 0;
+  if (row.kind === "userInput") return row.guided === true;
+  if (row.kind === "timelineMarker") return row.lane === "assistantWork";
+  return false;
+}
+
 /**
  * 基于本事件归约后的 prospective rows 原子生成 edit/retry actions。
  * action=true 必须蕴含命令层同 revision 下能解析出持久 message target；最新目标
@@ -54,8 +87,17 @@ export function materializeCommandRowActions(
   const completionBlockingActive = prospective.control.activeWorks.length > 0;
   let latestEditable: ConversationRow | undefined;
   let latestAssistant: AssistantTextRow | undefined;
+  let latestAssistantIndex = -1;
+  let latestAgentTurnId: string | undefined;
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index]!;
+    if (
+      !latestAgentTurnId &&
+      ((row.kind === "turnHeader" && row.executionKind !== "controlOnly") ||
+        (row.kind === "userInput" && row.origin === "realUser"))
+    ) {
+      latestAgentTurnId = row.turnId;
+    }
     if (
       !latestEditable &&
       !compactActive &&
@@ -66,13 +108,16 @@ export function materializeCommandRowActions(
     }
     if (!latestAssistant && row.kind === "assistantText") {
       latestAssistant = row;
+      latestAssistantIndex = index;
     }
-    if (latestEditable && latestAssistant) break;
+    if (latestEditable && latestAssistant && latestAgentTurnId) break;
   }
   // 旧逻辑只按“最新完整 assistant”挑 retry，background result 的
   // synthetic turn 因此会错误获得入口；若只在 find 条件里过滤 synthetic，又会跳过
   // 最新 background assistant，让更早真实用户轮的 retry 复活。这里必须先锁定全时间线
-  // 最新 assistant，再校验同轮 realUser canonical cause，保证普通 retry 不跨轮回退。
+  // 最新 assistant，再校验：1) 属于最新非控制轮（不得跨过无正文的新轮回退到旧轮）；
+  // 2) 同轮其后没有继续产生工具/子代理等执行工作（不把轮中旁白误当终态答复）；
+  // 3) 存在同轮 realUser canonical cause。
   const latestRetryable = (() => {
     if (
       completionBlockingActive ||
@@ -81,6 +126,15 @@ export function materializeCommandRowActions(
       !host.messageIdByRowId.has(latestAssistant.rowId)
     ) {
       return undefined;
+    }
+    if (latestAgentTurnId && latestAssistant.turnId !== latestAgentTurnId) {
+      return undefined;
+    }
+    for (let index = latestAssistantIndex + 1; index < rows.length; index += 1) {
+      const candidate = rows[index]!;
+      if (candidate.turnId === latestAssistant.turnId && isSubsequentExecutionWorkRow(candidate)) {
+        return undefined;
+      }
     }
     const headerId = host.turnHeaderRowIdByTurnId.get(latestAssistant.turnId);
     const header = headerId === undefined ? undefined : rowById.get(headerId);

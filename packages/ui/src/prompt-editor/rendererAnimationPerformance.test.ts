@@ -7,12 +7,7 @@ const uiSrcDir = resolve(import.meta.dirname, "..");
 
 test("ComposerModelSparks CSS 关键帧不含自定义属性与重绘属性，确保 GPU 合成器加速且空闲态无容器滤镜", () => {
   const css = readFileSync(resolve(uiSrcDir, "prompt-editor/composerModelEmphasis.css"), "utf8");
-  for (const name of [
-    "composer-spark-rise",
-    "composer-aurora-breathe",
-    "composer-sheen-sweep",
-    "composer-rim-spin",
-  ]) {
+  for (const name of ["composer-spark-rise", "composer-aurora-breathe", "composer-sheen-sweep"]) {
     const keyframeMatch = css.match(
       new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`, "u"),
     );
@@ -29,8 +24,9 @@ test("ComposerModelSparks CSS 关键帧不含自定义属性与重绘属性，�
     );
   }
   assert.doesNotMatch(css, /mask-composite:\s*exclude/u);
+  assert.doesNotMatch(css, /\.composer-thought-rim\b/u, "外圈旋转流光边框已移除，不得重新引入");
+  assert.doesNotMatch(css, /@keyframes\s+composer-rim-spin\b/u);
   assert.match(css, /\.composer-model-sparks\s*\{[^}]*contain:\s*strict;/u);
-  assert.match(css, /\.composer-thought-rim\s*\{[^}]*contain:\s*strict;/u);
   assert.match(css, /\.composer-thought-aura\s*\{[^}]*contain:\s*strict;/u);
   assert.doesNotMatch(css, /\.composer-model-sparks\s*\{[^}]*filter:/u);
   assert.match(
@@ -152,7 +148,6 @@ test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动
     'html[data-lcode-window-focus="blurred"] .composer-model-spark',
     'html[data-lcode-window-focus="blurred"] .composer-thought-aurora',
     'html[data-lcode-window-focus="blurred"] .composer-thought-sheen',
-    'html[data-lcode-window-focus="blurred"] .composer-thought-rim-rotor',
     'html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before',
     'html[data-lcode-window-focus="blurred"] .wf-agent-avatar *',
     'html[data-lcode-window-focus="blurred"] .token-usage-wave',

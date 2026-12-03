@@ -302,3 +302,17 @@ export function isLiveProcessRowActive(
     row.status === "running" || row.status === "inputStreaming" || row.status === "pendingApproval"
   );
 }
+
+/**
+ * 计算折叠态实时工具摘要的 secondaryText。
+ * 根因：search/todo 的 ExploreChildSummary 已将目标（如 Grep pattern）放入 primaryText 并刻意留空
+ * secondaryText；若继续用 `summary?.secondaryText ?? semanticTarget` 回退，会在同一行渲染两遍 pattern。
+ * 修复依据：命中共享 summary 时严格沿用 summary.secondaryText，仅无 summary 时回退 path / semanticTarget。
+ */
+export function resolveLiveToolSummarySecondaryText<TSecondary>(
+  summary: { secondaryText?: TSecondary } | null | undefined,
+  fallbackPath: string | undefined,
+  semanticTarget: string | undefined,
+): TSecondary | string | undefined {
+  return summary ? summary.secondaryText : (fallbackPath ?? semanticTarget);
+}

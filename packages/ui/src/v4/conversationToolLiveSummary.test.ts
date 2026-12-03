@@ -14,6 +14,7 @@ import {
   formatToolOperationTarget,
   isLiveProcessRowActive,
   resolveCompactingProgress,
+  resolveLiveToolSummarySecondaryText,
   resolveSemanticToolKindMessageId,
   resolveSessionActivityDisplay,
 } from "./conversationToolLiveSummary.js";
@@ -249,6 +250,22 @@ test("L02/L05: resolveWorkSegmentLiveFeedback surfaces folded compact marker and
   assert.equal(waitingAfterTool.liveRow, undefined);
   assert.equal(waitingAfterTool.liveActivity?.phase, "waitingForModel");
 
+  // Expanded work phases: waitingForModel must also suppress stale completed expandedLiveRow preview
+  const waitingExpandedAfterTool = resolveWorkSegmentLiveFeedback({
+    rows: [doneTool],
+    flowItems: [{ kind: "assistantHistory", rows: [doneTool] }],
+    context: {
+      ...contextBase,
+      sessionActivity: { phase: "waitingForModel", startedAt: 3000, inputTokens: 132_000 },
+    },
+    open: true,
+    reviewing: false,
+    showLiveProcess: true,
+    showMaintenanceLiveProcess: true,
+  });
+  assert.equal(waitingExpandedAfterTool.expandedLiveRow, undefined);
+  assert.equal(waitingExpandedAfterTool.liveActivity?.phase, "waitingForModel");
+
   // Running tool takes precedence over any stale activity
   const runningTool = makeTool(
     3,
@@ -269,6 +286,7 @@ test("L02/L05: resolveWorkSegmentLiveFeedback surfaces folded compact marker and
     showMaintenanceLiveProcess: true,
   });
   assert.equal(activeTool.liveRow, runningTool);
+  assert.equal(activeTool.expandedLiveRow, runningTool);
   assert.equal(activeTool.liveActivity, undefined);
 });
 
@@ -318,4 +336,40 @@ test("L06: resolveCompactingProgress and resolveSessionActivityDisplay expose el
     assert.ok(conversationHistoryZhCN[key], `missing zh-CN locale key ${key}`);
     assert.ok(conversationHistoryEnUS[key], `missing en-US locale key ${key}`);
   }
+});
+
+test("L07: resolveLiveToolSummarySecondaryText prevents duplicating Grep/search pattern when ExploreChildSummary omits secondaryText", () => {
+  const grepRow = makeTool(
+    20,
+    "Grep",
+    { pattern: "^ return \\{|^ \\.\\.\\.|createNetwork\\(|createInventory\\(" },
+    { status: "success" },
+  );
+  const semanticTarget = formatToolOperationTarget(grepRow);
+  assert.ok(semanticTarget?.includes("createNetwork"));
+
+  // search 家族的 ExploreChildSummary 已把 pattern 写入 primaryText、secondaryText 为 undefined；
+  // 此时必须保持 undefined，不得回退到 semanticTarget 造成同一模式重复展示两次。
+  assert.equal(
+    resolveLiveToolSummarySecondaryText({ secondaryText: undefined }, undefined, semanticTarget),
+    undefined,
+  );
+  // 共享 summary 自带 secondaryText（如 file-read 相对路径 / shell 命令）时原样保留
+  assert.equal(
+    resolveLiveToolSummarySecondaryText(
+      { secondaryText: "packages/ui/src" },
+      undefined,
+      semanticTarget,
+    ),
+    "packages/ui/src",
+  );
+  // 未命中共享 summary 时（如 Edit/Git/WebFetch）按 path ?? semanticTarget 回退
+  assert.equal(
+    resolveLiveToolSummarySecondaryText(undefined, "src/app.ts", semanticTarget),
+    "src/app.ts",
+  );
+  assert.equal(
+    resolveLiveToolSummarySecondaryText(undefined, undefined, semanticTarget),
+    semanticTarget,
+  );
 });

@@ -7875,6 +7875,8 @@ const zhCN: Record<string, string> = {
   "worktree.preparation.toolSource.user-override": "工具版本来自用户覆盖设置。",
   "worktree.preparation.toolSource.partial-host": "部分资源沿用本机环境，未完全隔离。",
   "worktree.preparation.readyDescription": "执行目录已就绪。任务检查与合并前验证分别进行。",
+  "worktree.preparation.readySummary": "目录已就绪",
+  "worktree.preparation.readySummaryNoEnvironment": "目录已就绪，依赖将按需处理",
   "worktree.preparation.cancelledDescription": "本次输入未执行。输入已保留，可返回编辑后重新发送。",
   "worktree.preparation.noEnvironment": "未识别到依赖准备规则，Agent 将在任务中按需处理。",
   "worktree.preparation.truncated": "日志较长，仅显示最近的内容。",

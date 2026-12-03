@@ -68,8 +68,8 @@ const SPARKS = [
   const angle = Math.round(Math.atan2(drift!, 96) * (180 / Math.PI) * 10) / 10;
   return {
     left: `${x}%`,
-    width: size! * 1.25,
-    height: size! * 1.25,
+    width: size! * 1.38,
+    height: size! * 1.38,
     animationDuration: `${duration}s`,
     animationDelay: `${delay}s`,
     rotate: `${angle}deg`,
@@ -153,18 +153,12 @@ export const ComposerModelSparks = memo(function ComposerModelSparks({
     };
   }, [intensity]);
 
-  const showRim = tier === "peak";
+  // 去掉围绕输入框外圈的旋转流光边框，保留并温和增强内部极光底晕、底边扫光与星屑粒子。
   const showAurora = tier === "high" || tier === "peak";
   const showSheen = tier === "medium" || tier === "high" || tier === "peak";
 
   return (
     <>
-      {showRim ? (
-        <span className="composer-thought-rim" aria-hidden="true">
-          <span className="composer-thought-rim-rotor" />
-          <span className="composer-thought-rim-mask" />
-        </span>
-      ) : null}
       {showAurora || showSheen ? (
         <span className="composer-thought-aura" data-thought-tier={tier} aria-hidden="true">
           {showAurora ? <span className="composer-thought-aurora" /> : null}
@@ -183,7 +177,7 @@ export const ComposerModelSparks = memo(function ComposerModelSparks({
             className="composer-model-spark"
             style={style}
             data-shape={resolveSparkShape(tier, index)}
-            data-accent={tier === "peak" && index % 4 === 0 ? "true" : undefined}
+            data-accent={tier === "peak" && index % 3 === 0 ? "true" : undefined}
             data-active={index < Math.round(8 + intensity * 16)}
           />
         ))}

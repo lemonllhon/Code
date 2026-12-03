@@ -81,26 +81,61 @@ export function WorktreePreparationCard({
   const cancelling = binding?.preparation?.cancelRequested && !cancelled;
   const log = binding?.preparation?.log ?? "";
   const toolSource = binding?.preparation?.toolSource;
+  const hasNoEnvironmentNote =
+    binding?.preparation?.environmentSource === "none" && (ready || stage === "environment");
+  const statusLabel =
+    binding?.creationReceipt && !ready && !cancelled
+      ? intl.formatMessage({
+          id:
+            binding.status === "preparing"
+              ? "worktree.recovery.preparing"
+              : "worktree.recovery.createdNeedsDecision",
+        })
+      : text(cancelled ? "cancelled" : ready ? "ready" : failed ? "failed" : "title");
+  // 就绪态将两行冗长说明缩写并内联至「已创建工作树」右侧，充分利用横向空间，完整说明保留在展开详情内。
+  const readyInlineSummary = text(
+    hasNoEnvironmentNote ? "readySummaryNoEnvironment" : "readySummary",
+  );
+  const readySummaryTitle = [
+    text("readyDescription"),
+    toolSource ? text(`toolSource.${toolSource}`) : null,
+    hasNoEnvironmentNote ? text("noEnvironment") : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const showRetry = Boolean(failed && onRetry && !cancelling);
+  const showLocal = Boolean(onLocal && !ready);
+  const showCancel = Boolean(onCancel && (pending || binding?.recovery) && !ready && !cancelled);
+  const hasActions = showRetry || showLocal || showCancel;
   return (
     <section
-      className="basis-full min-w-0 w-full rounded-xl border border-border px-3 py-2 text-ui-sm"
+      className="basis-full min-w-0 w-full rounded-xl border border-border/75 bg-surface/55 px-3 py-2 text-ui-sm"
       data-testid="worktree-preparation-card"
       aria-label={text("title")}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <FolderGit2Icon className="size-4 shrink-0" />
-        <span role="status">
-          {binding?.creationReceipt && !ready && !cancelled
-            ? intl.formatMessage({
-                id:
-                  binding.status === "preparing"
-                    ? "worktree.recovery.preparing"
-                    : "worktree.recovery.createdNeedsDecision",
-              })
-            : text(cancelled ? "cancelled" : ready ? "ready" : failed ? "failed" : "title")}
-        </span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-foreground">
+            <FolderGit2Icon className="size-4 shrink-0 text-foreground-subtle" />
+            <span role="status">{statusLabel}</span>
+          </span>
+          {ready ? (
+            <>
+              <span aria-hidden="true" className="hidden text-foreground-subtlest sm:inline">
+                ·
+              </span>
+              <span
+                data-testid="worktree-preparation-ready-summary"
+                className="min-w-0 truncate text-ui-caption text-foreground-subtle"
+                title={readySummaryTitle}
+              >
+                {readyInlineSummary}
+              </span>
+            </>
+          ) : null}
+        </div>
         <Button
-          className="ml-auto h-7"
+          className="ml-auto h-7 shrink-0 px-2 text-ui-caption text-foreground-subtle hover:text-foreground"
           type="button"
           variant="ghost"
           size="sm"
@@ -108,9 +143,9 @@ export function WorktreePreparationCard({
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? (
-            <ChevronDownIcon className="size-3" />
+            <ChevronDownIcon className="size-3.5" />
           ) : (
-            <ChevronRightIcon className="size-3" />
+            <ChevronRightIcon className="size-3.5" />
           )}
           {text("details")}
         </Button>
@@ -139,21 +174,32 @@ export function WorktreePreparationCard({
             </li>
           ))}
         </ol>
-      ) : (
-        <p className="mt-1 text-foreground-subtle">
-          {text(cancelled ? "cancelledDescription" : "readyDescription")}
-        </p>
-      )}
-      {toolSource ? (
+      ) : cancelled ? (
+        <p className="mt-1.5 text-foreground-subtle">{text("cancelledDescription")}</p>
+      ) : null}
+      {!ready && toolSource ? (
         <p className="mt-1 text-foreground-subtle">{text(`toolSource.${toolSource}`)}</p>
       ) : null}
-      {binding?.preparation?.environmentSource === "none" && (ready || stage === "environment") ? (
+      {!ready && hasNoEnvironmentNote ? (
         <p className="mt-1 text-foreground-subtle">{text("noEnvironment")}</p>
       ) : null}
       {expanded ? (
-        <div className="mt-2 min-w-0 space-y-1">
-          {binding ? <p className="break-all font-mono">{binding.checkoutPath}</p> : null}
-          {binding?.preparation?.logTruncated ? <p>{text("truncated")}</p> : null}
+        <div className="mt-2 min-w-0 space-y-1.5 border-t border-border/60 pt-2">
+          {ready ? (
+            <div className="space-y-0.5 text-ui-caption text-foreground-subtle">
+              <p>{text("readyDescription")}</p>
+              {toolSource ? <p>{text(`toolSource.${toolSource}`)}</p> : null}
+              {hasNoEnvironmentNote ? <p>{text("noEnvironment")}</p> : null}
+            </div>
+          ) : null}
+          {binding ? (
+            <p className="break-all font-mono text-ui-xs text-foreground-subtle">
+              {binding.checkoutPath}
+            </p>
+          ) : null}
+          {binding?.preparation?.logTruncated ? (
+            <p className="text-ui-caption text-foreground-subtle">{text("truncated")}</p>
+          ) : null}
           <pre
             className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-background-alt p-2 font-mono text-ui-sm"
             data-testid="worktree-preparation-log"
@@ -163,50 +209,52 @@ export function WorktreePreparationCard({
         </div>
       ) : null}
       {error || binding?.error ? (
-        <p role="alert" className="mt-1 break-words text-destructive">
+        <p role="alert" className="mt-1.5 break-words text-destructive">
           {error ?? binding?.error}
         </p>
       ) : null}
       {cancelling ? (
-        <p role="status" className="mt-1">
+        <p role="status" className="mt-1.5">
           {text("cancelling")}
         </p>
       ) : null}
-      <div className="mt-1 flex flex-wrap justify-end gap-1">
-        {failed && onRetry && !cancelling ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={actionPending}
-            onClick={onRetry}
-          >
-            {text("retry")}
-          </Button>
-        ) : null}
-        {onLocal && !ready ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!binding || actionPending || Boolean(cancelling)}
-            onClick={onLocal}
-          >
-            {text("local")}
-          </Button>
-        ) : null}
-        {onCancel && (pending || binding?.recovery) && !ready && !cancelled ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!binding || actionPending || Boolean(cancelling)}
-            onClick={onCancel}
-          >
-            {text("cancel")}
-          </Button>
-        ) : null}
-      </div>
+      {hasActions ? (
+        <div className="mt-2 flex flex-wrap justify-end gap-1">
+          {showRetry ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={actionPending}
+              onClick={onRetry}
+            >
+              {text("retry")}
+            </Button>
+          ) : null}
+          {showLocal ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!binding || actionPending || Boolean(cancelling)}
+              onClick={onLocal}
+            >
+              {text("local")}
+            </Button>
+          ) : null}
+          {showCancel ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!binding || actionPending || Boolean(cancelling)}
+              onClick={onCancel}
+            >
+              {text("cancel")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

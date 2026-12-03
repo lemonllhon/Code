@@ -70,7 +70,6 @@ import {
   canReleasePendingScrollMemoryRestore,
   historyPrefetchTriggerPx,
   initialFollowing,
-  isAtBottom,
   prependScrollAdjustment,
   prependVirtualAnchorAdjustment,
   reconcileFollowingForContentAnchor,
@@ -103,6 +102,11 @@ import {
   isEditableScrollTarget,
   isScrollIntentConsumedByNestedTarget,
 } from "@/v4/timelineScrollNestedTarget.js";
+import {
+  attachTimelineWheelDamping,
+  syncTimelineMessageLayerMask,
+  TimelineWheelDampingController,
+} from "@/v4/timelineWheelScroll.js";
 import { useConversationTimelineFind } from "@/v4/useConversationTimelineFind.js";
 import { ConversationSelectionTooltip } from "@/v4/ConversationSelectionTooltip.js";
 import type { ConversationSelectionReference } from "@/lib/conversationSelectionReference.js";
@@ -113,8 +117,6 @@ const EMPTY_PENDING_GUIDES: readonly QueueItem[] = [];
 
 const ROW_OVERSCAN = 8;
 const RUNNING_WORK_DURATION_TICK_MS = 1000;
-const COMPOSER_MESSAGE_MASK_FADE_PX = 24;
-const COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX = 96;
 const USER_SCROLL_INTENT_TTL_MS = 1200;
 const LAYOUT_SCROLL_GUARD_MS = 250;
 const CONTENT_WIDTH_RESIZE_SETTLE_MS = 120;
@@ -345,6 +347,10 @@ function ConversationTimelineImpl({
   const stableContentWidthRef = useRef<number | null>(null);
   const contentWidthResizeActiveRef = useRef(false);
   const contentWidthResizeSettleTimerRef = useRef<number | null>(null);
+  const wheelDampingRef = useRef<TimelineWheelDampingController | null>(null);
+  if (wheelDampingRef.current === null) {
+    wheelDampingRef.current = new TimelineWheelDampingController();
+  }
   const isContentWidthChanging = useCallback(() => {
     const currentContentWidth = virtualHistoryRef.current?.clientWidth ?? null;
     const stableContentWidth = stableContentWidthRef.current;
@@ -587,6 +593,7 @@ function ConversationTimelineImpl({
   );
 
   const markProgrammaticScroll = useCallback(() => {
+    wheelDampingRef.current?.cancel();
     if (programmaticScrollFrameRef.current !== null) {
       window.cancelAnimationFrame(programmaticScrollFrameRef.current);
     }
@@ -605,6 +612,7 @@ function ConversationTimelineImpl({
   }, []);
 
   const clearUserScrollIntent = useCallback(() => {
+    wheelDampingRef.current?.cancel();
     userScrollIntentRef.current = { intent: "none", observedAt: 0 };
     touchClientYRef.current = null;
     scrollbarPointerIdRef.current = null;
@@ -672,6 +680,7 @@ function ConversationTimelineImpl({
   );
 
   const handleTouchStartCapture = useCallback((event: ReactTouchEvent<HTMLDivElement>) => {
+    wheelDampingRef.current?.cancel();
     touchClientYRef.current = event.touches[0]?.clientY ?? null;
   }, []);
 
@@ -692,14 +701,13 @@ function ConversationTimelineImpl({
 
   const handleKeyDownCapture = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      markUserScrollIntent(
-        timelineKeyboardScrollIntent({
-          key: event.key,
-          shiftKey: event.shiftKey,
-          editableTarget: isEditableScrollTarget(event.target),
-        }),
-        event.target,
-      );
+      const intent = timelineKeyboardScrollIntent({
+        key: event.key,
+        shiftKey: event.shiftKey,
+        editableTarget: isEditableScrollTarget(event.target),
+      });
+      if (intent !== "none") wheelDampingRef.current?.cancel();
+      markUserScrollIntent(intent, event.target);
     },
     [markUserScrollIntent],
   );
@@ -709,6 +717,7 @@ function ConversationTimelineImpl({
       // 内容区点击（尤其 composer 发送）不是滚动意图；只有 scrollbar/空白命中
       // scroll container 自身时才登记未知方向，随后由真实 scroll 落点裁决。
       if (event.target !== event.currentTarget) return;
+      wheelDampingRef.current?.cancel();
       scrollbarPointerIdRef.current = event.pointerId;
       markUserScrollIntent("unknown");
     },
@@ -722,40 +731,7 @@ function ConversationTimelineImpl({
   }, []);
 
   const syncMessageLayerMask = useCallback((element: HTMLDivElement) => {
-    const messageLayer = messageLayerRef.current;
-    if (!messageLayer) return;
-
-    if (
-      isAtBottom({
-        scrollTop: element.scrollTop,
-        viewportHeight: element.clientHeight,
-        contentHeight: element.scrollHeight,
-      })
-    ) {
-      // 贴底时消息已经位于正常文档流末尾，不会经过 sticky composer；
-      // 继续保留 mask 会无意义地淡出最后一条消息，只有离底滚动时才需要遮罩。
-      messageLayer.style.maskImage = "none";
-      messageLayer.style.webkitMaskImage = "none";
-      return;
-    }
-
-    const viewportHeight = element.clientHeight;
-    const transparentStart = Math.max(
-      0,
-      viewportHeight - COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX,
-    );
-    const opaqueEnd = Math.max(0, transparentStart - COMPOSER_MESSAGE_MASK_FADE_PX);
-    const viewportTopInLayer = Math.max(0, element.scrollTop - messageLayer.offsetTop);
-    const maskImage = `linear-gradient(to bottom, black 0, black ${opaqueEnd}px, transparent ${transparentStart}px, transparent 100%)`;
-
-    // dock 的透明 padding 能保留分屏 focus ring，但消息会从留白透出；
-    // mask 必须随 scroll viewport 对齐且只裁消息层，不能裁掉 sticky composer 与按钮。
-    messageLayer.style.maskImage = maskImage;
-    messageLayer.style.webkitMaskImage = maskImage;
-    messageLayer.style.maskPosition = `0 ${viewportTopInLayer}px`;
-    messageLayer.style.webkitMaskPosition = `0 ${viewportTopInLayer}px`;
-    messageLayer.style.maskSize = `100% ${viewportHeight}px`;
-    messageLayer.style.webkitMaskSize = `100% ${viewportHeight}px`;
+    syncTimelineMessageLayerMask(element, messageLayerRef.current);
   }, []);
 
   const syncTurnNavigatorViewport = useCallback(
@@ -1614,7 +1590,22 @@ function ConversationTimelineImpl({
   }, [rowCount, backToBottomVisible, commitFollowing, scrollMemoryKey]);
 
   useEffect(() => {
+    const element = scrollRef.current;
+    const controller = wheelDampingRef.current;
+    if (!element || !controller) return;
+    return attachTimelineWheelDamping(element, controller, {
+      isLocked: () => backgroundScrollLockedRef.current,
+      onIntent: markUserScrollIntent,
+    });
+  }, [markUserScrollIntent]);
+
+  useEffect(() => {
+    if (backgroundScrollLocked) wheelDampingRef.current?.cancel();
+  }, [backgroundScrollLocked]);
+
+  useEffect(() => {
     return () => {
+      wheelDampingRef.current?.cancel();
       if (programmaticScrollFrameRef.current !== null) {
         window.cancelAnimationFrame(programmaticScrollFrameRef.current);
         programmaticScrollFrameRef.current = null;

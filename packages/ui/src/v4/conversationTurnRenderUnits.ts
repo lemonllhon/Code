@@ -15,8 +15,10 @@ import {
 } from "@/v4/workflowLaunchTurn.js";
 import {
   buildConversationTurnWorkSegments,
+  hasFollowingExecutionWork,
   resolveConversationTurnWorkDurationMs,
   resolveConversationTurnWorkStatus,
+  resolveSegmentHistoryDefaultOpen,
 } from "@/v4/conversationTurnWorkSegments.js";
 import type {
   ConversationTurnWorkSegment,
@@ -210,16 +212,6 @@ function resolveTurnRunning(
   return draft.assistantWorkRows.some(isCompletionBlockingWorkRowRunning);
 }
 
-function shouldForceOpenAbnormalHistory(
-  header: TurnHeaderRow | undefined,
-  sessionPhase: SessionPhase | undefined,
-): boolean {
-  if (header) {
-    return header.state === "completedInterrupted" || header.state === "failed";
-  }
-  return sessionPhase === "completedInterrupted" || sessionPhase === "error";
-}
-
 function materializeDraftUnit(
   draft: DraftTurnRenderUnit,
   index: number,
@@ -272,16 +264,16 @@ function materializeDraftUnit(
   const isInterrupted = draft.header
     ? draft.header.state === "completedInterrupted"
     : options.sessionPhase === "completedInterrupted";
-  // 旧展开规则只看 running 和最终正文，异常终态一旦保留 partial assistant text
-  // 就会被当作正常完成而收起，隐藏中断/失败上下文。终态必须以 header 为权威；冷恢复
-  // 尾窗缺 header 时才回退 session phase，desktop continuous 与 mobile replayable 共用此边界。
-  const forceOpenHistory = shouldForceOpenAbnormalHistory(draft.header, options.sessionPhase);
 
   // product turn 的最终正文仍是唯一 action target；视觉工作段只改变折叠边界。
+  // 根因：旧快照或中途中断轮次可能给中途旁白挂上 canRetry/canFork；若其后仍有工具/子代理等
+  // 执行工作，不能将其视为轮尾最终正文，否则后续工具行会被切到折叠区外。
   const assistantTextRows = flowRows.filter(isAssistantTextRow);
-  const actionAssistantTextRow = assistantTextRows.find(
-    (row) => row.actions?.canFork === true || row.actions?.canRetry === true,
-  );
+  const actionAssistantTextRow = assistantTextRows.find((row) => {
+    if (row.actions?.canFork !== true && row.actions?.canRetry !== true) return false;
+    const flowIndex = flowRows.findIndex((candidate) => candidate.rowId === row.rowId);
+    return flowIndex >= 0 && !hasFollowingExecutionWork(flowRows, flowIndex);
+  });
   const lastFlowRow = flowRows.at(-1);
   const latestAssistantTextRow =
     actionAssistantTextRow ??
@@ -303,13 +295,13 @@ function materializeDraftUnit(
   const workSegments = buildConversationTurnWorkSegments({
     key: draft.key,
     header: draft.header,
+    sessionPhase: options.sessionPhase,
     orderedRows: orderedBodyRows,
     assistantTailRows,
     latestAssistantTextRow,
     isRunning,
     isLastTurn,
     isInterrupted,
-    forceOpenHistory,
     timelineOnly,
     nowMs: options.nowMs,
   });
@@ -383,17 +375,20 @@ function normalizeRenderUnitPosition(
   options: BuildConversationTurnRenderUnitsOptions,
 ): ConversationTurnRenderUnit {
   const isLastTurn = index === total - 1;
-  const forceOpenHistory = shouldForceOpenAbnormalHistory(unit.header, options.sessionPhase);
   const lastSegment = unit.workSegments?.at(-1);
-  const assistantHistoryDefaultOpen =
-    !unit.timelineOnly &&
-    (forceOpenHistory ||
-      lastSegment?.overview?.requiresAttention === true ||
-      (!lastSegment?.overview &&
-        ((isLastTurn && (lastSegment?.workStatus ?? unit.workStatus)?.state === "running") ||
-          ((unit.workSegments?.length ?? 1) === 1 &&
-            unit.latestAssistantTextRow === undefined &&
-            unit.assistantWorkRows.length > 0))));
+  const assistantHistoryDefaultOpen = resolveSegmentHistoryDefaultOpen({
+    timelineOnly: unit.timelineOnly,
+    isActiveTailSegment: isLastTurn,
+    header: unit.header,
+    sessionPhase: options.sessionPhase,
+    overview: lastSegment?.overview,
+    workStatus: lastSegment?.workStatus ?? unit.workStatus,
+    segmentCount: unit.workSegments?.length ?? 1,
+    hasVisibleAssistantText: lastSegment
+      ? lastSegment.flowItems.some((item) => item.kind === "assistantText")
+      : unit.latestAssistantTextRow !== undefined,
+    historyRowCount: lastSegment?.assistantHistoryRows.length ?? unit.assistantHistoryRows.length,
+  });
   const workSegments = unit.workSegments?.map((segment, segmentIndex, segments) =>
     segmentIndex === segments.length - 1
       ? {

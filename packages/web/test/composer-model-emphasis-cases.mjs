@@ -142,7 +142,9 @@ export async function verifyComposerLevels(page, shell, choose, artifacts, width
     assert.equal(levels[2].hasAurora, true);
     assert.equal(levels[2].hasDiamond, true);
     assert.equal(levels[2].hasRim, false);
-    assert.equal(levels[3].hasRim, true);
+    assert.equal(levels[3].hasRim, false);
+    assert.equal(levels[3].hasAurora, true);
+    assert.equal(levels[3].hasSheen, true);
     assert.equal(levels[3].hasStar, true);
     for (let index = 1; index < levels.length; index++) {
       const diagnostic = JSON.stringify({ model, levels });
