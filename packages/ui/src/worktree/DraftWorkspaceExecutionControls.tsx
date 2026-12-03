@@ -86,7 +86,6 @@ function DraftExecutionControls({
   const draftBranch = useDraftBranchLocation(
     resolution,
     workspaceIdentity?.trim() || workspacePath,
-    gitSummary?.branchName,
     reuse.selectOccupiedBranch,
   );
   const reusable = existing.bindings.filter(reuse.selectable);
@@ -308,7 +307,8 @@ function DraftExecutionControls({
             dirtyFileCount={dirtyFileCount}
             onRefreshGit={onRefreshGit}
             selectedBranchName={selection?.existingBinding ? selectedBranch : undefined}
-            draftSelection={draftBranch}
+            onSelectOccupiedBranch={draftBranch.selectOccupiedBranch}
+            onSelectCurrentBranch={draftBranch.clearExistingBinding}
             disabled={Boolean(frozen) || savingMode}
             className="min-w-14 px-0 pt-0"
             triggerClassName="min-w-0 max-w-full"

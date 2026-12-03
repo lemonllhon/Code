@@ -1,6 +1,17 @@
 import { LCODE_AGENT_PROVIDER_NOT_READY_CODE } from "@lcode/shared";
+import { LCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "@lcode/services";
 
 type RpcLogLevel = "debug" | "info" | "warn";
+
+function hasErrorCode(args: unknown[], expectedCode: string): boolean {
+  return args.some(
+    (arg) =>
+      typeof arg === "object" &&
+      arg !== null &&
+      "code" in arg &&
+      (arg as { code?: unknown }).code === expectedCode,
+  );
+}
 
 /**
  * host 之前把 RPC 日志统一走 error，主日志里看起来像所有 RPC 都失败了。
@@ -14,16 +25,29 @@ export function resolveRpcLogLevel(message: string, ...args: unknown[]): RpcLogL
   // 这个明确带错误码的失败是启动握手状态，不是服务降级，避免每个 workspace 都留下一条 warn。
   if (
     message.includes("lcode-session.getWorkspaceRuntimeIdentity FAIL") &&
-    args.some(
-      (arg) =>
-        typeof arg === "object" &&
-        arg !== null &&
-        "code" in arg &&
-        (arg as { code?: unknown }).code === LCODE_AGENT_PROVIDER_NOT_READY_CODE,
-    )
+    hasErrorCode(args, LCODE_AGENT_PROVIDER_NOT_READY_CODE)
   ) {
     return "info";
   }
 
+  // 被动 existing-only 订阅在 CLI 未启动时返回 LCODE_AGENT_RUNTIME_UNAVAILABLE 进入 dormant 属于预期控制流，
+  // 不应作为冷启动告警写入生产日志。
+  if (
+    (message.includes("lcode-agent.subscribeSessionsIndexV4 FAIL") ||
+      message.includes("lcode-agent.subscribeWorkspaceConfigV4 FAIL")) &&
+    hasErrorCode(args, LCODE_AGENT_RUNTIME_UNAVAILABLE_CODE)
+  ) {
+    return "debug";
+  }
+
   return message.includes(" FAIL ") ? "warn" : "info";
+}
+
+/** Host 关闭阶段释放服务会同步关闭 protocol client，关闭态 flow 转发命中 client disposed 属预期收口。 */
+export function shouldIgnoreClosedFlowStateError(
+  state: string,
+  hostDisposed: boolean,
+  message: string,
+): boolean {
+  return state === "closed" && (hostDisposed || message.includes("LCode Protocol client disposed"));
 }

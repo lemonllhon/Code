@@ -154,7 +154,7 @@ import {
 } from "./remotePromptAttachments.js";
 import { getRemoteProviderProvisioningExecutor } from "./remoteProviderProvisioningService.js";
 import { createRemoteWorkspaceServiceCollection } from "./remoteWorkspaceServiceCollection.js";
-import { resolveRpcLogLevel } from "./rpcLogLevel.js";
+import { resolveRpcLogLevel, shouldIgnoreClosedFlowStateError } from "./rpcLogLevel.js";
 import { createTaskRealtimeBridgeForHostInit } from "./taskRealtimeBridge.js";
 import { createWindowHostAttachmentRegistry } from "./windowHostAttachmentRegistry.js";
 import { createWindowHostControllerRuntime } from "./windowHostControllerService.js";
@@ -1918,10 +1918,9 @@ function exposeServicesOnMessagePort(
       ]).then(() => {}),
     );
     flowUpdateChain = update.catch((error) => {
-      logger.warn("failed to forward attachment connection flow state", {
-        state,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      const message = error instanceof Error ? error.message : String(error);
+      if (shouldIgnoreClosedFlowStateError(state, hasDisposedHostResources, message)) return;
+      logger.warn("failed to forward attachment connection flow state", { state, message });
     });
     return update;
   };

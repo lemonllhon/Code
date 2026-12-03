@@ -52,7 +52,8 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
   let reportedExit: ReportedExit | undefined;
   let latest: ToolCallRow | undefined;
   let active: ToolCallRow | undefined;
-  let failed: ToolCallRow | undefined;
+  let executionFailed: ToolCallRow | undefined;
+  let inputRejectedFailed: ToolCallRow | undefined;
   for (const row of rows) {
     if (row.kind !== "toolCall") continue;
     count++;
@@ -65,7 +66,11 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
     if (row.toolName === "TodoWrite" && row.status !== "pendingApproval" && row.status !== "error")
       continue;
     reportedExit = readReportedExit(row) ?? reportedExit;
-    if (toolCallPresentationStatus(row) === "error") failed = row;
+    if (toolCallPresentationStatus(row) === "error") {
+      // 真实执行失败优先级高于零副作用的参数校验拒绝，避免后者覆盖前者导致故障告警丢失。
+      if (toolInputRejected(row)) inputRejectedFailed = row;
+      else executionFailed = row;
+    }
     if (row.status === "pendingApproval") active = row;
     else if (
       !row.backgrounded &&
@@ -76,18 +81,33 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
     latest = row;
   }
   const current = active ?? latest;
+  const hasFailed = Boolean(executionFailed || inputRejectedFailed);
   // 单个待审批或待回答的步骤也要展开，时刻筛选不能遮住真实交互。
-  if (!current || (count < 2 && !failed && !reportedExit && !requiresAttention)) return undefined;
+  if (!current || (count < 2 && !hasFailed && !reportedExit && !requiresAttention))
+    return undefined;
   const status = toolCallPresentationStatus(current);
-  const earlierFailure = failed && failed !== current ? failed : undefined;
+  const earlierExecutionFailure =
+    executionFailed && executionFailed !== current ? executionFailed : undefined;
+  const earlierInputRejection =
+    inputRejectedFailed && inputRejectedFailed !== current ? inputRejectedFailed : undefined;
+  const earlierFailure = earlierExecutionFailure ?? earlierInputRejection;
   return {
     action: conversationWorkOperation(current),
     status: status === "error" && toolInputRejected(current) ? ("inputRejected" as const) : status,
     requiresAttention,
     reportedExit,
     failure: earlierFailure ? conversationWorkOperation(earlierFailure) : undefined,
-    failureInputRejected: earlierFailure ? toolInputRejected(earlierFailure) : false,
+    failureInputRejected: earlierExecutionFailure ? false : Boolean(earlierInputRejection),
   };
+}
+
+/** 折叠工作头是否应展示失败黄色叹号：仅当前/最终失败或此前发生真实执行失败时展示，已自愈的参数校验拒绝降噪不常驻叹号。 */
+export function shouldShowCollapsedWorkFailureWarning(
+  overview: ReturnType<typeof conversationWorkOverview>,
+): boolean {
+  if (!overview) return false;
+  const currentFailed = overview.status === "error" || overview.status === "inputRejected";
+  return currentFailed || Boolean(overview.failure && !overview.failureInputRejected);
 }
 
 interface WorkPhase {

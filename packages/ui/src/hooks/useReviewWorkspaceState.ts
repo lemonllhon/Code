@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useServices } from "./useServices.js";
 import { getReviewWorkspaceProjection } from "@/store/reviewWorkspaceState.js";
 import { useCallback, type SetStateAction } from "react";
@@ -15,19 +15,6 @@ export function useReviewWorkspaceState(
     [gitService, workspacePath, workspaceIdentity, scopeId],
   );
   const projection = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  useEffect(() => {
-    const refresh = () => {
-      if (!document.hidden) void store.refresh();
-    };
-    window.addEventListener("online", refresh);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.removeEventListener("online", refresh);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [store]);
   const set = useCallback(
     <K extends keyof GitReviewWorkspaceData>(
       field: K,

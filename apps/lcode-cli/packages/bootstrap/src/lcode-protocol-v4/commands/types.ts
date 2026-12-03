@@ -84,7 +84,8 @@ export interface V4SessionRecordView {
 
 export interface V4CommandCoreHost {
   readRetryDirectoryInstructions?(
-    sessionId: string, parentMessageId: string,
+    sessionId: string,
+    parentMessageId: string,
   ): Promise<import("@lcode/shared").DirectoryInstructionSnapshot[]>;
   /** 历史 child 显式文件回溯，不创建 model runtime；仍经原 inbox 与 row-target 校验。 */
   applyHistoricalFileRewind?(
@@ -126,6 +127,8 @@ export interface V4CommandCoreHost {
   ): Promise<ConversationInputIntent | null>;
   cancelInputCommand?(sessionId: string, queueItemId: string, reason: string): Promise<void>;
   discardSharedContext?(sessionId: string, contextId: string): Promise<boolean>;
+  /** 源目录切分支后显式接纳当前 HEAD，更新该会话的 source_checkout 基准。 */
+  adoptSourceCheckout?(sessionId: string): Promise<"adopted" | "not_source_checkout" | "busy">;
   /**
    * 当前输入路由模式（数据源 = v4 投影 inputRouting.mode）。
    * sendText/sendGoalCommand 的 held choice 裁决（heldQueueInputRequiresChoice）依赖它判定是否必须携带 heldQueueDisposition。

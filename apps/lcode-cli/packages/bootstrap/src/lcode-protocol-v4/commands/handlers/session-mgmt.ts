@@ -201,9 +201,40 @@ async function discardSharedContext(
   return undefined;
 }
 
+async function adoptSourceCheckoutCommand(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  const record = requireRecord(host, envelope.sessionId);
+  if (!host.adoptSourceCheckout) {
+    throw new Error("v4 adoptSourceCheckout requires a session-scoped storage capability");
+  }
+  if (record.activeAbortController) {
+    throw new V4InputAdmissionRejectedError(
+      "fault.command.sessionBusy",
+      "Cannot adopt source checkout while a turn is active",
+    );
+  }
+  const result = await host.adoptSourceCheckout(record.app.sessionId);
+  if (result === "busy") {
+    throw new V4InputAdmissionRejectedError(
+      "fault.command.sessionBusy",
+      "Cannot adopt source checkout while a turn is active",
+    );
+  }
+  if (result === "not_source_checkout") {
+    throw new V4InputAdmissionRejectedError(
+      "fault.command.inputRejected",
+      "Session uses a bound worktree checkout",
+    );
+  }
+  return undefined;
+}
+
 export const sessionMgmtHandlers = {
   createSession,
   renameSession,
   deleteSession,
   discardSharedContext,
+  adoptSourceCheckout: adoptSourceCheckoutCommand,
 };

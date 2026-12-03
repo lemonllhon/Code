@@ -8,7 +8,10 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { TID_CHAT_ASSISTANT_HISTORY_TRIGGER, testId as makeTestId } from "@lcode/shared";
 import type { ConversationTurnWorkSegment } from "./conversationTurnWorkSegments.js";
 import { formatConversationWorkDuration } from "./conversationWorkDuration.js";
-import type { conversationWorkOverview } from "./conversationWorkOverview.js";
+import {
+  shouldShowCollapsedWorkFailureWarning,
+  type conversationWorkOverview,
+} from "./conversationWorkOverview.js";
 
 export function ConversationHistoryTrigger({
   label,
@@ -44,7 +47,13 @@ export function ConversationHistoryTrigger({
     overview?.reportedExit &&
     intl.formatMessage({ id: "chat.history.reportedExit" }, overview.reportedExit);
   const currentFailed = overview?.status === "error" || overview?.status === "inputRejected";
-  const failure = currentFailed ? overview.action : overview?.failure;
+  // 此前仅发生无副作用的参数校验拒绝并已由后续调用自愈时，不在折叠工作头常驻黄色故障叹号；
+  // 真实执行失败、非零具名退出码及最终步骤参数校验失败仍保持显眼告警，展开后保留全部原始记录。
+  const failure = shouldShowCollapsedWorkFailureWarning(overview)
+    ? currentFailed
+      ? overview?.action
+      : overview?.failure
+    : undefined;
   const failureId = currentFailed
     ? overview.status === "inputRejected"
       ? "chat.history.toolInputRejected"

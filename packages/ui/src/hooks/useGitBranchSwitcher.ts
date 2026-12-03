@@ -31,7 +31,9 @@ interface UseGitBranchSwitcherOptions {
   currentBranchName: string | null;
   headRefType: GitRepositorySummary["headRefType"];
   onRefreshGit: () => void;
-  onSelectDraftBranch?: (branch: GitLocalBranch) => void | Promise<void>;
+  onSelectOccupiedBranch?: (branch: GitLocalBranch) => Promise<boolean>;
+  onSelectCurrentBranch?: () => void;
+  onBranchSwitched?: () => void | Promise<void>;
 }
 
 export function useGitBranchSwitcher({
@@ -41,7 +43,9 @@ export function useGitBranchSwitcher({
   currentBranchName,
   headRefType,
   onRefreshGit,
-  onSelectDraftBranch,
+  onSelectOccupiedBranch,
+  onSelectCurrentBranch,
+  onBranchSwitched,
 }: UseGitBranchSwitcherOptions) {
   const { gitService } = useWorkspaceServices(
     workspacePath,
@@ -127,20 +131,13 @@ export function useGitBranchSwitcher({
     // 就丢弃上一次展开下拉框时缓存的本地分支快照，让底部分支标签回落到 gitSummary.branchName。
     // 否则 branchesResult.currentBranchName 的旧值会长期遮挡真实分支名，出现“切了不变”。
     // 注意：这里只重置本地 UI state，不触发任何刷新 / RPC，避免重新引入 refresh<->watcher 自激回路。
-    if (openRef.current) {
-      // 下拉框展开时正展示实时列表，不清空以免列表闪烁；关闭后下次展开会通过 loadBranches 重新拉取。
-      return;
-    }
+    if (openRef.current) return;
     setBranchesResult(null);
   }, [currentBranchName, headRefType]);
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    // 关键业务逻辑：分支列表每次展开都重新读取一次，避免切换成功后还复用上一次打开时的旧快照。
-    void loadBranches();
+    // 分支列表每次展开都重新读取，避免切换成功后还复用旧快照。
+    if (open) void loadBranches();
   }, [loadBranches, open]);
 
   const prepareSwitchAssistState = useCallback(
@@ -153,12 +150,8 @@ export function useGitBranchSwitcher({
       });
       // 同路径换 Host 后，旧预览不能重新打开表单并交给新 Host 执行。
       if (scopeRef.current !== scope) return true;
-      if (!nextSwitchAssistState) {
-        return false;
-      }
-
-      // 关键业务逻辑：overwrite 型阻塞不再直接 toast，而是转成“失败卡片 -> 提交 -> 自动重试切换”流程。
-      // 这样用户能先看见真正受影响的文件，再决定是否提交当前更改继续。
+      if (!nextSwitchAssistState) return false;
+      // overwrite 型阻塞转成“失败卡片 -> 提交 -> 自动重试切换”，让用户先看到受影响文件。
       setOpen(false);
       setCreateDialogOpen(false);
       setCommitError(null);
@@ -217,15 +210,16 @@ export function useGitBranchSwitcher({
             }
           : current,
       );
-      // 关键业务逻辑：只有真正发生分支变更时才刷新全局 Git 状态。
-      // 切到当前分支这类 no-op 已经是成功结果，但没必要再触发一轮额外重拉。
+      // 关键业务逻辑：只有真正发生分支变更时才刷新全局 Git 状态并通知会话同步源目录基准。
       if (result.didChange || result.created) {
         onRefreshGit();
+        await onBranchSwitched?.();
       }
     },
     [
       intl,
       notifyMutationFailure,
+      onBranchSwitched,
       onRefreshGit,
       prepareSwitchAssistState,
       resetSwitchAssistState,
@@ -239,12 +233,16 @@ export function useGitBranchSwitcher({
       mutationScope.current = scope;
       setOpen(false);
       setMutationPending(true);
-
       try {
-        // 会话草稿选分支只改变执行意图，不能检出共享目录并改变其它会话的文件。
-        if (onSelectDraftBranch) {
-          const branch = branchesResult?.branches.find((value) => value.name === targetBranchName);
-          if (branch) await onSelectDraftBranch(branch);
+        const branch = branchesResult?.branches.find((value) => value.name === targetBranchName);
+        if (branch?.isCurrent && onSelectCurrentBranch) {
+          onSelectCurrentBranch();
+          return;
+        }
+        // 已被其他工作树检出的分支无法直接 git switch；草稿优先复用同项目工作树，否则明确提示占用。
+        if (branch && !branch.isCurrent && branch.checkedOutPath) {
+          if (onSelectOccupiedBranch && (await onSelectOccupiedBranch(branch))) return;
+          toast(intl.formatMessage({ id: "git.branchSwitcher.error.branchInOtherWorktree" }));
           return;
         }
         const result = await gitService.switchBranch({
@@ -267,12 +265,14 @@ export function useGitBranchSwitcher({
     [
       gitService,
       handleMutationResult,
+      intl,
       notifyRequestError,
+      onSelectCurrentBranch,
+      onSelectOccupiedBranch,
       workspacePath,
       workspaceIdentity,
       scope,
       branchesResult,
-      onSelectDraftBranch,
     ],
   );
 

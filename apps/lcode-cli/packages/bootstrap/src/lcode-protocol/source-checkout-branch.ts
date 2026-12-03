@@ -16,7 +16,7 @@ const checkoutSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-type SourceCheckout = z.infer<typeof checkoutSchema>;
+export type SourceCheckout = z.infer<typeof checkoutSchema>;
 type GitCommandError = Error & { code?: string | number; stderr?: string };
 
 async function readSourceCheckout(
@@ -63,13 +63,17 @@ function describeCheckout(checkout: SourceCheckout | null): string {
     : `detached HEAD ${checkout.value.slice(0, 12)}`;
 }
 
+function isSameCheckout(a: SourceCheckout | null, b: SourceCheckout | null): boolean {
+  return a?.kind === b?.kind && a?.value === b?.value;
+}
+
 export async function checkSourceCheckout(
   store: SessionStorePort | undefined,
   sessionID: SessionId,
   cwd: string,
   signal: AbortSignal,
-): Promise<void> {
-  if (!store?.sessionEntries || !store.saveSessionEntry) return;
+): Promise<SourceCheckout | null> {
+  if (!store?.sessionEntries || !store.saveSessionEntry) return null;
   const selection = { sessionID, type: SESSION_ENTRY_SOURCE_CHECKOUT, limit: 1 };
   let [entry] = await store.sessionEntries(selection);
   const current = await readSourceCheckout(cwd, signal);
@@ -87,11 +91,63 @@ export async function checkSourceCheckout(
     // 多连接同时执行共享许可时，读取 SQLite 保留的首条记录。
     [entry] = await store.sessionEntries(selection);
   }
-  if (!entry) return;
+  if (!entry) return current;
   const expected = checkoutSchema.parse(entry.data);
-  if (current?.kind !== expected.kind || current.value !== expected.value) {
+  if (!isSameCheckout(current, expected)) {
     throw new Error(
       `Git checkout changed from ${describeCheckout(expected)} to ${describeCheckout(current)}. This session uses ${describeCheckout(expected)}.`,
     );
   }
+  return current;
+}
+
+/**
+ * 本会话持有源目录独占 writer permit 期间若由本轮自身切换了分支（例如用户让 Agent 执行 git switch），
+ * 在释放 permit 前同步更新该会话的检出基准，避免本会话下一轮自锁；其他会话仍保留各自原基准。
+ */
+export async function syncSourceCheckoutAfterTurn(
+  store: SessionStorePort | undefined,
+  sessionID: SessionId,
+  cwd: string,
+  startedCheckout: SourceCheckout | null,
+  signal: AbortSignal,
+): Promise<void> {
+  if (!store?.saveSessionEntry) return;
+  const current = await readSourceCheckout(cwd, signal);
+  if (!current || isSameCheckout(current, startedCheckout)) return;
+  signal.throwIfAborted();
+  const now = Date.now();
+  await store.saveSessionEntry({
+    sessionID,
+    type: SESSION_ENTRY_SOURCE_CHECKOUT,
+    id: `${sessionID}:source_checkout`,
+    time: { created: now, updated: now },
+    touchSession: false,
+    overwrite: true,
+    data: current,
+  });
+}
+
+/** 用户在当前会话主动切分支或显式确认在当前分支继续时，覆写该会话的源目录检出基准。 */
+export async function adoptSourceCheckout(
+  store: SessionStorePort | undefined,
+  sessionID: SessionId,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (!store?.saveSessionEntry) return null;
+  const current = await readSourceCheckout(cwd, signal);
+  if (!current) return null;
+  signal.throwIfAborted();
+  const now = Date.now();
+  await store.saveSessionEntry({
+    sessionID,
+    type: SESSION_ENTRY_SOURCE_CHECKOUT,
+    id: `${sessionID}:source_checkout`,
+    time: { created: now, updated: now },
+    touchSession: false,
+    overwrite: true,
+    data: current,
+  });
+  return describeCheckout(current);
 }

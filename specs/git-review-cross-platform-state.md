@@ -149,3 +149,12 @@ sequenceDiagram
 - 最终 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 通过；Lint 0 警告、0 错误，架构 baseline 0、新增 0、总违规 0。`pnpm --filter @lcode/desktop build:no-runtime-assets` 通过，构建保留原有大 chunk 提示。
 - 初次浏览器运行遇到随机端口被 Chrome 禁用，并行测试/构建运行遇到导航超时和浏览器退出。远程面板测试桩起初缺少 attachment 注册，已补齐而未修改生产路由保护；单元测试需指定 UI tsconfig 解析路径别名。最终依次完整重跑通过，未增大超时或删除断言。
 - 浏览器中的模型和 Git 操作用确定性服务桩，不对用户仓库执行提交、合并或发布。桌面生产构建已生成，未覆盖已安装应用；未进行实体手机或 macOS/Linux 实机测试。
+
+## 审核工作区订阅去重与 Host 生命周期日志收敛（2026-12-03）
+
+- **单 store 刷新监听与 in-flight 去重**：`ReviewWorkspaceProjectionStore` 自身在首个订阅者接入时托管窗口 `online` / `focus` / `visibilitychange` 刷新监听，并在最后订阅者卸载时移除，避免 `useReviewWorkspaceState` 每次挂载重复绑定全局监听。`refresh()` 复用同一 `epoch` 内的在途 Promise，且跳过 `visibilitychange` 后紧随的同一次焦点重复刷新。
+- **侧栏工作树列表跨 hook 并发去重**：`useSidebarWorktrees` 对同一 `(worktreeService, workspaceKey)` 的并发 `worktree.list` 共享在途 Promise，消除启动期多处 hook 同时挂载引发的并发风暴。
+- **Host 退出与被动订阅日志分级**：
+  - `lcodeTaskIndexSyncer` 在 `disposeAll()` 后及 `LCode Protocol client disposed` 退出路径下不再将预期断开的 `unsubscribe` 失败记为 `warn` 堆栈；
+  - `lcode-host` 转发 `state="closed"` 的流控通知在 Host 退出阶段遇到 `LCode Protocol client disposed` 时降级为 `debug`；
+  - `resolveRpcLogLevel` 将被动 `existing-only` 订阅（`subscribeSessionsIndexV4` / `subscribeWorkspaceConfigV4`）返回 `LCODE_AGENT_RUNTIME_UNAVAILABLE` 降级为 `debug`，与既有 `LCODE_AGENT_PROVIDER_NOT_READY` 握手分级保持一致。

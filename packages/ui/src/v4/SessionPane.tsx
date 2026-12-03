@@ -24,6 +24,11 @@ import {
 } from "@/git-action-menu/currentSessionFileScope.js";
 import { useSessionCommitMessageFiles } from "@/hooks/useSessionCommitMessageFiles.js";
 import {
+  createSessionErrorKey,
+  toComposerUiError,
+  useSourceCheckoutRecovery,
+} from "@/v4/useSourceCheckoutRecovery.js";
+import {
   captureGitWorkingTreeSnapshot,
   changedGitPathsSinceSnapshot,
   type GitWorkingTreeSnapshot,
@@ -68,7 +73,6 @@ import type {
   CommandType,
   ConversationSnapshot,
   ConversationRowTarget,
-  SessionErrorInfo,
   SessionModelTransition,
   V4ConversationFileChangesResult,
 } from "@lcode/shared/lcode-protocol-v4";
@@ -435,19 +439,6 @@ export interface SessionPaneProps {
   searchResultHighlightRequest?: ChatSearchResultHighlightRequest | null;
   onSearchResultHighlightDone?: (requestId: number) => void;
 }
-function createSessionErrorKey(
-  sessionId: string | null | undefined,
-  error: SessionErrorInfo,
-): string {
-  return [
-    sessionId?.trim() || "draft",
-    error.code,
-    error.at,
-    error.message,
-    error.traceId ?? "",
-    error.detail ?? "",
-  ].join(":");
-}
 
 const EMPTY_SUBAGENT_PROJECTION: NonNullable<ConversationSnapshot["subagents"]> = {
   revision: 0,
@@ -457,25 +448,6 @@ const EMPTY_SUBAGENT_PROJECTION: NonNullable<ConversationSnapshot["subagents"]> 
 };
 
 const MAX_CONVERSATION_FILE_CHANGES_CACHE_ENTRIES = 20;
-
-function toComposerUiError(
-  sessionId: string | null | undefined,
-  error: SessionErrorInfo,
-): LCodeUiError {
-  return {
-    code: error.code,
-    message: error.message,
-    ...(error.traceId ? { traceId: error.traceId } : {}),
-    ...(error.detail ? { detail: error.detail } : {}),
-    ...(error.underlyingErrorMessage
-      ? { underlyingErrorMessage: error.underlyingErrorMessage }
-      : {}),
-    ...(error.underlyingErrorDetail ? { underlyingErrorDetail: error.underlyingErrorDetail } : {}),
-    // V4 snapshot 已携带安全归因；此处透传归因字段，保证错误按安全归因聚类。
-    ...(error.attribution ? { attribution: error.attribution } : {}),
-    ...(sessionId ? { taskId: sessionId } : {}),
-  };
-}
 
 function submissionConfigFromCommand(
   type: CommandType,
@@ -5222,6 +5194,18 @@ export function SessionPane({
     setPendingSettingsSectionIntent("modelProvider");
     openSettingsTab();
   }, [openSettingsTab]);
+  const sourceCheckoutRecovery = useSourceCheckoutRecovery({
+    sessionId,
+    snapshot,
+    readOnly,
+    selectionSideChat,
+    workspacePath: executionWorkspacePath,
+    workspaceIdentity: executionWorkspaceIdentity,
+    gitService,
+    dispatchCommand,
+    onRefreshGit: handleAutoRefreshGit,
+    onDismissError: handleDismissComposerError,
+  });
 
   const handleConfirmShareDisclosure = useCallback(async () => {
     if (!sessionId || !shareDraft || sharePublishing) return;
@@ -5716,6 +5700,7 @@ export function SessionPane({
       error={composerError}
       onDismissError={handleDismissComposerError}
       onOpenModelSettings={handleOpenModelSettings}
+      sourceCheckoutRecovery={sourceCheckoutRecovery.bannerRecovery}
       onOpenCodeViewer={onOpenCodeViewer}
       suppressGoalCommands={selectionSideChat}
       appSlashCommands={appSlashCommands}
@@ -6026,6 +6011,7 @@ export function SessionPane({
             workflowSectionOpen={workflowSectionOpen}
             onWorkflowSectionOpenChange={setWorkflowSectionOpen}
             onRefreshGit={handleAutoRefreshGit}
+            branchSwitch={sourceCheckoutRecovery.branchSwitch}
             onOpenGitReview={onOpenGitReview}
             onPauseGoal={
               !readOnly && !selectionSideChat && snapshot?.availability.pauseGoal.allowed

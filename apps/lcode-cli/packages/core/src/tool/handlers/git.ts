@@ -52,11 +52,12 @@ export function createGitToolEntry(
   return {
     ...bashToolEntry,
     capability:
-      "Inspect and bind remembered Git account preferences; execute one Git network operation with its actual result",
+      "Remote Git account and network tool only (inspect, bind, fetch, push, ls-remote); use Bash for local Git commands",
     metadata: {
       ...bashToolEntry.metadata,
       name: "Git",
       description: [
+        "Remote Git account and network tool ONLY (actions: inspect, bind, fetch, push, ls-remote). For ALL local Git operations (branch, switch, checkout, status, diff, log, commit, pull, merge, rebase, stash, tag, remote, etc.), use the Bash tool instead.",
         "For fetch, push and ls-remote, set remote to the configured remote name. Each call executes one argv command and preserves its full errors and exit code; never verify a failed fetch by retrying a push.",
         "inspect and bind require url: the exact remote URL, not a remote name or a repository overview. If unknown, read it with Bash git remote get-url --all <remote> (add --push for push targets); inspect each actual target URL. Never guess it. bind also requires username and the current expectedRevision from inspect.",
         "Before network operations, use inspect when current account facts are needed to compare user-approved preferences from project memory; ordinary model steps do not preload Git accounts. Inspect returns current URL candidates/revision; bind the specified username/auth with that revision when necessary. A remembered preference is intent, not credentials or write approval. Execution authenticates again. Do not guess from repository owner/author, switch helpers, or silently replace a stale account.",
@@ -66,11 +67,35 @@ export function createGitToolEntry(
     },
     inputSchema: z.toJSONSchema(gitToolInputSchema) as JsonSchema,
     runtimeInputSchema: gitToolInputSchema,
-    // 网络动作选中自己的 schema 分支后，误用 url 需要指出该填写哪个字段。
-    getInputValidationHint: (issues) =>
-      issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys.includes("url"))
-        ? "For fetch, push and ls-remote, replace `url` with `remote` set to the configured remote name."
-        : undefined,
+    // 针对未知本地动作与常见参数误用给出定向指引（不回显入参值，不改变原始校验裁决）。
+    getInputValidationHint: (issues) => {
+      const hints: string[] = [];
+      if (issues.some((issue) => issue.code === "invalid_union")) {
+        hints.push(
+          "The Git tool only supports remote account/network actions: inspect, bind, fetch, push, and ls-remote. For local Git operations (such as branch, switch, checkout, status, diff, log, commit, pull, merge, or stash), use the Bash tool instead.",
+        );
+      }
+      if (
+        issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys.includes("url"))
+      ) {
+        hints.push(
+          "For fetch, push and ls-remote, replace `url` with `remote` set to the configured remote name.",
+        );
+      }
+      if (
+        issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys.includes("branch"))
+      ) {
+        hints.push(
+          "For fetch, push and ls-remote, pass branch names or refspecs in `refs` (string array) instead of `branch`.",
+        );
+      }
+      if (issues.some((issue) => issue.path[0] === "flags")) {
+        hints.push(
+          "Allowed flags are --prune, --tags, --no-tags, --follow-tags, --set-upstream, and --dry-run (forced push is not permitted).",
+        );
+      }
+      return hints.length > 0 ? hints.join("\n") : undefined;
+    },
     formatModelContent: (output) => {
       const content = bashToolEntry.formatModelContent!(output);
       const parsed = BashOutputSchema.safeParse(output);

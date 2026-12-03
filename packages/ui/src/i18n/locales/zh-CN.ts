@@ -6709,6 +6709,12 @@ const zhCN: Record<string, string> = {
   "chat.permissionMode.switchFailed": "权限切换失败，已保留原设置，请重试。",
   "chat.error.modelSettings": "模型设置",
   "chat.error.setModels": "配置",
+  "chat.error.sourceCheckoutChanged":
+    "当前目录的 Git 分支已从「{expected}」切换为「{current}」，本会话此前在「{expected}」上执行。",
+  "chat.error.sourceCheckoutSwitchBack": "切回 {branch}",
+  "chat.error.sourceCheckoutAdoptCurrent": "在当前分支继续",
+  "chat.error.sourceCheckoutAdopted": "已将当前会话同步到最新分支，现在可以继续发送。",
+  "chat.error.sourceCheckoutAdoptFailed": "同步当前分支失败：{error}",
 
   // Start Plan 单桶额度提醒
   "chat.quota.mcp.quotaExhausted": "LCode MCP「{server}」今日额度已用完，明天自动恢复。",

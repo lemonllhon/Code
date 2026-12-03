@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GitRepositorySummary } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
-import { toast } from "@/components/ui/toast.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { cn } from "@/components/lib/utils.js";
 import { GitBranchCreateDialog } from "@/git-branch-switcher/GitBranchCreateDialog.js";
@@ -29,10 +28,9 @@ interface GitBranchSwitcherProps {
   gitSummary: GitRepositorySummary;
   dirtyFileCount: number;
   onRefreshGit: () => void;
-  draftSelection?: {
-    select(branch: GitLocalBranch): void | Promise<void>;
-    create(branchName: string): boolean;
-  };
+  onSelectOccupiedBranch?: (branch: GitLocalBranch) => Promise<boolean>;
+  onSelectCurrentBranch?: () => void;
+  onBranchSwitched?: () => void | Promise<void>;
   selectedBranchName?: string;
   disabled?: boolean;
   className?: string;
@@ -52,7 +50,9 @@ export function GitBranchSwitcher({
   gitSummary,
   dirtyFileCount,
   onRefreshGit,
-  draftSelection,
+  onSelectOccupiedBranch,
+  onSelectCurrentBranch,
+  onBranchSwitched,
   selectedBranchName,
   disabled = false,
   className,
@@ -101,7 +101,9 @@ export function GitBranchSwitcher({
     currentBranchName: gitSummary.branchName,
     headRefType: gitSummary.headRefType,
     onRefreshGit,
-    onSelectDraftBranch: draftSelection?.select,
+    onSelectOccupiedBranch,
+    onSelectCurrentBranch,
+    onBranchSwitched,
   });
 
   const isVisible = gitSummary.isGitAvailable && gitSummary.isRepository;
@@ -257,11 +259,7 @@ export function GitBranchSwitcher({
                 >
                   <PlusIcon className="size-4 text-foreground-subtle" />
                   <span className="min-w-0 flex-1 break-words">
-                    {intl.formatMessage({
-                      id: draftSelection
-                        ? "worktree.flex.draftCreateBranch"
-                        : "git.branchSwitcher.createAction",
-                    })}
+                    {intl.formatMessage({ id: "git.branchSwitcher.createAction" })}
                   </span>
                 </Button>
                 <Button
@@ -287,7 +285,6 @@ export function GitBranchSwitcher({
 
       <GitBranchCreateDialog
         open={createDialogOpen}
-        forWorktreeDraft={Boolean(draftSelection)}
         branchName={createBranchName}
         mutationPending={mutationPending}
         onOpenChange={(nextOpen) => {
@@ -302,17 +299,7 @@ export function GitBranchSwitcher({
           setCreateBranchName("");
         }}
         onSubmit={() => {
-          if (!draftSelection) {
-            void createBranchAndSwitch();
-            return;
-          }
-          const branchName = createBranchName.trim();
-          if (branchesResult?.branches.some((branch) => branch.name === branchName)) {
-            toast(intl.formatMessage({ id: "git.branchSwitcher.error.branchAlreadyExists" }));
-          } else if (draftSelection.create(branchName)) {
-            setCreateDialogOpen(false);
-            setCreateBranchName("");
-          }
+          void createBranchAndSwitch();
         }}
       />
 

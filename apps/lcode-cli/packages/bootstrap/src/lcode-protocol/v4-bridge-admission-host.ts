@@ -16,6 +16,7 @@ import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { resolveInputCommandForAdmission } from "./v4-bridge-admission-input.js";
 import { resolveAdmissionProjectContext } from "./admission-project-context.js";
 import { createSessionPromptPolicyReader } from "./workspace-prompt-policy.js";
+import { adoptSourceCheckout as persistAdoptedSourceCheckout } from "./source-checkout-branch.js";
 import { resolveSubmittedExecutionState } from "../lcode-protocol-v4/commands/handlers/session-flow.js";
 
 const PROJECT_PROMPT_SUBMISSIONS: ReadonlySet<CommandEnvelope["type"]> = new Set([
@@ -34,6 +35,7 @@ export function createV4AdmissionHost(
   | "admitInputCommand"
   | "cancelInputCommand"
   | "discardSharedContext"
+  | "adoptSourceCheckout"
   | "readRetryDirectoryInstructions"
 > {
   return {
@@ -346,6 +348,25 @@ export function createV4AdmissionHost(
         }
       }
       return updated;
+    },
+
+    adoptSourceCheckout: async (sessionId) => {
+      const record = context.sessions.get(sessionId);
+      if (!record) return "not_source_checkout";
+      if (record.activeAbortController) return "busy";
+      if (record.workspace.executionBindingId || record.workspace.executionSetRef) {
+        return "not_source_checkout";
+      }
+      // 草稿态会话尚未写入 sqlite session 表；首次发送会自动记录当前 HEAD，避免触发外键错误。
+      if (record.persistence === "immediate") {
+        await persistAdoptedSourceCheckout(
+          context.deps.sessionStore,
+          sessionId as SessionId,
+          record.workspace.workspacePath,
+          AbortSignal.timeout(3_000),
+        );
+      }
+      return "adopted";
     },
   };
 }

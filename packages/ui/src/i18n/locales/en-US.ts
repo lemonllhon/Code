@@ -7037,6 +7037,13 @@ const enUS: Record<string, string> = {
     "Permission change failed. Your previous setting was kept. Try again.",
   "chat.error.modelSettings": "Model settings",
   "chat.error.setModels": "Set",
+  "chat.error.sourceCheckoutChanged":
+    "Git checkout changed from “{expected}” to “{current}”. This session was using “{expected}”.",
+  "chat.error.sourceCheckoutSwitchBack": "Switch back to {branch}",
+  "chat.error.sourceCheckoutAdoptCurrent": "Continue on current branch",
+  "chat.error.sourceCheckoutAdopted":
+    "Updated this session to the current branch. You can continue sending messages.",
+  "chat.error.sourceCheckoutAdoptFailed": "Failed to adopt current branch: {error}",
 
   // Start Plan per-bucket quota reminders
   "chat.quota.mcp.quotaExhausted":

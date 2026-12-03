@@ -40,6 +40,29 @@ function getWorktreeServiceId(service: object | undefined): number {
   return id;
 }
 
+const inFlightWorktreeLists = new WeakMap<object, Map<string, Promise<WorktreeBinding[]>>>();
+
+// 原因：侧栏与会话配置等 hook 在启动期会同毫秒为相同工作区并发调用 worktree.list。
+// 按 (worktreeService, workspaceKey) 复用在途 Promise，不缓存陈旧结果且消除并发风暴。
+function listWorktreesDeduplicated(
+  service: NonNullable<IServiceAccessor["worktreeService"]>,
+  scope: { workspacePath: string; workspaceIdentity?: string },
+): Promise<WorktreeBinding[]> {
+  const key = scope.workspaceIdentity?.trim() || scope.workspacePath;
+  let byScope = inFlightWorktreeLists.get(service);
+  if (!byScope) {
+    byScope = new Map();
+    inFlightWorktreeLists.set(service, byScope);
+  }
+  const existing = byScope.get(key);
+  if (existing) return existing;
+  const request = service.list(scope).finally(() => {
+    if (byScope.get(key) === request) byScope.delete(key);
+  });
+  byScope.set(key, request);
+  return request;
+}
+
 /** 工作树列表只读投影；每个身份使用已有 Host attachment，断连不查询本机。 */
 export function useSidebarWorktrees(
   tabs: WorkspaceTabState[],
@@ -142,7 +165,7 @@ export function useSidebarWorktrees(
               error: undefined,
             };
           try {
-            const bindings = await service.list({
+            const bindings = await listWorktreesDeduplicated(service, {
               workspacePath: origin.workspacePath,
               workspaceIdentity: origin.workspaceIdentity,
             });

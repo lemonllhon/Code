@@ -17,6 +17,7 @@ const SELECTION_SIDE_CHAT_RESTRICTED_COMMANDS = new Set<CommandEnvelope["type"]>
   "forkAssistant",
   "forkSession",
   "discardSharedContext",
+  "adoptSourceCheckout",
   "resolveWorktreeConflicts",
 ]);
 

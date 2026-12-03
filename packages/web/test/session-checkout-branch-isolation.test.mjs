@@ -108,7 +108,7 @@ test(
 );
 
 test(
-  "choosing a different branch in a new chat prepares an isolated worktree without switching the source",
+  "source mode switches local branches directly while worktree mode stays isolated without switching the source",
   { timeout: 90000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -123,45 +123,66 @@ test(
       const mode = controls.getByTestId("draft-execution-mode");
       const sourceBranch = controls.getByTestId("git-branch-switcher-trigger");
       await sourceBranch.getByText("L-GO", { exact: true }).waitFor();
+
+      // 源目录模式下点选本地分支应直接执行 switchBranch，而不是静默改写成工作树草稿。
       await sourceBranch.click();
       await page.getByTestId("git-branch-row").filter({ hasText: "feature" }).click();
-      await controls.getByTestId("worktree-base-trigger").getByText("feature").waitFor();
-      let draft = await page.evaluate(() => globalThis.__worktreeFixture.draft());
-      assert.equal(draft.mode, "worktree");
-      assert.equal(draft.baseRef, "feature");
-      await mode.click();
-      await page
-        .getByRole("option", { name: width === 390 ? "Source folders" : "源目录", exact: true })
-        .click();
-      await sourceBranch.getByText("L-GO", { exact: true }).waitFor();
+      await sourceBranch.getByText("feature", { exact: true }).waitFor();
+      let calls = await page.evaluate(() => globalThis.__worktreeFixture.calls);
+      assert.equal(
+        calls.some(
+          ({ method, params }) =>
+            method === "switchBranch" && params.targetBranchName === "feature",
+        ),
+        true,
+      );
+
+      // 源目录模式下新建分支应直接执行 createBranchAndSwitch。
       await sourceBranch.click();
       await page
-        .getByRole("button", { name: width === 390 ? "New worktree branch…" : "新建工作树分支…" })
+        .getByRole("button", {
+          name: width === 390 ? "Create and switch to new branch..." : "创建并检出新分支...",
+        })
         .click();
-      await page.locator("#git-branch-switcher-create-input").fill("topic/session-isolated");
+      await page.locator("#git-branch-switcher-create-input").fill("topic/local-branch");
       await page
         .getByRole("dialog")
         .getByRole("button", {
-          name: width === 390 ? "Use branch name" : "使用分支名",
+          name: width === 390 ? "Create and switch" : "创建并切换",
         })
         .click();
-      await controls.getByTestId("worktree-base-trigger").waitFor();
-      draft = await page.evaluate(() => globalThis.__worktreeFixture.draft());
-      assert.equal(draft.mode, "worktree");
-      assert.equal(draft.branchName, "topic/session-isolated");
-      assert.equal(draft.baseRef, "L-GO");
-      const calls = await page.evaluate(() => globalThis.__worktreeFixture.calls);
+      await sourceBranch.getByText("topic/local-branch", { exact: true }).waitFor();
+      calls = await page.evaluate(() => globalThis.__worktreeFixture.calls);
+      const switchCallsAfterLocal = calls.filter(({ method }) =>
+        ["switchBranch", "createBranchAndSwitch"].includes(method),
+      ).length;
       assert.equal(
-        calls.some(({ method }) =>
-          [
-            "switchBranch",
-            "createBranchAndSwitch",
-            "commitAndSwitchBranch",
-            "prepare",
-            "createWorkspace",
-          ].includes(method),
+        calls.some(
+          ({ method, params }) =>
+            method === "createBranchAndSwitch" && params.branchName === "topic/local-branch",
         ),
-        false,
+        true,
+      );
+
+      // 切换到独立工作树模式后，选择基线与新工作树分支名不触发源目录切分支。
+      await mode.click();
+      await page
+        .getByRole("option", { name: width === 390 ? "Worktree" : "独立工作树", exact: true })
+        .click();
+      await controls.getByTestId("worktree-base-trigger").click();
+      await page
+        .getByTestId("worktree-base-picker")
+        .getByTestId("git-branch-row")
+        .filter({ hasText: "feature" })
+        .click();
+      const draft = await page.evaluate(() => globalThis.__worktreeFixture.draft());
+      assert.equal(draft.mode, "worktree");
+      assert.equal(draft.baseRef, "feature");
+      calls = await page.evaluate(() => globalThis.__worktreeFixture.calls);
+      assert.equal(
+        calls.filter(({ method }) => ["switchBranch", "createBranchAndSwitch"].includes(method))
+          .length,
+        switchCallsAfterLocal,
       );
       await page.close();
     }

@@ -1,4 +1,4 @@
-import { worktreeBranchNameSchema, type GitLocalBranch } from "@lcode/shared";
+import type { GitLocalBranch } from "@lcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
@@ -7,7 +7,6 @@ import type { useDraftExecutionResolution } from "./useDraftExecutionResolution.
 export function useDraftBranchLocation(
   { draftScope, capability, worktreeSupported }: ReturnType<typeof useDraftExecutionResolution>,
   workspaceKey: string,
-  sourceBranch: string | null | undefined,
   selectOccupiedBranch: (branch: GitLocalBranch) => Promise<boolean>,
 ) {
   const { intl } = useLCodeIntl();
@@ -62,24 +61,18 @@ export function useDraftBranchLocation(
     });
     return true;
   };
-  const select = async (branch: GitLocalBranch) => {
+  const clearExistingBinding = () => {
     if (isFrozen()) return;
-    if (branch.isCurrent) {
-      if (currentDraft()?.existingBinding) applyChoice("local");
-    } else if (branch.checkedOutPath) {
-      if (!(await selectOccupiedBranch(branch))) {
-        toast(intl.formatMessage({ id: "git.branchSwitcher.error.branchInOtherWorktree" }));
-      }
-    } else {
-      chooseIsolatedBranch(branch.name);
-    }
+    if (currentDraft()?.existingBinding) applyChoice("local");
   };
-  const create = (branchName: string) => {
-    if (!worktreeBranchNameSchema.safeParse(branchName).success) {
-      toast(intl.formatMessage({ id: "worktree.flex.branchInvalid" }));
-      return false;
-    }
-    return chooseIsolatedBranch(sourceBranch ?? undefined, branchName);
+  const trySelectOccupiedBranch = async (branch: GitLocalBranch) => {
+    if (isFrozen()) return true;
+    return selectOccupiedBranch(branch);
   };
-  return { applyChoice, chooseIsolatedBranch, select, create };
+  return {
+    applyChoice,
+    chooseIsolatedBranch,
+    clearExistingBinding,
+    selectOccupiedBranch: trySelectOccupiedBranch,
+  };
 }

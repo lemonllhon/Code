@@ -30,8 +30,13 @@ import {
   getProviderBusinessErrorMessageId,
   resolveProviderBusinessErrorCode,
 } from "@/lib/providerBusinessError.js";
-import { buildErrorFeedbackDescription } from "@/lib/errorFeedbackDraft.js";
+import { buildErrorCopyText, buildErrorFeedbackDescription } from "@/lib/errorFeedbackDraft.js";
 import { isSuspiciousEmptyModelResultMessage } from "@/lib/providerBusinessError.js";
+import { parseSourceCheckoutChangedError } from "@/git-branch-switcher/sourceCheckoutError.js";
+import {
+  SourceCheckoutRecoveryActions,
+  type SourceCheckoutRecoveryHandlers,
+} from "@/git-branch-switcher/SourceCheckoutRecoveryActions.js";
 import type { LCodeUiError } from "@/lib/lcodeUiError.js";
 import { formatRoutingErrorMessage, routingErrorDetail } from "@/lib/chatRoutingError.js";
 
@@ -105,6 +110,16 @@ export function resolveChatErrorBannerDisplayMessage(
     return intl.formatMessage({ id: "lcode.error.modelSuspiciousEmpty" });
   }
 
+  const checkoutMismatch =
+    parseSourceCheckoutChangedError(error.message) ??
+    parseSourceCheckoutChangedError(error.underlyingErrorMessage);
+  if (checkoutMismatch) {
+    return intl.formatMessage(
+      { id: "chat.error.sourceCheckoutChanged" },
+      { expected: checkoutMismatch.expected, current: checkoutMismatch.current },
+    );
+  }
+
   return error.code && LOCALIZED_ERROR_CODES.has(error.code)
     ? intl.formatMessage({ id: `lcode.error.${error.code}` })
     : error.message;
@@ -128,6 +143,7 @@ export function ChatErrorBanner({
   retryDisabled,
   onDismiss,
   onOpenModelSettings,
+  sourceCheckoutRecovery,
 }: {
   error: LCodeUiError;
   onRetry?: () => void;
@@ -135,6 +151,7 @@ export function ChatErrorBanner({
   retryDisabled?: boolean;
   onDismiss?: () => void;
   onOpenModelSettings?: () => void;
+  sourceCheckoutRecovery?: SourceCheckoutRecoveryHandlers;
 }) {
   const { intl } = useLCodeIntl();
   const openFeedbackSubmit = useFeedbackStore((state) => state.openSubmit);
@@ -144,9 +161,14 @@ export function ChatErrorBanner({
   const modelConfigMissing = isModelConfigMissingError(error);
   const booleanThinkingRejected = isBooleanThinkingRequestError(error);
   const walletRejected = resolveProviderBusinessErrorCode(error) === "wallet_request_not_supported";
+  const checkoutMismatch =
+    parseSourceCheckoutChangedError(error.message) ??
+    parseSourceCheckoutChangedError(error.underlyingErrorMessage);
   // 路由归因只是补充事实；不能覆盖明确的配置缺失错误，须与显示消息解析入口保持同一优先级。
   const routingMessage = modelConfigMissing ? undefined : formatRoutingErrorMessage(error, intl);
-  const wrapMessage = routingMessage || walletRejected || booleanThinkingRejected;
+  const wrapMessage = Boolean(
+    routingMessage || walletRejected || booleanThinkingRejected || checkoutMismatch,
+  );
   const localizedErrorMessage = routingMessage ?? resolveChatErrorBannerDisplayMessage(error, intl);
   const originalDetail = routingErrorDetail(error);
   // 本地化后仍需保留现场固定标识和原响应，否则复制提示无法继续关联供应商诊断。
@@ -158,7 +180,9 @@ export function ChatErrorBanner({
       ? [...new Set([error.message, error.underlyingErrorMessage, originalDetail])]
           .filter(Boolean)
           .join("\n\n")
-      : originalDetail;
+      : checkoutMismatch
+        ? [...new Set([error.message, originalDetail])].filter(Boolean).join("\n\n")
+        : originalDetail;
   const hookBlocked = error.code === "fault.runtime.hookBlocked";
   if (shouldSuppressChatErrorBanner(error)) {
     return null;
@@ -251,6 +275,14 @@ export function ChatErrorBanner({
             {localizedErrorMessage}
           </div>
         </div>
+
+        {checkoutMismatch ? (
+          <SourceCheckoutRecoveryActions
+            mismatch={checkoutMismatch}
+            recovery={sourceCheckoutRecovery}
+            buttonClassName={actionButtonClassName}
+          />
+        ) : null}
 
         {modelConfigMissing ||
         ((walletRejected || booleanThinkingRejected) && onOpenModelSettings) ? (
@@ -358,30 +390,4 @@ export function ChatErrorBanner({
       </div>
     </div>
   );
-}
-
-function buildErrorCopyText({
-  message,
-  detail,
-  traceId,
-  formatMessage,
-}: {
-  message: string;
-  detail?: string;
-  traceId?: string;
-  formatMessage: (id: string, values?: Record<string, string>) => string;
-}) {
-  return [
-    formatMessage("feedback.submit.template.section.copyErrorHeading"),
-    "",
-    formatMessage("feedback.submit.template.section.errorSummary"),
-    message,
-    "",
-    traceId ? formatMessage("feedback.submit.template.section.errorTraceId", { traceId }) : null,
-    detail
-      ? ["", formatMessage("feedback.submit.template.section.errorDetail"), detail].join("\n")
-      : null,
-  ]
-    .filter((line): line is string => line != null)
-    .join("\n");
 }

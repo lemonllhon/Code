@@ -37,7 +37,7 @@ export function saveSessionEntry(db: DatabaseSync, input: SessionEntryInfo): voi
           then json_set(session_entry.data, '$.modelSelection', json_extract(excluded.data, '$.modelSelection'))
           else excluded.data
         end
-      where excluded.type <> ?
+      where excluded.type <> ? or ? = 1
       `,
   ).run(
     input.id,
@@ -48,6 +48,7 @@ export function saveSessionEntry(db: DatabaseSync, input: SessionEntryInfo): voi
     encoded,
     Number(isModelSelection),
     SESSION_ENTRY_SOURCE_CHECKOUT,
+    Number(input.overwrite === true),
   );
   if (input.touchSession !== false) {
     touchSession(db, input.sessionID, input.time.updated);

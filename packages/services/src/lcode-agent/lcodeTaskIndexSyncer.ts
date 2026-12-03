@@ -418,42 +418,40 @@ export function createLCodeTaskIndexSyncer(
     if (state.assemblyTimer) clearTimeout(state.assemblyTimer);
     state.assemblyTimer = null;
   };
-  const unsubscribeIndex = async (
+  const isExpectedUnsubscribeDisposeError = (error: unknown): boolean =>
+    disposed ||
+    isRuntimeUnavailableError(error) ||
+    (error instanceof Error && error.message.includes("LCode Protocol client disposed"));
+  const unsubscribeTopic = async (
     state: WorkspaceIngestState,
+    kind: TaskIndexTopicKind,
     subscriptionId: string,
   ): Promise<void> => {
     try {
-      await agentService.unsubscribeSessionsIndexV4({
-        ...state.target,
-        subscriptionId,
-        runtimePolicy: "existing-only",
-      });
+      const params = { ...state.target, subscriptionId, runtimePolicy: "existing-only" as const };
+      if (kind === "sessions-index") await agentService.unsubscribeSessionsIndexV4(params);
+      else await agentService.unsubscribeWorkspaceConfigV4(params);
     } catch (error) {
+      // 退出期间 agentService 会紧接着销毁 protocol client，在途退订被 client disposed 打断属预期收口。
+      if (isExpectedUnsubscribeDisposeError(error)) {
+        logger.debug(
+          undefined,
+          `退出阶段跳过 task index ${kind} 退订 workspace=${state.target.workspacePath}`,
+          error,
+        );
+        return;
+      }
       logger.warn(
         undefined,
-        `清理 task index sessions-index 订阅失败 workspace=${state.target.workspacePath}`,
+        `清理 task index ${kind} 订阅失败 workspace=${state.target.workspacePath}`,
         error,
       );
     }
   };
-  const unsubscribeConfig = async (
-    state: WorkspaceIngestState,
-    subscriptionId: string,
-  ): Promise<void> => {
-    try {
-      await agentService.unsubscribeWorkspaceConfigV4({
-        ...state.target,
-        subscriptionId,
-        runtimePolicy: "existing-only",
-      });
-    } catch (error) {
-      logger.warn(
-        undefined,
-        `清理 task index workspace-config 订阅失败 workspace=${state.target.workspacePath}`,
-        error,
-      );
-    }
-  };
+  const unsubscribeIndex = (state: WorkspaceIngestState, subscriptionId: string) =>
+    unsubscribeTopic(state, "sessions-index", subscriptionId);
+  const unsubscribeConfig = (state: WorkspaceIngestState, subscriptionId: string) =>
+    unsubscribeTopic(state, "workspace-config", subscriptionId);
   const clearActiveSubscriptions = (state: WorkspaceIngestState): void => {
     const indexSubscriptionId = state.indexSubscriptionId;
     const configSubscriptionId = state.configSubscriptionId;

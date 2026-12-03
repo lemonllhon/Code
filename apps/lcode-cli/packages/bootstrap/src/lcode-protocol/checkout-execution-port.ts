@@ -9,7 +9,11 @@ import {
   type WorktreePreparationRepairScope,
 } from "@lcode/shared";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
-import { checkSourceCheckout } from "./source-checkout-branch.js";
+import {
+  checkSourceCheckout,
+  syncSourceCheckoutAfterTurn,
+  type SourceCheckout,
+} from "./source-checkout-branch.js";
 import { setTimeout as delay } from "node:timers/promises";
 
 export function createProtocolCheckoutExecutionPort(
@@ -78,7 +82,7 @@ export function createProtocolCheckoutExecutionPort(
         throw error;
       }
       let released = false;
-      const release = async () => {
+      const releasePermit = async () => {
         if (released) return;
         const result = await context.requestClient(
           lcodeProtocolMethods.checkoutReleaseWriter,
@@ -90,10 +94,13 @@ export function createProtocolCheckoutExecutionPort(
           throw new Error("Checkout owner did not release the execution permit");
         released = true;
       };
+      const trackSourceCheckout =
+        !workspace.executionBindingId && !workspace.executionSetRef && !repair;
+      let startedCheckout: SourceCheckout | null = null;
       try {
         signal.throwIfAborted();
-        if (!workspace.executionBindingId && !workspace.executionSetRef && !repair) {
-          await checkSourceCheckout(
+        if (trackSourceCheckout) {
+          startedCheckout = await checkSourceCheckout(
             context.deps?.sessionStore,
             sessionId as SessionId,
             workspace.workspacePath,
@@ -102,9 +109,28 @@ export function createProtocolCheckoutExecutionPort(
         }
         signal.throwIfAborted();
       } catch (error) {
-        await release();
+        await releasePermit();
         throw error;
       }
+      const release = async () => {
+        if (released) return;
+        if (trackSourceCheckout) {
+          try {
+            // 中文依据：本轮持有独占写许可期间若 Agent 主动切换了源目录分支，在释放许可前同步会话检出基准，
+            // 避免本会话下一轮自锁；同步异常不能阻断 writer permit 释放。
+            await syncSourceCheckoutAfterTurn(
+              context.deps?.sessionStore,
+              sessionId as SessionId,
+              workspace.workspacePath,
+              startedCheckout,
+              AbortSignal.timeout(3_000),
+            );
+          } catch {
+            // 同步失败只保留旧基准，绝不泄漏 checkout writer permit。
+          }
+        }
+        await releasePermit();
+      };
       return { release };
     },
   };

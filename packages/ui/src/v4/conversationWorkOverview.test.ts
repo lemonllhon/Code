@@ -4,7 +4,11 @@ import type { ReasoningRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4"
 import { latestFoldedConversationProcessRow } from "./conversationLiveProcess.js";
 import { prepareCuaGroupFlowItems } from "./conversationCuaGroups.js";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
-import { conversationWorkOverview, conversationWorkPhases } from "./conversationWorkOverview.js";
+import {
+  conversationWorkOverview,
+  conversationWorkPhases,
+  shouldShowCollapsedWorkFailureWarning,
+} from "./conversationWorkOverview.js";
 
 const tool = (rowId: number, status: ToolCallRow["status"], description: string): ToolCallRow => ({
   kind: "toolCall",
@@ -161,6 +165,26 @@ test("tool input validation distinguishes rejected arguments from execution fail
       true,
     );
   }
+  // 真实执行失败后紧跟无副作用的参数校验拒绝时，不能让后者覆盖真实执行失败。
+  const realError = tool(1, "error", "Release checks");
+  const laterRejected = { ...rejected, rowId: 2 };
+  const recovered = tool(3, "success", "Verify tag");
+  const overview = conversationWorkOverview([realError, laterRejected, recovered]);
+  assert.equal(overview?.failure, "Release checks");
+  assert.equal(overview?.failureInputRejected, false);
+
+  // 折叠工作头告警降噪：仅先前参数校验被拒且已由后续成功调用自愈时不展示黄色叹号；
+  // 当前最终步骤参数校验失败、或存在真实执行失败时仍展示告警。
+  assert.equal(
+    shouldShowCollapsedWorkFailureWarning(conversationWorkOverview([rejected, next])),
+    false,
+  );
+  assert.equal(shouldShowCollapsedWorkFailureWarning(conversationWorkOverview([rejected])), true);
+  assert.equal(
+    shouldShowCollapsedWorkFailureWarning(conversationWorkOverview([failed, next])),
+    true,
+  );
+  assert.equal(shouldShowCollapsedWorkFailureWarning(overview), true);
 });
 
 test("directory rule deferral keeps the retry separate from genuine failures", () => {

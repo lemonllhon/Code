@@ -53,9 +53,13 @@ test("selected branch preserves type and extra-key errors without echoing values
   assert.doesNotMatch(message, /invalid_union|do-not-echo-this-value|expectedRevision/);
 });
 
-test("missing and unknown discriminators keep the original complete union rejection", () => {
-  for (const input of [{}, { action: "status" }, { action: 42 }])
-    assert.match(feedback(input), /invalid_union/);
+test("missing and unknown discriminators keep the original complete union rejection and direct local Git actions to Bash", () => {
+  for (const input of [{}, { action: "status" }, { action: "checkout" }, { action: 42 }]) {
+    const message = feedback(input);
+    assert.match(message, /invalid_union/);
+    assert.match(message, /use the Bash tool instead/i);
+    assert.doesNotMatch(message, /"checkout"|"status"/);
+  }
 });
 
 test("overlapping tags and non-discriminated unions never select a convenient branch", () => {
@@ -86,8 +90,9 @@ test("overlapping tags and non-discriminated unions never select a convenient br
   }
 });
 
-test("Git discovery instructions make URL and push-target requirements explicit", () => {
+test("Git discovery instructions make local-vs-remote boundary and URL requirements explicit", () => {
   const description = createGitToolEntry().metadata.description;
+  assert.match(description, /use the Bash tool instead/i);
   assert.match(description, /inspect.*bind.*require.*url/i);
   assert.match(description, /git remote get-url/);
   assert.match(description, /--push/);
@@ -119,4 +124,14 @@ test("network actions point a misplaced URL field to the configured remote name"
     assert.match(message, /refs\[0\]/);
     assert.doesNotMatch(message, /example\.invalid/);
   }
+});
+
+test("network actions guide misplaced branch and disallowed flags without echoing values", () => {
+  const branchMessage = feedback({ action: "push", branch: "secret-branch-name" });
+  assert.match(branchMessage, /`refs`/);
+  assert.doesNotMatch(branchMessage, /secret-branch-name/);
+
+  const flagMessage = feedback({ action: "push", flags: ["-u"] });
+  assert.match(flagMessage, /--set-upstream/);
+  assert.match(flagMessage, /forced push is not permitted/i);
 });

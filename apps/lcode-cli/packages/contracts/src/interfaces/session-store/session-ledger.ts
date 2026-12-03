@@ -37,6 +37,8 @@ export interface SessionEntryInfo {
   // session entry 既承载用户/工具活动，也承载 session-local 配置快照。
   // 配置恢复或切换只应更新 entry 自己的版本，不能把任务活动时间伪装成“刚刚”。
   touchSession?: boolean;
+  /** 仅在明确授权的检出接纳或本会话自切分支同步时为 true，允许覆写 runtime/source_checkout；默认保留首次写入优先保护。 */
+  overwrite?: boolean;
   time: {
     created: number;
     updated: number;

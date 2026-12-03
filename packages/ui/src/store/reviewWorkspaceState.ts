@@ -31,6 +31,9 @@ export class ReviewWorkspaceProjectionStore {
   private ownCommands = new Map<string, Set<keyof GitReviewWorkspaceData>>();
   private remoteFields: GitReviewWorkspaceSnapshot["fieldRevisions"];
   private epoch = 0;
+  private inFlightRefresh: { epoch: number; promise: Promise<void> } | null = null;
+  private disposeWindowListeners: (() => void) | undefined;
+  private lastVisibilityRefreshAt = 0;
   private projection: ReviewWorkspaceProjection;
   constructor(
     private service: IGitService,
@@ -57,14 +60,42 @@ export class ReviewWorkspaceProjectionStore {
       } catch {
         this.emit("error");
       }
+      // 窗口/可见性刷新监听由 store 单点持有，避免多个 useReviewWorkspaceState 挂载叠加触发重复 RPC。
+      if (typeof window !== "undefined" && typeof document !== "undefined") {
+        const refreshOnOnline = () => {
+          if (!document.hidden) void this.refresh();
+        };
+        const refreshOnVisibility = () => {
+          if (document.hidden) return;
+          this.lastVisibilityRefreshAt = Date.now();
+          void this.refresh();
+        };
+        const refreshOnFocus = () => {
+          if (document.hidden) return;
+          // 切回窗口时浏览器常连续派发 visibilitychange 与 focus；跳过紧随其后的同一次重复刷新。
+          if (Date.now() - this.lastVisibilityRefreshAt < 100) return;
+          void this.refresh();
+        };
+        window.addEventListener("online", refreshOnOnline);
+        window.addEventListener("focus", refreshOnFocus);
+        document.addEventListener("visibilitychange", refreshOnVisibility);
+        this.disposeWindowListeners = () => {
+          window.removeEventListener("online", refreshOnOnline);
+          window.removeEventListener("focus", refreshOnFocus);
+          document.removeEventListener("visibilitychange", refreshOnVisibility);
+        };
+      }
       void this.refresh();
     }
     return () => {
       this.listeners.delete(listener);
       if (!this.listeners.size) {
         this.epoch++;
+        this.inFlightRefresh = null;
         this.event?.dispose();
         this.event = undefined;
+        this.disposeWindowListeners?.();
+        this.disposeWindowListeners = undefined;
       }
     };
   };
@@ -112,20 +143,39 @@ export class ReviewWorkspaceProjectionStore {
   }
   refresh = async () => {
     const epoch = this.epoch;
-    try {
-      const snapshot = await this.service.getReviewWorkspace(this.scope);
-      if (epoch !== this.epoch) return;
-      this.adopt(snapshot);
-      if (this.projection.status === "loading" && !this.flight) {
-        this.emit("ready");
-        if (Object.keys(this.queued).length) {
-          this.emit("saving");
-          void this.drain();
+    // 同一 epoch 内复用在途刷新，防止初始订阅与窗口聚焦事件并发重复调用 getReviewWorkspace。
+    if (this.inFlightRefresh && this.inFlightRefresh.epoch === epoch) {
+      return this.inFlightRefresh.promise;
+    }
+    let settled = false;
+    const entry: { epoch: number; promise: Promise<void> } = {
+      epoch,
+      promise: Promise.resolve(),
+    };
+    const promise = (async () => {
+      try {
+        const snapshot = await this.service.getReviewWorkspace(this.scope);
+        if (epoch !== this.epoch) return;
+        this.adopt(snapshot);
+        if (this.projection.status === "loading" && !this.flight) {
+          this.emit("ready");
+          if (Object.keys(this.queued).length) {
+            this.emit("saving");
+            void this.drain();
+          }
+        }
+      } catch {
+        if (epoch === this.epoch) this.emit("error");
+      } finally {
+        settled = true;
+        if (this.inFlightRefresh === entry) {
+          this.inFlightRefresh = null;
         }
       }
-    } catch {
-      if (epoch === this.epoch) this.emit("error");
-    }
+    })();
+    entry.promise = promise;
+    if (!settled) this.inFlightRefresh = entry;
+    return promise;
   };
   patch = (patch: Patch) => {
     for (const field of Object.keys(patch) as (keyof Patch)[]) {

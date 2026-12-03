@@ -83,3 +83,66 @@ sequenceDiagram
 - 持久化命令账本单测覆盖：`startPromptTurn` 在 `admission.completion` 拒绝后调用 `cancelInputCommand` 以 `fault.command.turnFailedBeforeStart` / `fault.command.turnCancelledBeforeStart` 收口未推广输入；`loadPersistentCommandFacts` 消费 `status = "cancelled" | "failed" | "discarded"` 时不为准备期失败/取消生成 `fault.command.inputDiscardedOnRestart`；`pendingCommandRegistry.reconcileSnapshot` 命中 `control.lastSettledInputCommandId` / `control.lastError.sourceCommandId` 时立即清理 `localStorage` 条目。
 - V4 投影单测覆盖：`onTurnError` / `onTurnComplete` 将 `inputId` 投影为 `control.lastSettledInputCommandId`（及失败时 `control.lastError.sourceCommandId`），在实时 delta 与快照恢复两种路径下均通过协议 schema 校验。
 - 保留既有 `source-checkout-branch.test.ts` 与 `checkout-execution-lease.test.ts` 全部通过。
+
+## 源目录切分支回归与分支变更恢复（2026-12-03）
+
+### 根因与产品规则
+
+此前版本将新会话源目录分支入口全部改写为延迟工作树草稿，并移除了已有源目录会话的分支切换入口；同时 `checkSourceCheckout` 对所有分支变更一律硬拒绝且无显式重绑入口，导致：
+
+1. 生产 UI 中 `gitService.switchBranch` 与 `gitService.createBranchAndSwitch` 事实上完全不可达，用户点击分支或新建分支均不会切换本地仓库；
+2. 用户在源目录会话内让 Agent 切分支，或从外部 IDE/终端切分支后，原会话被永久锁死在旧分支，被迫废弃长会话。
+
+现明确边界、状态所有者与恢复路径：
+
+- **源目录 vs 独立工作树职责清晰分离（单一路径）**：
+  - **新会话处于「源目录」模式**：`<GitBranchSwitcher>` 直接操作当前源目录，执行真实本地切分支（`gitService.switchBranch`，保留未提交更改的辅助提交弹窗与 `CheckoutCoordinator` 独占写锁）及真实本地新建并切换分支（`gitService.createBranchAndSwitch`）。若所选分支已被同项目就绪工作树占用（`checkedOutPath`），优先复用该工作树绑定；属于未登记/外部占用时给出原有占用提示，不向 Git 发起必败的 `switch`。
+  - **新会话处于「独立工作树」模式**：`<WorktreeBaseBranchPicker>` 保持原有全部隔离能力（选择基线分支、自定义新工作树分支名、「沿用现有工作树」/「沿用现有工作集」开关，且绝不对共享源目录执行 `git switch`）。
+  - **已有会话状态栏**：
+    - 绑定到独立工作树的会话（`Boolean(executionBindingId)`）继续只读展示 `<ConversationGitCheckout>`，保留工作树登记分支保护；
+    - 源目录会话（`!executionBindingId`）恢复挂载 `<GitBranchSwitcher>`（运行中禁用，且受 `CheckoutCoordinator` 独占写锁保护，避免与其他活跃会话并发写入）。用户在该会话内主动切分支或新建并切换分支成功后，立即对该会话发起 `adoptSourceCheckout` 命令同步会话检出基准，同时保持其它未切换的源目录会话仍受原分支事实保护。
+- **本会话自切分支同步与外部切分支显式恢复（单一所有者：CLI `sessionStore`）**：
+  - **本会话自身 turn 内切分支**：`checkout-execution-port` 在持有独占 writer permit 执行 turn 后、释放 permit 前调用 `syncSourceCheckoutAfterTurn`。若本轮开始时校验通过且结束时 `HEAD` 在本会话独占期间发生变化（例如用户要求 Agent 执行 `git switch`），以显式覆盖更新该会话的 `SESSION_ENTRY_SOURCE_CHECKOUT`，不再让本会话下一轮自锁；其余源目录会话的记录不受影响。
+  - **外部切分支保护与一键恢复**：`checkSourceCheckout` 继续保留对未确认外部切换的防护并原样返回 `Git checkout changed from <expected> to <current>. This session uses <expected>.`（不自动静默切回，也不跳过首次写入并发保护）。
+  - **新增 V4 会话命令 `adoptSourceCheckout`（`z.object({}).strict()`）**：不走 CAS，经现有 V4 命令链路与 `workspaceIdentity` 贯穿桌面 `desktop-continuous` 与手机 `web-remote-replayable`。CLI 权威核验会话存在、非工作树绑定且无活动 turn（忙时返回 `fault.command.sessionBusy`），读取当前真实 `HEAD` 后显式覆写该会话的 `SESSION_ENTRY_SOURCE_CHECKOUT`（`overwriteSourceCheckout: true`）。
+  - **错误横幅本地化与双恢复按钮**：`ChatErrorBanner` 识别检出变更错误并以中/英文清晰说明；源目录会话下提供：
+    1. **切回原分支**（仅当原检出为命名分支而非 detached HEAD / 无仓库时显示）：调用 `gitService.switchBranch` 切回原分支并刷新 Git 状态；
+    2. **在当前分支继续**：发送 `adoptSourceCheckout` 显式接纳当前 `HEAD` 并关闭错误横幅，桌面与手机 Web 共享同一组件与逻辑。
+
+```mermaid
+sequenceDiagram
+  participant U as Desktop / Mobile UI
+  participant G as Host GitService (CheckoutCoordinator)
+  participant C as CLI V4 CommandExecutor & CheckoutPort
+  participant S as SQLite session_entry (source_checkout)
+
+  Note over U,G: 场景 A：源目录模式 / 源目录会话内切分支
+  U->>G: gitService.switchBranch(B) (独占 writer lease)
+  G-->>U: switched to B
+  U->>C: sendConversationCommandV4(adoptSourceCheckout)
+  C->>S: overwrite source_checkout = B
+
+  Note over C,S: 场景 B：本会话 turn 内 Agent 通过 Bash 切到 B
+  C->>C: acquire() 校验 HEAD == A
+  C->>C: turn 执行 git switch B（持有 writer permit）
+  C->>S: release() 前 syncSourceCheckoutAfterTurn → 覆写 source_checkout = B
+  C->>G: release writer permit
+
+  Note over U,S: 场景 C：外部 IDE/终端切到 B 后在旧会话发消息
+  C->>S: checkSourceCheckout 发现 HEAD(B) != A → TurnError
+  C-->>U: continuous / replayable 均收到 lastError
+  alt 用户点击「切回 A」
+    U->>G: gitService.switchBranch(A)
+  else 用户点击「在 B 继续」
+    U->>C: adoptSourceCheckout
+    C->>S: overwrite source_checkout = B
+  end
+```
+
+### 验收补充（2026-12-03）
+
+- CLI 单测：`source-checkout-branch.test.ts` 覆盖 (1) 首次写入并发保护不回归；(2) 本会话 turn 独占期间切分支在 `release()` 前自动同步到新分支，下一轮继续执行；(3) 外部未确认切换仍被 `checkSourceCheckout` 拒绝；(4) `adoptSourceCheckout` 成功覆写后会话可在新分支继续执行，活动 turn 期间拒绝 `session_busy`。
+- UI 与浏览器回归：
+  - 草稿「源目录」模式下点击未占用分支直接调用 `gitService.switchBranch`，新建分支调用 `gitService.createBranchAndSwitch`；占用分支在匹配同项目工作树时复用，否则提示占用；切换至「独立工作树」模式后仍保留基线选择、新工作树分支名与「沿用现有工作树」开关且不触发 `switchBranch`。
+  - 已有源目录会话状态栏挂载 `<GitBranchSwitcher>` 并在切换成功后发送 `adoptSourceCheckout`；工作树会话继续只读展示 `<ConversationGitCheckout>`。
+  - `ChatErrorBanner` 在 1280px 与 390px、中/英文下正确渲染检出变更提示及「切回原分支」/「在当前分支继续」恢复按钮（detached HEAD 时仅显示「在当前分支继续」）。

@@ -208,3 +208,38 @@ test("遗漏通知和回执丢失：本端回执不能掩盖远端修改或重�
     stop();
   }
 });
+
+test("同一 epoch 并发 refresh 复用在途请求，避免窗口焦点重复触发 getReviewWorkspace", async () => {
+  const scope = { workspacePath: "/repo", scopeId: "dedup-refresh" };
+  const snapshot = createGitReviewWorkspaceSnapshot(scope);
+  let calls = 0;
+  let resolveFetch: (() => void) | undefined;
+  const service = {
+    getReviewWorkspace: async () => {
+      calls++;
+      await new Promise<void>((resolve) => {
+        resolveFetch = resolve;
+      });
+      return structuredClone(snapshot);
+    },
+    onDynamicReviewWorkspace: () => () => ({ dispose() {} }),
+    updateReviewWorkspace: async () => ({
+      status: "accepted" as const,
+      commandRevision: 0,
+      snapshot: structuredClone(snapshot),
+    }),
+  } as unknown as IGitService;
+  const store = new ReviewWorkspaceProjectionStore(service, scope);
+  const unsubscribe = store.subscribe(() => {});
+  try {
+    const first = store.refresh();
+    const second = store.refresh();
+    assert.equal(calls, 1);
+    resolveFetch!();
+    await Promise.all([first, second]);
+    assert.equal(calls, 1);
+    assert.equal(store.getSnapshot().status, "ready");
+  } finally {
+    unsubscribe();
+  }
+});

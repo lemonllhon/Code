@@ -69,6 +69,7 @@ import {
   resolveChatErrorBannerDisplayMessage,
   shouldSuppressChatErrorBanner,
 } from "@/ChatErrorBanner.js";
+import type { SourceCheckoutRecoveryHandlers } from "@/git-branch-switcher/SourceCheckoutRecoveryActions.js";
 import {
   Attachments,
   AttachmentInfo,
@@ -499,22 +500,14 @@ interface ConversationComposerProps {
   onDismissError?: () => void;
   /** 无可用模型横幅的恢复动作；由 SessionPane 注入壳层导航，组件不直接操作 tab。 */
   onOpenModelSettings?: () => void;
+  sourceCheckoutRecovery?: SourceCheckoutRecoveryHandlers;
   onOpenCodeViewer?: (source: CodeViewerSource) => void;
-  /**
-   * 是否监听全局「加入对话」事件（workspace file tree / 画板按钮）。
-   * 分屏时仅 primary pane 监听，避免一次点击插入两份。
-   */
+  /** 是否监听全局「加入对话」事件；分屏时仅 primary pane 监听，避免重复插入。 */
   listenAddToChatEvents?: boolean;
-  /**
-   * 外部一次性文本预填请求（Example Prompt 等）。
-   * requestId 保证同一文本可连续取回两次时仍能触发回填。
-   */
+  /** 外部一次性文本预填请求（Example Prompt 等）；requestId 保证重复取回也能触发。 */
   externalTextInsertRequest?: ExternalTextInsertRequest | null;
   onExternalTextInsertApplied?: (requestId: number) => void;
-  /**
-   * 队列“编辑”在 delete ACK 后把完整未来意图取回输入框。
-   * requestId + session/workspace binding 保证幂等且不会串写其他 task。
-   */
+  /** 队列“编辑”在 delete ACK 后把完整意图取回输入框；按 requestId 与 scope 幂等绑定。 */
   composerRestoreRequest?: ComposerRestoreRequest | null;
   onComposerRestoreApplied?: (requestId: number) => void;
   /** 副屏会话不提供 goal 能力；协议层仍会拒绝直接调用。 */
@@ -592,6 +585,7 @@ function ConversationComposerImpl({
   error,
   onDismissError,
   onOpenModelSettings,
+  sourceCheckoutRecovery,
   onOpenCodeViewer,
   listenAddToChatEvents = true,
   externalTextInsertRequest = null,
@@ -2789,6 +2783,7 @@ function ConversationComposerImpl({
             error={visibleError}
             onDismiss={onDismissError}
             onOpenModelSettings={onOpenModelSettings}
+            sourceCheckoutRecovery={sourceCheckoutRecovery}
           />
         </div>
       ) : null}

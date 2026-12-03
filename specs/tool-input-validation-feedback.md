@@ -149,3 +149,22 @@ sequenceDiagram
 - CLI 检查通过任务进程 PATH 使用已有根目录 Turbo；未安装或修改依赖。Turbo 仍提示 CLI 本地安装/lockfile workspace 信息不完整，已执行的 27 项 build/typecheck 与 14 项 Lint 任务成功；不将工具环境提示写成源码错误或隐藏。
 - 17 个触及的 CLI 文件格式检查、spec 格式检查与 `git diff --check` 通过；changed 架构检查为 violations 0 / baseline 0 / new 0。
 - 未调用真实供应商、重放用户会话、修改历史失败或重新打包安装桌面应用；本次验证为源码与模拟会话链路，真实应用需使用包含修复的新构建。
+
+## `Git` 工具本地/远端边界指引与已自愈参数校验告警降噪（2026-12-03）
+
+### 根因与产品规则
+
+- **`Git` 工具防误调与明确分流**：工具 `Git` 仅用于远端账号核查/绑定及受控远端网络动作（`inspect`、`bind`、`fetch`、`push`、`ls-remote`），不支持本地分支/工作区操作（`branch`、`switch`、`checkout`、`status`、`diff`、`log`、`commit`、`pull`、`merge`、`rebase`、`stash` 等）。
+  - 工具 `capability` 与 `description` 首行明确声明该边界并指示所有本地 Git 命令改用 `Bash`；原有 `inspect`/`bind` 必填 `url`、`git remote get-url --all`、`--push` 等规则全部保留。
+  - `getInputValidationHint` 保留既有校验裁决与 `invalid_union` 原始结构、不回显任何参数值，并按结构化 issue 补充定向修复提示：
+    1. 命中根联合 `invalid_union`（缺失或未知 `action`，如 `checkout` / `switch` / `branch` / `status`）时，明确指出 `Git` 仅支持 5 个远端动作、本地 Git 操作请改用 `Bash`；
+    2. 网络动作误传 `url` 时继续指引改用 `remote`；误传 `branch` 时指引改用字符串数组 `refs`；传入非法 `flags` 枚举值时列出允许的白名单标志并说明不允许强制推送。
+- **折叠工作头对已自愈参数校验的告警降噪**：
+  - `conversationWorkOverview` 将真实执行失败（`!toolInputRejected(row)`）与无副作用的参数校验拒绝（`toolInputRejected(row)`）分层记录：同一工作段内同时存在真实执行失败与参数校验拒绝时，真实执行失败优先级更高，不得被后发生的参数校验拒绝覆盖。
+  - 折叠工作头 `ConversationHistoryTrigger` 的黄色感叹号告警仅用于：非零具名退出码（`reportedExit`）、当前/最终步骤失败或参数校验未通过（`currentFailed`）、或此前存在真实执行失败（`overview.failure && !overview.failureInputRejected`）。
+  - 当此前某次调用仅因参数校验被拒（零副作用、未执行 handler）且模型已在同段后续调用中成功自愈、不存在其他真实失败时，折叠工作头不再常驻黄色故障感叹号；展开工作记录后仍完整保留该条被拒调用及其原始 `InputValidationError` 诊断（桌面 `desktop-continuous` 与手机 `web-remote-replayable` 共用同一投影规则，不抹除历史）。
+
+### 验收补充（2026-12-03）
+
+- CLI 单测（`git-validation-feedback.test.ts`）：验证 `Git` 描述包含本地操作改用 `Bash` 提示；`{}` / `{ action: "checkout" }` / `{ action: "status" }` 仍保留 `invalid_union` 且附带 `Bash` 引导且不回显入参值；`{ action: "push", branch: "main" }` 引导改用 `refs`；非法 `flags`（如 `"-u"`）列出合法白名单且不回显输入。
+- UI 单测（`conversationWorkOverview.test.ts` 与 `ConversationHistoryTrigger`）：验证 (1) 真实执行失败后发生参数校验拒绝时，`failure` 仍指向真实执行失败（`failureInputRejected === false`）；(2) 仅先前参数校验拒绝且后续已成功时，折叠头部不渲染黄色告警叹号；(3) 最终步骤自身为 `inputRejected`、存在真实执行失败或存在非零具名退出码时，仍渲染对应黄色告警。

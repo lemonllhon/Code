@@ -7,7 +7,7 @@ import { validateFixtureCandidate } from "./worktree-validation-fixture.js";
 import { createWorktreeBranchFixture } from "./worktree-branch-deletion.js";
 import { createWorktreeLifecycleFixture } from "./worktree-lifecycle-fixture.js";
 import { readFixtureWorktreeCapabilities } from "./worktree-capability-read.js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { sidebarExecutionSetFixture } from "./sidebar-execution-set-service.js";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, WorktreeBinding, WorktreeIntegration } from "@lcode/services";
@@ -227,17 +227,32 @@ const services = {
     ),
     switchBranch: async (params: { targetBranchName: string }) => {
       calls.push({ method: "switchBranch", params });
-      if (params.targetBranchName === "L-GO")
-        return {
-          ok: true,
-          action: "switch",
-          branchName: "L-GO",
-          didChange: false,
-          created: false,
-          summary,
-          issues: [],
-        };
-      throw new Error("unexpected Git mutation");
+      const didChange = summary.branchName !== params.targetBranchName;
+      summary.branchName = params.targetBranchName;
+      notifySummaryChange();
+      return {
+        ok: true,
+        action: "switch",
+        branchName: params.targetBranchName,
+        didChange,
+        created: false,
+        summary: { ...summary },
+        issues: [],
+      };
+    },
+    createBranchAndSwitch: async (params: { branchName: string }) => {
+      calls.push({ method: "createBranchAndSwitch", params });
+      summary.branchName = params.branchName;
+      notifySummaryChange();
+      return {
+        ok: true,
+        action: "create",
+        branchName: params.branchName,
+        didChange: true,
+        created: true,
+        summary: { ...summary },
+        issues: [],
+      };
     },
   },
   worktreeService: {
@@ -389,6 +404,10 @@ services.lcodeTaskService.getTaskMeta = async () =>
     : ({ taskId: binding.taskId } as Awaited<
         ReturnType<typeof services.lcodeTaskService.getTaskMeta>
       >);
+const summaryListeners = new Set<() => void>();
+const notifySummaryChange = () => {
+  for (const listener of summaryListeners) listener();
+};
 const summary: GitRepositorySummary = {
   workspacePath: origin,
   repoRoot: origin,
@@ -440,8 +459,16 @@ function ActiveExecution() {
 }
 installWorktreeManagementAudit(services, binding, settings, calls);
 function Fixture() {
+  const [gitSummary, setGitSummary] = useState<GitRepositorySummary>(() => ({ ...summary }));
+  useEffect(() => {
+    const sync = () => setGitSummary({ ...summary });
+    summaryListeners.add(sync);
+    return () => {
+      summaryListeners.delete(sync);
+    };
+  }, []);
   return (
-    <WorktreeFixturePage workspacePath={origin} gitSummary={summary} controller={fixture}>
+    <WorktreeFixturePage workspacePath={origin} gitSummary={gitSummary} controller={fixture}>
       <ActiveExecution />
     </WorktreeFixturePage>
   );

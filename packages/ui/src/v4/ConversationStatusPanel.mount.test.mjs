@@ -47,19 +47,21 @@ test("干净仓库 mini 胶囊仍有可展开的发布入口", () => {
   assert.equal(source.includes("canRenderGit={canRenderGit}"), true);
 });
 
-test("Git 图谱沿用当前执行目标的 Host 身份", async () => {
+test("Git 图谱与源目录分支切换沿用当前执行目标的 Host 身份", async () => {
   const checkout = await readFile(
     new URL("./ConversationGitCheckout.tsx", import.meta.url),
     "utf8",
   );
   const row = source.match(/<ConversationGitCheckout\b[\s\S]*?\/>/u)?.[0] ?? "";
+  const switcher = checkout.match(/<GitBranchSwitcher\b[\s\S]*?\/>/u)?.[0] ?? "";
   const graph = checkout.match(/<GitGraphDialog\b[\s\S]*?\/>/u)?.[0] ?? "";
-  for (const component of [row, graph]) {
+  for (const component of [row, switcher, graph]) {
     assert.match(component, /workspacePath=\{workspacePath\}/u);
     assert.match(component, /workspaceIdentity=\{workspaceIdentity\}/u);
     assert.match(component, /workspaceRemoteSessionId=\{workspaceRemoteSessionId\}/u);
   }
-  assert.doesNotMatch(source + checkout, /<GitBranchSwitcher\b/u);
+  assert.match(switcher, /onBranchSwitched=\{branchSwitch\.onSwitched\}/u);
+  assert.doesNotMatch(source, /<GitBranchSwitcher\b/u);
 });
 
 test("workflow 次级摘要复用父投影与已有详情、停止入口", async () => {
