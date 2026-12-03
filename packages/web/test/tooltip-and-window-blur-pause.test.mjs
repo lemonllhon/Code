@@ -201,6 +201,35 @@ test(
             nowBeforeFocus,
           );
 
+          // 独立桌宠气泡：非悬停默认态零持续 CSS 动画（0Hz GPU 唤醒），悬停才按需播放，reduced-motion 下始终为 none
+          const readPetBubbleAnimations = () =>
+            page.evaluate(() => {
+              const bar = document.querySelector(".pet-task-indeterminate");
+              const spinner = document.querySelector(".pet-task-spinner");
+              return {
+                barAnim: bar ? getComputedStyle(bar).animationName : null,
+                barWillChange: bar ? getComputedStyle(bar).willChange : null,
+                spinnerAnim: spinner ? getComputedStyle(spinner).animationName : null,
+                spinnerWillChange: spinner ? getComputedStyle(spinner).willChange : null,
+              };
+            });
+          await page.mouse.move(0, 0);
+          const petIdle = await readPetBubbleAnimations();
+          assert.equal(petIdle.barAnim, "none");
+          assert.equal(petIdle.barWillChange, "auto");
+          assert.equal(petIdle.spinnerAnim, "none");
+          assert.equal(petIdle.spinnerWillChange, "auto");
+
+          await page.getByTestId("desktop-pet-surface-probe").hover();
+          const petHovered = await readPetBubbleAnimations();
+          assert.equal(petHovered.barAnim, "pet-task-progress");
+          assert.equal(petHovered.spinnerAnim, "pet-task-spin");
+
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          const petReduced = await readPetBubbleAnimations();
+          assert.equal(petReduced.barAnim, "none");
+          assert.equal(petReduced.spinnerAnim, "none");
+
           assert.deepEqual(errors, []);
         } finally {
           await page.close();

@@ -50,3 +50,17 @@ sequenceDiagram
 - 基线检查已执行两次，均因远程 Git SSH 连接关闭而无法完成 fetch，未修改 Git 连接或宣称远端新鲜。
 - 只读复制当前已下载的 v2 宠物到隔离测试库，使用示例任务数据检查真实角色组合，截图为 packages/desktop/.e2e-artifacts/pet-task-bubble-preview.png；原库未写入。深浅气泡截图也已检查。没有替换已安装客户端、部署 CF 或在 macOS/Linux 实测。
 - 本次范围共 20 个文件，净增 711 行（含 spec、单测与 E2E）；无关本地改动不纳入本次范围。
+
+## 透明桌宠运行气泡零高频 VSync 唤醒收敛（2026-12-03）
+
+### 根因与产品规则
+
+- 真机 20 分钟实测发现：开启独立透明置顶桌宠且后台有任务执行工具期间，即使主窗口已最小化或切到其他软件，共享的 `renderer` 与 `gpu-process` 仍累计各自消耗约 600s CPU。根因是 `PetTaskBubble` 在运行态挂着两个连续无限 CSS 动画：`LoaderCircle` 的 `motion-safe:animate-spin` 与无计划时的 `.pet-task-indeterminate`（`pet-task-progress 1.6s infinite alternate`），它们以屏幕刷新率持续触发透明分层窗口的 DWM 合成。
+- 新规则（保持 `desktop-pet-bubble`、`role="progressbar"`、`aria-valuenow=null`、`.pet-task-indeterminate` 类名与既有状态文案、步骤列表和 1 秒工时时钟完全不变）：
+  - **非悬停默认态零持续 CSS 动画**：`.pet-task-spinner` 与 `.pet-task-indeterminate` 默认 `animation: none` 且不预挂 `will-change`，不定进度条以静态渐变胶囊表达“进行中但无明确百分比”，避免在透明置顶窗口上后台空转 60–240Hz 合成帧。
+  - **悬停按需动效**：仅当用户把指针移入 `.desktop-pet-surface:hover` 且未开启 `prefers-reduced-motion: reduce` 时，启用 GPU 合成动画（`pet-task-progress` 改用 `translate3d` 并仅在悬停态声明 `will-change: transform`）；移出或开启 `prefers-reduced-motion: reduce` 立即恢复静态。
+
+### 验收
+
+1. 静态性能单测断言 `PetTaskBubble.tsx` 不再直接使用常驻 `animate-spin`，且 `desktopPet.css` 中 `.pet-task-indeterminate` 与 `.pet-task-spinner` 仅在 `:hover` 触发 GPU 合成动画、非悬停默认 `animation: none`。
+2. 真实 Chromium / Electron 回归验证：运行态非悬停下 `.pet-task-indeterminate` 与 `.pet-task-spinner` 的 `animationName === "none"`；悬停后激活；`prefers-reduced-motion: reduce` 下即使悬停仍保持 `animationName === "none"`。

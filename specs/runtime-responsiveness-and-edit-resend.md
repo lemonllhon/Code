@@ -356,3 +356,19 @@ windowVisualActivity.ts [唯一浏览器视觉活跃度所有者]
 3. **真实浏览器与 Electron E2E**：
    - 浏览器测试验证窗口 `blur` 后主工作区 `.composer-model-spark` 与 `.animate-spin` 均进入 `animationPlayState === "paused"` 且 `will-change === "auto"`，`focus` 后立即恢复 `running`；验证 `blur → hidden → visible(未 focus)` 仍保持 `blurred`；
    - 回归 `wallpaper-visibility.test.mjs`（含 Windows Electron 真机最小化/恢复）、`composer-model-emphasis.test.mjs`、`sidebar-hover-hints.test.mjs`、`conversation-work-moment-folding.test.mjs`、`conversation-reading-preview.test.mjs`。
+
+---
+
+## 第五轮续：独立桌宠气泡零高频合成与 OAuth Worker 产物安全落盘（2026-12-03）
+
+### 1. 独立透明桌宠气泡零后台 VSync 唤醒
+
+- 详见 [desktop-pet-task-bubble.md](desktop-pet-task-bubble.md)「透明桌宠运行气泡零高频 VSync 唤醒收敛（2026-12-03）」：`PetTaskBubble.tsx` 移除常驻 `motion-safe:animate-spin`，改由 `desktopPet.css` 将 `.pet-task-spinner` 与 `.pet-task-indeterminate` 收敛为默认静态（`animation: none`，零 `will-change`）、仅在 `.desktop-pet-surface:hover` 且非 `prefers-reduced-motion` 时播放纯 GPU `translate3d`/`rotate` 动画，消除任务后台执行时透明分层桌宠窗持续唤醒共享 `renderer`/`gpu-process` 的 240Hz 空耗。
+
+### 2. `scripts/build-auth-plugin-worker.mjs` Windows 幂等原子写保护
+
+- **现场原因**：`pnpm bundle:desktop` 执行 `build-auth-plugin-worker.mjs` 时，对约 3.08 MB 的 `packages/provider-node/src/provider-auth/plugins/worker-source.ts` 无条件执行原地 `writeFile`（`O_TRUNC`），当内容完全未变却恰逢编辑器语言服务/索引器/安全扫描器短暂内存映射该文件时，Windows libuv 报 `UNKNOWN (-4094), syscall: 'open'` 中断打包。
+- **规则与所有者**：`scripts/build-auth-plugin-worker.mjs` 导出 `writeAuthPluginWorkerSourceIfChanged(targetPath, source, options)`：
+  1. 先读取磁盘现有文件，与新生成 `source` 逐字符一致时直接跳过写入（返回 `{ written: false }`），避免无谓截断 3 MB 文件与触发重扫；
+  2. 内容确有变化或目标不存在时，先写入同目录临时文件再原子 `rename` 替换，对 Windows 瞬态占用/映射错误码（`UNKNOWN` / `EBUSY` / `EPERM` / `EACCES`）做有界指数退避重试（最多 6 次）；无论失败或中止都在 `finally` 清理临时文件，绝不残留 `.tmp`。
+- **验收**：在 `scripts/desktop-agent-sync.test.mjs` 补充单测覆盖“内容一致跳过写入”、“内容变化原子替换无 `.tmp` 残留”、“瞬态 `UNKNOWN (-4094)` / `EBUSY` 自动重试成功”及“持续失败清理临时文件并抛错”。

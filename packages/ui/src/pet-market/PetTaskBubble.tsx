@@ -114,8 +114,9 @@ export function PetTaskBubble({
         role="status"
         aria-live="off"
       >
+        {/* 独立透明桌宠窗不进入主窗失焦态；避免用常驻 animate-spin 以高刷屏频率唤醒共享 GPU 合成。 */}
         <Icon
-          className={`size-3.5 shrink-0 ${Icon === LoaderCircle ? "motion-safe:animate-spin" : ""}`}
+          className={`size-3.5 shrink-0 ${Icon === LoaderCircle ? "pet-task-spinner" : ""}`}
           aria-hidden
         />
         <span className="truncate">{label}</span>

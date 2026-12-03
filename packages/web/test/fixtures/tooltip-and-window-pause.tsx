@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ChatLoading } from "@/components/ai-elements/chat-loading.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import { ComposerModelSparks } from "@/prompt-editor/ComposerModelSparks.js";
+import { PetTaskBubble } from "@/pet-market/PetTaskBubble.js";
 import { useForegroundNow } from "@/hooks/useForegroundNow.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import {
@@ -13,6 +14,7 @@ import {
   subscribeWindowVisualActivity,
   type WindowVisualActivityState,
 } from "@/lib/windowVisualActivity.js";
+import "@/pet-market/desktopPet.css";
 import "@/styles.css";
 
 const params = new URLSearchParams(location.search);
@@ -107,6 +109,28 @@ function Fixture() {
             style={{ "--composer-model-strength": 1 } as React.CSSProperties}
           >
             <ComposerModelSparks intensity={1} tier="peak" />
+          </div>
+
+          <div
+            data-testid="desktop-pet-surface-probe"
+            data-bubble-open="true"
+            className="desktop-pet-surface flex w-64 flex-col gap-2"
+          >
+            <PetTaskBubble
+              name="Mochi"
+              shown
+              activity={{
+                status: "running",
+                details: {
+                  title: "后台构建任务",
+                  provider: "demo",
+                  model: "test",
+                  stage: "tool",
+                  visibleStepCount: 3,
+                  recent: [],
+                },
+              }}
+            />
           </div>
         </main>
       </TooltipProvider>

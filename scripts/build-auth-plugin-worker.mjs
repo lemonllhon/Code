@@ -1,8 +1,9 @@
 import { build } from "esbuild";
 import { format } from "oxfmt";
-import { readFile, readdir, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   preserveQoderCacheUsage,
@@ -94,8 +95,79 @@ export async function generateAuthPluginWorkerSource() {
   return { source: formatted.code, workerBytes: result.outputFiles[0].text.length };
 }
 
+const TRANSIENT_WRITE_ERROR_CODES = new Set(["UNKNOWN", "EBUSY", "EPERM", "EACCES"]);
+
+function isTransientWriteError(error) {
+  return Boolean(error && typeof error === "object" && TRANSIENT_WRITE_ERROR_CODES.has(error.code));
+}
+
+// 根因：Windows 上对约 3 MB 的 worker-source.ts 无条件原地 writeFile(O_TRUNC)，
+// 在编辑器语言服务或安全扫描短暂内存映射该文件时会抛出 UNKNOWN (-4094) 中断打包。
+// 修复依据：内容一致直接跳过写入；确需更新时写同目录临时文件再原子 rename，并对 Windows 瞬态占用做有界重试。
+export async function writeAuthPluginWorkerSourceIfChanged(targetPath, source, options = {}) {
+  const fsOps = {
+    readFile,
+    writeFile,
+    rename,
+    rm,
+    ...options.fsOps,
+  };
+  const sleep = options.sleep ?? ((ms) => delay(ms));
+  const maxAttempts = Math.max(1, options.maxAttempts ?? 6);
+  const baseDelayMs = Math.max(0, options.baseDelayMs ?? 50);
+
+  try {
+    const existing = await fsOps.readFile(targetPath, "utf8");
+    if (existing === source) {
+      return { written: false };
+    }
+  } catch (error) {
+    if (!error || error.code !== "ENOENT") {
+      throw error;
+    }
+  }
+
+  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 8)}.tmp`;
+  let renamed = false;
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        await fsOps.writeFile(tempPath, source, "utf8");
+        break;
+      } catch (error) {
+        if (attempt >= maxAttempts || !isTransientWriteError(error)) {
+          throw error;
+        }
+        await sleep(baseDelayMs * 2 ** (attempt - 1));
+      }
+    }
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        await fsOps.rename(tempPath, targetPath);
+        renamed = true;
+        break;
+      } catch (error) {
+        if (attempt >= maxAttempts || !isTransientWriteError(error)) {
+          throw error;
+        }
+        await sleep(baseDelayMs * 2 ** (attempt - 1));
+      }
+    }
+    return { written: true };
+  } finally {
+    if (!renamed) {
+      await fsOps.rm(tempPath, { force: true }).catch(() => {});
+    }
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { source, workerBytes } = await generateAuthPluginWorkerSource();
-  await writeFile(resolve(folder, "worker-source.ts"), source);
-  process.stdout.write(`Embedded plugin worker: ${workerBytes} bytes\n`);
+  const { written } = await writeAuthPluginWorkerSourceIfChanged(
+    resolve(folder, "worker-source.ts"),
+    source,
+  );
+  process.stdout.write(
+    `Embedded plugin worker: ${workerBytes} bytes${written ? "" : " (unchanged)"}\n`,
+  );
 }

@@ -18,15 +18,46 @@ html[data-lcode-surface="desktop-pet"] body {
   visibility: visible;
   pointer-events: auto;
 }
+/* 根因：独立透明置顶桌宠窗不会进入主窗失焦态，运行态常驻无限 CSS 动画会在高刷屏下以 60–240Hz
+   持续唤醒共享 renderer 与 gpu-process 做透明分层窗合成。
+   修复依据：默认态保持静态可读胶囊与图标（animation: none 且无 will-change），仅在鼠标悬停桌宠时播放 GPU 动画。 */
 .pet-task-indeterminate {
-  animation: pet-task-progress 1.6s ease-in-out infinite alternate;
+  transform: translate3d(92%, 0, 0);
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--color-icon-blue) 45%, transparent),
+    var(--color-icon-blue),
+    color-mix(in oklab, var(--color-icon-blue) 45%, transparent)
+  );
+  animation: none;
+}
+.pet-task-spinner {
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .desktop-pet-surface:hover .pet-task-indeterminate {
+    will-change: transform;
+    animation: pet-task-progress 1.6s ease-in-out infinite alternate;
+  }
+  .desktop-pet-surface:hover .pet-task-spinner {
+    will-change: transform;
+    animation: pet-task-spin 1s linear infinite;
+  }
 }
 @keyframes pet-task-progress {
   from {
-    transform: translateX(-70%);
+    transform: translate3d(-70%, 0, 0);
   }
   to {
-    transform: translateX(280%);
+    transform: translate3d(280%, 0, 0);
+  }
+}
+@keyframes pet-task-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 .desktop-pet-surface[data-dragging="true"] button,
@@ -37,7 +68,9 @@ html[data-lcode-surface="desktop-pet"] body {
   .desktop-pet-status {
     transition: none;
   }
-  .pet-task-indeterminate {
+  .pet-task-indeterminate,
+  .pet-task-spinner {
     animation: none;
+    will-change: auto;
   }
 }

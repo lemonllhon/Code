@@ -204,4 +204,29 @@ test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动
     /subscribeWindowVisualActivity\(/u,
     "ComposerModelSparks 应在窗口失焦或隐藏时立即取消键入 boost rAF",
   );
+
+  const petBubbleSrc = readFileSync(resolve(uiSrcDir, "pet-market/PetTaskBubble.tsx"), "utf8");
+  assert.doesNotMatch(
+    petBubbleSrc,
+    /className=[^\n]*\banimate-spin\b/u,
+    "独立透明桌宠运行气泡不得挂常驻 animate-spin 持续唤醒共享 GPU 合成",
+  );
+  assert.match(petBubbleSrc, /pet-task-spinner/u);
+
+  const desktopPetCss = readFileSync(resolve(uiSrcDir, "pet-market/desktopPet.css"), "utf8");
+  assert.match(
+    desktopPetCss,
+    /\.pet-task-indeterminate\s*\{[^}]*animation:\s*none;/u,
+    "桌宠气泡不定进度条非悬停默认态必须 animation: none，零后台 VSync 唤醒",
+  );
+  assert.match(
+    desktopPetCss,
+    /\.pet-task-spinner\s*\{[^}]*animation:\s*none;/u,
+    "桌宠气泡执行图标非悬停默认态必须 animation: none",
+  );
+  assert.match(
+    desktopPetCss,
+    /\.desktop-pet-surface:hover\s+\.pet-task-indeterminate\s*\{[^}]*animation:\s*pet-task-progress/u,
+  );
+  assert.match(desktopPetCss, /@keyframes\s+pet-task-progress\s*\{[^}]*translate3d\(/u);
 });

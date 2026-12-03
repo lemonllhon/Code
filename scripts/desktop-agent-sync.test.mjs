@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import YAML from "yaml";
 import * as build from "./build-desktop-agent-cli.mjs";
-import { generateAuthPluginWorkerSource } from "./build-auth-plugin-worker.mjs";
+import {
+  generateAuthPluginWorkerSource,
+  writeAuthPluginWorkerSourceIfChanged,
+} from "./build-auth-plugin-worker.mjs";
 
 const root = new URL("../", import.meta.url);
 
@@ -166,4 +169,82 @@ test("CLI Turbo caches track the OAuth implementation and embedded notices", asy
     );
     assert.ok(turbo.tasks[task].inputs.includes("$TURBO_ROOT$/../../THIRD-PARTY-NOTICES.md"));
   }
+});
+
+test("worker-source writer skips unchanged content, atomically replaces changed content, and retries Windows transient errors", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-worker-write-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const target = join(dir, "worker-source.ts");
+
+  // 1. 首次创建：原子写并无 .tmp 残留
+  const created = await writeAuthPluginWorkerSourceIfChanged(target, "export const v = 1;\n");
+  assert.deepEqual(created, { written: true });
+  assert.equal(await readFile(target, "utf8"), "export const v = 1;\n");
+  assert.deepEqual(await readdir(dir), ["worker-source.ts"]);
+
+  // 2. 内容未变：直接跳过写入，不调用 writeFile/rename（避免 Windows O_TRUNC 撞锁）
+  let writes = 0;
+  let renames = 0;
+  const skipped = await writeAuthPluginWorkerSourceIfChanged(target, "export const v = 1;\n", {
+    fsOps: {
+      writeFile: async () => {
+        writes += 1;
+      },
+      rename: async () => {
+        renames += 1;
+      },
+    },
+  });
+  assert.deepEqual(skipped, { written: false });
+  assert.equal(writes, 0);
+  assert.equal(renames, 0);
+
+  // 3. 内容变化遇到瞬态 UNKNOWN (-4094) / EBUSY：自动退避重试并最终替换成功
+  let renameAttempts = 0;
+  const delays = [];
+  const retried = await writeAuthPluginWorkerSourceIfChanged(target, "export const v = 2;\n", {
+    sleep: async (ms) => {
+      delays.push(ms);
+    },
+    fsOps: {
+      rename: async (from, to) => {
+        renameAttempts += 1;
+        if (renameAttempts === 1) {
+          const err = new Error("UNKNOWN: unknown error");
+          err.code = "UNKNOWN";
+          throw err;
+        }
+        if (renameAttempts === 2) {
+          const err = new Error("EBUSY: resource busy");
+          err.code = "EBUSY";
+          throw err;
+        }
+        const { rename: realRename } = await import("node:fs/promises");
+        await realRename(from, to);
+      },
+    },
+  });
+  assert.deepEqual(retried, { written: true });
+  assert.equal(renameAttempts, 3);
+  assert.deepEqual(delays, [50, 100]);
+  assert.equal(await readFile(target, "utf8"), "export const v = 2;\n");
+  assert.deepEqual(await readdir(dir), ["worker-source.ts"]);
+
+  // 4. 超过重试上限时清理临时文件且保留旧目标内容
+  await assert.rejects(
+    writeAuthPluginWorkerSourceIfChanged(target, "export const v = 3;\n", {
+      maxAttempts: 2,
+      sleep: async () => {},
+      fsOps: {
+        rename: async () => {
+          const err = new Error("UNKNOWN: locked");
+          err.code = "UNKNOWN";
+          throw err;
+        },
+      },
+    }),
+    /UNKNOWN: locked/u,
+  );
+  assert.equal(await readFile(target, "utf8"), "export const v = 2;\n");
+  assert.deepEqual(await readdir(dir), ["worker-source.ts"]);
 });
