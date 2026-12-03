@@ -86,9 +86,8 @@ export function onTurnComplete(host: TurnCompleteHost, event: SessionEvent): Con
   const headerState = mapTurnResultToHeaderState(payload.resultType);
   const header = turnHeaderForEvent(host, event);
   if (header?.executionKind === "controlOnly") {
-    // controlOnly 没有 Agent 工时；尤其不能把 duration=0 下发给旧 UI，后者会为了
-    // 可读性把 0 秒格式化成“已工作 1 秒”。这里只收口可见轮次，不碰 session control——
-    // 除了 draft 的离场（见 leaveDraftAfterControlOnlyTurn）。
+    // controlOnly 无 Agent 工时，不下发 duration=0（避免旧 UI 格式化成“已工作 1 秒”）；
+    // 只收口可见轮次与 draft 离场（见 leaveDraftAfterControlOnlyTurn）。
     const deltas = [
       ...upsertTurnHeader(host, event, headerState, undefined, payload.historyRoundCount),
       ...leaveDraftAfterControlOnlyTurn(
@@ -158,6 +157,7 @@ export function onTurnComplete(host: TurnCompleteHost, event: SessionEvent): Con
           activeWorks: [],
           // 终态清理重试状态，并透传 inputId 供准备期取消收口 optimistic overlay。
           apiRetry: null,
+          activity: undefined,
           ...(payload.inputId ? { lastSettledInputCommandId: payload.inputId } : {}),
         },
         pausedGoal,
@@ -258,6 +258,7 @@ export function onTurnError(host: TurnErrorHost, event: SessionEvent): Conversat
             ...(payload.error.attribution ? { attribution: payload.error.attribution } : {}),
           },
           apiRetry: null,
+          activity: undefined,
           ...(payload.inputId ? { lastSettledInputCommandId: payload.inputId } : {}),
         },
         undefined,

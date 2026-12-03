@@ -188,7 +188,7 @@ export function classifyProviderBusinessFailure(
     };
   }
 
-  if (isRetryableProviderBusinessNetworkFailure(error, providerCode)) {
+  if (isRetryableProviderBusinessNetworkFailure(error, providerCode, effectiveStatusCode)) {
     return {
       code: ModelErrorCode.ModelRequestFailed,
       message,

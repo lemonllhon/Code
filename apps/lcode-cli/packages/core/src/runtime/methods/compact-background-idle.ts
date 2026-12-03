@@ -7,6 +7,39 @@ import { backgroundCompactEligible } from "./compact-background-context.js";
 
 export type BackgroundCompactIdle = { timer?: ReturnType<typeof setTimeout> };
 
+const DEFAULT_IDLE_RETRY_DELAY_MS = 5 * 60_000;
+const MAX_IDLE_RETRY_DELAY_MS = 60 * 60_000;
+const IDLE_RETRY_AFTER_JITTER_MS = 5_000;
+
+export function resolveIdleCompactRetryDelayMs(error: unknown): number {
+  const retryAfterMs = readRetryAfterMsFromError(error);
+  if (retryAfterMs === undefined || retryAfterMs <= 0) return DEFAULT_IDLE_RETRY_DELAY_MS;
+  return Math.max(
+    DEFAULT_IDLE_RETRY_DELAY_MS,
+    Math.min(Math.round(retryAfterMs) + IDLE_RETRY_AFTER_JITTER_MS, MAX_IDLE_RETRY_DELAY_MS),
+  );
+}
+
+function readRetryAfterMsFromError(
+  error: unknown,
+  seen = new WeakSet<object>(),
+): number | undefined {
+  if (error === null || typeof error !== "object" || seen.has(error)) return undefined;
+  seen.add(error);
+  const record = error as Record<string, unknown>;
+  if (typeof record.retryAfterMs === "number" && Number.isFinite(record.retryAfterMs)) {
+    return record.retryAfterMs;
+  }
+  const context = record.context;
+  if (context && typeof context === "object") {
+    const contextDelay = (context as Record<string, unknown>).retryAfterMs;
+    if (typeof contextDelay === "number" && Number.isFinite(contextDelay)) {
+      return contextDelay;
+    }
+  }
+  return readRetryAfterMsFromError(record.cause, seen);
+}
+
 export function cancelIdleBackgroundCompact(runtime: AgentRuntimeInternal): void {
   const idle = runtime.backgroundCompactIdle;
   if (idle?.timer) clearTimeout(idle.timer);
@@ -61,13 +94,17 @@ export function scheduleIdleBackgroundCompact(
       // 原因：旧代码拿不到空闲票便永久错过机会；同一维护 owner 最多补检两次。
       // 五分钟沿用候选冷却，前台开始会同步取消 timer，不以超时掩盖排队同步。
       if (current() && runtime.backgroundCompact?.state === "idle") arm(5 * 60_000);
-    } catch {
+    } catch (error) {
+      const retryDelayMs = resolveIdleCompactRetryDelayMs(error);
       runtime.logger?.warn("Idle compact preparation failed", {
         event: "compact.background.failed",
         module: "core.runtime",
         reason: "restore_or_prepare_failed",
+        retryDelayMs,
       });
-      if (current()) arm(5 * 60_000);
+      // 根因：遭遇限流/route_cooling 时固定 5 分钟重试会直接在冷却窗口内白耗掉全部补检次数。
+      // 修复依据：读取异常中已解析的 retryAfterMs 并夹紧到 5–60 分钟，待窗口恢复后再补检。
+      if (current()) arm(retryDelayMs);
     }
   };
   runtime.logger?.info("Idle compact preparation scheduled", {

@@ -3,6 +3,7 @@ import test from "node:test";
 import { RoutingError } from "@lcode/provider";
 import { classifyModelFailure } from "./failure-classifier.js";
 import { isTlsFailure } from "./failure-tls.js";
+import { ProviderBusinessError } from "./model-execution.js";
 import { resolveModelForAttempt } from "./runner-runtime-headers.js";
 import type { RoutingRequest } from "@lcode/provider";
 import type { AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
@@ -275,4 +276,44 @@ test("E06 transient TLS record/EOF transport drops retry as network_error while 
   assert.equal(classifyModelFailure(http404).retryable, false);
   const syntaxError = new SyntaxError("SSLV3_ALERT_BAD_RECORD_MAC");
   assert.equal(classifyModelFailure(syntaxError).retryable, false);
+});
+
+test("E08 ProviderBusinessError wrapping transient TLS BAD_RECORD_MAC retries as network_error while 4xx and cert codes stay non-retryable", () => {
+  const sseWrapped = new ProviderBusinessError({
+    providerId: "relay",
+    providerKind: "openai-compatible",
+    providerMessage:
+      "Cannot connect to API: 120064:error:100003fc:SSL routines:OPENSSL_internal:SSLV3_ALERT_BAD_RECORD_MAC:..\\..\\third_party\\boringssl\\src\\ssl\\tls_record.cc:486:SSL alert number 20",
+    responseStatus: 200,
+  });
+  const classifiedSse = classifyModelFailure(sseWrapped);
+  assert.equal(classifiedSse.reason, "network_error");
+  assert.equal(classifiedSse.retryReason, "network_error");
+  assert.equal(classifiedSse.retryable, true);
+
+  const noStatusWrapped = new ProviderBusinessError({
+    providerId: "relay",
+    providerKind: "openai-compatible",
+    providerMessage: "Cannot connect to API: SSL routines::UNEXPECTED_EOF_WHILE_READING",
+  });
+  const classifiedNoStatus = classifyModelFailure(noStatusWrapped);
+  assert.equal(classifiedNoStatus.reason, "network_error");
+  assert.equal(classifiedNoStatus.retryable, true);
+
+  const wrapped400 = new ProviderBusinessError({
+    providerId: "relay",
+    providerKind: "openai-compatible",
+    providerMessage: "SSLV3_ALERT_BAD_RECORD_MAC",
+    statusCode: 400,
+  });
+  assert.equal(classifyModelFailure(wrapped400).retryable, false);
+
+  const wrappedCert = new ProviderBusinessError({
+    providerId: "relay",
+    providerKind: "openai-compatible",
+    providerCode: "CERT_HAS_EXPIRED",
+    providerMessage: "SSLV3_ALERT_BAD_RECORD_MAC",
+    responseStatus: 200,
+  });
+  assert.equal(classifyModelFailure(wrappedCert).retryable, false);
 });

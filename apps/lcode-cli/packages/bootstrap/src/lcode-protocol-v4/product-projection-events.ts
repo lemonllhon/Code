@@ -24,12 +24,12 @@ import {
 } from "./product-projection-hooks.js";
 import {
   acceptsActiveModelEvent,
-  setApiRetry,
   onModelNetworkStatus,
   onStreamRecoveryStarted,
   onStreamRecoveryTailDiscarded,
   onStreamRecoveryRetryStarted,
 } from "./product-projection-model-recovery.js";
+import { clearApiRetryAndNonCompactActivity } from "./product-projection-activity.js";
 import { isLCodeModelRetryRecoveryProgressPayload } from "@lcode/shared";
 import { onModelStreaming } from "./product-projection-model-stream.js";
 import { turnIdOf, ms } from "./product-projection-rows.js";
@@ -154,9 +154,14 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
           event.payload as unknown as Record<string, unknown>,
         );
       const streamingDeltas = onModelStreaming(host, fact);
-      return shouldClearApiRetry
-        ? [...streamingDeltas, ...setApiRetry(host, null)]
-        : streamingDeltas;
+      const controlDeltas =
+        shouldClearApiRetry || streamingDeltas.length > 0
+          ? clearApiRetryAndNonCompactActivity(host, {
+              clearApiRetry: shouldClearApiRetry,
+              clearActivity: streamingDeltas.length > 0,
+            })
+          : [];
+      return controlDeltas.length > 0 ? [...streamingDeltas, ...controlDeltas] : streamingDeltas;
     }
     case SessionEventType.ModelNetworkStatus:
       return [
@@ -187,11 +192,21 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
       return onModelPromptRequest(host, event);
     case SessionEventType.MicrocompactBoundary:
       return onMicrocompact(host, event);
-    case SessionEventType.ToolCallScheduled:
-      return staleTurn ? [] : onToolCallScheduled(host, event);
+    case SessionEventType.ToolCallScheduled: {
+      if (staleTurn) return [];
+      const toolDeltas = onToolCallScheduled(host, event);
+      return toolDeltas.length > 0
+        ? [...toolDeltas, ...clearApiRetryAndNonCompactActivity(host, { clearActivity: true })]
+        : toolDeltas;
+    }
     case SessionEventType.ToolCallStarted:
-    case SessionEventType.ToolCallProgress:
-      return staleTurn ? [] : onToolCallActivity(host, event);
+    case SessionEventType.ToolCallProgress: {
+      if (staleTurn) return [];
+      const toolDeltas = onToolCallActivity(host, event);
+      return toolDeltas.length > 0
+        ? [...toolDeltas, ...clearApiRetryAndNonCompactActivity(host, { clearActivity: true })]
+        : toolDeltas;
+    }
     case SessionEventType.ToolCallResult:
       return staleTurn ? [] : onToolCallResult(host, event);
     case SessionEventType.ToolCallError:

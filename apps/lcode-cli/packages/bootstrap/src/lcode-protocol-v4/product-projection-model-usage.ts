@@ -14,9 +14,13 @@ import {
   type ConversationDelta,
 } from "@lcode/shared/lcode-protocol-v4";
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
-import { acceptsActiveModelEvent, setApiRetry } from "./product-projection-model-recovery.js";
+import { acceptsActiveModelEvent } from "./product-projection-model-recovery.js";
+import { clearApiRetryAndNonCompactActivity } from "./product-projection-activity.js";
 import { turnIdOf, findRow } from "./product-projection-rows.js";
-import { DIRECTORY_INSTRUCTION_MAX_SOURCES, appliedDirectoryInstructionsSchema } from "@lcode/shared";
+import {
+  DIRECTORY_INSTRUCTION_MAX_SOURCES,
+  appliedDirectoryInstructionsSchema,
+} from "@lcode/shared";
 
 type ModelCompleteHost = Pick<
   ProductProjectionState,
@@ -33,14 +37,16 @@ export function onModelPromptRequest(
   host: ModelCompleteHost,
   event: SessionEvent,
 ): ConversationDelta[] {
-  const { promptInstruction, providerId, modelId, directoryInstructions } = event.payload as ModelRequestPayload;
+  const { promptInstruction, providerId, modelId, directoryInstructions } =
+    event.payload as ModelRequestPayload;
   const rules = appliedDirectoryInstructionsSchema.safeParse(directoryInstructions);
   if (promptInstruction === undefined && !rules.success) return [];
   const id = host.turnHeaderRowIdByTurnId.get(turnIdOf(host, event));
   const row = id === undefined ? undefined : findRow(host, id);
   if (row?.kind !== "turnHeader") return [];
   const previous = row.promptRequests?.at(-1);
-  const samePrompt = previous &&
+  const samePrompt =
+    previous &&
     previous.providerId === providerId &&
     previous.modelId === modelId &&
     previous.instruction?.planId === promptInstruction?.planId &&
@@ -54,11 +60,17 @@ export function onModelPromptRequest(
       op: "row.upserted",
       row: {
         ...row,
-        ...(updatePrompt ? { promptRequests: [
-          ...(row.promptRequests ?? []).slice(-19),
-          { providerId, modelId, instruction: promptInstruction },
-        ] } : {}),
-        ...(sources ? { directoryInstructions: sources.slice(-DIRECTORY_INSTRUCTION_MAX_SOURCES) } : {}),
+        ...(updatePrompt
+          ? {
+              promptRequests: [
+                ...(row.promptRequests ?? []).slice(-19),
+                { providerId, modelId, instruction: promptInstruction },
+              ],
+            }
+          : {}),
+        ...(sources
+          ? { directoryInstructions: sources.slice(-DIRECTORY_INSTRUCTION_MAX_SOURCES) }
+          : {}),
       },
     },
   ];
@@ -66,7 +78,9 @@ export function onModelPromptRequest(
 
 export function onModelComplete(host: ModelCompleteHost, event: SessionEvent): ConversationDelta[] {
   const payload = event.payload as ModelCompletePayload;
-  const retryClearDeltas = acceptsActiveModelEvent(host, event) ? setApiRetry(host, null) : [];
+  const retryClearDeltas = acceptsActiveModelEvent(host, event)
+    ? clearApiRetryAndNonCompactActivity(host, { clearApiRetry: true, clearActivity: true })
+    : [];
   // 与旧 reducer 同一裁决：只有主会话往返才能覆盖 context 水位。
   const isMainTurn =
     payload.querySource !== undefined

@@ -1,0 +1,244 @@
+import type {
+  ReasoningRow,
+  SessionActivitySummary,
+  TimelineMarkerRow,
+  ToolCallRow,
+} from "@lcode/shared/lcode-protocol-v4";
+import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
+
+export const LONG_CONTEXT_WAIT_THRESHOLD_MS = 5_000;
+export const LONG_CONTEXT_TOKEN_THRESHOLD = 80_000;
+
+const MAX_TARGET_CHARS = 40;
+const MAX_BASENAME_CHARS = 48;
+const MAX_BASH_TAIL_CHARS = 120;
+const ANSI_ESCAPE_PATTERN =
+  // 仅剥离 CSI/OSC 控制序列，避免终端颜色代码污染折叠单行预览。
+  new RegExp(String.raw`\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))`, "gu");
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readFirstNonEmptyString(
+  record: Record<string, unknown> | null,
+  keys: readonly string[],
+): string | undefined {
+  if (!record) return undefined;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return undefined;
+}
+
+function truncateText(text: string, maxChars: number): string {
+  const collapsed = text.replace(/\s+/gu, " ").trim();
+  if (collapsed.length <= maxChars) return collapsed;
+  return `${collapsed.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+}
+
+function formatBasename(pathText: string): string | undefined {
+  const normalized = pathText.replace(/[\\/]+$/u, "");
+  if (!normalized) return undefined;
+  const segments = normalized.split(/[\\/]/u).filter(Boolean);
+  const last = segments.at(-1);
+  return last ? truncateText(last, MAX_BASENAME_CHARS) : undefined;
+}
+
+function formatSafeUrlTarget(rawUrl: string): string | undefined {
+  try {
+    const parsed = new URL(rawUrl);
+    const pathname = parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
+    return truncateText(`${parsed.hostname}${pathname}`, MAX_TARGET_CHARS);
+  } catch {
+    return undefined;
+  }
+}
+
+function formatSafeGitSubcommand(raw: string): string | undefined {
+  const tokens = raw
+    .trim()
+    .split(/\s+/u)
+    .filter((token) => token.length > 0 && !token.startsWith("-"));
+  if (tokens.length === 0) return undefined;
+  const first = tokens[0] === "git" ? tokens[1] : tokens[0];
+  return first ? truncateText(first, 24) : undefined;
+}
+
+export function formatToolOperationTarget(row: ToolCallRow): string | undefined {
+  const input = asRecord(row.input);
+  if (!input) return undefined;
+  const normalized = row.toolName.toLowerCase();
+  if (
+    normalized === "read" ||
+    normalized === "readfile" ||
+    normalized === "edit" ||
+    normalized === "fileedit" ||
+    normalized === "multiedit" ||
+    normalized === "write" ||
+    normalized === "filewrite" ||
+    normalized === "delete"
+  ) {
+    const pathText = readFirstNonEmptyString(input, [
+      "file_path",
+      "filePath",
+      "path",
+      "target_file",
+      "filename",
+    ]);
+    return pathText ? formatBasename(pathText) : undefined;
+  }
+  if (normalized === "grep" || normalized === "search" || normalized === "ripgrep") {
+    const pattern = readFirstNonEmptyString(input, ["pattern", "query", "regex"]);
+    return pattern ? truncateText(pattern, MAX_TARGET_CHARS) : undefined;
+  }
+  if (normalized === "glob" || normalized === "findfiles") {
+    const pattern = readFirstNonEmptyString(input, ["pattern", "glob", "path"]);
+    return pattern ? truncateText(pattern, MAX_TARGET_CHARS) : undefined;
+  }
+  if (normalized === "git") {
+    const subcommand = readFirstNonEmptyString(input, [
+      "subcommand",
+      "action",
+      "operation",
+      "command",
+    ]);
+    return subcommand ? formatSafeGitSubcommand(subcommand) : undefined;
+  }
+  if (normalized === "readsessioncontext") {
+    const target = readFirstNonEmptyString(input, ["query", "topic", "section", "target"]);
+    return target ? truncateText(target, 36) : undefined;
+  }
+  if (normalized === "sessionhistorysearch") {
+    const query = readFirstNonEmptyString(input, ["query", "pattern", "keyword"]);
+    return query ? truncateText(query, 36) : undefined;
+  }
+  if (normalized === "websearch") {
+    const query = readFirstNonEmptyString(input, ["query", "q"]);
+    return query ? truncateText(query, MAX_TARGET_CHARS) : undefined;
+  }
+  if (normalized === "webfetch") {
+    const url = readFirstNonEmptyString(input, ["url"]);
+    return url ? formatSafeUrlTarget(url) : undefined;
+  }
+  return undefined;
+}
+
+export function formatToolOperationLabel(row: ToolCallRow): string {
+  const input = asRecord(row.input);
+  // 只使用已提交的操作说明；命令正文、原始输出和推理不作为状态标题。
+  if (row.toolName === "Bash" && input && typeof input.description === "string") {
+    return input.description.slice(0, 160).trim() || row.toolName;
+  }
+  const target = formatToolOperationTarget(row);
+  return target ? `${row.toolName} ${target}` : row.toolName;
+}
+
+export function resolveSemanticToolKindMessageId(toolName: string): string | undefined {
+  switch (toolName.toLowerCase()) {
+    case "readsessioncontext":
+      return "chat.toolCall.kind.sessionContext";
+    case "sessionhistorysearch":
+      return "chat.toolCall.kind.sessionHistorySearch";
+    case "git":
+      return "chat.toolCall.kind.git";
+    case "websearch":
+      return "chat.toolCall.kind.webSearch";
+    case "webfetch":
+      return "chat.toolCall.kind.webFetch";
+    default:
+      return undefined;
+  }
+}
+
+export function extractRunningBashTailLine(row: ToolCallRow): string | undefined {
+  if (row.toolName !== "Bash" || row.status !== "running" || !row.output) return undefined;
+  const raw =
+    row.output.display?.kind === "bash_output" ? row.output.display.output : row.output.text;
+  if (!raw) return undefined;
+  const cleaned = raw.replace(ANSI_ESCAPE_PATTERN, "");
+  const lines = cleaned.split(/\r?\n/u);
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const trimmed = lines[index]?.trim();
+    if (trimmed) {
+      return truncateText(trimmed, MAX_BASH_TAIL_CHARS);
+    }
+  }
+  return undefined;
+}
+
+export function formatCompactTokenCount(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return "0";
+  if (tokens >= 1_000_000) {
+    return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/u, "")}M`;
+  }
+  if (tokens >= 10_000) {
+    return `${Math.round(tokens / 1_000)}k`;
+  }
+  if (tokens >= 1_000) {
+    return `${(tokens / 1_000).toFixed(1).replace(/\.0$/u, "")}k`;
+  }
+  return String(Math.floor(tokens));
+}
+
+export interface SessionActivityDisplay {
+  messageId:
+    | "chat.activity.preparing"
+    | "chat.activity.waitingForModel"
+    | "chat.activity.waitingForModelLongContext"
+    | "chat.activity.compacting";
+  values?: { tokens: string };
+  waitMsUntilLongContext?: number;
+}
+
+export function resolveSessionActivityDisplay(
+  activity: SessionActivitySummary,
+  nowMs: number,
+): SessionActivityDisplay {
+  if (activity.phase === "preparing") {
+    return { messageId: "chat.activity.preparing" };
+  }
+  if (activity.phase === "compacting") {
+    return { messageId: "chat.activity.compacting" };
+  }
+  const inputTokens = activity.inputTokens ?? 0;
+  if (inputTokens >= LONG_CONTEXT_TOKEN_THRESHOLD) {
+    const elapsedMs = Math.max(0, nowMs - activity.startedAt);
+    if (elapsedMs >= LONG_CONTEXT_WAIT_THRESHOLD_MS) {
+      return {
+        messageId: "chat.activity.waitingForModelLongContext",
+        values: { tokens: formatCompactTokenCount(inputTokens) },
+      };
+    }
+    return {
+      messageId: "chat.activity.waitingForModel",
+      waitMsUntilLongContext: LONG_CONTEXT_WAIT_THRESHOLD_MS - elapsedMs,
+    };
+  }
+  return { messageId: "chat.activity.waitingForModel" };
+}
+
+export function isRunningMaintenanceTimelineMarker(
+  row: AssistantWorkRow,
+): row is TimelineMarkerRow {
+  return (
+    row.kind === "timelineMarker" &&
+    ((row.marker.type === "compact" && row.marker.status === "running") ||
+      (row.marker.type === "goalVerify" && row.marker.outcome === "running"))
+  );
+}
+
+export function isLiveProcessRowActive(
+  row: ReasoningRow | ToolCallRow | TimelineMarkerRow,
+): boolean {
+  if (row.kind === "timelineMarker") return isRunningMaintenanceTimelineMarker(row);
+  if (row.kind === "reasoning") return row.state === "streaming";
+  return (
+    row.status === "running" || row.status === "inputStreaming" || row.status === "pendingApproval"
+  );
+}

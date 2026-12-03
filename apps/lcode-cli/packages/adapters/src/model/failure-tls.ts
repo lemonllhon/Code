@@ -52,18 +52,26 @@ export function isTransientTlsTransportFailure(error: unknown): boolean {
   while (current !== null && typeof current === "object" && !seen.has(current)) {
     seen.add(current);
     const record = current as Record<string, unknown>;
-    const code = typeof record.code === "string" ? record.code.toUpperCase() : undefined;
-    if (code && TRANSIENT_TLS_TRANSPORT_CODES.has(code)) {
-      return true;
+    const summaryError = readSummaryErrorRecord(record.responseBodySummary);
+    for (const rawCode of [record.code, record.providerCode, summaryError?.code]) {
+      const code = typeof rawCode === "string" ? rawCode.toUpperCase() : undefined;
+      if (code && TRANSIENT_TLS_TRANSPORT_CODES.has(code)) {
+        return true;
+      }
     }
     const name = typeof record.name === "string" ? record.name : undefined;
-    const message = typeof record.message === "string" ? record.message : undefined;
-    if (
-      name !== "SyntaxError" &&
-      message &&
-      TRANSIENT_TLS_TRANSPORT_PATTERNS.some((pattern) => message.includes(pattern))
-    ) {
-      return true;
+    if (name !== "SyntaxError") {
+      // 根因：AI SDK / SSE 路径会把底层 BoringSSL BAD_RECORD_MAC 包装成 ProviderBusinessError，
+      // 真实文本可能落在 providerMessage 或 responseBodySummary.error.message。
+      for (const rawMessage of [record.message, record.providerMessage, summaryError?.message]) {
+        const message = typeof rawMessage === "string" ? rawMessage : undefined;
+        if (
+          message &&
+          TRANSIENT_TLS_TRANSPORT_PATTERNS.some((pattern) => message.includes(pattern))
+        ) {
+          return true;
+        }
+      }
     }
     current = record.cause;
   }
@@ -77,9 +85,22 @@ function hasTlsFailureCode(error: unknown, seen = new WeakSet<object>()): boolea
   seen.add(error);
 
   const record = error as Record<string, unknown>;
-  if (isTlsFailure(typeof record.code === "string" ? record.code : undefined)) {
-    return true;
+  const summaryError = readSummaryErrorRecord(record.responseBodySummary);
+  for (const rawCode of [record.code, record.providerCode, summaryError?.code]) {
+    if (isTlsFailure(typeof rawCode === "string" ? rawCode : undefined)) {
+      return true;
+    }
   }
 
   return hasTlsFailureCode(record.cause, seen);
+}
+
+function readSummaryErrorRecord(summary: unknown): Record<string, unknown> | undefined {
+  if (summary === null || typeof summary !== "object") {
+    return undefined;
+  }
+  const nested = (summary as Record<string, unknown>).error;
+  return nested !== null && typeof nested === "object"
+    ? (nested as Record<string, unknown>)
+    : undefined;
 }

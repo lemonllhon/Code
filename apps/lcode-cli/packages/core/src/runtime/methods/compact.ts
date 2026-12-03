@@ -28,7 +28,10 @@ import {
   resolveModelStepMaxOutputTokens,
   resolveNormalRequestMaxOutputTokens,
 } from "./model-token-limits.js";
-import { activateBackgroundCompact } from "./compact-background.js";
+import {
+  activateBackgroundCompact,
+  maybeDeferMidTurnSoftBudgetCompact,
+} from "./compact-background.js";
 import type {
   AutoCompactLoopContext,
   AutoCompactOutcome,
@@ -150,6 +153,9 @@ export async function autoCompactIfNeeded(
     return "skipped";
   }
 
+  if (maybeDeferMidTurnSoftBudgetCompact(this, context, decision, activeEntries, turnTraceContext))
+    return "skipped";
+
   if (context.rapidRefill.shouldBlock) {
     // 工作预算不是硬容量；软预算候选不得把合法请求变成 rapid-refill 终止错误。
     if (decision.tokenCount < decision.capacityThreshold) return "skipped";
@@ -201,9 +207,7 @@ export async function autoCompactIfNeeded(
         ...(context.model ? { model: context.model } : {}),
       },
     );
-    if (compactResult.outcome === "skipped") {
-      return "skipped";
-    }
+    if (compactResult.outcome === "skipped") return "skipped";
     context.turnRequestState.entries = compactResult.entries;
     this.autoCompactConsecutiveFailures = 0;
     this.logger?.info("Auto compact completed", {
@@ -360,9 +364,7 @@ export async function reactiveCompactAfterContextExceeded(
         model: context.model,
       },
     );
-    if (compactResult.outcome === "skipped") {
-      return "skipped";
-    }
+    if (compactResult.outcome === "skipped") return "skipped";
     context.turnRequestState.entries = compactResult.entries;
     this.autoCompactConsecutiveFailures = 0;
     this.logger?.info("Reactive compact completed; retrying model request", {

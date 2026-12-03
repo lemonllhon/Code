@@ -4,6 +4,10 @@ import {
   isConversationReasoningRowVisible,
   type ConversationRowRenderContext,
 } from "./conversationRowContext.js";
+import {
+  isLiveProcessRowActive,
+  isRunningMaintenanceTimelineMarker,
+} from "./conversationToolLiveSummary.js";
 import type { AssistantWorkRow, ConversationTurnFlowItem } from "./conversationTurnFlowItems.js";
 
 function latestCandidate(
@@ -13,6 +17,13 @@ function latestCandidate(
     "messageStreamShowReasoning" | "messageStreamFirstReasoningRowId" | "messageStreamShowTodos"
   >,
 ) {
+  // 根因：自动压缩或目标验证期间，运行中的 timelineMarker 位于 assistantHistory，折叠态此前
+  // 只扫描 text/reasoning/toolCall，导致用户看到静默“工作中 N 秒”而不知正在压缩。优先返回
+  // 运行中的维护 marker，保证折叠态及时呈现真实进度。
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = rows[index]!;
+    if (isRunningMaintenanceTimelineMarker(row)) return row;
+  }
   for (let index = rows.length - 1; index >= 0; index--) {
     const row = rows[index]!;
     if (row.kind === "assistantText" && row.text.trim()) return row;
@@ -67,4 +78,44 @@ export function latestFoldedConversationProcessRow(
     }
   }
   return undefined;
+}
+
+export function resolveWorkSegmentLiveFeedback(options: {
+  rows: readonly AssistantWorkRow[];
+  flowItems: readonly ConversationTurnFlowItem[];
+  context: ConversationRowRenderContext;
+  open: boolean;
+  reviewing: boolean;
+  showLiveProcess: boolean;
+  showMaintenanceLiveProcess: boolean;
+}) {
+  const { rows, flowItems, context, open, reviewing, showLiveProcess, showMaintenanceLiveProcess } =
+    options;
+  const candidate =
+    (showLiveProcess || showMaintenanceLiveProcess) && !reviewing
+      ? latestFoldedConversationProcessRow(rows, context, flowItems)
+      : undefined;
+  // 根因：自动压缩期间 chatLoadingBlockedByActiveWork 会关闭底部 ChatLoading（showLiveProcess=false），
+  // 若同步压制折叠态实时行，折叠中的「正在压缩上下文」marker 会被完全隐藏。当存在运行中的维护
+  // marker（compact / goalVerify）时，允许在折叠态单独浮出该 marker。
+  const latestRow = showLiveProcess || candidate?.kind === "timelineMarker" ? candidate : undefined;
+  const liveRow = open ? undefined : latestRow;
+  const hasRunningMaintenanceMarker = rows.some(isRunningMaintenanceTimelineMarker);
+  const hasActiveCandidateRow = candidate !== undefined && isLiveProcessRowActive(candidate);
+  const liveActivity =
+    !reviewing &&
+    context.sessionActivity &&
+    (showLiveProcess ||
+      (showMaintenanceLiveProcess && context.sessionActivity.phase === "compacting")) &&
+    !hasActiveCandidateRow &&
+    !(context.sessionActivity.phase === "compacting" && open && hasRunningMaintenanceMarker)
+      ? context.sessionActivity
+      : undefined;
+  return {
+    latestRow,
+    liveRow: liveActivity ? undefined : liveRow,
+    liveActivity,
+    hideHeaderToolAction:
+      showLiveProcess || Boolean(liveActivity) || liveRow?.kind === "timelineMarker",
+  };
 }

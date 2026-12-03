@@ -1,14 +1,17 @@
 import { resolveModelCompactConfig } from "../../compact/execution-policy.js";
 import {
+  CompactPhase,
   CompactTrigger,
   CompactTimelineStatus,
   SessionEventType,
   createMessageId,
   shouldAutoCompact,
+  traceContextToLogContext,
   type Model,
   type SessionEvent,
   type TraceContext,
 } from "../deps.js";
+import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import { BackgroundCompactCandidate } from "../../compact/background-candidate.js";
 import { DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS } from "../../compact/working-budget.js";
 import {
@@ -39,6 +42,7 @@ import { persistBackgroundCompact, restoreBackgroundCompact } from "./compact-ba
 
 export type RuntimeBackgroundCompact = BackgroundCompactCandidate<ReadyCompact>;
 const PREPARE_RATIO = 0.8;
+const MID_TURN_SOFT_SYNC_CEILING_RATIO = 1.4;
 const identity = backgroundIdentity;
 
 /** Runtime idle maintenance shares the original model/ledger/admission. */
@@ -46,6 +50,10 @@ export function scheduleBackgroundCompact(
   runtime: AgentRuntimeInternal,
   model: Model,
   traceContext: TraceContext,
+  options?: {
+    entries?: readonly RuntimeMessageEntry[];
+    reason?: "idle" | "mid_turn_soft_budget";
+  },
 ): Promise<void> | undefined {
   if (!backgroundCompactEligible(runtime)) return;
   if (
@@ -59,21 +67,24 @@ export function scheduleBackgroundCompact(
       module: "core.runtime",
       reason,
     });
+  const sourceEntries = options?.entries ?? runtime.messageHistory.borrowReadOnlyRuntimeEntries();
   const entries = [
-    ...filterTurnRecallOverlayEntries(
-      filterOutputTokenContinuationEntries(runtime.messageHistory.borrowReadOnlyRuntimeEntries()),
-    ),
+    ...filterTurnRecallOverlayEntries(filterOutputTokenContinuationEntries(sourceEntries)),
   ];
   const messages = buildProviderRequestMessages({ entries, applyCacheControl: false }).messages;
+  const isMidTurnSoftBudget = options?.reason === "mid_turn_soft_budget";
+  const resolvedWorkingContextTokens =
+    resolveModelCompactConfig(runtime.config.compact, model).workingContextTokens ??
+    DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS;
   const config = {
     ...resolveModelCompactConfig(runtime.config.compact, model),
     contextWindow: model.properties.contextWindow,
     maxOutputTokens: resolveNormalRequestMaxOutputTokens({
       modelMaxOutputTokens: model.optionSpecs.maxOutputTokens.max,
     }),
-    workingContextTokens:
-      (resolveModelCompactConfig(runtime.config.compact, model).workingContextTokens ??
-        DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS) * PREPARE_RATIO,
+    workingContextTokens: isMidTurnSoftBudget
+      ? resolvedWorkingContextTokens
+      : resolvedWorkingContextTokens * PREPARE_RATIO,
     modelContextBudgetStrategy: runtime.config.modelContextBudgetStrategy,
   };
   const decision = shouldAutoCompact({
@@ -241,4 +252,57 @@ export async function activateBackgroundCompact(
     operationId: commitContext.compactTimeline.operationId,
   });
   return result.outcome === "compacted";
+}
+
+export function maybeDeferMidTurnSoftBudgetCompact(
+  runtime: AgentRuntimeInternal,
+  context: AutoCompactLoopContext,
+  decision: {
+    capacityThreshold: number;
+    threshold: number;
+    tokenCount: number;
+  },
+  activeEntries: readonly RuntimeMessageEntry[],
+  traceContext: TraceContext,
+): boolean {
+  if (context.phase !== CompactPhase.MidTurn || decision.threshold >= decision.capacityThreshold) {
+    return false;
+  }
+  const softSyncCeiling = Math.min(
+    decision.capacityThreshold,
+    Math.floor(decision.threshold * MID_TURN_SOFT_SYNC_CEILING_RATIO),
+  );
+  if (decision.tokenCount >= softSyncCeiling) {
+    return false;
+  }
+  if (
+    !backgroundCompactEligible(runtime) ||
+    context.model.executionPolicy?.context.background === false ||
+    context.model.executionPolicy?.context.enabled === false
+  ) {
+    return false;
+  }
+  // 根因：大窗口模型轮中刚越过 192k 软工作预算时距硬容量仍有充裕余量，此前同步摘要会阻塞前台
+  // 30+ 秒并打碎正在命中的热前缀缓存。修复依据：低于 1.4x 软同步上限时非阻塞启动后台候选，
+  // 让前台沿用热缓存继续推进，待候选 ready 后在下一步边界由 activateBackgroundCompact 零等待切换。
+  const pendingAlready = runtime.backgroundCompact?.state === "pending";
+  if (!pendingAlready) {
+    scheduleBackgroundCompact(runtime, context.model, traceContext, {
+      entries: activeEntries,
+      reason: "mid_turn_soft_budget",
+    });
+  }
+  if (runtime.backgroundCompact?.state !== "pending") {
+    return false;
+  }
+  runtime.logger?.info("Mid-turn soft-budget compaction deferred to background candidate", {
+    ...traceContextToLogContext(traceContext),
+    capacityThreshold: decision.capacityThreshold,
+    event: "compact.foreground.deferred",
+    inputCount: decision.tokenCount,
+    module: "core.runtime",
+    reason: pendingAlready ? "mid_turn_background_pending" : "mid_turn_background_started",
+    softSyncCeiling,
+  });
+  return true;
 }

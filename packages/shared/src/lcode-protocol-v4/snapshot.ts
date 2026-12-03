@@ -23,10 +23,10 @@ import {
   executionFailoverEligibleBackgroundWorkIdsSchema,
   executionFailoverStateSchema,
 } from "./execution-failover.js";
-
 import { workspaceHookReviewRequestPayloadSchema } from "./workspace-hook-review.js";
 import { workflowRunsStateSchema } from "./workflow-runs.js";
 import { sessionConfigStateSchema, sessionModelTransitionSchema } from "./session-config.js";
+import { sessionActivitySummarySchema } from "./session-activity.js";
 export {
   sessionConfigStateSchema,
   sessionModelTransitionSchema,
@@ -35,8 +35,7 @@ export {
 } from "./session-config.js";
 // ── SessionControl ──
 export const sessionPhaseSchema = z.enum([
-  // draft 裁决保留——纯内存态、sessions-index 可见、无 row、
-  // 不落盘、CLI 重启即消失；firstInput 到达 → prewarming/running。
+  // draft 裁决保留——纯内存态、sessions-index 可见、无 row、不落盘、CLI 重启即消失；firstInput → prewarming/running。
   "draft",
   "prewarming",
   "running",
@@ -148,6 +147,7 @@ export const sessionControlSchema = z.object({
   activeWorks: z.array(activeWorkSummarySchema),
   lastError: sessionErrorInfoSchema.nullable(),
   apiRetry: apiRetryStateSchema.nullable(),
+  activity: sessionActivitySummarySchema.optional(),
   lastSettledInputCommandId: z.string().optional(),
 });
 export type SessionControl = z.infer<typeof sessionControlSchema>;

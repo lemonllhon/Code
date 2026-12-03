@@ -247,6 +247,7 @@ export function onCompactLifecycle(
         canStop: true,
         stopState: "stoppable",
         stopTargetKind: otherWorks.length > 0 ? "mixed" : "compact",
+        activity: { phase: "compacting", startedAt: ms(event) },
       }),
     });
   } else {
@@ -254,6 +255,7 @@ export function onCompactLifecycle(
       op: "state.updated",
       patch: controlPatch(host, {
         activeWorks: otherWorks,
+        activity: undefined,
         ...(otherWorks.length === 0
           ? {
               canStop: false,

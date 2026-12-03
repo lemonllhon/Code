@@ -1,21 +1,11 @@
 import { extractPlanStepsFromToolInput, isMainAgentToolProjectionSource } from "@lcode/shared";
 import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import { formatToolOperationLabel } from "./conversationToolLiveSummary.js";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
 import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 
 export function conversationWorkOperation(row: ToolCallRow): string {
-  const input = row.input;
-  // 只使用已提交的操作说明；命令正文、原始输出和推理不作为状态标题。
-  if (
-    row.toolName === "Bash" &&
-    input &&
-    typeof input === "object" &&
-    "description" in input &&
-    typeof input.description === "string"
-  ) {
-    return input.description.slice(0, 160).trim() || row.toolName;
-  }
-  return row.toolName;
+  return formatToolOperationLabel(row);
 }
 
 type ReportedExit = { name: string; code: string; source: string };

@@ -265,6 +265,7 @@ export function onTurnStarted(
         // 新一轮被接受后，旧错误不再是当前事实（与旧 reducer 同一裁决）。
         lastError: null,
         apiRetry: null,
+        activity: { phase: "preparing", startedAt: ms(event) },
       }),
     });
   }

@@ -3,7 +3,6 @@ import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { Fragment, memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import {
   TID_CHAT_ASSISTANT_HISTORY_CONTENT,
-  TID_CHAT_ASSISTANT_HISTORY_TRIGGER,
   TID_CHAT_BACKGROUND_RESULT_TITLE,
   TID_CHAT_LOADING,
   TID_V4_ROW,
@@ -50,11 +49,14 @@ import {
 } from "@/v4/conversationAssistantWorkItems.js";
 import type { ConversationCuaGroupEvent } from "@/v4/conversationCuaGroups.js";
 import { ConversationWorkPhases } from "./ConversationWorkPhases.js";
-import { ConversationHistoryTrigger } from "./ConversationHistoryTrigger.js";
+import { AssistantHistoryStatus } from "./ConversationHistoryTrigger.js";
 import { ConversationMomentPicker } from "./ConversationMomentPicker.js";
 import { resolvePinnedMomentRows, type ConversationWorkMoment } from "./conversationWorkMoments.js";
-import { latestFoldedConversationProcessRow } from "./conversationLiveProcess.js";
-import { ConversationLiveProcessRow } from "./ConversationLiveProcessRow.js";
+import { resolveWorkSegmentLiveFeedback } from "./conversationLiveProcess.js";
+import {
+  ConversationLiveProcessRow,
+  ConversationSessionActivityRow,
+} from "./ConversationLiveProcessRow.js";
 import { ConversationAgentToolCallRow } from "@/v4/ConversationAgentToolCallRow.js";
 import { ConversationFileSummaryPanel } from "@/v4/ConversationFileSummaryPanel.js";
 import { WorkflowNotificationToolRow } from "@/v4/WorkflowNotificationToolRow.js";
@@ -78,7 +80,6 @@ import type {
   ConversationTurnRenderUnit,
   ConversationTurnWorkSegment,
 } from "@/v4/conversationTurnRenderUnits.js";
-import { formatConversationWorkDuration } from "@/v4/conversationWorkDuration.js";
 import { ConversationTurnRow, resolveAssistantCopyText } from "@/v4/ConversationTurnRow.js";
 import { ConversationHookDetailsAction } from "@/v4/ConversationHookDetailsAction.js";
 import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
@@ -507,48 +508,10 @@ function CronAutomationTurnCards({
   );
 }
 
-function AssistantHistoryStatus({
-  segment,
-  open,
-  hideToolAction,
-  momentPicker,
-}: {
-  segment: ConversationTurnWorkSegment;
-  open: boolean;
-  hideToolAction?: boolean;
-  momentPicker: ReactNode;
-}) {
-  const { intl, locale } = useLCodeIntl();
-  const durationLabel = formatConversationWorkDuration(
-    segment.workStatus?.durationMs,
-    intl,
-    locale,
-  );
-  const label =
-    segment.workStatus?.state === "interrupted"
-      ? intl.formatMessage({ id: "chat.history.stopped" })
-      : segment.workStatus?.state === "running"
-        ? intl.formatMessage({ id: "chat.history.workingFor" }, { duration: durationLabel ?? "" })
-        : durationLabel
-          ? intl.formatMessage({ id: "chat.history.workedFor" }, { duration: durationLabel })
-          : intl.formatMessage({ id: "chat.history.worked" });
-
-  return (
-    <ConversationHistoryTrigger
-      label={label}
-      open={open}
-      overview={segment.overview}
-      hideToolAction={hideToolAction}
-      momentPicker={momentPicker}
-      running={segment.workStatus?.state === "running"}
-      testId={testId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
-    />
-  );
-}
-
 function ConversationWorkSegmentFlow({
   segment,
   showLiveProcess,
+  showMaintenanceLiveProcess,
   startedAt,
   context,
   onFork,
@@ -567,6 +530,7 @@ function ConversationWorkSegmentFlow({
 }: {
   segment: ConversationTurnWorkSegment;
   showLiveProcess: boolean;
+  showMaintenanceLiveProcess: boolean;
   startedAt?: number;
   context: ConversationRowRenderContext;
   onFork?: (target: ConversationRowTarget) => void;
@@ -634,17 +598,23 @@ function ConversationWorkSegmentFlow({
   );
   let historyChunkIndex = 0;
   const open = attention || reviewing || (historyOpen ?? segment.assistantHistoryDefaultOpen);
-  const latestRow =
-    showLiveProcess && !reviewing
-      ? latestFoldedConversationProcessRow(segment.assistantWorkRows, context, segment.flowItems)
-      : undefined;
-  const liveRow = open ? undefined : latestRow;
+  const { latestRow, liveRow, liveActivity, hideHeaderToolAction } = resolveWorkSegmentLiveFeedback(
+    {
+      rows: segment.assistantWorkRows,
+      flowItems: segment.flowItems,
+      context,
+      open,
+      reviewing,
+      showLiveProcess,
+      showMaintenanceLiveProcess,
+    },
+  );
   const historyHeader = shouldShowHistoryStatus && (
     <Fragment>
       <AssistantHistoryStatus
         segment={segment}
         open={open}
-        hideToolAction={showLiveProcess}
+        hideToolAction={hideHeaderToolAction}
         momentPicker={
           reading &&
           !attention && (
@@ -825,6 +795,7 @@ function ConversationWorkSegmentFlow({
       })}
       {firstAssistantFlowItemIndex < 0 && historyHeader}
       {liveRow && <ConversationLiveProcessRow row={liveRow} context={context} />}
+      {liveActivity && <ConversationSessionActivityRow activity={liveActivity} />}
     </Collapsible>
   );
 }
@@ -940,6 +911,13 @@ function ConversationTurnFlow({
           key={segment.key}
           segment={segment}
           showLiveProcess={showLoading && segment === latestSegment && !presentableRetry(apiRetry)}
+          showMaintenanceLiveProcess={
+            unit.isLastTurn &&
+            unit.isRunning &&
+            segment === latestSegment &&
+            !context.chatLoadingBlockedByInteraction &&
+            !presentableRetry(apiRetry)
+          }
           startedAt={unit.header?.startedAt}
           context={context}
           onFork={onFork}

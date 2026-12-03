@@ -309,18 +309,21 @@ export async function compactTurnRequestBeforeModelStep(
       recordCompactHistoryRound(state);
       // 新增输入可能很大；使用现成候选后仍需检查当前请求，不能把候选有效误作容量安全。
     }
-    await runtime.microcompactIfNeeded(
-      state.turnTraceContext,
-      state.events,
-      state.turnAbortSignal,
-      {
-        archiveReadAvailable,
-        model: state.model,
-        modelStepIndex: state.modelStepCount,
-        phase: compactPhase,
-        turnRequestState: state.turnRequestState,
-      },
-    );
+    // 在途后台摘要已按当前前缀快照计算；跳过微压缩既保护热前缀缓存，也避免改写早期条目令候选失配。
+    if (runtime.backgroundCompact?.state !== "pending") {
+      await runtime.microcompactIfNeeded(
+        state.turnTraceContext,
+        state.events,
+        state.turnAbortSignal,
+        {
+          archiveReadAvailable,
+          model: state.model,
+          modelStepIndex: state.modelStepCount,
+          phase: compactPhase,
+          turnRequestState: state.turnRequestState,
+        },
+      );
+    }
     throwIfTurnAborted(state.turnAbortSignal);
 
     const rapidRefill = evaluateRapidRefill(state.compactTracking);

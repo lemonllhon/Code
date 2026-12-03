@@ -12,6 +12,10 @@ import {
   type ConversationDelta,
 } from "@lcode/shared/lcode-protocol-v4";
 import { isSessionModelQuerySource } from "./model-output-statistics.js";
+import {
+  clearApiRetryAndNonCompactActivity,
+  waitingForModelActivityPatch,
+} from "./product-projection-activity.js";
 import { positiveInteger } from "./product-projection-model-config.js";
 import { closeStreamingRows } from "./product-projection-model-stream.js";
 import { ms } from "./product-projection-rows.js";
@@ -21,7 +25,12 @@ import { closeOpenToolRows } from "./product-projection-tool-lifecycle.js";
 
 type ModelNetworkStatusHost = Pick<
   ProductProjectionState,
-  "snapshot" | "currentTurnId" | "rowIndexById" | "streamingTextRowId" | "streamingReasoningRowId"
+  | "snapshot"
+  | "currentTurnId"
+  | "rowIndexById"
+  | "streamingTextRowId"
+  | "streamingReasoningRowId"
+  | "contextWindowState"
 >;
 
 type StreamRecoveryTailDiscardedHost = Pick<
@@ -62,7 +71,8 @@ export function onModelNetworkStatus(
       if (speedFallback) deltas.push(speedFallback);
       return deltas;
     }
-    case "model_request_started":
+    case "model_request_started": {
+      const activityPatch = waitingForModelActivityPatch(host, ms(event));
       if (
         host.snapshot.control.stopState === "stopping" &&
         isSessionModelQuerySource(payload.querySource) &&
@@ -73,26 +83,53 @@ export function onModelNetworkStatus(
           ...closeStreamingRows(host, "interrupted"),
           {
             op: "state.updated",
-            patch: controlPatch(host, { stopState: "stoppable", apiRetry: null }),
+            patch: controlPatch(host, {
+              stopState: "stoppable",
+              apiRetry: null,
+              ...activityPatch,
+            }),
           },
         ];
       }
       if (payload.streamRecovery) {
-        return setApiRetry(
-          host,
-          streamRecoveryApiRetry(
-            payload.streamRecovery.retryNumber,
-            payload.streamRecovery.maxRetries,
-            ms(event),
-            host.snapshot.control.apiRetry?.reasonCode ?? "fault.network.sseDisconnected",
-          ),
+        const nextRetry = streamRecoveryApiRetry(
+          payload.streamRecovery.retryNumber,
+          payload.streamRecovery.maxRetries,
+          ms(event),
+          host.snapshot.control.apiRetry?.reasonCode ?? "fault.network.sseDisconnected",
         );
+        const retryChanged = !sameApiRetry(host.snapshot.control.apiRetry, nextRetry);
+        if (!retryChanged && !activityPatch) return [];
+        return [
+          {
+            op: "state.updated",
+            patch: controlPatch(host, {
+              ...(retryChanged ? { apiRetry: nextRetry } : {}),
+              ...activityPatch,
+            }),
+          },
+        ];
       }
       // adapter attempt=2+ 只说明重试请求已发出，不代表连接恢复；
-      // 保持当前状态，等首个有效 text/reasoning/tool 进展再清理，避免标签闪退。
-      return positiveInteger(payload.attempt, 1) <= 1 ? setApiRetry(host, null) : [];
+      // 保持当前重试状态，等首个有效 text/reasoning/tool 进展再清理，避免标签闪退。
+      const clearRetry =
+        positiveInteger(payload.attempt, 1) <= 1 && host.snapshot.control.apiRetry !== null;
+      if (!clearRetry && !activityPatch) return [];
+      return [
+        {
+          op: "state.updated",
+          patch: controlPatch(host, {
+            ...(clearRetry ? { apiRetry: null } : {}),
+            ...activityPatch,
+          }),
+        },
+      ];
+    }
     case "model_request_completed":
-      return setApiRetry(host, null);
+      return clearApiRetryAndNonCompactActivity(host, {
+        clearApiRetry: true,
+        clearActivity: true,
+      });
     case "model_request_failed":
       if (
         payload.reason === "cancelled" &&
@@ -108,15 +145,27 @@ export function onModelNetworkStatus(
           ...closeStreamingRows(host, "interrupted", { retainForQueuedDeltas: true }),
           {
             op: "state.updated",
-            patch: controlPatch(host, { stopState: "stopping", apiRetry: null }),
+            patch: controlPatch(host, {
+              stopState: "stopping",
+              apiRetry: null,
+              ...(host.snapshot.control.activity?.phase !== "compacting"
+                ? { activity: undefined }
+                : {}),
+            }),
           },
         ];
       }
-      return payload.retryable ? [] : setApiRetry(host, null);
-    case "model_stream_stalled":
-    case "model_first_provider_event":
+      return payload.retryable
+        ? []
+        : clearApiRetryAndNonCompactActivity(host, {
+            clearApiRetry: true,
+            clearActivity: true,
+          });
     case "model_first_content":
     case "model_first_text":
+      return clearApiRetryAndNonCompactActivity(host, { clearActivity: true });
+    case "model_stream_stalled":
+    case "model_first_provider_event":
     // 准入等待的两端是 runtime 观测，不是 UI 状态：
     // 不映射成重试/等待标签。
     case "model_request_queued":
@@ -240,16 +289,7 @@ export function setApiRetry(
   host: SetApiRetryHost,
   apiRetry: ApiRetryState | null,
 ): ConversationDelta[] {
-  const current = host.snapshot.control.apiRetry;
-  if (
-    current === apiRetry ||
-    (current !== null &&
-      apiRetry !== null &&
-      current.attempt === apiRetry.attempt &&
-      current.maxAttempts === apiRetry.maxAttempts &&
-      current.nextRetryAt === apiRetry.nextRetryAt &&
-      current.reasonCode === apiRetry.reasonCode)
-  ) {
+  if (sameApiRetry(host.snapshot.control.apiRetry, apiRetry)) {
     return [];
   }
   return [
@@ -258,6 +298,18 @@ export function setApiRetry(
       patch: controlPatch(host, { apiRetry }),
     },
   ];
+}
+
+function sameApiRetry(a: ApiRetryState | null, b: ApiRetryState | null): boolean {
+  return (
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.attempt === b.attempt &&
+      a.maxAttempts === b.maxAttempts &&
+      a.nextRetryAt === b.nextRetryAt &&
+      a.reasonCode === b.reasonCode)
+  );
 }
 
 export function acceptsActiveModelEvent(

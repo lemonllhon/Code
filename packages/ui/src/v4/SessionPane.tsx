@@ -3172,8 +3172,7 @@ export function SessionPane({
   );
   // 子智能体详情的会话内容仍只读；文件撤销恢复的是 workspace，必须作为独立能力判断。
   const workspaceFileRewindEnabled = !readOnly || allowWorkspaceFileRewind;
-  // cancelBackgroundWork：启动卡 / 后台任务卡的「取消」入口。定义在 rowContext memo 之前，
-  // 供其绑定（onOpenWorkflowRun 同样在 memo 前定义）；只读模式下不下发（与 4213 处一致）。
+  // cancelBackgroundWork：启动卡/后台任务卡取消入口，在 rowContext memo 前绑定，只读模式下不下发。
   const handleCancelBackgroundWork = useCallback(
     (workId: string) => {
       if (!sessionId) return;
@@ -3236,6 +3235,7 @@ export function SessionPane({
       rootSessionId: rootSessionId ?? sessionId,
       chatLoadingBlockedByActiveWork,
       chatLoadingBlockedByInteraction,
+      sessionActivity: snapshot?.control.activity,
       messageStreamShowReasoning,
       messageStreamShowTodos,
       toolGroupingExploreEnabled,
@@ -3309,6 +3309,7 @@ export function SessionPane({
       rootSessionId,
       chatLoadingBlockedByActiveWork,
       chatLoadingBlockedByInteraction,
+      snapshot?.control.activity,
       messageStreamShowReasoning,
       messageStreamShowTodos,
       toolGroupingExploreEnabled,

@@ -5,6 +5,9 @@ import { CollapsibleTrigger } from "@/components/ui/collapsible.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { TID_CHAT_ASSISTANT_HISTORY_TRIGGER, testId as makeTestId } from "@lcode/shared";
+import type { ConversationTurnWorkSegment } from "./conversationTurnWorkSegments.js";
+import { formatConversationWorkDuration } from "./conversationWorkDuration.js";
 import type { conversationWorkOverview } from "./conversationWorkOverview.js";
 
 export function ConversationHistoryTrigger({
@@ -132,5 +135,44 @@ function HistoryWarning({ label, children }: { label: string; children: ReactNod
         {children}
       </PopoverContent>
     </Popover>
+  );
+}
+
+export function AssistantHistoryStatus({
+  segment,
+  open,
+  hideToolAction,
+  momentPicker,
+}: {
+  segment: ConversationTurnWorkSegment;
+  open: boolean;
+  hideToolAction?: boolean;
+  momentPicker: ReactNode;
+}) {
+  const { intl, locale } = useLCodeIntl();
+  const durationLabel = formatConversationWorkDuration(
+    segment.workStatus?.durationMs,
+    intl,
+    locale,
+  );
+  const label =
+    segment.workStatus?.state === "interrupted"
+      ? intl.formatMessage({ id: "chat.history.stopped" })
+      : segment.workStatus?.state === "running"
+        ? intl.formatMessage({ id: "chat.history.workingFor" }, { duration: durationLabel ?? "" })
+        : durationLabel
+          ? intl.formatMessage({ id: "chat.history.workedFor" }, { duration: durationLabel })
+          : intl.formatMessage({ id: "chat.history.worked" });
+
+  return (
+    <ConversationHistoryTrigger
+      label={label}
+      open={open}
+      overview={segment.overview}
+      hideToolAction={hideToolAction}
+      momentPicker={momentPicker}
+      running={segment.workStatus?.state === "running"}
+      testId={makeTestId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
+    />
   );
 }

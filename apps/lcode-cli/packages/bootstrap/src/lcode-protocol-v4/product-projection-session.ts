@@ -330,6 +330,9 @@ export function controlPatch(
   queue?: ConversationSnapshot["queue"],
 ): StatePatch {
   const next: SessionControl = { ...host.snapshot.control, ...control };
+  if ("activity" in control && control.activity === undefined) {
+    delete next.activity;
+  }
   const nextGoal = goal === undefined ? host.snapshot.goal : goal;
   const nextQueue = queue ?? host.snapshot.queue;
   const context = {

@@ -27,6 +27,7 @@ import type {
 import type {
   CommandAck,
   ConversationRowTarget,
+  SessionActivitySummary,
   TurnHeaderRow,
   V4ConversationFileChangesResult,
   V4ConversationFileRewindPreviewResult,
@@ -70,6 +71,8 @@ export interface ConversationRowRenderContext {
   chatLoadingBlockedByActiveWork?: boolean;
   /** 当前 session 正在等待权限确认或 AskUserQuestion 回答，隐藏底部 ChatLoading。 */
   chatLoadingBlockedByInteraction?: boolean;
+  /** 协议投影的当前活跃等待阶段（preparing / waitingForModel / compacting），用于折叠态可见反馈。 */
+  sessionActivity?: SessionActivitySummary;
   /** 常规设置：是否在对话消息流中渲染 reasoning / thought 行。 */
   messageStreamShowReasoning?: boolean;
   /** 当前 assistant 轮次的第一条 reasoning row；关闭完整思考时仍需展示。 */

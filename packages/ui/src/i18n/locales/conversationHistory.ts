@@ -5,6 +5,15 @@ export const conversationHistoryEnUS = {
   "chat.history.toolFailed": "{name} failed",
   "chat.history.earlierToolInputRejected": "Earlier operation “{name}” had invalid arguments",
   "chat.history.toolInputRejected": "{name} had invalid arguments",
+  "chat.activity.preparing": "Preparing context...",
+  "chat.activity.waitingForModel": "Waiting for model response...",
+  "chat.activity.waitingForModelLongContext":
+    "Loading long context ({tokens} tokens), waiting for model...",
+  "chat.activity.compacting": "Compressing context...",
+  "chat.toolCall.kind.sessionHistorySearch": "Session history",
+  "chat.toolCall.kind.git": "Git",
+  "chat.toolCall.kind.webSearch": "Web search",
+  "chat.toolCall.kind.webFetch": "Web fetch",
 };
 
 export const conversationHistoryZhCN = {
@@ -14,4 +23,13 @@ export const conversationHistoryZhCN = {
   "chat.history.toolFailed": "{name} 执行失败",
   "chat.history.earlierToolInputRejected": "此前操作「{name}」的参数校验未通过",
   "chat.history.toolInputRejected": "{name} 的参数校验未通过",
+  "chat.activity.preparing": "正在准备上下文…",
+  "chat.activity.waitingForModel": "正在等待模型响应…",
+  "chat.activity.waitingForModelLongContext":
+    "正在加载较长上下文（{tokens} tokens），等待模型响应…",
+  "chat.activity.compacting": "正在压缩上下文…",
+  "chat.toolCall.kind.sessionHistorySearch": "检索会话历史",
+  "chat.toolCall.kind.git": "Git",
+  "chat.toolCall.kind.webSearch": "网络搜索",
+  "chat.toolCall.kind.webFetch": "读取网页",
 };

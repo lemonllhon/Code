@@ -199,8 +199,10 @@ function momentAction(row: MomentRow): ConversationMomentAction | undefined {
     const doc = typeof path === "string" && /\.(?:md|mdx|rst|adoc)$/iu.test(path);
     return { kind: write ? (doc ? "editDocs" : "edit") : doc ? "readDocs" : "read", failed };
   }
-  const description = conversationWorkOperation(row);
-  if (description !== row.toolName) return { kind: "execute", description, failed };
+  if (row.toolName === "Bash") {
+    const description = conversationWorkOperation(row);
+    if (description !== row.toolName) return { kind: "execute", description, failed };
+  }
 }
 
 function elapsed(at: number, start?: number): string | undefined {

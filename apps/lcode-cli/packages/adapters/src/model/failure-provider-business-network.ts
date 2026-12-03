@@ -1,4 +1,5 @@
 import { isNetworkFailure, isTimeoutFailure } from "./failure-inspection.js";
+import { isTransientTlsTransportFailure } from "./failure-tls.js";
 import type { ProviderBusinessError } from "./model-execution.js";
 
 // 部分 OpenAI-compatible provider 会把可恢复的上游网络故障包装成业务码。
@@ -12,6 +13,7 @@ const PROVIDER_INTERNAL_NETWORK_MESSAGES = new Set([
 export function isRetryableProviderBusinessNetworkFailure(
   error: ProviderBusinessError,
   providerCode: string | undefined,
+  statusCode?: number,
 ): boolean {
   if (providerCode) {
     // AI SDK 的 SSE error chunk 会把底层 ECONNRESET 包进 ProviderBusinessError.providerCode。
@@ -27,6 +29,17 @@ export function isRetryableProviderBusinessNetworkFailure(
     if (normalizedCode === "network_error" || normalizedCode === "network_error_retryable") {
       return true;
     }
+  }
+
+  const effectiveStatusCode = statusCode ?? error.statusCode ?? error.responseStatus;
+  // 根因：SSE / AI SDK 包装后的瞬态 TLS 记录损坏（如 SSLV3_ALERT_BAD_RECORD_MAC）会提前进入
+  // classifyProviderBusinessFailure 并落到 unknown(retryable=false)，绕过 failure-classifier
+  // 末端的瞬态 TLS 判定。仅在无状态码或 HTTP 200 SSE 边界时识别为可重试网络错误，排除 4xx 业务拒收。
+  if (
+    (effectiveStatusCode === undefined || effectiveStatusCode === 200) &&
+    isTransientTlsTransportFailure(error)
+  ) {
+    return true;
   }
 
   return isProviderBusinessInternalNetworkFailure(error);

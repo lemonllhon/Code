@@ -174,3 +174,54 @@ sequenceDiagram
   - 无推理且无正文/工具调用的非零用量 `finishReason: "other"` 清理空占位 assistant 行并自动续跑。
   - 连续 3 次返回非正常空回复在耗尽 2 次续跑后持久化错误载体并抛出可重试 `ModelError(reason="incomplete_empty_model_response")`，不会静默完成。
   - `finishReason: "stop"`、`finishReason: "content-filter"`、`rawFinishReason: "content_filter"` / `"refusal"` / `"stop"` 以及 `automationCreateLimitReached` 均不触发该恢复。
+
+## 2026-12-03（三）：轮中软预算并行预压缩、空闲退避优化与业务包装瞬态 TLS 分类
+
+现场长会话排查确认两项问题：
+
+1. 在 `960k` 大窗口模型（如 `hy4flash-free`）上，当轮中 `MidTurn` 刚越过 `192k` 软工作预算（仅占真实容量 ~20%，且正命中 99.6% 热缓存）时，`autoCompactIfNeeded` 只对 `PreRequest`（Step 0）执行软预算让路，轮中直接同步阻塞前台执行 36.7 秒摘要请求；同时空闲预压缩在遭遇 `rate_limited` / `route_cooling` 时固定 5 分钟重试 2 次即放弃，容易在限流窗口内耗尽机会。
+2. 当网关或 AI SDK 将 `SSLV3_ALERT_BAD_RECORD_MAC` / `SSL alert number 20` 包装进 `ProviderBusinessError`（无 HTTP 4xx 状态码或 HTTP 200 SSE）时，请求会先命中 `classifyProviderBusinessFailure` 并在 `failure-provider-business.ts` 兜底返回 `reason: "unknown", retryable: false`，绕过 `failure-classifier.ts` 尾部的 `isTransientTlsTransportFailure` 分支。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Loop as TurnLoop (前台)
+  participant Compact as compact.ts / compact-background.ts
+  participant Store as SessionStore
+  Loop->>Compact: MidTurn 命中软预算(192k <= token < softSyncCeiling < capacity)
+  Compact->>Compact: 非阻塞启动 BackgroundCompactCandidate（或复用 pending）
+  Compact-->>Loop: compact.foreground.deferred（0ms 阻塞）
+  par 前台继续使用热缓存推进本步与工具执行
+    Loop->>Loop: ModelStep + ToolExecution（pending 期间跳过 microcompact）
+  and 后台并行生成并持久化摘要候选
+    Compact->>Store: persistBackgroundCompact (ready)
+  end
+  Loop->>Compact: 下一步安全边界 activateBackgroundCompact
+  Compact->>Store: 原子提交 summary + preservedEntries + appended
+  Compact-->>Loop: 零等待完成上下文切换
+```
+
+- **轮中软预算并行预压缩**（所有者：`compact.ts`、`compact-background.ts`、`turn-loop.ts`）：
+  - 定义轮中软预算强制同步线：`softSyncCeiling = min(capacityThreshold, floor(threshold * 1.4))`（例如 192k 软预算对应 268.8k，小窗口模型上 `threshold === capacityThreshold` 时自然退化为既有同步压缩）。
+  - 在 `phase === MidTurn` 且 `decision.shouldCompact`、`decision.threshold < decision.capacityThreshold`、`decision.tokenCount < softSyncCeiling` 且当前会话支持后台预准备（`backgroundCompactEligible` 且模型未禁用 `executionPolicy.context.background`）时：
+    - 若已有 `pending` 后台候选，记录 `compact.foreground.deferred`（`reason: "mid_turn_background_pending"`）并跳过前台阻塞。
+    - 否则以当前已剥离 overlay 的规范条目快照非阻塞启动 `scheduleBackgroundCompact(..., { entries })`；若成功启动，记录 `compact.foreground.deferred`（`reason: "mid_turn_background_started"`）并跳过前台阻塞。
+    - 后台候选处于 `pending` 期间，`compactTurnRequestBeforeModelStep` 跳过 `microcompactIfNeeded`，避免改写早期条目破坏在途摘要的前缀校验及热前缀缓存。
+    - 下一次安全步边界先运行 `activateBackgroundCompact`，在候选 `ready` 且分支/模型/前缀一致时零等待提交并拼接期间新增条目（`appended`）。
+    - 保留既有 `beginForegroundExecution`、用户 Stop、rewind 与关闭时的取消/清理边界；摘要请求仍遵守原模型与推理选项。
+- **空闲预压缩限流退避**（所有者：`compact-background-idle.ts`）：
+  - 当空闲预准备抛出携带 `retryAfterMs`（如限流重置时长）的错误时，下一次补检延迟取 `clamp(retryAfterMs + 5_000, 5min, 60min)`，否则保持 5 分钟冷却。
+- **ProviderBusinessError 瞬态 TLS 传输故障分类**（所有者：`failure-tls.ts`、`failure-provider-business-network.ts`、`failure-provider-business.ts`）：
+  - `isTransientTlsTransportFailure` 同时检查 `providerMessage`、`providerCode` 及 `responseBodySummary` 中的错误消息/码（排除 `SyntaxError` 与任何证书校验失败码）。
+  - `classifyProviderBusinessFailure` 在排除 HTTP 400/401/403/404/422/429 后，若 `effectiveStatusCode === undefined`（无 4xx/5xx 响应状态）且命中 `isRetryableProviderBusinessNetworkFailure`（含瞬态 TLS 传输故障），归类为 `reason: "network_error", retryable: true`；证书校验失败继续保持 `retryable: false`。
+
+### 验收
+
+- **C11**：
+  - 大窗口会话在 `MidTurn` 越过 192k 软预算且低于 `softSyncCeiling` 时，非阻塞启动后台候选、当前步返回 `"skipped"`（0 次同步前台摘要）；`pending` 期间跳过 microcompact；候选用完变成 `ready` 后，下一步边界由 `activateBackgroundCompact` 零等待提交并保留期间新增条目。
+  - 当上下文达到 `softSyncCeiling` 或小窗口硬容量、或无 `sessionStore`/关闭后台压缩时，仍执行同步压缩保护不超窗。
+  - 既有 `background-compact-durable`、`background-first-send`、`compact-policy-regressions` 回归保持全部通过。
+  - 空闲预压缩遇到带 `retryAfterMs` 的错误时按夹紧后的退避时间重排，不固定 5 分钟盲试。
+- **E08**：
+  - `ProviderBusinessError`（`statusCode: undefined` 或 HTTP `200`）携带 `providerMessage: "Cannot connect to API: ... SSLV3_ALERT_BAD_RECORD_MAC ... SSL alert number 20"` 时，分类结果为 `reason: "network_error", retryable: true`；带 HTTP `400` 状态码或证书校验错误码仍为 `retryable: false`。
