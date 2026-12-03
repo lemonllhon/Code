@@ -8,8 +8,10 @@ export async function cleanupTemporaryTarget(
   if (!operation.targetTemporary) return;
   const { store, git } = context;
   await store.assertManagedPath(operation.targetPath);
+  const targetId = store.key(`integration-target:${operation.id}`);
   if (
-    operation.targetPath !== store.checkout(store.key(`integration-target:${operation.id}`)) ||
+    (operation.targetPath !== (await store.defaultCheckout(targetId)) &&
+      operation.targetPath !== store.checkout(targetId)) ||
     !operation.repositoryPath
   )
     throw new Error("Temporary target ownership does not match its record");

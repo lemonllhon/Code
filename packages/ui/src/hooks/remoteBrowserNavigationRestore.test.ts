@@ -3,6 +3,7 @@ import test from "node:test";
 import { appSettingsSchema, buildRemoteWorkspaceIdentity } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
 import { createTabStore, isWorkspaceTab } from "@/store/tabStore.js";
+import { resolveWorkspacePurposeForTab } from "@/app-shell/workspaceRpcTarget.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { restoreRemoteBrowserNavigation } from "./remoteBrowserNavigationRestore.js";
 import { buildRemoteWorkspacePersistPatch } from "@/root/remoteWorkspaceSessionPersistence.js";
@@ -63,6 +64,38 @@ test("desktop tab persistence and browser replay keep independent combinations o
     [second, first, main.id],
   );
   assert.equal(tabs.find((tab) => tab.id === restored.activeTabId)?.localProjectId, first);
+});
+
+test("activateTabByPath and resolveWorkspacePurposeForTab isolate local tabs from same-path remote tabs", () => {
+  const store = createTabStore(null);
+  const sharedPath = "/shared/workspace";
+  const remoteIdentity = buildRemoteWorkspaceIdentity(sharedPath, {
+    kind: "ssh",
+    host: "dev.example.invalid",
+    username: "alice",
+    port: 22,
+  });
+  const localTabId = store.getState().addTab(sharedPath, {
+    workspacePurpose: "conversation",
+  });
+  const remoteTabId = store.getState().addTab(sharedPath, {
+    workspaceIdentity: remoteIdentity,
+    remoteSessionId: "remote-sess-1",
+    workspacePurpose: "project",
+  });
+  // addTab prepends new tabs, so the remote tab sits before the local tab.
+  assert.equal(store.getState().activeTabId, remoteTabId);
+  assert.equal(store.getState().activateTabByPath(sharedPath), true);
+  assert.equal(store.getState().activeTabId, localTabId);
+  assert.equal(
+    store.getState().activateTabByPath(sharedPath, { workspaceIdentity: remoteIdentity }),
+    true,
+  );
+  assert.equal(store.getState().activeTabId, remoteTabId);
+
+  const workspaceTabs = store.getState().tabs.filter(isWorkspaceTab);
+  assert.equal(resolveWorkspacePurposeForTab(workspaceTabs, sharedPath, undefined), "conversation");
+  assert.equal(resolveWorkspacePurposeForTab(workspaceTabs, sharedPath, remoteIdentity), "project");
 });
 
 test("settings returns to the original tab when the main project and a combination share a path", () => {

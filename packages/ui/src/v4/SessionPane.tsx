@@ -1800,7 +1800,9 @@ export function SessionPane({
             !intent.collaboration &&
             (!capabilities.supported || !capabilities.create)
           ) {
-            throw new Error(intl.formatMessage({ id: "worktree.unavailable" }));
+            throw new Error(
+              capabilities.reason || intl.formatMessage({ id: "worktree.unavailable" }),
+            );
           }
           if (!executionReadyRef.current || executionTargetKeyRef.current !== targetAtCheck)
             throw new Error(intl.formatMessage({ id: "worktree.unavailable" }));

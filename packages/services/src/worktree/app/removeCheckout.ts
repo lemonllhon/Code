@@ -12,12 +12,14 @@ export async function removeManagedCheckout(
   },
 ) {
   await store.assertManagedPath(checkout.checkoutPath);
-  // 目录名由首次创建冻结；核验不能再假定末级目录总是 binding.id。
-  if (
-    checkout.checkoutPath !==
-    store.checkout(checkout.id, checkout.checkoutRoot, checkout.checkoutName)
-  )
-    throw new Error("Managed worktree record path does not match its ID");
+  // 目录名由首次创建冻结；核验不能再假定末级目录总是 binding.id，且默认根需同时兼容祖先软链接规范化路径。
+  const matchesRecord =
+    checkout.checkoutRoot || checkout.checkoutName
+      ? checkout.checkoutPath ===
+        store.checkout(checkout.id, checkout.checkoutRoot, checkout.checkoutName)
+      : checkout.checkoutPath === (await store.defaultCheckout(checkout.id)) ||
+        checkout.checkoutPath === store.checkout(checkout.id);
+  if (!matchesRecord) throw new Error("Managed worktree record path does not match its ID");
   if (await git.registered(checkout.repositoryRoot, checkout.checkoutPath)) {
     try {
       await git.command(checkout.repositoryRoot, [

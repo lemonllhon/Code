@@ -141,11 +141,12 @@ function DraftExecutionControls({
   const setError =
     sets.error ?? (resolution.mode === "executionSet" ? sets.capabilityError : undefined);
   // 未知不等于不支持；以能力 owner 的明确结果显示提示，避免初次读取误报和按钮跳动。
+  // 修复依据：优先透出能力探测给出的具体原因（如跨设备项目、子模块或旧版 Git），缺省再回退通用文案。
   const capabilityMessage = !capability.loading
     ? (capability.error ??
       (capability.capabilities &&
       (capability.capabilities.supported === false || capability.capabilities.create === false)
-        ? intl.formatMessage({ id: "worktree.unavailable" })
+        ? capability.capabilities.reason || intl.formatMessage({ id: "worktree.unavailable" })
         : undefined))
     : undefined;
   // 只有源目录时无需菜单。显式选择失效的草稿仍允许用户主动改回源目录。

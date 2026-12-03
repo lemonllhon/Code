@@ -43,6 +43,7 @@ import { isSettingsTab, isWorkspaceTab } from "@/store/tabStore.js";
 import { logger } from "@/logger.js";
 import { RootShell } from "@/root/RootShell.js";
 import { RootWorkspaceContent } from "@/root/RootWorkspaceContent.js";
+import { resolveCreatedRemoteProjectTarget } from "@/root/createdRemoteProjectTarget.js";
 import { useRootWorkspaceShellTarget } from "@/root/useRootWorkspaceShellTarget.js";
 import { OccupationOnboarding } from "@/onboarding/OccupationOnboarding.js";
 import { OnboardingDialog } from "@/onboarding/OnboardingDialog.js";
@@ -1141,13 +1142,9 @@ function RootInner({
   const createMixedProject: typeof handleCreateLocalProject = async (request) => {
     await handleCreateLocalProject(request);
     if (!request.workspaceIdentity) return;
-    const source = request.members?.find((member) => member.id === request.primaryMemberId)?.source;
-    if (source?.kind !== "remote") throw new Error("Remote primary folder requires a saved device");
-    const profile = (await services.settingService.get()).remoteDevices?.devices.find(
-      (device) => device.id === source.deviceId,
-    );
-    if (!profile) throw new Error("Remote device was removed. Select a device again.");
-    const snapshot = profile.target;
+    // 修复依据：新建远端组合项目后解析真实 projectId 并透传给选目录流程，避免落回基础项目上下文。
+    const created = resolveCreatedRemoteProjectTarget(await services.settingService.get(), request);
+    const snapshot = created.profile.target;
     const target = targetFromDeviceSnapshot(snapshot, {
       password:
         snapshot.kind === "ssh" && snapshot.passwordCredentialKey
@@ -1160,7 +1157,12 @@ function RootInner({
     });
     const sessionId = await handleConnectRemote(target);
     try {
-      await handleSelectRemoteProject(sessionId, request.sourceFolderPaths[0]!);
+      await handleSelectRemoteProject(
+        sessionId,
+        created.primaryFolderPath,
+        undefined,
+        created.localProjectId,
+      );
     } catch (error) {
       await handleCancelRemoteProject(sessionId);
       throw error;

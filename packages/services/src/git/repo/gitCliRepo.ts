@@ -2,6 +2,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { deleteLocalBranch } from "./gitBranchDeletion.js";
 import { runListLocalBranchRefs } from "./gitBranchListing.js";
+import { runCreateBranchAndSwitch, runSwitchBranch } from "./gitBranchSwitching.js";
 import { commitWithGit } from "./gitCommitRepo.js";
 import { mutateGitFiles } from "./gitFileMutationRepo.js";
 import { isAbsolute, resolve, sep } from "node:path";
@@ -1132,12 +1133,15 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
         });
       }
 
-      const result = await commandProvider.run({
-        cwd: resolution.repoRoot,
-        args: ["switch", "--no-guess", normalizedBranchName],
-        timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
-        maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
-      });
+      const result = await runSwitchBranch(
+        commandProvider,
+        resolution.repoRoot,
+        normalizedBranchName,
+        {
+          timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+          maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+        },
+      );
       if (result.exitCode !== 0) {
         return toBranchMutationFailure({
           action: "switch",
@@ -1214,17 +1218,16 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
       }
 
       const normalizedStartPoint = startPoint?.trim();
-      // startPoint 可能来自外部输入；如果值本身以 `-` 开头，
-      // Git 会把它继续当成 switch 的选项解析，而不是起始引用。
-      // 这里显式插入 `--` 终止选项解析，确保后面的值始终按位置参数处理。
-      const result = await commandProvider.run({
-        cwd: resolution.repoRoot,
-        args: normalizedStartPoint
-          ? ["switch", "--no-guess", "-c", normalizedBranchName, "--", normalizedStartPoint]
-          : ["switch", "--no-guess", "-c", normalizedBranchName],
-        timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
-        maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
-      });
+      const result = await runCreateBranchAndSwitch(
+        commandProvider,
+        resolution.repoRoot,
+        normalizedBranchName,
+        normalizedStartPoint || undefined,
+        {
+          timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+          maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
+        },
+      );
       if (result.exitCode !== 0) {
         return toBranchMutationFailure({
           action: "create-and-switch",

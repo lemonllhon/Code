@@ -1,5 +1,5 @@
 import { prepareNativeProjectContext } from "./projectNativeOwner.js";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   projectContextSnapshotSchema,
@@ -102,6 +102,19 @@ export async function authorizeProjectContextRequest(
     throw new Error("scope-mismatch: project context binding differs");
 }
 
+async function canonicalMemberSourcePath(sourcePath: string): Promise<string> {
+  // 根因：单目录项目若以祖先软链接路径保存（如 /home -> /data/home 或 /var -> /private/var），
+  // 直接与 realpath 后的 binding.repositoryRoot 做 relative 会误判为仓库外而阻断首条消息准入。
+  // 修复依据：对存在的源目录先执行 realpath 规范化，既兼容合法祖先软链接，也拦截仓内逃逸软链接；
+  // 目录缺失（ENOENT）时保留词法路径交给后续存在性检查统一报错。
+  try {
+    return await realpath(sourcePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return resolve(sourcePath);
+    throw error;
+  }
+}
+
 /** 设置 owner 提供逻辑成员；实际执行 Host 唯一负责映射和路径可用性。 */
 export async function materializeProjectContext(
   snapshot: ProjectContextSnapshot | null,
@@ -165,7 +178,8 @@ export async function materializeProjectContext(
     )
       throw new Error("Project worktree binding is no longer ready");
     for (const member of next.members) {
-      const child = relative(binding.repositoryRoot, resolve(member.sourcePath));
+      const canonicalSource = await canonicalMemberSourcePath(member.sourcePath);
+      const child = relative(binding.repositoryRoot, canonicalSource);
       if (child === ".." || child.startsWith(`..${sep}`) || isAbsolute(child))
         throw new Error(
           `${member.sourcePath}: member is outside this worktree repository; create a collaboration execution set`,

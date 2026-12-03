@@ -75,13 +75,19 @@ export function createWorktreeDiscard(
       }
       if (operation && repository) {
         await store.assertManagedPath(operation.checkoutPath);
-        if (operation.checkoutPath !== store.checkout(operation.id))
+        const expectedOperationCheckout = await store.defaultCheckout(operation.id);
+        if (
+          operation.checkoutPath !== expectedOperationCheckout &&
+          operation.checkoutPath !== store.checkout(operation.id)
+        )
           throw new Error("Integration checkout path does not match its record");
         if (await store.exists(operation.checkoutPath)) {
           if (await git.registered(value.repositoryRoot, operation.checkoutPath)) {
             const info = await git.inspect(operation.checkoutPath);
             if (
-              info.root !== operation.checkoutPath ||
+              // 根因：祖先含软链接时 git.inspect 返回 realpath 根路径，与旧词法 operation.checkoutPath 必然失配。
+              // 修复依据：以规范化默认受管路径核验归属，兼容祖先软链接与历史集成记录。
+              info.root !== expectedOperationCheckout ||
               info.commonDirectory !== value.commonDirectory ||
               info.branch
             )

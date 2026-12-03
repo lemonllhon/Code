@@ -11,6 +11,7 @@ import type {
 export interface WorktreeStore {
   key(value: string): string;
   checkout(id: string, checkoutRoot?: string, checkoutName?: string): string;
+  defaultCheckout(id: string): Promise<string>;
   allocateCheckout(
     id: string,
     repositoryRoot: string,

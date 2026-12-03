@@ -343,6 +343,15 @@ test(
         true,
         "remote origin worktree capability probe must carry remote workspaceIdentity",
       );
+
+      // Re-enable the cross-device local member while worktree mode is selected -> specific reason must be surfaced visibly.
+      await page.evaluate(() =>
+        globalThis.__worktreeFixture.setRemoteMixedLocalMemberEnabled(true),
+      );
+      await controls
+        .getByRole("alert")
+        .filter({ hasText: "Cross-device projects cannot use a worktree" })
+        .waitFor();
       await page.close();
     }
   },

@@ -31,7 +31,10 @@ export function createWorktreeIntegration(
     const operation = await store.readOperation(id);
     if (!operation) throw new Error("Integration operation not found");
     await store.assertManagedPath(operation.checkoutPath);
-    if (operation.checkoutPath !== store.checkout(operation.id))
+    if (
+      operation.checkoutPath !== (await store.defaultCheckout(operation.id)) &&
+      operation.checkoutPath !== store.checkout(operation.id)
+    )
       throw new Error("Integration checkout path does not match its record");
     return operation;
   }
@@ -138,7 +141,9 @@ export function createWorktreeIntegration(
           );
         const target = await git.resolveTarget(binding.repositoryRoot, params.targetBranch);
         // 根因：原实现把目标分支等同于原目录 HEAD；按真实注册解析，未检出目标不切换原项目。
-        const targetPath = target.path ?? store.checkout(store.key(`integration-target:${id}`));
+        // 修复依据：集成候选与临时目标目录统一沿真实祖先规范化，避免祖先软链接导致后续 inspect/删除失配。
+        const targetPath =
+          target.path ?? (await store.defaultCheckout(store.key(`integration-target:${id}`)));
         const now = new Date().toISOString();
         operation = {
           id,
@@ -155,7 +160,7 @@ export function createWorktreeIntegration(
           targetPath,
           repositoryPath: binding.repositoryRoot,
           ...(target.path ? {} : { targetTemporary: true }),
-          checkoutPath: store.checkout(id),
+          checkoutPath: await store.defaultCheckout(id),
           status: params.sourceCommits?.length ? "committing-source" : "preparing",
           conflictPaths: [],
           validationCommands: params.validationCommands ?? [],

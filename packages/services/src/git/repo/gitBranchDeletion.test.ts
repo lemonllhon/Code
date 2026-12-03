@@ -66,3 +66,67 @@ test("删除请求拒绝 force 和缺少确认版本的形状", () => {
     false,
   );
 });
+
+test("旧版 Git 不支持 %(worktreepath) 时回退 worktree list --porcelain 保持 in-use 门禁并支持安全删除", async () => {
+  const hash = "c".repeat(40);
+  const createLegacyProvider = (
+    worktreeStdout: string,
+    worktreeExitCode = 0,
+    headRef = "refs/heads/main",
+  ) => {
+    const commands: string[][] = [];
+    const provider = {
+      run: async ({ args }: { args: string[] }) => {
+        commands.push(args);
+        if (args[0] === "for-each-ref" && args.some((arg) => arg.includes("%(worktreepath)"))) {
+          return { exitCode: 128, stdout: "", stderr: "fatal: unknown field name: worktreepath\n" };
+        }
+        if (args[0] === "for-each-ref") {
+          return { exitCode: 0, stdout: `${hash}\n`, stderr: "" };
+        }
+        if (args[0] === "worktree" && args[1] === "list") {
+          return {
+            exitCode: worktreeExitCode,
+            stdout: worktreeStdout,
+            stderr: worktreeExitCode ? "git: 'worktree' is not a git command" : "",
+          };
+        }
+        if (args[0] === "symbolic-ref") {
+          return { exitCode: 0, stdout: `${headRef}\n`, stderr: "" };
+        }
+        if (args[0] === "merge-base") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    } as unknown as GitCommandProvider;
+    return { commands, provider };
+  };
+
+  // Occupied in another linked worktree -> must still return in-use without running git branch -d.
+  const occupied = createLegacyProvider(
+    "worktree /repo\nHEAD 1111\nbranch refs/heads/main\n\nworktree /wt\nHEAD 2222\nbranch refs/heads/feat-old\n\n",
+  );
+  assert.deepEqual(await deleteLocalBranch(occupied.provider, "/repo", "feat-old", hash), {
+    ok: false,
+    code: "in-use",
+  });
+  assert.equal(
+    occupied.commands.some((args) => args[0] === "branch"),
+    false,
+  );
+
+  // Not checked out anywhere -> succeeds via git branch -d.
+  const free = createLegacyProvider("worktree /repo\nHEAD 1111\nbranch refs/heads/main\n\n");
+  assert.deepEqual(await deleteLocalBranch(free.provider, "/repo", "feat-old", hash), {
+    ok: true,
+  });
+  assert.deepEqual(free.commands.at(-1), ["branch", "-d", "--", "feat-old"]);
+
+  // Ultra-old Git lacking worktree subcommand -> falls back to symbolic-ref HEAD and blocks deleting current branch.
+  const ultraOld = createLegacyProvider("", 1, "refs/heads/feat-old");
+  assert.deepEqual(await deleteLocalBranch(ultraOld.provider, "/repo", "feat-old", hash), {
+    ok: false,
+    code: "in-use",
+  });
+});

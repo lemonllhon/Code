@@ -623,11 +623,10 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
         )
           return false;
 
-        if (options?.workspaceIdentity) {
+        if (options?.workspaceIdentity)
           return currentTab.workspaceIdentity === options.workspaceIdentity;
-        }
-
-        return true;
+        // 修复依据：缺省 identity 表示本地工作区，仅匹配本地 tab，避免跨端误命中同路径远端 tab。
+        return !currentTab.workspaceIdentity;
       });
       if (!tab) {
         return false;

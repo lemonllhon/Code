@@ -72,3 +72,25 @@ export function resolveDraftWorkspaceTabOptions(params: {
       : undefined;
   return { options, shouldMerge };
 }
+
+/** 严格按本地/远端身份匹配 tab，避免无 identity 的本地工作区命中排在前面的同路径远端 tab。 */
+export function resolveWorkspacePurposeForTab(
+  tabs: ReadonlyArray<{
+    workspacePath: string;
+    workspaceIdentity?: string;
+    workspacePurpose?: WorkspacePurpose;
+  }>,
+  workspacePath: string,
+  workspaceIdentity?: string,
+): WorkspacePurpose {
+  const normalizedIdentity = normalizeOptionalString(workspaceIdentity);
+  return (
+    tabs.find(
+      (tab) =>
+        tab.workspacePath === workspacePath &&
+        (normalizedIdentity
+          ? normalizeOptionalString(tab.workspaceIdentity) === normalizedIdentity
+          : !normalizeOptionalString(tab.workspaceIdentity)),
+    )?.workspacePurpose ?? "project"
+  );
+}

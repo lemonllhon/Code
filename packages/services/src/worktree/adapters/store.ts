@@ -58,12 +58,23 @@ export function createWorktreeStore(
   }
   async function assertManagedPath(path: string, options?: { allowMissing?: true }) {
     const normalized = resolve(path);
-    const isDefaultRoot =
-      dirname(normalized) === checkouts && /^[a-f0-9]{32}$/.test(basename(normalized));
-    let managedRoot = checkouts;
+    const isHexId = /^[a-f0-9]{32}$/.test(basename(normalized));
+    let expectedCanonicalDefaultCheckouts: string | undefined;
+    let isDefaultRoot = isHexId && dirname(normalized) === checkouts;
+    if (!isDefaultRoot && isHexId) {
+      // 根因：祖先含软链接（如 /home -> /data/home）时，集成候选和临时目标目录使用规范化默认根，
+      // 且不在 bindings 表中；仅比对词法 checkouts 会误判在受管根之外。
+      // 修复依据：先校验默认根自身非软链接并取真实默认目录，同时保持自定义根必须由 binding 授权。
+      const canonicalCheckouts = await canonicalDefaultCheckouts();
+      if (dirname(normalized) === canonicalCheckouts) {
+        isDefaultRoot = true;
+        expectedCanonicalDefaultCheckouts = canonicalCheckouts;
+      }
+    }
+    let managedRoot = isDefaultRoot ? dirname(normalized) : checkouts;
     if (!isDefaultRoot) {
       const id = basename(normalized);
-      const value = /^[a-f0-9]{32}$/.test(id) ? await read("bindings", id) : null;
+      const value = isHexId ? await read("bindings", id) : null;
       const binding =
         value === null
           ? (await listBindings()).find((item) => item.checkoutPath === normalized)
@@ -88,7 +99,9 @@ export function createWorktreeStore(
     ) {
       throw new Error("Worktree path is outside the managed checkout root");
     }
-    const expectedCanonicalRoot = isDefaultRoot ? await canonicalDefaultCheckouts() : managedRoot;
+    const expectedCanonicalRoot = isDefaultRoot
+      ? (expectedCanonicalDefaultCheckouts ?? (await canonicalDefaultCheckouts()))
+      : managedRoot;
     if (options?.allowMissing) {
       // 删除对账只验证冻结位置；mkdir 会复活用户已移除的原仓库父目录。
       await assertNotSymlinkIfExists(managedRoot, "Managed checkout root has been redirected");
@@ -160,6 +173,10 @@ export function createWorktreeStore(
     checkout: (id, checkoutRoot, checkoutName) => {
       recordPath("bindings", id);
       return join(checkoutRoot ? resolve(checkoutRoot) : checkouts, checkoutName ?? id);
+    },
+    async defaultCheckout(id) {
+      recordPath("bindings", id);
+      return join(await canonicalDefaultCheckouts(), id);
     },
     async allocateCheckout(id, repositoryRoot, commonDirectory, options) {
       recordPath("bindings", id);

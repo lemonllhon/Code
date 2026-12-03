@@ -72,15 +72,24 @@ export function createWorktreePublication(
         throw new Error("Integration was cancelled; create a new reviewed operation");
       if (!operation.candidateHead || operation.candidateHead !== params.approvedCandidateHead)
         throw new Error("Exact integration candidate must be reviewed before publication");
-      if (operation.targetTemporary) {
+      const temporaryTargetId = operation.targetTemporary
+        ? store.key(`integration-target:${operation.id}`)
+        : undefined;
+      const expectedTemporaryTarget = temporaryTargetId
+        ? await store.defaultCheckout(temporaryTargetId)
+        : undefined;
+      if (operation.targetTemporary && temporaryTargetId) {
         await store.assertManagedPath(operation.targetPath);
         if (
-          operation.targetPath !==
-            store.checkout(store.key(`integration-target:${operation.id}`)) ||
+          (operation.targetPath !== expectedTemporaryTarget &&
+            operation.targetPath !== store.checkout(temporaryTargetId)) ||
           !operation.repositoryPath
         )
           throw new Error("Temporary target ownership does not match its record");
       }
+      const matchesTargetPath = (path: string) =>
+        path === operation.targetPath ||
+        (operation.targetTemporary === true && path === expectedTemporaryTarget);
       // 发布已发生时只对账目标 ref，不触碰候选目录、失效环境或重放验证命令。
       if (["publishing", "published"].includes(operation.status)) {
         if (await isPublished(operation)) {
@@ -126,7 +135,7 @@ export function createWorktreePublication(
           await repositoryPath(operation),
           operation.targetBranch,
         );
-        if (selected.path && selected.path !== operation.targetPath)
+        if (selected.path && !matchesTargetPath(selected.path))
           throw new Error("Target checkout changed; create and review a new integration");
         if (selected.head !== operation.targetHead || target.head !== operation.targetHead) {
           await options.save({
@@ -180,7 +189,7 @@ export function createWorktreePublication(
           operation.targetBranch,
         );
         if (
-          (selectedAfter.path && selectedAfter.path !== operation.targetPath) ||
+          (selectedAfter.path && !matchesTargetPath(selectedAfter.path)) ||
           checked.head !== operation.targetHead ||
           selectedAfter.head !== operation.targetHead ||
           (checked.branch !== operation.targetBranch &&

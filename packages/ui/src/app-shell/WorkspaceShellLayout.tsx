@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { resolveSessionPreviewPath } from "@/lib/sessionPreviewPath.js";
+import { resolveWorkspacePurposeForTab } from "@/app-shell/workspaceRpcTarget.js";
 import { WorkspacePanelDrawer } from "@/app-shell/WorkspacePanelDrawer.js";
 import { getWorkspaceGitSummary } from "@/hooks/useGitRepository.js";
 import {
@@ -1264,12 +1265,11 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       handleStartDraftInWorkspaceInChat(path, identity, undefined, "project"),
     [handleStartDraftInWorkspaceInChat],
   );
-  const activeWorkspacePurpose =
-    workspaceTabs.find(
-      (tab) =>
-        tab.workspacePath === workspaceAbsPath &&
-        (!workspaceIdentity || tab.workspaceIdentity === workspaceIdentity),
-    )?.workspacePurpose ?? "project";
+  const activeWorkspacePurpose = resolveWorkspacePurposeForTab(
+    workspaceTabs,
+    workspaceAbsPath,
+    workspaceIdentity,
+  );
   const handleSelectConversationWorkspace = useCallback(async () => {
     if (!onResolveConversationWorkspace) {
       return;

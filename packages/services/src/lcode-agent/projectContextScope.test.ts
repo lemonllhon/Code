@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Emitter, Event } from "@lcode/rpc";
@@ -185,4 +186,89 @@ test("reverse project admission returns a recovery fault for a missing set membe
   assert.match(blocked.message, /not attached/);
   assert.equal(preferencesReads, 0);
   assert.deepEqual(await setOwner.get(target), before);
+});
+
+test("project context maps members under symlinked ancestor directories and still rejects escaping symlinks", async (t) => {
+  const { command, options } = await fixture(t);
+  const sandbox = await mkdtemp(join(tmpdir(), "lcode-project-context-symlink-"));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+
+  const realParent = join(sandbox, "real-parent");
+  const parentLink = join(sandbox, "parent-link");
+  const outside = join(sandbox, "outside");
+  await Promise.all([mkdir(realParent, { recursive: true }), mkdir(outside, { recursive: true })]);
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  await symlink(realParent, parentLink, linkType);
+
+  await command(realParent, "init", "--initial-branch=main", "repo");
+  const realRepo = join(realParent, "repo");
+  await command(realRepo, "config", "user.name", "Symlink Admission");
+  await command(realRepo, "config", "user.email", "admission@example.invalid");
+  const realFrontend = join(realRepo, "frontend");
+  await mkdir(realFrontend, { recursive: true });
+  await writeFile(join(realFrontend, "index.txt"), "front\n");
+  await command(realRepo, "add", ".");
+  await command(realRepo, "commit", "-m", "init");
+
+  const escaping = join(realRepo, "escaped");
+  await symlink(outside, escaping, linkType);
+
+  const aliasRepo = join(parentLink, "repo");
+  const aliasFrontend = join(aliasRepo, "frontend");
+  const { createWorktreeService } = await import("../worktree/node.js");
+  const service = createWorktreeService({ dataDir: join(sandbox, "data"), git: options.git });
+  const binding = await service.prepare({
+    workspacePath: aliasRepo,
+    taskId: "symlink-chat",
+    requestId: "symlink-prepare",
+    sourceFolderPaths: [aliasRepo, aliasFrontend],
+    setupCommands: [],
+  });
+  const workspace: LCodeWorkspaceRef = {
+    workspacePath: binding.workspacePath,
+    workspaceKey: binding.workspacePath,
+    executionBindingId: binding.id,
+    originWorkspacePath: aliasRepo,
+  };
+  const settings = {
+    localProjects: [
+      {
+        id: "symlink-project",
+        name: "SymlinkRepo",
+        primaryFolderPath: aliasRepo,
+        sourceFolderPaths: [aliasRepo, aliasFrontend],
+      },
+    ],
+  };
+  const snapshot = buildProjectContextSnapshot(settings, workspace)!;
+  await authorizeProjectContextRequest(
+    workspace,
+    "symlink-chat",
+    { workspacePath: aliasRepo },
+    service,
+  );
+  const actual = await materializeProjectContext(snapshot, workspace, "symlink-chat", service);
+  assert.deepEqual(
+    actual?.members.map((member) => member.workspacePath),
+    [binding.checkoutPath, join(binding.checkoutPath, "frontend")],
+  );
+
+  // In-repo symlink pointing outside the repository must still be rejected during admission.
+  const escapingSnapshot = buildProjectContextSnapshot(
+    {
+      localProjects: [
+        {
+          id: "escaping-project",
+          name: "EscapingRepo",
+          primaryFolderPath: aliasRepo,
+          sourceFolderPaths: [aliasRepo, join(aliasRepo, "escaped")],
+        },
+      ],
+    },
+    workspace,
+  )!;
+  await assert.rejects(
+    materializeProjectContext(escapingSnapshot, workspace, "symlink-chat", service),
+    /outside this worktree repository/i,
+  );
 });

@@ -256,3 +256,96 @@ test("symlinked home dataDir and symlinked source ancestor work while redirect a
   );
   assert.equal(await readFile(join(targetOutside, "keep.txt"), "utf8"), "must not delete");
 });
+
+test("symlinked home dataDir supports integration, temporary target publication, and discard with integration records", async (t) => {
+  const f = await fixture(t);
+  const sandbox = await mkdtemp(join(tmpdir(), "lcode-worktree-integrate-symlink-"));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+
+  const realHome = join(sandbox, "real-home");
+  const homeLink = join(sandbox, "home-link");
+  await mkdir(realHome, { recursive: true });
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  await symlink(realHome, homeLink, linkType);
+
+  await f.command(f.repo, "branch", "release");
+  const symlinkedDataDir = join(homeLink, ".lcode", "worktrees");
+  const service = createWorktreeService({
+    dataDir: symlinkedDataDir,
+    git: f.options.git,
+  });
+
+  const binding = await service.prepare({
+    workspacePath: f.repo,
+    taskId: "symlink-integrate-task",
+    requestId: "symlink-integrate-req",
+  });
+  assert.equal(binding.status, "ready", binding.error);
+
+  await writeFile(join(binding.checkoutPath, "integrated.txt"), "via symlinked home\n");
+  await f.command(binding.checkoutPath, "add", "integrated.txt");
+  await f.command(binding.checkoutPath, "commit", "-m", "symlink home commit");
+  const sourceHead = await f.command(binding.checkoutPath, "rev-parse", "HEAD");
+
+  const canonicalRealHome = await realpath(realHome);
+  const op = await service.integrate({
+    requestId: "symlink-integrate-op",
+    bindingId: binding.id,
+    expectedSourceHead: sourceHead,
+    targetBranch: "release",
+  });
+  assert.equal(op.status, "awaiting-review", op.error);
+  assert.equal(op.targetTemporary, true);
+  assert.ok(
+    resolve(op.checkoutPath).startsWith(resolve(canonicalRealHome)),
+    `expected canonical operation checkout under ${canonicalRealHome}, got ${op.checkoutPath}`,
+  );
+  assert.ok(
+    resolve(op.targetPath).startsWith(resolve(canonicalRealHome)),
+    `expected canonical temporary target under ${canonicalRealHome}, got ${op.targetPath}`,
+  );
+
+  const published = await service.publishIntegration({
+    operationId: op.id,
+    approvedCandidateHead: op.candidateHead!,
+    skipValidation: true,
+  });
+  assert.equal(published.status, "published", published.error);
+  assert.equal(await f.command(f.repo, "rev-parse", "release"), op.candidateHead);
+
+  // Discarding a worktree that has a recorded integration operation under symlinked $HOME must succeed.
+  const discarded = await service.archive({
+    bindingId: binding.id,
+    requestId: "symlink-discard-after-integrate",
+    discard: { branch: binding.branch, checkoutPath: binding.checkoutPath },
+  });
+  assert.equal(discarded.status, "deleted", discarded.error);
+
+  // Compatibility: a legacy operation persisted with a lexical checkoutPath under symlinked $HOME must also discard cleanly.
+  const legacyBinding = await service.prepare({
+    workspacePath: f.repo,
+    taskId: "symlink-legacy-op-task",
+    requestId: "symlink-legacy-op-req",
+  });
+  await writeFile(join(legacyBinding.checkoutPath, "legacy.txt"), "legacy op\n");
+  await f.command(legacyBinding.checkoutPath, "add", "legacy.txt");
+  await f.command(legacyBinding.checkoutPath, "commit", "-m", "legacy op commit");
+  const legacyHead = await f.command(legacyBinding.checkoutPath, "rev-parse", "HEAD");
+  const legacyOp = await service.integrate({
+    requestId: "symlink-legacy-op",
+    bindingId: legacyBinding.id,
+    expectedSourceHead: legacyHead,
+    targetBranch: "release",
+  });
+  const opFile = join(symlinkedDataDir, "operations", `${legacyOp.id}.json`);
+  const persisted = JSON.parse(await readFile(opFile, "utf8")) as { checkoutPath: string };
+  persisted.checkoutPath = join(symlinkedDataDir, "checkouts", legacyOp.id);
+  await writeFile(opFile, `${JSON.stringify(persisted)}\n`);
+
+  const legacyDiscarded = await service.archive({
+    bindingId: legacyBinding.id,
+    requestId: "symlink-legacy-op-discard",
+    discard: { branch: legacyBinding.branch, checkoutPath: legacyBinding.checkoutPath },
+  });
+  assert.equal(legacyDiscarded.status, "deleted", legacyDiscarded.error);
+});

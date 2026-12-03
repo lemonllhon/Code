@@ -72,3 +72,59 @@ test("git publish safety and fast-forward preview work without --path-format=abs
   assert.equal(integration.branch, "main");
   assert.equal(integration.nativeMode, null);
 });
+
+test("switchBranch and createBranchAndSwitch fall back to git checkout when remote Git lacks git switch", async (t) => {
+  let switchRejections = 0;
+  const f = await publishFixture(t, (command) => ({
+    ...command,
+    async run(params) {
+      if (params.args[0] === "switch") {
+        switchRejections++;
+        return syntheticErrorResult(
+          params,
+          1,
+          "git: 'switch' is not a git command. See 'git --help'.\n",
+        );
+      }
+      return command.run(params);
+    },
+  }));
+
+  const created = await f.service.createBranchAndSwitch({
+    ...f.request,
+    branchName: "legacy-created",
+  });
+  assert.equal(created.ok, true, JSON.stringify(created.issues));
+  assert.equal(created.summary.branchName, "legacy-created");
+
+  const fromMain = await f.service.createBranchAndSwitch({
+    ...f.request,
+    branchName: "legacy-from-main",
+    startPoint: "main",
+  });
+  assert.equal(fromMain.ok, true, JSON.stringify(fromMain.issues));
+  assert.equal(fromMain.summary.branchName, "legacy-from-main");
+
+  const optionInjected = await f.service.createBranchAndSwitch({
+    ...f.request,
+    branchName: "legacy-invalid-start",
+    startPoint: "--orphan",
+  });
+  assert.equal(optionInjected.ok, false);
+  assert.equal(optionInjected.issues[0]?.code, "target-branch-not-found");
+
+  const switchedBack = await f.service.switchBranch({
+    ...f.request,
+    targetBranchName: "main",
+  });
+  assert.equal(switchedBack.ok, true, JSON.stringify(switchedBack.issues));
+  assert.equal(switchedBack.summary.branchName, "main");
+
+  const missingBranch = await f.service.switchBranch({
+    ...f.request,
+    targetBranchName: "does-not-exist",
+  });
+  assert.equal(missingBranch.ok, false);
+  assert.equal(missingBranch.issues[0]?.code, "target-branch-not-found");
+  assert.ok(switchRejections >= 5);
+});

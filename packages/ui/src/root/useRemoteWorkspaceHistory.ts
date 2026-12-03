@@ -13,7 +13,7 @@ import type {
   RemoteSessionClosedEvent,
   RemoteWorkspaceSessionEntry,
 } from "@lcode/shared";
-import { buildSshRemoteHostKey, createUuid, stripRemoteTargetSecrets } from "@lcode/shared";
+import { buildSshRemoteHostKey, createUuid } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
 import {
   bindRemoteWorkspaceIdentity,
@@ -27,7 +27,6 @@ import { refreshRemotePinnedTasksForSession } from "@/store/remotePinnedTaskStor
 import { refreshRemoteTimelineTasksForSession } from "@/store/remoteTimelineTaskStore.js";
 import { toast } from "@/components/ui/toast.js";
 import {
-  buildRemoteWorkspaceIdentity,
   buildRemoteWorkspaceSessionMutation,
   buildWorkspaceSessionKey,
   createRemoteTargetFromSnapshot,
@@ -52,6 +51,7 @@ import { useRemoteConnectionEntryVisibility } from "@/hooks/useRemoteConnectionE
 import { markRemoteWorkspaceRunningTasksFailed } from "@/lib/remoteWorkspaceSessionRuntime.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { submitProjectNavigation } from "@/hooks/projectNavigationCommands.js";
+import { selectRemoteWorkspaceProjectFromDialog } from "@/root/selectRemoteWorkspaceProjectFromDialog.js";
 
 export { reconnectRemoteWorkspaceHistoryEntry };
 
@@ -453,170 +453,6 @@ async function openRemoteWorkspaceFromHistoryEntry({
   }
 }
 
-async function selectRemoteWorkspaceProjectFromDialog({
-  canUseRemoteWorkspace,
-  sessionId,
-  path,
-  localWorkspacePath,
-  loadingMessage,
-  getRemoteWorkspaceSession,
-  connectionTarget,
-  getWorkspaceTabs,
-  resolveRemoteWorkspaceCanonicalPath,
-  activateTabByPath,
-  handleCancelRemoteProject,
-  bindRemoteWorkspaceSessionContext,
-  commitRemoteWorkspaceSessionMutation,
-  getRemoteSessions,
-  bindRemoteWorkspacePath,
-  bindRemoteWorkspaceIdentity,
-  addTab,
-  onWorkspaceActivated,
-  beforeWorkspaceActivated,
-  refreshPinnedTasks,
-  refreshTimelineTasks,
-}: {
-  canUseRemoteWorkspace: boolean;
-  sessionId: string;
-  path: string;
-  localWorkspacePath?: string;
-  loadingMessage: string;
-  getRemoteWorkspaceSession: (sessionId: string) => RemoteWorkspaceSession | null;
-  connectionTarget?: Parameters<IPlatformService["connectRemote"]>[0];
-  getWorkspaceTabs: () => WindowTabState[];
-  resolveRemoteWorkspaceCanonicalPath: (
-    sessionId: string,
-    workspacePath: string,
-  ) => Promise<string>;
-  activateTabByPath: (workspacePath: string, options?: { workspaceIdentity?: string }) => boolean;
-  handleCancelRemoteProject: (sessionId: string) => Promise<void>;
-  bindRemoteWorkspaceSessionContext: BindRemoteWorkspaceSessionContextFn;
-  commitRemoteWorkspaceSessionMutation: (
-    mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>,
-  ) => Promise<RemoteWorkspaceSessionEntry>;
-  getRemoteSessions: () => RemoteWorkspaceSessionEntry[];
-  bindRemoteWorkspacePath: (workspacePath: string, sessionId: string) => void;
-  bindRemoteWorkspaceIdentity: (workspaceIdentity: string, sessionId: string) => void;
-  addTab: (
-    workspacePath: string,
-    options?: {
-      remoteSessionId?: string;
-      remoteTarget?: Parameters<IPlatformService["connectRemote"]>[0];
-      workspaceIdentity?: string;
-      localWorkspacePath?: string;
-    },
-  ) => void;
-  onWorkspaceActivated?: (target: { workspacePath: string; workspaceIdentity: string }) => void;
-  beforeWorkspaceActivated?: (target: {
-    workspacePath: string;
-    workspaceIdentity: string;
-  }) => Promise<void>;
-  refreshPinnedTasks: (params: {
-    sessionId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }) => Promise<void>;
-  refreshTimelineTasks: (params: {
-    sessionId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }) => Promise<void>;
-}): Promise<void> {
-  if (!canUseRemoteWorkspace) {
-    throw new Error("Remote workspace is disabled in this mode");
-  }
-
-  const remoteSession = getRemoteWorkspaceSession(sessionId);
-  if (!remoteSession) {
-    throw new Error(loadingMessage);
-  }
-  const remoteTarget = connectionTarget ?? remoteSession.target;
-  if (!remoteTarget) {
-    // 手机 web relay 复用 remote session store 只做服务路由，没有本地可重连 target。
-    // 远程历史的选目录/持久化流程必须有 target，缺失时直接阻断，避免把无 target 的桥接 session 写进历史。
-    throw new Error(`远程 workspace session 缺少连接目标: ${sessionId}`);
-  }
-
-  const canonicalPath = await resolveRemoteWorkspaceCanonicalPath(sessionId, path);
-  const workspaceIdentity = buildRemoteWorkspaceIdentity(canonicalPath, remoteTarget);
-  await beforeWorkspaceActivated?.({ workspacePath: canonicalPath, workspaceIdentity });
-  const existingWorkspaceTab = getWorkspaceTabs().find(
-    (tab): tab is import("@/store/tabStore.js").WorkspaceTabState =>
-      isWorkspaceTab(tab) &&
-      tab.workspacePath === canonicalPath &&
-      (tab.workspaceIdentity?.trim() || tab.workspacePath) === workspaceIdentity,
-  );
-
-  if (
-    existingWorkspaceTab?.remoteSessionId &&
-    activateTabByPath(canonicalPath, { workspaceIdentity })
-  ) {
-    onWorkspaceActivated?.({ workspacePath: canonicalPath, workspaceIdentity });
-    await handleCancelRemoteProject(sessionId);
-    return;
-  }
-
-  // 断连 tab 以前会在 provider/session 绑定完成前先被 activateTabByPath 激活，
-  // V4PaneConversationProvider 此时只能得到 remote-waiting，因 rpcReady=false 返回 null，
-  // 右侧便会先空白，等后续 addTab 写回 remoteSessionId 后才出现新建对话。
-  // 断连 tab 与首次连接统一等到服务绑定完成后再由 addTab 原子激活，避免暴露半连接 workspace。
-
-  // 新建连接不带 context，main/host 的 logical session
-  // descriptor 停留在连接根目录 "/"，identity 也是 Host 用解析后 target 自建的；而 tab、远程历史与
-  // 手机可见 workspace 列表用的都是这里算出的 canonicalPath/workspaceIdentity。
-  // 手机桥接（attachRemoteWorkspaceSessionHost）要求二者三元全等，所以选目录后必须先把 canonical
-  // context 绑定回 main，再提交 connected 状态与 tab。df2db1df7a 把 provider 同步移到 main/host 时
-  // 顺带删掉了这次 bind，导致新建连接后选的目录在手机端必然被 REMOTE_WORKSPACE_IDENTITY_MISMATCH 拒绝。
-  // bind 失败时 fail-closed：回收 session 并把错误抛回连接弹窗，不留下 descriptor 与 tab 不一致的 session。
-  try {
-    await bindRemoteWorkspaceSessionContext({
-      sessionId,
-      workspacePath: canonicalPath,
-      workspaceIdentity,
-    });
-  } catch (error) {
-    await handleCancelRemoteProject(sessionId);
-    throw error;
-  }
-
-  await commitRemoteWorkspaceSessionMutation(
-    buildRemoteWorkspaceSessionMutation({
-      remoteSessions: getRemoteSessions(),
-      workspacePath: canonicalPath,
-      localWorkspacePath,
-      workspaceIdentity,
-      target: remoteTarget,
-      lastConnectionStatus: "connected",
-      touchOpenedAt: true,
-    }),
-  );
-
-  bindRemoteWorkspacePath(canonicalPath, sessionId);
-  bindRemoteWorkspaceIdentity(workspaceIdentity, sessionId);
-  addTab(canonicalPath, {
-    remoteSessionId: sessionId,
-    remoteTarget: stripRemoteTargetSecrets(remoteTarget),
-    workspaceIdentity,
-    localWorkspacePath,
-  });
-  // startDraft 之前在调用方等待 pinned/timeline 刷新结束后才执行，
-  // tab 已切到远端但草稿 owner 仍是旧状态，形成可见的空白中间帧。
-  // 激活回调必须紧跟 addTab，在任何列表刷新 await 之前提交同一 workspaceKey 的草稿态。
-  onWorkspaceActivated?.({ workspacePath: canonicalPath, workspaceIdentity });
-  await Promise.all([
-    refreshPinnedTasks({
-      sessionId,
-      workspacePath: canonicalPath,
-      workspaceIdentity,
-    }),
-    refreshTimelineTasks({
-      sessionId,
-      workspacePath: canonicalPath,
-      workspaceIdentity,
-    }),
-  ]);
-}
-
 export function useRemoteWorkspaceHistory({
   intl,
   services,
@@ -642,7 +478,10 @@ export function useRemoteWorkspaceHistory({
   deferInactiveWorkspaceRestore?: boolean;
   unavailableWorkspacePath?: string;
   tabStoreApi: ReturnType<typeof import("@/store/TabStoreProvider.js").useTabStoreApi>;
-  activateTabByPath: (workspacePath: string, options?: { workspaceIdentity?: string }) => boolean;
+  activateTabByPath: (
+    workspacePath: string,
+    options?: { workspaceIdentity?: string; localProjectId?: string },
+  ) => boolean;
   addTab: (
     workspacePath: string,
     options?: {
@@ -650,6 +489,7 @@ export function useRemoteWorkspaceHistory({
       remoteTarget?: Parameters<IPlatformService["connectRemote"]>[0];
       workspaceIdentity?: string;
       localWorkspacePath?: string;
+      localProjectId?: string;
     },
   ) => void;
   onWorkspaceActivated?: (target: { workspacePath: string; workspaceIdentity: string }) => void;
@@ -1041,13 +881,19 @@ export function useRemoteWorkspaceHistory({
   );
 
   const handleSelectRemoteProject = useCallback(
-    async (sessionId: string, path: string, localWorkspacePath?: string) => {
+    async (
+      sessionId: string,
+      path: string,
+      localWorkspacePath?: string,
+      localProjectId?: string,
+    ) => {
       try {
         await selectRemoteWorkspaceProjectFromDialog({
           canUseRemoteWorkspace,
           sessionId,
           path,
           localWorkspacePath,
+          localProjectId,
           loadingMessage: intl.formatMessage({ id: "common.loading" }),
           getRemoteWorkspaceSession,
           connectionTarget: pendingConnectionTargetsBySessionIdRef.current.get(sessionId),
