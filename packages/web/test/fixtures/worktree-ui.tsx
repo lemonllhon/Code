@@ -11,7 +11,12 @@ import { useEffect, useState } from "react";
 import { sidebarExecutionSetFixture } from "./sidebar-execution-set-service.js";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, WorktreeBinding, WorktreeIntegration } from "@lcode/services";
-import type { AppSettings, GitRepositorySummary } from "@lcode/shared";
+import {
+  buildRemoteWorkspaceIdentity,
+  type AppSettings,
+  type GitRepositorySummary,
+  type ProjectDefinition,
+} from "@lcode/shared";
 import { WorktreeBadge } from "@/worktree/WorktreeBadge.js";
 import { WorktreeFixtureProviders } from "./worktree-fixture-providers.js";
 import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
@@ -52,6 +57,49 @@ if (new URLSearchParams(location.search).has("legacySetup")) {
     copyIgnoredPaths: ["cache/data"],
     validationCommands: ["pnpm test"],
   };
+}
+const remoteMixedIdentity = buildRemoteWorkspaceIdentity(origin, {
+  kind: "ssh",
+  host: "remote.example.invalid",
+  username: "dev",
+  port: 22,
+});
+if (new URLSearchParams(location.search).has("remoteMixedDraft")) {
+  const remoteMixedProject: ProjectDefinition = {
+    id: "remote-mixed-draft",
+    name: "Remote Mixed Draft",
+    revision: 1,
+    workspaceIdentity: remoteMixedIdentity,
+    primaryFolderPath: origin,
+    sourceFolderPaths: [origin],
+    primaryMemberId: "remote-origin",
+    members: [
+      {
+        id: "remote-origin",
+        path: origin,
+        label: "Remote Repo",
+        role: "",
+        description: "",
+        enabled: true,
+        source: {
+          kind: "remote",
+          deviceId: "device-remote",
+          workspaceIdentity: remoteMixedIdentity,
+        },
+      },
+      {
+        id: "local-extra",
+        path: "E:/local-only/repo",
+        label: "Local Extra",
+        role: "",
+        description: "",
+        enabled: true,
+        source: { kind: "local" },
+      },
+    ],
+  };
+  settings.localProjects = [remoteMixedProject];
+  settings.projectDefinitions = { version: 1, projects: [remoteMixedProject] };
 }
 const binding: WorktreeBinding = {
   id: "binding",
@@ -140,6 +188,25 @@ const fixture = {
   hideDraft: () => {},
   openSettings: (_action?: "create" | "delete") => {},
   settings: () => settings,
+  remoteMixedIdentity,
+  refreshSettings: async () => {},
+  setRemoteMixedLocalMemberEnabled: async (enabled: boolean) => {
+    const project = settings.projectDefinitions?.projects[0];
+    if (!project?.members) return;
+    const updated: ProjectDefinition = {
+      ...project,
+      revision: (project.revision ?? 0) + 1,
+      members: project.members.map((member) =>
+        member.id === "local-extra" ? { ...member, enabled } : member,
+      ),
+    };
+    settings = {
+      ...settings,
+      localProjects: [updated],
+      projectDefinitions: { version: 1, projects: [updated] },
+    };
+    await fixture.refreshSettings();
+  },
   chooseDraft: (intent: { mode?: "local" | "worktree"; baseRef?: string }) =>
     useDraftExecutionStore.getState().choose(origin, intent),
   resetDraft: () => useDraftExecutionStore.getState().reset(origin),

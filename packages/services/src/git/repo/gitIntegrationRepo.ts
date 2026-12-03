@@ -1,4 +1,5 @@
 import { lstat } from "node:fs/promises";
+import { resolve } from "node:path";
 import { GitIntegrationState } from "./gitIntegrationState.js";
 import type {
   GitIntegrationPreviewRequest,
@@ -226,14 +227,11 @@ export class GitIntegrationRepo {
       "-z",
     ]);
     let nativeLocked = false;
-    const lock = (
-      await this.safety.git(root, [
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-path",
-        "index.lock",
-      ])
-    ).trim();
+    // 修复依据：去掉 --path-format=absolute（Git >= 2.31），按 root 解析 --git-path 输出以兼容旧版远端 Git。
+    const lock = resolve(
+      root,
+      (await this.safety.git(root, ["rev-parse", "--git-path", "index.lock"])).trim(),
+    );
     nativeLocked = Boolean(
       await lstat(lock).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT") throw error;

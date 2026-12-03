@@ -6,7 +6,11 @@ import {
   type ExecutionSetSnapshot,
 } from "@lcode/shared";
 import type { ExecutionSetPorts } from "./ports.js";
-import { executionSetMemberScope, executionSetOwner } from "../domain/identity.js";
+import {
+  assertExecutionSetMemberInOrigin,
+  executionSetMemberScope,
+  executionSetOwner,
+} from "../domain/identity.js";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { readExecutionSetBinding } from "./repositoryBinding.js";
 export function createExecutionSetPreparation(
@@ -38,6 +42,7 @@ export function createExecutionSetPreparation(
         for (const member of members) {
           inspecting = member;
           try {
+            assertExecutionSetMemberInOrigin(snapshot, member);
             const info = await worktrees.inspectOwnedRepository(
               executionSetMemberScope(snapshot, member.sourcePath),
             );

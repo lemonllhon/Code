@@ -21,8 +21,9 @@ export async function dropSelectedStash(
   if (storage && storage !== "files") throw new GitNetworkError("unsupported-stash-storage");
   const path = async (name: string) =>
     resolve(cwd, (await safety.git(cwd, ["rev-parse", "--git-path", name])).trim());
+  // 修复依据：去掉 --path-format=absolute（Git >= 2.31），按 cwd 解析 --git-common-dir 以兼容旧版远端 Git。
   const common = await realpath(
-    (await safety.git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim(),
+    resolve(cwd, (await safety.git(cwd, ["rev-parse", "--git-common-dir"])).trim()),
   );
   const refPath = await path("refs/stash"),
     packedPath = await path("packed-refs");

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { acquireFileLock } from "@lcode/shared/node";
 import { isGitUnavailableError } from "@lcode/shared";
 import type { CheckoutCoordinator, WorktreeGitPort } from "../nodeTypes.js";
@@ -69,13 +69,15 @@ export function createCheckoutCoordinator(options: {
               if (params.missingRepository) {
                 common = await canonicalMissingPath(params.missingRepository.commonDirectory);
               } else {
+                // 修复依据：去掉 --path-format=absolute（Git >= 2.31），对 --git-common-dir 按 cwd 做 resolve，兼容旧版远端 Git。
                 const result = await options.git.run({
                   cwd: workspacePath,
-                  args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+                  args: ["rev-parse", "--git-common-dir"],
                 });
                 if (result.timedOut || result.outputTruncated)
                   throw new Error("Cannot resolve Git common directory");
-                if (result.exitCode === 0) common = await realpath(result.stdout.trim());
+                if (result.exitCode === 0)
+                  common = await realpath(resolve(workspacePath, result.stdout.trim()));
                 else if (resource !== "checkout") throw new Error("Git repository is unavailable");
               }
             } catch (error) {

@@ -1,6 +1,7 @@
 /* eslint-disable max-lines */
 import { readFile, stat } from "node:fs/promises";
 import { deleteLocalBranch } from "./gitBranchDeletion.js";
+import { runListLocalBranchRefs } from "./gitBranchListing.js";
 import { commitWithGit } from "./gitCommitRepo.js";
 import { mutateGitFiles } from "./gitFileMutationRepo.js";
 import { isAbsolute, resolve, sep } from "node:path";
@@ -985,13 +986,7 @@ export function createGitCliRepo(options?: { commandProvider?: GitCommandProvide
         };
       }
 
-      const result = await commandProvider.run({
-        cwd: status.resolution.repoRoot,
-        args: [
-          "for-each-ref",
-          "refs/heads",
-          "--format=%(refname:short)%00%(upstream:short)%00%(objectname)%00%(committerdate:unix)%00%(worktreepath)",
-        ],
+      const result = await runListLocalBranchRefs(commandProvider, status.resolution.repoRoot, {
         timeoutMs: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
         maxOutputBytes: DEFAULT_GIT_OUTPUT_BYTES,
       });

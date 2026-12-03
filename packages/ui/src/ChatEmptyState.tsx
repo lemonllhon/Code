@@ -1,4 +1,5 @@
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
+import { useVisibleWorkspaceMenuTabs } from "@/hooks/useVisibleWorkspaceMenuTabs.js";
 /**
  * ChatEmptyState — 对话为空时的空态展示组件
  *
@@ -29,10 +30,7 @@ import {
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { cn } from "@/components/lib/utils.js";
 import { getPathLeaf } from "@/lib/path.js";
-import {
-  formatRemoteWorkspaceTargetSubtitle,
-  hasRemoteWorkspaceIdentity,
-} from "@/lib/remoteWorkspaceHistory.js";
+import { hasRemoteWorkspaceIdentity } from "@/lib/remoteWorkspaceHistory.js";
 import {
   TID_COMPOSER_PROJECT_DETACH,
   TID_COMPOSER_WORK_OUTSIDE_PROJECT,
@@ -114,61 +112,6 @@ function isWorkspaceMenuTabSelected(
     ) ||
       workspaceTab.localProjectId === current.localProjectId)
   );
-}
-
-function getRemoteWorkspaceSearchText(workspaceTab: ChatEmptyWorkspaceMenuTab) {
-  if (!workspaceTab.remoteTarget) {
-    return workspaceTab.workspaceIdentity ?? "";
-  }
-
-  return [
-    formatRemoteWorkspaceTargetSubtitle(workspaceTab.remoteTarget),
-    workspaceTab.workspaceIdentity,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-function filterVisibleWorkspaceMenuTabs({
-  workspaceTabs,
-  homeWorkspaceLabel,
-  searchQuery,
-}: {
-  workspaceTabs: ReadonlyArray<ChatEmptyWorkspaceMenuTab>;
-  homeWorkspaceLabel: string;
-  searchQuery: string;
-}) {
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  return workspaceTabs
-    .filter((workspaceTab) => {
-      const isDisconnectedRemoteWorkspace = Boolean(
-        hasRemoteWorkspaceIdentity(workspaceTab) && !workspaceTab.remoteSessionId,
-      );
-
-      // 空态菜单的 workspace 列表是给“立即切换可用上下文”用的。
-      // 断连 remote workspace 继续出现在这里时，用户点进去只会得到一条当前不可用的上下文，
-      // 和左侧 sidebar 的“保留断连项以便重连”职责不同。这里把断连 remote 从菜单列表里排除，
-      // 仅保留可直接进入的 workspace；底部的固定入口保持不变。
-      return !isDisconnectedRemoteWorkspace;
-    })
-    .filter((workspaceTab) => {
-      if (!normalizedQuery) {
-        return true;
-      }
-
-      const workspaceTitle = getWorkspaceListTitle(workspaceTab.workspacePath, homeWorkspaceLabel);
-      const searchableText = [
-        workspaceTitle,
-        workspaceTab.label,
-        workspaceTab.workspacePath,
-        getRemoteWorkspaceSearchText(workspaceTab),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return searchableText.includes(normalizedQuery);
-    })
-    .slice(0, 5);
 }
 
 // ---------------------------------------------------------------------------
@@ -271,15 +214,11 @@ export function ChatEmptyWorkspacePreviewMenu({
   const homeWorkspacePath = inferWorkspaceHomePath(workspacePath);
   const homeWorkspaceLabel = intl.formatMessage({ id: "chat.empty.home" });
   const isCurrentRemoteWorkspace = hasRemoteWorkspaceIdentity(currentWorkspaceTab ?? {});
-  const visibleWorkspaceTabs = useMemo(
-    () =>
-      filterVisibleWorkspaceMenuTabs({
-        workspaceTabs: projectMenuTabs,
-        homeWorkspaceLabel,
-        searchQuery: workspaceSearchQuery,
-      }),
-    [homeWorkspaceLabel, projectMenuTabs, workspaceSearchQuery],
-  );
+  const visibleWorkspaceTabs = useVisibleWorkspaceMenuTabs({
+    workspaceTabs: projectMenuTabs,
+    getListTitle: (path) => getWorkspaceListTitle(path, homeWorkspaceLabel),
+    searchQuery: workspaceSearchQuery,
+  });
   const currentWorkspaceTitle = isConversationWorkspace
     ? intl.formatMessage({ id: "chat.empty.selectProject" })
     : (currentLocalProject?.name ?? getWorkspaceTriggerTitle(workspacePath, homeWorkspaceLabel));

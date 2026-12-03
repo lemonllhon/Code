@@ -73,3 +73,23 @@ export function buildWorkspaceProjectMenuTabs({
   });
   return [...explicitProjectTabs, ...remainingTabs];
 }
+
+/**
+ * 判断工作区菜单项是否应保留在新建会话空态下拉中：
+ * - 已注册项目（projectDefinitions）选择后会走统一草稿准备自动建连，始终保留；
+ * - 已在线连接（tab.remoteSessionId 或 session store 绑定）的远程工作区保留；
+ * - 仅排除未注册且断连的旧式临时远程 tab。
+ */
+export function isWorkspaceMenuTabVisibleInEmptyState(
+  workspaceTab: WorkspaceProjectMenuTab,
+  resolvedRemoteSessionId?: string,
+): boolean {
+  const isRemote = Boolean(
+    workspaceTab.workspaceIdentity?.trim() ||
+    workspaceTab.remoteSessionId?.trim() ||
+    workspaceTab.remoteTarget,
+  );
+  if (!isRemote) return true;
+  if (workspaceTab.localProjectId) return true;
+  return Boolean(workspaceTab.remoteSessionId?.trim() || resolvedRemoteSessionId?.trim());
+}

@@ -21,6 +21,7 @@ import {
   IFileService,
   IGitService,
   IWorktreeService,
+  IProjectExecutionSetService,
   IRuntimeEnvironmentService,
   IGitBackupService,
   IGitManagementService,
@@ -387,6 +388,13 @@ export function createHttpServer(
             .register(IWorktreeService, connection.services.worktreeService)
             .register(ISystemService, connection.services.systemService)
             .register(ITerminalService, connection.services.terminalService);
+          // 修复依据：多目录远端协作工作集由目标 Host 独占，仅在远端提供该服务时透传，不回退本机。
+          if (connection.services.projectExecutionSetService) {
+            remoteServices.register(
+              IProjectExecutionSetService,
+              connection.services.projectExecutionSetService,
+            );
+          }
           // 环境事实由目标 Host 独占；旧远端缺 channel 不得借用本机服务。
           if (connection.services.runtimeEnvironmentService) {
             remoteServices.register(

@@ -25,6 +25,22 @@ export function createWorktreeStore(
   const root = resolve(dataDir);
   const checkouts = join(root, "checkouts");
   const settings = createWorktreeManagementSettings(root);
+  async function assertNotSymlinkIfExists(target: string, message: string) {
+    try {
+      if ((await lstat(target)).isSymbolicLink()) throw new Error(message);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  async function canonicalDefaultCheckouts() {
+    // 根因：远端 Linux/macOS 的 $HOME 或 /var 常经祖先软链接挂载（如 /home -> /data/home），
+    // 直接比较 realpath(checkouts) === checkouts 会误判为重定向并阻断所有工作树创建。
+    // 修复依据：禁止 dataDir 与 checkouts 自身为软链接，同时沿真实祖先规范化默认根目录，
+    // 保持受管根和 checkout 目录本身的防重定向不变量。
+    await assertNotSymlinkIfExists(root, "Managed checkout root has been redirected");
+    await assertNotSymlinkIfExists(checkouts, "Managed checkout root has been redirected");
+    return resolve(join(await canonicalMissingPath(root), "checkouts"));
+  }
   function recordPath(kind: string, id: string) {
     if (!/^[a-f0-9]{32}$/.test(id)) throw new Error("Invalid worktree record id");
     return join(root, kind, `${id}.json`);
@@ -42,8 +58,10 @@ export function createWorktreeStore(
   }
   async function assertManagedPath(path: string, options?: { allowMissing?: true }) {
     const normalized = resolve(path);
+    const isDefaultRoot =
+      dirname(normalized) === checkouts && /^[a-f0-9]{32}$/.test(basename(normalized));
     let managedRoot = checkouts;
-    if (dirname(normalized) !== checkouts || !/^[a-f0-9]{32}$/.test(basename(normalized))) {
+    if (!isDefaultRoot) {
       const id = basename(normalized);
       const value = /^[a-f0-9]{32}$/.test(id) ? await read("bindings", id) : null;
       const binding =
@@ -70,9 +88,11 @@ export function createWorktreeStore(
     ) {
       throw new Error("Worktree path is outside the managed checkout root");
     }
+    const expectedCanonicalRoot = isDefaultRoot ? await canonicalDefaultCheckouts() : managedRoot;
     if (options?.allowMissing) {
       // 删除对账只验证冻结位置；mkdir 会复活用户已移除的原仓库父目录。
-      if ((await canonicalMissingPath(managedRoot)) !== managedRoot)
+      await assertNotSymlinkIfExists(managedRoot, "Managed checkout root has been redirected");
+      if (resolve(await canonicalMissingPath(managedRoot)) !== expectedCanonicalRoot)
         throw new Error("Managed checkout root has been redirected");
       try {
         await lstat(managedRoot);
@@ -80,17 +100,21 @@ export function createWorktreeStore(
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
         throw error;
       }
-    } else await mkdir(managedRoot, { recursive: true });
+    } else {
+      await assertNotSymlinkIfExists(managedRoot, "Managed checkout root has been redirected");
+      await mkdir(managedRoot, { recursive: true });
+    }
     if (
       (await lstat(managedRoot)).isSymbolicLink() ||
-      resolve(await realpath(managedRoot)) !== managedRoot
+      resolve(await realpath(managedRoot)) !== expectedCanonicalRoot
     ) {
       throw new Error("Managed checkout root has been redirected");
     }
+    const expectedCanonicalCheckout = resolve(join(expectedCanonicalRoot, basename(normalized)));
     try {
       if (
         (await lstat(normalized)).isSymbolicLink() ||
-        resolve(await realpath(normalized)) !== normalized
+        resolve(await realpath(normalized)) !== expectedCanonicalCheckout
       ) {
         throw new Error("Managed checkout has been redirected");
       }
@@ -153,7 +177,14 @@ export function createWorktreeStore(
           : config.rootLocation === "custom" && config.rootDirectory
             ? resolve(config.rootDirectory)
             : undefined;
-      const selectedRoot = checkoutRoot ?? checkouts;
+      const lexicalRoot = checkoutRoot ?? checkouts;
+      await assertNotSymlinkIfExists(lexicalRoot, "Managed checkout root has been redirected");
+      // 修复依据：分配工作树时沿真实祖先规范化根目录并冻结保存，
+      // 保证健康检查 info.root === binding.checkoutPath 与防重定向校验一致。
+      const selectedRoot =
+        checkoutRoot === undefined
+          ? await canonicalDefaultCheckouts()
+          : resolve(await canonicalMissingPath(lexicalRoot));
       const name = options?.directoryName ?? id;
       if (
         !name ||
@@ -175,7 +206,9 @@ export function createWorktreeStore(
         );
       return {
         checkoutPath: join(selectedRoot, name),
-        ...(checkoutRoot || options?.directoryName ? { checkoutRoot: selectedRoot } : {}),
+        ...(checkoutRoot || selectedRoot !== checkouts || options?.directoryName
+          ? { checkoutRoot: selectedRoot }
+          : {}),
         ...(options?.directoryName ? { checkoutName: name } : {}),
       };
     },

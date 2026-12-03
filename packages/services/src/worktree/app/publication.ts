@@ -195,7 +195,8 @@ export function createWorktreePublication(
         operation = await options.save({ ...operation, status: "publishing" });
         await context.fault("publish.before-merge");
         if (operation.targetTemporary && !checked.branch)
-          await git.command(operation.targetPath, ["switch", operation.targetBranch]);
+          // 修复依据：git switch 需要 Git >= 2.23；此处目标分支已校验过 ref 格式，改用 checkout 兼容旧版远端 Git。
+          await git.command(operation.targetPath, ["checkout", operation.targetBranch]);
         await git.command(operation.targetPath, [
           "merge",
           "--ff-only",

@@ -11,6 +11,9 @@ const REQUIRED_SERVER_BUNDLE_MARKERS = [
   "__lcode_rpc_nested_uint8array_v1",
   "exportMarketplaceSourceArchive",
   "importMarketplaceSourceArchive",
+  // 修复依据：开发态远端同版本旧包若缺少工作树执行或协作工作集通道，必须触发自动重部署。
+  "worktree/prepareExecution",
+  "projectExecutionSet",
   ...PROJECT_NATIVE_SERVER_MARKERS,
 ];
 

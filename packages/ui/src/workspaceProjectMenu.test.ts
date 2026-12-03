@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildRemoteWorkspaceIdentity, type LocalProject } from "@lcode/shared";
-import { buildWorkspaceProjectMenuTabs } from "./workspaceProjectMenu.js";
+import {
+  buildWorkspaceProjectMenuTabs,
+  isWorkspaceMenuTabVisibleInEmptyState,
+} from "./workspaceProjectMenu.js";
 
 const projects: LocalProject[] = [
   {
@@ -164,5 +167,54 @@ test("a mixed project uses its logical name and one identity-aware entry after r
   assert.equal(
     buildWorkspaceProjectMenuTabs({ localProjects: [mixed], workspaceTabs })[0]?.label,
     "Renamed project",
+  );
+});
+
+test("empty-state menu visibility keeps registered remote projects and live bound tabs while hiding unregistered disconnected tabs", () => {
+  const target = {
+    kind: "ssh" as const,
+    host: "device.example.invalid",
+    username: "dev",
+    port: 22,
+  };
+  const registeredIdentity = buildRemoteWorkspaceIdentity("/srv/registered", target);
+  const boundIdentity = buildRemoteWorkspaceIdentity("/srv/bound", target);
+  const legacyIdentity = buildRemoteWorkspaceIdentity("/srv/legacy-offline", target);
+
+  assert.equal(
+    isWorkspaceMenuTabVisibleInEmptyState({
+      workspacePath: "/srv/registered",
+      workspaceIdentity: registeredIdentity,
+      label: "Registered Remote",
+      localProjectId: "remote-1",
+      projectSourceKind: "remote",
+    }),
+    true,
+  );
+  assert.equal(
+    isWorkspaceMenuTabVisibleInEmptyState(
+      {
+        workspacePath: "/srv/bound",
+        workspaceIdentity: boundIdentity,
+        label: "Bound Remote",
+      },
+      "live-session",
+    ),
+    true,
+  );
+  assert.equal(
+    isWorkspaceMenuTabVisibleInEmptyState({
+      workspacePath: "/srv/legacy-offline",
+      workspaceIdentity: legacyIdentity,
+      label: "Offline Legacy",
+    }),
+    false,
+  );
+  assert.equal(
+    isWorkspaceMenuTabVisibleInEmptyState({
+      workspacePath: "E:/work/local",
+      label: "Local",
+    }),
+    true,
   );
 });

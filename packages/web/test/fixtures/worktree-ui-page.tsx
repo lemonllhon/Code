@@ -23,6 +23,7 @@ import { useLCodeStore } from "@/store/StoreProvider.js";
 import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { WorktreeSettingsSection } from "@/settings/WorktreeSettingsSection.js";
 import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
+import { useSettings } from "@/hooks/useSettingService.js";
 import { FixtureReviewPreview } from "./review-preview.js";
 
 export function WorktreeFixturePage({
@@ -37,6 +38,7 @@ export function WorktreeFixturePage({
     chooseScope: (identity?: string) => void;
     hideDraft: () => void;
     openSettings: (action?: "create" | "delete") => void;
+    refreshSettings?: () => Promise<void>;
   };
   children: ReactNode;
 }) {
@@ -71,8 +73,10 @@ export function WorktreeFixturePage({
   const activeSessionId = useLCodeSessionStore(
     (state) => state.getWorkspaceState(workspacePath, identity).activeTaskId,
   );
+  const { refresh: refreshSettings } = useSettings();
   controller.chooseScope = setIdentity;
   controller.hideDraft = () => setDraftVisible(false);
+  controller.refreshSettings = refreshSettings;
   controller.openSettings = (action) =>
     openSettings({
       workspacePath,

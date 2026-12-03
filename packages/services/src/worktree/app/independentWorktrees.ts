@@ -19,20 +19,11 @@ export function createIndependentWorktrees(
 ) {
   const { store, git } = context;
   async function worktrees(root: string) {
-    const result: { path: string; branch: string }[] = [];
-    let path = "";
-    let primary = "";
-    for (const field of (await git.command(root, ["worktree", "list", "--porcelain", "-z"])).split(
-      "\0",
-    )) {
-      if (field.startsWith("worktree ")) {
-        path = resolve(field.slice(9));
-        primary ||= path;
-      }
-      if (field.startsWith("branch refs/heads/") && path !== primary)
-        result.push({ path, branch: field.slice(18) });
-    }
-    return result;
+    const entries = await git.listWorktrees(root);
+    const primary = entries[0]?.path ?? "";
+    return entries.flatMap((entry) =>
+      entry.branch && entry.path !== primary ? [{ path: entry.path, branch: entry.branch }] : [],
+    );
   }
   return {
     async getCreationOptions(scope: WorktreeScope): Promise<WorktreeCreationOptions> {
@@ -116,9 +107,7 @@ export function createIndependentWorktrees(
           resource: "repository-checkout",
         });
         try {
-          const primary = (await git.command(info.root, ["worktree", "list", "--porcelain", "-z"]))
-            .split("\0")[0]
-            ?.slice(9);
+          const primary = (await git.listWorktrees(info.root))[0]?.path;
           const target = await git.inspect(path);
           if (
             target.root !== path ||
@@ -134,7 +123,11 @@ export function createIndependentWorktrees(
           // 分支列表读取后目录可能已换分支。持有 checkout writer 时重验，避免登记用户未选中的树。
           if (params.expectedBranch !== undefined && target.branch !== params.expectedBranch)
             throw new Error("Selected worktree branch changed; refresh and choose again");
-          if (await git.command(path, ["rev-parse", "--show-superproject-working-tree"]))
+          const superproject = await git.command(path, [
+            "rev-parse",
+            "--show-superproject-working-tree",
+          ]);
+          if (superproject && superproject !== "--show-superproject-working-tree")
             throw new Error("Submodule worktrees are not supported");
           if (
             (await store.listBindings()).some(

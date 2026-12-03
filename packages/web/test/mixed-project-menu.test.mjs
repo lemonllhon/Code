@@ -374,3 +374,31 @@ test(
     }
   },
 );
+
+test(
+  "empty-state project menu keeps registered remote projects and live bound workspaces while hiding unregistered disconnected tabs",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      t.after(() => page.close());
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/project-form.html?mixedMenu&remoteVisibility`,
+      );
+      const trigger = page.getByTestId("composer-workspace-trigger");
+      await trigger.click();
+      await page.getByRole("menuitemcheckbox", { name: /Saved Remote/ }).waitFor();
+      await page.getByRole("menuitemcheckbox", { name: /bound-remote/ }).waitFor();
+      assert.equal(await page.getByRole("menuitemcheckbox", { name: /offline-legacy/ }).count(), 0);
+      await page.getByRole("menuitemcheckbox", { name: /Saved Remote/ }).click();
+      const selected = JSON.parse(await page.getByTestId("selected-project").innerText());
+      assert.equal(selected.localProjectId, "saved-remote");
+      assert.equal(selected.projectSourceKind, "remote");
+      assert.ok(selected.workspaceIdentity.includes("remote-menu.example.invalid"));
+      assert.deepEqual(errors, []);
+    }
+  },
+);

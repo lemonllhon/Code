@@ -61,8 +61,12 @@ import {
   type AutomationsNavigationTarget,
 } from "@/app-shell/useWorkspaceTaskNavigation.js";
 import { useTaskSidePaneMemoryBridge } from "@/app-shell/useTaskSidePaneMemoryBridge.js";
-import { resolveAppWorkspaceRpcTarget } from "@/app-shell/workspaceRpcTarget.js";
+import {
+  resolveAppWorkspaceRpcTarget,
+  resolveDraftWorkspaceTabOptions,
+} from "@/app-shell/workspaceRpcTarget.js";
 import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
+import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import { useWorkspaceTerminalTaskNotifications } from "@/hooks/useTaskNotifications.js";
 import type { AppProps, WorkspaceMainView } from "@/app-shell/types.js";
 import type {
@@ -811,18 +815,14 @@ function WorkspaceApp({
       // 另外 Home 这类固定入口并不保证已经存在于 tab 列表里，之前直接 activateTabByPath 会静默失败，
       // 看起来就像"点了没反应"。这里先确保目标 workspace 已打开，再把当前空态的 provider 一并传给 startDraft，
       // 保证首次进入的新 workspace 也能继续沿用当前上下文。
-      const targetTabOptions =
-        resolvedTargetWorkspaceIdentity || targetWorkspacePurpose || localProjectId
-          ? {
-              ...(resolvedTargetWorkspaceIdentity
-                ? { workspaceIdentity: resolvedTargetWorkspaceIdentity }
-                : {}),
-              ...(targetWorkspacePurpose ? { workspacePurpose: targetWorkspacePurpose } : {}),
-              ...(localProjectId ? { localProjectId } : {}),
-            }
-          : undefined;
-      if (targetWorkspacePurpose || localProjectId) {
-        // purpose 是分类元数据；即使 tab 已存在也要合并，避免首次从项目解绑时被默认成 project。
+      const { options: targetTabOptions, shouldMerge } = resolveDraftWorkspaceTabOptions({
+        workspacePath: targetWorkspacePath,
+        workspaceIdentity: resolvedTargetWorkspaceIdentity,
+        workspacePurpose: targetWorkspacePurpose,
+        localProjectId,
+        remoteSessionState: useRemoteWorkspaceSessionStore.getState(),
+      });
+      if (shouldMerge) {
         addTab(targetWorkspacePath, targetTabOptions);
       } else if (
         !activateTabByPath(

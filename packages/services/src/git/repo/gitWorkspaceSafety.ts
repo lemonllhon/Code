@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { access, lstat, readdir, realpath } from "node:fs/promises";
-import { join, dirname, basename } from "node:path";
+import { join, dirname, basename, resolve } from "node:path";
 import type {
   GitNetworkOperation,
   GitOperationQuery,
@@ -70,9 +70,8 @@ export class GitWorkspaceSafety {
       "sequencer",
       "index.lock",
     ]) {
-      const path = (
-        await this.git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", marker])
-      ).trim();
+      // 修复依据：去掉 --path-format=absolute（Git >= 2.31），按 cwd 解析 --git-path 输出以兼容旧版远端 Git。
+      const path = resolve(cwd, (await this.git(cwd, ["rev-parse", "--git-path", marker])).trim());
       try {
         await access(path);
         return false;

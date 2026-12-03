@@ -277,3 +277,73 @@ test(
     await page.close();
   },
 );
+
+test(
+  "cross-device remote projects block external-host worktree probes and enable worktree once limited to one remote device",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const mobile of [false, true]) {
+      const page = await browser.newPage({
+        viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
+      });
+      page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(45000);
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?draftSettings&remoteMixedDraft${mobile ? "&english" : ""}`,
+      );
+      await page.evaluate(() => {
+        globalThis.__worktreeFixture.calls.length = 0;
+        globalThis.__worktreeFixture.chooseScope(globalThis.__worktreeFixture.remoteMixedIdentity);
+      });
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="draft-execution-controls"]')
+            ?.getAttribute("aria-busy") === "false",
+      );
+      const controls = page.getByTestId("draft-execution-controls");
+      assert.equal(
+        await controls.getByTestId("draft-execution-mode").count(),
+        0,
+        "cross-device mixed project must not expose worktree mode while external member is active",
+      );
+      const mixedCalls = await page.evaluate(() =>
+        globalThis.__worktreeFixture.calls.filter((call) => call.method === "capabilities"),
+      );
+      assert.equal(
+        mixedCalls.some((call) => call.params?.workspacePath === "E:/local-only/repo"),
+        false,
+        "origin Host must never be probed for another device's folder path",
+      );
+      assert.equal(mixedCalls.length, 0);
+
+      // Disable the local cross-device member -> single remote device can now create worktrees.
+      await page.evaluate(() =>
+        globalThis.__worktreeFixture.setRemoteMixedLocalMemberEnabled(false),
+      );
+      await controls.getByTestId("draft-execution-mode").waitFor();
+      await controls.getByTestId("draft-execution-mode").click();
+      await page
+        .getByRole("option", { name: mobile ? "Worktree" : "独立工作树", exact: true })
+        .click();
+      await controls.getByTestId("worktree-base-trigger").waitFor();
+      const remoteIdentity = await page.evaluate(
+        () => globalThis.__worktreeFixture.remoteMixedIdentity,
+      );
+      const remoteCalls = await page.evaluate(() =>
+        globalThis.__worktreeFixture.calls.filter((call) => call.method === "capabilities"),
+      );
+      assert.equal(
+        remoteCalls.some(
+          (call) =>
+            call.params?.workspacePath === "/fixture/repo" &&
+            call.params?.workspaceIdentity === remoteIdentity,
+        ),
+        true,
+        "remote origin worktree capability probe must carry remote workspaceIdentity",
+      );
+      await page.close();
+    }
+  },
+);

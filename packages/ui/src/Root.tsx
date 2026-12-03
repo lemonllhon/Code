@@ -17,7 +17,6 @@ import { useDynamicWorkflowAvailabilityLoader } from "@/hooks/useDynamicWorkflow
 import { DirectoryBrowser } from "@/DirectoryBrowser.js";
 import { useTabPersistence } from "@/hooks/useTabPersistence.js";
 import { useTokenRefresh } from "@/hooks/useTokenRefresh.js";
-import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { SSHDialog } from "@/SSHDialog.js";
 import { LazySettingsPage as SettingsPage } from "@/root/LazySettingsPage.js";
@@ -44,7 +43,7 @@ import { isSettingsTab, isWorkspaceTab } from "@/store/tabStore.js";
 import { logger } from "@/logger.js";
 import { RootShell } from "@/root/RootShell.js";
 import { RootWorkspaceContent } from "@/root/RootWorkspaceContent.js";
-import { resolveRootWorkspaceShellTarget } from "@/root/rootWorkspaceShellTarget.js";
+import { useRootWorkspaceShellTarget } from "@/root/useRootWorkspaceShellTarget.js";
 import { OccupationOnboarding } from "@/onboarding/OccupationOnboarding.js";
 import { OnboardingDialog } from "@/onboarding/OnboardingDialog.js";
 import { GitBackupWelcomeDialog } from "@/GitBackupWelcomeDialog.js";
@@ -352,21 +351,16 @@ function RootInner({
   const isSettingsTabActive = activeTab ? isSettingsTab(activeTab) : false;
   const {
     workspaceShellPath,
-    workspaceIdentity: workspaceShellIdentity,
-    workspaceRemoteSessionId: workspaceShellRemoteSessionId,
-    remoteTarget: workspaceShellRemoteTarget,
-  } = resolveRootWorkspaceShellTarget({
+    workspaceShellIdentity,
+    workspaceShellRemoteTarget,
+    workspaceScopedServices,
+    effectiveWorkspaceRemoteSessionId,
+  } = useRootWorkspaceShellTarget({
     activeWorkspaceTab,
     activeWorkspacePath,
     activeWorkspaceIdentity,
-    // Settings 覆盖时仍使用被覆盖 tab 的完整远程身份，避免通知与侧栏建立重复订阅。
     workspaceTabs: windowWorkspaceTabs,
   });
-  const workspaceScopedServices = useWorkspaceServices(
-    workspaceShellPath,
-    workspaceShellRemoteSessionId,
-    workspaceShellIdentity,
-  );
 
   const localWorkspacePathForRemoteConnection = useTabStore((state) => {
     const activeTab = state.activeTabId
@@ -1226,7 +1220,7 @@ function RootInner({
               baseFeedbackService={services.feedbackService}
               workspaceShellPath={workspaceShellPath}
               workspaceIdentity={workspaceShellIdentity}
-              workspaceRemoteSessionId={workspaceShellRemoteSessionId}
+              workspaceRemoteSessionId={effectiveWorkspaceRemoteSessionId}
               activeWorkspacePath={activeWorkspacePath}
               isSettingsTabActive={isSettingsTabActive}
               handleConnectRemote={handleConnectRemote}
@@ -1284,7 +1278,7 @@ function RootInner({
           <GitBackupWelcomeDialog
             workspacePath={workspaceShellPath}
             workspaceIdentity={workspaceShellIdentity}
-            remoteSessionId={workspaceShellRemoteSessionId}
+            remoteSessionId={effectiveWorkspaceRemoteSessionId}
             remoteTarget={workspaceShellRemoteTarget}
             allowLegacyMigration
             onOpenSettings={handleOpenGitBackupSettings}

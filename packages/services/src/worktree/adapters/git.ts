@@ -7,6 +7,32 @@ import type { WorktreeGitPort } from "../nodeTypes.js";
 import type { WorktreeGit } from "../app/ports.js";
 import { canonicalMissingPath } from "./missingPath.js";
 
+function parseWorktreePorcelainFields(
+  fields: readonly string[],
+): Array<{ path: string; branch?: string }> {
+  const entries: Array<{ path: string; branch?: string }> = [];
+  let current: { path: string; branch?: string } | null = null;
+  for (const field of fields) {
+    if (!field) {
+      if (current) {
+        entries.push(current);
+        current = null;
+      }
+      continue;
+    }
+    if (field.startsWith("worktree ")) {
+      if (current) entries.push(current);
+      current = { path: resolve(field.slice(9)) };
+      continue;
+    }
+    if (current && field.startsWith("branch refs/heads/")) {
+      current.branch = field.slice("branch refs/heads/".length);
+    }
+  }
+  if (current) entries.push(current);
+  return entries;
+}
+
 export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
   async function command(
     cwd: string,
@@ -32,13 +58,13 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
     return result.stdout.trim();
   }
   async function inspect(path: string) {
-    // 根因：原先串行派生 4 次 git.exe，在 Windows 下单次 getCapabilities 均耗 738ms（全天 93s）。
-    // 修复依据：用单次 rev-parse 顺序返回 toplevel、common-dir、HEAD^{commit} 与 symbolic-full-name HEAD，
-    // 1 次子进程同时覆盖普通分支与分离头，无提交仓库仍按原语义报错。
+    // 根因：--path-format=absolute 需要 Git >= 2.31，远端旧版 Linux（如 Git 2.25-2.30）会直接报错，
+    // 导致普通 Git 正常但 worktree.getCapabilities 静默降级为不支持。
+    // 修复依据：单次 rev-parse 去掉 --path-format=absolute，按命令 cwd 对 --git-common-dir 做 resolve 后再 realpath，
+    // 兼容 Git >= 2.5 且保留单进程探测性能。
     const output = await command(path, [
       "rev-parse",
       "--show-toplevel",
-      "--path-format=absolute",
       "--git-common-dir",
       "HEAD^{commit}",
       "--symbolic-full-name",
@@ -48,7 +74,10 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
     if (!rawRoot || !rawCommonDir || !head) {
       throw new Error("Git worktree command failed: rev-parse");
     }
-    const [root, commonDirectory] = await Promise.all([realpath(rawRoot), realpath(rawCommonDir)]);
+    const [root, commonDirectory] = await Promise.all([
+      realpath(rawRoot),
+      realpath(resolve(path, rawCommonDir)),
+    ]);
     const branch = rawRef.startsWith("refs/heads/") ? rawRef.slice("refs/heads/".length) : "";
     return { root, commonDirectory, head, branch };
   }
@@ -61,12 +90,8 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
       "rebase-apply",
       "index.lock",
     ]) {
-      const candidate = await command(path, [
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-path",
-        marker,
-      ]);
+      // 修复依据：去掉 --path-format=absolute，对 --git-path 返回值按 cwd 做 resolve，兼容旧版远端 Git。
+      const candidate = resolve(path, await command(path, ["rev-parse", "--git-path", marker]));
       try {
         await access(candidate);
       } catch (error) {
@@ -75,6 +100,31 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
       }
       throw new Error(`Git operation is already in progress: ${marker}`);
     }
+  }
+  async function listWorktrees(root: string): Promise<Array<{ path: string; branch?: string }>> {
+    // 根因：git worktree list --porcelain -z 需要 Git >= 2.36，Ubuntu 22.04（Git 2.34）等远端会报 unknown switch。
+    // 修复依据：优先使用 -z 保留含换行路径安全；仅在 Git 明确拒绝 -z 参数时降级到 --porcelain 逐行解析。
+    const nulResult = await port.run({
+      cwd: root,
+      args: ["worktree", "list", "--porcelain", "-z"],
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
+    if (nulResult.timedOut) throw new Error("Git worktree command timed out: worktree");
+    if (nulResult.outputTruncated)
+      throw new Error("Git worktree command output exceeded limit: worktree");
+    if (nulResult.exitCode === 0) {
+      return parseWorktreePorcelainFields(nulResult.stdout.split("\0"));
+    }
+    const unsupportedNul =
+      nulResult.exitCode === 129 ||
+      /unknown (?:switch|option)|usage:\s*git worktree list/i.test(nulResult.stderr);
+    if (!unsupportedNul) {
+      throw new Error(
+        nulResult.stderr.trim() || `Git worktree command failed: worktree (${nulResult.exitCode})`,
+      );
+    }
+    const lineOutput = await command(root, ["worktree", "list", "--porcelain"]);
+    return parseWorktreePorcelainFields(lineOutput.replace(/\r\n/g, "\n").split("\n"));
   }
   async function workingTree(cwd: string, head: string) {
     const temporary = await mkdtemp(join(tmpdir(), "lcode-worktree-capture-"));
@@ -92,33 +142,44 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
     run: (params) => port.run(params),
     command,
     inspect,
+    listWorktrees,
     assertIdle,
     async resolveTarget(root, branch) {
       await command(root, ["check-ref-format", "--branch", branch]);
       const head = await command(root, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
-      const list = await command(root, ["worktree", "list", "--porcelain", "-z"]);
-      let path: string | undefined;
-      for (const field of list.split("\0")) {
-        if (field.startsWith("worktree ")) path = field.slice(9);
-        if (field === `branch refs/heads/${branch}` && path) {
-          const target = await inspect(path);
-          if (
-            target.commonDirectory !== (await inspect(root)).commonDirectory ||
-            target.branch !== branch ||
-            target.head !== head
-          )
-            throw new Error("Target checkout changed while resolving the branch");
-          return { head, path: target.root };
-        }
-        if (!field) path = undefined;
+      const matched = (await listWorktrees(root)).find((entry) => entry.branch === branch);
+      if (matched) {
+        const target = await inspect(matched.path);
+        if (
+          target.commonDirectory !== (await inspect(root)).commonDirectory ||
+          target.branch !== branch ||
+          target.head !== head
+        )
+          throw new Error("Target checkout changed while resolving the branch");
+        return { head, path: target.root };
       }
       return { head };
     },
     async registered(root, path) {
-      const list = await command(root, ["worktree", "list", "--porcelain", "-z"]);
-      return list
-        .split("\0")
-        .some((line) => line.startsWith("worktree ") && resolve(line.slice(9)) === resolve(path));
+      const entries = await listWorktrees(root);
+      const normalized = resolve(path);
+      try {
+        // 根因：若 checkoutPath 自身被替换成指向原仓库的软链接，继续 canonicalMissingPath 会解析到原仓库并误判为已登记。
+        // 修复依据：受管 worktree 叶目录自身绝不能是软链接；先拦截叶目录软链接，再对合法祖先软链接做规范化比对。
+        if ((await lstat(normalized)).isSymbolicLink()) return false;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      if (entries.some((entry) => entry.path === normalized)) return true;
+      // 修复依据：远端祖先路径含软链接（如 /home -> /data/home）或 Windows 盘符大小写差异时，
+      // 词法 resolve 可能与 Git 输出不同；按真实祖先规范化后再比对，避免误判未登记。
+      const canonicalTarget = await canonicalMissingPath(normalized);
+      const key = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
+      const targetKey = key(canonicalTarget);
+      for (const entry of entries) {
+        if (key(await canonicalMissingPath(entry.path)) === targetKey) return true;
+      }
+      return false;
     },
     async snapshot(binding: WorktreeBinding, acknowledgeIgnored, includeIgnored = true) {
       const cwd = binding.checkoutPath;

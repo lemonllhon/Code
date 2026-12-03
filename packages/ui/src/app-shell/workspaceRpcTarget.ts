@@ -1,3 +1,9 @@
+import type { RemoteTarget, WorkspacePurpose } from "@lcode/shared";
+import {
+  resolveWorkspaceRemoteSessionId,
+  type WorkspaceServiceResolverState,
+} from "@/lib/workspaceServiceResolver.js";
+
 interface AppWorkspaceRpcTarget {
   workspaceIdentity?: string;
   remoteSessionId?: string;
@@ -27,4 +33,42 @@ export function resolveAppWorkspaceRpcTarget({
       normalizeOptionalString(explicitRemoteSessionId),
     remoteTarget: activeTarget.remoteTarget,
   };
+}
+
+export function resolveDraftWorkspaceTabOptions(params: {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  workspacePurpose?: WorkspacePurpose;
+  localProjectId?: string;
+  remoteSessionState: WorkspaceServiceResolverState<unknown> & {
+    sessionsById: Record<string, { target?: RemoteTarget }>;
+  };
+}) {
+  // 修复依据：项目准备完成后同步提取已绑定的 remoteSessionId/remoteTarget 写回 tab，
+  // 避免新建或重开远程项目 tab 缺少 remoteSessionId 导致空态项目菜单误判为断连或壳层丢路由。
+  const remoteSessionId = params.workspaceIdentity
+    ? resolveWorkspaceRemoteSessionId(
+        { workspacePath: params.workspacePath, workspaceIdentity: params.workspaceIdentity },
+        params.remoteSessionState,
+      )
+    : undefined;
+  const remoteTarget = remoteSessionId
+    ? params.remoteSessionState.sessionsById[remoteSessionId]?.target
+    : undefined;
+  const shouldMerge = Boolean(params.workspacePurpose || params.localProjectId || remoteSessionId);
+  const options =
+    params.workspaceIdentity ||
+    params.workspacePurpose ||
+    params.localProjectId ||
+    remoteSessionId ||
+    remoteTarget
+      ? {
+          ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+          ...(params.workspacePurpose ? { workspacePurpose: params.workspacePurpose } : {}),
+          ...(params.localProjectId ? { localProjectId: params.localProjectId } : {}),
+          ...(remoteSessionId ? { remoteSessionId } : {}),
+          ...(remoteTarget ? { remoteTarget } : {}),
+        }
+      : undefined;
+  return { options, shouldMerge };
 }

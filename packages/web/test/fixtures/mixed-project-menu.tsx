@@ -1,8 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { buildRemoteWorkspaceIdentity, type ProjectDefinition } from "@lcode/shared";
 import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
 import { Input } from "@/components/ui/input.js";
 import type { ChatEmptyWorkspaceMenuTab } from "@/ChatEmptyState.js";
+import {
+  bindRemoteWorkspaceIdentity,
+  registerRemoteWorkspaceSession,
+  unregisterRemoteWorkspaceSession,
+} from "@/store/remoteWorkspaceSessionStore.js";
 
 const workspaceIdentity = buildRemoteWorkspaceIdentity("/srv/remote-folder", {
   kind: "ssh",
@@ -39,7 +44,9 @@ const initial: ProjectDefinition = {
 };
 
 export function MixedProjectMenuFixture() {
-  if (new URLSearchParams(location.search).has("overlap")) return <OverlappingProjectMenuFixture />;
+  const params = new URLSearchParams(location.search);
+  if (params.has("overlap")) return <OverlappingProjectMenuFixture />;
+  if (params.has("remoteVisibility")) return <RemoteVisibilityMenuFixture />;
   return <MixedProjectMenu />;
 }
 
@@ -119,5 +126,92 @@ function OverlappingProjectMenuFixture() {
       onSelectRemoteProject={async () => {}}
       onCancelRemoteProject={async () => {}}
     />
+  );
+}
+
+function RemoteVisibilityMenuFixture() {
+  const [selected, setSelected] = useState("");
+  const remoteTarget = {
+    kind: "ssh" as const,
+    host: "remote-menu.example.invalid",
+    username: "dev",
+    port: 22,
+  };
+  const savedRemoteIdentity = buildRemoteWorkspaceIdentity("/srv/saved-remote", remoteTarget);
+  const boundRemoteIdentity = buildRemoteWorkspaceIdentity("/srv/bound-remote", remoteTarget);
+  const offlineLegacyIdentity = buildRemoteWorkspaceIdentity("/srv/offline-legacy", remoteTarget);
+  useEffect(() => {
+    registerRemoteWorkspaceSession({
+      sessionId: "remote-menu-session",
+      services: {} as never,
+      target: remoteTarget,
+      workspacePath: "/srv/bound-remote",
+      workspaceIdentity: boundRemoteIdentity,
+    });
+    bindRemoteWorkspaceIdentity(boundRemoteIdentity, "remote-menu-session");
+    return () => {
+      unregisterRemoteWorkspaceSession("remote-menu-session");
+    };
+  }, [boundRemoteIdentity]);
+  const projects: ProjectDefinition[] = [
+    {
+      id: "saved-remote",
+      name: "Saved Remote",
+      workspaceIdentity: savedRemoteIdentity,
+      primaryFolderPath: "/srv/saved-remote",
+      sourceFolderPaths: ["/srv/saved-remote"],
+      primaryMemberId: "remote",
+      members: [
+        {
+          id: "remote",
+          path: "/srv/saved-remote",
+          role: "",
+          label: "Saved Remote",
+          description: "",
+          enabled: true,
+          source: { kind: "remote", deviceId: "dev-1", workspaceIdentity: savedRemoteIdentity },
+        },
+      ],
+    },
+    {
+      id: "local-app",
+      name: "Local App",
+      primaryFolderPath: "/fixture/local-app",
+      sourceFolderPaths: ["/fixture/local-app"],
+    },
+  ];
+  return (
+    <main className="flex min-h-dvh flex-col items-start gap-4 bg-background p-4 text-foreground">
+      <ChatEmptyWorkspacePreviewMenu
+        workspacePath="/fixture/conversation"
+        localProjects={projects}
+        workspaceTabs={[
+          {
+            workspacePath: "/fixture/conversation",
+            workspacePurpose: "conversation",
+            label: "default",
+          },
+          {
+            workspacePath: "/srv/bound-remote",
+            workspaceIdentity: boundRemoteIdentity,
+            label: "bound-remote",
+          },
+          {
+            workspacePath: "/srv/offline-legacy",
+            workspaceIdentity: offlineLegacyIdentity,
+            label: "offline-legacy",
+          },
+        ]}
+        onSelectWorkspace={(tab) => setSelected(JSON.stringify(tab))}
+        onSelectConversationWorkspace={() => {}}
+        allowOpenWorkspace={false}
+        onConnectRemote={async () => "remote-menu-session"}
+        onSelectRemoteProject={async () => {}}
+        onCancelRemoteProject={async () => {}}
+      />
+      <output data-testid="selected-project" className="sr-only">
+        {selected}
+      </output>
+    </main>
   );
 }

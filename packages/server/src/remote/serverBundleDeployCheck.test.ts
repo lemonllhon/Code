@@ -21,6 +21,8 @@ const legacy = [
   "__lcode_rpc_nested_uint8array_v1",
   "exportMarketplaceSourceArchive",
   "importMarketplaceSourceArchive",
+  "worktree/prepareExecution",
+  "projectExecutionSet",
 ];
 const native = ["executeProjectNative", "onDynamicProjectNativeRequest", "respondProjectNative"];
 
@@ -81,7 +83,13 @@ test(
       `#!/bin/sh\nexec ${quotePosixShellArg(process.execPath.replaceAll("\\", "/"))} "$@"\n`,
     );
     await chmod(nodePath, 0o755);
-    for (const missing of [...native, "--remote-host-stdio", "remoteTaskContinuation"]) {
+    for (const missing of [
+      ...native,
+      "--remote-host-stdio",
+      "remoteTaskContinuation",
+      "worktree/prepareExecution",
+      "projectExecutionSet",
+    ]) {
       await writeFile(
         serverPath,
         [...legacy, ...native].filter((marker) => marker !== missing).join("\n"),

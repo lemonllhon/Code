@@ -71,7 +71,11 @@ export function createOwnedBindings(
       if (!context.git.canonicalDirectory)
         throw new Error("Collaboration requires canonical directory inspection");
       const canonicalPath = await context.git.canonicalDirectory(input.workspacePath);
-      if (await context.git.command(info.root, ["rev-parse", "--show-superproject-working-tree"]))
+      const superproject = await context.git.command(info.root, [
+        "rev-parse",
+        "--show-superproject-working-tree",
+      ]);
+      if (superproject && superproject !== "--show-superproject-working-tree")
         throw new Error("Submodule collaboration worktrees are not supported");
       let head = info.head;
       if (input.baseRef) {

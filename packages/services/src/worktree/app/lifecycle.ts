@@ -11,7 +11,7 @@ import type { CheckoutCoordinator } from "../nodeTypes.js";
 import { assertPreparationActive, preparationProgress } from "./preparation.js";
 import { captureForkSource } from "./forkSource.js";
 import { reserveTaskBranch } from "./branchNaming.js";
-import { worktreeCapability, mappedSourcePath } from "./capability.js";
+import { worktreeCapability, mappedSourcePath, canonicalSourcePath } from "./capability.js";
 import { bindingKey, createWorktreeBindingLookup } from "./bindingLookup.js";
 import { resolveBindingRuntime, cancelBindingRuntime } from "./runtimeEnvironment.js";
 
@@ -158,7 +158,13 @@ export function createWorktreeLifecycle(
           "--verify",
           `${baseRef}^{commit}`,
         ]);
-        const workspacePath = mappedSourcePath(info.root, checkoutPath, params.workspacePath);
+        // 修复依据：远端仓库位于软链接祖先目录下时，先规范化源路径再映射工作树相对路径；
+        // originalWorkspacePath 仍保留调用方原值以维持 CLI origin 一致性校验。
+        const canonicalWorkspacePath = await canonicalSourcePath(git, params.workspacePath);
+        const canonicalSourceFolders = await Promise.all(
+          (params.sourceFolderPaths ?? []).map((path) => canonicalSourcePath(git, path)),
+        );
+        const workspacePath = mappedSourcePath(info.root, checkoutPath, canonicalWorkspacePath);
         const workspaceIdentity = params.workspaceIdentity?.startsWith("remote:")
           ? (replaceRemoteWorkspaceIdentityPath(params.workspaceIdentity, workspacePath) ??
             undefined)
@@ -195,7 +201,7 @@ export function createWorktreeLifecycle(
           branch: `lcode/task-${id}`,
           baseCommit,
           targetBranch: info.branch,
-          sourceFolderPaths: (params.sourceFolderPaths ?? []).map((path) =>
+          sourceFolderPaths: canonicalSourceFolders.map((path) =>
             mappedSourcePath(info.root, checkoutPath, path),
           ),
           status: "preparing",
