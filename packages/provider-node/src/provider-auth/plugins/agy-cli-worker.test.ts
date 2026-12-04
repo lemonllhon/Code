@@ -530,3 +530,38 @@ test("Antigravity usage keeps sign-in and distinguishes a disabled service from 
   const quota = await f.driver.quota!({ ...f.context, quotaPrintOnly: true });
   assert.deepEqual(quota, { windows: [], error: "agy_account_disabled", signIn: "kept" });
 });
+
+test(
+  "agy production Worker: read-only operations skip MCP bridge and single fetch spawns no background warmSpare",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    await f.driver.methods();
+    assert.deepEqual(
+      (await readdir(f.root)).filter((name) => name.startsWith("lcode-agy-mcp-")),
+      [],
+    );
+    await f.driver.modelCatalog!(f.context);
+    assert.deepEqual(
+      (await readdir(f.root)).filter((name) => name.startsWith("lcode-agy-mcp-")),
+      [],
+    );
+    await writeFile(join(f.root, "usage-disabled"), "1");
+    await f.driver.quota!({ ...f.context, quotaPrintOnly: true });
+    assert.deepEqual(
+      (await readdir(f.root)).filter((name) => name.startsWith("lcode-agy-mcp-")),
+      [],
+    );
+    const response = await f.driver.fetch(
+      f.request([{ role: "user", content: "hello without spare" }]),
+      f.context,
+    );
+    assert.equal(response.status, 200, await response.clone().text());
+    await response.text();
+    // 等待片刻确认后台没有静默拉起第二个 warmSpare agy acp 进程。
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const initCalls = (await f.calls()).filter((call) => call.method === "initialize");
+    // modelCatalog 的 offeredProbe 启动 1 次 + 本次推理会话 1 次，绝不额外预热第 3 个 warmSpare。
+    assert.equal(initCalls.length, 2);
+  },
+);

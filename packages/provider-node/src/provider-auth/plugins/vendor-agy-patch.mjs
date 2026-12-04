@@ -2,6 +2,7 @@ import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 import { patchAgyReads } from "./vendor-agy-read-patch.mjs";
 import { patchAgyStartup } from "./vendor-agy-startup-patch.mjs";
 import { patchAgyToolContinuation } from "./vendor-agy-tool-continuation-patch.mjs";
+import { patchAgyPerf } from "./vendor-agy-perf-patch.mjs";
 
 /** 保留原 ACP / MCP 协议，安装、身份和派发政策由 LCode 原 owner 决定。 */
 export function patchAgy(path, source) {
@@ -29,10 +30,13 @@ export function patchAgy(path, source) {
       '  } catch {\n    return ""\n  }',
       '  } catch (error) {\n    if (error?.code === "OAUTH_AGY_KEYRING_REQUIRED") throw error\n    return ""\n  }',
     );
-    return replacePinned(
-      source,
-      "export function cannotSignIn(s) {",
-      'export function cannotSignIn(s) {\n  if (s?.issue === "OAUTH_AGY_KEYRING_REQUIRED") return "agy keyring is not readable"',
+    return patchAgyPerf(
+      path,
+      replacePinned(
+        source,
+        "export function cannotSignIn(s) {",
+        'export function cannotSignIn(s) {\n  if (s?.issue === "OAUTH_AGY_KEYRING_REQUIRED") return "agy keyring is not readable"',
+      ),
     );
   }
   if (path === "agy-cli/cloak.mjs")
@@ -80,7 +84,7 @@ export function patchAgy(path, source) {
       const result = { ...structuredClone(await pending.get(reading)), signIn: saidExpired ? "renewed" : "kept" }
 `,
     );
-    return source;
+    return patchAgyPerf(path, source);
   }
   if (path !== "agy-cli/index.mjs") return source;
   source = replacePinned(
@@ -256,5 +260,5 @@ function makeAnthropicStream(proc, turn, body, msgId, signal, step = turn.regist
     '  if (type === "invalid_request_error") out.status = 400',
     '  if (type === "invalid_request_error") out.status = out.code = 400',
   );
-  return patchAgyToolContinuation(patchAgyStartup(source));
+  return patchAgyPerf(path, patchAgyToolContinuation(patchAgyStartup(source)));
 }
