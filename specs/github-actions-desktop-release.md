@@ -46,6 +46,15 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v5.7.4 纯版本发行（2026-12-04）
+
+- 根 `package.json` 桌面版本由 `5.4.0` 更新为 `5.7.4`（用户指定版本）。发行基于 `L-GO` HEAD `de8d25f0754e5809822c4fa06fbe832ab9054e1e`，与 `v5.7.3` 发行提交 `971beed47c6764365535a248213a66b332e197d1` 的 merge-base 在 `6e0f26fe8ac20a592fb2109dcc3f7ba47549ca82`（发行提交只进 tag 树、未合并回分支）。`6e0f26fe..de8d25f0` 含 1 个源码提交（`de8d25f0` 消除用量状态栏闪烁与 live thinking 时间线抖动），涉及 31 个源码/spec/库存文件（`+756/-122`）；该提交内容不在本版发行提交中重复引入。独立 detached 发行树不含主工作树并行改动（`cua-broker.d.ts.map`、`pluginCapabilityProjection.ts`、`conversation-reading-preview.test.mjs`、`third-party/inventory.json`、未跟踪 `=` 与 `packages/desktop/.iced-host/`）。
+- 本版**不提交重生成 Worker**：HEAD 中 `worker-source.ts` 与 `v5.7.3` 相同，仍为 blob `16670749f2342ab8ac5f52f52cca966fd6b2f689`（sha256 `39a6730897880136210d4b18dd0fe997074f2e8ee4fb58bfb37bd60fc00ad44c`，内嵌 3066334 字节、源文件 3104595 字节）。干净工作树连续两次 `node scripts/build-auth-plugin-worker.mjs` 均得同一 blob `16670749`（第二次 `(unchanged)`），与 HEAD 一致；按「生成产物应重建、勿手改」规则无需重复提交。
+- 版本定稿且 Worker 确认无需改动后重生成库存：相对 `v5.7.3` tag 的 deep-diff 仅 3 项——根 `package.json` 摘要 `4ea7d9c8→c4ddb45e`（版本 5.7.4）与 `packages/ui/src/components/ai-elements/reasoning.tsx` `53cd34ab→9c86dd6a`（`inputs` 与 copied 引用各 1 处，来自 `de8d25f0` 源码增量），两项 `after` 均已核对等于 HEAD 真实 blob。输入数仍为 3135、19 项材料缺口保留。
+- 核验以提交对象为准：提交前 `--source=index`、发行提交后 `--source=HEAD` 均须核验通过，并按实际 `v5.7.4` tag 提交树核对四关键文件哈希；本地工作区字节不作依据（Windows `core.autocrlf`）。
+- 新建附注 tag `v5.7.4`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`，远端核对同时含 tag 对象与 peeled ref。不移动或覆盖既有 tag，不推送 `git.lemon.vin`/`origin` 分支，不推送 `lemon-casino/LemonCode`。本次用户仅请求 tag 与 cfworker 两路 GitHub 侧推送，不执行分支同步。
+- cfworker-remote 从实际 `v5.7.4` tag 提交树重新装配 `public`，不复用旧资产；两次确定性构建逐文件比对、0 `.map` 残留、provider 声明与第三方声明哈希与库存一致后再提交，推送使用 lemon-casino 账号只推 `refs/heads/main`。
+
 ### v5.1.6 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。
