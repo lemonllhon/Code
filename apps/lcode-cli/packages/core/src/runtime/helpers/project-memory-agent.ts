@@ -62,6 +62,7 @@ export function captureProjectMemoryReviewContext(
     refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(runtime, {
       abortSignal: request.abortSignal,
       model,
+      sessionScopeLane: input.operation,
       traceContext: input.traceContext,
     }),
     traceContext: input.traceContext,

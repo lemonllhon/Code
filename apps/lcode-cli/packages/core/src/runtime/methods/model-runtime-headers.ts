@@ -2,14 +2,62 @@ import { traceContextToLogContext } from "../deps.js";
 import type { ModelRequestAuth } from "@lcode/contracts";
 import { ModelErrorCode, ModelFailureReason, ModelProtocolError } from "@lcode/contracts";
 import type { LCodeModelAccountAccess } from "@lcode/shared";
-import type { Model, TraceContext } from "../deps.js";
+import type { RuntimeMessageEntry } from "../../agent/message-history.js";
+import type { Model, ModelInputMessage, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+
+const MAX_SESSION_SCOPE_LANE_LENGTH = 128;
+
+function normalizeSessionScopeLane(lane: string | undefined): string | undefined {
+  const trimmed = lane?.trim();
+  return trimmed ? trimmed.slice(0, MAX_SESSION_SCOPE_LANE_LENGTH) : undefined;
+}
+
+/**
+ * 判断本次主对话请求的末尾工具结果批次是否全部来自压缩边界的 `preserved_tail`。
+ *
+ * 根因：mid_turn / reactive / background compact 会用摘要替换对话前缀并保留末尾
+ * `[assistant(tool_use), tool(tool_result)]`（带 `compactProvenance: "preserved_tail"`）。
+ * 后续首条模型请求在 Anthropic 线上末尾仍为 `user([tool_result, ...])`，但旧 CLI ACP
+ * 会话前缀已重建，不应在旧 `Proc` 已退场或冷恢复时被 409 拦死。
+ *
+ * 修复依据：复用 `compactProvenance === "preserved_tail"` 这一唯一事实源，不引入第二份状态。
+ * 跳过紧随工具结果之后的非 `assistant` 提醒/用户消息；仅当末尾确实存在 `role === "tool"` 批次
+ * 且批次内每一条都来自 `preserved_tail` 时返回 true。一旦后续步骤产生新的实时工具调用，
+ * 其 `compactProvenance` 为空，立即恢复严格 409 校验。
+ */
+export function hasTrailingCompactedToolResults(
+  messages: readonly ModelInputMessage[],
+  sourceEntries?: readonly (RuntimeMessageEntry | undefined)[],
+): boolean {
+  if (!sourceEntries?.length || messages.length === 0) return false;
+  let index = messages.length - 1;
+  while (index >= 0) {
+    const role = messages[index]?.role;
+    if (role === "assistant") return false;
+    if (role === "tool") break;
+    index -= 1;
+  }
+  if (index < 0) return false;
+  let sawTool = false;
+  while (index >= 0 && messages[index]?.role === "tool") {
+    sawTool = true;
+    const entry = sourceEntries[index];
+    if (entry?.metadata?.compactProvenance !== "preserved_tail") {
+      return false;
+    }
+    index -= 1;
+  }
+  return sawTool;
+}
 
 export function createRefreshRuntimeHeadersBeforeModelAttempt(
   runtime: AgentRuntimeInternal,
   input: {
     abortSignal?: AbortSignal;
+    allowDetachedToolContinuation?: boolean;
     model: Model;
+    sessionScopeLane?: string;
     traceContext: TraceContext;
   },
 ):
@@ -52,10 +100,13 @@ export function createRefreshRuntimeHeadersBeforeModelAttempt(
     // 路由身份：主 runtime 报自己的会话；child runtime 拿到的端口由父 runtime 派生
     // （helpers/child-client-ports.ts），把 sessionId 改写成客户端认识的根会话。
     const abortSignal = attemptInput.abortSignal ?? input.abortSignal;
+    const sessionScopeLane = normalizeSessionScopeLane(input.sessionScopeLane);
     const refreshResult = await runtimeHeadersPort.refreshBeforeModelRequest({
       accountAccess: attemptInput.accountAccess,
       routingTokens: attemptInput.routingTokens,
       routingCompatibilityKey: attemptInput.routingCompatibilityKey,
+      ...(sessionScopeLane ? { sessionScopeLane } : {}),
+      ...(input.allowDetachedToolContinuation ? { allowDetachedToolContinuation: true } : {}),
       abortSignal,
       modelId: String(input.model.modelId),
       providerId: String(input.model.providerId),

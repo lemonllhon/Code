@@ -28,13 +28,33 @@ export function createTurnModel(
     selection,
     requestDependencies: options.requestDependencies,
   });
-  return withModelInvocationContext(model, (request) => ({
-    refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(runtime, {
-      abortSignal: request.abortSignal,
-      model,
-      traceContext: getCurrentModelInvocationContext()?.traceContext ?? runtime.rootTraceContext,
-    }),
-  }));
+  return withModelInvocationContext(model, (request) => {
+    const current = getCurrentModelInvocationContext();
+    // 根因：createTurnModel 包裹在 state.model 外层，此前无条件覆写 refreshRuntimeHeadersBeforeAttempt，
+    // 会抹掉 runModelTextRequest / compact / verifier 等外层调用上下文配置的 sessionScopeLane 与
+    // allowDetachedToolContinuation。保留外层已显式声明的刷新器，仅在工具内部调用等无外层刷新器场景兜底，
+    // 并按 operation / querySource 隔离非主对话会话通道。
+    if (current?.refreshRuntimeHeadersBeforeAttempt) return {};
+    const operation = current?.modelCall?.operation;
+    const querySource =
+      typeof current?.metadata?.querySource === "string" && current.metadata.querySource.trim()
+        ? current.metadata.querySource.trim()
+        : undefined;
+    const sessionScopeLane =
+      operation && operation !== "agent_step"
+        ? operation === "tool_internal_model_call"
+          ? (querySource ?? operation)
+          : operation
+        : undefined;
+    return {
+      refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(runtime, {
+        abortSignal: request.abortSignal,
+        model,
+        sessionScopeLane,
+        traceContext: current?.traceContext ?? runtime.rootTraceContext,
+      }),
+    };
+  });
 }
 
 /**

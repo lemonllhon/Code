@@ -144,6 +144,7 @@ async function generateTitleCandidateImpl(
     refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
       abortSignal: titleAbortSignal,
       model,
+      sessionScopeLane: options.querySource,
       traceContext: modelTraceContext,
     }),
   };

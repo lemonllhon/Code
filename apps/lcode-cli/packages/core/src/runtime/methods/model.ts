@@ -15,7 +15,10 @@ import {
 import type { RunModelTextRequestOptions, RuntimeModelTextResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { modelRequestTokenLimitLogContext } from "./model-token-limits.js";
-import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
+import {
+  createRefreshRuntimeHeadersBeforeModelAttempt,
+  hasTrailingCompactedToolResults,
+} from "./model-runtime-headers.js";
 import { resolveModelRequestSessionTypeFromTaskType } from "./model-request-session-type.js";
 import { consumeModelTextStream } from "./model-stream.js";
 import { nativeContextFromEntries, nativeModelScope } from "./compact-native-context.js";
@@ -111,6 +114,10 @@ export async function runModelTextRequest(
     traceContext: projectedOptions.traceContext,
     refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
       abortSignal: projectedOptions.abortSignal,
+      allowDetachedToolContinuation: hasTrailingCompactedToolResults(
+        projectedOptions.messages,
+        projectedOptions.sourceEntries,
+      ),
       model,
       traceContext: projectedOptions.traceContext,
     }),

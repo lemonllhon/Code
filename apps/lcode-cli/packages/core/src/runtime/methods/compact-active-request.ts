@@ -241,6 +241,8 @@ export async function requestCompactConversationSummary(
       refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
         abortSignal: options.abortSignal,
         model: compactModel,
+        // 隔离压缩摘要请求的供应商会话态，避免 mid_turn compact 覆盖主对话等待 MCP 工具结果的 CLI 会话。
+        sessionScopeLane: options.backgroundCandidate ? "compact_background" : "compact",
         traceContext: modelTraceContext,
       }),
     };

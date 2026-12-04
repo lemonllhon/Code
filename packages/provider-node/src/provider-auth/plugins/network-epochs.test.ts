@@ -549,3 +549,92 @@ test(
     assert.equal(await f.exits[1], 0);
   },
 );
+
+test(
+  "antigravity-cli allows detached tool continuation only for trusted compacted baselines with no live lease",
+  { timeout: 2500 },
+  async (t) => {
+    const f = setup(t, undefined, undefined, "antigravity-cli");
+    const sessionKey = "workspace/compact-baseline/session";
+    const scope = createHash("sha256").update(sessionKey).digest("hex");
+    const diagnostics: string[] = [];
+    const offDiag = f.pool.onToolContinuationDiagnostic((item) => diagnostics.push(item.reason));
+    t.after(offDiag);
+
+    const makeToolRequest = (toolId = "call-1") =>
+      new Request("https://fixture.invalid/messages", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "m",
+          messages: [
+            { role: "user", content: "compacted summary" },
+            {
+              role: "assistant",
+              content: [{ type: "tool_use", id: toolId, name: "lookup", input: {} }],
+            },
+            {
+              role: "user",
+              content: [{ type: "tool_result", tool_use_id: toolId, content: "ok" }],
+            },
+          ],
+        }),
+      });
+
+    // 1. 活跃租约为空时：未声明 allowDetachedToolContinuation 仍严格返回 409。
+    await f.pool.call("fixtureSnapshot");
+    const rejected = await f.pool.fetch(makeToolRequest(), {
+      requestSessionKey: sessionKey,
+      read: async () => null,
+      write: async () => {},
+    });
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(diagnostics, ["lease-empty"]);
+
+    // 2. 活跃租约为空且受信任压缩基线声明 allowDetachedToolContinuation=true 时：放行到当前 epoch。
+    const allowed = await f.pool.fetch(makeToolRequest(), {
+      requestSessionKey: sessionKey,
+      allowDetachedToolContinuation: true,
+      read: async () => null,
+      write: async () => {},
+    });
+    assert.equal(allowed.status, 200);
+    const readerAllowed = allowed.body!.getReader();
+    assert.equal(new TextDecoder().decode((await readerAllowed.read()).value), "epoch-1");
+    f.workers[0]!.postMessage({ kind: "fixture-release" });
+    assert.equal((await readerAllowed.read()).done, true);
+    assert.deepEqual(diagnostics, ["lease-empty"]);
+
+    // 3. 若旧 epoch 仍持有唯一匹配租约（matches=1），即使 allowDetachedToolContinuation=true 也必须
+    // 路由回该旧 epoch，保证 vendor 检测到 history_mismatch 并清理旧进程，不泄漏孤儿进程。
+    await f.pool.call("fixtureToolLease", { sessionScope: scope, model: "m", toolIds: ["call-1"] });
+    f.set({ httpProxy: "http://proxy-b.test:8080" });
+    const routedToOld = await f.pool.fetch(makeToolRequest(), {
+      requestSessionKey: sessionKey,
+      allowDetachedToolContinuation: true,
+      read: async () => null,
+      write: async () => {},
+    });
+    assert.equal(routedToOld.status, 200);
+    const readerOld = routedToOld.body!.getReader();
+    assert.equal(new TextDecoder().decode((await readerOld.read()).value), "epoch-1");
+    f.workers[0]!.postMessage({ kind: "fixture-release" });
+    assert.equal((await readerOld.read()).done, true);
+
+    // 4. 多代同时持有相同租约（matches > 1）时，即使 allowDetachedToolContinuation=true 仍必须 fail-closed 409。
+    await f.pool.call("fixtureToolLease", { sessionScope: scope, model: "m", toolIds: ["call-1"] });
+    const ambiguous = await f.pool.fetch(makeToolRequest(), {
+      requestSessionKey: sessionKey,
+      allowDetachedToolContinuation: true,
+      read: async () => null,
+      write: async () => {},
+    });
+    assert.equal(ambiguous.status, 409);
+    assert.deepEqual(diagnostics, ["lease-empty", "ambiguous-epoch"]);
+
+    // 清理两代租约，允许正常退出。
+    for (const worker of [f.workers[0]!, f.workers[1]!]) {
+      worker.postMessage({ kind: "fixture-tools", sessionScope: scope, model: "m", toolIds: [] });
+    }
+    assert.equal(await f.exits[0], 0);
+  },
+);

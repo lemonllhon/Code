@@ -150,3 +150,51 @@ test("timeouts and non-authentication local failures are not reclassified as aut
     (error) => error === localFailure,
   );
 });
+
+test("sessionScopeLane and allowDetachedToolContinuation are forwarded only when present", async () => {
+  const invocations: Record<string, unknown>[] = [];
+  const port = createProviderRuntimeHeadersPort(
+    {
+      notify() {},
+      requestClient: async (method: string, input: Record<string, unknown>) => {
+        if (method === lcodeProtocolMethods.interactionProviderRoutingCapabilities) {
+          return { capabilities: ["single-attempt-routing-v1"] };
+        }
+        invocations.push(input.routingInvocation as Record<string, unknown>);
+        return { headersApplied: true, requestAuth: { apiKey: "synthetic" } };
+      },
+    } as unknown as LCodeProtocolAgentServerContext,
+    workspace,
+  );
+
+  await port.refreshBeforeModelRequest({
+    modelId: "gemini-4-neon",
+    providerId: "oauth:antigravity-cli",
+    reason: "model-request",
+    sessionId: "session-a" as never,
+    traceContext,
+  });
+  await port.refreshBeforeModelRequest({
+    modelId: "gemini-4-neon",
+    providerId: "oauth:antigravity-cli",
+    reason: "model-request",
+    sessionId: "session-a" as never,
+    sessionScopeLane: "compact",
+    traceContext,
+  });
+  await port.refreshBeforeModelRequest({
+    allowDetachedToolContinuation: true,
+    modelId: "gemini-4-neon",
+    providerId: "oauth:antigravity-cli",
+    reason: "model-request",
+    sessionId: "session-a" as never,
+    traceContext,
+  });
+
+  assert.equal("sessionScopeLane" in invocations[0]!, false);
+  assert.equal("allowDetachedToolContinuation" in invocations[0]!, false);
+  assert.equal(invocations[1]?.sessionScopeLane, "compact");
+  assert.equal("allowDetachedToolContinuation" in invocations[1]!, false);
+  assert.equal("sessionScopeLane" in invocations[2]!, false);
+  assert.equal(invocations[2]?.allowDetachedToolContinuation, true);
+});

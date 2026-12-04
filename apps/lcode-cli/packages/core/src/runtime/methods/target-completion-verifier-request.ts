@@ -27,6 +27,7 @@ export async function generateTargetCompletionVerificationText(
     refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
       abortSignal: input.abortSignal,
       model: input.model,
+      sessionScopeLane: "goal_completion_verification",
       traceContext: input.traceContext,
     }),
   };

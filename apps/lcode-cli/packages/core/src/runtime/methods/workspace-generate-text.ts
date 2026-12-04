@@ -126,6 +126,7 @@ export async function testModelConnectivity(
       refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
         abortSignal,
         model,
+        sessionScopeLane: "connectivity_probe",
         traceContext,
       }),
     },
@@ -276,6 +277,7 @@ async function generateWorkspaceTextImpl(
       refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
         abortSignal,
         model,
+        sessionScopeLane: querySource,
         traceContext: modelTraceContext,
       }),
     },

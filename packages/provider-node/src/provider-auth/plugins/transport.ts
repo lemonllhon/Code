@@ -208,8 +208,13 @@ export class PluginWorkerTransport {
             );
           })
         : [];
-      // 只续接 vendor 原工具 owner 证明的当前集合，不能把旧历史重放成新模型调用。
-      if (this.channel === "antigravity-cli" && continuation && matches.length !== 1) {
+      // 只续接 vendor 原工具 owner 证明的当前集合；压缩保留尾部且无活跃租约时允许重建，多代歧义与崩溃仍 409。
+      if (
+        this.channel === "antigravity-cli" &&
+        continuation &&
+        matches.length !== 1 &&
+        !(context?.allowDetachedToolContinuation === true && matches.length === 0)
+      ) {
         this.emitToolContinuationDiagnostic(continuation, matches.length);
         return Response.json(
           {

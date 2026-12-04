@@ -34,6 +34,43 @@ interface PoolRequestScope {
   sessionId?: string;
   routingInvocation?: RoutingInvocation;
 }
+
+/**
+ * 推导驱动层的供应商会话隔离键。
+ *
+ * 根因：此前 `compact`、标题、记忆提取、工具内部模型调用与并发子代理共用根会话的
+ * `[workspaceKey, remoteSessionId, sessionId]`；在 `antigravity-cli` 等有状态 CLI/ACP
+ * 驱动上，mid_turn compact 与主对话前缀相同，会命中主对话的 `sessionScope` / `convKey`
+ * 并触发 `reclaimStaleTurn` 杀掉等待 MCP 工具结果的主 `Proc`、清空 `epoch.tools`，导致后续
+ * 主对话工具续接返回 409。
+ *
+ * 修复依据：根会话主对话维持既有三元组不破坏缓存与续接；子代理（`actorId !== sessionId`）
+ * 与非主对话辅助请求（`sessionScopeLane`）各自追加独立隔离段。
+ */
+function resolveDriverRequestSessionKey(
+  invocation: RoutingInvocation | undefined,
+  ticketSessionKey: string | undefined,
+): string | undefined {
+  if (!invocation) return ticketSessionKey;
+  const trimmedActorId = invocation.actorId?.trim();
+  const childActorId =
+    trimmedActorId && trimmedActorId !== invocation.sessionId ? trimmedActorId : undefined;
+  const lane = invocation.sessionScopeLane?.trim() || undefined;
+  if (!childActorId && !lane) {
+    return JSON.stringify([
+      invocation.workspaceKey,
+      invocation.remoteSessionId ?? null,
+      invocation.sessionId,
+    ]);
+  }
+  return JSON.stringify([
+    invocation.workspaceKey,
+    invocation.remoteSessionId ?? null,
+    invocation.sessionId,
+    ...(childActorId ? ["actor", childActorId] : []),
+    ...(lane ? ["lane", lane] : []),
+  ]);
+}
 export async function executeProviderAccountPool<T extends PoolAccount>(
   host: PoolHost<T>,
   scope: PoolRequestScope,
@@ -122,14 +159,12 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
             ...host.context(account, signal),
             requestTurnKey: invocation?.turnId,
             requestWorkspaceKey: invocation?.workspaceKey,
-            // 复用已校验的路由身份；仅 session ID 会把同名远程会话或复制的工作区缓存串联。
-            requestSessionKey: invocation
-              ? JSON.stringify([
-                  invocation.workspaceKey,
-                  invocation.remoteSessionId ?? null,
-                  invocation.sessionId,
-                ])
-              : ticketSessionKey,
+            // 复用已校验的路由身份；按子代理 actorId 与辅助请求 lane 隔离供应商会话态，
+            // 避免 compact/sidecar/子代理覆盖主对话正在等待续接的 CLI/ACP 会话。
+            requestSessionKey: resolveDriverRequestSessionKey(invocation, ticketSessionKey),
+            ...(invocation?.allowDetachedToolContinuation
+              ? { allowDetachedToolContinuation: true }
+              : {}),
             ...(selected ? { routingSingleAttempt: true } : {}),
           },
         );

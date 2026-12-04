@@ -10,7 +10,6 @@ import type {
   ForkChildSessionMetadata,
   ForkCommitBundle,
   JsonSchema,
-  ModelRequestAuth,
   ModelRequestDependencies,
   ModelRetryYieldGate,
   ModelSelection,
@@ -21,7 +20,7 @@ import type {
   WorkspaceHookBundleSnapshot,
   WorkspaceId,
 } from "@lcode/contracts";
-import type { LCodeModelAccountAccess, LCodeWorkspaceRef } from "@lcode/shared";
+import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
 import type { RuntimeMessageEntry } from "../agent/message-history.js";
 import type { PresentationSurface } from "../context/types.js";
@@ -29,6 +28,7 @@ import type { WorkspaceHookRuntimeAdmissionPort } from "../hooks/workspace-hook-
 import type { RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import type { AgentProfile } from "../subagent/profile.js";
 import type { BashTimeoutPolicy } from "../tool/bash-timeout-policy.js";
+import type { ProviderRuntimeHeadersPort } from "./provider-runtime-headers-types.js";
 import type {
   AttachmentStorageMetadata,
   AutoCompactPolicyConfig,
@@ -464,37 +464,7 @@ export interface RuntimeModelFactoryInput {
 
 export type RuntimeModelFactory = (input: RuntimeModelFactoryInput) => Model;
 
-/**
- * 面向协议客户端的 provider runtime headers 端口。
- *
- * 入参的 sessionId 必须能路由到客户端持有的会话。child runtime 的账本身份不能
- * 直接用于客户端请求，否则客户端无法找到会话并返回响应，首个模型请求会一直等待。
- * 子 runtime 通过 deriveChildClientPorts 派生端口，将请求路由到父端口绑定的客户端会话。
- */
-export interface ProviderRuntimeHeadersPort {
-  routeApiKeys?: boolean;
-  shouldRefreshBeforeModelRequest?(input: { providerId: string; modelId: string }): boolean;
-  refreshBeforeModelRequest(input: {
-    routingTokens?: {
-      input?: number;
-      output?: number;
-      total?: number;
-      quality: "bound" | "estimated";
-    };
-    routingCompatibilityKey?: string;
-    accountAccess?: LCodeModelAccountAccess;
-    abortSignal?: AbortSignal;
-    modelId: string;
-    providerId: string;
-    reason: "model-request";
-    sessionId: SessionId;
-    traceContext: TraceContext;
-    turnId?: TurnId;
-  }): Promise<{
-    headersApplied: boolean;
-    requestAuth?: ModelRequestAuth;
-  }>;
-}
+export type { ProviderRuntimeHeadersPort };
 
 export interface TurnResult {
   response: string;

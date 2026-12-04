@@ -64,6 +64,8 @@ export interface AuthDriverContext {
   readonly requestWorkspaceKey?: string;
   /** Host 已冻结的 turn 事实，仅用于供应商任务关联，不参与凭据身份。 */
   readonly requestTurnKey?: string;
+  /** 仅当压缩边界保留尾部工具结果且由受信任 Runtime 声明时为 true；允许无活跃 CLI 租约时重建会话。 */
+  readonly allowDetachedToolContinuation?: boolean;
   read(): Promise<AuthGrant | null>;
   /** Replaces the current grant; Host rejects writes after the account/attempt generation changes. */
   write(grant: AuthGrant): Promise<void>;

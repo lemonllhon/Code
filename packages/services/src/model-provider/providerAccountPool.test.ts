@@ -296,3 +296,117 @@ test(
     assert.equal(pool.active.size, 0);
   },
 );
+
+test("provider account pool isolates auxiliary lanes and subagent actors while forwarding detached continuation flag", async () => {
+  const seen: Array<{
+    requestSessionKey?: string;
+    allowDetachedToolContinuation?: boolean;
+  }> = [];
+  const host = {
+    read: async () => [
+      {
+        connectionId: "first",
+        generation: 1,
+        channelId: "antigravity-cli",
+        enabled: true,
+        models: [
+          {
+            id: "gemini-4-neon",
+            name: "Gemini",
+            baseURL: "https://fixture.invalid/v1",
+            protocol: "anthropic-messages" as const,
+          },
+        ],
+      },
+    ],
+    driver: async (): Promise<AuthDriver> => ({
+      routingSingleAttempt: true,
+      methods: async () => [],
+      authorize: async () => {
+        throw new Error("not used");
+      },
+      models: async () => [],
+      fetch: async (_request, context) => {
+        seen.push({
+          requestSessionKey: context.requestSessionKey,
+          allowDetachedToolContinuation: context.allowDetachedToolContinuation,
+        });
+        return new Response("ok");
+      },
+    }),
+    context: () => ({ read: async () => null, write: async () => {} }),
+    track: () => new AbortController(),
+    untrack: () => {},
+    preferred: new Map<string, string>(),
+    withAccountLock: async <T>(_account: unknown, operation: () => Promise<T>) => operation(),
+  };
+
+  const invoke = (
+    overrides: Partial<
+      NonNullable<Parameters<typeof executeProviderAccountPool>[1]["routingInvocation"]>
+    >,
+  ) =>
+    executeProviderAccountPool(
+      host,
+      {
+        channelId: "antigravity-cli",
+        modelId: "gemini-4-neon",
+        protocol: "anthropic-messages",
+        routingInvocation: {
+          capability: "single-attempt-routing-v1",
+          workspaceKey: "ws-1",
+          remoteSessionId: "rem-1",
+          sessionId: "sess-root",
+          attemptId: "att-1",
+          actorId: "sess-root",
+          ...overrides,
+        },
+      },
+      new Request("http://localhost/v1/messages", {
+        method: "POST",
+        body: JSON.stringify({ model: "gemini-4-neon" }),
+      }),
+    );
+
+  // 1. 根会话主对话保持原三元组不变。
+  await (await invoke({})).text();
+  // 2. compact 辅助通道独立隔离，绝不与主对话共享 requestSessionKey。
+  await (await invoke({ sessionScopeLane: "compact" })).text();
+  // 3. 子代理（actorId !== sessionId）独立隔离。
+  await (await invoke({ actorId: "sess-child-1" })).text();
+  // 4. 子代理内部 compact 同时包含 actor 与 lane 两层隔离。
+  await (await invoke({ actorId: "sess-child-1", sessionScopeLane: "compact" })).text();
+  // 5. 压缩后主对话保留尾部透传 allowDetachedToolContinuation。
+  await (await invoke({ allowDetachedToolContinuation: true })).text();
+
+  assert.deepEqual(seen, [
+    {
+      requestSessionKey: JSON.stringify(["ws-1", "rem-1", "sess-root"]),
+      allowDetachedToolContinuation: undefined,
+    },
+    {
+      requestSessionKey: JSON.stringify(["ws-1", "rem-1", "sess-root", "lane", "compact"]),
+      allowDetachedToolContinuation: undefined,
+    },
+    {
+      requestSessionKey: JSON.stringify(["ws-1", "rem-1", "sess-root", "actor", "sess-child-1"]),
+      allowDetachedToolContinuation: undefined,
+    },
+    {
+      requestSessionKey: JSON.stringify([
+        "ws-1",
+        "rem-1",
+        "sess-root",
+        "actor",
+        "sess-child-1",
+        "lane",
+        "compact",
+      ]),
+      allowDetachedToolContinuation: undefined,
+    },
+    {
+      requestSessionKey: JSON.stringify(["ws-1", "rem-1", "sess-root"]),
+      allowDetachedToolContinuation: true,
+    },
+  ]);
+});

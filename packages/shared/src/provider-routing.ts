@@ -172,6 +172,10 @@ export const routingInvocationSchema = z
     invocationId: z.string().min(1).max(4096).optional(),
     remoteSessionId: z.string().min(1).max(4096).optional(),
     compatibilityKey: z.string().min(1).max(16384).optional(),
+    // 非主对话辅助请求通道（如 compact、标题、记忆、工具内部调用），用于隔离供应商会话态。
+    sessionScopeLane: z.string().min(1).max(128).optional(),
+    // 仅当压缩边界保留尾部工具结果时由受信任 Runtime 声明，允许无活跃 CLI 租约时重建受检历史。
+    allowDetachedToolContinuation: z.boolean().optional(),
     tokens: z
       .strictObject({
         input: z.number().finite().nonnegative().optional(),

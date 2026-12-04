@@ -600,3 +600,140 @@ test(
     assert.deepEqual(reported, ["expired"]);
   },
 );
+
+test(
+  "agy production Worker: isolated mid-turn compact preserves live tool lease and post-compact tail recovers cleanly",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await setup(t, "antigravity-cli");
+    const tools = [
+      {
+        name: "lookup",
+        input_schema: { type: "object", properties: { value: { type: "integer" } } },
+      },
+    ];
+    const mainSessionKey = JSON.stringify(["fixture-workspace", null, "sess-compact-main"]);
+    const compactSessionKey = JSON.stringify([
+      "fixture-workspace",
+      null,
+      "sess-compact-main",
+      "lane",
+      "compact",
+    ]);
+    const sharedSystem = "Shared LCode system prompt identical across main_turn and compact";
+    const sharedOpening = { role: "user", content: "shared-opening-user-turn" };
+
+    // 1. 主对话触发工具调用，建立活跃 MCP 续接租约（首条用户消息与后续 compact 完全一致）。
+    const first = await f.driver.fetch(
+      f.request(
+        [
+          sharedOpening,
+          { role: "assistant", content: "Understood, inspecting now." },
+          { role: "user", content: "fixture-tool" },
+        ],
+        {
+          system: sharedSystem,
+          tools,
+          model: "antigravity-cli/gemini-fixture",
+        },
+      ),
+      { ...f.context, requestSessionKey: mainSessionKey },
+    );
+    assert.equal(first.status, 200, await first.clone().text());
+    const answer = (await first.json()) as { content: { type: string; id: string }[] };
+    const call = answer.content.find((item) => item.type === "tool_use")!;
+    assert.ok(call);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), true);
+    const oldPrompt = (await f.calls()).find((item) => item.method === "session/prompt")!;
+    assert.ok(oldPrompt);
+
+    // 2. mid_turn compact 携带完全相同的 system 与首条消息，但走独立 compact lane；
+    // 不得触发 reclaimStaleTurn 杀掉主对话 Proc 或清空主对话工具租约。
+    const compact = await f.driver.fetch(
+      f.request(
+        [sharedOpening, { role: "user", content: "Please summarize the conversation so far." }],
+        {
+          system: sharedSystem,
+          model: "antigravity-cli/gemini-fixture",
+        },
+      ),
+      { ...f.context, requestSessionKey: compactSessionKey },
+    );
+    assert.equal(compact.status, 200, await compact.clone().text());
+    await compact.text();
+    assert.equal(f.driver.hasActiveToolContinuation?.(), true);
+
+    // 3. 压缩提交后主对话携带 [summary, assistant(tool_use), user([tool_result, reminder])]；
+    // 旧 Proc 因 history_mismatch 被干净释放，并在新 ACP 会话中正常完成（无 409）。
+    const compactedMessages = [
+      { role: "user", content: "This session is being continued from a previous conversation." },
+      { role: "assistant", content: answer.content },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: call.id, content: "compacted-tool-result" },
+          { type: "text", text: "<system-reminder>Post-compact reminder</system-reminder>" },
+        ],
+      },
+    ];
+    const postCompact = await f.driver.fetch(
+      f.request(compactedMessages, {
+        system: sharedSystem,
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      {
+        ...f.context,
+        requestSessionKey: mainSessionKey,
+        allowDetachedToolContinuation: true,
+      },
+    );
+    assert.equal(postCompact.status, 200, await postCompact.clone().text());
+    assert.match(await postCompact.text(), /Fixture nonempty answer/);
+    const until = Date.now() + 6000;
+    while (true) {
+      try {
+        process.kill(oldPrompt.pid, 0);
+      } catch {
+        break;
+      }
+      assert.ok(
+        Date.now() < until,
+        "superseded pre-compact ACP process must exit after history_mismatch",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    // 4. 冷恢复 / 空租约场景：未声明 allowDetachedToolContinuation 仍拒绝 409，
+    // 声明 allowDetachedToolContinuation=true 后可按自洽 preserved_tail 重建新会话返回 200。
+    await f.restart();
+    assert.equal(f.driver.hasActiveToolContinuation?.(), false);
+    const coldRejected = await f.driver.fetch(
+      f.request(compactedMessages, {
+        system: sharedSystem,
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      { ...f.context, requestSessionKey: mainSessionKey },
+    );
+    assert.equal(coldRejected.status, 409);
+    assert.equal(
+      ((await coldRejected.json()) as { error: { code: string } }).error.code,
+      "OAUTH_AGY_TOOL_CONTINUATION_UNAVAILABLE",
+    );
+    const coldRecovered = await f.driver.fetch(
+      f.request(compactedMessages, {
+        system: sharedSystem,
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      {
+        ...f.context,
+        requestSessionKey: mainSessionKey,
+        allowDetachedToolContinuation: true,
+      },
+    );
+    assert.equal(coldRecovered.status, 200, await coldRecovered.clone().text());
+    assert.match(await coldRecovered.text(), /Fixture nonempty answer/);
+  },
+);

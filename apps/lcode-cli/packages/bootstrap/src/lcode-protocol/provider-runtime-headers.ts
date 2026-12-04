@@ -91,6 +91,10 @@ export function createProviderRuntimeHeadersPort(
                     turnId: input.turnId,
                     actorId: input.traceContext.sessionId ?? input.sessionId,
                     invocationId: input.traceContext.queryId ?? input.traceContext.spanId,
+                    ...(input.sessionScopeLane ? { sessionScopeLane: input.sessionScopeLane } : {}),
+                    ...(input.allowDetachedToolContinuation
+                      ? { allowDetachedToolContinuation: true }
+                      : {}),
                   },
                 }
               : {}),
