@@ -48,3 +48,4 @@ sequenceDiagram
 2. OpenAI / Anthropic / 自定义网关：调用 `getApiKeyQuotas` 零网络请求、直接返回 `status: "unsupported"`；OpenAI Go 时长（`1s`、`6m0s`、`500ms`）与 Anthropic `anthropic-ratelimit-*` 4 类响应头在 `ApiKeyRouting` 中正确更新 `resetAt` 与 `headroom-balance` 选路。
 3. 超过 10 把启用 Key 的批量 API 供应商：默认只查前 10 把并在 DTO 标记 `truncated: true` 与 `totalEnabledKeys`，不触发全量探测。
 4. 桌面 1280 中文深色与手机 390 英文浅色 E2E：概览页正确渲染 API 余额卡与不支持提示，诊断页正确渲染只读调度生效策略与降级原因，无横向溢出，全部字号遵循 `text-ui-*`。
+5. 聊天用量状态栏、模型选择器与设置页左侧供应商导航的额度摘要联动规则见 [token-usage-statusbar.md](./token-usage-statusbar.md)（严格复用 Host 60s 缓存与服务实例隔离的 UI 内存缓存，不触发全量并发余额请求）。

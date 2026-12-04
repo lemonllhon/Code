@@ -57,6 +57,7 @@ export function buildRegistryModelSelectGroups(
     return [
       {
         key: `registry-provider:${provider.providerId}`,
+        providerId: provider.providerId,
         label: provider.providerName?.trim() || provider.providerId,
         items: provider.models.map(({ modelId, config, catalog }) => {
           const value = encodeCustomModelValue(provider.providerId, modelId);

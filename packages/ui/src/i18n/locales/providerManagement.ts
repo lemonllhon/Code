@@ -337,9 +337,33 @@ const en: Record<keyof typeof zh, string> = {
   "routingFallback.quota-incomparable":
     "Quota dimensions differ across connections; fell back to weighted rotation",
 };
-export const providerManagementZhCN = Object.fromEntries(
-  Object.entries(zh).map(([k, v]) => [`settings.providerManagement.${k}`, v]),
-);
-export const providerManagementEnUS = Object.fromEntries(
-  Object.entries(en).map(([k, v]) => [`settings.providerManagement.${k}`, v]),
-);
+const statusBarQuotaZh: Record<string, string> = {
+  "settings.tokenUsageStatusBar.quota": "供应商额度",
+  "settings.tokenUsageStatusBar.quotaDescription":
+    "在状态栏显示当前选中供应商的剩余额度或余额摘要，悬停或点击查看明细。",
+  "chat.tokenUsageStatusBar.quota": "额度",
+  "chat.tokenUsageStatusBar.quotaRefresh": "刷新额度",
+  "chat.tokenUsageStatusBar.quotaRemainingHint":
+    "百分比表示剩余可用比例；复用 Host 60 秒缓存，可手动刷新。",
+};
+const statusBarQuotaEn: Record<string, string> = {
+  "settings.tokenUsageStatusBar.quota": "Provider quota",
+  "settings.tokenUsageStatusBar.quotaDescription":
+    "Show remaining quota or balance for the selected provider in the status bar, with details on hover or click.",
+  "chat.tokenUsageStatusBar.quota": "Quota",
+  "chat.tokenUsageStatusBar.quotaRefresh": "Refresh quota",
+  "chat.tokenUsageStatusBar.quotaRemainingHint":
+    "Percentages show remaining allowance; reuses the 60s Host cache and can be refreshed manually.",
+};
+export const providerManagementZhCN: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.entries(zh).map(([k, v]) => [`settings.providerManagement.${k}`, v]),
+  ),
+  ...statusBarQuotaZh,
+};
+export const providerManagementEnUS: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.entries(en).map(([k, v]) => [`settings.providerManagement.${k}`, v]),
+  ),
+  ...statusBarQuotaEn,
+};

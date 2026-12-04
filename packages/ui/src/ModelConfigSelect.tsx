@@ -48,6 +48,7 @@ import {
 import { RollingToolbarLabel } from "@/chat-input-toolbar/RollingToolbarLabel.js";
 import { ModelInputCapabilityBadge } from "@/components/ModelInputCapabilityBadge.js";
 import { ModelBillingBadge } from "@/components/ModelBillingBadge.js";
+import type { ModelSelectQuotaDecorators } from "@/components/ProviderQuotaBadge.js";
 import type { ModelBilling } from "@lcode/shared";
 import { useNarrowWebLayout } from "@/hooks/useNarrowWebLayout.js";
 import { useOwnerDocument } from "@/components/ui/owner-document.js";
@@ -77,6 +78,7 @@ interface ModelSelectConnectionOption {
 
 export interface ModelSelectGroup {
   key: string;
+  providerId?: string;
   label: string;
   labelBadge?: string;
   directItems?: boolean;
@@ -100,16 +102,12 @@ const MODEL_OPTION_GROUP_CLASS_NAME =
 const MODEL_OPTION_ROW_CLASS_NAME =
   "col-span-full grid min-h-8 grid-cols-subgrid items-center gap-x-2 pl-2 pr-1 text-ui-base";
 
-const shouldShowModelProviderLevel = (modelGroups: readonly ModelSelectGroup[]) =>
-  modelGroups.length > 0;
-
 const isFamilyConnectionGroup = (
   group: Pick<ModelSelectGroup, "connectionOptions" | "key" | "labelBadge">,
 ) =>
   group.key.startsWith("family:") ||
   Boolean(group.labelBadge?.trim()) ||
   (group.connectionOptions?.length ?? 0) > 0;
-
 const shouldRenderModelGroupSeparator = (
   previousGroup: Pick<ModelSelectGroup, "connectionOptions" | "key" | "labelBadge"> | undefined,
   currentGroup: Pick<ModelSelectGroup, "connectionOptions" | "key" | "labelBadge">,
@@ -118,12 +116,10 @@ const shouldRenderModelGroupSeparator = (
     previousGroup &&
     (isFamilyConnectionGroup(previousGroup) || isFamilyConnectionGroup(currentGroup)),
   );
-
 const isModelSelectGroupSelected = (
   group: Pick<ModelSelectGroup, "items">,
   normalizedValue: string,
 ) => group.items.some((item) => item.value === normalizedValue);
-
 const getModelTriggerLabelClassName = ({
   labelVisibilityClassName,
   triggerLabelClassName,
@@ -186,6 +182,8 @@ interface ModelConfigSelectProps {
   triggerBadge?: ReactNode;
   /** 模型列表与底部操作之间嵌入的面板区块（如 Composer 思考级别滑块）；缺省即无。 */
   embeddedSection?: ReactNode;
+  /** 供应商与模型级的额度微标/子菜单头部装饰器（被动缓存 + 展开单家按需拉取）。 */
+  quotaDecorators?: ModelSelectQuotaDecorators;
 }
 
 export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
@@ -230,6 +228,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   leadingItems,
   triggerBadge,
   embeddedSection,
+  quotaDecorators,
 }: ModelConfigSelectProps) {
   const { intl } = useLCodeIntl();
   const boundPromptLabel = intl.formatMessage({ id: "settings.prompts.boundModelBadge" });
@@ -241,7 +240,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   const hasSelectableModel = modelGroups.length > 0;
   // 闲时任务白名单只有一层模型值；只要存在 group 就强制展示 provider 层的话，
   // 下方已有的扁平模型分支永远不可达，也无法复用 New Task 模型选择器。
-  const shouldShowProviderLevel = showProviderLevel ?? shouldShowModelProviderLevel(modelGroups);
+  const shouldShowProviderLevel = showProviderLevel ?? hasSelectableModel;
   const renderedTriggerDisplayLabel = formatTriggerLabel?.(triggerLabel) ?? triggerLabel;
   const renderedPendingLabel =
     pendingLabel && formatTriggerLabel ? formatTriggerLabel(pendingLabel) : pendingLabel;
@@ -276,7 +275,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
     pending && pendingLabel ? pendingLabel : (tooltipTitle ?? currentTriggerTitle);
 
   const renderModelItem = useCallback(
-    (item: ModelSelectGroupItem) => {
+    (item: ModelSelectGroupItem, group?: ModelSelectGroup) => {
       const itemLocked = isItemLocked(item.value);
       const itemSelected = item.value === normalizedValue;
       // React 的 key 不能跟随 props spread 传入，否则开发环境会在 CDP console 报警。
@@ -308,6 +307,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                 {boundPromptLabel}
               </span>
             ) : null}
+            {group ? quotaDecorators?.renderItemBadge(group, item) : null}
           </span>
           {/* 固定计费列即使左对齐仍会留下空白；subgrid 按本组实际标签共享列宽。 */}
           <span className="flex justify-end" data-model-capability-column>
@@ -391,13 +391,14 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
       isItemLocked,
       lockReasonMessage,
       normalizedValue,
+      quotaDecorators,
     ],
   );
 
   const renderModelItems = useCallback(
-    (items: readonly ModelSelectGroupItem[]) => (
+    (items: readonly ModelSelectGroupItem[], group?: ModelSelectGroup) => (
       <DropdownMenuRadioGroup value={normalizedValue} className={MODEL_OPTION_GROUP_CLASS_NAME}>
-        {items.map((item) => renderModelItem(item))}
+        {items.map((item) => renderModelItem(item, group))}
       </DropdownMenuRadioGroup>
     ),
     [normalizedValue, renderModelItem],
@@ -405,7 +406,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
 
   const renderGroupLabel = useCallback(
     (group: ModelSelectGroup, options: { mutedLabel?: boolean } = {}) => (
-      <span className="min-w-0 flex-1 items-center gap-1.5 text-left inline-flex">
+      <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-left">
         <span
           className={cn(
             "min-w-0 whitespace-normal break-words text-ui-base",
@@ -418,9 +419,10 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
         {group.labelBadge ? (
           <span className={MODEL_CONFIG_SELECT_BADGE_CLASS_NAME}>{group.labelBadge}</span>
         ) : null}
+        {quotaDecorators?.renderGroupBadge(group)}
       </span>
     ),
-    [],
+    [quotaDecorators],
   );
 
   const renderProviderConnectionHeader = useCallback(
@@ -562,7 +564,8 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             ) ? (
               <DropdownMenuSeparator />
             ) : null;
-            // 窄屏并排子菜单不足以容纳名称和计费列；沿用同一分组数据直接展开。
+            const groupSelected = isModelSelectGroupSelected(group, normalizedValue);
+            // 窄屏并排子菜单不足以容纳名称和计费列；沿用同一分组数据直接展开，且仅对当前选中供应商按需拉取额度。
             if (group.directItems || narrow) {
               return (
                 <Fragment key={group.key}>
@@ -576,13 +579,12 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                       {renderGroupLabel(group)}
                     </DropdownMenuLabel>
                     {renderProviderConnectionHeader(group)}
-                    {renderModelItems(group.items)}
+                    {groupSelected ? quotaDecorators?.renderSubmenuHeader(group) : null}
+                    {renderModelItems(group.items, group)}
                   </div>
                 </Fragment>
               );
             }
-
-            const groupSelected = isModelSelectGroupSelected(group, normalizedValue);
             return (
               <Fragment key={group.key}>
                 {groupSeparator}
@@ -605,7 +607,8 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                           "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)",
                       )}
                     >
-                      {renderModelItems(group.items)}
+                      {quotaDecorators?.renderSubmenuHeader(group)}
+                      {renderModelItems(group.items, group)}
                     </DropdownMenuSubContent>
                   </DropdownMenuPortal>
                 </DropdownMenuSub>
@@ -613,7 +616,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             );
           })
         : hasSelectableModel
-          ? renderModelItems(modelGroups[0]?.items ?? [])
+          ? renderModelItems(modelGroups[0]?.items ?? [], modelGroups[0])
           : null}
     </>
   );

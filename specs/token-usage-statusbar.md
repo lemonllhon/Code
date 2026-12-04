@@ -86,3 +86,47 @@ sequenceDiagram
 - 夹具使用原 ComposerRestoreRequest 恢复撤回项，并像生产草稿 owner 一样保持更新回调身份稳定，避免夹具每次渲染触发 scope 恢复。旧用量套件仅为 Vite 冷启动导航设置独立 60 秒预算，业务交互仍为 10 秒；未引入生产延时或额外同步路径。
 - 视觉证据位于 `.lcode/queue-statusbar/queued.png`、`restored.png` 以及桌面/手机深浅主题截图。排队项、速度及用量为服务夹具数据，不产生真实模型请求。
 - 最终 `pnpm typecheck`、`pnpm lint`、定向格式、diff 与变更架构检查通过，架构 0 violations / 0 baseline / 0 new。变更仅涉及 ui 布局、web 回归与规格；唯一投影/草稿/设置 owner 和上图事件顺序保持不变。Windows / Node 24.21.0 / Chromium；手机为触摸模拟，未验证真实手机远控或模型网络执行。本轮共 10 个 Git 可见文件净增 355 行，包含 UI 插槽、夹具与回归。
+
+## 供应商额度胶囊与选择器分层展示修订（2026-12-04）
+
+### 产品规则
+
+- **状态栏新增「额度」指标（`tokenUsageStatusBar.quota`，默认开启）**：
+  - 遵循状态栏既有的草稿隐藏与无数据隐藏原则：新草稿不显示状态栏；当前选中供应商无公开余额/额度（如 `unsupported` 或无有效读数）时隐藏胶囊，绝不伪造余额或零限额。
+  - **口径统一为剩余百分比**：OAuth 周期型窗口优先匹配当前模型作用域内最短周期/最紧限制窗口，紧凑呈现如 `5h 97%`、`7d 62%`、`月 84%`；纯数量/余额型呈现紧凑余量（如 `¥42.5`、`$37.25`、`余 1,240`）。
+  - **多账号 / 多 Key 摘要**：同一 OAuth 渠道启用多个账号时，摘要展示当前可用最宽裕账号的主窗口余量并附账号数（如 `5h 97% · 2`）；支持余额查询的多把 API Key 展示主币种可用余额合计与启用数（如 `¥128 · 3`）。剩余 ≤ 15% 时标警告语义色，耗尽（`0%` 或余额 ≤ 0）标危险语义色，并同时配合文字说明。
+  - **悬停 / 点击明细浮层**：完全复用 `UsageMetric` 交互（桌面鼠标移入自动展开、移出 120ms 缓冲关闭且不抢输入框焦点、点击固定、触屏点击与键盘访问）。明细内展示当前供应商/连接方式、手动刷新按钮、全部启用账号的窗口进度条/原始已用剩余上限/重置倒计时与到期时间（OAuth）或各启用 Key 的总余额/充值/赠送拆分与刷新时间（API Key）。
+  - **零前端轮询与单行高度红线**：不做定时器轮询；所有读数经既有 Host 60s TTL + in-flight 去重缓存，仅在切换当前供应商/模型、对话完成新轮次或用户点击手动刷新时触发读取。桌面 1280px 下内部底栏仍保持紧凑单行高度 ≤ 28px。
+- **模型/供应商选择器（`ModelConfigSelect`）与设置左侧列表的分层额度展示**：
+  - **一级供应商行（菜单/侧栏）**：严格只读客户端共享的**服务实例隔离内存缓存**（零全量并发上游请求）；已有缓存时右侧展示极简微标（如 `5h 97%`、`¥42.5`），无缓存或不支持时留空。
+  - **二级模型子菜单顶部**：仅在桌面端鼠标移入/展开单个供应商子菜单（或手机端/窄屏当前选中供应商分组）时，按需触发该单个供应商的额度读取（复用 Host 60s 缓存），在顶部渲染紧凑额度摘要头；对按模型分池且有模型级窗口数据的供应商，在对应模型行状态区可显示极简剩余百分比提示。
+- **设置项**：`AppSettings.tokenUsageStatusBar` 新增 `quota: boolean`（默认 `true`），在「设置 → 基础设置 → 用量状态栏」自动展示对应开关并随已有 `SettingService` 持久化与同步。
+
+### 所有者、接口与顺序
+
+```text
+Host（唯一权威缓存，60s TTL + in-flight 去重）
+  ├─ IProviderAccountService.getQuota(connectionId, force?)
+  └─ IProviderSettingsService.getApiKeyQuotas(providerId, { force })
+        │
+        ▼
+Renderer providerQuotaCache（WeakMap<serviceInstance, ReactiveStore>）
+  ├─ 发布方：useProviderAccountQuota / useProviderApiQuotas / useActiveProviderQuota
+  └─ 被动订阅（零网络请求）：ModelConfigSelect 一级供应商微标、ProviderManagement 左侧导航微标
+        │
+        ▼
+纯投影层 providerQuotaSummary.ts
+  ├─ selectPrimaryOAuthWindow / summarizeOAuthChannelQuota / summarizeApiProviderQuota
+  └─ formatShortWindowPrefix / formatResetCountdown / findModelQuotaBadge
+```
+
+- 不新增 RPC 协议方法，兼容 Desktop Local Host、Web Server 与 Remote Desktop Relay。
+- 缓存按服务实例（`WeakMap`）严格隔离，切换工作区/远端 Host 时旧环境缓存不会泄漏。
+
+### 验收
+
+1. 单测覆盖：窗口周期简称提取（`5 hours`→`5h`、`7 days`→`7d`、中英文月/周）、按模型作用域优先匹配与低余量优先、多账号最宽裕聚合与数量角标、API 多 Key 同币种合计、低余量/耗尽状态分级及重置倒计时格式化。
+2. 浏览器 E2E 覆盖：
+   - 状态栏内 OAuth `5h 97%` 与 API `¥43.5` 胶囊展示、单行高度 ≤ 28px、鼠标悬停展开明细不抢输入框焦点、点击固定、手动刷新更新数值、设置页开关 `quota` 即时隐藏/恢复并持久化、草稿态仍隐藏；
+   - `ModelConfigSelect` 打开菜单时一级供应商行仅展示已有缓存微标且不并发请求全部供应商；悬停展开单个供应商子菜单后按需拉取该供应商额度并展示顶部摘要头与模型级微标；
+   - `ProviderManagement` 左侧导航仅被动展示已缓存额度微标，桌面与 390px 移动端均无横向溢出，中英文文案完整。

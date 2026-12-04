@@ -129,3 +129,77 @@ export async function verifyTokenUsageInteractions(page, composer, bar) {
   assert.match(await cacheDetail.innerText(), /缓存写入\s*0/);
   await page.keyboard.press("Escape");
 }
+
+export async function verifyStatusBarAndSelectorQuotas(page, port) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => localStorage.removeItem("fixture-token-settings"));
+  await page.goto(
+    `http://127.0.0.1:${port}/test/fixtures/token-usage-statusbar.html?quotaFixture=1`,
+  );
+  const composer = page.getByTestId("production-composer");
+  const bar = composer.getByTestId("token-usage-statusbar");
+  const quotaPill = bar.getByTestId("token-usage-quota");
+  await quotaPill.waitFor();
+  assert.match(await quotaPill.innerText(), /5h\s*97%\s*·\s*2/);
+  await verifyCompactFooter(bar);
+
+  // 鼠标悬停展示明细且不抢输入框焦点；点击固定并支持手动刷新。
+  const editor = composer.getByTestId("v4-composer-input");
+  await editor.focus();
+  await quotaPill.hover();
+  const detail = page.getByTestId("token-usage-detail-quota");
+  await detail.waitFor();
+  assert.ok(await editor.evaluate((el) => el === document.activeElement));
+  assert.match(await detail.innerText(), /Primary Codex/);
+  assert.match(await detail.innerText(), /Backup Codex/);
+  await quotaPill.click();
+  await detail.getByTestId("token-usage-quota-refresh").click();
+  await page.waitForFunction(() =>
+    document.querySelector('[data-testid="token-usage-quota"]')?.textContent?.includes("95%"),
+  );
+  await page.keyboard.press("Escape");
+  await detail.waitFor({ state: "hidden" });
+
+  // 打开模型选择器：一级行被动展示已缓存的 Codex 额度，且未对 DeepSeek 发起请求。
+  await composer.getByTestId("chat-model-select-trigger").click();
+  await page.getByTestId("model-select-group-quota-codex").waitFor();
+  assert.match(await page.getByTestId("model-select-group-quota-codex").innerText(), /5h\s*95%/);
+  assert.equal(await page.evaluate(() => globalThis.__quotaReads.api.deepseek ?? 0), 0);
+
+  // 悬停 Codex 子菜单：显示顶部额度头与 codex-mini 模型级微标。
+  await page.locator('[data-model-provider-key="registry-provider:codex"]').hover();
+  await page.getByTestId("model-select-quota-header-codex").waitFor();
+  await page.getByTestId("model-select-item-quota-codex-codex-mini").waitFor();
+  assert.match(
+    await page.getByTestId("model-select-item-quota-codex-codex-mini").innerText(),
+    /12%/,
+  );
+
+  // 切换至 DeepSeek 子菜单：仅按需拉取 DeepSeek（1 次）并更新顶部摘要与一级行缓存微标。
+  const deepseekGroup = page.locator('[data-model-provider-key="registry-provider:deepseek"]');
+  await deepseekGroup.click();
+  await deepseekGroup.press("ArrowRight");
+  await page.getByTestId("model-select-quota-header-deepseek").waitFor();
+  assert.match(await page.getByTestId("model-select-quota-header-deepseek").innerText(), /¥43\.5/);
+  assert.equal(await page.evaluate(() => globalThis.__quotaReads.api.deepseek), 1);
+  assert.match(await page.getByTestId("model-select-group-quota-deepseek").innerText(), /¥43\.5/);
+
+  // 切换至不支持余额接口的 OpenAI：不显示额度头。
+  const openaiGroup = page.locator('[data-model-provider-key="registry-provider:openai"]');
+  await openaiGroup.click();
+  await openaiGroup.press("ArrowRight");
+  await page.waitForTimeout(120);
+  assert.equal(await page.getByTestId("model-select-quota-header-openai").count(), 0);
+  await page.keyboard.press("Escape");
+
+  // 设置页关闭「供应商额度」开关后状态栏立即隐藏额度胶囊。
+  await page.getByRole("button", { name: "Settings view", exact: true }).click();
+  await page.getByTestId("token-usage-statusbar-toggle-quota").click();
+  await page.getByRole("button", { name: "Conversation view", exact: true }).click();
+  await page.waitForFunction(
+    () =>
+      !document.querySelector(
+        '[data-testid="production-composer"] [data-testid="token-usage-quota"]',
+      ),
+  );
+}

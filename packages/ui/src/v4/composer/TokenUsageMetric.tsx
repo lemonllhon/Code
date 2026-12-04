@@ -2,7 +2,14 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 
-export type UsageTone = "speed" | "context" | "session" | "cache" | "request" | "subagents";
+export type UsageTone =
+  | "speed"
+  | "context"
+  | "session"
+  | "cache"
+  | "request"
+  | "subagents"
+  | "quota";
 export type UsageMetricOpenMode = "hover" | "pinned" | null;
 
 export function DetailRow({
@@ -36,6 +43,10 @@ export function UsageMetric({
   children,
   openMode,
   onOpenModeChange,
+  hideTriggerLabel = false,
+  headingAction,
+  severity,
+  contentClassName,
 }: {
   id: UsageTone;
   label: string;
@@ -44,6 +55,10 @@ export function UsageMetric({
   children: ReactNode;
   openMode: UsageMetricOpenMode;
   onOpenModeChange: (mode: UsageMetricOpenMode) => void;
+  hideTriggerLabel?: boolean;
+  headingAction?: ReactNode;
+  severity?: "normal" | "warning" | "danger";
+  contentClassName?: string;
 }) {
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const returnFocus = useRef(false);
@@ -89,6 +104,7 @@ export function UsageMetric({
           aria-label={label}
           data-testid={`token-usage-${id}`}
           data-usage-tone={id}
+          data-usage-severity={severity && severity !== "normal" ? severity : undefined}
           // 只读指标不抢走 Lexical 的编辑选区；键盘仍可通过 Tab 聚焦并打开。
           onMouseDown={(event) => event.preventDefault()}
           onPointerEnter={enter}
@@ -106,7 +122,7 @@ export function UsageMetric({
           <span className="token-usage-metric-icon inline-flex shrink-0" aria-hidden="true">
             {icon}
           </span>
-          <span>{label}</span>
+          {hideTriggerLabel ? null : <span>{label}</span>}
           <span className="min-w-0 font-mono tabular-nums text-foreground">{value}</span>
         </Button>
       </PopoverTrigger>
@@ -114,9 +130,10 @@ export function UsageMetric({
         side="top"
         align="start"
         collisionPadding={8}
-        className="token-usage-detail token-usage-tone gap-3 text-ui-sm [overflow-wrap:anywhere]"
+        className={`token-usage-detail token-usage-tone gap-3 text-ui-sm [overflow-wrap:anywhere] ${contentClassName ?? ""}`}
         data-testid={`token-usage-detail-${id}`}
         data-usage-tone={id}
+        data-usage-severity={severity && severity !== "normal" ? severity : undefined}
         // 明细没有可操作字段，自动聚焦内容会与 Lexical 的选区恢复竞争并关闭浮层。
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
@@ -133,7 +150,8 @@ export function UsageMetric({
           >
             {icon}
           </span>
-          {label}
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {headingAction}
         </div>
         {children}
       </PopoverContent>

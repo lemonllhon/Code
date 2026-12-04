@@ -1,13 +1,15 @@
 import { useState, type ReactNode, type CSSProperties } from "react";
-import { Activity, ArrowDownUp, Bot, Clock3, Database, Layers } from "lucide-react";
+import { Activity, ArrowDownUp, Bot, Clock3, Database, Gauge, Layers } from "lucide-react";
 import { DEFAULT_TOKEN_USAGE_STATUS_BAR, type TokenUsageStatusBarSettings } from "@lcode/shared";
 import type { ConversationSnapshot, SessionUsageState } from "@lcode/shared/lcode-protocol-v4";
 import { cacheMetricDisplay } from "@lcode/shared/lcode-protocol-v4";
+import type { ActiveProviderQuotaState } from "@/hooks/useProviderQuotaPresentation.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
 import { SessionOutputSpeedValue } from "./SessionOutputSpeedValue.js";
 import { combineOutputSpeeds, type SessionOutputSpeed } from "./sessionOutputSpeed.js";
 import type { ChildSessionUsage } from "./sessionTokenStats.js";
+import { StatusBarQuotaDetail, StatusBarQuotaRefreshButton } from "./StatusBarQuotaDetail.js";
 import { readStatusBarRequest, readStatusBarTotals } from "./tokenUsageStatusBarModel.js";
 import {
   DetailRow,
@@ -29,6 +31,7 @@ export interface TokenUsageStatusBarProps {
   childOutputSpeed?: SessionOutputSpeed;
   preferences?: TokenUsageStatusBarSettings;
   contextControl?: ReactNode;
+  quotaState?: ActiveProviderQuotaState | null;
 }
 
 /** 仅呈现同一会话投影；不建账本，不订阅、不轮询，也不持有布局以外的状态。 */
@@ -42,6 +45,7 @@ export function TokenUsageStatusBar({
   childOutputSpeed = EMPTY_SPEED,
   preferences = DEFAULT_TOKEN_USAGE_STATUS_BAR,
   contextControl,
+  quotaState = null,
 }: TokenUsageStatusBarProps) {
   const { intl, locale } = useLCodeIntl();
   const [openMetric, setOpenMetric] = useState<{
@@ -72,6 +76,8 @@ export function TokenUsageStatusBar({
     cacheAvailable && (cacheRead! > 0 || (cacheWrite ?? 0) > 0 || Boolean(usage?.cacheCoverage));
   const hasSession = Boolean(usage && preferences.session);
   const hasContext = Boolean(preferences.context && contextControl);
+  const quotaBadge = preferences.quota ? (quotaState?.badge ?? null) : null;
+  const hasQuota = Boolean(quotaBadge && quotaState);
   if (
     !preferences.enabled ||
     !(
@@ -80,7 +86,8 @@ export function TokenUsageStatusBar({
       (preferences.speed && hasSpeed) ||
       (preferences.cache && hasCache) ||
       (preferences.subagents && childCount > 0) ||
-      (preferences.request && request)
+      (preferences.request && request) ||
+      hasQuota
     )
   )
     return null;
@@ -280,6 +287,39 @@ export function TokenUsageStatusBar({
           }
         >
           {childDetails}
+        </UsageMetric>
+      ) : null}
+      {hasQuota && quotaBadge && quotaState ? (
+        <UsageMetric
+          {...metricProps("quota")}
+          label={text("quota")}
+          hideTriggerLabel
+          severity={quotaBadge.severity}
+          contentClassName="w-72 max-w-[calc(100vw-1rem)]"
+          icon={<Gauge className="size-3.5" />}
+          headingAction={
+            <StatusBarQuotaRefreshButton
+              loading={quotaState.loading}
+              onRefresh={quotaState.refresh}
+            />
+          }
+          value={
+            <span className="inline-flex items-center gap-1">
+              {quotaBadge.prefix ? (
+                <span className="font-sans font-normal text-foreground-subtle">
+                  {quotaBadge.prefix}
+                </span>
+              ) : null}
+              <span className="token-usage-quota-primary font-semibold">{quotaBadge.primary}</span>
+              {quotaBadge.countBadge ? (
+                <span className="font-sans font-normal text-foreground-subtle">
+                  {quotaBadge.countBadge}
+                </span>
+              ) : null}
+            </span>
+          }
+        >
+          <StatusBarQuotaDetail state={quotaState} />
         </UsageMetric>
       ) : null}
     </div>

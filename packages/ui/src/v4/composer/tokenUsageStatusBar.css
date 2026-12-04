@@ -21,6 +21,25 @@
 .token-usage-tone[data-usage-tone="subagents"] {
   --token-usage-tone: var(--color-usage-chart-4);
 }
+.token-usage-tone[data-usage-tone="quota"] {
+  --token-usage-tone: color-mix(
+    in oklab,
+    var(--color-usage-chart-1) 45%,
+    var(--color-usage-chart-2)
+  );
+}
+.token-usage-tone[data-usage-severity="warning"] {
+  --token-usage-tone: var(--color-warning);
+}
+.token-usage-tone[data-usage-severity="danger"] {
+  --token-usage-tone: var(--color-destructive);
+}
+.token-usage-tone[data-usage-severity="warning"] .token-usage-quota-primary {
+  color: var(--color-warning);
+}
+.token-usage-tone[data-usage-severity="danger"] .token-usage-quota-primary {
+  color: var(--color-destructive);
+}
 .token-usage-metric-icon,
 .token-usage-context svg,
 .token-usage-heading-icon {

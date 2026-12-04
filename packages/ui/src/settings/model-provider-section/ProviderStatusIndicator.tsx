@@ -1,5 +1,6 @@
 import { CircleIcon } from "lucide-react";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
+import { PassiveProviderQuotaPill } from "@/components/ProviderQuotaBadge.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 const presentation = {
@@ -11,7 +12,7 @@ const presentation = {
 export function ProviderStatusIndicator({
   provider,
 }: {
-  provider?: Pick<ProviderSettingsFormProvider, "enabled" | "executable"> | null;
+  provider?: ProviderSettingsFormProvider | null;
 }) {
   const { intl } = useLCodeIntl();
   // 只做展示映射，不能在 UI 再检查 Key、权益或模型成员。
@@ -19,10 +20,19 @@ export function ProviderStatusIndicator({
     provider?.enabled === false ? "disabled" : provider?.executable ? "ready" : "unavailable";
   const { label, color } = presentation[status];
   return (
-    <CircleIcon
-      data-provider-status={status}
-      aria-label={intl.formatMessage({ id: label })}
-      className={`size-2 shrink-0 fill-current max-md:absolute max-md:right-1 max-md:bottom-1 max-md:rounded-full max-md:ring-2 max-md:ring-card ${color}`}
-    />
+    <>
+      {provider ? (
+        <PassiveProviderQuotaPill
+          provider={provider}
+          className="max-md:hidden"
+          testId={`provider-nav-quota-${provider.providerId}`}
+        />
+      ) : null}
+      <CircleIcon
+        data-provider-status={status}
+        aria-label={intl.formatMessage({ id: label })}
+        className={`size-2 shrink-0 fill-current max-md:absolute max-md:right-1 max-md:bottom-1 max-md:rounded-full max-md:ring-2 max-md:ring-card ${color}`}
+      />
+    </>
   );
 }

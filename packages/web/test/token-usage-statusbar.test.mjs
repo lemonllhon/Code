@@ -12,6 +12,7 @@ import {
   verifyStatusBarPlacement,
   verifyNewConversationStatusBar,
   verifyCompactFooter,
+  verifyStatusBarAndSelectorQuotas,
 } from "./token-usage-statusbar-interaction-cases.mjs";
 
 test(
@@ -399,6 +400,7 @@ test(
     } finally {
       await mobile.close();
     }
+    await verifyStatusBarAndSelectorQuotas(page, port);
     assert.deepEqual(errors, []);
   },
 );

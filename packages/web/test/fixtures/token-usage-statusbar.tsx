@@ -31,6 +31,7 @@ import {
   services,
   workspacePath,
 } from "./mobile-layout-data.js";
+import { createTokenUsageQuotaFixture } from "./token-usage-quota-overlay.js";
 import "@lcode/ui/styles.css";
 
 // 只 mock 服务边界；UI、编辑器、设置保存、portal 和工具行全部使用生产组件。
@@ -46,6 +47,17 @@ services.settingService.update = async (patch: Partial<AppSettings>) => {
 };
 const providerConnection = connectProviderSettingsSnapshot(services.providerSettingsService);
 void providerConnection.ready;
+const {
+  services: activeServices,
+  modelView: quotaModelView,
+  selection: activeSelection,
+} = createTokenUsageQuotaFixture(
+  new URLSearchParams(location.search).has("quotaFixture"),
+  services,
+  modelView,
+  selection,
+  noop,
+);
 type Scenario = "average" | "pending" | "live" | "other" | "empty" | "draft" | "first-request";
 function queueItems(count: number, guide = false): QueueState["items"] {
   return Array.from({ length: count }, (_, index) => ({
@@ -155,7 +167,7 @@ function App() {
   const [draft, setDraft] = useState<V4ComposerDraft>({
     text: "",
     mode: "build",
-    modelSelection: selection,
+    modelSelection: activeSelection,
     updatedAt: 1,
   });
   // 与生产草稿 owner 一样保持回调身份稳定；内联回调会反复触发 scope 恢复，覆盖键盘清空和撤回测试。
@@ -249,15 +261,20 @@ function App() {
             )
           }
           composerDraft={draft}
-          draftConfig={{ ...snapshot.config, modelSelection: draft.modelSelection }}
+          draftConfig={{
+            ...snapshot.config,
+            provider: activeSelection.providerId,
+            model: activeSelection.modelId,
+            modelSelection: draft.modelSelection,
+          }}
           updateComposerContent={updateComposerContent}
           replaceComposerDraft={replaceComposerDraft}
           disabled={false}
           autoFocusEnabled={false}
           workspacePath={workspacePath}
           provider="glm"
-          modelSelectionView={modelView}
-          modelSelectionState={{ status: "ready", view: modelView }}
+          modelSelectionView={quotaModelView}
+          modelSelectionState={{ status: "ready", view: quotaModelView }}
           attachmentSessionId={snapshot.sessionId}
           attachmentPut={conversationContext.attachmentPut}
           onSendText={async () => {}}
@@ -290,7 +307,7 @@ function App() {
 const root = createRoot(document.getElementById("root")!);
 root.render(
   <PlatformProvider platform={platform}>
-    <ServiceProvider services={services}>
+    <ServiceProvider services={activeServices}>
       <StoreProvider broadcastService={services.broadcastService}>
         <TabStoreProvider>
           <LCodeIntlProvider initialLocale="zh-CN">

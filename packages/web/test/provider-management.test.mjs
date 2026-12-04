@@ -384,8 +384,11 @@ test(
     const quotaBox = management.getByTestId("api-provider-quota");
     await quotaBox.getByTestId("api-quota-key-1").waitFor();
     await quotaBox.getByText("43.5 CNY").waitFor();
+    await page.getByTestId("provider-nav-quota-test").waitFor();
+    assert.match(await page.getByTestId("provider-nav-quota-test").innerText(), /¥43\.5/);
     await quotaBox.getByTestId("api-quota-refresh").click();
     await quotaBox.getByText("44.5 CNY").waitFor();
+    assert.match(await page.getByTestId("provider-nav-quota-test").innerText(), /¥44\.5/);
     await management.getByRole("tab", { name: "诊断", exact: true }).click();
     await management
       .getByTestId("provider-routing-diagnostics")

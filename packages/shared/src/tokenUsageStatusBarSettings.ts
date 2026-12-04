@@ -9,6 +9,7 @@ export const DEFAULT_TOKEN_USAGE_STATUS_BAR = {
   cache: true,
   request: true,
   subagents: true,
+  quota: true,
   animations: true,
 } as const;
 
@@ -22,6 +23,7 @@ export const tokenUsageStatusBarSettingsSchema = z
     cache: z.boolean().default(true),
     request: z.boolean().default(true),
     subagents: z.boolean().default(true),
+    quota: z.boolean().default(true),
     animations: z.boolean().default(true),
   })
   .strict();

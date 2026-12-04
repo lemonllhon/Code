@@ -9,6 +9,7 @@ import { useServices } from "@/hooks/useServices.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { logger } from "@/logger.js";
 import { getProviderAccountDependencyError } from "@/lib/providerAccountErrors.js";
+import { publishOAuthAccountView } from "./providerQuotaCache.js";
 
 interface AccountScope {
   service: IProviderAccountService | undefined;
@@ -39,6 +40,7 @@ export function useProviderAccounts() {
   const commit = useCallback(
     (scope: AccountScope, view: ProviderAccountView) => {
       if (!isCurrent(scope)) return;
+      publishOAuthAccountView(scope.service, view);
       setOwned((current) =>
         current.service === scope.service && current.view && current.view.revision > view.revision
           ? current

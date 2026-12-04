@@ -6,6 +6,7 @@ import type {
 } from "@lcode/shared";
 import { useServices } from "@/hooks/useServices.js";
 import { useUsageModelAliases } from "./useUsageModelAliases.js";
+import { publishOAuthQuota } from "./providerQuotaCache.js";
 
 /** 筛选和服务实例共同标识读取范围，晚到响应不能把上个账号的数据放回页面。 */
 export function useProviderUsageStats(
@@ -119,6 +120,7 @@ export function useProviderAccountQuota(
     }
     void service.getQuota(connectionId, force).then(
       (quota) => {
+        publishOAuthQuota(service, connectionId, quota);
         if (current)
           setState({ service, connectionId, accountRevision, quota, loading: false, error: false });
       },

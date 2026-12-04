@@ -53,3 +53,15 @@ export function readStatusBarRequest(snapshot: ConversationSnapshot | null | und
     ? request
     : null;
 }
+
+export function readComposerTaskUsage(
+  contextWindow: SessionUsageState["contextWindow"] | undefined,
+) {
+  if (!contextWindow) return null;
+  return {
+    used: contextWindow.usedTokens,
+    size: contextWindow.maxTokens,
+    ...(contextWindow.cache ? { cache: contextWindow.cache } : {}),
+    ...(contextWindow.breakdown ? { breakdown: contextWindow.breakdown } : {}),
+  };
+}

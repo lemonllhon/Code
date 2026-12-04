@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ProviderApiQuotaSnapshot } from "@lcode/shared";
 import { useOptionalServices } from "@/hooks/useServices.js";
+import { publishApiQuotaSnapshot } from "./providerQuotaCache.js";
 
 /** 按服务实例与供应商身份隔离 API 余额读取，切换供应商后丢弃迟到响应。 */
 export function useProviderApiQuotas(providerId: string, enabled: boolean, revisionKey = "") {
@@ -37,6 +38,7 @@ export function useProviderApiQuotas(providerId: string, enabled: boolean, revis
     }));
     void reader.call(service, providerId, { force }).then(
       (snapshot) => {
+        publishApiQuotaSnapshot(service, providerId, snapshot);
         if (current)
           setState({ service, providerId, revisionKey, snapshot, loading: false, error: false });
       },

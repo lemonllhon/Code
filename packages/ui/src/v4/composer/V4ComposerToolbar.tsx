@@ -52,7 +52,7 @@ import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import type { ModelSelectionView } from "@lcode/services";
 import type { ModelSelectionState } from "@/hooks/useModelSelectionView.js";
-import { useTokenUsageStatusBarSettings } from "@/hooks/useTokenUsageStatusBarSettings.js";
+import { useComposerQuotaControls } from "@/v4/composer/useComposerQuotaControls.js";
 import { useToolbarConfigOptions } from "@/hooks/useLCodeConfig.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
@@ -61,7 +61,10 @@ import { useLiveOutputRate } from "@/v4/composer/useLiveOutputRate.js";
 import { readSessionOutputSpeed } from "@/v4/composer/sessionOutputSpeed.js";
 import { TokenUsageStatusBar } from "@/v4/composer/TokenUsageStatusBar.js";
 import { ExecutionShellInfo } from "./ExecutionShellInfo.js";
-import { hasStatusBarConversation } from "@/v4/composer/tokenUsageStatusBarModel.js";
+import {
+  hasStatusBarConversation,
+  readComposerTaskUsage,
+} from "@/v4/composer/tokenUsageStatusBarModel.js";
 import { useChildSessionTokenStats } from "@/v4/composer/useChildSessionTokenStats.js";
 import { collectChildSessionIds } from "@/v4/composer/sessionTokenStats.js";
 import { useV4Conversation } from "@/v4/V4ConversationContext.js";
@@ -447,25 +450,23 @@ function V4ComposerModelControlsImpl({
     });
   }, [effectiveConfig, onSelectThought, thoughtOption]);
 
-  const taskUsage = useMemo(() => {
-    const contextWindow = usage?.contextWindow;
-    if (!contextWindow) return null;
-    return {
-      used: contextWindow.usedTokens,
-      size: contextWindow.maxTokens,
-      ...(contextWindow.cache ? { cache: contextWindow.cache } : {}),
-      ...(contextWindow.breakdown ? { breakdown: contextWindow.breakdown } : {}),
-    };
-  }, [usage?.contextWindow]);
+  const taskUsage = useMemo(
+    () => readComposerTaskUsage(usage?.contextWindow),
+    [usage?.contextWindow],
+  );
   // 工具条热键已转正为命令表命令：tooltip 快捷键文案读生效表，
   // 改绑后按钮提示即时跟随（不能用硬编码文案）。
   const modelShortcutLabel = useShortcutCommandLabel("openModelMenu");
   const isModelOptionLocked = useCallback(() => false, []);
-  const { preferences: statusBarPreferences } = useTokenUsageStatusBarSettings();
+  const quota = useComposerQuotaControls(
+    modelSelectionView,
+    effectiveConfig,
+    sessionSnapshot,
+    draftMode,
+  );
+  const statusBarPreferences = quota.statusBarPreferences;
   const hasContextControl = Boolean(
-    (taskUsage && taskUsage.used > 0 && taskUsage.size > 0) ||
-    usage?.contextTrend?.samples.length ||
-    false,
+    (taskUsage?.used && taskUsage.size) || usage?.contextTrend?.samples.length,
   );
   const contextControl = (
     <ChatContextUsage
@@ -549,6 +550,7 @@ function V4ComposerModelControlsImpl({
                 contextControl={
                   statusBarPreferences.context && hasContextControl ? contextControl : null
                 }
+                quotaState={quota.activeQuotaState}
               />,
               statusBarContainer,
             )
@@ -630,6 +632,7 @@ function V4ComposerModelControlsImpl({
             ) : undefined
           }
           focusSelectorOnClose={V4_COMPOSER_INPUT_SELECTOR}
+          quotaDecorators={quota.modelSelectQuotaDecorators}
         />
       ) : null}
       {speedTarget ? (
