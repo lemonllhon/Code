@@ -54,6 +54,11 @@ import { ConversationMomentPicker } from "./ConversationMomentPicker.js";
 import { resolvePinnedMomentRows, type ConversationWorkMoment } from "./conversationWorkMoments.js";
 import { resolveWorkSegmentLiveFeedback } from "./conversationLiveProcess.js";
 import {
+  ConversationFoldedLiveTail,
+  ConversationFoldedNarrationViewport,
+} from "./ConversationFoldedLiveTail.js";
+import { resolveFoldedLiveTailState } from "./foldedLiveTailModel.js";
+import {
   ConversationLiveProcessRow,
   ConversationSessionActivityRow,
 } from "./ConversationLiveProcessRow.js";
@@ -64,11 +69,11 @@ import { ConversationWorkflowDigests } from "@/v4/ConversationWorkflowDigests.js
 import { ConversationWorkflowCompletion } from "@/v4/ConversationWorkflowCompletion.js";
 import { resolveWorkflowTurnDigests } from "@/v4/workflowTurnDigests.js";
 import { resolveWorkflowTurnCompletion } from "@/v4/workflowTurnCompletion.js";
-import { ConversationAssistantTextActions } from "@/v4/ConversationRowView.js";
-import { readAssistantFeedback } from "@/v4/ConversationRowView.js";
-import type {
-  AssistantFeedbackHandler,
-  EditWorkspaceRewindAvailability,
+import {
+  ConversationAssistantTextActions,
+  readAssistantFeedback,
+  type AssistantFeedbackHandler,
+  type EditWorkspaceRewindAvailability,
 } from "@/v4/ConversationRowView.js";
 import {
   isConversationReasoningRowVisible,
@@ -578,26 +583,27 @@ function ConversationWorkSegmentFlow({
     reading?.select(segment.key, moment);
   }
 
-  const foldedText =
-    segment.workStatus?.state === "running" && segment.overview && !reviewing
-      ? segment.assistantHistoryRows.findLast((row) => row.kind === "assistantText")
-      : undefined;
-  const foldedTextNode = foldedText ? (
-    <ConversationTurnRow
-      row={foldedText}
-      context={context}
-      hideAssistantActions
-      assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-    />
-  ) : null;
   const shouldShowHistoryStatus =
     segment.workStatus !== undefined &&
     (segment.assistantHistoryRows.length > 0 || segment.workStatus.state !== "completed");
-  const firstAssistantFlowItemIndex = segment.flowItems.findIndex(
-    (item) => item.kind !== "userInput",
-  );
+  const firstAssistantFlowItemIndex = segment.flowItems.findIndex((i) => i.kind !== "userInput");
   let historyChunkIndex = 0;
   const open = attention || reviewing || (historyOpen ?? segment.assistantHistoryDefaultOpen);
+  const {
+    foldedText,
+    active: foldedLiveTailActive,
+    hoistFoldedText: hoistFoldedTextToTail,
+  } = resolveFoldedLiveTailState(segment, open, reviewing);
+  const foldedTextNode = foldedText ? (
+    <ConversationFoldedNarrationViewport row={foldedText}>
+      <ConversationTurnRow
+        row={foldedText}
+        context={context}
+        hideAssistantActions
+        assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+      />
+    </ConversationFoldedNarrationViewport>
+  ) : null;
   const { expandedLiveRow, liveRow, liveActivity, hideHeaderToolAction } =
     resolveWorkSegmentLiveFeedback({
       rows: segment.assistantWorkRows,
@@ -709,7 +715,9 @@ function ConversationWorkSegmentFlow({
             return (
               <Fragment key={itemKey}>
                 {showHistoryStatus && historyHeader}
-                {foldedText && item.rows.includes(foldedText) ? foldedTextNode : null}
+                {!hoistFoldedTextToTail && foldedText && item.rows.includes(foldedText)
+                  ? foldedTextNode
+                  : null}
               </Fragment>
             );
           }
@@ -795,8 +803,18 @@ function ConversationWorkSegmentFlow({
         );
       })}
       {firstAssistantFlowItemIndex < 0 && historyHeader}
-      {liveRow && <ConversationLiveProcessRow row={liveRow} context={context} />}
-      {liveActivity && <ConversationSessionActivityRow activity={liveActivity} />}
+      <ConversationFoldedLiveTail
+        scopeKey={segment.key}
+        active={foldedLiveTailActive}
+        narration={hoistFoldedTextToTail ? foldedTextNode : null}
+        status={
+          liveRow ? (
+            <ConversationLiveProcessRow row={liveRow} context={context} />
+          ) : liveActivity ? (
+            <ConversationSessionActivityRow activity={liveActivity} />
+          ) : null
+        }
+      />
     </Collapsible>
   );
 }

@@ -251,6 +251,7 @@ nul
 !/packages/web/test/conversation-history-diagnostics.test.mjs
 !/packages/web/test/conversation-moment-picker.test.mjs
 !/packages/web/test/conversation-work-moment-folding.test.mjs
+!/packages/web/test/conversation-folded-live-tail-stability.test.mjs
 
 !/packages/web/test/fixtures/git-backup.html
 !/packages/web/test/git-backup-workspaces.test.mjs

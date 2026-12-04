@@ -192,3 +192,47 @@ sequenceDiagram
 - **L08**：
   - CLI 投影单测验证：`model_request_started` 后依次收到 `model_first_content`、`reasoning_start`、空白 `reasoning_delta("   ")`、`Bash` `tool_input_start` 时，`control.activity.phase` 始终维持 `waitingForModel`；收到首个非空 `reasoning_delta`、非空 `text_delta`、非 Shell `tool_input_start`、`tool_call`、`ToolCallScheduled` 或 `model_request_completed` 后立即清除；`continuous` 与 `replayable` 在线增量及冷快照完全一致。
   - UI 单测验证：空文本 `streaming` `reasoning` 行下 `isLiveProcessRowActive` 为 `false`，`resolveWorkSegmentLiveFeedback` 保持展示 `waitingForModel` 且不回闪更早的已完成工具；`resolveTimelineMessageMaskTransparentHeightPx` 与 `syncTimelineMessageLayerMask` 在 `above` 状态栏（如 148px dock）下正确输出匹配 dock 高度的遮罩梯度，贴底态清除遮罩。
+
+## 2026-12-04（续四）：折叠运行态单轮高水位锁与过程旁白 3 行上限
+
+现场截图确认：折叠运行态下，「工作中 N 秒」下方展示的最新过程旁白（`foldedText`）与实时进展行（`liveRow` / `liveActivity` / `bashTailLine`）高度会在 1 行、2 行、3 行及进展行显隐之间反复伸缩；由于时间线贴底跟随以视口底边为锚，尾部每回缩 1～2 行就会把上方整页历史对话一起往下拽，再长高时又顶回上方，造成页面持续上下抖动。经与用户对齐，采用**单轮高水位锁 + 过程旁白 3 行上限**方案。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Seg as ConversationWorkSegmentFlow (UI)
+  participant Nar as ConversationFoldedNarrationViewport (max 3 行)
+  participant Tail as ConversationFoldedLiveTail (单轮高水位锁)
+  participant TL as ConversationTimeline (liveTailRef)
+  Seg->>Nar: 传入运行中最新非空 assistantText（过滤空白 text_start）
+  Nar->>Nar: max-h-[5.5em] 封顶 3 行；超 3 行内部可滚并自动跟底，顶部/底部渐隐遮罩
+  Seg->>Tail: active = running && !open && !reviewing，按 segment.key 隔离
+  Tail->>Tail: ResizeObserver 测内层自然高 -> 同宽下高水位 minHeight 只升不降
+  Note over Tail,TL: 旁白 3 行变 1 行 / 进展行暂隐 / bashTailLine 消失 -> 外层高度不变（Δ=0px）
+  Note over TL: scrollHeight 不回缩，上方全部历史消息与工作头保持静止
+  Seg->>Tail: 整轮结束 / 用户展开工作区 / 进入时刻回看 / 视口宽度变化
+  Tail->>Tail: 立即释放或按新宽度重算高水位，零残留空白
+```
+
+- **UI 唯一展示所有者**（`packages/ui/src/v4/foldedLiveTailModel.ts`、`packages/ui/src/v4/ConversationFoldedLiveTail.tsx`、`packages/ui/src/v4/ConversationTurnGroup.tsx`）：
+  - **纯布局状态，不改协议/投影/持久化**：Desktop（`desktop-continuous`）与手机 Web（`web-remote-replayable`）共用同一纯函数与组件。
+  - **最新过程旁白过滤空行与 3 行上限（`ConversationFoldedNarrationViewport`）**：
+    - `foldedText` 选取 `segment.assistantHistoryRows.findLast((row) => row.kind === "assistantText" && row.text.trim().length > 0)`，避免新旁白 `text_start` 刚开空行时短暂清空已有旁白。
+    - 过程旁白包装在 `max-h-[5.5em]`（对齐 `MessageResponse` 的 `leading-[1.75]`，含行内代码芯片可完整容纳 3 行且随应用字号等比缩放）的纵向可滚视口中；不超过 3 行时自然展示无滚动条；超过 3 行时内部 `overflow-y-auto` 可滚（不设 `overscroll-contain`，滚到顶/底后由既有 `isScrollIntentConsumedByNestedTarget` 自然交还主时间线），配上下渐隐遮罩（复用 `resolveVerticalScrollMaskState` / `getVerticalScrollMaskStyle`）；流式增长且用户未手动上滚时自动滚到底部，切换新 `rowId` 时重置跟底状态；点击展开所属时刻后仍按原位渲染完整无截断正文。
+  - **单轮高水位锁（`ConversationFoldedLiveTail`）**：
+    - 采用外层 `minHeight` + 内层自然内容盒（`contentRef`）的双层结构，杜绝 `ResizeObserver` 测量反馈回环。
+    - 纯函数 `advanceFoldedLiveTailHighWater` 维护 `{ scopeKey, widthPx, highWaterPx }`：
+      - 仅当 `active === true`（`segment.workStatus?.state === "running" && !open && !reviewing`）时生效；
+      - 同一 `scopeKey` 且容器宽度变化 ≤ 1px 时，`highWaterPx = Math.max(prev.highWaterPx, measuredHeightPx)`，高度只升不降（旁白从 3 行换回 1 行、`liveRow` 在流式旁白期间暂隐、`bashTailLine` 从 2 行缩回 1 行时均由高水位保底，上方消息 0px 位移）；
+      - 容器宽度变化 > 1px（窗口缩放/分屏/横竖屏切换）时按新宽度重测重置，避免窄屏旧高水位残留到宽屏；
+      - `active` 变为 `false`（整轮结束、用户展开工作头或切入「时刻」回看）或切换 `scopeKey` 时立即释放 `minHeight` 并归零，零残留空白。
+
+### 验收
+
+- **L09**：
+  - 单元单测验证 `advanceFoldedLiveTailHighWater`：同 `scopeKey` 同宽下 `72 -> 118 -> 48 -> 24` 单调锁定在 `118`；宽度变化 > 1px 重置为新宽度实测值；`active` 转 `false` 或切换 `scopeKey` 归零；非法/非正测量值安全忽略。
+  - 浏览器 Playwright E2E 验证（桌面 1280px 与移动端 390px）：
+    - 折叠运行态中过程旁白超过 3 行时被限制在 3 行上限内且可内部滚动；
+    - 旁白从 3 行替换为 1 行且进展行切换（`Bash` 含/不含 `bashTailLine`、`waitingForModel`）期间，折叠尾部容器总高不回缩、上方用户消息与「工作中」标题 `y` 坐标保持稳定（位移 ≤ 1px）；
+    - 整轮结束或展开工作头后立即释放高水位，不留多余空白，且不破坏原有展开态时刻折叠与原位展示契约。
