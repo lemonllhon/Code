@@ -8,6 +8,7 @@ import { petMarketEnUS } from "./petMarket.js";
 import { remoteDevicesEnUS } from "./remoteDevices.js";
 import { promptManagementEnUS } from "./promptManagement.js";
 import { conversationHistoryEnUS } from "./conversationHistory.js";
+import { themeModesEnUS } from "./themeModes.js";
 const enUS: Record<string, string> = {
   ...providerManagementEnUS,
   ...worktreeFlexibilityEnUS,
@@ -16,6 +17,7 @@ const enUS: Record<string, string> = {
   ...petMarketEnUS,
   ...remoteDevicesEnUS,
   ...promptManagementEnUS,
+  ...themeModesEnUS,
   "git.workspace.error.ssh-key-unavailable":
     "The SSH private key path is unavailable. Check Git management settings.",
   "settings.gitManagement.title": "Git management",
@@ -3021,16 +3023,6 @@ const enUS: Record<string, string> = {
   "chat.contextOptimization.interrupted": "Conversation optimization stopped",
   "chat.contextOptimization.failed": "Conversation optimization failed",
   "chat.contextOptimization.completed": "Conversation optimized",
-  "settings.themeMode": "App theme",
-  "settings.themeModeDescription": "Choose an app theme or follow the system theme.",
-  "settings.themeMode.zai-light": "Botanical Gray",
-  "settings.themeMode.zai-dark": "Night Black",
-  "settings.themeMode.sepia-light": "Sunset Yellow",
-  "settings.themeMode.midnight-blue": "Sky Blue",
-  "settings.themeMode.forest-dark": "Mountain Green",
-  "settings.themeMode.inkpurple": "Ink Purple",
-  "settings.themeMode.cinnabar": "Cinnabar Red",
-  "settings.themeMode.system": "System",
   "settings.appearanceTitle": "Appearance",
   "settings.shortcuts.title": "Keyboard Shortcuts",
   "settings.shortcuts.searchPlaceholder": "Search shortcuts",
@@ -3372,13 +3364,6 @@ const enUS: Record<string, string> = {
   "sidebar.settings.locale.en-US": "English",
   "sidebar.settings.locale.zh-CN": "中文简体",
   "sidebar.settings.interfaceZoom": "Interface zoom",
-  "sidebar.settings.theme.zai-light": "Botanical Gray",
-  "sidebar.settings.theme.zai-dark": "Night Black",
-  "sidebar.settings.theme.sepia-light": "Sunset Yellow",
-  "sidebar.settings.theme.midnight-blue": "Sky Blue",
-  "sidebar.settings.theme.forest-dark": "Mountain Green",
-  "sidebar.settings.theme.inkpurple": "Ink Purple",
-  "sidebar.settings.theme.cinnabar": "Cinnabar Red",
   "settings.migration.title": "Migration",
   "settings.migration.sectionTitle": "Conversation History Migration",
   "settings.migration.sectionDescription":

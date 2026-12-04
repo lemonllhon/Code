@@ -17,7 +17,7 @@ import {
 // window 事件副作用边界，不在 node:test 基建覆盖范围（由 E2E 验收场景覆盖）。
 // ---------------------------------------------------------------------------
 
-test("THEME_OPTIONS 注册表：8 个用户可见项且顺序固定", () => {
+test("THEME_OPTIONS 注册表：9 个用户可见项且顺序固定", () => {
   assert.deepEqual(
     THEME_OPTIONS.map((option) => option.id),
     [
@@ -29,11 +29,12 @@ test("THEME_OPTIONS 注册表：8 个用户可见项且顺序固定", () => {
       "forest-dark",
       "cinnabar",
       "inkpurple",
+      "kraft",
     ],
   );
   assert.deepEqual(
     THEME_OPTIONS.map((option) => option.base),
-    ["dynamic", "dark", "light", "light", "light", "light", "light", "dark"],
+    ["dynamic", "dark", "light", "light", "light", "light", "light", "dark", "light"],
   );
 });
 
@@ -48,6 +49,7 @@ test("normalizeThemePreference：legacy light/dark 归一 Zai 对，新 id 原�
     "forest-dark",
     "cinnabar",
     "inkpurple",
+    "kraft",
     "system",
   ] as const) {
     assert.equal(normalizeThemePreference(passthrough), passthrough);
@@ -65,6 +67,7 @@ test("isThemeValue：全部合法主题放行，异常本地值/广播 payload �
     "forest-dark",
     "cinnabar",
     "inkpurple",
+    "kraft",
     "system",
   ] as const) {
     assert.equal(isThemeValue(theme), true, theme);
@@ -89,6 +92,7 @@ test("resolveTheme：新深基底不漏判成亮侧，新浅基底落亮侧", ()
   assert.equal(resolveTheme("forest-dark"), "light");
   assert.equal(resolveTheme("cinnabar"), "light");
   assert.equal(resolveTheme("inkpurple"), "dark");
+  assert.equal(resolveTheme("kraft"), "light");
 });
 
 test("resolveTheme：system 按 matchMedia 实时解析为亮/暗", () => {
@@ -134,7 +138,7 @@ function stubDocumentClasses() {
   return classSet;
 }
 
-test("applyTheme：8 项主题的 documentElement class 组合正确", () => {
+test("applyTheme：9 项主题的 documentElement class 组合正确", () => {
   const classSet = stubDocumentClasses();
 
   // 期望组合：dark class + 激活的 theme-<id>；浅基底不含 dark。
@@ -150,6 +154,7 @@ test("applyTheme：8 项主题的 documentElement class 组合正确", () => {
     { theme: "forest-dark", expected: ["theme-forest-dark"] },
     { theme: "cinnabar", expected: ["theme-cinnabar"] },
     { theme: "inkpurple", expected: ["dark", "theme-inkpurple"] },
+    { theme: "kraft", expected: ["theme-kraft"] },
     // system 落 Zai 对：暗偏好 → zai-dark，亮偏好 → zai-light，不落新主题。
     { theme: "system", matchMediaDark: true, expected: ["dark", "theme-zai-dark"] },
     { theme: "system", matchMediaDark: false, expected: ["theme-zai-light"] },
@@ -183,6 +188,9 @@ test("applyTheme：切换主题时清空上一个 theme-* 类，不残留差量�
   assert.deepEqual([...classSet].sort(), ["theme-sepia-light"]);
 
   // 浅基底 → 另一浅基底：仅 theme-<id> 更换。
+  applyTheme("kraft");
+  assert.deepEqual([...classSet].sort(), ["theme-kraft"]);
+
   applyTheme("zai-light");
   assert.deepEqual([...classSet].sort(), ["theme-zai-light"]);
 });

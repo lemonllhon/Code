@@ -11,6 +11,7 @@ const THEME_COLORS: Partial<Record<Theme, WallpaperMarketColor>> = {
   "forest-dark": "336600",
   cinnabar: "cc3333",
   inkpurple: "663399",
+  kraft: "996633",
 };
 
 export function getRecommendedWallpaperColor(theme: Theme, systemDark: boolean) {

@@ -4,6 +4,7 @@ import {
   Monitor,
   Moon,
   Mountain,
+  Scroll,
   Sparkles,
   Sun,
   Sunset,
@@ -24,6 +25,7 @@ const THEME_SYMBOLS: Record<ThemeOption["id"], LucideIcon> = {
   "forest-dark": Mountain,
   cinnabar: Flame,
   inkpurple: Sparkles,
+  kraft: Scroll,
 };
 
 /** 四个主题入口共用的装饰符号，保留原组件接口，不承载选择状态。 */

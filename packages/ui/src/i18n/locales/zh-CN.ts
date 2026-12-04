@@ -8,6 +8,7 @@ import { petMarketZhCN } from "./petMarket.js";
 import { remoteDevicesZhCN } from "./remoteDevices.js";
 import { promptManagementZhCN } from "./promptManagement.js";
 import { conversationHistoryZhCN } from "./conversationHistory.js";
+import { themeModesZhCN } from "./themeModes.js";
 const zhCN: Record<string, string> = {
   ...providerManagementZhCN,
   ...worktreeFlexibilityZhCN,
@@ -16,6 +17,7 @@ const zhCN: Record<string, string> = {
   ...petMarketZhCN,
   ...remoteDevicesZhCN,
   ...promptManagementZhCN,
+  ...themeModesZhCN,
   "git.workspace.error.ssh-key-unavailable": "SSH 私钥路径不存在或不可用，请在 Git 管理中检查。",
   "settings.gitManagement.title": "Git 管理",
   "settings.gitManagement.configuration": "Git 配置",
@@ -2840,16 +2842,6 @@ const zhCN: Record<string, string> = {
   "chat.contextOptimization.interrupted": "已停止优化对话",
   "chat.contextOptimization.failed": "优化对话失败",
   "chat.contextOptimization.completed": "已优化对话",
-  "settings.themeMode": "界面主题",
-  "settings.themeModeDescription": "选择界面主题或跟随系统主题。",
-  "settings.themeMode.zai-light": "草木灰",
-  "settings.themeMode.zai-dark": "暗夜黑",
-  "settings.themeMode.sepia-light": "落晖黄",
-  "settings.themeMode.midnight-blue": "天空蓝",
-  "settings.themeMode.forest-dark": "远山绿",
-  "settings.themeMode.inkpurple": "烟墨紫",
-  "settings.themeMode.cinnabar": "朱砂红",
-  "settings.themeMode.system": "系统",
   "settings.appearanceTitle": "外观",
   "settings.shortcuts.title": "键盘快捷键",
   "settings.shortcuts.searchPlaceholder": "搜索快捷键",
@@ -3171,13 +3163,6 @@ const zhCN: Record<string, string> = {
   "sidebar.settings.locale.en-US": "English",
   "sidebar.settings.locale.zh-CN": "中文简体",
   "sidebar.settings.interfaceZoom": "界面缩放",
-  "sidebar.settings.theme.zai-light": "草木灰",
-  "sidebar.settings.theme.zai-dark": "暗夜黑",
-  "sidebar.settings.theme.sepia-light": "落晖黄",
-  "sidebar.settings.theme.midnight-blue": "天空蓝",
-  "sidebar.settings.theme.forest-dark": "远山绿",
-  "sidebar.settings.theme.inkpurple": "烟墨紫",
-  "sidebar.settings.theme.cinnabar": "朱砂红",
   "settings.migration.title": "迁移",
   "settings.migration.sectionTitle": "历史会话迁移",
   "settings.migration.sectionDescription":

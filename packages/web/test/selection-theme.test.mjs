@@ -11,6 +11,7 @@ const themes = [
   "forest-dark",
   "cinnabar",
   "inkpurple",
+  "kraft",
 ];
 
 async function selectionIsVisible(page, selected, container) {

@@ -11,6 +11,7 @@ const THEMES = [
   "forest-dark",
   "cinnabar",
   "inkpurple",
+  "kraft",
 ];
 
 test(

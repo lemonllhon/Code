@@ -69,6 +69,7 @@ User-facing theme choices are, in display order:
 - Mountain Green / 远山绿 (`forest-dark`, light base)
 - Cinnabar Red / 朱砂红 (`cinnabar`, light base)
 - Ink Purple / 烟墨紫 (`inkpurple`, dark base)
+- Kraft Parchment / 素笺褐 (`kraft`, light base)
 
 The canonical registry lives in `packages/ui/src/themeConfig.ts` (`THEME_OPTIONS`), re-exported by `useTheme.ts`. Pickers, validation, runtime projection and the Vite-generated HTML bootstrap all derive from it. Extend the registry, its variable blocks in `packages/ui/src/styles.css`, and both locales; never add a bootstrap whitelist copy. Theme ids remain compatible with saved preferences.
 
@@ -77,7 +78,7 @@ Layering rules:
 - Dark-base themes activate with `dark` + `theme-<id>` on the document root; the `theme-<id>` block only overrides variables that differ from the `.dark` foundation. Light-base themes activate with `theme-<id>` only, layering diffs on the `:root`/`@theme` light foundation. `theme-<id>` must never be used as a subtree-forced class — local light-forcing keeps reusing the full `theme-zai-light` block.
 - All themes share the canonical CSS variable set (including the `--color-chat-*` conversation typography tokens defined in `specs/ui-theme-modes.md`). Do not add single-theme private variable names, do not redefine legacy `--color-icon-blue` or `--color-markdown-inline-code` compatibility aliases, and keep the transparent root background (Electron vibrancy).
 - Follow-system always resolves to the Zai pair, never to the new themes, and theme toggling shortcuts land on the opposite Zai side.
-- `dark:` utilities follow the selected root `.dark` class through the global custom variant. Prefer semantic tokens for theme styling; explicit user choice takes precedence over OS preference. Validate all seven palettes, including a selected base opposite to the OS.
+- `dark:` utilities follow the selected root `.dark` class through the global custom variant. Prefer semantic tokens for theme styling; explicit user choice takes precedence over OS preference. Validate all eight palettes, including a selected base opposite to the OS.
 
 Default light and dark CSS variables still exist as fallback foundations, but new UI should be validated against Zai Light and Zai Dark as the active light/dark experiences.
 

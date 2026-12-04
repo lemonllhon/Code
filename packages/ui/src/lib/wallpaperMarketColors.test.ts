@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { getRecommendedWallpaperColor } from "./wallpaperMarketColors.js";
 import type { Theme } from "../themeConfig.js";
 
-test("按七个界面主题的视觉色系推荐 Wallhaven 颜色，兼容系统和旧主题", () => {
+test("按八个界面主题的视觉色系推荐 Wallhaven 颜色，兼容系统和旧主题", () => {
   const expected: [Theme, string][] = [
     ["zai-dark", "424153"],
     ["zai-light", "999999"],
@@ -12,6 +12,7 @@ test("按七个界面主题的视觉色系推荐 Wallhaven 颜色，兼容系统
     ["forest-dark", "336600"],
     ["cinnabar", "cc3333"],
     ["inkpurple", "663399"],
+    ["kraft", "996633"],
     ["dark", "424153"],
     ["light", "999999"],
   ];

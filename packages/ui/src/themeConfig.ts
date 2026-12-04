@@ -9,6 +9,7 @@ export type Theme =
   | "forest-dark"
   | "cinnabar"
   | "inkpurple"
+  | "kraft"
   | "system";
 export type ResolvedTheme = "light" | "dark";
 export type ThemeBase = ResolvedTheme | "dynamic";
@@ -69,6 +70,12 @@ export const THEME_OPTIONS: readonly ThemeOption[] = [
     base: "dark",
     labelKey: "settings.themeMode.inkpurple",
     swatch: { bg: "#141019", fg: "#f5effa", primary: "#a78bfa" },
+  },
+  {
+    id: "kraft",
+    base: "light",
+    labelKey: "settings.themeMode.kraft",
+    swatch: { bg: "#ece0cc", fg: "#2f2116", primary: "#7c4f24" },
   },
 ];
 

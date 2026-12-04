@@ -18,6 +18,7 @@ const themes = [
   ["forest-dark", "远山绿", "Mountain Green", "light", "#f1f7ed"],
   ["cinnabar", "朱砂红", "Cinnabar Red", "light", "#fff3ef"],
   ["inkpurple", "烟墨紫", "Ink Purple", "dark", "#141019"],
+  ["kraft", "素笺褐", "Kraft Parchment", "light", "#ece0cc"],
 ];
 
 test(
@@ -132,7 +133,7 @@ test(
         for (const english of [false, true])
           for (const font of [14, 20]) {
             await load(english, font);
-            assert.equal(await page.getByRole("group").getByRole("button").count(), 8);
+            assert.equal(await page.getByRole("group").getByRole("button").count(), 9);
             for (const entry of themes) {
               await page.emulateMedia({
                 colorScheme: entry[3] === "dark" ? "light" : "dark",

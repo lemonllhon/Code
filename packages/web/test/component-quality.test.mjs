@@ -15,8 +15,9 @@ const themes = [
   "forest-dark",
   "cinnabar",
   "inkpurple",
+  "kraft",
 ];
-const labels = ["暗夜黑", "草木灰", "落晖黄", "天空蓝", "远山绿", "朱砂红", "烟墨紫"];
+const labels = ["暗夜黑", "草木灰", "落晖黄", "天空蓝", "远山绿", "朱砂红", "烟墨紫", "素笺褐"];
 const visibleBounds = async (locator, width, height) => {
   const box = await locator.boundingBox();
   assert.ok(
