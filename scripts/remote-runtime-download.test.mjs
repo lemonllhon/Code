@@ -39,6 +39,9 @@ const { REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS } = await import(
 const { PROJECT_NATIVE_AGENT_MARKERS } = await import(
   pathToFileURL(serverRequire.resolve("@lcode/server/remote/remoteBundleCapabilityCheck.js")).href
 );
+const { REQUIRED_SERVER_BUNDLE_MARKERS } = await import(
+  pathToFileURL(serverRequire.resolve("@lcode/server/remote/serverBundleDeployCheck.js")).href
+);
 const { LCODE_VERSION, remoteAssetDirsSchema } = await import(
   pathToFileURL(serverRequire.resolve("@lcode/shared")).href
 );
@@ -138,22 +141,11 @@ test("bundled source survives startup validation and deploys to a fixture SSH ho
   const path = join(fixture.sourceDir, "releases", LCODE_VERSION, "manifest-linux-x64.json");
   const manifest = JSON.parse(await readFile(path, "utf8"));
   const sources = (id) => join(root, "sources", "linux-x64", id);
-  // 此夹具验证安装与能力探测，源码文字需显式声明当前接口；不启动假 server 或模型进程。
+  // 此夹具验证安装与能力探测，不启动假 server 或模型进程。
+  // 中文依据：服务端新增工作树与协作工作集标记后手写夹具遗漏能力标记，成功场景应复用生产契约避免再次漂移。
   await writeFile(
     join(sources("server-bundle"), "lcode-server.cjs"),
-    [
-      "--remote-host-stdio",
-      "remoteTaskContinuation",
-      "skill-sync",
-      "mcp-sync",
-      "plugin-sync",
-      "__lcode_rpc_nested_uint8array_v1",
-      "exportMarketplaceSourceArchive",
-      "importMarketplaceSourceArchive",
-      "executeProjectNative",
-      "onDynamicProjectNativeRequest",
-      "respondProjectNative",
-    ].join("\n"),
+    REQUIRED_SERVER_BUNDLE_MARKERS.join("\n"),
   );
   // 中文依据：新增独立调度校验后手写夹具遗漏能力标记，成功场景应复用生产能力契约。
   await writeFile(join(sources("glm"), "lcode.cjs"), PROJECT_NATIVE_AGENT_MARKERS.join("\n"));

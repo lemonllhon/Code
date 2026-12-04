@@ -24,6 +24,28 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 验收场景为标签待推送时用户更新目标。后续 Git 调用沿用该标签的完整 ref，目的地匹配最新指令。目标连接失败时仍保留该结果，发布历史准确记录已经发生的推送。
 
+### 远端服务端部署夹具与能力契约同步（2026-12-04）
+
+- Actions `47246081648`（job `144749744152`）在 `Remote workspace runtimes` 的 `pnpm test:remote-assets` 失败，44 项中 43 项通过。原因在于 `cb15f7ee` 向 `packages/server/src/remote/serverBundleDeployCheck.ts` 的 `REQUIRED_SERVER_BUNDLE_MARKERS` 新增了 `worktree/prepareExecution` 与 `projectExecutionSet`，而 `scripts/remote-runtime-download.test.mjs` 成功部署夹具里的假 `lcode-server.cjs` 仍是手写硬编码列表，缺少这两个标记；本地复跑已复现完全一致的报错。
+- `packages/server/src/remote/serverBundleDeployCheck.ts` 导出 `REQUIRED_SERVER_BUNDLE_MARKERS` 作为服务端安装能力要求的唯一所有者。`scripts/remote-runtime-download.test.mjs` 通过既有 `serverRequire` 与 `@lcode/server/remote/serverBundleDeployCheck.js` 公开子路径读取该常量写入假 `lcode-server.cjs`，与假 Agent 复用 `PROJECT_NATIVE_AGENT_MARKERS` 保持同一模式，避免后续扩展服务端能力标记时再次与部署夹具漂移。
+- 约束与边界：不放宽生产部署校验，不引入新的运行时状态或写入路径；`packages/server/src/remote/serverBundleDeployCheck.test.ts` 继续保留独立显式的缺失标记反例，确保从生产常量意外删减标记或部署旧包时仍会被拦截。
+- 验收场景：原失败定向场景通过、完整 `pnpm test:remote-assets` 全部通过（含 `serverBundleDeployCheck.test.ts` 缺失 `worktree/prepareExecution` / `projectExecutionSet` 等反例）、根 `pnpm typecheck` / `pnpm lint` / `pnpm architecture:check --changed` 及改动文件格式检查通过；仅提交本修复相关文件，保留工作区其余并行改动，不改动既有 tag。
+
+```mermaid
+sequenceDiagram
+  participant Fixture as 隔离部署夹具
+  participant ServerContract as serverBundleDeployCheck
+  participant AgentContract as remoteBundleCapabilityCheck
+  participant Deploy as deployServer
+  Fixture->>ServerContract: 读取 REQUIRED_SERVER_BUNDLE_MARKERS
+  Fixture->>AgentContract: 读取 PROJECT_NATIVE_AGENT_MARKERS
+  Fixture->>Fixture: 写入假 server/Agent 并打包计算 SHA
+  Fixture->>Deploy: 从内置源安装完整远端资源
+  Deploy->>ServerContract: 校验已安装 server bundle 标记
+  Deploy->>AgentContract: 校验已安装 Agent 能力标记
+  Deploy-->>Fixture: 校验通过并写入成功 marker
+```
+
 ### v5.1.6 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。

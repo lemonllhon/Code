@@ -2,7 +2,7 @@ import type { IRemoteBackend, StdioStream } from "@lcode/server/remote/backend.j
 import { quotePosixPathArg, quotePosixShellArg } from "@lcode/server/remote/posixShell.js";
 import { PROJECT_NATIVE_SERVER_MARKERS } from "./remoteBundleCapabilityCheck.js";
 
-const REQUIRED_SERVER_BUNDLE_MARKERS = [
+export const REQUIRED_SERVER_BUNDLE_MARKERS: readonly string[] = [
   "--remote-host-stdio",
   "remoteTaskContinuation",
   "skill-sync",
