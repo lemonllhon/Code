@@ -46,6 +46,14 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v5.7.1 纯版本发行（2026-12-04）
+
+- 根 `package.json` 桌面版本由 `5.4.0` 更新为 `5.7.1`（用户指定版本）。发行基于 `L-GO` HEAD `2038ff5cd6bb65b9642dd561853bc62d2d6fe55f`，与 `v5.7.0` 发行提交 `216e5e7bdf2adb2e690963f7b765714b14050893` 的 merge-base 在 `6a5732a9`（发行提交只进 tag 树、未合并回分支）。`6a5732a9..2038ff5c` 含 1 个源码提交（`2038ff5c` 隔离 provider-relay 远程路由时钟域与桌面调度器），涉及 7 个 provider-relay 源码文件与 `specs/remote-provider-relay-clock-isolation.md`；该提交内容不在本版发行提交中重复引入。独立 detached 发行树不含主工作树并行改动（`cua-broker.d.ts.map`、并行重生成的 `worker-source.ts`、`pluginCapabilityProjection.ts`、`conversation-reading-preview.test.mjs`、`third-party/inventory.json`、未跟踪 `=` 与 `packages/desktop/.iced-host/`）。
+- 本版**提交重生成 Worker**：HEAD 中 `worker-source.ts` 为 blob `5291818203b79faefe7c79ecc1fdbbd269a8666c`（sha256 `a645f1d2`，v5.7.0 重生成只进 tag 树未合并回分支）。干净工作树连续两次 `node scripts/build-auth-plugin-worker.mjs` 均得同一 blob `df8715655a3a063756c1543a7a3c5e4c3e500324`（内嵌 3048511 字节，文件 sha256 `fa8b7706a703d256c3732701f3afa5457e0eb43c502917cc2b9518a3271075f9`，第二次 `(unchanged)`），与 HEAD 不同、与 v5.7.0 tag 产物逐字节一致。相对 L-GO 库存的基线漂移仍来自 `upsert-dev-marketplace.mjs` 等参考文件（v5.7.0 已重生成但未回并分支）；重生成库存后，相对 v5.7.0 tag 的 deep-diff 仅 1 项——根 `package.json` 摘要 `b61fcb4b→b4673fcd`（版本变化），Worker 条目 `fa8b7706` 与 notices `ae3ac78e` 均与 v5.7.0 tag 一致。按「生成产物应重建、勿手改」硬规则提交重生成 Worker 并由库存同步哈希。
+- 核验以提交对象为准：提交前 `--source=index`、发行提交后 `--source=HEAD` 均须核验通过，并按实际 `v5.7.1` tag 提交树核对四关键文件哈希；本地工作区字节不作依据（Windows `core.autocrlf`）。
+- 新建附注 tag `v5.7.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`，远端核对同时含 tag 对象与 peeled ref。不移动或覆盖既有 tag，不推送 `git.lemon.vin`/`origin` 分支，不推送 `lemon-casino/LemonCode`。GitHub 侧按 tag 先、cfworker 后的顺序推送。
+- cfworker-remote 从实际 `v5.7.1` tag 提交树重新装配 `public`，不复用旧资产；两次确定性构建逐文件比对、0 `.map` 残留、provider 声明与第三方声明哈希与库存一致后再提交，推送使用 lemon-casino 账号只推 `refs/heads/main`。
+
 ### v5.1.6 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。
