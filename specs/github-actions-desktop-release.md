@@ -46,6 +46,15 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v5.7.6 纯版本发行（2026-12-04）
+
+- 根 `package.json` 桌面版本由 `5.4.0` 更新为 `5.7.6`（用户指定版本；上一请求 `v5.7.5` 在依赖安装阶段被中断，未产生提交或 tag，远端亦无该 tag，本版直接按当前 L-GO HEAD 发行）。发行基于 `L-GO` HEAD `e7a1b81b2157f114c90a9e38c2b30574070112d2`，与 `v5.7.4` 发行提交 `ba2f549639e574fc2a886eb02ac8b46fdab08859` 的 merge-base 在 `de8d25f0754e5809822c4fa06fbe832ab9054e1e`（发行提交只进 tag 树、未合并回分支）。`de8d25f0..e7a1b81b` 含 2 个源码提交（`67c70675` 收敛 folded live tail 高度与旁白行数、`e7a1b81b` 统一共享控件体系并下线 Mantine），涉及 186 个源码/spec/库存文件（`+5380/-3011`）；该提交内容不在本版发行提交中重复引入。独立 detached 发行树不含主工作树 8 项并行改动（含并行会话重生成的 `worker-source.ts` 与 `THIRD-PARTY-NOTICES.md`、`cua-broker.d.ts.map`、`pluginCapabilityProjection.ts`、`conversation-reading-preview.test.mjs`、`third-party/inventory.json`、未跟踪 `=` 与 `packages/desktop/.iced-host/`）。
+- 本版**提交重生成 Worker**：HEAD 中 `worker-source.ts` 为 blob `16670749f2342ab8ac5f52f52cca966fd6b2f689`（sha256 `39a67308`）。Worker 输入（worker.mjs、vendor 源、patch、vendor manifest、构建脚本）自 `v5.7.4` 后均未变，但 `pnpm-lock.yaml` 因下线 Mantine 将 vite 由 `7.3.7` 升到 `8.3.3`。干净工作树连续两次 `node scripts/build-auth-plugin-worker.mjs` 均得同一 blob `4b8422833ff0ed8ba07a89ff421752a9c76ec3c4`（内嵌 3066334 字节、源文件 3104595 字节，文件 sha256 `462351c05a834ad10ac7cbecb6a16d976c399d19cf94dddd4d1e4475bf586b28`，第二次 `(unchanged)`）。逐字节比对仅 23 字节差异（0.0007%）、行数不变、0 个 64hex 引用、差异全为 minify 标识符重写（如 `kIn→vIn`、`rgn→ign`），确认是构建工具链升级的良性 minify 差异。按「生成产物应重建、勿手改」规则提交重生成 Worker，并由库存生成器同步其哈希。
+- 版本定稿且 Worker 为最终态后重生成库存：相对 `v5.7.4` tag 的 deep-diff 为 8 类变化——`noticesSha256` `ae3ac78e→82d9c5f3`、`inputs.package.json` `c4ddb45e→3a246d6e`（版本 5.7.6）、`inputs.worker-source.ts` `39a67308→462351c0`、`inputs.pnpm-lock.yaml` `61f34166→f58f6075`、`inputs.apps/lcode-cli/packages/debug/package.json` 与 `inputs.packages/ui/package.json` 随依赖变化、`packages` 移除 3 项（`@mantine/core`、`@mantine/hooks`、`react-number-format`，Mantine 下线）、`copied` 18 项的内嵌文件引用随 Worker 重生成更新。包版本 1205→1202、copied 仍 50、原生归档 18。`462351c0` 在库存出现 19 处、旧值 0 处。输入数仍为 3135、19 项材料缺口保留。
+- 核验以提交对象为准：提交前 `--source=index`、发行提交后 `--source=HEAD` 均须核验通过，并按实际 `v5.7.6` tag 提交树核对四关键文件哈希；本地工作区字节不作依据（Windows `core.autocrlf`）。
+- 新建附注 tag `v5.7.6`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`，远端核对同时含 tag 对象与 peeled ref。不移动或覆盖既有 tag，不推送 `git.lemon.vin`/`origin` 分支，不推送 `lemon-casino/LemonCode`。本次用户仅请求 tag 与 cfworker 两路 GitHub 侧推送，不执行分支同步。
+- cfworker-remote 从实际 `v5.7.6` tag 提交树重新装配 `public`，不复用旧资产；两次确定性构建逐文件比对、0 `.map` 残留、provider 声明与第三方声明哈希与库存一致后再提交，推送使用 lemon-casino 账号只推 `refs/heads/main`。
+
 ### v5.1.6 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。
