@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { agyCandidates, ownAgyPath } from "../vendor/agy-cli/platform.mjs.source";
 import { homeIdOfAuth, homeOf, inAccount } from "../vendor/agy-cli/account.mjs.source";
-import { storedEmail } from "../vendor/agy-cli/signin.mjs.source";
+import { readStoredIdentity } from "../vendor/agy-cli/signin.mjs.source";
 import mcpSource from "../vendor/agy-cli/mcp-server.mjs.source?text";
 import {
   agyBridgeCacheRoot,
@@ -108,15 +108,27 @@ export async function createAgyCliPlugin(input = {}) {
     if (!(await findCli(fixtureDirectory))) throw missing();
   }
   async function identity(grant) {
-    const own = await inAccount(homeOf(homeIdOfAuth(grant)), () => storedEmail());
-    if (!email(own) || (grant?.accountId && email(own) !== email(grant.accountId)))
+    const result = await inAccount(homeOf(homeIdOfAuth(grant)), () => readStoredIdentity());
+    // 根因：系统钥匙串锁屏/超时等瞬态不可读（state === "unknown"）原先与未登录统一返回空串，
+    // 导致误抛 signIn="expired" 并由 Host 持久化落盘为“登录已过期”。
+    // 修复依据：仅明确缺失（missing）或账号邮箱切换时上报 signIn="expired"；unknown 返回可重试瞬态错误。
+    if (result.state === "unknown") {
+      throw Object.assign(
+        new Error(
+          "Could not read the local agy keyring right now (locked or timed out). Unlock your system keyring and retry.",
+        ),
+        { code: "OAUTH_AGY_KEYRING_UNAVAILABLE", retryable: true },
+      );
+    }
+    const own = email(result.email);
+    if (result.state !== "present" || !own || (grant?.accountId && own !== email(grant.accountId)))
       throw Object.assign(
         new Error(
           "The local agy account changed or is signed out; connect the current account again",
         ),
         { signIn: "expired" },
       );
-    return email(own);
+    return own;
   }
 
   globalThis.__lcodeReadLinuxAgySignIn = readLinuxAgySignIn;

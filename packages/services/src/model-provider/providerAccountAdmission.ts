@@ -125,7 +125,14 @@ export function admitProviderAccount(
     if (workbuddy && next.uid === undefined)
       for (const field of ["uid", "enterpriseId", "enterpriseName"])
         if (existing.grant[field] !== undefined) next[field] = existing.grant[field];
-    if (JSON.stringify(existing.grant) === JSON.stringify(next))
+    // 根因：账号已持久化 expired/error/阻塞签到时，原逻辑仅按 grant JSON 相等直接返回 exists，
+    // 导致外部 CLI 托管凭据（如 antigravity-cli 静态占位 grant）重新授权无法清除失效状态与刷新目录。
+    // 修复依据：存在失效/错误/阻塞签到时强制走 updated 路径重置状态；健康同 grant 保留 exists 避免误递增 routingEpoch。
+    const needsRecovery =
+      existing.authorizationStatus === "expired" ||
+      existing.error !== undefined ||
+      Boolean(existing.checkin && checkinRequiresAction(existing.checkin.result));
+    if (!needsRecovery && JSON.stringify(existing.grant) === JSON.stringify(next))
       return { status: "exists", connectionId: existing.connectionId };
     // 同一身份的重新授权更新凭据，但保留connection、启停和用户别名，避免拆散统计归属。
     existing.grant = next;

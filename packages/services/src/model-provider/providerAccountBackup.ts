@@ -2,6 +2,12 @@ import { randomUUID } from "node:crypto";
 import { storeSchema } from "./providerAccountStoreSchema.js";
 import { exportPortableProviderGrant } from "@lcode/provider-node";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
+import {
+  cleanupAntigravityHomes,
+  collectAntigravityHomeIds,
+  findOrphanAntigravityHomeIds,
+  retireAndCleanupAntigravityHomes,
+} from "./providerAccountCleanup.js";
 
 export interface ProviderAccountBackupPort {
   exportBackupAccounts(): Promise<StoredAccount[]>;
@@ -38,10 +44,13 @@ export function exportProviderBackupAccounts(accounts: StoredAccount[]): StoredA
 export async function replaceProviderBackupAccounts(
   input: StoredAccount[],
   mutate: (update: (accounts: StoredAccount[]) => void) => Promise<void>,
+  retireDriver?: (id: string) => Promise<void>,
 ): Promise<Set<string>> {
   const incoming = storeSchema.parse({ version: 1, accounts: input }).accounts;
   const changedIds = new Set<string>();
+  let orphanHomes: string[] = [];
   await mutate((accounts) => {
+    const homesBefore = collectAntigravityHomeIds(accounts);
     const previous = new Map(accounts.map((account) => [account.connectionId, account]));
     for (const account of accounts)
       if (!incoming.some((item) => item.connectionId === account.connectionId))
@@ -62,6 +71,15 @@ export async function replaceProviderBackupAccounts(
         };
       }),
     );
+    orphanHomes = findOrphanAntigravityHomeIds(homesBefore, accounts);
   });
+  if (retireDriver) {
+    await retireAndCleanupAntigravityHomes(
+      [...changedIds].map((id) => retireDriver(id)),
+      orphanHomes,
+    );
+  } else if (orphanHomes.length) {
+    await cleanupAntigravityHomes(orphanHomes);
+  }
   return changedIds;
 }

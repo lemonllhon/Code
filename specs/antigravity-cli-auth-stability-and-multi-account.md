@@ -1,0 +1,138 @@
+# Antigravity CLI 授权稳定性与多账号生命周期规范
+
+## 背景与问题定义
+
+实机日志与源码排查确认，`antigravity-cli` 账号频繁表现为“容易掉授权且重新授权无效”由 4 个相互叠加的缺陷造成，并伴随多账号隔离目录清理缺失与观测不足：
+
+1. **同 `grant` 重新授权命中 `exists` 短路**：
+   - `antigravity-cli` 的真实 OAuth token 由外部 `agy` 托管在系统钥匙串或隔离 `agyHome` 文件中，LCode 持久化的 `grant` 为静态占位对象（`{ type: "api", key: "agy", accountId }`）。
+   - `admitProviderAccount` 仅凭 `JSON.stringify(existing.grant) === JSON.stringify(next)` 返回 `status: "exists"`，跳过清理 `authorizationStatus` / `error` / 阻塞签到，且 `completeProviderAccountAuthorization` 对 `status === "exists"` 跳过 `adoptDriver` 与 `refreshEnabled`，导致旧 Worker 内的 `dead` 拉黑集合、10 分钟 `held` 退避及 UI 中的「登录已过期」无法通过重新授权清除。
+2. **瞬态凭据读取失败误判为 `signIn: "expired"`**：
+   - `signin.mjs` 的 `readStoredValue` 对锁屏钥匙串锁定、子进程超时或读取失败返回 `{ state: "unknown" }`，但 `storedEmail()` 将 `"unknown"` 与 `"missing"` 统一转为 `""`；`agy-cli.mjs` 的 `identity()` 见空邮箱即抛 `{ signIn: "expired" }` 并由 Host 持久化落盘为 `authorizationStatus = "expired"`。
+3. **`usage.mjs` 静默超时误杀与双 `usageReader` 状态割裂**：
+   - `access_token` 满 1 小时过期后（`stored.expired === true`），若 `agy -p /usage` 因代理/网络慢触发 15 秒空输出超时，`usage.mjs` 会误判 `auth = true`、调用 `noteDead(stored)` 永久拉黑凭据并落盘 `expired`。
+   - `vendor-agy-patch.mjs` 将 `usageReaders` 按 `[home, printOnly === true]` 拆为两套实例，导致后台路由刷新（`printOnly: false`）触发 10 分钟 `held` 退避后，即使设置页手动刷新（`printOnly: true`）成功恢复，也无法解除 `printOnly: false` 的 `held`，每隔 60 秒 Host 缓存过期便再次在 ~200ms 内报错。
+4. **多账号孤立 `agyHome` 目录泄漏**：
+   - 通过「添加另一个 Google 账号」创建的隔离目录 `~/.local/state/lcode-agy-bridge/accounts/<homeId>` 在账号被移除、同邮箱重新授权替换新 `agyHome`、授权取消回滚或备份恢复替换后未清理。
+5. **可观测性缺口**：
+   - `reportSignIn` 变更 `authorizationStatus` 未记录脱敏状态迁移日志；额度失败日志缺少标准化 `error` 分类、`printOnly` 标记与连续失败次数。
+
+---
+
+## 状态所有者与边界
+
+| 状态 / 资产                                                                             | 唯一所有者                                                                            | 职责边界                                                                                                       |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 持久化账号记录（`grant`、`generation`、`routingEpoch`、`authorizationStatus`、`error`） | Host `ProviderAccounts` (`packages/services/src/model-provider/`)                     | 所有增删改、去重、重新授权状态重置和 `reportSignIn` 均经 `#mutate` 串行提交                                    |
+| 常驻账号 Worker 与授权交接                                                              | Host `ProviderAccounts` (`#drivers` + `adoptDriver`)                                  | `status === "added" \| "updated"` 时同步交接新 Worker、作废旧缓存并后台退休旧 Worker                           |
+| 多账号隔离目录路径解析与删除                                                            | `@lcode/provider-node` (`agy-home.ts` 公开导出)                                       | 严格校验 `^[a-z0-9]{8,32}$` 并限定于 `lcode-agy-bridge/accounts/<id>`；`services` 通过公开入口调用，禁止深导入 |
+| 本地 `agy` 凭据读取与身份解析                                                           | `packages/provider-node/src/provider-auth/plugins/agy-cli.mjs` + patched `signin.mjs` | 保留 `missing` / `present` / `unknown` 三态；仅确定性失效触发 `signIn: "expired"`                              |
+| 单账号额度读取退避与恢复                                                                | patched `usage.mjs` + `index.mjs`（每个 `home` 单一 `createUsageReader`）             | 手动 `printOnly: true` 绕过非认证退避并在成功后统一清零 `held` 与缓存                                          |
+
+---
+
+## 事件时序与状态流转
+
+```mermaid
+sequenceDiagram
+    participant UI as 设置 / 对话 UI (Desktop & Mobile Web)
+    participant Host as Host ProviderAccounts
+    participant W as 常驻 agy-cli Worker
+    participant FS as 钥匙串 / agyHome 目录
+
+    Note over W,FS: 1. 瞬态读取保护
+    W->>FS: readStoredIdentity()
+    alt state === "unknown" (锁屏 / 超时 / 瞬态失败)
+        W-->>Host: 抛出 retryable 错误 (无 signIn="expired")
+        Note over Host: 不写盘 authorizationStatus="expired"
+    else state === "missing" 或 email !== grant.accountId
+        W-->>Host: 抛出 signIn="expired"
+        Host->>Host: reportSignIn("expired") + 记录脱敏 warn 日志
+    end
+
+    Note over W,Host: 2. 单 Reader 退避与手动恢复
+    Host->>W: prepareRouting -> usage(printOnly=false)
+    W-->>Host: 15s 静默超时 -> 仅设置 60s 起始 held，不 noteDead / 不 expired
+    UI->>Host: 手动刷新 -> getQuota(id, force=true)
+    Host->>W: usage(printOnly=true) -> 绕过 held 执行 agy -p /usage
+    W-->>Host: 成功 -> 清零共享 held & forgetStoredSignIn()，返回 ready
+
+    Note over UI,FS: 3. 显式重新授权与孤立 agyHome 清理
+    UI->>Host: 重新授权 (methodId 0 / 1 / 2)
+    Host->>Host: admitProviderAccount -> 存在 expired/error/阻塞签到时强制返回 "updated"
+    Host->>Host: 清除 authorizationStatus / error，递增 generation & routingEpoch
+    Host->>Host: adoptDriver(新 Worker) + 退休旧 Worker (健康 agy 同 grant 同样交接新 Worker)
+    Host->>FS: 若旧 agyHome 不再被任何账号引用 -> 异步删除旧目录
+```
+
+---
+
+## 产品规则与不变量
+
+### 1. 显式重新授权准入规则（`providerAccountAdmission.ts` + `providerAccountCompletion.ts`）
+
+- 匹配到已有 `existing` 账号且 `JSON.stringify(existing.grant) === JSON.stringify(next)` 时：
+  - 若账号存在持久化阻塞/失效状态（满足以下**任一条件**），不得返回 `status: "exists"`，必须走 `"updated"` 分支（递增 `generation` 与 `routingEpoch`、删除 `existing.error` 与 `existing.authorizationStatus`、清除阻塞签到结果，并交接新驱动 + 刷新目录）：
+    1. `existing.authorizationStatus === "expired"`；
+    2. `existing.error !== undefined`；
+    3. `existing.checkin && checkinRequiresAction(existing.checkin.result)`。
+  - 若账号原本健康且 `grant` 未变：
+    - `admitProviderAccount` 保持返回 `status: "exists"`，保留原 `generation` 与 `routingEpoch`（避免无故打断 `provider-session-bound` 活跃会话，同时兼容批量导入重复文件幂等性）；
+    - 对非批量显式授权的 `antigravity-cli`（外部 CLI 托管真实令牌），`completeProviderAccountAuthorization` 仍执行 `adoptDriver` 交接新 Worker 并清理额度/退避缓存，确保外部重登后旧 Worker 内存状态立即失效。
+- 多账号去重保持按同渠道邮箱（`accountId`）匹配：
+  - 不同邮箱创建独立连接；
+  - 同一邮箱通过「添加另一个 Google 账号」重新授权时，更新原连接的 `grant`（指向新 `agyHome`），保留 `connectionId`、`enabled` 与 `displayName`。
+
+### 2. 孤立 `agyHome` 清理规则（`agy-home.ts` + `providerAccountCleanup.ts`）
+
+- 仅在以下状态变更完成后执行：
+  1. `removeAccount(connectionId)`；
+  2. `completeProviderAccountAuthorization` 替换了同账号的旧 `agyHome` 或取消授权回滚删除了刚创建的 `antigravity-cli` 账号；
+  3. 备份恢复 `#replaceBackupAccounts` 移除或替换了 `antigravity-cli` 账号。
+- 清理前必须在最新持久化账号列表中确认该 `homeId` 不再被任何现存 `antigravity-cli` 账号引用。
+- 清理顺序必须在旧 Worker 退休（`retire` / `adoptDriver`）之后异步执行，不阻塞存储提交，删除失败仅记 `warn` 日志不影响主流程。
+
+### 3. `signin.mjs` 与 `agy-cli.mjs` 身份三态校验
+
+- `signin.mjs` 保持原有 `storedEmail(opts)` 签名与行为不变，同时导出 `readStoredIdentity(opts)` 返回 `{ state: "present" | "missing" | "unknown", email: string }`（并在默认 `exec` 下延续反哺 `reads` 缓存的零额外开销优化）。
+- Linux 不可读钥匙环仍抛 `OAUTH_AGY_KEYRING_REQUIRED`（沿用既有依赖诊断）。
+- `agy-cli.mjs` 的 `identity(grant)`：
+  - `state === "unknown"`：抛出 `code: "OAUTH_AGY_KEYRING_UNAVAILABLE"`、`retryable: true`，**严禁**附加 `signIn: "expired"`；
+  - `state === "missing"`、或 `state === "present"` 但缺邮箱 / 邮箱与 `grant.accountId` 不一致：抛出原错误并附加 `{ signIn: "expired" }`。
+
+### 4. `usage.mjs` 误杀防护与单一账号 Reader
+
+- 每个账号 `home` 仅维护**一个** `createUsageReader` 实例（移除按 `printOnly` 拆成两个 Reader 的分叉）。
+- `createUsageReader` 行为：
+  - 仅在 `!printOnly` 时命中 `held` 退避短路；显式 `printOnly: true` 总是直接执行查询；
+  - 任一路径（`printOnly: true` 或 `false`）查询成功时，立即清零共享 `held = null`、`saidExpired = false`；且 `printOnly: true` 成功时调用 `forgetStoredSignIn()` 使下次读取感知 `agy` 写回钥匙串/文件的新 `expiry`；
+  - 起始非认证退避 `BACKOFF_FIRST_MS` 从 10 分钟调整为 **60 秒**（指数退避上限 30 分钟），避免单次网络抖动锁死后台额度 10 分钟；
+  - 超时分类：`error.kind === "timeout"` 仅在 `stored.expired && SIGN_IN_TALK.test(withoutDiagnostics(output))` 时判定 `auth = true`；空输出或仅含诊断日志的超时按瞬态错误处理（`auth = false`，不调用 `noteDead`，不上报 `signIn: "expired"`）；
+  - 明确认证失败（如 `invalid_grant`、`error.kind === "auth"` 或超时输出包含登录引导词）继续触发 `noteDead(stored)` 与 `signIn: "expired"`。
+
+### 5. 脱敏可观测性日志
+
+- `providerAccountContext.ts`：使用 `createServiceLogger("provider-account-auth")`，在 `authorizationStatus` 发生实际变更时记录 `warn`（变为 `"expired"`）或 `info`（恢复/更新），仅含 `connectionId`、`channelId`、`previousStatus`、`status`、`generation`，严禁输出邮箱或凭据内容。
+- `providerAccountQuotas.ts`：在已有额度退避 `warn` 日志中补充脱敏字段 `error`（标准化错误码）、`printOnly`、`failures`。
+
+### 6. 桌面与手机 Web / 远控兼容性
+
+- 所有状态变更均在 Host 单一所有者完成并通过现有 `provider-accounts.onDidChange` 与 `getView` / `getQuota` 投影同步；桌面 `desktop-continuous` 与手机 `web-remote-replayable` 无需改动协议或新增前端状态。
+
+---
+
+## 验收场景与测试覆盖
+
+1. **同 `grant` 显式重新授权恢复**：`antigravity-cli`（及带 `authorizationStatus: "expired"` / `error` 的普通账号）使用相同 `grant` 重新授权时，返回 `status: "updated"`，清除 `authorizationStatus` / `error`，递增 `generation` 与 `routingEpoch`，替换旧 Worker 并触发目录刷新；健康普通账号批量重导仍返回 `exists`。
+2. **多账号 `agyHome` 孤立目录清理**：
+   - 同邮箱副账号重新授权换用新 `agyHome` 后，旧 `agyHome` 目录被自动删除且新目录保留；
+   - `removeAccount` 删除副账号后，对应 `agyHome` 目录被删除且其他副账号目录不受影响；
+   - 授权取消回滚新增副账号后，已建 `agyHome` 目录被清理。
+3. **瞬态钥匙串读取不落盘 `expired`**：
+   - macOS `/usr/bin/security` 非 44 失败或超时、Windows 读取失败返回 `state: "unknown"` 时，`identity()` 抛出 `OAUTH_AGY_KEYRING_UNAVAILABLE` 且不带 `signIn: "expired"`，Host 账号保持原状；
+   - 明确缺失（`state: "missing"`）或账号切换（邮箱变化）仍准确上报 `signIn: "expired"`。
+4. **`usage.mjs` 超时防护与单 Reader 恢复**：
+   - `stored.expired === true` 且发生空输出 15 秒超时时，返回 `signIn: "kept"` 且不调用 `noteDead`；
+   - `printOnly: false` 失败进入 `held` 后，手动 `printOnly: true` 绕过 `held` 并成功后，紧接着 `printOnly: false` 立即恢复成功（不再命中旧 `held`）；
+   - 明确 `kind: "auth"` 或带登录提示词的超时仍触发 `noteDead` 与 `signIn: "expired"`。
+5. **Worker 构建与全套回归**：重新生成 `worker-source.ts`，通过 `desktop-agent-sync`、`agy-cli-efficiency`、`agy-cli-linux-signin`、`agy-cli-worker`、`provider-routing` 全套测试、`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`。

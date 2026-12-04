@@ -56,6 +56,7 @@ import {
   type AccountAuthorizationAttempt as Attempt,
   type AccountAuthorizationRecord,
 } from "./providerAccountCompletion.js";
+import { removeStoredAccount } from "./providerAccountCleanup.js";
 export interface ProviderAccountsOptions {
   readUsage?: ReadProviderUsage;
   readRouting?: (channelId: string) => Promise<ProviderRoutingPolicy | null | undefined>;
@@ -335,19 +336,16 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#quotas.invalidate(id);
     this.#inflight.abort(id);
   }
-  #retireCommittedAccountDriver(id: string): void {
+  async #retireCommittedAccountDriver(id: string): Promise<void> {
     this.#driverIdle.unwatch(id);
     const driver = this.#drivers.get(id);
     this.#drivers.delete(id);
     this.#abort(id);
-    if (driver) void this.#driverCleanup.retireInBackground(driver, "account-change");
+    if (driver) await this.#driverCleanup.retireInBackground(driver, "account-change");
   }
+  readonly #retire = (id: string) => this.#retireCommittedAccountDriver(id);
   async removeAccount(connectionId: string): Promise<ProviderAccountView> {
-    await this.#mutate((accounts) => {
-      const index = accounts.findIndex((item) => item.connectionId === connectionId);
-      if (index >= 0) accounts.splice(index, 1);
-    });
-    this.#retireCommittedAccountDriver(connectionId);
+    await removeStoredAccount((u) => this.#mutate(u), connectionId, this.#retire);
     return this.#publish();
   }
   async setAccountEnabled(connectionId: string, enabled: boolean): Promise<ProviderAccountView> {
@@ -365,8 +363,7 @@ export class ProviderAccounts implements IProviderAccountService {
   readonly readAccounts = () => this.#storage.readPublic();
   readonly readAccountsSnapshot = () => this.#storage.readPublicSnapshot();
   async #replaceBackupAccounts(input: StoredAccount[]): Promise<void> {
-    const changedIds = await replaceProviderBackupAccounts(input, (update) => this.#mutate(update));
-    for (const id of changedIds) this.#retireCommittedAccountDriver(id);
+    await replaceProviderBackupAccounts(input, (u) => this.#mutate(u), this.#retire);
   }
   publishBackupAccounts = () => this.#publish();
   channelName(id: string): string {

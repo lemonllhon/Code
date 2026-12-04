@@ -6,6 +6,7 @@ export * from "./driver.js";
 export { readAuthorizationDiagnostic } from "./authorization-diagnostics.js";
 export { readAuthorizationDependency } from "./authorization-dependency.js";
 export { createAuthModelOptionSpecs } from "./model-options.js";
+export { readAntigravityHomeId, removeIsolatedAntigravityHome } from "./agy-home.js";
 export async function createAuthDriver(
   channelId: string,
   options?: AuthDriverNetworkOptions,

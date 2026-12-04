@@ -565,3 +565,38 @@ test(
     assert.equal(initCalls.length, 2);
   },
 );
+
+test(
+  "agy production Worker: transient unreadable token file does not report signIn expired, while missing token file does",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    const reported: string[] = [];
+    const context: AuthDriverContext = {
+      ...f.context,
+      reportSignIn: async (status) => {
+        reported.push(status);
+      },
+    };
+    const tokenPath = join(
+      f.root,
+      "state/lcode-agy-bridge/accounts/aabbccdd/.gemini/antigravity-cli/antigravity-oauth-token",
+    );
+
+    // 1. Corrupt / unreadable token -> readStoredIdentity returns state: "unknown" -> retryable error, NO expired signIn report!
+    await writeFile(tokenPath, "{corrupt-transient");
+    await assert.rejects(f.driver.models(context), /Could not read the local agy keyring/);
+    assert.deepEqual(reported, []);
+
+    // 2. Restoring the token file immediately recovers on the next call without re-authorization.
+    await f.saveIdentity("first@example.test");
+    const recovered = await f.driver.modelCatalog!(context);
+    assert.ok(recovered.models.some((model) => model.id === "gemini-fixture"));
+    assert.deepEqual(reported, []);
+
+    // 3. Deleting the token file -> confirmed state: "missing" -> DOES report signIn: "expired".
+    await rm(tokenPath);
+    await assert.rejects(f.driver.models(context), /account changed|signed out/);
+    assert.deepEqual(reported, ["expired"]);
+  },
+);

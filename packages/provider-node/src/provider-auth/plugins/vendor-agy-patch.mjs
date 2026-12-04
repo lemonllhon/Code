@@ -35,7 +35,29 @@ export function patchAgy(path, source) {
       replacePinned(
         source,
         "export function cannotSignIn(s) {",
-        'export function cannotSignIn(s) {\n  if (s?.issue === "OAUTH_AGY_KEYRING_REQUIRED") return "agy keyring is not readable"',
+        `// 根因：storedEmail 将 readStoredValue 的瞬态 unknown（锁屏/超时）与 missing 一律返回空串，
+// 导致 agy-cli.mjs 的 identity() 将瞬态读取失败误判为 signIn="expired" 持久化落盘。
+// 修复依据：导出保留三态语义的 readStoredIdentity，并在非 unknown 读取时反哺 reads 缓存避免二次查钥匙串。
+export async function readStoredIdentity(opts) {
+  const v = await readStoredValue(opts)
+  if (!opts?.exec && ("raw" in v || v.state === "missing")) {
+    const homeKey = opts && "home" in opts ? opts.home : currentHome()
+    const slot = readsOf(homeKey)
+    const now = Date.now()
+    slot.cached = { at: now, value: "raw" in v ? parseStored(v.raw, now) : v }
+  }
+  if (v.issue) throw Object.assign(new Error(v.issue), { code: v.issue })
+  if ("raw" in v) {
+    const parsed = parseStored(v.raw)
+    if (parsed.state === "missing") return { state: "missing", email: "" }
+    if (parsed.state === "unknown") return { state: "unknown", email: "" }
+    return { state: "present", email: emailOf(v.raw) }
+  }
+  return { state: v.state === "missing" ? "missing" : "unknown", email: "" }
+}
+
+export function cannotSignIn(s) {
+  if (s?.issue === "OAUTH_AGY_KEYRING_REQUIRED") return "agy keyring is not readable"`,
       ),
     );
   }
@@ -48,11 +70,23 @@ export function patchAgy(path, source) {
       "createRequire(process.execPath)",
     );
   if (path === "agy-cli/usage.mjs") {
+    source = replacePinned(
+      source,
+      'import { cannotSignIn, isDead, noteDead, storedSignIn, storedToken } from "./signin.mjs"',
+      'import { cannotSignIn, forgetStoredSignIn, isDead, noteDead, storedSignIn, storedToken } from "./signin.mjs"',
+    );
     source = replacePinned(source, "  direct = false,", "  direct = false, printOnly = false,");
     source = replacePinned(
       source,
       'if (failure.kind !== "auth" && refusedEligibility(said)',
       'if (!printOnly && failure.kind !== "auth" && refusedEligibility(said)',
+    );
+    // 根因：10 分钟起始退避会导致单次瞬态网络/代理超时长时间锁死后台路由额度刷新。
+    // 修复依据：缩短为 60 秒起始指数退避（上限 30 分钟），并在显式手动刷新成功后立即清零。
+    source = replacePinned(
+      source,
+      "const BACKOFF_FIRST_MS = 10 * 60 * 1000\nconst BACKOFF_MOST_MS = 6 * 60 * 60 * 1000",
+      "const BACKOFF_FIRST_MS = 60 * 1000\nconst BACKOFF_MOST_MS = 30 * 60 * 1000",
     );
     source = replacePinned(
       source,
@@ -63,6 +97,11 @@ export function patchAgy(path, source) {
       source,
       "  return async () => {\n    let stored",
       "  return async ({printOnly = false, signal} = {}) => {\n    signal?.throwIfAborted()\n    let stored",
+    );
+    source = replacePinned(
+      source,
+      "    if (held && held.key === key && now() < held.until) {",
+      "    if (!printOnly && held && held.key === key && now() < held.until) {",
     );
     source = replacePinned(
       source,
@@ -84,13 +123,31 @@ export function patchAgy(path, source) {
       const result = { ...structuredClone(await pending.get(reading)), signIn: saidExpired ? "renewed" : "kept" }
 `,
     );
+    source = replacePinned(
+      source,
+      "      held = null\n      saidExpired = false",
+      "      held = null\n      saidExpired = false\n      if (printOnly) forgetStoredSignIn()",
+    );
+    // 根因：代理/网络抖动导致 agy -p /usage 空输出 15 秒超时且本地 1h access_token 过期时，
+    // 原逻辑将空输出超时误判为授权失效并永久 noteDead + 落盘 expired。
+    // 修复依据：仅明确 auth 错误或超时输出含登录提示词时才标记失效，空输出超时按瞬态退避处理。
+    source = replacePinned(
+      source,
+      `      const auth = error?.kind === "auth" || error?.kind === "timeout" && stored?.state === "present" && stored.expired &&
+        (!output.trim() || SIGN_IN_TALK.test(withoutDiagnostics(output)))`,
+      `      const auth = error?.kind === "auth" || error?.kind === "timeout" && stored?.state === "present" && stored.expired &&
+        SIGN_IN_TALK.test(withoutDiagnostics(output))`,
+    );
     return patchAgyPerf(path, source);
   }
   if (path !== "agy-cli/index.mjs") return source;
+  // 根因：原先按 [home, printOnly] 拆成两套 usageReader，导致后台刷新触发 held 退避后，
+  // 设置页手动刷新（printOnly=true）即使成功恢复也无法清除后台 Reader 的退避状态。
+  // 修复依据：每个 home 共享单一 usageReader；printOnly=true 绕过 held 并在成功后统一清零。
   source = replacePinned(
     source,
     'function readUsageOf(home) {\n  const key = home ?? ""',
-    'function readUsageOf(home, options = {}) {\n  const key = JSON.stringify([home ?? "", options.printOnly === true])',
+    'function readUsageOf(home, options = {}) {\n  const key = home ?? ""',
   );
   source = replacePinned(
     source,

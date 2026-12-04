@@ -398,6 +398,9 @@ export class ProviderAccountQuotas {
       log.warn(undefined, "额度读取暂不可验证，路由将在退避后自动刷新", {
         channelId,
         status: value.status,
+        error: value.error,
+        printOnly: flight.printOnly,
+        failures: routingFailures,
         stale: value.stale,
         partial: value.partial === true,
         revision: this.#revision,

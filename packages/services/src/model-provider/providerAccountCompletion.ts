@@ -2,6 +2,11 @@ import type { AuthChallenge, AuthDriver, AuthGrant, AuthImportEntry } from "@lco
 import type { ProviderAccountImportResult, ProviderAuthorization } from "@lcode/shared";
 import { grantSchema, type StoredAccount } from "./providerAccountStoreSchema.js";
 import { admitProviderAccount, safeAccountLabel } from "./providerAccountAdmission.js";
+import {
+  cleanupAntigravityHomes,
+  collectAntigravityHomeIds,
+  findOrphanAntigravityHomeIds,
+} from "./providerAccountCleanup.js";
 import { authorizationFailureMessage } from "./providerAccountStorage.js";
 import {
   updateAuthorizationProgress,
@@ -54,9 +59,11 @@ export async function completeProviderAccountAuthorization(
     const channel = host.channel(attempt.view.channelId);
     const results: ProviderAccountImportResult[] = [];
     const createdGenerations = new Map<string, number>();
+    let orphanHomes: string[] = [];
     updateAuthorizationProgress(attempt, { phase: "persisting", credentialsSaved: false });
     await host.mutate((accounts) => {
       attempt.controller.signal.throwIfAborted();
+      const homesBefore = collectAntigravityHomeIds(accounts);
       for (const [index, entry] of entries.entries()) {
         const label = safeAccountLabel(entry.label);
         const base = { index, ...(label ? { label } : {}) };
@@ -84,17 +91,22 @@ export async function completeProviderAccountAuthorization(
             row.connectionId,
             accounts.find((a) => a.connectionId === row.connectionId)!.generation,
           );
+      orphanHomes = findOrphanAntigravityHomeIds(homesBefore, accounts);
     });
     const changed = results.filter((row) => row.connectionId && row.status !== "failed");
     // 凭据提交是授权完成点；后续清理和目录失败不能回退成授权失败或关闭已移交 driver。
     if (attempt.controller.signal.aborted) {
+      let rollbackOrphans: string[] = [];
       await host.rollback((accounts) => {
+        const rollbackBefore = collectAntigravityHomeIds(accounts);
         // 保存期间另一Host可能已重新授权同一连接；取消只能撤销本attempt仍拥有的新增代次。
         for (let index = accounts.length - 1; index >= 0; index--)
           if (createdGenerations.get(accounts[index]!.connectionId) === accounts[index]!.generation)
             accounts.splice(index, 1);
+        rollbackOrphans = findOrphanAntigravityHomeIds(rollbackBefore, accounts);
       });
       await retire();
+      if (rollbackOrphans.length) await cleanupAntigravityHomes(rollbackOrphans);
       return;
     }
     committed = true;
@@ -118,16 +130,19 @@ export async function completeProviderAccountAuthorization(
       credentialsSaved: saved,
       followupPending: true,
     });
-    const adopted = changed
-      .filter((row) => row.status !== "exists")
-      .map((row) => {
-        const driver = !batch && row.connectionId === connectionId ? attempt.driver : undefined;
-        if (driver) handedOff = true;
-        // 原 owner 在返回 Promise 前同步替换缓存，旧 driver 的异步关闭不得留下无主窗口。
-        return post(() => host.adoptDriver(row.connectionId!, driver));
-      });
+    // antigravity-cli 真实令牌由外部 CLI 托管，即使健康同 grant 命中 exists（保留原 routingEpoch），
+    // 显式重登仍需交接新 Worker 以清空旧 Worker 内的 held/dead 退避与过期凭据缓存。
+    const shouldAdopt = (row: ProviderAccountImportResult) =>
+      row.status !== "exists" || (!batch && attempt.view.channelId === "antigravity-cli");
+    const adopted = changed.filter(shouldAdopt).map((row) => {
+      const driver = !batch && row.connectionId === connectionId ? attempt.driver : undefined;
+      if (driver) handedOff = true;
+      // 原 owner 在返回 Promise 前同步替换缓存，旧 driver 的异步关闭不得留下无主窗口。
+      return post(() => host.adoptDriver(row.connectionId!, driver));
+    });
     await Promise.all(adopted);
     if (!handedOff) await post(retire);
+    if (orphanHomes.length) await post(() => cleanupAntigravityHomes(orphanHomes));
     for (const row of changed)
       if (row.status !== "exists") await post(() => host.refreshEnabled(row.connectionId!));
     await post(() => host.publish());

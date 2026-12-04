@@ -13,6 +13,7 @@ test("selecting a reviewed provider does not initialize unrelated vendor modules
     "homeOf",
     "inAccount",
     "storedEmail",
+    "readStoredIdentity",
     "ClinePlugin",
     "CommandCodePlugin",
     "CursorAuthPlugin",
