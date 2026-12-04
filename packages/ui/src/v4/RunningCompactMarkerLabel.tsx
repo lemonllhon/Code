@@ -66,7 +66,8 @@ export function RunningCompactMarkerLabel({
   automaticOptimization: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
-  const isWindowActive = useWindowVisualActive();
+  // 活跃压缩的 1Hz 文本时钟仅在 document.hidden 时暂停；窗口失焦但仍可见（如分屏旁观）时继续读秒。
+  const isWindowActive = useWindowVisualActive({ pauseOnBlur: false });
   const wasWindowActiveRef = useRef(isWindowActive);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const progress = resolveCompactingProgress({
@@ -123,7 +124,8 @@ export function RunningCompactMarkerLabel({
 
 export function ConversationSessionActivityRow({ activity }: { activity: SessionActivitySummary }) {
   const { intl, locale } = useLCodeIntl();
-  const isWindowActive = useWindowVisualActive();
+  // 活跃等待模型/准备/压缩的 1Hz 文本时钟仅随 document.hidden 暂停，避免分屏/副屏失焦时计时器冻结造成假死错觉。
+  const isWindowActive = useWindowVisualActive({ pauseOnBlur: false });
   const wasWindowActiveRef = useRef(isWindowActive);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const display = resolveSessionActivityDisplay(activity, Math.max(nowMs, Date.now()));
@@ -171,7 +173,7 @@ export function ConversationSessionActivityRow({ activity }: { activity: Session
       <span className="flex size-4 shrink-0 items-center justify-center">
         <LoaderIcon aria-hidden="true" className="size-3.5 animate-spin text-foreground-subtle" />
       </span>
-      <span className="min-w-0 truncate">{label}</span>
+      <span className="min-w-0 truncate tabular-nums">{label}</span>
     </div>
   );
 }

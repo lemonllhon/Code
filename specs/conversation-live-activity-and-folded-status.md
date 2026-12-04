@@ -236,3 +236,68 @@ sequenceDiagram
     - 折叠运行态中过程旁白超过 3 行时被限制在 3 行上限内且可内部滚动；
     - 旁白从 3 行替换为 1 行且进展行切换（`Bash` 含/不含 `bashTailLine`、`waitingForModel`）期间，折叠尾部容器总高不回缩、上方用户消息与「工作中」标题 `y` 坐标保持稳定（位移 ≤ 1px）；
     - 整轮结束或展开工作头后立即释放高水位，不留多余空白，且不破坏原有展开态时刻折叠与原位展示契约。
+
+## 2026-12-04（续五）：消除静默工具与模型长等待期间的“假死”视觉静止
+
+会话 `sess_01a236e8-9717-725a-915e-5b4110ff346f` 复盘确认：运行并未卡死（19/20 轮正常完成、0 重试/崩溃），但整轮耗时中约 **83.1%** 处于无流式正文输出区间（长耗时静默 Bash 工具 56.9%、模型首字等待 TTFT 26.2%）。在此期间叠加多处展示与观测缺陷，使界面看起来“像停掉了一样一动不动”：
+
+1. 折叠态 `LiveToolSummary` 未向 `<ToolLayout>` 透传 `isRunning`，且运行中工具没有独立耗时读秒，静默命令连续数十秒乃至数分钟呈完全静止灰字；
+2. `extractRunningBashTailLine` 仅读取终态字段 `row.output`，遗漏了 v4 `ToolCallProgress` 实时写入的 `row.outputPreview`，导致折叠态运行中 Bash 永远不显示实时尾行；
+3. `resolveSessionActivityDisplay` 仅对 `compacting` 提供 ≥ 5 秒后的逐秒等待时长，`waitingForModel`（短/长上下文）与 `preparing` 在 5s～78s 长等待期间长期静止；
+4. 主时间线「工作中 N 秒」、活动等待行、压缩分隔线及思考流式耗时均默认随窗口失焦（`pauseOnBlur: true`）冻结；用户把窗口留在副屏或分屏旁观并切去其他软件时，所有 1Hz 文本计时器全部静止；
+5. CLI `turn-tool-usage` 将命令的 `first_output_at` / `time_to_first_output_ms` 硬编码为 `completedAt` / 全程耗时，覆盖了真实首字节输出时刻；且 Bash 工具说明缺少避免在长构建/类型检查中整段缓冲输出的引导。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Exec as Bash Execution / Telemetry (CLI)
+  participant Usage as turn-tool-usage & usage repo (SQLite)
+  participant Proj as ProductProjection (v4)
+  participant UI as LiveToolSummary / SessionActivity / Timeline (UI)
+  Exec->>Proj: ToolCallStarted(startedAt) + ToolCallProgress(outputPreview, elapsedMs)
+  Exec->>Usage: ToolCallProgress(firstOutputAt, timeToFirstOutputMs)
+  Proj-->>UI: desktop-continuous & web-remote-replayable 同步 ToolCallRow(outputPreview, startedAt) & control.activity
+  UI->>UI: LiveToolSummary 透传 isRunning，优先读 outputPreview 尾行，运行 ≥5s 展示单工具 tabular-nums 耗时
+  UI->>UI: waitingForModel / preparing 运行 ≥5s 展示逐秒等待时长（长上下文保留 token 规模）
+  UI->>UI: 活跃轮次 1Hz 文本时钟仅随 document.hidden 暂停（失焦可见时继续读秒）；无限 CSS 动画仍保持失焦暂停
+  Exec->>Usage: ToolCallResult(command.firstOutputMs) -> 保留最早真实首字节耗时，不以总耗时覆盖
+```
+
+- **UI 唯一展示所有者**（`packages/ui/src/v4/conversationToolLiveSummary.ts`、`packages/ui/src/v4/ConversationLiveProcessRow.tsx`、`packages/ui/src/v4/RunningCompactMarkerLabel.tsx`、`packages/ui/src/hooks/useRunningToolElapsedLabel.ts`、`packages/ui/src/ToolCallBlocks/renderers/execute.tsx`、`packages/ui/src/v4/ConversationTimeline.tsx`、`packages/ui/src/components/ai-elements/reasoning.tsx`、`packages/ui/src/i18n/locales/conversationHistory.ts`）：
+  - **折叠态运行工具动效与耗时**：
+    - `LiveToolSummary`（标准工具分支与 CUA 分支）均依据 `row.status === "running" || row.status === "inputStreaming"` 向 `<ToolLayout>` 传入 `isRunning`，恢复运行态 `kindLabel` 的 GPU 合成呼吸扫光（`.animated-gradient-text`）。
+    - 新增纯函数 `resolveRunningToolElapsedProgress`（阈值 `TOOL_RUNNING_ELAPSED_THRESHOLD_MS = 5_000`）与共享 hook `useRunningToolElapsedLabel`：工具运行不足 5 秒不增加视觉噪音；达到 5 秒后按 1Hz 展示 `tabular-nums` 单工具已运行时长（折叠态 `data-testid="conversation-live-tool-elapsed"`，展开态 `ExecuteToolCallBlock` `data-testid="execute-tool-elapsed"`），保持单行 `min-h-6` 不引发高度跳动。
+    - 展开态 `ExecuteToolCallBlock` 在 `isRunning` 且尚无 `outputPreview` / 结果文本时展示简洁等待提示（`data-testid="bash-output-waiting"`），不再留空白。
+  - **折叠态运行中 Bash 实时尾行修复**：
+    - `extractRunningBashTailLine` 优先读取 `row.outputPreview?.text || row.outputPreview?.fullText`，再回退 `row.output`（兼容历史或单测结构）；剥离 ANSI 控制序列，按 `\r\n` / `\n` / `\r` 切分取最后一条非空行并截断至 120 字符。
+  - **模型等待与上下文准备 5 秒后读秒**：
+    - `resolveSessionActivityDisplay` 对 `preparing` 与 `waitingForModel` 统一引入 5 秒阈值（`LONG_CONTEXT_WAIT_THRESHOLD_MS = 5_000`）：
+      - `< 5s`：维持简洁原文（`chat.activity.preparing` / `chat.activity.waitingForModel`）并安排精准一次性阈值唤醒；
+      - `>= 5s`：进入 1Hz 计时（`tickIntervalMs: 1_000`），分别渲染 `chat.activity.preparingWithElapsed`、`chat.activity.waitingForModelWithElapsed`（短上下文）或 `chat.activity.waitingForModelLongContextWithElapsed`（`inputTokens >= 80_000`，同时展示 token 规模与已等待时长）；标签文字使用 `tabular-nums` 防数字抖动。
+      - `zh-CN` 与 `en-US` 双语完整对齐；`desktop-continuous` 与 `web-remote-replayable` 共用同一纯函数与组件，不新增协议字段。
+  - **失焦可见态 1Hz 文本时钟与 GPU 省电边界**：
+    - `styles.css` 中全部无限 CSS 动画的 `html[data-lcode-window-focus="blurred"]` 暂停规则与 `will-change` 释放规则保持不变，继续保障高刷屏后台零 GPU 合成唤醒。
+    - 仅面向活跃运行态的轻量 1Hz 文本计时器（`ConversationTimeline` 工作总耗时、`RunningCompactMarkerLabel`、`ConversationSessionActivityRow`、`useRunningToolElapsedLabel`、`Reasoning` 展开态思考秒表）改为 `useWindowVisualActive({ pauseOnBlur: false })`：窗口空闲（无运行任务）或最小化/隐藏（`document.hidden === true`）时彻底停止定时器（0 唤醒），窗口失焦但仍可见（如分屏/副屏旁观）时继续按秒推进文本时钟。
+- **CLI 观测精度与 Bash 流式输出引导**（`apps/lcode-cli/packages/core/src/runtime/methods/turn-tool-usage.ts`、`apps/lcode-cli/packages/core/src/runtime/methods/usage-tool-observability.ts`、`apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/usage.ts`、`apps/lcode-cli/packages/core/src/tool/handlers/bash-prompt.ts`）：
+  - `recordToolUsageFromResult` 对命令类工具（`performance.detail.kind === "command"`）优先采用执行器测得的 `command.firstOutputMs`（钳制在 `[0, completedAt - startedAt]`）；0 字节静默命令不伪造首字节时间（保持 `undefined`）；小于轮询周期且确实产出字节的短命令或非命令工具回退完成时刻。
+  - `usage-tool-observability` 在 `ToolCallProgress`（有输出字节时）写入 `timeToFirstOutputMs`（取 `elapsedMs`），在 `ToolCallResult` 提取 `command.firstOutputMs`。
+  - `upsertToolUsage` 冲突合并对 `first_output_at` 与 `time_to_first_output_ms` 取非空最小值，避免终态写入覆盖早先记录的真实首字节时刻。
+  - `bash-prompt.ts` 补充一条简洁指引：长耗时构建、类型检查与测试命令应直接流式输出，避免用 `Select-Object -Last` / `| tail` 或静默重定向整段缓冲输出；需要留存日志时优先使用 `Tee-Object` / `tee`。
+
+### 验收
+
+- **L10**：
+  - UI 单测验证：
+    - `extractRunningBashTailLine` 优先读取 `row.outputPreview`（含 ANSI 与 `\r` 进度刷新），兼容 `row.output` 回退，终态返回 `undefined`；
+    - `resolveRunningToolElapsedProgress` 与 `LiveToolSummary` 验证：运行态（含 CUA）透传 `isRunning`（存在 `animated-gradient-text`），`< 5s` 不显示单工具耗时，`>= 5s` 展示 `conversation-live-tool-elapsed`；
+    - `resolveSessionActivityDisplay` 与 `ConversationSessionActivityRow` 验证：`preparing`、短上下文 `waitingForModel`、长上下文 `waitingForModel` 在 `< 5s` 保持原文、`>= 5s` 在 `zh-CN` / `en-US` 下均展示含等待时长的 1Hz 文案；
+    - `rendererAnimationPerformance.test.ts` 与 `windowVisualActivity.test.ts` 全部保持通过（GPU 失焦动画暂停契约未削弱）。
+  - CLI 单测验证：
+    - `recordToolUsageFromResult` 正确记录 `command.firstOutputMs`、对 0 字节静默命令留空 `firstOutputAt`/`timeToFirstOutputMs`，且对非命令工具沿用完成时刻；
+    - `store-accounting.test.ts` 验证 `upsertToolUsage` 合并保留最早真实 `first_output_at` 与 `time_to_first_output_ms`；
+    - `bash-prompt.test.ts` 验证流式输出引导存在且不破坏既有规则断言。
+  - 浏览器 Playwright E2E 验证（桌面 1280px 与移动端 390px）：
+    - 折叠运行态下 `tool_call_progress` 推送 `outputPreview` 后实时渲染 `conversation-live-bash-tail`，运行工具具有 `.animated-gradient-text` 且 `>= 5s` 展示 `conversation-live-tool-elapsed`，同时保持 L09 单轮高水位零跳动；
+    - `waitingForModel` 超过 5 秒后在 `conversation-live-activity-status` 中显示等待时长；
+    - 在页面可见状态下触发 `window.dispatchEvent(new Event("blur"))`，运行中轮次的工作时长 / 等待时钟继续按秒推进而不冻结。

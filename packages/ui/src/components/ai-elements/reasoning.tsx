@@ -112,7 +112,7 @@ export const Reasoning = memo(
     });
 
     const startTimeRef = useRef<number | null>(null);
-    const isWindowActive = useWindowVisualActive();
+    const isWindowActive = useWindowVisualActive({ pauseOnBlur: false });
     const contentUnmountDelayRef = useRef<number | null>(null);
     const userInteractedRef = useRef(false);
     const previousAutoCollapseKeyRef = useRef<string | number | null>(null);
@@ -141,7 +141,7 @@ export const Reasoning = memo(
         startTimeRef.current = Date.now();
       }
 
-      // 收起态或窗口失焦/隐藏期间暂停秒表；展开且回到前台时按同一开始时间补算并继续更新。
+      // 收起态或窗口隐藏期间暂停秒表；展开且页面可见时（含失焦旁观）按同一开始时间补算并继续更新。
       if (!isOpen || !isWindowActive) return;
 
       const updateDuration = () => {

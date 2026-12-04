@@ -329,10 +329,21 @@ export async function upsertToolUsage(db: DatabaseSync, input: ToolUsageRecord):
           else excluded.status
         end,
         started_at = min(tool_usage.started_at, excluded.started_at),
-        first_output_at = coalesce(tool_usage.first_output_at, excluded.first_output_at),
+        -- 根因：原冲突更新对 time_to_first_output_ms 使用 coalesce(excluded, old)，
+        -- 导致终态写入会把早先实时采集到的首字节延迟覆盖为整段命令耗时。
+        -- 修复依据：first_output_at 与 time_to_first_output_ms 均保留最早/最小的非空观测值。
+        first_output_at = case
+          when tool_usage.first_output_at is null then excluded.first_output_at
+          when excluded.first_output_at is null then tool_usage.first_output_at
+          else min(tool_usage.first_output_at, excluded.first_output_at)
+        end,
         completed_at = coalesce(excluded.completed_at, tool_usage.completed_at),
         duration_ms = coalesce(excluded.duration_ms, tool_usage.duration_ms),
-        time_to_first_output_ms = coalesce(excluded.time_to_first_output_ms, tool_usage.time_to_first_output_ms),
+        time_to_first_output_ms = case
+          when tool_usage.time_to_first_output_ms is null then excluded.time_to_first_output_ms
+          when excluded.time_to_first_output_ms is null then tool_usage.time_to_first_output_ms
+          else min(tool_usage.time_to_first_output_ms, excluded.time_to_first_output_ms)
+        end,
         exit_code = coalesce(excluded.exit_code, tool_usage.exit_code),
         output_bytes = max(tool_usage.output_bytes, excluded.output_bytes),
         stdout_bytes = max(tool_usage.stdout_bytes, excluded.stdout_bytes),

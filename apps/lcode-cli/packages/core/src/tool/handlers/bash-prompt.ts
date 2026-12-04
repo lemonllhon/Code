@@ -12,6 +12,7 @@ export function createBashProviderDescription(input: {
     "",
     "- Prefer absolute paths. Cwd persists, but environment variables and functions do not. Compound `cd` can prompt for approval. POSIX shells load profiles; PowerShell runs noninteractively without profiles.",
     "- Run verification/release checks separately or fail fast, preserving every exit status. Check PowerShell `$LASTEXITCODE` immediately after native commands and quote Git revisions with braces (e.g. `'refs/tags/v1.2.3^{}'`).",
+    "- Let long-running build, typecheck, and test commands stream live output instead of buffering everything behind tail-only pipes (e.g. `Select-Object -Last`, `| tail`) or silent file redirection; when capturing logs, prefer `Tee-Object` or `tee` so progress stays visible.",
     "- PowerShell uses `$env:NAME`, `Set-Location -LiteralPath`, `& 'executable path'` and `$null`. Use script files for complex code. Avoid POSIX assignments, heredocs and `/dev/null`. PowerShell 5.1 lacks `&&`/`||` and passes native arguments differently from 7.",
     "- For directory entries in PowerShell, use `Get-ChildItem -LiteralPath '<directory>'` (add `-Recurse` only when needed). `dir /s /b` is CMD syntax.",
     '- Prefer Glob/Grep. For rg use a confirmed directory and quoted filters (e.g. `rg --files -g "*.tsx" -- packages/ui/src`), not wildcard path arguments. `rg -m` limits matches per file.',

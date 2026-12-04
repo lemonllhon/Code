@@ -5,6 +5,7 @@ import {
 import { ExecuteOutput } from "@/ToolCallBlocks/renderers/ExecuteOutput.js";
 import { SquareTerminalIcon } from "lucide-react";
 import { useCallback, useMemo } from "react";
+import { useRunningToolElapsedLabel } from "@/hooks/useRunningToolElapsedLabel.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { ToolCodeDetails } from "@/ToolCallBlocks/renderers/ToolCodeDetails.js";
@@ -287,6 +288,10 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
     const parsed = executionOutputPreviewSchema.safeParse(toolCall.raw.outputPreview);
     return parsed.success ? parsed.data : undefined;
   }, [isRunning, toolCall.raw]);
+  const runningElapsedLabel = useRunningToolElapsedLabel({
+    active: isRunning,
+    startedAt: toolCall.startedAt,
+  });
   const failureVisibleText =
     toolCall.status === "failed" ? (errorText ?? resultText ?? undefined) : undefined;
   const secondaryTextNode = useMemo(
@@ -314,16 +319,17 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
             text={outputPreview?.fullText ?? failureVisibleText ?? resultText ?? ""}
             running={isRunning}
           />
+        ) : isRunning ? (
+          <p
+            data-testid="bash-output-waiting"
+            className="font-mono text-ui-sm text-foreground-subtlest"
+          >
+            {intl.formatMessage({ id: "chat.toolCall.execute.waitingForOutput" })}
+          </p>
         ) : (
-          !isRunning && (
-            <div className="space-y-1">
-              <p className="font-mono text-ui-base text-foreground-subtle">
-                {intl.formatMessage({
-                  id: "chat.toolCall.execute.noOutput",
-                })}
-              </p>
-            </div>
-          )
+          <p className="font-mono text-ui-base text-foreground-subtle">
+            {intl.formatMessage({ id: "chat.toolCall.execute.noOutput" })}
+          </p>
         )}
       </div>
     ),
@@ -360,7 +366,19 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
               intl.formatMessage({ id: "chat.toolCall.execute.execute" }))
         }
         secondaryText={isOfficeMode ? undefined : secondaryTextNode}
-        statusLabel={statusLabel}
+        statusLabel={
+          isRunning && runningElapsedLabel ? (
+            <span
+              data-testid="execute-tool-elapsed"
+              className="tabular-nums text-foreground-subtlest"
+            >
+              {runningElapsedLabel}
+            </span>
+          ) : (
+            statusLabel
+          )
+        }
+        showStatusLabel={Boolean(isRunning && runningElapsedLabel)}
         statusTooltip={isOfficeMode ? undefined : failureVisibleText}
         showFailureStatus={toolCall.status === "failed"}
         isRunning={isRunning}
@@ -377,7 +395,6 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
           }
         />
       ) : null}
-      {/* <pre className="text-[8px]">{JSON.stringify(toolCall, null, 2)}</pre> */}
     </>
   );
 }

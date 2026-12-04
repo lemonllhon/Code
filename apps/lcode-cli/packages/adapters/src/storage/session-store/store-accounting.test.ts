@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { ProjectId, SessionId, TurnId } from "@lcode/contracts";
 import { createSqliteSessionStore } from "../session-store.js";
@@ -144,5 +148,84 @@ test("usage writes, queries and pruning retain serialization and accounting", as
     assert.equal(counts.toolUsage, 0);
   } finally {
     store.close();
+  }
+});
+
+test("L10: upsertToolUsage retains earliest first_output_at and smallest time_to_first_output_ms across progress and completion writes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "lcode-usage-first-output-"));
+  const dbPath = join(dir, "db.sqlite");
+  const store = createSqliteSessionStore({ dbPath });
+  const sessionID = "usage-first-output-session" as SessionId;
+  const startedAt = Date.now() - 60_000;
+  try {
+    await store.createSession({
+      id: sessionID,
+      projectID: "project" as ProjectId,
+      directory: "fixture",
+      slug: "usage-first-output",
+      title: "usage-first-output",
+      version: "1",
+    });
+    // Progress event observes first output at 1_200ms
+    await store.upsertToolUsage({
+      id: "tool-stream",
+      sessionID,
+      toolCallID: "call-stream",
+      toolName: "Bash",
+      status: "running",
+      startedAt,
+      firstOutputAt: startedAt + 1_200,
+      timeToFirstOutputMs: 1_200,
+      outputBytes: 64,
+    });
+    // Later write with larger timeToFirstOutputMs must NOT overwrite the earlier observation
+    await store.upsertToolUsage({
+      id: "tool-stream",
+      sessionID,
+      toolCallID: "call-stream",
+      toolName: "Bash",
+      status: "completed",
+      startedAt,
+      firstOutputAt: startedAt + 45_000,
+      completedAt: startedAt + 45_000,
+      durationMs: 45_000,
+      timeToFirstOutputMs: 45_000,
+      outputBytes: 512,
+    });
+    // Earlier authoritative command.firstOutputMs (850ms) narrows the value cleanly
+    await store.upsertToolUsage({
+      id: "tool-stream",
+      sessionID,
+      toolCallID: "call-stream",
+      toolName: "Bash",
+      status: "completed",
+      startedAt,
+      firstOutputAt: startedAt + 850,
+      completedAt: startedAt + 45_000,
+      durationMs: 45_000,
+      timeToFirstOutputMs: 850,
+      outputBytes: 512,
+    });
+
+    const inspectDb = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const row = inspectDb
+        .prepare(
+          "select first_output_at, time_to_first_output_ms, duration_ms from tool_usage where id = ?",
+        )
+        .get("tool-stream") as {
+        first_output_at: number | null;
+        time_to_first_output_ms: number | null;
+        duration_ms: number | null;
+      };
+      assert.equal(row.first_output_at, startedAt + 850);
+      assert.equal(row.time_to_first_output_ms, 850);
+      assert.equal(row.duration_ms, 45_000);
+    } finally {
+      inspectDb.close();
+    }
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

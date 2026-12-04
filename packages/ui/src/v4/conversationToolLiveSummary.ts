@@ -9,6 +9,7 @@ import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
 export const LONG_CONTEXT_WAIT_THRESHOLD_MS = 5_000;
 export const LONG_CONTEXT_TOKEN_THRESHOLD = 80_000;
 export const COMPACTING_PROGRESS_THRESHOLD_MS = 5_000;
+export const TOOL_RUNNING_ELAPSED_THRESHOLD_MS = 5_000;
 
 const MAX_TARGET_CHARS = 40;
 const MAX_BASENAME_CHARS = 48;
@@ -158,12 +159,18 @@ export function resolveSemanticToolKindMessageId(toolName: string): string | und
 }
 
 export function extractRunningBashTailLine(row: ToolCallRow): string | undefined {
-  if (row.toolName !== "Bash" || row.status !== "running" || !row.output) return undefined;
-  const raw =
-    row.output.display?.kind === "bash_output" ? row.output.display.output : row.output.text;
+  if (row.toolName !== "Bash" || row.status !== "running") return undefined;
+  // 根因：v4 协议中运行中 Bash 的实时输出通过 ToolCallProgress 写入 row.outputPreview，
+  // row.output 仅在 ToolCallResult 终态写入；原实现只读 row.output 导致折叠态实时尾行始终空白。
+  // 修复依据：优先读取运行态 outputPreview（text / fullText），保留 row.output 作为兼容兜底，
+  // 并兼容 \r 单行进度刷新，确保折叠态能实时展示最新一行输出。
+  const previewRaw = row.outputPreview?.text || row.outputPreview?.fullText;
+  const outputRaw =
+    row.output?.display?.kind === "bash_output" ? row.output.display.output : row.output?.text;
+  const raw = previewRaw || outputRaw;
   if (!raw) return undefined;
   const cleaned = raw.replace(ANSI_ESCAPE_PATTERN, "");
-  const lines = cleaned.split(/\r?\n/u);
+  const lines = cleaned.split(/\r\n|\n|\r/u);
   for (let index = lines.length - 1; index >= 0; index--) {
     const trimmed = lines[index]?.trim();
     if (trimmed) {
@@ -220,11 +227,51 @@ export function resolveCompactingProgress(options: {
   };
 }
 
+export interface RunningToolElapsedProgressState {
+  showElapsed: boolean;
+  elapsedMs: number;
+  waitMsUntilElapsed?: number;
+}
+
+export function resolveRunningToolElapsedProgress(options: {
+  active: boolean;
+  startedAt?: number;
+  fallbackStartedAt?: number;
+  nowMs: number;
+  thresholdMs?: number;
+}): RunningToolElapsedProgressState {
+  if (!options.active) {
+    return { showElapsed: false, elapsedMs: 0 };
+  }
+  const anchorStartedAt =
+    typeof options.startedAt === "number" && Number.isFinite(options.startedAt)
+      ? options.startedAt
+      : typeof options.fallbackStartedAt === "number" && Number.isFinite(options.fallbackStartedAt)
+        ? options.fallbackStartedAt
+        : undefined;
+  if (anchorStartedAt === undefined) {
+    return { showElapsed: false, elapsedMs: 0 };
+  }
+  const thresholdMs = options.thresholdMs ?? TOOL_RUNNING_ELAPSED_THRESHOLD_MS;
+  const elapsedMs = Math.max(0, options.nowMs - anchorStartedAt);
+  if (elapsedMs < thresholdMs) {
+    return {
+      showElapsed: false,
+      elapsedMs,
+      waitMsUntilElapsed: thresholdMs - elapsedMs,
+    };
+  }
+  return { showElapsed: true, elapsedMs };
+}
+
 export interface SessionActivityDisplay {
   messageId:
     | "chat.activity.preparing"
+    | "chat.activity.preparingWithElapsed"
     | "chat.activity.waitingForModel"
+    | "chat.activity.waitingForModelWithElapsed"
     | "chat.activity.waitingForModelLongContext"
+    | "chat.activity.waitingForModelLongContextWithElapsed"
     | "chat.activity.compacting"
     | "chat.activity.compactingWithElapsed"
     | "chat.activity.compactingWithTokensAndElapsed";
@@ -239,7 +286,18 @@ export function resolveSessionActivityDisplay(
   nowMs: number,
 ): SessionActivityDisplay {
   if (activity.phase === "preparing") {
-    return { messageId: "chat.activity.preparing" };
+    const elapsedMs = Math.max(0, nowMs - activity.startedAt);
+    if (elapsedMs >= LONG_CONTEXT_WAIT_THRESHOLD_MS) {
+      return {
+        messageId: "chat.activity.preparingWithElapsed",
+        elapsedMs,
+        tickIntervalMs: 1_000,
+      };
+    }
+    return {
+      messageId: "chat.activity.preparing",
+      waitMsUntilLongContext: LONG_CONTEXT_WAIT_THRESHOLD_MS - elapsedMs,
+    };
   }
   if (activity.phase === "compacting") {
     const progress = resolveCompactingProgress({
@@ -266,21 +324,29 @@ export function resolveSessionActivityDisplay(
           tickIntervalMs: 1_000,
         };
   }
+  // 根因：短/长上下文 waitingForModel 此前无按秒递增耗时，上游 TTFT 达 5s~78s 时界面长期静止。
+  // 修复依据：与 compacting 对齐，不足 5s 保持简洁原文，满 5s 后按 1Hz 展示已等待时长。
   const inputTokens = activity.inputTokens ?? 0;
-  if (inputTokens >= LONG_CONTEXT_TOKEN_THRESHOLD) {
-    const elapsedMs = Math.max(0, nowMs - activity.startedAt);
-    if (elapsedMs >= LONG_CONTEXT_WAIT_THRESHOLD_MS) {
-      return {
-        messageId: "chat.activity.waitingForModelLongContext",
-        values: { tokens: formatCompactTokenCount(inputTokens) },
-      };
-    }
+  const elapsedMs = Math.max(0, nowMs - activity.startedAt);
+  if (elapsedMs < LONG_CONTEXT_WAIT_THRESHOLD_MS) {
     return {
       messageId: "chat.activity.waitingForModel",
       waitMsUntilLongContext: LONG_CONTEXT_WAIT_THRESHOLD_MS - elapsedMs,
     };
   }
-  return { messageId: "chat.activity.waitingForModel" };
+  if (inputTokens >= LONG_CONTEXT_TOKEN_THRESHOLD) {
+    return {
+      messageId: "chat.activity.waitingForModelLongContextWithElapsed",
+      values: { tokens: formatCompactTokenCount(inputTokens) },
+      elapsedMs,
+      tickIntervalMs: 1_000,
+    };
+  }
+  return {
+    messageId: "chat.activity.waitingForModelWithElapsed",
+    elapsedMs,
+    tickIntervalMs: 1_000,
+  };
 }
 
 export function isRunningMaintenanceTimelineMarker(

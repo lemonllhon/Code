@@ -6,9 +6,14 @@ export const conversationHistoryEnUS = {
   "chat.history.earlierToolInputRejected": "Earlier operation “{name}” had invalid arguments",
   "chat.history.toolInputRejected": "{name} had invalid arguments",
   "chat.activity.preparing": "Preparing context...",
+  "chat.activity.preparingWithElapsed": "Preparing context ({duration})...",
   "chat.activity.waitingForModel": "Waiting for model response...",
+  "chat.activity.waitingForModelWithElapsed": "Waiting for model response ({duration})...",
   "chat.activity.waitingForModelLongContext":
     "Loading long context ({tokens} tokens), waiting for model...",
+  "chat.activity.waitingForModelLongContextWithElapsed":
+    "Loading long context ({tokens} tokens, {duration})...",
+  "chat.toolCall.execute.waitingForOutput": "Running, waiting for output...",
   "chat.activity.compacting": "Compressing context...",
   "chat.activity.compactingWithElapsed": "Compressing context ({duration})...",
   "chat.activity.compactingWithTokensAndElapsed":
@@ -31,9 +36,14 @@ export const conversationHistoryZhCN = {
   "chat.history.earlierToolInputRejected": "此前操作「{name}」的参数校验未通过",
   "chat.history.toolInputRejected": "{name} 的参数校验未通过",
   "chat.activity.preparing": "正在准备上下文…",
+  "chat.activity.preparingWithElapsed": "正在准备上下文（已等待 {duration}）…",
   "chat.activity.waitingForModel": "正在等待模型响应…",
+  "chat.activity.waitingForModelWithElapsed": "正在等待模型响应（已等待 {duration}）…",
   "chat.activity.waitingForModelLongContext":
     "正在加载较长上下文（{tokens} tokens），等待模型响应…",
+  "chat.activity.waitingForModelLongContextWithElapsed":
+    "正在加载较长上下文（{tokens} tokens，已等待 {duration}）…",
+  "chat.toolCall.execute.waitingForOutput": "正在执行，等待输出…",
   "chat.activity.compacting": "正在压缩上下文…",
   "chat.activity.compactingWithElapsed": "正在压缩上下文（已等待 {duration}）…",
   "chat.activity.compactingWithTokensAndElapsed":

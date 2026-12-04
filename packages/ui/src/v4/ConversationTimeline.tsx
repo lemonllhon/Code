@@ -305,7 +305,9 @@ function ConversationTimelineImpl({
     observer.observe(element);
     return () => observer.disconnect();
   }, [hasHeaderSlot]);
-  const isWindowActive = useWindowVisualActive();
+  // 仅用于活跃轮次的 1Hz「工作中 N 秒」文本计时：最小化/隐藏或无运行轮次时彻底停表，
+  // 窗口失焦但仍可见（如分屏/副屏旁观）时继续读秒，避免整屏静止；无限 CSS 动画仍由 styles.css 失焦暂停。
+  const isWindowActive = useWindowVisualActive({ pauseOnBlur: false });
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
   const renderUnitCache = useMemo(
     () => new ConversationTurnRenderUnitCache(sessionKey),
@@ -507,7 +509,7 @@ function ConversationTimelineImpl({
     }
 
     // 运行中的 assistant work 状态文案要显示“工作中 N 秒”并随时间推进；
-    // 窗口失焦或最小化时暂停秒表避免后台每秒重渲染时间线，激活瞬间立刻同步最新时间；
+    // 窗口最小化/隐藏或无运行轮次时暂停秒表，恢复可见瞬间立刻同步最新时间；
     // 完成态耗时由协议事实固定，builder 会拒绝把这个 UI 时钟用于已结束轮次。
     setLiveNowMs(Date.now());
     const timer = window.setInterval(() => {

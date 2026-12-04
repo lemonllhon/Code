@@ -79,13 +79,13 @@ export async function recordToolUsageFromEvent(
       const outputBytes = numberValue(payload.outputBytes);
       const stdoutBytes = numberValue(payload.stdoutBytes);
       const stderrBytes = numberValue(payload.stderrBytes);
+      const hasOutput = outputBytes > 0 || stdoutBytes > 0 || stderrBytes > 0;
+      const elapsedMs = optionalNumberValue(payload.elapsedMs);
       await usageStore.upsertToolUsage({
         ...base,
         status: "running",
-        firstOutputAt:
-          outputBytes > 0 || stdoutBytes > 0 || stderrBytes > 0
-            ? event.timestamp.getTime()
-            : undefined,
+        firstOutputAt: hasOutput ? event.timestamp.getTime() : undefined,
+        timeToFirstOutputMs: hasOutput ? elapsedMs : undefined,
         outputBytes,
         stdoutBytes,
         stderrBytes,
@@ -100,11 +100,13 @@ export async function recordToolUsageFromEvent(
         detail?.kind === "command"
           ? (detail.command as Record<string, unknown> | undefined)
           : undefined;
+      const firstOutputMs = optionalNumberValue(command?.firstOutputMs);
       await usageStore.upsertToolUsage({
         ...base,
         status: "completed",
         completedAt: event.timestamp.getTime(),
         durationMs: numberValue(payload.duration),
+        timeToFirstOutputMs: firstOutputMs,
         exitCode: numberValue(command?.exitCode),
         outputBytes: numberValue(result?.returnedBytes ?? result?.originalBytes),
         truncated: result?.truncated === true,
@@ -146,4 +148,10 @@ function stringValue(value: unknown): string | undefined {
 
 function numberValue(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+
+function optionalNumberValue(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.trunc(value))
+    : undefined;
 }

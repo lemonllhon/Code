@@ -15,8 +15,10 @@ import {
   isLiveProcessRowActive,
   resolveCompactingProgress,
   resolveLiveToolSummarySecondaryText,
+  resolveRunningToolElapsedProgress,
   resolveSemanticToolKindMessageId,
   resolveSessionActivityDisplay,
+  TOOL_RUNNING_ELAPSED_THRESHOLD_MS,
 } from "./conversationToolLiveSummary.js";
 import { conversationWorkOperation } from "./conversationWorkOverview.js";
 import {
@@ -130,27 +132,67 @@ test("L03: semantic tool operation labels format safe targets and fall back to t
   );
 });
 
-test("L04: extractRunningBashTailLine strips ANSI, picks last non-empty line, truncates, and ignores completed Bash", () => {
-  const runningBash = makeTool(
+test("L04/L10: extractRunningBashTailLine prefers live outputPreview, strips ANSI and CR progress, falls back to output, and ignores completed Bash", () => {
+  const previewBash = makeTool(
     10,
     "Bash",
     { description: "Build workspace" },
     {
       status: "running",
-      output: {
+      outputPreview: {
         text: "\u001b[32mCompiling...\u001b[0m\r\n\u001b[1;34mPASS\u001b[0m packages/core/test.ts   \r\n   \r\n",
+        fullText: "Compiling...\nPASS packages/core/test.ts\n",
+        totalLines: 2,
+        totalBytes: 64,
+        linesEstimated: false,
       },
     },
   );
-  assert.equal(extractRunningBashTailLine(runningBash), "PASS packages/core/test.ts");
+  assert.equal(extractRunningBashTailLine(previewBash), "PASS packages/core/test.ts");
+
+  const crProgressBash = makeTool(
+    11,
+    "Bash",
+    { description: "Typecheck" },
+    {
+      status: "running",
+      outputPreview: {
+        text: "Compiling 20%\rCompiling 85%\r",
+        fullText: "Compiling 20%\rCompiling 85%\r",
+        totalLines: 1,
+        totalBytes: 28,
+        linesEstimated: false,
+      },
+    },
+  );
+  assert.equal(extractRunningBashTailLine(crProgressBash), "Compiling 85%");
+
+  const fallbackOutputBash = makeTool(
+    12,
+    "Bash",
+    { description: "Fallback output" },
+    {
+      status: "running",
+      output: {
+        text: "line-1\nfallback-line\n",
+      },
+    },
+  );
+  assert.equal(extractRunningBashTailLine(fallbackOutputBash), "fallback-line");
 
   const longOutputBash = makeTool(
-    11,
+    13,
     "Bash",
     { description: "Long log" },
     {
       status: "running",
-      output: { text: "x".repeat(200) },
+      outputPreview: {
+        text: "x".repeat(200),
+        fullText: "x".repeat(200),
+        totalLines: 1,
+        totalBytes: 200,
+        linesEstimated: false,
+      },
     },
   );
   const tail = extractRunningBashTailLine(longOutputBash);
@@ -158,28 +200,49 @@ test("L04: extractRunningBashTailLine strips ANSI, picks last non-empty line, tr
   assert.equal(tail.length, 120);
   assert.ok(tail.endsWith("…"));
 
-  const finishedBash = { ...runningBash, status: "success" as const };
+  const finishedBash = { ...previewBash, status: "success" as const };
   assert.equal(extractRunningBashTailLine(finishedBash), undefined);
 });
 
-test("L05: resolveSessionActivityDisplay distinguishes preparing, short wait, >=5s long-context wait, and compacting", () => {
-  assert.equal(
-    resolveSessionActivityDisplay({ phase: "preparing", startedAt: 1000 }, 2000).messageId,
-    "chat.activity.preparing",
+test("L05/L10: resolveSessionActivityDisplay exposes 1Hz elapsed progress after 5s for preparing, short wait, long-context wait, and compacting", () => {
+  const earlyPreparing = resolveSessionActivityDisplay(
+    { phase: "preparing", startedAt: 1_000 },
+    2_000,
   );
+  assert.equal(earlyPreparing.messageId, "chat.activity.preparing");
+  assert.equal(earlyPreparing.waitMsUntilLongContext, 4_000);
+  assert.equal(earlyPreparing.tickIntervalMs, undefined);
+
+  const longPreparing = resolveSessionActivityDisplay(
+    { phase: "preparing", startedAt: 1_000 },
+    9_000,
+  );
+  assert.equal(longPreparing.messageId, "chat.activity.preparingWithElapsed");
+  assert.equal(longPreparing.elapsedMs, 8_000);
+  assert.equal(longPreparing.tickIntervalMs, 1_000);
+
   assert.equal(
     resolveSessionActivityDisplay({ phase: "compacting", startedAt: 1000 }, 2000).messageId,
     "chat.activity.compacting",
   );
 
-  // Short context stays ordinary even after 10s
-  assert.equal(
-    resolveSessionActivityDisplay(
-      { phase: "waitingForModel", startedAt: 1000, inputTokens: 32_000 },
-      12_000,
-    ).messageId,
-    "chat.activity.waitingForModel",
+  // Short context < 5s keeps concise text and schedules 5s threshold wakeup
+  const earlyShortWait = resolveSessionActivityDisplay(
+    { phase: "waitingForModel", startedAt: 1_000, inputTokens: 32_000 },
+    3_000,
   );
+  assert.equal(earlyShortWait.messageId, "chat.activity.waitingForModel");
+  assert.equal(earlyShortWait.waitMsUntilLongContext, 3_000);
+  assert.equal(earlyShortWait.tickIntervalMs, undefined);
+
+  // Short context >= 5s shows elapsed duration with 1s ticker
+  const longShortWait = resolveSessionActivityDisplay(
+    { phase: "waitingForModel", startedAt: 1_000, inputTokens: 32_000 },
+    12_000,
+  );
+  assert.equal(longShortWait.messageId, "chat.activity.waitingForModelWithElapsed");
+  assert.equal(longShortWait.elapsedMs, 11_000);
+  assert.equal(longShortWait.tickIntervalMs, 1_000);
 
   // Long context < 5s schedules waitMsUntilLongContext
   const early = resolveSessionActivityDisplay(
@@ -189,13 +252,15 @@ test("L05: resolveSessionActivityDisplay distinguishes preparing, short wait, >=
   assert.equal(early.messageId, "chat.activity.waitingForModel");
   assert.equal(early.waitMsUntilLongContext, 3_000);
 
-  // Long context >= 5s shows formatted token count
+  // Long context >= 5s shows formatted token count AND elapsed duration with 1s ticker
   const longWait = resolveSessionActivityDisplay(
     { phase: "waitingForModel", startedAt: 10_000, inputTokens: 188_400 },
     16_000,
   );
-  assert.equal(longWait.messageId, "chat.activity.waitingForModelLongContext");
+  assert.equal(longWait.messageId, "chat.activity.waitingForModelLongContextWithElapsed");
   assert.deepEqual(longWait.values, { tokens: "188k" });
+  assert.equal(longWait.elapsedMs, 6_000);
+  assert.equal(longWait.tickIntervalMs, 1_000);
   assert.equal(formatCompactTokenCount(1_250_000), "1.3M");
 });
 
@@ -429,4 +494,40 @@ test("L08: empty streaming reasoning row stays inactive so waitingForModel is no
   });
   assert.equal(duringVisibleReasoning.liveActivity, undefined);
   assert.equal(duringVisibleReasoning.liveRow, visibleReasoning);
+});
+
+test("L10: resolveRunningToolElapsedProgress gates elapsed display at 5s and locale keys cover all elapsed activity messages", () => {
+  assert.deepEqual(
+    resolveRunningToolElapsedProgress({ active: false, startedAt: 1_000, nowMs: 20_000 }),
+    { showElapsed: false, elapsedMs: 0 },
+  );
+  assert.deepEqual(resolveRunningToolElapsedProgress({ active: true, nowMs: 20_000 }), {
+    showElapsed: false,
+    elapsedMs: 0,
+  });
+
+  const early = resolveRunningToolElapsedProgress({
+    active: true,
+    startedAt: 10_000,
+    nowMs: 12_500,
+  });
+  assert.equal(early.showElapsed, false);
+  assert.equal(early.waitMsUntilElapsed, TOOL_RUNNING_ELAPSED_THRESHOLD_MS - 2_500);
+
+  const longRunning = resolveRunningToolElapsedProgress({
+    active: true,
+    fallbackStartedAt: 10_000,
+    nowMs: 42_000,
+  });
+  assert.deepEqual(longRunning, { showElapsed: true, elapsedMs: 32_000 });
+
+  for (const key of [
+    "chat.activity.preparingWithElapsed",
+    "chat.activity.waitingForModelWithElapsed",
+    "chat.activity.waitingForModelLongContextWithElapsed",
+    "chat.toolCall.execute.waitingForOutput",
+  ] as const) {
+    assert.ok(conversationHistoryZhCN[key], `missing zh-CN locale key ${key}`);
+    assert.ok(conversationHistoryEnUS[key], `missing en-US locale key ${key}`);
+  }
 });

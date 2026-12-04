@@ -30,5 +30,6 @@ for (const embeddedSearchEnabled of [false, true]) {
     assert.match(description, /PowerShell.*\$env:NAME/);
     assert.match(description, /Get-ChildItem -LiteralPath/);
     assert.match(description, /`dir \/s \/b` is CMD syntax/);
+    assert.match(description, /Select-Object -Last.*Tee-Object/i);
   });
 }

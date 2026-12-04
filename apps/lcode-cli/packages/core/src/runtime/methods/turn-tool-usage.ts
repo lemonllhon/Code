@@ -13,6 +13,32 @@ export async function recordToolUsageFromResult(
   const metadata = runtime.registry.get(result.toolName)?.metadata;
   const outputBytes = outputSizeBytes(result);
   const errorType = result.error?.type;
+  const startedAt = result.startedAt.getTime();
+  const completedAt = result.completedAt.getTime();
+  const wallDurationMs = Math.max(0, completedAt - startedAt);
+  const commandDetail =
+    result.performance?.detail?.kind === "command" ? result.performance.detail.command : undefined;
+  // 根因：原实现硬编码 firstOutputAt = completedAt 与 timeToFirstOutputMs = completedAt - startedAt，
+  // 忽略了命令执行器已记录的 command.firstOutputMs，且会把 0 字节静默命令伪造为“结束瞬间首输出”。
+  // 修复依据：命令工具优先采用 command.firstOutputMs（钳制在 [0, wallDurationMs]），
+  // 0 字节静默命令保持 undefined；短命令（未触发轮询但确有输出字节）与非命令工具回退完成时刻。
+  const commandFirstOutputMs =
+    commandDetail &&
+    typeof commandDetail.firstOutputMs === "number" &&
+    Number.isFinite(commandDetail.firstOutputMs)
+      ? Math.min(Math.max(0, Math.trunc(commandDetail.firstOutputMs)), wallDurationMs)
+      : undefined;
+  const commandHasOutput =
+    commandDetail !== undefined
+      ? commandDetail.outputBytes !== undefined
+        ? commandDetail.outputBytes > 0
+        : (outputBytes ?? 0) > 0
+      : true;
+  const timeToFirstOutputMs = commandDetail
+    ? (commandFirstOutputMs ?? (commandHasOutput ? wallDurationMs : undefined))
+    : wallDurationMs;
+  const firstOutputAt =
+    timeToFirstOutputMs !== undefined ? startedAt + timeToFirstOutputMs : undefined;
 
   try {
     await usageStore.upsertToolUsage({
@@ -27,15 +53,12 @@ export async function recordToolUsageFromResult(
       destructive: metadata?.destructive,
       approvalStatus: "none",
       status: result.success ? "completed" : "error",
-      startedAt: result.startedAt.getTime(),
-      firstOutputAt: result.completedAt.getTime(),
-      completedAt: result.completedAt.getTime(),
+      startedAt,
+      firstOutputAt,
+      completedAt,
       durationMs: result.durationMs,
-      exitCode:
-        result.performance?.detail?.kind === "command"
-          ? result.performance.detail.command.exitCode
-          : undefined,
-      timeToFirstOutputMs: result.completedAt.getTime() - result.startedAt.getTime(),
+      exitCode: commandDetail?.exitCode,
+      timeToFirstOutputMs,
       outputBytes,
       truncated: result.serialization?.truncated,
       retryCount: 0,
