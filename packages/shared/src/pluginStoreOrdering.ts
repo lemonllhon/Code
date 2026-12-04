@@ -1,4 +1,3 @@
-import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "./plugin-marketplaces.js";
 import type { PluginStoreModeOrder } from "./pluginStoreOrder.js";
 
 export const FALLBACK_PLUGIN_STORE_CATEGORY = "other";
@@ -11,16 +10,9 @@ export const PLUGIN_STORE_CATEGORY_ORDER: readonly string[] = [
   "template",
 ];
 
-// 完整 ID 避免个人市场的同名插件被误置顶；所有展示入口复用同一默认顺序。
-const DOCUMENT_PLUGIN_RANKS = new Map(
-  ["pdf", "presentations", "spreadsheets", "documents"].map((name, index) => [
-    `${name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID}`,
-    index,
-  ]),
-);
-
-export function compareDocumentPluginPriority(leftId: string, rightId: string): number {
-  return compareRanks(DOCUMENT_PLUGIN_RANKS, leftId, rightId);
+// 保留纯函数签名以兼容调用方；已清退历史文档插件集合，按默认顺序排序。
+export function compareDocumentPluginPriority(_leftId: string, _rightId: string): number {
+  return 0;
 }
 
 /** 分类归并只影响展示，市场与引用 Picker 必须使用同一个排序键。 */

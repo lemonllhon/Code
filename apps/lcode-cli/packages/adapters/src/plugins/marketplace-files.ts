@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveLCodePluginCacheMarketplaceId, resolveLCodePluginStorageId } from "@lcode/shared";
 import { recoverAtomicTargetSync, writeFileAtomically } from "./atomic-directory.js";
 import { fileExists, resolveInside, sanitizePluginId } from "./helpers.js";
 
@@ -100,7 +99,7 @@ export function getPluginCacheDir(
   return join(
     storageRoot,
     "cache",
-    sanitizePluginId(resolveLCodePluginCacheMarketplaceId(marketplace)),
+    sanitizePluginId(marketplace),
     sanitizePluginId(name),
     sanitizePluginId(version),
   );
@@ -112,7 +111,6 @@ export function getPluginDataDir(storageRoot: string, pluginId: string): string 
 }
 
 export function parsePluginId(pluginId: string): { marketplace: string; name: string } {
-  pluginId = resolveLCodePluginStorageId(pluginId);
   const at = pluginId.lastIndexOf("@");
   if (at <= 0 || at === pluginId.length - 1) {
     throw new Error(`Plugin id must use <name>@<marketplace>: ${pluginId}`);

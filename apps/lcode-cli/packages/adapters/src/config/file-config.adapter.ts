@@ -9,9 +9,7 @@ import { atomicWritePrivateTextFile, tryWithFileLockSync, withFileLock } from "@
 import { z } from "zod";
 import { dataBaseStoragePaths } from "./data-base-paths.js";
 import {
-  canonicalizePluginId,
   parseConfigFileToRuntimePatchWithDiagnostics,
-  pluginIdAliases,
   type ConfigDiagnostic,
 } from "./schema.js";
 import {
@@ -324,16 +322,13 @@ export async function removePluginEnabledFromFileConfig(
     const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
     const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
     const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
-    const aliases = pluginIdAliases(pluginId);
-    const removedEnabled = aliases.some((id) =>
-      Object.prototype.hasOwnProperty.call(enabledPlugins, id),
-    );
+    const removedEnabled = Object.prototype.hasOwnProperty.call(enabledPlugins, pluginId);
     if (!removedEnabled) {
       return { path: resolvedPath, pluginId, removedEnabled: false };
     }
 
     const nextEnabled = { ...enabledPlugins };
-    for (const id of aliases) delete nextEnabled[id];
+    delete nextEnabled[pluginId];
     await atomicWriteJson(resolvedPath, {
       ...parsed,
       plugins: {
@@ -364,18 +359,15 @@ export async function addSuppressedBuiltinInFileConfig(
   return withFileLock(resolvedPath, async () => {
     const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
     const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-    const canonicalPluginId = canonicalizePluginId(pluginId);
-    const aliases = pluginIdAliases(canonicalPluginId);
     const current = Array.isArray(plugins.suppressedBuiltins)
       ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
       : [];
-    const retained = current.filter((id) => !aliases.includes(id));
-    if (retained.length === current.length && current.includes(canonicalPluginId)) {
+    if (current.includes(pluginId)) {
       return { path: resolvedPath, pluginId, suppressed: true };
     }
     const next = {
       ...parsed,
-      plugins: { ...plugins, suppressedBuiltins: [...retained, canonicalPluginId] },
+      plugins: { ...plugins, suppressedBuiltins: [...current, pluginId] },
     };
     await atomicWriteJson(resolvedPath, next);
     return { path: resolvedPath, pluginId, suppressed: true };
@@ -394,11 +386,10 @@ export async function removeSuppressedBuiltinInFileConfig(
   return withFileLock(resolvedPath, async () => {
     const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
     const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-    const aliases = pluginIdAliases(pluginId);
     const current = Array.isArray(plugins.suppressedBuiltins)
       ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
       : [];
-    const nextSuppressedBuiltins = current.filter((id) => !aliases.includes(id));
+    const nextSuppressedBuiltins = current.filter((id) => id !== pluginId);
     if (nextSuppressedBuiltins.length === current.length) {
       return { path: resolvedPath, pluginId, suppressed: false };
     }

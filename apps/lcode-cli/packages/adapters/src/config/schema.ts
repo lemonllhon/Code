@@ -2,10 +2,11 @@
 import { z } from "zod";
 import type { RuntimeConfigPatch } from "@lcode/contracts";
 import {
-  canonicalizeLCodePluginId,
-  canonicalizeLCodePluginConfigRecord,
-  lcodePluginIdAliases,
+  isRetiredOfficialPluginMarketplaceId,
+  isRetiredOfficialPluginMarketplaceSource,
+  isRetiredZCodePluginId,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
+  stripRetiredZCodePluginConfigRecord,
   SKILL_USAGE_MODES,
   mcpToolApprovalsSchema,
   mcpServerPolicyFields,
@@ -197,16 +198,7 @@ const pluginsSchema = z.object({
   suppressedBuiltins: z.array(z.string().min(1)).optional(),
 });
 
-export const LEGACY_CUA_PLUGIN_ID = "zcode-cua@zcode-plugins-official";
 export const CANONICAL_CUA_PLUGIN_ID = LCODE_CUA_OFFICIAL_PLUGIN_ID;
-
-export function canonicalizePluginId(pluginId: string): string {
-  return canonicalizeLCodePluginId(pluginId);
-}
-
-export function pluginIdAliases(pluginId: string): readonly string[] {
-  return lcodePluginIdAliases(pluginId);
-}
 
 const skillToggleSchema = z.object({
   enable: z.boolean().optional(),
@@ -459,26 +451,29 @@ function normalizePluginConfig(
 ): NonNullable<RuntimeConfigPatch["plugins"]> {
   if (!plugins) return {};
   const enabledPlugins = plugins.enabledPlugins
-    ? canonicalizeLCodePluginConfigRecord(plugins.enabledPlugins)
+    ? stripRetiredZCodePluginConfigRecord(plugins.enabledPlugins)
     : undefined;
   const suppressedBuiltins = plugins.suppressedBuiltins
-    ? plugins.suppressedBuiltins.reduce<string[]>((ids, id) => {
-        const canonicalId = canonicalizePluginId(id);
-        if (canonicalId === CANONICAL_CUA_PLUGIN_ID && ids.includes(CANONICAL_CUA_PLUGIN_ID)) {
-          return ids;
-        }
-        ids.push(canonicalId);
-        return ids;
-      }, [])
+    ? [...new Set(plugins.suppressedBuiltins.filter((id) => !isRetiredZCodePluginId(id)))]
     : undefined;
   const options = plugins.options
-    ? canonicalizeLCodePluginConfigRecord(plugins.options)
+    ? stripRetiredZCodePluginConfigRecord(plugins.options)
+    : undefined;
+  const extraKnownMarketplaces = plugins.extraKnownMarketplaces
+    ? Object.fromEntries(
+        Object.entries(plugins.extraKnownMarketplaces).filter(
+          ([id, declaration]) =>
+            !isRetiredOfficialPluginMarketplaceId(id) &&
+            !isRetiredOfficialPluginMarketplaceSource(declaration.source),
+        ),
+      )
     : undefined;
   return {
     ...plugins,
     ...(enabledPlugins ? { enabledPlugins } : {}),
     ...(suppressedBuiltins ? { suppressedBuiltins } : {}),
     ...(options ? { options } : {}),
+    ...(extraKnownMarketplaces ? { extraKnownMarketplaces } : {}),
   };
 }
 

@@ -23,12 +23,7 @@ import type {
   SkillsCapability,
   RemoteTarget,
 } from "@lcode/shared";
-import {
-  canonicalizeLCodePluginId,
-  LCODE_AGENT_PROVIDER,
-  LCODE_SKILL_CREATOR_ID,
-  resolveSkillUsageMode,
-} from "@lcode/shared";
+import { LCODE_AGENT_PROVIDER, LCODE_SKILL_CREATOR_ID, resolveSkillUsageMode } from "@lcode/shared";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
@@ -491,9 +486,7 @@ export function SkillsSection({
           skill.name === "skill-creator" &&
           skill.scope === "plugin" &&
           skill.enabled &&
-          Boolean(
-            skill.pluginId && canonicalizeLCodePluginId(skill.pluginId) === LCODE_SKILL_CREATOR_ID,
-          ),
+          skill.pluginId === LCODE_SKILL_CREATOR_ID,
       ) ?? providerSkills.find((skill) => skill.name === "skill-creator" && skill.enabled);
     const markdown = buildSkillMentionMarkdown("skill-creator", skillCreator?.path);
 

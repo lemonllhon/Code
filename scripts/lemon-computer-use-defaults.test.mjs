@@ -37,16 +37,22 @@ test("Lemon 电脑控制在 CLI、Settings、Helper broker 中默认开启，入
     resolveLCodePlugins(options).plugins.find((plugin) => plugin.id === id).enabled,
     true,
   );
-  for (const key of [id, "computer-use@zcode-plugins-official"]) {
-    await writeFile(
-      userConfigPath,
-      JSON.stringify({ plugins: { enabledPlugins: { [key]: false } } }),
-    );
-    assert.equal(
-      resolveLCodePlugins(options).plugins.find((plugin) => plugin.id === id).enabled,
-      false,
-    );
-  }
+  await writeFile(userConfigPath, JSON.stringify({ plugins: { enabledPlugins: { [id]: false } } }));
+  assert.equal(
+    resolveLCodePlugins(options).plugins.find((plugin) => plugin.id === id).enabled,
+    false,
+  );
+  // 历史 zcode-plugins-official 键已清退，不再干预当前 LCode 内置开关。
+  await writeFile(
+    userConfigPath,
+    JSON.stringify({
+      plugins: { enabledPlugins: { "computer-use@zcode-plugins-official": false } },
+    }),
+  );
+  assert.equal(
+    resolveLCodePlugins(options).plugins.find((plugin) => plugin.id === id).enabled,
+    true,
+  );
 });
 
 test("默认开启仍遵守显式关闭、scope、suppression 与产品 gate", () => {

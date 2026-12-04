@@ -1,45 +1,68 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  canonicalizeLCodePluginId,
-  canonicalizeLCodePluginConfigRecord,
-  lcodePluginIdAliases,
-  resolveLCodePluginStorageId,
+  isRetiredZCodePluginId,
+  LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
+  LCODE_GUIDE_PLUGIN_ID,
+  LCODE_LEMON_VIDEO_STUDIO_PLUGIN_ID,
+  LCODE_LEMON_WORKFLOW_PLUGIN_ID,
+  LCODE_NODE_REPL_HOST_PLUGIN_ID,
+  LCODE_PLUGIN_CREATOR_ID,
+  LCODE_SKILL_CREATOR_ID,
+  stripRetiredZCodePluginConfigRecord,
 } from "./plugin-identity.js";
+import {
+  DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
+  isRetiredOfficialPluginMarketplaceId,
+  isRetiredOfficialPluginMarketplaceSource,
+  LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+  RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID,
+} from "./plugin-marketplaces.js";
 
-test("Computer Use aliases converge while other marketplace identities stay isolated", () => {
-  const canonical = "computer-use@lcode-plugins-official";
-  assert.equal(LCODE_CUA_OFFICIAL_PLUGIN_ID, canonical);
-  assert.deepEqual(lcodePluginIdAliases(canonical), [
-    canonical,
-    "computer-use@zcode-plugins-official",
-    "zcode-cua@zcode-plugins-official",
-  ]);
-  for (const id of lcodePluginIdAliases(canonical)) {
-    assert.equal(canonicalizeLCodePluginId(id), canonical);
-    assert.equal(resolveLCodePluginStorageId(id), "computer-use@zcode-plugins-official");
-  }
+test("all LCode built-in plugin identities belong solely to lcode-plugins-official", () => {
+  assert.equal(LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID, "lcode-plugins-official");
+  assert.equal(RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID, "zcode-plugins-official");
   for (const id of [
-    "computer-use@personal",
-    "browser-use@personal",
-    "zcode-cua@lcode-plugins-official",
+    LCODE_CUA_OFFICIAL_PLUGIN_ID,
+    LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID,
+    LCODE_NODE_REPL_HOST_PLUGIN_ID,
+    LCODE_GUIDE_PLUGIN_ID,
+    LCODE_PLUGIN_CREATOR_ID,
+    LCODE_SKILL_CREATOR_ID,
+    LCODE_LEMON_WORKFLOW_PLUGIN_ID,
+    LCODE_LEMON_VIDEO_STUDIO_PLUGIN_ID,
   ]) {
-    assert.equal(canonicalizeLCodePluginId(id), id);
-    assert.equal(resolveLCodePluginStorageId(id), id);
+    assert.ok(id.endsWith("@lcode-plugins-official"), id);
+    assert.equal(isRetiredZCodePluginId(id), false);
   }
+  assert.equal(
+    [...DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS].every((id) => id.endsWith("@lcode-plugins-official")),
+    true,
+  );
 });
 
-test("canonical config wins, including false, without losing unrelated settings", () => {
-  const old = "computer-use@zcode-plugins-official";
-  const oldest = "zcode-cua@zcode-plugins-official";
-  const current = LCODE_CUA_OFFICIAL_PLUGIN_ID;
-  const input = { [oldest]: true, [old]: true, [current]: false, "third@personal": true };
-  const result = canonicalizeLCodePluginConfigRecord(input);
-  assert.deepEqual(result, { [current]: false, "third@personal": true });
-  assert.deepEqual(canonicalizeLCodePluginConfigRecord(result), result);
-  assert.equal(input[old], true);
-  assert.deepEqual(canonicalizeLCodePluginConfigRecord({ [oldest]: "a", [old]: "b" }), {
-    [current]: "b",
+test("retired zcode-plugins-official IDs and CDN sources are rejected and stripped from config records", () => {
+  assert.equal(isRetiredOfficialPluginMarketplaceId("zcode-plugins-official"), true);
+  assert.equal(isRetiredOfficialPluginMarketplaceId("lcode-plugins-official"), false);
+  assert.equal(isRetiredZCodePluginId("computer-use@zcode-plugins-official"), true);
+  assert.equal(isRetiredZCodePluginId("computer-use@personal"), false);
+  assert.equal(
+    isRetiredOfficialPluginMarketplaceSource({
+      source: "url",
+      url: "https://cdn-zcode.z.ai/lcode/official-plugin/marketplace.json",
+    }),
+    true,
+  );
+
+  const input = {
+    "computer-use@zcode-plugins-official": true,
+    "documents@zcode-plugins-official": true,
+    [LCODE_CUA_OFFICIAL_PLUGIN_ID]: false,
+    "third@personal": true,
+  };
+  assert.deepEqual(stripRetiredZCodePluginConfigRecord(input), {
+    [LCODE_CUA_OFFICIAL_PLUGIN_ID]: false,
+    "third@personal": true,
   });
 });

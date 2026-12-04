@@ -64,11 +64,11 @@ test("computer-use is a repository-owned content plugin with the public identity
 
   const definition = OFFICIAL_PLUGIN_DEFINITIONS.find(({ name }) => name === "computer-use");
   assert.ok(definition);
-  assert.equal(`${definition.name}@zcode-plugins-official`, "computer-use@zcode-plugins-official");
+  assert.equal(`${definition.name}@lcode-plugins-official`, "computer-use@lcode-plugins-official");
   assert.equal(definition.version, manifest.version);
   assert.deepEqual(definition.listing?.author, manifest.author);
   assert.deepEqual(definition.requiredSeedPaths, requiredPluginAssets.slice(1));
-  assert.deepEqual(resolveOfficialPluginHostMcpServerNames("computer-use@zcode-plugins-official"), [
+  assert.deepEqual(resolveOfficialPluginHostMcpServerNames("computer-use@lcode-plugins-official"), [
     "node_repl",
   ]);
 });
@@ -358,7 +358,7 @@ test("SEA embeds every computer-use seed asset in its hashed manifest", async ()
       );
       assert.ok(
         assets[
-          `${seaOfficialPluginAssetPrefix}zcode-plugins-official/computer-use/0.1.1/${relativePath}`
+          `${seaOfficialPluginAssetPrefix}lcode-plugins-official/computer-use/0.1.1/${relativePath}`
         ],
       );
     }

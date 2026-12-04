@@ -5,10 +5,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { createRequire } from "node:module";
 import { build } from "esbuild";
-import {
-  canonicalizeLCodePluginId,
-  lcodePluginIdAliases,
-} from "../packages/shared/src/plugin-identity.ts";
+import { isRetiredZCodePluginId } from "../packages/shared/src/plugin-identity.ts";
 import { NODE_REPL_SERVER_VERSION } from "../apps/lcode-cli/packages/contracts/src/tools/node-repl.ts";
 import {
   resolveLCodePlugins,
@@ -43,11 +40,8 @@ test("Lemon 共用宿主发布版本、维护者和 MCP server version 一致", 
     assert.equal(definition.requiredSeedPaths.includes(file), true);
     await access(join(pluginRoot, file));
   }
-  assert.equal(canonicalizeLCodePluginId("node-repl-host@zcode-plugins-official"), current);
-  assert.deepEqual(lcodePluginIdAliases(current), [
-    current,
-    "node-repl-host@zcode-plugins-official",
-  ]);
+  assert.equal(isRetiredZCodePluginId("node-repl-host@zcode-plugins-official"), true);
+  assert.equal(isRetiredZCodePluginId(current), false);
 });
 
 test("浏览器和电脑控制使用同一个 Lemon 宿主，不额外展示宿主插件", async (t) => {
@@ -75,7 +69,7 @@ test("浏览器和电脑控制使用同一个 Lemon 宿主，不额外展示宿�
   });
   assert.deepEqual(Object.keys(servers), ["node_repl"]);
   assert.match(servers.node_repl.env.LCODE_PLUGIN_ROOT, /browser-use[\\/]0\.1\.0$/);
-  assert.match(servers.node_repl.env.LCODE_CUA_PLUGIN_ROOT, /computer-use[\\/]0\.1\.0$/);
+  assert.match(servers.node_repl.env.LCODE_CUA_PLUGIN_ROOT, /computer-use[\\/]0\.1\.1$/);
   assert.ok(
     servers.node_repl.args.some((arg) => arg === join(host.rootPath, "dist/mcp/server.js")),
   );

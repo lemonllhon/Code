@@ -16,7 +16,6 @@ import {
   validateMarketplaceSource,
 } from "@lcode/adapters/plugins";
 import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
-import { canonicalizeLCodePluginId, resolveLCodePluginStorageId } from "@lcode/shared";
 import { withPluginStorageLock } from "../lib/plugin-storage-lock.js";
 import {
   type LCodeInstalledPluginData,
@@ -90,7 +89,7 @@ export async function installLCodeMarketplacePlugin(
       ).map(toPluginDiagnostic),
     };
   }
-  const pluginId = canonicalizeLCodePluginId(`${options.pluginName}@${options.marketplace}`);
+  const pluginId = `${options.pluginName}@${options.marketplace}`;
   const bundledEntry = loadMarketplaceManifestSync(
     pluginStorageRoot,
     options.marketplace,
@@ -194,8 +193,7 @@ export async function installLCodeMarketplacePlugin(
   const enabledIdSet = new Set(enabledIds);
   // 已有显式配置的，沿用其当前启用态；本次新置默认启用的标记为 true。
   const enabledById = (id: string): boolean =>
-    enabledIdSet.has(canonicalizeLCodePluginId(id)) ||
-    (configResult.config.plugins.enabledPlugins[canonicalizeLCodePluginId(id)] ?? false);
+    enabledIdSet.has(id) || (configResult.config.plugins.enabledPlugins[id] ?? false);
   return {
     dependencyClosure: installed.closure,
     installedPlugins: installed.installed.map((record) =>
@@ -222,11 +220,11 @@ export async function uninstallLCodeMarketplacePlugin(
       );
     }
     const installedRecord = listInstalledPluginRecords(pluginStorageRoot).find(
-      (record) => canonicalizeLCodePluginId(record.id) === pluginId,
+      (record) => record.id === pluginId,
     );
     if (!installedRecord) return null;
     const removed = await uninstallMarketplacePlugin({
-      pluginId: resolveLCodePluginStorageId(pluginId),
+      pluginId,
       removeCache: options.removeCache ?? true,
       keepData: options.keepData,
       storageRoot: pluginStorageRoot,
@@ -248,8 +246,7 @@ export async function updateLCodeMarketplacePlugin(
 ): Promise<LCodePluginUpdateData> {
   const { pluginStorageRoot } = resolvePluginContext(options);
   const record = listInstalledPluginRecords(pluginStorageRoot).find(
-    (installed) =>
-      canonicalizeLCodePluginId(installed.id) === canonicalizeLCodePluginId(options.pluginId),
+    (installed) => installed.id === options.pluginId,
   );
   if (!record) throw new Error(`Plugin not installed: ${options.pluginId}`);
   const refreshed = await updateLCodePluginMarketplace({

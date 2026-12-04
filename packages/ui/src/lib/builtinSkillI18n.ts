@@ -9,40 +9,22 @@ interface SkillDisplayCandidate {
 }
 
 const OFFICIAL_BUILTIN_PLUGIN_NAMES = new Set([
-  "android-emulator",
   "browser",
   "browser-use",
   "computer-use",
-  "document-skills",
-  "documents",
-  "image-search",
-  "pdf",
-  "presentations",
-  "spreadsheets",
-  "ios-simulator",
   "skill-creator",
   "plugin-creator",
-  "superpowers",
   "lcode-guide",
   "lemon-workflow",
   "lemon-video-studio",
 ]);
 
 const OFFICIAL_PLUGIN_PATH_MARKERS = [
-  // 修复依据：官方缓存目录已迁移为 lcode-plugins-official，补齐路径标记与新增内置插件目录。
   "/lcode-plugins-official/",
-  "/zcode-plugins-official/",
-  "/android-emulator-plugin/",
   "/browser-use-plugin/",
-  "/document-skills-plugin/",
-  "/documents-plugin/",
-  "/pdf-plugin/",
-  "/presentations-plugin/",
-  "/spreadsheets-plugin/",
-  "/ios-simulator-plugin/",
+  "/lcode-cua-plugin/",
   "/skill-creator-plugin/",
   "/plugin-creator-plugin/",
-  "/superpowers-plugin/",
   "/lcode-guide-plugin/",
   "/lemon-workflow-plugin/",
   "/lemon-video-studio-plugin/",

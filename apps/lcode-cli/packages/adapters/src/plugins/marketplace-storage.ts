@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   DEFAULT_PLUGIN_MARKETPLACES,
+  isRetiredOfficialPluginMarketplaceId,
   isRetiredOfficialPluginMarketplaceSource,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
 } from "@lcode/shared";
@@ -33,16 +34,38 @@ import type {
 } from "./marketplace-types.js";
 
 export function loadKnownMarketplacesSync(storageRoot: string): KnownMarketplaceRecord[] {
-  return loadStoredKnownMarketplacesSync(storageRoot).map(retireLegacyOfficialSource);
+  return normalizeKnownMarketplaces(loadStoredKnownMarketplacesSync(storageRoot));
+}
+
+/**
+ * 彻底清退历史 `zcode-plugins-official` 市场与退役 ZCode CDN 订阅：
+ * - 丢弃 `id === "zcode-plugins-official"` 记录，防止升级后在商店里变成损坏的个人来源；
+ * - 若官方 `lcode-plugins-official` 记录曾被指向退役 ZCode CDN，则重置为本地 `builtin`。
+ */
+function normalizeKnownMarketplaces(
+  records: readonly KnownMarketplaceRecord[],
+): KnownMarketplaceRecord[] {
+  const result: KnownMarketplaceRecord[] = [];
+  for (const record of records) {
+    if (isRetiredOfficialPluginMarketplaceId(record.id)) continue;
+    if (
+      record.id !== LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID &&
+      isRetiredOfficialPluginMarketplaceSource(record.source)
+    ) {
+      continue;
+    }
+    result.push(retireLegacyOfficialSource(record));
+  }
+  return result;
 }
 
 function retireLegacyOfficialSource(record: KnownMarketplaceRecord): KnownMarketplaceRecord {
   if (
     record.id !== LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID ||
     !isRetiredOfficialPluginMarketplaceSource(record.source)
-  )
+  ) {
     return record;
-  // 只撤销历史订阅；builtin 的读取另由当前 bundled 清单限制，不能继续投影旧 CDN 条目。
+  }
   const { lastRefreshFailure: _failure, ...retained } = record;
   const local = DEFAULT_PLUGIN_MARKETPLACES.find((item) => item.id === record.id);
   return {
@@ -63,7 +86,7 @@ function loadStoredKnownMarketplacesSync(storageRoot: string): KnownMarketplaceR
 
 export function ensureDefaultPluginMarketplaces(storageRoot: string): KnownMarketplaceRecord[] {
   const stored = loadStoredKnownMarketplacesSync(storageRoot);
-  const known = stored.map(retireLegacyOfficialSource);
+  const known = normalizeKnownMarketplaces(stored);
   const existingIds = new Set(known.map((record) => record.id));
   const now = new Date().toISOString();
   const missing = DEFAULT_PLUGIN_MARKETPLACES.filter(
@@ -79,8 +102,13 @@ export function ensureDefaultPluginMarketplaces(storageRoot: string): KnownMarke
       pluginCount: marketplace.pluginCount,
     }),
   );
-  if (missing.length === 0 && known.every((record, index) => record === stored[index]))
+  if (
+    missing.length === 0 &&
+    known.length === stored.length &&
+    known.every((record, index) => record === stored[index])
+  ) {
     return known;
+  }
   const next = [...known, ...missing];
   writeKnownMarketplacesSync(storageRoot, next);
   return next;

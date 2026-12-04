@@ -5,8 +5,6 @@
 // - 拒绝 query、fragment、credentials、空白、控制字符和 `%`（不做隐式 percent-decoding）。
 // - 身份只来自 destination；label 永不参与解析。
 
-import { canonicalizeLCodePluginId } from "@lcode/shared";
-
 const PLUGIN_REFERENCE_SCHEME = "plugin://";
 // 与 mentionMarkdown 的链接语法保持一致：label 支持 \ 转义，destination 支持 <...> 或裸形式。
 const MARKDOWN_LINK_PATTERN = /\[(?:\\.|[^\\\]])*\]\((?:<((?:\\.|[^>])*?)>|((?:\\.|[^)\s])*))\)/g;
@@ -43,7 +41,7 @@ function parsePluginDestination(destination: string): string | null {
   if (!isValidPluginStableId(stableId)) {
     return null;
   }
-  return canonicalizeLCodePluginId(stableId);
+  return stableId;
 }
 
 function isPluginSchemeDestination(destination: string): boolean {

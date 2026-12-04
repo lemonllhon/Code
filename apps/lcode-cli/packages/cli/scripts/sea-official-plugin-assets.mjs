@@ -21,7 +21,7 @@ const browserUseRequiredRuntimePaths = [
 
 const officialSeaPlugins = [
   {
-    marketplace: "zcode-plugins-official",
+    marketplace: "lcode-plugins-official",
     name: "plugin-creator",
     packageName: "@lcode/plugin-creator-plugin",
     requiresRuntime: false,
@@ -44,7 +44,7 @@ const officialSeaPlugins = [
     version: "0.1.0",
   },
   {
-    marketplace: "zcode-plugins-official",
+    marketplace: "lcode-plugins-official",
     name: "skill-creator",
     packageName: "@lcode/skill-creator-plugin",
     requiresRuntime: false,
@@ -66,7 +66,7 @@ const officialSeaPlugins = [
     version: "0.1.0",
   },
   {
-    marketplace: "zcode-plugins-official",
+    marketplace: "lcode-plugins-official",
     name: "lcode-guide",
     packageName: "@lcode/lcode-guide-plugin",
     requiresRuntime: false,
@@ -99,7 +99,7 @@ const officialSeaPlugins = [
   {
     // node_repl 宿主：Browser Use 与 Computer Use 共用的运行时产物，自己不是面向用户的插件
     // （无 skill、无市场 listing）。它必须始终随发布物嵌入，否则任一能力启用时都没有宿主可跑。
-    marketplace: "zcode-plugins-official",
+    marketplace: "lcode-plugins-official",
     name: "node-repl-host",
     requiredSeedPaths: ["NOTICE.md", "LICENSE"],
     packageName: "@lcode/node-repl-host",
@@ -113,7 +113,7 @@ const officialSeaPlugins = [
     version: "0.1.0",
   },
   {
-    marketplace: "zcode-plugins-official",
+    marketplace: "lcode-plugins-official",
     name: "browser-use",
     requiredSeedPaths: ["NOTICE.md", "LICENSE"],
     packageName: "@lcode/browser-use-plugin",
@@ -127,7 +127,7 @@ const officialSeaPlugins = [
     version: "0.1.0",
   },
   {
-    marketplace: "zcode-plugins-official",
+    marketplace: "lcode-plugins-official",
     name: "lemon-video-studio",
     packageName: "@lcode/lemon-video-studio-plugin",
     requiresRuntime: false,
@@ -140,7 +140,7 @@ const officialSeaPlugins = [
     version: "0.1.1",
   },
   {
-    marketplace: "zcode-plugins-official",
+    marketplace: "lcode-plugins-official",
     name: "lemon-workflow",
     packageName: "@lcode/lemon-workflow-plugin",
     requiresRuntime: false,
@@ -161,7 +161,7 @@ const officialSeaPlugins = [
     version: "0.1.1",
   },
   {
-    marketplace: "zcode-plugins-official",
+    marketplace: "lcode-plugins-official",
     name: "computer-use",
     packageName: "@lcode/lcode-cua-plugin",
     requiresRuntime: false,

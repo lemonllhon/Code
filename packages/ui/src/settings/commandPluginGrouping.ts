@@ -1,23 +1,18 @@
 import type { ICommandsService, ILCodeSessionService } from "@lcode/services";
 import type { LCodeAvailablePluginSummary, PluginCommand } from "@lcode/shared";
-import { canonicalizeLCodePluginId } from "@lcode/shared";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/lcodeDraftSkillInvalidation.js";
 import { refreshSlashCommandsForWorkspace } from "@/lib/remotePluginSyncRefresh.js";
 
 export function buildCanonicalPluginListingMap(
   availablePlugins: readonly LCodeAvailablePluginSummary[],
 ): Map<string, LCodeAvailablePluginSummary["listing"]> {
-  return new Map(
-    availablePlugins.map((plugin) => [canonicalizeLCodePluginId(plugin.id), plugin.listing]),
-  );
+  return new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing]));
 }
 
 export function getCanonicalPluginCommandId(
   command: Pick<PluginCommand, "pluginName" | "pluginMarketplace">,
 ): string {
-  return canonicalizeLCodePluginId(
-    `${command.pluginName.trim()}@${command.pluginMarketplace.trim()}`,
-  );
+  return `${command.pluginName.trim()}@${command.pluginMarketplace.trim()}`;
 }
 
 export function groupPluginCommandsCanonically(

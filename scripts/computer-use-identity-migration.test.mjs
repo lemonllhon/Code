@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
-  canonicalizeLCodePluginId,
+  isRetiredZCodePluginId,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
-  lcodePluginIdAliases,
 } from "../packages/shared/src/plugin-identity.ts";
 import {
   getLCodePluginsOverview,
@@ -32,8 +31,9 @@ import {
 } from "../packages/lcode-cua/broker-server.js";
 
 const current = LCODE_CUA_OFFICIAL_PLUGIN_ID;
-const old = "computer-use@zcode-plugins-official";
-const market = "zcode-plugins-official";
+const retired = "computer-use@zcode-plugins-official";
+const market = "lcode-plugins-official";
+const retiredMarket = "zcode-plugins-official";
 const retiredUrl = "https://cdn-zcode.z.ai/lcode/official-plugin/marketplace.json";
 
 async function fixture(t, plugins = {}) {
@@ -52,11 +52,11 @@ async function fixture(t, plugins = {}) {
   return { root, options };
 }
 
-test("legacy enabled Computer Use becomes one canonical identity and reuses original data", async (t) => {
+test("Computer Use uses sole lcode-plugins-official identity, data path, and builtin marketplace", async (t) => {
   const { options } = await fixture(t, {
-    enabledPlugins: { [old]: true, "browser-use@zcode-plugins-official": false },
+    enabledPlugins: { [retired]: false, "browser-use@lcode-plugins-official": false },
   });
-  const data = join(options.pluginStorageRoot, "data", old);
+  const data = join(options.pluginStorageRoot, "data", current);
   await mkdir(data, { recursive: true });
   await writeFile(join(data, "fixture.txt"), "retained");
   const outcome = resolveLCodePlugins(options);
@@ -70,30 +70,32 @@ test("legacy enabled Computer Use becomes one canonical identity and reuses orig
   assert.equal(await readFile(join(data, "fixture.txt"), "utf8"), "retained");
   const overview = getLCodePluginsOverview(options);
   assert.equal(overview.marketplaces.find((item) => item.id === market).source.source, "builtin");
+  assert.equal(
+    overview.marketplaces.some((item) => item.id === retiredMarket),
+    false,
+  );
   assert.equal(overview.availablePlugins.filter((item) => item.id === current).length, 1);
   assert.equal(
-    overview.availablePlugins.some((item) => item.id === old),
+    overview.availablePlugins.some((item) => item.id === retired),
     false,
   );
 });
 
-test("canonical and legacy management selectors preserve options, disable and legacy restore; builtins cannot uninstall", async (t) => {
+test("canonical management selectors preserve options, disable and restore; builtins cannot uninstall", async (t) => {
   const { options } = await fixture(t, {
-    enabledPlugins: { [old]: true },
-    options: { [old]: { retained: "fixture-value" } },
+    enabledPlugins: { [current]: true },
+    options: { [current]: { retained: "fixture-value" } },
   });
   await configureLCodePlugin({ ...options, pluginId: current, options: { newOption: true } });
-  await setLCodePluginEnabled({ ...options, plugin: old, enabled: false });
+  await setLCodePluginEnabled({ ...options, plugin: current, enabled: false });
   const saved = JSON.parse(await readFile(options.userConfigPath, "utf8"));
   assert.equal(saved.plugins.enabledPlugins[current], false);
-  assert.equal(old in saved.plugins.enabledPlugins, false);
   assert.deepEqual(saved.plugins.options[current], { retained: "fixture-value", newOption: true });
   assert.deepEqual(saved.unrelated, { retained: true });
   await assert.rejects(
-    uninstallLCodeMarketplacePlugin({ ...options, pluginId: old, keepData: true }),
+    uninstallLCodeMarketplacePlugin({ ...options, pluginId: current, keepData: true }),
     (error) => error.code === "BUILTIN_PLUGIN_UNINSTALL_FORBIDDEN",
   );
-  // 恢复入口只兼容历史卸载状态；新版内置插件不能再写入此状态。
   await writeFile(
     options.userConfigPath,
     JSON.stringify({ ...saved, plugins: { ...saved.plugins, suppressedBuiltins: [current] } }),
@@ -112,26 +114,27 @@ test("canonical and legacy management selectors preserve options, disable and le
   assert.equal(restored.enabled, false);
 });
 
-test("legacy references deduplicate and still resolve against a frozen old catalog", () => {
-  const ids = lcodePluginIdAliases(current);
+test("plugin references match exact canonical ID and isolate personal/retired IDs", () => {
   assert.deepEqual(
-    extractPluginReferences(ids.map((id) => `[@电脑控制](plugin://${id})`).join(" ")).references,
+    extractPluginReferences(`[@电脑控制](plugin://${current}) [@电脑控制](plugin://${current})`)
+      .references,
     [current],
   );
-  const entry = { pluginId: old, enabled: true };
+  const entry = { pluginId: current, enabled: true };
   assert.equal(findPluginReferenceCatalogEntry({ plugins: [entry] }, current), entry);
+  assert.equal(findPluginReferenceCatalogEntry({ plugins: [entry] }, retired), undefined);
   assert.equal(
     findPluginReferenceCatalogEntry({ plugins: [entry] }, "computer-use@personal"),
     undefined,
   );
 });
 
-test("workspace old disable overrides user canonical enable without changing the user account config", async (t) => {
+test("workspace disable overrides user enable without changing the user account config", async (t) => {
   const { root, options } = await fixture(t, { enabledPlugins: { [current]: true } });
   const projectConfigPath = join(root, "workspace.json");
   await writeFile(
     projectConfigPath,
-    JSON.stringify({ plugins: { enabledPlugins: { [old]: false } } }),
+    JSON.stringify({ plugins: { enabledPlugins: { [current]: false } } }),
   );
   const userBefore = await readFile(options.userConfigPath, "utf8");
   const plugin = resolveLCodePlugins({ ...options, projectConfigPath }).plugins.find(
@@ -141,41 +144,34 @@ test("workspace old disable overrides user canonical enable without changing the
   assert.equal(await readFile(options.userConfigPath, "utf8"), userBefore);
 });
 
-test("broker enablement and frozen runtime features use exactly the shared alias set", () => {
-  for (const id of lcodePluginIdAliases(current)) {
-    assert.equal(
-      isPotentialLCodeCuaAgentMcpServer({
-        command: "node",
-        env: [{ name: "LCODE_PLUGIN_ID", value: id }],
-      }),
-      true,
-    );
-    assert.equal(
-      isOfficialCuaPluginEnabledForWorkspace({
-        env: {},
-        userConfig: { plugins: { enabledPlugins: { [id]: true } } },
-      }),
-      true,
-    );
-    const features = resolvePluginRuntimeFeatures({
-      plugins: [{ id, enabled: true, rootPath: "/fixture" }],
-    });
-    assert.equal(features.computerUse, true);
-    assert.equal(
-      isOfficialCuaPluginEnabledForWorkspace({
-        env: {},
-        userConfig: { plugins: { enabledPlugins: { [id]: true, [current]: false } } },
-      }),
-      false,
-    );
-    assert.equal(
-      isOfficialCuaPluginEnabledForWorkspace({
-        env: {},
-        userConfig: { plugins: { enabledPlugins: { [current]: true }, suppressedBuiltins: [id] } },
-      }),
-      false,
-    );
-  }
+test("broker enablement and runtime features accept only lcode-plugins-official and reject retired/personal IDs", () => {
+  assert.equal(isRetiredZCodePluginId(retired), true);
+  assert.equal(
+    isPotentialLCodeCuaAgentMcpServer({
+      command: "node",
+      env: [{ name: "LCODE_PLUGIN_ID", value: current }],
+    }),
+    true,
+  );
+  assert.equal(
+    isOfficialCuaPluginEnabledForWorkspace({
+      env: {},
+      userConfig: { plugins: { enabledPlugins: { [current]: true } } },
+    }),
+    true,
+  );
+  assert.equal(
+    resolvePluginRuntimeFeatures({
+      plugins: [{ id: current, enabled: true, rootPath: "/fixture" }],
+    }).computerUse,
+    true,
+  );
+  assert.equal(
+    resolvePluginRuntimeFeatures({
+      plugins: [{ id: retired, enabled: true, rootPath: "/fixture" }],
+    }).computerUse,
+    undefined,
+  );
   assert.equal(
     isOfficialCuaPluginEnabledForWorkspace({
       env: {},
@@ -186,8 +182,11 @@ test("broker enablement and frozen runtime features use exactly the shared alias
     false,
   );
   assert.equal(
-    canonicalizeLCodePluginId("browser-use@zcode-plugins-official"),
-    "browser-use@lcode-plugins-official",
+    isPotentialLCodeCuaAgentMcpServer({
+      command: "node",
+      env: [{ name: "LCODE_PLUGIN_ID", value: retired }],
+    }),
+    false,
   );
   assert.equal(
     isPotentialLCodeCuaAgentMcpServer({
@@ -198,67 +197,48 @@ test("broker enablement and frozen runtime features use exactly the shared alias
   );
 });
 
-test("retiring the old source preserves explicit installed state but hides the legacy CDN catalog", async (t) => {
+test("retiring zcode-plugins-official purges old marketplace entry while preserving personal sources", async (t) => {
   const { options } = await fixture(t);
   const storageRoot = options.pluginStorageRoot;
-  const catalogPath = join(storageRoot, "marketplaces", market, "marketplace.json");
-  await mkdir(join(storageRoot, "marketplaces", market), { recursive: true });
-  const catalog = JSON.stringify({
-    name: market,
-    plugins: [{ name: "retained-fixture", source: "fixture" }],
-  });
-  const installed = JSON.stringify({
-    version: 1,
-    plugins: [
-      {
-        id: `retained-fixture@${market}`,
-        name: "retained-fixture",
-        marketplace: market,
-        scope: "user",
-        version: "1",
-        installPath: "fixture",
-        installedAt: "fixture",
-      },
-    ],
-  });
-  await writeFile(catalogPath, catalog);
-  await writeFile(join(storageRoot, "installed_plugins.json"), installed);
   const personal = {
     id: "personal",
     name: "personal",
     pluginCount: 0,
     source: { source: "directory", path: "/fixture/personal" },
   };
+  await mkdir(storageRoot, { recursive: true });
   await writeFile(
     join(storageRoot, "known_marketplaces.json"),
     JSON.stringify({
       marketplaces: [
-        { id: market, name: market, source: { source: "url", url: retiredUrl }, pluginCount: 1 },
+        {
+          id: retiredMarket,
+          name: retiredMarket,
+          source: { source: "url", url: retiredUrl },
+          pluginCount: 1,
+        },
         personal,
       ],
     }),
   );
   const records = ensureDefaultPluginMarketplaces(storageRoot);
+  assert.equal(
+    records.some((item) => item.id === retiredMarket),
+    false,
+  );
   assert.deepEqual(records.find((item) => item.id === market).source, { source: "builtin" });
   assert.deepEqual(
     records.find((item) => item.id === "personal"),
     personal,
   );
   await updateMarketplace({ marketplace: market, storageRoot });
-  await updateMarketplace({ marketplace: market, storageRoot });
   assert.deepEqual(
     loadKnownMarketplacesSync(storageRoot).find((item) => item.id === market).source,
     { source: "builtin" },
   );
-  assert.equal(await readFile(catalogPath, "utf8"), catalog);
-  assert.deepEqual(loadMarketplaceManifestSync(storageRoot, market).plugins, []);
-  assert.equal(await readFile(join(storageRoot, "installed_plugins.json"), "utf8"), installed);
-  assert.equal(
-    (await readFile(join(storageRoot, "known_marketplaces.json"), "utf8")).includes(retiredUrl),
-    false,
-  );
   await assert.rejects(
-    addMarketplace({ source: { source: "url", url: retiredUrl }, storageRoot }),
-    /源已停用/,
+    addMarketplace({ storageRoot, source: { source: "url", url: retiredUrl } }),
+    /停用/,
   );
+  assert.deepEqual(loadMarketplaceManifestSync(storageRoot, market).plugins, []);
 });

@@ -49,7 +49,7 @@ test(
       import {PluginDetailRow} from ${modulePath("settings/InstalledPluginManagement.tsx")};
       import {TooltipProvider} from ${modulePath("components/ui/tooltip.tsx")};
       window.actions=[];const root=createRoot(document.getElementById('root'));
-      const base={id:${JSON.stringify(plugin.id)},name:'computer-use',marketplace:'zcode-plugins-official',installed:true,restorable:false,orphaned:false,info:{source:'official',enabled:true}};
+      const base={id:${JSON.stringify(plugin.id)},name:'computer-use',marketplace:'lcode-plugins-official',installed:true,restorable:false,orphaned:false,info:{source:'official',enabled:true}};
       const actions={operationId:null,onInstall:()=>{},onUpdate:()=>{},onUninstall:id=>window.actions.push(['uninstall',id]),onSetEnabled:(id,value)=>window.actions.push(['enabled',id,value])};
       window.renderMenu=(personal=false)=>root.render(React.createElement(TooltipProvider,null,React.createElement(PluginStoreItemMenu,{item:personal?{...base,id:'computer-use@personal',info:{source:'marketplace',enabled:true}}:base,actions})));
       window.renderDetail=()=>root.render(React.createElement(TooltipProvider,null,React.createElement(PluginStoreDetailView,{

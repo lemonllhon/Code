@@ -18,7 +18,7 @@ test("resolveOfficialPluginCacheRoots reads bundled-marketplace.json and rejects
   await mkdir(validRoot, { recursive: true });
   await mkdir(olderRoot, { recursive: true });
 
-  const bundledDir = join(storageRoot, "marketplaces", "zcode-plugins-official");
+  const bundledDir = join(storageRoot, "marketplaces", "lcode-plugins-official");
   await mkdir(bundledDir, { recursive: true });
   await writeFile(
     join(bundledDir, "bundled-marketplace.json"),

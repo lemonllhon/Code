@@ -49,7 +49,7 @@ test("insights is loaded by the original command adapter and all offline scripts
   for (const name of ["lcode-insights.mjs", "insight-evaluation.mjs", "insight-evidence.mjs"])
     await copyFile(
       assets[
-        `${seaOfficialPluginAssetPrefix}zcode-plugins-official/lemon-workflow/0.1.1/scripts/${name}`
+        `${seaOfficialPluginAssetPrefix}lcode-plugins-official/lemon-workflow/0.1.1/scripts/${name}`
       ],
       join(standalone, name),
     );

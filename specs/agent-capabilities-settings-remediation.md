@@ -16,14 +16,14 @@
 
 ### 1. 官方插件物理缓存与资料根（`LCODE_DATA_BASE_DIR`）
 
-- 官方内置插件物理缓存目录固定为 `<pluginsStorageRoot>/cache/lcode-plugins-official/<name>/<version>`，活跃版本由 CLI 写入的 `marketplaces/zcode-plugins-official/bundled-marketplace.json` 权威指定；缺失分片时回退扫描 `cache/lcode-plugins-official/<name>/<version>`（跳过 `.backup`、`.seed-lock`、`.tmp-` 瞬态目录，版本号按数字感知降序选取最新）。
-- `@lcode/shared/node` 的 `officialPluginCache.ts` 是服务侧解析官方插件缓存目录的唯一共享入口，供 `skillsService`、`commandsService` 与 `subagentsService` 复用，不再各自扫描已迁移删除的 `cache/zcode-plugins-official`。
+- 官方内置插件物理缓存目录固定为 `<pluginsStorageRoot>/cache/lcode-plugins-official/<name>/<version>`，活跃版本由 CLI 写入的 `marketplaces/lcode-plugins-official/bundled-marketplace.json` 权威指定；缺失分片时回退扫描 `cache/lcode-plugins-official/<name>/<version>`（跳过 `.backup`、`.seed-lock`、`.tmp-` 瞬态目录，版本号按数字感知降序选取最新）。
+- `@lcode/shared/node` 的 `officialPluginCache.ts` 是服务侧解析官方插件缓存目录的唯一共享入口，供 `skillsService`、`commandsService` 与 `subagentsService` 复用，彻底清退历史 `zcode-plugins-official`。
 - `skillsService`、`commandsService`、`hooksService`、`mcpSyncService`、`settingsSyncService`、Desktop `mcpUserDirectory` 以及 CLI `workspace-hook-trust-store` 统一遵循 `LCODE_DATA_BASE_DIR` / `setDataBaseDir()`，与 CLI `getDefaultConfigPath()` 保持同一用户配置文件位置（`<dataBaseDir>/.lcode/cli/config.json`）。
-- 官方插件 ID 匹配统一通过 `canonicalizeLCodePluginId` 完成；新旧身份（`@lcode-plugins-official` 与 `@zcode-plugins-official`）在创建器预填、技能/命令范围投影、图标与国际化映射中保持一致，同时不误匹配第三方同名插件。
+- 官方插件 ID 全部收敛为唯一 `<name>@lcode-plugins-official`（详见 `specs/retire-zcode-plugins-official.md`），创建器预填、技能/命令/钩子范围投影、图标与国际化映射均按完整官方 ID 精确匹配并隔离第三方同名插件。
 
 ### 2. 插件、添加插件市场与插件创建器
 
-- **插件创建器**：`pluginCreatorPrefill` 仅接受官方启用态插件创建器（`canonicalizeLCodePluginId(entry.pluginId) === LCODE_PLUGIN_CREATOR_ID && entry.scope === "plugin" && entry.enabled`），`usePluginCreator` 传递目标工作区完整解析上下文（含 `remoteSessionId`/`remoteTarget`）。
+- **插件创建器**：`pluginCreatorPrefill` 仅接受官方启用态插件创建器（`entry.pluginId === LCODE_PLUGIN_CREATOR_ID && entry.scope === "plugin" && entry.enabled`），`usePluginCreator` 传递目标工作区完整解析上下文（含 `remoteSessionId`/`remoteTarget`）。
 - **商店与添加插件市场导航**：
   - 当底层 `workspaceMainView` 已经是 `"plugin-store"` 时，从设置页再次触发「浏览插件」或「添加 → 添加插件市场」，`App.tsx` 必须同样调用 `preserveNextSettingsExit()`，防止关闭设置层时被 `useWorkspaceMainViewSettingsExit` 踢回对话页。
   - `PluginStorePage` 消费 `pluginStoreNavigation` 目标必须幂等且兼容 React StrictMode 双调用，避免 `intent: "add-marketplace"` 或 `pluginId` 在首次渲染中被提前清空。
@@ -53,7 +53,7 @@
   - 合并 `.lcode/commands` 与 `.agents/commands`（不再截断 `.agents/commands`）；按作用域独立去重（不再跨项目/用户作用域吞掉同名用户命令）；子目录命令命名空间对齐 CLI 的 `:` 分隔符；支持符号链接子目录；同时包含插件默认 `commands/` 与显式 `manifest.commands`；路径启用覆写键统一规范化。
   - `CommandFileParser` 仅在首行为 `---` 时解析 frontmatter（先归一化 `\r\n`），防止无 frontmatter 的 Markdown 水平分割线被误吞。
 - 命令 UI：
-  - `selectCommandsForScope` 与 `CommandsSection` 使用 `canonicalizeLCodePluginId` 匹配插件命令。
+  - `selectCommandsForScope` 与 `CommandsSection` 按完整插件 ID 精确匹配插件命令。
   - `SettingsPage` 为命令分区补充 `key`，`PluginsSection` 透传 `remoteSessionId`/`remoteTarget`，保存前检查 `rpcReady`。
   - 命令增删改启停/导入后同步刷新 Composer `/` 斜杠命令列表并失效预热草稿会话。
   - `CommandForm` 校验规则对齐 CLI 命令名约束（禁止前导 `-`/`_`、提示内置保留名）。

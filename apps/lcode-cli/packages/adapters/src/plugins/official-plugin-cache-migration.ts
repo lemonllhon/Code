@@ -1,7 +1,7 @@
 import { lstat, readFile, readdir, rm, rmdir } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
-import { canonicalizeLCodePluginId, resolveLCodePluginCacheMarketplaceId } from "@lcode/shared";
+import { RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID } from "@lcode/shared";
 import { isRecord } from "./helpers.js";
 import { INSTALLED_PLUGINS_FILE } from "./marketplace-files.js";
 import {
@@ -16,17 +16,16 @@ interface OfficialPluginCacheTarget {
   requiredPaths: readonly string[];
 }
 
-/** 调用方持有 plugin storage lock；只在新品牌资产完整后收尾旧 seed，不迁移用户 data。 */
+/**
+ * 调用方持有 plugin storage lock；在新 `lcode-plugins-official` 资产完整后收尾旧
+ * `cache/zcode-plugins-official` seed 目录与旧安装记录，不触碰无关目录。
+ */
 export async function completeOfficialPluginCacheMigration(
   storageRoot: string,
   targets: readonly OfficialPluginCacheTarget[],
 ): Promise<string[]> {
-  const oldCache = resolve(storageRoot, "cache", LCODE_OFFICIAL_PLUGIN_MARKETPLACE);
-  const newCache = resolve(
-    storageRoot,
-    "cache",
-    resolveLCodePluginCacheMarketplaceId(LCODE_OFFICIAL_PLUGIN_MARKETPLACE),
-  );
+  const oldCache = resolve(storageRoot, "cache", RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID);
+  const newCache = resolve(storageRoot, "cache", LCODE_OFFICIAL_PLUGIN_MARKETPLACE);
   if (!(await realDirectory(oldCache)) || !(await realDirectory(newCache))) return [];
   const state = normalizeInstalledPluginsState(
     await readJson(join(storageRoot, INSTALLED_PLUGINS_FILE)),
@@ -39,19 +38,21 @@ export async function completeOfficialPluginCacheMigration(
       resolve(target.rootPath) !== newRoot ||
       !(await realDirectory(join(newCache, target.name))) ||
       !(await realDirectory(newRoot))
-    )
+    ) {
       continue;
+    }
     const marker = await readJson(join(newRoot, ".lcode-plugin-seed.json"));
     const manifest = await readJson(join(newRoot, ".lcode-plugin", "plugin.json"));
     if (
-      !validMarker(marker, target.name, target.version) ||
+      !validCurrentMarker(marker, target.name, target.version) ||
       typeof marker.hash !== "string" ||
       !marker.hash ||
       !isRecord(manifest) ||
       manifest.name !== target.name ||
       manifest.version !== target.version
-    )
+    ) {
       continue;
+    }
     let complete = true;
     for (const path of target.requiredPaths) {
       const file = resolve(newRoot, path);
@@ -72,24 +73,20 @@ export async function completeOfficialPluginCacheMigration(
         (await readJson(join(oldRoot, ".zcode-plugin-seed.json")));
       const oldManifest = await readJson(join(oldRoot, ".lcode-plugin", "plugin.json"));
       if (
-        !validMarker(oldMarker, target.name, version.name) ||
+        !validRetiredMarker(oldMarker, target.name, version.name) ||
         !isRecord(oldManifest) ||
         oldManifest.name !== target.name ||
         oldManifest.version !== version.name ||
         !isRecord(oldManifest.author) ||
         !["Lemon", "Z.ai"].includes(String(oldManifest.author.name))
-      )
+      ) {
         continue;
-      const id = canonicalizeLCodePluginId(`${target.name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`);
-      // 先原子发布安装记录再移除目录；中途退出可继续重试，启停配置和 data key 不变。
-      let changed = false;
-      state.plugins = state.plugins.map((record) => {
-        if (canonicalizeLCodePluginId(record.id) !== id || resolve(record.installPath) !== oldRoot)
-          return record;
-        changed = true;
-        return { ...record, version: target.version, installPath: newRoot };
-      });
-      if (changed) await saveInstalledPlugins(storageRoot, state);
+      }
+      const nextPlugins = state.plugins.filter((record) => resolve(record.installPath) !== oldRoot);
+      if (nextPlugins.length !== state.plugins.length) {
+        state.plugins = nextPlugins;
+        await saveInstalledPlugins(storageRoot, state);
+      }
       await rm(oldRoot, { recursive: true, force: true });
       removed.push(oldRoot);
     }
@@ -103,8 +100,9 @@ async function removeEmptyDirectory(path: string): Promise<void> {
   try {
     await rmdir(path);
   } catch (error) {
-    if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? ""))
+    if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? "")) {
       throw error;
+    }
   }
 }
 
@@ -115,7 +113,7 @@ function within(root: string, path: string): boolean {
   const part = relative(root, path);
   return Boolean(part) && part !== ".." && !part.startsWith(`..${sep}`);
 }
-function validMarker(
+function validCurrentMarker(
   marker: unknown,
   name: string,
   version: string,
@@ -128,12 +126,27 @@ function validMarker(
     (marker.source === "filesystem" || marker.source === "sea")
   );
 }
+function validRetiredMarker(
+  marker: unknown,
+  name: string,
+  version: string,
+): marker is Record<string, unknown> {
+  return (
+    isRecord(marker) &&
+    (marker.marketplace === RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID ||
+      marker.marketplace === LCODE_OFFICIAL_PLUGIN_MARKETPLACE) &&
+    marker.plugin === name &&
+    marker.pluginVersion === version &&
+    (marker.source === "filesystem" || marker.source === "sea")
+  );
+}
 async function readJson(path: string): Promise<unknown> {
   try {
     return JSON.parse(await readFile(path, "utf8")) as unknown;
   } catch (error) {
-    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT")
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") {
       return undefined;
+    }
     throw error;
   }
 }

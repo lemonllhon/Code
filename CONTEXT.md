@@ -7,7 +7,7 @@
 ### 市场与来源
 
 **Official Marketplace（官方市场）**:
-历史存储归属 id 为 `zcode-plugins-official`，当前物理缓存固定为 `plugins/cache/lcode-plugins-official`；高级信息展示 Host 实际加载的根路径。当前 `builtin` 目录只展示 LCode 自身随包清单，不读取旧 ZCode CDN 快照或迁入的插件缓存。自建市场完成后由用户显式添加独立来源，不预置远程订阅。电脑控制、Browser Use 与共用 node-repl-host 均以 `@lcode-plugins-official` 身份发布 Lemon `0.1.0`，精确别名兼容历史配置；电脑控制默认启用，显式停用优先。市场是分发归属，不表示作者归属。
+唯一官方市场 id 为 `lcode-plugins-official`，目录、缓存与数据均固定在 `plugins/{marketplaces,cache,data}/lcode-plugins-official*`；高级信息展示 Host 实际加载的根路径。当前 `builtin` 目录只展示 LCode 自身随包清单，不再同步任何 ZCode 目录、插件或 CDN 资源；历史 `zcode-plugins-official` 与旧 ZCode CDN 来源已彻底清退并在启动时自动清理。自建市场完成后由用户显式添加独立来源，不预置远程订阅。所有 LCode 内置插件统一以 `@lcode-plugins-official` 身份发布；电脑控制默认启用，显式停用优先。市场是分发归属，不表示作者归属。
 _Avoid_: "官方"泛指一切受信市场
 
 **Builtin Plugin（内置插件）**:

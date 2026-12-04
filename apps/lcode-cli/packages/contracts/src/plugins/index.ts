@@ -4,7 +4,7 @@ import type { McpServerConfig } from "../interfaces/mcp.port.js";
 import type { SkillRoot } from "../skills/index.js";
 import type { ExecutionContext, TraceContext } from "../tracing/tracer.js";
 
-export const LCODE_OFFICIAL_PLUGIN_MARKETPLACE = "zcode-plugins-official";
+export const LCODE_OFFICIAL_PLUGIN_MARKETPLACE = "lcode-plugins-official";
 export const LCODE_INLINE_PLUGIN_MARKETPLACE = "inline";
 export const LCODE_PLUGIN_HOST_COMMAND = "__lcode-plugin-host";
 /**
@@ -264,7 +264,7 @@ export interface PluginDiscoverRequest {
   env?: Record<string, string | undefined>;
   // bootstrap 可以把"安全到默认就开"的 official plugin id 列表传进来,
   // 让用户不必先 `lcode plugins enable` 就能用 (例如纯内容型的 skill-creator)。
-  // 默认空集合, 现有 plugin (含 ios-simulator/android-emulator 这种重负载) 行为不变。
+  // 默认空集合, 按需启用的官方内置插件保持默认关闭。
   officialPluginsEnabledByDefault?: ReadonlySet<string>;
   officialPluginRoots?: string[];
   storageRoot: string;

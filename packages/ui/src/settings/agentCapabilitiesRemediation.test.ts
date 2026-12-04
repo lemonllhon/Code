@@ -16,7 +16,7 @@ import {
 } from "./mcpSettingsShared.js";
 import { buildServerList, DEFAULT_MCP_CONFIG, makeServerId } from "../store/mcpStoreHelpers.js";
 
-test("loadPluginCreatorPrefill matches canonical and legacy official plugin-creator IDs and rejects third-party", async () => {
+test("loadPluginCreatorPrefill matches official lcode-plugins-official ID and rejects legacy zcode/third-party", async () => {
   const makeSkill = (pluginId: string) => ({
     id: `plugin:${pluginId}:plugin-creator`,
     name: "plugin-creator",
@@ -33,40 +33,42 @@ test("loadPluginCreatorPrefill matches canonical and legacy official plugin-crea
   );
   assert.ok(canonical?.initialPrompt?.includes("plugin-creator"));
 
-  const legacy = await loadPluginCreatorPrefill(
-    async () => ({ skills: [makeSkill("plugin-creator@zcode-plugins-official")] as never }),
-    () => true,
-  );
-  assert.ok(legacy?.initialPrompt?.includes("plugin-creator"));
-
-  await assert.rejects(
-    loadPluginCreatorPrefill(
-      async () => ({ skills: [makeSkill("plugin-creator@third-party")] as never }),
-      () => true,
-    ),
-    /plugin_creator_unavailable/,
-  );
+  for (const untrusted of ["plugin-creator@zcode-plugins-official", "plugin-creator@third-party"]) {
+    await assert.rejects(
+      loadPluginCreatorPrefill(
+        async () => ({ skills: [makeSkill(untrusted)] as never }),
+        () => true,
+      ),
+      /plugin_creator_unavailable/,
+    );
+  }
   assert.equal(LCODE_PLUGIN_CREATOR_ID, "plugin-creator@lcode-plugins-official");
 });
 
-test("selectSkillsForScope and selectCommandsForScope canonicalize official plugin IDs across aliases", () => {
+test("selectSkillsForScope and selectCommandsForScope match exact lcode-plugins-official identities", () => {
   const scopedPlugins = [
     { id: "skill-creator@lcode-plugins-official", name: "skill-creator", enabled: true },
-    { id: "lemon-workflow@zcode-plugins-official", name: "lemon-workflow", enabled: true },
+    { id: "lemon-workflow@lcode-plugins-official", name: "lemon-workflow", enabled: true },
   ];
   const skills = selectSkillsForScope(
     [
       {
         name: "skill-creator",
         scope: "plugin",
-        pluginId: "skill-creator@zcode-plugins-official",
+        pluginId: "skill-creator@lcode-plugins-official",
         pluginName: "skill-creator",
       } as Parameters<typeof selectSkillsForScope>[0][number],
       {
         name: "workflow",
         scope: "plugin",
-        pluginId: "lemon-workflow@zcode-plugins-official",
+        pluginId: "lemon-workflow@lcode-plugins-official",
         pluginName: "lemon-workflow",
+      } as Parameters<typeof selectSkillsForScope>[0][number],
+      {
+        name: "retired",
+        scope: "plugin",
+        pluginId: "skill-creator@zcode-plugins-official",
+        pluginName: "skill-creator",
       } as Parameters<typeof selectSkillsForScope>[0][number],
     ],
     scopedPlugins,
@@ -79,6 +81,13 @@ test("selectSkillsForScope and selectCommandsForScope canonicalize official plug
       {
         id: "cmd1",
         name: "/create",
+        source: "plugin",
+        pluginName: "skill-creator",
+        pluginMarketplace: "lcode-plugins-official",
+      } as Parameters<typeof selectCommandsForScope>[0][number],
+      {
+        id: "cmd2",
+        name: "/retired",
         source: "plugin",
         pluginName: "skill-creator",
         pluginMarketplace: "zcode-plugins-official",

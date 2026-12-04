@@ -7,7 +7,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  canonicalizeLCodePluginId,
   TID_MCP_OPEN_AUTHORIZATION_BUTTON,
   TID_PLUGIN_MCP_SERVER_ROW,
   testId,
@@ -182,7 +181,7 @@ function PluginMcpServerList({
                 item={{
                   id: item.pluginId,
                   name: item.pluginName,
-                  listing: pluginListingById.get(canonicalizeLCodePluginId(item.pluginId)),
+                  listing: pluginListingById.get(item.pluginId),
                 }}
                 className="size-9 bg-background"
               />
@@ -920,10 +919,7 @@ export function McpSettingsSection({
     statusSnapshots,
   ]);
   const pluginListingById = useMemo(
-    () =>
-      new Map(
-        availablePlugins.map((plugin) => [canonicalizeLCodePluginId(plugin.id), plugin.listing]),
-      ),
+    () => new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing])),
     [availablePlugins],
   );
   const filteredMcpCount = filteredServers.length + pluginMcpServers.length;
@@ -1394,7 +1390,7 @@ export function McpSettingsSection({
               title={resolvePluginDisplayName(
                 {
                   name: group.pluginName,
-                  listing: pluginListingById.get(canonicalizeLCodePluginId(group.pluginId)),
+                  listing: pluginListingById.get(group.pluginId),
                 },
                 locale,
               )}

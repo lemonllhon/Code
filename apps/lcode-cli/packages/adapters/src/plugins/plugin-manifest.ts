@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginDiagnostic, PluginManifest } from "@lcode/contracts";
-import { canonicalizeLCodePluginId } from "@lcode/shared";
 import { directoryExists, fileExists, isRecord, throwIfAborted } from "./helpers.js";
 import { loadBundledOfficialPluginRootsSync } from "./official-marketplace.js";
 import type { LoadedPlugin, PluginAbortOptions, PluginCandidate } from "./types.js";
@@ -65,7 +64,7 @@ export function loadPlugin(
   const manifest = readManifest(manifestPath, diagnostics);
   if (!manifest) return null;
   return {
-    id: canonicalizeLCodePluginId(`${manifest.name}@${candidate.marketplace}`),
+    id: `${manifest.name}@${candidate.marketplace}`,
     manifest,
     manifestPath,
     marketplace: candidate.marketplace,

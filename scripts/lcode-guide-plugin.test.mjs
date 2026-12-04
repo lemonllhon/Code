@@ -18,8 +18,8 @@ import {
 } from "../apps/lcode-cli/packages/bootstrap/src/app/official-plugin-definitions.ts";
 import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS as settingsDefaults } from "../packages/shared/src/plugin-marketplaces.ts";
 import {
-  canonicalizeLCodePluginConfigRecord,
-  canonicalizeLCodePluginId,
+  isRetiredZCodePluginId,
+  stripRetiredZCodePluginConfigRecord,
 } from "../packages/shared/src/plugin-identity.ts";
 import { collectSeaOfficialPluginAssets } from "../apps/lcode-cli/packages/cli/scripts/sea-official-plugin-assets.mjs";
 import { REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS } from "../packages/server/src/remote/lcodeAgentOfficialPluginAssets.ts";
@@ -161,17 +161,25 @@ test("Desktop 共享 staging 包含真实 Guide 内容，缺失 reference 时拒
   await assert.rejects(stage(), (error) => error.message.includes(missing));
 });
 
-test("历史 Guide 身份和显式停用迁移，第三方同名保持独立", async (t) => {
+test("lcode-guide 使用唯一 lcode-plugins-official 身份，自动剔除历史 zcode 键且第三方独立", async (t) => {
   const { options } = await fixture(t, {
-    enabledPlugins: { [previous]: false },
-    options: { [previous]: { retained: "fixture" } },
+    enabledPlugins: { [previous]: false, [current]: false },
+    options: { [previous]: { obsolete: true }, [current]: { retained: "fixture" } },
   });
-  assert.equal(canonicalizeLCodePluginId(previous), current);
-  assert.equal(canonicalizeLCodePluginId("lcode-guide@zcode-plugins-official"), current);
-  assert.equal(canonicalizeLCodePluginId("zcode-guide@personal"), "zcode-guide@personal");
-  assert.deepEqual(canonicalizeLCodePluginConfigRecord({ [previous]: true, [current]: false }), {
-    [current]: false,
-  });
+  assert.equal(isRetiredZCodePluginId(previous), true);
+  assert.equal(isRetiredZCodePluginId("lcode-guide@zcode-plugins-official"), true);
+  assert.equal(isRetiredZCodePluginId("zcode-guide@personal"), false);
+  assert.deepEqual(
+    stripRetiredZCodePluginConfigRecord({
+      [previous]: true,
+      [current]: false,
+      "zcode-guide@personal": true,
+    }),
+    {
+      [current]: false,
+      "zcode-guide@personal": true,
+    },
+  );
   const guide = resolveLCodePlugins(options).plugins.find((p) => p.id === current);
   assert.equal(guide.enabled, false);
   assert.equal(guide.configuredOptions.retained, "fixture");
@@ -182,7 +190,7 @@ test("历史 Guide 身份和显式停用迁移，第三方同名保持独立", a
   const projectConfigPath = join(options.workingDirectory, "project.json");
   await writeFile(
     projectConfigPath,
-    JSON.stringify({ plugins: { enabledPlugins: { [previous]: false } } }),
+    JSON.stringify({ plugins: { enabledPlugins: { [current]: false } } }),
   );
   assert.equal(
     resolveLCodePlugins({ ...options, projectConfigPath }).plugins.find((p) => p.id === current)

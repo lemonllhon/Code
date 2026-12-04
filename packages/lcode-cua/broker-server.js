@@ -47,12 +47,6 @@ export {
 
 const PLUGIN_AUTHORITY_ENV = "LCODE_CUA_PLUGIN_AUTHORITY";
 const OFFICIAL_CUA_PLUGIN_ID = "computer-use@lcode-plugins-official";
-// 独立 JS Helper 不依赖 TS 工作区；别名集合与 shared/plugin-identity 由回归测试机械核对。
-const CUA_PLUGIN_ID_ALIASES = [
-  OFFICIAL_CUA_PLUGIN_ID,
-  "computer-use@zcode-plugins-official",
-  "zcode-cua@zcode-plugins-official",
-];
 const DEFAULT_HEALTH_TIMEOUT_MS = 30_000;
 const DEFAULT_STARTUP_DEADLINE_MS = 1_000;
 const DEFAULT_PERMISSION_LAUNCH_TIMEOUT_MS = 10_000;
@@ -1417,14 +1411,15 @@ function readPluginEnabled(config) {
   if (!isRecord(config?.plugins)) return undefined;
   const enabled = config.plugins.enabledPlugins;
   if (!isRecord(enabled)) return undefined;
-  const id = CUA_PLUGIN_ID_ALIASES.find((candidate) => typeof enabled[candidate] === "boolean");
-  return id === undefined ? undefined : enabled[id];
+  return typeof enabled[OFFICIAL_CUA_PLUGIN_ID] === "boolean"
+    ? enabled[OFFICIAL_CUA_PLUGIN_ID]
+    : undefined;
 }
 
 function hasOfficialCuaPluginSuppression(config) {
   return (
     Array.isArray(config?.plugins?.suppressedBuiltins) &&
-    config.plugins.suppressedBuiltins.some((id) => CUA_PLUGIN_ID_ALIASES.includes(id))
+    config.plugins.suppressedBuiltins.includes(OFFICIAL_CUA_PLUGIN_ID)
   );
 }
 
@@ -1541,7 +1536,7 @@ export function isPotentialLCodeCuaAgentMcpServer(server) {
   if (
     serverEnvironmentEntries(server).some((entry) => {
       if (!isRecord(entry) || entry.name !== "LCODE_PLUGIN_ID") return false;
-      return CUA_PLUGIN_ID_ALIASES.includes(entry.value);
+      return entry.value === OFFICIAL_CUA_PLUGIN_ID;
     })
   ) {
     return true;

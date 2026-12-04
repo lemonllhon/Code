@@ -1,4 +1,5 @@
 import { isOfficialMarketplaceId, LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
+import { isRetiredOfficialPluginMarketplaceId } from "@lcode/shared";
 import { appendPluginSourceCleanupError, cleanupPluginSourceBestEffort } from "./helpers.js";
 import type { AtomicDirectoryActivation } from "./atomic-directory.js";
 import { throwIfPluginOperationAborted } from "./marketplace-files.js";
@@ -80,6 +81,11 @@ export async function addMarketplace(input: {
       signal: operationSignal,
     });
     throwIfPluginOperationAborted(operationSignal);
+    if (isRetiredOfficialPluginMarketplaceId(loaded.manifest.name)) {
+      throw new Error(
+        `Cannot add a marketplace named "${loaded.manifest.name}": legacy ZCode marketplace id is permanently retired.`,
+      );
+    }
     if (isOfficialMarketplaceId(loaded.manifest.name) && loaded.manifest.name !== input.trustedId) {
       throw new Error(
         `Cannot add a marketplace named "${loaded.manifest.name}": that id is reserved for the official marketplace.`,

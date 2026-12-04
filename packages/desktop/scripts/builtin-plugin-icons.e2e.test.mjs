@@ -45,11 +45,11 @@ test(
       import {buildSessionPluginIconMap} from ${source("v4/pluginReferenceIconProjection.ts")};
       import {buildStoreItems} from ${source("settings/pluginStoreListing.ts")};
       import {THEME_OPTIONS} from ${source("themeConfig.ts")};
-      import {DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,LCODE_NODE_REPL_HOST_PLUGIN_ID,lcodePluginIdAliases} from '@lcode/shared';
-      const names={'browser-use':'浏览器操作','computer-use':'电脑控制','skill-creator':'技能创建器','lcode-guide':'LCode 使用指南','lemon-workflow':'Lemon 工作流','lemon-video-studio':'Lemon 视频工坊','plugin-creator':'插件创建器','documents':'文档','pdf':'PDF','presentations':'演示文档','spreadsheets':'电子表格','image-search':'搜图'};
+      import {DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,LCODE_NODE_REPL_HOST_PLUGIN_ID} from '@lcode/shared';
+      const names={'browser-use':'浏览器操作','computer-use':'电脑控制','skill-creator':'技能创建器','lcode-guide':'LCode 使用指南','lemon-workflow':'Lemon 工作流','lemon-video-studio':'Lemon 视频工坊','plugin-creator':'插件创建器'};
       const rows=[...DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,'lemon-video-studio@lcode-plugins-official'].filter(id=>id!==LCODE_NODE_REPL_HOST_PLUGIN_ID).map(id=>({id,name:id.split('@')[0],listing:{icon:'https://example.invalid/unexpected.png'}}));
       const sessionIcons=buildSessionPluginIconMap('session',rows.map(row=>({pluginId:row.id})));
-      window.fixture={rows,resolvePluginIconSource,isTrustedPluginIconSource,lcodePluginIdAliases,sessionIcons,themes:THEME_OPTIONS.filter(t=>t.base!=='dynamic'),workspaceIcons:buildSessionPluginIconMap('workspace',rows.map(row=>({pluginId:row.id})))};
+      window.fixture={rows,resolvePluginIconSource,isTrustedPluginIconSource,sessionIcons,themes:THEME_OPTIONS.filter(t=>t.base!=='dynamic'),workspaceIcons:buildSessionPluginIconMap('workspace',rows.map(row=>({pluginId:row.id})))};
       createRoot(document.getElementById('root')).render(React.createElement('main',{className:'grid grid-cols-2 gap-4 p-6 sm:grid-cols-3 lg:grid-cols-6'},...rows.map(item=>React.createElement('article',{'data-plugin-id':item.id,key:item.id,className:'flex flex-col items-center gap-4 rounded-xl bg-card p-4'},React.createElement(PluginStoreAvatar,{item,className:'size-16'}),React.createElement('span',{className:'text-ui-base font-medium'},names[item.name]),React.createElement('div',{className:'flex items-center gap-3'},React.createElement(PluginStoreAvatar,{item,className:'size-9'}),React.createElement(PluginIcon,{pluginId:item.id,src:sessionIcons.get(item.id),className:'size-6'}))))));
       const personalId='project-helper@fixture';
       const svg='data:image/svg+xml;base64,'+btoa('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>');
@@ -124,10 +124,8 @@ test(
           newSources: names.map((name) =>
             f.resolvePluginIconSource(f.rows.find((row) => row.name === name).id),
           ),
-          aliasesMatch: f.rows.every((row) =>
-            f
-              .lcodePluginIdAliases(row.id)
-              .every((id) => f.resolvePluginIconSource(id) === f.resolvePluginIconSource(row.id)),
+          retiredRejected: f.rows.every(
+            (row) => f.resolvePluginIconSource(row.name + "@zcode-plugins-official") === undefined,
           ),
           personalMatches: names.map(
             (name) => f.resolvePluginIconSource(name + "@personal") ?? null,
@@ -147,9 +145,9 @@ test(
       }, newIcons);
       for (const src of facts.newSources) assert.match(src ?? "", /^data:image\/svg\+xml/u);
       assert.equal(new Set(facts.newSources).size, newIcons.length);
-      assert.equal(facts.aliasesMatch, true);
+      assert.equal(facts.retiredRejected, true);
       assert.deepEqual(facts.personalMatches, Array(newIcons.length).fill(null));
-      assert.equal(facts.sessionCount, 12);
+      assert.equal(facts.sessionCount, 7);
       assert.equal(facts.workspaceCount, 0);
       assert.equal(facts.unsafeAllowed, false);
       assert.equal(
@@ -169,12 +167,12 @@ test(
         );
         await page.waitForFunction(
           () =>
-            document.querySelectorAll("article img").length === 36 &&
+            document.querySelectorAll("article img").length === 21 &&
             [...document.querySelectorAll("article img")].every(
               (img) => img.complete && img.naturalWidth > 0,
             ),
         );
-        assert.equal(await page.locator("article img").count(), 36);
+        assert.equal(await page.locator("article img").count(), 21);
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
           false,

@@ -6,35 +6,26 @@ export type {
 } from "./official-plugin-contracts.js";
 import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
 import {
-  canonicalizeLCodePluginId,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
   LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID,
   LCODE_NODE_REPL_HOST_PLUGIN_ID,
 } from "@lcode/shared";
 
-// 内置插件的商店信息 seed（原样写入官方 marketplace.json 的条目 raw，键名与 CDN 目录
-// schema 一致：displayName_i18n / examplePrompts_i18n 等），解析复用 adapter 的
-// parseEntryStoreListing。icon 指向官方 assets CDN；请求失败时 UI 会安全降级为默认图标。
+// 内置插件的商店信息 seed（写入官方 `lcode-plugins-official` marketplace.json），
+// 展示图标由 UI 本地打包资源提供，不依赖外部 CDN。
 
 const OFFICIAL_BROWSER_USE_PLUGIN_NAME = "browser-use";
 export const OFFICIAL_BROWSER_USE_PLUGIN_ID = LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID;
 /**
  * node_repl 宿主。它不是面向用户的插件：没有 skill、没有 listing、不进市场，唯一职责是
  * 携带 `dist/mcp/server.js` 这个 Browser Use 与 Computer Use 共用的运行时产物。
- *
- * 为什么它需要成为一个 seed 单元：宿主产物过去长在 browser-use 包里，于是
- * resolveBuiltInNodeReplMcpServers 只能在 browser-use 的 rootPath 下找它 —— browser-use
- * 包缺失时，即便 Computer Use 自己启用也拿不到宿主。做成独立 seed 单元后，两个插件
- * 各自只贡献自己的领域资产，谁启用都能拿到同一个宿主。
  */
 export const OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME = "node-repl-host";
 export const OFFICIAL_NODE_REPL_HOST_PLUGIN_ID = LCODE_NODE_REPL_HOST_PLUGIN_ID;
 const OFFICIAL_CUA_PLUGIN_NAME = "computer-use";
 export const OFFICIAL_CUA_PLUGIN_ID = LCODE_CUA_OFFICIAL_PLUGIN_ID;
 
-const ZAI_AUTHOR = { name: "Z.ai", url: "https://z.ai" } as const;
 const LEMON_AUTHOR = { name: "Lemon" } as const;
-const OFFICIAL_PLUGIN_ASSETS_BASE_URL = "https://cdn-zcode.z.ai/lcode/official-plugin/assets";
 
 const OFFICIAL_NODE_REPL_HOST_REQUIRED_SEED_PATHS = [
   "NOTICE.md",
@@ -64,7 +55,7 @@ const OFFICIAL_CUA_REQUIRED_SEED_PATHS = [
   "skills/computer-use/SKILL.md",
 ] as const;
 
-// Lemon Guide 是配置/排障内容包；命令、技能、参考与示例必须完整，不能发布空壳或旧工作流正文。
+// Lemon Guide 是配置/排障内容包；命令、技能、参考与示例必须完整。
 const OFFICIAL_LCODE_GUIDE_REQUIRED_SEED_PATHS = [
   "README.md",
   "NOTICE.md",
@@ -107,15 +98,10 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
   {
     // 无 listing：宿主不进市场、不对用户露出。它必须始终可用，因为 node_repl 的注册门禁
     // 是「Browser Use 或 Computer Use 任一启用」，宿主自己不参与那个判断。
-    //
-    // 这里的 defaultEnabled 不违反「仅限内容型插件」那条约定（见下方 computer-use 的说明）：
-    // 约定要防的是「首启即注入整套工具集并拉起 Helper」，而 seed 宿主两件都不做——工具是否
-    // 进模型工具池由两个能力插件的启停决定，Helper 由 SDK 首次调用时才拉起。
     defaultEnabled: true,
     name: OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME,
     requiredSeedPaths: OFFICIAL_NODE_REPL_HOST_REQUIRED_SEED_PATHS,
     rootCandidates: [
-      // 仓库根启动也必须使用本仓库源码，不能依赖旧用户缓存掩盖 host 缺失。
       "apps/lcode-cli/packages/node-repl-host",
       "packages/node-repl-host",
       "../node-repl-host",
@@ -125,28 +111,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     version: "0.1.0",
   },
   {
-    listing: {
-      author: ZAI_AUTHOR,
-      category: "developer-tools",
-      displayName: "Android Emulator",
-      displayName_i18n: { "zh-CN": "Android 模拟器" },
-      icon: `${OFFICIAL_PLUGIN_ASSETS_BASE_URL}/android-emulator/icon.png`,
-      description_i18n: {
-        "zh-CN": "提供 Android 开发工作流与模拟器自动化能力。",
-      },
-    },
-    name: "android-emulator",
-    rootCandidates: [
-      "packages/android-emulator-plugin",
-      "../android-emulator-plugin",
-      "../../android-emulator-plugin",
-      "../../../android-emulator-plugin",
-    ],
-    version: "0.1.0",
-  },
-  {
     // Lemon 的 Browser Use 发布包只贡献自己的 SDK/docs/skills；宿主 node_repl 独立注入。
-    // runtime 资产。默认启用仅控制「何时/如何用内置浏览器」的 skill 与 browser bridge。
     defaultEnabled: true,
     hostMcpServerNames: ["node_repl"],
     listing: {
@@ -154,7 +119,6 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       category: "productivity",
       displayName: "Browser Use",
       displayName_i18n: { "zh-CN": "浏览器操作" },
-      icon: `${OFFICIAL_PLUGIN_ASSETS_BASE_URL}/browser-use/icon.png`,
       description_i18n: {
         "zh-CN": "操作 LCode 内置浏览器，检查网页并验证交互。",
       },
@@ -162,104 +126,11 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     name: OFFICIAL_BROWSER_USE_PLUGIN_NAME,
     requiredSeedPaths: OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS,
     rootCandidates: [
-      // 与共用宿主一致，支持从仓库根直接 seed 当前 Lemon 发布物。
       "apps/lcode-cli/packages/browser-use-plugin",
       "packages/browser-use-plugin",
       "../browser-use-plugin",
       "../../browser-use-plugin",
       "../../../browser-use-plugin",
-    ],
-    // 插件 package/manifest 升版时遗漏官方 seed 版本，会继续加载旧缓存目录。
-    // package、manifest、definition 三处版本应保持一致，避免发布内容和安装版本再次分叉。
-    version: "0.1.0",
-  },
-  ...(
-    [
-      ["documents", "docx", "Documents", "Word文档"],
-      ["pdf", "pdf", "PDF", "PDF"],
-      ["presentations", "pptx", "Presentations", "演示文档"],
-      ["spreadsheets", "xlsx", "Spreadsheets", "电子表格"],
-    ] as const
-  ).map(
-    ([name, skill, displayName, chineseName]): OfficialPluginDefinition => ({
-      defaultEnabled: true,
-      listing: {
-        author: ZAI_AUTHOR,
-        category: "productivity",
-        displayName,
-        displayName_i18n: { "zh-CN": chineseName },
-        // 复用已发布的文档图标，拆分插件无需依赖新 CDN 资源。
-        icon: `${OFFICIAL_PLUGIN_ASSETS_BASE_URL}/document-skills/icon.png`,
-        description_i18n: { "zh-CN": `创建、编辑与审阅${chineseName}（${skill.toUpperCase()}）。` },
-      },
-      name,
-      requiredSeedPaths: ["agents/visual-judge.md", `skills/${skill}/SKILL.md`],
-      rootCandidates: [
-        `packages/${name}-plugin`,
-        `../${name}-plugin`,
-        `../../${name}-plugin`,
-        `../../../${name}-plugin`,
-      ],
-      version: "0.1.7",
-    }),
-  ),
-  {
-    // 沿用原聚合文档插件的官方搜图能力，仅拆出独立开关；认证仍由官方 MCP adapter 注入。
-    defaultEnabled: true,
-    listing: {
-      author: ZAI_AUTHOR,
-      category: "productivity",
-      displayName: "Image Search",
-      displayName_i18n: { "zh-CN": "搜图" },
-      description_i18n: { "zh-CN": "查找插图与参考配图。" },
-    },
-    name: "image-search",
-    requiredSeedPaths: [".mcp.json"],
-    rootCandidates: [
-      "packages/image-search-plugin",
-      "../image-search-plugin",
-      "../../image-search-plugin",
-      "../../../image-search-plugin",
-    ],
-    version: "0.1.1",
-  },
-  {
-    listing: {
-      author: ZAI_AUTHOR,
-      category: "developer-tools",
-      displayName: "iOS Simulator",
-      displayName_i18n: { "zh-CN": "iOS 模拟器" },
-      icon: `${OFFICIAL_PLUGIN_ASSETS_BASE_URL}/ios-simulator/icon.png`,
-      description_i18n: {
-        "zh-CN": "提供 iOS 开发工作流与模拟器自动化能力。",
-      },
-    },
-    name: "ios-simulator",
-    rootCandidates: [
-      "packages/ios-simulator-plugin",
-      "../ios-simulator-plugin",
-      "../../ios-simulator-plugin",
-      "../../../ios-simulator-plugin",
-    ],
-    version: "0.1.0",
-  },
-  {
-    listing: {
-      author: ZAI_AUTHOR,
-      category: "utilities",
-      displayName: "Restore Legacy Sessions",
-      displayName_i18n: { "zh-CN": "恢复旧版会话" },
-      icon: `${OFFICIAL_PLUGIN_ASSETS_BASE_URL}/restore-legacy-sessions/icon.png`,
-      description_i18n: {
-        "zh-CN": "将旧版会话恢复为 LCode 任务与会话记录。",
-      },
-    },
-    name: "restore-legacy-sessions",
-    rootCandidates: [
-      "packages/restore-legacy-sessions-plugin",
-      "../restore-legacy-sessions-plugin",
-      "../../restore-legacy-sessions-plugin",
-      "../../../restore-legacy-sessions-plugin",
     ],
     version: "0.1.0",
   },
@@ -269,7 +140,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     // dynamic workflow runtime 持有，插件本身不建立第二份状态或后台进程。
     defaultEnabled: true,
     listing: {
-      author: { name: "Lemon" },
+      author: LEMON_AUTHOR,
       category: "developer-tools",
       displayName: "Lemon Workflow",
       displayName_i18n: { "zh-CN": "Lemon 工作流" },
@@ -329,9 +200,6 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     defaultEnabled: true,
     name: OFFICIAL_CUA_PLUGIN_NAME,
     hostMcpServerNames: ["node_repl"],
-    // 用户露出名统一为「Computer Use / 电脑控制」。公开内容包沿用 lcode-cua-plugin 路径，
-    // 原生 Helper identity 则由独立 Helper 发布契约维护；EN 描述基线走 manifest
-    // description，这里只放 zh-CN 覆盖；resolveLocalizedText 在 en-US 时回退到 manifest。
     listing: {
       author: LEMON_AUTHOR,
       category: "productivity",
@@ -340,12 +208,8 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       description_i18n: {
         "zh-CN": "自动化桌面应用：智能体驱动鼠标、键盘与界面元素，代你完成实际任务。",
       },
-      // 插件更名为 computer-use 后，CDN 图标仍发布在 lcode-cua 目录；沿用资源路径避免 404。
-      icon: `${OFFICIAL_PLUGIN_ASSETS_BASE_URL}/lcode-cua/icon.png`,
     },
     rootCandidates: [
-      // 仓库根直接运行 bootstrap（测试、开发 CLI）时，candidate base 是 repo root；
-      // 生产 staging 则以 apps/lcode-cli 或 resources/glm 为 base，下面的相对候选继续覆盖。
       "apps/lcode-cli/packages/lcode-cua-plugin",
       "packages/lcode-cua-plugin",
       "../lcode-cua-plugin",
@@ -353,29 +217,22 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../../lcode-cua-plugin",
     ],
     requiredSeedPaths: OFFICIAL_CUA_REQUIRED_SEED_PATHS,
-    // 这是 SDK/docs/skill 内容包；唯一可执行 MCP host 由 node-repl-host 提供，native runtime
-    // 只进入独立 Helper 资源。这里保持空数组，避免把开发机依赖或 producer 产物带入缓存。
     runtimeTopLevelPaths: [],
-    // 公开 plugin manifest、UI 展示、缓存路径和 SEA 清单必须使用同一版本。
     version: "0.1.1",
   },
 ];
 
-// 在 official plugin 定义里标了 defaultEnabled: true 的, 拼成 `<name>@<marketplace>` 形式,
-// 透传给 adapter 让它在用户没显式配置时默认开启 (内容型 plugin 才适用)。
-// 注意: 任何解析 plugin 的入口 (CLI 子命令 resolveLCodePlugins、应用启动 resolveStartupPlugins)
-// 都必须把这个集合传给 discoverNodePluginsSync, 否则 defaultEnabled 不生效。
+// 在 official plugin 定义里标了 defaultEnabled: true 的, 拼成 `<name>@lcode-plugins-official` 形式,
+// 透传给 adapter 让它在用户没显式配置时默认开启。
 export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set(
-  OFFICIAL_PLUGIN_DEFINITIONS.filter((definition) => definition.defaultEnabled).map((definition) =>
-    canonicalizeLCodePluginId(`${definition.name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`),
+  OFFICIAL_PLUGIN_DEFINITIONS.filter((definition) => definition.defaultEnabled).map(
+    (definition) => `${definition.name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`,
   ),
 );
 
 export function resolveOfficialPluginHostMcpServerNames(pluginId: string): string[] {
   const definition = OFFICIAL_PLUGIN_DEFINITIONS.find(
-    (candidate) =>
-      canonicalizeLCodePluginId(`${candidate.name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`) ===
-      canonicalizeLCodePluginId(pluginId),
+    (candidate) => `${candidate.name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}` === pluginId,
   );
   return definition?.hostMcpServerNames ? [...definition.hostMcpServerNames] : [];
 }

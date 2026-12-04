@@ -9,7 +9,7 @@ import { build } from "esbuild";
 import { resolveLCodePlugins } from "../apps/lcode-cli/packages/bootstrap/src/plugins.ts";
 import { createNodeSkillAdapter } from "../apps/lcode-cli/packages/adapters/src/skills/index.ts";
 import { createNodeCustomCommandAdapter } from "../apps/lcode-cli/packages/adapters/src/commands/index.ts";
-import { canonicalizeLCodePluginId } from "../packages/shared/src/plugin-identity.ts";
+import { isRetiredZCodePluginId } from "../packages/shared/src/plugin-identity.ts";
 import { OFFICIAL_PLUGIN_DEFINITIONS } from "../apps/lcode-cli/packages/bootstrap/src/app/official-plugin-definitions.ts";
 import { collectSeaOfficialPluginAssets } from "../apps/lcode-cli/packages/cli/scripts/sea-official-plugin-assets.mjs";
 import { REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS } from "../packages/server/src/remote/lcodeAgentOfficialPluginAssets.ts";
@@ -34,7 +34,7 @@ async function fixture(t) {
 }
 const sourceJson = async (path) => JSON.parse(await readFile(path, "utf8"));
 
-test("两个 Lemon 创建器默认可用，命令与技能关联，旧键 false 和第三方隔离", async (t) => {
+test("两个 Lemon 创建器默认可用，命令与技能关联，显式关闭与退役/第三方隔离", async (t) => {
   const root = await fixture(t);
   const config = join(root, "config.json");
   const options = {
@@ -53,8 +53,8 @@ test("两个 Lemon 创建器默认可用，命令与技能关联，旧键 false 
     assert.equal(metadata.enabled, true);
     const manifest = await sourceJson(join(metadata.rootPath, ".lcode-plugin/plugin.json"));
     assert.equal(manifest.author.name, "Lemon");
-    assert.equal(canonicalizeLCodePluginId(`${name}@zcode-plugins-official`), id);
-    assert.equal(canonicalizeLCodePluginId(`${name}@personal`), `${name}@personal`);
+    assert.equal(isRetiredZCodePluginId(`${name}@zcode-plugins-official`), true);
+    assert.equal(isRetiredZCodePluginId(`${name}@personal`), false);
     const command = await createNodeCustomCommandAdapter().loadCommand({
       roots: outcome.commandRoots,
       workingDirectory: root,
@@ -67,7 +67,7 @@ test("两个 Lemon 创建器默认可用，命令与技能关联，旧键 false 
     JSON.stringify({
       plugins: {
         enabledPlugins: {
-          "plugin-creator@zcode-plugins-official": false,
+          "plugin-creator@lcode-plugins-official": false,
           "skill-creator@lcode-plugins-official": false,
         },
       },
@@ -195,7 +195,7 @@ test("两个创建器的 links、SEA、Remote 和共享 staging 完整，缺脚�
   await assert.rejects(stage(), (error) => error.message.includes(missing));
 });
 
-test("创建器 canonical 与 legacy 身份使用同一本地图标，第三方同名不误匹配", async (t) => {
+test("创建器仅按 lcode-plugins-official 身份匹配本地图标，退役和第三方同名不误匹配", async (t) => {
   const root = await fixture(t);
   const outfile = join(root, "icon.cjs");
   await build({
@@ -210,7 +210,7 @@ test("创建器 canonical 与 legacy 身份使用同一本地图标，第三方�
   const { resolvePluginIconSource } = createRequire(import.meta.url)(outfile);
   const current = resolvePluginIconSource("plugin-creator@lcode-plugins-official");
   assert.ok(current);
-  assert.equal(resolvePluginIconSource("plugin-creator@zcode-plugins-official"), current);
+  assert.equal(resolvePluginIconSource("plugin-creator@zcode-plugins-official"), undefined);
   assert.equal(resolvePluginIconSource("plugin-creator@personal"), undefined);
 });
 

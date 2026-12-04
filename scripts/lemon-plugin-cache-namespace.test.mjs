@@ -40,8 +40,8 @@ async function fixture(t) {
 test("真实插件根、索引与安装缓存统一使用 lcode-plugins-official", async (t) => {
   const { storageRoot, outcome } = await fixture(t);
   assert.equal(
-    getPluginCacheDir(storageRoot, "zcode-plugins-official", "computer-use", "0.1.0"),
     getPluginCacheDir(storageRoot, "lcode-plugins-official", "computer-use", "0.1.0"),
+    join(storageRoot, "cache", "lcode-plugins-official", "computer-use", "0.1.0"),
   );
   assert.equal(
     getPluginCacheDir(storageRoot, "personal", "computer-use", "1.0.0"),
@@ -63,20 +63,20 @@ test("真实插件根、索引与安装缓存统一使用 lcode-plugins-official
   assert.equal(outcome.plugins.find((p) => p.name === "computer-use").enabled, false);
 });
 
-test("校验新资产后再清旧 seed，迁移安装记录且保留数据和停用配置；重复执行幂等", async (t) => {
+test("校验新资产后再清旧 zcode-plugins-official seed 与遗留安装记录；重复执行幂等", async (t) => {
   const { storageRoot, userConfigPath, targets, outcome } = await fixture(t);
   const cua = outcome.plugins.find((p) => p.name === "computer-use");
   const oldRoot = join(storageRoot, "cache", "zcode-plugins-official", "computer-use", "0.1.0");
   await cp(cua.rootPath, oldRoot, { recursive: true });
-  // 保留真实旧版夹具，证明升级更换版本根后仍复用原配置与 data。
-  for (const [path, field] of [
-    [".lcode-plugin/plugin.json", "version"],
-    [".lcode-plugin-seed.json", "pluginVersion"],
+  for (const [path, field, value] of [
+    [".lcode-plugin/plugin.json", "version", "0.1.0"],
+    [".lcode-plugin-seed.json", "pluginVersion", "0.1.0"],
+    [".lcode-plugin-seed.json", "marketplace", "zcode-plugins-official"],
   ]) {
     const target = join(oldRoot, path);
-    const value = JSON.parse(await readFile(target, "utf8"));
-    value[field] = "0.1.0";
-    await writeFile(target, JSON.stringify(value));
+    const parsed = JSON.parse(await readFile(target, "utf8"));
+    parsed[field] = value;
+    await writeFile(target, JSON.stringify(parsed));
   }
   const record = {
     id: "computer-use@zcode-plugins-official",
@@ -94,9 +94,7 @@ test("校验新资产后再清旧 seed，迁移安装记录且保留数据和停
   const config = await readFile(userConfigPath, "utf8");
   assert.deepEqual(await completeOfficialPluginCacheMigration(storageRoot, targets), [oldRoot]);
   await assert.rejects(access(oldRoot));
-  assert.deepEqual(JSON.parse(await readFile(recordsPath, "utf8")).plugins, [
-    { ...record, version: "0.1.1", installPath: cua.rootPath },
-  ]);
+  assert.deepEqual(JSON.parse(await readFile(recordsPath, "utf8")).plugins, []);
   assert.equal(await readFile(userConfigPath, "utf8"), config);
   assert.equal(await readFile(join(cua.dataPath, "retained.txt"), "utf8"), "retained");
   assert.deepEqual(await completeOfficialPluginCacheMigration(storageRoot, targets), []);

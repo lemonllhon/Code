@@ -210,7 +210,7 @@ test("SEA embeds a complete lemon workflow content plugin", async () => {
       );
       assert.ok(
         assets[
-          `${seaOfficialPluginAssetPrefix}zcode-plugins-official/lemon-workflow/0.1.1/${relativePath}`
+          `${seaOfficialPluginAssetPrefix}lcode-plugins-official/lemon-workflow/0.1.1/${relativePath}`
         ],
       );
     }

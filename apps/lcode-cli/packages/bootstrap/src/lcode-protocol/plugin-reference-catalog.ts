@@ -3,8 +3,6 @@
 // 且 plugins.ts 已接近 max-lines 门禁。
 import {
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-  canonicalizeLCodePluginId,
-  resolveLCodePluginStorageId,
   lcodeProtocolNotifications,
   lcodePluginsReferenceCatalogParamsSchema,
   lcodePluginsResolveSuggestedReferenceParamsSchema,
@@ -51,7 +49,7 @@ export async function getPluginReferenceCatalog(
     authority: session ? "session" : "workspace",
     plugins: await Promise.all(
       catalog.plugins.map(async (entry) => {
-        const pluginId = canonicalizeLCodePluginId(entry.pluginId);
+        const pluginId = entry.pluginId;
         const display = displayByPluginId.get(pluginId);
         const installed = packageById.get(pluginId);
         const packageIcon =
@@ -78,11 +76,10 @@ export async function resolveSuggestedPluginReference(
   signal?: AbortSignal,
 ): Promise<LCodePluginsResolveSuggestedReferenceResult> {
   const params = parseParams(lcodePluginsResolveSuggestedReferenceParamsSchema, rawParams);
-  const stableId = canonicalizeLCodePluginId(params.stableId.trim());
-  const storageId = resolveLCodePluginStorageId(stableId);
-  const at = storageId.lastIndexOf("@");
-  const pluginName = at > 0 ? storageId.slice(0, at) : "";
-  const marketplace = at > 0 ? storageId.slice(at + 1) : "";
+  const stableId = params.stableId.trim();
+  const at = stableId.lastIndexOf("@");
+  const pluginName = at > 0 ? stableId.slice(0, at) : "";
+  const marketplace = at > 0 ? stableId.slice(at + 1) : "";
   const diagnostic = (code: string, message: string): SharedPluginDiagnostic => ({
     code,
     message,
@@ -102,7 +99,7 @@ export async function resolveSuggestedPluginReference(
   ) {
     return unavailable(
       "plugin_suggested_reference_untrusted_source",
-      "推荐插件不是受信任的官方 zcode-plugins-official 来源",
+      `推荐插件不是受信任的官方 ${SUGGESTED_PLUGIN_MARKETPLACE} 来源`,
     );
   }
 
@@ -176,7 +173,9 @@ export async function resolveSuggestedPluginReference(
       // 刷新超时必须中止底层网络/进程；仅结束协议等待会让旧 operation 继续改写目录快照。
       refreshTimeout = setTimeout(() => {
         refreshTimedOut = true;
-        const timeoutError = new Error("刷新 zcode-plugins-official 超时（10000 ms）");
+        const timeoutError = new Error(
+          `刷新 ${SUGGESTED_PLUGIN_MARKETPLACE} 超时（10000 ms）`,
+        );
         timeoutError.name = "TimeoutError";
         refreshController.abort(timeoutError);
         reject(timeoutError);
@@ -283,7 +282,7 @@ function toReferenceCatalogEntry(
   icon: string | undefined,
   includeCategory = false,
 ): LCodePluginReferenceCatalogEntry {
-  const pluginId = canonicalizeLCodePluginId(entry.pluginId);
+  const pluginId = entry.pluginId;
   return {
     ...(includeCategory ? { category: display?.category ?? "other" } : {}),
     pluginId,
@@ -295,7 +294,7 @@ function toReferenceCatalogEntry(
     ...(display?.description ? { description: display.description } : {}),
     ...(display?.descriptionI18n ? { descriptionI18n: display.descriptionI18n } : {}),
     enabled: entry.enabled,
-    conflictingPluginIds: entry.conflictingPluginIds.map(canonicalizeLCodePluginId),
+    conflictingPluginIds: [...entry.conflictingPluginIds],
     skillQualifiedNames: entry.skillQualifiedNames,
     mcpServerNames: entry.mcpServerNames,
     subagentNames: entry.subagentNames ?? [],

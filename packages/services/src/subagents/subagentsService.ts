@@ -7,6 +7,7 @@ import {
   parsePluginSubagentModelSelectionOverrides,
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+  isRetiredZCodePluginId,
   modelSelectionSchema,
   type AgentCreateParams,
   type AgentDeleteParams,
@@ -396,22 +397,22 @@ async function discoverPluginAgents(params: {
 
 async function readPluginConfig(options?: SubagentStorageOptions): Promise<PluginConfigSummary> {
   try {
-    const configPath = join(resolveUserHomeDir(options), ".lcode", "cli", "config.json");
-    const raw = await readFile(configPath, "utf-8");
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isRecord(parsed)) return { enabledPlugins: {}, suppressedBuiltins: [] };
-    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-    const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
-    return {
-      enabledPlugins: Object.fromEntries(
-        Object.entries(enabledPlugins).filter(
-          (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
-        ),
-      ),
-      suppressedBuiltins: Array.isArray(plugins.suppressedBuiltins)
-        ? plugins.suppressedBuiltins.filter((id): id is string => typeof id === "string")
-        : [],
-    };
+    const path = join(resolveUserHomeDir(options), ".lcode", "cli", "config.json");
+    const parsed = JSON.parse(await readFile(path, "utf-8")) as unknown;
+    const plugins = isRecord(parsed) && isRecord(parsed.plugins) ? parsed.plugins : null;
+    if (!plugins) return { enabledPlugins: {}, suppressedBuiltins: [] };
+    const enabledPlugins: Record<string, boolean> = {};
+    if (isRecord(plugins.enabledPlugins)) {
+      for (const [k, v] of Object.entries(plugins.enabledPlugins)) {
+        if (typeof v === "boolean" && !isRetiredZCodePluginId(k)) enabledPlugins[k] = v;
+      }
+    }
+    const suppressedBuiltins = Array.isArray(plugins.suppressedBuiltins)
+      ? plugins.suppressedBuiltins.filter(
+          (id): id is string => typeof id === "string" && !isRetiredZCodePluginId(id),
+        )
+      : [];
+    return { enabledPlugins, suppressedBuiltins };
   } catch {
     return { enabledPlugins: {}, suppressedBuiltins: [] };
   }
@@ -426,7 +427,6 @@ async function readEnabledPluginRecords(
   const records = installed.filter(
     (record) =>
       config.enabledPlugins[record.id] === true &&
-      // 卸载抑制优先于遗留的安装/启用记录，不能只在缓存兜底时检查而复活官方插件。
       !(
         record.id.endsWith(`@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID}`) &&
         config.suppressedBuiltins.includes(record.id)

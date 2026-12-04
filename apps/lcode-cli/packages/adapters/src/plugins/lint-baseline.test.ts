@@ -126,13 +126,16 @@ test("marketplace installs dependency-first using manifest version and rejects o
     );
     await writeJson(join(sourceRoot, "marketplace.json"), {
       name: LCODE_OFFICIAL_PLUGIN_MARKETPLACE,
-      plugins: [],
+      plugins: [{ name: "hijacked", source: "./first" }],
     });
     await assert.rejects(
       addMarketplace({ source: { source: "directory", path: sourceRoot }, storageRoot }),
       /reserved for the official marketplace/,
     );
-    assert.equal(loadMarketplaceManifestSync(storageRoot, LCODE_OFFICIAL_PLUGIN_MARKETPLACE), null);
+    assert.deepEqual(
+      loadMarketplaceManifestSync(storageRoot, LCODE_OFFICIAL_PLUGIN_MARKETPLACE)?.plugins ?? [],
+      [],
+    );
     assert.equal(
       await readFile(
         join(storageRoot, "marketplaces", "fixture-market", "marketplace.json"),

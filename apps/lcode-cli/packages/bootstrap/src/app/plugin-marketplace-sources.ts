@@ -11,8 +11,8 @@ import {
 import type { PluginLoadOutcome } from "@lcode/contracts";
 import { isOfficialMarketplaceId } from "@lcode/contracts";
 import {
+  isRetiredOfficialPluginMarketplaceId,
   isRetiredOfficialPluginMarketplaceSource,
-  LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
 } from "@lcode/shared";
 import {
   createMarketplaceSourceRepointDiagnostic,
@@ -27,7 +27,7 @@ export function resolveDeclaredMarketplaceSources(input: {
     Object.entries(input.configResult.config.plugins.extraKnownMarketplaces ?? {})
       .filter(
         ([id, declaration]) =>
-          id !== LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID ||
+          !isRetiredOfficialPluginMarketplaceId(id) &&
           !isRetiredOfficialPluginMarketplaceSource(declaration.source),
       )
       .map(([marketplaceId, declaration]) => {

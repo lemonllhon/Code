@@ -1,5 +1,4 @@
 import type { Hook, LCodeAvailablePluginSummary, LCodePluginInfo } from "@lcode/shared";
-import { canonicalizeLCodePluginId } from "@lcode/shared";
 import type { WorkspaceHookReviewRequestPayload } from "@lcode/shared/lcode-protocol-v4";
 import type { HookScope, PluginHookRow } from "@/settings/HooksList.js";
 import { isUserVisiblePluginId, resolvePluginDisplayName } from "@/settings/pluginStoreListing.js";
@@ -71,28 +70,25 @@ export function buildScopedPluginHookRows(params: {
   scope: HookScope;
 }): PluginHookRow[] {
   const expectedScope = params.scope === "project" ? "workspace" : "user";
-  const listingById = new Map(
-    params.availablePlugins.map((plugin) => [canonicalizeLCodePluginId(plugin.id), plugin.listing]),
-  );
+  const listingById = new Map(params.availablePlugins.map((plugin) => [plugin.id, plugin.listing]));
   return params.plugins
     .filter(
       (plugin) =>
         plugin.enabled && plugin.packageStatus !== "missing" && isUserVisiblePluginId(plugin.id),
     )
-    .flatMap((plugin) => {
-      const canonicalId = canonicalizeLCodePluginId(plugin.id);
-      return (plugin.hookDetails ?? []).map((detail) => ({
+    .flatMap((plugin) =>
+      (plugin.hookDetails ?? []).map((detail) => ({
         detail,
         pluginEnabled: plugin.enabled,
-        pluginId: canonicalId,
+        pluginId: plugin.id,
         pluginName: plugin.name,
         pluginScope: expectedScope,
         pluginIconItem: {
           name: plugin.name,
-          listing: listingById.get(canonicalId),
+          listing: listingById.get(plugin.id),
         },
-      }));
-    });
+      })),
+    );
 }
 
 /**

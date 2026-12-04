@@ -873,7 +873,7 @@ test("MCP candidate detection is broad at the security boundary without proxy fa
     isPotentialLCodeCuaAgentMcpServer({
       command: "node",
       args: [],
-      env: [{ name: "LCODE_PLUGIN_ID", value: "computer-use@zcode-plugins-official" }],
+      env: [{ name: "LCODE_PLUGIN_ID", value: "computer-use@lcode-plugins-official" }],
     }),
     true,
   );
@@ -896,10 +896,10 @@ test("startup deadline rejects only the caller and leaves the shared startup int
 
 test("workspace plugin enablement follows explicit config with workspace precedence", () => {
   const enabled = {
-    plugins: { enabledPlugins: { "computer-use@zcode-plugins-official": true } },
+    plugins: { enabledPlugins: { "computer-use@lcode-plugins-official": true } },
   };
   const disabled = {
-    plugins: { enabledPlugins: { "computer-use@zcode-plugins-official": false } },
+    plugins: { enabledPlugins: { "computer-use@lcode-plugins-official": false } },
   };
   assert.equal(isOfficialCuaPluginEnabledForWorkspace({ env: {}, userConfig: enabled }), true);
   assert.equal(
@@ -927,13 +927,13 @@ test("workspace plugin discovery matches project config order and suppression re
   await writeFile(
     join(root, "lcode.json"),
     JSON.stringify({
-      plugins: { enabledPlugins: { "computer-use@zcode-plugins-official": true } },
+      plugins: { enabledPlugins: { "computer-use@lcode-plugins-official": true } },
     }),
   );
   await writeFile(
     join(nested, ".lcode", "config.json"),
     JSON.stringify({
-      plugins: { enabledPlugins: { "computer-use@zcode-plugins-official": false } },
+      plugins: { enabledPlugins: { "computer-use@lcode-plugins-official": false } },
     }),
   );
   assert.equal(
@@ -944,7 +944,7 @@ test("workspace plugin discovery matches project config order and suppression re
   await writeFile(
     join(nested, ".lcode", "config.json"),
     JSON.stringify({
-      plugins: { enabledPlugins: { "computer-use@zcode-plugins-official": true } },
+      plugins: { enabledPlugins: { "computer-use@lcode-plugins-official": true } },
     }),
   );
   assert.equal(
@@ -952,7 +952,7 @@ test("workspace plugin discovery matches project config order and suppression re
       env: {},
       workingDirectory: nested,
       userConfig: {
-        plugins: { suppressedBuiltins: ["computer-use@zcode-plugins-official"] },
+        plugins: { suppressedBuiltins: ["computer-use@lcode-plugins-official"] },
       },
     }),
     false,

@@ -4,8 +4,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import {
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-  canonicalizeLCodePluginConfigRecord,
-  canonicalizeLCodePluginId,
+  isRetiredZCodePluginId,
+  stripRetiredZCodePluginConfigRecord,
 } from "@lcode/shared";
 import { resolveOfficialPluginCacheRoots } from "@lcode/shared/node";
 import { getConfiguredDataBaseDir } from "../paths.js";
@@ -192,11 +192,11 @@ export async function readEffectivePluginConfig(
   const userPlugins = isRecord(userConfig.plugins) ? userConfig.plugins : {};
   let enabled = typeof userPlugins.enabled === "boolean" ? userPlugins.enabled : true;
   const dirs: string[] = readStringArray(userPlugins.dirs).map(resolvePluginConfigPath);
-  let enabledPlugins: Record<string, boolean> = canonicalizeLCodePluginConfigRecord(
+  let enabledPlugins: Record<string, boolean> = stripRetiredZCodePluginConfigRecord(
     readBooleanRecord(userPlugins.enabledPlugins),
   );
   const suppressedBuiltins = new Set<string>(
-    readStringArray(userPlugins.suppressedBuiltins).map(canonicalizeLCodePluginId),
+    readStringArray(userPlugins.suppressedBuiltins).filter((id) => !isRetiredZCodePluginId(id)),
   );
   let storageDir = readStorageDirFromConfig(userConfig);
 
@@ -211,12 +211,12 @@ export async function readEffectivePluginConfig(
       for (const dir of readStringArray(projectPlugins.dirs)) {
         dirs.push(resolveProjectPluginDir(dir, configPath));
       }
-      const projectEnabled = canonicalizeLCodePluginConfigRecord(
+      const projectEnabled = stripRetiredZCodePluginConfigRecord(
         readBooleanRecord(projectPlugins.enabledPlugins),
       );
       enabledPlugins = { ...enabledPlugins, ...projectEnabled };
       for (const suppressed of readStringArray(projectPlugins.suppressedBuiltins)) {
-        suppressedBuiltins.add(canonicalizeLCodePluginId(suppressed));
+        if (!isRetiredZCodePluginId(suppressed)) suppressedBuiltins.add(suppressed);
       }
       if (isRecord(projectConfig.storage) && typeof projectConfig.storage.dir === "string") {
         const trimmed = projectConfig.storage.dir.trim();
@@ -316,7 +316,8 @@ export async function discoverEnabledPluginsForWorkspace(
   for (const candidate of candidates) {
     const loaded = await readPluginManifestRecord(candidate.rootPath);
     if (!loaded) continue;
-    const pluginId = canonicalizeLCodePluginId(`${loaded.name}@${candidate.marketplace}`);
+    const pluginId = `${loaded.name}@${candidate.marketplace}`;
+    if (isRetiredZCodePluginId(pluginId)) continue;
     if (candidate.isOfficialCache && config.suppressedBuiltins.includes(pluginId)) {
       continue;
     }

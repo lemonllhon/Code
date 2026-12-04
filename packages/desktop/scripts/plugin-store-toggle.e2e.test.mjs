@@ -59,7 +59,7 @@ test(
       import {TooltipProvider} from ${source("components/ui/tooltip.tsx")};
       import {usePluginManagementStore} from ${source("store/pluginManagementStore.ts")};
       window.calls=[];window.refreshed=0;
-      const plugin={id:'plugin-creator@lcode-plugins-official',name:'plugin-creator',source:'official',marketplace:'zcode-plugins-official',enabled:true};
+      const plugin={id:'plugin-creator@lcode-plugins-official',name:'plugin-creator',source:'official',marketplace:'lcode-plugins-official',enabled:true};
       window.service={listPlugins:async()=>({plugins:[{...plugin},...(window.includePersonal?[{...plugin,id:'personal@fixture',name:'personal',source:'marketplace'}]:[])],diagnostics:[]}),getPluginsOverview:async()=>({marketplaces:[],availablePlugins:[],installedPlugins:[],restorableBuiltins:[],diagnostics:[]}),
         setPluginEnabled:async params=>{window.calls.push(params);await new Promise(resolve=>window.finishToggle=resolve);if(window.failNext){window.failNext=false;throw Error('fixture write failed')}plugin.enabled=params.enabled;return {plugin:{...plugin},enabled:plugin.enabled};}};
       window.store=usePluginManagementStore;

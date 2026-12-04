@@ -19,28 +19,36 @@ import {
   updatePluginOptionsInFileConfig,
   updateUiLocaleInFileConfig,
 } from "./index.js";
-import { CANONICAL_CUA_PLUGIN_ID, LEGACY_CUA_PLUGIN_ID } from "./schema.js";
+import { CANONICAL_CUA_PLUGIN_ID } from "./schema.js";
 import { withFileLock } from "@lcode/shared/node";
 
-test("CLI config patches serialize with Host writes; a synchronous migration defers on contention", async (t) => {
+const RETIRED_ZCODE_PLUGIN_ID = "computer-use@zcode-plugins-official";
+
+test("CLI config patches serialize with Host writes and strip retired zcode entries", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "lcode-cli-config-owner-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const path = join(directory, "config.json");
-  const legacy = { plugins: { enabledPlugins: { [LEGACY_CUA_PLUGIN_ID]: false } } };
-  await writeFile(path, JSON.stringify(legacy));
+  const initial = {
+    plugins: {
+      enabledPlugins: {
+        [RETIRED_ZCODE_PLUGIN_ID]: true,
+        [CANONICAL_CUA_PLUGIN_ID]: false,
+      },
+    },
+  };
+  await writeFile(path, JSON.stringify(initial));
   await withFileLock(path, async () => {
-    assert.equal(
-      loadFileConfig(path).config.plugins?.enabledPlugins?.[CANONICAL_CUA_PLUGIN_ID],
-      false,
-    );
-    assert.deepEqual(JSON.parse(await readFile(path, "utf8")), legacy);
+    const loaded = loadFileConfig(path).config.plugins?.enabledPlugins;
+    assert.equal(loaded?.[CANONICAL_CUA_PLUGIN_ID], false);
+    assert.equal(loaded?.[RETIRED_ZCODE_PLUGIN_ID], undefined);
+    assert.deepEqual(JSON.parse(await readFile(path, "utf8")), initial);
   });
   const ids = Array.from({ length: 12 }, (_, i) => "plugin-" + i);
   await Promise.all(ids.map((id) => updatePluginEnabledInFileConfig(path, id, true)));
   const entries = JSON.parse(await readFile(path, "utf8")).plugins.enabledPlugins;
   for (const id of ids) assert.equal(entries[id], true);
   assert.equal(entries[CANONICAL_CUA_PLUGIN_ID], false);
-  assert.equal(entries[LEGACY_CUA_PLUGIN_ID], undefined);
+  assert.equal(entries[RETIRED_ZCODE_PLUGIN_ID], undefined);
 });
 
 test("configuration store preserves owner notifications, scope and precedence", () => {
@@ -82,7 +90,7 @@ test("configuration store preserves owner notifications, scope and precedence", 
   assert.deepEqual(merged.plugins?.options, { example: { retained: true, newOption: 1 } });
 });
 
-test("file configuration preserves legacy migration, unrelated fields and option-level patches", async (t) => {
+test("file configuration purges retired zcode keys while preserving LCode fields and option patches", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "lcode-file-config-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const path = join(directory, "config.json");
@@ -92,27 +100,45 @@ test("file configuration preserves legacy migration, unrelated fields and option
       custom: { retained: true },
       ui: { theme: "dark" },
       plugins: {
-        enabledPlugins: { [LEGACY_CUA_PLUGIN_ID]: false },
-        options: { [LEGACY_CUA_PLUGIN_ID]: { retained: "fixture-value", clear: true } },
-        suppressedBuiltins: [LEGACY_CUA_PLUGIN_ID],
+        enabledPlugins: {
+          [RETIRED_ZCODE_PLUGIN_ID]: true,
+          [CANONICAL_CUA_PLUGIN_ID]: false,
+        },
+        options: {
+          [RETIRED_ZCODE_PLUGIN_ID]: { obsolete: true },
+          [CANONICAL_CUA_PLUGIN_ID]: { retained: "fixture-value", clear: true },
+        },
+        suppressedBuiltins: [RETIRED_ZCODE_PLUGIN_ID, CANONICAL_CUA_PLUGIN_ID],
+        extraKnownMarketplaces: {
+          "zcode-plugins-official": {
+            source: {
+              source: "url",
+              url: "https://cdn-zcode.z.ai/lcode/official-plugin/marketplace.json",
+            },
+          },
+        },
       },
     }),
   );
   const loaded = loadFileConfig(path);
   assert.equal(loaded.loaded, true);
   assert.equal(loaded.config.plugins?.enabledPlugins?.[CANONICAL_CUA_PLUGIN_ID], false);
+  assert.equal(loaded.config.plugins?.enabledPlugins?.[RETIRED_ZCODE_PLUGIN_ID], undefined);
   let persisted = JSON.parse(await readFile(path, "utf8"));
-  assert.equal(LEGACY_CUA_PLUGIN_ID in persisted.plugins.enabledPlugins, false);
+  assert.equal(RETIRED_ZCODE_PLUGIN_ID in persisted.plugins.enabledPlugins, false);
+  assert.equal(RETIRED_ZCODE_PLUGIN_ID in persisted.plugins.options, false);
+  assert.deepEqual(persisted.plugins.suppressedBuiltins, [CANONICAL_CUA_PLUGIN_ID]);
+  assert.deepEqual(persisted.plugins.extraKnownMarketplaces, {});
   assert.equal(persisted.plugins.options[CANONICAL_CUA_PLUGIN_ID].retained, "fixture-value");
   await updateUiLocaleInFileConfig(path, "zh-CN");
-  await updatePluginOptionsInFileConfig(path, LEGACY_CUA_PLUGIN_ID, { newOption: 2 }, ["clear"]);
-  await updatePluginEnabledInFileConfig(path, LEGACY_CUA_PLUGIN_ID, true);
+  await updatePluginOptionsInFileConfig(path, CANONICAL_CUA_PLUGIN_ID, { newOption: 2 }, ["clear"]);
+  await updatePluginEnabledInFileConfig(path, CANONICAL_CUA_PLUGIN_ID, true);
   const enabled = await enablePluginsByDefaultInFileConfig(path, [
     CANONICAL_CUA_PLUGIN_ID,
     "new-plugin",
   ]);
   assert.deepEqual(enabled.enabledIds, ["new-plugin"]);
-  await removePluginEnabledFromFileConfig(path, LEGACY_CUA_PLUGIN_ID);
+  await removePluginEnabledFromFileConfig(path, CANONICAL_CUA_PLUGIN_ID);
   persisted = JSON.parse(await readFile(path, "utf8"));
   assert.deepEqual(persisted.ui, { theme: "dark", locale: "zh-CN" });
   assert.deepEqual(persisted.custom, { retained: true });
@@ -121,9 +147,9 @@ test("file configuration preserves legacy migration, unrelated fields and option
     newOption: 2,
   });
   assert.equal(CANONICAL_CUA_PLUGIN_ID in persisted.plugins.enabledPlugins, false);
-  await addSuppressedBuiltinInFileConfig(path, LEGACY_CUA_PLUGIN_ID);
-  await removeSuppressedBuiltinInFileConfig(path, LEGACY_CUA_PLUGIN_ID);
-  const removed = await removePluginFromFileConfig(path, LEGACY_CUA_PLUGIN_ID);
+  await addSuppressedBuiltinInFileConfig(path, CANONICAL_CUA_PLUGIN_ID);
+  await removeSuppressedBuiltinInFileConfig(path, CANONICAL_CUA_PLUGIN_ID);
+  const removed = await removePluginFromFileConfig(path, CANONICAL_CUA_PLUGIN_ID);
   assert.equal(removed.removedOptions, true);
   persisted = JSON.parse(await readFile(path, "utf8"));
   assert.deepEqual(persisted.plugins.suppressedBuiltins, []);

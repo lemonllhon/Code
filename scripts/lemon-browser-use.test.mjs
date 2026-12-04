@@ -4,10 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import {
-  canonicalizeLCodePluginId,
-  canonicalizeLCodePluginConfigRecord,
-  lcodePluginIdAliases,
-  resolveLCodePluginStorageId,
+  isRetiredZCodePluginId,
+  stripRetiredZCodePluginConfigRecord,
 } from "../packages/shared/src/plugin-identity.ts";
 import {
   resolveLCodePlugins,
@@ -23,8 +21,8 @@ import { retireLegacyZCodePluginInventory } from "../apps/lcode-cli/packages/ada
 import { collectSeaOfficialPluginAssets } from "../apps/lcode-cli/packages/cli/scripts/sea-official-plugin-assets.mjs";
 
 const current = "browser-use@lcode-plugins-official";
-const old = "browser-use@zcode-plugins-official";
-const market = "zcode-plugins-official";
+const retired = "browser-use@zcode-plugins-official";
+const retiredMarket = "zcode-plugins-official";
 const pluginRoot = resolve(import.meta.dirname, "../apps/lcode-cli/packages/browser-use-plugin");
 
 async function fixture(t, plugins = {}) {
@@ -68,21 +66,18 @@ test("Lemon Browser Use 的 package、manifest、seed、SEA 与归属说明一�
   );
 });
 
-test("浏览器身份精确迁移，false 优先，同时保留电脑控制及第三方配置", () => {
-  assert.equal(canonicalizeLCodePluginId(old), current);
-  assert.deepEqual(lcodePluginIdAliases(current), [current, old]);
-  assert.equal(resolveLCodePluginStorageId(current), old);
-  assert.equal(canonicalizeLCodePluginId("browser-use@personal"), "browser-use@personal");
+test("浏览器使用唯一 lcode-plugins-official 身份，自动剔除历史 zcode 键并隔离第三方", () => {
+  assert.equal(isRetiredZCodePluginId(retired), true);
+  assert.equal(isRetiredZCodePluginId("browser-use@personal"), false);
   assert.deepEqual(
-    canonicalizeLCodePluginConfigRecord({
-      [old]: true,
+    stripRetiredZCodePluginConfigRecord({
+      [retired]: true,
       [current]: false,
       "computer-use@zcode-plugins-official": true,
       "browser-use@personal": true,
     }),
     {
       [current]: false,
-      "computer-use@lcode-plugins-official": true,
       "browser-use@personal": true,
     },
   );
@@ -110,8 +105,8 @@ test("干净 seed 只注册 Lemon 0.1.0，默认启用并给宿主注入同一 S
   assert.equal(overview.availablePlugins.filter(({ id }) => id === current).length, 1);
 });
 
-test("旧关闭状态和 Workspace 覆盖有效，第三方同名不能获得浏览器能力", async (t) => {
-  const { root, options } = await fixture(t, { enabledPlugins: { [old]: false } });
+test("显式关闭和 Workspace 覆盖有效，第三方同名不能获得浏览器能力", async (t) => {
+  const { root, options } = await fixture(t, { enabledPlugins: { [current]: false } });
   assert.equal(
     resolveLCodePlugins(options).plugins.find(({ id }) => id === current).enabled,
     false,
@@ -123,7 +118,7 @@ test("旧关闭状态和 Workspace 覆盖有效，第三方同名不能获得浏
   const projectConfigPath = join(root, "project.json");
   await writeFile(
     projectConfigPath,
-    JSON.stringify({ plugins: { enabledPlugins: { [old]: false } } }),
+    JSON.stringify({ plugins: { enabledPlugins: { [current]: false } } }),
   );
   assert.equal(
     resolvePluginRuntimeFeatures(resolveLCodePlugins({ ...options, projectConfigPath })).browserUse,
@@ -140,12 +135,12 @@ test("旧关闭状态和 Workspace 覆盖有效，第三方同名不能获得浏
 test("清理被替代的 Z.ai 浏览器 seed，保留 Lemon 当前版本", async (t) => {
   const { options } = await fixture(t);
   const outcome = resolveLCodePlugins(options);
-  const root = join(options.pluginStorageRoot, "cache", market, "browser-use", "0.5.1");
+  const root = join(options.pluginStorageRoot, "cache", retiredMarket, "browser-use", "0.5.1");
   await mkdir(join(root, ".lcode-plugin"), { recursive: true });
   await writeFile(
     join(root, ".lcode-plugin-seed.json"),
     JSON.stringify({
-      marketplace: market,
+      marketplace: retiredMarket,
       plugin: "browser-use",
       pluginVersion: "0.5.1",
       source: "filesystem",

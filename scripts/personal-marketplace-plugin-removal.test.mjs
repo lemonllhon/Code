@@ -85,7 +85,7 @@ test("personal catalog deletion survives refresh and explicit re-add restores th
     1,
   );
   await assert.rejects(
-    removeLCodePluginMarketplace({ ...target, marketplace: "zcode-plugins-official" }),
+    removeLCodePluginMarketplace({ ...target, marketplace: "lcode-plugins-official" }),
     /official|built-in/i,
   );
 

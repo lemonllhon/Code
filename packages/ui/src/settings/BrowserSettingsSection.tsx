@@ -2,10 +2,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { ChromeBrowserDataImportResult } from "@lcode/shared";
-import {
-  LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID as OFFICIAL_BROWSER_USE_PLUGIN_ID,
-  canonicalizeLCodePluginId,
-} from "@lcode/shared";
+import { LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID as OFFICIAL_BROWSER_USE_PLUGIN_ID } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   AlertDialog,
@@ -90,9 +87,7 @@ export function BrowserSettingsSection({
     workspaceIdentity,
   );
   const browserUsePlugin = usePluginManagementStore((state) =>
-    state.plugins.find(
-      (plugin) => canonicalizeLCodePluginId(plugin.id) === OFFICIAL_BROWSER_USE_PLUGIN_ID,
-    ),
+    state.plugins.find((plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID),
   );
   const loading = usePluginManagementStore((state) => state.loading);
   const pluginError = usePluginManagementStore((state) => state.error);
@@ -161,9 +156,7 @@ export function BrowserSettingsSection({
         );
         const refreshedPlugin = usePluginManagementStore
           .getState()
-          .plugins.find(
-            (plugin) => canonicalizeLCodePluginId(plugin.id) === OFFICIAL_BROWSER_USE_PLUGIN_ID,
-          );
+          .plugins.find((plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID);
         if (refreshedPlugin?.enabled === enabled) {
           await refreshAfterPluginChange();
           toast(
@@ -254,8 +247,7 @@ export function BrowserSettingsSection({
     [intl, platform],
   );
 
-  const pluginTogglePending =
-    canonicalizeLCodePluginId(togglingPluginId ?? "") === OFFICIAL_BROWSER_USE_PLUGIN_ID;
+  const pluginTogglePending = togglingPluginId === OFFICIAL_BROWSER_USE_PLUGIN_ID;
   const pluginUnavailable = !workspacePath || loading || !browserUsePlugin;
   const operationDisabled = !nativeActionsAvailable;
 

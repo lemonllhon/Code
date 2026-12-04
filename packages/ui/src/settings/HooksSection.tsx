@@ -2,7 +2,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, Plus } from "lucide-react";
 import type { Hook, HookConfig } from "@lcode/shared";
-import { canonicalizeLCodePluginId } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
@@ -156,10 +155,7 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
     pluginStoreKey === targetPluginKey &&
     pluginConfigScope === expectedPluginScope;
   const pluginListingById = useMemo(
-    () =>
-      new Map(
-        availablePlugins.map((plugin) => [canonicalizeLCodePluginId(plugin.id), plugin.listing]),
-      ),
+    () => new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing])),
     [availablePlugins],
   );
   const scopedPluginHooks = useMemo(

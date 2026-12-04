@@ -1,11 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
-import {
-  isRetiredOfficialPluginMarketplaceSource,
-  canonicalizeLCodePluginId,
-  resolveLCodePluginCacheMarketplaceId,
-} from "@lcode/shared";
+import { isRetiredOfficialPluginMarketplaceSource } from "@lcode/shared";
 import { KNOWN_MARKETPLACES_FILE } from "./marketplace-files.js";
 
 const BUNDLED_PARTITION_FILE = "bundled-marketplace.json";
@@ -42,11 +38,7 @@ export function loadBundledOfficialPluginRootsSync(storageRoot: string): string[
   const bundledPartition = readBundledPartition(storageRoot);
   if (!bundledPartition) return undefined;
 
-  const officialCacheRoot = resolve(
-    storageRoot,
-    "cache",
-    resolveLCodePluginCacheMarketplaceId(LCODE_OFFICIAL_PLUGIN_MARKETPLACE),
-  );
+  const officialCacheRoot = resolve(storageRoot, "cache", LCODE_OFFICIAL_PLUGIN_MARKETPLACE);
   return readPluginEntries(bundledPartition.manifest).flatMap((plugin) => {
     const name = readPluginName(plugin);
     const cachePath = typeof plugin.cachePath === "string" ? plugin.cachePath : undefined;
@@ -95,13 +87,9 @@ export function loadLocalOfficialMarketplaceManifestSync(
 
 /** 当前随包目录才是内置身份的权威，不按市场名、作者或缓存路径猜测。 */
 export function isBundledOfficialPluginId(storageRoot: string, pluginId: string): boolean {
-  const canonical = canonicalizeLCodePluginId(pluginId);
   return readPluginEntries(readBundledPartition(storageRoot)?.manifest).some((entry) => {
     const name = readPluginName(entry);
-    return (
-      name !== undefined &&
-      canonicalizeLCodePluginId(`${name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`) === canonical
-    );
+    return name !== undefined && `${name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}` === pluginId;
   });
 }
 

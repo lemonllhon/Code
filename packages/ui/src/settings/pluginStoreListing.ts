@@ -16,7 +16,6 @@ import {
   resolvePluginDisplayName,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
   LCODE_NODE_REPL_HOST_PLUGIN_ID,
-  canonicalizeLCodePluginId,
 } from "@lcode/shared";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
 
@@ -31,7 +30,7 @@ export { isPublicStoreMarketplaceId };
 
 /** 共用宿主是内部执行基础设施；精确身份判断不能误伤第三方同名插件。 */
 export function isUserVisiblePluginId(pluginId: string): boolean {
-  return canonicalizeLCodePluginId(pluginId) !== LCODE_NODE_REPL_HOST_PLUGIN_ID;
+  return pluginId !== LCODE_NODE_REPL_HOST_PLUGIN_ID;
 }
 
 /**

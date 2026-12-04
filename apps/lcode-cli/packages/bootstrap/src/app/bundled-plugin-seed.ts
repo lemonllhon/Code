@@ -2,7 +2,6 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Logger } from "@lcode/contracts";
 import {
-  canonicalizeLCodePluginId,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
   LCODE_GUIDE_PLUGIN_ID,
   LCODE_PLUGIN_CREATOR_ID,
@@ -61,9 +60,7 @@ function seedBundledOfficialPlugins(input: {
   const seedLockDeadlineAt = Date.now() + SEED_LOCK_TOTAL_BUDGET_MS;
   const failedSeeds: OfficialPluginDefinition[] = [];
   for (const plugin of source.plugins) {
-    const pluginId = canonicalizeLCodePluginId(
-      `${plugin.definition.name}@${OFFICIAL_PLUGIN_MARKETPLACE}`,
-    );
+    const pluginId = `${plugin.definition.name}@${OFFICIAL_PLUGIN_MARKETPLACE}`;
     const targetRoot = officialPluginCacheRoot(input.storageRoot, plugin.definition);
     // 入口旁的插件拷贝可能与新定义错配（升级中的桌面包、旧 checkout 未构建 dist）。
     // 缺 requiredSeedPaths 时 seed 源解析曾直接抛错，一个残缺插件把全部插件连同会话恢复
@@ -199,7 +196,7 @@ export function resolveOfficialPluginRoots(input: {
   const fallbackRoots = failedSeeds.flatMap((definition) => {
     // 能力插件的 SDK/docs/身份随当前发布升级；回退旧包会把历史发布内容接到新宿主。
     // 当前能力插件或 Lemon Guide 不完整时保持不可用，不能从旧缓存补出另一代内容。
-    const pluginId = canonicalizeLCodePluginId(`${definition.name}@${OFFICIAL_PLUGIN_MARKETPLACE}`);
+    const pluginId = `${definition.name}@${OFFICIAL_PLUGIN_MARKETPLACE}`;
     if (
       pluginId === LCODE_CUA_OFFICIAL_PLUGIN_ID ||
       pluginId === OFFICIAL_BROWSER_USE_PLUGIN_ID ||

@@ -1,9 +1,6 @@
 import { access, readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import {
-  LCODE_OFFICIAL_PLUGIN_CACHE_MARKETPLACE_ID,
-  LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-} from "../plugin-marketplaces.js";
+import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "../plugin-marketplaces.js";
 
 interface OfficialPluginCacheRoot {
   /** 缓存目录名，即官方插件 name。 */
@@ -39,8 +36,8 @@ async function pathExists(targetPath: string): Promise<boolean> {
 
 /**
  * 读取 CLI 随包播种写入的 `bundled-marketplace.json` 权威缓存路径。
- * 修复依据：官方缓存目录已迁移至 `cache/lcode-plugins-official`，且同插件升级会保留
- * 多版本目录；优先遵循 bundled 分片指定的当前版本，避免读到已迁移删除的旧目录或旧版本。
+ * 优先遵循 `marketplaces/lcode-plugins-official/bundled-marketplace.json` 指定的当前版本，
+ * 避免读到残留或旧版本缓存。
  */
 async function readBundledOfficialPluginCacheRoots(
   pluginStorageRoot: string,
@@ -73,7 +70,7 @@ async function readBundledOfficialPluginCacheRoots(
   const officialCacheRoot = resolve(
     pluginStorageRoot,
     "cache",
-    LCODE_OFFICIAL_PLUGIN_CACHE_MARKETPLACE_ID,
+    LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
   );
   const roots: string[] = [];
   for (const plugin of plugins) {
@@ -103,9 +100,7 @@ async function readBundledOfficialPluginCacheRoots(
 export async function scanOfficialPluginCacheRoots(
   pluginStorageRoot: string,
 ): Promise<OfficialPluginCacheRoot[]> {
-  // 修复依据：CLI 缓存命名空间已迁移为 `lcode-plugins-official` 并清理旧 `zcode-plugins-official`，
-  // 此前继续拼接历史 marketplace id 导致所有服务侧官方插件缓存扫描均返回空列表。
-  const cacheRoot = join(pluginStorageRoot, "cache", LCODE_OFFICIAL_PLUGIN_CACHE_MARKETPLACE_ID);
+  const cacheRoot = join(pluginStorageRoot, "cache", LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID);
   let pluginEntries;
   try {
     pluginEntries = await readdir(cacheRoot, { withFileTypes: true });

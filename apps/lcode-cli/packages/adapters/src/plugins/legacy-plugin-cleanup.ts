@@ -1,10 +1,17 @@
 import { lstat, readFile, readdir, rm } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
-import { resolveLCodePluginCacheMarketplaceId } from "@lcode/shared";
+import {
+  isRetiredOfficialPluginMarketplaceId,
+  isRetiredZCodePluginId,
+  RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID,
+} from "@lcode/shared";
 import { isRecord } from "./helpers.js";
 import { INSTALLED_PLUGINS_FILE } from "./marketplace-files.js";
-import { normalizeInstalledPluginsState } from "./marketplace-installed-storage.js";
+import {
+  normalizeInstalledPluginsState,
+  saveInstalledPlugins,
+} from "./marketplace-installed-storage.js";
 import { ensureDefaultPluginMarketplaces } from "./marketplace-storage.js";
 import { isLocalOfficialMarketplace } from "./official-marketplace.js";
 
@@ -13,10 +20,29 @@ const CURRENT_SEED_MARKER = ".lcode-plugin-seed.json";
 const REPLACED_PLUGIN_NAMES = new Set(["browser-use", "node-repl-host"]);
 const REPLACED_PUBLISHER = "Z.ai";
 
-/** 只删除可证明来自 ZCode 的旧 seed；当前品牌资产与用户显式安装由各自 owner 保留。 */
+/**
+ * 彻底清退历史 ZCode 市场与缓存遗留：
+ * - 清理 `known_marketplaces.json` 中 `zcode-plugins-official` 与退役 ZCode CDN 订阅；
+ * - 删除 `marketplaces/zcode-plugins-official/` 历史市场目录；
+ * - 删除 `installed_plugins.json` 中归属 `zcode-plugins-official` 的遗留记录；
+ * - 删除 `cache/zcode-plugins-official/` 中的旧 seed 目录（含被替代的 Z.ai 资产）及
+ *   `cache/lcode-plugins-official/` 下可证明来自 ZCode/Z.ai 的残留目录；
+ * 绝不触碰当前 `lcode-plugins-official` 随包资产及用户个人市场安装。
+ */
 export async function retireLegacyZCodePluginInventory(storageRoot: string): Promise<string[]> {
   ensureDefaultPluginMarketplaces(storageRoot);
   const removed: string[] = [];
+
+  const legacyMarketplaceDir = resolve(
+    storageRoot,
+    "marketplaces",
+    RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID,
+  );
+  if (await isRealDirectory(legacyMarketplaceDir)) {
+    await rm(legacyMarketplaceDir, { recursive: true, force: true });
+    removed.push(legacyMarketplaceDir);
+  }
+
   const cdnPath = join(
     storageRoot,
     "marketplaces",
@@ -27,12 +53,25 @@ export async function retireLegacyZCodePluginInventory(storageRoot: string): Pro
     await rm(cdnPath, { force: true });
     removed.push(cdnPath);
   }
-  const installed = normalizeInstalledPluginsState(
+
+  const installedState = normalizeInstalledPluginsState(
     await readOptionalJson(join(storageRoot, INSTALLED_PLUGINS_FILE)),
-  ).plugins;
+  );
+  const retainedInstalled = installedState.plugins.filter(
+    (record) =>
+      !isRetiredOfficialPluginMarketplaceId(record.marketplace) &&
+      !isRetiredZCodePluginId(record.id),
+  );
+  if (retainedInstalled.length !== installedState.plugins.length) {
+    await saveInstalledPlugins(storageRoot, {
+      ...installedState,
+      plugins: retainedInstalled,
+    });
+  }
+
   for (const namespace of new Set([
+    RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID,
     LCODE_OFFICIAL_PLUGIN_MARKETPLACE,
-    resolveLCodePluginCacheMarketplaceId(LCODE_OFFICIAL_PLUGIN_MARKETPLACE),
   ])) {
     const cacheRoot = resolve(storageRoot, "cache", namespace);
     if (!(await isRealDirectory(cacheRoot))) continue;
@@ -49,7 +88,7 @@ export async function retireLegacyZCodePluginInventory(storageRoot: string): Pro
         if (hasCurrentSeed && REPLACED_PLUGIN_NAMES.has(plugin.name)) {
           const current = await readSeedProvenance(join(root, CURRENT_SEED_MARKER));
           const manifest = await readSeedProvenance(join(root, ".lcode-plugin", "plugin.json"));
-          // 旧浏览器曾用新品牌 marker 发布；仅匹配 seed、版本及原发布者的完整证据才清理。
+          // 旧版本曾用新品牌 marker 发布；仅匹配 seed、版本及原 Z.ai 发布者的完整证据才清理。
           replacedRelease =
             isRecord(manifest) &&
             manifest.name === plugin.name &&
@@ -58,17 +97,21 @@ export async function retireLegacyZCodePluginInventory(storageRoot: string): Pro
             manifest.author.name === REPLACED_PUBLISHER;
           if (replacedRelease) marker = current;
         }
+        const validLegacyMarketplace =
+          isRecord(marker) &&
+          (marker.marketplace === RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID ||
+            marker.marketplace === LCODE_OFFICIAL_PLUGIN_MARKETPLACE);
         if (
           !isRecord(marker) ||
-          marker.marketplace !== LCODE_OFFICIAL_PLUGIN_MARKETPLACE ||
+          !validLegacyMarketplace ||
           marker.plugin !== plugin.name ||
           marker.pluginVersion !== version.name ||
           (marker.source !== "filesystem" && marker.source !== "sea") ||
-          installed.some((record) => resolve(record.installPath) === root) ||
+          retainedInstalled.some((record) => resolve(record.installPath) === root) ||
           (hasCurrentSeed && !replacedRelease)
-        )
+        ) {
           continue;
-        // 首次品牌迁移曾复制这些缓存；删除前核对当前 seed 标记，避免清理新版随包资产。
+        }
         await rm(root, { recursive: true, force: true });
         removed.push(root);
       }

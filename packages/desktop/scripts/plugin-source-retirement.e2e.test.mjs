@@ -34,7 +34,7 @@ test(
       import React from 'react';import {createRoot} from 'react-dom/client';
       import {PluginStoreSourcesDialog} from ${JSON.stringify(source)};
       window.actions=[];const root=createRoot(document.getElementById('root'));
-      const builtin={id:'zcode-plugins-official',name:'Retired subscription',source:{source:'builtin'},pluginCount:4};
+      const builtin={id:'lcode-plugins-official',name:'LCode Built-in Plugins',source:{source:'builtin'},pluginCount:4};
       const personal={id:'personal',name:'Personal source',source:{source:'directory',path:'/fixture'},pluginCount:2};
       window.renderSources=(personalVisible=true)=>root.render(React.createElement(PluginStoreSourcesDialog,{
         open:true,onOpenChange:()=>{},marketplaces:personalVisible?[builtin,personal]:[builtin],operationId:null,
@@ -62,7 +62,7 @@ test(
               "@/settings/pluginSourceLabel.js":
                 "export const resolveMarketplaceDisplayName=(id,items)=>items.find(x=>x.id===id).name;",
               "@/settings/pluginStoreListing.js":
-                "export const sortMarketplaceSources=items=>items;export const isPublicStoreMarketplaceId=id=>id==='zcode-plugins-official';",
+                "export const sortMarketplaceSources=items=>items;export const isPublicStoreMarketplaceId=id=>id==='lcode-plugins-official';",
             };
             builder.onResolve({ filter: /.*/ }, (args) =>
               args.path in stubs
@@ -96,7 +96,7 @@ test(
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.locator('[data-testid="plugin-store-source-row"]').waitFor();
     assert.equal(await page.locator('[data-testid="plugin-store-source-row"]').count(), 1);
-    assert.equal(await page.getByText("Retired subscription").count(), 0);
+    assert.equal(await page.getByText("LCode Built-in Plugins").count(), 0);
     await page.locator('[data-testid="plugin-store-source-update"]').click();
     await page.locator('[data-testid="plugin-store-source-remove"]').click();
     assert.deepEqual(await page.evaluate(() => window.actions), [

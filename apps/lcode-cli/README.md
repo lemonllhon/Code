@@ -46,16 +46,14 @@ Plugin state lives under `~/.lcode/cli/plugins`:
 
 - `cache/`: installed marketplace plugin code and static files.
 - `data/<plugin-id>/`: persistent plugin data. MCP servers should write runtime output here, not into the plugin source directory.
-- `marketplaces/zcode-plugins-official/`: bundled and CDN partitions plus the merged metadata for the single official marketplace.
+- `marketplaces/lcode-plugins-official/`: bundled metadata for the single built-in official marketplace.
 
-This repository also ships built-in official plugins as workspace packages. Browser Use, the document skills, Skill Creator, Lemon Workflow, and LCode Guide are default-enabled. Lemon Workflow appears as `lemon-workflow@zcode-plugins-official` and provides `/lemon` plus the Ponytail, Caveman, and Dynamic Workflows skills. Runtime-heavy official plugins, and local-data migration plugins such as `ios-simulator@zcode-plugins-official`, `android-emulator@zcode-plugins-official`, and `restore-legacy-sessions@zcode-plugins-official`, are discovered by lcode but stay disabled until the user enables them.
+This repository ships built-in official plugins as workspace packages under `lcode-plugins-official`. Browser Use, Computer Use, Plugin Creator, Skill Creator, Lemon Workflow (`lemon-workflow@lcode-plugins-official`, providing `/lemon`, `/insights`, Ponytail, Caveman, and Dynamic Workflows skills), and LCode Guide are default-enabled; Lemon Video Studio (`lemon-video-studio@lcode-plugins-official`) is discovered by lcode and stays disabled until enabled.
 
 ```sh
 lcode plugins list
-lcode plugins enable ios-simulator
-lcode plugins disable browser-use
-lcode plugins enable restore-legacy-sessions
-lcode plugins disable ios-simulator
+lcode plugins enable lemon-video-studio@lcode-plugins-official
+lcode plugins disable browser-use@lcode-plugins-official
 ```
 
 For local plugin development, put the plugin in any directory, then add it to the user config. Local plugin dirs default to enabled for that config.

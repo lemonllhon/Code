@@ -5,14 +5,15 @@
 `plugins.enabled`、`plugins.dirs`、`plugins.enabledPlugins`、`plugins.options`。
 [开关示例](../examples/plugin-state.json) 只展示格式，按用户目标修改，保留其他字段。
 
-LCode 自身内置目录是本地 `builtin`。自建市场未接入时不会订阅旧 ZCode CDN；不要为
-修复缺插件自动添加旧市场或复制 `.zcode` 的库存。用户个人来源由其明确配置管理。
-历史 marketplace/data 兼容键可能保留旧名，这不代表加载了旧作者的包。
+LCode 自身内置目录是本地 `builtin`，唯一官方市场 ID 为 `lcode-plugins-official`。
+旧 ZCode 市场与 CDN 源已彻底清退，不再从 ZCode 同步任何目录或插件；不要为修复缺插件
+尝试添加旧源或复制 `.zcode` 库存。用户个人来源由其明确配置管理。
 
-当前 Lemon 插件身份包括 `computer-use`、`browser-use`、`node-repl-host`、`lcode-guide`
-的 `@lcode-plugins-official` ID；Lemon Workflow 沿用其当前发布身份。Computer Use
-默认开启，用户显式停用优先。共用 node-repl-host 是内部执行宿主，不单独显示为商店
-卡片，也不要为 Browser/Computer Use 各装一套宿主。
+当前所有 LCode 内置插件统一使用 `@lcode-plugins-official` 身份（包括 `browser-use`、
+`computer-use`、`node-repl-host`、`lcode-guide`、`plugin-creator`、`skill-creator`、
+`lemon-workflow`、`lemon-video-studio`）。Computer Use 默认开启，用户显式停用优先。
+共用 node-repl-host 是内部执行宿主，不单独显示为商店卡片，也不要为 Browser/Computer Use
+各装一套宿主。
 
 内置插件可启用/停用，不能卸载/删除；后端返回 `BUILTIN_PLUGIN_UNINSTALL_FORBIDDEN`
 时应按用户意图停用。`suppressedBuiltins` 仅兼容旧卸载状态，不把写 suppression 当成
