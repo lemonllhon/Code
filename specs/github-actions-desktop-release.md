@@ -46,6 +46,15 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v5.7.7 纯版本发行（2026-12-04）
+
+- 根 `package.json` 桌面版本由基线 `5.4.0` 更新为 `5.7.7`（用户指定版本）。发行基于 `L-GO` HEAD `8a997f4c717d5d8d6d78d2e9d40af252080612b8`，与 `v5.7.6` 发行提交 `03b7b8eb41ce4c97e1211e1e6cb6d3c14581dadf` 的 merge-base 在 `e7a1b81b2157f114c90a9e38c2b30574070112d2`（发行提交只进 tag 树、未合并回分支）。`e7a1b81b..8a997f4c` 含 2 个源码提交：`fe036921` 稳定 antigravity-cli 授权恢复与多账号生命周期（18 文件、`+900/-26`），`8a997f4c` 消除静默工具与模型等待期间的实时状态卡死（21 文件、`+1328/-194`）；上述提交内容不在本版发行提交中重复引入。独立 detached 发行树不含主工作树 7 项并行未提交/未跟踪改动（`THIRD-PARTY-NOTICES.md`、`cua-broker.d.ts.map`、`pluginCapabilityProjection.ts`、`conversation-reading-preview.test.mjs`、`third-party/inventory.json`、未跟踪 `=` 与 `packages/desktop/.iced-host/`）。
+- 本版**无需单独提交 Worker**：前序提交 `fe036921` 已同步重生成 `packages/provider-node/src/provider-auth/plugins/worker-source.ts`（blob `b9467e3f22a0c3579e389fddf6e5862307eb51ca`，内嵌 3067020 字节，Git blob SHA-256 `23575003af14fa38cf6d6478ff961677f5fa8c70198c59069c47d43db0fc4234`）。在干净发行树连续两次运行 `node scripts/build-auth-plugin-worker.mjs` 均输出 `(unchanged)` 且得到同一 blob，工作树保持干净。
+- 版本定稿后重生成声明与库存：`THIRD-PARTY-NOTICES.md` 与 `v5.7.6` 字节完全一致（blob `05520ba413335f697d398809d8df94b24e230923`，`noticesSha256` 仍为 `82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f`，1202 包版本／50 复制组件／18 原生归档，2043073 字节）。`third-party/inventory.json` 相对 `v5.7.6` 仅更新 4 项输入摘要——`package.json`（`3a246d6e→b04db0bd`）、`packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs`（`242c4aff→653af533`）、`packages/provider-node/src/provider-auth/plugins/worker-source.ts`（`462351c0→23575003`）、`packages/ui/src/components/ai-elements/reasoning.tsx`（`9c86dd6a→3408f923`）——以及对应的 20 条 `copied` 引用（18 项更新 `worker-source.ts`、2 项更新 `vendor-agy-patch.mjs` 且 `copied[43]` 重叠、1 项更新 `reasoning.tsx`）；新 Worker 摘要 `23575003` 在库存出现 19 处、旧摘要 `462351c0` 出现 0 处。输入总数仍为 3135、19 项材料缺口基线与其余顶层段均不变。
+- 核验以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交后用 `--source=HEAD` 与 `pnpm verify:release-state --tag=v5.7.7 --version=5.7.7` 复核，并按实际 `v5.7.7` tag 树核对关键文件与库存哈希；本地工作区字节不作依据（Windows `core.autocrlf`）。
+- 新建附注 tag `v5.7.7`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`，远端核对同时含 tag 对象与 peeled ref。不移动或覆盖既有 tag，不推送 `git.lemon.vin`/`origin` 分支，不推送 `lemon-casino/LemonCode`。本次用户仅请求 tag 与 cfworker 两路 GitHub 侧推送，不执行分支同步。
+- `cfworker-remote` 从实际已发布的 `v5.7.7` tag 提交树重新装配 `public`，不复用旧资产；两次确定性构建逐文件比对、0 `.map` 残留、provider 声明与第三方声明哈希与库存一致，并通过 `npm test` 与 `npm run typecheck` 后再提交，推送使用 `lemon-casino` 账号只推 `refs/heads/main`。
+
 ### v5.1.6 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。
