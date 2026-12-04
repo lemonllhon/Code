@@ -16,9 +16,9 @@
 | forest-dark   | 远山绿   | Mountain Green  | light   | #f1f7ed / #1d3321 / #356e3b |
 | cinnabar      | 朱砂红   | Cinnabar Red    | light   | #fff3ef / #3e1f1a / #b83a2f |
 | inkpurple     | 烟墨紫   | Ink Purple      | dark    | #141019 / #f5effa / #a78bfa |
-| kraft         | 素笺褐   | Kraft Parchment | light   | #ece0cc / #2f2116 / #7c4f24 |
+| kraft         | 素笺褐   | Kraft Parchment | light   | #dbc09f / #21140a / #572f14 |
 
-用户可见顺序同表（共 9 项：跟随系统 + 8 套静态主题）。旧 id 保持有效；midnight-blue / forest-dark 的颜色与基底按产品要求使用 Trace 风格浅色；`kraft`（素笺褐 / Kraft Parchment）为原浆牛皮纸浅基底主题，以温润牛皮纸底色 `#ece0cc`、压纹纸板表面 `#e2d3bc`、棉笺卡片 `#f4ebdc` 与焙褐墨字 `#2f2116` 构成，区别于更偏淡米白的落晖黄（`sepia-light`）。legacy light / dark 仍归一为 zai-light / zai-dark。无效偏好回落 zai-dark，默认仍为深色。
+用户可见顺序同表（共 9 项：跟随系统 + 8 套静态主题）。旧 id 保持有效；midnight-blue / forest-dark 的颜色与基底按产品要求使用 Trace 风格浅色；`kraft`（素笺褐 / Kraft Parchment）为中明度原浆牛皮纸浅基底主题，以真实牛皮纸棕褐底色 `#dbc09f`（显著深于且色相区别于淡米白落晖黄 `#faf7f2`）、压纹纸板表面 `#cfb18d`、自然牛皮卡片 `#e7d2b6`、深烤栗褐主色 `#572f14`、浓墨正文 `#21140a` 以及独立于落晖黄的钢笔墨水多色会话配色构成。legacy light / dark 仍归一为 zai-light / zai-dark。无效偏好回落 zai-dark，默认仍为深色。
 
 ## 唯一所有者、接口与边界
 
@@ -105,26 +105,26 @@ flowchart LR
 
 ### 八套主题会话色板
 
-| Token                     | 暗夜黑 (`zai-dark`)      | 草木灰 (`zai-light`)    | 落晖黄 (`sepia-light`)  | 天空蓝 (`midnight-blue`) | 远山绿 (`forest-dark`) | 朱砂红 (`cinnabar`)     | 烟墨紫 (`inkpurple`)     | 素笺褐 (`kraft`)       |
-| ------------------------- | ------------------------ | ----------------------- | ----------------------- | ------------------------ | ---------------------- | ----------------------- | ------------------------ | ---------------------- |
-| `chat-heading`            | `#9db2ff`                | `#24478f`               | `#8f3b1a`               | `#0a548a`                | `#255d2e`              | `#a82d23`               | `#c4b5fd`                | `#7f2c14`              |
-| `chat-strong`             | `#f6d08a`                | `#0f5c4e`               | `#235a54`               | `#3b3085`                | `#784316`              | `#1d466e`               | `#f7cf86`                | `#174d47`              |
-| `chat-em`                 | `#d4b8f8`                | `#6b3fa0`               | `#6a4375`               | `#663d7a`                | `#623f75`              | `#753564`               | `#f0abcb`                | `#593168`              |
-| `chat-quote-border`       | `#7c8ad6`                | `#5b76a8`               | `#b36a43`               | `#2b7fb8`                | `#4d8554`              | `#c45347`               | `#9d7cf2`                | `#94572c`              |
-| `chat-quote-bg`           | `rgba(138,153,221,0.08)` | `rgba(36,71,143,0.045)` | `rgba(143,59,26,0.055)` | `rgba(12,96,152,0.06)`   | `rgba(53,110,59,0.06)` | `rgba(184,58,47,0.055)` | `rgba(167,139,250,0.09)` | `rgba(124,79,36,0.08)` |
-| `chat-inline-code-fg`     | `#f79d7e`                | `#b83b28`               | `#9e2f3d`               | `#a83b24`                | `#a63a2b`              | `#0f6159`               | `#fba38d`                | `#872434`              |
-| `chat-inline-code-bg`     | `#261d1b`                | `#f7ece9`               | `#f4e8e1`               | `#f7ebe7`                | `#f6ece6`              | `#e7f1ee`               | `#2e2027`                | `#e3d1b9`              |
-| `chat-inline-code-border` | `#4a342e`                | `#e7cfc8`               | `#e2cbc1`               | `#e0c6be`                | `#dfcac0`              | `#c4dcd6`               | `#5a3946`                | `#c5ab8b`              |
-| `chat-link`               | `#67c3ff`                | `#0369a1`               | `#1d5d8a`               | `#005fa3`                | `#145c82`              | `#1a538a`               | `#7dd3fc`                | `#134c78`              |
-| `chat-list-marker`        | `#8a99dd`                | `#2b6cb0`               | `#a65a28`               | `#1570a6`                | `#35733e`              | `#b83f33`               | `#b794f6`                | `#823f13`              |
-| `chat-table-head-bg`      | `#191a23`                | `#edf2f7`               | `#efe6d8`               | `#dceefa`                | `#e2efdc`              | `#fae2db`               | `#241e32`                | `#dfccb2`              |
-| `chat-code-label`         | `#6ee7d8`                | `#0f6e6e`               | `#2e6650`               | `#0d6b66`                | `#146666`              | `#1d567a`               | `#6ee7b7`                | `#1d5446`              |
-| `chat-reasoning`          | `#c4a5ff`                | `#6d44b8`               | `#6f4685`               | `#5b3fa3`                | `#5f4199`              | `#663d94`               | `#d8b4fe`                | `#55327d`              |
-| `chat-tool-kind`          | `#5eead4`                | `#0f7063`               | `#356846`               | `#0d6e5f`                | `#136966`              | `#1b664b`               | `#5eead4`                | `#1f593b`              |
-| `chat-tool-target`        | `#d4d4dc`                | `#334155`               | `#5a4734`               | `#1d4666`                | `#2c4d35`              | `#593028`               | `#ddd2ea`                | `#473320`              |
-| `chat-marker`             | `#93c5fd`                | `#3b5998`               | `#7a5230`               | `#22608a`                | `#3a6646`              | `#8a4439`               | `#93c5fd`                | `#63421f`              |
-| `chat-user-fg`            | `#f4f7ff`                | `#10243a`               | `#33271a`               | `#0b2236`                | `#122616`              | `#2e1410`               | `#fbf8ff`                | `#261a10`              |
-| `chat-meta`               | `#9898a6`                | `#5c6b7f`               | `#70604d`               | `#3e637d`                | `#4a644b`              | `#754940`               | `#b0a0c4`                | `#574430`              |
+| Token                     | 暗夜黑 (`zai-dark`)      | 草木灰 (`zai-light`)    | 落晖黄 (`sepia-light`)  | 天空蓝 (`midnight-blue`) | 远山绿 (`forest-dark`) | 朱砂红 (`cinnabar`)     | 烟墨紫 (`inkpurple`)     | 素笺褐 (`kraft`)      |
+| ------------------------- | ------------------------ | ----------------------- | ----------------------- | ------------------------ | ---------------------- | ----------------------- | ------------------------ | --------------------- |
+| `chat-heading`            | `#9db2ff`                | `#24478f`               | `#8f3b1a`               | `#0a548a`                | `#255d2e`              | `#a82d23`               | `#c4b5fd`                | `#14375c`             |
+| `chat-strong`             | `#f6d08a`                | `#0f5c4e`               | `#235a54`               | `#3b3085`                | `#784316`              | `#1d466e`               | `#f7cf86`                | `#691d14`             |
+| `chat-em`                 | `#d4b8f8`                | `#6b3fa0`               | `#6a4375`               | `#663d7a`                | `#623f75`              | `#753564`               | `#f0abcb`                | `#1d4526`             |
+| `chat-quote-border`       | `#7c8ad6`                | `#5b76a8`               | `#b36a43`               | `#2b7fb8`                | `#4d8554`              | `#c45347`               | `#9d7cf2`                | `#275734`             |
+| `chat-quote-bg`           | `rgba(138,153,221,0.08)` | `rgba(36,71,143,0.045)` | `rgba(143,59,26,0.055)` | `rgba(12,96,152,0.06)`   | `rgba(53,110,59,0.06)` | `rgba(184,58,47,0.055)` | `rgba(167,139,250,0.09)` | `rgba(31,69,39,0.09)` |
+| `chat-inline-code-fg`     | `#f79d7e`                | `#b83b28`               | `#9e2f3d`               | `#a83b24`                | `#a63a2b`              | `#0f6159`               | `#fba38d`                | `#451c5c`             |
+| `chat-inline-code-bg`     | `#261d1b`                | `#f7ece9`               | `#f4e8e1`               | `#f7ebe7`                | `#f6ece6`              | `#e7f1ee`               | `#2e2027`                | `#cdb18e`             |
+| `chat-inline-code-border` | `#4a342e`                | `#e7cfc8`               | `#e2cbc1`               | `#e0c6be`                | `#dfcac0`              | `#c4dcd6`               | `#5a3946`                | `#ac8c66`             |
+| `chat-link`               | `#67c3ff`                | `#0369a1`               | `#1d5d8a`               | `#005fa3`                | `#145c82`              | `#1a538a`               | `#7dd3fc`                | `#0a4745`             |
+| `chat-list-marker`        | `#8a99dd`                | `#2b6cb0`               | `#a65a28`               | `#1570a6`                | `#35733e`              | `#b83f33`               | `#b794f6`                | `#702512`             |
+| `chat-table-head-bg`      | `#191a23`                | `#edf2f7`               | `#efe6d8`               | `#dceefa`                | `#e2efdc`              | `#fae2db`               | `#241e32`                | `#cab08c`             |
+| `chat-code-label`         | `#6ee7d8`                | `#0f6e6e`               | `#2e6650`               | `#0d6b66`                | `#146666`              | `#1d567a`               | `#6ee7b7`                | `#12365c`             |
+| `chat-reasoning`          | `#c4a5ff`                | `#6d44b8`               | `#6f4685`               | `#5b3fa3`                | `#5f4199`              | `#663d94`               | `#d8b4fe`                | `#632e0b`             |
+| `chat-tool-kind`          | `#5eead4`                | `#0f7063`               | `#356846`               | `#0d6e5f`                | `#136966`              | `#1b664b`               | `#5eead4`                | `#133b63`             |
+| `chat-tool-target`        | `#d4d4dc`                | `#334155`               | `#5a4734`               | `#1d4666`                | `#2c4d35`              | `#593028`               | `#ddd2ea`                | `#2e1f11`             |
+| `chat-marker`             | `#93c5fd`                | `#3b5998`               | `#7a5230`               | `#22608a`                | `#3a6646`              | `#8a4439`               | `#93c5fd`                | `#462057`             |
+| `chat-user-fg`            | `#f4f7ff`                | `#10243a`               | `#33271a`               | `#0b2236`                | `#122616`              | `#2e1410`               | `#fbf8ff`                | `#1a0f06`             |
+| `chat-meta`               | `#9898a6`                | `#5c6b7f`               | `#70604d`               | `#3e637d`                | `#4a644b`              | `#754940`               | `#b0a0c4`                | `#422f1e`             |
 
 ### 唯一所有者、边界与验证要求
 
@@ -147,7 +147,7 @@ flowchart LR
 | 远山绿 | `#f1f7ed` | `#e5ebdc` | `#cbdeca` |
 | 朱砂红 | `#fff3ef` | `#f1e5de` | `#f1cfc7` |
 | 烟墨紫 | `#141019` | `#302939` | `#443454` |
-| 素笺褐 | `#ece0cc` | `#ddcbb0` | `#d1ba97` |
+| 素笺褐 | `#dbc09f` | `#c6a67f` | `#bea07b` |
 
 - 七种主题的 `selected`、`card-selected`、`hover`、`surface-hover` 和 `menu-hover` 只在主题变量块定义，选中与悬停必须区别于页面、窗口框架、卡片、popover 和分段容器底色；不新增主题 id、颜色变量或组件内固定色板。
 - 设置侧栏使用 selected，未选文字与图标继承次级前景，已选使用主前景。插件市场、自动化任务/状态筛选、使用统计 API/OAuth、日期范围与 Token 活动页签使用同一 selected 语义；悬停不能覆盖已有选中高亮。共享 Tabs 的 line 变体保留选中下划线。

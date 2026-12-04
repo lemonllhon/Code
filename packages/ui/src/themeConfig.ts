@@ -75,7 +75,7 @@ export const THEME_OPTIONS: readonly ThemeOption[] = [
     id: "kraft",
     base: "light",
     labelKey: "settings.themeMode.kraft",
-    swatch: { bg: "#ece0cc", fg: "#2f2116", primary: "#7c4f24" },
+    swatch: { bg: "#dbc09f", fg: "#21140a", primary: "#572f14" },
   },
 ];
 

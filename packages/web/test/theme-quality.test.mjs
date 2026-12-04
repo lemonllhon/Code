@@ -18,7 +18,7 @@ const themes = [
   ["forest-dark", "远山绿", "Mountain Green", "light", "#f1f7ed"],
   ["cinnabar", "朱砂红", "Cinnabar Red", "light", "#fff3ef"],
   ["inkpurple", "烟墨紫", "Ink Purple", "dark", "#141019"],
-  ["kraft", "素笺褐", "Kraft Parchment", "light", "#ece0cc"],
+  ["kraft", "素笺褐", "Kraft Parchment", "light", "#dbc09f"],
 ];
 
 test(

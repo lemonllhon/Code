@@ -32,6 +32,7 @@ test(
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mkdir(".tmp/conversation-theme-typography", { recursive: true });
 
+    const zhSnapshots = new Map();
     for (const lang of ["zh", "en"]) {
       await page.goto(
         `http://127.0.0.1:${port}/test/fixtures/conversation-theme-typography.html?lang=${lang}`,
@@ -275,6 +276,7 @@ test(
         }
 
         if (lang === "zh") {
+          zhSnapshots.set(theme, metrics);
           await page.setViewportSize({ width: 1280, height: 1480 });
           await page.screenshot({
             path: `.tmp/conversation-theme-typography/${theme}-1280.png`,
@@ -297,6 +299,35 @@ test(
           );
         }
       }
+    }
+
+    // 素笺褐（kraft）必须与落晖黄（sepia-light）在主背景和会话各语义色上明显区隔，不沦为相近色。
+    const sepia = zhSnapshots.get("sepia-light");
+    const kraft = zhSnapshots.get("kraft");
+    assert.ok(sepia && kraft, "both sepia-light and kraft snapshots must be recorded");
+    const rgb = (value) => value.match(/\d+/g).slice(0, 3).map(Number);
+    const rgbDist = (a, b) => {
+      const [r1, g1, b1] = rgb(a);
+      const [r2, g2, b2] = rgb(b);
+      return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+    };
+    assert.ok(
+      rgbDist(sepia.body.surface, kraft.body.surface) >= 65,
+      `kraft background ${kraft.body.surface} must clearly separate from sepia-light ${sepia.body.surface}`,
+    );
+    for (const role of [
+      "heading",
+      "strong",
+      "em",
+      "inlineCode",
+      "link",
+      "reasoningLabel",
+      "toolKind",
+    ]) {
+      assert.ok(
+        rgbDist(sepia[role].color, kraft[role].color) >= 55,
+        `kraft ${role} (${kraft[role].color}) must not look close to sepia-light (${sepia[role].color})`,
+      );
     }
 
     // system 模式必须跟随系统明暗映射到草木灰 / 暗夜黑会话色板。
