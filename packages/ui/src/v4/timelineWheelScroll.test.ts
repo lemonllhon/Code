@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   canScrollElementInDirection,
   resolveDampedTimelineWheelDelta,
+  resolveTimelineMessageMaskTransparentHeightPx,
+  syncTimelineMessageLayerMask,
   TimelineWheelDampingController,
 } from "./timelineWheelScroll.js";
 
@@ -144,4 +146,43 @@ test("canScrollElementInDirection 在顶/底边界放行原生事件，平滑控
   controller.apply(element, 55, true);
   assert.equal(frames.size, 0);
   assert.equal(element.scrollTop, beforeReduced + 55);
+});
+
+test("消息层底部遮罩按实测 dock 高度动态扩展，适配 above 状态栏与队列，贴底态清除遮罩", () => {
+  assert.equal(resolveTimelineMessageMaskTransparentHeightPx(undefined), 96);
+  assert.equal(resolveTimelineMessageMaskTransparentHeightPx(0), 96);
+  assert.equal(resolveTimelineMessageMaskTransparentHeightPx(72), 96);
+  assert.equal(resolveTimelineMessageMaskTransparentHeightPx(147.2), 148);
+
+  const makeStyle = () => ({
+    maskImage: "",
+    webkitMaskImage: "",
+    maskPosition: "",
+    webkitMaskPosition: "",
+    maskSize: "",
+    webkitMaskSize: "",
+  });
+  const messageLayer = { offsetTop: 0, style: makeStyle() } as unknown as HTMLElement;
+  const dock = { getBoundingClientRect: () => ({ height: 148 }) } as unknown as HTMLElement;
+
+  // 离底滚动：viewport 800px，dock 148px -> transparentStart = 652px，opaqueEnd = 628px
+  syncTimelineMessageLayerMask(
+    { scrollTop: 100, clientHeight: 800, scrollHeight: 2000 } as unknown as HTMLElement,
+    messageLayer,
+    dock,
+  );
+  assert.equal(
+    messageLayer.style.maskImage,
+    "linear-gradient(to bottom, black 0, black 628px, transparent 652px, transparent 100%)",
+  );
+  assert.equal(messageLayer.style.maskPosition, "0 100px");
+
+  // 贴底态清除遮罩
+  syncTimelineMessageLayerMask(
+    { scrollTop: 1200, clientHeight: 800, scrollHeight: 2000 } as unknown as HTMLElement,
+    messageLayer,
+    dock,
+  );
+  assert.equal(messageLayer.style.maskImage, "none");
+  assert.equal(messageLayer.style.webkitMaskImage, "none");
 });

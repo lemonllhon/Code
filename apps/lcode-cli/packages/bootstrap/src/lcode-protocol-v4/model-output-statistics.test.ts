@@ -124,6 +124,31 @@ test("未知或无效用量/耗时不伪装成准确均速，旧快照继续可�
   conversationSnapshotSchema.parse(new ProductProjection("old-session", "epoch-old").getSnapshot());
 });
 
+test("同轮后续请求缺失有效用量或耗时时保留前次有效 lastRequest，新轮次照常清空", () => {
+  const f = facts();
+  const projection = new ProductProjection("session-one", "epoch-one");
+  projection.applyEvent(f.start());
+  projection.applyEvent(f.network("model_request_started", "request-one"));
+  projection.applyEvent(f.completed("request-one"));
+  const firstValid = projection.getSnapshot().usage.modelOutput?.lastRequest;
+  assert.equal(firstValid?.requestId, "request-one");
+  assert.equal(firstValid?.outputTokens, 100);
+
+  // 同轮第二次请求完成但缺失用量，不应把已有有效均速覆写为 null 造成状态栏闪烁。
+  projection.applyEvent(f.network("model_request_started", "request-two"));
+  projection.applyEvent(
+    f.network("model_request_completed", "request-two", { durationMs: 1_500, usage: {} }),
+  );
+  assert.equal(projection.getSnapshot().usage.modelOutput?.activeRequestId, null);
+  assert.deepEqual(projection.getSnapshot().usage.modelOutput?.lastRequest, firstValid);
+
+  // 新轮次仍清空旧轮统计。
+  projection.applyEvent(
+    f.event(SessionEventType.TurnStarted, { input: "第二轮", turnNumber: 2 }, "turn-two"),
+  );
+  assert.equal(projection.getSnapshot().usage.modelOutput, null);
+});
+
 function transmit(reservation: TopicFrameReservation<ConversationTopicFrame>, fragmented: boolean) {
   const assembler = new TopicWireFrameAssembler(conversationTopicFrameSchema);
   const frames = encodeTopicWireFrames(reservation.frame, {

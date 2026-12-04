@@ -15,7 +15,9 @@ import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
 import { projectPendingGuideQueue } from "@/v4/pendingGuideProjection.js";
 import { V4ConversationContext } from "@/v4/V4ConversationContext.js";
 import { TokenUsageStatusBarSection } from "@/settings/TokenUsageStatusBarSection.js";
+import { useTokenUsageStatusBarSettings } from "@/hooks/useTokenUsageStatusBarSettings.js";
 import { TokenUsageStatusBar } from "@/v4/composer/TokenUsageStatusBar.js";
+import { shouldReserveTokenUsageStatusBarSlot } from "@/v4/composer/tokenUsageStatusBarModel.js";
 import { createSettingsPageConfig } from "@/settings/settingsPageConfig.js";
 import { connectProviderSettingsSnapshot } from "@/lib/providerSettingsSnapshot.js";
 import { applyTheme, type Theme } from "@/useTheme.js";
@@ -58,7 +60,15 @@ const {
   selection,
   noop,
 );
-type Scenario = "average" | "pending" | "live" | "other" | "empty" | "draft" | "first-request";
+type Scenario =
+  | "average"
+  | "pending"
+  | "live"
+  | "other"
+  | "empty"
+  | "draft"
+  | "first-request"
+  | "empty-ring-gap";
 function queueItems(count: number, guide = false): QueueState["items"] {
   return Array.from({ length: count }, (_, index) => ({
     queueItemId: `queue-${index}`,
@@ -129,12 +139,30 @@ function makeSnapshot(scenario: Scenario, count = 13): ConversationSnapshot {
         scenario === "other"
           ? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
           : conversation.usage.cumulative,
-      contextWindow: scenario === "other" ? null : conversation.usage.contextWindow,
+      contextWindow:
+        scenario === "other" || scenario === "empty-ring-gap"
+          ? null
+          : conversation.usage.contextWindow,
+      ...(scenario === "empty-ring-gap"
+        ? {
+            contextTrend: {
+              samples: [
+                {
+                  at: 1_000,
+                  usedTokens: 42_000,
+                  maxTokens: 200_000,
+                  kind: "request" as const,
+                },
+              ],
+            },
+          }
+        : {}),
       modelOutput: {
         turnId,
-        activeRequestId: scenario === "average" ? null : "request-two",
+        activeRequestId:
+          scenario === "average" || scenario === "empty-ring-gap" ? null : "request-two",
         lastRequest:
-          scenario === "other"
+          scenario === "other" || scenario === "empty-ring-gap"
             ? null
             : { requestId: "request-one", outputTokens: 100, durationMs: 2000, completedAt: 100 },
       },
@@ -144,6 +172,7 @@ function makeSnapshot(scenario: Scenario, count = 13): ConversationSnapshot {
 function App() {
   const [screen, setScreen] = useState("conversation");
   const { setLocale } = useLCodeIntl();
+  const { preferences: statusBarPreferences } = useTokenUsageStatusBarSettings();
   const [snapshot, setSnapshot] = useState(() => {
     const initial = makeSnapshot("average");
     return new URLSearchParams(location.search).has("queue")
@@ -228,6 +257,12 @@ function App() {
         <ConversationQueuePanel
           queue={visibleQueue}
           onStatusBarContainerChange={setQueueStatusBarContainer}
+          reserveStatusBarSlot={shouldReserveTokenUsageStatusBarSlot(
+            statusBarPreferences,
+            snapshot.sessionId === "draft-composer",
+            snapshot.sessionId,
+            snapshot,
+          )}
           onDeleteItem={removeQueueItem}
           onSendNow={removeQueueItem}
           onEditItem={(id) => {

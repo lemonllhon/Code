@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-export async function verifyCompactFooter(bar) {
+export async function verifyCompactFooter(bar, page) {
   const geometry = await bar.evaluate((element) => {
     const shell = element.closest('[data-composer-statusbar-slot="inside"]').parentElement;
     return {
@@ -16,6 +16,7 @@ export async function verifyCompactFooter(bar) {
   assert.equal(geometry.border, "0px");
   assert.equal(geometry.background, "rgba(0, 0, 0, 0)");
   assert.equal(geometry.shadow, "none");
+  if (page) await verifyStatusBarHeightStability(page, bar, "inside");
 }
 
 export async function verifyStatusBarPlacement(composer, position) {
@@ -53,6 +54,49 @@ export async function verifyNewConversationStatusBar(page, composer, bar) {
   await bar.waitFor();
   assert.match(await bar.innerText(), /会话/);
   await verifyStatusBarPlacement(composer, "above");
+  await verifyStatusBarHeightStability(page, bar, "above");
+  await page.evaluate(() => globalThis.__tokenFixture.scenario("average"));
+}
+
+export async function verifyStatusBarHeightStability(page, bar, placement) {
+  const measure = () =>
+    bar.evaluate((element) => {
+      const contextButton = element.querySelector(".token-usage-context button");
+      const sessionButton = element.querySelector('[data-testid="token-usage-session"]');
+      const speedButton = element.querySelector('[data-testid="token-usage-speed"]');
+      return {
+        barHeight: element.getBoundingClientRect().height,
+        contextHeight: contextButton ? contextButton.getBoundingClientRect().height : null,
+        sessionHeight: sessionButton ? sessionButton.getBoundingClientRect().height : null,
+        hasSpeed: Boolean(speedButton),
+        speedText: speedButton ? speedButton.textContent?.trim() : null,
+      };
+    });
+
+  await page.evaluate(() => globalThis.__tokenFixture.scenario("average"));
+  await bar.waitFor();
+  const populated = await measure();
+
+  await page.evaluate(() => globalThis.__tokenFixture.scenario("empty-ring-gap"));
+  await bar.getByTestId("session-output-speed-pending").waitFor();
+  const emptyRingGap = await measure();
+
+  assert.equal(emptyRingGap.hasSpeed, true, JSON.stringify({ placement, emptyRingGap }));
+  assert.ok(
+    emptyRingGap.contextHeight !== null && emptyRingGap.sessionHeight !== null,
+    JSON.stringify({ placement, emptyRingGap }),
+  );
+  assert.ok(
+    Math.abs(emptyRingGap.contextHeight - emptyRingGap.sessionHeight) <= 1,
+    JSON.stringify({ placement, populated, emptyRingGap }),
+  );
+  assert.ok(
+    Math.abs(emptyRingGap.barHeight - populated.barHeight) <= 1,
+    JSON.stringify({ placement, populated, emptyRingGap }),
+  );
+  if (placement === "inside") {
+    assert.ok(emptyRingGap.barHeight <= 28, JSON.stringify({ placement, emptyRingGap }));
+  }
   await page.evaluate(() => globalThis.__tokenFixture.scenario("average"));
 }
 

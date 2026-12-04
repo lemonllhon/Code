@@ -166,7 +166,7 @@ export function ConversationSessionActivityRow({ activity }: { activity: Session
     <div
       data-testid="conversation-live-activity-status"
       role="status"
-      className="flex min-w-0 items-center gap-2 text-ui-base text-foreground-subtle"
+      className="flex min-h-6 min-w-0 items-center gap-2 text-ui-base text-foreground-subtle"
     >
       <span className="flex size-4 shrink-0 items-center justify-center">
         <LoaderIcon aria-hidden="true" className="size-3.5 animate-spin text-foreground-subtle" />

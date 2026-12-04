@@ -33,6 +33,8 @@ interface ConversationQueuePanelProps {
   queue: QueueState;
   /** 布局插槽由 SessionPane 持有，只供同一用量栏临时停靠。 */
   onStatusBarContainerChange?: (container: HTMLDivElement | null) => void;
+  /** 队列首帧即预留状态栏槽高，避免 empty:hidden 造成 0px -> 26px 闪烁。 */
+  reserveStatusBarSlot?: boolean;
   /** 删除队列项（deleteQueueItem command）。 */
   onDeleteItem?: (queueItemId: string) => void;
   /** 撤回队列项到发起端 composer；权威删除成功后才恢复草稿。 */
@@ -303,6 +305,7 @@ const QueueRow = memo(function QueueRow({
 function ConversationQueuePanelImpl({
   queue,
   onStatusBarContainerChange,
+  reserveStatusBarSlot = false,
   onDeleteItem,
   onEditItem,
   pendingEditQueueItemId = null,
@@ -312,11 +315,7 @@ function ConversationQueuePanelImpl({
 }: ConversationQueuePanelProps) {
   const { intl } = useLCodeIntl();
   const [resumePending, setResumePending] = useState(false);
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 6 },
-    }),
-  );
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const itemIds = useMemo(() => queue.items.map((item) => item.queueItemId), [queue.items]);
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -354,7 +353,7 @@ function ConversationQueuePanelImpl({
       {onStatusBarContainerChange ? (
         <div
           ref={onStatusBarContainerChange}
-          className="mb-1 min-w-0 empty:hidden"
+          className={cn("mb-1 min-w-0", reserveStatusBarSlot ? "min-h-[1.625rem]" : "empty:hidden")}
           data-composer-statusbar-slot="queue-above"
         />
       ) : null}

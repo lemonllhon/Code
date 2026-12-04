@@ -269,7 +269,7 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
   return summaryWithHint(
     <div
       data-testid={testId(TID_TOOL_SUMMARY_TRIGGER, toolId)}
-      className="group/tool-summary cursor-default flex w-full min-w-0 items-center gap-2 text-left text-ui-base transition-colors focus-visible:outline-none"
+      className="group/tool-summary cursor-default flex min-h-6 w-full min-w-0 items-center gap-2 text-left text-ui-base transition-colors focus-visible:outline-none"
     >
       {sharedContent}
     </div>,

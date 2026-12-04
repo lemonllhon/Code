@@ -130,3 +130,43 @@ Renderer providerQuotaCache（WeakMap<serviceInstance, ReactiveStore>）
    - 状态栏内 OAuth `5h 97%` 与 API `¥43.5` 胶囊展示、单行高度 ≤ 28px、鼠标悬停展开明细不抢输入框焦点、点击固定、手动刷新更新数值、设置页开关 `quota` 即时隐藏/恢复并持久化、草稿态仍隐藏；
    - `ModelConfigSelect` 打开菜单时一级供应商行仅展示已有缓存微标且不并发请求全部供应商；悬停展开单个供应商子菜单后按需拉取该供应商额度并展示顶部摘要头与模型级微标；
    - `ProviderManagement` 左侧导航仅被动展示已缓存额度微标，桌面与 390px 移动端均无横向溢出，中英文文案完整。
+
+## 状态栏闪烁与高度稳定修订（2026-12-04）
+
+现场排查确认三类引起状态栏闪烁或高度跳动的根因：
+
+1. 上下文空环（`contextWindow` 缺失但存在 `contextTrend.samples`）时，`ContextTrigger` 退回 `size="icon-md"`（`size-7` = 28px），而 `.token-usage-context button` 仅设 `min-height: 1.25rem` 未覆盖固定 `height: 1.75rem`，导致桌面端单行高度从预留槽高 26px（`1.625rem`）膨胀到 34px，并在空环与百分比摘要间来回跳动 8px。
+2. 活跃运行轮次（`prewarming` / `running`）中，若已结算请求缺失有效 `outputTokens`/`durationMs`（或请求失败等待下一次请求），CLI `projectModelOutputStatus` 会用 `null` 覆盖同轮先前有效 `lastRequest`，同时前端 `readSessionOutputSpeed` 在 `activeRequestId === null` 且无有效均速时把 `pending` 置为 `false`，导致整项「速度」在请求间隙被卸载（约 85px 宽幅位移，窄屏还可能触发 1↔2 行折行）再于下次 `model_request_started` 重新挂载。
+3. 队列出现/清空切换 portal 容器时，`ConversationQueuePanel` 的 `queue-above` 槽使用 `empty:hidden` 未预留高度，且 `ConversationComposer` 卸载 `ChatPromptEditor` 的原状态栏槽清空 `statusBarContainer`，造成队列切换瞬间出现 1 帧卸载与高度塌陷。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant CLI as ProductProjection (model-output-statistics)
+  participant Layer as SessionDataLayer (desktop-continuous / web-remote-replayable)
+  participant Speed as readSessionOutputSpeed (UI)
+  participant Dock as SessionPane / QueuePanel / Composer
+  CLI->>CLI: 同轮后续请求缺失有效用量时保留同轮前次有效 lastRequest
+  CLI-->>Layer: usage.modelOutput（在线 delta 与冷/重连 snapshot 一致）
+  Layer-->>Speed: 活跃轮次请求间隙无有效均速时维持 pending=true
+  Speed-->>Dock: 速度项不卸载重挂，避免整条状态栏横向抖动与折行跳动
+  Dock->>Dock: queue-above 按 base SettingService 预留 min-h-[1.625rem]
+  Dock->>Dock: ChatPromptEditor 保留原槽位引用（队列态 empty:hidden 零占位）
+  Note over Dock: 队列清空同帧直切回原槽位；桌面所有指标与上下文空环统一 20px 行高
+```
+
+- **桌面行高与槽高一致**：`.token-usage-context button` 在非粗指针设备上显式设置 `height: auto; width: auto; min-height: 1.25rem; min-width: 1.25rem;`，使无百分比的空环图标与带百分比摘要以及其余 `UsageMetric`（`size="xs"` / 20px）保持完全一致的 20px 高度，上方/下方模式精确贴合预留槽高 `1.625rem`（26px），内部底栏保持 ≤ 28px；`@media (hover: none) and (pointer: coarse)` 仍保留 `min-height: 1.75rem`。
+- **活跃轮次速度项连续性**：
+  - CLI `projectModelOutputStatus`（`apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/model-output-statistics.ts`）：同轮次内后续 `model_request_completed` 缺少有效正数 `outputTokens` 或 `durationMs` 时，保留 `previous?.lastRequest ?? null`（仍携带原有效 `requestId`，不伪造新请求读数）；首条即无效仍为 `null`，新轮次仍由 `resetModelOutput` 清空。`desktop-continuous` 与 `web-remote-replayable` 保持完全一致。
+  - UI `readSessionOutputSpeed`（`packages/ui/src/v4/composer/sessionOutputSpeed.ts`）：活跃阶段（`prewarming` / `running`）下，若 `liveRate === null` 且当前轮次尚无有效 `average`，即便处于两次请求之间或重试间隙（`activeRequestId === null`），仍返回 `pending: true`，保持「速度 等待用量」稳定占位不卸载；若已有有效 `average` 且当前无在飞请求（如工具阶段），仍保持 `pending: false` 显示均速；终态与草稿仍保持 `pending: false`。
+- **队列切换零塌陷**：
+  - `ConversationQueuePanel` 新增可选 `reserveStatusBarSlot?: boolean`（由 `SessionPane` 使用同一客户端 base `useTokenUsageStatusBarSettings()` + `shouldReserveTokenUsageStatusBarSlot` 计算），队列可见且启用常驻指标时 `queue-above` 立即以 `min-h-[1.625rem]` 预留单行高度；停用状态栏或草稿态仍为 `empty:hidden` 不可见。
+  - `ConversationComposer` 持续向 `ChatPromptEditor` 传入稳定的 `setStatusBarContainer`（仅在队列态将 `reserveStatusBarSlot` 设为 `false`，使其为空时经 `empty:hidden` 保持 0px，队列与输入壳仍紧贴无间隙），队列清空瞬间无需等待二次 ref 挂载即可复用原容器。
+
+### 验收
+
+- 单测验证：CLI 同轮首次有效完成、次次缺失用量完成时保留前次有效 `lastRequest`（首次即缺失仍为 `null`，新轮次清空），且 continuous / replayable 在线与恢复快照等价；UI `readSessionOutputSpeed` 在活跃轮次 `activeRequestId === null` 且无有效均速时返回 `pending: true`，有有效均速时保持 `pending: false`，终态保持 `pending: false`。
+- 浏览器 E2E 验证：
+  - 空环上下文（`contextWindow === null` 且含 `contextTrend` 样本）与有百分比上下文在桌面 `inside` / `above` 模式下按钮高度与状态栏总高完全一致（高度差 ≤ 1px，`inside` 总高 ≤ 28px）；
+  - 队列出现/清空切换期间，状态栏无消失/重排跳动，且停用状态栏时 `queue-above` 仍不可见、队列与输入框之间无多余占位。

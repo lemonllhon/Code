@@ -50,10 +50,13 @@ export function projectModelOutputStatus(
   return patchOutput(usage, {
     turnId,
     activeRequestId: null,
-    // outputTokens 已包含 reasoning 分类；缺失账单不反推、不叠加、不伪装成 0。
+    // 根因：同轮后续请求缺失有效用量/耗时时若直接把 lastRequest 覆写成 null，
+    // 会导致状态栏的均速与最近请求中途消失再重挂。
+    // 修复依据：outputTokens 已包含 reasoning 分类；缺失账单不反推、不伪装成 0，
+    // 仅保留同轮前次有效记录（仍携带原 requestId），首条即无效仍为 null。
     lastRequest: valid
       ? { requestId: payload.requestId, outputTokens, durationMs, completedAt: at }
-      : null,
+      : (previous?.lastRequest ?? null),
   });
 }
 

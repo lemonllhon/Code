@@ -2862,9 +2862,9 @@ function ConversationComposerImpl({
           enableMentionPanel
           leadingActions={leadingActionsNode}
           trailingActions={modelControlsNode}
-          onStatusBarContainerChange={
-            queueStatusBarContainer === undefined ? setStatusBarContainer : undefined
-          }
+          // 根因：队列出现时若传 undefined 卸载原插槽会清空 statusBarContainer，队列清空瞬间丢失目标造成 1 帧卸载闪烁。
+          // 修复依据：始终保留原插槽引用，队列态由 reserveStatusBarSlot=false + empty:hidden 维持零占位。
+          onStatusBarContainerChange={setStatusBarContainer}
           reserveStatusBarSlot={reserveStatusBarSlot}
           statusBarPosition={statusBarPreferences.position}
           submitControl={submitControlNode}

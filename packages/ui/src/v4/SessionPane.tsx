@@ -191,6 +191,8 @@ import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHe
 import { QuickConversationSurface } from "@/quick-conversation/QuickConversationSurface.js";
 import { currentSessionPetSummary } from "@/pet-market/currentSessionPetSummary.js";
 import { latestQuickConversationReply } from "@/quick-conversation/quickConversationTasks.js";
+import { useTokenUsageStatusBarSettings } from "@/hooks/useTokenUsageStatusBarSettings.js";
+import { shouldReserveTokenUsageStatusBarSlot } from "@/v4/composer/tokenUsageStatusBarModel.js";
 import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
 import { projectPendingGuideQueue } from "@/v4/pendingGuideProjection.js";
 import { PendingCommandRecoveryBanner } from "@/v4/PendingCommandRecoveryBanner.js";
@@ -674,6 +676,7 @@ export function SessionPane({
     () => currentSessionPetSummary(sessionId, { status: state.status, snapshot }),
     [sessionId, state.status, snapshot],
   );
+  const { preferences: statusBarPreferences } = useTokenUsageStatusBarSettings();
   const [queueStatusBarContainer, setQueueStatusBarContainer] = useState<HTMLDivElement | null>(
     null,
   );
@@ -5787,6 +5790,12 @@ export function SessionPane({
         <ConversationQueuePanel
           key={`conversation-queue:${workspaceKey}:${sessionId}`}
           onStatusBarContainerChange={setQueueStatusBarContainer}
+          reserveStatusBarSlot={shouldReserveTokenUsageStatusBarSlot(
+            statusBarPreferences,
+            isDraft,
+            sessionId,
+            snapshot,
+          )}
           queue={pendingGuideProjection?.visibleQueue ?? snapshot.queue}
           onDeleteItem={handleDeleteQueueItem}
           onEditItem={handleEditQueueItem}

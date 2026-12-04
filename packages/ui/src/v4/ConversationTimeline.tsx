@@ -105,6 +105,7 @@ import {
 } from "@/v4/timelineScrollNestedTarget.js";
 import {
   attachTimelineWheelDamping,
+  observeTimelineMaskAndDockLayout,
   syncTimelineMessageLayerMask,
   TimelineWheelDampingController,
 } from "@/v4/timelineWheelScroll.js";
@@ -734,7 +735,7 @@ function ConversationTimelineImpl({
   }, []);
 
   const syncMessageLayerMask = useCallback((element: HTMLDivElement) => {
-    syncTimelineMessageLayerMask(element, messageLayerRef.current);
+    syncTimelineMessageLayerMask(element, messageLayerRef.current, composerDockRef.current);
   }, []);
 
   const syncTurnNavigatorViewport = useCallback(
@@ -772,24 +773,6 @@ function ConversationTimelineImpl({
     },
     [syncMessageLayerMask],
   );
-
-  useLayoutEffect(() => {
-    const scrollElement = scrollRef.current;
-    const messageLayer = messageLayerRef.current;
-    if (!scrollElement || !messageLayer) return;
-
-    const sync = () => syncMessageLayerMask(scrollElement);
-    sync();
-    if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(sync);
-      observer.observe(scrollElement);
-      observer.observe(messageLayer);
-      return () => observer.disconnect();
-    }
-
-    window.addEventListener("resize", sync);
-    return () => window.removeEventListener("resize", sync);
-  }, [syncMessageLayerMask, renderUnits.length === 0]);
 
   const buildCurrentScrollMemoryState = useCallback(
     (element: HTMLDivElement): ChatSessionScrollMemoryState => {
@@ -958,30 +941,9 @@ function ConversationTimelineImpl({
     };
   }, [renderUnits.length === 0, scrollToBottom]);
 
-  useLayoutEffect(() => {
-    const element = liveTailRef.current;
-    const cacheKey = getUnitHeightCacheKey(liveUnit ?? undefined);
-    if (!element || cacheKey === undefined) return;
-
-    const cacheHeight = (entry?: ResizeObserverEntry) => {
-      const height = measureRowHeight(element, entry);
-      heightCacheRef.current?.set(cacheKey, height);
-      return height;
-    };
-    let observedHeight = cacheHeight();
-    if (typeof ResizeObserver === "undefined") return;
-
-    // projection revision 的父 layout effect 可能早于 Markdown 子树最终测高；
-    // 旧 observer 只缓存高度，正文会先把 loading 槽顶下去，后续 commit 才补 scrollTop。
-    // ResizeObserver 在绘制前拿到真实高度，这里仅在仍拥有 following 滚动权时同步吸底；
-    // 用户已经上滚（包括 scroll event 尚未入账的竞态）则只缓存，不夺回阅读位置。
-    const observer = new ResizeObserver((entries) => {
-      const nextHeight = cacheHeight(entries[0]);
-      if (nextHeight === observedHeight) return;
-      observedHeight = nextHeight;
-
-      const scrollElement = scrollRef.current;
-      if (!scrollElement) return;
+  // 供 liveTail 与底部 sticky dock 复用：高度变化时加布局滚动保护，仅贴底跟随态重新吸底。
+  const reanchorAfterLayoutHeightChange = useCallback(
+    (scrollElement: HTMLDivElement) => {
       markLayoutScrollGuard();
       const following = reconcileFollowingForContentAnchor({
         following: followingRef.current,
@@ -995,21 +957,55 @@ function ConversationTimelineImpl({
       });
       commitFollowing(following);
       if (anchorActionAfterContentChange(following, isContentWidthChanging()) === "stickToBottom") {
-        // liveTail 位于 virtualizer 之外，异步增高不改变 rows/totalSize；先重置收敛纪元再贴底。
         resetStickToBottomConvergence(stickToBottomConvergenceRef.current);
         scrollToBottom();
       }
+    },
+    [
+      commitFollowing,
+      getActiveUserScrollIntent,
+      isContentWidthChanging,
+      markLayoutScrollGuard,
+      scrollToBottom,
+    ],
+  );
+
+  useLayoutEffect(() => {
+    const scrollElement = scrollRef.current;
+    if (!scrollElement) return;
+    // 根因：状态栏折行、队列出现/清空或输入框增高会改变 sticky dock 高度；合并监听视口/消息层/dock，
+    // 动态刷新底部遮罩并在 dock 高度变化时触发保护性贴底对齐，避免回夹 scrollTop 被误判为用户滚动。
+    return observeTimelineMaskAndDockLayout(
+      scrollElement,
+      messageLayerRef.current,
+      composerDockRef.current,
+      () => reanchorAfterLayoutHeightChange(scrollElement),
+    );
+  }, [Boolean(bottomDock), reanchorAfterLayoutHeightChange, renderUnits.length === 0]);
+
+  useLayoutEffect(() => {
+    const element = liveTailRef.current;
+    const cacheKey = getUnitHeightCacheKey(liveUnit ?? undefined);
+    if (!element || cacheKey === undefined) return;
+
+    const cacheHeight = (entry?: ResizeObserverEntry) => {
+      const height = measureRowHeight(element, entry);
+      heightCacheRef.current?.set(cacheKey, height);
+      return height;
+    };
+    let observedHeight = cacheHeight();
+    if (typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver((entries) => {
+      const nextHeight = cacheHeight(entries[0]);
+      if (nextHeight === observedHeight) return;
+      observedHeight = nextHeight;
+      const scrollElement = scrollRef.current;
+      if (scrollElement) reanchorAfterLayoutHeightChange(scrollElement);
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [
-    commitFollowing,
-    getActiveUserScrollIntent,
-    isContentWidthChanging,
-    liveUnit?.key,
-    markLayoutScrollGuard,
-    scrollToBottom,
-  ]);
+  }, [liveUnit?.key, reanchorAfterLayoutHeightChange]);
 
   const saveCurrentScrollMemory = useCallback(() => {
     const key = scrollMemoryKey;

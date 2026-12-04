@@ -39,7 +39,10 @@ export function readSessionOutputSpeed(
   return {
     liveRate,
     average: validAverage ? { rate: measured!, completedAt: request.completedAt } : null,
-    pending: canUseLive && liveRate === null,
+    // 根因：活跃轮次内尚未结算有效均速时，两次请求或重试间隙 activeRequestId 为 null，
+    // 若把 pending 置为 false 会让整个「速度」项短暂卸载（约 85px 位移/折行跳动）再重挂。
+    // 修复依据：活跃轮次无实时速率且尚无有效均速时维持 pending 占位；已有均速或终态行为不变。
+    pending: liveRate === null && (canUseLive || (active && !validAverage)),
   };
 }
 

@@ -270,3 +270,220 @@ for (const deliveryProfile of ["continuous", "replayable"] as const) {
     assert.equal(compactResyncFrame.payload.snapshot.control.activity?.inputTokens, 209_146);
   });
 }
+
+test("L08: waitingForModel survives model_first_content, empty start/whitespace deltas, and shell tool_input_start until visible content arrives", () => {
+  const projection = new ProductProjection("sess-l08", "epoch-l08");
+  let seq = 0;
+  let ts = 10_000;
+  const send = (type: SessionEvent["type"], payload: unknown) => {
+    ts += 100;
+    const event = {
+      id: `evt-l08-${++seq}`,
+      sessionId: "sess-l08",
+      traceId: "trace-l08",
+      turnId: "turn-l08",
+      timestamp: new Date(ts),
+      sequenceNumber: seq,
+      type,
+      payload,
+    } as SessionEvent;
+    projection.applyEvent(event);
+    return projection.getSnapshot();
+  };
+
+  send(SessionEventType.TurnStarted, {
+    turnNumber: 1,
+    input: "analyze",
+    messageId: "u-l08",
+  });
+  send(SessionEventType.ModelNetworkStatus, {
+    type: "model_request_started",
+    attempt: 1,
+    requestId: "req-1",
+    querySource: "main_turn",
+  });
+  assert.equal(projection.getSnapshot().control.activity?.phase, "waitingForModel");
+
+  // 遥测里程碑、空 reasoning_start、空白 delta 与未分类 Bash tool_input_start 均不得提前清空 waitingForModel。
+  send(SessionEventType.ModelNetworkStatus, {
+    type: "model_first_content",
+    attempt: 1,
+    requestId: "req-1",
+    querySource: "main_turn",
+    elapsedMs: 120,
+  });
+  assert.equal(projection.getSnapshot().control.activity?.phase, "waitingForModel");
+  send(SessionEventType.ModelStreaming, {
+    kind: "reasoning_start",
+    delta: "",
+    done: false,
+    assistantMessageId: "a-1",
+  });
+  assert.equal(projection.getSnapshot().control.activity?.phase, "waitingForModel");
+  send(SessionEventType.ModelStreaming, {
+    kind: "reasoning_delta",
+    delta: "   \n ",
+    done: false,
+    assistantMessageId: "a-1",
+  });
+  assert.equal(projection.getSnapshot().control.activity?.phase, "waitingForModel");
+
+  // 首条非空 reasoning_delta 到达后立刻清除 waitingForModel，无缝衔接思考行。
+  send(SessionEventType.ModelStreaming, {
+    kind: "reasoning_delta",
+    delta: "Checking imports",
+    done: false,
+    assistantMessageId: "a-1",
+  });
+  assert.equal("activity" in projection.getSnapshot().control, false);
+
+  // 下一轮请求：空 text_start、model_first_text、空白 text_delta 和未分类 Bash tool_input_start 仍保留等待态。
+  send(SessionEventType.ModelNetworkStatus, {
+    type: "model_request_started",
+    attempt: 1,
+    requestId: "req-2",
+    querySource: "main_turn",
+  });
+  assert.equal(projection.getSnapshot().control.activity?.phase, "waitingForModel");
+  send(SessionEventType.ModelNetworkStatus, {
+    type: "model_first_text",
+    attempt: 1,
+    requestId: "req-2",
+    querySource: "main_turn",
+    elapsedMs: 80,
+  });
+  send(SessionEventType.ModelStreaming, {
+    kind: "text_start",
+    delta: "",
+    done: false,
+    assistantMessageId: "a-2",
+  });
+  send(SessionEventType.ModelStreaming, {
+    kind: "text_delta",
+    delta: "\n",
+    done: false,
+    assistantMessageId: "a-2",
+  });
+  send(SessionEventType.ModelStreaming, {
+    kind: "tool_input_start",
+    delta: "",
+    done: false,
+    assistantMessageId: "a-2",
+    toolCallId: "bash-1",
+    toolName: "Bash",
+  });
+  assert.equal(projection.getSnapshot().control.activity?.phase, "waitingForModel");
+
+  // 完整 tool_call 定稿后清除等待态；非 Shell tool_input_start 同样立即清除。
+  send(SessionEventType.ModelStreaming, {
+    kind: "tool_call",
+    delta: "",
+    done: false,
+    assistantMessageId: "a-2",
+    toolCallId: "bash-1",
+    toolName: "Bash",
+    input: { command: "git status" },
+  });
+  assert.equal("activity" in projection.getSnapshot().control, false);
+
+  send(SessionEventType.ModelNetworkStatus, {
+    type: "model_request_started",
+    attempt: 1,
+    requestId: "req-3",
+    querySource: "main_turn",
+  });
+  assert.equal(projection.getSnapshot().control.activity?.phase, "waitingForModel");
+  send(SessionEventType.ModelStreaming, {
+    kind: "tool_input_start",
+    delta: "",
+    done: false,
+    assistantMessageId: "a-3",
+    toolCallId: "read-1",
+    toolName: "Read",
+  });
+  assert.equal("activity" in projection.getSnapshot().control, false);
+});
+
+for (const deliveryProfile of ["continuous", "replayable"] as const) {
+  test(`L08: waitingForModel parity across empty reasoning_start and visible delta for ${deliveryProfile}`, () => {
+    const publisher = new ConversationTopicPublisher("sess-l08-parity", "epoch-l08-parity");
+    const subscribed = publisher.subscribeReserved({
+      connectionId: "client-l08",
+      deliveryProfile,
+    });
+    assert.ok(subscribed.reservation);
+    const initial = transmit(subscribed.reservation);
+    assert.equal(initial.payload.kind, "snapshot");
+
+    let seq = 0;
+    const emit = (type: SessionEvent["type"], payload: unknown) => {
+      publisher.ingest({
+        id: `evt-p-${++seq}`,
+        sessionId: "sess-l08-parity",
+        traceId: "trace-l08-parity",
+        turnId: "turn-l08-parity",
+        timestamp: new Date(20_000 + seq * 100),
+        sequenceNumber: seq,
+        type,
+        payload,
+      } as SessionEvent);
+    };
+
+    emit(SessionEventType.TurnStarted, { turnNumber: 1, input: "check", messageId: "u1" });
+    emit(SessionEventType.ModelNetworkStatus, {
+      type: "model_request_started",
+      attempt: 1,
+      requestId: "r1",
+      querySource: "main_turn",
+    });
+    emit(SessionEventType.ModelNetworkStatus, {
+      type: "model_first_content",
+      attempt: 1,
+      requestId: "r1",
+      querySource: "main_turn",
+      elapsedMs: 50,
+    });
+    emit(SessionEventType.ModelStreaming, {
+      kind: "reasoning_start",
+      delta: "",
+      done: false,
+      assistantMessageId: "a1",
+    });
+
+    const flush1 = publisher.reserveFlush(subscribed.ack.subscriptionId);
+    assert.ok(flush1);
+    const delta1 = transmit(flush1);
+    assert.equal(delta1.payload.kind, "deltas");
+    const client1 = applyConversationDeltas(initial.payload.snapshot, delta1.payload.deltas);
+    const resync1 = publisher.resyncReserved(subscribed.ack.subscriptionId, {
+      base: null,
+      forceSnapshot: true,
+    });
+    assert.ok(resync1?.reservation);
+    const snap1 = transmit(resync1.reservation);
+    assert.equal(snap1.payload.kind, "snapshot");
+    assert.equal(client1.control.activity?.phase, "waitingForModel");
+    assert.deepEqual(client1.control.activity, snap1.payload.snapshot.control.activity);
+
+    emit(SessionEventType.ModelStreaming, {
+      kind: "reasoning_delta",
+      delta: "Tracing",
+      done: false,
+      assistantMessageId: "a1",
+    });
+    const flush2 = publisher.reserveFlush(subscribed.ack.subscriptionId);
+    assert.ok(flush2);
+    const delta2 = transmit(flush2);
+    assert.equal(delta2.payload.kind, "deltas");
+    const client2 = applyConversationDeltas(client1, delta2.payload.deltas);
+    const resync2 = publisher.resyncReserved(subscribed.ack.subscriptionId, {
+      base: null,
+      forceSnapshot: true,
+    });
+    assert.ok(resync2?.reservation);
+    const snap2 = transmit(resync2.reservation);
+    assert.equal(snap2.payload.kind, "snapshot");
+    assert.equal(client2.control.activity, undefined);
+    assert.deepEqual(client2.control.activity, snap2.payload.snapshot.control.activity);
+  });
+}

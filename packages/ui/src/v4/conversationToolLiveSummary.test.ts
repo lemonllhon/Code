@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { TimelineMarkerRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import type { ReasoningRow, TimelineMarkerRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import {
   latestFoldedConversationProcessRow,
   resolveWorkSegmentLiveFeedback,
@@ -372,4 +372,61 @@ test("L07: resolveLiveToolSummarySecondaryText prevents duplicating Grep/search 
     resolveLiveToolSummarySecondaryText(undefined, undefined, semanticTarget),
     semanticTarget,
   );
+});
+
+test("L08: empty streaming reasoning row stays inactive so waitingForModel is not preempted or flashed back to completed tool", () => {
+  const doneTool = makeTool(1, "Read", { file_path: "src/app.ts" }, { status: "success" });
+  const emptyReasoning: ReasoningRow = {
+    kind: "reasoning",
+    rowId: 2,
+    turnId: "turn-1",
+    visibility: "visible",
+    createdAt: 2000,
+    createdAtSeq: 2,
+    text: "   ",
+    state: "streaming",
+  };
+  const visibleReasoning: ReasoningRow = {
+    ...emptyReasoning,
+    text: "Checking import graph",
+  };
+  const contextBase = {
+    workspacePath: "/repo",
+    theme: "dark" as const,
+    codePreviewSettings: {} as never,
+    messageStreamShowReasoning: true,
+  };
+
+  assert.equal(isLiveProcessRowActive(emptyReasoning), false);
+  assert.equal(isLiveProcessRowActive(visibleReasoning), true);
+
+  const duringEmptyReasoning = resolveWorkSegmentLiveFeedback({
+    rows: [doneTool, emptyReasoning],
+    flowItems: [{ kind: "assistantHistory", rows: [doneTool, emptyReasoning] }],
+    context: {
+      ...contextBase,
+      sessionActivity: { phase: "waitingForModel", startedAt: 2000 },
+    },
+    open: false,
+    reviewing: false,
+    showLiveProcess: true,
+    showMaintenanceLiveProcess: true,
+  });
+  assert.equal(duringEmptyReasoning.liveActivity?.phase, "waitingForModel");
+  assert.equal(duringEmptyReasoning.liveRow, undefined);
+
+  const duringVisibleReasoning = resolveWorkSegmentLiveFeedback({
+    rows: [doneTool, visibleReasoning],
+    flowItems: [{ kind: "assistantHistory", rows: [doneTool, visibleReasoning] }],
+    context: {
+      ...contextBase,
+      sessionActivity: undefined,
+    },
+    open: false,
+    reviewing: false,
+    showLiveProcess: true,
+    showMaintenanceLiveProcess: true,
+  });
+  assert.equal(duringVisibleReasoning.liveActivity, undefined);
+  assert.equal(duringVisibleReasoning.liveRow, visibleReasoning);
 });

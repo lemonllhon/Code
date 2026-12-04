@@ -297,7 +297,8 @@ export function isLiveProcessRowActive(
   row: ReasoningRow | ToolCallRow | TimelineMarkerRow,
 ): boolean {
   if (row.kind === "timelineMarker") return isRunningMaintenanceTimelineMarker(row);
-  if (row.kind === "reasoning") return row.state === "streaming";
+  // 根因：空文本的 streaming reasoning 行会被渲染层隐藏，不应抢占 waitingForModel 提示。
+  if (row.kind === "reasoning") return row.state === "streaming" && row.text.trim().length > 0;
   return (
     row.status === "running" || row.status === "inputStreaming" || row.status === "pendingApproval"
   );

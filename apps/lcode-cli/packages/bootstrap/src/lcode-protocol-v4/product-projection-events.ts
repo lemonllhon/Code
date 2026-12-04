@@ -29,7 +29,10 @@ import {
   onStreamRecoveryTailDiscarded,
   onStreamRecoveryRetryStarted,
 } from "./product-projection-model-recovery.js";
-import { clearApiRetryAndNonCompactActivity } from "./product-projection-activity.js";
+import {
+  clearApiRetryAndNonCompactActivity,
+  streamingFactClearsWaitingActivity,
+} from "./product-projection-activity.js";
 import { isLCodeModelRetryRecoveryProgressPayload } from "@lcode/shared";
 import { onModelStreaming } from "./product-projection-model-stream.js";
 import { turnIdOf, ms } from "./product-projection-rows.js";
@@ -154,11 +157,12 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
           event.payload as unknown as Record<string, unknown>,
         );
       const streamingDeltas = onModelStreaming(host, fact);
+      const shouldClearActivity = streamingFactClearsWaitingActivity(fact, streamingDeltas);
       const controlDeltas =
-        shouldClearApiRetry || streamingDeltas.length > 0
+        shouldClearApiRetry || shouldClearActivity
           ? clearApiRetryAndNonCompactActivity(host, {
               clearApiRetry: shouldClearApiRetry,
-              clearActivity: streamingDeltas.length > 0,
+              clearActivity: shouldClearActivity,
             })
           : [];
       return controlDeltas.length > 0 ? [...streamingDeltas, ...controlDeltas] : streamingDeltas;

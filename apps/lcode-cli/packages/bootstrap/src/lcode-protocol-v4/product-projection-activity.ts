@@ -1,6 +1,8 @@
 // 会话活跃等待阶段（preparing / waitingForModel / compacting）的唯一投影辅助。
 // host 是 ProductProjection 原实例的窄借用视图；函数不持有副本或另建 owner。
+import { getLCodeToolFamilyForName } from "@lcode/shared";
 import type { ConversationDelta, SessionActivitySummary } from "@lcode/shared/lcode-protocol-v4";
+import type { CanonicalAssistantSegmentFact } from "./event-normalizer.js";
 import { controlPatch } from "./product-projection-session.js";
 import type { ProductProjectionState } from "./product-projection-state.js";
 
@@ -49,6 +51,32 @@ export function waitingForModelActivityPatch(
   return sameSessionActivity(host.snapshot.control.activity, nextActivity)
     ? undefined
     : { activity: nextActivity };
+}
+
+/**
+ * 判定当前 ModelStreaming 增量是否已经产出可见内容，可以安全清除非 compact 的等待提示。
+ *
+ * 根因：reasoning_start / text_start、空白增量及尚未解析出 command 的 Shell tool_input_start
+ * 会先产出空壳行但 UI 会将其隐藏，若此时提前清空 waitingForModel，界面会先塌陷 ~44px（或回闪
+ * 更早已完成工具），待首条有效内容到达后再顶回原位。
+ * 修复依据：仅在真正产出可见正文/思考文本、非 Shell 工具开行或完整 tool_call 时清除等待态。
+ */
+export function streamingFactClearsWaitingActivity(
+  fact: CanonicalAssistantSegmentFact,
+  streamingDeltas: readonly ConversationDelta[],
+): boolean {
+  if (streamingDeltas.length === 0) return false;
+  switch (fact.stream.kind) {
+    case "text_delta":
+    case "reasoning_delta":
+      return fact.stream.delta.trim().length > 0;
+    case "tool_call":
+      return true;
+    case "tool_input_start":
+      return getLCodeToolFamilyForName(fact.stream.toolName ?? "") !== "shell";
+    default:
+      return false;
+  }
 }
 
 function sameSessionActivity(

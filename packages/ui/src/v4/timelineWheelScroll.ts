@@ -225,10 +225,26 @@ export function attachTimelineWheelDamping(
 const COMPOSER_MESSAGE_MASK_FADE_PX = 24;
 const COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX = 96;
 
+/**
+ * 计算消息层底部透明遮罩高度。
+ * 根因：用量状态栏置于输入框上方（above）或存在排队面板时，底部 sticky dock 高度可达
+ * 134–200px+，硬编码 96px 会导致离底滚动的正文从透明状态栏背后透出。
+ * 修复依据：优先采用实测 dock 高度并与 96px 下限取较大值，缺省或未测量时安全回退 96px。
+ */
+export function resolveTimelineMessageMaskTransparentHeightPx(
+  dockHeightPx?: number | null,
+): number {
+  if (typeof dockHeightPx === "number" && Number.isFinite(dockHeightPx) && dockHeightPx > 0) {
+    return Math.max(COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX, Math.ceil(dockHeightPx));
+  }
+  return COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX;
+}
+
 /** 离底滚动时仅裁切消息层，避免正文从底部透明 dock 留白透出；贴底时取消遮罩。 */
 export function syncTimelineMessageLayerMask(
   scrollElement: HTMLElement,
   messageLayer: HTMLElement | null,
+  dockElement?: HTMLElement | null,
 ): void {
   if (!messageLayer) return;
   if (
@@ -243,10 +259,10 @@ export function syncTimelineMessageLayerMask(
     return;
   }
   const viewportHeight = scrollElement.clientHeight;
-  const transparentStart = Math.max(
-    0,
-    viewportHeight - COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX,
+  const transparentHeight = resolveTimelineMessageMaskTransparentHeightPx(
+    dockElement?.getBoundingClientRect().height,
   );
+  const transparentStart = Math.max(0, viewportHeight - transparentHeight);
   const opaqueEnd = Math.max(0, transparentStart - COMPOSER_MESSAGE_MASK_FADE_PX);
   const viewportTopInLayer = Math.max(0, scrollElement.scrollTop - messageLayer.offsetTop);
   const maskImage = `linear-gradient(to bottom, black 0, black ${opaqueEnd}px, transparent ${transparentStart}px, transparent 100%)`;
@@ -256,4 +272,45 @@ export function syncTimelineMessageLayerMask(
   messageLayer.style.webkitMaskPosition = `0 ${viewportTopInLayer}px`;
   messageLayer.style.maskSize = `100% ${viewportHeight}px`;
   messageLayer.style.webkitMaskSize = `100% ${viewportHeight}px`;
+}
+
+/**
+ * 统一监听时间线滚动视口、消息层与底部 sticky composer dock 尺寸变化：
+ * 任意尺寸变化均刷新消息层底部遮罩；仅当 dock 实际高度变化时回调 onDockHeightChange，
+ * 供时间线加布局滚动保护并在贴底态维持锚点，避免状态栏/队列/输入区增减高度时引发跳动或误判用户滚动。
+ */
+export function observeTimelineMaskAndDockLayout(
+  scrollElement: HTMLElement,
+  messageLayer: HTMLElement | null,
+  dockElement: HTMLElement | null,
+  onDockHeightChange: () => void,
+): () => void {
+  const syncMask = () => syncTimelineMessageLayerMask(scrollElement, messageLayer, dockElement);
+  syncMask();
+  if (typeof ResizeObserver === "undefined") {
+    window.addEventListener("resize", syncMask);
+    return () => window.removeEventListener("resize", syncMask);
+  }
+  let observedDockHeight = dockElement
+    ? Math.round(dockElement.getBoundingClientRect().height)
+    : null;
+  const observer = new ResizeObserver((entries) => {
+    syncMask();
+    if (!dockElement) return;
+    const dockEntry = entries.find((entry) => entry.target === dockElement);
+    if (!dockEntry) return;
+    const boxHeight = dockEntry.borderBoxSize?.[0]?.blockSize;
+    const nextHeight = Math.round(
+      boxHeight !== undefined && Number.isFinite(boxHeight)
+        ? boxHeight
+        : dockElement.getBoundingClientRect().height,
+    );
+    if (nextHeight === observedDockHeight) return;
+    observedDockHeight = nextHeight;
+    onDockHeightChange();
+  });
+  observer.observe(scrollElement);
+  if (messageLayer) observer.observe(messageLayer);
+  if (dockElement) observer.observe(dockElement);
+  return () => observer.disconnect();
 }

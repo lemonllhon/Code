@@ -360,7 +360,7 @@ export const ReasoningTrigger = memo(
       <CollapsibleTrigger
         data-testid={TID_CHAT_REASONING_TRIGGER}
         className={cn(
-          "group/reasoning inline-flex max-w-full min-w-0 items-center gap-2 self-start text-ui-base transition-colors",
+          "group/reasoning inline-flex min-h-6 max-w-full min-w-0 items-center gap-2 self-start text-ui-base transition-colors",
           className,
         )}
         {...props}
@@ -379,7 +379,7 @@ export const ReasoningTrigger = memo(
             {streamingSummary ? (
               <span
                 ref={streamingSummaryRef}
-                className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-foreground-subtle"
+                className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-foreground-subtle [&>*]:align-top"
                 data-reasoning-streaming-mask={isStreamingSummaryOverflowing ? "both" : "none"}
                 data-reasoning-streaming-line="true"
                 data-reasoning-streaming-roll="true"

@@ -136,8 +136,9 @@ export function ConversationLiveProcessRow({
   row: ReasoningRow | ToolCallRow | TimelineMarkerRow;
   context: ConversationRowRenderContext;
 }) {
+  // 统一单行实时状态基高 min-h-6，与等待模型/思考/工具摘要切换时零纵向跳动。
   return (
-    <div data-testid="conversation-live-work-status" className="min-w-0">
+    <div data-testid="conversation-live-work-status" className="min-h-6 min-w-0">
       {row.kind === "reasoning" || row.kind === "timelineMarker" ? (
         <ConversationTurnRow key={row.entityId ?? row.rowId} row={row} context={context} />
       ) : (

@@ -46,6 +46,25 @@ test("隐藏推理无实时文本时明确等待用量，同时保留上次已�
     readSessionOutputSpeed(snapshot(undefined, "completedSuccess"), null).pending,
     false,
   );
+  // 活跃轮次内尚未结算有效均速时，请求/重试间隙（activeRequestId=null, lastRequest=null）
+  // 维持 pending=true，防止状态栏「速度」项反复卸载重挂；进入终态立即清零。
+  assert.deepEqual(
+    readSessionOutputSpeed(
+      snapshot({ turnId: "turn-one", activeRequestId: null, lastRequest: null }, "running"),
+      null,
+    ),
+    { liveRate: null, average: null, pending: true },
+  );
+  assert.deepEqual(
+    readSessionOutputSpeed(
+      snapshot(
+        { turnId: "turn-one", activeRequestId: null, lastRequest: null },
+        "completedSuccess",
+      ),
+      null,
+    ),
+    { liveRate: null, average: null, pending: false },
+  );
 });
 
 test("旧快照保持可见速率兼容，另一轮次和无效账单不能产生均速", () => {

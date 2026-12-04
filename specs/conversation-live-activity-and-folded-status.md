@@ -101,6 +101,7 @@ sequenceDiagram
 ## 2026-12-03（续二）：实时摘要去重、展开态阶段预览互斥与中断/重启后折叠收口
 
 现场排查确认三类展示回归：
+
 1. `LiveToolSummary` 在 `search`（`Grep` / `Glob`）等已由 `getLatestExploreChildSummary` 将目标合入 `primaryText` 并刻意留空 `secondaryText` 的场景下，仍用 `summary?.secondaryText ?? path ?? semanticTarget` 回退，导致同一搜索模式连续渲染两遍（如 `查阅 · 查找 ^ return... ^ return... 已执行`）。
 2. `ConversationWorkPhases` 在折叠工作头已展开且 `liveActivity`（如“正在加载较长上下文（132k tokens），等待模型响应…”）激活时，仍将已完成（`已执行`）的 `latestRow` 传给 `livePreview`，与底部 `ConversationSessionActivityRow` 叠加重复展示。
 3. 当用户在执行中或上下文压缩期间主动停止、或升级重启软件留下 `completedInterrupted` / `failed` 轮次（典型如 `sess_01a23a1a`：中途旁白 `assistantText` 后紧跟上百条工具调用，后续又有新轮次）时，出现双重折叠泄露：
@@ -141,3 +142,53 @@ sequenceDiagram
   - CLI 投影单测验证：多轮会话中较早轮有中途 `assistantText` + 后续工具、较新轮被中断且无正文时，旧轮 `assistantText` 不再获得 `canRetry`；同轮中途旁白后跟 `Edit` / `Bash` / `compact` 标记也不获得 `canRetry`；正常轮尾回复与仅带 `browser_turn_end` 截图的轮尾回复仍保留 `canRetry`，冷/热投影一致。
   - UI 单测复现 `sess_01a23a1a` 结构（历史中断轮含中途 `assistantText` + 多条后续工具、无正文中断轮、最新轮）：断言 `assistantFollowingRows` 为空、全部工具与中途旁白均归入 `assistantHistoryRows`，且有 `overview` 的历史与最新中断/压缩中断轮次 `assistantHistoryDefaultOpen === false`；`requiresAttention` 仍为 `true`；正常轮尾回复及 `ExitPlanMode` 收尾保持原语义。
   - UI 渲染/单测验证：`Grep` 在 `LiveToolSummary` 中仅展示一次匹配模式；`open === true` 且 `liveActivity` 激活时 `expandedLiveRow` 为 `undefined`，不与等待提示叠加。
+
+## 2026-12-04（续三）：等待态到思考态无缝衔接、行高稳定与时间线 Dock 锚定
+
+现场排查确认四类引发状态栏上方“正在思考/等待响应”跳动并牵动会话内容上下位移的根因：
+
+1. 模型发起请求后，`runner-stream-observation` 在尚无任何可见字符的 `reasoning_start` / `text_start` / `tool_input_start` 阶段即发出 `model_first_content`，同时 `ProductProjection` 在 `model_first_content` / `model_first_text` 以及产生空文本行（`text: ""`）或未分类 Shell 工具的 `ModelStreaming` 上提前清除了 `control.activity`（`waitingForModel`）。UI 此时过滤空思考行与未分类 Shell 行，导致「正在等待模型响应…」先消失约 41–44px（或短暂回闪上一条已完成工具），待首条非空 `reasoning_delta` 到达再顶回原位。
+2. 折叠工作头（`ConversationHistoryTrigger`）在首次出现「时刻」按钮（`Button size="default"`，28px）或告警图标时，头部高度从约 30px 突增到约 37px；同时单行实时进展行（`ConversationSessionActivityRow`、`ReasoningTrigger`、`LiveToolSummary`）未统一行高，且 `ReasoningTrigger` 中 `QueuedSummaryContent` 的 `align-middle` 在块级 `reasoning_start`/`reasoning_end` 切换时会产生 2–4px 基线跳动。
+3. `ConversationTimeline` 仅监听 `liveTailRef` 与 `messageLayerRef` 尺寸变化，未监听 `sticky bottom-0` 的 `composerDockRef` 高度变化：当底部状态栏、队列或输入区高度变化时，既未触发 `markLayoutScrollGuard()` 防误判为用户滚动，也未在贴底跟随态自动补齐 `scrollToBottom()`。
+4. `syncTimelineMessageLayerMask` 使用硬编码 `96px` 底部透明遮罩高度，当用量状态栏位于 `above`（dock 约 134–156px）或存在队列时遮罩偏短，离底滚动的会话内容会从透明状态栏背后透出。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Runtime as Core Runtime / Stream Runner
+  participant Proj as ProductProjection (activity / events / recovery)
+  participant Live as conversationLiveProcess & Live Rows (UI)
+  participant Timeline as ConversationTimeline & timelineWheelScroll
+  Runtime->>Proj: model_request_started
+  Proj-->>Live: control.activity = waitingForModel (desktop-continuous & web-remote-replayable)
+  Runtime->>Proj: model_first_content / reasoning_start(text="") / 空白 delta / 未分类 Shell tool_input_start
+  Proj->>Proj: 尚无可见内容，保留 waitingForModel 不提前清空
+  Runtime->>Proj: 首个非空 reasoning_delta / text_delta / 非 Shell tool_input_start / tool_call / ToolCallScheduled
+  Proj-->>Live: 清除 waitingForModel 并原子呈现首个可见行
+  Live->>Live: 工作头固定 min-h-7，所有单行实时反馈统一 min-h-6（无基线撑高）
+  Timeline->>Timeline: ResizeObserver 监听 composerDockRef 高度变化
+  Timeline->>Timeline: markLayoutScrollGuard + 按实测 dock 高度更新 mask + 仅贴底态 scrollToBottom
+```
+
+- **CLI 投影（唯一活动态所有者：`product-projection-activity.ts`、`product-projection-events.ts`、`product-projection-model-recovery.ts`）**：
+  - `model_first_content` 与 `model_first_text` 仅作为可观测里程碑，不再提前清除 `control.activity`。
+  - `ModelStreaming` 仅在确实产出可见进展时清除非 `compacting` 的 `control.activity`：
+    - `text_delta` / `reasoning_delta`：`delta.trim().length > 0`；
+    - `tool_call`：产出有效行增量；
+    - `tool_input_start`：产出有效行增量且 `getLCodeToolFamilyForName(toolName) !== "shell"`（Shell 类工具尚未收到 `command` 时 UI 会延后展示，留待 `tool_call` / `ToolCallScheduled` / `ToolCallStarted` 清除）；
+    - `text_start` / `reasoning_start` / `text_end` / `reasoning_end` / 空白 delta / `tool_input_delta` / `tool_input_end` 不清除 `waitingForModel`。
+  - `model_request_completed`、非重试 `model_request_failed`、`ModelComplete`、`ToolCallScheduled`、`ToolCallStarted`、`TurnComplete`、`TurnError` 继续清除活动态，保证空响应/隐藏推理结束时不会滞留等待提示。`desktop-continuous` 与 `web-remote-replayable` 共用同一投影状态机。
+- **UI 实时行与折叠头稳定高度（`ConversationHistoryTrigger.tsx`、`ConversationLiveProcessRow.tsx`、`RunningCompactMarkerLabel.tsx`、`reasoning.tsx`、`conversationToolLiveSummary.ts`）**：
+  - `isLiveProcessRowActive` 对 `reasoning` 要求 `row.state === "streaming" && row.text.trim().length > 0`，与渲染可见性保持一致。
+  - `ConversationHistoryTrigger` 内层标题行固定 `min-h-7`（28px），与 `ConversationMomentPicker`（`Button size="default"`）同高，「时刻」按钮或告警图标出现/消失零跳动。
+  - `ConversationSessionActivityRow`、`ConversationLiveProcessRow`、`ReasoningTrigger` 与非折叠 `ToolSummaryRow` 统一单行基高 `min-h-6`（24px）；`ReasoningTrigger` 流式摘要容器使用 `inline-flex items-center` 消除 `QueuedSummaryContent` `align-middle` 引起的行盒增高。
+- **时间线 Dock 监听与动态遮罩（`ConversationTimeline.tsx`、`timelineWheelScroll.ts`）**：
+  - `syncTimelineMessageLayerMask` 接收可选 `dockElement`，按 `Math.max(96, Math.ceil(dockElement.getBoundingClientRect().height))` 计算底部透明区高度（缺省或 0 时回退 96px），避免离底滚动时正文从 `above` 状态栏或队列背后透出。
+  - `ConversationTimeline` 监听 `composerDockRef` 高度变化：高度变化时先调用 `markLayoutScrollGuard()` 再同步消息层 mask，仅当用户仍处于贴底跟随态（沿用既有 `reconcileFollowingForContentAnchor` 与 `anchorActionAfterContentChange` 裁决，且非内容列宽度变化）时重置收敛纪元并 `scrollToBottom()`；用户已离底阅读时不抢占滚动位置。
+
+### 验收
+
+- **L08**：
+  - CLI 投影单测验证：`model_request_started` 后依次收到 `model_first_content`、`reasoning_start`、空白 `reasoning_delta("   ")`、`Bash` `tool_input_start` 时，`control.activity.phase` 始终维持 `waitingForModel`；收到首个非空 `reasoning_delta`、非空 `text_delta`、非 Shell `tool_input_start`、`tool_call`、`ToolCallScheduled` 或 `model_request_completed` 后立即清除；`continuous` 与 `replayable` 在线增量及冷快照完全一致。
+  - UI 单测验证：空文本 `streaming` `reasoning` 行下 `isLiveProcessRowActive` 为 `false`，`resolveWorkSegmentLiveFeedback` 保持展示 `waitingForModel` 且不回闪更早的已完成工具；`resolveTimelineMessageMaskTransparentHeightPx` 与 `syncTimelineMessageLayerMask` 在 `above` 状态栏（如 148px dock）下正确输出匹配 dock 高度的遮罩梯度，贴底态清除遮罩。

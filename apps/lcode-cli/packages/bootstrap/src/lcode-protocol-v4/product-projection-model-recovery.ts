@@ -161,9 +161,11 @@ export function onModelNetworkStatus(
             clearApiRetry: true,
             clearActivity: true,
           });
+    // 根因：runner-stream-observation 在 reasoning_start/text_start/tool_input_start（尚无可见字符）
+    // 即发布 model_first_content，提前清除 waitingForModel 会让 UI 出现空白塌陷或回闪旧工具。
+    // 修复依据：仅作为遥测里程碑忽略，待真正可见的 ModelStreaming / ToolCall / 完成事件清除等待态。
     case "model_first_content":
     case "model_first_text":
-      return clearApiRetryAndNonCompactActivity(host, { clearActivity: true });
     case "model_stream_stalled":
     case "model_first_provider_event":
     // 准入等待的两端是 runtime 观测，不是 UI 状态：

@@ -72,7 +72,9 @@ export function ConversationHistoryTrigger({
       data-conversation-history-header
       className="flex w-full min-w-0 items-center gap-2 border-b border-border/50 pb-2"
     >
-      <div className="relative flex min-w-0 flex-1 items-center gap-1 pe-5">
+      {/* 根因：无「时刻」按钮时折叠头约 30px，首次出现 28px 按钮或告警图标会撑高约 7px 牵动会话上下跳动。
+          修复依据：标题行固定 min-h-7（与 Button size="default" 同高），挂载/卸载右侧控件零位移。 */}
+      <div className="relative flex min-h-7 min-w-0 flex-1 items-center gap-1 pe-5">
         <CollapsibleTrigger asChild>
           <button
             type="button"

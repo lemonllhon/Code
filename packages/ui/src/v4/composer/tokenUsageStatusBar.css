@@ -77,8 +77,14 @@
   padding: 0.375rem 0.25rem 0;
   border-top: 0;
 }
+/* 根因：上下文空环（无 contextWindow 摘要但有趋势样本）时按钮使用 size="icon-md"（size-7 = 28px），
+   此前仅设 min-height: 1.25rem 未覆盖固定 height/width，导致桌面状态栏从 26px 膨胀到 34px 并在空环/百分比间跳动 8px。
+   修复依据：桌面端显式释放固定宽高并统一 1.25rem 最小高宽，与其余 size="xs" 指标等高，粗指针触屏继续维持 1.75rem。 */
 .token-usage-context button {
+  height: auto;
+  width: auto;
   min-height: 1.25rem;
+  min-width: 1.25rem;
   padding-inline: 0.25rem;
   font-size: var(--text-ui-xs);
   color: color-mix(in oklab, var(--token-usage-tone) 55%, var(--color-foreground));
@@ -95,6 +101,9 @@
   .token-usage-metric,
   .token-usage-context button {
     min-height: 1.75rem;
+  }
+  .token-usage-context button {
+    min-width: 1.75rem;
   }
 }
 .token-usage-statusbar[data-active="true"] .token-usage-activity {

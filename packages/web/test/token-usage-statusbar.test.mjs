@@ -209,7 +209,7 @@ test(
           .evaluate((element) => element === globalThis.__originalEditor),
       );
     }
-    await verifyCompactFooter(bar);
+    await verifyCompactFooter(bar, page);
 
     const themes = [
       "zai-light",
