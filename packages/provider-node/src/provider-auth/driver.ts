@@ -88,9 +88,29 @@ export interface AuthChallenge {
 export type AuthImportEntry =
   | { status: "ready"; grant: AuthGrant; label?: string }
   | { status: "failed" | "exists"; label?: string; error?: string };
+export interface AuthDriverToolContinuationDiagnostic {
+  readonly channel: string;
+  readonly reason:
+    | "no-epoch"
+    | "lease-empty"
+    | "model-mismatch"
+    | "tool-id-mismatch"
+    | "ambiguous-epoch";
+  readonly epochCount: number;
+  readonly leasedEpochCount: number;
+  readonly requestedToolCount: number;
+}
 export interface AuthDriver {
   /** Audited support for AuthDriverContext.routingSingleAttempt; absent means legacy only. */
   readonly routingSingleAttempt?: true;
+  /** Worker 是否仍持有未消费的 CLI/ACP 工具续接租约（HTTP EOF 后不可按空闲回收）。 */
+  hasActiveToolContinuation?(): boolean;
+  /** 所有活跃工具续接租约归零时触发，供空闲池重新排程回收。 */
+  onToolContinuationIdle?(listener: () => void): () => void;
+  /** 工具续接 409 拒绝时的脱敏诊断通知（仅含失配类别和计数，不含凭据或正文）。 */
+  onToolContinuationDiagnostic?(
+    listener: (diagnostic: AuthDriverToolContinuationDiagnostic) => void,
+  ): () => void;
   checkin?(context: AuthDriverContext): Promise<import("@lcode/shared").ProviderCheckinReply>;
   methods(): Promise<readonly AuthMethod[]>;
   authorize(

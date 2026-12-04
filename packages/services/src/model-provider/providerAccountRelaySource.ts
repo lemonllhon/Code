@@ -86,6 +86,7 @@ export function createProviderAccountRelaySource(
     cancelAuthorization: (id) => accounts.cancelAuthorization(id),
     refreshModels: (id) => accounts.refreshModels(id),
     getQuota: (id, force) => accounts.getQuota(id, force),
+    getRoutingDiagnostics: (channel) => accounts.getRoutingDiagnostics(channel),
     removeAccount: (id) => accounts.removeAccount(id),
     setAccountEnabled: (id, enabled) => accounts.setAccountEnabled(id, enabled),
     async open(input) {

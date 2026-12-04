@@ -402,3 +402,50 @@ test("expired auth quarantine cannot hide a model cooldown after credential refr
   );
   scheduler.dispose();
 });
+
+test("OAuth requests-unit expiring-balance windows settle actualDemands=1 and activate expiry-first", async () => {
+  let now = Date.parse("2026-12-04T12:00:00.000Z");
+  const expiresIso = new Date(now + 1_800_000).toISOString();
+  const scheduler = new ProviderAccountScheduler(
+    async () => ({ version: 1, strategy: "expiry-first" }),
+    {
+      peek: (id) => ({
+        revision: 1,
+        value: {
+          connectionId: id,
+          source: "upstream",
+          status: "ready",
+          stale: false,
+          windows:
+            id === "a"
+              ? [
+                  window("bonus", 500, {
+                    kind: "expiring-balance",
+                    expiresAt: expiresIso,
+                    limit: 500,
+                    unit: "requests",
+                  }),
+                ]
+              : [window("regular", 500, { kind: "budget", limit: 500, unit: "requests" })],
+        },
+      }),
+    },
+    { now: () => now },
+  );
+  try {
+    for (let index = 0; index < 8; index++) {
+      now = Date.parse("2026-12-04T12:00:00.000Z") + index * 10_000;
+      const ctx = invocation(`warm-${index}`);
+      const lease = (await scheduler.reserve("fixture", routes.slice(0, 1), request(), ctx))!;
+      lease.lease.dispatch();
+      lease.finish(routes[0]!.account, new Response("ok"), true);
+      scheduler.observeUsage(ctx, { outcome: "success", statusCode: 200, workUnits: 4096 });
+    }
+    const chosen = (await scheduler.reserve("fixture", routes, request(), invocation("pick")))!;
+    assert.equal(chosen.plan.effectiveStrategy, "expiry-first");
+    assert.equal(chosen.lease.routeId, "a");
+    chosen.lease.cancel();
+  } finally {
+    scheduler.dispose();
+  }
+});

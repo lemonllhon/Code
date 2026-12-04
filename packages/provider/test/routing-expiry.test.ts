@@ -66,3 +66,72 @@ test("expiry forecast requires measured same-unit demand and subtracts already r
   held.finish({ outcome: "cancelled" });
   owner.dispose();
 });
+
+test("expiry forecast evaluates all expiring-balance windows and picks highest predicted waste", () => {
+  let now = 0;
+  const owner = new RoutingScheduler({ version: 1, strategy: "expiry-first" }, { now: () => now });
+  const multi: RoutingCandidate = {
+    id: "a",
+    generation: "1",
+    portability: "portable",
+    windows: [
+      {
+        resourceId: "small",
+        instanceId: "p1",
+        revision: 1,
+        quality: "fresh",
+        kind: "expiring-balance",
+        remaining: 10,
+        limit: 100,
+        unit: "requests",
+        expiresAt: 3_600_000,
+      },
+      {
+        resourceId: "large",
+        instanceId: "p2",
+        revision: 1,
+        quality: "fresh",
+        kind: "expiring-balance",
+        remaining: 2000,
+        limit: 2000,
+        unit: "requests",
+        expiresAt: 3_000_000,
+      },
+    ],
+  };
+  const backup: RoutingCandidate = {
+    id: "b",
+    generation: "1",
+    portability: "portable",
+    windows: [
+      {
+        resourceId: "b-exp",
+        instanceId: "p3",
+        revision: 1,
+        quality: "fresh",
+        kind: "expiring-balance",
+        remaining: 1000,
+        limit: 1000,
+        unit: "requests",
+        expiresAt: 3_500_000,
+      },
+    ],
+  };
+  const request = (attemptId: string) => ({
+    attemptId,
+    scopeKey: "workspace/session",
+    turnId: attemptId,
+    workUnits: 4096,
+    demands: { small: 1, large: 1, "b-exp": 1 },
+  });
+  for (let index = 0; index < 8; index++) {
+    now = index * 10_000;
+    const lease = owner.reserve([multi], request(`a-${index}`));
+    lease.dispatch();
+    lease.finish({ actualDemands: { small: 1, large: 1 }, workUnits: 4096 });
+  }
+  const plan = owner.plan([multi, backup], request("pick"));
+  assert.equal(plan.effectiveStrategy, "expiry-first");
+  assert.equal(plan.routes[0], "a");
+  owner.dispose();
+});

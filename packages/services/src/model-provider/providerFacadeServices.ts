@@ -1,6 +1,15 @@
 import type { Event } from "@lcode/rpc";
-import type { ProxyProfile, ProxyConnectivityResult } from "@lcode/shared";
-import { resolveProviderNetworkConfig } from "@lcode/provider";
+import type {
+  ModelConnectivityResult,
+  ProviderApiQuotaSnapshot,
+  ProxyProfile,
+  ProxyConnectivityResult,
+} from "@lcode/shared";
+import {
+  resolveProviderNetworkConfig,
+  isApiKeyAccess,
+  resolveApiKeyAccessKeys,
+} from "@lcode/provider";
 import { ServiceChannels } from "@lcode/shared";
 import {
   type ModelConfigObject,
@@ -18,7 +27,6 @@ import {
   type SavePersonalModelDraftInput,
 } from "@lcode/provider";
 import { createServiceDescriptor } from "../descriptors.js";
-import type { ModelConnectivityResult } from "@lcode/shared";
 import {
   createProviderCatalogClient,
   type ProviderApiKeyProbeResult,
@@ -26,10 +34,10 @@ import {
   type ProviderRemoteModelCatalog,
 } from "./providerCatalogClient.js";
 import type { ProviderApiKeyProbeProgress } from "./providerApiKeyProbe.js";
+import { ProviderApiKeyQuotas, readProviderViewApiKeyQuotas } from "./providerApiKeyQuotas.js";
 import { compactProviderSettingsView } from "./providerSettingsCompactView.js";
 import { createProviderOutputTokenDiscovery } from "./providerOutputTokenDiscovery.js";
 import { providerConnectivityUnavailable } from "./providerSettingsConnectivity.js";
-import { isApiKeyAccess, resolveApiKeyAccessKeys } from "@lcode/provider";
 
 export type {
   ProviderSettingsProviderView,
@@ -117,6 +125,10 @@ export interface IProviderSettingsService {
     options?: { readonly operationId: string; readonly streamResults?: boolean },
   ): Promise<readonly ProviderApiKeyProbeResult[]>;
   cancelApiKeyProbe(providerId: ProviderId, operationId: string): Promise<void>;
+  getApiKeyQuotas?(
+    providerId: ProviderId,
+    options?: { readonly force?: boolean; readonly keyIds?: readonly string[] },
+  ): Promise<ProviderApiQuotaSnapshot>;
 }
 
 export const IProviderSettingsService = createServiceDescriptor<IProviderSettingsService>(
@@ -163,8 +175,10 @@ export function createProviderSettingsService(
     profiles: readonly ProxyProfile[],
     signal?: AbortSignal,
   ) => Promise<readonly ProxyConnectivityResult[]>,
+  providedApiKeyQuotas?: ProviderApiKeyQuotas,
 ): IProviderSettingsService & { dispose(): void } {
   const catalogClient = providedCatalogClient ?? createProviderCatalogClient();
+  const apiKeyQuotas = providedApiKeyQuotas ?? new ProviderApiKeyQuotas(() => globalThis.fetch);
   const probes = new Map<
     string | symbol,
     { providerId: ProviderId; controller: AbortController }
@@ -173,19 +187,14 @@ export function createProviderSettingsService(
   let disposed = false;
   const proxyChecks = new Map<string | symbol, AbortController>();
   const outputTokens = createProviderOutputTokenDiscovery(facade, catalogClient, testConnectivity);
+  const compact = async (run: () => Promise<ProviderSettingsView>) => {
+    await ensureReady();
+    return compactProviderSettingsView(await run());
+  };
   return {
-    async importProxyProfiles(text) {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.importProxyProfiles(text));
-    },
-    async saveProxyProfile(profile) {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.saveProxyProfile(profile));
-    },
-    async deleteProxyProfile(id) {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.deleteProxyProfile(id));
-    },
+    importProxyProfiles: (text) => compact(() => facade.importProxyProfiles(text)),
+    saveProxyProfile: (profile) => compact(() => facade.saveProxyProfile(profile)),
+    deleteProxyProfile: (id) => compact(() => facade.deleteProxyProfile(id)),
     async testProxyProfiles(ids, operationId) {
       if (disposed || !testProxies) throw new Error("Proxy testing is unavailable");
       const owner = operationId ?? Symbol();
@@ -206,19 +215,14 @@ export function createProviderSettingsService(
     async cancelProxyTest(operationId) {
       proxyChecks.get(operationId)?.abort();
     },
-    async setProviderNetwork(providerId, network) {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.setProviderNetwork(providerId, network));
-    },
+    setProviderNetwork: (providerId, network) =>
+      compact(() => facade.setProviderNetwork(providerId, network)),
     async readApiKeyRoutingPage(input) {
       await ensureReady();
       await facade.waitForProviderOperations(input.providerId);
       return facade.readApiKeyRoutingPage(input);
     },
-    async setApiKeyRoutingMetadata(input) {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.setApiKeyRoutingMetadata(input));
-    },
+    setApiKeyRoutingMetadata: (input) => compact(() => facade.setApiKeyRoutingMetadata(input)),
     async setProviderRouting(input) {
       return compactProviderSettingsView(await facade.setProviderRouting(input));
     },
@@ -241,10 +245,7 @@ export function createProviderSettingsService(
       const access = provider.effectiveConfig.access;
       return JSON.stringify(isApiKeyAccess(access) ? resolveApiKeyAccessKeys(access) : []);
     },
-    refresh: async (reason) => {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.refresh(reason));
-    },
+    refresh: (reason) => compact(() => facade.refresh(reason)),
     createPersonalProvider: async (input) => {
       await ensureReady();
       const result = await facade.createPersonalProvider(input);
@@ -254,50 +255,29 @@ export function createProviderSettingsService(
       await ensureReady();
       return facade.resolveModelConfig(input);
     },
-    savePersonalProviderOverlay: async (providerId, config, metadata) => {
-      await ensureReady();
-      return compactProviderSettingsView(
-        await facade.savePersonalProviderOverlay(providerId, config, metadata),
-      );
-    },
-    deletePersonalProvider: async (providerId) => {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.deletePersonalProvider(providerId));
-    },
-    reorderPersonalProviders: async (providerIds) => {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.reorderPersonalProviders(providerIds));
-    },
-    reorderPersonalModels: async (providerId, modelIds) => {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.reorderPersonalModels(providerId, modelIds));
-    },
-    addPersonalModel: async (providerId, modelId, config, useRecommendedConfig) => {
-      await ensureReady();
-      return compactProviderSettingsView(
-        await facade.addPersonalModel(providerId, modelId, config, useRecommendedConfig),
-      );
-    },
-    renamePersonalModel: async (providerId, currentModelId, nextModelId) => {
-      await ensureReady();
-      return compactProviderSettingsView(
-        await facade.renamePersonalModel(providerId, currentModelId, nextModelId),
-      );
-    },
-    deletePersonalModel: async (providerId, modelId) => {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.deletePersonalModel(providerId, modelId));
-    },
-    savePersonalModelDraft: async (input) => {
-      await ensureReady();
-      return compactProviderSettingsView(await facade.savePersonalModelDraft(input));
-    },
-    setPersonalModelEnabled: async (providerId, modelId, enabled) => {
-      await ensureReady();
-      return compactProviderSettingsView(
-        await facade.setPersonalModelEnabled(providerId, modelId, enabled),
-      );
-    },
+    savePersonalProviderOverlay: (providerId, config, metadata) =>
+      compact(() => {
+        apiKeyQuotas.invalidateProvider(providerId);
+        return facade.savePersonalProviderOverlay(providerId, config, metadata);
+      }),
+    deletePersonalProvider: (providerId) =>
+      compact(() => {
+        apiKeyQuotas.invalidateProvider(providerId);
+        return facade.deletePersonalProvider(providerId);
+      }),
+    reorderPersonalProviders: (providerIds) =>
+      compact(() => facade.reorderPersonalProviders(providerIds)),
+    reorderPersonalModels: (providerId, modelIds) =>
+      compact(() => facade.reorderPersonalModels(providerId, modelIds)),
+    addPersonalModel: (providerId, modelId, config, useRecommendedConfig) =>
+      compact(() => facade.addPersonalModel(providerId, modelId, config, useRecommendedConfig)),
+    renamePersonalModel: (providerId, currentModelId, nextModelId) =>
+      compact(() => facade.renamePersonalModel(providerId, currentModelId, nextModelId)),
+    deletePersonalModel: (providerId, modelId) =>
+      compact(() => facade.deletePersonalModel(providerId, modelId)),
+    savePersonalModelDraft: (input) => compact(() => facade.savePersonalModelDraft(input)),
+    setPersonalModelEnabled: (providerId, modelId, enabled) =>
+      compact(() => facade.setPersonalModelEnabled(providerId, modelId, enabled)),
     testModelConnectivity: async (input) => {
       if (input.outputTokens === "cancel") return outputTokens.cancel(input);
       if (input.outputTokens === "measure")
@@ -383,9 +363,16 @@ export function createProviderSettingsService(
       const probe = probes.get(operationId);
       if (probe?.providerId === providerId) probe.controller.abort();
     },
+    getApiKeyQuotas: async (providerId, options) => {
+      if (disposed) throw new Error("Provider Settings Service 已 dispose");
+      await ensureReady();
+      await facade.waitForProviderOperations(providerId);
+      return readProviderViewApiKeyQuotas(apiKeyQuotas, facade.getView(), providerId, options);
+    },
     dispose: () => {
       disposed = true;
       outputTokens.dispose();
+      if (!providedApiKeyQuotas) apiKeyQuotas.dispose();
       if (!providedCatalogClient) catalogClient.dispose?.();
       for (const controller of proxyChecks.values()) controller.abort();
       proxyChecks.clear();

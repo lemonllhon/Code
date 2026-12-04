@@ -296,6 +296,22 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     const channelId = quota.channelId && normalizeProviderAuthChannelId(quota.channelId);
     return channelId === quota.channelId ? quota : { ...quota, channelId };
   };
+  getRoutingDiagnostics: NonNullable<IProviderAccountService["getRoutingDiagnostics"]> = async (
+    channel,
+  ) => {
+    const service = await this.#ready;
+    if (!service.getRoutingDiagnostics) {
+      return {
+        requestedStrategy: "reliable-first",
+        effectiveStrategy: "reliable-first",
+        activeReservations: 0,
+        coolingCount: 0,
+        blockedCount: 0,
+        asOf: Date.now(),
+      };
+    }
+    return service.getRoutingDiagnostics(await this.#wireChannelId(service, channel));
+  };
   removeAccount: IProviderAccountService["removeAccount"] = async (id) =>
     projectCanonicalView(await (await this.#ready).removeAccount(id));
   setAccountEnabled: IProviderAccountService["setAccountEnabled"] = async (id, enabled) =>

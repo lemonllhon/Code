@@ -40,10 +40,12 @@ export function kiroBonusWindows(windows: Data[], now: number): Data[] {
     .filter((at): at is string => at !== undefined)
     .sort();
   // 月额度耗尽后实际消费奖励。曾把两者都当硬限制，奖励剩余也被错误阻断；只旁置已证明的同单位分支。
+  // 存在明确到期时间时标记为 expiring-balance，让到期优先策略可识别真实不可结转奖励包。
   return [
     {
       id: "kiro-bonus-pool",
       name: "Available bonus credits",
+      kind: expiries[0] ? "expiring-balance" : "budget",
       unit: "credits",
       remaining,
       ...(expiries[0] ? { expiresAt: expiries[0] } : {}),

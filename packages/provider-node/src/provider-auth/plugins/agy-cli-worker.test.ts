@@ -325,6 +325,51 @@ test(
 );
 
 test(
+  "agy production Worker: delayed tool past ideCallDeadline stays leased until admitted tool_result arrives",
+  { timeout: 25000 },
+  async (t) => {
+    const previousDeadline = process.env.AGY_BRIDGE_IDE_CALL_DEADLINE_MS;
+    process.env.AGY_BRIDGE_IDE_CALL_DEADLINE_MS = "150";
+    t.after(() => {
+      if (previousDeadline === undefined) delete process.env.AGY_BRIDGE_IDE_CALL_DEADLINE_MS;
+      else process.env.AGY_BRIDGE_IDE_CALL_DEADLINE_MS = previousDeadline;
+    });
+    const f = await setup(t);
+    const messages: unknown[] = [{ role: "user", content: "fixture-tool" }];
+    const tools = [
+      {
+        name: "lookup",
+        description: "fixture lookup",
+        input_schema: { type: "object", properties: { value: { type: "integer" } } },
+      },
+    ];
+    const first = await f.driver.fetch(f.request(messages, { tools }), f.context);
+    assert.equal(first.status, 200, await first.clone().text());
+    const answer = (await first.json()) as { content: { type: string; id: string }[] };
+    const tool = answer.content.find((c) => c.type === "tool_use");
+    assert.ok(tool);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), true);
+    // 等待超过 150ms MCP defer，确认不会在后台自发第二次 prompt 也不会提前销毁租约。
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), true);
+    messages.push(
+      { role: "assistant", content: answer.content },
+      {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: tool.id, content: "delayed-result-ok" }],
+      },
+    );
+    const second = await f.driver.fetch(f.request(messages, { tools }), f.context);
+    assert.equal(second.status, 200, await second.clone().text());
+    const secondText = await second.text();
+    assert.match(secondText, /delayed-result-ok/);
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 2);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), false);
+  },
+);
+
+test(
   "agy proxy update preserves the pending tool prompt and admits new sessions",
   { timeout: 25000 },
   async (t) => {

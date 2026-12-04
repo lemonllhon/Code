@@ -408,6 +408,58 @@ test(
 );
 
 test(
+  "tool continuation reports active state, idle transition, and sanitized 409 mismatch diagnostics",
+  { timeout: 2000 },
+  async (t) => {
+    const f = setup(t, undefined, undefined, "antigravity-cli");
+    const sessionKey = "workspace/diag/session";
+    const scope = createHash("sha256").update(sessionKey).digest("hex");
+    let idleCount = 0;
+    const diagnostics: string[] = [];
+    const offIdle = f.pool.onToolContinuationIdle(() => idleCount++);
+    const offDiag = f.pool.onToolContinuationDiagnostic((item) => diagnostics.push(item.reason));
+    t.after(() => {
+      offIdle();
+      offDiag();
+    });
+    assert.equal(f.pool.hasActiveToolContinuation(), false);
+    await f.pool.call("fixtureToolLease", {
+      sessionScope: scope,
+      model: "model-a",
+      toolIds: ["call-1"],
+    });
+    assert.equal(f.pool.hasActiveToolContinuation(), true);
+    assert.equal(idleCount, 0);
+    const send = (model: string, toolId: string) =>
+      f.pool.fetch(
+        new Request("https://fixture.invalid/messages", {
+          method: "POST",
+          body: JSON.stringify({
+            model,
+            messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: toolId }] }],
+          }),
+        }),
+        { requestSessionKey: sessionKey, read: async () => null, write: async () => {} },
+      );
+    assert.equal((await send("model-b", "call-1")).status, 409);
+    assert.equal((await send("model-a", "call-wrong")).status, 409);
+    f.workers[0]!.postMessage({
+      kind: "fixture-tools",
+      sessionScope: scope,
+      model: "model-a",
+      toolIds: [],
+    });
+    const until = Date.now() + 1000;
+    while (f.pool.hasActiveToolContinuation() && Date.now() < until)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(f.pool.hasActiveToolContinuation(), false);
+    assert.equal(idleCount, 1);
+    assert.equal((await send("model-a", "call-1")).status, 409);
+    assert.deepEqual(diagnostics, ["model-mismatch", "tool-id-mismatch", "lease-empty"]);
+  },
+);
+
+test(
   "synchronous structured-clone failure releases its pending request and allows old epoch disposal",
   { timeout: 2000 },
   async (t) => {

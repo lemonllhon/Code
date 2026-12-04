@@ -1,5 +1,6 @@
 import type { AuthDriver, AuthDriverFactory } from "@lcode/provider-node";
 import type { ProviderAccountView } from "@lcode/shared";
+import { createServiceLogger } from "../logger/serviceLogger.js";
 import type { AccountAuthorizationRecord } from "./providerAccountCompletion.js";
 import {
   loadProviderAuthChannels,
@@ -8,14 +9,16 @@ import {
 } from "./providerAccountStoreSchema.js";
 
 export const DEFAULT_DRIVER_IDLE_TIMEOUT_MS = 5 * 60_000;
+const logger = createServiceLogger("provider-account-driver-idle");
 
 /**
  * 管理已提交账号常驻 driver 的空闲超时回收。
  * 每个插件 AuthDriver 持有独立 V8 Worker Isolate；长时间空闲后回收可显著压降 utility_host RSS，
- * 下次请求按需重建，且绝不打断进行中的请求。
+ * 下次请求按需重建，且绝不打断进行中的 HTTP 请求或活跃 CLI/ACP 工具续接租约。
  */
 export class ProviderAccountDriverIdlePool {
   readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #unwatchers = new Map<string, () => void>();
 
   constructor(
     private readonly drivers: Map<string, AuthDriver>,
@@ -26,6 +29,51 @@ export class ProviderAccountDriverIdlePool {
       retire: (driver: AuthDriver) => void;
     },
   ) {}
+
+  #hasActiveContinuation(id: string): boolean {
+    return Boolean(this.drivers.get(id)?.hasActiveToolContinuation?.());
+  }
+
+  watch(id: string, driver: AuthDriver): void {
+    this.unwatch(id);
+    const cleanups: (() => void)[] = [];
+    // 修复：HTTP 工具流 EOF 后 ACP 仍持 MCP 续接租约；租约归零后再重新排程 5 分钟空闲回收。
+    if (driver.onToolContinuationIdle) {
+      cleanups.push(
+        driver.onToolContinuationIdle(() => {
+          if (this.options.isClosed() || this.drivers.get(id) !== driver) return;
+          if (!this.options.isBusy(id)) this.schedule(id);
+        }),
+      );
+    }
+    if (driver.onToolContinuationDiagnostic) {
+      cleanups.push(
+        driver.onToolContinuationDiagnostic((diagnostic) => {
+          logger.warn(undefined, "CLI 工具续接租约不可用，返回 409", {
+            connectionId: id,
+            channel: diagnostic.channel,
+            reason: diagnostic.reason,
+            epochCount: diagnostic.epochCount,
+            leasedEpochCount: diagnostic.leasedEpochCount,
+            requestedToolCount: diagnostic.requestedToolCount,
+          });
+        }),
+      );
+    }
+    if (cleanups.length) {
+      this.#unwatchers.set(id, () => {
+        for (const cleanup of cleanups) cleanup();
+      });
+    }
+  }
+
+  unwatch(id: string): void {
+    this.clear(id);
+    const cleanup = this.#unwatchers.get(id);
+    if (!cleanup) return;
+    this.#unwatchers.delete(id);
+    cleanup();
+  }
 
   clear(id: string): void {
     const timer = this.#timers.get(id);
@@ -41,15 +89,19 @@ export class ProviderAccountDriverIdlePool {
       this.options.isClosed() ||
       timeoutMs <= 0 ||
       this.options.isBusy(id) ||
+      this.#hasActiveContinuation(id) ||
       !this.drivers.has(id)
     )
       return;
     const timer = setTimeout(() => {
       this.#timers.delete(id);
-      if (this.options.isClosed() || this.options.isBusy(id)) return;
+      if (this.options.isClosed() || this.options.isBusy(id) || this.#hasActiveContinuation(id))
+        return;
       const driver = this.drivers.get(id);
       if (!driver) return;
+      this.unwatch(id);
       this.drivers.delete(id);
+      logger.info(undefined, "空闲回收常驻账号驱动", { connectionId: id, timeoutMs });
       this.options.retire(driver);
     }, timeoutMs);
     timer.unref?.();
@@ -59,6 +111,8 @@ export class ProviderAccountDriverIdlePool {
   dispose(): void {
     for (const timer of this.#timers.values()) clearTimeout(timer);
     this.#timers.clear();
+    for (const cleanup of this.#unwatchers.values()) cleanup();
+    this.#unwatchers.clear();
   }
 }
 

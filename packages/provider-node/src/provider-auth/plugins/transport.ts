@@ -1,12 +1,20 @@
 import { createHash } from "node:crypto";
 import type { Worker } from "node:worker_threads";
 import type { HostApiNetworkOptions } from "../../network-transport.js";
-import type { AuthDriverContext, AuthDriverNetworkOptions } from "../driver.js";
+import type {
+  AuthDriverContext,
+  AuthDriverNetworkOptions,
+  AuthDriverToolContinuationDiagnostic,
+} from "../driver.js";
 import { PluginWorkerConnection } from "./connection.js";
 import { waitForNetworkResult } from "../../network-request-lifecycle.js";
 import { readNetworkRequestBody } from "../../network-request-body.js";
 import { NetworkCleanup } from "../../network-cleanup.js";
-import { requestToolContinuation, type ToolContinuationFact } from "./tool-continuation.js";
+import {
+  diagnoseToolContinuationMismatch,
+  requestToolContinuation,
+  type ToolContinuationFact,
+} from "./tool-continuation.js";
 
 interface Epoch {
   connection: PluginWorkerConnection;
@@ -57,6 +65,10 @@ export class PluginWorkerTransport {
   private disposing?: Promise<void>;
   private readonly lifetime = new AbortController();
   private readonly uploads = new NetworkCleanup();
+  private readonly toolIdleListeners = new Set<() => void>();
+  private readonly toolDiagnosticListeners = new Set<
+    (diagnostic: AuthDriverToolContinuationDiagnostic) => void
+  >();
   constructor(
     private readonly channel: string,
     private readonly fixtureOrigin?: string,
@@ -89,14 +101,18 @@ export class PluginWorkerTransport {
         worker: worker ?? this.dependencies.createWorker?.(),
         idle: () => this.drain(epoch),
         closed: () => {
+          const hadTools = this.hasActiveToolContinuation();
           epoch.retired = true;
           epoch.tools.clear();
+          this.notifyToolContinuationIdleIfCleared(hadTools);
           this.drain(epoch);
         },
         toolContinuation: (fact) => {
+          const hadTools = this.hasActiveToolContinuation();
           const key = JSON.stringify([fact.sessionScope, fact.model]);
           if (fact.toolIds.length) epoch.tools.set(key, fact);
           else epoch.tools.delete(key);
+          this.notifyToolContinuationIdleIfCleared(hadTools);
           this.drain(epoch);
         },
       },
@@ -193,7 +209,8 @@ export class PluginWorkerTransport {
           })
         : [];
       // 只续接 vendor 原工具 owner 证明的当前集合，不能把旧历史重放成新模型调用。
-      if (this.channel === "antigravity-cli" && continuation && matches.length !== 1)
+      if (this.channel === "antigravity-cli" && continuation && matches.length !== 1) {
+        this.emitToolContinuationDiagnostic(continuation, matches.length);
         return Response.json(
           {
             error: {
@@ -204,6 +221,7 @@ export class PluginWorkerTransport {
           },
           { status: 409 },
         );
+      }
       if (matches.length === 1 && matches[0] !== selected) {
         epoch = matches[0]!;
         epoch.requests++;
@@ -299,9 +317,42 @@ export class PluginWorkerTransport {
     );
   }
 
+  hasActiveToolContinuation(): boolean {
+    return [...this.epochs].some((epoch) => !epoch.closing && epoch.tools.size > 0);
+  }
+  onToolContinuationIdle(listener: () => void): () => void {
+    this.toolIdleListeners.add(listener);
+    return () => void this.toolIdleListeners.delete(listener);
+  }
+  onToolContinuationDiagnostic(
+    listener: (diagnostic: AuthDriverToolContinuationDiagnostic) => void,
+  ): () => void {
+    this.toolDiagnosticListeners.add(listener);
+    return () => void this.toolDiagnosticListeners.delete(listener);
+  }
+  private notifyToolContinuationIdleIfCleared(hadTools: boolean): void {
+    if (!hadTools || this.hasActiveToolContinuation()) return;
+    for (const listener of Array.from(this.toolIdleListeners)) listener();
+  }
+  private emitToolContinuationDiagnostic(
+    continuation: ToolContinuationFact,
+    matchCount: number,
+  ): void {
+    if (!this.toolDiagnosticListeners.size) return;
+    const diagnostic = diagnoseToolContinuationMismatch(
+      this.channel,
+      continuation,
+      this.epochs,
+      matchCount,
+    );
+    for (const listener of Array.from(this.toolDiagnosticListeners)) listener(diagnostic);
+  }
+
   dispose(options?: { deadlineAt?: number }): Promise<void> {
     if (this.disposing) return this.disposing;
     this.closed = true;
+    this.toolIdleListeners.clear();
+    this.toolDiagnosticListeners.clear();
     this.lifetime.abort(aborted());
     for (const lease of this.challenges.values()) lease.cleanup();
     this.challenges.clear();

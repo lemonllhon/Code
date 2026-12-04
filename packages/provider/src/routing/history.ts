@@ -152,6 +152,8 @@ export class RoutingHistory {
         window.remaining !== undefined &&
         window.unit,
     );
+    // 修复：候选有多个 expiring-balance 窗口时遍历全部窗口择优，不再命中首个即提前返回。
+    let bestExpiry: RoutingCandidate["expiry"];
     for (const window of expiring) {
       const measured = (
         this.resources.get(JSON.stringify([window.resourceId, window.instanceId])) ?? []
@@ -170,18 +172,21 @@ export class RoutingHistory {
       const remaining = available(window);
       if (remaining === undefined) continue;
       const predictedWaste = Math.max(0, remaining - rate * (window.expiresAt! - now));
-      return {
-        ...result,
-        expiry: {
-          expiresAt: window.expiresAt!,
-          predictedWaste,
-          comparableUnit: window.unit!,
-          confidence: "estimated",
-          resourceId: window.resourceId,
-        },
+      const next = {
+        expiresAt: window.expiresAt!,
+        predictedWaste,
+        comparableUnit: window.unit!,
+        confidence: "estimated" as const,
+        resourceId: window.resourceId,
       };
+      if (
+        !bestExpiry ||
+        next.predictedWaste > bestExpiry.predictedWaste ||
+        (next.predictedWaste === bestExpiry.predictedWaste && next.expiresAt < bestExpiry.expiresAt)
+      )
+        bestExpiry = next;
     }
-    return result;
+    return bestExpiry ? { ...result, expiry: bestExpiry } : result;
   }
   clear(): void {
     this.samples.clear();

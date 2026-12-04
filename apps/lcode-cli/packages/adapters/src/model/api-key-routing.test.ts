@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiKeyPoolRegistry } from "./api-key-pool.js";
+import { ApiKeyPool, ApiKeyPoolRegistry } from "./api-key-pool.js";
 import { withApiKeyLease } from "./api-key-fetch.js";
 
 const keys = ["a", "b"].map((id) => ({ id, apiKey: `synthetic-${id}`, enabled: true }));
@@ -252,4 +252,57 @@ test("API routing keeps concurrent reservations until physical release and learn
   assert.equal(next.key.id, b.key.id);
   next.release();
   registry.dispose();
+});
+
+test("API routing parses Anthropic ratelimit headers, OpenAI Go reset durations, and reconciles request demands", () => {
+  const now = Date.parse("2026-12-04T12:00:00.000Z");
+  const pool = new ApiKeyPool(keys, undefined, undefined, undefined, () => now);
+  pool.configureRouting({ version: 1, strategy: "headroom-balance" }, keys);
+  const first = pool.reserve();
+  const second = pool.reserve();
+  assert.notEqual(second.key.id, first.key.id);
+  first.begin?.();
+  first.observe(
+    200,
+    new Headers({
+      "anthropic-ratelimit-requests-limit": "100",
+      "anthropic-ratelimit-requests-remaining": "10",
+      "anthropic-ratelimit-requests-reset": "2026-12-04T12:05:00Z",
+      "x-ratelimit-limit-tokens": "10000",
+      "x-ratelimit-remaining-tokens": "5000",
+      "x-ratelimit-reset-tokens": "2m30s",
+    }),
+  );
+  first.end?.(true);
+  first.observeUsage?.({ outcome: "success", tokens: { input: 100, output: 50, total: 150 } });
+  first.release();
+
+  second.begin?.();
+  second.observe(
+    200,
+    new Headers({
+      "anthropic-ratelimit-requests-limit": "100",
+      "anthropic-ratelimit-requests-remaining": "90",
+      "anthropic-ratelimit-requests-reset": "2026-12-04T12:05:00Z",
+      "x-ratelimit-limit-tokens": "10000",
+      "x-ratelimit-remaining-tokens": "9000",
+      "x-ratelimit-reset-tokens": "2m30s",
+    }),
+  );
+  second.end?.(true);
+  second.observeUsage?.({ outcome: "success", tokens: { input: 100, output: 50, total: 150 } });
+  second.release();
+
+  const diag = pool.readRoutingDiagnostics();
+  const firstItem = diag.items.find((item) => item.keyId === first.key.id)!;
+  const reqWin = firstItem.windows.find((w) => w.unit === "requests")!;
+  const tokWin = firstItem.windows.find((w) => w.unit === "tokens")!;
+  assert.equal(reqWin.resetAt, Date.parse("2026-12-04T12:05:00Z"));
+  assert.equal(tokWin.resetAt, now + 150_000);
+
+  // 下一次请求应优先选择剩余额度更充足的 second key。
+  const third = pool.reserve();
+  assert.equal(third.key.id, second.key.id);
+  third.release();
+  pool.dispose();
 });

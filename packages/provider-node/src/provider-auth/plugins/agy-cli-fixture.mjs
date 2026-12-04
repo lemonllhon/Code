@@ -167,6 +167,8 @@ if (args.includes("--help")) {
           },
         });
         update("Tool answered: " + JSON.stringify(result));
+      } else if (text.includes("Client tool calls that were still running have finished")) {
+        update("Late tool continued: " + text);
       } else if (text.includes("fixture-tool")) {
         const result = await control("tools/call", { name: "lookup", arguments: { value: 7 } });
         update("Tool answered: " + JSON.stringify(result));

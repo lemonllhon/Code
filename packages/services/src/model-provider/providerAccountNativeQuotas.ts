@@ -28,7 +28,12 @@ export function codex(raw: Data, now: number): QuotaReading {
       windowOf(
         key,
         name,
-        { used: w.used_percent, resetsAt: w.reset_at, resetSecs: w.reset_after_seconds },
+        {
+          kind: "rate",
+          used: w.used_percent,
+          resetsAt: w.reset_at,
+          resetSecs: w.reset_after_seconds,
+        },
         now,
       ),
     );
@@ -68,6 +73,7 @@ export function codex(raw: Data, now: number): QuotaReading {
         "spend-cap",
         "Workspace spending limit",
         {
+          kind: "budget",
           amount: used,
           limit,
           unit: cap.unit,
@@ -106,6 +112,8 @@ export function copilot(raw: Data, now: number): QuotaReading {
         id!,
         name!,
         {
+          kind: unlimited ? undefined : "budget",
+          resetMode: unlimited ? undefined : "fixed",
           unlimited,
           used: exhaustedPool
             ? 100
@@ -157,6 +165,7 @@ export function google(raw: Data, now: number): QuotaReading {
         id,
         name,
         {
+          kind: "rate",
           used: remaining === undefined ? undefined : (1 - Math.min(1, remaining)) * 100,
           resetsAt: bucket.resetTime,
           model: bucket.modelId,

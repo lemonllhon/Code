@@ -4,6 +4,7 @@ import type {
   ProviderAuthorization,
   StartProviderAuthorization,
   ProviderAccountQuota,
+  ProviderRoutingStatusSummary,
 } from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
@@ -20,6 +21,7 @@ export interface IProviderAccountService {
   cancelAuthorization(attemptId: string): Promise<ProviderAuthorization>;
   refreshModels(connectionId: string): Promise<ProviderAccountView>;
   getQuota(connectionId: string, force?: boolean): Promise<ProviderAccountQuota>;
+  getRoutingDiagnostics?(channelId: string): Promise<ProviderRoutingStatusSummary>;
   removeAccount(connectionId: string): Promise<ProviderAccountView>;
   setAccountEnabled(connectionId: string, enabled: boolean): Promise<ProviderAccountView>;
 }

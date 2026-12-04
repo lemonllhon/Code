@@ -32,6 +32,7 @@ test("Kiro's full monthly plan can consume a proven active bonus without losing 
   assert.equal(execution.length, 1);
   assert.equal(execution[0]!.remaining, 19);
   assert.equal(execution[0]!.expiresAt, bonus.runsOutAt);
+  assert.equal(execution[0]!.kind, "expiring-balance");
   assert.deepEqual(raw, before);
 });
 

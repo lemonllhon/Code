@@ -11,7 +11,7 @@ import {
 import { createProviderAccountContext } from "./providerAccountContext.js";
 import { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 import { ProviderAccountScheduler } from "./providerAccountScheduler.js";
-import type { ProviderRoutingPolicy } from "@lcode/shared";
+import { readOAuthRoutingDiagnosticsSummary } from "./providerAccountRoutingDiagnostics.js";
 import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import { ProviderAccountCheckins } from "./providerAccountCheckins.js";
 import { ProviderAccountCatalogs } from "./providerAccountCatalogRefresh.js";
@@ -30,11 +30,12 @@ import {
   probeSingleChannelCheckinSupport,
 } from "./providerAccountDriverIdlePool.js";
 import { startProviderAccountAuthorization } from "./providerAccountAuthorizationStart.js";
-import {
-  type ProviderAccountChannel,
-  type ProviderAccountView,
-  type ProviderAuthorization,
-  type StartProviderAuthorization,
+import type {
+  ProviderAccountChannel,
+  ProviderAccountView,
+  ProviderAuthorization,
+  ProviderRoutingPolicy,
+  StartProviderAuthorization,
 } from "@lcode/shared";
 import { createAuthDriver, type AuthDriver, type AuthDriverFactory } from "@lcode/provider-node";
 import {
@@ -133,9 +134,7 @@ export class ProviderAccounts implements IProviderAccountService {
       invalidateQuota: (id) => this.#quotas.invalidate(id),
       refreshCatalog: (id) => this.#catalogs.refreshAfterChange(id),
       supportsCheckin: (id) => this.#supportsCheckin(id),
-      activityChanged: () => {
-        this.#revision++;
-      },
+      activityChanged: () => void this.#revision++,
     });
     this.#checkins.start();
     this.#catalogs = new ProviderAccountCatalogs({
@@ -161,9 +160,10 @@ export class ProviderAccounts implements IProviderAccountService {
     });
     this.#revision++;
   }
-  readRoutingDiagnostics(channelId: string) {
-    return this.#routing.readDiagnostics(normalizeProviderAuthChannelId(channelId));
-  }
+  readRoutingDiagnostics = (channelId: string) =>
+    this.#routing.readDiagnostics(normalizeProviderAuthChannelId(channelId));
+  getRoutingDiagnostics = (channelId: string) =>
+    readOAuthRoutingDiagnosticsSummary(this.#routing, this.options.readRouting, channelId);
 
   #definitions = () => this.options.channels ?? PROVIDER_AUTH_CHANNELS;
   async #readView(loadChannels: boolean): Promise<ProviderAccountView> {
@@ -243,11 +243,12 @@ export class ProviderAccounts implements IProviderAccountService {
         mutate: (update) => this.#mutate(update),
         rollback: (update) => this.#storage.mutate(update),
         adoptDriver: (id, driver) => {
-          this.#driverIdle.clear(id);
+          this.#driverIdle.unwatch(id);
           this.#abort(id);
           const old = this.#drivers.get(id);
           if (driver) {
             this.#drivers.set(id, driver);
+            this.#driverIdle.watch(id, driver);
             this.#driverIdle.schedule(id);
           } else this.#drivers.delete(id);
           return old ? this.#driverCleanup.retire(old) : Promise.resolve();
@@ -288,6 +289,7 @@ export class ProviderAccounts implements IProviderAccountService {
           ),
         publish: (created) => {
           this.#drivers.set(account.connectionId, created);
+          this.#driverIdle.watch(account.connectionId, created);
           return created;
         },
       });
@@ -295,20 +297,16 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#driverIdle.schedule(account.connectionId);
     return driver;
   }
-  #context(
-    account: StoredAccount,
-    signal?: AbortSignal,
-  ): ReturnType<typeof createProviderAccountContext> {
-    const context = createProviderAccountContext(
-      { read: () => this.#storage.read(), mutate: (update) => this.#mutate(update) },
-      account,
-      signal,
-      () => !this.#disposed,
-      () => this.#publish(),
-    );
+  #context(account: StoredAccount, signal?: AbortSignal) {
     return {
-      ...context,
-      retainRefreshCompletion: (completion) =>
+      ...createProviderAccountContext(
+        { read: () => this.#storage.read(), mutate: (update) => this.#mutate(update) },
+        account,
+        signal,
+        () => !this.#disposed,
+        () => this.#publish(),
+      ),
+      retainRefreshCompletion: (completion: Promise<unknown>) =>
         this.#refreshOwner.retain(account.connectionId, completion),
     };
   }
@@ -338,7 +336,7 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#inflight.abort(id);
   }
   #retireCommittedAccountDriver(id: string): void {
-    this.#driverIdle.clear(id);
+    this.#driverIdle.unwatch(id);
     const driver = this.#drivers.get(id);
     this.#drivers.delete(id);
     this.#abort(id);

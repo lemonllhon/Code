@@ -11,7 +11,7 @@ const groups = [
   ],
   [
     "packages/services/src/model-provider",
-    /^(?:providerAccounts?.*|providerAccountKiroBonus|providerNativeIdentity|providerProxy(?:Persistence|HotUpdate)|providerRuntimeLargeKeys|providerSettingsLargeKeys)\.test\.ts$/u,
+    /^(?:providerAccounts?.*|providerAccountKiroBonus|providerApiKeyQuotas|providerNativeIdentity|providerProxy(?:Persistence|HotUpdate)|providerRuntimeLargeKeys|providerSettingsLargeKeys)\.test\.ts$/u,
   ],
   ["apps/lcode-cli/packages/adapters/src/model", /^api-key-.*\.test\.ts$/u],
   ["apps/lcode-cli/packages/bootstrap/src", /^model-config-routing\.test\.ts$/u],

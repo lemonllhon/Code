@@ -100,6 +100,9 @@ function createDriver(
   );
   return {
     routingSingleAttempt: true,
+    hasActiveToolContinuation: () => worker.hasActiveToolContinuation(),
+    onToolContinuationIdle: (listener) => worker.onToolContinuationIdle(listener),
+    onToolContinuationDiagnostic: (listener) => worker.onToolContinuationDiagnostic(listener),
     methods: () => worker.call<readonly AuthMethod[]>("methods"),
     async authorize(methodId, inputs, signal, observe): Promise<AuthChallenge> {
       const challenge = await worker.call<WorkerChallenge>(

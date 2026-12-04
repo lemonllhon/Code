@@ -203,11 +203,17 @@ export function patchAgy(path, source) {
     "the model ended its reply twice with no text and no tool call",
     "the model ended its reply with no text and no tool call",
   );
-  // 所有工具续轮重新派发必须来自客户端下一次 admission。
+  // 修复：工具超过 150s 触发 MCP defer 且 agy 提前结束本轮 prompt 时，不能在后台杀掉进程（否则客户端提交
+  // tool_result 时租约已空必报 409）。保持 turn/proc 存活并等待客户端下一次已准入 HTTP tool_result 唤醒
+  // waitLate()，仅在无已准入流或结果未就绪时拒绝自发二次 prompt。
   source = replacePinned(
     source,
-    "        if (!late.length) {\n          turn.complete",
-    '        if (late.length) throw new AgentTurnError("agy bridge: a delayed tool result needs a new admitted client turn")\n        if (!late.length) {\n          turn.complete',
+    "        await turn.waitLate()\n        for (const call of late) call.lateDelivered = true",
+    `        await turn.waitLate()
+        if (!turn.attached || late.some((call) => !call.result)) {
+          throw new AgentTurnError("agy bridge: a delayed tool result needs a new admitted client turn")
+        }
+        for (const call of late) call.lateDelivered = true`,
   );
   // agy 可能在续轮直接复述调用记录。只在终止时识别这类正文，不执行、不重发。
   source = replacePinned(

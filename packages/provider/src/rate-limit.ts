@@ -1,3 +1,4 @@
+import type { RoutingWindow } from "@lcode/shared/provider-routing";
 import { MAX_MONTHLY_QUOTA_DELAY_MS } from "./quota-reset.js";
 
 export interface RateLimitHint {
@@ -45,6 +46,126 @@ export function readRateLimitHint(
         ? Math.max(0, date - wallNow)
         : 1000);
   return { scope, delayMs: Math.min(MAX_RATE_LIMIT_DELAY_MS, value) };
+}
+
+const DURATION_UNIT_MS: Readonly<Record<string, number>> = {
+  ms: 1,
+  s: 1_000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+};
+
+/**
+ * 解析上游限流重置头：支持 OpenAI Go 相对时长（如 500ms / 1s / 6m0s / 1h2m3s）、
+ * 相对秒数、Unix 秒/毫秒时间戳、ISO-8601 与 RFC 7231 HTTP 日期。
+ */
+export function parseRateLimitResetAt(
+  raw: string | null | undefined,
+  wallNow = Date.now(),
+): number | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (/^(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+$/iu.test(trimmed)) {
+    let totalMs = 0;
+    for (const match of trimmed.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h|d)/giu)) {
+      const value = Number(match[1]);
+      const factor = DURATION_UNIT_MS[match[2]!.toLowerCase()];
+      if (!Number.isFinite(value) || !factor) return undefined;
+      totalMs += value * factor;
+    }
+    if (!Number.isFinite(totalMs) || totalMs < 0 || totalMs > MAX_MONTHLY_QUOTA_DELAY_MS)
+      return undefined;
+    return wallNow + Math.ceil(totalMs);
+  }
+  const numeric = nonNegative(trimmed);
+  if (numeric !== undefined) {
+    if (numeric <= MAX_MONTHLY_QUOTA_DELAY_MS / 1000) return wallNow + Math.ceil(numeric * 1000);
+    if (numeric >= 1e9 && numeric < 1e11) return Math.round(numeric * 1000);
+    if (numeric >= 1e11 && numeric <= 253_402_300_799_999) return Math.round(numeric);
+    return undefined;
+  }
+  if (/^\d{4}-\d{2}-\d{2}/u.test(trimmed) || /^[A-Za-z]{3}, /u.test(trimmed)) {
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0 && parsed <= 253_402_300_799_999) return parsed;
+  }
+  return undefined;
+}
+
+const RATE_LIMIT_WINDOW_SPECS = [
+  {
+    resourceId: "requests",
+    unit: "requests",
+    remainingHeader: "x-ratelimit-remaining-requests",
+    limitHeader: "x-ratelimit-limit-requests",
+    resetHeader: "x-ratelimit-reset-requests",
+  },
+  {
+    resourceId: "tokens",
+    unit: "tokens",
+    remainingHeader: "x-ratelimit-remaining-tokens",
+    limitHeader: "x-ratelimit-limit-tokens",
+    resetHeader: "x-ratelimit-reset-tokens",
+  },
+  {
+    resourceId: "anthropic-requests",
+    unit: "requests",
+    remainingHeader: "anthropic-ratelimit-requests-remaining",
+    limitHeader: "anthropic-ratelimit-requests-limit",
+    resetHeader: "anthropic-ratelimit-requests-reset",
+  },
+  {
+    resourceId: "anthropic-tokens",
+    unit: "tokens",
+    remainingHeader: "anthropic-ratelimit-tokens-remaining",
+    limitHeader: "anthropic-ratelimit-tokens-limit",
+    resetHeader: "anthropic-ratelimit-tokens-reset",
+  },
+  {
+    resourceId: "anthropic-input-tokens",
+    unit: "input_tokens",
+    remainingHeader: "anthropic-ratelimit-input-tokens-remaining",
+    limitHeader: "anthropic-ratelimit-input-tokens-limit",
+    resetHeader: "anthropic-ratelimit-input-tokens-reset",
+  },
+  {
+    resourceId: "anthropic-output-tokens",
+    unit: "output_tokens",
+    remainingHeader: "anthropic-ratelimit-output-tokens-remaining",
+    limitHeader: "anthropic-ratelimit-output-tokens-limit",
+    resetHeader: "anthropic-ratelimit-output-tokens-reset",
+  },
+] as const;
+
+/** 从 OpenAI 与 Anthropic 响应头提取只读限流窗口，供 API Key 调度与诊断复用。 */
+export function readRateLimitQuotaWindows(
+  headers: Pick<Headers, "get">,
+  wallNow: number,
+  nextRevision: () => number,
+): RoutingWindow[] {
+  const windows: RoutingWindow[] = [];
+  for (const spec of RATE_LIMIT_WINDOW_SPECS) {
+    const rawRemaining = headers.get(spec.remainingHeader);
+    const rawLimit = headers.get(spec.limitHeader);
+    if (rawRemaining === null || rawLimit === null) continue;
+    const remaining = Number(rawRemaining);
+    const limit = Number(rawLimit);
+    if (!Number.isFinite(remaining) || remaining < 0 || !Number.isFinite(limit) || limit <= 0)
+      continue;
+    const resetAt = parseRateLimitResetAt(headers.get(spec.resetHeader), wallNow);
+    windows.push({
+      resourceId: spec.resourceId,
+      instanceId: resetAt !== undefined ? String(resetAt) : "unverified-period",
+      revision: nextRevision(),
+      kind: "rate",
+      quality: "fresh",
+      remaining,
+      limit,
+      unit: spec.unit,
+      ...(resetAt !== undefined ? { resetAt } : {}),
+    });
+  }
+  return windows;
 }
 
 function nonNegative(value: string | null): number | undefined {

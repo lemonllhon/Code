@@ -32,6 +32,7 @@ import {
   createProviderCatalogClient,
   type ProviderCatalogClient,
 } from "./providerCatalogClient.js";
+import { ProviderApiKeyQuotas } from "./providerApiKeyQuotas.js";
 import { createProxyConnectivityTester } from "./proxyConnectivity.js";
 import { ProviderResourceCleanup } from "./providerResourceCleanup.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
@@ -78,6 +79,7 @@ export class ProviderRuntime {
   readonly providerSettings: IProviderSettingsService;
   readonly #providerSettingsRuntime: IProviderSettingsService & { dispose(): void };
   readonly #catalogClient: ProviderCatalogClient;
+  readonly #apiKeyQuotas: ProviderApiKeyQuotas;
   readonly modelSelection: IModelSelectionService;
   readonly #configRuntime: ProviderConfigRuntime;
   readonly #disposeAccountSource?: () => void | Promise<void>;
@@ -140,7 +142,9 @@ export class ProviderRuntime {
     this.#proxyTester = createProxyConnectivityTester(
       dependencies.resolveDefaultNetwork ?? (async () => ({})),
     );
-    this.#catalogClient = createProviderCatalogClient(undefined, (config) => {
+    const resolveTransport = (config: {
+      network?: Parameters<typeof resolveProviderNetworkOptions>[0];
+    }) => {
       if (this.#disposed) throw new DOMException("Provider runtime disposed", "AbortError");
       const key = JSON.stringify(config.network ?? null);
       let transport = this.#networkTransports.get(key);
@@ -154,13 +158,16 @@ export class ProviderRuntime {
         this.#networkTransports.set(key, transport);
       }
       return transport.fetch;
-    });
+    };
+    this.#catalogClient = createProviderCatalogClient(undefined, resolveTransport);
+    this.#apiKeyQuotas = new ProviderApiKeyQuotas(resolveTransport);
     this.#providerSettingsRuntime = createProviderSettingsService(
       settingsFacade,
       ensureReady,
       dependencies.testConnectivity,
       this.#catalogClient,
       (profiles, signal) => this.#proxyTester.test(profiles, signal),
+      this.#apiKeyQuotas,
     );
     this.providerSettings = this.#providerSettingsRuntime;
     this.#modelSelectionRuntime = createModelSelectionService(
@@ -204,6 +211,7 @@ export class ProviderRuntime {
       };
       retain(this.#disposeBuiltinRecovery, this.#disposeBuiltinRecovery);
       retain(this.#providerSettingsRuntime, () => this.#providerSettingsRuntime.dispose());
+      retain(this.#apiKeyQuotas, () => this.#apiKeyQuotas.dispose());
       retain(
         this.#catalogClient,
         () => this.#catalogClient.disposeAndWait?.() ?? this.#catalogClient.dispose?.(),

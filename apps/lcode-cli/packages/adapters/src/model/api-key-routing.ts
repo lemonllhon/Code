@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   RoutingScheduler,
+  readRateLimitQuotaWindows,
   readRoutingCacheFacts,
   type RoutingCacheFacts,
   type ProviderRoutingPolicy,
@@ -191,14 +192,20 @@ export class ApiKeyRouting {
             ? usage.input + usage.output
             : undefined);
         for (const window of chosen.windows) {
+          if (actualDemands[window.resourceId] !== undefined) continue;
+          // 修复：按次限流/额度窗口在真实请求结束时补记 requests=1，确保对账与历史速率生效。
           const amount =
-            window.unit === "tokens"
-              ? total
-              : window.unit === "input_tokens"
-                ? usage?.input
-                : window.unit === "output_tokens"
-                  ? usage?.output
-                  : undefined;
+            window.unit === "requests"
+              ? result.outcome === "cancelled"
+                ? undefined
+                : 1
+              : window.unit === "tokens"
+                ? total
+                : window.unit === "input_tokens"
+                  ? usage?.input
+                  : window.unit === "output_tokens"
+                    ? usage?.output
+                    : undefined;
           if (amount !== undefined) actualDemands[window.resourceId] = amount;
         }
         lease.observeUsage({
@@ -248,29 +255,8 @@ export class ApiKeyRouting {
       this.cacheFacts.set(id, cache);
       this.scheduler?.touchDirectory(id);
     }
-    const windows: RoutingWindow[] = [];
-    for (const unit of ["requests", "tokens"] as const) {
-      const rawRemaining = headers.get(`x-ratelimit-remaining-${unit}`),
-        rawLimit = headers.get(`x-ratelimit-limit-${unit}`);
-      if (rawRemaining === null || rawLimit === null) continue;
-      const remaining = Number(rawRemaining),
-        limit = Number(rawLimit);
-      if (!Number.isFinite(remaining) || remaining < 0 || !Number.isFinite(limit) || limit <= 0)
-        continue;
-      const reset = headers.get(`x-ratelimit-reset-${unit}`);
-      const resetAt = reset && /^\d{4}-/u.test(reset) ? Date.parse(reset) : NaN;
-      windows.push({
-        resourceId: unit,
-        instanceId: Number.isFinite(resetAt) ? String(resetAt) : "unverified-period",
-        revision: ++this.revision,
-        kind: "rate",
-        quality: "fresh",
-        remaining,
-        limit,
-        unit,
-        ...(Number.isFinite(resetAt) ? { resetAt } : {}),
-      });
-    }
+    // 修复：统一解析 OpenAI（含 Go 相对时长重置）与 Anthropic 限流响应头。
+    const windows = readRateLimitQuotaWindows(headers, this.now(), () => ++this.revision);
     if (windows.length)
       this.applyQuota(
         {

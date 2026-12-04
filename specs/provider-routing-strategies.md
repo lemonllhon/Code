@@ -1,6 +1,7 @@
 # 供应商连接调度策略
 
 > 2026-10-16 加固增量以 [OAuth 与 API 调度加固](provider-routing-hardening.md) 为准；本页 legacy/隐藏参数兼容承诺已被替代。
+> 2026-12-04 增强与修复增量见 [API 供应商额度查询与调度只读诊断](./provider-api-key-quotas.md)（补齐 `requests` 实际消耗对账、OAuth `kind`/`expiring-balance` 语义、多到期窗口择优、OpenAI Go 时长与 Anthropic 限流头解析、主流 API 余额查询及只读诊断投影）。
 
 批量 API Key 的专项实施与验收见 [provider-routing-api-key-batch.md](./provider-routing-api-key-batch.md)。
 

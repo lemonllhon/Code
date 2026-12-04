@@ -42,6 +42,18 @@ export function providerAccountRoutingWindows(
       ]);
       if (window.unit === "requests") demands[resourceId] = 1;
       const resetAt = window.resetAt ? Date.parse(window.resetAt) : undefined;
+      const wholeBalanceExpiring =
+        !window.expiresAt &&
+        window.expiringAt &&
+        window.expiringAmount !== undefined &&
+        window.expiringAmount > 0 &&
+        window.remaining !== undefined &&
+        window.expiringAmount === window.remaining;
+      const expiresAt = window.expiresAt
+        ? Date.parse(window.expiresAt)
+        : wholeBalanceExpiring
+          ? Date.parse(window.expiringAt!)
+          : undefined;
       return {
         resourceId,
         shared: Boolean(sharedPool),
@@ -55,7 +67,7 @@ export function providerAccountRoutingWindows(
         kind:
           window.unlimited || window.id === "reset-credits"
             ? "informational"
-            : (window.kind ?? "unknown"),
+            : (window.kind ?? (wholeBalanceExpiring ? "expiring-balance" : "unknown")),
         quality:
           cached!.value.stale || (resetAt !== undefined && resetAt <= now)
             ? "stale"
@@ -65,7 +77,7 @@ export function providerAccountRoutingWindows(
         usedPercent: window.usedPercent,
         unit: window.unit,
         resetAt,
-        ...(window.expiresAt ? { expiresAt: Date.parse(window.expiresAt) } : {}),
+        ...(expiresAt !== undefined && Number.isFinite(expiresAt) ? { expiresAt } : {}),
       };
     });
 }

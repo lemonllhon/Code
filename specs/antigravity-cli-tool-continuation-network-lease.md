@@ -5,6 +5,9 @@
 - Worker 发出内部 `{kind:"tool-continuation", sessionScope, model, toolIds}`。`sessionScope` 必须为 Host `requestSessionKey` 的 SHA256，model 为原请求模型标签，toolIds 仅为 owner 创建的 opaque ID；无路径、参数、工具名称、正文或凭据。跨线程只接受固定形状和有界集合。
 - 工具 emit 时先报告租约再发布响应；收到结果后派生新集合；finalize、进程退出、取消、超时和显式放弃都会派生清空，后台释放不依赖已经结束的 HTTP operation id。
 - Host transport 为已确认待处理工具的会话/模型保留旧网络代次。仅结构化末尾工具结果且 ID 属于该租约的续接回到旧代；新顶层输入仍使用当前代理配置。代理变更不能自动重放旧 ACP prompt 或提前中断已开始的工具链。
+- 活跃工具续接租约同样属于账号 driver 的保活信号：`AuthDriver` 通过只读 `hasActiveToolContinuation` / `onToolContinuationIdle` 暴露该状态，`ProviderAccountDriverIdlePool`（默认 5 分钟空闲回收）在任一 epoch 持有未消费 `toolIds` 时不得回收该 driver（覆盖 `antigravity-cli` 与 `cursor`）；当所有工具租约归零且无活跃 HTTP 流时，立刻重新排程 5 分钟空闲回收，避免常驻 Worker 泄漏。
+- `agy-cli` 单次客户端工具执行超过 150 秒触发 MCP `#deferCall` 后，若 `agy` 提前结束本轮 `session/prompt`（存在未交付结果的 `deferred` 调用），bridge 保持原 `Proc` / `Turn` 与 `epoch.tools` 存活（受 `TOOL_RESULT_TIMEOUT_MS` 30 分钟超时约束），绝不在后台自发第二次 `session/prompt`；仅当客户端下一次已准入 HTTP `tool_result` 请求到达 `continueWith()` 时才唤醒 `waitLate()` 发出续轮 prompt，严格维持“一次客户端已准入请求 ↔ 最多一次 ACP prompt”。真实 Worker 崩溃或非预期退出仍保持返回 HTTP 409 `OAUTH_AGY_TOOL_CONTINUATION_UNAVAILABLE`，不静默重放旧历史。
+- `ProviderAccountDriverIdlePool` 触发空闲回收及 `PluginWorkerTransport` 命中 409 短路时，记录脱敏结构化诊断事件（仅含渠道、失配类别 `no-epoch` / `lease-empty` / `model-mismatch` / `tool-id-mismatch` / `ambiguous-epoch`、活跃 epoch/租约计数），禁止输出路径、正文、账号或凭据。
 - 不改变 Runner admission、工具执行或重试预算，Desktop continuous 与 mobile replayable 使用相同 Host 会话身份和租约。
 
 ```mermaid

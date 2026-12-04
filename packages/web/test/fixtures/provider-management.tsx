@@ -50,9 +50,51 @@ const metric = {
   avgTimeToFirstTokenMs: 100,
   avgDurationMs: 2000,
 };
+const apiQuotaMode = params.get("apiQuota");
+let apiQuotaReads = 0;
+const providerSettingsService = apiQuotaMode
+  ? {
+      ...fixture.service,
+      async getApiKeyQuotas(providerId: string) {
+        apiQuotaReads++;
+        if (apiQuotaMode === "unsupported") {
+          return {
+            providerId,
+            supported: false,
+            status: "unsupported" as const,
+            totalEnabledKeys: 1,
+            truncated: false,
+            items: [],
+          };
+        }
+        return {
+          providerId,
+          adapterId: "deepseek" as const,
+          supported: true,
+          status: "ready" as const,
+          totalEnabledKeys: 2,
+          truncated: false,
+          checkedAt: "2026-12-04T12:00:00.000Z",
+          items: [
+            {
+              keyId: "key-1",
+              keyLabel: "Primary Key",
+              status: "ready" as const,
+              currency: "CNY",
+              balance: 42.5 + apiQuotaReads,
+              grantedBalance: 10,
+              toppedUpBalance: 32.5 + apiQuotaReads,
+              stale: false,
+              checkedAt: "2026-12-04T12:00:00.000Z",
+            },
+          ],
+        };
+      },
+    }
+  : fixture.service;
 const services = {
   ...(settingsShell ? layoutServices : {}),
-  providerSettingsService: fixture.service,
+  providerSettingsService,
   settingService: {
     async get() {
       return settings;

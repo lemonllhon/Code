@@ -17,6 +17,8 @@
 - 对所有渠道，存在且参与模型准入的有限窗口，只有可信 remaining（包括明确零）或 usedPercent 才是可验证读数。只有 limit、used、display、plan 不足以认定准入额度完整；保留这些已知数字并标 window quality=partial，root partial=true。
 - 明确 unlimited、informational 和没有窗口的 unsupported/unknown 不被缺数字检测误标。原生供应商明确的“省略即零”协议继续在各自 adapter 解释；不能在通用层给缺数字补零。
 - 完整成功窗口 quality=fresh；一个辅助接口失败不抹掉本次已读到的成功窗口，也不把已确认的耗尽窗口误变成可探测额度。root partial/error 继续安排原 1/2/4/8/16/30 秒有界恢复；complete 窗口仍执行真实耗尽、本地借记和 scope 约束。
+- 原生与插件归一化在厂商契约确凿时输出显式 `kind` 与 `resetMode`：Codex 速率窗标为 `rate`；Copilot 有限请求额度标为 `budget` / `fixed`；Google 模型 bucket 带重置时间标为 `rate`；Kiro 活跃奖励包有有效 `expiresAt` 时标为 `expiring-balance`；WorkBuddy 存在明确 `expiringAmount` 与 `expiringAt` 子集时保留独立到期语义且不污染总钱包余量。调度投影保留这些事实，避免完整读数退化为 `unknown` 或使 `expiry-first` 永远不可达。
+- OAuth 与 API 调度器在 `observeUsage` 结算实际消耗时，对 `unit === "requests"` 的窗口同步记为 `actualDemands[resourceId] = 1`（与 `tokens` / `input_tokens` / `output_tokens` 一致），使按次窗口可正常核销并向 `RoutingHistory` 沉淀消耗速率。
 - root error 且无成功窗口复用同一授权 epoch 的上一份成功事实并标 stale。部分成功但本次遗漏了之前存在的限制窗口时，由原 owner 保留其 stale 投影；不能以 balance/plan 成功为由删除已知耗尽事实。窗口身份只在原 owner 里按原 id/来源匹配，不伪造新的 resource identity 或覆盖水位。部分读取中窗口 id 冲突且来源不同不能合并为可信新读数，应保守保留并可恢复；完整的权威读取可以替换同 id 的来源、模型成员或套餐关系，不能因永久比较旧来源而卡住恢复。
 - 连续部分失败或部分成功后再次失败，保留原成功时间与 stale 限制窗口；不能因中间结果 status=unknown 丢失后续保留资格。同一次结果的重复窗口 ID 无法确定唯一限制事实时，降为不带模型范围的未知限制窗口，仍受原独占 probe 约束；提示/unlimited 不能遮住冲突限制，也不伪造计费数字或新 resource ID。
 - 限制窗口完整而其 Token 需求上界未知仍保留原 probe 规则，不因“读数可恢复”改变需求估计。TTL 到期不按定时器清 probe，不清未覆盖消费。

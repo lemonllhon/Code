@@ -31,6 +31,22 @@ export async function createOwnedAuthDriver(
   };
   return {
     routingSingleAttempt: driver.routingSingleAttempt,
+    ...(driver.hasActiveToolContinuation
+      ? { hasActiveToolContinuation: () => !closed && driver.hasActiveToolContinuation!() }
+      : {}),
+    ...(driver.onToolContinuationIdle
+      ? {
+          onToolContinuationIdle: (listener: () => void) =>
+            driver.onToolContinuationIdle!(listener),
+        }
+      : {}),
+    ...(driver.onToolContinuationDiagnostic
+      ? {
+          onToolContinuationDiagnostic: (
+            listener: Parameters<NonNullable<AuthDriver["onToolContinuationDiagnostic"]>>[0],
+          ) => driver.onToolContinuationDiagnostic!(listener),
+        }
+      : {}),
     methods: () => admit(() => driver.methods()),
     authorize: (...args) => admit(() => driver.authorize(...args)),
     models: (...args) => admit(() => driver.models(...args)),

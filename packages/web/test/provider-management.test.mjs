@@ -365,3 +365,46 @@ test(
     }
   },
 );
+
+test(
+  "provider management shows API key balance cards, unsupported notice, and read-only routing diagnostics on desktop and mobile",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(12000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    t.after(() => assert.deepEqual(errors, [], diagnostics()));
+
+    const url = (q) => `http://127.0.0.1:${port}/test/fixtures/provider-management.html?${q}`;
+    const management = page.getByTestId("provider-management");
+    await page.goto(url("theme=zai-dark&locale=zh-CN&apiQuota=supported"));
+    await management.waitFor();
+    const quotaBox = management.getByTestId("api-provider-quota");
+    await quotaBox.getByTestId("api-quota-key-1").waitFor();
+    await quotaBox.getByText("43.5 CNY").waitFor();
+    await quotaBox.getByTestId("api-quota-refresh").click();
+    await quotaBox.getByText("44.5 CNY").waitFor();
+    await management.getByRole("tab", { name: "诊断", exact: true }).click();
+    await management
+      .getByTestId("provider-routing-diagnostics")
+      .getByText("连接调度状态")
+      .waitFor();
+    assert.ok(!(await management.innerText()).includes("settings.providerManagement."));
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(url("theme=zai-light&locale=en-US&apiQuota=unsupported"));
+    await management.waitFor();
+    await page.getByRole("combobox", { name: "Provider", exact: true }).click();
+    await page.getByRole("option", { name: "Test Provider", exact: true }).click();
+    await management
+      .getByTestId("api-provider-quota")
+      .getByText(/does not expose a public balance endpoint/i)
+      .waitFor();
+    await management.getByRole("tab", { name: "Diagnostics", exact: true }).click();
+    await management.getByTestId("provider-routing-diagnostics").waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(!(await management.innerText()).includes("settings.providerManagement."));
+  },
+);

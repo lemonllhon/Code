@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/select.js";
 import { ProviderLogo } from "./ProviderLogo.js";
 import { ProviderQuotaCard } from "@/settings/usage-stats/ProviderQuotaCard.js";
+import { ApiProviderQuotaSection } from "./ApiProviderQuotaSection.js";
+import { ProviderRoutingDiagnosticsCard } from "./ProviderRoutingDiagnosticsCard.js";
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
 
 function Quotas({ provider }: { provider: ProviderSettingsFormProvider }) {
@@ -147,7 +149,7 @@ export function ProviderManagement({
           {provider.config.access?.type === "oauth-account" ? (
             <Quotas provider={provider} />
           ) : (
-            <p className="text-ui-caption text-foreground-subtle">{m("noQuota")}</p>
+            <ApiProviderQuotaSection provider={provider} />
           )}
         </TabsContent>
         <TabsContent
@@ -189,6 +191,7 @@ export function ProviderManagement({
               )}
             </CardContent>
           </Card>
+          <ProviderRoutingDiagnosticsCard provider={provider} />
           <Card size="sm">
             <CardContent className="space-y-2">
               <h3 className="text-ui-base font-medium">{m("lastObservation")}</h3>

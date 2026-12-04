@@ -1,9 +1,43 @@
 import { createHash } from "node:crypto";
+import type { AuthDriverToolContinuationDiagnostic } from "../driver.js";
 
 export interface ToolContinuationFact {
   sessionScope: string;
   model: string;
   toolIds: readonly string[];
+}
+export function diagnoseToolContinuationMismatch(
+  channel: string,
+  continuation: ToolContinuationFact,
+  epochs: Iterable<{ closing?: Promise<void>; tools: ReadonlyMap<string, ToolContinuationFact> }>,
+  matchCount: number,
+): AuthDriverToolContinuationDiagnostic {
+  const activeEpochs = [...epochs].filter((entry) => !entry.closing);
+  const leasedEpochs = activeEpochs.filter((entry) => entry.tools.size > 0);
+  const exactKey = JSON.stringify([continuation.sessionScope, continuation.model]);
+  const reason: AuthDriverToolContinuationDiagnostic["reason"] =
+    matchCount > 1
+      ? "ambiguous-epoch"
+      : activeEpochs.length === 0
+        ? "no-epoch"
+        : leasedEpochs.length === 0
+          ? "lease-empty"
+          : leasedEpochs.some((entry) => entry.tools.has(exactKey))
+            ? "tool-id-mismatch"
+            : leasedEpochs.some((entry) =>
+                  [...entry.tools.values()].some(
+                    (fact) => fact.sessionScope === continuation.sessionScope,
+                  ),
+                )
+              ? "model-mismatch"
+              : "lease-empty";
+  return {
+    channel,
+    reason,
+    epochCount: activeEpochs.length,
+    leasedEpochCount: leasedEpochs.length,
+    requestedToolCount: continuation.toolIds.length,
+  };
 }
 export function validToolContinuation(value: ToolContinuationFact): boolean {
   return (

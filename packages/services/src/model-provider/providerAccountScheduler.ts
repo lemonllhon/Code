@@ -258,6 +258,9 @@ export class ProviderAccountScheduler {
       feedbackHandle = this.feedback.retain(JSON.stringify(context), (usage) => {
         const actualDemands: Record<string, number> = {};
         for (const window of selected.windows) {
+          // 修复：按次额度窗口在非取消结算时补齐 requests=1 实际消耗，使账本核销与到期预测可用。
+          if (window.unit === "requests" && usage.outcome !== "cancelled")
+            actualDemands[window.resourceId] = 1;
           if (window.unit === "tokens" && usage.workUnits !== undefined)
             actualDemands[window.resourceId] = usage.workUnits;
           if (window.unit === "input_tokens" && usage.inputTokens !== undefined)
@@ -362,13 +365,17 @@ export class ProviderAccountScheduler {
         return false;
       }
     };
+    const now = this.now();
+    let blockedCount = 0;
+    for (const block of this.blocked.values()) if (block.until > now) blockedCount++;
     return {
-      asOf: this.now(),
+      asOf: now,
       owner: owner.readDiagnostics(),
       feedback: this.feedback.inspect(),
-      recovery: this.recovery.inspect(this.now(), 0, 100, filter),
+      recovery: this.recovery.inspect(now, 0, 100, filter),
       recoveryCount: this.recovery.count(filter),
       recoveryTruncated: this.recovery.count(filter) > 100,
+      blockedCount,
     };
   }
 
