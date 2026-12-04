@@ -8,7 +8,7 @@ import {
   ChevronsRightIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { getProviderApiKeyPage } from "./providerApiKeyList.js";
 import type { ProviderApiKeyProbeState } from "./useProviderApiKeyManager.js";
@@ -101,9 +101,8 @@ export function ProviderApiKeyPageList({
               <Icon />
             </Button>
           ))}
-          <Input
+          <NumberInput
             key={page.page}
-            type="number"
             min={1}
             max={page.pages}
             defaultValue={page.page}

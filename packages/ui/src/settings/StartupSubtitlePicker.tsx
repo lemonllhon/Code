@@ -1,4 +1,4 @@
-import { Input } from "@/components/ui/input.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import type { StartupSceneSettings } from "@lcode/shared/startup-animation";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -66,9 +66,9 @@ export function StartupSubtitleTiming({
     <>
       <label className="flex min-w-0 flex-col gap-1 text-ui-caption">
         {text("subtitleStart")}
-        <Input
+        <NumberInput
           aria-label={text("subtitleStart")}
-          type="number"
+          inputMode="decimal"
           min={0}
           max={35.9}
           step={0.1}
@@ -84,9 +84,9 @@ export function StartupSubtitleTiming({
       </label>
       <label className="flex min-w-0 flex-col gap-1 text-ui-caption">
         {text("subtitleEnd")}
-        <Input
+        <NumberInput
           aria-label={text("subtitleEnd")}
-          type="number"
+          inputMode="decimal"
           min={subtitle.start + 0.1}
           max={36}
           step={0.1}

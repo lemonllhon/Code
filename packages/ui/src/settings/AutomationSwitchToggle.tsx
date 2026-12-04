@@ -1,4 +1,5 @@
 import { cn } from "@/components/lib/utils.js";
+import { Switch } from "@/components/ui/switch.js";
 
 interface AutomationSwitchToggleProps {
   checked: boolean;
@@ -17,34 +18,17 @@ export function AutomationSwitchToggle({
   color = "green",
   size = "default",
 }: AutomationSwitchToggleProps) {
-  const activeColor = color === "blue" ? "bg-brand" : "bg-success";
-  const isSmall = size === "sm";
-
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
+    <Switch
+      checked={checked}
+      onCheckedChange={onChange}
       aria-label={ariaLabel}
+      size={size}
       data-testid="automation-switch-toggle"
-      onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex shrink-0 items-center rounded-full transition-[background-color,box-shadow] hover:ring-2 hover:ring-border-hover focus-visible:ring-2 focus-visible:ring-input-border-focused/30",
-        checked ? activeColor : "bg-input",
-        isSmall ? "h-4 w-8" : "h-5 w-9",
+        "hover:ring-2 hover:ring-border-hover data-unchecked:bg-input",
+        color === "blue" ? "data-checked:bg-brand" : "data-checked:bg-success",
       )}
-    >
-      <span
-        className={cn(
-          "absolute inline-block size-3.5 rounded-full shadow transition-all duration-200",
-          checked
-            ? color === "blue"
-              ? "bg-foreground-inverse"
-              : "bg-success-foreground"
-            : "bg-primary",
-          checked ? (isSmall ? "left-[17px]" : "left-[18px]") : "left-px",
-        )}
-      />
-    </button>
+    />
   );
 }

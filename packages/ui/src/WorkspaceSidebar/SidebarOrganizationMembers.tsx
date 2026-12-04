@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { sidebarEntryKey, type SidebarEntryRef } from "@lcode/shared";
 import type { SidebarCatalogItem } from "@/hooks/useSidebarOrganization.js";
 import { SidebarMemberLabel } from "./SidebarMemberLabel.js";
@@ -25,16 +25,19 @@ export function SidebarOrganizationMemberOptions({
   return items.map((item) => {
     const key = sidebarEntryKey(item.ref);
     const checked = selected.has(key);
+    const isDisabled = frozen || (enabledTargets !== undefined && !enabledTargets.has(key));
     return (
-      <button
-        type="button"
+      <label
         key={key}
-        role="checkbox"
-        disabled={frozen || (enabledTargets !== undefined && !enabledTargets.has(key))}
-        aria-checked={checked}
-        onClick={() => onSelect(item.ref)}
-        className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:opacity-40"
+        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base transition-colors ${
+          isDisabled ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-menu-hover"
+        }`}
       >
+        <Checkbox
+          checked={checked}
+          disabled={isDisabled}
+          onCheckedChange={() => onSelect(item.ref)}
+        />
         <SidebarMemberLabel
           item={item}
           fromSection={enabledTargets ? undefined : originTitle(item.ref)}
@@ -42,8 +45,7 @@ export function SidebarOrganizationMemberOptions({
         {existingMembers?.has(key) ? (
           <span className="text-ui-sm text-foreground-subtle">{text("alreadyInSection")}</span>
         ) : null}
-        {checked ? <Check className="size-4 shrink-0" /> : null}
-      </button>
+      </label>
     );
   });
 }

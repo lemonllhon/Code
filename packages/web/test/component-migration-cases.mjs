@@ -297,9 +297,8 @@ export async function runWhiteboardSliderCases({ t, page, load }) {
       assert.deepEqual(keyboardChanges, [6, 7, 6, 2, 18]);
 
       // 拖动连续触发：松开前每一步移动都已进入 setStrokeWidth，不允许 onChangeEnd 延迟提交。
-      // Mantine useMove 用 rAF 合并 onChange 且新事件会取消上一次未渲染的值，
-      // 因此分段扫过轨道、每段之间等双 rAF，保证每步的值真正落地（诊断依据：
-      // node_modules/@mantine/hooks/esm/use-move/use-move.mjs 的 onScrub/cancelAnimationFrame）。
+      // 同时确认基于 radix-ui 的 Slider 适配器零 Mantine 残留（无 mantine class/属性）。
+      assert.equal(await page.locator('[class*="mantine-"]').count(), 0);
       const surface = page.getByTestId("slider-surface");
       const box = await surface.boundingBox();
       assert.ok(box, "slider surface must be measurable");

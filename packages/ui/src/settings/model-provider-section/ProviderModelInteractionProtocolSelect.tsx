@@ -10,6 +10,7 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { modelEditorControlStyle } from "@/settings/model-provider-section/modelEditorControlStyle.js";
 import type { ModelInteractionProtocol } from "@lcode/shared/model-config";
 import { useId } from "react";
+import { Label } from "@/components/ui/label.js";
 
 const MODEL_INTERACTION_PROTOCOLS = [
   "native-tool-calls",
@@ -30,9 +31,9 @@ export function ProviderModelInteractionProtocolSelect({
   const triggerId = useId();
   return (
     <div className="space-y-1">
-      <label htmlFor={triggerId} className="block text-ui-base text-foreground-subtle">
+      <Label htmlFor={triggerId} className="block text-ui-base text-foreground-subtle">
         {label}
-      </label>
+      </Label>
       <Select value={value} onValueChange={(next) => onChange(next as ModelInteractionProtocol)}>
         <SelectTrigger
           id={triggerId}

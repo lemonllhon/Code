@@ -1,19 +1,21 @@
 import {
   cloneElement,
+  createContext,
   isValidElement,
   useCallback,
+  useContext,
   type ComponentProps,
   type ReactNode,
   type Ref,
 } from "react";
-import { cn } from "@/components/lib/utils.js";
+import { cn } from "./components/lib/utils.js";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from "@/components/ui/tooltip.js";
-import { isAppleKeyboardPlatform } from "@/lib/keyboardShortcuts.js";
+} from "./components/ui/tooltip.js";
+import { isAppleKeyboardPlatform } from "./lib/keyboardShortcuts.js";
 
 interface ControlHintTooltipProps {
   children: ReactNode;
@@ -48,6 +50,20 @@ function setRef<T>(ref: Ref<T> | undefined, value: T | null) {
     return;
   }
   ref.current = value;
+}
+
+const SharedTooltipProviderContext = createContext(false);
+
+export function SharedTooltipProvider({ children }: { children: ReactNode }) {
+  return (
+    <TooltipProvider>
+      <SharedTooltipProviderContext value={true}>{children}</SharedTooltipProviderContext>
+    </TooltipProvider>
+  );
+}
+
+export function useHasSharedTooltipProvider(): boolean {
+  return useContext(SharedTooltipProviderContext);
 }
 
 export function ControlHintTooltip({

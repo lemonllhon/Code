@@ -93,7 +93,7 @@ export function ThoughtLevelSliderContent({
   interactionRef.current = { option, disabled, onValueChange };
 
   const selectIndex = useCallback((nextIndex: number) => {
-    // Mantine useMove 的窗口监听会在同次拖动中保留起始回调；读取最新受控投影，
+    // 拖动过程中直接读取最新受控投影，
     // 避免重复提交末档，也避免拖回起始档时被旧 currentValue 错判为无变化。
     const { option, disabled, onValueChange } = interactionRef.current;
     const entry = option.options?.[nextIndex];

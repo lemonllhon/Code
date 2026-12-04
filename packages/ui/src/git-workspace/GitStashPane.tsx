@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Eye, Play, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
@@ -38,11 +39,11 @@ export function GitStashPane({
         <span className="flex-1 font-medium">
           Stash <span className="ml-1 font-normal text-foreground-subtle">{entries.length}</span>
         </span>
-        <Button
+        <TooltipButton
           variant="ghost"
           size="icon-sm"
           aria-label={t("refresh")}
-          title={t("refresh")}
+          hint={t("refresh")}
           disabled={session.pending || !session.ready}
           onClick={() => {
             void stash.refresh();
@@ -50,7 +51,7 @@ export function GitStashPane({
           }}
         >
           <RefreshCw className={session.pending ? "size-3.5 animate-spin" : "size-3.5"} />
-        </Button>
+        </TooltipButton>
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
         <p className="border-b border-border px-3 py-2 text-ui-xs text-foreground-subtle">
@@ -120,40 +121,40 @@ export function GitStashPane({
               <span className="min-w-0 flex-1 truncate" title={entry.subject}>
                 {entry.subject}
               </span>
-              <Button
+              <TooltipButton
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${t("previewStash")} ${entry.selector}`}
-                title={t("previewStash")}
+                hint={t("previewStash")}
                 disabled={!enabled}
                 onClick={() => {
                   void stash.previewEntry(entry);
                 }}
               >
                 <Eye className="size-3.5" />
-              </Button>
-              <Button
+              </TooltipButton>
+              <TooltipButton
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${t("applyStash")} ${entry.selector}`}
-                title={t("applyStash")}
+                hint={t("applyStash")}
                 disabled={!writable}
                 onClick={() => {
                   void stash.prepareApply(entry, restoreIndex);
                 }}
               >
                 <Play className="size-3.5" />
-              </Button>
-              <Button
+              </TooltipButton>
+              <TooltipButton
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${t("dropStash")} ${entry.selector}`}
-                title={t("dropStash")}
+                hint={t("dropStash")}
                 disabled={!enabled}
                 onClick={() => stash.prepareDrop(entry)}
               >
                 <Trash2 className="size-3.5" />
-              </Button>
+              </TooltipButton>
             </div>
             <p className="flex flex-wrap gap-x-2 text-ui-xs text-foreground-subtle">
               <span className="font-mono">{entry.oid.slice(0, 12)}</span>

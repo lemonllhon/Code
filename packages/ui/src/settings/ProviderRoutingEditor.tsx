@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.js";
+import { Label } from "@/components/ui/label.js";
 
 const STRATEGIES = [
   "reliable-first",
@@ -127,9 +128,9 @@ function RoutingFields({
         >
           {expanded && (
             <>
-              <label htmlFor={`${id}-strategy`} className="sr-only">
+              <Label htmlFor={`${id}-strategy`} className="sr-only">
                 {message("strategy")}
-              </label>
+              </Label>
               <Select
                 value={strategy}
                 onValueChange={(value) => setStrategy(value as Selection)}

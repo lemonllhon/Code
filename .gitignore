@@ -673,3 +673,9 @@ nul
 
 # Composer 供应商与思考级别合一组件的永久交互回归。
 !/packages/web/test/unified-model-thought-picker.test.mjs
+
+# 共享 UI 控件全面统一（C12-C16 与桌面轻量弹窗）的永久交互回归。
+!/packages/web/test/component-migration-controls-cases.mjs
+!/packages/web/test/fixtures/component-migration-controls.html
+!/packages/web/test/fixtures/component-migration-controls.tsx
+!/packages/desktop/scripts/desktop-dialog.e2e.test.mjs

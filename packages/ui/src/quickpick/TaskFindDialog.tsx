@@ -10,6 +10,7 @@ import {
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group.js";
 import {
   Dialog,
   DialogContent,
@@ -276,15 +277,17 @@ export function TaskFindDialog({
     </ControlHintTooltip>
   );
   const findContent = (
-    <div className="flex h-9 items-center gap-1.5 py-0 pr-2 pl-2">
-      <SearchIcon className="size-3.5 shrink-0 text-foreground" />
-      <input
+    <InputGroup className="min-h-9 gap-1 rounded-2xl border-0 !bg-transparent py-0 pr-2 pl-0 has-[[data-slot=input-group-control]:focus-visible]:border-transparent has-[[data-slot=input-group-control]:focus-visible]:ring-0">
+      <InputGroupAddon align="inline-start" className="py-0 pl-2 pr-0 text-foreground">
+        <SearchIcon className="size-3.5 shrink-0" />
+      </InputGroupAddon>
+      <InputGroupInput
         ref={inputRef}
         value={query}
         onChange={(event) => handleQueryChange(event.target.value)}
         onKeyDown={handleInputKeyDown}
         placeholder={intl.formatMessage({ id: placeholderId })}
-        className="min-w-0 flex-1 bg-transparent text-ui-base font-medium text-foreground outline-none placeholder:text-foreground-subtlest"
+        className="min-w-0 flex-1 px-1 text-ui-base font-medium text-foreground placeholder:text-foreground-subtlest"
       />
       <div className="w-8 shrink-0 text-center text-ui-xs font-medium text-foreground-subtle tabular-nums">
         {activeFindState.total > 0
@@ -319,7 +322,7 @@ export function TaskFindDialog({
           children: <XIcon className="size-3.5" />,
         })}
       </div>
-    </div>
+    </InputGroup>
   );
   const contentPositionClassName = cn(
     // 原查找框宽高偏大，在小窗口和密集操作里会遮挡更多正文区域。

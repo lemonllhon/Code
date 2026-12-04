@@ -6,6 +6,7 @@ import { useGitManagement } from "@/hooks/useGitManagement.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { GitAccountEditor } from "./GitAccountEditor.js";
 import { GitSshKeyList } from "./GitSshKeyList.js";
 import { GitDetectedAccountList } from "./GitDetectedAccountList.js";
@@ -181,37 +182,39 @@ export function GitManagementSection() {
             {t("addAccount")}
           </Button>
         </div>
-        <div
-          role="tablist"
-          aria-label={t("accounts")}
-          className="flex flex-wrap gap-1 border-b border-border pb-2"
+        <Tabs
+          value={provider}
+          onValueChange={(next) => {
+            setProvider(next as GitAccount["provider"]);
+            setDeleteId(null);
+          }}
         >
-          {(["github", "gitlab", "gitea", "server"] as const).map((key) => (
-            <Button
-              key={key}
-              role="tab"
-              aria-label={t(key)}
-              aria-selected={key === provider}
-              size="sm"
-              variant={key === provider ? "secondary" : "ghost"}
-              disabled={Boolean(draft) || management.pending}
-              onClick={() => {
-                setProvider(key);
-                setDeleteId(null);
-              }}
-            >
-              {t(key)}
-              {(snapshot?.accounts.filter((a) => a.provider === key).length ?? 0) +
-                detectedAccounts.filter((a) => a.provider === key).length >
-              0 ? (
-                <span className="text-ui-sm tabular-nums text-foreground-subtle">
-                  {(snapshot?.accounts.filter((a) => a.provider === key).length ?? 0) +
-                    detectedAccounts.filter((a) => a.provider === key).length}
-                </span>
-              ) : null}
-            </Button>
-          ))}
-        </div>
+          <TabsList
+            variant="line"
+            aria-label={t("accounts")}
+            className="flex min-h-0 w-full flex-wrap justify-start gap-1 rounded-none border-b border-border bg-transparent p-0 pb-2"
+          >
+            {(["github", "gitlab", "gitea", "server"] as const).map((key) => {
+              const count =
+                (snapshot?.accounts.filter((a) => a.provider === key).length ?? 0) +
+                detectedAccounts.filter((a) => a.provider === key).length;
+              return (
+                <TabsTrigger
+                  key={key}
+                  value={key}
+                  aria-label={t(key)}
+                  disabled={Boolean(draft) || management.pending}
+                  className="min-h-6 flex-none gap-1.5 rounded-md border-0 px-2 py-0.5 text-ui-base/relaxed text-foreground-subtle after:hidden hover:bg-hover hover:text-foreground data-active:bg-selected data-active:text-foreground"
+                >
+                  {t(key)}
+                  {count > 0 ? (
+                    <span className="text-ui-sm tabular-nums text-foreground-subtle">{count}</span>
+                  ) : null}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
         <p className="text-ui-sm text-foreground-subtle">{t(provider + "Description")}</p>
         <div className="divide-y divide-border rounded-lg border border-border">
           {snapshot?.accounts

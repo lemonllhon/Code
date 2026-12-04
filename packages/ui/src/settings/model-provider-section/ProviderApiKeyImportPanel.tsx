@@ -3,6 +3,7 @@ import { ClipboardPasteIcon, FileUpIcon, ImportIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { Label } from "@/components/ui/label.js";
 
 export function ProviderApiKeyImportPanel({
   disabled,
@@ -26,9 +27,9 @@ export function ProviderApiKeyImportPanel({
   return (
     <div className="space-y-3 rounded-xl border border-dashed border-border bg-surface p-3">
       <div className="space-y-1">
-        <label htmlFor={inputId} className="text-ui-base font-medium">
+        <Label htmlFor={inputId} className="text-ui-base font-medium">
           {intl.formatMessage({ id: "settings.modelProvider.apiKeyManager.import.input" })}
-        </label>
+        </Label>
         <p id={hintId} className="text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "settings.modelProvider.apiKeyManager.import.hint" })}
         </p>

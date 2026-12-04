@@ -4,7 +4,7 @@ import type { GitBackupWorkspaceTarget } from "@lcode/services";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Switch } from "@/components/ui/switch.js";
 import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import {
   Dialog,
   DialogClose,
@@ -19,6 +19,7 @@ import { useGitBackupRouting, type GitBackupSectionTarget } from "@/hooks/useGit
 import { GitBackupDestinationTabs } from "@/settings/git-backup/GitBackupDestinationTabs.js";
 import { GitBackupStatusPanel } from "@/settings/git-backup/GitBackupStatusPanel.js";
 import { GitBackupWorkspaceSelector } from "@/settings/git-backup/GitBackupWorkspaceSelector.js";
+import { Label } from "@/components/ui/label.js";
 
 export function GitBackupSection(props: GitBackupSectionTarget) {
   const route = useGitBackupRouting(props);
@@ -108,9 +109,9 @@ export function GitBackupSettingsView({
             </h3>
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <label htmlFor={enabledId} className="text-ui-base font-medium">
+                <Label htmlFor={enabledId} className="text-ui-base font-medium">
                   {intl.formatMessage({ id: "settings.gitBackup.enabled" })}
-                </label>
+                </Label>
                 <p className="mt-1 text-ui-caption text-foreground-subtle">
                   {intl.formatMessage({ id: "settings.gitBackup.switchNote" })}
                 </p>
@@ -140,13 +141,12 @@ export function GitBackupSettingsView({
               </p>
             ) : null}
             <div className="space-y-1">
-              <label htmlFor={intervalId} className="text-ui-caption text-foreground-subtle">
+              <Label htmlFor={intervalId} className="text-ui-caption text-foreground-subtle">
                 {intl.formatMessage({ id: "settings.gitBackup.interval" })}
-              </label>
-              <Input
+              </Label>
+              <NumberInput
                 id={intervalId}
                 form={destinationFormId}
-                type="number"
                 min={5}
                 max={1440}
                 step={1}

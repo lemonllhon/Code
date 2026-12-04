@@ -10,7 +10,10 @@ import {
   LCODE_ENV,
   LCODE_VERSION,
 } from "@lcode/shared";
-import { createCustomAboutDialogHtml } from "./aboutWindow.js";
+import {
+  attachDesktopDialogSession,
+  resolveDesktopDialogPreloadPath,
+} from "./desktopDialogHost.js";
 
 interface DesktopBuildMetadata {
   appVersion?: string;
@@ -243,6 +246,7 @@ export async function showAboutDialog(
     title: aboutMessages.aboutTitle,
     icon: existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
+      preload: resolveDesktopDialogPreloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -252,17 +256,18 @@ export async function showAboutDialog(
   aboutWindow.once("ready-to-show", () => {
     aboutWindow.show();
   });
-  void aboutWindow.loadURL(
-    `data:text/html;charset=utf-8,${encodeURIComponent(
-      createCustomAboutDialogHtml({
-        applicationName: ABOUT_APPLICATION_NAME,
-        appVersion: snapshot.appVersion,
-        copyright: formatAboutCopyright(undefined, locale),
-        optimizationLine: formatAboutOptimizationLine(snapshot, locale),
-        versionLabel: aboutMessages.versionLabel,
-        okButtonLabel: aboutMessages.okButtonLabel,
-      }),
-    )}`,
-  );
+  await attachDesktopDialogSession({
+    window: aboutWindow,
+    initialState: {
+      kind: "about",
+      locale,
+      applicationName: ABOUT_APPLICATION_NAME,
+      appVersion: snapshot.appVersion,
+      copyright: formatAboutCopyright(undefined, locale),
+      optimizationLine: formatAboutOptimizationLine(snapshot, locale),
+      versionLabel: aboutMessages.versionLabel,
+      okButtonLabel: aboutMessages.okButtonLabel,
+    },
+  });
   return { response: 0, checkboxChecked: false };
 }

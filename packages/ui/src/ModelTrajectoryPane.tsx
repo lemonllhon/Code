@@ -7,7 +7,7 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -183,7 +183,7 @@ export function ModelTrajectoryPane({
             </span>
           </div>
           {records.length > 0 ? (
-            <Button
+            <TooltipButton
               data-trajectory-search-trigger=""
               type="button"
               variant="ghost"
@@ -191,10 +191,10 @@ export function ModelTrajectoryPane({
               className="shrink-0 text-foreground"
               onClick={() => setSearchOpen(true)}
               aria-label={intl.formatMessage({ id: "modelTrajectory.search" })}
-              title={intl.formatMessage({ id: "modelTrajectory.search" })}
+              hint={intl.formatMessage({ id: "modelTrajectory.search" })}
             >
               <SearchIcon className="size-3.5" />
-            </Button>
+            </TooltipButton>
           ) : null}
           {records.length > 0 ? (
             <ModelTrajectoryExpansionMenu
@@ -204,7 +204,7 @@ export function ModelTrajectoryPane({
             />
           ) : null}
           {records.length > 0 ? (
-            <Button
+            <TooltipButton
               data-trajectory-toggle-all=""
               type="button"
               variant="ghost"
@@ -212,48 +212,48 @@ export function ModelTrajectoryPane({
               className="shrink-0 text-foreground"
               onClick={handleToggleAll}
               aria-label={toggleAllLabel}
-              title={toggleAllLabel}
+              hint={toggleAllLabel}
             >
               {willExpandAll ? (
                 <Maximize2Icon className="size-3.5" />
               ) : (
                 <Minimize2Icon className="size-3.5" />
               )}
-            </Button>
+            </TooltipButton>
           ) : null}
           {sourceDirectory ? (
-            <Button
+            <TooltipButton
               type="button"
               variant="ghost"
               size="icon-sm"
               onClick={() => void handleOpenSourceDirectory()}
               aria-label={intl.formatMessage({ id: "modelTrajectory.openSourceDirectory" })}
-              title={`${intl.formatMessage({ id: "modelTrajectory.openSourceDirectory" })}: ${sourceDirectory}`}
+              hint={`${intl.formatMessage({ id: "modelTrajectory.openSourceDirectory" })}: ${sourceDirectory}`}
             >
               <FolderOpenIcon className="size-4" />
-            </Button>
+            </TooltipButton>
           ) : null}
-          <Button
+          <TooltipButton
             type="button"
             variant="ghost"
             size="icon-sm"
             onClick={refresh}
             aria-label={intl.formatMessage({ id: "modelTrajectory.refresh" })}
-            title={intl.formatMessage({ id: "modelTrajectory.refresh" })}
+            hint={intl.formatMessage({ id: "modelTrajectory.refresh" })}
           >
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} />
-          </Button>
+          </TooltipButton>
           {onClose ? (
-            <Button
+            <TooltipButton
               type="button"
               variant="ghost"
               size="icon-sm"
               onClick={onClose}
               aria-label={intl.formatMessage({ id: "modelTrajectory.close" })}
-              title={intl.formatMessage({ id: "modelTrajectory.close" })}
+              hint={intl.formatMessage({ id: "modelTrajectory.close" })}
             >
               <XIcon className="size-4" />
-            </Button>
+            </TooltipButton>
           ) : null}
         </div>
         {records.length > 0 ? (

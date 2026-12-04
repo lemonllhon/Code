@@ -3,6 +3,7 @@ import { ArrowRightIcon, ChevronRightIcon, CircleAlertIcon, CopyIcon } from "luc
 import { useContext, useState } from "react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { cn } from "@/components/lib/utils.js";
 import {
   Collapsible,
@@ -219,7 +220,7 @@ export function ExpandableTrajectoryMessage({
           data-trajectory-message-actions=""
           className="relative -ml-1 mr-1 flex items-center justify-end"
         >
-          <Button
+          <TooltipButton
             data-trajectory-message-copy=""
             data-trajectory-user-copy={role === "user" ? "" : undefined}
             type="button"
@@ -227,12 +228,12 @@ export function ExpandableTrajectoryMessage({
             size="icon-sm"
             className="absolute right-full mr-1 hidden text-foreground-subtlest group-data-[state=open]:inline-flex"
             aria-label={copyLabel}
-            title={copyLabel}
+            hint={copyLabel}
             disabled={!copyText}
             onClick={handleCopy}
           >
             <CopyIcon className="size-3" />
-          </Button>
+          </TooltipButton>
           <CollapsibleTrigger asChild>
             <Button
               data-trajectory-message-chevron-trigger=""

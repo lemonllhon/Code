@@ -9,7 +9,7 @@ import {
   appRuntimePreferencesChangedBroadcastPayloadSchema,
   type RemoteTarget,
 } from "@lcode/shared";
-import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { SharedTooltipProvider } from "@/ControlHintTooltip.js";
 import { ModelSelectionLoadErrorNotice } from "@/root/ModelSelectionLoadErrorNotice.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
@@ -127,7 +127,7 @@ export function Root(props: RootProps) {
        * 导致同一套 size class 下视觉显得更粗、更挤。这里改用官方 LucideProvider 保持默认值，
        * 同时保留个别图标显式传入 strokeWidth 时的覆盖能力。
        */}
-      <TooltipProvider>
+      <SharedTooltipProvider>
         {/*
          * 大会话消息动作里会出现大量 tooltip。Provider 如果跟随每个 tooltip 实例创建，
          * React 点击切换任务时会同步构造数量级相同的 Radix 上下文树；根层共享一次即可保留零延迟配置。
@@ -154,7 +154,7 @@ export function Root(props: RootProps) {
             </StoreProvider>
           </PlatformProvider>
         </ServiceProvider>
-      </TooltipProvider>
+      </SharedTooltipProvider>
     </LucideProvider>
   );
 }

@@ -293,20 +293,22 @@ export function SegmentPill({
   testId: string;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="sm"
       data-testid={testId}
       aria-pressed={active}
       className={cn(
-        "rounded-full px-3 py-1 text-ui-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+        "rounded-full px-3 py-1 font-medium",
         active
-          ? "bg-selected text-foreground"
+          ? "bg-selected text-foreground hover:bg-selected"
           : "text-foreground-subtle hover:bg-hover hover:text-foreground",
       )}
       onClick={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -372,11 +374,12 @@ function CollapsibleCardGroup({
     <div>
       <CardGrid items={visible} actions={actions} locale={locale} />
       {hidden.length > 0 ? (
-        <button
+        <Button
           type="button"
+          variant="ghost"
           data-testid="plugin-store-group-toggle"
           data-group-key={groupKey}
-          className="mt-2 flex w-full min-w-0 items-center gap-2 rounded-xl px-2 py-2 text-left text-ui-base text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+          className="mt-2 h-auto w-full min-w-0 justify-start gap-2 rounded-xl px-2 py-2 text-left text-foreground-subtle hover:text-foreground"
           onClick={() => onToggle(groupKey)}
         >
           <span className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
@@ -405,17 +408,18 @@ function CollapsibleCardGroup({
                   },
                 )}
           </span>
-        </button>
+        </Button>
       ) : expanded && items.length > CATEGORY_VISIBLE_LIMIT ? (
-        <button
+        <Button
           type="button"
+          variant="ghost"
           data-testid="plugin-store-group-toggle"
           data-group-key={groupKey}
-          className="mt-2 rounded-xl px-2 py-2 text-ui-base text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+          className="mt-2 h-auto rounded-xl px-2 py-2 text-foreground-subtle hover:text-foreground"
           onClick={() => onToggle(groupKey)}
         >
           {intl.formatMessage({ id: "settings.plugins.store.showLess" })}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

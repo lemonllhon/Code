@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 
 export function formatSkillPublishedAt(timestamp: number | undefined): string | null {
   if (timestamp === undefined) {
@@ -57,18 +57,18 @@ export function SkillPathDetailField({
       <div className="text-ui-base font-medium text-foreground">{label}</div>
       <div className="mt-1">
         {onOpen ? (
-          <Button
+          <TooltipButton
             type="button"
             variant="link"
             size="sm"
             aria-label={openLabel}
-            title={openLabel}
+            hint={openLabel}
             className="inline-flex h-auto max-w-full items-baseline gap-1.5 whitespace-normal break-all px-0 py-0 text-left align-baseline font-mono text-ui-base font-normal text-foreground-subtle underline-offset-2 hover:text-foreground hover:underline"
             onClick={onOpen}
           >
             <span>{path}</span>
             <ExternalLink className="relative top-px size-3 shrink-0" aria-hidden="true" />
-          </Button>
+          </TooltipButton>
         ) : (
           <div className="break-all font-mono text-ui-base text-foreground-subtle">{path}</div>
         )}

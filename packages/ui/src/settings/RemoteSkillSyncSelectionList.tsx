@@ -4,6 +4,7 @@ import type { SkillSyncCandidate } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { Label } from "@/components/ui/label.js";
 
 export interface RemoteSkillSyncRow {
   candidate: SkillSyncCandidate;
@@ -102,9 +103,9 @@ export function RemoteSkillSyncSelectionList({
             />
             <span className="min-w-0">
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-                <label id={labelId} htmlFor={checkboxId} className="font-medium text-foreground">
+                <Label id={labelId} htmlFor={checkboxId} className="font-medium text-foreground">
                   {row.candidate.name}
-                </label>
+                </Label>
                 {row.candidate.description ? (
                   <Button
                     type="button"

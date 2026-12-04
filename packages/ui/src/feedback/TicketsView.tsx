@@ -3,6 +3,7 @@ import { Check, CopyIcon, Inbox, Loader2, PlusCircle, RefreshCcw } from "lucide-
 import type { FeedbackTicketSummary } from "@lcode/shared";
 import type { IFeedbackService } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { cn } from "@/components/lib/utils.js";
 import { FeedbackErrorTip, StatusIndicator } from "@/feedback/feedbackBadges.js";
 import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
@@ -206,12 +207,12 @@ function FeedbackTicketList({
                 <span className="min-w-0 flex-1 truncate font-mono text-ui-xs text-foreground">
                   {item.id}
                 </span>
-                <Button
+                <TooltipButton
                   type="button"
                   size="icon-sm"
                   variant="ghost"
                   aria-label={copyLabel}
-                  title={copyLabel}
+                  hint={copyLabel}
                   onClick={() => onCopyTicketId(item.id)}
                   className="shrink-0 text-foreground-subtle hover:text-foreground"
                 >
@@ -220,7 +221,7 @@ function FeedbackTicketList({
                   ) : (
                     <CopyIcon className="size-3" />
                   )}
-                </Button>
+                </TooltipButton>
               </div>
             </li>
           );

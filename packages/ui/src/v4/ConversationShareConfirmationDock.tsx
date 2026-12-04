@@ -4,6 +4,7 @@ import { Circle, CircleAlert, CircleCheck, CircleX, LoaderCircle, ShieldCheck } 
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
+import { Progress } from "@/components/ui/progress.js";
 import { cn } from "@/components/lib/utils.js";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -218,23 +219,13 @@ function ConversationShareConfirmationDockImpl({
               <p role="status" className="text-ui-base font-medium">
                 {error ? intl.formatMessage({ id: failedProgressMessageId }) : progressLabel}
               </p>
-              <div
-                className="h-1.5 overflow-hidden rounded-full bg-background-subtle"
-                role="progressbar"
+              <Progress
+                value={progressPercent}
                 aria-label={intl.formatMessage({ id: "conversationShare.generatingLink" })}
-                aria-valuenow={progressPercent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div
-                  data-testid="conversation-share-progress-fill"
-                  className={cn(
-                    "h-full rounded-full transition-[width]",
-                    error ? "bg-destructive" : "bg-primary",
-                  )}
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
+                data-testid="conversation-share-progress-fill"
+                className="h-1.5 rounded-full bg-background-subtle"
+                indicatorClassName={error ? "bg-destructive" : "bg-primary"}
+              />
             </div>
             <div className="grid gap-3 text-ui-sm @min-[640px]/share:grid-cols-3">
               {SHARE_PROGRESS_PHASES.map((phase, index) => {
@@ -578,14 +569,16 @@ function ConversationShareConfirmationDockImpl({
                 </Popover>
               </p>
               {onDismissError ? (
-                <button
+                <Button
                   type="button"
+                  variant="link"
+                  size="xs"
                   data-testid="conversation-share-error-dismiss"
-                  className="shrink-0 rounded-sm text-ui-xs leading-6 text-foreground-subtle underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                  className="h-auto min-h-0 shrink-0 px-0 py-0 text-ui-xs leading-6 text-foreground-subtle underline underline-offset-2 hover:text-foreground"
                   onClick={onDismissError}
                 >
                   {intl.formatMessage({ id: "common.close" })}
-                </button>
+                </Button>
               ) : null}
             </div>
             {error.messageId ? null : (
@@ -610,13 +603,15 @@ function ConversationShareConfirmationDockImpl({
                     >
                       <p className="leading-5">{intl.formatMessage({ id: messageId }, values)}</p>
                       {issue.productTurnId !== undefined && onDeselectTurn ? (
-                        <button
+                        <Button
                           type="button"
-                          className="w-fit rounded-sm text-ui-xs font-medium text-foreground underline underline-offset-2 hover:text-foreground-subtle focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                          variant="link"
+                          size="xs"
+                          className="h-auto min-h-0 w-fit px-0 py-0 text-ui-xs font-medium text-foreground underline underline-offset-2 hover:text-foreground-subtle"
                           onClick={() => onDeselectTurn?.(issue.productTurnId!)}
                         >
                           {intl.formatMessage({ id: "conversationShare.issue.deselectTurn" })}
-                        </button>
+                        </Button>
                       ) : null}
                     </li>
                   );
@@ -648,13 +643,15 @@ function ConversationShareConfirmationDockImpl({
                 )}
               </p>
               {onDismissWarnings ? (
-                <button
+                <Button
                   type="button"
-                  className="shrink-0 text-ui-xs text-foreground-subtle underline underline-offset-2"
+                  variant="link"
+                  size="xs"
+                  className="h-auto min-h-0 shrink-0 px-0 py-0 text-ui-xs text-foreground-subtle underline underline-offset-2 hover:text-foreground"
                   onClick={onDismissWarnings}
                 >
                   {intl.formatMessage({ id: "common.close" })}
-                </button>
+                </Button>
               ) : null}
             </div>
             <ul className="grid gap-1.5">

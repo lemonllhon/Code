@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, MinusIcon, Undo2Icon } from "lucide-react";
 import type { PatchCodeViewerSource, ReviewPreviewFile } from "@/lib/codeViewer.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { cn } from "@/components/lib/utils.js";
 import type { ReviewFileActions } from "@/store/reviewDiffNavigationStore.js";
 import { reviewPreviewFileKey } from "./commitReviewFiles.js";
@@ -111,12 +112,12 @@ export function ReviewFileWorkspace({
                   </p>
                 ) : null}
                 <div className="flex flex-wrap gap-1">
-                  <Button
+                  <TooltipButton
                     type="button"
                     size="xs"
                     variant="ghost"
                     data-testid="review-exclude-page"
-                    title={text("excludePage")}
+                    hint={text("excludePage")}
                     aria-label={text("excludePage")}
                     className={embedded ? "size-7 p-0" : undefined}
                     disabled={
@@ -129,20 +130,20 @@ export function ReviewFileWorkspace({
                     }
                   >
                     {embedded ? <MinusIcon className="size-3.5" /> : text("excludePage")}
-                  </Button>
-                  <Button
+                  </TooltipButton>
+                  <TooltipButton
                     type="button"
                     size="xs"
                     variant="ghost"
                     data-testid="review-restore-all"
-                    title={text("restoreAll")}
+                    hint={text("restoreAll")}
                     aria-label={text("restoreAll")}
                     className={embedded ? "size-7 p-0" : undefined}
                     disabled={actions.disabled || !excluded.size}
                     onClick={() => actions.restore([...excluded])}
                   >
                     {embedded ? <Undo2Icon className="size-3.5" /> : text("restoreAll")}
-                  </Button>
+                  </TooltipButton>
                   {page.query.trim() ? (
                     <Button
                       type="button"

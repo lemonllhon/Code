@@ -4,6 +4,7 @@ import { Group } from "react-resizable-panels";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
+import { Textarea } from "@/components/ui/textarea.js";
 import { OptionSelect } from "@/components/ui/option-select.js";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -126,10 +127,10 @@ export function GitHistoryDetail({
                       history.cancel();
                     }}
                   />
-                  <textarea
+                  <Textarea
                     aria-label={t("tagMessage")}
                     placeholder={t("tagMessage")}
-                    className="min-h-20 w-full rounded-sm border border-input-border bg-input px-2 py-1 text-mobile-input-safe md:text-ui-sm"
+                    className="min-h-20 resize-y rounded-sm px-2 py-1 text-mobile-input-safe md:text-ui-sm"
                     value={message}
                     maxLength={16384}
                     disabled={!enabled}

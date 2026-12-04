@@ -2,6 +2,7 @@ import { Eye, EyeOff, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { LCodePluginInfo, LCodePluginScope, LCodePluginUserConfigOption } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Input } from "@/components/ui/input.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -68,7 +69,7 @@ export function PluginConfigControls({
                   : "settings.plugins.config.restoreOption",
               });
           const clearButton = canClearOption ? (
-            <Button
+            <TooltipButton
               type="button"
               data-testid="plugin-store-config-clear"
               data-plugin-id={plugin.id}
@@ -77,7 +78,7 @@ export function PluginConfigControls({
               size="icon-sm"
               aria-label={clearLabel}
               aria-pressed={clearPending}
-              title={clearLabel}
+              hint={clearLabel}
               disabled={isSaving}
               onClick={() => onClearOption?.(plugin.id, key, !clearPending)}
             >
@@ -86,7 +87,7 @@ export function PluginConfigControls({
               ) : (
                 <Trash2 className="size-3.5" aria-hidden="true" />
               )}
-            </Button>
+            </TooltipButton>
           ) : null;
           return (
             <label key={key} className="min-w-0 text-ui-base text-foreground">
@@ -113,7 +114,7 @@ export function PluginConfigControls({
                     disabled={isSaving}
                     onChange={(event) => onSetDraft(plugin.id, key, event.target.value)}
                   />
-                  <Button
+                  <TooltipButton
                     type="button"
                     variant="ghost"
                     size="icon-sm"
@@ -122,7 +123,7 @@ export function PluginConfigControls({
                         ? "settings.plugins.config.hideSecret"
                         : "settings.plugins.config.showSecret",
                     })}
-                    title={intl.formatMessage({
+                    hint={intl.formatMessage({
                       id: revealedSecrets[key]
                         ? "settings.plugins.config.hideSecret"
                         : "settings.plugins.config.showSecret",
@@ -140,7 +141,7 @@ export function PluginConfigControls({
                     ) : (
                       <Eye className="size-3.5" aria-hidden="true" />
                     )}
-                  </Button>
+                  </TooltipButton>
                   {clearButton}
                 </div>
               ) : option.type === "boolean" ? (

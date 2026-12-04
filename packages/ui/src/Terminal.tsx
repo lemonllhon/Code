@@ -6,7 +6,7 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import type { TerminalExecutionScope } from "@/hooks/useTerminalService.js";
 import { logger } from "@/logger.js";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { TerminalTabTrigger } from "@/terminal/TerminalTabTrigger.js";
@@ -337,28 +337,28 @@ export function Terminal({
 
           <div className="flex shrink-0 items-center gap-1">
             {!isOfficeMode && (
-              <Button
+              <TooltipButton
                 type="button"
                 size="icon-md"
                 variant="ghost"
                 onClick={handleCreateSession}
-                title={intl.formatMessage({ id: "terminal.new" })}
+                hint={intl.formatMessage({ id: "terminal.new" })}
                 aria-label={intl.formatMessage({ id: "terminal.new" })}
               >
                 <Plus className="h-4 w-4" />
-              </Button>
+              </TooltipButton>
             )}
-            <Button
+            <TooltipButton
               type="button"
               size="icon-md"
               variant="ghost"
               onClick={onClose}
               data-testid={TID_TERMINAL_CLOSE_BUTTON}
-              title={intl.formatMessage({ id: "terminal.close" })}
+              hint={intl.formatMessage({ id: "terminal.close" })}
               aria-label={intl.formatMessage({ id: "terminal.close" })}
             >
               <X className="h-4 w-4" />
-            </Button>
+            </TooltipButton>
           </div>
         </div>
 

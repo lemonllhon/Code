@@ -6,6 +6,7 @@ import {
   type LCodeMcpServer,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
@@ -160,13 +161,13 @@ function McpServerItem({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {canOpenAuthorization && (
-          <Button
+          <TooltipButton
             variant="link"
             size="sm"
             className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
             aria-label={openAuthorizationLabel}
             data-testid={testId(TID_MCP_OPEN_AUTHORIZATION_BUTTON, server.name)}
-            title={openAuthorizationLabel}
+            hint={openAuthorizationLabel}
             onClick={() =>
               runUserAction({
                 input: { featureId: "extension.mcp", action: "authorize", trigger: "button" },
@@ -178,7 +179,7 @@ function McpServerItem({
           >
             <ExternalLink className="size-4" aria-hidden="true" />
             <span className="hidden sm:inline">{openAuthorizationLabel}</span>
-          </Button>
+          </TooltipButton>
         )}
         {canEdit ? <McpServerGearButton name={server.name} onClick={() => onEdit(server)} /> : null}
         <Switch checked={server.enabled} onCheckedChange={(v) => onToggle(server.id, v)} />

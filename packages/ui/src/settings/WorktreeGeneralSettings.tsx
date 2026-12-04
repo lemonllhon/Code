@@ -4,6 +4,7 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useSelectDirectory } from "@/hooks/usePlatform.js";
 import { SettingsRow } from "./SettingsPageParts.js";
 import { Button } from "@/components/ui/button.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Input } from "@/components/ui/input.js";
 import { Switch } from "@/components/ui/switch.js";
 import {
@@ -75,8 +76,7 @@ export function WorktreeGeneralSettings({
           description={text("retainedCountDescription")}
           control={
             <div className="flex min-w-0 gap-2">
-              <Input
-                type="number"
+              <NumberInput
                 min={1}
                 max={1000}
                 aria-label={text("retainedCount")}

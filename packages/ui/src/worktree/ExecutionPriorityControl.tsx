@@ -32,6 +32,7 @@ import {
   type DraftExecutionLocation,
   type ProjectSessionExecutionPreference,
 } from "@lcode/shared";
+import { Label } from "@/components/ui/label.js";
 
 const PROJECT_RULE_MESSAGES = {
   inherit: "worktree.mode.inherit",
@@ -211,9 +212,9 @@ export function ExecutionPriorityControl({
           </div>
         ) : project?.kind === "fixed" ? (
           <div className="flex flex-col gap-1">
-            <label htmlFor={locationId} className="px-1 text-ui-sm font-medium">
+            <Label htmlFor={locationId} className="px-1 text-ui-sm font-medium">
               {text("worktree.priority.location")}
-            </label>
+            </Label>
             <Select
               value={project.mode}
               disabled={disabled}

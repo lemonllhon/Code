@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
 import { Input } from "@/components/ui/input.js";
@@ -56,16 +57,16 @@ export function GitNetworkPane(props: {
         <span className="shrink-0 text-ui-xs text-foreground-subtle" title={t("counts")}>
           ↑{snapshot?.ahead ?? 0} ↓{snapshot?.behind ?? 0}
         </span>
-        <Button
+        <TooltipButton
           size="icon-sm"
           variant="ghost"
-          title={t("refresh")}
+          hint={t("refresh")}
           aria-label={t("refresh")}
           disabled={network.pending}
           onClick={network.refresh}
         >
           <RefreshCw className={network.pending ? "size-3.5 animate-spin" : "size-3.5"} />
-        </Button>
+        </TooltipButton>
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
         <GitRemoteAuthentication {...props} revision={snapshot?.revision} />
@@ -134,11 +135,11 @@ export function GitNetworkPane(props: {
         </div>
         <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
           <span className="flex-1 font-medium">{t("title")}</span>
-          <Button
+          <TooltipButton
             variant="ghost"
             size="icon-sm"
             aria-label={t("add")}
-            title={t("add")}
+            hint={t("add")}
             disabled={!network.ready}
             onClick={() => {
               setEditing("");
@@ -146,7 +147,7 @@ export function GitNetworkPane(props: {
             }}
           >
             <Plus className="size-3.5" />
-          </Button>
+          </TooltipButton>
         </div>
         {remotes.length === 0 && snapshot ? (
           <p className="px-3 py-4 text-ui-sm text-foreground-subtle">{t("empty")}</p>
@@ -169,11 +170,11 @@ export function GitNetworkPane(props: {
                 />
                 <span className="min-w-0 truncate font-medium">{remote.name}</span>
               </label>
-              <Button
+              <TooltipButton
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${t("edit")} ${remote.name}`}
-                title={t("edit")}
+                hint={t("edit")}
                 disabled={!network.ready}
                 onClick={() => {
                   setEditing(remote.name);
@@ -181,12 +182,12 @@ export function GitNetworkPane(props: {
                 }}
               >
                 <Pencil className="size-3.5" />
-              </Button>
-              <Button
+              </TooltipButton>
+              <TooltipButton
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${t("rename")} ${remote.name}`}
-                title={t("rename")}
+                hint={t("rename")}
                 disabled={!network.ready}
                 onClick={() => {
                   setRenaming(remote.name);
@@ -195,17 +196,17 @@ export function GitNetworkPane(props: {
                 }}
               >
                 <ArrowDownUp className="size-3.5" />
-              </Button>
-              <Button
+              </TooltipButton>
+              <TooltipButton
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${t("remove")} ${remote.name}`}
-                title={t("remove")}
+                hint={t("remove")}
                 disabled={!network.ready}
                 onClick={() => network.prepareRemote({ action: "remove", name: remote.name })}
               >
                 <Trash2 className="size-3.5" />
-              </Button>
+              </TooltipButton>
             </div>
             <div className="space-y-0.5 px-8 pb-2 text-ui-xs text-foreground-subtle">
               {remote.fetchUrls.map((url, index) => (

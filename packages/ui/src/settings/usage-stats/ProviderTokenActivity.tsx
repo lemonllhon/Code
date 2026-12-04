@@ -1,6 +1,14 @@
 import { useState } from "react";
 import type { ProviderUsageSnapshot } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "@/components/controls/DataTable.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import {
@@ -153,29 +161,35 @@ export function ProviderTokenActivity({ snapshot }: { snapshot: ProviderUsageSna
           tabIndex={0}
           className="mt-2 max-h-52 overflow-auto px-2 text-ui-sm"
         >
-          <table className="w-full text-left">
-            <thead>
-              <tr>
+          <DataTable>
+            <DataTableHeader className="bg-background">
+              <DataTableRow className="hover:bg-transparent">
                 {["time", "tokens", "requests", "coverageTitle"].map((key) => (
-                  <th key={key} className="py-2 pr-3 font-normal">
+                  <DataTableHead key={key} className="px-0 py-2 pr-3 text-ui-sm font-normal">
                     {intl.formatMessage({ id: `settings.oauthUsage.${key}` })}
-                  </th>
+                  </DataTableHead>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
+              </DataTableRow>
+            </DataTableHeader>
+            <DataTableBody>
               {daily.map((day) => (
-                <tr key={day.date}>
-                  <td className="py-1 pr-3 whitespace-nowrap">{formatFullDay(locale, day.date)}</td>
-                  <td className="pr-3">{tokens(value([day]))}</td>
-                  <td className="pr-3">{day.requestCount}</td>
-                  <td>
+                <DataTableRow key={day.date}>
+                  <DataTableCell className="whitespace-nowrap px-0 py-1 pr-3">
+                    {formatFullDay(locale, day.date)}
+                  </DataTableCell>
+                  <DataTableCell className="px-0 py-1 pr-3 font-mono tabular-nums">
+                    {tokens(value([day]))}
+                  </DataTableCell>
+                  <DataTableCell className="px-0 py-1 pr-3 font-mono tabular-nums">
+                    {day.requestCount}
+                  </DataTableCell>
+                  <DataTableCell className="px-0 py-1 font-mono tabular-nums">
                     {day.knownUsageRequests} / {day.requestCount}
-                  </td>
-                </tr>
+                  </DataTableCell>
+                </DataTableRow>
               ))}
-            </tbody>
-          </table>
+            </DataTableBody>
+          </DataTable>
         </div>
       </Disclosure>
       {snapshot.activity?.dailyTruncated && (

@@ -287,20 +287,18 @@ function AutomationActionsMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
+        <Button
           type="button"
-          className="flex size-6 items-center justify-center rounded-md opacity-100 transition-colors hover:bg-hover md:opacity-0 md:group-hover:opacity-100 data-[state=open]:bg-hover data-[state=open]:opacity-100"
+          variant="ghost"
+          size="icon-sm"
+          className="opacity-100 md:opacity-0 md:group-hover:opacity-100 data-[state=open]:bg-hover data-[state=open]:opacity-100"
           data-testid={TID_AUTOMATION_CARD_MENU}
           aria-label={intl.formatMessage({ id: "automations.moreActions" })}
           disabled={busy}
-          // 卡片可点进编辑;菜单点击不冒泡到卡片。
           onClick={(event) => event.stopPropagation()}
         >
-          <AutomationMoreHorizontalIcon
-            className="size-4 text-foreground-subtle"
-            aria-hidden="true"
-          />
-        </button>
+          <AutomationMoreHorizontalIcon className="size-4 text-foreground-subtle" aria-hidden />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

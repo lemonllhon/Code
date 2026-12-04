@@ -9,7 +9,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   FolderOpen,
   MessageCircle,
   X,
@@ -65,6 +64,16 @@ import {
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableContainer,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "@/components/controls/DataTable.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Input } from "@/components/ui/input.js";
 import {
   Select,
@@ -159,6 +168,7 @@ import type {
   CreateAutomationInput,
   UpdateAutomationInput,
 } from "@/store/automationManagementStore.js";
+import { Label } from "@/components/ui/label.js";
 
 const MODEL_ITEM_NEVER_LOCKED = () => false;
 const FREQUENCIES: CronFrequency[] = ["hourly", "daily", "weekdays", "weekly", "monthly", "custom"];
@@ -699,71 +709,50 @@ function CustomRepeatDialog({
             {intl.formatMessage({ id: "automations.customRepeat.title" })}
           </DialogTitle>
           <DialogClose asChild>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-sm"
               aria-label={intl.formatMessage({ id: "common.close" })}
-              className="absolute right-5 top-5 flex size-6 items-center justify-center rounded-[6px] opacity-80 transition-colors hover:bg-surface-hover hover:opacity-100"
+              className="absolute right-5 top-5 opacity-80 hover:opacity-100"
             >
               <X className="size-4" strokeWidth={2} aria-hidden="true" />
-            </button>
+            </Button>
           </DialogClose>
         </DialogHeader>
 
         <div className="space-y-5 px-5">
           <div className="flex flex-col gap-1.5">
-            <label
+            <Label
               htmlFor="automation-custom-interval"
               className="text-ui-base leading-5 tracking-[-0.18px] text-foreground"
             >
               {intl.formatMessage({ id: "automations.customRepeat.frequency" })}
-            </label>
+            </Label>
             <div className="grid grid-cols-2 gap-4">
-              <div className="relative">
-                <Input
-                  id="automation-custom-interval"
-                  type="number"
-                  min={CUSTOM_REPEAT_INTERVAL_INPUT_MIN}
-                  max={CUSTOM_REPEAT_INTERVAL_MAX}
-                  step={1}
-                  inputMode="numeric"
-                  value={intervalInput}
-                  aria-invalid={!isIntervalValid}
-                  className="h-9 rounded-lg px-3 pr-10 text-mobile-input-safe leading-6 tracking-[-0.18px] [appearance:textfield] md:text-ui-base md:leading-5 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                  data-testid={TID_AUTOMATION_CUSTOM_INTERVAL_SELECT}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    // number 输入允许空值和科学计数法；保留空值便于编辑，
-                    // 但只接收非负整数文本，避免将无效值写进 cron / scheduleRule。
-                    if (value === "" || /^\d+$/.test(value)) setIntervalInput(value);
-                  }}
-                />
-                {/* 原生 number spinner 在系统浏览器与 WebView 的尺寸、主题反馈不一致；
-                    使用受控步进按钮，统一桌面与手机 Web 的点击样式。 */}
-                <div className="absolute inset-y-px right-px flex w-8 flex-col overflow-hidden rounded-r-[7px] border-l border-input-border bg-input">
-                  <button
-                    type="button"
-                    aria-label="+1"
-                    title="+1"
-                    data-testid={TID_AUTOMATION_CUSTOM_INTERVAL_INCREMENT}
-                    disabled={!canIncrementInterval}
-                    onClick={() => stepInterval(1)}
-                    className="flex flex-1 items-center justify-center border-b border-input-border text-foreground-subtle transition-colors hover:bg-input-focused hover:text-foreground focus-visible:z-10 focus-visible:bg-input-focused focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40"
-                  >
-                    <ChevronUp className="size-3" strokeWidth={2} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="-1"
-                    title="-1"
-                    data-testid={TID_AUTOMATION_CUSTOM_INTERVAL_DECREMENT}
-                    disabled={!canDecrementInterval}
-                    onClick={() => stepInterval(-1)}
-                    className="flex flex-1 items-center justify-center text-foreground-subtle transition-colors hover:bg-input-focused hover:text-foreground focus-visible:z-10 focus-visible:bg-input-focused focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40"
-                  >
-                    <ChevronDown className="size-3" strokeWidth={2} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
+              <NumberInput
+                id="automation-custom-interval"
+                min={CUSTOM_REPEAT_INTERVAL_INPUT_MIN}
+                max={CUSTOM_REPEAT_INTERVAL_MAX}
+                step={1}
+                stepper
+                canStepUp={canIncrementInterval}
+                canStepDown={canDecrementInterval}
+                onStepUp={() => stepInterval(1)}
+                onStepDown={() => stepInterval(-1)}
+                stepUpTestId={TID_AUTOMATION_CUSTOM_INTERVAL_INCREMENT}
+                stepDownTestId={TID_AUTOMATION_CUSTOM_INTERVAL_DECREMENT}
+                value={intervalInput}
+                aria-invalid={!isIntervalValid}
+                className="h-9 rounded-lg px-3 pr-10 text-mobile-input-safe leading-6 tracking-[-0.18px] md:text-ui-base md:leading-5"
+                data-testid={TID_AUTOMATION_CUSTOM_INTERVAL_SELECT}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  // number 输入允许空值和科学计数法；保留空值便于编辑，
+                  // 但只接收非负整数文本，避免将无效值写进 cron / scheduleRule。
+                  if (value === "" || /^\d+$/.test(value)) setIntervalInput(value);
+                }}
+              />
               <Select
                 value={unit}
                 onValueChange={(value) => {
@@ -1965,41 +1954,47 @@ export function AutomationEditView({
             {editing ? (
               <>
                 {showEditingSettingsActions ? (
-                  <button
+                  <Button
                     type="submit"
                     form="automation-edit-form"
+                    variant="default"
+                    size="lg"
                     data-testid={TID_AUTOMATION_FORM_SUBMIT}
-                    className="inline-flex h-8 items-center rounded-lg border-0 bg-white px-3 text-ui-base font-medium text-black shadow-none outline-none transition-colors hover:bg-white/90 focus-visible:ring-0 disabled:pointer-events-none disabled:opacity-40"
+                    className="px-3 font-medium"
                     disabled={!submissionContextReady || saving}
                   >
                     {intl.formatMessage({
                       id: saving ? "automations.form.saving" : "automations.form.save",
                     })}
-                  </button>
+                  </Button>
                 ) : null}
                 {showEditingSettingsActions && onRunNow ? (
-                  <button
+                  <Button
                     type="button"
+                    variant="secondary"
+                    size="lg"
                     data-testid={TID_AUTOMATION_RUN_NOW}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border-0 bg-white/[0.06] px-3 text-ui-base font-medium text-foreground shadow-none outline-none transition-colors hover:bg-white/10 focus-visible:ring-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-foreground-subtlest disabled:opacity-40"
+                    className="gap-1.5 px-3 font-medium"
                     disabled={!submissionContextReady || saving || saveAndRunPending}
                     onClick={() => void handleSaveAndRun()}
                   >
                     <AutomationRunNowIcon className="size-4" aria-hidden="true" />
                     {intl.formatMessage({ id: "automations.runNow" })}
-                  </button>
+                  </Button>
                 ) : null}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
+                      size="icon-lg"
                       aria-label={intl.formatMessage({
                         id: "automations.moreActions",
                       })}
-                      className="flex size-8 items-center justify-center rounded-lg border-0 bg-white/[0.06] text-foreground-subtle shadow-none outline-none transition-colors hover:bg-white/10 hover:text-foreground data-[state=open]:bg-white/10 data-[state=open]:text-foreground focus-visible:ring-0"
+                      className="text-foreground-subtle hover:text-foreground data-[state=open]:bg-hover data-[state=open]:text-foreground"
                     >
                       <AutomationMoreHorizontalIcon className="size-4" aria-hidden="true" />
-                    </button>
+                    </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={4} className="min-w-[180px]">
                     {/* 终态任务(completed/failed)不展示 pause/resume：Resume 对终态无意义，改存即复活。 */}
@@ -2089,12 +2084,12 @@ export function AutomationEditView({
 
             {/* Task title */}
             <div className={AUTOMATION_FORM_FIELD_CLASSNAME}>
-              <label
+              <Label
                 className="text-ui-base font-normal leading-5 text-foreground-subtle"
                 htmlFor="automation-title"
               >
                 {intl.formatMessage({ id: "automations.form.title.label" })}
-              </label>
+              </Label>
               {/* Task title 是标准 Input，不能局部移除全局描边语义。*/}
               <Input
                 id="automation-title"
@@ -2134,15 +2129,17 @@ export function AutomationEditView({
                   <span className="min-w-0 truncate">
                     {intl.formatMessage({ id: "automations.frequency.custom" })}
                   </span>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon-xs"
                     data-testid={TID_AUTOMATION_SCHEDULE_DELETE}
                     onClick={handleRemoveSchedule}
-                    className="absolute right-2 top-2 flex size-5 items-center justify-center text-foreground-subtle transition-colors hover:text-foreground"
+                    className="absolute right-2 top-2 text-foreground-subtle hover:text-foreground"
                     aria-label={intl.formatMessage({ id: "common.delete" })}
                   >
                     <AutomationTrashIcon />
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -2155,12 +2152,14 @@ export function AutomationEditView({
                 {scheduleRemoved ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="lg"
                         data-testid={TID_AUTOMATION_SCHEDULE_ADD}
                         aria-invalid={scheduleRemoved && validationErrors.has("schedule")}
                         className={cn(
-                          "flex h-9 w-full items-center gap-1 rounded-xl border bg-input px-2 text-ui-base font-normal leading-5 text-foreground-subtle transition-colors hover:border-input-border-hover hover:text-foreground focus-visible:border-input-border-focused focus-visible:bg-input-focused data-[state=open]:border-input-border-focused data-[state=open]:bg-input-focused data-[state=open]:text-foreground",
+                          "min-h-9 w-full justify-start gap-1 rounded-xl bg-input px-2 font-normal text-foreground-subtle hover:border-input-border-hover hover:text-foreground focus-visible:border-input-border-focused focus-visible:bg-input-focused data-[state=open]:border-input-border-focused data-[state=open]:bg-input-focused data-[state=open]:text-foreground",
                           validationErrors.has("schedule")
                             ? "!border-destructive !ring-2 !ring-destructive/20"
                             : "border-input-border",
@@ -2172,7 +2171,7 @@ export function AutomationEditView({
                         {intl.formatMessage({
                           id: "scheduledPreview.addSchedule",
                         })}
-                      </button>
+                      </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start" sideOffset={4} className="w-[148px] p-1.5">
                       {FREQUENCIES.map((frequency) => (
@@ -2490,15 +2489,17 @@ export function AutomationEditView({
                           {schedulePreview}
                         </span>
                       ) : null}
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon-xs"
                         data-testid={TID_AUTOMATION_SCHEDULE_DELETE}
                         onClick={handleRemoveSchedule}
-                        className="absolute right-2 top-2 flex size-5 items-center justify-center text-foreground-subtle transition-colors hover:text-foreground"
+                        className="absolute right-2 top-2 text-foreground-subtle hover:text-foreground"
                         aria-label={intl.formatMessage({ id: "common.delete" })}
                       >
                         <AutomationTrashIcon />
-                      </button>
+                      </Button>
                     </div>
                   </>
                 )}
@@ -2537,12 +2538,12 @@ export function AutomationEditView({
 
             {/* Instructions + 底部项目/模型选择器 */}
             <div className={AUTOMATION_FORM_FIELD_CLASSNAME}>
-              <label
+              <Label
                 className="text-ui-base font-normal leading-5 text-foreground-subtle"
                 htmlFor="automation-prompt"
               >
                 {intl.formatMessage({ id: "automations.form.prompt.label" })}
-              </label>
+              </Label>
               <AutomationInstructionsComposer
                 invalid={validationErrors.has("prompt") && !prompt.trim()}
               >
@@ -2725,35 +2726,20 @@ export function AutomationEditView({
                 {intl.formatMessage({ id: "automations.runs.empty" })}
               </AutomationHistoryEmptyState>
             ) : (
-              <div className="overflow-x-auto rounded-[8px]">
+              <DataTableContainer className="border-0 bg-transparent">
                 {/* 运行历史使用可缩放字号，不能继续绑定固定 18px 行高。*/}
-                <table className="w-full text-left text-ui-base font-normal leading-normal tracking-[-0.08px]">
-                  <thead className="bg-surface text-foreground-subtle">
-                    <tr className="h-[30px] border-b border-border">
-                      <th className="px-4 font-normal">
-                        {intl.formatMessage({
-                          id: "automations.runs.col.triggered",
-                        })}
-                      </th>
-                      <th className="px-4 font-normal">
-                        {intl.formatMessage({
-                          id: "automations.runs.col.trigger",
-                        })}
-                      </th>
-                      <th className="px-4 font-normal">
-                        {intl.formatMessage({
-                          id: "automations.runs.col.status",
-                        })}
-                      </th>
-                      <th className="px-4 font-normal">
-                        {intl.formatMessage({
-                          id: "automations.runs.col.duration",
-                        })}
-                      </th>
-                      <th className="px-4 font-normal" />
-                    </tr>
-                  </thead>
-                  <tbody>
+                <DataTable className="text-ui-base font-normal leading-normal tracking-[-0.08px]">
+                  <DataTableHeader>
+                    <DataTableRow className="h-[30px] border-border hover:bg-transparent">
+                      {(["triggered", "trigger", "status", "duration"] as const).map((col) => (
+                        <DataTableHead key={col} className="px-4 py-0 text-ui-base font-normal">
+                          {intl.formatMessage({ id: `automations.runs.col.${col}` })}
+                        </DataTableHead>
+                      ))}
+                      <DataTableHead className="px-4 py-0 font-normal" />
+                    </DataTableRow>
+                  </DataTableHeader>
+                  <DataTableBody>
                     {pagedRuns.map((run) => {
                       const status = resolveRunStatus(run);
                       const statusLabel = intl.formatMessage({
@@ -2775,19 +2761,19 @@ export function AutomationEditView({
                       const canOpenSession = Boolean(run.sessionId && onOpenSession);
                       const hasActions = canOpenSession || Boolean(onDeleteRun);
                       return (
-                        <tr
+                        <DataTableRow
                           key={run.runId}
-                          className="h-[46px] border-b border-border transition-colors last:border-b-0 hover:bg-surface-hover"
+                          className="h-[46px] border-border hover:bg-surface-hover"
                         >
-                          <td className="whitespace-nowrap px-4 text-foreground-subtle">
+                          <DataTableCell className="whitespace-nowrap px-4 text-foreground-subtle">
                             {formatDateTime(run.scheduledAt ?? run.createdAt)}
-                          </td>
-                          <td className="whitespace-nowrap px-4 text-foreground-subtle">
+                          </DataTableCell>
+                          <DataTableCell className="whitespace-nowrap px-4 text-foreground-subtle">
                             {intl.formatMessage({
                               id: `automations.trigger.${run.trigger}`,
                             })}
-                          </td>
-                          <td className="px-4">
+                          </DataTableCell>
+                          <DataTableCell className="px-4">
                             {status === "failed" ? (
                               <TooltipProvider>
                                 <Tooltip>
@@ -2808,27 +2794,29 @@ export function AutomationEditView({
                             ) : (
                               statusBadge
                             )}
-                          </td>
-                          <td className="whitespace-nowrap px-4 text-foreground-subtle">
+                          </DataTableCell>
+                          <DataTableCell className="whitespace-nowrap px-4 text-foreground-subtle">
                             {formatDuration(run.createdAt, run.updatedAt)}
-                          </td>
-                          <td className="px-4">
+                          </DataTableCell>
+                          <DataTableCell className="px-4">
                             <div className="flex items-center justify-end">
                               {hasActions ? (
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <button
+                                    <Button
                                       type="button"
+                                      variant="ghost"
+                                      size="icon-sm"
                                       aria-label={intl.formatMessage({
                                         id: "automations.moreActions",
                                       })}
-                                      className="flex size-6 items-center justify-center rounded-[6px] text-foreground-subtle transition-colors hover:bg-white/10 hover:text-foreground data-[state=open]:bg-white/10 data-[state=open]:text-foreground"
+                                      className="text-foreground-subtle hover:text-foreground data-[state=open]:bg-hover data-[state=open]:text-foreground"
                                     >
                                       <AutomationMoreHorizontalIcon
                                         className="size-4"
                                         aria-hidden="true"
                                       />
-                                    </button>
+                                    </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent
                                     align="end"
@@ -2866,25 +2854,27 @@ export function AutomationEditView({
                                 </DropdownMenu>
                               ) : null}
                             </div>
-                          </td>
-                        </tr>
+                          </DataTableCell>
+                        </DataTableRow>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
+                  </DataTableBody>
+                </DataTable>
+              </DataTableContainer>
             )}
             {runs.length > 0 && runsTotalPages > 1 ? (
               <nav className="mt-4 flex items-center justify-between text-ui-base">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   disabled={runsCurrentPage <= 1}
                   onClick={() => setRunsPage(Math.max(1, runsCurrentPage - 1))}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-foreground-subtle transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                  className="gap-1.5 text-foreground-subtle hover:text-foreground"
                 >
                   <ArrowLeft className="size-3.5" aria-hidden="true" />
                   {intl.formatMessage({ id: "automations.runs.prevPage" })}
-                </button>
+                </Button>
                 <div className="flex items-center gap-1">
                   {runsPageItems.map((item, index) =>
                     item === "ellipsis" ? (
@@ -2896,32 +2886,35 @@ export function AutomationEditView({
                         …
                       </span>
                     ) : (
-                      <button
+                      <Button
                         key={item}
                         type="button"
+                        variant={item === runsCurrentPage ? "secondary" : "ghost"}
+                        size="icon"
                         aria-current={item === runsCurrentPage ? "page" : undefined}
                         onClick={() => setRunsPage(item)}
                         className={cn(
-                          "inline-flex size-7 items-center justify-center rounded-[6px] transition-colors",
                           item === runsCurrentPage
-                            ? "bg-surface text-foreground"
-                            : "text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
+                            ? "bg-selected text-foreground"
+                            : "text-foreground-subtle hover:text-foreground",
                         )}
                       >
                         {item}
-                      </button>
+                      </Button>
                     ),
                   )}
                 </div>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   disabled={runsCurrentPage >= runsTotalPages}
                   onClick={() => setRunsPage(Math.min(runsTotalPages, runsCurrentPage + 1))}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-foreground-subtle transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                  className="gap-1.5 text-foreground-subtle hover:text-foreground"
                 >
                   {intl.formatMessage({ id: "automations.runs.nextPage" })}
                   <ArrowRight className="size-3.5" aria-hidden="true" />
-                </button>
+                </Button>
               </nav>
             ) : null}
           </div>

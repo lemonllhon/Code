@@ -26,10 +26,7 @@
 
 .thought-level-panel .thought-level-thumb[data-dragging] {
   cursor: grabbing;
-  transform: translate(-50%, -50%);
-  transition:
-    left 70ms linear,
-    box-shadow 160ms ease;
+  transition: box-shadow 160ms ease;
 }
 
 .thought-level-panel .thought-level-thumb:focus-visible {
@@ -83,7 +80,7 @@
 }
 
 .thought-level-energy {
-  /* Mantine bar 使用 z-index: 1；粒子需在填充之上、脑形手柄（3）之下。 */
+  /* 轨道填充层使用 z-index: 1；粒子需在填充之上、脑形手柄（3）之下。 */
   z-index: 2;
   top: 50%;
   height: var(--thought-level-size);

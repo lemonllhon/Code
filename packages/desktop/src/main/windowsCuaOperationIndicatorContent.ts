@@ -48,24 +48,24 @@ function indicatorHtml(locale: Locale): string {
     .indicator {
       display: flex; align-items: center; justify-content: center; gap: 10px;
       width: 100%; height: 38px; padding: 0 18px;
-      color: #202124; background: rgba(255, 255, 255, 0.96);
-      border: 1px solid rgba(15, 23, 42, 0.14); border-radius: 12px;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 6px 12px -6px rgba(15, 23, 42, 0.18);
+      color: #0d0d0d; background: rgba(255, 255, 255, 0.96);
+      border: 1px solid rgba(13, 13, 13, 0.12); border-radius: 12px;
+      box-shadow: 0 1px 2px rgba(13, 13, 13, 0.08), 0 6px 12px -6px rgba(13, 13, 13, 0.16);
       font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap;
       opacity: 1; transform: translateY(0);
       transition: opacity 120ms ease, transform 120ms ease;
       animation: enter 140ms ease-out both;
     }
     .dots { display: flex; align-items: center; gap: 3px; }
-    .dot { width: 4px; height: 4px; border-radius: 50%; background: #64748b; animation: pulse 1.2s ease-in-out infinite; }
+    .dot { width: 4px; height: 4px; border-radius: 50%; background: #0b7fff; animation: pulse 1.2s ease-in-out infinite; }
     .dot:nth-child(2) { animation-delay: 120ms; }
     .dot:nth-child(3) { animation-delay: 240ms; }
     html[data-state="leaving"] .indicator { opacity: 0; transform: translateY(-6px); }
     @keyframes enter { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes pulse { 0%, 70%, 100% { opacity: .35; transform: scale(.8); } 35% { opacity: 1; transform: scale(1); } }
     @media (prefers-color-scheme: dark) {
-      .indicator { color: #f8fafc; background: rgba(35, 38, 43, 0.96); border-color: rgba(255, 255, 255, 0.14); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 6px 12px -6px rgba(0, 0, 0, 0.28); }
-      .dot { background: #a8b3c4; }
+      .indicator { color: #f8f8f8; background: rgba(43, 43, 43, 0.96); border-color: rgba(255, 255, 255, 0.12); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 6px 12px -6px rgba(0, 0, 0, 0.32); }
+      .dot { background: #80beff; }
     }
     @media (prefers-reduced-motion: reduce) {
       .indicator, .dot { animation: none; transition: opacity 1ms linear; transform: none; }

@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/collapsible.js";
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
 import { ProviderPrivacyPreview } from "./ProviderPrivacyPreview.js";
+import { Label } from "@/components/ui/label.js";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -214,9 +215,9 @@ export function ProviderPolicyEditor({
               <Card size="sm" className="min-w-0">
                 <CardContent className="grid min-w-0 gap-3 @min-[42rem]:grid-cols-2">
                   <div className="min-w-0 space-y-2">
-                    <label htmlFor={`${id}-words`} className="text-ui-caption">
+                    <Label htmlFor={`${id}-words`} className="text-ui-caption">
                       {m("words")}
-                    </label>
+                    </Label>
                     <Textarea
                       id={`${id}-words`}
                       rows={3}
@@ -231,9 +232,9 @@ export function ProviderPolicyEditor({
                     {toggle("wordsAnyCase")}
                   </div>
                   <div className="min-w-0 space-y-2">
-                    <label htmlFor={`${id}-allow`} className="text-ui-caption">
+                    <Label htmlFor={`${id}-allow`} className="text-ui-caption">
                       {m("allow")}
-                    </label>
+                    </Label>
                     <Textarea
                       id={`${id}-allow`}
                       rows={3}
@@ -246,9 +247,9 @@ export function ProviderPolicyEditor({
                     />
                   </div>
                   <div className="min-w-0 space-y-2 @min-[42rem]:col-span-2">
-                    <label htmlFor={`${id}-rules`} className="text-ui-caption">
+                    <Label htmlFor={`${id}-rules`} className="text-ui-caption">
                       {m("rules")}
-                    </label>
+                    </Label>
                     <Textarea
                       id={`${id}-rules`}
                       rows={2}

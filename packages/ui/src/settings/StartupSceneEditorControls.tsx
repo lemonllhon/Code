@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { Label } from "@/components/ui/label.js";
 
 const COLOR_CHANNELS = ["R", "G", "B"] as const;
 const HEX_COLOR = /^#[\da-f]{6}$/i;
@@ -70,9 +71,9 @@ export function StartupSceneColorField({
   };
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={fieldId} className="text-ui-caption">
+      <Label htmlFor={fieldId} className="text-ui-caption">
         {label}
-      </label>
+      </Label>
       <div className="flex min-w-0 items-center gap-1.5">
         <Popover>
           <PopoverTrigger asChild>

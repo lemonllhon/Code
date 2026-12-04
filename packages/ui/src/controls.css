@@ -1,0 +1,121 @@
+@import "tailwindcss" source("./components");
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@source "./components/ui/**/*.{ts,tsx}";
+@source "./components/controls/**/*.{ts,tsx}";
+@source "./ControlHintTooltip.tsx";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --ui-font-size: 14px;
+}
+
+@theme {
+  --color-muted: var(--color-surface);
+  --color-muted-foreground: var(--color-foreground-subtle);
+  --color-ring: var(--color-input-border-focused);
+  --color-secondary-foreground: var(--color-foreground);
+  --color-card-foreground: var(--color-foreground);
+  --color-accent-foreground: var(--color-foreground);
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", monospace;
+  --text-ui-xl: calc(var(--ui-font-size) + 4px);
+  --text-ui-lg: calc(var(--ui-font-size) + 2px);
+  --text-ui-base: var(--ui-font-size);
+  --text-ui-caption: calc(var(--ui-font-size) - 1px);
+  --text-ui-sm: calc(var(--ui-font-size) - 2px);
+  --text-ui-xs: calc(var(--ui-font-size) - 4px);
+
+  --color-background: #ffffff;
+  --color-surface: #f4f4f5;
+  --color-surface-hover: #eaecef;
+  --color-brand: #0b7fff;
+  --color-brand-soft: color-mix(in oklab, #0b7fff 12%, transparent);
+  --color-accent: #eef6ff;
+  --color-border: color-mix(in oklab, #0d0d0d 12%, transparent);
+  --color-border-hover: color-mix(in oklab, #0d0d0d 24%, transparent);
+  --color-hover: #eef1f5;
+  --color-selected: color-mix(in oklab, #0d0d0d 9%, transparent);
+  --color-card: #ffffff;
+  --color-card-border: var(--color-border);
+  --color-popover: #ffffff;
+  --color-popover-foreground: var(--color-foreground);
+  --color-popover-border: var(--color-border);
+  --color-menu: #ffffff;
+  --color-menu-hover: #f4f4f5;
+  --color-input: #ffffff;
+  --color-input-focused: #fafafa;
+  --color-input-border: var(--color-border);
+  --color-input-border-hover: var(--color-border-hover);
+  --color-input-border-focused: #0b7fff;
+  --color-primary: #0d0d0d;
+  --color-primary-foreground: #fafafa;
+  --color-secondary: #e6e8ec;
+  --color-foreground: #0d0d0d;
+  --color-foreground-subtle: color-mix(in oklab, #0d0d0d 62%, transparent);
+  --color-foreground-subtlest: color-mix(in oklab, #0d0d0d 42%, transparent);
+  --color-foreground-inverse: #ffffff;
+  --color-success: #16a34a;
+  --color-success-foreground: #ffffff;
+  --color-destructive: #dc2626;
+  --color-destructive-foreground: #ffffff;
+  --color-warning: #ca8a04;
+  --color-warning-foreground: #ffffff;
+  --color-tooltip: #f4f4f5;
+  --color-tooltip-foreground: #0d0d0d;
+  --color-tooltip-tag: #e4e4e7;
+  --color-tooltip-tag-foreground: color-mix(in oklab, #0d0d0d 62%, transparent);
+}
+
+.dark {
+  --color-background: #2b2b2b;
+  --color-surface: #202020;
+  --color-surface-hover: #363636;
+  --color-brand: #80beff;
+  --color-brand-soft: color-mix(in oklab, #4099ff 16%, transparent);
+  --color-accent: color-mix(in oklab, #4099ff 14%, transparent);
+  --color-border: color-mix(in oklab, #ffffff 12%, transparent);
+  --color-border-hover: color-mix(in oklab, #ffffff 22%, transparent);
+  --color-hover: #363636;
+  --color-selected: color-mix(in oklab, #ffffff 12%, transparent);
+  --color-card: #2b2b2b;
+  --color-popover: #262626;
+  --color-popover-foreground: #f8f8f8;
+  --color-menu: #262626;
+  --color-menu-hover: #363636;
+  --color-input: #202020;
+  --color-input-focused: #262626;
+  --color-input-border-focused: #80beff;
+  --color-primary: #ffffff;
+  --color-primary-foreground: #161616;
+  --color-secondary: #363636;
+  --color-foreground: #f8f8f8;
+  --color-foreground-subtle: color-mix(in oklab, #f8f8f8 64%, transparent);
+  --color-foreground-subtlest: color-mix(in oklab, #f8f8f8 44%, transparent);
+  --color-tooltip: #202020;
+  --color-tooltip-foreground: #f8f8f8;
+  --color-tooltip-tag: #363636;
+  --color-tooltip-tag-foreground: color-mix(in oklab, #f8f8f8 64%, transparent);
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+}

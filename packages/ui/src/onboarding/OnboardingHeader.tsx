@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { cn } from "@/components/lib/utils.js";
 import { ONBOARDING_STEP_COUNT, type OnboardingStep } from "@/onboarding/onboardingSteps.js";
 import { ArrowLeft, X } from "lucide-react";
@@ -58,17 +59,17 @@ export function OnboardingHeader({
           </li>
         ))}
       </ol>
-      <Button
+      <TooltipButton
         variant="ghost"
         size="icon"
         disabled={saving}
         aria-label={t("close")}
-        title={t("close")}
+        hint={t("close")}
         className="col-start-3 row-start-1 justify-self-end size-9 rounded-xl text-foreground-subtle"
         onClick={onClose}
       >
         <X className="size-4" />
-      </Button>
+      </TooltipButton>
     </header>
   );
 }

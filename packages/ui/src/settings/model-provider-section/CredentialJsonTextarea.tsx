@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { cn } from "@/components/lib/utils.js";
+import { Label } from "@/components/ui/label.js";
 
 /** JSON 必须保留原始换行；只拥有显隐状态，凭据草稿仍由授权表单持有。 */
 export function CredentialJsonTextarea({
@@ -29,9 +30,9 @@ export function CredentialJsonTextarea({
   return (
     <div className="min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={id} className="text-ui-base">
+        <Label htmlFor={id} className="text-ui-base">
           {label}
-        </label>
+        </Label>
         {secret ? (
           <Button
             type="button"

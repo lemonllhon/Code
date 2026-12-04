@@ -13,6 +13,19 @@
 
 2026-10-23 清理无消费者实现后，已移除对应过期定位条目；以下汇总仍为 2026-10-12 原始扫描记录。
 
+2026-12-04 全量 AST 复盘补充基线（排除测试文件与 `packages/ui/src/components/ui/`）：
+
+- `packages/ui/src`：`<Button>` 1,102 处（438 文件），常用表单/容器组件 537 处（268 文件）；`<select>`、`<input type="checkbox/radio/range/color">`、`<datalist>`、`<hr>` 均已清零；剩余待迁移项为 `<textarea>` 2 处、`<details>` 2 处、业务可见裸 `<input>` 3 处、`<Input type="date">` 1 组（双字段）、`<Input type="number">` 19 处、业务 `<table>` 10 处、手写 `role="switch"` 1 处、手写 `role="checkbox"` 静态 4 处 + `ElicitationDialog` 动态复选框、手写 `role="tablist"` 4 处、手写 `role="radiogroup"` / `radio` 4 处、手写 `role="progressbar"` 2 处、手写 `role="dialog"` 降级分支 3 处（含 `WorkspacePanelDrawer` 动态 dialog）、手写 `role="menu"`（`SidebarOrganizeMenu`）、裸 `<button>` 191 处（其中普通操作按钮候选 110 处）、原生 `<label>` 161 处、真实操作按钮原生 `title=` 170 处（已剔除 `ControlHintTooltip`/`ToolLayout` 等组件 prop 与非 JSX 匹配）。
+- `packages/web/src`：零原生控件泄漏，全部复用 `@lcode/ui`（`<Button>` 6 处 / 4 文件）。
+- `packages/desktop/src`：独立窗口 `cua-permission-panel.html` 及主进程 4 处内联 `data:text/html`（`aboutWindow.ts`/`about.ts`、`desktopCommandHandlers.ts`、`forceUpdatePrompt.ts`、`windowsCuaOperationIndicatorContent.ts`）纳入统一改造范围。
+- `apps/lcode-cli/packages/debug/src`：仍有 2 处原生 `<select>`、1 处 `<input>`、4 组 `<details>/<summary>`、9 处 `<button>` 与 3 处 `<label>`，纳入 Phase 5 经 `@lcode/ui/controls` 组件化。
+
+2026-12-04 改造完成后 AST 终检结果（排除测试文件与 `packages/ui/src/components/ui/`）：
+
+- `packages/ui/src`（业务层）：`<select>` 0、`<textarea>` 0、`<details>` 0、可见裸 `<input>` 0（仅保留 6 处隐藏 `type="file"` 系统文件桥接）、`type="date"` 0、`<Input type="number">` 0、业务 `<table>` 0（排除 `markdown-table.tsx`）、手写 `role="switch"` / `role="checkbox"` / `role="tablist"` / `role="progressbar"` 0、`@mantine/*` 依赖 0；新增 `packages/ui/src/components/controls/` 共享原语（`Slider`、`DatePicker`、`RadioGroup`、`NumberInput`、`DataTable`、`TooltipButton`、`Disclosure`、`OptionSelect`）并通过 `@lcode/ui/controls` 与 `@lcode/ui/controls.css` 公开导出。
+- `packages/desktop/src`：`cua-permission-panel.html`、`about.ts`（移除 `aboutWindow.ts`）、`desktopCommandHandlers.ts` 端点输入窗与 `forceUpdatePrompt.ts` 全部迁入轻量多入口 Vite renderer 页面（`desktop-dialog.html` + `preload/desktopDialog.ts`），业务原生控件 0、交互式内联 `data:text/html` 0；仅保留纯只读 `windowsCuaOperationIndicatorContent.ts`（已对齐 Zai Light / Zai Dark 语义色板）。
+- `apps/lcode-cli/packages/debug/src`：全量消费 `@lcode/ui/controls` 与 `@lcode/ui/controls.css`，`<select>` / `<textarea>` / `<details>` / 可见 `<input>` / 裸 `<button>` 全部清零（仅保留 `network-model.ts:18` 屏幕外复制回退）。
+
 ## 分类汇总
 
 | 类型              | 源码位置 | 处理方式                                                                |

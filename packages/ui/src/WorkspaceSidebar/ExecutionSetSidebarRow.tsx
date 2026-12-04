@@ -22,6 +22,7 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useExecutionSetPreview } from "@/hooks/useExecutionSetPreview.js";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Input } from "@/components/ui/input.js";
 import {
   Dialog,
@@ -245,17 +246,17 @@ export function ExecutionSetSidebarRow({
                   <LoaderCircle className="size-3.5 animate-spin text-foreground-subtle" />
                 ) : null}
                 <span className="flex shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
-                  <Button
+                  <TooltipButton
                     size="icon-sm"
                     variant="ghost"
                     className="size-6"
                     aria-label={text("newChat")}
-                    title={text("executionSetSharedHint")}
+                    hint={text("executionSetSharedHint")}
                     disabled={!ready}
                     onClick={create}
                   >
                     <Plus className="size-3.5" />
-                  </Button>
+                  </TooltipButton>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button

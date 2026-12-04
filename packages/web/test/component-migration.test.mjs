@@ -9,6 +9,7 @@ import {
   runSyncCheckboxCases,
   runWhiteboardSliderCases,
 } from "./component-migration-cases.mjs";
+import { runNewControlsCases } from "./component-migration-controls-cases.mjs";
 
 // 控件迁移首版（specs/frontend-ui-component-migration.md）的定向浏览器验收：
 // C03 远端同步复选框、C04 分享确认、C05 白板 Slider 适配器、C06 自动化 Instructions 输入。
@@ -163,6 +164,7 @@ test(
     );
     await runWhiteboardSliderCases({ t, page, load });
     await runAutomationComposerCases({ t, page, load });
+    await runNewControlsCases({ t, page, load });
     assert.deepEqual(errors, []);
 
     async function visibleBounds(locator, width, height) {

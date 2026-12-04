@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import { ArrowUp, Eye, EyeOff, FolderPlus, HardDrive, House } from "lucide-react";
 import { Button } from "../components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { useLCodeIntl } from "../i18n/IntlProvider.js";
 
 export function DirectoryBrowserToolbar({
@@ -37,17 +38,17 @@ export function DirectoryBrowserToolbar({
   return (
     <div className="flex flex-wrap items-center justify-between gap-1">
       <div className="flex flex-wrap items-center gap-1">
-        <Button
+        <TooltipButton
           type="button"
           variant="ghost"
           size="sm"
           disabled={!parentPath || creatingSubmitting}
-          title={intl.formatMessage({ id: "directoryBrowser.parent" })}
+          hint={intl.formatMessage({ id: "directoryBrowser.parent" })}
           aria-label={intl.formatMessage({ id: "directoryBrowser.parent" })}
           onClick={onGoUp}
         >
           <ArrowUp className="size-4" />
-        </Button>
+        </TooltipButton>
         <Button
           type="button"
           variant="ghost"

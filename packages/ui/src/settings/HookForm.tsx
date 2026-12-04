@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Input } from "@/components/ui/input.js";
 import { Label } from "@/components/ui/label.js";
 import {
@@ -294,10 +295,10 @@ export function HookForm({
           <div className="mt-3 space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={intl.formatMessage({ id: "settings.hooks.timeout" })} htmlFor="timeout">
-                <Input
+                <NumberInput
                   id="timeout"
                   size="lg"
-                  type="number"
+                  inputMode="decimal"
                   min={0.1}
                   step="any"
                   value={timeout}

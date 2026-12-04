@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Input } from "@/components/ui/input.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Label } from "@/components/ui/label.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useWallpaper } from "@/hooks/useWallpaper.js";
@@ -23,8 +23,7 @@ function IntervalInput({
   const range = intl.formatMessage({ id: "settings.wallpaper.intervalRange" });
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Input
-        type="number"
+      <NumberInput
         min={5}
         max={86400}
         step={1}

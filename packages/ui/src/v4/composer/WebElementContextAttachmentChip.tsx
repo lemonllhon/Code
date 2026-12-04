@@ -74,7 +74,6 @@ export function WebElementContextAttachmentChip({
               size="icon-sm"
               className="mt-0.5 shrink-0 rounded-sm text-foreground-subtle"
               aria-label={removeLabel}
-              title={removeLabel}
               onClick={(event) => {
                 event.stopPropagation();
                 if (event.detail === 0 && contexts.length === 1) restoreEditorFocus?.();

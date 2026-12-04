@@ -4,7 +4,7 @@ import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
 import type { SidebarExecutionSetEntry } from "@/hooks/useSidebarExecutionSets.js";
 import { useFileContextActions } from "@/hooks/useFileContextActions.js";
 import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -100,17 +100,17 @@ export function ExecutionSetRepositoryRow({
               onRefresh={onRefresh}
             />
           ) : null}
-          <Button
+          <TooltipButton
             size="icon-sm"
             variant="ghost"
             className="size-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
             disabled={!binding || !available}
             aria-label={text("manage")}
-            title={ownership}
+            hint={ownership}
             onClick={() => binding && openSettings({ ...scope, bindingId: binding.id })}
           >
             <Settings2 className="size-3.5" />
-          </Button>
+          </TooltipButton>
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent>

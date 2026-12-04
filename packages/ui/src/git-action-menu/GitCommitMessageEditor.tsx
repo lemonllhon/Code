@@ -1,9 +1,11 @@
 import { useRef } from "react";
 import { CopyIcon, LoaderIcon, SparklesIcon, Undo2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { commitSubjectLength, insertConventionalType } from "./commitDraft.js";
+import { Label } from "@/components/ui/label.js";
 
 export function GitCommitMessageEditor({
   message,
@@ -37,20 +39,20 @@ export function GitCommitMessageEditor({
   return (
     <div className="min-w-0 space-y-1 px-3 pb-2">
       <div className="flex h-7 items-center gap-1">
-        <label
+        <Label
           htmlFor="git-action-menu-commit-message"
           className="min-w-0 flex-1 text-ui-sm font-medium"
         >
           {intl.formatMessage({ id: "git.actionMenu.commitDialog.messageLabel" })}
-        </label>
-        <Button
+        </Label>
+        <TooltipButton
           type="button"
           variant="ghost"
           size="icon-sm"
           className="text-foreground-subtle"
           data-testid="git-commit-generate-button"
           aria-label={generateLabel}
-          title={generateLabel}
+          hint={generateLabel}
           disabled={disabled || !canGenerate}
           onClick={onGenerate}
         >
@@ -59,7 +61,7 @@ export function GitCommitMessageEditor({
           ) : (
             <SparklesIcon className="size-4" />
           )}
-        </Button>
+        </TooltipButton>
       </div>
       <div className="relative">
         <Textarea
@@ -81,30 +83,30 @@ export function GitCommitMessageEditor({
           {length}/72
         </span>
         <div className="flex gap-1">
-          <Button
+          <TooltipButton
             type="button"
             data-testid="git-message-copy"
             variant="ghost"
             size="icon-xs"
             aria-label={intl.formatMessage({ id: "git.message.copy" })}
-            title={intl.formatMessage({ id: "git.message.copy" })}
+            hint={intl.formatMessage({ id: "git.message.copy" })}
             disabled={!message}
             onClick={onCopy}
           >
             <CopyIcon className="size-3.5" />
-          </Button>
-          <Button
+          </TooltipButton>
+          <TooltipButton
             type="button"
             data-testid="git-message-restore"
             variant="ghost"
             size="icon-xs"
             aria-label={intl.formatMessage({ id: "git.message.restore" })}
-            title={intl.formatMessage({ id: "git.message.restore" })}
+            hint={intl.formatMessage({ id: "git.message.restore" })}
             disabled={disabled || previousMessage === null}
             onClick={onRestore}
           >
             <Undo2Icon className="size-3.5" />
-          </Button>
+          </TooltipButton>
         </div>
       </div>
       <div

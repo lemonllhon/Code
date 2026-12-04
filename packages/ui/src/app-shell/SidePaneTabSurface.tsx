@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { GripVerticalIcon, PanelRightIcon, LocateFixedIcon, XIcon } from "lucide-react";
 import { Button } from "../components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Tabs } from "../components/ui/tabs.js";
 import { OwnerDocumentProvider } from "../components/ui/owner-document.js";
 import { ToolWindowMoveProvider, type ToolWindowMoveGuard } from "../hooks/useToolWindowMove.js";
@@ -124,27 +125,27 @@ export function SidePaneTabSurface({
                       <span className="text-foreground-subtle">{title}</span>
                     </span>
                     {owner ? (
-                      <Button
+                      <TooltipButton
                         variant="ghost"
                         size="icon-sm"
                         aria-label={intl.formatMessage({ id: "sidePane.locateOwner" })}
-                        title={intl.formatMessage({ id: "sidePane.locateOwner" })}
+                        hint={intl.formatMessage({ id: "sidePane.locateOwner" })}
                         onClick={() => windows.locate(id)}
                       >
                         <LocateFixedIcon className="size-4" />
-                      </Button>
+                      </TooltipButton>
                     ) : null}
-                    <Button
+                    <TooltipButton
                       variant="ghost"
                       size="icon-sm"
                       aria-label={intl.formatMessage({ id: "sidePane.dockWindow" })}
-                      title={intl.formatMessage({ id: "sidePane.dockWindow" })}
+                      hint={intl.formatMessage({ id: "sidePane.dockWindow" })}
                       onClick={() => {
                         void windows.dock(id);
                       }}
                     >
                       <PanelRightIcon className="size-4" />
-                    </Button>
+                    </TooltipButton>
                     <Button
                       variant="ghost"
                       size="icon-sm"

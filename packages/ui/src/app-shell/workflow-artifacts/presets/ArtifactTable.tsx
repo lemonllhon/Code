@@ -13,6 +13,15 @@
 
 import { memo, useMemo } from "react";
 import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableContainer,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "@/components/controls/DataTable.js";
+import {
   applyArtifactItems,
   type ArtifactItem,
 } from "@/app-shell/workflow-artifacts/presets/apply.js";
@@ -83,52 +92,44 @@ export const ArtifactTable = memo(function ArtifactTable({
         />
       )}
       {/* 宽内容在自己的容器里横向滚动，绝不把面板本身撑出横向滚动条（DESIGN.md 响应式）。 */}
-      <div
-        className={cn(
-          "min-w-0 overflow-auto rounded-lg border border-border",
-          compact ? "" : "max-h-128",
-        )}
-      >
-        <table className="w-full border-collapse text-left">
-          <thead className="sticky top-0 z-10 bg-surface">
-            <tr>
+      <DataTableContainer className={cn(compact ? "" : "max-h-128")}>
+        <DataTable>
+          <DataTableHeader className="z-10">
+            <DataTableRow className="border-border hover:bg-transparent">
               {model.columns.map((column) => (
-                <th
-                  className="whitespace-nowrap border-b border-border px-2 py-1.5 text-ui-xs font-medium text-foreground-subtle"
+                <DataTableHead
+                  className="border-b border-border px-2 py-1.5"
                   key={column.field}
                   scope="col"
                 >
                   {fieldHeading(column.label, column.unit)}
-                </th>
+                </DataTableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </DataTableRow>
+          </DataTableHeader>
+          <DataTableBody>
             {visible.map((row) => (
               // 身份是行 id（spec 的 key 值，或 journal 的 siteId@ordinal）——它稳定，
               // 于是只有**新行**会播揭示动画，既有行原地更新不闪。
-              <tr
-                className={cn(
-                  "border-b border-border/60 last:border-b-0 hover:bg-hover",
-                  REVEAL_ANIMATION_CLASS,
-                )}
+              <DataTableRow
+                className={cn("border-border/60 hover:bg-hover", REVEAL_ANIMATION_CLASS)}
                 data-testid="artifact-table-row"
                 key={row.id}
               >
                 {row.cells.map((cell, index) => (
-                  <td
-                    className="max-w-56 truncate px-2 py-1 font-mono text-ui-xs text-foreground"
+                  <DataTableCell
+                    className="max-w-56 truncate px-2 py-1 font-mono text-ui-xs"
                     key={model.columns[index]?.field ?? index}
                     title={cell}
                   >
                     {cell}
-                  </td>
+                  </DataTableCell>
                 ))}
-              </tr>
+              </DataTableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </DataTableBody>
+        </DataTable>
+      </DataTableContainer>
     </div>
   );
 });

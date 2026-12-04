@@ -7,6 +7,7 @@ import {
   type ProjectMemberWorktreeChoice,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { useProjectMemberGitSummary } from "@/hooks/useProjectWorktreeChoices.js";
@@ -115,14 +116,14 @@ export function ProjectMemberWorktreePicker({
               <p className="px-1 text-ui-sm font-medium">{text("reuseMemberTree")}</p>
               <p className="px-1 text-ui-xs text-foreground-subtle">{text("memberTreeShared")}</p>
               {eligible.map((binding) => (
-                <Button
+                <TooltipButton
                   key={binding.id}
                   type="button"
                   variant="ghost"
                   size="sm"
                   className="h-auto min-w-0 justify-between px-2 text-left"
                   aria-pressed={value?.kind === "reuse" && binding.id === value.bindingId}
-                  title={binding.checkoutPath}
+                  hint={binding.checkoutPath}
                   onClick={() =>
                     choose({
                       kind: "reuse",
@@ -140,7 +141,7 @@ export function ProjectMemberWorktreePicker({
                   {selected?.id === binding.id ? (
                     <Check className="size-3.5 shrink-0" aria-hidden="true" />
                   ) : null}
-                </Button>
+                </TooltipButton>
               ))}
             </>
           ) : null}

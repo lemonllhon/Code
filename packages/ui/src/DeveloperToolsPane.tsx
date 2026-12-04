@@ -1,6 +1,16 @@
 /* oxlint-disable max-lines -- 开发者工具面板集中展示 token 表和网络 headers，后续继续扩展时再按区块拆分。 */
 import { ActivityIcon, BugIcon, NetworkIcon } from "lucide-react";
 import type { SessionDebugNetworkEntry } from "@lcode/shared";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableContainer,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "@/components/controls/DataTable.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useSessionDebug } from "@/hooks/useSessionDebug.js";
 
@@ -71,10 +81,12 @@ function HeaderDetails({
 }) {
   const entries = Object.entries(headers).sort(([left], [right]) => left.localeCompare(right));
   return (
-    <details className="border-t border-border px-3 py-2">
-      <summary className="cursor-default select-none text-ui-xs font-medium text-foreground-subtle">
-        {title}
-      </summary>
+    <Disclosure
+      label={title}
+      className="border-t border-border px-1 py-1"
+      triggerClassName="px-2 py-1 text-ui-xs font-medium text-foreground-subtle"
+      contentClassName="px-2 pb-1"
+    >
       {entries.length === 0 ? (
         <div className="pt-2 text-ui-xs text-foreground-subtle">{emptyLabel}</div>
       ) : (
@@ -87,7 +99,7 @@ function HeaderDetails({
           ))}
         </dl>
       )}
-    </details>
+    </Disclosure>
   );
 }
 
@@ -140,60 +152,63 @@ export function DeveloperToolsPane({
               {formatNumber(locale, debugState.cache?.totalCacheReadTokens)}
             </span>
           </div>
-          <div className="overflow-auto rounded-md border border-border">
-            <table className="w-full min-w-[38rem] border-collapse text-ui-xs">
-              <thead className="sticky top-0 bg-background text-foreground-subtle">
-                <tr className="border-b border-border">
-                  <th className="px-2 py-1.5 text-left font-medium">
+          <DataTableContainer className="rounded-md">
+            <DataTable className="min-w-[38rem] text-ui-xs">
+              <DataTableHeader>
+                <DataTableRow className="border-border hover:bg-transparent">
+                  <DataTableHead className="px-2 py-1.5">
                     {intl.formatMessage({ id: "tokenDebug.column.round" })}
-                  </th>
-                  <th className="px-2 py-1.5 text-right font-medium">
+                  </DataTableHead>
+                  <DataTableHead className="px-2 py-1.5 text-right">
                     {intl.formatMessage({ id: "tokenDebug.column.input" })}
-                  </th>
-                  <th className="px-2 py-1.5 text-right font-medium">
+                  </DataTableHead>
+                  <DataTableHead className="px-2 py-1.5 text-right">
                     {intl.formatMessage({ id: "tokenDebug.column.output" })}
-                  </th>
-                  <th
-                    className="px-2 py-1.5 text-right font-medium"
+                  </DataTableHead>
+                  <DataTableHead
+                    className="px-2 py-1.5 text-right"
                     title={intl.formatMessage({ id: "tokenDebug.tpsDescription" })}
                   >
                     {intl.formatMessage({ id: "tokenDebug.column.tps" })}
-                  </th>
-                  <th className="px-2 py-1.5 text-right font-medium">
+                  </DataTableHead>
+                  <DataTableHead className="px-2 py-1.5 text-right">
                     {intl.formatMessage({ id: "tokenDebug.column.total" })}
-                  </th>
-                  <th className="px-2 py-1.5 text-right font-medium">
+                  </DataTableHead>
+                  <DataTableHead className="px-2 py-1.5 text-right">
                     {intl.formatMessage({ id: "tokenDebug.column.reasoning" })}
-                  </th>
-                  <th className="px-2 py-1.5 text-right font-medium">
+                  </DataTableHead>
+                  <DataTableHead className="px-2 py-1.5 text-right">
                     {intl.formatMessage({ id: "tokenDebug.column.cacheRead" })}
-                  </th>
-                  <th className="px-2 py-1.5 text-right font-medium">
+                  </DataTableHead>
+                  <DataTableHead className="px-2 py-1.5 text-right">
                     {intl.formatMessage({ id: "tokenDebug.column.hitRate" })}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
+                  </DataTableHead>
+                </DataTableRow>
+              </DataTableHeader>
+              <DataTableBody>
                 {debugState.rounds.length === 0 ? (
-                  <tr>
-                    <td className="px-2 py-3 text-center text-foreground-subtle" colSpan={8}>
+                  <DataTableRow className="hover:bg-transparent">
+                    <DataTableCell
+                      className="px-2 py-3 text-center text-foreground-subtle"
+                      colSpan={8}
+                    >
                       {intl.formatMessage({ id: "tokenDebug.empty" })}
-                    </td>
-                  </tr>
+                    </DataTableCell>
+                  </DataTableRow>
                 ) : (
                   debugState.rounds.map((round) => (
-                    <tr key={round.eventKey} className="border-b border-border last:border-b-0">
-                      <td className="px-2 py-1.5 font-mono text-foreground">
+                    <DataTableRow key={round.eventKey} className="border-border">
+                      <DataTableCell className="px-2 py-1.5 font-mono tabular-nums">
                         {formatNumber(locale, round.requestIndex)}
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-foreground">
+                      </DataTableCell>
+                      <DataTableCell className="px-2 py-1.5 text-right font-mono tabular-nums">
                         {formatNumber(locale, round.usage.inputTokens)}
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-foreground">
+                      </DataTableCell>
+                      <DataTableCell className="px-2 py-1.5 text-right font-mono tabular-nums">
                         {formatNumber(locale, round.usage.outputTokens)}
-                      </td>
-                      <td
-                        className="px-2 py-1.5 text-right font-mono text-foreground"
+                      </DataTableCell>
+                      <DataTableCell
+                        className="px-2 py-1.5 text-right font-mono tabular-nums"
                         data-testid="token-debug-tps"
                       >
                         {round.tokensPerSecond === null
@@ -201,25 +216,25 @@ export function DeveloperToolsPane({
                           : new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
                               round.tokensPerSecond,
                             )}
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-foreground">
+                      </DataTableCell>
+                      <DataTableCell className="px-2 py-1.5 text-right font-mono tabular-nums">
                         {formatNumber(locale, round.usage.totalTokens)}
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-foreground">
+                      </DataTableCell>
+                      <DataTableCell className="px-2 py-1.5 text-right font-mono tabular-nums">
                         {formatNumber(locale, round.usage.reasoningTokens)}
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-foreground">
+                      </DataTableCell>
+                      <DataTableCell className="px-2 py-1.5 text-right font-mono tabular-nums">
                         {formatNumber(locale, round.usage.cachedInputTokens)}
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-mono text-foreground">
+                      </DataTableCell>
+                      <DataTableCell className="px-2 py-1.5 text-right font-mono tabular-nums">
                         {formatPercent(locale, round.hitRate)}
-                      </td>
-                    </tr>
+                      </DataTableCell>
+                    </DataTableRow>
                   ))
                 )}
-              </tbody>
-            </table>
-          </div>
+              </DataTableBody>
+            </DataTable>
+          </DataTableContainer>
         </section>
 
         <section className="space-y-3">

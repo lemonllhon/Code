@@ -30,6 +30,7 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { cn } from "@/components/lib/utils.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
 import {
   DropdownMenu,
@@ -1018,28 +1019,16 @@ function ImportSelectionList({
     <div className="flex w-full flex-col gap-1">
       {activeImportableResourceKeys.length > 0 ? (
         <div className="mb-1 flex min-w-0 items-center justify-between gap-2 px-2">
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={partiallyActiveSelected ? "mixed" : allActiveSelected}
-            aria-label={toggleAllLabel}
-            onClick={() => onSetResourceSelection(activeImportableResourceKeys, !allActiveSelected)}
-            className="flex min-w-0 items-center gap-2 rounded-md py-1 pr-2 text-left text-ui-base text-foreground-subtle transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:opacity-50"
-          >
-            <span
-              className={cn(
-                "flex size-4 shrink-0 items-center justify-center rounded-sm border border-border",
-                (allActiveSelected || partiallyActiveSelected) &&
-                  "border-primary bg-primary text-primary-foreground",
-              )}
-            >
-              {allActiveSelected ? <CheckIcon className="size-3.5" aria-hidden="true" /> : null}
-              {partiallyActiveSelected ? (
-                <MinusIcon className="size-3.5" aria-hidden="true" />
-              ) : null}
-            </span>
+          <label className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 text-left text-ui-base text-foreground-subtle transition-colors hover:text-foreground">
+            <Checkbox
+              checked={partiallyActiveSelected ? "indeterminate" : allActiveSelected}
+              aria-label={toggleAllLabel}
+              onCheckedChange={() =>
+                onSetResourceSelection(activeImportableResourceKeys, !allActiveSelected)
+              }
+            />
             <span className="shrink-0">{toggleAllLabel}</span>
-          </button>
+          </label>
           <div className="min-w-0 text-right text-ui-xs text-foreground-subtle">
             {intl.formatMessage(
               { id: `settings.${category}.import.selectionCount` },

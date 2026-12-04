@@ -1,4 +1,4 @@
-import { readSafeLocalStorage } from "@/lib/browserEnvironment.js";
+import { readSafeLocalStorage } from "./browserEnvironment.js";
 
 const DEFAULT_UI_FONT_SIZE_PX = 14;
 export const MIN_UI_FONT_SIZE_PX = 12;

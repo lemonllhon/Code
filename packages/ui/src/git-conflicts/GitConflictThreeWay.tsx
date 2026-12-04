@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { DiffViewer } from "@/components/ui/diff-viewer.js";
 import { Button } from "@/components/ui/button.js";
 import { OptionSelect } from "@/components/ui/option-select.js";
+import { Textarea } from "@/components/ui/textarea.js";
 import { useLCodeStore } from "@/store/StoreProvider.js";
 import { resolveTheme } from "@/useTheme.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -132,7 +133,7 @@ export function GitConflictThreeWay({
         </header>
         {file.editable ? (
           <>
-            <textarea
+            <Textarea
               aria-label={t("result")}
               data-testid="git-conflict-result"
               value={controller.draft}
@@ -140,7 +141,7 @@ export function GitConflictThreeWay({
               spellCheck={false}
               maxLength={256 * 1024}
               onChange={(event) => controller.edit(event.target.value)}
-              className="block min-h-64 w-full resize-y border-0 bg-input px-3 py-2 font-mono text-mobile-input-safe @min-[640px]/conflict:[font-size:var(--conflict-code-font-size)] text-foreground outline-none focus-visible:ring-1 focus-visible:ring-input-border-focused"
+              className="block field-sizing-fixed min-h-64 w-full resize-y rounded-none border-0 bg-input px-3 py-2 font-mono text-mobile-input-safe @min-[640px]/conflict:[font-size:var(--conflict-code-font-size)] text-foreground focus-visible:border-transparent focus-visible:bg-input focus-visible:ring-1 focus-visible:ring-input-border-focused"
               style={{ "--conflict-code-font-size": `${settings.fontSizePx}px` } as CSSProperties}
             />
             {!controller.mixedAccepted ? (

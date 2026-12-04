@@ -1,3 +1,4 @@
+import { Button, TooltipButton } from "@lcode/ui/controls";
 import { BarChart3, Maximize2, Minimize2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Timeline as VisTimeline } from "vis-timeline/standalone";
@@ -91,22 +92,26 @@ export function ExecutionGanttPanel({ spans, traceId }: { spans: TraceSpan[]; tr
       <div className="gantt-toolbar">
         <PanelTitle icon={<BarChart3 size={17} />} title="执行甘特图" />
         <div className="gantt-toolbar-actions">
-          <button
-            className="icon-button"
+          <TooltipButton
+            aria-label={isFullscreen ? "退出窗口内全屏" : "窗口内全屏"}
+            className="size-9.5"
+            hint={isFullscreen ? "退出窗口内全屏" : "窗口内全屏"}
             onClick={() => setIsFullscreen((current) => !current)}
-            title={isFullscreen ? "退出窗口内全屏" : "窗口内全屏"}
+            size="icon-lg"
             type="button"
+            variant="outline"
           >
-            {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-          </button>
-          <button
-            className="secondary-button"
+            {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </TooltipButton>
+          <Button
+            className="h-9 px-3"
             disabled={items.length === 0}
             onClick={() => timelineRef.current?.fit()}
             type="button"
+            variant="outline"
           >
             适配视图
-          </button>
+          </Button>
         </div>
       </div>
       <div className="gantt-summary">

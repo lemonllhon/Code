@@ -1,6 +1,7 @@
 import { useProjectWorktrees } from "@/hooks/useProjectWorktrees.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Trash2Icon } from "lucide-react";
 
 export function ProjectWorktreeList({
@@ -47,19 +48,19 @@ export function ProjectWorktreeList({
                 {intl.formatMessage({ id: "worktree.manage" })}
               </Button>
               {onDelete ? (
-                <Button
+                <TooltipButton
                   type="button"
                   variant="ghost"
                   size="icon-sm"
                   data-testid="project-worktree-delete"
                   aria-label={intl.formatMessage({ id: "worktree.discard" })}
-                  title={intl.formatMessage({ id: "worktree.discard" })}
+                  hint={intl.formatMessage({ id: "worktree.discard" })}
                   onClick={() => {
                     if (binding.taskId) onDelete(binding.taskId);
                   }}
                 >
                   <Trash2Icon className="size-4" />
-                </Button>
+                </TooltipButton>
               ) : null}
             </div>
           </div>

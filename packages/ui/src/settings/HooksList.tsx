@@ -3,6 +3,7 @@ import { Anchor, Download, ShieldCheck } from "lucide-react";
 import type { Hook, PluginHookDetail, PluginScope } from "@lcode/shared";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { PluginInstallEmptyState } from "@/settings/PluginInstallEmptyState.js";
@@ -272,12 +273,12 @@ function ConfiguredHookRow({
       actions={
         <>
           {requiresTrust && onTrust ? (
-            <Button
+            <TooltipButton
               type="button"
               variant="outline"
               size="sm"
               disabled={busy || trusting || !trustActionAvailable}
-              title={
+              hint={
                 trustActionAvailable
                   ? undefined
                   : intl.formatMessage({ id: "settings.hooks.review.unavailable" })
@@ -289,7 +290,7 @@ function ConfiguredHookRow({
             >
               <ShieldCheck className="size-3.5" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.hooks.review.trust" })}
-            </Button>
+            </TooltipButton>
           ) : null}
           {/* workspace-hook-trust：未通过信任审核的工作区 Hook 禁止直接启用，
               Switch 强制关闭并禁用，引导用户先完成 Trust 审核流程。

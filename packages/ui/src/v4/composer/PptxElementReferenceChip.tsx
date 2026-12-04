@@ -1,6 +1,6 @@
 import { PresentationIcon, Trash2Icon } from "lucide-react";
 import type { AttachmentHoverCardContentProps } from "@/components/ai-elements/attachments.js";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useRestorePromptEditorFocus } from "@/prompt-editor/editorFocus.js";
 import type { PptxElementReference } from "@/lib/pptxElementReference.js";
@@ -85,13 +85,13 @@ export function PptxElementReferenceChip({
             </div>
           )}
           {onRemove ? (
-            <Button
+            <TooltipButton
               type="button"
               variant="ghost"
               size="icon-sm"
               className="mt-0.5 shrink-0 rounded-sm text-foreground-subtle"
               aria-label={removeLabel}
-              title={removeLabel}
+              hint={removeLabel}
               onClick={(event) => {
                 event.stopPropagation();
                 if (event.detail === 0 && references.length === 1) restoreEditorFocus?.();
@@ -99,7 +99,7 @@ export function PptxElementReferenceChip({
               }}
             >
               <Trash2Icon className="size-3.5" />
-            </Button>
+            </TooltipButton>
           ) : null}
         </div>
       ))}

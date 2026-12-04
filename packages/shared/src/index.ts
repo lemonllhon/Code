@@ -380,6 +380,7 @@ export * from "./worktreeCreation.js";
 export * from "./provider-execution-policy.js";
 export * from "./privacy-rules.js";
 export * from "./promptManagement.js";
+export * from "./desktopDialog.js";
 export * from "./instructionFileContract.js";
 export {
   getProjectPromptFallback,

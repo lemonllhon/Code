@@ -16,6 +16,7 @@ import { AnchorIcon, CopyIcon, InfoIcon, SettingsIcon, X } from "lucide-react";
 import { useLCodeIntl } from "./i18n/IntlProvider.js";
 import type { IntlInstance } from "./i18n/IntlProvider.js";
 import { Button } from "./components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import {
   Dialog,
   DialogContent,
@@ -351,7 +352,7 @@ export function ChatErrorBanner({
         {/* 错误横幅本身就是异常态，不能再经过 Radix Tooltip 的 Popper/Slot 状态链。
             这里改成普通 Button，避免无可用模型等错误触发横幅时发生 Maximum update depth 循环。 */}
         {!modelConfigMissing ? (
-          <Button
+          <TooltipButton
             type="button"
             variant="outline"
             size="sm"
@@ -362,10 +363,10 @@ export function ChatErrorBanner({
             // 统一收口到 Button 组件后，错误横幅里的所有操作按钮才能保持同一套交互和主题表现。
             className={cn(actionButtonClassName)}
             aria-label={intl.formatMessage({ id: "chat.error.feedback" })}
-            title={error.traceId}
+            hint={error.traceId}
           >
             {intl.formatMessage({ id: "chat.error.feedback" })}
-          </Button>
+          </TooltipButton>
         ) : null}
 
         {!modelConfigMissing && onRetry ? (
@@ -375,17 +376,17 @@ export function ChatErrorBanner({
         ) : null}
 
         {onDismiss ? (
-          <Button
+          <TooltipButton
             type="button"
             variant="outline"
             size="icon-sm"
             onClick={onDismiss}
             className={cn(iconButtonClassName)}
-            title={intl.formatMessage({ id: "chat.error.dismiss" })}
+            hint={intl.formatMessage({ id: "chat.error.dismiss" })}
             aria-label={intl.formatMessage({ id: "chat.error.dismiss" })}
           >
             <X className="size-4" />
-          </Button>
+          </TooltipButton>
         ) : null}
       </div>
     </div>

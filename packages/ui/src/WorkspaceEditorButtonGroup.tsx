@@ -1,6 +1,7 @@
 import { createOpenInEditorRemoteTarget, type EditorInfo, type RemoteTarget } from "@lcode/shared";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { ChevronDown } from "lucide-react";
 import {
   DropdownMenu,
@@ -130,7 +131,7 @@ export function WorkspaceEditorButtonGroup({
 
   return (
     <div className="flex items-center h-7 rounded-lg border border-border bg-input overflow-hidden p-0 hover:border-border-hover">
-      <Button
+      <TooltipButton
         type="button"
         variant="ghost"
         size="icon-md"
@@ -141,7 +142,7 @@ export function WorkspaceEditorButtonGroup({
           { id: "appHeader.openInEditor" },
           { editor: selectedEditor.name },
         )}
-        title={
+        hint={
           disabledReason ??
           intl.formatMessage({ id: "appHeader.openInEditor" }, { editor: selectedEditor.name })
         }
@@ -151,7 +152,7 @@ export function WorkspaceEditorButtonGroup({
           alt={selectedEditor.name}
           className={editorIconClassName}
         />
-      </Button>
+      </TooltipButton>
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

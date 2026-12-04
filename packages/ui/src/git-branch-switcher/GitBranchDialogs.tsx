@@ -17,6 +17,7 @@ import {
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { FileDisplayInline } from "@/lib/fileDisplay.js";
 import { AlertCircleIcon, GitBranchIcon, LoaderIcon } from "lucide-react";
+import { Label } from "@/components/ui/label.js";
 
 interface GitBranchSwitchAssistDialogProps {
   step: GitBranchSwitchAssistDialogStep | null;
@@ -233,14 +234,14 @@ export function GitBranchSwitchAssistDialog({
 
             <div>
               <div className="space-y-2">
-                <label
+                <Label
                   htmlFor="git-branch-switcher-commit-message"
                   className="inline-flex text-ui-base font-medium text-foreground-subtle"
                 >
                   {intl.formatMessage({
                     id: "git.branchSwitcher.commitDialog.messageLabel",
                   })}
-                </label>
+                </Label>
                 <Textarea
                   id="git-branch-switcher-commit-message"
                   value={commitMessage}

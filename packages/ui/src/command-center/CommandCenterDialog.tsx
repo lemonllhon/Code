@@ -14,6 +14,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import type { WorkspaceFileEntry, LCodeTaskChangeSummary, LCodeTaskMeta } from "@lcode/shared";
+import { Button } from "@/components/ui/button.js";
 import {
   Command,
   CommandDialog,
@@ -24,6 +25,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command.js";
 import { cn } from "@/components/lib/utils.js";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { toast } from "@/components/ui/toast.js";
 import { useGlobalTaskList } from "@/hooks/useGlobalTaskList.js";
 import { useServices } from "@/hooks/useServices.js";
@@ -237,36 +239,23 @@ function buildTaskResultRows(params: {
   return rows;
 }
 
-function CommandCenterScopeButton({
-  active,
+function CommandCenterScopeTab({
+  value,
   label,
-  onClick,
   children,
 }: {
-  active: boolean;
+  value: CommandCenterSearchScope;
   label: string;
-  onClick: () => void;
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={cn(
-        // scope tabs 是可交互的范围切换按钮，按 DESIGN.md 语义角色属于
-        // common buttons，应使用 text-ui-base；不能用 text-ui-xs（10px，badge/
-        // counter 专用），否则字号过小。同时与上方搜索输入框 (text-ui-base) 保持一致。
-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-ui-base font-medium leading-none transition-colors",
-        active
-          ? "border-border bg-selected text-foreground"
-          : "border-transparent text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
-      )}
+    <TabsTrigger
+      value={value}
+      className="inline-flex min-h-6 flex-none shrink-0 items-center gap-1 rounded-full border border-transparent px-2 py-0 text-ui-base font-medium leading-none text-foreground-subtle after:hidden hover:bg-surface-hover hover:text-foreground data-active:border-border data-active:bg-selected data-active:text-foreground"
     >
       {children}
       <span>{label}</span>
-    </button>
+    </TabsTrigger>
   );
 }
 
@@ -346,14 +335,16 @@ function CommandCenterSearchHistory({
     <>
       <div className="flex items-center gap-2 px-3 pt-2 text-ui-sm font-medium text-foreground-subtle">
         <span>{historyLabel}</span>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           aria-label={clearLabel}
-          className="ml-auto inline-grid size-6 place-items-center rounded-md text-foreground-subtlest hover:bg-surface-hover hover:text-foreground"
+          className="ml-auto text-foreground-subtlest hover:bg-surface-hover hover:text-foreground"
           onClick={onClear}
         >
           <Trash2Icon className="size-3.5" />
-        </button>
+        </Button>
       </div>
       <div
         className={cn(
@@ -364,32 +355,36 @@ function CommandCenterSearchHistory({
         {entries.map((entry) => {
           const prefix = scopeToPrefix(entry.scope);
           return (
-            <button
+            <Button
               key={`${entry.scope}:${entry.query}:${entry.updatedAt}`}
               type="button"
+              variant="outline"
+              size="xs"
               // text-ui-base 随 --ui-font-size（12–20px）缩放，不能用固定 h-5
               // 否则 20px 字号下内容区（20px - 2px 边框 = 18px）装不下字体行盒，
               // 配合外层 overflow-hidden 会裁切文字。改用 min-h-5 + py-0.5 + leading-none
               // 让高度随字号增长，保证 12–20px 全范围可读。
-              className="inline-flex min-h-5 max-w-44 shrink-0 items-center gap-1 rounded-full border border-border px-2 py-0.5 leading-none text-ui-base text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+              className="min-h-5 max-w-44 shrink-0 gap-1 rounded-full px-2 py-0.5 leading-none text-ui-base font-normal text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
               onClick={() => onPickEntry(entry)}
             >
               {prefix ? <span className="font-mono text-ui-xs text-brand">{prefix}</span> : null}
               <span className="min-w-0 truncate">{entry.query}</span>
-            </button>
+            </Button>
           );
         })}
         {canExpand ? (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-sm"
             aria-label={expanded ? collapseLabel : expandLabel}
-            className="absolute top-1 right-3 inline-grid size-6 place-items-center rounded-md text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+            className="absolute top-1 right-3 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
             onClick={onToggleExpanded}
           >
             <ChevronDownIcon
               className={cn("size-3.5 transition-transform", expanded ? "rotate-180" : "")}
             />
-          </button>
+          </Button>
         ) : null}
       </div>
     </>
@@ -996,40 +991,42 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
               className="min-w-0 flex-1 bg-transparent text-ui-base leading-5 text-foreground outline-none placeholder:text-foreground-subtlest"
             />
           </div>
-          <div
-            role="tablist"
-            aria-label={intl.formatMessage({ id: "commandCenter.scopeTabs" })}
-            className="-mx-1 mt-1.5 flex gap-1 overflow-x-auto px-1 pb-0.5 scrollbar-hide"
+          <Tabs
+            value={activeScope}
+            onValueChange={(next) => setScope(next as CommandCenterSearchScope)}
+            className="-mx-1 mt-1.5"
           >
-            <CommandCenterScopeButton
-              active={activeScope === "all"}
-              label={intl.formatMessage({ id: "commandCenter.scope.all" })}
-              onClick={() => setScope("all")}
+            <TabsList
+              variant="line"
+              aria-label={intl.formatMessage({ id: "commandCenter.scopeTabs" })}
+              className="flex min-h-0 w-full justify-start gap-1 overflow-x-auto bg-transparent px-1 pb-0.5 scrollbar-hide"
             >
-              <ListIcon className="size-3" />
-            </CommandCenterScopeButton>
-            <CommandCenterScopeButton
-              active={activeScope === "commands"}
-              label={intl.formatMessage({ id: "commandCenter.scope.commands" })}
-              onClick={() => setScope("commands")}
-            >
-              <RocketIcon className="size-3" />
-            </CommandCenterScopeButton>
-            <CommandCenterScopeButton
-              active={activeScope === "conversations"}
-              label={intl.formatMessage({ id: "commandCenter.scope.conversations" })}
-              onClick={() => setScope("conversations")}
-            >
-              <MessagesSquareIcon className="size-3" />
-            </CommandCenterScopeButton>
-            <CommandCenterScopeButton
-              active={activeScope === "files"}
-              label={intl.formatMessage({ id: "commandCenter.scope.files" })}
-              onClick={() => setScope("files")}
-            >
-              <FileIcon className="size-3" />
-            </CommandCenterScopeButton>
-          </div>
+              <CommandCenterScopeTab
+                value="all"
+                label={intl.formatMessage({ id: "commandCenter.scope.all" })}
+              >
+                <ListIcon className="size-3" />
+              </CommandCenterScopeTab>
+              <CommandCenterScopeTab
+                value="commands"
+                label={intl.formatMessage({ id: "commandCenter.scope.commands" })}
+              >
+                <RocketIcon className="size-3" />
+              </CommandCenterScopeTab>
+              <CommandCenterScopeTab
+                value="conversations"
+                label={intl.formatMessage({ id: "commandCenter.scope.conversations" })}
+              >
+                <MessagesSquareIcon className="size-3" />
+              </CommandCenterScopeTab>
+              <CommandCenterScopeTab
+                value="files"
+                label={intl.formatMessage({ id: "commandCenter.scope.files" })}
+              >
+                <FileIcon className="size-3" />
+              </CommandCenterScopeTab>
+            </TabsList>
+          </Tabs>
         </div>
         <CommandList className={commandCenterListClassName}>
           {!hasSearchQuery ? (

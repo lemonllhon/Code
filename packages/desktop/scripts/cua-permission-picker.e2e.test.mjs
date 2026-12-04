@@ -138,6 +138,7 @@ test("选择器浮窗等待 Helper 准备后提供复制按钮，切换到录屏
     bundle: true,
     write: false,
     platform: "browser",
+    jsx: "automatic",
   });
   const browser = await chromium.launch();
   t.after(() => browser.close());

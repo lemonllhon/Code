@@ -1,7 +1,7 @@
 import { ArrowDownIcon } from "lucide-react";
 import { TID_V4_TIMELINE_BOTTOM } from "@lcode/shared";
 import { cn } from "@/components/lib/utils.js";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
 
 // v4 时间线重写滚动控件时把可访问名称误做成了可见文字，偏离旧版
@@ -16,9 +16,9 @@ export function ConversationBackToBottomButton({
   onClick: () => void;
 }) {
   return (
-    <Button
+    <TooltipButton
       aria-label={label}
-      title={label}
+      hint={label}
       type="button"
       size="icon"
       variant="outline"
@@ -34,6 +34,6 @@ export function ConversationBackToBottomButton({
       }
     >
       <ArrowDownIcon className="size-4" />
-    </Button>
+    </TooltipButton>
   );
 }

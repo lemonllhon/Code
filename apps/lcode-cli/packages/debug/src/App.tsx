@@ -1,3 +1,4 @@
+import { TooltipButton } from "@lcode/ui/controls";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
@@ -135,14 +136,17 @@ export function App() {
         </div>
         <div className="topbar-actions">
           <ViewTabs activeView={view} onChange={setDebugView} />
-          <button
-            className="icon-button"
-            type="button"
+          <TooltipButton
+            aria-label="刷新"
+            className="size-9.5"
+            hint="刷新"
             onClick={() => void loadTraces()}
-            title="刷新"
+            size="icon-lg"
+            type="button"
+            variant="outline"
           >
-            <RefreshCw size={18} />
-          </button>
+            <RefreshCw className="size-4" />
+          </TooltipButton>
         </div>
       </header>
 

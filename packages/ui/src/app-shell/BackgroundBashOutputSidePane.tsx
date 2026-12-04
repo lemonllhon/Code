@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { ArrowDownIcon, LoaderCircleIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { ScrollFadeViewport } from "@/components/ui/scroll-fade-viewport.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useBackgroundBashOutput } from "@/hooks/useBackgroundBashOutput.js";
@@ -59,11 +60,11 @@ export const BackgroundBashOutputSidePane = memo(function BackgroundBashOutputSi
           </span>
         ) : null}
         {latest && onOpenCodeViewer ? (
-          <Button
+          <TooltipButton
             variant="link"
             size="xs"
             className="ml-auto h-auto px-0 text-ui-sm text-foreground-subtle"
-            title={latest.outputPath}
+            hint={latest.outputPath}
             data-testid="background-bash-file"
             onClick={() =>
               onOpenCodeViewer({
@@ -77,7 +78,7 @@ export const BackgroundBashOutputSidePane = memo(function BackgroundBashOutputSi
             }
           >
             {intl.formatMessage({ id: "bashOutput.fullFile" })}
-          </Button>
+          </TooltipButton>
         ) : null}
       </div>
       <div className="relative min-h-0 flex-1">
@@ -115,18 +116,18 @@ export const BackgroundBashOutputSidePane = memo(function BackgroundBashOutputSi
           </pre>
         </ScrollFadeViewport>
         {!following ? (
-          <Button
+          <TooltipButton
             variant="outline"
             size="icon"
             type="button"
             className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-card shadow-sm hover:bg-card-selected"
             data-testid="background-bash-resume"
             aria-label={intl.formatMessage({ id: "chat.scrollToBottom" })}
-            title={intl.formatMessage({ id: "chat.scrollToBottom" })}
+            hint={intl.formatMessage({ id: "chat.scrollToBottom" })}
             onClick={preview.resume}
           >
             <ArrowDownIcon className="size-4" />
-          </Button>
+          </TooltipButton>
         ) : null}
       </div>
     </section>

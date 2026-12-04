@@ -10,7 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card.js";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert.js";
-import { Input } from "@/components/ui/input.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import {
   Select,
   SelectContent,
@@ -171,8 +171,7 @@ export function MigrationSection({
               <div className="text-ui-base font-medium text-foreground">
                 {intl.formatMessage({ id: "settings.migration.limitLabel" })}
               </div>
-              <Input
-                type="number"
+              <NumberInput
                 min={1}
                 max={500}
                 value={limitInput}

@@ -9,14 +9,17 @@ import {
 } from "react";
 import type { LCodeElicitationQuestion, LCodeElicitationRequest } from "@lcode/shared";
 import type { InteractionAutoResolution } from "@lcode/shared/lcode-protocol-v4";
-import { CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Info } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { cn } from "@/components/lib/utils.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { InteractionRequestOriginBadge } from "@/InteractionRequestOriginBadge.js";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
 import type { ElicitationFormDraft } from "@/store/lcodeSessionStoreTypes.js";
+import { useElicitationCountdownSeconds } from "./useElicitationCountdownSeconds.js";
 import { useLCodeIntl } from "./i18n/IntlProvider.js";
 
 interface ElicitationDialogProps {
@@ -37,66 +40,7 @@ interface ElicitationDialogProps {
 
 type ElicitationAutoResolutionSnoozeSource = "panelHover" | "answer" | "navigation" | "countdown";
 
-const ELICITATION_FINAL_MINUTE_MS = 60_000;
 const PLAN_APPROVAL_APPROVE_VALUE = "approve";
-
-function getElicitationCountdownSeconds(
-  autoResolution: InteractionAutoResolution | undefined,
-  now: number,
-): number | null {
-  if (!autoResolution || autoResolution.state === "snoozed") return null;
-  const remainingMs = autoResolution.deadlineAt - now;
-  if (remainingMs <= 0 || remainingMs >= ELICITATION_FINAL_MINUTE_MS) return null;
-  return Math.max(1, Math.floor(remainingMs / 1_000));
-}
-
-function getElicitationCountdownRefreshDelay(
-  autoResolution: InteractionAutoResolution | undefined,
-  now: number,
-): number | null {
-  if (!autoResolution || autoResolution.state === "snoozed") return null;
-  const remainingMs = autoResolution.deadlineAt - now;
-  if (remainingMs <= 0) return null;
-  if (remainingMs >= ELICITATION_FINAL_MINUTE_MS) {
-    return remainingMs - (ELICITATION_FINAL_MINUTE_MS - 1);
-  }
-  const seconds = Math.max(1, Math.floor(remainingMs / 1_000));
-  if (seconds <= 1) return remainingMs;
-  return Math.max(1, remainingMs - (seconds * 1_000 - 1));
-}
-
-function useElicitationCountdownSeconds(autoResolution: InteractionAutoResolution | undefined) {
-  const [clockNow, setClockNow] = useState(Date.now);
-
-  useEffect(() => {
-    if (!autoResolution || autoResolution.state === "snoozed") return;
-    let timeoutId: number | undefined;
-    const schedule = () => {
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
-      const now = Date.now();
-      setClockNow(now);
-      if (document.visibilityState === "hidden") return;
-      const delay = getElicitationCountdownRefreshDelay(autoResolution, now);
-      if (delay !== null) {
-        timeoutId = window.setTimeout(schedule, delay);
-      }
-    };
-    schedule();
-    window.addEventListener("focus", schedule);
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
-      window.removeEventListener("focus", schedule);
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [
-    autoResolution?.state,
-    autoResolution?.startedAt,
-    autoResolution?.state === "snoozed" ? autoResolution.snoozedAt : autoResolution?.deadlineAt,
-  ]);
-
-  return getElicitationCountdownSeconds(autoResolution, clockNow);
-}
 
 interface NormalizedElicitationQuestion extends LCodeElicitationQuestion {
   key: string;
@@ -746,6 +690,48 @@ function ElicitationDialogContent({
             id: "chat.elicitation.planApproval.approveDescription",
           })
         : option.description;
+    const labelContent = (
+      <span className="min-w-0 flex-1 text-ui-base leading-normal">
+        <span className="text-ui-base font-medium leading-normal text-foreground">
+          {optionLabel}
+        </span>
+        {optionDescription ? (
+          <span className="ml-2 text-ui-base leading-normal text-foreground-subtle">
+            {optionDescription}
+          </span>
+        ) : null}
+      </span>
+    );
+    const rowClassName = cn(
+      // 原因：键盘 focus 的 hover 填色会盖住已选状态；焦点用独立 ring 表达。
+      "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors",
+      isSelected ? "bg-selected" : isActive ? "bg-hover" : "hover:bg-hover",
+    );
+    const tabIndex = isActive || (activeOptionIndex < 0 && index === 0) ? 0 : -1;
+    if (question.multiSelect) {
+      return (
+        <label
+          key={option.value}
+          className={cn(
+            rowClassName,
+            "cursor-pointer has-focus-visible:ring-2 has-focus-visible:ring-input-border-focused",
+          )}
+        >
+          <Checkbox
+            ref={(node) => {
+              optionRefs.current[index] = node;
+            }}
+            checked={isSelected}
+            tabIndex={tabIndex}
+            onCheckedChange={() => selectOption(question, option.value)}
+            onFocus={() => setActiveOptionIndex(index)}
+            onKeyDown={handleOptionKeyDown}
+            className="focus-visible:ring-0"
+          />
+          {labelContent}
+        </label>
+      );
+    }
     return (
       <button
         key={option.value}
@@ -753,51 +739,26 @@ function ElicitationDialogContent({
           optionRefs.current[index] = node;
         }}
         type="button"
-        role={question.multiSelect ? "checkbox" : "option"}
-        aria-selected={question.multiSelect ? undefined : isSelected}
-        aria-checked={question.multiSelect ? isSelected : undefined}
-        tabIndex={isActive || (activeOptionIndex < 0 && index === 0) ? 0 : -1}
+        role="option"
+        aria-selected={isSelected}
+        tabIndex={tabIndex}
         onClick={() => selectOption(question, option.value)}
         onFocus={() => setActiveOptionIndex(index)}
         onKeyDown={handleOptionKeyDown}
         className={cn(
-          // 原因：键盘 focus 的 hover 填色会盖住已选状态；焦点用独立 ring 表达。
-          "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-input-border-focused",
-          isSelected ? "bg-selected" : isActive ? "bg-hover" : "hover:bg-hover",
+          rowClassName,
+          "outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
         )}
       >
-        {question.multiSelect ? (
-          <span
-            className={cn(
-              "flex size-4 shrink-0 items-center justify-center rounded-sm border",
-              isSelected
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-input-border bg-input text-transparent",
-            )}
-          >
-            <CheckIcon className="size-3" />
-          </span>
-        ) : (
-          <span
-            className={cn(
-              "w-5 shrink-0 self-center text-ui-base font-medium",
-              isSelected ? "text-foreground" : "text-foreground-subtlest",
-            )}
-          >
-            {index + 1}.
-          </span>
-        )}
-        {/* 界面字号可动态增大，固定 20px 行高会让大字号文字贴边或裁切。*/}
-        <span className="min-w-0 flex-1 text-ui-base leading-normal">
-          <span className="text-ui-base font-medium leading-normal text-foreground">
-            {optionLabel}
-          </span>
-          {optionDescription ? (
-            <span className="ml-2 text-ui-base leading-normal text-foreground-subtle">
-              {optionDescription}
-            </span>
-          ) : null}
+        <span
+          className={cn(
+            "w-5 shrink-0 self-center text-ui-base font-medium",
+            isSelected ? "text-foreground" : "text-foreground-subtlest",
+          )}
+        >
+          {index + 1}.
         </span>
+        {labelContent}
       </button>
     );
   };
@@ -822,16 +783,12 @@ function ElicitationDialogContent({
         )}
       >
         {question.multiSelect ? (
-          <span
-            className={cn(
-              "flex size-4 shrink-0 items-center justify-center rounded-sm border",
-              isSelected
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-input-border bg-input text-transparent",
-            )}
-          >
-            <CheckIcon className="size-3" />
-          </span>
+          <Checkbox
+            checked={isSelected}
+            tabIndex={-1}
+            aria-hidden="true"
+            className="pointer-events-none"
+          />
         ) : (
           <span
             className={cn(
@@ -942,13 +899,13 @@ function ElicitationDialogContent({
   const stopCountdownLabel = intl.formatMessage({ id: "taskList.stopCountdown" });
   const countdownButton =
     countdownSeconds !== null ? (
-      <Button
+      <TooltipButton
         type="button"
         size="xs"
         variant="secondary"
         data-elicitation-countdown-seconds={countdownSeconds}
         aria-label={stopCountdownLabel}
-        title={stopCountdownLabel}
+        hint={stopCountdownLabel}
         onClick={() => reportFirstInteraction("countdown")}
         className="min-w-10 px-1.5 tabular-nums text-foreground-subtle"
       >
@@ -956,7 +913,7 @@ function ElicitationDialogContent({
           { id: "chat.elicitation.countdownSeconds" },
           { seconds: String(countdownSeconds) },
         )}
-      </Button>
+      </TooltipButton>
     ) : null;
 
   return (
@@ -1002,13 +959,13 @@ function ElicitationDialogContent({
                   {titleQuestion}
                 </span>
                 {shouldOfferQuestionCollapse ? (
-                  <Button
+                  <TooltipButton
                     type="button"
                     size="xs"
                     variant="ghost"
                     aria-expanded={isQuestionExpanded}
                     aria-label={questionCollapseLabel}
-                    title={questionCollapseLabel}
+                    hint={questionCollapseLabel}
                     onClick={() => setIsQuestionExpanded((expanded) => !expanded)}
                     className="mt-2 hidden max-md:inline-flex"
                   >
@@ -1018,18 +975,18 @@ function ElicitationDialogContent({
                       <ChevronDown className="size-3" />
                     )}
                     <span>{questionCollapseLabel}</span>
-                  </Button>
+                  </TooltipButton>
                 ) : null}
               </div>
               <div className="flex items-center gap-1 text-ui-base font-medium leading-tight text-foreground-subtlest">
                 {countdownButton}
-                <Button
+                <TooltipButton
                   type="button"
                   size="icon-xs"
                   variant="ghost"
                   aria-expanded={isDialogExpanded}
                   aria-label={dialogCollapseLabel}
-                  title={dialogCollapseLabel}
+                  hint={dialogCollapseLabel}
                   onClick={() => setIsDialogExpanded((expanded) => !expanded)}
                   className="hidden max-md:inline-flex"
                 >
@@ -1038,13 +995,13 @@ function ElicitationDialogContent({
                   ) : (
                     <ChevronUp className="size-3" />
                   )}
-                </Button>
-                <Button
+                </TooltipButton>
+                <TooltipButton
                   type="button"
                   size="icon-xs"
                   variant="ghost"
                   disabled={!canGoPreviousPage}
-                  title={intl.formatMessage({
+                  hint={intl.formatMessage({
                     id: "chat.elicitation.previousQuestion",
                   })}
                   aria-label={intl.formatMessage({
@@ -1053,16 +1010,16 @@ function ElicitationDialogContent({
                   onClick={goPreviousPage}
                 >
                   <ChevronLeft className="size-3" />
-                </Button>
+                </TooltipButton>
                 <span className="min-w-10 text-center">
                   {`${Math.min(questionIndex + 1, Math.max(questions.length, 1))} / ${Math.max(questions.length, 1)}`}
                 </span>
-                <Button
+                <TooltipButton
                   type="button"
                   size="icon-xs"
                   variant="ghost"
                   disabled={!canGoNextPage}
-                  title={intl.formatMessage({
+                  hint={intl.formatMessage({
                     id: "chat.elicitation.nextQuestion",
                   })}
                   aria-label={intl.formatMessage({
@@ -1071,7 +1028,7 @@ function ElicitationDialogContent({
                   onClick={goNextPage}
                 >
                   <ChevronRight className="size-3" />
-                </Button>
+                </TooltipButton>
               </div>
             </div>
 
@@ -1116,17 +1073,17 @@ function ElicitationDialogContent({
               <span className="shrink-0 text-ui-base font-medium text-foreground-subtlest">
                 {`${Math.min(questionIndex + 1, Math.max(questions.length, 1))} / ${Math.max(questions.length, 1)}`}
               </span>
-              <Button
+              <TooltipButton
                 type="button"
                 size="icon-xs"
                 variant="ghost"
                 aria-expanded={isDialogExpanded}
                 aria-label={dialogCollapseLabel}
-                title={dialogCollapseLabel}
+                hint={dialogCollapseLabel}
                 onClick={() => setIsDialogExpanded(true)}
               >
                 <ChevronUp className="size-3" />
-              </Button>
+              </TooltipButton>
             </div>
           ) : null}
 

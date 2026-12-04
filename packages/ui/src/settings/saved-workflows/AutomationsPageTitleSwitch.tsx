@@ -1,6 +1,5 @@
-import { useCallback, type KeyboardEvent } from "react";
 import { TID_AUTOMATIONS_PAGE_TAB, testId } from "@lcode/shared";
-import { cn } from "@/components/lib/utils.js";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 /** 自动化页的两个顶级标签。 */
@@ -47,48 +46,25 @@ export function AutomationsPageTitleSwitch({
   onValueChange: (tab: AutomationsPageTab) => void;
 }) {
   const { intl } = useLCodeIntl();
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLDivElement>) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
-      const index = AUTOMATIONS_PAGE_TABS.indexOf(value);
-      const next =
-        AUTOMATIONS_PAGE_TABS[
-          (index + (event.key === "ArrowRight" ? 1 : -1) + AUTOMATIONS_PAGE_TABS.length) %
-            AUTOMATIONS_PAGE_TABS.length
-        ]!;
-      onValueChange(next);
-    },
-    [onValueChange, value],
-  );
 
   return (
-    <div
-      role="tablist"
-      aria-label={intl.formatMessage({ id: "automations.pageTab.ariaLabel" })}
-      className="flex items-baseline gap-5"
-      onKeyDown={handleKeyDown}
-    >
-      {AUTOMATIONS_PAGE_TABS.map((tab) => {
-        const active = tab === value;
-        return (
-          <button
+    <Tabs value={value} onValueChange={(next) => onValueChange(next as AutomationsPageTab)}>
+      <TabsList
+        variant="line"
+        aria-label={intl.formatMessage({ id: "automations.pageTab.ariaLabel" })}
+        className="min-h-0 items-baseline gap-5 bg-transparent p-0"
+      >
+        {AUTOMATIONS_PAGE_TABS.map((tab) => (
+          <TabsTrigger
             key={tab}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            tabIndex={active ? 0 : -1}
+            value={tab}
             data-testid={testId(TID_AUTOMATIONS_PAGE_TAB, tab)}
-            onClick={() => onValueChange(tab)}
-            className={cn(
-              "rounded-md text-ui-xl font-medium leading-tight tracking-[0.114px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
-              active ? "text-foreground" : "text-foreground-subtle hover:text-foreground",
-            )}
+            className="min-h-0 flex-none rounded-md border-0 px-0 py-0 text-ui-xl font-medium leading-tight tracking-[0.114px] text-foreground-subtle after:hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused focus-visible:outline-none data-active:bg-transparent data-active:text-foreground"
           >
             {intl.formatMessage({ id: `automations.pageTab.${tab}` })}
-          </button>
-        );
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }

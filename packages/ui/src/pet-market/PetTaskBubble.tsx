@@ -7,6 +7,8 @@ import {
   CircleAlert,
   Hourglass,
 } from "lucide-react";
+import { cn } from "@/components/lib/utils.js";
+import { Progress } from "@/components/ui/progress.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
 import { formatConversationWorkDuration } from "@/v4/conversationWorkDuration.js";
@@ -123,19 +125,12 @@ export function PetTaskBubble({
       </div>
       {planLabel ? <span className="shrink-0 text-foreground-subtle">{planLabel}</span> : null}
       {plan || running ? (
-        <div
-          className="h-1 shrink-0 overflow-hidden rounded-full bg-foreground/10"
-          role="progressbar"
+        <Progress
+          value={plan ? percent : 35}
           aria-label={planLabel ?? label}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-        >
-          <div
-            className={`h-full rounded-full bg-icon-blue ${plan ? "" : "pet-task-indeterminate"}`}
-            style={{ width: plan ? `${percent}%` : "35%" }}
-          />
-        </div>
+          className="h-1 shrink-0 rounded-full bg-foreground/10"
+          indicatorClassName={cn("bg-icon-blue", !plan && "pet-task-indeterminate")}
+        />
       ) : null}
     </section>
   );

@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { LoaderIcon } from "lucide-react";
+import { Label } from "@/components/ui/label.js";
 
 interface GitBranchCreateDialogProps {
   open: boolean;
@@ -63,14 +64,14 @@ export function GitBranchCreateDialog({
           }}
         >
           <div className="space-y-2">
-            <label
+            <Label
               htmlFor="git-branch-switcher-create-input"
               className="inline-flex text-ui-base font-medium text-foreground-subtle"
             >
               {intl.formatMessage({
                 id: "git.branchSwitcher.createDialog.nameLabel",
               })}
-            </label>
+            </Label>
             <Input
               id="git-branch-switcher-create-input"
               size="lg"

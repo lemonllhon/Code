@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 const COLLAPSED_USER_INPUT_CONTENT_MAX_HEIGHT_PX = 120;
@@ -122,13 +122,13 @@ export function ConversationUserInputBody({
             expanded ? "w-full pt-2" : "absolute inset-x-0 bottom-0 mx-auto",
           )}
         >
-          <Button
+          <TooltipButton
             type="button"
             size="sm"
             variant="outline"
             aria-label={toggleLabel}
             aria-expanded={expanded}
-            title={toggleLabel}
+            hint={toggleLabel}
             onClick={() => setExpanded((current) => !current)}
             className="rounded-full bg-background shadow-sm backdrop-blur-sm transition-colors"
           >
@@ -137,7 +137,7 @@ export function ConversationUserInputBody({
             ) : (
               <ChevronDownIcon aria-hidden="true" className="size-4" />
             )}
-          </Button>
+          </TooltipButton>
         </div>
       ) : null}
     </div>

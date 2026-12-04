@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
 import { cn } from "@/components/lib/utils.js";
 
 export interface OnboardingChoiceOption<T extends string> {
@@ -27,21 +28,24 @@ export function OnboardingChoiceGroup<T extends string>({
   columns?: 1 | 2;
 }) {
   return (
-    <div className="mt-6" role="radiogroup" aria-label={label}>
+    <div className="mt-6">
       <p className="text-ui-sm font-medium text-foreground-subtle">{label}</p>
-      <div className={cn("mt-3 grid gap-2", columns === 2 && "sm:grid-cols-2")}>
+      <RadioGroup
+        aria-label={label}
+        value={value}
+        disabled={saving}
+        onValueChange={(next) => onSelect(next as T)}
+        className={cn("mt-3 grid gap-2", columns === 2 && "sm:grid-cols-2")}
+      >
         {options.map((option) => {
           const selected = option.value === value;
           return (
-            <button
+            <RadioGroupItem
               key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
+              value={option.value}
               disabled={saving}
-              onClick={() => onSelect(option.value)}
               className={cn(
-                "flex min-w-0 items-start gap-3 rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+                "flex min-w-0 items-start gap-3 rounded-xl border p-4 text-left",
                 selected
                   ? "border-foreground/60 bg-card-selected dark:border-foreground/50"
                   : "border-card-border bg-card hover:border-border-hover hover:bg-surface-hover dark:border-border/60 dark:bg-transparent dark:hover:bg-surface/60",
@@ -64,10 +68,10 @@ export function OnboardingChoiceGroup<T extends string>({
               >
                 {selected ? <Check className="size-3" /> : null}
               </span>
-            </button>
+            </RadioGroupItem>
           );
         })}
-      </div>
+      </RadioGroup>
     </div>
   );
 }

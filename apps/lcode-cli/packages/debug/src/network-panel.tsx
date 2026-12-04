@@ -1,3 +1,4 @@
+import { Button, InputGroup, InputGroupAddon, InputGroupInput, Label } from "@lcode/ui/controls";
 import { AlertTriangle, Check, Clipboard, Globe2, Search, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { NetworkCaptureStatus, NetworkRequestRecord } from "./shared";
@@ -28,33 +29,40 @@ export function NetworkPage(props: {
   return (
     <div className="network-page">
       <section className="network-control-strip" aria-label="网络请求过滤">
-        <label>
-          <span>过滤</span>
-          <div className="input-with-icon">
-            <Search size={16} />
-            <input
+        <div className="debug-field">
+          <Label className="debug-field-label" htmlFor="debug-network-filter">
+            过滤
+          </Label>
+          <InputGroup className="h-9">
+            <InputGroupAddon>
+              <Search className="size-4 text-foreground-subtle" aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              id="debug-network-filter"
               value={props.filter}
               onChange={(event) => props.onFilterChange(event.target.value)}
               placeholder="trace、host、URL、method"
             />
-          </div>
-        </label>
-        <button
-          className="secondary-button"
+          </InputGroup>
+        </div>
+        <Button
+          className="h-9 px-3"
           disabled={!props.activeTraceId}
           onClick={() => props.onFilterChange(props.activeTraceId)}
           type="button"
+          variant="outline"
         >
           当前 Trace
-        </button>
-        <button
-          className="secondary-button"
+        </Button>
+        <Button
+          className="h-9 px-3"
           disabled={!props.filter}
           onClick={() => props.onFilterChange("")}
           type="button"
+          variant="outline"
         >
           清空
-        </button>
+        </Button>
       </section>
       <NetworkPanel
         activeTraceId={props.activeTraceId}
@@ -131,21 +139,29 @@ function NetworkPanel(props: {
           <div className="env-copy-toolbar">
             <div className="segmented-control" aria-label="环境变量 shell 格式">
               {(Object.keys(envShellLabels) as EnvShell[]).map((shell) => (
-                <button
+                <Button
                   aria-pressed={envShell === shell}
-                  className={envShell === shell ? "active" : ""}
+                  className={envShell === shell ? "segment-tab active" : "segment-tab"}
                   key={shell}
                   onClick={() => setEnvShell(shell)}
+                  size="sm"
                   type="button"
+                  variant={envShell === shell ? "secondary" : "ghost"}
                 >
                   {envShellLabels[shell]}
-                </button>
+                </Button>
               ))}
             </div>
-            <button className="copy-button" onClick={() => void copyEnvCommand()} type="button">
+            <Button
+              className="gap-1.5"
+              onClick={() => void copyEnvCommand()}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
               {copiedShell === envShell ? <Check size={15} /> : <Clipboard size={15} />}
               <span>{copiedShell === envShell ? "已复制" : "复制环境"}</span>
-            </button>
+            </Button>
           </div>
           <pre className="env-command">
             <code>{envCommand}</code>
@@ -178,14 +194,16 @@ function NetworkPanel(props: {
               <span>{formatBytes(request.requestBodyBytes)} up</span>
               <span>{formatBytes(request.responseBodyBytes)} down</span>
               {request.traceId ? (
-                <button
-                  className="trace-chip"
+                <Button
+                  className="trace-chip h-6 rounded-full px-2"
                   onClick={() => props.onTraceSelect(request.traceId ?? "")}
+                  size="xs"
                   title="选择这个 Trace"
                   type="button"
+                  variant="outline"
                 >
                   {request.traceId}
-                </button>
+                </Button>
               ) : (
                 <code>未归因</code>
               )}

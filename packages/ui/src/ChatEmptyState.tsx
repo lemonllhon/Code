@@ -17,7 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
-import { InputGroup, InputGroupAddon } from "@/components/ui/input-group.js";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group.js";
 import {
   ChevronDownIcon,
   Folder,
@@ -300,15 +300,15 @@ export function ChatEmptyWorkspacePreviewMenu({
           className="p-1 border-b border-border"
           onKeyDown={(event) => event.stopPropagation()}
         >
-          <InputGroup className="h-8 border-0 !bg-transparent hover:border-input-border-hover ">
-            <input
+          <InputGroup className="min-h-8 border-0 !bg-transparent hover:border-input-border-hover ">
+            <InputGroupInput
               data-slot="command-input"
               value={workspaceSearchQuery}
               placeholder={intl.formatMessage({
                 id: "chat.empty.workspaceSearchPlaceholder",
               })}
               onChange={(event) => setWorkspaceSearchQuery(event.target.value)}
-              className="w-full text-ui-base/relaxed text-foreground outline-hidden placeholder:text-foreground-subtlest disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full px-0 text-ui-base/relaxed text-foreground placeholder:text-foreground-subtlest"
             />
             <InputGroupAddon>
               <SearchIcon className="size-4 shrink-0 text-foreground-subtlest" />

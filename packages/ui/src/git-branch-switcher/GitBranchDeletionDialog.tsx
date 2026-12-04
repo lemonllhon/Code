@@ -3,6 +3,7 @@ import { InfoIcon, Trash2Icon } from "lucide-react";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useGitBranchDeletion } from "@/hooks/useGitBranchDeletion.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
 import { GitBranchInUseDialog } from "./GitBranchInUseDialog.js";
 import {
@@ -27,7 +28,7 @@ export function GitBranchDeleteButton({
   const { intl } = useLCodeIntl();
   const protectedBranch = branch.isCurrent || Boolean(branch.checkedOutPath);
   return (
-    <Button
+    <TooltipButton
       type="button"
       variant="ghost"
       size="icon-sm"
@@ -39,7 +40,7 @@ export function GitBranchDeleteButton({
         { id: protectedBranch ? "git.branchDelete.inspect" : "git.branchDelete.action" },
         { name: branch.name },
       )}
-      title={intl.formatMessage(
+      hint={intl.formatMessage(
         { id: protectedBranch ? "git.branchDelete.inUse" : "git.branchDelete.action" },
         { name: branch.name },
       )}
@@ -56,7 +57,7 @@ export function GitBranchDeleteButton({
       ) : (
         <Trash2Icon className="size-4" />
       )}
-    </Button>
+    </TooltipButton>
   );
 }
 

@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { DiffViewer } from "@/components/ui/diff-viewer.js";
 import type { GitHistoryFile } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -29,16 +29,16 @@ export function GitHistoryDiff({
         <span className="min-w-0 flex-1 truncate text-ui-sm" title={file.path}>
           {file.path}
         </span>
-        <Button
+        <TooltipButton
           size="icon-sm"
           variant="ghost"
           disabled={disabled}
           aria-label={label}
-          title={label}
+          hint={label}
           onClick={onClose}
         >
           <X className="size-3.5" />
-        </Button>
+        </TooltipButton>
       </div>
       {text(file.before) && text(file.after) ? (
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden" data-testid="git-history-diff">

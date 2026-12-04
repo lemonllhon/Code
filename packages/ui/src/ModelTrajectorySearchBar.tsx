@@ -1,6 +1,7 @@
 import { ArrowDownIcon, ArrowUpIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group.js";
 import type { IntlShape } from "@/ModelTrajectoryPaneParts.js";
 
 export function ModelTrajectorySearchBar({
@@ -32,12 +33,14 @@ export function ModelTrajectorySearchBar({
   const disabled = matchCount === 0;
 
   return (
-    <div
+    <InputGroup
       data-trajectory-search-bar=""
-      className="mt-2 flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-input-border bg-input px-2"
+      className="mt-2 min-h-8 min-w-0 gap-1 rounded-lg px-0 pr-2"
     >
-      <SearchIcon className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
-      <input
+      <InputGroupAddon align="inline-start" className="py-0 pl-2 pr-0 text-foreground-subtle">
+        <SearchIcon className="size-3.5 shrink-0" aria-hidden="true" />
+      </InputGroupAddon>
+      <InputGroupInput
         ref={inputRef}
         type="search"
         value={query}
@@ -53,45 +56,45 @@ export function ModelTrajectorySearchBar({
         }}
         placeholder={intl.formatMessage({ id: "modelTrajectory.searchPlaceholder" })}
         aria-label={intl.formatMessage({ id: "modelTrajectory.search" })}
-        className="min-w-0 flex-1 bg-transparent text-ui-sm text-foreground outline-none placeholder:text-foreground-subtlest [&::-webkit-search-cancel-button]:appearance-none"
+        className="min-w-0 flex-1 px-1.5 text-ui-sm [&::-webkit-search-cancel-button]:appearance-none"
       />
       <span className="w-12 shrink-0 text-center font-mono text-ui-xs tabular-nums text-foreground-subtle">
         {matchCount > 0 ? `${activeIndex + 1}/${matchCount}` : "0/0"}
       </span>
       <span className="flex shrink-0 items-center gap-0.5 border-l border-border pl-1.5">
-        <Button
+        <TooltipButton
           type="button"
           variant="ghost"
           size="icon-xs"
           disabled={disabled}
           aria-label={previousLabel}
-          title={previousLabel}
+          hint={previousLabel}
           onClick={() => onMove("previous")}
         >
           <ArrowUpIcon className="size-3.5" />
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
           type="button"
           variant="ghost"
           size="icon-xs"
           disabled={disabled}
           aria-label={nextLabel}
-          title={nextLabel}
+          hint={nextLabel}
           onClick={() => onMove("next")}
         >
           <ArrowDownIcon className="size-3.5" />
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
           type="button"
           variant="ghost"
           size="icon-xs"
           aria-label={closeLabel}
-          title={closeLabel}
+          hint={closeLabel}
           onClick={onClose}
         >
           <XIcon className="size-3.5" />
-        </Button>
+        </TooltipButton>
       </span>
-    </div>
+    </InputGroup>
   );
 }

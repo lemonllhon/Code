@@ -7,6 +7,7 @@ import type { useGitBackup } from "@/hooks/useGitBackup.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { GitBackupDestinationFields } from "./GitBackupDestinationFields.js";
 import { GitBackupResultDetails } from "./GitBackupResultDetails.js";
+import { Label } from "@/components/ui/label.js";
 
 export function GitBackupDestinationPanel({
   backup,
@@ -31,12 +32,12 @@ export function GitBackupDestinationPanel({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 space-y-1">
           <h4 className="text-ui-base font-medium">{name}</h4>
-          <label htmlFor={enabledId} className="block text-ui-caption text-foreground-subtle">
+          <Label htmlFor={enabledId} className="block text-ui-caption text-foreground-subtle">
             {intl.formatMessage(
               { id: "settings.gitBackup.destinationEnabled" },
               { provider: name },
             )}
-          </label>
+          </Label>
           <p className="text-ui-caption text-foreground-subtle">
             {intl.formatMessage({ id: "settings.gitBackup.destinationEnabled.note" })}
           </p>

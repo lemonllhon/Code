@@ -45,6 +45,7 @@ import {
   type SavedWorkflowArgFieldError,
 } from "@/settings/saved-workflows/savedWorkflowArgsForm.js";
 import type { SavedWorkflowLaunchError } from "@/settings/saved-workflows/useSavedWorkflowLauncher.js";
+import { Label } from "@/components/ui/label.js";
 
 interface SavedWorkflowLaunchDialogProps {
   entry: LCodeSavedWorkflowEntry | null;
@@ -219,12 +220,12 @@ export function SavedWorkflowLaunchDialog({
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <div className="flex items-center gap-2">
-                        <label
+                        <Label
                           htmlFor={inputId}
                           className="font-mono text-ui-base font-medium text-foreground"
                         >
                           {field.name}
-                        </label>
+                        </Label>
                         {field.required ? (
                           <span className="rounded-sm border border-border px-1.5 py-0.5 text-ui-xs leading-none text-foreground-subtlest">
                             {intl.formatMessage({ id: "workflows.hub.launch.required" })}

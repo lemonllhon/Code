@@ -4,6 +4,7 @@ import type {
   ConversationShareFailureIssue,
   ConversationSharePreflightResult,
 } from "@lcode/services";
+import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover.js";
@@ -156,27 +157,30 @@ function ConversationShareSelectionDockImpl({
           <span className="flex size-5 shrink-0 items-center justify-center">
             {statusCount > 0 || checking ? (
               <Popover>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    data-testid="conversation-share-selection-preflight-status"
-                    aria-label={statusLabel}
-                    title={statusLabel}
-                    aria-busy={checking}
-                    className="flex size-5 items-center justify-center rounded-md text-foreground-subtle outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                  >
-                    {checking ? (
-                      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                    ) : blockingIssues.length > 0 ? (
-                      <AlertCircle className="size-4 text-destructive" aria-hidden="true" />
-                    ) : skippableWarnings.length > 0 ? (
-                      <AlertTriangle className="size-4 text-warning" aria-hidden="true" />
-                    ) : (
-                      <Info className="size-4" aria-hidden="true" />
-                    )}
-                    <span className="sr-only">{statusLabel}</span>
-                  </button>
-                </PopoverTrigger>
+                <ControlHintTooltip title={statusLabel} standalone>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      data-testid="conversation-share-selection-preflight-status"
+                      aria-label={statusLabel}
+                      aria-busy={checking}
+                      className="text-foreground-subtle"
+                    >
+                      {checking ? (
+                        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                      ) : blockingIssues.length > 0 ? (
+                        <AlertCircle className="size-4 text-destructive" aria-hidden="true" />
+                      ) : skippableWarnings.length > 0 ? (
+                        <AlertTriangle className="size-4 text-warning" aria-hidden="true" />
+                      ) : (
+                        <Info className="size-4" aria-hidden="true" />
+                      )}
+                      <span className="sr-only">{statusLabel}</span>
+                    </Button>
+                  </PopoverTrigger>
+                </ControlHintTooltip>
                 <PopoverContent
                   side="top"
                   align="start"
@@ -207,27 +211,31 @@ function ConversationShareSelectionDockImpl({
                             {blockingIssues.includes(issue) &&
                             issue.productTurnId !== undefined &&
                             onDeselectTurn ? (
-                              <button
+                              <Button
                                 type="button"
-                                className="w-fit rounded-sm text-ui-xs font-medium text-foreground underline underline-offset-2 hover:text-foreground-subtle focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                                variant="link"
+                                size="xs"
+                                className="h-auto min-h-0 w-fit px-0 py-0 text-ui-xs font-medium text-foreground underline underline-offset-2 hover:text-foreground-subtle"
                                 onClick={() => onDeselectTurn(issue.productTurnId!)}
                               >
                                 {intl.formatMessage({ id: "conversationShare.issue.deselectTurn" })}
-                              </button>
+                              </Button>
                             ) : null}
                             {blockingIssues.includes(issue) &&
                             issue.scope === "transport" &&
                             onRetryPreflight ? (
-                              <button
+                              <Button
                                 type="button"
+                                variant="link"
+                                size="xs"
                                 data-testid="conversation-share-preflight-retry"
-                                className="w-fit rounded-sm text-ui-xs font-medium text-foreground underline underline-offset-2 hover:text-foreground-subtle focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                                className="h-auto min-h-0 w-fit px-0 py-0 text-ui-xs font-medium text-foreground underline underline-offset-2 hover:text-foreground-subtle"
                                 onClick={onRetryPreflight}
                               >
                                 {intl.formatMessage({
                                   id: "conversationShare.issue.retryPreflight",
                                 })}
-                              </button>
+                              </Button>
                             ) : null}
                           </li>
                         ))}

@@ -3,6 +3,15 @@ import type {
   ProviderUsageMetrics,
   ProviderUsageSnapshot,
 } from "@lcode/shared";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableContainer,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "@/components/controls/DataTable.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatCompactNumber } from "./usageStatsUiParts.js";
@@ -79,40 +88,49 @@ export function ProviderUsageGroups({
     <section aria-label={title} className="min-w-0 space-y-3 rounded-xl border border-border p-4">
       <h3 className="text-ui-base font-medium">{title}</h3>
       {groups.length ? (
-        <div className="overflow-x-auto">
-          <table className="min-w-md w-full text-left text-ui-sm">
-            <thead>
-              <tr className="text-foreground-subtle">
-                <th className="py-2 pr-4 font-normal">{m("name")}</th>
-                <th className="whitespace-nowrap px-2 font-normal">{m("requests")}</th>
-                <th className="whitespace-nowrap px-2 font-normal">{m("tokens")}</th>
-                <th className="whitespace-nowrap px-2 font-normal">{m("errors")}</th>
-              </tr>
-            </thead>
-            <tbody>
+        <DataTableContainer className="border-0 bg-transparent">
+          <DataTable className="min-w-md">
+            <DataTableHeader className="bg-transparent">
+              <DataTableRow className="hover:bg-transparent">
+                <DataTableHead className="px-0 py-2 pr-4 text-ui-sm font-normal">
+                  {m("name")}
+                </DataTableHead>
+                <DataTableHead className="px-2 py-2 text-ui-sm font-normal">
+                  {m("requests")}
+                </DataTableHead>
+                <DataTableHead className="px-2 py-2 text-ui-sm font-normal">
+                  {m("tokens")}
+                </DataTableHead>
+                <DataTableHead className="px-2 py-2 text-ui-sm font-normal">
+                  {m("errors")}
+                </DataTableHead>
+              </DataTableRow>
+            </DataTableHeader>
+            <DataTableBody>
               {groups.map((group) => (
-                <tr
+                <DataTableRow
                   key={[group.providerId, group.accountConnectionId, group.modelId].join(":")}
-                  className="border-t border-border"
                 >
                   {/* 长邮箱可在任意位置换行，避免表格的最小内容宽度撑破窄屏。 */}
-                  <td className="w-full wrap-anywhere py-2 pr-4">{label(group)}</td>
-                  <td className="whitespace-nowrap px-2 font-mono tabular-nums">
+                  <DataTableCell className="w-full wrap-anywhere px-0 py-2 pr-4">
+                    {label(group)}
+                  </DataTableCell>
+                  <DataTableCell className="whitespace-nowrap px-2 font-mono tabular-nums">
                     {group.requestCount}
-                  </td>
-                  <td className="whitespace-nowrap px-2 font-mono tabular-nums">
+                  </DataTableCell>
+                  <DataTableCell className="whitespace-nowrap px-2 font-mono tabular-nums">
                     {group.knownUsageRequests
                       ? formatCompactNumber(locale, group.totalTokens)
                       : m("unknown")}
-                  </td>
-                  <td className="whitespace-nowrap px-2 font-mono tabular-nums">
+                  </DataTableCell>
+                  <DataTableCell className="whitespace-nowrap px-2 font-mono tabular-nums">
                     {group.errorCount}
-                  </td>
-                </tr>
+                  </DataTableCell>
+                </DataTableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </DataTableBody>
+          </DataTable>
+        </DataTableContainer>
       ) : (
         <p className="text-ui-sm text-foreground-subtle">{m("empty")}</p>
       )}
@@ -139,46 +157,52 @@ export function ProviderUsageRequests({
       className="min-w-0 space-y-3 rounded-xl border border-border p-4"
     >
       <h3 className="text-ui-base font-medium">{m("recent")}</h3>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-ui-sm">
-          <thead>
-            <tr className="text-foreground-subtle">
+      <DataTableContainer className="border-0 bg-transparent">
+        <DataTable>
+          <DataTableHeader className="bg-transparent">
+            <DataTableRow className="hover:bg-transparent">
               {["time", "provider", "account", "model", "status", "tokens", "duration"].map(
                 (key) => (
-                  <th key={key} className="whitespace-nowrap px-2 py-2 font-normal first:pl-0">
+                  <DataTableHead key={key} className="px-2 py-2 text-ui-sm font-normal first:pl-0">
                     {m(key)}
-                  </th>
+                  </DataTableHead>
                 ),
               )}
-            </tr>
-          </thead>
-          <tbody>
+            </DataTableRow>
+          </DataTableHeader>
+          <DataTableBody>
             {snapshot.requests.map((request) => (
-              <tr className="border-t border-border" key={request.id}>
-                <td className="whitespace-nowrap py-2 pr-2">
+              <DataTableRow key={request.id}>
+                <DataTableCell className="whitespace-nowrap px-0 py-2 pr-2">
                   {new Date(request.startedAt).toLocaleString(locale)}
-                </td>
-                <td className="max-w-40 break-words px-2">{providerLabel(request.providerId)}</td>
-                <td className="max-w-40 break-words px-2">
+                </DataTableCell>
+                <DataTableCell className="max-w-40 break-words px-2">
+                  {providerLabel(request.providerId)}
+                </DataTableCell>
+                <DataTableCell className="max-w-40 break-words px-2">
                   {accountLabel(request.accountConnectionId)}
-                </td>
-                <td className="max-w-40 break-words px-2">{request.modelId}</td>
-                <td className="whitespace-nowrap px-2">{m(`status.${request.status}`)}</td>
-                <td className="px-2 font-mono tabular-nums">
+                </DataTableCell>
+                <DataTableCell className="max-w-40 break-words px-2">
+                  {request.modelId}
+                </DataTableCell>
+                <DataTableCell className="whitespace-nowrap px-2">
+                  {m(`status.${request.status}`)}
+                </DataTableCell>
+                <DataTableCell className="px-2 font-mono tabular-nums">
                   {request.totalTokens === null
                     ? m("unknown")
                     : formatCompactNumber(locale, request.totalTokens)}
-                </td>
-                <td className="whitespace-nowrap px-2 font-mono tabular-nums">
+                </DataTableCell>
+                <DataTableCell className="whitespace-nowrap px-2 font-mono tabular-nums">
                   {request.durationMs === null
                     ? m("unknown")
                     : `${Math.round(request.durationMs)} ms`}
-                </td>
-              </tr>
+                </DataTableCell>
+              </DataTableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </DataTableBody>
+        </DataTable>
+      </DataTableContainer>
       {!snapshot.requests.length ? (
         <p className="text-ui-sm text-foreground-subtle">{m("empty")}</p>
       ) : null}

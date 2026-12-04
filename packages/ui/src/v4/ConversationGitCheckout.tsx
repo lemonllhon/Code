@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { GitRepositorySummary } from "@lcode/shared";
 import { GitBranchIcon, GitGraph } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { GitBranchSwitcher } from "@/GitBranchSwitcher.js";
 import { resolveGitBranchTriggerLabel } from "@/git-branch-switcher/display.js";
 import { GitGraphDialog } from "@/git-graph/GitGraphDialog.js";
@@ -67,16 +67,16 @@ export function ConversationGitCheckout({
       <span className="min-w-0 flex-1 truncate" title={branchLabel}>
         {branchLabel}
       </span>
-      <Button
+      <TooltipButton
         type="button"
         size="icon-sm"
         variant="ghost"
         aria-label={graphLabel}
-        title={graphLabel}
+        hint={graphLabel}
         onClick={() => setGraphOpen(true)}
       >
         <GitGraph className="size-4" />
-      </Button>
+      </TooltipButton>
       <GitGraphDialog
         open={graphOpen}
         onOpenChange={setGraphOpen}

@@ -27,7 +27,12 @@ export async function runWorktreePublicationCase({
         await dialog.getByTestId("worktree-integration-status").innerText(),
         /合并结果已准备，等待审核；目标分支尚未更新/,
       );
-      await dialog.getByTestId("worktree-technical-details").locator("summary").click();
+      // ReviewDetails 已迁移到 Radix Disclosure，触发器改为 collapsible-trigger 按钮。
+      await dialog
+        .getByTestId("worktree-technical-details")
+        .locator('[data-slot="collapsible-trigger"]')
+        .first()
+        .click();
       const evidence = await dialog.getByTestId("worktree-integration-evidence").innerText();
       assert.match(evidence, /来源提交/);
       assert.match(evidence, /共同祖先/);
@@ -49,7 +54,11 @@ export async function runWorktreePublicationCase({
       await configure({ failPublication: false });
       await dialog.getByTestId("worktree-publish").click();
       const publish = page.getByTestId("worktree-remote-publication");
-      await dialog.getByTestId("worktree-completed-evidence").locator("summary").first().click();
+      await dialog
+        .getByTestId("worktree-completed-evidence")
+        .locator('[data-slot="collapsible-trigger"]')
+        .first()
+        .click();
       assert.match(
         await dialog.getByTestId("worktree-integration-status").innerText(),
         /已合并到 L-GO/,

@@ -16,6 +16,7 @@ import { X, Check, Info, LoaderCircle, SquareCode, TriangleAlert } from "lucide-
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ClientSceneLucideIcon } from "@/components/ClientSceneLucideIcon.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { cn } from "@/components/lib/utils.js";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -309,13 +310,13 @@ export function ConversationDraftSuggestedPrompts({
                 data-slot="button"
                 data-draft-suggested-plugin-popover-anchor={isPopoverAnchor ? "true" : undefined}
               >
-                <Button
+                <TooltipButton
                   type="button"
                   variant="outline"
                   size="lg"
                   data-draft-suggested-prompt={item.id}
                   aria-label={label}
-                  title={label}
+                  hint={label}
                   disabled={!onSelect || disabled}
                   onClick={onSelect ? () => onSelect(item) : undefined}
                   className="lcode-draft-prompt-waterfall h-8 min-w-0 justify-start gap-1.5 overflow-hidden rounded-lg px-3 text-left text-ui-caption font-normal leading-4.5 text-foreground"
@@ -337,7 +338,7 @@ export function ConversationDraftSuggestedPrompts({
                   >
                     {label}
                   </span>
-                </Button>
+                </TooltipButton>
               </PopoverAnchor>
               {isPopoverAnchor ? (
                 <DraftSuggestedPluginActionPopoverContent state={pluginActionPopover} />

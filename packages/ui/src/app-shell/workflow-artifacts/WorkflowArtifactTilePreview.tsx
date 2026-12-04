@@ -6,6 +6,12 @@ import {
   isArtifactPresetKind,
 } from "@/app-shell/workflow-artifacts/artifactPresentation.js";
 import { ArtifactPresetBody } from "@/app-shell/workflow-artifacts/ArtifactPresetBody.js";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableRow,
+} from "@/components/controls/DataTable.js";
 import { cn } from "@/components/lib/utils.js";
 import {
   ArtifactSheetGlyph,
@@ -211,14 +217,14 @@ export function WorkflowArtifactTilePreview({
           data-preview-mode="csv"
           data-testid="workflow-artifact-preview-body"
         >
-          <table className="w-full border-collapse font-mono text-ui-caption tabular-nums">
-            <tbody>
+          <DataTable className="font-mono text-ui-caption tabular-nums">
+            <DataTableBody className="divide-y-0">
               {rows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
+                <DataTableRow key={rowIndex} className="border-0 hover:bg-transparent">
                   {row.map((cell, cellIndex) => (
-                    <td
+                    <DataTableCell
                       className={cn(
-                        "whitespace-nowrap border-b py-1.5 pr-3 text-foreground",
+                        "whitespace-nowrap border-b px-0 py-1.5 pr-3 text-foreground",
                         rowIndex === 0
                           ? "border-border font-sans text-ui-sm font-medium uppercase tracking-wide text-foreground-subtlest"
                           : "border-[var(--color-workflow-rule)]",
@@ -226,12 +232,12 @@ export function WorkflowArtifactTilePreview({
                       key={cellIndex}
                     >
                       {cell}
-                    </td>
+                    </DataTableCell>
                   ))}
-                </tr>
+                </DataTableRow>
               ))}
-            </tbody>
-          </table>
+            </DataTableBody>
+          </DataTable>
         </div>
         <Fade />
       </>

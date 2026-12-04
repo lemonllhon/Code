@@ -4,7 +4,7 @@ import type { useAutomaticBackup } from "@/hooks/useAutomaticBackup.js";
 import type { useGitBackup } from "@/hooks/useGitBackup.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Label } from "@/components/ui/label.js";
 import { Switch } from "@/components/ui/switch.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
@@ -43,9 +43,8 @@ export function BackupPolicyControls({
           <Label htmlFor={`${id}-interval`} className="text-ui-caption font-normal">
             {text("interval")}
           </Label>
-          <Input
+          <NumberInput
             id={`${id}-interval`}
-            type="number"
             min={5}
             max={1440}
             className="w-24"

@@ -1,12 +1,17 @@
+import { Disclosure } from "@lcode/ui/controls";
 import type { ReactNode } from "react";
 import { stringifyPayload } from "./debug-format";
 
 export function TimelinePayload({ payload }: { payload: unknown }) {
   return (
-    <details className="timeline-payload">
-      <summary>原始 Payload</summary>
+    <Disclosure
+      className="timeline-payload"
+      contentClassName="mt-1.5"
+      keepMounted
+      label="原始 Payload"
+    >
       <pre>{stringifyPayload(payload)}</pre>
-    </details>
+    </Disclosure>
   );
 }
 

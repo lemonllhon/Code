@@ -294,19 +294,15 @@ export function WhiteboardPane({
             ))}
           </div>
           <ControlHintTooltip title={intl.formatMessage({ id: "whiteboard.strokeWidth" })}>
-            {/* Tailwind 工具类在 @layer 内，而 Mantine 按组件 CSS 未分层且 Slider 根元素自带
-                display:flex，可见性类名直接放 Slider 上会被层叠规则压过；hidden md:block
-                必须由这层无竞争样式的包裹元素承担。 */}
-            <div className="hidden md:block">
-              <Slider
-                value={strokeWidth}
-                onChange={setStrokeWidth}
-                min={2}
-                max={18}
-                step={1}
-                aria-label={intl.formatMessage({ id: "whiteboard.strokeWidth" })}
-              />
-            </div>
+            <Slider
+              className="hidden md:flex"
+              value={strokeWidth}
+              onChange={setStrokeWidth}
+              min={2}
+              max={18}
+              step={1}
+              aria-label={intl.formatMessage({ id: "whiteboard.strokeWidth" })}
+            />
           </ControlHintTooltip>
           <ControlHintTooltip title={intl.formatMessage({ id: "whiteboard.undo" })}>
             <Button

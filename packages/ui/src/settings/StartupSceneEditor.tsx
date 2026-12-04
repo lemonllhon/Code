@@ -9,6 +9,7 @@ import {
 } from "@lcode/shared/startup-animation";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Slider } from "@/components/controls/Slider.js";
 import {
   StartupSceneColorField,
@@ -210,9 +211,9 @@ export function StartupSceneEditor({
           <div className="grid grid-cols-2 gap-2">
             <label className="flex min-w-0 flex-col gap-1 text-ui-caption">
               X %
-              <Input
+              <NumberInput
                 aria-label="X %"
-                type="number"
+                inputMode="decimal"
                 min={0}
                 max={100}
                 value={Math.round(position.x * 10) / 10}
@@ -221,9 +222,9 @@ export function StartupSceneEditor({
             </label>
             <label className="flex min-w-0 flex-col gap-1 text-ui-caption">
               Y %
-              <Input
+              <NumberInput
                 aria-label="Y %"
-                type="number"
+                inputMode="decimal"
                 min={0}
                 max={100}
                 value={Math.round(position.y * 10) / 10}
@@ -234,9 +235,8 @@ export function StartupSceneEditor({
           {(["titleSize", "subtitleSize"] as const).map((key) => (
             <label key={key} className="flex min-w-0 flex-col gap-1 text-ui-caption">
               {text(key)}
-              <Input
+              <NumberInput
                 aria-label={text(key)}
-                type="number"
                 min={key === "titleSize" ? 14 : 10}
                 max={key === "titleSize" ? 100 : 60}
                 value={key === "titleSize" ? draft.titleSize : (subtitle?.size ?? 22)}
@@ -255,9 +255,9 @@ export function StartupSceneEditor({
           <StartupSubtitleTiming subtitle={subtitle} changeSubtitle={changeSubtitle} />
           <label className="flex min-w-0 flex-col gap-1 text-ui-caption">
             {text("imageScale")}
-            <Input
+            <NumberInput
               aria-label={text("imageScale")}
-              type="number"
+              inputMode="decimal"
               min={0.5}
               max={2}
               step={0.1}
@@ -319,9 +319,9 @@ export function StartupSceneEditor({
           {(Object.keys(draft.durations) as Array<keyof typeof draft.durations>).map((key) => (
             <label key={key} className="flex min-w-0 flex-col gap-1 text-ui-caption">
               {text(key)}
-              <Input
+              <NumberInput
                 aria-label={text(key)}
-                type="number"
+                inputMode="decimal"
                 min={0.3}
                 max={6}
                 step={0.1}

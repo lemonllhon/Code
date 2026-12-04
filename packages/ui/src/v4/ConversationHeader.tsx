@@ -5,7 +5,7 @@ import {
   TID_V4_SPLIT_CLOSE,
 } from "@lcode/shared";
 import { XIcon } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
 
@@ -91,7 +91,7 @@ function ConversationHeaderImpl({ title, onClosePane, workspaceBadge }: Conversa
             </Button>
           ) : null} */}
           {onClosePane ? (
-            <Button
+            <TooltipButton
               type="button"
               variant="outline"
               size="icon-md"
@@ -104,12 +104,12 @@ function ConversationHeaderImpl({ title, onClosePane, workspaceBadge }: Conversa
                   failureStage: "pane_close",
                 })
               }
-              title={intl.formatMessage({ id: "v4Pane.closePaneTitle" })}
+              hint={intl.formatMessage({ id: "v4Pane.closePaneTitle" })}
               aria-label={intl.formatMessage({ id: "v4Pane.closePane" })}
               className="pointer-events-auto bg-[var(--color-popover)] shadow-md"
             >
               <XIcon className="size-4" />
-            </Button>
+            </TooltipButton>
           ) : null}
         </div>
       ) : null}

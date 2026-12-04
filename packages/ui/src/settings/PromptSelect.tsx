@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { OptionSelect } from "@/components/ui/option-select.js";
+import { Label } from "@/components/ui/label.js";
 
 export function PromptSelect({
   label,
@@ -27,9 +28,9 @@ export function PromptSelect({
         compact && "grid-cols-[auto_minmax(0,1fr)] items-center gap-2",
       )}
     >
-      <label htmlFor={id} className={hideLabel ? "sr-only" : undefined}>
+      <Label htmlFor={id} className={hideLabel ? "sr-only" : undefined}>
         {label}
-      </label>
+      </Label>
       <OptionSelect
         id={id}
         label={label}

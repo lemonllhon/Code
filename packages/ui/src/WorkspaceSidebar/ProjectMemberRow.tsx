@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, X } from "lucide-react";
 import { PROJECT_MEMBER_PURPOSE_MAX_LENGTH, type ProjectMember } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import {
   DropdownMenu,
@@ -182,13 +183,13 @@ export function ProjectMemberRow({
               </DropdownMenuContent>
             </DropdownMenu>
           ) : onMoveUp || onMoveDown ? (
-            <Button
+            <TooltipButton
               type="button"
               variant="ghost"
               size="icon-sm"
               disabled={disabled}
               aria-label={`${name} · ${sidebar(onMoveUp ? "up" : "down")}`}
-              title={sidebar(onMoveUp ? "up" : "down")}
+              hint={sidebar(onMoveUp ? "up" : "down")}
               onClick={onMoveUp ?? onMoveDown}
             >
               {onMoveUp ? (
@@ -196,13 +197,13 @@ export function ProjectMemberRow({
               ) : (
                 <ArrowDown className="size-3.5" aria-hidden="true" />
               )}
-            </Button>
+            </TooltipButton>
           ) : null}
-          <Button
+          <TooltipButton
             variant="ghost"
             size="icon-sm"
             disabled={disabled || identityAnchor || (primary && primaryLocked)}
-            title={
+            hint={
               identityAnchor
                 ? text("identityHint")
                 : primary && primaryLocked
@@ -213,12 +214,12 @@ export function ProjectMemberRow({
             onClick={onRemove}
           >
             <X className="size-4" />
-          </Button>
+          </TooltipButton>
         </div>
       </div>
       <div className="mt-1 space-y-1 pl-6">
         <div className="flex items-start gap-3">
-          <Button
+          <TooltipButton
             ref={trigger}
             type="button"
             variant="ghost"
@@ -226,7 +227,7 @@ export function ProjectMemberRow({
             className="-ml-2 h-auto min-h-6 min-w-0 flex-1 flex-col items-start gap-1 whitespace-normal px-2 py-1 text-left font-normal"
             disabled={disabled}
             aria-label={`${name} · ${text("purpose")}`}
-            title={text("purposeEditHint")}
+            hint={text("purposeEditHint")}
             onClick={() => {
               setEditing(true);
               input.current?.focus();
@@ -241,7 +242,7 @@ export function ProjectMemberRow({
                 {purpose}
               </span>
             ) : null}
-          </Button>
+          </TooltipButton>
         </div>
         {editing ? (
           <Textarea

@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { Check, Globe, Info, Lock, UserRoundPen } from "lucide-react";
+import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
 import { cn } from "@/components/lib/utils.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
@@ -51,13 +52,15 @@ export function ConversationSharePermissionPicker({
         {intl.formatMessage({ id: "conversationShare.permissionLabel" })}
       </span>
       {/* 根因：窗口断点无法反映侧栏挤压后的空间；按确认面板实际宽度分列，并完整展示权限。 */}
-      <div
-        role="radiogroup"
+      <RadioGroup
         aria-label={intl.formatMessage({ id: "conversationShare.permissionLabel" })}
+        value={permission}
+        disabled={disabled}
+        onValueChange={(next) => onChange(next as ConversationSharePermission)}
         className={cn(
           compact
             ? "grid grid-cols-1 gap-1.5 @min-[640px]/share:grid-cols-3"
-            : "flex flex-col overflow-hidden rounded-lg border border-border",
+            : "flex flex-col gap-0 overflow-hidden rounded-lg border border-border",
         )}
       >
         {PERMISSION_OPTIONS.map(({ value, labelId, Icon }, index) => {
@@ -70,17 +73,13 @@ export function ConversationSharePermissionPicker({
                   <div className="h-px bg-border" />
                 </div>
               ) : null}
-              <button
-                type="button"
-                role="radio"
+              <RadioGroupItem
+                value={value}
                 data-conversation-share-permission={value}
-                aria-checked={selected}
                 aria-label={label}
-                aria-disabled={disabled}
                 disabled={disabled}
-                onClick={() => onChange(value)}
                 className={cn(
-                  "flex w-full min-w-0 items-center text-left text-foreground outline-none transition-colors hover:bg-menu-hover focus-visible:bg-menu-hover disabled:pointer-events-none disabled:opacity-60",
+                  "flex w-full min-w-0 items-center text-left text-foreground hover:bg-menu-hover focus-visible:bg-menu-hover disabled:opacity-60",
                   compact
                     ? "min-h-11 gap-2 rounded-lg border border-input-border bg-input px-2.5 py-2 text-ui-sm"
                     : "h-11 gap-1.5 p-3 text-ui-base",
@@ -108,11 +107,11 @@ export function ConversationSharePermissionPicker({
                 <span className="flex size-5 shrink-0 items-center justify-center">
                   {selected ? <Check className="size-4 text-foreground" /> : null}
                 </span>
-              </button>
+              </RadioGroupItem>
             </Fragment>
           );
         })}
-      </div>
+      </RadioGroup>
 
       {!compact && permission !== "private" ? (
         <div role="note" className="flex items-start gap-1 text-warning">

@@ -3,6 +3,7 @@ import { FileSearch, FolderOpen, RefreshCw } from "lucide-react";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Input } from "@/components/ui/input.js";
 
 export function GitBinaryPathControl({
@@ -85,28 +86,28 @@ export function GitBinaryPathControl({
           />
         </label>
         <div className="flex max-w-full flex-wrap items-center gap-2">
-          <Button
+          <TooltipButton
             size="icon-sm"
             className="min-h-7"
             variant="outline"
             aria-label={t("selectGitFile")}
-            title={t(nativeAvailable ? "selectGitFile" : "nativePathUnavailable")}
+            hint={t(nativeAvailable ? "selectGitFile" : "nativePathUnavailable")}
             disabled={disabled || busy || !nativeAvailable}
             onClick={() => void choose()}
           >
             <FileSearch className="size-4" />
-          </Button>
-          <Button
+          </TooltipButton>
+          <TooltipButton
             size="icon-sm"
             className="min-h-7"
             variant="ghost"
             aria-label={t("openGitLocation")}
-            title={t(nativeAvailable ? "openGitLocation" : "nativePathUnavailable")}
+            hint={t(nativeAvailable ? "openGitLocation" : "nativePathUnavailable")}
             disabled={disabled || busy || !nativeAvailable || !directory.trim()}
             onClick={() => void reveal()}
           >
             <FolderOpen className="size-4" />
-          </Button>
+          </TooltipButton>
           <Button
             variant="outline"
             size="sm"

@@ -3,6 +3,14 @@ import { Fragment, useEffect, useState } from "react";
 import type { LCodePermissionRequest } from "@lcode/shared";
 import { CodeBlock } from "@/components/ai-elements/code-block.js";
 import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "@/components/controls/DataTable.js";
+import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -56,51 +64,54 @@ function WorkflowArgsTable({ args }: { args: readonly WorkflowArgDeclaration[] }
   });
 
   return (
-    <table className="w-full border-collapse text-left" data-workflow-save-args="true">
-      <thead>
-        <tr>
+    <DataTable data-workflow-save-args="true">
+      <DataTableHeader className="bg-transparent">
+        <DataTableRow className="hover:bg-transparent">
           {headers.map((header) => (
-            <th
+            <DataTableHead
               key={header}
               scope="col"
-              className="border-b border-border pb-1 pr-3 text-ui-xs font-medium text-foreground-subtlest"
+              className="border-b border-border px-0 pb-1 pr-3 text-ui-xs font-medium text-foreground-subtlest"
             >
               {header}
-            </th>
+            </DataTableHead>
           ))}
-        </tr>
-      </thead>
-      <tbody>
+        </DataTableRow>
+      </DataTableHeader>
+      <DataTableBody className="divide-y-0">
         {args.map((arg) => (
           <Fragment key={arg.name}>
-            <tr data-workflow-save-arg={arg.name}>
-              <td className="pr-3 pt-1.5 align-top font-mono text-ui-sm text-foreground-subtle">
+            <DataTableRow
+              data-workflow-save-arg={arg.name}
+              className="border-0 hover:bg-transparent"
+            >
+              <DataTableCell className="px-0 pr-3 pt-1.5 pb-0 align-top font-mono text-ui-sm text-foreground-subtle">
                 {arg.name}
-              </td>
-              <td className="pr-3 pt-1.5 align-top font-mono text-ui-sm text-foreground-subtlest">
+              </DataTableCell>
+              <DataTableCell className="px-0 pr-3 pt-1.5 pb-0 align-top font-mono text-ui-sm text-foreground-subtlest">
                 {arg.type ?? NO_VALUE_PLACEHOLDER}
-              </td>
-              <td className="pr-3 pt-1.5 align-top text-ui-sm text-foreground-subtlest">
+              </DataTableCell>
+              <DataTableCell className="px-0 pr-3 pt-1.5 pb-0 align-top text-ui-sm text-foreground-subtlest">
                 {arg.required ? requiredLabel : optionalLabel}
-              </td>
-              <td className="pt-1.5 align-top font-mono text-ui-sm text-foreground-subtlest">
+              </DataTableCell>
+              <DataTableCell className="px-0 pt-1.5 pb-0 align-top font-mono text-ui-sm text-foreground-subtlest">
                 {arg.hasDefault ? formatWorkflowArgValue(arg.defaultValue) : NO_VALUE_PLACEHOLDER}
-              </td>
-            </tr>
+              </DataTableCell>
+            </DataTableRow>
             {arg.description === undefined ? null : (
-              <tr>
-                <td
+              <DataTableRow className="border-0 hover:bg-transparent">
+                <DataTableCell
                   colSpan={headers.length}
-                  className="whitespace-pre-wrap break-words pb-1 pt-0.5 text-ui-sm text-foreground-subtlest"
+                  className="whitespace-pre-wrap break-words px-0 pb-1 pt-0.5 text-ui-sm text-foreground-subtlest"
                 >
                   {arg.description}
-                </td>
-              </tr>
+                </DataTableCell>
+              </DataTableRow>
             )}
           </Fragment>
         ))}
-      </tbody>
-    </table>
+      </DataTableBody>
+    </DataTable>
   );
 }
 

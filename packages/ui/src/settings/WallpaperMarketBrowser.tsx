@@ -6,6 +6,7 @@ import {
   type WallpaperMarketPage,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Input } from "@/components/ui/input.js";
 import { getSelectedWallpaperImage } from "@/store/wallpaperStorage.js";
 import { useWallpaper } from "@/hooks/useWallpaper.js";
@@ -35,13 +36,13 @@ function MarketCard({
   const text = (key: string) => intl.formatMessage({ id: `settings.wallpaper.market.${key}` });
   const thumbnail = useWallpaperMarketThumbnail(item.thumbUrl);
   return (
-    <Button
+    <TooltipButton
       variant="ghost"
       type="button"
       onClick={onApply}
       disabled={busy || applied}
       aria-label={intl.formatMessage({ id: "settings.wallpaper.market.apply" }, { id: item.id })}
-      title={`${item.width} × ${item.height}`}
+      hint={`${item.width} × ${item.height}`}
       className="group relative h-auto flex-col items-stretch gap-0 overflow-hidden rounded-lg border border-border bg-surface p-0 text-left whitespace-normal focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-default"
       data-testid={`wallpaper-market-${item.id}`}
     >
@@ -70,7 +71,7 @@ function MarketCard({
           {text(downloading ? "applying" : "applied")}
         </span>
       ) : null}
-    </Button>
+    </TooltipButton>
   );
 }
 

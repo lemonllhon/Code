@@ -1,39 +1,12 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { XlsxViewer, setWasmSource, type XlsxViewerController } from "@extend-ai/react-xlsx";
 import xlsxWasmUrl from "@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm?url";
-import { cn } from "@/components/lib/utils.js";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { installDocumentLinkSafety } from "@/lib/officeFilePreview.js";
 import { logger } from "@/logger.js";
 
 setWasmSource(xlsxWasmUrl);
-
-function getNextSheetTabIndex({
-  currentIndex,
-  key,
-  tabCount,
-}: {
-  currentIndex: number;
-  key: string;
-  tabCount: number;
-}): number | null {
-  if (tabCount < 1) {
-    return null;
-  }
-  if (key === "Home") {
-    return 0;
-  }
-  if (key === "End") {
-    return tabCount - 1;
-  }
-  if (key === "ArrowLeft") {
-    return (currentIndex - 1 + tabCount) % tabCount;
-  }
-  if (key === "ArrowRight") {
-    return (currentIndex + 1) % tabCount;
-  }
-  return null;
-}
 
 function XlsxSheetTabs({ controller, label }: { controller: XlsxViewerController; label: string }) {
   const { activeTabIndex, setActiveTabIndex, tabs } = controller;
@@ -50,53 +23,34 @@ function XlsxSheetTabs({ controller, label }: { controller: XlsxViewerController
     });
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tabIndex: number) => {
-    const nextTabIndex = getNextSheetTabIndex({
-      currentIndex: tabIndex,
-      key: event.key,
-      tabCount: tabs.length,
-    });
-    if (nextTabIndex === null) {
-      return;
-    }
-
-    event.preventDefault();
-    selectTab(nextTabIndex);
-    const tabButtons =
-      event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]');
-    tabButtons?.item(nextTabIndex).focus();
-  };
-
   return (
-    <div
-      aria-label={label}
-      className="flex min-h-0 shrink-0 gap-1 overflow-x-auto border-b border-border bg-surface px-2 py-1"
-      role="tablist"
+    <Tabs
+      value={String(activeTabIndex)}
+      onValueChange={(next) => {
+        const index = Number(next);
+        if (Number.isInteger(index) && index >= 0 && index < tabs.length) {
+          selectTab(index);
+        }
+      }}
+      className="shrink-0"
     >
-      {tabs.map((tab, tabIndex) => {
-        const isActive = tabIndex === activeTabIndex;
-        return (
-          <button
-            aria-selected={isActive}
-            className={cn(
-              "h-7 max-w-48 shrink-0 truncate rounded-md px-2 text-ui-sm transition-colors",
-              isActive
-                ? "bg-selected text-foreground"
-                : "text-foreground-subtle hover:bg-hover hover:text-foreground",
-            )}
+      <TabsList
+        variant="line"
+        aria-label={label}
+        className="flex min-h-0 w-full shrink-0 justify-start gap-1 overflow-x-auto rounded-none border-b border-border bg-surface px-2 py-1"
+      >
+        {tabs.map((tab, tabIndex) => (
+          <TabsTrigger
             key={tab.id}
-            onClick={() => selectTab(tabIndex)}
-            onKeyDown={(event) => handleKeyDown(event, tabIndex)}
-            role="tab"
-            tabIndex={isActive ? 0 : -1}
+            value={String(tabIndex)}
             title={tab.name}
-            type="button"
+            className="min-h-7 max-w-48 flex-none truncate rounded-md border-0 px-2 text-ui-sm text-foreground-subtle after:hidden hover:bg-hover hover:text-foreground data-active:bg-selected data-active:text-foreground"
           >
-            {tab.name}
-          </button>
-        );
-      })}
-    </div>
+            <span className="truncate">{tab.name}</span>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 

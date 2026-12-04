@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/select.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { useSessionMigration } from "@/hooks/useSessionMigration.js";
+import { Label } from "@/components/ui/label.js";
 
 export function SessionMigrationSourceFields({
   migration,
@@ -22,9 +23,9 @@ export function SessionMigrationSourceFields({
   return (
     <div className="w-full min-w-0 space-y-3">
       <div className="space-y-2">
-        <label htmlFor={`${id}-source`} className="text-ui-base font-medium text-foreground">
+        <Label htmlFor={`${id}-source`} className="text-ui-base font-medium text-foreground">
           {intl.formatMessage({ id: "settings.migration.source" })}
-        </label>
+        </Label>
         <Select
           value={migration.provider}
           disabled={disabled}

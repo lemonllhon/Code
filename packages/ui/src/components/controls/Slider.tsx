@@ -1,29 +1,22 @@
-import "@mantine/core/styles/Slider.css";
-import { Slider as MantineSlider } from "@mantine/core";
-import type { ComponentPropsWithoutRef, CSSProperties, ReactNode, Ref } from "react";
-import { MantineControlsProvider } from "./MantineControlsProvider.js";
+import {
+  useState,
+  type ComponentPropsWithoutRef,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { Slider as SliderPrimitive } from "radix-ui";
+import { cn } from "../lib/utils.js";
 
 /**
- * Mantine Slider 控件适配器（controls 适配层首版对外接口）。
+ * 基于 radix-ui 的共享滑块原语（位于项目自有的 controls 适配层）。
  *
- * 行为接口为 value/onChange/min/max/step/disabled/aria-label，可选展示属性供离散档位复用：
- * - value 受控 number，唯一所有者是调用方 state（如 WhiteboardPane 的 strokeWidth）；
- * - onChange 在拖动过程中连续触发（Mantine useMove → handleChange），等价原生
- *   range 的 onChange→setStrokeWidth(Number(...))；不使用 onChangeEnd 延迟；
- * - label 固定为 null：Thumb 仅在 label != null 时挂载数值浮层（Thumb.mjs
- *   mounted: label != null），不出数值气泡，也不新增刻度/标记等交互。
- *
- * 样式只通过 Mantine 官方按组件 CSS 入口（styles/Slider.css）加载，不引入
- * 全量 styles.css（其 body/* 全局规则会覆盖宿主主题）。Slider.css 依赖的
- * --mantine-* 变量在本组件作用域内映射为仓库语义 token；明暗随
- * MantineControlsProvider 的 forceColorScheme 变化。
+ * - value 受控 number，唯一所有者是调用方 state；
+ * - onChange 在拖动和按键过程中连续触发，不延迟提交；
+ * - 全量使用 @lcode/ui 语义 token 与 Tailwind @layer，无第三方未分层 CSS 冲突。
  */
-
-// 透传给 Slider 根元素的 DOM 属性。排除与适配器接口冲突及 Mantine 内部
-// 接管的键；className 等保留，保证被 ControlHintTooltip / Radix asChild
-// cloneElement 合并的事件与类名仍能落到真实 DOM。
 type SliderRestProps = Omit<
-  ComponentPropsWithoutRef<"div">,
+  ComponentPropsWithoutRef<"span">,
   | "value"
   | "onChange"
   | "min"
@@ -33,6 +26,7 @@ type SliderRestProps = Omit<
   | "defaultValue"
   | "aria-label"
   | "role"
+  | "dir"
   | "children"
   | "style"
   | "ref"
@@ -41,26 +35,26 @@ type SliderRestProps = Omit<
 export interface SliderProps extends SliderRestProps {
   /** 受控值；状态所有者是调用方。 */
   value: number;
-  /** 拖动过程中连续触发；等价原生 range 的 onChange。 */
+  /** 拖动与按键过程中连续触发。 */
   onChange: (value: number) => void;
-  /** 必填：不设默认值，避免调用方漏传时静默落入某个业务专用的区间。 */
+  /** 必填：避免调用方漏传时静默落入专用区间。 */
   min: number;
   /** 必填：同 min。 */
   max: number;
   /** 必填：同 min。 */
   step: number;
   disabled?: boolean;
-  /** 可访问名：落到 role="slider" 的滑块元素（Mantine thumbLabel）。 */
+  /** 可访问名：落到 role="slider" 的滑块手柄。 */
   "aria-label"?: string;
   thumbValueText?: string;
   thumbChildren?: ReactNode;
   thumbSize?: number;
-  thumbProps?: ComponentPropsWithoutRef<"div">;
+  thumbProps?: ComponentPropsWithoutRef<"span">;
   size?: number;
   style?: CSSProperties & Record<`--${string}`, string | number>;
   classNames?: Partial<Record<"root" | "track" | "bar" | "thumb", string>>;
   styles?: Partial<Record<"track" | "bar" | "thumb", CSSProperties>>;
-  ref?: Ref<HTMLDivElement>;
+  ref?: Ref<HTMLSpanElement>;
 }
 
 export function Slider({
@@ -77,63 +71,96 @@ export function Slider({
   thumbProps,
   size,
   style,
+  className,
   classNames,
   styles,
   ref,
   ...rest
 }: SliderProps) {
+  const [dragging, setDragging] = useState(false);
+  const clampedValue = Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
+  const trackHeight = size !== undefined ? `${size}px` : "0.5rem";
+  const resolvedThumbSize = thumbSize !== undefined ? `${thumbSize}px` : "1rem";
+
   return (
-    <MantineControlsProvider>
-      <MantineSlider
-        {...rest}
-        ref={ref}
-        value={value}
-        onChange={onChange}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        label={null}
-        thumbLabel={ariaLabel}
-        thumbValueText={thumbValueText}
-        thumbChildren={thumbChildren}
-        thumbSize={thumbSize}
-        thumbProps={thumbProps}
-        classNames={classNames}
-        // 原生 range 为药丸轨道；Mantine 具名 radius 会解析到按组件 CSS 入口
-        // 未提供的 --mantine-radius-*，数字值直接转 rem，观感一致。
-        radius={9999}
-        // 颜色/轨道映射语义 token：填充条与滑块描边用 --color-primary，
-        // 不引入 Mantine 默认色板；md 轨道（0.5rem）+ 16px 滑块与原生 thumb 一致。
-        color="var(--color-primary)"
-        size={size ?? "md"}
-        // --mantine-scale 是 Slider.css 全部 calc() 的乘数，默认变量表不随
-        // 按组件 CSS 入口提供，必须在组件作用域内补齐；宽度对齐原 w-20。
+    <SliderPrimitive.Root
+      {...rest}
+      ref={ref}
+      data-slot="slider"
+      value={[clampedValue]}
+      min={min}
+      max={max}
+      step={step}
+      disabled={disabled}
+      onValueChange={(values) => {
+        const next = values[0];
+        if (next !== undefined) onChange(next);
+      }}
+      onValueCommit={() => setDragging(false)}
+      onPointerDown={(event) => {
+        if (!disabled) setDragging(true);
+        rest.onPointerDown?.(event);
+      }}
+      onPointerUp={(event) => {
+        setDragging(false);
+        rest.onPointerUp?.(event);
+      }}
+      onPointerCancel={(event) => {
+        setDragging(false);
+        rest.onPointerCancel?.(event);
+      }}
+      className={cn(
+        "relative flex min-h-5 touch-none select-none items-center data-disabled:cursor-not-allowed data-disabled:opacity-60",
+        className,
+        classNames?.root,
+      )}
+      style={{
+        width: "5rem",
+        ...style,
+      }}
+    >
+      <SliderPrimitive.Track
+        data-slot="slider-track"
+        className={cn(
+          "relative w-full grow overflow-hidden rounded-full transition-colors",
+          disabled ? "bg-surface" : "bg-secondary",
+          classNames?.track,
+        )}
         style={{
-          "--mantine-scale": "1",
-          "--mantine-shadow-sm": "var(--shadow-sm, 0 0 #0000)",
-          width: "5rem",
-          ...style,
+          height: trackHeight,
+          ...styles?.track,
         }}
-        styles={{
-          // 轨道底色覆盖 Mantine 的 scheme 默认（--mantine-color-gray-2/dark-4）；
-          // 内联自定义属性由 ::before 继承，两种基底主题统一走语义 token。
-          track: {
-            "--slider-track-bg": disabled ? "var(--color-surface)" : "var(--color-secondary)",
-            ...styles?.track,
-          },
-          thumb: {
-            backgroundColor: "var(--color-background)",
-            borderColor: "var(--color-primary)",
-            color: "var(--color-primary)",
-            ...styles?.thumb,
-          },
-          bar: {
-            ...(disabled ? { backgroundColor: "var(--color-foreground-subtle)" } : {}),
-            ...styles?.bar,
-          },
+      >
+        <SliderPrimitive.Range
+          data-slot="slider-range"
+          className={cn(
+            "absolute z-[1] h-full rounded-full",
+            disabled ? "bg-foreground-subtle" : "bg-primary",
+            classNames?.bar,
+          )}
+          style={styles?.bar}
+        />
+      </SliderPrimitive.Track>
+      <SliderPrimitive.Thumb
+        {...thumbProps}
+        data-slot="slider-thumb"
+        data-dragging={dragging ? "" : undefined}
+        aria-label={ariaLabel}
+        aria-valuetext={thumbValueText}
+        className={cn(
+          "relative z-[3] flex shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-primary bg-background text-primary shadow-sm outline-none transition-colors hover:ring-2 hover:ring-border-hover focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:pointer-events-none",
+          classNames?.thumb,
+          thumbProps?.className,
+        )}
+        style={{
+          width: resolvedThumbSize,
+          height: resolvedThumbSize,
+          ...styles?.thumb,
+          ...thumbProps?.style,
         }}
-      />
-    </MantineControlsProvider>
+      >
+        {thumbChildren}
+      </SliderPrimitive.Thumb>
+    </SliderPrimitive.Root>
   );
 }

@@ -242,3 +242,107 @@ sequenceDiagram
 - macOS/Linux/手机实机验证。
 
 复核结论：独立复核 8 项全部通过，3 个 low 发现已修复；typecheck、lint、架构检查、新增迁移用例（8/8）、usage-analytics（6/6，数据模块重建后）与 component-quality（9/9）真实运行通过；theme-quality 6/7，唯一失败子测试（welcome timeline 布局）不含迁移控件、为本机环境固有的 load 停滞（5 次运行确定性复现、含单独运行），如实标注为未验证而非通过。
+
+---
+
+## 全量去原生与视觉统一美化规格（2026-12-04 修订）
+
+本修订经用户确认，在保留既有单状态所有者、无行为变化、远程隔离与双链路语义不变的前提下，确立以下架构决策与全量实施边界，取代前版「缺口控件引入 Mantine」的阶段性方案：
+
+### 修订架构决策
+
+1. **统一采用 `radix-ui` + Tailwind 语义 Token，下线 Mantine（方案 A）**：
+   - 继续严格遵守 `packages/ui/src/components/ui/README.md`（不修改三方基元目录）；所有项目自研与补齐控件统一放置在 `packages/ui/src/components/controls/`。
+   - 基于已安装的 `radix-ui@1.4.3`（内置 `slider`、`radio-group`、`popover` 等）与 `@lcode/ui` 语义 token 在 `controls/` 实现 `Slider`、`RadioGroup`、`DatePicker`、`NumberInput`、`DataTable`。
+   - 5 处业务滑块完成验证后，移除 `MantineControlsProvider.tsx`、`css-modules.d.ts`、`WhiteboardPane` 的 `@layer` 包裹 hack 及 `@mantine/core` / `@mantine/hooks` 依赖，消除未分层 CSS 冲突并统一视觉体系。
+2. **Electron 桌面端独立/内联 HTML 窗口迁入轻量 `@lcode/ui` 渲染入口（方案 2A）**：
+   - 复用 `packages/desktop/src/renderer/resource-manager.html` + `resource-manager.tsx` 模式，通过 `packages/desktop/vite.config.ts` 多入口渲染 `cua-permission-panel.html`、关于窗口（`aboutWindow.ts` / `about.ts`）、Endpoint 输入窗（`desktopCommandHandlers.ts`）与强制更新窗（`forceUpdatePrompt.ts`），统一消费 `@lcode/ui/styles.css`、七色主题、`--ui-font-size` 与 `<Button>` / `<Input>` / `<Progress>`，通过 preload IPC 取代 `document.title` 回传值协议。
+   - `windowsCuaOperationIndicatorContent.ts`（纯只读状态条）对齐应用主题色板；`showOpenDialog` / `showSaveDialog`、启动架构拦截与崩溃兜底 `showMessageBox`、以及同步阻塞的 `embeddedBrowserJavaScriptDialog.ts` 保留系统原生能力。
+3. **已有原语全量收敛与细节美化**：
+   - `packages/ui/src`：清零 2 处原生 `<textarea>`、2 处原生 `<details>`、3 处业务可见裸 `<input>`、1 处手写 `role="switch"`、静态 4 处 + `ElicitationDialog` 动态 `checkbox`、4 处手写 `role="tablist"`、2 处手写 `role="progressbar"`、1 组 `<Input type="date">`、19 处 `<Input type="number">`、10 处业务 `<table>`；将操作按钮上的原生 `title=`（170 处）升级为 `<ControlHintTooltip>`，普通操作态裸 `<button>`（110 处候选）收敛为 `<Button>`，普通表单 `<label>` 收敛为 `<Label>`，并统一 3 处 `role="dialog"` 降级浮层与手写菜单样式。
+   - `apps/lcode-cli/packages/debug`：通过新增的轻量公共入口 `@lcode/ui/controls`（不拉入 App/Store/Service/Platform）替换 2 处原生 `<select>`、1 处 `<input>`、4 组 `<details>/<summary>`、9 处 `<button>` 与 3 处 `<label>`，实现全仓 Web 界面原生 `<select>` 真正清零。
+
+### 新增共享控件契约（`packages/ui/src/components/controls/`）
+
+| 控件          | 对外职责与接口约束                                                                                                                                                                                   | 状态所有者                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `Slider`      | 基于 `radix-ui` `Slider`，完全兼容现有 `value`/`onChange`/`min`/`max`/`step`/`disabled`/`aria-label`/`thumbValueText`/`thumbChildren`/`thumbSize`/`thumbProps`/`classNames`/`styles`，连续更新不延迟 | 调用方 state（白板笔粗、壁纸外观、思考档位、启动场景时间/RGB） |
+| `DatePicker`  | 基于 `Popover` + `Input` + 月历面板，受控 `YYYY-MM-DD` 字符串，`min`/`max` 日期禁用、清空/今天快捷项、手输校验、中英周标题与键盘日期导航                                                             | `GitHistoryToolbar` 的 `draft.since` / `draft.until`           |
+| `RadioGroup`  | 基于 `radix-ui` `RadioGroup`，支持 `card`/`list`/`swatch` 布局，内置 Roving Tabindex 方向键切换与 `aria-checked`/焦点环                                                                              | 分享权限、引导选项、子代理色板、侧栏分区移动对话框             |
+| `NumberInput` | 受控数值输入，支持 `unit` 后缀槽、`stepper` 精致步进按钮、`min`/`max`/`step`、草稿失焦钳制、`ArrowUp`/`ArrowDown`/`Enter`/`Escape`、`tabular-nums` 与移动端 16px 防缩放                              | 各设置表单既有数值草稿/状态                                    |
+| `DataTable`   | 组合式 `DataTable`/`DataTableHeader`/`DataTableBody`/`DataTableRow`/`DataTableHead`/`DataTableCell`，统一滚动边框、粘性表头、`hover:bg-hover/60` 与紧凑字号                                          | 各统计/工作树/调试/自动化视图只读或受控数据                    |
+
+### 修订状态与事件流
+
+```mermaid
+sequenceDiagram
+  participant User as 用户（鼠标/键盘/触控）
+  participant Control as @lcode/ui 或 controls/ 组件
+  participant Owner as 业务页面或窗口状态所有者
+  participant Boundary as Hooks / IPlatformService / Desktop Preload IPC
+  participant Runtime as Store / Host / Electron Main / CLI Runtime
+  User->>Control: 点击、输入、拖动、日历选日或按键
+  Control->>Owner: 单次受控值变更或提交事件
+  Owner-->>Control: 受控值、边界与禁用状态
+  Note over Control: 仅维护浮层展开、焦点与键盘游标，不保存业务真值
+  User->>Owner: 提交或窗口确认
+  Owner->>Boundary: 既有命令参数（保留 workspaceIdentity / remoteSessionId）
+  Boundary->>Runtime: 执行并回传结果投影
+  Runtime-->>Owner: 状态更新
+```
+
+### 补充验收场景（C12–C18）
+
+| 编号 | 场景与动作                                                                                                             | 必须断言                                                                                                            | 所需证据                                                      |
+| ---- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| C12  | Git 历史日期筛选打开 `DatePicker` 选择起止日期、边界禁用与清空                                                         | 无浏览器原生 `type="date"` 弹层；`min`/`max` 互斥约束、手动输入与提交过滤参数与改造前一致                           | 浏览器 E2E 与计算样式检查                                     |
+| C13  | 4 处 `RadioGroup`（分享权限/引导/子代理色板/侧栏移动）点击与方向键切换                                                 | Roving Tabindex 生效，单选状态与原有提交回调一致，七色主题选中态清晰                                                | 浏览器迁移回归用例                                            |
+| C14  | `NumberInput` 键盘上下键、步进按钮、超界输入失焦钳制、Escape 还原                                                      | 数值回调与边界规则不变，单位后缀不遮挡数字，无原生 spin 按钮                                                        | 浏览器迁移回归用例                                            |
+| C15  | Radix `Slider` 在白板、思考档位、壁纸、启动场景时间与 RGB 颜色中拖动与按键                                             | 连续 `onChange`、离散档位不重复提交、`thumbChildren` 与 `aria-valuetext` 正常，无 Mantine 依赖与 `@layer` 包裹 hack | `component-migration.test.mjs` 滑块用例与 `package.json` 核验 |
+| C16  | `Textarea`/`Disclosure`/`InputGroup`/`Switch`/`Checkbox`/`Tabs`/`Progress`/`DataTable`/`ControlHintTooltip` 收敛点交互 | 原表单校验、半选态、展开状态、快捷键聚焦、无嵌套 `<button>` 及浮层层级（菜单高于 Tooltip）全部通过                  | 单测 + 浏览器回归                                             |
+| C17  | Electron 独立窗口（CUA 授权面板、关于窗口、Endpoint 输入、强制更新）打开、主题投影与关闭/提交                          | 均加载 `@lcode/ui` 样式与控件，通过 IPC 回传操作结果（无 `document.title` hack），保留 macOS 拖拽与 `no-drag`       | Desktop 单测 / Vite 多入口构建 / 隔离窗口验证                 |
+| C18  | `apps/lcode-cli/packages/debug` 切换 Project/Trace、过滤网络、展开 Payload 与上下文折叠                                | 通过 `@lcode/ui/controls` 渲染非原生下拉与折叠控件，不引入主应用运行时副作用                                        | `debug` typecheck / lint / test / build                       |
+
+---
+
+## 2026-12-04 实施与验证结果
+
+按 2026-12-04 修订方案（方案 A + 方案 2A + Phase 5）完成全部 5 个阶段改造，并将静态与运行时验证结果如实记录如下：
+
+### 改造后 AST 终检（排除测试与 `packages/ui/src/components/ui/`）
+
+- `packages/ui/src`（业务层）：`<select>` 0、`<textarea>` 0、`<details>` 0、可见裸 `<input>` 0（仅保留 6 处隐藏 `type="file"` 系统文件桥接）、`<Input type="date">` 0、`<Input type="number">` 0、业务 `<table>` 0（排除 `markdown-table.tsx`）、手写 `role="switch"` / `role="checkbox"` / `role="tablist"` / `role="progressbar"` 0、`@mantine/*` 依赖 0、内联 `data:text/html` 0。
+- `packages/desktop/src`：`<select>` / `<textarea>` / `<details>` / 可见 `<input>` / 裸 `<button>` / `@mantine/*` 均为 0；交互式内联 `data:text/html` 清零，仅保留 1 处纯只读状态条 `windowsCuaOperationIndicatorContent.ts`（已对齐 Zai Light / Zai Dark 色板）。
+- `apps/lcode-cli/packages/debug/src`：`<select>` / `<textarea>` / `<details>` / 可见 `<input>` / 裸 `<button>` / `@mantine/*` / `data:text/html` 全部清零（仅保留 `network-model.ts:18` 屏幕外复制回退）。
+- `packages/ui/src/components/ui/`：零修改。
+
+### 静态检查与构建
+
+- `pnpm typecheck`：通过（覆盖根工作区与 `apps/lcode-cli` 全部 27 个子包）。
+- `pnpm architecture:check --changed`：通过（`violations: 0`、`baseline: 0`、`new: 0`）。
+- `oxlint`：本任务触及的全部业务与测试范围（`packages/ui/src`、`packages/shared/src`、`packages/desktop/src`、Desktop E2E 脚本、Web 迁移与回归测试）均为 0 warnings / 0 errors；`pnpm --dir packages/formal-proof lint` 0/0；`pnpm --dir apps/lcode-cli lint` 14/14 通过（`debug` 0/0）。根 `pnpm lint` 退出 1，原因仅为仓库既有无关未提交/未跟踪文件（`packages/desktop/.iced-host/` 841 warnings / 25 errors 与 `packages/web/test/conversation-reading-preview.test.mjs` 既有 `max-lines` 报错）。
+- `oxfmt`：本任务全部改动文件在 LF 换行口径下 100% 通过格式化校验（Windows `core.autocrlf=true` 下根 `pnpm fmt:check` 会报告未改动文件的 CRLF 差异）。
+- `pnpm --filter @lcode/desktop exec vite build`：通过（多入口 `index.html`、`resource-manager.html`、`cua-permission-panel.html`、`desktop-dialog.html` 全量打包）。
+- `apps/lcode-cli/packages/debug`：`typecheck`、`lint`（0/0）、`test`（9/9）、`build` 全部通过。
+- `node scripts/check-workspace-freshness.mjs`：因本机网络无法连接远端 `198.18.0.65:24`，未能完成远端基线对比。
+
+### 单元测试与浏览器 E2E 回归
+
+- Desktop 单测与 E2E：`cua-permission-picker.e2e.test.mjs`（4/4）、`desktop-dialog.e2e.test.mjs`（4/4，覆盖 C17 About / Endpoint Prompt / Force Update IPC 协议）、`preload-sandbox.test.mjs`（4/4）、`renderer-typecheck.test.mjs` + `renderer-platform-bridge.test.mjs` + `main-runtime-boundaries.test.mjs`（40/40 通过，1 skipped 因 `LCODE_TEST_BROWSER_PATH` 未设置）、`main-loading-boundary.test.mjs` + `vite-config-loading.test.mjs`（2/2）。
+- UI 单测：`rendererAnimationPerformance.test.ts`（5/5）。
+- Web Playwright 回归：
+  - `component-migration.test.mjs`（含 C03–C06、C12–C16 与 Mantine 清除断言）：9/9 通过。
+  - `component-quality.test.mjs`：9/9 通过。
+  - `theme-quality.test.mjs`：7/7 通过。
+  - `cache-write-usage.test.mjs`：2/2 通过。
+  - `git-management.test.mjs`：11/11 通过。
+  - `appearance-wallpaper.test.mjs`：通过（含确认外观设置无原生 `range`/`select`）。
+  - `runtime-environment.test.mjs`：30/30 通过。
+  - `git-commit-dialog.test.mjs`：`core`、`build-acceptance`、`navigation`（15/15）、`shared-host`、`publish`、`history`（26/26）全部通过。
+  - `worktree-ui.test.mjs`：76/78 通过（1 项既有无关失败位于 `worktree-review-settings-cases.mjs:167`，涉及本任务未改动的 `DraftWorkspaceExecutionControls.tsx`；迁移涉及的 `worktree-publication-cases.mjs` 等其余 76 项全部通过）。
+  - `usage-analytics.test.mjs`：6/7 通过（1 项既有无关失败位于 `:337` `.recharts-line-dots circle` 数量 `5 !== 2`，涉及未改动的 `SessionContextTrendChart.tsx`）。
+  - `usage-overview.test.mjs`：0/2（既有无关失败于 `:19` / `:115` `oauth-lifetime-summary` 文本超时，未执行到本任务迁移的 `<Disclosure>` 断言）。
+
+### 未验证环境边界
+
+- 以上运行时验证均在 Windows 11 + Playwright Chromium 无头环境执行；macOS 原生窗口拖拽/交通灯区、Linux 桌面端与真机移动端触控未在本次实测。

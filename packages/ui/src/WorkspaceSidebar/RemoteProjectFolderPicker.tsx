@@ -20,6 +20,7 @@ import {
 import { DirectoryBrowser } from "@/DirectoryBrowser.js";
 import { DialogHeader, DialogTitle, DialogBody, DialogFooter } from "@/components/ui/dialog.js";
 import { WorkspacePathDetails } from "./WorkspacePathDetails.js";
+import { Label } from "@/components/ui/label.js";
 
 export function RemoteProjectFolderPicker({
   onAdd,
@@ -108,9 +109,9 @@ export function RemoteProjectFolderPicker({
       <DialogBody className="flex flex-col gap-3 sm:overflow-hidden [@media(max-height:480px)]:block [@media(max-height:480px)]:space-y-3 [@media(max-height:480px)]:overflow-y-auto">
         <div className="shrink-0 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label htmlFor="remote-project-device" className="text-ui-sm text-foreground-subtle">
+            <Label htmlFor="remote-project-device" className="text-ui-sm text-foreground-subtle">
               {t("远程设备", "Remote device")}
-            </label>
+            </Label>
             <Button
               variant="ghost"
               size="sm"

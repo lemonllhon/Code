@@ -21,7 +21,12 @@ export async function runGitReviewNavigationCases(t, { page, url }) {
     await fixture("dirty", []);
     await page.getByTestId("git-action-trigger").click();
     await dialog.getByTestId("git-review-stage-back").click();
-    await dialog.getByTestId("worktree-completed-evidence").locator("summary").first().click();
+    // ReviewDetails 已从原生 <details><summary> 迁移到 Radix Disclosure，触发器改为 collapsible-trigger 按钮。
+    await dialog
+      .getByTestId("worktree-completed-evidence")
+      .locator('[data-slot="collapsible-trigger"]')
+      .first()
+      .click();
     await dialog.getByTestId("worktree-stage-back").click();
     await dialog.getByTestId("worktree-current-stage").click();
     await openRemotePublication(page);

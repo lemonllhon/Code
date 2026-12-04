@@ -1,4 +1,5 @@
 import { McpToolApprovalsEditor } from "./McpToolApprovalsEditor.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Input } from "@/components/ui/input.js";
 import {
   Select,
@@ -81,9 +82,8 @@ export function McpServerPolicyFields({
           className="block w-full space-y-1.5 text-ui-base font-medium text-foreground-subtle md:w-48"
         >
           <span>{intl.formatMessage({ id: `settings.mcp.form.${key}` })}</span>
-          <Input
+          <NumberInput
             size="lg"
-            type="number"
             min={1}
             step={1}
             disabled={
@@ -95,7 +95,6 @@ export function McpServerPolicyFields({
                 ? true
                 : undefined
             }
-            inputMode="numeric"
             placeholder={placeholder}
             value={form[key]}
             onChange={(event) => update({ [key]: event.target.value })}

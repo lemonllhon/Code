@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 子智能体管理页集中维护作用域列表、表单和启用状态，避免状态分散 */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Bot, Check, Plus, Trash2 } from "lucide-react";
+import { Bot, Plus, Trash2 } from "lucide-react";
 import { completeNewModelSelection } from "@lcode/provider";
 import {
   TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER,
@@ -17,6 +17,9 @@ import {
 } from "@lcode/shared";
 import type { ModelSelectionView } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
 import { Input } from "@/components/ui/input.js";
 import {
   Select,
@@ -415,28 +418,14 @@ function ToolCheckbox({
   onToggle: () => void;
 }) {
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={onToggle}
+    <label
       className={cn(
         "flex min-w-0 items-center gap-3 rounded-md px-2 py-2 text-left transition-colors",
-        disabled ? "cursor-not-allowed opacity-60" : "hover:bg-surface-hover",
+        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-surface-hover",
       )}
     >
-      <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
-        <span
-          className={cn(
-            "flex size-4 items-center justify-center rounded-sm border transition-colors",
-            checked
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-input-border bg-input text-transparent",
-          )}
-        >
-          <Check className="size-3.5" />
-        </span>
+      <span className="flex size-6 shrink-0 items-center justify-center">
+        <Checkbox checked={checked} disabled={disabled} onCheckedChange={() => onToggle()} />
       </span>
       <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
         {label}
@@ -444,7 +433,7 @@ function ToolCheckbox({
       {RISKY_TOOLS.has(label) ? (
         <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
       ) : null}
-    </button>
+    </label>
   );
 }
 
@@ -574,16 +563,16 @@ function AgentListRow({
         ) : null}
         <div className="flex items-center gap-1">
           {editable ? (
-            <Button
+            <TooltipButton
               type="button"
               variant="ghost"
               size="icon-md"
               onClick={() => void onDelete(agent)}
               disabled={isOperating}
-              title={intl.formatMessage({ id: "common.delete" })}
+              hint={intl.formatMessage({ id: "common.delete" })}
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
-            </Button>
+            </TooltipButton>
           ) : null}
         </div>
       </div>
@@ -1065,9 +1054,11 @@ function SubagentForm({
           <FormFieldLabel>
             {intl.formatMessage({ id: "settings.subagents.form.color.label" })}
           </FormFieldLabel>
-          <div
-            role="radiogroup"
-            className="relative inline-grid w-56 grid-cols-8 rounded-lg border border-input-border bg-input p-1"
+          <RadioGroup
+            aria-label={intl.formatMessage({ id: "settings.subagents.form.color.label" })}
+            value={color}
+            onValueChange={(next) => setColor(next as AgentColor)}
+            className="relative inline-grid w-56 grid-cols-8 gap-0 rounded-lg border border-input-border bg-input p-1"
           >
             <span
               className="pointer-events-none absolute top-1 size-6 rounded-full border border-border-hover bg-surface shadow-xs transition-[left]"
@@ -1077,21 +1068,18 @@ function SubagentForm({
               aria-hidden="true"
             />
             {AGENT_COLORS.map((option) => (
-              <button
+              <RadioGroupItem
                 key={option}
-                type="button"
-                role="radio"
-                aria-checked={color === option}
+                value={option}
                 aria-label={intl.formatMessage({
                   id: `settings.subagents.color.${option}`,
                 })}
-                className="relative z-10 flex size-6 items-center justify-center rounded-full outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setColor(option)}
+                className="relative z-10 flex size-6 items-center justify-center rounded-full hover:bg-hover"
               >
                 <span className={cn("size-3.5 rounded-full", COLOR_DOT_CLASS[option])} />
-              </button>
+              </RadioGroupItem>
             ))}
-          </div>
+          </RadioGroup>
         </div>
         <div className="space-y-1.5">
           <FormFieldLabel>

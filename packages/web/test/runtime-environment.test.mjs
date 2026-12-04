@@ -135,8 +135,9 @@ test(
               })
               .waitFor();
             const technical = page.getByTestId("runtime-environment-technical-details");
-            assert.equal(await technical.getAttribute("open"), null);
-            await technical.locator("summary").click();
+            // RuntimeEnvironmentDetails 复用的 ReviewDetails 已迁移到 Radix Disclosure，折叠态由 data-state 和 collapsible-trigger 表达。
+            assert.equal(await technical.getAttribute("data-state"), "closed");
+            await technical.locator('[data-slot="collapsible-trigger"]').first().click();
             assert.match(
               await page.getByTestId("runtime-environment-tools").innerText(),
               /node 24\.14\.0/,

@@ -7,7 +7,7 @@ import type {
   V4ConversationFileChangesResult,
   V4ConversationFileRewindPreviewResult,
 } from "@lcode/shared/lcode-protocol-v4";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { cn } from "@/components/lib/utils.js";
 import {
   Collapsible,
@@ -222,29 +222,29 @@ export function ConversationFileSummaryPanel({
             </button>
           </CollapsibleTrigger>
           {context.onReviewTurn ? (
-            <Button
+            <TooltipButton
               type="button"
               variant="ghost"
               size="sm"
               disabled={!target || header.state === "running" || isReverted}
               onClick={() => context.onReviewTurn?.(header)}
-              title={intl.formatMessage({ id: "chat.changeSummary.reviewTurn" })}
+              hint={intl.formatMessage({ id: "chat.changeSummary.reviewTurn" })}
             >
               <FileSearchIcon />
               <span>{intl.formatMessage({ id: "chat.changeSummary.review" })}</span>
-            </Button>
+            </TooltipButton>
           ) : null}
-          <Button
+          <TooltipButton
             type="button"
             variant="ghost"
             size="sm"
             disabled={!canUndo || previewLoading || applying}
             onClick={handlePreviewRewind}
-            title={intl.formatMessage({ id: "chat.changeSummary.rewind" })}
+            hint={intl.formatMessage({ id: "chat.changeSummary.rewind" })}
           >
             {previewLoading || applying ? <Loader2Icon className="animate-spin" /> : <Undo2Icon />}
             <span>{intl.formatMessage({ id: "chat.changeSummary.rewind" })}</span>
-          </Button>
+          </TooltipButton>
         </div>
         <CollapsibleContent>
           <div className="grid w-full border-t border-border">
@@ -316,14 +316,14 @@ export function ConversationFileSummaryPanel({
                         </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
+                        <TooltipButton
                           type="button"
                           variant="outline"
                           size="default"
                           aria-label={intl.formatMessage({
                             id: "chat.changeSummary.review",
                           })}
-                          title={intl.formatMessage({
+                          hint={intl.formatMessage({
                             id: "chat.changeSummary.review",
                           })}
                           disabled={!canReview}
@@ -339,7 +339,7 @@ export function ConversationFileSummaryPanel({
                               id: "chat.changeSummary.review",
                             })}
                           </span>
-                        </Button>
+                        </TooltipButton>
                         <OpenSplitButton
                           target={{
                             type: "file",

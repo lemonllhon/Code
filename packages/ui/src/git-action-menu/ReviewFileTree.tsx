@@ -10,7 +10,7 @@ import {
 import type { ReviewPreviewFile } from "@/lib/codeViewer.js";
 import type { ReviewFileActions } from "@/store/reviewDiffNavigationStore.js";
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@/lib/fileDisplay.js";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { cn } from "@/components/lib/utils.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -142,28 +142,28 @@ export function ReviewFileTree({
     <>
       <div className="flex h-8 items-center gap-1 border-y border-border px-2 text-ui-sm">
         <span className="min-w-0 flex-1 text-foreground-subtle">{text("filesLabel")}</span>
-        <Button
+        <TooltipButton
           type="button"
           variant="ghost"
           size="icon-xs"
           aria-label={text("expandTree")}
-          title={text("expandTree")}
+          hint={text("expandTree")}
           data-testid="git-review-expand-tree"
           onClick={() => setCollapsed(new Set())}
         >
           <ListTreeIcon className="size-3.5" />
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
           type="button"
           variant="ghost"
           size="icon-xs"
           aria-label={text("collapseTree")}
-          title={text("collapseTree")}
+          hint={text("collapseTree")}
           data-testid="git-review-collapse-tree"
           onClick={() => setCollapsed(new Set(nodes.map((node) => node.id)))}
         >
           <ListCollapseIcon className="size-3.5" />
-        </Button>
+        </TooltipButton>
       </div>
       <ul className="py-1" data-testid="review-workspace-files" aria-label={text("fileScope")}>
         {nodes.map((node) => render(node))}

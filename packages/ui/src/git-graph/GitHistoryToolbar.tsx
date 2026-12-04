@@ -1,6 +1,7 @@
 import { ListFilter, PanelBottom, RefreshCw, Search, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
+import { DatePicker } from "@/components/controls/DatePicker.js";
 import { Input } from "@/components/ui/input.js";
 import type { GitHistoryController } from "@/hooks/useGitHistory.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -16,7 +17,7 @@ export function GitHistoryToolbar({
   detailHidden: boolean;
   onShowDetail: () => void;
 }) {
-  const { intl } = useLCodeIntl();
+  const { intl, locale } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `git.history.${key}` });
   const [advanced, setAdvanced] = useState(false);
   const advancedId = useId();
@@ -74,14 +75,14 @@ export function GitHistoryToolbar({
           disabled={!enabled}
           onChange={(event) => update("search", event.target.value)}
         />
-        <Button
+        <TooltipButton
           type="button"
           size="icon-sm"
           variant="ghost"
           className="aria-pressed:bg-selected"
           aria-pressed={regex}
           aria-label={t("regex")}
-          title={t("regex")}
+          hint={t("regex")}
           disabled={!enabled}
           onClick={() => {
             setRegex((v) => !v);
@@ -89,15 +90,15 @@ export function GitHistoryToolbar({
           }}
         >
           <span className="font-mono text-ui-sm">.*</span>
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
           type="button"
           size="icon-sm"
           variant="ghost"
           className="aria-pressed:bg-selected"
           aria-pressed={caseSensitive}
           aria-label={t("caseSensitive")}
-          title={t("caseSensitive")}
+          hint={t("caseSensitive")}
           disabled={!enabled}
           onClick={() => {
             setCaseSensitive((v) => !v);
@@ -105,40 +106,40 @@ export function GitHistoryToolbar({
           }}
         >
           <span className="text-ui-sm">Aa</span>
-        </Button>
+        </TooltipButton>
         <GitHistoryLocate history={history} onShow={onShowDetail} />
-        <Button
+        <TooltipButton
           type="submit"
           size="icon-sm"
           variant="ghost"
           disabled={!enabled}
           aria-label={t("filter")}
-          title={t("filter")}
+          hint={t("filter")}
           data-testid="git-history-filter"
         >
           <Search className="size-3.5" />
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
           type="button"
           size="icon-sm"
           variant="ghost"
           aria-expanded={advanced}
           aria-controls={advancedId}
           aria-label={t("advanced")}
-          title={t("advanced")}
+          hint={t("advanced")}
           data-testid="git-history-advanced-toggle"
           onClick={() => setAdvanced((value) => !value)}
         >
           <ListFilter className="size-3.5" />
-        </Button>
+        </TooltipButton>
         {canReset ? (
-          <Button
+          <TooltipButton
             type="button"
             size="icon-sm"
             variant="ghost"
             disabled={!enabled}
             aria-label={t("reset")}
-            title={t("reset")}
+            hint={t("reset")}
             data-testid="git-history-reset"
             onClick={() => {
               setRegex(false);
@@ -150,26 +151,26 @@ export function GitHistoryToolbar({
             }}
           >
             <X className="size-3.5" />
-          </Button>
+          </TooltipButton>
         ) : null}
         {detailHidden ? (
-          <Button
+          <TooltipButton
             type="button"
             size="icon-sm"
             variant="ghost"
-            title={t("showDetail")}
+            hint={t("showDetail")}
             aria-label={t("showDetail")}
             onClick={onShowDetail}
           >
             <PanelBottom className="size-3.5" />
-          </Button>
+          </TooltipButton>
         ) : null}
-        <Button
+        <TooltipButton
           type="button"
           size="icon-sm"
           variant="ghost"
           disabled={!enabled}
-          title={t("refresh")}
+          hint={t("refresh")}
           aria-label={t("refresh")}
           onClick={() => {
             void history.refresh(history.filters);
@@ -177,7 +178,7 @@ export function GitHistoryToolbar({
           }}
         >
           <RefreshCw className="size-3.5" />
-        </Button>
+        </TooltipButton>
       </div>
       {advanced ? (
         <div
@@ -220,15 +221,14 @@ export function GitHistoryToolbar({
           {(["since", "until"] as const).map((key) => (
             <label key={key} className="min-w-0 space-y-1 text-ui-xs">
               {t(key)}
-              <Input
-                type="date"
-                className="h-7 min-w-0 rounded-sm text-mobile-input-safe md:text-ui-sm"
+              <DatePicker
                 aria-label={t(key)}
+                locale={locale}
                 value={draft[key]}
                 max={key === "since" ? draft.until || undefined : undefined}
                 min={key === "until" ? draft.since || undefined : undefined}
                 disabled={!enabled}
-                onChange={(event) => update(key, event.target.value)}
+                onChange={(value) => update(key, value)}
               />
             </label>
           ))}

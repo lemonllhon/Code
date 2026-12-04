@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { nanoid } from "nanoid";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { ReviewDiffReturnButton } from "@/git-action-menu/ReviewDiffReturnButton.js";
 import { ReviewFileWorkspace } from "@/git-action-menu/ReviewFileWorkspace.js";
 import { toast } from "@/components/ui/toast.js";
@@ -1594,14 +1595,14 @@ function PreviewPaneViewer({
             token={source.type === "patch" ? source.reviewReturnToken : undefined}
           />
           {canOpenDiffFilePreview ? (
-            <Button
+            <TooltipButton
               type="button"
               size="default"
               variant="ghost"
               className="shrink-0 rounded-lg text-foreground-subtle hover:text-foreground"
               data-diff-source-preview-trigger
               onClick={handleOpenDiffFilePreview}
-              title={intl.formatMessage({
+              hint={intl.formatMessage({
                 id: "codeViewer.openSourcePreview",
               })}
               aria-label={intl.formatMessage({
@@ -1614,7 +1615,7 @@ function PreviewPaneViewer({
                   id: "codeViewer.openSourcePreview",
                 })}
               </span>
-            </Button>
+            </TooltipButton>
           ) : null}
           {/* 图片和 patch 这类预览没有任何显示选项，继续渲染触发器会打开空菜单，所以只在存在菜单项时显示更多按钮。*/}
           {hasMoreMenu || source.path ? (
@@ -1723,7 +1724,7 @@ function PreviewPaneViewer({
             </DropdownMenu>
           ) : null}
           {/* 第一期 PPTX 明确为只读预览，不展示任何编辑入口。 */}
-          <Button
+          <TooltipButton
             type="button"
             size="icon-md"
             variant="ghost"
@@ -1732,11 +1733,11 @@ function PreviewPaneViewer({
               void handleOpenInEditor();
             }}
             disabled={!canOpenInEditor}
-            title={openInEditorLabel}
+            hint={openInEditorLabel}
             aria-label={openInEditorLabel}
           >
             <ExternalLinkIcon className="size-3.5" />
-          </Button>
+          </TooltipButton>
         </div>
       </div>
       <div className="min-h-0 flex-1">

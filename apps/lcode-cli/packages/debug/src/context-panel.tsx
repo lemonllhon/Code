@@ -1,3 +1,4 @@
+import { Disclosure } from "@lcode/ui/controls";
 import { Layers3 } from "lucide-react";
 import { useMemo } from "react";
 import type {
@@ -101,8 +102,12 @@ export function ContextPanel({
             ))}
           </div>
           {usageSnapshot.mcpTools.length > 0 ? (
-            <details className="usage-details">
-              <summary>MCP 工具明细</summary>
+            <Disclosure
+              className="usage-details"
+              contentClassName="mt-2"
+              keepMounted
+              label="MCP 工具明细"
+            >
               <div className="usage-list">
                 {usageSnapshot.mcpTools.map((tool) => (
                   <div className="usage-row" key={tool.name}>
@@ -115,11 +120,15 @@ export function ContextPanel({
                   </div>
                 ))}
               </div>
-            </details>
+            </Disclosure>
           ) : null}
           {usageSnapshot.skills.length > 0 ? (
-            <details className="usage-details">
-              <summary>技能明细</summary>
+            <Disclosure
+              className="usage-details"
+              contentClassName="mt-2"
+              keepMounted
+              label="技能明细"
+            >
               <div className="usage-list">
                 {usageSnapshot.skills.map((skill) => (
                   <div className="usage-row" key={`${skill.source ?? "skill"}:${skill.name}`}>
@@ -132,7 +141,7 @@ export function ContextPanel({
                   </div>
                 ))}
               </div>
-            </details>
+            </Disclosure>
           ) : null}
           {usageSnapshot.warnings.map((warning) => (
             <p className="soft-warning" key={warning}>
@@ -164,17 +173,24 @@ export function ContextPanel({
           </div>
           <div className="section-list">
             {snapshot.sections.map((section) => (
-              <details key={section.id}>
-                <summary>
-                  <span className={`dot ${sourceClasses[section.source]}`} />
-                  <strong>{section.name}</strong>
-                  <small>
-                    {sourceLabels[section.source]} · {section.tokens.toLocaleString()} Token ·{" "}
-                    {Math.round(section.percentTokens * 100)}%
-                  </small>
-                </summary>
+              <Disclosure
+                className="section-disclosure"
+                keepMounted
+                key={section.id}
+                label={
+                  <span className="section-summary-grid">
+                    <span className={`dot ${sourceClasses[section.source]}`} />
+                    <strong>{section.name}</strong>
+                    <small>
+                      {sourceLabels[section.source]} · {section.tokens.toLocaleString()} Token ·{" "}
+                      {Math.round(section.percentTokens * 100)}%
+                    </small>
+                  </span>
+                }
+                triggerClassName="min-h-10.5 px-2.5 py-2"
+              >
                 <pre>{section.content ?? section.preview ?? "只有元数据"}</pre>
-              </details>
+              </Disclosure>
             ))}
           </div>
           {snapshot.warnings.map((warning) => (

@@ -15,6 +15,7 @@ import {
 import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
 import { isNetworkProxyUrl, type ProxyProfile } from "@lcode/shared";
 import { ProxyAddressInput } from "./ProxyAddressInput.js";
+import { Label } from "@/components/ui/label.js";
 
 type Network = NonNullable<ProviderConfigObject["network"]>;
 
@@ -121,9 +122,9 @@ function ProviderProxyFields({
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={`${id}-mode`} className="text-ui-base text-foreground-subtle">
+        <Label htmlFor={`${id}-mode`} className="text-ui-base text-foreground-subtle">
           {message("connection")}
-        </label>
+        </Label>
         <Select
           value={mode === "profile" ? `profile:${profileId}` : mode}
           onValueChange={(value) => {

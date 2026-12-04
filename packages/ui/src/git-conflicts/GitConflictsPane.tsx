@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import type { GitOperationScope } from "@/hooks/useGitOperationSession.js";
 import { useGitConflicts } from "@/hooks/useGitConflicts.js";
@@ -38,16 +39,16 @@ export function GitConflictsPane({
             {snapshot?.files.length ?? "—"}
           </span>
         </span>
-        <Button
+        <TooltipButton
           variant="ghost"
           size="icon-sm"
-          title={t("refresh")}
+          hint={t("refresh")}
           aria-label={t("refresh")}
           disabled={!session.ready || session.pending}
           onClick={c.refresh}
         >
           <RefreshCw className="size-3.5" />
-        </Button>
+        </TooltipButton>
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
         {snapshot ? (

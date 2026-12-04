@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
 import { SkillUsageModeSelect } from "@/settings/SkillUsageModeSelect.js";
 import type {
@@ -600,17 +601,17 @@ export function SkillsSection({
           />
           {skill.scope === "plugin" ? null : (
             <>
-              <Button
+              <TooltipButton
                 type="button"
                 variant="ghost"
                 size="icon-sm"
                 className="shrink-0 text-foreground-subtle hover:bg-destructive/10 hover:text-destructive"
                 aria-label={intl.formatMessage({ id: "common.delete" })}
-                title={intl.formatMessage({ id: "common.delete" })}
+                hint={intl.formatMessage({ id: "common.delete" })}
                 onClick={() => void handleDeleteSkill(skill)}
               >
                 <Trash2 className="size-3.5" aria-hidden="true" />
-              </Button>
+              </TooltipButton>
             </>
           )}
         </div>

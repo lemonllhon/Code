@@ -143,7 +143,7 @@ export function SidebarOrganizeMenu({
       data-sidebar-focus-panel={sub === "focus" ? "" : undefined}
       role="menu"
       aria-label={text(sub === "focus" ? "focus" : "filter")}
-      className="max-h-[calc(var(--radix-popover-content-available-height)-0.75rem)] w-full overflow-y-auto"
+      className="flex max-h-[calc(var(--radix-popover-content-available-height)-0.75rem)] w-full flex-col gap-0.5 overflow-y-auto"
     >
       <button
         type="button"
@@ -208,7 +208,7 @@ export function SidebarOrganizeMenu({
         sideOffset={0}
         role="menu"
         aria-label={text("organize")}
-        className="w-56 max-w-[calc(100vw-16px)] gap-0 overflow-hidden rounded-lg bg-menu p-1 shadow-lg"
+        className="w-56 max-w-[calc(100vw-16px)] gap-0 overflow-hidden rounded-lg bg-menu p-1 shadow-md"
         data-sidebar-organize-menu
         onPointerLeave={leave}
         onOpenAutoFocus={(event) => {
@@ -261,7 +261,7 @@ export function SidebarOrganizeMenu({
           <PopoverAnchor virtualRef={subAnchor} />
           <div
             data-menu-panel
-            className={`max-h-[calc(var(--radix-popover-content-available-height)-0.75rem)] w-full overflow-y-auto ${sub && compact ? "hidden" : ""}`}
+            className={`flex max-h-[calc(var(--radix-popover-content-available-height)-0.75rem)] w-full flex-col gap-0.5 overflow-y-auto ${sub && compact ? "hidden" : ""}`}
           >
             {organization.unconfirmed
               ? item(text("confirmPreviousSubmission"), () =>

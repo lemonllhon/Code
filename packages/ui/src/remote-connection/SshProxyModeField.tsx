@@ -10,6 +10,7 @@ import {
 import type { SshProxySelection } from "@/hooks/useRemoteConnectionForm.js";
 import { useSshProxyProfiles } from "@/hooks/useSshProxyProfiles.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { Label } from "@/components/ui/label.js";
 
 export function SshProxyModeField({
   value,
@@ -29,9 +30,9 @@ export function SshProxyModeField({
   const selectedValue = value.kind === "profile" ? `profile:${value.profileId}` : value.kind;
   return (
     <div className="min-w-0 space-y-1">
-      <label htmlFor={id} className="block text-ui-base text-foreground-subtle">
+      <Label htmlFor={id} className="block text-ui-base text-foreground-subtle">
         {intl.formatMessage({ id: "ssh.proxyMode" })}
-      </label>
+      </Label>
       <Select
         value={selectedValue}
         onValueChange={(next) =>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check } from "lucide-react";
 import { projectMemberKey, type ProjectDefinition, type ProjectMember } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import {
   DialogBody,
   DialogDescription,
@@ -47,13 +48,13 @@ export function ExistingProjectFolderPicker({
       <DialogBody className="min-h-0 space-y-0.5">
         {choices.length ? (
           choices.map(({ id, name, member, added }) => (
-            <Button
+            <TooltipButton
               key={id}
               variant="ghost"
               className="flex h-auto w-full min-w-0 justify-start gap-2 px-2 py-2 text-left"
               disabled={added}
               aria-pressed={selected?.id === id}
-              title={member.path}
+              hint={member.path}
               onClick={() => setSelectedId(id)}
             >
               <ProjectSourceIcon kind={member.source?.kind === "remote" ? "remote" : "local"} />
@@ -66,7 +67,7 @@ export function ExistingProjectFolderPicker({
                 </span>
               </span>
               {selected?.id === id ? <Check className="size-4 shrink-0" /> : null}
-            </Button>
+            </TooltipButton>
           ))
         ) : (
           <p className="px-2 py-3 text-ui-sm text-foreground-subtle">

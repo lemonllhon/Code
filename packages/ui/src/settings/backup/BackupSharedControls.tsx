@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type { useAutomaticBackup } from "@/hooks/useAutomaticBackup.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Input } from "@/components/ui/input.js";
 import { Label } from "@/components/ui/label.js";
 import { Switch } from "@/components/ui/switch.js";
@@ -84,9 +85,8 @@ export function BackupSharedControls({
                   <Label htmlFor={`${id}-${location}`} className="text-ui-caption font-normal">
                     {location === "local" ? text("local") : location === "oss" ? "OSS" : "MinIO"}
                   </Label>
-                  <Input
+                  <NumberInput
                     id={`${id}-${location}`}
-                    type="number"
                     min={0}
                     max={100}
                     className="w-20"

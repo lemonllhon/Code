@@ -27,6 +27,10 @@ import { join } from "node:path";
 import { showAboutDialog } from "./about.js";
 import { checkForUpdateMenuClick } from "./autoUpdater.js";
 import { resolveCuaOsSupport } from "./cuaOsSupport.js";
+import {
+  attachDesktopDialogSession,
+  resolveDesktopDialogPreloadPath,
+} from "./desktopDialogHost.js";
 import { syncWindowControlsOverlayForZoomLevel } from "./desktopWindowButtonPosition.js";
 import {
   DEFAULT_DESKTOP_WINDOW_HEIGHT,
@@ -276,58 +280,6 @@ async function promptCustomLCodeEndpoint(
   });
 }
 
-function escapeHtmlAttribute(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-function buildLCodeEndpointPromptHtml(currentValue: string): string {
-  const value = escapeHtmlAttribute(currentValue);
-  return `<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <title>LCode Endpoint</title>
-    <style>
-      :root { color-scheme: light dark; }
-      body { margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
-      input { box-sizing: border-box; width: 100%; height: 34px; padding: 6px 8px; font: inherit; }
-      .hint { margin-top: 8px; color: #6b7280; font-size: 12px; }
-      .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-      button { min-width: 78px; height: 30px; font: inherit; }
-    </style>
-  </head>
-  <body>
-    <form id="form">
-      <label for="endpoint">LCode endpoint origin</label>
-      <input id="endpoint" value="${value}" placeholder="https://endpoint.example.com" spellcheck="false" />
-      <div class="hint">Use an http or https origin, for example https://endpoint.example.com.</div>
-      <div class="actions">
-        <button id="cancel" type="button">Cancel</button>
-        <button type="submit">Save</button>
-      </div>
-    </form>
-    <script>
-      const input = document.getElementById("endpoint");
-      const submit = (value) => { document.title = "lcode-endpoint-submit:" + encodeURIComponent(value); };
-      document.getElementById("form").addEventListener("submit", (event) => {
-        event.preventDefault();
-        submit(input.value);
-      });
-      document.getElementById("cancel").addEventListener("click", () => {
-        document.title = "lcode-endpoint-cancel";
-      });
-      input.focus();
-      input.select();
-    </script>
-  </body>
-</html>`;
-}
-
 function showLCodeEndpointPromptWindow(options: {
   currentValue: string;
   parentWindow?: BrowserWindow;
@@ -342,13 +294,16 @@ function showLCodeEndpointPromptWindow(options: {
       resizable: false,
       minimizable: false,
       maximizable: false,
+      show: false,
       title: "LCode Endpoint",
       webPreferences: {
+        preload: resolveDesktopDialogPreloadPath(),
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
       },
     });
+    promptWindow.setMenuBarVisibility(false);
 
     const finish = (value: string | undefined) => {
       if (settled) {
@@ -362,26 +317,37 @@ function showLCodeEndpointPromptWindow(options: {
     };
 
     promptWindow.on("closed", () => finish(undefined));
-    promptWindow.on("page-title-updated", (event, title) => {
-      if (title === "lcode-endpoint-cancel") {
-        event.preventDefault();
-        finish(undefined);
-        return;
+    promptWindow.once("ready-to-show", () => {
+      if (!promptWindow.isDestroyed()) {
+        promptWindow.show();
       }
-      if (!title.startsWith("lcode-endpoint-submit:")) {
-        return;
-      }
-      event.preventDefault();
-      finish(decodeURIComponent(title.slice("lcode-endpoint-submit:".length)));
     });
 
     // Electron 菜单命令在主进程触发，调用 renderer 的 window.prompt 可能被禁用或没有焦点，表现为点击无反应。
-    // 这里改为主进程创建受控 modal 输入窗，确保 Custom... 始终有可见交互入口。
-    void promptWindow.loadURL(
-      `data:text/html;charset=utf-8,${encodeURIComponent(
-        buildLCodeEndpointPromptHtml(options.currentValue),
-      )}`,
-    );
+    // 这里由主进程打开共享 @lcode/ui 轻量弹窗并通过受控 IPC 传值，确保 Custom... 样式与交互一致。
+    void attachDesktopDialogSession({
+      window: promptWindow,
+      initialState: {
+        kind: "endpoint-prompt",
+        locale: "en-US",
+        title: "LCode Endpoint",
+        label: "LCode endpoint origin",
+        placeholder: "https://endpoint.example.com",
+        hint: "Use an http or https origin, for example https://endpoint.example.com.",
+        cancelLabel: "Cancel",
+        saveLabel: "Save",
+        currentValue: options.currentValue,
+      },
+      onAction: (action) => {
+        if (action.type === "submit-endpoint") {
+          finish(action.value);
+          return;
+        }
+        if (action.type === "cancel-endpoint") {
+          finish(undefined);
+        }
+      },
+    });
   });
 }
 

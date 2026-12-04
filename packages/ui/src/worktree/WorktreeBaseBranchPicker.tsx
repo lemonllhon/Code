@@ -14,6 +14,7 @@ import { GitBranchDeletionDialog } from "@/git-branch-switcher/GitBranchDeletion
 import { useWorktreeBaseBranches } from "@/hooks/useWorktreeBaseBranches.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
+import { Label } from "@/components/ui/label.js";
 
 export function WorktreeBaseBranchPicker({
   workspacePath,
@@ -221,9 +222,9 @@ export function WorktreeBaseBranchPicker({
                 )}
               </p>
               <div className="space-y-1 text-ui-sm">
-                <label htmlFor={branchInputId}>
+                <Label htmlFor={branchInputId}>
                   {intl.formatMessage({ id: "worktree.flex.branch" })}
-                </label>
+                </Label>
                 <div className="flex min-w-0 items-center gap-2">
                   <Input
                     data-testid="worktree-new-branch"

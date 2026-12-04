@@ -1,5 +1,5 @@
 import { Plus, Minus, Undo2 } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { GitFileAction } from "@/hooks/useGitActions.js";
 
@@ -22,7 +22,7 @@ export function GitFileActionButtons({
         const Icon = action === "stage" ? Plus : action === "unstage" ? Minus : Undo2;
         const label = intl.formatMessage({ id: `git.files.${action}${all ? "All" : ""}` });
         return (
-          <Button
+          <TooltipButton
             key={action}
             type="button"
             variant="ghost"
@@ -30,7 +30,7 @@ export function GitFileActionButtons({
             className="size-7 text-foreground-subtle disabled:opacity-100"
             disabled={disabled}
             aria-label={label}
-            title={label}
+            hint={label}
             data-testid={`git-file-${action}${all ? "-all" : ""}`}
             onClick={(event) => {
               event.stopPropagation();
@@ -38,7 +38,7 @@ export function GitFileActionButtons({
             }}
           >
             <Icon className="size-3.5" />
-          </Button>
+          </TooltipButton>
         );
       })}
     </div>

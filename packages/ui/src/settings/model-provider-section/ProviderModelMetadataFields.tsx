@@ -1,6 +1,7 @@
 import { CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button } from "@/components/ui/button.js";
+import { buttonVariants } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import { cn } from "@/components/lib/utils.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { TECHNICAL_INPUT_ATTRIBUTES } from "@/lib/technicalInputAttributes.js";
@@ -18,26 +19,25 @@ export function BooleanModelOption({
   overridden?: boolean;
 }) {
   return (
-    <Button
-      type="button"
-      role="checkbox"
-      variant="outline"
-      size="lg"
-      aria-checked={selected}
+    <label
       data-selected={selected}
       data-model-boolean-option="true"
       data-model-capability-option="true"
       data-personal-override={overridden}
       className={cn(
-        "gap-2 disabled:opacity-100",
-        "px-3",
+        buttonVariants({ variant: "outline", size: "lg" }),
+        "cursor-pointer gap-2 px-3 has-focus-visible:ring-2 has-focus-visible:ring-input-border-focused",
         modelEditorControlStyle(overridden, selected),
       )}
-      onClick={onToggle}
     >
-      <ModelOptionCheckbox selected={selected} />
+      <Checkbox
+        checked={selected}
+        onCheckedChange={() => onToggle()}
+        data-model-option-checkbox="true"
+        className="focus-visible:ring-0"
+      />
       <span>{label}</span>
-    </Button>
+    </label>
   );
 }
 

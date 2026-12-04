@@ -3,7 +3,7 @@ import type { ProviderSettingsFormModel } from "@/lib/providerSettingsFormTypes.
 import type { ModelConnectivityResult } from "@lcode/shared";
 import type { ModelConnectivityOptions } from "@/hooks/useModelProviders.js";
 import { Loader2Icon, Trash2, Unplug } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { ModelInputCapabilityBadge } from "@/components/ModelInputCapabilityBadge.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -272,13 +272,13 @@ export function ModelRowInput({
           ) : null}
         </div>
         {shouldShowTestButton ? (
-          <Button
+          <TooltipButton
             type="button"
             variant="ghost"
             size="icon-sm"
             className="shrink-0 p-0"
             disabled={testDisabled}
-            title={intl.formatMessage({
+            hint={intl.formatMessage({
               id: providerEnabled
                 ? "settings.modelProvider.testModel"
                 : "settings.modelProvider.testModel.enableProviderFirst",
@@ -289,7 +289,7 @@ export function ModelRowInput({
             onClick={handleTest}
           >
             {testIcon}
-          </Button>
+          </TooltipButton>
         ) : null}
         <ProviderModelMetadataDialog
           onRestore={() => {
@@ -325,14 +325,14 @@ export function ModelRowInput({
           modelIdReadOnly={model.builtin}
         />
         {onDelete ? (
-          <Button
+          <TooltipButton
             type="button"
             variant="ghost"
             size="icon-sm"
             className="shrink-0 text-foreground-subtle"
             data-testid={deleteTestId}
             aria-label={intl.formatMessage({ id: "settings.modelProvider.delete" })}
-            title={intl.formatMessage({ id: "settings.modelProvider.delete" })}
+            hint={intl.formatMessage({ id: "settings.modelProvider.delete" })}
             onMouseDown={(event) => {
               // 输入框聚焦时点击删除会先触发 blur 保存，父层刷新后原按钮的 click 会丢失。
               event.preventDefault();
@@ -340,7 +340,7 @@ export function ModelRowInput({
             onClick={onDelete}
           >
             <Trash2 className="size-3.5" />
-          </Button>
+          </TooltipButton>
         ) : null}
         {onEnabledChange ? (
           <Switch

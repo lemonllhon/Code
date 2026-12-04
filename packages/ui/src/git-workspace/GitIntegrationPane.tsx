@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { GitIntegrationMode } from "@lcode/shared";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
 import { TextSuggestions } from "@/components/ui/text-suggestions.js";
@@ -50,11 +51,11 @@ export function GitIntegrationPane({
     >
       <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
         <span className="flex-1 font-medium">{t("title")}</span>
-        <Button
+        <TooltipButton
           size="icon-sm"
           variant="ghost"
           aria-label={t("refresh")}
-          title={t("refresh")}
+          hint={t("refresh")}
           disabled={!session.ready || session.pending}
           onClick={() => {
             void integration.refresh();
@@ -62,7 +63,7 @@ export function GitIntegrationPane({
           }}
         >
           <RefreshCw className={session.pending ? "size-3.5 animate-spin" : "size-3.5"} />
-        </Button>
+        </TooltipButton>
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="space-y-1 border-b border-border px-3 py-2 text-ui-xs text-foreground-subtle">

@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import { Button } from "@/components/ui/button.js";
+import { RadioGroup, RadioGroupItem } from "@/components/controls/RadioGroup.js";
 import { Input } from "@/components/ui/input.js";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { normalizeSidebarMoveSelection } from "@/lib/sidebarOrganization.js";
@@ -272,13 +273,15 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
               />
             </div>
           ) : null}
-          <div
-            className="max-h-72 space-y-1 overflow-y-auto"
-            role={chooseSection ? "radiogroup" : undefined}
-            aria-label={chooseSection ? text("move") : undefined}
-          >
+          <div className="max-h-72 space-y-1 overflow-y-auto">
             {chooseSection ? (
-              <>
+              <RadioGroup
+                aria-label={text("move")}
+                value={target ?? ""}
+                disabled={freezeDraft}
+                onValueChange={(next) => setTarget(next)}
+                className="gap-1"
+              >
                 {sections
                   .filter(
                     (item) =>
@@ -286,14 +289,11 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
                       item.title.toLowerCase().includes(query.toLowerCase()),
                   )
                   .map((item) => (
-                    <button
-                      type="button"
+                    <RadioGroupItem
                       key={item.id}
-                      role="radio"
+                      value={item.id}
                       disabled={freezeDraft}
-                      aria-checked={target === item.id}
-                      onClick={() => setTarget(item.id)}
-                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover"
                     >
                       <Hash className="size-4 text-foreground-subtle" />
                       <span className="min-w-0 flex-1 truncate">{item.title}</span>
@@ -301,22 +301,19 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
                         {item.entries.length}
                       </span>
                       {target === item.id ? <Check className="size-4" /> : null}
-                    </button>
+                    </RadioGroupItem>
                   ))}
                 {canReturnToNatural ? (
-                  <button
-                    type="button"
-                    role="radio"
+                  <RadioGroupItem
+                    value="natural"
                     disabled={freezeDraft}
-                    aria-checked={target === "natural"}
-                    onClick={() => setTarget("natural")}
-                    className="w-full rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover"
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover"
                   >
-                    {text("natural")}
-                    {target === "natural" ? <Check className="float-right size-4" /> : null}
-                  </button>
+                    <span>{text("natural")}</span>
+                    {target === "natural" ? <Check className="size-4" /> : null}
+                  </RadioGroupItem>
                 ) : null}
-              </>
+              </RadioGroup>
             ) : null}
             {chooseEntries ? (
               <SidebarOrganizationMemberOptions

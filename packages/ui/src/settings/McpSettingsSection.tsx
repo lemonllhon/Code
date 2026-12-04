@@ -19,6 +19,7 @@ import type {
   LCodeMcpServer,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { toast } from "@/components/ui/toast.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -206,18 +207,18 @@ function PluginMcpServerList({
             </div>
             <div className="flex min-w-0 max-w-full shrink-0 items-center gap-2">
               {item.authorization?.authorizationUrl ? (
-                <Button
+                <TooltipButton
                   variant="link"
                   size="sm"
                   className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
                   aria-label={openAuthorizationLabel}
                   data-testid={testId(TID_MCP_OPEN_AUTHORIZATION_BUTTON, item.runtimeServerName)}
-                  title={openAuthorizationLabel}
+                  hint={openAuthorizationLabel}
                   onClick={() => onOpenAuthorization?.(item)}
                 >
                   <ExternalLink className="size-4" aria-hidden="true" />
                   <span className="hidden sm:inline">{openAuthorizationLabel}</span>
-                </Button>
+                </TooltipButton>
               ) : null}
               <McpServerGearButton name={item.name} onClick={() => onEdit(item)} />
             </div>

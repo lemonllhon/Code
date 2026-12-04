@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { Eye, EyeOff, KeyRound } from "lucide-react";
 import type { GitDetectedSshKey } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { Button } from "@/components/ui/button.js";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Textarea } from "@/components/ui/textarea.js";
 
 function SshKeyItem({ item }: { item: GitDetectedSshKey }) {
@@ -28,17 +28,17 @@ function SshKeyItem({ item }: { item: GitDetectedSshKey }) {
           </div>
           <p className="break-all text-ui-sm text-foreground-subtle">{item.privateKeyPath}</p>
         </div>
-        <Button
+        <TooltipButton
           size="icon-sm"
           variant="ghost"
           aria-label={label}
-          title={label}
+          hint={label}
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-        </Button>
+        </TooltipButton>
       </div>
       {expanded ? (
         <div

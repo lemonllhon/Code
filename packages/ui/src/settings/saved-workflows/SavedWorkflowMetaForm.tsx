@@ -14,6 +14,7 @@ import type {
   SavedWorkflowArgRowError,
 } from "@/settings/saved-workflows/savedWorkflowArgsForm.js";
 import { SavedWorkflowArgsTable } from "@/settings/saved-workflows/SavedWorkflowArgsTable.js";
+import { Label } from "@/components/ui/label.js";
 
 export interface SavedWorkflowMetaDraft {
   description: string;
@@ -61,9 +62,9 @@ export function SavedWorkflowMetaForm({
         {intl.formatMessage({ id: "workflows.hub.detail.basics" })}
       </h2>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="workflow-meta-description" className="text-ui-base font-medium">
+        <Label htmlFor="workflow-meta-description" className="text-ui-base font-medium">
           {intl.formatMessage({ id: "workflows.hub.detail.description" })}
-        </label>
+        </Label>
         <SettingsFormTextarea
           id="workflow-meta-description"
           data-testid={TID_WORKFLOW_DETAIL_DESCRIPTION}
@@ -80,9 +81,9 @@ export function SavedWorkflowMetaForm({
         ) : null}
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="workflow-meta-when" className="text-ui-base font-medium">
+        <Label htmlFor="workflow-meta-when" className="text-ui-base font-medium">
           {intl.formatMessage({ id: "workflows.hub.detail.whenToUse" })}
-        </label>
+        </Label>
         <SettingsFormTextarea
           id="workflow-meta-when"
           data-testid={TID_WORKFLOW_DETAIL_WHEN_TO_USE}

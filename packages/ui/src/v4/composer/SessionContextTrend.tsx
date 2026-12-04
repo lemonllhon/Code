@@ -1,6 +1,15 @@
 import { lazy, useState } from "react";
 import { ChartNoAxesCombined } from "lucide-react";
 import type { SessionUsageState } from "@lcode/shared/lcode-protocol-v4";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableContainer,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "@/components/controls/DataTable.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -51,48 +60,52 @@ export function SessionContextTrendContent({
           {trend.truncated ? (
             <p className="text-ui-sm text-foreground-subtle">{m("truncated")}</p>
           ) : null}
-          <div className="max-h-60 min-w-0 max-w-full overflow-auto">
-            <table className="w-full text-left text-ui-sm">
-              <thead>
-                <tr className="text-foreground-subtle">
+          <DataTableContainer className="max-h-60 max-w-full">
+            <DataTable>
+              <DataTableHeader>
+                <DataTableRow className="hover:bg-transparent">
                   {["time", "event", "model", "used", "capacity", "threshold"].map((key) => (
-                    <th key={key} className="whitespace-nowrap px-2 py-2 font-normal first:pl-0">
+                    <DataTableHead key={key} className="px-2 py-2 text-ui-sm font-normal">
                       {key === "threshold"
                         ? intl.formatMessage({ id: "settings.providerManagement.threshold" })
                         : m(key)}
-                    </th>
+                    </DataTableHead>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
+                </DataTableRow>
+              </DataTableHeader>
+              <DataTableBody>
                 {trend.samples.map((sample) => (
-                  <tr key={sample.id} className="border-t border-border">
-                    <td className="whitespace-nowrap py-2 pr-2">
+                  <DataTableRow key={sample.id}>
+                    <DataTableCell className="whitespace-nowrap px-2 py-2">
                       {new Date(sample.timestamp).toLocaleTimeString(locale)}
-                    </td>
-                    <td className="whitespace-nowrap px-2">
+                    </DataTableCell>
+                    <DataTableCell className="whitespace-nowrap px-2">
                       {m(sample.kind)}
                       {sample.kind === "compact" && sample.tokensBefore !== undefined
                         ? ` (${n(sample.tokensBefore)} → ${n(sample.usedTokens)})`
                         : ""}
-                    </td>
-                    <td className="max-w-48 break-words px-2">{sample.modelId ?? m("unknown")}</td>
-                    <td className="px-2 font-mono tabular-nums">{n(sample.usedTokens)}</td>
-                    <td className="px-2 font-mono tabular-nums">
+                    </DataTableCell>
+                    <DataTableCell className="max-w-48 break-words px-2">
+                      {sample.modelId ?? m("unknown")}
+                    </DataTableCell>
+                    <DataTableCell className="px-2 font-mono tabular-nums">
+                      {n(sample.usedTokens)}
+                    </DataTableCell>
+                    <DataTableCell className="px-2 font-mono tabular-nums">
                       {sample.maxTokens === null ? m("unknown") : n(sample.maxTokens)}
-                    </td>
-                    <td className="px-2 font-mono tabular-nums">
+                    </DataTableCell>
+                    <DataTableCell className="px-2 font-mono tabular-nums">
                       {sample.contextPolicy?.enabled === false
                         ? intl.formatMessage({ id: "settings.providerManagement.disabled" })
                         : sample.contextPolicy
                           ? n(sample.contextPolicy.thresholdTokens)
                           : m("unknown")}
-                    </td>
-                  </tr>
+                    </DataTableCell>
+                  </DataTableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </DataTableBody>
+            </DataTable>
+          </DataTableContainer>
         </>
       )}
     </DialogContent>
