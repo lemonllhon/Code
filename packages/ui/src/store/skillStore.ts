@@ -138,6 +138,15 @@ export const useSkillStore = create<SkillStoreState>((set, get) => ({
         skillsService,
         normalizedWorkspaceIdentity ?? undefined,
       );
+      // 修复依据：异步返回前若已切换到其他工作区或 provider，禁止陈旧响应覆盖当前状态。
+      const latest = get();
+      if (
+        latest.workspacePath !== workspacePath ||
+        latest.workspaceIdentity !== normalizedWorkspaceIdentity ||
+        latest.provider !== provider
+      ) {
+        return;
+      }
       set({
         skills: result.skills,
         capability: result.capability,
@@ -152,6 +161,14 @@ export const useSkillStore = create<SkillStoreState>((set, get) => ({
         provider,
         error: error instanceof Error ? error.message : String(error),
       });
+      const latest = get();
+      if (
+        latest.workspacePath !== workspacePath ||
+        latest.workspaceIdentity !== normalizedWorkspaceIdentity ||
+        latest.provider !== provider
+      ) {
+        return;
+      }
       set({
         loading: false,
         error: error instanceof Error ? error.message : String(error),
@@ -186,6 +203,14 @@ export const useSkillStore = create<SkillStoreState>((set, get) => ({
         skillsService,
         workspaceIdentityFromState,
       );
+      const latest = get();
+      if (
+        latest.workspacePath !== workspacePath ||
+        latest.workspaceIdentity !== (workspaceIdentityFromState ?? null) ||
+        latest.provider !== provider
+      ) {
+        return;
+      }
       set({
         skills: result.skills,
         capability: result.capability,
@@ -200,6 +225,14 @@ export const useSkillStore = create<SkillStoreState>((set, get) => ({
         provider,
         error: error instanceof Error ? error.message : String(error),
       });
+      const latest = get();
+      if (
+        latest.workspacePath !== workspacePath ||
+        latest.workspaceIdentity !== (workspaceIdentityFromState ?? null) ||
+        latest.provider !== provider
+      ) {
+        return;
+      }
       set({
         loading: false,
         error: error instanceof Error ? error.message : String(error),

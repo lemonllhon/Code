@@ -181,7 +181,9 @@ function RootInner({
   onStartupSurfaceChange,
 }: RootProps) {
   useEffect(() => {
-    setMcpStorePlatform(platform);
+    // 修复依据：Web 端 createWebPlatform 的 MCP 方法是空桩，只有 Electron 桌面端才注册桌面原生目录服务，
+    // 否则 Web 端本地工作区会被路由到空桩而无法增删改 MCP 服务器。
+    setMcpStorePlatform(isDesktop ? platform : null);
     // 对话 UI perf 只属于 desktop-continuous；Web/mobile 即使能看到权威状态也不装 reporter。
     setUiPerfArmsReporter(isDesktop ? platform : null);
     setSessionOpenArmsReporter(isDesktop ? platform : null);

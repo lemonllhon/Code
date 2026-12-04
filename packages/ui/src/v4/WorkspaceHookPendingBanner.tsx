@@ -80,22 +80,21 @@ export const WorkspaceHookPendingBanner = memo(function WorkspaceHookPendingBann
   const [, setDismissRevision] = useState(0);
 
   const handleReview = useCallback(() => {
-    // 两行式打开设置页：设置 intent 再 open tab（仿 V4ComposerToolbar 的 handleOpenModelProviderSettings）
-    setPendingSettingsSectionIntent("hooks");
+    const scopeKey = workspaceIdentity?.trim() || workspacePath;
+    // 修复依据：同时携带目标工作区 scopeKey，即使 requestWorkspaceHookReview 暂不可用也能直接定位到对应工作区。
+    setPendingSettingsSectionIntent("hooks", { pluginScopeKey: scopeKey });
     openSettingsTab?.();
 
-    // 通过 command binding 发送 requestWorkspaceHookReview 命令。
-    // 该通道正是为无 pending review interaction 时保留命令通道而设。
-    const binding = findWorkspaceHookCommandBinding(
-      commandBindings,
-      workspacePath,
-      workspaceIdentity,
-    );
+    // 优先命中当前 session 的 commandBinding，避免同工作区多会话时误发到其他 session 通道。
+    const binding =
+      commandBindings[sessionId] ??
+      findWorkspaceHookCommandBinding(commandBindings, workspacePath, workspaceIdentity);
     if (binding && admission) {
       const payload = {
         sessionId,
         workspaceIdentity: admission.workspaceIdentity ?? workspaceIdentity ?? workspacePath,
         bundleDigest: admission.bundleDigest,
+        ...(binding.remoteSessionId ? { remoteSessionId: binding.remoteSessionId } : {}),
       };
       void sendWorkspaceHookCommand(
         binding as Pick<WorkspaceHookCommandBinding, "sendCommand" | "onCommandSettled">,

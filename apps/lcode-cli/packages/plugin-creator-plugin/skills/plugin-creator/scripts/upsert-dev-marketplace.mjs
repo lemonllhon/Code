@@ -45,8 +45,9 @@ export async function upsertDevMarketplace({
   const requestedPath = marketplacePath
     ? resolve(marketplacePath)
     : join(dirname(pluginRoot), "marketplace.json");
+  const parentDirName = basename(dirname(requestedPath));
   const root =
-    basename(dirname(requestedPath)) === ".claude-plugin"
+    parentDirName === ".lcode-plugin" || parentDirName === ".claude-plugin"
       ? dirname(dirname(requestedPath))
       : dirname(requestedPath);
   await rejectSymlink(root);

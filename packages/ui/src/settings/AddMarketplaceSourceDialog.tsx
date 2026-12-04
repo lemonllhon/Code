@@ -16,22 +16,33 @@ export function AddMarketplaceSourceDialog({
   open,
   onOpenChange,
   onAddMarketplace,
+  onClearError,
   operationId,
   error,
+  isRemoteTarget = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAddMarketplace: (source: string) => Promise<boolean>;
+  onClearError?: () => void;
   operationId: string | null;
   error?: string | null;
+  isRemoteTarget?: boolean;
 }) {
   const { intl } = useLCodeIntl();
   const platform = useOptionalPlatform();
-  // 仅桌面端能把拖拽 File / 目录选择框解析成 agent 可访问的本地绝对路径；Web 端隐藏这些入口。
-  const canPickPath = platform?.canSelectFilePath ?? false;
+  // 仅桌面端且当前目标为本地 Host 时，目录选择器/拖拽得到的本机绝对路径才有效；
+  // 远端 SSH/WSL/Docker 工作区隐藏本机路径选择器，避免把本地 Windows/macOS 路径发给远端 Linux Host。
+  const canPickPath = !isRemoteTarget && (platform?.canSelectFilePath ?? false);
   const [source, setSource] = useState("");
   const [dragActive, setDragActive] = useState(false);
-  const trimmedSource = source.trim();
+  const rawTrimmed = source.trim();
+  const trimmedSource =
+    rawTrimmed.length >= 2 &&
+    ((rawTrimmed.startsWith('"') && rawTrimmed.endsWith('"')) ||
+      (rawTrimmed.startsWith("'") && rawTrimmed.endsWith("'")))
+      ? rawTrimmed.slice(1, -1).trim()
+      : rawTrimmed;
   const adding = operationId === `marketplace:add:${trimmedSource}`;
   // 本地输入法 composition 态：部分平台 isComposing 会提前翻 false，靠 ref 兜底，避免候选确认误触发添加。
   const compositionActiveRef = useRef(false);
@@ -54,10 +65,13 @@ export function AddMarketplaceSourceDialog({
   };
 
   const handleChooseDirectory = async () => {
-    if (!platform) return;
+    if (!platform || isRemoteTarget) return;
     try {
       const dir = await platform.selectDirectory();
-      if (dir) setSource(dir);
+      if (dir) {
+        onClearError?.();
+        setSource(dir);
+      }
     } catch {
       // 取消或对话框异常时静默：保留当前输入，不打断添加流程。
     }
@@ -69,7 +83,10 @@ export function AddMarketplaceSourceDialog({
     const file = event.dataTransfer.files[0];
     if (!file) return;
     const path = platform?.getPathForFile?.(file)?.trim();
-    if (path) setSource(path);
+    if (path) {
+      onClearError?.();
+      setSource(path);
+    }
   };
 
   return (
@@ -118,7 +135,10 @@ export function AddMarketplaceSourceDialog({
           autoFocus
           aria-label={intl.formatMessage({ id: "settings.plugins.marketplaces.source" })}
           value={source}
-          onChange={(event) => setSource(event.target.value)}
+          onChange={(event) => {
+            onClearError?.();
+            setSource(event.target.value);
+          }}
           onCompositionStart={() => {
             compositionActiveRef.current = true;
           }}

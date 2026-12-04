@@ -955,18 +955,18 @@ function WorkspaceApp({
   });
   const handleOpenPluginStoreForScope = useCallback(
     (_target: PluginStoreOpenTarget = {}) => {
-      // Workspace Marketplace 已收敛为全局入口。兼容旧事件中的 Workspace key，但返回
-      // 目标统一归一为 User，避免旧 sessionStorage/同窗口事件把设置页带回失效 scope。
+      // 返回目标统一归一为 User；主视图已在 plugin-store 时须保留退出标记，避免被切回对话。
       const returnScopeKey = "user";
       if (workspaceMainView === "plugin-store") {
         setPluginStoreReturnScopeKey(returnScopeKey);
         setPluginStoreOpenVersion((version) => version + 1);
+        preserveNextSettingsExit();
         return;
       }
       handleOpenPluginStore();
       setPluginStoreReturnScopeKey(returnScopeKey);
     },
-    [handleOpenPluginStore, workspaceMainView],
+    [handleOpenPluginStore, preserveNextSettingsExit, workspaceMainView],
   );
   useEffect(
     () => addPluginStoreOpenListener(handleOpenPluginStoreForScope),

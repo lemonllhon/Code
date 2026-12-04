@@ -4067,7 +4067,11 @@ export function createLCodeAgentService(
     },
 
     async listMcpServerStatuses(params: LCodeAgentListMcpServerStatusesParams) {
-      const requestMcpList = async (options?: { omitMcpServers?: boolean; omitMode?: boolean }) => {
+      const requestMcpList = async (options?: {
+        omitConfigScope?: boolean;
+        omitMcpServers?: boolean;
+        omitMode?: boolean;
+      }) => {
         const client = await getMcpStatusClient();
         return client.request(
           lcodeProtocolMethods.mcpList,
@@ -4077,6 +4081,9 @@ export function createLCodeAgentService(
               ? { mcpServers: params.mcpServers }
               : {}),
             ...(params.mode !== undefined && !options?.omitMode ? { mode: params.mode } : {}),
+            ...(params.configScope !== undefined && !options?.omitConfigScope
+              ? { configScope: params.configScope }
+              : {}),
           },
           lcodeMcpListResultSchema,
         );
@@ -4086,30 +4093,28 @@ export function createLCodeAgentService(
       } catch (error) {
         const unrecognizedKeys = getUnrecognizedTopLevelKeys(error);
         if (params.mode === "status" && unrecognizedKeys.includes("mode")) {
-          // 旧 Agent 不认识 status-only 时，省略 mode 重试会退回默认 connect，
-          // 重新执行 replace 收敛并可能断开 UI 显式下发但旧 Agent 配置中不存在的 MCP；
-          // 稳定错误码会跨 host RPC 保留，供 UI 停止不可能成功的轮询。
           logger.warn(undefined, "旧 Agent 不支持 MCP status-only，跳过会改变连接集合的兼容重试", {
             workspaceKey: resolveWorkspaceKey(params),
             workspacePath: params.workspacePath,
           });
           throw new LCodeAgentMcpStatusModeUnsupportedError();
         }
-        if (
-          (params.mode !== undefined && unrecognizedKeys.includes("mode")) ||
-          (params.mcpServers !== undefined && unrecognizedKeys.includes("mcpServers"))
-        ) {
-          const omitMode = unrecognizedKeys.includes("mode");
-          const omitMcpServers = unrecognizedKeys.includes("mcpServers");
+        const omitMode = params.mode !== undefined && unrecognizedKeys.includes("mode");
+        const omitMcpServers =
+          params.mcpServers !== undefined && unrecognizedKeys.includes("mcpServers");
+        const omitConfigScope =
+          params.configScope !== undefined && unrecognizedKeys.includes("configScope");
+        if (omitMode || omitMcpServers || omitConfigScope) {
           logger.warn(undefined, "MCP 状态列表命中新旧协议兼容重试", {
-            omittedKeys: [...(omitMode ? ["mode"] : []), ...(omitMcpServers ? ["mcpServers"] : [])],
+            omittedKeys: [
+              ...(omitMode ? ["mode"] : []),
+              ...(omitMcpServers ? ["mcpServers"] : []),
+              ...(omitConfigScope ? ["configScope"] : []),
+            ],
             workspaceKey: resolveWorkspaceKey(params),
             workspacePath: params.workspacePath,
           });
-          return await requestMcpList({
-            omitMcpServers,
-            omitMode,
-          });
+          return await requestMcpList({ omitConfigScope, omitMcpServers, omitMode });
         }
         if (!isProtocolRequestTimeout(error, lcodeProtocolMethods.mcpList)) {
           throw error;
@@ -4118,6 +4123,9 @@ export function createLCodeAgentService(
           workspaceKey: resolveWorkspaceKey(params),
           workspacePath: params.workspacePath,
           message: error instanceof Error ? error.message : String(error),
+        });
+        await mcpStatusProcessManager.disposeWorkspace({
+          workspacePath: ensurePluginManagementWorkspacePath(),
         });
         return await requestMcpList();
       }

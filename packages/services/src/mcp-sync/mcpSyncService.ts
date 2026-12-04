@@ -1,8 +1,8 @@
 /* eslint-disable max-lines -- MCP 同步服务集中维护用户目录读写、远端导入和 filesystem 路径改写，拆分会增加远端配置同步回归面。 */
 import { createHash } from "node:crypto";
 import { readConfigDocument, updateConfigDocument } from "../remote-sync/configDocument.js";
-import { homedir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
+import { resolveCliDataBaseDir } from "../plugins/pluginConfigDiscovery.js";
 import type {
   LoadCliMcpFromUserDirectoryRequest,
   LoadCliMcpFromUserDirectoryResult,
@@ -145,7 +145,8 @@ export function createMcpSyncService(
 }
 
 function resolveUserHomeDir(): string {
-  return process.env.HOME?.trim() || process.env.USERPROFILE?.trim() || homedir();
+  // 修复依据：统一走 resolveCliDataBaseDir，遵循 LCODE_DATA_BASE_DIR 与 setDataBaseDir。
+  return resolveCliDataBaseDir();
 }
 
 function buildDirectoryConfigPath(
@@ -248,14 +249,36 @@ async function saveMcpToUserDirectory(payload: SaveCliMcpToUserDirectoryRequest)
   }
 
   const scope: Exclude<McpScope, "common"> = payload.projectPath ? "workspace" : "user";
-  const path = buildDirectoryConfigPath(LCODE_MCP_DESCRIPTOR, scope, payload.projectPath);
+  // 修复依据：对来自 `.agents/mcp.json` 的 server 执行编辑或删除时按 payload.location 写回原文件，
+  // 避免删不掉（刷新复活）或写进 `.lcode` 后把同目录其他 `.agents` server 遮蔽消失。
+  const descriptor = payload.location
+    ? findDescriptorByLocation(payload.location)
+    : LCODE_MCP_DESCRIPTOR;
+  const path = buildDirectoryConfigPath(descriptor, scope, payload.projectPath);
+  const agentsFallbackRecords =
+    payload.action === "upsert" && descriptor.directorySource === "zcode"
+      ? await readDirectoryServersFromFile(AGENTS_MCP_DESCRIPTOR, scope, payload.projectPath).catch(
+          () => [],
+        )
+      : [];
   await updateConfigDocument(path, (current) => {
-    const key = LCODE_MCP_DESCRIPTOR.configKeyName;
-    const servers = { ...migrateLegacyEnableFlag(readServerMapFromJson(current, key)).servers };
+    const key = descriptor.configKeyName;
+    const migrated = migrateLegacyEnableFlag(readServerMapFromJson(current, key)).servers;
+    const servers: Record<string, Record<string, unknown>> = Object.keys(migrated).length === 0 &&
+    agentsFallbackRecords.length > 0
+      ? Object.fromEntries(
+          agentsFallbackRecords.map((record) => [
+            record.name,
+            normalizeUpsertServerConfig(record.config),
+          ]),
+        )
+      : { ...migrated };
     if (payload.action === "upsert") {
       if (!payload.config) throw new Error("Missing MCP config for upsert action");
-      servers[payload.name] = payload.config as Record<string, unknown>;
-    } else delete servers[payload.name];
+      servers[payload.name] = normalizeUpsertServerConfig(payload.config);
+    } else {
+      delete servers[payload.name];
+    }
     return writeServerMapToJson(current, key, servers);
   });
 }
@@ -435,6 +458,11 @@ function setServerEnabled(config: McpServerConfig, enabled: boolean): McpServerC
     return rest;
   }
   return { ...rest, [ENABLED_KEY]: false };
+}
+
+function normalizeUpsertServerConfig(config: McpServerConfig): Record<string, unknown> {
+  const disabled = config[LEGACY_ENABLE_KEY] === false || config[ENABLED_KEY] === false;
+  return setServerEnabled(config, !disabled) as Record<string, unknown>;
 }
 
 function migrateLegacyEnableFlag(serverMap: Record<string, Record<string, unknown>>): {

@@ -1,4 +1,5 @@
 import {
+  getMcpServerRequestHeaders,
   readMcpToolApprovals,
   readMcpServerPolicy,
   readMcpCredentialReferences,
@@ -10,9 +11,14 @@ import {
 } from "@lcode/shared";
 import {
   readMcpVersionProbeTimeout,
+  safeReadMcpVersionProbeTimeout,
   parseMcpVersionProbeTimeout,
 } from "./mcpVersionProbeTimeout.js";
-export { hasValidMcpVersionProbeTimeout } from "./mcpVersionProbeTimeout.js";
+export {
+  hasValidMcpHeadersJson,
+  hasValidMcpOAuthJson,
+  hasValidMcpVersionProbeTimeout,
+} from "./mcpVersionProbeTimeout.js";
 
 const MCP_SECTIONS = ["zcodeagentmcp"] as const;
 
@@ -51,6 +57,7 @@ export interface FormState extends McpServerPolicy {
   toolApprovals: McpToolApprovals;
   oauth?: string;
   protocolVersion: string;
+  enabled?: boolean;
 }
 
 export const EMPTY_FORM: FormState = {
@@ -89,6 +96,7 @@ export function serverToForm(server: LCodeMcpServer): FormState {
   } else {
     type = "http";
   }
+  const requestHeaders = getMcpServerRequestHeaders(cfg);
   return {
     name: server.name,
     scope: "zcodeagentmcp",
@@ -98,19 +106,18 @@ export function serverToForm(server: LCodeMcpServer): FormState {
     ...stdioFields(cfg),
     isolation: readIsolation(cfg.isolation),
     url: cfg.url ?? "",
-    headers: cfg.headers ? JSON.stringify(cfg.headers, null, 2) : "",
+    headers: requestHeaders ? JSON.stringify(requestHeaders, null, 2) : "",
     ...readMcpServerPolicy(cfg, server.scope === "user"),
     ...credentialReferencesToForm(cfg, server.scope === "user"),
     timeoutMs: typeof cfg.timeoutMs === "number" ? String(cfg.timeoutMs) : "",
     startupTimeoutMs: typeof cfg.startupTimeoutMs === "number" ? String(cfg.startupTimeoutMs) : "",
-    versionProbeTimeoutMs: readMcpVersionProbeTimeout(cfg.versionProbeTimeoutMs),
+    versionProbeTimeoutMs: safeReadMcpVersionProbeTimeout(cfg.versionProbeTimeoutMs),
     enabledTools: formatToolNames(cfg.enabledTools),
     disabledTools: formatToolNames(cfg.disabledTools),
     toolApprovals: readMcpToolApprovals(cfg.toolApprovals, server.scope === "user"),
     oauth: isRecord(cfg.oauth) ? JSON.stringify(cfg.oauth, null, 2) : "",
-    // 非法枚举值归一为未设置（等价 auto），与 shared DTO 的 isMcpProtocolVersion
-    // 静默丢弃行为对齐；否则 config 里的手滑值会让协议版本下拉显示空白。
     protocolVersion: isMcpProtocolVersion(cfg.protocolVersion) ? cfg.protocolVersion : "",
+    enabled: server.enabled,
   };
 }
 
@@ -305,6 +312,14 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
     }
   }
 
+  const requestHeaders = getMcpServerRequestHeaders(normalizedConfig);
+  const explicitEnabled =
+    normalizedConfig.enabled === false || normalizedConfig.enable === false
+      ? false
+      : normalizedConfig.enabled === true
+        ? true
+        : fallback.enabled;
+
   return {
     name: serverName,
     scope: fallback.scope,
@@ -314,15 +329,11 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
     ...stdioFields(normalizedConfig),
     isolation: readIsolation(normalizedConfig.isolation),
     url: normalizedConfig.url ?? "",
-    headers: normalizedConfig.headers ? JSON.stringify(normalizedConfig.headers, null, 2) : "",
+    headers: requestHeaders ? JSON.stringify(requestHeaders, null, 2) : "",
     ...readMcpServerPolicy(normalizedConfig, true),
     ...credentialReferencesToForm(normalizedConfig, fallback.storageLevel === "user"),
-    // JSON 模式会先转成 FormState 再保存；这里必须保留 timeoutMs，
-    // 否则用户粘贴的 MCP tool 超时配置会被表单保存链路吞掉。
     timeoutMs:
       typeof normalizedConfig.timeoutMs === "number" ? String(normalizedConfig.timeoutMs) : "",
-    // JSON 模式没有 OAuth 表单控件，但保存仍会走 FormState；
-    // 需要隐藏保留 oauth，避免 Notion 等授权型 MCP 被保存成裸连配置。
     startupTimeoutMs:
       typeof normalizedConfig.startupTimeoutMs === "number"
         ? String(normalizedConfig.startupTimeoutMs)
@@ -332,12 +343,10 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
     disabledTools: formatToolNames(normalizedConfig.disabledTools),
     toolApprovals: readMcpToolApprovals(normalizedConfig.toolApprovals, true),
     oauth: isRecord(normalizedConfig.oauth) ? JSON.stringify(normalizedConfig.oauth, null, 2) : "",
-    // 手工配置的 protocolVersion 兼容开关也必须保留，否则 UI 编辑保存后
-    // 会被表单链路吞掉，非标 legacy server 的兼容配置被静默还原成 auto。
-    // 非法枚举值同样归一为未设置，不把可立即发现的配置错误留给连接阶段。
     protocolVersion: isMcpProtocolVersion(normalizedConfig.protocolVersion)
       ? normalizedConfig.protocolVersion
       : "",
+    ...(explicitEnabled !== undefined ? { enabled: explicitEnabled } : {}),
   };
 }
 

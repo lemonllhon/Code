@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- Hook 表单集中维护 runner 类型、Scope 与高级兼容字段。 */
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
@@ -17,7 +17,13 @@ import type { Hook, HookConfig, HookEvent, HookType } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { SettingsFormTextarea } from "@/settings/SettingsFormTextarea.js";
 import { SettingsFormActions } from "@/settings/SettingsFormActions.js";
-import { PluginScopeMenu, getPluginWorkspaceKey } from "@/settings/PluginScopeMenu.js";
+import { getPluginWorkspaceKey } from "@/settings/PluginScopeMenu.js";
+import {
+  formatHookCustomJson,
+  HOOK_EVENTS,
+  HookFormField as Field,
+  HookScopeMenu,
+} from "@/settings/HookFormPrimitives.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 
 interface HookFormProps {
@@ -28,51 +34,11 @@ interface HookFormProps {
   onCancel: () => void;
   onDelete?: (hook: Hook) => void;
   isEditing?: boolean;
+  saving?: boolean;
+  saveDisabled?: boolean;
   workspaceTabs?: WorkspaceTabState[];
   selectedScopeKey?: string;
   onScopeKeyChange?: (scopeKey: string) => void;
-}
-
-const HOOK_EVENTS: HookEvent[] = [
-  "SessionStart",
-  "UserPromptSubmit",
-  "PreToolUse",
-  "PermissionRequest",
-  "PostToolUse",
-  "PostToolUseFailure",
-  "Stop",
-];
-
-function formatCustomJson(custom?: Record<string, unknown>): string {
-  return custom && Object.keys(custom).length > 0 ? JSON.stringify(custom, null, 2) : "";
-}
-
-function HookScopeMenu({
-  disabled,
-  scopeKey,
-  workspaceTabs,
-  onChange,
-}: {
-  disabled: boolean;
-  scopeKey: string;
-  workspaceTabs: WorkspaceTabState[];
-  onChange: (scopeKey: string) => void;
-}) {
-  const { intl } = useLCodeIntl();
-  return (
-    <label className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-      <span className="shrink-0 text-ui-base text-foreground-subtle">
-        {intl.formatMessage({ id: "settings.scope.label" })}
-      </span>
-      <PluginScopeMenu
-        align="end"
-        disabled={disabled}
-        selectedScopeKey={scopeKey}
-        workspaceTabs={workspaceTabs}
-        onScopeKeyChange={onChange}
-      />
-    </label>
-  );
 }
 
 export function HookForm({
@@ -83,14 +49,17 @@ export function HookForm({
   onCancel,
   onDelete,
   isEditing = false,
+  saving = false,
+  saveDisabled = false,
   workspaceTabs = [],
   selectedScopeKey,
   onScopeKeyChange,
 }: HookFormProps) {
   const { intl } = useLCodeIntl();
   const initialStorageLevel = hook?.location?.scope === "project" ? "project" : "user";
+  const hasSelectableWorkspaces = workspaceAvailable || workspaceTabs.length > 0;
   const [storageLevel, setStorageLevel] = useState<"user" | "project">(
-    workspaceAvailable ? (hook ? initialStorageLevel : defaultStorageLevel) : "user",
+    hasSelectableWorkspaces ? (hook ? initialStorageLevel : defaultStorageLevel) : "user",
   );
   const initialWorkspaceKey = workspaceTabs[0] ? getPluginWorkspaceKey(workspaceTabs[0]) : "user";
   const scopeKey = selectedScopeKey ?? (storageLevel === "project" ? initialWorkspaceKey : "user");
@@ -101,10 +70,13 @@ export function HookForm({
   const [args, setArgs] = useState((hook?.args ?? []).join("\n"));
   const [asyncCommand, setAsyncCommand] = useState(hook?.async ?? false);
   const [shell, setShell] = useState(typeof hook?.shell === "string" ? hook.shell : "");
+  const [preserveBooleanShell, setPreserveBooleanShell] = useState(hook?.shell === true);
   const [statusMessage, setStatusMessage] = useState(hook?.statusMessage ?? "");
   const [timeout, setTimeout] = useState(String(hook?.timeout ?? 60));
-  const [customJson, setCustomJson] = useState(formatCustomJson(hook?.custom));
+  const [customJson, setCustomJson] = useState(formatHookCustomJson(hook?.custom));
   const [customError, setCustomError] = useState<string | null>(null);
+  const parsedTimeout = timeout.trim() === "" ? 60 : Number(timeout);
+  const timeoutValid = Number.isFinite(parsedTimeout) && parsedTimeout > 0;
   const customJsonValid = (() => {
     if (!customJson.trim()) return true;
     try {
@@ -114,10 +86,12 @@ export function HookForm({
       return false;
     }
   })();
-  const canSave = Boolean(command.trim() && customJsonValid);
+  const canSave = Boolean(
+    !saving && !saveDisabled && command.trim() && timeoutValid && customJsonValid,
+  );
 
   const handleSave = useCallback(() => {
-    if (!command.trim()) return;
+    if (!command.trim() || !timeoutValid || saving || saveDisabled) return;
 
     let custom: Record<string, unknown> | undefined;
     if (customJson.trim()) {
@@ -149,10 +123,10 @@ export function HookForm({
           }
         : {
             async: asyncCommand,
-            shell: shell.trim() || (hook?.shell === true ? true : undefined),
+            shell: shell.trim() || (preserveBooleanShell ? true : undefined),
           }),
       statusMessage: statusMessage.trim() || undefined,
-      timeout: Number.parseInt(timeout, 10) || 60,
+      timeout: parsedTimeout,
       enabled: hook?.enabled ?? true,
       custom,
       storageLevel,
@@ -167,10 +141,14 @@ export function HookForm({
     intl,
     matcher,
     onSave,
+    parsedTimeout,
+    preserveBooleanShell,
+    saveDisabled,
+    saving,
     shell,
     statusMessage,
     storageLevel,
-    timeout,
+    timeoutValid,
     type,
   ]);
 
@@ -224,7 +202,7 @@ export function HookForm({
           <HookScopeMenu
             disabled={Boolean(hook)}
             scopeKey={scopeKey}
-            workspaceTabs={workspaceAvailable ? workspaceTabs : []}
+            workspaceTabs={hasSelectableWorkspaces ? workspaceTabs : []}
             onChange={(nextScopeKey) => {
               setStorageLevel(nextScopeKey === "user" ? "user" : "project");
               onScopeKeyChange?.(nextScopeKey);
@@ -285,7 +263,10 @@ export function HookForm({
                 id="hook-shell"
                 size="lg"
                 value={shell}
-                onChange={(event) => setShell(event.target.value)}
+                onChange={(event) => {
+                  setShell(event.target.value);
+                  setPreserveBooleanShell(false);
+                }}
                 placeholder={intl.formatMessage({
                   id: "settings.hooks.shellPlaceholder",
                 })}
@@ -317,14 +298,21 @@ export function HookForm({
                   id="timeout"
                   size="lg"
                   type="number"
-                  min={1}
+                  min={0.1}
+                  step="any"
                   value={timeout}
                   onChange={(event) => setTimeout(event.target.value)}
                   className="w-28"
                 />
-                <p className="text-ui-base text-foreground-subtlest">
-                  {intl.formatMessage({ id: "settings.hooks.timeoutHint" })}
-                </p>
+                {!timeoutValid ? (
+                  <p className="text-ui-base text-destructive">
+                    {intl.formatMessage({ id: "settings.hooks.timeoutError" })}
+                  </p>
+                ) : (
+                  <p className="text-ui-base text-foreground-subtlest">
+                    {intl.formatMessage({ id: "settings.hooks.timeoutHint" })}
+                  </p>
+                )}
               </Field>
 
               <Field
@@ -371,6 +359,7 @@ export function HookForm({
                 size="lg"
                 className="px-0 text-destructive hover:text-destructive"
                 onClick={() => onDelete(hook)}
+                disabled={saving}
               >
                 <Trash2 className="size-3.5" aria-hidden="true" />
                 {intl.formatMessage({ id: "common.delete" })}
@@ -379,32 +368,15 @@ export function HookForm({
           }
         >
           <Button size="lg" onClick={handleSave} disabled={!canSave}>
-            {intl.formatMessage({ id: "common.save" })}
+            {saving
+              ? intl.formatMessage({ id: "common.saving" })
+              : intl.formatMessage({ id: "common.save" })}
           </Button>
-          <Button variant="ghost" size="lg" onClick={onCancel}>
+          <Button variant="ghost" size="lg" onClick={onCancel} disabled={saving}>
             {intl.formatMessage({ id: "common.cancel" })}
           </Button>
         </SettingsFormActions>
       </div>
-    </div>
-  );
-}
-
-function Field({
-  children,
-  htmlFor,
-  label,
-}: {
-  children: ReactNode;
-  htmlFor?: string;
-  label: string;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <Label htmlFor={htmlFor} className="text-foreground-subtle">
-        {label}
-      </Label>
-      {children}
     </div>
   );
 }

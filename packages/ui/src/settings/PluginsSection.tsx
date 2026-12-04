@@ -20,7 +20,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
+import { Tabs, TabsContent } from "@/components/ui/tabs.js";
 import { Switch } from "@/components/ui/switch.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { TID_PLUGIN_STORE_BROWSE, LCODE_CUA_OFFICIAL_PLUGIN_ID } from "@lcode/shared";
@@ -35,7 +35,6 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { McpSettingsSection } from "@/settings/McpSettingsSection.js";
 import { SkillsSection } from "@/settings/SkillsSection.js";
 import { CommandsSection } from "@/settings/CommandsSection.js";
-import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
 import { SettingsResourceHeaderActions } from "@/settings/SettingsResourceHeaderActions.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import { PluginUninstallConfirmDialog } from "@/settings/PluginUninstallConfirmDialog.js";
@@ -91,27 +90,25 @@ import {
   resolveComputerUseAvailability,
 } from "@/settings/computerUseAvailability.js";
 import {
-  PluginScopeMenu,
   getPluginWorkspaceKey,
   isPluginScopeWorkspaceConnected,
 } from "@/settings/PluginScopeMenu.js";
+import {
+  PluginsSectionToolbar,
+  type PluginsSectionTabTarget,
+} from "@/settings/PluginsSectionToolbar.js";
 import {
   RemoteSyncDialogs,
   shouldShowRemoteSyncActions,
   useRemoteSyncDialogIntent,
 } from "@/settings/RemoteSyncActions.js";
+import { syncWorkspaceCapabilitiesAfterPluginChange } from "@/lib/remotePluginSyncRefresh.js";
 
-type PluginTabTarget = "plugins" | "mcps" | "skills" | "commands";
+type PluginTabTarget = PluginsSectionTabTarget;
 type PluginTab = Exclude<PluginTabTarget, "commands">;
 
 function normalizePluginTab(tab: PluginTabTarget): PluginTab {
   return tab === "commands" ? "plugins" : tab;
-}
-
-function getPluginTabCountClass(tab: PluginTabTarget, selectedTab: PluginTabTarget): string {
-  return tab === selectedTab
-    ? "text-ui-sm text-foreground-subtle"
-    : "text-ui-sm text-foreground-subtlest";
 }
 
 type PluginScope =
@@ -171,9 +168,8 @@ function PluginList({
     target?.remoteTarget,
   );
   const baseServices = useBaseWorkspaceServices();
-  // Scope 可选择非激活 workspace，若继续从当前 ServiceProvider 取服务，
-  // 会把 B 的路径发往 A 的 host。插件读写必须和 Scope target 共用同一服务解析结果。
-  const { pluginManagementService } = targetServiceResolution.services;
+  const { commandsService, lcodeSessionService, pluginManagementService, skillsService } =
+    targetServiceResolution.services;
   const plugins = usePluginManagementStore((state) => state.plugins);
   const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
   const marketplaces = usePluginManagementStore((state) => state.marketplaces);
@@ -318,6 +314,23 @@ function PluginList({
   useEffect(() => {
     onVisibleCountChange?.(visibleInstalledPlugins.length + visibleBuiltInPlugins.length);
   }, [onVisibleCountChange, visibleBuiltInPlugins.length, visibleInstalledPlugins.length]);
+  const syncCapabilitiesAfterPluginMutation = useCallback(async () => {
+    if (!target || !targetServiceResolution.rpcReady) return;
+    await syncWorkspaceCapabilitiesAfterPluginChange({
+      commandsService,
+      lcodeSessionService,
+      reason: "settings-plugin-enabled",
+      skillsService,
+      workspaceIdentity: target.workspaceIdentity,
+      workspacePath: target.workspacePath,
+    });
+  }, [
+    commandsService,
+    lcodeSessionService,
+    skillsService,
+    target,
+    targetServiceResolution.rpcReady,
+  ]);
   const refreshAfterPluginChange = useCallback(async () => {
     if (!target || !targetServiceResolution.rpcReady) return;
     await initialize({
@@ -326,7 +339,15 @@ function PluginList({
       configScope,
       pluginService: pluginManagementService,
     });
-  }, [initialize, pluginManagementService, configScope, target, targetServiceResolution.rpcReady]);
+    await syncCapabilitiesAfterPluginMutation();
+  }, [
+    initialize,
+    pluginManagementService,
+    configScope,
+    syncCapabilitiesAfterPluginMutation,
+    target,
+    targetServiceResolution.rpcReady,
+  ]);
   const handleSetEnabled = useCallback(
     async (pluginId: string, enabled: boolean) => {
       if (pluginId === LCODE_CUA_OFFICIAL_PLUGIN_ID && workspaceSessionBusy) {
@@ -357,6 +378,7 @@ function PluginList({
             ? "settings.plugins.toggle.enabled"
             : "settings.plugins.toggle.disabled";
       toast(intl.formatMessage({ id: messageId }, { plugin: pluginLabel }));
+      await syncCapabilitiesAfterPluginMutation();
     },
     [
       configScope,
@@ -366,6 +388,7 @@ function PluginList({
       plugins,
       setEnabled,
       storeItemById,
+      syncCapabilitiesAfterPluginMutation,
       workspaceSessionBusy,
     ],
   );
@@ -385,8 +408,17 @@ function PluginList({
         return;
       }
       toast(intl.formatMessage({ id: "settings.plugins.scope.restored" }, { plugin: pluginLabel }));
+      await syncCapabilitiesAfterPluginMutation();
     },
-    [intl, locale, pluginManagementService, plugins, resetPluginConfig, storeItemById],
+    [
+      intl,
+      locale,
+      pluginManagementService,
+      plugins,
+      resetPluginConfig,
+      storeItemById,
+      syncCapabilitiesAfterPluginMutation,
+    ],
   );
   const uninstall = usePluginUninstall({
     pluginService: pluginManagementService,
@@ -1091,8 +1123,6 @@ export function PluginsSection({
   }, [selectedScopeKey, workspaceTabs]);
   const openPluginStoreForSelectedScope = useCallback(
     (_returnScopeKey?: string, intent?: "add-marketplace") => {
-      // Workspace 是已安装 Plugin 的配置视图，不提供 Marketplace 入口；市场只在 User
-      // 视图中负责 package/cache 生命周期。
       if (selectedScope.kind !== "user") return;
       onOpenPluginStore("user", intent);
     },
@@ -1104,8 +1134,6 @@ export function PluginsSection({
   const effectiveMcpWorkspace = workspaceTabs.find(
     (tab) => workspaceKey(tab) === effectiveMcpScopeKey,
   );
-  // 编辑器锁定的 Workspace 断连后，回退 preferredHost 会把保存请求发到
-  // 另一个项目。失效当帧先移除写入目标，随后 effect 关闭编辑器，避免配置写错位置。
   const mcpEditorWorkspaceMissing = Boolean(
     mcpEditorOpen && mcpFormScopeKey && mcpFormScopeKey !== "user" && !effectiveMcpWorkspace,
   );
@@ -1218,109 +1246,21 @@ export function PluginsSection({
         }}
       >
         {!mcpEditorOpen && !pluginDetailOpen && !commandEditorOpen ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <PluginScopeMenu
-                align="start"
-                selectedScopeKey={selectedScopeKey}
-                triggerTestId="plugin-settings-scope-trigger"
-                userOptionTestId="plugin-settings-scope-user-option"
-                workspaceOptionTestIdPrefix="plugin-settings-scope-option"
-                workspaceTabs={workspaceTabs}
-                onScopeKeyChange={setPickedScopeKey}
-              />
-              <div className="hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
-              {mode === "plugin" ? (
-                <TabsList variant="line" className="h-7 max-w-full gap-1 overflow-x-auto p-0">
-                  <TabsTrigger
-                    value="plugins"
-                    className="h-7 flex-none rounded-full px-3 hover:bg-hover data-active:!bg-selected after:hidden"
-                  >
-                    {intl.formatMessage({
-                      id: "settings.plugin.tab.plugins",
-                    })}
-                    <span className={getPluginTabCountClass("plugins", selectedTab)}>
-                      {capabilityCounts.plugins}
-                    </span>
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="mcps"
-                    className="h-7 flex-none rounded-full px-3 hover:bg-hover data-active:!bg-selected after:hidden"
-                  >
-                    {intl.formatMessage({
-                      id: "settings.plugin.tab.mcps",
-                    })}
-                    <span className={getPluginTabCountClass("mcps", selectedTab)}>
-                      {capabilityCounts.mcps}
-                    </span>
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="skills"
-                    className="h-7 flex-none rounded-full px-3 hover:bg-hover data-active:!bg-selected after:hidden"
-                  >
-                    {intl.formatMessage({
-                      id: "settings.plugin.tab.skills",
-                    })}
-                    <span className={getPluginTabCountClass("skills", selectedTab)}>
-                      {capabilityCounts.skills}
-                    </span>
-                  </TabsTrigger>
-                </TabsList>
-              ) : (
-                <div
-                  data-independent-capability-count="true"
-                  className="flex h-7 items-center gap-1 px-3 text-ui-base font-medium text-foreground"
-                >
-                  <span>
-                    {intl.formatMessage({
-                      id:
-                        mode === "mcp"
-                          ? "settings.plugin.tab.mcps"
-                          : mode === "skill"
-                            ? "settings.plugin.tab.skills"
-                            : "settings.plugin.tab.commands",
-                    })}
-                  </span>
-                  <span className="text-ui-sm text-foreground-subtle">
-                    {mode === "mcp"
-                      ? capabilityCounts.mcps
-                      : mode === "skill"
-                        ? capabilityCounts.skills
-                        : capabilityCounts.commands}
-                  </span>
-                </div>
-              )}
-            </div>
-            <SettingsSearchInput
-              data-testid="plugin-settings-search"
-              containerClassName="w-full sm:ml-auto sm:w-64"
-              clearLabel={intl.formatMessage({ id: "settings.search.clear" })}
-              value={activeSearchQuery}
-              onClear={() => {
-                setSearchQueries((current) => ({
-                  ...current,
-                  [selectedTab]: "",
-                }));
-              }}
-              onChange={(event) => {
-                const value = event.target.value;
-                setSearchQueries((current) => ({
-                  ...current,
-                  [selectedTab]: value,
-                }));
-              }}
-              placeholder={intl.formatMessage({
-                id:
-                  selectedTab === "plugins"
-                    ? "settings.plugin.plugins.searchPlaceholder"
-                    : selectedTab === "mcps"
-                      ? "settings.mcp.searchPlaceholder"
-                      : selectedTab === "skills"
-                        ? "settings.skills.searchPlaceholder"
-                        : "settings.commands.searchPlaceholder",
-              })}
-            />
-          </div>
+          <PluginsSectionToolbar
+            mode={mode}
+            selectedScopeKey={selectedScopeKey}
+            selectedTab={selectedTab}
+            workspaceTabs={workspaceTabs}
+            capabilityCounts={capabilityCounts}
+            searchQuery={activeSearchQuery}
+            onScopeKeyChange={setPickedScopeKey}
+            onSearchChange={(value) => {
+              setSearchQueries((current) => ({
+                ...current,
+                [selectedTab]: value,
+              }));
+            }}
+          />
         ) : null}
         {mode === "plugin" ? (
           <TabsContent
@@ -1426,6 +1366,8 @@ export function PluginsSection({
               <CommandsSection
                 workspacePath={commandTarget.workspacePath}
                 workspaceIdentity={commandTarget.workspaceIdentity}
+                remoteSessionId={commandTarget.remoteSessionId}
+                remoteTarget={commandTarget.remoteTarget}
                 scopeFilter={effectiveCommandScopeKey === "user" ? "user" : "workspace"}
                 parentScopeKey={selectedScopeKey}
                 workspaceTabs={workspaceTabs}

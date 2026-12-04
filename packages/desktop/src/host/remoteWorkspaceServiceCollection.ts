@@ -327,9 +327,13 @@ export function createRemoteWorkspaceServiceCollection(params: {
     .register(ISubagentsService, createSubagentsService({ isDesktopRuntime: true }))
     .register(IHooksService, params.connectionServices.hooksService)
     .register(IMemoryService, createMemoryService())
+    // 远端工作区的外部 Agent 导入（技能/命令/MCP）必须扫描并写入远端主机文件系统；
+    // 此前固定注入本机 createSettingsSyncService，导致远端设置页点击导入时误扫本机并误写本地磁盘。
+    // 兼容旧版远端 server 缺失 channel 时再回退本机实例。
     .register(
       ISettingsSyncService,
-      createSettingsSyncService({ settingService: localSettingService }),
+      params.connectionServices.settingsSyncService ??
+        createSettingsSyncService({ settingService: localSettingService }),
     )
     .register(IPromptAttachmentTransferService, params.promptAttachmentTransferService);
   // 手机 attachment 没有 Renderer 合并层；环境缺失保持不可用，禁止注册本机第二 owner。

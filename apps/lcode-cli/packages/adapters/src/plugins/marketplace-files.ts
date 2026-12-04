@@ -10,7 +10,11 @@ export const INSTALLED_PLUGINS_FILE = "installed_plugins.json";
 
 export const MARKETPLACE_FILE = "marketplace.json";
 
+export const LCODE_MARKETPLACE_FILE = join(".lcode-plugin", "marketplace.json");
+
 export const CLAUDE_MARKETPLACE_FILE = join(".claude-plugin", "marketplace.json");
+
+export const CODEX_MARKETPLACE_FILE = join(".codex-plugin", "marketplace.json");
 
 export const LCODE_MANIFEST_PATH = join(".lcode-plugin", "plugin.json");
 
@@ -40,9 +44,23 @@ export function findMarketplaceManifestPath(
   rootPath: string,
   explicitPath?: string,
 ): string | null {
+  // 修复依据：此前仅探测 `.claude-plugin/marketplace.json` 与根目录 `marketplace.json`，
+  // 遗漏 LCode 原生 `.lcode-plugin/marketplace.json` 与 `.codex-plugin/marketplace.json`，
+  // 且显式子目录路径（如 GitHub `/tree/<ref>/<subdir>`）无法继续探测其内清单文件。
+  const normalizedExplicit = explicitPath?.trim();
   const candidates = [
-    ...(explicitPath ? [explicitPath] : []),
+    ...(normalizedExplicit
+      ? [
+          normalizedExplicit,
+          join(normalizedExplicit, LCODE_MARKETPLACE_FILE),
+          join(normalizedExplicit, CLAUDE_MARKETPLACE_FILE),
+          join(normalizedExplicit, CODEX_MARKETPLACE_FILE),
+          join(normalizedExplicit, MARKETPLACE_FILE),
+        ]
+      : []),
+    LCODE_MARKETPLACE_FILE,
     CLAUDE_MARKETPLACE_FILE,
+    CODEX_MARKETPLACE_FILE,
     MARKETPLACE_FILE,
   ];
   for (const candidate of candidates) {

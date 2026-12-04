@@ -30,6 +30,7 @@ export function protocolMcpServersToRuntimeMcpConfig(
         type: "stdio",
         command: server.command,
         args: server.args,
+        ...(server.cwd !== undefined ? { cwd: server.cwd } : {}),
         env: Object.fromEntries(server.env.map(({ name, value }) => [name, value])),
         // LCode Protocol 的 mcpServers 是 session/runtime 和状态查询的完整覆盖配置。
         // 这里如果不还原 timeoutMs，UI 保存的超时会在真实工具初始化或 mcp/list 探测前丢失。

@@ -5,9 +5,9 @@ import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IHooksService {
   /**
-   * 加载 workspace 的 hooks 配置
+   * 加载 workspace（或仅用户级，当 workspacePath 省略/为空时）的 hooks 配置
    */
-  loadHooks(params: { workspaceIdentity?: string; workspacePath: string }): Promise<{
+  loadHooks(params: { workspaceIdentity?: string; workspacePath?: string }): Promise<{
     hooks: Hook[];
     hooksEnabled: boolean;
     workspaceHookSnapshot?: WorkspaceHookBundleSnapshotData;
@@ -16,11 +16,11 @@ export interface IHooksService {
   }>;
 
   /**
-   * 保存 hooks 配置
+   * 保存 hooks 配置（workspacePath 省略/为空时仅保存用户级 hooks）
    */
   saveHooks(params: {
     workspaceIdentity?: string;
-    workspacePath: string;
+    workspacePath?: string;
     hooks: Hook[];
   }): Promise<void>;
 

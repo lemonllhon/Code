@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type {
   Hook,
@@ -20,6 +19,10 @@ import {
 } from "@lcode/shared/workspace-hook-discovery";
 import { parseWorkspaceHookTrustStoreContent } from "@lcode/shared/workspace-hook-trust-store-file";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
+import {
+  getUserCliSettingsDir,
+  resolveCliDataBaseDir,
+} from "#src/plugins/pluginConfigDiscovery.js";
 import type { IHooksService } from "./hooks.js";
 import { atomicWriteWorkspaceHookConfig } from "./workspaceHookConfigMutation.js";
 import { withFileLock } from "@lcode/shared/node";
@@ -50,16 +53,12 @@ interface LCodeConfigFile {
   [key: string]: unknown;
 }
 
-function resolveUserHomeDir(): string {
-  const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
-  return envHome && envHome.length > 0 ? envHome : homedir();
-}
-
 function getRootDir(source: SettingsDirectorySource, workspacePath?: string): string {
-  const baseDir = workspacePath ?? resolveUserHomeDir();
   if (source === "zcode") {
-    return workspacePath ? join(baseDir, ".lcode") : join(baseDir, ".lcode", "cli");
+    // 修复依据：用户级配置根统一遵循 resolveCliDataBaseDir（支持 LCODE_DATA_BASE_DIR 与 setDataBaseDir）。
+    return workspacePath ? join(workspacePath, ".lcode") : getUserCliSettingsDir();
   }
+  const baseDir = workspacePath ?? resolveCliDataBaseDir();
   return join(baseDir, source === "agents" ? ".agents" : ".claude");
 }
 
@@ -112,7 +111,7 @@ async function readUserLCodeSource(): Promise<WorkspaceHookSourceInput | undefin
   return {
     ...createWorkspaceHookSourceInput({
       path,
-      workingDirectory: resolveUserHomeDir(),
+      workingDirectory: resolveCliDataBaseDir(),
       hooks: parsed.data,
       discoveryOrder: 0,
       explicitProjectConfig: true,
@@ -160,14 +159,14 @@ async function readPersistentWorkspaceHookTrustDigests(
   const userConfig = (await readJsonFile<Record<string, unknown>>(getConfigPath("zcode"))) ?? {};
   const storage = isRecord(userConfig.storage) ? userConfig.storage : {};
   const configured = typeof storage.dir === "string" ? storage.dir.trim() : "";
-  const home = resolveUserHomeDir();
+  const dataBaseDir = resolveCliDataBaseDir();
   const storageRoot = configured
     ? configured.startsWith("~/")
-      ? join(home, configured.slice(2))
+      ? join(dataBaseDir, configured.slice(2))
       : isAbsolute(configured)
         ? resolve(configured)
-        : resolve(home, configured)
-    : join(home, ".lcode");
+        : resolve(dataBaseDir, configured)
+    : join(dataBaseDir, ".lcode");
   const trustFilePath = join(storageRoot, "security", "workspace-hook-trust-v1.json");
 
   // 异步读取 + ENOENT 区分：不用 existsSync 预检——同步调用会阻塞服务
@@ -216,46 +215,62 @@ async function readPersistentWorkspaceHookTrustDigests(
 async function loadHooksImpl(
   params: {
     workspaceIdentity?: string;
-    workspacePath: string;
+    workspacePath?: string;
   },
   logger: ServiceLogger,
 ): Promise<{
   hooks: Hook[];
   hooksEnabled: boolean;
   workspaceHookSnapshot?: WorkspaceHookBundleSnapshotData;
+  trustStoreCorrupt?: boolean;
 }> {
-  const workspacePath = resolve(params.workspacePath);
-  const workspaceIdentity = params.workspaceIdentity?.trim() || workspacePath;
-  const [{ sources: projectSources }, userSource] = await Promise.all([
-    readWorkspaceHookProjectSources({ workingDirectory: workspacePath }),
+  const trimmedWorkspacePath = params.workspacePath?.trim();
+  const workspacePath = trimmedWorkspacePath ? resolve(trimmedWorkspacePath) : undefined;
+  const workspaceIdentity = params.workspaceIdentity?.trim() || workspacePath || "";
+  const [projectDiscovery, userSource] = await Promise.all([
+    workspacePath
+      ? readWorkspaceHookProjectSources({ workingDirectory: workspacePath })
+      : Promise.resolve({ sources: [] as WorkspaceHookSourceInput[], errors: [] }),
     readUserLCodeSource(),
   ]);
-  const runtimeRoot = resolveWorkspaceHookRuntimeRoot([
+  const projectSources = projectDiscovery.sources;
+  const projectRuntimeRoot = resolveWorkspaceHookRuntimeRoot([
     userSource?.hooks,
     ...projectSources.map((source) => source.hooks),
   ]);
-  const workspaceHookSnapshot = buildWorkspaceHookBundleSnapshot({
-    workspaceIdentity,
-    workspacePath,
-    sources: projectSources,
-    runtimeRoot,
-  });
-  const persistentTrust = await readPersistentWorkspaceHookTrustDigests(workspaceIdentity, logger);
+  // 修复依据：用户级 hooks 的有效根启用态必须只依据用户配置本身，不能被某个项目 .lcode/config.json 的 hooks.enabled=false 遮蔽。
+  const userRuntimeRoot = resolveWorkspaceHookRuntimeRoot([userSource?.hooks]);
+  const workspaceHookSnapshot =
+    workspacePath && projectSources.length > 0
+      ? buildWorkspaceHookBundleSnapshot({
+          workspaceIdentity,
+          workspacePath,
+          sources: projectSources,
+          runtimeRoot: projectRuntimeRoot,
+        })
+      : undefined;
+  const persistentTrust = workspacePath
+    ? await readPersistentWorkspaceHookTrustDigests(workspaceIdentity, logger)
+    : { digests: new Set<string>(), corrupt: false };
   const persistentTrustedDigests = persistentTrust.digests;
   const hooks = [
-    ...fromProjectSnapshot({
-      sources: projectSources,
-      snapshot: workspaceHookSnapshot,
-      workspaceIdentity,
-      workspacePath,
-      persistentTrustedDigests,
-    }),
-    ...(await loadLegacyHooksFromLocation("agents", workspacePath)),
-    ...(await loadLegacyHooksFromLocation("claude", workspacePath)),
+    ...(workspacePath
+      ? [
+          ...fromProjectSnapshot({
+            sources: projectSources,
+            snapshot: workspaceHookSnapshot,
+            workspaceIdentity,
+            workspacePath,
+            persistentTrustedDigests,
+          }),
+          ...(await loadLegacyHooksFromLocation("agents", workspacePath)),
+          ...(await loadLegacyHooksFromLocation("claude", workspacePath)),
+        ]
+      : []),
     ...fromUserLCodeSource({
       source: userSource,
-      runtimeRoot,
-      workspacePath,
+      runtimeRoot: userRuntimeRoot,
+      workspacePath: workspacePath ?? resolveCliDataBaseDir(),
       location: buildLocation("zcode"),
     }),
     ...(await loadLegacyHooksFromLocation("agents")),
@@ -278,38 +293,64 @@ async function writeLCodeHooksConfig(
   await withFileLock(configPath, async () => {
     const existingConfig = (await readConfigDocument(configPath)) as LCodeConfigFile;
     const enabled = resolveNextRootEnabled(existingConfig.hooks?.enabled, hooks);
+    const rootEnabledFlippedToTrue = existingConfig.hooks?.enabled === false && enabled === true;
+    const nextHooksSection = {
+      ...existingConfig.hooks,
+      ...(enabled !== undefined ? { enabled } : {}),
+      events: toLCodeHooksEvents(hooks, { rootEnabledFlippedToTrue }),
+    };
+    // 修复依据：落盘前按 workspaceHooksConfigSchema 严格校验，阻止非法 timeout/custom 字段写坏 config.json。
+    const validated = workspaceHooksConfigSchema.safeParse(nextHooksSection);
+    if (!validated.success) {
+      const issue = validated.error.issues[0];
+      const path = issue?.path?.length ? `${issue.path.join(".")}: ` : "";
+      throw new Error(`Invalid hook configuration: ${path}${issue?.message ?? "schema mismatch"}`);
+    }
     await atomicWriteWorkspaceHookConfig(configPath, {
       ...existingConfig,
-      hooks: {
-        ...existingConfig.hooks,
-        ...(enabled !== undefined ? { enabled } : {}),
-        events: toLCodeHooksEvents(hooks),
-      },
+      hooks: nextHooksSection,
     });
   });
 }
 
 async function saveHooksImpl(params: {
   workspaceIdentity?: string;
-  workspacePath: string;
+  workspacePath?: string;
   hooks: Hook[];
 }): Promise<void> {
-  const currentProjectConfigPath = resolve(params.workspacePath, ".lcode", "config.json");
+  const trimmedWorkspacePath = params.workspacePath?.trim();
+  const resolvedWorkspacePath = trimmedWorkspacePath ? resolve(trimmedWorkspacePath) : undefined;
+  const currentProjectConfigPath = resolvedWorkspacePath
+    ? resolve(resolvedWorkspacePath, ".lcode", "config.json")
+    : undefined;
   const userHooks = params.hooks.filter(
     (hook) =>
       hook.editable !== false &&
       (!hook.location || (hook.location.source === "zcode" && hook.location.scope === "user")),
   );
-  const projectHooks = params.hooks.filter(
-    (hook) =>
-      hook.editable !== false &&
-      hook.location?.source === "zcode" &&
-      hook.location.scope === "project" &&
-      (!hook.configuredState ||
-        resolve(hook.configuredState.sourcePath) === currentProjectConfigPath),
-  );
-  await writeLCodeHooksConfig(undefined, userHooks);
-  await writeLCodeHooksConfig(params.workspacePath, projectHooks);
+  const projectHooks = resolvedWorkspacePath
+    ? params.hooks.filter(
+        (hook) =>
+          hook.editable !== false &&
+          hook.location?.source === "zcode" &&
+          hook.location.scope === "project" &&
+          (!hook.configuredState ||
+            resolve(hook.configuredState.sourcePath) === currentProjectConfigPath),
+      )
+    : [];
+  const userConfigPath = getConfigPath("zcode");
+  // 修复依据：仅当目标作用域实际存在待写入 hook 或配置文件已存在时才落盘，
+  // 防止保存用户级 hook 时在干净 git 仓库中凭空创建未跟踪的 .lcode/config.json。
+  if (userHooks.length > 0 || existsSync(userConfigPath)) {
+    await writeLCodeHooksConfig(undefined, userHooks);
+  }
+  if (
+    resolvedWorkspacePath &&
+    currentProjectConfigPath &&
+    (projectHooks.length > 0 || existsSync(currentProjectConfigPath))
+  ) {
+    await writeLCodeHooksConfig(resolvedWorkspacePath, projectHooks);
+  }
 }
 
 export function createHooksService(

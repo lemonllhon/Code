@@ -39,11 +39,20 @@ export function connectionKey(input: {
 }): string {
   // 默认 session isolation；只有明确声明 workspace 的无状态 server 才允许跨 session 复用。
   const managed = input.config.type === "stdio" && input.config.projectEnvironment !== undefined;
+  const workspaceKey = resolveWorkspaceKey(input.connectOptions);
   let scope =
     !managed && (input.config.isolation === "workspace" || input.forStartupCatalog)
-      ? (resolveWorkspaceKey(input.connectOptions) ??
-        (input.forStartupCatalog ? input.leaseId : ""))
+      ? (workspaceKey ?? (input.forStartupCatalog ? input.leaseId : ""))
       : input.leaseId;
+  // 修复依据：共享 protocol-settings lease 下，session 隔离的 stdio MCP 仍依赖工作区 cwd，
+  // 将 workspaceKey 纳入 key 避免工作区 A 的 stdio 子进程复用泄漏到工作区 B。
+  if (
+    input.config.type === "stdio" &&
+    scope === input.leaseId &&
+    workspaceKey
+  ) {
+    scope += `\u0000cwd:${workspaceKey}`;
+  }
   const environmentRef =
     input.connectOptions.environmentRef ??
     (input.config.type === "stdio" ? input.config.projectEnvironment?.environmentRef : undefined);

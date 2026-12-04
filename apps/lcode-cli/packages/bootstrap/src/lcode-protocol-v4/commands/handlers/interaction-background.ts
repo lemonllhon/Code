@@ -95,6 +95,9 @@ async function respondWorkspaceHookReview(
   const record = requireWorkspaceHookReviewRecord(host, envelope, payload.sessionId);
   const result = await record.app.respondWorkspaceHookReview(payload);
   if (!result.accepted) throw new V4WorkspaceHookReviewRejectedError(result.reasonCode);
+  // 修复依据：在会话 A 通过审核持久化信任后，广播通知同工作区其他活跃会话重载信任存储，
+  // 避免其他会话继续拦截已信任的 Workspace Hook 或保留过期的审核提示条。
+  await host.reloadWorkspaceHookTrustForWorkspace?.(payload.workspaceIdentity, payload.sessionId);
   return undefined;
 }
 
@@ -117,6 +120,7 @@ async function revokeWorkspaceHookTrust(
   const record = requireWorkspaceHookReviewRecord(host, envelope, payload.sessionId);
   const result = await record.app.revokeWorkspaceHookTrust(payload);
   if (!result.accepted) throw new V4WorkspaceHookReviewRejectedError(result.reasonCode);
+  await host.reloadWorkspaceHookTrustForWorkspace?.(payload.workspaceIdentity, payload.sessionId);
   return undefined;
 }
 

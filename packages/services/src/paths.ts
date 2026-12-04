@@ -30,6 +30,11 @@ export function setDataBaseDir(dir: string | null): void {
   _dataBaseDir = dir?.trim() || null;
 }
 
+/** 返回通过 setDataBaseDir 显式配置的资料根（未显式设置时为 null）。 */
+export function getConfiguredDataBaseDir(): string | null {
+  return _dataBaseDir;
+}
+
 /** Get the current base directory. Priority: setDataBaseDir() > env LCODE_DATA_BASE_DIR > homedir(). */
 export function getDataBaseDir(): string {
   if (_dataBaseDir) return _dataBaseDir;

@@ -12,11 +12,9 @@ import {
 } from "lucide-react";
 import type {
   SettingsSyncAgentSummary,
-  SettingsSyncCategory,
   SettingsSyncCommandImportResult,
   SettingsSyncDiscoveryResult,
   SettingsSyncImportResult,
-  SettingsSyncSelection,
   SettingsSyncImportMode,
   SettingsSyncMcpServerImportResult,
   SettingsSyncSourceMcpServerSummary,
@@ -50,12 +48,20 @@ import {
 import type { ISettingsSyncService } from "@lcode/services";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
+import {
+  buildExternalAgentImportSelections,
+  useExternalAgentImportCategoryState,
+  type ExternalAgentImportCategoryState,
+  type ImportResourceCategory,
+} from "@/settings/externalAgentImportCategoryState.js";
+
+export {
+  useExternalAgentImportCategoryState,
+  type ExternalAgentImportCategoryState,
+  type ImportResourceCategory,
+};
 
 type ImportStep = "selection" | "importing" | "complete";
-export type ImportResourceCategory = Extract<
-  SettingsSyncCategory,
-  "skills" | "commands" | "plugins" | "mcpServers"
->;
 type ImportItemSummary =
   | SettingsSyncSourceSkillSummary
   | SettingsSyncSourceCommandSummary
@@ -100,67 +106,6 @@ function getSourceSelectionKey(
 
 function getResourceSelectionKey(payload: ResourceSelectionKeyPayload): string {
   return JSON.stringify(payload);
-}
-
-function readResourceSelectionKey(key: string): ResourceSelectionKeyPayload | null {
-  try {
-    const payload = JSON.parse(key) as Partial<ResourceSelectionKeyPayload>;
-    if (
-      typeof payload.agent !== "string" ||
-      typeof payload.category !== "string" ||
-      typeof payload.resourcePath !== "string"
-    ) {
-      return null;
-    }
-    return {
-      agent: payload.agent,
-      category: payload.category as ImportResourceCategory,
-      ...(payload.sourceScope ? { sourceScope: payload.sourceScope } : {}),
-      resourcePath: payload.resourcePath,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function buildExternalAgentImportSelections(
-  selectedKeys: string[],
-  targetScope: SettingsSyncSourceScope,
-  importMode: SettingsSyncImportMode,
-): SettingsSyncSelection[] {
-  const grouped = new Map<string, SettingsSyncSelection>();
-  for (const key of selectedKeys) {
-    const payload = readResourceSelectionKey(key);
-    if (!payload) {
-      continue;
-    }
-    const groupKey = JSON.stringify([payload.agent, payload.category, payload.sourceScope ?? null]);
-    const selection = grouped.get(groupKey) ?? {
-      agent: payload.agent as SettingsSyncSelection["agent"],
-      category: payload.category as SettingsSyncSelection["category"],
-      ...(payload.sourceScope ? { sourceScope: payload.sourceScope } : {}),
-      targetScope,
-      importMode,
-      ...(payload.category === "skills"
-        ? { skillPaths: [] }
-        : payload.category === "commands"
-          ? { commandPaths: [] }
-          : payload.category === "plugins"
-            ? { pluginPaths: [] }
-            : { mcpServerPaths: [] }),
-    };
-    if (payload.category === "skills") {
-      selection.skillPaths = [...(selection.skillPaths ?? []), payload.resourcePath];
-    } else if (payload.category === "commands") {
-      selection.commandPaths = [...(selection.commandPaths ?? []), payload.resourcePath];
-    } else if (payload.category === "plugins") {
-      selection.pluginPaths = [...(selection.pluginPaths ?? []), payload.resourcePath];
-    } else {
-      selection.mcpServerPaths = [...(selection.mcpServerPaths ?? []), payload.resourcePath];
-    }
-    grouped.set(groupKey, selection);
-  }
-  return [...grouped.values()];
 }
 
 function normalizeError(error: unknown): string {
@@ -332,160 +277,6 @@ export function CommandsImportDialog(props: ExternalAgentImportDialogProps) {
 
 export function McpServersImportDialog(props: ExternalAgentImportDialogProps) {
   return <ExternalAgentImportDialog {...props} category="mcpServers" />;
-}
-
-export interface ExternalAgentImportCategoryState {
-  activeScope: SettingsSyncSourceScope;
-  discovery: SettingsSyncDiscoveryResult | null;
-  error: string | null;
-  expandedSourceKeys: string[];
-  importMode: SettingsSyncImportMode;
-  importTargetScope: SettingsSyncSourceScope;
-  loading: boolean;
-  selectedCount: number;
-  selectedKeys: string[];
-  selections: SettingsSyncSelection[];
-  totalImportableCount: number;
-  loadDiscovery: () => Promise<void>;
-  setActiveSourceScope: (scope: SettingsSyncSourceScope) => void;
-  setImportMode: (mode: SettingsSyncImportMode) => void;
-  setImportTargetScope: (scope: SettingsSyncSourceScope) => void;
-  setResourceSelection: (keys: string[], checked: boolean) => void;
-  toggleExpanded: (key: string) => void;
-  toggleSelection: (key: string) => void;
-}
-
-export function useExternalAgentImportCategoryState({
-  category,
-  enabled,
-  settingsSyncService,
-  workspaceIdentity,
-  workspacePath,
-}: {
-  category: ImportResourceCategory;
-  enabled: boolean;
-  settingsSyncService: ISettingsSyncService;
-  workspacePath: string | null | undefined;
-  workspaceIdentity?: string;
-}): ExternalAgentImportCategoryState {
-  const [loading, setLoading] = useState(false);
-  const [discovery, setDiscovery] = useState<SettingsSyncDiscoveryResult | null>(null);
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
-  const [expandedSourceKeys, setExpandedSourceKeys] = useState<string[]>([]);
-  const [activeScope, setActiveScope] = useState<SettingsSyncSourceScope>("global");
-  const [importTargetScope, setImportTargetScope] = useState<SettingsSyncSourceScope>("global");
-  const [importMode, setImportMode] = useState<SettingsSyncImportMode>("symlink");
-  const [error, setError] = useState<string | null>(null);
-
-  const totalImportableCount = useMemo(
-    () =>
-      discovery?.agents.reduce(
-        (sum, agent) =>
-          sum +
-          agent.categories.reduce(
-            (categorySum, category) => categorySum + category.importableCount,
-            0,
-          ),
-        0,
-      ) ?? 0,
-    [discovery],
-  );
-
-  const loadDiscovery = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const nextDiscovery = await settingsSyncService.detect({
-        workspacePath: workspacePath ?? undefined,
-        workspaceIdentity,
-        categories: [category],
-        intent: "manualImport",
-      });
-      setDiscovery(nextDiscovery);
-      setSelectedKeys([]);
-      setExpandedSourceKeys([]);
-      setActiveScope("global");
-      setImportTargetScope("global");
-    } catch (loadError) {
-      const message = normalizeError(loadError);
-      logger.error("[ExternalAgentImportDialog] scan failed", { category, error: message });
-      setError(message);
-      setDiscovery({ agents: [] });
-      setSelectedKeys([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [category, settingsSyncService, workspaceIdentity, workspacePath]);
-
-  useEffect(() => {
-    if (!enabled || discovery || loading) {
-      return;
-    }
-    void loadDiscovery();
-  }, [discovery, enabled, loadDiscovery, loading]);
-
-  const toggleSelection = useCallback((key: string) => {
-    setSelectedKeys((current) => {
-      const next = new Set(current);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return [...next];
-    });
-  }, []);
-
-  const setResourceSelection = useCallback((keys: string[], checked: boolean) => {
-    setSelectedKeys((current) => {
-      const next = new Set(current);
-      for (const key of keys) {
-        if (checked) {
-          next.add(key);
-        } else {
-          next.delete(key);
-        }
-      }
-      return [...next];
-    });
-  }, []);
-
-  const toggleExpanded = useCallback((key: string) => {
-    setExpandedSourceKeys((current) =>
-      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
-    );
-  }, []);
-
-  const setActiveSourceScope = useCallback((nextScope: SettingsSyncSourceScope) => {
-    setActiveScope(nextScope);
-    setImportTargetScope(nextScope);
-  }, []);
-
-  const selections = useMemo(
-    () => buildExternalAgentImportSelections(selectedKeys, importTargetScope, importMode),
-    [importMode, importTargetScope, selectedKeys],
-  );
-
-  return {
-    activeScope,
-    discovery,
-    error,
-    expandedSourceKeys,
-    importMode,
-    importTargetScope,
-    loading,
-    selectedCount: selectedKeys.length,
-    selectedKeys,
-    selections,
-    totalImportableCount,
-    loadDiscovery,
-    setActiveSourceScope,
-    setImportMode,
-    setImportTargetScope,
-    setResourceSelection,
-    toggleExpanded,
-    toggleSelection,
-  };
 }
 
 function ExternalAgentImportDialog({

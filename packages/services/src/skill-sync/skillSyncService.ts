@@ -288,10 +288,7 @@ async function readSkillFileOrNull(skillPath: string): Promise<string | null> {
 function parseSkillMetadata(
   content: string,
   fallbackName: string,
-): {
-  name: string;
-  description: string;
-} {
+): { name: string; description: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content);
   if (!match) {
     return { name: fallbackName, description: "" };
@@ -421,7 +418,8 @@ async function importArchive(
         continue;
       }
 
-      const metadata = parseSkillMetadata(skillContent, directoryName);
+      // 修复依据：嵌套技能目录（如 group/my-skill）无 frontmatter name 时应与扫描逻辑一致取末级目录名。
+      const metadata = parseSkillMetadata(skillContent, basename(directoryName));
       const nameKey = normalizeSkillNameKey(metadata.name);
       if (existsSync(targetPath)) {
         results.push({

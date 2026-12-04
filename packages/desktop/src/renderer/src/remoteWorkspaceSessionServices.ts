@@ -56,5 +56,7 @@ export function buildRemoteWorkspaceSessionServices(
     // 无法读取远端待审 Hook。
     // hooks 读写（loadHooks/saveHooks）与 grantWorkspaceHookTrust 授权都必须打到远端 host。
     hooksService: remoteServices.hooksService,
+    // 远端设置页的外部导入（技能/命令/MCP）扫描与落盘都必须在远端主机执行，不能沿用本机 baseServices。
+    settingsSyncService: remoteServices.settingsSyncService ?? baseServices.settingsSyncService,
   };
 }

@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  convertToLCodeAgentMcpServer,
+  canonicalizeLCodePluginId,
   TID_MCP_OPEN_AUTHORIZATION_BUTTON,
   TID_PLUGIN_MCP_SERVER_ROW,
   testId,
@@ -18,10 +18,7 @@ import type {
   LCodeAgentMcpServer,
   LCodeMcpListMode,
   LCodeMcpServer,
-  LCodeMcpServerStatusSnapshot,
-  LCodePluginInfo,
 } from "@lcode/shared";
-import { isLCodeAgentMcpStatusModeUnsupportedError, type IMcpSyncService } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
@@ -39,6 +36,27 @@ import {
   type McpEditorMode,
   type ServerScope,
 } from "@/settings/mcpSettingsShared.js";
+import {
+  buildMcpOAuthAuthorizationStatusRefreshOptions,
+  buildMcpOAuthAuthorizationStatusRefreshServers,
+  buildMcpServerStatusListKey,
+  buildPendingMcpOAuthAuthorizationRefreshKey,
+  buildPluginMcpServerStatusListKey,
+  createMcpOAuthAuthorizationStatusRefreshDeadline,
+  createMcpStatusListRefreshQueue,
+  isMcpOAuthAuthorizationStatusRefreshExpired,
+  MCP_OAUTH_AUTHORIZATION_FOLLOWUP_REFRESH_ATTEMPTS,
+  MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_MS,
+  refreshMcpServerStatusList,
+  resolveMcpStatusListRefreshSkipReason,
+  transitionMcpAutoStatusListRefreshKey,
+  transitionMcpOAuthAuthorizationPendingRefresh,
+  type McpOAuthAuthorizationFollowupRefresh,
+  type McpOAuthAuthorizationPendingRefresh,
+  type McpStatusListRefreshInput,
+  type McpStatusListRefreshQueue,
+  type McpStatusListRefreshTrigger,
+} from "@/settings/mcpStatusRefreshHelpers.js";
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
 import { SettingsResourceHeaderActions } from "@/settings/SettingsResourceHeaderActions.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
@@ -63,11 +81,18 @@ import {
   SettingsResourceList,
 } from "@/settings/SettingsResourceGroup.js";
 import { McpServersImportDialog } from "@/settings/ExternalAgentImportDialog.js";
-import { RemoteSyncDialogs, shouldShowRemoteSyncActions } from "@/settings/RemoteSyncActions.js";
+import {
+  RemoteSyncDialogs,
+  shouldShowRemoteSyncActions,
+  useRemoteSyncDialogIntent,
+} from "@/settings/RemoteSyncActions.js";
 import { useMcpStore } from "@/store/mcpStore.js";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import { useBaseWorkspaceServices, useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import {
+  useBaseWorkspaceServices,
+  useWorkspaceServicesResolution,
+} from "@/hooks/useWorkspaceServices.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { getPluginWorkspaceKey } from "@/settings/PluginScopeMenu.js";
@@ -77,347 +102,6 @@ import { formatRemoteSkillSyncTarget } from "@/settings/RemoteSkillSyncDialog.js
 import { selectPluginsForScope } from "@/settings/pluginCapabilityProjection.js";
 
 const DEFAULT_MCP_SOURCE: ServerScope = "zcodeagentmcp";
-const MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_MS = 1_000;
-const MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_DURATION_MS = 5 * 60_000;
-const MCP_OAUTH_AUTHORIZATION_FOLLOWUP_REFRESH_ATTEMPTS = 10;
-
-function createMcpOAuthAuthorizationStatusRefreshDeadline(now: () => number = Date.now): number {
-  return now() + MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_DURATION_MS;
-}
-
-function isMcpOAuthAuthorizationStatusRefreshExpired(
-  deadline: number,
-  now: () => number = Date.now,
-): boolean {
-  return now() >= deadline;
-}
-
-type McpServerStatusListRefreshOutcome =
-  | "refreshed"
-  | "stale-workspace"
-  | "status-mode-unsupported";
-
-async function refreshMcpServerStatusList({
-  beginServerStatusListRefresh,
-  markServerStatusListRefreshFailed,
-  mergeServerStatusSnapshots,
-  getCurrentWorkspaceKey,
-  mode,
-  mcpServers,
-  requestedWorkspaceKey,
-  workspaceIdentity,
-  workspacePath,
-  mcpSyncService,
-}: {
-  beginServerStatusListRefresh: (mode?: LCodeMcpListMode) => number;
-  markServerStatusListRefreshFailed?: (
-    error: string,
-    requestEpoch: number,
-    mode?: LCodeMcpListMode,
-  ) => void;
-  mergeServerStatusSnapshots: (
-    statuses: Record<string, LCodeMcpServerStatusSnapshot>,
-    requestEpoch: number,
-    mode?: LCodeMcpListMode,
-  ) => void;
-  getCurrentWorkspaceKey: () => string;
-  mode?: LCodeMcpListMode;
-  mcpServers?: LCodeAgentMcpServer[];
-  requestedWorkspaceKey: string;
-  workspaceIdentity?: string;
-  workspacePath: string;
-  // mcp/list 收敛到 IMcpSyncService——UI 不直接触达 lcodeAgentService。
-  mcpSyncService: Pick<IMcpSyncService, "listWorkspaceMcpServerStatuses">;
-}): Promise<McpServerStatusListRefreshOutcome> {
-  if (!requestedWorkspaceKey || getCurrentWorkspaceKey() !== requestedWorkspaceKey) {
-    return "stale-workspace";
-  }
-  const refreshMode = mode ?? "connect";
-  const requestEpoch = beginServerStatusListRefresh(refreshMode);
-  try {
-    const result = await mcpSyncService.listWorkspaceMcpServerStatuses({
-      workspacePath,
-      ...(workspaceIdentity ? { workspaceIdentity } : {}),
-      ...(mcpServers !== undefined ? { mcpServers } : {}),
-      ...(mode ? { mode } : {}),
-    });
-    if (getCurrentWorkspaceKey() !== requestedWorkspaceKey) {
-      return "stale-workspace";
-    }
-    mergeServerStatusSnapshots(result.statuses, requestEpoch, refreshMode);
-    return "refreshed";
-  } catch (error) {
-    if (getCurrentWorkspaceKey() !== requestedWorkspaceKey) {
-      return "stale-workspace";
-    }
-    if (refreshMode === "status" && isLCodeAgentMcpStatusModeUnsupportedError(error)) {
-      return "status-mode-unsupported";
-    }
-    markServerStatusListRefreshFailed?.(
-      error instanceof Error ? error.message : String(error),
-      requestEpoch,
-      refreshMode,
-    );
-    throw error;
-  }
-}
-
-interface McpOAuthAuthorizationPendingRefresh {
-  mcpServers: LCodeAgentMcpServer[];
-  pendingKey: string;
-  workspaceKey: string;
-}
-
-function transitionMcpAutoStatusListRefreshKey(
-  previousKey: string,
-  nextKey: string,
-): { lastRefreshKey: string; shouldRefresh: boolean } {
-  if (!nextKey) {
-    // workspace 切换会先清空 server/status；若空状态仍保留 A 的去重 key，
-    // 回到相同配置的 A 时会被误判为已刷新，列表和 OAuth 轮询永久停在 unknown。
-    return { lastRefreshKey: "", shouldRefresh: false };
-  }
-  return {
-    lastRefreshKey: nextKey,
-    shouldRefresh: previousKey !== nextKey,
-  };
-}
-
-interface McpOAuthAuthorizationFollowupRefresh {
-  mcpServers: LCodeAgentMcpServer[];
-  refreshKey: string;
-  workspaceKey: string;
-}
-
-function transitionMcpOAuthAuthorizationPendingRefresh({
-  activeWorkspaceKey,
-  existingFollowup = null,
-  mcpServers,
-  now = Date.now,
-  pendingKey,
-  previous,
-}: {
-  activeWorkspaceKey: string;
-  existingFollowup?: McpOAuthAuthorizationFollowupRefresh | null;
-  mcpServers: LCodeAgentMcpServer[];
-  now?: () => number;
-  pendingKey: string;
-  previous: McpOAuthAuthorizationPendingRefresh | null;
-}): {
-  followup: McpOAuthAuthorizationFollowupRefresh | null;
-  pending: McpOAuthAuthorizationPendingRefresh | null;
-} {
-  if (!activeWorkspaceKey) {
-    return { followup: null, pending: null };
-  }
-  if (pendingKey) {
-    return {
-      followup: null,
-      pending: {
-        mcpServers: [...mcpServers],
-        pendingKey,
-        workspaceKey: activeWorkspaceKey,
-      },
-    };
-  }
-  if (existingFollowup?.workspaceKey === activeWorkspaceKey) {
-    // follow-up 自己的 status merge 会改变 servers/snapshot 并重跑 transition；
-    // 同 workspace 的有界重试窗口必须保持同一对象，不能在首包后把自己 cleanup。
-    return { followup: existingFollowup, pending: null };
-  }
-  if (!previous || previous.workspaceKey !== activeWorkspaceKey) {
-    return { followup: null, pending: null };
-  }
-  return {
-    followup: {
-      mcpServers: [...previous.mcpServers],
-      refreshKey: `${activeWorkspaceKey}:${previous.pendingKey}:${now()}`,
-      workspaceKey: activeWorkspaceKey,
-    },
-    pending: null,
-  };
-}
-
-interface McpStatusListRefreshQueue {
-  request: (runLatest: () => Promise<void>) => Promise<void>;
-}
-
-/** 刷新来源：manual 是用户点了刷新按钮，auto 是列表/配置变化驱动的自动刷新。 */
-type McpStatusListRefreshTrigger = "auto" | "manual";
-
-interface McpStatusListRefreshInput {
-  activeWorkspaceKey: string;
-  activeWorkspacePath?: string;
-  configReadyWorkspaceKey: string;
-  isConfigLoaded: boolean;
-  serverStatusListKey: string;
-  storeWorkspaceKey: string;
-}
-
-function resolveMcpStatusListRefreshSkipReason({
-  input,
-  requestedWorkspaceKey,
-  trigger,
-}: {
-  input: McpStatusListRefreshInput;
-  requestedWorkspaceKey: string;
-  trigger: McpStatusListRefreshTrigger;
-}): string | undefined {
-  if (!requestedWorkspaceKey) return "no-active-workspace";
-  if (input.activeWorkspaceKey !== requestedWorkspaceKey) {
-    return "workspace-changed";
-  }
-  if (input.storeWorkspaceKey !== requestedWorkspaceKey) {
-    return "mcp-store-not-aligned";
-  }
-  if (input.configReadyWorkspaceKey !== requestedWorkspaceKey) {
-    return "config-not-ready";
-  }
-  if (!input.isConfigLoaded) return "config-not-loaded";
-  if (!input.activeWorkspacePath) return "no-workspace-path";
-  // 只有宿主/插件内置 MCP、没有任何用户 MCP 时 serverStatusListKey 会是空串。
-  // 自动刷新据此去重没问题，但用户点了刷新就必须真的发一次请求，否则按钮看起来完全没反应。
-  if (!input.serverStatusListKey && trigger !== "manual") {
-    return "empty-status-list-key";
-  }
-  return undefined;
-}
-
-function createMcpStatusListRefreshQueue(): McpStatusListRefreshQueue {
-  let inFlight: Promise<void> | null = null;
-  let latestRun: (() => Promise<void>) | null = null;
-  let rerunAfterCurrent = false;
-
-  return {
-    async request(runLatest) {
-      latestRun = runLatest;
-      if (inFlight) {
-        rerunAfterCurrent = true;
-        await inFlight;
-        return;
-      }
-
-      inFlight = (async () => {
-        try {
-          do {
-            rerunAfterCurrent = false;
-            const run = latestRun ?? runLatest;
-            latestRun = null;
-            await run();
-          } while (rerunAfterCurrent);
-        } finally {
-          inFlight = null;
-        }
-      })();
-
-      await inFlight;
-    },
-  };
-}
-
-function buildMcpOAuthAuthorizationStatusRefreshServers(
-  servers: LCodeMcpServer[],
-  statusSnapshots: Record<string, LCodeMcpServerStatusSnapshot> = {},
-): LCodeAgentMcpServer[] {
-  const pendingSnapshotNames = new Set(
-    Object.entries(statusSnapshots)
-      .filter(([, snapshot]) => Boolean(snapshot.authorization?.authorizationUrl))
-      .map(([serverName]) => serverName),
-  );
-  const result: LCodeAgentMcpServer[] = [];
-  const seenNames = new Set<string>();
-
-  for (const server of servers) {
-    if (server.source !== "zcodeagentmcp" || !server.enabled) {
-      continue;
-    }
-    const hasPendingAuthorization =
-      Boolean(server.authorization?.authorizationUrl) || pendingSnapshotNames.has(server.name);
-    if (!hasPendingAuthorization || seenNames.has(server.name)) {
-      continue;
-    }
-    const lcodeAgentServer = convertToLCodeAgentMcpServer(
-      server.name,
-      server.config,
-      server.scope === "user",
-    );
-    if (!lcodeAgentServer) {
-      continue;
-    }
-    seenNames.add(server.name);
-    result.push(lcodeAgentServer);
-  }
-
-  return result;
-}
-
-function buildMcpOAuthAuthorizationStatusRefreshOptions(mcpServers: LCodeAgentMcpServer[]): {
-  mode: "status";
-  mcpServers: LCodeAgentMcpServer[];
-} {
-  return {
-    // OAuth pending/follow-up/focus 刷新只读运行态，不能让 pending 子集进入 connect replace 路径。
-    mode: "status",
-    mcpServers,
-  };
-}
-
-function buildMcpServerStatusListKey(servers: LCodeMcpServer[]): string {
-  return servers
-    .filter((server) => server.source === "zcodeagentmcp")
-    .map((server) => {
-      const enabledKey = server.enabled ? "enabled" : "disabled";
-      return `${server.id}:${enabledKey}:${JSON.stringify(server.config)}`;
-    })
-    .join("|");
-}
-
-function buildPluginMcpServerStatusListKey(plugins: LCodePluginInfo[]): string {
-  return plugins
-    .map((plugin) => {
-      const declaredNames = plugin.declaredMcpServerNames ?? [];
-      const runtimeNames = plugin.mcpServerNames;
-      const hostNames = plugin.hostMcpServerNames ?? [];
-      if (
-        (!plugin.enabled && hostNames.length === 0) ||
-        (declaredNames.length === 0 && runtimeNames.length === 0 && hostNames.length === 0)
-      ) {
-        return "";
-      }
-      const pluginKey = `${plugin.id}:${plugin.enabled ? "enabled" : "disabled"}:${[
-        ...declaredNames,
-      ]
-        .sort()
-        .join(",")}:${[...runtimeNames].sort().join(",")}`;
-      return hostNames.length > 0
-        ? `${pluginKey}:host=${[...hostNames].sort().join(",")}`
-        : pluginKey;
-    })
-    .filter(Boolean)
-    .join("|");
-}
-
-function shouldShowPluginMcpServersInMcpSettings(isRemoteSyncContext: boolean): boolean {
-  return !isRemoteSyncContext;
-}
-
-function buildPendingMcpOAuthAuthorizationRefreshKey(
-  servers: LCodeMcpServer[],
-  statusSnapshots: Record<string, LCodeMcpServerStatusSnapshot> = {},
-): string {
-  const localPendingKeys = servers
-    .filter(
-      (server) =>
-        server.source === "zcodeagentmcp" &&
-        server.enabled &&
-        Boolean(server.authorization?.authorizationUrl),
-    )
-    .map((server) => `${server.id}:${server.authorization?.startedAt ?? ""}`);
-  const runtimePendingKeys = Object.entries(statusSnapshots)
-    .filter(([, snapshot]) => Boolean(snapshot.authorization?.authorizationUrl))
-    .map(([serverName, snapshot]) => `${serverName}:${snapshot.authorization?.startedAt ?? ""}`);
-  return Array.from(new Set([...localPendingKeys, ...runtimePendingKeys])).join("|");
-}
 
 function PluginMcpServerList({
   items,
@@ -498,7 +182,7 @@ function PluginMcpServerList({
                 item={{
                   id: item.pluginId,
                   name: item.pluginName,
-                  listing: pluginListingById.get(item.pluginId),
+                  listing: pluginListingById.get(canonicalizeLCodePluginId(item.pluginId)),
                 }}
                 className="size-9 bg-background"
               />
@@ -580,12 +264,13 @@ export function McpSettingsSection({
 }: McpSettingsSectionProps) {
   const { intl, locale } = useLCodeIntl();
   const confirmDialog = useConfirmDialog();
-  const services = useWorkspaceServices(
+  const serviceResolution = useWorkspaceServicesResolution(
     workspacePath,
     remoteSessionId,
     workspaceIdentity,
     remoteTarget,
   );
+  const { services, rpcReady } = serviceResolution;
   const platform = usePlatform();
   const baseServices = useBaseWorkspaceServices();
 
@@ -643,7 +328,12 @@ export function McpSettingsSection({
     ? plugins.find((plugin) => plugin.id === pluginEditor.item.pluginId)
     : undefined;
   const [importDialogOpen, setImportDialogOpen] = useState(false);
-  const [remoteMcpSyncOpen, setRemoteMcpSyncOpen] = useState(false);
+  const { open: remoteMcpSyncOpen, setOpen: setRemoteMcpSyncOpen } = useRemoteSyncDialogIntent({
+    rpcReady,
+    targetKey: activeWorkspaceKey,
+  });
+  const [mcpConfigLoadFailed, setMcpConfigLoadFailed] = useState(false);
+  const [savingForm, setSavingForm] = useState(false);
   const query = searchQuery;
   const [editorMode, setEditorMode] = useState<McpEditorMode>("form");
   const [mcpConfigReadyWorkspaceKey, setMcpConfigReadyWorkspaceKey] = useState("");
@@ -675,20 +365,15 @@ export function McpSettingsSection({
   if (!statusListRefreshQueueRef.current) {
     statusListRefreshQueueRef.current = createMcpStatusListRefreshQueue();
   }
-  const latestStatusListRefreshInputRef = useRef<{
-    activeWorkspaceIdentity?: string;
-    activeWorkspaceKey: string;
-    activeWorkspacePath?: string;
-    configReadyWorkspaceKey: string;
-    storeWorkspaceKey: string;
-    isConfigLoaded: boolean;
-    serverStatusListKey: string;
-  }>({
+  const latestStatusListRefreshInputRef = useRef<
+    McpStatusListRefreshInput & { activeWorkspaceIdentity?: string }
+  >({
     activeWorkspaceIdentity,
     activeWorkspaceKey,
     activeWorkspacePath: activeWorkspacePath ?? undefined,
     configReadyWorkspaceKey: mcpConfigReadyWorkspaceKey,
     isConfigLoaded,
+    rpcReady,
     serverStatusListKey,
     storeWorkspaceKey: currentMcpStoreWorkspaceKey,
   });
@@ -698,11 +383,13 @@ export function McpSettingsSection({
     activeWorkspacePath: activeWorkspacePath ?? undefined,
     configReadyWorkspaceKey: mcpConfigReadyWorkspaceKey,
     isConfigLoaded,
+    rpcReady,
     serverStatusListKey,
     storeWorkspaceKey: currentMcpStoreWorkspaceKey,
   };
   const autoStatusListRefreshKey = useMemo(() => {
     if (
+      !rpcReady ||
       !isConfigLoaded ||
       !activeWorkspacePath ||
       !activeWorkspaceKey ||
@@ -711,13 +398,20 @@ export function McpSettingsSection({
     ) {
       return "";
     }
-    return [activeWorkspaceIdentity ?? "", activeWorkspacePath, serverStatusListKey].join("\n");
+    return [
+      activeWorkspaceIdentity ?? "",
+      activeWorkspacePath,
+      scopeFilter,
+      serverStatusListKey,
+    ].join("\n");
   }, [
     activeWorkspaceIdentity,
     activeWorkspaceKey,
     activeWorkspacePath,
     isConfigLoaded,
     mcpConfigReadyWorkspaceKey,
+    rpcReady,
+    scopeFilter,
     serverStatusListKey,
   ]);
   const pendingMcpOAuthAuthorizationRefreshKey = useMemo(
@@ -796,6 +490,7 @@ export function McpSettingsSection({
           getCurrentWorkspaceKey: getCurrentRefreshWorkspaceKey,
           markServerStatusListRefreshFailed,
           mergeServerStatusSnapshots,
+          configScope: scopeFilter,
           // 设置页列表可能来自 `.agents/mcp.json` fallback；agent 侧 mcp/list 自己
           // createConfig 读不到这批 UI-resolved MCP，必须和真实 session 一样显式下发。
           mcpServers: requestedMcpServers,
@@ -846,6 +541,7 @@ export function McpSettingsSection({
       intl,
       markServerStatusListRefreshFailed,
       mergeServerStatusSnapshots,
+      scopeFilter,
       services.mcpSyncService,
     ],
   );
@@ -854,11 +550,15 @@ export function McpSettingsSection({
   // 刷新按钮过去点了没有任何可见反馈——请求可能被 guard 静默丢弃，也可能在飞行中。
   // 这里统一：先确保配置已加载，再以 manual 触发发一次请求，期间按钮进入 loading 态。
   const handleManualRefresh = useCallback(async () => {
-    if (refreshingStatusList) return;
+    if (refreshingStatusList || !rpcReady) return;
     setRefreshingStatusList(true);
     try {
-      await loadMcpFromUserDirectory(services.mcpSyncService, activeWorkspaceIdentity);
-      if (activeWorkspacePath && !mcpConfigReadyWorkspaceKey) {
+      setMcpConfigLoadFailed(false);
+      const reloaded = await loadMcpFromUserDirectory(
+        services.mcpSyncService,
+        activeWorkspaceIdentity,
+      );
+      if (activeWorkspacePath && (!mcpConfigReadyWorkspaceKey || !reloaded)) {
         const loaded = await ensureLoadedForWorkspace(
           activeWorkspacePath,
           services.mcpSyncService,
@@ -869,12 +569,12 @@ export function McpSettingsSection({
           state.currentWorkspaceIdentity?.trim() || state.currentProjectPath;
         if (loaded && loadedWorkspaceKey === activeWorkspaceKey) {
           setMcpConfigReadyWorkspaceKey(activeWorkspaceKey);
-          // ref 只在 render 时同步；这里补写一次，否则同一 tick 内紧接着的请求仍会
-          // 因为 config-not-ready 被跳过，用户就得再点一次刷新。
           latestStatusListRefreshInputRef.current = {
             ...latestStatusListRefreshInputRef.current,
             configReadyWorkspaceKey: activeWorkspaceKey,
           };
+        } else if (!loaded) {
+          setMcpConfigLoadFailed(true);
         }
       }
       await requestMcpServerStatusList({ trigger: "manual" });
@@ -890,6 +590,7 @@ export function McpSettingsSection({
     mcpConfigReadyWorkspaceKey,
     refreshingStatusList,
     requestMcpServerStatusList,
+    rpcReady,
     services.mcpSyncService,
   ]);
 
@@ -903,7 +604,8 @@ export function McpSettingsSection({
   useEffect(() => {
     let cancelled = false;
     setMcpConfigReadyWorkspaceKey("");
-    if (!activeWorkspacePath || !activeWorkspaceKey) {
+    setMcpConfigLoadFailed(false);
+    if (!rpcReady || !activeWorkspacePath || !activeWorkspaceKey) {
       return;
     }
 
@@ -913,17 +615,23 @@ export function McpSettingsSection({
       activeWorkspaceIdentity,
     )
       .then((loaded) => {
-        if (cancelled || !loaded) {
+        if (cancelled) return;
+        if (!loaded) {
+          setMcpConfigLoadFailed(true);
           return;
         }
         const state = useMcpStore.getState();
         const loadedWorkspaceKey =
           state.currentWorkspaceIdentity?.trim() || state.currentProjectPath;
         if (loadedWorkspaceKey === activeWorkspaceKey) {
+          setMcpConfigLoadFailed(false);
           setMcpConfigReadyWorkspaceKey(activeWorkspaceKey);
         }
       })
       .catch((error) => {
+        if (!cancelled) {
+          setMcpConfigLoadFailed(true);
+        }
         logger.warn("[mcp] load workspace config before status refresh failed", {
           error: error instanceof Error ? error.message : String(error),
           workspacePath: activeWorkspacePath,
@@ -938,11 +646,12 @@ export function McpSettingsSection({
     activeWorkspaceKey,
     activeWorkspacePath,
     ensureLoadedForWorkspace,
+    rpcReady,
     services.mcpSyncService,
   ]);
 
   useEffect(() => {
-    if (!activeWorkspacePath) {
+    if (!rpcReady || !activeWorkspacePath) {
       return;
     }
     void initializePlugins({
@@ -955,6 +664,7 @@ export function McpSettingsSection({
     activeWorkspaceIdentity,
     activeWorkspacePath,
     initializePlugins,
+    rpcReady,
     scopeFilter,
     services.pluginManagementService,
   ]);
@@ -1171,24 +881,25 @@ export function McpSettingsSection({
     [query, scopedServers],
   );
   const connectedRemoteSyncTarget =
+    rpcReady &&
     shouldShowRemoteSyncActions({
       remoteSessionId,
       remoteTarget,
       clientMode: "desktop-continuous" as const,
       hasLocalSourceService: Boolean(baseServices.mcpSyncService),
-    }) && activeWorkspacePath
+    }) &&
+    activeWorkspacePath
       ? remoteTarget
       : null;
-  const isRemoteSyncContext = Boolean(connectedRemoteSyncTarget);
   const pluginMcpServers = useMemo(() => {
-    if (!shouldShowPluginMcpServersInMcpSettings(isRemoteSyncContext)) {
-      // 插件 MCP 列表来自本机插件管理 store，不是当前远端目标。
-      // 远端 MCP 设置页必须和 Skills 一样只展示远端工作区可读写的资源。
-      return [];
-    }
+    // 修复依据：远端连接就绪后 pluginManagementStore 由远端 pluginManagementService 填充，
+    // 只要 pluginStoreMatchesTarget 匹配当前 activeWorkspaceKey 与 scopeFilter，
+    // 远端工作区同样应展示对应宿主已启用插件贡献的 MCP 服务器。
     const pluginStoreMatchesTarget =
+      rpcReady &&
       (pluginStoreWorkspaceIdentity?.trim() || pluginStoreWorkspacePath || "") ===
-        activeWorkspaceKey && pluginConfigScope === scopeFilter;
+        activeWorkspaceKey &&
+      pluginConfigScope === scopeFilter;
     if (!pluginStoreMatchesTarget) {
       return [];
     }
@@ -1199,17 +910,20 @@ export function McpSettingsSection({
   }, [
     installedPlugins,
     activeWorkspaceKey,
-    isRemoteSyncContext,
     pluginConfigScope,
     pluginStoreWorkspaceIdentity,
     pluginStoreWorkspacePath,
     plugins,
     query,
+    rpcReady,
     scopeFilter,
     statusSnapshots,
   ]);
   const pluginListingById = useMemo(
-    () => new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing])),
+    () =>
+      new Map(
+        availablePlugins.map((plugin) => [canonicalizeLCodePluginId(plugin.id), plugin.listing]),
+      ),
     [availablePlugins],
   );
   const filteredMcpCount = filteredServers.length + pluginMcpServers.length;
@@ -1218,8 +932,9 @@ export function McpSettingsSection({
     [pluginMcpServers],
   );
   const mcpProjectionReady =
-    !activeWorkspacePath ||
-    (mcpStoreMatchesActiveWorkspace && mcpConfigReadyWorkspaceKey === activeWorkspaceKey);
+    rpcReady &&
+    (!activeWorkspacePath ||
+      (mcpStoreMatchesActiveWorkspace && mcpConfigReadyWorkspaceKey === activeWorkspaceKey));
   const hasEmptySearchResult = Boolean(query.trim()) && filteredMcpCount === 0;
   const installedServers = useMemo(
     () =>
@@ -1239,71 +954,108 @@ export function McpSettingsSection({
   );
   const hideInstalledGroup = Boolean(query.trim()) && installedServers.length === 0;
   useEffect(() => {
+    if (!mcpProjectionReady) return;
     onVisibleCountChange?.(filteredMcpCount);
-  }, [filteredMcpCount, onVisibleCountChange]);
+  }, [filteredMcpCount, mcpProjectionReady, onVisibleCountChange]);
   const remoteMcpSyncTargetLabel = connectedRemoteSyncTarget
     ? formatRemoteSkillSyncTarget(connectedRemoteSyncTarget, activeWorkspacePath ?? "")
     : "";
 
+  const mutationOptions = {
+    directoryService: services.mcpSyncService,
+    workspaceIdentity: activeWorkspaceIdentity,
+  };
+
   async function handleToggle(id: string, enabled: boolean) {
-    await toggleServer(id, enabled);
+    if (!rpcReady) return;
+    try {
+      await toggleServer(id, enabled, mutationOptions);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error));
+      return;
+    }
 
     if (!enabled) {
-      // 禁用后的 unknown 只是本地展示态；toggleServer 已经作废旧请求，
-      // 这里不能再推进 epoch，否则刚返回的 mcp/list 会被丢弃并造成反复转圈。
       updateServerStatus(id, "unknown", undefined, {
         invalidateStatusListRequests: false,
       });
       return;
     }
 
-    // renderer 侧浅检查无法真实启动 stdio MCP，曾把不存在的 command 误判为 connected。
-    // 打开后只展示连接中，最终绿/红状态统一等待 agent 侧 mcp/list 真实 connect/listTools 回写。
     if (!activeWorkspacePath) {
       updateServerStatus(id, "unknown", undefined, {
         invalidateStatusListRequests: false,
       });
       return;
     }
-    // connecting 只是等待真实 mcp/list 的临时展示态，不能作废随后发出的批量请求。
+    // 修复依据：toggleServer 变更 enabled 后 autoStatusListRefreshKey 会自动触发一次状态刷新，
+    // 这里只置临时 connecting 态，不再额外手调 requestMcpServerStatusList 造成重复探测。
     updateServerStatus(id, "connecting", undefined, {
       invalidateStatusListRequests: false,
     });
-    void requestMcpServerStatusList();
   }
 
   async function handleSave(form: FormState, prev?: LCodeMcpServer) {
-    if (!activeWorkspacePath) {
+    if (!activeWorkspacePath || !rpcReady) {
       return;
     }
-    const loaded = await ensureLoadedForWorkspace(
-      activeWorkspacePath,
-      services.mcpSyncService,
-      activeWorkspaceIdentity,
-    );
-    if (!loaded) {
-      return;
-    }
-    const config = {
-      ...formToConfig(form, formScopeKey === "user"),
-      ...(prev?.enabled === false ? { enable: false } : {}),
-    };
-    // 表单 Scope 可以独立于父页面切换，不能继续读取可能仍属于旧目标的
-    // currentProjectPath；保存目标必须使用表单已解析并完成加载的 workspace props。
-    const projectPath = formScopeKey === "user" ? undefined : activeWorkspacePath;
+    setSavingForm(true);
+    try {
+      const loaded = await ensureLoadedForWorkspace(
+        activeWorkspacePath,
+        services.mcpSyncService,
+        activeWorkspaceIdentity,
+      );
+      if (!loaded) {
+        toast(intl.formatMessage({ id: "settings.mcp.loadFailed" }));
+        return;
+      }
+      const nextEnabled = form.enabled !== undefined ? form.enabled : prev ? prev.enabled : true;
+      const config = {
+        ...formToConfig(form, formScopeKey === "user"),
+        // 修复依据：统一使用规范字段 enabled: false，不再回写废弃的 legacy enable 字段。
+        ...(nextEnabled === false ? { enabled: false } : {}),
+      };
+      const projectPath = formScopeKey === "user" ? undefined : activeWorkspacePath;
+      const nextName = form.name.trim();
 
-    if (prev) {
-      await updateScopedMcpServer(DEFAULT_MCP_SOURCE, prev.name, config, projectPath);
-    } else {
-      await addScopedMcpServer(DEFAULT_MCP_SOURCE, form.name, config, projectPath);
-    }
+      if (prev) {
+        const locationOpt = { ...mutationOptions, location: prev.location };
+        if (nextName && nextName !== prev.name) {
+          // JSON 模式下允许改名：先写入新名称，再删除旧名称避免残留重复条目。
+          await addScopedMcpServer(DEFAULT_MCP_SOURCE, nextName, config, projectPath, locationOpt);
+          await deleteScopedMcpServer(prev.source, prev.name, prev.projectPath, locationOpt);
+        } else {
+          await updateScopedMcpServer(
+            DEFAULT_MCP_SOURCE,
+            prev.name,
+            config,
+            projectPath,
+            locationOpt,
+          );
+        }
+      } else {
+        await addScopedMcpServer(
+          DEFAULT_MCP_SOURCE,
+          nextName,
+          config,
+          projectPath,
+          mutationOptions,
+        );
+      }
 
-    setShowForm(false);
-    setEditingServer(null);
-    onFormScopeKeyChange?.(null);
+      setShowForm(false);
+      setEditingServer(null);
+      onFormScopeKeyChange?.(null);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSavingForm(false);
+    }
   }
 
   async function handleDelete(server: LCodeMcpServer) {
+    if (!rpcReady) return;
     const confirmed = await confirmDialog({
       title: intl.formatMessage({ id: "settings.mcp.deleteConfirmTitle" }, { name: server.name }),
       description: intl.formatMessage({
@@ -1319,15 +1071,26 @@ export function McpSettingsSection({
       return;
     }
 
-    await deleteScopedMcpServer(server.source, server.name, server.projectPath);
-    setEditingServer(null);
-    setShowForm(false);
-    setEditorMode("form");
-    onFormScopeKeyChange?.(null);
+    try {
+      await deleteScopedMcpServer(server.source, server.name, server.projectPath, {
+        ...mutationOptions,
+        location: server.location,
+      });
+      setEditingServer(null);
+      setShowForm(false);
+      setEditorMode("form");
+      onFormScopeKeyChange?.(null);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error));
+    }
   }
 
   function handleEdit(server: LCodeMcpServer) {
-    const ownerWorkspace = workspaceTabs.find((tab) => tab.workspacePath === server.projectPath);
+    // 修复依据：优先按 activeWorkspaceKey（identity 优先）定位所属工作区 tab，
+    // 防止同路径的不同远端/本地工作区在编辑时路由到错误宿主。
+    const ownerWorkspace =
+      workspaceTabs.find((tab) => getPluginWorkspaceKey(tab) === activeWorkspaceKey) ??
+      workspaceTabs.find((tab) => tab.workspacePath === server.projectPath);
     const ownedScopeKey =
       server.scope === "workspace"
         ? ownerWorkspace
@@ -1388,13 +1151,17 @@ export function McpSettingsSection({
             // 异步切换时只允许原 Host 和范围写入，防止旧草稿跟随全局 store 写到另一工作区。
             if (storeKey !== pluginEditor.workspaceKey || store.configScope !== pluginEditor.scope)
               return false;
-            return await configurePlugin(
+            const configured = await configurePlugin(
               editingPlugin.id,
               options,
               services.pluginManagementService,
               pluginEditor.scope,
               clearOptionKeys,
             );
+            if (configured) {
+              void requestMcpServerStatusList({ trigger: "manual" });
+            }
+            return configured;
           }}
         />
       </>
@@ -1476,6 +1243,8 @@ export function McpSettingsSection({
             onSave={handleSave}
             onDelete={editingServer ? handleDelete : undefined}
             onCancel={closeFormView}
+            saving={savingForm}
+            saveDisabled={!rpcReady}
           />
         </div>
       </div>
@@ -1511,7 +1280,21 @@ export function McpSettingsSection({
         </div>
       ) : null}
 
-      {!mcpProjectionReady ? (
+      {!rpcReady ? (
+        <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
+      ) : mcpConfigLoadFailed ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-ui-base text-destructive">
+          <span>{intl.formatMessage({ id: "settings.mcp.loadFailed" })}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleManualRefresh()}
+          >
+            {intl.formatMessage({ id: "common.retry" })}
+          </Button>
+        </div>
+      ) : !mcpProjectionReady ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.loading" })} />
       ) : hasEmptySearchResult ? (
         <PluginSearchEmptyState
@@ -1521,7 +1304,11 @@ export function McpSettingsSection({
         />
       ) : null}
       <div
-        className={!mcpProjectionReady || hasEmptySearchResult ? "hidden" : "space-y-6"}
+        className={
+          !mcpProjectionReady || mcpConfigLoadFailed || hasEmptySearchResult
+            ? "hidden"
+            : "space-y-6"
+        }
         data-mcp-list-layout="grouped"
       >
         <section
@@ -1607,7 +1394,7 @@ export function McpSettingsSection({
               title={resolvePluginDisplayName(
                 {
                   name: group.pluginName,
-                  listing: pluginListingById.get(group.pluginId),
+                  listing: pluginListingById.get(canonicalizeLCodePluginId(group.pluginId)),
                 },
                 locale,
               )}
@@ -1625,8 +1412,8 @@ export function McpSettingsSection({
       </div>
       <McpServersImportDialog
         // 对话框携带的是 mcpStore 的 currentProjectPath，只有它与当前 target
-        // 一致时才和 services 的 host 同源；不一致的过渡帧不能让导入按 A 的 host 落盘 B 的路径。
-        open={importDialogOpen && mcpStoreMatchesActiveWorkspace}
+        // 一致且 rpcReady 时才和 services 的 host 同源；不一致的过渡帧不能让导入按 A 的 host 落盘 B 的路径。
+        open={importDialogOpen && rpcReady && mcpStoreMatchesActiveWorkspace}
         workspacePath={currentProjectPath}
         workspaceIdentity={activeWorkspaceIdentity}
         settingsSyncService={services.settingsSyncService}

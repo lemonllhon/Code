@@ -102,6 +102,11 @@ export interface V4CommandCoreHost {
   ): Promise<{ sessionId: string }>;
   /** 会话查找（同一注册表对象引用；不存在返回 undefined → handler 拒绝）。 */
   getRecord(sessionId: string): V4SessionRecordView | undefined;
+  /** 某会话修改持久 Workspace Hook 信任后，通知同工作区其他活跃会话重载信任状态。 */
+  reloadWorkspaceHookTrustForWorkspace?(
+    workspaceIdentity: string,
+    excludeSessionId?: string,
+  ): Promise<void>;
   logger?: V4CommandLogger;
 
   // ── v4 原生能力（非过渡钩子）────────────────────────────────

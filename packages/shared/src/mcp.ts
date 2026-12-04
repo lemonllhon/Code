@@ -35,6 +35,7 @@ export interface McpServerConfig extends McpServerPolicy, McpCredentialReference
   url?: string; // HTTP/SSE server URL
   command?: string; // stdio server command
   args?: string[]; // stdio server arguments
+  cwd?: string; // stdio server working directory
   env?: Record<string, string>; // stdio server environment variables
   headers?: Record<string, string>; // HTTP/SSE server request headers
   http_headers?: Record<string, string>; // 兼容旧配置字段，历史 BigModel MCP 配置会把鉴权头写在这里
@@ -182,6 +183,7 @@ export type LCodeAgentMcpServer = McpServerPolicy &
         name: string;
         command: string;
         args: string[];
+        cwd?: string;
         env: Array<{ name: string; value: string }>;
         isolation?: "session" | "workspace";
         protocolVersion?: "legacy" | "auto" | "2026-07-28";
@@ -330,14 +332,11 @@ export function convertToLCodeAgentMcpServer(
       name,
       command,
       args,
+      ...(typeof config.cwd === "string" && config.cwd.trim() ? { cwd: config.cwd } : {}),
       env: config.env
-        ? Object.entries(config.env).map(([key, value]) => ({
-            name: key,
-            value,
-          }))
+        ? Object.entries(config.env).map(([key, value]) => ({ name: key, value }))
         : [],
-      // MCP 设置页会把 timeoutMs 写入 config；session/create 走协议 DTO 时
-      // 只能透传正整数，否则 strict protocol schema 会把存量非法配置从“忽略”变成“创建失败”。
+      // session/create 走协议 DTO 时只能透传正整数，否则 strict schema 会因存量非法配置失败。
       ...(isValidMcpTimeoutMs(config.timeoutMs) ? { timeoutMs: config.timeoutMs } : {}),
       ...(isValidMcpTimeoutMs(config.startupTimeoutMs)
         ? { startupTimeoutMs: config.startupTimeoutMs }

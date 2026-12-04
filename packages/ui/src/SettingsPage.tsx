@@ -1611,6 +1611,7 @@ export function SettingsPage({
                           />
                         ) : activeSection === "commands" ? (
                           <PluginsSection
+                            key={`command:${settingsSectionNavigationVersion}`}
                             mode="command"
                             workspacePath={activeWorkspacePath}
                             workspaceIdentity={activeWorkspaceIdentity}
@@ -1623,6 +1624,7 @@ export function SettingsPage({
                           />
                         ) : activeSection === "hooks" ? (
                           <HooksSection
+                            key={`hooks:${settingsSectionNavigationVersion}`}
                             workspacePath={activeWorkspacePath}
                             workspaceIdentity={activeWorkspaceIdentity}
                           />

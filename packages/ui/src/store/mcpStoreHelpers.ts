@@ -56,6 +56,15 @@ export function clearLegacyCommonMcpServers(): void {
   }
 }
 
+function hashKeyPart(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 function toScopeKey(projectPath?: string): string {
   if (!projectPath) {
     return "global";
@@ -67,10 +76,12 @@ function toScopeKey(projectPath?: string): string {
   }
 
   const segments = normalized.split(/[\\/]+/).filter(Boolean);
-  if (segments.length >= 2) {
-    return `${segments[segments.length - 2]}-${segments[segments.length - 1]}`;
-  }
-  return segments[0] ?? "workspace";
+  const label =
+    segments.length >= 2
+      ? `${segments[segments.length - 2]}-${segments[segments.length - 1]}`
+      : (segments[0] ?? "workspace");
+  // 修复依据：附带完整路径短哈希，避免仅末两段相同的工作区路径产生 serverId 冲突。
+  return `${label}-${hashKeyPart(normalized.replaceAll("\\", "/"))}`;
 }
 
 function toIdKey(value: string): string {
@@ -93,7 +104,12 @@ export function makeServerId(
     source === "zcodeagentmcp" && directorySource && directorySource !== "zcode"
       ? `${source}-${directorySource}`
       : source;
-  return `${sourceKey}-${toIdKey(toScopeKey(projectPath))}-${toIdKey(name)}`;
+  const normalizedName = toIdKey(name);
+  const nameKey =
+    normalizedName === name.trim().toLowerCase()
+      ? normalizedName
+      : `${normalizedName}-${hashKeyPart(name)}`;
+  return `${sourceKey}-${toIdKey(toScopeKey(projectPath))}-${nameKey}`;
 }
 
 export function buildServerList(
@@ -122,12 +138,14 @@ export function buildServerList(
       id: serverId,
       name,
       config: serverConfig,
-      enabled: enabledStates[serverId] ?? prev?.enabled ?? enabledBySource ?? true,
-      // MCP 配置保存后会触发设置页状态刷新；如果继续沿用旧健康状态，
-      // 用户修改 timeoutMs 后会短暂看到上一版连接结果，依赖 changed 的检查也不会重新执行。
+      // 修复依据：以最新磁盘来源 enabledBySource 优先于旧内存 prev?.enabled，防止外部改盘或切宿主后被旧启用态覆盖。
+      enabled: enabledStates[serverId] ?? enabledBySource ?? prev?.enabled ?? true,
       changed: prev ? prev.changed || configChanged : true,
       status: configChanged ? "unknown" : (prev?.status ?? "unknown"),
       error: configChanged ? undefined : prev?.error,
+      failureKind: configChanged ? undefined : prev?.failureKind,
+      serverRequestId: configChanged ? undefined : prev?.serverRequestId,
+      authorization: configChanged ? undefined : prev?.authorization,
       toolCount: configChanged ? undefined : prev?.toolCount,
       toolNames: configChanged ? undefined : prev?.toolNames,
       connectDurationMs: configChanged ? undefined : prev?.connectDurationMs,

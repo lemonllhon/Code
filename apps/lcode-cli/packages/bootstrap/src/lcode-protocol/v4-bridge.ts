@@ -102,6 +102,19 @@ export function createConversationV4Gateway(
       applyHistoricalConversationFileRewind(context, sessionId, input),
     // 同一注册表对象引用：view 是旧 record 的结构化窄视图，字段变更双向可见。
     getRecord: (sessionId) => context.sessions.get(sessionId),
+    reloadWorkspaceHookTrustForWorkspace: async (workspaceIdentity, excludeSessionId) => {
+      await Promise.all(
+        [...context.sessions.entries()]
+          .filter(
+            ([id, record]) =>
+              id !== excludeSessionId &&
+              (record.workspace.workspaceKey === workspaceIdentity ||
+                record.workspace.workspaceIdentity === workspaceIdentity ||
+                record.workspace.workspacePath === workspaceIdentity),
+          )
+          .map(([, record]) => record.app.reloadWorkspaceHookTrust()),
+      );
+    },
     // 同一登记表实例：broker（旧目录）注册反向请求 deferred，
     // v4 resolveInteraction handler 经此投递应答（v4 原生基础设施，非过渡钩子）。
     interactions: context.v4Interactions,

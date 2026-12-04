@@ -19,6 +19,7 @@ export interface LCodeAgentPluginViewParams extends LCodeAgentWorkspaceTarget {
 export interface LCodeAgentListMcpServerStatusesParams extends LCodeAgentWorkspaceTarget {
   mcpServers?: LCodeAgentMcpServer[];
   mode?: LCodeMcpListMode;
+  configScope?: "user" | "workspace";
 }
 
 export interface LCodeAgentAddPluginMarketplaceParams extends LCodeAgentWorkspaceTarget {

@@ -9,25 +9,15 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { usePluginStoreOrder } from "@/hooks/usePluginStoreOrder.js";
 import { useLCodeSessionService } from "@/hooks/useLCodeSessionService.js";
+import { syncWorkspaceCapabilitiesAfterPluginChange } from "@/lib/remotePluginSyncRefresh.js";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { getWorkspaceState, hasRunningWorkspaceTask } from "@/store/lcodeSessionStoreSelectors.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
-import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/lcodeDraftSkillInvalidation.js";
-import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js";
-import {
-  PluginDetailRow,
-  PluginHookDetails,
-  PluginWarningList,
-} from "@/settings/InstalledPluginManagement.js";
-import { AddMarketplaceSourceDialog } from "@/settings/AddMarketplaceSourceDialog.js";
 import { PluginStoreListView, type PluginStoreSegment } from "@/settings/PluginStoreListView.js";
-import {
-  PluginStoreAdvancedSection,
-  PluginStoreDetailView,
-} from "@/settings/PluginStoreDetailView.js";
-import { PluginStoreSourcesDialog } from "@/settings/PluginStoreSourcesDialog.js";
-import { PluginCatalogRemoveDialog } from "@/settings/PluginCatalogRemoveDialog.js";
+import { PluginStoreDetailView } from "@/settings/PluginStoreDetailView.js";
+import { PluginStoreDetailAdvanced } from "@/settings/PluginStoreDetailAdvanced.js";
+import { PluginStoreDialogs } from "@/settings/PluginStoreDialogs.js";
 import type { PluginStoreActions } from "@/settings/PluginStoreCard.js";
 import {
   buildStoreItems,
@@ -38,7 +28,6 @@ import {
   type StorePluginItem,
 } from "@/settings/pluginStoreListing.js";
 import { LCODE_CUA_OFFICIAL_PLUGIN_ID, LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "@lcode/shared";
-import { PluginUninstallConfirmDialog } from "@/settings/PluginUninstallConfirmDialog.js";
 import { usePluginUninstall } from "@/settings/usePluginUninstall.js";
 import { claimMarketplaceAutoRefresh } from "@/settings/officialMarketplaceAutoRefresh.js";
 import { consumePluginStoreOpenTarget } from "@/lib/pluginStoreNavigation.js";
@@ -65,37 +54,37 @@ export function PluginStorePage({
 }: PluginStorePageProps) {
   const { intl, locale } = useLCodeIntl();
   const { order: storeOrder, refresh: refreshStoreOrder } = usePluginStoreOrder();
-  const { pluginManagementService, skillsService } = useServices();
+  const { commandsService, pluginManagementService, skillsService } = useServices();
   const lcodeSessionService = useLCodeSessionService(
     workspacePath ?? undefined,
     undefined,
     workspaceIdentity,
   );
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const pluginDiagnostics = usePluginManagementStore((state) => state.diagnostics);
-  const marketplaces = usePluginManagementStore((state) => state.marketplaces);
-  const marketplaceAvailabilityKnown = usePluginManagementStore(
-    (state) => state.marketplaceAvailabilityKnown,
-  );
-  const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
-  const restorableBuiltins = usePluginManagementStore((state) => state.restorableBuiltins);
-  const loading = usePluginManagementStore((state) => state.loading);
-  const loadedWorkspacePath = usePluginManagementStore((state) => state.workspacePath);
-  const loadedWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
-  const error = usePluginManagementStore((state) => state.error);
-  const operationId = usePluginManagementStore((state) => state.operationId);
-  const describeCache = usePluginManagementStore((state) => state.describeCache);
-  const initialize = usePluginManagementStore((state) => state.initialize);
-  const updateMarketplace = usePluginManagementStore((state) => state.updateMarketplace);
-  const addMarketplace = usePluginManagementStore((state) => state.addMarketplace);
-  const removeMarketplace = usePluginManagementStore((state) => state.removeMarketplace);
-  const installPlugin = usePluginManagementStore((state) => state.installPlugin);
-  const describePlugin = usePluginManagementStore((state) => state.describePlugin);
-  const updatePlugin = usePluginManagementStore((state) => state.updatePlugin);
-  const restoreBuiltin = usePluginManagementStore((state) => state.restoreBuiltin);
-  const setEnabled = usePluginManagementStore((state) => state.setEnabled);
-  const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
+  const {
+    plugins,
+    diagnostics: pluginDiagnostics,
+    marketplaces,
+    marketplaceAvailabilityKnown,
+    availablePlugins,
+    installedPlugins,
+    restorableBuiltins,
+    loading,
+    workspacePath: loadedWorkspacePath,
+    workspaceIdentity: loadedWorkspaceIdentity,
+    error,
+    operationId,
+    describeCache,
+    initialize,
+    updateMarketplace,
+    addMarketplace,
+    removeMarketplace,
+    installPlugin,
+    describePlugin,
+    updatePlugin,
+    restoreBuiltin,
+    setEnabled,
+    togglingPluginId,
+  } = usePluginManagementStore();
   const workspaceSessionBusy = useLCodeSessionStore((state) =>
     workspacePath
       ? hasRunningWorkspaceTask(getWorkspaceState(state, workspacePath, workspaceIdentity))
@@ -118,11 +107,17 @@ export function PluginStorePage({
   const rootRef = useRef<HTMLDivElement | null>(null);
   // 返回列表页时恢复进入详情前的滚动位置（设置页 main 容器滚动）。
   const storeScrollTopRef = useRef(0);
-  const [initialNavigationTarget] = useState(() => consumePluginStoreOpenTarget());
-  const initialNavigationTargetRef = useRef(initialNavigationTarget);
+  // StrictMode 会双调 useState 初始化函数；改为在 effect 中消费导航目标，避免 intent 被吞。
+  const [initialNavigationTarget, setInitialNavigationTarget] =
+    useState<ReturnType<typeof consumePluginStoreOpenTarget>>(null);
+  const initialNavigationTargetRef = useRef<ReturnType<typeof consumePluginStoreOpenTarget>>(null);
   useEffect(() => {
-    if (initialNavigationTarget?.intent === "add-marketplace") setAddSourceOpen(true);
-  }, [initialNavigationTarget]);
+    const consumed = consumePluginStoreOpenTarget();
+    if (!consumed) return;
+    initialNavigationTargetRef.current = consumed;
+    setInitialNavigationTarget(consumed);
+    if (consumed.intent === "add-marketplace") setAddSourceOpen(true);
+  }, []);
 
   const normalizedWorkspaceIdentity = workspaceIdentity?.trim() || null;
   const workspaceKey = normalizedWorkspaceIdentity || workspacePath;
@@ -235,6 +230,7 @@ export function PluginStorePage({
     setView("store");
     setQuery(target.pluginId);
   }, [
+    initialNavigationTarget,
     itemById,
     loadedWorkspaceIdentity,
     loadedWorkspacePath,
@@ -266,21 +262,25 @@ export function PluginStorePage({
     }
   };
 
-  // 插件 package 变更（安装 / 卸载 / 更新）后统一收尾：失效草稿会话并刷新技能，
-  // 避免会话里残留悬挂或旧版本能力。
-  const refreshAfterPluginChange = useCallback(async () => {
-    await invalidateDeferredDraftSessionForSkillChange({
+  // 插件变更后同步失效草稿、刷新技能与斜杠命令。
+  const refreshAfterPluginChange = useCallback(
+    () =>
+      syncWorkspaceCapabilitiesAfterPluginChange({
+        commandsService,
+        lcodeSessionService,
+        reason: "settings-plugin-enabled",
+        skillsService,
+        workspaceIdentity: normalizedWorkspaceIdentity,
+        workspacePath,
+      }),
+    [
+      commandsService,
       lcodeSessionService,
-      workspacePath,
-      workspaceIdentity: normalizedWorkspaceIdentity ?? undefined,
-      reason: "settings-plugin-enabled",
-    });
-    await refreshSharedSkillStoreForWorkspace({
-      workspacePath,
-      workspaceIdentity: normalizedWorkspaceIdentity,
+      normalizedWorkspaceIdentity,
       skillsService,
-    });
-  }, [normalizedWorkspaceIdentity, skillsService, workspacePath, lcodeSessionService]);
+      workspacePath,
+    ],
+  );
 
   const uninstall = usePluginUninstall({
     pluginService: pluginManagementService,
@@ -565,54 +565,14 @@ export function PluginStorePage({
           onUsePrompt={handleUsePrompt}
           advanced={
             detailItem.info ? (
-              <div className="space-y-4">
-                {detailUpdatePending ? (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
-                    <div className="min-w-0">
-                      <p className="text-ui-base font-medium text-foreground">
-                        {detailItem.installedMeta?.updateStatus === "update-available"
-                          ? intl.formatMessage(
-                              { id: "settings.plugins.detail.updateAvailable" },
-                              { version: detailItem.installedMeta?.latestVersion ?? "" },
-                            )
-                          : intl.formatMessage({ id: "settings.plugins.detail.versionChanged" })}
-                      </p>
-                      <p className="text-ui-xs text-foreground-subtle">
-                        {intl.formatMessage({
-                          id: "settings.plugins.detail.updateNewSessionsNote",
-                        })}
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      data-testid="plugin-store-detail-update"
-                      variant="outline"
-                      size="sm"
-                      disabled={operationId === `plugin:update:${detailItem.id}`}
-                      onClick={() => void handleUpdatePlugin(detailItem.id)}
-                    >
-                      {intl.formatMessage({ id: "settings.plugins.detail.update" })}
-                    </Button>
-                  </div>
-                ) : null}
-                <PluginStoreAdvancedSection>
-                  {detailPluginWarnings.length > 0 ? (
-                    <div>
-                      <div className="mb-2 text-ui-xs font-medium text-foreground">
-                        {intl.formatMessage({ id: "settings.plugins.detail.warnings" })}
-                      </div>
-                      <PluginWarningList warnings={detailPluginWarnings} />
-                    </div>
-                  ) : null}
-                  <PluginDetailRow
-                    label={intl.formatMessage({ id: "settings.plugins.detail.rootPath" })}
-                    value={detailItem.info.rootPath}
-                  />
-                  {(detailItem.info.hookDetails ?? []).length > 0 ? (
-                    <PluginHookDetails hooks={detailItem.info.hookDetails ?? []} />
-                  ) : null}
-                </PluginStoreAdvancedSection>
-              </div>
+              <PluginStoreDetailAdvanced
+                detailItem={detailItem}
+                info={detailItem.info}
+                updatePending={detailUpdatePending}
+                warnings={detailPluginWarnings}
+                operationId={operationId}
+                onUpdatePlugin={(pluginId) => void handleUpdatePlugin(pluginId)}
+              />
             ) : undefined
           }
         />
@@ -631,34 +591,27 @@ export function PluginStorePage({
         />
       )}
 
-      <PluginUninstallConfirmDialog
-        open={uninstall.pendingPlugin !== null}
-        pluginName={
+      <PluginStoreDialogs
+        uninstallOpen={uninstall.pendingPlugin !== null}
+        uninstallPluginName={
           uninstall.pendingPlugin
             ? resolvePluginDisplayName(
-                itemById.get(uninstall.pendingPlugin.id) ?? {
-                  name: uninstall.pendingPlugin.name,
-                },
+                itemById.get(uninstall.pendingPlugin.id) ?? { name: uninstall.pendingPlugin.name },
                 locale,
               )
             : ""
         }
-        pending={uninstall.uninstalling}
-        onCancel={uninstall.cancelUninstall}
-        onConfirm={() => void uninstall.confirmUninstall()}
-      />
-      {currentRemoval ? (
-        <PluginCatalogRemoveDialog
-          pluginName={resolveItemDisplayName(currentRemoval.item, locale)}
-          pending={operationId !== null}
-          error={currentRemoval.error}
-          onCancel={() => setPendingRemoval(null)}
-          onConfirm={() => void confirmCatalogRemoval()}
-        />
-      ) : null}
-      <PluginStoreSourcesDialog
-        open={sourcesOpen}
-        onOpenChange={setSourcesOpen}
+        uninstalling={uninstall.uninstalling}
+        onCancelUninstall={uninstall.cancelUninstall}
+        onConfirmUninstall={() => void uninstall.confirmUninstall()}
+        removalPluginName={
+          currentRemoval ? resolveItemDisplayName(currentRemoval.item, locale) : null
+        }
+        removalError={currentRemoval?.error ?? null}
+        onCancelRemoval={() => setPendingRemoval(null)}
+        onConfirmRemoval={() => void confirmCatalogRemoval()}
+        sourcesOpen={sourcesOpen}
+        onSourcesOpenChange={setSourcesOpen}
         marketplaces={marketplaces}
         onUpdateMarketplace={(marketplace) =>
           void updateMarketplace(marketplace, pluginManagementService)
@@ -666,14 +619,16 @@ export function PluginStorePage({
         onRemoveMarketplace={(marketplace) =>
           void removeMarketplace(marketplace, pluginManagementService)
         }
-        operationId={operationId}
-      />
-      <AddMarketplaceSourceDialog
-        open={addSourceOpen}
-        onOpenChange={setAddSourceOpen}
+        addSourceOpen={addSourceOpen}
+        onAddSourceOpenChange={(open) => {
+          if (!open) setAddMarketplaceError(null);
+          setAddSourceOpen(open);
+        }}
         onAddMarketplace={handleAddMarketplace}
+        onClearAddError={() => setAddMarketplaceError(null)}
+        addMarketplaceError={addMarketplaceError}
+        isRemoteTarget={Boolean(normalizedWorkspaceIdentity)}
         operationId={operationId}
-        error={addMarketplaceError}
       />
     </div>
   );

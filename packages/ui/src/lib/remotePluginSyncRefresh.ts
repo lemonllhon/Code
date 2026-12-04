@@ -18,13 +18,14 @@ function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function refreshSlashCommandsAfterRemotePluginSync(params: {
+export async function refreshSlashCommandsForWorkspace(params: {
   commandsService: ICommandsService;
   reason: string;
   workspacePath: string;
-  workspaceIdentity: string | null;
+  workspaceIdentity?: string | null;
 }): Promise<void> {
-  const { commandsService, reason, workspacePath, workspaceIdentity } = params;
+  const { commandsService, reason, workspacePath } = params;
+  const workspaceIdentity = params.workspaceIdentity?.trim() || null;
   const workspaceIdentityParam = workspaceIdentity ?? undefined;
 
   try {
@@ -83,6 +84,41 @@ async function refreshSlashCommandsAfterRemotePluginSync(params: {
   }
 }
 
+/** 插件启停/安装/卸载/更新后统一收尾：失效草稿并刷新技能与斜杠命令。 */
+export async function syncWorkspaceCapabilitiesAfterPluginChange(params: {
+  commandsService?: ICommandsService;
+  lcodeSessionService: Pick<ILCodeSessionService, "closeSession">;
+  reason: string;
+  skillsService?: ISkillsService;
+  workspaceIdentity?: string | null;
+  workspacePath?: string | null;
+}): Promise<void> {
+  const workspacePath = params.workspacePath;
+  if (!workspacePath) return;
+  const workspaceIdentity = params.workspaceIdentity?.trim() || null;
+  await invalidateDeferredDraftSessionForSkillChange({
+    lcodeSessionService: params.lcodeSessionService,
+    workspacePath,
+    workspaceIdentity: workspaceIdentity ?? undefined,
+    reason: params.reason,
+  });
+  if (params.skillsService) {
+    await refreshSharedSkillStoreForWorkspace({
+      workspacePath,
+      workspaceIdentity,
+      skillsService: params.skillsService,
+    });
+  }
+  if (params.commandsService) {
+    await refreshSlashCommandsForWorkspace({
+      commandsService: params.commandsService,
+      reason: params.reason,
+      workspacePath,
+      workspaceIdentity,
+    });
+  }
+}
+
 export async function refreshWorkspacePluginCapabilitiesAfterRemoteSync(params: {
   commandsService: ICommandsService;
   mcpSyncService: IMcpSyncService;
@@ -119,7 +155,7 @@ export async function refreshWorkspacePluginCapabilitiesAfterRemoteSync(params: 
     workspaceIdentity: workspaceIdentityParam,
     skillsService: params.skillsService,
   });
-  await refreshSlashCommandsAfterRemotePluginSync({
+  await refreshSlashCommandsForWorkspace({
     commandsService: params.commandsService,
     reason: params.reason,
     workspacePath,

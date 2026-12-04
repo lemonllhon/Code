@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   Import,
   Plus,
   Trash2,
@@ -24,18 +23,28 @@ import type {
   SkillsCapability,
   RemoteTarget,
 } from "@lcode/shared";
-import { LCODE_AGENT_PROVIDER, resolveSkillUsageMode } from "@lcode/shared";
+import {
+  canonicalizeLCodePluginId,
+  LCODE_AGENT_PROVIDER,
+  LCODE_SKILL_CREATOR_ID,
+  resolveSkillUsageMode,
+} from "@lcode/shared";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import { useLCodeSessionService } from "@/hooks/useLCodeSessionService.js";
 import {
   useBaseWorkspaceServices,
   useWorkspaceServicesResolution,
 } from "@/hooks/useWorkspaceServices.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { buildSkillMentionMarkdown } from "@/mentions/mentionMarkdown.js";
+import { resolveSkillDisplayDescription } from "@/lib/builtinSkillI18n.js";
+import {
+  formatSkillPublishedAt,
+  SkillDetailField,
+  SkillPathDetailField,
+} from "@/settings/SkillDetailFields.js";
 import { filterSkillsForProvider } from "@/lib/skillSourceFilter.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/lcodeDraftSkillInvalidation.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
@@ -69,78 +78,6 @@ import {
 function getWorkspaceBasename(workspacePath: string | null): string {
   if (!workspacePath) return "";
   return workspacePath.split(/[\\/]/u).filter(Boolean).at(-1) ?? workspacePath;
-}
-
-function formatSkillPublishedAt(timestamp: number | undefined): string | null {
-  if (timestamp === undefined) {
-    return null;
-  }
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  return date.toISOString();
-}
-
-function SkillDetailField({
-  label,
-  value,
-  mono = false,
-  className = "",
-}: {
-  label: string;
-  value: string | null | undefined;
-  mono?: boolean;
-  className?: string;
-}) {
-  if (!value) {
-    return null;
-  }
-  return (
-    <div className={`min-w-0 ${className}`}>
-      <div className="text-ui-base font-medium text-foreground">{label}</div>
-      <div
-        className={[
-          "mt-1 break-words text-ui-base text-foreground-subtle",
-          mono ? "break-all font-mono" : "",
-        ].join(" ")}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function SkillPathDetailField({
-  label,
-  path,
-  openLabel,
-  onOpen,
-}: {
-  label: string;
-  path: string;
-  openLabel: string;
-  onOpen: () => void;
-}) {
-  return (
-    <div className="min-w-0 col-span-2">
-      <div className="text-ui-base font-medium text-foreground">{label}</div>
-      <div className="mt-1">
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          aria-label={openLabel}
-          title={openLabel}
-          className="inline-flex h-auto max-w-full items-baseline gap-1.5 whitespace-normal break-all px-0 py-0 text-left align-baseline font-mono text-ui-base font-normal text-foreground-subtle underline-offset-2 hover:text-foreground hover:underline"
-          onClick={onOpen}
-        >
-          <span>{path}</span>
-          <ExternalLink className="relative top-px size-3 shrink-0" aria-hidden="true" />
-        </Button>
-      </div>
-    </div>
-  );
 }
 
 interface SkillsSectionProps {
@@ -197,15 +134,8 @@ export function SkillsSection({
     activeWorkspaceIdentity,
     remoteTarget,
   );
-  // PluginsSection 已把 Scope target 传入，但 Skills 仍从当前 ServiceProvider
-  // 取服务，导致跨远程 host 误路由。技能读写和远端同步都改用同一 target 解析结果。
-  const { pluginManagementService, skillSyncService, skillsService } =
+  const { lcodeSessionService, pluginManagementService, skillSyncService, skillsService } =
     targetServiceResolution.services;
-  const lcodeSessionService = useLCodeSessionService(
-    activeWorkspacePath ?? undefined,
-    undefined,
-    activeWorkspaceIdentity,
-  );
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [capability, setCapability] = useState<SkillsCapability | null>(null);
   const [loadedSkillTargetKey, setLoadedSkillTargetKey] = useState("");
@@ -352,6 +282,37 @@ export function SkillsSection({
     void loadSkills(true);
   }, [activeWorkspacePath, loadSkills, targetServiceResolution.rpcReady]);
 
+  const enabledPluginSignature = useMemo(() => {
+    if (
+      (pluginWorkspaceIdentity?.trim() || pluginWorkspacePath || "") !== activeSkillTargetKey ||
+      pluginConfigScope !== scopeFilter
+    ) {
+      return "";
+    }
+    return plugins
+      .filter((plugin) => plugin.enabled)
+      .map((plugin) => plugin.id)
+      .sort()
+      .join("\u0000");
+  }, [
+    activeSkillTargetKey,
+    pluginConfigScope,
+    pluginWorkspaceIdentity,
+    pluginWorkspacePath,
+    plugins,
+    scopeFilter,
+  ]);
+  const lastLoadedPluginSigRef = useRef("");
+  useEffect(() => {
+    // 插件与技能页签共用 forceMount；在插件页签启停/安装插件后同步重拉技能列表。
+    if (!targetServiceResolution.rpcReady || !activeWorkspacePath || !enabledPluginSignature)
+      return;
+    if (lastLoadedPluginSigRef.current === enabledPluginSignature) return;
+    const hadPrevious = lastLoadedPluginSigRef.current !== "";
+    lastLoadedPluginSigRef.current = enabledPluginSignature;
+    if (hadPrevious) void loadSkills(false);
+  }, [activeWorkspacePath, enabledPluginSignature, loadSkills, targetServiceResolution.rpcReady]);
+
   const refresh = useCallback(async () => {
     await loadSkills(false);
   }, [loadSkills]);
@@ -434,7 +395,7 @@ export function SkillsSection({
         if (selectedSkill?.id === skill.id) {
           setSelectedSkill(null);
         }
-        await loadSkills(false);
+        await Promise.all([loadSkills(false), refreshSharedSkillStoreForCurrentWorkspace()]);
       } catch (deleteError) {
         setError(deleteError instanceof Error ? deleteError.message : String(deleteError));
       }
@@ -445,6 +406,7 @@ export function SkillsSection({
       confirmDialog,
       intl,
       loadSkills,
+      refreshSharedSkillStoreForCurrentWorkspace,
       selectedSkill,
       skillsService,
       lcodeSessionService,
@@ -502,16 +464,37 @@ export function SkillsSection({
     [pluginListingById, plugins],
   );
   useEffect(() => {
+    if (!activeWorkspacePath) {
+      onVisibleCountChange?.(0);
+      return;
+    }
+    if (!targetServiceResolution.rpcReady || loading || !projectionMatchesTarget) return;
     onVisibleCountChange?.(filteredSkillCount);
-  }, [filteredSkillCount, onVisibleCountChange]);
+  }, [
+    activeWorkspacePath,
+    filteredSkillCount,
+    loading,
+    onVisibleCountChange,
+    projectionMatchesTarget,
+    targetServiceResolution.rpcReady,
+  ]);
   const handleCreateSkill = () => {
     if (!activeWorkspacePath || !onCreateTask) {
       return;
     }
     const effectiveProvider: LCodeProvider = LCODE_AGENT_PROVIDER;
-    const skillCreator = filterSkillsForProvider(skills, effectiveProvider).find(
-      (skill) => skill.name === "skill-creator",
-    );
+    const providerSkills = filterSkillsForProvider(skills, effectiveProvider);
+    // 优先匹配官方启用态技能创建器，避免被未启用项或第三方同名技能截获。
+    const skillCreator =
+      providerSkills.find(
+        (skill) =>
+          skill.name === "skill-creator" &&
+          skill.scope === "plugin" &&
+          skill.enabled &&
+          Boolean(
+            skill.pluginId && canonicalizeLCodePluginId(skill.pluginId) === LCODE_SKILL_CREATOR_ID,
+          ),
+      ) ?? providerSkills.find((skill) => skill.name === "skill-creator" && skill.enabled);
     const markdown = buildSkillMentionMarkdown("skill-creator", skillCreator?.path);
 
     // v4 迁移删除旧 pendingComposerPrefill 后，这个入口仍手工操作 session
@@ -609,7 +592,7 @@ export function SkillsSection({
             <span className="truncate text-ui-base font-medium text-foreground">{skill.name}</span>
           </div>
           <div className="mt-0.5 truncate text-ui-sm text-foreground-subtle">
-            {skill.description ||
+            {resolveSkillDisplayDescription(skill, locale) ||
               intl.formatMessage({
                 id: "settings.skills.noDescription",
               })}
@@ -889,7 +872,7 @@ export function SkillsSection({
                     })}
                   </div>
                   <div className="max-h-40 overflow-auto whitespace-pre-wrap text-ui-base/relaxed text-foreground-subtle">
-                    {detailSkill.description ||
+                    {resolveSkillDisplayDescription(detailSkill, locale) ||
                       intl.formatMessage({
                         id: "settings.skills.noDescription",
                       })}
@@ -947,7 +930,11 @@ export function SkillsSection({
                     openLabel={intl.formatMessage({
                       id: "settings.skills.detail.openPath",
                     })}
-                    onOpen={() => void openSkillFilePath(detailSkill.path)}
+                    onOpen={
+                      targetServiceResolution.isRemoteTarget
+                        ? undefined
+                        : () => void openSkillFilePath(detailSkill.path)
+                    }
                   />
                 </div>
               </div>
@@ -968,7 +955,7 @@ export function SkillsSection({
             workspaceIdentity: activeWorkspaceIdentity,
             reason: "settings-skill-import",
           });
-          await refresh();
+          await Promise.all([refresh(), refreshSharedSkillStoreForCurrentWorkspace()]);
         }}
       />
       <RemoteSyncDialogs

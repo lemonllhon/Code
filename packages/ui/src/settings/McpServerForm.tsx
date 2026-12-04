@@ -12,7 +12,7 @@ import {
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { McpStdioFields } from "./McpStdioFields.js";
 import { McpServerPolicyFields } from "./McpServerPolicyFields.js";
-import { PluginScopeMenu } from "@/settings/PluginScopeMenu.js";
+import { McpFormFieldLabel, McpScopeMenu } from "./McpFormPrimitives.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { SettingsFormTextarea } from "@/settings/SettingsFormTextarea.js";
 import { SettingsFormActions } from "@/settings/SettingsFormActions.js";
@@ -20,6 +20,8 @@ import { ChevronDown, ChevronUpIcon as ChevronUp, Trash2 } from "lucide-react";
 import {
   EMPTY_FORM,
   hasValidMcpCredentialReferences,
+  hasValidMcpHeadersJson,
+  hasValidMcpOAuthJson,
   hasValidMcpStdioFields,
   hasValidMcpVersionProbeTimeout,
   formToJsonDraft,
@@ -28,40 +30,6 @@ import {
   type FormState,
   type McpEditorMode,
 } from "./mcpSettingsShared.js";
-
-function McpFormFieldLabel({ children }: { children: string }) {
-  return (
-    <label className="mb-1 block text-ui-base font-medium text-foreground-subtle">{children}</label>
-  );
-}
-
-function McpScopeMenu({
-  disabled,
-  scopeKey,
-  workspaceTabs,
-  onChange,
-}: {
-  disabled: boolean;
-  scopeKey: string;
-  workspaceTabs: WorkspaceTabState[];
-  onChange: (scopeKey: string) => void;
-}) {
-  const { intl } = useLCodeIntl();
-  const scopeLabel = intl.formatMessage({ id: "settings.scope.label" });
-
-  return (
-    <label className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-      <span className="shrink-0 text-ui-base text-foreground-subtle">{scopeLabel}</span>
-      <PluginScopeMenu
-        align="end"
-        disabled={disabled}
-        selectedScopeKey={scopeKey}
-        workspaceTabs={workspaceTabs}
-        onScopeKeyChange={onChange}
-      />
-    </label>
-  );
-}
 
 export function McpServerForm({
   initial,
@@ -74,6 +42,8 @@ export function McpServerForm({
   scopeKey,
   workspaceTabs,
   onScopeKeyChange,
+  saving = false,
+  saveDisabled = false,
 }: {
   initial?: LCodeMcpServer;
   editingId?: string;
@@ -86,6 +56,8 @@ export function McpServerForm({
   onSave: (form: FormState, prevServer?: LCodeMcpServer) => void;
   onCancel: () => void;
   onDelete?: (server: LCodeMcpServer) => void;
+  saving?: boolean;
+  saveDisabled?: boolean;
 }) {
   const { intl } = useLCodeIntl();
   const initialForm: FormState = initial
@@ -146,16 +118,12 @@ export function McpServerForm({
   }, [editorMode, intl, onEditorModeChange]);
 
   function update(patch: Partial<FormState>) {
-    setForm((prev) => {
-      const next = { ...prev, ...patch };
-      if (editorMode === "json") {
-        setJsonDraft(formToJsonDraft(next));
-      }
-      return next;
-    });
+    // 修复依据：JSON 模式下仅切换 Scope（storageLevel）不能拿旧 form 覆盖用户正在编辑的 jsonDraft。
+    setForm((prev) => ({ ...prev, ...patch }));
   }
 
   function handleSaveClick() {
+    if (saving || saveDisabled) return;
     if (editorMode === "json") {
       try {
         const parsedForm = jsonDraftToForm(jsonDraft, form);
@@ -176,14 +144,18 @@ export function McpServerForm({
     onSave(form, initial);
   }
 
+  const headersJsonValid = hasValidMcpHeadersJson(form);
   const canSave = (() => {
+    if (saving || saveDisabled) return false;
     if (editorMode !== "json") {
       return Boolean(
         form.name.trim() &&
         (form.type === "stdio" ? form.command.trim() : form.url.trim()) &&
         hasValidMcpStdioFields(form) &&
         hasValidMcpVersionProbeTimeout(form) &&
-        hasValidMcpCredentialReferences(form),
+        hasValidMcpCredentialReferences(form) &&
+        headersJsonValid &&
+        hasValidMcpOAuthJson(form),
       );
     }
     if (!jsonDraft.trim()) return false;
@@ -194,7 +166,9 @@ export function McpServerForm({
         (parsedForm.type === "stdio" ? parsedForm.command.trim() : parsedForm.url.trim()) &&
         hasValidMcpStdioFields(parsedForm) &&
         hasValidMcpVersionProbeTimeout(parsedForm) &&
-        hasValidMcpCredentialReferences(parsedForm),
+        hasValidMcpCredentialReferences(parsedForm) &&
+        hasValidMcpHeadersJson(parsedForm) &&
+        hasValidMcpOAuthJson(parsedForm),
       );
     } catch {
       return false;
@@ -383,6 +357,11 @@ export function McpServerForm({
                     value={form.headers}
                     onChange={(e) => update({ headers: e.target.value })}
                   />
+                  {!headersJsonValid ? (
+                    <p className="text-ui-base text-destructive">
+                      {intl.formatMessage({ id: "settings.mcp.form.jsonParseError" })}
+                    </p>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -399,6 +378,7 @@ export function McpServerForm({
               size="lg"
               className="px-0 text-destructive hover:text-destructive"
               onClick={() => onDelete(initial)}
+              disabled={saving}
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
               {intl.formatMessage({ id: "common.delete" })}
@@ -407,9 +387,11 @@ export function McpServerForm({
         }
       >
         <Button size="lg" disabled={!canSave} onClick={handleSaveClick}>
-          {intl.formatMessage({ id: "common.save" })}
+          {saving
+            ? intl.formatMessage({ id: "common.saving" })
+            : intl.formatMessage({ id: "common.save" })}
         </Button>
-        <Button variant="ghost" size="lg" onClick={onCancel}>
+        <Button variant="ghost" size="lg" onClick={onCancel} disabled={saving}>
           {intl.formatMessage({ id: "common.cancel" })}
         </Button>
       </SettingsFormActions>

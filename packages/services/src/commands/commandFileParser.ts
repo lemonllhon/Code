@@ -20,21 +20,55 @@ function getCrossPlatformBasename(filePath: string): string {
   return filePath.split(/[\\/]+/).pop() ?? "";
 }
 
-function splitMarkdownCommandContent(content: string): MarkdownCommandParts {
-  const lines = content.split("\n");
-  const frontmatterStart = lines.findIndex((line) => line.trim() === "---");
-  const frontmatterEnd = lines.findIndex(
-    (line, index) => index > frontmatterStart && line.trim() === "---",
-  );
+function normalizeLineEndings(content: string): string {
+  return content.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
 
-  if (frontmatterStart === -1 || frontmatterEnd === -1) {
+function splitMarkdownCommandContent(content: string): MarkdownCommandParts {
+  // 修复依据：必须先统一换行并仅在首行是 `---` 时识别 YAML frontmatter，
+  // 否则无 frontmatter 且正文包含两个 `---` 分隔线的命令文件会被错误截断。
+  const lines = normalizeLineEndings(content).split("\n");
+  if (lines[0]?.trim() !== "---") {
+    return { frontmatterLines: [], contentLines: lines };
+  }
+  const frontmatterEnd = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  if (frontmatterEnd === -1) {
     return { frontmatterLines: [], contentLines: lines };
   }
 
   return {
-    frontmatterLines: lines.slice(frontmatterStart + 1, frontmatterEnd),
+    frontmatterLines: lines.slice(1, frontmatterEnd),
     contentLines: lines.slice(frontmatterEnd + 1),
   };
+}
+
+function unquoteYamlScalar(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (typeof parsed === "string") return parsed;
+    } catch {
+      return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    }
+  }
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'");
+  }
+  return trimmed;
+}
+
+function formatYamlScalar(value: string): string {
+  const trimmed = value.trim();
+  if (
+    /[\r\n]/.test(trimmed) ||
+    /[:#"'`[\]{}|>*&!%@,]/.test(trimmed) ||
+    /^[-?\s]/.test(trimmed) ||
+    /\s$/.test(trimmed)
+  ) {
+    return JSON.stringify(trimmed);
+  }
+  return trimmed;
 }
 
 function readFrontmatterKey(line: string): string | undefined {
@@ -73,7 +107,7 @@ function readFrontmatterMultilineValue(
     }
   }
 
-  const value = collected.join(" ").trim();
+  const value = unquoteYamlScalar(collected.join(" "));
   return value || undefined;
 }
 
@@ -125,10 +159,10 @@ function generateMarkdownCommandFileContent(
   const frontmatterLines = preserveFrontmatterLines(existingContent, replacedKeys);
 
   if (config.description?.trim()) {
-    frontmatterLines.push(`description: ${config.description.trim()}`);
+    frontmatterLines.push(`description: ${formatYamlScalar(config.description)}`);
   }
   if (config.argumentHint?.trim()) {
-    frontmatterLines.push(`argument-hint: ${config.argumentHint.trim()}`);
+    frontmatterLines.push(`argument-hint: ${formatYamlScalar(config.argumentHint)}`);
   }
 
   if (frontmatterLines.length === 0) {

@@ -1,9 +1,9 @@
 /* eslint-disable max-lines -- commandsService 需要集中处理目录来源优先级、读写和命令解析，拆分会削弱读取顺序的一致性 */
-import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { readConfigDocument, updateConfigDocument } from "../remote-sync/configDocument.js";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   LCODE_COMMAND_AGENT_SOURCE,
   LCODE_COMMAND_AGENT_SOURCES,
@@ -20,14 +20,16 @@ import {
   type UserCommand,
   type LCodeCommand,
 } from "@lcode/shared";
-import {
-  DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
-  canonicalizeLCodePluginId,
-  canonicalizeLCodePluginConfigRecord,
-} from "@lcode/shared";
 import type { ICommandsService } from "./commands.js";
 import { CommandFileParser, type CommandFileFormat } from "./commandFileParser.js";
-import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
+import {
+  collectWorkspaceCliConfigPaths,
+  discoverEnabledPluginsForWorkspace,
+  getUserCliConfigPath,
+  normalizeConfigFilePathKey,
+  parseManifestPathList,
+  resolveInsidePluginRoot,
+} from "#src/plugins/pluginConfigDiscovery.js";
 
 function resolveUserHomeDir() {
   const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
@@ -48,12 +50,6 @@ interface CommandAgentSourceDescriptor {
 const DEFAULT_COMMAND_AGENT_SOURCE: CommandAgentSource = LCODE_COMMAND_AGENT_SOURCE;
 const COMMAND_AGENT_SOURCE_ORDER: readonly CommandAgentSource[] = LCODE_COMMAND_AGENT_SOURCES;
 const ENABLE_OVERRIDE_KEY = "enable";
-const HOME_PREFIX = "~/";
-const LCODE_OFFICIAL_PLUGIN_MARKETPLACE = "zcode-plugins-official";
-const LCODE_INLINE_PLUGIN_MARKETPLACE = "inline";
-const LCODE_PLUGIN_MANIFEST_PATH = join(".lcode-plugin", "plugin.json");
-const CLAUDE_PLUGIN_MANIFEST_PATH = join(".claude-plugin", "plugin.json");
-const CODEX_PLUGIN_MANIFEST_PATH = join(".codex-plugin", "plugin.json");
 const LCODE_COMMAND_DESCRIPTOR: CommandAgentSourceDescriptor = {
   agentSource: "lcodeAgent",
   directorySource: "zcode",
@@ -61,7 +57,8 @@ const LCODE_COMMAND_DESCRIPTOR: CommandAgentSourceDescriptor = {
   workspaceDirectorySegments: [".lcode", "commands"],
   fileExtension: ".md",
   format: "markdown",
-  namespaceSeparator: "/",
+  // 修复依据：与 CLI NodeCustomCommandAdapter 一致，嵌套子目录命令使用 `:` 作为命名空间分隔符。
+  namespaceSeparator: ":",
   supportsArgumentHint: true,
 };
 
@@ -90,10 +87,6 @@ function getUserCommandsRoot(agentSource?: CommandAgentSource): string {
   return join(resolveUserHomeDir(), ...descriptor.userDirectorySegments);
 }
 
-function getUserCliConfigPath(): string {
-  return join(resolveUserHomeDir(), ".lcode", "cli", "config.json");
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -111,18 +104,28 @@ function readCommandEnabledOverrides(config: Record<string, unknown>): Map<strin
 
   for (const [filePath, entry] of Object.entries(commandConfig)) {
     if (isRecord(entry) && typeof entry[ENABLE_OVERRIDE_KEY] === "boolean") {
-      overrides.set(filePath, entry[ENABLE_OVERRIDE_KEY]);
+      overrides.set(normalizeConfigFilePathKey(filePath), entry[ENABLE_OVERRIDE_KEY]);
     }
   }
   return overrides;
 }
 
-async function readCommandEnabledOverridesFromUserConfig(): Promise<Map<string, boolean>> {
-  return readCommandEnabledOverrides(await readUserCliConfig());
+async function readEffectiveCommandEnabledOverrides(
+  workspacePath?: string,
+): Promise<Map<string, boolean>> {
+  const overrides = readCommandEnabledOverrides(await readUserCliConfig());
+  if (!workspacePath) return overrides;
+  for (const configPath of await collectWorkspaceCliConfigPaths(workspacePath)) {
+    const projectOverrides = readCommandEnabledOverrides(await readConfigDocument(configPath));
+    for (const [key, enabled] of projectOverrides.entries()) {
+      overrides.set(key, enabled);
+    }
+  }
+  return overrides;
 }
 
 function getCommandEnabled(filePath: string, overrides: ReadonlyMap<string, boolean>): boolean {
-  return overrides.get(filePath) ?? true;
+  return overrides.get(normalizeConfigFilePathKey(filePath)) ?? true;
 }
 
 function setCommandEnabledOverride(
@@ -131,10 +134,14 @@ function setCommandEnabledOverride(
   enabled: boolean,
 ): Record<string, unknown> {
   const commandConfig = isRecord(config.command) ? { ...config.command } : {};
+  const normalizedTarget = normalizeConfigFilePathKey(filePath);
+  for (const existingKey of Object.keys(commandConfig)) {
+    if (normalizeConfigFilePathKey(existingKey) === normalizedTarget) {
+      delete commandConfig[existingKey];
+    }
+  }
 
-  if (enabled) {
-    delete commandConfig[filePath];
-  } else {
+  if (!enabled) {
     commandConfig[filePath] = { [ENABLE_OVERRIDE_KEY]: false };
   }
 
@@ -147,25 +154,6 @@ function setCommandEnabledOverride(
   return nextConfig;
 }
 
-interface PluginConfigSummary {
-  dirs: string[];
-  enabled: boolean;
-  enabledPlugins: Record<string, boolean>;
-  storageDir: string;
-  suppressedBuiltins: string[];
-}
-
-interface PluginRootCandidate {
-  defaultEnabled: boolean;
-  marketplace: string;
-  rootPath: string;
-}
-
-interface PluginManifestSummary {
-  commands?: unknown;
-  name: string;
-}
-
 interface PluginCommandRootDescriptor {
   pluginEnabled: boolean;
   pluginMarketplace: string;
@@ -173,240 +161,59 @@ interface PluginCommandRootDescriptor {
   rootPath: string;
 }
 
-function readStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
-function readBooleanRecord(value: unknown): Record<string, boolean> {
-  const result: Record<string, boolean> = {};
-  if (!isRecord(value)) {
-    return result;
-  }
-  for (const [key, enabled] of Object.entries(value)) {
-    if (typeof enabled === "boolean") {
-      result[key] = enabled;
-    }
-  }
-  return result;
-}
-
-function readStorageDirFromConfig(config: Record<string, unknown>): string {
-  const storage = isRecord(config.storage) ? config.storage : {};
-  return typeof storage.dir === "string" && storage.dir.trim().length > 0
-    ? storage.dir
-    : "~/.lcode";
-}
-
-function readPluginConfigFromConfig(config: Record<string, unknown>): PluginConfigSummary {
-  const plugins = isRecord(config.plugins) ? config.plugins : {};
-  return {
-    dirs: readStringArray(plugins.dirs),
-    enabled: typeof plugins.enabled === "boolean" ? plugins.enabled : true,
-    enabledPlugins: canonicalizeLCodePluginConfigRecord(readBooleanRecord(plugins.enabledPlugins)),
-    storageDir: readStorageDirFromConfig(config),
-    suppressedBuiltins: readStringArray(plugins.suppressedBuiltins).map(canonicalizeLCodePluginId),
-  };
-}
-
-function resolveConfigPath(path: string): string {
-  const expanded = path.startsWith(HOME_PREFIX)
-    ? join(resolveUserHomeDir(), path.slice(HOME_PREFIX.length))
-    : path;
-  return isAbsolute(expanded) ? expanded : resolve(expanded);
-}
-
-function resolveCliStorageRoot(storageDir: string): string {
-  const storageRoot = resolveConfigPath(storageDir);
-  return basename(storageRoot) === "cli" ? storageRoot : join(storageRoot, "cli");
-}
-
-function resolvePluginStorageRoot(storageDir: string): string {
-  return join(resolveCliStorageRoot(storageDir), "plugins");
-}
-
-function parsePathList(value: unknown): string[] {
-  if (typeof value === "string") {
-    return [value];
-  }
-  return readStringArray(value);
-}
-
-function resolveInside(rootPath: string, rawPath: string): string | null {
-  if (isAbsolute(rawPath)) {
-    return null;
-  }
-  const resolved = resolve(rootPath, rawPath);
-  const relativePath = relative(rootPath, resolved);
-  if (
-    relativePath === "" ||
-    (!relativePath.startsWith("..") && !relativePath.includes(`..${sep}`))
-  ) {
-    return resolved;
-  }
-  return null;
-}
-
-async function scanOfficialPluginCacheRoots(pluginStorageRoot: string): Promise<string[]> {
-  const cacheRoot = join(pluginStorageRoot, "cache", LCODE_OFFICIAL_PLUGIN_MARKETPLACE);
-  let pluginEntries: string[] = [];
-  try {
-    pluginEntries = await readdir(cacheRoot);
-  } catch {
-    return [];
-  }
-
-  const roots: string[] = [];
-  for (const pluginEntry of pluginEntries) {
-    const pluginDir = join(cacheRoot, pluginEntry);
-    let versionEntries: string[] = [];
-    try {
-      versionEntries = await readdir(pluginDir);
-    } catch {
-      continue;
-    }
-    for (const versionEntry of versionEntries) {
-      const rootPath = join(pluginDir, versionEntry);
-      try {
-        if ((await lstat(rootPath)).isDirectory()) {
-          roots.push(rootPath);
-        }
-      } catch {
-        // ignore inaccessible plugin cache entries
-      }
-    }
-  }
-  return roots.sort((left, right) => left.localeCompare(right));
-}
-
-async function readPluginManifest(rootPath: string): Promise<PluginManifestSummary | null> {
-  const manifestPath = await findPluginManifestPath(rootPath);
-  if (!manifestPath) {
-    return null;
-  }
-  let raw: string;
-  try {
-    raw = await readFile(manifestPath, "utf-8");
-  } catch {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isRecord(parsed)) {
-      return null;
-    }
-    const name = typeof parsed.name === "string" ? parsed.name.trim() : "";
-    if (!/^[a-z0-9][a-z0-9._-]{0,127}$/.test(name)) {
-      return null;
-    }
-    return { commands: parsed.commands, name };
-  } catch {
-    return null;
-  }
-}
-
-async function findPluginManifestPath(rootPath: string): Promise<string | null> {
-  for (const manifestPath of [
-    join(rootPath, LCODE_PLUGIN_MANIFEST_PATH),
-    join(rootPath, CLAUDE_PLUGIN_MANIFEST_PATH),
-    join(rootPath, CODEX_PLUGIN_MANIFEST_PATH),
-  ]) {
-    if (existsSync(manifestPath)) {
-      return manifestPath;
-    }
-  }
-  return null;
-}
-
 function resolvePluginCommandRoots(params: {
-  manifest: PluginManifestSummary;
+  manifest: Record<string, unknown>;
   rootPath: string;
 }): string[] {
   const roots: string[] = [];
-  for (const rawPath of parsePathList(params.manifest.commands)) {
-    const rootPath = resolveInside(params.rootPath, rawPath);
-    if (rootPath) {
-      roots.push(rootPath);
-    }
-  }
-  if (roots.length === 0 && params.manifest.commands === undefined) {
-    const defaultRoot = join(params.rootPath, "commands");
-    if (existsSync(defaultRoot)) {
-      roots.push(defaultRoot);
-    }
+  const seen = new Set<string>();
+  const addRoot = (candidate: string | null) => {
+    if (!candidate || !existsSync(candidate)) return;
+    const key = normalizeConfigFilePathKey(candidate);
+    if (seen.has(key)) return;
+    seen.add(key);
+    roots.push(candidate);
+  };
+  // 修复依据：与 CLI plugin-roots 一致，默认 commands/ 与 manifest.commands 显式声明并存，
+  // 避免插件声明额外命令路径时遗漏默认 commands/ 目录。
+  addRoot(join(params.rootPath, "commands"));
+  for (const rawPath of parseManifestPathList(params.manifest.commands)) {
+    addRoot(resolveInsidePluginRoot(params.rootPath, rawPath));
   }
   return roots;
 }
 
-async function resolvePluginCommandRootDescriptors(): Promise<PluginCommandRootDescriptor[]> {
-  const config = readPluginConfigFromConfig(await readUserCliConfig());
-  if (!config.enabled) {
-    return [];
-  }
-
-  const pluginStorageRoot = resolvePluginStorageRoot(config.storageDir);
-  const officialCacheRoots = await scanOfficialPluginCacheRoots(pluginStorageRoot);
-  const installedRoots = await readInstalledPluginRoots(pluginStorageRoot);
-  const candidates: PluginRootCandidate[] = [
-    ...config.dirs.map((dir) => ({
-      defaultEnabled: true,
-      marketplace: LCODE_INLINE_PLUGIN_MARKETPLACE,
-      rootPath: resolveConfigPath(dir),
-    })),
-    ...officialCacheRoots.map((rootPath) => ({
-      defaultEnabled: false,
-      marketplace: LCODE_OFFICIAL_PLUGIN_MARKETPLACE,
-      rootPath,
-    })),
-    ...installedRoots,
-  ];
+async function resolvePluginCommandRootDescriptors(
+  workspacePath?: string,
+): Promise<PluginCommandRootDescriptor[]> {
+  const discovered = await discoverEnabledPluginsForWorkspace(workspacePath);
   const descriptors: PluginCommandRootDescriptor[] = [];
-  const seenPluginIds = new Set<string>();
 
-  for (const candidate of candidates) {
-    const manifest = await readPluginManifest(candidate.rootPath);
-    if (!manifest) {
-      continue;
-    }
-    const pluginId = canonicalizeLCodePluginId(`${manifest.name}@${candidate.marketplace}`);
-    // 内置官方插件被「卸载」后只在 CLI config 写入 suppressedBuiltins；desktop 直接扫
-    // 官方 cache 时不经过 CLI resolve 的过滤，需要在这里同样跳过，否则被卸载的内置插件
-    // 仍会从 cache 贡献命令。
-    if (
-      candidate.marketplace === LCODE_OFFICIAL_PLUGIN_MARKETPLACE &&
-      config.suppressedBuiltins.includes(pluginId)
-    ) {
-      continue;
-    }
-    if (seenPluginIds.has(pluginId)) {
-      continue;
-    }
-    seenPluginIds.add(pluginId);
-    const defaultEnabled =
-      candidate.defaultEnabled || DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS.has(pluginId);
-    const enabled = config.enabledPlugins[pluginId] ?? defaultEnabled;
-    if (!enabled) {
-      continue;
-    }
-
-    // 命令管理页过去只展示本地命令，且插件扫描只覆盖内置官方 cache。
-    // marketplace installed_plugins.json 里的官方/自建市场插件也要纳入只读命令来源。
+  for (const plugin of discovered) {
     for (const rootPath of resolvePluginCommandRoots({
-      manifest,
-      rootPath: candidate.rootPath,
+      manifest: plugin.manifest,
+      rootPath: plugin.rootPath,
     })) {
       descriptors.push({
-        pluginEnabled: enabled,
-        pluginMarketplace: candidate.marketplace,
-        pluginName: manifest.name,
+        pluginEnabled: plugin.enabled,
+        pluginMarketplace: plugin.marketplace,
+        pluginName: plugin.name,
         rootPath,
       });
     }
   }
 
   return descriptors;
+}
+
+function isAllowedCommandFilePath(filePath: string): boolean {
+  if (!filePath || !isAbsolute(filePath)) return false;
+  const resolved = resolve(filePath);
+  const normalized = normalizeConfigFilePathKey(resolved).toLowerCase();
+  if (!normalized.endsWith(LCODE_COMMAND_DESCRIPTOR.fileExtension)) {
+    return false;
+  }
+  return normalized.includes("/.lcode/commands/") || normalized.includes("/.agents/commands/");
 }
 
 function getUserCommandsRootForDescriptor(descriptor: CommandAgentSourceDescriptor): string {
@@ -514,7 +321,7 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
   }): Promise<CommandsListResult> {
     const userCommands: UserCommand[] = [];
     const agentSources = getCommandAgentSources(params.agentSource);
-    const enabledOverrides = await readCommandEnabledOverridesFromUserConfig();
+    const enabledOverrides = await readEffectiveCommandEnabledOverrides(params.workspacePath);
 
     // LCode Agent 需要先合并所有 workspace 目录，再合并所有 user 目录；
     // 按每个目录交错读取 project/user 会让 user .lcode 抢在 workspace .agents 前面。
@@ -546,10 +353,10 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
       });
     }
 
-    const dedupedUserCommands = dedupeCommandsByName(userCommands);
+    const dedupedUserCommands = dedupeCommandsByScopeAndName(userCommands);
     const pluginCommands =
       !params.agentSource || params.agentSource === LCODE_COMMAND_AGENT_SOURCE
-        ? await discoverPluginCommands(enabledOverrides)
+        ? await discoverPluginCommands(enabledOverrides, params.workspacePath)
         : [];
 
     return {
@@ -569,10 +376,12 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
       workspacePath: params.workspacePath,
     });
     const { commandsRoot } = target;
-    await mkdir(commandsRoot, { recursive: true });
-
     const fileName = getCommandFileName(params.config, agentSource);
-    const filePath = join(commandsRoot, fileName);
+    const filePath = resolveInsidePluginRoot(commandsRoot, fileName);
+    if (!filePath) {
+      throw new Error(`Invalid command file path: ${fileName}`);
+    }
+    await mkdir(dirname(filePath), { recursive: true });
 
     // 检查文件是否已存在
     try {
@@ -631,22 +440,31 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     });
     const { commandsRoot } = target;
     const newFileName = getCommandFileName(params.config, agentSource);
-    const newFilePath = join(commandsRoot, newFileName);
+    const newFilePath = resolveInsidePluginRoot(commandsRoot, newFileName);
+    if (!newFilePath) {
+      throw new Error(`Invalid command file path: ${newFileName}`);
+    }
+    if (params.oldFilePath && !isAllowedCommandFilePath(params.oldFilePath)) {
+      throw new Error(
+        `Refusing to update command outside commands directory: ${params.oldFilePath}`,
+      );
+    }
     const existingContent = params.oldFilePath
       ? await readFile(params.oldFilePath, "utf-8").catch(() => undefined)
       : undefined;
 
-    // 如果文件名变了，需要删除旧文件
-    if (params.oldFilePath && params.oldFilePath !== newFilePath) {
-      try {
-        await rm(params.oldFilePath);
-      } catch {
-        // 旧文件可能已被移除，忽略删除失败（ENOENT 属正常情况）。
-      }
-    }
+    const samePath =
+      Boolean(params.oldFilePath) &&
+      normalizeConfigFilePathKey(resolve(params.oldFilePath!)) ===
+        normalizeConfigFilePathKey(resolve(newFilePath));
+    const sameCaseInsensitivePath =
+      Boolean(params.oldFilePath) &&
+      normalizeConfigFilePathKey(resolve(params.oldFilePath!)).toLowerCase() ===
+        normalizeConfigFilePathKey(resolve(newFilePath)).toLowerCase();
 
-    // 检查新文件是否已存在（排除自己的旧路径）
-    if (newFilePath !== params.oldFilePath) {
+    // 修复依据：改名时先检查新文件冲突、再写新文件、最后才删除旧文件，
+    // 防止目标文件已存在或写入失败时把原有命令文件误删造成数据丢失。
+    if (!sameCaseInsensitivePath) {
       try {
         await access(newFilePath);
         throw new Error(`Command file already exists: ${newFileName}`);
@@ -667,11 +485,21 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     await writeFile(newFilePath, content, "utf-8");
 
     const previousPath = params.oldFilePath;
-    if (previousPath && previousPath !== newFilePath) {
+    if (previousPath && !samePath && !sameCaseInsensitivePath) {
+      try {
+        await rm(previousPath);
+      } catch {
+        // 旧文件可能已被移除，忽略删除失败（ENOENT 属正常情况）。
+      }
+    }
+
+    if (previousPath && !samePath) {
       // 禁用状态按命令文件路径存放；编辑命令改名会换文件路径，必须迁移 override，
       // 否则用户刚禁用的命令会因为改名重新启用。
       await updateConfigDocument(getUserCliConfigPath(), (current) => {
-        const enabled = readCommandEnabledOverrides(current).get(previousPath);
+        const enabled = readCommandEnabledOverrides(current).get(
+          normalizeConfigFilePathKey(previousPath),
+        );
         if (enabled === undefined) return;
         return setCommandEnabledOverride(
           setCommandEnabledOverride(current, previousPath, true),
@@ -700,7 +528,10 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
       location,
       id: buildCommandId(agentSource, target.scope, name, location),
       source: "user",
-      enabled: getCommandEnabled(newFilePath, await readCommandEnabledOverridesFromUserConfig()),
+      enabled: getCommandEnabled(
+        newFilePath,
+        await readEffectiveCommandEnabledOverrides(params.workspacePath),
+      ),
       scope: target.scope,
       ...(target.projectPath ? { projectPath: target.projectPath } : {}),
     };
@@ -709,6 +540,9 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
   }
 
   async function deleteCommandFile(params: CommandDeleteParams): Promise<void> {
+    if (!isAllowedCommandFilePath(params.filePath)) {
+      throw new Error(`Refusing to delete file outside commands directory: ${params.filePath}`);
+    }
     try {
       await rm(params.filePath);
     } catch (error) {
@@ -750,11 +584,14 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
   };
 }
 
-function dedupeCommandsByName(commands: UserCommand[]): UserCommand[] {
+function dedupeCommandsByScopeAndName(commands: UserCommand[]): UserCommand[] {
+  // 修复依据：project 与 global 作用域分别去重，避免工作区同名命令遮蔽用户级命令导致
+  // 切到“用户”作用域后看不到自己的 ~/.lcode/commands/<name>.md。
   const selected = new Map<string, UserCommand>();
   for (const command of commands) {
-    if (!selected.has(command.name)) {
-      selected.set(command.name, command);
+    const key = `${command.scope}:${command.name.toLowerCase()}`;
+    if (!selected.has(key)) {
+      selected.set(key, command);
     }
   }
   return Array.from(selected.values());
@@ -771,15 +608,20 @@ function buildPluginCommandId(params: {
 
 async function discoverPluginCommands(
   enabledOverrides: ReadonlyMap<string, boolean>,
+  workspacePath?: string,
 ): Promise<PluginCommand[]> {
-  const rootDescriptors = await resolvePluginCommandRootDescriptors();
+  const rootDescriptors = await resolvePluginCommandRootDescriptors(workspacePath);
   const commands: PluginCommand[] = [];
   const seenFilePaths = new Set<string>();
   for (const descriptor of rootDescriptors) {
+    const visitedDirs = new Set<string>();
+    const rootReal = await realpath(descriptor.rootPath).catch(() => resolve(descriptor.rootPath));
+    visitedDirs.add(normalizeConfigFilePathKey(rootReal));
     await discoverPluginCommandsRecursive(descriptor.rootPath, descriptor.rootPath, commands, {
       descriptor,
       enabledOverrides,
       seenFilePaths,
+      visitedDirs,
     });
   }
   return commands.sort((left, right) => left.name.localeCompare(right.name));
@@ -797,6 +639,7 @@ async function discoverPluginCommandsRecursive(
     descriptor: PluginCommandRootDescriptor;
     enabledOverrides: ReadonlyMap<string, boolean>;
     seenFilePaths: Set<string>;
+    visitedDirs: Set<string>;
   },
 ): Promise<void> {
   let entries: string[];
@@ -814,13 +657,20 @@ async function discoverPluginCommandsRecursive(
     const fullPath = join(currentDir, entry);
     let isDir = false;
     try {
-      const stat = await lstat(fullPath);
-      isDir = stat.isDirectory();
+      const targetStat = await stat(fullPath);
+      isDir = targetStat.isDirectory();
     } catch {
       continue;
     }
 
     if (isDir) {
+      const realDir = normalizeConfigFilePathKey(
+        await realpath(fullPath).catch(() => resolve(fullPath)),
+      );
+      if (options.visitedDirs.has(realDir)) {
+        continue;
+      }
+      options.visitedDirs.add(realDir);
       await discoverPluginCommandsRecursive(rootDir, fullPath, commands, options);
       continue;
     }
@@ -878,6 +728,7 @@ async function discoverUserCommandsRecursive(
     scope: UserCommand["scope"];
     enabledOverrides: ReadonlyMap<string, boolean>;
     projectPath?: string;
+    visitedDirs: Set<string>;
   },
 ): Promise<void> {
   const descriptor = options.descriptor;
@@ -898,15 +749,22 @@ async function discoverUserCommandsRecursive(
 
     let isDir = false;
     try {
-      const stat = await lstat(fullPath);
-      isDir = stat.isDirectory();
+      const targetStat = await stat(fullPath);
+      isDir = targetStat.isDirectory();
     } catch {
-      // 无法访问，跳过
+      // 无法访问或悬空软链接，跳过
       continue;
     }
 
     if (isDir) {
-      // 递归扫描子目录
+      const realDir = normalizeConfigFilePathKey(
+        await realpath(fullPath).catch(() => resolve(fullPath)),
+      );
+      if (options.visitedDirs.has(realDir)) {
+        continue;
+      }
+      options.visitedDirs.add(realDir);
+      // 递归扫描子目录（支持符号链接目录并防循环）
       await discoverUserCommandsRecursive(rootDir, fullPath, commands, options);
       continue;
     }
@@ -958,10 +816,16 @@ async function discoverCommandsRoot(params: {
   }
 
   try {
+    const visitedDirs = new Set<string>([
+      normalizeConfigFilePathKey(
+        await realpath(params.commandsRoot).catch(() => resolve(params.commandsRoot)),
+      ),
+    ]);
     await discoverUserCommandsRecursive(params.commandsRoot, params.commandsRoot, params.commands, {
       descriptor: params.descriptor,
       scope: params.scope,
       enabledOverrides: params.enabledOverrides,
+      visitedDirs,
       ...(params.projectPath ? { projectPath: params.projectPath } : {}),
     });
   } catch {
@@ -978,8 +842,10 @@ async function discoverCommandsFromDirectorySources(params: {
   enabledOverrides: ReadonlyMap<string, boolean>;
   projectPath?: string;
 }): Promise<void> {
+  // 修复依据：与 CLI resolveDefaultCustomCommandRoots 对齐，同 scope 下 `.lcode/commands`
+  // 与 `.agents/commands` 合并扫描并按先到先赢去重，不再在 `.lcode` 非空时直接截断 `.agents`。
   for (const descriptor of params.descriptors) {
-    const discoveredCount = await discoverCommandsRoot({
+    await discoverCommandsRoot({
       descriptor,
       commandsRoot: params.commandsRootForDescriptor(descriptor),
       commands: params.commands,
@@ -987,9 +853,5 @@ async function discoverCommandsFromDirectorySources(params: {
       scope: params.scope,
       ...(params.projectPath ? { projectPath: params.projectPath } : {}),
     });
-    // `.lcode` 是强优先级来源；只要读到有效命令，同 scope 的 `.agents` 就不再参与。
-    if (descriptor.directorySource === "zcode" && discoveredCount > 0) {
-      break;
-    }
   }
 }

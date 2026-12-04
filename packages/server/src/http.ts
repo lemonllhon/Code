@@ -18,18 +18,11 @@ import {
   ServiceCollection,
   ILCodeAgentService,
   createLCodeAgentConnectionScope,
-  IFileService,
-  IGitService,
-  IWorktreeService,
-  IProjectExecutionSetService,
   IRuntimeEnvironmentService,
-  IGitBackupService,
-  IGitManagementService,
-  ISystemService,
-  ITerminalService,
   IProviderProvisioningTargetService,
 } from "@lcode/services";
 import { createPublicRuntimeEnvironmentService } from "@lcode/services/node";
+import { buildRemoteBridgeServiceCollection } from "./remoteBridgeServices.js";
 import {
   formatLogPrefix,
   formatZodError,
@@ -382,35 +375,7 @@ export function createHttpServer(
           (ws.raw as WebSocket).once("close", () => connection.dispose());
 
           // 将远程 services 包装为 ServiceCollection，复用 exposeOnChannelServer 统一注册
-          const remoteServices = new ServiceCollection()
-            .register(IFileService, connection.services.fileService)
-            .register(IGitService, connection.services.gitService)
-            .register(IWorktreeService, connection.services.worktreeService)
-            .register(ISystemService, connection.services.systemService)
-            .register(ITerminalService, connection.services.terminalService);
-          // 修复依据：多目录远端协作工作集由目标 Host 独占，仅在远端提供该服务时透传，不回退本机。
-          if (connection.services.projectExecutionSetService) {
-            remoteServices.register(
-              IProjectExecutionSetService,
-              connection.services.projectExecutionSetService,
-            );
-          }
-          // 环境事实由目标 Host 独占；旧远端缺 channel 不得借用本机服务。
-          if (connection.services.runtimeEnvironmentService) {
-            remoteServices.register(
-              IRuntimeEnvironmentService,
-              connection.services.runtimeEnvironmentService,
-            );
-          }
-          // legacy remote 也只能透传目标 Host 的备份 owner，不能沿用本机服务。
-          if (connection.services.gitBackupService) {
-            remoteServices.register(IGitBackupService, connection.services.gitBackupService);
-          }
-          if (connection.services.gitManagementService)
-            remoteServices.register(
-              IGitManagementService,
-              connection.services.gitManagementService,
-            );
+          const remoteServices = buildRemoteBridgeServiceCollection(connection.services);
 
           setupChannelServer(ws.raw as WebSocket, remoteServices, "web-remote-replayable");
         },

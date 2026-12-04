@@ -1,6 +1,7 @@
 import { withFileLock } from "./node/privateFilePersistence.js";
 import { open, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { WorkspaceHookBundleSnapshotData } from "./workspace-hook-digest.js";
 import { createWorkspaceHookDeclarationDigest } from "./workspace-hook-digest.js";
 import {
@@ -51,7 +52,7 @@ export async function atomicWriteWorkspaceHookConfig(
     await handle.close();
     handle = undefined;
     await options.beforeRename?.();
-    await rename(tempPath, filePath);
+    await renameWithRetry(tempPath, filePath);
   } catch (error) {
     await handle?.close().catch(() => undefined);
     await rm(tempPath, { force: true }).catch(() => undefined);
@@ -154,4 +155,26 @@ function mismatch(message: string): WorkspaceHookMutationError {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400] as const;
+
+async function renameWithRetry(tempPath: string, filePath: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rename(tempPath, filePath);
+      return;
+    } catch (error) {
+      const code =
+        error instanceof Error && "code" in error
+          ? (error as NodeJS.ErrnoException).code
+          : undefined;
+      const delayMs = RENAME_RETRY_DELAYS_MS[attempt];
+      if (delayMs === undefined || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) {
+        throw error;
+      }
+      // 修复依据：Windows 杀软/索引器可能短暂占用目标文件，对短暂占用错误做有界异步重试。
+      await sleep(delayMs);
+    }
+  }
 }

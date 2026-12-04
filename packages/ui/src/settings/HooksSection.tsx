@@ -1,22 +1,25 @@
 /* eslint-disable max-lines -- Hooks 页面聚合 Scope、插件投影、搜索与配置写入流程。 */
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Plus } from "lucide-react";
-import type { Hook, HookConfig, LCodeInstalledPluginSummary, LCodePluginInfo } from "@lcode/shared";
+import { CircleAlert, Plus } from "lucide-react";
+import type { Hook, HookConfig } from "@lcode/shared";
+import { canonicalizeLCodePluginId } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
-import { useLCodeSessionService } from "@/hooks/useLCodeSessionService.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { invalidateDeferredDraftSessionForRuntimeChange } from "@/lib/lcodeDraftSkillInvalidation.js";
-import { useHooksStore } from "@/store/hooksStore.js";
+import {
+  clearPendingSettingsPluginScopeKey,
+  consumePendingSettingsPluginScopeKey,
+} from "@/lib/settingsNavigation.js";
+import { resolveHooksTargetKey, useHooksStore } from "@/store/hooksStore.js";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 import { HookForm } from "./HookForm.js";
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
 import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
 import { SettingsResourceHeaderActions } from "@/settings/SettingsResourceHeaderActions.js";
-import { getWorkspaceKey } from "@/lib/workspaceKey.js";
-import { HooksList, type HookScope, type PluginHookRow } from "./HooksList.js";
+import { HooksList, type HookScope } from "./HooksList.js";
 import { useWorkspaceHookInlineTrust } from "./useWorkspaceHookInlineTrust.js";
 import { useWorkspaceHookReviewStore } from "@/store/workspaceHookReviewStore.js";
 import {
@@ -35,106 +38,20 @@ import {
   shouldShowWorkspaceHookTrustNotice,
   WorkspaceHookTrustNotice,
 } from "@/settings/WorkspaceHookTrustNotice.js";
+import {
+  buildScopedPluginHookRows,
+  hookMatchesQuery,
+  isEditableHook,
+  isInCompatibilitySection,
+  isReadOnlyLCodeHook,
+  mergeLiveWorkspaceHookTrustStates,
+  pluginHookMatchesQuery,
+  resolveLatestReviewScopeTarget,
+} from "@/settings/pluginHookProjection.js";
 
 interface HooksSectionProps {
   workspacePath?: string | null;
   workspaceIdentity?: string;
-}
-
-function isEditableHook(hook: Hook): boolean {
-  // workspace-hook-trust：运行时 discovery 会下发 editable 标志（工作区 Hook 在
-  // runtime 侧不可直接改配置），优先尊重；本地 Settings 发现路径无该标志时回退旧规则。
-  return hook.editable ?? (!hook.location || hook.location.source === "zcode");
-}
-
-// workspace-hook-trust：editable=false 且 source=lcode 的行是「上游/祖先 lcode.json
-// 里的只读工作区 Hook」。它们不是外部格式兼容导入源，塞进 Legacy 会让 Import 按钮
-// 必然失败（importHook 拒绝 source=lcode），也违反「只读但可逐条 Trust」的约定。
-// 这类行应留在 Installed 分组，由信任状态门控 Switch，走行内 Trust 流程。
-function isReadOnlyLCodeHook(hook: Hook): boolean {
-  return hook.editable === false && (hook.location?.source ?? "zcode") === "zcode";
-}
-
-function isInCompatibilitySection(hook: Hook): boolean {
-  return !isEditableHook(hook) && !isReadOnlyLCodeHook(hook);
-}
-
-/**
- * workspace-hook-trust：解析「最新 review binding」对应的 scope 切换目标。
- * 纯函数（供 HooksSection 与单测共用）：
- * - 按 request.createdAt 取最新 binding（同一 runtime flow 的 generation 递增也会
- *   刷新 createdAt，语义是「最新出现的审核」）；
- * - identity 优先精确匹配 tab 的 scope key；无 identity 的旧本地 binding 才按
- *   workspacePath 回退（与 matchesWorkspaceBinding 的降级规则一致）；
- * - 找不到对应 tab（workspace 已关闭/未知）返回 null——调用方不得切过去。
- */
-function resolveLatestReviewScopeTarget(
-  bindings: Record<
-    string,
-    {
-      request: { interactionId: string; createdAt: number; workspaceIdentity?: string };
-      workspacePath: string;
-    }
-  >,
-  workspaceTabs: readonly { workspacePath: string; workspaceIdentity?: string }[],
-): { interactionId: string; scopeKey: string } | null {
-  let latest: {
-    interactionId: string;
-    createdAt: number;
-    workspaceIdentity?: string;
-    workspacePath: string;
-  } | null = null;
-  for (const binding of Object.values(bindings)) {
-    if (!latest || binding.request.createdAt > latest.createdAt) {
-      latest = {
-        interactionId: binding.request.interactionId,
-        createdAt: binding.request.createdAt,
-        workspaceIdentity: binding.request.workspaceIdentity,
-        workspacePath: binding.workspacePath,
-      };
-    }
-  }
-  if (!latest) return null;
-  // key 规则与 getPluginWorkspaceKey 一致（identity 优先，回退 workspacePath），
-  // 这里内联而非复用，避免 helper 依赖 WorkspaceTabState 完整类型、便于单测。
-  const scopeKeyOf = (tab: { workspacePath: string; workspaceIdentity?: string }) =>
-    tab.workspaceIdentity?.trim() || tab.workspacePath;
-  const identity = latest.workspaceIdentity?.trim();
-  const tab = identity
-    ? workspaceTabs.find((candidate) => scopeKeyOf(candidate) === identity)
-    : workspaceTabs.find((candidate) => candidate.workspacePath === latest!.workspacePath);
-  return tab ? { interactionId: latest.interactionId, scopeKey: scopeKeyOf(tab) } : null;
-}
-
-function buildPluginHookRows(
-  plugins: readonly Pick<LCodePluginInfo, "enabled" | "hookDetails" | "id" | "name">[],
-  installedPlugins: readonly Pick<LCodeInstalledPluginSummary, "id" | "scope">[],
-  scopeMetadataKnown: boolean,
-): PluginHookRow[] {
-  const scopeByPluginId = new Map(
-    installedPlugins.map((plugin) => [plugin.id, plugin.scope] as const),
-  );
-  return plugins.flatMap((plugin) =>
-    (plugin.hookDetails ?? []).map((detail) => ({
-      detail,
-      pluginEnabled: plugin.enabled,
-      pluginId: plugin.id,
-      pluginName: plugin.name,
-      // overview 降级时 installedPlugins=[] 表示 scope 未知，不能伪造成 User。
-      pluginScope: scopeMetadataKnown ? scopeByPluginId.get(plugin.id) : undefined,
-    })),
-  );
-}
-
-function filterPluginHooksByScope(
-  pluginHooks: readonly PluginHookRow[],
-  scope: HookScope,
-): PluginHookRow[] {
-  const expectedScope = scope === "project" ? "workspace" : "user";
-  // 未知 scope 在两个 Tab 都保留并由列表标记，避免降级时隐藏真实存在的插件 Hook。
-  return pluginHooks.filter(
-    (hook) => hook.pluginScope === undefined || hook.pluginScope === expectedScope,
-  );
 }
 
 export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionProps) {
@@ -143,10 +60,9 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
   const hooksState = useHooksStore();
   const plugins = usePluginManagementStore((state) => state.plugins);
   const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
-  const marketplaceAvailabilityKnown = usePluginManagementStore(
-    (state) => state.marketplaceAvailabilityKnown,
-  );
+  const pluginStoreWorkspacePath = usePluginManagementStore((state) => state.workspacePath);
+  const pluginStoreWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
+  const pluginConfigScope = usePluginManagementStore((state) => state.configScope);
   const pluginsLoading = usePluginManagementStore((state) => state.loading);
   const pluginsError = usePluginManagementStore((state) => state.error);
   const initializePlugins = usePluginManagementStore((state) => state.initialize);
@@ -166,35 +82,37 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
         return true;
       });
   }, [tabs]);
-  const [selectedScopeKey, setSelectedScopeKey] = useState("user");
+  const [selectedScopeKey, setSelectedScopeKey] = useState(() => {
+    const pendingScopeKey = consumePendingSettingsPluginScopeKey();
+    if (pendingScopeKey) {
+      clearPendingSettingsPluginScopeKey();
+      return pendingScopeKey;
+    }
+    return "user";
+  });
   const deferredQuery = useDeferredValue(query);
   const selectedWorkspace = workspaceTabs.find(
     (tab) => getPluginWorkspaceKey(tab) === selectedScopeKey,
   );
+  const activeWorkspaceKey = workspaceIdentity?.trim() || workspacePath?.trim() || "";
+  const activeConnectedWorkspace = workspaceTabs.find(
+    (tab) => getPluginWorkspaceKey(tab) === activeWorkspaceKey,
+  );
   const activeScope: HookScope = selectedWorkspace ? "project" : "user";
-  const targetWorkspacePath = selectedWorkspace?.workspacePath ?? workspacePath;
-  const targetWorkspaceIdentity = selectedWorkspace?.workspaceIdentity ?? workspaceIdentity;
-  const targetWorkspaceKey = targetWorkspacePath
-    ? getWorkspaceKey(targetWorkspacePath, targetWorkspaceIdentity)
-    : null;
+  // 修复依据：User 作用域优先使用已连接的当前工作区（以支持远端宿主的 User 配置），
+  // 当无打开工作区或当前工作区是断连远端时回退本机（null），避免卡在 Connecting。
+  const effectiveTargetTab = selectedWorkspace ?? activeConnectedWorkspace ?? null;
+  const targetWorkspacePath = effectiveTargetTab?.workspacePath ?? null;
+  const targetWorkspaceIdentity = effectiveTargetTab?.workspaceIdentity;
+  const hooksTargetKey = resolveHooksTargetKey(targetWorkspacePath, targetWorkspaceIdentity);
   const targetServiceResolution = useWorkspaceServicesResolution(
     targetWorkspacePath,
-    selectedWorkspace?.remoteSessionId,
+    effectiveTargetTab?.remoteSessionId,
     targetWorkspaceIdentity,
-    selectedWorkspace?.remoteTarget,
+    effectiveTargetTab?.remoteTarget,
   );
-  // Scope 切到另一个远程 workspace 后，路径已切换但 hooks/plugin 服务仍来自
-  // 当前激活 workspace。这里让服务 host 与 target 身份同源，等待连接时不发送越界 RPC。
-  const { hooksService, pluginManagementService } = targetServiceResolution.services;
-  const lcodeSessionService = useLCodeSessionService(
-    targetWorkspacePath ?? undefined,
-    undefined,
-    targetWorkspaceIdentity,
-  );
-  // workspace-hook-trust：信任操作绑定到当前选中的 workspace（多 workspace scope 场景
-  // 下 review binding 可能属于其他 workspace，此时切换 scope 菜单到对应 workspace）。
-  // hooksService 必须传 target 解析结果：scope 选中远程 workspace 时 context 服务指向
-  // 激活 tab 的 host，越界 RPC 会打到错误 host。
+  const { hooksService, lcodeSessionService, pluginManagementService } =
+    targetServiceResolution.services;
   const { trustActionAvailable, trustingHookId, trustHook } = useWorkspaceHookInlineTrust({
     workspacePath: targetWorkspacePath,
     workspaceIdentity: targetWorkspaceIdentity,
@@ -203,41 +121,53 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
   });
   const reviewBindings = useWorkspaceHookReviewStore((state) => state.bindings);
 
+  const mergedHooks = useMemo(
+    () =>
+      mergeLiveWorkspaceHookTrustStates(
+        hooksState.hooks,
+        reviewBindings,
+        targetWorkspacePath,
+        targetWorkspaceIdentity,
+      ),
+    [hooksState.hooks, reviewBindings, targetWorkspaceIdentity, targetWorkspacePath],
+  );
   const editableHooks = useMemo(
     () =>
-      hooksState.hooks.filter(
+      mergedHooks.filter(
         (hook) =>
           (isEditableHook(hook) || isReadOnlyLCodeHook(hook)) &&
           (hook.location?.scope ?? "user") === activeScope,
       ),
-    [activeScope, hooksState.hooks],
+    [activeScope, mergedHooks],
   );
   const compatibilityHooks = useMemo(
     () =>
-      hooksState.hooks.filter(
+      mergedHooks.filter(
         (hook) =>
           isInCompatibilitySection(hook) && (hook.location?.scope ?? "user") === activeScope,
       ),
-    [activeScope, hooksState.hooks],
+    [activeScope, mergedHooks],
   );
-  const pluginHooks = useMemo(
-    () => buildPluginHookRows(plugins, installedPlugins, marketplaceAvailabilityKnown),
-    [installedPlugins, marketplaceAvailabilityKnown, plugins],
-  );
+  const expectedPluginScope = activeScope === "project" ? "workspace" : "user";
+  const pluginStoreKey = pluginStoreWorkspaceIdentity?.trim() || pluginStoreWorkspacePath || "";
+  const targetPluginKey = targetWorkspaceIdentity?.trim() || targetWorkspacePath || "";
+  const pluginStoreMatchesTarget =
+    Boolean(targetPluginKey) &&
+    pluginStoreKey === targetPluginKey &&
+    pluginConfigScope === expectedPluginScope;
   const pluginListingById = useMemo(
-    () => new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing])),
+    () =>
+      new Map(
+        availablePlugins.map((plugin) => [canonicalizeLCodePluginId(plugin.id), plugin.listing]),
+      ),
     [availablePlugins],
   );
   const scopedPluginHooks = useMemo(
     () =>
-      filterPluginHooksByScope(pluginHooks, activeScope).map((hook) => ({
-        ...hook,
-        pluginIconItem: {
-          name: hook.pluginName,
-          listing: pluginListingById.get(hook.pluginId),
-        },
-      })),
-    [activeScope, pluginHooks, pluginListingById],
+      pluginStoreMatchesTarget
+        ? buildScopedPluginHookRows({ plugins, availablePlugins, scope: activeScope })
+        : [],
+    [activeScope, availablePlugins, pluginStoreMatchesTarget, plugins],
   );
   const normalizedQuery = deferredQuery.trim().toLowerCase();
   const filteredEditableHooks = useMemo(
@@ -249,18 +179,8 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
     [compatibilityHooks, normalizedQuery],
   );
   const filteredPluginHooks = useMemo(
-    () =>
-      scopedPluginHooks.filter((hook) =>
-        [
-          hook.pluginName,
-          hook.detail.event,
-          hook.detail.type,
-          hook.detail.matcher,
-          hook.detail.command,
-          hook.detail.sourcePath,
-        ].some((value) => value?.toLowerCase().includes(normalizedQuery)),
-      ),
-    [normalizedQuery, scopedPluginHooks],
+    () => scopedPluginHooks.filter((hook) => pluginHookMatchesQuery(hook, normalizedQuery, locale)),
+    [locale, normalizedQuery, scopedPluginHooks],
   );
 
   useEffect(() => {
@@ -283,9 +203,11 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
     void initializePlugins({
       workspacePath: targetWorkspacePath,
       workspaceIdentity: targetWorkspaceIdentity,
+      configScope: expectedPluginScope,
       pluginService: pluginManagementService,
     });
   }, [
+    expectedPluginScope,
     initializePlugins,
     pluginManagementService,
     targetServiceResolution.rpcReady,
@@ -305,11 +227,13 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
         ? initializePlugins({
             workspacePath: targetWorkspacePath,
             workspaceIdentity: targetWorkspaceIdentity,
+            configScope: expectedPluginScope,
             pluginService: pluginManagementService,
           })
         : Promise.resolve(),
     ]);
   }, [
+    expectedPluginScope,
     hooksService,
     hooksState.initialize,
     initializePlugins,
@@ -433,7 +357,13 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
     [hooksService, hooksState.importHook, intl, invalidateDraft],
   );
 
-  if (viewMode === "form" && targetServiceResolution.rpcReady) {
+  const formSaveDisabled =
+    !targetServiceResolution.rpcReady ||
+    hooksState.loading ||
+    hooksState.saving ||
+    hooksState.loadedWorkspaceKey !== hooksTargetKey;
+
+  if (viewMode === "form") {
     return (
       <>
         <SettingsBreadcrumbReporter
@@ -449,7 +379,7 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
         />
         <HookForm
           hook={editingHook ?? undefined}
-          workspaceAvailable={Boolean(targetWorkspacePath)}
+          workspaceAvailable={workspaceTabs.length > 0}
           defaultStorageLevel={activeScope}
           selectedScopeKey={selectedScopeKey}
           workspaceTabs={workspaceTabs}
@@ -461,6 +391,8 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
             setViewMode("list");
           }}
           isEditing={Boolean(editingHook)}
+          saving={hooksState.saving}
+          saveDisabled={formSaveDisabled}
         />
       </>
     );
@@ -476,7 +408,7 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
     hooks: editableHooks,
     loadedWorkspaceKey: hooksState.loadedWorkspaceKey,
     rpcReady: targetServiceResolution.rpcReady,
-    targetWorkspaceKey,
+    targetWorkspaceKey: hooksTargetKey,
   });
   return (
     <div className="space-y-6" data-testid="hooks-settings-section">
@@ -508,6 +440,19 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
           })}
         />
       </div>
+
+      {hooksState.trustStoreCorrupt && targetServiceResolution.rpcReady ? (
+        <div
+          role="alert"
+          data-testid="workspace-hook-trust-corrupt-notice"
+          className="flex w-full items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-ui-base text-destructive"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p className="min-w-0">
+            {intl.formatMessage({ id: "settings.hooks.trustStoreCorrupt" })}
+          </p>
+        </div>
+      ) : null}
 
       {showWorkspaceHookTrustNotice ? <WorkspaceHookTrustNotice hooks={editableHooks} /> : null}
 
@@ -573,18 +518,4 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
       )}
     </div>
   );
-}
-
-function hookMatchesQuery(hook: Hook, normalizedQuery: string): boolean {
-  if (!normalizedQuery) {
-    return true;
-  }
-  return [
-    hook.event,
-    hook.type,
-    hook.matcher,
-    hook.command,
-    ...(hook.args ?? []),
-    hook.location?.directoryPath,
-  ].some((value) => value?.toLowerCase().includes(normalizedQuery));
 }

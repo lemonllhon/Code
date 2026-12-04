@@ -9,9 +9,18 @@ import { SettingsFormActions } from "@/settings/SettingsFormActions.js";
 import { PluginScopeMenu } from "@/settings/PluginScopeMenu.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 
-const NAME_REGEX = /^[a-zA-Z0-9_-]+$/;
+// 修复依据：对齐 CLI NodeCustomCommandAdapter 的命令名规范，禁止前导 `-`/`_`/非法段，并允许 `:` 命名空间。
+const NAME_REGEX = /^[a-z0-9][a-z0-9_:-]{0,63}$/;
 const MIN_NAME_LENGTH = 1;
-const MAX_NAME_LENGTH = 50;
+const MAX_NAME_LENGTH = 64;
+
+function isValidCommandName(rawName: string): boolean {
+  const normalized = rawName.trim().toLowerCase();
+  if (normalized.length < MIN_NAME_LENGTH || normalized.length > MAX_NAME_LENGTH) return false;
+  if (!NAME_REGEX.test(normalized)) return false;
+  // 避免生成空目录段（如 `a::b` 或 `:a` 或 `a:`）。
+  return normalized.split(":").every((segment) => /^[a-z0-9][a-z0-9_-]*$/.test(segment));
+}
 
 function CommandFormFieldLabel({ children }: { children: string }) {
   return (
@@ -57,6 +66,7 @@ interface CommandFormProps {
   onCancel: () => void;
   onDelete?: (command: UserCommand) => void;
   saving: boolean;
+  saveDisabled?: boolean;
 }
 
 export function CommandForm({
@@ -68,6 +78,7 @@ export function CommandForm({
   onCancel,
   onDelete,
   saving,
+  saveDisabled = false,
 }: CommandFormProps) {
   const { intl } = useLCodeIntl();
   const supportsArgumentHint = true;
@@ -78,23 +89,18 @@ export function CommandForm({
   const [prompt, setPrompt] = useState(initial?.prompt ?? "");
   const [nameError, setNameError] = useState<string | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
-  const trimmedName = name.trim();
+  const trimmedName = name.trim().toLowerCase();
   const canSave = Boolean(
-    prompt.trim() &&
-    (initial ||
-      (trimmedName.length >= MIN_NAME_LENGTH &&
-        trimmedName.length <= MAX_NAME_LENGTH &&
-        NAME_REGEX.test(trimmedName))),
+    !saveDisabled && prompt.trim() && (initial || isValidCommandName(trimmedName)),
   );
 
   const validate = (): boolean => {
     let valid = true;
-    const trimmedName = name.trim();
-    const nameRegex = NAME_REGEX;
+    const normalizedName = name.trim().toLowerCase();
     // 命令表单字段曾直接硬编码英文，导致中文界面下校验错误仍显示英文。
     if (initial) {
       setNameError(null);
-    } else if (trimmedName.length < MIN_NAME_LENGTH || trimmedName.length > MAX_NAME_LENGTH) {
+    } else if (normalizedName.length < MIN_NAME_LENGTH || normalizedName.length > MAX_NAME_LENGTH) {
       setNameError(
         intl.formatMessage(
           { id: "settings.commands.form.validation.nameLength" },
@@ -105,7 +111,7 @@ export function CommandForm({
         ),
       );
       valid = false;
-    } else if (!nameRegex.test(trimmedName)) {
+    } else if (!isValidCommandName(normalizedName)) {
       setNameError(
         intl.formatMessage({
           id: "settings.commands.form.validation.nameCharacters",
@@ -134,7 +140,7 @@ export function CommandForm({
       return;
     }
     const config: CommandConfig = {
-      name: name.trim(),
+      name: initial ? name.trim() : name.trim().toLowerCase(),
       prompt: prompt.trim(),
       description: description.trim() || undefined,
       argumentHint: supportsArgumentHint ? argumentHint.trim() || undefined : undefined,

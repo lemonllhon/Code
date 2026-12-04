@@ -3634,6 +3634,7 @@ const zhCN: Record<string, string> = {
   "settings.mcp.statusOnlyUnsupported":
     "当前 LCode Agent 不支持 OAuth 状态刷新。请升级或重启 LCode，然后重新打开 MCP 设置进行完整刷新。",
   "settings.mcp.refreshFailed": "刷新 MCP 状态失败：{error}",
+  "settings.mcp.loadFailed": "加载 MCP 服务器配置失败，请检查配置文件后重试。",
   "settings.mcp.status.stageTiming": "连接 {connect} 毫秒 · 工具发现 {discover} 毫秒",
   "settings.mcp.status.toolCount": "{count} 个工具",
   "settings.mcp.status.connectedReason": "已连接并可用。",
@@ -5084,7 +5085,7 @@ const zhCN: Record<string, string> = {
   "settings.hooks.searchPlaceholder": "搜索钩子...",
   "settings.hooks.searchEmpty": "没有匹配的钩子。",
   "settings.hooks.backToList": "返回",
-  "settings.hooks.matcherPlaceholder": "例如 Write, Edit, Bash",
+  "settings.hooks.matcherPlaceholder": "例如 Write|Edit|Bash",
   "settings.hooks.matcherHint": "留空时匹配该事件的所有输入。",
   "settings.hooks.commandPlaceholder": "例如 echo 'Hello from hook'",
   "settings.hooks.args": "参数",
@@ -5096,6 +5097,9 @@ const zhCN: Record<string, string> = {
   "settings.hooks.statusMessage": "状态消息",
   "settings.hooks.statusMessagePlaceholder": "例如 正在检查工作区",
   "settings.hooks.timeoutHint": "超时时间，单位秒。",
+  "settings.hooks.timeoutError": "超时时间必须是大于 0 的数字。",
+  "settings.hooks.trustStoreCorrupt":
+    "工作区钩子信任存储文件已损坏。为保障安全，所有工作区钩子已被阻止，请修复或移除损坏的信任文件后重试。",
   "settings.hooks.customJson": "自定义字段 JSON",
   "settings.hooks.customJsonObjectError": "自定义字段必须是 JSON object。",
   "settings.hooks.customJsonParseError": "自定义字段 JSON 解析失败。",

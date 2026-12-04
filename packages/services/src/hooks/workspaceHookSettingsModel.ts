@@ -59,7 +59,12 @@ function getCustomHookFields(hook: LegacyHookDefinition | WorkspaceHookDefinitio
   return Object.keys(custom).length > 0 ? custom : undefined;
 }
 
-function resolveWritableDeclarationEnabled(hook: Hook): boolean {
+function resolveWritableDeclarationEnabled(hook: Hook, rootEnabledFlippedToTrue: boolean): boolean {
+  // 修复依据：当根级 hooks.enabled 从 false 翻为 true（因用户启用了某条 hook）时，
+  // 同文件其余仍处于禁用态的 hook 不能回写旧的 declarationEnabled=true，否则会被静默连带启用。
+  if (rootEnabledFlippedToTrue && !hook.enabled) {
+    return false;
+  }
   const configured = hook.configuredState;
   if (!configured) return hook.enabled;
   return hook.enabled === configured.configuredEnabled
@@ -67,12 +72,12 @@ function resolveWritableDeclarationEnabled(hook: Hook): boolean {
     : hook.enabled;
 }
 
-function getWritableHook(hook: Hook): LegacyHookDefinition {
+function getWritableHook(hook: Hook, rootEnabledFlippedToTrue: boolean): LegacyHookDefinition {
   const common: LegacyHookDefinition = {
     ...hook.custom,
     type: hook.type,
     command: hook.command,
-    enabled: resolveWritableDeclarationEnabled(hook),
+    enabled: resolveWritableDeclarationEnabled(hook, rootEnabledFlippedToTrue),
     ...(hook.statusMessage ? { statusMessage: hook.statusMessage } : {}),
   };
   if (hook.type === "command") {
@@ -86,7 +91,7 @@ function getWritableHook(hook: Hook): LegacyHookDefinition {
   return {
     ...common,
     ...(hook.args && hook.args.length > 0 ? { args: hook.args } : {}),
-    ...(hook.timeout ? { timeoutMs: hook.timeout * 1000 } : {}),
+    ...(hook.timeout ? { timeoutMs: Math.round(hook.timeout * 1000) } : {}),
   };
 }
 
@@ -225,6 +230,7 @@ export function fromLegacyHooksConfig(input: {
     for (const matcher of matchers) {
       for (const hook of matcher.hooks ?? []) {
         if (!isHookType(hook.type) || !hook.command) continue;
+        const custom = getCustomHookFields(hook);
         hooks.push({
           id: `hook-${input.location.source}-${input.location.scope}-${idCounter++}`,
           event: eventName,
@@ -232,14 +238,15 @@ export function fromLegacyHooksConfig(input: {
           type: hook.type,
           command: hook.command,
           ...(hook.type === "process" ? { args: hook.args ?? [] } : {}),
-          ...(hook.async !== undefined ? { async: hook.async } : {}),
-          ...(hook.shell !== undefined ? { shell: hook.shell } : {}),
+          ...(hook.type === "command" && hook.async !== undefined ? { async: hook.async } : {}),
+          ...(hook.type === "command" && hook.shell !== undefined ? { shell: hook.shell } : {}),
           ...(hook.statusMessage ? { statusMessage: hook.statusMessage } : {}),
           timeout:
             hook.timeout ??
-            (hook.timeoutMs !== undefined ? Math.round(hook.timeoutMs / 1000) : undefined),
+            (hook.timeoutMs !== undefined ? Math.round(hook.timeoutMs) / 1000 : undefined),
           enabled: false,
           editable: false,
+          ...(custom ? { custom } : {}),
           location: input.location,
         });
       }
@@ -248,7 +255,11 @@ export function fromLegacyHooksConfig(input: {
   return hooks;
 }
 
-export function toLCodeHooksEvents(hooks: Hook[]): WorkspaceHooksConfig["events"] {
+export function toLCodeHooksEvents(
+  hooks: Hook[],
+  options: { rootEnabledFlippedToTrue?: boolean } = {},
+): WorkspaceHooksConfig["events"] {
+  const rootEnabledFlippedToTrue = options.rootEnabledFlippedToTrue ?? false;
   const events: WorkspaceHooksConfig["events"] = {};
   for (const hook of hooks) {
     const eventMatchers = events[hook.event] ?? [];
@@ -261,7 +272,7 @@ export function toLCodeHooksEvents(hooks: Hook[]): WorkspaceHooksConfig["events"
       eventMatchers.push(matcher);
       events[hook.event] = eventMatchers;
     }
-    matcher.hooks.push(getWritableHook(hook) as WorkspaceHookDefinition);
+    matcher.hooks.push(getWritableHook(hook, rootEnabledFlippedToTrue) as WorkspaceHookDefinition);
   }
   return events;
 }

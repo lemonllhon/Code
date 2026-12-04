@@ -60,7 +60,10 @@ export {
   type ProjectMemoryStorageLocation,
   type ProjectMemoryStorageInput,
 } from "./projectMemoryStorage.js";
-export { scanOfficialPluginCacheRoots } from "./node/officialPluginCache.js";
+export {
+  resolveOfficialPluginCacheRoots,
+  scanOfficialPluginCacheRoots,
+} from "./node/officialPluginCache.js";
 export { withProviderMutationBarrier } from "./node/providerMutationBarrier.js";
 export {
   migrateUserSubagentMarkdown,

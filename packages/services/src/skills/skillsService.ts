@@ -1,19 +1,8 @@
 /* eslint-disable max-lines -- skill 发现 + 校验 + 状态 + 通用目录管理在同一服务里聚合，分层后跳转成本更高 */
-import {
-  access,
-  appendFile,
-  cp,
-  mkdir,
-  realpath,
-  rm,
-  readFile,
-  readdir,
-  writeFile,
-} from "node:fs/promises";
-import { existsSync, type Dirent } from "node:fs";
+import { access, appendFile, cp, mkdir, realpath, rm, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { parse as parseYaml } from "yaml";
 import type {
   LCodeProvider,
@@ -26,16 +15,19 @@ import type {
   SkillsCapability,
   SkillUsageMode,
 } from "@lcode/shared";
-import {
-  DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
-  canonicalizeLCodePluginId,
-  canonicalizeLCodePluginConfigRecord,
-  resolveSkillUsageMode,
-  skillUsageModeSchema,
-} from "@lcode/shared";
+import { resolveSkillUsageMode, skillUsageModeSchema } from "@lcode/shared";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
-import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
+import {
+  collectWorkspaceCliConfigPaths,
+  discoverEnabledPluginsForWorkspace,
+  getUserCliConfigPath,
+  normalizeConfigFilePathKey,
+  parseManifestPathList,
+  resolveCliDataBaseDir,
+  resolveInsidePluginRoot,
+} from "#src/plugins/pluginConfigDiscovery.js";
+import { readConfigDocument, updateConfigDocument } from "../remote-sync/configDocument.js";
 
 interface DiscoverResult {
   skills: SkillSummary[];
@@ -54,22 +46,16 @@ interface ParsedFrontmatter {
 }
 
 const SKILL_META_FILE_NAME = "_meta.json";
-const SKILL_SETTINGS_DIR = join(resolveUserHomeDir(), ".lcode", "v2");
-const SKILL_CLI_SETTINGS_DIR = join(resolveUserHomeDir(), ".lcode", "cli");
-const SKILL_CLI_CONFIG_FILE = join(SKILL_CLI_SETTINGS_DIR, "config.json");
 const GIT_MARKER = ".git";
-const HOME_PREFIX = "~/";
-const LCODE_OFFICIAL_PLUGIN_MARKETPLACE = "zcode-plugins-official";
-const LCODE_INLINE_PLUGIN_MARKETPLACE = "inline";
-const LCODE_PLUGIN_MANIFEST_PATH = join(".lcode-plugin", "plugin.json");
-const CLAUDE_PLUGIN_MANIFEST_PATH = join(".claude-plugin", "plugin.json");
-const CODEX_PLUGIN_MANIFEST_PATH = join(".codex-plugin", "plugin.json");
 
 /** 对齐 apps/lcode-cli/packages/adapters/src/skills/index.ts:19 */
 const MAX_DESCRIPTION_LENGTH = 1024;
-function resolveUserHomeDir() {
-  const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
-  return envHome && envHome.length > 0 ? envHome : homedir();
+function resolveUserHomeDir(): string {
+  // 修复依据：动态解析资料根与用户目录，兼容 LCODE_DATA_BASE_DIR / setDataBaseDir / 运行时 HOME 切换。
+  return resolveCliDataBaseDir();
+}
+function getSkillSettingsDir(): string {
+  return join(resolveUserHomeDir(), ".lcode", "v2");
 }
 
 interface SkillsServiceOptions {
@@ -193,9 +179,9 @@ function normalizeScanRootPath(path: string): string {
 }
 
 /**
- * 去掉会被「已存在」的更深层扫描根完全覆盖的祖先目录。
- * 同一目录被不同路径形式扫到时，同一 SKILL.md 会因路径字符串不同重复出现。
- * 若子目录尚不存在，仍保留父目录以兼容非标准布局。
+ * 去掉会被「已存在」的祖先扫描根完全覆盖的嵌套子目录。
+ * 修复依据：旧实现误判 `other.startsWith(current + "/")` 移除了父目录，导致同时声明 `.` 与 `./skills`
+ * 时父目录下的其余技能被静默丢弃；改为保留父目录并移除被其覆盖的子目录，再按 realpath 去重。
  */
 async function filterNestedScanRoots(paths: string[]): Promise<string[]> {
   const existing = new Set<string>();
@@ -214,7 +200,7 @@ async function filterNestedScanRoots(paths: string[]): Promise<string[]> {
       if (otherIndex === index || !existing.has(other)) {
         return false;
       }
-      return other.startsWith(`${current}/`);
+      return current.startsWith(`${other}/`);
     });
   });
 }
@@ -251,7 +237,8 @@ function buildSkillId(params: {
 
 function collectMentionedSkillNames(prompt: string): Set<string> {
   const names = new Set<string>();
-  for (const match of prompt.matchAll(/\$([a-z0-9]+(?:-[a-z0-9]+)*)/g)) {
+  // 修复依据：允许包含大写字母或下划线的合法技能名（与 929 行发现规则一致）。
+  for (const match of prompt.matchAll(/\$([A-Za-z0-9][A-Za-z0-9._-]*)/g)) {
     const name = match[1];
     if (name) {
       names.add(name);
@@ -287,9 +274,10 @@ async function appendSkillsAuditLog(params: {
   workspaceIdentity?: string;
   activatedSkillNames: string[];
 }): Promise<void> {
-  await mkdir(SKILL_SETTINGS_DIR, { recursive: true });
+  const settingsDir = getSkillSettingsDir();
+  await mkdir(settingsDir, { recursive: true });
   await appendFile(
-    join(SKILL_SETTINGS_DIR, "skills-audit.log"),
+    join(settingsDir, "skills-audit.log"),
     `${JSON.stringify({
       createdAt: Date.now(),
       workspacePath: params.workspacePath,
@@ -533,17 +521,8 @@ async function exists(path: string): Promise<boolean> {
 }
 
 function normalizeSkillConfigPath(path: string): string {
-  return path.replaceAll("\\", "/");
-}
-
-async function readCliConfigFile(): Promise<Record<string, unknown>> {
-  try {
-    const raw = await readFile(SKILL_CLI_CONFIG_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as unknown;
-    return isObjectRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
+  // 修复依据：统一 `/` 与 Windows 盘符大小写，避免 `C:/` 与 `c:/` 导致模式覆盖失效。
+  return normalizeConfigFilePathKey(path);
 }
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
@@ -559,8 +538,14 @@ function readSkillModeMapFromConfig(
     if (!isObjectRecord(source)) continue;
     for (const [path, value] of Object.entries(source)) {
       if (!isAbsolute(path) || !isObjectRecord(value)) continue;
+      // 修复依据：单条损坏 mode 不能用 parse 抛未捕获 ZodError 导致整个技能列表崩溃，改用 safeParse 跳过非法条目。
+      const parsedMode =
+        value.mode === undefined
+          ? { success: true as const, data: undefined }
+          : skillUsageModeSchema.safeParse(value.mode);
+      if (!parsedMode.success) continue;
       result[normalizeSkillConfigPath(path)] = resolveSkillUsageMode({
-        mode: value.mode === undefined ? undefined : skillUsageModeSchema.parse(value.mode),
+        mode: parsedMode.data,
         enable: typeof value.enable === "boolean" ? value.enable : undefined,
       });
     }
@@ -568,29 +553,51 @@ function readSkillModeMapFromConfig(
   return result;
 }
 
-async function readSkillModeMap(): Promise<Record<string, SkillUsageMode>> {
-  return readSkillModeMapFromConfig(await readCliConfigFile());
+async function readSkillModeMap(workspacePath?: string): Promise<Record<string, SkillUsageMode>> {
+  const userConfig = await readConfigDocument(getUserCliConfigPath());
+  let merged = readSkillModeMapFromConfig(userConfig);
+  if (workspacePath) {
+    // 修复依据：合并工作区 `.lcode/config.json` 中的技能模式覆盖，与 CLI 运行态保持一致。
+    for (const projectConfigPath of await collectWorkspaceCliConfigPaths(workspacePath)) {
+      const projectConfig = await readConfigDocument(projectConfigPath);
+      merged = { ...merged, ...readSkillModeMapFromConfig(projectConfig) };
+    }
+  }
+  return merged;
 }
 
 async function writeSkillMode(path: string, mode: SkillUsageMode): Promise<void> {
-  const config = await readCliConfigFile();
-  const skillsConfig = isObjectRecord(config.skills) ? config.skills : {};
   const normalizedPath = normalizeSkillConfigPath(path);
-  // 清除同一路径的旧 enable 与单数覆盖，否则恢复 auto 后会再次落回旧停用值。
-  for (const source of [config.skill, skillsConfig]) {
-    if (!isObjectRecord(source)) continue;
-    for (const key of Object.keys(source)) {
-      if (normalizeSkillConfigPath(key) === normalizedPath) delete source[key];
+  // 修复依据：此前直接裸 readFile+writeFile 且在读失败时回退 `{}`，并发写入插件/MCP/命令配置时
+  // 会静默清空整个 `~/.lcode/cli/config.json`；改为经带文件锁和原子替换的 updateConfigDocument 写入。
+  await updateConfigDocument(getUserCliConfigPath(), (current) => {
+    const nextConfig: Record<string, unknown> = { ...current };
+    const skillsConfig = isObjectRecord(current.skills) ? { ...current.skills } : {};
+    const legacySkillConfig = isObjectRecord(current.skill) ? { ...current.skill } : undefined;
+    // 清除同一路径的旧 enable 与单数覆盖，否则恢复 auto 后会再次落回旧停用值。
+    if (legacySkillConfig) {
+      for (const key of Object.keys(legacySkillConfig)) {
+        if (normalizeSkillConfigPath(key) === normalizedPath) delete legacySkillConfig[key];
+      }
+      if (Object.keys(legacySkillConfig).length > 0) {
+        nextConfig.skill = legacySkillConfig;
+      } else {
+        delete nextConfig.skill;
+      }
     }
-  }
-  if (mode !== "auto") skillsConfig[normalizedPath] = { mode };
-  if (Object.keys(skillsConfig).length > 0) {
-    config.skills = skillsConfig;
-  } else {
-    delete config.skills;
-  }
-  await mkdir(SKILL_CLI_SETTINGS_DIR, { recursive: true });
-  await writeFile(SKILL_CLI_CONFIG_FILE, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+    for (const key of Object.keys(skillsConfig)) {
+      if (normalizeSkillConfigPath(key) === normalizedPath) delete skillsConfig[key];
+    }
+    if (mode !== "auto") {
+      skillsConfig[path.replaceAll("\\", "/")] = { mode };
+    }
+    if (Object.keys(skillsConfig).length > 0) {
+      nextConfig.skills = skillsConfig;
+    } else {
+      delete nextConfig.skills;
+    }
+    return nextConfig;
+  });
 }
 
 interface SkillRootDescriptor {
@@ -600,252 +607,45 @@ interface SkillRootDescriptor {
   pluginId?: string;
 }
 
-interface PluginConfigSummary {
-  dirs: string[];
-  enabled: boolean;
-  enabledPlugins: Record<string, boolean>;
-  storageDir: string;
-  suppressedBuiltins: string[];
-}
-
-interface PluginRootCandidate {
-  defaultEnabled: boolean;
-  marketplace: string;
-  rootPath: string;
-}
-
-interface PluginManifestSummary {
-  name: string;
-  skills?: unknown;
-}
-
-function readPluginConfigFromConfig(config: Record<string, unknown>): PluginConfigSummary {
-  const plugins = isObjectRecord(config.plugins) ? config.plugins : {};
-  return {
-    dirs: readStringArray(plugins.dirs),
-    enabled: typeof plugins.enabled === "boolean" ? plugins.enabled : true,
-    enabledPlugins: canonicalizeLCodePluginConfigRecord(readBooleanRecord(plugins.enabledPlugins)),
-    storageDir: readStorageDirFromConfig(config),
-    suppressedBuiltins: readStringArray(plugins.suppressedBuiltins).map(canonicalizeLCodePluginId),
-  };
-}
-
-function readStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
-function readBooleanRecord(value: unknown): Record<string, boolean> {
-  const result: Record<string, boolean> = {};
-  if (!isObjectRecord(value)) {
-    return result;
-  }
-  for (const [key, enabled] of Object.entries(value)) {
-    if (typeof enabled === "boolean") {
-      result[key] = enabled;
-    }
-  }
-  return result;
-}
-
-function readStorageDirFromConfig(config: Record<string, unknown>): string {
-  const storage = isObjectRecord(config.storage) ? config.storage : {};
-  return typeof storage.dir === "string" && storage.dir.trim().length > 0
-    ? storage.dir
-    : "~/.lcode";
-}
-
-function resolveConfigPath(path: string): string {
-  const expanded = path.startsWith(HOME_PREFIX)
-    ? join(resolveUserHomeDir(), path.slice(HOME_PREFIX.length))
-    : path;
-  return isAbsolute(expanded) ? expanded : resolve(expanded);
-}
-
-function resolveCliStorageRoot(storageDir: string): string {
-  const storageRoot = resolveConfigPath(storageDir);
-  return basename(storageRoot) === "cli" ? storageRoot : join(storageRoot, "cli");
-}
-
-function resolvePluginStorageRoot(storageDir: string): string {
-  return join(resolveCliStorageRoot(storageDir), "plugins");
-}
-
-function parsePathList(value: unknown): string[] {
-  if (typeof value === "string") {
-    return [value];
-  }
-  return readStringArray(value);
-}
-
-function resolveInside(rootPath: string, rawPath: string): string | null {
-  if (isAbsolute(rawPath)) {
-    return null;
-  }
-  const resolved = resolve(rootPath, rawPath);
-  const relativePath = relative(rootPath, resolved);
-  if (
-    relativePath === "" ||
-    (!relativePath.startsWith("..") && !relativePath.includes(`..${sep}`))
-  ) {
-    return resolved;
-  }
-  return null;
-}
-
-async function scanOfficialPluginCacheRoots(pluginStorageRoot: string): Promise<string[]> {
-  const cacheRoot = join(pluginStorageRoot, "cache", LCODE_OFFICIAL_PLUGIN_MARKETPLACE);
-  let pluginEntries: Dirent[] = [];
-  try {
-    pluginEntries = await readdir(cacheRoot, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-
-  const roots: string[] = [];
-  for (const pluginEntry of pluginEntries) {
-    if (!pluginEntry.isDirectory()) {
-      continue;
-    }
-    const pluginDir = join(cacheRoot, pluginEntry.name);
-    let versionEntries: Dirent[] = [];
-    try {
-      versionEntries = await readdir(pluginDir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const versionEntry of versionEntries) {
-      if (versionEntry.isDirectory()) {
-        roots.push(join(pluginDir, versionEntry.name));
-      }
-    }
-  }
-  return roots.sort((left, right) => left.localeCompare(right));
-}
-
-async function readPluginManifest(rootPath: string): Promise<PluginManifestSummary | null> {
-  const manifestPath = await findPluginManifestPath(rootPath);
-  if (!manifestPath) {
-    return null;
-  }
-  let raw: string;
-  try {
-    raw = await readFile(manifestPath, "utf-8");
-  } catch {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!isObjectRecord(parsed)) {
-      return null;
-    }
-    const name = typeof parsed.name === "string" ? parsed.name.trim() : "";
-    if (!/^[a-z0-9][a-z0-9._-]{0,127}$/.test(name)) {
-      return null;
-    }
-    return { name, skills: parsed.skills };
-  } catch {
-    return null;
-  }
-}
-
-async function findPluginManifestPath(rootPath: string): Promise<string | null> {
-  for (const manifestPath of [
-    join(rootPath, LCODE_PLUGIN_MANIFEST_PATH),
-    join(rootPath, CLAUDE_PLUGIN_MANIFEST_PATH),
-    join(rootPath, CODEX_PLUGIN_MANIFEST_PATH),
-  ]) {
-    if (await exists(manifestPath)) {
-      return manifestPath;
-    }
-  }
-  return null;
-}
-
 function resolvePluginSkillRoots(params: {
-  manifest: PluginManifestSummary;
+  manifest: Record<string, unknown>;
   rootPath: string;
 }): string[] {
   const roots: string[] = [];
-  for (const rawPath of parsePathList(params.manifest.skills)) {
-    const rootPath = resolveInside(params.rootPath, rawPath);
-    if (rootPath) {
-      roots.push(rootPath);
-    }
+  // 修复依据：与 CLI `plugin-roots.ts:153-157` 一致，同时纳入默认 `skills/` 与 manifest 显式声明的路径。
+  const defaultRoot = join(params.rootPath, "skills");
+  if (existsSync(defaultRoot)) {
+    roots.push(defaultRoot);
   }
-  if (roots.length === 0 && params.manifest.skills === undefined) {
-    const defaultRoot = join(params.rootPath, "skills");
-    if (existsSync(defaultRoot)) {
-      roots.push(defaultRoot);
+  for (const rawPath of parseManifestPathList(params.manifest.skills)) {
+    const rootPath = resolveInsidePluginRoot(params.rootPath, rawPath);
+    if (rootPath && !roots.includes(rootPath)) {
+      roots.push(rootPath);
     }
   }
   return roots;
 }
 
-async function resolvePluginSkillRootDescriptors(): Promise<SkillRootDescriptor[]> {
-  const config = readPluginConfigFromConfig(await readCliConfigFile());
-  if (!config.enabled) {
-    return [];
-  }
-
-  const pluginStorageRoot = resolvePluginStorageRoot(config.storageDir);
-  const officialCacheRoots = await scanOfficialPluginCacheRoots(pluginStorageRoot);
-  const installedRoots = await readInstalledPluginRoots(pluginStorageRoot);
-  const candidates: PluginRootCandidate[] = [
-    ...config.dirs.map((dir) => ({
-      defaultEnabled: true,
-      marketplace: LCODE_INLINE_PLUGIN_MARKETPLACE,
-      rootPath: resolveConfigPath(dir),
-    })),
-    ...officialCacheRoots.map((rootPath) => ({
-      defaultEnabled: false,
-      marketplace: LCODE_OFFICIAL_PLUGIN_MARKETPLACE,
-      rootPath,
-    })),
-    ...installedRoots,
-  ];
+async function resolvePluginSkillRootDescriptors(
+  workspacePath?: string,
+): Promise<SkillRootDescriptor[]> {
+  // 修复依据：复用共享插件配置发现（从 `bundled-marketplace.json` / `cache/lcode-plugins-official`
+  // 读取内置插件，并合并工作区级 `plugins.enabledPlugins` 与 `plugins.dirs`），彻底解决官方插件技能为 0 的问题。
+  const enabledPlugins = await discoverEnabledPluginsForWorkspace(workspacePath);
   const descriptors: SkillRootDescriptor[] = [];
-  const seenPluginIds = new Set<string>();
-
-  for (const candidate of candidates) {
-    const manifest = await readPluginManifest(candidate.rootPath);
-    if (!manifest) {
-      continue;
-    }
-    const pluginId = canonicalizeLCodePluginId(`${manifest.name}@${candidate.marketplace}`);
-    // 内置官方插件被「卸载」后只在 CLI config 写入 suppressedBuiltins；desktop 直接扫
-    // 官方 cache 时不经过 CLI resolve 的过滤，需要在这里同样跳过，否则被卸载的内置插件
-    // 仍会从 cache 贡献技能。
-    if (
-      candidate.marketplace === LCODE_OFFICIAL_PLUGIN_MARKETPLACE &&
-      config.suppressedBuiltins.includes(pluginId)
-    ) {
-      continue;
-    }
-    if (seenPluginIds.has(pluginId)) {
-      continue;
-    }
-    seenPluginIds.add(pluginId);
-    const defaultEnabled =
-      candidate.defaultEnabled || DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS.has(pluginId);
-    const enabled = config.enabledPlugins[pluginId] ?? defaultEnabled;
-    if (!enabled) {
-      continue;
-    }
-    // agent runtime 已经从 plugin manifest 注入 skillRoots，但 UI 的 skillsService
-    // 之前只扫描内置官方 cache/手动目录，漏掉 marketplace installed_plugins.json 中的
-    // Claude 官方和自建市场插件，导致插件详情页只有技能数量、没有技能名。
-    for (const rootPath of resolvePluginSkillRoots({ manifest, rootPath: candidate.rootPath })) {
+  for (const plugin of enabledPlugins) {
+    for (const rootPath of resolvePluginSkillRoots({
+      manifest: plugin.manifest,
+      rootPath: plugin.rootPath,
+    })) {
       descriptors.push({
         scope: "plugin",
         rootPath,
-        pluginName: manifest.name,
-        pluginId,
+        pluginName: plugin.name,
+        pluginId: plugin.pluginId,
       });
     }
   }
-
   return descriptors;
 }
 
@@ -872,7 +672,7 @@ async function discoverSkills(params: {
       rootPath: getUserAgentsSkillRoot(),
     });
   }
-  roots.push(...(await resolvePluginSkillRootDescriptors()));
+  roots.push(...(await resolvePluginSkillRootDescriptors(params.workspacePath)));
 
   const diagnostics: SkillDiagnostic[] = [];
   const skills: SkillSummary[] = [];
@@ -881,7 +681,11 @@ async function discoverSkills(params: {
     ? await collectSkillNameKeysInRoot(getUserLcodeSkillRoot())
     : new Set<string>();
   const scanRootPaths = await dedupeScanRootsByRealpath(roots.map((root) => root.rootPath));
-  const rootByPath = new Map(roots.map((root) => [root.rootPath, root]));
+  // 修复依据：workspacePath 等于 homedir() 时 workspace 与 user 根路径相同，保留先入者避免作用域被覆盖。
+  const rootByPath = new Map<string, SkillRootDescriptor>();
+  for (const root of roots) {
+    if (!rootByPath.has(root.rootPath)) rootByPath.set(root.rootPath, root);
+  }
 
   for (const rootPath of scanRootPaths) {
     const root = rootByPath.get(rootPath);
@@ -1051,7 +855,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         includeUserSkills: capability.userScopeAvailable,
         provider,
       });
-      const modeByPath = await readSkillModeMap();
+      const modeByPath = await readSkillModeMap(params.workspacePath);
       return {
         skills: attachUsageMode(discovered, modeByPath),
         capability,
@@ -1246,6 +1050,8 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         recursive: true,
         force: true,
       });
+      // 修复依据：删除技能后同步清理残留的模式覆写，避免后续同路径重建/重装继承旧 disabled/manual 状态。
+      await writeSkillMode(skill.path, "auto").catch(() => {});
     },
   };
 }

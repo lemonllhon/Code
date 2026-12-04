@@ -752,6 +752,7 @@ export const lcodeProtocolMcpServerSchema = z.union([
       name: nonEmptyString,
       command: nonEmptyString,
       args: z.array(z.string()),
+      cwd: nonEmptyString.optional(),
       env: z.array(lcodeProtocolMcpEntrySchema),
       isolation: z.enum(["session", "workspace"]).optional(),
       protocolVersion: z.enum(["legacy", "auto", "2026-07-28"]).optional(),
@@ -850,6 +851,7 @@ export const lcodeMcpListParamsSchema = z
     workspace: lcodeWorkspaceRefSchema,
     mcpServers: z.array(lcodeProtocolMcpServerSchema).optional(),
     mode: lcodeMcpListModeSchema.default("connect"),
+    configScope: z.enum(["user", "workspace"]).optional(),
   })
   .strict();
 export const lcodeMcpListResultSchema = z

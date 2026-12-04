@@ -6,7 +6,7 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
 import { logger } from "@/logger.js";
 import { loadPluginCreatorPrefill } from "@/settings/pluginCreatorPrefill.js";
-import { isWorkspaceReadOnly } from "@/store/tabStore.js";
+import { isWorkspaceReadOnly, isWorkspaceTab } from "@/store/tabStore.js";
 import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { resolveWorkbenchNewTaskTarget } from "@/v4/workbenchNewTaskTarget.js";
@@ -17,6 +17,7 @@ export function usePluginCreator(
 ) {
   const { intl } = useLCodeIntl();
   const tabStore = useTabStoreApi();
+  const tabs = useTabStore((state) => state.tabs);
   const activeWorkspacePath = useTabStore((state) => state.activeWorkspacePath);
   const activeWorkspaceIdentity = useTabStore((state) => state.activeWorkspaceIdentity);
   const paneLayout = usePaneLayoutStore((state) => state);
@@ -30,10 +31,21 @@ export function usePluginCreator(
     paneLayout: paneLayout,
   });
   const targetKey = target?.workspaceIdentity?.trim() || target?.workspacePath || "";
+  // 修复依据：远端工作区必须把当前 tab 的 remoteSessionId 与 remoteTarget 透传给服务解析，
+  // 否则仅靠路径/identity 遇到同名或未回查到的 session 时可能无法匹配到远端 skillsService。
+  const matchingTab = useMemo(
+    () =>
+      tabs.find(
+        (tab) =>
+          isWorkspaceTab(tab) && (tab.workspaceIdentity?.trim() || tab.workspacePath) === targetKey,
+      ),
+    [tabs, targetKey],
+  );
   const resolution = useWorkspaceServicesResolution(
     target?.workspacePath,
-    undefined,
+    matchingTab && isWorkspaceTab(matchingTab) ? matchingTab.remoteSessionId : undefined,
     target?.workspaceIdentity,
+    matchingTab && isWorkspaceTab(matchingTab) ? matchingTab.remoteTarget : undefined,
   );
   const scope = useMemo(
     () => ({ active: true }),

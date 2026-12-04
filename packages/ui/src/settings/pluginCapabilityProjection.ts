@@ -10,7 +10,12 @@ import type {
   LCodePluginInfo,
   LCodePluginScope,
 } from "@lcode/shared";
-import { compareDocumentPluginPriority, isPluginCommand, isUserCommand } from "@lcode/shared";
+import {
+  canonicalizeLCodePluginId,
+  compareDocumentPluginPriority,
+  isPluginCommand,
+  isUserCommand,
+} from "@lcode/shared";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
 
 function canonicalPluginName(value: string): string {
@@ -89,7 +94,10 @@ export function selectSkillsForScope(
   scope: LCodePluginScope,
 ): SkillSummary[] {
   const enabledPlugins = scopedPlugins.filter((plugin) => plugin.enabled);
-  const scopedPluginIds = new Set(enabledPlugins.map((plugin) => plugin.id));
+  // 修复依据：统一按 canonicalizeLCodePluginId 比对，兼容新旧官方插件身份。
+  const scopedPluginIds = new Set(
+    enabledPlugins.map((plugin) => canonicalizeLCodePluginId(plugin.id)),
+  );
   const scopedPluginIdsByName = new Map<string, string[]>();
   for (const plugin of enabledPlugins) {
     const name = canonicalPluginName(plugin.name);
@@ -99,7 +107,7 @@ export function selectSkillsForScope(
     if (skill.scope !== "plugin") {
       return skill.scope === scope;
     }
-    if (skill.pluginId) return scopedPluginIds.has(skill.pluginId);
+    if (skill.pluginId) return scopedPluginIds.has(canonicalizeLCodePluginId(skill.pluginId));
     const matchingIds = skill.pluginName
       ? scopedPluginIdsByName.get(canonicalPluginName(skill.pluginName))
       : undefined;
@@ -114,7 +122,9 @@ export function selectCommandsForScope(
   scope: LCodePluginScope,
 ): LCodeCommand[] {
   const enabledPlugins = scopedPlugins.filter((plugin) => plugin.enabled);
-  const scopedPluginIds = new Set(enabledPlugins.map((plugin) => plugin.id));
+  const scopedPluginIds = new Set(
+    enabledPlugins.map((plugin) => canonicalizeLCodePluginId(plugin.id)),
+  );
   const scopedPluginIdsByName = new Map<string, string[]>();
   for (const plugin of enabledPlugins) {
     const name = canonicalPluginName(plugin.name);
@@ -126,7 +136,7 @@ export function selectCommandsForScope(
     }
     if (!isPluginCommand(command)) return false;
     const marketplace = command.pluginMarketplace?.trim() ?? "";
-    const pluginId = `${command.pluginName.trim()}@${marketplace}`;
+    const pluginId = canonicalizeLCodePluginId(`${command.pluginName.trim()}@${marketplace}`);
     if (marketplace) return scopedPluginIds.has(pluginId);
     const matchingIds = scopedPluginIdsByName.get(canonicalPluginName(command.pluginName));
     return matchingIds?.length === 1;

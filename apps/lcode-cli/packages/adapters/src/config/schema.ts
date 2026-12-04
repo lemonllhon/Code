@@ -388,17 +388,16 @@ function normalizeMcpServerConfigInput(value: unknown): unknown {
   delete server.timeout;
   delete server.startup_timeout_sec;
 
-  if (server.type === "remote") {
-    // 外部 Agent 配置常把 HTTP MCP 标记为 remote；LCode 运行态协议类型是 http。
+  if (
+    server.type === "remote" ||
+    server.type === "streamableHttp" ||
+    server.type === "streamable-http" ||
+    server.type === "streamable_http"
+  ) {
     server.type = "http";
   } else if (typeof server.type !== "string") {
-    // app 管理层把 command 形态视为默认 stdio；CLI 也需要同样推断，
-    // 否则历史 app 配置缺少 type 时会阻断模型配置加载。
-    if (typeof server.command === "string" && server.command.trim().length > 0) {
-      server.type = "stdio";
-    } else if (typeof server.url === "string" && server.url.trim().length > 0) {
-      server.type = "http";
-    }
+    if (typeof server.command === "string" && server.command.trim().length > 0) server.type = "stdio";
+    else if (typeof server.url === "string" && server.url.trim().length > 0) server.type = "http";
   }
 
   if (

@@ -16,6 +16,7 @@ import {
   workspaceHookTrustRecordSchema,
   workspaceHookTrustStoreFileSchema,
 } from "@lcode/contracts";
+import { dataBaseStoragePaths } from "../config/data-base-paths.js";
 
 const DEFAULT_RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800] as const;
 const SECURITY_DIRECTORY = "security";
@@ -60,14 +61,21 @@ export interface WorkspaceHookTrustStorePathOptions {
 export async function resolveWorkspaceHookTrustStorePath(
   options: WorkspaceHookTrustStorePathOptions = {},
 ): Promise<string> {
-  const home = resolve(options.homeDir ?? homedir());
+  // 修复依据：无显式 homeDir/userConfigPath 覆盖时遵循 LCODE_DATA_BASE_DIR，与 getDefaultConfigPath 保持同源。
+  const dataBase = options.homeDir ? undefined : dataBaseStoragePaths(process.env);
+  const baseRoot = resolve(
+    options.homeDir ?? (dataBase ? dirname(dataBase.root) : homedir()),
+  );
   const userConfigPath = resolve(
-    options.userConfigPath ?? join(home, ".lcode", "cli", "config.json"),
+    options.userConfigPath ??
+      (dataBase ? join(dataBase.cli, "config.json") : join(baseRoot, ".lcode", "cli", "config.json")),
   );
   const config = await readUserConfig(userConfigPath);
   const storage = isRecord(config.storage) ? config.storage : {};
   const configured = typeof storage.dir === "string" ? storage.dir.trim() : "";
-  const storageRoot = configured ? resolveTrustedUserPath(configured, home) : join(home, ".lcode");
+  const storageRoot = configured
+    ? resolveTrustedUserPath(configured, baseRoot)
+    : (dataBase?.root ?? join(baseRoot, ".lcode"));
   return join(storageRoot, SECURITY_DIRECTORY, TRUST_STORE_FILE);
 }
 

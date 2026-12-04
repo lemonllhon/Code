@@ -12,8 +12,10 @@ const OFFICIAL_BUILTIN_PLUGIN_NAMES = new Set([
   "android-emulator",
   "browser",
   "browser-use",
+  "computer-use",
   "document-skills",
   "documents",
+  "image-search",
   "pdf",
   "presentations",
   "spreadsheets",
@@ -22,11 +24,14 @@ const OFFICIAL_BUILTIN_PLUGIN_NAMES = new Set([
   "plugin-creator",
   "superpowers",
   "lcode-guide",
+  "lemon-workflow",
+  "lemon-video-studio",
 ]);
 
 const OFFICIAL_PLUGIN_PATH_MARKERS = [
+  // 修复依据：官方缓存目录已迁移为 lcode-plugins-official，补齐路径标记与新增内置插件目录。
+  "/lcode-plugins-official/",
   "/zcode-plugins-official/",
-  "\\zcode-plugins-official\\",
   "/android-emulator-plugin/",
   "/browser-use-plugin/",
   "/document-skills-plugin/",
@@ -39,6 +44,8 @@ const OFFICIAL_PLUGIN_PATH_MARKERS = [
   "/plugin-creator-plugin/",
   "/superpowers-plugin/",
   "/lcode-guide-plugin/",
+  "/lemon-workflow-plugin/",
+  "/lemon-video-studio-plugin/",
 ];
 
 const BUILTIN_SKILL_DESCRIPTIONS: Record<string, Record<Locale, string>> = {

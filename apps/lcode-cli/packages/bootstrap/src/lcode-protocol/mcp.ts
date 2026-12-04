@@ -33,9 +33,11 @@ export async function listMcpServers(
 ): Promise<LCodeMcpListResult> {
   const params = parseParams(lcodeMcpListParamsSchema, rawParams);
   const workingDirectory = params.workspace.workspacePath;
+  // 修复依据：User 作用域查询时不应混入当前工作区的 .lcode/config.json 覆盖，
+  // 保持与 plugins/list(configScope) 一致的配置作用域语义。
   const configResult = createConfig({
     env: context.deps.env,
-    workingDirectory,
+    ...(params.configScope === "user" ? {} : { workingDirectory }),
   });
   const cliStorageRoot = getCliStorageRoot(resolvePath(configResult.config.storage.dir));
   const startupTimer = new StartupTimer(

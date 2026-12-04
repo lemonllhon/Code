@@ -9,12 +9,11 @@ import type {
   McpConfig,
   McpScope,
   McpServerConfig,
-  McpServerStatus,
   McpSource,
   NativeMcpServerRecord,
   LCodeMcpListMode,
-  LCodeMcpServerStatusSnapshot,
   LCodeMcpServer,
+  SettingsDirectoryLocation,
 } from "@lcode/shared";
 import { convertToLCodeAgentMcpServer } from "@lcode/shared";
 import { logger } from "@/logger.js";
@@ -24,8 +23,9 @@ import {
   persistCliMcpToUserDirectory,
   type McpDirectoryService,
   type McpPlatformService,
-  type MigrateLegacyResult,
 } from "@/store/mcpStoreDesktop.js";
+import type { McpMutationOptions, McpStoreState } from "@/store/mcpStoreTypes.js";
+export type { McpMutationOptions } from "@/store/mcpStoreTypes.js";
 import {
   importLegacyCommonServersToLCodeAgent,
   migrateStoredCommonMcpToLCodeAgent,
@@ -54,88 +54,10 @@ export function setMcpStoreDirectoryService(service: McpDirectoryService | null)
   mcpDirectoryService = service;
 }
 
-interface UpdateServerStatusOptions {
-  invalidateStatusListRequests?: boolean;
-}
-
-interface McpStoreState {
-  config: McpConfig;
-  nativeServers: NativeMcpServerRecord[];
-  servers: LCodeMcpServer[];
-  statusSnapshots: Record<string, LCodeMcpServerStatusSnapshot>;
-  currentProjectPath: string;
-  currentWorkspaceIdentity?: string;
-  enabledStates: Record<string, boolean>;
-  deletedPreloadMcpServers: Set<string>;
-  isConfigLoaded: boolean;
-  currentSessionId: string | null;
-  loadConfig: () => void;
-  loadMcpFromUserDirectory: (
-    directoryService?: McpDirectoryService | null,
-    workspaceIdentity?: string,
-  ) => Promise<boolean>;
-  ensureLoadedForWorkspace: (
-    workspacePath?: string,
-    directoryService?: McpDirectoryService | null,
-    workspaceIdentity?: string,
-  ) => Promise<boolean>;
-  saveConfig: () => void;
-  addMcpServer: (name: string, config: McpServerConfig) => void;
-  updateMcpServer: (name: string, config: McpServerConfig) => void;
-  deleteMcpServer: (name: string) => void;
-  addScopedMcpServer: (
-    source: McpSource,
-    name: string,
-    config: McpServerConfig,
-    projectPath?: string,
-  ) => Promise<void>;
-  updateScopedMcpServer: (
-    source: McpSource,
-    name: string,
-    config: McpServerConfig,
-    projectPath?: string,
-  ) => Promise<void>;
-  deleteScopedMcpServer: (source: McpSource, name: string, projectPath?: string) => void;
-  addLCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
-  updateLCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
-  deleteLCodeAgentMcpServer: (name: string, projectPath?: string) => void;
-  toggleServer: (id: string, enabled: boolean) => Promise<void>;
-  updateServerStatus: (
-    id: string,
-    status: McpServerStatus,
-    error?: string,
-    options?: UpdateServerStatusOptions,
-  ) => void;
-  beginServerStatusListRefresh: (mode?: LCodeMcpListMode) => number;
-  markServerStatusListRefreshFailed: (
-    error: string,
-    requestEpoch: number,
-    mode?: LCodeMcpListMode,
-  ) => void;
-  mergeServerStatusSnapshots: (
-    statuses: Record<string, LCodeMcpServerStatusSnapshot>,
-    requestEpoch: number,
-    mode?: "connect" | "status",
-  ) => void;
-  getServer: (id: string) => LCodeMcpServer | undefined;
-  setCurrentProjectPath: (
-    path: string,
-    workspaceIdentity?: string,
-    directoryService?: McpDirectoryService | null,
-  ) => void;
-  getEnabledMcpServersForLCode: (provider: string) => LCodeAgentMcpServer[];
-  checkAllServerStatus: (
-    tester: (config: McpServerConfig) => Promise<{ success: boolean; error?: string }>,
-  ) => Promise<void>;
-  mergePreloadedMcpServers: (preloaded: Record<string, McpServerConfig>) => void;
-  deletePreloadedMcpServer: (source: McpSource, name: string) => void;
-  setCurrentSessionId: (sessionId: string | null) => void;
-  migrateLegacyCommonMcp: () => Promise<MigrateLegacyResult>;
-}
-
 export const useMcpStore = create<McpStoreState>((set, get) => {
   let loadMcpPromise: Promise<boolean> | null = null;
   let loadMcpWorkspaceKey: string | null = null;
+  let loadMcpDirectoryService: McpDirectoryService | null = null;
   const statusListEpochs: Record<LCodeMcpListMode, number> = {
     connect: 0,
     status: 0,
@@ -151,9 +73,9 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
     workspaceIdentity?: string | null,
   ): McpDirectoryService | null {
     const effectiveWorkspaceIdentity = workspaceIdentity ?? get().currentWorkspaceIdentity;
-    if (!effectiveWorkspaceIdentity?.trim()) {
-      // 本地 workspace 仍要走 desktop platform 路径，才能执行旧 common MCP
-      // 到用户级 LCode Agent MCP 的迁移；目录服务只用于远端 workspace 覆盖路由。
+    // 修复依据：仅桌面端本地工作区走 Electron platform 路径（以保留旧 common MCP 迁移）；
+    // 远端工作区与 Web 模式（mcpPlatformService === null）一律走目标 host 的 directoryService。
+    if (!effectiveWorkspaceIdentity?.trim() && mcpPlatformService) {
       return null;
     }
     return directoryService ?? mcpDirectoryService;
@@ -161,18 +83,21 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
 
   function commitState(partial: {
     config?: McpConfig;
+    enabledStates?: Record<string, boolean>;
     nativeServers?: NativeMcpServerRecord[];
   }): Partial<McpStoreState> {
     const state = get();
     const nextConfig = partial.config ?? state.config;
     const nextNativeServers = partial.nativeServers ?? state.nativeServers;
+    const nextEnabledStates = partial.enabledStates ?? state.enabledStates;
     return {
       config: nextConfig,
+      enabledStates: nextEnabledStates,
       nativeServers: nextNativeServers,
       servers: buildServerList(
         nextConfig,
         nextNativeServers,
-        state.enabledStates,
+        nextEnabledStates,
         state.deletedPreloadMcpServers,
         state.servers,
       ),
@@ -184,31 +109,28 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
     name: string,
     config: McpServerConfig,
     projectPath?: string,
+    location?: SettingsDirectoryLocation,
   ) {
     const nativeServers = get().nativeServers.slice();
     const targetIndex = nativeServers.findIndex(
       (server) =>
         server.source === source && server.name === name && server.projectPath === projectPath,
     );
+    const enabled = config.enabled !== false && config.enable !== false;
     if (targetIndex >= 0) {
       const existing = nativeServers[targetIndex];
-      if (!existing) {
-        return;
-      }
-      nativeServers[targetIndex] = {
-        ...existing,
-        config,
-      };
+      if (!existing) return;
+      nativeServers[targetIndex] = { ...existing, config, enabled };
     } else {
-      // 添加新的服务器记录
       const scope: McpScope = projectPath ? "workspace" : "user";
       nativeServers.push({
         source,
         scope,
         name,
         config,
-        enabled: true,
+        enabled,
         projectPath,
+        ...(location ? { location } : {}),
       });
     }
     set(commitState({ nativeServers }));
@@ -222,19 +144,18 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       name: string;
       config?: McpServerConfig;
       projectPath?: string;
+      location?: SettingsDirectoryLocation;
     },
+    options?: McpMutationOptions,
   ): Promise<void> {
-    if (source === "mcp") {
-      return;
-    }
-
+    if (source === "mcp") return;
+    // 修复依据：写操作必须使用调用方显式解析的 target directoryService，失败时抛出错误给 UI，
+    // 禁止静默吞错或回退到全局单例 mcpDirectoryService 导致跨 host 误写。
     await persistCliMcpToUserDirectory(
       mcpPlatformService,
       payload,
-      resolveMcpDirectoryService(),
-    ).catch((error) => {
-      logger.warn(`[mcpStore] persist ${source} MCP failed`, String(error));
-    });
+      resolveMcpDirectoryService(options?.directoryService, options?.workspaceIdentity),
+    );
   }
 
   return {
@@ -275,7 +196,15 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       const requestWorkspacePath = get().currentProjectPath || undefined;
       const requestWorkspaceIdentity = workspaceIdentity ?? get().currentWorkspaceIdentity;
       const requestWorkspaceKey = requestWorkspaceIdentity?.trim() || requestWorkspacePath || "";
-      if (loadMcpPromise && loadMcpWorkspaceKey === requestWorkspaceKey) {
+      const requestedDirectoryService = resolveMcpDirectoryService(
+        directoryService,
+        requestWorkspaceIdentity,
+      );
+      if (
+        loadMcpPromise &&
+        loadMcpWorkspaceKey === requestWorkspaceKey &&
+        loadMcpDirectoryService === requestedDirectoryService
+      ) {
         return await loadMcpPromise;
       }
       if (loadMcpPromise) {
@@ -286,21 +215,22 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       const latestWorkspaceIdentity = get().currentWorkspaceIdentity;
       const latestWorkspaceKey = latestWorkspaceIdentity?.trim() || latestWorkspacePath || "";
       if (latestWorkspaceKey !== requestWorkspaceKey) {
-        // 该调用等待上一轮 load 时已从 B 切到 C；B 调用持有的 remote
-        // directoryService 不得继续读取 C，交给 C 自己发起的 ensure/load 调用处理。
         return false;
       }
-      // 等待上一 workspace load 期间可能再次切换；目录服务必须按等待后的
-      // 最新 identity 重新选择，不能拿 B 的 remote service 去读取 C 的路径。
       const activeDirectoryService = resolveMcpDirectoryService(
         directoryService,
         latestWorkspaceIdentity,
       );
-      if (loadMcpPromise && loadMcpWorkspaceKey === latestWorkspaceKey) {
+      if (
+        loadMcpPromise &&
+        loadMcpWorkspaceKey === latestWorkspaceKey &&
+        loadMcpDirectoryService === activeDirectoryService
+      ) {
         return await loadMcpPromise;
       }
 
       loadMcpWorkspaceKey = latestWorkspaceKey;
+      loadMcpDirectoryService = activeDirectoryService;
       loadMcpPromise = (async () => {
         try {
           logger.info(
@@ -311,7 +241,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
             { workspacePath: latestWorkspacePath },
             activeDirectoryService,
           );
-          if (!activeDirectoryService) {
+          if (!activeDirectoryService && mcpPlatformService) {
             servers = await migrateStoredCommonMcpToLCodeAgent(
               mcpPlatformService,
               servers,
@@ -322,17 +252,11 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
           const currentWorkspaceKey =
             currentState.currentWorkspaceIdentity?.trim() || currentState.currentProjectPath;
           if (currentWorkspaceKey !== latestWorkspaceKey) {
-            // workspace A 的异步目录读取可能晚于切换到 B 才返回；
-            // 旧结果包含 env/header/OAuth secret，不能写回共享 store 后被 B 的 Agent 消费。
             return false;
           }
-          set(commitState({ nativeServers: servers }));
+          set(commitState({ nativeServers: servers, enabledStates: {} }));
           return true;
         } catch (e) {
-          // 读取失败不是“配置为空”；调用方必须保持 workspace not-ready，
-          // 否则会显式下发空 mcpServers 并触发 replace，断开仍在运行的 MCP。
-          // remote session attachment 绑定前只能拿到断连代理；这是初始化时序，不是
-          // MCP 配置读取失败。只过滤该精确错误码，避免吞掉真实的目录或 RPC 故障。
           if (!isRemoteWorkspaceDisconnectedError(e)) {
             logger.warn("[mcpStore] loadMcpFromUserDirectory failed", String(e));
           }
@@ -340,6 +264,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         } finally {
           loadMcpPromise = null;
           loadMcpWorkspaceKey = null;
+          loadMcpDirectoryService = null;
         }
       })();
 
@@ -375,44 +300,75 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
     addMcpServer: (name, config) => get().addLCodeAgentMcpServer(name, config),
     updateMcpServer: (name, config) => get().updateLCodeAgentMcpServer(name, config),
     deleteMcpServer: (name) => get().deleteLCodeAgentMcpServer(name),
-    addScopedMcpServer: async (source, name, config, projectPath) => {
+    addScopedMcpServer: async (source, name, config, projectPath, options) => {
       invalidateStatusListRequests();
       const targetSource: CliMcpSource = source === "mcp" ? "zcodeagentmcp" : source;
-      // 设置页保存后会马上触发 agent 侧 mcp/list 重连。
-      // 先等配置落盘，再更新本地 store，避免 agent 读到旧 timeoutMs 后展示旧健康状态。
-      await persistScopedChange(targetSource, {
-        action: "upsert",
-        source: targetSource,
-        name,
-        config,
-        projectPath,
-      });
-      updateNativeServer(targetSource, name, config, projectPath);
+      await persistScopedChange(
+        targetSource,
+        {
+          action: "upsert",
+          source: targetSource,
+          name,
+          config,
+          projectPath,
+          location: options?.location,
+        },
+        options,
+      );
+      updateNativeServer(targetSource, name, config, projectPath, options?.location);
     },
-    updateScopedMcpServer: async (source, name, config, projectPath) => {
+    updateScopedMcpServer: async (source, name, config, projectPath, options) => {
       invalidateStatusListRequests();
       const targetSource: CliMcpSource = source === "mcp" ? "zcodeagentmcp" : source;
-      // 本地状态变化会驱动健康状态刷新，必须在磁盘配置更新后发生。
-      await persistScopedChange(targetSource, {
-        action: "upsert",
-        source: targetSource,
-        name,
-        config,
-        projectPath,
-      });
-      updateNativeServer(targetSource, name, config, projectPath);
+      const existingLocation =
+        options?.location ??
+        get().nativeServers.find(
+          (server) =>
+            server.source === targetSource &&
+            server.name === name &&
+            server.projectPath === projectPath,
+        )?.location;
+      await persistScopedChange(
+        targetSource,
+        {
+          action: "upsert",
+          source: targetSource,
+          name,
+          config,
+          projectPath,
+          location: existingLocation,
+        },
+        options,
+      );
+      updateNativeServer(targetSource, name, config, projectPath, existingLocation);
     },
-    deleteScopedMcpServer: (source, name, projectPath) => {
+    deleteScopedMcpServer: async (source, name, projectPath, options) => {
       invalidateStatusListRequests();
       const targetSource: CliMcpSource = source === "mcp" ? "zcodeagentmcp" : source;
-      persistScopedChange(targetSource, {
-        action: "delete",
-        source: targetSource,
-        name,
-        projectPath,
-      });
+      const existing = get().nativeServers.find(
+        (server) =>
+          server.source === targetSource &&
+          server.name === name &&
+          server.projectPath === projectPath,
+      );
+      const location = options?.location ?? existing?.location;
+      await persistScopedChange(
+        targetSource,
+        {
+          action: "delete",
+          source: targetSource,
+          name,
+          projectPath,
+          location,
+        },
+        options,
+      );
+      const deletedId = makeServerId(targetSource, name, projectPath, location?.source);
+      const nextEnabledStates = { ...get().enabledStates };
+      delete nextEnabledStates[deletedId];
       set(
         commitState({
+          enabledStates: nextEnabledStates,
           nativeServers: get().nativeServers.filter(
             (server) =>
               !(
@@ -424,19 +380,20 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         }),
       );
     },
-    addLCodeAgentMcpServer: (name, config, projectPath) =>
-      get().addScopedMcpServer("zcodeagentmcp", name, config, projectPath),
-    updateLCodeAgentMcpServer: (name, config, projectPath) =>
-      get().updateScopedMcpServer("zcodeagentmcp", name, config, projectPath),
-    deleteLCodeAgentMcpServer: (name, projectPath) =>
-      get().deleteScopedMcpServer("zcodeagentmcp", name, projectPath),
+    addLCodeAgentMcpServer: (name, config, projectPath) => {
+      void get().addScopedMcpServer("zcodeagentmcp", name, config, projectPath);
+    },
+    updateLCodeAgentMcpServer: (name, config, projectPath) => {
+      void get().updateScopedMcpServer("zcodeagentmcp", name, config, projectPath);
+    },
+    deleteLCodeAgentMcpServer: (name, projectPath) => {
+      void get().deleteScopedMcpServer("zcodeagentmcp", name, projectPath);
+    },
 
-    toggleServer: async (id, enabled) => {
+    toggleServer: async (id, enabled, options) => {
       invalidateStatusListRequests();
       const targetServer = get().servers.find((server) => server.id === id);
       if (targetServer && targetServer.source !== "mcp") {
-        // 开关变化会触发 agent 侧 mcp/list 读取磁盘配置做真实连接。
-        // 必须先等 enable 状态落盘，再更新本地列表驱动刷新，否则 agent 会读到旧开关。
         await persistCliMcpToUserDirectory(
           mcpPlatformService,
           {
@@ -445,18 +402,26 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
             name: targetServer.name,
             enabled,
             projectPath: targetServer.projectPath,
-            location: targetServer.location,
+            location: options?.location ?? targetServer.location,
           },
-          resolveMcpDirectoryService(),
-        ).catch((error) => {
-          logger.warn("[mcpStore] persist MCP enabled override failed", String(error));
-        });
+          resolveMcpDirectoryService(options?.directoryService, options?.workspaceIdentity),
+        );
       }
 
       set((state) => {
         const nextEnabledStates = { ...state.enabledStates, [id]: enabled };
+        const nextNativeServers = targetServer
+          ? state.nativeServers.map((native) =>
+              native.source === targetServer.source &&
+              native.name === targetServer.name &&
+              native.projectPath === targetServer.projectPath
+                ? { ...native, enabled }
+                : native,
+            )
+          : state.nativeServers;
         return {
           enabledStates: nextEnabledStates,
+          nativeServers: nextNativeServers,
           servers: state.servers.map((s) => (s.id === id ? { ...s, enabled } : s)),
         };
       });
@@ -581,15 +546,18 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       const workspaceChanged =
         path !== currentProjectPath || normalizedWorkspaceIdentity !== currentWorkspaceIdentity;
       const nextNativeServers = workspaceChanged ? [] : nativeServers;
+      // 修复依据：切工作区/宿主时清空 enabledStates，避免旧宿主的开关覆盖新宿主同名 server。
+      const nextEnabledStates = workspaceChanged ? {} : enabledStates;
       set({
         currentProjectPath: path,
         currentWorkspaceIdentity: normalizedWorkspaceIdentity,
         nativeServers: nextNativeServers,
+        enabledStates: nextEnabledStates,
         statusSnapshots: {},
         servers: buildServerList(
           config,
           nextNativeServers,
-          enabledStates,
+          nextEnabledStates,
           deletedPreloadMcpServers,
           workspaceChanged ? [] : servers,
         ),

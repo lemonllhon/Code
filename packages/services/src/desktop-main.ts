@@ -1,6 +1,7 @@
 // Main 平台装配的窄入口；只转出原实现，不创建第二套 Service/Repo owner。
 export {
   setDataBaseDir,
+  getConfiguredDataBaseDir,
   getDataBaseDir,
   getLCodeDataRootDir,
   getConversationWorkspaceDir,

@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { dirname, join, posix, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
@@ -194,10 +194,21 @@ async function appendTarEntry(
   parts: Buffer[],
   sourcePath: string,
   archivePath: string,
+  visitedRealDirs = new Set<string>(),
 ): Promise<void> {
-  const sourceStat = await lstat(sourcePath);
+  const linkStat = await lstat(sourcePath);
+  // 修复依据：computeRecursiveSize 遍历技能目录时会跟随符号链接，但打包阶段仅用 lstat
+  // 导致任何含软链文件/子目录的技能导出直接报 unsupported skill archive source；
+  // 改为安全解引用并记录 realpath 防循环。
+  const effectivePath = linkStat.isSymbolicLink() ? await realpath(sourcePath) : sourcePath;
+  const sourceStat = linkStat.isSymbolicLink() ? await stat(effectivePath) : linkStat;
 
   if (sourceStat.isDirectory()) {
+    const canonicalDir = await realpath(effectivePath).catch(() => effectivePath);
+    if (visitedRealDirs.has(canonicalDir)) {
+      return;
+    }
+    visitedRealDirs.add(canonicalDir);
     const directoryEntryPath = ensureTrailingSlash(archivePath);
     parts.push(
       createTarHeader({
@@ -208,14 +219,15 @@ async function appendTarEntry(
         typeFlag: "5",
       }),
     );
-    const children = (await readdir(sourcePath, { withFileTypes: true })).sort((left, right) =>
+    const children = (await readdir(effectivePath, { withFileTypes: true })).sort((left, right) =>
       left.name.localeCompare(right.name),
     );
     for (const child of children) {
       await appendTarEntry(
         parts,
-        join(sourcePath, child.name),
+        join(effectivePath, child.name),
         normalizeArchivePath(posix.join(archivePath, child.name)),
+        visitedRealDirs,
       );
     }
     return;
@@ -225,7 +237,7 @@ async function appendTarEntry(
     throw new Error(`unsupported skill archive source: ${sourcePath}`);
   }
 
-  const content = await readFile(sourcePath);
+  const content = await readFile(effectivePath);
   parts.push(
     createTarHeader({
       entryPath: archivePath,

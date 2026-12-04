@@ -31,6 +31,7 @@ import { CommandFileParser } from "../commands/commandFileParser.js";
 import type { ISettingService } from "../setting/setting.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 import { walkSkillMarkdownPaths } from "../skills/skillDiscoveryWalk.js";
+import { getUserCliConfigPath } from "../plugins/pluginConfigDiscovery.js";
 import type { ISettingsSyncService } from "./settingsSync.js";
 import { createAgentsFileMigration } from "./agentsFileMigration.js";
 
@@ -438,7 +439,8 @@ function getUserLcodePluginRoot(): string {
 }
 
 function getUserLcodeCliConfigPath(): string {
-  return join(resolveUserHomeDir(), ".lcode", "cli", "config.json");
+  // 修复依据：统一走 getUserCliConfigPath，遵循 LCODE_DATA_BASE_DIR 与 setDataBaseDir。
+  return getUserCliConfigPath();
 }
 
 function getWorkspaceLcodeConfigPath(workspacePath: string): string {
