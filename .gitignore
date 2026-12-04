@@ -195,6 +195,9 @@ nul
 !/packages/web/test/fixtures/sidebar-animation-rows.tsx
 !/packages/web/test/theme-quality.test.mjs
 !/packages/web/test/selection-theme.test.mjs
+!/packages/web/test/conversation-theme-typography.test.mjs
+!/packages/web/test/fixtures/conversation-theme-typography.html
+!/packages/web/test/fixtures/conversation-theme-typography.tsx
 !/packages/web/test/theme-quality-interaction-cases.mjs
 !/packages/web/test/welcome-layout-quality-cases.mjs
 !/packages/web/test/component-quality.test.mjs

@@ -140,10 +140,10 @@ function ToolLayoutComponent({
   // 动画长期占用渲染资源；运行态改由文案扫光和状态文字表达，图标保持静态。
   const summaryIcon = icon;
   // 运行态需要保留 kind 文案扫光，用来表达当前工具仍在进行中；
-  // 非运行态仍保持最浅文本色，避免摘要信息喧宾夺主。
+  // 非运行态使用会话主题的工具动作色，清晰区分动作动词、目标与次级路径。
   const kindLabelClassName = cn(
     "font-medium whitespace-nowrap shrink-0",
-    isRunning ? "animated-gradient-text" : "text-foreground-subtlest",
+    isRunning ? "animated-gradient-text" : "text-chat-tool-kind",
   );
 
   useEffect(() => {

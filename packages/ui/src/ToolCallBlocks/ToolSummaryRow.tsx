@@ -105,9 +105,7 @@ function SummaryLeadingContent({
   return (
     <>
       {showIcon ? (
-        <span className="shrink-0 text-foreground-subtlest [&_svg]:text-foreground-subtlest">
-          {icon}
-        </span>
+        <span className="shrink-0 text-chat-tool-kind [&_svg]:text-chat-tool-kind">{icon}</span>
       ) : null}
       {kindLabel != null && kindLabel !== false && kindLabel !== "" ? (
         <span
@@ -124,7 +122,7 @@ function SummaryLeadingContent({
       {sourceLabel ? (
         <span
           className={cn(
-            "shrink-0 rounded border border-border bg-background-alt px-1.5 py-0.5 text-ui-xs leading-none text-foreground-subtlest",
+            "shrink-0 rounded border border-border bg-background-alt px-1.5 py-0.5 text-ui-xs leading-none text-chat-meta",
             prioritizePrimaryText && "@max-[360px]/conversation:hidden",
           )}
         >
@@ -174,13 +172,11 @@ function SummaryContent({
   return (
     <div
       className={cn(
-        "tool-summary-content min-w-0 flex max-w-full items-center gap-2 text-foreground-subtlest",
+        "tool-summary-content min-w-0 flex max-w-full items-center gap-2 text-chat-meta",
         prioritizePrimaryText && "flex-1 overflow-hidden",
       )}
     >
-      {separator != null ? (
-        <span className="shrink-0 text-foreground-subtlest">{separator}</span>
-      ) : null}
+      {separator != null ? <span className="shrink-0 text-chat-meta">{separator}</span> : null}
       <QueuedSummaryContent
         contentKey={contentKey}
         contentRefreshVersion={contentRefreshVersion}

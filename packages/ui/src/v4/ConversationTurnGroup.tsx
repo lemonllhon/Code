@@ -1125,7 +1125,7 @@ function ConversationBackgroundResultWork({
         <div className="flex w-full border-b border-[var(--color-border)]/50 pb-2">
           <div
             data-testid={testId(TID_CHAT_BACKGROUND_RESULT_TITLE, unit.key)}
-            className="min-w-0 whitespace-pre-wrap break-words text-left text-ui-base text-[var(--color-foreground-subtle)]"
+            className="min-w-0 whitespace-pre-wrap break-words text-left text-ui-base text-chat-tool-target"
           >
             {title}
           </div>

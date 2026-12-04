@@ -222,9 +222,9 @@ function ConversationTurnNavigatorImpl({
                       <span
                         className={cn(
                           "block h-0.5 w-3 origin-left rounded-full transition-[height,opacity,transform,background-color] duration-150 ease-out motion-reduce:transition-none",
-                          visualState.colorTone === "focus" && "bg-foreground",
+                          visualState.colorTone === "focus" && "bg-chat-heading",
                           visualState.colorTone === "muted" &&
-                            (showScrollActiveColor ? "bg-foreground" : "bg-foreground-subtlest"),
+                            (showScrollActiveColor ? "bg-chat-heading" : "bg-foreground-subtlest"),
                         )}
                         style={{
                           opacity: showScrollActiveColor

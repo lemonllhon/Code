@@ -11,7 +11,7 @@ export function MarkdownBlockquote({ className, node: _node, ...props }: Markdow
   return (
     <blockquote
       className={cn(
-        "my-4 border-border border-l-2 pl-3 text-foreground-subtle",
+        "my-4 rounded-r-lg border-chat-quote-border border-l-2 bg-chat-quote-bg py-1.5 pr-3 pl-3 text-chat-em",
         "[&_p]:my-0 [&_p+p]:mt-2",
         className,
       )}

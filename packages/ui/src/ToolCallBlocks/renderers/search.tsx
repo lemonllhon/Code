@@ -92,7 +92,7 @@ export function SearchToolCallBlock(context: ToolCallBlockRenderContext) {
   const { toolCall } = toolCallNode;
   const searchPrimaryText = getSearchPrimaryText(intl, toolCall.input);
   const primaryText = useMemo(
-    () => <span className="truncate">{searchPrimaryText}</span>,
+    () => <span className="truncate text-chat-tool-target">{searchPrimaryText}</span>,
     [searchPrimaryText],
   );
 

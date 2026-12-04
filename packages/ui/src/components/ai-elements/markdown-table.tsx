@@ -1305,7 +1305,7 @@ export function MarkdownTable({ className, children, node: _node, ...props }: Ma
           <div className="min-h-0 overflow-auto rounded-xl border border-border bg-background">
             <table
               className={cn(
-                "w-max min-w-full border-separate border-spacing-0 text-ui-base [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-background",
+                "w-max min-w-full border-separate border-spacing-0 text-ui-base [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-chat-table-head-bg",
                 className,
               )}
               {...props}
@@ -1397,7 +1397,7 @@ export function MarkdownTableHead({ className, node: _node, ...props }: Markdown
   return (
     <th
       className={cn(
-        "border-border border-b px-3 py-2 text-left font-normal text-foreground-subtlest min-w-16 max-w-md whitespace-normal break-words",
+        "border-border border-b bg-chat-table-head-bg px-3 py-2 text-left font-medium text-chat-strong min-w-16 max-w-md whitespace-normal break-words",
         className,
       )}
       {...props}

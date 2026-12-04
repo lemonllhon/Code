@@ -81,9 +81,9 @@ export function ConversationHistoryTrigger({
             data-testid={testId}
             data-conversation-share-history-trigger={shared || undefined}
             data-history-open={String(open)}
-            className="group/history-message flex min-w-0 items-baseline gap-2 text-start text-ui-base text-foreground-subtle after:absolute after:inset-0 after:rounded-sm focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-input-border-focused"
+            className="group/history-message flex min-w-0 items-baseline gap-2 text-start text-ui-base text-chat-meta after:absolute after:inset-0 after:rounded-sm focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-input-border-focused"
           >
-            <span className="shrink-0">{label}</span>
+            <span className="shrink-0 font-medium text-chat-tool-target">{label}</span>
             {overview && !hideToolAction && (
               <span className="min-w-0 truncate">
                 {currentFailed

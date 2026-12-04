@@ -67,7 +67,7 @@ The canonical registry lives in `packages/ui/src/themeConfig.ts` (`THEME_OPTIONS
 Layering rules:
 
 - Dark-base themes activate with `dark` + `theme-<id>` on the document root; the `theme-<id>` block only overrides variables that differ from the `.dark` foundation. Light-base themes activate with `theme-<id>` only, layering diffs on the `:root`/`@theme` light foundation. `theme-<id>` must never be used as a subtree-forced class — local light-forcing keeps reusing the full `theme-zai-light` block.
-- New themes must not introduce new variable names, must not redefine `--color-icon-blue` or `--color-markdown-inline-code`, and must keep the transparent root background (Electron vibrancy).
+- All themes share the canonical CSS variable set (including the `--color-chat-*` conversation typography tokens defined in `specs/ui-theme-modes.md`). Do not add single-theme private variable names, do not redefine legacy `--color-icon-blue` or `--color-markdown-inline-code` compatibility aliases, and keep the transparent root background (Electron vibrancy).
 - Follow-system always resolves to the Zai pair, never to the new themes, and theme toggling shortcuts land on the opposite Zai side.
 - `dark:` utilities follow the selected root `.dark` class through the global custom variant. Prefer semantic tokens for theme styling; explicit user choice takes precedence over OS preference. Validate all seven palettes, including a selected base opposite to the OS.
 
@@ -197,6 +197,24 @@ The dynamic-workflow timeline draws with a feature-scoped token family:
   draft exists. Never `--color-destructive`, which on this feature belongs to a run that errored.
   It creates no agent avatar and colours none.
 - Full rules and the state-to-channel table live in `specs/workflow-run-status-presentation.md`.
+
+### Conversation element typography colors
+
+Conversation content uses the shared `--color-chat-*` token family (tailored per theme in `packages/ui/src/styles.css` and specified in `specs/ui-theme-modes.md`) so dense technical replies keep clear visual landmarks while preserving >= 4.5:1 WCAG AA contrast:
+
+- **Headings & Math & Active Turn Tick**: `--color-chat-heading`
+- **Strong emphasis & Table Header text**: `--color-chat-strong`
+- **Italic emphasis & Blockquote text**: `--color-chat-em`, paired with `--color-chat-quote-border` and `--color-chat-quote-bg`
+- **Inline code**: `--color-chat-inline-code-fg`, `--color-chat-inline-code-bg`, and `--color-chat-inline-code-border`
+- **Links & File citations**: `--color-chat-link`
+- **List markers (`ul`/`ol`)**: `--color-chat-list-marker`
+- **Table header surface**: `--color-chat-table-head-bg` (opaque so sticky headers never bleed through)
+- **Code fence language label**: `--color-chat-code-label`
+- **Reasoning trigger & guide rail**: `--color-chat-reasoning`
+- **Tool action verb / icon & target**: `--color-chat-tool-kind`, `--color-chat-tool-target`
+- **Timeline system markers**: `--color-chat-marker`
+- **User bubble text**: `--color-chat-user-fg`
+- **Secondary metadata, timestamps & strikethrough**: `--color-chat-meta`
 
 ### Overlay and utility colors
 

@@ -58,10 +58,7 @@ export function ConversationLiveToolSummary({
     fallbackStartedAt: row.createdAt,
   });
   const runningElapsedNode = runningElapsedLabel ? (
-    <span
-      data-testid="conversation-live-tool-elapsed"
-      className="tabular-nums text-foreground-subtlest"
-    >
+    <span data-testid="conversation-live-tool-elapsed" className="tabular-nums text-chat-meta">
       {runningElapsedLabel}
     </span>
   ) : null;
@@ -129,7 +126,7 @@ export function ConversationLiveToolSummary({
     <div className="min-w-0">
       <ToolLayout
         toolId={row.toolCallId}
-        icon={<Icon className="size-4 shrink-0 text-foreground-subtle" />}
+        icon={<Icon className="size-4 shrink-0 text-chat-tool-kind" />}
         canToggle={false}
         isRunning={isToolRunning}
         kindLabel={kindLabel}
@@ -146,7 +143,7 @@ export function ConversationLiveToolSummary({
         <div
           data-testid="conversation-live-bash-tail"
           title={bashTailLine}
-          className="mt-1 truncate ps-6 font-mono text-ui-xs text-foreground-subtlest"
+          className="mt-1 truncate ps-6 font-mono text-ui-xs text-chat-meta"
         >
           {bashTailLine}
         </div>

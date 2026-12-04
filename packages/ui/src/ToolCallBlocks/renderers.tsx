@@ -84,7 +84,7 @@ export function renderFileChip({
     return (
       <button
         type="button"
-        className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-foreground-subtle hover:underline"
+        className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-chat-tool-target hover:underline"
         title={chipTitle}
         onMouseDown={(event) => {
           event.preventDefault();
@@ -96,14 +96,14 @@ export function renderFileChip({
         }}
       >
         <FileDisplayIcon src={descriptor.fileIconSrc} size={16} className="size-4 shrink-0" />
-        <span className="min-w-0 truncate text-foreground-subtle">{getPathLeaf(summary.path)}</span>
+        <span className="min-w-0 truncate text-chat-tool-target">{getPathLeaf(summary.path)}</span>
       </button>
     );
   }
 
   return (
     <span
-      className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-foreground-subtle"
+      className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-chat-tool-target"
       title={chipTitle}
     >
       <FileDisplayIcon src={descriptor.fileIconSrc} size={16} className="size-4 shrink-0" />
@@ -118,7 +118,7 @@ export function renderFilePath(path: string | null | undefined, basePath?: strin
   }
 
   return (
-    <span className="min-w-0 truncate text-foreground-subtlest @max-[360px]/conversation:hidden">
+    <span className="min-w-0 truncate text-chat-meta @max-[360px]/conversation:hidden">
       {/* 窄会话流里父目录会与文件名争抢空间，Read/Edit 最终只剩动作标签和省略号。
           小容器隐藏次要路径，让文件名继续承担主识别信息。 */}
       {getFileDisplayPath(path, basePath)}

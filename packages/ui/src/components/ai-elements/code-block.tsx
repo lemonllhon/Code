@@ -227,7 +227,7 @@ export const CodeBlockFilename = ({
   className,
   ...props
 }: HTMLAttributes<HTMLSpanElement>) => (
-  <span className={cn("font-mono", className)} {...props}>
+  <span className={cn("font-mono text-chat-code-label", className)} {...props}>
     {children}
   </span>
 );

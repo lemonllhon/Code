@@ -297,7 +297,7 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
   const secondaryTextNode = useMemo(
     // 收起态 command 属于摘要正文，使用 UI sans 与同一行文案保持一致；
     // 展开后的完整命令仍保留 font-mono，便于阅读和复制技术内容。
-    () => <code className="truncate font-sans">{secondaryText}</code>,
+    () => <code className="truncate font-sans text-chat-tool-target">{secondaryText}</code>,
     [secondaryText],
   );
   const renderContent = useCallback(
@@ -368,10 +368,7 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
         secondaryText={isOfficeMode ? undefined : secondaryTextNode}
         statusLabel={
           isRunning && runningElapsedLabel ? (
-            <span
-              data-testid="execute-tool-elapsed"
-              className="tabular-nums text-foreground-subtlest"
-            >
+            <span data-testid="execute-tool-elapsed" className="tabular-nums text-chat-meta">
               {runningElapsedLabel}
             </span>
           ) : (

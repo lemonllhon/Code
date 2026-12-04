@@ -1266,7 +1266,7 @@ const UserInputRowView = memo(function UserInputRowView({
       {status ? (
         <div
           data-v4-user-input-status="true"
-          className="mt-1 text-right text-ui-sm text-foreground-subtlest"
+          className="mt-1 text-right text-ui-sm text-chat-meta"
           aria-live="polite"
         >
           {status}
@@ -1472,7 +1472,7 @@ export const ConversationAssistantTextActions = memo(function ConversationAssist
       {/* 旧 conversation surface 删除后，V4 动作栏漏掉了消息创建时间；
           时间是 row.createdAt 的只读派生展示，不新增 renderer 状态。 */}
       {timeLabel ? (
-        <span className="select-none text-ui-sm text-foreground-subtlest">{timeLabel}</span>
+        <span className="select-none text-ui-sm text-chat-meta">{timeLabel}</span>
       ) : null}
     </MessageActions>
   );
@@ -1632,37 +1632,25 @@ const TurnHeaderRowView = memo(function TurnHeaderRowView({ row }: { row: TurnHe
   return (
     <RowShell
       rowId={row.rowId}
-      className="border-b border-[var(--color-border)] py-1 text-ui-sm text-[var(--color-foreground-subtle)]"
+      className="border-b border-[var(--color-border)] py-1 text-ui-sm text-chat-meta"
     >
       turn · {row.origin} · {row.state}
     </RowShell>
   );
 });
 
-/** 分隔线图标（对齐旧版 synthetic-timeline dividers：size-3.5 subtle）。 */
+/** 分隔线图标（对齐旧版 synthetic-timeline dividers：size-3.5 主题里程碑色）。 */
 const MARKER_ARCHIVE_ICON = (
-  <ArchiveIcon
-    aria-hidden="true"
-    className="size-3.5 shrink-0 text-[var(--color-foreground-subtle)]"
-  />
+  <ArchiveIcon aria-hidden="true" className="size-3.5 shrink-0 text-chat-marker" />
 );
 const MARKER_FORK_ICON = (
-  <GitBranchIcon
-    aria-hidden="true"
-    className="size-3.5 shrink-0 text-[var(--color-foreground-subtle)]"
-  />
+  <GitBranchIcon aria-hidden="true" className="size-3.5 shrink-0 text-chat-marker" />
 );
 const MARKER_GOAL_ICON = (
-  <GoalIcon
-    aria-hidden="true"
-    className="size-3.5 shrink-0 text-[var(--color-foreground-subtle)]"
-  />
+  <GoalIcon aria-hidden="true" className="size-3.5 shrink-0 text-chat-marker" />
 );
 const MARKER_MODEL_ICON = (
-  <ArrowRightLeftIcon
-    aria-hidden="true"
-    className="size-3.5 shrink-0 text-[var(--color-foreground-subtle)]"
-  />
+  <ArrowRightLeftIcon aria-hidden="true" className="size-3.5 shrink-0 text-chat-marker" />
 );
 
 /**
@@ -1693,8 +1681,7 @@ function MarkerDividerRow({
   onClick?: () => void;
 }) {
   const clickable = Boolean(onClick);
-  const rowClassName =
-    "flex w-full items-center gap-3 px-4 py-2 text-ui-base text-[var(--color-foreground-subtle)]";
+  const rowClassName = "flex w-full items-center gap-3 px-4 py-2 text-ui-base text-chat-marker";
   const inner = (
     <>
       <div aria-hidden="true" className="h-px min-w-8 flex-1 bg-border/50" />
@@ -2037,7 +2024,7 @@ const SubagentRowView = memo(function SubagentRowView({ row }: { row: SubagentRo
   );
   return (
     <RowShell rowId={row.rowId}>
-      <div className="text-ui-sm text-[var(--color-foreground-subtle)]">{summary}</div>
+      <div className="text-ui-sm text-chat-meta">{summary}</div>
     </RowShell>
   );
 });

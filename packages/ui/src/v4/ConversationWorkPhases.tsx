@@ -23,7 +23,7 @@ function WorkPhase({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="inline-flex max-w-full items-center gap-2 text-left text-ui-base text-foreground-subtle"
+        className="inline-flex max-w-full items-center gap-2 text-left text-ui-base text-chat-tool-target"
       >
         <ChevronRightIcon
           aria-hidden

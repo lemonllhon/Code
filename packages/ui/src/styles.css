@@ -407,6 +407,25 @@ textarea:autofill:focus {
   --color-plugin-node-foreground: var(--color-amber-600);
   --color-plugin-paid-plan-badge: #ffe3c8;
   --color-plugin-paid-plan-badge-foreground: #4b280f;
+  /* 会话页面多色语义 token（基底定义，供 Tailwind 生成 text/bg/border-chat-* 工具类，七套主题各自精调）。 */
+  --color-chat-heading: #24478f;
+  --color-chat-strong: #0f5c4e;
+  --color-chat-em: #6b3fa0;
+  --color-chat-quote-border: #5b76a8;
+  --color-chat-quote-bg: rgba(36, 71, 143, 0.045);
+  --color-chat-inline-code-fg: #b83b28;
+  --color-chat-inline-code-bg: #f7ece9;
+  --color-chat-inline-code-border: #e7cfc8;
+  --color-chat-link: #0369a1;
+  --color-chat-list-marker: #2b6cb0;
+  --color-chat-table-head-bg: #edf2f7;
+  --color-chat-code-label: #0f6e6e;
+  --color-chat-reasoning: #6d44b8;
+  --color-chat-tool-kind: #0f7063;
+  --color-chat-tool-target: #334155;
+  --color-chat-marker: #3b5998;
+  --color-chat-user-fg: #10243a;
+  --color-chat-meta: #5c6b7f;
 }
 
 .dark {
@@ -560,6 +579,24 @@ textarea:autofill:focus {
   --color-plugin-node-foreground: var(--color-amber-300);
   --color-plugin-paid-plan-badge: #5a341b;
   --color-plugin-paid-plan-badge-foreground: #ffd8b8;
+  --color-chat-heading: #9db2ff;
+  --color-chat-strong: #f6d08a;
+  --color-chat-em: #d4b8f8;
+  --color-chat-quote-border: #7c8ad6;
+  --color-chat-quote-bg: rgba(138, 153, 221, 0.08);
+  --color-chat-inline-code-fg: #f79d7e;
+  --color-chat-inline-code-bg: #261d1b;
+  --color-chat-inline-code-border: #4a342e;
+  --color-chat-link: #67c3ff;
+  --color-chat-list-marker: #8a99dd;
+  --color-chat-table-head-bg: #191a23;
+  --color-chat-code-label: #6ee7d8;
+  --color-chat-reasoning: #c4a5ff;
+  --color-chat-tool-kind: #5eead4;
+  --color-chat-tool-target: #d4d4dc;
+  --color-chat-marker: #93c5fd;
+  --color-chat-user-fg: #f4f7ff;
+  --color-chat-meta: #9898a6;
 }
 
 /* 原因：旧主题把 selected/hover/surface 设为同色，导航和筛选失去状态区别。
@@ -615,24 +652,24 @@ textarea:autofill:focus {
   --color-git-untracked: #1e8a3e;
   --color-git-ignored: var(--color-foreground-subtlest);
   --color-git-descendant: #e07b00;
-  --color-file-node: rgba(26, 112, 184, 0.1);
-  --color-file-node-hover: rgba(26, 112, 184, 0.16);
-  --color-file-node-foreground: #1a70b8;
-  --color-skill-node: rgba(116, 83, 176, 0.1);
-  --color-skill-node-hover: rgba(116, 83, 176, 0.16);
-  --color-skill-node-foreground: #7453b0;
-  --color-command-node: rgba(86, 98, 112, 0.1);
-  --color-command-node-hover: rgba(86, 98, 112, 0.16);
-  --color-command-node-foreground: #566270;
-  --color-subagent-node: rgba(111, 122, 47, 0.1);
-  --color-subagent-node-hover: rgba(111, 122, 47, 0.16);
-  --color-subagent-node-foreground: #6f7a2f;
-  --color-session-node: rgba(20, 128, 122, 0.1);
-  --color-session-node-hover: rgba(20, 128, 122, 0.16);
-  --color-session-node-foreground: #14807a;
-  --color-plugin-node: rgba(184, 122, 26, 0.1);
-  --color-plugin-node-hover: rgba(184, 122, 26, 0.16);
-  --color-plugin-node-foreground: #b87a1a;
+  --color-file-node: rgba(17, 88, 150, 0.1);
+  --color-file-node-hover: rgba(17, 88, 150, 0.16);
+  --color-file-node-foreground: #115896;
+  --color-skill-node: rgba(93, 63, 153, 0.1);
+  --color-skill-node-hover: rgba(93, 63, 153, 0.16);
+  --color-skill-node-foreground: #5d3f99;
+  --color-command-node: rgba(66, 78, 92, 0.1);
+  --color-command-node-hover: rgba(66, 78, 92, 0.16);
+  --color-command-node-foreground: #424e5c;
+  --color-subagent-node: rgba(77, 87, 26, 0.1);
+  --color-subagent-node-hover: rgba(77, 87, 26, 0.16);
+  --color-subagent-node-foreground: #4d571a;
+  --color-session-node: rgba(14, 102, 97, 0.1);
+  --color-session-node-hover: rgba(14, 102, 97, 0.16);
+  --color-session-node-foreground: #0e6661;
+  --color-plugin-node: rgba(133, 83, 13, 0.1);
+  --color-plugin-node-hover: rgba(133, 83, 13, 0.16);
+  --color-plugin-node-foreground: #85530d;
   --color-plugin-paid-plan-badge: #ffe3c8;
   --color-plugin-paid-plan-badge-foreground: #4b280f;
   --color-background: #f8fafc;
@@ -707,6 +744,25 @@ textarea:autofill:focus {
   --color-terminal-selection-inactive: color-mix(in oklab, #1e293b 16%, transparent);
   --animated-gradient-text-strong: #1e293b;
   --animated-gradient-text-soft: color-mix(in oklab, #1e293b 22%, transparent);
+  /* 局部强制浅色也复用 .theme-zai-light 完整块，必须显式覆盖全部 --color-chat-* 防止深色根串色。 */
+  --color-chat-heading: #24478f;
+  --color-chat-strong: #0f5c4e;
+  --color-chat-em: #6b3fa0;
+  --color-chat-quote-border: #5b76a8;
+  --color-chat-quote-bg: rgba(36, 71, 143, 0.045);
+  --color-chat-inline-code-fg: #b83b28;
+  --color-chat-inline-code-bg: #f7ece9;
+  --color-chat-inline-code-border: #e7cfc8;
+  --color-chat-link: #0369a1;
+  --color-chat-list-marker: #2b6cb0;
+  --color-chat-table-head-bg: #edf2f7;
+  --color-chat-code-label: #0f6e6e;
+  --color-chat-reasoning: #6d44b8;
+  --color-chat-tool-kind: #0f7063;
+  --color-chat-tool-target: #334155;
+  --color-chat-marker: #3b5998;
+  --color-chat-user-fg: #10243a;
+  --color-chat-meta: #5c6b7f;
 }
 
 .theme-zai-dark {
@@ -761,24 +817,24 @@ textarea:autofill:focus {
   --color-git-untracked: #46bf72;
   --color-git-ignored: var(--color-foreground-subtlest);
   --color-git-descendant: #ff8a30;
-  --color-file-node: rgba(112, 174, 224, 0.16);
-  --color-file-node-hover: rgba(112, 174, 224, 0.22);
-  --color-file-node-foreground: #8fc5ef;
-  --color-skill-node: rgba(166, 137, 218, 0.16);
-  --color-skill-node-hover: rgba(166, 137, 218, 0.22);
-  --color-skill-node-foreground: #bda5e6;
-  --color-command-node: rgba(154, 166, 180, 0.14);
-  --color-command-node-hover: rgba(154, 166, 180, 0.2);
-  --color-command-node-foreground: #b5c0cc;
-  --color-subagent-node: rgba(183, 189, 117, 0.16);
-  --color-subagent-node-hover: rgba(183, 189, 117, 0.22);
-  --color-subagent-node-foreground: #c8cd90;
-  --color-session-node: rgba(104, 196, 188, 0.16);
-  --color-session-node-hover: rgba(104, 196, 188, 0.22);
-  --color-session-node-foreground: #93d8d2;
-  --color-plugin-node: rgba(224, 174, 112, 0.16);
-  --color-plugin-node-hover: rgba(224, 174, 112, 0.22);
-  --color-plugin-node-foreground: #efc58f;
+  --color-file-node: rgba(147, 203, 245, 0.16);
+  --color-file-node-hover: rgba(147, 203, 245, 0.22);
+  --color-file-node-foreground: #93cbf5;
+  --color-skill-node: rgba(202, 180, 242, 0.16);
+  --color-skill-node-hover: rgba(202, 180, 242, 0.22);
+  --color-skill-node-foreground: #cab4f2;
+  --color-command-node: rgba(193, 203, 214, 0.14);
+  --color-command-node-hover: rgba(193, 203, 214, 0.2);
+  --color-command-node-foreground: #c1cbd6;
+  --color-subagent-node: rgba(210, 216, 150, 0.16);
+  --color-subagent-node-hover: rgba(210, 216, 150, 0.22);
+  --color-subagent-node-foreground: #d2d896;
+  --color-session-node: rgba(142, 224, 216, 0.16);
+  --color-session-node-hover: rgba(142, 224, 216, 0.22);
+  --color-session-node-foreground: #8ee0d8;
+  --color-plugin-node: rgba(245, 204, 149, 0.16);
+  --color-plugin-node-hover: rgba(245, 204, 149, 0.22);
+  --color-plugin-node-foreground: #f5cc95;
   --color-plugin-paid-plan-badge: #5a341b;
   --color-plugin-paid-plan-badge-foreground: #ffd8b8;
   --color-background: #0c0c0e;
@@ -853,6 +909,24 @@ textarea:autofill:focus {
   --color-terminal-selection-inactive: color-mix(in oklab, #8a99dd 16%, transparent);
   --animated-gradient-text-strong: #fafafa;
   --animated-gradient-text-soft: color-mix(in oklab, #fafafa 22%, transparent);
+  --color-chat-heading: #9db2ff;
+  --color-chat-strong: #f6d08a;
+  --color-chat-em: #d4b8f8;
+  --color-chat-quote-border: #7c8ad6;
+  --color-chat-quote-bg: rgba(138, 153, 221, 0.08);
+  --color-chat-inline-code-fg: #f79d7e;
+  --color-chat-inline-code-bg: #261d1b;
+  --color-chat-inline-code-border: #4a342e;
+  --color-chat-link: #67c3ff;
+  --color-chat-list-marker: #8a99dd;
+  --color-chat-table-head-bg: #191a23;
+  --color-chat-code-label: #6ee7d8;
+  --color-chat-reasoning: #c4a5ff;
+  --color-chat-tool-kind: #5eead4;
+  --color-chat-tool-target: #d4d4dc;
+  --color-chat-marker: #93c5fd;
+  --color-chat-user-fg: #f4f7ff;
+  --color-chat-meta: #9898a6;
 }
 
 /* Trace 风格主题：组件只读语义 token，数据/节点色继承明暗基底。
@@ -930,6 +1004,42 @@ textarea:autofill:focus {
   --color-terminal-selection-inactive: color-mix(in oklab, #7a6349 16%, transparent);
   --animated-gradient-text-strong: #44392c;
   --animated-gradient-text-soft: color-mix(in oklab, #44392c 22%, transparent);
+  --color-file-node: rgba(21, 84, 128, 0.1);
+  --color-file-node-hover: rgba(21, 84, 128, 0.16);
+  --color-file-node-foreground: #155480;
+  --color-skill-node: rgba(99, 60, 122, 0.1);
+  --color-skill-node-hover: rgba(99, 60, 122, 0.16);
+  --color-skill-node-foreground: #633c7a;
+  --color-command-node: rgba(82, 70, 58, 0.1);
+  --color-command-node-hover: rgba(82, 70, 58, 0.16);
+  --color-command-node-foreground: #52463a;
+  --color-subagent-node: rgba(74, 89, 28, 0.1);
+  --color-subagent-node-hover: rgba(74, 89, 28, 0.16);
+  --color-subagent-node-foreground: #4a591c;
+  --color-session-node: rgba(22, 94, 86, 0.1);
+  --color-session-node-hover: rgba(22, 94, 86, 0.16);
+  --color-session-node-foreground: #165e56;
+  --color-plugin-node: rgba(135, 69, 16, 0.1);
+  --color-plugin-node-hover: rgba(135, 69, 16, 0.16);
+  --color-plugin-node-foreground: #874510;
+  --color-chat-heading: #8f3b1a;
+  --color-chat-strong: #235a54;
+  --color-chat-em: #6a4375;
+  --color-chat-quote-border: #b36a43;
+  --color-chat-quote-bg: rgba(143, 59, 26, 0.055);
+  --color-chat-inline-code-fg: #9e2f3d;
+  --color-chat-inline-code-bg: #f4e8e1;
+  --color-chat-inline-code-border: #e2cbc1;
+  --color-chat-link: #1d5d8a;
+  --color-chat-list-marker: #a65a28;
+  --color-chat-table-head-bg: #efe6d8;
+  --color-chat-code-label: #2e6650;
+  --color-chat-reasoning: #6f4685;
+  --color-chat-tool-kind: #356846;
+  --color-chat-tool-target: #5a4734;
+  --color-chat-marker: #7a5230;
+  --color-chat-user-fg: #33271a;
+  --color-chat-meta: #70604d;
 }
 
 .theme-midnight-blue {
@@ -1005,6 +1115,42 @@ textarea:autofill:focus {
   --color-terminal-selection-inactive: color-mix(in oklab, #0c6098 16%, transparent);
   --animated-gradient-text-strong: #102d44;
   --animated-gradient-text-soft: color-mix(in oklab, #102d44 22%, transparent);
+  --color-file-node: rgba(10, 82, 135, 0.1);
+  --color-file-node-hover: rgba(10, 82, 135, 0.16);
+  --color-file-node-foreground: #0a5287;
+  --color-skill-node: rgba(86, 58, 156, 0.1);
+  --color-skill-node-hover: rgba(86, 58, 156, 0.16);
+  --color-skill-node-foreground: #563a9c;
+  --color-command-node: rgba(49, 79, 102, 0.1);
+  --color-command-node-hover: rgba(49, 79, 102, 0.16);
+  --color-command-node-foreground: #314f66;
+  --color-subagent-node: rgba(70, 94, 26, 0.1);
+  --color-subagent-node-hover: rgba(70, 94, 26, 0.16);
+  --color-subagent-node-foreground: #465e1a;
+  --color-session-node: rgba(9, 97, 89, 0.1);
+  --color-session-node-hover: rgba(9, 97, 89, 0.16);
+  --color-session-node-foreground: #096159;
+  --color-plugin-node: rgba(133, 69, 11, 0.1);
+  --color-plugin-node-hover: rgba(133, 69, 11, 0.16);
+  --color-plugin-node-foreground: #85450b;
+  --color-chat-heading: #0a548a;
+  --color-chat-strong: #3b3085;
+  --color-chat-em: #663d7a;
+  --color-chat-quote-border: #2b7fb8;
+  --color-chat-quote-bg: rgba(12, 96, 152, 0.06);
+  --color-chat-inline-code-fg: #a83b24;
+  --color-chat-inline-code-bg: #f7ebe7;
+  --color-chat-inline-code-border: #e0c6be;
+  --color-chat-link: #005fa3;
+  --color-chat-list-marker: #1570a6;
+  --color-chat-table-head-bg: #dceefa;
+  --color-chat-code-label: #0d6b66;
+  --color-chat-reasoning: #5b3fa3;
+  --color-chat-tool-kind: #0d6e5f;
+  --color-chat-tool-target: #1d4666;
+  --color-chat-marker: #22608a;
+  --color-chat-user-fg: #0b2236;
+  --color-chat-meta: #3e637d;
 }
 
 .theme-forest-dark {
@@ -1080,6 +1226,42 @@ textarea:autofill:focus {
   --color-terminal-selection-inactive: color-mix(in oklab, #356e3b 16%, transparent);
   --animated-gradient-text-strong: #1d3321;
   --animated-gradient-text-soft: color-mix(in oklab, #1d3321 22%, transparent);
+  --color-file-node: rgba(18, 86, 122, 0.1);
+  --color-file-node-hover: rgba(18, 86, 122, 0.16);
+  --color-file-node-foreground: #12567a;
+  --color-skill-node: rgba(89, 59, 145, 0.1);
+  --color-skill-node-hover: rgba(89, 59, 145, 0.16);
+  --color-skill-node-foreground: #593b91;
+  --color-command-node: rgba(57, 82, 64, 0.1);
+  --color-command-node-hover: rgba(57, 82, 64, 0.16);
+  --color-command-node-foreground: #395240;
+  --color-subagent-node: rgba(89, 76, 14, 0.1);
+  --color-subagent-node-hover: rgba(89, 76, 14, 0.16);
+  --color-subagent-node-foreground: #594c0e;
+  --color-session-node: rgba(11, 97, 87, 0.1);
+  --color-session-node-hover: rgba(11, 97, 87, 0.16);
+  --color-session-node-foreground: #0b6157;
+  --color-plugin-node: rgba(133, 69, 11, 0.1);
+  --color-plugin-node-hover: rgba(133, 69, 11, 0.16);
+  --color-plugin-node-foreground: #85450b;
+  --color-chat-heading: #255d2e;
+  --color-chat-strong: #784316;
+  --color-chat-em: #623f75;
+  --color-chat-quote-border: #4d8554;
+  --color-chat-quote-bg: rgba(53, 110, 59, 0.06);
+  --color-chat-inline-code-fg: #a63a2b;
+  --color-chat-inline-code-bg: #f6ece6;
+  --color-chat-inline-code-border: #dfcac0;
+  --color-chat-link: #145c82;
+  --color-chat-list-marker: #35733e;
+  --color-chat-table-head-bg: #e2efdc;
+  --color-chat-code-label: #146666;
+  --color-chat-reasoning: #5f4199;
+  --color-chat-tool-kind: #136966;
+  --color-chat-tool-target: #2c4d35;
+  --color-chat-marker: #3a6646;
+  --color-chat-user-fg: #122616;
+  --color-chat-meta: #4a644b;
 }
 
 .theme-cinnabar {
@@ -1155,6 +1337,42 @@ textarea:autofill:focus {
   --color-terminal-selection-inactive: color-mix(in oklab, #b83a2f 16%, transparent);
   --animated-gradient-text-strong: #3e1f1a;
   --animated-gradient-text-soft: color-mix(in oklab, #3e1f1a 22%, transparent);
+  --color-file-node: rgba(23, 78, 130, 0.1);
+  --color-file-node-hover: rgba(23, 78, 130, 0.16);
+  --color-file-node-foreground: #174e82;
+  --color-skill-node: rgba(94, 54, 138, 0.1);
+  --color-skill-node-hover: rgba(94, 54, 138, 0.16);
+  --color-skill-node-foreground: #5e368a;
+  --color-command-node: rgba(82, 60, 57, 0.1);
+  --color-command-node-hover: rgba(82, 60, 57, 0.16);
+  --color-command-node-foreground: #523c39;
+  --color-subagent-node: rgba(69, 89, 23, 0.1);
+  --color-subagent-node-hover: rgba(69, 89, 23, 0.16);
+  --color-subagent-node-foreground: #455917;
+  --color-session-node: rgba(13, 89, 82, 0.1);
+  --color-session-node-hover: rgba(13, 89, 82, 0.16);
+  --color-session-node-foreground: #0d5952;
+  --color-plugin-node: rgba(133, 67, 11, 0.1);
+  --color-plugin-node-hover: rgba(133, 67, 11, 0.16);
+  --color-plugin-node-foreground: #85430b;
+  --color-chat-heading: #a82d23;
+  --color-chat-strong: #1d466e;
+  --color-chat-em: #753564;
+  --color-chat-quote-border: #c45347;
+  --color-chat-quote-bg: rgba(184, 58, 47, 0.055);
+  --color-chat-inline-code-fg: #0f6159;
+  --color-chat-inline-code-bg: #e7f1ee;
+  --color-chat-inline-code-border: #c4dcd6;
+  --color-chat-link: #1a538a;
+  --color-chat-list-marker: #b83f33;
+  --color-chat-table-head-bg: #fae2db;
+  --color-chat-code-label: #1d567a;
+  --color-chat-reasoning: #663d94;
+  --color-chat-tool-kind: #1b664b;
+  --color-chat-tool-target: #593028;
+  --color-chat-marker: #8a4439;
+  --color-chat-user-fg: #2e1410;
+  --color-chat-meta: #754940;
 }
 
 .theme-inkpurple {
@@ -1230,6 +1448,42 @@ textarea:autofill:focus {
   --color-terminal-selection-inactive: color-mix(in oklab, #a78bfa 16%, transparent);
   --animated-gradient-text-strong: #f5effa;
   --animated-gradient-text-soft: color-mix(in oklab, #f5effa 22%, transparent);
+  --color-file-node: rgba(138, 213, 255, 0.16);
+  --color-file-node-hover: rgba(138, 213, 255, 0.22);
+  --color-file-node-foreground: #8ad5ff;
+  --color-skill-node: rgba(216, 180, 254, 0.16);
+  --color-skill-node-hover: rgba(216, 180, 254, 0.22);
+  --color-skill-node-foreground: #d8b4fe;
+  --color-command-node: rgba(203, 213, 225, 0.14);
+  --color-command-node-hover: rgba(203, 213, 225, 0.2);
+  --color-command-node-foreground: #cbd5e1;
+  --color-subagent-node: rgba(212, 224, 139, 0.16);
+  --color-subagent-node-hover: rgba(212, 224, 139, 0.22);
+  --color-subagent-node-foreground: #d4e08b;
+  --color-session-node: rgba(110, 231, 216, 0.16);
+  --color-session-node-hover: rgba(110, 231, 216, 0.22);
+  --color-session-node-foreground: #6ee7d8;
+  --color-plugin-node: rgba(252, 208, 136, 0.16);
+  --color-plugin-node-hover: rgba(252, 208, 136, 0.22);
+  --color-plugin-node-foreground: #fcd088;
+  --color-chat-heading: #c4b5fd;
+  --color-chat-strong: #f7cf86;
+  --color-chat-em: #f0abcb;
+  --color-chat-quote-border: #9d7cf2;
+  --color-chat-quote-bg: rgba(167, 139, 250, 0.09);
+  --color-chat-inline-code-fg: #fba38d;
+  --color-chat-inline-code-bg: #2e2027;
+  --color-chat-inline-code-border: #5a3946;
+  --color-chat-link: #7dd3fc;
+  --color-chat-list-marker: #b794f6;
+  --color-chat-table-head-bg: #241e32;
+  --color-chat-code-label: #6ee7b7;
+  --color-chat-reasoning: #d8b4fe;
+  --color-chat-tool-kind: #5eead4;
+  --color-chat-tool-target: #ddd2ea;
+  --color-chat-marker: #93c5fd;
+  --color-chat-user-fg: #fbf8ff;
+  --color-chat-meta: #b0a0c4;
 }
 
 @layer base {
@@ -1571,7 +1825,7 @@ textarea:autofill:focus {
   }
 
   100% {
-    color: var(--color-foreground-subtlest);
+    color: var(--color-chat-list-marker);
   }
 }
 
@@ -3132,4 +3386,22 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
 
 .prompt-mention[data-mention-category="plugins"]::before {
   border-radius: var(--radius-sm);
+}
+
+/* Streamdown 原生标签（斜体、删除线、分隔线、KaTeX 公式）按当前主题会话色板投影，
+   避免为每个行内节点新增 React 包装而增加流式重渲染开销。 */
+.lcode-message-response em {
+  color: var(--color-chat-em);
+}
+
+.lcode-message-response del {
+  color: var(--color-chat-meta);
+}
+
+.lcode-message-response hr {
+  border-color: color-mix(in oklab, var(--color-chat-quote-border) 35%, var(--color-border));
+}
+
+.lcode-message-response .katex {
+  color: var(--color-chat-heading);
 }

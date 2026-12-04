@@ -72,6 +72,124 @@ flowchart LR
 - 保持紧凑圆角、语义状态、清晰层级、减少动态效果；尊重 prefers-reduced-motion。共享组件修复影响 Desktop 和 Web。
 - 普通 Button 默认单行，长文案换行仅由局部响应式布局选择；完整表单、浮层和状态验收遵循 frontend-component-quality.md。
 
+## 会话页面元素多色字体配色（2026-12-04）
+
+### 问题背景与产品规则
+
+此前会话页正文、标题、加粗、行内代码、列表序号/圆点、引用块、表头、推理思考、工具调用动作和系统时间线分隔线几乎全部落回 `foreground` / `foreground-subtle` / `foreground-subtlest` 单一灰褐/灰白阶，高密度技术回复（含大量行内代码、路径、哈希、列表与工具记录）缺少语义色彩锚点，视觉上显扁平、杂乱、难以快速扫读。
+
+本规格为会话页所有主要展示元素建立统一的语义颜色变量族 `--color-chat-*`，并同步校准 7 套主题的 6 组用户提及节点色（`file` / `skill` / `command` / `subagent` / `session` / `plugin`）。所有 7 套主题共享同一组语义变量名，不引入单主题私有变量，也不修改 Electron 透明根背景与既有 `--color-icon-blue`、`--color-markdown-inline-code` 兼容变量。
+
+### 会话页元素与语义 Token 映射
+
+| 会话页面区域   | 具体元素                                                                                   | 语义 Token                                                                                        | 设计职责                                                         |
+| -------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 助手正文       | 普通段落、表格正文单元格                                                                   | `--color-foreground`（既有）                                                                      | 保持冷静高对比主阅读墨色，不喧宾夺主                             |
+| 助手正文       | Markdown 标题 `h1`–`h6`、KaTeX 公式、左侧轮次导航当前刻度                                  | `--color-chat-heading`                                                                            | 章节锚点，呼应主题主色调                                         |
+| 助手正文       | Markdown 加粗 `strong`（升级为 `font-semibold`）、Markdown 表头 `th` 文字                  | `--color-chat-strong`                                                                             | 关键结论与列标题强调，Windows 中文字体下也有清晰区分             |
+| 助手正文       | Markdown 斜体 `em`、引用块 `blockquote` 正文                                               | `--color-chat-em`                                                                                 | 文学性注释与引用语态                                             |
+| 助手正文       | 引用块左侧竖线与微弱底色、水平分隔线 `hr` 混合色                                           | `--color-chat-quote-border` / `--color-chat-quote-bg`                                             | 清晰框定引用内容                                                 |
+| 助手正文       | Markdown 行内代码 `` `code` `` 文字 / 胶囊底色 / 细描边                                    | `--color-chat-inline-code-fg` / `--color-chat-inline-code-bg` / `--color-chat-inline-code-border` | 将路径、版本号、命令、哈希与散文清晰分离                         |
+| 助手正文       | Markdown 外链 `a` 与工作区文件引用链接                                                     | `--color-chat-link`                                                                               | 适配当前主题的可点击链接色，替代跨主题失配的硬回落蓝             |
+| 助手正文       | 有序列表序号 `ol::marker` 与无序列表圆点 `ul::marker`                                      | `--color-chat-list-marker`                                                                        | 为多级列表建立清晰的左侧扫读韵律                                 |
+| 助手正文       | Markdown 表头 `th` 底色（含表格放大预览弹窗吸顶表头）                                      | `--color-chat-table-head-bg`                                                                      | 不透明表头底色，确保滚动吸顶不透底                               |
+| 助手正文       | 围栏代码块头部语言/文件名标识                                                              | `--color-chat-code-label`                                                                         | 技术标签色，与代码块工具按钮分离                                 |
+| 用户消息       | 用户气泡正文                                                                               | `--color-chat-user-fg`                                                                            | 在 `bg-accent` 气泡上保持 ≥ 4.5:1 的清晰墨色                     |
+| 用户消息       | `@file` / `$skill` / `/command` / `@subagent` / `#session` / `@plugin` 提及标签            | `--color-*-node-foreground`（既有 6 组）                                                          | 7 套主题独立校准，在页面底色与用户气泡 `accent` 底色上均 ≥ 4.5:1 |
+| 推理过程       | `ReasoningTrigger` 图标与「思考」标签、展开态左侧导线                                      | `--color-chat-reasoning`                                                                          | 区分内部思考语态与外部工具动作                                   |
+| 工具与工作记录 | 工具摘要图标、动作动词（读取/编辑/终端/搜索等）                                            | `--color-chat-tool-kind`                                                                          | 运行态保留呼吸动画，静息态以清晰操作色标示动作                   |
+| 工具与工作记录 | 工具目标文件名芯片、工作历史头主标签、阶段折叠标题、后台结果标题                           | `--color-chat-tool-target`                                                                        | 介于正文与弱元信息之间的清晰目标层级                             |
+| 时间线与元信息 | 时间线分隔线（压缩/分叉/模型切换/目标校验）图标与文案                                      | `--color-chat-marker`                                                                             | 系统里程碑与正文视觉区分                                         |
+| 时间线与元信息 | 消息时间戳、删除线 `del`、工具次级路径、推理耗时与正文、待发送状态、尾注开关、子代理兜底行 | `--color-chat-meta`                                                                               | 低干扰辅助信息，同时保持页面底色上 ≥ 4.5:1 可读                  |
+
+### 七套主题会话色板
+
+| Token                     | 暗夜黑 (`zai-dark`)      | 草木灰 (`zai-light`)    | 落晖黄 (`sepia-light`)  | 天空蓝 (`midnight-blue`) | 远山绿 (`forest-dark`) | 朱砂红 (`cinnabar`)     | 烟墨紫 (`inkpurple`)     |
+| ------------------------- | ------------------------ | ----------------------- | ----------------------- | ------------------------ | ---------------------- | ----------------------- | ------------------------ |
+| `chat-heading`            | `#9db2ff`                | `#24478f`               | `#8f3b1a`               | `#0a548a`                | `#255d2e`              | `#a82d23`               | `#c4b5fd`                |
+| `chat-strong`             | `#f6d08a`                | `#0f5c4e`               | `#235a54`               | `#3b3085`                | `#784316`              | `#1d466e`               | `#f7cf86`                |
+| `chat-em`                 | `#d4b8f8`                | `#6b3fa0`               | `#6a4375`               | `#663d7a`                | `#623f75`              | `#753564`               | `#f0abcb`                |
+| `chat-quote-border`       | `#7c8ad6`                | `#5b76a8`               | `#b36a43`               | `#2b7fb8`                | `#4d8554`              | `#c45347`               | `#9d7cf2`                |
+| `chat-quote-bg`           | `rgba(138,153,221,0.08)` | `rgba(36,71,143,0.045)` | `rgba(143,59,26,0.055)` | `rgba(12,96,152,0.06)`   | `rgba(53,110,59,0.06)` | `rgba(184,58,47,0.055)` | `rgba(167,139,250,0.09)` |
+| `chat-inline-code-fg`     | `#f79d7e`                | `#b83b28`               | `#9e2f3d`               | `#a83b24`                | `#a63a2b`              | `#0f6159`               | `#fba38d`                |
+| `chat-inline-code-bg`     | `#261d1b`                | `#f7ece9`               | `#f4e8e1`               | `#f7ebe7`                | `#f6ece6`              | `#e7f1ee`               | `#2e2027`                |
+| `chat-inline-code-border` | `#4a342e`                | `#e7cfc8`               | `#e2cbc1`               | `#e0c6be`                | `#dfcac0`              | `#c4dcd6`               | `#5a3946`                |
+| `chat-link`               | `#67c3ff`                | `#0369a1`               | `#1d5d8a`               | `#005fa3`                | `#145c82`              | `#1a538a`               | `#7dd3fc`                |
+| `chat-list-marker`        | `#8a99dd`                | `#2b6cb0`               | `#a65a28`               | `#1570a6`                | `#35733e`              | `#b83f33`               | `#b794f6`                |
+| `chat-table-head-bg`      | `#191a23`                | `#edf2f7`               | `#efe6d8`               | `#dceefa`                | `#e2efdc`              | `#fae2db`               | `#241e32`                |
+| `chat-code-label`         | `#6ee7d8`                | `#0f6e6e`               | `#2e6650`               | `#0d6b66`                | `#146666`              | `#1d567a`               | `#6ee7b7`                |
+| `chat-reasoning`          | `#c4a5ff`                | `#6d44b8`               | `#6f4685`               | `#5b3fa3`                | `#5f4199`              | `#663d94`               | `#d8b4fe`                |
+| `chat-tool-kind`          | `#5eead4`                | `#0f7063`               | `#356846`               | `#0d6e5f`                | `#136966`              | `#1b664b`               | `#5eead4`                |
+| `chat-tool-target`        | `#d4d4dc`                | `#334155`               | `#5a4734`               | `#1d4666`                | `#2c4d35`              | `#593028`               | `#ddd2ea`                |
+| `chat-marker`             | `#93c5fd`                | `#3b5998`               | `#7a5230`               | `#22608a`                | `#3a6646`              | `#8a4439`               | `#93c5fd`                |
+| `chat-user-fg`            | `#f4f7ff`                | `#10243a`               | `#33271a`               | `#0b2236`                | `#122616`              | `#2e1410`               | `#fbf8ff`                |
+| `chat-meta`               | `#9898a6`                | `#5c6b7f`               | `#70604d`               | `#3e637d`                | `#4a644b`              | `#754940`               | `#b0a0c4`                |
+
+### 唯一所有者、边界与验证要求
+
+- 状态所有者不变：主题仍由 Zustand `theme/setTheme` 唯一拥有，经 `applyTheme` 投影到根 class；会话页多色配色是纯 CSS 变量与共享展示组件语义类投影，不新增状态、持久化键、协议字段或跨窗口事件。
+- 局部强制浅色（`.theme-zai-light`）包含完整 `--color-chat-*` 定义，确保文档预览等局部浅色容器不受深色根主题串色。
+- 浏览器回归测试 `packages/web/test/conversation-theme-typography.test.mjs` 需在全部 7 套主题与 `system` 明暗模式下，针对桌面（1280px）和手机（390px）、14px/20px 字号、中英文，断言各会话元素（标题、加粗、斜体、引用、行内代码、链接、列表标记、表头、代码块标题、用户气泡与 6 类提及、推理、工具动作/目标、工作历史、时间线分隔线、时间戳、轮次导航）实际 `getComputedStyle` 色彩满足层级区分（不退化为与正文同色），且全部文本元素对比度 ≥ 4.5:1，无横向溢出，并产出七主题截图人工核查。
+
+## 会话页面元素多色字体配色（2026-12-04）
+
+### 问题背景与产品规则
+
+此前会话页正文、标题、加粗、行内代码、列表序号/圆点、引用块、表头、推理思考、工具调用动作和系统时间线分隔线几乎全部落回 `foreground` / `foreground-subtle` / `foreground-subtlest` 单一灰褐/灰白阶，高密度技术回复（含大量行内代码、路径、哈希、列表与工具记录）缺少语义色彩锚点，视觉上显扁平、杂乱、难以快速扫读。
+
+本规格为会话页所有主要展示元素建立统一的语义颜色变量族 `--color-chat-*`，并同步校准 7 套主题的 6 组用户提及节点色（`file` / `skill` / `command` / `subagent` / `session` / `plugin`）。所有 7 套主题共享同一组语义变量名，不引入单主题私有变量，也不修改 Electron 透明根背景与既有 `--color-icon-blue`、`--color-markdown-inline-code` 兼容变量。
+
+### 会话页元素与语义 Token 映射
+
+| 会话页面区域 | 具体元素 | 语义 Token | 设计职责 |
+| --- | --- | --- | --- |
+| 助手正文 | 普通段落、表格正文单元格 | `--color-foreground`（既有） | 保持冷静高对比主阅读墨色，不喧宾夺主 |
+| 助手正文 | Markdown 标题 `h1`–`h6`、KaTeX 公式、左侧轮次导航当前刻度 | `--color-chat-heading` | 章节锚点，呼应主题主色调 |
+| 助手正文 | Markdown 加粗 `strong`（升级为 `font-semibold`）、Markdown 表头 `th` 文字 | `--color-chat-strong` | 关键结论与列标题强调，Windows 中文字体下也有清晰区分 |
+| 助手正文 | Markdown 斜体 `em`、引用块 `blockquote` 正文 | `--color-chat-em` | 文学性注释与引用语态 |
+| 助手正文 | 引用块左侧竖线与微弱底色、水平分隔线 `hr` 混合色 | `--color-chat-quote-border` / `--color-chat-quote-bg` | 清晰框定引用内容 |
+| 助手正文 | Markdown 行内代码 `` `code` `` 文字 / 胶囊底色 / 细描边 | `--color-chat-inline-code-fg` / `--color-chat-inline-code-bg` / `--color-chat-inline-code-border` | 将路径、版本号、命令、哈希与散文清晰分离 |
+| 助手正文 | Markdown 外链 `a` 与工作区文件引用链接 | `--color-chat-link` | 适配当前主题的可点击链接色，替代跨主题失配的硬回落蓝 |
+| 助手正文 | 有序列表序号 `ol::marker` 与无序列表圆点 `ul::marker` | `--color-chat-list-marker` | 为多级列表建立清晰的左侧扫读韵律 |
+| 助手正文 | Markdown 表头 `th` 底色（含表格放大预览弹窗吸顶表头） | `--color-chat-table-head-bg` | 不透明表头底色，确保滚动吸顶不透底 |
+| 助手正文 | 围栏代码块头部语言/文件名标识 | `--color-chat-code-label` | 技术标签色，与代码块工具按钮分离 |
+| 用户消息 | 用户气泡正文 | `--color-chat-user-fg` | 在 `bg-accent` 气泡上保持 ≥ 4.5:1 的清晰墨色 |
+| 用户消息 | `@file` / `$skill` / `/command` / `@subagent` / `#session` / `@plugin` 提及标签 | `--color-*-node-foreground`（既有 6 组） | 7 套主题独立校准，在页面底色与用户气泡 `accent` 底色上均 ≥ 4.5:1 |
+| 推理过程 | `ReasoningTrigger` 图标与「思考」标签、展开态左侧导线 | `--color-chat-reasoning` | 区分内部思考语态与外部工具动作 |
+| 工具与工作记录 | 工具摘要图标、动作动词（读取/编辑/终端/搜索等） | `--color-chat-tool-kind` | 运行态保留呼吸动画，静息态以清晰操作色标示动作 |
+| 工具与工作记录 | 工具目标文件名芯片、工作历史头主标签、阶段折叠标题、后台结果标题 | `--color-chat-tool-target` | 介于正文与弱元信息之间的清晰目标层级 |
+| 时间线与元信息 | 时间线分隔线（压缩/分叉/模型切换/目标校验）图标与文案 | `--color-chat-marker` | 系统里程碑与正文视觉区分 |
+| 时间线与元信息 | 消息时间戳、删除线 `del`、工具次级路径、推理耗时与正文、待发送状态、尾注开关、子代理兜底行 | `--color-chat-meta` | 低干扰辅助信息，同时保持页面底色上 ≥ 4.5:1 可读 |
+
+### 七套主题会话色板
+
+| Token | 暗夜黑 (`zai-dark`) | 草木灰 (`zai-light`) | 落晖黄 (`sepia-light`) | 天空蓝 (`midnight-blue`) | 远山绿 (`forest-dark`) | 朱砂红 (`cinnabar`) | 烟墨紫 (`inkpurple`) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `chat-heading` | `#9db2ff` | `#24478f` | `#8f3b1a` | `#0a548a` | `#255d2e` | `#a82d23` | `#c4b5fd` |
+| `chat-strong` | `#f6d08a` | `#0f5c4e` | `#235a54` | `#3b3085` | `#784316` | `#1d466e` | `#f7cf86` |
+| `chat-em` | `#d4b8f8` | `#6b3fa0` | `#6a4375` | `#663d7a` | `#623f75` | `#753564` | `#f0abcb` |
+| `chat-quote-border` | `#7c8ad6` | `#5b76a8` | `#b36a43` | `#2b7fb8` | `#4d8554` | `#c45347` | `#9d7cf2` |
+| `chat-quote-bg` | `rgba(138,153,221,0.08)` | `rgba(36,71,143,0.045)` | `rgba(143,59,26,0.055)` | `rgba(12,96,152,0.06)` | `rgba(53,110,59,0.06)` | `rgba(184,58,47,0.055)` | `rgba(167,139,250,0.09)` |
+| `chat-inline-code-fg` | `#f79d7e` | `#b83b28` | `#9e2f3d` | `#a83b24` | `#a63a2b` | `#0f6159` | `#fba38d` |
+| `chat-inline-code-bg` | `#261d1b` | `#f7ece9` | `#f4e8e1` | `#f7ebe7` | `#f6ece6` | `#e7f1ee` | `#2e2027` |
+| `chat-inline-code-border` | `#4a342e` | `#e7cfc8` | `#e2cbc1` | `#e0c6be` | `#dfcac0` | `#c4dcd6` | `#5a3946` |
+| `chat-link` | `#67c3ff` | `#0369a1` | `#1d5d8a` | `#005fa3` | `#145c82` | `#1a538a` | `#7dd3fc` |
+| `chat-list-marker` | `#8a99dd` | `#2b6cb0` | `#a65a28` | `#1570a6` | `#35733e` | `#b83f33` | `#b794f6` |
+| `chat-table-head-bg` | `#191a23` | `#edf2f7` | `#efe6d8` | `#dceefa` | `#e2efdc` | `#fae2db` | `#241e32` |
+| `chat-code-label` | `#6ee7d8` | `#0f6e6e` | `#2e6650` | `#0d6b66` | `#146666` | `#1d567a` | `#6ee7b7` |
+| `chat-reasoning` | `#c4a5ff` | `#6d44b8` | `#6f4685` | `#5b3fa3` | `#5f4199` | `#663d94` | `#d8b4fe` |
+| `chat-tool-kind` | `#5eead4` | `#0f7063` | `#356846` | `#0d6e5f` | `#136966` | `#1b664b` | `#5eead4` |
+| `chat-tool-target` | `#d4d4dc` | `#334155` | `#5a4734` | `#1d4666` | `#2c4d35` | `#593028` | `#ddd2ea` |
+| `chat-marker` | `#93c5fd` | `#3b5998` | `#7a5230` | `#22608a` | `#3a6646` | `#8a4439` | `#93c5fd` |
+| `chat-user-fg` | `#f4f7ff` | `#10243a` | `#33271a` | `#0b2236` | `#122616` | `#2e1410` | `#fbf8ff` |
+| `chat-meta` | `#9898a6` | `#5c6b7f` | `#70604d` | `#3e637d` | `#4a644b` | `#754940` | `#b0a0c4` |
+
+### 唯一所有者、边界与验证要求
+
+- 状态所有者不变：主题仍由 Zustand `theme/setTheme` 唯一拥有，经 `applyTheme` 投影到根 class；会话页多色配色是纯 CSS 变量与共享展示组件语义类投影，不新增状态、持久化键、协议字段或跨窗口事件。
+- 局部强制浅色（`.theme-zai-light`）包含完整 `--color-chat-*` 定义，确保文档预览等局部浅色容器不受深色根主题串色。
+- 浏览器回归测试 `packages/web/test/conversation-theme-typography.test.mjs` 需在全部 7 套主题与 `system` 明暗模式下，针对桌面（1280px）和手机（390px）、14px/20px 字号、中英文，断言各会话元素（标题、加粗、斜体、引用、行内代码、链接、列表标记、表头、代码块标题、用户气泡与 6 类提及、推理、工具动作/目标、工作历史、时间线分隔线、时间戳、轮次导航）实际 `getComputedStyle` 色彩满足层级区分（不退化为与正文同色），且全部文本元素对比度 ≥ 4.5:1，无横向溢出，并产出七主题截图人工核查。
+
 ## 验收
 
 ### 选中、悬停与询问输入（2026-10-12）

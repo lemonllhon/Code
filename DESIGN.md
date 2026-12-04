@@ -75,7 +75,7 @@ The canonical registry lives in `packages/ui/src/themeConfig.ts` (`THEME_OPTIONS
 Layering rules:
 
 - Dark-base themes activate with `dark` + `theme-<id>` on the document root; the `theme-<id>` block only overrides variables that differ from the `.dark` foundation. Light-base themes activate with `theme-<id>` only, layering diffs on the `:root`/`@theme` light foundation. `theme-<id>` must never be used as a subtree-forced class — local light-forcing keeps reusing the full `theme-zai-light` block.
-- New themes must not introduce new variable names, must not redefine `--color-icon-blue` or `--color-markdown-inline-code`, and must keep the transparent root background (Electron vibrancy).
+- All themes share the canonical CSS variable set (including the `--color-chat-*` conversation typography tokens defined in `specs/ui-theme-modes.md`). Do not add single-theme private variable names, do not redefine legacy `--color-icon-blue` or `--color-markdown-inline-code` compatibility aliases, and keep the transparent root background (Electron vibrancy).
 - Follow-system always resolves to the Zai pair, never to the new themes, and theme toggling shortcuts land on the opposite Zai side.
 - `dark:` utilities follow the selected root `.dark` class through the global custom variant. Prefer semantic tokens for theme styling; explicit user choice takes precedence over OS preference. Validate all seven palettes, including a selected base opposite to the OS.
 

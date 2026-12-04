@@ -50,6 +50,13 @@ import {
 } from "@/components/ui/context-menu.js";
 import { MarkdownBlockquote } from "@/components/ai-elements/markdown-blockquote.js";
 import {
+  messageFileLinkClassName,
+  messageInlineCodeClassName,
+  messageLinkClassName,
+  messageMarkdownHeadingClassNames,
+  messageStrongClassName,
+} from "@/components/ai-elements/markdown-typography.js";
+import {
   MarkdownListItem,
   MarkdownOrderedList,
   MarkdownUnorderedList,
@@ -432,24 +439,6 @@ const messageCjkPlugin: typeof cjk = {
 };
 const streamdownPlugins = { cjk: messageCjkPlugin, code, math: messageMathPlugin, mermaid };
 const messageLinkSafety = { enabled: false } as const;
-// `decoration-dashed` 会把原有的细圆点下划线绘制成短线段；这里只改变下划线的
-// 出现时机，继续使用 `dotted` 保留原视觉形态。
-const messageLinkClassName =
-  "wrap-anywhere text-ui-base font-medium text-icon-blue no-underline decoration-dotted underline-offset-4 hover:underline";
-// `items-center` 让 inline-flex 使用浏览器合成的基线，固定 top 偏移又会随平台字体产生漂移。
-// 改为由文字子项提供真实 baseline；图标只在链接自身行盒内居中，桌面和移动 Web 共用同一语义。
-const messageFileLinkClassName =
-  "inline-flex max-w-full items-baseline gap-1 align-baseline text-icon-blue text-ui-base no-underline decoration-dotted underline-offset-4 hover:underline";
-// Markdown 之前继承紧凑 UI 字号，正文、标题、链接和表格缺少独立的阅读层级。
-// 这里显式定义字号层级，并让标题跟随 UI 字号 Token 缩放，确保聊天、预览和工具面板复用 MessageResponse 时保持一致。
-const messageMarkdownHeadingClassNames = {
-  h1: "mt-6 mb-4 text-ui-xl font-semibold",
-  h2: "mt-6 mb-4 text-ui-lg font-semibold",
-  h3: "mt-6 mb-4 text-ui-base font-semibold",
-  h4: "mt-6 mb-4 text-ui-base font-semibold",
-  h5: "mt-6 mb-4 text-ui-base font-medium",
-  h6: "mt-6 mb-4 text-ui-base font-normal",
-} as const;
 const languageClassNamePattern = /(?:^|\s)language-([^\s]+)/;
 const fileUrlProtocolPattern = /^file:\/\//i;
 const windowsDriveAbsolutePathPattern = /^[a-zA-Z]:[\\/]/;
@@ -1390,7 +1379,7 @@ export const MessageResponse = memo(
       [renderLCodeFileCitations, workspaceHomePath, workspacePath],
     );
     const responseClassName = cn(
-      "size-full text-ui-base leading-[1.75] tracking-wide [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+      "lcode-message-response size-full text-ui-base leading-[1.75] tracking-wide [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
       className,
     );
     const fallbackClassName = cn(responseClassName, "whitespace-pre-wrap break-words");
@@ -1557,7 +1546,7 @@ export const MessageResponse = memo(
           node: _node,
           ...strongProps
         }: MarkdownStrongProps) => (
-          <strong className={cn("font-medium", strongClassName)} {...strongProps} />
+          <strong className={cn(messageStrongClassName, strongClassName)} {...strongProps} />
         ),
         code: ({
           children,
@@ -1569,13 +1558,7 @@ export const MessageResponse = memo(
 
           if (!isBlockCode) {
             return (
-              <code
-                className={cn(
-                  "rounded-md bg-markdown-inline-code/50 mx-0.5 px-1.5 py-0.5 font-mono text-ui-sm",
-                  codeClassName,
-                )}
-                {...codeProps}
-              >
+              <code className={cn(messageInlineCodeClassName, codeClassName)} {...codeProps}>
                 {children}
               </code>
             );
