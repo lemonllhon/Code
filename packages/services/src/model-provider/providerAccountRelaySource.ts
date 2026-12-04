@@ -11,6 +11,7 @@ import {
 import type { ProviderAccounts } from "./providerAccounts.js";
 import type { ProviderAccountRelayService } from "./providerAccountRelay.js";
 import type { DesktopApiKeyRelay } from "./desktopApiKeyRelay.js";
+import { stripCrossHostRoutingClock } from "./providerAccountRelayRouting.js";
 
 interface RelayRequest {
   controller: AbortController;
@@ -187,12 +188,14 @@ export function createProviderAccountRelaySource(
         keyId,
       );
     }
+    // 修复：远端与桌面分属不同时钟域；在跨机入口兜底剥离远端 createdAt，
+    // 兼容未升级的旧远端 server bundle，并保持桌面 RoutingScheduler 幂等 fingerprint 稳定。
     const auth = await accounts.resolveRequestAuth(
       request.channelId,
       request.modelId,
       request.protocol,
       request.sessionId,
-      request.routingInvocation,
+      stripCrossHostRoutingClock(request.routingInvocation),
     );
     signal.throwIfAborted();
     for (const [id, item] of feedback) if (item.expires <= Date.now()) feedback.delete(id);

@@ -5,9 +5,9 @@ import {
   providerAccountRelayHeadSchema,
   providerAccountRelayChunkSchema,
   PROVIDER_API_RELAY_KEY_ID_HEADER,
+  routingInvocationSchema,
   type ProviderApiRelayTarget,
   type ProviderAccountView,
-  type ProviderAuthorization,
   type RoutingInvocation,
   type ProviderRoutingPolicy,
 } from "@lcode/shared";
@@ -16,6 +16,14 @@ import type { IProviderAccountService } from "./providerAccountService.js";
 import type { ProviderAccountRelayService } from "./providerAccountRelay.js";
 import { ProviderAccountTransport } from "./providerAccountTransport.js";
 import { resolveProviderAccountRoutes } from "./providerAccountRouting.js";
+import {
+  assertLocalRoutingInvocationFresh,
+  stripCrossHostRoutingClock,
+} from "./providerAccountRelayRouting.js";
+import {
+  projectCanonicalAuthorization,
+  projectCanonicalView,
+} from "./remoteProviderAccountProjection.js";
 
 /** 远端只派生公开模型与本机 owner 的调用能力；不创建第二份 OAuth 凭据。 */
 export class RemoteProviderAccounts implements IProviderAccountService {
@@ -34,8 +42,11 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     object,
     { relay: ProviderAccountRelayService; requestId: string }
   >();
+  readonly #now: () => number;
   readonly #transport = new ProviderAccountTransport(
     async (ticket, request) => {
+      // 在远端时钟域内先校验 attempt 时效，避免把远端墙钟 createdAt 跨机交给桌面时钟误判过期。
+      assertLocalRoutingInvocationFresh(ticket.routingInvocation, this.#now());
       const relay = ticket.apiKeyRelay ? this.#relay : await this.#waitForRelay(request.signal);
       if (
         !relay ||
@@ -43,6 +54,9 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       ) {
         throw new Error("Desktop API model relay attachment changed");
       }
+      // 断连等待重连期间远端时钟可能已推进超过 5min，转发前用远端时钟二次核验。
+      assertLocalRoutingInvocationFresh(ticket.routingInvocation, this.#now());
+      const routingInvocation = stripCrossHostRoutingClock(ticket.routingInvocation);
       const requestId = randomUUID();
       const cancel = () => {
         void relay.cancel(requestId).catch(() => {});
@@ -70,7 +84,7 @@ export class RemoteProviderAccounts implements IProviderAccountService {
             modelId: ticket.modelId,
             protocol: ticket.protocol,
             ...(ticket.sessionId ? { sessionId: ticket.sessionId } : {}),
-            ...(ticket.routingInvocation ? { routingInvocation: ticket.routingInvocation } : {}),
+            ...(routingInvocation ? { routingInvocation } : {}),
             ...(ticket.apiKeyRelay
               ? {
                   apiKeyRelay: {
@@ -126,12 +140,15 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       if (!original.relay.observeRoutingUsage) throw new Error("routing-capability-required");
       await original.relay.observeRoutingUsage(original.requestId, usage);
     },
+    () => this.#now(),
   );
   constructor(
-    private readonly options: {
+    options: {
       readRouting?: (channel: string) => Promise<ProviderRoutingPolicy | null | undefined>;
+      now?: () => number;
     } = {},
   ) {
+    this.#now = options.now ?? Date.now;
     this.#resetReady();
   }
   #waitForRelay(signal: AbortSignal): Promise<ProviderAccountRelayService> {
@@ -328,6 +345,7 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       .catch((): readonly string[] => []);
     if (!routingInvocation || !capabilities?.includes("single-attempt-routing-v1"))
       throw new Error("routing-capability-required");
+    const validatedInvocation = routingInvocationSchema.parse(routingInvocation);
     // 手动模型与目录内模型复用本机路由规则，不能在远端再维护一套账号资格判断。
     const model = resolveProviderAccountRoutes(
       await this.readAccounts(),
@@ -342,12 +360,10 @@ export class RemoteProviderAccounts implements IProviderAccountService {
         modelId,
         model.protocol,
         sessionId,
-        capabilities?.includes("single-attempt-routing-v1") ? routingInvocation : undefined,
+        validatedInvocation,
       )),
       protocol: model.protocol,
-      ...(routingInvocation && capabilities?.includes("single-attempt-routing-v1")
-        ? { routingFeedback: true as const }
-        : {}),
+      routingFeedback: true as const,
     };
   }
   dispose(): void {
@@ -360,34 +376,4 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     this.#transport.dispose();
     this.#emitter.dispose();
   }
-}
-
-function projectCanonicalAuthorization(view: ProviderAuthorization): ProviderAuthorization {
-  const channelId = normalizeProviderAuthChannelId(view.channelId);
-  return channelId === view.channelId ? view : { ...view, channelId };
-}
-
-/** 仅投影 owner 已发布的公开事实；同一连接和渠道去重时以新名称条目为准。 */
-function projectCanonicalView(view: ProviderAccountView): ProviderAccountView {
-  if (
-    !view.channels.some((channel) => channel.id === "agy-cli") &&
-    !view.accounts.some((account) => account.channelId === "agy-cli")
-  )
-    return view;
-  const channels = new Map<string, ProviderAccountView["channels"][number]>();
-  for (const channel of view.channels) {
-    const id = normalizeProviderAuthChannelId(channel.id);
-    if (!channels.has(id) || id === channel.id)
-      channels.set(id, id === channel.id ? channel : { ...channel, id, name: "Antigravity CLI" });
-  }
-  const accounts = new Map<string, ProviderAccountView["accounts"][number]>();
-  for (const account of view.accounts) {
-    const channelId = normalizeProviderAuthChannelId(account.channelId);
-    if (!accounts.has(account.connectionId) || channelId === account.channelId)
-      accounts.set(
-        account.connectionId,
-        channelId === account.channelId ? account : { ...account, channelId },
-      );
-  }
-  return { ...view, channels: [...channels.values()], accounts: [...accounts.values()] };
 }

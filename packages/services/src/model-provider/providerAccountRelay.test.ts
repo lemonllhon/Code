@@ -133,6 +133,7 @@ async function fixture(
   quota?: AuthDriver["quota"],
   readUsage?: ProviderAccountsOptions["readUsage"],
   apiKeyRelay?: DesktopApiKeyRelay,
+  remoteNow?: () => number,
 ) {
   const directory = await mkdtemp(join(tmpdir(), "remote-oauth-relay-"));
   const saved = new Map<string, string>();
@@ -197,7 +198,7 @@ async function fixture(
     },
   });
   const source = createProviderAccountRelaySource(local, apiKeyRelay);
-  const remote = new RemoteProviderAccounts();
+  const remote = new RemoteProviderAccounts(remoteNow ? { now: remoteNow } : undefined);
   const toLocal = new Emitter<VSBuffer>();
   const toRemote = new Emitter<VSBuffer>();
   const frames: VSBuffer[] = [];
@@ -1289,3 +1290,200 @@ test("a delayed reconnect snapshot cannot roll back a newer account change event
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.deepEqual(revisions, [latest.revision]);
 });
+
+test("remote clock skew ahead or behind desktop does not trigger attempt-expired and preserves usage feedback", async (t) => {
+  let remoteOffsetMs = 60_000;
+  const f = await fixture(
+    t,
+    undefined,
+    { version: 1, strategy: "headroom-balance" },
+    undefined,
+    undefined,
+    undefined,
+    () => Date.now() + remoteOffsetMs,
+  );
+  const login = await f.local.startAuthorization({ channelId: "workbuddy-ai", methodId: "login" });
+  await f.local.completeAuthorization(login.attemptId, "fixture");
+  const index = PROVIDER_AUTH_CHANNELS.findIndex((channel) => channel.id === "workbuddy-ai");
+  const path = paths[index % 3]!;
+  for (const offset of [60_000, -10 * 60_000]) {
+    remoteOffsetMs = offset;
+    const auth = await resolveAuth(
+      f.remote,
+      "workbuddy-ai",
+      "fixture-model",
+      undefined,
+      '["ssh-workspace","remote-session"]',
+      { ...routingContext(), createdAt: Date.now() + remoteOffsetMs },
+    );
+    const response = await fetch(`${auth.baseURL}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fixture-model", stream: true }),
+    });
+    assert.equal(response.status, 200, `remote offset ${offset}ms should succeed`);
+    assert.ok(response.headers.get("x-zcode-routing-strategy"));
+    await response.text();
+    const feedback = await fetch(`${auth.baseURL}/routing/usage`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ outcome: "success", workUnits: 5 }),
+    });
+    assert.equal(feedback.status, 204, `usage feedback should succeed for offset ${offset}ms`);
+  }
+  assert.deepEqual(f.calls, ["workbuddy-ai", "workbuddy-ai"]);
+});
+
+test("desktop relay source strips skewed createdAt from legacy remote servers and keeps retries idempotent", async (t) => {
+  const releaseFirst = deferred<void>();
+  let opens = 0;
+  const f = await fixture(
+    t,
+    async () => {
+      const current = ++opens;
+      return new Response(
+        new ReadableStream({
+          async start(controller) {
+            controller.enqueue(new TextEncoder().encode(`data: {"open":${current}}\n\n`));
+            if (current === 1) await releaseFirst.promise;
+            controller.close();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+    { version: 1, strategy: "reliable-first" },
+  );
+  const login = await f.local.startAuthorization({ channelId: "workbuddy-ai", methodId: "login" });
+  await f.local.completeAuthorization(login.attemptId, "fixture");
+  const index = PROVIDER_AUTH_CHANNELS.findIndex((channel) => channel.id === "workbuddy-ai");
+  const protocol = protocols[index % 3]!;
+  const sharedAttempt = routingContext();
+  const buildOpen = (invocation: ReturnType<typeof routingContext> & { createdAt: number }) =>
+    ({
+      requestId: randomUUID(),
+      routingInvocation: invocation,
+      channelId: "workbuddy-ai",
+      modelId: "fixture-model",
+      protocol,
+      sessionId: '["ssh-workspace","remote-session"]',
+      headers: {},
+      body: Buffer.from(JSON.stringify({ model: "fixture-model", stream: true })).toString(
+        "base64",
+      ),
+    }) satisfies ProviderAccountRelayOpen;
+  const drain = async (requestId: string) => {
+    let text = "";
+    while (true) {
+      const chunk = await f.proxy.read(requestId);
+      if (chunk.done) return text;
+      text += Buffer.from(chunk.data, "base64").toString("utf8");
+    }
+  };
+
+  // 1. 旧远端携带超前 +60s 的 createdAt：桌面跨机边界剥离后正常成功。
+  const firstReq = buildOpen({ ...sharedAttempt, createdAt: Date.now() + 60_000 });
+  const firstHead = await f.proxy.open(firstReq);
+  assert.equal(firstHead.status, 200);
+
+  // 2. 同一 attemptId 携带不同墙钟重复送入：因 createdAt 被剥离而非覆写，fingerprint 一致，
+  //    命中原 attempt 并触发 attempt-already-dispatched（而非 attempt-conflict 或 attempt-expired）。
+  const duplicateReq = buildOpen({ ...sharedAttempt, createdAt: Date.now() - 10 * 60_000 });
+  const duplicateHead = await f.proxy.open(duplicateReq);
+  assert.equal(duplicateHead.status, 409);
+  assert.equal(duplicateHead.headers["x-zcode-routing-reason"], "attempt-already-dispatched");
+  const duplicateBody = JSON.parse(await drain(duplicateReq.requestId)) as {
+    error: { code: string };
+  };
+  assert.equal(duplicateBody.error.code, "attempt-already-dispatched");
+
+  releaseFirst.resolve();
+  await drain(firstReq.requestId);
+  await f.proxy.observeRoutingUsage!(firstReq.requestId, { outcome: "success", workUnits: 3 });
+
+  // 3. 新 attempt 携带落后 -10min 的 createdAt：同样在桌面跨机边界剥离后正常成功。
+  const secondReq = buildOpen({ ...routingContext(), createdAt: Date.now() - 10 * 60_000 });
+  const secondHead = await f.proxy.open(secondReq);
+  assert.equal(secondHead.status, 200);
+  await drain(secondReq.requestId);
+  assert.equal(f.calls.length, 2);
+});
+
+test(
+  "remote clock domain enforces attempt-expired for future skew, stale attempts, and offline wait expiry",
+  { timeout: 10_000 },
+  async (t) => {
+    let remoteTime = Date.now() + 120_000;
+    const f = await fixture(
+      t,
+      undefined,
+      { version: 1, strategy: "reliable-first" },
+      undefined,
+      undefined,
+      undefined,
+      () => remoteTime,
+    );
+    const login = await f.local.startAuthorization({
+      channelId: "workbuddy-ai",
+      methodId: "login",
+    });
+    await f.local.completeAuthorization(login.attemptId, "fixture");
+    const index = PROVIDER_AUTH_CHANNELS.findIndex((channel) => channel.id === "workbuddy-ai");
+    const path = paths[index % 3]!;
+    const assertExpired = async (response: Response) => {
+      assert.equal(response.status, 409);
+      assert.equal(response.headers.get("x-zcode-routing-reason"), "attempt-expired");
+      const payload = (await response.json()) as {
+        error: {
+          code: string;
+          type: string;
+          retryable: boolean;
+          routing: { code: string };
+        };
+      };
+      assert.equal(payload.error.code, "attempt-expired");
+      assert.equal(payload.error.type, "routing_error");
+      assert.equal(payload.error.retryable, false);
+      assert.equal(payload.error.routing.code, "attempt-expired");
+    };
+    for (const createdAt of [remoteTime + 6_000, remoteTime - 300_000]) {
+      const auth = await resolveAuth(
+        f.remote,
+        "workbuddy-ai",
+        "fixture-model",
+        undefined,
+        '["ssh-workspace","remote-session"]',
+        { ...routingContext(), createdAt },
+      );
+      const response = await fetch(`${auth.baseURL}${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: "fixture-model", stream: true }),
+      });
+      await assertExpired(response);
+    }
+    const offlineAuth = await resolveAuth(
+      f.remote,
+      "workbuddy-ai",
+      "fixture-model",
+      undefined,
+      '["ssh-workspace","remote-session"]',
+      { ...routingContext(), createdAt: remoteTime },
+    );
+    f.detachProxy();
+    const pending = fetch(`${offlineAuth.baseURL}${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${offlineAuth.apiKey}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ model: "fixture-model", stream: true }),
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    assert.equal(f.calls.length, 0);
+    remoteTime += 300_000;
+    f.remote.attach(f.source.service);
+    await assertExpired(await pending);
+    assert.equal(f.calls.length, 0);
+  },
+);

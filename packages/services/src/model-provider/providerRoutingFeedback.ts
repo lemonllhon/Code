@@ -17,7 +17,15 @@ export class ProviderRoutingFeedback {
   retain(key: string, observe: (usage: RoutingUsage) => void) {
     for (const [id, entry] of this.entries)
       if (entry.expires <= this.now()) this.entries.delete(id);
-    if (this.entries.size >= CAPACITY && !this.entries.has(key)) {
+    // 同一 attemptId 在途重入（例如跨机去时钟后重复提交命中原租约）会随后触发 attempt-already-dispatched
+    // 并执行 lease.cancel()；必须保留原活跃反馈句柄，不能覆盖并在失败清理时误删原请求的归因索引。
+    if (this.entries.has(key)) {
+      return {
+        finish: () => {},
+        cancel: () => {},
+      };
+    }
+    if (this.entries.size >= CAPACITY) {
       const terminal = [...this.entries].find(([, item]) => item.physical && item.normalized);
       if (terminal) this.entries.delete(terminal[0]);
       else throw new RoutingError("quota-owner-capacity", { phase: "feedback" });
@@ -30,7 +38,7 @@ export class ProviderRoutingFeedback {
         if (entry.normalized) entry.expires = this.now() + TERMINAL_TTL;
       },
       cancel: () => {
-        this.entries.delete(key);
+        if (this.entries.get(key) === entry) this.entries.delete(key);
       },
     };
   }
