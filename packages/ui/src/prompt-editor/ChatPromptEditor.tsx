@@ -29,6 +29,7 @@ import { appendWorkspaceFileMentionToComposer } from "@/lib/workspaceFileCompose
 import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragState.js";
 import { PromptEditorFocusRef, runAfterFrame } from "@/prompt-editor/editorFocus.js";
 import { ChatPromptActionMenu } from "@/prompt-editor/ChatPromptActionMenu.js";
+import { PromptTriggerPanelHost } from "@/prompt-editor/PromptTriggerPanelHost.js";
 import { useComposerToolbarFit } from "@/prompt-editor/useComposerToolbarFit.js";
 import {
   ComposerModelSparks,
@@ -185,9 +186,9 @@ export function ChatPromptEditor({
   const toolbarRef = useComposerToolbarFit();
   const internalInputApiRef = useRef<LexicalChatInputHandle | null>(null);
   const resolvedInputApiRef = inputApiRef ?? internalInputApiRef;
-  const [internalTriggerPanelContainer, setInternalTriggerPanelContainer] =
-    useState<HTMLDivElement | null>(null);
-  const resolvedTriggerPanelContainer = triggerPanelContainer ?? internalTriggerPanelContainer;
+  const [formElement, setFormElement] = useState<HTMLFormElement | null>(null);
+  const [panelHost, setPanelHost] = useState<HTMLDivElement | null>(null);
+  const resolvedTriggerPanelContainer = triggerPanelContainer ?? panelHost;
   const latestTextRef = useRef(initialValue ?? "");
   const hasSyncedInitialValueRef = useRef(false);
   const {
@@ -201,12 +202,8 @@ export function ChatPromptEditor({
     enableExternalFileDrop,
     enableWorkspaceFileDrop,
   });
-  const actionMenuTitle = intl.formatMessage({
-    id: "chat.composer.actionMenu",
-  });
-  const workspaceFileDragHint = intl.formatMessage({
-    id: "chat.composer.workspaceFileDragHint",
-  });
+  const actionMenuTitle = intl.formatMessage({ id: "chat.composer.actionMenu" });
+  const workspaceFileDragHint = intl.formatMessage({ id: "chat.composer.workspaceFileDragHint" });
   const hasActionMenu = Boolean(attachmentAction) || showMentionButton || showSlashButton;
 
   useEffect(() => {
@@ -366,12 +363,14 @@ export function ChatPromptEditor({
   const emphasis = resolveActiveComposerEmphasis(modelEmphasis, disabled, submitting);
 
   return (
-    <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className={cn("relative", className)}>
+    <form
+      ref={setFormElement}
+      onSubmit={handleSubmit}
+      onKeyDown={handleKeyDown}
+      className={cn("relative", className)}
+    >
       {triggerPanelContainer ? null : (
-        <div
-          ref={setInternalTriggerPanelContainer}
-          className="absolute inset-x-0 bottom-full z-20"
-        />
+        <PromptTriggerPanelHost anchorElement={formElement} onContainerChange={setPanelHost} />
       )}
       {/* 上方按整个输入卡片定位；新草稿不挂用量内容，空插槽也不保留间距。 */}
       {statusBarPosition === "above" && onStatusBarContainerChange ? (
@@ -472,7 +471,7 @@ export function ChatPromptEditor({
                   workspacePath={workspacePath}
                   workspaceIdentity={workspaceIdentity}
                   sessionId={taskId}
-                  container={resolvedTriggerPanelContainer}
+                  container={triggerPanelContainer ?? formElement}
                   showPlugins={enableMentionPanel !== false}
                   showQuickCommands={enableActionMenuQuickCommands}
                 />

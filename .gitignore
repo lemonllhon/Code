@@ -102,6 +102,7 @@ nul
 !/packages/web/test/
 /packages/web/test/*
 !/packages/web/test/conversation-user-message-bubbles.test.mjs
+!/packages/web/test/prompt-trigger-panel-placement.test.mjs
 !/packages/web/test/provider-dumate.test.mjs
 !/packages/web/test/provider-aws-quick.test.mjs
 !/packages/web/test/renderer-resource-warnings.test.mjs
@@ -156,6 +157,8 @@ nul
 /packages/web/test/fixtures/*
 !/packages/web/test/fixtures/tooltip-and-window-pause.html
 !/packages/web/test/fixtures/tooltip-and-window-pause.tsx
+!/packages/web/test/fixtures/prompt-trigger-panel-placement.html
+!/packages/web/test/fixtures/prompt-trigger-panel-placement.tsx
 !/packages/web/test/fixtures/sidebar-member-reuse-fixture.ts
 !/packages/web/test/fixtures/project-member-worktree-service.ts
 !/packages/web/test/fixtures/browser-guest-probe.html

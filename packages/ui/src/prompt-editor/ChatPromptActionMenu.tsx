@@ -21,6 +21,11 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { MentionPanel, type MentionPanelSection } from "@/mentions/components/MentionPanel.js";
 import { PluginMentionOptionContent } from "@/mentions/components/PluginMentionOptionContent.js";
 import { usePluginsMentionProvider } from "@/mentions/providers/pluginsMentionProvider.js";
+import {
+  PROMPT_TRIGGER_PANEL_EDGE_MARGIN_PX,
+  PROMPT_TRIGGER_PANEL_GAP_PX,
+  resolvePromptTriggerPanelTopInset,
+} from "@/prompt-editor/promptTriggerPanelPosition.js";
 
 /**
  * 「添加」分区里紧随附件之后的命令快捷项，选中即插入与 `/` 面板相同的命令标签。
@@ -66,6 +71,9 @@ export function ChatPromptActionMenu({
 }) {
   const { intl } = useLCodeIntl();
   const [open, setOpen] = useState(false);
+  const [topCollisionPadding, setTopCollisionPadding] = useState(
+    PROMPT_TRIGGER_PANEL_EDGE_MARGIN_PX,
+  );
   const [quickCommands, setQuickCommands] = useState<QuickCommand[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const selectionStateRef = useRef<EditorState | undefined>(undefined);
@@ -252,6 +260,9 @@ export function ChatPromptActionMenu({
               : [],
           );
           selectionStateRef.current = inputApiRef.current?.getEditorState();
+          // 根因：行内消息编辑时滚动容器上方存在工作区顶栏，且旧锚点为 0 高度 bottom-full 节点，
+          // 翻转向下时会压住输入框。此处锚定整个编辑框 form 并按滚动容器顶边注入顶部碰撞留白。
+          setTopCollisionPadding(resolvePromptTriggerPanelTopInset(container));
           setSelectedIndex(0);
         }
         setOpen(nextOpen);
@@ -282,7 +293,13 @@ export function ChatPromptActionMenu({
         ref={contentRef}
         align="start"
         side="top"
-        sideOffset={0}
+        sideOffset={PROMPT_TRIGGER_PANEL_GAP_PX}
+        collisionPadding={{
+          top: topCollisionPadding,
+          right: PROMPT_TRIGGER_PANEL_EDGE_MARGIN_PX,
+          bottom: PROMPT_TRIGGER_PANEL_EDGE_MARGIN_PX,
+          left: PROMPT_TRIGGER_PANEL_EDGE_MARGIN_PX,
+        }}
         // Radix 将虚拟锚点尺寸也写入 trigger-width；使用不存在的 anchor-width 会让虚拟列表塌缩。
         className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-1rem)] gap-0 overflow-visible border-0 bg-transparent p-0 shadow-none"
         tabIndex={-1}
@@ -322,7 +339,7 @@ export function ChatPromptActionMenu({
           listMaxHeight="min(24rem, max(8rem, calc(var(--radix-popover-content-available-height, 32rem) - 6rem)))"
           footer={
             showCapabilityFooter ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-ui-sm text-foreground-subtle">
+              <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-ui-sm text-foreground-subtle">
                 {(
                   [
                     ["@", "chat.composer.contextShortcut"],

@@ -251,14 +251,14 @@ export function MentionPanel({
 
   return (
     <div
-      className="mb-1 overflow-hidden rounded-2xl border border-border bg-menu shadow-xs"
+      className="flex max-h-(--prompt-trigger-panel-max-height,none) flex-col overflow-hidden rounded-2xl border border-border bg-menu shadow-md"
       data-testid={TID_PROMPT_SUGGESTION_PANEL}
       data-trigger={trigger}
     >
       {virtualRows.length > 0 ? (
         <div
           ref={scrollContainerRef}
-          className="max-h-56 overflow-y-auto px-1 py-0.75"
+          className="min-h-0 max-h-56 overflow-y-auto overscroll-contain px-1 py-0.75"
           role="listbox"
           aria-label={title}
           onMouseLeave={() => setHoveredOptionIndex(null)}
@@ -312,7 +312,7 @@ export function MentionPanel({
       ) : null}
       {!hasActiveQuery && footer ? footer : null}
       {!hasActiveQuery && description ? (
-        <div className="flex items-center gap-2 px-4 py-3 text-ui-base text-foreground-subtle">
+        <div className="flex shrink-0 items-center gap-2 px-4 py-3 text-ui-base text-foreground-subtle">
           <Info className="size-4 shrink-0 text-foreground" />
           <span>{description}</span>
         </div>
