@@ -46,6 +46,18 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v5.8.1 纯版本发行（2026-12-04）
+
+- 根 `package.json` 桌面版本由基线 `5.4.0` 更新为 `5.8.1`（用户指定版本）。发行基于 `L-GO` HEAD `88c56d408ee5c7548dcc7bd0215766a6a12f8f67`；`v5.8.0` 发行提交 `8525fe522c94450e840bec802ec75d8fcdab5df8` 只进 tag 树、未合并回分支，二者 merge-base 为 `42271716b1d7161a6c8eb9e09869b4a09ebec84a`。`42271716..88c56d40` 含 1 个 UI 提交：`88c56d40` 浮层化消息编辑触发面板并修正空间不足时的向下翻转定位（11 文件、`+1227/-20`）；该提交内容不在本版发行提交中重复引入。独立 detached 发行树不含主工作树并行未提交/未跟踪改动（`THIRD-PARTY-NOTICES.md`、`cua-broker.d.ts.map`、`worker-source.ts`、`pluginCapabilityProjection.ts`、`conversation-reading-preview.test.mjs`、`third-party/inventory.json`、未跟踪 `=` 与 `packages/desktop/.iced-host/`）。
+- 上一版实际远端状态：`v5.8.0` 附注 tag（对象 `fe41707f9e3ff22658a3787cbe81469251c54c56`，peeled `8525fe522c94450e840bec802ec75d8fcdab5df8`）已在 `lemonllhon/Code`，但其 `cfworker-remote` 资产未刷新（远端 `main` 仍停在 `v5.7.9` 产物 `bb0cf8b6`）。本版按用户本次指令以 `v5.8.1` 的 tag 树刷新 cfworker 资产，不复用 `v5.8.0` 的未发布产物。
+- 本版需再次同步 Worker 生成产物：L-GO 分支未接收发行提交中的重生成版本，HEAD 仍是旧产物 `b9467e3f22a0c3579e389fddf6e5862307eb51ca`。在干净发行树连续两次运行 `node scripts/build-auth-plugin-worker.mjs` 均得到同一 blob `af204fbfec228aa6cb33dba556f07cf20194d338`（内嵌产物 3067128 字节、源文件 3105389 字节，Git blob SHA-256 `e606e6b2b23fdf827b8c043883b6685509ddd21024c1401cbe38d681f4d80dcf`），第二次输出 `(unchanged)`，与 `v5.8.0` 产物一致；本版提交未改 Worker 输入，差异仅来自分支与已发布 tag 的分叉，按生成产物应重建、勿手改的规则提交重生成版本。
+- 版本定稿后重生成声明与库存：`THIRD-PARTY-NOTICES.md` 与 `v5.8.0` 字节完全一致（blob `05520ba413335f697d398809d8df94b24e230923`，`noticesSha256` 仍为 `82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f`，1202 包版本／50 复制组件／18 原生归档，2043073 字节）。`third-party/inventory.json` 相对 `v5.8.0` 仅更新 `package.json` 一项输入摘要（`3321b6cf→33ba8673`）；`copied` 无变化，`worker-source.ts` 摘要保持 `e606e6b2`（库存出现 19 处），输入总数仍为 3136，包版本／复制组件／原生归档计数与 19 项材料缺口基线不变。
+- 基线新鲜度以 `--no-fetch` 本地基线核对：`L-GO` 相对 `origin/main` 为 `ahead 5 / behind 0`（阈值 50）。本版未要求分支推送，`origin/main`（git.lemon.vin）不参与本版验收，不据此声称本版分支已推送。
+- 提交内验证：`pnpm lint` 0 warning/0 error（根 5276 文件，嵌套 CLI 各工作区均为 0）；`pnpm architecture:check --changed` 0 violation（managed modules 6/24、legacy production file limits 440、baseline 0、new 0）；`pnpm fmt:check` 全仓退出码 1，仅因 5 个与本版无关的既有格式问题（4 个历史 spec 文件 `edit-recovery-system.md`、`retire-zcode-plugins-official.md`、`session-history-auto-recall.md`、`text-file-preview-truncation.md`，以及基线提交 `88c56d40` 带入的测试夹具 `packages/web/test/fixtures/prompt-trigger-panel-placement.tsx`），本版发行文件 `oxfmt --check` 通过；`pnpm typecheck`（8 GiB 堆）CLI 27/27 任务成功且根 `tsc -b` 退出码 0；`pnpm test:release`（8 GiB 堆）通过，236 项中 233 项通过、3 项跳过、0 项失败；`node scripts/licenses.mjs check` 通过（1711 个实装包、构建依赖复核 26 项；19 项材料缺口仅作记录）。暂存后 `node scripts/verify-release-inputs.mjs --source=index` 为 `3136 inputs verified; 19 recorded material gaps retained`。
+- 核验以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交后用 `--source=HEAD` 与 `pnpm verify:release-state --tag=v5.8.1 --version=5.8.1` 复核，并按实际 `v5.8.1` tag 树核对关键文件与库存哈希；本地工作区字节不作依据（Windows `core.autocrlf`）。
+- 新建附注 tag `v5.8.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`，远端核对同时含 tag 对象与 peeled ref。不移动或覆盖既有 tag，不推送 `git.lemon.vin`/`origin` 分支，不推送 `lemon-casino/LemonCode`。本次用户仅请求 tag 与 cfworker 两路 GitHub 侧推送，不执行分支同步。
+- `cfworker-remote` 从实际已发布的 `v5.8.1` tag 提交树重新装配 `public`，不复用旧资产；两次确定性构建逐文件比对、0 `.map` 残留、provider 声明与第三方声明哈希与库存一致，并通过 `npm test` 与 `npm run typecheck` 后再提交，推送使用 `lemon-casino` 账号只推 `refs/heads/main`。
+
 ### v5.1.6 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。
