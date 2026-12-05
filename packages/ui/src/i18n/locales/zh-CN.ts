@@ -4093,11 +4093,15 @@ const zhCN: Record<string, string> = {
   "settings.modelProvider.reorderProvider": "拖拽调整供应商顺序",
   "settings.modelProvider.reorderModel": "拖拽调整模型顺序",
   "settings.modelProvider.empty": "暂无自定义模型供应商",
+  "settings.modelProvider.deleteProviderAction": "删除供应商",
   "settings.modelProvider.deleteConfirm": '确定要删除"{name}"吗？',
   "settings.modelProvider.deleteConfirmTitle": "删除供应商“{name}”？",
   "settings.modelProvider.deleteConfirmDescription":
     "删除后将移除这条自定义 Provider 配置，当前设置页中的相关内容不会自动恢复。",
+  "settings.modelProvider.deleteOAuthConfirmDescription":
+    "删除后将移除此供应商下全部已登录账号及相关配置，操作无法恢复。",
   "settings.modelProvider.deleteConfirmAction": "确认删除",
+  "settings.modelProvider.providerDeleteFailure": "删除供应商“{provider}”失败：{error}",
   "settings.modelProvider.testModel": "测试模型",
   "settings.modelProvider.testModel.enableProviderFirst": "请先启用供应商",
   "settings.modelProvider.testModel.providerUnavailable": "该供应商当前不可用，无法测试连接",

@@ -4723,11 +4723,15 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.reorderProvider": "Drag to reorder provider",
   "settings.modelProvider.reorderModel": "Drag to reorder model",
   "settings.modelProvider.empty": "No custom model providers yet",
+  "settings.modelProvider.deleteProviderAction": "Delete provider",
   "settings.modelProvider.deleteConfirm": 'Delete "{name}"?',
   "settings.modelProvider.deleteConfirmTitle": 'Delete provider "{name}"?',
   "settings.modelProvider.deleteConfirmDescription":
     "This removes the custom provider configuration. Related edits on the current settings page will not be restored automatically.",
+  "settings.modelProvider.deleteOAuthConfirmDescription":
+    "This removes all signed-in accounts and local configuration for this provider. This action cannot be undone.",
   "settings.modelProvider.deleteConfirmAction": "Delete provider",
+  "settings.modelProvider.providerDeleteFailure": 'Failed to delete provider "{provider}": {error}',
   "settings.modelProvider.testModel": "Test model",
   "settings.modelProvider.testModel.enableProviderFirst": "Enable the provider first",
   "settings.modelProvider.testModel.providerUnavailable":

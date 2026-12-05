@@ -114,7 +114,11 @@ export function ProviderCardHeader({
   providerToggle?: ReactNode;
 }) {
   const { intl } = useLCodeIntl();
-  const renameRequestedRef = useRef(false);
+  const suppressCloseAutoFocusRef = useRef(false);
+  const selectWithoutRefocus = (action: () => void) => () => {
+    suppressCloseAutoFocusRef.current = true;
+    action();
+  };
   const secondaryActionsVisible = actionsVisible && (nameEditable || Boolean(onDelete));
 
   return (
@@ -137,11 +141,9 @@ export function ProviderCardHeader({
             onKeyDown={onNameKeyDown}
           />
         ) : (
-          <>
-            <div className="min-w-0 truncate text-ui-lg font-semibold text-foreground">
-              {providerName}
-            </div>
-          </>
+          <div className="min-w-0 truncate text-ui-lg font-semibold text-foreground">
+            {providerName}
+          </div>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -162,20 +164,17 @@ export function ProviderCardHeader({
             <DropdownMenuContent
               align="end"
               onCloseAutoFocus={(event) => {
-                // 重命名后的焦点交给输入框，不能被菜单关闭时重新抢回触发按钮。
-                if (renameRequestedRef.current) {
+                // 重命名或弹出删除确认时把焦点交给输入框/对话框，不能被菜单关闭抢回触发按钮。
+                if (suppressCloseAutoFocusRef.current) {
                   event.preventDefault();
-                  renameRequestedRef.current = false;
+                  suppressCloseAutoFocusRef.current = false;
                 }
               }}
             >
               {nameEditable ? (
                 <DropdownMenuItem
                   data-testid={TID_MODEL_PROVIDER_NAME_EDIT_BUTTON}
-                  onSelect={() => {
-                    renameRequestedRef.current = true;
-                    onStartEditName();
-                  }}
+                  onSelect={selectWithoutRefocus(onStartEditName)}
                 >
                   <Pencil className="size-3.5" />
                   {intl.formatMessage({ id: "settings.modelProvider.renameProvider" })}
@@ -183,7 +182,7 @@ export function ProviderCardHeader({
               ) : null}
               {nameEditable && onDelete ? <DropdownMenuSeparator /> : null}
               {onDelete ? (
-                <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <DropdownMenuItem variant="destructive" onSelect={selectWithoutRefocus(onDelete)}>
                   <Trash2 className="size-3.5" />
                   {intl.formatMessage({ id: "common.delete" })}
                 </DropdownMenuItem>

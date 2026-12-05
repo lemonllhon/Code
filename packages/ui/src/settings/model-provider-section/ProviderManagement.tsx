@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Trash2 } from "lucide-react";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import { useProviderUsageStats } from "@/hooks/useProviderUsageStats.js";
 import { useProviderAccounts } from "@/hooks/useProviderAccounts.js";
@@ -45,14 +46,16 @@ export function ProviderManagement({
   connection,
   models,
   policy,
+  onDelete,
 }: {
   provider: ProviderSettingsFormProvider;
   connection: ReactNode;
   models: ReactNode;
   policy: ReactNode;
+  onDelete?: () => void;
 }) {
   const m = useProviderManagementCopy();
-  const { locale } = useLCodeIntl();
+  const { intl, locale } = useLCodeIntl();
   const [tab, setTab] = useState("overview");
   const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
   const usage = useProviderUsageStats({
@@ -90,9 +93,27 @@ export function ProviderManagement({
             <h2 className="min-w-0 break-words text-ui-lg font-medium">
               {provider.providerName ?? provider.providerId}
             </h2>
-            <span className="ml-auto shrink-0 text-ui-caption text-foreground-subtle">
-              {status}
-            </span>
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              <span className="text-ui-caption text-foreground-subtle">{status}</span>
+              {onDelete ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  data-testid="provider-management-delete-button"
+                  aria-label={intl.formatMessage({
+                    id: "settings.modelProvider.deleteProviderAction",
+                  })}
+                  title={intl.formatMessage({
+                    id: "settings.modelProvider.deleteProviderAction",
+                  })}
+                  className="text-foreground-subtle hover:bg-destructive/10 hover:text-destructive"
+                  onClick={onDelete}
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </Button>
+              ) : null}
+            </div>
           </div>
           {/* overflow-x-auto 会隐式开启纵向滚动，标签的绝对定位指示器可撑出几像素溢出。 */}
           <div className="min-w-0 overflow-x-auto overflow-y-hidden">

@@ -21,8 +21,10 @@ import {
   stripCrossHostRoutingClock,
 } from "./providerAccountRelayRouting.js";
 import {
+  defaultRemoteRoutingDiagnostics,
   projectCanonicalAuthorization,
   projectCanonicalView,
+  removeRemoteChannelAccounts,
 } from "./remoteProviderAccountProjection.js";
 
 /** 远端只派生公开模型与本机 owner 的调用能力；不创建第二份 OAuth 凭据。 */
@@ -300,20 +302,21 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     channel,
   ) => {
     const service = await this.#ready;
-    if (!service.getRoutingDiagnostics) {
-      return {
-        requestedStrategy: "reliable-first",
-        effectiveStrategy: "reliable-first",
-        activeReservations: 0,
-        coolingCount: 0,
-        blockedCount: 0,
-        asOf: Date.now(),
-      };
-    }
+    if (!service.getRoutingDiagnostics) return defaultRemoteRoutingDiagnostics();
     return service.getRoutingDiagnostics(await this.#wireChannelId(service, channel));
   };
   removeAccount: IProviderAccountService["removeAccount"] = async (id) =>
     projectCanonicalView(await (await this.#ready).removeAccount(id));
+  removeChannelAccounts: NonNullable<IProviderAccountService["removeChannelAccounts"]> = async (
+    channel,
+  ) => {
+    const service = await this.#ready;
+    return removeRemoteChannelAccounts(
+      service,
+      channel,
+      await this.#wireChannelId(service, channel),
+    );
+  };
   setAccountEnabled: IProviderAccountService["setAccountEnabled"] = async (id, enabled) =>
     projectCanonicalView(await (await this.#ready).setAccountEnabled(id, enabled));
   readonly readAccounts = async () =>

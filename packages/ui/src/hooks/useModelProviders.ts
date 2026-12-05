@@ -1,10 +1,16 @@
 import { useState, useCallback, useMemo, useRef } from "react";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import type { ModelConnectivityResult } from "@lcode/shared";
-import type { IProviderSettingsService, ProviderSettingsView } from "@lcode/services";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
+import type {
+  IProviderAccountService,
+  IProviderSettingsService,
+  ProviderSettingsView,
+} from "@lcode/services";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { useProviderSettingsServiceView } from "@/hooks/useProviderSettingsView.js";
+import { invalidateApiProviderQuota, publishOAuthAccountView } from "@/hooks/providerQuotaCache.js";
 import {
   projectProviderSettingsViewToFormProviders,
   resolveProviderSettingsFormProviders,
@@ -27,6 +33,27 @@ export type TestProviderModelConnectivity = (
   options?: ModelConnectivityOptions,
 ) => Promise<ModelConnectivityResult>;
 
+async function removeOAuthChannelAccounts(service: IProviderAccountService, channelId: string) {
+  const canonicalChannelId = normalizeProviderAuthChannelId(channelId);
+  if (service.removeChannelAccounts) {
+    try {
+      return await service.removeChannelAccounts(canonicalChannelId);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // 兼容尚未支持 removeChannelAccounts 的旧版远端宿主，仅对 Method not found 降级为逐账号删除。
+      if (!message.includes("Method not found: removeChannelAccounts")) throw error;
+    }
+  }
+  let latestView = await service.getView();
+  const targetIds = latestView.accounts
+    .filter((account) => normalizeProviderAuthChannelId(account.channelId) === canonicalChannelId)
+    .map((account) => account.connectionId);
+  for (const connectionId of targetIds) {
+    latestView = await service.removeAccount(connectionId);
+  }
+  return latestView;
+}
+
 export function useModelProviders(target: {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -37,7 +64,7 @@ export function useModelProviders(target: {
   /** 没有本地 workspace 时展示给用户的本地化错误文案。 */
   connectivityUnavailableMessage?: string;
 }) {
-  const { providerSettingsService, settingService } = useServices();
+  const { providerSettingsService, providerAccountService, settingService } = useServices();
   const providerSettingsRead = useProviderSettingsServiceView(providerSettingsService);
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
@@ -155,11 +182,31 @@ export function useModelProviders(target: {
 
   const deleteProvider = useCallback(
     async (id: string) => {
+      const targetProvider = effectiveModelProviders.find((item) => item.providerId === id);
+      const oauthChannelId =
+        targetProvider?.config.access?.type === "oauth-account"
+          ? normalizeProviderAuthChannelId(targetProvider.config.access.channelId)
+          : id.startsWith("oauth:")
+            ? normalizeProviderAuthChannelId(id.slice("oauth:".length))
+            : undefined;
+      if (oauthChannelId) {
+        // 根因：OAuth 供应商由账号池驱动；仅删除 personal config 不会移除凭据库账号，供应商会立刻重新出现。
+        // 修复依据：先通过账号服务原子移除该渠道全部账号，再幂等清理 personal config 与执行策略。
+        if (!providerAccountService) {
+          throw new Error("OAuth account service unavailable");
+        }
+        const nextAccountView = await removeOAuthChannelAccounts(
+          providerAccountService,
+          oauthChannelId,
+        );
+        publishOAuthAccountView(providerAccountService, nextAccountView);
+      }
       const view = await persistPersonalProviderDeletion({
         providerId: id,
         providerSettingsService,
       });
       commitProviderSettingsView(view);
+      invalidateApiProviderQuota(providerSettingsService, id);
       // 删除供应商后其上下文/脱敏覆盖立即失效；经原设置写队列清理，避免遗留死数据。
       try {
         const settings = await settingService.get();
@@ -173,7 +220,13 @@ export function useModelProviders(target: {
         logger.warn("[useModelProviders] 清理已删除供应商的策略覆盖失败", error);
       }
     },
-    [commitProviderSettingsView, providerSettingsService, settingService],
+    [
+      commitProviderSettingsView,
+      effectiveModelProviders,
+      providerAccountService,
+      providerSettingsService,
+      settingService,
+    ],
   );
 
   const reorderProviderModels = useCallback(

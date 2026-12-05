@@ -68,29 +68,40 @@ export class ProviderAccountStorage {
     });
   }
 
-  async mutate(update: (accounts: StoredAccount[]) => void): Promise<void> {
+  async mutate(update: (accounts: StoredAccount[]) => void): Promise<string> {
     this.#publicCache = undefined;
     try {
-      await withProviderMutationBarrier(this.lockPath, () => this.#mutateLocked(update));
+      return await withProviderMutationBarrier(this.lockPath, () => this.#mutateLocked(update));
     } finally {
       this.#localWriteGeneration += 1;
       this.#publicCache = undefined;
     }
   }
 
-  async #mutateLocked(update: (accounts: StoredAccount[]) => void): Promise<void> {
-    await withFileLock(this.lockPath, async () => {
+  async #mutateLocked(update: (accounts: StoredAccount[]) => void): Promise<string> {
+    return withFileLock(this.lockPath, async () => {
       // 普通账号修改及备份回滚仍读取完整原记录，不能因运行时过滤而擦除历史凭据。
       const accounts = await this.readForBackupTransaction();
       update(accounts);
-      await this.credentials.save(STORE_KEY, JSON.stringify({ version: 1, accounts }));
+      const serialized = JSON.stringify({ version: 1, accounts });
+      await this.credentials.save(STORE_KEY, serialized);
+      // 返回与 readPublic() 同源的公开签名，供本地写入方抑制同一文件的 fs.watch 自我回弹。
+      return JSON.stringify(
+        this.#toPublicAccounts(storeSchema.parse(JSON.parse(serialized)).accounts),
+      );
     });
   }
 
+  #toPublicAccounts(accounts: readonly StoredAccount[]): PublicStoredAccount[] {
+    return accounts
+      .filter((account) => account.channelId !== "antigravity")
+      .map(
+        ({ grant: _grant, generation: _generation, restoreEpoch: _epoch, ...account }) => account,
+      );
+  }
+
   async readPublic(): Promise<PublicStoredAccount[]> {
-    return (await this.read()).map(
-      ({ grant: _grant, generation: _generation, restoreEpoch: _epoch, ...account }) => account,
-    );
+    return this.#toPublicAccounts(await this.read());
   }
 
   /**

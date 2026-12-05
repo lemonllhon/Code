@@ -1,4 +1,8 @@
-import { AccountProviderService, createAccountProviderConfigResolver } from "@lcode/provider";
+import {
+  AccountProviderService,
+  createAccountProviderConfigResolver,
+  hasPersonalProviderState,
+} from "@lcode/provider";
 import {
   ownsServiceResource,
   disposeResourceSteps,
@@ -1576,6 +1580,7 @@ export function createLocalServices(options: {
             )?.routing,
         })
       : undefined;
+  let providerRuntimeRef: ProviderRuntime | undefined;
   const providerAccounts =
     remoteProviderAccounts ??
     new ProviderAccounts({
@@ -1587,6 +1592,25 @@ export function createLocalServices(options: {
         (await providerConfigRuntime.configService.read()).personalProviders.get(
           oauthProviderId(channelId),
         )?.routing,
+      onChannelEmptied: async (channelId) => {
+        const providerId = oauthProviderId(channelId);
+        // 根因：OAuth 渠道保存代理、路由或模型覆盖时会在 personal config 写入稀疏 oauth:<channelId>；
+        // 删除最后一个账号后若不清理，代理配置会被残留引用锁死（PROXY_PROFILE_IN_USE），且执行策略残留。
+        const config = await providerConfigRuntime.configService.read();
+        if (hasPersonalProviderState(config, providerId)) {
+          if (providerRuntimeRef) {
+            await providerRuntimeRef.providerSettings.deletePersonalProvider(providerId);
+          } else {
+            await providerConfigRuntime.configService.deletePersonalProvider(providerId);
+          }
+        }
+        const settings = await settingService.get();
+        if (settings.providerExecutionPolicy?.providers?.[providerId]) {
+          await settingService.update({
+            providerExecutionPolicy: { providers: { [providerId]: {} } },
+          });
+        }
+      },
       credentials: credentialService,
       lockPath: join(resolveAppConfigDir(), "oauth-provider-accounts"),
       watchFile: join(resolveAppConfigDir(), "credentials.json"),
@@ -1639,6 +1663,7 @@ export function createLocalServices(options: {
       return providerAccounts.dispose();
     },
   });
+  providerRuntimeRef = providerRuntime;
   // mcpSync 里引用 lcodeAgentService 的闭包是惰性调用，声明顺序不影响初始化。
   const skillsService = createSkillsService({ isDesktopRuntime: true });
   const mcpSyncService = createMcpSyncService({

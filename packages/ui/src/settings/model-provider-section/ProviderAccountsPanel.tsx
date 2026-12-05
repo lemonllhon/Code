@@ -322,6 +322,7 @@ function ProviderAccountCard({
           variant="ghost"
           size="sm"
           disabled={busy}
+          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
           onClick={() => void actions.removeAccount(account.connectionId)}
         >
           {message("removeAccount")}

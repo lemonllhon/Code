@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
@@ -80,6 +80,8 @@ export function ModelProviderSection({
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [creatingProvider, setCreatingProvider] = useState(false);
   const [invalidProviderTarget, setInvalidProviderTarget] = useState(false);
+  // 跨双 forceMount 卡片锁存正在删除的供应商 ID，直至卸载完成再清理，防止 cleanup 补保存导致复活。
+  const deletingProviderIdRef = useRef<string | null>(null);
   const {
     selection: oauthDialogSelection,
     openChannel: openOAuthAccounts,
@@ -144,11 +146,44 @@ export function ModelProviderSection({
       }),
     [applyTarget],
   );
+  useEffect(() => {
+    const deletingId = deletingProviderIdRef.current;
+    if (deletingId && !modelProviders.some((item) => item.providerId === deletingId)) {
+      deletingProviderIdRef.current = null;
+    }
+  }, [modelProviders]);
   const handleSave = async (provider: ProviderSettingsFormProvider) => {
     await saveProvider(provider);
   };
-  const handleDelete = (provider: ProviderSettingsFormProvider) =>
-    confirmAndDeleteModelProvider({ provider, confirmDialog, intl, deleteProvider });
+  const handleDelete = async (
+    provider: ProviderSettingsFormProvider,
+    options?: { onError?: (error: unknown) => void },
+  ) => {
+    const deleted = await confirmAndDeleteModelProvider({
+      provider,
+      confirmDialog,
+      intl,
+      deleteProvider,
+      onBeforeDelete: () => {
+        deletingProviderIdRef.current = provider.providerId;
+      },
+      onError: options?.onError,
+    });
+    if (!deleted) {
+      if (deletingProviderIdRef.current === provider.providerId) {
+        deletingProviderIdRef.current = null;
+      }
+      return false;
+    }
+    if (selectedNodeKey === createCustomProviderNodeKey(provider.providerId)) {
+      setSelectedNodeKey(null);
+    }
+    return true;
+  };
+  const isDeletingProvider = useCallback(
+    (providerId: string) => deletingProviderIdRef.current === providerId,
+    [],
+  );
   const handleOpenApiKeyUrl = (url: string) => {
     if (url.trim()) platform.openExternal(url.trim());
   };
@@ -250,6 +285,7 @@ export function ModelProviderSection({
           onSetPersonalModelEnabled={setPersonalModelEnabled}
           onDeletePersonalModel={deletePersonalModel}
           onDelete={handleDelete}
+          isDeletingProvider={isDeletingProvider}
           onReorderProviderModels={reorderProviderModels}
           onTestModel={testModelConnectivity}
           onListRemoteModels={(id) => listRemoteModels(id).then((c) => c.models)}

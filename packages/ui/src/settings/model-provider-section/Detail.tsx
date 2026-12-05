@@ -1,13 +1,16 @@
 import type { ProviderApiKeyProbeRunOptions } from "@/hooks/providerApiKeyProbe.js";
 import {
   getProviderFormApiKeyManagementUrl,
+  getProviderFormLabel,
   type ProviderSettingsFormProvider,
 } from "@/lib/providerSettingsFormTypes.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { ModelProviderNavItem } from "./constants.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
+import { canDeleteModelProvider } from "./modelProviderActions.js";
 import { ProviderAccountsDetails } from "./ProviderAccountsContent.js";
+import { useProviderDetailFeedback } from "./ProviderDetailFeedback.js";
 import { ProviderManagement } from "./ProviderManagement.js";
 import { ProviderPolicyPanel } from "./ProviderPolicyPanel.js";
 import type { TestProviderModelConnectivity } from "@/hooks/useModelProviders.js";
@@ -23,6 +26,7 @@ export function ModelProviderSectionDetail({
   onSetPersonalModelEnabled,
   onDeletePersonalModel,
   onDelete,
+  isDeletingProvider,
   onReorderProviderModels,
   onTestModel,
   onListRemoteModels,
@@ -49,7 +53,11 @@ export function ModelProviderSectionDetail({
     enabled: boolean,
   ) => Promise<unknown>;
   onDeletePersonalModel?: (providerId: string, modelId: string) => Promise<unknown>;
-  onDelete: (provider: ProviderSettingsFormProvider) => Promise<void>;
+  onDelete: (
+    provider: ProviderSettingsFormProvider,
+    options?: { onError?: (error: unknown) => void },
+  ) => Promise<boolean | void>;
+  isDeletingProvider?: (providerId: string) => boolean;
   onReorderProviderModels?: (providerId: string, modelIds: string[]) => Promise<void>;
   onTestModel: TestProviderModelConnectivity;
   onListRemoteModels?: (providerId: string) => Promise<readonly string[]>;
@@ -60,6 +68,7 @@ export function ModelProviderSectionDetail({
   ) => Promise<readonly ProviderApiKeyProbeResult[]>;
 }) {
   const { intl } = useLCodeIntl();
+  const { dismissFeedback, showFeedback } = useProviderDetailFeedback();
   if (!selectedNavItem?.provider)
     return (
       <div className="flex flex-col items-center gap-3 p-4">
@@ -85,12 +94,42 @@ export function ModelProviderSectionDetail({
     settingsRevision: providerSettingsView?.revision,
   };
   const customProvider = selectedNavItem.provider;
+  const canDelete = canDeleteModelProvider(customProvider);
+  const handleDeleteWithFeedback = (
+    provider: ProviderSettingsFormProvider,
+  ): Promise<boolean | void> => {
+    const feedbackKey = `provider-delete:${provider.providerId}`;
+    dismissFeedback(feedbackKey);
+    return onDelete(provider, {
+      onError: (error) => {
+        // 修复：删除失败原先被静默吞掉；通过详情反馈条提示失败原因并允许直接重试。
+        showFeedback({
+          key: feedbackKey,
+          state: "failure",
+          message: intl.formatMessage(
+            { id: "settings.modelProvider.providerDeleteFailure" },
+            {
+              provider: getProviderFormLabel(provider),
+              error: error instanceof Error ? error.message : String(error),
+            },
+          ),
+          actionLabel: intl.formatMessage({ id: "common.retry" }),
+          onAction: () => {
+            void handleDeleteWithFeedback(provider);
+          },
+          dismissible: true,
+          dismissLabel: intl.formatMessage({ id: "common.close" }),
+        });
+      },
+    });
+  };
   const policy = <ProviderPolicyPanel provider={customProvider} />;
   const models = (listModels = onListRemoteModels) => (
     <InlineEditableProviderCard
       provider={customProvider}
       onSave={onSave}
       {...modelEditingProps}
+      isDeletingProvider={isDeletingProvider}
       onListRemoteModels={listModels}
       onTestModel={onTestModel}
       onReorderModelIds={
@@ -111,7 +150,12 @@ export function ModelProviderSectionDetail({
         title={selectedNavItem.label}
         modelEditor={(listModels) => models(async () => listModels())}
         renderSections={(sections) => (
-          <ProviderManagement provider={customProvider} {...sections} policy={policy} />
+          <ProviderManagement
+            provider={customProvider}
+            {...sections}
+            policy={policy}
+            onDelete={canDelete ? () => void handleDeleteWithFeedback(customProvider) : undefined}
+          />
         )}
       />
     );
@@ -125,13 +169,15 @@ export function ModelProviderSectionDetail({
       provider={customProvider}
       policy={policy}
       models={models()}
+      onDelete={canDelete ? () => void handleDeleteWithFeedback(customProvider) : undefined}
       connection={
         <InlineEditableProviderCard
           provider={customProvider}
           onSave={onSave}
           {...modelEditingProps}
+          isDeletingProvider={isDeletingProvider}
           hideModels
-          onDelete={() => onDelete(customProvider)}
+          onDelete={canDelete ? () => handleDeleteWithFeedback(customProvider) : undefined}
           onTestModel={onTestModel}
           presetApiKeyUrl={customApiKeyUrl}
           readOnlyEndpoints={false}

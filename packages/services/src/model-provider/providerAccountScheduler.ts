@@ -13,6 +13,7 @@ import { routingInvocationSchema, type RoutingInvocation, type RoutingUsage } fr
 import type { AuthModel } from "@lcode/provider-node";
 import { providerAccountRoutingWindows } from "./providerAccountRoutingWindows.js";
 import { ProviderRoutingFeedback } from "./providerRoutingFeedback.js";
+import { forgetAccountRoutingState } from "./providerAccountCleanup.js";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 import {
   codexCreditHint,
@@ -37,7 +38,7 @@ export class ProviderAccountScheduler {
   private readonly schedulers = new Map<string, { signature: string; owner: RoutingScheduler }>();
   private readonly blocked = new Map<
     string,
-    { generation: number; credentialGeneration?: number; until: number }
+    { channel: string; generation: number; credentialGeneration?: number; until: number }
   >();
   private readonly recovery = new RoutingRecovery();
   private readonly cacheFacts = new Map<string, RoutingCacheFacts>();
@@ -312,6 +313,7 @@ export class ProviderAccountScheduler {
       finish: (account: T, response?: Response, success = false, requestRejected = false) => {
         if (response?.status === 401 || (response?.status === 403 && !requestRejected))
           this.blocked.set(account.connectionId, {
+            channel,
             generation: account.routingEpoch ?? 0,
             credentialGeneration: account.generation,
             until: Infinity,
@@ -367,7 +369,9 @@ export class ProviderAccountScheduler {
     };
     const now = this.now();
     let blockedCount = 0;
-    for (const block of this.blocked.values()) if (block.until > now) blockedCount++;
+    // 修复：按渠道统计未过期鉴权阻断，避免跨渠道串扰或已删除账号长期污染 blockedCount。
+    for (const block of this.blocked.values())
+      if (block.channel === channel && block.until > now) blockedCount++;
     return {
       asOf: now,
       owner: owner.readDiagnostics(),
@@ -377,6 +381,10 @@ export class ProviderAccountScheduler {
       recoveryTruncated: this.recovery.count(filter) > 100,
       blockedCount,
     };
+  }
+
+  forgetAccount(connectionId: string): void {
+    forgetAccountRoutingState(this.blocked, this.cacheFacts, this.recovery, connectionId);
   }
 
   dispose(): void {

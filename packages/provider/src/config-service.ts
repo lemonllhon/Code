@@ -26,6 +26,7 @@ import {
   proxyProfilesSchema,
   type ProxyProfile,
 } from "@lcode/shared/network-proxy";
+import { buildDeletedPersonalProviderUpdate } from "./provider-deletion.js";
 import type { ProviderConfigSnapshot, ProviderSource } from "./sources.js";
 
 export interface ProviderConfigLayerSnapshot {
@@ -456,12 +457,10 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
 
   deletePersonalProvider(providerId: ProviderId): Promise<ProviderConfigLayerSnapshot> {
     assertNonEmptyId("providerId", providerId);
-    return this.#updatePersonal((current) => ({
-      providers: current.providers.delete(providerId),
-      models: current.models.deleteExactForProvider(providerId),
-      providerOrder: current.providerOrder?.filter((candidate) => candidate !== providerId),
-      savedProviderId: providerId,
-    }));
+    // 同步清空指向被删供应商的规则、别名覆盖与默认模型选择，避免远端 Provisioning 回滚删除。
+    return this.#updatePersonal((current) =>
+      buildDeletedPersonalProviderUpdate(current, providerId),
+    );
   }
 
   async reorderPersonalProviders(
@@ -510,25 +509,24 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
     membership?: ProviderModelMembership,
     useRecommendedConfig?: boolean,
   ): Promise<ProviderConfigLayerSnapshot> {
-    const normalizedProviderId = normalizeId("providerId", providerId);
-    const normalizedModelId = normalizeId("modelId", modelId);
-    const lcodeBuiltin = await this.#lcodeBuiltinSource.read();
+    const normalizedProviderId = normalizeId("providerId", providerId),
+      normalizedModelId = normalizeId("modelId", modelId),
+      lcodeBuiltin = await this.#lcodeBuiltinSource.read();
     return this.#updatePersonal((current) => {
       assertMembershipCurrent(membership, normalizedProviderId, current);
       const provider = writableProviderOverlay(lcodeBuiltin, current, normalizedProviderId);
       const builtinModelIds =
         membership?.inheritedModelIds ??
         resolveProviderBuiltinModelIds(lcodeBuiltin, current.providers, normalizedProviderId);
-      const currentModelIds = provider.personalModelIds ?? [];
-      const excludedModelIds = provider.excludedModelIds ?? [];
-      const inherited = builtinModelIds.includes(normalizedModelId);
+      const currentModelIds = provider.personalModelIds ?? [],
+        excludedModelIds = provider.excludedModelIds ?? [],
+        inherited = builtinModelIds.includes(normalizedModelId);
       // 重复添加是成员幂等操作，不覆盖既有参数、模式、启停或顺序；检测成功另发启用命令。
       if (
         !excludedModelIds.includes(normalizedModelId) &&
         (inherited || currentModelIds.includes(normalizedModelId))
-      ) {
+      )
         return current;
-      }
       const nextExcluded = excludedModelIds.filter((id) => id !== normalizedModelId);
       const nextModelIds = inherited
         ? currentModelIds.filter((id) => id !== normalizedModelId)

@@ -16,6 +16,8 @@ interface AccountScope {
   active: boolean;
   authorizationGeneration: number;
   attempt: ProviderAuthorization | null;
+  pendingMutations: number;
+  activeBusyKeys: string[];
 }
 
 /** 只投影 Host 的安全账号视图。离开当前 Environment 后所有异步响应都失效。 */
@@ -70,6 +72,8 @@ export function useProviderAccounts() {
       active: true,
       authorizationGeneration: 0,
       attempt: null,
+      pendingMutations: 0,
+      activeBusyKeys: [],
     };
     scopeRef.current = scope;
     setAuthorization(null);
@@ -262,6 +266,9 @@ export function useProviderAccounts() {
     ) => {
       const scope = scopeRef.current;
       if (!scope?.service || !isCurrent(scope)) return;
+      // 修复：并发执行多账号刷新/变更时按在途计数维护 busy，避免先结束的请求过早解除禁用态。
+      scope.pendingMutations += 1;
+      scope.activeBusyKeys.push(connectionId);
       setBusy(connectionId);
       setError(null);
       try {
@@ -272,7 +279,12 @@ export function useProviderAccounts() {
       } catch (cause) {
         if (isCurrent(scope)) setError(getProviderAccountDependencyError(cause) ?? "action");
       } finally {
-        if (isCurrent(scope)) setBusy(null);
+        scope.pendingMutations = Math.max(0, scope.pendingMutations - 1);
+        const keyIndex = scope.activeBusyKeys.indexOf(connectionId);
+        if (keyIndex >= 0) scope.activeBusyKeys.splice(keyIndex, 1);
+        if (isCurrent(scope)) {
+          setBusy(scope.pendingMutations > 0 ? (scope.activeBusyKeys.at(-1) ?? null) : null);
+        }
       }
     },
     [commit, isCurrent],

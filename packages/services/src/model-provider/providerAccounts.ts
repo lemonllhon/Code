@@ -56,10 +56,16 @@ import {
   type AccountAuthorizationAttempt as Attempt,
   type AccountAuthorizationRecord,
 } from "./providerAccountCompletion.js";
-import { removeStoredAccount } from "./providerAccountCleanup.js";
+import {
+  forgetAccountPreferences,
+  removeStoredAccount,
+  removeStoredChannelAccounts,
+  setStoredAccountEnabled,
+} from "./providerAccountCleanup.js";
 export interface ProviderAccountsOptions {
   readUsage?: ReadProviderUsage;
   readRouting?: (channelId: string) => Promise<ProviderRoutingPolicy | null | undefined>;
+  onChannelEmptied?: (channelId: string) => Promise<void>;
   credentials: ICredentialService;
   lockPath: string;
   watchFile?: string;
@@ -155,7 +161,8 @@ export class ProviderAccounts implements IProviderAccountService {
     });
   }
   async #mutate(update: (accounts: StoredAccount[]) => void): Promise<void> {
-    await this.#storage.mutate((accounts) => {
+    // 同步记录本地已提交的公开签名，抑制同一凭据文件触发的 fs.watch 自我回弹与重复同步。
+    this.#publishedSignature = await this.#storage.mutate((accounts) => {
       if (this.#disposed) throw new Error("Provider account service closed");
       update(accounts);
     });
@@ -242,16 +249,12 @@ export class ProviderAccounts implements IProviderAccountService {
         channel: (id) =>
           (this.options.channels ?? PROVIDER_AUTH_CHANNELS).find((channel) => channel.id === id)!,
         mutate: (update) => this.#mutate(update),
-        rollback: (update) => this.#storage.mutate(update),
+        rollback: async (update) => {
+          this.#publishedSignature = await this.#storage.mutate(update);
+        },
         adoptDriver: (id, driver) => {
-          this.#driverIdle.unwatch(id);
           this.#abort(id);
-          const old = this.#drivers.get(id);
-          if (driver) {
-            this.#drivers.set(id, driver);
-            this.#driverIdle.watch(id, driver);
-            this.#driverIdle.schedule(id);
-          } else this.#drivers.delete(id);
+          const old = this.#driverIdle.replace(id, driver);
           return old ? this.#driverCleanup.retire(old) : Promise.resolve();
         },
         refreshEnabled: async (id) => {
@@ -337,29 +340,29 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#inflight.abort(id);
   }
   async #retireCommittedAccountDriver(id: string): Promise<void> {
-    this.#driverIdle.unwatch(id);
-    const driver = this.#drivers.get(id);
-    this.#drivers.delete(id);
+    const driver = this.#driverIdle.replace(id);
     this.#abort(id);
+    // 清理已删除账号的调度阻断/冷却与会话偏好缓存，防止诊断计数和路由内存泄漏。
+    this.#routing.forgetAccount(id);
+    forgetAccountPreferences(this.#operations.preferred, id);
     if (driver) await this.#driverCleanup.retireInBackground(driver, "account-change");
   }
   readonly #retire = (id: string) => this.#retireCommittedAccountDriver(id);
-  async removeAccount(connectionId: string): Promise<ProviderAccountView> {
-    await removeStoredAccount((u) => this.#mutate(u), connectionId, this.#retire);
-    return this.#publish();
-  }
-  async setAccountEnabled(connectionId: string, enabled: boolean): Promise<ProviderAccountView> {
-    if (typeof enabled !== "boolean") throw new Error("Invalid account enabled state");
-    await this.#mutate((accounts) => {
-      const account = accounts.find((item) => item.connectionId === connectionId);
-      if (!account) throw new Error("Unknown account");
-      account.enabled = enabled;
-      account.generation++;
-      account.routingEpoch = (account.routingEpoch ?? 0) + 1;
-    });
-    if (!enabled) this.#abort(connectionId);
-    return this.#publish();
-  }
+  #removalDeps = () => ({
+    mutate: (u: (accounts: StoredAccount[]) => void) => this.#mutate(u),
+    retireDriver: this.#retire,
+    abort: (id: string) => this.#abort(id),
+    onChannelEmptied: this.options.onChannelEmptied,
+  });
+  removeAccount = async (id: string) => (
+    await removeStoredAccount(this.#removalDeps(), id), this.#publish()
+  );
+  removeChannelAccounts = async (channelId: string) => (
+    await removeStoredChannelAccounts(this.#removalDeps(), channelId), this.#publish()
+  );
+  setAccountEnabled = async (id: string, enabled: boolean) => (
+    await setStoredAccountEnabled(this.#removalDeps(), id, enabled), this.#publish()
+  );
   readonly readAccounts = () => this.#storage.readPublic();
   readonly readAccountsSnapshot = () => this.#storage.readPublicSnapshot();
   async #replaceBackupAccounts(input: StoredAccount[]): Promise<void> {

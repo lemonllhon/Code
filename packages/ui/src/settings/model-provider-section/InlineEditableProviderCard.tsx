@@ -40,6 +40,7 @@ import {
   type ProviderModelMutationOptions,
 } from "./ProviderCardSections.js";
 import { resolveModelProviderDisplayName } from "./constants.js";
+import { runProviderDeleteWithDraftCleanupGuard } from "./modelProviderActions.js";
 import { useProviderDetailFeedback } from "./ProviderDetailFeedback.js";
 import { useIdleTrigger } from "./useIdleTrigger.js";
 import { useOptimisticReorder } from "./useOptimisticReorder.js";
@@ -68,45 +69,6 @@ function resolveProviderDraftCleanupAction({
   deleteRequested: boolean;
 }): ProviderDraftCleanupAction {
   return deleteRequested ? "skip-delete" : "commit";
-}
-
-function isPromiseLike(value: unknown): value is PromiseLike<void> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "then" in value &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
-}
-
-function runProviderDeleteWithDraftCleanupGuard({
-  deleteRequestedRef,
-  onDelete,
-}: {
-  deleteRequestedRef: { current: boolean };
-  onDelete?: () => void | Promise<void>;
-}) {
-  if (!onDelete) {
-    return;
-  }
-
-  deleteRequestedRef.current = true;
-  try {
-    const result = onDelete();
-    if (isPromiseLike(result)) {
-      void Promise.resolve(result)
-        .catch(() => undefined)
-        .finally(() => {
-          deleteRequestedRef.current = false;
-        });
-      return;
-    }
-  } catch (error) {
-    deleteRequestedRef.current = false;
-    throw error;
-  }
-
-  deleteRequestedRef.current = false;
 }
 
 function resolveProviderNameEditKeyAction(event: {
@@ -160,6 +122,7 @@ export function InlineEditableProviderCard({
   onSetPersonalModelEnabled,
   onDeletePersonalModel,
   onDelete,
+  isDeletingProvider,
   onTestModel,
   onListRemoteModels,
   onProbeApiKeys,
@@ -190,7 +153,8 @@ export function InlineEditableProviderCard({
     enabled: boolean,
   ) => Promise<unknown>;
   onDeletePersonalModel?: (providerId: string, modelId: string) => Promise<unknown>;
-  onDelete?: () => void | Promise<void>;
+  onDelete?: () => boolean | void | Promise<boolean | void>;
+  isDeletingProvider?: (providerId: string) => boolean;
   onTestModel?: TestProviderModelConnectivity;
   onListRemoteModels?: (providerId: string) => Promise<readonly string[]>;
   onProbeApiKeys?: (
@@ -537,7 +501,9 @@ export function InlineEditableProviderCard({
     return () => {
       cancelIdleDraftSave();
       const cleanupAction = resolveProviderDraftCleanupAction({
-        deleteRequested: deleteRequestedRef.current,
+        // 同时检查父级跨卡片删除锁存态，覆盖从顶部入口删除或另一张 forceMount 卡片卸载的场景。
+        deleteRequested:
+          deleteRequestedRef.current || Boolean(isDeletingProvider?.(provider.providerId)),
       });
       if (cleanupAction === "skip-delete") {
         // 确认删除会触发详情卡片卸载；如果 cleanup 继续补保存草稿，
@@ -558,7 +524,7 @@ export function InlineEditableProviderCard({
       }
       void commitPendingDraft("cleanup").catch(() => undefined);
     };
-  }, [cancelIdleDraftSave, commitPendingDraft, provider.providerId]);
+  }, [cancelIdleDraftSave, commitPendingDraft, isDeletingProvider, provider.providerId]);
 
   const handleNameValueChange = useCallback(
     (value: string) => {

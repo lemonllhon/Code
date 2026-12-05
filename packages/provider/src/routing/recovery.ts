@@ -313,6 +313,12 @@ export class RoutingRecovery {
         retryAt: entry.phase === "cooling" ? entry.retryAt : undefined,
       }));
   }
+  /** 账号删除后清理属于该账号的冷却与探测状态，避免诊断计数永久虚高。 */
+  forgetMatching(predicate: (resource: string) => boolean): void {
+    for (const key of Object.keys(this.state)) {
+      if (predicate(key)) delete this.state[key];
+    }
+  }
   clear(): void {
     for (const key of Object.keys(this.state)) delete this.state[key];
     this.permits.clear();

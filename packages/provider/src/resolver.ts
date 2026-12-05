@@ -27,6 +27,7 @@ import {
 import { resolveOwnedOrder } from "./owned-order.js";
 import type { AccountProviderStates } from "./account-provider-state.js";
 import { normalizeProviderAuthConfig } from "./provider-auth-config-migration.js";
+import { shouldDropEffectiveProviderRule } from "./provider-deletion.js";
 
 export type RegistryZhipuAccountAccessConfig = ZhipuAccountAccessConfig &
   z.infer<typeof completeZhipuAccountAccessDataSchema>;
@@ -256,18 +257,12 @@ export class ProviderConfigResolver {
         : undefined;
       return template ? template.overlay(personal) : personal;
     });
-    // 旧 HTTP 渠道移除后，个人覆盖仍可能携带完整 access；最终投影必须清理，不能重新发布模型。
+    // 旧 HTTP 渠道与失去账号源的孤立 oauth:* 稀疏覆盖均不参与最终投影，避免生成损坏幽灵供应商。
     const effectiveProviders = new ProviderConfigMap(
       effectiveBuiltinProviders
         .overlay(templatePersonalProviders)
         .rules()
-        .filter(
-          (rule) =>
-            !(
-              rule.config.access?.type === "oauth-account" &&
-              rule.config.access.channelId === "antigravity"
-            ),
-        ),
+        .filter((rule) => !shouldDropEffectiveProviderRule(rule, effectiveBuiltinProviders)),
     );
     // OAuth 目录属于推荐来源；执行与智能恢复必须基于同一能力规则，个人覆盖仍最后叠加。
     const recommendedModelRules = new ModelConfigRules([

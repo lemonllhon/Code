@@ -103,6 +103,11 @@ export function publishOAuthQuota(
 ): void {
   if (!service) return;
   const store = getOAuthStore(service);
+  if (quota.status === "removed") {
+    store.quotas.delete(connectionId);
+    notify(store);
+    return;
+  }
   store.quotas.set(connectionId, { quota, fetchedAt: now });
   notify(store);
 }
@@ -117,6 +122,19 @@ export function publishApiQuotaSnapshot(
   const store = getApiStore(service);
   store.snapshots.set(providerId, { snapshot, fetchedAt: now });
   notify(store);
+}
+
+/** 清理已删除 API 供应商的余额快照与在途请求标记，避免旧缓存残留。 */
+export function invalidateApiProviderQuota(
+  service: IProviderSettingsService | undefined,
+  providerId: string,
+): void {
+  if (!service) return;
+  const store = apiStores.get(service);
+  if (!store) return;
+  const removedSnapshot = store.snapshots.delete(providerId);
+  const removedFlight = store.flights.delete(providerId);
+  if (removedSnapshot || removedFlight) notify(store);
 }
 
 function ensureOAuthView(
@@ -207,6 +225,16 @@ export async function ensureOAuthChannelQuotas(
         .then(() => service.getQuota(account.connectionId, Boolean(options.force)))
         .then(
           (quota) => {
+            // 修复：账号在额度请求在途期间被删除时，不得把 removed 结果写回缓存。
+            if (
+              quota.status === "removed" ||
+              (store.view &&
+                !store.view.accounts.some((item) => item.connectionId === account.connectionId))
+            ) {
+              store.quotas.delete(account.connectionId);
+              notify(store);
+              return null;
+            }
             store.quotas.set(account.connectionId, { quota, fetchedAt: Date.now() });
             notify(store);
             return quota;
@@ -245,6 +273,7 @@ export async function ensureApiProviderQuota(
     .then(() => reader.call(service, providerId, { force: Boolean(options.force) }))
     .then(
       (snapshot) => {
+        if (store.flights.get(providerId) !== flight) return null;
         store.snapshots.set(providerId, { snapshot, fetchedAt: Date.now() });
         notify(store);
         return snapshot;

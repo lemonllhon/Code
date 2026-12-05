@@ -88,6 +88,7 @@ export function createProviderAccountRelaySource(
     getQuota: (id, force) => accounts.getQuota(id, force),
     getRoutingDiagnostics: (channel) => accounts.getRoutingDiagnostics(channel),
     removeAccount: (id) => accounts.removeAccount(id),
+    removeChannelAccounts: (channel) => accounts.removeChannelAccounts(channel),
     setAccountEnabled: (id, enabled) => accounts.setAccountEnabled(id, enabled),
     async open(input) {
       let request: ProviderAccountRelayOpen;

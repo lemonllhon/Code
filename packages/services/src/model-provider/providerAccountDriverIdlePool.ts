@@ -75,6 +75,20 @@ export class ProviderAccountDriverIdlePool {
     cleanup();
   }
 
+  /** 原子替换或移除常驻账号 driver，并返回被替换的旧 driver 交由调用方退休。 */
+  replace(id: string, next?: AuthDriver): AuthDriver | undefined {
+    this.unwatch(id);
+    const previous = this.drivers.get(id);
+    if (next) {
+      this.drivers.set(id, next);
+      this.watch(id, next);
+      this.schedule(id);
+    } else {
+      this.drivers.delete(id);
+    }
+    return previous;
+  }
+
   clear(id: string): void {
     const timer = this.#timers.get(id);
     if (!timer) return;

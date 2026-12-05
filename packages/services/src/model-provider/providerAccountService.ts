@@ -23,6 +23,7 @@ export interface IProviderAccountService {
   getQuota(connectionId: string, force?: boolean): Promise<ProviderAccountQuota>;
   getRoutingDiagnostics?(channelId: string): Promise<ProviderRoutingStatusSummary>;
   removeAccount(connectionId: string): Promise<ProviderAccountView>;
+  removeChannelAccounts?(channelId: string): Promise<ProviderAccountView>;
   setAccountEnabled(connectionId: string, enabled: boolean): Promise<ProviderAccountView>;
 }
 export const IProviderAccountService = createServiceDescriptor<IProviderAccountService>(
