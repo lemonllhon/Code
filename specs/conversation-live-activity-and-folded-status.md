@@ -301,3 +301,50 @@ sequenceDiagram
     - 折叠运行态下 `tool_call_progress` 推送 `outputPreview` 后实时渲染 `conversation-live-bash-tail`，运行工具具有 `.animated-gradient-text` 且 `>= 5s` 展示 `conversation-live-tool-elapsed`，同时保持 L09 单轮高水位零跳动；
     - `waitingForModel` 超过 5 秒后在 `conversation-live-activity-status` 中显示等待时长；
     - 在页面可见状态下触发 `window.dispatchEvent(new Event("blur"))`，运行中轮次的工作时长 / 等待时钟继续按秒推进而不冻结。
+
+## 2026-12-05（续六）：折叠运行态过程旁白动态滚屏显示（无内嵌滚动条）
+
+用户进一步反馈：折叠运行态过程旁白在 3 行上限之外不应采用内部手动滑动容器（`overflow-y-auto` + 滚动条）让用户手动滑进去看，而应以**动态滚屏文字**的形式自动纵向滚动展示完整内容，同时保留 L09 的单轮高水位锁与上方页面零跳动。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Row as AssistantTextRow (折叠最新非空旁白)
+  participant Model as stepFoldedNarrationRoll (foldedLiveTailModel.ts)
+  participant View as ConversationFoldedNarrationViewport (overflow-hidden)
+  participant TL as ConversationTimeline
+  Row->>View: 渲染唯一一份正文 DOM（不复制文本节点，保留选字与可访问性）
+  View->>Model: 实测 maxOffset = content.offsetHeight - viewport.clientHeight
+  alt maxOffset <= 1px（≤ 3 行）
+    Model-->>View: phase = idle，offsetPx = 0，0 rAF / 0 timer
+  else streaming = true（流式增长超 3 行）
+    Model-->>View: streamingFollow 平滑缓动跟底（translate3d），追平后停 rAF
+  else streaming = false（已写完超 3 行，等待工具或下一轮）
+    Model-->>View: holdTop(timer) -> rollingDown(rAF 22px/s) -> holdBottom(timer) -> fadingOut -> fadingIn -> 循环
+  end
+  Note over View,TL: 视口固定 overflow-hidden 无滚动条，滚轮/触摸直通主时间线；悬停/选字/失焦暂停，reduced-motion 禁用滚动动画
+```
+
+- **UI 唯一展示所有者**（`packages/ui/src/v4/foldedLiveTailModel.ts`、`packages/ui/src/v4/ConversationFoldedLiveTail.tsx`）：
+  - **无内嵌滚动条**：`ConversationFoldedNarrationViewport` 外层改为 `max-h-[5.5em] min-w-0 overflow-hidden text-ui-base`，不再出现内部滚动条，也不会拦截主时间线的滚轮或触摸滚动；仅渲染一份正文节点（不复制 DOM 文本，避免破坏选字、屏幕阅读器与单节点断言）。
+  - **动态滚屏状态机（`stepFoldedNarrationRoll`）**：
+    - `maxOffset <= 1px`：维持 `idle`（`offsetPx = 0`、`opacity = 1`），不调度任何 rAF 或定时器。
+    - `streaming === true` 且 `maxOffset > 1px`：进入 `streamingFollow`，按指数平滑（`tau = 140ms`）将内层轨道以 `translate3d(0, -offsetPx, 0)` 平滑滚向最新底部；收敛（≤ 0.5px）后立刻停 rAF，零空转。
+    - `streaming === false` 且 `maxOffset > 1px`：若刚从流式底部落定则先停留底部 `1500ms`，新到达的已完成超长旁白从顶部停留 `1100ms` 起步，随后以约 `22px/s` 的阅读速率平滑纵向滚到底部，底部停留 `1500ms` 后经 `180ms` 淡出/重置回顶部/`180ms` 淡入进入下一轮展示；停留阶段仅使用单次 `setTimeout` 唤醒，不空转 rAF。
+    - 仅通过 GPU 合成属性（`transform: translate3d(...)` 与 `opacity`）更新内层轨道，不引起每帧 React 重渲染或外层布局高度变化；外层按当前 `offsetPx` 复用 `resolveVerticalScrollMaskState` / `getVerticalScrollMaskStyle` 动态切换顶部/底部渐隐遮罩。
+  - **交互与省电/无障碍边界**：
+    - 鼠标悬停在旁白区域或存在未折叠文本选区时暂停滚动并保持 `opacity = 1`，移出且无选区后继续；
+    - 订阅 `useWindowVisualActive()`（默认 `pauseOnBlur: true`），窗口失焦或隐藏时立即取消 rAF/定时器并释放 `will-change`，符合仓库 GPU 失焦零唤醒契约；
+    - `prefers-reduced-motion: reduce` 时禁用连续滚动动画（流式贴底、静态停顶），零 rAF；
+    - 点击工作头展开所属时刻后，仍原位渲染完整无截断正文；L09 单轮高水位锁与终态释放语义保持不变。
+
+### 验收
+
+- **L11**：
+  - 单元单测验证 `stepFoldedNarrationRoll`：≤ 3 行保持 `idle` 且 `wakeAfterMs === null`；流式超 3 行平滑追底并在收敛后停止唤醒；已完成超 3 行按 `holdTop (timer) -> rollingDown (rAF) -> holdBottom (timer) -> fadingOut -> fadingIn -> holdTop` 完整演进；流式刚结束在底部时先 `holdBottom` 不突跳回顶；`reducedMotion` 禁用连续动画。
+  - 浏览器 Playwright E2E 验证（桌面 1280px 与移动端 390px）：
+    - 超 3 行过程旁白容器为 `overflow-y: hidden`（无内嵌手动滚动条），单份正文 DOM 节点不重复；
+    - 超过 3 行后自动纵向滚动（内层轨道 `transform` 的 `translateY` 随时间变为负值，并驱动动态遮罩），悬停时暂停且不改变位置；
+    - 窗口触发 `blur` 或启用 `prefers-reduced-motion: reduce` 时停止动态滚动；
+    - L09 单轮高水位锁（6 行 → 1 行替换时上方用户消息与「工作中」标题 `y` 位移 ≤ 1px、展开/终态释放）继续全部通过。

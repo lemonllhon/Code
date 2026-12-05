@@ -4,8 +4,14 @@ import type { AssistantTextRow, ToolCallRow } from "@lcode/shared/lcode-protocol
 import {
   advanceFoldedLiveTailHighWater,
   EMPTY_FOLDED_LIVE_TAIL_HIGH_WATER,
+  FOLDED_NARRATION_FADE_MS,
+  FOLDED_NARRATION_HOLD_BOTTOM_MS,
+  FOLDED_NARRATION_HOLD_TOP_MS,
+  FOLDED_NARRATION_ROLL_SPEED_PX_PER_SEC,
+  IDLE_FOLDED_NARRATION_ROLL_STATE,
   resolveFoldedLiveTailState,
   shouldHoistFoldedTextToLiveTail,
+  stepFoldedNarrationRoll,
 } from "./foldedLiveTailModel.js";
 
 function makeAssistantText(rowId: number, text: string): AssistantTextRow {
@@ -157,4 +163,154 @@ test("L09: resolveFoldedLiveTailState ignores whitespace-only text_start shells 
   assert.equal(expanded.active, false);
   assert.equal(expanded.hoistFoldedText, false);
   assert.equal(expanded.foldedText, prevNarration);
+});
+
+test("L11: stepFoldedNarrationRoll keeps <=3-line narration idle, eases streaming follow, and cycles settled overflow with timer-backed holds", () => {
+  // 未超 3 行（maxOffset <= 1）：空闲不调度任何 rAF 或定时器
+  const fit = stepFoldedNarrationRoll(IDLE_FOLDED_NARRATION_ROLL_STATE, {
+    dtMs: 16,
+    maxOffsetPx: 0.8,
+    streaming: false,
+    reducedMotion: false,
+  });
+  assert.deepEqual(fit.state, IDLE_FOLDED_NARRATION_ROLL_STATE);
+  assert.equal(fit.wakeAfterMs, null);
+
+  // 流式超 3 行：指数平滑追底并在收敛后停止 rAF
+  let streamState = IDLE_FOLDED_NARRATION_ROLL_STATE;
+  let lastWake: number | null = 0;
+  for (let frame = 0; frame < 60 && lastWake !== null; frame += 1) {
+    const res = stepFoldedNarrationRoll(streamState, {
+      dtMs: 16,
+      maxOffsetPx: 80,
+      streaming: true,
+      reducedMotion: false,
+    });
+    assert.ok(res.state.offsetPx >= streamState.offsetPx);
+    streamState = res.state;
+    lastWake = res.wakeAfterMs;
+  }
+  assert.equal(streamState.phase, "streamingFollow");
+  assert.equal(streamState.offsetPx, 80);
+  assert.equal(lastWake, null);
+
+  // 流式刚在底部结束：先在底部停留（单次 timer），不突跳回顶
+  const settledFromBottom = stepFoldedNarrationRoll(streamState, {
+    dtMs: 0,
+    maxOffsetPx: 80,
+    streaming: false,
+    reducedMotion: false,
+  });
+  assert.equal(settledFromBottom.state.phase, "holdBottom");
+  assert.equal(settledFromBottom.state.offsetPx, 80);
+  assert.equal(settledFromBottom.wakeAfterMs, FOLDED_NARRATION_HOLD_BOTTOM_MS);
+
+  // 已完成超 3 行完整循环：holdTop(timer) -> rollingDown(rAF) -> holdBottom(timer) -> fadingOut -> fadingIn -> holdTop
+  const enterTop = stepFoldedNarrationRoll(IDLE_FOLDED_NARRATION_ROLL_STATE, {
+    dtMs: 0,
+    maxOffsetPx: 44,
+    streaming: false,
+    reducedMotion: false,
+  });
+  assert.equal(enterTop.state.phase, "holdTop");
+  assert.equal(enterTop.wakeAfterMs, FOLDED_NARRATION_HOLD_TOP_MS);
+
+  const midHoldTop = stepFoldedNarrationRoll(enterTop.state, {
+    dtMs: 500,
+    maxOffsetPx: 44,
+    streaming: false,
+    reducedMotion: false,
+  });
+  assert.equal(midHoldTop.state.phase, "holdTop");
+  assert.equal(midHoldTop.wakeAfterMs, FOLDED_NARRATION_HOLD_TOP_MS - 500);
+
+  const startRoll = stepFoldedNarrationRoll(midHoldTop.state, {
+    dtMs: FOLDED_NARRATION_HOLD_TOP_MS - 500,
+    maxOffsetPx: 44,
+    streaming: false,
+    reducedMotion: false,
+  });
+  assert.equal(startRoll.state.phase, "rollingDown");
+  assert.equal(startRoll.wakeAfterMs, 0);
+
+  // 按 22px/s 匀速滚过 44px（需 2000ms）；前 50ms 约推进 1.1px
+  const firstStep = stepFoldedNarrationRoll(startRoll.state, {
+    dtMs: 50,
+    maxOffsetPx: 44,
+    streaming: false,
+    reducedMotion: false,
+  });
+  assert.equal(firstStep.state.phase, "rollingDown");
+  assert.ok(
+    Math.abs(firstStep.state.offsetPx - (FOLDED_NARRATION_ROLL_SPEED_PX_PER_SEC * 50) / 1000) <
+      0.01,
+  );
+
+  let rollState = firstStep.state;
+  let guard = 0;
+  while (rollState.phase === "rollingDown" && guard < 100) {
+    rollState = stepFoldedNarrationRoll(rollState, {
+      dtMs: 50,
+      maxOffsetPx: 44,
+      streaming: false,
+      reducedMotion: false,
+    }).state;
+    guard += 1;
+  }
+  assert.equal(rollState.phase, "holdBottom");
+  assert.equal(rollState.offsetPx, 44);
+
+  const enterFadeOut = stepFoldedNarrationRoll(rollState, {
+    dtMs: FOLDED_NARRATION_HOLD_BOTTOM_MS,
+    maxOffsetPx: 44,
+    streaming: false,
+    reducedMotion: false,
+  });
+  assert.equal(enterFadeOut.state.phase, "fadingOut");
+  assert.equal(enterFadeOut.wakeAfterMs, 0);
+
+  let fadeState = enterFadeOut.state;
+  for (let i = 0; i < 6 && fadeState.phase === "fadingOut"; i += 1) {
+    fadeState = stepFoldedNarrationRoll(fadeState, {
+      dtMs: 50,
+      maxOffsetPx: 44,
+      streaming: false,
+      reducedMotion: false,
+    }).state;
+  }
+  assert.equal(fadeState.phase, "fadingIn");
+  assert.equal(fadeState.offsetPx, 0);
+  assert.equal(fadeState.opacity, 0);
+
+  for (let i = 0; i < 6 && fadeState.phase === "fadingIn"; i += 1) {
+    fadeState = stepFoldedNarrationRoll(fadeState, {
+      dtMs: 50,
+      maxOffsetPx: 44,
+      streaming: false,
+      reducedMotion: false,
+    }).state;
+  }
+  assert.equal(fadeState.phase, "holdTop");
+  assert.equal(fadeState.offsetPx, 0);
+  assert.equal(fadeState.opacity, 1);
+  assert.ok(FOLDED_NARRATION_FADE_MS > 0);
+
+  // reduced-motion：零连续调度，流式直达底部，完成态停在顶部
+  const reducedStream = stepFoldedNarrationRoll(IDLE_FOLDED_NARRATION_ROLL_STATE, {
+    dtMs: 16,
+    maxOffsetPx: 80,
+    streaming: true,
+    reducedMotion: true,
+  });
+  assert.equal(reducedStream.state.offsetPx, 80);
+  assert.equal(reducedStream.wakeAfterMs, null);
+
+  const reducedSettled = stepFoldedNarrationRoll(reducedStream.state, {
+    dtMs: 16,
+    maxOffsetPx: 80,
+    streaming: false,
+    reducedMotion: true,
+  });
+  assert.equal(reducedSettled.state.offsetPx, 0);
+  assert.equal(reducedSettled.wakeAfterMs, null);
 });
