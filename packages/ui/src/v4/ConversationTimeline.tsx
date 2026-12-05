@@ -111,6 +111,14 @@ import {
 } from "@/v4/timelineWheelScroll.js";
 import { useConversationTimelineFind } from "@/v4/useConversationTimelineFind.js";
 import { ConversationSelectionTooltip } from "@/v4/ConversationSelectionTooltip.js";
+import {
+  buildTimelineVirtualItemKey,
+  measureTimelineRowHeight,
+  nextSessionScopedHeaderSlotMetrics,
+  observeTimelineHeaderSlotHeight,
+  pruneDisconnectedVirtualizerElements,
+  resolveTimelineRegionKeys,
+} from "@/v4/conversationTimelineIsolation.js";
 import type { ConversationSelectionReference } from "@/lib/conversationSelectionReference.js";
 
 // memo 组件参数中的 `pendingGuides = []` 会在每次调用时创建新引用，
@@ -122,15 +130,6 @@ const RUNNING_WORK_DURATION_TICK_MS = 1000;
 const USER_SCROLL_INTENT_TTL_MS = 1200;
 const LAYOUT_SCROLL_GUARD_MS = 250;
 const CONTENT_WIDTH_RESIZE_SETTLE_MS = 120;
-
-/** tanstack 默认测量的竖向复刻：优先 ResizeObserver entry（不触发同步布局）。 */
-function measureRowHeight(element: Element, entry: ResizeObserverEntry | undefined): number {
-  const boxSize = entry?.borderBoxSize?.[0];
-  if (boxSize) {
-    return Math.round(boxSize.blockSize);
-  }
-  return Math.round(element.getBoundingClientRect().height);
-}
 
 function getUnitHeightCacheKey(unit: ConversationTurnRenderUnit | undefined): string | undefined {
   return unit?.key;
@@ -288,23 +287,16 @@ function ConversationTimelineImpl({
   // 依赖必须是「有没有 slot」而不是 headerSlot 本身：后者是 ReactNode，宿主传的是内联 JSX，
   // 每次渲染都是新对象，会让 ResizeObserver 在流式输出期间每帧重建。
   const hasHeaderSlot = Boolean(headerSlot);
-  const [headerSlotHeight, setHeaderSlotHeight] = useState(0);
-  useEffect(() => {
-    const element = headerSlotRef.current;
-    if (!element) {
-      setHeaderSlotHeight(0);
-      return;
-    }
-    const sync = () => {
-      const next = element.getBoundingClientRect().height;
-      setHeaderSlotHeight((current) => (Math.abs(current - next) < 0.5 ? current : next));
-    };
-    sync();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(sync);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [hasHeaderSlot]);
+  const [headerSlotMetrics, setHeaderSlotMetrics] = useState({ sessionKey, height: 0 });
+  const headerSlotHeight =
+    hasHeaderSlot && headerSlotMetrics.sessionKey === sessionKey ? headerSlotMetrics.height : 0;
+  useEffect(
+    () =>
+      observeTimelineHeaderSlotHeight(headerSlotRef.current, (next) =>
+        setHeaderSlotMetrics((cur) => nextSessionScopedHeaderSlotMetrics(cur, sessionKey, next)),
+      ),
+    [hasHeaderSlot, sessionKey],
+  );
   // 仅用于活跃轮次的 1Hz「工作中 N 秒」文本计时：最小化/隐藏或无运行轮次时彻底停表，
   // 窗口失焦但仍可见（如分屏/副屏旁观）时继续读秒，避免整屏静止；无限 CSS 动画仍由 styles.css 失焦暂停。
   const isWindowActive = useWindowVisualActive({ pauseOnBlur: false });
@@ -338,6 +330,8 @@ function ConversationTimelineImpl({
   );
   const turnNavigatorQueryRowIdsRef = useRef(turnNavigatorQueryRowIds);
   turnNavigatorQueryRowIdsRef.current = turnNavigatorQueryRowIds;
+  const isEmptyRegion = renderUnits.length === 0 && !hasHeaderSlot;
+  const regionKeys = resolveTimelineRegionKeys(sessionKey);
   const centeredEmptyLayout = centerEmptyStateWithDock && renderUnits.length === 0;
   // 高频值经 ref 供稳定回调读取（不进依赖数组）。
   const rowsRef = useRef(rows);
@@ -428,10 +422,10 @@ function ConversationTimelineImpl({
     totalSize: number;
   }>({ firstRowId: null, totalSize: 0 });
   const pendingPrependVirtualAnchorRef = useRef<PrependVirtualAnchor | null>(null);
-  const heightCacheRef = useRef<TimelineRowHeightCache | null>(null);
-  if (heightCacheRef.current === null) {
-    heightCacheRef.current = new TimelineRowHeightCache();
-  }
+  // 原因：跨会话切换当帧（useLayoutEffect 之前）若仍读旧测高缓存，fork 等共享 turnId 会首帧串高。
+  const heightCache = useMemo(() => new TimelineRowHeightCache(), [sessionKey]);
+  const heightCacheRef = useRef<TimelineRowHeightCache | null>(heightCache);
+  heightCacheRef.current = heightCache;
   const [backToBottomVisible, setBackToBottomVisible] = useState(false);
   const [turnNavigatorViewport, setTurnNavigatorViewport] = useState({
     scrollOffsetPx: 0,
@@ -519,9 +513,15 @@ function ConversationTimelineImpl({
     return () => window.clearInterval(timer);
   }, [hasRunningUnit, isWindowActive]);
 
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
   const getScrollElement = useCallback(() => scrollRef.current, []);
   const getItemKey = useCallback(
-    (index: number) => virtualizedUnitsRef.current[index]?.key ?? index,
+    (index: number) =>
+      buildTimelineVirtualItemKey(
+        sessionKeyRef.current,
+        virtualizedUnitsRef.current[index]?.key ?? index,
+      ),
     [],
   );
   // 测高缓存兜底：行卸载重挂（甚至 virtualizer 重建）时用上次真实测量代替固定估计。
@@ -536,7 +536,7 @@ function ConversationTimelineImpl({
   // 动态测高：virtualizer 对窗口内元素挂 ResizeObserver，流式行长高即回调此处；
   // 同时把真实高度写入稳定的 turnId 缓存。
   const measureElement = useCallback((element: Element, entry: ResizeObserverEntry | undefined) => {
-    const height = measureRowHeight(element, entry);
+    const height = measureTimelineRowHeight(element, entry);
     const indexAttr = element.getAttribute("data-index");
     const unit = indexAttr === null ? undefined : virtualizedUnitsRef.current[Number(indexAttr)];
     const cacheKey = getUnitHeightCacheKey(unit);
@@ -941,7 +941,7 @@ function ConversationTimelineImpl({
       }
       contentWidthResizeActiveRef.current = false;
     };
-  }, [renderUnits.length === 0, scrollToBottom]);
+  }, [isEmptyRegion, scrollToBottom, sessionKey]);
 
   // 供 liveTail 与底部 sticky dock 复用：高度变化时加布局滚动保护，仅贴底跟随态重新吸底。
   const reanchorAfterLayoutHeightChange = useCallback(
@@ -983,7 +983,13 @@ function ConversationTimelineImpl({
       composerDockRef.current,
       () => reanchorAfterLayoutHeightChange(scrollElement),
     );
-  }, [Boolean(bottomDock), reanchorAfterLayoutHeightChange, renderUnits.length === 0]);
+  }, [Boolean(bottomDock), isEmptyRegion, reanchorAfterLayoutHeightChange, sessionKey]);
+
+  useLayoutEffect(() => {
+    // 原因：React 19 在 removeChild 前调 ref(null)，旧 turn 的 isConnected 仍为 true；
+    // commit 后再清脱离节点，防止 elementsCache 与 ResizeObserver 滞留已卸载 DOM。
+    pruneDisconnectedVirtualizerElements(virtualizer);
+  }, [isEmptyRegion, mountedRowsKey, sessionKey, virtualizer]);
 
   useLayoutEffect(() => {
     const element = liveTailRef.current;
@@ -991,7 +997,7 @@ function ConversationTimelineImpl({
     if (!element || cacheKey === undefined) return;
 
     const cacheHeight = (entry?: ResizeObserverEntry) => {
-      const height = measureRowHeight(element, entry);
+      const height = measureTimelineRowHeight(element, entry);
       heightCacheRef.current?.set(cacheKey, height);
       return height;
     };
@@ -1007,7 +1013,7 @@ function ConversationTimelineImpl({
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [liveUnit?.key, reanchorAfterLayoutHeightChange]);
+  }, [liveUnit?.key, reanchorAfterLayoutHeightChange, sessionKey]);
 
   const saveCurrentScrollMemory = useCallback(() => {
     const key = scrollMemoryKey;
@@ -1352,6 +1358,7 @@ function ConversationTimelineImpl({
     // draft 默认吸底会留下旧 virtualizer.scrollOffset；在恢复写入派发 scroll 事件前，
     // 测高若继续按旧 offset 校正，会把刚恢复的历史位置重新推回 draft 的落点。
     suppressVirtualizerAdjustmentDuringRestoreRef.current = true;
+    pruneDisconnectedVirtualizerElements(virtualizer);
     virtualizer.measure();
     userAdjustedScrollSinceRestoreRef.current = false;
 
@@ -1708,8 +1715,10 @@ function ConversationTimelineImpl({
           // V4 已自管 prepend、吸底和记忆锚点；和其它虚拟列表一致，应从内容子树禁用锚点候选。
           style={{ overflowAnchor: "none" }}
         >
-          {renderUnits.length === 0 && !headerSlot ? (
+          {/* 原因：空态与消息层及跨 sessionKey 容器不加 key 时，React 会原地复用旧 DOM，导致切草稿/切任务残留旧轮次与样式。 */}
+          {isEmptyRegion ? (
             <div
+              key={regionKeys.emptyRegionKey}
               data-v4-welcome-region={centeredEmptyLayout ? "true" : undefined}
               className={cn(
                 centeredEmptyLayout
@@ -1722,6 +1731,7 @@ function ConversationTimelineImpl({
             </div>
           ) : (
             <div
+              key={regionKeys.messageLayerKey}
               ref={messageLayerRef}
               data-v4-timeline-message-layer="true"
               className="relative w-full flex-1 [mask-repeat:no-repeat] [-webkit-mask-repeat:no-repeat]"
@@ -1732,6 +1742,7 @@ function ConversationTimelineImpl({
                */}
               {headerSlot ? (
                 <div
+                  key="header-slot"
                   ref={headerSlotRef}
                   data-v4-timeline-header-slot="true"
                   data-v4-timeline-content-column="true"
@@ -1745,6 +1756,7 @@ function ConversationTimelineImpl({
                 </div>
               ) : null}
               <div
+                key={regionKeys.virtualHistoryKey}
                 ref={virtualHistoryRef}
                 data-v4-timeline-virtual-history="true"
                 data-v4-timeline-content-column="true"
@@ -1776,7 +1788,7 @@ function ConversationTimelineImpl({
                       ref={virtualizer.measureElement}
                       data-index={virtualRow.index}
                       data-v4-turn-unit="true"
-                      data-v4-turn-unit-key={unit.key}
+                      data-v4-turn-unit-key={String(virtualRow.key)}
                       data-turn-id={unit.turnId}
                       className="flow-root w-full"
                     >
@@ -1832,6 +1844,7 @@ function ConversationTimelineImpl({
               ) : null}
               {pendingGuides.length > 0 ? (
                 <div
+                  key="pending-guides"
                   data-v4-timeline-content-column="true"
                   className={cn(
                     "relative mx-auto w-full shrink-0",

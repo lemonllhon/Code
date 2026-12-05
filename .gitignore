@@ -258,6 +258,9 @@ nul
 !/packages/web/test/conversation-moment-picker.test.mjs
 !/packages/web/test/conversation-work-moment-folding.test.mjs
 !/packages/web/test/conversation-folded-live-tail-stability.test.mjs
+!/packages/web/test/conversation-session-switch-isolation.test.mjs
+!/packages/web/test/fixtures/conversation-session-switch-isolation.html
+!/packages/web/test/fixtures/conversation-session-switch-isolation.tsx
 !/packages/web/test/conversation-live-progress-clocks.test.mjs
 
 !/packages/web/test/fixtures/git-backup.html

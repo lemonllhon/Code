@@ -254,3 +254,62 @@ sequenceDiagram
 
 1. 单元测试（`packages/ui/src/v4/timelineWheelScroll.test.ts`）覆盖标准鼠标 `100px`/`120px`/`200px` 像素格与 `DOM_DELTA_LINE` 阻尼比例、`< 48px` 触控板透传、`> 360px` 大跳转透传、`ctrlKey`/`metaKey`/`shiftKey`/横滚跳过、方向反转清零与边界停止、以及显式 cancel 终止 rAF。
 2. 既有 `timelineScrollAnchor.test.ts`、`timelineScrollConvergence.test.ts` 与浏览器 E2E `conversation-timeline-depth.test.mjs` 全部通过，桌面端离散滚轮单格位移明显收窄且嵌套滚动与向上分页锚定不回归。
+
+## 会话切换与新建任务的时间线 DOM / 虚拟列表 / 分享块隔离（2026-12-06）
+
+### 根因与产品规则
+
+- **问题**：
+  1. `ConversationTimeline` 的空态区域（`data-v4-welcome-region`）与消息层（`data-v4-timeline-message-layer`）以及其首层子 `<div>`（`chat-empty` 与 `virtualHistoryRef`）均未设置 `key`。从有内容会话切到新建任务草稿或跨会话切换时，React 会原地复用同一组底层 DOM 节点，而非整棵卸载重建；一旦发生偶发子项未清理或布局衔接异常，旧轮次 DOM 与草稿欢迎页会落入同一个可滚动容器。
+  2. `syncTimelineMessageLayerMask` 直接在 `messageLayerRef.current.style` 写入内联 `maskImage` / `maskPosition` / `maskSize`，但在分支切换或清理时未重置内联样式，会污染复用的空态容器。
+  3. React 19 删除节点时先调用 `ref(null)`（`virtualizer.measureElement(null)`）再执行 `removeChild`，此时旧 `turn-unit` 仍处于 `isConnected === true`，导致 `@tanstack/virtual-core` 的 `elementsCache` 与 `ResizeObserver` 持续持有已卸载 DOM 子树；同时跨会话切换当帧（`useLayoutEffect` 之前）`heightCacheRef`、`headerSlotHeight` 与 `virtualizer` item key 仍可能命中旧会话缓存（尤其 fork 会话共享相同 `turnId`）。
+  4. `SessionPane` 的 `importedShare` 仅在 passive `useEffect` 清零，且渲染 `ConversationShareImportNotice` 时未校验 `!isDraft` 与当前 `timelineSnapshot` 的 `contextId`，切换任务或新建任务首帧会泄漏上一会话的只读导入块并压制空态。
+- **产品规则与单一所有者边界**：
+  - **容器级显式 `key` 隔离（不重挂 `bottomDock` / `ConversationComposer`）**：
+    - `ConversationTimeline` 仅负责时间线本地 DOM、测高与滚动锚点；`ConversationProjectionStore` 继续唯一拥有会话投影行。
+    - 空态分支固定使用 `empty-region:${sessionKey}`，消息层分支固定使用 `message-layer:${sessionKey}`，内部虚拟历史列使用 `virtual-history:${sessionKey}`，草稿空态外框使用独立 `key="draft-empty-state"`。切到草稿或切到另一 `sessionKey` 时，旧消息层 DOM 子树必须整棵卸载、新视图拿到全新 DOM 节点；`scrollRef` 与 `bottomDock` 保持原地挂载，输入框焦点与未发送草稿不受影响。
+    - 同会话内流式增量、顶部 `loadOlder` 与折叠/展开保持同一 `sessionKey`，不触发整棵重挂。
+  - **首帧零跨会话缓存串号与脱离节点回收**：
+    - `TimelineRowHeightCache` 与 `headerSlot` 实测高度按 `sessionKey` 同步隔离，跨会话切换当帧（`useLayoutEffect` 之前）即无法读到旧会话高度或旧 `scrollMargin`。
+    - `virtualizer` 的 `getItemKey` 与 `data-v4-turn-unit-key` 统一带 `sessionKey` 前缀，隔离 fork 会话或合成用例间相同 `turnId` 的 `itemSizeCache` / `elementsCache` 键空间。
+    - 在 `useLayoutEffect`（React `removeChild` 之后）调用 `virtualizer.measureElement(null)`，通过公开 API 同步 `unobserve` 并清理所有 `!isConnected` 的旧轮次 DOM 引用。
+    - `messageLayerRef` / `virtualHistoryRef` / `headerSlotRef` / `liveTailRef` 的 `ResizeObserver` 与遮罩观察器均以 `sessionKey`（与空态切换状态）作为重建边界，避免继续观察已卸载节点。
+  - **命令式遮罩内联样式清理**：`timelineWheelScroll.ts` 提供 `clearTimelineMessageLayerMask`，在 `observeTimelineMaskAndDockLayout` cleanup 时清空 `maskImage` / `webkitMaskImage` / `maskPosition` / `webkitMaskPosition` / `maskSize` / `webkitMaskSize`。
+  - **`importedShare` 严格门控**：`SessionPane` 从已门控的 `timelineSnapshot` 读取 `sharedContextImport`，并经纯函数 `resolveMatchedImportedShare` 在渲染当下校验 `!isDraft && expectedContextId && importedShare.contextId === expectedContextId`，消除切任务或新建任务当帧的旧分享块闪现。
+  - **双链路一致**：Desktop `desktop-continuous`（实时流）与手机 Web `web-remote-replayable`（快照 + 断档恢复）共用同一套 `SessionPane` / `ConversationTimeline` 渲染隔离规则，不改写协议字段、不新增第二份投影缓存。
+
+### 所有者与事件顺序
+
+```mermaid
+sequenceDiagram
+    participant U as 用户切换任务 / 新建任务
+    participant P as SessionPane (session 绑定与 importedShare 门控 owner)
+    participant S as ConversationProjectionStore (desktop-continuous / web-remote-replayable 唯一投影 owner)
+    participant T as ConversationTimeline (DOM 分支 / virtualizer / mask 本地 owner)
+    participant D as DOM / ResizeObserver
+
+    U->>P: 切换 sessionId (sessA -> draft 或 sessA -> sessB)
+    P->>P: lease 与 timelineSnapshot 当帧门控 -> 旧 snapshot 立即屏蔽
+    P->>P: resolveMatchedImportedShare(!isDraft, expectedContextId, importedShare) -> null
+    P-->>T: sessionKey 变更 + rows=[] (或目标 session 新 rows)
+    T->>T: useMemo 按 sessionKey 切换新 renderUnitCache / heightCache，itemKey 带 sessionKey 前缀
+    T->>D: React 卸载旧 key="message-layer:sessA" 整棵子树，挂载新 key="empty-region:draft" 或 "message-layer:sessB"
+    Note over T,D: scrollRef 与 bottomDock(Composer) 保持挂载，不丢焦点
+    D-->>T: 旧 observeTimelineMaskAndDockLayout cleanup -> clearTimelineMessageLayerMask 清空内联 mask
+    T->>D: useLayoutEffect(removeChild 之后) -> pruneDisconnectedVirtualizerElements(virtualizer)
+    D-->>T: 断开并清理全部 !isConnected 的旧 turn-unit ResizeObserver 与 elementsCache
+    T->>D: 新 ResizeObserver 绑定新 messageLayer / virtualHistory / headerSlot / liveTail
+    S-->>P: 目标会话快照或实时 delta 到达（continuous / replayable）
+    P-->>T: 新会话 rows 渲染于全新 message-layer DOM
+```
+
+### 验收补充
+
+1. **纯逻辑单元测试**（`packages/ui/src/v4/conversationTimelineIsolation.test.ts` 与 `packages/ui/src/v4/timelineWheelScroll.test.ts`）：
+   - 校验空态与消息层、不同 `sessionKey` 的区域 `key` 永不碰撞；同 `turnId` 在不同 `sessionKey`（如 fork 会话）下生成独立虚拟项 key。
+   - 校验 `resolveMatchedImportedShare` 在草稿态、无 `contextId` 或 `contextId` 不匹配时立即返回 `null`。
+   - 校验 `pruneDisconnectedVirtualizerElements` 调用公开 `measureElement(null)` 清理脱离节点；`clearTimelineMessageLayerMask` 与 `observeTimelineMaskAndDockLayout` cleanup 清空全部内联 mask 属性。
+2. **浏览器 E2E 回归（桌面 1280px 与手机 Web 390px）**：
+   - 从多轮已滚动离底（带内联 `maskImage`）的会话切到「新建任务」草稿态：断言原 `messageLayer` 与 `virtualHistory` DOM 节点已从文档完全脱离（`isConnected === false`），原节点内联 mask 已清空；新 `data-v4-welcome-region` 为全新 DOM 节点、无任何内联 mask、无任何 `data-v4-turn-unit` 残留，仅显示草稿欢迎态；同时 `bottomDock` 输入框 DOM 节点未被重挂。
+   - 从会话 A 切到会话 B（含共享 `turnId` 与 `desktop-continuous` / `web-remote-replayable` 恢复场景）及从含 `importedShare` 的会话切到草稿/另一会话：断言无旧轮次 DOM 或旧分享导入块残留、无 `pageerror` 与滚动错位。
+   - 运行 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 与相关单测/E2E 验证通过。

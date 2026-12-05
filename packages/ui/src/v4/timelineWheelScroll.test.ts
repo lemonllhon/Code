@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canScrollElementInDirection,
+  clearTimelineMessageLayerMask,
+  observeTimelineMaskAndDockLayout,
   resolveDampedTimelineWheelDelta,
   resolveTimelineMessageMaskTransparentHeightPx,
   syncTimelineMessageLayerMask,
@@ -177,7 +179,7 @@ test("消息层底部遮罩按实测 dock 高度动态扩展，适配 above 状�
   );
   assert.equal(messageLayer.style.maskPosition, "0 100px");
 
-  // 贴底态清除遮罩
+  // 贴底态清除遮罩与定位/尺寸样式
   syncTimelineMessageLayerMask(
     { scrollTop: 1200, clientHeight: 800, scrollHeight: 2000 } as unknown as HTMLElement,
     messageLayer,
@@ -185,4 +187,49 @@ test("消息层底部遮罩按实测 dock 高度动态扩展，适配 above 状�
   );
   assert.equal(messageLayer.style.maskImage, "none");
   assert.equal(messageLayer.style.webkitMaskImage, "none");
+  assert.equal(messageLayer.style.maskPosition, "");
+  assert.equal(messageLayer.style.maskSize, "");
+
+  // 显式清理与 observeTimelineMaskAndDockLayout 卸载时清空全部内联遮罩属性
+  syncTimelineMessageLayerMask(
+    { scrollTop: 100, clientHeight: 800, scrollHeight: 2000 } as unknown as HTMLElement,
+    messageLayer,
+    dock,
+  );
+  assert.ok(String(messageLayer.style.maskImage).startsWith("linear-gradient("));
+  clearTimelineMessageLayerMask(messageLayer);
+  assert.equal(String(messageLayer.style.maskImage), "");
+  assert.equal(String(messageLayer.style.webkitMaskImage), "");
+  assert.equal(String(messageLayer.style.maskPosition), "");
+  assert.equal(String(messageLayer.style.webkitMaskPosition), "");
+  assert.equal(String(messageLayer.style.maskSize), "");
+  assert.equal(String(messageLayer.style.webkitMaskSize), "");
+
+  // 观察器清理路径必须清空命令式内联 mask，防止切换草稿/会话时污染节点
+  const prevResizeObserver = globalThis.ResizeObserver;
+  let disconnected = false;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {
+      disconnected = true;
+    }
+  } as unknown as typeof ResizeObserver;
+  try {
+    const cleanup = observeTimelineMaskAndDockLayout(
+      { scrollTop: 100, clientHeight: 800, scrollHeight: 2000 } as unknown as HTMLElement,
+      messageLayer,
+      dock,
+      () => {},
+    );
+    assert.ok(String(messageLayer.style.maskImage).startsWith("linear-gradient("));
+    cleanup();
+    assert.equal(disconnected, true);
+    assert.equal(String(messageLayer.style.maskImage), "");
+    assert.equal(String(messageLayer.style.webkitMaskImage), "");
+    assert.equal(String(messageLayer.style.maskPosition), "");
+    assert.equal(String(messageLayer.style.maskSize), "");
+  } finally {
+    globalThis.ResizeObserver = prevResizeObserver;
+  }
 });

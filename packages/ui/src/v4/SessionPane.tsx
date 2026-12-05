@@ -201,6 +201,7 @@ import { ConversationStatusPanel } from "@/v4/ConversationStatusPanel.js";
 import { SessionSubscriptionErrorPanel } from "@/v4/SessionSubscriptionErrorPanel.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
+import { resolveMatchedImportedShare } from "@/v4/conversationTimelineIsolation.js";
 import { ConversationShareImportNotice } from "@/v4/ConversationShareImportNotice.js";
 import { ConversationShareConfirmationDock } from "@/v4/ConversationShareConfirmationDock.js";
 import { ConversationShareSuccessDock } from "@/v4/ConversationShareSuccessDock.js";
@@ -4923,8 +4924,8 @@ export function SessionPane({
       ? snapshot
       : null;
   const shareHandoverContext =
-    snapshot?.sharedContextImport && "contextId" in snapshot.sharedContextImport
-      ? snapshot.sharedContextImport
+    timelineSnapshot?.sharedContextImport && "contextId" in timelineSnapshot.sharedContextImport
+      ? timelineSnapshot.sharedContextImport
       : null;
   // 导入的分享对话：读取落盘的公开 rows 用于会话顶部的只读块。
   // 分享页可能过期或未上线，所以只��本地副本，不回源。
@@ -4933,6 +4934,12 @@ export function SessionPane({
     shareHandoverContext && shareHandoverContext.status !== "discarded"
       ? shareHandoverContext.contextId
       : null;
+  // 原因：importedShare 仅在 passive useEffect 清空；渲染当下按草稿态与 contextId 门控，防止切任务/新建任务首帧泄漏旧分享块。
+  const activeImportedShare = resolveMatchedImportedShare({
+    isDraft,
+    expectedContextId: importedShareContextId,
+    importedShare,
+  });
   useEffect(() => {
     if (!importedShareContextId) {
       setImportedShare(null);
@@ -4963,31 +4970,29 @@ export function SessionPane({
   const importedShareArtifactNames = useMemo(
     () =>
       new Map(
-        (importedShare?.artifacts ?? []).map((artifact) => [
+        (activeImportedShare?.artifacts ?? []).map((artifact) => [
           artifact.artifactId,
           artifact.displayName,
         ]),
       ),
-    [importedShare],
+    [activeImportedShare],
   );
   const importedShareArtifactWorkspaceRelativePaths = useMemo(() => {
     const entries: Array<[string, string]> = [];
-    for (const artifact of importedShare?.artifacts ?? []) {
+    for (const artifact of activeImportedShare?.artifacts ?? []) {
       if (artifact.workspaceRelativePath) {
         entries.push([artifact.artifactId, artifact.workspaceRelativePath]);
       }
     }
     return new Map(entries);
-  }, [importedShare]);
+  }, [activeImportedShare]);
   useLayoutEffect(() => {
     if (
       !timelineBottomRequest ||
       timelineBottomRequest.taskId !== sessionId ||
-      !importedShare ||
-      importedShare.contextId !== importedShareContextId
-    ) {
+      !activeImportedShare
+    )
       return;
-    }
     // 分享块是异步挂载的；请求保留到目标 task 与本地副本都就绪，再在布局稳定后消费。
     const scrollToBottom = () => {
       const action = timelineScrollToBottomRef.current;
@@ -5013,14 +5018,7 @@ export function SessionPane({
       window.cancelAnimationFrame(firstFrame);
       if (secondFrame !== null) window.cancelAnimationFrame(secondFrame);
     };
-  }, [
-    importedShare,
-    importedShareContextId,
-    sessionId,
-    timelineBottomRequest,
-    workspaceIdentity,
-    workspacePath,
-  ]);
+  }, [activeImportedShare, sessionId, timelineBottomRequest, workspaceIdentity, workspacePath]);
   const handleOpenImportedShareUrl = useCallback(() => {
     if (!shareHandoverContext || !onOpenBrowserUrl) return;
     // 持久化的是规范 /cn/share/ 路径；展示/打开时才按界面语言本地化。
@@ -6157,11 +6155,10 @@ export function SessionPane({
                   />
                 ) : // unsupportedRowCount 也要开这个门：整份副本的行都被本 build 跳过时
                 // rows 为空，但只读块必须留下来显示「需要更新 LCode」，不能整块消失。
-                importedShare &&
-                  (importedShare.rows.length > 0 || importedShare.unsupportedRowCount > 0) ? (
+                activeImportedShare ? (
                   <ConversationShareImportNotice
-                    rows={importedShare.rows}
-                    unsupportedRowCount={importedShare.unsupportedRowCount}
+                    rows={activeImportedShare.rows}
+                    unsupportedRowCount={activeImportedShare.unsupportedRowCount}
                     artifactNames={importedShareArtifactNames}
                     artifactWorkspaceRelativePaths={importedShareArtifactWorkspaceRelativePaths}
                     workspacePath={workspacePath}
@@ -6179,7 +6176,7 @@ export function SessionPane({
               initialUserInputSlot={initialWorktreePreparationSlot}
               emptyState={
                 isDraft && !showingWorktreePreparation ? (
-                  <div data-testid={TID_CHAT_EMPTY} className="w-full">
+                  <div key="draft-empty-state" data-testid={TID_CHAT_EMPTY} className="w-full">
                     <ConversationDraftEmptyState />
                   </div>
                 ) : null

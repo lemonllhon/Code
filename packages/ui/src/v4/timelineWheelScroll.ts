@@ -240,6 +240,17 @@ export function resolveTimelineMessageMaskTransparentHeightPx(
   return COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX;
 }
 
+/** 清空消息层命令式遮罩内联样式，防止分支切换或卸载时残留过期 mask。 */
+export function clearTimelineMessageLayerMask(messageLayer: HTMLElement | null): void {
+  if (!messageLayer) return;
+  messageLayer.style.maskImage = "";
+  messageLayer.style.webkitMaskImage = "";
+  messageLayer.style.maskPosition = "";
+  messageLayer.style.webkitMaskPosition = "";
+  messageLayer.style.maskSize = "";
+  messageLayer.style.webkitMaskSize = "";
+}
+
 /** 离底滚动时仅裁切消息层，避免正文从底部透明 dock 留白透出；贴底时取消遮罩。 */
 export function syncTimelineMessageLayerMask(
   scrollElement: HTMLElement,
@@ -256,6 +267,10 @@ export function syncTimelineMessageLayerMask(
   ) {
     messageLayer.style.maskImage = "none";
     messageLayer.style.webkitMaskImage = "none";
+    messageLayer.style.maskPosition = "";
+    messageLayer.style.webkitMaskPosition = "";
+    messageLayer.style.maskSize = "";
+    messageLayer.style.webkitMaskSize = "";
     return;
   }
   const viewportHeight = scrollElement.clientHeight;
@@ -289,7 +304,10 @@ export function observeTimelineMaskAndDockLayout(
   syncMask();
   if (typeof ResizeObserver === "undefined") {
     window.addEventListener("resize", syncMask);
-    return () => window.removeEventListener("resize", syncMask);
+    return () => {
+      window.removeEventListener("resize", syncMask);
+      clearTimelineMessageLayerMask(messageLayer);
+    };
   }
   let observedDockHeight = dockElement
     ? Math.round(dockElement.getBoundingClientRect().height)
@@ -312,5 +330,9 @@ export function observeTimelineMaskAndDockLayout(
   observer.observe(scrollElement);
   if (messageLayer) observer.observe(messageLayer);
   if (dockElement) observer.observe(dockElement);
-  return () => observer.disconnect();
+  return () => {
+    observer.disconnect();
+    // 根因：切草稿或换会话卸载消息层时若不清空内联 mask，旧样式会残留于复用或脱离节点。
+    clearTimelineMessageLayerMask(messageLayer);
+  };
 }
