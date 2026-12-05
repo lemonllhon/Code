@@ -23,7 +23,7 @@
    - 保持无 `--unlock`、精确 `service=gemini`/`username=antigravity`、绝不从锁定钥匙环降级读旧文件以及固定 `OAUTH_AGY_KEYRING_REQUIRED` 诊断不变。
 5. **macOS 与全平台进程/额度优化**：
    - 默认关闭后台 `warmSpare` 备用 `agy acp` 预热进程（改为仅当 `AGY_BRIDGE_SPARE` 显式设为 `1|true|on|yes|enabled` 时开启），消除单会话后台额外常驻 1–2 套 `agy acp` + `nc`/`LCode Helper`（`ELECTRON_RUN_AS_NODE=1`）重进程树带来的内存与 CPU 抖动；不改动活跃会话的 `pool` 复用与 `parked` 恢复逻辑。
-   - `usage.mjs` 按 `(agyPath, mtimeMs, size)` 缓存成功的 `agy --version` 检查结果（失败/超时不缓存，二进制更新自动失效）；`direct === true` 且版本已验证时直接执行纯 HTTP `readQuotaDirect()`，跳过无用的临时目录与 shim 写删。`printOnly === true` 的手动查询、取消信号与厂商拒绝分类保持原语义。
+   - `usage.mjs` 按 `(agyPath, mtimeMs, size)` 缓存成功的 `agy --version` 检查结果（失败/超时不缓存，二进制更新自动失效）；后台自动刷新（`!printOnly`）只要本地已有 `present` 凭据即默认启用 `direct === true` 走纯 HTTP `readQuotaDirect()`（命中版本缓存后跳过临时目录与子进程启动，遇到 401 自动内存续期重试一次），且瞬态非认证失败统一交由 Host `ProviderAccountQuotas` 退避而不叠加 `usage.mjs` 的 `held` 暗锁。`printOnly === true` 的手动查询继续走 `agy -p /usage`（默认/上限超时放宽至 `20s`/`25s`），取消信号与厂商拒绝分类保持原语义。
 
 ## 事件顺序与所有者示意
 

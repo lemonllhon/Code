@@ -21,13 +21,13 @@
 
 ## 状态所有者与边界
 
-| 状态 / 资产                                                                             | 唯一所有者                                                                            | 职责边界                                                                                                       |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 持久化账号记录（`grant`、`generation`、`routingEpoch`、`authorizationStatus`、`error`） | Host `ProviderAccounts` (`packages/services/src/model-provider/`)                     | 所有增删改、去重、重新授权状态重置和 `reportSignIn` 均经 `#mutate` 串行提交                                    |
-| 常驻账号 Worker 与授权交接                                                              | Host `ProviderAccounts` (`#drivers` + `adoptDriver`)                                  | `status === "added" \| "updated"` 时同步交接新 Worker、作废旧缓存并后台退休旧 Worker                           |
-| 多账号隔离目录路径解析与删除                                                            | `@lcode/provider-node` (`agy-home.ts` 公开导出)                                       | 严格校验 `^[a-z0-9]{8,32}$` 并限定于 `lcode-agy-bridge/accounts/<id>`；`services` 通过公开入口调用，禁止深导入 |
-| 本地 `agy` 凭据读取与身份解析                                                           | `packages/provider-node/src/provider-auth/plugins/agy-cli.mjs` + patched `signin.mjs` | 保留 `missing` / `present` / `unknown` 三态；仅确定性失效触发 `signIn: "expired"`                              |
-| 单账号额度读取退避与恢复                                                                | patched `usage.mjs` + `index.mjs`（每个 `home` 单一 `createUsageReader`）             | 手动 `printOnly: true` 绕过非认证退避并在成功后统一清零 `held` 与缓存                                          |
+| 状态 / 资产                                                                             | 唯一所有者                                                                                        | 职责边界                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 持久化账号记录（`grant`、`generation`、`routingEpoch`、`authorizationStatus`、`error`） | Host `ProviderAccounts` (`packages/services/src/model-provider/`)                                 | 所有增删改、去重、重新授权状态重置和 `reportSignIn` 均经 `#mutate` 串行提交                                                                                                                                                       |
+| 常驻账号 Worker 与授权交接                                                              | Host `ProviderAccounts` (`#drivers` + `adoptDriver`)                                              | `status === "added" \| "updated"` 时同步交接新 Worker、作废旧缓存并后台退休旧 Worker                                                                                                                                              |
+| 多账号隔离目录路径解析与删除                                                            | `@lcode/provider-node` (`agy-home.ts` 公开导出)                                                   | 严格校验 `^[a-z0-9]{8,32}$` 并限定于 `lcode-agy-bridge/accounts/<id>`；`services` 通过公开入口调用，禁止深导入                                                                                                                    |
+| 本地 `agy` 凭据读取与身份解析                                                           | `packages/provider-node/src/provider-auth/plugins/agy-cli.mjs` + patched `signin.mjs`             | 保留 `missing` / `present` / `unknown` 三态；仅确定性失效触发 `signIn: "expired"`                                                                                                                                                 |
+| 单账号额度读取、认证失效保护与退避边界                                                  | Host `ProviderAccountQuotas` 独占瞬态退避与 TTL；patched `usage.mjs` 仅负责协议读取与认证失效拉黑 | 后台路由刷新（`!printOnly`）有本地凭据时默认走纯 HTTP `readQuotaDirect`；瞬态失败交由 `ProviderAccountQuotas` 统一按 1s→30s 退避，禁止 `usage.mjs` 叠加第二套非认证 `held` 暗锁；仅 `auth === true` 保留 `noteDead` / `held` 防护 |
 
 ---
 
@@ -50,11 +50,19 @@ sequenceDiagram
         Host->>Host: reportSignIn("expired") + 记录脱敏 warn 日志
     end
 
-    Note over W,Host: 2. 单 Reader 退避与手动恢复
+    Note over W,Host: 2. 后台纯 HTTP 额度读取与单一退避所有者
     Host->>W: prepareRouting -> usage(printOnly=false)
-    W-->>Host: 15s 静默超时 -> 仅设置 60s 起始 held，不 noteDead / 不 expired
+    W->>W: stored.state === "present" -> direct=true 纯 HTTP readQuotaDirect (复用 --version 缓存)
+    alt 瞬态网络 / 超时失败 (auth=false)
+        W-->>Host: 返回 signIn="kept"（不写 held，不调用 noteDead）
+        Host->>Host: ProviderAccountQuotas 唯一退避 (1s→2s→4s→8s→16s→30s)
+        Host->>W: 退避到期再次 usage(printOnly=false) -> 真实发包恢复 ready
+    else 确认认证失效 (invalid_grant / 显式 auth)
+        W-->>Host: noteDead(stored) + signIn="expired"
+        Host->>Host: 持久化 expired，阻断后续后台轮询
+    end
     UI->>Host: 手动刷新 -> getQuota(id, force=true)
-    Host->>W: usage(printOnly=true) -> 绕过 held 执行 agy -p /usage
+    Host->>W: usage(printOnly=true) -> 执行 agy -p /usage（超时 20s，失败不放大后台退避）
     W-->>Host: 成功 -> 清零共享 held & forgetStoredSignIn()，返回 ready
 
     Note over UI,FS: 3. 显式重新授权与孤立 agyHome 清理
@@ -100,15 +108,20 @@ sequenceDiagram
   - `state === "unknown"`：抛出 `code: "OAUTH_AGY_KEYRING_UNAVAILABLE"`、`retryable: true`，**严禁**附加 `signIn: "expired"`；
   - `state === "missing"`、或 `state === "present"` 但缺邮箱 / 邮箱与 `grant.accountId` 不一致：抛出原错误并附加 `{ signIn: "expired" }`。
 
-### 4. `usage.mjs` 误杀防护与单一账号 Reader
+### 4. `usage.mjs` 纯 HTTP 直连读取、误杀防护与单一退避所有者
 
 - 每个账号 `home` 仅维护**一个** `createUsageReader` 实例（移除按 `printOnly` 拆成两个 Reader 的分叉）。
-- `createUsageReader` 行为：
-  - 仅在 `!printOnly` 时命中 `held` 退避短路；显式 `printOnly: true` 总是直接执行查询；
-  - 任一路径（`printOnly: true` 或 `false`）查询成功时，立即清零共享 `held = null`、`saidExpired = false`；且 `printOnly: true` 成功时调用 `forgetStoredSignIn()` 使下次读取感知 `agy` 写回钥匙串/文件的新 `expiry`；
-  - 起始非认证退避 `BACKOFF_FIRST_MS` 从 10 分钟调整为 **60 秒**（指数退避上限 30 分钟），避免单次网络抖动锁死后台额度 10 分钟；
-  - 超时分类：`error.kind === "timeout"` 仅在 `stored.expired && SIGN_IN_TALK.test(withoutDiagnostics(output))` 时判定 `auth = true`；空输出或仅含诊断日志的超时按瞬态错误处理（`auth = false`，不调用 `noteDead`，不上报 `signIn: "expired"`）；
-  - 明确认证失败（如 `invalid_grant`、`error.kind === "auth"` 或超时输出包含登录引导词）继续触发 `noteDead(stored)` 与 `signIn: "expired"`。
+- **后台纯 HTTP 读取（`!printOnly`）**：
+  - 只要 `!printOnly && stored?.state === "present"`（无论 `access_token` 剩余有效期是否不足 2 分钟），默认启用 `direct = true` 走 `readQuotaDirect()` 纯 HTTP 通道（复用 `(agyPath, mtimeMs, size)` 的 `agy --version` 缓存，命中后零子进程、零临时目录），避免每 60 秒 TTL 到期同步拉起 10–15 秒的 `agy -p /usage` 子进程阻塞模型推理。
+  - `readQuotaDirect()` 若使用本地未过期 `access_token` 收到 HTTP `401` 且存在 `refresh_token`，在本次读取内执行一次内存刷新后重试；若刷新返回 `invalid_grant` 仍归类为 `kind: "auth"`；若 Google 返回 403 账号停用或验证要求，复用 `agyReadIssue` 投影为 `agy_account_disabled` / `agy_verification_required`（`kind: "account"`，不标记 `expired`）。
+  - 后台 `direct` 失败不回退启动 `agy -p /usage`，防止在 Windows 上因续期失败触发浏览器登录弹窗或在网络波动时叠加二次超时。
+- **手动强制刷新（`printOnly: true`）与 CLI 超时裕度**：
+  - `printOnly: true` 继续走 `agy -p /usage` CLI 路径以保持显式手动查询与厂商诊断语义；
+  - 将 `usage.mjs` 的 `DEFAULT_TIMEOUT_MS` / `MAX_TIMEOUT_MS` 由 `15_000` / `18_000` 放宽至 `20_000` / `25_000`（实机 macOS 正常耗时 10.6–11.3 秒，同时仍严格早于 Host `ProviderAccountQuotas` 的 `30_000` 超时完成子树回收）。
+- **单一退避所有者（消除双层退避死锁）**：
+  - 瞬态非认证失败（`auth === false`，如网络错误、超时、5xx）由 Host `ProviderAccountQuotas` 作为唯一退避所有者按 `1s → 2s → 4s → 8s → 16s → 30s` 调度恢复；`usage.mjs` **不再**为 `auth === false` 写入或累加 `held` 退避墙，避免与上层退避互相冲突造成数分钟 `503 route-cooling` 锁死，同时确保 `printOnly: true` 手动刷新失败绝不放大后台冷却；
+  - 仅在 `auth === true` 时触发认证保护：`stored?.state === "present"` 走 `noteDead(stored)` 与 `signIn: "expired"`；`stored?.state !== "present"` 保留 `held`（`BACKOFF_FIRST_MS = 60s`，上限 30 分钟），并在 `printOnly: true` 成功后清零共享 `held = null`、`saidExpired = false` 并调用 `forgetStoredSignIn()`；
+  - 超时分类：`error.kind === "timeout"` 仅在 `stored.expired && SIGN_IN_TALK.test(withoutDiagnostics(output))` 时判定 `auth = true`；空输出或仅含诊断日志的超时按瞬态错误处理（`auth = false`，不调用 `noteDead`，不上报 `signIn: "expired"`）。
 
 ### 5. 脱敏可观测性日志
 
@@ -131,8 +144,11 @@ sequenceDiagram
 3. **瞬态钥匙串读取不落盘 `expired`**：
    - macOS `/usr/bin/security` 非 44 失败或超时、Windows 读取失败返回 `state: "unknown"` 时，`identity()` 抛出 `OAUTH_AGY_KEYRING_UNAVAILABLE` 且不带 `signIn: "expired"`，Host 账号保持原状；
    - 明确缺失（`state: "missing"`）或账号切换（邮箱变化）仍准确上报 `signIn: "expired"`。
-4. **`usage.mjs` 超时防护与单 Reader 恢复**：
-   - `stored.expired === true` 且发生空输出 15 秒超时时，返回 `signIn: "kept"` 且不调用 `noteDead`；
-   - `printOnly: false` 失败进入 `held` 后，手动 `printOnly: true` 绕过 `held` 并成功后，紧接着 `printOnly: false` 立即恢复成功（不再命中旧 `held`）；
-   - 明确 `kind: "auth"` 或带登录提示词的超时仍触发 `noteDead` 与 `signIn: "expired"`。
+4. **`usage.mjs` 纯 HTTP 直连、超时防护与单一退避所有者恢复**：
+   - `!printOnly` 在 `stored.state === "present"` 且 token 远未过期（如剩余 30 分钟）时直接选择 `direct: true` 走纯 HTTP；`printOnly: true` 保持 `direct: false` 走 CLI；
+   - `readQuotaDirect` 收到 HTTP `401` 时自动内存刷新一次并重试成功，`invalid_grant` 仍归类 `kind: "auth"`，403 停用/验证拒绝投影为 `agy_account_disabled` / `agy_verification_required`；
+   - `stored.expired === true` 且发生空输出超时时返回 `signIn: "kept"` 且不调用 `noteDead`；
+   - 瞬态非认证失败（`!printOnly` 或 `printOnly: true`）不设置也不放大 `held` 墙，紧接下一次后台刷新立即真实调用并恢复（与 `ProviderAccountQuotas` 1s→30s 退避一致，不再出现 60s/120s 撞墙死循环）；
+   - 明确 `kind: "auth"` 或带登录提示词的超时对 `present` 凭据仍触发 `noteDead` 与 `signIn: "expired"`，对 `unknown` 凭据仍触发 `held` 并在手动 `printOnly: true` 成功后清零；
+   - CLI `fetchUsage` 默认超时为 `20_000ms`、上限 `25_000ms`。
 5. **Worker 构建与全套回归**：重新生成 `worker-source.ts`，通过 `desktop-agent-sync`、`agy-cli-efficiency`、`agy-cli-linux-signin`、`agy-cli-worker`、`provider-routing` 全套测试、`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`。

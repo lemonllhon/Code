@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import test from "node:test";
 import {
   mkdtemp,
@@ -19,6 +20,7 @@ async function setup(
   t: import("node:test").TestContext,
   channel = "antigravity-cli",
   options?: AuthDriverNetworkOptions,
+  fixtureOrigin = "http://127.0.0.1:1",
 ) {
   const root = await mkdtemp(join(tmpdir(), "lcode-agy 测试-"));
   const script = join(root, "fake-agy.mjs");
@@ -60,13 +62,7 @@ async function setup(
     read: async () => grant,
     write: async () => assert.fail("no grant writes in inference"),
   };
-  let driver = createPluginAuthFixtureDriver(
-    channel,
-    "http://127.0.0.1:1",
-    undefined,
-    root,
-    options,
-  )!;
+  let driver = createPluginAuthFixtureDriver(channel, fixtureOrigin, undefined, root, options)!;
   assert.ok(driver, `${channel} must resolve to the bundled Antigravity CLI driver`);
   t.after(async () => {
     await driver.dispose?.();
@@ -115,13 +111,7 @@ async function setup(
     },
     restart: async () => {
       await driver.dispose?.();
-      driver = createPluginAuthFixtureDriver(
-        channel,
-        "http://127.0.0.1:1",
-        undefined,
-        root,
-        options,
-      )!;
+      driver = createPluginAuthFixtureDriver(channel, fixtureOrigin, undefined, root, options)!;
     },
   };
 }
@@ -735,5 +725,147 @@ test(
     );
     assert.equal(coldRecovered.status, 200, await coldRecovered.clone().text());
     assert.match(await coldRecovered.text(), /Fixture nonempty answer/);
+  },
+);
+
+test(
+  "agy production Worker: background quota uses direct HTTP without spawning /usage and recovers immediately after transient failure",
+  { timeout: 25000 },
+  async (t) => {
+    let quotaMode: "ok" | "transient-503" | "unauthorized-then-ok" | "disabled-403" = "ok";
+    let loadCodeAssistCalls = 0;
+    let tokenRefreshCalls = 0;
+    const server = createServer((req, res) => {
+      const path = req.url ?? "";
+      if (path === "/token") {
+        tokenRefreshCalls += 1;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ access_token: "refreshed-fixture-token" }));
+        return;
+      }
+      if (path === "/v1internal:loadCodeAssist") {
+        loadCodeAssistCalls += 1;
+        if (quotaMode === "transient-503") {
+          res.writeHead(503, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: { message: "temporary backend error" } }));
+          return;
+        }
+        if (quotaMode === "disabled-403") {
+          res.writeHead(403, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              error: {
+                status: "PERMISSION_DENIED",
+                message:
+                  "This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.",
+              },
+            }),
+          );
+          return;
+        }
+        if (
+          quotaMode === "unauthorized-then-ok" &&
+          req.headers.authorization === "Bearer fixture"
+        ) {
+          res.writeHead(401, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: { message: "token revoked early" } }));
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ cloudaicompanionProject: "fixture-project" }));
+        return;
+      }
+      if (path === "/v1internal:retrieveUserQuotaSummary") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            groups: [
+              {
+                displayName: "Gemini",
+                buckets: [
+                  {
+                    bucketId: "5h",
+                    displayName: "5 hours",
+                    remainingFraction: 0.8,
+                    resetTime: "2030-01-01T00:00:00Z",
+                  },
+                ],
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const origin = `http://127.0.0.1:${address.port}`;
+
+    const f = await setup(t, "antigravity-cli", undefined, origin);
+    const reported: string[] = [];
+    const context: AuthDriverContext = {
+      ...f.context,
+      reportSignIn: async (status) => {
+        reported.push(status);
+      },
+    };
+
+    // 1. 后台读取（quotaPrintOnly=false）直接走纯 HTTP，不调用假 CLI 的 /usage（假 CLI /usage 恒报错）。
+    const first = (await f.driver.quota!({ ...context, quotaPrintOnly: false })) as {
+      windows: Array<{ name: string; used?: number }>;
+      error?: string;
+    };
+    assert.equal(first.error, undefined);
+    assert.ok(first.windows.some((window) => window.name === "5 hours" && window.used === 20));
+    assert.equal(loadCodeAssistCalls, 1);
+
+    // 2. 瞬态 503 失败后即使夹杂一次失败的 printOnly=true 手动刷新，后台下一次读取也不受 60s/120s held 阻挡，立即恢复。
+    quotaMode = "transient-503";
+    const transientErr = (await f.driver.quota!({ ...context, quotaPrintOnly: false })) as {
+      error?: string;
+      signIn?: string;
+    };
+    assert.ok(transientErr.error);
+    assert.equal(transientErr.signIn, "kept");
+
+    await writeFile(join(f.root, "usage-disabled"), "1");
+    const manualErr = (await f.driver.quota!({ ...context, quotaPrintOnly: true })) as {
+      error?: string;
+      signIn?: string;
+    };
+    assert.equal(manualErr.error, "agy_account_disabled");
+    assert.equal(manualErr.signIn, "kept");
+
+    quotaMode = "ok";
+    const recovered = (await f.driver.quota!({ ...context, quotaPrintOnly: false })) as {
+      windows: Array<{ name: string; used?: number }>;
+      error?: string;
+    };
+    assert.equal(recovered.error, undefined);
+    assert.ok(recovered.windows.some((window) => window.name === "5 hours" && window.used === 20));
+
+    // 3. 本地未过期 token 遇到 401 时，自动刷新一次并重试成功。
+    quotaMode = "unauthorized-then-ok";
+    const refreshed = (await f.driver.quota!({ ...context, quotaPrintOnly: false })) as {
+      windows: Array<{ name: string; used?: number }>;
+      error?: string;
+    };
+    assert.equal(refreshed.error, undefined);
+    assert.ok(refreshed.windows.some((window) => window.name === "5 hours" && window.used === 20));
+    assert.equal(tokenRefreshCalls, 1);
+
+    // 4. 后台直连遇到 403 停用仍投影为 agy_account_disabled 且不上报 expired。
+    quotaMode = "disabled-403";
+    const disabled = (await f.driver.quota!({ ...context, quotaPrintOnly: false })) as {
+      error?: string;
+      signIn?: string;
+    };
+    assert.equal(disabled.error, "agy_account_disabled");
+    assert.equal(disabled.signIn, "kept");
+    assert.ok(!reported.includes("expired"));
   },
 );

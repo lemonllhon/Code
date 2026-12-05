@@ -3,6 +3,7 @@ import { patchAgyReads } from "./vendor-agy-read-patch.mjs";
 import { patchAgyStartup } from "./vendor-agy-startup-patch.mjs";
 import { patchAgyToolContinuation } from "./vendor-agy-tool-continuation-patch.mjs";
 import { patchAgyPerf } from "./vendor-agy-perf-patch.mjs";
+import { patchAgyUsage } from "./vendor-agy-usage-patch.mjs";
 
 /** 保留原 ACP / MCP 协议，安装、身份和派发政策由 LCode 原 owner 决定。 */
 export function patchAgy(path, source) {
@@ -69,77 +70,7 @@ export function cannotSignIn(s) {
       "createRequire(import.meta.url)",
       "createRequire(process.execPath)",
     );
-  if (path === "agy-cli/usage.mjs") {
-    source = replacePinned(
-      source,
-      'import { cannotSignIn, isDead, noteDead, storedSignIn, storedToken } from "./signin.mjs"',
-      'import { cannotSignIn, forgetStoredSignIn, isDead, noteDead, storedSignIn, storedToken } from "./signin.mjs"',
-    );
-    source = replacePinned(source, "  direct = false,", "  direct = false, printOnly = false,");
-    source = replacePinned(
-      source,
-      'if (failure.kind !== "auth" && refusedEligibility(said)',
-      'if (!printOnly && failure.kind !== "auth" && refusedEligibility(said)',
-    );
-    // 根因：10 分钟起始退避会导致单次瞬态网络/代理超时长时间锁死后台路由额度刷新。
-    // 修复依据：缩短为 60 秒起始指数退避（上限 30 分钟），并在显式手动刷新成功后立即清零。
-    source = replacePinned(
-      source,
-      "const BACKOFF_FIRST_MS = 10 * 60 * 1000\nconst BACKOFF_MOST_MS = 6 * 60 * 60 * 1000",
-      "const BACKOFF_FIRST_MS = 60 * 1000\nconst BACKOFF_MOST_MS = 30 * 60 * 1000",
-    );
-    source = replacePinned(
-      source,
-      "...fetchOptions } = options",
-      "query = fetchUsage, ...fetchOptions } = options",
-    );
-    source = replacePinned(
-      source,
-      "  return async () => {\n    let stored",
-      "  return async ({printOnly = false, signal} = {}) => {\n    signal?.throwIfAborted()\n    let stored",
-    );
-    source = replacePinned(
-      source,
-      "    if (held && held.key === key && now() < held.until) {",
-      "    if (!printOnly && held && held.key === key && now() < held.until) {",
-    );
-    source = replacePinned(
-      source,
-      "const direct = stored?.state",
-      "const direct = !printOnly && stored?.state",
-    );
-    source = replacePinnedRegion(
-      source,
-      "      if (!pending.has(agy))",
-      "      held = null",
-      `      // Host 合并同一账号的显式刷新。不同取消域各自拥有子进程。
-      const reading = signal ?? JSON.stringify([agy, key, printOnly])
-      if (!pending.has(reading)) {
-        const work = query(agy, { ...fetchOptions, direct, printOnly, signal }).finally(() => {
-          if (pending.get(reading) === work) pending.delete(reading)
-        })
-        pending.set(reading, work)
-      }
-      const result = { ...structuredClone(await pending.get(reading)), signIn: saidExpired ? "renewed" : "kept" }
-`,
-    );
-    source = replacePinned(
-      source,
-      "      held = null\n      saidExpired = false",
-      "      held = null\n      saidExpired = false\n      if (printOnly) forgetStoredSignIn()",
-    );
-    // 根因：代理/网络抖动导致 agy -p /usage 空输出 15 秒超时且本地 1h access_token 过期时，
-    // 原逻辑将空输出超时误判为授权失效并永久 noteDead + 落盘 expired。
-    // 修复依据：仅明确 auth 错误或超时输出含登录提示词时才标记失效，空输出超时按瞬态退避处理。
-    source = replacePinned(
-      source,
-      `      const auth = error?.kind === "auth" || error?.kind === "timeout" && stored?.state === "present" && stored.expired &&
-        (!output.trim() || SIGN_IN_TALK.test(withoutDiagnostics(output)))`,
-      `      const auth = error?.kind === "auth" || error?.kind === "timeout" && stored?.state === "present" && stored.expired &&
-        SIGN_IN_TALK.test(withoutDiagnostics(output))`,
-    );
-    return patchAgyPerf(path, source);
-  }
+  if (path === "agy-cli/usage.mjs") return patchAgyUsage(path, source);
   if (path !== "agy-cli/index.mjs") return source;
   // 根因：原先按 [home, printOnly] 拆成两套 usageReader，导致后台刷新触发 held 退避后，
   // 设置页手动刷新（printOnly=true）即使成功恢复也无法清除后台 Reader 的退避状态。
