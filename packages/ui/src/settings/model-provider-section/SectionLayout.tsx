@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -35,6 +35,8 @@ interface ModelProviderSectionLayoutProps {
   children: ReactNode;
 }
 
+const EMPTY_REORDERABLE_PROVIDER_IDS: ReadonlySet<string> = new Set();
+
 function shouldShowModelProviderRefreshLoading(params: {
   presetLoading: boolean;
   customLoading: boolean;
@@ -63,14 +65,18 @@ export function ModelProviderSectionLayout({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [globalOpen, setGlobalOpen] = useState(false);
-  const groups = navigationGroups.map((group) => ({
-    ...group,
-    items: group.items.filter(
-      (item) =>
-        item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
-        (filter !== "enabled" || item.statusActive),
-    ),
-  }));
+  const groups = useMemo(
+    () =>
+      navigationGroups.map((group) => ({
+        ...group,
+        items: group.items.filter(
+          (item) =>
+            item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
+            (filter !== "enabled" || item.statusActive),
+        ),
+      })),
+    [filter, navigationGroups, query],
+  );
   const selectedItem = navigationGroups
     .flatMap((group) => group.items)
     .find((item) => item.key === selectedNodeKey);
@@ -175,7 +181,9 @@ export function ModelProviderSectionLayout({
                 onSelectNavItem={onSelectNavItem}
                 onReorderProviderIds={onReorderProviderIds}
                 reorderableProviderIds={
-                  query || filter !== "all" ? new Set<string>() : reorderableProviderIds
+                  query || filter !== "all"
+                    ? EMPTY_REORDERABLE_PROVIDER_IDS
+                    : reorderableProviderIds
                 }
               />
             </div>

@@ -215,74 +215,75 @@ function deletePersistedSnapshotEntry(key: string): void {
 function createLCodeTaskServiceProxy(service: ILCodeTaskService): ILCodeTaskService {
   const inflight = getOrCreateSnapshotInflightMap(service);
   const snapshotCache = getOrCreateSnapshotCacheMap(service);
+  // 提升包装函数到代理构造期，避免每次读取 service.getTaskSnapshot 返回新引用。
+  const getTaskSnapshot = (params: GetTaskSnapshotParams) => {
+    const requestKey = buildSnapshotDedupeKey(params);
+    const existing = inflight.get(requestKey);
+    if (existing) {
+      return existing;
+    }
+    const cachedSnapshotEntry =
+      snapshotCache.get(requestKey) ?? readPersistedSnapshotEntry(requestKey);
+    if (cachedSnapshotEntry && !snapshotCache.has(requestKey)) {
+      snapshotCache.set(requestKey, cachedSnapshotEntry);
+    }
+
+    // 远控首屏恢复时，多个 hook 会并发请求同一 task snapshot，
+    // 导致 host 连续执行多次 getTaskSnapshot，并把超大快照重复回传到 relay。
+    // 这里按“同一 service + 同一参数”做并发去重，命中时复用同一个 Promise，
+    // 保证同一时刻只发起一次 RPC；同时携带 if-none-match，未变化时复用本地缓存快照，
+    // 避免重复下发大 JSON。
+    const request = (async () => {
+      const firstResult = await service.getTaskSnapshotWithEtag({
+        ...(params as GetTaskSnapshotWithEtagParams),
+        ...(cachedSnapshotEntry?.etag ? { ifNoneMatch: cachedSnapshotEntry.etag } : {}),
+      });
+      if (firstResult.notModified) {
+        if (cachedSnapshotEntry?.snapshot) {
+          return cachedSnapshotEntry.snapshot;
+        }
+        // 仅持久化了 etag 但没有可用快照正文时，不能把 notModified 直接透传给上层，
+        // 否则首屏会拿到空数据。这里回退一次“无 if-none-match”硬拉取，确保数据完整性优先。
+        const fallbackResult = await service.getTaskSnapshotWithEtag(
+          params as GetTaskSnapshotWithEtagParams,
+        );
+        if (fallbackResult.snapshot && fallbackResult.etag) {
+          const nextEntry = {
+            etag: fallbackResult.etag,
+            snapshot: fallbackResult.snapshot,
+          };
+          snapshotCache.set(requestKey, nextEntry);
+          writePersistedSnapshotEntry(requestKey, fallbackResult.etag, fallbackResult.snapshot);
+        }
+        return fallbackResult.snapshot;
+      }
+      if (firstResult.snapshot && firstResult.etag) {
+        const nextEntry = {
+          etag: firstResult.etag,
+          snapshot: firstResult.snapshot,
+        };
+        snapshotCache.set(requestKey, nextEntry);
+        writePersistedSnapshotEntry(requestKey, firstResult.etag, firstResult.snapshot);
+      } else if (!firstResult.snapshot) {
+        snapshotCache.delete(requestKey);
+        deletePersistedSnapshotEntry(requestKey);
+      }
+      return firstResult.snapshot;
+    })().finally(() => {
+      if (inflight.get(requestKey) === request) {
+        inflight.delete(requestKey);
+      }
+    });
+    inflight.set(requestKey, request);
+    return request;
+  };
 
   return new Proxy(service, {
     get(target, prop, receiver) {
       if (prop !== "getTaskSnapshot") {
         return Reflect.get(target, prop, receiver);
       }
-
-      return (params: GetTaskSnapshotParams) => {
-        const requestKey = buildSnapshotDedupeKey(params);
-        const existing = inflight.get(requestKey);
-        if (existing) {
-          return existing;
-        }
-        const cachedSnapshotEntry =
-          snapshotCache.get(requestKey) ?? readPersistedSnapshotEntry(requestKey);
-        if (cachedSnapshotEntry && !snapshotCache.has(requestKey)) {
-          snapshotCache.set(requestKey, cachedSnapshotEntry);
-        }
-
-        // 远控首屏恢复时，多个 hook 会并发请求同一 task snapshot，
-        // 导致 host 连续执行多次 getTaskSnapshot，并把超大快照重复回传到 relay。
-        // 这里按“同一 service + 同一参数”做并发去重，命中时复用同一个 Promise，
-        // 保证同一时刻只发起一次 RPC；同时携带 if-none-match，未变化时复用本地缓存快照，
-        // 避免重复下发大 JSON。
-        const request = (async () => {
-          const firstResult = await target.getTaskSnapshotWithEtag({
-            ...(params as GetTaskSnapshotWithEtagParams),
-            ...(cachedSnapshotEntry?.etag ? { ifNoneMatch: cachedSnapshotEntry.etag } : {}),
-          });
-          if (firstResult.notModified) {
-            if (cachedSnapshotEntry?.snapshot) {
-              return cachedSnapshotEntry.snapshot;
-            }
-            // 仅持久化了 etag 但没有可用快照正文时，不能把 notModified 直接透传给上层，
-            // 否则首屏会拿到空数据。这里回退一次“无 if-none-match”硬拉取，确保数据完整性优先。
-            const fallbackResult = await target.getTaskSnapshotWithEtag(
-              params as GetTaskSnapshotWithEtagParams,
-            );
-            if (fallbackResult.snapshot && fallbackResult.etag) {
-              const nextEntry = {
-                etag: fallbackResult.etag,
-                snapshot: fallbackResult.snapshot,
-              };
-              snapshotCache.set(requestKey, nextEntry);
-              writePersistedSnapshotEntry(requestKey, fallbackResult.etag, fallbackResult.snapshot);
-            }
-            return fallbackResult.snapshot;
-          }
-          if (firstResult.snapshot && firstResult.etag) {
-            const nextEntry = {
-              etag: firstResult.etag,
-              snapshot: firstResult.snapshot,
-            };
-            snapshotCache.set(requestKey, nextEntry);
-            writePersistedSnapshotEntry(requestKey, firstResult.etag, firstResult.snapshot);
-          } else if (!firstResult.snapshot) {
-            snapshotCache.delete(requestKey);
-            deletePersistedSnapshotEntry(requestKey);
-          }
-          return firstResult.snapshot;
-        })().finally(() => {
-          if (inflight.get(requestKey) === request) {
-            inflight.delete(requestKey);
-          }
-        });
-        inflight.set(requestKey, request);
-        return request;
-      };
+      return getTaskSnapshot;
     },
   });
 }

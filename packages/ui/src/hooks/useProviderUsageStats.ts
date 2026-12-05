@@ -120,9 +120,10 @@ export function useProviderAccountQuota(
     }
     void service.getQuota(connectionId, force).then(
       (quota) => {
+        if (!current) return;
+        // 仅在请求仍为当前代次时发布共享缓存，避免过期响应覆盖或触发冗余侧栏广播。
         publishOAuthQuota(service, connectionId, quota);
-        if (current)
-          setState({ service, connectionId, accountRevision, quota, loading: false, error: false });
+        setState({ service, connectionId, accountRevision, quota, loading: false, error: false });
       },
       () => {
         if (current)

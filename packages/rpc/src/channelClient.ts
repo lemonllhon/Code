@@ -147,10 +147,21 @@ export class ChannelClient implements IChannelClient, IDisposable {
   }
 
   private requestEvent(channelName: string, name: string, arg?: any): Event<any> {
-    const id = this.lastRequestId++;
+    // 原因：此前在 requestEvent 创建期即注册 handlers，裸调 channel.listen 却不订阅会永久泄漏句柄，
+    // 且取消全部监听后再复用同一 Event 时 handler 已被删除。改为在首个监听者挂载时惰性注册，
+    // 并在最后监听者移除时清理且阻断未初始化前已取消的迟到 EventListen。
+    let activeId: number | null = null;
     const emitter = new Emitter<any>({
       onWillAddFirstListener: () => {
+        const id = this.lastRequestId++;
+        activeId = id;
+        this.handlers.set(id, (response) => {
+          emitter.fire((response as { data: any }).data);
+        });
         const doRequest = () => {
+          if (activeId !== id || this.isDisposed) {
+            return;
+          }
           this.activeRequests.add(emitter);
           this.sendRequest(RequestType.EventListen, id, channelName, name, arg);
         };
@@ -158,18 +169,18 @@ export class ChannelClient implements IChannelClient, IDisposable {
         if (this.state === State.Idle) {
           doRequest();
         } else {
-          this.whenInitialized().then(doRequest);
+          void this.whenInitialized().then(doRequest);
         }
       },
       onDidRemoveLastListener: () => {
         this.activeRequests.delete(emitter);
-        this.sendCancelOrDispose(RequestType.EventDispose, id);
-        this.handlers.delete(id);
+        if (activeId !== null) {
+          const id = activeId;
+          activeId = null;
+          this.sendCancelOrDispose(RequestType.EventDispose, id);
+          this.handlers.delete(id);
+        }
       },
-    });
-
-    this.handlers.set(id, (response) => {
-      emitter.fire((response as { data: any }).data);
     });
 
     return emitter.event;

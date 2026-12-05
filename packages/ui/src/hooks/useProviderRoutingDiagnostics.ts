@@ -6,7 +6,8 @@ import { useOptionalServices } from "@/hooks/useServices.js";
 export function useProviderRoutingDiagnostics(channelId: string | null) {
   const services = useOptionalServices();
   const service = services?.providerAccountService;
-  const reader = service?.getRoutingDiagnostics;
+  // 原因：同 useProviderApiQuotas，禁止把 RPC Proxy 方法引用直接放进 useEffect 依赖数组。
+  const hasReader = typeof service?.getRoutingDiagnostics === "function";
   const [refreshId, setRefreshId] = useState(0);
   const [state, setState] = useState<{
     service: typeof service;
@@ -17,15 +18,29 @@ export function useProviderRoutingDiagnostics(channelId: string | null) {
   }>({ service, channelId, summary: null, loading: false, error: false });
 
   useEffect(() => {
-    if (!channelId || !service || !reader) return;
+    const reader = service?.getRoutingDiagnostics;
+    if (!channelId || !service || typeof reader !== "function") return;
     let current = true;
-    setState((prev) => ({
-      service,
-      channelId,
-      summary: prev.service === service && prev.channelId === channelId ? prev.summary : null,
-      loading: true,
-      error: false,
-    }));
+    setState((prev) => {
+      const nextSummary =
+        prev.service === service && prev.channelId === channelId ? prev.summary : null;
+      if (
+        prev.service === service &&
+        prev.channelId === channelId &&
+        prev.summary === nextSummary &&
+        prev.loading &&
+        !prev.error
+      ) {
+        return prev;
+      }
+      return {
+        service,
+        channelId,
+        summary: nextSummary,
+        loading: true,
+        error: false,
+      };
+    });
     void reader.call(service, channelId).then(
       (summary) => {
         if (current) setState({ service, channelId, summary, loading: false, error: false });
@@ -37,10 +52,10 @@ export function useProviderRoutingDiagnostics(channelId: string | null) {
     return () => {
       current = false;
     };
-  }, [service, reader, channelId, refreshId]);
+  }, [service, hasReader, channelId, refreshId]);
 
   const refresh = useCallback(() => setRefreshId((value) => value + 1), []);
-  if (!channelId || !reader) {
+  if (!channelId || !hasReader) {
     return { available: false, summary: null, loading: false, error: false, refresh };
   }
   const matched = state.service === service && state.channelId === channelId;

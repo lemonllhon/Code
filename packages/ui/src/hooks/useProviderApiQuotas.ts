@@ -7,7 +7,9 @@ import { publishApiQuotaSnapshot } from "./providerQuotaCache.js";
 export function useProviderApiQuotas(providerId: string, enabled: boolean, revisionKey = "") {
   const services = useOptionalServices();
   const service = services?.providerSettingsService;
-  const reader = service?.getApiKeyQuotas;
+  // 原因：RPC Proxy 每次属性读取可能返回新函数引用；此前把 `reader` 放进 useEffect 依赖导致
+  // 无限 RPC 与重渲染风暴并触发 React #185。改为仅依赖 service 实例与布尔能力标记，在 effect 内现取方法。
+  const hasReader = typeof service?.getApiKeyQuotas === "function";
   const [refreshId, setRefreshId] = useState(0);
   const previousRead = useRef({ service, providerId, refreshId });
   const [state, setState] = useState<{
@@ -20,7 +22,8 @@ export function useProviderApiQuotas(providerId: string, enabled: boolean, revis
   }>({ service, providerId, revisionKey, snapshot: null, loading: false, error: false });
 
   useEffect(() => {
-    if (!enabled || !service || !reader) return;
+    const reader = service?.getApiKeyQuotas;
+    if (!enabled || !service || typeof reader !== "function") return;
     let current = true;
     const previous = previousRead.current;
     const force =
@@ -28,19 +31,34 @@ export function useProviderApiQuotas(providerId: string, enabled: boolean, revis
       previous.providerId === providerId &&
       previous.refreshId !== refreshId;
     previousRead.current = { service, providerId, refreshId };
-    setState((prev) => ({
-      service,
-      providerId,
-      revisionKey,
-      snapshot: prev.service === service && prev.providerId === providerId ? prev.snapshot : null,
-      loading: true,
-      error: false,
-    }));
+    setState((prev) => {
+      const nextSnapshot =
+        prev.service === service && prev.providerId === providerId ? prev.snapshot : null;
+      if (
+        prev.service === service &&
+        prev.providerId === providerId &&
+        prev.revisionKey === revisionKey &&
+        prev.snapshot === nextSnapshot &&
+        prev.loading &&
+        !prev.error
+      ) {
+        return prev;
+      }
+      return {
+        service,
+        providerId,
+        revisionKey,
+        snapshot: nextSnapshot,
+        loading: true,
+        error: false,
+      };
+    });
     void reader.call(service, providerId, { force }).then(
       (snapshot) => {
+        if (!current) return;
+        // 仅在请求仍为当前代次时回写全局缓存，避免已取消/迟到响应触发无意义全侧栏同步广播。
         publishApiQuotaSnapshot(service, providerId, snapshot);
-        if (current)
-          setState({ service, providerId, revisionKey, snapshot, loading: false, error: false });
+        setState({ service, providerId, revisionKey, snapshot, loading: false, error: false });
       },
       () => {
         if (current)
@@ -57,10 +75,10 @@ export function useProviderApiQuotas(providerId: string, enabled: boolean, revis
     return () => {
       current = false;
     };
-  }, [service, reader, providerId, enabled, revisionKey, refreshId]);
+  }, [service, hasReader, providerId, enabled, revisionKey, refreshId]);
 
   const refresh = useCallback(() => setRefreshId((value) => value + 1), []);
-  if (!enabled || !reader) {
+  if (!enabled || !hasReader) {
     return { available: false, snapshot: null, loading: false, error: false, refresh };
   }
   const matched =

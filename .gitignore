@@ -662,8 +662,11 @@ nul
 !/packages/web/test/provider-management.test.mjs
 !/packages/web/test/provider-request-headers.test.mjs
 !/packages/web/test/provider-context-policy.test.mjs
+!/packages/web/test/provider-quota-proxy-stability.test.mjs
 !/packages/web/test/fixtures/provider-management.html
 !/packages/web/test/fixtures/provider-management.tsx
+!/packages/web/test/fixtures/provider-quota-proxy-stability.html
+!/packages/web/test/fixtures/provider-quota-proxy-stability.tsx
 
 # 辅助对话创建/恢复与单层导航的永久源码和回归。
 !/packages/ui/src/lib/selectionSideChatCreation.ts

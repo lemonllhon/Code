@@ -49,3 +49,51 @@ sequenceDiagram
 3. 超过 10 把启用 Key 的批量 API 供应商：默认只查前 10 把并在 DTO 标记 `truncated: true` 与 `totalEnabledKeys`，不触发全量探测。
 4. 桌面 1280 中文深色与手机 390 英文浅色 E2E：概览页正确渲染 API 余额卡与不支持提示，诊断页正确渲染只读调度生效策略与降级原因，无横向溢出，全部字号遵循 `text-ui-*`。
 5. 聊天用量状态栏、模型选择器与设置页左侧供应商导航的额度摘要联动规则见 [token-usage-statusbar.md](./token-usage-statusbar.md)（严格复用 Host 60s 缓存与服务实例隔离的 UI 内存缓存，不触发全量并发余额请求）。
+
+## 4. RPC Proxy 引用稳定性与 UI 刷新闭环加固（2026-12-06）
+
+### 4.1 故障根因与覆盖范围
+
+2026-12-06 桌面日志与 React 崩溃栈证实：`ProxyChannel.toService` 的 `Proxy.get` 每次读取方法属性都返回新函数引用；`useProviderApiQuotas` 将 `const reader = service?.getApiKeyQuotas` 放入 `useEffect` 依赖并同步 `setState`，且在 `if (current)` 之外调用 `publishApiQuotaSnapshot` 广播全局 `useSyncExternalStore`，在真实 RPC 代理下触发 >1,300 次/秒的无限 RPC 与重渲染风暴，推高 React Root 全局 `nestedUpdateCount` 并在悬停左侧供应商项挂载 Tooltip `Portal` 时触发 React `#185`。全仓审计同步发现同类隐患：`useProviderRoutingDiagnostics`、`useProviderAccountQuota`、`providerQuotaCache`、`ChannelClient.requestEvent`、UI 本地服务 Proxy（`groupedWorkspaceService`、`createLCodeTaskServiceProxy`）以及 `ModelProviderSectionLayout` / `ModelProviderSectionNavigation` 的渲染期临时集合/数组。
+
+### 4.2 产品规则与唯一所有者
+
+| 边界                      | 唯一所有者                                                                           | 稳定性与幂等契约                                                                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 远程 RPC 服务代理成员引用 | `@lcode/rpc` `ProxyChannel.toService`                                                | 同一代理实例上按 `propKey` 缓存方法包装器、动态事件工厂与惰性普通事件封装，保证 `proxy.foo === proxy.foo` 且仅访问 `typeof proxy.onXxx` 不提前建立监听；每次实际调用普通事件仍创建独立 `channel.listen(propKey)` 订阅以保留既有重放语义。 |
+| RPC 事件通道句柄表        | `@lcode/rpc` `ChannelClient.requestEvent`                                            | 仅在 `onWillAddFirstListener` 时分配请求 ID 并注册 `handlers`，在 `onDidRemoveLastListener` 清理并防迟到 `whenInitialized` 重入，允许同一 `Event` 取消订阅后再次订阅且裸读零泄漏。                                                        |
+| UI 本地服务代理           | `groupedWorkspaceService` / `createLCodeTaskServiceProxy`                            | 按属性缓存绑定函数或提升包装闭包，保证同一服务代理实例方法引用稳定。                                                                                                                                                                      |
+| 额度与调度诊断读取 Hook   | `useProviderApiQuotas` / `useProviderRoutingDiagnostics` / `useProviderAccountQuota` | 严禁把从服务对象读取的方法引用放进 React 依赖数组，仅依赖 `service` 实例、布尔能力标记与标量参数；已取消/过期请求（`!current`）严禁写回 `providerQuotaCache` 或触发通知。                                                                 |
+| 额度内存缓存广播          | `providerQuotaCache`                                                                 | `publishApiQuotaSnapshot` / `publishOAuthQuota` 始终刷新 `fetchedAt`，但快照内容与上次已发布值结构等价时跳过 `notify()`，避免命中 Host 60s 缓存时驱动全侧栏 `PassiveProviderQuotaPill` 无意义同步重渲染。                                 |
+| 模型供应商导航集合/数组   | `ModelProviderSectionLayout` / `ModelProviderSectionNavigation`                      | 搜索/筛选禁用排序时复用模块级空 `ReadonlySet`，`groups`、`modifiers` 与 `SortableContext.items` 保持引用稳定，避免每次渲染重建拖拽上下文。                                                                                                |
+
+```mermaid
+sequenceDiagram
+  participant UI as ApiProviderQuotaSection / ProviderRoutingDiagnosticsCard
+  participant Hook as useProviderApiQuotas / useProviderRoutingDiagnostics
+  participant Proxy as ProxyChannel.toService (按 propKey 缓存)
+  participant Client as ChannelClient.requestEvent (惰性注册)
+  participant Cache as providerQuotaCache (结构去重通知)
+  participant Nav as ModelProviderSectionNavigation / Tooltip Portal
+
+  UI->>Hook: render (deps = [service, hasReader, id, revisionKey, refreshId])
+  Hook->>Proxy: 校验 typeof service?.getApiKeyQuotas === "function"
+  Proxy-->>Hook: 返回同一稳定方法引用 fn（不触发重复 effect）
+  Hook->>Proxy: useEffect 单次发起 RPC
+  Proxy->>Client: channel.call / 惰性 channel.listen
+  Client-->>Hook: 返回最新 DTO
+  alt 请求仍为 current
+    Hook->>Cache: publishApiQuotaSnapshot / publishOAuthQuota
+    Cache->>Cache: 刷新 fetchedAt；结构未变时跳过 notify()
+    Cache-->>Nav: 仅数据变化时通知 PassiveProviderQuotaPill
+  else 请求已过期 (!current)
+    Hook->>Hook: 静默丢弃，不写状态也不广播
+  end
+  Nav->>Nav: 悬停排序项挂载 Tooltip Portal（nestedUpdateCount 正常归零，零 #185）
+```
+
+### 4.3 新增验收场景
+
+1. `@lcode/rpc` 单测：验证 `ProxyChannel.toService` 的普通方法、动态事件与普通事件在重复读取时引用全等；仅访问 `typeof service.onDidChange` 零 `channel.listen` 调用、零 `ChannelClient.handlers` 残留；同一 `Event` 多次独立订阅互相隔离，且取消后再订阅能继续收到事件。
+2. `@lcode/ui` 单测：使用每次读取属性都返回全新函数的对抗性 `Proxy` 以及真实 `ProxyChannel.toService`，分别验证 `useProviderApiQuotas` 与 `useProviderRoutingDiagnostics` 只发起 1 次 RPC、无循环重渲染，过期响应不写入 `providerQuotaCache`；验证 `providerQuotaCache` 对等价快照刷新 `fetchedAt` 但不递增版本号或触发监听器；验证 `groupedWorkspaceService` 与 `createLCodeTaskServiceProxy` 方法引用稳定。
+3. 桌面 1280px 与手机 390px 浏览器 E2E：在完整 `SettingsPage` → `ModelProviderSection` 中注入真实 `ProxyChannel.toService` 代理的 `providerSettingsService` 与 `providerAccountService`，验证进入默认 API 供应商概览页与 OAuth 诊断页后 `getApiKeyQuotas` / `getRoutingDiagnostics` 各只调用 1 次，且悬停左侧排序供应商项打开 Tooltip `Portal` 全程零控制台错误、零 React `#185`。

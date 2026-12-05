@@ -77,6 +77,12 @@ function notify(store: { version: number; listeners: Set<() => void> }): void {
   for (const listener of Array.from(store.listeners)) listener();
 }
 
+function areQuotaValuesEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 function applyAccountView(store: OAuthCacheStore, view: ProviderAccountView): void {
   if (store.view && store.view.revision > view.revision) return;
   store.view = view;
@@ -104,12 +110,17 @@ export function publishOAuthQuota(
   if (!service) return;
   const store = getOAuthStore(service);
   if (quota.status === "removed") {
-    store.quotas.delete(connectionId);
-    notify(store);
+    if (store.quotas.delete(connectionId)) {
+      notify(store);
+    }
     return;
   }
+  const previous = store.quotas.get(connectionId);
   store.quotas.set(connectionId, { quota, fetchedAt: now });
-  notify(store);
+  // 命中 60s 缓存重复发布等价读数时只续期 fetchedAt，不递增版本号驱动全侧栏同步重渲染。
+  if (!previous || !areQuotaValuesEqual(previous.quota, quota)) {
+    notify(store);
+  }
 }
 
 export function publishApiQuotaSnapshot(
@@ -120,8 +131,11 @@ export function publishApiQuotaSnapshot(
 ): void {
   if (!service) return;
   const store = getApiStore(service);
+  const previous = store.snapshots.get(providerId);
   store.snapshots.set(providerId, { snapshot, fetchedAt: now });
-  notify(store);
+  if (!previous || !areQuotaValuesEqual(previous.snapshot, snapshot)) {
+    notify(store);
+  }
 }
 
 /** 清理已删除 API 供应商的余额快照与在途请求标记，避免旧缓存残留。 */
@@ -235,8 +249,11 @@ export async function ensureOAuthChannelQuotas(
               notify(store);
               return null;
             }
+            const previous = store.quotas.get(account.connectionId);
             store.quotas.set(account.connectionId, { quota, fetchedAt: Date.now() });
-            notify(store);
+            if (!previous || !areQuotaValuesEqual(previous.quota, quota)) {
+              notify(store);
+            }
             return quota;
           },
           () => null,
@@ -274,8 +291,11 @@ export async function ensureApiProviderQuota(
     .then(
       (snapshot) => {
         if (store.flights.get(providerId) !== flight) return null;
+        const previous = store.snapshots.get(providerId);
         store.snapshots.set(providerId, { snapshot, fetchedAt: Date.now() });
-        notify(store);
+        if (!previous || !areQuotaValuesEqual(previous.snapshot, snapshot)) {
+          notify(store);
+        }
         return snapshot;
       },
       () => null,

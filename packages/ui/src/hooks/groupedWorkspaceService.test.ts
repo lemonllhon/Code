@@ -77,6 +77,8 @@ test("同 ID 本地/SSH 分组隔离，读取和 rename 发给实际 owner", asy
   assert.equal(view.groups.length, 2);
   assert.ok(view.groups[0]);
   assert.ok(view.groups[1]);
+  assert.equal(f.service.listTasks, f.service.listTasks);
+  assert.equal(f.service.renameTaskGroup, f.service.renameTaskGroup);
   assert.equal(view.groups[0].id, "same-group");
   assert.notEqual(view.groups[1].id, "same-group");
   const renamed = await f.service.renameTaskGroup({

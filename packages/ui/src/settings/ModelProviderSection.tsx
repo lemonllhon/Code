@@ -101,13 +101,16 @@ export function ModelProviderSection({
       })),
     [modelProviders, displayOrder],
   );
-  const navigationGroups: ModelProviderNavGroup[] = [
-    {
-      id: "custom",
-      title: intl.formatMessage({ id: "settings.modelProvider.customTitle" }),
-      items: navigationItems,
-    },
-  ];
+  const navigationGroups = useMemo<ModelProviderNavGroup[]>(
+    () => [
+      {
+        id: "custom",
+        title: intl.formatMessage({ id: "settings.modelProvider.customTitle" }),
+        items: navigationItems,
+      },
+    ],
+    [intl, navigationItems],
+  );
   const selectedNavItem =
     navigationItems.find((item) => item.key === selectedNodeKey) ?? navigationItems[0] ?? null;
   useEffect(() => {

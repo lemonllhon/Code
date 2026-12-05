@@ -112,6 +112,11 @@ export namespace ProxyChannel {
     channel: IChannel,
     options?: { context?: unknown },
   ): T {
+    // 原因：React Hook 依赖或跨层传递可能比较 `service.method` 引用；此前每次 `get` 都分配新闭包，
+    // 在真实 RPC 代理下会触发 `useEffect` 无限重跑与 React #185，且裸读 `typeof service.onXxx`
+    // 会提前调用 `channel.listen` 造成孤儿 handler 泄漏。按属性名缓存无状态包装器与惰性事件封装。
+    const cachedMembers = new Map<string, unknown>();
+
     return new Proxy({} as T, {
       get(target: T, propKey: PropertyKey, receiver: object) {
         // React 开发态、日志工具和浏览器运行时会探测对象的 Symbol / then 等内置属性。
@@ -127,18 +132,28 @@ export namespace ProxyChannel {
             return undefined;
           }
 
-          // 动态事件
-          if (isDynamicEvent(propKey)) {
-            return (arg: unknown) => channel.listen(propKey, arg);
+          const cached = cachedMembers.get(propKey);
+          if (cached !== undefined) {
+            return cached;
           }
 
-          // 普通事件
+          // 动态事件
+          if (isDynamicEvent(propKey)) {
+            const dynamicEvent = (arg: unknown) => channel.listen(propKey, arg);
+            cachedMembers.set(propKey, dynamicEvent);
+            return dynamicEvent;
+          }
+
+          // 普通事件：保持每次实际订阅各自调用 channel.listen(propKey) 以保留独立重放与释放语义，
+          // 同时让属性引用稳定且 `typeof service.onXxx` 不提前建立订阅。
           if (isEvent(propKey)) {
-            return channel.listen(propKey);
+            const lazyEvent = (listener: (e: unknown) => void) => channel.listen(propKey)(listener);
+            cachedMembers.set(propKey, lazyEvent);
+            return lazyEvent;
           }
 
           // 方法调用
-          return async (...args: unknown[]) => {
+          const method = async (...args: unknown[]) => {
             // token 走 Channel 原取消控制面，不能把事件函数或 AbortSignal 序列化为普通对象。
             const token = CancellationToken.is(args.at(-1))
               ? (args.pop() as CancellationToken)
@@ -151,6 +166,8 @@ export namespace ProxyChannel {
               token,
             );
           };
+          cachedMembers.set(propKey, method);
+          return method;
         }
 
         return Reflect.get(target as object, propKey, receiver);

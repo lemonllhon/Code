@@ -28,8 +28,8 @@ import type { ModelProviderNavGroup, ModelProviderNavItem } from "./constants.js
 import { useOptimisticReorder } from "./useOptimisticReorder.js";
 import { renderModelProviderNavIcon } from "./utils.js";
 
-// 侧栏会裁切水平溢出；排序只改变纵向位置，拖动时也必须保持 x=0。
-const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 });
+// 侧栏会裁切水平溢出；排序只改变纵向位置，拖动时也必须保持 x=0。复用稳定数组引用避免重建 DndContext 修饰器。
+const SORTABLE_MODIFIERS: Modifier[] = [({ transform }) => ({ ...transform, x: 0 })];
 
 function getSortableProviderId(
   item: ModelProviderNavItem,
@@ -267,10 +267,14 @@ function SortableProviderNavigationGroup({
     [group.items, optimisticOrder.renderedIds, reorderableProviderIds],
   );
 
+  const sortableItems = useMemo(
+    () => [...optimisticOrder.renderedIds],
+    [optimisticOrder.renderedIds],
+  );
   return (
     <DndContext
       sensors={sensors}
-      modifiers={[restrictToVerticalAxis]}
+      modifiers={SORTABLE_MODIFIERS}
       collisionDetection={closestCenter}
       onDragEnd={(event: DragEndEvent) => {
         const activeProviderId = String(event.active.id);
@@ -284,10 +288,7 @@ function SortableProviderNavigationGroup({
         void optimisticOrder.commit(nextProviderIds).catch(() => undefined);
       }}
     >
-      <SortableContext
-        items={[...optimisticOrder.renderedIds]}
-        strategy={verticalListSortingStrategy}
-      >
+      <SortableContext items={sortableItems} strategy={verticalListSortingStrategy}>
         <div className="flex flex-col gap-1 max-md:items-center">
           {renderedItems.map((item) => {
             const providerId = getSortableProviderId(item, reorderableProviderIds);
@@ -361,9 +362,7 @@ export function ModelProviderSectionNavigation({
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
   return (

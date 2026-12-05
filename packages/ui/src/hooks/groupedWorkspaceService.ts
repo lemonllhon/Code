@@ -221,12 +221,19 @@ export function createGroupedWorkspaceTaskService(
       }
     },
   };
+  // 按底层函数引用缓存 bind 结果，保证同一代理实例的方法引用稳定，避免下游依赖抖动。
+  const boundFallbackCache = new Map<PropertyKey, { source: unknown; bound: unknown }>();
   return new Proxy(base.lcodeTaskService, {
     get(target, property) {
       const replacement = Reflect.get(overrides, property);
       if (replacement) return replacement;
       const value = Reflect.get(target, property);
-      return typeof value === "function" ? value.bind(target) : value;
+      if (typeof value !== "function") return value;
+      const cached = boundFallbackCache.get(property);
+      if (cached && cached.source === value) return cached.bound;
+      const bound = value.bind(target);
+      boundFallbackCache.set(property, { source: value, bound });
+      return bound;
     },
   });
 }
