@@ -131,13 +131,26 @@ export interface ContextBuilderConfig {
   guidanceToolNames?: readonly string[];
 }
 
+import type { WorkflowSeedEvidence } from "@lcode/contracts";
+import type { WorkflowActorRole } from "../subagent/policy-mixins.js";
+
 /**
- * 工作流子代理的身份输入：有效名（匿名缺席）、作者写的 persona system prompt（可缺席）。
- * 没有工具档位：每个子代理都有完整工作工具集，契约只有一份文本。
+ * 工作流子代理的身份输入：有效名（匿名缺席）、作者/profile 组合的 persona 提示、
+ * 以及共享 ChildRuntimeKernel 推导出的只读/写域/角色策略与只读背景种子。
  */
 export interface WorkflowActorContext {
   name?: string;
   persona?: string;
+  /** 运行时已硬裁剪 Edit/Write/NotebookEdit；为真时工具面自述切换为只读契约。 */
+  readOnly?: boolean;
+  /** 非只读 actor 声明的独占写范围，用于提示模型只改动授权路径。 */
+  writablePaths?: readonly string[];
+  /** 确定性角色策略槽位（implement / review / investigate / plan / summarize）。 */
+  role?: WorkflowActorRole;
+  /** 父会话传入的有界只读背景种子（不授予编辑新鲜度）。 */
+  seedEvidence?: WorkflowSeedEvidence;
+  /** profile 显式声明 `injectAgentsMd: false` 时跳过完整工作区 AGENTS.md 注入。 */
+  skipUserInstructions?: boolean;
 }
 
 export type ContextUserInstructionsRequest = UserInstructionsOptions;

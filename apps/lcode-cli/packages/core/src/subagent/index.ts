@@ -12,3 +12,5 @@ export * from "./runner.js";
 export * from "./runtime-task-registry.js";
 export * from "./write-scope.js";
 export * from "./evidence-summary.js";
+export * from "./policy-mixins.js";
+export * from "./child-runtime-kernel.js";

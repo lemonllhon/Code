@@ -22,10 +22,12 @@ import {
   RESOLVE_WORKFLOW_QUESTION_TOOL_NAME,
   SESSION_HISTORY_SEARCH_TOOL_NAME,
 } from "@lcode/contracts";
+import { READ_ONLY_MUTATING_TOOLS } from "@lcode/core";
 
 /** AgentRuntimeConfig 的工具面切片。 */
 interface WorkflowActorToolPolicy {
   toolDisallowlist: readonly string[];
+  toolAllowlist?: readonly string[];
 }
 
 /**
@@ -33,7 +35,7 @@ interface WorkflowActorToolPolicy {
  * turn 不结束）；CreateWorkflow 会让 actor 递归提交工作流；历史搜索/深读工具会暴露父或兄弟会话。
  * 其余（Bash / Edit / Write / 搜索 / web）照常保留——actor 就是要干活的。
  */
-const ACTOR_DISALLOWED_TOOLS: readonly string[] = [
+export const ACTOR_DISALLOWED_TOOLS: readonly string[] = [
   ASK_USER_QUESTION_TOOL_NAME,
   ENTER_PLAN_MODE_TOOL_NAME,
   EXIT_PLAN_MODE_TOOL_NAME,
@@ -56,6 +58,25 @@ const ACTOR_DISALLOWED_TOOLS: readonly string[] = [
  *
  * 只覆盖内建工具；MCP / plugin 工具的过滤留待生产接线时处理（同一个工厂 seam）。
  */
-export function workflowActorToolPolicy(): WorkflowActorToolPolicy {
-  return { toolDisallowlist: ACTOR_DISALLOWED_TOOLS };
+export function workflowActorToolPolicy(options?: {
+  readOnly?: boolean;
+  extraDisallowedTools?: readonly string[];
+  toolAllowlist?: readonly string[];
+}): WorkflowActorToolPolicy {
+  if (!options) {
+    return { toolDisallowlist: ACTOR_DISALLOWED_TOOLS };
+  }
+  const disallowed = new Set<string>(ACTOR_DISALLOWED_TOOLS);
+  if (options.readOnly) {
+    for (const toolName of READ_ONLY_MUTATING_TOOLS) {
+      disallowed.add(toolName);
+    }
+  }
+  for (const toolName of options.extraDisallowedTools ?? []) {
+    disallowed.add(toolName);
+  }
+  return {
+    toolDisallowlist: [...disallowed],
+    ...(options.toolAllowlist === undefined ? {} : { toolAllowlist: options.toolAllowlist }),
+  };
 }

@@ -53,6 +53,7 @@ import type {
   TurnId,
 } from "./deps.js";
 import { installAgentRuntimeMethods } from "./methods/index.js";
+import { installChildEvidenceBridgeMethods } from "./methods/child-evidence-bridge.js";
 import { createRuntimeCommandQueue } from "./command-queue.js";
 import type { ProjectMemoryRecallIndex } from "../memory/recall/index.js";
 import type { RuntimeCommandQueue } from "./command-queue.js";
@@ -391,3 +392,4 @@ Object.defineProperties(AgentRuntime.prototype, {
   beginShutdown: { configurable: true, value: beginShutdown, writable: true },
 });
 installAgentRuntimeMethods(AgentRuntime);
+installChildEvidenceBridgeMethods(AgentRuntime);

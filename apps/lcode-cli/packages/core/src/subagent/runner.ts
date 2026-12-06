@@ -292,6 +292,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
                   description: request.description,
                   prompt: request.prompt,
                   parentToolCallId: request.parentToolCallId,
+                  ...(request.waveId ? { waveId: request.waveId } : {}),
                   status: "running",
                   allowedTools: [...resolveAllowedTools(profile, options)],
                   model: profile.modelSelection
@@ -569,6 +570,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
                   description: request.description,
                   prompt: request.prompt,
                   parentToolCallId: request.parentToolCallId,
+                  ...(request.waveId ? { waveId: request.waveId } : {}),
                   status: "running",
                   allowedTools: [...resolveAllowedTools(profile, options)],
                   outputFile: lifecycle.outputFile,
@@ -1134,6 +1136,7 @@ async function resumeTerminalAgentInBackground(
               description: resumeRequest.description,
               outputFile: lifecycle.outputFile,
               parentToolCallId: resumeRequest.parentToolCallId,
+              ...(resumeRequest.waveId ? { waveId: resumeRequest.waveId } : {}),
               prompt: resumeRequest.prompt,
               resumed: true,
               lifecycleId: lifecycle.runTraceContext.spanId,

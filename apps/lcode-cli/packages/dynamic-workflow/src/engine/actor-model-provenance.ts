@@ -33,12 +33,31 @@ export interface WorkflowActorModelOverride {
   selection: WorkflowModelSelection;
 }
 
+/** 确定性角色策略槽位：按职责挂载工程或摘要约束，避免手写重复提示词。 */
+export const WORKFLOW_ACTOR_ROLES = [
+  "implement",
+  "review",
+  "investigate",
+  "plan",
+  "summarize",
+] as const;
+
+export type WorkflowActorRole = (typeof WORKFLOW_ACTOR_ROLES)[number];
+
 /** actor 的冻结身份；模型字段是脚本显式默认值，不是持久运行态。 */
 export interface PersonaSpec {
   name?: string;
   system?: string;
   /** Script-authored default; an approved run override takes precedence. */
   model?: WorkflowModelSelection;
+  /** Registered AgentProfile name (e.g. "Explore", "general-purpose", or custom profile). */
+  profile?: string;
+  /** Runtime-enforced read-only tool policy (strips Edit/Write/NotebookEdit). */
+  readOnly?: boolean;
+  /** Workspace-relative or absolute paths this actor is permitted to modify. */
+  writablePaths?: string[];
+  /** Deterministic policy mixin role attached to this actor's system contract. */
+  role?: WorkflowActorRole;
 }
 
 /** journal 与 import seed 共同使用的原子模型绑定。 */

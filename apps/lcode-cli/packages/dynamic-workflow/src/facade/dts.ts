@@ -22,25 +22,23 @@ const FACADE_ACTOR_SEGMENT = String.raw`
  */
 declare interface Node<T> extends PromiseLike<T> {}
 
-/**
- * Persona of an actor: identity, fixed at creation (frozen for the actor's lifetime). Every
- * actor has the regular working tools (reading, searching, editing, running commands); what
- * it may do with them is said in the ask.
- */
+/** Persona of an actor: identity and runtime policy, fixed at creation. */
 declare interface AgentPersona {
   /** System prompt describing the actor's role. */
   system?: string;
-  /**
-   * Model and execution options for this actor. Omit to inherit the workflow's
-   * launch-time session snapshot. The approval screen may override this value.
-   */
+  /** Registered AgentProfile name (e.g. "Explore", "general-purpose", or custom profile). */
+  profile?: string;
+  /** Enforce read-only tool policy at runtime (strips Edit, Write, NotebookEdit). */
+  readOnly?: boolean;
+  /** Workspace-relative or absolute paths this actor may modify; out-of-scope writes are blocked. */
+  writablePaths?: string[];
+  /** Deterministic policy mixin role attached to the actor contract. */
+  role?: "implement" | "review" | "investigate" | "plan" | "summarize";
+  /** Model and execution options for this actor; approval screen may override. */
   model?: {
     providerId: string;
     modelId: string;
-    options?: {
-      reasoningLevel?: string;
-      speed?: string;
-    };
+    options?: { reasoningLevel?: string; speed?: string };
   };
 }
 

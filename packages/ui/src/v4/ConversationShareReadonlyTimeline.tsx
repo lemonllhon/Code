@@ -744,17 +744,17 @@ function ReadonlyAssistantWorkItems({
             onOpenExternalUrl,
           );
         }
-        if (item.kind === "agentToolCall") {
-          return (
+        if (item.kind === "agentToolCall" || item.kind === "agentWaveGroup") {
+          return (item.kind === "agentWaveGroup" ? item.items : [item]).map((member) => (
             <ToolCallPresentation
-              key={item.key}
-              row={item.row}
+              key={member.key}
+              row={member.row}
               theme={theme}
               codePreviewSettings={codePreviewSettings}
               artifactNames={artifactNames}
               onOpenExternalUrl={onOpenExternalUrl}
             />
-          );
+          ));
         }
         return (
           <GroupedToolPresentation

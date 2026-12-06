@@ -26,6 +26,7 @@ import { createSessionSubmitPort } from "./workflow-driver-submit-port.js";
 import { executeWorkflowWorldWithEvidence } from "./workflow-world-evidence.js";
 import {
   closeActorRuntimeAfterTurn,
+  notifyWorkflowActorObservedFiles,
   prepareActorRuntimeForDispose,
   type ActorRuntimeCleanupHost,
 } from "./workflow-driver-cleanup.js";
@@ -282,21 +283,14 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     state.abortController?.abort(new Error("workflow ask cancelled"));
   }
 
-  /**
-   * run 结算后的资源释放（引擎在 run-settled 之后恰好调一次，见 WorkflowDriver.dispose）。
-   *
-   * 对每个 actor runtime 跑 app 关会话的**同一条**链——`closeBrowserSession` 内部依次
-   * beginShutdown、node_repl 会话释放、浏览器会话关闭；不另造一套子代理关闭链，那会漂移。
-   * 不关 execution / MCP / session store：子代理不拥有它们。有在飞 turn 的会话等它落地再关
-   * （见 SessionState.turn）。成功项从 sessions 删除；失败项保留句柄并按确定性时钟重试，直到
-   * runtime 的 release 与其余关闭步骤完成。交互反查表在首次 dispose 时立即清空。
-   */
+  /** run 结算后释放全部 actor runtime（走 closeBrowserSession 链路，失败按时钟重试）。 */
   dispose(): void {
     if (!this.disposed) {
       this.disposed = true;
       this.stallClock.dispose();
       this.disposeCompletion = defer<void>();
       this.deps.registerResidencyBlockingWork?.(this.disposeCompletion.promise);
+      notifyWorkflowActorObservedFiles(this.sessions.values(), this.deps);
       for (const state of this.sessions.values()) {
         prepareActorRuntimeForDispose(state);
       }

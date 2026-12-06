@@ -11,7 +11,7 @@
 // 选型（`subagentModel`）与脚本来自哪个文件（`scriptPath`）。四者都只在建 run 那一世写一次、引擎一概不读、都零 SQL——`dwf_run` 上
 // 没有对应的列。
 
-import type { TraceContext } from "@lcode/contracts";
+import type { TraceContext, WorkflowSeedEvidence } from "@lcode/contracts";
 import type {
   JournalStorePort,
   WorkflowActorModelOverride,
@@ -53,6 +53,8 @@ export interface RunLaunch extends RunLaunchAnchor {
   scriptPath?: string;
   /** 与 `phaseNames` 按位置对齐的「同时在跑」表（下标指向同一张表）；同样只在建 run 那一世落 journal。 */
   phaseAlongside?: number[][];
+  /** 父会话经 CreateWorkflow `investigation_seed` 传入的有界只读背景种子。 */
+  seedEvidence?: WorkflowSeedEvidence;
 }
 
 /**
@@ -87,6 +89,9 @@ export function readRunLaunch(journal: JournalStorePort, runId: string): RunLaun
       ...(event.invalidatedSites === undefined ? {} : { invalidatedSites: event.invalidatedSites }),
       ...(event.scriptPath === undefined ? {} : { scriptPath: event.scriptPath }),
       ...(event.phaseAlongside === undefined ? {} : { phaseAlongside: event.phaseAlongside }),
+      ...(event.seedEvidence === undefined
+        ? {}
+        : { seedEvidence: event.seedEvidence as WorkflowSeedEvidence }),
     };
   }
   return undefined;

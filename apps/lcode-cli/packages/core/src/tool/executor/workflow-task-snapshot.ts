@@ -1,4 +1,8 @@
-import type { DynamicWorkflowRunError, DynamicWorkflowRunStopReason } from "@lcode/contracts";
+import type {
+  AgentObservedFile,
+  DynamicWorkflowRunError,
+  DynamicWorkflowRunStopReason,
+} from "@lcode/contracts";
 import type { ExecutableToolCall } from "../types.js";
 import { isRecord } from "./utils.js";
 import type { BackgroundTaskSnapshot } from "./background-task-lifecycle.js";
@@ -131,6 +135,19 @@ export function workflowSnapshotArtifacts(
 ): ReturnType<typeof toPublishedArtifactSummaries> {
   if (snapshot === undefined || !("artifacts" in snapshot)) return undefined;
   return toPublishedArtifactSummaries(snapshot.artifacts);
+}
+
+/** 快照上的 dwf 有界只读文件观察摘要；空数组或结构不合法时返回 undefined。 */
+export function workflowSnapshotObservedFiles(
+  snapshot: BackgroundTaskSnapshot | undefined,
+): readonly AgentObservedFile[] | undefined {
+  if (snapshot === undefined || !("observedFiles" in snapshot)) return undefined;
+  if (!Array.isArray(snapshot.observedFiles)) return undefined;
+  const valid = snapshot.observedFiles.filter(
+    (item): item is AgentObservedFile =>
+      isRecord(item) && typeof item.file_path === "string" && item.file_path.length > 0,
+  );
+  return valid.length > 0 ? valid : undefined;
 }
 
 export function stringField(

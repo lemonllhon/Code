@@ -31,3 +31,7 @@ export {
 } from "./store.js";
 
 export { validateWorkflowArgs, type WorkflowArgsValidation } from "./args.js";
+export {
+  listBuiltinWorkflowTemplates,
+  type BuiltinWorkflowTemplateDir,
+} from "./builtin-templates.js";

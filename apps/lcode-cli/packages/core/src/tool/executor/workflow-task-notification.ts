@@ -8,6 +8,7 @@ import type { ToolExecutorDeps } from "./types.js";
 import type { BackgroundTaskSnapshot } from "./background-task-lifecycle.js";
 import { isRecord } from "./utils.js";
 import { formatTaskNotification } from "../../runtime-task/notification.js";
+import { formatObservedFileLines } from "../../subagent/evidence-summary.js";
 import { describeWorkflowScriptPath } from "../handlers/workflow-script-path.js";
 import { isDynamicWorkflowRunDispatchToolName } from "./background-task-registry.js";
 import {
@@ -25,6 +26,7 @@ import {
   runtimeString,
   stringField,
   workflowSnapshotArtifacts,
+  workflowSnapshotObservedFiles,
   workflowSnapshotReports,
   workflowSnapshotScriptPath,
   workflowSnapshotTerminal,
@@ -90,6 +92,9 @@ export function formatWorkflowTaskNotification(
   // 下一步说成「就地编辑那个文件」。journal 存的是绝对路径，模型面给工作区相对写法——
   // 它接下来要 Edit 这个文件，而那正是它在别处读写文件时用的那一种路径。
   const scriptPath = isDynamicWorkflow ? workflowSnapshotScriptPath(snapshot) : undefined;
+  const observedFilesSummary = isDynamicWorkflow
+    ? formatObservedFileLines(workflowSnapshotObservedFiles(snapshot))
+    : undefined;
   return formatTaskNotification({
     description: subject,
     // 交付物呈现指引同样只属于 dwf。
@@ -98,6 +103,7 @@ export function formatWorkflowTaskNotification(
       ? {}
       : { scriptPath: describeWorkflowScriptPath(scriptPath, deps.getWorkingDirectory()) }),
     error: snapshot && "error" in snapshot ? runtimeString(snapshot.error) : undefined,
+    ...(observedFilesSummary === undefined ? {} : { observedFilesSummary }),
     ...(reports === undefined ? {} : { reports }),
     ...(artifacts === undefined ? {} : { artifacts }),
     result,

@@ -172,9 +172,8 @@ const createWorkflowHandler: ToolHandler = async (input, context) => {
       ...(parsed.actor_model_overrides === undefined
         ? {}
         : { actorModelOverrides: parsed.actor_model_overrides }),
-      // 脚本的家随提交走进 `run-launched`，终态通知与 `GetWorkflowRun` 再从那里读回来。草稿写不下去时字段整个缺席：
-      // 端口按「字段在场 = 这个 run 有个可编辑的文件」读它，一个 undefined 会让那句话变成谎话。
       ...(scriptPath === undefined ? {} : { scriptPath }),
+      ...(parsed.investigation_seed ? seedEvidenceField(parsed.investigation_seed, context) : {}),
       trace: resolveTraceContext(context),
     },
     { signal: context.abortSignal },
@@ -198,10 +197,16 @@ const createWorkflowHandler: ToolHandler = async (input, context) => {
   } satisfies CreateWorkflowOutput;
 };
 
-/**
- * 这次 run 的脚本文件是哪一个（绝对路径，随提交进 journal）：`path` 来源就是那个文件，
- * `saved` 来源是刚写下的拷贝，内联是刚写下的草稿。三者都可能缺席（草稿写不下去）。
- */
+/** 仅解析父会话内存快照与 subagentEvidenceIndex，不读盘、不授予编辑新鲜度。 */
+function seedEvidenceField(
+  seed: NonNullable<CreateWorkflowInput["investigation_seed"]>,
+  context: ToolExecutionContext,
+): { seedEvidence?: ReturnType<NonNullable<ToolExecutionContext["buildWorkflowSeedEvidence"]>> } {
+  const resolved = context.buildWorkflowSeedEvidence?.(seed);
+  return resolved === undefined ? {} : { seedEvidence: resolved };
+}
+
+/** 这次 run 的脚本文件绝对路径（path / saved draft / inline draft）。 */
 function resolveSubmittedScriptPath(
   parsed: CreateWorkflowInput,
   inlineDraft: string | undefined,
@@ -255,13 +260,7 @@ function diagnosticsNote(
   return workflowScriptFileNote(location);
 }
 
-/**
- * 生效的并发上界在结果文案里的一句话（`AmendWorkflow` 共用）。**只在设了上界时出现**：跑在
- * 天花板上的 run 没有可说的，多一句「至多 N 个」只会让模型以为自己设过什么。
- *
- * 正好等于天花板时点明是本机上限——那说明模型要的数被压低了，不说破的话它会把「至多 32」
- * 当成已生效，并在用户追问时复述一个假数。
- */
+/** 生效的并发上界提示（与 AmendWorkflow 共用；仅设限时输出）。 */
 export function describeWorkflowConcurrencyLimit(
   limit: number | undefined,
   ceiling: number | undefined,

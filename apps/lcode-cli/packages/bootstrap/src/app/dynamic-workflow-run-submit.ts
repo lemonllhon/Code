@@ -96,25 +96,13 @@ export async function submitDynamicWorkflowRun(
     // 端口不做任何推断——写没写下草稿是工具侧的事实，缺席就是真的没有文件。
     ...(request.scriptPath === undefined ? {} : { scriptPath: request.scriptPath }),
     ...(request.phaseAlongside === undefined ? {} : { phaseAlongside: request.phaseAlongside }),
+    ...(request.seedEvidence === undefined ? {} : { seedEvidence: request.seedEvidence }),
     trace: request.trace,
   });
   return { ok: true, runId };
 }
 
-/**
- * `DynamicWorkflowRunPort.amend` 的实现体。
- *
- * 顺序就是全部的语义：
- *   1. **预检**前驱（存在 ∧ 边界齐全）——被拒时什么都没动，前驱照旧在跑；
- *   2. 铸新 id；
- *   3. 前驱在飞则以 `{ superseded: newRunId }` 取消并 **await 它自己的结算 promise**——不是超时、
- *      不是轮询 journal；前驱因此结算成 `stopped(superseded, supersededBy)`；
- *   4. 从已结算的前驱构建缓存——预检已过，这里再被拒只可能是宿主故障，上抛；
- *   5. 与全新 submit 同一条 launch 路启动，带 `resumedFrom` 与缓存。
- *
- * 旧版让 `submit({resumeFrom})` 对在飞前驱回 `not_amendable`，模型只能 TaskStop → 轮询到
- * stopped → 重提交三步；本方法把停止与结算等待收进 service，竞态随之消失。
- */
+/** `DynamicWorkflowRunPort.amend` 实现：预检 → 中止在飞前驱并等待结算 → 构建导入缓存 → 启动新 run。 */
 export async function amendDynamicWorkflowRun(
   ctx: DynamicWorkflowRunEntryContext,
   request: DynamicWorkflowRunAmendRequest,
@@ -186,13 +174,8 @@ export async function amendDynamicWorkflowRun(
     ...(request.parentSessionId === undefined ? {} : { parentSessionId: request.parentSessionId }),
     ...(request.toolCallId === undefined ? {} : { toolCallId: request.toolCallId }),
     ...(request.phaseNames === undefined ? {} : { phaseNames: request.phaseNames }),
-    // 并发上界不从前驱继承：「省略即沿用前驱」是**工具面**的三态，`AmendWorkflow` 的
-    // resolveInput 已经把它归一成这里的一个数或缺席（缺席 = 天花板）。端口若再继承一次，
-    // 「解除限制」（`null`）就永远到不了这里。
+    // 并发上界与子代理模型的三态已由 AmendWorkflow resolveInput 归一，端口层不再二次继承前驱。
     ...(request.maxConcurrency === undefined ? {} : { maxConcurrency: request.maxConcurrency }),
-    // 子代理模型同样不从前驱继承，与上面的并发上界同一条论证：「省略即沿用前驱」是**工具面**
-    // 的三态，`AmendWorkflow` 的 resolveInput 已经把它归一成这里的一条选择或缺席（缺席 = 回到
-    // 会话模型）。端口若再继承一次，「回到会话模型」（`null`）就永远到不了这里。
     ...(request.subagentModel === undefined ? {} : { subagentModel: request.subagentModel }),
     ...(request.sessionModelSelection === undefined
       ? {}
@@ -240,6 +223,8 @@ interface StartNewRunInput {
   scriptPath?: string;
   /** 与 `phaseNames` 对齐的「同时在跑」表；下标指向的就是上面这张表，两者同来同走。 */
   phaseAlongside?: number[][];
+  /** 父会话传入的有界只读背景种子；零 SQL 落入 run-launched，供 resume 回放一致。 */
+  seedEvidence?: DynamicWorkflowRunSubmitRequest["seedEvidence"];
   trace: TraceContext;
   /**
    * 本 run 的用量起点（前驱结算后的 `spentTokens`）。amend 路径给出，全新 submit 缺席（= 0）。
@@ -312,6 +297,7 @@ export function startNewRun(ctx: DynamicWorkflowRunEntryContext, input: StartNew
     // 零 SQL——它活在这条事件里，`dwf_run` 上没有对应的列。
     ...(input.scriptPath === undefined ? {} : { scriptPath: input.scriptPath }),
     ...(input.phaseAlongside === undefined ? {} : { phaseAlongside: input.phaseAlongside }),
+    ...(input.seedEvidence === undefined ? {} : { seedEvidence: input.seedEvidence }),
   };
 
   // 注册必须先于启动：取消可能在 submit 返回后的任意时刻到达，而后台追踪器也会
@@ -362,6 +348,10 @@ export function startNewRun(ctx: DynamicWorkflowRunEntryContext, input: StartNew
       caps,
       onControlReady: (control) => {
         entry.control = control;
+      },
+      onObservedFiles: (files) => {
+        entry.observedFiles = files;
+        deps.onRunObservedFiles?.(runId, files);
       },
       compiled,
       cwd: input.cwd,
@@ -521,6 +511,10 @@ export async function resumeDynamicWorkflowRun(
       // caps 沿用 journal 记录：spentTokens 是对着这套 caps 累计的，
       onControlReady: (control) => {
         entry.control = control;
+      },
+      onObservedFiles: (files) => {
+        entry.observedFiles = files;
+        deps.onRunObservedFiles?.(runId, files);
       },
       // 重算等于悄悄挪门柱。
       caps: record.caps,

@@ -33,6 +33,8 @@ export interface RunLaunchConfig {
   /** 本 run 脚本文件的绝对路径。 */
   scriptPath?: string;
   phaseAlongside?: number[][];
+  /** 父会话传入的有界只读背景种子（引擎不解读，只在 run-launched 原样落库供 resume 复用）。 */
+  seedEvidence?: unknown;
 }
 
 /**
@@ -55,6 +57,7 @@ export function runLaunchedEvent(
     invalidatedSites,
     scriptPath,
     phaseAlongside,
+    seedEvidence,
   } = launch;
   return {
     type: "run-launched",
@@ -71,5 +74,6 @@ export function runLaunchedEvent(
     ...(invalidatedSites === undefined ? {} : { invalidatedSites }),
     ...(scriptPath === undefined ? {} : { scriptPath }),
     ...(phaseAlongside === undefined ? {} : { phaseAlongside }),
+    ...(seedEvidence === undefined ? {} : { seedEvidence }),
   };
 }

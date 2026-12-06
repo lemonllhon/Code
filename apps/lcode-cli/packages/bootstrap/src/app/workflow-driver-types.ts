@@ -8,6 +8,7 @@
 // 这里只有类型，零运行时代码。
 
 import type {
+  AgentObservedFile,
   ExecutionPort,
   FileSystemPort,
   Logger,
@@ -154,6 +155,8 @@ export interface AgentRuntimeWorkflowDriverDeps {
    * promise 登记到同一个常驻所有者，避免 settlement 已结束但 release 尚待重试时父会话被回收。
    */
   registerResidencyBlockingWork?: (work: Promise<unknown>) => void;
+  /** run 结束释放 actor 之前，从全部 actor 运行时聚合出的有界只读文件观察摘要。 */
+  onObservedFiles?: (files: readonly AgentObservedFile[]) => void;
   /**
    * 进程级并发治理器的窄端口。在场时
    * driver 给每个 actor runtime 一个 `ModelRequestAdmission`（经 runtimeFactory 入参下传到 runtime

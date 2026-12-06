@@ -8,7 +8,11 @@
 
 import { z } from "zod";
 import { toToolJsonSchema } from "./json-schema.js";
-import { SavedWorkflowEntrySchema, SavedWorkflowInvalidEntrySchema } from "./saved-workflow.js";
+import {
+  BuiltinWorkflowTemplateEntrySchema,
+  SavedWorkflowEntrySchema,
+  SavedWorkflowInvalidEntrySchema,
+} from "./saved-workflow.js";
 
 export const LIST_SAVED_WORKFLOWS_TOOL_NAME = "ListSavedWorkflows";
 
@@ -25,6 +29,8 @@ export const ListSavedWorkflowsInputJsonSchema = toToolJsonSchema(ListSavedWorkf
 export const ListSavedWorkflowsOutputSchema = z
   .object({
     workflows: z.array(SavedWorkflowEntrySchema),
+    /** 启用插件提供的只读内置参数化模板；为空时缺席。 */
+    templates: z.array(BuiltinWorkflowTemplateEntrySchema).optional(),
     /** 读不出来的文件。为空时缺席——一个空数组会让每次调用都挂一个噪音字段。 */
     invalid: z.array(SavedWorkflowInvalidEntrySchema).optional(),
   })

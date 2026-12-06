@@ -4,6 +4,7 @@ import type {
   DynamicWorkflowRunSubagentView,
 } from "../dynamic-workflow-run-roster.port.js";
 import type { ModelSelection } from "../../model/model.js";
+import type { AgentObservedFile } from "../../tools/agent.js";
 import type { WorkflowTaskSnapshot } from "../workflow.port.js";
 import type {
   DynamicWorkflowRunLifecycleStatus,
@@ -94,6 +95,11 @@ export type DynamicWorkflowRunSnapshot = Omit<WorkflowTaskSnapshot, "output"> & 
    * （脚本顶层返回值，引擎内部叫 `RunSettlement.artifact`）无关。
    */
   artifacts?: readonly DynamicWorkflowRunArtifact[];
+  /**
+   * 终态时从工作流 actor 运行时聚合的有界只读文件观察摘要（最多 12 条，修改优先）。
+   * 仅供父会话 subagentEvidenceIndex 与终态通知参考，绝不授予编辑新鲜度。
+   */
+  observedFiles?: readonly AgentObservedFile[];
 };
 
 /** 单 run 详情：共同截面 + 进度 + 情势截面 + 按终态分叉的产物 / 失败。 */
@@ -163,6 +169,8 @@ export interface DynamicWorkflowRunDetail extends DynamicWorkflowRunSummary {
    * 零件时整字段缺席。
    */
   artifacts?: readonly DynamicWorkflowRunArtifact[];
+  /** 终态时从工作流 actor 聚合的有界只读文件观察摘要；空或未结算时缺席。 */
+  observedFiles?: readonly AgentObservedFile[];
 }
 
 /**

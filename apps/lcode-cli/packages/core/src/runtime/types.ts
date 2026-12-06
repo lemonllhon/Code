@@ -202,6 +202,8 @@ export interface AgentRuntimeConfig {
    * 用于 turn start 解析 `plugin://` 引用并与 live inventory 取交集。
    */
   pluginReferenceCatalog?: PluginReferenceCatalog;
+  /** 启用插件分发的只读内置工作流模板目录（由 bootstrap 汇总，供 ListSavedWorkflows 发现）。 */
+  workflowTemplateDirs?: readonly { pluginName?: string; dir: string }[];
   hooks?: HooksRuntimeConfig;
   bashShellSelection?: ExecutionShellSelection | undefined;
   embeddedSearchBackend?: EmbeddedSearchBackend;

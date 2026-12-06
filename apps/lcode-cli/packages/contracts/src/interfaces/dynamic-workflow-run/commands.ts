@@ -2,6 +2,7 @@ import type { ModelSelection } from "../../model/model.js";
 import type { SessionId, ToolCallId } from "../shared.js";
 import type { TraceContext } from "../../tracing/tracer.js";
 import type { WorkflowRunResumeRejectionReason } from "@lcode/shared";
+import type { WorkflowSeedEvidence } from "./seed-evidence.js";
 
 /**
  * 一次 workflow run 的提交请求。脚本文本是权威输入（编译、site 表、schema 合成、lowering
@@ -80,6 +81,8 @@ export interface DynamicWorkflowRunSubmitRequest {
    * 整个字段缺席（缺席就是「这条轨道是一条直线」）。
    */
   phaseAlongside?: number[][];
+  /** 父会话/前序子代理提供的有界只读背景种子；随 run-launched 持久化，绝不授予编辑新鲜度。 */
+  seedEvidence?: WorkflowSeedEvidence;
   trace: TraceContext;
 }
 

@@ -1,12 +1,5 @@
 /**
- * 执行引擎的边界类型（boundary types）。
- *
- * 这个模块是纯类型 + 结构化错误 + 常量的词汇表，三条边界都以它为契约：
- * - Boundary A（host API）：沙箱脚本的 facade shim 调用 {@link WorkflowHostApi}。
- * - Boundary B（driver port）：引擎核心（确定性状态机）向下驱动 {@link WorkflowDriver}，
- *   driver 通过 {@link WorkflowReportSink} 向上回报进度。
- * - Journal：{@link JournalStorePort} 以仓储式方法暴露 run/actor/node/event 记录，
- *   内存实现与未来 SQLite 实现都能自然落位（同步方法契合 node:sqlite 的 DatabaseSync，且让核心保持确定性）。
+ * 边界类型：Boundary A（host API）、Boundary B（driver port）与 JournalStorePort 共享契约。
  */
 
 import type {
@@ -18,13 +11,15 @@ import type {
 import type { ActorSessionSeed } from "./actor-record.js";
 import type { WorkflowAskRevision } from "./workflow-ask-revision.js";
 import type { WorkflowImageRef } from "./workflow-image-ref.js";
-export type {
-  ActorModelBinding,
-  ActorModelProvenance,
-  PersonaSpec,
-  WorkflowActorModelOverride,
-  WorkflowModelSelection,
-  WorkflowRunModelProvenance,
+export {
+  WORKFLOW_ACTOR_ROLES,
+  type ActorModelBinding,
+  type ActorModelProvenance,
+  type PersonaSpec,
+  type WorkflowActorModelOverride,
+  type WorkflowActorRole,
+  type WorkflowModelSelection,
+  type WorkflowRunModelProvenance,
 } from "./actor-model-provenance.js";
 export type { ActorRecord, ActorSessionSeed } from "./actor-record.js";
 export type { WorkflowAskRevision } from "./workflow-ask-revision.js";
@@ -657,6 +652,7 @@ export type RunEvent =
       invalidatedSites?: string[];
       scriptPath?: string;
       phaseAlongside?: number[][];
+      seedEvidence?: unknown;
     }
   /**
    * `phaseName` 记录实例出生时最近一次 `enterPhase` 指定的阶段名。

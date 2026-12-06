@@ -20,6 +20,7 @@ import { resolveEnabledProjectMemoryRoot } from "./project-memory.js";
 import { capabilityDiscoveryApplicable } from "../../tool/capability-exposure.js";
 import { registerBuiltInTools } from "../deps.js";
 import { resolveRuntimeEmbeddedSearchEnabled } from "../methods/embedded-search-branch.js";
+import { buildWorkflowSeedEvidence } from "../methods/child-evidence-bridge.js";
 import {
   resolveBuiltInToolAllowlist,
   resolveRuntimeDisallowedTools,
@@ -236,6 +237,8 @@ function createRuntimeToolExecutor(
     sessionModePort: createRuntimeSessionModePort(runtime),
     workflowPort: deps.workflowPort,
     dynamicWorkflowRunPort: deps.dynamicWorkflowRunPort,
+    buildWorkflowSeedEvidence: (seed) => buildWorkflowSeedEvidence.call(runtime, seed),
+    workflowTemplateDirs: runtime.config.workflowTemplateDirs,
     dynamicWorkflowSnippetPort: deps.dynamicWorkflowSnippetPort,
     modelCatalogPort: deps.modelCatalogPort,
     runtimeTaskRegistry: runtime.runtimeTaskRegistry,

@@ -6,6 +6,7 @@ import type {
   AutomationPort,
   BrowserControlPort,
   CoordinatorResponsePort,
+  CreateWorkflowInvestigationSeed,
   DynamicWorkflowRunPort,
   DynamicWorkflowSnippetPort,
   EmbeddedSearchBackend,
@@ -33,6 +34,7 @@ import type {
   VideoProcessorPort,
   WorkflowEscalatePort,
   WorkflowPort,
+  WorkflowSeedEvidence,
   WorkflowSubmitPort,
 } from "@lcode/contracts";
 import type { RuntimeTaskRegistry } from "../runtime-task/registry.js";
@@ -135,6 +137,14 @@ export interface ToolExecutionContext {
   workflowPort?: WorkflowPort;
   /** workflow run 提交端口；缺席则 CreateWorkflow 回占位诊断而不启动。 */
   dynamicWorkflowRunPort?: DynamicWorkflowRunPort;
+  /** 从父会话内存快照与 subagentEvidenceIndex 构造只读工作流背景种子。 */
+  buildWorkflowSeedEvidence?: (
+    seed: CreateWorkflowInvestigationSeed,
+  ) => WorkflowSeedEvidence | undefined;
+  /** 启用插件提供的只读内置工作流模板目录列表（供 ListSavedWorkflows 发现）。 */
+  workflowTemplateDirs?: readonly { pluginName?: string; dir: string }[];
+  /** 同一次模型并行工具调度组的波次标识（用于并发子代理聚合投影）。 */
+  toolBatchWaveId?: string;
   /** dwf snippet 同步执行端口；缺席则 EvalWorkflowSnippet 报能力缺席的业务失败。 */
   dynamicWorkflowSnippetPort?: DynamicWorkflowSnippetPort;
   /** 模型目录端口；缺席则 ListModels 报能力缺席，CreateWorkflow 的 subagent_model 被拒。 */

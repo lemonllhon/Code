@@ -150,11 +150,14 @@ async function resolveCreateWorkflowSource(
     requested === undefined
       ? {}
       : { max_concurrency: clampWorkflowMaxConcurrency(requested, ceiling) };
+  const investigationSeedField =
+    model.investigation_seed === undefined ? {} : { investigation_seed: model.investigation_seed };
 
   if (model.path !== undefined) {
     return resolvePathSource(model, model.path, cwd, {
       ...clampedField,
       ...subagentModelField,
+      ...investigationSeedField,
     });
   }
 
@@ -228,6 +231,7 @@ async function resolveCreateWorkflowSource(
       // saved 分支是从零拼一份新入参的，所以每个顶层字段都要在这里被点名一次，否则它会被
       // 静默丢掉——而「只在 saved 路径上丢」是最难被发现的那种失效。
       ...subagentModelField,
+      ...investigationSeedField,
     } satisfies CreateWorkflowInput,
   };
 }
@@ -244,7 +248,11 @@ async function resolvePathSource(
   model: CreateWorkflowInput,
   inputPath: string,
   cwd: string,
-  extraFields: { max_concurrency?: number; subagent_model?: string },
+  extraFields: {
+    max_concurrency?: number;
+    subagent_model?: string;
+    investigation_seed?: CreateWorkflowInput["investigation_seed"];
+  },
 ): Promise<ToolInputResolutionResult> {
   const read = await readWorkflowScriptFile({ cwd, inputPath });
   if (!read.ok) return failure(read.message);

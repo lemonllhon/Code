@@ -107,7 +107,18 @@ and simply always start with an empty context.
 **Persona, frozen at creation.** A persona stacks on top of the harness's own workflow
 subagent contract — citing `path:line`, never reporting a check it did not run, saying
 plainly what it could not do, escalating instead of faking — so write the role and the
-standard of judgement, and leave those rules out; they are already there. Every subagent
+standard of judgement, and leave those rules out; they are already there.
+
+`AgentPersona` also exposes first-class runtime controls shared with ordinary `Agent` subagents:
+
+- `profile?: string` — reuse a registered `AgentProfile` (e.g. `"Explore"`, `"general-purpose"`, or project/plugin profiles).
+- `readOnly?: boolean` — runtime-enforced read-only tool policy (strips `Edit`, `Write`, `NotebookEdit` and switches the actor contract to read-only). Use for reviewers, investigators, planners, and summarizers.
+- `writablePaths?: string[]` — restrict parallel implementers to disjoint workspace files/directories; out-of-scope edits are blocked before acquiring workspace write locks.
+- `role?: "implement" | "review" | "investigate" | "plan" | "summarize"` — attach deterministic engineering/review/summary policy mixins without repeating prose boilerplate.
+
+When the parent session or earlier `Agent` subagents have already inspected key files, pass `investigation_seed` to `CreateWorkflow` so actors receive a bounded read-only background seed without re-discovering the same context. For recurring review/implementation/investigation flows, check `ListSavedWorkflows` first to reuse project/global definitions or built-in plugin templates (`review-diff`, `plan-implement-verify`, `deep-investigate`) via `CreateWorkflow({ path, args })`.
+
+Every subagent
 has the same tools — reading, searching, editing, running commands — and runs on the
 session's model; there is no per-subagent tool profile or model choice. What a subagent may
 do with its tools is said in the ask: a reviewer that must not touch the code is told "do not

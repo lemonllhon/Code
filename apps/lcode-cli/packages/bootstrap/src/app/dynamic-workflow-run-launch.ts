@@ -14,6 +14,7 @@
 import {
   boundDynamicWorkflowRunEventPayload,
   LCODE_DWF_CHILD_COMMAND,
+  type AgentObservedFile,
   type DynamicWorkflowRunEvent,
   type DynamicWorkflowRunProgressPayload,
   type SessionId,
@@ -86,21 +87,10 @@ interface LaunchDynamicWorkflowRunInput {
   scriptText: string;
   signal: AbortSignal;
   toolCallId?: string;
-  /**
-   * 修订续跑的 lineage 指针（`dwf_run.resumed_from`）与导入缓存。两者**成对**出现：
-   * 指针是行级事实（UI 的「续自 run X」、崩溃后 resume 据它重建），缓存是本次执行的加速结构。
-   *
-   * 与其余元数据同一条路——launch → harness → EngineConfig，中途零加工。构建（读前驱 journal、
-   * 走 `resumed_from` 链、解析转录源）全部发生在 run service：这里已经是执行侧，把构建放进来
-   * 就等于让 resume 与 submit 各构建一次（而它们必须是同一个纯函数的两次调用）。
-   */
+  /** 修订续跑的 lineage 指针与导入缓存（构建发生在 run service）。 */
   resumedFrom?: string;
   importedCache?: ImportedRunCache;
-  /**
-   * 建 run 时的用量起点：前驱结算后的 `spentTokens`。
-   * 与 lineage 指针同一条路——launch → harness → EngineConfig，中途零加工；amend 路径给出，
-   * 全新 submit 与 resume 缺席（后者的用量从既有行恢复）。
-   */
+  /** amend 路径的用量起点（前驱结算后的 spentTokens）。 */
   inheritedTokens?: number;
   /**
    * 发起 run 那一轮的锚点。submit 路径给出（引擎在建 run
@@ -119,6 +109,7 @@ interface LaunchDynamicWorkflowRunInput {
    * 索引，两条入口各持一张会让 resume 之后的 run 作答不到自己刚提的问题。
    */
   escalationRegistry: WorkflowEscalationRegistry;
+  onObservedFiles?: (files: readonly AgentObservedFile[]) => void;
 }
 
 /**
@@ -263,6 +254,7 @@ async function executeDynamicWorkflowRun(
     ...(deps.registerResidencyBlockingWork === undefined
       ? {}
       : { registerResidencyBlockingWork: deps.registerResidencyBlockingWork }),
+    ...(input.onObservedFiles === undefined ? {} : { onObservedFiles: input.onObservedFiles }),
     runtimeFactory: createWorkflowActorRuntimeFactory({
       deps,
       runId,
@@ -270,6 +262,7 @@ async function executeDynamicWorkflowRun(
       ...(parentSessionId === undefined ? {} : { parentSessionId }),
       ...(executionFailoverLineageId === undefined ? {} : { executionFailoverLineageId }),
       ...(runSubagentModel === undefined ? {} : { runSubagentModel }),
+      ...(launch?.seedEvidence === undefined ? {} : { seedEvidence: launch.seedEvidence }),
     }),
   });
 

@@ -227,6 +227,17 @@ export { serializeWorkflowArtifact } from "@lcode/shared/lcode-protocol-v4";
 // 此处原样再导出以保持 `@lcode/contracts` 的导入路径不变。
 export type * from "./dynamic-workflow-run-roster.port.js";
 
+export {
+  WORKFLOW_SEED_MAX_EXCERPT_CHARS,
+  WORKFLOW_SEED_MAX_FILES,
+  WORKFLOW_SEED_MAX_SUMMARY_CHARS,
+  WORKFLOW_SEED_MAX_TOTAL_CHARS,
+} from "./dynamic-workflow-run/seed-evidence.js";
+export type {
+  WorkflowSeedEvidence,
+  WorkflowSeedEvidenceFile,
+} from "./dynamic-workflow-run/seed-evidence.js";
+
 export type {
   DynamicWorkflowRunSubmitRequest,
   DynamicWorkflowRunSubmitOptions,

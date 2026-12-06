@@ -92,6 +92,9 @@ const OFFICIAL_LEMON_WORKFLOW_REQUIRED_SEED_PATHS = [
   "skills/dynamic-workflows/SKILL.md",
   "skills/dynamic-workflows/examples.md",
   "skills/dynamic-workflows/patterns.md",
+  "templates/review-diff.dwf.ts",
+  "templates/plan-implement-verify.dwf.ts",
+  "templates/deep-investigate.dwf.ts",
 ] as const;
 
 export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = [

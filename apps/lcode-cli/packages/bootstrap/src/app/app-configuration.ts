@@ -150,6 +150,16 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
       workspaceIdentity: options.runtimeConfig?.memory?.workspaceIdentity,
     },
   );
+  // 收集启用插件分发的只读内置工作流模板目录（如 lemon-workflow-plugin/templates），供 ListSavedWorkflows 发现。
+  const workflowTemplateDirs = pluginOutcome.plugins
+    .filter((plugin) => typeof plugin.rootPath === "string" && plugin.rootPath.length > 0)
+    .map((plugin) => ({
+      pluginName: plugin.name,
+      dir: join(plugin.rootPath, "templates"),
+    }));
+  if (workflowTemplateDirs.length > 0) {
+    runtimeConfig = { ...runtimeConfig, workflowTemplateDirs };
+  }
   return {
     storageRoot,
     cliStorageRoot,

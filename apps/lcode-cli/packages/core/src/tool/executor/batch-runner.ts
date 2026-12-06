@@ -69,8 +69,16 @@ export async function* executeToolSchedule(
 
     yield { type: "batch_start", parallelGroupIndex: groupIndex, toolCallIds: group };
 
+    // 同一并发调度组共享稳定的波次标识，用于后台汇聚通知与 V4 UI 多子代理波次折叠。
+    const batchTurnId = options?.traceContext?.turnId ?? deps.turnId;
+    const firstToolCallId = group[0];
+    const toolBatchWaveId =
+      options?.toolBatchWaveId ??
+      (firstToolCallId ? `wave:${batchTurnId ?? "batch"}:${firstToolCallId}` : undefined);
+
     const groupResults = await executeBatch(groupTools, {
       ...options,
+      ...(toolBatchWaveId ? { toolBatchWaveId } : {}),
       automationTurn: options?.automationTurn,
       signal: options?.signal,
       traceContext: options?.traceContext,

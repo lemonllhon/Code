@@ -54,8 +54,8 @@ import {
   formatWritableScopePromptSection,
   wrapToolOperationAdmissionWithWriteScope,
 } from "../../subagent/write-scope.js";
-import { extractSubagentObservedFiles } from "../../subagent/evidence-summary.js";
 import { computeOfficialCuaServerNames } from "./mcp.js";
+import { recordExternalObservedFiles } from "./child-evidence-bridge.js";
 import { retainSessionStoreDependentCloseWork } from "./session-store-dependent-close-work.js";
 
 export function createDefaultSubagentPort(
@@ -490,20 +490,16 @@ export function createDefaultSubagentPort(
           inputPresentation: "coordinator_input",
           traceContext: request.traceContext,
         });
-        const childInternal = childRuntime as unknown as AgentRuntimeInternal;
-        const observedFiles = extractSubagentObservedFiles(
-          childInternal.workspaceReadStates.size > 0
-            ? childInternal.workspaceReadStates.values()
-            : childInternal.readFileState,
-          { workspaceRoot: request.workspaceRoot },
-        );
+        const observedFiles = childRuntime.extractObservedFiles({
+          workspaceRoot: request.workspaceRoot,
+        });
         if (observedFiles.length > 0) {
           const workspaceIdentity =
             this.config.workspaceIdentity?.trim() ||
             this.config.workspacePath ||
             request.workspaceRoot;
-          // 回流到独立的只读观察索引，严格不污染父 readFileState 的编辑新鲜度校验。
-          this.subagentEvidenceIndex.record(request.agentId, workspaceIdentity, observedFiles);
+          // 经统一方法回流到独立只读观察索引，严格不污染父 readFileState 的编辑新鲜度校验。
+          recordExternalObservedFiles.call(this, request.agentId, workspaceIdentity, observedFiles);
           return { ...turnResult, observedFiles };
         }
         return turnResult;

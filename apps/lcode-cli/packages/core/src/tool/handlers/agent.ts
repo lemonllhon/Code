@@ -225,7 +225,11 @@ const agentHandler: ToolHandler = async (input, context) => {
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,
     ...(parsed.writable_paths?.length ? { writablePaths: parsed.writable_paths } : {}),
-    ...(context.turnId ? { waveId: `turn:${context.turnId}` } : {}),
+    ...(context.toolBatchWaveId
+      ? { waveId: context.toolBatchWaveId }
+      : context.turnId
+        ? { waveId: `turn:${context.turnId}` }
+        : {}),
     trace: {
       traceId: context.traceId,
       spanId: context.spanId,

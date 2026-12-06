@@ -19,7 +19,7 @@ import {
   type ModelMessageContent,
 } from "@lcode/contracts";
 import type { ToolEntry, ToolHandler } from "../types.js";
-import { listSavedWorkflows } from "./saved-workflows/index.js";
+import { listBuiltinWorkflowTemplates, listSavedWorkflows } from "./saved-workflows/index.js";
 
 const LIST_SAVED_WORKFLOWS_TIMEOUT_MS = 10_000;
 /** 照 ListWorkflowRuns：清单刻意轻（一次目录扫描可答），24k 足够几十条还留着余量。 */
@@ -39,9 +39,11 @@ const listSavedWorkflowsHandler: ToolHandler = async (input, context) => {
 
   // cwd 恒取本会话的工作目录：模型无权跨项目扫盘，这同时是 `sideEffectScope: "none"` 的前提。
   const { entries, invalid } = listSavedWorkflows({ cwd: context.workingDirectory ?? "." });
+  const templates = listBuiltinWorkflowTemplates(context.workflowTemplateDirs);
 
   return {
     workflows: entries,
+    ...(templates.length > 0 ? { templates } : {}),
     // 为空时缺席：一个空数组会给每次调用挂一个噪音字段。
     ...(invalid.length > 0 ? { invalid } : {}),
   } satisfies ListSavedWorkflowsOutput;
@@ -59,9 +61,9 @@ function formatListSavedWorkflowsModelContent(output: unknown): ModelMessageCont
   const parsed = ListSavedWorkflowsOutputSchema.safeParse(output);
   if (!parsed.success) return "ListSavedWorkflows returned an invalid result.";
 
-  const { workflows, invalid } = parsed.data;
+  const { workflows, templates, invalid } = parsed.data;
 
-  if (workflows.length === 0 && (invalid?.length ?? 0) === 0) {
+  if (workflows.length === 0 && (templates?.length ?? 0) === 0 && (invalid?.length ?? 0) === 0) {
     // 草稿与运行历史不等于可复用模板；空目录不能被模型解释成“从未运行过工作流”。
     return [
       '<saved_workflows count="0">',
@@ -90,16 +92,47 @@ function formatListSavedWorkflowsModelContent(output: unknown): ModelMessageCont
     return lines.join("\n");
   });
 
+  const templateBlocks = (templates ?? []).map((template) => {
+    const pluginAttr = template.pluginName
+      ? ` plugin="${escapeAttribute(template.pluginName)}"`
+      : "";
+    const lines = [
+      `<template name="${escapeAttribute(template.name)}" source="plugin"${pluginAttr} path="${escapeAttribute(template.path)}">`,
+      `  ${template.description}`,
+      `  Run via CreateWorkflow with path="${template.path}" and matching args.`,
+    ];
+    if (template.whenToUse !== undefined) lines.push(`  When to use: ${template.whenToUse}`);
+    for (const [key, spec] of Object.entries(template.args ?? {})) {
+      const notes = [
+        spec.type,
+        spec.required === true ? "required" : undefined,
+        spec.default === undefined ? undefined : `default ${JSON.stringify(spec.default)}`,
+      ].filter((note) => note !== undefined);
+      const description = spec.description === undefined ? "" : ` — ${spec.description}`;
+      lines.push(`  arg ${key} (${notes.join(", ")})${description}`);
+    }
+    lines.push("</template>");
+    return lines.join("\n");
+  });
+
   const invalidLines = (invalid ?? []).map(
     (entry) => `<invalid path="${escapeAttribute(entry.path)}">${entry.reason}</invalid>`,
   );
 
-  return [
+  const sections = [
     `<saved_workflows count="${workflows.length}">`,
     ...blocks,
     ...invalidLines,
     "</saved_workflows>",
-  ].join("\n");
+  ];
+  if (templateBlocks.length > 0) {
+    sections.push(
+      `<builtin_templates count="${templateBlocks.length}">`,
+      ...templateBlocks,
+      "</builtin_templates>",
+    );
+  }
+  return sections.join("\n");
 }
 
 /** 名字与路径进属性位：两者都可能带引号（路径尤其），不转义会造出畸形标签。 */

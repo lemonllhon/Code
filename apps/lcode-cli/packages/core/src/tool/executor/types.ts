@@ -6,6 +6,7 @@ import type {
   BrowserControlPort,
   CollaborationMode,
   CoordinatorResponsePort,
+  CreateWorkflowInvestigationSeed,
   DynamicWorkflowRunPort,
   DynamicWorkflowSnippetPort,
   EmbeddedSearchBackend,
@@ -33,6 +34,7 @@ import type {
   VideoProcessorPort,
   WorkflowEscalatePort,
   WorkflowPort,
+  WorkflowSeedEvidence,
   WorkflowSubmitPort,
 } from "@lcode/contracts";
 import type { HookRunner } from "../../hooks/index.js";
@@ -127,6 +129,10 @@ export interface ToolExecutorOptions {
   workflowPort?: WorkflowPort;
   /** workflow run 端口；按工具名查表时 CreateWorkflow 的后台生命周期提供者。 */
   dynamicWorkflowRunPort?: DynamicWorkflowRunPort;
+  buildWorkflowSeedEvidence?: (
+    seed: CreateWorkflowInvestigationSeed,
+  ) => WorkflowSeedEvidence | undefined;
+  workflowTemplateDirs?: readonly { pluginName?: string; dir: string }[];
   dynamicWorkflowSnippetPort?: DynamicWorkflowSnippetPort;
   /** 模型目录端口；缺席则 ListModels 报能力缺席，CreateWorkflow 的 subagent_model 被拒。 */
   modelCatalogPort?: ModelCatalogPort;
@@ -192,6 +198,8 @@ export interface ToolExecuteOptions {
   traceContext?: TraceContext;
   subagentModelOverride?: SubagentRunOptions["modelOverride"];
   model?: Model;
+  /** 同一次并行调度组的波次标识，用于普通 Agent 子代理同波次聚合投影。 */
+  toolBatchWaveId?: string;
 }
 
 export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
@@ -243,6 +251,10 @@ export interface ToolExecutorDeps {
   workflowPort?: WorkflowPort;
   /** workflow run 端口；按工具名查表时 CreateWorkflow 的后台生命周期提供者。 */
   dynamicWorkflowRunPort?: DynamicWorkflowRunPort;
+  buildWorkflowSeedEvidence?: (
+    seed: CreateWorkflowInvestigationSeed,
+  ) => WorkflowSeedEvidence | undefined;
+  workflowTemplateDirs?: readonly { pluginName?: string; dir: string }[];
   dynamicWorkflowSnippetPort?: DynamicWorkflowSnippetPort;
   /** 模型目录端口；缺席则 ListModels 报能力缺席，CreateWorkflow 的 subagent_model 被拒。 */
   modelCatalogPort?: ModelCatalogPort;

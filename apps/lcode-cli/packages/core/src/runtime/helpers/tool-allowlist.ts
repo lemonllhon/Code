@@ -1,11 +1,13 @@
 import {
   AMEND_WORKFLOW_TOOL_NAME,
   CREATE_WORKFLOW_TOOL_NAME,
+  ESCALATE_TOOL_NAME,
   MEMORY_REVIEW_TOOL_NAME,
   RESOLVE_WORKFLOW_QUESTION_TOOL_NAME,
   RESPOND_TO_COORDINATOR_TOOL_NAME,
   RESUME_WORKFLOW_RUN_TOOL_NAME,
   SAVE_WORKFLOW_TOOL_NAME,
+  SUBMIT_RESULT_TOOL_NAME,
 } from "@lcode/contracts";
 import { EXPLORE_AGENT_ALLOWED_TOOLS } from "../../subagent/explore-tools.js";
 import type { AgentRuntimeConfig } from "../types.js";
@@ -114,9 +116,15 @@ function appendChildControlTool(
     return [...allowlist, RESPOND_TO_COORDINATOR_TOOL_NAME];
   }
 
-  // workflow child 没有 allowlist 收窄（persona 无工具档位，工具面只有减法，见
-  // bootstrap 的 workflow-actor-tools.ts），submit_result / escalate 由 includeSubmitResult /
-  // includeEscalate 两道门注册，不需要在这里补回。
+  if (config.taskType === "workflow_child") {
+    // Profile 化工作流 actor（如 profile: "Explore"）会携带 allowlist；
+    // 必须保留 submit_result 与 escalate，具体是否注册仍由 includeSubmitResult / includeEscalate 门控。
+    const next = [...allowlist];
+    if (!next.includes(SUBMIT_RESULT_TOOL_NAME)) next.push(SUBMIT_RESULT_TOOL_NAME);
+    if (!next.includes(ESCALATE_TOOL_NAME)) next.push(ESCALATE_TOOL_NAME);
+    return next;
+  }
+
   return allowlist;
 }
 

@@ -8,6 +8,7 @@ import type { DwfRunListItem, DwfRunSessionListItem } from "@lcode/adapters/stor
 import type { ModelSelection } from "@lcode/shared/model-selection";
 import {
   boundDynamicWorkflowRunEventPayload,
+  type AgentObservedFile,
   type DynamicWorkflowRunError,
   type DynamicWorkflowRunLogEntry,
   type DynamicWorkflowRunPendingQuestion,
@@ -74,16 +75,7 @@ export interface RunRegistryEntry {
    * submit / amend 落值，**resume 不落**——那条路沿用 journal 记录里的 caps，而它的行早就在了。
    */
   maxConcurrency?: number;
-  /**
-   * 本 run 的子代理模型（`run-launched` 事件上那个规范 picker 串
-   * `providerId/modelId[$reasoningLevel]` 的内存副本）。
-   * 同一条间隙论证：`AmendWorkflow` 的 resolveInput 读快照判「沿用什么」，而修订一个刚起步的
-   * run 恰好落在 submit → 引擎记事件的那几个微任务里。
-   *
-   * **三条建条目的路都落值**：submit / amend 用刚归一出来的那个串，resume 读一次事件头抄过来。
-   * 值在建 run 那一世写死、本 run 余生不变，所以副本与事件不可能分叉——读面因此只剩一条规则：
-   * 有条目就读条目，只有冷行（本进程没有条目）才去扫事件。缺席即子代理跑在会话模型上。
-   */
+  /** `run-launched` 上子代理模型 picker 串的内存副本（用于 submit→落库微任务间隙）。 */
   subagentModel?: string;
   /** 启动快照的内存副本，供 run-launched 尚未落库的间隙读取。 */
   subagentSelection?: ModelSelection;
@@ -111,6 +103,8 @@ export interface RunRegistryEntry {
   settlement: Promise<RunSettlement>;
   /** 已结算时的终态（产物/错误只在这里，journal 不存脚本返回值）。 */
   terminal?: RunSettlement;
+  /** 终态释放 actor 之前聚合出的有界只读文件观察摘要。 */
+  observedFiles?: readonly AgentObservedFile[];
   completedAt?: Date;
   /**
    * 已为这个条目记录 journal 终态先于本地结算的窗口；不据此推断外来 writer。
@@ -223,6 +217,7 @@ export function snapshotOf(
     // （`entry.terminal.artifact` = 脚本顶层返回值，引擎内部也叫 artifact）是**两件不同的东西**：
     // 这里是脚本经 `artifact.*` 发布给用户看的产出，那里是给模型看的返回值。
     ...(nodes === undefined ? {} : artifactsOf(taskId, journal, nodes)),
+    ...(terminal && entry?.observedFiles?.length ? { observedFiles: entry.observedFiles } : {}),
     ...(entry?.terminal?.status === "completed"
       ? { output: entry.terminal.artifact }
       : // 重启后本进程的注册表是空的，产物只能从 journal 记录取（journal 行的

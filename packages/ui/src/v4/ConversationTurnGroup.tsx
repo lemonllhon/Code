@@ -63,6 +63,7 @@ import {
   ConversationSessionActivityRow,
 } from "./ConversationLiveProcessRow.js";
 import { ConversationAgentToolCallRow } from "@/v4/ConversationAgentToolCallRow.js";
+import { ConversationAgentWaveGroup } from "@/v4/ConversationAgentWaveGroup.js";
 import { ConversationFileSummaryPanel } from "@/v4/ConversationFileSummaryPanel.js";
 import { WorkflowNotificationToolRow } from "@/v4/WorkflowNotificationToolRow.js";
 import { ConversationWorkflowDigests } from "@/v4/ConversationWorkflowDigests.js";
@@ -393,6 +394,8 @@ function ConversationAssistantWorkItems({
           />
         ) : item.kind === "agentToolCall" ? (
           <ConversationAgentToolCallRow key={item.key} item={item} context={context} />
+        ) : item.kind === "agentWaveGroup" ? (
+          <ConversationAgentWaveGroup key={item.key} item={item} context={context} />
         ) : item.kind === "exploreGroup" ? (
           <ConversationExploreGroupRow key={item.key} item={item} context={context} />
         ) : (

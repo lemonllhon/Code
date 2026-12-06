@@ -188,7 +188,9 @@ export class ContextBuilder {
 
     // 5. Meta user context: workspace instructions/project memory first, date second.
     const requestUserContextSection = buildRequestUserContextSection({
-      userInstructions: this.config.userInstructions,
+      // 复用 Explore 等 profile 的 injectAgentsMd: false 策略，避免只读调查 actor 携带整份 AGENTS.md 噪音。
+      userInstructions:
+        workflowActor?.skipUserInstructions === true ? undefined : this.config.userInstructions,
       memoryIndexContent: this.config.memoryIndexContent,
       preparedMemoryIndexContent: this.config.preparedMemoryIndexContent,
       memoryRoot: this.config.memoryRoot,

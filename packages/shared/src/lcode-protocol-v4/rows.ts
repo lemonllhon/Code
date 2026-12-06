@@ -256,12 +256,11 @@ export type ArtifactRow = z.infer<typeof artifactRowSchema>;
 export const subagentRowSchema = z.object({
   ...rowBaseFields,
   kind: z.literal("subagent"),
-  // 触发该子智能体的 Agent/Task 工具调用；并发 spawn 顺序不可作为关联依据。
   parentToolCallId: z.string().optional(),
+  waveId: z.string().min(1).optional(),
   subagentType: z.string(),
   status: z.enum(["running", "success", "failed", "cancelled"]),
   summaryText: z.string(),
-  // 存在 → UI 可下钻订阅 conversation/<childSessionId>（不内嵌 child rows）。
   childSessionId: z.string().optional(),
   backgrounded: z.literal(true).optional(),
   workId: z.string().optional(),

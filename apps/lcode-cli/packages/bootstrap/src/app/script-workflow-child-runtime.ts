@@ -107,6 +107,8 @@ export function createScriptWorkflowAgentRuntime(input: {
    */
   modelRequestAdmission?: ModelRequestAdmission;
   toolOperationAdmission?: ToolOperationAdmissionPort;
+  /** Profile 收窄技能集合时覆盖父会话 skillPort；缺席沿用 deps.skillPort。 */
+  skillPortOverride?: SkillPort;
 }): AgentRuntime {
   // dwf actor 经 configOverrides.workflowActor 走 builder 的叠加路径，此时 systemPrompt 必须
   // 缺席（builder 对二者同在抛错）——父会话自带的 custom system prompt 不得漏给子代理，所以
@@ -161,7 +163,13 @@ export function createScriptWorkflowAgentRuntime(input: {
           mode: input.deps.runtime.getMode(),
         },
         {
-          ...createRuntimeDeps(input.deps, input.traceContext, input.childSessionId, clientPorts),
+          ...createRuntimeDeps(
+            input.deps,
+            input.traceContext,
+            input.childSessionId,
+            clientPorts,
+            input.skillPortOverride,
+          ),
           ...(input.workflowSubmitPort ? { workflowSubmitPort: input.workflowSubmitPort } : {}),
           ...(input.workflowSubmitPort && input.workflowSubmitSchema
             ? { workflowSubmitSchema: input.workflowSubmitSchema }
@@ -199,6 +207,7 @@ function createRuntimeDeps(
   traceContext: TraceContext,
   childSessionId: SessionId,
   clientPorts: ClientFacingPorts,
+  skillPortOverride?: SkillPort,
 ): ConstructorParameters<typeof AgentRuntime>[2] {
   return {
     agentTelemetry: deps.agentTelemetry,
@@ -269,8 +278,8 @@ function createRuntimeDeps(
     ...clientPorts,
     permissionService: deps.permissionService,
     sessionStore: deps.sessionStore,
-    // 主装配已纳入 plugin roots 与禁用路径，child 不重建缺少插件的扫描器。
-    skillPort: deps.skillPort,
+    // 主装配已纳入 plugin roots 与禁用路径，child 不重建缺少插件的扫描器；profile 可进一步收窄。
+    skillPort: skillPortOverride ?? deps.skillPort,
     traceContext,
   };
 }

@@ -66,6 +66,7 @@ export function onSubagentSpawned(
   if (existing) host.subagentRowIdByAgentId.set(agentId, existing.rowId);
   const childSessionId = stringPayload(payload, "childSessionId");
   const parentToolCallId = stringPayload(payload, "parentToolCallId");
+  const waveId = stringPayload(payload, "waveId");
   const resumedBackgroundWork = resumedSubagentBackgroundWorkDelta(
     host,
     event,
@@ -77,6 +78,7 @@ export function onSubagentSpawned(
     existing?.status === "running" &&
     (!childSessionId || childSessionId === existing.childSessionId) &&
     (!parentToolCallId || parentToolCallId === existing.parentToolCallId) &&
+    (!waveId || waveId === existing.waveId) &&
     (payload.background !== true || existing.backgrounded === true)
   ) {
     return resumedBackgroundWork ? [resumedBackgroundWork] : [];
@@ -92,6 +94,7 @@ export function onSubagentSpawned(
       // resume 事件携带的是 SendMessage call id，但 parentToolCallId 是 row 的创建锚点；
       // 已存在的锚点不能作为生命周期字段被覆盖，否则 UI 无法再关联原 Agent 行。
       ...(!existing.parentToolCallId && parentToolCallId ? { parentToolCallId } : {}),
+      ...(!existing.waveId && waveId ? { waveId } : {}),
       ...(childSessionId ? { childSessionId } : {}),
       ...(payload.background === true ? { backgrounded: true as const } : {}),
       ...(payload.background === true ? { workId: agentId } : {}),
@@ -106,6 +109,7 @@ export function onSubagentSpawned(
     ...(stringPayload(payload, "parentToolCallId")
       ? { parentToolCallId: stringPayload(payload, "parentToolCallId") }
       : {}),
+    ...(waveId ? { waveId } : {}),
     subagentType: stringPayload(payload, "agentType") ?? "subagent",
     status: "running",
     summaryText:

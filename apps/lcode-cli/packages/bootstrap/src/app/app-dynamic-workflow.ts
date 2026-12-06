@@ -1,4 +1,4 @@
-import { AgentRuntime } from "@lcode/core";
+import { AgentRuntime, resolveWorkflowActorRuntimePolicy } from "@lcode/core";
 import { completeNewModelSelection } from "@lcode/provider";
 import { type TraceContext } from "@lcode/contracts";
 import {
@@ -10,7 +10,7 @@ import { createDynamicWorkflowRunProgressSink } from "./dynamic-workflow-run-pro
 import { createScriptWorkflowAgentRuntime } from "./script-workflow-child-runtime.js";
 import { createWorkflowToolOperationAdmission } from "./workflow-tool-operation-admission.js";
 import { workflowActorExecutionFailoverScope } from "./workflow-actor-model.js";
-import { workflowActorToolPolicy } from "./workflow-actor-tools.js";
+import { ACTOR_DISALLOWED_TOOLS } from "./workflow-actor-tools.js";
 import type { ScriptWorkflowAgentRuntimeDeps } from "./script-workflow-child-runtime.js";
 import type {
   ExecutionPort,
@@ -85,14 +85,30 @@ export function createAppDynamicWorkflowPort(
             submitProfile,
             escalatePort,
             modelRequestAdmission,
+            seedEvidence,
           }) => {
             const parentRuntime = getRuntime();
+            // 通过共享 ChildRuntimeKernel 统一解析 profile / readOnly / writablePaths / role，
+            // 使动态工作流 actor 与普通子智能体执行同一套安全与工具边界。
+            const actorPolicy = resolveWorkflowActorRuntimePolicy({
+              actorId: actorSessionId,
+              persona,
+              profiles: parentRuntime.getSubagentProfiles(),
+              builtInModelSelectionOverrides: parentRuntime.getBuiltInSubagentModelOverrides(),
+              mandatoryDisallowedTools: ACTOR_DISALLOWED_TOOLS,
+              workingDirectory,
+              workspaceRoot: workingDirectory,
+              parentToolOperationAdmission: workflowToolOperationAdmission,
+              skillPort,
+              logger,
+            });
             const executionFailoverScope = workflowActorExecutionFailoverScope({
               childSessionId: actorSessionId,
               foregroundExecutionId: executionFailoverLineageId,
               provenance: actorModelProvenance,
             });
-            const requestedSelection = actorModelSelection;
+            // 显式 run/override/script 模型优先；若全缺席且 profile 指定了默认模型则回落至 profile 模型。
+            const requestedSelection = actorModelSelection ?? actorPolicy.profileModelSelection;
             const effectiveSelection =
               requestedSelection === undefined
                 ? undefined
@@ -123,15 +139,24 @@ export function createAppDynamicWorkflowPort(
             return createScriptWorkflowAgentRuntime({
               childSessionId: actorSessionId,
               configOverrides: {
-                // persona 的身份（有效名 + system）→ context builder 的工作流子代理路径。
-                // 匿名 / 无 system 时字段缺席，builder 据此省略 named 从句与 persona 段。
+                // persona 的身份（有效名 + 组合 persona + 只读/写域/角色/种子）→ context builder 工作流路径。
                 workflowActor: {
                   ...(persona.name === undefined ? {} : { name: persona.name }),
-                  ...(persona.system === undefined ? {} : { persona: persona.system }),
+                  ...(actorPolicy.personaPrompt === undefined
+                    ? {}
+                    : { persona: actorPolicy.personaPrompt }),
+                  ...(actorPolicy.effectiveReadOnly ? { readOnly: true } : {}),
+                  ...(actorPolicy.writablePaths === undefined
+                    ? {}
+                    : { writablePaths: actorPolicy.writablePaths }),
+                  ...(actorPolicy.role === undefined ? {} : { role: actorPolicy.role }),
+                  ...(actorPolicy.skipUserInstructions ? { skipUserInstructions: true } : {}),
+                  ...(seedEvidence === undefined ? {} : { seedEvidence }),
                 },
-                // actor 的工具面是减法（全集减去会悬挂/越权的交互工具），只能经 configOverrides
-                // 表达（request.opts.tools 只有 allowlist）。
-                ...workflowActorToolPolicy(),
+                toolDisallowlist: actorPolicy.toolDisallowlist,
+                ...(actorPolicy.toolAllowlist === undefined
+                  ? {}
+                  : { toolAllowlist: actorPolicy.toolAllowlist }),
                 // launch 已把显式配置、同 run journal 绑定与 import seed 归约成一个选择。
                 // 缺席即沿用 child runtime 的父会话基线；provenance 单独决定是否加入父 failover。
                 ...(effectiveSelection === undefined ? {} : { modelSelection: effectiveSelection }),
@@ -190,7 +215,11 @@ export function createAppDynamicWorkflowPort(
               workflowEscalatePort: escalatePort,
               // 请求级准入端口：driver 在治理器在场时给出，runner 每次尝试先过闸门。
               ...(modelRequestAdmission === undefined ? {} : { modelRequestAdmission }),
-              toolOperationAdmission: workflowToolOperationAdmission,
+              toolOperationAdmission:
+                actorPolicy.toolOperationAdmission ?? workflowToolOperationAdmission,
+              ...(actorPolicy.skillPort === undefined
+                ? {}
+                : { skillPortOverride: actorPolicy.skillPort }),
             });
           },
           // 边界记账与转录截断都读写 actor 会话的消息，走的必须是同一个 store。
@@ -225,6 +254,14 @@ export function createAppDynamicWorkflowPort(
             logger,
             sessionId,
           }),
+          // 工作流终态聚合的只读文件观察回流到父 subagentEvidenceIndex，绝不污染父 readFileState。
+          onRunObservedFiles: (runId, files) => {
+            const workspaceKey =
+              runtimeConfig.workspaceIdentity?.trim() ||
+              runtimeConfig.workspacePath ||
+              workingDirectory;
+            getRuntime().recordExternalObservedFiles(runId, workspaceKey, files);
+          },
           // 孤儿收敛的作用域：本 app 的会话。构造时把**这个会话**留在 journal 里的非终态
           // run（死进程的遗物）收敛成 failed；兄弟会话的在飞 run 因此绝不会被误伤。
           parentSessionId: sessionId,

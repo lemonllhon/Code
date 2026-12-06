@@ -124,6 +124,21 @@ export const SavedWorkflowEntrySchema = z
 
 export type SavedWorkflowEntry = z.infer<typeof SavedWorkflowEntrySchema>;
 
+/** 随启用插件分发的只读内置模板条目（经 CreateWorkflow `path` + `args` 运行，不混入可写 project/global 存档）。 */
+export const BuiltinWorkflowTemplateEntrySchema = z
+  .object({
+    name: z.string().min(1),
+    description: z.string(),
+    whenToUse: z.string().optional(),
+    args: SavedWorkflowArgsDeclarationSchema.optional(),
+    source: z.literal("plugin"),
+    pluginName: z.string().min(1).optional(),
+    path: z.string().min(1),
+  })
+  .strict();
+
+export type BuiltinWorkflowTemplateEntry = z.infer<typeof BuiltinWorkflowTemplateEntrySchema>;
+
 /**
  * 一个存在但读不出来的文件。列表**不因为一个坏文件而失败**：用户手改坏了一个 frontmatter
  * 时，其余 workflow 必须照常可用，而那个坏文件必须被指名道姓，否则它只是消失了。

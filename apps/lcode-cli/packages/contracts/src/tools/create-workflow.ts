@@ -3,6 +3,11 @@
 // ============================================================
 
 import { z } from "zod";
+import {
+  CreateWorkflowInvestigationSeedSchema,
+  type CreateWorkflowInvestigationSeed,
+} from "./create-workflow-seed.js";
+export { CreateWorkflowInvestigationSeedSchema, type CreateWorkflowInvestigationSeed };
 import { toToolJsonSchema } from "./json-schema.js";
 import { SAVED_WORKFLOW_MAX_NAME_CHARS, SavedWorkflowScopeSchema } from "./saved-workflow.js";
 import { WorkflowActorModelOverridesSchema } from "./workflow-actor-model-config.js";
@@ -21,13 +26,7 @@ export const CREATE_WORKFLOW_SOURCE_ERROR =
 export const CREATE_WORKFLOW_ARGS_WITHOUT_PATH_ERROR =
   "`args` belongs to the `path` source: it carries values for the arguments a script file declares in its `/* lcode-workflow` block. For a saved workflow pass `saved.args`; an inline `script` declares no arguments, so it takes none.";
 
-/**
- * `saved` 来源。模型填 `name`，可选 `args` 与 `scope`（消歧用）；`path` 是 `resolveInput`
- * 解析后**回填**的事实，`scope` 归一化后也变成命中的那一根，所以两者都可选。
- *
- * 归一化输入因此是一个 `script` 与 `saved` **同时在场**的合法执行态——这正是 XOR 不能写在
- * zod 上的原因（见 {@link CreateWorkflowInputSchema}）。
- */
+/** `saved` 来源：模型填 `name` 及可选 `args`/`scope`，`resolveInput` 解析后回填 `path`。 */
 export const CreateWorkflowSavedSourceSchema = z
   .object({
     name: z
@@ -71,14 +70,8 @@ export type CreateWorkflowResolvedSavedSource = z.infer<
 >;
 
 /**
- * 执行体有三个来源，恰好给一个——但这条 XOR **刻意不写在 schema 上**。
- *
- * 理由是归一化：`resolveInput` 把保存的脚本（或 `path` 文件）解析出来之后，输入同时带着
- * `script`（要跑的字节）与 `saved` / `path`（它的来龙去脉）。一条 superRefine 会在两个地方炸掉
- * 这个合法形状——handler 自己的 `parse`，以及 hook 改写输入后 call-runner 的二次校验——而且
- * **只在非内联路径上**炸，属于那种测不到就上线的错误。XOR 因此由 `entry.validateInput` 在
- * **模型入参**上强制，那里正是它唯一为真的地方。JSON schema 本来也表达不了 refinement，
- * 模型侧靠字段描述引导。
+ * 执行体三选一（script / saved / path）的 XOR 约束由 `entry.validateInput` 在模型入参阶段强制，
+ * 不写在 zod schema 上，避免归一化后同时携带 `script` 与 `saved`/`path` 时被二次校验拒绝。
  */
 const CreateWorkflowModelInputSchema = z
   .object({
@@ -148,6 +141,9 @@ const CreateWorkflowModelInputSchema = z
       .describe(
         'Model for the workflow\'s subagents, as `providerId/modelId` or a bare model id (optionally `$reasoningLevel`). Set it ONLY when the user asks for the subagents to run on a specific model ("run the subagents on GLM-5.3-Flash"). Pass the name the user used; if the tool answers that it cannot resolve it, pick from the listed ids or call ListModels. The main agent (you) keeps the session model regardless. Omit to run subagents on the session model.',
       ),
+    investigation_seed: CreateWorkflowInvestigationSeedSchema.optional().describe(
+      "Optional bounded read-only background seed from prior session/subagent investigation (does not grant edit freshness).",
+    ),
     // 修订续跑不在这里：它是 `AmendWorkflow` 的工作（amend-workflow.ts）。`.strict()` 让旧写法 `resume_from` 成为可见的 schema 错误，
     // 而不是被静默忽略后变成一次全价重跑。
   })

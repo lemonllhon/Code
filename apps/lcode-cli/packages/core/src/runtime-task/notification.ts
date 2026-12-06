@@ -196,6 +196,11 @@ function formatLocalWorkflowTaskNotification(input: TaskNotificationInput): stri
   } else if (input.error !== undefined) {
     lines.push(`<error>${escapeXml(input.error)}</error>`);
   }
+  if (input.observedFilesSummary) {
+    lines.push(
+      `<subagent_observed_files>\n${escapeXml(input.observedFilesSummary)}\n</subagent_observed_files>`,
+    );
+  }
   // 渐进产物排在 result / error **之后**：run 的收场是模型首先要读的，产物是补充材料。
   // 顺序也决定了 120k 总截断先斩谁——被斩掉的应该是这一节，而不是 run 的结果。
   if (input.reports !== undefined) {

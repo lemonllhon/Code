@@ -6,7 +6,12 @@
 // sessions 与 runtime 关闭仍归 driver，run 注册表与 lineage lease 仍归原 lifecycle owner。
 
 import { randomUUID } from "node:crypto";
-import { CoreErrorType, type CreateSessionTaskLinkInput, type SessionId } from "@lcode/contracts";
+import {
+  CoreErrorType,
+  type CreateSessionTaskLinkInput,
+  type SessionId,
+  type WorkflowSeedEvidence,
+} from "@lcode/contracts";
 import type { AgentRuntime } from "@lcode/core";
 import {
   refToString,
@@ -35,6 +40,7 @@ export function createWorkflowActorRuntimeFactory(input: {
   executionFailoverLineageId?: string;
   recordedActorModels: RunActorModelConfiguration;
   runSubagentModel?: ModelSelection;
+  seedEvidence?: WorkflowSeedEvidence;
 }): ActorRuntimeFactory {
   const {
     deps,
@@ -43,6 +49,7 @@ export function createWorkflowActorRuntimeFactory(input: {
     executionFailoverLineageId,
     recordedActorModels,
     runSubagentModel,
+    seedEvidence,
   } = input;
   return ({
     sessionId,
@@ -86,6 +93,7 @@ export function createWorkflowActorRuntimeFactory(input: {
           ...(modelRequestAdmission === undefined ? {} : { modelRequestAdmission }),
           // 升级端口与 submit 端口同路下传：core 侧的注册门以端口存在为准，所以恒传。
           escalatePort,
+          ...(seedEvidence === undefined ? {} : { seedEvidence }),
           ...(modelPolicy.configOverrides.modelSelection === undefined
             ? {}
             : { actorModelSelection: modelPolicy.configOverrides.modelSelection }),

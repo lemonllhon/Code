@@ -19,10 +19,17 @@
 import type { ContextSection, WorkflowActorContext } from "../types.js";
 import { estimateTokens } from "../utils.js";
 import { buildHarnessBlock, buildImportantNotice } from "./identity.js";
+import { buildWorkflowActorRoleMixin } from "../../subagent/policy-mixins.js";
+import { formatWritableScopePromptSection } from "../../subagent/write-scope.js";
+import { formatWorkflowSeedEvidenceSection } from "../../subagent/child-runtime-kernel.js";
 
-/** 工具面的自述：一句「有什么」+ 一句「没有什么」，让模型不去猜。 */
+/** 完整工作工具面的自述：一句「有什么」+ 一句「没有什么」，让模型不去猜。 */
 const TOOL_SURFACE =
   "You have the regular working tools — reading, searching, editing, running commands — plus `submit_result` and `escalate`. There is no tool that asks a person anything.";
+
+/** 只读工作流 actor 的自述：与工具池硬裁剪（剔除 Edit/Write/NotebookEdit）严格一致。 */
+const READ_ONLY_TOOL_SURFACE =
+  "You have read-only inspection tools — reading, searching, and inspecting workspace state — plus `submit_result` and `escalate`. File editing and writing tools are disabled, and there is no tool that asks a person anything.";
 
 /** 证据标准：引用读过/跑过的东西，ask 自带材料时引用材料；跑过才算过，按 ask 点名的尺度跑。 */
 const EVIDENCE_RULE =
@@ -30,10 +37,11 @@ const EVIDENCE_RULE =
   // 实盘子代理拿一个测试文件、一次 build 顶替 ask 点名的整套件。补一句管尺度。
   "Ground every claim in something you read or ran in this session, or in the material the ask gave you, and say which. Cite code as `path:line`. A check counts as passed only if you executed it here; if you could not run it, report it as not run. Run the check an ask names rather than a faster substitute, and say exactly which command you ran.";
 
-function buildWorkflowContract(): string {
+function buildWorkflowContract(actor: WorkflowActorContext): string {
+  const toolSurface = actor.readOnly === true ? READ_ONLY_TOOL_SURFACE : TOOL_SURFACE;
   return [
     "# Working inside a workflow",
-    `- ${TOOL_SURFACE}`,
+    `- ${toolSurface}`,
     "- Each ask states what to do. When the ask carries a result schema, finish by calling `submit_result` with a conforming value; otherwise your final message is the result.",
     `- ${EVIDENCE_RULE}`,
     "- Report outcomes faithfully. If part of the task is impossible, out of scope, or contradicted by what you found, say so in the result instead of filling a field with a plausible guess. Never fake a passing result to satisfy an instruction.",
@@ -52,17 +60,24 @@ function buildWorkflowActorIdentityPrompt(actor: WorkflowActorContext): string {
     `You are a subagent inside a dynamic workflow run${named}. A script created you and hands you work one ask at a time; the script — not a person — consumes what you return. There is no user in this conversation to talk to.`,
   ];
   const persona = actor.persona?.trim();
+  const roleMixin = buildWorkflowActorRoleMixin(actor.role);
+  const writeScope =
+    actor.readOnly === true ? undefined : formatWritableScopePromptSection(actor.writablePaths);
+  const seedSection = formatWorkflowSeedEvidenceSection(actor.seedEvidence);
   // 不再有 CLI prefix 走在前面（「You are LCode, an interactive coding agent」
   // 对子代理是错的身份），所以这一段就是 system 的第一行，不再以空行起头。
   const parts = [
     opening.join("\n"),
     ...(persona ? ["", persona] : []),
+    ...(roleMixin ? ["", roleMixin] : []),
+    ...(writeScope ? ["", writeScope] : []),
+    ...(seedSection ? ["", seedSection] : []),
     "",
     buildImportantNotice(),
     "",
     buildHarnessBlock(),
     "",
-    buildWorkflowContract(),
+    buildWorkflowContract(actor),
   ];
   return parts.join("\n");
 }

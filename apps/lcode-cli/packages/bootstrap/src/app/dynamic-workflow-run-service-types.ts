@@ -1,4 +1,5 @@
 import type {
+  AgentObservedFile,
   TraceContext,
   DynamicWorkflowRunProgressPayload,
   ExecutionPort,
@@ -9,6 +10,7 @@ import type {
   ModelSelection,
   ToolArtifactStorePort,
   WorkflowEscalatePort,
+  WorkflowSeedEvidence,
   WorkflowSubmitPort,
 } from "@lcode/contracts";
 import type { AgentRuntime } from "@lcode/core";
@@ -57,6 +59,8 @@ export interface DynamicWorkflowActorRuntimeInput {
   onExecutionFailoverSelection?: (selection: ModelSelection) => Promise<void> | void;
   /** run 启动时冻结的父 execution lineage；同一 run 后续 actor 共用。 */
   executionFailoverLineageId?: string;
+  /** 父会话经 run-launched 传入的有界只读背景种子（不授予编辑新鲜度）。 */
+  seedEvidence?: WorkflowSeedEvidence;
 }
 
 export interface DynamicWorkflowRunServiceDeps {
@@ -137,6 +141,8 @@ export interface DynamicWorkflowRunServiceDeps {
     progress: DynamicWorkflowRunProgressPayload,
     routing: { parentSessionId?: string },
   ) => void;
+  /** run 终态聚合全部 actor 的有界只读观察摘要后回调，供父会话写入 subagentEvidenceIndex。 */
+  onRunObservedFiles?: (runId: string, files: readonly AgentObservedFile[]) => void;
   logger?: Logger;
   /** 注入并发度探测，供 caps 默认值测试固定双核（地板必须是 1）。 */
   availableParallelism?: () => number;

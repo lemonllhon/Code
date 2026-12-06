@@ -1,5 +1,11 @@
 import type { BackgroundBashOutputResult } from "@lcode/shared";
 import type {
+  AgentObservedFile,
+  CreateWorkflowInvestigationSeed,
+  WorkflowSeedEvidence,
+} from "@lcode/contracts";
+import type { AgentProfile, BuiltInSubagentModelSelectionOverrides } from "../subagent/profile.js";
+import type {
   BackgroundTaskCancelResult,
   SessionEvent,
   MessageId,
@@ -75,6 +81,25 @@ export interface AgentRuntimeExecutionApi {
   recordDynamicWorkflowRunProgress(
     input: DynamicWorkflowRunProgressPayload & { traceContext?: TraceContext },
   ): Promise<void>;
+  /** 返回当前会话可用的已注册 AgentProfile 列表（含内置 Explore / general-purpose）。 */
+  getSubagentProfiles(): AgentProfile[];
+  /** 返回内置子代理模型覆盖配置。 */
+  getBuiltInSubagentModelOverrides(): BuiltInSubagentModelSelectionOverrides | undefined;
+  /** 从本 runtime 提取有界只读文件观察摘要（普通子代理与工作流 actor 共享）。 */
+  extractObservedFiles(options?: {
+    maxFiles?: number;
+    workspaceRoot?: string;
+  }): AgentObservedFile[];
+  /** 将外部子代理或动态工作流观察摘要记入父 subagentEvidenceIndex，绝不写入 readFileState。 */
+  recordExternalObservedFiles(
+    sourceId: string,
+    workspaceIdentity: string | undefined,
+    files: readonly AgentObservedFile[],
+  ): void;
+  /** 从父会话内存快照与 subagentEvidenceIndex 构造有界只读工作流背景种子。 */
+  buildWorkflowSeedEvidence(
+    seed: CreateWorkflowInvestigationSeed,
+  ): WorkflowSeedEvidence | undefined;
   /** 恢复的 workflow run 的追踪重臂（registry 登记 + started 事件 + waiter + 结算通知）。 */
   trackResumedDynamicWorkflowRun(input: {
     runId: string;

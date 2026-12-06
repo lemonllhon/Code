@@ -18,6 +18,10 @@ import {
   prepareCuaGroups,
   type ConversationCuaGroupRenderItem,
 } from "@/v4/conversationCuaGroups.js";
+import {
+  groupConsecutiveAgentWaves,
+  type ConversationAgentWaveGroupItem,
+} from "@/v4/conversationAgentWaveGrouping.js";
 
 export type ConversationAssistantWorkRenderItem =
   | {
@@ -47,12 +51,8 @@ export type ConversationAssistantWorkRenderItem =
       rows: ToolCallRow[];
       node: TaskChatToolCallTreeNode;
     }
-  | {
-      kind: "agentToolCall";
-      key: string;
-      row: ToolCallRow;
-      subagentRow: SubagentRow;
-    };
+  | { kind: "agentToolCall"; key: string; row: ToolCallRow; subagentRow: SubagentRow }
+  | ConversationAgentWaveGroupItem;
 
 export const ENABLE_EXPLORE_TOOL_CALL_GROUPING = true;
 export { ENABLE_CUA_TOOL_CALL_GROUPING } from "@/v4/conversationCuaGroups.js";
@@ -428,5 +428,5 @@ export function buildAssistantWorkRenderItems(
     );
   }
 
-  return items;
+  return groupConsecutiveAgentWaves(items);
 }

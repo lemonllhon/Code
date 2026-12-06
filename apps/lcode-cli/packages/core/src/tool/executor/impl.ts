@@ -61,6 +61,8 @@ export class ToolExecutorImpl implements ToolExecutor {
       sessionModePort: options.sessionModePort,
       workflowPort: options.workflowPort,
       dynamicWorkflowRunPort: options.dynamicWorkflowRunPort,
+      buildWorkflowSeedEvidence: options.buildWorkflowSeedEvidence,
+      workflowTemplateDirs: options.workflowTemplateDirs,
       dynamicWorkflowSnippetPort: options.dynamicWorkflowSnippetPort,
       modelCatalogPort: options.modelCatalogPort,
       runtimeTaskRegistry: options.runtimeTaskRegistry,
