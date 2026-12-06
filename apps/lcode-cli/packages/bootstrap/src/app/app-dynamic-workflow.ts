@@ -12,7 +12,11 @@ import { createWorkflowToolOperationAdmission } from "./workflow-tool-operation-
 import { workflowActorExecutionFailoverScope } from "./workflow-actor-model.js";
 import { workflowActorToolPolicy } from "./workflow-actor-tools.js";
 import type { ScriptWorkflowAgentRuntimeDeps } from "./script-workflow-child-runtime.js";
-import type { ExecutionPort, ToolArtifactStorePort } from "@lcode/contracts";
+import type {
+  ExecutionPort,
+  ToolArtifactStorePort,
+  ToolOperationAdmissionPort,
+} from "@lcode/contracts";
 import type { WorkflowConcurrencyPort } from "./workflow-concurrency-governor.js";
 
 type AppDynamicWorkflowDeps = Omit<ScriptWorkflowAgentRuntimeDeps, "runtime"> & {
@@ -21,6 +25,8 @@ type AppDynamicWorkflowDeps = Omit<ScriptWorkflowAgentRuntimeDeps, "runtime"> & 
   traceContext: TraceContext;
   getRuntime(): AgentRuntime;
   workflowConcurrencyGovernor: WorkflowConcurrencyPort;
+  /** 与主会话和普通子代理共用的工作区读写互斥门禁；缺席时回退私建。 */
+  toolOperationAdmission?: ToolOperationAdmissionPort;
   workflowExecutionOwner?: import("@lcode/dynamic-workflow").WorkflowJournalOwnerLease;
 };
 
@@ -59,7 +65,8 @@ export function createAppDynamicWorkflowPort(
   const dynamicWorkflowJournal =
     input.workflowExecutionOwner?.journal ??
     resolveDynamicWorkflowJournalStore(sessionStore, logger);
-  const workflowToolOperationAdmission = createWorkflowToolOperationAdmission();
+  const workflowToolOperationAdmission =
+    input.toolOperationAdmission ?? createWorkflowToolOperationAdmission();
   const dynamicWorkflowRunPort =
     dynamicWorkflowJournal === undefined
       ? undefined

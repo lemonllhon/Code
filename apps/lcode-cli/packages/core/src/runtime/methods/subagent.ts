@@ -18,10 +18,6 @@ import type {
   McpPort,
   Model,
   ModelSelection,
-  SkillContent,
-  SkillLoadOutcome,
-  SkillOperationOptions,
-  SkillPort,
   SubagentPort,
 } from "../deps.js";
 import { AgentRuntime } from "../agent-runtime.js";
@@ -49,12 +45,16 @@ import { deriveChildClientPorts } from "../helpers/child-client-ports.js";
 import { createCoordinatorResponsePort } from "../../subagent/coordinator-response.js";
 import { isStaleBranchRuntimeTaskEvent } from "./runtime-command-generation.js";
 import { loadPersistentAgentMemory } from "../../subagent/persistent-memory.js";
+import { createOfficialCuaPolicy } from "../../subagent/computer-use-policy.js";
 import {
-  createOfficialCuaPolicy,
-  SUBAGENT_COMPUTER_USE_UNAVAILABLE_CODE,
-  SUBAGENT_COMPUTER_USE_UNAVAILABLE_MESSAGE,
-  type OfficialCuaPolicy,
-} from "../../subagent/computer-use-policy.js";
+  resolveSubagentSkillPort,
+  validateSubagentComputerUseConfiguration,
+} from "../../subagent/child-skill-policy.js";
+import {
+  formatWritableScopePromptSection,
+  wrapToolOperationAdmissionWithWriteScope,
+} from "../../subagent/write-scope.js";
+import { extractSubagentObservedFiles } from "../../subagent/evidence-summary.js";
 import { computeOfficialCuaServerNames } from "./mcp.js";
 import { retainSessionStoreDependentCloseWork } from "./session-store-dependent-close-work.js";
 
@@ -154,7 +154,8 @@ export function createDefaultSubagentPort(
       });
       // 空 agent prompt 不是一个语义段；先硬拼 `\n\n` 会把缺失段的边界
       // 泄漏到 persistent Memory 开头。这里只组合非空正文，block 左边界由 builder 统一添加。
-      const agentPrompt = [baseAgentPrompt, persistentMemory?.prompt]
+      const writeScopePrompt = formatWritableScopePromptSection(request.writablePaths);
+      const agentPrompt = [baseAgentPrompt, writeScopePrompt, persistentMemory?.prompt]
         .filter((part): part is string => typeof part === "string" && part.length > 0)
         .join("\n\n");
       const childRuntimeEnvInfo = {
@@ -307,7 +308,13 @@ export function createDefaultSubagentPort(
                 ...(agentsMdInstructions ? { userInstructions: agentsMdInstructions } : {}),
               },
               agentName: `lcode-${request.agentType}`,
-              maxTurns: request.maxTurns ?? this.config.subagents?.maxTurns ?? 4,
+              // 根因：过去回退值硬编码为 4，导致多文件探索与修改-验证循环过早截断；
+              // 修复：保留 profile/config 显式覆盖优先级，按角色区分内置默认轮数（Explore=10，通用=16）。
+              maxTurns: resolveSubagentMaxTurns(
+                request.maxTurns,
+                this.config.subagents?.maxTurns,
+                builtInExplore,
+              ),
               parentSessionId: this.sessionId,
               taskType: "subagent_child",
               // Browser Use 支持 child 独立资源；Computer Use 仍由其专用 scope 策略拒绝。
@@ -342,9 +349,18 @@ export function createDefaultSubagentPort(
               agentTelemetryCausationMode: request.background ? "linked_root" : "child",
               eventStore: this.eventStore,
               sessionStore: deps.sessionStore,
-              // 子 runtime 继承父的模型请求准入端口：subagent 的请求 provider 同样看得见，
-              // 它们该与父一样喂治理器信号（父是 observer 则子也是 observer）。
-              modelRequestAdmission: this.modelRequestAdmission,
+              // 根因：过去子代理直接继承主代理的 observer()，并发扇出时不受 AIMD 限流与冷却排队约束；
+              // 修复：优先使用主会话下发的受控子代理准入端口，缺席时回退继承父准入端口保持兼容。
+              modelRequestAdmission:
+                this.subagentModelRequestAdmission ?? this.modelRequestAdmission,
+              toolOperationAdmission:
+                request.writablePaths && request.writablePaths.length > 0
+                  ? wrapToolOperationAdmissionWithWriteScope(this.toolOperationAdmission, {
+                      agentId: request.agentId,
+                      writablePaths: request.writablePaths,
+                      workspaceRoot: request.workspaceRoot,
+                    })
+                  : this.toolOperationAdmission,
               modelFactory: childModelFactory,
               failoverModelFactory: this.failoverModelFactory,
               ...(parentForegroundExecutionId
@@ -466,7 +482,7 @@ export function createDefaultSubagentPort(
           });
         }
         request.registerMessageSink?.(createSubagentMessageSink(childRuntime, request));
-        return await childRuntime.executeTurn(request.prompt, undefined, {
+        const turnResult = await childRuntime.executeTurn(request.prompt, undefined, {
           abortSignal: options?.signal,
           // 子 Runtime 的首轮输入来自父 Agent，而不是真实用户直接输入；保留源事实，避免
           // Subagent Turn 在 Trace 和成功率报表里被误归类为 user。
@@ -474,6 +490,23 @@ export function createDefaultSubagentPort(
           inputPresentation: "coordinator_input",
           traceContext: request.traceContext,
         });
+        const childInternal = childRuntime as unknown as AgentRuntimeInternal;
+        const observedFiles = extractSubagentObservedFiles(
+          childInternal.workspaceReadStates.size > 0
+            ? childInternal.workspaceReadStates.values()
+            : childInternal.readFileState,
+          { workspaceRoot: request.workspaceRoot },
+        );
+        if (observedFiles.length > 0) {
+          const workspaceIdentity =
+            this.config.workspaceIdentity?.trim() ||
+            this.config.workspacePath ||
+            request.workspaceRoot;
+          // 回流到独立的只读观察索引，严格不污染父 readFileState 的编辑新鲜度校验。
+          this.subagentEvidenceIndex.record(request.agentId, workspaceIdentity, observedFiles);
+          return { ...turnResult, observedFiles };
+        }
+        return turnResult;
       } finally {
         const cancelled = options?.signal?.aborted === true;
         childRuntime.sealBackgroundTaskNotifications({
@@ -494,6 +527,21 @@ export function createDefaultSubagentPort(
       }
     },
   });
+}
+
+const DEFAULT_EXPLORE_SUBAGENT_MAX_TURNS = 10;
+const DEFAULT_GENERAL_SUBAGENT_MAX_TURNS = 16;
+
+export function resolveSubagentMaxTurns(
+  profileMaxTurns: number | undefined,
+  configuredMaxTurns: number | undefined,
+  builtInExplore: boolean,
+): number {
+  return (
+    profileMaxTurns ??
+    configuredMaxTurns ??
+    (builtInExplore ? DEFAULT_EXPLORE_SUBAGENT_MAX_TURNS : DEFAULT_GENERAL_SUBAGENT_MAX_TURNS)
+  );
 }
 
 function resolveSubagentEmbeddedSearchEnabled(): boolean {
@@ -788,206 +836,6 @@ function createSubagentMcpUnavailableError(
       recoverable: true,
     },
   );
-}
-
-function resolveSubagentSkillPort(
-  parentSkillPort: SkillPort | undefined,
-  skillNames: readonly string[] | undefined,
-  cuaPolicy: OfficialCuaPolicy,
-): SkillPort | undefined {
-  if (!parentSkillPort) {
-    return parentSkillPort;
-  }
-  return new FilteredSkillPort(
-    parentSkillPort,
-    skillNames && skillNames.length > 0 ? new Set(skillNames) : undefined,
-    cuaPolicy,
-  );
-}
-
-class FilteredSkillPort implements SkillPort {
-  constructor(
-    private readonly parent: SkillPort,
-    private readonly allowedSkills: ReadonlySet<string> | undefined,
-    private readonly cuaPolicy: OfficialCuaPolicy,
-  ) {}
-
-  async discoverSkills(
-    request: Parameters<SkillPort["discoverSkills"]>[0],
-    options?: SkillOperationOptions,
-  ): Promise<SkillLoadOutcome> {
-    const outcome = await this.parent.discoverSkills(request, options);
-    const skills = outcome.skills.filter((skill) => this.isAllowedSkill(skill));
-    return {
-      ...outcome,
-      skills,
-      totalDiscovered: skills.length,
-    };
-  }
-
-  async loadSkill(
-    request: Parameters<SkillPort["loadSkill"]>[0],
-    options?: SkillOperationOptions,
-  ): Promise<SkillContent> {
-    if (
-      this.cuaPolicy.isOfficialSkillRequest(request.name) ||
-      (await this.hasUniqueOfficialSkillMatch(request, options))
-    ) {
-      throw createSubagentComputerUseUnavailableError(request.name);
-    }
-    const resolvedName = await this.resolveAllowedSkillRequestName(request, options);
-    if (!resolvedName) {
-      throw createCoreError(
-        CoreErrorType.ToolExecutionFailed,
-        "Skill is not allowed for subagent",
-        {
-          context: {
-            allowedSkills: this.allowedSkills ? [...this.allowedSkills] : [],
-            skill: request.name,
-            toolName: "Skill",
-          },
-          recoverable: true,
-        },
-      );
-    }
-    return this.parent.loadSkill({ ...request, name: resolvedName }, options);
-  }
-
-  private async hasUniqueOfficialSkillMatch(
-    request: Parameters<SkillPort["loadSkill"]>[0],
-    options?: SkillOperationOptions,
-  ): Promise<boolean> {
-    if (request.name.includes(":")) return false;
-    const outcome = await this.parent.discoverSkills(
-      {
-        workingDirectory: request.workingDirectory,
-        roots: request.roots,
-        trace: request.trace,
-      },
-      options,
-    );
-    return isUniqueOfficialSkillRequest(outcome.skills, request.name, this.cuaPolicy);
-  }
-
-  private isAllowedSkill(skill: SkillContent["metadata"]): boolean {
-    if (this.cuaPolicy.isOfficialSkill(skill)) return false;
-    return (
-      this.allowedSkills === undefined ||
-      this.allowedSkills.has(skill.name) ||
-      (skill.qualifiedName !== undefined && this.allowedSkills.has(skill.qualifiedName))
-    );
-  }
-
-  private async resolveAllowedSkillRequestName(
-    request: Parameters<SkillPort["loadSkill"]>[0],
-    options?: SkillOperationOptions,
-  ): Promise<string | undefined> {
-    const outcome = await this.discoverSkills(
-      {
-        workingDirectory: request.workingDirectory,
-        roots: request.roots,
-        trace: request.trace,
-      },
-      options,
-    );
-    const matches = outcome.skills.filter((skill) => matchesSkillRequestName(skill, request.name));
-    if (matches.length === 0) {
-      return undefined;
-    }
-    if (matches.length > 1) {
-      throw createCoreError(
-        CoreErrorType.ToolExecutionFailed,
-        "Skill name is ambiguous for subagent; use the fully qualified skill name",
-        {
-          context: {
-            allowedSkills: this.allowedSkills ? [...this.allowedSkills] : [],
-            matchingSkills: matches.map((skill) => skill.qualifiedName ?? skill.name),
-            skill: request.name,
-            toolName: "Skill",
-          },
-          recoverable: true,
-        },
-      );
-    }
-    // 可见 skills 列表会把 plugin skill 展示为 qualified name，并声明 bare alias 也可加载。
-    // 子 agent 按 bare alias 调用时，先绑定回过滤后的 metadata，避免父端按全局同名 skill 误加载。
-    return matches[0]?.qualifiedName ?? matches[0]?.name;
-  }
-}
-
-async function validateSubagentComputerUseConfiguration(
-  request: ExploreSubagentRuntimeRequest,
-  cuaPolicy: OfficialCuaPolicy,
-  parentSkillPort: SkillPort | undefined,
-): Promise<void> {
-  const explicitServer = request.profile.mcpServers?.find((serverName) =>
-    cuaPolicy.serverNames.has(serverName.trim()),
-  );
-  const explicitTool = request.allowedTools.find(
-    (toolName) =>
-      cuaPolicy.isOfficialToolRequest(toolName) || cuaPolicy.isOfficialServerSelector(toolName),
-  );
-  let explicitSkill = request.profile.skills?.find((skillName) =>
-    cuaPolicy.isOfficialSkillRequest(skillName),
-  );
-  if (!explicitSkill && parentSkillPort && request.profile.skills?.length) {
-    try {
-      const outcome = await parentSkillPort.discoverSkills({
-        workingDirectory: request.workingDirectory,
-        trace: request.traceContext,
-      });
-      explicitSkill = request.profile.skills.find((skillName) =>
-        isUniqueOfficialSkillRequest(outcome.skills, skillName, cuaPolicy),
-      );
-    } catch {
-      // Skill discovery remains lazy; a later Skill load will surface its own error.
-    }
-  }
-  if (!explicitServer && !explicitTool && !explicitSkill) return;
-
-  throw createCoreError(
-    CoreErrorType.ConfigurationError,
-    SUBAGENT_COMPUTER_USE_UNAVAILABLE_MESSAGE,
-    {
-      context: {
-        agentType: request.agentType,
-        code: SUBAGENT_COMPUTER_USE_UNAVAILABLE_CODE,
-        ...(explicitServer ? { mcpServer: explicitServer } : {}),
-        ...(explicitTool ? { mcpTool: explicitTool } : {}),
-        ...(explicitSkill ? { skill: explicitSkill } : {}),
-      },
-      recoverable: true,
-    },
-  );
-}
-
-function isUniqueOfficialSkillRequest(
-  skills: readonly SkillContent["metadata"][],
-  requestName: string,
-  cuaPolicy: Pick<OfficialCuaPolicy, "isOfficialSkill">,
-): boolean {
-  if (requestName.includes(":")) return false;
-  const matches = skills.filter((skill) => matchesSkillRequestName(skill, requestName));
-  return matches.length === 1 && matches[0] !== undefined && cuaPolicy.isOfficialSkill(matches[0]);
-}
-
-function createSubagentComputerUseUnavailableError(skillName: string) {
-  return createCoreError(
-    CoreErrorType.ToolExecutionFailed,
-    SUBAGENT_COMPUTER_USE_UNAVAILABLE_MESSAGE,
-    {
-      context: {
-        code: SUBAGENT_COMPUTER_USE_UNAVAILABLE_CODE,
-        skill: skillName,
-        toolName: "Skill",
-      },
-      recoverable: true,
-    },
-  );
-}
-
-function matchesSkillRequestName(skill: SkillContent["metadata"], requestName: string): boolean {
-  return skill.name === requestName || skill.qualifiedName === requestName;
 }
 
 function traceStringAttribute(

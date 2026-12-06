@@ -52,6 +52,11 @@ export interface WorkflowConcurrencyPort {
 
 interface WorkflowConcurrencyGovernor extends WorkflowConcurrencyPort {
   /**
+   * 普通子代理用的真实准入端口：与 dynamic-workflow 共享同一按 provider/model 分桶的
+   * AIMD 状态机与冷却队列，避免多路并发子代理齐刷刷撞 429，同时保持主代理 observer 不被阻塞。
+   */
+  admitting(runId: string): ModelRequestAdmission;
+  /**
    * 主代理用的 admission：acquire 立即放行——不排队、不看冷却——但**计入 inFlight**
    * 且喂信号（它的请求 provider 同样看得见）。主代理的 turn 永不被 workflow 流量阻塞。
    */
@@ -87,7 +92,7 @@ interface Waiter {
   runId: string;
   resolve: (ticket: ModelRequestAdmissionTicket) => void;
   reject: (reason: unknown) => void;
-  signal: AbortSignal;
+  signal?: AbortSignal;
   onAbort: () => void;
 }
 
@@ -113,7 +118,7 @@ const defaultSchedule = (callback: () => void, delayMs: number): (() => void) =>
   return () => clearTimeout(timer);
 };
 
-function createWorkflowConcurrencyGovernor(
+export function createWorkflowConcurrencyGovernor(
   options: WorkflowConcurrencyGovernorOptions,
 ): WorkflowConcurrencyGovernor {
   const now = options.now ?? Date.now;
@@ -282,7 +287,7 @@ function createWorkflowConcurrencyGovernor(
       const queue = bucket.queues.get(runId)!;
       const waiter = queue.shift()!;
       if (queue.length === 0) bucket.queues.delete(runId);
-      waiter.signal.removeEventListener("abort", waiter.onAbort);
+      waiter.signal?.removeEventListener("abort", waiter.onAbort);
       waiter.resolve(grant(bucket, runId));
     }
     fanOut(bucket, bucket.controller.waiters(now(), waiterCount(bucket)));
@@ -296,9 +301,13 @@ function createWorkflowConcurrencyGovernor(
     return grant(bucket, runId);
   };
 
-  const admit: WorkflowConcurrencyPort["admit"] = (runId, key, signal) => {
+  const admitInternal = (
+    runId: string,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<ModelRequestAdmissionTicket> => {
     const bucket = bucketFor(key);
-    if (signal.aborted) return Promise.reject(abortedError(signal));
+    if (signal?.aborted) return Promise.reject(abortedError(signal));
     return new Promise<ModelRequestAdmissionTicket>((resolve, reject) => {
       const waiter: Waiter = { runId, resolve, reject, signal, onAbort: () => {} };
       waiter.onAbort = () => {
@@ -308,17 +317,20 @@ function createWorkflowConcurrencyGovernor(
           if (index >= 0) queue.splice(index, 1);
           if (queue.length === 0) bucket.queues.delete(runId);
         }
-        reject(abortedError(signal));
+        reject(signal ? abortedError(signal) : new Error("workflow request admission aborted"));
         fanOut(bucket, bucket.controller.waiters(now(), waiterCount(bucket)));
         armCooldownWake(bucket);
       };
-      signal.addEventListener("abort", waiter.onAbort, { once: true });
+      signal?.addEventListener("abort", waiter.onAbort, { once: true });
       const queue = bucket.queues.get(runId) ?? [];
       queue.push(waiter);
       bucket.queues.set(runId, queue);
       drain(bucket);
     });
   };
+
+  const admit: WorkflowConcurrencyPort["admit"] = (runId, key, signal) =>
+    admitInternal(runId, key, signal);
 
   const subscribe: WorkflowConcurrencyPort["subscribe"] = (runId, listener) => {
     const set = listeners.get(runId) ?? new Set();
@@ -338,9 +350,15 @@ function createWorkflowConcurrencyGovernor(
       Promise.resolve(grant(bucketFor(workflowConcurrencyKey(model)), OBSERVER_RUN_ID)),
   };
 
+  const admitting = (runId: string): ModelRequestAdmission => ({
+    tryAcquire: ({ model }) => tryAdmit(runId, workflowConcurrencyKey(model)),
+    acquire: ({ model, signal }) => admitInternal(runId, workflowConcurrencyKey(model), signal),
+  });
+
   return {
     tryAdmit,
     admit,
+    admitting,
     subscribe,
     observer: () => observerAdmission,
     snapshot(key) {

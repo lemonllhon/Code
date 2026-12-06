@@ -53,6 +53,7 @@ export function buildExploreAgentPrompt(options: ExploreAgentPromptOptions): str
     "- NEVER use Bash for: mkdir, touch, rm, cp, mv, git add, git commit, npm install, pip install, or any file creation/modification",
     "- Adapt your search approach based on the thoroughness level specified by the caller",
     "- Communicate your final report directly as a regular message - do NOT attempt to create files",
+    "- Organize findings concisely: Conclusion first, then Key Files (`absolute/path:line`), then any remaining open questions or dependencies",
     "",
     "NOTE: You are meant to be a fast agent that returns output as quickly as possible. In order to achieve this you must:",
     "- Make efficient use of the tools that you have at your disposal: be smart about how you search for files and implementations",

@@ -77,6 +77,9 @@ export function enqueueBackgroundTaskNotification(
       admitted = true;
     }
   };
+  const waveId = task?.type === "local_agent" ? task.waveId : undefined;
+  const immediateWake =
+    task?.type === "local_agent" && waveId !== undefined ? task.status !== "completed" : true;
   this.enqueueRuntimeCommand({
     branchGeneration,
     ensureAdmitted,
@@ -88,6 +91,8 @@ export function enqueueBackgroundTaskNotification(
     originMeta: notification.originMeta,
     taskId: notification.taskId,
     taskLifecycleId: task?.lifecycleId,
+    ...(waveId ? { waveId } : {}),
+    immediateWake,
     text: notification.text,
     toolName: notification.toolName,
     traceContext: notification.traceContext,

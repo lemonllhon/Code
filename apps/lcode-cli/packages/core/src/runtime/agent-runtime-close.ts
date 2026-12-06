@@ -1,5 +1,6 @@
 import { settleSessionStoreDependentCloseWork } from "./methods/session-store-dependent-close-work.js";
 import { cancelIdleBackgroundCompact } from "./methods/compact-background-idle.js";
+import { disposeBackgroundWaveCoalescer } from "./methods/background-wave-coalescer.js";
 import type { AgentRuntimeInternal } from "./internal.js";
 import { isTerminalRuntimeTask } from "../runtime-task/registry.js";
 import { disposeNodeReplSession } from "../tool/handlers/node-repl.js";
@@ -120,6 +121,7 @@ export function beginShutdown(this: AgentRuntimeCloseContext): void {
     });
   this.backgroundCompact?.dispose();
   cancelIdleBackgroundCompact(this);
+  disposeBackgroundWaveCoalescer(this);
   for (const task of Object.values(this.runtimeTaskRegistry.all())) {
     if (task.type !== "local_agent" || isTerminalRuntimeTask(task)) continue;
     const stop = this.subagentPort?.stopTask?.(task.taskId);

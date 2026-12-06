@@ -13,16 +13,14 @@ import {
   createSessionEvent,
   createSessionId,
   createTraceId,
-  getModelUsageTotalTokens,
-  hasModelUsage,
   isCoreError,
   traceContextToLogContext,
   type AgentBackgroundedOutput,
+  type AgentObservedFile,
   type BackgroundResultOriginMeta,
   type AgentCompletedOutput,
   type AgentOutput,
   type Logger,
-  type ModelUsage,
   type SessionEvent,
   type SessionId,
   type SubagentLaunchOptions,
@@ -64,6 +62,8 @@ import {
   type RuntimeTaskRegistry,
   type RuntimeTaskSnapshot,
 } from "../runtime-task/registry.js";
+import { findWritableScopeConflict, normalizeSubagentWritablePaths } from "./write-scope.js";
+import { aggregateSubagentModelUsage, resolveSubagentToolUseCount } from "./usage-aggregation.js";
 
 export interface ExploreSubagentRuntimeRequest {
   agentId: string;
@@ -86,6 +86,7 @@ export interface ExploreSubagentRuntimeRequest {
   systemPrompt?: string;
   workingDirectory: string;
   workspaceRoot: string;
+  writablePaths?: readonly string[];
   traceContext: TraceContext;
 }
 
@@ -93,6 +94,7 @@ export interface ExploreSubagentRuntimeResult {
   response: string;
   traceId: TraceContext["traceId"];
   events: SessionEvent[];
+  observedFiles?: AgentObservedFile[];
 }
 
 export interface ParentTaskNotificationCommand {
@@ -207,7 +209,18 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
       runOptions?: SubagentRunOptions,
     ): Promise<AgentOutput> {
       assertSubagentRunAdmission(options);
-      const { profile, request } = resolveAgentProfileForRequest(profiles, rawRequest);
+      const { profile, request: resolvedRequest } = resolveAgentProfileForRequest(
+        profiles,
+        rawRequest,
+      );
+      const writablePaths = normalizeSubagentWritablePaths(
+        resolvedRequest.writablePaths,
+        resolvedRequest.workingDirectory,
+        resolvedRequest.workspaceRoot,
+      );
+      const request =
+        writablePaths === undefined ? resolvedRequest : { ...resolvedRequest, writablePaths };
+      assertNoWritableScopeConflict(registry, request);
       const lifecycle = createSubagentLifecycle(options, request, profile);
       const startedAt = new Date(lifecycle.startedAt);
       const runMethodSettled = createSubagentSessionReadyGate();
@@ -219,6 +232,8 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
       try {
         await writeAgentMetadataFile(lifecycle, request, "running");
         assertSubagentRunAdmission(options);
+        // 必须在 await 之后、registry.register 之前再做一次同步冲突复核，防止同批并发启动穿过 await 竞态。
+        assertNoWritableScopeConflict(registry, request);
         registry.register(
           createRuntimeTaskSnapshot({
             isBackgrounded: false,
@@ -494,7 +509,18 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
       startOptions?: SubagentStartOptions,
     ): Promise<AgentBackgroundedOutput> {
       assertSubagentRunAdmission(options);
-      const { profile, request } = resolveAgentProfileForRequest(profiles, rawRequest);
+      const { profile, request: resolvedRequest } = resolveAgentProfileForRequest(
+        profiles,
+        rawRequest,
+      );
+      const writablePaths = normalizeSubagentWritablePaths(
+        resolvedRequest.writablePaths,
+        resolvedRequest.workingDirectory,
+        resolvedRequest.workspaceRoot,
+      );
+      const request =
+        writablePaths === undefined ? resolvedRequest : { ...resolvedRequest, writablePaths };
+      assertNoWritableScopeConflict(registry, request);
       const lifecycle = createSubagentLifecycle(options, request, profile);
       const startedAt = new Date(lifecycle.startedAt);
       const output = createAgentBackgroundedOutput(request, lifecycle);
@@ -502,6 +528,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
       try {
         await writeAgentMetadataFile(lifecycle, request, "running");
         assertSubagentRunAdmission(options);
+        assertNoWritableScopeConflict(registry, request);
         // metadata 是最后一个异步准备。此后到 settlement retain 之间不能再 await，
         // 否则 shutdown stable drain 可能观察为空后才出现 provider work。
         registry.register(
@@ -1233,6 +1260,7 @@ async function runAgentToCompletion(
       systemPrompt: lifecycle.profile.systemPrompt,
       workingDirectory: request.workingDirectory,
       workspaceRoot: request.workspaceRoot,
+      ...(request.writablePaths ? { writablePaths: request.writablePaths } : {}),
       traceContext: lifecycle.childTraceContext,
     },
     runOptions,
@@ -1241,7 +1269,7 @@ async function runAgentToCompletion(
   // persist 后调用。回落只保证兼容，不改变生产链路的 persist-before-spawn 顺序。
   await notifySessionReady();
 
-  const usage = aggregateModelUsage(childResult.events);
+  const usage = aggregateSubagentModelUsage(childResult.events);
   const totalTokens = usage?.totalTokens;
   const totalToolUseCount = resolveSubagentToolUseCount(childResult.events);
   const totalDurationMs = Date.now() - lifecycle.startedAt;
@@ -1262,6 +1290,9 @@ async function runAgentToCompletion(
     totalDurationMs,
     ...(totalTokens === undefined ? {} : { totalTokens }),
     ...(usage === undefined ? {} : { usage }),
+    ...(childResult.observedFiles && childResult.observedFiles.length > 0
+      ? { observedFiles: childResult.observedFiles }
+      : {}),
   };
 
   return { events: childResult.events, output };
@@ -1614,7 +1645,38 @@ function createRuntimeTaskSnapshot(input: {
     traceContext: input.lifecycle.runTraceContext,
     type: "local_agent",
     turnId: input.request.turnId,
+    ...(input.request.waveId || input.request.turnId
+      ? { waveId: input.request.waveId ?? `turn:${input.request.turnId}` }
+      : {}),
+    ...(input.request.writablePaths ? { writablePaths: input.request.writablePaths } : {}),
   };
+}
+
+function assertNoWritableScopeConflict(
+  registry: RuntimeTaskRegistry,
+  request: SubagentRunRequest,
+): void {
+  const conflict = findWritableScopeConflict({
+    registry,
+    branchGeneration: registry.getActiveBranchGeneration?.(),
+    candidatePaths: request.writablePaths,
+    workspaceRoot: request.workspaceRoot,
+  });
+  if (!conflict) return;
+  throw createCoreError(
+    CoreErrorType.ToolExecutionFailed,
+    `Write scope conflict: "${conflict.candidatePath}" overlaps active subagent ${conflict.conflictingAgentId} ("${conflict.conflictingDescription}") holding "${conflict.heldPath}". Split writable_paths into disjoint paths or wait for that subagent to finish.`,
+    {
+      context: {
+        code: AgentErrorCode.WRITE_SCOPE_CONFLICT,
+        conflictingAgentId: conflict.conflictingAgentId,
+        candidatePath: conflict.candidatePath,
+        heldPath: conflict.heldPath,
+        parentToolCallId: request.parentToolCallId,
+      },
+      recoverable: true,
+    },
+  );
 }
 
 function isRuntimeTaskExecutionCurrent(
@@ -1724,6 +1786,7 @@ async function finalizeBackgroundCompletion(
     totalTokens: completed.output.totalTokens,
     totalToolUseCount: completed.output.totalToolUseCount,
     usage: completed.output.usage,
+    observedFiles: completed.output.observedFiles,
   });
   const completedAt = new Date();
   const task = commitRuntimeTaskTerminal(registry, lifecycle, (current) => ({
@@ -2425,107 +2488,6 @@ async function writeAgentMetadataFile(
       2,
     )}\n`,
   );
-}
-
-function aggregateModelUsage(events: SessionEvent[]): ModelUsage | undefined {
-  let usage: ModelUsage | undefined;
-
-  for (const event of events) {
-    if (event.type !== SessionEventType.ModelComplete) continue;
-    const payload = event.payload;
-    if (!isRecord(payload) || !isRecord(payload.usage)) {
-      continue;
-    }
-
-    const modelUsage = payload.usage as ModelUsage;
-    if (!hasModelUsage(modelUsage)) continue;
-    usage ??= {};
-    addUsage(usage, modelUsage);
-  }
-
-  return usage;
-}
-
-function resolveSubagentToolUseCount(events: SessionEvent[]): number {
-  let turnCompleteToolCallCount = 0;
-  let sawTurnCompleteToolCallCount = false;
-
-  for (const event of events) {
-    if (event.type !== SessionEventType.TurnComplete || !isRecord(event.payload)) {
-      continue;
-    }
-    const toolCallCount = event.payload.toolCallCount;
-    if (typeof toolCallCount !== "number" || !Number.isFinite(toolCallCount)) {
-      continue;
-    }
-    sawTurnCompleteToolCallCount = true;
-    turnCompleteToolCallCount += toolCallCount;
-  }
-
-  if (sawTurnCompleteToolCallCount) {
-    return turnCompleteToolCallCount;
-  }
-
-  // ToolCallResult/ToolCallError 会直接 append 到 event store，
-  // 不一定回填进 child TurnResult.events；child TurnComplete 里的 toolCallCount
-  // 才是运行时 loopState 累计出的权威子 agent 工具调用数。
-  return events.filter(
-    (event) =>
-      event.type === SessionEventType.ToolCallResult ||
-      event.type === SessionEventType.ToolCallError,
-  ).length;
-}
-
-function addUsage(target: ModelUsage, next: ModelUsage): void {
-  addOptionalUsageNumber(target, "inputTokens", next.inputTokens);
-  addOptionalUsageNumber(target, "outputTokens", next.outputTokens);
-  addOptionalUsageNumber(target, "totalTokens", resolveTotalTokens(next));
-  addOptionalUsageNumber(target, "cacheReadTokens", next.cacheReadTokens);
-  addOptionalUsageNumber(target, "cacheWriteTokens", next.cacheWriteTokens);
-  addOptionalUsageNumber(target, "reasoningTokens", next.reasoningTokens);
-  const webSearchRequests = next.serverToolUse?.webSearchRequests ?? 0;
-  const webFetchRequests = next.serverToolUse?.webFetchRequests ?? 0;
-  if (webSearchRequests > 0 || webFetchRequests > 0) {
-    target.serverToolUse ??= {};
-    target.serverToolUse.webSearchRequests =
-      (target.serverToolUse.webSearchRequests ?? 0) + webSearchRequests;
-    target.serverToolUse.webFetchRequests =
-      (target.serverToolUse.webFetchRequests ?? 0) + webFetchRequests;
-  }
-}
-
-function addOptionalUsageNumber(
-  target: ModelUsage,
-  key: keyof Pick<
-    ModelUsage,
-    | "inputTokens"
-    | "outputTokens"
-    | "totalTokens"
-    | "cacheReadTokens"
-    | "cacheWriteTokens"
-    | "reasoningTokens"
-  >,
-  value: number | undefined,
-): void {
-  if (value === undefined) return;
-  target[key] = (target[key] ?? 0) + value;
-}
-
-function resolveTotalTokens(usage: ModelUsage): number | undefined {
-  if (usage.totalTokens !== undefined) return usage.totalTokens;
-  if (
-    usage.inputTokens === undefined &&
-    usage.outputTokens === undefined &&
-    usage.cacheReadTokens === undefined &&
-    usage.cacheWriteTokens === undefined
-  ) {
-    return undefined;
-  }
-  return getModelUsageTotalTokens(usage);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function resolveAllowedTools(

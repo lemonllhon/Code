@@ -79,6 +79,13 @@ export const AgentInputSchema = z.object({
     .describe(
       "Set to true to run this agent in the background. End your turn when independent work is done; a completion notification will deliver its result. Do not poll it with TaskOutput.",
     ),
+  writable_paths: z
+    .array(z.string().min(1).max(1000))
+    .max(16)
+    .optional()
+    .describe(
+      "Optional exclusive write scope (file or directory paths) for concurrent writable subagents. Overlaps with active subagents are rejected fail-fast, and out-of-scope Edit/Write calls are blocked while read-only tools remain allowed.",
+    ),
 });
 
 export type AgentInput = z.infer<typeof AgentInputSchema>;
@@ -88,6 +95,14 @@ export const AgentInputJsonSchema = toToolJsonSchema(AgentInputSchema);
 export interface AgentTextContentBlock {
   type: "text";
   text: string;
+}
+
+export interface AgentObservedFile {
+  file_path: string;
+  offset?: number;
+  limit?: number;
+  revisionId?: string;
+  modified?: boolean;
 }
 
 export interface AgentCompletedOutput {
@@ -101,6 +116,7 @@ export interface AgentCompletedOutput {
   totalDurationMs: number;
   totalTokens?: number;
   usage?: ModelUsage;
+  observedFiles?: AgentObservedFile[];
 }
 
 export interface AgentBackgroundedOutput {
@@ -125,6 +141,16 @@ export const AgentTextContentBlockSchema = z
   })
   .strict();
 
+export const AgentObservedFileSchema = z
+  .object({
+    file_path: z.string().min(1),
+    offset: z.number().int().positive().optional(),
+    limit: z.number().int().positive().optional(),
+    revisionId: z.string().optional(),
+    modified: z.boolean().optional(),
+  })
+  .strict();
+
 export const AgentCompletedOutputSchema = z
   .object({
     status: z.literal("completed"),
@@ -137,6 +163,7 @@ export const AgentCompletedOutputSchema = z
     totalDurationMs: z.number().int().nonnegative(),
     totalTokens: z.number().int().nonnegative().optional(),
     usage: z.record(z.unknown()).optional(),
+    observedFiles: z.array(AgentObservedFileSchema).max(12).optional(),
   })
   .strict();
 
@@ -182,6 +209,7 @@ export const AgentErrorCode = {
   BACKGROUND_UNAVAILABLE: "agent_background_unavailable",
   UNKNOWN_AGENT_TYPE: "agent_unknown_type",
   CHILD_RUNTIME_FAILED: "agent_child_runtime_failed",
+  WRITE_SCOPE_CONFLICT: "agent_write_scope_conflict",
 } as const;
 
 export type AgentErrorCode = (typeof AgentErrorCode)[keyof typeof AgentErrorCode];

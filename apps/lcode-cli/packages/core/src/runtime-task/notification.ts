@@ -6,6 +6,15 @@ import type {
 } from "@lcode/contracts";
 import type { RuntimeTaskType } from "./registry.js";
 import { formatWorkflowProviderStopError } from "./workflow-notification-copy.js";
+import {
+  escapeLocalBashXml,
+  escapeXml,
+  formatLocalAgentUsage,
+  formatUsage,
+  truncateTaskNotification,
+} from "./notification-xml.js";
+
+export { escapeXml, truncateTaskNotification } from "./notification-xml.js";
 
 export {
   formatWorkflowEscalationNotification,
@@ -14,8 +23,6 @@ export {
   type WorkflowEscalationNotificationInput,
   type WorkflowStallNotificationInput,
 } from "./workflow-notification-copy.js";
-
-const TASK_NOTIFICATION_MAX_CHARS = 120_000;
 
 export interface TaskNotificationInput {
   agentId?: string;
@@ -44,6 +51,8 @@ export interface TaskNotificationInput {
    */
   deliveryGuidance?: boolean;
   result?: string;
+  /** 本地子代理有界只读观察文件列表，在 <result> 之后作为独立 XML 节输出，避免被转义进正文。 */
+  observedFilesSummary?: string;
   status: string;
   /**
    * dwf run 的真实终态词：`status` 是后台任务追踪器
@@ -149,6 +158,11 @@ function formatLocalAgentTaskNotification(input: TaskNotificationInput): string 
   lines.push(`<summary>${escapeXml(input.summary)}</summary>`);
   if (input.result !== undefined) lines.push(`<result>${escapeXml(input.result)}</result>`);
   if (input.error !== undefined) lines.push(`<error>${escapeXml(input.error)}</error>`);
+  if (input.observedFilesSummary) {
+    lines.push(
+      `<subagent_observed_files>\n${escapeXml(input.observedFilesSummary)}\n</subagent_observed_files>`,
+    );
+  }
 
   const usage = formatLocalAgentUsage(input.usage);
   if (usage) lines.push(usage);
@@ -331,90 +345,4 @@ function workflowDeliveryGuidance(input: {
     ...artifactsShort,
     "If the script itself was wrong, a corrected script submitted with AmendWorkflow re-uses the finished work; if the process died (error code Interrupted), the run is resumable as-is.",
   ].join("\n");
-}
-
-function formatLocalAgentUsage(input: TaskNotificationInput["usage"]): string | undefined {
-  if (!input) return undefined;
-  const segments: string[] = [];
-  const totalTokens = input.totalTokens ?? input.modelUsage?.totalTokens;
-  if (totalTokens !== undefined) {
-    segments.push(`<subagent_tokens>${totalTokens}</subagent_tokens>`);
-  }
-  if (input.toolUseCount !== undefined) {
-    segments.push(`<tool_uses>${input.toolUseCount}</tool_uses>`);
-  }
-  if (input.durationMs !== undefined) {
-    segments.push(`<duration_ms>${input.durationMs}</duration_ms>`);
-  }
-  if (segments.length === 0) return undefined;
-  return `<usage>${segments.join("")}</usage>`;
-}
-
-function formatUsage(input: TaskNotificationInput["usage"]): string[] {
-  if (!input) return [];
-  const lines: string[] = [];
-  if (input.totalTokens !== undefined) {
-    lines.push(`<total-tokens>${input.totalTokens}</total-tokens>`);
-  }
-  if (input.toolUseCount !== undefined) {
-    lines.push(`<tool-uses>${input.toolUseCount}</tool-uses>`);
-  }
-  if (input.durationMs !== undefined) {
-    lines.push(`<duration-ms>${input.durationMs}</duration-ms>`);
-  }
-  if (input.modelUsage?.inputTokens !== undefined) {
-    lines.push(`<input-tokens>${input.modelUsage.inputTokens}</input-tokens>`);
-  }
-  if (input.modelUsage?.outputTokens !== undefined) {
-    lines.push(`<output-tokens>${input.modelUsage.outputTokens}</output-tokens>`);
-  }
-  if (input.modelUsage?.cacheReadTokens !== undefined) {
-    lines.push(`<cache-read-tokens>${input.modelUsage.cacheReadTokens}</cache-read-tokens>`);
-  }
-  if (input.modelUsage?.cacheWriteTokens !== undefined) {
-    lines.push(`<cache-write-tokens>${input.modelUsage.cacheWriteTokens}</cache-write-tokens>`);
-  }
-  if (input.modelUsage?.reasoningTokens !== undefined) {
-    lines.push(`<reasoning-tokens>${input.modelUsage.reasoningTokens}</reasoning-tokens>`);
-  }
-  return lines;
-}
-
-export function truncateTaskNotification(value: string): string {
-  if (value.length <= TASK_NOTIFICATION_MAX_CHARS) return value;
-  return `${value.slice(0, TASK_NOTIFICATION_MAX_CHARS)}\n[truncated]`;
-}
-
-export function escapeXml(value: string): string {
-  return value.replace(/[<>&'"]/gu, (char) => {
-    switch (char) {
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "&":
-        return "&amp;";
-      case "'":
-        return "&apos;";
-      case '"':
-        return "&quot;";
-      default:
-        return char;
-    }
-  });
-}
-
-function escapeLocalBashXml(value: string): string {
-  return value.replace(/[<>&]/gu, (char) => {
-    switch (char) {
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "&":
-        return "&amp;";
-      default:
-        return char;
-    }
-  });
 }

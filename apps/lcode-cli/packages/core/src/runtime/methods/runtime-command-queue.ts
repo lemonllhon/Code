@@ -10,6 +10,7 @@ import type {
   ForegroundPromotionLeaseMode,
 } from "../types.js";
 import { runRuntimeCommand, runTaskNotificationBatch } from "./runtime-command-execution.js";
+import { collectHeldWaveNotificationIds } from "./background-wave-coalescer.js";
 export {
   finishForegroundExecution,
   stopActiveForegroundExecution,
@@ -70,7 +71,8 @@ export async function drainRuntimeCommandQueue(this: AgentRuntimeInternal): Prom
   if (
     !deferred.size &&
     this.runtimeCommandQueue.hasPending() &&
-    this.foregroundPromotionLease === undefined
+    this.foregroundPromotionLease === undefined &&
+    collectHeldWaveNotificationIds(this, deferred).size < this.runtimeCommandQueue.size()
   ) {
     await this.drainRuntimeCommandQueue();
   }
@@ -81,7 +83,13 @@ function dequeueNextRunnableBatch(
   deferred: ReadonlySet<RuntimeCommandId>,
 ): readonly RuntimeCommand[] {
   const lease = this.foregroundPromotionLease;
-  if (!lease) return this.runtimeCommandQueue.dequeueNextBatch(deferred);
+  if (!lease) {
+    const heldWaveIds = collectHeldWaveNotificationIds(this, deferred);
+    if (heldWaveIds.size === 0) return this.runtimeCommandQueue.dequeueNextBatch(deferred);
+    const combinedDeferred = new Set<RuntimeCommandId>(deferred);
+    for (const id of heldWaveIds) combinedDeferred.add(id);
+    return this.runtimeCommandQueue.dequeueNextBatch(combinedDeferred);
+  }
 
   const promotedCommand = this.runtimeCommandQueue
     .snapshot()

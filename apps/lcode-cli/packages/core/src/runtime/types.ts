@@ -152,6 +152,8 @@ export interface AgentRuntimeConfig {
     inactivityTimeoutMs?: number;
     autoBackgroundMs?: number;
     backgroundBashMaxMs?: number;
+    /** 同波次后台子代理通知汇聚的最长防长尾等待时间（ms）；0 表示不汇聚立即唤醒。 */
+    waveCoalesceMaxWaitMs?: number;
     maxTurns?: number;
     outputRootDir?: string;
     profiles?: readonly AgentProfile[];
@@ -423,7 +425,12 @@ export interface AgentRuntimeDeps {
    * 包装（受闸门约束），主 runtime 拿治理器的 observer（只喂信号）；缺席即不设闸门。
    */
   modelRequestAdmission?: ModelRequestAdmission;
-  /** Workflow actors share a file-operation gate; ordinary sessions leave it absent. */
+  /**
+   * 普通子代理的模型请求准入端口：与主代理 observer 分离，使并发子代理受同一进程级 AIMD
+   * 并发闸门与冷却排队治理，而不阻塞主会话交互回合；缺席时回退继承 `modelRequestAdmission`。
+   */
+  subagentModelRequestAdmission?: ModelRequestAdmission;
+  /** Session-scoped workspace RW admission shared across main, subagents and workflow actors. */
   toolOperationAdmission?: ToolOperationAdmissionPort;
   workflowPort?: WorkflowPort;
   /** workflow run 的提交/观察/取消端口；存在即 CreateWorkflow 真启动，缺席则回占位诊断。 */

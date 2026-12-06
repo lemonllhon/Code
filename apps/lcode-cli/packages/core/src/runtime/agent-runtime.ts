@@ -5,6 +5,7 @@ import {
   type PromptRunInstruction,
 } from "@lcode/shared";
 import { CapabilityExposureModeSchema } from "@lcode/contracts";
+import { SubagentEvidenceIndex } from "../subagent/evidence-summary.js";
 import {
   createDenyPermissionBroker,
   createRootTraceContext,
@@ -168,10 +169,13 @@ export class AgentRuntime {
   private sessionShellPreparationRevision = 0;
   /** 模型请求准入端口；随每次模型请求进调用上下文。 */
   private modelRequestAdmission?: AgentRuntimeDeps["modelRequestAdmission"];
+  private subagentModelRequestAdmission?: AgentRuntimeDeps["subagentModelRequestAdmission"];
+  private toolOperationAdmission?: AgentRuntimeDeps["toolOperationAdmission"];
   private sessionModelSelection: ModelSelection | undefined;
   private messageHistory: MessageHistory;
   private readFileState: ReadFileStateMap;
   private workspaceReadStates = new Map<string, ReadFileStateMap>();
+  private subagentEvidenceIndex = new SubagentEvidenceIndex();
   private cachedTools: ModelToolContract[] | null = null;
   private contextBuilder: ContextBuilder | null = null;
   private contextInitialized = false;
@@ -324,6 +328,8 @@ export class AgentRuntime {
     this.resolveSessionShellSelection = deps.resolveSessionShellSelection;
     this.resolveSessionProviderPolicy = deps.resolveSessionProviderPolicy;
     this.modelRequestAdmission = deps.modelRequestAdmission;
+    this.subagentModelRequestAdmission = deps.subagentModelRequestAdmission;
+    this.toolOperationAdmission = deps.toolOperationAdmission;
     // 旧会话的选择缺失不能阻断历史恢复；不在这里制造默认模型。
     this.sessionModelSelection =
       config.modelSelection && cloneModelSelection(config.modelSelection);

@@ -76,17 +76,28 @@ export interface RuntimeTaskSnapshot extends SubagentTaskSnapshot {
   traceContext?: TraceContext;
   turnId?: TurnId;
   usage?: RuntimeTaskUsageSnapshot;
+  /** 后台派发波次标识；仅用于同分支同波次后台子代理的完成通知汇聚。 */
+  waveId?: string;
+  /** 活跃子代理声明的规范独占写范围；任务进入终态或移除后自动释放。 */
+  writablePaths?: readonly string[];
 }
+
+export type RuntimeTaskSettledListener = (
+  task: RuntimeTaskSnapshot | undefined,
+  taskId: string,
+) => void;
 
 export interface RuntimeTaskRegistry {
   all(): Record<string, RuntimeTaskSnapshot>;
   get(id: string): RuntimeTaskSnapshot | undefined;
+  getActiveBranchGeneration?(): number;
   drainMessages(id: string): RuntimeTaskPendingMessage[];
   queueMessage(id: string, message: RuntimeTaskPendingMessage): RuntimeTaskSnapshot | undefined;
   register(task: RuntimeTaskSnapshot): void;
   remove(id: string): void;
   requestBackground(id: string): boolean;
   setActiveBranchGeneration?(generation: number): void;
+  subscribeTaskSettled?(listener: RuntimeTaskSettledListener): () => void;
   update(
     id: string,
     patcher: (task: RuntimeTaskSnapshot) => RuntimeTaskSnapshot,
@@ -120,6 +131,7 @@ const TERMINAL_STATUSES = new Set<RuntimeTaskSnapshot["status"]>([
 export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
   private activeBranchGeneration = 0;
   private readonly backgroundWaiters = new Map<string, Set<RuntimeTaskWaiter>>();
+  private readonly settledListeners = new Set<RuntimeTaskSettledListener>();
   private readonly tasks = new Map<string, RuntimeTaskSnapshot>();
   private readonly terminalWaiters = new Map<string, Set<RuntimeTaskWaiter>>();
 
@@ -134,8 +146,19 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
     this.resolveIfBackgrounded(stamped.taskId, stamped);
   }
 
+  getActiveBranchGeneration(): number {
+    return this.activeBranchGeneration;
+  }
+
   setActiveBranchGeneration(generation: number): void {
     this.activeBranchGeneration = generation;
+  }
+
+  subscribeTaskSettled(listener: RuntimeTaskSettledListener): () => void {
+    this.settledListeners.add(listener);
+    return () => {
+      this.settledListeners.delete(listener);
+    };
   }
 
   update(
@@ -161,9 +184,12 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
   }
 
   remove(id: string): void {
-    this.tasks.delete(id);
+    const existed = this.tasks.delete(id);
     this.resolveTerminalWaiters(id, undefined);
     this.resolveBackgroundWaiters(id, undefined);
+    if (existed) {
+      this.notifyTaskSettled(undefined, id);
+    }
   }
 
   get(id: string): RuntimeTaskSnapshot | undefined {
@@ -245,6 +271,13 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
     if (isTerminalRuntimeTask(task)) {
       this.resolveTerminalWaiters(id, task);
       this.resolveBackgroundWaiters(id, undefined);
+      this.notifyTaskSettled(task, id);
+    }
+  }
+
+  private notifyTaskSettled(task: RuntimeTaskSnapshot | undefined, taskId: string): void {
+    for (const listener of Array.from(this.settledListeners)) {
+      listener(task, taskId);
     }
   }
 

@@ -18,6 +18,10 @@ export interface SubagentRunRequest {
   callerCanReadOutputFile?: boolean;
   workingDirectory: string;
   workspaceRoot: string;
+  /** 可选声明式独占写范围（文件或目录路径）；用于并发可写子代理写冲突隔离。 */
+  writablePaths?: readonly string[];
+  /** 同轮次后台派生波次标识；用于同波次后台完成通知的确定性汇聚。 */
+  waveId?: string;
   trace: TraceContext;
 }
 
@@ -64,6 +68,10 @@ export interface SubagentSendMessageRequest {
   message: string;
   workingDirectory: string;
   workspaceRoot: string;
+  /** 可选声明式独占写范围（文件或目录路径）；用于并发可写子代理写冲突隔离。 */
+  writablePaths?: readonly string[];
+  /** 同轮次后台派生波次标识；用于同波次后台完成通知的确定性汇聚。 */
+  waveId?: string;
   trace: TraceContext;
 }
 

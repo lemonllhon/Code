@@ -1,5 +1,6 @@
-import type { ModelUsage } from "@lcode/contracts";
+import type { AgentObservedFile, ModelUsage } from "@lcode/contracts";
 import { formatTaskNotification } from "../runtime-task/notification.js";
+import { formatObservedFileLines } from "./evidence-summary.js";
 
 type LocalAgentTaskNotificationStatus = "completed" | "failed" | "stopped";
 
@@ -16,13 +17,16 @@ interface LocalAgentTaskNotificationInput {
   totalTokens?: number;
   totalToolUseCount?: number;
   usage?: ModelUsage;
+  observedFiles?: readonly AgentObservedFile[];
 }
 
 export function formatLocalAgentTaskNotification(input: LocalAgentTaskNotificationInput): string {
+  const observedFilesSummary = formatObservedFileLines(input.observedFiles);
   return formatTaskNotification({
     agentId: input.agentId,
     description: input.description,
     error: input.error,
+    observedFilesSummary,
     outputFile: input.outputFile,
     result: input.result,
     status: input.status,

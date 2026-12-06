@@ -17,6 +17,7 @@ import {
 import { TASK_TOOL_NAME } from "../compat.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { formatAgentProfilesForPrompt, type AgentProfile } from "../../subagent/profile.js";
+import { formatObservedFilesForModel } from "../../subagent/evidence-summary.js";
 import { buildInvestigationHandoff } from "./investigation-handoff.js";
 
 const MAX_AGENT_MODEL_BYTES = 120_000;
@@ -47,6 +48,21 @@ const AGENT_TOOL_OUTPUT_SCHEMA = {
         totalDurationMs: { type: "integer", minimum: 0 },
         totalTokens: { type: "integer", minimum: 0 },
         usage: { type: "object", additionalProperties: true },
+        observedFiles: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              file_path: { type: "string" },
+              offset: { type: "integer", minimum: 1 },
+              limit: { type: "integer", minimum: 1 },
+              revisionId: { type: "string" },
+              modified: { type: "boolean" },
+            },
+            required: ["file_path"],
+            additionalProperties: false,
+          },
+        },
       },
       required: ["status", "agentId", "prompt", "content", "totalToolUseCount", "totalDurationMs"],
       additionalProperties: false,
@@ -116,7 +132,7 @@ function buildAgentProviderDescription(
     "- The agent's final message is returned to you as the tool result; it is not shown to the user — relay what matters.",
     "- A new Agent call starts fresh, so the prompt must be self-contained.",
     "- `run_in_background: true` runs the agent asynchronously; you'll be notified when it completes. Do not wait for it or poll it with TaskOutput. Finish independent work, then end your turn to receive the notification.",
-    "- When you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently.",
+    "- When you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently. For concurrent writable agents, pass disjoint `writable_paths` so each agent holds an exclusive write scope.",
     // 只保留「用户点名工作流」这一种情形：工作流一律由用户显式请求触发，与系统提示词其余
     // 部分一致。不能把「结果层层喂给下一步的多代理编排」也划给 CreateWorkflow，
     // 那等于让模型在用户没开口时自行选择工作流。
@@ -146,8 +162,10 @@ function formatAgentOutputForModel(output: unknown): string {
       `tool_uses: ${data.totalToolUseCount}`,
       `duration_ms: ${data.totalDurationMs}`,
     ];
+    const observedFilesBlock = formatObservedFilesForModel(data.observedFiles);
     return [
       ...childContent,
+      ...(observedFilesBlock ? [observedFilesBlock] : []),
       `agentId: ${data.agentId} (use SendMessage with to: '${data.agentId}' to continue this agent)`,
       `<usage>${usageLines.join("\n")}</usage>`,
     ].join("\n");
@@ -206,6 +224,8 @@ const agentHandler: ToolHandler = async (input, context) => {
     callerCanReadOutputFile: canReadBackgroundOutputFile(context.providerVisibleToolNames),
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,
+    ...(parsed.writable_paths?.length ? { writablePaths: parsed.writable_paths } : {}),
+    ...(context.turnId ? { waveId: `turn:${context.turnId}` } : {}),
     trace: {
       traceId: context.traceId,
       spanId: context.spanId,

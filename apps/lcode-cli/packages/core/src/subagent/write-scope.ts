@@ -1,0 +1,201 @@
+import {
+  AgentErrorCode,
+  CoreErrorType,
+  createCoreError,
+  isWorkspaceMutatingToolCall,
+  type ToolOperationAdmissionPort,
+} from "@lcode/contracts";
+import { isTerminalRuntimeTask, type RuntimeTaskRegistry } from "../runtime-task/registry.js";
+import { resolveWorkspacePath } from "../tool/path-policy.js";
+import { projectPathApi } from "../tool/project-routing.js";
+
+export interface WritableScopeConflict {
+  conflictingAgentId: string;
+  conflictingDescription: string;
+  candidatePath: string;
+  heldPath: string;
+}
+
+const FILE_TARGET_WRITE_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
+
+/** 将子代理声明的 writable_paths 规范为去重绝对路径，保持平台大小写语义。 */
+export function normalizeSubagentWritablePaths(
+  paths: readonly string[] | undefined,
+  workingDirectory: string,
+  workspaceRoot: string,
+): readonly string[] | undefined {
+  if (!paths || paths.length === 0) return undefined;
+  const api = projectPathApi(workspaceRoot);
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const raw of paths) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const resolved = trimTrailingSeparators(
+      resolveWorkspacePath({
+        inputPath: trimmed,
+        operation: "write",
+        workingDirectory,
+        workspaceRoot,
+      }),
+      api.sep,
+    );
+    const key = comparisonKey(resolved, api.sep);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    normalized.push(resolved);
+  }
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+/** 检测两路径是否相等或存在祖先/子孙包含关系。 */
+export function writablePathsOverlap(left: string, right: string, workspaceRoot: string): boolean {
+  const api = projectPathApi(workspaceRoot);
+  return isSameOrInside(left, right, api.sep) || isSameOrInside(right, left, api.sep);
+}
+
+/** 校验候选写范围是否与同分支中其他未终态子代理的写租约重叠。 */
+export function findWritableScopeConflict(input: {
+  registry: RuntimeTaskRegistry;
+  branchGeneration?: number;
+  candidatePaths: readonly string[] | undefined;
+  workspaceRoot: string;
+  excludeTaskId?: string;
+}): WritableScopeConflict | undefined {
+  const { registry, branchGeneration, candidatePaths, workspaceRoot, excludeTaskId } = input;
+  if (!candidatePaths || candidatePaths.length === 0) return undefined;
+  for (const task of Object.values(registry.all())) {
+    if (task.type !== "local_agent" || isTerminalRuntimeTask(task)) continue;
+    if (excludeTaskId && task.taskId === excludeTaskId) continue;
+    if (
+      branchGeneration !== undefined &&
+      task.branchGeneration !== undefined &&
+      task.branchGeneration !== branchGeneration
+    ) {
+      continue;
+    }
+    const heldPaths = task.writablePaths;
+    if (!heldPaths || heldPaths.length === 0) continue;
+    for (const candidatePath of candidatePaths) {
+      for (const heldPath of heldPaths) {
+        if (writablePathsOverlap(candidatePath, heldPath, workspaceRoot)) {
+          return {
+            conflictingAgentId: task.agentId,
+            conflictingDescription: task.description,
+            candidatePath,
+            heldPath,
+          };
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+/** 校验目标文件是否在允许写范围内。 */
+export function isPathWithinWritableScope(
+  targetPath: string,
+  writablePaths: readonly string[],
+  workspaceRoot: string,
+): boolean {
+  const api = projectPathApi(workspaceRoot);
+  const normalizedTarget = trimTrailingSeparators(api.normalize(targetPath), api.sep);
+  return writablePaths.some((allowed) => isSameOrInside(normalizedTarget, allowed, api.sep));
+}
+
+/**
+ * 在共享工作区 RW 锁外层叠加子代理写范围守卫：
+ * 越界 Edit/Write/NotebookEdit 在申请锁前立即失败，只读工具完全放行。
+ */
+export function wrapToolOperationAdmissionWithWriteScope(
+  parentAdmission: ToolOperationAdmissionPort | undefined,
+  options: {
+    agentId: string;
+    writablePaths: readonly string[];
+    workspaceRoot: string;
+  },
+): ToolOperationAdmissionPort {
+  return {
+    async acquire(input) {
+      if (isWorkspaceMutatingToolCall(input) && FILE_TARGET_WRITE_TOOLS.has(input.toolName)) {
+        const rawTarget = extractMutatedFilePath(input.toolInput);
+        if (rawTarget) {
+          const resolvedTarget = resolveWorkspacePath({
+            inputPath: rawTarget,
+            operation: "write",
+            workingDirectory: input.workingDirectory,
+            workspaceRoot: input.workspaceRoot,
+          });
+          if (
+            !isPathWithinWritableScope(resolvedTarget, options.writablePaths, options.workspaceRoot)
+          ) {
+            throw createCoreError(
+              CoreErrorType.ToolExecutionFailed,
+              `Write blocked for subagent ${options.agentId}: "${resolvedTarget}" is outside its declared writable_paths (${options.writablePaths.join(", ")}). Only modify files within your assigned scope or report the needed cross-scope change to the coordinator.`,
+              {
+                context: {
+                  agentId: options.agentId,
+                  code: AgentErrorCode.WRITE_SCOPE_CONFLICT,
+                  targetPath: resolvedTarget,
+                  toolName: input.toolName,
+                  writablePaths: [...options.writablePaths],
+                },
+                recoverable: true,
+              },
+            );
+          }
+        }
+      }
+      if (!parentAdmission) return () => {};
+      return parentAdmission.acquire(input);
+    },
+  };
+}
+
+export function formatWritableScopePromptSection(
+  writablePaths: readonly string[] | undefined,
+): string | undefined {
+  if (!writablePaths || writablePaths.length === 0) return undefined;
+  return [
+    "# Assigned write scope",
+    "You hold an exclusive write lease for the following path(s) only:",
+    ...writablePaths.map((path) => `- ${path}`),
+    "You may read any file in the workspace for context, but restrict all file edits/writes to the paths above. If a change outside this scope is needed, report it to the coordinator instead of editing it directly.",
+  ].join("\n");
+}
+
+function extractMutatedFilePath(toolInput: unknown): string | undefined {
+  if (typeof toolInput !== "object" || toolInput === null) return undefined;
+  const record = toolInput as Record<string, unknown>;
+  if (typeof record.file_path === "string" && record.file_path.trim().length > 0) {
+    return record.file_path;
+  }
+  if (typeof record.notebook_path === "string" && record.notebook_path.trim().length > 0) {
+    return record.notebook_path;
+  }
+  return undefined;
+}
+
+function isSameOrInside(candidate: string, ancestor: string, sep: "/" | "\\"): boolean {
+  const left = comparisonKey(trimTrailingSeparators(candidate, sep), sep);
+  const right = comparisonKey(trimTrailingSeparators(ancestor, sep), sep);
+  if (left === right) return true;
+  const prefix = right.endsWith(sep) ? right : `${right}${sep}`;
+  return left.startsWith(prefix);
+}
+
+function comparisonKey(value: string, sep: "/" | "\\"): string {
+  return sep === "\\" ? value.toLowerCase() : value;
+}
+
+function trimTrailingSeparators(value: string, sep: "/" | "\\"): string {
+  // 保留根目录（例如 "/" 或 "E:\\"）本身，不把盘符根裁成 "E:"。
+  if (value.length <= 1) return value;
+  if (sep === "\\" && /^[a-zA-Z]:\\$/u.test(value)) return value;
+  let end = value.length;
+  while (end > 1 && value[end - 1] === sep) {
+    if (sep === "\\" && end === 3 && value[1] === ":") break;
+    end -= 1;
+  }
+  return value.slice(0, end);
+}

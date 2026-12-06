@@ -71,6 +71,10 @@ export interface TaskNotificationRuntimeCommand extends RuntimeCommandBase {
   readonly taskId?: string;
   /** 入队时固定执行代次，不能消费时再读取可能已 resume 的 registry 条目。 */
   readonly taskLifecycleId?: string;
+  /** 同轮次后台子代理波次标识；用于合批唤醒父模型。 */
+  readonly waveId?: string;
+  /** 失败/停止或非波次通知置 true，立即唤醒并刷新同波次暂缓通知。 */
+  readonly immediateWake?: boolean;
   readonly text: string;
   readonly toolName?: string;
 }

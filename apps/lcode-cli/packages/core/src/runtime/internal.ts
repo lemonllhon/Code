@@ -111,10 +111,14 @@ export interface AgentRuntimeInternal
   resolveSessionProviderPolicy?: AgentRuntimeDeps["resolveSessionProviderPolicy"];
   sessionShellPreparationRevision: number;
   modelRequestAdmission?: AgentRuntimeDeps["modelRequestAdmission"];
+  subagentModelRequestAdmission?: AgentRuntimeDeps["subagentModelRequestAdmission"];
+  toolOperationAdmission?: AgentRuntimeDeps["toolOperationAdmission"];
   sessionModelSelection: ModelSelection | undefined;
   messageHistory: MessageHistory;
   readFileState: ReadFileStateMap;
   workspaceReadStates: Map<string, ReadFileStateMap>;
+  /** 子代理只读观察索引：与 readFileState 严格隔离，绝不满足编辑新鲜度校验。 */
+  subagentEvidenceIndex: import("../subagent/evidence-summary.js").SubagentEvidenceIndex;
   cachedTools: ModelToolContract[] | null;
   contextBuilder: ContextBuilder | null;
   contextInitialized: boolean;

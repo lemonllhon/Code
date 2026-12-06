@@ -33,6 +33,7 @@ import { isClosableSessionStore } from "./session-store.js";
 import { completeAppStartup, markRuntimeConstructed } from "./startup-marks.js";
 import type { LCodeApp, LCodeAppOptions } from "./types.js";
 import { getWorkflowConcurrencyGovernor } from "./workflow-concurrency-governor.js";
+import { createWorkflowToolOperationAdmission } from "./workflow-tool-operation-admission.js";
 import { acquireAppWorkflowExecutionOwner } from "./workflow-execution-owner.js";
 
 export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp> {
@@ -190,10 +191,7 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
     if (options.physicalRequestAccounting) {
       modelAdapter.setPhysicalRequestAccounting(options.physicalRequestAccounting);
     }
-    // 进程级并发治理器：run service 拿它的窄端口给
-    // driver（每个 actor runtime 一个请求级准入端口）；主 runtime 挂它的 observer（下面 deps）——
-    // 不排队、不看冷却，但计入在飞并喂信号。进程级单例——配额本就在账号上，不按会话分。
-    // 不再经 adapter 级 addStatusSink 喂信号：同一事件只能沿 ticket 喂一次。
+    // 进程级并发治理器：主 runtime 挂 observer（不排队但喂信号），子代理与 workflow 共用 AIMD 限流。
     const workflowConcurrencyGovernor = getWorkflowConcurrencyGovernor();
     modelAdapter.setModelIoFullRetentionEnabled(options.modelIoFullRetentionEnabled ?? false);
     let privacyCipher: ReturnType<typeof prepareLCodeCredentialStore> | undefined;
@@ -264,29 +262,30 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
       workingDirectory,
     };
     const scriptWorkflowFacade = createScriptWorkflowBridge(workflowDeps);
+    // 主会话、子代理与 workflow actor 共用同一会话级工作区 RW 锁。
+    const workspaceToolOperationAdmission = createWorkflowToolOperationAdmission();
     const dynamicWorkflowRunPort = createAppDynamicWorkflowPort({
       ...workflowDeps,
       workflowExecutionOwner,
       executionPort,
       workflowConcurrencyGovernor,
+      toolOperationAdmission: workspaceToolOperationAdmission,
     });
-    // dwf snippet service：EvalWorkflowSnippet 的执行面。刻意**不**依赖 dwf journal——
-    // snippet 完全瞬态（内存 journal），不该被 run service 的 durability 前提连坐；
-    // 所以即使 run 端口因 journal 缺席而不构造，实验通道仍然可用。
+    // dwf snippet service 瞬态无持久 journal，独立于 run 端口构造。
     const dynamicWorkflowSnippetPort = createDynamicWorkflowSnippetService({
       executionPort,
       fileSystemPort,
       logger,
     });
-    // 模型目录：工具层把用户说的模型名解析成 workflow run 的子代理选型（model-catalog-port.ts）。
     const modelCatalogPort = createModelCatalogPort({
       registry: options.providerRegistry,
       currentSelection: () => getRuntime().getSessionModelSelection(),
     });
     runtime = new AgentRuntime(sessionId, runtimeConfig, {
       agentTelemetry: modelTelemetry.agentExecution,
-      // 主代理的模型请求过治理器的 observer：立即放行，但让治理器看见它的 429 / 成功。
       modelRequestAdmission: workflowConcurrencyGovernor.observer(),
+      subagentModelRequestAdmission: workflowConcurrencyGovernor.admitting(`subagent:${sessionId}`),
+      toolOperationAdmission: workspaceToolOperationAdmission,
       eventStore: options.eventStore ?? createInMemorySessionEventStore(),
       sessionStore: configuration.sessionStore,
       sessionMailboxPort,
