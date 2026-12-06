@@ -14,7 +14,7 @@ export const toolSearchToolEntry: ToolEntry = {
   metadata: {
     name: TOOL_SEARCH_NAME,
     description:
-      "Proactively discover tools needed for the task. Search MCP tools by tool/server name or capability description (mcp lists bounded matches), or a group: workflow/工作流 (create, inspect, resume, answer questions, saved workflows/models); automation/定时任务; collaboration/协作 (Agent, task output/stop, messages); planning/计划; web/网页 (fetch URLs); video/视频; repl (JavaScript, calculations, browser). Matched MCP tools or built-in groups become callable in the NEXT model request after this result commits. Do not call a discovered tool in this same response; use its original name and full schema next. Discovery does not authorize or execute tools.",
+      "Proactively discover tools needed for the task. Search MCP tools by tool/server name or capability description (mcp lists bounded matches), or a group: workflow/工作流 (create, inspect, resume, answer questions, saved workflows/models); automation/定时任务; collaboration/协作 (TaskOutput, TaskStop, SendMessage — background task & subagent controls); planning/计划; web/网页 (fetch URLs); video/视频; repl (JavaScript, calculations, browser). Matched MCP tools or built-in groups become callable in the NEXT model request after this result commits. Do not call a discovered tool in this same response; use its original name and full schema next. Discovery does not authorize or execute tools.",
     readOnly: true,
     destructive: false,
     concurrentSafe: true,

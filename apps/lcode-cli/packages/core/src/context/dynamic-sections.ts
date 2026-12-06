@@ -49,17 +49,24 @@ export function buildSessionGuidanceSection(
   const tools = new Set(toolNames);
   const lines = ["# Session-specific guidance"];
 
-  // 当前不输出 Agent 指导段。
-  // if (tools.has("Agent")) {
-  //   lines.push("- Use the Agent tool with specialized agents when the task at hand matches the agent's description. Subagents are valuable for parallelizing independent queries or for protecting the main context window from excessive results, but they should not be used excessively when not needed. Importantly, avoid duplicating work that subagents are already doing - if you delegate research to a subagent, do not also perform the same searches yourself.");
-
-  //   let exploreGuide = "- For broad codebase exploration or research that'll take more than 3 queries, spawn Agent with subagent_type=Explore.";
-  //   const fallbackSearch = getDirectSearchGuidance(tools);
-  //   if (fallbackSearch) {
-  //     exploreGuide += ` Otherwise use ${fallbackSearch} directly.`;
-  //   }
-  //   lines.push(exploreGuide);
-  // }
+  // 根因：此前注释掉了 Agent 委派指导，再叠加分组延迟后导致主会话几乎不再主动创建子智能体。
+  // 修复：当当前会话可用工具包含 Agent 时恢复平衡委派指导；guidanceToolNames 在会话内稳定，不影响 prompt cache。
+  if (tools.has("Agent")) {
+    lines.push(
+      "- Proactively use the Agent tool when work benefits from parallel execution, context isolation, or a specialized agent profile whose description matches the task. For independent investigations, reviews, or disjoint subtasks, launch multiple Agent calls in parallel in a single response.",
+    );
+    const directTools = getDirectSearchGuidance(tools);
+    const directFallback = directTools
+      ? ` For a known file, exact symbol, or quick lookup (1-3 targeted calls), use ${directTools} directly instead.`
+      : " For a known file, exact symbol, or quick local lookup, handle it directly instead.";
+    lines.push(
+      `- For broad codebase exploration, multi-module tracing, or open-ended research likely to need more than 3 search/read steps or produce bulky output, spawn Agent with \`subagent_type: "Explore"\` (or a matching specialized agent) to keep the main context focused.${directFallback}`,
+    );
+    const followUpChannel = tools.has("SendMessage") ? " via SendMessage" : "";
+    lines.push(
+      `- When delegating, pass a bounded scope plus known facts, prior read references, and excluded paths via \`investigation\` when available. Do not duplicate an active subagent's search yourself; reuse an existing agent${followUpChannel} for follow-up questions on the same thread.`,
+    );
+  }
 
   if (tools.has("Skill") && hasSkills) {
     lines.push(
@@ -117,6 +124,14 @@ export function buildContextManagementSection(): ContextSection {
       FOCUSED_EXECUTION_PROMPT,
     ].join("\n"),
   );
+}
+
+function getDirectSearchGuidance(tools: ReadonlySet<string>): string | null {
+  const available = ["Read", "Grep", "Glob"].filter((name) => tools.has(name));
+  if (available.length === 0) return null;
+  if (available.length === 1) return available[0]!;
+  if (available.length === 2) return `${available[0]} and ${available[1]}`;
+  return `${available.slice(0, -1).join(", ")}, and ${available.at(-1)}`;
 }
 
 function createDynamicSection(

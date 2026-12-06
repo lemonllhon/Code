@@ -21,6 +21,7 @@ const BASE = [
   "TodoRead",
   "TodoWrite",
   "ToolSearch",
+  "Agent",
 ];
 const MEMORY = [
   "MemorySearch",
@@ -29,7 +30,7 @@ const MEMORY = [
   "SessionHistorySearch",
   "ReadSessionContext",
 ];
-const COLLABORATION = ["Agent", "TaskOutput", "TaskStop", "SendMessage"];
+const COLLABORATION = ["TaskOutput", "TaskStop", "SendMessage"];
 const PLANNING = ["EnterPlanMode", "ExitPlanMode"];
 const WORKFLOW = [
   "CreateWorkflow",
@@ -75,7 +76,7 @@ function fixture(
   return { registry, tools: registry.toContracts() };
 }
 
-test("30-tool idle baseline keeps all foundational and protected memory tools with original contracts", () => {
+test("30-tool idle baseline keeps foundational (including Agent) and protected memory tools with original contracts", () => {
   const f = fixture();
   assert.equal(f.tools.length, 30);
   const snapshot = new CapabilityExposure(f.registry).project(f.tools, "read README", "grouped");
@@ -83,6 +84,8 @@ test("30-tool idle baseline keeps all foundational and protected memory tools wi
     snapshot.tools.map((t) => t.name),
     [...BASE, ...MEMORY],
   );
+  assert.equal(snapshot.admit("Agent"), undefined);
+  for (const name of COLLABORATION) assert.equal(snapshot.admit(name), "not_exposed", name);
   assert.equal(f.registry.list().length, 30);
   for (const tool of snapshot.tools)
     assert.equal(
@@ -181,11 +184,27 @@ test("a workflow operation outranks other matches from the same group before lim
   const search = new CapabilityExposure(plans.registry).project(plans.tools, "inspect", "grouped")
     .discovery!.search;
   assert.equal(search({ query: "退出计划模式", limit: 1 }).output.matches[0]?.name, "ExitPlanMode");
+
+  const collab = fixture([...BASE, ...COLLABORATION]);
+  const collabSearch = new CapabilityExposure(collab.registry).project(
+    collab.tools,
+    "inspect",
+    "grouped",
+  ).discovery!.search;
+  for (const [query, name] of [
+    ["停止后台任务", "TaskStop"],
+    ["查看任务输出", "TaskOutput"],
+    ["给子代理发消息", "SendMessage"],
+  ] as const) {
+    const { output, hint } = collabSearch({ query, limit: 1 });
+    assert.equal(output.matches[0]?.name, name, query);
+    assert.equal(hint.references.length, COLLABORATION.length, query);
+  }
 });
 
 test("each new specialist is discoverable, committed only for the next boundary, and resets in a fresh turn", () => {
   const cases = [
-    ["collaboration", "Agent"],
+    ["collaboration", "SendMessage"],
     ["planning", "ExitPlanMode"],
     ["web", "WebFetch"],
     ["video", "VideoInspect"],
@@ -266,6 +285,26 @@ test("expanded reference budget stays strict and remains compatible with old ver
     }).success,
   );
   assert.ok(!CapabilityDiscoveryHintSchema.safeParse({ version: 2, references: [ref] }).success);
+});
+
+test("recent successful Agent or Task context auto-expands collaboration controls without resurrecting disallowed Agent", () => {
+  for (const contextTool of ["Agent", "Task"] as const) {
+    const f = fixture();
+    const snapshot = new CapabilityExposure(f.registry).project(f.tools, "继续", "grouped", [
+      contextTool,
+    ]);
+    for (const name of COLLABORATION)
+      assert.equal(snapshot.admit(name), undefined, `${contextTool}: ${name}`);
+  }
+  const f = fixture();
+  const withoutAgent = f.tools.filter((tool) => tool.name !== "Agent");
+  const filtered = new CapabilityExposure(f.registry).project(
+    withoutAgent,
+    "delegate to agents",
+    "grouped",
+  );
+  assert.equal(filtered.admit("Agent"), "not_exposed");
+  assert.ok(!filtered.tools.some((tool) => tool.name === "Agent"));
 });
 
 test("bounded local preselection leaves late or implicit needs discoverable", () => {

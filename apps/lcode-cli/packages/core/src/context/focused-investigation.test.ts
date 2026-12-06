@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildContextManagementSection } from "./dynamic-sections.js";
+import { buildContextManagementSection, buildSessionGuidanceSection } from "./dynamic-sections.js";
+import { createContextBuilder } from "./builder.js";
 import { createSubagentContextBuilder } from "../subagent/context-builder.js";
 import { buildExploreAgentPrompt } from "../subagent/explore.js";
+import { createBuiltInExploreAgentProfile } from "../subagent/profile.js";
+import { createAgentToolEntry } from "../tool/handlers/agent.js";
 
 test("main and child share focused investigation and preserve explicit full-read requirements", () => {
   const child = createSubagentContextBuilder({
@@ -21,6 +24,7 @@ test("main and child share focused investigation and preserve explicit full-read
     assert.ok(main.includes(value), value);
     assert.ok(text.includes(value), value);
   }
+  assert.ok(!text.includes("# Session-specific guidance"));
 });
 
 test("Explore uses scoped structured search regardless of embedded shell support", () => {
@@ -30,4 +34,70 @@ test("Explore uses scoped structured search regardless of embedded shell support
     assert.doesNotMatch(text, /Use `find` via Bash for broad/);
     assert.match(text, /remaining question/i);
   }
+});
+
+test("session guidance emits balanced Agent delegation rules only when Agent is available", () => {
+  const withAgent = buildSessionGuidanceSection(
+    ["Read", "Grep", "Glob", "Agent", "SendMessage", "Skill"],
+    true,
+  );
+  assert.ok(withAgent);
+  assert.match(withAgent.content, /# Session-specific guidance/u);
+  assert.match(withAgent.content, /Proactively use the Agent tool/u);
+  assert.match(withAgent.content, /subagent_type: "Explore"/u);
+  assert.match(withAgent.content, /Read, Grep, and Glob directly/u);
+  assert.match(withAgent.content, /investigation/u);
+  assert.match(withAgent.content, /via SendMessage/u);
+  assert.match(withAgent.content, /invoke it via Skill/u);
+
+  const withoutSendMessage = buildSessionGuidanceSection(["Read", "Agent"], false);
+  assert.ok(withoutSendMessage);
+  assert.match(withoutSendMessage.content, /use Read directly/u);
+  assert.doesNotMatch(withoutSendMessage.content, /SendMessage/u);
+
+  assert.equal(buildSessionGuidanceSection(["Read", "Grep", "Glob"], false), null);
+
+  const skillOnly = buildSessionGuidanceSection(["Read", "Skill"], true);
+  assert.ok(skillOnly);
+  assert.doesNotMatch(skillOnly.content, /Agent tool/u);
+  assert.match(skillOnly.content, /invoke it via Skill/u);
+});
+
+test("ContextBuilder injects Agent guidance for interactive sessions and suppresses it for workflow actors or disallowed Agent", () => {
+  const baseConfig = {
+    workingDirectory: "/fixture",
+    envInfo: {
+      cwd: "/fixture",
+      platform: "linux",
+      shell: "bash",
+      osVersion: "fixture",
+      nodeVersion: "24",
+    },
+  };
+  const interactive = createContextBuilder({
+    ...baseConfig,
+    guidanceToolNames: ["Read", "Grep", "Glob", "Agent", "SendMessage"],
+  }).build();
+  assert.ok(interactive.sections.some((section) => section.source === "session_guidance"));
+
+  const disallowed = createContextBuilder({
+    ...baseConfig,
+    guidanceToolNames: ["Read", "Grep", "Glob"],
+  }).build();
+  assert.ok(!disallowed.sections.some((section) => section.source === "session_guidance"));
+
+  const workflowActor = createContextBuilder({
+    ...baseConfig,
+    guidanceToolNames: ["Read", "Agent"],
+    workflowActor: {
+      roleName: "worker",
+      instructions: "Complete bounded task",
+    },
+  }).build();
+  assert.ok(!workflowActor.sections.some((section) => section.source === "session_guidance"));
+
+  const agentDescription = createAgentToolEntry().metadata.description ?? "";
+  assert.match(agentDescription, /multi-file exploration/iu);
+  assert.match(agentDescription, /SendMessage/u);
+  assert.match(createBuiltInExploreAgentProfile().description, /broad codebase exploration/iu);
 });

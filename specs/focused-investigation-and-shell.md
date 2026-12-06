@@ -109,3 +109,7 @@ sequenceDiagram
 2026-10-28 的只读会话核验确认：结构化范围搜索与实际 Shell 已生效，但默认文本读取和长规范全文仍使工作上下文快速增长，浏览器技能仍会提前展开；另一次 Edit → oxfmt → Edit 因两个断言被重新换行而正确触发 stale，重读后恢复。上述反馈已统一纳入 [执行效率方案第 9 节](agent-execution-efficiency-plan.md)，用户随后批准完整实施。
 
 E1–E3 实施契约见 [自适应读取与阶段执行](adaptive-read-and-stage-execution.md)。文本未指定范围时自适应选择，不固定为 200 行；显式范围精确，full 和已知 focus_line 可用，2000 行仅保留为续读建议/大文件候选范围。原规范完整保存在详细引用中，入口保留通用规则和主题必读导航；主/子技能前置及格式化后重读条件一致。版本保护继续保留；记忆、自动历史召回、供应商、推理档位及 Agent 生命周期不调整，真实 API 对照另行确认。
+
+## 子智能体委派口径统一（2026-12-06）
+
+配合 [能力按需召回方案](on-demand-capability-recall-plan.md) 将 `Agent` 恢复为常驻基础入口，统一主会话 `Session-specific guidance`、共享 `FOCUSED_EXECUTION_PROMPT`、`Agent` 工具说明及内置 `Explore` 描述的口径：鼓励对多文件广域探索（超过 3 步搜索/读取）、可并行独立子任务、重上下文分析及匹配专长子代理的场景主动委派，同时保持单文件/已知符号直接用 `Read`/`Grep`/`Glob` 处理、通过 `investigation` 传递有界证据、禁止重复调查已委派范围、以及优先通过 `SendMessage` 续聊已有子智能体的全部纪律。

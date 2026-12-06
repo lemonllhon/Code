@@ -81,7 +81,7 @@ test("current-branch running tasks and retained terminal results pin controls, o
     type: "local_dynamic_workflow",
     status: "running",
   });
-  assert.deepEqual(f.names(), ["ToolSearch", "Read"]);
+  assert.deepEqual(f.names(), ["ToolSearch", "Read", "Agent"]);
 });
 
 test("existing plan mode pins the exit tool even without user planning keywords", () => {
@@ -97,29 +97,31 @@ test("dependency expansion stays stable during a turn and reselects after the de
   f.runtime.getPlanEnabled = () => false;
   assert.ok(f.names().includes("ExitPlanMode"));
   f.state.capabilityExposure = undefined;
-  assert.deepEqual(f.names(), ["ToolSearch", "Read"]);
+  assert.deepEqual(f.names(), ["ToolSearch", "Read", "Agent"]);
 });
 
 test("recent structured calls restore context automatically; arbitrary bodies, attachments and distant calls do not", () => {
-  for (const name of [
-    "Agent",
-    "EnterPlanMode",
-    "GetWorkflowRun",
-    "WebFetch",
-    "VideoInspect",
-    "mcp__node_repl__js",
-  ]) {
+  for (const [toolName, expected] of [
+    ["Agent", ["Agent", "TaskOutput", "TaskStop", "SendMessage"]],
+    ["Task", ["Agent", "TaskOutput", "TaskStop", "SendMessage"]],
+    ["EnterPlanMode", ["EnterPlanMode", "ExitPlanMode"]],
+    ["GetWorkflowRun", ["GetWorkflowRun", "ResolveWorkflowQuestion", "ResumeWorkflowRun"]],
+    ["WebFetch", ["WebFetch"]],
+    ["VideoInspect", ["VideoInspect"]],
+    ["mcp__node_repl__js", ["mcp__node_repl__js"]],
+  ] as const) {
     const f = fixture();
     f.state.turnRequestState.entries.unshift({
       message: {
         role: "tool",
         content: "completed",
         toolCallId: "call",
-        toolName: name,
+        toolName,
         isError: false,
       },
     });
-    assert.ok(f.names().includes(name), name);
+    const exposed = f.names();
+    for (const name of expected) assert.ok(exposed.includes(name), `${toolName} -> ${name}`);
   }
   const f = fixture();
   f.state.turnRequestState.entries.unshift(
@@ -127,20 +129,27 @@ test("recent structured calls restore context automatically; arbitrary bodies, a
     ...Array.from({ length: 32 }, () => ({
       message: { role: "assistant" as const, content: "ReadSessionContext WebFetch Agent" },
     })),
-    { kind: "attachment", source: "memory_recall", content: "WebFetch Agent 工作流" } as never,
+    {
+      kind: "attachment",
+      source: "memory_recall",
+      content: "WebFetch Agent SendMessage TaskOutput 工作流",
+    } as never,
     {
       message: {
         role: "tool",
         toolCallId: "read",
         toolName: "Read",
-        content: "WebFetch Agent 工作流",
+        content: "WebFetch Agent SendMessage TaskOutput 工作流",
       },
     },
     {
       message: {
         role: "assistant",
         content: "",
-        toolCalls: [{ id: "hidden", name: "WebFetch", input: {} }],
+        toolCalls: [
+          { id: "hidden", name: "WebFetch", input: {} },
+          { id: "failed-agent", name: "Agent", input: {} },
+        ],
       },
     },
     {
@@ -152,6 +161,15 @@ test("recent structured calls restore context automatically; arbitrary bodies, a
         isError: true,
       },
     },
+    {
+      message: {
+        role: "tool",
+        toolCallId: "failed-agent",
+        toolName: "Agent",
+        content: "failed",
+        isError: true,
+      },
+    },
   );
-  assert.deepEqual(f.names(), ["ToolSearch", "Read"]);
+  assert.deepEqual(f.names(), ["ToolSearch", "Read", "Agent"]);
 });

@@ -215,15 +215,42 @@ flowchart TD
 
 以已安装版本的 30 个可见工具为基线，MemorySearch、MemoryReview、MemoryHistory、SessionHistorySearch、ReadSessionContext 这 5 个继续保留；项目记忆与自动历史召回的开关、编排、预算和持久化均不改动。其余 25 个按以下规则处理，无新增用户开关。
 
-| 类型        | 工具                                                                                                         | 规则                                                                                                   |
-| ----------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| 基础 10 个  | Read、Write、Edit、Bash、Git、AskUserQuestion、Skill、TodoRead、TodoWrite、ToolSearch                        | 始终保留在原 eligible 集合内，不新增权限                                                               |
-| 协作 4 个   | Agent、TaskOutput、TaskStop、SendMessage                                                                     | 任务语义预选；当前分支任务注册表中有任务或保留结果时固定保留，后台 Bash 也需 TaskOutput/TaskStop       |
-| 计划 2 个   | EnterPlanMode、ExitPlanMode                                                                                  | 计划/设计语义预选；Runtime 已处于计划模式时固定保留，保证退出入口                                      |
-| 工作流 6 个 | ListWorkflowRuns、GetWorkflowRun、ResumeWorkflowRun、ResolveWorkflowQuestion、ListSavedWorkflows、ListModels | 并入原 4 个创建/修订工具的 workflow 组；当前分支保留 workflow 任务时固定保留，支持查看、恢复、问题处理 |
-| 专项 3 个   | WebFetch、VideoInspect、mcp**node_repl**js                                                                   | 分成 web、video、repl 组，根据网页/URL、视频、计算或浏览器等任务语义自动预选，模型亦可主动发现         |
+| 类型        | 工具                                                                                                         | 规则                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| 基础 11 个  | Read、Write、Edit、Bash、Git、AskUserQuestion、Skill、TodoRead、TodoWrite、ToolSearch、Agent                 | 始终保留在原 eligible 集合内，不新增权限；`Agent` 作为子智能体常驻入口，仍服从原有 allow/deny 与端口门禁                         |
+| 协作 3 个   | TaskOutput、TaskStop、SendMessage                                                                            | 后台任务与子智能体后续控制组：任务语义预选；当前分支任务注册表中有任务或保留结果时固定保留；最近成功 `Agent`/`Task` 调用自动激活 |
+| 计划 2 个   | EnterPlanMode、ExitPlanMode                                                                                  | 计划/设计语义预选；Runtime 已处于计划模式时固定保留，保证退出入口                                                                |
+| 工作流 6 个 | ListWorkflowRuns、GetWorkflowRun、ResumeWorkflowRun、ResolveWorkflowQuestion、ListSavedWorkflows、ListModels | 并入原 4 个创建/修订工具的 workflow 组；当前分支保留 workflow 任务时固定保留，支持查看、恢复、问题处理                           |
+| 专项 3 个   | WebFetch、VideoInspect、mcp**node_repl**js                                                                   | 分成 web、video、repl 组，根据网页/URL、视频、计算或浏览器等任务语义自动预选，模型亦可主动发现                                   |
 
-原 automation 组的 4 个工具继续原规则。完整延后目录为 7 组、23 个名称；未知扩展工具不因本阶段被隐藏。上述 30 个工具在普通空闲任务中可缩到 15 个；这只是该基线的条件性计数，实际数量仍受模型、原 allow/deny、端口和活动状态影响。
+原 automation 组的 4 个工具继续原规则。完整延后目录为 7 组、22 个名称；未知扩展工具不因本阶段被隐藏。上述 30 个工具在普通空闲任务中缩到 16 个（基础 11 + 记忆历史 5）；这只是该基线的条件性计数，实际数量仍受模型、原 allow/deny、端口和活动状态影响。
+
+### Agent 常驻基础入口与后续控制自动激活（2026-12-06 修订）
+
+真实会话统计（27 天、15,019 次工具调用）表明，将 `Agent` 延迟到 `collaboration` 组并叠加注释掉 `Session-specific guidance` 中的委派指导后，`Agent` 调用降为 0：普通复杂工程问题很少包含“子代理/并行/协作”等显式词，模型既看不到 `Agent` 契约和子代理目录，也缺少主动委派信号。本修订只调整 `Agent` 的分组归属、后续控制联动与系统提示指导，不引入第二份状态或额外模型请求：
+
+1. **所有权不变**：`ToolRegistry` 仍是工具目录唯一所有者，`CapabilityExposure` 仍是每 turn 派生投影，`RuntimeTaskRegistry` 仍是当前分支任务状态唯一所有者，`ContextBuilder` 仍是系统提示唯一所有者；Desktop continuous 与 Web replayable 继续共用同一 Runtime。
+2. **`Agent` 提升回常驻基础入口**：从 `CAPABILITY_TOOL_GROUPS.collaboration.names` 移出 `Agent`，使所有原本具备 `Agent` 资格的主对话首轮即可见 `Agent` 及其子代理目录（含内置 `general-purpose`/`Explore` 与用户/项目/插件自定义子代理）。`disallowedTools`、`toolAllowlist`、`subagents: { enabled: false }`、子代理子会话及 workflow actor 的原有禁用边界不变，永不复活被过滤的 `Agent`。
+3. **`collaboration` 保留后续控制工具并由 `Agent` 成功结果自动激活**：`TaskOutput`、`TaskStop`、`SendMessage` 继续延迟，普通空闲任务不携带其 schema；一旦最近至多 32 条有效消息中出现成功执行的 `Agent`（或兼容别名 `Task`）工具结果，或当前分支 `RuntimeTaskRegistry` 存在运行中/已保留任务，投影自动展开 `collaboration` 组，确保同步 `Agent` 返回 `use SendMessage with to: '<id>'` 后的下一模型请求或冷恢复续聊可直接调用 `SendMessage`/`TaskOutput`/`TaskStop`，无需额外 `ToolSearch` 回合。失败调用、仅声明调用、工具结果正文和附件均不触发。
+4. **提示词与发现描述协同**：
+   - 在 `buildSessionGuidanceSection` 中恢复平衡的 `Agent` 委派指导（仅当 `guidanceToolNames` 含 `Agent` 时输出；引导模型在并行独立任务、跨模块/超过 3 步搜索的广域探索（`Explore`）或匹配专长子代理时主动调用 `Agent`，同时保留单文件/精确符号直接用 `Read`/`Grep`/`Glob`、通过 `investigation` 交接有界证据、不重复搜索、用 `SendMessage` 续聊的纪律）。因 `guidanceToolNames` 在会话内保持稳定，不影响 prompt cache。
+   - 同步对齐 `FOCUSED_EXECUTION_PROMPT`、`Agent` 工具描述与内置 `Explore` 描述，消除“仅限剩余问题”的过度抑制语气。
+   - 更新 `ToolSearch` 中 `collaboration` 组描述为后续控制工具，并为 `stop`/`output`/`message` 补充本地排序动作词。
+
+```mermaid
+sequenceDiagram
+    participant C as ContextBuilder
+    participant P as turn 工具投影
+    participant M as 模型
+    participant R as Runtime / ToolExecutor
+    participant H as TurnRequestState / RuntimeTaskRegistry
+    C->>M: 稳定 Session-specific guidance（含 Agent 委派指导）
+    P->>M: 空闲首轮暴露 Agent，延迟 TaskOutput/TaskStop/SendMessage
+    M->>R: 直接调用 Agent（无须 ToolSearch）
+    R->>H: 持久化成功 Agent 结果（及后台任务条目）
+    H-->>P: 最近成功 Agent 或当前分支任务触发 collaboration 组
+    P->>M: 下一请求立即可调用 SendMessage / TaskOutput / TaskStop
+```
 
 ### 唯一所有者与时序
 
@@ -255,12 +282,12 @@ Desktop continuous 与 mobile replayable 继续共用同一 Runtime；前端、H
 
 ### 验收
 
-1. 30 工具基线：普通任务保留基础 10 + 记忆历史 5；注册表、原 schema、原 allow/deny 不变。
-2. 中英文任务上下文和工具名可自动预选全部 7 组，模型无须等待用户显式请求加载；未知扩展工具保留。
-3. 后台 Bash/Agent 有保留结果、计划已开启、当前分支 workflow 仍在注册表时，相关读取/停止/退出/问题处理入口存在；旧分支任务不影响当前选集。
+1. 30 工具基线：普通任务保留基础 11（含 `Agent`）+ 记忆历史 5 = 16 个工具；`TaskOutput`/`TaskStop`/`SendMessage` 在空闲首轮保持延迟；注册表、原 schema、原 allow/deny 不变。
+2. 中英文任务上下文和工具名可自动预选全部 7 组，模型无须等待用户显式请求加载；未知扩展工具保留。读 `AGENTS.md` / `AgentFactory` 等文件名或标识符不展开 `TaskOutput`/`TaskStop`/`SendMessage`。
+3. 后台 Bash/Agent 有保留结果、最近成功调用过 `Agent`/`Task`、计划已开启、当前分支 workflow 仍在注册表时，相关读取/停止/续聊/退出/问题处理入口自动存在；旧分支任务与失败/未执行调用不影响当前选集。
 4. 最近成功的结构化调用结果可补齐组；失败或仅声明的调用、工具结果正文、附件、过久历史不作为预选来源；不新增首发前 IO。
-5. limit=1 命中 workflow 仍能持久化并恢复全部 10 个工具；结果展示和 references 各自严格限额，旧提示兼容。
-6. 在原可见集合内展开，不复活过滤项；新 turn、冷恢复、失败持久化、审批等待注册替换及流式/批次、两种交付语义的回归通过。
+5. limit=1 命中 workflow 仍能持久化并恢复全部 10 个工具，命中 collaboration 动作词（停止/输出/消息）可优先返回对应工具并恢复整组 3 个控制工具；结果展示和 references 各自严格限额，旧提示兼容。
+6. 在原可见集合内展开，不复活过滤项（含 `disallowedTools: ["Agent"]`）；主会话 `Session-specific guidance` 仅在 `Agent` 属于可用工具时输出平衡委派指导，子会话和 workflow actor 不注入主委派指导；新 turn、冷恢复、失败持久化、审批等待注册替换及流式/批次、两种交付语义的回归通过。
 7. 原 13 项记忆/自动历史测试继续通过；无需真实 API 即可证明本地选集和请求执行边界。实际 TTFT 与 RSS 收益需另行测量，不能根据 schema 缩小直接承诺。
 
 ## 延后范围

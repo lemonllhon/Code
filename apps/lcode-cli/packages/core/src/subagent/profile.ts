@@ -69,7 +69,7 @@ export function createBuiltInExploreAgentProfile(
   return {
     name: EXPLORE_AGENT_TYPE,
     description:
-      "Read-only search agent for a remaining question that needs multiple files. Reuse supplied investigation evidence and start in the affected module. A known file or local change is usually handled directly. It reads excerpts to locate code, not to perform a full review. Specify the remaining question and search breadth; expand only for concrete dependencies.",
+      "Fast read-only agent for broad codebase exploration, tracing execution flows across multiple files/modules, or answering a remaining question that spans several search/read steps. Reuse supplied investigation evidence and start in the affected module; handle a single known file or quick local lookup directly. Specify the question and desired breadth; expand only for concrete dependencies.",
     color: "cyan",
     injectAgentsMd: false,
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),

@@ -199,3 +199,152 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
     }
   }
 }
+
+for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
+  test(
+    `${deliveryKind}: idle grouped turn exposes Agent directly and auto-activates SendMessage/TaskOutput/TaskStop after synchronous Agent`,
+    { timeout: 20000 },
+    async (t) => {
+      const root = await mkdtemp(join(tmpdir(), "lcode-capability-agent-"));
+      let steps = 0;
+      let launched = 0;
+      let sent = 0;
+      const events: SessionEvent[] = [];
+      const next = (request: ModelTextRequest): ModelTextResult => {
+        steps++;
+        assert.ok(steps <= 3);
+        const names = request.tools!.map((tool) => tool.name);
+        assert.ok(names.includes("Agent"), "Agent must be exposed on every grouped step");
+        assert.ok(names.includes("ToolSearch"));
+        if (steps === 1) {
+          assert.ok(!names.includes("SendMessage"));
+          assert.ok(!names.includes("TaskOutput"));
+          assert.ok(!names.includes("TaskStop"));
+          return {
+            text: "",
+            usage: {},
+            finishReason: "tool-calls",
+            toolCalls: [
+              {
+                id: "spawn-explore",
+                name: "Agent",
+                input: {
+                  description: "Inspect auth flow",
+                  prompt: "Trace the auth refresh path across modules",
+                  subagent_type: "Explore",
+                },
+              },
+            ],
+          };
+        }
+        assert.ok(names.includes("SendMessage"), "SendMessage must auto-expose after Agent");
+        assert.ok(names.includes("TaskOutput"), "TaskOutput must auto-expose after Agent");
+        assert.ok(names.includes("TaskStop"), "TaskStop must auto-expose after Agent");
+        if (steps === 2) {
+          return {
+            text: "",
+            usage: {},
+            finishReason: "tool-calls",
+            toolCalls: [
+              {
+                id: "follow-up",
+                name: "SendMessage",
+                input: {
+                  to: "subagent-1",
+                  summary: "Check token expiry fallback",
+                  message: "Check token expiry fallback as well",
+                },
+              },
+            ],
+          };
+        }
+        return { text: "done", usage: {}, finishReason: "stop" };
+      };
+      const model = {
+        providerId: "fixture",
+        modelId: "fixture",
+        options: {},
+        optionSpecs: { maxOutputTokens: { max: 4096 }, reasoningLevel: { values: [] } },
+        properties: {
+          contextWindow: 128000,
+          inputFormat: { supportsText: true },
+          outputFormat: { supportsText: true },
+          supportsToolCall: true,
+          supportsMidConversationSystem: true,
+        },
+        generateText: async (request: ModelTextRequest) => next(request),
+      } as unknown as Model;
+      const runtime = new AgentRuntime(
+        createSessionId(),
+        {
+          workingDirectory: root,
+          clientMode: deliveryKind,
+          deliveryKind,
+          capabilityExposure: "grouped",
+          taskType: "interactive",
+          mode: "build",
+          modelSelection: { providerId: "fixture", modelId: "fixture" },
+          compact: { enabled: false },
+          memory: { enabled: false },
+          mcp: { enabled: false },
+          subagents: { enabled: true },
+          titleGeneration: { enabled: false },
+          modelStreaming: "off",
+          streamingToolExecution: "off",
+          toolAllowlist: ["ToolSearch", "Read", "Agent", "SendMessage", "TaskOutput", "TaskStop"],
+          nativeSearchEnhancementsEnabled: false,
+        },
+        {
+          modelFactory: () => model,
+          subagentPort: {
+            launch: async (req) => {
+              launched++;
+              return {
+                status: "completed" as const,
+                agentId: "subagent-1",
+                agentType: req.agentType,
+                description: req.description,
+                prompt: req.prompt,
+                content: [{ type: "text" as const, text: "Found auth refresh owner." }],
+                totalToolUseCount: 2,
+                totalDurationMs: 12,
+              };
+            },
+            sendMessage: async () => {
+              sent++;
+              return {
+                status: "success" as const,
+                messageId: "msg-1",
+                agentId: "subagent-1",
+                delivery: "resumed_background" as const,
+                message: "Verified fallback path.",
+              };
+            },
+          } as never,
+          eventStore: {
+            append: async (event: SessionEvent) => {
+              const stored = { ...event, sequenceNumber: events.length + 1 };
+              events.push(stored);
+              return stored;
+            },
+            getEvents: async () => events,
+          } as never,
+        },
+      );
+      (
+        runtime as unknown as { ensureContextInitialized(): Promise<void> }
+      ).ensureContextInitialized = async () => {};
+      try {
+        await runtime.executeTurn("帮我排查登录刷新链路为什么偶尔失败", undefined, {
+          abortSignal: t.signal,
+        });
+        assert.equal(steps, 3);
+        assert.equal(launched, 1);
+        assert.equal(sent, 1);
+      } finally {
+        await runtime.closeBrowserSession();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+}

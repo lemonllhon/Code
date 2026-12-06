@@ -16,6 +16,9 @@ const DISCOVERY_ACTIONS = [
   ["resolve", /回答|解决/],
   ["enter", /进入|开启/],
   ["exit", /退出|离开/],
+  ["stop", /停止|终止|取消任务/],
+  ["output", /输出|结果/],
+  ["message", /消息|续聊|继续对话/],
 ] as const;
 
 export function discoveryActionTerms(query: string): string[] {
@@ -44,8 +47,11 @@ export const CAPABILITY_TOOL_GROUPS = {
     terms: /cron|automation|schedule|remind|定时|提醒|周期任务|每天|每周|每月/iu,
   },
   collaboration: {
-    names: ["Agent", "TaskOutput", "TaskStop", "SendMessage"],
-    terms: /\bagents?\b|collaborat|delegat|subagent|parallel|协作|委派|子代理|并行|分工|后台任务/iu,
+    // 根因：Agent 归入延迟组后，普通复杂任务不含“协作/并行”等关键词时模型根本看不到 Agent 及其子代理目录。
+    // 修复：Agent 回归常驻基础入口，collaboration 仅延迟后台任务与续聊后续控制工具。
+    names: ["TaskOutput", "TaskStop", "SendMessage"],
+    terms:
+      /\bagents?\b|collaborat|delegat|subagent|parallel|task\s*(?:output|stop)|send\s*message|协作|委派|子代理|子智能体|并行|分工|后台任务|任务输出|停止任务/iu,
   },
   planning: {
     names: ["EnterPlanMode", "ExitPlanMode"],
@@ -72,6 +78,13 @@ const groupsByName = new Map<string, CapabilityGroup>(
     CAPABILITY_TOOL_GROUPS[group].names.map((name) => [name, group] as const),
   ),
 );
+
+// Agent 已提升为常驻基础入口，不再出现在延迟组 names 中；但同步/异步 Agent（及兼容别名 Task）
+// 执行成功后会提示用 SendMessage 续聊或用 TaskOutput/TaskStop 控制，因此按成功上下文自动激活 collaboration 组。
+const FOLLOW_UP_GROUPS_BY_TOOL: Readonly<Record<string, CapabilityGroup>> = {
+  Agent: "collaboration",
+  Task: "collaboration",
+};
 
 export function capabilityGroupOf(
   name: string,
@@ -102,7 +115,7 @@ export function preselectCapabilityGroups(
       selected.add(group);
   }
   for (const name of contextTools) {
-    const group = capabilityGroupOf(name);
+    const group = capabilityGroupOf(name) ?? FOLLOW_UP_GROUPS_BY_TOOL[name];
     if (group) selected.add(group);
   }
   return selected;
