@@ -6340,6 +6340,8 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.save.scope.hiddenByProject":
     "This project already has a workflow with this name, which will hide this one here",
   "chat.toolCall.workflow.scope.global": "Global",
+  "chat.toolCall.workflow.scope.plugin": "Built-in",
+  "chat.toolCall.workflow.scope.pluginNamed": "Built-in · {plugin}",
   "chat.toolCall.workflow.list.listing": "Looking up workflow templates",
   "chat.toolCall.workflow.list.listed": "Workflow templates",
   "chat.toolCall.workflow.list.failed": "Workflow template lookup failed",

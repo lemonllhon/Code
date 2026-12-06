@@ -133,11 +133,68 @@ test("legacy 非法条目不能静默变成空模板列表", () => {
     { workflows: [null] },
     { workflows: [{}] },
     { workflows: [{ name: " " }] },
+    { workflows: [], templates: [{}] },
+    { workflows: [], templates: [{ name: "review-diff", source: "unknown" }] },
     { workflows: [], invalid: [{}] },
   ]) {
     const html = render({ legacy });
     assert.doesNotMatch(html, /data-saved-workflow-list="true"|暂无可复用模板|还没有保存过/);
   }
+});
+
+test("仅有启用插件提供的内置模板时展示数量与内置徽标，不误报空列表", () => {
+  const templates = [
+    {
+      name: "review-diff",
+      description: "Parallel diff review",
+      source: "plugin" as const,
+      pluginName: "lemon-workflow",
+      path: "/plugins/lemon-workflow/templates/review-diff.dwf.ts",
+      argNames: ["target"],
+    },
+    {
+      name: "deep-investigate",
+      description: "Multi-angle codebase investigation",
+      source: "plugin" as const,
+      path: "/plugins/lemon-workflow/templates/deep-investigate.dwf.ts",
+      argNames: ["topic"],
+    },
+  ];
+  for (const locale of ["zh-CN", "en-US"] as const) {
+    const html = render({
+      display: { kind: "saved_workflow_list", workflows: [], templates },
+      locale,
+    });
+    assert.match(html, /review-diff/);
+    assert.match(html, /deep-investigate/);
+    assert.match(html, /data-workflow-template-source="plugin"/);
+    assert.match(html, locale === "zh-CN" ? /2 个可复用模板/ : /2 reusable templates/);
+    assert.match(html, locale === "zh-CN" ? /内置 · lemon-workflow/ : /Built-in · lemon-workflow/);
+    assert.doesNotMatch(html, /暂无可复用模板|No reusable templates/);
+    assert.doesNotMatch(html, /\btext-(?:xs|sm|base)\b/);
+  }
+});
+
+test("已保存模板与插件内置模板共存时合并展示数量", () => {
+  const html = render({
+    display: {
+      kind: "saved_workflow_list",
+      workflows: [entry],
+      templates: [
+        {
+          name: "review-diff",
+          description: "Parallel diff review",
+          source: "plugin",
+          pluginName: "lemon-workflow",
+          path: "/plugins/lemon-workflow/templates/review-diff.dwf.ts",
+          argNames: ["target"],
+        },
+      ],
+    },
+  });
+  assert.match(html, /2 个可复用模板/);
+  assert.match(html, /review-diff/);
+  assert.match(html, /Review the current changes/);
 });
 
 test("旧 JSON 有效模板仍能显示参数，全局范围和无效文件共存", () => {

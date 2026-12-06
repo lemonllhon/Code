@@ -26,13 +26,35 @@ function mapSubagentStatusToPillStatus(status: SubagentRow["status"]): StepRunSt
   }
 }
 
+/**
+ * 计算波次成员的有效展示状态：
+ * - 根因：若父 Agent 工具调用因异常或取消结束而未收到后续 SubagentStopped，
+ *   `subagentRow.status` 会滞留 `"running"`，导致波次卡持续转圈。
+ * - 修复依据：仅在 `subagentRow.status === "running"` 且父工具呈 `error`/`cancelled` 时
+ *   收敛为终态；后台启动成功的 `row.status === "success"` 保持 `"running"` 直至真正结束。
+ */
+export function resolveEffectiveWaveMemberStatus(
+  member: ConversationAgentWaveGroupItem["items"][number],
+): SubagentRow["status"] {
+  if (member.subagentRow.status !== "running") {
+    return member.subagentRow.status;
+  }
+  if (member.row.status === "error") {
+    return "failed";
+  }
+  if (member.row.status === "cancelled") {
+    return "cancelled";
+  }
+  return "running";
+}
+
 function summarizeWaveCounts(items: readonly ConversationAgentWaveGroupItem["items"][number][]) {
   let running = 0;
   let done = 0;
   let failed = 0;
   let cancelled = 0;
   for (const member of items) {
-    switch (member.subagentRow.status) {
+    switch (resolveEffectiveWaveMemberStatus(member)) {
       case "running":
         running += 1;
         break;
@@ -58,12 +80,14 @@ function summarizeWaveCounts(items: readonly ConversationAgentWaveGroupItem["ite
 export function ConversationAgentWaveGroup({
   item,
   context,
+  defaultExpanded = false,
 }: {
   item: ConversationAgentWaveGroupItem;
   context: ConversationRowRenderContext;
+  defaultExpanded?: boolean;
 }) {
   const { intl } = useLCodeIntl();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const counts = summarizeWaveCounts(item.items);
 
   const statusParts: string[] = [];
@@ -88,14 +112,18 @@ export function ConversationAgentWaveGroup({
     );
   }
 
+  const statusSummary = statusParts.join(" · ");
   const toggleLabel = intl.formatMessage({
     id: expanded ? "chat.subagentWave.collapse" : "chat.subagentWave.expand",
   });
 
+  // 根因：WorkflowAgentPill 依赖 `.wf-motion` 作用域定义的 `--wf-t-*`/`--wf-ease` 过渡变量，
+  // 且 Timeline 选区要求分组行根节点携带 `data-conversation-selectable="true"`。
   return (
     <div
-      className="min-w-0 rounded-lg border border-border bg-surface"
+      className="wf-motion min-w-0 rounded-lg border border-border bg-surface"
       data-agent-wave-id={item.waveId}
+      data-conversation-selectable="true"
       data-row-id={item.rowId}
       data-testid={testId(TID_V4_ROW, String(item.rowId))}
     >
@@ -117,12 +145,15 @@ export function ConversationAgentWaveGroup({
             <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-foreground-subtle" />
           )}
           <LayersIcon aria-hidden className="size-3.5 shrink-0 text-foreground-subtle" />
-          <span className="truncate text-ui-sm font-medium text-foreground">
+          <span className="shrink-0 text-ui-sm font-medium text-foreground">
             {intl.formatMessage({ id: "chat.subagentWave.title" }, { count: item.items.length })}
           </span>
-          {statusParts.length > 0 ? (
-            <span className="truncate text-ui-caption text-foreground-subtle">
-              · {statusParts.join(" · ")}
+          {statusSummary ? (
+            <span
+              className="min-w-0 truncate text-ui-caption text-foreground-subtle"
+              title={statusSummary}
+            >
+              · {statusSummary}
             </span>
           ) : null}
           <span className="sr-only">{toggleLabel}</span>
@@ -130,7 +161,7 @@ export function ConversationAgentWaveGroup({
       </div>
 
       <div
-        className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-3 py-2"
+        className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-border px-3 py-2"
         data-testid={`agent-wave-pills-${item.waveId}`}
       >
         {item.items.map((member, index) => {
@@ -141,6 +172,7 @@ export function ConversationAgentWaveGroup({
             member.subagentRow.subagentType;
           const childSessionId = member.subagentRow.childSessionId;
           const subagentType = member.subagentRow.subagentType;
+          const effectiveStatus = resolveEffectiveWaveMemberStatus(member);
           const canOpen = Boolean(
             childSessionId && context.sessionId && context.onOpenSubagentSession,
           );
@@ -173,18 +205,20 @@ export function ConversationAgentWaveGroup({
                   },
                 }
               : undefined;
+          const pillTitle = `${subagentType}: ${title}`;
 
           return (
             <WorkflowAgentPill
               avatarIndex={index}
               className="max-w-full"
+              inertTitle={pillTitle}
               key={member.key}
               laneClass="agent"
               name={title}
               open={openAction}
               size="row"
-              status={mapSubagentStatusToPillStatus(member.subagentRow.status)}
-              title={`${subagentType}: ${title}`}
+              status={mapSubagentStatusToPillStatus(effectiveStatus)}
+              title={pillTitle}
             />
           );
         })}
@@ -192,11 +226,11 @@ export function ConversationAgentWaveGroup({
 
       {expanded ? (
         <div
-          className="flex flex-col gap-3 border-t border-border/60 px-3 py-2.5"
+          className="flex flex-col gap-3 border-t border-border px-3 py-2.5"
           data-testid={`agent-wave-details-${item.waveId}`}
         >
           {item.items.map((member) => (
-            <ConversationAgentToolCallRow context={context} item={member} key={member.key} />
+            <ConversationAgentToolCallRow context={context} item={member} key={member.key} nested />
           ))}
         </div>
       ) : null}

@@ -44,6 +44,17 @@ const displays = {
   mixed: {
     kind: "saved_workflow_list",
     workflows: [row, { ...row, scope: "global", path: "global/review.dwf.ts" }],
+    templates: [
+      {
+        name: "review-diff",
+        description: "并发只读审查",
+        whenToUse: "提交前审查 diff",
+        source: "plugin",
+        pluginName: "lemon-workflow",
+        path: "plugins/lemon-workflow/templates/review-diff.dwf.ts",
+        argNames: ["target"],
+      },
+    ],
     invalid,
   },
   "bounded-truncated": {

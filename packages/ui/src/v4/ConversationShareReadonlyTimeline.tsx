@@ -732,8 +732,9 @@ function ReadonlyAssistantWorkItems({
   );
   return (
     <div className="flex flex-col gap-4" data-conversation-share-work-items>
-      {items.map((item) => {
-        if (item.kind === "row") {
+      {/* 根因：.map() 返回子数组触发 React 告警；flatMap 拍平 agentWaveGroup 成员。 */}
+      {items.flatMap((item) => {
+        if (item.kind === "row")
           return renderReadonlyRow(
             item.row,
             theme,
@@ -743,7 +744,6 @@ function ReadonlyAssistantWorkItems({
             labels,
             onOpenExternalUrl,
           );
-        }
         if (item.kind === "agentToolCall" || item.kind === "agentWaveGroup") {
           return (item.kind === "agentWaveGroup" ? item.items : [item]).map((member) => (
             <ToolCallPresentation

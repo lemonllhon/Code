@@ -5940,6 +5940,8 @@ const zhCN: Record<string, string> = {
   "chat.toolCall.workflow.save.scope.hidesGlobal": "同名的全局工作流将被这一份遮蔽",
   "chat.toolCall.workflow.save.scope.hiddenByProject": "本项目里已有同名工作流，在这里会遮蔽它",
   "chat.toolCall.workflow.scope.global": "全局",
+  "chat.toolCall.workflow.scope.plugin": "内置",
+  "chat.toolCall.workflow.scope.pluginNamed": "内置 · {plugin}",
   "chat.toolCall.workflow.list.listing": "正在查询工作流模板",
   "chat.toolCall.workflow.list.listed": "工作流模板",
   "chat.toolCall.workflow.list.failed": "工作流模板查询失败",

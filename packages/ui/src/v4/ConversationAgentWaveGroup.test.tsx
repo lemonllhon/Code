@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SubagentRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { buildAssistantWorkRenderItems } from "@/v4/conversationAssistantWorkItems.js";
-import { ConversationAgentWaveGroup } from "@/v4/ConversationAgentWaveGroup.js";
+import {
+  ConversationAgentWaveGroup,
+  resolveEffectiveWaveMemberStatus,
+} from "@/v4/ConversationAgentWaveGroup.js";
 import type { ConversationAgentWaveGroupItem } from "@/v4/conversationAgentWaveGrouping.js";
 import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
 
@@ -15,6 +19,7 @@ function makeAgentPair(input: {
   childSessionId: string;
   description: string;
   status: SubagentRow["status"];
+  toolStatus?: ToolCallRow["status"];
   waveId?: string;
   assistantResponseId?: string;
 }): [ToolCallRow, SubagentRow] {
@@ -28,7 +33,7 @@ function makeAgentPair(input: {
     ...(input.assistantResponseId ? { assistantResponseId: input.assistantResponseId } : {}),
     toolCallId: input.toolCallId,
     toolName: "Agent",
-    status: input.status === "running" ? "running" : "success",
+    status: input.toolStatus ?? (input.status === "running" ? "running" : "success"),
     inputText: JSON.stringify(inputObj),
     input: inputObj,
   };
@@ -134,11 +139,219 @@ test("ConversationAgentWaveGroup renders WorkflowAgentPill members with DESIGN.m
         <ConversationAgentWaveGroup context={context} item={waveItem} />
       </LCodeIntlProvider>,
     );
+    assert.match(html, /class="[^"]*\bwf-motion\b/);
+    assert.match(html, /data-conversation-selectable="true"/);
     assert.match(html, /data-agent-wave-id="wave:render"/);
     assert.match(html, /v4-subagent-open-side-pane-child_a/);
     assert.match(html, /v4-subagent-open-side-pane-child_b/);
     assert.match(html, /data-testid="workflow-pill-status"/);
     // DESIGN.md 强制要求应用 UI 使用 text-ui-* 而非 Tailwind 内置 text-xs/text-sm/text-base
     assert.doesNotMatch(html, /\btext-(?:xs|sm|base)\b/);
+  }
+});
+
+test("expanded ConversationAgentWaveGroup keeps data-row-id and side-pane testIds unique", () => {
+  const [t1, s1] = makeAgentPair({
+    toolRowId: 20,
+    subagentRowId: 21,
+    toolCallId: "tc_exp_a",
+    childSessionId: "child_exp_a",
+    description: "Inspect protocol",
+    status: "success",
+    waveId: "wave:expanded",
+  });
+  const [t2, s2] = makeAgentPair({
+    toolRowId: 22,
+    subagentRowId: 23,
+    toolCallId: "tc_exp_b",
+    childSessionId: "child_exp_b",
+    description: "Inspect renderer",
+    status: "success",
+    waveId: "wave:expanded",
+  });
+
+  const waveItem: ConversationAgentWaveGroupItem = {
+    kind: "agentWaveGroup",
+    key: "agentWave:wave:expanded",
+    rowId: 20,
+    waveId: "wave:expanded",
+    items: [
+      { kind: "agentToolCall", key: "agent:20", row: t1, subagentRow: s1 },
+      { kind: "agentToolCall", key: "agent:22", row: t2, subagentRow: s2 },
+    ],
+  };
+
+  const context = {
+    sessionId: "sess_parent",
+    workspacePath: "/repo",
+    theme: "zai-dark",
+    onOpenSubagentSession: () => {},
+  } as unknown as ConversationRowRenderContext;
+
+  const html = renderToStaticMarkup(
+    <TooltipProvider>
+      <LCodeIntlProvider initialLocale="zh-CN">
+        <ConversationAgentWaveGroup context={context} defaultExpanded item={waveItem} />
+      </LCodeIntlProvider>
+    </TooltipProvider>,
+  );
+
+  assert.equal((html.match(/data-row-id="20"/g) ?? []).length, 1);
+  assert.equal((html.match(/data-testid="v4-row-20"/g) ?? []).length, 1);
+  assert.equal((html.match(/data-row-id="22"/g) ?? []).length, 0);
+  assert.match(html, /data-wave-member-row-id="20"/);
+  assert.match(html, /data-wave-member-row-id="22"/);
+  assert.equal(
+    (html.match(/data-testid="v4-subagent-open-side-pane-child_exp_a"/g) ?? []).length,
+    1,
+  );
+  assert.equal(
+    (html.match(/data-testid="v4-subagent-open-side-pane-child_exp_a-detail"/g) ?? []).length,
+    1,
+  );
+  assert.equal(
+    (html.match(/data-testid="v4-subagent-open-side-pane-child_exp_b"/g) ?? []).length,
+    1,
+  );
+  assert.equal(
+    (html.match(/data-testid="v4-subagent-open-side-pane-child_exp_b-detail"/g) ?? []).length,
+    1,
+  );
+  assert.doesNotMatch(html, /\btext-(?:xs|sm|base)\b/);
+});
+
+test("resolveEffectiveWaveMemberStatus converges errored/cancelled parent tools while preserving backgrounded running state", () => {
+  const [tBg, sBg] = makeAgentPair({
+    toolRowId: 30,
+    subagentRowId: 31,
+    toolCallId: "tc_bg",
+    childSessionId: "child_bg",
+    description: "Background inspect",
+    status: "running",
+    toolStatus: "success",
+    waveId: "wave:status",
+  });
+  const [tErr, sErr] = makeAgentPair({
+    toolRowId: 32,
+    subagentRowId: 33,
+    toolCallId: "tc_err",
+    childSessionId: "child_err",
+    description: "Errored inspect",
+    status: "running",
+    toolStatus: "error",
+    waveId: "wave:status",
+  });
+  const [tCancel, sCancel] = makeAgentPair({
+    toolRowId: 34,
+    subagentRowId: 35,
+    toolCallId: "tc_cancel",
+    childSessionId: "child_cancel",
+    description: "Cancelled inspect",
+    status: "running",
+    toolStatus: "cancelled",
+    waveId: "wave:status",
+  });
+
+  const bgMember = { kind: "agentToolCall" as const, key: "agent:30", row: tBg, subagentRow: sBg };
+  const errMember = {
+    kind: "agentToolCall" as const,
+    key: "agent:32",
+    row: tErr,
+    subagentRow: sErr,
+  };
+  const cancelMember = {
+    kind: "agentToolCall" as const,
+    key: "agent:34",
+    row: tCancel,
+    subagentRow: sCancel,
+  };
+
+  assert.equal(resolveEffectiveWaveMemberStatus(bgMember), "running");
+  assert.equal(resolveEffectiveWaveMemberStatus(errMember), "failed");
+  assert.equal(resolveEffectiveWaveMemberStatus(cancelMember), "cancelled");
+
+  const html = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="en-US">
+      <ConversationAgentWaveGroup
+        context={
+          { sessionId: "sess_parent", workspacePath: "/repo" } as ConversationRowRenderContext
+        }
+        item={{
+          kind: "agentWaveGroup",
+          key: "agentWave:wave:status",
+          rowId: 30,
+          waveId: "wave:status",
+          items: [bgMember, errMember, cancelMember],
+        }}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.match(html, /1 running/);
+  assert.match(html, /1 failed/);
+  assert.match(html, /1 stopped/);
+});
+
+test("non-consecutive wave groups sharing fallback assistantResponseId receive unique keys and waveIds", () => {
+  const [t1, s1] = makeAgentPair({
+    toolRowId: 40,
+    subagentRowId: 41,
+    toolCallId: "tc_n1",
+    childSessionId: "child_n1",
+    description: "First A",
+    status: "success",
+    assistantResponseId: "resp_shared",
+  });
+  const [t2, s2] = makeAgentPair({
+    toolRowId: 42,
+    subagentRowId: 43,
+    toolCallId: "tc_n2",
+    childSessionId: "child_n2",
+    description: "First B",
+    status: "success",
+    assistantResponseId: "resp_shared",
+  });
+  const separatorTool: ToolCallRow = {
+    rowId: 44,
+    turnId: "turn_1",
+    createdAt: 1_700_000_000_002,
+    createdAtSeq: 44,
+    kind: "toolCall",
+    toolCallId: "tc_mid",
+    toolName: "Read",
+    status: "success",
+    inputText: '{"file_path":"a.ts"}',
+    input: { file_path: "a.ts" },
+  };
+  const [t3, s3] = makeAgentPair({
+    toolRowId: 45,
+    subagentRowId: 46,
+    toolCallId: "tc_n3",
+    childSessionId: "child_n3",
+    description: "Second A",
+    status: "success",
+    assistantResponseId: "resp_shared",
+  });
+  const [t4, s4] = makeAgentPair({
+    toolRowId: 47,
+    subagentRowId: 48,
+    toolCallId: "tc_n4",
+    childSessionId: "child_n4",
+    description: "Second B",
+    status: "success",
+    assistantResponseId: "resp_shared",
+  });
+
+  const items = buildAssistantWorkRenderItems([t1, s1, t2, s2, separatorTool, t3, s3, t4, s4], {
+    messageStreamShowReasoning: false,
+  });
+
+  assert.equal(items.length, 3);
+  assert.equal(items[0]!.kind, "agentWaveGroup");
+  assert.equal(items[2]!.kind, "agentWaveGroup");
+  if (items[0]!.kind === "agentWaveGroup" && items[2]!.kind === "agentWaveGroup") {
+    assert.equal(items[0]!.key, "agentWave:resp:resp_shared");
+    assert.equal(items[0]!.waveId, "resp:resp_shared");
+    assert.equal(items[2]!.key, "agentWave:resp:resp_shared#2");
+    assert.equal(items[2]!.waveId, "resp:resp_shared#2");
   }
 });

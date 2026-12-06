@@ -281,6 +281,26 @@ function createSavedWorkflowListDisplay(
   });
   if (workflows.length < data.workflows.length) truncated = true;
 
+  // 根因：此前构造器只投影 workflows 与 invalid，忽略插件内置 templates，导致 UI 在仅有
+  // 内置模板时误显示“暂无可复用模板”。修复依据：按同一有界限长规则透传 templates。
+  const templates = data.templates?.slice(0, WORKFLOW_OBSERVATION_DISPLAY_MAX_RUNS).map((entry) => {
+    const argNames = entry.args === undefined ? [] : Object.keys(entry.args);
+    if (argNames.length > WORKFLOW_OBSERVATION_DISPLAY_MAX_ARGS) truncated = true;
+    const description = boundMeta(entry.description);
+    const whenToUse = boundMeta(entry.whenToUse);
+    const pluginName = boundMeta(entry.pluginName);
+    return {
+      name: entry.name,
+      ...(description !== undefined ? { description } : {}),
+      ...(whenToUse !== undefined ? { whenToUse } : {}),
+      source: entry.source,
+      ...(pluginName !== undefined ? { pluginName } : {}),
+      path: entry.path,
+      argNames: argNames.slice(0, WORKFLOW_OBSERVATION_DISPLAY_MAX_ARGS),
+    };
+  });
+  if (templates !== undefined && templates.length < (data.templates?.length ?? 0)) truncated = true;
+
   const invalid = data.invalid?.map((entry) => ({
     path: entry.path,
     reason: boundMeta(entry.reason, WORKFLOW_OBSERVATION_DISPLAY_MAX_LOG_CHARS),
@@ -289,6 +309,7 @@ function createSavedWorkflowListDisplay(
   return {
     kind: "saved_workflow_list",
     workflows,
+    ...(templates !== undefined && templates.length > 0 ? { templates } : {}),
     ...(invalid !== undefined && invalid.length > 0 ? { invalid } : {}),
     ...(truncated ? { truncated: true } : {}),
   };

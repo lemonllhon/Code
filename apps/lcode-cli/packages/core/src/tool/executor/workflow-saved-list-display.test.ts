@@ -233,6 +233,31 @@ test("malformed saved list output is not converted to an empty display", () => {
   }
 });
 
+test("saved list preserves built-in plugin templates and applies the same bounds", () => {
+  const templates = Array.from(
+    { length: WORKFLOW_OBSERVATION_DISPLAY_MAX_RUNS + 1 },
+    (_, index) => ({
+      name: `builtin-${index}`,
+      description: `Builtin template ${index}`,
+      whenToUse: `Use builtin ${index}`,
+      source: "plugin" as const,
+      pluginName: "lemon-workflow",
+      path: `/plugins/lemon-workflow/templates/builtin-${index}.dwf.ts`,
+      args: index === 0 ? args(WORKFLOW_OBSERVATION_DISPLAY_MAX_ARGS + 1) : undefined,
+    }),
+  );
+  const display = assertCompatible({ workflows: [], templates });
+  assert.equal(display.templates?.length, WORKFLOW_OBSERVATION_DISPLAY_MAX_RUNS);
+  assert.equal(display.templates?.[0]?.name, "builtin-0");
+  assert.equal(display.templates?.[0]?.pluginName, "lemon-workflow");
+  assert.equal(display.templates?.[0]?.argNames.length, WORKFLOW_OBSERVATION_DISPLAY_MAX_ARGS);
+  assert.equal(display.truncated, true);
+
+  const emptyTemplatesDisplay = assertCompatible({ workflows: [], templates: [] });
+  assert.equal(emptyTemplatesDisplay.templates, undefined);
+  assert.equal(emptyTemplatesDisplay.truncated, undefined);
+});
+
 test("CLI and shared saved list schemas reject oversized and unknown fields rather than stripping them", () => {
   const row = { ...workflow(), argNames: [] };
   const base = { kind: "saved_workflow_list", workflows: [row] };

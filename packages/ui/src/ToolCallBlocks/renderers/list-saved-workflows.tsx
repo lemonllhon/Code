@@ -1,9 +1,9 @@
 import { Library } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { FallbackToolCallBlock } from "@/ToolCallBlocks/renderers/fallback.js";
-import { readToolResultDisplay } from "@/ToolCallBlocks/toolResultDisplay.js";
+import { readListSavedWorkflowsResult } from "@/ToolCallBlocks/renderers/listSavedWorkflowsData.js";
 import { ToolLayout } from "../ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "../shared.js";
 
@@ -11,125 +11,49 @@ const LIST_SAVED_WORKFLOWS_TOOL_ICON = (
   <Library className="size-4 shrink-0 text-foreground-subtle" />
 );
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readTrimmedString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-interface SavedWorkflowEntry {
+function WorkflowTemplateItemRow({
+  name,
+  path,
+  description,
+  argNames,
+  badge,
+}: {
   name: string;
-  description: string | undefined;
-  whenToUse: string | undefined;
-  scope: string | undefined;
   path: string | undefined;
-  argNames: string[];
-}
-
-interface InvalidSavedWorkflowEntry {
-  path: string;
-  reason: string | undefined;
-}
-
-interface ListSavedWorkflowsResult {
-  workflows: SavedWorkflowEntry[];
-  invalid: InvalidSavedWorkflowEntry[];
-  truncated: boolean;
-}
-
-function parseJsonCandidate(value: unknown): unknown {
-  if (typeof value !== "string") {
-    return value;
-  }
-  const trimmed = value.trim();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(trimmed) as unknown;
-  } catch {
-    return undefined;
-  }
-}
-
-function readResultRecord(value: unknown): ListSavedWorkflowsResult | null {
-  const normalized = parseJsonCandidate(value);
-  if (!isPlainRecord(normalized) || !Array.isArray(normalized.workflows)) {
-    return null;
-  }
-
-  const workflows: SavedWorkflowEntry[] = [];
-  for (const entry of normalized.workflows) {
-    // 非法 legacy 条目不能被静默滤成零条，否则解析失败会冒充“没有模板”。
-    if (!isPlainRecord(entry)) return null;
-    const name = readTrimmedString(entry.name);
-    if (name === undefined) return null;
-    workflows.push({
-      name,
-      description: readTrimmedString(entry.description),
-      whenToUse: readTrimmedString(entry.whenToUse),
-      scope: readTrimmedString(entry.scope),
-      path: readTrimmedString(entry.path),
-      argNames: isPlainRecord(entry.args) ? Object.keys(entry.args) : [],
-    });
-  }
-
-  const invalid: InvalidSavedWorkflowEntry[] = [];
-  if (normalized.invalid !== undefined) {
-    if (!Array.isArray(normalized.invalid)) return null;
-    for (const entry of normalized.invalid) {
-      if (!isPlainRecord(entry)) return null;
-      const path = readTrimmedString(entry.path);
-      if (path === undefined) return null;
-      invalid.push({ path, reason: readTrimmedString(entry.reason) });
-    }
-  }
-
-  return { workflows, invalid, truncated: normalized.truncated === true };
-}
-
-/**
- * 结果读取顺序：**display 通道优先**——v4 wire 上 output.text
- * 是 formatModelContent 的 XML 风格投影，下面的 JSON 探针对它永不命中（会掉进
- * raw 兜底卡）；legacy JSON 探针保留，兜老会话与非 v4 宿主。一个都读不出来就交回
- * fallback——空列表与「读不懂」必须可分辨，不能把解析失败画成「这个项目里没有工作流」。
- */
-function readListSavedWorkflowsResult(
-  toolCall: ToolCallBlockRenderContext["toolCallNode"]["toolCall"],
-): ListSavedWorkflowsResult | null {
-  const display = readToolResultDisplay(toolCall.raw);
-  if (display?.kind === "saved_workflow_list") {
-    return {
-      workflows: display.workflows.map((entry) => ({
-        name: entry.name,
-        description: entry.description,
-        whenToUse: entry.whenToUse,
-        scope: entry.scope,
-        path: entry.path,
-        argNames: [...entry.argNames],
-      })),
-      invalid: (display.invalid ?? []).map((entry) => ({
-        path: entry.path,
-        reason: entry.reason,
-      })),
-      truncated: display.truncated === true,
-    };
-  }
-
-  const raw = isPlainRecord(toolCall.raw) ? toolCall.raw : null;
-  for (const candidate of [toolCall.output, raw?.rawOutput, raw?.output, raw?.result]) {
-    const result = readResultRecord(candidate);
-    if (result) {
-      return result;
-    }
-  }
-  return null;
+  description: string | undefined;
+  argNames: readonly string[];
+  badge: ReactNode;
+}) {
+  return (
+    <div className="min-w-0 space-y-0.5">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span
+          className="min-w-0 truncate font-mono text-ui-base text-foreground-subtle"
+          title={path ?? name}
+        >
+          {name}
+        </span>
+        {badge}
+      </div>
+      {description === undefined ? null : (
+        <p className="min-w-0 whitespace-pre-wrap break-words text-ui-sm text-foreground-subtlest">
+          {description}
+        </p>
+      )}
+      {argNames.length === 0 ? null : (
+        <div className="flex min-w-0 flex-wrap gap-1 pt-0.5">
+          {argNames.map((argName) => (
+            <span
+              key={argName}
+              className="rounded-xs border border-border px-1.5 py-0.5 font-mono text-ui-xs leading-none text-foreground-subtlest"
+            >
+              {argName}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -160,6 +84,7 @@ export function ListSavedWorkflowsToolCallBlock(context: ToolCallBlockRenderCont
     id: "chat.permission.workflow.saved.scope.project",
   });
   const scopeGlobalLabel = intl.formatMessage({ id: "chat.toolCall.workflow.scope.global" });
+  const scopePluginLabel = intl.formatMessage({ id: "chat.toolCall.workflow.scope.plugin" });
   const emptyLabel = intl.formatMessage({ id: "chat.toolCall.workflow.list.empty" });
   const emptyHint = intl.formatMessage({ id: "chat.toolCall.workflow.list.emptyHint" });
   const truncatedLabel = intl.formatMessage({ id: "chat.toolCall.workflow.list.truncated" });
@@ -167,21 +92,25 @@ export function ListSavedWorkflowsToolCallBlock(context: ToolCallBlockRenderCont
     !context.isRunning && toolCall.status !== "failed" && toolCall.status !== "stopped";
 
   const workflowCount = result?.workflows.length ?? 0;
+  const templateCount = result?.templates.length ?? 0;
+  // 根因：此前仅统计 workflows 数量，忽略启用插件提供的只读内置模板，导致仅有内置模板时
+  // 卡片头部与正文误显示空态提示。修复依据：将内置模板计入可用总数并在正文单独标明来源。
+  const totalCount = workflowCount + templateCount;
   const invalidCount = result?.invalid.length ?? 0;
   const truncated = result?.truncated === true;
-  const isEmpty = hasResult && workflowCount === 0 && invalidCount === 0 && !truncated;
+  const isEmpty = hasResult && totalCount === 0 && invalidCount === 0 && !truncated;
   // 截断只说明已展示条数，不能把有界 display 的长度冒充模板总数。
   const countLabel = intl.formatMessage(
     {
       id: truncated
-        ? workflowCount === 1
+        ? totalCount === 1
           ? "chat.toolCall.workflow.list.partialCountOne"
           : "chat.toolCall.workflow.list.partialCount"
-        : workflowCount === 1
+        : totalCount === 1
           ? "chat.toolCall.workflow.list.countOne"
           : "chat.toolCall.workflow.list.count",
     },
-    { count: workflowCount },
+    { count: totalCount },
   );
   const invalidLabel = intl.formatMessage(
     {
@@ -198,11 +127,7 @@ export function ListSavedWorkflowsToolCallBlock(context: ToolCallBlockRenderCont
     () => (
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-foreground-subtlest">
         <span className="truncate">
-          {isEmpty
-            ? emptyLabel
-            : workflowCount === 0 && invalidCount > 0
-              ? invalidLabel
-              : countLabel}
+          {isEmpty ? emptyLabel : totalCount === 0 && invalidCount > 0 ? invalidLabel : countLabel}
         </span>
         {truncated ? <span className="text-ui-xs">{truncatedLabel}</span> : null}
       </span>
@@ -213,9 +138,9 @@ export function ListSavedWorkflowsToolCallBlock(context: ToolCallBlockRenderCont
       invalidCount,
       invalidLabel,
       isEmpty,
+      totalCount,
       truncated,
       truncatedLabel,
-      workflowCount,
     ],
   );
 
@@ -227,15 +152,14 @@ export function ListSavedWorkflowsToolCallBlock(context: ToolCallBlockRenderCont
     return (
       <div className="mb-2 space-y-2" data-saved-workflow-list="true">
         {result.workflows.map((workflow) => (
-          <div key={workflow.path ?? workflow.name} className="min-w-0 space-y-0.5">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span
-                className="min-w-0 truncate font-mono text-ui-base text-foreground-subtle"
-                title={workflow.path ?? workflow.name}
-              >
-                {workflow.name}
-              </span>
-              {workflow.scope === "global" ? (
+          <WorkflowTemplateItemRow
+            key={workflow.path ?? workflow.name}
+            name={workflow.name}
+            path={workflow.path}
+            description={workflow.description}
+            argNames={workflow.argNames}
+            badge={
+              workflow.scope === "global" ? (
                 <span
                   data-workflow-scope-tag="global"
                   className="shrink-0 rounded-xs border border-border px-1.5 py-0.5 text-ui-xs leading-none text-foreground-subtlest"
@@ -246,26 +170,32 @@ export function ListSavedWorkflowsToolCallBlock(context: ToolCallBlockRenderCont
                 <span className="shrink-0 text-ui-xs text-foreground-subtlest">
                   {workflow.scope === "project" ? scopeProjectLabel : workflow.scope}
                 </span>
-              )}
-            </div>
-            {workflow.description === undefined ? null : (
-              <p className="min-w-0 whitespace-pre-wrap break-words text-ui-sm text-foreground-subtlest">
-                {workflow.description}
-              </p>
-            )}
-            {workflow.argNames.length === 0 ? null : (
-              <div className="flex min-w-0 flex-wrap gap-1 pt-0.5">
-                {workflow.argNames.map((argName) => (
-                  <span
-                    key={argName}
-                    className="rounded-xs border border-border px-1.5 py-0.5 font-mono text-ui-xs leading-none text-foreground-subtlest"
-                  >
-                    {argName}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
+              )
+            }
+          />
+        ))}
+
+        {result.templates.map((template) => (
+          <WorkflowTemplateItemRow
+            key={template.path ?? `plugin:${template.name}`}
+            name={template.name}
+            path={template.path}
+            description={template.description}
+            argNames={template.argNames}
+            badge={
+              <span
+                data-workflow-template-source="plugin"
+                className="shrink-0 rounded-xs border border-border px-1.5 py-0.5 text-ui-xs leading-none text-foreground-subtlest"
+              >
+                {template.pluginName
+                  ? intl.formatMessage(
+                      { id: "chat.toolCall.workflow.scope.pluginNamed" },
+                      { plugin: template.pluginName },
+                    )
+                  : scopePluginLabel}
+              </span>
+            }
+          />
         ))}
 
         {isEmpty ? (
@@ -297,10 +227,12 @@ export function ListSavedWorkflowsToolCallBlock(context: ToolCallBlockRenderCont
     emptyHint,
     emptyLabel,
     hasResult,
+    intl,
     invalidLabel,
     isEmpty,
     result,
     scopeGlobalLabel,
+    scopePluginLabel,
     scopeProjectLabel,
     truncated,
     truncatedLabel,

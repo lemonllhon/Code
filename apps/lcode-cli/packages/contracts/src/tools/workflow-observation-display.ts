@@ -213,6 +213,29 @@ export const savedWorkflowListToolResultDisplayPayloadSchema = z
           .strict(),
       )
       .max(WORKFLOW_OBSERVATION_DISPLAY_MAX_RUNS),
+    // 根因：ListSavedWorkflowsOutput 已支持启用插件提供的只读内置模板，但 display 契约未声明
+    // templates 字段导致 UI 卡片丢弃内置模板并误报空态。修复依据：新增向后兼容的可选有界字段，
+    // 与 shared strict schema 逐字段同步。
+    templates: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1),
+            description: z.string().max(WORKFLOW_OBSERVATION_DISPLAY_MAX_META_CHARS).optional(),
+            whenToUse: z.string().max(WORKFLOW_OBSERVATION_DISPLAY_MAX_META_CHARS).optional(),
+            source: z.literal("plugin"),
+            pluginName: z
+              .string()
+              .min(1)
+              .max(WORKFLOW_OBSERVATION_DISPLAY_MAX_META_CHARS)
+              .optional(),
+            path: z.string().min(1),
+            argNames: z.array(z.string()).max(WORKFLOW_OBSERVATION_DISPLAY_MAX_ARGS),
+          })
+          .strict(),
+      )
+      .max(WORKFLOW_OBSERVATION_DISPLAY_MAX_RUNS)
+      .optional(),
     invalid: z
       .array(
         z

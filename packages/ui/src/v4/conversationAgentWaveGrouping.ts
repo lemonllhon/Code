@@ -32,6 +32,10 @@ export function groupConsecutiveAgentWaves<T extends { kind: string }>(
   items: readonly (T | ConversationAgentToolCallItem)[],
 ): (T | ConversationAgentToolCallItem | ConversationAgentWaveGroupItem)[] {
   const result: (T | ConversationAgentToolCallItem | ConversationAgentWaveGroupItem)[] = [];
+  // 根因：同一 assistantResponseId（旧历史回退键）或同一 waveId 若被中间非 Agent 行拆成
+  // 两段，直接用 `agentWave:${waveKey}` 会产生重复 React key 与重复 data-testid。
+  // 修复依据：首段维持 `agentWave:${waveKey}` 保证流式增员不丢折叠态，后续分段追加 `#N` 去重。
+  const waveKeyOccurrences = new Map<string, number>();
   let index = 0;
 
   while (index < items.length) {
@@ -66,11 +70,15 @@ export function groupConsecutiveAgentWaves<T extends { kind: string }>(
       continue;
     }
 
+    const occurrence = (waveKeyOccurrences.get(waveKey) ?? 0) + 1;
+    waveKeyOccurrences.set(waveKey, occurrence);
+    const uniqueWaveId = occurrence === 1 ? waveKey : `${waveKey}#${occurrence}`;
+
     result.push({
       kind: "agentWaveGroup",
-      key: `agentWave:${waveKey}`,
+      key: `agentWave:${uniqueWaveId}`,
       rowId: first.row.rowId,
-      waveId: waveKey,
+      waveId: uniqueWaveId,
       items: group,
     });
   }

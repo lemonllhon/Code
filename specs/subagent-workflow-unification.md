@@ -197,7 +197,7 @@ sequenceDiagram
   2. `plan-implement-verify.dwf.ts`：只读规划拆解不相交 `writablePaths`（`profile: "Explore"`, `readOnly: true`, `role: "plan"`）→ 并发实现（`role: "implement"`, `writablePaths` 隔离）→ `world.run` 验证 + 只读复审（`readOnly: true`, `role: "review"`）。
   3. `deep-investigate.dwf.ts`：多视角只读深查（`profile: "Explore"`, `readOnly: true`, `role: "investigate"`）→ 综合汇总（`readOnly: true`, `role: "summarize"`）。
 - `OFFICIAL_LEMON_WORKFLOW_REQUIRED_SEED_PATHS` 同步纳入上述 3 个模板文件。
-- `ListSavedWorkflows` 在既有 `project`/`global` 保存定义之外，支持发现启用插件提供的只读内置模板目录（通过可选 `workflowTemplateDirs` 注入，不破坏 `SavedWorkflowScope = "project" | "global"` 可写存档协议），以 `<builtin_templates>` 输出名称、参数与可直接传给 `CreateWorkflow({ path, args })` 的路径。
+- `ListSavedWorkflows` 在既有 `project`/`global` 保存定义之外，支持发现启用插件提供的只读内置模板目录（通过可选 `workflowTemplateDirs` 注入，不破坏 `SavedWorkflowScope = "project" | "global"` 可写存档协议），以 `<builtin_templates>` 输出名称、参数与可直接传给 `CreateWorkflow({ path, args })` 的路径；同时在 `saved_workflow_list` display 载荷（CLI contracts 与 `@lcode/shared/lcode-protocol-v4` 双向严格同步）中增加向后兼容的可选 `templates` 字段（限长规则与 `workflows` 一致），由 `ListSavedWorkflowsToolCallBlock` 渲染插件内置模板徽标与计数，避免仅有内置模板时误报空态。
 - 更新 `commands/lemon.md` 与 `skills/dynamic-workflows/SKILL.md`，指引优先复用参数化模板、按职责声明 `profile`/`readOnly`/`writablePaths`/`role`，并在已有前序调查时传入 `investigation_seed`。
 
 ---
@@ -214,13 +214,13 @@ sequenceDiagram
 
 - `packages/ui/src/v4/conversationAssistantWorkItems.ts`：
   - 新增 `ConversationAssistantWorkRenderItem` 分支 `agentWaveGroup`。
-  - 当连续出现 **2 个及以上** 共享同一波次键（优先 `subagentRow.waveId`，兼容旧会话回退 `row.assistantResponseId`）的 `agentToolCall` 项时，归并为一条 `agentWaveGroup`，React key 稳定锚定 `agentWave:${waveKey}`（流式到达新兄弟子代理时不重置折叠状态）。
+  - 当连续出现 **2 个及以上** 共享同一波次键（优先 `subagentRow.waveId`，兼容旧会话回退 `row.assistantResponseId`）的 `agentToolCall` 项时，归并为一条 `agentWaveGroup`，React key 稳定锚定 `agentWave:${waveKey}`（流式到达新兄弟子代理时不重置折叠状态；若同波次键被非子代理行打断形成多段，后续段自动附加 `#2` 等后缀消除 key 与 `data-testid` 冲突）。
   - 单个子代理仍保持原 `agentToolCall` 渲染，不增加额外视觉噪音。
 - 新增 `packages/ui/src/v4/ConversationAgentWaveGroup.tsx`：
-  - 遵守 `DESIGN.md`：仅使用 `text-ui-sm` / `text-ui-xs` / `text-ui-caption` 与语义色彩 token（`bg-surface` / `border-border` / `text-foreground` / `text-foreground-subtle` / `bg-hover`），支持桌面与 390px 手机 Web 自动换行布局、深浅及全部主题。
-  - 头部摘要栏展示波次进度统计（如 “3 个子智能体 · 2 运行中 · 1 已完成”）与可折叠开关。
-  - 内联成员条直接复用 `WorkflowAgentPill`（`laneClass="agent"`, `size="row"`），点击任一药丸直接打开对应 `childSessionId` 的 Side Pane 详情；展开后呈现各成员完整 `ConversationAgentToolCallRow`。
-  - 同步补齐 `en-US.ts` 与 `zh-CN.ts` 国际化文案。
+  - 遵守 `DESIGN.md`：仅使用 `text-ui-sm` / `text-ui-xs` / `text-ui-caption` 与语义色彩 token（`bg-surface` / `border-border` / `text-foreground` / `text-foreground-subtle` / `bg-hover`），根节点携带 `.wf-motion` 与 `data-conversation-selectable="true"`，确保 `WorkflowAgentPill` 过渡变量生效且支持桌面与 390px 手机 Web 自动换行布局、深浅及全部主题。
+  - 头部摘要栏展示波次进度统计（如 “3 个并行子智能体 · 2 运行中 · 1 已完成”）与可折叠开关；状态推导优先采用 `subagentRow.status`，但当父 `Agent` 工具调用已呈 `error`/`cancelled` 且 `subagentRow` 滞留 `running` 时同步收敛为 `failed`/`cancelled`（后台启动成功的 `row.status === "success"` 仍维持 `running` 直至 `SubagentStopped`）。
+  - 内联成员条直接复用 `WorkflowAgentPill`（`laneClass="agent"`, `size="row"`），点击任一药丸直接打开对应 `childSessionId` 的 Side Pane 详情；展开后嵌套渲染各成员 `ConversationAgentToolCallRow`（`nested` 模式不重复输出外层 `data-row-id` / `TID_V4_ROW`，并将明细打开按钮 `testId` 区分后缀 `-detail`）。
+  - 同步补齐 `en-US.ts` 与 `zh-CN.ts` 国际化文案；只读分享时间线 `ConversationShareReadonlyTimeline` 采用 `flatMap` 展开波次成员，避免嵌套数组渲染告警。
 
 ---
 
@@ -234,7 +234,7 @@ sequenceDiagram
 | U04 | 工作流 actor 声明 `role`（`implement` / `review` / `investigate` / `plan` / `summarize`） | 确定性注入对应角色策略；`summarize` 不污染其他内部角色的证据完整性要求。 |
 | U05 | `CreateWorkflow` 传入 `investigation_seed` | 仅从父 `readFileState` + `subagentEvidenceIndex` 构造有界只读种子，不触盘、不赋予子 actor 编辑新鲜度；经 `run-launched` 持久化并注入 actor 上下文。 |
 | U06 | 工作流执行结束（`completed` / `errored` / `stopped`） | 聚合 actor `observedFiles` 回流至父 `subagentEvidenceIndex`（父 `readFileState` 保持 `0` 污染），终态 `<task-notification>` 附带 `<subagent_observed_files>`。 |
-| U07 | `/lemon` 3 个内置 `.dwf.ts` 模板 | 全部通过 `parseSavedWorkflow` + `validateWorkflowArgs` + `@lcode/dynamic-workflow` 静态编译（0 诊断）；可经 `ListSavedWorkflows` 发现并通过 `CreateWorkflow({ path, args })` 归一化。 |
+| U07 | `/lemon` 3 个内置 `.dwf.ts` 模板 | 全部通过 `parseSavedWorkflow` + `validateWorkflowArgs` + `@lcode/dynamic-workflow` 静态编译（0 诊断）；可经 `ListSavedWorkflows` 发现并通过 `CreateWorkflow({ path, args })` 归一化；`saved_workflow_list` display 载荷双向携带 `templates`，UI 卡片正确展示内置模板徽标与计数而不误报空态。 |
 | U08 | 并发普通 `Agent` 批处理波次 | `SubagentSpawned` 携带相同 `waveId`；V4 `ProductProjection` 在 `desktop-continuous` 与 `web-remote-replayable`（冷恢复）下产出一致 `SubagentRow.waveId`。 |
-| U09 | UI `agentWaveGroup` 归并与交互 | 同波次 ≥2 子代理归并为 `ConversationAgentWaveGroup` 且复用 `WorkflowAgentPill` 可点击下钻；单子代理维持原 `ConversationAgentToolCallRow`；流式增员不丢折叠态。 |
+| U09 | UI `agentWaveGroup` 归并与交互 | 同波次 ≥2 子代理归并为 `ConversationAgentWaveGroup` 且携带 `.wf-motion` 与 `data-conversation-selectable="true"`；展开态无重复 `data-row-id` / `TID_V4_ROW` / `TID_V4_SUBAGENT_OPEN_SIDE_PANE`；父工具报错/取消时不再滞留运行态；非连续同波次键不冲突；单子代理维持原 `ConversationAgentToolCallRow`。 |
 | U10 | 全仓工程门禁 | `pnpm typecheck`、`pnpm architecture:check --changed`、新增及回归测试全通过；改动文件 `oxlint` 与 `oxfmt --check` 0 警告 0 错误。 |

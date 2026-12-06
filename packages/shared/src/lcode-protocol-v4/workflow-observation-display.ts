@@ -239,6 +239,24 @@ export const toolCallSavedWorkflowListDisplaySchema = z
           .strict(),
       )
       .max(50),
+    // 与 contracts 侧 savedWorkflowListToolResultDisplayPayloadSchema.templates 逐字段同步；
+    // 保持可选以确保历史 transcript 载荷 100% 向后兼容。
+    templates: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1),
+            description: z.string().max(2_048).optional(),
+            whenToUse: z.string().max(2_048).optional(),
+            source: z.literal("plugin"),
+            pluginName: z.string().min(1).max(2_048).optional(),
+            path: z.string().min(1),
+            argNames: z.array(z.string()).max(32),
+          })
+          .strict(),
+      )
+      .max(50)
+      .optional(),
     invalid: z
       .array(
         z
