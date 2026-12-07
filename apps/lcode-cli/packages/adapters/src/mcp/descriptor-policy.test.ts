@@ -37,19 +37,49 @@ test("server defaults apply to unconfigured tools and respect explicit rules", (
   const describe = (input: unknown, policy = config) =>
     normalizeMcpToolDescriptor("fixture", input, undefined, undefined, undefined, policy);
   assert.equal(describe(tool).approval, "allow");
+  assert.equal(describe(tool).approvalScope, "default");
   assert.equal(describe({ name: "tool" }).approval, "ask");
+  assert.equal(describe({ name: "tool" }).approvalScope, "default");
   assert.equal(
     describe({ ...tool, annotations: { readOnlyHint: true, destructiveHint: true } }).approval,
     "ask",
   );
-  assert.equal(describe(tool).supportsParallelToolCalls, false);
+  assert.equal(
+    describe({ ...tool, annotations: { readOnlyHint: true, destructiveHint: true } }).approvalScope,
+    "default",
+  );
   assert.equal(
     normalizeMcpToolDescriptor("fixture", tool, undefined, undefined, undefined, {
+      defaultToolsApprovalMode: "prompt",
+    }).approvalScope,
+    "default",
+  );
+  assert.equal(
+    normalizeMcpToolDescriptor("fixture", tool, undefined, undefined, undefined, {
+      defaultToolsApprovalMode: "auto",
+    }).approval,
+    undefined,
+  );
+  assert.equal(
+    normalizeMcpToolDescriptor("fixture", tool, undefined, undefined, undefined, {
+      defaultToolsApprovalMode: "auto",
+    }).approvalScope,
+    undefined,
+  );
+  assert.equal(describe(tool).supportsParallelToolCalls, false);
+  const explicitDeny = normalizeMcpToolDescriptor(
+    "fixture",
+    tool,
+    undefined,
+    undefined,
+    undefined,
+    {
       ...config,
       toolApprovals: { tool: "deny" },
-    }).approval,
-    "deny",
+    },
   );
+  assert.equal(explicitDeny.approval, "deny");
+  assert.equal(explicitDeny.approvalScope, "tool");
 });
 
 test("Streamable HTTP keeps server guidance, IDEA-shaped arguments and tool failure details", async (t) => {
@@ -127,12 +157,22 @@ test("Streamable HTTP keeps server guidance, IDEA-shaped arguments and tool fail
     const [tool] = await adapter.listTools();
     assert.equal(tool?.serverInstructions, "Use the open project path.");
     assert.equal(tool?.approval, "ask");
+    assert.equal(tool?.approvalScope, "tool");
     assert.ok(tool);
     await assert.rejects(
       adapter.callTool(
         { serverName: "idea", toolName: "list_directory_tree" },
         {
           expectedDescriptor: { ...tool, approval: "allow" },
+        },
+      ),
+      /tool catalog changed/,
+    );
+    await assert.rejects(
+      adapter.callTool(
+        { serverName: "idea", toolName: "list_directory_tree" },
+        {
+          expectedDescriptor: { ...tool, approvalScope: "default" },
         },
       ),
       /tool catalog changed/,

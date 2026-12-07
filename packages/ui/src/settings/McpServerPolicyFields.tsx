@@ -148,6 +148,9 @@ export function McpServerPolicyFields({
           );
         })}
       </div>
+      <p className="text-ui-sm text-foreground-subtle">
+        {intl.formatMessage({ id: "settings.mcp.policy.defaultApprovalHint" })}
+      </p>
       {form.type !== "stdio" && allowToolGrants && (
         <div className="w-full space-y-2">
           {(["bearerTokenEnvVar", "envHttpHeadersJson"] as const).map((key) => (

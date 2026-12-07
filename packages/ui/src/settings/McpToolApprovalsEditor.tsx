@@ -27,6 +27,9 @@ export function McpToolApprovalsEditor({
       <legend className="text-ui-base font-medium text-foreground-subtle">
         {intl.formatMessage({ id: "settings.mcp.approval.title" })}
       </legend>
+      <p className="text-ui-sm text-foreground-subtle">
+        {intl.formatMessage({ id: "settings.mcp.approval.overrideHint" })}
+      </p>
       {!allowToolGrants ? (
         <p className="text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "settings.mcp.approval.workspaceHint" })}

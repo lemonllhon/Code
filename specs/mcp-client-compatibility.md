@@ -30,16 +30,18 @@ MCP 设置由现有用户／工作区配置持有。连接 owner 在同一发现
 服务器配置以原始工具名保存 `toolApprovals`。设置中每项可继承默认、允许、询问或拒绝。保留尚未发现工具的已有规则。用户级配置可设置允许。工作区只可要求询问或拒绝，插件声明不能授予免确认权限。切换作用域后保存时重新应用限制。
 
 ```text
-设置表单 → 现有 MCP 配置 → 连接发现附带精确策略 → Runtime 权限服务
-                                           ├→ 拒绝或等待用户确认
-                                           └→ 执行 → 原有会话实时及重放
+设置表单 → 现有 MCP 配置 → 连接发现附带 approval + approvalScope ("tool" | "default") → Runtime 权限服务
+                                                                                    ├→ tool 级 deny / ask：压过完全访问（计划模式仍拒绝破坏性工具）
+                                                                                    ├→ default 级 writes / prompt：常规模式询问并保留始终允许；完全访问放行
+                                                                                    └→ 执行 → 原有会话实时及重放
 ```
 
-显式拒绝和询问在全访问模式也生效。询问只能由用户应答。允许仍受全局禁用、项目拒绝或询问、计划模式等现有保护约束。未设置的工具沿用现有权限行为。工具禁用名单继续优先。验收覆盖配置往返、工作区无法授予允许、工具隔离和真实权限决策。
+逐工具显式规则（`approvalScope: "tool"`，缺省时按 `"tool"` fail-closed 处理）优先于服务器默认策略：显式拒绝和询问在全访问模式也生效；逐工具询问只能由用户应答且不提供始终允许，但在计划模式下声明为破坏性的 MCP 工具仍被计划模式拒绝而非弹窗询问。允许仍受全局禁用、项目拒绝或询问、计划模式等现有保护约束。未设置的工具沿用服务器默认审批或现有权限行为。工具禁用名单继续优先。验收覆盖配置往返、工作区无法授予允许、工具隔离、计划模式破坏性阻断和真实权限决策。
 
 ## 服务器策略、凭据和启动就绪
 
-- `defaultToolsApprovalMode` 支持 `auto`、`prompt`、`writes`、`approve`。逐工具规则优先。仅明确声明只读且未声明破坏性的工具按 `writes` 免确认，其余询问。工作区的 `approve` 和 `writes` 都降级为 `prompt`。插件沿用既有审批限制。
+- `defaultToolsApprovalMode` 支持 `auto`、`prompt`、`writes`、`approve`，属于服务器默认审批层（`approvalScope: "default"`），逐工具规则优先。`defaultToolsApprovalMode` 仅定义非完全访问模式（变更前确认 / 自动编辑）下的默认审批行为，服从会话「完全访问 (`yolo`)」放行（仍受全局禁用、项目拒绝或询问及计划模式保护约束）；常规模式下触发询问时保留「本项目始终允许」与「完全访问」选项，且等待审批期间切换为完全访问可即时放行。仅明确声明只读且未声明破坏性的工具按 `writes` 在常规模式下免确认，其余在常规模式下询问；`prompt` 在常规模式下对全部工具询问。工作区的 `approve` 和 `writes` 都降级为 `prompt`。插件沿用既有审批限制。设置表单明确标注服务器默认审批与逐工具覆盖在「完全访问」下的优先级差异。
+- Host 侧 `lcodeAgentService` 仅将 `pendingPermissions` / `pendingUserInputs` 用作 legacy 反向 RPC 重广播去重表，唯一阻塞交互事实源仍为 CLI `ProductProjection.pendingInteractions`。当同一 client 的 `complete` v4 `conversationFrame`（`snapshot` 或含 `pendingInteractions` 的 `state.updated` 增量）、legacy `permission.resolved` 事件或已接受/重复的 `resolveInteraction` 命令回执表明交互已结算时，Host 同步清理对应待处理条目，避免计数和内存随会话持续累积；桌面 continuous 与手机 replayable 共享同一 Host 事实与事件顺序。
 - 用户级 HTTP/SSE 可配置 `bearerTokenEnvVar` 和 `envHttpHeaders`。目标 Host 在建立 transport 时读取，缺失值时报告变量名。环境请求头覆盖同名静态头，显式 Bearer 引用再覆盖 Authorization。环境值不进入协议、设置、目录或日志。工作区和插件不可引用宿主环境凭据。
 - `required` 为显式启动门禁。仅启用的服务器参与，连接失败时本轮在模型调用前结束并显示服务器名，后续轮次可重试。缺省服务器失败仍按现有降级处理。
 - `startupReadiness: "catalog"` 可用连接池同一配置、同一工作区身份的最近成功发现结果先满足就绪，后台建立或校验连接。目录仅保留在进程内，最多 128 项，有效期五分钟。配置、身份或环境修订变化不会命中；冷启动仍等待实时连接。托管环境的目录保持 lease 隔离。调用等待当前连接，若实际工具与目录不一致则拒绝该次调用。设置页保留实际连接状态。
@@ -48,10 +50,11 @@ MCP 设置由现有用户／工作区配置持有。连接 owner 在同一发现
 ```text
 设置 → 配置 owner → 协议校验 → Host adapter → 连接池 lease / 目录 → Runtime 启动门禁
                                       ├→ transport 读取宿主环境变量
-                                      └→ 工具描述符 → 权限服务与现有调度器 → 执行
+                                      └→ 工具描述符（approval + approvalScope）→ 权限服务与现有调度器 → 执行
+Host pendingPermissions 去重表 ← 仅由 CLI ProductProjection 帧 / permission.resolved / resolveInteraction ACK 收口
 ```
 
-验收覆盖配置往返及作用域、凭据缺失与优先级、默认审批和显式覆盖、必需连接失败与重试、同身份缓存就绪和调用等待，以及并发策略和指南更新。桌面与手机继续共享 Host 事实，现有实时与重放通道沿用原协议。
+验收覆盖配置往返及作用域、凭据缺失与优先级、默认审批（含常规模式始终允许、完全访问放行、等待中切换完全访问自动放行）和逐工具显式覆盖（含完全访问保持询问/拒绝、计划模式阻断破坏性工具）、必需连接失败与重试、同身份缓存就绪和调用等待、Host 待审批去重表清理，以及并发策略、设置页提示和指南更新。桌面与手机继续共享 Host 事实，现有实时与重放通道沿用原协议。
 
 ## MCP 列表与编辑
 

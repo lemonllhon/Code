@@ -3,6 +3,7 @@ import type { McpToolApproval } from "@lcode/shared";
 // Tool Contract - shared tool declaration surface
 // ============================================================
 
+import type { McpToolApprovalScope } from "../interfaces/mcp.port.js";
 import type { RiskLevel } from "../interfaces/session.port.js";
 
 export type ToolSideEffectScope =
@@ -82,6 +83,7 @@ export interface ProviderNativeToolSpec {
 
 export interface ToolPermissionSpec {
   mcpApproval?: McpToolApproval;
+  mcpApprovalScope?: McpToolApprovalScope;
   permission: string;
   reason: string;
   riskLevel: RiskLevel;

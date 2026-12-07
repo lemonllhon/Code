@@ -6,6 +6,12 @@ import {
   type RiskLevel,
 } from "@lcode/contracts";
 import { resolvePlanModeTransitionPermission } from "./plan-mode-policy.js";
+import {
+  resolveAlwaysAskMcpPlanDeny,
+  resolveMcpAllowDecision,
+  resolveMcpDenyDecision,
+  resolveMcpPermissionPolicy,
+} from "./mcp-policy.js";
 import { isPreapprovedWorkflowDraftWrite } from "./workflow-draft-path.js";
 import { applyPermissionUpdates } from "../tool/executor/permission-rules.js";
 import type { ToolPermissionRulePolicy } from "../tool/types.js";
@@ -56,8 +62,7 @@ export class PermissionService {
     const capability = resolveCapability(context, toolCapability, (name, capability) =>
       this.getRiskLevel(name, capability),
     );
-    const mcpApproval =
-      capability.permissionName === "mcp" ? toolCapability?.permission?.mcpApproval : undefined;
+    const mcp = resolveMcpPermissionPolicy(capability, toolCapability);
     const planModeTransition = resolvePlanModeTransitionPermission(context);
 
     if (planModeTransition) {
@@ -66,14 +71,8 @@ export class PermissionService {
         : this.deny(context, capability, planModeTransition.ruleId, planModeTransition.reason);
     }
 
-    if (mcpApproval === "deny") {
-      return this.deny(
-        context,
-        capability,
-        "rule.mcp.deny",
-        `MCP tool ${context.toolName} is explicitly denied`,
-      );
-    }
+    const mcpDeny = resolveMcpDenyDecision(context, mcp);
+    if (mcpDeny) return this.deny(context, capability, mcpDeny.ruleId, mcpDeny.reason);
 
     if (capability.requiresUserInteraction) {
       if (this.config.disallowedTools.has(context.toolName)) {
@@ -99,7 +98,7 @@ export class PermissionService {
     }
 
     const planEnabled = context.planEnabled ?? context.mode === "plan";
-    if (context.mode === "yolo" && !planEnabled && !mcpApproval) {
+    if (context.mode === "yolo" && !planEnabled && !mcp) {
       return this.allow(context, capability, "mode.yolo", "Yolo mode bypasses permission prompts");
     }
 
@@ -143,17 +142,15 @@ export class PermissionService {
       return this.checkPlanMode(context, capability);
     }
 
-    if (
-      mcpApproval === "allow" ||
-      matchesProjectRules(projectRules, "allow", context, capability, rulePolicy)
-    ) {
+    const mcpAllow = resolveMcpAllowDecision(context, mcp);
+    if (mcpAllow) return this.allow(context, capability, mcpAllow.ruleId, mcpAllow.reason);
+
+    if (matchesProjectRules(projectRules, "allow", context, capability, rulePolicy)) {
       return this.allow(
         context,
         capability,
-        mcpApproval === "allow" ? "rule.mcp.allow" : "rule.project.allow",
-        mcpApproval === "allow"
-          ? `MCP tool ${context.toolName} is explicitly allowed`
-          : `Tool ${context.toolName} is allowed by project permission rules`,
+        "rule.project.allow",
+        `Tool ${context.toolName} is allowed by project permission rules`,
       );
     }
 
@@ -242,6 +239,8 @@ export class PermissionService {
         `Tool ${context.toolName} is denied by project permission rules`,
       );
     }
+    const planDeny = resolveAlwaysAskMcpPlanDeny(context, capability);
+    if (planDeny) return this.deny(context, capability, planDeny.ruleId, planDeny.reason);
     // 会话免确认：阻断分支之后、ask 之前。命中即放行，不发 permission 事件、不弹窗；
     // 与 gate 本身一样不看模式（yolo / plan / build 一致）。
     if (

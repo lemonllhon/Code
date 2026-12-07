@@ -191,9 +191,18 @@ export const LCODE_MCP_NODE_REPL_CUA_APP_META_KEY = "lcode/nodeReplCuaApp";
  */
 export const LCODE_MCP_SERVER_REQUEST_ID_META_KEY = "lcode/officialMcpServerRequestId";
 
+/**
+ * MCP 工具审批规则的来源层级：
+ * - `"tool"`：逐工具显式配置（`toolApprovals`），作为精确安全锁，ask/deny 在完全访问模式下仍生效；
+ * - `"default"`：服务器默认审批（`defaultToolsApprovalMode`），仅约束常规权限模式，服从完全访问。
+ */
+export type McpToolApprovalScope = "tool" | "default";
+
 export interface McpToolDescriptor {
   supportsParallelToolCalls?: boolean;
   approval?: McpToolApproval;
+  /** 缺省时按 `"tool"` 处理（fail-closed，保持既有逐工具覆盖语义）。 */
+  approvalScope?: McpToolApprovalScope;
   serverInstructions?: string;
   serverName: string;
   toolName: string;

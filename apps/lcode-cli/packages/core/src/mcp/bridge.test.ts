@@ -227,6 +227,81 @@ test("MCP per-tool decisions preserve explicit denies, prompts and plan safety",
   assert.equal(check(2, "yolo").decision, "deny");
 });
 
+test("server default MCP prompts obey yolo, keep always-allow, and preserve plan destructive deny", () => {
+  const registry = new ToolRegistryImpl();
+  const names = registerMcpTools(
+    registry,
+    {} as McpPort,
+    [
+      {
+        ...descriptor,
+        serverName: "vm",
+        toolName: "write_default",
+        approval: "ask",
+        approvalScope: "default",
+      },
+      {
+        ...descriptor,
+        serverName: "vm",
+        toolName: "destructive_default",
+        approval: "ask",
+        approvalScope: "default",
+        annotations: { destructiveHint: true },
+      },
+      {
+        ...descriptor,
+        serverName: "vm",
+        toolName: "destructive_tool_ask",
+        approval: "ask",
+        approvalScope: "tool",
+        annotations: { destructiveHint: true },
+      },
+      {
+        ...descriptor,
+        serverName: "vm",
+        toolName: "safe_tool_ask",
+        approval: "ask",
+        approvalScope: "tool",
+      },
+    ],
+    {},
+  );
+  const service = new PermissionService();
+  const check = (
+    index: number,
+    mode: "build" | "edit" | "yolo" | "plan",
+    rules?: { allow?: Array<{ toolName: string }>; deny?: Array<{ toolName: string }> },
+  ) => {
+    const toolName = names[index]!;
+    const entry = registry.get(toolName)!;
+    return service.checkPermission(
+      { toolName, input: {}, mode, riskLevel: entry.metadata.riskLevel },
+      { ...entry.metadata, permission: entry.permission },
+      rules ? { version: 1, ...rules } : undefined,
+    );
+  };
+
+  const defaultEntry = registry.get(names[0]!)!;
+  assert.equal(defaultEntry.permission.approvalSource, undefined);
+  assert.equal(defaultEntry.permission.askOptions, undefined);
+  assert.equal(check(0, "build").decision, "ask");
+  assert.equal(check(0, "edit").decision, "ask");
+  assert.equal(check(0, "build", { allow: [{ toolName: names[0]! }] }).decision, "allow");
+  assert.equal(check(0, "yolo").decision, "allow");
+  assert.equal(check(0, "yolo").ruleId, "mode.yolo");
+  assert.equal(check(0, "yolo", { deny: [{ toolName: names[0]! }] }).decision, "deny");
+  assert.equal(check(0, "plan").decision, "allow");
+  assert.equal(check(1, "plan").decision, "deny");
+  assert.equal(check(1, "yolo").decision, "allow");
+
+  // 逐工具显式 ask：全访问仍强制人工确认，但计划模式对破坏性工具必须拒绝而非退化为 ask。
+  assert.equal(check(2, "yolo").decision, "ask");
+  assert.equal(check(2, "yolo").approvalSource, "user");
+  assert.equal(check(2, "plan").decision, "deny");
+  assert.equal(check(2, "plan").ruleId, "mode.plan.nonReadOnly");
+  assert.equal(check(3, "plan").decision, "ask");
+});
+
 test("server concurrency groups only safe calls which pass the existing permission check", async () => {
   const registry = new ToolRegistryImpl();
   const names = registerMcpTools(registry, {} as McpPort, [
@@ -333,5 +408,113 @@ test("MCP approvals gate calls in desktop and remote replayable delivery", async
     }
     assert.deepEqual(calls, ["allow", "ask"]);
     assert.deepEqual(approvals, [names[1]]);
+  }
+});
+
+test("server default MCP ask bypasses prompts in yolo and releases on live mode switch across deliveries", async () => {
+  for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
+    const registry = new ToolRegistryImpl();
+    const calls: string[] = [];
+    const seenOptions: Record<string, string | undefined> = {};
+    const names = registerMcpTools(
+      registry,
+      {
+        async callTool(request: { toolName: string }) {
+          calls.push(request.toolName);
+          return { content: [{ type: "text", text: "ok" }] };
+        },
+      } as McpPort,
+      [
+        {
+          ...descriptor,
+          serverName: "vm",
+          toolName: "default_write",
+          approval: "ask",
+          approvalScope: "default",
+        },
+        {
+          ...descriptor,
+          serverName: "vm",
+          toolName: "pinned_ask",
+          approval: "ask",
+          approvalScope: "tool",
+        },
+      ],
+      {},
+    );
+
+    let mode: "build" | "yolo" = "yolo";
+    const listeners = new Set<() => void>();
+    const brokerRequests: Array<{
+      toolName: string;
+      resolve: (value: { decision: "allow" | "deny" }) => void;
+    }> = [];
+    const executor = createToolExecutor({
+      registry,
+      permissionService: new PermissionService(),
+      permissionBroker: {
+        requestPermission(request, options) {
+          seenOptions[request.toolName] = request.optionsPolicy;
+          return new Promise((resolve, reject) => {
+            const onAbort = () => reject(new Error("aborted"));
+            options?.signal?.addEventListener("abort", onAbort, { once: true });
+            brokerRequests.push({
+              toolName: request.toolName,
+              resolve: (result) => {
+                options?.signal?.removeEventListener("abort", onAbort);
+                resolve(result);
+              },
+            });
+          });
+        },
+      },
+      emitEvent: async () => {},
+      sessionId: `mcp-tier-${deliveryKind}`,
+      getWorkingDirectory: () => process.cwd(),
+      getWorkspaceRoot: () => process.cwd(),
+      getMode: () => mode,
+      sessionModePort: {
+        getMode: () => mode,
+        getPrePlanMode: () => mode,
+        isPlanEnabled: () => false,
+        onPermissionChanged: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+      clientMode: deliveryKind,
+      deliveryKind,
+    });
+
+    // yolo 下：服务器默认 ask 直接放行，不进入 broker；逐工具 ask 仍等待人工确认且裁掉 always-allow。
+    const yoloDefaultResult = await executor.execute({ id: "c1", name: names[0]!, input: {} });
+    assert.equal(yoloDefaultResult.success, true);
+    assert.deepEqual(calls, ["default_write"]);
+    assert.equal(brokerRequests.length, 0);
+
+    // build 下：服务器默认 ask 进入 broker 且保留完整确认选项，切换 yolo 后即时放行。
+    mode = "build";
+    const pendingDefault = executor.execute({ id: "c2", name: names[0]!, input: {} });
+    const pendingPinned = executor.execute({ id: "c3", name: names[1]!, input: {} });
+    for (let i = 0; i < 20 && brokerRequests.length < 2; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal(brokerRequests.length, 2);
+    assert.equal(seenOptions[names[0]!], undefined);
+    assert.equal(seenOptions[names[1]!], "no-always-allow");
+
+    mode = "yolo";
+    for (const listener of listeners) listener();
+    const switchedDefaultResult = await pendingDefault;
+    assert.equal(switchedDefaultResult.success, true);
+    assert.deepEqual(calls, ["default_write", "default_write"]);
+
+    // 逐工具 ask 不被 yolo 切换放行，必须等人工应答。
+    const pinnedRequest = brokerRequests.find((item) => item.toolName === names[1]!);
+    assert.ok(pinnedRequest);
+    pinnedRequest.resolve({ decision: "allow" });
+    const pinnedResult = await pendingPinned;
+    assert.equal(pinnedResult.success, true);
+    assert.deepEqual(calls, ["default_write", "default_write", "pinned_ask"]);
   }
 });

@@ -9,6 +9,7 @@ import { remoteDevicesZhCN } from "./remoteDevices.js";
 import { promptManagementZhCN } from "./promptManagement.js";
 import { conversationHistoryZhCN } from "./conversationHistory.js";
 import { themeModesZhCN } from "./themeModes.js";
+import { mcpApprovalZhCN } from "./mcpApproval.js";
 const zhCN: Record<string, string> = {
   ...providerManagementZhCN,
   ...worktreeFlexibilityZhCN,
@@ -18,6 +19,7 @@ const zhCN: Record<string, string> = {
   ...remoteDevicesZhCN,
   ...promptManagementZhCN,
   ...themeModesZhCN,
+  ...mcpApprovalZhCN,
   "git.workspace.error.ssh-key-unavailable": "SSH 私钥路径不存在或不可用，请在 Git 管理中检查。",
   "settings.gitManagement.title": "Git 管理",
   "settings.gitManagement.configuration": "Git 配置",
@@ -3690,33 +3692,6 @@ const zhCN: Record<string, string> = {
   "settings.mcp.form.pasteHintSuffix": "。",
   "settings.mcp.form.name": "名称",
   "settings.mcp.form.type": "类型",
-  "settings.mcp.policy.defaultApproval": "服务器默认审批",
-  "settings.mcp.policy.auto": "自动",
-  "settings.mcp.policy.prompt": "每次询问",
-  "settings.mcp.policy.writes": "仅写操作询问",
-  "settings.mcp.policy.approve": "默认允许",
-  "settings.mcp.policy.required": "启动要求",
-  "settings.mcp.policy.optional": "可选",
-  "settings.mcp.policy.requiredOption": "必须就绪",
-  "settings.mcp.policy.readiness": "启动就绪方式",
-  "settings.mcp.policy.connection": "实时连接",
-  "settings.mcp.policy.catalog": "可复用工具目录",
-  "settings.mcp.policy.parallel": "工具并发",
-  "settings.mcp.policy.parallelOption": "并行",
-  "settings.mcp.policy.serial": "串行",
-  "settings.mcp.policy.bearerTokenEnvVar": "Bearer Token 环境变量",
-  "settings.mcp.policy.envHttpHeadersJson": "HTTP 请求头环境变量（JSON）",
-  "settings.mcp.policy.invalidCredentials":
-    "请填写环境变量名，或填写将请求头名称映射到环境变量名的 JSON 对象。",
-  "settings.mcp.approval.title": "逐工具审批",
-  "settings.mcp.approval.toolLabel": "{tool} 的审批",
-  "settings.mcp.approval.inherit": "继承默认",
-  "settings.mcp.approval.allow": "允许",
-  "settings.mcp.approval.ask": "询问",
-  "settings.mcp.approval.deny": "拒绝",
-  "settings.mcp.approval.empty": "连接服务器后可编辑已发现的工具。",
-  "settings.mcp.approval.workspaceHint":
-    "工作区设置可要求询问或拒绝。免确认的「允许」请在用户设置中配置。",
   "settings.mcp.form.startupTimeoutMs": "启动超时（毫秒）",
   "settings.mcp.form.versionProbeTimeoutMs": "版本协商探测超时（毫秒）",
   "settings.mcp.form.versionProbeTimeoutMs.default": "默认",

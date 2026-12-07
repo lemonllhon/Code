@@ -138,6 +138,9 @@ function createMcpToolEntry(
           strategy: "truncate" as const,
           preview: { direction: "head" as const },
         };
+  const mcpApprovalScope = descriptor.approval ? (descriptor.approvalScope ?? "tool") : undefined;
+  // 原因：服务器默认审批只约束常规模式、服从完全访问；仅逐工具显式 ask 强制单次人工确认。
+  const explicitPerToolAsk = descriptor.approval === "ask" && mcpApprovalScope === "tool";
 
   return {
     // 因精确查找直接返回 Tool not found。只在不可伪造的官方 authority 门成立且内部
@@ -188,8 +191,8 @@ function createMcpToolEntry(
     },
     permission: {
       permission: "mcp",
-      ...(descriptor.approval ? { mcpApproval: descriptor.approval } : {}),
-      ...(descriptor.approval === "ask"
+      ...(descriptor.approval ? { mcpApproval: descriptor.approval, mcpApprovalScope } : {}),
+      ...(explicitPerToolAsk
         ? { approvalSource: "user" as const, askOptions: { allowAlways: false as const } }
         : {}),
       reason: `MCP tool ${descriptor.serverName}/${descriptor.toolName} executes through an external server`,

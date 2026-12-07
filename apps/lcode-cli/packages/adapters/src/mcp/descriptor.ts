@@ -2,6 +2,7 @@ import type {
   JsonSchema,
   McpServerConfigBase,
   McpToolAnnotations,
+  McpToolApprovalScope,
   McpToolDescriptor,
 } from "@lcode/contracts";
 
@@ -29,10 +30,10 @@ export function normalizeMcpToolDescriptor(
   const toolName = typeof record.name === "string" ? record.name : "unknown";
   const serverInstructions = instructions?.trim().slice(0, 512);
   const annotations = normalizeAnnotations(record.annotations);
-  const approval = resolveToolApproval(policy, toolName, annotations);
+  const resolvedApproval = resolveToolApproval(policy, toolName, annotations);
   return {
     ...(serverInstructions ? { serverInstructions } : {}),
-    ...(approval ? { approval } : {}),
+    ...resolvedApproval,
     ...(policy?.supportsParallelToolCalls !== undefined
       ? { supportsParallelToolCalls: policy.supportsParallelToolCalls }
       : {}),
@@ -50,24 +51,34 @@ export function normalizeMcpToolDescriptor(
   };
 }
 
+interface ResolvedMcpToolApproval {
+  approval: NonNullable<McpToolDescriptor["approval"]>;
+  approvalScope: McpToolApprovalScope;
+}
+
 function resolveToolApproval(
   policy: Parameters<typeof normalizeMcpToolDescriptor>[5],
   toolName: string,
   annotations: McpToolAnnotations | undefined,
-): McpToolDescriptor["approval"] {
+): ResolvedMcpToolApproval | undefined {
   if (!policy || policy.source?.kind === "plugin") return undefined;
   if (policy.toolApprovals && Object.hasOwn(policy.toolApprovals, toolName)) {
-    return policy.toolApprovals[toolName];
+    const decision = policy.toolApprovals[toolName];
+    return decision ? { approval: decision, approvalScope: "tool" } : undefined;
   }
   switch (policy.defaultToolsApprovalMode) {
     case "prompt":
-      return "ask";
+      return { approval: "ask", approvalScope: "default" };
     case "approve":
-      return "allow";
+      return { approval: "allow", approvalScope: "default" };
     case "writes":
-      return annotations?.readOnlyHint === true && annotations.destructiveHint !== true
-        ? "allow"
-        : "ask";
+      return {
+        approval:
+          annotations?.readOnlyHint === true && annotations.destructiveHint !== true
+            ? "allow"
+            : "ask",
+        approvalScope: "default",
+      };
     default:
       return undefined;
   }

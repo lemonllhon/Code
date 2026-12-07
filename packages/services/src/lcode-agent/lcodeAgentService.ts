@@ -355,6 +355,7 @@ import {
 } from "./cuaOperationTurnTracker.js";
 import type { PipSessionEvent } from "@lcode/lcode-cua/pip-session";
 import { registerMemoryDiagnosticsProvider } from "#src/memoryDiagnostics.js";
+import { createPendingInteractionCleanup } from "./pendingInteractionCleanup.js";
 
 const logger = createServiceLogger("lcode-agent-service");
 const cuaOperationLogger = createServiceLogger("cua-operation-turn");
@@ -779,14 +780,6 @@ function rememberBoundedEventId(ids: Set<string>, order: string[], eventId: stri
   return true;
 }
 
-function permissionRequestKey(params: LCodeAgentSessionTarget & { requestId: string }): string {
-  return `${sessionEventKey(params)}\u0000${params.requestId}`;
-}
-
-function userInputRequestKey(params: LCodeAgentSessionTarget & { requestId: string }): string {
-  return `${sessionEventKey(params)}\u0000${params.requestId}`;
-}
-
 function providerRuntimeHeadersRequestKey(
   params: LCodeAgentSessionTarget & { requestId: string },
 ): string {
@@ -1181,6 +1174,11 @@ export function createLCodeAgentService(
   const clientDisposables = new WeakMap<LCodeProtocolClient, IDisposable[]>();
   const pendingPermissions = new Map<string, PendingPermissionRequest>();
   const pendingUserInputs = new Map<string, PendingPermissionRequest>();
+  const pendingInteractionCleanup = createPendingInteractionCleanup({
+    pendingPermissions,
+    pendingUserInputs,
+    sessionKey: sessionEventKey,
+  });
   // 内存诊断计数器：只读各 per-session 镜像表的 size。
   const memoryDiagnostics = registerMemoryDiagnosticsProvider("agent", () => ({
     sessionEmitters: sessionEmitters.size,
@@ -1254,16 +1252,7 @@ export function createLCodeAgentService(
         ).catch(() => logger.debug(undefined, "原设备资源租约已失效，无需转移清理"));
       }
     }
-    for (const [key, pending] of pendingPermissions) {
-      if (pending.client === client) {
-        pendingPermissions.delete(key);
-      }
-    }
-    for (const [key, pending] of pendingUserInputs) {
-      if (pending.client === client) {
-        pendingUserInputs.delete(key);
-      }
-    }
+    pendingInteractionCleanup.clearClient(client);
     for (const [key, pending] of pendingProviderRuntimeHeaders) {
       if (pending.client === client) {
         cancelProviderRuntimeHeaders(key, pending);
@@ -1916,6 +1905,7 @@ export function createLCodeAgentService(
     if (!shouldDeliverLiveSessionEvent(workspace, normalizedEvent)) {
       return;
     }
+    pendingInteractionCleanup.onSessionEvent(workspace, normalizedEvent);
     emitSessionEvent(workspace, normalizedEvent.sessionId, {
       type: "session.event",
       event: normalizedEvent,
@@ -2173,6 +2163,7 @@ export function createLCodeAgentService(
           }
           const parsed = conversationTopicWireCandidateSchema.safeParse(message.params);
           if (parsed.success) {
+            pendingInteractionCleanup.reconcileFrame(workspace, client, parsed.data);
             getConversationFrameEmitter(workspace).fire(parsed.data);
           } else {
             logger.warn(undefined, "丢弃无效 v4 conversation frame", {
@@ -2525,7 +2516,7 @@ export function createLCodeAgentService(
             });
             return;
           }
-          const key = permissionRequestKey({
+          const key = pendingInteractionCleanup.key({
             ...workspace,
             sessionId: parsed.data.sessionId,
             requestId: parsed.data.requestId,
@@ -2554,7 +2545,7 @@ export function createLCodeAgentService(
             });
             return;
           }
-          const key = userInputRequestKey({
+          const key = pendingInteractionCleanup.key({
             ...workspace,
             sessionId: parsed.data.sessionId,
             requestId: parsed.data.requestId,
@@ -5637,6 +5628,7 @@ export function createLCodeAgentService(
         // timeout/watchdog。放宽到审核领域 deadline 只会掩盖串行协议队列死锁。
         // duplicate 只证明 commandId 曾处理过，不证明其目标仍是当前 session 配置。
         // 旧 B 命令在用户已切 C 后重放时，不能借 duplicate 把派生缓存再改回 B。
+        pendingInteractionCleanup.onCommandAck(params, envelope, ack);
         return ack;
       } catch (error) {
         timing.finish("failed");

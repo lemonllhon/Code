@@ -57,6 +57,17 @@ test(
       await page.getByRole("combobox", { name: label }).click();
       await page.getByRole("option", { name: option, exact: true }).click();
     }
+    await page
+      .getByText("服务器默认审批作用于常规权限模式；开启「完全访问」时会自动放行。", {
+        exact: true,
+      })
+      .waitFor();
+    await page
+      .getByText(
+        "逐工具规则优先于服务器默认审批；显式设为「询问」或「拒绝」的工具在「完全访问」下仍生效。",
+        { exact: true },
+      )
+      .waitFor();
     for (const [tool, decision] of [
       ["list_directory_tree", "允许"],
       ["build_project", "询问"],

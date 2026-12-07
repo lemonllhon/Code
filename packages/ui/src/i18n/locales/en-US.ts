@@ -9,6 +9,7 @@ import { remoteDevicesEnUS } from "./remoteDevices.js";
 import { promptManagementEnUS } from "./promptManagement.js";
 import { conversationHistoryEnUS } from "./conversationHistory.js";
 import { themeModesEnUS } from "./themeModes.js";
+import { mcpApprovalEnUS } from "./mcpApproval.js";
 const enUS: Record<string, string> = {
   ...providerManagementEnUS,
   ...worktreeFlexibilityEnUS,
@@ -18,6 +19,7 @@ const enUS: Record<string, string> = {
   ...remoteDevicesEnUS,
   ...promptManagementEnUS,
   ...themeModesEnUS,
+  ...mcpApprovalEnUS,
   "git.workspace.error.ssh-key-unavailable":
     "The SSH private key path is unavailable. Check Git management settings.",
   "settings.gitManagement.title": "Git management",
@@ -3945,33 +3947,6 @@ const enUS: Record<string, string> = {
   "settings.mcp.form.pasteHintSuffix": ".",
   "settings.mcp.form.name": "Name",
   "settings.mcp.form.type": "Type",
-  "settings.mcp.policy.defaultApproval": "Server approval default",
-  "settings.mcp.policy.auto": "Automatic",
-  "settings.mcp.policy.prompt": "Ask every time",
-  "settings.mcp.policy.writes": "Ask for writes",
-  "settings.mcp.policy.approve": "Approve by default",
-  "settings.mcp.policy.required": "Startup requirement",
-  "settings.mcp.policy.optional": "Optional",
-  "settings.mcp.policy.requiredOption": "Required",
-  "settings.mcp.policy.readiness": "Startup readiness",
-  "settings.mcp.policy.connection": "Live connection",
-  "settings.mcp.policy.catalog": "Reuse tool catalog",
-  "settings.mcp.policy.parallel": "Tool concurrency",
-  "settings.mcp.policy.parallelOption": "Parallel",
-  "settings.mcp.policy.serial": "Serial",
-  "settings.mcp.policy.bearerTokenEnvVar": "Bearer token environment variable",
-  "settings.mcp.policy.envHttpHeadersJson": "HTTP header environment variables (JSON)",
-  "settings.mcp.policy.invalidCredentials":
-    "Enter environment variable names or a JSON map from header names to variable names.",
-  "settings.mcp.approval.title": "Tool approvals",
-  "settings.mcp.approval.toolLabel": "Approval for {tool}",
-  "settings.mcp.approval.inherit": "Inherit",
-  "settings.mcp.approval.allow": "Allow",
-  "settings.mcp.approval.ask": "Ask",
-  "settings.mcp.approval.deny": "Deny",
-  "settings.mcp.approval.empty": "Connect the server to discover its tools.",
-  "settings.mcp.approval.workspaceHint":
-    "Workspace settings can require approval or deny a tool. Set Allow in user settings.",
   "settings.mcp.form.startupTimeoutMs": "Startup timeout (ms)",
   "settings.mcp.form.versionProbeTimeoutMs": "Version negotiation probe timeout (ms)",
   "settings.mcp.form.versionProbeTimeoutMs.default": "Default",
