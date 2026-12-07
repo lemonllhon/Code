@@ -64,7 +64,7 @@ export interface AuthDriverContext {
   readonly requestWorkspaceKey?: string;
   /** Host 已冻结的 turn 事实，仅用于供应商任务关联，不参与凭据身份。 */
   readonly requestTurnKey?: string;
-  /** 仅当压缩边界保留尾部工具结果且由受信任 Runtime 声明时为 true；允许无活跃 CLI 租约时重建会话。 */
+  /** 由受信任 Runtime 在受控重建边界（压缩保留尾部、流恢复/同请求重试、新 Turn 入口、尾部含真实用户输入或跨模型交接）声明为 true；允许无活跃 CLI 租约时重建会话。 */
   readonly allowDetachedToolContinuation?: boolean;
   read(): Promise<AuthGrant | null>;
   /** Replaces the current grant; Host rejects writes after the account/attempt generation changes. */
@@ -101,6 +101,8 @@ export interface AuthDriverToolContinuationDiagnostic {
   readonly epochCount: number;
   readonly leasedEpochCount: number;
   readonly requestedToolCount: number;
+  readonly allowDetachedToolContinuation?: boolean;
+  readonly hasTrailingNonToolResultBlock?: boolean;
 }
 export interface AuthDriver {
   /** Audited support for AuthDriverContext.routingSingleAttempt; absent means legacy only. */

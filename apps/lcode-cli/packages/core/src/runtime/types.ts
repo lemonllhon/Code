@@ -897,6 +897,8 @@ export interface RunModelTextRequestOptions {
   abortSignal?: AbortSignal;
   assistantMessageId: MessageId;
   events: SessionEvent[];
+  /** 当前步是否为新 Turn 的首次模型请求（modelStepCount === 0），用于区分历史遗留 tool_result 与本轮实时工具续接。 */
+  isTurnEntryStep?: boolean;
   maxOutputTokens?: number;
   latestRealUserMessageIndex?: number;
   messages: ModelInputMessage[];

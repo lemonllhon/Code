@@ -13,6 +13,47 @@ function normalizeSessionScopeLane(lane: string | undefined): string | undefined
   return trimmed ? trimmed.slice(0, MAX_SESSION_SCOPE_LANE_LENGTH) : undefined;
 }
 
+interface TrailingToolBatch {
+  firstToolIndex: number;
+  lastToolIndex: number;
+  precedingAssistantIndex: number;
+}
+
+function findTrailingToolBatch(
+  messages: readonly ModelInputMessage[],
+): TrailingToolBatch | undefined {
+  let index = messages.length - 1;
+  while (index >= 0) {
+    const role = messages[index]?.role;
+    if (role === "assistant") return undefined;
+    if (role === "tool") break;
+    index -= 1;
+  }
+  if (index < 0) return undefined;
+  const lastToolIndex = index;
+  while (index >= 0 && messages[index]?.role === "tool") {
+    index -= 1;
+  }
+  const firstToolIndex = index + 1;
+  while (index >= 0 && messages[index]?.role !== "assistant") {
+    index -= 1;
+  }
+  return { firstToolIndex, lastToolIndex, precedingAssistantIndex: index };
+}
+
+function isTrailingToolBatchPreservedTail(
+  batch: TrailingToolBatch,
+  sourceEntries?: readonly (RuntimeMessageEntry | undefined)[],
+): boolean {
+  if (!sourceEntries?.length) return false;
+  for (let index = batch.firstToolIndex; index <= batch.lastToolIndex; index += 1) {
+    if (sourceEntries[index]?.metadata?.compactProvenance !== "preserved_tail") {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * 判断本次主对话请求的末尾工具结果批次是否全部来自压缩边界的 `preserved_tail`。
  *
@@ -30,32 +71,66 @@ export function hasTrailingCompactedToolResults(
   messages: readonly ModelInputMessage[],
   sourceEntries?: readonly (RuntimeMessageEntry | undefined)[],
 ): boolean {
-  if (!sourceEntries?.length || messages.length === 0) return false;
-  let index = messages.length - 1;
-  while (index >= 0) {
-    const role = messages[index]?.role;
-    if (role === "assistant") return false;
-    if (role === "tool") break;
-    index -= 1;
+  const batch = findTrailingToolBatch(messages);
+  if (!batch) return false;
+  return isTrailingToolBatchPreservedTail(batch, sourceEntries);
+}
+
+export interface DetachedToolContinuationInput {
+  attempt?: number;
+  isTurnEntryStep?: boolean;
+  latestRealUserMessageIndex?: number;
+  messages: readonly ModelInputMessage[];
+  model?: Pick<Model, "providerId" | "modelId">;
+  sourceEntries?: readonly (RuntimeMessageEntry | undefined)[];
+  streamRecovery?: boolean;
+}
+
+/**
+ * 唯一事实源：判定本次出站请求在无活跃 CLI/ACP 工具租约（`matches === 0`）时，
+ * 是否允许声明 `allowDetachedToolContinuation: true` 以基于自洽历史重建 ACP 会话。
+ *
+ * 根因：此前仅对 `preserved_tail` 放行，导致三类合法场景在旧租约已消费或已退场时被 409 误杀：
+ * 1) `continueWith()` 清空租约后 `agy` 输出超时/断流，Core `streamRecovery` 或 Adapter `attempt > 1` 重试；
+ * 2) 上一轮 Turn 停在 `tool_result` 后开启新 Turn（`isTurnEntryStep`）或末尾追加真实用户输入（Anthropic 序列化将
+ *    `tool_result` 与新 `user` 合并在同一末尾 `user` 消息）；
+ * 3) 工具批次后发生跨模型/跨供应商故障切换，新目标 `(providerId, modelId)` 不可能持有旧模型租约。
+ *
+ * 修复依据：实时工具续接首发（`modelStepCount > 0, attempt === 1`、同模型、无真实用户输入、非压缩尾部）仍返回
+ * `false`，保证本地工具执行期间 Worker 崩溃或租约失配继续 fail-closed 409；若旧租约仍存活（`matches === 1`），
+ * Host transport 仍会优先路由到原 epoch 复用会话或清理旧 `Proc`。
+ */
+export function shouldAllowDetachedToolContinuation(input: DetachedToolContinuationInput): boolean {
+  const batch = findTrailingToolBatch(input.messages);
+  if (!batch) return false;
+  if (input.streamRecovery) return true;
+  if (typeof input.attempt === "number" && input.attempt > 1) return true;
+  if (input.isTurnEntryStep) return true;
+  if (
+    input.latestRealUserMessageIndex !== undefined &&
+    input.latestRealUserMessageIndex > batch.lastToolIndex
+  ) {
+    return true;
   }
-  if (index < 0) return false;
-  let sawTool = false;
-  while (index >= 0 && messages[index]?.role === "tool") {
-    sawTool = true;
-    const entry = sourceEntries[index];
-    if (entry?.metadata?.compactProvenance !== "preserved_tail") {
-      return false;
+  if (input.model && batch.precedingAssistantIndex >= 0) {
+    const assistant = input.messages[batch.precedingAssistantIndex];
+    const assistantProvider = assistant?.providerId?.trim();
+    const assistantModel = assistant?.modelId?.trim();
+    if (
+      (assistantProvider && assistantProvider !== String(input.model.providerId)) ||
+      (assistantModel && assistantModel !== String(input.model.modelId))
+    ) {
+      return true;
     }
-    index -= 1;
   }
-  return sawTool;
+  return isTrailingToolBatchPreservedTail(batch, input.sourceEntries);
 }
 
 export function createRefreshRuntimeHeadersBeforeModelAttempt(
   runtime: AgentRuntimeInternal,
   input: {
     abortSignal?: AbortSignal;
-    allowDetachedToolContinuation?: boolean;
+    allowDetachedToolContinuation?: boolean | ((attempt: number) => boolean);
     model: Model;
     sessionScopeLane?: string;
     traceContext: TraceContext;
@@ -101,12 +176,16 @@ export function createRefreshRuntimeHeadersBeforeModelAttempt(
     // （helpers/child-client-ports.ts），把 sessionId 改写成客户端认识的根会话。
     const abortSignal = attemptInput.abortSignal ?? input.abortSignal;
     const sessionScopeLane = normalizeSessionScopeLane(input.sessionScopeLane);
+    const allowDetachedToolContinuation =
+      typeof input.allowDetachedToolContinuation === "function"
+        ? input.allowDetachedToolContinuation(attemptInput.attempt)
+        : input.allowDetachedToolContinuation === true;
     const refreshResult = await runtimeHeadersPort.refreshBeforeModelRequest({
       accountAccess: attemptInput.accountAccess,
       routingTokens: attemptInput.routingTokens,
       routingCompatibilityKey: attemptInput.routingCompatibilityKey,
       ...(sessionScopeLane ? { sessionScopeLane } : {}),
-      ...(input.allowDetachedToolContinuation ? { allowDetachedToolContinuation: true } : {}),
+      ...(allowDetachedToolContinuation ? { allowDetachedToolContinuation: true } : {}),
       abortSignal,
       modelId: String(input.model.modelId),
       providerId: String(input.model.providerId),

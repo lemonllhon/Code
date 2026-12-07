@@ -24,6 +24,7 @@ import type {
 import {
   createRefreshRuntimeHeadersBeforeModelAttempt,
   hasTrailingCompactedToolResults,
+  shouldAllowDetachedToolContinuation,
 } from "./model-runtime-headers.js";
 import { createTurnModel } from "./turn-model.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
@@ -218,6 +219,161 @@ test("hasTrailingCompactedToolResults only allows compacted preserved_tail trail
       ],
     ),
     false,
+  );
+});
+
+test("shouldAllowDetachedToolContinuation allows recovery, retries, turn entry, trailing real user, and model handover without relaxing live attempt=1", async () => {
+  const modelNeon = createModel({ providerId: "oauth:antigravity-cli", modelId: "gemini-4-neon" });
+  const assistantSameModel: RuntimeMessageEntry = {
+    message: {
+      role: "assistant",
+      content: "",
+      providerId: "oauth:antigravity-cli",
+      modelId: "gemini-4-neon",
+      toolCalls: [{ id: "toolu_1", name: "Bash", input: { command: "echo hi" } }],
+    },
+  };
+  const assistantOtherModel: RuntimeMessageEntry = {
+    message: {
+      role: "assistant",
+      content: "",
+      providerId: "anthropic",
+      modelId: "claude-opus-4-6",
+      toolCalls: [{ id: "toolu_1", name: "Bash", input: { command: "echo hi" } }],
+    },
+  };
+  const liveToolEntry: RuntimeMessageEntry = {
+    message: { role: "tool", toolCallId: "toolu_1", toolName: "Bash", content: "hi" },
+  };
+  const reminderEntry: RuntimeMessageEntry = {
+    message: { role: "user", content: "<system-reminder>reminder</system-reminder>" },
+    metadata: { source: "legacy_synthetic" },
+  };
+  const realUserEntry: RuntimeMessageEntry = {
+    message: { role: "user", content: "please continue with another question" },
+    metadata: { source: "real_user" },
+  };
+
+  // 1. 实时工具续接首发（同模型、仅跟合成提醒、非压缩尾部）保持严格 409 门禁。
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      latestRealUserMessageIndex: 0,
+      messages: [
+        { role: "user", content: "initial" },
+        assistantSameModel.message,
+        liveToolEntry.message,
+        reminderEntry.message,
+      ],
+      model: modelNeon,
+      sourceEntries: [realUserEntry, assistantSameModel, liveToolEntry, reminderEntry],
+      streamRecovery: false,
+    }),
+    false,
+  );
+
+  // 2. 普通非工具请求即便处于 streamRecovery / attempt>1 / isTurnEntryStep 也不输出 allowDetachedToolContinuation。
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 2,
+      isTurnEntryStep: true,
+      latestRealUserMessageIndex: 1,
+      messages: [
+        { role: "assistant", content: "done" },
+        { role: "user", content: "hello" },
+      ],
+      model: modelNeon,
+      streamRecovery: true,
+    }),
+    false,
+  );
+
+  // 3. Core streamRecovery（如 agy 输出超时后丢弃半截思考重发）允许无租约重建。
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      messages: [assistantSameModel.message, liveToolEntry.message],
+      model: modelNeon,
+      sourceEntries: [assistantSameModel, liveToolEntry],
+      streamRecovery: true,
+    }),
+    true,
+  );
+
+  // 4. Adapter 同请求重试（attempt > 1）允许无租约重建，但 attempt = 1 仍为 false。
+  const seenAttempts: Array<{ attempt: number; allowDetached?: boolean }> = [];
+  const refresh = createRefreshRuntimeHeadersBeforeModelAttempt(
+    {
+      providerRuntimeHeadersPort: {
+        refreshBeforeModelRequest: async (input: { allowDetachedToolContinuation?: boolean }) => {
+          seenAttempts.push({
+            attempt: seenAttempts.length + 1,
+            allowDetached: input.allowDetachedToolContinuation,
+          });
+          return { headersApplied: true, requestAuth: { apiKey: "synthetic" } };
+        },
+      },
+      sessionId: "session-a",
+    } as unknown as AgentRuntimeInternal,
+    {
+      allowDetachedToolContinuation: (attempt) =>
+        shouldAllowDetachedToolContinuation({
+          attempt,
+          isTurnEntryStep: false,
+          messages: [assistantSameModel.message, liveToolEntry.message],
+          model: modelNeon,
+          sourceEntries: [assistantSameModel, liveToolEntry],
+          streamRecovery: false,
+        }),
+      model: modelNeon,
+      traceContext,
+    },
+  );
+  assert.ok(refresh);
+  await refresh({ attempt: 1 });
+  await refresh({ attempt: 2 });
+  assert.deepEqual(seenAttempts, [
+    { attempt: 1, allowDetached: undefined },
+    { attempt: 2, allowDetached: true },
+  ]);
+
+  // 5. 新 Turn 入口步骤（modelStepCount === 0）携带上一轮遗留 tool_result 时允许重建。
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: true,
+      messages: [assistantSameModel.message, liveToolEntry.message, realUserEntry.message],
+      model: modelNeon,
+      sourceEntries: [assistantSameModel, liveToolEntry, realUserEntry],
+    }),
+    true,
+  );
+
+  // 6. 工具结果后跟有真实用户输入（latestRealUserMessageIndex > lastToolIndex）允许重建。
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      latestRealUserMessageIndex: 2,
+      messages: [assistantSameModel.message, liveToolEntry.message, realUserEntry.message],
+      model: modelNeon,
+      sourceEntries: [assistantSameModel, liveToolEntry, realUserEntry],
+    }),
+    true,
+  );
+
+  // 7. 跨模型/跨供应商交接（如 failover 或中途切模型切入 antigravity-cli）允许重建。
+  assert.equal(
+    shouldAllowDetachedToolContinuation({
+      attempt: 1,
+      isTurnEntryStep: false,
+      messages: [assistantOtherModel.message, liveToolEntry.message],
+      model: modelNeon,
+      sourceEntries: [assistantOtherModel, liveToolEntry],
+    }),
+    true,
   );
 });
 

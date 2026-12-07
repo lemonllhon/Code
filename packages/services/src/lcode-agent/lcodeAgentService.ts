@@ -262,6 +262,7 @@ import type {
   LCodeAgentSessionsIndexSubscribeParams,
   LCodeAgentWorkspaceConfigSubscribeParams,
 } from "./lcodeAgent.js";
+import { buildProviderRuntimeHeadersLogContext } from "./providerRuntimeHeadersLog.js";
 import {
   backgroundBashOutputResultSchema,
   v4BackgroundBashOutputParamsSchema,
@@ -1365,22 +1366,22 @@ export function createLCodeAgentService(
         headersApplied: true,
         requestAuth,
       });
-      logger.info(undefined, "LCode provider runtime headers 已应用", {
-        modelId: params.pending.request.modelSelection.modelId,
-        providerId: params.pending.request.providerId,
-        requestId: params.pending.request.requestId,
-        sessionId: params.pending.request.sessionId,
-        workspaceKey: resolveWorkspaceKey(params.pending.request.workspace),
-      });
+      logger.info(
+        undefined,
+        "LCode provider runtime headers 已应用",
+        buildProviderRuntimeHeadersLogContext(
+          params.pending.request,
+          resolveWorkspaceKey(params.pending.request.workspace),
+        ),
+      );
     } catch (error) {
       if (pendingProviderRuntimeHeaders.get(params.key) !== params.pending) return;
       logger.warn(undefined, "LCode provider runtime headers 应用失败", {
-        modelId: params.pending.request.modelSelection.modelId,
-        providerId: params.pending.request.providerId,
-        requestId: params.pending.request.requestId,
-        sessionId: params.pending.request.sessionId,
+        ...buildProviderRuntimeHeadersLogContext(
+          params.pending.request,
+          resolveWorkspaceKey(params.pending.request.workspace),
+        ),
         error: error instanceof Error ? error.message : String(error),
-        workspaceKey: resolveWorkspaceKey(params.pending.request.workspace),
       });
       await params.pending.client.respond(params.pending.protocolRequestId, {
         headersApplied: false,
@@ -2605,15 +2606,14 @@ export function createLCodeAgentService(
             request: parsed.data,
           };
           pendingProviderRuntimeHeaders.set(pendingKey, pending);
-          logger.info(request.trace?.traceId, "收到 LCode provider runtime headers 请求", {
-            modelId: parsed.data.modelSelection.modelId,
-            providerId: parsed.data.providerId,
-            requestId: parsed.data.requestId,
-            sessionId: parsed.data.sessionId,
-            turnId: parsed.data.turnId ?? null,
-            workspaceKey: resolveWorkspaceKey(workspace),
-            workspacePath: workspace.workspacePath,
-          });
+          logger.info(
+            request.trace?.traceId,
+            "收到 LCode provider runtime headers 请求",
+            buildProviderRuntimeHeadersLogContext(parsed.data, resolveWorkspaceKey(workspace), {
+              includeTurnAndPath: true,
+              workspacePath: workspace.workspacePath,
+            }),
+          );
           const accountAccess = parsed.data.accountAccess;
           if (
             ((accountRequestAuthService || options?.resolveOAuthRequestAuth) && accountAccess) ||

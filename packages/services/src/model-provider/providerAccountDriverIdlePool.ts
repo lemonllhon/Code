@@ -56,6 +56,8 @@ export class ProviderAccountDriverIdlePool {
             epochCount: diagnostic.epochCount,
             leasedEpochCount: diagnostic.leasedEpochCount,
             requestedToolCount: diagnostic.requestedToolCount,
+            allowDetachedToolContinuation: diagnostic.allowDetachedToolContinuation ?? false,
+            hasTrailingNonToolResultBlock: diagnostic.hasTrailingNonToolResultBlock ?? false,
           });
         }),
       );

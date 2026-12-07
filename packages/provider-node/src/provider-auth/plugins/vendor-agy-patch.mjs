@@ -245,8 +245,24 @@ function makeAnthropicStream(proc, turn, body, msgId, signal, step = turn.regist
   );
   source = replacePinned(
     source,
-    '  if (type === "invalid_request_error") out.status = 400',
-    '  if (type === "invalid_request_error") out.status = out.code = 400',
+    '  const out = { type, message: String(error?.message ?? error) }\n  if (type === "invalid_request_error") out.status = 400',
+    `  const out = { type, message: String(error?.message ?? error) }
+  if (typeof error?.code === "string" && error.code) out.code = error.code
+  if (type === "OAUTH_AGY_TURN_OUTPUT_TIMEOUT") out.status = 504
+  if (type === "invalid_request_error") out.status = out.code = 400`,
+  );
+  // 根因：agy 输出静默 300s 触发 TURN_TIMEOUT_MS 时原实现仅抛出通用 api_error，
+  // 经 @ai-sdk/anthropic SSE schema 过滤后在零可见输出前会落成 unknown(retryable=false)。
+  // 修复依据：仅对 !waitingForTools 的输出超时标注固定 kind/code=OAUTH_AGY_TURN_OUTPUT_TIMEOUT，
+  // 透传到 SSE error.type 与非流式 HTTP 504，供 Adapter 识别为可重试超时。
+  source = replacePinned(
+    source,
+    `      this.proc.timeoutTurn(this, new Error(
+        \`agy bridge: timed out \${what} after \${timeout}ms; stderr tail: \${this.proc.stderrTail.trim() || "(empty)"}\`,
+      ))`,
+    `      this.proc.timeoutTurn(this, Object.assign(new Error(
+        \`agy bridge: timed out \${what} after \${timeout}ms; stderr tail: \${this.proc.stderrTail.trim() || "(empty)"}\`,
+      ), waitingForTools ? {} : { kind: "OAUTH_AGY_TURN_OUTPUT_TIMEOUT", code: "OAUTH_AGY_TURN_OUTPUT_TIMEOUT" }))`,
   );
   return patchAgyPerf(path, patchAgyToolContinuation(patchAgyStartup(source)));
 }

@@ -17,7 +17,7 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import { modelRequestTokenLimitLogContext } from "./model-token-limits.js";
 import {
   createRefreshRuntimeHeadersBeforeModelAttempt,
-  hasTrailingCompactedToolResults,
+  shouldAllowDetachedToolContinuation,
 } from "./model-runtime-headers.js";
 import { resolveModelRequestSessionTypeFromTaskType } from "./model-request-session-type.js";
 import { consumeModelTextStream } from "./model-stream.js";
@@ -114,10 +114,16 @@ export async function runModelTextRequest(
     traceContext: projectedOptions.traceContext,
     refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
       abortSignal: projectedOptions.abortSignal,
-      allowDetachedToolContinuation: hasTrailingCompactedToolResults(
-        projectedOptions.messages,
-        projectedOptions.sourceEntries,
-      ),
+      allowDetachedToolContinuation: (attempt) =>
+        shouldAllowDetachedToolContinuation({
+          attempt,
+          isTurnEntryStep: projectedOptions.isTurnEntryStep,
+          latestRealUserMessageIndex: projectedOptions.latestRealUserMessageIndex,
+          messages: projectedOptions.messages,
+          model,
+          sourceEntries: projectedOptions.sourceEntries,
+          streamRecovery: projectedOptions.streamRecovery !== undefined,
+        }),
       model,
       traceContext: projectedOptions.traceContext,
     }),

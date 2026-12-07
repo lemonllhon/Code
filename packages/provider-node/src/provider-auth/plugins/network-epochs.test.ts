@@ -557,11 +557,21 @@ test(
     const f = setup(t, undefined, undefined, "antigravity-cli");
     const sessionKey = "workspace/compact-baseline/session";
     const scope = createHash("sha256").update(sessionKey).digest("hex");
-    const diagnostics: string[] = [];
-    const offDiag = f.pool.onToolContinuationDiagnostic((item) => diagnostics.push(item.reason));
+    const diagnostics: Array<{
+      reason: string;
+      allowDetachedToolContinuation?: boolean;
+      hasTrailingNonToolResultBlock?: boolean;
+    }> = [];
+    const offDiag = f.pool.onToolContinuationDiagnostic((item) =>
+      diagnostics.push({
+        reason: item.reason,
+        allowDetachedToolContinuation: item.allowDetachedToolContinuation,
+        hasTrailingNonToolResultBlock: item.hasTrailingNonToolResultBlock,
+      }),
+    );
     t.after(offDiag);
 
-    const makeToolRequest = (toolId = "call-1") =>
+    const makeToolRequest = (toolId = "call-1", trailingText?: string) =>
       new Request("https://fixture.invalid/messages", {
         method: "POST",
         body: JSON.stringify({
@@ -574,13 +584,16 @@ test(
             },
             {
               role: "user",
-              content: [{ type: "tool_result", tool_use_id: toolId, content: "ok" }],
+              content: [
+                { type: "tool_result", tool_use_id: toolId, content: "ok" },
+                ...(trailingText ? [{ type: "text", text: trailingText }] : []),
+              ],
             },
           ],
         }),
       });
 
-    // 1. 活跃租约为空时：未声明 allowDetachedToolContinuation 仍严格返回 409。
+    // 1. 活跃租约为空时：未声明 allowDetachedToolContinuation 仍严格返回 409，并区分纯工具结果与混合尾块。
     await f.pool.call("fixtureSnapshot");
     const rejected = await f.pool.fetch(makeToolRequest(), {
       requestSessionKey: sessionKey,
@@ -588,7 +601,24 @@ test(
       write: async () => {},
     });
     assert.equal(rejected.status, 409);
-    assert.deepEqual(diagnostics, ["lease-empty"]);
+    const rejectedMixed = await f.pool.fetch(makeToolRequest("call-1", "new user prompt"), {
+      requestSessionKey: sessionKey,
+      read: async () => null,
+      write: async () => {},
+    });
+    assert.equal(rejectedMixed.status, 409);
+    assert.deepEqual(diagnostics, [
+      {
+        reason: "lease-empty",
+        allowDetachedToolContinuation: false,
+        hasTrailingNonToolResultBlock: false,
+      },
+      {
+        reason: "lease-empty",
+        allowDetachedToolContinuation: false,
+        hasTrailingNonToolResultBlock: true,
+      },
+    ]);
 
     // 2. 活跃租约为空且受信任压缩基线声明 allowDetachedToolContinuation=true 时：放行到当前 epoch。
     const allowed = await f.pool.fetch(makeToolRequest(), {
@@ -602,7 +632,7 @@ test(
     assert.equal(new TextDecoder().decode((await readerAllowed.read()).value), "epoch-1");
     f.workers[0]!.postMessage({ kind: "fixture-release" });
     assert.equal((await readerAllowed.read()).done, true);
-    assert.deepEqual(diagnostics, ["lease-empty"]);
+    assert.equal(diagnostics.length, 2);
 
     // 3. 若旧 epoch 仍持有唯一匹配租约（matches=1），即使 allowDetachedToolContinuation=true 也必须
     // 路由回该旧 epoch，保证 vendor 检测到 history_mismatch 并清理旧进程，不泄漏孤儿进程。
@@ -629,7 +659,11 @@ test(
       write: async () => {},
     });
     assert.equal(ambiguous.status, 409);
-    assert.deepEqual(diagnostics, ["lease-empty", "ambiguous-epoch"]);
+    assert.deepEqual(diagnostics[2], {
+      reason: "ambiguous-epoch",
+      allowDetachedToolContinuation: true,
+      hasTrailingNonToolResultBlock: false,
+    });
 
     // 清理两代租约，允许正常退出。
     for (const worker of [f.workers[0]!, f.workers[1]!]) {

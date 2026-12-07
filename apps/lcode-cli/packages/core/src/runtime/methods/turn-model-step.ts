@@ -266,6 +266,7 @@ async function runModelBackedTurnStepImpl(
       imageGenerationPrompt,
       assistantMessageId,
       events: state.events,
+      isTurnEntryStep: modelStepIndex === 0,
       maxOutputTokens: requestMaxOutputTokens,
       latestRealUserMessageIndex: options.latestRealUserMessageIndex,
       messages: options.messages,

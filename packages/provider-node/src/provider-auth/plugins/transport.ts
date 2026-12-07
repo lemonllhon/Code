@@ -208,14 +208,23 @@ export class PluginWorkerTransport {
             );
           })
         : [];
-      // 只续接 vendor 原工具 owner 证明的当前集合；压缩保留尾部且无活跃租约时允许重建，多代歧义与崩溃仍 409。
+      // 只续接 vendor 原工具 owner 证明的当前集合；受信任 Runtime 在无活跃租约时声明受控重建允许放行，多代歧义与未放行崩溃仍 409。
       if (
         this.channel === "antigravity-cli" &&
         continuation &&
         matches.length !== 1 &&
         !(context?.allowDetachedToolContinuation === true && matches.length === 0)
       ) {
-        this.emitToolContinuationDiagnostic(continuation, matches.length);
+        if (this.toolDiagnosticListeners.size) {
+          const diagnostic = diagnoseToolContinuationMismatch(
+            this.channel,
+            continuation,
+            this.epochs,
+            matches.length,
+            { allowDetachedToolContinuation: context?.allowDetachedToolContinuation },
+          );
+          for (const listener of Array.from(this.toolDiagnosticListeners)) listener(diagnostic);
+        }
         return Response.json(
           {
             error: {
@@ -338,19 +347,6 @@ export class PluginWorkerTransport {
   private notifyToolContinuationIdleIfCleared(hadTools: boolean): void {
     if (!hadTools || this.hasActiveToolContinuation()) return;
     for (const listener of Array.from(this.toolIdleListeners)) listener();
-  }
-  private emitToolContinuationDiagnostic(
-    continuation: ToolContinuationFact,
-    matchCount: number,
-  ): void {
-    if (!this.toolDiagnosticListeners.size) return;
-    const diagnostic = diagnoseToolContinuationMismatch(
-      this.channel,
-      continuation,
-      this.epochs,
-      matchCount,
-    );
-    for (const listener of Array.from(this.toolDiagnosticListeners)) listener(diagnostic);
   }
 
   dispose(options?: { deadlineAt?: number }): Promise<void> {

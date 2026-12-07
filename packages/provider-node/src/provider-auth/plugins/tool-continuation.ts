@@ -6,11 +6,15 @@ export interface ToolContinuationFact {
   model: string;
   toolIds: readonly string[];
 }
+export interface RequestToolContinuationFact extends ToolContinuationFact {
+  hasTrailingNonToolResultBlock?: boolean;
+}
 export function diagnoseToolContinuationMismatch(
   channel: string,
-  continuation: ToolContinuationFact,
+  continuation: RequestToolContinuationFact,
   epochs: Iterable<{ closing?: Promise<void>; tools: ReadonlyMap<string, ToolContinuationFact> }>,
   matchCount: number,
+  options?: { allowDetachedToolContinuation?: boolean },
 ): AuthDriverToolContinuationDiagnostic {
   const activeEpochs = [...epochs].filter((entry) => !entry.closing);
   const leasedEpochs = activeEpochs.filter((entry) => entry.tools.size > 0);
@@ -37,6 +41,8 @@ export function diagnoseToolContinuationMismatch(
     epochCount: activeEpochs.length,
     leasedEpochCount: leasedEpochs.length,
     requestedToolCount: continuation.toolIds.length,
+    allowDetachedToolContinuation: options?.allowDetachedToolContinuation === true,
+    hasTrailingNonToolResultBlock: continuation.hasTrailingNonToolResultBlock === true,
   };
 }
 export function validToolContinuation(value: ToolContinuationFact): boolean {
@@ -56,7 +62,7 @@ export function validToolContinuation(value: ToolContinuationFact): boolean {
 export function requestToolContinuation(
   body: Uint8Array | undefined,
   sessionKey?: string,
-): ToolContinuationFact | undefined {
+): RequestToolContinuationFact | undefined {
   if (!body || !sessionKey?.trim()) return;
   let payload;
   try {
@@ -66,6 +72,7 @@ export function requestToolContinuation(
   }
   if (!payload || typeof payload.model !== "string") return;
   let ids: unknown[] = [];
+  let hasTrailingNonToolResultBlock = false;
   if (Array.isArray(payload.messages)) {
     const last = payload.messages.at(-1);
     if (
@@ -73,11 +80,14 @@ export function requestToolContinuation(
       Array.isArray(last.content) &&
       last.content.length &&
       last.content.some((item: { type?: string }) => item?.type === "tool_result")
-    )
+    ) {
       ids = last.content
         .filter((item: { type?: string }) => item?.type === "tool_result")
         .map((item: { tool_use_id?: unknown }) => item.tool_use_id);
-    else if (last?.role === "tool") {
+      hasTrailingNonToolResultBlock = last.content.some(
+        (item: { type?: string }) => item?.type !== "tool_result",
+      );
+    } else if (last?.role === "tool") {
       for (
         let index = payload.messages.length - 1;
         index >= 0 && payload.messages[index]?.role === "tool";
@@ -93,10 +103,11 @@ export function requestToolContinuation(
     )
       ids.push(payload.input[index].call_id);
   }
-  const fact = {
+  const fact: RequestToolContinuationFact = {
     sessionScope: createHash("sha256").update(sessionKey.trim()).digest("hex"),
     model: payload.model,
     toolIds: ids as string[],
+    ...(hasTrailingNonToolResultBlock ? { hasTrailingNonToolResultBlock: true } : {}),
   };
   if (ids.length && validToolContinuation(fact)) return fact;
 }

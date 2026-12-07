@@ -729,6 +729,141 @@ test(
 );
 
 test(
+  "agy production Worker: output timeout after continueWith reports OAUTH_AGY_TURN_OUTPUT_TIMEOUT and recovers via detached continuation",
+  { timeout: 30000 },
+  async (t) => {
+    const previousTurnTimeout = process.env.AGY_BRIDGE_TURN_TIMEOUT_MS;
+    process.env.AGY_BRIDGE_TURN_TIMEOUT_MS = "1200";
+    t.after(() => {
+      if (previousTurnTimeout === undefined) delete process.env.AGY_BRIDGE_TURN_TIMEOUT_MS;
+      else process.env.AGY_BRIDGE_TURN_TIMEOUT_MS = previousTurnTimeout;
+    });
+    const f = await setup(t, "antigravity-cli");
+    const tools = [
+      {
+        name: "lookup",
+        input_schema: { type: "object", properties: { value: { type: "integer" } } },
+      },
+    ];
+    const sessionKey = JSON.stringify(["fixture-workspace", null, "sess-timeout-recovery"]);
+    const diagnostics: Array<{
+      reason: string;
+      allowDetachedToolContinuation?: boolean;
+      hasTrailingNonToolResultBlock?: boolean;
+    }> = [];
+    const offDiag = f.driver.onToolContinuationDiagnostic?.((item) =>
+      diagnostics.push({
+        reason: item.reason,
+        allowDetachedToolContinuation: item.allowDetachedToolContinuation,
+        hasTrailingNonToolResultBlock: item.hasTrailingNonToolResultBlock,
+      }),
+    );
+    t.after(() => offDiag?.());
+
+    // 1. 触发工具调用，建立活跃 MCP 租约。
+    const first = await f.driver.fetch(
+      f.request([{ role: "user", content: "fixture-hang-after-tool-result" }], {
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      { ...f.context, requestSessionKey: sessionKey },
+    );
+    assert.equal(first.status, 200, await first.clone().text());
+    const answer = (await first.json()) as { content: { type: string; id: string }[] };
+    const call = answer.content.find((item) => item.type === "tool_use")!;
+    assert.ok(call);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), true);
+
+    // 2. 首次续接提交 tool_result：continueWith 清空租约，随后 agy 输出卡死触发 TURN_TIMEOUT_MS；
+    // SSE 必须透传固定类型 OAUTH_AGY_TURN_OUTPUT_TIMEOUT 供 Adapter/Core 识别为可重试超时。
+    const continuationMessages = [
+      { role: "user", content: "fixture-hang-after-tool-result" },
+      { role: "assistant", content: answer.content },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: call.id, content: "fixture-hang-tool-output" },
+        ],
+      },
+    ];
+    const timedOutStream = await f.driver.fetch(
+      f.request(continuationMessages, {
+        stream: true,
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      { ...f.context, requestSessionKey: sessionKey },
+    );
+    assert.equal(timedOutStream.status, 200);
+    const ssePayload = await timedOutStream.text();
+    assert.match(ssePayload, /Partial output before stall/);
+    assert.match(ssePayload, /"type":"OAUTH_AGY_TURN_OUTPUT_TIMEOUT"/);
+    assert.match(ssePayload, /"code":"OAUTH_AGY_TURN_OUTPUT_TIMEOUT"/);
+    assert.equal(f.driver.hasActiveToolContinuation?.(), false);
+
+    // 3. 未声明 allowDetachedToolContinuation 的普通请求仍 fail-closed 409（携带脱敏诊断）。
+    const rejected = await f.driver.fetch(
+      f.request(continuationMessages, {
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      { ...f.context, requestSessionKey: sessionKey },
+    );
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(diagnostics, [
+      {
+        reason: "lease-empty",
+        allowDetachedToolContinuation: false,
+        hasTrailingNonToolResultBlock: false,
+      },
+    ]);
+
+    // 4. Core streamRecovery / Adapter retry 声明 allowDetachedToolContinuation=true 后，
+    // 基于自洽历史重建新 ACP 会话并返回 HTTP 200，不再陷入 409。
+    const recovered = await f.driver.fetch(
+      f.request(continuationMessages, {
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      {
+        ...f.context,
+        requestSessionKey: sessionKey,
+        allowDetachedToolContinuation: true,
+      },
+    );
+    assert.equal(recovered.status, 200, await recovered.clone().text());
+    assert.match(await recovered.text(), /Fixture nonempty answer/);
+
+    // 5. 上轮停在 tool_result（无活跃租约）后发起新 Turn（tool_result 与新 user 文本合并在同一末尾 user 块），
+    // 声明 allowDetachedToolContinuation=true 可正常重建返回 HTTP 200。
+    const newTurnAfterHistoricalTool = [
+      { role: "user", content: "fixture-hang-after-tool-result" },
+      { role: "assistant", content: answer.content },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: call.id, content: "fixture-hang-tool-output" },
+          { type: "text", text: "follow-up question in a brand new turn" },
+        ],
+      },
+    ];
+    const newTurnOk = await f.driver.fetch(
+      f.request(newTurnAfterHistoricalTool, {
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      {
+        ...f.context,
+        requestSessionKey: sessionKey,
+        allowDetachedToolContinuation: true,
+      },
+    );
+    assert.equal(newTurnOk.status, 200, await newTurnOk.clone().text());
+    assert.match(await newTurnOk.text(), /Fixture nonempty answer/);
+  },
+);
+
+test(
   "agy production Worker: background quota uses direct HTTP without spawning /usage and recovers immediately after transient failure",
   { timeout: 25000 },
   async (t) => {

@@ -49,6 +49,12 @@ const RETRYABLE_OVERLOAD_MAPPING: ProviderBusinessCodeMapping = {
   retryReason: ModelRetryReasonValue.ProviderOverloaded,
   retryable: true,
 };
+const RETRYABLE_TIMEOUT_MAPPING: ProviderBusinessCodeMapping = {
+  code: ModelErrorCode.ModelRequestTimeout,
+  reason: ModelFailureReasonValue.Timeout,
+  retryReason: ModelRetryReasonValue.Timeout,
+  retryable: true,
+};
 
 const PROVIDER_BUSINESS_CODE_MAPPINGS = new Map<string, ProviderBusinessCodeMapping>([
   [
@@ -62,15 +68,10 @@ const PROVIDER_BUSINESS_CODE_MAPPINGS = new Map<string, ProviderBusinessCodeMapp
   ],
   // ACP 尚未发出模型 prompt 的本地启动错误曾被 502/504 当成远端服务故障；
   // 固定桥接码保留阶段说明并沿用原 Runner 预算，不要求用户重新授权。
-  [
-    "OAUTH_AGY_ACP_START_TIMEOUT",
-    {
-      code: ModelErrorCode.ModelRequestTimeout,
-      reason: ModelFailureReasonValue.Timeout,
-      retryReason: ModelRetryReasonValue.Timeout,
-      retryable: true,
-    },
-  ],
+  ["OAUTH_AGY_ACP_START_TIMEOUT", RETRYABLE_TIMEOUT_MAPPING],
+  // agy 输出静默 300s 触发 TURN_TIMEOUT_MS 时旧 Proc 已销毁；标注可重试超时，
+  // 避免在零可见输出前落成 unknown(retryable=false) 或重试时被 409 掩盖。
+  ["OAUTH_AGY_TURN_OUTPUT_TIMEOUT", RETRYABLE_TIMEOUT_MAPPING],
   [
     "OAUTH_AGY_ACP_PROCESS_EXITED",
     {
