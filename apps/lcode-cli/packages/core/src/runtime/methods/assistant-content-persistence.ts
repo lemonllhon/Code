@@ -38,6 +38,10 @@ export async function persistAssistantContent(
     sessionID: runtime.sessionId,
     messageID: input.assistantMessageId,
     parts,
+    // 根因：流式只读工具（Read/Grep/Glob/TodoRead）在模型流尚未结束时即提前落盘 tool part，
+    // 导致流结束或取消后批量提交的 reasoning/text 拿到更大的 sequence，冷恢复时呈现“先读后思考”。
+    // 修复依据：在单事务内将 assistant 内容原子前置到同消息已有 tool part 之前，保持与实时流一致。
+    placement: "before_tool_parts",
   });
   runtime.logger?.info("Assistant content committed", {
     ...traceContextToLogContext(input.traceContext),

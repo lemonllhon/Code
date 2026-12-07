@@ -39,6 +39,7 @@ test("success and cancellation use one atomic content port and preserve real blo
   });
   assert.equal(calls.length, 2);
   for (const batch of calls) {
+    assert.equal(batch.placement, "before_tool_parts");
     assert.equal(batch.parts.length, 3);
     assert.deepEqual(
       batch.parts.map((p) => p.type),

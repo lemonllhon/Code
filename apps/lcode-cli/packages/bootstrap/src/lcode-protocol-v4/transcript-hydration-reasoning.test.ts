@@ -296,3 +296,214 @@ test("wire tails and cursor pages read bounded rows in both delivery profiles", 
     }
   }
 });
+
+for (const deliveryProfile of ["continuous", "replayable"] as const) {
+  test(`${deliveryProfile} lifts legacy inverted reasoning and text before streamed tool parts without mutating source`, () => {
+    const messages = transcript([
+      { type: "step-start", id: "step-0" },
+      {
+        type: "tool",
+        id: "tool-read",
+        tool: "Read",
+        callID: "call-read",
+        state: {
+          status: "completed",
+          input: { file_path: "fixture.ts" },
+          output: "content",
+          time: { start: 500, end: 520 },
+        },
+      },
+      {
+        type: "reasoning",
+        id: "r-inverted-1",
+        text: "先思考",
+        metadata: { signature: "sig-1" },
+        time: { start: 200, end: 510 },
+      },
+      {
+        type: "reasoning",
+        id: "r-inverted-2",
+        text: "再读取",
+        metadata: { signature: "sig-2" },
+        time: { start: 200, end: 510 },
+      },
+      {
+        type: "text",
+        id: "text-inverted",
+        text: "开始检查 fixture.ts",
+        time: { start: 200, end: 510 },
+      },
+      {
+        type: "tool",
+        id: "tool-write",
+        tool: "Write",
+        callID: "call-write",
+        state: {
+          status: "completed",
+          input: { file_path: "out.ts" },
+          output: "ok",
+          time: { start: 600, end: 620 },
+        },
+      },
+      {
+        type: "reasoning",
+        id: "r-legit-after",
+        text: "工具之后的新思考",
+        time: { start: 650, end: 660 },
+      },
+      { type: "step-finish", id: "step-end" },
+    ]);
+    const before = structuredClone(messages);
+    const publisher = new ConversationTopicPublisher("fixture", "epoch");
+    const sub = publisher.subscribe({ connectionId: "conn-legacy", deliveryProfile });
+    publisher.rehydrate(
+      synthesizeEventsFromMessages(messages, { sessionId: "fixture", baseTimestampMs: 1_000 }),
+    );
+    assert.deepEqual(messages, before);
+    const flush = publisher.reserveFlush(sub.ack.subscriptionId);
+    assert.equal(flush?.frame.payload.kind, "snapshot");
+    assert.equal(flush?.commit(), true);
+    const rows = publisher.getRowsRange({ limit: 60 }, deliveryProfile).rows;
+    assert.deepEqual(
+      rows.map((row) =>
+        row.kind === "toolCall"
+          ? `${row.kind}:${row.toolName}`
+          : row.kind === "reasoning"
+            ? `${row.kind}:${row.text}`
+            : row.kind === "assistantText"
+              ? `${row.kind}:${row.text}`
+              : row.kind,
+      ),
+      [
+        "turnHeader",
+        "userInput",
+        "reasoning:先思考再读取",
+        "assistantText:开始检查 fixture.ts",
+        "toolCall:Read",
+        "toolCall:Write",
+        "reasoning:工具之后的新思考",
+      ],
+    );
+  });
+}
+
+test("sqlite before_tool_parts write path hydrates identically to live stream across both delivery profiles", async () => {
+  const { createSqliteSessionStore } = await import("@lcode/adapters/storage");
+  const store = createSqliteSessionStore({ dbPath: ":memory:" });
+  const sessionID = "sess-stream-order" as never;
+  const userMsgId = "msg-user-1" as never;
+  const assistantMsgId = "msg-asst-1" as never;
+  try {
+    await store.createSession({
+      id: sessionID,
+      projectID: "proj" as never,
+      slug: "stream-order",
+      version: "fixture",
+      directory: "/fixture",
+      title: "stream-order",
+    });
+    await store.saveMessage({
+      id: userMsgId,
+      sessionID,
+      role: "user",
+      agent: "fixture",
+      anchor: { turnId: "turn-1" as never },
+      time: { created: 100 },
+    });
+    await store.savePart({
+      id: "part-user-text" as never,
+      sessionID,
+      messageID: userMsgId,
+      type: "text",
+      text: "check file",
+    });
+    await store.saveMessage({
+      id: assistantMsgId,
+      sessionID,
+      role: "assistant",
+      parentID: userMsgId,
+      anchor: { turnId: "turn-1" as never },
+      time: { created: 200, completed: 400 },
+    } as never);
+    await store.savePart({
+      id: "part-step-start" as never,
+      sessionID,
+      messageID: assistantMsgId,
+      type: "step-start",
+    });
+    // 模拟流式只读工具 Read 在 stream 结束前提前落盘。
+    await store.savePart({
+      id: "part-tool-read" as never,
+      sessionID,
+      messageID: assistantMsgId,
+      type: "tool",
+      callID: "call-read" as never,
+      declarationIndex: 0,
+      tool: "Read",
+      state: { status: "pending", input: { file_path: "a.ts" }, raw: "{}" },
+    });
+    // 模拟流结束后通过 before_tool_parts 批量提交 reasoning + text。
+    await store.saveParts({
+      sessionID,
+      messageID: assistantMsgId,
+      placement: "before_tool_parts",
+      parts: [
+        {
+          id: "part-reasoning" as never,
+          sessionID,
+          messageID: assistantMsgId,
+          type: "reasoning",
+          text: "先分析目标文件",
+          time: { start: 200, end: 240 },
+        },
+        {
+          id: "part-text" as never,
+          sessionID,
+          messageID: assistantMsgId,
+          type: "text",
+          text: "读取 a.ts",
+          time: { start: 200, end: 240 },
+        },
+      ],
+    });
+    // 模拟已移位工具完成更新。
+    await store.savePart({
+      id: "part-tool-read" as never,
+      sessionID,
+      messageID: assistantMsgId,
+      type: "tool",
+      callID: "call-read" as never,
+      declarationIndex: 0,
+      tool: "Read",
+      state: {
+        status: "completed",
+        input: { file_path: "a.ts" },
+        output: "file body",
+        title: "Read",
+        metadata: {},
+        time: { start: 250, end: 260 },
+      },
+    });
+
+    const stored = await store.messages({ sessionID });
+    assert.deepEqual(
+      stored[1]!.parts.map((part) => part.type),
+      ["step-start", "reasoning", "text", "tool"],
+    );
+    for (const deliveryProfile of ["continuous", "replayable"] as const) {
+      const publisher = new ConversationTopicPublisher(String(sessionID), "epoch");
+      const sub = publisher.subscribe({ connectionId: `conn-${deliveryProfile}`, deliveryProfile });
+      publisher.rehydrate(synthesizeEventsFromMessages(stored, { sessionId: String(sessionID) }));
+      const flush = publisher.reserveFlush(sub.ack.subscriptionId);
+      assert.equal(flush?.frame.payload.kind, "snapshot");
+      assert.equal(flush?.commit(), true);
+      const rows = publisher.getRowsRange({ limit: 60 }, deliveryProfile).rows;
+      assert.deepEqual(
+        rows.map((row) => (row.kind === "toolCall" ? `toolCall:${row.toolName}` : row.kind)),
+        ["turnHeader", "userInput", "reasoning", "assistantText", "toolCall:Read"],
+      );
+    }
+  } finally {
+    store.close();
+  }
+});

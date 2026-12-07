@@ -151,6 +151,11 @@ export interface SessionStorePort {
     sessionID: SessionId;
     messageID: MessageId;
     parts: readonly MessagePart[];
+    /**
+     * `before_tool_parts` 用于 assistant 的 reasoning/text 批量提交：当安全只读工具在流式阶段
+     * 已提前落盘时，在同一事务内将新增内容原子前置到首个 tool part 之前，避免冷恢复倒置。
+     */
+    placement?: "append" | "before_tool_parts";
   }): Promise<void>;
   removePart(input: { sessionID: SessionId; messageID: MessageId; partID: PartId }): Promise<void>;
   messageWithParts(input: {

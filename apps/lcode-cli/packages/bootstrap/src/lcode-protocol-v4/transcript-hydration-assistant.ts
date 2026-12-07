@@ -42,6 +42,52 @@ import { synthesizeCompactPart } from "./transcript-hydration-compact.js";
 
 const REASONING_EVENTS_PER_PART = 3;
 
+function toolPartStartMs(part: Extract<MessagePart, { type: "tool" }>): number | undefined {
+  return "time" in part.state && typeof part.state.time.start === "number"
+    ? part.state.time.start
+    : undefined;
+}
+
+/**
+ * 根因：修复前的运行时会在流式阶段先落盘安全只读 tool part，再在流结束后落盘 reasoning/text，
+ * 导致旧库中同一 assistant message 出现 tool(seq=1) 早于 reasoning/text(seq=2,3) 的倒置。
+ * 修复依据：不改写原数据库，仅在冷恢复视图合成前把显式携带 `time.start < earliestToolStartMs`
+ * 的 reasoning/text 按原相对顺序前置到首个 tool 之前；无时间戳或更晚的跨工具片段保持原序。
+ */
+function orderLegacyInvertedAssistantParts(parts: readonly MessagePart[]): readonly MessagePart[] {
+  const firstToolIndex = parts.findIndex((part) => part.type === "tool");
+  if (firstToolIndex === -1) return parts;
+  let earliestToolStartMs: number | undefined;
+  for (let index = firstToolIndex; index < parts.length; index += 1) {
+    const part = parts[index]!;
+    if (part.type !== "tool") continue;
+    const startMs = toolPartStartMs(part);
+    if (
+      startMs !== undefined &&
+      (earliestToolStartMs === undefined || startMs < earliestToolStartMs)
+    ) {
+      earliestToolStartMs = startMs;
+    }
+  }
+  if (earliestToolStartMs === undefined) return parts;
+  const lifted: MessagePart[] = [];
+  const trailing: MessagePart[] = [];
+  for (let index = firstToolIndex; index < parts.length; index += 1) {
+    const part = parts[index]!;
+    if (
+      (part.type === "reasoning" || part.type === "text") &&
+      typeof part.time?.start === "number" &&
+      part.time.start < earliestToolStartMs
+    ) {
+      lifted.push(part);
+    } else {
+      trailing.push(part);
+    }
+  }
+  if (lifted.length === 0) return parts;
+  return [...parts.slice(0, firstToolIndex), ...lifted, ...trailing];
+}
+
 function stableToolSchedule(toolCallId: string) {
   return {
     executionOrder: [toolCallId],
@@ -287,7 +333,7 @@ export function synthesizeAssistantParts(
     );
     reasoningParts.length = 0;
   };
-  for (const part of message.parts) {
+  for (const part of orderLegacyInvertedAssistantParts(message.parts)) {
     if (part.type === "reasoning") {
       if (part.text.length > 0) reasoningParts.push(part);
       continue;

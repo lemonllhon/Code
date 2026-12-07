@@ -7,6 +7,14 @@ import { copyLegacyMembers, preserveLegacyMembers } from "./message-compat.js";
 
 const PART_DATA_UPDATE = preserveLegacyMembers("part", ["fromModel", "toModel", "model"]);
 const NEXT_SEQUENCE_SQL = "select coalesce(max(sequence), -1) + 1 n from part where message_id = ?";
+const BEFORE_TOOL_SEQUENCE_SQL = `select
+  coalesce(max(sequence), -1) + 1 as n,
+  min(case when json_extract(data, '$.type') = 'tool' then sequence end) as first_tool_sequence
+from part
+where message_id = ? and session_id = ?`;
+const SHIFT_SEQUENCE_FROM_SQL = `update part
+set sequence = sequence + ?
+where message_id = ? and session_id = ? and sequence >= ?`;
 const UPSERT_SQL = `insert into part (id,message_id,session_id,time_created,time_updated,data,sequence)
   values (?,?,?,?,?,?,?) on conflict(id) do update set
     message_id=excluded.message_id,session_id=excluded.session_id,time_updated=excluded.time_updated,
@@ -91,10 +99,13 @@ export function saveParts(
   materialize?: () => void,
 ): void {
   if (input.parts.length === 0) return;
+  const placeBeforeToolParts = input.placement === "before_tool_parts";
   const ids = new Set<string>();
   const prepared = input.parts.map((part) => {
     if (part.sessionID !== input.sessionID || part.messageID !== input.messageID)
       throw new Error("Part batch owner mismatch");
+    if (placeBeforeToolParts && part.type === "tool")
+      throw new Error("Tool parts cannot use before_tool_parts placement");
     if (ids.has(part.id)) throw new Error("Duplicate part id in batch");
     ids.add(part.id);
     return { part, data: storedPartData(part) };
@@ -121,7 +132,29 @@ export function saveParts(
       }
       if (previous) existing.add(part.id);
     }
-    let sequence = Number(db.prepare(NEXT_SEQUENCE_SQL).get(input.messageID)!.n);
+    const newPartCount = prepared.length - existing.size;
+    let sequence: number;
+    if (placeBeforeToolParts) {
+      // 根因：安全只读工具在流式阶段提前落盘会抢占更小 sequence，若内容批次仍追加到队尾，
+      // 刷新/冷恢复会按 sequence 呈现“先工具后思考”。
+      // 修复依据：在单事务内查询首个非空 tool sequence，并将后续既有 part 整体后移 +newPartCount；
+      // 幂等重试（newPartCount === 0）与无前置工具场景均不触发移动。
+      const bounds = db.prepare(BEFORE_TOOL_SEQUENCE_SQL).get(input.messageID, input.sessionID)!;
+      const firstToolSequence = bounds.first_tool_sequence;
+      if (newPartCount > 0 && typeof firstToolSequence === "number") {
+        db.prepare(SHIFT_SEQUENCE_FROM_SQL).run(
+          newPartCount,
+          input.messageID,
+          input.sessionID,
+          firstToolSequence,
+        );
+        sequence = firstToolSequence;
+      } else {
+        sequence = Number(bounds.n);
+      }
+    } else {
+      sequence = Number(db.prepare(NEXT_SEQUENCE_SQL).get(input.messageID)!.n);
+    }
     const write = prepareWriter(db);
     const now = Date.now();
     // 同连接事务期间不 await；避免其它 session 的写入混进本批次并被一起回滚。

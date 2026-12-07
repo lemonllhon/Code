@@ -122,6 +122,7 @@ saveParts(input: {
   sessionID: SessionId;
   messageID: MessageId;
   parts: readonly MessagePart[];
+  placement?: "append" | "before_tool_parts";
 }): Promise<void>;
 ```
 
@@ -132,13 +133,26 @@ saveParts(input: {
 1. Runtime 在事务外构造完整 parts，冻结 ID、时间和顺序；成功、取消快照及其它复用该内容提交的路径采用同一构造规则。
 2. adapter 校验 session/message/part 归属和重复 ID。跨 owner、既有 ID 归属不符或不合法输入整批失败；空批次不写数据。
 3. adapter 独占 `BEGIN IMMEDIATE → upsert parts → touch session → COMMIT`。事务持有期间不得 `await` 外部操作，不启动 artifact、网络、Hook 或另一个事务。
-4. 同一 message 的下一 sequence 在事务内只查询一次；新 part 按输入顺序分配，更新既有 part 保留原 sequence 和 time_created。
-5. statement 在批次内复用；session updated 在批次内只写一次。不新增长期内存 sequence 缓存。
-6. 任一写入失败整批 rollback；相同批次使用相同 ID 重试不增行、不改序，不自动重发模型请求或重跑工具。
-7. 不改变签名、providerOptions、已有 tool declarationIndex、媒体引用、正文和 reasoning 的内容或既有排序口径。
-8. 不关闭 WAL/持久性保证，不通过延迟写、fire-and-forget 或后台补写缩短表面延迟。
+4. 同一 message 的下一 sequence 在事务内只查询一次；默认 `placement = "append"` 时新 part 按输入顺序追加，更新既有 part 保留原 sequence 和 time_created。
+5. 当 `placement = "before_tool_parts"`（供 `persistAssistantContent` 在成功完成或取消收尾时提交 `reasoning` / `text`）时：
+   - 批次内不得包含 `type === "tool"` 的 part，否则整批失败。
+   - 在同一事务内单次查询获取该 message 的 `next_sequence` 与最早已有非空 `tool` part 的 `first_tool_sequence`。
+   - 若存在 `first_tool_sequence` 且本批次含新增 part（`newPartCount > 0`），在同一事务内将该 message 所有 `sequence >= first_tool_sequence` 的已有 part 整体后移 `+newPartCount`，并将新增 part 从 `first_tool_sequence` 起按输入顺序写入；既有的 `NULL` sequence 历史行不受影响。
+   - 若尚无 `tool` part，或相同 ID 幂等重试时 `newPartCount === 0`，不执行后移，保持既有 sequence 与 `time_created`。
+   - 后续流中 `during_stream` 工具更新（`running` / `completed` / `error`）通过既有 `ON CONFLICT(id)` 保留移动后的 `sequence`，不回漂；流后新落盘的工具按 `max(sequence) + 1` 紧跟其后，保持声明序。
+6. statement 在批次内复用；session updated 在批次内只写一次。不新增长期内存 sequence 缓存。
+7. 任一写入失败整批 rollback（包含 sequence 后移与全部插入）；相同批次使用相同 ID 重试不增行、不改序，不自动重发模型请求或重跑工具。
+8. 不改变签名、providerOptions、已有 tool declarationIndex、媒体引用、正文和 reasoning 的内容或既有排序口径。
+9. 不关闭 WAL/持久性保证，不通过延迟写、fire-and-forget 或后台补写缩短表面延迟。
 
-### 5.2 提交屏障
+### 5.2 既有倒置历史的只读水合兼容
+
+- 对修复前已经落盘、因 `during_stream` 只读工具提前写入而形成 `tool(seq=1) → reasoning/text(seq=2,3)` 倒置的旧消息，不做破坏性数据库迁移或历史重写。
+- `synthesizeAssistantParts`（冷恢复、`cold-event-merge`、`deferred-older-history` 共用的唯一合成入口）在合成事件前以纯只读方式检查：仅当同一 assistant message 中首个 `tool` 之后存在显式携带 `time.start` 且 `time.start < earliestToolStartMs` 的 `reasoning` / `text` part 时，在视图合成顺序中将其按原相对顺序前置到首个 `tool` 之前；不修改输入 `message.parts`、签名、part ID 或数据库记录。
+- 缺少显式时间戳或 `time.start >= earliestToolStartMs` 的跨工具分段（如合法的 `reasoning → tool → reasoning` 边界）保持原序不重排。
+- `desktop-continuous` 与 `web-remote-replayable` 共用同一 `synthesizeEventsFromMessages → ProductProjection` 投影链路，冷恢复与分页快照顺序均与实时流保持一致（`reasoning → text → tool`）。
+
+### 5.3 提交屏障
 
 - 普通/有副作用工具必须在所需 assistant 内容成功持久化后开始。
 - 原来允许流中执行的安全只读工具继续提前执行，其既有 pending/running ledger 和未知执行状态保护保持；它们不能因内容批量提交被重复执行。
@@ -224,6 +238,8 @@ sequenceDiagram
 - 空数组合成流的 10,000 个 reasoning delta 形成一个真实连续块；文本、usage 和最终工具不丢失。合法多块及签名仍逐块保留。
 - 对 2,256 / 10,000 个合法原始块，批量保存每个 message 一个事务、一次 next-sequence 查询、一次 session touch；内容与原单条路径逐字段一致。
 - 注入任意位置失败后数据库无半批新增；重复提交幂等；错误归属、取消和恢复锚点正确。
+- 流式只读工具（如 `Read`/`Grep`/`Glob`）提前落盘后，完成或取消提交的 `reasoning` / `text` 通过 `placement: "before_tool_parts"` 原子前置到 `tool` 之前，保持 `step-start → reasoning → text → tool → step-finish` 顺序；失败回滚不残留 sequence 偏移，幂等重试不改序；混合批次 `[Read, Write, Read]` 与实时流和冷恢复顺序一致。
+- 修复前已落盘的旧倒置历史（`tool` 在前且后续 `reasoning`/`text` 的 `time.start` 严格早于工具启动时间）在 `desktop-continuous` 与 `web-remote-replayable` 冷恢复下均按 `reasoning → text → tool` 合成且不改写原数据；无时间戳或 `time.start >= toolStart` 的跨工具边界保持原序。
 - 并发上限为 2 时，A/B 已开始、B 先完成而 A 仍阻塞，C 能立即开始；任意时刻实际并发不超过 2。流式 12 个调用也受同一上限约束。
 - `Write → Read`、`Read → Write → Read`、交互、终止工具和未知能力均不越过屏障；无重复副作用或遗漏结果。
 - 不以不稳定墙钟值作为单测通过条件。可重复基准单独记录 p50/p95/p99、event-loop delay、SQL 计数和内容校验；目标和放行方式见实施方案。

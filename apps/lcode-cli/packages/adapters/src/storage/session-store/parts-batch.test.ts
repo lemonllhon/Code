@@ -215,3 +215,182 @@ test("batch has one sequence scan, one touch, one commit and no half-batch visib
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("before_tool_parts atomically places reasoning and text before streamed tools and stays idempotent", async () => {
+  const store = await fixture();
+  try {
+    const stepStart: MessagePart = {
+      id: "part-step-start" as PartId,
+      sessionID,
+      messageID,
+      type: "step-start",
+    };
+    const streamedReadOne: MessagePart = {
+      id: "part-tool-read-1" as PartId,
+      sessionID,
+      messageID,
+      type: "tool",
+      callID: "call-read-1" as never,
+      declarationIndex: 0,
+      tool: "Read",
+      state: { status: "pending", input: { file_path: "a.ts" }, raw: "{}" },
+    };
+    const streamedReadTwo: MessagePart = {
+      id: "part-tool-read-2" as PartId,
+      sessionID,
+      messageID,
+      type: "tool",
+      callID: "call-read-2" as never,
+      declarationIndex: 1,
+      tool: "Read",
+      state: { status: "pending", input: { file_path: "b.ts" }, raw: "{}" },
+    };
+    await store.savePart(stepStart);
+    await store.savePart(streamedReadOne);
+    await store.savePart(streamedReadTwo);
+
+    const reasoningPart: MessagePart = {
+      id: "part-reasoning-0" as PartId,
+      sessionID,
+      messageID,
+      type: "reasoning",
+      text: "先确认两个文件内容",
+      metadata: { signature: "sig-r0" },
+      time: { start: 100, end: 200 },
+    };
+    const textPart: MessagePart = {
+      id: "part-text-0" as PartId,
+      sessionID,
+      messageID,
+      type: "text",
+      text: "我先读取这两个文件。",
+      time: { start: 100, end: 200 },
+    };
+    await store.saveParts({
+      sessionID,
+      messageID,
+      parts: [reasoningPart, textPart],
+      placement: "before_tool_parts",
+    });
+    // 相同批次幂等重试不二次后移 tool sequence。
+    await store.saveParts({
+      sessionID,
+      messageID,
+      parts: [reasoningPart, textPart],
+      placement: "before_tool_parts",
+    });
+
+    // 已前置移动的流式工具继续更新到 running/completed，应保留新 sequence。
+    await store.savePart({
+      ...streamedReadOne,
+      state: {
+        status: "completed",
+        input: { file_path: "a.ts" },
+        output: "a",
+        title: "Read",
+        metadata: {},
+        time: { start: 210, end: 220 },
+      },
+    });
+    // 流后新落盘的工具紧跟在已移位的流式工具之后。
+    const postStreamWrite: MessagePart = {
+      id: "part-tool-write-3" as PartId,
+      sessionID,
+      messageID,
+      type: "tool",
+      callID: "call-write-3" as never,
+      declarationIndex: 2,
+      tool: "Write",
+      state: { status: "pending", input: { file_path: "c.ts" }, raw: "{}" },
+    };
+    await store.savePart(postStreamWrite);
+
+    const saved = (await store.messageWithParts({ sessionID, messageID }))!.parts;
+    assert.deepEqual(
+      saved.map((p) => p.id),
+      [
+        "part-step-start",
+        "part-reasoning-0",
+        "part-text-0",
+        "part-tool-read-1",
+        "part-tool-read-2",
+        "part-tool-write-3",
+      ],
+    );
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const sequences = db
+      .prepare("select id, sequence from part where message_id = ? order by sequence")
+      .all(messageID);
+    assert.deepEqual(
+      sequences.map((row) => [row.id, row.sequence]),
+      [
+        ["part-step-start", 0],
+        ["part-reasoning-0", 1],
+        ["part-text-0", 2],
+        ["part-tool-read-1", 3],
+        ["part-tool-read-2", 4],
+        ["part-tool-write-3", 5],
+      ],
+    );
+
+    await assert.rejects(
+      store.saveParts({
+        sessionID,
+        messageID,
+        parts: [postStreamWrite],
+        placement: "before_tool_parts",
+      }),
+      /Tool parts cannot use before_tool_parts placement/,
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test("before_tool_parts rolls back shifted tool sequences on SQL failure", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`create table session(id text primary key,time_updated integer);
+    create table message(id text primary key,session_id text);
+    create table part(id text primary key,message_id text,session_id text,time_created integer,time_updated integer,data text,sequence integer);
+    insert into session values('batch-session',1); insert into message values('batch-message','batch-session');`);
+  try {
+    const toolPart: MessagePart = {
+      id: "part-tool-0" as PartId,
+      sessionID,
+      messageID,
+      type: "tool",
+      callID: "call-0" as never,
+      declarationIndex: 0,
+      tool: "Read",
+      state: { status: "pending", input: {}, raw: "{}" },
+    };
+    saveParts(db, { sessionID, messageID, parts: [toolPart] });
+    const updatedBeforeFailure = db.prepare("select time_updated from session").get()!.time_updated;
+    db.exec(
+      "create trigger fail_second before insert on part when new.id='part-1' begin select raise(abort,'injected-before-tool'); end;",
+    );
+    assert.throws(
+      () =>
+        saveParts(db, {
+          sessionID,
+          messageID,
+          parts: [part(0), part(1)],
+          placement: "before_tool_parts",
+        }),
+      /injected-before-tool/,
+    );
+    const rows = db
+      .prepare("select id, sequence from part where message_id = ? order by sequence")
+      .all(messageID);
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.sequence]),
+      [["part-tool-0", 0]],
+    );
+    assert.equal(
+      db.prepare("select time_updated from session").get()!.time_updated,
+      updatedBeforeFailure,
+    );
+  } finally {
+    db.close();
+  }
+});
