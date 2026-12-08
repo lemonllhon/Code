@@ -63,6 +63,7 @@ export const memoryReviewToolEntry: ToolEntry = {
     const parsed = MemoryReviewInputSchema.safeParse(input);
     return parsed.success && parsed.data.action !== "create"
       ? {
+          concurrentSafe: true,
           readOnly: true,
           needsApproval: false,
           sideEffectScope: "none",

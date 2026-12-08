@@ -112,6 +112,7 @@ sequenceDiagram
 - 不丢弃混合帧中的正文、finish_reason、usage、choice 信息和 provider metadata。非法字段继续经过原 schema 错误路径，不能当作空数组吞掉。
 - 真实的 text/tool 边界、合法多块思考、Anthropic thinking/signature、OpenAI reasoning 引用保持原样；不在 Core 按相邻文本或相同 ID 盲目合并签名块。
 - 补丁覆盖实际 ESM/CJS 入口和对应源文件；同步锁文件 patch hash 及第三方补丁清单，保留现有 usage、视频等补丁。
+- **OpenAI-Compatible 多工具流中安全早吐**：`@ai-sdk/openai-compatible@2.0.60` 原先将所有 `tool-input-end` 与 `tool-call` 推迟至流结束 `flush()` 才吐出，导致所有 Chat Completions 渠道无法在流中启动首个只读工具。受控补丁在流式收到新的工具槽位（`toolCallDelta.index` 严格大于此前活跃槽位，或新槽位携带不同 `id`）时，仅当此前尚未闭合的工具已具备 `id`、非空 `toolName` 且当前累积 `arguments` 已解析为完整合法 JSON 对象时，立即为该槽位发出 `tool-input-end` 与 `tool-call` 并标记 `hasFinished = true`；单工具流与参数未闭合或交错乱序 delta 保持延后至 `flush()`，若已闭合槽位异常收到后续 delta 则显式报错而非静默丢弃或重复派发。
 
 ## 5. 消息 parts 批量提交契约
 
@@ -195,27 +196,35 @@ sequenceDiagram
 - 获取顺序统一为：权限通过 → executor 并发许可 → 已注入的 operation admission lease → durable running / started → handler。等待或失败均需清理已获取资源；权限对话不占执行许可，不允许另一入口反向获取这两类资源。
 - handler 忽略取消、外层先返回超时的情况下，许可/冲突 lease 的释放必须跟随真实 handler 收尾；不能让仍在运行的副作用与下一笔冲突操作重叠。
 
-### 6.2 逻辑阶段与补位
+### 6.2 逻辑阶段与补位（Per-Call 动态能力 + 资源域公平读写 DAG 就绪队列）
 
-- ToolScheduler 把安全且独立的工具形成逻辑阶段，并发数量由 executor 在阶段内控制；不再因为凑满 10 个就创建具有全组等待语义的新屏障。
-- 任一工具完成后，可以启动同阶段下一个 ready 工具；结果最终按原声明顺序聚合，逐工具实时事实仍按实际完成时间发布。
-- 非 concurrentSafe、破坏性、需要审批/alwaysAsk、用户交互、成功终止 turn、未知能力工具形成显式屏障；已有依赖也必须满足。
-- 不根据路径不同就自动并行 Edit/Write，不从 shell 文本猜测独立性。保留现有权限、Hook、预检查、read revision 与工作区冲突 admission。
-- 保留 `ToolCallScheduled` / `ToolCallStarted` / result / `ToolBatchComplete` 的契约。逻辑阶段分组与实际 handler 开始分开；如需改共享 payload，必须同步严格类型、运行时校验和两类客户端回归。
+- **Per-Call 并发安全判定**：`scheduleTools` 不再仅依赖静态 `entry.metadata`，而是统一通过既有 `resolveRuntimePermissionCapability` 解析单次调用的动态能力（`ToolRuntimePermissionCapability` 新增可选 `concurrentSafe?: boolean`），覆盖只读 POSIX `Bash`、`Git { action: "inspect" }`、`MemoryReview`（非 `create`）与 `MemoryHistory`（`list`/`effects`）。在无活跃 `PreToolUse` hook 时，对静态或动态具备 `readOnly && concurrentSafe && !destructive && !alwaysAsk && !requiresUserInteraction && !stopTurnOnSuccess` 但 `needsApproval: true` 的工具（如 `WebFetch` 或声明 `supportsParallelToolCalls` 的 MCP），通过既有无交互 `permissionService.checkPermission` 预判：仅在返回 `allow` 时免除调度期审批屏障；实际执行前仍由 `call-runner` 再次权威鉴权，绝不放宽权限。
+- **资源域隔离与公平读写屏障（Fair RwLock 语义）**：
+  - `global` 屏障：需审批/`alwaysAsk`、用户交互、`stopTurnOnSuccess`、破坏性或未知能力工具；依赖此前全部工具，后续全部工具依赖它，保证终止工具绝不提前启动后续工具。
+  - `workspace` 读写域：`Edit`/`Write`/非只读 `Bash`/非 `inspect` `Git` 等工作区或系统写工具为独占写锁（依赖此前同域读/写，后续同域读/写依赖它），严守“不按路径猜测并行 Edit/Write、不猜非 POSIX/未知 shell 独立性”；只读共享工具（`Read`/`Grep`/`Glob`/动态只读 `Bash`&`Git`&`Memory*`、`WebSearch`、预放行 `WebFetch`、`Skill`、`Agent` 等）为共享读锁，互不阻塞且不能越过前序写锁。
+  - `session_todo` 域：`TodoWrite` 仅写会话清单，与工作区只读零冲突；仅在 `TodoWrite` 与 `TodoRead` 之间建立域内读写依赖（`TodoWrite` 串行互斥，`TodoRead` 不越过前序 `TodoWrite`），不再把 `TodoWrite` 设为阻断工作区读写的全局屏障。
+- **DAG 就绪队列补位**：`ToolScheduler` 在保留 `parallelGroups`（逻辑波次，供 `ToolCallScheduled` / `toolBatchWaveId` 兼容）与 `executionOrder` 的同时，为每个 `ToolScheduleItem` 产出包含显式 `dependsOn` 与资源域屏障边的 `effectiveDependencies`（或直接固化在 `dependencies` 中）。`executeToolSchedule` 由“阶段间全组 `await executeBatch`”升级为 **DAG 就绪队列驱动补位**：任意工具在其前驱依赖全部完成（入度归零）后立即向同一 `ToolExecutionPermits` 池申领执行槽位，不再被无关分支的慢工具或后处理阻塞；逻辑组内全部工具完成时按既有语义发布 `batch_complete` / `ToolBatchComplete`；任一工具返回 `stopTurnAfterResult` 时立即取消所有未启动工具并闭合错误结果；最终 `results` 严格按模型声明序返回。
+- **Pending Tool Parts 批量落盘**：`turn-tools.ts` 对流后待执行的多个 pending tool parts 复用 `SessionStorePort.saveParts` 单事务批写，避免高并发批次下的逐条 SQLite 自动提交。
+- 保留 `ToolCallScheduled` / `ToolCallStarted` / result / `ToolBatchComplete` 的共享协议契约，不改 wire schema；桌面 `desktop-continuous` 与手机 `web-remote-replayable` 消费同一投影序列。
 
 ### 6.3 流式与终态统一
 
 - 完整 tool call 已校验后才考虑提前执行，不执行参数 delta。
-- 只允许无前序未完成屏障的安全只读前缀提前执行；`Write → Read` 的 Read 不能越过 Write，`Read → Write → Read` 只提前第一个 Read。
+- `shouldExecuteToolDuringStream` 同步消费 `resolveRuntimePermissionCapability`，允许动态确认只读免审批且 `sideEffectScope === "none"`、`concurrentSafe === true` 的调用（如 `Git inspect`、POSIX 只读 `Bash`、`MemoryReview/History` 只读操作）在流中提前执行。
+- **按资源域保留流式前缀**：
+  - 遇到工作区写/全局屏障工具（`Write`、`Edit`、非只读 `Bash`、审批/交互/终止/未知工具）时关闭工作区流式前缀（`Write → Read` 不提前，`Read → Write → Read` 只提前第一个 `Read`）；
+  - 遇到 `TodoWrite`（仅写 `session_todo`、不改工作区）时只阻塞后续 `TodoRead` 的流式提前执行，**不关闭工作区只读工具的流式提前执行**；`TodoWrite` 本身仍留待 `finish` 且 `persistAssistantContent` durable 后执行，不改变有副作用提交屏障。
 - coordinator 的既有 accepted map/handle 负责记录这种阻塞，不另建相同调用的副本。finish 后仍走原调度器和 executor，复用已执行结果。
 - provider-executed 工具不进入本地执行器；未知执行状态不因重试、fallback 或 failover 被重新执行。
 - Stop / stopTurnAfterResult 阻止新的 queued 工具启动，已启动工具依原取消与清理契约收口。每个已声明本地工具最终恰有一个 result 或明确的取消/未知状态。
 
-## 7. 降低模型与工具往返次数
+## 7. 降低模型与工具往返次数与保护前缀缓存
 
-优先复用现有 Read/Glob/Grep、结果预算和 artifact 能力：一次模型响应可声明多个已知独立的查询，统一得到结果；同一验证步骤中的明确依赖命令可以由模型构造为一个受审批的 Bash 调用。Runtime 不改写模型命令、不自动拼 shell、不隐式重跑失败命令。
-
-工具说明仅增加可执行的批量使用引导，不新建 MultiTool、不降低审批、不让 Renderer 自动调度。模型策略变化先在合成任务集比较正确率、请求次数、总延迟、输入 token 和错误修复轮次后采用。
+- **确定性工具排序（保护 Prompt Cache）**：在模型适配边界（`tool-transform.ts`）对发送给模型的工具契约按工具名稳定排序，避免因 MCP 注册/遍历顺序波动破坏跨请求前缀缓存；同一工具集在任何加载顺序下输出完全一致的键序。
+- **降低 `ToolSearch` 拆轮与目录震荡（保护有状态 OAuth 通道与前缀）**：
+  - `CapabilityExposure` 识别用户输入或近期上下文中显式提及的已注册 MCP server 名（如 `lemon-unr`），在单次预算上限内一次性预选该 server 的工具集，减少多轮碎片 `ToolSearch` 反复触发 `agy-cli` `toolsGrew` / `cursor` `controls` 失配 / `aws-quick` 线程丢弃；
+  - 收紧 `capability-groups.ts` 易误匹配的宽泛正则（为 `schedule` / `remind` / `plan` / `design` / `web` 等增加更准确边界，避免普通代码讨论误注入 4–10 个无关大工具），并将内置 `js` 工具归入 `repl` 组以统一按需暴露。
+- **克制、可执行的工具批量引导（P2）**：优先复用现有 `Read`/`Glob`/`Grep`/`Skill`/`ToolSearch`、结果预算和 artifact 能力。在 `focused-investigation.ts`、`sections/identity.ts` 及核心只读/发现工具描述中明确鼓励对已知独立目标在同一响应中并发声明多个调用（并避免为更新 `TodoWrite` 单独多走一轮请求），不使用容易引发过度探索的极端强词（如 `CRITICAL/MUST`）。Runtime 不改写模型命令、不自动拼 shell、不新建 MultiTool、不降低审批、不隐式重跑失败命令。
 
 暂不引入跨轮结果缓存或常驻 shell 池：现有 Read 已有 revision/mtime 相关缓存；扩大缓存或 shell 生命周期会改变 cwd、环境、文件一致性、进程清理与权限边界，需要单独证据和 spec。
 
@@ -242,5 +251,8 @@ sequenceDiagram
 - 修复前已落盘的旧倒置历史（`tool` 在前且后续 `reasoning`/`text` 的 `time.start` 严格早于工具启动时间）在 `desktop-continuous` 与 `web-remote-replayable` 冷恢复下均按 `reasoning → text → tool` 合成且不改写原数据；无时间戳或 `time.start >= toolStart` 的跨工具边界保持原序。
 - 并发上限为 2 时，A/B 已开始、B 先完成而 A 仍阻塞，C 能立即开始；任意时刻实际并发不超过 2。流式 12 个调用也受同一上限约束。
 - `Write → Read`、`Read → Write → Read`、交互、终止工具和未知能力均不越过屏障；无重复副作用或遗漏结果。
+- `TodoWrite → Read#1 → Read#2` 中 `Read#1`/`Read#2` 可在流中与调度期并发执行且不被 `TodoWrite` 截断；`TodoWrite → TodoRead → TodoWrite` 仍在 `session_todo` 域严格串行；动态只读免审批的 `Git inspect`、POSIX 只读 `Bash`、`MemoryReview(list)` 与预放行 `WebFetch` 可进入并行阶段，而写命令/非 POSIX shell/需审批 `WebFetch` 保持串行屏障；DAG 就绪队列中无依赖分支在慢兄弟未完成时即可补位，且不突破 10 路并发上限。
+- `toAiSdkTools` 对任意输入顺序产出确定性排序的工具键序；`CapabilityExposure` 对提及 MCP server 名的首轮查询可一次性预算内预选该 server 工具，且普通代码讨论（如 `ToolScheduler` / `packages/web`）不再误触发 `automation`/`web` 组膨胀。
+- `@ai-sdk/openai-compatible@2.0.60` 实际安装补丁的 ESM/CJS 入口在多工具流切换 `index` 时，前序参数已完整闭合的 `tool-input-end` 与 `tool-call` 在流 EOF 前提前发出；未闭合/交错异常 delta 不误闭合且不丢数据。
 - 不以不稳定墙钟值作为单测通过条件。可重复基准单独记录 p50/p95/p99、event-loop delay、SQL 计数和内容校验；目标和放行方式见实施方案。
 - 回归 Desktop continuous 与手机 replayable 的开始、取消、完成、重连、旧事件拒绝、分页和冷恢复。实际安装版尚未运行时必须注明。

@@ -134,7 +134,7 @@ export class ToolExecutorImpl implements ToolExecutor {
   ): AsyncGenerator<ToolBatchEvent, ToolExecutionResult[], void> {
     return yield* executeToolSchedule(
       this.deps,
-      (batchToolCalls, batchOptions) => this.executeBatch(batchToolCalls, batchOptions),
+      (toolCall, executeOptions) => this.execute(toolCall, executeOptions),
       toolCalls,
       schedule,
       options,

@@ -1,4 +1,4 @@
-import { executeDuringStream, shouldExecuteToolDuringStream } from "./streaming-tool-execution.js";
+import { classifyStreamingToolDomain, executeDuringStream } from "./streaming-tool-execution.js";
 /* eslint-disable max-lines -- streaming tool ledger 与失败恢复安全性必须在同一 coordinator 内判定。 */
 import { TurnMachineImpl } from "../deps.js";
 import type { MessageId, Model, ModelToolCall, ToolCallId, TraceContext } from "../deps.js";
@@ -54,7 +54,8 @@ export function createStreamingToolCoordinator(
   let discardedReasoningBytes = 0;
   let discardedTextBytes = 0;
   let providerExecutedToolObserved = false;
-  let streamingPrefixOpen = true;
+  let workspaceStreamingOpen = true;
+  let todoStreamingOpen = true;
   let closed = false;
 
   const abortOnTurnCancel = () => abortController.abort();
@@ -69,17 +70,27 @@ export function createStreamingToolCoordinator(
       const normalizedToolCall = { ...toolCall };
       if (normalizedToolCall.providerExecuted) {
         providerExecutedToolObserved = true;
-        streamingPrefixOpen = false;
+        workspaceStreamingOpen = false;
+        todoStreamingOpen = false;
         return;
       }
       if (acceptedToolCalls.has(normalizedToolCall.id)) return;
       acceptedToolCalls.set(normalizedToolCall.id, normalizedToolCall);
-      if (!shouldExecuteToolDuringStream(runtime, normalizedToolCall)) {
-        // 后置 Read 不能越过尚未执行的 Write/交互/未知能力，避免读取旧状态。
-        streamingPrefixOpen = false;
+      const streamingDomain = classifyStreamingToolDomain(runtime, normalizedToolCall);
+      if (streamingDomain === "todo_exclusive") {
+        // TodoWrite 只写 session-local 清单：只阻止后续 TodoRead 越序提前读，
+        // 不关闭工作区 Read/Grep/Glob 的流式提前执行；TodoWrite 自身仍待 finish 后执行。
+        todoStreamingOpen = false;
         return;
       }
-      if (!streamingPrefixOpen) return;
+      if (streamingDomain === "barrier") {
+        // 后置 Read 不能越过尚未执行的 Write/交互/未知能力，避免读取旧状态。
+        workspaceStreamingOpen = false;
+        todoStreamingOpen = false;
+        return;
+      }
+      if (streamingDomain === "todo_shared" && !todoStreamingOpen) return;
+      if (streamingDomain === "workspace_shared" && !workspaceStreamingOpen) return;
       if (handles.has(normalizedToolCall.id)) return;
       const promise = executeDuringStream(runtime, state, {
         capabilityRequest,

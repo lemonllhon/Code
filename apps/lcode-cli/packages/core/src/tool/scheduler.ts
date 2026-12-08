@@ -9,6 +9,8 @@ import { createCoreError, CoreErrorType } from "@lcode/contracts";
 // Types
 // -----------------------------------------------
 
+export type ToolResourceDomain = "workspace" | "session_todo" | "network";
+
 export interface ToolSchedule {
   maxConcurrency?: number;
   items: ToolScheduleItem[];
@@ -20,7 +22,11 @@ export interface ToolScheduleItem {
   toolCallId: ToolCallId;
   toolName?: string;
   dependencies: ToolCallId[];
+  /** 包含显式 dependsOn 与资源域公平读写/全局屏障边在内的最终 DAG 前驱集合。 */
+  effectiveDependencies: ToolCallId[];
   canRunParallel: boolean;
+  resourceDomain: ToolResourceDomain;
+  globalBarrier?: boolean;
   readOnly?: boolean;
   destructive?: boolean;
   concurrentSafe?: boolean;
@@ -32,6 +38,8 @@ export interface ToolDependency {
   alwaysAsk?: boolean;
   requiresUserInteraction?: boolean;
   stopTurnOnSuccess?: boolean;
+  globalBarrier?: boolean;
+  resourceDomain?: ToolResourceDomain;
   toolCallId: ToolCallId;
   toolName?: string;
   dependsOn: ToolCallId[];
@@ -63,21 +71,30 @@ export class ToolScheduler {
   }
 
   schedule(tools: ToolDependency[]): ToolSchedule {
-    const items = tools.map((tool) => ({
-      toolCallId: tool.toolCallId,
-      toolName: tool.toolName,
-      dependencies: tool.dependsOn,
-      canRunParallel: this.canRunInParallel(tool),
-      readOnly:
-        tool.readOnly ?? (tool.toolName ? this.readOnlyTools.has(tool.toolName) : undefined),
-      destructive: tool.destructive,
-      concurrentSafe: tool.concurrentSafe,
-      sideEffectScope: tool.sideEffectScope,
-    }));
+    const items: ToolScheduleItem[] = tools.map((tool) => {
+      const canRunParallel = this.canRunInParallel(tool);
+      const resourceDomain = this.resolveResourceDomain(tool);
+      const globalBarrier = this.isGlobalBarrier(tool);
+      return {
+        toolCallId: tool.toolCallId,
+        toolName: tool.toolName,
+        dependencies: tool.dependsOn,
+        effectiveDependencies: [...tool.dependsOn],
+        canRunParallel,
+        resourceDomain,
+        globalBarrier,
+        readOnly:
+          tool.readOnly ?? (tool.toolName ? this.readOnlyTools.has(tool.toolName) : undefined),
+        destructive: tool.destructive,
+        concurrentSafe: tool.concurrentSafe,
+        sideEffectScope: tool.sideEffectScope,
+      };
+    });
 
     this.itemsMap = new Map(items.map((item) => [item.toolCallId, item]));
 
     const sorted = this.topologicalSort(items);
+    this.applyResourceDomainRwLock(sorted);
     const groups = this.groupByParallel(sorted);
     this.validateNoCycles(groups);
 
@@ -87,6 +104,72 @@ export class ToolScheduler {
       parallelGroups: groups,
       executionOrder: groups.flat(),
     };
+  }
+
+  private resolveResourceDomain(tool: ToolDependency): ToolResourceDomain {
+    if (tool.resourceDomain) return tool.resourceDomain;
+    if (tool.toolName === "TodoWrite" || tool.toolName === "TodoRead") return "session_todo";
+    if (tool.sideEffectScope === "network") return "network";
+    return "workspace";
+  }
+
+  private isGlobalBarrier(tool: ToolDependency): boolean {
+    return Boolean(
+      tool.globalBarrier ||
+      tool.needsApproval ||
+      tool.alwaysAsk ||
+      tool.requiresUserInteraction ||
+      tool.stopTurnOnSuccess ||
+      tool.destructive,
+    );
+  }
+
+  /**
+   * 根因：旧调度器把任意 non-concurrentSafe 工具一律当成全局全组屏障，导致 TodoWrite 这类
+   * 仅写 session 清单的工具也会打断前后工作区 Read/Grep/Glob 的并发执行。
+   * 修复依据：借鉴 Codex RwLock 与 Claude Code 动态并发语义，按资源域生成公平 FIFO 读写
+   * 依赖边；审批/交互/终止/破坏性/未知能力工具仍保持全局屏障。
+   */
+  private applyResourceDomainRwLock(sorted: ToolScheduleItem[]): void {
+    let lastGlobalBarrier: ToolCallId | undefined;
+    let activeSinceGlobal: ToolCallId[] = [];
+    const domainState = new Map<
+      ToolResourceDomain,
+      { lastExclusive?: ToolCallId; readers: ToolCallId[] }
+    >();
+
+    for (const item of sorted) {
+      const deps = new Set<ToolCallId>(item.dependencies);
+      if (lastGlobalBarrier) deps.add(lastGlobalBarrier);
+
+      if (item.globalBarrier) {
+        for (const prev of activeSinceGlobal) deps.add(prev);
+        lastGlobalBarrier = item.toolCallId;
+        activeSinceGlobal = [];
+        domainState.clear();
+      } else {
+        let state = domainState.get(item.resourceDomain);
+        if (!state) {
+          state = { readers: [] };
+          domainState.set(item.resourceDomain, state);
+        }
+        if (!item.canRunParallel) {
+          if (state.readers.length > 0) {
+            for (const reader of state.readers) deps.add(reader);
+          } else if (state.lastExclusive) {
+            deps.add(state.lastExclusive);
+          }
+          state.lastExclusive = item.toolCallId;
+          state.readers = [];
+        } else {
+          if (state.lastExclusive) deps.add(state.lastExclusive);
+          state.readers.push(item.toolCallId);
+        }
+        activeSinceGlobal.push(item.toolCallId);
+      }
+      deps.delete(item.toolCallId);
+      item.effectiveDependencies = [...deps];
+    }
   }
 
   private canRunInParallel(tool: ToolDependency): boolean {
@@ -178,10 +261,9 @@ export class ToolScheduler {
     const byLevel = new Map<number, ToolScheduleItem[]>();
 
     for (const item of items) {
+      const deps = item.effectiveDependencies;
       const dependencyLevel =
-        item.dependencies.length === 0
-          ? -1
-          : Math.max(...item.dependencies.map((dep) => levels.get(dep) ?? 0));
+        deps.length === 0 ? -1 : Math.max(...deps.map((dep) => levels.get(dep) ?? 0));
       const level = dependencyLevel + 1;
       levels.set(item.toolCallId, level);
       const levelItems = byLevel.get(level) ?? [];
@@ -193,26 +275,8 @@ export class ToolScheduler {
     const sortedLevels = Array.from(byLevel.keys()).sort((a, b) => a - b);
 
     for (const level of sortedLevels) {
-      let parallelGroup: ToolCallId[] = [];
-
-      const flushParallelGroup = () => {
-        if (parallelGroup.length === 0) return;
-        groups.push(parallelGroup);
-        parallelGroup = [];
-      };
-
-      for (const item of byLevel.get(level) ?? []) {
-        if (item.canRunParallel) {
-          // 阶段只表达依赖/副作用屏障；并发容量由 executor 统一控制并及时补位。
-          parallelGroup.push(item.toolCallId);
-          continue;
-        }
-
-        flushParallelGroup();
-        groups.push([item.toolCallId]);
-      }
-
-      flushParallelGroup();
+      const levelGroup = (byLevel.get(level) ?? []).map((item) => item.toolCallId);
+      if (levelGroup.length > 0) groups.push(levelGroup);
     }
 
     return groups;
@@ -226,7 +290,7 @@ export class ToolScheduler {
         const item = this.itemsMap.get(toolId);
         if (!item) continue;
 
-        for (const dep of item.dependencies) {
+        for (const dep of item.effectiveDependencies) {
           if (groupSet.has(dep)) {
             throw createCoreError(
               CoreErrorType.InvalidStateTransition,

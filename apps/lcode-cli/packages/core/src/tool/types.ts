@@ -250,6 +250,7 @@ export interface ToolPersistedModelContentInput {
 
 export interface ToolRuntimePermissionCapability {
   allowedInPlanMode?: boolean;
+  concurrentSafe?: boolean;
   destructive?: boolean;
   needsApproval?: boolean;
   readOnly?: boolean;

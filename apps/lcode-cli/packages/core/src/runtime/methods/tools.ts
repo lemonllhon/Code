@@ -31,6 +31,7 @@ import {
   stringifyWorkspaceCheckpointArtifact,
   throwIfTurnAborted,
 } from "../helpers/index.js";
+import { resolveRuntimeCapabilityContext } from "./streaming-tool-execution.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type {
   ExecuteToolsOptions,
@@ -49,54 +50,96 @@ export async function scheduleTools(
       !!serverName && this.config?.mcp?.servers?.[serverName]?.supportsParallelToolCalls === true
     );
   });
-  // MCP 元数据保留执行所需的审批标记。只有现有权限服务判定可直接执行时才放入并行组，
-  // 真实执行仍会按当时的模式与规则重新审批；有工具钩子时保留原串行调度。
+  const capabilityContext = resolveRuntimeCapabilityContext(this);
+  // 根因：旧调度仅读静态 metadata 且仅对 parallelMcp 解析动态能力，致只读 Bash/Git/Memory/预放行 WebFetch 被串行。
+  // 修复依据：统一按单次调用解析能力；规则预检仅解除调度屏障，执行前仍由 call-runner 二次权威鉴权。
+  const capabilities = toolCalls.map((tc, index) =>
+    entries[index]
+      ? resolveRuntimePermissionCapability(entries[index], tc.input, capabilityContext)
+      : undefined,
+  );
+  // 存在 PreToolUse 钩子时保留串行审批屏障，避免改参或拒绝前并发越界。
   const preToolHooksPossible =
     this.hookRunner && this.hookRunner.hasHooksFor?.(HookEventName.PreToolUse) !== false;
-  const rules =
-    !preToolHooksPossible && parallelMcp.some(Boolean)
-      ? await loadProjectPermissionRuleset(this).catch(() => undefined)
-      : undefined;
+  const needsRulePrecheck = capabilities.map((capability, index) => {
+    const entry = entries[index];
+    if (!entry || !capability || preToolHooksPossible) return false;
+    const effectiveNeedsApproval = capability.permission?.needsApproval ?? capability.needsApproval;
+    const effectiveAlwaysAsk = capability.permission?.alwaysAsk ?? capability.alwaysAsk;
+    if (
+      effectiveNeedsApproval !== true ||
+      effectiveAlwaysAsk ||
+      capability.destructive ||
+      entry.requiresUserInteraction ||
+      capability.requiresUserInteraction ||
+      entry.metadata.stopTurnOnSuccess
+    ) {
+      return false;
+    }
+    if (parallelMcp[index]) return true;
+    const effectiveConcurrentSafe = capability.concurrentSafe ?? entry.metadata.concurrentSafe;
+    return (
+      !entry.metadata.mcpPresentation &&
+      capability.readOnly === true &&
+      effectiveConcurrentSafe === true
+    );
+  });
+  const rules = needsRulePrecheck.some(Boolean)
+    ? await loadProjectPermissionRuleset(this).catch(() => undefined)
+    : undefined;
   const dependencies: ToolDependency[] = toolCalls.map((tc, index) => {
     const entry = entries[index];
-    const metadata = entry?.metadata;
-    const sideEffectScope = entry?.permission?.sideEffectScope ?? metadata?.sideEffectScope;
+    const capability = capabilities[index];
+    if (!entry || !capability) {
+      return {
+        toolCallId: tc.id as ToolCallId,
+        toolName: tc.name,
+        dependsOn: [],
+        concurrentSafe: false,
+        globalBarrier: true,
+      };
+    }
+    const sideEffectScope = capability.permission?.sideEffectScope ?? capability.sideEffectScope;
+    const effectiveConcurrentSafe = capability.concurrentSafe ?? entry.metadata.concurrentSafe;
     const canSkipPrompt =
       rules !== undefined &&
-      parallelMcp[index] &&
-      entry &&
+      needsRulePrecheck[index] &&
       this.permissionService.checkPermission(
         {
           toolName: tc.name,
           input: tc.input,
           mode: this.getMode(),
           planEnabled: this.getPlanEnabled(),
-          riskLevel: entry.metadata.riskLevel,
+          riskLevel: capability.riskLevel ?? entry.metadata.riskLevel,
           workingDirectory: this.workingDirectory,
         },
-        resolveRuntimePermissionCapability(entry, tc.input, {
-          workingDirectory: this.workingDirectory,
-        }),
+        capability,
         rules,
       ).decision === "allow";
+    const resourceDomain =
+      entry.metadata.name === "TodoWrite" || entry.metadata.name === "TodoRead"
+        ? "session_todo"
+        : sideEffectScope === "network"
+          ? "network"
+          : "workspace";
     return {
       toolCallId: tc.id as ToolCallId,
       toolName: tc.name,
       dependsOn: [],
+      resourceDomain,
       readOnly:
-        metadata?.readOnly === undefined
+        capability.readOnly === undefined
           ? undefined
-          : metadata.readOnly && sideEffectScope === "none",
-      destructive: metadata?.destructive,
-      concurrentSafe: metadata?.concurrentSafe,
+          : capability.readOnly && sideEffectScope === "none",
+      destructive: capability.destructive,
+      concurrentSafe: effectiveConcurrentSafe,
       needsApproval: canSkipPrompt
         ? false
-        : (entry?.permission?.needsApproval ?? metadata?.needsApproval),
-      alwaysAsk: entry?.permission?.alwaysAsk,
-      requiresUserInteraction: entry?.requiresUserInteraction ?? metadata?.requiresUserInteraction,
-      stopTurnOnSuccess: metadata?.stopTurnOnSuccess,
+        : (capability.permission?.needsApproval ?? capability.needsApproval),
+      alwaysAsk: capability.permission?.alwaysAsk ?? capability.alwaysAsk,
+      requiresUserInteraction: entry.requiresUserInteraction ?? capability.requiresUserInteraction,
+      stopTurnOnSuccess: entry.metadata.stopTurnOnSuccess,
       sideEffectScope,
-      ...(!entry ? { concurrentSafe: false } : {}),
     };
   });
 

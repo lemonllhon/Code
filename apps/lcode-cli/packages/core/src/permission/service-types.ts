@@ -24,6 +24,7 @@ export interface PermissionToolCapability {
   allowedInPlanMode?: boolean;
   alwaysAsk?: boolean;
   approvalSource?: "user";
+  concurrentSafe?: boolean;
   readOnly?: boolean;
   destructive?: boolean;
   requiresUserInteraction?: boolean;

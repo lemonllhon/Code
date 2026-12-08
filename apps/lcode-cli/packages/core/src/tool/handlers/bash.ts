@@ -60,6 +60,7 @@ function resolveBashPermissionCapability(
   if (!supportsPosixCommandAnalysis(context?.bashShellSelection)) return undefined;
   if (!command || !isRuntimeReadOnlyBashCommand(command, context)) return undefined;
   return {
+    concurrentSafe: true,
     destructive: false,
     needsApproval: false,
     readOnly: true,

@@ -17,6 +17,7 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import type { StreamedToolExecutionResult } from "../types.js";
 import { mcpToolPartMetadata } from "./tool-part-metadata.js";
 import { persistPendingToolPart } from "./tool-part-persistence.js";
+import { resolveRuntimePermissionCapability } from "../../tool/executor/permission-capability.js";
 import {
   isAutomationMutationRestrictedTurn,
   type RegularTurnLoopState,
@@ -155,31 +156,86 @@ export async function executeDuringStream(
   };
 }
 
+export type StreamingToolDomain = "workspace_shared" | "todo_shared" | "todo_exclusive" | "barrier";
+
+export function resolveRuntimeCapabilityContext(runtime: AgentRuntimeInternal) {
+  const taskType = runtime.config?.taskType;
+  return {
+    bashShellSelection: runtime.config?.bashShellSelection,
+    runtimeScope:
+      taskType === "subagent_child" ||
+      taskType === "workflow_child" ||
+      taskType === "nested_workflow_child"
+        ? ("subagent" as const)
+        : ("main" as const),
+    workingDirectory: runtime.workingDirectory,
+    workspaceRoot: runtime.workspaceRoot,
+  };
+}
+
+/**
+ * 根因：旧逻辑仅按静态 metadata 判定流式准入，既排除了动态只读免审批工具（Git inspect /
+ * 只读 POSIX Bash / MemoryReview 只读），又把 TodoWrite 误当成全局工作区屏障截断后续 Read。
+ * 修复依据：复用既有 resolveRuntimePermissionCapability 做 per-call 判定，并将 session_todo
+ * 域与 workspace 读写域解耦，TodoWrite 仅延后执行且只阻断后续 TodoRead 的流中提前执行。
+ */
+export function classifyStreamingToolDomain(
+  runtime: AgentRuntimeInternal,
+  toolCall: ModelToolCall,
+): StreamingToolDomain {
+  if (toolCall.providerExecuted) return "barrier";
+  if (toolCall.inputError) return "barrier";
+  if (toolCall.name.trim().length === 0) return "barrier";
+  const entry = runtime.registry.get(toolCall.name);
+  if (!entry) return "barrier";
+  const capability = resolveRuntimePermissionCapability(
+    entry,
+    toolCall.input,
+    resolveRuntimeCapabilityContext(runtime),
+  );
+  const sideEffectScope = capability.permission?.sideEffectScope ?? capability.sideEffectScope;
+  const requiresUserInteraction =
+    entry.requiresUserInteraction ?? capability.requiresUserInteraction;
+  const needsApproval = capability.permission?.needsApproval ?? capability.needsApproval;
+  const alwaysAsk = capability.permission?.alwaysAsk ?? capability.alwaysAsk;
+  const concurrentSafe = capability.concurrentSafe ?? entry.metadata.concurrentSafe;
+
+  if (
+    entry.metadata.name === "TodoWrite" &&
+    !capability.destructive &&
+    !needsApproval &&
+    !alwaysAsk &&
+    !entry.metadata.stopTurnOnSuccess &&
+    !requiresUserInteraction
+  ) {
+    return "todo_exclusive";
+  }
+
+  if (
+    runtime.config.modelStreaming !== "on" ||
+    (runtime.config.streamingToolExecution ?? "readOnly") === "off"
+  ) {
+    return "barrier";
+  }
+
+  const streamableReadOnly = Boolean(
+    capability.readOnly &&
+    concurrentSafe &&
+    !capability.destructive &&
+    !needsApproval &&
+    !alwaysAsk &&
+    !entry.metadata.stopTurnOnSuccess &&
+    !requiresUserInteraction &&
+    sideEffectScope === "none",
+  );
+  if (!streamableReadOnly) return "barrier";
+  return entry.metadata.name === "TodoRead" ? "todo_shared" : "workspace_shared";
+}
+
 export function shouldExecuteToolDuringStream(
   runtime: AgentRuntimeInternal,
   toolCall: ModelToolCall,
 ): boolean {
-  if (toolCall.providerExecuted) return false;
-  if (toolCall.inputError) return false;
-  if (toolCall.name.trim().length === 0) return false;
-  if (runtime.config.modelStreaming !== "on") return false;
-  if ((runtime.config.streamingToolExecution ?? "readOnly") === "off") {
-    return false;
-  }
-  const entry = runtime.registry.get(toolCall.name);
-  if (!entry) return false;
-  const metadata = entry.metadata;
-  const sideEffectScope = entry.permission?.sideEffectScope ?? metadata.sideEffectScope;
-  const requiresUserInteraction = entry.requiresUserInteraction ?? metadata.requiresUserInteraction;
-  return (
-    metadata.readOnly &&
-    metadata.concurrentSafe &&
-    !metadata.destructive &&
-    !metadata.needsApproval &&
-    !entry.permission?.needsApproval &&
-    !entry.permission?.alwaysAsk &&
-    !metadata.stopTurnOnSuccess &&
-    !requiresUserInteraction &&
-    sideEffectScope === "none"
-  );
+  const domain = classifyStreamingToolDomain(runtime, toolCall);
+  return domain === "workspace_shared" || domain === "todo_shared";
 }

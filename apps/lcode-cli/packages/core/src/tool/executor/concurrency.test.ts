@@ -264,3 +264,130 @@ test("dependency execution order does not reorder model result declarations", as
     ["B", "A", "C"],
   );
 });
+
+test("DAG ready-queue starts dependent B as soon as A finishes without waiting for slow sibling C", async () => {
+  const f = fixture(2);
+  const tools = calls(["B", "A", "C"]);
+  const schedule = new ToolScheduler({ maxConcurrency: 2 }).schedule(
+    tools.map((tool) => ({
+      toolCallId: tool.id,
+      toolName: tool.name,
+      dependsOn: tool.id === "B" ? ["A" as never] : [],
+      readOnly: true,
+      concurrentSafe: true,
+      sideEffectScope: "none",
+    })),
+  );
+  const pending = (async () => {
+    const generator = f.executor.executeSchedule(tools, schedule);
+    while (true) {
+      const next = await generator.next();
+      if (next.done) return next.value;
+    }
+  })();
+  try {
+    await tick();
+    assert.deepEqual(f.started, ["A", "C"]);
+    // A 完成后 B 的入度归零，必须立即补位执行，无需等待慢兄弟 C。
+    f.gates.get("A")!.resolve();
+    await tick();
+    assert.deepEqual(f.started, ["A", "C", "B"]);
+  } finally {
+    f.release();
+  }
+  assert.deepEqual(
+    (await pending).map((result) => result.toolCallId),
+    ["B", "A", "C"],
+  );
+});
+
+test("independent session_todo work runs while workspace write waits only for workspace read", async () => {
+  const f = fixture(3);
+  const baseRead = f.registry.get("Read")!;
+  f.registry.register({
+    ...baseRead,
+    metadata: {
+      ...baseRead.metadata,
+      name: "TodoWrite",
+      concurrentSafe: false,
+      sideEffectScope: "session",
+    },
+  });
+  f.registry.register({
+    ...baseRead,
+    metadata: {
+      ...baseRead.metadata,
+      name: "Write",
+      readOnly: false,
+      concurrentSafe: false,
+      sideEffectScope: "workspace",
+    },
+  });
+  const tools: ExecutableToolCall[] = [
+    { id: "A", name: "Read", input: {} } as ExecutableToolCall,
+    { id: "B", name: "TodoWrite", input: {} } as ExecutableToolCall,
+    { id: "C", name: "Write", input: {} } as ExecutableToolCall,
+    { id: "D", name: "Read", input: {} } as ExecutableToolCall,
+  ];
+  const schedule = new ToolScheduler({ maxConcurrency: 3 }).schedule([
+    {
+      toolCallId: "A" as never,
+      toolName: "Read",
+      dependsOn: [],
+      readOnly: true,
+      concurrentSafe: true,
+      sideEffectScope: "none",
+    },
+    {
+      toolCallId: "B" as never,
+      toolName: "TodoWrite",
+      dependsOn: [],
+      resourceDomain: "session_todo",
+      readOnly: false,
+      concurrentSafe: false,
+      sideEffectScope: "session",
+      needsApproval: false,
+    },
+    {
+      toolCallId: "C" as never,
+      toolName: "Write",
+      dependsOn: [],
+      readOnly: false,
+      concurrentSafe: false,
+      sideEffectScope: "workspace",
+      needsApproval: false,
+    },
+    {
+      toolCallId: "D" as never,
+      toolName: "Read",
+      dependsOn: [],
+      readOnly: true,
+      concurrentSafe: true,
+      sideEffectScope: "none",
+    },
+  ]);
+  const pending = (async () => {
+    const generator = f.executor.executeSchedule(tools, schedule);
+    while (true) {
+      const next = await generator.next();
+      if (next.done) return next.value;
+    }
+  })();
+  try {
+    await tick();
+    assert.deepEqual(f.started, ["A", "B"]);
+    // A 完成后，即使 TodoWrite(B) 仍未完成，Write(C) 也可立刻开始，而 Read(D) 仍必须等 Write(C)。
+    f.gates.get("A")!.resolve();
+    await tick();
+    assert.deepEqual(f.started, ["A", "B", "C"]);
+    f.gates.get("C")!.resolve();
+    await tick();
+    assert.deepEqual(f.started, ["A", "B", "C", "D"]);
+  } finally {
+    f.release();
+  }
+  assert.deepEqual(
+    (await pending).map((result) => result.toolCallId),
+    ["A", "B", "C", "D"],
+  );
+});

@@ -45,6 +45,7 @@ export const memoryHistoryToolEntry: ToolEntry = {
       };
     return parsed.success && (parsed.data.action === "list" || parsed.data.action === "effects")
       ? {
+          concurrentSafe: true,
           readOnly: true,
           needsApproval: false,
           sideEffectScope: "none",

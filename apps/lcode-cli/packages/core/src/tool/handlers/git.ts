@@ -125,6 +125,7 @@ export function createGitToolEntry(
     resolvePermissionCapability: (input) =>
       (input as { action?: string })?.action === "inspect"
         ? {
+            concurrentSafe: true,
             readOnly: true,
             needsApproval: false,
             sideEffectScope: "none",

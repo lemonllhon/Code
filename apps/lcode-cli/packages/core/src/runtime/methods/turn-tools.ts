@@ -19,8 +19,9 @@ import type { RuntimeModelTextResult, StreamedToolExecutionResult } from "../typ
 import { emitSyntheticStreamedToolError } from "./streaming-tool-synthetic-result.js";
 import { mcpToolPartMetadata } from "./tool-part-metadata.js";
 import {
-  persistPendingToolPart,
+  persistPendingToolParts,
   projectToolNameForNonEmptyBoundary,
+  type PendingToolPartInput,
 } from "./tool-part-persistence.js";
 import { drainInlineGuideForNextRequest } from "./turn-guide-drain.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
@@ -62,6 +63,19 @@ export async function executeToolCallsForModelStep(
   );
   const toolCallById = new Map(coreToolCalls.map((toolCall) => [toolCall.id, toolCall]));
   const toolParts = new Map<string, ModelStepToolPart>();
+  const pendingPartsToPersist: PendingToolPartInput[] = [];
+  const pendingLedgerActions: Array<
+    | {
+        kind: "streamed_unrecorded";
+        toolCall: ToolCall;
+        streamed: StreamedToolExecutionResult;
+      }
+    | {
+        kind: "deferred";
+        toolCall: ToolCall;
+        input: Record<string, unknown>;
+      }
+  > = [];
   for (const [declarationIndex, toolCall] of coreToolCalls.entries()) {
     const streamed = streamedResultsById.get(toolCall.id as ToolCallId);
     if (streamed) {
@@ -72,7 +86,7 @@ export async function executeToolCallsForModelStep(
         startedAt: streamed.result.startedAt.getTime(),
       });
       if (streamed.ledgerRecorded === false) {
-        await persistPendingToolPart(this, {
+        pendingPartsToPersist.push({
           assistantMessageId: options.assistantMessageId,
           declarationIndex,
           input: streamed.input,
@@ -82,19 +96,7 @@ export async function executeToolCallsForModelStep(
           model,
           metadata: mcpToolPartMetadata(this.registry.getMetadata(toolCall.name)?.mcpPresentation),
         });
-        await emitStreamingToolLedgerUpdate(this, state.events, options.modelTraceContext, {
-          assistantMessageId: options.assistantMessageId,
-          toolCall,
-          status: "tool_call_closed",
-          executionTiming: "during_stream",
-          input: streamed.input,
-        });
-        await emitSyntheticStreamedToolError(
-          this,
-          state.events,
-          options.modelTraceContext,
-          streamed.result,
-        );
+        pendingLedgerActions.push({ kind: "streamed_unrecorded", toolCall, streamed });
       }
       continue;
     }
@@ -106,7 +108,7 @@ export async function executeToolCallsForModelStep(
       input: normalizedInput,
       startedAt: Date.now(),
     });
-    await persistPendingToolPart(this, {
+    pendingPartsToPersist.push({
       assistantMessageId: options.assistantMessageId,
       declarationIndex,
       input: normalizedInput,
@@ -116,11 +118,35 @@ export async function executeToolCallsForModelStep(
       model,
       metadata: mcpToolPartMetadata(this.registry.getMetadata(toolCall.name)?.mcpPresentation),
     });
+    pendingLedgerActions.push({ kind: "deferred", toolCall, input: normalizedInput });
+  }
+  await persistPendingToolParts(this, {
+    assistantMessageId: options.assistantMessageId,
+    items: pendingPartsToPersist,
+    traceContext: options.modelTraceContext,
+  });
+  for (const action of pendingLedgerActions) {
+    if (action.kind === "streamed_unrecorded") {
+      await emitStreamingToolLedgerUpdate(this, state.events, options.modelTraceContext, {
+        assistantMessageId: options.assistantMessageId,
+        toolCall: action.toolCall,
+        status: "tool_call_closed",
+        executionTiming: "during_stream",
+        input: action.streamed.input,
+      });
+      await emitSyntheticStreamedToolError(
+        this,
+        state.events,
+        options.modelTraceContext,
+        action.streamed.result,
+      );
+      continue;
+    }
     await emitStreamingToolLedgerUpdate(this, state.events, options.modelTraceContext, {
       assistantMessageId: options.assistantMessageId,
-      toolCall,
+      toolCall: action.toolCall,
       status: "tool_call_closed",
-      input: normalizedInput,
+      input: action.input,
     });
   }
 
