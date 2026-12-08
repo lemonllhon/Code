@@ -44,31 +44,34 @@ export const CAPABILITY_TOOL_GROUPS = {
   },
   automation: {
     names: ["CronCreate", "CronList", "CronUpdate", "CronDelete"],
-    terms: /cron|automation|schedule|remind|定时|提醒|周期任务|每天|每周|每月/iu,
+    // 收紧词边界，避免 ToolScheduler / scheduleTools / system-reminder 误激活定时任务组。
+    terms:
+      /\bcron\b|\bautomation\b|\bschedule\b|(?<![\w-])remind(?:er)?\b|定时|提醒|周期任务|每天|每周|每月/iu,
   },
   collaboration: {
     // 根因：Agent 归入延迟组后，普通复杂任务不含“协作/并行”等关键词时模型根本看不到 Agent 及其子代理目录。
     // 修复：Agent 回归常驻基础入口，collaboration 仅延迟后台任务与续聊后续控制工具。
     names: ["TaskOutput", "TaskStop", "SendMessage"],
     terms:
-      /\bagents?\b|collaborat|delegat|subagent|parallel|task\s*(?:output|stop)|send\s*message|协作|委派|子代理|子智能体|并行|分工|后台任务|任务输出|停止任务/iu,
+      /\bagents?\b|\bcollaborat\w*\b|\bdelegat\w*\b|\bsubagents?\b|\bparallel\b|\btask\s*(?:output|stop)\b|\bsend\s*message\b|协作|委派|子代理|子智能体|并行|分工|后台任务|任务输出|停止任务/iu,
   },
   planning: {
     names: ["EnterPlanMode", "ExitPlanMode"],
-    terms: /\bplan(?:ning)?\b|design|计划|方案|规划|设计/iu,
+    terms: /\bplan(?:ning)?\b|(?<![/\\-])\bdesign\b(?![/\\-])|计划|方案|规划|设计/iu,
   },
   web: {
     names: ["WebFetch"],
-    terms: /\bweb\b|fetch|https?:\/\/|网页|网站|链接/iu,
+    // 排除 packages/web 等路径段与 prefetch/fetchUser 等标识符，仅匹配显式网页/抓取意图与 URL。
+    terms: /(?<![/\\-])\bweb\b(?![/\\-])|(?<![\w-])\bfetch\b(?![\w-])|https?:\/\/|网页|网站|链接/iu,
   },
   video: {
     names: ["VideoInspect"],
-    terms: /video|视频|录像|录屏|\.(?:mp4|mov|webm|mkv)\b/iu,
+    terms: /(?<![/\\-])\bvideos?\b(?![/\\-])|视频|录像|录屏|\.(?:mp4|mov|webm|mkv)\b/iu,
   },
   repl: {
-    names: ["mcp__node_repl__js"],
+    names: ["mcp__node_repl__js", "js"],
     terms:
-      /\brepl\b|javascript|\bjs\b|browser|calculat|spreadsheet|浏览器|计算|统计|绘图|电子表格/iu,
+      /\brepl\b|\bjavascript\b|\bjs\b|(?<![/\\-])\bbrowsers?\b(?![/\\-])|\bcalculat\w*\b|\bspreadsheets?\b|浏览器|计算|统计|绘图|电子表格/iu,
   },
 } as const satisfies Record<BuiltinCapabilityGroup, { names: readonly string[]; terms: RegExp }>;
 

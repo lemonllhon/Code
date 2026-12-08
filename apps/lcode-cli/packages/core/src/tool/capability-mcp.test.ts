@@ -158,3 +158,72 @@ test("child MCP-only projection preserves built-in tools while deferring externa
   exposure.commit(result.hint);
   assert.equal(exposure.project(f.tools(), "read", "grouped", [], "mcp").tools.length, 4);
 });
+
+test("compact MCP servers preselect all tools on explicit server reference or recent sibling use without false-triggering common words", () => {
+  const registry = createToolRegistry();
+  for (const name of ["Read", "ToolSearch"]) {
+    registry.register({
+      metadata: {
+        name,
+        description: name,
+        readOnly: true,
+        destructive: false,
+        concurrentSafe: true,
+        sideEffectScope: "none",
+        riskLevel: "low",
+        needsApproval: false,
+      },
+      inputSchema: { type: "object", properties: {} },
+      handler: async () => name,
+    } as ToolEntry);
+  }
+  const registerServer = (serverName: string, count: number) => {
+    for (let i = 0; i < count; i += 1) {
+      registry.register({
+        metadata: {
+          name: `mcp__${serverName}__op_${i}`,
+          description: `${serverName} operation ${i}`,
+          mcpPresentation: { serverName, toolName: `op_${i}` },
+          readOnly: true,
+          destructive: false,
+          concurrentSafe: true,
+          sideEffectScope: "none",
+          riskLevel: "low",
+          needsApproval: false,
+        },
+        inputSchema: { type: "object", properties: {} },
+        handler: async () => "ok",
+      } as ToolEntry);
+    }
+  };
+  registerServer("lemon-unr", 6);
+  registerServer("figma", 4);
+  registerServer("read", 3);
+
+  const tools = registry.toContracts();
+  // 普通英文词不会误激活名为 read 的单字 MCP 服务器。
+  const idle = new CapabilityExposure(registry).project(tools, "read README", "grouped");
+  assert.equal(idle.tools.length, 2);
+
+  // 带连字符的复合 MCP 服务器名直接提及即可首轮整服预选，避免多轮 ToolSearch 触发会话重建。
+  const compound = new CapabilityExposure(registry).project(
+    tools,
+    "用 lemon-unr 反编译函数",
+    "grouped",
+  );
+  assert.equal(compound.tools.length, 8);
+  assert.equal(compound.admit("mcp__lemon-unr__op_5"), undefined);
+  assert.equal(compound.admit("mcp__figma__op_0"), "not_exposed");
+
+  // 单字服务器名配合 MCP 语义词或显式 mcp__ 前缀时整服预选。
+  const cued = new CapabilityExposure(registry).project(tools, "用 figma mcp 导出节点", "grouped");
+  assert.equal(cued.tools.length, 6);
+  assert.equal(cued.admit("mcp__figma__op_3"), undefined);
+
+  // 近期已成功调用小中型 MCP 服务器工具时，自动带出同服其余工具。
+  const recent = new CapabilityExposure(registry).project(tools, "继续", "grouped", [
+    "mcp__lemon-unr__op_0",
+  ]);
+  assert.equal(recent.tools.length, 8);
+  assert.equal(recent.admit("mcp__lemon-unr__op_4"), undefined);
+});

@@ -26,7 +26,11 @@ export function toAiSdkTools(
     return undefined;
   }
 
-  const entries = tools.flatMap((contract): [string, ToolSet[string]][] => {
+  // 根因：工具按注册/MCP 启动/动态发现顺序直接序列化，不同回合或重启后顺序漂移会击穿上游 Prompt Cache 前缀。
+  // 修复依据：在模型适配边界按 ASCII 字典序稳定排序，不改写原始契约数组且对重名保持后项覆盖语义。
+  const orderedTools = [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+  const entries = orderedTools.flatMap((contract): [string, ToolSet[string]][] => {
     if (contract.providerNative) {
       const providerTool = toAiSdkProviderNativeTool(contract, options);
       return providerTool ? [[contract.name, providerTool]] : [];

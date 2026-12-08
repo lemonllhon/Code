@@ -28,6 +28,8 @@ export interface CapabilityRequestSnapshot {
   admit(name: string): CapabilityAdmissionFailure | undefined;
 }
 const fingerprints = new WeakMap<ToolEntry, string>();
+/** 小中型 MCP 服务器显式命中时的有界预选上限；超大服务器仍按需由 ToolSearch 分批展开。 */
+const MCP_SERVER_PRESELECT_MAX_TOOLS = 24;
 
 function fingerprint(entry: ToolEntry): string {
   let value = fingerprints.get(entry);
@@ -100,24 +102,59 @@ export class CapabilityExposure {
     scope: "all" | "mcp" = "all",
   ): CapabilityRequestSnapshot {
     const groups = preselectCapabilityGroups(query, contextTools);
-    const namedTools = new Set(
-      query
-        .slice(0, PRESELECT_QUERY_MAX_CHARACTERS)
-        .toLowerCase()
-        .match(/[a-z0-9_-]+/gu),
-    );
+    const boundedQueryLower = query.slice(0, PRESELECT_QUERY_MAX_CHARACTERS).toLowerCase();
+    const namedTools = new Set(boundedQueryLower.match(/[a-z0-9_-]+/gu));
     const recentTools = new Set(contextTools);
     const records = eligible.map((tool) => {
       const entry = this.registry.get(tool.name);
       const group = capabilityGroupOf(tool.name, entry?.metadata.mcpPresentation);
       return { tool, entry, group: scope === "mcp" && group !== "mcp" ? undefined : group };
     });
+    // 根因：多工具 MCP 仅按完整工具名预选时，模型往往需反复 ToolSearch 才会触达同服工具，
+    // 进而多次触发 toolsGrew 重建有状态上游会话。
+    // 修复依据：对工具数有界（<=24）的 MCP 服务器，在用户显式指明服务器名或近期已成功调用其工具时整服预选；
+    // 超大 MCP 服务器保持按精确名/ToolSearch 展开，避免无关英文词膨胀上下文。
+    const mcpServerCounts = new Map<string, number>();
+    const preselectedMcpServers = new Set<string>();
     for (const record of records) {
+      const serverName =
+        record.group === "mcp" ? record.entry?.metadata.mcpPresentation?.serverName : undefined;
+      if (serverName) {
+        mcpServerCounts.set(serverName, (mcpServerCounts.get(serverName) ?? 0) + 1);
+      }
+    }
+    const mentionsMcpCue = /\bmcp\b|插件|工具|服务/u.test(boundedQueryLower);
+    for (const [serverName, count] of mcpServerCounts) {
+      if (count > MCP_SERVER_PRESELECT_MAX_TOOLS) continue;
+      const serverLower = serverName.toLowerCase();
+      const explicitNamespace = boundedQueryLower.includes(`mcp__${serverLower}`);
+      const compoundServerMention =
+        (serverLower.includes("-") || serverLower.includes("_")) && namedTools.has(serverLower);
+      const cuedServerMention = mentionsMcpCue && namedTools.has(serverLower);
+      if (explicitNamespace || compoundServerMention || cuedServerMention) {
+        preselectedMcpServers.add(serverName);
+      }
+    }
+    for (const record of records) {
+      const serverName =
+        record.group === "mcp" ? record.entry?.metadata.mcpPresentation?.serverName : undefined;
+      if (
+        serverName &&
+        recentTools.has(record.tool.name) &&
+        (mcpServerCounts.get(serverName) ?? Infinity) <= MCP_SERVER_PRESELECT_MAX_TOOLS
+      ) {
+        preselectedMcpServers.add(serverName);
+      }
+    }
+    for (const record of records) {
+      const mcpServerName = record.entry?.metadata.mcpPresentation?.serverName;
       if (
         record.entry &&
         record.group &&
         (record.group === "mcp"
-          ? namedTools.has(record.tool.name.toLowerCase()) || recentTools.has(record.tool.name)
+          ? namedTools.has(record.tool.name.toLowerCase()) ||
+            recentTools.has(record.tool.name) ||
+            (mcpServerName !== undefined && preselectedMcpServers.has(mcpServerName))
           : groups.has(record.group))
       )
         this.expanded.set(record.tool.name, fingerprint(record.entry));

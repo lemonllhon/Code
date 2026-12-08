@@ -182,3 +182,42 @@ test("provider-native tools retain their existing provider declaration", () => {
   assert.equal(tools!.WebSearch!.type, "provider");
   assert.equal(tools!.WebSearch!.strict, undefined);
 });
+
+test("toAiSdkTools sorts tool keys deterministically in ASCII order without mutating input", () => {
+  const schema = { type: "object", properties: {} };
+  const contractsA = [
+    { name: "Write", inputSchema: schema },
+    { name: "mcp__zeta__run", inputSchema: schema },
+    { name: "Bash", inputSchema: schema },
+    { name: "Read", inputSchema: schema },
+    { name: "mcp__alpha__list", inputSchema: schema },
+  ];
+  const contractsB = [
+    contractsA[4]!,
+    contractsA[2]!,
+    contractsA[0]!,
+    contractsA[3]!,
+    contractsA[1]!,
+  ];
+  const snapshotA = contractsA.map((c) => c.name);
+  const toolsA = toAiSdkTools(contractsA, {
+    providerKind: "openai-compatible",
+    modelId: "fixture",
+  });
+  const toolsB = toAiSdkTools(contractsB, {
+    providerKind: "openai-compatible",
+    modelId: "fixture",
+  });
+  assert.deepEqual(Object.keys(toolsA!), [
+    "Bash",
+    "Read",
+    "Write",
+    "mcp__alpha__list",
+    "mcp__zeta__run",
+  ]);
+  assert.deepEqual(Object.keys(toolsA!), Object.keys(toolsB!));
+  assert.deepEqual(
+    contractsA.map((c) => c.name),
+    snapshotA,
+  );
+});

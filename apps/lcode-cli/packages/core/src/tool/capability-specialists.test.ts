@@ -321,3 +321,38 @@ test("bounded local preselection leaves late or implicit needs discoverable", ()
       .hint.references.some((r) => r.name === "WebFetch"),
   );
 });
+
+test("tightened group regexes ignore code identifiers and repo paths while grouping built-in js in repl", () => {
+  const f = fixture([
+    ...BASE,
+    ...MEMORY,
+    ...COLLABORATION,
+    ...PLANNING,
+    "CronCreate",
+    "WebFetch",
+    "VideoInspect",
+    "mcp__node_repl__js",
+    "js",
+  ]);
+  const noiseQueries = [
+    "Inspect ToolScheduler and scheduleTools in packages/web/src/App.tsx",
+    "Check prefetchUser and system-reminder with canRunParallel",
+    "Review browser-use-plugin and lemon-video-studio-plugin",
+  ];
+  for (const query of noiseQueries) {
+    const snapshot = new CapabilityExposure(f.registry).project(f.tools, query, "grouped");
+    assert.deepEqual(
+      snapshot.tools.map((tool) => tool.name),
+      [...BASE, ...MEMORY],
+      query,
+    );
+    assert.equal(snapshot.admit("js"), "not_exposed", query);
+  }
+  const jsQuery = new CapabilityExposure(f.registry).project(
+    f.tools,
+    "run javascript to compute stats",
+    "grouped",
+  );
+  assert.equal(jsQuery.admit("js"), undefined);
+  assert.equal(jsQuery.admit("mcp__node_repl__js"), undefined);
+});
