@@ -21,7 +21,7 @@ import { rethrowSearchTargetError } from "./file-target-recovery.js";
 const DEFAULT_GLOB_RESULTS = 30;
 const MAX_GLOB_MODEL_BYTES = 100_000;
 const GLOB_TOOL_DESCRIPTION =
-  'Find file paths by name in a confirmed directory. Pass the directory in path and a pattern such as "**/*.js" separately. Use Read on a returned file and Grep for content searches. Search uses ripgrep ignore rules and explicit glob precedence. Defaults to 30 paths, sorted by modification time. Continue with offset/limit for complete searches; incomplete results require a narrower directory/pattern.';
+  'Find file paths by name in a confirmed directory. Pass the directory in path and a pattern such as "**/*.js" separately. Use Read on a returned file and Grep for content searches. Search uses ripgrep ignore rules and explicit glob precedence. Defaults to 30 paths, sorted by modification time. Continue with offset/limit for complete searches; incomplete results require a narrower directory/pattern. Emit independent Glob calls across separate directories or patterns together in the same response.';
 
 const globHandler: ToolHandler = async (input, context) => {
   const {

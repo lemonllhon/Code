@@ -62,6 +62,7 @@ const READ_PROVIDER_DESCRIPTION = [
   "- Reads videos (MP4, MOV, WEBM, …) and presents them as video input (subject to LCode's video input limit).",
   "- Missing and empty files return an error or system reminder rather than content.",
   "- Do not re-read merely to verify a successful Edit/Write. After a formatter, generator, user or another writer changes it, Read the next edit's relevant range again; success only confirms that committed version.",
+  "- When inspecting multiple known files or independent line ranges, emit those Read calls together in the same response.",
 ].join("\n");
 
 const fallbackReadFileStates = new WeakMap<ToolExecutionContext, ReadFileStateMap>();

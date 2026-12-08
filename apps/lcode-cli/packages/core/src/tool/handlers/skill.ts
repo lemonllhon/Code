@@ -82,7 +82,7 @@ export const skillToolEntry: ToolEntry = {
     description: `Load skill instructions into the conversation.
 
 - Check the catalog for applicable skills. Pass the exact name without a slash (use plugin:skill for plugin skills) and optional args. Use only listed skills or explicit user references such as /name, $name or a skill link. Manual-only skills remain explicitly loadable.
-- Load required skills before the applicable operation. Brief progress may come first. Load stage-specific instructions as their stage approaches. Explicit user and prerequisite instructions take precedence.
+- Load required skills before the applicable operation; when multiple skills are needed for the current stage, emit their Skill calls together in the same response. Brief progress may come first. Load stage-specific instructions as their stage approaches. Explicit user and prerequisite instructions take precedence.
 - Load browser/desktop skills before using them, not during initial code discovery. Load skills governing test design before test design. Read the required common rules and topic references.
 - Mention a skill only after loading it. Reuse running or already-loaded instructions (including <command-name>); reload when their version, context or requirements change. Built-in commands such as /help and /clear are separate.
 `,

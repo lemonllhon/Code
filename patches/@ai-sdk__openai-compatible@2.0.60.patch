@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 6d3fc0792a237a90ab5f1d0a7a4bc20434ee1981..1089e0896f121e79e919383894ff938cca170867 100644
+index 6d3fc0792a237a90ab5f1d0a7a4bc20434ee1981..3b71e8c5b4d8a207e1add2feaf0049594d4c4d7f 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -85,14 +85,15 @@ function convertOpenAICompatibleChatUsage(usage) {
@@ -49,7 +49,61 @@ index 6d3fc0792a237a90ab5f1d0a7a4bc20434ee1981..1089e0896f121e79e919383894ff938c
                  if (part.mediaType === "application/pdf") {
                    if (part.data instanceof URL) {
                      throw new import_provider.UnsupportedFunctionalityError({
-@@ -761,7 +776,8 @@ var OpenAICompatibleChatLanguageModel = class {
+@@ -681,6 +696,53 @@ var OpenAICompatibleChatLanguageModel = class {
+     let isActiveReasoning = false;
+     let isActiveText = false;
+     const convertUsage = (usage2) => this.convertUsage(usage2);
++    const isCompleteJsonObject = (raw) => {
++      if (typeof raw !== "string") return false;
++      const trimmed = raw.trim();
++      if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
++      try {
++        const parsed = JSON.parse(trimmed);
++        return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
++      } catch {
++        return false;
++      }
++    };
++    // 根因：Chat Completions SSE 协议没有块结束帧，上游实现将全部 tool-call 延迟到 flush() 发射，
++    // 导致多工具流中前序已完整的只读工具无法流中提前执行。
++    // 修复依据：当流推进到更后 index 的新槽位时，仅将前面已具备 id/name 且参数为合法闭合 JSON 对象的
++    // 未完成工具提前发射 tool-input-end + tool-call 并标记 hasFinished=true；其余情况保持回退至 flush()。
++    const emitCompletedPriorToolCalls = (nextIndex, controller) => {
++      for (let prevIndex = 0; prevIndex < nextIndex; prevIndex += 1) {
++        const prior = toolCalls[prevIndex];
++        if (
++          prior == null ||
++          prior.hasFinished ||
++          !prior.id ||
++          !prior.function?.name ||
++          !isCompleteJsonObject(prior.function.arguments)
++        ) {
++          continue;
++        }
++        prior.hasFinished = true;
++        controller.enqueue({
++          type: "tool-input-end",
++          id: prior.id
++        });
++        controller.enqueue({
++          type: "tool-call",
++          toolCallId: prior.id,
++          toolName: prior.function.name,
++          input: prior.function.arguments,
++          ...prior.thoughtSignature ? {
++            providerMetadata: {
++              [providerOptionsName]: {
++                thoughtSignature: prior.thoughtSignature
++              }
++            }
++          } : {}
++        });
++      }
++    };
+     return {
+       stream: response.pipeThrough(
+         new TransformStream({
+@@ -761,7 +823,8 @@ var OpenAICompatibleChatLanguageModel = class {
                  delta: delta.content
                });
              }
@@ -59,7 +113,29 @@ index 6d3fc0792a237a90ab5f1d0a7a4bc20434ee1981..1089e0896f121e79e919383894ff938c
                if (isActiveReasoning) {
                  controller.enqueue({
                    type: "reasoning-end",
-@@ -943,7 +959,9 @@ var openaiCompatibleTokenUsageSchema = import_v43.z.looseObject({
+@@ -772,6 +835,7 @@ var OpenAICompatibleChatLanguageModel = class {
+               for (const toolCallDelta of delta.tool_calls) {
+                 const index = (_c = toolCallDelta.index) != null ? _c : toolCalls.length;
+                 if (toolCalls[index] == null) {
++                  emitCompletedPriorToolCalls(index, controller);
+                   if (toolCallDelta.index != null) {
+                     let pending = pendingToolCalls.get(index);
+                     if (pending == null) {
+@@ -862,6 +926,13 @@ var OpenAICompatibleChatLanguageModel = class {
+                 }
+                 const toolCall = toolCalls[index];
+                 if (toolCall.hasFinished) {
++                  const lateArgs = (_s = toolCallDelta.function) == null ? void 0 : _s.arguments;
++                  if (typeof lateArgs === "string" && lateArgs.length > 0) {
++                    throw new import_provider3.InvalidResponseDataError({
++                      data: toolCallDelta,
++                      message: "Received late tool call arguments for an already completed tool call."
++                    });
++                  }
+                   continue;
+                 }
+                 if (((_s = toolCallDelta.function) == null ? void 0 : _s.arguments) != null) {
+@@ -943,7 +1014,9 @@ var openaiCompatibleTokenUsageSchema = import_v43.z.looseObject({
    completion_tokens: import_v43.z.number().nullish(),
    total_tokens: import_v43.z.number().nullish(),
    prompt_tokens_details: import_v43.z.object({
@@ -71,7 +147,7 @@ index 6d3fc0792a237a90ab5f1d0a7a4bc20434ee1981..1089e0896f121e79e919383894ff938c
    completion_tokens_details: import_v43.z.object({
      reasoning_tokens: import_v43.z.number().nullish(),
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 499fd17e4c9ac77352789c1f1f69ed32809218a4..900f05f7d8ab01ed3dcd704a3f79040b6f00f4e9 100644
+index 499fd17e4c9ac77352789c1f1f69ed32809218a4..a6e344f22cd94d15ebac91ac352560d5417ca6a3 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -64,14 +64,15 @@ function convertOpenAICompatibleChatUsage(usage) {
@@ -121,7 +197,61 @@ index 499fd17e4c9ac77352789c1f1f69ed32809218a4..900f05f7d8ab01ed3dcd704a3f79040b
                  if (part.mediaType === "application/pdf") {
                    if (part.data instanceof URL) {
                      throw new UnsupportedFunctionalityError({
-@@ -747,7 +762,8 @@ var OpenAICompatibleChatLanguageModel = class {
+@@ -667,6 +682,53 @@ var OpenAICompatibleChatLanguageModel = class {
+     let isActiveReasoning = false;
+     let isActiveText = false;
+     const convertUsage = (usage2) => this.convertUsage(usage2);
++    const isCompleteJsonObject = (raw) => {
++      if (typeof raw !== "string") return false;
++      const trimmed = raw.trim();
++      if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
++      try {
++        const parsed = JSON.parse(trimmed);
++        return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
++      } catch {
++        return false;
++      }
++    };
++    // 根因：Chat Completions SSE 协议没有块结束帧，上游实现将全部 tool-call 延迟到 flush() 发射，
++    // 导致多工具流中前序已完整的只读工具无法流中提前执行。
++    // 修复依据：当流推进到更后 index 的新槽位时，仅将前面已具备 id/name 且参数为合法闭合 JSON 对象的
++    // 未完成工具提前发射 tool-input-end + tool-call 并标记 hasFinished=true；其余情况保持回退至 flush()。
++    const emitCompletedPriorToolCalls = (nextIndex, controller) => {
++      for (let prevIndex = 0; prevIndex < nextIndex; prevIndex += 1) {
++        const prior = toolCalls[prevIndex];
++        if (
++          prior == null ||
++          prior.hasFinished ||
++          !prior.id ||
++          !prior.function?.name ||
++          !isCompleteJsonObject(prior.function.arguments)
++        ) {
++          continue;
++        }
++        prior.hasFinished = true;
++        controller.enqueue({
++          type: "tool-input-end",
++          id: prior.id
++        });
++        controller.enqueue({
++          type: "tool-call",
++          toolCallId: prior.id,
++          toolName: prior.function.name,
++          input: prior.function.arguments,
++          ...prior.thoughtSignature ? {
++            providerMetadata: {
++              [providerOptionsName]: {
++                thoughtSignature: prior.thoughtSignature
++              }
++            }
++          } : {}
++        });
++      }
++    };
+     return {
+       stream: response.pipeThrough(
+         new TransformStream({
+@@ -747,7 +809,8 @@ var OpenAICompatibleChatLanguageModel = class {
                  delta: delta.content
                });
              }
@@ -131,7 +261,29 @@ index 499fd17e4c9ac77352789c1f1f69ed32809218a4..900f05f7d8ab01ed3dcd704a3f79040b
                if (isActiveReasoning) {
                  controller.enqueue({
                    type: "reasoning-end",
-@@ -929,7 +945,9 @@ var openaiCompatibleTokenUsageSchema = z3.looseObject({
+@@ -758,6 +821,7 @@ var OpenAICompatibleChatLanguageModel = class {
+               for (const toolCallDelta of delta.tool_calls) {
+                 const index = (_c = toolCallDelta.index) != null ? _c : toolCalls.length;
+                 if (toolCalls[index] == null) {
++                  emitCompletedPriorToolCalls(index, controller);
+                   if (toolCallDelta.index != null) {
+                     let pending = pendingToolCalls.get(index);
+                     if (pending == null) {
+@@ -848,6 +912,13 @@ var OpenAICompatibleChatLanguageModel = class {
+                 }
+                 const toolCall = toolCalls[index];
+                 if (toolCall.hasFinished) {
++                  const lateArgs = (_s = toolCallDelta.function) == null ? void 0 : _s.arguments;
++                  if (typeof lateArgs === "string" && lateArgs.length > 0) {
++                    throw new InvalidResponseDataError({
++                      data: toolCallDelta,
++                      message: "Received late tool call arguments for an already completed tool call."
++                    });
++                  }
+                   continue;
+                 }
+                 if (((_s = toolCallDelta.function) == null ? void 0 : _s.arguments) != null) {
+@@ -929,7 +1000,9 @@ var openaiCompatibleTokenUsageSchema = z3.looseObject({
    completion_tokens: z3.number().nullish(),
    total_tokens: z3.number().nullish(),
    prompt_tokens_details: z3.object({
@@ -194,10 +346,73 @@ index e68462daeeec762a98930807c0b1f806322c1327..f0f6d7ce4e82d0fa83183386c39c5c88
 +  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
 +}
 diff --git a/src/chat/openai-compatible-chat-language-model.ts b/src/chat/openai-compatible-chat-language-model.ts
-index fb29a0aa4f445c4c55873a2b78fa4775426109f6..fbb3b0b18410a8ba39e4c42dc434a4bd7185cdd1 100644
+index fb29a0aa4f445c4c55873a2b78fa4775426109f6..d02b238251bcf783691ddda42c1ce0ab07cc422b 100644
 --- a/src/chat/openai-compatible-chat-language-model.ts
 +++ b/src/chat/openai-compatible-chat-language-model.ts
-@@ -551,7 +551,8 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
+@@ -443,6 +443,62 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
+     const convertUsage = (
+       usage: z.infer<typeof openaiCompatibleTokenUsageSchema>,
+     ) => this.convertUsage(usage);
++    const isCompleteJsonObject = (raw: unknown): raw is string => {
++      if (typeof raw !== 'string') return false;
++      const trimmed = raw.trim();
++      if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return false;
++      try {
++        const parsed = JSON.parse(trimmed);
++        return (
++          parsed !== null &&
++          typeof parsed === 'object' &&
++          !Array.isArray(parsed)
++        );
++      } catch {
++        return false;
++      }
++    };
++    // 根因：Chat Completions SSE 协议没有块结束帧，上游实现将全部 tool-call 延迟到 flush() 发射，
++    // 导致多工具流中前序已完整的只读工具无法流中提前执行。
++    // 修复依据：当流推进到更后 index 的新槽位时，仅将前面已具备 id/name 且参数为合法闭合 JSON 对象的
++    // 未完成工具提前发射 tool-input-end + tool-call 并标记 hasFinished=true；其余情况保持回退至 flush()。
++    const emitCompletedPriorToolCalls = (
++      nextIndex: number,
++      controller: TransformStreamDefaultController<LanguageModelV3StreamPart>,
++    ) => {
++      for (let prevIndex = 0; prevIndex < nextIndex; prevIndex += 1) {
++        const prior = toolCalls[prevIndex];
++        if (
++          prior == null ||
++          prior.hasFinished ||
++          !prior.id ||
++          !prior.function?.name ||
++          !isCompleteJsonObject(prior.function.arguments)
++        ) {
++          continue;
++        }
++        prior.hasFinished = true;
++        controller.enqueue({
++          type: 'tool-input-end',
++          id: prior.id,
++        });
++        controller.enqueue({
++          type: 'tool-call',
++          toolCallId: prior.id,
++          toolName: prior.function.name,
++          input: prior.function.arguments,
++          ...(prior.thoughtSignature
++            ? {
++                providerMetadata: {
++                  [providerOptionsName]: {
++                    thoughtSignature: prior.thoughtSignature,
++                  },
++                },
++              }
++            : {}),
++        });
++      }
++    };
+ 
+     return {
+       stream: response.pipeThrough(
+@@ -551,7 +607,8 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
                });
              }
  
@@ -207,7 +422,30 @@ index fb29a0aa4f445c4c55873a2b78fa4775426109f6..fbb3b0b18410a8ba39e4c42dc434a4bd
                // end active reasoning block before tool calls start
                if (isActiveReasoning) {
                  controller.enqueue({
-@@ -794,6 +795,8 @@ const openaiCompatibleTokenUsageSchema = z
+@@ -565,6 +622,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
+                 const index = toolCallDelta.index ?? toolCalls.length;
+ 
+                 if (toolCalls[index] == null) {
++                  emitCompletedPriorToolCalls(index, controller);
+                   if (toolCallDelta.index != null) {
+                     // Buffer deltas until `function.name` is known. Some
+                     // OpenAI-compatible providers send the first delta
+@@ -686,6 +744,14 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV3 {
+                 const toolCall = toolCalls[index];
+ 
+                 if (toolCall.hasFinished) {
++                  const lateArgs = toolCallDelta.function?.arguments;
++                  if (typeof lateArgs === 'string' && lateArgs.length > 0) {
++                    throw new InvalidResponseDataError({
++                      data: toolCallDelta,
++                      message:
++                        'Received late tool call arguments for an already completed tool call.',
++                    });
++                  }
+                   continue;
+                 }
+ 
+@@ -794,6 +860,8 @@ const openaiCompatibleTokenUsageSchema = z
      prompt_tokens_details: z
        .object({
          cached_tokens: z.number().nullish(),

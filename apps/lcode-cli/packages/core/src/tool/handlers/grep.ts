@@ -31,7 +31,8 @@ const GREP_TOOL_DESCRIPTION = `Content search built on ripgrep. Prefer this over
 - \`output_mode\`: "content" (matching lines), "files_with_matches" (paths only, default), or "count".
 - Start in the affected module with about 60 lines/entries. Use explicit head_limit/offset to expand; do not repeat a repository-wide query to continue a page.
 - Directory searches honor ignore rules and exclude files above 8 MiB; use bounded Read ranges for larger files. Incomplete searches require a narrower path/glob, not pagination.
-- \`multiline: true\` for patterns that span lines.`;
+- \`multiline: true\` for patterns that span lines.
+- When searching multiple independent symbols or directories, emit those Grep calls together in the same response.`;
 
 const grepHandler: ToolHandler = async (input, context) => {
   const parsed = GrepInputSchema.parse(input) as GrepInput;

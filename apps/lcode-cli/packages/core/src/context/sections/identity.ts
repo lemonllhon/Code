@@ -26,7 +26,7 @@ export function buildHarnessBlock(): string {
     "- Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.",
     "- Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.",
     "- The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.",
-    "- Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.",
+    "- Prefer the dedicated file/search tools over shell commands when one fits. Group independent read-only tool calls (and optional TodoWrite updates) in a single response—they execute in parallel.",
     "- Reference code as `file_path:line_number` \u2014 it's clickable.",
   ].join("\n");
 }
