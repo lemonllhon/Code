@@ -37,7 +37,10 @@ export async function resolveProjectDeletionServices(
   } catch (cause) {
     const reconnected = current();
     if (reconnected) return reconnected.services;
-    throw new ProjectDeletionHostUnavailableError(unavailableMessage, { cause });
+    // 原因与修复依据：包装远端不可达类型供管理面板识别离线回退时，必须保留底层重连失败原因供侧栏删除明确提示用户。
+    const message =
+      cause instanceof Error && cause.message.trim() ? cause.message : unavailableMessage;
+    throw new ProjectDeletionHostUnavailableError(message, { cause });
   }
   const reconnected = current();
   if (!reconnected) throw new ProjectDeletionHostUnavailableError(unavailableMessage);

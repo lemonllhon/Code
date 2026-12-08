@@ -77,8 +77,10 @@ interface RegistryEntry {
   layer: SessionDataLayer;
   refCount: number;
   keepWarmTimer: ReturnType<typeof setTimeout> | null;
-  /** 本地 service 换代后被移出注册表的旧条目：末位 lease release 时立即 dispose。 */
+  /** 本地 service 换代或项目永久删除后被移出注册表的旧条目：末位 lease release 时立即 dispose。 */
   stale: boolean;
+  /** 本机项目从侧栏移除或归档后标记：末位 lease release 时跳过 10 分钟保温直接执行空闲回收。 */
+  reclaimOnRelease: boolean;
   requestIdleWorkspaceReclaim?: () => Promise<boolean>;
 }
 
@@ -109,6 +111,24 @@ function disposeEntry(entry: RegistryEntry): void {
   entry.layer.dispose();
 }
 
+function flushIdleReclaim(entry: RegistryEntry): void {
+  if (entry.keepWarmTimer !== null) {
+    clearTimeout(entry.keepWarmTimer);
+    entry.keepWarmTimer = null;
+  }
+  if (registry.get(entry.key) === entry) {
+    registry.delete(entry.key);
+  }
+  void entry.layer
+    .disposeAndWait()
+    .then(() => {
+      if (!registry.has(entry.key)) return entry.requestIdleWorkspaceReclaim?.();
+    })
+    .catch((error: unknown) =>
+      logger.warn("[v4-workspace] on-idle Agent release failed", { error }),
+    );
+}
+
 function releaseEntry(entry: RegistryEntry): void {
   entry.refCount -= 1;
   if (entry.refCount > 0) {
@@ -133,20 +153,18 @@ function releaseEntry(entry: RegistryEntry): void {
     });
     return;
   }
+  if (entry.reclaimOnRelease) {
+    // 原因：本机项目从侧栏移除或归档时视图异步卸载，若继续进入 10 分钟保温会让已隐藏项目长期驻留 Agent 与目录句柄。
+    // 修复依据：末位租约归零时跳过保温计时，结清订阅后立即交由既有 releaseIdleWorkspace 空闲门禁决定是否退出进程。
+    flushIdleReclaim(entry);
+    return;
+  }
   // 关 pane ≠ 停 session：延迟退订，防布局抖动期间反复建连/退订。
   entry.keepWarmTimer = setTimeout(() => {
     if (registry.get(entry.key) !== entry) return;
-    registry.delete(entry.key);
     // 根因：旧保温计时只卸载了 Renderer，预热进程失去视图后仍长期驻留。
     // 先结清退订。期间同一 workspace 被重新获取时由新租约继续使用，不提交回收建议。
-    void entry.layer
-      .disposeAndWait()
-      .then(() => {
-        if (!registry.has(entry.key)) return entry.requestIdleWorkspaceReclaim?.();
-      })
-      .catch((error: unknown) =>
-        logger.warn("[v4-workspace] on-idle Agent release failed", { error }),
-      );
+    flushIdleReclaim(entry);
     logger.lifecycle.info("v4 workspace connection keep-warm expired", {
       event: "v4.workspace_connection.keep_warm_expired",
       key: entry.key,
@@ -200,6 +218,7 @@ export function acquireWorkspaceConnection(
   let entry: RegistryEntry;
   if (existing && (existing.agentService === agentService || isRemote)) {
     existing.refCount += 1;
+    existing.reclaimOnRelease = false;
     if (existing.keepWarmTimer !== null) {
       clearTimeout(existing.keepWarmTimer);
       existing.keepWarmTimer = null;
@@ -249,6 +268,7 @@ export function acquireWorkspaceConnection(
       refCount: 1,
       keepWarmTimer: null,
       stale: false,
+      reclaimOnRelease: false,
       requestIdleWorkspaceReclaim,
     };
     registry.set(key, entry);
@@ -298,4 +318,32 @@ export function acquireWorkspaceConnection(
       releaseEntry(entry);
     },
   };
+}
+
+/** 项目永久删除等显式销毁工作区运行时前驱逐连接条目，取消 10 分钟保温并让在途卸载租约立即清场。 */
+export function evictWorkspaceConnection(scope: WorkspaceConnectionScope): void {
+  const existing = registry.get(buildWorkspaceConnectionKey(scope));
+  if (!existing) return;
+  registry.delete(existing.key);
+  existing.stale = true;
+  existing.reclaimOnRelease = false;
+  if (existing.refCount <= 0) {
+    disposeEntry(existing);
+  }
+}
+
+/** 本机项目从侧栏移除或归档时加速空闲回收：已处于保温期则立即退订探测，仍在卸载则待末位租约归零即刻执行。 */
+export function expediteIdleWorkspaceReclaim(scope: WorkspaceConnectionScope): boolean {
+  const isRemote =
+    (scope.remoteSessionId ?? LOCAL_WORKSPACE_CONNECTION_ENDPOINT) !==
+    LOCAL_WORKSPACE_CONNECTION_ENDPOINT;
+  if (isRemote) return false;
+  const existing = registry.get(buildWorkspaceConnectionKey(scope));
+  if (!existing || existing.stale) return false;
+  if (existing.refCount <= 0) {
+    flushIdleReclaim(existing);
+    return true;
+  }
+  existing.reclaimOnRelease = true;
+  return true;
 }

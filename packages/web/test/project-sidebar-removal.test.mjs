@@ -47,6 +47,24 @@ test(
         assert.equal(await row.isVisible(), true);
         await page.evaluate(() => globalThis.__sidebarOrganization.rejectHistorySave(false));
       }
+      if (variant === "") {
+        await page.evaluate(() =>
+          globalThis.__sidebarOrganization.splitSecondaryPane(
+            globalThis.__sidebarOrganization.origin,
+          ),
+        );
+        assert.deepEqual(
+          await page.evaluate(() => globalThis.__sidebarOrganization.secondaryPaneWorkspaceKeys()),
+          ["/fixture/repo"],
+        );
+      } else if (remote) {
+        await page.evaluate(() =>
+          globalThis.__sidebarOrganization.splitSecondaryPane(
+            globalThis.__sidebarOrganization.origin,
+            globalThis.__sidebarOrganization.identity,
+          ),
+        );
+      }
       await row.click({ button: "right" });
       const remove = page.getByRole("menuitem", { name: "从侧边栏移除", exact: true });
       assert.equal(await remove.isEnabled(), true);
@@ -61,6 +79,8 @@ test(
           tasks: fixture.projectTaskSnapshot(),
           organization: fixture.snapshot(),
           calls: fixture.calls,
+          openTabKeys: fixture.openTabWorkspaceKeys(),
+          secondaryPaneKeys: fixture.secondaryPaneWorkspaceKeys(),
         };
       }, remote);
       assert.ok(hidden.project.sidebarHiddenAt);
@@ -73,6 +93,26 @@ test(
         ),
         false,
       );
+      if (remote) {
+        assert.equal(
+          hidden.calls.some((call) => call.method === "releaseIdleWorkspace"),
+          false,
+          "hiding a remote project must not run local idle reclamation",
+        );
+        assert.deepEqual(hidden.secondaryPaneKeys, []);
+      } else {
+        assert.equal(
+          hidden.calls.some(
+            (call) =>
+              call.method === "releaseIdleWorkspace" &&
+              call.params.workspacePath === "/fixture/repo",
+          ),
+          true,
+          "hiding a local project must immediately request idle runtime reclamation",
+        );
+        assert.equal(hidden.openTabKeys.includes("/fixture/repo"), false);
+        assert.deepEqual(hidden.secondaryPaneKeys, []);
+      }
       if (!remote) {
         assert.equal(await page.getByText("本地项目会话", { exact: true }).count(), 0);
         assert.equal(await page.getByText("登录优化", { exact: true }).count(), 0);

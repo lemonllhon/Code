@@ -74,6 +74,14 @@ sequenceDiagram
 
 验收覆盖真实 stdio 下首次忙、结清后退出、窗口切回可重启、旧代或已撤销意图的迟到提示、旧 CLI 缺少能力、并发探测合并、CLI 两种交付方式的订阅保护、本地身份与远端/无项目隔离。
 
+## 项目生命周期命令的驻留与连接收口
+
+- **运行时会话关闭命令不触发冷启动**：V4 `deleteSession` 仅关闭 CLI 内存中的活跃会话实例（不含持久化记录删除）。`LCodeAgentService.sendConversationCommandV4` 对 `deleteSession` 固定采用 `existing-only` 获取客户端；当目标 `workspaceKey` 当前无存活 Agent（已由 `disposeWorkspace` 销毁、已空闲回收或从未启动）时，直接返回 `{ commandId, status: "noop" }`，避免草稿预热面板延迟卸载将已释放的工作区进程重新拉起。
+- **项目会话清理走临时维护租约**：`LCodeAgentService.cleanupWorkspaceSessions` 与 `cleanupWorktreeSessions` 统一通过 `LCodeAgentProcessManager.withMaintenanceClient` 执行。目标工作区已有常规驻留进程时复用该进程且不改变其驻留所有权；目标工作区处于冷态时，维护请求结清且期间无常规启动需求接管，立即按 `maintenance-completed` 回收整棵进程树。
+- **连接注册表显式驱逐与加速空闲回收**：
+  - `evictWorkspaceConnection(scope)`：用于项目永久删除等即将强制 `disposeWorkspace` 的路径。立即清除本地 10 分钟保温计时器并移出注册表；若仍有未完成 React 卸载的租约，将其标记为 `stale`，使末位 `release()` 同步销毁 `SessionDataLayer` 而不进入保温期。
+  - `expediteIdleWorkspaceReclaim(scope)`：用于本机项目「从侧边栏移除」或「归档项目」（无同目录活动项目共享）等显式退出活动导航的路径。若连接已处于零引用保温期，立即取消 10 分钟计时器，执行 `SessionDataLayer.disposeAndWait()` 后调用 `releaseIdleWorkspace`；若当前仍有待卸载视图持有租约，标记该条目在末位 `release()` 时跳过 10 分钟保温直接退订并提交 `releaseIdleWorkspace`。远端连接条目（`remoteSessionId`）不执行本地空闲进程回收。
+
 ## 验证记录
 
 ### 本地空进程回收
@@ -86,3 +94,8 @@ sequenceDiagram
 
 - Windows、Node 24.21.0。Agent 与 Worktree owner 回归 21 项、退订和补放真实 stdio 回归 1 项、内存预算与工具隔离 72 项、CLI 工作树清理 6 项、Renderer 订阅与投影 10 项通过。远控回归 258 项通过、1 项跳过。测试组有重叠。
 - 独立 Chromium 夹具验证关闭时收到 unavailable、暖期内无新订阅、重开可重新订阅。新旧会话发送浏览器套件 37 项、工作树管理浏览器套件 45 项通过。已安装客户端未作为夹具使用。远端基线检查因 SSH 连接关闭未完成。
+
+### 项目生命周期回收与延迟命令防重生
+
+- Windows 真实 stdio 回归验证 `disposeWorkspace` 后迟到 V4 `deleteSession`（覆盖 `desktop-continuous` 与 `web-remote-replayable`）按 `existing-only` 返回 `runtime_unavailable` noop ACK 且不冷启动第 2 代进程；冷态与失败路径 `cleanupWorkspaceSessions` 维护租约结清即退出进程，热态复用既有驻留进程。
+- Chromium 驻留与项目生命周期套件 26 项通过，验证 `expediteIdleWorkspaceReclaim` 与 `evictWorkspaceConnection` 在零引用保温态与挂载卸载态下跳过 10 分钟保温立即收口，且不触碰远端会话挂载。

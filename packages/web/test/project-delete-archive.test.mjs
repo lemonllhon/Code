@@ -161,7 +161,12 @@ test(
         ),
         false,
       );
-      await page.evaluate(() => globalThis.__sidebarOrganization.rejectDeletion(false));
+      await page.evaluate(() => {
+        globalThis.__sidebarOrganization.rejectDeletion(false);
+        globalThis.__sidebarOrganization.splitSecondaryPane(
+          globalThis.__sidebarOrganization.origin,
+        );
+      });
       await row.click({ button: "right" });
       await page.getByRole("menuitem", { name: deleteLabel, exact: true }).click();
       await dialog
@@ -173,7 +178,12 @@ test(
       const remove = calls.findIndex(
         (call) => call.method === "project" && call.params.type === "remove",
       );
-      assert.ok(purge >= 0 && remove > purge);
+      const release = calls.findIndex((call) => call.method === "releaseWorkspacePreparation");
+      assert.ok(purge >= 0 && remove > purge && release > remove);
+      assert.deepEqual(
+        await page.evaluate(() => globalThis.__sidebarOrganization.secondaryPaneWorkspaceKeys()),
+        [],
+      );
       await page.getByRole("button", { name: "远程服务", exact: true }).waitFor();
       await page.reload();
       await page.getByRole("button", { name: "远程服务", exact: true }).waitFor();

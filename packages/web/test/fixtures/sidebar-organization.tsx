@@ -19,6 +19,7 @@ import { WorkspaceSidebar } from "@/WorkspaceSidebar.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { TabStoreProvider, useTabStoreApi } from "@/store/TabStoreProvider.js";
+import { isWorkspaceTab } from "@/store/tabStore.js";
 import { StoreProvider } from "@/store/StoreProvider.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import {
@@ -32,6 +33,7 @@ import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionSt
 import { createProjectWorkspacePreparation } from "@/hooks/useProjectWorkspacePreparation.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import { useWorktreeSettingsNavigation } from "@/store/worktreeSidebarStore.js";
+import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { ConfirmDialogHost } from "@/ConfirmDialog.js";
 import { platform } from "./git-backup-platform.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
@@ -323,7 +325,19 @@ const menuControl = installSidebarMenuServices(
         .bumpTaskListVersion(task.workspacePath, task.workspaceIdentity);
   },
 );
+Object.assign(services.lcodeAgentService, {
+  releaseIdleWorkspace: async (scope: { workspacePath: string; workspaceIdentity?: string }) => {
+    calls.push({ method: "releaseIdleWorkspace", params: scope });
+    return true;
+  },
+});
 Object.assign(services.lcodeTaskService, {
+  releaseWorkspacePreparation: async (scope: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }) => {
+    calls.push({ method: "releaseWorkspacePreparation", params: scope });
+  },
   deleteWorkspaceTasks: async (scope: {
     workspacePath: string;
     workspaceIdentity?: string;
@@ -636,6 +650,17 @@ Object.assign(globalThis, {
       listeners.forEach((listener) => listener(structuredClone(snapshot)));
     },
     externalSection: appendExternalSection,
+    splitSecondaryPane: (workspacePath: string, workspaceIdentity?: string) => {
+      usePaneLayoutStore.getState().splitPane("workspace-main", "row", {
+        workspacePath,
+        ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      });
+    },
+    secondaryPaneWorkspaceKeys: () =>
+      Object.values(usePaneLayoutStore.getState().panes).map(
+        ({ workspaceScope }) =>
+          workspaceScope.workspaceIdentity?.trim() || workspaceScope.workspacePath,
+      ),
   },
 });
 const theme = params.get("theme") || "zai-dark";
@@ -652,6 +677,17 @@ function Fixture({
   const [ready, setReady] = useState(false);
   const setTheme = useLCodeStore((state) => state.setTheme);
   useEffect(() => {
+    Object.assign(
+      (globalThis as { __sidebarOrganization?: Record<string, unknown> }).__sidebarOrganization ??
+        {},
+      {
+        openTabWorkspaceKeys: () =>
+          api
+            .getState()
+            .tabs.filter(isWorkspaceTab)
+            .map((tab) => tab.workspaceIdentity?.trim() || tab.workspacePath),
+      },
+    );
     setTheme(theme as never);
     api.setState({
       tabs: historyFixture

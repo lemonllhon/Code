@@ -333,6 +333,7 @@ import { AutomationService } from "#src/session/automationService.js";
 import { AutomationRepo } from "#src/session/automationRepo.js";
 import { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
 import { LCodeAgentMcpStatusModeUnsupportedError } from "#src/lcode-agent/lcodeAgentErrors.js";
+import { resolveV4ConversationCommand } from "#src/lcode-agent/v4CommandClientResolution.js";
 import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
 import type {
   AgentStartupSource,
@@ -4955,11 +4956,13 @@ export function createLCodeAgentService(
         throw new Error(
           "scope-mismatch: project cleanup must use its own workspace maintenance lane",
         );
-      const client = await getReadOnlyClient(params);
-      return client.request(
-        lcodeProtocolMethods.sessionWorkspaceCleanup,
-        cleanup,
-        lcodeSessionWorktreeCleanupResultSchema,
+      // 原因与修复依据：冷态删除/组合清理走只读入口会残留无租约进程；改用维护租约在无消费者时立即回收。
+      return processManager.withMaintenanceClient(params, (client) =>
+        client.request(
+          lcodeProtocolMethods.sessionWorkspaceCleanup,
+          cleanup,
+          lcodeSessionWorktreeCleanupResultSchema,
+        ),
       );
     },
 
@@ -5528,13 +5531,17 @@ export function createLCodeAgentService(
           }),
       );
       try {
-        const client = await getClient(
-          params,
-          params.envelope.type === "createSession" &&
-            !commandPayloadSchemas.createSession.safeParse(params.envelope.payload).data?.firstInput
-            ? "draft-create"
-            : "conversation-command",
-        );
+        const resolved = await resolveV4ConversationCommand({
+          target: params,
+          envelope: params.envelope,
+          getClient,
+          getExistingClient: (target) => getReadOnlyClient(target, "existing-only"),
+        });
+        if (resolved.kind === "noop") {
+          timing.finish("completed");
+          return resolved.ack;
+        }
+        const { client } = resolved;
         timing.mark("client_ready");
         const planPayload = params.envelope.payload as {
           planEnabled?: boolean;

@@ -160,3 +160,68 @@ sequenceDiagram
 验收覆盖同名同路径组合与基础项目逐个删除、同目录多个组合和同路径其他设备隔离、组合删除时基础项目会话仍在运行、CLI 清理失败重试和刷新不复活。
 
 Windows 回归中，SQLite、Host 索引、CLI 维护和设置 owner 的 12 项测试通过。Chrome 验证独立删除组合、随后删除基础项目及重载。真实项目和会话仅作只读核对。
+
+## 项目移除、归档与永久删除的运行时系统回收
+
+### 产品规则与状态所有者
+
+- **永久删除（侧栏、归档区、设置项目管理）**：
+  - `LCodeAgentService.cleanupWorkspaceSessions` 与工作树维护对齐，统一经 `LCodeAgentProcessManager.withMaintenanceClient` 借用临时维护代。已有常规运行时（如同目录仍活动的基础项目）时直接复用且不误停；冷态清理（含删除已归档项目、冷态独立删除项目组合、或删除中途失败）在维护请求结清且无常规消费者时立即回收临时 Agent 进程树，不向被动观察者发布聊天运行时可用事件。
+  - 整目录永久删除提交设置变更后，窗口按统一 `workspaceKey`（`workspaceIdentity?.trim() || workspacePath`）关闭匹配标签页、跨工作区分屏窗格（`usePaneLayoutStore`）与工作台分组窗格（`useWorkbenchGroupStore`），驱逐 `workspaceConnectionRegistry` 本地保温条目与计时器（仍在挂载的末位租约标为 `stale` 以便卸载即刻销毁），并等待 `releaseWorkspacePreparation`（`disposeWorkspace`）完成。
+  - V4 `deleteSession` 语义仅关闭内存运行时会话。`LCodeAgentService.sendConversationCommandV4` 对 `deleteSession` 使用 `existing-only` 策略：目标 `workspaceKey` 无存活 Agent 时直接返回 `status: "noop"` 的 `CommandAck`，禁止草稿预热延迟卸载等清理命令把已销毁项目的 Agent 重新冷拉起。
+- **从侧边栏移除（`hide`）与归档项目（`archive`）**：
+  - 仍以 `SettingService.mutateProject` 为唯一导航事实写入口；提交失败时不改变标签页、分屏或运行时。
+  - 提交成功后按最新设置快照核对同 `workspaceKey` 是否仍有未隐藏、未归档的共享目录兄弟项目：
+    - **仍有活动兄弟项目**：仅关闭绑定当前 `projectId` 的本地标签页，保留共享目录运行时、分屏与展开偏好。
+    - **无活动兄弟项目（本机项目）**：关闭该 `workspaceKey` 的本地标签页（内存保留原 `expandedWorkspacePaths` 展开偏好，保证同窗口内恢复或重新显示时展开态不变），同步关闭跨工作区分屏与分组窗格。标签页退出 `openWorkspaceKeys` 后自动触发底部终端、侧栏常驻终端 PTY 与独立工具窗回收；同时立即冲刷 `workspaceConnectionRegistry` 的 10 分钟保温窗口并发起 `releaseIdleWorkspace`。若项目处于空转或仅含草稿预热，草稿卸载发送 `deleteSession`（`existing-only`）结清后立即回收 Agent 进程；若仍有运行中任务、已接收队列输入、暂存附件或手机 `web-remote-replayable` 订阅，则由 CLI `workspace/readIdleState` 保护并在工作结清收到 `workspace/idle` 后自动回收。
+    - **无活动兄弟项目（远端项目）**：不移除远端标签页、不触发 `useRemoteWorkspaceTabLifecycle` 断开远端连接或清理远端历史与凭据；仅收起该 `workspaceKey` 的跨工作区副窗格，并在该标签为当前前景激活标签时切至其余可见工作区标签（若存在）。
+
+### 时序与所有者边界
+
+```mermaid
+sequenceDiagram
+  participant UI as Renderer (删除/隐藏/归档 Hook)
+  participant Tabs as TabStore / PaneLayout / ConnectionRegistry
+  participant Host as Host AgentService & ProcessManager
+  participant CLI as CLI Runtime & SessionStore
+
+  alt 永久删除项目 / 项目组合
+    UI->>Host: deleteWorkspaceTasks(scope)
+    Host->>CLI: withMaintenanceClient -> session/workspaceCleanup
+    CLI-->>Host: 持久会话与诊断已清理
+    Note over Host,CLI: 冷态且无常规需求时维护结束后立即回收临时进程树
+    UI->>Host: SettingService.mutateProject(remove)
+    UI->>Tabs: 关闭匹配 Tab + 跨工作区分屏 + evictWorkspaceConnection
+    opt 非项目组合且非保留本机目录的混合项目
+      UI->>Host: await releaseWorkspacePreparation (disposeWorkspace)
+      Host->>CLI: 终止存活进程树
+    end
+    opt 草稿预热延迟卸载到达
+      Tabs->>Host: sendConversationCommandV4(deleteSession)
+      Host-->>Tabs: existing-only 无存活进程 -> CommandAck(noop)，不冷启动新进程
+    end
+  else 本机项目从侧边栏移除 / 归档（无同目录活动兄弟项目）
+    UI->>Host: SettingService.mutateProject(hide | archive)
+    UI->>Tabs: 关闭本地 Tab（保留展开偏好）+ 关闭跨工作区分屏
+    Note over Tabs: 移出 openWorkspaceKeys -> 自动销毁隐藏终端 PTY 与文件监听
+    Tabs->>Host: 草稿卸载 deleteSession(existing-only) + expediteIdleWorkspaceReclaim
+    Host->>CLI: releaseIdleWorkspace -> workspace/readIdleState
+    alt 空闲（草稿已关、无运行任务与手机订阅）
+      Host->>CLI: 立即有序回收进程树（跳过 10 分钟保温）
+    else 仍有运行任务 / 队列 / 手机订阅
+      CLI-->>Host: idle: false（保留进程并挂起回收意图）
+      CLI-->>Host: 任务结清后发送 workspace/idle -> 自动复核回收
+    end
+  end
+```
+
+### 追加验收场景
+
+12. 处于草稿预热态的项目在侧栏或项目管理中执行永久删除后，延迟到达的 `deleteSession` 不会冷拉起第 2 代 Agent 进程，`releaseWorkspacePreparation` 返回后无残留进程。
+13. 冷态删除已归档项目或独立删除共享目录中的项目组合（及清理中途失败）后，借用的维护 Agent 在请求结束后自动退出，不留无界面租约的常驻进程。
+14. 本机项目在侧栏或项目管理执行「从侧边栏移除」或「归档项目」后（无同目录活动兄弟项目），关联本地标签与跨工作区分屏关闭，不再等待 10 分钟保温即发起 `releaseIdleWorkspace`；恢复项目后侧栏原有展开状态保持不变；远端项目执行移除或归档不关闭远端连接、不删历史与凭据。
+
+### 验证记录
+
+- Host 真实 stdio 与索引回归（`lcodeAgentSubscriptionLifecycle.test.ts`、`lcodeAgentMemoryBudget.test.ts`、`projectTaskDeletion.test.ts`）19 项通过，覆盖 `desktop-continuous` 与 `web-remote-replayable` 两种链路下 `disposeWorkspace` 后迟到 `deleteSession` 返回 `noop` 且不重生第 2 代进程，以及冷态/热态/失败路径下 `cleanupWorkspaceSessions` 的临时维护租约回收。
+- Chromium 端到端回归（`workspace-agent-residency.test.mjs`、`project-sidebar-removal.test.mjs`、`project-delete-archive.test.mjs`、`settings-project-management.test.mjs`、`sidebar-project-owners.test.mjs`、`mixed-project-menu.test.mjs`、`draft-prewarm-residency.test.mjs`）26 项通过，覆盖永久删除驱逐、侧栏移除与归档跳过 10 分钟保温回收、跨工作区分屏关闭、展开偏好保留及远端连接保护。

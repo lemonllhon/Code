@@ -4,6 +4,8 @@ import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
 import type { ConversationTransport } from "@/v4/transport.js";
 import {
   acquireWorkspaceConnection,
+  evictWorkspaceConnection,
+  expediteIdleWorkspaceReclaim,
   type WorkspaceConnectionAgentService,
 } from "@/v4/workspaceConnectionRegistry.js";
 
@@ -92,6 +94,31 @@ function App() {
         {leasesOpen ? "Leave workspaces" : "Return to workspaces"}
       </button>
       <button onClick={() => setIdleKeys(idleSuggestions.join(","))}>List idle suggestions</button>
+      <button
+        onClick={() => {
+          expediteIdleWorkspaceReclaim({
+            workspacePath: "/fixture/workspace",
+            workspaceIdentity: "fixture-local",
+          });
+          expediteIdleWorkspaceReclaim({
+            workspacePath: "/fixture/workspace",
+            workspaceIdentity: "fixture-remote",
+            remoteSessionId: "fixture-remote-session",
+          });
+        }}
+      >
+        Expedite idle reclaim
+      </button>
+      <button
+        onClick={() =>
+          evictWorkspaceConnection({
+            workspacePath: "/fixture/workspace",
+            workspaceIdentity: "fixture-local",
+          })
+        }
+      >
+        Evict local connection
+      </button>
       <output data-testid="idle-suggestions">{idleKeys}</output>
       {leasesOpen && <WorkspaceLeases />}
       {open && <ConversationPane />}

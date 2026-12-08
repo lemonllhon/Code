@@ -23,7 +23,11 @@ import { isWorkspaceTab } from "@/store/tabStore.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 import { getProjectSourceKind, type WorkspaceProjectMenuTab } from "@/workspaceProjectMenu.js";
 import { invalidateTaskQueryCacheByScopes } from "@/store/taskQueryCacheStore.js";
-import { releaseWorkspaceRuntimeAfterProjectRemoval } from "@/lib/workspaceRuntimeRelease.js";
+import {
+  closeCrossWorkspacePanesForWorkspaceKey,
+  releaseWorkspaceRuntimeAfterProjectRemoval,
+} from "@/lib/workspaceRuntimeRelease.js";
+import { evictWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
 import { isRemoteWorkspaceDisconnectedError } from "@/lib/remoteWorkspaceServiceError.js";
 import { logger } from "@/logger.js";
 import { toast } from "@/components/ui/toast.js";
@@ -223,11 +227,16 @@ export function useProjectDeletionCommand(callbacks: ProjectDeletionCallbacks = 
         { reconcile: true },
       );
     if (!preservesLocalWorkspace) invalidateTaskQueryCacheByScopes([scope]);
-    if (!combinationId && services)
-      releaseWorkspaceRuntimeAfterProjectRemoval({
+    if (!projectOnlyId) {
+      closeCrossWorkspacePanesForWorkspaceKey(key);
+      evictWorkspaceConnection(scope);
+    }
+    if (!combinationId && !preservesLocalWorkspace && services) {
+      await releaseWorkspaceRuntimeAfterProjectRemoval({
         tab: scope,
         lcodeTaskService: services.lcodeTaskService,
       });
+    }
     return remoteUnavailable;
   };
 }

@@ -75,3 +75,8 @@ export function useTabStoreApi(): TabStore {
   }
   return store;
 }
+
+/** 供可能脱离窗口根容器独立挂载的导航动作读取当前窗口 TabStore。 */
+export function useOptionalTabStoreApi(): TabStore | null {
+  return useContext(TabStoreContext);
+}
