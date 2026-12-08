@@ -263,3 +263,58 @@ test("跨 preview 升级后丢弃旧说明，尚未安装的新 preview 仍可�
   assert.equal(runtime.getAutoUpdaterState().kind, "update-downloaded");
   assert.equal(runtime.getAutoUpdaterState().version, "4.0.0-preview.9");
 });
+
+test("updater 初始化在首次检查前等待缓存清理，清理失败仅记录 warn 并继续检查", async (t) => {
+  const order = [];
+  const warnings = [];
+  let releaseCleanup;
+  const cleanupGate = new Promise((resolve) => (releaseCleanup = resolve));
+  const runtime = await loadMacUpdateRuntime(t, {
+    "./logger.js": `export const logger={info(){},debug(){},error(){},warn:(...args)=>globalThis.__cleanupWarnings.push(args)};`,
+    "./updateCacheCleanup.js": `
+      export async function cleanupStartupUpdateCaches(options){
+        globalThis.__cleanupOrder.push('cleanup-start');
+        await globalThis.__cleanupGate;
+        options.onError?.('electron-updater', new Error('cleanup failed'));
+        globalThis.__cleanupOrder.push('cleanup-end');
+      }
+    `,
+    electron: `
+      import {EventEmitter} from 'node:events';
+      export const events=[], controls={checks:0};
+      export const updater=Object.assign(new EventEmitter(),{
+        setFeedURL(){},
+        async checkForUpdates(){
+          globalThis.__cleanupOrder.push('check-start');
+          controls.checks++;
+          this.emit('update-not-available',{version:'3.18.6'});
+        }
+      });
+      export const handlers=new Map();
+      export const ipcMain={handle:(name,handler)=>handlers.set(name,handler),on(){}};
+      export const BrowserWindow={getAllWindows:()=>[]};
+      export const Menu={getApplicationMenu:()=>null},net={};
+      export const app={isPackaged:true,getVersion:()=> '3.18.6',getPath:()=> '/fixture'};
+    `,
+  });
+  globalThis.__cleanupOrder = order;
+  globalThis.__cleanupWarnings = warnings;
+  globalThis.__cleanupGate = cleanupGate;
+  t.after(() => {
+    delete globalThis.__cleanupOrder;
+    delete globalThis.__cleanupWarnings;
+    delete globalThis.__cleanupGate;
+    return runtime.initAutoUpdater({ enabled: false });
+  });
+  const initPromise = runtime.initAutoUpdater({});
+  await flush();
+  assert.deepEqual(order, ["cleanup-start"]);
+  assert.equal(runtime.testElectron.controls.checks, 0);
+  releaseCleanup();
+  await initPromise;
+  await flush();
+  assert.deepEqual(order, ["cleanup-start", "cleanup-end", "check-start"]);
+  assert.equal(runtime.testElectron.controls.checks, 1);
+  assert.equal(warnings.length, 1);
+  assert.match(String(warnings[0][0]), /electron-updater cache cleanup failed/u);
+});

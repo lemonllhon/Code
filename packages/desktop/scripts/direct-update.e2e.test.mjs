@@ -8,6 +8,10 @@ import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { _electron } from "playwright-core";
 import { cleanupFixtureDirectory, desktopRoot } from "./main-runtime-test-fixture.mjs";
+import {
+  assertDirectUpdatePendingCacheAfterStartup,
+  seedDirectUpdatePendingCache,
+} from "./direct-update-cache-fixture.mjs";
 
 const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("tsup"))("esbuild");
@@ -228,6 +232,7 @@ test(
       ["3.25.0", "enable-automatic"],
       ["3.26.0", "delta"],
       ["3.26.1", "missing-map"],
+      ["3.26.3", "pending-future"],
     ];
     for (const [version, mode] of [
       ...(runWindowsScenarios ? windowsScenarios : []),
@@ -280,14 +285,14 @@ test(
            });`,
         );
         const env = { ...process.env, LOCALAPPDATA: join(profile, "local-appdata") };
+        const updaterCacheDir = join(env.LOCALAPPDATA, "fixture-updater");
         if (differential) {
-          const baseline = isMac
-            ? join(userData, "updates", `mac-${version}`)
-            : join(env.LOCALAPPDATA, "fixture-updater");
+          const baseline = isMac ? join(userData, "updates", `mac-${version}`) : updaterCacheDir;
           await mkdir(baseline, { recursive: true });
           const baseName = isMac ? artifactPath(version).split("/").at(-1) : "installer.exe";
           await writeFile(join(baseline, baseName), Buffer.concat(oldBlocks));
         }
+        await seedDirectUpdatePendingCache({ mode, version, updaterCacheDir, bytes, sha512 });
         delete env.ELECTRON_RUN_AS_NODE;
         delete env.NODE_OPTIONS;
         const electron = await _electron.launch({
@@ -324,6 +329,7 @@ test(
         };
         if (!automatic) {
           await waitForState("update-available", "4.0.0");
+          await assertDirectUpdatePendingCacheAfterStartup({ mode, updaterCacheDir });
           latest = "8.12.3";
           // 直接点击下载，不先手动检查；旧提示必须在发出安装包请求之前被替换。
           if (mode === "enable-automatic") await page.getByRole("checkbox").click();
@@ -366,12 +372,14 @@ test(
         if (!isMac) maps.reverse();
         assert.deepEqual(
           downloads,
-          differential
-            ? [
-                ...maps.map((path) => ({ path, range: undefined })),
-                { path: target, range: differential === "delta" ? range : undefined },
-              ]
-            : [{ path: target, range: undefined }],
+          mode === "pending-future"
+            ? []
+            : differential
+              ? [
+                  ...maps.map((path) => ({ path, range: undefined })),
+                  { path: target, range: differential === "delta" ? range : undefined },
+                ]
+              : [{ path: target, range: undefined }],
         );
         const downloaded = isMac
           ? join(userData, "updates", "mac-8.12.3", target.split("/").at(-1))
