@@ -53,12 +53,14 @@ export function createHostResourceUsageResponder(
         .catch(() => []) ?? Promise.resolve([]),
     ]);
     if (signal.aborted) return;
+    const excludedRootPids = sampler.getExcludedRootPids?.();
     const processes = samples
       ? attributeHostProcessTree({
           samples,
           hostPid,
           agents,
           builtinPluginPids: options.getBuiltinPluginPids?.(),
+          ...(excludedRootPids && excludedRootPids.size > 0 ? { excludedRootPids } : {}),
         })
       : [];
     options.postMessage({

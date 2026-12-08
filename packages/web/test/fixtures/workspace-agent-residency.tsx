@@ -8,6 +8,7 @@ import {
   expediteIdleWorkspaceReclaim,
   type WorkspaceConnectionAgentService,
 } from "@/v4/workspaceConnectionRegistry.js";
+import { useColdWorkspacePrewarmSettled } from "@/v4/composer/coldWorkspacePrewarmGate.js";
 
 const listeners = new Set<(state: "unavailable" | "available") => void>();
 let subscribed = 0;
@@ -73,11 +74,20 @@ function ConversationPane() {
   return <output data-testid="subscription">{subscription}</output>;
 }
 
+function ColdPrewarmProbe({ workspaceKey }: { workspaceKey: string }) {
+  const settled = useColdWorkspacePrewarmSettled({
+    workspaceKey,
+    immediate: false,
+  });
+  return <output data-testid="cold-prewarm-state">{`${workspaceKey}:${settled}`}</output>;
+}
+
 function App() {
   const [open, setOpen] = useState(() => !new URLSearchParams(location.search).has("leasesOnly"));
   const [requests, setRequests] = useState<number>();
   const [leasesOpen, setLeasesOpen] = useState(false);
   const [idleKeys, setIdleKeys] = useState("");
+  const [probeWorkspace, setProbeWorkspace] = useState("boot-ws");
   return (
     <>
       <button
@@ -119,7 +129,23 @@ function App() {
       >
         Evict local connection
       </button>
+      <button
+        onClick={() => {
+          for (const id of ["warm-1", "warm-2", "warm-3", "warm-4"]) {
+            const lease = acquireWorkspaceConnection(
+              { workspacePath: `/fixture/${id}`, workspaceIdentity: id },
+              idleAgent as WorkspaceConnectionAgentService,
+            );
+            lease.release();
+          }
+        }}
+      >
+        Cycle four warm workspaces
+      </button>
+      <button onClick={() => setProbeWorkspace("sweep-a")}>Switch sweep-a</button>
+      <button onClick={() => setProbeWorkspace("sweep-b")}>Switch sweep-b</button>
       <output data-testid="idle-suggestions">{idleKeys}</output>
+      <ColdPrewarmProbe workspaceKey={probeWorkspace} />
       {leasesOpen && <WorkspaceLeases />}
       {open && <ConversationPane />}
     </>

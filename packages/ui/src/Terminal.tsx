@@ -67,15 +67,19 @@ export function Terminal({
     };
   });
   const closePanelAfterExitWorkspaceRef = useRef<string | null>(null);
+  const closingLastTabWorkspaceRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isVisible) {
+      closingLastTabWorkspaceRef.current = null;
+      return;
+    }
+    if (closingLastTabWorkspaceRef.current === workspaceKey) {
       return;
     }
 
     // 业务逻辑：终端会话按 workspace identity 隔离保存，切换 workspace 时只切换可见 tab，
-    // 不卸载旧 workspace 的 xterm/PTY，避免长时间运行的命令因为 React 生命周期变化被杀掉。
-    // PTY exit 会删除最后一个 session；面板下次重新打开时也通过这里懒创建新终端。
+    // 不卸载旧 workspace 的 xterm/PTY；关闭最后一个 tab 或 PTY exit 后，下次重新展开再懒创建新终端。
     setPanelState((current) =>
       ensureWorkspaceTerminalState(current, {
         workspaceKey,
@@ -196,35 +200,32 @@ export function Terminal({
 
   const handleCloseSession = useCallback(
     (sessionId: string) => {
+      const targetWorkspaceKey = panelState.sessions[sessionId]?.workspaceKey;
       const closeAction = getTerminalSessionCloseAction(panelState, sessionId);
-      if (closeAction === "close-panel") {
-        // 旧 UI 在只剩一个 tab 时直接隐藏关闭按钮，用户无法从 tab 完成关闭。
-        // 最后一个 tab 的关闭语义是收起整个面板并保活 session，与右上角关闭面板按钮保持一致。
-        logger.info("[Terminal] close terminal panel from last tab", {
-          terminalTabId: sessionId,
-          workspaceKey,
-        });
-        onClose();
+      if (closeAction === "none") {
         return;
       }
-
-      if (closeAction !== "close-session") {
-        return;
+      // 原因：点击最后一个 tab 的 × 若只收起面板而不移除 descriptor，会导致 TerminalSession 不卸载、PTY 进程永久驻留。
+      // 修复依据：tab 关闭按钮始终销毁对应会话；若它是当前 workspace 的最后一个 tab，同时收起底部终端面板。
+      if (closeAction === "close-panel" && targetWorkspaceKey === workspaceKey) {
+        closingLastTabWorkspaceRef.current = workspaceKey;
       }
-
       setPanelState((current) => {
         const session = current.sessions[sessionId];
         const next = closeTerminalSession(current, sessionId);
         if (!session || next === current) {
           return current;
         }
-
         logger.info("[Terminal] close terminal tab", {
+          closePanel: closeAction === "close-panel",
           terminalTabId: sessionId,
           workspaceKey: session.workspaceKey,
         });
         return next;
       });
+      if (closeAction === "close-panel" && targetWorkspaceKey === workspaceKey) {
+        onClose();
+      }
     },
     [onClose, panelState, workspaceKey],
   );

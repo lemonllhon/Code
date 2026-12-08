@@ -103,6 +103,7 @@ import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { clearSelectionSideChat } from "@/lib/selectionSideChatRuntime.js";
 import { clearConversationSelectionReferenceScope } from "@/lib/conversationSelectionReference.js";
 import { subscribeTaskLifecycle } from "@/lib/taskLifecycleEvents.js";
+import { useSidePaneTerminalLifecycle } from "@/terminal/sidePaneTerminalLifecycle.js";
 
 export interface BrowserNavigationRequest {
   id: string;
@@ -1398,43 +1399,17 @@ export function useAppPanels(options: {
     [lcodeSessionService],
   );
 
-  useEffect(() => {
-    const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
-    return subscribeTaskLifecycle((event) => {
-      if (event.workspaceKey !== workspaceKey) return;
-      clearConversationSelectionReferenceScope(event.taskId, event.workspaceKey);
-      const closingTabs =
-        latestSidePaneMemoryRef.current.sidePaneState?.tabs.filter(
-          (tab): tab is Extract<WorkspaceSidePaneTab, { type: "selection-side-chat" }> =>
-            tab.type === "selection-side-chat" && tab.parentSessionId === event.taskId,
-        ) ?? [];
-      if (closingTabs.length === 0) return;
-
-      for (const tab of closingTabs) closeSelectionSideChatRuntime(tab);
-      const closingIds = new Set(closingTabs.map((tab) => tab.id));
-      commitSidePaneState((current) => {
-        if (!current) return current;
-        let next: WorkspaceSidePaneState | null = current;
-        for (const tabId of closingIds) {
-          next = closeSidePaneTabForParent(next, tabId, activeTaskId);
-        }
-        syncSidePaneCollapsedWithTabs(next);
-        return next;
-      });
-      logger.info("[App] 父任务结束，清理框选副屏会话", {
-        event: event.type,
-        parentSessionId: event.taskId,
-        workspaceKey,
-      });
-    });
-  }, [
-    activeTaskId,
-    closeSelectionSideChatRuntime,
-    commitSidePaneState,
-    syncSidePaneCollapsedWithTabs,
+  useSidePaneTerminalLifecycle({
     workspaceAbsPath,
     workspaceIdentity,
-  ]);
+    activeWorkspaceKey,
+    activeTaskId,
+    sidePaneOwnerId,
+    readSidePaneStateForWorkspace,
+    commitSidePaneStateForWorkspace,
+    syncSidePaneCollapsedWithTabs,
+    closeSelectionSideChatRuntime,
+  });
 
   // 订阅“打开模型调用轨迹”请求：菜单深处通过单例 store 发起，这里按 workspaceKey 匹配后消费。
   useModelTrajectoryOpenBridge(

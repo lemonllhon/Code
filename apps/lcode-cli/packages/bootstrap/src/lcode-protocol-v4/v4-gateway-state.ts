@@ -132,6 +132,8 @@ export interface V4GatewayState {
   readonly controlReservations: WeakSet<object>;
   /** transport high-water pause 只按 trusted connectionId 隔离，不改变 ingest/publisher 真值。 */
   readonly pausedConnections: Set<string>;
+  /** 曾持有会话订阅的连接收到 flow=closed 后标记，供孤儿 deferred 草稿在退订后即刻回收。 */
+  readonly disconnectedSessionIds: Set<string>;
   /** 一个越界周期只触发一次 runtime stop；终态事件到达后解除。 */
   readonly projectionFaultedSessions: Set<string>;
   readonly inbox: CommandInbox;
@@ -274,6 +276,7 @@ export function createGatewayState(
     telemetryNormalizer: new ConversationTelemetryFactNormalizer(),
     cuaPermissionNormalizer: new CuaPermissionObservationNormalizer(),
     telemetryEventIds: new Set<string>(),
+    disconnectedSessionIds: new Set<string>(),
     disposed: false,
   };
   (state.attachmentPruneTimer as ReturnType<typeof setInterval> & { unref?: () => void }).unref?.();

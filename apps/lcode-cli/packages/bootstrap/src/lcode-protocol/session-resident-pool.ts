@@ -23,6 +23,8 @@ export interface SessionResidencyFacts {
   /** 只作同步身份比较，不持久化、不发往客户端。 */
   instance?: object;
   persisted: boolean;
+  /** 连接已关闭且当前零订阅的未晋升 deferred 草稿，允许跳过 TTL 立即回收。 */
+  abandonedDraft?: boolean;
   hasResidencyBlockingWork: boolean;
   hasPendingInteractions: boolean;
   hasQueuedCommands: boolean;
@@ -56,8 +58,10 @@ export interface SessionResidentPoolOptions {
 }
 
 interface ResidencyCandidate {
+  abandonedDraft: boolean;
   eligibleSinceAt: number;
   lastUsedAt: number;
+  persisted: boolean;
   sessionId: string;
 }
 
@@ -80,17 +84,14 @@ export class SessionResidentPool {
     const targetCount = options.targetCount ?? DEFAULT_SESSION_RESIDENT_TARGET_COUNT;
     const highWaterCount = options.highWaterCount ?? DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT;
     const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_SESSION_RESIDENT_IDLE_TIMEOUT_MS;
-    if (!Number.isInteger(targetCount) || targetCount < 0) {
+    if (!Number.isInteger(targetCount) || targetCount < 0)
       throw new RangeError("session resident targetCount must be a non-negative integer");
-    }
-    if (!Number.isInteger(highWaterCount) || highWaterCount < targetCount) {
+    if (!Number.isInteger(highWaterCount) || highWaterCount < targetCount)
       throw new RangeError(
         "session resident highWaterCount must be an integer greater than or equal to targetCount",
       );
-    }
-    if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs < 0) {
+    if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs < 0)
       throw new RangeError("session resident idleTimeoutMs must be a non-negative number");
-    }
     this.targetCount = targetCount;
     this.highWaterCount = highWaterCount;
     this.idleTimeoutMs = idleTimeoutMs;
@@ -105,7 +106,7 @@ export class SessionResidentPool {
     const sessionIds = [
       ...new Set(
         (typeof sessionIdsInput === "string" ? [sessionIdsInput] : (sessionIdsInput ?? [])).filter(
-          (sessionId) => sessionId.length > 0,
+          Boolean,
         ),
       ),
     ];
@@ -143,25 +144,27 @@ export class SessionResidentPool {
   touch(sessionId: string, usedAt = this.now()): void {
     if (!Number.isFinite(usedAt)) return;
     const previous = this.lastTouchedAt.get(sessionId);
-    if (previous === undefined || usedAt > previous) {
-      this.lastTouchedAt.set(sessionId, usedAt);
-    }
-    // idle TTL 表达“最后一次使用后的连续空闲”，协议请求重新使用 session
-    // 后必须重新计时，不能沿用 touch 前已经接近到期的 eligible 窗口。
+    if (previous === undefined || usedAt > previous) this.lastTouchedAt.set(sessionId, usedAt);
     this.eligibleSinceAt.delete(sessionId);
   }
 
-  /** sampler 与 request-release 共用的 TTL / 高低水位收敛入口。 */
-  rebalance(): void {
-    if (this.activeOperationCount > 0 || this.rebalancing) return;
+  /** sampler、request-release 与 workspace/readIdleState 共用的收敛入口。 */
+  rebalance(options?: { workspaceIdleProbe?: true }): void {
+    const allowedActiveOperations = options?.workspaceIdleProbe ? 1 : 0;
+    if (this.activeOperationCount > allowedActiveOperations || this.rebalancing) return;
     this.rebalancing = true;
     try {
       const observedAt = this.now();
       const initialResidentIds = this.host.listSessionIds();
       this.pruneMetadata(new Set(initialResidentIds));
-      const initialCandidates = this.readCandidates(initialResidentIds, observedAt);
+      const initialCandidates = this.readCandidates(initialResidentIds, observedAt, false);
       const expiredCandidates = initialCandidates
-        .filter((candidate) => observedAt - candidate.eligibleSinceAt >= this.idleTimeoutMs)
+        .filter(
+          (candidate) =>
+            candidate.abandonedDraft ||
+            (Boolean(options?.workspaceIdleProbe) && candidate.persisted) ||
+            observedAt - candidate.eligibleSinceAt >= this.idleTimeoutMs,
+        )
         .sort(
           (left, right) =>
             left.eligibleSinceAt - right.eligibleSinceAt ||
@@ -171,33 +174,36 @@ export class SessionResidentPool {
 
       let residentCount = initialResidentIds.length;
       for (const candidate of expiredCandidates) {
-        if (this.activeOperationCount > 0) break;
+        if (this.activeOperationCount > allowedActiveOperations) break;
         // 候选收集后可能重新订阅或启动后台任务，TTL 到期也不能绕过
         // fresh facts 与 eligibleSince 二次校验。
         const freshFacts = this.host.readResidencyFacts(candidate.sessionId);
-        if (!freshFacts || !this.isEligible(candidate.sessionId, freshFacts)) {
+        if (!freshFacts || !this.isEligible(candidate.sessionId, freshFacts, false)) {
           this.eligibleSinceAt.delete(candidate.sessionId);
           continue;
         }
         const eligibleSinceAt = this.eligibleSinceAt.get(candidate.sessionId);
-        if (eligibleSinceAt === undefined || observedAt - eligibleSinceAt < this.idleTimeoutMs) {
+        const immediate =
+          freshFacts.abandonedDraft === true ||
+          (Boolean(options?.workspaceIdleProbe) && freshFacts.persisted);
+        if (
+          eligibleSinceAt === undefined ||
+          (!immediate && observedAt - eligibleSinceAt < this.idleTimeoutMs)
+        )
           continue;
-        }
         const decision = this.createDecision(
           "idle_timeout",
           residentCount,
           observedAt - eligibleSinceAt,
         );
-        if (this.executeDeactivation(candidate.sessionId, decision)) {
-          residentCount -= 1;
-        }
+        if (this.executeDeactivation(candidate.sessionId, decision)) residentCount -= 1;
       }
 
       const remainingResidentIds = this.host.listSessionIds();
       residentCount = remainingResidentIds.length;
-      if (residentCount <= this.highWaterCount) return;
+      if (residentCount <= this.highWaterCount || options?.workspaceIdleProbe) return;
 
-      const highWaterCandidates = this.readCandidates(remainingResidentIds, observedAt).sort(
+      const highWaterCandidates = this.readCandidates(remainingResidentIds, observedAt, true).sort(
         (left, right) =>
           left.lastUsedAt - right.lastUsedAt || left.sessionId.localeCompare(right.sessionId),
       );
@@ -207,7 +213,7 @@ export class SessionResidentPool {
         // 候选收集与执行之间可能有订阅/后台任务等新事实。执行前必须重读，
         // 不能让过期 LRU 快照取消仍在运行的 session。
         const freshFacts = this.host.readResidencyFacts(candidate.sessionId);
-        if (!freshFacts || !this.isEligible(candidate.sessionId, freshFacts)) {
+        if (!freshFacts || !this.isEligible(candidate.sessionId, freshFacts, true)) {
           this.eligibleSinceAt.delete(candidate.sessionId);
           continue;
         }
@@ -267,9 +273,13 @@ export class SessionResidentPool {
     return this.activeOperationCount === activeOperationCount && this.inFlightDeactivations.size === 0;
   }
 
-  private isEligible(sessionId: string, facts: SessionResidencyFacts): boolean {
+  private isEligible(
+    sessionId: string,
+    facts: SessionResidencyFacts,
+    requirePersisted = false,
+  ): boolean {
     return (
-      facts.persisted &&
+      (!requirePersisted || facts.persisted) &&
       !facts.hasResidencyBlockingWork &&
       !facts.hasPendingInteractions &&
       !facts.hasQueuedCommands &&
@@ -280,12 +290,17 @@ export class SessionResidentPool {
     );
   }
 
-  private readCandidates(sessionIds: readonly string[], observedAt: number): ResidencyCandidate[] {
+  private readCandidates(
+    sessionIds: readonly string[],
+    observedAt: number,
+    requirePersisted: boolean,
+  ): ResidencyCandidate[] {
     const candidates: ResidencyCandidate[] = [];
     for (const sessionId of sessionIds) {
       const facts = this.host.readResidencyFacts(sessionId);
-      if (!facts || !this.isEligible(sessionId, facts)) {
-        this.eligibleSinceAt.delete(sessionId);
+      if (!facts || !this.isEligible(sessionId, facts, requirePersisted)) {
+        if (!facts || !this.isEligible(sessionId, facts, false))
+          this.eligibleSinceAt.delete(sessionId);
         continue;
       }
       let eligibleSinceAt = this.eligibleSinceAt.get(sessionId);
@@ -294,11 +309,13 @@ export class SessionResidentPool {
         this.eligibleSinceAt.set(sessionId, eligibleSinceAt);
       }
       candidates.push({
+        abandonedDraft: facts.abandonedDraft === true,
         eligibleSinceAt,
         lastUsedAt: Math.max(
           facts.lastActivityAt,
           this.lastTouchedAt.get(sessionId) ?? Number.NEGATIVE_INFINITY,
         ),
+        persisted: facts.persisted,
         sessionId,
       });
     }
@@ -333,7 +350,8 @@ export class SessionResidentPool {
     };
     try {
       const expected = this.host.readResidencyFacts(sessionId);
-      if (!expected || !this.isEligible(sessionId, expected)) return false;
+      if (!expected || !this.isEligible(sessionId, expected, decision.reason === "high_water_lru"))
+        return false;
       // unsubscribe/close 可同步发布事件并重入 acquireOperation，必须先安装原代 gate。
       this.inFlightDeactivations.set(sessionId, gate);
       const result = this.host.deactivate(sessionId, expected);
@@ -368,14 +386,12 @@ export class SessionResidentPool {
         !residentIds.has(sessionId) &&
         !this.inFlightDeactivations.has(sessionId) &&
         !this.operationLeaseCounts.has(sessionId)
-      ) {
+      )
         this.lastTouchedAt.delete(sessionId);
-      }
     }
     for (const sessionId of this.eligibleSinceAt.keys()) {
-      if (!residentIds.has(sessionId) && !this.inFlightDeactivations.has(sessionId)) {
+      if (!residentIds.has(sessionId) && !this.inFlightDeactivations.has(sessionId))
         this.eligibleSinceAt.delete(sessionId);
-      }
     }
   }
 }

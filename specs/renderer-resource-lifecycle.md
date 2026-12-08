@@ -74,3 +74,48 @@ sequenceDiagram
 统一回归：`pnpm test:desktop-memory`。生产模式 Electron 夹具独立 userData，GPU 关闭，记录真实 Worker、原文/Shadow DOM、缓存计数及 Electron app metrics；不是已打包完整应用基准。设置 `LCODE_MEMORY_SOAK_MS=1800000` 可运行 30 分钟初始化取消压力（上限 28800000，即 8 小时）；默认模式等待真实查看器出现后关闭。采样间隔只用于测量窗口。
 
 显示层旧/新策略 5 次对照：`node packages/desktop/scripts/benchmark-diff-idle.mjs <baseline-commit-sha>`。输出 `.artifacts/desktop-memory/diff-idle-comparison.json`；仅替换 Provider，其余依赖和夹具保持相同，不代表完整桌面包收益。文件必须脱敏，不写模型连接或用户项目。
+
+## 窗口端口级句柄绑定、终端生命周期与 Host 任务内存表收口
+
+### 1. 渲染端口（`MessagePort`）级 PTY 与文件监听租约（所有者：Window Local Host 端口附件）
+
+- Window Local Host 在跨渲染进程重载（`Ctrl+R`）或崩溃恢复复用时，为每个接入的 Renderer `MessagePort` 维护独立的 `ITerminalService` 会话 ID 集合与 `IFileWatcherService` watcher ID 集合：
+  - 该端口通过 RPC 创建的 PTY 会话与文件 watcher 自动登记到端口租约表；显式 `dispose` / `unwatch` 或 PTY 自然退出时从租约表移除。
+  - 当该 `MessagePort` 触发 `close` 时，Host 自动销毁该端口名下尚未释放的全部 PTY 会话与 `fs.watch` 句柄，杜绝渲染进程刷新后遗留孤儿 `powershell.exe` / `conhost.exe` 与目录监听句柄。
+
+### 2. 底部终端与右侧栏终端生命周期规则
+
+- **底部终端最后标签 `×` 关闭 vs 面板折叠**：
+  - 点击面板标题栏的「折叠」按钮仅隐藏底部终端面板（保持后台 shell 存活）。
+  - 点击终端标签上的 `×` 关闭按钮始终执行真实会话关闭（移除该标签并调用 `terminalService.dispose` 终止对应 PTY 进程树）；若关闭的是当前工作区最后一个底部终端标签，同步自动收起底部终端面板，下次再次展开时按既有 `ensureWorkspaceTerminalState` 懒创建新 PTY。
+- **主视图切换不误杀底部终端**：切换到「自动化」或「插件商店」主视图、或工作树执行范围短暂异步校验（`!executionReady`）期间，`<AnimatedTerminalPanel>` 仅在视觉与交互上隐藏而不从 React 树卸载，保留所有已打开工作区的底部终端会话。
+- **右侧栏终端会话级归属与自动回收**：
+  - 右侧栏终端保持会话级隔离（按 `ownerTaskId` 绑定当前会话或草稿）。
+  - 草稿会话首次发送晋升为正式持久化会话时，当前草稿名下的右侧栏终端标签随既有侧栏归属迁移到正式会话 ID，保持连续可见且不泄漏。
+  - 当所属会话被归档或永久删除（`subscribeTaskLifecycle`），或草稿在未晋升时被显式关闭/清理关联标签，同步调用 `sidePaneTerminalSessionRegistry.release(tab.id)` 销毁对应 xterm 与后台 PTY。
+
+### 3. Host 侧任务与交互内存镜像表按生命周期清理
+
+- `LCodeTaskServiceAdapter`：在整工作区 `releaseWorkspacePreparation` 及整目录 `deleteWorkspaceTasks` 结算广播完成后，按 `workspaceKey` 清理 `overlays`、`toolProjectionMemoryByTaskKey`、`liveToolProjectionsByTaskKey`、`apiRetryByTaskKey`、`backgroundTaskControlsByTaskKey`、`taskTargets` 及空闲无监听的 `taskEmitters` / `globalTaskEmitters`，避免删除项目后在 Host 堆内永久堆积已清除任务的墓碑与工具投影缓存。
+- `LCodeAgentService`：在工作区销毁（`disposeWorkspace` / 进程退出）及会话退订且无活跃路由时，同步按 `workspaceKey` / `sessionKey` 清理 `pendingPermissions`、`pendingUserInputs` 与 `sessionEventSequenceStates`。
+
+```mermaid
+sequenceDiagram
+  participant R1 as 旧 Renderer Port
+  participant Host as Window Local Host (Port Lease Table)
+  participant Term as TerminalService / FileWatcherService
+  participant R2 as 重载后新 Renderer Port
+
+  R1->>Host: terminal.create / file-watcher.watch
+  Host->>Term: 创建底层句柄并绑定到 R1 租约集
+  Note over R1,Host: Ctrl+R 刷新或崩溃导致 R1 MessagePort close
+  Host->>Term: 自动遍历销毁 R1 名下残留 PTY 与 watcher
+  Host->>Host: 对无活跃连接路由的本地工作区排程空闲对账
+  R2->>Host: AttachServicePort 建立独立新租约集
+```
+
+### 4. 本轮验证记录
+
+- 端口附件作用域单测（`attachmentResourceScope.test.ts`）通过，验证 `MessagePort` 关闭时仅销毁该端口自身仍在存活期的 PTY 与 `fs.watch` 句柄，不影响其他并发附件或已提前自然退出的终端。
+- 终端面板与右侧栏终端生命周期单测（`terminalLifecycle.test.ts`、`sidePaneTerminalSessionRegistry.test.ts`）3 项通过，验证底部终端末标签 `×` 销毁会话描述符并触发面板收起，以及右侧栏终端在草稿转正无缝迁移、未晋升草稿替换回收与会话归档/删除释放后台 PTY。
+- Host 任务内存表清理单测（`taskAdapterMemoryCleanup.test.ts`）通过，验证 `deleteWorkspaceTasks` 与 `releaseWorkspacePreparation` 后 `task.overlays` 与空 `task.taskEmitters` 归零。

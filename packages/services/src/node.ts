@@ -637,6 +637,10 @@ interface ManagedCuaHelperHostDispose {
 // 已授权主体常驻、甚至在 services 重建时再起一个 → 多实例/孤儿/权限主体泄漏。用与 ServiceCollection 绑定
 // 的 WeakMap 侧表登记，dispose 时统一终止（best-effort，不阻断其它资源回收）。
 const managedCuaHelperHosts = new WeakMap<ServiceCollection, ManagedCuaHelperHostDispose>();
+const managedBuiltinPluginPidResolvers = new WeakMap<
+  ServiceCollection,
+  () => ReadonlyMap<number, string>
+>();
 const providerRuntimes = new WeakMap<ServiceCollection, ProviderRuntime>();
 const providerProvisioningSources = new WeakMap<ServiceCollection, ProviderProvisioningSource>();
 const providerProvisioningTriggerDisposers = new WeakMap<
@@ -719,6 +723,13 @@ export function registerManagedCuaHelperHostForDispose(
   host: ManagedCuaHelperHostDispose,
 ): void {
   managedCuaHelperHosts.set(services, host);
+}
+
+/** Local Host 资源监控采样读取内置插件直管进程（如 Windows CUA Helper）的实时 PID 归属。 */
+export function getManagedBuiltinPluginPids(
+  services: ServiceCollection,
+): ReadonlyMap<number, string> | undefined {
+  return managedBuiltinPluginPidResolvers.get(services)?.();
 }
 
 export function registerHostApiNetworkTransportForDispose(
@@ -920,6 +931,9 @@ export function createCuaNodeHelperHost(options: {
   return {
     get running() {
       return host?.running ?? false;
+    },
+    get pid() {
+      return host?.pid ?? null;
     },
     get socketPath() {
       return host?.socketPath ?? null;
@@ -2704,6 +2718,12 @@ export function createLocalServices(options: {
       await defaultCuaProductHelperLifecycle.dispose();
     },
   });
+  // 原因：Windows CUA Helper 是由 Host 直接拉起的内置插件守护进程，不经过 CLI process/childProcesses，过去漏传 PID 导致其在资源监控中被误归为“基础服务 -> LCode”。
+  // 修复依据：把当前存活 Helper 的 PID 按 ServiceCollection 暴露给资源监控采样器，准确归入内置插件 computer-use。
+  managedBuiltinPluginPidResolvers.set(services, () => {
+    const pid = defaultCuaProductHelperLifecycle.peek()?.helper.host.pid;
+    return typeof pid === "number" && pid > 0 ? new Map([[pid, "computer-use"]]) : new Map();
+  });
   registerHostApiNetworkTransportForDispose(services, hostApiNetworkTransport);
   // disposer 注册完成后才排预热。若 createLocalServices 中途抛错，不能留下一个无人持有、却会在当前
   // 调用栈结束后才创建的高权限 Helper；若返回后立即 dispose，terminal fence 会先于 acquire 生效。
@@ -2888,6 +2908,7 @@ async function disposeOtherServiceResourcesAndWait(services: ServiceCollection):
         managedGitAuthorizationDisposers.delete(services);
         managedRuntimeEnvironmentDisposers.delete(services);
         managedCuaHelperHosts.delete(services);
+        managedBuiltinPluginPidResolvers.delete(services);
         sharedSqliteRepos.delete(services);
         providerProvisioningTriggerDisposers.delete(services);
         providerProvisioningSources.delete(services);

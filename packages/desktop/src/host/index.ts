@@ -1,21 +1,6 @@
-import { installProjectNativeRoutingOwner } from "@lcode/services/node";
 import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
 import { createWindowProjectNativeRouter } from "./windowProjectNativeRouter.js";
-/* eslint-disable max-lines -- Host 入口集中编排 local/remote service wiring，本次退出保护需要在同一处桥接 host 上报。 */
-/* eslint-disable max-lines -- host process 入口集中维护 local/remote 初始化和资源回收，realtime bridge 接入后先保持同文件收口。 */
-/**
- * Host Process 入口 —— 每个窗口对应一个独立的 host process
- *
- * 同一窗口的 Renderer 和手机 都 attachment 到这个 Host：
- *   Renderer / Mobile ←MessagePort→ Window Host
- *                                      ├─ local services
- *                                      └─ remote connection registry
- *
- * 启动流程：
- * 1. main 进程通过 Electron `utilityProcess.fork()` 创建本进程
- * 2. main 进程只发送一次 init-local 初始化窗口 Host
- * 3. 后续远端 connect / scoped attachment 都由同一 Host 处理
- */
+/* eslint-disable max-lines -- Host 入口集中编排窗口级 local/remote 服务、MessagePort 附件与退出回收边界。 */
 import {
   ChannelServer,
   LoggingChannelServer,
@@ -31,6 +16,7 @@ import {
   IConversationShareService,
   ICuaPipSessionService,
   IFileService,
+  IFileWatcherService,
   ILCodeAgentService,
   ILCodeSessionService,
   ILCodeTaskService,
@@ -39,6 +25,7 @@ import {
   IProviderSettingsService,
   IRuntimeEnvironmentService,
   ISettingService,
+  ITerminalService,
   IWindowControllerService,
   IWindowWorkspaceService,
   IWorktreeService,
@@ -55,6 +42,8 @@ import {
   createServiceLogger,
   createSettingServiceWithMigrations,
   ensureDeviceMid,
+  getManagedBuiltinPluginPids,
+  installProjectNativeRoutingOwner,
   disposeResourceSteps,
   disposeServiceResources,
   disposeServiceResourcesAndWait,
@@ -118,6 +107,7 @@ import { createRemoteConnectionProgressContext } from "@lcode/server/remote/remo
 import { getProviderAccountRelaySource } from "@lcode/services/node";
 import type { RemoteTarget } from "@lcode/shared";
 import { resolveAutomationSubmissionModelSelection } from "./automationModelSelection.js";
+import { createAttachmentResourceScope } from "./attachmentResourceScope.js";
 import { scopeConversationShareServiceForAttachment } from "./conversationShareAttachmentService.js";
 import {
   recordCronRunOutcomeBestEffort,
@@ -1247,6 +1237,8 @@ let activeLocalResourceTelemetry: IDisposable | null = null;
 // 资源管理器采样只在 main 请求时执行一次，Host 不维护任何周期定时器。
 const hostResourceUsageResponder = createHostResourceUsageResponder({
   getAgentService: () => activeServices?.getOptional(ILCodeAgentService),
+  getBuiltinPluginPids: () =>
+    activeServices ? (getManagedBuiltinPluginPids(activeServices) ?? new Map()) : new Map(),
   postMessage: (message) => parentPort?.postMessage(message),
 });
 let activeSessionRealtimePort: ReturnType<typeof createTaskRealtimeBridgeForHostInit> = null;
@@ -1736,31 +1728,34 @@ function createAttachmentServiceChannels(
     : undefined;
   services.register(IWindowControllerService, windowHostControllerRuntime.service);
   const controllerAttachment = windowHostControllerRuntime.createAttachmentService();
+  const resourceScope = createAttachmentResourceScope({
+    terminalService: services.getOptional(ITerminalService),
+    fileWatcherService: services.getOptional(IFileWatcherService),
+  });
   const overrides = new Map<string, unknown>([
     [IWindowControllerService.channelName, controllerAttachment],
   ]);
-  // 远端媒体必须按 attachment 的 clientMode 选择数据面：桌面使用 Host loopback Range，手机保持 inline。
+  if (resourceScope.terminalService)
+    overrides.set(ITerminalService.channelName, resourceScope.terminalService);
+  if (resourceScope.fileWatcherService)
+    overrides.set(IFileWatcherService.channelName, resourceScope.fileWatcherService);
+  // 远端媒体按 clientMode 选择数据面：桌面走 Host loopback Range，手机保持 inline。
   const remoteMediaPreviewProxy =
     attachmentScope.kind === "remote" && clientMode === "desktop-continuous"
       ? capabilities?.remoteMediaPreviewFactory?.(attachmentScope)
       : undefined;
-  if (remoteMediaPreviewProxy) {
+  if (remoteMediaPreviewProxy)
     overrides.set(IMediaPreviewService.channelName, remoteMediaPreviewProxy.service);
-  }
   const taskService = services.getOptional(ILCodeTaskService);
-  if (taskService) {
+  if (taskService)
     overrides.set(
       ILCodeTaskService.channelName,
       createControllerRoutedTaskService(taskService, attachmentScope),
     );
-  }
-  if (connectionScope) {
-    overrides.set(ILCodeAgentService.channelName, connectionScope.service);
-  }
+  if (connectionScope) overrides.set(ILCodeAgentService.channelName, connectionScope.service);
   const runtimeEnvironmentService = services.getOptional(IRuntimeEnvironmentService);
   if (runtimeEnvironmentService) {
-    // attachment 已由窗口连接注册表验证 remoteSessionId；这里只按真实 binding 约束 scope，
-    // 保留原 identity 到目标 Host，不创建环境缓存，也不暴露含 env/lease 的内部 resolver。
+    // attachment 已由连接注册表验证 remoteSessionId；按真实 binding 约束 scope，不暴露内部 resolver。
     overrides.set(
       IRuntimeEnvironmentService.channelName,
       createPublicRuntimeEnvironmentService(
@@ -1779,8 +1774,7 @@ function createAttachmentServiceChannels(
   }
   const conversationShareService = services.getOptional(IConversationShareService);
   if (conversationShareService) {
-    // Share service 若继续持有 raw Agent，会绕过当前 MessagePort 已握手的 trusted carrier，
-    // rowsRange 会以 connection untrusted 拒绝。必须复用同一 attachment connection scope。
+    // 分享服务复用当前 attachment 的 connectionScope，确保 rowsRange 携带已握手 trusted carrier。
     overrides.set(
       IConversationShareService.channelName,
       scopeConversationShareServiceForAttachment(
@@ -1813,15 +1807,21 @@ function createAttachmentServiceChannels(
       if (retired) return;
       retired = true;
       controllerAttachment.dispose();
+      void resourceScope.dispose();
       void remoteMediaPreviewProxy
         ?.dispose()
         .catch((error: unknown) =>
           logger.warn("failed to dispose remote media preview proxy", error),
         );
-      // 注册表可在外层 flow 链仍排队时退休 route；close 必须排在已接受的流控边沿之后。
+      // close 排在已接受的流控边沿之后；连接退订完成后对本地遗留保温工作区发起空闲对账。
       void updateFlow("closed")
         .catch(() => {})
-        .then(() => connectionScope?.dispose());
+        .then(() => connectionScope?.dispose())
+        .finally(() => {
+          if (attachmentScope.kind === "local") {
+            agentService?.reconcileIdleWorkspacesAfterDisconnect?.();
+          }
+        });
     },
   };
 }

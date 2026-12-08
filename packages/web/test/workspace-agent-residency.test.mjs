@@ -113,3 +113,41 @@ test(
     assert.equal(await keys(), "fixture-local,fixture-local");
   },
 );
+
+test(
+  "local warm pool caps zero-reference workspaces at 3 LRU entries and cold prewarm gate settles after 200ms",
+  { timeout: 120_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.clock.install();
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/workspace-agent-residency.html?leasesOnly`,
+    );
+    // Initial boot workspace settles immediately with 0ms delay.
+    assert.equal(await page.getByTestId("cold-prewarm-state").textContent(), "boot-ws:true");
+
+    // Rapid sweep across cold workspaces does not settle intermediate tab within 200ms window.
+    await page.getByRole("button", { name: "Switch sweep-a" }).click();
+    assert.equal(await page.getByTestId("cold-prewarm-state").textContent(), "sweep-a:false");
+    await page.clock.fastForward(80);
+    await page.getByRole("button", { name: "Switch sweep-b" }).click();
+    assert.equal(await page.getByTestId("cold-prewarm-state").textContent(), "sweep-b:false");
+    await page.clock.fastForward(150);
+    assert.equal(await page.getByTestId("cold-prewarm-state").textContent(), "sweep-b:false");
+    await page.clock.fastForward(60);
+    assert.equal(await page.getByTestId("cold-prewarm-state").textContent(), "sweep-b:true");
+
+    // Cycling 4 idle local workspaces immediately evicts the oldest (warm-1) while keeping 3 warm.
+    await page.getByRole("button", { name: "Cycle four warm workspaces" }).click();
+    const deadline = Date.now() + 5_000;
+    let suggestions = "";
+    while (Date.now() < deadline) {
+      await page.getByRole("button", { name: "List idle suggestions" }).click();
+      suggestions = (await page.getByTestId("idle-suggestions").textContent()) ?? "";
+      if (suggestions === "warm-1") break;
+    }
+    assert.equal(suggestions, "warm-1");
+  },
+);

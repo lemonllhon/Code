@@ -170,6 +170,10 @@ import { registerMemoryDiagnosticsProvider } from "#src/memoryDiagnostics.js";
 import { appendWorkspaceToFilesystemMcpServers } from "#src/session/mcpWorkspaceScope.js";
 
 import { resolveSessionImportProject } from "./sessionImportProject.js";
+import {
+  pruneTaskAdapterMemoryByTasks,
+  pruneTaskAdapterMemoryByWorkspace,
+} from "./taskAdapterMemoryCleanup.js";
 
 interface TaskOverlay {
   archived?: boolean;
@@ -182,8 +186,7 @@ interface TaskOverlay {
 interface CreateLCodeTaskServiceAdapterOptions {
   lcodeAgentService: ILCodeAgentService;
   taskIndexRepo?: TaskIndexRepo;
-  // syncer 现在持有 workspace emitter 和 broadcast 入口，adapter 必须共用同一实例，
-  // 否则 desktop-continuous 路径和 task adapter 路径的事件订阅会分裂成两份，UI 收不全。
+  // syncer 持有共享 workspace emitter 与广播入口，adapter 必须复用同一实例。
   taskIndexSyncer: LCodeTaskIndexSyncer;
   settingService?: Pick<ISettingService, "get"> & Partial<Pick<ISettingService, "mutateProject">>;
   cuaProductMcpServerResolver?: CuaProductMcpServerResolver;
@@ -272,6 +275,20 @@ export function createLCodeTaskServiceAdapter(
   const activePromptInputIds = new Map<string, InputId>();
   const toolProjectionMemoryByTaskKey = new Map<string, LCodeToolProjectionMemory>();
   const liveToolProjectionsByTaskKey = new Map<string, Map<string, LiveToolProjection>>();
+  const memoryTables = {
+    overlays,
+    taskTargets,
+    runtimeCommands,
+    runtimeCommandDrains,
+    apiRetryByTaskKey,
+    backgroundTaskControlsByTaskKey,
+    activePromptInputIds,
+    toolProjectionMemoryByTaskKey,
+    liveToolProjectionsByTaskKey,
+    streamedTurnKeys,
+    taskEmitters,
+    globalTaskEmitters,
+  };
   let liveToolProjectionOrder = 0;
   // 内存诊断计数器：只读各 per-task 表的 size。
   const memoryDiagnostics = registerMemoryDiagnosticsProvider("task", () => ({
@@ -283,8 +300,7 @@ export function createLCodeTaskServiceAdapter(
   const taskIndexRepo = options.taskIndexRepo ?? new TaskIndexRepo();
   const taskIndexSyncer = options.taskIndexSyncer;
 
-  // 之前 adapter 自带 notifySyncerSession 时把 syncer 视为可选；现在 syncer 是构造必填项，
-  // 简化为直接调用，避免每个 callsite 都做空判断。
+  // syncer 是构造必填项，直接调用。
   function notifySyncerSession(target: TaskTarget): void {
     taskIndexSyncer.ensureSessionSubscription({
       workspacePath: target.workspacePath,
@@ -1024,8 +1040,7 @@ export function createLCodeTaskServiceAdapter(
     overlays.set(key, { ...overlays.get(key), ...patch });
   }
 
-  // workspace emitter 已上提到 syncer，adapter 通过 syncer 获取共享 emitter，
-  // 保证 task adapter 路径和 desktop-continuous 路径走同一份订阅，UI 不会漏事件。
+  // workspace emitter 已上提到 syncer，adapter 与 desktop-continuous 路径共用订阅。
   function getWorkspaceEmitter(workspace: WorkspaceEventInput): Emitter<LCodeWorkspaceEvent> {
     return taskIndexSyncer.getWorkspaceEmitter(workspace);
   }
@@ -1050,13 +1065,13 @@ export function createLCodeTaskServiceAdapter(
   }
 
   function emitTaskEvent(params: TaskTarget, event: LCodeStreamEvent): void {
-    getTaskEmitter(params).fire(event);
-    getGlobalTaskEmitter(params.taskId).fire(event);
+    // 原因：过去无订阅时也调用 getTaskEmitter 懒创建 Emitter，导致所有历史任务都在内存表里永久残留空 Emitter。
+    // 修复依据：仅在已有订阅注册的 Emitter 上触发 fire。
+    taskEmitters.get(taskKey(params))?.fire(event);
+    globalTaskEmitters.get(params.taskId)?.fire(event);
   }
 
-  // 委托到 syncer，让 archive/rename/pin/delete 等 task 元数据变更和
-  // desktop-continuous 路径（turn.completed 等）走同一条广播通道。
-  // 设计修正：reason 必填，发射点必须声明变更类别。
+  // 委托到 syncer 统一广播任务元数据变更；reason 必填以声明变更类别。
   function emitWorkspaceTaskListChanged(
     params: {
       workspacePath: string;
@@ -1799,9 +1814,9 @@ export function createLCodeTaskServiceAdapter(
     },
 
     async releaseWorkspacePreparation(params): Promise<void> {
-      // 关闭 workspace UI 只会释放 RPC 使用方，不会自动终止已预热的 Agent。
-      // SSH/WSL Host 共享后仍存活，必须由原连接注册表的 owner/任务门禁按 workspaceKey 回收 runtime。
-      await options.lcodeAgentService.disposeWorkspace(normalizeWorkspaceParams(params));
+      const normalized = normalizeWorkspaceParams(params);
+      await options.lcodeAgentService.disposeWorkspace(normalized);
+      pruneTaskAdapterMemoryByWorkspace(memoryTables, workspaceKey(normalized));
     },
 
     async createTask(params): Promise<LCodeTaskCreateResult> {
@@ -1827,23 +1842,22 @@ export function createLCodeTaskServiceAdapter(
             ...target,
             sessionId: draftSessionId,
           });
-          if (requestedSelection) {
-            if (!sameModelSelection(snapshot.settings.model.current, requestedSelection)) {
-              // replayable 首发复用 draft session 时，draft 可能仍停在预热时的旧模型。
-              // 复用前必须同步 UI 当前模型，否则手机远控首发会显示新模型但真实请求仍用旧模型。
-              snapshot = await options.lcodeAgentService.setModel({
-                ...target,
-                sessionId: draftSessionId,
-                model: requestedSelection,
-              });
-            }
+          if (
+            requestedSelection &&
+            !sameModelSelection(snapshot.settings.model.current, requestedSelection)
+          ) {
+            // replayable 首发复用 draft session 时必须先对齐 UI 当前模型。
+            snapshot = await options.lcodeAgentService.setModel({
+              ...target,
+              sessionId: draftSessionId,
+              model: requestedSelection,
+            });
           }
           if (
             requestedSelection?.options?.reasoningLevel &&
             snapshot.settings.thoughtLevel.current !== requestedSelection.options.reasoningLevel
           ) {
-            // replayable 首发复用 draft session 时也必须以 UI 当前 thought_level 为准。
-            // 否则手机远控可能复用旧 draft session，导致首发请求沿用过期推理强度。
+            // 同步对齐 UI 当前 thought_level，避免沿用预热期的过期推理强度。
             snapshot = await options.lcodeAgentService.setThoughtLevel({
               ...target,
               sessionId: draftSessionId,
@@ -1851,11 +1865,8 @@ export function createLCodeTaskServiceAdapter(
             });
           }
         } catch (error) {
-          if (!isSessionMissingError(error)) {
-            throw error;
-          }
-          // 手机端草稿 session 和桌面一样只存在 agent runtime 内存里。
-          // 远端重连/agent 重启后旧 draftSessionId 可能失效；首发消费点降级新建，避免用户卡死。
+          if (!isSessionMissingError(error)) throw error;
+          // 远端重连或 Agent 重启后草稿 session 可能已失效，降级新建避免阻塞首发。
           logger.warn(undefined, "手机 replayable draft session 已失效，降级创建新 task", {
             draftSessionId,
             workspaceIdentity: target.workspaceIdentity ?? null,
@@ -1864,10 +1875,7 @@ export function createLCodeTaskServiceAdapter(
         }
       }
       if (!snapshot) {
-        // v4 createSession 命令已原生（desktop
-        // v4 UI 在用），但 replayable createTask 需要 mcpServers/model/importedHistory
-        // 载荷与 snapshot 返回值（task index 同步依赖），v4 命令面均未建模；
-        // 迁移属 v4 生命周期收口。
+        // replayable createTask 仍需 mcpServers 与完整 snapshot 返回值以同步 task index。
         snapshot = await options.lcodeAgentService.createSession({
           ...target,
           sessionTraceId: createSessionTraceId(),
@@ -1876,19 +1884,11 @@ export function createLCodeTaskServiceAdapter(
           thoughtLevel: requestedSelection?.options?.reasoningLevel,
           ...(params.automationId || params.deferPersistenceUntilFirstPrompt
             ? {
-                // automation / 闲时任务新建空 session 后会立即 sendText。session_input 有
-                // session 外键，必须让 V4 admission 在首发前统一持久化 session 主记录；
-                // 否则 create 返回成功后第一条 prompt 会稳定触发 FOREIGN KEY constraint failed。
+                // 由 V4 admission 在首发前统一持久化 session 主记录，避免 session_input 外键冲突。
                 persistence: "deferred" as const,
               }
             : {}),
-          ...(params.automationId
-            ? {
-                titleGenerationEnabled: false,
-              }
-            : {}),
-          // replayable task facade 创建 session 时同样会启动 runtime；
-          // 之前这里丢掉 mcpServers，导致手机远控路径和 desktop-continuous 的 MCP 行为不一致。
+          ...(params.automationId ? { titleGenerationEnabled: false } : {}),
           mcpServers,
         });
       }
@@ -2411,12 +2411,8 @@ export function createLCodeTaskServiceAdapter(
       }
     },
 
-    // grouped 视图任务内容由 sessions-index 提供；provider 过滤与 meta 翻译
-    // 随客户端 task 行 join 完成，此处仅保留结构读取。
-
+    // grouped 视图任务内容由 sessions-index 提供，此处仅读取结构并保持 auto-archive 触发。
     async listGroupedTaskViewStructure(params) {
-      // grouped 原始结构（不 join tasks 表）；任务内容由 sessions-index 提供，客户端 join。
-      // 与 listGroupedTaskView 同口径保留 auto-archive 触发（进入 grouped 视图时清理超期任务）。
       await runWorkspaceTaskAutoArchive(params.workspaceScopes);
       return taskIndexRepo.queryGroupedTaskViewStructure(params);
     },
@@ -2424,8 +2420,7 @@ export function createLCodeTaskServiceAdapter(
     async applyGroupedTaskViewOrder(params) {
       const result = await taskIndexRepo.applyGroupedTaskViewOrder({
         ...params,
-        // grouped 保存排序后的回包也必须继承列表查询的 glm provider 边界，
-        // 否则历史外部 provider 的 task 会通过未过滤的二次查询短暂回到 UI。
+        // 继承列表查询的 glm provider 边界，防止历史外部 provider 任务通过二次查询回到 UI。
         provider: GLM_PROVIDER,
       });
       for (const scope of params.workspaceScopes) {
@@ -2511,9 +2506,7 @@ export function createLCodeTaskServiceAdapter(
         taskId: params.taskId,
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
-        // 手机 replayable 首屏 snapshot 会先于后续 resumeTask 读取。
-        // 这里必须把 task meta 解析出的历史模型和 thoughtLevel 传进 session/resume，
-        // 避免冷恢复用 workspace/draft 默认配置污染 context window 与思考强度。
+        // 手机 replayable 首屏快照早于 resumeTask，需回填历史 model/thoughtLevel 防默认配置覆盖。
         model,
         thoughtLevel,
       });
@@ -2549,42 +2542,38 @@ export function createLCodeTaskServiceAdapter(
     async getTaskSnapshotWithEtag(params) {
       const startedAt = Date.now();
       const snapshot = await service.getTaskSnapshot(params);
+      const baseLog = {
+        clientMode: params.clientMode ?? "unknown",
+        messageLimit: params.messageLimit ?? null,
+        taskId: params.taskId,
+        workspaceIdentity: params.workspaceIdentity ?? null,
+        workspacePath: params.workspacePath,
+      };
       if (!snapshot) {
         logger.info(undefined, "[lcode-task-service] 历史快照 ETag 读取为空", {
-          clientMode: params.clientMode ?? "unknown",
+          ...baseLog,
           durationMs: Date.now() - startedAt,
-          messageLimit: params.messageLimit ?? null,
-          taskId: params.taskId,
-          workspaceIdentity: params.workspaceIdentity ?? null,
-          workspacePath: params.workspacePath,
         });
         return { snapshot: null };
       }
       const etagStartedAt = Date.now();
       const etag = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
       const etagDurationMs = Date.now() - etagStartedAt;
+      const stats = getTaskSnapshotMessageDiagnostics(snapshot);
       if (params.ifNoneMatch && params.ifNoneMatch === etag) {
         logger.info(undefined, "[lcode-task-service] 历史快照 ETag 命中缓存", {
-          clientMode: params.clientMode ?? "unknown",
+          ...baseLog,
           durationMs: Date.now() - startedAt,
           etagDurationMs,
-          messageLimit: params.messageLimit ?? null,
-          stats: getTaskSnapshotMessageDiagnostics(snapshot),
-          taskId: params.taskId,
-          workspaceIdentity: params.workspaceIdentity ?? null,
-          workspacePath: params.workspacePath,
+          stats,
         });
         return { snapshot: null, etag, notModified: true };
       }
       logger.info(undefined, "[lcode-task-service] 历史快照 ETag 生成完成", {
-        clientMode: params.clientMode ?? "unknown",
+        ...baseLog,
         durationMs: Date.now() - startedAt,
         etagDurationMs,
-        messageLimit: params.messageLimit ?? null,
-        stats: getTaskSnapshotMessageDiagnostics(snapshot),
-        taskId: params.taskId,
-        workspaceIdentity: params.workspaceIdentity ?? null,
-        workspacePath: params.workspacePath,
+        stats,
       });
       return { snapshot, etag };
     },
@@ -2875,7 +2864,9 @@ export function createLCodeTaskServiceAdapter(
     },
 
     async restartWorkspaceProcess(params): Promise<void> {
-      await options.lcodeAgentService.disposeWorkspace(normalizeWorkspaceParams(params));
+      const normalized = normalizeWorkspaceParams(params);
+      await options.lcodeAgentService.disposeWorkspace(normalized);
+      pruneTaskAdapterMemoryByWorkspace(memoryTables, workspaceKey(normalized));
     },
 
     async deleteWorkspaceTasks(params): Promise<void> {
@@ -2908,8 +2899,14 @@ export function createLCodeTaskServiceAdapter(
       for (const taskId of ids) {
         const target = { ...workspace, taskId };
         const meta = await taskIndexRepo.purgeTaskHistory(target);
-        setOverlay(target, { deleted: true });
         emitWorkspaceTaskListChanged(target, meta, "task_deleted");
+      }
+      // 原因：项目永久删除时 SQLite 与 CLI 会话已物理清除，过去逐条 setOverlay(deleted) 反而留下永不释放的内存墓碑（实测累积 61 条）。
+      // 修复依据：广播完 task_deleted 后直接按项目或组合任务集合清空 overlays/toolMemory/taskTargets 等内存表。
+      if (projectCombinationId) {
+        pruneTaskAdapterMemoryByTasks(memoryTables, workspaceKey(workspace), ids);
+      } else {
+        pruneTaskAdapterMemoryByWorkspace(memoryTables, workspaceKey(workspace));
       }
     },
     async deleteTask(params): Promise<void> {
@@ -2917,10 +2914,7 @@ export function createLCodeTaskServiceAdapter(
         ? await taskIndexRepo.purgeTaskHistory(params)
         : await updateIndexedTaskState(params, { deleted: true });
       setOverlay(params, { deleted: true });
-      // task_meta_changed 只会重拉普通 membership，不能表达持久删除语义；
-      // sessions-index 后续仍会返回 CLI 中保留的 session，必须用 task_deleted 让 UI
-      // 立即移除缓存并换代 deleted tombstone join，避免重启或 live upsert 后复活。
-      // 同时携带 meta，让桌面/远控的重复订阅能按同一事件去重 membership bump。
+      // 用 task_deleted 通知所有观察端换代 deleted tombstone join 并携带 meta 去重。
       emitWorkspaceTaskListChanged(params, meta, "task_deleted");
     },
 
@@ -2963,8 +2957,7 @@ export function createLCodeTaskServiceAdapter(
         }
       }
       if (result.deletedTaskIds.length > 0) {
-        // 根因：循环调用单条接口会逐项广播，驱动 Host 与 UI 各自全量重读。
-        // 批次完成只发一次 workspace 事件，仍使所有观察端换代 deleted membership，防止任务复活。
+        // 批次完成只广播一次 workspace 事件，使观察端换代 deleted membership 且避免全量重复重读。
         emitWorkspaceTaskListChanged(params, undefined, "task_deleted");
       }
       logger.info(undefined, "[ArchivedTaskDeletion] batch completed", {

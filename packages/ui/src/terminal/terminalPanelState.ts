@@ -114,7 +114,8 @@ export function closeTerminalSession(
   state: TerminalPanelState,
   sessionId: string,
 ): TerminalPanelState {
-  if (getTerminalSessionCloseAction(state, sessionId) !== "close-session") {
+  const action = getTerminalSessionCloseAction(state, sessionId);
+  if (action === "none") {
     return state;
   }
 
@@ -124,6 +125,17 @@ export function closeTerminalSession(
     return state;
   }
 
+  const { [sessionId]: _closedSession, ...nextSessions } = state.sessions;
+  if (action === "close-panel") {
+    // 原因：过去点击最后一个终端 tab 上的 × 只收起面板不移除 session，导致用户显式点关闭标签后后台 powershell + conhost 仍永久驻留。
+    // 修复依据：tab 上的 × 始终代表关闭并销毁该终端会话（收起保活仅由面板右上角折叠按钮承担）；最后一个 tab 被销毁时同步清空该 workspace 记录并由外层收起面板。
+    const { [session.workspaceKey]: _closedWorkspace, ...nextWorkspaces } = state.workspaces;
+    return {
+      sessions: nextSessions,
+      workspaces: nextWorkspaces,
+    };
+  }
+
   const closingIndex = workspace.sessionIds.indexOf(sessionId);
   const nextSessionIds = workspace.sessionIds.filter((id) => id !== sessionId);
   const fallbackSessionId = nextSessionIds[Math.max(0, closingIndex - 1)] ?? nextSessionIds[0];
@@ -131,7 +143,6 @@ export function closeTerminalSession(
     return state;
   }
 
-  const { [sessionId]: _closedSession, ...nextSessions } = state.sessions;
   return {
     sessions: nextSessions,
     workspaces: {
@@ -151,28 +162,17 @@ export function exitTerminalSession(
   activeWorkspaceKey: string,
 ): TerminalSessionExitResult {
   const session = state.sessions[sessionId];
-  const workspace = session ? state.workspaces[session.workspaceKey] : undefined;
-  if (!session || !workspace?.sessionIds.includes(sessionId)) {
+  const closeAction = getTerminalSessionCloseAction(state, sessionId);
+  if (!session || closeAction === "none") {
     return { state, action: "none" };
   }
 
-  if (workspace.sessionIds.length > 1) {
-    return {
-      state: closeTerminalSession(state, sessionId),
-      action: "close-session",
-    };
-  }
-
-  // PTY 自身已经退出时，最后一个 tab 不能像手动关闭那样只收起面板并保活。
-  // 这里同时删除 session/workspace 记录；重新打开该 workspace 时再由 ensure 懒创建新 PTY。
-  const { [sessionId]: _exitedSession, ...nextSessions } = state.sessions;
-  const { [session.workspaceKey]: _exitedWorkspace, ...nextWorkspaces } = state.workspaces;
   return {
-    state: {
-      sessions: nextSessions,
-      workspaces: nextWorkspaces,
-    },
-    action: session.workspaceKey === activeWorkspaceKey ? "close-panel" : "close-session",
+    state: closeTerminalSession(state, sessionId),
+    action:
+      closeAction === "close-panel" && session.workspaceKey === activeWorkspaceKey
+        ? "close-panel"
+        : "close-session",
   };
 }
 

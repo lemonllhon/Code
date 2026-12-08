@@ -81,12 +81,6 @@ import {
   lcodeProcessChildProcessesResultSchema,
   type LCodeProcessChildProcess,
   lcodeSkillsReferenceCatalogResultSchema,
-  lcodeWorkflowsDeleteResultSchema,
-  lcodeWorkflowsGetResultSchema,
-  lcodeWorkflowsListResultSchema,
-  lcodeWorkflowsMoveResultSchema,
-  lcodeWorkflowsRunsResultSchema,
-  lcodeWorkflowsUpdateMetaResultSchema,
   lcodePluginsResolveSuggestedReferenceResultSchema,
   lcodePluginOperationProgressNotificationSchema,
   lcodePluginsRestoreBuiltinResultSchema,
@@ -167,7 +161,6 @@ import type {
   LCodeProviderRuntimeHeadersRequestParams,
   LCodeSessionEvent,
   LCodeSessionRuntimePreferencesScope,
-  LCodeSavedWorkflowScope,
   LCodeStateUpdatedNotification,
   LCodeWorkspacePresentation,
   LCodeWorkspaceRef,
@@ -212,13 +205,6 @@ import type {
   LCodeAgentSetThoughtLevelParams,
   LCodeAgentPluginReferenceCatalogParams,
   LCodeAgentSkillReferenceCatalogParams,
-  LCodeAgentDeleteSavedWorkflowParams,
-  LCodeAgentGetSavedWorkflowParams,
-  LCodeAgentListSavedWorkflowRunsParams,
-  LCodeAgentListSavedWorkflowsParams,
-  LCodeAgentMoveSavedWorkflowParams,
-  LCodeAgentSavedWorkflowTarget,
-  LCodeAgentUpdateSavedWorkflowMetaParams,
   LCodeAgentResolveSuggestedPluginReferenceParams,
   LCodeAgentPluginViewParams,
   LCodeAgentUninstallPluginParams,
@@ -333,7 +319,12 @@ import { AutomationService } from "#src/session/automationService.js";
 import { AutomationRepo } from "#src/session/automationRepo.js";
 import { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
 import { LCodeAgentMcpStatusModeUnsupportedError } from "#src/lcode-agent/lcodeAgentErrors.js";
-import { resolveV4ConversationCommand } from "#src/lcode-agent/v4CommandClientResolution.js";
+import {
+  resolveV4ConversationCommand,
+  tryGetExistingReadOnlyClient,
+} from "#src/lcode-agent/v4CommandClientResolution.js";
+import { createLCodeAgentIdleWatchdog } from "#src/lcode-agent/lcodeAgentIdleWatchdog.js";
+import { createSavedWorkflowOperations } from "#src/lcode-agent/savedWorkflowOperations.js";
 import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
 import type {
   AgentStartupSource,
@@ -476,22 +467,6 @@ function buildWorkspaceRef(params: LCodeAgentWorkspaceTarget): LCodeWorkspaceRef
     remoteSessionId: params.remoteSessionId,
     workspaceKey: resolveWorkspaceKey(params),
   };
-}
-
-// 已保存工作流的 target 是否带 workspace：项目档、以及
-// GUI 项目组里明说 `scope:"global"` 的动作都带 workspacePath；只给 `{ scope: "global" }` 的
-// 全局组动作不带，交给 services 自选载体。
-function savedWorkflowTargetHasWorkspace(
-  params: LCodeAgentSavedWorkflowTarget,
-): params is LCodeAgentWorkspaceTarget & { scope?: LCodeSavedWorkflowScope } {
-  return typeof (params as Partial<LCodeAgentWorkspaceTarget>).workspacePath === "string";
-}
-
-// 只在 `scope` 有定义时下推到 RPC params：不给 scope 的项目档保持与今天逐字一致的线上形状。
-function savedWorkflowScopeParam(params: LCodeAgentSavedWorkflowTarget): {
-  scope?: LCodeSavedWorkflowScope;
-} {
-  return params.scope === undefined ? {} : { scope: params.scope };
 }
 
 function ensurePluginManagementWorkspacePath(): string {
@@ -869,6 +844,8 @@ interface CreateLCodeAgentServiceOptions extends Omit<
   mcpStatusIdleTimeoutMs?: number;
   /** 插件控制面结清后保留期；执行 chat 不使用此策略。 */
   pluginIdleTimeoutMs?: number;
+  /** 本地工作区无活跃会话订阅路由时的 Host 兜底空闲巡检保留期。 */
+  unleasedWorkspaceIdleTimeoutMs?: number;
   worktreeService?: import("../worktree/contract.js").IWorktreeService;
   projectExecutionSetService?: import("../project-execution-set/contract.js").ProjectExecutionSetHostService;
   /** 执行 Host 的持久 admission；后台读取和重启同样不能重新占用已关闭的工作树。 */
@@ -1166,8 +1143,14 @@ export function createLCodeAgentService(
   }
   const v4SubscriptionRoutes = new Map<string, V4SubscriptionRoute>();
   const v4RouteKeyByOwnership = new Map<string, string>();
+  const idleWatchdog = createLCodeAgentIdleWatchdog({
+    timeoutMs: options?.unleasedWorkspaceIdleTimeoutMs,
+    listLiveWorkspaces: () => processManager.listLiveWorkspaces(),
+    releaseIdleWorkspace: (target) => releaseIdleWorkspaceInternal(target),
+  });
   const v4RouteRuntimeRestartDisposable = processManager.onRuntimeRestarted(({ workspaceKey }) => {
     clearV4SubscriptionRoutes(workspaceKey);
+    idleWatchdog.clearWorkspace(workspaceKey);
     cuaOperationTurnTracker?.clearWorkspaceKey(workspaceKey);
   });
   const sessionEventSequenceStates = new Map<string, SessionEventSequenceState>();
@@ -1277,14 +1260,16 @@ export function createLCodeAgentService(
       return;
     }
     activeClientsByWorkspaceKey.delete(workspaceKey);
-    // Interaction preference 是 CLI 进程内存态；runtime 换代后即使 app revision
-    // 未变化也必须重新同步，不能沿用旧 client 的完成 Promise。
     interactionPreferenceSyncByWorkspaceKey.delete(workspaceKey);
+    for (const seqKey of sessionEventSequenceStates.keys()) {
+      if (seqKey.startsWith(`${workspaceKey}:`)) sessionEventSequenceStates.delete(seqKey);
+    }
   }
 
   const runtimeLifecycleDisposable = processManager.onRuntimeLifecycle((event) => {
     if (event.state !== "unavailable") return;
     clearV4SubscriptionRoutes(event.workspaceKey);
+    idleWatchdog.clearWorkspace(event.workspaceKey);
     // 协议关闭、进程崩溃或请求超时时，runtime 可能不会再发送 turn-failed/
     // session-closed，也不一定能成功启动下一代 runtime。必须在 unavailable 这个权威
     // 生命周期边界清掉 CUA tracker，否则 Windows 顶部提示和 Helper 恢复门控会永久残留。
@@ -1720,14 +1705,29 @@ export function createLCodeAgentService(
     const routeKey = v4SubscriptionRouteKey(route);
     v4RouteKeyByOwnership.set(ownershipKey, routeKey);
     v4SubscriptionRoutes.set(routeKey, route);
+    idleWatchdog.onRouteAdded(workspace, topic);
   }
 
-  function forgetV4SubscriptionRoute(route: V4SubscriptionRoute): void {
+  function forgetV4SubscriptionRoute(
+    route: V4SubscriptionRoute,
+    workspace?: LCodeAgentWorkspaceTarget,
+  ): void {
     const routeKey = v4SubscriptionRouteKey(route);
-    v4SubscriptionRoutes.delete(routeKey);
+    if (!v4SubscriptionRoutes.delete(routeKey)) return;
     const ownershipKey = v4SubscriptionOwnershipKey(route);
     if (v4RouteKeyByOwnership.get(ownershipKey) === routeKey) {
       v4RouteKeyByOwnership.delete(ownershipKey);
+    }
+    idleWatchdog.onRouteRemoved(route.workspaceKey, route.topic);
+    if (
+      workspace &&
+      route.topic.startsWith("conversation/") &&
+      ![...v4SubscriptionRoutes.values()].some(
+        (other) => other.workspaceKey === route.workspaceKey && other.topic === route.topic,
+      )
+    ) {
+      const sessionId = route.topic.slice("conversation/".length);
+      if (sessionId) pendingInteractionCleanup.clearSession({ ...workspace, sessionId });
     }
   }
 
@@ -1780,7 +1780,7 @@ export function createLCodeAgentService(
     // 退订只作用于已有路由；旧运行时已退出时，拉起新进程也无法退订旧订阅。
     const client = processManager.getExistingClient(params);
     if (client !== route.client) {
-      forgetV4SubscriptionRoute(route);
+      forgetV4SubscriptionRoute(route, params);
       return;
     }
     await client.request(
@@ -1792,9 +1792,7 @@ export function createLCodeAgentService(
       },
       lcodeProtocolEmptyResultSchema,
     );
-    // request 在途时 runtime restart/重订阅可用相同 route key 建立新对象；
-    // 迟到旧 response 只能清理它自己的 generation，不能按复合 key 删除新 route。
-    if (isCurrentV4SubscriptionRoute(route)) forgetV4SubscriptionRoute(route);
+    if (isCurrentV4SubscriptionRoute(route)) forgetV4SubscriptionRoute(route, params);
   }
 
   async function resyncV4Route(params: LCodeAgentConversationResyncParams, topicPrefix: string) {
@@ -3159,11 +3157,7 @@ export function createLCodeAgentService(
         appliedSnapshot = snapshot;
       }
     })();
-    // 让 v4 冷恢复（没有 per-request flag 通道）也能拿到工具面。旧 CLI method-not-found 降级忽略。
-    // CLI 缺省即 false，且每个 agent 进程只服务一个 workspace，门禁关闭时不发请求（对未实现该
-    // 方法的旧 CLI/测试假客户端零打扰）。
-    // 模式的 workspace 级事实，在允许任何 session 工作前同步给 CLI，v4 冷恢复也才拿得到工具面。
-    // 关闭时不发请求（CLI 缺省即 false，对旧 CLI/测试假客户端零打扰）。
+    // work-mode 的 workspace 级事实在允许会话工作前同步给 CLI；门禁关闭时不发请求。
     const dynamicWorkflowPolicyReady = (async () => {
       if (!(await resolveDynamicWorkflowGate())) return;
       try {
@@ -3202,11 +3196,14 @@ export function createLCodeAgentService(
       workspaceKey,
       workspacePath: params.workspacePath,
     });
+    idleWatchdog.noteWorkspaceActivity(params);
     return entry;
   }
 
   async function getClient(params: LCodeAgentWorkspaceTarget, startupSource?: AgentStartupSource) {
     const workspaceKey = resolveWorkspaceKey(params);
+    processManager.cancelIdleWorkspaceRelease(params);
+    idleWatchdog.noteWorkspaceActivity(params);
     processManager.getExistingClient(params)?.noteOperationActivity();
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
     if (active?.modelExecutionEnabled && isReusableActiveClientEntry(params, active)) {
@@ -3304,53 +3301,30 @@ export function createLCodeAgentService(
     return client;
   }
 
-  // 全局工作流的载体运行时选择：
-  // 调用方只给 `{ scope: "global" }` 不带 workspace 时，先复用任一已活跃的**本地** runtime
-  // （existing-only 语义：只看 activeClientsByWorkspaceKey，绝不为此拉起新进程），否则回落到
-  // 管理面 workspace——照 getPluginManagementClient 先例用专用 pluginProcessManager 拉一个控制面
-  // runtime。选它而非 getOrStartReadOnlyClient 的理由：workflows/* 是无会话、不依赖 provider/model
-  // 就绪的 workspace 级方法，管理面进程正是为这种「不寄居真实项目」的控制面能力准备的，且不会因
-  // 真实 workspace 生命周期被 watchdog 回收；getOrStartReadOnlyClient 反而会把这个合成 workspace
-  // 塞进 activeClientsByWorkspaceKey 并跑一遍交互偏好同步，污染会话 client map。两条路径都在本机，
-  // homedir() 即用户家目录，全局根 `~/.lcode/workflows/` 因此解析到真实目录。
-  // 远程 runtime（SSH/WSL identity 或带 remoteSessionId）的 home 不是本机，绝不选它当载体。
-  function isLocalActiveWorkspaceClient(workspace: LCodeAgentWorkspaceTarget): boolean {
-    return (
-      !workspace.remoteSessionId &&
-      !(workspace.workspaceIdentity && isRemoteWorkspaceIdentity(workspace.workspaceIdentity))
-    );
-  }
-
-  async function resolveGlobalSavedWorkflowCarrier(): Promise<{
-    client: LCodeProtocolClient;
-    workspace: LCodeWorkspaceRef;
-  }> {
-    for (const active of activeClientsByWorkspaceKey.values()) {
-      if (!isLocalActiveWorkspaceClient(active.workspace)) {
-        continue;
+  const savedWorkflowOperations = createSavedWorkflowOperations({
+    findReusableLocalClient: () => {
+      for (const active of activeClientsByWorkspaceKey.values()) {
+        if (
+          active.workspace.remoteSessionId ||
+          (active.workspace.workspaceIdentity &&
+            isRemoteWorkspaceIdentity(active.workspace.workspaceIdentity))
+        )
+          continue;
+        if (isReusableActiveClientEntry(active.workspace, active)) {
+          return { client: active.client, workspace: active.workspace };
+        }
       }
-      // disposed / stale entry 的清理语义与 getReadOnlyClient(existing-only) 一致：
-      // isReusableActiveClientEntry 会顺手清掉已回收的 entry，然后我们跳过它继续找。
-      if (!isReusableActiveClientEntry(active.workspace, active)) {
-        continue;
-      }
-      return { client: active.client, workspace: buildWorkspaceRef(active.workspace) };
-    }
-    const managementWorkspace = { workspacePath: ensurePluginManagementWorkspacePath() };
-    const client = await getPluginManagementClient();
-    return { client, workspace: buildWorkspaceRef(managementWorkspace) };
-  }
-
-  // 五个 workflows/* 方法的载体：带 workspace 就直通（项目档，或 GUI 项目组里明说 scope 的动作），
-  // 只给 `scope:"global"` 时交给 services 自选本机载体。
-  async function resolveSavedWorkflowCarrier(
-    params: LCodeAgentSavedWorkflowTarget,
-  ): Promise<{ client: LCodeProtocolClient; workspace: LCodeWorkspaceRef }> {
-    if (savedWorkflowTargetHasWorkspace(params)) {
-      return { client: await getReadOnlyClient(params), workspace: buildWorkspaceRef(params) };
-    }
-    return resolveGlobalSavedWorkflowCarrier();
-  }
+      return null;
+    },
+    getExistingWorkspaceClient: (target) => processManager.getExistingClient(target) ?? undefined,
+    getPluginManagementClient: async () => ({
+      client: await getPluginManagementClient(),
+      workspace: { workspacePath: ensurePluginManagementWorkspacePath() },
+    }),
+    withMaintenanceWorkspaceClient: (target, run) =>
+      processManager.withMaintenanceClient(target, run),
+    wireChatClient: (client, target) => wireClient(client, target, "chat"),
+  });
 
   // mcp/list 专用：与插件管理命令隔离进程，见 mcpStatusProcessManager 处的说明。
   async function getMcpStatusClient(): Promise<LCodeProtocolClient> {
@@ -3361,6 +3335,7 @@ export function createLCodeAgentService(
   }
 
   function disposeLocalState(): void {
+    idleWatchdog.dispose();
     stoppedCheckouts.clear();
     accountProviderConfigUnsubscribe?.();
     accountProviderConfigUnsubscribe = undefined;
@@ -3484,11 +3459,25 @@ export function createLCodeAgentService(
     return envelope;
   }
 
+  async function releaseIdleWorkspaceInternal(params: LCodeAgentWorkspaceTarget): Promise<boolean> {
+    const workspaceKey = resolveWorkspaceKey(params);
+    cancelWaitingWorkspaceStartup(workspaceKey);
+    if (params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity))
+      return false;
+    if (
+      sameRuntimeWorkspacePath(params.workspacePath, getConversationWorkspaceDir()) &&
+      !idleWatchdog.hasOtherLiveLocalWorkspace(workspaceKey)
+    )
+      return false;
+    return processManager.releaseIdleWorkspace(params);
+  }
+
   async function disposeWorkspace(params: LCodeAgentWorkspaceTarget): Promise<void> {
     const workspaceKey = resolveWorkspaceKey(params);
     // 释放先取消 provider-ready continuation，防止迟到启动越过工作树生命周期 fence。
     cancelWaitingWorkspaceStartup(workspaceKey);
     clearV4SubscriptionRoutes(workspaceKey);
+    idleWatchdog.clearWorkspace(workspaceKey);
     cuaOperationTurnTracker?.clearWorkspaceKey(workspaceKey);
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
     if (active) invalidateWorkspaceClient(workspaceKey, active.client);
@@ -4161,9 +4150,10 @@ export function createLCodeAgentService(
           workspacePath: params.workspacePath,
           message: error instanceof Error ? error.message : String(error),
         });
-        // 插件列表只读取 CLI plugin metadata。若旧 agent 进程还活着但协议不回包，
-        // 第一次 plugins/list 超时后不能继续复用 stale client。process manager 会在超时时回收该 client，
-        // 这里对幂等的列表请求重试一次，让设置页可从重新拉起的 app-server 自动恢复。
+        // 原因与修复依据：onRequestTimeout 的探活是异步的，立即重试前必须先显式回收超时插件进程以避免复用挂死客户端。
+        pluginProcessManager.disposeWorkspace({
+          workspacePath: ensurePluginManagementWorkspacePath(),
+        });
         return await requestPluginsList();
       }
     },
@@ -4193,71 +4183,7 @@ export function createLCodeAgentService(
       );
     },
 
-    // 已保存工作流的 GUI 中枢：与 Skill catalog 同一条
-    // workspace agent client 路径；文件在 workspace 里，远程 workspace 就在远端进程里扫。
-    // 全局档：载体由 resolveSavedWorkflowCarrier 选，
-    // `scope` 只在有定义时下推。
-    async listSavedWorkflows(params: LCodeAgentListSavedWorkflowsParams) {
-      const { client, workspace } = await resolveSavedWorkflowCarrier(params);
-      return client.request(
-        lcodeProtocolMethods.workflowsList,
-        { workspace, ...savedWorkflowScopeParam(params) },
-        lcodeWorkflowsListResultSchema,
-      );
-    },
-
-    async getSavedWorkflow(params: LCodeAgentGetSavedWorkflowParams) {
-      const { client, workspace } = await resolveSavedWorkflowCarrier(params);
-      return client.request(
-        lcodeProtocolMethods.workflowsGet,
-        { workspace, name: params.name, ...savedWorkflowScopeParam(params) },
-        lcodeWorkflowsGetResultSchema,
-      );
-    },
-
-    async updateSavedWorkflowMeta(params: LCodeAgentUpdateSavedWorkflowMetaParams) {
-      const { client, workspace } = await resolveSavedWorkflowCarrier(params);
-      return client.request(
-        lcodeProtocolMethods.workflowsUpdateMeta,
-        { workspace, name: params.name, meta: params.meta, ...savedWorkflowScopeParam(params) },
-        lcodeWorkflowsUpdateMetaResultSchema,
-      );
-    },
-
-    async deleteSavedWorkflow(params: LCodeAgentDeleteSavedWorkflowParams) {
-      const { client, workspace } = await resolveSavedWorkflowCarrier(params);
-      return client.request(
-        lcodeProtocolMethods.workflowsDelete,
-        { workspace, name: params.name, ...savedWorkflowScopeParam(params) },
-        lcodeWorkflowsDeleteResultSchema,
-      );
-    },
-
-    async listSavedWorkflowRuns(params: LCodeAgentListSavedWorkflowRunsParams) {
-      const { client, workspace } = await resolveSavedWorkflowCarrier(params);
-      return client.request(
-        lcodeProtocolMethods.workflowsRuns,
-        {
-          workspace,
-          ...(params.name === undefined ? {} : { name: params.name }),
-          limit: params.limit,
-          ...savedWorkflowScopeParam(params),
-        },
-        lcodeWorkflowsRunsResultSchema,
-      );
-    },
-
-    // 把全局档搬回项目档（只此一向）：
-    // `workspace` 必带，既是载体又是目标项目（协议处理器据它算项目根），因此走
-    // getReadOnlyClient(params) 直通，不经全局载体选择。
-    async moveSavedWorkflow(params: LCodeAgentMoveSavedWorkflowParams) {
-      const client = await getReadOnlyClient(params);
-      return client.request(
-        lcodeProtocolMethods.workflowsMove,
-        { workspace: buildWorkspaceRef(params), name: params.name },
-        lcodeWorkflowsMoveResultSchema,
-      );
-    },
+    ...savedWorkflowOperations,
 
     async resolveSuggestedPluginReference(params: LCodeAgentResolveSuggestedPluginReferenceParams) {
       const client = await getPluginManagementClient();
@@ -4917,24 +4843,31 @@ export function createLCodeAgentService(
         resourceRelease?: true;
       },
     ): Promise<boolean> {
-      const client = params.resourceRelease
-        ? await getReadOnlyClient(params)
-        : await getClient(params);
-      const result = await client.request(
-        lcodeProtocolMethods.sessionClose,
-        {
-          sessionId: params.sessionId,
-          ...(params.resourceRelease ? { resourceRelease: true } : {}),
-          ...(params.expectedPersistence
-            ? { expectedPersistence: params.expectedPersistence }
-            : {}),
-        },
-        lcodeSessionCloseResultSchema,
-      );
-      if (params.resourceRelease && (!result.closed || !result.residency))
-        throw new Error("Agent did not provide a resource-release stop receipt");
-      // 兼容尚未返回 closed 字段、但已成功执行普通 close 的 Agent。
-      return result.closed ?? true;
+      const requestClose = async (client: LCodeProtocolClient) => {
+        const result = await client.request(
+          lcodeProtocolMethods.sessionClose,
+          {
+            sessionId: params.sessionId,
+            ...(params.resourceRelease ? { resourceRelease: true } : {}),
+            ...(params.expectedPersistence
+              ? { expectedPersistence: params.expectedPersistence }
+              : {}),
+          },
+          lcodeSessionCloseResultSchema,
+        );
+        if (params.resourceRelease && (!result.closed || !result.residency))
+          throw new Error("Agent did not provide a resource-release stop receipt");
+        return result.closed ?? true;
+      };
+      if (params.resourceRelease) {
+        // 原因与修复依据：多仓库执行集释放冷成员目录时，无存活/启动中进程意味着零内存会话，直接回 true 避免拉起常驻进程。
+        if (!processManager.hasLiveOrStartingRuntime(params)) return true;
+        return processManager.withMaintenanceClient(params, (client) => {
+          wireClient(client, params, "chat");
+          return requestClose(client);
+        });
+      }
+      return requestClose(await getClient(params));
     },
 
     async cleanupWorktreeSessions(params) {
@@ -4975,12 +4908,13 @@ export function createLCodeAgentService(
         throw new Error(
           "scope-mismatch: runtime rebind must use the origin workspace maintenance lane",
         );
-      // 环境升级只维护既有持久 session；沿 cleanup 的只读载体，不启动模型或新业务会话。
-      const client = await getReadOnlyClient(params);
-      return client.request(
-        lcodeProtocolMethods.sessionWorktreeRebind,
-        rebind,
-        lcodeSessionWorktreeRebindResultSchema,
+      // 原因与修复依据：工作树环境重绑只维护既有持久会话，改走临时维护租约避免在冷源工作区残留无租约进程。
+      return processManager.withMaintenanceClient(params, (client) =>
+        client.request(
+          lcodeProtocolMethods.sessionWorktreeRebind,
+          rebind,
+          lcodeSessionWorktreeRebindResultSchema,
+        ),
       );
     },
 
@@ -5088,22 +5022,26 @@ export function createLCodeAgentService(
           ),
         );
       }
-      const client =
-        (request.operation.port === "filesystem" &&
-          [
-            "stat",
-            "readTextFile",
-            "readBinaryFile",
-            "readTextFileRange",
-            "inspectInstructions",
-            "listDirectory",
-            "searchFiles",
-            "searchText",
-          ].includes(request.operation.method)) ||
-        request.operation.method === "close" ||
-        request.operation.method === "cancelCall"
+      const isCloseOrCancel =
+        request.operation.method === "close" || request.operation.method === "cancelCall";
+      const client = isCloseOrCancel
+        ? await tryGetExistingReadOnlyClient(params, (target) =>
+            getReadOnlyClient(target, "existing-only"),
+          )
+        : request.operation.port === "filesystem" &&
+            [
+              "stat",
+              "readTextFile",
+              "readBinaryFile",
+              "readTextFileRange",
+              "inspectInstructions",
+              "listDirectory",
+              "searchFiles",
+              "searchText",
+            ].includes(request.operation.method)
           ? await getReadOnlyClient(params)
           : await getClient(params);
+      if (!client) return encodeProjectNativeValue(undefined);
       return client.request(
         PROJECT_NATIVE_METHOD,
         {
@@ -5385,7 +5323,11 @@ export function createLCodeAgentService(
     async setConnectionFlowStateV4(params: LCodeAgentConnectionFlowParams) {
       const trusted = readTrustedLCodeAgentV4Connection(params);
       if (!trusted) throw new Error("fault.connection.flowControlUntrusted");
-      const client = await getReadOnlyClient(params);
+      // 原因与修复依据：端口关闭或背压流控只作用于存活运行时；改用 existing-only 防止 flow=closed 反唤醒已回收进程。
+      const client = await tryGetExistingReadOnlyClient(params, (target) =>
+        getReadOnlyClient(target, "existing-only"),
+      );
+      if (!client) return;
       await client.request(
         V4_METHODS.connectionFlow,
         { connectionId: trusted.connectionId, state: params.state },
@@ -6181,12 +6123,11 @@ export function createLCodeAgentService(
     },
 
     async releaseIdleWorkspace(params): Promise<boolean> {
-      if (
-        (params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity)) ||
-        sameRuntimeWorkspacePath(params.workspacePath, getConversationWorkspaceDir())
-      )
-        return false;
-      return processManager.releaseIdleWorkspace(params);
+      return releaseIdleWorkspaceInternal(params);
+    },
+
+    reconcileIdleWorkspacesAfterDisconnect(graceMs?: number): void {
+      idleWatchdog.reconcileAfterPortDisconnect(graceMs);
     },
 
     disposeAll(): void {

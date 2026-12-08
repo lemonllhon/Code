@@ -10,6 +10,7 @@ export function setConnectionFlowState(
     | "attachmentUploads"
     | "configPublishers"
     | "controlReservations"
+    | "disconnectedSessionIds"
     | "flushStates"
     | "host"
     | "indexPublishers"
@@ -21,6 +22,11 @@ export function setConnectionFlowState(
 ): void {
   const params = v4ConnectionFlowParamsSchema.parse(rawParams);
   if (params.state === "closed") {
+    for (const state of gateway.flushStates.values()) {
+      if (state.connectionId === params.connectionId) {
+        gateway.disconnectedSessionIds.add(state.sessionId);
+      }
+    }
     gateway.pausedConnections.delete(params.connectionId);
     clearConnectionFlushTimers(gateway, params.connectionId);
     gateway.attachmentUploads.clearConnection(params.connectionId);

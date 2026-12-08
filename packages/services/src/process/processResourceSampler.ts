@@ -7,6 +7,10 @@ import {
   type HostResourceUsageProcess,
   type LCodeProcessChildProcess,
 } from "@lcode/shared";
+import {
+  createWindowsProcessTableProbe,
+  parseWindowsProcessTable,
+} from "./windowsProcessTableProbe.js";
 
 /**
  * 资源管理器 Host 侧采样。
@@ -23,7 +27,6 @@ const WINDOWS_TABLE_TIMEOUT_MS = 5_000;
 const TABLE_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 /** Linux /proc 的 utime/stime 固定按 USER_HZ=100 输出，与内核 HZ 无关。 */
 const LINUX_CLOCK_TICKS_PER_SECOND = 100;
-const WINDOWS_100NS_PER_MS = 10_000;
 /** 上一轮 cputime 基线在这么久没被再次看到后丢弃（pid 复用防护） */
 const CPU_BASELINE_TTL_MS = 60_000;
 
@@ -37,9 +40,11 @@ interface ProcessResourceRow {
   command: string;
 }
 
-type ProcessResourceTableReader = (
+type ProcessResourceTableReader = ((
   signal?: AbortSignal,
-) => Promise<ProcessResourceRow[] | undefined>;
+) => Promise<ProcessResourceRow[] | undefined>) & {
+  getExcludedRootPids?: () => ReadonlySet<number>;
+};
 
 interface ExecFileResult {
   error?: unknown;
@@ -152,30 +157,6 @@ export function parseLinuxVmRssKb(content: string): number {
   return match ? Number(match[1]) : 0;
 }
 
-/** PowerShell 输出：`pid ppid workingSetBytes cpu100ns name...` */
-function parseWindowsProcessTable(stdout: string): ProcessResourceRow[] {
-  const rows: ProcessResourceRow[] = [];
-  for (const line of stdout.split(/\r?\n/)) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*(.*)$/.exec(line);
-    if (!match) continue;
-    const pid = parseNonNegativeInteger(match[1]);
-    const ppid = parseNonNegativeInteger(match[2]);
-    const workingSetBytes = parseNonNegativeInteger(match[3]);
-    const cpu100ns = parseNonNegativeInteger(match[4]);
-    if (pid === undefined || pid <= 0 || ppid === undefined || workingSetBytes === undefined)
-      continue;
-    if (cpu100ns === undefined) continue;
-    rows.push({
-      pid,
-      ppid,
-      rssKb: Math.round(workingSetBytes / 1024),
-      cpuTimeMs: cpu100ns / WINDOWS_100NS_PER_MS,
-      command: (match[5] ?? "").trim(),
-    });
-  }
-  return rows;
-}
-
 interface CreateProcessResourceTableReaderOptions {
   platform?: NodeJS.Platform;
   execFile?: ExecFileFn;
@@ -191,17 +172,26 @@ export function createProcessResourceTableReader(
   const execFile = options.execFile ?? defaultExecFile;
 
   if (platform === "win32") {
+    if (!options.execFile) {
+      const probe = createWindowsProcessTableProbe();
+      const reader: ProcessResourceTableReader = async (signal) => {
+        const stdout = await probe.readStdout({
+          timeoutMs: WINDOWS_TABLE_TIMEOUT_MS,
+          maxBufferBytes: TABLE_MAX_BUFFER_BYTES,
+          signal,
+        });
+        return stdout === undefined ? undefined : parseWindowsProcessTable(stdout);
+      };
+      reader.getExcludedRootPids = () => probe.getExcludedRootPids();
+      return reader;
+    }
     return async (signal) => {
       signal?.throwIfAborted();
+      const cmd =
+        "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} {3} {4}' -f $_.ProcessId, $_.ParentProcessId, $_.WorkingSetSize, ($_.KernelModeTime + $_.UserModeTime), $_.Name }";
       const result = await execFile(
         "powershell.exe",
-        [
-          "-NoLogo",
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} {3} {4}' -f $_.ProcessId, $_.ParentProcessId, $_.WorkingSetSize, ($_.KernelModeTime + $_.UserModeTime), $_.Name }",
-        ],
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", cmd],
         {
           timeout: WINDOWS_TABLE_TIMEOUT_MS,
           maxBuffer: TABLE_MAX_BUFFER_BYTES,
@@ -270,6 +260,7 @@ export interface ProcessResourceSample {
 
 export interface ProcessResourceSampler {
   sample(signal?: AbortSignal): Promise<Map<number, ProcessResourceSample> | undefined>;
+  getExcludedRootPids?(): ReadonlySet<number>;
 }
 
 interface CreateProcessResourceSamplerOptions {
@@ -286,6 +277,7 @@ export function createProcessResourceSampler(
   const baselines = new Map<number, { cpuTimeMs: number; at: number; command: string }>();
 
   return {
+    getExcludedRootPids: () => options.readTable.getExcludedRootPids?.() ?? new Set(),
     async sample(signal) {
       const rows = await options.readTable(signal);
       // 关窗后的迟到 IO 不能改变下一次打开窗口的采样基线。
@@ -343,6 +335,8 @@ interface AttributeHostProcessTreeOptions {
   agents: readonly HostResourceUsageAgent[];
   /** Host 直接管理的内置插件进程（如 Windows CUA Helper）：pid → 插件名 */
   builtinPluginPids?: ReadonlyMap<number, string>;
+  /** 采样探针自身的根 PID 集合；其自身及后代子树（如 powershell + conhost）不计入业务进程 */
+  excludedRootPids?: ReadonlySet<number>;
 }
 
 type Owner =
@@ -439,9 +433,10 @@ export function attributeHostProcessTree(
 
   const rows: HostResourceUsageProcess[] = [];
   const visited = new Set<number>([options.hostPid]);
+  const excludedRoots = options.excludedRootPids;
   const visit = (pid: number, inheritedOwner: Owner | undefined): void => {
     for (const childPid of childrenByParent.get(pid) ?? []) {
-      if (visited.has(childPid)) continue;
+      if (visited.has(childPid) || excludedRoots?.has(childPid)) continue;
       visited.add(childPid);
       const sample = options.samples.get(childPid);
       if (!sample) continue;
@@ -453,9 +448,9 @@ export function attributeHostProcessTree(
   };
   visit(options.hostPid, undefined);
 
-  // Agent 注册表里已知但不在 Host 子树下的进程（极端情况：ppid 被重排为 1）也补进来，避免拓扑丢行。
+  // Agent 注册表里已知但不在 Host 子树下的进程也补进来，避免拓扑丢行。
   for (const [pid, owner] of ownerRoots) {
-    if (visited.has(pid)) continue;
+    if (visited.has(pid) || excludedRoots?.has(pid)) continue;
     const sample = options.samples.get(pid);
     if (!sample) continue;
     visited.add(pid);

@@ -27,9 +27,8 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import { TID_APP_HEADER } from "@lcode/shared";
-// 保活：workspace tab 真正关闭时，按 workspaceKey 回收 side pane terminal 的常驻 PTY/xterm。
-// 对称下侧 Terminal.tsx 的 openWorkspaceKeys 回收。
-import { sidePaneTerminalSessionRegistry } from "@/terminal/sidePaneTerminalSessionRegistry.js";
+import { useOpenWorkspaceExecutionKeys } from "@/app-shell/useOpenWorkspaceExecutionKeys.js";
+import { requestDraftSidePanePromotion } from "@/terminal/sidePaneTerminalLifecycle.js";
 import { V4WorkspaceChatArea } from "@/v4/V4WorkspaceChatArea.js";
 import {
   V4SplitPaneEntryProvider,
@@ -471,45 +470,26 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     () => readStoredWorkspaceSidebarWidthPx() ?? WORKSPACE_SIDEBAR_DEFAULT_WIDTH_PX,
   );
   const workspaceSidebarPanelWidthPxRef = useRef(workspaceSidebarPanelWidthPx);
-  const [visitedExecutionScopes, setVisitedExecutionScopes] = useState<Record<string, string[]>>(
-    {},
-  );
   const executionKey = executionIdentity?.trim() || executionPath;
-  useEffect(() => {
-    if (!executionReady) return;
-    setVisitedExecutionScopes((previous) =>
-      previous[workspaceKey]?.includes(executionKey)
-        ? previous
-        : { ...previous, [workspaceKey]: [...(previous[workspaceKey] ?? []), executionKey] },
-    );
-  }, [executionReady, executionKey, workspaceKey]);
-  const openWorkspaceKeys = useMemo(() => {
-    const keys = workspaceTabs.map((tab) => tab.workspaceIdentity?.trim() || tab.workspacePath);
-    return [
-      ...new Set([
-        ...keys,
-        ...keys.flatMap((key) => visitedExecutionScopes[key] ?? []),
-        ...(executionReady ? [executionKey] : []),
-      ]),
-    ];
-  }, [workspaceTabs, executionReady, executionKey, visitedExecutionScopes]);
-  // 保活回收：workspace tab 真正关闭（从 openWorkspaceKeys 移除）时，回收属于该 workspace 的
-  // side pane terminal 常驻 session（杀 PTY + 销 xterm），避免孤儿进程泄漏。
-  // 切 workspace 不会让 workspaceKey 离开这个集合，所以保活的 session 不受影响。
-  // 对称下侧 Terminal.tsx:145-177 的 openWorkspaceKeys 回收逻辑。
-  useEffect(() => {
-    const retained = new Set(openWorkspaceKeys);
-    sidePaneTerminalSessionRegistry.releaseByPredicate(
-      (entry) => Boolean(entry.workspaceKey) && !retained.has(entry.workspaceKey),
-    );
-  }, [openWorkspaceKeys]);
+  const openWorkspaceKeys = useOpenWorkspaceExecutionKeys({
+    workspaceTabs,
+    workspaceKey,
+    executionKey,
+    executionReady,
+  });
   const isSidebarPanelVisible = isSidebarVisible;
   const {
     panelRef: terminalPanelRef,
     panelElementRef: terminalPanelElementRef,
     isVisible: isTerminalVisible,
   } = useAnimatedResizablePanel({
-    open: isTerminalOpen,
+    // 原因：切到自动化或插件商店主视图时若直接卸载 AnimatedTerminalPanel，会销毁所有已打开项目的底部终端 PTY。
+    // 修复依据：主视图切换只折叠并隐藏面板，保持已渲染的 Terminal 挂载保活；首次打开前仍由 hasRenderedTerminal 保证零初始化开销。
+    open:
+      isTerminalOpen &&
+      executionReady &&
+      workspaceMainView !== "automations" &&
+      workspaceMainView !== "plugin-store",
     expandedSize: "30%",
     rememberExpandedSize: true,
   });
@@ -1315,9 +1295,12 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   // createSession/fork 后接入既有选择路径；删除会话后回 draft。
   const handleV4SessionCreated = useCallback(
     (sessionId: string) => {
+      if (activeTaskId === null) {
+        requestDraftSidePanePromotion(workspaceKey, sessionId);
+      }
       handleSelectTask(workspaceAbsPath, sessionId, workspaceIdentity);
     },
-    [handleSelectTask, workspaceAbsPath, workspaceIdentity],
+    [activeTaskId, handleSelectTask, workspaceAbsPath, workspaceIdentity, workspaceKey],
   );
   // 草稿态 composer contextHeader：workspace 切换菜单 +
   // Git 分支切换器，与旧 ChatView 空态 contextHeaderContent 同构。壳级能力
@@ -1401,8 +1384,11 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   const handleV4SessionDeleted = useCallback(() => {
     if (activeTaskId) {
       for (const tab of sidePaneState?.tabs ?? []) {
-        if (tab.type === "selection-side-chat" && tab.parentSessionId === activeTaskId) {
-          handleCloseSidePaneTab(tab.id);
+        if (
+          (tab.type === "selection-side-chat" && tab.parentSessionId === activeTaskId) ||
+          (tab.type === "terminal" && tab.ownerTaskId === activeTaskId)
+        ) {
+          void handleCloseSidePaneTab(tab.id);
         }
       }
     }
@@ -2150,37 +2136,33 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                     </div>
                   </section>
                 </ResizablePanel>
-                {executionReady &&
-                workspaceMainView !== "automations" &&
-                workspaceMainView !== "plugin-store" ? (
-                  <AnimatedTerminalPanel
-                    frameClassName={cn(
-                      isSidePaneVisible
-                        ? "rounded-[var(--workspace-panel-radius)] border border-border"
-                        : resolveWorkspaceShellWindowChromeClass({
-                            isMacDesktop,
-                            isWindowsDesktop,
-                            isLinuxDesktop,
-                            macOSMajorVersion: desktopWindowChromeState?.macOSMajorVersion,
-                            isWindowsMaximized: desktopWindowChromeState?.isMaximized ?? false,
-                            supportsNativeRoundedCorners:
-                              desktopWindowChromeState?.supportsNativeRoundedCorners ?? null,
-                          }),
-                      "rounded-t-[var(--workspace-panel-radius)] border-t",
-                    )}
-                    services={services}
-                    workspaceAbsPath={executionPath}
-                    workspaceIdentity={executionIdentity}
-                    executionScope={terminalExecutionScope}
-                    openWorkspaceKeys={openWorkspaceKeys}
-                    isVisible={isTerminalVisible}
-                    isWindowsDesktop={isWindowsDesktop}
-                    panelRef={terminalPanelRef}
-                    panelElementRef={terminalPanelElementRef}
-                    onClose={() => setIsTerminalOpen(false)}
-                    onOpenBrowserUrl={handleOpenBrowserUrl}
-                  />
-                ) : null}
+                <AnimatedTerminalPanel
+                  frameClassName={cn(
+                    isSidePaneVisible
+                      ? "rounded-[var(--workspace-panel-radius)] border border-border"
+                      : resolveWorkspaceShellWindowChromeClass({
+                          isMacDesktop,
+                          isWindowsDesktop,
+                          isLinuxDesktop,
+                          macOSMajorVersion: desktopWindowChromeState?.macOSMajorVersion,
+                          isWindowsMaximized: desktopWindowChromeState?.isMaximized ?? false,
+                          supportsNativeRoundedCorners:
+                            desktopWindowChromeState?.supportsNativeRoundedCorners ?? null,
+                        }),
+                    "rounded-t-[var(--workspace-panel-radius)] border-t",
+                  )}
+                  services={services}
+                  workspaceAbsPath={executionPath}
+                  workspaceIdentity={executionIdentity}
+                  executionScope={terminalExecutionScope}
+                  openWorkspaceKeys={openWorkspaceKeys}
+                  isVisible={isTerminalVisible}
+                  isWindowsDesktop={isWindowsDesktop}
+                  panelRef={terminalPanelRef}
+                  panelElementRef={terminalPanelElementRef}
+                  onClose={() => setIsTerminalOpen(false)}
+                  onOpenBrowserUrl={handleOpenBrowserUrl}
+                />
               </ResizablePanelGroup>
             </ResizablePanel>
             {/* Browser Guest Host 必须与主视图路由解耦，避免 automations/plugin

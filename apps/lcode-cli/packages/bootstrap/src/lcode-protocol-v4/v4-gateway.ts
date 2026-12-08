@@ -294,6 +294,10 @@ export class ConversationV4Gateway {
     return lifecycle.hasConversationSubscribers(this.state, sessionId);
   }
 
+  hasDisconnectedSubscriberHistory(sessionId: string): boolean {
+    return this.state.disconnectedSessionIds.has(sessionId);
+  }
+
   hasWorkKeepingAgentResident(): boolean {
     const state = this.state;
     if (

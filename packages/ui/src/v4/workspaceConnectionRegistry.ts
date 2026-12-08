@@ -13,6 +13,7 @@ import { remoteAgentServiceGeneration } from "@/lib/remoteAgentServiceGeneration
 import { ReplaceableConversationTransport } from "@/v4/replaceableConversationTransport.js";
 import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
 import type { ConversationTransport } from "@/v4/transport.js";
+import { forgetSettledColdWorkspacePrewarm } from "@/v4/composer/coldWorkspacePrewarmGate.js";
 import { logger } from "@/logger.js";
 
 /** 注册表需要的 agentService 窄面（= conversation transport 的依赖面，便于测试注入）。 */
@@ -81,10 +82,14 @@ interface RegistryEntry {
   stale: boolean;
   /** 本机项目从侧栏移除或归档后标记：末位 lease release 时跳过 10 分钟保温直接执行空闲回收。 */
   reclaimOnRelease: boolean;
+  /** 进入零引用保温的单调序号，供本地保温池超出容量上限时按 LRU 淘汰最老空闲项目。 */
+  idleSequence: number;
+  workspaceKey: string;
   requestIdleWorkspaceReclaim?: () => Promise<boolean>;
 }
 
 const registry = new Map<string, RegistryEntry>();
+let nextIdleSequence = 0;
 
 /** 本机 endpoint 的保留键（与 sessionsIndexRegistry / task list shardKey 口径一致）。 */
 const LOCAL_WORKSPACE_CONNECTION_ENDPOINT = "__base__";
@@ -96,6 +101,8 @@ const LOCAL_WORKSPACE_CONNECTION_ENDPOINT = "__base__";
  * SessionDataLayer 仍保持 30 秒回收渲染订阅。
  */
 const WORKSPACE_CONNECTION_KEEP_WARM_MS = 600_000;
+/** 本地零引用保温池容量上限：最多保留最近 3 个空闲项目，超出时对最老零引用条目立即触发空闲回收。 */
+const MAX_WARM_LOCAL_WORKSPACES = 3;
 
 /** 注册表条目键 = endpoint + workspaceKey（同 workspaceKey 不同 endpoint 不共用）。 */
 function buildWorkspaceConnectionKey(scope: WorkspaceConnectionScope): string {
@@ -116,6 +123,7 @@ function flushIdleReclaim(entry: RegistryEntry): void {
     clearTimeout(entry.keepWarmTimer);
     entry.keepWarmTimer = null;
   }
+  forgetSettledColdWorkspacePrewarm(entry.workspaceKey);
   if (registry.get(entry.key) === entry) {
     registry.delete(entry.key);
   }
@@ -127,6 +135,22 @@ function flushIdleReclaim(entry: RegistryEntry): void {
     .catch((error: unknown) =>
       logger.warn("[v4-workspace] on-idle Agent release failed", { error }),
     );
+}
+
+function evictOverflowWarmLocalWorkspaces(): void {
+  const idleLocals = [...registry.values()]
+    .filter(
+      (candidate) =>
+        !candidate.stale &&
+        candidate.replaceableTransport === null &&
+        candidate.refCount <= 0 &&
+        candidate.keepWarmTimer !== null,
+    )
+    .sort((left, right) => left.idleSequence - right.idleSequence);
+  while (idleLocals.length > MAX_WARM_LOCAL_WORKSPACES) {
+    const oldest = idleLocals.shift();
+    if (oldest) flushIdleReclaim(oldest);
+  }
 }
 
 function releaseEntry(entry: RegistryEntry): void {
@@ -160,6 +184,7 @@ function releaseEntry(entry: RegistryEntry): void {
     return;
   }
   // 关 pane ≠ 停 session：延迟退订，防布局抖动期间反复建连/退订。
+  entry.idleSequence = ++nextIdleSequence;
   entry.keepWarmTimer = setTimeout(() => {
     if (registry.get(entry.key) !== entry) return;
     // 根因：旧保温计时只卸载了 Renderer，预热进程失去视图后仍长期驻留。
@@ -181,6 +206,9 @@ function releaseEntry(entry: RegistryEntry): void {
     refCount: 0,
     status: "keep_warm",
   });
+  if (entry.replaceableTransport === null) {
+    evictOverflowWarmLocalWorkspaces();
+  }
 }
 
 /** 只读探查当前同代连接中已就绪的会话投影，不增加引用计数、不触发连接创建。 */
@@ -269,6 +297,8 @@ export function acquireWorkspaceConnection(
       keepWarmTimer: null,
       stale: false,
       reclaimOnRelease: false,
+      idleSequence: 0,
+      workspaceKey: scope.workspaceIdentity?.trim() || scope.workspacePath,
       requestIdleWorkspaceReclaim,
     };
     registry.set(key, entry);
@@ -324,6 +354,7 @@ export function acquireWorkspaceConnection(
 export function evictWorkspaceConnection(scope: WorkspaceConnectionScope): void {
   const existing = registry.get(buildWorkspaceConnectionKey(scope));
   if (!existing) return;
+  forgetSettledColdWorkspacePrewarm(existing.workspaceKey);
   registry.delete(existing.key);
   existing.stale = true;
   existing.reclaimOnRelease = false;

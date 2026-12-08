@@ -9,11 +9,11 @@ import {
   parseHelperBootstrapRequest,
   type HelperHealth,
 } from "@lcode/lcode-cua/broker";
-import { HELPER_CONTROL_PROTOCOL } from "@lcode/lcode-cua/broker/server";
-import type {
-  CuaHelperHandle,
-  CuaHelperTransportRestartResult,
-  CuaProductHelperHost,
+import {
+  HELPER_CONTROL_PROTOCOL,
+  type CuaHelperHandle,
+  type CuaHelperTransportRestartResult,
+  type CuaProductHelperHost,
 } from "@lcode/lcode-cua/broker/server";
 
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
@@ -50,6 +50,7 @@ type CuaHelperTransportHandle = Pick<
 >;
 
 export type ManagedCuaProductHelperHost = CuaProductHelperHost & {
+  readonly pid?: number | null;
   stop(): Promise<void>;
   checkHealth(timeoutMs?: number): Promise<unknown>;
   waitForTransport?(timeoutMs?: number): Promise<CuaHelperTransportHandle>;
@@ -70,8 +71,7 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
   private readonly helperName: string;
   private readonly authority: string;
   private handle: CuaHelperHandle | null = null;
-  // 只要 transport_ready 已经对外 resolve，Agent 就可能已经持有这组凭据；即使 full health
-  // 尚未完成，后续可恢复启动也必须复用它。显式 stop 会清掉该状态，避免 dispose 后复活旧 pipe。
+  // transport_ready 对外 resolve 后后续恢复需复用该凭据；显式 stop 会清除以防复活旧 pipe。
   private lastAgentVisibleTransport: Pick<CuaHelperHandle, "socketPath"> | null = null;
   private current: Generation | null = null;
   private lifecycleTail: Promise<void> = Promise.resolve();
@@ -111,6 +111,9 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
   get running(): boolean {
     return this.handle !== null;
   }
+  get pid(): number | null {
+    return this.handle?.pid ?? this.current?.child.pid ?? null;
+  }
   get socketPath(): string | null {
     return this.handle?.socketPath ?? null;
   }
@@ -131,22 +134,16 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
     }
     const pending = this.transportReadyInFlight;
     if (!pending) return Promise.reject(new Error(`${this.helperName} is not starting`));
-    // 调用方通常会再套同一份有界 startup 预算；这里的本地 timer 保护直接调用者，
-    // 避免 transport promise 因 Helper 永久不回消息而悬挂。
+    // 本地超时保护直接调用者，避免 Helper 永久不回消息导致 transport promise 悬挂。
     return new Promise<CuaHelperTransportHandle>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error(`${this.helperName} transport timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
+      const timer = setTimeout(
+        () => reject(new Error(`${this.helperName} transport timed out after ${timeoutMs}ms`)),
+        timeoutMs,
+      );
       timer.unref?.();
       pending.then(
-        (handle) => {
-          clearTimeout(timer);
-          resolve(handle);
-        },
-        (error) => {
-          clearTimeout(timer);
-          reject(error);
-        },
+        (handle) => (clearTimeout(timer), resolve(handle)),
+        (error) => (clearTimeout(timer), reject(error)),
       );
     });
   }
@@ -156,8 +153,7 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
     if (this.startInFlight && this.startInFlightEpoch === stopEpoch) return this.startInFlight;
     this.createTransportReadyPromise();
     const transportReady = this.transportReadyInFlight;
-    // start() 既是 cold-start 入口，也是异常退出后的按需恢复入口。Host 已经暴露过的
-    // Agent-facing tuple 必须优先复用；只有从未暴露过 tuple（或显式 stop 后已清理）才 fresh。
+    // 已暴露过的 Agent-facing tuple 优先复用；从未暴露或显式 stop 后才走 fresh 启动。
     const preservedTransport = this.lastAgentVisibleTransport ?? undefined;
     const tracked = this.enqueue(() => this.startNow(stopEpoch, preservedTransport))
       .catch((error) => {

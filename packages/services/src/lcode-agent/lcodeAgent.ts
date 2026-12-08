@@ -906,6 +906,8 @@ export interface ILCodeAgentService {
   disposeWorkspace(params: LCodeAgentWorkspaceTarget): Promise<void>;
   /** 本地桌面视图归零后建议检查现存 Agent；支持与否由目标 Host 决定。 */
   releaseIdleWorkspace?(params: LCodeAgentWorkspaceTarget): Promise<boolean>;
+  /** 渲染端口断开/重载后对账无活跃会话路由的本地遗留工作区。 */
+  reconcileIdleWorkspacesAfterDisconnect?(graceMs?: number): void;
   disposeAll(): void;
 }
 

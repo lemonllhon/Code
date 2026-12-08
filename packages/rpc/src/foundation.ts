@@ -151,6 +151,10 @@ export class Emitter<T> implements IDisposable {
     };
   }
 
+  get hasListeners(): boolean {
+    return this.listeners.size > 0;
+  }
+
   fire(event: T): void {
     if (this.disposed) {
       return;

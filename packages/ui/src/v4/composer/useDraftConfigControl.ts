@@ -1,11 +1,7 @@
 import { applyComposerPermissionGrant } from "@/v4/composer/composerPermissionGrant.js";
 import { applyComposerSpeedFallback } from "@/v4/composer/composerSpeedFallback.js";
 /* eslint-disable max-lines -- Composer 草稿 owner 同时收口选择、正文与提交生命周期，保持单一状态边界。 */
-// Composer 的模型、Plan 与正文使用同一 scope 草稿；Session 为它们提供初始化种子。
-// 当前任务权限跟随 Runtime 新事实；菜单 ACK 后同步草稿，Prewarm 不覆盖用户选择。
-//
-// Workspace presentation 水合只提供 mode 与 slash commands；模型候选、能力和首选值
-// 统一来自目标 Host ModelSelectionView。
+import { useColdWorkspacePrewarmSettled } from "./coldWorkspacePrewarmGate.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LCODE_AGENT_PROVIDER, resolveExecutionState, resolveSessionDefaults } from "@lcode/shared";
 import { applyComposerPlanTransition } from "@/v4/composer/composerPlanTransition.js";
@@ -77,12 +73,12 @@ function shouldHydrateWorkspaceCatalog(params: {
   const hasModePresentation = params.configOptions.some(
     (option) => option.category === "mode" && option.type === "select",
   );
-  // slashCommands 属于 workspace identity，不会随已有 session projection 恢复。
-  // 因此已有 session 只要目录为空也必须独立水合；mode 目录也不再借模型目录间接提供。
+  // slashCommands 属 workspace identity，已有 session 目录为空或缺少 mode 目录时均需独立水合。
   return params.slashCommands.length === 0 || !hasModePresentation;
 }
 
 interface DraftConfigControl {
+  coldPrewarmSettled: boolean;
   modelCatalogRead: ModelSelectionRead;
   modelSelectionRead: ModelSelectionRead;
   modelCatalogView: ModelSelectionView | null;
@@ -402,10 +398,18 @@ export function useDraftConfigControl(params: {
     [draftRootScopeId, scopeId, scopeKey, workspaceIdentity, workspacePath],
   );
 
-  // ── workspace 目录水合（见文件头说明）──
-  // 目录已 ready（reload/广播/上次水合写过）则跳过；否则读取最小 workspace presentation。
+  // ── workspace 目录水合 ──
   const workspaceCatalogRequested = draft.text.trimStart().startsWith("/");
+  const coldPrewarmSettled = useColdWorkspacePrewarmSettled({
+    workspaceKey,
+    immediate:
+      sessionId !== null ||
+      workspaceCatalogRequested ||
+      useLCodeSessionStore.getState().getWorkspaceState(workspacePath, workspaceIdentity)
+        .configOptionsStatus === "ready",
+  });
   useEffect(() => {
+    if (!coldPrewarmSettled) return;
     const isDraft = sessionId === null;
     const store = useLCodeSessionStore.getState();
     const workspaceState = store.getWorkspaceState(workspacePath, workspaceIdentity);
@@ -413,10 +417,6 @@ export function useDraftConfigControl(params: {
       !agentStartupAllowed ||
       (shouldDeferDraftRuntime(sessionId, workspaceIdentity) && !workspaceCatalogRequested)
     ) {
-      // 目录水合也会拉起 CLI；只关闭 prewarm 不足以修复远端连接即占满内存的问题。
-      // V4 目录水合曾在无模型时直接进入 RPC，虽然 Host 不会启动 CLI，
-      // renderer 仍会把正常等待态记成 hydration error。readiness 未通过时保持 idle；
-      // registry 就绪后依赖变化会自动重新进入本 effect。
       store.setConfigOptionsStatus(workspacePath, "idle", workspaceIdentity);
       return;
     }
@@ -432,16 +432,13 @@ export function useDraftConfigControl(params: {
     });
     logger.debug("[v4-workspace-catalog] hydration check", {
       catalogScope: isDraft ? "draft" : "known-session",
+      configOptionsStatus: workspaceState.configOptionsStatus,
+      flightInProgress: workspaceCatalogHydrationFlights.has(workspaceKey),
       hasModePresentation,
       hasSlashCommandCatalog,
-      flightInProgress: workspaceCatalogHydrationFlights.has(workspaceKey),
-      configOptionsStatus: workspaceState.configOptionsStatus,
       workspaceKey,
     });
-    const existingFlight = workspaceCatalogHydrationFlights.get(workspaceKey);
-    if (existingFlight) {
-      return;
-    }
+    if (workspaceCatalogHydrationFlights.has(workspaceKey)) return;
     if (!shouldHydrateCatalog) {
       return;
     }
@@ -485,6 +482,7 @@ export function useDraftConfigControl(params: {
       });
     workspaceCatalogHydrationFlights.set(workspaceKey, flight);
   }, [
+    coldPrewarmSettled,
     workspaceCatalogRequested,
     agentStartupAllowed,
     displayProvider,
@@ -588,6 +586,7 @@ export function useDraftConfigControl(params: {
     modelCatalogRead,
     modelSelectionRead,
     modelCatalogView,
+    coldPrewarmSettled,
     draftConfig,
     draftConfigRef,
     resolveInitialDraftConfig,

@@ -44,6 +44,15 @@ export function createPendingInteractionCleanup<TClient>(
       }
     },
 
+    clearSession(target: LCodeAgentSessionTarget): void {
+      const prefix = `${deps.sessionKey(target)}\u0000`;
+      for (const map of [deps.pendingPermissions, deps.pendingUserInputs]) {
+        for (const entryKey of map.keys()) {
+          if (entryKey.startsWith(prefix)) map.delete(entryKey);
+        }
+      }
+    },
+
     onSessionEvent(workspace: LCodeAgentWorkspaceTarget, event: LCodeSessionEvent): void {
       if (event.type !== "permission.resolved") return;
       const requestId = readRecordString(event.payload, "requestId");

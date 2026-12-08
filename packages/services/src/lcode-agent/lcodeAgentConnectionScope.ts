@@ -612,9 +612,9 @@ export function createLCodeAgentConnectionScope(
     for (const entry of owned.values()) {
       if (workspaceKey(entry.target) === invalidatedWorkspaceKey) forget(entry);
     }
-    for (const key of forwardedFlowStateByRoute.keys()) {
-      if (key.startsWith(`${invalidatedWorkspaceKey}\0`)) {
-        forwardedFlowStateByRoute.delete(key);
+    for (const map of [forwardedFlowStateByRoute, attachmentFlowRoutes]) {
+      for (const key of map.keys()) {
+        if (key.startsWith(`${invalidatedWorkspaceKey}\0`)) map.delete(key);
       }
     }
     const invalidatedPending = [...pendingByOwnership.values()]

@@ -1472,6 +1472,7 @@ export function SessionPane({
     modelCatalogRead,
     modelSelectionRead,
     modelCatalogView,
+    coldPrewarmSettled,
     draftConfig,
     draftConfigRef,
     resolveInitialDraftConfig,
@@ -3337,12 +3338,11 @@ export function SessionPane({
     ],
   );
 
-  // ── 草稿态 v4 draft session 预热（m5）──
-  // pane 未绑定会话时后台建 phase=draft 会话作预热载体：配置写 CAS 直达、首发复用。
-  // 对外绑定语义不变（shell activeTaskId 仍 null），预热会话只是 pane 内部 effective 订阅目标。
+  // ── 草稿态 v4 draft session 预热（m5）：未绑会话且冷态稳定后创建纯内存草稿承载配置与首发复用 ──
   const { binding: prewarmBinding } = useDraftSessionPrewarm({
     enabled:
       sessionId === null &&
+      coldPrewarmSettled &&
       // 远端空白草稿的后台预热曾立即拉起完整 Agent/MCP，1 GiB 主机会在连接时耗尽内存。
       !shouldDeferDraftRuntime(sessionId, workspaceIdentity) &&
       draftAgentStartupAllowed &&

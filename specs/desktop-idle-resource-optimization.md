@@ -347,3 +347,23 @@ pnpm benchmark:desktop-memory --executable <安装程序绝对路径> --output <
 ### 本次方案交付检查
 
 2026-10-23 在当前工作区执行：`pnpm typecheck`、`pnpm lint` 均通过；本轮三个文档 / 索引文件的格式检查通过。方案中的链接、完整源码 / 测试路径、20个场景编号及所改种子的文件存在性已核验，YAML解析与节点ID唯一性检查通过。这些结果只证明当前基线与方案文件的检查状态，不代表P0–P5新增策略和验收已经执行。
+
+## 9. 资源监控采样去自污染与 Windows CUA Helper 归属收口
+
+### 产品规则与状态所有者
+
+- **资源监控采样探针自排除与单驻复用（所有者：`processResourceSampler`）**：
+  - Windows 下读取进程资源表时，采样器唯一持有探针子进程生命周期，并将探针自身 `pid`（及其派生的 `conhost.exe` 等后代子树）从 `attributeHostProcessTree` 归因结果中显式剔除，禁止将资源监控自身的采样进程渲染为「基础服务」业务负载。
+  - 资源监控窗口打开连续采样期间，Windows 进程表读取器复用单个驻留无窗口 PowerShell 管道会话执行 `Get-CimInstance Win32_Process`，并在连续空闲（如关窗停止采样后 5 秒无新请求）或信号中断/进程退出时自动关闭该探针进程，消除每秒冷启动 `.NET / powershell.exe` 带来的 ~80 MiB 瞬时工作集与 CPU 抖动。
+- **Host 直管内置插件进程归属补齐（所有者：Local Host 服务集合 + `hostResourceUsage`）**：
+  - Local Host 向 `createHostResourceUsageResponder` 注入 `getBuiltinPluginPids`，实时上报存活的 `WindowsCuaHelperHost` 等内置插件辅助进程 PID（映射至 `computer-use`），使其在资源监控中准确归入「内置插件」分类而非未归类的「基础服务 -> LCode」。
+
+### 验收场景
+
+1. Windows 打开资源管理器连续采样期间，`attributeHostProcessTree` 输出中不包含采样探针自身的 `powershell` 与 `conhost` 进程；关闭资源管理器停止采样后，驻留采样探针在空闲窗口后自动退出。
+2. 当 `WindowsCuaHelperHost` 处于运行态时，资源管理器快照将其归类为 `category: "builtin-plugin"`（`computer-use`），退出或未启动时不展示陈旧 PID。
+
+### 本节开发验证
+
+- `processResourceSampler.test.ts` 2 项通过，验证 `excludedRootPids` 彻底过滤采样探针 `powershell.exe` 及其 `conhost.exe` 后代子树，同时将 `WindowsCuaHelperHost` 的 PID 准确归入 `builtin-plugin`（`computer-use`），并校验 Windows 进程表解析与归一化 CPU 差分计算。
+- 全仓 `pnpm typecheck` 与 `pnpm architecture:check --changed`（`violations: 0`）通过；本任务涉及文件的 `oxlint` 与 `oxfmt --check` 零警告零错误。

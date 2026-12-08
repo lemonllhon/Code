@@ -19,7 +19,8 @@ import { scheduleFlush, subscribeDispatch, subscriptionRouteKey } from "./v4-gat
 /** v4/conversation/subscribe：裁决 + server 内部 initial frame，公共响应由 server 只取 ACK。 */
 export async function subscribe(
   gateway: Parameters<typeof ensureColdReadyPublisher>[0] &
-    Parameters<typeof scheduleRawGapRecovery>[0],
+    Parameters<typeof scheduleRawGapRecovery>[0] &
+    Pick<V4GatewayState, "disconnectedSessionIds">,
   rawParams: unknown,
 ): Promise<V4SubscribeDispatchResult<ConversationTopicFrame>> {
   const dispatch = await subscribeReserved(gateway, rawParams);
@@ -192,6 +193,7 @@ export async function subscribeReserved(
     if (staleState.timer) clearTimeout(staleState.timer);
     gateway.flushStates.delete(staleRouteKey);
   }
+  gateway.disconnectedSessionIds.delete(sessionId);
   gateway.flushStates.set(routeKey, {
     sessionId,
     topic: params.topic,

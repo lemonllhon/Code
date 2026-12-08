@@ -22,6 +22,7 @@ type SessionRuntimeCleanupState = Pick<
   | "detachedLiveSessions"
   | "detachedTerminalAt"
   | "deferredActivations"
+  | "disconnectedSessionIds"
   | "flushStates"
   | "host"
   | "hydratedSessions"
@@ -218,6 +219,7 @@ export function cleanupSessionRuntime(
   // detached child 归属清理：自己作为 child 从父表摘除；作为父则连带释放没有 record 的 child。
   gateway.detachedTerminalAt.delete(sessionId);
   gateway.deferredActivations.delete(sessionId);
+  gateway.disconnectedSessionIds.delete(sessionId);
   const parentId = gateway.detachedChildParent.get(sessionId);
   if (parentId !== undefined) {
     gateway.detachedChildParent.delete(sessionId);
@@ -251,6 +253,7 @@ export function dispose(
     | "detachedLiveSessions"
     | "detachedTerminalAt"
     | "deferredActivations"
+    | "disconnectedSessionIds"
     | "disposed"
     | "flushStates"
     | "hydratedSessions"

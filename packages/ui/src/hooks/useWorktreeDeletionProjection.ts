@@ -3,7 +3,10 @@ import type { WorktreeBinding } from "@lcode/services";
 import { useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { removeTaskFromTaskCaches } from "@/lib/taskListMetaSync.js";
+import { closeCrossWorkspacePanesForWorkspaceKey } from "@/lib/workspaceRuntimeRelease.js";
 import { isWorktreeSidebarWorkspace } from "@/lib/worktreeSidebar.js";
+import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
+import { evictWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
 
 export function useWorktreeDeletionProjection() {
   const tabs = useTabStoreApi();
@@ -27,6 +30,22 @@ export function useWorktreeDeletionProjection() {
       for (const tab of tabs.getState().tabs)
         if (tab.kind === "workspace" && isWorktreeSidebarWorkspace(tab, [binding]))
           tabs.getState().closeTab(tab.id);
+      for (const checkoutPath of new Set(
+        [binding.checkoutPath, binding.workspacePath].filter(
+          (candidate): candidate is string =>
+            Boolean(candidate) && candidate !== binding.originalWorkspacePath,
+        ),
+      )) {
+        const checkoutKey = binding.workspaceIdentity?.trim() || checkoutPath;
+        closeCrossWorkspacePanesForWorkspaceKey(checkoutKey);
+        evictWorkspaceConnection({
+          workspacePath: checkoutPath,
+          ...(binding.workspaceIdentity ? { workspaceIdentity: binding.workspaceIdentity } : {}),
+        });
+        useWorktreeLifecycleStore
+          .getState()
+          .retireExecutionScope(checkoutPath, binding.workspaceIdentity);
+      }
     },
     [tabs],
   );

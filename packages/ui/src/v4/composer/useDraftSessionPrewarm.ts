@@ -1,16 +1,5 @@
-/* oxlint-disable max-lines -- draft prewarm 的创建、复用、回收和首帧 ModelSelection 必须共享同一 owner 状态机；拆到多文件会让 StrictMode/transport 换代清理时序更难审计。 */
-// 草稿态 v4 draft session 预热。
-//
-// 背景：草稿态没有任何 session 在册时，配置面被迫走 workspace-default 旧 RPC，
-// 其回包 buildWorkspaceState 每次临建完整 app（140-798ms/次）；首发也要现场
-// createSession。v4 协议本就保留 phase=draft 会话实体（「pane 绑 draft
-// session 则服务端已有会话实体」）——本模块在 pane 未绑定会话时后台建一个
-// draft session 作预热载体：配置写走 v4 CAS 命令直达会话、首发 sendText 复用、
-// 未使用则清理。纯内存不落盘，CLI 重启即消失；gateway isDraftSession 过滤保证
-// 它不会以「新任务」漏进 sessions-index 侧栏。
-//
-// 结构：生命周期收敛在纯控制器 startDraftSessionPrewarm（可单测，无 React 依赖），
-// useDraftSessionPrewarm 只做 effect 接线与 owner-scoped binding 暴露。
+/* oxlint-disable max-lines -- draft prewarm 的创建、复用、回收和首帧 ModelSelection 必须共享同一 owner 状态机。 */
+// 草稿态 v4 draft session 预热：未绑定会话时后台创建纯内存 phase=draft 会话承载 CAS 配置与首发复用，未晋升则清理。
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { CommandAck, CommandType, SessionConfigState } from "@lcode/shared/lcode-protocol-v4";
 import { logger } from "@/logger.js";
@@ -100,8 +89,8 @@ function startDraftSessionPrewarm(params: {
         return;
       }
       createdSessionId = ack.result.sessionId;
-      if (disposed) {
-        // 极快切走时创建无法取消：ACK 到达后就地删除，避免遗留内存会话。
+      if (disposed || promotionState === "discarded") {
+        // 极快切走或创建期间已标记丢弃：ACK 到达后就地删除，避免遗留内存会话。
         deleteCreatedSession(createdSessionId);
         return;
       }
@@ -132,7 +121,12 @@ function startDraftSessionPrewarm(params: {
     },
     markDiscarded() {
       if (promotionState !== "promoted") {
+        // 原因与修复依据：订阅异常等路径调用 discard 后原 dispose 会跳过 deleteSession；若 CLI 仍存活且会话未晋升，必须幂等补发 deleteSession（existing-only 不会反唤醒已退进程）。
+        const sessionToDelete = promotionState === "draft" ? createdSessionId : null;
         promotionState = "discarded";
+        if (sessionToDelete) {
+          deleteCreatedSession(sessionToDelete);
+        }
       }
     },
     dispose() {

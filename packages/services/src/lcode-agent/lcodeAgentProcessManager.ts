@@ -949,6 +949,18 @@ export class LCodeAgentProcessManager {
     if (managed) delete managed.idleRelease;
   }
 
+  hasLiveOrStartingRuntime(params: ManagedLCodeAgentProcess["workspace"]): boolean {
+    const key = resolveWorkspaceKey(params);
+    const existing = this.processesByWorkspaceKey.get(key);
+    return Boolean((existing && !existing.child.killed) || this.startingByWorkspaceKey.has(key));
+  }
+
+  listLiveWorkspaces(): Array<ManagedLCodeAgentProcess["workspace"]> {
+    return [...this.processesByWorkspaceKey.values()]
+      .filter((managed) => !managed.child.killed && managed.demand.workspace)
+      .map((managed) => managed.workspace);
+  }
+
   private async checkIdleWorkspaceRelease(managed: ManagedLCodeAgentProcess): Promise<boolean> {
     const intent = managed.idleRelease;
     if (!intent) return false;
@@ -1786,20 +1798,15 @@ export class LCodeAgentProcessManager {
     reason = new Error("LCode agent process start was cancelled."),
   ): void {
     const controllers = this.startAdmissionAbortControllersByWorkspaceKey.get(workspaceKey);
-    if (!controllers) {
-      return;
-    }
-    for (const controller of controllers) {
-      controller.abort(reason);
-    }
+    if (!controllers) return;
+    for (const controller of controllers) controller.abort(reason);
   }
 
   private abortAllPendingStarts(
     reason = new Error("LCode agent process manager is disposed."),
   ): void {
-    for (const workspaceKey of this.startAdmissionAbortControllersByWorkspaceKey.keys()) {
+    for (const workspaceKey of this.startAdmissionAbortControllersByWorkspaceKey.keys())
       this.abortPendingStarts(workspaceKey, reason);
-    }
   }
 
   disposeAll(): void {
@@ -1816,23 +1823,16 @@ export class LCodeAgentProcessManager {
   }
 
   async disposeAllAndWait(): Promise<void> {
-    if (this.disposeAllInFlight) {
-      return this.disposeAllInFlight;
-    }
+    if (this.disposeAllInFlight) return this.disposeAllInFlight;
     this.disposed = true;
     this.storageStartupEmitter.dispose();
     this.abortAllPendingStarts();
-
     const managedProcesses = [...this.ownedProcesses];
-    for (const managed of managedProcesses) {
-      this.reportRuntimeUnavailable(managed);
-    }
+    for (const managed of managedProcesses) this.reportRuntimeUnavailable(managed);
     this.processesByWorkspaceKey.clear();
     this.startingByWorkspaceKey.clear();
 
-    // app/host 退出时旧逻辑只同步 dispose client，底层进程树的 SIGKILL 兜底
-    // 依赖 unref timer，host 自己退出后 timer 不会再执行，lcode-cli 会残留为孤儿进程。
-    // 这里让 host 可以等待每个 workspace 的 agent 进程树完成 graceful + force 清理。
+    // Host 退出不能仅依赖 unref 强杀计时器，必须等待各工作区进程树完成优雅关闭与强制兜底。
     this.disposeAllInFlight = Promise.all(
       managedProcesses.map((managed) => this.cleanupManagedProcessForShutdown(managed)),
     ).then(() => undefined);

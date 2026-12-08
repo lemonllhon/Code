@@ -4,6 +4,8 @@ import { parseParams } from "./server-types.js";
 
 export function readWorkspaceIdleState(host: ProtocolDispatchHost, rawParams: unknown) {
   parseParams(lcodeWorkspaceReadIdleStateParamsSchema, rawParams);
+  // 原因与修复依据：Host 发起空闲探测代表工作区已无界面租约；立即触发无订阅且无阻塞工作的已持久化会话与断连孤儿草稿卸载，消除前端 10m + CLI 10m 的双段滞留。
+  host.context.sessionResidentPool?.rebalance({ workspaceIdleProbe: true });
   return { idle: isWorkspaceIdle(host, 1) };
 }
 

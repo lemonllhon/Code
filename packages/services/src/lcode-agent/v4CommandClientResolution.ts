@@ -20,6 +20,18 @@ export type V4ConversationCommandResolution =
   | { kind: "client"; client: LCodeProtocolClient }
   | { kind: "noop"; ack: CommandAck };
 
+export async function tryGetExistingReadOnlyClient(
+  target: LCodeAgentWorkspaceTarget,
+  getExistingClient: (target: LCodeAgentWorkspaceTarget) => Promise<LCodeProtocolClient>,
+): Promise<LCodeProtocolClient | null> {
+  try {
+    return await getExistingClient(target);
+  } catch (error) {
+    if (isRuntimeUnavailableError(error)) return null;
+    throw error;
+  }
+}
+
 /**
  * 解析 V4 会话命令的目标协议客户端。
  * 原因：V4 deleteSession 仅关闭 CLI 内存中的活跃会话，不含持久化删除；项目销毁后草稿预热延迟卸载若仍走

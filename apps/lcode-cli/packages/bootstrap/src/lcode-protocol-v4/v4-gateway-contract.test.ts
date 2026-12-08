@@ -215,6 +215,7 @@ test("gateway preserves all public method arities at its original entrypoint", (
     deactivateSession: 1,
     assertSessionRuntimeDeactivatable: 1,
     hasConversationSubscribers: 1,
+    hasDisconnectedSubscriberHistory: 1,
     hasWorkKeepingAgentResident: 0,
     collectMemoryDiagnostics: 0,
     dispose: 0,

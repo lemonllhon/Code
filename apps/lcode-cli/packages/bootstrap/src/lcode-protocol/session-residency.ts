@@ -59,11 +59,12 @@ function deactivateSessionRecord(
   const record = context.sessions.get(sessionId);
   const facts = readSessionResidencyFacts(context, sessionId);
   // 候选快照不能授权关闭后来重建的 App，所有拒绝必须早于 unsubscribe/delete。
+  // 原因与修复依据：未晋升的孤儿 deferred 草稿在连接关闭或空闲 TTL 到期且零订阅/零在途工作时，
+  // 同样需要由常驻池安全关闭，否则会永久阻塞 context.sessions 归零与 workspace/readIdleState。
   if (
     !record ||
     expected.instance !== record.app ||
     !facts ||
-    !facts.persisted ||
     facts.hasResidencyBlockingWork ||
     facts.hasPendingInteractions ||
     facts.hasQueuedCommands ||
@@ -92,6 +93,8 @@ function readSessionResidencyFacts(
 ): SessionResidencyFacts | null {
   const record = context.sessions.get(sessionId);
   if (!record) return null;
+  const hasSubscribers = context.v4Gateway?.hasConversationSubscribers(sessionId) ?? false;
+  const persisted = record.persistence === "immediate";
   return {
     instance: record.app,
     hasPendingInteractions: context.v4Interactions.hasPendingForSession(sessionId),
@@ -102,9 +105,13 @@ function readSessionResidencyFacts(
       (record.residencyFinalizationCount ?? 0) > 0 ||
       (record.app.readResidencySnapshot?.().hasResidencyBlockingWork ??
         record.app.runtime.hasResidencyBlockingWork()),
-    hasSubscribers: context.v4Gateway?.hasConversationSubscribers(sessionId) ?? false,
+    hasSubscribers,
     lastActivityAt: record.updatedAt,
-    persisted: record.persistence === "immediate",
+    persisted,
+    abandonedDraft:
+      !persisted &&
+      !hasSubscribers &&
+      (context.v4Gateway?.hasDisconnectedSubscriberHistory?.(sessionId) ?? false),
   };
 }
 
