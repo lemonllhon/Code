@@ -375,6 +375,161 @@ test("shouldAllowDetachedToolContinuation allows recovery, retries, turn entry, 
     }),
     true,
   );
+
+  // 8. 复现 sendQueuedNow 抢占/Stop 取消在思考阶段落盘的纯 reasoning / 空白占位 assistant 壳消息：
+  // Adapter 随后会剥离这类无 toolCalls 的空壳使 tool_result 再次暴露在末尾，
+  // Core 判定必须跳过这类壳消息并正确下发 allowDetachedToolContinuation=true。
+  const abortedReasoningAssistant: RuntimeMessageEntry = {
+    message: {
+      role: "assistant",
+      content: [{ type: "reasoning", text: "partial reasoning before preemption" }],
+    },
+  };
+  const abortedReasoningWhitespaceAssistant: RuntimeMessageEntry = {
+    message: {
+      role: "assistant",
+      content: [
+        { type: "reasoning", text: "partial reasoning" },
+        { type: "text", text: "  \n " },
+      ],
+    },
+  };
+  const abortedWhitespaceAssistant: RuntimeMessageEntry = {
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "(no content)" }],
+    },
+  };
+  const preemptedUserEntry: RuntimeMessageEntry = {
+    message: {
+      role: "user",
+      content:
+        "<system-reminder>\nThe user sent a new message while you were working:\n继续\n</system-reminder>",
+    },
+    metadata: { source: "real_user", inputPresentation: "user_steer" },
+  };
+  for (const shell of [
+    abortedReasoningAssistant,
+    abortedReasoningWhitespaceAssistant,
+    abortedWhitespaceAssistant,
+  ]) {
+    // 8a. 新 Turn 入口步骤（modelStepIndex === 0）
+    assert.equal(
+      shouldAllowDetachedToolContinuation({
+        attempt: 1,
+        isTurnEntryStep: true,
+        latestRealUserMessageIndex: 3,
+        messages: [
+          assistantSameModel.message,
+          liveToolEntry.message,
+          shell.message,
+          preemptedUserEntry.message,
+          reminderEntry.message,
+        ],
+        model: modelNeon,
+        sourceEntries: [
+          assistantSameModel,
+          liveToolEntry,
+          shell,
+          preemptedUserEntry,
+          reminderEntry,
+        ],
+      }),
+      true,
+    );
+    // 8b. 即使 isTurnEntryStep=false，只要真实用户输入位于工具结果之后仍放行
+    assert.equal(
+      shouldAllowDetachedToolContinuation({
+        attempt: 1,
+        isTurnEntryStep: false,
+        latestRealUserMessageIndex: 3,
+        messages: [
+          assistantSameModel.message,
+          liveToolEntry.message,
+          shell.message,
+          preemptedUserEntry.message,
+        ],
+        model: modelNeon,
+        sourceEntries: [assistantSameModel, liveToolEntry, shell, preemptedUserEntry],
+      }),
+      true,
+    );
+    // 8c. 跨模型交接时同样跳过空壳找到前序 tool_use assistant 的模型来源
+    assert.equal(
+      shouldAllowDetachedToolContinuation({
+        attempt: 1,
+        isTurnEntryStep: false,
+        messages: [assistantOtherModel.message, liveToolEntry.message, shell.message],
+        model: modelNeon,
+        sourceEntries: [assistantOtherModel, liveToolEntry, shell],
+      }),
+      true,
+    );
+    // 8d. 压缩保留尾部（preserved_tail）后残留纯 reasoning 壳消息时同样识别为压缩尾部
+    const preservedToolEntry: RuntimeMessageEntry = {
+      message: liveToolEntry.message,
+      metadata: { compactProvenance: "preserved_tail" },
+    };
+    assert.equal(
+      hasTrailingCompactedToolResults(
+        [
+          assistantSameModel.message,
+          preservedToolEntry.message,
+          shell.message,
+          reminderEntry.message,
+        ],
+        [assistantSameModel, preservedToolEntry, shell, reminderEntry],
+      ),
+      true,
+    );
+    // 8e. 实时 attempt=1 且不满足任何放行边界时（同模型、仅合成提醒、非新 Turn）仍严格返回 false
+    assert.equal(
+      shouldAllowDetachedToolContinuation({
+        attempt: 1,
+        isTurnEntryStep: false,
+        latestRealUserMessageIndex: 0,
+        messages: [
+          realUserEntry.message,
+          assistantSameModel.message,
+          liveToolEntry.message,
+          shell.message,
+          reminderEntry.message,
+        ],
+        model: modelNeon,
+        sourceEntries: [realUserEntry, assistantSameModel, liveToolEntry, shell, reminderEntry],
+      }),
+      false,
+    );
+  }
+
+  // 9. 含真实文本或 toolCalls 的已完成 assistant 仍正常阻断尾部回溯，不误发 allowDetachedToolContinuation。
+  for (const substantiveAssistant of [
+    {
+      role: "assistant" as const,
+      content: [
+        { type: "reasoning" as const, text: "thought" },
+        { type: "text" as const, text: "real answer" },
+      ],
+    },
+    { role: "assistant" as const, content: "real answer" },
+    assistantSameModel.message,
+  ]) {
+    assert.equal(
+      shouldAllowDetachedToolContinuation({
+        attempt: 1,
+        isTurnEntryStep: true,
+        latestRealUserMessageIndex: 3,
+        messages: [
+          assistantSameModel.message,
+          liveToolEntry.message,
+          substantiveAssistant,
+          realUserEntry.message,
+        ],
+        model: modelNeon,
+      }),
+      false,
+    );
+  }
 });
 
 test("createTurnModel preserves explicit outer refresh hook and isolates tool-internal model calls by lane", async () => {

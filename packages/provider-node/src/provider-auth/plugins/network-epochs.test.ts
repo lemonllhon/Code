@@ -372,6 +372,34 @@ test("request tool matching ignores earlier history, free text and absent Host s
     requestToolContinuation(bytes({ model: "m", messages: [result], requestSessionKey: "forged" })),
     undefined,
   );
+  // 末尾跟随 Anthropic mid-conversation-system 提醒时，仍识别其前的 tool_result 并标记非工具尾块。
+  const withTrailingSystem = requestToolContinuation(
+    bytes({
+      model: "m",
+      messages: [
+        result,
+        { role: "system", content: [{ type: "text", text: "TodoWrite reminder" }] },
+      ],
+    }),
+    "host",
+  );
+  assert.deepEqual(withTrailingSystem?.toolIds, ["call-1"]);
+  assert.equal(withTrailingSystem?.hasTrailingNonToolResultBlock, true);
+  // 独立的末尾非 tool_result user 消息后即使跟 system 也不误判为实时工具续接。
+  assert.equal(
+    requestToolContinuation(
+      bytes({
+        model: "m",
+        messages: [
+          result,
+          { role: "user", content: "new question" },
+          { role: "system", content: [{ type: "text", text: "memory recall" }] },
+        ],
+      }),
+      "host",
+    ),
+    undefined,
+  );
 });
 
 test(

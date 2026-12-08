@@ -147,10 +147,22 @@ function filterReasoningBlocks(
 }
 
 function removeReasoningOnlyAssistants(messages: ModelInputMessage[]): ModelInputMessage[] {
+  // 根因：流在思考后刚输出换行/空白即被抢占取消时，assistant 会同时含 reasoning 与空白 text，
+  // 原先纯 reasoning 检查与纯空白检查各自漏判，既会残留空壳阻塞会话，也与 Core 续接判定分叉。
+  // 修复依据：无 toolCalls 且含 reasoning、其余块仅为空白或 "(no content)" 占位的壳消息一并剥离；
+  // 不含 reasoning 的纯空白消息仍交由 removeWhitespaceOnlyAssistants 处理以保留既有相邻 user 合并语义。
   const result = messages.filter((message) => {
     if (message.role !== "assistant" || hasToolCalls(message)) return true;
     if (!Array.isArray(message.content) || message.content.length === 0) return true;
-    return !message.content.every((block) => block.type === "reasoning");
+    const hasReasoning = message.content.some((block) => block.type === "reasoning");
+    if (!hasReasoning) return true;
+    return !message.content.every(
+      (block) =>
+        block.type === "reasoning" ||
+        (block.type === "text" &&
+          (block.text.trim().length === 0 ||
+            block.text.trim() === EMPTY_ASSISTANT_CONTENT_FALLBACK)),
+    );
   });
   return result.length === messages.length ? messages : result;
 }

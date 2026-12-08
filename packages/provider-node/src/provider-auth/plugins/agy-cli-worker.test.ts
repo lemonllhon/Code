@@ -860,6 +860,39 @@ test(
     );
     assert.equal(newTurnOk.status, 200, await newTurnOk.clone().text());
     assert.match(await newTurnOk.text(), /Fixture nonempty answer/);
+
+    // 6. 尾部携带 mid-conversation-system 提醒（如 Project memory recall / TodoWrite 提醒）且租约已空时：
+    // 未放行仍严格 fail-closed 409（标记 hasTrailingNonToolResultBlock=true），放行后正常重建返回 HTTP 200。
+    const withTrailingSystem = [
+      ...newTurnAfterHistoricalTool,
+      { role: "system", content: [{ type: "text", text: "Project memory recall" }] },
+    ];
+    const systemRejected = await f.driver.fetch(
+      f.request(withTrailingSystem, {
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      { ...f.context, requestSessionKey: sessionKey },
+    );
+    assert.equal(systemRejected.status, 409);
+    assert.deepEqual(diagnostics.at(-1), {
+      reason: "lease-empty",
+      allowDetachedToolContinuation: false,
+      hasTrailingNonToolResultBlock: true,
+    });
+    const systemRecovered = await f.driver.fetch(
+      f.request(withTrailingSystem, {
+        tools,
+        model: "antigravity-cli/gemini-fixture",
+      }),
+      {
+        ...f.context,
+        requestSessionKey: sessionKey,
+        allowDetachedToolContinuation: true,
+      },
+    );
+    assert.equal(systemRecovered.status, 200, await systemRecovered.clone().text());
+    assert.match(await systemRecovered.text(), /Fixture nonempty answer/);
   },
 );
 

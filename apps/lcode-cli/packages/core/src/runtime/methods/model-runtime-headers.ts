@@ -7,6 +7,7 @@ import type { Model, ModelInputMessage, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 
 const MAX_SESSION_SCOPE_LANE_LENGTH = 128;
+const EMPTY_ASSISTANT_CONTENT_FALLBACK = "(no content)";
 
 function normalizeSessionScopeLane(lane: string | undefined): string | undefined {
   const trimmed = lane?.trim();
@@ -19,14 +20,44 @@ interface TrailingToolBatch {
   precedingAssistantIndex: number;
 }
 
+/**
+ * 根因：上轮流在思考阶段被 sendQueuedNow 抢占或 Stop 取消后，Core 会落盘仅含 reasoning（或空白占位）
+ * 且无 toolCalls 的 assistant 消息；Adapter 随后通过 normalizeReasoningHistory 剥离该壳消息，使前一条
+ * tool_result 重新直接相邻于末尾 user，但 Core 刷新请求头闭包仍停在归一化前，导致 findTrailingToolBatch
+ * 撞上该 assistant 壳消息误返 undefined，漏发 allowDetachedToolContinuation 触发 409。
+ * 修复依据：与 Adapter normalizeReasoningHistory 保持同一剥离口径，跳过无 toolCalls 且仅含 reasoning /
+ * 空白 / "(no content)" 占位的 assistant 壳消息；任何含真实文本或 toolCalls 的 assistant 仍立即阻断回溯。
+ */
+function isStrippableEmptyAssistantMessage(message: ModelInputMessage | undefined): boolean {
+  if (!message || message.role !== "assistant") return false;
+  if (Array.isArray(message.toolCalls) && message.toolCalls.length > 0) return false;
+  if (typeof message.content === "string") {
+    const trimmed = message.content.trim();
+    return trimmed.length === 0 || trimmed === EMPTY_ASSISTANT_CONTENT_FALLBACK;
+  }
+  if (!Array.isArray(message.content) || message.content.length === 0) return false;
+  return message.content.every(
+    (block) =>
+      block.type === "reasoning" ||
+      (block.type === "text" &&
+        (block.text.trim().length === 0 || block.text.trim() === EMPTY_ASSISTANT_CONTENT_FALLBACK)),
+  );
+}
+
 function findTrailingToolBatch(
   messages: readonly ModelInputMessage[],
 ): TrailingToolBatch | undefined {
   let index = messages.length - 1;
   while (index >= 0) {
-    const role = messages[index]?.role;
-    if (role === "assistant") return undefined;
-    if (role === "tool") break;
+    const message = messages[index];
+    if (message?.role === "assistant") {
+      if (isStrippableEmptyAssistantMessage(message)) {
+        index -= 1;
+        continue;
+      }
+      return undefined;
+    }
+    if (message?.role === "tool") break;
     index -= 1;
   }
   if (index < 0) return undefined;
@@ -35,7 +66,11 @@ function findTrailingToolBatch(
     index -= 1;
   }
   const firstToolIndex = index + 1;
-  while (index >= 0 && messages[index]?.role !== "assistant") {
+  while (index >= 0) {
+    const message = messages[index];
+    if (message?.role === "assistant" && !isStrippableEmptyAssistantMessage(message)) {
+      break;
+    }
     index -= 1;
   }
   return { firstToolIndex, lastToolIndex, precedingAssistantIndex: index };

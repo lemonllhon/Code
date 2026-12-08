@@ -106,3 +106,27 @@ test("removes private reasoning metadata when legacy history has no model proven
     },
   ]);
 });
+
+test("removes aborted assistant shells containing only reasoning and whitespace text without tool calls", () => {
+  const messages: ModelInputMessage[] = [
+    {
+      role: "assistant",
+      content: [{ type: "reasoning", text: "calling tool" }],
+      toolCalls: [{ id: "toolu_1", name: "Read", input: { file_path: "a.ts" } }],
+    },
+    { role: "tool", toolCallId: "toolu_1", toolName: "Read", content: "ok" },
+    {
+      role: "assistant",
+      content: [
+        { type: "reasoning", text: "preempted thinking" },
+        { type: "text", text: " \n " },
+      ],
+    },
+    { role: "user", content: "follow-up" },
+  ];
+
+  assert.deepEqual(
+    normalizeReasoningHistory(messages, target("oauth:antigravity-cli", "gemini-4-neon")),
+    [messages[0], messages[1], messages[3]],
+  );
+});
