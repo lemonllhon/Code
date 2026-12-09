@@ -186,16 +186,17 @@ test("cancelled connection admission never launches a service", async (t) => {
   assert.equal(launches, 0);
 });
 
-test("endpoint keys isolate data directories, Desktop identities and environments", async (t) => {
+test("endpoint keys isolate data directories, Desktop identities, environments and server versions", async (t) => {
   const { root, endpoint } = await endpointFixture(t);
   const keys = await Promise.all(
     [
       { dataRoot: root, hostId: "other", environment: "test" },
       { dataRoot: root, hostId: "desktop-fixture", environment: "production" },
       { dataRoot: join(root, "other"), hostId: "desktop-fixture", environment: "test" },
+      { dataRoot: root, hostId: "desktop-fixture", environment: "test", version: "5.8.8" },
     ].map((input) => prepareRemoteHostEndpoint({ ...input, temporaryRoot: root })),
   );
-  assert.equal(new Set([endpoint.socketPath, ...keys.map((key) => key.socketPath)]).size, 4);
+  assert.equal(new Set([endpoint.socketPath, ...keys.map((key) => key.socketPath)]).size, 5);
   if (process.platform !== "win32") {
     await chmod(endpoint.directory, 0o777);
     await assert.rejects(
@@ -362,4 +363,93 @@ test("owner shutdown disposes the runtime even when attachment cleanup is stuck"
     releaseStop();
     await closing;
   }
+});
+
+test("superseded owner preserves active detached work and retires cleanly once idle", async (t) => {
+  const { endpoint } = await endpointFixture(t);
+  let activeTasks = 1;
+  let superseded = true;
+  let disposed = 0;
+  let retired = 0;
+  let retiredDone!: () => void;
+  const retiredPromise = new Promise<void>((resolve) => {
+    retiredDone = resolve;
+  });
+  const owner = await startRemoteHost({
+    endpoint,
+    onError: () => {},
+    detachedCheckIntervalMs: 50,
+    shouldRetireWhenDetached: async () => superseded && activeTasks === 0,
+    onRetire: () => {
+      retired++;
+      retiredDone();
+    },
+    createRuntime: async () => ({
+      attach: async () => ({ stop: async () => {} }),
+      dispose: async () => {
+        disposed++;
+      },
+    }),
+  });
+  t.after(() => owner.close());
+  const socket = await connectRemoteHost(endpoint.socketPath);
+  await delay(10);
+  socket.destroy();
+  await delay(90);
+  assert.equal(retired, 0, "must not retire while detached task is still active");
+  assert.equal(disposed, 0);
+
+  activeTasks = 0;
+  await retiredPromise;
+  assert.equal(retired, 1);
+  assert.equal(disposed, 1);
+});
+
+test("async retirement check aborts if a new attachment arrives before retirement commits", async (t) => {
+  const { endpoint } = await endpointFixture(t);
+  let allowCheckResolve!: () => void;
+  let checkEntered!: () => void;
+  let checkCalls = 0;
+  const entered = new Promise<void>((resolve) => {
+    checkEntered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    allowCheckResolve = resolve;
+  });
+  let retired = 0;
+  let disposed = 0;
+  const owner = await startRemoteHost({
+    endpoint,
+    onError: () => {},
+    detachedCheckIntervalMs: 5_000,
+    shouldRetireWhenDetached: async () => {
+      if (++checkCalls === 1) {
+        checkEntered();
+        await gate;
+        return true;
+      }
+      return false;
+    },
+    onRetire: () => {
+      retired++;
+    },
+    createRuntime: async () => ({
+      attach: async () => ({ stop: async () => {} }),
+      dispose: async () => {
+        disposed++;
+      },
+    }),
+  });
+  t.after(() => owner.close());
+  const first = await connectRemoteHost(endpoint.socketPath);
+  await delay(10);
+  first.destroy();
+  await entered;
+
+  const second = await connectRemoteHost(endpoint.socketPath);
+  t.after(() => second.destroy());
+  allowCheckResolve();
+  await delay(30);
+  assert.equal(retired, 0);
+  assert.equal(disposed, 0);
 });

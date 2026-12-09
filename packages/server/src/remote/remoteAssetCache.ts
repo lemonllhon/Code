@@ -198,16 +198,15 @@ export async function ensureRemoteReleaseDirFromCdn(
   // 之前 cache 目录只按 version 区分，跨平台 remote 会话会互相覆盖资源。
   // 这里改成 version + platformArch 双维隔离，避免 linux/darwin 互串导致部署二进制不匹配。
   const releaseDir = join(remoteCacheDir, "releases", version, platformArch);
-  if (
-    !options.forceRefresh &&
-    !usesContentAddressedArtifactIdentity &&
-    (await isReadyReleaseDirForRequestedPaths(releaseDir, platformArch, requiredReleasePaths))
-  ) {
-    return releaseDir;
+  if (!options.forceRefresh && !usesContentAddressedArtifactIdentity) {
+    if (await isReadyReleaseDirForRequestedPaths(releaseDir, platformArch, requiredReleasePaths)) {
+      return releaseDir;
+    }
+    // 内容寻址组件与强刷由下游 ensureComponentDirFromManifest 单点告警，此处仅在实际 release 缓存缺失时记录。
+    loggers.logWarn(
+      `[remote-assets] ${options.remoteAssetNetwork?.source === "bundled" ? "cache preparation" : "download"} required: component=<release> reason=local cache missing or invalid path=${releaseDir}`,
+    );
   }
-  loggers.logWarn(
-    `[remote-assets] ${options.remoteAssetNetwork?.source === "bundled" ? "cache preparation" : "download"} required: component=<release> reason=local cache missing or invalid path=${releaseDir}`,
-  );
 
   // 同一个桌面窗口可以并发创建多个 remote session。
   // 若不加进程内锁，会出现多个会话同时下载并解压同一版本资源，最终互相覆盖或留下半成品目录。

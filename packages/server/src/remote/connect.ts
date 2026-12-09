@@ -15,7 +15,7 @@ import {
 } from "@lcode/shared";
 import type { IRemoteBackend } from "./backend.js";
 import { wrapStdioStream } from "./stdio-socket.js";
-import { performHandshake } from "./handshake.js";
+import { assertHandshakeServerVersion, performHandshake } from "./handshake.js";
 import { deployServer } from "./deploy.js";
 import type { DeployOptions } from "./deploy.js";
 import { assertSupportedRemoteEnvironment } from "@lcode/server/remote/remotePlatformSupport.js";
@@ -214,6 +214,7 @@ async function connectRemoteUnchecked(
   const { hello, remaining } = await performHandshake(stream, clientId, options?.handshakeTimeout);
   throwIfRemoteConnectAborted(options?.signal);
   log("handshake done, server version:", hello.version);
+  assertHandshakeServerVersion(hello, stream, options);
   if (options?.remoteHostId && !hello.capabilities?.remoteTaskContinuation) {
     throw new Error("远端 Server 不支持任务断连续跑，请发布匹配的远端资源后重连");
   }
@@ -221,9 +222,7 @@ async function connectRemoteUnchecked(
     throw new Error("远端 Server 不支持 OAuth 供应商调用，请重新构建并发布远程资源后重连");
   }
 
-  // 5. Wrap into RPC channel
-  // If there's remaining data from handshake, push it back to the stream
-  // so it gets picked up by wrapStdioStream's data listener
+  // 5. Wrap into RPC channel (push back any remaining post-handshake bytes first)
   if (remaining && remaining.length > 0) {
     (stream.stdout as NodeJS.ReadableStream & { unshift(chunk: Buffer): void }).unshift(remaining);
   }

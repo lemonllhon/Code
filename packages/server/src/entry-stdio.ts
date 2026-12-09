@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises";
+import { collectServiceMemoryDiagnostics } from "@lcode/services";
 import { disposeServiceResourcesAndWait, getAppConfigDir } from "@lcode/services/node";
 import {
   LCODE_VERSION,
@@ -98,6 +100,25 @@ async function initializeServices() {
   return services;
 }
 
+interface EntrypointFileSignature {
+  size: number;
+  mtimeMs: number;
+  ino: number;
+}
+
+async function captureEntrypointSignature(
+  filePath: string | undefined,
+): Promise<EntrypointFileSignature | null> {
+  if (!filePath) return null;
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile()) return null;
+    return { size: info.size, mtimeMs: info.mtimeMs, ino: info.ino };
+  } catch {
+    return null;
+  }
+}
+
 async function runPersistentRemoteHost() {
   const endpoint = await prepareRemoteHostEndpoint({
     dataRoot: getAppConfigDir(),
@@ -108,6 +129,7 @@ async function runPersistentRemoteHost() {
       process.env.LCODE_BASE_URL,
       process.env[PROVIDER_ACCOUNT_RELAY_ENV],
     ]),
+    version: LCODE_VERSION,
   });
   if (!process.argv.includes("--remote-host-daemon")) {
     const abort = new AbortController();
@@ -125,9 +147,37 @@ async function runPersistentRemoteHost() {
     await bridgeRemoteHost(process.stdin, process.stdout, socket);
     return;
   }
+  const entrypointPath = process.argv[1];
+  const initialEntrypointSignature = await captureEntrypointSignature(entrypointPath);
+  let stopping = false;
   const owner = await startRemoteHost({
     endpoint,
     onError: (error) => log("remote attachment error", error),
+    // 修复原因：新版部署覆盖 lcode-server.cjs 后，旧版 daemon 不被强杀以保护断连续跑任务；
+    // 一旦磁盘制品已换代、无客户端挂接且无存活用户 Agent/终端，旧 daemon 自动有序释放资源退出。
+    shouldRetireWhenDetached: async () => {
+      if (!initialEntrypointSignature || !entrypointPath) return false;
+      const currentSignature = await captureEntrypointSignature(entrypointPath);
+      const superseded =
+        !currentSignature ||
+        currentSignature.size !== initialEntrypointSignature.size ||
+        currentSignature.mtimeMs !== initialEntrypointSignature.mtimeMs ||
+        currentSignature.ino !== initialEntrypointSignature.ino;
+      if (!superseded) return false;
+      const diagnostics = collectServiceMemoryDiagnostics();
+      const activeUserWork =
+        (diagnostics["agent.chat.live"] ?? 0) +
+        (diagnostics["agent.chat.starting"] ?? 0) +
+        (diagnostics["terminal.open"] ?? 0) +
+        (diagnostics["terminal.retained"] ?? 0);
+      return activeUserWork === 0;
+    },
+    onRetire: () => {
+      if (stopping) return;
+      stopping = true;
+      log("superseded persistent remote Host retired after becoming idle");
+      process.exit(0);
+    },
     createRuntime: async () => {
       const services = await initializeServices();
       return {
@@ -148,7 +198,6 @@ async function runPersistentRemoteHost() {
       };
     },
   });
-  let stopping = false;
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.once(signal, () => {
       if (stopping) return;

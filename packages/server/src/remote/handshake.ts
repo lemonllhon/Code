@@ -157,3 +157,22 @@ function formatHandshakeFailure(
   }
   return parts.length === 1 ? message : `${message} (${parts.slice(1).join("; ")})`;
 }
+
+/**
+ * 校验已部署/显式声明目标版本的远端连接握手版本。
+ * 修复原因：防止部署新版后仍握到内存中常驻的旧版 daemon（如部署 5.9.4 后握到 5.8.8），导致跨版本协议失配。
+ */
+export function assertHandshakeServerVersion(
+  hello: HelloMessage,
+  stream: StdioStream,
+  options?: { appVersion?: string; skipDeploy?: boolean },
+): void {
+  const expectedVersion =
+    options?.appVersion?.trim() || (options?.skipDeploy ? undefined : LCODE_VERSION);
+  if (expectedVersion && hello.version !== expectedVersion) {
+    stream.stdin.end();
+    throw new Error(
+      `远端 Server 版本不匹配（期望 ${expectedVersion}，实际 ${hello.version}），请重新连接以切换至当前版本实例`,
+    );
+  }
+}

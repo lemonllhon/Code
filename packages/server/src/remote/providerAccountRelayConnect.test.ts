@@ -204,3 +204,18 @@ test("legacy servers cannot silently terminate running tasks on a persistent rec
   );
   assert.equal(f.disposed(), 1);
 });
+
+test("deployed connections reject stale in-memory server versions instead of running cross-version RPC", async (t) => {
+  const f = fixture(t, true, true);
+  await assert.rejects(
+    connectRemote(f.backend, {
+      skipDeploy: true,
+      appVersion: "5.9.4",
+      providerAccountRelay: f.relay,
+      remoteHostId: "fixture-device",
+    }),
+    /远端 Server 版本不匹配（期望 5\.9\.4，实际 fixture）/,
+  );
+  assert.equal(f.disposed(), 1);
+  assert.equal(f.relayDisposed(), 1);
+});
