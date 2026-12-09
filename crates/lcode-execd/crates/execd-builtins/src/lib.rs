@@ -72,6 +72,7 @@ pub struct BuiltinCtx {
     pub env: HashMap<String, String>,
     pub cancel: CancelToken,
     pub has_piped_stdin: bool,
+    pub dry_run: bool,
 }
 
 impl BuiltinCtx {
@@ -82,6 +83,7 @@ impl BuiltinCtx {
             env: self.env.clone(),
             cancel: self.cancel.clone(),
             has_piped_stdin: false,
+            dry_run: self.dry_run,
         }
     }
 }
@@ -108,7 +110,11 @@ pub fn try_execute_shell_builtin(
             &[],
             &[],
             output_limit,
-            if capture_cwd { Some(&initial_cwd) } else { None },
+            if capture_cwd {
+                Some(&initial_cwd)
+            } else {
+                None
+            },
             started,
         ));
     }
@@ -137,21 +143,49 @@ pub fn try_execute_shell_builtin(
             }
         }
     }
-    let item_mutates = |it: &crate::parser::ChainItem| -> bool {
-        it.pipeline.commands.iter().any(|c| {
-            c.argv
-                .first()
-                .and_then(|w| w.static_literal())
-                .is_some_and(is_mutating_builtin)
-                || c.redirs.iter().any(|r| !is_dev_null_redir(r))
-        })
-    };
-
     let mut env = env;
     env.insert(
         "PWD".to_string(),
         initial_cwd.to_string_lossy().replace('\\', "/"),
     );
+
+    let item_mutates =
+        |it: &crate::parser::ChainItem, cur_env: &HashMap<String, String>, code: i32| -> bool {
+            it.pipeline
+                .commands
+                .iter()
+                .any(|c| simple_cmd_mutates_fs(c, cur_env, code))
+        };
+
+    let total_commands: usize = prelim_items
+        .iter()
+        .map(|it| it.pipeline.commands.len())
+        .sum();
+    let script_has_fs_mutation = prelim_items.iter().any(|it| item_mutates(it, &env, 0));
+    if total_commands > 1 && script_has_fs_mutation {
+        // 原因：多步命令链/管道包含写操作（如 mkdir -p a && cp -n ../out a/ 或 sed -i ... && rg -P ...）时，
+        // 必须在第 1 步落盘前对全链所有分支做无副作用 dry_run 预检；任一步不支持或越界立即回退外部 Shell。
+        let mut dry_ctx = BuiltinCtx {
+            cwd: initial_cwd.clone(),
+            workspace_root: workspace_root.clone(),
+            env: env.clone(),
+            cancel: cancel.clone(),
+            has_piped_stdin: stdin_data.is_some(),
+            dry_run: true,
+        };
+        for item in &prelim_items {
+            if dry_ctx.cancel.is_cancelled() {
+                return BuiltinAttempt::Executed(cancelled_outcome(started));
+            }
+            match execute_pipeline(&item.pipeline, &[], &mut dry_ctx, 0) {
+                StepResult::Done { .. } => {}
+                StepResult::Unsupported => return BuiltinAttempt::FallbackExternal,
+                StepResult::Cancelled => {
+                    return BuiltinAttempt::Executed(cancelled_outcome(started))
+                }
+            }
+        }
+    }
 
     let mut ctx = BuiltinCtx {
         cwd: initial_cwd,
@@ -159,6 +193,7 @@ pub fn try_execute_shell_builtin(
         env,
         cancel,
         has_piped_stdin: stdin_data.is_some(),
+        dry_run: false,
     };
 
     let mut acc_stdout: Vec<u8> = Vec::new();
@@ -182,7 +217,7 @@ pub fn try_execute_shell_builtin(
         } else {
             &[]
         };
-        let step_has_mutation = item_mutates(item);
+        let step_has_mutation = item_mutates(item, &ctx.env, last_code);
         match execute_pipeline(&item.pipeline, step_stdin, &mut ctx, last_code) {
             StepResult::Done {
                 code,
@@ -264,6 +299,7 @@ fn execute_pipeline(
             env: ctx.env.clone(),
             cancel: ctx.cancel.clone(),
             has_piped_stdin: idx > 0 || ctx.has_piped_stdin,
+            dry_run: ctx.dry_run,
         };
         let has_piped = stage_ctx.has_piped_stdin;
         match execute_simple_cmd(cmd, &current_input, &mut stage_ctx, has_piped, prior_status) {
@@ -314,9 +350,13 @@ fn execute_simple_cmd(
                     ) else {
                         return StepResult::Unsupported;
                     };
-                    match WorkspaceCache::global().read_file_bytes(&p) {
-                        Ok(b) => effective_stdin = Some(b.to_vec()),
-                        Err(e) => return StepResult::err(1, format!("{}\n", e)),
+                    if ctx.dry_run {
+                        effective_stdin = Some(Vec::new());
+                    } else {
+                        match WorkspaceCache::global().read_file_bytes(&p) {
+                            Ok(b) => effective_stdin = Some(b.to_vec()),
+                            Err(e) => return StepResult::err(1, format!("{}\n", e)),
+                        }
                     }
                 }
             }
@@ -381,6 +421,10 @@ fn execute_simple_cmd(
     else {
         return res;
     };
+
+    if ctx.dry_run {
+        return StepResult::full(code, stdout, stderr);
+    }
 
     let mut mutated_paths: Vec<PathBuf> = Vec::new();
     for r in &cmd.redirs {
@@ -452,15 +496,59 @@ fn is_null_device(s: &str) -> bool {
     s == "/dev/null" || s.eq_ignore_ascii_case("nul")
 }
 
-fn is_dev_null_redir(r: &RedirSpec) -> bool {
-    match r {
-        RedirSpec::StderrToStdout => true,
+pub fn argv_mutates_fs(prog: &str, args: &[String]) -> bool {
+    match prog {
+        "mkdir" | "touch" | "rm" | "cp" | "mv" => true,
+        "tee" => args.iter().any(|a| !a.starts_with('-')),
+        "iconv" => args
+            .iter()
+            .any(|a| a == "-o" || a == "--output" || a.starts_with("--output=")),
+        "sed" => args.iter().any(|a| {
+            a == "-i"
+                || a == "--in-place"
+                || (a.starts_with("-i") && a != "-n")
+                || a.starts_with("--in-place=")
+        }),
+        "xargs" => {
+            let mut i = 0usize;
+            while i < args.len() {
+                let a = &args[i];
+                match a.as_str() {
+                    "-0" | "--null" | "-r" | "--no-run-if-empty" => i += 1,
+                    "-n" | "--max-args" => i += 2,
+                    _ if a.starts_with('-') => return false,
+                    _ => return argv_mutates_fs(a, &args[i + 1..]),
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn simple_cmd_mutates_fs(
+    cmd: &SimpleCmd,
+    env: &HashMap<String, String>,
+    prior_status: i32,
+) -> bool {
+    if cmd.redirs.iter().any(|r| match r {
         RedirSpec::StdoutOverwrite(t)
         | RedirSpec::StdoutAppend(t)
         | RedirSpec::StderrOverwrite(t)
-        | RedirSpec::StderrAppend(t)
-        | RedirSpec::StdinFrom(t) => t.static_literal().is_some_and(is_null_device),
+        | RedirSpec::StderrAppend(t) => !is_null_device(&t.expand(env, prior_status)),
+        RedirSpec::StdinFrom(_) | RedirSpec::StderrToStdout => false,
+    }) {
+        return true;
     }
+    if cmd.argv.is_empty() {
+        return false;
+    }
+    let expanded: Vec<String> = cmd
+        .argv
+        .iter()
+        .map(|w| w.expand(env, prior_status))
+        .collect();
+    argv_mutates_fs(&expanded[0], &expanded[1..])
 }
 
 pub fn is_registered_builtin(name: &str) -> bool {
@@ -511,10 +599,6 @@ pub fn is_registered_builtin(name: &str) -> bool {
     )
 }
 
-fn is_mutating_builtin(name: &str) -> bool {
-    matches!(name, "mkdir" | "touch" | "rm" | "cp" | "mv" | "tee" | "iconv")
-}
-
 pub fn dispatch_single_builtin(
     prog: &str,
     args: &[String],
@@ -538,6 +622,9 @@ pub fn dispatch_single_builtin(
             };
             if secs < 0.0 || secs > 300.0 {
                 return StepResult::Unsupported;
+            }
+            if ctx.dry_run {
+                return StepResult::ok(Vec::new());
             }
             let total_ms = (secs * 1000.0) as u64;
             let mut slept = 0u64;
@@ -689,17 +776,21 @@ mod tests {
         .unwrap();
         WorkspaceCache::global().invalidate_paths(&[]);
 
-        let BuiltinAttempt::Executed(out1) =
-            run_in_dir("fd -e ts | xargs wc -l | grep -v ' total$' | sort -rn", &dir)
-        else {
+        let BuiltinAttempt::Executed(out1) = run_in_dir(
+            "fd -e ts | xargs wc -l | grep -v ' total$' | sort -rn",
+            &dir,
+        ) else {
             panic!("expected builtin execution");
         };
         assert_eq!(out1.engine, ExecEngineKind::Builtin);
         assert_eq!(out1.exit_code, Some(0));
-        assert!(out1.stdout.text.contains("6 src/alpha.ts"), "got: {}", out1.stdout.text);
+        assert!(
+            out1.stdout.text.contains("6 src/alpha.ts"),
+            "got: {}",
+            out1.stdout.text
+        );
 
-        let BuiltinAttempt::Executed(out2) =
-            run_in_dir("rg -o PreToolUse src | wc -l", &dir)
+        let BuiltinAttempt::Executed(out2) = run_in_dir("rg -o PreToolUse src | wc -l", &dir)
         else {
             panic!("expected builtin execution");
         };
@@ -781,23 +872,32 @@ mod tests {
         WorkspaceCache::global().invalidate_paths(&[]);
 
         // awk + sort + uniq pipeline
-        let BuiltinAttempt::Executed(awk_out) = run_in_dir(
-            "cat data.csv | awk -F: '{print $1}' | sort | uniq -c",
-            &dir,
-        ) else {
+        let BuiltinAttempt::Executed(awk_out) =
+            run_in_dir("cat data.csv | awk -F: '{print $1}' | sort | uniq -c", &dir)
+        else {
             panic!("expected awk+sort+uniq builtin");
         };
-        assert!(awk_out.stdout.text.contains("2 alice"), "got: {}", awk_out.stdout.text);
-        assert!(awk_out.stdout.text.contains("1 bob"), "got: {}", awk_out.stdout.text);
+        assert!(
+            awk_out.stdout.text.contains("2 alice"),
+            "got: {}",
+            awk_out.stdout.text
+        );
+        assert!(
+            awk_out.stdout.text.contains("1 bob"),
+            "got: {}",
+            awk_out.stdout.text
+        );
 
         // jq select + field projection
-        let BuiltinAttempt::Executed(jq_out) = run_in_dir(
-            "jq -r '.items[] | select(.ok) | .name' items.json",
-            &dir,
-        ) else {
+        let BuiltinAttempt::Executed(jq_out) =
+            run_in_dir("jq -r '.items[] | select(.ok) | .name' items.json", &dir)
+        else {
             panic!("expected jq select builtin");
         };
-        assert_eq!(jq_out.stdout.text.lines().collect::<Vec<_>>(), vec!["a", "c"]);
+        assert_eq!(
+            jq_out.stdout.text.lines().collect::<Vec<_>>(),
+            vec!["a", "c"]
+        );
 
         // sed line-range + slice + sed -i + diff -u
         fs::write(dir.join("lines.txt"), "L1\nL2\nL3\nL4\nL5\n").unwrap();
@@ -810,15 +910,15 @@ mod tests {
         assert!(slice_out.stdout.text.contains("L4"));
         assert!(!slice_out.stdout.text.contains("L5"));
 
-        let BuiltinAttempt::Executed(cp_out) =
-            run_in_dir("mkdir -p sub && cp lines.txt sub/copy.txt && sed -i 's/L3/CHANGED/' sub/copy.txt", &dir)
-        else {
+        let BuiltinAttempt::Executed(cp_out) = run_in_dir(
+            "mkdir -p sub && cp lines.txt sub/copy.txt && sed -i 's/L3/CHANGED/' sub/copy.txt",
+            &dir,
+        ) else {
             panic!("expected mkdir+cp+sed -i builtin");
         };
         assert_eq!(cp_out.exit_code, Some(0));
 
-        let BuiltinAttempt::Executed(diff_out) =
-            run_in_dir("diff -u lines.txt sub/copy.txt", &dir)
+        let BuiltinAttempt::Executed(diff_out) = run_in_dir("diff -u lines.txt sub/copy.txt", &dir)
         else {
             panic!("expected diff -u builtin");
         };
@@ -893,30 +993,35 @@ mod tests {
         fs::create_dir_all(dir.join("pkg/nested")).unwrap();
 
         // 1. Late-bound $VAR and $?
-        let BuiltinAttempt::Executed(var_out) =
-            run_in_dir("FOO=42; BAR=\"ans:$FOO\"; false; CODE=$?; echo \"$BAR/$CODE\"", &dir)
-        else {
+        let BuiltinAttempt::Executed(var_out) = run_in_dir(
+            "FOO=42; BAR=\"ans:$FOO\"; false; CODE=$?; echo \"$BAR/$CODE\"",
+            &dir,
+        ) else {
             panic!("expected late-bound var builtin");
         };
         assert_eq!(var_out.stdout.text.trim(), "ans:42/1");
 
         // 2. cd updates $PWD and supports `cd -`
-        let BuiltinAttempt::Executed(cd_dash) =
-            run_in_dir("cd pkg/nested && echo \"in:$PWD\" && cd - >/dev/null && echo \"back:$PWD\"", &dir)
-        else {
+        let BuiltinAttempt::Executed(cd_dash) = run_in_dir(
+            "cd pkg/nested && echo \"in:$PWD\" && cd - >/dev/null && echo \"back:$PWD\"",
+            &dir,
+        ) else {
             panic!("expected cd - builtin");
         };
         let cd_lines: Vec<&str> = cd_dash.stdout.text.lines().collect();
         assert_eq!(cd_lines.len(), 2);
         assert!(cd_lines[0].ends_with("/pkg/nested"), "got: {}", cd_lines[0]);
-        assert!(!cd_lines[1].ends_with("/pkg/nested"), "got: {}", cd_lines[1]);
+        assert!(
+            !cd_lines[1].ends_with("/pkg/nested"),
+            "got: {}",
+            cd_lines[1]
+        );
 
         // 3. sed -i preserves CRLF and absence of trailing newline
         let crlf_path = dir.join("win.txt");
         fs::write(&crlf_path, b"alpha\r\nbeta\r\ngamma").unwrap();
         WorkspaceCache::global().invalidate_paths(std::slice::from_ref(&crlf_path));
-        let BuiltinAttempt::Executed(sed_res) =
-            run_in_dir("sed -i 's/beta/BETA/' win.txt", &dir)
+        let BuiltinAttempt::Executed(sed_res) = run_in_dir("sed -i 's/beta/BETA/' win.txt", &dir)
         else {
             panic!("expected sed -i builtin");
         };
@@ -934,6 +1039,56 @@ mod tests {
         };
         assert_eq!(cp_r.exit_code, Some(0));
         assert_eq!(cp_r.stdout.text, "hello_cp_r");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn multi_step_mutating_chain_falls_back_with_zero_side_effects_when_any_step_unsupported() {
+        let dir =
+            std::env::temp_dir().join(format!("lcode-execd-preflight-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("seed.txt"), "alpha\n").unwrap();
+        WorkspaceCache::global().invalidate_paths(&[]);
+
+        // 1. Regression for sess_01a25a69 MSG #43: `mkdir -p ... && cp -n '../outside/...' ...`
+        // MUST fall back BEFORE creating `codex-aeon/test` on disk!
+        assert!(matches!(
+            run_in_dir(
+                "mkdir -p codex-aeon/test && cp -n '../magpie plugins/test/codex-aeon.test.mjs' codex-aeon/test/",
+                &dir
+            ),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert!(
+            !dir.join("codex-aeon").exists(),
+            "mkdir -p must not mutate disk when later step in chain is unsupported"
+        );
+
+        // 2. Unsupported flag on second mutating command inside workspace (`cp -n`)
+        assert!(matches!(
+            run_in_dir("mkdir -p inside_dir && cp -n seed.txt inside_dir/", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert!(!dir.join("inside_dir").exists());
+
+        // 3. `sed -i` followed by unsupported `rg -P` must NOT mutate `seed.txt` before fallback (prevents double edit)
+        assert!(matches!(
+            run_in_dir(
+                "sed -i 's/alpha/alpha_edited/' seed.txt && rg -P '(?<=alpha)' seed.txt",
+                &dir
+            ),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert_eq!(fs::read_to_string(dir.join("seed.txt")).unwrap(), "alpha\n");
+
+        // 4. Mutating xargs (`xargs rm -f`) falls back atomically to external shell
+        assert!(matches!(
+            run_in_dir("echo seed.txt | xargs rm -f", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert!(dir.join("seed.txt").exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

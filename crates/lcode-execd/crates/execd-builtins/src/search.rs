@@ -2,15 +2,19 @@ use std::path::{Path, PathBuf};
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
 use execd_vfs::{
-    decode_bytes_with_encoding, is_probably_binary, resolve_scoped_path, PathAccess,
-    WorkspaceCache,
+    decode_bytes_with_encoding, is_probably_binary, resolve_scoped_path, PathAccess, WorkspaceCache,
 };
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use regex::{Regex, RegexBuilder};
 
 use crate::{BuiltinCtx, StepResult};
 
-pub fn builtin_rg(args: &[String], stdin: &[u8], ctx: &mut BuiltinCtx, is_grep: bool) -> StepResult {
+pub fn builtin_rg(
+    args: &[String],
+    stdin: &[u8],
+    ctx: &mut BuiltinCtx,
+    is_grep: bool,
+) -> StepResult {
     let mut fixed = false;
     let mut ignore_case = false;
     let mut case_sensitive = false;
@@ -287,7 +291,13 @@ pub fn builtin_rg(args: &[String], stdin: &[u8], ctx: &mut BuiltinCtx, is_grep: 
         i += 1;
     }
 
-    if (before_ctx > 0 || after_ctx > 0) && (only_matching || count_lines || count_matches || files_with_matches || files_without_match) {
+    if (before_ctx > 0 || after_ctx > 0)
+        && (only_matching
+            || count_lines
+            || count_matches
+            || files_with_matches
+            || files_without_match)
+    {
         return StepResult::Unsupported;
     }
 
@@ -311,9 +321,14 @@ pub fn builtin_rg(args: &[String], stdin: &[u8], ctx: &mut BuiltinCtx, is_grep: 
             if ctx.cancel.is_cancelled() {
                 return StepResult::Cancelled;
             }
-            let Ok(p) = resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+            let Ok(p) =
+                resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+            else {
                 return StepResult::Unsupported;
             };
+            if ctx.dry_run {
+                continue;
+            }
             let files = match WorkspaceCache::global().walk_files(&p, include_hidden, !no_ignore) {
                 Ok(f) => f,
                 Err(e) => return StepResult::err(2, format!("rg: {}\n", e)),
@@ -417,9 +432,14 @@ pub fn builtin_rg(args: &[String], stdin: &[u8], ctx: &mut BuiltinCtx, is_grep: 
         if ctx.cancel.is_cancelled() {
             return StepResult::Cancelled;
         }
-        let Ok(resolved) = resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+        let Ok(resolved) =
+            resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+        else {
             return StepResult::Unsupported;
         };
+        if ctx.dry_run {
+            continue;
+        }
         if resolved.is_file() {
             let disp = display_rel_path(&resolved, &ctx.cwd, t);
             candidate_files.push((resolved, disp));
@@ -450,7 +470,11 @@ pub fn builtin_rg(args: &[String], stdin: &[u8], ctx: &mut BuiltinCtx, is_grep: 
         }
     }
 
-    let multi_file = candidate_files.len() > 1 || targets.iter().any(|t| t == "." || Path::new(t).is_dir());
+    if ctx.dry_run {
+        return StepResult::ok(Vec::new());
+    }
+    let multi_file =
+        candidate_files.len() > 1 || targets.iter().any(|t| t == "." || Path::new(t).is_dir());
     let show_filename = with_filename.unwrap_or(multi_file);
     let show_line_num = line_number.unwrap_or(!is_grep);
 
@@ -663,7 +687,11 @@ pub fn builtin_fd(args: &[String], ctx: &mut BuiltinCtx) -> StepResult {
             };
             Some(FdPattern::Glob(g.compile_matcher()))
         } else {
-            let expr = if fixed { regex::escape(pat) } else { pat.clone() };
+            let expr = if fixed {
+                regex::escape(pat)
+            } else {
+                pat.clone()
+            };
             let Ok(re) = RegexBuilder::new(&expr).case_insensitive(ci).build() else {
                 return StepResult::err(2, "fd: invalid regex pattern\n".to_string());
             };
@@ -688,10 +716,14 @@ pub fn builtin_fd(args: &[String], ctx: &mut BuiltinCtx) -> StepResult {
         ) else {
             return StepResult::Unsupported;
         };
-        let files = match WorkspaceCache::global().walk_files(&resolved_root, include_hidden, !no_ignore) {
-            Ok(f) => f,
-            Err(e) => return StepResult::err(1, format!("fd: {}\n", e)),
-        };
+        if ctx.dry_run {
+            continue;
+        }
+        let files =
+            match WorkspaceCache::global().walk_files(&resolved_root, include_hidden, !no_ignore) {
+                Ok(f) => f,
+                Err(e) => return StepResult::err(1, format!("fd: {}\n", e)),
+            };
 
         let mut seen_dirs = std::collections::BTreeSet::new();
         if include_dirs && !include_files {
@@ -707,9 +739,7 @@ pub fn builtin_fd(args: &[String], ctx: &mut BuiltinCtx) -> StepResult {
                 if p == resolved_root || !entry.file_type().is_some_and(|ft| ft.is_dir()) {
                     continue;
                 }
-                if !include_hidden
-                    && p.file_name().and_then(|n| n.to_str()) == Some(".git")
-                {
+                if !include_hidden && p.file_name().and_then(|n| n.to_str()) == Some(".git") {
                     continue;
                 }
                 let rel_from_root = p.strip_prefix(&resolved_root).unwrap_or(p);
@@ -916,10 +946,7 @@ struct SearchOpts {
 }
 
 enum CompiledMatcher {
-    Literal {
-        ac: AhoCorasick,
-        word_regexp: bool,
-    },
+    Literal { ac: AhoCorasick, word_regexp: bool },
     Regex(Regex),
 }
 
@@ -1044,18 +1071,30 @@ fn search_single_text(
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         if opts.only_matching || opts.count_matches {
             matcher.find_all(line, &mut spans);
-            let hit = if opts.invert { spans.is_empty() } else { !spans.is_empty() };
+            let hit = if opts.invert {
+                spans.is_empty()
+            } else {
+                !spans.is_empty()
+            };
             if hit {
                 matched_line_indices.push(idx);
                 total_occurrences += if opts.invert { 1 } else { spans.len() };
-                if opts.only_matching && !opts.quiet && !opts.files_with_matches && !opts.count_lines && !opts.count_matches {
+                if opts.only_matching
+                    && !opts.quiet
+                    && !opts.files_with_matches
+                    && !opts.count_lines
+                    && !opts.count_matches
+                {
                     for &(s, e) in &spans {
                         write_prefix(out, file_label, opts.show_line_num, idx + 1, b':');
                         out.extend_from_slice(&line.as_bytes()[s..e]);
                         out.push(b'\n');
                     }
                 }
-                if opts.max_count.is_some_and(|mc| matched_line_indices.len() >= mc) {
+                if opts
+                    .max_count
+                    .is_some_and(|mc| matched_line_indices.len() >= mc)
+                {
                     break;
                 }
             }
@@ -1067,7 +1106,10 @@ fn search_single_text(
                 if opts.quiet || opts.files_with_matches {
                     return true;
                 }
-                if opts.max_count.is_some_and(|mc| matched_line_indices.len() >= mc) {
+                if opts
+                    .max_count
+                    .is_some_and(|mc| matched_line_indices.len() >= mc)
+                {
                     break;
                 }
             }
@@ -1266,7 +1308,10 @@ fn map_file_type(t: &str) -> Option<&'static [&'static str]> {
 
 pub fn display_rel_path(path: &Path, cwd: &Path, original_target: &str) -> String {
     let norm_cwd = execd_vfs::normalize_key_path(cwd);
-    if let Ok(rel) = path.strip_prefix(&norm_cwd).or_else(|_| path.strip_prefix(cwd)) {
+    if let Ok(rel) = path
+        .strip_prefix(&norm_cwd)
+        .or_else(|_| path.strip_prefix(cwd))
+    {
         let s = rel.to_string_lossy().replace('\\', "/");
         if original_target == "." {
             return s;

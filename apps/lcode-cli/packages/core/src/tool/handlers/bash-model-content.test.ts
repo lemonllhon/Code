@@ -32,6 +32,30 @@ test("Bash log fields distinguish command status, provider errors and background
     commandStatus: "backgrounded",
     commandResultIsError: false,
   });
+  assert.deepEqual(
+    bashCommandOutcomeForLog({
+      status: "spawn_error",
+      stderr: "Working directory does not exist: /missing",
+      returnCodeInterpretation: "Command failed to start",
+    }),
+    {
+      commandStatus: "spawn_error",
+      commandResultIsError: true,
+    },
+  );
+  const spawnErrText = String(
+    formatBashModelContent({
+      stdout: "",
+      stderr: "Working directory does not exist: /missing",
+      status: "spawn_error",
+      interrupted: false,
+      isImage: false,
+      noOutputExpected: false,
+      returnCodeInterpretation: "Command failed to start",
+    }),
+  );
+  assert.match(spawnErrText, /^Command failed to start\nWorking directory does not exist/u);
+  assert.doesNotMatch(spawnErrText, /Exit code undefined/u);
 });
 
 const output = {

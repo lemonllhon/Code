@@ -265,7 +265,9 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     const response = await this.client.run({
       command,
       cwd: request.cwd,
-      workspaceRoot: this.workspaceRoot,
+      // 原因：多目录协作项目（projectMemberId）中单条 Bash 的 context.workspaceRoot 已切到目标成员目录；
+      // 与 runBatch / extractOutline 对齐优先使用 request.workspaceRoot，使跨成员命令直接命中目标成员 VFS 边界。
+      workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
       env,
       stdinB64,
       timeoutMs,

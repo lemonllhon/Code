@@ -588,3 +588,65 @@ test("BashBatch accepts top-level timeout (including numeric strings), propagate
   assert.equal(observedDefaultTimeoutMs, 180_000);
   assert.deepEqual(observedJobTimeouts, [180_000, 480_000]);
 });
+
+test("BashBatch preserves full stderr within batch budget and reallocates unused stdout quota", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-batch-stderr-budget-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+
+  const stdoutText = "v24.14.1\n";
+  const stderrText = "fatal: not a git repository (or any of the parent directories): .git\n";
+  const execPort: ExecutionPort = {
+    async run() {
+      return makeOkExecResult("unused");
+    },
+    async runBatch(req) {
+      return {
+        durationMs: 5,
+        results: req.jobs.map((j) => ({
+          id: j.id,
+          command: j.command,
+          skipped: false,
+          result: {
+            ...makeOkExecResult(stdoutText),
+            stderr: {
+              text: stderrText,
+              bytes: Buffer.byteLength(stderrText, "utf8"),
+              truncated: false,
+            },
+          },
+        })),
+      };
+    },
+  };
+
+  // Regression for sess_01a25a69 MSG #21: 9B stdout + 69B stderr inside 3000B budget must NOT truncate stderr to "f"
+  const out = (await bashBatchToolEntry.handler(
+    { cmds: ["git status --short --branch; node -v"], max_output_bytes: 3000 },
+    makeToolContext({ workspace, executionPort: execPort }),
+  )) as {
+    truncated: boolean;
+    totalOutputBytes: number;
+    jobs: Array<{ stdout: string; stderr: string; truncated: boolean }>;
+  };
+  assert.equal(out.truncated, false);
+  assert.equal(out.jobs[0]?.truncated, false);
+  assert.equal(out.jobs[0]?.stdout, stdoutText);
+  assert.equal(out.jobs[0]?.stderr, stderrText);
+  const rendered = String(formatBashBatchModelContent(out));
+  assert.match(rendered, /v24\.14\.1/u);
+  assert.match(rendered, /fatal: not a git repository/u);
+  assert.doesNotMatch(rendered, /\[truncated to batch budget\]/u);
+
+  // Small-budget UTF-8 truncation without code fences must not subtract 48-byte fence reserve
+  const smallSlice = truncateUtf8AndCloseCodeFences(stderrText, 47);
+  assert.equal(smallSlice.truncated, true);
+  assert.equal(smallSlice.text, stderrText.slice(0, 47));
+  assert.ok(Buffer.byteLength(smallSlice.text, "utf8") <= 47);
+
+  // Unclosed code fence still closes within maxBytes budget
+  const fenced = "```ts\nconst alpha = 1;\nconst beta = 2;\nconst gamma = 3;\n```";
+  const fencedSlice = truncateUtf8AndCloseCodeFences(fenced, 32);
+  assert.equal(fencedSlice.truncated, true);
+  assert.ok(fencedSlice.text.endsWith("\n```"));
+  assert.ok(Buffer.byteLength(fencedSlice.text, "utf8") <= 32);
+});

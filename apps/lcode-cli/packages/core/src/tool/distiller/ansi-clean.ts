@@ -44,7 +44,11 @@ export function truncateUtf8AndCloseCodeFences(
     return { text: "", truncated: true };
   }
 
-  const reserveBytes = 48;
+  // 原因：仅当原文含 Markdown 代码围栏且预算足够容纳闭合标记（"\n```" = 4B）时才预留 4 字节；
+  // 旧逻辑无条件扣除 48B 会把 maxBytes <= 49 的小预算截断为单字节。
+  const FENCE_CLOSE_BYTES = 4;
+  const reserveBytes =
+    text.includes("```") && maxBytes > FENCE_CLOSE_BYTES * 2 ? FENCE_CLOSE_BYTES : 0;
   const sliceBudget = Math.max(1, maxBytes - reserveBytes);
   const buf = Buffer.from(text, "utf8");
   let end = Math.min(buf.length, sliceBudget);
@@ -62,7 +66,11 @@ export function truncateUtf8AndCloseCodeFences(
 
   // Close an unclosed triple-backtick code fence if truncation cut inside one.
   const fenceMatches = kept.match(/^```/gmu);
-  if (fenceMatches && fenceMatches.length % 2 === 1) {
+  if (
+    fenceMatches &&
+    fenceMatches.length % 2 === 1 &&
+    Buffer.byteLength(kept, "utf8") + FENCE_CLOSE_BYTES <= maxBytes
+  ) {
     kept += "\n```";
   }
 

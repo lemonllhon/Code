@@ -22,7 +22,8 @@ pub fn builtin_echo(args: &[String]) -> StepResult {
     let mut idx = 0usize;
     while idx < args.len() {
         let a = &args[idx];
-        if a.starts_with('-') && a.len() > 1 && a[1..].chars().all(|c| matches!(c, 'n' | 'e' | 'E')) {
+        if a.starts_with('-') && a.len() > 1 && a[1..].chars().all(|c| matches!(c, 'n' | 'e' | 'E'))
+        {
             for c in a[1..].chars() {
                 match c {
                     'n' => no_newline = true,
@@ -146,7 +147,7 @@ pub fn builtin_cd(args: &[String], ctx: &mut BuiltinCtx) -> StepResult {
     ) else {
         return StepResult::Unsupported;
     };
-    if !resolved.is_dir() {
+    if !ctx.dry_run && !resolved.is_dir() {
         return StepResult::err(1, format!("cd: {}: Not a directory\n", target));
     }
     let old_pwd = ctx.cwd.to_string_lossy().replace('\\', "/");
@@ -193,7 +194,9 @@ pub fn builtin_cat(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResul
                 raw.extend_from_slice(stdin);
                 continue;
             }
-            let Ok(p) = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+            let Ok(p) =
+                resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+            else {
                 return StepResult::Unsupported;
             };
             match WorkspaceCache::global().read_file_bytes(&p) {
@@ -288,15 +291,29 @@ pub fn builtin_head_tail(
         let show_hdr = files.len() > 1;
         for f in files {
             if f == "-" {
-                inputs.push((if show_hdr { Some("standard input") } else { None }, stdin.to_vec()));
+                inputs.push((
+                    if show_hdr {
+                        Some("standard input")
+                    } else {
+                        None
+                    },
+                    stdin.to_vec(),
+                ));
                 continue;
             }
-            let Ok(p) = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+            let Ok(p) =
+                resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+            else {
                 return StepResult::Unsupported;
             };
             match WorkspaceCache::global().read_file_bytes(&p) {
                 Ok(b) => inputs.push((if show_hdr { Some(f) } else { None }, b.to_vec())),
-                Err(e) => return StepResult::err(1, format!("{}: {}\n", if is_head { "head" } else { "tail" }, e)),
+                Err(e) => {
+                    return StepResult::err(
+                        1,
+                        format!("{}: {}\n", if is_head { "head" } else { "tail" }, e),
+                    )
+                }
             }
         }
     }
@@ -416,7 +433,9 @@ pub fn builtin_wc(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResult
     let mut exit_code = 0;
 
     for f in &files {
-        let Ok(p) = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+        let Ok(p) =
+            resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+        else {
             return StepResult::Unsupported;
         };
         match WorkspaceCache::global().read_file_bytes(&p) {
@@ -447,8 +466,16 @@ pub fn builtin_slice(args: &[String], ctx: &BuiltinCtx) -> StepResult {
     }
     let parse_range = |raw: &str| -> Option<(usize, usize)> {
         if let Some((a, b)) = raw.split_once('-').or_else(|| raw.split_once(':')) {
-            let s = if a.is_empty() { 1 } else { a.parse::<usize>().ok()? };
-            let e = if b.is_empty() { usize::MAX } else { b.parse::<usize>().ok()? };
+            let s = if a.is_empty() {
+                1
+            } else {
+                a.parse::<usize>().ok()?
+            };
+            let e = if b.is_empty() {
+                usize::MAX
+            } else {
+                b.parse::<usize>().ok()?
+            };
             Some((s.max(1), e.max(1)))
         } else {
             let n = raw.parse::<usize>().ok()?.max(1);
@@ -480,7 +507,12 @@ pub fn builtin_slice(args: &[String], ctx: &BuiltinCtx) -> StepResult {
         return StepResult::Unsupported;
     };
 
-    let Ok(path) = resolve_scoped_path(&file_raw, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+    let Ok(path) = resolve_scoped_path(
+        &file_raw,
+        &ctx.cwd,
+        ctx.workspace_root.as_deref(),
+        PathAccess::Read,
+    ) else {
         return StepResult::Unsupported;
     };
     let bytes = match WorkspaceCache::global().read_file_bytes(&path) {
@@ -514,7 +546,9 @@ pub fn builtin_outline_cmd(args: &[String], ctx: &BuiltinCtx) -> StepResult {
     }
     let mut out = String::new();
     for f in args {
-        let Ok(path) = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+        let Ok(path) =
+            resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+        else {
             return StepResult::Unsupported;
         };
         let res = match extract_outline_from_path(&path, 500) {
@@ -614,11 +648,17 @@ pub fn builtin_sort(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResu
         let cmp = if numeric {
             let na = parse_leading_f64(&ka);
             let nb = parse_leading_f64(&kb);
-            na.partial_cmp(&nb).unwrap_or(Ordering::Equal).then_with(|| ka.cmp(&kb))
+            na.partial_cmp(&nb)
+                .unwrap_or(Ordering::Equal)
+                .then_with(|| ka.cmp(&kb))
         } else {
             ka.cmp(&kb)
         };
-        if reverse { cmp.reverse() } else { cmp }
+        if reverse {
+            cmp.reverse()
+        } else {
+            cmp
+        }
     });
 
     if unique {
@@ -844,8 +884,16 @@ fn parse_1based_ranges(spec: &str) -> Option<Vec<(usize, usize)>> {
     let mut out = Vec::new();
     for part in spec.split(',') {
         if let Some((a, b)) = part.split_once('-') {
-            let s = if a.is_empty() { 1 } else { a.parse::<usize>().ok()? };
-            let e = if b.is_empty() { usize::MAX } else { b.parse::<usize>().ok()? };
+            let s = if a.is_empty() {
+                1
+            } else {
+                a.parse::<usize>().ok()?
+            };
+            let e = if b.is_empty() {
+                usize::MAX
+            } else {
+                b.parse::<usize>().ok()?
+            };
             if s == 0 || e < s {
                 return None;
             }
@@ -905,7 +953,11 @@ pub fn builtin_tr(args: &[String], stdin: &[u8]) -> StepResult {
             if squeeze_mode && set2.contains(&mapped) && prev_squeezed == Some(mapped) {
                 continue;
             }
-            prev_squeezed = if set2.contains(&mapped) { Some(mapped) } else { None };
+            prev_squeezed = if set2.contains(&mapped) {
+                Some(mapped)
+            } else {
+                None
+            };
             out.push(mapped);
         }
         return StepResult::ok(out.into_bytes());
@@ -1089,6 +1141,9 @@ pub fn builtin_sed(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResul
             };
             resolved_targets.push((*f, path));
         }
+        if ctx.dry_run {
+            return StepResult::ok(Vec::new());
+        }
         let mut invalidated = Vec::with_capacity(resolved_targets.len());
         for (f, path) in resolved_targets {
             let orig_bytes = match WorkspaceCache::global().read_file_bytes(&path) {
@@ -1171,7 +1226,12 @@ fn parse_simple_sed_op(script: &str) -> Option<SedOp> {
             .case_insensitive(case_i)
             .build()
             .ok()?;
-        let rep = unescape_c_string(&parts[1].replace("\\1", "$1").replace("\\2", "$2").replace('&', "$0"));
+        let rep = unescape_c_string(
+            &parts[1]
+                .replace("\\1", "$1")
+                .replace("\\2", "$2")
+                .replace('&', "$0"),
+        );
         return Some(SedOp::Substitute {
             re,
             replacement: rep,
@@ -1338,7 +1398,8 @@ enum JqOp {
 
 fn parse_jq_select(inner: &str) -> Option<JqOp> {
     let inner = inner.trim();
-    if inner.is_empty() || inner.contains(" and ") || inner.contains(" or ") || inner.contains('|') {
+    if inner.is_empty() || inner.contains(" and ") || inner.contains(" or ") || inner.contains('|')
+    {
         return None;
     }
     let ops = [
@@ -1354,11 +1415,12 @@ fn parse_jq_select(inner: &str) -> Option<JqOp> {
             let lhs_str = inner[..pos].trim();
             let rhs_str = inner[pos + sym.len()..].trim();
             let lhs = parse_simple_jq_filter(lhs_str)?;
-            let rhs: Value = if rhs_str.starts_with('\'') && rhs_str.ends_with('\'') && rhs_str.len() >= 2 {
-                Value::String(rhs_str[1..rhs_str.len() - 1].to_string())
-            } else {
-                serde_json::from_str(rhs_str).ok()?
-            };
+            let rhs: Value =
+                if rhs_str.starts_with('\'') && rhs_str.ends_with('\'') && rhs_str.len() >= 2 {
+                    Value::String(rhs_str[1..rhs_str.len() - 1].to_string())
+                } else {
+                    serde_json::from_str(rhs_str).ok()?
+                };
             return Some(JqOp::Select {
                 lhs,
                 cmp: Some((cmp, rhs)),
@@ -1424,9 +1486,7 @@ fn parse_simple_jq_filter(raw: &str) -> Option<Vec<JqOp>> {
                 }
                 continue;
             }
-            let end = cursor
-                .find(['.', '[', '?'])
-                .unwrap_or(cursor.len());
+            let end = cursor.find(['.', '[', '?']).unwrap_or(cursor.len());
             if end == 0 {
                 return None;
             }
@@ -1462,7 +1522,9 @@ fn apply_jq_op(val: Value, op: &JqOp) -> Result<Vec<Value>, ()> {
                 } else {
                     Some(*idx as usize)
                 };
-                Ok(vec![pos.and_then(|p| arr.get(p).cloned()).unwrap_or(Value::Null)])
+                Ok(vec![pos
+                    .and_then(|p| arr.get(p).cloned())
+                    .unwrap_or(Value::Null)])
             }
             Value::Null => Ok(vec![Value::Null]),
             _ => Err(()),
@@ -1476,7 +1538,9 @@ fn apply_jq_op(val: Value, op: &JqOp) -> Result<Vec<Value>, ()> {
             Value::Object(m) => {
                 let mut ks: Vec<String> = m.keys().cloned().collect();
                 ks.sort();
-                Ok(vec![Value::Array(ks.into_iter().map(Value::String).collect())])
+                Ok(vec![Value::Array(
+                    ks.into_iter().map(Value::String).collect(),
+                )])
             }
             Value::Array(a) => Ok(vec![Value::Array(
                 (0..a.len()).map(|i| Value::Number(i.into())).collect(),
@@ -1517,18 +1581,16 @@ fn apply_jq_op(val: Value, op: &JqOp) -> Result<Vec<Value>, ()> {
                 None => !matches!(evaluated, Value::Null | Value::Bool(false)),
                 Some((JqCmp::Eq, rhs)) => &evaluated == rhs,
                 Some((JqCmp::Ne, rhs)) => &evaluated != rhs,
-                Some((op_kind, rhs)) => {
-                    match (evaluated.as_f64(), rhs.as_f64()) {
-                        (Some(a), Some(b)) => match op_kind {
-                            JqCmp::Gt => a > b,
-                            JqCmp::Ge => a >= b,
-                            JqCmp::Lt => a < b,
-                            JqCmp::Le => a <= b,
-                            _ => false,
-                        },
+                Some((op_kind, rhs)) => match (evaluated.as_f64(), rhs.as_f64()) {
+                    (Some(a), Some(b)) => match op_kind {
+                        JqCmp::Gt => a > b,
+                        JqCmp::Ge => a >= b,
+                        JqCmp::Lt => a < b,
+                        JqCmp::Le => a <= b,
                         _ => false,
-                    }
-                }
+                    },
+                    _ => false,
+                },
             });
             if matched {
                 Ok(vec![val])
@@ -1608,7 +1670,13 @@ pub fn builtin_awk(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResul
             match item {
                 AwkExpr::WholeLine => pieces.push(line.to_string()),
                 AwkExpr::Field(n) => {
-                    pieces.push(fields.get(n.saturating_sub(1)).copied().unwrap_or("").to_string());
+                    pieces.push(
+                        fields
+                            .get(n.saturating_sub(1))
+                            .copied()
+                            .unwrap_or("")
+                            .to_string(),
+                    );
                 }
                 AwkExpr::LastField => {
                     pieces.push(fields.last().copied().unwrap_or("").to_string());
@@ -1661,9 +1729,15 @@ fn parse_simple_awk(prog: &str) -> Option<SimpleAwkSpec> {
 
     let filter = if cond_part.is_empty() {
         None
-    } else if let Some(rest) = cond_part.strip_prefix("!/").and_then(|s| s.strip_suffix('/')) {
+    } else if let Some(rest) = cond_part
+        .strip_prefix("!/")
+        .and_then(|s| s.strip_suffix('/'))
+    {
         Some(AwkFilter::Regex(Regex::new(rest).ok()?, true))
-    } else if let Some(rest) = cond_part.strip_prefix('/').and_then(|s| s.strip_suffix('/')) {
+    } else if let Some(rest) = cond_part
+        .strip_prefix('/')
+        .and_then(|s| s.strip_suffix('/'))
+    {
         Some(AwkFilter::Regex(Regex::new(rest).ok()?, false))
     } else if let Some(rest) = cond_part.strip_prefix("NR==") {
         Some(AwkFilter::LineEq(rest.trim().parse().ok()?))
@@ -1710,7 +1784,11 @@ fn parse_simple_awk(prog: &str) -> Option<SimpleAwkSpec> {
     Some(SimpleAwkSpec {
         filter,
         print_items: items,
-        ofs: if has_commas { " ".to_string() } else { String::new() },
+        ofs: if has_commas {
+            " ".to_string()
+        } else {
+            String::new()
+        },
     })
 }
 
@@ -1759,7 +1837,11 @@ fn split_awk_print_args(s: &str) -> Option<Vec<String>> {
     if !cur.trim().is_empty() {
         out.push(cur);
     }
-    if out.is_empty() { None } else { Some(out) }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 pub fn builtin_diff(args: &[String], ctx: &BuiltinCtx) -> StepResult {
@@ -1794,12 +1876,28 @@ pub fn builtin_diff(args: &[String], ctx: &BuiltinCtx) -> StepResult {
         return StepResult::Unsupported;
     }
 
-    let Ok(p1) = resolve_scoped_path(files[0], &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+    let Ok(p1) = resolve_scoped_path(
+        files[0],
+        &ctx.cwd,
+        ctx.workspace_root.as_deref(),
+        PathAccess::Read,
+    ) else {
         return StepResult::Unsupported;
     };
-    let Ok(p2) = resolve_scoped_path(files[1], &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+    let Ok(p2) = resolve_scoped_path(
+        files[1],
+        &ctx.cwd,
+        ctx.workspace_root.as_deref(),
+        PathAccess::Read,
+    ) else {
         return StepResult::Unsupported;
     };
+    if p1.is_dir() || p2.is_dir() {
+        return StepResult::Unsupported;
+    }
+    if ctx.dry_run {
+        return StepResult::ok(Vec::new());
+    }
     if !p1.is_file() || !p2.is_file() {
         return StepResult::Unsupported;
     }
@@ -1862,6 +1960,25 @@ pub fn builtin_xargs(args: &[String], stdin: &[u8], ctx: &mut BuiltinCtx) -> Ste
 
     if sub_cmd.is_empty() {
         sub_cmd.push("echo".to_string());
+    }
+    // 原因：xargs 的输入路径来自运行时 stdin，若子命令包含写操作（如 xargs rm / xargs sed -i），
+    // 第 2 批参数越界时第 1 批已落盘；统一将写类 xargs 回退外部 Shell 保持原子语义。
+    if !crate::is_registered_builtin(&sub_cmd[0])
+        || crate::argv_mutates_fs(&sub_cmd[0], &sub_cmd[1..])
+    {
+        return StepResult::Unsupported;
+    }
+    if ctx.dry_run {
+        let mut probe_args = sub_cmd[1..].to_vec();
+        if !matches!(sub_cmd[0].as_str(), "env" | "pwd" | "true" | "false" | ":") {
+            probe_args.push("__execd_dry_run_probe__".to_string());
+        }
+        let mut child_ctx = ctx.child_without_stdin();
+        return match dispatch_single_builtin(&sub_cmd[0], &probe_args, &[], &mut child_ctx) {
+            StepResult::Unsupported => StepResult::Unsupported,
+            StepResult::Cancelled => StepResult::Cancelled,
+            StepResult::Done { .. } => StepResult::ok(Vec::new()),
+        };
     }
 
     let input = String::from_utf8_lossy(stdin);
@@ -1928,10 +2045,18 @@ pub fn builtin_tee(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResul
     }
     let mut resolved_targets: Vec<(&str, PathBuf)> = Vec::with_capacity(files.len());
     for f in files {
-        let Ok(p) = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Write) else {
+        let Ok(p) = resolve_scoped_path(
+            f,
+            &ctx.cwd,
+            ctx.workspace_root.as_deref(),
+            PathAccess::Write,
+        ) else {
             return StepResult::Unsupported;
         };
         resolved_targets.push((f, p));
+    }
+    if ctx.dry_run {
+        return StepResult::ok(Vec::new());
     }
     let mut mutated: Vec<PathBuf> = Vec::with_capacity(resolved_targets.len());
     for (f, p) in resolved_targets {
@@ -1995,14 +2120,37 @@ pub fn builtin_iconv(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepRes
         i += 1;
     }
 
+    let mut resolved_inputs = Vec::with_capacity(files.len());
+    for f in files {
+        let Ok(p) =
+            resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+        else {
+            return StepResult::Unsupported;
+        };
+        resolved_inputs.push(p);
+    }
+    let resolved_out = if let Some(ref target_out) = out_file {
+        let Ok(out_path) = resolve_scoped_path(
+            target_out,
+            &ctx.cwd,
+            ctx.workspace_root.as_deref(),
+            PathAccess::Write,
+        ) else {
+            return StepResult::Unsupported;
+        };
+        Some((target_out.clone(), out_path))
+    } else {
+        None
+    };
+    if ctx.dry_run {
+        return StepResult::ok(Vec::new());
+    }
+
     let mut raw = Vec::new();
-    if files.is_empty() {
+    if resolved_inputs.is_empty() {
         raw.extend_from_slice(stdin);
     } else {
-        for f in files {
-            let Ok(p) = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
-                return StepResult::Unsupported;
-            };
+        for p in resolved_inputs {
             match WorkspaceCache::global().read_file_bytes(&p) {
                 Ok(b) => raw.extend_from_slice(&b),
                 Err(e) => return StepResult::err(1, format!("iconv: {}\n", e)),
@@ -2022,19 +2170,14 @@ pub fn builtin_iconv(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepRes
         .next()
         .unwrap_or("UTF-8");
     let Some(enc) = Encoding::for_label(target_label.as_bytes()) else {
-        return StepResult::err(1, format!("iconv: unsupported target encoding '{}'\n", target_label));
+        return StepResult::err(
+            1,
+            format!("iconv: unsupported target encoding '{}'\n", target_label),
+        );
     };
     let (encoded, _, _) = enc.encode(&decoded);
     let encoded_bytes = encoded.into_owned();
-    if let Some(target_out) = out_file {
-        let Ok(out_path) = resolve_scoped_path(
-            &target_out,
-            &ctx.cwd,
-            ctx.workspace_root.as_deref(),
-            PathAccess::Write,
-        ) else {
-            return StepResult::Unsupported;
-        };
+    if let Some((target_out, out_path)) = resolved_out {
         if let Err(e) = fs::write(&out_path, &encoded_bytes) {
             return StepResult::err(1, format!("iconv: {}: {}\n", target_out, e));
         }
@@ -2073,11 +2216,16 @@ pub fn builtin_ls(args: &[String], ctx: &BuiltinCtx) -> StepResult {
     let mut out = String::new();
     let multi = targets.len() > 1;
     for (idx, t) in targets.iter().enumerate() {
-        let Ok(p) = resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+        let Ok(p) =
+            resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+        else {
             return StepResult::Unsupported;
         };
         if !p.exists() {
-            return StepResult::err(2, format!("ls: cannot access '{}': No such file or directory\n", t));
+            return StepResult::err(
+                2,
+                format!("ls: cannot access '{}': No such file or directory\n", t),
+            );
         }
         if p.is_file() {
             if long_fmt {
@@ -2134,7 +2282,9 @@ pub fn builtin_stat(args: &[String], ctx: &BuiltinCtx) -> StepResult {
     }
     let mut out = String::new();
     for f in args {
-        let Ok(p) = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+        let Ok(p) =
+            resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+        else {
             return StepResult::Unsupported;
         };
         let meta = match fs::metadata(&p) {
@@ -2148,7 +2298,12 @@ pub fn builtin_stat(args: &[String], ctx: &BuiltinCtx) -> StepResult {
         } else {
             "other"
         };
-        out.push_str(&format!("  File: {}\n  Size: {}\tType: {}\n", f, meta.len(), kind));
+        out.push_str(&format!(
+            "  File: {}\n  Size: {}\tType: {}\n",
+            f,
+            meta.len(),
+            kind
+        ));
     }
     StepResult::ok(out.into_bytes())
 }
@@ -2177,7 +2332,9 @@ pub fn builtin_du(args: &[String], ctx: &BuiltinCtx) -> StepResult {
     let _ = summary;
     let mut out = String::new();
     for t in targets {
-        let Ok(p) = resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+        let Ok(p) =
+            resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
+        else {
             return StepResult::Unsupported;
         };
         let bytes = compute_path_bytes(&p);
@@ -2242,10 +2399,18 @@ pub fn builtin_fs_mut(cmd: &str, args: &[String], ctx: &BuiltinCtx) -> StepResul
             }
             let mut resolved_dirs = Vec::with_capacity(dirs.len());
             for d in dirs {
-                let Ok(p) = resolve_scoped_path(d, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Write) else {
+                let Ok(p) = resolve_scoped_path(
+                    d,
+                    &ctx.cwd,
+                    ctx.workspace_root.as_deref(),
+                    PathAccess::Write,
+                ) else {
                     return StepResult::Unsupported;
                 };
                 resolved_dirs.push((d, p));
+            }
+            if ctx.dry_run {
+                return StepResult::ok(Vec::new());
             }
             let mut mutated = Vec::with_capacity(resolved_dirs.len());
             for (d, p) in resolved_dirs {
@@ -2272,10 +2437,18 @@ pub fn builtin_fs_mut(cmd: &str, args: &[String], ctx: &BuiltinCtx) -> StepResul
             }
             let mut resolved_files = Vec::with_capacity(args.len());
             for f in args {
-                let Ok(p) = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Write) else {
+                let Ok(p) = resolve_scoped_path(
+                    f,
+                    &ctx.cwd,
+                    ctx.workspace_root.as_deref(),
+                    PathAccess::Write,
+                ) else {
                     return StepResult::Unsupported;
                 };
                 resolved_files.push((f, p));
+            }
+            if ctx.dry_run {
+                return StepResult::ok(Vec::new());
             }
             let mut mutated = Vec::with_capacity(resolved_files.len());
             for (f, p) in resolved_files {
@@ -2313,10 +2486,18 @@ pub fn builtin_fs_mut(cmd: &str, args: &[String], ctx: &BuiltinCtx) -> StepResul
             }
             let mut resolved_targets = Vec::with_capacity(targets.len());
             for t in targets {
-                let Ok(p) = resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Write) else {
+                let Ok(p) = resolve_scoped_path(
+                    t,
+                    &ctx.cwd,
+                    ctx.workspace_root.as_deref(),
+                    PathAccess::Write,
+                ) else {
                     return StepResult::Unsupported;
                 };
                 resolved_targets.push((t, p));
+            }
+            if ctx.dry_run {
+                return StepResult::ok(Vec::new());
             }
             let mut mutated = Vec::with_capacity(resolved_targets.len());
             for (t, p) in resolved_targets {
@@ -2369,26 +2550,47 @@ pub fn builtin_fs_mut(cmd: &str, args: &[String], ctx: &BuiltinCtx) -> StepResul
             } else {
                 PathAccess::Read
             };
-            let Ok(src) = resolve_scoped_path(targets[0], &ctx.cwd, ctx.workspace_root.as_deref(), src_access) else {
+            let Ok(src) = resolve_scoped_path(
+                targets[0],
+                &ctx.cwd,
+                ctx.workspace_root.as_deref(),
+                src_access,
+            ) else {
                 return StepResult::Unsupported;
             };
-            let Ok(mut dst) = resolve_scoped_path(targets[1], &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Write) else {
+            let Ok(mut dst) = resolve_scoped_path(
+                targets[1],
+                &ctx.cwd,
+                ctx.workspace_root.as_deref(),
+                PathAccess::Write,
+            ) else {
                 return StepResult::Unsupported;
             };
-            if dst.is_dir() {
+            let treat_dst_as_dir =
+                dst.is_dir() || targets[1].ends_with('/') || targets[1].ends_with('\\');
+            if treat_dst_as_dir {
                 if let Some(name) = src.file_name() {
-                    dst = dst.join(name);
-                    if is_protected_memory_path(&dst) {
+                    let candidate = dst.join(name);
+                    if is_protected_memory_path(&candidate) {
                         return StepResult::Unsupported;
                     }
+                    if dst.is_dir() {
+                        dst = candidate;
+                    }
                 }
+            }
+            if ctx.dry_run {
+                return StepResult::ok(Vec::new());
             }
             let res = if cmd == "cp" {
                 if src.is_dir() {
                     if !recursive {
                         return StepResult::err(
                             1,
-                            format!("cp: -r not specified; omitting directory '{}'\n", targets[0]),
+                            format!(
+                                "cp: -r not specified; omitting directory '{}'\n",
+                                targets[0]
+                            ),
                         );
                     }
                     copy_dir_recursive(&src, &dst, 0)
@@ -2410,7 +2612,9 @@ pub fn builtin_fs_mut(cmd: &str, args: &[String], ctx: &BuiltinCtx) -> StepResul
 
 fn copy_dir_recursive(src: &Path, dst: &Path, depth: usize) -> std::io::Result<()> {
     if depth > 64 {
-        return Err(std::io::Error::other("maximum directory recursion depth exceeded"));
+        return Err(std::io::Error::other(
+            "maximum directory recursion depth exceeded",
+        ));
     }
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
@@ -2462,8 +2666,15 @@ pub fn builtin_path_helpers(cmd: &str, args: &[String], ctx: &BuiltinCtx) -> Ste
             if args.len() != 1 || args[0].starts_with('-') {
                 return StepResult::Unsupported;
             }
-            match resolve_scoped_path(&args[0], &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) {
-                Ok(p) => StepResult::ok(format!("{}\n", p.to_string_lossy().replace('\\', "/")).into_bytes()),
+            match resolve_scoped_path(
+                &args[0],
+                &ctx.cwd,
+                ctx.workspace_root.as_deref(),
+                PathAccess::Read,
+            ) {
+                Ok(p) => StepResult::ok(
+                    format!("{}\n", p.to_string_lossy().replace('\\', "/")).into_bytes(),
+                ),
                 Err(_) => StepResult::Unsupported,
             }
         }
@@ -2508,18 +2719,30 @@ fn read_inputs_as_string(
     if files.is_empty() {
         return Ok(String::from_utf8_lossy(stdin).into_owned());
     }
-    let mut raw = Vec::new();
+    let mut resolved_paths = Vec::with_capacity(files.len());
     for f in files {
         if *f == "-" {
-            raw.extend_from_slice(stdin);
+            resolved_paths.push(None);
             continue;
         }
         let p = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
             .map_err(|_| StepResult::Unsupported)?;
-        let b = WorkspaceCache::global()
-            .read_file_bytes(&p)
-            .map_err(|e| StepResult::err(1, format!("{}: {}\n", cmd_name, e)))?;
-        raw.extend_from_slice(&b);
+        resolved_paths.push(Some((*f, p)));
+    }
+    if ctx.dry_run {
+        return Ok(String::new());
+    }
+    let mut raw = Vec::new();
+    for entry in resolved_paths {
+        match entry {
+            None => raw.extend_from_slice(stdin),
+            Some((_f, p)) => {
+                let b = WorkspaceCache::global()
+                    .read_file_bytes(&p)
+                    .map_err(|e| StepResult::err(1, format!("{}: {}\n", cmd_name, e)))?;
+                raw.extend_from_slice(&b);
+            }
+        }
     }
     Ok(String::from_utf8_lossy(&raw).into_owned())
 }

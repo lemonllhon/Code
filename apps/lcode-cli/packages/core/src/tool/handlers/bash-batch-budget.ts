@@ -83,10 +83,21 @@ export function finalizeBatchOutput(
     else succeededJobs += 1;
 
     const jobCap = allocations[idx]!;
-    const errCap = Math.min(Buffer.byteLength(entry.cleanErr, "utf8"), Math.ceil(jobCap * 0.6));
-    const errSliced = distillCommandOutput(entry.cleanErr, { maxBytes: errCap });
+    const outBytes = Buffer.byteLength(entry.cleanOut, "utf8");
+    const errBytes = Buffer.byteLength(entry.cleanErr, "utf8");
+    // 原因：子任务总输出未超配额时不能再按 60% 裁剪 stderr（否则如 9B stdout + 69B stderr 也会把 stderr 误裁为 47B）；
+    // 超配额时若 stdout 较小，将剩余配额让渡给 stderr，仅在双流均超限时维持 60% stderr / 40% stdout 优先级。
+    const needsSlice = entry.neededBytes > jobCap;
+    const errCap = needsSlice
+      ? Math.min(errBytes, Math.max(Math.ceil(jobCap * 0.6), jobCap - outBytes))
+      : errBytes;
+    const errSliced = needsSlice
+      ? distillCommandOutput(entry.cleanErr, { maxBytes: errCap })
+      : { text: entry.cleanErr, truncated: false };
     const outCap = Math.max(0, jobCap - Buffer.byteLength(errSliced.text, "utf8"));
-    const outSliced = distillCommandOutput(entry.cleanOut, { maxBytes: outCap });
+    const outSliced = needsSlice
+      ? distillCommandOutput(entry.cleanOut, { maxBytes: outCap })
+      : { text: entry.cleanOut, truncated: false };
 
     const jobTruncated =
       res.stdout.truncated || res.stderr.truncated || outSliced.truncated || errSliced.truncated;

@@ -49,6 +49,7 @@ sequenceDiagram
 
 ### 3.1 `ExecutionPort` 扩展（`@lcode/contracts`）
 
+- `ExecutionRequest.workspaceRoot?: string`：在多目录协作项目（`projectMemberId`）中向 `DaemonExecutionAdapter` 透传当前工具目标成员目录的 `workspaceRoot`（与 `BashBatch`、`Outline` 对齐，回退值为适配器会话默认 `workspaceRoot`），使跨成员单条 `Bash` 命中目标成员目录边界与 VFS 加速。
 - `ExecutionRequest.fastForegroundEligible?: boolean`：标记经 POSIX AST 静态证明纯只读、非后台、无自定义 Shell 覆盖且不依赖 `find`/`grep` 嵌入式搜索 Shell 函数包装的单条前台 `Bash` 请求，允许 `DaemonExecutionAdapter` 直接通过 `lcode-execd`（`builtinOnly = false`）执行外部只读命令（如 `git status`、`git branch -vv`、`git log`），跳过 `bash.exe` 包装脚本开销；写命令或潜在长耗时命令仍走 `NodeExecutionAdapter` 保留 `auto_on_timeout` 自动后台化生命周期。
 - `invalidatePaths?(paths: readonly string[]): Promise<void>`：同步写穿透失效通知。
 - `runBatch?(request: ExecutionBatchRequest, options?: { signal?: AbortSignal }): Promise<ExecutionBatchResult | undefined>`：单帧 DAG 批量执行；远端 `Proxy` 或自定义用户 Shell 返回 `undefined` / 抛错时，调用方自动回退逐波并发 `run()`。
@@ -58,7 +59,7 @@ sequenceDiagram
 
 - 词法/AST 层支持双引号、单引号、`&&`、`||`、`;`、`|`、输入/输出重定向、动态环境变量 `$VAR` / `${VAR}`、上一步退出码 `$?` 与 `cd -`（同步更新 `PWD` / `OLDPWD`）。
 - 仅当整条语句所有命令、参数、标志位均被内建引擎 100% 精确支持（`rg`/`grep`、`fd`/`find`、`cat`/`head`/`tail`/`slice`、`wc`、`ls`/`stat`、`jq`、`sed -i`（保留原文件 `CRLF`/`LF` 与末尾换行）、`diff`、`mkdir -p`、`rm`、`cp -r`、`mv`、`touch`、`iconv -o`、`echo`/`printf`/`pwd`/`cd`/`true`/`false`）时才走零进程内建执行。
-- 遇到任何未实现标志（如 `rg -P`）、命令替换 `$(...)`、反引号、子 Shell `(...)`、通配符或动态命令名时，**必须立即返回 `Unsupported` / `fallback_external` 回退真实 Shell**，严禁静默忽略任何 flag。
+- 遇到任何未实现标志（如 `rg -P`、`cp -n`）、命令替换 `$(...)`、反引号、子 Shell `(...)`、通配符或动态命令名时，**必须立即返回 `Unsupported` / `fallback_external` 回退真实 Shell**，严禁静默忽略任何 flag；多步命令链或管道中只要包含任何写操作（`mkdir`、`touch`、`rm`、`cp`、`mv`、`tee`、`iconv -o`、`sed -i`、写类 `xargs` 或文件输出重定向），执行第 1 步前必须完成全链无副作用 `dry_run` 预检，任一步骤不支持或越界时整条链零副作用回退外部 Shell，杜绝前半段已落盘后半段中断或重复改写。
 - **工作区边界与受控记忆目录回退契约**：Tier-0 内建引擎仅对 `workspace_root` 内的常规文件提供 VFS 内存加速，不替代 `PermissionService` 伪造权限报错。当命令 `cwd` 或任意参数/重定向路径超出 `workspace_root`（如默认 `profile` 记忆目录 `~/.lcode/cli/memories/...` 或已获授权的外部目录），或写类内建命令（`sed -i`、`rm`、`mv`、`cp`、`mkdir`、`touch`、`tee`、`iconv -o`、输出重定向）目标命中受控记忆目录（`.lcode/memory`、`.lcode/memories`、`.lcode/memory-state`）时，必须在产生任何磁盘副作用前立即返回 `Unsupported` / `fallback_external` 无损回退真实执行路径，严禁伪造 `exit_code = 1` 错误。
 
 ### 3.3 OS 进程组/Job Object 与惰性流落盘（`execd-os`）
@@ -69,9 +70,9 @@ sequenceDiagram
 
 ### 3.4 工具层与输出蒸馏（`@lcode/core`）
 
-- **`BashBatch`**：支持 `cmds: string[]` 并行数组与 `jobs: [{ id, cmd, cwd?, after?, timeout? }]` 有向无环图（上游成功后注入 `$OUT_<id>` 与 `$FILE_<id>`，上游失败自动 `skipped` 下游），顶层支持可选 `timeout`（作为 `cmds` 与未显式指定 `job.timeout` 子任务的默认超时，并与 `max_output_bytes`、`fail_fast`、`jobs[i].timeout` 一同兼容模型传入的数字字符串/布尔字符串，同时通过 `resolveTimeoutBudgetMs` 同步外层执行器看门狗预算），共享总输出预算并按失败任务 `2:1` 权重分配；纯只读批次免审批，含写操作批次继承 `Bash` 规则并在审批弹窗完整列出所有子命令。
+- **`BashBatch`**：支持 `cmds: string[]` 并行数组与 `jobs: [{ id, cmd, cwd?, after?, timeout? }]` 有向无环图（上游成功后注入 `$OUT_<id>` 与 `$FILE_<id>`，上游失败自动 `skipped` 下游），顶层支持可选 `timeout`（作为 `cmds` 与未显式指定 `job.timeout` 子任务的默认超时，并与 `max_output_bytes`、`fail_fast`、`jobs[i].timeout` 一同兼容模型传入的数字字符串/布尔字符串，同时通过 `resolveTimeoutBudgetMs` 同步外层执行器看门狗预算），共享总输出预算并按失败任务 `2:1` 权重分配（当子任务 `stdout + stderr` 未超出分配配额时严禁二次按比例裁剪 `stderr`；超配额截断时若 `stdout` 较小则将剩余配额让渡给 `stderr`）；纯只读批次免审批，含写操作批次继承 `Bash` 规则并在审批弹窗完整列出所有子命令。
 - **`Outline`**：在 `lcode-execd` 内对 TypeScript/TSX/JS/JSX、Rust、Python、Go 采用原生 `tree-sitter` 语法树提取跨行泛型签名、装饰器与 `Class.method` / `Type::method` 限定符号名及精确 `startLine–endLine`（C/C++/Java/Markdown 采用轻量扫描器兜底），结果缓存于 `execd-vfs` 的 `(path, mtime_ns, size)` 符号表中并随写穿透同步失效；同时向内置 `Explore` 子代理与自定义 Subagent 工具选择器开放 `Outline` 与 `BashBatch`。
-- **`OutputDistiller`**：剥离 ANSI 转义与 `\r` 进度条覆盖噪声，自动折叠大输出中的连续通过测试行、连续 Cargo/CMake/编译器构建进度行、包管理器下载进度行、零错误/零警告的 Turbo `<pkg>:<task>: cache hit, replaying logs` 缓存回放块，以及 `git diff` 中的锁文件/生成物（`pnpm-lock.yaml`、`Cargo.lock`、`*.min.js`、`*.map`、`*.snap` 等）hunk，100% 保留报错栈、`warning:`/`error`/`note:`/`help:` 诊断行与业务源码 diff，并在 UTF-8 截断时自动闭合未闭合的 Markdown 代码围栏。
+- **`OutputDistiller`**：剥离 ANSI 转义与 `\r` 进度条覆盖噪声，自动折叠大输出中的连续通过测试行、连续 Cargo/CMake/编译器构建进度行、包管理器下载进度行、零错误/零警告的 Turbo `<pkg>:<task>: cache hit, replaying logs` 缓存回放块，以及 `git diff` 中的锁文件/生成物（`pnpm-lock.yaml`、`Cargo.lock`、`*.min.js`、`*.map`、`*.snap` 等）hunk，100% 保留报错栈、`warning:`/`error`/`note:`/`help:` 诊断行与业务源码 diff，并在 UTF-8 截断时仅在文本实际含 Markdown 代码围栏且预算允许时预留闭合字节以自动闭合未闭合围栏。
 - **`WebFetch`**：默认 `map` 模式在超预算网页上零额外 LLM 调用生成标题目录与代码块预览，支持 `mode: "section"` 命中进程内 LRU 缓存（`15 min` TTL）按章节零网络钻取。
 
 ### 3.5 UI 呈现与自定义 Subagent 契约（`@lcode/ui`）

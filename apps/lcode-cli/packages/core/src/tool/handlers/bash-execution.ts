@@ -233,6 +233,7 @@ function createExecutionRequest(
       ...(shellSelection ? { shellOverride: shellSelection } : {}),
     },
     cwd,
+    ...(context.workspaceRoot ? { workspaceRoot: context.workspaceRoot } : {}),
     ...(bashPrelude ? { bashPrelude } : {}),
     ...(fastForegroundEligible ? { fastForegroundEligible: true } : {}),
     captureCwdAfterSuccess: input.run_in_background ? undefined : true,

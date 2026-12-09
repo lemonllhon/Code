@@ -137,6 +137,11 @@ export interface ExecutionRequest {
   /** Normalized absolute cwd. Bash resolves omitted or relative cwd values from the session cwd. */
   cwd?: string;
   /**
+   * Effective workspace boundary for this execution (e.g. target member root in multi-directory
+   * collaboration projects). Falls back to the adapter's default session workspaceRoot when omitted.
+   */
+  workspaceRoot?: string;
+  /**
    * Internal Bash prelude used by the Bash tool only. This must never be accepted from
    * user hooks or generic command runners.
    */

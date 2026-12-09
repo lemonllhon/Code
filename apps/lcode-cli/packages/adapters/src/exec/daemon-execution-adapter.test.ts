@@ -416,3 +416,39 @@ test("DaemonExecutionAdapter falls back on out-of-workspace paths and syncs Node
   assert.equal(readUndone.stdout.text, "version_one_fact\n");
   assert.equal(fallback.getRunCalls(), 0);
 });
+
+test("DaemonExecutionAdapter honors per-request workspaceRoot for multi-member collaboration projects", async (t) => {
+  const outer = await mkdtemp(join(tmpdir(), "lcode-daemon-multimember-"));
+  t.after(() => rm(outer, { recursive: true, force: true }));
+  const memberPrimary = join(outer, "lcodeplugins");
+  const memberSecondary = join(outer, "magpie plugins");
+  await mkdir(memberPrimary, { recursive: true });
+  await mkdir(memberSecondary, { recursive: true });
+  await writeFile(join(memberSecondary, "server.mjs"), "export const PORT = 14326;\n", "utf8");
+
+  const fallback = createCountingFallbackPort();
+  const adapter = createDaemonExecutionAdapter({
+    fallbackPort: fallback.port,
+    workspaceRoot: memberPrimary,
+    processEnv: {},
+  });
+  t.after(() => adapter.close?.());
+
+  // Secondary project member passes its own `workspaceRoot` on ExecutionRequest -> hits lcode-execd Tier-0 directly!
+  const secondaryRead = await adapter.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: "cat server.mjs",
+        shellProfile: "posix-bash",
+      },
+      cwd: memberSecondary,
+      workspaceRoot: memberSecondary,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(secondaryRead.kind, "foreground");
+  assert.equal(secondaryRead.result.exitCode, 0);
+  assert.equal(secondaryRead.result.stdout.text, "export const PORT = 14326;\n");
+  assert.equal(fallback.getLifecycleCalls(), 0);
+});

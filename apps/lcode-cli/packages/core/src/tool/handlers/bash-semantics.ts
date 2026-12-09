@@ -122,6 +122,8 @@ export function isBashProviderErrorStatus(output: {
   returnCodeInterpretation?: unknown;
   status?: unknown;
 }): boolean {
+  // 原因：子进程启动失败（spawn_error，无 exitCode）属于执行失败，必须标记为 provider 错误并跳过 read-state 回填。
+  if (output.status === "spawn_error") return true;
   if (output.status !== "failed") return false;
   if (typeof output.exitCode !== "number" || output.exitCode === 0) return false;
   return !isSemanticNonErrorInterpretation(
