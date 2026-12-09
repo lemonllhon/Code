@@ -1,0 +1,201 @@
+#!/usr/bin/env node
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { chmod, copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+const defaultRepoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export const EXECD_VERSION = "0.1.0";
+
+const RUST_TARGET_BY_PLATFORM_KEY = Object.freeze({
+  "darwin-arm64": "aarch64-apple-darwin",
+  "darwin-x64": "x86_64-apple-darwin",
+  "linux-arm64": "aarch64-unknown-linux-gnu",
+  "linux-x64": "x86_64-unknown-linux-gnu",
+  "win32-arm64": "aarch64-pc-windows-msvc",
+  "win32-x64": "x86_64-pc-windows-msvc",
+});
+
+export function resolveExecdTargetPlan({
+  platform = process.platform,
+  arch = process.arch,
+  repoRoot = defaultRepoRoot,
+  outputDir,
+} = {}) {
+  const normalizedPlatform = platform === "win" || platform === "windows" ? "win32" : platform;
+  const platformKey = `${normalizedPlatform}-${arch}`;
+  const rustTriple = RUST_TARGET_BY_PLATFORM_KEY[platformKey];
+  if (!rustTriple) {
+    throw new Error(`Unsupported lcode-execd target: ${platformKey}`);
+  }
+  const binaryName = normalizedPlatform === "win32" ? "lcode-execd.exe" : "lcode-execd";
+  const resolvedOutputDir =
+    outputDir ?? join(repoRoot, "packages", "desktop", "bundled-tools", platformKey);
+  const bundledDir = join(resolvedOutputDir, "lcode-execd");
+  return {
+    arch,
+    binaryName,
+    bundledBinaryPath: join(bundledDir, binaryName),
+    bundledDir,
+    metaPath: join(bundledDir, ".bundle-meta.json"),
+    platform: normalizedPlatform,
+    platformKey,
+    rustTriple,
+  };
+}
+
+function hasCargo(env = process.env) {
+  const res = spawnSync("cargo", ["--version"], {
+    encoding: "utf8",
+    env,
+    stdio: "pipe",
+    windowsHide: true,
+  });
+  return res.status === 0;
+}
+
+export async function buildLCodeExecd({
+  repoRoot = defaultRepoRoot,
+  platform = process.platform,
+  arch = process.arch,
+  outputDir,
+  optional = false,
+  env = process.env,
+} = {}) {
+  const plan = resolveExecdTargetPlan({ platform, arch, repoRoot, outputDir });
+  const workspaceDir = join(repoRoot, "crates", "lcode-execd");
+  const isHostTarget = plan.platform === process.platform && plan.arch === process.arch;
+
+  if (!existsSync(join(workspaceDir, "Cargo.toml"))) {
+    if (optional) return { skipped: true, reason: "workspace_missing", plan };
+    throw new Error(`lcode-execd workspace not found at ${workspaceDir}`);
+  }
+
+  const hostReleaseCandidate = join(workspaceDir, "target", "release", plan.binaryName);
+  const targetReleaseCandidate = join(
+    workspaceDir,
+    "target",
+    plan.rustTriple,
+    "release",
+    plan.binaryName,
+  );
+
+  if (!hasCargo(env)) {
+    const existing = [targetReleaseCandidate, isHostTarget ? hostReleaseCandidate : null].find(
+      (p) => p && existsSync(p),
+    );
+    if (!existing) {
+      if (optional) {
+        console.warn(
+          `[build-lcode-execd] cargo toolchain not found; skipping optional lcode-execd build for ${plan.platformKey}`,
+        );
+        return { skipped: true, reason: "cargo_missing", plan };
+      }
+      throw new Error("Rust `cargo` toolchain is required to build lcode-execd");
+    }
+  } else {
+    const args = isHostTarget
+      ? ["build", "--release"]
+      : ["build", "--release", "--target", plan.rustTriple];
+    const buildRes = spawnSync("cargo", args, {
+      cwd: workspaceDir,
+      encoding: "utf8",
+      env,
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    if (buildRes.status !== 0) {
+      if (optional && !isHostTarget) {
+        console.warn(
+          `[build-lcode-execd] cross-compile failed for ${plan.rustTriple}; skipping optional target`,
+        );
+        return { skipped: true, reason: "cross_compile_failed", plan };
+      }
+      throw new Error(`cargo ${args.join(" ")} failed with status ${buildRes.status}`);
+    }
+  }
+
+  const builtBinaryPath = isHostTarget
+    ? existsSync(hostReleaseCandidate)
+      ? hostReleaseCandidate
+      : targetReleaseCandidate
+    : targetReleaseCandidate;
+
+  if (!existsSync(builtBinaryPath)) {
+    throw new Error(`Expected built lcode-execd binary at ${builtBinaryPath}`);
+  }
+
+  if (isHostTarget) {
+    const doctor = spawnSync(builtBinaryPath, ["--doctor"], {
+      encoding: "utf8",
+      env,
+      stdio: "pipe",
+      windowsHide: true,
+    });
+    if (doctor.status !== 0) {
+      throw new Error(
+        `lcode-execd --doctor failed (${doctor.status}): ${doctor.stderr || doctor.stdout}`,
+      );
+    }
+  }
+
+  await mkdir(plan.bundledDir, { recursive: true });
+  await copyFile(builtBinaryPath, plan.bundledBinaryPath);
+  if (plan.platform !== "win32") {
+    await chmod(plan.bundledBinaryPath, 0o755);
+  }
+
+  const bytes = await readFile(plan.bundledBinaryPath);
+  const info = await stat(plan.bundledBinaryPath);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const meta = {
+    binaryName: plan.binaryName,
+    platformKey: plan.platformKey,
+    rustTriple: plan.rustTriple,
+    sha256,
+    size: info.size,
+    toolId: "lcode-execd",
+    version: EXECD_VERSION,
+  };
+  await writeFile(plan.metaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+  return { skipped: false, plan, meta };
+}
+
+function parseCliArgs(argv) {
+  let platform = process.platform;
+  let arch = process.arch;
+  let outputDir;
+  let optional = false;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--optional") {
+      optional = true;
+    } else if (arg === "--platform" && argv[i + 1]) {
+      platform = argv[i + 1];
+      i += 1;
+    } else if (arg === "--arch" && argv[i + 1]) {
+      arch = argv[i + 1];
+      i += 1;
+    } else if (arg === "--output-dir" && argv[i + 1]) {
+      outputDir = resolve(argv[i + 1]);
+      i += 1;
+    }
+  }
+  return { platform, arch, outputDir, optional };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const opts = parseCliArgs(process.argv.slice(2));
+  const outcome = await buildLCodeExecd(opts);
+  if (!outcome.skipped) {
+    console.log(
+      `[build-lcode-execd] staged ${outcome.plan.bundledBinaryPath} (${outcome.meta.size} bytes, sha256=${outcome.meta.sha256.slice(0, 12)}…)`,
+    );
+  }
+}

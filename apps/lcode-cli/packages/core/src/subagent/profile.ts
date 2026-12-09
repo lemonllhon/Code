@@ -75,7 +75,17 @@ export function createBuiltInExploreAgentProfile(
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
     source: "built-in",
     systemPrompt: "",
-    tools: ["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "TodoWrite"],
+    tools: [
+      "Bash",
+      "BashBatch",
+      "Glob",
+      "Grep",
+      "Outline",
+      "Read",
+      "WebFetch",
+      "WebSearch",
+      "TodoWrite",
+    ],
   };
 }
 

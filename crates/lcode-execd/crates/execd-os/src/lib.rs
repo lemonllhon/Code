@@ -1,0 +1,801 @@
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use execd_protocol::{
+    CommandSpec, EnvBase, EnvOverlay, ExecEngineKind, ExecOutcome, ExecStatus, OutputLimitSpec,
+    StreamOutcome, DEFAULT_ORPHAN_DRAIN_MS,
+};
+use parking_lot::{Condvar, Mutex};
+
+#[cfg(windows)]
+mod win;
+#[cfg(unix)]
+mod unix;
+
+pub const DEFAULT_MAX_INLINE_BYTES: usize = 30_000;
+pub const TAIL_PREVIEW_BYTES: usize = 4_096;
+
+pub type ProgressCallback = Box<dyn Fn(ProgressSnapshot) + Send + Sync>;
+
+#[derive(Debug, Clone)]
+pub struct ProgressSnapshot {
+    pub elapsed_ms: u64,
+    pub pid: Option<u32>,
+    pub stdout_bytes: u64,
+    pub stderr_bytes: u64,
+    pub stdout_tail: String,
+    pub stderr_tail: String,
+}
+
+#[derive(Clone, Default)]
+pub struct CancelToken {
+    inner: Arc<CancelInner>,
+}
+
+struct CancelInner {
+    cancelled: AtomicBool,
+    hooks: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Default for CancelInner {
+    fn default() -> Self {
+        Self {
+            cancelled: AtomicBool::new(false),
+            hooks: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl CancelToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.cancelled.load(Ordering::Acquire)
+    }
+
+    pub fn cancel(&self) {
+        if !self.inner.cancelled.swap(true, Ordering::AcqRel) {
+            let hooks: Vec<Box<dyn FnOnce() + Send>> = {
+                let mut guard = self.inner.hooks.lock();
+                std::mem::take(&mut *guard)
+            };
+            for hook in hooks {
+                hook();
+            }
+        }
+    }
+
+    pub fn on_cancel<F: FnOnce() + Send + 'static>(&self, hook: F) {
+        if self.is_cancelled() {
+            hook();
+            return;
+        }
+        let mut guard = self.inner.hooks.lock();
+        if self.is_cancelled() {
+            drop(guard);
+            hook();
+        } else {
+            guard.push(Box::new(hook));
+        }
+    }
+}
+
+pub struct OsSpawnRequest {
+    pub command: CommandSpec,
+    pub cwd: PathBuf,
+    pub env: Option<EnvOverlay>,
+    pub stdin_data: Option<Vec<u8>>,
+    pub timeout: Option<Duration>,
+    pub output_limit: OutputLimitSpec,
+    pub orphan_drain_ms: u64,
+    pub kill_descendants_on_exit: bool,
+    pub cancel: CancelToken,
+    pub on_started: Option<Box<dyn FnOnce(u32) + Send>>,
+    pub on_progress: Option<ProgressCallback>,
+}
+
+impl OsSpawnRequest {
+    pub fn simple(command: CommandSpec, cwd: PathBuf) -> Self {
+        Self {
+            command,
+            cwd,
+            env: None,
+            stdin_data: None,
+            timeout: Some(Duration::from_secs(60)),
+            output_limit: OutputLimitSpec::default(),
+            orphan_drain_ms: DEFAULT_ORPHAN_DRAIN_MS,
+            kill_descendants_on_exit: false,
+            cancel: CancelToken::new(),
+            on_started: None,
+            on_progress: None,
+        }
+    }
+}
+
+pub struct StreamCollector {
+    inline_buf: Vec<u8>,
+    tail_buf: Vec<u8>,
+    max_inline: usize,
+    total_bytes: u64,
+    truncated: bool,
+    persisted_file: Option<File>,
+    persisted_file_failed: bool,
+    persisted_path: Option<String>,
+    persisted_bytes: u64,
+    max_persisted: Option<u64>,
+    limit_exceeded: bool,
+}
+
+impl StreamCollector {
+    pub fn new(
+        max_inline: usize,
+        persisted_path: Option<String>,
+        max_persisted: Option<u64>,
+    ) -> Self {
+        Self {
+            inline_buf: Vec::with_capacity(max_inline.min(16_384)),
+            tail_buf: Vec::with_capacity(TAIL_PREVIEW_BYTES),
+            max_inline,
+            total_bytes: 0,
+            truncated: false,
+            persisted_file: None,
+            persisted_file_failed: false,
+            persisted_path,
+            persisted_bytes: 0,
+            max_persisted,
+            limit_exceeded: false,
+        }
+    }
+
+    fn write_persisted_slice(&mut self, data: &[u8]) {
+        if data.is_empty() {
+            return;
+        }
+        if let Some(file) = self.persisted_file.as_mut() {
+            let allowed = match self.max_persisted {
+                Some(limit) => {
+                    let rem = limit.saturating_sub(self.persisted_bytes) as usize;
+                    if data.len() > rem {
+                        self.limit_exceeded = true;
+                    }
+                    rem.min(data.len())
+                }
+                None => data.len(),
+            };
+            if allowed > 0 && file.write_all(&data[..allowed]).is_ok() {
+                self.persisted_bytes += allowed as u64;
+            }
+        }
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> bool {
+        if chunk.is_empty() {
+            return false;
+        }
+        self.total_bytes += chunk.len() as u64;
+
+        let was_truncated = self.truncated;
+        let mut overflow_slice: &[u8] = &[];
+        if self.inline_buf.len() < self.max_inline {
+            let rem = self.max_inline - self.inline_buf.len();
+            let take = rem.min(chunk.len());
+            self.inline_buf.extend_from_slice(&chunk[..take]);
+            if take < chunk.len() {
+                self.truncated = true;
+                overflow_slice = &chunk[take..];
+            }
+        } else {
+            self.truncated = true;
+            overflow_slice = chunk;
+        }
+
+        if chunk.len() >= TAIL_PREVIEW_BYTES {
+            self.tail_buf.clear();
+            self.tail_buf
+                .extend_from_slice(&chunk[chunk.len() - TAIL_PREVIEW_BYTES..]);
+        } else {
+            let overflow = (self.tail_buf.len() + chunk.len()).saturating_sub(TAIL_PREVIEW_BYTES);
+            if overflow > 0 {
+                self.tail_buf.drain(..overflow);
+            }
+            self.tail_buf.extend_from_slice(chunk);
+        }
+
+        // Lazy spill: only touch disk when output actually exceeds max_inline!
+        if self.truncated {
+            if self.persisted_file.is_none() && !self.persisted_file_failed {
+                if let Some(p) = &self.persisted_path {
+                    if let Some(parent) = Path::new(p).parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    match File::create(p) {
+                        Ok(f) => {
+                            self.persisted_file = Some(f);
+                        }
+                        Err(_) => {
+                            self.persisted_file_failed = true;
+                        }
+                    }
+                } else {
+                    self.persisted_file_failed = true;
+                }
+            }
+            if !was_truncated {
+                let initial = self.inline_buf.clone();
+                self.write_persisted_slice(&initial);
+            }
+            self.write_persisted_slice(overflow_slice);
+        }
+
+        if let Some(limit) = self.max_persisted {
+            if self.total_bytes > limit {
+                self.limit_exceeded = true;
+            }
+        }
+
+        self.limit_exceeded
+    }
+
+    pub fn total_bytes(&self) -> u64 {
+        self.total_bytes
+    }
+
+    pub fn tail_string(&self) -> String {
+        decode_smart_bytes(&self.tail_buf)
+    }
+
+    pub fn finish(&mut self) -> StreamOutcome {
+        if let Some(mut f) = self.persisted_file.take() {
+            let _ = f.flush();
+        }
+        let text = decode_truncated_utf8_safe(&self.inline_buf, self.truncated);
+        let artifact_path = if self.truncated && self.persisted_bytes > 0 {
+            self.persisted_path.clone()
+        } else {
+            None
+        };
+        let artifact_bytes = artifact_path.as_ref().map(|_| self.persisted_bytes);
+        StreamOutcome {
+            text,
+            bytes: self.total_bytes,
+            truncated: self.truncated,
+            artifact_path,
+            artifact_bytes,
+        }
+    }
+}
+
+pub struct SharedStreams {
+    pub stdout: Mutex<StreamCollector>,
+    pub stderr: Mutex<StreamCollector>,
+    done_lock: Mutex<u8>,
+    done_cv: Condvar,
+}
+
+impl SharedStreams {
+    pub fn new(limit: &OutputLimitSpec) -> Arc<Self> {
+        let max_inline = limit.max_inline_bytes.unwrap_or(DEFAULT_MAX_INLINE_BYTES);
+        Arc::new(Self {
+            stdout: Mutex::new(StreamCollector::new(
+                max_inline,
+                limit.persisted_stdout_path.clone(),
+                limit.max_persisted_bytes,
+            )),
+            stderr: Mutex::new(StreamCollector::new(
+                max_inline,
+                limit.persisted_stderr_path.clone(),
+                limit.max_persisted_bytes,
+            )),
+            done_lock: Mutex::new(0),
+            done_cv: Condvar::new(),
+        })
+    }
+
+    pub fn mark_reader_done(&self) {
+        let mut count = self.done_lock.lock();
+        *count += 1;
+        if *count >= 2 {
+            self.done_cv.notify_all();
+        }
+    }
+
+    pub fn wait_readers(&self, timeout: Duration) -> bool {
+        let mut count = self.done_lock.lock();
+        let deadline = Instant::now() + timeout;
+        while *count < 2 {
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let res = self.done_cv.wait_for(&mut count, deadline - now);
+            if res.timed_out() && *count < 2 {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn snapshot(&self, elapsed_ms: u64, pid: Option<u32>) -> ProgressSnapshot {
+        let out = self.stdout.lock();
+        let err = self.stderr.lock();
+        ProgressSnapshot {
+            elapsed_ms,
+            pid,
+            stdout_bytes: out.total_bytes(),
+            stderr_bytes: err.total_bytes(),
+            stdout_tail: out.tail_string(),
+            stderr_tail: err.tail_string(),
+        }
+    }
+}
+
+pub fn decode_smart_bytes(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_string();
+    }
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let (cow, _, _) = encoding_rs::UTF_16LE.decode(&bytes[2..]);
+        return cow.into_owned();
+    }
+    if bytes.len() >= 4
+        && bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .take(16)
+            .filter(|c| c[1] == 0)
+            .count()
+            >= 6
+    {
+        let (cow, _, _) = encoding_rs::UTF_16LE.decode(bytes);
+        return cow.into_owned();
+    }
+    #[cfg(windows)]
+    {
+        let (cow, _, had_errors) = encoding_rs::GB18030.decode(bytes);
+        if !had_errors {
+            return cow.into_owned();
+        }
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn decode_truncated_utf8_safe(bytes: &[u8], was_truncated: bool) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let slice = if was_truncated {
+        match std::str::from_utf8(bytes) {
+            Ok(s) => return s.to_string(),
+            Err(e) if e.error_len().is_none() => &bytes[..e.valid_up_to()],
+            Err(_) => bytes,
+        }
+    } else {
+        bytes
+    };
+    decode_smart_bytes(slice)
+}
+
+pub fn build_merged_env(overlay: Option<&EnvOverlay>) -> HashMap<String, String> {
+    let mut map: HashMap<String, String> = match overlay.map(|o| o.base).unwrap_or_default() {
+        EnvBase::Inherit => std::env::vars().collect(),
+        EnvBase::Empty => HashMap::new(),
+    };
+    if let Some(ov) = overlay {
+        for key in &ov.unset {
+            #[cfg(windows)]
+            {
+                let upper = key.to_ascii_uppercase();
+                map.retain(|k, _| k.to_ascii_uppercase() != upper);
+            }
+            #[cfg(not(windows))]
+            {
+                map.remove(key);
+            }
+        }
+        for (k, v) in &ov.set {
+            #[cfg(windows)]
+            {
+                let upper = k.to_ascii_uppercase();
+                map.retain(|existing, _| existing.to_ascii_uppercase() != upper);
+            }
+            map.insert(k.clone(), v.clone());
+        }
+    }
+    map
+}
+
+pub struct PreparedArgv {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd_capture_file: Option<PathBuf>,
+}
+
+pub fn prepare_command_argv(spec: &CommandSpec, env: &HashMap<String, String>) -> PreparedArgv {
+    match spec {
+        CommandSpec::Argv { file, args } => PreparedArgv {
+            program: file.clone(),
+            args: args.clone(),
+            cwd_capture_file: None,
+        },
+        CommandSpec::Shell {
+            command,
+            shell_program,
+            shell_dialect,
+            capture_cwd,
+        } => resolve_shell_invocation(
+            command,
+            shell_program.as_deref(),
+            shell_dialect.as_deref(),
+            *capture_cwd,
+            env,
+        ),
+    }
+}
+
+fn resolve_shell_invocation(
+    command: &str,
+    explicit_shell: Option<&str>,
+    dialect: Option<&str>,
+    capture_cwd: bool,
+    env: &HashMap<String, String>,
+) -> PreparedArgv {
+    #[cfg(windows)]
+    {
+        if let Some(sh) = explicit_shell.filter(|s| !s.trim().is_empty()) {
+            let low = sh.to_ascii_lowercase();
+            let d = dialect.unwrap_or("");
+            if low.contains("bash") || low.contains("sh.exe") || d == "git-bash" || d == "posix" {
+                return wrap_posix_shell(sh, command, capture_cwd, true);
+            }
+            if low.contains("pwsh") || low.contains("powershell") || d == "powershell" {
+                return wrap_powershell(sh, command, capture_cwd);
+            }
+            return PreparedArgv {
+                program: sh.to_string(),
+                args: vec!["/d".into(), "/s".into(), "/c".into(), command.to_string()],
+                cwd_capture_file: None,
+            };
+        }
+        if let Some(git_bash) = find_windows_git_bash(env) {
+            return wrap_posix_shell(&git_bash, command, capture_cwd, true);
+        }
+        let pwsh = find_in_path("pwsh.exe", env).unwrap_or_else(|| "powershell.exe".to_string());
+        wrap_powershell(&pwsh, command, capture_cwd)
+    }
+    #[cfg(unix)]
+    {
+        let _ = dialect;
+        let sh = explicit_shell
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.to_string())
+            .or_else(|| {
+                env.get("SHELL")
+                    .filter(|s| s.ends_with("/bash") || s.ends_with("/zsh") || s.ends_with("/sh"))
+                    .cloned()
+            })
+            .unwrap_or_else(|| {
+                if Path::new("/bin/bash").exists() {
+                    "/bin/bash".to_string()
+                } else {
+                    "/bin/sh".to_string()
+                }
+            });
+        wrap_posix_shell(&sh, command, capture_cwd, false)
+    }
+}
+
+fn wrap_posix_shell(
+    shell_path: &str,
+    command: &str,
+    capture_cwd: bool,
+    is_windows_git_bash: bool,
+) -> PreparedArgv {
+    if !capture_cwd {
+        return PreparedArgv {
+            program: shell_path.to_string(),
+            args: vec!["-c".to_string(), command.to_string()],
+            cwd_capture_file: None,
+        };
+    }
+    let tmp = temp_cwd_file_path();
+    let posix_tmp = if is_windows_git_bash {
+        tmp.to_string_lossy().replace('\\', "/")
+    } else {
+        tmp.to_string_lossy().into_owned()
+    };
+    let escaped = posix_tmp.replace('\'', "'\\''");
+    let wrapped = format!(
+        "__lcode_cwd_trap() {{ local ec=$?; pwd -P > '{}' 2>/dev/null || true; return $ec; }}; trap __lcode_cwd_trap EXIT;\n{}",
+        escaped, command
+    );
+    PreparedArgv {
+        program: shell_path.to_string(),
+        args: vec!["-c".to_string(), wrapped],
+        cwd_capture_file: Some(tmp),
+    }
+}
+
+#[cfg(windows)]
+fn wrap_powershell(shell_path: &str, command: &str, capture_cwd: bool) -> PreparedArgv {
+    if !capture_cwd {
+        return PreparedArgv {
+            program: shell_path.to_string(),
+            args: vec![
+                "-NoLogo".into(),
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-Command".into(),
+                command.to_string(),
+            ],
+            cwd_capture_file: None,
+        };
+    }
+    let tmp = temp_cwd_file_path();
+    let escaped = tmp.to_string_lossy().replace('\'', "''");
+    let wrapped = format!(
+        "try {{ {}\n }} finally {{ (Get-Location).ProviderPath | Out-File -LiteralPath '{}' -Encoding utf8 -NoNewline }}",
+        command, escaped
+    );
+    PreparedArgv {
+        program: shell_path.to_string(),
+        args: vec![
+            "-NoLogo".into(),
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            wrapped,
+        ],
+        cwd_capture_file: Some(tmp),
+    }
+}
+
+fn temp_cwd_file_path() -> PathBuf {
+    use std::sync::atomic::AtomicU64;
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("lcode-execd-cwd-{}-{}.tmp", std::process::id(), n))
+}
+
+pub fn consume_captured_cwd(file: Option<PathBuf>) -> Option<String> {
+    let path = file?;
+    let raw = fs::read_to_string(&path).ok();
+    let _ = fs::remove_file(&path);
+    let trimmed = raw?.trim().trim_start_matches('\u{feff}').to_string();
+    if trimmed.is_empty() {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        if let Some(converted) = git_bash_path_to_windows(&trimmed) {
+            return Some(converted);
+        }
+    }
+    Some(trimmed)
+}
+
+#[cfg(windows)]
+fn git_bash_path_to_windows(p: &str) -> Option<String> {
+    let bytes = p.as_bytes();
+    if bytes.len() >= 2
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && (bytes.len() == 2 || bytes[2] == b'/')
+    {
+        let drive = (bytes[1] as char).to_ascii_uppercase();
+        let rest = if bytes.len() > 2 {
+            p[2..].replace('/', "\\")
+        } else {
+            "\\".to_string()
+        };
+        return Some(format!("{}:{}", drive, rest));
+    }
+    None
+}
+
+#[cfg(windows)]
+fn find_windows_git_bash(env: &HashMap<String, String>) -> Option<String> {
+    for fixed in [
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files (x86)\Git\bin\bash.exe",
+        r"D:\Git\bin\bash.exe",
+    ] {
+        if Path::new(fixed).is_file() {
+            return Some(fixed.to_string());
+        }
+    }
+    if let Some(git_exe) = find_in_path("git.exe", env) {
+        let p = Path::new(&git_exe);
+        if let Some(parent) = p.parent().and_then(|d| d.parent()) {
+            let candidate = parent.join("bin").join("bash.exe");
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
+}
+
+pub fn find_in_path(binary: &str, env: &HashMap<String, String>) -> Option<String> {
+    let path_val = env
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+        .map(|(_, v)| v.as_str())?;
+    let sep = if cfg!(windows) { ';' } else { ':' };
+    for dir in path_val.split(sep).filter(|s| !s.is_empty()) {
+        let candidate = Path::new(dir).join(binary);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+        #[cfg(windows)]
+        if !binary.contains('.') {
+            for ext in [".exe", ".cmd", ".bat"] {
+                let with_ext = Path::new(dir).join(format!("{}{}", binary, ext));
+                if with_ext.is_file() {
+                    return Some(with_ext.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn run_external_process(req: OsSpawnRequest) -> ExecOutcome {
+    #[cfg(windows)]
+    {
+        win::run_windows_process(req)
+    }
+    #[cfg(unix)]
+    {
+        unix::run_unix_process(req)
+    }
+}
+
+pub fn make_spawn_error_outcome(msg: String, started: Instant) -> ExecOutcome {
+    ExecOutcome {
+        status: ExecStatus::SpawnError,
+        exit_code: None,
+        signal: None,
+        stdout: StreamOutcome {
+            text: String::new(),
+            bytes: 0,
+            truncated: false,
+            artifact_path: None,
+            artifact_bytes: None,
+        },
+        stderr: StreamOutcome {
+            text: msg.clone(),
+            bytes: msg.len() as u64,
+            truncated: false,
+            artifact_path: None,
+            artifact_bytes: None,
+        },
+        duration_ms: started.elapsed().as_millis() as u64,
+        timed_out: false,
+        cancelled: false,
+        pid: None,
+        resolved_cwd: None,
+        engine: ExecEngineKind::External,
+        error_type: Some("spawn_error".to_string()),
+        error_message: Some(msg),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn basic_echo_and_exit_code() {
+        let cwd = std::env::temp_dir();
+        let req = OsSpawnRequest::simple(
+            CommandSpec::Shell {
+                command: "echo hello_execd && exit 7".to_string(),
+                shell_program: None,
+                shell_dialect: None,
+                capture_cwd: false,
+            },
+            cwd,
+        );
+        let out = run_external_process(req);
+        assert_eq!(out.exit_code, Some(7));
+        assert!(out.stdout.text.contains("hello_execd"));
+    }
+
+    #[test]
+    fn orphan_grandchild_holding_stdout_does_not_hang() {
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        let env = build_merged_env(None);
+        if find_in_path(python, &env).is_none() {
+            return;
+        }
+        let script = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(25)']); sys.stdout.write('READY_FAST\\n'); sys.stdout.flush()";
+        let started = Instant::now();
+        let mut req = OsSpawnRequest::simple(
+            CommandSpec::Argv {
+                file: python.to_string(),
+                args: vec!["-c".to_string(), script.to_string()],
+            },
+            std::env::temp_dir(),
+        );
+        req.timeout = Some(Duration::from_secs(10));
+        let out = run_external_process(req);
+        let elapsed = started.elapsed();
+        assert_eq!(out.status, ExecStatus::Completed);
+        assert!(out.stdout.text.contains("READY_FAST"), "got: {:?}", out.stdout.text);
+        assert!(
+            elapsed < Duration::from_millis(2_500),
+            "expected fast orphan drain (<2.5s), took {:?}",
+            elapsed
+        );
+    }
+
+    #[test]
+    fn cancellation_kills_process_tree_immediately() {
+        let cancel = CancelToken::new();
+        let cancel_clone = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            cancel_clone.cancel();
+        });
+        let started = Instant::now();
+        let cmd = if cfg!(windows) {
+            "ping -n 30 127.0.0.1"
+        } else {
+            "sleep 30"
+        };
+        let mut req = OsSpawnRequest::simple(
+            CommandSpec::Shell {
+                command: cmd.to_string(),
+                shell_program: None,
+                shell_dialect: None,
+                capture_cwd: false,
+            },
+            std::env::temp_dir(),
+        );
+        req.cancel = cancel;
+        let out = run_external_process(req);
+        assert!(out.cancelled);
+        assert_eq!(out.status, ExecStatus::Cancelled);
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn stream_collector_does_not_touch_disk_unless_truncated() {
+        let tmp_dir = std::env::temp_dir().join(format!("lcode-execd-lazy-io-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+
+        // 1. Small output <= max_inline: parent dir and file MUST NOT be created on disk!
+        let small_log = tmp_dir.join("sub1/small.log");
+        let mut c1 = StreamCollector::new(64, Some(small_log.to_string_lossy().into_owned()), Some(1024));
+        c1.push(b"short output\n");
+        let out1 = c1.finish();
+        assert!(!out1.truncated);
+        assert!(out1.artifact_path.is_none());
+        assert!(!small_log.exists(), "lazy StreamCollector must not touch disk when not truncated");
+
+        // 2. Large output > max_inline: file IS created lazily and receives 100% of bytes from byte 0!
+        let large_log = tmp_dir.join("sub2/large.log");
+        let mut c2 = StreamCollector::new(10, Some(large_log.to_string_lossy().into_owned()), Some(1024));
+        c2.push(b"0123456789ABCDEF");
+        c2.push(b"_TAIL");
+        let out2 = c2.finish();
+        assert!(out2.truncated);
+        assert_eq!(out2.text, "0123456789");
+        assert!(large_log.exists());
+        assert_eq!(fs::read(&large_log).unwrap(), b"0123456789ABCDEF_TAIL");
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+}

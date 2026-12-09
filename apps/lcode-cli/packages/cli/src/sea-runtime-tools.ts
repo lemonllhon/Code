@@ -2,7 +2,15 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { getRuntimeToolRuntime, type RuntimeToolId } from "@lcode/shared/runtime-tool-runtime";
+import {
+  EXECD_RUNTIME_TOOL,
+  EXECD_TOOL_ID,
+  getRuntimeToolRuntime,
+  type RuntimeToolId,
+  type RuntimeToolRuntimeDescriptor,
+} from "@lcode/shared/runtime-tool-runtime";
+
+type SeaBundledToolId = RuntimeToolId | typeof EXECD_TOOL_ID;
 
 type CliEnv = Record<string, string | undefined>;
 
@@ -14,7 +22,7 @@ interface SeaRuntimeModule {
 
 interface SeaRuntimeTool {
   binaryName: string;
-  id: RuntimeToolId;
+  id: SeaBundledToolId;
   sha256: string;
   size: number;
   version: string;
@@ -28,7 +36,7 @@ interface SeaRuntimeToolManifest {
 
 interface RuntimeToolMarker {
   binaryName: string;
-  id: RuntimeToolId;
+  id: SeaBundledToolId;
   sha256: string;
   size: number;
   target: string;
@@ -47,7 +55,11 @@ interface EnsureSeaRuntimeToolsOptions {
 const assetPrefix = "lcode-runtime-tools/";
 const manifestAssetKey = `${assetPrefix}manifest.json`;
 const markerFileName = ".lcode-runtime-tool.json";
-const runtimeToolIds = new Set<RuntimeToolId>(["bfs", "ripgrep", "ugrep"]);
+const runtimeToolIds = new Set<SeaBundledToolId>(["bfs", "ripgrep", "ugrep", EXECD_TOOL_ID]);
+
+function resolveSeaToolDescriptor(toolId: SeaBundledToolId): RuntimeToolRuntimeDescriptor {
+  return toolId === EXECD_TOOL_ID ? EXECD_RUNTIME_TOOL : getRuntimeToolRuntime(toolId);
+}
 
 export async function ensureSeaRuntimeTools(
   options: EnsureSeaRuntimeToolsOptions = {},
@@ -70,7 +82,7 @@ export async function ensureSeaRuntimeTools(
   const runtimeEnv: CliEnv = {};
 
   for (const tool of manifest.tools) {
-    const runtime = getRuntimeToolRuntime(tool.id);
+    const runtime = resolveSeaToolDescriptor(tool.id);
     if (env[runtime.binaryEnvVar]?.trim()) continue;
 
     runtimeEnv[runtime.binaryEnvVar] = await ensureRuntimeTool({
@@ -190,7 +202,7 @@ function validateManifest(manifest: SeaRuntimeToolManifest): void {
     throw new Error("Invalid SEA runtime tool manifest.");
   }
 
-  const seenToolIds = new Set<RuntimeToolId>();
+  const seenToolIds = new Set<SeaBundledToolId>();
   for (const tool of manifest.tools) {
     if (
       !runtimeToolIds.has(tool?.id) ||

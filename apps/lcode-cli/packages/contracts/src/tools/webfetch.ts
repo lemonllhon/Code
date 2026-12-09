@@ -10,9 +10,40 @@ import { toToolJsonSchema } from "./json-schema.js";
 // Input Schema
 // -----------------------------------------------
 
+export const WebFetchModeSchema = z.enum(["prompt", "map", "section"]);
+export type WebFetchMode = z.infer<typeof WebFetchModeSchema>;
+
 export const WebFetchInputSchema = z.object({
   url: z.string().url().describe("The URL to fetch content from"),
-  prompt: z.string().describe("The prompt to run on the fetched content"),
+  prompt: z
+    .string()
+    .optional()
+    .describe(
+      "Optional prompt to run on the fetched content. Omit (or set mode='map') to receive a deterministic zero-LLM structural heading/line-range map.",
+    ),
+  mode: WebFetchModeSchema.optional().describe(
+    "Extraction mode: 'map' returns a <8.8KB structural heading/line map with zero auxiliary model call; 'section' extracts exact cached sections/queries/line ranges; 'prompt' runs auxiliary model extraction.",
+  ),
+  section: z
+    .string()
+    .optional()
+    .describe("Heading title or substring to extract from the cached page in 'section' mode"),
+  query: z
+    .string()
+    .optional()
+    .describe("Keyword or phrase to search with surrounding context lines in 'section' mode"),
+  start_line: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("1-based start line to read from the cached markdown in 'section' mode"),
+  end_line: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("1-based end line (inclusive) to read from the cached markdown in 'section' mode"),
 });
 
 export type WebFetchInput = z.infer<typeof WebFetchInputSchema>;

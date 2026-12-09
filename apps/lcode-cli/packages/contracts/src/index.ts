@@ -9,6 +9,7 @@ export * from "./interfaces/context-source.port.js";
 export * from "./interfaces/coordinator-response.port.js";
 export * from "./interfaces/dynamic-workflow-run.port.js";
 export * from "./interfaces/dynamic-workflow-snippet.port.js";
+export * from "./interfaces/execution-native.types.js";
 export * from "./interfaces/execution.port.js";
 export * from "./interfaces/file-system.port.js";
 export * from "./interfaces/http-client.port.js";

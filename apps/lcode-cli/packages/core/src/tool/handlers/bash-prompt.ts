@@ -19,6 +19,7 @@ export function createBashProviderDescription(input: {
     "- CMD uses double quotes, `%NAME%`, `cd /d` and `NUL`. Git Bash uses POSIX syntax; Windows programs may still require native paths. Fish and Nushell have their own syntax. Unknown shells receive `-c` verbatim; do not assume cwd or profile persistence.",
     "- Windows Node/package-manager shims can reparse through CMD. Avoid complex `node -e`/`tsx -e` arguments. In Git Bash use a quoted heredoc with `node --input-type=module -` via stdin; in CMD use a script file. Browser/Computer Node REPL is not for general scripting.",
     `- Use dedicated tools instead of ${avoidCommands} unless explicitly requested or they cannot do the job.`,
+    "- Prefer `BashBatch` whenever running 2+ independent foreground commands or checks in the same turn (e.g., `git status -s`, `git diff --stat`, parallel checks) to save turns and share a distilled output budget.",
     `- \`timeout\` is in milliseconds: default ${input.defaultTimeoutMs}, max ${input.maxTimeoutMs}.`,
     "- Finish grouped edits and await any formatter/generator before dependent checks. Re-read affected ranges before editing again; command success cannot refresh read authorization.",
     '- Start a process meant to stay running with `background_kind: "service"` and `run_in_background: true`. Use a separate, bounded readiness check. Temporary services use `keep_alive_after_task: false` and stop at turn end. Keep the service attached to its shell process.',

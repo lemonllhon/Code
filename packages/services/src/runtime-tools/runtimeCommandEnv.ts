@@ -1,7 +1,15 @@
 import { existsSync } from "node:fs";
 import { delimiter } from "node:path";
-import { buildLCodeToolEnvPassthroughEnv, sanitizeLCodeRuntimeEnvInPlace } from "@lcode/shared";
-import { appendPathEntries, buildRuntimeToolEnvPatch } from "./runtimeToolResolver.js";
+import {
+  EXECD_BINARY_ENV_VAR,
+  buildLCodeToolEnvPassthroughEnv,
+  sanitizeLCodeRuntimeEnvInPlace,
+} from "@lcode/shared";
+import {
+  appendPathEntries,
+  buildRuntimeToolEnvPatch,
+  findExecdRuntimeBinary,
+} from "./runtimeToolResolver.js";
 import {
   buildShellBootstrapPath,
   captureLoginShellEnvSnapshot,
@@ -172,6 +180,10 @@ export function buildRuntimeProcessEnvPatch(
     ...normalizedBaseEnv,
     PATH: undefined,
   });
+  const execdBinary = findExecdRuntimeBinary(normalizedBaseEnv);
+  if (execdBinary) {
+    runtimeToolEnvPatch[EXECD_BINARY_ENV_VAR] = execdBinary;
+  }
 
   const runtimeToolPathEntries = runtimeToolEnvPatch.PATH?.split(delimiter).filter(Boolean) ?? [];
   // 远端 server 可能由非交互 SSH /bin/sh 启动，原始 PATH 只有系统目录；

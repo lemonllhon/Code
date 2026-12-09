@@ -16,11 +16,13 @@ import type { ToolExecutorDeps } from "./executor/types.js";
 
 export const PROJECT_NATIVE_TOOLS = new Set([
   "Read",
+  "Outline",
   "Write",
   "Edit",
   "Glob",
   "Grep",
   "Bash",
+  "BashBatch",
   "Git",
 ]);
 export const projectPathApi = (path: string) =>

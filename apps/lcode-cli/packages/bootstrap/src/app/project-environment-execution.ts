@@ -122,5 +122,20 @@ export function createProjectScopedExecutionPort(
     port.readBackgroundBashOutput = (id, sessionId) =>
       base.readBackgroundBashOutput!(id, sessionId);
   if (base.cancelBackgroundTask) port.cancelBackgroundTask = (id) => base.cancelBackgroundTask!(id);
+  if (base.invalidatePaths) port.invalidatePaths = (paths) => base.invalidatePaths!(paths);
+  if (base.runBatch)
+    port.runBatch = async (request, options) => {
+      options?.signal?.throwIfAborted();
+      const probe = await prepare({
+        command: { mode: "shell", command: "" },
+        cwd: request.cwd,
+        env: request.env,
+      });
+      options?.signal?.throwIfAborted();
+      if (closing) throw new Error("Execution port closed before spawn");
+      return base.runBatch!({ ...request, env: probe.env }, options);
+    };
+  if (base.extractOutline)
+    port.extractOutline = (request, options) => base.extractOutline!(request, options);
   return port;
 }

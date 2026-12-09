@@ -313,6 +313,7 @@ export class ToolScheduler {
 
 export const READ_ONLY_TOOLS = new Set([
   "Read",
+  "Outline",
   "Glob",
   "Grep",
   "WebSearch",

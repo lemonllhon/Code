@@ -57,6 +57,7 @@ const READ_PROVIDER_DESCRIPTION = [
   "- `file_path` must be the absolute path to a specific file. Find files with Glob and search their contents with Grep.",
   `- Text without offset/limit uses adaptive context, not a fixed 200-line page. Small/coherent files can be read fully; use focus_line from a known search hit for larger files. read_mode full requests the whole text within safety budgets. Explicit offset/limit remains exact (${READ_DEFAULT_MAX_LINES} is a suggested continuation size).`,
   "- Search for the relevant symbol or heading, then use offset and limit to read that range. Read whole short files, or whole files when the full context is needed or explicitly requested.",
+  "- For large unfamiliar source files (>250 lines), prefer calling `Outline` first to map symbol signatures and exact `startLine`–`endLine` ranges before calling `Read` with `offset` and `limit`.",
   "- Results are returned using cat -n format, with line numbers starting at 1",
   "- Reads images (PNG, JPG, …) and presents them visually.",
   "- Reads videos (MP4, MOV, WEBM, …) and presents them as video input (subject to LCode's video input limit).",

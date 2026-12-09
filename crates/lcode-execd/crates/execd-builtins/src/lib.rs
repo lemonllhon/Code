@@ -1,0 +1,878 @@
+pub mod outline;
+mod parser;
+mod search;
+mod text;
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use execd_os::{CancelToken, StreamCollector, DEFAULT_MAX_INLINE_BYTES};
+use execd_protocol::{ExecEngineKind, ExecOutcome, ExecStatus, OutputLimitSpec};
+use execd_vfs::{resolve_scoped_path, PathAccess, WorkspaceCache};
+
+use crate::parser::{parse_posix_script, ChainOp, Pipeline, RedirSpec, SimpleCmd};
+
+#[allow(clippy::large_enum_variant)]
+pub enum BuiltinAttempt {
+    Executed(ExecOutcome),
+    FallbackExternal,
+}
+
+pub enum StepResult {
+    Done {
+        code: i32,
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+    },
+    Unsupported,
+    Cancelled,
+}
+
+impl StepResult {
+    pub fn ok(stdout: Vec<u8>) -> Self {
+        Self::Done {
+            code: 0,
+            stdout,
+            stderr: Vec::new(),
+        }
+    }
+
+    pub fn with_code(code: i32, stdout: Vec<u8>) -> Self {
+        Self::Done {
+            code,
+            stdout,
+            stderr: Vec::new(),
+        }
+    }
+
+    pub fn err(code: i32, msg: String) -> Self {
+        Self::Done {
+            code,
+            stdout: Vec::new(),
+            stderr: msg.into_bytes(),
+        }
+    }
+
+    pub fn full(code: i32, stdout: Vec<u8>, stderr: Vec<u8>) -> Self {
+        Self::Done {
+            code,
+            stdout,
+            stderr,
+        }
+    }
+}
+
+pub struct BuiltinCtx {
+    pub cwd: PathBuf,
+    pub workspace_root: Option<PathBuf>,
+    pub env: HashMap<String, String>,
+    pub cancel: CancelToken,
+    pub has_piped_stdin: bool,
+}
+
+impl BuiltinCtx {
+    pub fn child_without_stdin(&self) -> Self {
+        Self {
+            cwd: self.cwd.clone(),
+            workspace_root: self.workspace_root.clone(),
+            env: self.env.clone(),
+            cancel: self.cancel.clone(),
+            has_piped_stdin: false,
+        }
+    }
+}
+
+/// Attempts to parse and execute a POSIX command script in-process via verified Tier-0 builtins.
+/// If ANY shell construct, command name, or flag is outside the verified capability gate,
+/// returns `BuiltinAttempt::FallbackExternal` with zero side effects (pre-flight AST validation).
+#[allow(clippy::too_many_arguments)]
+pub fn try_execute_shell_builtin(
+    script: &str,
+    initial_cwd: PathBuf,
+    workspace_root: Option<PathBuf>,
+    env: HashMap<String, String>,
+    stdin_data: Option<&[u8]>,
+    output_limit: &OutputLimitSpec,
+    capture_cwd: bool,
+    cancel: CancelToken,
+) -> BuiltinAttempt {
+    let started = Instant::now();
+    let trimmed = script.trim();
+    if trimmed.is_empty() {
+        return BuiltinAttempt::Executed(finish_builtin_outcome(
+            0,
+            &[],
+            &[],
+            output_limit,
+            if capture_cwd { Some(&initial_cwd) } else { None },
+            started,
+        ));
+    }
+
+    // Parse initial AST and pre-flight verify that EVERY command in the script is a known builtin
+    // BEFORE executing any step (preventing partial execution before a mid-chain fallback!).
+    let Ok(prelim_items) = parse_posix_script(trimmed) else {
+        return BuiltinAttempt::FallbackExternal;
+    };
+    for item in &prelim_items {
+        for cmd in &item.pipeline.commands {
+            if let Some(first) = cmd.argv.first() {
+                let Some(prog_name) = first.static_literal() else {
+                    return BuiltinAttempt::FallbackExternal;
+                };
+                if !is_registered_builtin(prog_name) {
+                    return BuiltinAttempt::FallbackExternal;
+                }
+            }
+        }
+    }
+    let has_mutation = prelim_items.iter().any(|it| {
+        it.pipeline.commands.iter().any(|c| {
+            c.argv
+                .first()
+                .and_then(|w| w.static_literal())
+                .is_some_and(is_mutating_builtin)
+                || c.redirs.iter().any(|r| !is_dev_null_redir(r))
+        })
+    });
+
+    let mut env = env;
+    env.insert(
+        "PWD".to_string(),
+        initial_cwd.to_string_lossy().replace('\\', "/"),
+    );
+
+    let mut ctx = BuiltinCtx {
+        cwd: initial_cwd,
+        workspace_root,
+        env,
+        cancel,
+        has_piped_stdin: stdin_data.is_some(),
+    };
+
+    let mut acc_stdout: Vec<u8> = Vec::new();
+    let mut acc_stderr: Vec<u8> = Vec::new();
+    let mut last_code: i32 = 0;
+
+    for (item_idx, item) in prelim_items.iter().enumerate() {
+        if ctx.cancel.is_cancelled() {
+            return BuiltinAttempt::Executed(cancelled_outcome(started));
+        }
+        if let Some(op) = item.op_before {
+            match op {
+                ChainOp::And if last_code != 0 => continue,
+                ChainOp::Or if last_code == 0 => continue,
+                _ => {}
+            }
+        }
+        let step_stdin = if item_idx == 0 {
+            stdin_data.unwrap_or(&[])
+        } else {
+            &[]
+        };
+        match execute_pipeline(&item.pipeline, step_stdin, &mut ctx, last_code) {
+            StepResult::Done {
+                code,
+                stdout,
+                stderr,
+            } => {
+                last_code = code;
+                acc_stdout.extend_from_slice(&stdout);
+                acc_stderr.extend_from_slice(&stderr);
+            }
+            StepResult::Unsupported => {
+                if has_mutation && item_idx > 0 {
+                    // Should be extremely rare; return error rather than re-running already-executed mutation
+                    return BuiltinAttempt::Executed(finish_builtin_outcome(
+                        2,
+                        &acc_stdout,
+                        b"execd: unsupported flag in multi-step mutating chain\n",
+                        output_limit,
+                        None,
+                        started,
+                    ));
+                }
+                return BuiltinAttempt::FallbackExternal;
+            }
+            StepResult::Cancelled => {
+                return BuiltinAttempt::Executed(cancelled_outcome(started));
+            }
+        }
+    }
+
+    let resolved_cwd = if capture_cwd && last_code == 0 {
+        Some(ctx.cwd.as_path())
+    } else {
+        None
+    };
+
+    BuiltinAttempt::Executed(finish_builtin_outcome(
+        last_code,
+        &acc_stdout,
+        &acc_stderr,
+        output_limit,
+        resolved_cwd,
+        started,
+    ))
+}
+
+fn execute_pipeline(
+    pipeline: &Pipeline,
+    initial_stdin: &[u8],
+    ctx: &mut BuiltinCtx,
+    prior_status: i32,
+) -> StepResult {
+    let n = pipeline.commands.len();
+    if n == 1 {
+        return execute_simple_cmd(
+            &pipeline.commands[0],
+            initial_stdin,
+            ctx,
+            ctx.has_piped_stdin,
+            prior_status,
+        );
+    }
+
+    let mut current_input: Vec<u8> = initial_stdin.to_vec();
+    let mut agg_stderr: Vec<u8> = Vec::new();
+    let mut last_code = 0;
+
+    for (idx, cmd) in pipeline.commands.iter().enumerate() {
+        if ctx.cancel.is_cancelled() {
+            return StepResult::Cancelled;
+        }
+        // In POSIX pipelines, subshell `cd`/env changes inside pipeline stages do not persist to parent shell.
+        let mut stage_ctx = BuiltinCtx {
+            cwd: ctx.cwd.clone(),
+            workspace_root: ctx.workspace_root.clone(),
+            env: ctx.env.clone(),
+            cancel: ctx.cancel.clone(),
+            has_piped_stdin: idx > 0 || ctx.has_piped_stdin,
+        };
+        let has_piped = stage_ctx.has_piped_stdin;
+        match execute_simple_cmd(cmd, &current_input, &mut stage_ctx, has_piped, prior_status) {
+            StepResult::Done {
+                code,
+                stdout,
+                stderr,
+            } => {
+                last_code = code;
+                current_input = stdout;
+                agg_stderr.extend_from_slice(&stderr);
+            }
+            other => return other,
+        }
+    }
+
+    StepResult::full(last_code, current_input, agg_stderr)
+}
+
+fn execute_simple_cmd(
+    cmd: &SimpleCmd,
+    stdin: &[u8],
+    ctx: &mut BuiltinCtx,
+    piped_stdin: bool,
+    prior_status: i32,
+) -> StepResult {
+    if cmd.argv.is_empty() {
+        for (k, v_expr) in &cmd.env_assigns {
+            let expanded = v_expr.expand(&ctx.env, prior_status);
+            ctx.env.insert(k.clone(), expanded);
+        }
+        return StepResult::ok(Vec::new());
+    }
+
+    let mut effective_stdin: Option<Vec<u8>> = None;
+    for r in &cmd.redirs {
+        if let RedirSpec::StdinFrom(target_expr) = r {
+            let target = target_expr.expand(&ctx.env, prior_status);
+            if is_null_device(&target) {
+                effective_stdin = Some(Vec::new());
+            } else {
+                let p = match resolve_scoped_path(
+                    &target,
+                    &ctx.cwd,
+                    ctx.workspace_root.as_deref(),
+                    PathAccess::Read,
+                ) {
+                    Ok(p) => p,
+                    Err(e) => return StepResult::err(1, format!("{}\n", e)),
+                };
+                match WorkspaceCache::global().read_file_bytes(&p) {
+                    Ok(b) => effective_stdin = Some(b.to_vec()),
+                    Err(e) => return StepResult::err(1, format!("{}\n", e)),
+                }
+            }
+        }
+    }
+
+    let expanded_argv: Vec<String> = cmd
+        .argv
+        .iter()
+        .map(|w| w.expand(&ctx.env, prior_status))
+        .collect();
+
+    let saved_env = if !cmd.env_assigns.is_empty() {
+        let snap = ctx.env.clone();
+        for (k, v_expr) in &cmd.env_assigns {
+            let expanded = v_expr.expand(&ctx.env, prior_status);
+            ctx.env.insert(k.clone(), expanded);
+        }
+        Some(snap)
+    } else {
+        None
+    };
+
+    let prev_piped = ctx.has_piped_stdin;
+    ctx.has_piped_stdin = piped_stdin || effective_stdin.is_some();
+
+    let prog = &expanded_argv[0];
+    let args: &[String] = &expanded_argv[1..];
+    let input_slice = effective_stdin.as_deref().unwrap_or(stdin);
+
+    let res = dispatch_single_builtin(prog, args, input_slice, ctx);
+
+    ctx.has_piped_stdin = prev_piped;
+    if let Some(snap) = saved_env {
+        ctx.env = snap;
+    }
+
+    let StepResult::Done {
+        code,
+        mut stdout,
+        mut stderr,
+    } = res
+    else {
+        return res;
+    };
+
+    let mut mutated_paths: Vec<PathBuf> = Vec::new();
+    for r in &cmd.redirs {
+        match r {
+            RedirSpec::StderrToStdout => {
+                stdout.extend_from_slice(&stderr);
+                stderr.clear();
+            }
+            RedirSpec::StdoutOverwrite(t_expr) | RedirSpec::StdoutAppend(t_expr) => {
+                let t = t_expr.expand(&ctx.env, prior_status);
+                let append = matches!(r, RedirSpec::StdoutAppend(_));
+                if !is_null_device(&t) {
+                    match write_redir_file(&t, &stdout, append, ctx) {
+                        Ok(p) => mutated_paths.push(p),
+                        Err(e) => return StepResult::err(1, format!("{}\n", e)),
+                    }
+                }
+                stdout.clear();
+            }
+            RedirSpec::StderrOverwrite(t_expr) | RedirSpec::StderrAppend(t_expr) => {
+                let t = t_expr.expand(&ctx.env, prior_status);
+                let append = matches!(r, RedirSpec::StderrAppend(_));
+                if !is_null_device(&t) {
+                    match write_redir_file(&t, &stderr, append, ctx) {
+                        Ok(p) => mutated_paths.push(p),
+                        Err(e) => return StepResult::err(1, format!("{}\n", e)),
+                    }
+                }
+                stderr.clear();
+            }
+            RedirSpec::StdinFrom(_) => {}
+        }
+    }
+    if !mutated_paths.is_empty() {
+        WorkspaceCache::global().invalidate_paths(&mutated_paths);
+    }
+
+    StepResult::full(code, stdout, stderr)
+}
+
+fn write_redir_file(
+    target: &str,
+    bytes: &[u8],
+    append: bool,
+    ctx: &BuiltinCtx,
+) -> Result<PathBuf, String> {
+    let p = resolve_scoped_path(
+        target,
+        &ctx.cwd,
+        ctx.workspace_root.as_deref(),
+        PathAccess::Write,
+    )?;
+    if append {
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&p)
+            .map_err(|e| format!("{}: {}", target, e))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("{}: {}", target, e))?;
+    } else {
+        fs::write(&p, bytes).map_err(|e| format!("{}: {}", target, e))?;
+    }
+    Ok(p)
+}
+
+fn is_null_device(s: &str) -> bool {
+    s == "/dev/null" || s.eq_ignore_ascii_case("nul")
+}
+
+fn is_dev_null_redir(r: &RedirSpec) -> bool {
+    match r {
+        RedirSpec::StderrToStdout => true,
+        RedirSpec::StdoutOverwrite(t)
+        | RedirSpec::StdoutAppend(t)
+        | RedirSpec::StderrOverwrite(t)
+        | RedirSpec::StderrAppend(t)
+        | RedirSpec::StdinFrom(t) => t.static_literal().is_some_and(is_null_device),
+    }
+}
+
+pub fn is_registered_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "rg" | "grep"
+            | "fd"
+            | "find"
+            | "echo"
+            | "printf"
+            | "pwd"
+            | "cd"
+            | "true"
+            | "false"
+            | ":"
+            | "sleep"
+            | "cat"
+            | "nl"
+            | "head"
+            | "tail"
+            | "wc"
+            | "slice"
+            | "outline"
+            | "sort"
+            | "uniq"
+            | "cut"
+            | "tr"
+            | "sed"
+            | "jq"
+            | "awk"
+            | "diff"
+            | "xargs"
+            | "tee"
+            | "iconv"
+            | "ls"
+            | "stat"
+            | "du"
+            | "mkdir"
+            | "touch"
+            | "rm"
+            | "cp"
+            | "mv"
+            | "basename"
+            | "dirname"
+            | "realpath"
+            | "which"
+            | "env"
+    )
+}
+
+fn is_mutating_builtin(name: &str) -> bool {
+    matches!(name, "mkdir" | "touch" | "rm" | "cp" | "mv" | "tee" | "iconv")
+}
+
+pub fn dispatch_single_builtin(
+    prog: &str,
+    args: &[String],
+    stdin: &[u8],
+    ctx: &mut BuiltinCtx,
+) -> StepResult {
+    match prog {
+        "true" | ":" => StepResult::ok(Vec::new()),
+        "false" => StepResult::with_code(1, Vec::new()),
+        "echo" => text::builtin_echo(args),
+        "printf" => text::builtin_printf(args),
+        "pwd" => text::builtin_pwd(args, ctx),
+        "cd" => text::builtin_cd(args, ctx),
+        "sleep" => {
+            if args.len() != 1 {
+                return StepResult::Unsupported;
+            }
+            let raw = args[0].trim_end_matches('s');
+            let Ok(secs) = raw.parse::<f64>() else {
+                return StepResult::Unsupported;
+            };
+            if secs < 0.0 || secs > 300.0 {
+                return StepResult::Unsupported;
+            }
+            let total_ms = (secs * 1000.0) as u64;
+            let mut slept = 0u64;
+            while slept < total_ms {
+                if ctx.cancel.is_cancelled() {
+                    return StepResult::Cancelled;
+                }
+                let step = (total_ms - slept).min(20);
+                std::thread::sleep(Duration::from_millis(step));
+                slept += step;
+            }
+            StepResult::ok(Vec::new())
+        }
+        "rg" => search::builtin_rg(args, stdin, ctx, false),
+        "grep" => search::builtin_rg(args, stdin, ctx, true),
+        "fd" => search::builtin_fd(args, ctx),
+        "find" => search::builtin_find(args, ctx),
+        "cat" => text::builtin_cat(args, stdin, ctx),
+        "nl" => text::builtin_nl(args, stdin, ctx),
+        "head" => text::builtin_head_tail(args, stdin, ctx, true),
+        "tail" => text::builtin_head_tail(args, stdin, ctx, false),
+        "wc" => text::builtin_wc(args, stdin, ctx),
+        "slice" => text::builtin_slice(args, ctx),
+        "outline" => text::builtin_outline_cmd(args, ctx),
+        "sort" => text::builtin_sort(args, stdin, ctx),
+        "uniq" => text::builtin_uniq(args, stdin, ctx),
+        "cut" => text::builtin_cut(args, stdin, ctx),
+        "tr" => text::builtin_tr(args, stdin),
+        "sed" => text::builtin_sed(args, stdin, ctx),
+        "jq" => text::builtin_jq(args, stdin, ctx),
+        "awk" => text::builtin_awk(args, stdin, ctx),
+        "diff" => text::builtin_diff(args, ctx),
+        "xargs" => text::builtin_xargs(args, stdin, ctx),
+        "tee" => text::builtin_tee(args, stdin, ctx),
+        "iconv" => text::builtin_iconv(args, stdin, ctx),
+        "ls" => text::builtin_ls(args, ctx),
+        "stat" => text::builtin_stat(args, ctx),
+        "du" => text::builtin_du(args, ctx),
+        "mkdir" | "touch" | "rm" | "cp" | "mv" => text::builtin_fs_mut(prog, args, ctx),
+        "basename" | "dirname" | "realpath" | "which" | "env" => {
+            text::builtin_path_helpers(prog, args, ctx)
+        }
+        _ => StepResult::Unsupported,
+    }
+}
+
+fn finish_builtin_outcome(
+    exit_code: i32,
+    stdout_bytes: &[u8],
+    stderr_bytes: &[u8],
+    output_limit: &OutputLimitSpec,
+    resolved_cwd: Option<&std::path::Path>,
+    started: Instant,
+) -> ExecOutcome {
+    let max_inline = output_limit
+        .max_inline_bytes
+        .unwrap_or(DEFAULT_MAX_INLINE_BYTES);
+    let mut out_col = StreamCollector::new(
+        max_inline,
+        output_limit.persisted_stdout_path.clone(),
+        output_limit.max_persisted_bytes,
+    );
+    out_col.push(stdout_bytes);
+    let mut err_col = StreamCollector::new(
+        max_inline,
+        output_limit.persisted_stderr_path.clone(),
+        output_limit.max_persisted_bytes,
+    );
+    err_col.push(stderr_bytes);
+
+    ExecOutcome {
+        status: ExecStatus::Completed,
+        exit_code: Some(exit_code),
+        signal: None,
+        stdout: out_col.finish(),
+        stderr: err_col.finish(),
+        duration_ms: started.elapsed().as_millis() as u64,
+        timed_out: false,
+        cancelled: false,
+        pid: None,
+        resolved_cwd: resolved_cwd.map(|p| p.to_string_lossy().into_owned()),
+        engine: ExecEngineKind::Builtin,
+        error_type: None,
+        error_message: None,
+    }
+}
+
+fn cancelled_outcome(started: Instant) -> ExecOutcome {
+    let empty = execd_protocol::StreamOutcome {
+        text: String::new(),
+        bytes: 0,
+        truncated: false,
+        artifact_path: None,
+        artifact_bytes: None,
+    };
+    ExecOutcome {
+        status: ExecStatus::Cancelled,
+        exit_code: None,
+        signal: None,
+        stdout: empty.clone(),
+        stderr: empty,
+        duration_ms: started.elapsed().as_millis() as u64,
+        timed_out: false,
+        cancelled: true,
+        pid: None,
+        resolved_cwd: None,
+        engine: ExecEngineKind::Builtin,
+        error_type: Some("cancelled".to_string()),
+        error_message: Some("Command execution cancelled".to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_in_dir(script: &str, dir: &std::path::Path) -> BuiltinAttempt {
+        try_execute_shell_builtin(
+            script,
+            dir.to_path_buf(),
+            Some(dir.to_path_buf()),
+            std::env::vars().collect(),
+            None,
+            &OutputLimitSpec::default(),
+            true,
+            CancelToken::new(),
+        )
+    }
+
+    #[test]
+    fn pipeline_rg_fd_wc_sort_jq_runs_zero_spawn() {
+        let dir = std::env::temp_dir().join(format!("execd_builtin_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(
+            dir.join("src/alpha.ts"),
+            "export interface User {\n  id: string;\n}\nexport function greet(u: User) {\n  return u.id;\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("src/beta.ts"),
+            "export const MAGIC = 'PreToolUse';\nexport const OTHER = 'PreToolUse';\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("package.json"),
+            r#"{"name":"demo","scripts":{"build":"tsc","test":"vitest"}}"#,
+        )
+        .unwrap();
+        WorkspaceCache::global().invalidate_paths(&[]);
+
+        let BuiltinAttempt::Executed(out1) =
+            run_in_dir("fd -e ts | xargs wc -l | grep -v ' total$' | sort -rn", &dir)
+        else {
+            panic!("expected builtin execution");
+        };
+        assert_eq!(out1.engine, ExecEngineKind::Builtin);
+        assert_eq!(out1.exit_code, Some(0));
+        assert!(out1.stdout.text.contains("6 src/alpha.ts"), "got: {}", out1.stdout.text);
+
+        let BuiltinAttempt::Executed(out2) =
+            run_in_dir("rg -o PreToolUse src | wc -l", &dir)
+        else {
+            panic!("expected builtin execution");
+        };
+        assert_eq!(out2.stdout.text.trim(), "2");
+
+        let BuiltinAttempt::Executed(out3) =
+            run_in_dir("cat package.json | jq -r .scripts.build", &dir)
+        else {
+            panic!("expected builtin jq");
+        };
+        assert_eq!(out3.stdout.text.trim(), "tsc");
+
+        let BuiltinAttempt::Executed(out4) = run_in_dir("outline src/alpha.ts", &dir) else {
+            panic!("expected builtin outline");
+        };
+        assert!(out4.stdout.text.contains("[interface]"));
+        assert!(out4.stdout.text.contains("[function]"));
+
+        // CompatibilityGate: unsupported flag (`rg -P`) MUST transparently fall back!
+        assert!(matches!(
+            run_in_dir("rg -P '(?<=export )const' src", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        // CompatibilityGate: external command (`git status`) MUST transparently fall back!
+        assert!(matches!(
+            run_in_dir("git status -s", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compatibility_gate_never_drops_unsupported_flags_or_shell_syntax() {
+        let dir = std::env::temp_dir().join(format!("lcode-execd-gate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "hello\nworld\n").unwrap();
+
+        let fallback_cases = [
+            "rg -U 'hello\\nworld' a.txt",
+            "rg --pcre2 'hello' a.txt",
+            "sed -r -f script.sed a.txt",
+            "find . -name '*.txt' -exec cat {} \\;",
+            "(cd . && echo subshell)",
+            "for f in a.txt; do cat $f; done",
+            "echo $(cat a.txt)",
+            "cat <<EOF\nhi\nEOF",
+            "sleep 1 &",
+            "export FOO=bar && echo $FOO",
+        ];
+
+        for cmd in fallback_cases {
+            assert!(
+                matches!(run_in_dir(cmd, &dir), BuiltinAttempt::FallbackExternal),
+                "expected CompatibilityGate fallback for: {}",
+                cmd
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn text_filters_fs_mutations_and_cwd_capture_are_exact() {
+        let dir = std::env::temp_dir().join(format!("lcode-execd-filters-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("data.csv"),
+            "alice:10\nbob:30\nalice:10\ncarol:20\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("items.json"),
+            r#"{"items":[{"name":"a","ok":true},{"name":"b","ok":false},{"name":"c","ok":true}]}"#,
+        )
+        .unwrap();
+        WorkspaceCache::global().invalidate_paths(&[]);
+
+        // awk + sort + uniq pipeline
+        let BuiltinAttempt::Executed(awk_out) = run_in_dir(
+            "cat data.csv | awk -F: '{print $1}' | sort | uniq -c",
+            &dir,
+        ) else {
+            panic!("expected awk+sort+uniq builtin");
+        };
+        assert!(awk_out.stdout.text.contains("2 alice"), "got: {}", awk_out.stdout.text);
+        assert!(awk_out.stdout.text.contains("1 bob"), "got: {}", awk_out.stdout.text);
+
+        // jq select + field projection
+        let BuiltinAttempt::Executed(jq_out) = run_in_dir(
+            "jq -r '.items[] | select(.ok) | .name' items.json",
+            &dir,
+        ) else {
+            panic!("expected jq select builtin");
+        };
+        assert_eq!(jq_out.stdout.text.lines().collect::<Vec<_>>(), vec!["a", "c"]);
+
+        // sed line-range + slice + sed -i + diff -u
+        fs::write(dir.join("lines.txt"), "L1\nL2\nL3\nL4\nL5\n").unwrap();
+        WorkspaceCache::global().invalidate_paths(&[dir.join("lines.txt")]);
+
+        let BuiltinAttempt::Executed(slice_out) = run_in_dir("slice lines.txt 2:4", &dir) else {
+            panic!("expected slice builtin");
+        };
+        assert!(slice_out.stdout.text.contains("L2"));
+        assert!(slice_out.stdout.text.contains("L4"));
+        assert!(!slice_out.stdout.text.contains("L5"));
+
+        let BuiltinAttempt::Executed(cp_out) =
+            run_in_dir("mkdir -p sub && cp lines.txt sub/copy.txt && sed -i 's/L3/CHANGED/' sub/copy.txt", &dir)
+        else {
+            panic!("expected mkdir+cp+sed -i builtin");
+        };
+        assert_eq!(cp_out.exit_code, Some(0));
+
+        let BuiltinAttempt::Executed(diff_out) =
+            run_in_dir("diff -u lines.txt sub/copy.txt", &dir)
+        else {
+            panic!("expected diff -u builtin");
+        };
+        assert_eq!(diff_out.exit_code, Some(1));
+        assert!(diff_out.stdout.text.contains("-L3"));
+        assert!(diff_out.stdout.text.contains("+CHANGED"));
+
+        // capture_cwd + workspace boundary enforcement
+        let BuiltinAttempt::Executed(cd_out) = try_execute_shell_builtin(
+            "cd sub && pwd",
+            dir.clone(),
+            Some(dir.clone()),
+            HashMap::new(),
+            None,
+            &OutputLimitSpec::default(),
+            true,
+            CancelToken::new(),
+        ) else {
+            panic!("expected cd && pwd builtin");
+        };
+        assert_eq!(cd_out.exit_code, Some(0));
+        assert!(
+            cd_out
+                .resolved_cwd
+                .as_deref()
+                .is_some_and(|p| p.ends_with("sub")),
+            "expected resolved_cwd ending with sub, got {:?}",
+            cd_out.resolved_cwd
+        );
+
+        let BuiltinAttempt::Executed(escape_out) = run_in_dir("rm -rf ../outside-escape-target", &dir) else {
+            panic!("expected workspace-fenced rm failure");
+        };
+        assert_ne!(escape_out.exit_code, Some(0));
+        assert!(escape_out.stderr.text.contains("escapes workspace boundary"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dynamic_vars_exit_status_cd_dash_crlf_sed_cp_r_and_iconv_out_work() {
+        let dir = std::env::temp_dir().join(format!("lcode-execd-dyn-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("pkg/nested")).unwrap();
+
+        // 1. Late-bound $VAR and $?
+        let BuiltinAttempt::Executed(var_out) =
+            run_in_dir("FOO=42; BAR=\"ans:$FOO\"; false; CODE=$?; echo \"$BAR/$CODE\"", &dir)
+        else {
+            panic!("expected late-bound var builtin");
+        };
+        assert_eq!(var_out.stdout.text.trim(), "ans:42/1");
+
+        // 2. cd updates $PWD and supports `cd -`
+        let BuiltinAttempt::Executed(cd_dash) =
+            run_in_dir("cd pkg/nested && echo \"in:$PWD\" && cd - >/dev/null && echo \"back:$PWD\"", &dir)
+        else {
+            panic!("expected cd - builtin");
+        };
+        let cd_lines: Vec<&str> = cd_dash.stdout.text.lines().collect();
+        assert_eq!(cd_lines.len(), 2);
+        assert!(cd_lines[0].ends_with("/pkg/nested"), "got: {}", cd_lines[0]);
+        assert!(!cd_lines[1].ends_with("/pkg/nested"), "got: {}", cd_lines[1]);
+
+        // 3. sed -i preserves CRLF and absence of trailing newline
+        let crlf_path = dir.join("win.txt");
+        fs::write(&crlf_path, b"alpha\r\nbeta\r\ngamma").unwrap();
+        WorkspaceCache::global().invalidate_paths(std::slice::from_ref(&crlf_path));
+        let BuiltinAttempt::Executed(sed_res) =
+            run_in_dir("sed -i 's/beta/BETA/' win.txt", &dir)
+        else {
+            panic!("expected sed -i builtin");
+        };
+        assert_eq!(sed_res.exit_code, Some(0));
+        assert_eq!(fs::read(&crlf_path).unwrap(), b"alpha\r\nBETA\r\ngamma");
+
+        // 4. cp -r recursive directory copy + iconv -o write-through
+        fs::write(dir.join("pkg/nested/item.txt"), "hello_cp_r").unwrap();
+        WorkspaceCache::global().invalidate_paths(&[]);
+        let BuiltinAttempt::Executed(cp_r) = run_in_dir(
+            "cp -r pkg pkg_copy && iconv -f UTF-8 -t UTF-8 -o pkg_copy/out.txt pkg_copy/nested/item.txt && cat pkg_copy/out.txt",
+            &dir,
+        ) else {
+            panic!("expected cp -r + iconv -o builtin");
+        };
+        assert_eq!(cp_r.exit_code, Some(0));
+        assert_eq!(cp_r.stdout.text, "hello_cp_r");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

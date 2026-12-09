@@ -1,0 +1,19 @@
+[package]
+name = "execd-builtins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+execd-protocol = { path = "../execd-protocol" }
+execd-vfs = { path = "../execd-vfs" }
+execd-os = { path = "../execd-os" }
+aho-corasick.workspace = true
+encoding_rs.workspace = true
+globset.workspace = true
+ignore.workspace = true
+memchr.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+similar.workspace = true

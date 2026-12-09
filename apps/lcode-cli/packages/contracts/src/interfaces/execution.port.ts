@@ -4,6 +4,39 @@ import type { BackgroundBashOutputResult } from "@lcode/shared";
 // ============================================================
 
 import type { ExecutionContext, TraceContext } from "../tracing/tracer.js";
+import type {
+  EmbeddedSearchArgv0DispatchBackend,
+  EmbeddedSearchBackend,
+  EmbeddedSearchInternalCliBackend,
+  EmbeddedSearchNativeBinariesBackend,
+  ExecutionBatchJobOutcome,
+  ExecutionBatchJobSpec,
+  ExecutionBatchRequest,
+  ExecutionBatchResult,
+  ExecutionEmbeddedSearchPrelude,
+  ExecutionOutlineRequest,
+  ExecutionOutlineResult,
+  ExecutionOutlineSymbol,
+  ProjectEnvironmentResolverPort,
+  ProjectExecutionContext,
+} from "./execution-native.types.js";
+
+export type {
+  EmbeddedSearchArgv0DispatchBackend,
+  EmbeddedSearchBackend,
+  EmbeddedSearchInternalCliBackend,
+  EmbeddedSearchNativeBinariesBackend,
+  ExecutionBatchJobOutcome,
+  ExecutionBatchJobSpec,
+  ExecutionBatchRequest,
+  ExecutionBatchResult,
+  ExecutionEmbeddedSearchPrelude,
+  ExecutionOutlineRequest,
+  ExecutionOutlineResult,
+  ExecutionOutlineSymbol,
+  ProjectEnvironmentResolverPort,
+  ProjectExecutionContext,
+};
 
 export type ExecutionCommand =
   | {
@@ -70,47 +103,6 @@ export interface ExecutionEnvOverlay {
   base?: ExecutionEnvBase;
   set?: Record<string, string>;
   unset?: string[];
-}
-
-interface EmbeddedSearchCommandBackend {
-  /**
-   * Execution strategy for Bash-level embedded find/grep/rg. This is deliberately
-   * below provider-visible policy so the runtime can swap the implementation later.
-   */
-  command: string;
-  args?: string[];
-  /**
-   * backend 调用需要的环境变量。桌面端 Electron Helper 执行
-   * lcode.cjs 时必须带 ELECTRON_RUN_AS_NODE=1，否则会按 Electron 子进程启动。
-   */
-  env?: Record<string, string>;
-}
-
-export interface EmbeddedSearchInternalCliBackend extends EmbeddedSearchCommandBackend {
-  kind: "internal-cli";
-}
-
-export interface EmbeddedSearchArgv0DispatchBackend extends EmbeddedSearchCommandBackend {
-  kind: "argv0-dispatch";
-}
-
-export interface EmbeddedSearchNativeBinariesBackend {
-  kind: "native-binaries";
-  findCommand: string;
-  grepCommand: string;
-  rgCommand: string;
-}
-
-export type EmbeddedSearchBackend =
-  | EmbeddedSearchInternalCliBackend
-  | EmbeddedSearchArgv0DispatchBackend
-  | EmbeddedSearchNativeBinariesBackend;
-
-export interface ExecutionEmbeddedSearchPrelude {
-  kind: "embedded-search";
-  backend: EmbeddedSearchBackend;
-  /** false 时不定义 find/grep，只保留与原契约一致的 rg fallback。 */
-  findAndGrepEnabled?: boolean;
 }
 
 export interface ExecutionSandboxPolicy {
@@ -309,34 +301,17 @@ export interface ExecutionPort {
   /** 只读已登记的后台 Bash，固定读取文件尾部 8 KiB。 */
   readBackgroundBashOutput?(taskId: string, sessionId: string): Promise<BackgroundBashOutputResult>;
   cancelBackgroundTask?(taskId: string): Promise<BackgroundExecutionSnapshot | undefined>;
+  /** 同步写穿透缓存失效通知，保证 Edit/Write 后 0 ms 无脏读。 */
+  invalidatePaths?(paths: readonly string[]): Promise<void>;
+  /** 原生单帧 DAG 批量执行；不可用时返回 undefined 由上层回退逐任务并发 run()。 */
+  runBatch?(
+    request: ExecutionBatchRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionBatchResult | undefined>;
+  /** 原生零子进程符号骨架提取；不可用时返回 undefined 由上层回退。 */
+  extractOutline?(
+    request: ExecutionOutlineRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionOutlineResult | undefined>;
   close?(): Promise<void>;
-}
-
-/**
- * 冻结的项目执行上下文（spec: specs/worktree-runtime-environments.md §9.2）。
- * 一命令一份不可变值；resourceLeaseToken 仅内部传递，不得进入投影或日志。
- */
-export interface ProjectExecutionContext {
-  environmentId: string;
-  revision: number;
-  manifestDigest: string;
-  executionScope: { workspacePath: string; workspaceIdentity?: string };
-  cwd: string;
-  toolPaths: Readonly<Record<string, string>>;
-  envOverlay: ExecutionEnvOverlay;
-  resourceLeaseToken: string;
-}
-
-/**
- * 环境解析 port（spec §9.3）：每次真实 spawn 前按绑定解析冻结上下文。
- * 经 contracts 公共出口注入；不得引用运行环境服务实现。
- */
-export interface ProjectEnvironmentResolverPort {
-  resolveContext(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    environmentId: string;
-    /** 消费者标识（session/terminal/mcp/service/candidate），用于引用结算与诊断。 */
-    consumer: string;
-  }): Promise<ProjectExecutionContext>;
 }

@@ -1,0 +1,317 @@
+import type {
+  BackgroundExecutionSnapshot,
+  BackgroundExecutionStartResult,
+  BashBackgroundLifecycleMode,
+  BashBackgroundLifecycleResult,
+  ExecutionBatchRequest,
+  ExecutionBatchResult,
+  ExecutionOutlineRequest,
+  ExecutionOutlineResult,
+  ExecutionPort,
+  ExecutionRequest,
+  ExecutionResult,
+  ExecutionRunOptions,
+} from "@lcode/contracts";
+import type { BackgroundBashOutputResult } from "@lcode/shared";
+import { buildExecutionEnv } from "./execution-command.js";
+import { DEFAULT_TIMEOUT_MS, resolveDefaultOutputRootDir } from "./execution-utils.js";
+import type { NodeExecutionAdapterOptions } from "./execution-adapter-types.js";
+import { createNodeExecutionAdapter } from "./node-execution-adapter.js";
+import { resolveExecdBinaryPath } from "./execd-binary-resolver.js";
+import { ExecdClient } from "./execd-client.js";
+import {
+  toExecdCommand,
+  toExecdEnv,
+  toExecdOutputLimit,
+  toExecutionResultFromExecd,
+} from "./daemon-execution-mapper.js";
+
+export interface DaemonExecutionAdapterOptions extends NodeExecutionAdapterOptions {
+  execdBinaryPath?: string;
+  fallbackPort?: ExecutionPort;
+  workspaceRoot?: string;
+  allowDevRepoFallback?: boolean;
+}
+
+export class DaemonExecutionAdapter implements ExecutionPort {
+  private readonly fallback: ExecutionPort;
+  private readonly client: ExecdClient | undefined;
+  private readonly outputRootDir: string;
+  private readonly platform: NodeJS.Platform;
+  private readonly processEnv: NodeJS.ProcessEnv;
+  private readonly workspaceRoot: string | undefined;
+
+  constructor(private readonly options: DaemonExecutionAdapterOptions = {}) {
+    this.platform = options.platform ?? process.platform;
+    this.processEnv = options.processEnv ?? process.env;
+    this.workspaceRoot = options.workspaceRoot;
+    this.outputRootDir = options.outputRootDir ?? resolveDefaultOutputRootDir(this.processEnv);
+    this.fallback = options.fallbackPort ?? createNodeExecutionAdapter(options);
+
+    const binaryPath = resolveExecdBinaryPath({
+      execdBinaryPath: options.execdBinaryPath,
+      platform: this.platform,
+      processEnv: this.processEnv,
+      allowDevRepoFallback: options.allowDevRepoFallback,
+    });
+    if (binaryPath) {
+      const daemonBaseEnv = buildExecutionEnv(undefined, {
+        network: options.network,
+        platform: this.platform,
+        processEnv: this.processEnv,
+      });
+      this.client = new ExecdClient(binaryPath, daemonBaseEnv);
+    }
+  }
+
+  async run(request: ExecutionRequest, options: ExecutionRunOptions = {}): Promise<ExecutionResult> {
+    if (!this.client || !this.canAttemptDaemon(request)) {
+      return await this.fallback.run(request, options);
+    }
+    const builtinOnly = Boolean(request.bashPrelude);
+    const daemonResult = await this.tryRunViaDaemon(request, options, builtinOnly);
+    if (daemonResult) return daemonResult;
+    return await this.fallback.run(request, options);
+  }
+
+  async runBashWithBackgroundLifecycle(
+    request: ExecutionRequest,
+    lifecycle: { mode: BashBackgroundLifecycleMode },
+    options: ExecutionRunOptions = {},
+  ): Promise<BashBackgroundLifecycleResult> {
+    if (lifecycle.mode === "explicit" || !this.fallback.runBashWithBackgroundLifecycle) {
+      if (!this.fallback.runBashWithBackgroundLifecycle) {
+        return { kind: "foreground", result: await this.run(request, options) };
+      }
+      return await this.fallback.runBashWithBackgroundLifecycle(request, lifecycle, options);
+    }
+
+    if (this.client && this.canAttemptDaemon(request)) {
+      const fastResult = await this.tryRunViaDaemon(request, options, true);
+      if (fastResult) {
+        return { kind: "foreground", result: fastResult };
+      }
+    }
+
+    return await this.fallback.runBashWithBackgroundLifecycle(request, lifecycle, options);
+  }
+
+  async start(
+    request: ExecutionRequest,
+    options?: ExecutionRunOptions,
+  ): Promise<BackgroundExecutionStartResult> {
+    if (!this.fallback.start) {
+      throw new Error("Background execution start is not supported");
+    }
+    return await this.fallback.start(request, options);
+  }
+
+  async getBackgroundTask(taskId: string): Promise<BackgroundExecutionSnapshot | undefined> {
+    return await this.fallback.getBackgroundTask?.(taskId);
+  }
+
+  async waitForBackgroundTask(
+    taskId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<BackgroundExecutionSnapshot | undefined> {
+    return await this.fallback.waitForBackgroundTask?.(taskId, options);
+  }
+
+  async readBackgroundBashOutput(
+    taskId: string,
+    sessionId: string,
+  ): Promise<BackgroundBashOutputResult> {
+    if (!this.fallback.readBackgroundBashOutput) {
+      return { kind: "unavailable", workId: taskId };
+    }
+    return await this.fallback.readBackgroundBashOutput(taskId, sessionId);
+  }
+
+  async cancelBackgroundTask(taskId: string): Promise<BackgroundExecutionSnapshot | undefined> {
+    return await this.fallback.cancelBackgroundTask?.(taskId);
+  }
+
+  async invalidatePaths(paths: readonly string[]): Promise<void> {
+    if (!this.client || paths.length === 0) return;
+    await this.client.invalidate(paths);
+  }
+
+  async runBatch(
+    request: ExecutionBatchRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionBatchResult | undefined> {
+    if (!this.client || options?.signal?.aborted) return undefined;
+    const startedAt = new Date();
+    const env = request.env
+      ? toExecdEnv(
+          { command: { mode: "shell", command: "" }, env: request.env },
+          {
+            network: this.options.network,
+            platform: this.platform,
+            processEnv: this.processEnv,
+          },
+        )
+      : undefined;
+    const response = await this.client.batch({
+      jobs: request.jobs.map((job) => ({
+        id: job.id,
+        command: job.command,
+        ...(job.cwd ? { cwd: job.cwd } : {}),
+        ...(job.after && job.after.length > 0 ? { after: job.after } : {}),
+        ...(job.timeoutMs !== undefined && job.timeoutMs > 0
+          ? { timeout_ms: job.timeoutMs }
+          : {}),
+      })),
+      cwd: request.cwd,
+      workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
+      env,
+      defaultTimeoutMs:
+        request.defaultTimeoutMs !== undefined && request.defaultTimeoutMs > 0
+          ? request.defaultTimeoutMs
+          : DEFAULT_TIMEOUT_MS,
+      maxTotalInlineBytes: request.maxTotalInlineBytes,
+      failFast: request.failFast,
+      signal: options?.signal,
+    });
+    if (!response) return undefined;
+    return {
+      durationMs: response.durationMs,
+      results: response.results.map((entry) => ({
+        id: entry.id,
+        command: entry.command,
+        skipped: entry.skipped,
+        ...(entry.outcome
+          ? {
+              result: toExecutionResultFromExecd(
+                { command: { mode: "shell", command: entry.command } },
+                entry.outcome,
+                startedAt,
+              ),
+            }
+          : {}),
+      })),
+    };
+  }
+
+  async extractOutline(
+    request: ExecutionOutlineRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionOutlineResult | undefined> {
+    if (!this.client) return undefined;
+    const response = await this.client.outline(
+      {
+        path: request.path,
+        workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
+        maxSymbols: request.maxSymbols,
+      },
+      options?.signal,
+    );
+    if (!response || response.error) return undefined;
+    return {
+      language: response.language,
+      totalLines: response.totalLines,
+      durationMs: response.durationMs,
+      symbols: response.symbols.map((sym) => ({
+        kind: sym.kind,
+        name: sym.name,
+        signature: sym.signature,
+        startLine: sym.start_line,
+        endLine: sym.end_line,
+      })),
+    };
+  }
+
+  async close(): Promise<void> {
+    await Promise.allSettled([this.client?.close(), this.fallback.close?.()]);
+  }
+
+  private canAttemptDaemon(request: ExecutionRequest): boolean {
+    if (request.sandbox?.profile) return false;
+    if (request.outputLimit?.persistOutput === "always") return false;
+    if (
+      request.command.mode === "shell" &&
+      request.command.shellOverride?.source === "user-config" &&
+      request.command.shellOverride.path
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  private async tryRunViaDaemon(
+    request: ExecutionRequest,
+    options: ExecutionRunOptions,
+    builtinOnly: boolean,
+  ): Promise<ExecutionResult | undefined> {
+    if (!this.client || options.signal?.aborted) return undefined;
+    const startedAt = new Date();
+    const command = toExecdCommand(request);
+    const env = toExecdEnv(request, {
+      network: this.options.network,
+      platform: this.platform,
+      processEnv: this.processEnv,
+    });
+    const outputLimit = toExecdOutputLimit(request, this.outputRootDir);
+    const stdinB64 =
+      request.stdin === undefined
+        ? undefined
+        : typeof request.stdin === "string"
+          ? Buffer.from(request.stdin, "utf8").toString("base64")
+          : Buffer.from(request.stdin).toString("base64");
+    const rawTimeout = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = rawTimeout > 0 ? rawTimeout : undefined;
+
+    const response = await this.client.run({
+      command,
+      cwd: request.cwd,
+      workspaceRoot: this.workspaceRoot,
+      env,
+      stdinB64,
+      timeoutMs,
+      outputLimit,
+      builtinOnly,
+      signal: options.signal,
+      onStarted: (pid) => {
+        void options.onEvent?.({ type: "started", pid, timestamp: new Date() });
+      },
+      onProgress: (prog) => {
+        void options.onEvent?.({
+          type: "progress",
+          elapsedMs: prog.elapsedMs,
+          pid: prog.pid,
+          stdoutBytes: prog.stdoutBytes,
+          stderrBytes: prog.stderrBytes,
+          stdoutTail: prog.stdoutTail,
+          stderrTail: prog.stderrTail,
+          timestamp: new Date(),
+        });
+      },
+    });
+
+    if (!response || response.kind === "fallback_external") {
+      return undefined;
+    }
+
+    const result = toExecutionResultFromExecd(request, response.outcome, startedAt);
+    if (result.status === "spawn_error" && result.error) {
+      void options.onEvent?.({
+        type: "failed",
+        error: result.error,
+        timestamp: result.completedAt,
+      });
+    } else {
+      void options.onEvent?.({
+        type: "completed",
+        result,
+        timestamp: result.completedAt,
+      });
+    }
+    return result;
+  }
+}
+
+export function createDaemonExecutionAdapter(
+  options: DaemonExecutionAdapterOptions = {},
+): ExecutionPort {
+  return new DaemonExecutionAdapter(options);
+}

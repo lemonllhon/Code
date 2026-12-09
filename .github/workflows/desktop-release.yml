@@ -202,6 +202,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/macos-cua-release-registry.mjs fetch ${{ matrix.arch }} "$RUNNER_TEMP/cua-helper"
+      - name: Install Rust toolchain for lcode-execd
+        uses: dtolnay/rust-toolchain@stable
       - name: Package and verify desktop app identity
         run: pnpm bundle:desktop -- --os ${{ matrix.os }} --arch ${{ matrix.arch }}
       - name: Stage versioned installers

@@ -45,12 +45,23 @@ export { setRipgrepTimeoutMsForTests, setRipgrepWorkerFactoryForTests } from "./
 export interface NodeFileSystemAdapterOptions {
   /** @deprecated javascript is a compatibility alias for the isolated ripgrep backend. */
   textSearchEngine?: "ripgrep" | "javascript";
+  /** 同步写穿透钩子：CreateDirectory / Write / Edit / Remove 完成后立即失效执行层 VFS 缓存。 */
+  onPathsMutated?: (paths: readonly string[]) => void | Promise<void>;
 }
 
 export class NodeFileSystemAdapter implements FileSystemPort {
   readonly projectMemory = new NodeProjectMemory();
 
-  constructor(_options: NodeFileSystemAdapterOptions = {}) {}
+  constructor(private readonly options: NodeFileSystemAdapterOptions = {}) {}
+
+  private async notifyMutated(path: string): Promise<void> {
+    if (!this.options.onPathsMutated) return;
+    try {
+      await this.options.onPathsMutated([path]);
+    } catch {
+      // Cache invalidation must never turn a committed disk write into a failure.
+    }
+  }
 
   async createDirectory(
     request: FileSystemCreateDirectoryRequest,
@@ -60,6 +71,7 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     try {
       maybeThrowStorageFsFault({ operation: "mkdir", path });
       await mkdir(path, { recursive: true });
+      await this.notifyMutated(path);
       return { path };
     } catch (error) {
       throw toFileSystemError(error, path);
@@ -103,7 +115,10 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     request: FileSystemWriteTextRequest,
     options: FileSystemOperationOptions = {},
   ): Promise<FileSystemWriteTextResult> {
-    return (await this.projectMemory.write(request, options)) ?? writeTextFile(request, options);
+    const result =
+      (await this.projectMemory.write(request, options)) ?? (await writeTextFile(request, options));
+    await this.notifyMutated(result.path);
+    return result;
   }
 
   async removeFile(
@@ -111,7 +126,9 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     options?: { signal?: AbortSignal },
   ): Promise<FileSystemRemoveFileResult> {
     await this.projectMemory.guardOrdinaryMutation(request.path, "remove");
-    return removeFile(request, options);
+    const result = await removeFile(request, options);
+    await this.notifyMutated(result.path);
+    return result;
   }
 
   async searchFiles(

@@ -46,7 +46,7 @@ export async function processFetchedContent(
   const messages: ModelInputMessage[] = [
     {
       role: "user",
-      content: buildProcessingPrompt(content, input.prompt, options.preapprovedUrl === true),
+      content: buildProcessingPrompt(content, input.prompt ?? "", options.preapprovedUrl === true),
     },
   ];
 

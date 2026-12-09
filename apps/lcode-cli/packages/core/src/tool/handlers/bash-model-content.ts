@@ -6,6 +6,7 @@ import {
   type ModelMessageContent,
 } from "@lcode/contracts";
 import { formatPersistedOutputEnvelope } from "../result-persistence-format.js";
+import { distillCommandOutput } from "../distiller/index.js";
 import { isBashProviderErrorStatus } from "./bash-semantics.js";
 
 const MODEL_RESULT_PREVIEW_CHARS = 2_000;
@@ -104,7 +105,11 @@ function stringifyFallback(output: unknown): string {
 
 function formatStdoutForModel(stdout: string): string {
   if (!stdout) return "";
-  return stdout.replace(/^(\s*\n)+/, "").trimEnd();
+  const distilled = distillCommandOutput(stdout, {
+    minBytesToFoldPassingTests: 6_144,
+    minContiguousPassingRun: 12,
+  });
+  return distilled.text.replace(/^(\s*\n)+/, "").trimEnd();
 }
 
 function formatStderrForModel(result: BashOutput): string {

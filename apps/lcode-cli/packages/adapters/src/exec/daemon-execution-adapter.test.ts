@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { ExecutionPort, ExecutionRequest, ExecutionResult } from "@lcode/contracts";
+import { createNodeFileSystemAdapter } from "../fs/index.js";
+import { ExecdClient } from "./execd-client.js";
+import { createDaemonExecutionAdapter, resolveExecdBinaryPath } from "./index.js";
+
+function createCountingFallbackPort(inner?: ExecutionPort): {
+  port: ExecutionPort;
+  getRunCalls: () => number;
+  getLifecycleCalls: () => number;
+} {
+  let runCalls = 0;
+  let lifecycleCalls = 0;
+  const dummyResult = (text: string): ExecutionResult => {
+    const now = new Date();
+    return {
+      status: "completed",
+      exitCode: 0,
+      stdout: { text, bytes: Buffer.byteLength(text), truncated: false },
+      stderr: { text: "", bytes: 0, truncated: false },
+      durationMs: 1,
+      timedOut: false,
+      cancelled: false,
+      startedAt: now,
+      completedAt: now,
+    };
+  };
+  return {
+    getRunCalls: () => runCalls,
+    getLifecycleCalls: () => lifecycleCalls,
+    port: {
+      async run(request, options) {
+        runCalls += 1;
+        if (inner) return await inner.run(request, options);
+        return dummyResult("from-fallback-run");
+      },
+      async runBashWithBackgroundLifecycle(request, lifecycle, options) {
+        lifecycleCalls += 1;
+        if (inner?.runBashWithBackgroundLifecycle) {
+          return await inner.runBashWithBackgroundLifecycle(request, lifecycle, options);
+        }
+        return { kind: "foreground", result: dummyResult("from-fallback-lifecycle") };
+      },
+      async close() {
+        await inner?.close?.();
+      },
+    },
+  };
+}
+
+test("resolveExecdBinaryPath enforces absolute path security and respects disable flags", () => {
+  const realBinary = resolveExecdBinaryPath({ processEnv: {} });
+  assert.ok(realBinary, "expected compiled release lcode-execd binary in repo");
+
+  assert.equal(
+    resolveExecdBinaryPath({
+      processEnv: { LCODE_EXECD_BINARY: "lcode-execd.exe" },
+      allowDevRepoFallback: true,
+    }),
+    undefined,
+    "relative LCODE_EXECD_BINARY must be rejected without falling back to PATH",
+  );
+  assert.equal(
+    resolveExecdBinaryPath({
+      processEnv: { LCODE_EXECD_DISABLED: "1", LCODE_EXECD_BINARY: realBinary },
+    }),
+    undefined,
+  );
+});
+
+test("DaemonExecutionAdapter runs Tier-0 pipelines, write-through VFS invalidation, outline, and CompatibilityGate fallback", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-daemon-adapter-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+
+  const targetTs = join(workspace, "service.ts");
+  await writeFile(
+    targetTs,
+    [
+      "export interface Config {",
+      "  token: string;",
+      "}",
+      "export class TokenService {",
+      "  verify(): string {",
+      '    return "v1_secret";',
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const fallback = createCountingFallbackPort();
+  const adapter = createDaemonExecutionAdapter({
+    fallbackPort: fallback.port,
+    workspaceRoot: workspace,
+    processEnv: {},
+  });
+  t.after(() => adapter.close?.());
+
+  const fsAdapter = createNodeFileSystemAdapter({
+    onPathsMutated: (paths) => adapter.invalidatePaths?.(paths),
+  });
+
+  // 1. Foreground auto_on_timeout Bash pipeline hits lcode-execd Tier-0 builtin (0 fallback calls)
+  const bashReq: ExecutionRequest = {
+    command: {
+      mode: "shell",
+      command: "rg -o v1_secret service.ts | wc -l",
+      shellProfile: "posix-bash",
+    },
+    cwd: workspace,
+    captureCwdAfterSuccess: true,
+  };
+  const lifecycleRes = await adapter.runBashWithBackgroundLifecycle!(bashReq, {
+    mode: "auto_on_timeout",
+  });
+  assert.equal(lifecycleRes.kind, "foreground");
+  assert.equal(lifecycleRes.result.stdout.text.trim(), "1");
+  assert.equal(fallback.getLifecycleCalls(), 0);
+
+  // 2. Write-through VFS invalidation: mutate via NodeFileSystemAdapter and read immediately (0ms stale window)
+  await fsAdapter.writeTextFile({
+    path: targetTs,
+    content: [
+      "export class TokenService {",
+      "  verify(): string {",
+      '    return "v2_updated";',
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+  });
+
+  const afterWrite = await adapter.run({
+    command: {
+      mode: "shell",
+      command: "cat service.ts | rg v2_updated",
+      shellProfile: "posix-bash",
+    },
+    cwd: workspace,
+  });
+  assert.equal(afterWrite.exitCode, 0);
+  assert.match(afterWrite.stdout.text, /v2_updated/u);
+  assert.equal(fallback.getRunCalls(), 0);
+
+  // 3. Native zero-spawn Outline extraction
+  const outline = await adapter.extractOutline!({
+    path: targetTs,
+    workspaceRoot: workspace,
+  });
+  assert.ok(outline);
+  assert.equal(outline.language, "typescript");
+  assert.ok(outline.symbols.some((s) => s.name === "TokenService"));
+
+  // 4. CompatibilityGate fallback on unsupported PCRE2 flag (`rg -P`) in auto_on_timeout mode
+  const fallbackLifecycle = await adapter.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: "rg -P '(?<=return )\"v2\"' service.ts",
+        shellProfile: "posix-bash",
+      },
+      cwd: workspace,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(fallbackLifecycle.kind, "foreground");
+  assert.equal(fallback.getLifecycleCalls(), 1);
+  assert.equal(fallbackLifecycle.result.stdout.text, "from-fallback-lifecycle");
+
+  // 5. Explicit background lifecycle delegates directly to fallback port
+  await adapter.runBashWithBackgroundLifecycle!(bashReq, { mode: "explicit" });
+  assert.equal(fallback.getLifecycleCalls(), 2);
+
+  // 6. Single-frame native runBatch DAG over lcode-execd (with dynamic $VAR, $?, and $OUT_<id>)
+  const batchOut = await adapter.runBatch!({
+    cwd: workspace,
+    workspaceRoot: workspace,
+    jobs: [
+      { id: "step_a", command: 'X=hello; echo "$X:$?"' },
+      { id: "step_b", command: "rg -c TokenService service.ts" },
+      {
+        id: "join_ab",
+        command: 'echo "a=$OUT_step_a|b=$OUT_step_b"',
+        after: ["step_a", "step_b"],
+      },
+    ],
+  });
+  assert.ok(batchOut, "expected native batch response from lcode-execd");
+  assert.equal(batchOut.results.length, 3);
+  assert.equal(batchOut.results[0]?.result?.stdout.text.trim(), "hello:0");
+  assert.equal(batchOut.results[1]?.result?.stdout.text.trim(), "1");
+  assert.equal(batchOut.results[2]?.result?.stdout.text.trim(), "a=hello:0|b=1");
+});
+
+test("ExecdClient trips startup circuit breaker after 3 consecutive boot failures", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-execd-breaker-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const brokenBin = join(dir, process.platform === "win32" ? "broken.cmd" : "broken.sh");
+  await writeFile(
+    brokenBin,
+    process.platform === "win32" ? "@echo invalid_frame\r\n@exit /b 1\r\n" : "#!/bin/sh\necho invalid\nexit 1\n",
+    { mode: 0o755 },
+  );
+
+  // Point at a missing/non-executable file path after creating it so spawn/handshake fails immediately
+  const missingBin = join(dir, "nonexistent-execd-binary");
+  const client = new ExecdClient(missingBin, {});
+  t.after(() => client.close());
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    assert.equal(client.isCircuitOpen(), false);
+    const res = await client.outline({ path: brokenBin });
+    assert.equal(res, undefined);
+  }
+  assert.equal(client.isCircuitOpen(), true, "circuit breaker must open after 3 failures");
+  const t0 = performance.now();
+  const shortCircuited = await client.outline({ path: brokenBin });
+  assert.equal(shortCircuited, undefined);
+  assert.ok(performance.now() - t0 < 20, "open breaker must short-circuit without spawning");
+});
+
+test("DaemonExecutionAdapter fails open cleanly when disabled", async () => {
+  const fallback = createCountingFallbackPort();
+  const adapter = createDaemonExecutionAdapter({
+    fallbackPort: fallback.port,
+    processEnv: { LCODE_EXECD_DISABLED: "1" },
+  });
+  const res = await adapter.run({
+    command: { mode: "shell", command: "echo hi" },
+  });
+  assert.equal(res.stdout.text, "from-fallback-run");
+  assert.equal(fallback.getRunCalls(), 1);
+  assert.equal(await adapter.extractOutline!({ path: "/tmp/a.ts" }), undefined);
+  await adapter.close?.();
+});

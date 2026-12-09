@@ -29,6 +29,7 @@ import {
 } from "./agent.js";
 import { amendWorkflowToolEntry } from "./amend-workflow.js";
 import { askUserQuestionToolEntry } from "./ask-user-question.js";
+import { bashBatchToolEntry, createBashBatchToolEntry } from "./bash-batch.js";
 import { bashToolEntry, createBashToolEntry } from "./bash.js";
 import { createWorkflowToolEntry } from "./create-workflow.js";
 import {
@@ -50,6 +51,7 @@ import { listWorkflowRunsToolEntry } from "./list-workflow-runs.js";
 import { memoryHistoryToolEntry } from "./memory-history.js";
 import { memoryReviewToolEntry, memorySearchToolEntry } from "./memory.js";
 import { createJsToolEntry, jsToolEntry } from "./node-repl.js";
+import { outlineToolEntry } from "./outline.js";
 import {
   createEnterPlanModeToolEntry,
   enterPlanModeToolEntry,
@@ -80,11 +82,13 @@ import { createToolRuleNameSet } from "../tool-visibility.js";
 
 export const builtInTools: ToolEntry[] = [
   readToolEntry,
+  outlineToolEntry,
   videoInspectToolEntry,
   writeToolEntry,
   editToolEntry,
   // applyPatchToolEntry,
   bashToolEntry,
+  bashBatchToolEntry,
   createGitToolEntry(),
   globToolEntry,
   grepToolEntry,
@@ -276,6 +280,11 @@ function resolveBuiltInToolEntryForBranch(
     return createBashToolEntry({
       bashTimeoutPolicy: options.bashTimeoutPolicy,
       embeddedSearchEnabled: options.embeddedSearchEnabled,
+    });
+  }
+  if (entry.metadata.name === "BashBatch") {
+    return createBashBatchToolEntry({
+      bashTimeoutPolicy: options.bashTimeoutPolicy,
     });
   }
   if (entry.metadata.name === SUBMIT_RESULT_TOOL_NAME && options.submitResultSchema !== undefined) {

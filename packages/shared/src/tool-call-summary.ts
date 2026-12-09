@@ -171,7 +171,14 @@ function getInputSummary(input: unknown): string | undefined {
     return undefined;
   }
 
-  for (const key of ["command", "path", "file_path", "filePath", "prompt"] as const) {
+  for (const key of [
+    "command",
+    "description",
+    "path",
+    "file_path",
+    "filePath",
+    "prompt",
+  ] as const) {
     const candidate = input[key];
     if (typeof candidate !== "string") {
       continue;
@@ -181,6 +188,18 @@ function getInputSummary(input: unknown): string | undefined {
     if (summary.length > 0) {
       return summary;
     }
+  }
+
+  if (Array.isArray(input["cmds"]) && input["cmds"].length > 0) {
+    const first =
+      typeof input["cmds"][0] === "string" ? normalizeDisplayText(input["cmds"][0]) : "";
+    return input["cmds"].length === 1
+      ? first || undefined
+      : `${input["cmds"].length} commands${first ? `: ${first}` : ""}`;
+  }
+
+  if (Array.isArray(input["jobs"]) && input["jobs"].length > 0) {
+    return `${input["jobs"].length} DAG jobs`;
   }
 
   return undefined;

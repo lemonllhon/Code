@@ -15,7 +15,7 @@ import {
 } from "./scripts/startup-media-packaging.mjs";
 import { verifyMacLocalNetworkUsage } from "./scripts/macos-local-network-metadata.mjs";
 import { prepareMacAppIdentity, verifyMacAppIdentity } from "./scripts/macos-app-identity.mjs";
-import { resolveMacAppSigningPolicy } from "./scripts/macos-code-signing.mjs";
+import { resolveMacAppSigningPolicy, signMacExecutable } from "./scripts/macos-code-signing.mjs";
 import { collectRuntimeModuleClosureEntries } from "./scripts/runtime-dependency-closure.mjs";
 import { providerNetworkRuntimeModules } from "./scripts/provider-network-runtime.mjs";
 import {
@@ -605,6 +605,15 @@ export default {
           target: miseTarget,
         }),
       );
+      const packagedExecdPath = resolve(resourcesDir, "tools", "lcode-execd", "lcode-execd");
+      if (existsSync(packagedExecdPath)) {
+        await runTimedAsync("afterPack:signPackagedExecd", () =>
+          signMacExecutable(packagedExecdPath, {
+            identity: macSigningPolicy.identity,
+            hardenedRuntime: macSigningPolicy.hardenedRuntime,
+          }),
+        );
+      }
     }
     await runTimedAsync("afterPack:validatePackagedMise", () =>
       validatePackagedMiseRuntimeAssets({
@@ -745,6 +754,15 @@ export default {
       to: `tools/${toolId}`,
       filter: ["**/*"],
     })),
+    ...(existsSync(resolve(desktopPackageRoot, `bundled-tools/${targetPlatform.key}/lcode-execd`))
+      ? [
+          {
+            from: `bundled-tools/${targetPlatform.key}/lcode-execd`,
+            to: "tools/lcode-execd",
+            filter: ["**/*"],
+          },
+        ]
+      : []),
     resolveMiseExtraResource(miseTarget),
   ],
   // postinstall 会先优先复用 node-pty 自带的 Windows 预编译产物，其他平台再按需 electron-rebuild。

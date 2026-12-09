@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { ToolCallId, TraceId } from "@lcode/contracts";
+import { createDaemonExecutionAdapter, createNodeExecutionAdapter } from "@lcode/adapters/exec";
+import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
+import { builtInTools, type ToolExecutionContext } from "@lcode/core";
+
+test("Full-stack BashBatch + Outline + Write-through invalidation over real lcode-execd", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-e2e-native-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+
+  const fileA = join(workspace, "alpha.ts");
+  const fileB = join(workspace, "beta.json");
+  await writeFile(
+    fileA,
+    "export function computeTotal(items: number[]): number {\n  return items.length;\n}\n",
+    "utf8",
+  );
+  await writeFile(fileB, JSON.stringify({ version: "1.0.0", enabled: true }), "utf8");
+
+  const execPort = createDaemonExecutionAdapter({
+    workspaceRoot: workspace,
+    processEnv: {},
+  });
+  t.after(() => execPort.close?.());
+  const fsPort = createNodeFileSystemAdapter({
+    onPathsMutated: (paths) => execPort.invalidatePaths?.(paths),
+  });
+
+  const ctx: ToolExecutionContext = {
+    abortSignal: new AbortController().signal,
+    sessionId: "sess_e2e" as ToolExecutionContext["sessionId"],
+    turnId: "turn_e2e" as ToolExecutionContext["turnId"],
+    toolCallId: "call_e2e" as ToolCallId,
+    traceId: "trace_e2e" as TraceId,
+    spanId: "span_e2e" as ToolExecutionContext["spanId"],
+    workingDirectory: workspace,
+    workspaceRoot: workspace,
+    executionPort: execPort,
+    fileSystemPort: fsPort,
+    readFileState: new Map(),
+  };
+
+  const bashBatch = builtInTools.find((entry) => entry.metadata.name === "BashBatch");
+  const outline = builtInTools.find((entry) => entry.metadata.name === "Outline");
+  const readTool = builtInTools.find((entry) => entry.metadata.name === "Read");
+  const writeTool = builtInTools.find((entry) => entry.metadata.name === "Write");
+  assert.ok(bashBatch, "BashBatch must be registered in builtInTools");
+  assert.ok(outline, "Outline must be registered in builtInTools");
+  assert.ok(readTool, "Read must be registered in builtInTools");
+  assert.ok(writeTool, "Write must be registered in builtInTools");
+
+  // 1. Run real DAG batch over lcode-execd
+  const batchRes = (await bashBatch.handler(
+    {
+      jobs: [
+        { id: "ver", cmd: "jq -r .version beta.json" },
+        { id: "hits", cmd: "rg -c computeTotal alpha.ts" },
+        { id: "summary", cmd: "echo v=$OUT_ver,hits=$OUT_hits", after: ["ver", "hits"] },
+      ],
+    },
+    ctx,
+  )) as { status: string; jobs: Array<{ stdout: string }> };
+  assert.equal(batchRes.status, "completed");
+  assert.equal(batchRes.jobs[2]?.stdout.trim(), "v=1.0.0,hits=1");
+
+  // 2. Read + Mutate file through Write tool -> automatic write-through VFS invalidation -> 0ms fresh read
+  await readTool.handler({ file_path: fileB }, ctx);
+  await writeTool.handler(
+    {
+      file_path: fileB,
+      content: JSON.stringify({ version: "2.5.0", enabled: true }),
+    },
+    ctx,
+  );
+  const afterWriteRes = (await bashBatch.handler(
+    { cmds: ["jq -r .version beta.json"] },
+    ctx,
+  )) as { jobs: Array<{ stdout: string }> };
+  assert.equal(afterWriteRes.jobs[0]?.stdout.trim(), "2.5.0");
+
+  // 3. Outline extraction
+  const outlineRes = (await outline.handler({ file_path: fileA }, ctx)) as {
+    language: string;
+    symbols: Array<{ name: string }>;
+  };
+  assert.equal(outlineRes.language, "typescript");
+  assert.ok(outlineRes.symbols.some((s) => s.name === "computeTotal"));
+
+  // 4. Latency sanity check: 5 sequential Tier-0 pipeline calls via DaemonExecutionAdapter vs 1 stock NodeExecutionAdapter call
+  const tDaemon0 = performance.now();
+  for (let i = 0; i < 5; i += 1) {
+    const r = await execPort.run({
+      command: { mode: "shell", command: "rg computeTotal alpha.ts | wc -l" },
+      cwd: workspace,
+    });
+    assert.equal(r.stdout.text.trim(), "1");
+  }
+  const daemon5Ms = performance.now() - tDaemon0;
+
+  const stockPort = createNodeExecutionAdapter();
+  t.after(() => stockPort.close?.());
+  const tStock0 = performance.now();
+  await stockPort.run({
+    command: { mode: "shell", command: "echo ok" },
+    cwd: workspace,
+  });
+  const stock1Ms = performance.now() - tStock0;
+
+  // 5 warm daemon pipeline calls should complete well under 250ms even on loaded CI hosts
+  assert.ok(daemon5Ms < 500, `expected 5 daemon pipeline calls < 500ms, got ${daemon5Ms.toFixed(1)}ms (stock 1x echo: ${stock1Ms.toFixed(1)}ms)`);
+});

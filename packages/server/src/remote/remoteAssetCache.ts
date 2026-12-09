@@ -61,6 +61,7 @@ const CONTENT_ADDRESSED_COMPONENT_RELEASE_DIRS: Record<string, string> = {
   glm: "glm-content",
   // mise 版本固定但 component 可重发，不能剥掉 +tarSHA 后复用另一份后端目录。
   mise: "mise-content",
+  "lcode-execd": "execd-content",
 };
 const REMOTE_ASSET_DIRECTORY_COMMIT_RETRY_DELAYS_MS = [
   50, 100, 200, 400, 800, 1_600, 3_200,
@@ -94,10 +95,7 @@ interface ComponentMountRule {
 }
 
 const REMOTE_COMPONENT_MOUNT_RULES: Record<string, ComponentMountRule> = {
-  "server-bundle": {
-    platformScoped: false,
-    resolveExpectedMount: () => "server",
-  },
+  "server-bundle": { platformScoped: false, resolveExpectedMount: () => "server" },
   "node-runtime": {
     platformScoped: true,
     resolveExpectedMount: (platformArch) => `node/${platformArch}`,
@@ -106,10 +104,7 @@ const REMOTE_COMPONENT_MOUNT_RULES: Record<string, ComponentMountRule> = {
     platformScoped: true,
     resolveExpectedMount: (platformArch) => `node-pty/${platformArch}`,
   },
-  glm: {
-    platformScoped: true,
-    resolveExpectedMount: (platformArch) => `glm/${platformArch}`,
-  },
+  glm: { platformScoped: true, resolveExpectedMount: (platformArch) => `glm/${platformArch}` },
   mise: {
     platformScoped: true,
     resolveExpectedMount: (platformArch) => `tools/${platformArch}/mise`,
@@ -125,6 +120,10 @@ const REMOTE_COMPONENT_MOUNT_RULES: Record<string, ComponentMountRule> = {
   ugrep: {
     platformScoped: true,
     resolveExpectedMount: (platformArch) => `tools/${platformArch}/ugrep`,
+  },
+  "lcode-execd": {
+    platformScoped: true,
+    resolveExpectedMount: (platformArch) => `tools/${platformArch}/lcode-execd`,
   },
 };
 

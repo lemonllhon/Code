@@ -107,6 +107,27 @@ function getCommandFromRecord(record: Record<string, unknown>): string | null {
     return command;
   }
 
+  const batchCommands: string[] = [];
+  for (const arrayKey of ["cmds", "commands"] as const) {
+    const list = record[arrayKey];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (typeof item !== "string") continue;
+      const normalized = normalizeBlockText(item);
+      if (normalized.length > 0) batchCommands.push(normalized);
+    }
+  }
+  if (Array.isArray(record.jobs)) {
+    for (const job of record.jobs) {
+      if (!isRecord(job)) continue;
+      const jobCmd = getCommandFromRecord(job);
+      if (jobCmd) batchCommands.push(jobCmd);
+    }
+  }
+  if (batchCommands.length > 0) {
+    return batchCommands.join("\n");
+  }
+
   return null;
 }
 

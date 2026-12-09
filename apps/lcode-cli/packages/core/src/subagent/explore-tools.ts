@@ -3,8 +3,10 @@
 // 文件写工具（Write/Edit/ApplyPatch），因此 Bash 是唯一的副作用入口，只读语义靠 Explore prompt 约束。
 export const EXPLORE_AGENT_ALLOWED_TOOLS = [
   "Bash",
+  "BashBatch",
   "Glob",
   "Grep",
+  "Outline",
   "Read",
   "WebFetch",
   "WebSearch",
@@ -15,8 +17,10 @@ export type ExploreAgentAllowedTool = (typeof EXPLORE_AGENT_ALLOWED_TOOLS)[numbe
 
 export const EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS = [
   "Bash",
+  "BashBatch",
   "Glob",
   "Grep",
+  "Outline",
   "Read",
   "WebFetch",
   "WebSearch",
@@ -26,8 +30,10 @@ export const EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS = [
 const EXPLORE_AGENT_DESCRIPTION_TOOL_PRIORITY = [
   "Glob",
   "Grep",
+  "Outline",
   "Read",
   "Bash",
+  "BashBatch",
   "WebFetch",
   "WebSearch",
   "TodoWrite",

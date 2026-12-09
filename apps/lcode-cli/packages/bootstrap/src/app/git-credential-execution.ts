@@ -160,5 +160,26 @@ export function createGitCredentialExecutionPort(
       await settleBackground(id, snapshot);
       return snapshot;
     };
+  if (base.invalidatePaths) port.invalidatePaths = (paths) => base.invalidatePaths!(paths);
+  if (base.runBatch)
+    port.runBatch = async (request, options) => {
+      options?.signal?.throwIfAborted();
+      const helper = create();
+      try {
+        const probe = await prepare(
+          { command: { mode: "shell", command: "" }, cwd: request.cwd, env: request.env },
+          helper,
+        );
+        options?.signal?.throwIfAborted();
+        const result = await base.runBatch!({ ...request, env: probe.env }, options);
+        await release(helper);
+        return result;
+      } catch (error) {
+        await release(helper).catch(() => {});
+        throw error;
+      }
+    };
+  if (base.extractOutline)
+    port.extractOutline = (request, options) => base.extractOutline!(request, options);
   return port;
 }

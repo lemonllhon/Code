@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { EXECD_VERSION } from "../../../../../scripts/build-lcode-execd.mjs";
 import {
   NATIVE_SEARCH_TOOL_VERSIONS,
   resolveNativeSearchReleasePlan,
@@ -57,6 +59,33 @@ export const collectSeaRuntimeToolAssets = async ({ root, stagingDirectory, targ
       size: sourceStat.size,
       version,
     });
+  }
+
+  const execdBinaryName = `lcode-execd${releasePlan.platform === "win32" ? ".exe" : ""}`;
+  const execdSourcePath = resolve(
+    root,
+    "packages",
+    "desktop",
+    "bundled-tools",
+    releasePlan.platformKey,
+    "lcode-execd",
+    execdBinaryName,
+  );
+  if (existsSync(execdSourcePath)) {
+    const execdStat = await stat(execdSourcePath);
+    if (execdStat.isFile()) {
+      const execdBytes = await readFile(execdSourcePath);
+      const execdSha256 = createHash("sha256").update(execdBytes).digest("hex");
+      const execdAssetKey = `${seaRuntimeToolAssetPrefix}lcode-execd/${execdSha256}/${execdBinaryName}`;
+      assets[execdAssetKey] = execdSourcePath;
+      tools.push({
+        binaryName: execdBinaryName,
+        id: "lcode-execd",
+        sha256: execdSha256,
+        size: execdStat.size,
+        version: EXECD_VERSION,
+      });
+    }
   }
 
   const manifest = {

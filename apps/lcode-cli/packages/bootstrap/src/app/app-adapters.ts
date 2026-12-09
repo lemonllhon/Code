@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { createNodeToolArtifactStore } from "@lcode/adapters/storage";
 import { resolvePath } from "@lcode/adapters/config";
-import { createNodeExecutionAdapter } from "@lcode/adapters/exec";
+import { createDaemonExecutionAdapter } from "@lcode/adapters/exec";
 import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
 import { createNodeWebFetchHttpClientAdapter } from "@lcode/adapters/http";
 import { createJimpImageProcessorAdapter } from "@lcode/adapters/image";
@@ -108,7 +108,7 @@ export function createAppAdapters(
       : rawMcpPort;
   const nodeExecutionPort =
     options.executionPort ??
-    createNodeExecutionAdapter({
+    createDaemonExecutionAdapter({
       onToolExecResource: options.onToolExecResource,
       network: {
         httpProxy: configResult.config.network.httpProxy,
@@ -117,6 +117,7 @@ export function createAppAdapters(
       },
       outputRootDir: join(storageRoot, "cli", "exec"),
       processEnv: options.env ?? process.env,
+      workspaceRoot: workingDirectory,
     });
   const rawExecutionPort =
     options.resolveGitCredential && ownsExecutionPort
@@ -135,7 +136,11 @@ export function createAppAdapters(
   const videoProcessorPort =
     options.videoProcessorPort ?? createNodeVideoProcessorAdapter({ executionPort });
   // browser-use 控制端口：仅当宿主（desktop）注入时可用，无本地 fallback（纯 CLI 无浏览器底座）。
-  const fileSystemPort = options.fileSystemPort ?? createNodeFileSystemAdapter();
+  const fileSystemPort =
+    options.fileSystemPort ??
+    createNodeFileSystemAdapter({
+      onPathsMutated: (paths) => nodeExecutionPort.invalidatePaths?.(paths),
+    });
   const httpClientPort =
     options.httpClientPort ??
     createNodeWebFetchHttpClientAdapter({

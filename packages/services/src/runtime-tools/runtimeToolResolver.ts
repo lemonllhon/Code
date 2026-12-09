@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync } from "node:fs";
-import { delimiter, dirname, join, resolve as resolvePath } from "node:path";
-import { getRuntimeToolRuntime, type RuntimeToolId } from "@lcode/shared";
+import { delimiter, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
+import { EXECD_RUNTIME_TOOL, getRuntimeToolRuntime, type RuntimeToolId } from "@lcode/shared";
 
 function isExecutableFile(path: string): boolean {
   try {
@@ -139,6 +139,55 @@ function findRuntimeToolBinary(
   }
 
   return resolveCommandOnPath(binaryName.replace(/\.exe$/i, ""), env);
+}
+
+export function findExecdRuntimeBinary(env: NodeJS.ProcessEnv = process.env): string | null {
+  const disabled = env.LCODE_EXECD_DISABLED?.trim().toLowerCase();
+  if (disabled === "1" || disabled === "true") {
+    return null;
+  }
+
+  if (env[EXECD_RUNTIME_TOOL.binaryEnvVar] !== undefined) {
+    const explicit = env[EXECD_RUNTIME_TOOL.binaryEnvVar]?.trim() ?? "";
+    if (!explicit || !isAbsolute(explicit)) {
+      return null;
+    }
+    return existsSync(explicit) && isExecutableFile(explicit) ? explicit : null;
+  }
+
+  const entrySegments = EXECD_RUNTIME_TOOL.resolveEntrySegments(process.platform);
+  const resourcesPath =
+    typeof (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath === "string"
+      ? (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
+      : null;
+  const runtimeRoot = env.LCODE_SERVER_RUNTIME_ROOT?.trim();
+  const moduleDir: string | undefined = import.meta.dirname;
+
+  return resolveExistingPath([
+    runtimeRoot
+      ? resolvePath(runtimeRoot, "tools", EXECD_RUNTIME_TOOL.bundledResourceDir, ...entrySegments)
+      : null,
+    resourcesPath
+      ? resolvePath(resourcesPath, "tools", EXECD_RUNTIME_TOOL.bundledResourceDir, ...entrySegments)
+      : null,
+    ...resolvePlatformScopedBundledToolRoots(moduleDir).map((root) =>
+      root ? resolvePath(root, EXECD_RUNTIME_TOOL.bundledResourceDir, ...entrySegments) : null,
+    ),
+    moduleDir
+      ? resolvePath(
+          moduleDir,
+          "..",
+          "..",
+          "..",
+          "..",
+          "crates",
+          "lcode-execd",
+          "target",
+          "release",
+          ...entrySegments,
+        )
+      : null,
+  ]);
 }
 
 export function buildRuntimeToolEnvPatch(

@@ -1,0 +1,16 @@
+[package]
+name = "execd-os"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+execd-protocol = { path = "../execd-protocol" }
+encoding_rs.workspace = true
+parking_lot.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

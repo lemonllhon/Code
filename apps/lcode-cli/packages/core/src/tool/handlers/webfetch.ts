@@ -23,6 +23,11 @@ import {
   WEBFETCH_TOOL_NAME,
 } from "./webfetch-constants.js";
 import { fetchAndExtractContent } from "./webfetch-network.js";
+import {
+  buildWebFetchStructuralMap,
+  extractWebFetchSection,
+  resolveEffectiveWebFetchMode,
+} from "./webfetch-map.js";
 import { processFetchedContent } from "./webfetch-processing.js";
 import type {
   FetchAndExtractContentResult,
@@ -37,8 +42,10 @@ export function clearWebFetchCacheForTests(): void {
 }
 
 const WEBFETCH_DESCRIPTION = [
-  "Fetches a URL, converts the page to markdown, and answers `prompt` against it using a small fast model.",
+  "Fetches a URL, converts the page to markdown, and either returns a deterministic structural map/section (zero auxiliary LLM latency) or answers `prompt`.",
   "",
+  "- Two-step deterministic mode: omit `prompt` (or pass `mode: \"map\"`) to receive a compact <8.8KB heading & line-range map, then drill into exact sections from cache via `mode: \"section\"` (`section`, `query`, or `start_line`/`end_line`).",
+  "- Prompt mode: pass `prompt` (with `mode: \"prompt\"` or omitted) to run auxiliary-model Q&A over the page.",
   "- Fails on authenticated/private URLs — use an authenticated MCP tool or `gh` for those instead.",
   "- HTTP is upgraded to HTTPS. Cross-host redirects are returned to you rather than followed; call again with the redirect URL.",
   "- Responses are cached for 15 minutes per URL.",
@@ -76,9 +83,15 @@ const webFetchHandler: ToolHandler = async (input, context) => {
     putWebFetchCache(cacheKey, fetched);
   }
 
-  const processing = await processFetchedContent(parsed, fetched, context, {
-    preapprovedUrl: content.preapprovedUrl,
-  });
+  const effectiveMode = resolveEffectiveWebFetchMode(parsed);
+  const processing =
+    effectiveMode === "map"
+      ? buildWebFetchStructuralMap(fetched.content, fetched.finalUrl)
+      : effectiveMode === "section"
+        ? extractWebFetchSection(fetched.content, parsed, fetched.finalUrl)
+        : await processFetchedContent(parsed, fetched, context, {
+            preapprovedUrl: content.preapprovedUrl,
+          });
   const durationMs = Math.max(0, Date.now() - startedAt);
 
   return {
@@ -131,6 +144,9 @@ function formatRedirectOutput(
   durationMs: number,
 ): WebFetchOutput {
   const statusText = httpStatusText(redirect.status, redirect.statusText);
+  const promptLine = input.prompt
+    ? `- prompt: "${input.prompt}"`
+    : `- mode: "${input.mode ?? "map"}"`;
   const result = [
     "REDIRECT DETECTED: The URL redirects to a different host.",
     "",
@@ -140,7 +156,7 @@ function formatRedirectOutput(
     "",
     "To complete your request, I need to fetch content from the redirected URL. Please use WebFetch again with these parameters:",
     `- url: "${redirect.redirectUrl}"`,
-    `- prompt: "${input.prompt}"`,
+    promptLine,
   ].join("\n");
 
   return {

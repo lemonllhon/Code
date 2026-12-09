@@ -73,6 +73,15 @@ export function getRemoteRuntimeToolsForPlatform(platform: string): ResolvedRemo
   });
 }
 
+export const EXECD_TOOL_ID = "lcode-execd" as const;
+export const EXECD_BINARY_ENV_VAR = "LCODE_EXECD_BINARY" as const;
+
+export const EXECD_RUNTIME_TOOL: RuntimeToolRuntimeDescriptor = {
+  binaryEnvVar: EXECD_BINARY_ENV_VAR,
+  bundledResourceDir: EXECD_TOOL_ID,
+  resolveEntrySegments: (platform) => [resolvePlatformBinaryName("lcode-execd", platform)],
+};
+
 export function getRuntimeToolRuntime(toolId: RuntimeToolId): RuntimeToolRuntimeDescriptor {
   return RUNTIME_TOOL_RUNTIME[toolId];
 }

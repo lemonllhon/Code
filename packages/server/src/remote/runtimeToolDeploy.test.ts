@@ -9,7 +9,11 @@ import {
   normalizeRemoteResourcePackageSelection,
 } from "@lcode/shared";
 import { REMOTE_BASE } from "./deployShared.js";
-import { deployMiseRuntime, deployRuntimeTools } from "./runtimeToolDeploy.js";
+import {
+  deployExecdRuntimeIfAvailable,
+  deployMiseRuntime,
+  deployRuntimeTools,
+} from "./runtimeToolDeploy.js";
 import { LocalUploadAssetInstaller, RemoteDownloadAssetInstaller } from "./remoteAssetInstaller.js";
 import {
   ensureRemoteReleaseDirFromCdn,
@@ -301,4 +305,48 @@ test("a removed executable mode is restored when a verified mise identity is reu
     miseTestLoggers,
   );
   assert.equal(fixture.backend.uploads.length, 1);
+});
+
+test("deployExecdRuntimeIfAvailable deploys and verifies lcode-execd when present in release manifest", async (t) => {
+  const fixture = await createMiseDeployFixture(t, "linux-x64");
+  const execdRelDir = `tools/${fixture.platformArch}/lcode-execd`;
+  const execdLocalDir = join(fixture.releaseDir, execdRelDir);
+  await mkdir(execdLocalDir, { recursive: true });
+  const execdScript =
+    '#!/bin/sh\nif [ "$1" = "--doctor" ]; then echo "{\\"status\\":\\"ok\\"}"; exit 0; fi\nexit 1\n';
+  const execdSha = createHash("sha256").update(execdScript).digest("hex");
+  await writeFile(join(execdLocalDir, "lcode-execd"), execdScript, { mode: 0o755 });
+
+  fixture.manifestRef.manifest.components.push({
+    id: "lcode-execd",
+    version: "0.1.0",
+    sha256: execdSha,
+    artifactPath: `components/${fixture.platformArch}/lcode-execd.tar.gz`,
+    mount: execdRelDir,
+  });
+  await writeFile(
+    join(fixture.releaseDir, `manifest-${fixture.platformArch}.json`),
+    JSON.stringify(fixture.manifestRef.manifest),
+  );
+
+  const installer = new LocalUploadAssetInstaller(fixture.backend, fixture, miseTestLoggers);
+  const deployed = await deployExecdRuntimeIfAvailable(
+    fixture.backend,
+    fixture.backend.environment,
+    { platformArch: fixture.platformArch, installer },
+    miseTestLoggers,
+  );
+  assert.equal(deployed, true);
+  assert.equal(fixture.backend.uploads.length, 1);
+  assert.equal(await fixture.backend.exists(`${REMOTE_BASE}/tools/lcode-execd/lcode-execd`), true);
+  assert.ok(fixture.backend.commands.some((cmd) => cmd.includes("--doctor")));
+
+  const deployedAgain = await deployExecdRuntimeIfAvailable(
+    fixture.backend,
+    fixture.backend.environment,
+    { platformArch: fixture.platformArch, installer },
+    miseTestLoggers,
+  );
+  assert.equal(deployedAgain, true);
+  assert.equal(fixture.backend.uploads.length, 1, "verified lcode-execd must not re-upload");
 });

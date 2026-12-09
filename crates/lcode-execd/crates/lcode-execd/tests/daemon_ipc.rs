@@ -1,0 +1,298 @@
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use execd_protocol::{
+    BatchJobSpec, ClientRequest, CommandSpec, ExecEngineKind, ExecStatus, ServerFrame,
+    PROTOCOL_VERSION,
+};
+
+struct DaemonHarness {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    reader: BufReader<std::process::ChildStdout>,
+}
+
+impl DaemonHarness {
+    fn spawn() -> Self {
+        let bin = env!("CARGO_BIN_EXE_lcode-execd");
+        let mut child = Command::new(bin)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("failed to spawn lcode-execd");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        Self {
+            child,
+            stdin,
+            reader: BufReader::new(stdout),
+        }
+    }
+
+    fn send(&mut self, req: &ClientRequest) {
+        let mut line = serde_json::to_string(req).unwrap();
+        line.push('\n');
+        self.stdin.write_all(line.as_bytes()).unwrap();
+        self.stdin.flush().unwrap();
+    }
+
+    fn recv(&mut self) -> ServerFrame {
+        let mut line = String::new();
+        let n = self.reader.read_line(&mut line).unwrap();
+        assert!(n > 0, "daemon closed stdout unexpectedly");
+        serde_json::from_str(line.trim()).unwrap()
+    }
+
+    fn recv_until_id<F>(&mut self, mut pred: F) -> ServerFrame
+    where
+        F: FnMut(&ServerFrame) -> bool,
+    {
+        loop {
+            let frame = self.recv();
+            if pred(&frame) {
+                return frame;
+            }
+        }
+    }
+}
+
+impl Drop for DaemonHarness {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
+    let dir = std::env::temp_dir().join(format!("lcode-execd-ipc-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let sample_ts = dir.join("sample.ts");
+    fs::write(
+        &sample_ts,
+        "export class Engine {\n  run(): number {\n    return 1;\n  }\n}\n",
+    )
+    .unwrap();
+
+    let mut daemon = DaemonHarness::spawn();
+
+    // 1. Ping -> Pong
+    daemon.send(&ClientRequest::Ping {
+        id: "p1".to_string(),
+    });
+    match daemon.recv() {
+        ServerFrame::Pong {
+            id,
+            protocol_version,
+            ..
+        } => {
+            assert_eq!(id, "p1");
+            assert_eq!(protocol_version, PROTOCOL_VERSION);
+        }
+        other => panic!("expected Pong, got {:?}", other),
+    }
+
+    // 2. ExecRun Builtin + Write-Through Invalidation Coherence
+    daemon.send(&ClientRequest::ExecRun {
+        id: "r1".to_string(),
+        command: CommandSpec::Shell {
+            command: "cat sample.ts".to_string(),
+            shell_program: None,
+            shell_dialect: None,
+            capture_cwd: false,
+        },
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        env: None,
+        stdin_b64: None,
+        timeout_ms: Some(5_000),
+        output_limit: None,
+        force_external: false,
+        builtin_only: false,
+    });
+    let r1_done = daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "r1"));
+    if let ServerFrame::Completed { outcome, .. } = r1_done {
+        assert_eq!(outcome.engine, ExecEngineKind::Builtin);
+        assert!(outcome.stdout.text.contains("return 1;"));
+    } else {
+        unreachable!();
+    }
+
+    // Mutate file on disk and immediately send synchronous Invalidate
+    fs::write(
+        &sample_ts,
+        "export class Engine {\n  run(): number {\n    return 42;\n  }\n}\n",
+    )
+    .unwrap();
+    daemon.send(&ClientRequest::Invalidate {
+        id: "inv1".to_string(),
+        paths: vec![sample_ts.to_string_lossy().into_owned()],
+    });
+    let _ = daemon.recv_until_id(|f| matches!(f, ServerFrame::InvalidateAck { id, .. } if id == "inv1"));
+
+    daemon.send(&ClientRequest::ExecRun {
+        id: "r2".to_string(),
+        command: CommandSpec::Shell {
+            command: "rg 'return 42' sample.ts".to_string(),
+            shell_program: None,
+            shell_dialect: None,
+            capture_cwd: false,
+        },
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        env: None,
+        stdin_b64: None,
+        timeout_ms: Some(5_000),
+        output_limit: None,
+        force_external: false,
+        builtin_only: false,
+    });
+    if let ServerFrame::Completed { outcome, .. } =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "r2"))
+    {
+        assert_eq!(outcome.engine, ExecEngineKind::Builtin);
+        assert_eq!(outcome.exit_code, Some(0));
+        assert!(outcome.stdout.text.contains("return 42;"));
+    }
+
+    // 3. Outline request
+    daemon.send(&ClientRequest::Outline {
+        id: "o1".to_string(),
+        path: sample_ts.to_string_lossy().into_owned(),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        max_symbols: Some(50),
+    });
+    if let ServerFrame::OutlineCompleted {
+        language,
+        symbols,
+        error,
+        ..
+    } = daemon.recv_until_id(|f| matches!(f, ServerFrame::OutlineCompleted { id, .. } if id == "o1"))
+    {
+        assert!(error.is_none());
+        assert_eq!(language, "typescript");
+        assert!(symbols.iter().any(|s| s.name == "Engine"));
+    }
+
+    // 4. ExecBatch DAG with $OUT_<id> and failure skipping
+    daemon.send(&ClientRequest::ExecBatch {
+        id: "b1".to_string(),
+        jobs: vec![
+            BatchJobSpec {
+                id: "step1".to_string(),
+                command: "echo dag_value".to_string(),
+                cwd: None,
+                after: vec![],
+                timeout_ms: None,
+            },
+            BatchJobSpec {
+                id: "step2".to_string(),
+                command: "echo got:$OUT_step1".to_string(),
+                cwd: None,
+                after: vec!["step1".to_string()],
+                timeout_ms: None,
+            },
+            BatchJobSpec {
+                id: "bad".to_string(),
+                command: "cat nonexistent_file_xyz.txt".to_string(),
+                cwd: None,
+                after: vec![],
+                timeout_ms: None,
+            },
+            BatchJobSpec {
+                id: "after_bad".to_string(),
+                command: "echo should_not_run".to_string(),
+                cwd: None,
+                after: vec!["bad".to_string()],
+                timeout_ms: None,
+            },
+        ],
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        env: None,
+        default_timeout_ms: Some(5_000),
+        max_total_inline_bytes: Some(10_240),
+        fail_fast: false,
+    });
+    if let ServerFrame::BatchCompleted { results, .. } =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::BatchCompleted { id, .. } if id == "b1"))
+    {
+        assert_eq!(results.len(), 4);
+        assert_eq!(
+            results[1].outcome.as_ref().unwrap().stdout.text.trim(),
+            "got:dag_value"
+        );
+        assert!(results[3].skipped);
+    }
+
+    // 5. Mid-flight Cancel on an external long-running command
+    let sleep_cmd = if cfg!(windows) {
+        CommandSpec::Argv {
+            file: "ping".to_string(),
+            args: vec!["-n".to_string(), "30".to_string(), "127.0.0.1".to_string()],
+        }
+    } else {
+        CommandSpec::Argv {
+            file: "sleep".to_string(),
+            args: vec!["30".to_string()],
+        }
+    };
+    let cancel_t0 = Instant::now();
+    daemon.send(&ClientRequest::ExecRun {
+        id: "c1".to_string(),
+        command: sleep_cmd,
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: None,
+        env: None,
+        stdin_b64: None,
+        timeout_ms: Some(30_000),
+        output_limit: None,
+        force_external: true,
+        builtin_only: false,
+    });
+    let _ = daemon.recv_until_id(|f| matches!(f, ServerFrame::Started { id, .. } if id == "c1"));
+    daemon.send(&ClientRequest::Cancel {
+        target_id: "c1".to_string(),
+    });
+    if let ServerFrame::Completed { outcome, .. } =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "c1"))
+    {
+        assert_eq!(outcome.status, ExecStatus::Cancelled);
+        assert!(outcome.cancelled);
+        assert!(cancel_t0.elapsed() < Duration::from_secs(3));
+    }
+
+    // 5b. builtin_only == true returns FallbackExternal for external commands
+    daemon.send(&ClientRequest::ExecRun {
+        id: "fb1".to_string(),
+        command: CommandSpec::Shell {
+            command: "git status -s".to_string(),
+            shell_program: None,
+            shell_dialect: None,
+            capture_cwd: false,
+        },
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        env: None,
+        stdin_b64: None,
+        timeout_ms: Some(5_000),
+        output_limit: None,
+        force_external: false,
+        builtin_only: true,
+    });
+    let _ = daemon.recv_until_id(|f| matches!(f, ServerFrame::FallbackExternal { id } if id == "fb1"));
+
+    // 6. Graceful Shutdown
+    daemon.send(&ClientRequest::Shutdown {
+        id: "bye".to_string(),
+    });
+    let _ = daemon.recv_until_id(|f| matches!(f, ServerFrame::ShutdownAck { .. }));
+    let status = daemon.child.wait().unwrap();
+    assert!(status.success());
+
+    let _ = fs::remove_dir_all(&dir);
+}

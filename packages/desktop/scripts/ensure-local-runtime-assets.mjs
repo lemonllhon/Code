@@ -102,6 +102,18 @@ const REQUIRED_LOCAL_RUNTIME_ASSETS = [
         },
       ]
     : []),
+  {
+    label: "lcode-execd daemon",
+    script: "prepare:execd",
+    isReady: () =>
+      existsSync(
+        join(
+          bundledToolsRoot,
+          "lcode-execd",
+          target.os === "win32" ? "lcode-execd.exe" : "lcode-execd",
+        ),
+      ),
+  },
   ...(shouldRequireWindowsBrowserImportHelper
     ? [
         {

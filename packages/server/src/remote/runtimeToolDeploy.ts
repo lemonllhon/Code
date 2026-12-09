@@ -128,6 +128,68 @@ export interface DeployRuntimeToolOptions extends RemoteAssetDeployOptions {
   selectedResourcePackageIds?: RemoteResourcePackageId[];
 }
 
+const EXECD_COMPONENT_ID = "lcode-execd";
+
+export async function deployExecdRuntimeIfAvailable(
+  backend: IRemoteBackend,
+  env: RemoteEnvironment,
+  options: DeployRuntimeToolOptions,
+  loggers: DeployLoggers,
+): Promise<boolean> {
+  if (!["linux", "darwin"].includes(env.platform)) return false;
+  let sha256: string | null | undefined;
+  try {
+    sha256 = await options.installer.resolveComponentSha256?.(EXECD_COMPONENT_ID);
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    return false;
+  }
+  if (!sha256 || !/^[a-f0-9]{64}$/u.test(sha256)) {
+    return false;
+  }
+
+  options.signal?.throwIfAborted();
+  const remoteDir = `${REMOTE_TOOLS_BASE}/lcode-execd`;
+  const remoteBinaryPath = `${remoteDir}/lcode-execd`;
+  const identity = await checkRemoteAssetComponentIdentity(backend, {
+    componentId: EXECD_COMPONENT_ID,
+    platformArch: options.platformArch,
+    expectedIdentity: { sha256 },
+  });
+  const needsInstall = identity.shouldDeploy || !(await backend.exists(remoteBinaryPath));
+  if (needsInstall) {
+    options.signal?.throwIfAborted();
+    await options.installer.installFile({
+      componentId: EXECD_COMPONENT_ID,
+      sourceRelativePath: `tools/${options.platformArch}/lcode-execd/lcode-execd`,
+      remotePath: remoteBinaryPath,
+      executable: true,
+    });
+  }
+  options.signal?.throwIfAborted();
+  await waitForClose(
+    await backend.exec(
+      [
+        "set -eu",
+        buildRemoteChmodExecutableCommand(remoteBinaryPath),
+        `${quotePosixPathArg(remoteBinaryPath)} --doctor >/dev/null`,
+      ].join("\n"),
+    ),
+  );
+  if (needsInstall) {
+    const version =
+      (await options.installer.resolveComponentVersion?.(EXECD_COMPONENT_ID)) ?? "0.1.0";
+    await writeRemoteAssetComponentMeta(backend, {
+      id: EXECD_COMPONENT_ID,
+      version,
+      sha256,
+      platformArch: options.platformArch,
+    });
+  }
+  loggers.log(`[runtime-deploy] lcode-execd: verified at ${remoteBinaryPath}`);
+  return true;
+}
+
 export async function deployRuntimeTools(
   backend: IRemoteBackend,
   env: RemoteEnvironment,
@@ -135,6 +197,7 @@ export async function deployRuntimeTools(
   loggers: DeployLoggers,
 ): Promise<void> {
   await deployMiseRuntime(backend, env, options, loggers);
+  await deployExecdRuntimeIfAvailable(backend, env, options, loggers);
   const platformArch = options.platformArch;
 
   for (const { toolId, runtime, version } of getRemoteRuntimeToolsForPlatform(env.platform)) {

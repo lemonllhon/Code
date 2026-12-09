@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { buildLCodeExecd } from "../../../../../scripts/build-lcode-execd.mjs";
 import { prepareNativeSearchTools } from "../../../../../scripts/prepare-native-search-tools.mjs";
 import { resolveNativeSearchReleasePlan } from "../../../../../scripts/native-search-tools-config.mjs";
 import { targetParts } from "./sea-targets.mjs";
@@ -31,4 +32,12 @@ export const prepareSeaRuntimeToolAssets = async ({ root, target, prebuiltPlan }
       prebuiltPlan,
     });
   }
+
+  await buildLCodeExecd({
+    repoRoot: root,
+    platform: plan.platform,
+    arch: plan.arch,
+    outputDir: plan.outputDir,
+    optional: true,
+  });
 };

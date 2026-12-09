@@ -25,6 +25,14 @@ export function matchesProjectRules(
   const toolRules = rules.filter((rule) => matchesRuleScope(rule, context.toolName, capability));
   if (toolRules.length === 0) return false;
   if (rulePolicy) return rulePolicy.evaluateRules(behavior, toolRules);
+  if (behavior === "allow" && context.toolName === "BashBatch") {
+    if (toolRules.some((rule) => !rule.ruleContent)) return true;
+    const subjects = ruleSubjects(context.input, context.toolName);
+    if (subjects.length === 0) return false;
+    return subjects.every((subject) =>
+      toolRules.some((rule) => rule.ruleContent && matchesRuleContent(subject, rule.ruleContent)),
+    );
+  }
   return toolRules.some((rule) => matchesRule(rule, context, capability));
 }
 
@@ -44,7 +52,9 @@ function matchesRule(
 
 function matchesRuleToolName(ruleToolName: string, contextToolName: string): boolean {
   if (ruleToolName === contextToolName) return true;
-  return contextToolName === "Write" && ruleToolName === "Edit";
+  if (contextToolName === "Write" && ruleToolName === "Edit") return true;
+  if (contextToolName === "BashBatch" && ruleToolName === "Bash") return true;
+  return false;
 }
 
 function matchesRuleScope(
@@ -68,6 +78,24 @@ function ruleSubjects(input: unknown, toolName: string): string[] {
   const record = input as Record<string, unknown>;
   if (toolName === "WebFetch" && typeof record.url === "string") {
     return webFetchRuleSubjects(record.url);
+  }
+
+  if (toolName === "BashBatch") {
+    const batchSubjects: string[] = [];
+    if (Array.isArray(record.cmds)) {
+      for (const item of record.cmds) {
+        if (typeof item === "string" && item.trim().length > 0) batchSubjects.push(item);
+      }
+    }
+    if (Array.isArray(record.jobs)) {
+      for (const job of record.jobs) {
+        if (job && typeof job === "object") {
+          const cmd = (job as Record<string, unknown>).cmd;
+          if (typeof cmd === "string" && cmd.trim().length > 0) batchSubjects.push(cmd);
+        }
+      }
+    }
+    return batchSubjects;
   }
 
   for (const key of ["command", "url", "file_path", "path", "pattern", "patch_text"]) {
