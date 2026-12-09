@@ -168,18 +168,23 @@ test("every native target stages its own parseable manifest with final package c
 
 test("unsigned desktop updates share one verified artifact contract", async () => {
   const root = join(import.meta.dirname, "..");
-  const [autoUpdaterSource, providerSource, builderSource] = await Promise.all([
-    readFile(join(root, "packages/desktop/src/main/autoUpdater.ts"), "utf8"),
-    readFile(join(root, "packages/desktop/src/main/manifestUpdateProvider.ts"), "utf8"),
-    readFile(join(root, "packages/desktop/electron-builder.config.js"), "utf8"),
-  ]);
+  const [autoUpdaterSource, runtimeDefaultsSource, providerSource, builderSource] =
+    await Promise.all([
+      readFile(join(root, "packages/desktop/src/main/autoUpdater.ts"), "utf8"),
+      readFile(join(root, "packages/desktop/src/main/autoUpdaterRuntimeDefaults.ts"), "utf8"),
+      readFile(join(root, "packages/desktop/src/main/manifestUpdateProvider.ts"), "utf8"),
+      readFile(join(root, "packages/desktop/electron-builder.config.js"), "utf8"),
+    ]);
   assert.match(autoUpdaterSource, /selectVerifiedUpdateArtifact\(info\)/u);
   assert.match(autoUpdaterSource, /downloadMacUpdateArtifact\(\{/u);
   assert.match(autoUpdaterSource, /await openMacUpdateDmgAfterExit\(\{/u);
   assert.doesNotMatch(autoUpdaterSource, /shell\.openPath\(/u);
+  // 修复依据：3d09056f 将 autoInstallOnAppQuit 默认策略抽离至 autoUpdaterRuntimeDefaults.ts，
+  // 同时校验调用关系与 Linux-only 自动退出安装不变式，避免重构再次脱钩。
+  assert.match(autoUpdaterSource, /configureAutoUpdaterRuntimeDefaults\(\s*autoUpdater\b/u);
   assert.match(
-    autoUpdaterSource,
-    /autoUpdater\.autoInstallOnAppQuit\s*=\s*process\.platform\s*===\s*"linux"/u,
+    runtimeDefaultsSource,
+    /updater\.autoInstallOnAppQuit\s*=\s*platform\s*===\s*"linux"/u,
   );
   assert.match(providerSource, /lcodeManifestBaseUrl:\s*this\.resolveBaseUrl\.href/u);
   assert.match(providerSource, /lcodeInstallExtensions:\s*this\.installArtifactExtensions/u);
