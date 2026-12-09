@@ -1,10 +1,13 @@
 import { resolveEmbeddedSearchBranchCapability } from "../../embedded-search/capability.js";
 import { isToolNameDisallowed } from "../../tool/tool-visibility.js";
 import type { ModelToolContract } from "../deps.js";
-import { resolveBuiltInToolAllowlist } from "../helpers/tool-allowlist.js";
+import {
+  resolveBuiltInToolAllowlist,
+  resolveRuntimeDisallowedTools,
+  resolveRuntimeDynamicWorkflowToolsIncluded,
+} from "../helpers/tool-allowlist.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { registerBuiltInTools } from "../deps.js";
-import { resolveRuntimeDynamicWorkflowToolsIncluded } from "../helpers/tool-allowlist.js";
 import { capabilityDiscoveryApplicable } from "../../tool/capability-exposure.js";
 
 export function resolveRuntimeEmbeddedSearchEnabled(runtime: AgentRuntimeInternal): boolean {
@@ -39,7 +42,7 @@ export function refreshBranchAwareBuiltInTools(runtime: AgentRuntimeInternal): v
     includeDynamicWorkflow: resolveRuntimeDynamicWorkflowToolsIncluded(runtime.config),
     agentProfiles: runtime.config.subagents?.profiles,
     allowedTools: resolveBuiltInToolAllowlist(runtime.config),
-    disallowedTools: runtime.config.toolDisallowlist,
+    disallowedTools: resolveRuntimeDisallowedTools(runtime.config),
     silentDuplicateWarnings: true,
   });
 }

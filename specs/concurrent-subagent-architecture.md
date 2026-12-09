@@ -85,7 +85,13 @@ sequenceDiagram
   - 多个并发子代理同时请求权限或交互时，按到达顺序逐个展示给父会话 UI，避免弹窗风暴与状态竞争。
   - 排队中的子代理若其 `AbortSignal` 取消，立即出队并结束等待，不影响正在处理的请求及后续兄弟。
   - 通过 `WeakSet` 识别外层已包装的 broker，任意深度嵌套只串行一次、不会自死锁。
-- `buildSubagentCommonNotes()` 补充 **Coordinator-First Escalation** 规则：任务范围、约定或需求歧义优先向父协调器汇报/询问（运行中用 `RespondToCoordinator` 或在最终结论中说明），不直接用 `AskUserQuestion` 打断用户。
+- `buildSubagentCommonNotes()` 补充 **Coordinator-First Escalation** 规则：任务范围、约定或需求歧义优先向父协调器汇报/询问（后台运行态收到协调器消息或需中途上报阻塞时用 `RespondToCoordinator`，或直接在最终结论中说明），不直接用 `AskUserQuestion` 打断用户。
+- **`RespondToCoordinator` 暴露边界与防空转回执（2026-12-09 补充）**：
+  - 同步前台子智能体（`request.background !== true`）执行期间，父会话正阻塞等待 `Agent` / `SendMessage` 工具返回，无法在中途消费队列里的 `<subagent-message>`；因此仅在 `request.background === true` 的后台子智能体中注入 `coordinatorResponsePort` 并暴露 `RespondToCoordinator`，消除前台子智能体交卷时误调该工具并向父队列塞入重复消息的问题。
+  - 后台子智能体的 `RespondToCoordinator` 描述与模型回执明确声明：禁止用该工具替代最终结果；若任务已完成（或协调器已终止任务），立即输出最终助手文本结束当前轮次，不再继续冗余核验或重复调用该工具。
+- **子智能体项目记忆只读继承与工具可见性对齐（2026-12-09 补充）**：
+  - `subagent_child` 构造时按 `persistentMemory?.rootDir ?? resolveEnabledProjectMemoryRoot(this.config, this.workspaceRoot)` 解析有效记忆根并注入 `deps.memoryRoot`（不向子会话注入 `MEMORY.md` 系统提示词，也不开启子会话自动记忆抽取）。
+  - `subagent_child` 与 `workflow_child` 统一在 `resolveRuntimeDisallowedTools`（含 `refreshBranchAwareBuiltInTools` 分支刷新）中结构性禁用写维护工具 `MemoryReview`；当 `subagent_child` 无有效记忆根或缺少 `fileSystemPort.projectMemory` 时，构建期直接下架 `MemorySearch` / `MemoryHistory` / `MemoryReview`，杜绝暴露不可用工具引发运行期配置错误。
 
 ## 验收场景
 

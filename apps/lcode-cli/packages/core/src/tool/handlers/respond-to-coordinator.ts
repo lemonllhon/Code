@@ -53,13 +53,14 @@ export const respondToCoordinatorToolEntry: ToolEntry = {
   capability: "Respond to the coordinator that owns this subagent",
   metadata: {
     name: RESPOND_TO_COORDINATOR_TOOL_NAME,
-    description: "Respond to the coordinator that owns this subagent.",
+    description:
+      "Reply to a mid-run message from the coordinator or send an interim progress update while background work continues. Never use this tool to deliver final task findings — finish your turn with a normal assistant message instead.",
     modelInstructions: [
       'When you receive "The coordinator sent a message while you were working:" (or the legacy "Message from coordinator:" prefix), use this tool to answer it.',
-      "Use this tool for a concise response or progress update to the coordinator.",
+      "Only call this tool when the coordinator sent a mid-run inquiry or when an urgent mid-run blocker must be reported while background work continues.",
       "When replying while work remains, do not use assistant text as the reply.",
       "Place this call before or alongside the next work tool call when possible.",
-      "Continue the current task unless the coordinator explicitly changed or ended it.",
+      "Do NOT call this tool once your assigned investigation or task is complete — emit your final assistant message directly and stop calling tools.",
       "Do not use this tool as a substitute for the final task result.",
     ],
     allowedInPlanMode: true,
@@ -117,8 +118,11 @@ export const respondToCoordinatorToolEntry: ToolEntry = {
 
 function formatRespondToCoordinatorModelContent(output: unknown): string {
   const result = RespondToCoordinatorOutputSchema.parse(output);
+  // 根因：过去无条件提示 "Continue the current task"，导致已完成任务却误调本工具汇报结论的子智能体
+  // 误以为不允许结束当前轮次，进而凭空追加十余轮重复核验与二次调用。
+  // 修复依据：明确区分“任务已完成则立即输出最终助手回复收尾”与“仍有未完成工作才继续执行”。
   const continuation =
-    "Continue the current task unless the coordinator explicitly changed or ended it.";
+    "If your assigned task is already complete (or the coordinator ended it), emit your final assistant message now without calling RespondToCoordinator again; otherwise continue the remaining work.";
   if (result.status === "success") {
     return `Response ${result.responseId} was queued for the coordinator. ${continuation}`;
   }

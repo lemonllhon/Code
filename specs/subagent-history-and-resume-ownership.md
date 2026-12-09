@@ -103,7 +103,21 @@ sequenceDiagram
 
 当前运行中补读规则见 [模型流、消息持久化与工具执行流水线](model-stream-tool-pipeline.md#运行中正文缺失的恢复)。同轮模型步骤完成后可恢复已产生的输出，规则适用于普通会话和子会话。
 
-工作流父进度由 run journal 和运行时负责。子会话的正文、思考和工具行由 CLI V4 gateway 投影负责。现场日志确认并行子代理与后继子代理均出现丢流告警，已成功提交的结果照常推进工作流。缺失活动轮边界的合成场景能复现空白，现场首次缺失的触发原因仍待确认。
+工作流父进度由 run journal 和运行时负责。子会话的正文、思考和工具行由 CLI V4 gateway 投影负责。
+
+### 2026-12-09 现场首次丢流根因闭环与只读查询快照风暴修复
+
+现场日志（`sess_01a25a69-5ffd-72a0-a0a9-d089b3e682e6` 及其 5 个子智能体）确认了两条叠加根因：
+
+1. **批量冷恢复 `onTurnStarted` 浅拷贝脱离 `hydrationAccumulator` 导致 `control.phase` 锁死 `"draft"`**：
+   - 真实子运行时首轮落盘 `model_change` timeline 消息（使首次订阅 `usedDurableTranscript = true`，进入 `publisher.rehydrate` → `tryBatchHydration`），并在真实 `TurnStarted` 事件携带 `executionShell`。
+   - `beginHydrationReplay` 将 `host.snapshot` 指向 `host.hydrationAccumulator.snapshot` 原地累加器；但 `onTurnStarted` 在 `shell.success`（及 `sharedContextImport` 附着）分支直接执行了 `host.snapshot = { ...host.snapshot, config }`，在 `applyConversationDeltasMutable` 写入 `controlPatch({ phase: "running" })` 之前将 `host.snapshot` 脱离累加器。
+   - 浅拷贝保留了共享的 `rows.window` 引用（界面可见 `TurnHeaderRow`「工作中」与 `UserInputRow`），却令 `host.snapshot.control.phase` 永久停在 `"draft"`，`isRunning(host)` 为假，运行期全部 `ModelStreaming` 与 `ToolCall*` 事件被拒收并计入 `droppedContentStreamEventCount`，直至 `TurnComplete` 改走无 `executionShell` 的 transcript 合成事件才一次性恢复。
+   - **修复规则**：reducer（`onTurnStarted`）严禁直接重绑 `host.snapshot`，所有状态变更统一通过返回的 `state.updated` delta 经 `applyEventInternal` 提交；`applyEventInternal` 与 `completeHydrationReplay` 在批量水合期间显式维持 `host.snapshot === host.hydrationAccumulator.snapshot` 单一引用不变量。
+2. **只读查询（`plans` / `rowsRange` / `fileChanges`）与未完成 `contentRepair` 形成 ~22 Hz 全量快照死循环**：
+   - 右侧 `SubagentSessionSidePane` 挂载 `SessionPane` 后，`planDirectoryRevision` 驱动 `refreshPlans()` 请求 `v4/conversation/plans` → `hydratePublisherForRead`。
+   - 当活跃 publisher 因丢流处于 `droppedContentStreamEventCount > 0` 且由 `observeContentRepair` 托管节流补读时，`hydratePublisherForRead` 因缓存守卫未命中而每次触发完整 `performHydration`，旋转 `logEpoch` 并广播仍未修复的全量 `snapshot`；前端收到 `snapshot` 后无条件 `planDirectoryRevision + 1`，再次触发 `refreshPlans()`（4 分钟内重刷 4,880 次）。
+   - **修复规则**：`observeContentRepair`（首丢、指数退避 `model-step`、终态 `terminal`）与显式客户端 `resync` 是运行期丢流补读的唯一调度所有者；`hydratePublisherForRead` 对已存在且正处于 `contentRepairs` 托管周期的活跃 publisher 直接复用当前投影（或等待已在途的 `hydrationInFlight`），不越权发起新的重水合；且 `performHydration` 在 `repairingContent` 仍未清零 `droppedContentStreamEventCount` 时不向在线订阅广播未修复的替换快照。
 
 - 已消费真实开轮、仍处于运行态的 detached child publisher 优先保留其活动轮。普通历史重建不会用缺少同一 raw turn 起点的持久前缀覆盖它。完整的运行中回放仍按既有顺序合并事实。历史补齐可在终态后完成。
 - 当已订阅的 detached child 首次检测到正文或思考丢流时，gateway 对当前 turn 发起一次只读重建。继续到达的 delta 不重复触发该轮的自动读取。终态到达后，仍缺失的投影从已完成事实再读一次。显式同订阅 resync 也读取待修复投影。读失败保留原 publisher 和重试条件，后台失败记录诊断，显式读取失败沿原错误边界返回。

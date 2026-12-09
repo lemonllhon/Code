@@ -72,15 +72,20 @@ export function onTurnStarted(
     fact.executionKind === "agent" &&
     host.snapshot.config.speedFallback !== undefined &&
     host.snapshot.config.speedFallback.turnId !== runtimeTurnId;
+  let config = host.snapshot.config;
   if (shell.success || expiresSpeedFallback) {
     // continuous 增量与 replayable 冷重放读取同一事件，不从本机终端设置猜测远端环境。
-    const config = {
-      ...host.snapshot.config,
+    // 根因：批量冷恢复（beginHydrationReplay）期间 host.snapshot 与 hydrationAccumulator.snapshot 共享同一可变引用；
+    // 若在此处重绑 host.snapshot = { ...host.snapshot, config }，会使 host.snapshot 脱离累加器，
+    // 导致后续 applyConversationDeltasMutable 应用的 controlPatch(phase="running") 无法写回 host.snapshot，
+    // 投影 phase 永久停留在 draft 并丢弃整轮流式与工具事件。所有状态更新统一经局部 config 与返回 delta 提交。
+    const nextConfig = {
+      ...config,
       ...(shell.success ? { executionShell: shell.data } : {}),
     };
-    if (expiresSpeedFallback) delete config.speedFallback;
-    host.snapshot = { ...host.snapshot, config };
-    deltas.push({ op: "state.updated", patch: { config } });
+    if (expiresSpeedFallback) delete nextConfig.speedFallback;
+    config = nextConfig;
+    deltas.push({ op: "state.updated", patch: { config: nextConfig } });
   }
   const sharedContextRef = fact.sharedContextRefs?.[0];
   if (
@@ -95,7 +100,6 @@ export function onTurnStarted(
       ...host.snapshot.sharedContextImport,
       status: "attached" as const,
     };
-    host.snapshot = { ...host.snapshot, sharedContextImport };
     deltas.push({ op: "state.updated", patch: { sharedContextImport } });
   }
   // marker 时机：只有当
@@ -104,7 +108,6 @@ export function onTurnStarted(
   // 生成“正在使用”marker。思考深度变化只更新 config.thought，不是模型身份变化。
   // Bug 背景：旧实现在 onModelSelected（切换动作时）即落 marker，草稿态预热会话
   // 切一次模型就会在首条消息上方挂出 [modelChange]。
-  const config = host.snapshot.config;
   const hasModel = config.provider !== "" && config.model !== "";
   if (hasModel && host.lastTurnModel.kind === "sourceLess") {
     deltas.push({

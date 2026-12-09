@@ -33,6 +33,7 @@ type BeginHydrationReplayHost = Pick<
 type CompleteHydrationReplayHost = Pick<
   ProductProjectionState,
   | "snapshot"
+  | "rowIndexById"
   | "hydrationAccumulator"
   | "messageIdByRowId"
   | "entityIdByRowId"
@@ -70,6 +71,8 @@ export function completeHydrationReplay(host: CompleteHydrationReplayHost): Conv
   if (!host.hydrationAccumulator) throw new Error("hydration replay is not active");
   const deltas = materializeCommandRowActions(host, []);
   applyConversationDeltasMutable(host.hydrationAccumulator, deltas);
+  host.snapshot = host.hydrationAccumulator.snapshot;
+  host.rowIndexById = host.hydrationAccumulator.rowIndexById;
   host.hydrationAccumulator = null;
   return deltas;
 }
@@ -117,6 +120,9 @@ export function applyEventInternal(
   const finalDeltas = attachRevision(host, clearSettledOutputPreviews(deltas));
   if (host.hydrationAccumulator) {
     applyConversationDeltasMutable(host.hydrationAccumulator, finalDeltas);
+    // 维持批量水合不变量：即使 reducer 意外触碰引用，host 仍指向累加器同一实例。
+    host.snapshot = host.hydrationAccumulator.snapshot;
+    host.rowIndexById = host.hydrationAccumulator.rowIndexById;
     host.snapshot.seq = event.sequenceNumber;
   } else {
     const previousRowsLength = host.snapshot.rows.window.length;

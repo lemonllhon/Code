@@ -51,18 +51,30 @@ const WORKFLOW_CHILD_DISALLOWED_TOOLS = [
   MEMORY_REVIEW_TOOL_NAME,
 ] as const;
 
+const SUBAGENT_CHILD_DISALLOWED_TOOLS = [
+  // 子智能体（runtimeScope === "subagent"）已被 assertInteractiveMemoryMutation 禁止执行记忆维护，
+  // 构建期同步下架写维护入口，仅在记忆根可用时保留只读 MemorySearch / MemoryHistory。
+  MEMORY_REVIEW_TOOL_NAME,
+] as const;
+
 /**
  * 运行时最终的工具禁用名单：turn 级 `toolDisallowlist` 叠加按 taskType 推导出的结构性禁用。
- * 放在这里而不是各个 child runtime 的构造点，是因为构造点有两个
- * （`workflow-facade.ts` 与 `script-workflow-child-runtime.ts`），两份名单必然漂移。
+ * 放在这里而不是各个 child runtime 的构造点，是因为构造点与分支刷新点有多个
+ * （`workflow-facade.ts`、`script-workflow-child-runtime.ts`、`subagent.ts`、`embedded-search-branch.ts`），多处手写必然漂移。
  */
 export function resolveRuntimeDisallowedTools(
   config: AgentRuntimeConfig,
 ): readonly string[] | undefined {
-  if (config.taskType !== "workflow_child") return config.toolDisallowlist;
+  const structural =
+    config.taskType === "workflow_child"
+      ? WORKFLOW_CHILD_DISALLOWED_TOOLS
+      : config.taskType === "subagent_child"
+        ? SUBAGENT_CHILD_DISALLOWED_TOOLS
+        : undefined;
+  if (!structural) return config.toolDisallowlist;
 
   const disallowed = new Set(config.toolDisallowlist ?? []);
-  for (const toolName of WORKFLOW_CHILD_DISALLOWED_TOOLS) disallowed.add(toolName);
+  for (const toolName of structural) disallowed.add(toolName);
   return [...disallowed];
 }
 

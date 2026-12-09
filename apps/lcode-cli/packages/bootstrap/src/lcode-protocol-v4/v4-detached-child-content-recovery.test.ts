@@ -735,4 +735,71 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     const reopened = await f.gateway.subscribe(subParams);
     assert.ok(JSON.stringify(reopened.initialFrame).includes("fixture thought"));
   });
+
+  test(`${clientMode}: batch hydration with executionShell on TurnStarted keeps phase running and delivers live stream and tools`, async (t) => {
+    const f = fixture();
+    t.after(() => f.gateway.dispose());
+    const startedWithShell = fact(2, "turn_started", {
+      turnNumber: 1,
+      input: "Read the fixture",
+      messageId: "user",
+      inputSource: "subagent",
+      executionShell: {
+        name: "Git Bash",
+        path: "C:/Program Files/Git/bin/bash.exe",
+        dialect: "git-bash",
+        source: "auto-detected",
+      },
+    });
+    f.ingest(title);
+    f.ingest(startedWithShell);
+    f.readSource(2, [title, startedWithShell]);
+    const initial = await f.gateway.subscribe(subParams);
+    assert.equal(initial.initialFrame?.payload.kind, "snapshot");
+    assert.equal(initial.initialFrame.payload.snapshot.control.phase, "running");
+    assert.equal(initial.initialFrame.payload.snapshot.config.executionShell?.name, "Git Bash");
+    f.ingest(stream(3, "live subagent reasoning"));
+    f.ingest(
+      fact(4, "tool_call_scheduled", {
+        toolCallId: "read-1",
+        toolName: "Read",
+        input: { file_path: "fixture.ts" },
+      }),
+    );
+    f.ingest(
+      fact(5, "tool_call_result", {
+        toolCallId: "read-1",
+        result: { success: true, content: "fixture contents" },
+        duration: 5,
+      }),
+    );
+    const liveFrame = f.gateway.flushNow(initial.ack.subscriptionId);
+    assert.match(JSON.stringify(liveFrame), /live subagent reasoning/);
+    assert.match(JSON.stringify(liveFrame), /fixture contents/);
+    assert.equal(f.errors.length, 0);
+  });
+
+  test(`${clientMode}: read-only plans query during incomplete content repair does not trigger logEpoch snapshot loop`, async (t) => {
+    const f = fixture();
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(fact(2, "session_title_updated", { title: child }));
+    f.readSource(2, [title]);
+    const initial = await f.gateway.subscribe(subParams);
+    f.ingest(liveText(3, "dropped before turn_started"));
+    await setImmediate();
+    // 排空首条被拒事件自身的空 delta 序号推进帧，验证后续只读 plans 不会再产出替换 snapshot。
+    const prePlansFlush = f.gateway.flushNow(initial.ack.subscriptionId);
+    assert.notEqual(prePlansFlush?.payload.kind, "snapshot");
+    const readsAfterFirstDrop = f.reads();
+    assert.equal(readsAfterFirstDrop, 2);
+    assert.equal(f.repairs.at(-1)?.outcome, "incomplete");
+
+    for (let i = 0; i < 5; i++) {
+      const plansResult = await f.gateway.plans({ sessionId: child });
+      assert.equal(plansResult.atLogEpoch, initial.ack.logEpoch);
+    }
+    assert.equal(f.reads(), readsAfterFirstDrop, "read-only plans must not rehydrate in a loop");
+    assert.equal(f.gateway.flushNow(initial.ack.subscriptionId), null);
+  });
 }

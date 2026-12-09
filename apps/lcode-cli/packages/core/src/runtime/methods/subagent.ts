@@ -1,6 +1,11 @@
 import { constructChildRuntimeWithPorts } from "../helpers/child-runtime-construction.js";
 /* eslint-disable max-lines -- subagent runtime wiring 集中衔接 child runtime、tool pool、权限、MCP 与 activity watchdog，拆分需单独迁移。 */
-import { RESPOND_TO_COORDINATOR_TOOL_NAME } from "@lcode/contracts";
+import {
+  MEMORY_HISTORY_TOOL_NAME,
+  MEMORY_REVIEW_TOOL_NAME,
+  MEMORY_SEARCH_TOOL_NAME,
+  RESPOND_TO_COORDINATOR_TOOL_NAME,
+} from "@lcode/contracts";
 import type { SubagentRunOptions, WorkspaceId } from "@lcode/contracts";
 import {
   defaultScheduler,
@@ -45,6 +50,7 @@ import { deriveChildClientPorts } from "../helpers/child-client-ports.js";
 import { createCoordinatorResponsePort } from "../../subagent/coordinator-response.js";
 import { isStaleBranchRuntimeTaskEvent } from "./runtime-command-generation.js";
 import { loadPersistentAgentMemory } from "../../subagent/persistent-memory.js";
+import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
 import { createOfficialCuaPolicy } from "../../subagent/computer-use-policy.js";
 import {
   resolveSubagentSkillPort,
@@ -173,6 +179,31 @@ export function createDefaultSubagentPort(
         this.config.pluginReferenceCatalog,
       );
       await validateSubagentComputerUseConfiguration(request, preflightCuaPolicy, this.skillPort);
+      const childFileSystemPort =
+        this.resolveProjectToolScope?.("Read", {})?.fileSystemPort ?? deps.fileSystemPort;
+      // 根因：general-purpose 子智能体默认暴露 MemorySearch/MemoryHistory，但此前仅在自定义 profile.memory
+      // 存在时才传 memoryRoot，导致通用子智能体调用 MemorySearch 直接抛 ConfigurationError。
+      // 修复依据：无 profile 专属记忆时只读继承父工作区已启用的 Project Memory 根路径（不向子会话注入 MEMORY.md 也不开启自动抽取）；
+      // 若父工作区未启用或缺少 projectMemory 适配器端口，则在构建期直接下架 Memory* 工具，杜绝暴露不可用工具。
+      const childMemoryRoot =
+        persistentMemory?.rootDir ??
+        resolveEnabledProjectMemoryRoot(
+          this.config,
+          this.config.workspacePath ?? this.workspaceRoot,
+        );
+      const childProjectMemoryAvailable = Boolean(
+        childMemoryRoot && childFileSystemPort?.projectMemory,
+      );
+      const childToolDisallowlist = childProjectMemoryAvailable
+        ? this.config.toolDisallowlist
+        : [
+            ...new Set([
+              ...(this.config.toolDisallowlist ?? []),
+              MEMORY_SEARCH_TOOL_NAME,
+              MEMORY_HISTORY_TOOL_NAME,
+              MEMORY_REVIEW_TOOL_NAME,
+            ]),
+          ];
       const childMcpAccess = await resolveSubagentMcpAccess.call(
         this,
         request,
@@ -182,6 +213,7 @@ export function createDefaultSubagentPort(
         this,
         request,
         childMcpAccess.snapshot?.tools.map((descriptor) => toMcpToolName(descriptor)) ?? [],
+        childToolDisallowlist,
       );
       validateSubagentMcpRequirements(request, childToolAllowlist, childMcpAccess);
       const childMode = resolveSubagentPermissionMode(
@@ -287,6 +319,16 @@ export function createDefaultSubagentPort(
               workspaceIdentity:
                 this.config.workspaceIdentity ??
                 (this.config.memory?.workspaceIdentity?.trim() as WorkspaceId | undefined),
+              ...(this.config.memory?.workspaceIdentity
+                ? {
+                    // 仅透传记忆账本作用域身份供只读 MemoryHistory(effects) 对齐 workspaceKey；
+                    // enabled 保持 false，避免子会话重复注入 MEMORY.md 或触发自动记忆抽取。
+                    memory: {
+                      enabled: false,
+                      workspaceIdentity: this.config.memory.workspaceIdentity,
+                    },
+                  }
+                : {}),
               workspaceBinding: this.config.workspaceBinding,
               remoteSessionId: this.config.remoteSessionId,
               clientMode: this.config.clientMode,
@@ -332,7 +374,7 @@ export function createDefaultSubagentPort(
               // toolset 不能再依赖 DEFAULT_SUBAGENT_TYPE，否则默认通用 agent 会被误降级为只读搜索工具面。
               toolset: builtInExplore ? "explore" : "main",
               toolAllowlist: childToolAllowlist,
-              toolDisallowlist: this.config.toolDisallowlist,
+              toolDisallowlist: childToolDisallowlist,
               embeddedSearchBackend: this.config.embeddedSearchBackend,
               nativeSearchEnhancementsEnabled: this.config.nativeSearchEnhancementsEnabled,
               subagents: {
@@ -378,13 +420,19 @@ export function createDefaultSubagentPort(
               // 桌面 UI 只认识父 task 的 sessionId。派生收敛在 deriveChildClientPorts 一处，
               // dwf actor 与 legacy workflow child 走同一条。
               ...ports,
-              coordinatorResponsePort: createCoordinatorResponsePort({
-                agentId: request.agentId,
-                agentType: request.agentType,
-                childSessionId: request.sessionId,
-                parentToolCallId,
-                enqueue: (input) => this.enqueueSubagentMessage(input),
-              }),
+              // 根因：前台同步子智能体运行期间父会话正阻塞等待 Agent 返回，无法在中途消费队列消息；
+              // 仅在后台子智能体（request.background === true）注入 coordinatorResponsePort 并暴露 RespondToCoordinator。
+              ...(request.background
+                ? {
+                    coordinatorResponsePort: createCoordinatorResponsePort({
+                      agentId: request.agentId,
+                      agentType: request.agentType,
+                      childSessionId: request.sessionId,
+                      parentToolCallId,
+                      enqueue: (input) => this.enqueueSubagentMessage(input),
+                    }),
+                  }
+                : {}),
               // Explore 使用独立只读权限配置；general-purpose 和自定义 agent 继承父权限服务。
               permissionService: builtInExplore
                 ? new PermissionService(defaultPermissionConfig)
@@ -398,15 +446,14 @@ export function createDefaultSubagentPort(
                 : undefined,
               resolveGitContext: this.resolveGitContext,
               resolveGitAccount: this.resolveGitAccount,
-              fileSystemPort:
-                this.resolveProjectToolScope?.("Read", {})?.fileSystemPort ?? deps.fileSystemPort,
+              fileSystemPort: childFileSystemPort,
               // Explore 子运行时会暴露 WebFetch，但之前没有继承主 runtime 的
               // HTTP client port，导致工具在真正发请求前抛出配置错误，而不是网络请求失败。
               httpClientPort: deps.httpClientPort,
               imageProcessorPort: deps.imageProcessorPort,
               pdfDocumentPort: deps.pdfDocumentPort,
               videoProcessorPort: deps.videoProcessorPort,
-              memoryRoot: persistentMemory?.rootDir,
+              memoryRoot: childMemoryRoot,
               mcpPort: childMcpAccess.port,
               skillPort: childSkillPort,
               artifactStore: deps.artifactStore,
@@ -619,11 +666,14 @@ function resolveSubagentToolAllowlist(
   this: AgentRuntimeInternal,
   request: ExploreSubagentRuntimeRequest,
   visibleMcpToolNames: readonly string[],
+  effectiveParentDisallowlist: readonly string[] | undefined = this.config.toolDisallowlist,
 ): readonly string[] {
   const disallowedRules = buildSubagentChildDisallowRules([
-    ...(this.config.toolDisallowlist ?? []),
+    ...(effectiveParentDisallowlist ?? []),
     ...(request.disallowedTools ?? []),
   ]);
+  const maybeAppendCoordinatorTool = (names: readonly string[]): readonly string[] =>
+    request.background ? appendCoordinatorResponseTool(names) : names;
   const inheritsAvailableTools =
     request.allowedTools.length === 0 || request.allowedTools.includes("*");
   if (inheritsAvailableTools) {
@@ -639,18 +689,18 @@ function resolveSubagentToolAllowlist(
         .map((tool) => tool.name),
       ...parentAllowedMcpToolNames,
     ];
-    return appendCoordinatorResponseTool(
+    return maybeAppendCoordinatorTool(
       [...new Set(availableToolNames)]
         .filter((toolName) => !isSubagentDispatchToolName(toolName))
         .filter((toolName) => filterSubagentChildToolNames([toolName], disallowedRules).length > 0),
     );
   }
   if (request.allowedTools.length > 0) {
-    return appendCoordinatorResponseTool(
+    return maybeAppendCoordinatorTool(
       filterSubagentChildToolNames(request.allowedTools, disallowedRules),
     );
   }
-  return appendCoordinatorResponseTool([]);
+  return maybeAppendCoordinatorTool([]);
 }
 
 function filterMcpToolNamesByParentAllowlist(

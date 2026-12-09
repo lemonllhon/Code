@@ -64,6 +64,22 @@ export async function hydratePublisherForRead(
 ): Promise<ConversationTopicPublisher> {
   const ready = gateway.readyFlights.get(sessionId);
   if (ready) return ready;
+  const inFlight = gateway.hydrationInFlight.get(sessionId);
+  if (inFlight) return inFlight;
+  const existing = gateway.publishers.get(sessionId);
+  // 根因：活跃 publisher 因丢流进入 contentRepairs 节流补读周期（droppedContentStreamEventCount > 0）时，
+  // 只读查询（如 SessionPane 的 refreshPlans -> v4/conversation/plans）若穿透触发 performHydration，
+  // 会不断旋转 logEpoch 并向订阅者广播未修复的全量 snapshot，前端收到 snapshot 后递增 planDirectoryRevision
+  // 再次调用 refreshPlans，形成 ~22Hz 死循环重刷与侧栏高频闪烁。
+  // 修复依据：运行期丢流补读由 observeContentRepair（首丢、指数退避 model-step、终态）与显式 resync 唯一调度；
+  // 只读查询对已存在且处于 contentRepairs 托管中的活跃 publisher 直接复用当前投影，不越权触发重水合。
+  if (
+    existing &&
+    (gateway.hydratedSessions.has(sessionId) ||
+      (hasLiveConversation(gateway, sessionId) && gateway.contentRepairs.has(sessionId)))
+  ) {
+    return existing;
+  }
   if (!hasLiveConversation(gateway, sessionId) && !gateway.host.loadPersistedEvents)
     throw new Error(`fault.history.sessionNotFound: ${sessionId}`);
   const publisher = await hydratePublisher(gateway, sessionId);
@@ -368,6 +384,8 @@ export async function performHydration(
     await seedPublisherUsage(gateway, sessionId, publisher, persistedMessages);
   if (gateway.disposed || buffer.cancelled || gateway.publishers.get(sessionId) !== publisher)
     throw new Error(`v4 hydration cancelled for session ${sessionId}`);
+  const repairStillIncomplete =
+    repairingContent && publisher.getDroppedContentStreamEventCount() > 0;
   if (publisher.getDroppedContentStreamEventCount() === 0) {
     gateway.hydratedSessions.add(sessionId);
     if (repair && gateway.contentRepairs.get(sessionId) === repair)
@@ -375,7 +393,10 @@ export async function performHydration(
   } else {
     gateway.hydratedSessions.delete(sessionId);
   }
-  flushRehydratedConversation(gateway, sessionId, publisher, repairingContent);
+  // 丢流补读仍未恢复时不向在线订阅推送残缺替换快照，避免无效快照触发前端重复刷新。
+  if (!repairStillIncomplete) {
+    flushRehydratedConversation(gateway, sessionId, publisher, repairingContent);
+  }
   if (sequenceState.pendingByRawSeq.size) gateway.onRawSequenceRebuilt(sessionId);
   publishCurrentSummaryToIndex(gateway, sessionId);
   return publisher;
