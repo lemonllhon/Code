@@ -46,6 +46,16 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.0.6 集成终端 Shell 解耦发行（2026-12-09）
+
+- 根 `package.json` 的桌面版本由 `6.0.5` 更新为 `6.0.6`（用户指定版本）。源码基线 `HEAD` 为 `5820c3db2fb36e70f575aa9285ec7803472ad668`，相对上一版发行提交 `v6.0.5^{}` 新增 2 个源码提交：`ffc23032 feat(terminal,agent,ui): decouple integrated terminal shell from Agent runtime and remove composer shell badge`、`5820c3db chore(ui): simplify integrated terminal shell setting description`（18 文件，`+59/-307`），把集成终端 shell 从 Agent runtime 解耦、移除 composer shell 徽标；`v6.0.3`/`v6.0.4` 发行提交此前已并入 `L-GO`，本版不重复引入。主工作树无关未提交改动全部原样保留。
+- 本版范围内 OAuth Worker 产物未变：`worker-source.ts` 在基线与重生成库存中均为 SHA-256 `c3f341a9b1c695b88b59ef828b2084254d89513e93a6f8003b50ac6d6fd718d6`（内嵌负载 3068216 字节）。干净发行树连续两次 `node scripts/build-auth-plugin-worker.mjs` 均输出 `(unchanged)`，本版无需单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 为 `3136 inputs verified; 19 recorded material gaps retained`。版本升级后重生成库存：输入总数仍为 3136，唯一变化是根 manifest `package.json` 哈希 `64cdfd8c3428d3cbd73eb061a0af557384c21ff168e278a2973a971b32107cab` → `dff741f9de7e30df19e8a762625b7bb46789179cb28338465d75fe5b4fe99e3d`；`patches/@arms__rum-electron@0.0.3.patch` 在生成器写出工作区 CRLF 摘要 `dc88933f5ea4f4b902101d61f1ec3aa264962357ee456d70f597af8fea719e99` 后恢复为 Git 对象字节哈希 `36855354851ea495bc47a03340b0484ff62836b739cad56904b8a69f18e2ae97`。`copied` 仍为 50 项且无引用变化，`THIRD-PARTY-NOTICES.md` 未变化（1202 包版本／50 复制组件／18 原生归档，2043073 字节，SHA-256 `82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f`）。
+- 提交与门禁验证：全仓 `pnpm lint` 通过（0 error；`@lcode/core` 1 项既有 `unicorn(no-useless-fallback-in-spread)` warning）；`pnpm architecture:check -- --changed` 为 0 violation；`pnpm typecheck`（8 GiB 堆）27/27 成功；`pnpm test:release` 为 237 tests、234 pass、0 fail、3 skipped；`pnpm test:remote-assets` 44/44 通过；`cargo test --workspace` 与 `cargo clippy --workspace -- -D warnings` 在 `crates/lcode-execd` 下通过（0 警告）；`node scripts/licenses.mjs check` 通过（1711 个实装包、构建依赖复核 26 项、19 项材料缺口仅作记录），发行相关文件 `oxfmt --check` 通过。以上门禁在隔离并行工作区改动的纯发行树上执行。
+- 发行输入以提交对象为准：提交前 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交与新建附注 tag `v6.0.6` 生成后用 `--source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.0.6 --version=6.0.6` 复核；不以 Windows CRLF 工作区字节为准。
+- 新建附注 tag `v6.0.6`，推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`。`cfworker-remote` 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA，只推送 `refs/heads/main`。另按用户要求把 `L-GO` 分支推送至 `origin`（`git.lemon.vin`）的 `main`。不向 `lemon-casino/LemonCode` 推送，不移动或覆盖既有 tag。
+- 验收：远端 tag 解引用后的 SHA 等于该 tag 指向的提交，`cfworker-remote` 的 `public` 聚合哈希与 tag 树构建产物一致，`origin/main` 指向发行提交。
+
 ### v6.0.5 原生执行缓存与上下文蒸馏工具发行（2026-12-09）
 
 - 根 `package.json` 的桌面版本由 `5.4.0` 更新为 `6.0.5`（用户指定版本）。`v6.0.4` 的发行提交 `e81818c` 仅存在于独立 tag 树，未并入 `L-GO`；当前源码基线 `HEAD` 为 `f9299dbca40903fecd81268fb8d746e72f9402df`，相对 `491227fb` 新增 1 个提交：`f9299dbc feat(exec,ui,remote): add tree-sitter Outline cache, fast read-only Bash, build distiller, UI batch cards, and remote execd assets`（30 文件，`+1879/-301`；详见 [native-execution-daemon.md](native-execution-daemon.md)）。为避免丢失该源码增量，本版发行树以 `f9299dbc` 为源码基线，上一版发行记录随本 spec 一并保留；主工作树无关未提交改动全部原样保留。
