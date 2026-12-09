@@ -43,7 +43,10 @@ pub fn extract_outline_from_path_with_cache(
 
     let bytes = cache.read_file_bytes(path)?;
     if is_probably_binary(&bytes) {
-        return Err(format!("{}: binary file cannot be outlined", path.display()));
+        return Err(format!(
+            "{}: binary file cannot be outlined",
+            path.display()
+        ));
     }
     let text = decode_bytes_with_encoding(&bytes, None)?;
     let lang = detect_language(path);
@@ -255,7 +258,14 @@ fn outline_python(lines: &[&str], cap: usize) -> Vec<OutlineSymbol> {
         let (kind, rest) = if let Some(r) = trimmed.strip_prefix("class ") {
             ("class", r)
         } else if let Some(r) = trimmed.strip_prefix("async def ") {
-            (if indent == 0 { "async_function" } else { "method" }, r)
+            (
+                if indent == 0 {
+                    "async_function"
+                } else {
+                    "method"
+                },
+                r,
+            )
         } else if let Some(r) = trimmed.strip_prefix("def ") {
             (if indent == 0 { "function" } else { "method" }, r)
         } else {
@@ -417,7 +427,11 @@ fn match_ts_js_decl(s: &str, depth: i32) -> Option<(String, String)> {
             if let Some(r) = rest.strip_prefix(kw) {
                 let name = take_ident(r);
                 if !name.is_empty() {
-                    let kind = if r.contains("=>") { "function" } else { "const" };
+                    let kind = if r.contains("=>") {
+                        "function"
+                    } else {
+                        "const"
+                    };
                     return Some((kind.to_string(), name));
                 }
             }
@@ -491,7 +505,14 @@ fn match_rust_decl(s: &str, depth: i32) -> Option<(String, String)> {
                 r = r[gt + 1..].trim_start();
             }
         }
-        let target = r.split('{').next().unwrap_or(r).split("where").next().unwrap_or(r).trim();
+        let target = r
+            .split('{')
+            .next()
+            .unwrap_or(r)
+            .split("where")
+            .next()
+            .unwrap_or(r)
+            .trim();
         if !target.is_empty() {
             return Some(("impl".to_string(), target.to_string()));
         }
@@ -540,8 +561,18 @@ fn match_go_decl(s: &str, depth: i32) -> Option<(String, String)> {
 fn match_javac_decl(s: &str, depth: i32) -> Option<(String, String)> {
     let mut rest = s;
     for kw in [
-        "public ", "private ", "protected ", "internal ", "static ", "final ", "abstract ",
-        "virtual ", "override ", "synchronized ", "inline ", "constexpr ",
+        "public ",
+        "private ",
+        "protected ",
+        "internal ",
+        "static ",
+        "final ",
+        "abstract ",
+        "virtual ",
+        "override ",
+        "synchronized ",
+        "inline ",
+        "constexpr ",
     ] {
         while let Some(r) = rest.strip_prefix(kw) {
             rest = r.trim_start();
@@ -739,8 +770,14 @@ where
 }
 "#;
         let rs = extract_outline_from_str(rs_src, "rust", 50);
-        assert!(rs.symbols.iter().any(|s| s.kind == "struct" && s.name == "Engine"));
-        assert!(rs.symbols.iter().any(|s| s.kind == "impl" && s.name == "Engine<T>"));
+        assert!(rs
+            .symbols
+            .iter()
+            .any(|s| s.kind == "struct" && s.name == "Engine"));
+        assert!(rs
+            .symbols
+            .iter()
+            .any(|s| s.kind == "impl" && s.name == "Engine<T>"));
         assert!(rs
             .symbols
             .iter()
@@ -756,7 +793,10 @@ class Worker:
         return True
 "#;
         let py = extract_outline_from_str(py_src, "python", 50);
-        assert!(py.symbols.iter().any(|s| s.kind == "class" && s.name == "Worker"));
+        assert!(py
+            .symbols
+            .iter()
+            .any(|s| s.kind == "class" && s.name == "Worker"));
         let py_method = py
             .symbols
             .iter()

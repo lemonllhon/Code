@@ -30,7 +30,8 @@ fn kill_process_group(pgid: i32) {
 pub fn run_unix_process(mut req: OsSpawnRequest) -> ExecOutcome {
     let started = Instant::now();
     if req.cancel.is_cancelled() {
-        let mut out = make_spawn_error_outcome("Execution cancelled before spawn".to_string(), started);
+        let mut out =
+            make_spawn_error_outcome("Execution cancelled before spawn".to_string(), started);
         out.status = ExecStatus::Cancelled;
         out.cancelled = true;
         return out;

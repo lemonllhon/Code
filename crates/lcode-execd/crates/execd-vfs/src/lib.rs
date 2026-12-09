@@ -107,15 +107,19 @@ impl WorkspaceCache {
 
         if enabled {
             let weak = Arc::downgrade(&cache);
-            let watcher_res = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
-                if let Ok(event) = res {
-                    if event.kind.is_modify() || event.kind.is_create() || event.kind.is_remove() {
-                        if let Some(c) = weak.upgrade() {
-                            c.handle_fs_event(&event);
+            let watcher_res =
+                notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
+                    if let Ok(event) = res {
+                        if event.kind.is_modify()
+                            || event.kind.is_create()
+                            || event.kind.is_remove()
+                        {
+                            if let Some(c) = weak.upgrade() {
+                                c.handle_fs_event(&event);
+                            }
                         }
                     }
-                }
-            });
+                });
             if let Ok(w) = watcher_res {
                 *cache.watcher.lock() = Some(w);
             }
@@ -229,8 +233,7 @@ impl WorkspaceCache {
     }
 
     pub fn read_file_bytes(&self, path: &Path) -> Result<Arc<[u8]>, String> {
-        let meta = fs::metadata(path)
-            .map_err(|e| format!("{}: {}", path.display(), e))?;
+        let meta = fs::metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
         if !meta.is_file() {
             return Err(format!("{}: not a regular file", path.display()));
         }
@@ -498,7 +501,10 @@ pub fn translate_input_path(raw: &str, cwd: &Path) -> PathBuf {
             return h;
         }
     }
-    if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
         if let Some(h) = home_dir() {
             return h.join(rest);
         }
@@ -563,10 +569,7 @@ pub fn is_protected_memory_path(path: &Path) -> bool {
         .collect();
     for window in segs.windows(2) {
         if window[0] == ".lcode"
-            && matches!(
-                window[1].as_str(),
-                "memory" | "memories" | "memory-state"
-            )
+            && matches!(window[1].as_str(), "memory" | "memories" | "memory-state")
         {
             return true;
         }
@@ -642,15 +645,25 @@ fn resolve_with_existing_ancestors(path: &Path) -> PathBuf {
 pub fn is_path_within(child: &Path, root: &Path) -> bool {
     #[cfg(windows)]
     {
-        let c = child.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-        let mut r = root.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+        let c = child
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase();
+        let mut r = root
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase();
         if r.ends_with('\\') && r.len() > 3 {
             r.pop();
         }
         if c == r {
             return true;
         }
-        let prefix = if r.ends_with('\\') { r } else { format!("{}\\", r) };
+        let prefix = if r.ends_with('\\') {
+            r
+        } else {
+            format!("{}\\", r)
+        };
         c.starts_with(&prefix)
     }
     #[cfg(not(windows))]
@@ -736,18 +749,35 @@ mod tests {
         let bad = resolve_scoped_path("../../outside.txt", &root, Some(&root), PathAccess::Read);
         assert!(matches!(bad, Err(ScopeError::OutsideWorkspace(_))));
 
-        let mem_read =
-            resolve_scoped_path(".lcode/memory/MEMORY.md", &root, Some(&root), PathAccess::Read);
-        assert!(mem_read.is_ok(), "Tier-0 reads on workspace memory remain allowed");
-        let mem_write =
-            resolve_scoped_path(".lcode/memory/MEMORY.md", &root, Some(&root), PathAccess::Write);
-        assert!(matches!(mem_write, Err(ScopeError::ProtectedMemoryWrite(_))));
+        let mem_read = resolve_scoped_path(
+            ".lcode/memory/MEMORY.md",
+            &root,
+            Some(&root),
+            PathAccess::Read,
+        );
+        assert!(
+            mem_read.is_ok(),
+            "Tier-0 reads on workspace memory remain allowed"
+        );
+        let mem_write = resolve_scoped_path(
+            ".lcode/memory/MEMORY.md",
+            &root,
+            Some(&root),
+            PathAccess::Write,
+        );
+        assert!(matches!(
+            mem_write,
+            Err(ScopeError::ProtectedMemoryWrite(_))
+        ));
         let state_write = resolve_scoped_path(
             ".lcode/memory-state/journal/x.json",
             &root,
             Some(&root),
             PathAccess::Write,
         );
-        assert!(matches!(state_write, Err(ScopeError::ProtectedMemoryWrite(_))));
+        assert!(matches!(
+            state_write,
+            Err(ScopeError::ProtectedMemoryWrite(_))
+        ));
     }
 }

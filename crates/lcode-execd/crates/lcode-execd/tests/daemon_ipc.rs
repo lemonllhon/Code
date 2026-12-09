@@ -114,7 +114,8 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         force_external: false,
         builtin_only: false,
     });
-    let r1_done = daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "r1"));
+    let r1_done =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "r1"));
     if let ServerFrame::Completed { outcome, .. } = r1_done {
         assert_eq!(outcome.engine, ExecEngineKind::Builtin);
         assert!(outcome.stdout.text.contains("return 1;"));
@@ -132,7 +133,8 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         id: "inv1".to_string(),
         paths: vec![sample_ts.to_string_lossy().into_owned()],
     });
-    let _ = daemon.recv_until_id(|f| matches!(f, ServerFrame::InvalidateAck { id, .. } if id == "inv1"));
+    let _ = daemon
+        .recv_until_id(|f| matches!(f, ServerFrame::InvalidateAck { id, .. } if id == "inv1"));
 
     daemon.send(&ClientRequest::ExecRun {
         id: "r2".to_string(),
@@ -171,7 +173,8 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         symbols,
         error,
         ..
-    } = daemon.recv_until_id(|f| matches!(f, ServerFrame::OutlineCompleted { id, .. } if id == "o1"))
+    } = daemon
+        .recv_until_id(|f| matches!(f, ServerFrame::OutlineCompleted { id, .. } if id == "o1"))
     {
         assert!(error.is_none());
         assert_eq!(language, "typescript");
@@ -284,7 +287,8 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         force_external: false,
         builtin_only: true,
     });
-    let _ = daemon.recv_until_id(|f| matches!(f, ServerFrame::FallbackExternal { id } if id == "fb1"));
+    let _ =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::FallbackExternal { id } if id == "fb1"));
 
     // 6. Graceful Shutdown
     daemon.send(&ClientRequest::Shutdown {

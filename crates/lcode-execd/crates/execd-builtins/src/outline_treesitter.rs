@@ -120,7 +120,10 @@ fn visit_ts_top_node(
             if let Some(decl) = node.child_by_field_name("declaration") {
                 visit_ts_top_node(source, decl, Some(span_node), cap, out);
             } else if let Some(val) = node.child_by_field_name("value") {
-                if matches!(val.kind(), "function_expression" | "arrow_function" | "class") {
+                if matches!(
+                    val.kind(),
+                    "function_expression" | "arrow_function" | "class"
+                ) {
                     push_symbol(
                         out,
                         "default",
@@ -199,10 +202,9 @@ fn visit_ts_top_node(
                 }
                 let val = decl.child_by_field_name("value");
                 let (kind, body) = match val.map(|v| v.kind()) {
-                    Some("arrow_function" | "function_expression" | "generator_function") => (
-                        "function",
-                        val.and_then(|v| v.child_by_field_name("body")),
-                    ),
+                    Some("arrow_function" | "function_expression" | "generator_function") => {
+                        ("function", val.and_then(|v| v.child_by_field_name("body")))
+                    }
                     _ => ("const", None),
                 };
                 let sig = if let Some(b) = body {
@@ -320,7 +322,11 @@ fn collect_rust_items(
                 };
                 let raw_type = collapse_ws(node_slice(source, ty_node));
                 let impl_label = if let Some(tr_node) = item.child_by_field_name("trait") {
-                    format!("{} for {}", collapse_ws(node_slice(source, tr_node)), raw_type)
+                    format!(
+                        "{} for {}",
+                        collapse_ws(node_slice(source, tr_node)),
+                        raw_type
+                    )
                 } else {
                     raw_type.clone()
                 };
@@ -402,11 +408,8 @@ fn collect_python_items(
                 } else {
                     ("function", name)
                 };
-                let sig = signature_until_body(
-                    source,
-                    span_node,
-                    def_node.child_by_field_name("body"),
-                );
+                let sig =
+                    signature_until_body(source, span_node, def_node.child_by_field_name("body"));
                 push_symbol(out, kind, full_name, sig, span_node);
             }
             "class_definition" => {

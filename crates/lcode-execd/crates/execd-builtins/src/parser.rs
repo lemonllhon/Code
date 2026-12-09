@@ -471,8 +471,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
             };
 
             if ch == '<' {
-                if fd_num.is_some()
-                    || (i + 1 < len && (chars[i + 1] == '<' || chars[i + 1] == '('))
+                if fd_num.is_some() || (i + 1 < len && (chars[i + 1] == '<' || chars[i + 1] == '('))
                 {
                     return Err(());
                 }

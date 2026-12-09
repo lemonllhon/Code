@@ -170,8 +170,9 @@ async fn run_daemon_loop() {
                     let fence = workspace_root.as_deref().map(Path::new);
                     match resolve_scoped_path(&path, &cwd, fence, PathAccess::Read)
                         .map_err(|e| e.to_string())
-                        .and_then(|resolved| extract_outline_from_path(&resolved, max_symbols.unwrap_or(500)))
-                    {
+                        .and_then(|resolved| {
+                            extract_outline_from_path(&resolved, max_symbols.unwrap_or(500))
+                        }) {
                         Ok(res) => {
                             w.send(&ServerFrame::OutlineCompleted {
                                 id,
@@ -297,7 +298,10 @@ fn execute_single_request(
     };
     if !resolved_cwd.is_dir() {
         return Some(make_spawn_error_outcome(
-            format!("Working directory does not exist: {}", resolved_cwd.display()),
+            format!(
+                "Working directory does not exist: {}",
+                resolved_cwd.display()
+            ),
             started,
         ));
     }
@@ -612,7 +616,13 @@ async fn execute_dag_batch(
 
 fn sanitize_env_id(id: &str) -> String {
     id.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -637,8 +647,22 @@ fn run_doctor() {
     timings.sort();
     let median_us = timings[timings.len() / 2];
 
-    println!("lcode-execd {} ({}/{})", VERSION, std::env::consts::OS, std::env::consts::ARCH);
-    println!("  builtin median latency : {:.3} ms", median_us as f64 / 1000.0);
-    println!("  vfs cache generation   : {}", WorkspaceCache::global().generation());
-    println!("  doctor elapsed         : {} ms", started.elapsed().as_millis());
+    println!(
+        "lcode-execd {} ({}/{})",
+        VERSION,
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    println!(
+        "  builtin median latency : {:.3} ms",
+        median_us as f64 / 1000.0
+    );
+    println!(
+        "  vfs cache generation   : {}",
+        WorkspaceCache::global().generation()
+    );
+    println!(
+        "  doctor elapsed         : {} ms",
+        started.elapsed().as_millis()
+    );
 }

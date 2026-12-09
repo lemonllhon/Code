@@ -229,16 +229,21 @@ fn quote_windows_arg(arg: &str) -> String {
     out
 }
 
-fn build_command_line(program: &str, args: &[String], env: &HashMap<String, String>) -> (Option<Vec<u16>>, Vec<u16>) {
-    let resolved_prog = if Path::new(program).is_absolute() || program.contains('\\') || program.contains('/') {
-        if Path::new(program).is_file() {
-            Some(program.to_string())
+fn build_command_line(
+    program: &str,
+    args: &[String],
+    env: &HashMap<String, String>,
+) -> (Option<Vec<u16>>, Vec<u16>) {
+    let resolved_prog =
+        if Path::new(program).is_absolute() || program.contains('\\') || program.contains('/') {
+            if Path::new(program).is_file() {
+                Some(program.to_string())
+            } else {
+                None
+            }
         } else {
-            None
-        }
-    } else {
-        find_in_path(program, env)
-    };
+            find_in_path(program, env)
+        };
 
     let effective_prog = resolved_prog.as_deref().unwrap_or(program);
     let is_batch = effective_prog.to_ascii_lowercase().ends_with(".cmd")
@@ -256,7 +261,10 @@ fn build_command_line(program: &str, args: &[String], env: &HashMap<String, Stri
             inner.push_str(&quote_windows_arg(a));
         }
         let full = format!("\"{}\" /d /s /c \"{}\"", comspec, inner);
-        return (Some(to_wide_nul(OsStr::new(comspec))), to_wide_nul(OsStr::new(&full)));
+        return (
+            Some(to_wide_nul(OsStr::new(comspec))),
+            to_wide_nul(OsStr::new(&full)),
+        );
     }
 
     let mut cmdline = quote_windows_arg(effective_prog);
@@ -274,7 +282,8 @@ fn build_command_line(program: &str, args: &[String], env: &HashMap<String, Stri
 pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
     let started = Instant::now();
     if req.cancel.is_cancelled() {
-        let mut out = make_spawn_error_outcome("Execution cancelled before spawn".to_string(), started);
+        let mut out =
+            make_spawn_error_outcome("Execution cancelled before spawn".to_string(), started);
         out.status = ExecStatus::Cancelled;
         out.cancelled = true;
         return out;
@@ -282,7 +291,8 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
 
     let env_map = build_merged_env(req.env.as_ref());
     let prepared = prepare_command_argv(&req.command, &env_map);
-    let (app_name_wide, mut cmdline_wide) = build_command_line(&prepared.program, &prepared.args, &env_map);
+    let (app_name_wide, mut cmdline_wide) =
+        build_command_line(&prepared.program, &prepared.args, &env_map);
     let env_block = build_environment_block(&env_map);
     let cwd_wide = to_wide_nul(req.cwd.as_os_str());
 
@@ -353,7 +363,10 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
         let os_err = unsafe { GetLastError() };
         let _ = consume_captured_cwd(prepared.cwd_capture_file);
         return make_spawn_error_outcome(
-            format!("CreateProcessW failed for '{}': OS error {}", prepared.program, os_err),
+            format!(
+                "CreateProcessW failed for '{}': OS error {}",
+                prepared.program, os_err
+            ),
             started,
         );
     }
@@ -368,18 +381,18 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
         }
         let _ = consume_captured_cwd(prepared.cwd_capture_file);
         return make_spawn_error_outcome(
-            format!("AssignProcessToJobObject failed: {}", unsafe { GetLastError() }),
+            format!("AssignProcessToJobObject failed: {}", unsafe {
+                GetLastError()
+            }),
             started,
         );
     }
 
     let job_for_cancel = Arc::clone(&job);
     let wake_for_cancel = Arc::clone(&wake_event);
-    req.cancel.on_cancel(move || {
-        unsafe {
-            TerminateJobObject(job_for_cancel.raw(), 130);
-            SetEvent(wake_for_cancel.raw());
-        }
+    req.cancel.on_cancel(move || unsafe {
+        TerminateJobObject(job_for_cancel.raw(), 130);
+        SetEvent(wake_for_cancel.raw());
     });
 
     if unsafe { ResumeThread(thread_handle.0) } == u32::MAX {
@@ -405,15 +418,8 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
                 let mut written: u32 = 0;
                 let chunk = &stdin_bytes[offset..];
                 let to_write = chunk.len().min(64 * 1024) as u32;
-                let ok = unsafe {
-                    WriteFile(
-                        h,
-                        chunk.as_ptr(),
-                        to_write,
-                        &mut written,
-                        null_mut(),
-                    )
-                };
+                let ok =
+                    unsafe { WriteFile(h, chunk.as_ptr(), to_write, &mut written, null_mut()) };
                 if ok == 0 || written == 0 {
                     break;
                 }

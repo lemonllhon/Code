@@ -12,10 +12,10 @@ use execd_protocol::{
 };
 use parking_lot::{Condvar, Mutex};
 
-#[cfg(windows)]
-mod win;
 #[cfg(unix)]
 mod unix;
+#[cfg(windows)]
+mod win;
 
 pub const DEFAULT_MAX_INLINE_BYTES: usize = 30_000;
 pub const TAIL_PREVIEW_BYTES: usize = 4_096;
@@ -744,7 +744,11 @@ mod tests {
         let out = run_external_process(req);
         let elapsed = started.elapsed();
         assert_eq!(out.status, ExecStatus::Completed);
-        assert!(out.stdout.text.contains("READY_FAST"), "got: {:?}", out.stdout.text);
+        assert!(
+            out.stdout.text.contains("READY_FAST"),
+            "got: {:?}",
+            out.stdout.text
+        );
         assert!(
             elapsed < Duration::from_millis(2_500),
             "expected fast orphan drain (<2.5s), took {:?}",
@@ -784,21 +788,33 @@ mod tests {
 
     #[test]
     fn stream_collector_does_not_touch_disk_unless_truncated() {
-        let tmp_dir = std::env::temp_dir().join(format!("lcode-execd-lazy-io-{}", std::process::id()));
+        let tmp_dir =
+            std::env::temp_dir().join(format!("lcode-execd-lazy-io-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp_dir);
 
         // 1. Small output <= max_inline: parent dir and file MUST NOT be created on disk!
         let small_log = tmp_dir.join("sub1/small.log");
-        let mut c1 = StreamCollector::new(64, Some(small_log.to_string_lossy().into_owned()), Some(1024));
+        let mut c1 = StreamCollector::new(
+            64,
+            Some(small_log.to_string_lossy().into_owned()),
+            Some(1024),
+        );
         c1.push(b"short output\n");
         let out1 = c1.finish();
         assert!(!out1.truncated);
         assert!(out1.artifact_path.is_none());
-        assert!(!small_log.exists(), "lazy StreamCollector must not touch disk when not truncated");
+        assert!(
+            !small_log.exists(),
+            "lazy StreamCollector must not touch disk when not truncated"
+        );
 
         // 2. Large output > max_inline: file IS created lazily and receives 100% of bytes from byte 0!
         let large_log = tmp_dir.join("sub2/large.log");
-        let mut c2 = StreamCollector::new(10, Some(large_log.to_string_lossy().into_owned()), Some(1024));
+        let mut c2 = StreamCollector::new(
+            10,
+            Some(large_log.to_string_lossy().into_owned()),
+            Some(1024),
+        );
         c2.push(b"0123456789ABCDEF");
         c2.push(b"_TAIL");
         let out2 = c2.finish();
