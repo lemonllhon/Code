@@ -19,6 +19,7 @@ import { app, BrowserWindow, ipcMain, Menu, net } from "electron";
 import pkg, { CancellationToken } from "electron-updater";
 import semver from "semver";
 import { logger } from "./logger.js";
+import { configureAutoUpdaterRuntimeDefaults } from "./autoUpdaterRuntimeDefaults.js";
 import { getElectronReleasePlatform, ManifestUpdateProvider } from "./manifestUpdateProvider.js";
 import { openMacUpdateDmgAfterExit } from "./macUpdateInstall.js";
 import { cleanupStartupUpdateCaches } from "./updateCacheCleanup.js";
@@ -1776,17 +1777,11 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
     onError: (scope, error) => logger.warn(`[auto-update] ${scope} cache cleanup failed:`, error),
   });
 
-  // 已下载旧版本后，feed 继续推进到更高版本时，主进程必须先比较远端版本和 ready 版本，
-  // 再决定是否下载。若继续让 electron-updater 自动下载，它只会按当前 app 版本判断，
-  // 导致 `3.1.2` 已 ready `3.1.3` 时每次轮询都可能重复下载 `3.1.3`。
-  autoUpdater.autoDownload = false;
-  // 下载准入后再根据本次最新清单决定是否启用差量。
-  autoUpdater.disableDifferentialDownload = true;
-  // Windows/NSIS 在窗口关闭后会异步启动安装；如果用户紧接着关机，安装器可能被系统中断，
-  // 留下半更新状态并导致下次启动失败，因此要求用户显式点更新。
-  // macOS 由已校验 DMG 显式接管，禁止退出时又触发 Squirrel.Mac 的签名 staging。
-  autoUpdater.autoInstallOnAppQuit = process.platform === "linux";
-  autoUpdater.logger = logger;
+  // 禁自动下载、默认关差量（准入后按清单开启）、关 WebInstaller 告警并屏蔽 electron-updater 高频 debug。
+  configureAutoUpdaterRuntimeDefaults(
+    autoUpdater as typeof autoUpdater & { disableWebInstaller?: boolean },
+    logger,
+  );
   applyManifestUpdateProvider(options);
 
   const triggerCheckForUpdates = (reason: string) => {

@@ -14,7 +14,6 @@ import {
 import {
   IClientConfigService,
   IConversationShareService,
-  ICuaPipSessionService,
   IFileService,
   IFileWatcherService,
   ILCodeAgentService,
@@ -80,6 +79,7 @@ import {
 } from "@lcode/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { createBrowserControlMainBridge } from "./browserControlMainBridge.js";
+import { createCuaPipFocusRelay } from "./cuaPipFocusRelay.js";
 import { materializeBrowserRecordingArtifact } from "./browserRecordingArtifactMaterializer.js";
 import { createHostDatabaseStartup } from "./hostDatabaseStartup.js";
 import {
@@ -1993,9 +1993,14 @@ function disposeAttachedServicePorts(): void {
   windowHostAttachmentRegistry.dispose();
 }
 
+const cuaPipFocusRelay = createCuaPipFocusRelay(() =>
+  logger.warn("[cua-pip-session] focus event dropped: service unavailable"),
+);
+
 async function disposeHostResources(reason: string): Promise<HostShutdownResult> {
   databaseStartup?.dispose();
   pendingStartupAttachments.clear();
+  cuaPipFocusRelay.clear();
   if (hasDisposedHostResources) {
     return (
       (await disposeHostResourcesInFlight) ?? {
@@ -2189,15 +2194,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
   }
 
   if (msg.type === HostMessageTypes.CuaPipFocusChanged) {
-    const service = activeServices?.getOptional(ICuaPipSessionService);
-    if (service) {
-      void service.publishFocus(msg.event);
-    } else {
-      // 取不到服务时过去静默丢弃，focus-changed 于是从链路上凭空消失
-      // （dev 实测 0 条，正式包同期 92 条）。补这条才能把「main 没发」与
-      // 「host 收到了但服务没注册」分开。
-      logger.warn("[cua-pip-session] focus event dropped: service unavailable");
-    }
+    cuaPipFocusRelay.handleFocusChanged(msg.event, activeServices, hasDisposedHostResources);
     return;
   }
 
@@ -2738,6 +2735,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
         wireLocalResourceTelemetry(services);
         hasDisposedHostResources = false;
         disposeHostResourcesInFlight = null;
+        cuaPipFocusRelay.flushReadyServices(services);
         const agentWarmupTargets = resolveHostAgentWarmupTargets(msg);
         // Main 已确定可见本地标签的单目标/空名单；Host 不扫描补位，沿用原初始化单飞。
         agentWarmupTargets.forEach((target, index) => {

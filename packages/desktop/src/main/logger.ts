@@ -1,6 +1,6 @@
 import { mkdir, appendFile } from "node:fs/promises";
 import { join } from "node:path";
-import { formatTimestamp } from "@lcode/shared";
+import { formatTimestamp, resolveLCodeRuntimeEnv } from "@lcode/shared";
 import { createDailyDiagnosticQueue, formatLocalDiagnosticDay } from "@lcode/shared/node";
 import { cleanupDesktopDiagnostics } from "./logRetention.js";
 import { getAppConfigDir, maybeThrowInjectedFsFault } from "@lcode/services/desktop-main";
@@ -74,11 +74,40 @@ function safeConsoleWrite(level: LogLevel, ...args: unknown[]): void {
   }
 }
 
+export function serializeDiagnosticLogArg(arg: unknown): string {
+  if (typeof arg === "string") {
+    return arg;
+  }
+  return JSON.stringify(arg, (_key, value: unknown) => {
+    if (value instanceof Error) {
+      const code = (value as NodeJS.ErrnoException).code;
+      return {
+        name: value.name,
+        message: value.message,
+        ...(typeof code === "string" || typeof code === "number" ? { code } : {}),
+        ...(value.stack ? { stack: value.stack } : {}),
+      };
+    }
+    return value;
+  });
+}
+
+/**
+ * 修复原因：打包后的 Electron 主进程中 `process.env.NODE_ENV` 为 `undefined`，
+ * 旧判据 `process.env.NODE_ENV !== "production"` 在正式安装包下恒为 `true`，导致高频 debug 全部落盘。
+ * 统一改为与 `createServiceLogger` 一致的 `LCODE_RUNTIME_ENV === "development"` 门禁。
+ */
+export function isMainDebugLogEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return resolveLCodeRuntimeEnv(env) === "development";
+}
+
 function write(level: LogLevel, source: string, ...args: unknown[]) {
   const now = new Date();
   const ts = formatTimestamp(now);
   const pid = process.pid;
-  const message = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
+  const message = args.map((a) => serializeDiagnosticLogArg(a)).join(" ");
   const line = `[${ts}] [${level}] [pid:${pid}] [${source}] ${message}\n`;
   const logDir = getLogDir();
   const filePath = join(logDir, `${formatLocalDiagnosticDay(now)}.log`);
@@ -108,7 +137,7 @@ export const logger = {
   },
   // 高频 browser/CDP 等协议细节只在本地开发记录，避免生产日志量与命令流同数量级。
   debug: (...args: unknown[]) => {
-    if (process.env.NODE_ENV !== "production") {
+    if (isMainDebugLogEnabled()) {
       write("debug", "main", ...args);
     }
   },

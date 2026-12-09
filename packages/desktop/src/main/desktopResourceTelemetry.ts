@@ -18,6 +18,7 @@ import { getSharedFinalArmsCustomEventE2EController } from "./desktopArmsCustomE
 import { desktopRuntimeEnv } from "./desktopRuntimeEnv.js";
 import { mainMemoryDiagnosticsRegistry } from "./mainMemoryDiagnostics.js";
 import { addAppResourceTotals, type AppResourceTotals } from "./processResourceAppTotals.js";
+import { mergeProcessRoleMemoryDiagnosticsCounters } from "./processResourceCliSource.js";
 import { PROCESS_RESOURCE_SAMPLE_SOURCES } from "./processResourceSampleSourceRegistry.js";
 import {
   flushPendingProcessResourceSampleSources,
@@ -246,24 +247,21 @@ function logMemorySample(
   logger: ResourceLogger | undefined,
   memoryUsage: NodeJS.MemoryUsage,
   samples: readonly ProcessRoleSample[],
+  now: number,
 ): void {
-  if (!logger) {
-    return;
-  }
+  if (!logger) return;
   try {
-    const counters = mainMemoryDiagnosticsRegistry.collect();
-    for (const sample of samples) {
-      counters[`ws.${sample.role}`] = sample.rssKbTotal;
-    }
     const sample: MemorySample = {
       role: "main",
       ...memoryUsageToSampleFields(memoryUsage),
-      counters,
+      counters: mergeProcessRoleMemoryDiagnosticsCounters(
+        mainMemoryDiagnosticsRegistry.collect(),
+        samples,
+        now,
+      ),
     };
-    const reason = memorySampleWriteGate.evaluate(sample, Date.now());
-    if (reason) {
-      logger.info(formatMemorySampleLine(sample, reason));
-    }
+    const reason = memorySampleWriteGate.evaluate(sample, now);
+    if (reason) logger.info(formatMemorySampleLine(sample, reason));
   } catch {
     // 诊断日志失败只丢当前样本，不影响资源采样与 ARMS 上报。
   }
@@ -307,7 +305,7 @@ function takeSample(logger?: ResourceLogger): void {
   }
 
   if (mainMemoryUsage) {
-    logMemorySample(logger, mainMemoryUsage, samples);
+    logMemorySample(logger, mainMemoryUsage, samples, now);
   }
 
   // 第二阶段：设备级来源要用同一 tick 的精确合计，所以必须等第一阶段全部来源跑完。

@@ -72,6 +72,7 @@ export function ingestCliResourceSample(
   raw: unknown,
   runtimeSurface: ProcessResourceRuntimeSurface,
   environmentKey?: string,
+  now = Date.now(),
 ): void {
   const parsed = agentLaneResourceSampleSchema.safeParse(raw);
   if (!parsed.success) {
@@ -91,7 +92,7 @@ export function ingestCliResourceSample(
   ) {
     return;
   }
-  const receivedAt = Date.now();
+  const receivedAt = now;
   latestSamplesByInstance.set(key, {
     role,
     runtimeSurface,
@@ -237,6 +238,43 @@ function deliverRoleSamples(context: ProcessResourceSampleContext): void {
     if (!group.fresh) continue;
     context.addRoleSample(projectRoleSample(group));
   }
+}
+
+/**
+ * 读取当前未过期 CLI 实例的内存诊断计数器（供 `[memory] role=main` 60s 诊断日志使用）。
+ * 修复原因：ARMS 窗口仅在 60s 新读数到达的那一拍投递 `cli_*`，若与 `memoryLogTick % 6 === 0` 错位会导致本地存活 CLI 漏报，
+ * 且原先未区分 `runtimeSurface` 会将远端 SSH CLI RSS 混入/覆盖本地 `ws.cli_*`。
+ * 此处仅执行过期清理并只读汇总，不修改 `delivered` / `lastDeliveredAt`，不影响 ARMS `sample_count`。
+ */
+export function readActiveCliMemoryDiagnosticsCounters(now = Date.now()): Record<string, number> {
+  purgeExpired(now);
+  const totals = new Map<string, number>();
+  for (const entry of latestSamplesByInstance.values()) {
+    const prefix = entry.runtimeSurface === "remote" ? "remote_ws" : "ws";
+    const counterKey = `${prefix}.${entry.role}`;
+    totals.set(counterKey, (totals.get(counterKey) ?? 0) + entry.sample.rssKb);
+  }
+  const counters: Record<string, number> = {};
+  for (const [key, total] of totals) {
+    counters[key] = roundMetric(total);
+  }
+  return counters;
+}
+
+export function mergeProcessRoleMemoryDiagnosticsCounters(
+  counters: Record<string, number>,
+  samples: readonly ProcessRoleSample[],
+  now = Date.now(),
+): Record<string, number> {
+  for (const sample of samples) {
+    if (sample.role === "cli_chat" || sample.role === "cli_aux") {
+      continue;
+    }
+    const prefix = sample.runtimeSurface === "remote" ? "remote_ws" : "ws";
+    const counterKey = `${prefix}.${sample.role}`;
+    counters[counterKey] = (counters[counterKey] ?? 0) + sample.rssKbTotal;
+  }
+  return Object.assign(counters, readActiveCliMemoryDiagnosticsCounters(now));
 }
 
 export const cliProcessResourceSampleSource: ProcessResourceSampleSource = {
