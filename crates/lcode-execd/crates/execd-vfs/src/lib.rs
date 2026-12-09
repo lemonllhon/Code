@@ -528,26 +528,89 @@ pub fn translate_input_path(raw: &str, cwd: &Path) -> PathBuf {
     }
 }
 
-/// Resolves a path against `cwd` and enforces `workspace_root` boundary if provided,
-/// eagerly resolving symlinks/NTFS junctions on existing ancestor segments so `..` cannot escape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScopeError {
+    /// 目标超出 `workspace_root`：Tier-0 VFS 仅缓存工作区内文件，内建层应零副作用回退外部执行，
+    /// 不得替代 PermissionService 伪造 `exit_code = 1`。
+    OutsideWorkspace(String),
+    /// Tier-0 写内建命中受控工作区记忆目录（`.lcode/memory`、`.lcode/memories`、`.lcode/memory-state`），
+    /// 拒绝由 Tier-0 直接落盘，回退外部执行避免旁路记忆治理层。
+    ProtectedMemoryWrite(String),
+}
+
+impl std::fmt::Display for ScopeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OutsideWorkspace(msg) | Self::ProtectedMemoryWrite(msg) => f.write_str(msg),
+        }
+    }
+}
+
+/// Resolves a path against `cwd` without enforcing a `workspace_root` fence,
+/// eagerly resolving symlinks/NTFS junctions on existing ancestor segments.
+pub fn resolve_unscoped_path(raw: &str, cwd: &Path) -> PathBuf {
+    let candidate = translate_input_path(raw, cwd);
+    resolve_with_existing_ancestors(&candidate)
+}
+
+pub fn is_protected_memory_path(path: &Path) -> bool {
+    let segs: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(os) => Some(os.to_string_lossy().to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect();
+    for window in segs.windows(2) {
+        if window[0] == ".lcode"
+            && matches!(
+                window[1].as_str(),
+                "memory" | "memories" | "memory-state"
+            )
+        {
+            return true;
+        }
+    }
+    for window in segs.windows(3) {
+        if window[0] == ".lcode" && window[1] == "cli" && window[2] == "memories" {
+            return true;
+        }
+    }
+    if segs.last().is_some_and(|last| last == ".lcode")
+        && (path.join("memory").exists()
+            || path.join("memories").exists()
+            || path.join("memory-state").exists())
+    {
+        return true;
+    }
+    false
+}
+
+/// Resolves a path against `cwd` and enforces `workspace_root` boundary and Project Memory write
+/// isolation for Tier-0 builtins, eagerly resolving symlinks/NTFS junctions on existing ancestors.
 pub fn resolve_scoped_path(
     raw: &str,
     cwd: &Path,
     workspace_root: Option<&Path>,
-    _access: PathAccess,
-) -> Result<PathBuf, String> {
-    let candidate = translate_input_path(raw, cwd);
-    let resolved = resolve_with_existing_ancestors(&candidate);
+    access: PathAccess,
+) -> Result<PathBuf, ScopeError> {
+    let resolved = resolve_unscoped_path(raw, cwd);
 
     if let Some(fence) = workspace_root {
         let canonical_fence = resolve_with_existing_ancestors(fence);
         if !is_path_within(&resolved, &canonical_fence) {
-            return Err(format!(
+            return Err(ScopeError::OutsideWorkspace(format!(
                 "Path '{}' escapes workspace boundary '{}'",
                 raw,
                 canonical_fence.display()
-            ));
+            )));
         }
+    }
+    if access == PathAccess::Write && is_protected_memory_path(&resolved) {
+        return Err(ScopeError::ProtectedMemoryWrite(format!(
+            "Path '{}' targets managed Project Memory storage",
+            raw
+        )));
     }
     Ok(resolved)
 }
@@ -671,6 +734,20 @@ mod tests {
         let ok = resolve_scoped_path("sub/file.ts", &root, Some(&root), PathAccess::Read);
         assert!(ok.is_ok());
         let bad = resolve_scoped_path("../../outside.txt", &root, Some(&root), PathAccess::Read);
-        assert!(bad.is_err());
+        assert!(matches!(bad, Err(ScopeError::OutsideWorkspace(_))));
+
+        let mem_read =
+            resolve_scoped_path(".lcode/memory/MEMORY.md", &root, Some(&root), PathAccess::Read);
+        assert!(mem_read.is_ok(), "Tier-0 reads on workspace memory remain allowed");
+        let mem_write =
+            resolve_scoped_path(".lcode/memory/MEMORY.md", &root, Some(&root), PathAccess::Write);
+        assert!(matches!(mem_write, Err(ScopeError::ProtectedMemoryWrite(_))));
+        let state_write = resolve_scoped_path(
+            ".lcode/memory-state/journal/x.json",
+            &root,
+            Some(&root),
+            PathAccess::Write,
+        );
+        assert!(matches!(state_write, Err(ScopeError::ProtectedMemoryWrite(_))));
     }
 }

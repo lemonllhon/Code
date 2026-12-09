@@ -2,6 +2,8 @@
 
 日期：2026-10-02。状态：**首版已实施，定向回归与类型/Lint/架构检查已完成**。实际模型质量与平均费用尚未实测；验证记录和限制见文末。
 
+2026-12-09 增量：补齐 `NodeProjectMemory`（`applyReview` / `undoChange` / `prepareStorage`）向 `NodeFileSystemAdapter.onPathsMutated` 的 VFS 写穿透失效通知，并在 `lcode-execd` Tier-0 内建层对工作区外路径（如 `profile` 记忆根）及 `.lcode/memory*` 写目标执行零副作用回退；同时在不放松字段白名单、来源校验、禁止 `toolCalls` 与拒绝非围栏内嵌提取的前提下，允许生成/独立核验响应提取**唯一闭合** ` ```json ` 围栏块（围栏外仅允许有界纯说明文本且不含额外围栏或裸 `{`/`[` JSON 片段），消除模型附带单句引导语导致的整批 `invalid_response`。
+
 2026-10-21 增量：[Git 实时上下文与项目记忆联动](git-project-memory-integration.md) 通过 request-only `git_context` 提供当前 Host 的无秘密事实，长期 Git 约定与排错经验仍复用原提取、独立核验及 CAS。账号/审批控制字段不成为记忆，context 不进入轮后学习来源。
 
 2026-10-10 增量：[效果观测与排序实验](workspace-memory-effect-observation.md) 增加默认关闭的无正文观测账本与有界排序开关。观察不新增模型请求；原自动提取/独立核验/CAS、外部编辑器和关闭语义不变。明确反馈的用户应答仅用于反馈本身，不成为逐条记忆审批。

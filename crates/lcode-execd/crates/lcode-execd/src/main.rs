@@ -17,7 +17,7 @@ use execd_protocol::{
     BatchJobResult, BatchJobSpec, ClientRequest, CommandSpec, EnvOverlay, ExecOutcome, ExecStatus,
     OutputLimitSpec, ServerFrame, DEFAULT_ORPHAN_DRAIN_MS, PROTOCOL_VERSION,
 };
-use execd_vfs::{resolve_scoped_path, PathAccess, WorkspaceCache};
+use execd_vfs::{resolve_scoped_path, resolve_unscoped_path, PathAccess, WorkspaceCache};
 use parking_lot::Mutex;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -169,6 +169,7 @@ async fn run_daemon_loop() {
                     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
                     let fence = workspace_root.as_deref().map(Path::new);
                     match resolve_scoped_path(&path, &cwd, fence, PathAccess::Read)
+                        .map_err(|e| e.to_string())
                         .and_then(|resolved| extract_outline_from_path(&resolved, max_symbols.unwrap_or(500)))
                     {
                         Ok(res) => {
@@ -291,17 +292,7 @@ fn execute_single_request(
     let fallback_cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let workspace_root = workspace_root_opt.as_ref().map(PathBuf::from);
     let resolved_cwd = match &cwd_opt {
-        Some(raw) if !raw.trim().is_empty() => {
-            match resolve_scoped_path(
-                raw,
-                &fallback_cwd,
-                workspace_root.as_deref(),
-                PathAccess::Read,
-            ) {
-                Ok(p) => p,
-                Err(e) => return Some(make_spawn_error_outcome(e, started)),
-            }
-        }
+        Some(raw) if !raw.trim().is_empty() => resolve_unscoped_path(raw, &fallback_cwd),
         _ => workspace_root.clone().unwrap_or(fallback_cwd),
     };
     if !resolved_cwd.is_dir() {

@@ -13,7 +13,7 @@ Windows / macOS / Linux 跨平台 Agent 高频只读探查与工具链输出面�
 
 ## 2. 状态所有者与事件顺序
 
-- **`FileSystemPort`（`NodeFileSystemAdapter`）**：Agent 文件写入（`Write` / `Edit` / `ApplyPatch`）的唯一落盘入口，负责在写盘完成后通过 `onPathsMutated` 同步通知 `ExecutionPort.invalidatePaths`。
+- **`FileSystemPort`（`NodeFileSystemAdapter` + `NodeProjectMemory`）**：Agent 文件写入（`Write` / `Edit` / `ApplyPatch`）与受控工作区记忆落盘（`applyReview` / `undoChange` / `prepareStorage`）的唯一落盘入口，负责在写盘完成后通过 `onPathsMutated` 同步通知 `ExecutionPort.invalidatePaths`。
 - **`DaemonExecutionAdapter`（`@lcode/adapters/exec`）**：`ExecutionPort` 的本地默认实现，持有单会话 `ExecdClient` 生命周期与 3 次连续握手失败熔断器（`isCircuitOpen`），不可处理或被策略排除的请求无损回退 `NodeExecutionAdapter`。
 - **`WorkspaceCache`（`lcode-execd` 内 `execd-vfs`）**：唯一持有进程内有界文件树、`mtime + size` 校验文本缓存（`64 MiB` 上限）及 `(canonical_path, mtime_ns, size_bytes)` 校验的 AST `Outline` 符号缓存；同时接收写穿透 `invalidate` 帧、外部子进程退出 `invalidate_trees_only()` 与 OS `notify` 异步监听兜底。
 - **`PermissionService`（`@lcode/core`）**：唯一持有 `Bash` 与 `BashBatch` 的权限裁决权；`BashBatch` 继承项目级 `Bash` 规则与 `PreToolUse` / `PostToolUse` Hook 别名，并在 UI 权限预览中完整展示批内全部命令。
@@ -59,6 +59,7 @@ sequenceDiagram
 - 词法/AST 层支持双引号、单引号、`&&`、`||`、`;`、`|`、输入/输出重定向、动态环境变量 `$VAR` / `${VAR}`、上一步退出码 `$?` 与 `cd -`（同步更新 `PWD` / `OLDPWD`）。
 - 仅当整条语句所有命令、参数、标志位均被内建引擎 100% 精确支持（`rg`/`grep`、`fd`/`find`、`cat`/`head`/`tail`/`slice`、`wc`、`ls`/`stat`、`jq`、`sed -i`（保留原文件 `CRLF`/`LF` 与末尾换行）、`diff`、`mkdir -p`、`rm`、`cp -r`、`mv`、`touch`、`iconv -o`、`echo`/`printf`/`pwd`/`cd`/`true`/`false`）时才走零进程内建执行。
 - 遇到任何未实现标志（如 `rg -P`）、命令替换 `$(...)`、反引号、子 Shell `(...)`、通配符或动态命令名时，**必须立即返回 `Unsupported` / `fallback_external` 回退真实 Shell**，严禁静默忽略任何 flag。
+- **工作区边界与受控记忆目录回退契约**：Tier-0 内建引擎仅对 `workspace_root` 内的常规文件提供 VFS 内存加速，不替代 `PermissionService` 伪造权限报错。当命令 `cwd` 或任意参数/重定向路径超出 `workspace_root`（如默认 `profile` 记忆目录 `~/.lcode/cli/memories/...` 或已获授权的外部目录），或写类内建命令（`sed -i`、`rm`、`mv`、`cp`、`mkdir`、`touch`、`tee`、`iconv -o`、输出重定向）目标命中受控记忆目录（`.lcode/memory`、`.lcode/memories`、`.lcode/memory-state`）时，必须在产生任何磁盘副作用前立即返回 `Unsupported` / `fallback_external` 无损回退真实执行路径，严禁伪造 `exit_code = 1` 错误。
 
 ### 3.3 OS 进程组/Job Object 与惰性流落盘（`execd-os`）
 
@@ -89,6 +90,6 @@ sequenceDiagram
 ## 4. 验收场景
 
 1. **内建精确度、`tree-sitter` Outline 与回退门禁**：`execd-builtins` 覆盖管道、动态 `$VAR` / `$?`、`cd -`、`CRLF` `sed -i`、`cp -r`、`iconv -o`、未支持 flag 自动回退，以及 TS/Rust/Python/Go 多行泛型签名、`Class.method` / `Type::method` 限定符号提取与 VFS 符号缓存写穿透失效（`cargo test --workspace`）。
-2. **写穿透零脏读与单条只读 `Bash` 直通**：通过 `Write` / `NodeFileSystemAdapter` 修改文件后 0 ms 内通过 `DaemonExecutionAdapter` / `BashBatch` / `Outline` 读取立即返回新内容；单条只读前台 `Bash`（`fastForegroundEligible`）直通 `lcode-execd` 执行（`daemon-execution-adapter.test.ts`、`native-execution-e2e.test.ts`）。
+2. **写穿透零脏读、越界无损回退与单条只读 `Bash` 直通**：通过 `Write` / `NodeFileSystemAdapter` 或 `NodeProjectMemory`（`applyReview` / `undoChange`）修改文件后 0 ms 内通过 `DaemonExecutionAdapter` / `BashBatch` / `Outline` 读取立即返回新内容；超出 `workspace_root` 的路径（含 `profile` 记忆目录）或写向 `.lcode/memory*` 的 Tier-0 内建零副作用回退外部执行，不再伪造越界退出码；单条只读前台 `Bash`（`fastForegroundEligible`）直通 `lcode-execd` 执行（`daemon-execution-adapter.test.ts`、`project-memory-review.test.ts`、`native-execution-e2e.test.ts`）。
 3. **权限、Hook、构建/Turbo 蒸馏与 UI 契约一致性**：`BashBatch` 命中 `Bash` `deny` 规则即阻断、部分匹配 `allow` 规则不误放行、`hookMatcherToolNamesForTool("BashBatch")` 包含 `"Bash"`；`OutputDistiller` 折叠 Cargo/编译器进度与零错误 Turbo 缓存重放且 100% 保留诊断行；UI 工具卡片与实时状态条正确渲染 `BashBatch` / `Outline`（`native-execution-tools.test.ts`、`executeInput.test.ts`、`conversationToolLiveSummary.test.ts`）。
 4. **熔断、远端资产打包与优雅降级**：`ExecdClient` 连续 3 次启动握手失败自动开路降级；`linux-x64` / `linux-arm64` 远端 manifest 完整打包校验 `lcode-execd` 组件，且 `--doctor` 失败时清理坏二进制并无损回退（`daemon-execution-adapter.test.ts`、`remote-release-assets.test.mjs`、`remote-runtime-download.test.mjs`、`runtimeToolDeploy.test.ts`）。

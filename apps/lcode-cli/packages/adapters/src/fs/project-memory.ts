@@ -1,25 +1,27 @@
-import { randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import { previewProjectMemoryUndo } from "./project-memory-preview.js";
 import { withFileLock, prepareProjectMemoryStorage } from "@lcode/shared/node";
-import {
-  ProjectMemoryReviewDraftSchema,
-  ProjectMemoryReviewItemSchema,
-  ProjectMemoryVerificationSchema,
-  type FileSystemOperationOptions,
-  type FileSystemWriteTextRequest,
-  type FileSystemWriteTextResult,
-  type ProjectMemoryChange,
-  type ProjectMemoryOperationOptions,
-  type ProjectMemoryPort,
-  type ProjectMemoryReview,
+import type {
+  FileSystemOperationOptions,
+  FileSystemWriteTextRequest,
+  FileSystemWriteTextResult,
+  ProjectMemoryChange,
+  ProjectMemoryOperationOptions,
+  ProjectMemoryPort,
+  ProjectMemoryReview,
 } from "@lcode/contracts";
-import { hashBuffer, revisionId, throwIfAborted, toFileSystemError } from "./file-system-common.js";
+import {
+  nodeFileRevision,
+  revisionId,
+  throwIfAborted,
+  toFileSystemError,
+} from "./file-system-common.js";
 import { memoryError } from "./project-memory-io.js";
 import { MemoryJournal } from "./project-memory-journal.js";
 import {
   assertMemoryRoot,
   checkLockPath,
-  checkMemoryTarget,
   contained,
   memoryRelativePath,
   MemoryRootRegistry,
@@ -31,14 +33,14 @@ import { MemoryStore } from "./project-memory-store.js";
 import { MemoryEffects } from "./project-memory-effects.js";
 import { MemoryLearning } from "./project-memory-learning.js";
 import { readMemoryContentPage } from "./project-memory-content.js";
-import { projectReview } from "./project-memory-review-projection.js";
+import {
+  applyLockedMemoryReview,
+  projectReview,
+  saveLockedMemoryReview,
+} from "./project-memory-review-projection.js";
 import { readMemoryHistoryPage } from "./project-memory-history-page.js";
 import { iterateMemoryContentPages } from "./project-memory-content-stream.js";
 import { guardOrdinaryMemoryMutation } from "./project-memory-guard.js";
-import {
-  assertCurrentReviewSources,
-  validateReviewSourceHashes,
-} from "./project-memory-review-sources.js";
 import { applyRequestedLineEndings, encodeTextContent } from "./text-metadata.js";
 
 const FULL_HASH = /^sha256:[a-f0-9]{64}$/u;
@@ -48,7 +50,23 @@ interface LockedMemory {
   changes: ProjectMemoryChange[];
 }
 
+export interface NodeProjectMemoryOptions {
+  /** 同步写穿透钩子：后台 applyReview / undoChange / prepareStorage 落盘后立即失效执行层 VFS 缓存。 */
+  onPathsMutated?: (paths: readonly string[]) => void | Promise<void>;
+}
+
 export class NodeProjectMemory implements ProjectMemoryPort {
+  constructor(private readonly options: NodeProjectMemoryOptions = {}) {}
+
+  private async notifyMutated(path: string): Promise<void> {
+    if (!this.options.onPathsMutated) return;
+    try {
+      await this.options.onPathsMutated([path]);
+    } catch {
+      // Cache invalidation must never turn a committed memory mutation into a failure.
+    }
+  }
+
   readonly iterateContentPages: NonNullable<ProjectMemoryPort["iterateContentPages"]> = (
     input,
     options,
@@ -65,7 +83,13 @@ export class NodeProjectMemory implements ProjectMemoryPort {
   ) {
     return readMemoryContentPage(this.registry.get(input.rootDir), input, options);
   }
-  prepareStorage = prepareProjectMemoryStorage;
+  prepareStorage: NonNullable<ProjectMemoryPort["prepareStorage"]> = async (input) => {
+    const result = await prepareProjectMemoryStorage(input);
+    if (result.copiedCount > 0) {
+      await this.notifyMutated(result.rootDir);
+    }
+    return result;
+  };
   private readonly registry = new MemoryRootRegistry();
   readonly effects = new MemoryEffects(async (rootDir, operation, options) =>
     this.locked(this.registry.get(rootDir), operation, options),
@@ -163,7 +187,7 @@ export class NodeProjectMemory implements ProjectMemoryPort {
       });
       return await this.locked(
         root,
-        async ({ journal, changes }) => {
+        async ({ store, journal, changes }) => {
           let mtimeMs: number | undefined;
           const change = await journal.commit(
             {
@@ -181,16 +205,25 @@ export class NodeProjectMemory implements ProjectMemoryPort {
               trace: request.trace ?? options?.context?.trace,
             },
           );
-          // 临时 inode 的 mtime 随原子发布保留；不在提交后追加易失败的 stat 来决定返回成功。
+          // 原因：readTextFile 已统一采用 nodeFileRevision；提交后最佳努力读取最终 inode 元数据对齐版本 ID，
+          // 若 stat 异常则降级复用临时句柄 mtime，绝不把已落盘提交误报为失败。
+          const publishedInfo = await stat(join(store.root.rootDir, fileName)).catch(
+            () => undefined,
+          );
           return {
             path: request.path,
             bytesWritten: content.length,
-            revision: {
-              id: mtimeMs === undefined ? change.afterHash : revisionId(mtimeMs, content.length),
-              mtimeMs,
-              hash: change.afterHash,
-              sizeBytes: content.length,
-            },
+            revision: publishedInfo
+              ? { ...nodeFileRevision(publishedInfo), hash: change.afterHash }
+              : {
+                  id:
+                    mtimeMs === undefined
+                      ? change.afterHash
+                      : revisionId(mtimeMs, content.length),
+                  mtimeMs,
+                  hash: change.afterHash,
+                  sizeBytes: content.length,
+                },
           };
         },
         {
@@ -236,9 +269,9 @@ export class NodeProjectMemory implements ProjectMemoryPort {
     input: Parameters<ProjectMemoryPort["undoChange"]>[0],
     options?: ProjectMemoryOperationOptions,
   ): Promise<ProjectMemoryChange> {
-    return this.locked(
+    const { committed, mutatedPath } = await this.locked(
       this.registry.get(input.rootDir),
-      async ({ journal, changes }) => {
+      async ({ store, journal, changes }) => {
         const { change, before } = await journal.replaceForUndo(input.changeId, changes);
         if (
           input.expectedHash !== change.afterHash ||
@@ -250,7 +283,7 @@ export class NodeProjectMemory implements ProjectMemoryPort {
             "Project Memory undo no longer matches the approved hashes",
           );
         }
-        return journal.commit(
+        const committedChange = await journal.commit(
           {
             fileName: change.fileName,
             content: before,
@@ -260,9 +293,15 @@ export class NodeProjectMemory implements ProjectMemoryPort {
           changes,
           options,
         );
+        return {
+          committed: committedChange,
+          mutatedPath: join(store.root.rootDir, committedChange.fileName),
+        };
       },
       options,
     );
+    await this.notifyMutated(mutatedPath);
+    return committed;
   }
 
   async saveReview(
@@ -271,29 +310,7 @@ export class NodeProjectMemory implements ProjectMemoryPort {
   ): Promise<ProjectMemoryReview> {
     return this.locked(
       this.registry.get(input.rootDir),
-      async ({ store }) => {
-        const parsed = ProjectMemoryReviewDraftSchema.safeParse(input.draft);
-        if (!parsed.success)
-          throw memoryError("invalid_path", input.rootDir, "Invalid Project Memory review draft");
-        for (const item of parsed.data.items) {
-          // 只验证，不创建提案里的目录或正文；未批准提案永远不进入 recall 根。
-          memoryRelativePath(store.root, `${store.root.rootDir}/${item.fileName}`);
-        }
-        const review: ProjectMemoryReview = {
-          schemaVersion: 1,
-          id: randomUUID(),
-          createdAt: Date.now(),
-          revision: 1,
-          draft: parsed.data,
-          ...(input.verification
-            ? { verification: ProjectMemoryVerificationSchema.parse(input.verification) }
-            : {}),
-          appliedItems: {},
-        };
-        throwIfAborted(options?.signal);
-        await store.saveReview(review);
-        return review;
-      },
+      ({ store }) => saveLockedMemoryReview(store, input, options),
       options,
     );
   }
@@ -326,72 +343,14 @@ export class NodeProjectMemory implements ProjectMemoryPort {
     input: Parameters<ProjectMemoryPort["applyReview"]>[0],
     options?: ProjectMemoryOperationOptions,
   ): Promise<ProjectMemoryChange> {
-    return this.locked(
+    const { committed, mutatedPath } = await this.locked(
       this.registry.get(input.rootDir),
-      async ({ store, journal, changes }) => {
-        if (input.learningLease) await this.learning.assertLease(store.root, input.learningLease);
-        const review = await store.readReview(input.proposalId);
-        const item = review.draft.items.find((entry) => entry.id === input.itemId);
-        if (!item)
-          throw memoryError(
-            "not_found",
-            input.itemId,
-            "Project Memory proposal item does not exist",
-          );
-        const itemHash = hashBuffer(
-          Buffer.from(JSON.stringify(ProjectMemoryReviewItemSchema.parse(item))),
-        );
-        if (review.revision !== input.revision || itemHash !== input.expectedItemHash) {
-          throw memoryError(
-            "stale_write",
-            input.proposalId,
-            "Project Memory proposal differs from the approved item or revision",
-          );
-        }
-        validateReviewSourceHashes(store.root, review, item, input.expectedSourceHashes);
-        const prior = changes.filter(
-          (change) =>
-            change.proposalId === review.id &&
-            change.proposalItemId === item.id &&
-            change.status !== "not-committed",
-        );
-        if (prior.length > 1)
-          throw memoryError("io_error", review.id, "Duplicate Project Memory application records");
-        if (prior[0]) {
-          const applied = prior[0];
-          if (
-            applied.status !== "committed" ||
-            applied.fileName !== item.fileName ||
-            applied.beforeHash !== item.expectedHash ||
-            (item.range ? applied.replacementHash : applied.afterHash) !==
-              hashBuffer(Buffer.from(item.content))
-          ) {
-            throw memoryError(
-              "stale_write",
-              input.proposalId,
-              "Project Memory proposal needs recovery or differs from its committed journal",
-            );
-          }
-          return applied;
-        }
-        await assertCurrentReviewSources(store.root, input.expectedSourceHashes, options?.signal);
-        await checkMemoryTarget(store.root, item.fileName, true);
-        // proposal 不在提交后重写；跨崩溃幂等键和 appliedItems 都来自同一份 journal。
-        return journal.commit(
-          {
-            fileName: item.fileName,
-            content: Buffer.from(item.content),
-            range: item.range,
-            expectedHash: item.expectedHash,
-            createParents: true,
-            proposalId: review.id,
-            proposalItemId: item.id,
-          },
-          changes,
-          options,
-        );
-      },
+      (state) => applyLockedMemoryReview(state, this.learning, input, options),
       options,
     );
+    if (mutatedPath) {
+      await this.notifyMutated(mutatedPath);
+    }
+    return committed;
   }
 }

@@ -50,9 +50,13 @@ export interface NodeFileSystemAdapterOptions {
 }
 
 export class NodeFileSystemAdapter implements FileSystemPort {
-  readonly projectMemory = new NodeProjectMemory();
+  readonly projectMemory: NodeProjectMemory;
 
-  constructor(private readonly options: NodeFileSystemAdapterOptions = {}) {}
+  constructor(private readonly options: NodeFileSystemAdapterOptions = {}) {
+    this.projectMemory = new NodeProjectMemory({
+      onPathsMutated: this.options.onPathsMutated,
+    });
+  }
 
   private async notifyMutated(path: string): Promise<void> {
     if (!this.options.onPathsMutated) return;

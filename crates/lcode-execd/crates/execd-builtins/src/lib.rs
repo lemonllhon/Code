@@ -113,6 +113,13 @@ pub fn try_execute_shell_builtin(
         ));
     }
 
+    if let Some(ref root) = workspace_root {
+        // 原因：会话 cwd 已被授权切到工作区外（如 profile 记忆目录）时，VFS 无监听覆盖，直接无损回退外部 Shell。
+        if resolve_scoped_path(".", &initial_cwd, Some(root), PathAccess::Read).is_err() {
+            return BuiltinAttempt::FallbackExternal;
+        }
+    }
+
     // Parse initial AST and pre-flight verify that EVERY command in the script is a known builtin
     // BEFORE executing any step (preventing partial execution before a mid-chain fallback!).
     let Ok(prelim_items) = parse_posix_script(trimmed) else {
@@ -130,7 +137,7 @@ pub fn try_execute_shell_builtin(
             }
         }
     }
-    let has_mutation = prelim_items.iter().any(|it| {
+    let item_mutates = |it: &crate::parser::ChainItem| -> bool {
         it.pipeline.commands.iter().any(|c| {
             c.argv
                 .first()
@@ -138,7 +145,7 @@ pub fn try_execute_shell_builtin(
                 .is_some_and(is_mutating_builtin)
                 || c.redirs.iter().any(|r| !is_dev_null_redir(r))
         })
-    });
+    };
 
     let mut env = env;
     env.insert(
@@ -157,6 +164,7 @@ pub fn try_execute_shell_builtin(
     let mut acc_stdout: Vec<u8> = Vec::new();
     let mut acc_stderr: Vec<u8> = Vec::new();
     let mut last_code: i32 = 0;
+    let mut executed_mutation = false;
 
     for (item_idx, item) in prelim_items.iter().enumerate() {
         if ctx.cancel.is_cancelled() {
@@ -174,23 +182,27 @@ pub fn try_execute_shell_builtin(
         } else {
             &[]
         };
+        let step_has_mutation = item_mutates(item);
         match execute_pipeline(&item.pipeline, step_stdin, &mut ctx, last_code) {
             StepResult::Done {
                 code,
                 stdout,
                 stderr,
             } => {
+                if step_has_mutation {
+                    executed_mutation = true;
+                }
                 last_code = code;
                 acc_stdout.extend_from_slice(&stdout);
                 acc_stderr.extend_from_slice(&stderr);
             }
             StepResult::Unsupported => {
-                if has_mutation && item_idx > 0 {
+                if executed_mutation {
                     // Should be extremely rare; return error rather than re-running already-executed mutation
                     return BuiltinAttempt::Executed(finish_builtin_outcome(
                         2,
                         &acc_stdout,
-                        b"execd: unsupported flag in multi-step mutating chain\n",
+                        b"execd: unsupported step after already-committed mutation\n",
                         output_limit,
                         None,
                         started,
@@ -288,25 +300,45 @@ fn execute_simple_cmd(
 
     let mut effective_stdin: Option<Vec<u8>> = None;
     for r in &cmd.redirs {
-        if let RedirSpec::StdinFrom(target_expr) = r {
-            let target = target_expr.expand(&ctx.env, prior_status);
-            if is_null_device(&target) {
-                effective_stdin = Some(Vec::new());
-            } else {
-                let p = match resolve_scoped_path(
-                    &target,
-                    &ctx.cwd,
-                    ctx.workspace_root.as_deref(),
-                    PathAccess::Read,
-                ) {
-                    Ok(p) => p,
-                    Err(e) => return StepResult::err(1, format!("{}\n", e)),
-                };
-                match WorkspaceCache::global().read_file_bytes(&p) {
-                    Ok(b) => effective_stdin = Some(b.to_vec()),
-                    Err(e) => return StepResult::err(1, format!("{}\n", e)),
+        match r {
+            RedirSpec::StdinFrom(target_expr) => {
+                let target = target_expr.expand(&ctx.env, prior_status);
+                if is_null_device(&target) {
+                    effective_stdin = Some(Vec::new());
+                } else {
+                    let Ok(p) = resolve_scoped_path(
+                        &target,
+                        &ctx.cwd,
+                        ctx.workspace_root.as_deref(),
+                        PathAccess::Read,
+                    ) else {
+                        return StepResult::Unsupported;
+                    };
+                    match WorkspaceCache::global().read_file_bytes(&p) {
+                        Ok(b) => effective_stdin = Some(b.to_vec()),
+                        Err(e) => return StepResult::err(1, format!("{}\n", e)),
+                    }
                 }
             }
+            RedirSpec::StdoutOverwrite(t_expr)
+            | RedirSpec::StdoutAppend(t_expr)
+            | RedirSpec::StderrOverwrite(t_expr)
+            | RedirSpec::StderrAppend(t_expr) => {
+                let t = t_expr.expand(&ctx.env, prior_status);
+                if !is_null_device(&t)
+                    && resolve_scoped_path(
+                        &t,
+                        &ctx.cwd,
+                        ctx.workspace_root.as_deref(),
+                        PathAccess::Write,
+                    )
+                    .is_err()
+                {
+                    // 原因：执行命令前预检输出重定向目标，越界或命中 .lcode/memory* 时零副作用回退真实 Shell。
+                    return StepResult::Unsupported;
+                }
+            }
+            RedirSpec::StderrToStdout => {}
         }
     }
 
@@ -400,7 +432,8 @@ fn write_redir_file(
         &ctx.cwd,
         ctx.workspace_root.as_deref(),
         PathAccess::Write,
-    )?;
+    )
+    .map_err(|e| e.to_string())?;
     if append {
         let mut f = fs::OpenOptions::new()
             .create(true)
@@ -816,11 +849,39 @@ mod tests {
             cd_out.resolved_cwd
         );
 
-        let BuiltinAttempt::Executed(escape_out) = run_in_dir("rm -rf ../outside-escape-target", &dir) else {
-            panic!("expected workspace-fenced rm failure");
+        // 超出 workspace_root 的路径（如 profile 记忆目录或外部授权路径）及 .lcode/memory* 写操作
+        // 必须零副作用返回 FallbackExternal，由真实 Shell 执行而非伪造 exit_code = 1。
+        assert!(matches!(
+            run_in_dir("rm -rf ../outside-escape-target", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert!(matches!(
+            run_in_dir("cat ../outside-read-target", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        fs::create_dir_all(dir.join(".lcode/memory")).unwrap();
+        fs::write(dir.join(".lcode/memory/topic.md"), "durable fact\n").unwrap();
+        let BuiltinAttempt::Executed(mem_cat) = run_in_dir("cat .lcode/memory/topic.md", &dir)
+        else {
+            panic!("expected Tier-0 read on workspace memory to succeed");
         };
-        assert_ne!(escape_out.exit_code, Some(0));
-        assert!(escape_out.stderr.text.contains("escapes workspace boundary"));
+        assert_eq!(mem_cat.stdout.text, "durable fact\n");
+        assert!(matches!(
+            run_in_dir("sed -i 's/durable/forged/' .lcode/memory/topic.md", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert!(matches!(
+            run_in_dir("rm -f .lcode/memory/topic.md", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert!(matches!(
+            run_in_dir("echo forged > .lcode/memory/topic.md", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert_eq!(
+            fs::read_to_string(dir.join(".lcode/memory/topic.md")).unwrap(),
+            "durable fact\n"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

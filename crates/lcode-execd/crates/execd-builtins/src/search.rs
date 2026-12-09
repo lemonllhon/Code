@@ -311,9 +311,8 @@ pub fn builtin_rg(args: &[String], stdin: &[u8], ctx: &mut BuiltinCtx, is_grep: 
             if ctx.cancel.is_cancelled() {
                 return StepResult::Cancelled;
             }
-            let p = match resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) {
-                Ok(p) => p,
-                Err(e) => return StepResult::err(2, format!("rg: {}\n", e)),
+            let Ok(p) = resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+                return StepResult::Unsupported;
             };
             let files = match WorkspaceCache::global().walk_files(&p, include_hidden, !no_ignore) {
                 Ok(f) => f,
@@ -418,13 +417,8 @@ pub fn builtin_rg(args: &[String], stdin: &[u8], ctx: &mut BuiltinCtx, is_grep: 
         if ctx.cancel.is_cancelled() {
             return StepResult::Cancelled;
         }
-        let resolved = match resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) {
-            Ok(p) => p,
-            Err(e) => {
-                had_io_error = true;
-                err_buf.push_str(&format!("rg: {}\n", e));
-                continue;
-            }
+        let Ok(resolved) = resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read) else {
+            return StepResult::Unsupported;
         };
         if resolved.is_file() {
             let disp = display_rel_path(&resolved, &ctx.cwd, t);
@@ -686,14 +680,13 @@ pub fn builtin_fd(args: &[String], ctx: &mut BuiltinCtx) -> StepResult {
         if ctx.cancel.is_cancelled() {
             return StepResult::Cancelled;
         }
-        let resolved_root = match resolve_scoped_path(
+        let Ok(resolved_root) = resolve_scoped_path(
             root_str,
             &ctx.cwd,
             ctx.workspace_root.as_deref(),
             PathAccess::Read,
-        ) {
-            Ok(p) => p,
-            Err(e) => return StepResult::err(1, format!("fd: {}\n", e)),
+        ) else {
+            return StepResult::Unsupported;
         };
         let files = match WorkspaceCache::global().walk_files(&resolved_root, include_hidden, !no_ignore) {
             Ok(f) => f,

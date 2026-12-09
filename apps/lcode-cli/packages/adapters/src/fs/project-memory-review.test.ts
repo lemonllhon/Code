@@ -153,3 +153,57 @@ test("review target conflicts and foreign-root envelopes are rejected without wr
     hasCode("invalid_path"),
   );
 });
+
+test("applyReview and undoChange notify onPathsMutated once per committed disk change", async (t) => {
+  const { rootDir } = await memoryFixture(t);
+  const mutated: string[][] = [];
+  const adapter = new NodeFileSystemAdapter({
+    onPathsMutated: async (paths) => {
+      mutated.push([...paths]);
+    },
+  });
+  await adapter.projectMemory.registerRoot(rootDir);
+  const targetPath = join(rootDir, "fact.md");
+
+  const createProposal = await adapter.projectMemory.saveReview({
+    rootDir,
+    draft: reviewDraft("v1 content"),
+  });
+  const createInput = {
+    rootDir,
+    proposalId: createProposal.id,
+    revision: createProposal.revision,
+    itemId: "item-0001",
+    expectedItemHash: itemDigest(createProposal.draft.items[0]),
+    expectedSourceHashes: [],
+  };
+  await adapter.projectMemory.applyReview(createInput);
+  assert.deepEqual(mutated, [[targetPath]]);
+
+  // Idempotent replay of an already-applied review item must not re-fire mutation notifications.
+  await adapter.projectMemory.applyReview(createInput);
+  assert.equal(mutated.length, 1);
+
+  const replaceProposal = await adapter.projectMemory.saveReview({
+    rootDir,
+    draft: reviewDraft("v2 content", digest("v1 content")),
+  });
+  const replaced = await adapter.projectMemory.applyReview({
+    rootDir,
+    proposalId: replaceProposal.id,
+    revision: replaceProposal.revision,
+    itemId: "item-0001",
+    expectedItemHash: itemDigest(replaceProposal.draft.items[0]),
+    expectedSourceHashes: [],
+  });
+  assert.deepEqual(mutated, [[targetPath], [targetPath]]);
+
+  await adapter.projectMemory.undoChange({
+    rootDir,
+    changeId: replaced.id,
+    expectedHash: replaced.afterHash,
+    expectedBeforeHash: replaced.beforeHash!,
+  });
+  assert.deepEqual(mutated, [[targetPath], [targetPath], [targetPath]]);
+  assert.equal(await readFile(targetPath, "utf8"), "v1 content");
+});

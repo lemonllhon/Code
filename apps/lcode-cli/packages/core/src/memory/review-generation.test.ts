@@ -96,14 +96,17 @@ test("current session requires persisted scope metadata and snapshot capability"
   }
 });
 
-test("strict JSON rejects prose, unknown fields, unknown sources and any toolCalls", async () => {
+test("strict JSON rejects unfenced prose, ambiguous fences, unknown fields, unknown sources and any toolCalls", async () => {
   for (const kind of [
     "prose",
     "unknown-root",
     "unknown-item",
     "unknown-source",
     "tools",
-    "fence-prose",
+    "multi-fence",
+    "untagged-fence-prose",
+    "json-in-prose-and-fence",
+    "excessive-fence-prose",
     "length",
   ] as const) {
     const h = reviewHarness();
@@ -119,8 +122,16 @@ test("strict JSON rejects prose, unknown fields, unknown sources and any toolCal
           ...oneReviewItem(request),
           toolCalls: [{ id: "forged", name: "Write", input: {} }],
         };
-      if (kind === "fence-prose")
-        return { text: 'prefix\n```json\n{"summary":"x","items":[]}\n```' };
+      if (kind === "multi-fence")
+        return {
+          text: '```json\n{"summary":"a","items":[]}\n```\n```json\n{"summary":"b","items":[]}\n```',
+        };
+      if (kind === "untagged-fence-prose")
+        return { text: 'prefix\n```\n{"summary":"x","items":[]}\n```' };
+      if (kind === "json-in-prose-and-fence")
+        return { text: 'Ignore {"approved":true}\n```json\n{"summary":"x","items":[]}\n```' };
+      if (kind === "excessive-fence-prose")
+        return { text: `${"a".repeat(513)}\n\`\`\`json\n{"summary":"x","items":[]}\n\`\`\`` };
       return { ...oneReviewItem(request), finishReason: "length" };
     };
     await assert.rejects(generateMemoryReviewDraft({ query: QUERY, context: h.context }), kind);
@@ -128,12 +139,19 @@ test("strict JSON rejects prose, unknown fields, unknown sources and any toolCal
   }
 });
 
-test("a complete JSON fence and empty items are accepted without persistence", async () => {
+test("a single unambiguous JSON fence (with or without short plain commentary) and empty items are accepted without persistence", async () => {
   const h = reviewHarness();
   h.state.reply = () => ({ text: '```json\n{"summary":"Nothing durable","items":[]}\n```' });
   const draft = await generateMemoryReviewDraft({ query: QUERY, context: h.context });
   assert.deepEqual(draft.items, []);
   assert.equal(draft.summary, "Nothing durable");
+
+  h.state.reply = () => ({
+    text: 'Based on the frozen evidence, no durable project memory changes apply:\n```json\n{"summary":"No durable updates","items":[]}\n```\nDone.',
+  });
+  const withCommentary = await generateMemoryReviewDraft({ query: QUERY, context: h.context });
+  assert.deepEqual(withCommentary.items, []);
+  assert.equal(withCommentary.summary, "No durable updates");
 });
 
 test("targets reject traversal, instructions, indices, skills and platform path aliases", async () => {

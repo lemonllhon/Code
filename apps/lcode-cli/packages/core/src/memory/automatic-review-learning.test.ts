@@ -5,7 +5,7 @@ import { runAutomaticMemoryReview } from "./automatic-review.js";
 import { reviewHarness, reviewMessage, REVIEW_CURRENT_SESSION } from "./review-test-fixtures.js";
 
 test("incremental no-change evidence is consumed before another model request", async () => {
-  const h = reviewHarness();
+  const h = reviewHarness({ allowDerivedSignals: true });
   const message = reviewMessage(
     REVIEW_CURRENT_SESSION,
     "Remember this stable project preference",
@@ -54,7 +54,7 @@ test("incremental no-change evidence is consumed before another model request", 
 });
 
 test("failed model generation releases evidence without marking it consumed", async () => {
-  const h = reviewHarness();
+  const h = reviewHarness({ allowDerivedSignals: true });
   const message = reviewMessage(
     REVIEW_CURRENT_SESSION,
     "Remember stable project preference",

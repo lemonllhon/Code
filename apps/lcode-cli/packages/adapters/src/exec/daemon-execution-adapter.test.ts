@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { ExecutionPort, ExecutionRequest, ExecutionResult } from "@lcode/contracts";
+import {
+  ProjectMemoryReviewItemSchema,
+  type ExecutionPort,
+  type ExecutionRequest,
+  type ExecutionResult,
+} from "@lcode/contracts";
 import { createNodeFileSystemAdapter } from "../fs/index.js";
 import { ExecdClient } from "./execd-client.js";
 import { createDaemonExecutionAdapter, resolveExecdBinaryPath } from "./index.js";
@@ -251,4 +257,162 @@ test("DaemonExecutionAdapter fails open cleanly when disabled", async () => {
   assert.equal(fallback.getRunCalls(), 1);
   assert.equal(await adapter.extractOutline!({ path: "/tmp/a.ts" }), undefined);
   await adapter.close?.();
+});
+
+test("DaemonExecutionAdapter falls back on out-of-workspace paths and syncs NodeProjectMemory applyReview/undoChange", async (t) => {
+  const outer = await mkdtemp(join(tmpdir(), "lcode-daemon-mem-"));
+  t.after(() => rm(outer, { recursive: true, force: true }));
+  const workspace = join(outer, "repo");
+  const profileMem = join(outer, "profile-memory");
+  await mkdir(workspace, { recursive: true });
+  await mkdir(profileMem, { recursive: true });
+  await writeFile(join(profileMem, "MEMORY.md"), "- [Note](note.md)\n", "utf8");
+
+  const fallback = createCountingFallbackPort();
+  const adapter = createDaemonExecutionAdapter({
+    fallbackPort: fallback.port,
+    workspaceRoot: workspace,
+    processEnv: {},
+  });
+  t.after(() => adapter.close?.());
+
+  const fsAdapter = createNodeFileSystemAdapter({
+    onPathsMutated: (paths) => adapter.invalidatePaths?.(paths),
+  });
+
+  // 1. Out-of-workspace profile memory path falls back cleanly instead of returning fake exitCode=1
+  const outOfWorkspaceRead = await adapter.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: `cat "${profileMem.replaceAll("\\", "/")}/MEMORY.md"`,
+        shellProfile: "posix-bash",
+      },
+      cwd: workspace,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(outOfWorkspaceRead.kind, "foreground");
+  assert.equal(outOfWorkspaceRead.result.exitCode, 0);
+  assert.equal(outOfWorkspaceRead.result.stdout.text, "from-fallback-lifecycle");
+  assert.equal(fallback.getLifecycleCalls(), 1);
+
+  // 2. Workspace memory `.lcode/memory`: Tier-0 reads work, Tier-0 direct mutations fall back,
+  // and background applyReview / undoChange invalidate lcode-execd VFS cache in 0ms.
+  const wsMemoryRoot = join(workspace, ".lcode", "memory");
+  await mkdir(wsMemoryRoot, { recursive: true });
+  await fsAdapter.projectMemory.registerRoot(wsMemoryRoot);
+
+  const sha = (s: string) => `sha256:${createHash("sha256").update(s).digest("hex")}`;
+  const makeProposal = (content: string, expectedHash: string | null) => {
+    const item = {
+      id: "item-0001",
+      fileName: "exec-env.md",
+      content,
+      reason: "Supported workspace fact",
+      sourceIds: ["source-001"],
+      expectedHash,
+    };
+    return {
+      draft: {
+        fingerprint: sha(`${content}:${expectedHash ?? "new"}`),
+        sources: [
+          {
+            id: "source-001",
+            kind: "session" as const,
+            reference: "fixture-session",
+            revision: "revision-1",
+          },
+        ],
+        items: [item],
+        partial: false,
+        summary: "Memory update",
+      },
+      expectedItemHash: sha(JSON.stringify(ProjectMemoryReviewItemSchema.parse(item))),
+    };
+  };
+
+  const p1 = makeProposal("version_one_fact\n", null);
+  const saved1 = await fsAdapter.projectMemory.saveReview({
+    rootDir: wsMemoryRoot,
+    draft: p1.draft,
+  });
+  await fsAdapter.projectMemory.applyReview({
+    rootDir: wsMemoryRoot,
+    proposalId: saved1.id,
+    revision: saved1.revision,
+    itemId: "item-0001",
+    expectedItemHash: p1.expectedItemHash,
+    expectedSourceHashes: [],
+  });
+
+  const readV1 = await adapter.run({
+    command: {
+      mode: "shell",
+      command: "cat .lcode/memory/exec-env.md",
+      shellProfile: "posix-bash",
+    },
+    cwd: workspace,
+  });
+  assert.equal(readV1.stdout.text, "version_one_fact\n");
+  assert.equal(fallback.getRunCalls(), 0);
+
+  // Tier-0 mutating builtin against `.lcode/memory` declines and falls back without mutating file
+  const directMutate = await adapter.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: "sed -i 's/version_one_fact/tampered/' .lcode/memory/exec-env.md",
+        shellProfile: "posix-bash",
+      },
+      cwd: workspace,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(directMutate.kind, "foreground");
+  assert.equal(directMutate.result.stdout.text, "from-fallback-lifecycle");
+  assert.equal(fallback.getLifecycleCalls(), 2);
+
+  // Background applyReview replacement invalidates cached VFS content immediately (0ms stale window)
+  const p2 = makeProposal("version_two_fact\n", sha("version_one_fact\n"));
+  const saved2 = await fsAdapter.projectMemory.saveReview({
+    rootDir: wsMemoryRoot,
+    draft: p2.draft,
+  });
+  const change2 = await fsAdapter.projectMemory.applyReview({
+    rootDir: wsMemoryRoot,
+    proposalId: saved2.id,
+    revision: saved2.revision,
+    itemId: "item-0001",
+    expectedItemHash: p2.expectedItemHash,
+    expectedSourceHashes: [],
+  });
+
+  const readV2 = await adapter.run({
+    command: {
+      mode: "shell",
+      command: "cat .lcode/memory/exec-env.md",
+      shellProfile: "posix-bash",
+    },
+    cwd: workspace,
+  });
+  assert.equal(readV2.stdout.text, "version_two_fact\n");
+
+  // undoChange also invalidates cached VFS content immediately
+  await fsAdapter.projectMemory.undoChange({
+    rootDir: wsMemoryRoot,
+    changeId: change2.id,
+    expectedHash: change2.afterHash,
+    expectedBeforeHash: change2.beforeHash!,
+  });
+  const readUndone = await adapter.run({
+    command: {
+      mode: "shell",
+      command: "cat .lcode/memory/exec-env.md",
+      shellProfile: "posix-bash",
+    },
+    cwd: workspace,
+  });
+  assert.equal(readUndone.stdout.text, "version_one_fact\n");
+  assert.equal(fallback.getRunCalls(), 0);
 });

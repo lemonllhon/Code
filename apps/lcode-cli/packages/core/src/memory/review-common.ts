@@ -311,3 +311,61 @@ export function assertSafeReviewFileName(fileName: string, root: string): string
   if (!result) throw new MemoryReviewError("invalid_target");
   return result;
 }
+
+const MAX_SURROUNDING_FENCE_PROSE_CHARS = 512;
+
+/**
+ * 提取复盘/独立核验模型的唯一 JSON 载荷：
+ * 1. 纯裸 JSON 对象（首尾为 `{` 与 `}`）；
+ * 2. 整段唯一闭合的 ``` / ```json 围栏；
+ * 3. 带少量纯说明文字（<= 512 字符、不含 `{`/`[` 或额外 ```）的唯一闭合 ```json 围栏。
+ * 任何非围栏内嵌 JSON、多围栏歧义、未闭合围栏或超长说明一律按 invalid_response 拒绝。
+ */
+export function extractReviewJsonPayload(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) throw new MemoryReviewError("invalid_response");
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    return trimmed;
+  }
+
+  const lines = trimmed.split(/\r?\n/u);
+  const fenceIndices: number[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i]!.trimStart().startsWith("```")) {
+      fenceIndices.push(i);
+    }
+  }
+  if (fenceIndices.length !== 2) {
+    throw new MemoryReviewError("invalid_response");
+  }
+  const [openIdx, closeIdx] = fenceIndices as [number, number];
+  if (closeIdx <= openIdx + 1) {
+    throw new MemoryReviewError("invalid_response");
+  }
+  const openLine = lines[openIdx]!.trim();
+  const closeLine = lines[closeIdx]!.trim();
+  if (closeLine !== "```") {
+    throw new MemoryReviewError("invalid_response");
+  }
+  const hasSurroundingLines = openIdx > 0 || closeIdx < lines.length - 1;
+  if (hasSurroundingLines) {
+    if (!/^```json$/iu.test(openLine)) {
+      throw new MemoryReviewError("invalid_response");
+    }
+    const commentary = [...lines.slice(0, openIdx), ...lines.slice(closeIdx + 1)]
+      .join("\n")
+      .trim();
+    if (
+      commentary.length > MAX_SURROUNDING_FENCE_PROSE_CHARS ||
+      commentary.includes("```") ||
+      commentary.includes("{") ||
+      commentary.includes("[")
+    ) {
+      throw new MemoryReviewError("invalid_response");
+    }
+  } else if (!/^```(?:json)?$/iu.test(openLine)) {
+    throw new MemoryReviewError("invalid_response");
+  }
+
+  return lines.slice(openIdx + 1, closeIdx).join("\n");
+}

@@ -192,13 +192,24 @@ test("only the verifier's strict complete decisions can authorize existing candi
   }
 });
 
-test("the response may be one complete JSON fence, never an embedded extraction", async () => {
+test("the response may be one unambiguous JSON fence (with or without short plain commentary), never unfenced or multi-fence extraction", async () => {
   const { h, draft } = await proposed();
   h.state.reply = () => ({ text: `\`\`\`json\n${reviewDecisionResponse(draft).text}\n\`\`\`` });
   assert.equal(
     (await verifyMemoryReviewDraft({ draft, context: h.context })).acceptedItemIds.length,
     1,
   );
+  h.state.reply = () => ({
+    text: `Verification decision below:\n\`\`\`json\n${reviewDecisionResponse(draft).text}\n\`\`\``,
+  });
+  assert.equal(
+    (await verifyMemoryReviewDraft({ draft, context: h.context })).acceptedItemIds.length,
+    1,
+  );
+  h.state.reply = () => ({
+    text: `\`\`\`json\n${reviewDecisionResponse(draft).text}\n\`\`\`\n\`\`\`json\n${reviewDecisionResponse(draft).text}\n\`\`\``,
+  });
+  await assert.rejects(verifyMemoryReviewDraft({ draft, context: h.context }));
 });
 
 test("a forged approved field and unknown sources cannot bypass independent review", async () => {
