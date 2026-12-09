@@ -46,6 +46,24 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.0.5 原生执行缓存与上下文蒸馏工具发行（2026-12-09）
+
+- 根 `package.json` 的桌面版本由 `5.4.0` 更新为 `6.0.5`（用户指定版本）。`v6.0.4` 的发行提交 `e81818c` 仅存在于独立 tag 树，未并入 `L-GO`；当前源码基线 `HEAD` 为 `f9299dbca40903fecd81268fb8d746e72f9402df`，相对 `491227fb` 新增 1 个提交：`f9299dbc feat(exec,ui,remote): add tree-sitter Outline cache, fast read-only Bash, build distiller, UI batch cards, and remote execd assets`（30 文件，`+1879/-301`；详见 [native-execution-daemon.md](native-execution-daemon.md)）。为避免丢失该源码增量，本版发行树以 `f9299dbc` 为源码基线，上一版发行记录随本 spec 一并保留；主工作树无关未提交改动全部原样保留。
+- 本版范围内 OAuth Worker 产物未变：`worker-source.ts` 在基线与重生成库存中均为 SHA-256 `c3f341a9b1c695b88b59ef828b2084254d89513e93a6f8003b50ac6d6fd718d6`（内嵌负载 3068216 字节）。干净发行树连续两次 `node scripts/build-auth-plugin-worker.mjs` 均输出 `(unchanged)`，工作树保持干净，本版无需单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 为 `3136 inputs verified; 19 recorded material gaps retained`。版本升级后重生成库存：输入总数仍为 3136，根 manifest `package.json` 哈希 `22817f0b6eb11832881e265c5324af8ceb1731745f4418f9df22de3218615e1a` → `64cdfd8c3428d3cbd73eb061a0af557384c21ff168e278a2973a971b32107cab`；`patches/@arms__rum-electron@0.0.3.patch` 快照哈希 `dc88933f5ea4f4b902101d61f1ec3aa264962357ee456d70f597af8fea719e99` → `36855354851ea495bc47a03340b0484ff62836b739cad56904b8a69f18e2ae97`（以 Git 对象为准修正基线陈旧记录）；`copied` 的 Caveman `LICENSE` 在生成器写出工作区 CRLF 摘要 `5f762e73c89476e7abfa0e1a21888b991fa51688e0b53c262f63f65c4d4e87c8` 后恢复为 Git 对象 `94fe75d355887f84ee7eefca68e06d8d082a23dad47a8e1f58a94d98900edf5b`。`copied` 仍为 50 项且无引用变化，`THIRD-PARTY-NOTICES.md` 未变化（1202 包版本／50 复制组件／18 原生归档，2043073 字节，SHA-256 `82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f`）。
+- 提交与门禁验证：全仓 `pnpm lint` 通过（0 error；`@lcode/core` 1 项既有 `unicorn(no-useless-fallback-in-spread)` warning，`src/tool/registry.ts:169`）；`pnpm architecture:check -- --changed` 为 0 violation；`pnpm typecheck`（8 GiB 堆）27/27 成功；`pnpm test:release` 为 237 tests、234 pass、0 fail、3 skipped；`pnpm test:remote-assets` 44/44 通过；`cargo test --workspace` 在 `crates/lcode-execd` 下 14 passed / 0 failed，`cargo clippy --workspace -- -D warnings` 0 警告；`node scripts/licenses.mjs check` 通过（1711 个实装包、构建依赖复核 26 项、19 项材料缺口仅作记录），发行相关文件 `oxfmt --check` 通过。
+- 发行输入以提交对象为准：提交前 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交与新建附注 tag `v6.0.5` 生成后用 `--source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.0.5 --version=6.0.5` 复核；不以 Windows CRLF 工作区字节为准。
+- 新建附注 tag `v6.0.5`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`；不移动或覆盖既有 tag，不推送分支。`cfworker-remote` 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA，只推送 `refs/heads/main`；不向 `origin`（`git.lemon.vin`）或 `lemon-casino/LemonCode` 推送。
+- 验收：远端 tag 解引用后的 SHA 等于该 tag 指向的提交，`cfworker-remote` 的 `public` 聚合哈希与 tag 树构建产物一致。
+
+### v6.0.4 原生执行守护进程与上下文蒸馏工具发行（2026-12-09）
+
+- 根 `package.json` 的桌面版本由 `5.4.0` 更新为 `6.0.4`（用户指定版本）。独立发行树基线为 `491227fbf9571135f8e55b42b4b438e634547461`，相对 `75d1c53a` 新增 2 个提交：`97bded6a fix(release): align unsigned updater contract test with runtime defaults helper`、`491227fb feat(exec,cli,desktop): add lcode-execd daemon, BashBatch, Outline, and OutputDistiller`（详见 [native-execution-daemon.md](native-execution-daemon.md)）。基线提交内容不在本版发行提交中重复引入；主工作树其余无关未提交改动全部原样保留。
+- 本版范围内 OAuth Worker 产物已在基线 `491227fb` 同步更新：`worker-source.ts` 在基线与重生成库存中均为 SHA-256 `c3f341a9b1c695b88b59ef828b2084254d89513e93a6f8003b50ac6d6fd718d6`（内嵌负载 3068216 字节）。干净发行树连续两次 `node scripts/build-auth-plugin-worker.mjs` 均输出 `(unchanged)`，工作树保持干净，本版无需单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 为 `3136 inputs verified; 19 recorded material gaps retained`。版本升级后重生成库存：输入总数仍为 3136，唯一变化是根 manifest `package.json` 哈希 `22817f0b6eb11832881e265c5324af8ceb1731745f4418f9df22de3218615e1a` → `faf97f15bcd267f6ca26fda5065d5789e84549336c855dde86e9e6b65026fe00`；`copied` 仍为 50 项且无引用变化，`THIRD-PARTY-NOTICES.md` 未变化（1202 包版本／50 复制组件／18 原生归档，2043073 字节，SHA-256 `82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f`）。
+- 提交与门禁验证：全仓 `pnpm lint` 通过（0 error）、`pnpm architecture:check` 与 `--changed` 均 `0 violation`、`pnpm typecheck`（8 GiB 堆）全量通过、`pnpm test:release` 全量通过（0 失败）、`pnpm test:remote-assets` 44/44 通过、`cargo test --workspace` 11/11 通过且 `clippy -D warnings` 0 警告、`node scripts/licenses.mjs check` 通过（1711 个实装包、构建依赖复核 26 项、19 项材料缺口仅作记录），发行相关文件 `oxfmt --check` 通过。
+- 发行输入以提交对象为准：提交前 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交与新建附注 tag `v6.0.4` 生成后用 `--source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.0.4 --version=6.0.4` 复核。
+
 ### v5.1.6 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。
