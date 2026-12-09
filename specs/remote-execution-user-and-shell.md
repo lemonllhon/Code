@@ -8,7 +8,7 @@
 - wrapper 内容统一经已有 POSIX literal-file 写入与可执行文件替换接口发布，移除为旧 WSL 二次解析添加的独立本地临时文件上传分支；保留历史损坏 wrapper 的内容检查与修复能力。部署锁保留自己的 stdin 控制协议。
 - SSH 继续使用认证 username；Docker 继续使用容器配置的默认用户，不增加用户覆盖设置。root 和普通用户均在自己的 HOME 部署，不自动 sudo/su、修改权限策略或借用其他用户的资源。
 - HOME 来自实际执行环境，必须是绝对路径。无可用 HOME、写入被拒绝、命令失败时保留可诊断错误；不把失败当作已部署，不跳过 manifest/SHA/版本校验。
-- 本机「常规 → 内置终端 Shell」继续影响本机新 PTY 和本机 Agent 的任务边界。远程偏好桥接对 SSH、WSL、Docker 均不传播本机 Shell 路径；远程终端读取远端 SettingService，远程 Agent 使用自己的执行环境。
+- 本机「常规 → 内置终端 Shell」仅影响本机新建交互 PTY，不再下发给本机或远程 Agent（2026-12-09 解耦更新）。本地与远程偏好桥接在两个 scope 下均不传播 `integratedTerminalShell`；远程终端读取远端 SettingService，本地与远程 Agent 均独立使用各自宿主机的原生自动探测执行环境。
 
 ## 所有者、接口与事件顺序
 

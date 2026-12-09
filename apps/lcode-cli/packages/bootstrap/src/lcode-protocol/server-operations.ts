@@ -78,7 +78,6 @@ import {
   lcodeWorkspaceGenerateTextParamsSchema,
   lcodeWorkspaceRefSchema,
   parseRemoteWorkspaceIdentity,
-  type IntegratedTerminalShellSelection,
   type LCodeDeliveryKind,
   type LCodeModelContextBudgetStrategy,
   type LCodeProtocolTrace,
@@ -99,7 +98,6 @@ import {
 } from "../lcode-protocol-v4/task-list-session-membership.js";
 import { createProtocolAutomationPort } from "./automation-port.js";
 import { mapComputerUseOperationEvent } from "./computer-use-operation-event.js";
-import { integratedTerminalShellToExecutionSelection } from "./integrated-terminal-shell.js";
 import { createProtocolInteractionBroker } from "./interaction-broker.js";
 import {
   buildSessionSnapshot,
@@ -3384,11 +3382,9 @@ function sendProtocolSessionEvent(
 
 function resolveProtocolBashShellSelection(
   context: LCodeProtocolAgentServerContext,
-  selection: IntegratedTerminalShellSelection | undefined,
 ): ExecutionShellSelection {
-  const configuredSelection = integratedTerminalShellToExecutionSelection(selection);
-  // 迁移或卸载可能使显式 Shell 路径失效。普通对话只读取选择，实际执行由适配器校验。
-  if (configuredSelection) return configuredSelection;
+  // 内置终端 Shell 设置仅作用于用户交互 PTY，不再覆盖 Agent Runtime；
+  // Agent 固定使用执行宿主机自动探测的原生 Shell（配合 lcode-execd 加速与 POSIX 只读免审批）。
   return resolveEffectiveBashShellSelection({
     env: context.deps.env ?? process.env,
     platform: context.deps.platform ?? process.platform,
@@ -3401,15 +3397,7 @@ async function resolveSessionStartupPreferences(
   source: SessionStartupPreferencesSource,
   trace?: LCodeProtocolTrace,
 ): Promise<SessionStartupPreferences> {
-  const resolveBashShellSelection = async (executionTrace: TraceContext) => {
-    const executionPreferences = await requestSessionRuntimePreferences(
-      context,
-      sessionId,
-      "user-execution",
-      { traceId: executionTrace.traceId },
-    );
-    return resolveProtocolBashShellSelection(context, executionPreferences.integratedTerminalShell);
-  };
+  const resolveBashShellSelection = async () => resolveProtocolBashShellSelection(context);
   const resolveProviderExecutionPolicy = async (trace: TraceContext) => {
     const preferences = await requestSessionRuntimePreferences(
       context,

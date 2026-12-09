@@ -6,13 +6,13 @@
 2. Windows 至少探测 PowerShell 7、Windows PowerShell、Git Bash、CMD 和 Nushell；macOS/Linux 至少探测环境变量 `SHELL` 及 PATH/常见目录中的 zsh、bash、fish、sh 和 Nushell。
 3. 设置页在打开时自动探测，并提供手动刷新。不可执行或重复路径不进入列表。相对 ComSpec（cmd.exe）解析到系统绝对路径后去重，不与同一 CMD 的完整路径形成两个选项。
 4. 用户选择由 `settingService` 持久化为唯一事实来源；`systemService` 只负责按请求返回当前 Host 的探测结果，不保存第二份选择状态。
-5. “自动选择”删除用户覆盖。新建内置终端及 Agent 的新任务使用当前设置，包含新会话、继续已有会话、冷恢复及排队后开始的任务。正在执行的任务保持本次执行的 Shell；结束、取消或失败后的下一任务重新读取设置，不沿用会话创建时的 Shell。已启动的交互 PTY 不强行中断或重启，后续创建使用当前设置。输入工具栏 Agent Shell 展示原任务事件中的上次已采用环境，不从设置草稿推断；未知保持未知，详见 focused-investigation-and-shell.md。
+5. “自动选择”删除用户覆盖。该设置**仅作用于新建内置终端标签页（交互 PTY）**：已启动的交互 PTY 不强行中断或重启，后续新建终端标签页使用当前设置。AI Agent（`Bash` / `BashBatch` 及子 Agent）独立采用执行宿主机自动探测的原生 Shell 环境（配合 `lcode-execd` 极速引擎与 POSIX 只读静态分析），不受 `integratedTerminalShell` 覆盖；会话输入工具栏不展示 `Agent Shell` 指示器。
 6. `terminalService` 创建终端时先验证已保存路径；路径失效时自动回退到当前平台可用的默认 Shell，不能导致终端无法打开。
-7. Agent Bash 工具接收设置中的全部 Shell 方言：`cmd`、`git-bash`、`posix`、`powershell`、`fish`、`sh`、`nushell`、`custom`。手动选择或自定义路径均使用该可执行文件，不能静默改用 Git Bash。工具名 `Bash` 保持协议兼容，模型上下文声明实际 Shell 并指导使用其语法。只有“自动选择”执行平台默认探测；显式路径失效时 Agent 明确报错。
+7. 内置终端支持探测与保存全部 Shell 方言：`cmd`、`git-bash`、`posix`、`powershell`、`fish`、`sh`、`nushell`、`custom`。底层 `@lcode/adapters` 仍保留多方言执行能力供单元测试与内部调用复用，但常规设置中的 `integratedTerminalShell` 不会切换 Agent Runtime 的执行 Shell。
 8. Windows、macOS、Linux 桌面均提供“选择目录”和“选择可执行文件”，并允许输入 Host 的绝对路径；Web 使用绝对路径输入，不把浏览器上传文件当作 Host 可执行文件。
 9. 文件路径必须指向可执行的普通文件（允许符号链接）；Windows 仅接受可直接启动的 `.exe`/`.com`，macOS/Linux 校验执行权限。不执行文件来探测类型，不接受命令参数、相对路径或目录作为 Shell。
 10. 目录选择在该目录及 `bin`、`usr/bin`、`7` 中探测已知 Shell，使用当前 Host 的路径规则。只发现一个时保存该文件；多个时展示候选让用户明确选择，不能擅自保存第一项；没有可用 Shell 时显示错误并保留原设置。
-11. 已知文件按文件名识别方言，其他用户指定的可执行文件保存为 `custom`。自定义文件同样控制 Agent，以 `<所选程序> -c <命令源码>` 的参数数组执行，不猜测或改用其他程序。无法支持 `-c` 的程序返回其启动/执行错误；不能宣称任意可执行文件都具有 Shell 能力。未知方言不注入 cwd 包装或启动脚本，模型使用绝对路径。保存具体可执行文件路径，不保存安装目录。
+11. 已知文件按文件名识别方言，其他用户指定的可执行文件保存为 `custom`，仅用于启动新建内置终端 PTY。保存具体可执行文件路径，不保存安装目录。
 12. 取消选择不修改设置；探测或保存失败显示可理解的错误。一次选择/保存完成前禁用相关控件，刷新有请求版本防护，组件卸载后的结果不写回 UI。
 
 ## 界面结构
@@ -32,11 +32,8 @@
 - 复用 `ISystemService.listIntegratedTerminalShells(path?: string)`：缺省参数保持原自动探测；传文件返回一个验证后的候选；传目录返回有界探测结果；无效路径返回空列表。该方法只读，不保存或启动 Shell。
 - `IPlatformService.selectDirectory/selectFile` 只负责桌面原生选择。UI 通过平台 hook 访问，路径解析通过 `useIntegratedTerminalShellOptions` 访问本地 Host；不按浏览器操作系统推断 Host 路径。
 - `IntegratedTerminalShellDialect` 和复用的 settings/Agent 协议运行时 schema 新增 `custom`。既有配置无需迁移，自动探测和原方言保持兼容。
-- `settingService`、`systemService`、`terminalService` 的接口与状态所有者不变。Agent App 的 `resolveBashShellSelection` 通过既有 `session/requestRuntimePreferences` 的 `user-execution` scope 读取当前 Host 设置，不缓存首次结果；Runtime 通过注入的 resolver 在执行边界统一应用。
-- Runtime 的 `prepareSessionShellEnvironment` 只允许空闲用户执行边界刷新；Runtime command owner 在已取得 foreground 所有权后、工具和模型执行前走同一刷新逻辑。普通 prompt、继续任务、队列 promotion、控制轮以及 workflow 的 App 执行边界均覆盖；当前任务内部的引导、工具和自动目标续跑不重新读取 Shell。
-- `bash_shell_selection` entry 保持既有格式和稳定 ID，表示最近一次采用的执行 Shell，仅用于历史恢复/无当前候选时的 fallback，不再覆盖已解析的最新设置。新建子 runtime 继承父任务已采用的 Shell；独立 fork 后的新任务重新读 Host。
-- resolver/协议读取失败阻止本次启动并保留旧 Shell，不把传输错误解释为“自动选择”。旧 Host 的 method-not-found 仍沿用既有兼容路径；显式路径失效由 adapter 明确报错，不自动换 Shell。无需数据库迁移或新增协议消息。
-- `ExecutionShellDialect` 与执行快照校验接受设置中的全部方言。Host 已有设置协议的值直接进入同一 resolver，不新增设置、缓存或协议消息。
+- `settingService`、`systemService`、`terminalService` 的接口与状态所有者不变。`buildLocalSessionRuntimePreferences` 在 `runtime-materialization` 与 `user-execution` 两个 scope 均不下发 `integratedTerminalShell`；Agent App 的 `resolveBashShellSelection` 直接使用当前执行宿主机的 `resolveEffectiveBashShellSelection` 原生自动探测结果。
+- 历史会话若此前持久化过 `user-config`（如 PowerShell 7）的 `bash_shell_selection` 快照，在继续对话的任务边界自动被宿主机原生自动探测结果覆盖并刷新模型上下文，无需重建会话。V4 协议 schema 中的可选 `executionShell` 字段保留以兼容历史会话事件回放。
 - PowerShell 命令由 execution adapter 使用参数数组直接启动，以 UTF-16LE `EncodedCommand` 传递源码，使用无交互、无 profile 模式，文本输出采用 UTF-8；不注入 POSIX 启动快照、find/grep 函数或 `nul` 重写。每次调用重建进程，只在命令成功且当前位置属于文件系统时回传 cwd；原生命令非零退出、显式 exit、PowerShell 错误保持失败。后台执行、取消、超时和进程所有权继续使用同一 execution adapter。
 - fish、sh、Nushell 和 custom 直接使用所选程序的 `-c` 模式。sh 使用 POSIX cwd 包装；fish 使用 `$status`；Nushell 使用自身错误传播与 `$env.PWD`。未知 custom 不猜测退出/cwd 语法，保留原始进程退出码。新方言不注入 Bash profile 快照或搜索函数。
 - 权限策略读取 Runtime 本次采用的 Shell；PowerShell、fish、Nushell、custom 不使用 POSIX 解析得到的只读放行或命令前缀授权，沿用既有普通权限决策与完整命令匹配，避免不同语法被错误判为只读。已有完整访问模式及显式用户授权语义不变。

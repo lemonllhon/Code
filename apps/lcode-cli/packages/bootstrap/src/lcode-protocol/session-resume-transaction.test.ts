@@ -111,40 +111,44 @@ test("new protocol records default to grouped without a Desktop setting", async 
   assert.equal(f.runtimeConfigs.length, 1);
 });
 
-test("a missing configured Git Bash blocks only shell execution in a local session", async () => {
+test("Agent ignores user-configured integratedTerminalShell and always adopts native host shell selection", async () => {
   const { context } = fixture();
-  const path = join(tmpdir(), randomUUID(), "bash.exe");
+  let userExecutionShellPrefCalls = 0;
   const requestClient = context.requestClient;
-  context.requestClient = (method, params, schema, options) =>
-    method === "session/requestRuntimePreferences" &&
-    (params as { scope: string }).scope === "user-execution"
-      ? Promise.resolve(
-          schema.parse({
-            nativeSearchEnhancementsEnabled: false,
-            integratedTerminalShell: {
-              mode: "shell",
-              dialect: "git-bash",
-              id: "git-bash",
-              label: "Git Bash",
-              path,
-            },
-          }),
-        )
-      : requestClient(method, params, schema, options);
+  context.requestClient = (method, params, schema, options) => {
+    if (
+      method === "session/requestRuntimePreferences" &&
+      (params as { scope: string }).scope === "user-execution"
+    ) {
+      userExecutionShellPrefCalls += 1;
+      return Promise.resolve(
+        schema.parse({
+          nativeSearchEnhancementsEnabled: false,
+          integratedTerminalShell: {
+            mode: "shell",
+            dialect: "powershell",
+            id: "pwsh",
+            label: "PowerShell 7",
+            path: join(tmpdir(), randomUUID(), "pwsh.exe"),
+          },
+        }),
+      );
+    }
+    return requestClient(method, params, schema, options);
+  };
   const createApp = context.deps.createLCodeApp;
   context.deps.createLCodeApp = async (options) => {
     const selection = await options?.resolveBashShellSelection?.(createRootTraceContext());
-    assert.equal(selection?.path, path);
-    assert.equal(selection?.source, "user-config");
-    assert.throws(
-      () =>
-        resolveExecutionCommand({
-          mode: "shell",
-          command: "echo ok",
-          shellProfile: "posix-bash",
-          shellOverride: selection,
-        }),
-      { message: `Selected Shell is not executable: ${path}` },
+    assert.notEqual(selection?.source, "user-config");
+    assert.notEqual(selection?.dialect, "powershell");
+    assert.equal(userExecutionShellPrefCalls, 0);
+    assert.doesNotThrow(() =>
+      resolveExecutionCommand({
+        mode: "shell",
+        command: "echo ok",
+        shellProfile: "posix-bash",
+        shellOverride: selection,
+      }),
     );
     return createApp(options);
   };

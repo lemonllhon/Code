@@ -11,7 +11,7 @@ Desktop Host 的 remote runtime-preferences bridge 将本机 `integratedTerminal
 - Shell 可执行文件和平台探测属于实际执行机器。本机的 Shell 路径不能用于 SSH、WSL 或 Docker 的远程作业。
 - remote workspace bridge 不发送本机 `integratedTerminalShell`，两个 scope 均保持字段缺席。
   远程 Agent 通过已有 resolver，在自己的 platform、SHELL、PATH 和可执行性检查下选择 Shell。
-- 本地 Host 继续在 user-execution 返回用户选中的本机 Shell；不改变本机终端设置。
+- 2026-12-09 更新：本机 `buildLocalSessionRuntimePreferences` 在两个 scope 下同样不再发送 `integratedTerminalShell`（该设置仅用于本机内置终端 PTY），本地与远程 Agent 统一由各自执行机器的 `resolveEffectiveBashShellSelection` 自动选择原生 Shell。
 - app-global 的提问、增强搜索、memoryEnabled、sessionRecall 和模型上下文预算继续由 Desktop Host 提供。
 - 不转换 Windows 路径、不跳过可执行性校验、不遇到失败后自动重发 prompt；不以超时或额外 fallback 掩盖错误。
 - 不新增远程 Shell 选择 UI、持久化字段或协议版本；现有可选字段和旧 Agent strict schema 兼容。

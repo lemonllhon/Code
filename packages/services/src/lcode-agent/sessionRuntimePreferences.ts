@@ -8,7 +8,7 @@ import {
 /** 原 Host 偏好通道；未配置的新可选字段不改变默认报文形状。 */
 export function buildLocalSessionRuntimePreferences(
   settings: Partial<AppSettings>,
-  scope: LCodeSessionRuntimePreferencesScope,
+  _scope: LCodeSessionRuntimePreferencesScope,
 ): LCodeSessionRuntimePreferencesResult {
   return {
     ...(settings.providerExecutionPolicy
@@ -30,9 +30,7 @@ export function buildLocalSessionRuntimePreferences(
       ? { memoryStorageRevision: settings.memoryStorageRevision }
       : {}),
     modelContextBudgetStrategy: DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
-    // Shell 仅在 user-execution 更新；全局执行策略由两个安全边界读取。
-    ...(scope === "user-execution" && settings.integratedTerminalShell
-      ? { integratedTerminalShell: settings.integratedTerminalShell }
-      : {}),
+    // 内置终端 Shell 仅作用于用户交互 PTY（terminalService），不再下发给 Agent Runtime，
+    // 避免用户选择高启动延迟的 PowerShell 7 等终端时旁路 lcode-execd 极速引擎与 POSIX 只读免审批。
   };
 }

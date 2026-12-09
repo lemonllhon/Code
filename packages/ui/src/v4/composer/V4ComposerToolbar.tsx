@@ -60,7 +60,6 @@ import { logger } from "@/logger.js";
 import { useLiveOutputRate } from "@/v4/composer/useLiveOutputRate.js";
 import { readSessionOutputSpeed } from "@/v4/composer/sessionOutputSpeed.js";
 import { TokenUsageStatusBar } from "@/v4/composer/TokenUsageStatusBar.js";
-import { ExecutionShellInfo } from "./ExecutionShellInfo.js";
 import {
   hasStatusBarConversation,
   readComposerTaskUsage,
@@ -555,9 +554,6 @@ function V4ComposerModelControlsImpl({
             )
           : null
         : contextControl}
-      {sessionSnapshot ? (
-        <ExecutionShellInfo shell={sessionSnapshot.config.executionShell} />
-      ) : null}
       {modelSelectionState.status === "error" && modelSelectionReload ? (
         <Button
           type="button"

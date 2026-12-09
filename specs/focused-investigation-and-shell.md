@@ -46,13 +46,11 @@ Agent 输入增加可选 investigation：remainingQuestion、knownFacts、exclud
 
 读取引用可带 projectMemberId。Executor 从原 project routing 的 Read 解析入口取得对应目标的读状态和 workspaceIdentity/path，不访问文件或网络；无法解析的 selector 标为 unavailable，不能回落另一目标的同路径快照。无项目路由的独立 CLI 不接受伪造的成员 selector。
 
-## D：Shell 所有权和可见性
+## D：Shell 所有权和可见性（2026-12-09 解耦更新）
 
-SettingsService 是用户选择 owner；Runtime 是当前任务 Shell 快照 owner。显式选择与现有自动选择顺序保持，不自动改为 PowerShell 7。任务开始前采用当前配置，主/子提示与 ExecutionAdapter 使用同一快照；运行中不切换，恢复优先当前配置，原 entry 仅作 fallback。远端使用远端 Host 解析，不能复制本机路径。
+SettingsService 是用户内置终端 Shell（`integratedTerminalShell`）的唯一 owner，该设置仅作用于用户新建的内置终端 PTY 标签页；Agent Runtime 独立持有当前任务执行 Shell 快照，固定由执行宿主机的 `resolveEffectiveBashShellSelection` 自动探测原生最优环境（Windows 自动探测 Git Bash + `lcode-execd`，macOS/Linux 自动探测 POSIX `zsh`/`bash` + `lcode-execd`），不再读取或被用户的 `integratedTerminalShell`（如高启动延迟的 PowerShell 7）覆盖。
 
-界面显示 Runtime 已采用的 Shell 名称、路径、方言与来源，未采用时明确为空/未知，不把设置草稿冒充执行事实。沿既有会话投影/协议提供可选字段；旧记录和旧 Host 缺字段仍可使用。展示不启动 Agent、不探测版本、不阻塞首次发送。Shell 选项按绝对可执行路径归一化去重，不能仅按标签合并不同安装。
-
-实际信息放在原 TurnStarted.executionShell 可选字段，由原 Runtime 在事件创建时复制。V4 投影同步到 config.executionShell；同一增量/重放链路驱动输入工具栏 Agent Shell 弹层。展示“上次任务采用的环境”，缺字段显示未知；不新增设置写入或 Runtime 查询轮询。
+原 `TurnStarted.executionShell` 与 V4 投影 `config.executionShell` 可选协议字段保留以兼容历史会话反序列化与回放；会话输入工具栏移除 `Agent Shell`（`ExecutionShellInfo`）展示组件，界面保持精简。
 
 Windows 原生回归确认：PowerShell 5.1 在含方括号的 cwd 启动时可能回落到 powershell.exe 所在目录。ExecutionAdapter 必须在用户命令之前通过 LiteralPath 显式初始化请求 cwd；初始化失败立即退出，不在错误目录继续执行。该 prologue 在最终 EncodedCommand 重建时也必须保留，适用于带空格、中文、方括号和单引号的路径。PowerShell 7 同样走这一确定性初始化；不加载用户 profile，不改变配置选择。
 

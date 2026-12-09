@@ -151,8 +151,6 @@ nodes:
         symbol: powerShellCommandArgs
       - file: packages/shared/src/lcode-protocol-v4/session-config.ts
         symbol: executionShellStateSchema
-      - file: packages/ui/src/v4/composer/ExecutionShellInfo.tsx
-        symbol: ExecutionShellInfo
     invariants:
       - "Adaptive Read selects a coherent range within the same port read; explicit ranges/full requests, actual revision metadata and CAS remain authoritative. Read-budget review is a live projection, never accepted history or memory."
       - "Structured Glob/Grep remain subject to original tool restrictions and project routing; Shell strings are not rewritten into searches."

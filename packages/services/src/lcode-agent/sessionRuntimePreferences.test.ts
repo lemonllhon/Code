@@ -43,7 +43,7 @@ test("local Host sends workspace storage explicitly but profile keeps the older 
   }
 });
 
-test("local preference construction preserves current feature defaults and execution-only shell", () => {
+test("local preference construction preserves current feature defaults and omits terminal-only shell", () => {
   const integratedTerminalShell = {
     mode: "shell" as const,
     id: "pwsh",
@@ -62,10 +62,13 @@ test("local preference construction preserves current feature defaults and execu
   assert.equal(materialized.askUserQuestionAutoResolutionEnabled, true);
   assert.equal(materialized.memoryEnabled, true);
   assert.equal(materialized.sessionRecallEnabled, true);
-  assert.equal(materialized.integratedTerminalShell, undefined);
-  assert.deepEqual(
-    buildLocalSessionRuntimePreferences(settings, "user-execution").integratedTerminalShell,
-    integratedTerminalShell,
+  assert.equal(Object.hasOwn(materialized, "integratedTerminalShell"), false);
+  assert.equal(
+    Object.hasOwn(
+      buildLocalSessionRuntimePreferences(settings, "user-execution"),
+      "integratedTerminalShell",
+    ),
+    false,
   );
 });
 
