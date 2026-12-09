@@ -46,6 +46,16 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.0.3 纯版本发行（2026-12-09）
+
+- 根 `package.json` 的桌面版本由 `5.4.0` 更新为 `6.0.3`（用户指定版本）。独立发行树基线为 `75d1c53acf864c2db9a47d3e811d402743390c5d`，相对 `v6.0.2` tag 解引用提交新增 3 个提交、32 个文件（`+1747/-222`）：`5349a586 fix(server): isolate persistent remote host endpoints by version and retire superseded daemons`（9 文件，`+401/-48`）、`3d09056f fix(desktop): isolate CLI memory diagnostics by surface and gate updater/host startup logs`（8 文件，`+311/-38`）、`75d1c53a perf(ui,cli): isolate child token stats from keep-warm pool and coalesce sidebar/preferences RPCs`（15 文件，`+1035/-136`）。基线提交内容不在本版发行提交中重复引入；主工作树并行改动全部原样保留。
+- 本版范围内 OAuth Worker 产物未变化：`worker-source.ts` 在基线、`v6.0.2` tag 树与重生成库存中均为 SHA-256 `a178b3cd6b9aee6a65ec12c762080c34e9371d5d1c7742036e63fae3d50c9bfa`（3106471 字节）。干净发行树连续两次 `node scripts/build-auth-plugin-worker.mjs` 均输出 `(unchanged)`，内嵌负载 3068194 字节，工作树保持干净，本版无需单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 报 `apps/lcode-cli/packages/debug/package.json` 输入陈旧：分支库存与声明停留在上一版 tag-only 更新之前。重生成后相对 `v6.0.2` tag 树输入总数仍为 3136，唯一变化是根 manifest `package.json` 哈希 `af22f06110d80df1a9bc85c647c28e887550b44cdc9757070f3cc0a9d919d7c5` → `e6b7fb7acf907ea510776a5aed2b3d944198da68dc8f7518bf006b63b7db50a3`；顶层字段无差异，`copied` 仍为 50 项且无引用变化。`THIRD-PARTY-NOTICES.md` 与 `v6.0.2` 字节一致（1202 包版本／50 复制组件／18 原生归档，2043073 字节，SHA-256 `82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f`），并与库存 `noticesSha256` 一致。
+- 基线新鲜度脚本 `--no-fetch` 显示 `L-GO` 相对 `origin/main` 为 `ahead 3 / behind 0`（阈值 50）。本版未要求分支推送，不向 `origin`（git.lemon.vin）或 `lemon-casino/LemonCode` 推送。
+- 提交内验证：`pnpm lint` 退出码 0，根 5315 文件 0 warning/0 error，CLI 14/14 任务成功，其中 `@lcode/core` 有 1 项既有 warning（`unicorn(no-useless-fallback-in-spread)`，`src/tool/registry.ts:169`）、0 error；`pnpm architecture:check -- --changed` 0 violation（managed modules 6/24、legacy production file limits 440、baseline 0、new 0）；`pnpm fmt:check` 退出码 1，仅 7 个与本版无关的既有格式问题，发行相关文件定向 `oxfmt --check` 通过；`pnpm typecheck`（8 GiB 堆）27/27 成功，生成的 `node-repl-host/dist-types/cua-broker.d.ts.map` 已恢复到 HEAD 且不进入发行提交；`pnpm test:release`（8 GiB 堆）237 项中 233 项通过、1 项失败、3 项跳过，失败项为基线 `75d1c53a` 的既有测试陈旧：`scripts/release-artifacts.test.mjs` 仍断言 `autoUpdater.ts` 内联 `autoUpdater.autoInstallOnAppQuit = process.platform === "linux"`，而基线提交 `3d09056f` 已把该赋值移入 `autoUpdaterRuntimeDefaults.ts`；该测试及被读取文件均不在本版发行提交的 4 个文件内，故不将失败写成通过，也不在本纯版本发行中夹带测试修复；`node scripts/licenses.mjs check` 通过（1711 个实装包、构建依赖复核 26 项、19 项材料缺口仅作记录）。
+- 发行输入以提交对象为准：提交前 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交后用 `--source=HEAD` 复核，并按 tag 解引用后的提交对象核对 `package.json`、Worker、库存与声明哈希；本地 CRLF 工作区字节不作为依据。
+- 新建附注 tag `v6.0.3`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送。cfworker-remote 从实际发布的 `v6.0.3` tag 提交树以 `LCODE_ENV=production` 重新装配 `public`，提交信息记录源码提交 SHA、tag 对象与核验摘要，只推送 `refs/heads/main`，使用 lemon-casino 账号。
+
 ### v5.1.6 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。
