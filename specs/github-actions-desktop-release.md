@@ -46,6 +46,16 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.0.8 原生执行与批处理边界修复发行（2026-12-09）
+
+- 根 `package.json` 的桌面版本由 `6.0.7` 更新为 `6.0.8`（用户指定版本）。源码基线 `HEAD` 为 `a04e8d68d28b7dc7efccca73736d812223c643f1`，相对上一版发行提交 `v6.0.7^{}` 新增 4 个源码提交：`c211f29c fix(exec,shell): add BashBatch top-level timeout, mixed UTF-8/GB18030 line decoding, and Git Bash interop guidance`、`ef51eadf fix(exec,batch): preflight mutating builtin chains, preserve BashBatch stderr budget, and propagate project member workspaceRoot`、`56747d93 style(execd): apply rustfmt across lcode-execd workspace`、`a04e8d68 fix(search,batch): bound Grep JSON mega-lines around match offset, expand nested brace globs, and align BashBatch semantic exitCode=1`（44 文件，`+1626/-349`），补齐 BashBatch 顶层超时与混合编码解码、变更型内建链预检、Grep 巨型行边界与嵌套花括号 glob。主工作树无关未提交改动全部原样保留。
+- 本版范围内 OAuth Worker 产物未变：`worker-source.ts` 在基线与重生成库存中均为 SHA-256 `c3f341a9b1c695b88b59ef828b2084254d89513e93a6f8003b50ac6d6fd718d6`（内嵌负载 3068216 字节）。上述 4 个提交未触及 Worker/vendor/声明输入；连续两次 `node scripts/build-auth-plugin-worker.mjs` 均输出 `(unchanged)`，本版无需单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 为 `3136 inputs verified; 19 recorded material gaps retained`。版本升级后重生成库存：输入总数仍为 3136，唯一实质变化是根 manifest `package.json` 哈希 `836399544ae7836ff519754079d4f39b2ae4612ae89c28a7d68d262f322eedec` → `ca283f081157ef67bb4193eeb413b32cbb59195276667f89ec037eabb4faf54f`；`patches/@arms__rum-electron@0.0.3.patch` 在生成器写出工作区 CRLF 摘要 `dc88933f5ea4f4b902101d61f1ec3aa264962357ee456d70f597af8fea719e99` 后恢复为 Git 对象字节哈希 `36855354851ea495bc47a03340b0484ff62836b739cad56904b8a69f18e2ae97`。`copied` 仍为 50 项且无引用变化，`THIRD-PARTY-NOTICES.md` 未变化（1202 包版本／50 复制组件／18 原生归档，2043073 字节，SHA-256 `82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f`）。
+- 提交与门禁验证：门禁命令及结果与 v6.0.7 发行一致（typecheck 27/27、架构 0 violation、`test:release` 234 pass/0 fail/3 skipped、`test:remote-assets` 44/44、licenses、cargo test/clippy、发行文件 `oxfmt --check` 均通过；全仓 `pnpm lint` 与 `pnpm fmt:check` 因工作区并行改动与既有格式问题失败，与本次发行改动无关）。
+- 发行输入以提交对象为准：提交前 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交与新建附注 tag `v6.0.8` 生成后用 `--source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.0.8 --version=6.0.8` 复核；不以 Windows CRLF 工作区字节为准。
+- 新建附注 tag `v6.0.8`，推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`。`cfworker-remote` 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA，只推送 `refs/heads/main`。另按用户要求把 `L-GO` 分支推送至 `origin`（`git.lemon.vin`）的 `main`。不向 `lemon-casino/LemonCode` 推送，不移动或覆盖既有 tag。
+- 验收：远端 tag 解引用后的 SHA 等于该 tag 指向的提交，`cfworker-remote` 的 `public` 聚合哈希与 tag 树构建产物一致，`origin/main` 指向发行提交。
+
 ### v6.0.7 内存/执行边界修复发行（2026-12-09）
 
 - 根 `package.json` 的桌面版本由 `6.0.6` 更新为 `6.0.7`（用户指定版本）。源码基线 `HEAD` 为 `3a47b42c6570aba859dfed6debc51353b8e2a0c8`，相对上一版发行提交 `v6.0.6^{}` 新增 1 个源码提交：`3a47b42c fix(memory,exec): align execd boundary fallback, memory VFS invalidation, and fenced review JSON parsing`，对齐 execd 边界回退、内存 VFS 失效与围栏审查 JSON 解析。主工作树无关未提交改动全部原样保留。
