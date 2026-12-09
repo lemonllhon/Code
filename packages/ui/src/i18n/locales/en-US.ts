@@ -3132,7 +3132,7 @@ const enUS: Record<string, string> = {
   "settings.terminalFontFamilyPlaceholder": "Leave blank to inherit, e.g. MesloLGS NF, monospace",
   "settings.integratedTerminalShell": "Integrated terminal shell",
   "settings.integratedTerminalShellDescription":
-    "Detect installed shells or specify an absolute shell file or installation directory path. Applies only to newly opened integrated terminal tabs (open terminals remain unchanged) and does not affect the Agent execution environment.",
+    "Choose the default shell for new integrated terminals, or specify a custom path.",
   "settings.integratedTerminalShell.auto": "Auto",
   "settings.integratedTerminalShell.refresh": "Detect shells again",
   "settings.integratedTerminalShell.selectFile": "Choose executable",

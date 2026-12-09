@@ -2945,7 +2945,7 @@ const zhCN: Record<string, string> = {
   "settings.terminalFontFamilyPlaceholder": "留空自动继承，例如 MesloLGS NF, monospace",
   "settings.integratedTerminalShell": "内置终端 Shell",
   "settings.integratedTerminalShellDescription":
-    "探测已安装的 Shell，也可指定 Shell 文件或安装目录的绝对路径。仅用于新建内置终端标签页（已打开的终端保持不变），不影响 Agent 的执行环境。",
+    "选择新建内置终端默认使用的 Shell，也可指定自定义路径。",
   "settings.integratedTerminalShell.auto": "自动选择",
   "settings.integratedTerminalShell.refresh": "重新探测 Shell",
   "settings.integratedTerminalShell.selectFile": "选择可执行文件",
