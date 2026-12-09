@@ -302,6 +302,50 @@ test("ripgrep in-flight cancellation terminates the narrow worker port once", as
   assert.equal(worker.terminationCount, 1);
 });
 
+test("Grep bounds megabyte single-line matches around submatch offset and Glob supports nested brace groups", async (t) => {
+  const directory = await fixtureDirectory(t);
+  await mkdir(join(directory, "apps", "lcode-cli"), { recursive: true });
+  await mkdir(join(directory, "packages", "services", "sub"), { recursive: true });
+  await mkdir(join(directory, "packages", "provider-node"), { recursive: true });
+  const rootAgents = join(directory, "AGENTS.md");
+  const cliAgents = join(directory, "apps", "lcode-cli", "AGENTS.md");
+  const svcAgents = join(directory, "packages", "services", "sub", "AGENTS.md");
+  const provAgents = join(directory, "packages", "provider-node", "AGENTS.md");
+  for (const file of [rootAgents, cliAgents, svcAgents, provAgents]) {
+    await writeFile(file, "# rules\n", "utf8");
+  }
+
+  // 1. Nested brace Glob pattern from sess_01a25a69 Explore subagent must expand cleanly without rg error
+  const adapter = createNodeFileSystemAdapter();
+  const globRes = await adapter.searchFiles({
+    path: directory,
+    pattern: "{AGENTS.md,apps/lcode-cli/**/AGENTS.md,packages/{services,provider-node}/**/AGENTS.md}",
+  });
+  assert.equal(globRes.files.length, 4);
+  assert.deepEqual(
+    new Set(globRes.files),
+    new Set([rootAgents, cliAgents, svcAgents, provAgents]),
+  );
+
+  // 2. Single 300KB bundled line matching near the middle must be bounded around submatch (~500 chars), not 300KB
+  const bundleFile = join(directory, "packages", "provider-node", "worker-source.ts");
+  const megaLine = `${"a".repeat(150_000)}const target = plugin.oauthProvider;${"b".repeat(150_000)}\n`;
+  await writeFile(bundleFile, megaLine, "utf8");
+
+  const grepRes = await adapter.searchText({
+    path: directory,
+    pattern: "oauthProvider",
+    glob: "{packages/{services,provider-node}/**/*.ts}",
+    outputMode: "content",
+  });
+  assert.equal(grepRes.numMatches, 1);
+  assert.equal(grepRes.entries.length, 1);
+  const entryText = grepRes.entries[0]?.text ?? "";
+  assert.ok(entryText.includes("const target = plugin.oauthProvider;"));
+  assert.match(entryText, /\[line truncated, \d+ chars\]/u);
+  assert.ok(Buffer.byteLength(entryText, "utf8") < 1_000);
+});
+
 class FakeWorker extends EventEmitter {
   terminationCount = 0;
   async terminate(): Promise<number> {

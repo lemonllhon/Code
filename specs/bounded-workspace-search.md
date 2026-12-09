@@ -17,9 +17,9 @@ CLI build 将独立 Worker 静态打包成代码字符串并嵌入 Agent，Deskt
 
 移除自动 JavaScript 降级。内部 textSearchEngine="javascript" 选项保留为兼容别名，改用同一隔离的 ripgrep 执行，避免保留能绕回主线程的危险出口；原产品协议一直承诺 ripgrep 正则语法，不增加 JavaScript 正则支持。
 
-Glob 通过同一执行器的 rg --files --glob 获取遵守忽略规则的候选，模式也在独立执行单元处理；保留 VCS 排除、mtime 顺序与 offset/limit 合同。单个明确文件仍可搜索，目录搜索遵循 rg 的忽略规则。
+Glob 通过同一执行器的 rg --files --glob 获取遵守忽略规则的候选，模式也在独立执行单元处理；当输入含 ripgrep globset 不支持的嵌套花括号交替组（如 `{a,packages/{b,c}/**/x}`）时，适配器在有界上限（最多 64 项）内将其预展开为多组 `--glob` 参数，保留空格路径、VCS 排除、mtime 顺序与 offset/limit 合同。单个明确文件仍可搜索，目录搜索遵循 rg 的忽略规则。
 
-忽略优先级遵循原生 rg：用户显式 glob 可包含被文件级规则忽略的文件，但不自动穿透已忽略目录；类型筛选通过 --type-add/--type 实现，不冒充正向 glob 覆盖忽略规则。VCS 排除始终生效。
+忽略优先级遵循原生 rg：用户显式 glob 可包含被文件级规则忽略的文件，但不自动穿透已忽略目录；类型筛选通过 --type-add/--type 实现，不冒充正向 glob 覆盖忽略规则。VCS 排除始终生效。Grep `content` 模式使用 `rg --json`（原生 rg 在 `--json` 下不应用 `--max-columns`），因此解析器对超过 500 字符的单行（如内嵌打包/压缩代码字符串）围绕首个 `submatch` 字节偏移截取 500 字符安全 UTF-8 预览窗口并标注截断提示，避免单条超长匹配行撑爆工具内联预算遮蔽其余命中。
 
 ```mermaid
 sequenceDiagram

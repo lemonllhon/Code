@@ -1,5 +1,6 @@
 import type { BashBatchJobOutput, BashBatchOutput, ExecutionResult } from "@lcode/contracts";
 import { distillCommandOutput } from "../distiller/index.js";
+import { isSemanticNonErrorBashBatchExit } from "./bash-semantics.js";
 
 export interface RawExecutedBatchJob {
   spec: {
@@ -29,7 +30,10 @@ export function finalizeBatchOutput(
       };
     }
     const res = item.result;
-    const failed = res.status !== "completed" || (res.exitCode !== undefined && res.exitCode !== 0);
+    const semanticOk = isSemanticNonErrorBashBatchExit(item.spec.cmd, res, item.stderrText);
+    const failed =
+      !semanticOk &&
+      (res.status !== "completed" || (res.exitCode !== undefined && res.exitCode !== 0));
     const outDistilled = distillCommandOutput(item.combinedRawText, {
       minBytesToFoldPassingTests: 2_048,
       minContiguousPassingRun: 6,
@@ -110,7 +114,11 @@ export function finalizeBatchOutput(
     return {
       id: item.spec.id,
       command: item.spec.cmd,
-      status: entry.failed && res.status === "completed" ? "failed" : res.status,
+      status: entry.failed
+        ? res.status === "completed"
+          ? "failed"
+          : res.status
+        : "completed",
       ...(res.exitCode !== undefined ? { exitCode: res.exitCode } : {}),
       durationMs: res.durationMs,
       stdout: outSliced.text,

@@ -44,8 +44,10 @@ export function formatBashBatchModelContent(output: unknown): ModelMessageConten
     const tag =
       job.status === "skipped"
         ? "SKIP"
-        : job.status === "completed" && (job.exitCode === 0 || job.exitCode === undefined)
-          ? "OK"
+        : job.status === "completed"
+          ? job.exitCode !== undefined && job.exitCode !== 0
+            ? `OK(exit=${job.exitCode})`
+            : "OK"
           : `ERR(exit=${job.exitCode ?? job.status})`;
     const lines = [`=== [${job.id}] ${tag} (${Math.round(job.durationMs)}ms) $ ${job.command} ===`];
     const out = job.stdout.trimEnd();

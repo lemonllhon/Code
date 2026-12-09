@@ -133,6 +133,39 @@ export function isBashProviderErrorStatus(output: {
   );
 }
 
+/**
+ * 判断 BashBatch 子任务退出码 1 是否属于末尾独立/顺序 `;` 搜索或 diff 命令的正常语义结果（无匹配/有差异）。
+ * 原因：模型常在 BashBatch 用 `;` 串联多段只读探查（如 `sed -n ...; rg -n 'pat' file`），末尾 rg 无匹配返回 1 且无 stderr 时不应标为批次失败；
+ * 若末尾命令前为 `&&`，前置命令失败短路同样会返回 1，因此仅放行无前置操作符或 `;` 顺序执行的末尾 rg/grep/diff。
+ */
+export function isSemanticNonErrorBashBatchExit(
+  command: string,
+  result: Pick<ExecutionResult, "cancelled" | "error" | "exitCode" | "signal" | "status" | "timedOut">,
+  stderrText: string,
+): boolean {
+  if (result.status !== "completed" && result.status !== "failed") return false;
+  if (result.timedOut || result.cancelled || result.signal || result.error) return false;
+  if (result.exitCode !== 1 || stderrText.trim().length > 0) return false;
+
+  const analysis = analyzeBashCommand(command);
+  if (analysis.hasParseErrors || analysis.hasUnsupportedSyntax) return false;
+  const statusCommand = analysis.commands.at(-1);
+  if (!statusCommand) return false;
+  if (
+    statusCommand.operatorBefore !== undefined &&
+    statusCommand.operatorBefore !== "sequence"
+  ) {
+    return false;
+  }
+
+  let effectiveName = statusCommand.name;
+  if (effectiveName === "git") {
+    const sub = gitSemanticSubcommandName(statusCommand.argv);
+    if (sub === "grep" || sub === "diff") effectiveName = sub;
+  }
+  return SEMANTIC_NO_MATCH_COMMANDS.has(effectiveName) || effectiveName === "diff";
+}
+
 function semanticNonErrorExit(command: string, exitCode: number): string | undefined {
   if (exitCode !== 1) return undefined;
   const commandName = statusCommandNameForExitOne(command);

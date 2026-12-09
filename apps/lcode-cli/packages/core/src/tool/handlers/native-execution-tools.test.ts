@@ -650,3 +650,66 @@ test("BashBatch preserves full stderr within batch budget and reallocates unused
   assert.ok(fencedSlice.text.endsWith("\n```"));
   assert.ok(Buffer.byteLength(fencedSlice.text, "utf8") <= 32);
 });
+
+test("BashBatch treats trailing sequence rg/diff exitCode=1 without stderr as semantic OK while keeping && failures as ERR", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-batch-semantic-exit-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+
+  const makeExitOne = (stderr = ""): ExecutionResult => ({
+    ...makeOkExecResult("1:header\n", 1),
+    stderr: { text: stderr, bytes: Buffer.byteLength(stderr, "utf8"), truncated: false },
+  });
+
+  const execPort: ExecutionPort = {
+    async run() {
+      return makeExitOne();
+    },
+    async runBatch(req) {
+      return {
+        durationMs: 8,
+        results: req.jobs.map((j) => ({
+          id: j.id,
+          command: j.command,
+          skipped: false,
+          result: j.command.includes("stderr_err") ? makeExitOne("rg: bad flag\n") : makeExitOne(),
+        })),
+      };
+    },
+  };
+
+  // 1. `; rg ...` with 0 matches (exitCode=1, empty stderr) -> batch status "completed", rendered `OK(exit=1)`
+  const okBatch = (await bashBatchToolEntry.handler(
+    {
+      cmds: [
+        "sed -n '1,10p' a.ts; rg -n 'nonexistent' a.ts",
+        "git diff --quiet a.ts",
+      ],
+    },
+    makeToolContext({ workspace, executionPort: execPort }),
+  )) as { status: string; succeededJobs: number; failedJobs: number };
+  assert.equal(okBatch.status, "completed");
+  assert.equal(okBatch.succeededJobs, 2);
+  assert.equal(okBatch.failedJobs, 0);
+  const okRendered = String(formatBashBatchModelContent(okBatch));
+  assert.match(okRendered, /\[BashBatch completed: 2\/2 succeeded/u);
+  assert.match(okRendered, /\[c1\] OK\(exit=1\)/u);
+
+  // 2. `pnpm test && rg ...` (short-circuited `&&`), `node --test` exit=1, or `rg` with stderr MUST stay failed (`ERR(exit=1)`)
+  const failBatch = (await bashBatchToolEntry.handler(
+    {
+      cmds: [
+        "pnpm test && rg -n 'foo' a.ts",
+        "node --test a.test.mjs",
+        "rg -n 'foo' stderr_err",
+      ],
+    },
+    makeToolContext({ workspace, executionPort: execPort }),
+  )) as { status: string; succeededJobs: number; failedJobs: number };
+  assert.equal(failBatch.status, "failed");
+  assert.equal(failBatch.succeededJobs, 0);
+  assert.equal(failBatch.failedJobs, 3);
+  const failRendered = String(formatBashBatchModelContent(failBatch));
+  assert.match(failRendered, /\[c1\] ERR\(exit=1\)/u);
+  assert.match(failRendered, /\[c2\] ERR\(exit=1\)/u);
+  assert.match(failRendered, /\[c3\] ERR\(exit=1\)/u);
+});

@@ -8,10 +8,18 @@ import {
   type FileSystemTextSearchOutputMode,
 } from "@lcode/contracts";
 import { resolveAbsoluteRequestPath, throwIfAborted } from "./file-system-common.js";
-import { fileTypeGlobPatterns, VCS_DIRECTORIES_TO_EXCLUDE } from "./file-search.js";
+import {
+  expandNestedBraceGlobs,
+  fileTypeGlobPatterns,
+  VCS_DIRECTORIES_TO_EXCLUDE,
+} from "./file-search.js";
 import { statRipgrepSearchTarget, toRipgrepScanError } from "./ripgrep-search-target.js";
 import { runBundledRipgrep } from "./ripgrep-worker.js";
-import { SEARCH_MAX_CANDIDATES, SEARCH_MAX_FILE_BYTES } from "./search-bounds.js";
+import {
+  SEARCH_MAX_CANDIDATES,
+  SEARCH_MAX_FILE_BYTES,
+  SEARCH_MAX_LINE_COLUMNS,
+} from "./search-bounds.js";
 import { recordRuntimeMemoryCost } from "@lcode/shared/node";
 import {
   finishTextSearchResult,
@@ -135,7 +143,7 @@ function createRipgrepSearchPlan(
     "--dfa-size-limit",
     "8M",
     "--max-columns",
-    "500",
+    String(SEARCH_MAX_LINE_COLUMNS),
   ];
 
   if (request.multiline) {
@@ -196,15 +204,31 @@ function addRipgrepGlobArgs(args: RgArg[], glob: string): void {
 }
 
 function splitRipgrepGlobPatterns(glob: string): string[] {
-  const patterns: string[] = [];
-  for (const rawPattern of glob.split(/\s+/)) {
-    if (rawPattern.includes("{") && rawPattern.includes("}")) {
-      patterns.push(rawPattern);
+  const tokens: string[] = [];
+  let current = "";
+  let braceDepth = 0;
+  let inCharClass = false;
+  for (let i = 0; i < glob.length; i += 1) {
+    const ch = glob[i]!;
+    if (ch === "\\" && i + 1 < glob.length) {
+      current += ch + glob[i + 1]!;
+      i += 1;
       continue;
     }
-    patterns.push(...rawPattern.split(","));
+    if (ch === "[" && !inCharClass) inCharClass = true;
+    else if (ch === "]" && inCharClass) inCharClass = false;
+    else if (!inCharClass && ch === "{") braceDepth += 1;
+    else if (!inCharClass && ch === "}" && braceDepth > 0) braceDepth -= 1;
+
+    if (!inCharClass && braceDepth === 0 && (ch === "," || /\s/u.test(ch))) {
+      if (current.trim()) tokens.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += ch;
   }
-  return patterns.map((pattern) => pattern.trim()).filter(Boolean);
+  if (current.trim()) tokens.push(current.trim());
+  return tokens.flatMap((token) => expandNestedBraceGlobs(token)).filter(Boolean);
 }
 
 function addRipgrepTypeArgs(args: RgArg[], type: string): void {

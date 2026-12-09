@@ -10,6 +10,7 @@ import {
 import { createGlobMatcher, matchesFileType, toPosixRelative } from "./file-search.js";
 import { createOnlyMatchingEntries } from "./text-search-content.js";
 import { throwIfAborted } from "./file-system-common.js";
+import { SEARCH_MAX_LINE_COLUMNS } from "./search-bounds.js";
 
 const DEFAULT_GREP_HEAD_LIMIT = 250;
 
@@ -74,10 +75,14 @@ export function parseRipgrepJsonOutput(
       }
     }
 
+    const firstSubmatchStart = event.data?.submatches?.[0]?.start;
     entries.push({
       path,
       lineNumber: typeof event.data?.line_number === "number" ? event.data.line_number : undefined,
-      text: stripTrailingLineEnding(event.data?.lines?.text ?? ""),
+      text: boundRipgrepLineText(
+        stripTrailingLineEnding(event.data?.lines?.text ?? ""),
+        firstSubmatchStart,
+      ),
       matched,
     });
   }
@@ -185,9 +190,48 @@ interface RipgrepJsonEvent {
   data?: {
     path?: { text?: string };
     lines?: { text?: string };
-    submatches?: Array<{ match?: { text?: string } }>;
+    submatches?: Array<{ match?: { text?: string }; start?: number; end?: number }>;
     line_number?: number;
   };
+}
+
+// 原因：ripgrep 在 --json 模式下会忽略 --max-columns 并原样输出整行（如 3MB 的单行打包字符串），
+// 导致单条匹配撑爆 Grep 20KB 内联预算并遮蔽其余命中；按首个 submatch 的 UTF-8 字节偏移截取安全预览窗口。
+function boundRipgrepLineText(text: string, firstMatchByteStart?: number): string {
+  if (text.length <= SEARCH_MAX_LINE_COLUMNS) return text;
+  if (text.includes("\n")) {
+    return text
+      .split("\n")
+      .map((line) => boundSingleSearchLine(line))
+      .join("\n");
+  }
+  return boundSingleSearchLine(text, firstMatchByteStart);
+}
+
+function boundSingleSearchLine(line: string, firstMatchByteStart?: number): string {
+  if (line.length <= SEARCH_MAX_LINE_COLUMNS) return line;
+  const buf = Buffer.from(line, "utf8");
+  const leadContextBytes = 160;
+  const maxWindowBytes = SEARCH_MAX_LINE_COLUMNS * 4;
+  let startByte =
+    typeof firstMatchByteStart === "number" && firstMatchByteStart > leadContextBytes
+      ? Math.min(firstMatchByteStart, buf.length) - leadContextBytes
+      : 0;
+  while (startByte > 0 && startByte < buf.length && (buf[startByte]! & 0b1100_0000) === 0b1000_0000) {
+    startByte += 1;
+  }
+  let endByte = Math.min(buf.length, startByte + maxWindowBytes);
+  while (endByte > startByte && endByte < buf.length && (buf[endByte]! & 0b1100_0000) === 0b1000_0000) {
+    endByte -= 1;
+  }
+  const codepoints = Array.from(buf.subarray(startByte, endByte).toString("utf8"));
+  const sliced =
+    codepoints.length > SEARCH_MAX_LINE_COLUMNS
+      ? codepoints.slice(0, SEARCH_MAX_LINE_COLUMNS).join("")
+      : codepoints.join("");
+  const hasLeading = startByte > 0;
+  const hasTrailing = endByte < buf.length || codepoints.length > SEARCH_MAX_LINE_COLUMNS;
+  return `${hasLeading ? "…" : ""}${sliced}${hasTrailing ? `… [line truncated, ${line.length} chars]` : ""}`;
 }
 
 function parseRipgrepJsonEvent(line: string, path: string): RipgrepJsonEvent {

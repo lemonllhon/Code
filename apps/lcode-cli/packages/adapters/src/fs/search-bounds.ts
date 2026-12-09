@@ -5,6 +5,7 @@ export const SEARCH_STDOUT_BYTES = 4 * 1024 * 1024;
 export const SEARCH_STDERR_BYTES = 64 * 1024;
 export const SEARCH_MAX_CANDIDATES = 20_000;
 export const SEARCH_MAX_FILE_BYTES = 8 * 1024 * 1024;
+export const SEARCH_MAX_LINE_COLUMNS = 500;
 export type SearchIncompleteReason = "timeout" | "output_limit" | "candidate_limit";
 export interface SearchProcessResult {
   code: number;

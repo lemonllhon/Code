@@ -8,7 +8,7 @@ import {
   throwIfAborted,
   toFileSystemError,
 } from "./file-system-common.js";
-import { VCS_DIRECTORIES_TO_EXCLUDE } from "./file-search.js";
+import { expandNestedBraceGlobs, VCS_DIRECTORIES_TO_EXCLUDE } from "./file-search.js";
 import { statRipgrepSearchTarget, toRipgrepScanError } from "./ripgrep-search-target.js";
 import { resolveRipgrepOutputPath, sortPathsByMtime } from "./text-search-output.js";
 import { runBundledRipgrep } from "./ripgrep-worker.js";
@@ -29,15 +29,10 @@ export async function searchFilesWithRipgrep(
   try {
     if (!(await statRipgrepSearchTarget(path, options?.signal)).isDirectory())
       throw createFileSystemError({ code: "not_file", path, message: "Glob requires a directory" });
-    const args = [
-      "--no-config",
-      "--files",
-      "--hidden",
-      "--color",
-      "never",
-      "--glob",
-      request.pattern.trim(),
-    ];
+    const args = ["--no-config", "--files", "--hidden", "--color", "never"];
+    for (const globPattern of expandNestedBraceGlobs(request.pattern.trim())) {
+      args.push("--glob", globPattern);
+    }
     for (const dir of VCS_DIRECTORIES_TO_EXCLUDE)
       args.push("--glob", `!${dir}`, "--glob", `!**/${dir}/**`);
     args.push("--", ".");

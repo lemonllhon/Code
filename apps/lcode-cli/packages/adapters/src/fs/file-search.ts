@@ -12,6 +12,7 @@ import {
 } from "./file-system-common.js";
 
 const DEFAULT_GLOB_MAX_RESULTS = 100;
+const MAX_GLOB_BRACE_EXPANSIONS = 64;
 
 export const VCS_DIRECTORIES_TO_EXCLUDE = new Set([".git", ".svn", ".hg", ".bzr", ".jj", ".sl"]);
 
@@ -103,11 +104,140 @@ export function createGlobMatcher(
   pattern: string,
 ): (relativePath: string, fileName: string) => boolean {
   const normalized = normalizeGlobPattern(pattern);
-  const regex = globPatternToRegExp(normalized);
-  const basenameRegex = normalized.includes("/") ? undefined : globPatternToRegExp(normalized);
+  const compiled = expandNestedBraceGlobs(normalized).map((item) => ({
+    regex: globPatternToRegExp(item),
+    basenameRegex: item.includes("/") ? undefined : globPatternToRegExp(item),
+  }));
 
   return (relativePath, fileName) =>
-    regex.test(relativePath) || (basenameRegex ? basenameRegex.test(fileName) : false);
+    compiled.some(
+      ({ regex, basenameRegex }) =>
+        regex.test(relativePath) || (basenameRegex ? basenameRegex.test(fileName) : false),
+    );
+}
+
+// 原因：ripgrep 的 globset 不允许嵌套花括号交替组（如 `{AGENTS.md,packages/{services,provider-node}/**/AGENTS.md}`）；
+// 在检测到合法嵌套 `{...{...}...}` 时有界预展开为多条等价 glob，同时保持单层 `*.{ts,js}` 与含空格路径原样传递。
+export function expandNestedBraceGlobs(pattern: string): string[] {
+  if (!hasBalancedNestedBraces(pattern)) return [pattern];
+  let queue = [pattern];
+  while (queue.length > 0) {
+    const nextQueue: string[] = [];
+    let expandedAny = false;
+    for (const current of queue) {
+      const group = findInnermostBraceGroup(current);
+      if (!group) {
+        nextQueue.push(current);
+        continue;
+      }
+      expandedAny = true;
+      const prefix = current.slice(0, group.start);
+      const suffix = current.slice(group.end + 1);
+      if (nextQueue.length + group.alternatives.length > MAX_GLOB_BRACE_EXPANSIONS) {
+        throw createFileSystemError({
+          code: "invalid_pattern",
+          message: `Glob pattern expands beyond ${MAX_GLOB_BRACE_EXPANSIONS} brace alternatives`,
+        });
+      }
+      for (const alt of group.alternatives) {
+        nextQueue.push(`${prefix}${alt}${suffix}`);
+      }
+    }
+    queue = nextQueue;
+    if (!expandedAny) break;
+  }
+  return [...new Set(queue.filter(Boolean))];
+}
+
+function hasBalancedNestedBraces(pattern: string): boolean {
+  let depth = 0;
+  let maxDepth = 0;
+  let inCharClass = false;
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "[" && !inCharClass) {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === "]" && inCharClass) {
+      inCharClass = false;
+      continue;
+    }
+    if (inCharClass) continue;
+    if (ch === "{") {
+      depth += 1;
+      if (depth > maxDepth) maxDepth = depth;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+  return depth === 0 && maxDepth >= 2;
+}
+
+function findInnermostBraceGroup(
+  pattern: string,
+): { start: number; end: number; alternatives: string[] } | undefined {
+  let lastOpen = -1;
+  let inCharClass = false;
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "[" && !inCharClass) {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === "]" && inCharClass) {
+      inCharClass = false;
+      continue;
+    }
+    if (inCharClass) continue;
+    if (ch === "{") {
+      lastOpen = i;
+    } else if (ch === "}" && lastOpen >= 0) {
+      const inner = pattern.slice(lastOpen + 1, i);
+      return {
+        start: lastOpen,
+        end: i,
+        alternatives: splitUnescapedCommas(inner),
+      };
+    }
+  }
+  return undefined;
+}
+
+function splitUnescapedCommas(value: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let inCharClass = false;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "[" && !inCharClass) {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === "]" && inCharClass) {
+      inCharClass = false;
+      continue;
+    }
+    if (!inCharClass && ch === ",") {
+      parts.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(value.slice(start));
+  return parts;
 }
 
 function normalizeGlobPattern(pattern: string): string {
