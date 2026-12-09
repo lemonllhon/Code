@@ -123,6 +123,25 @@ test("L03: semantic tool operation labels format safe targets and fall back to t
     "Run unit tests",
   );
   assert.equal(
+    conversationWorkOperation(
+      makeTool(81, "Outline", { file_path: "crates/execd-builtins/src/outline.rs" }),
+    ),
+    "Outline outline.rs",
+  );
+  assert.equal(
+    formatToolOperationLabel(
+      makeTool(82, "BashBatch", {
+        cmds: ["git status", "git log -n 3"],
+        description: "Inspect Git workspace state",
+      }),
+    ),
+    "Inspect Git workspace state",
+  );
+  assert.equal(
+    formatToolOperationLabel(makeTool(83, "BashBatch", { cmds: ["git status", "git diff"] })),
+    "BashBatch 2 commands",
+  );
+  assert.equal(
     resolveSemanticToolKindMessageId("ReadSessionContext"),
     "chat.toolCall.kind.sessionContext",
   );

@@ -87,9 +87,11 @@ const MODEL_ITEM_NEVER_LOCKED = () => false;
 const INHERIT_MODEL_VALUE = "inherit";
 const TOOL_OPTIONS = [
   "Read",
+  "Outline",
   "Grep",
   "Glob",
   "Bash",
+  "BashBatch",
   "Edit",
   "Write",
   "WebFetch",
@@ -97,7 +99,7 @@ const TOOL_OPTIONS = [
   "TodoWrite",
 ] as const;
 const TOOL_OPTION_SET = new Set<string>(TOOL_OPTIONS);
-const RISKY_TOOLS = new Set<string>(["Bash", "Edit", "Write"]);
+const RISKY_TOOLS = new Set<string>(["Bash", "BashBatch", "Edit", "Write"]);
 
 interface AgentGroups {
   builtIn: AgentSummary[];

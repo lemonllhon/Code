@@ -79,6 +79,7 @@ export function formatToolOperationTarget(row: ToolCallRow): string | undefined 
   if (
     normalized === "read" ||
     normalized === "readfile" ||
+    normalized === "outline" ||
     normalized === "edit" ||
     normalized === "fileedit" ||
     normalized === "multiedit" ||
@@ -128,13 +129,21 @@ export function formatToolOperationTarget(row: ToolCallRow): string | undefined 
     const url = readFirstNonEmptyString(input, ["url"]);
     return url ? formatSafeUrlTarget(url) : undefined;
   }
+  if (normalized === "bashbatch") {
+    if (Array.isArray(input.cmds) && input.cmds.length > 0) return `${input.cmds.length} commands`;
+    if (Array.isArray(input.jobs) && input.jobs.length > 0) return `${input.jobs.length} jobs`;
+  }
   return undefined;
 }
 
 export function formatToolOperationLabel(row: ToolCallRow): string {
   const input = asRecord(row.input);
   // 只使用已提交的操作说明；命令正文、原始输出和推理不作为状态标题。
-  if (row.toolName === "Bash" && input && typeof input.description === "string") {
+  if (
+    (row.toolName === "Bash" || row.toolName === "BashBatch") &&
+    input &&
+    typeof input.description === "string"
+  ) {
     return input.description.slice(0, 160).trim() || row.toolName;
   }
   const target = formatToolOperationTarget(row);
@@ -159,7 +168,9 @@ export function resolveSemanticToolKindMessageId(toolName: string): string | und
 }
 
 export function extractRunningBashTailLine(row: ToolCallRow): string | undefined {
-  if (row.toolName !== "Bash" || row.status !== "running") return undefined;
+  if ((row.toolName !== "Bash" && row.toolName !== "BashBatch") || row.status !== "running") {
+    return undefined;
+  }
   // 根因：v4 协议中运行中 Bash 的实时输出通过 ToolCallProgress 写入 row.outputPreview，
   // row.output 仅在 ToolCallResult 终态写入；原实现只读 row.output 导致折叠态实时尾行始终空白。
   // 修复依据：优先读取运行态 outputPreview（text / fullText），保留 row.output 作为兼容兜底，

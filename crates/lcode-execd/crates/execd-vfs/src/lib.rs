@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
 
 use encoding_rs::Encoding;
+use execd_protocol::OutlineSymbol;
 use ignore::WalkBuilder;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use parking_lot::Mutex;
@@ -13,6 +14,22 @@ use parking_lot::Mutex;
 pub const DEFAULT_MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_SINGLE_CACHED_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_CACHED_TREES: usize = 24;
+const MAX_CACHED_OUTLINES: usize = 512;
+
+#[derive(Debug, Clone)]
+pub struct CachedOutlineSnapshot {
+    pub language: String,
+    pub total_lines: usize,
+    pub symbols: Arc<[OutlineSymbol]>,
+}
+
+#[derive(Clone)]
+struct CachedOutlineEntry {
+    snapshot: CachedOutlineSnapshot,
+    mtime_ns: u128,
+    size: u64,
+    last_access_tick: u64,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathAccess {
@@ -44,6 +61,7 @@ struct CachedTreeEntry {
 struct CacheStore {
     files: HashMap<PathBuf, CachedFileEntry>,
     trees: HashMap<TreeCacheKey, CachedTreeEntry>,
+    outlines: HashMap<PathBuf, CachedOutlineEntry>,
     watched_roots: HashSet<PathBuf>,
     total_bytes: usize,
     max_bytes: usize,
@@ -77,6 +95,7 @@ impl WorkspaceCache {
             store: Mutex::new(CacheStore {
                 files: HashMap::new(),
                 trees: HashMap::new(),
+                outlines: HashMap::new(),
                 watched_roots: HashSet::new(),
                 total_bytes: 0,
                 max_bytes,
@@ -140,6 +159,7 @@ impl WorkspaceCache {
             if let Some(removed) = store.files.remove(&clean) {
                 store.total_bytes = store.total_bytes.saturating_sub(removed.bytes.len());
             }
+            store.outlines.remove(&clean);
             // Also evict any cached entries under a renamed/removed directory.
             if is_structural {
                 let mut to_remove = Vec::new();
@@ -153,6 +173,7 @@ impl WorkspaceCache {
                         store.total_bytes = store.total_bytes.saturating_sub(removed.bytes.len());
                     }
                 }
+                store.outlines.retain(|k, _| !k.starts_with(&clean));
             }
         }
         if is_structural {
@@ -168,6 +189,7 @@ impl WorkspaceCache {
         if paths.is_empty() {
             store.files.clear();
             store.trees.clear();
+            store.outlines.clear();
             store.total_bytes = 0;
             self.tree_epoch.fetch_add(1, Ordering::AcqRel);
             return self.generation.fetch_add(1, Ordering::AcqRel) + 1;
@@ -178,6 +200,7 @@ impl WorkspaceCache {
             if let Some(removed) = store.files.remove(&clean) {
                 store.total_bytes = store.total_bytes.saturating_sub(removed.bytes.len());
             }
+            store.outlines.remove(&clean);
             let mut prefix_hits = Vec::new();
             for k in store.files.keys() {
                 if k.starts_with(&clean) {
@@ -189,6 +212,7 @@ impl WorkspaceCache {
                     store.total_bytes = store.total_bytes.saturating_sub(removed.bytes.len());
                 }
             }
+            store.outlines.retain(|k, _| !k.starts_with(&clean));
         }
         // Evict directory trees conservatively so newly created/deleted files show up immediately.
         store.trees.clear();
@@ -257,6 +281,70 @@ impl WorkspaceCache {
         }
 
         Ok(arc)
+    }
+
+    pub fn file_stamp(&self, path: &Path) -> Result<(PathBuf, u128, u64), String> {
+        let meta = fs::metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        if !meta.is_file() {
+            return Err(format!("{}: not a regular file", path.display()));
+        }
+        Ok((normalize_key_path(path), file_mtime_ns(&meta), meta.len()))
+    }
+
+    pub fn get_outline(
+        &self,
+        key: &Path,
+        mtime_ns: u128,
+        size: u64,
+    ) -> Option<CachedOutlineSnapshot> {
+        if !self.enabled || size > MAX_SINGLE_CACHED_FILE_BYTES {
+            return None;
+        }
+        let mut store = self.store.lock();
+        store.access_clock += 1;
+        let tick = store.access_clock;
+        if let Some(entry) = store.outlines.get_mut(key) {
+            if entry.size == size && entry.mtime_ns == mtime_ns {
+                entry.last_access_tick = tick;
+                return Some(entry.snapshot.clone());
+            }
+            store.outlines.remove(key);
+        }
+        None
+    }
+
+    pub fn put_outline(
+        &self,
+        key: PathBuf,
+        mtime_ns: u128,
+        size: u64,
+        snapshot: CachedOutlineSnapshot,
+    ) {
+        if !self.enabled || size > MAX_SINGLE_CACHED_FILE_BYTES {
+            return;
+        }
+        let mut store = self.store.lock();
+        if store.outlines.len() >= MAX_CACHED_OUTLINES && !store.outlines.contains_key(&key) {
+            if let Some(oldest_key) = store
+                .outlines
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_access_tick)
+                .map(|(k, _)| k.clone())
+            {
+                store.outlines.remove(&oldest_key);
+            }
+        }
+        store.access_clock += 1;
+        let tick = store.access_clock;
+        store.outlines.insert(
+            key,
+            CachedOutlineEntry {
+                snapshot,
+                mtime_ns,
+                size,
+                last_access_tick: tick,
+            },
+        );
     }
 
     fn max_bytes(&self) -> usize {

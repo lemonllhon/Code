@@ -157,6 +157,10 @@ test("bundled source survives startup validation and deploys to a fixture SSH ho
     '#!/bin/sh\n[ "$1" = "--no-config" ] && [ "$2" = "version" ] || exit 1\nprintf \'%s\\n\' \'2026.10.2 linux-x64 (fixture)\'\n';
   await writeFile(join(sources("mise"), "bin/mise"), mise);
   await writeFile(
+    join(sources("lcode-execd"), "lcode-execd"),
+    '#!/bin/sh\n[ "$1" = "--doctor" ] || exit 1\nprintf \'{"status":"ok"}\\n\'\n',
+  );
+  await writeFile(
     join(sources("mise"), "backend-manifest.json"),
     JSON.stringify({
       version: "v2026.10.2",
@@ -229,6 +233,7 @@ test("bundled source survives startup validation and deploys to a fixture SSH ho
   assert.ok(await backend.exists("~/.lcode/server/lcode-server.cjs"));
   assert.ok(await backend.exists("~/.lcode/server/agents/glm/lcode.cjs"));
   assert.ok(await backend.exists("~/.lcode/server/tools/mise/bin/mise"));
+  assert.ok(await backend.exists("~/.lcode/server/tools/lcode-execd/lcode-execd"));
   assert.ok(!backend.commands.some((command) => /curl|wget/u.test(command)));
 });
 

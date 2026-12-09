@@ -1,7 +1,14 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use execd_protocol::OutlineSymbol;
-use execd_vfs::{decode_bytes_with_encoding, is_probably_binary, WorkspaceCache};
+use execd_vfs::{
+    decode_bytes_with_encoding, is_probably_binary, CachedOutlineSnapshot, WorkspaceCache,
+};
+
+use crate::outline_treesitter::{try_extract_treesitter_outline, TsDialect};
+
+const MAX_CACHED_OUTLINE_SYMBOLS: usize = 2_000;
 
 pub struct OutlineExtractResult {
     pub language: String,
@@ -13,13 +20,68 @@ pub fn extract_outline_from_path(
     path: &Path,
     max_symbols: usize,
 ) -> Result<OutlineExtractResult, String> {
-    let bytes = WorkspaceCache::global().read_file_bytes(path)?;
+    extract_outline_from_path_with_cache(WorkspaceCache::global(), path, max_symbols)
+}
+
+pub fn extract_outline_from_path_with_cache(
+    cache: &WorkspaceCache,
+    path: &Path,
+    max_symbols: usize,
+) -> Result<OutlineExtractResult, String> {
+    let cap = if max_symbols == 0 { 500 } else { max_symbols };
+    let (key, mtime_ns, size) = cache.file_stamp(path)?;
+
+    if cap <= MAX_CACHED_OUTLINE_SYMBOLS {
+        if let Some(hit) = cache.get_outline(&key, mtime_ns, size) {
+            return Ok(OutlineExtractResult {
+                language: hit.language,
+                total_lines: hit.total_lines,
+                symbols: hit.symbols.iter().take(cap).cloned().collect(),
+            });
+        }
+    }
+
+    let bytes = cache.read_file_bytes(path)?;
     if is_probably_binary(&bytes) {
         return Err(format!("{}: binary file cannot be outlined", path.display()));
     }
     let text = decode_bytes_with_encoding(&bytes, None)?;
     let lang = detect_language(path);
-    Ok(extract_outline_from_str(&text, lang, max_symbols))
+    let ts_dialect = detect_ts_dialect(path);
+    let parse_cap = cap.max(MAX_CACHED_OUTLINE_SYMBOLS);
+    let full = extract_outline_with_dialect(&text, lang, ts_dialect, parse_cap);
+
+    if parse_cap == MAX_CACHED_OUTLINE_SYMBOLS {
+        cache.put_outline(
+            key,
+            mtime_ns,
+            size,
+            CachedOutlineSnapshot {
+                language: full.language.clone(),
+                total_lines: full.total_lines,
+                symbols: Arc::from(full.symbols.clone()),
+            },
+        );
+    }
+
+    Ok(OutlineExtractResult {
+        language: full.language,
+        total_lines: full.total_lines,
+        symbols: full.symbols.into_iter().take(cap).collect(),
+    })
+}
+
+fn detect_ts_dialect(path: &Path) -> Option<TsDialect> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "tsx" | "jsx" => Some(TsDialect::Tsx),
+        "ts" | "mts" | "cts" | "js" | "mjs" | "cjs" => Some(TsDialect::TypeScript),
+        _ => None,
+    }
 }
 
 pub fn detect_language(path: &Path) -> &'static str {
@@ -47,9 +109,26 @@ pub fn extract_outline_from_str(
     language: &str,
     max_symbols: usize,
 ) -> OutlineExtractResult {
+    extract_outline_with_dialect(text, language, None, max_symbols)
+}
+
+fn extract_outline_with_dialect(
+    text: &str,
+    language: &str,
+    ts_dialect: Option<TsDialect>,
+    max_symbols: usize,
+) -> OutlineExtractResult {
     let lines: Vec<&str> = text.lines().collect();
     let total_lines = lines.len();
     let cap = if max_symbols == 0 { 500 } else { max_symbols };
+
+    if let Some(ast_symbols) = try_extract_treesitter_outline(text, language, ts_dialect, cap) {
+        return OutlineExtractResult {
+            language: language.to_string(),
+            total_lines,
+            symbols: ast_symbols,
+        };
+    }
 
     let symbols = match language {
         "markdown" => outline_markdown(&lines, cap),
@@ -590,4 +669,149 @@ fn strip_comments_and_strings(raw: &str, in_block_comment: &mut bool) -> String 
         i += 1;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn treesitter_extracts_multiline_typescript_and_tsx_symbols() {
+        let src = r#"
+export interface BatchOptions<T> {
+  limit: number;
+}
+
+export async function runBatch<
+  TItem extends Record<string, unknown>,
+  TOut,
+>(
+  items: readonly TItem[],
+  opts?: BatchOptions<TItem>,
+): Promise<TOut[]> {
+  return [];
+}
+
+export class TokenManager {
+  async verify(token: string): Promise<boolean> {
+    return token.length > 0;
+  }
+
+  refresh = async (id: string) => {
+    return id;
+  };
+}
+"#;
+        let res = extract_outline_from_str(src, "typescript", 50);
+        let names: Vec<(&str, &str)> = res
+            .symbols
+            .iter()
+            .map(|s| (s.kind.as_str(), s.name.as_str()))
+            .collect();
+        assert!(names.contains(&("interface", "BatchOptions")));
+        assert!(names.contains(&("function", "runBatch")));
+        assert!(names.contains(&("class", "TokenManager")));
+        assert!(names.contains(&("method", "TokenManager.verify")));
+        assert!(names.contains(&("method", "TokenManager.refresh")));
+
+        let run_batch = res.symbols.iter().find(|s| s.name == "runBatch").unwrap();
+        assert!(run_batch.signature.contains("Promise<TOut[]>"));
+        assert_eq!(run_batch.start_line, 6);
+        assert_eq!(run_batch.end_line, 14);
+    }
+
+    #[test]
+    fn treesitter_extracts_rust_python_and_go_qualified_methods() {
+        let rs_src = r#"
+pub struct Engine<T> {
+    inner: T,
+}
+
+impl<T: Send + Sync> Engine<T>
+where
+    T: Clone,
+{
+    pub fn execute(&self, input: &str) -> Result<usize, String> {
+        Ok(input.len())
+    }
+}
+"#;
+        let rs = extract_outline_from_str(rs_src, "rust", 50);
+        assert!(rs.symbols.iter().any(|s| s.kind == "struct" && s.name == "Engine"));
+        assert!(rs.symbols.iter().any(|s| s.kind == "impl" && s.name == "Engine<T>"));
+        assert!(rs
+            .symbols
+            .iter()
+            .any(|s| s.kind == "method" && s.name == "Engine::execute"));
+
+        let py_src = r#"
+class Worker:
+    @staticmethod
+    async def process(
+        payload: dict,
+        timeout: float = 1.0,
+    ) -> bool:
+        return True
+"#;
+        let py = extract_outline_from_str(py_src, "python", 50);
+        assert!(py.symbols.iter().any(|s| s.kind == "class" && s.name == "Worker"));
+        let py_method = py
+            .symbols
+            .iter()
+            .find(|s| s.name == "Worker.process")
+            .expect("expected qualified python method");
+        assert_eq!(py_method.kind, "method");
+        assert!(py_method.signature.contains("@staticmethod"));
+        assert!(py_method.signature.contains("-> bool"));
+
+        let go_src = r#"
+package server
+
+type Dispatcher struct {
+    port int
+}
+
+func (d *Dispatcher) Handle(path string) error {
+    return nil
+}
+"#;
+        let go = extract_outline_from_str(go_src, "go", 50);
+        assert!(go
+            .symbols
+            .iter()
+            .any(|s| s.kind == "struct" && s.name == "Dispatcher"));
+        assert!(go
+            .symbols
+            .iter()
+            .any(|s| s.kind == "method" && s.name == "Dispatcher.Handle"));
+    }
+
+    #[test]
+    fn vfs_outline_cache_hits_and_invalidates_on_write_through() {
+        let dir = std::env::temp_dir().join(format!("execd_outline_cache_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("mod_a.ts");
+
+        let cache = WorkspaceCache::new(4 * 1024 * 1024, true);
+        // Same byte length before and after overwrite to prove write-through invalidation
+        // evicts the cached AST outline even within identical mtime/size windows.
+        fs::write(&file, b"export function alphaOne(): number { return 1; }\n").unwrap();
+        let first = extract_outline_from_path_with_cache(&cache, &file, 50).unwrap();
+        assert_eq!(first.symbols.len(), 1);
+        assert_eq!(first.symbols[0].name, "alphaOne");
+
+        let cached = extract_outline_from_path_with_cache(&cache, &file, 50).unwrap();
+        assert_eq!(cached.symbols[0].name, "alphaOne");
+
+        fs::write(&file, b"export function betaTwo_(): number { return 2; }\n").unwrap();
+        cache.invalidate_paths(std::slice::from_ref(&file));
+
+        let updated = extract_outline_from_path_with_cache(&cache, &file, 50).unwrap();
+        assert_eq!(updated.symbols.len(), 1);
+        assert_eq!(updated.symbols[0].name, "betaTwo_");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

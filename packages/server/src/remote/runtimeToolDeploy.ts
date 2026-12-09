@@ -167,15 +167,28 @@ export async function deployExecdRuntimeIfAvailable(
     });
   }
   options.signal?.throwIfAborted();
-  await waitForClose(
-    await backend.exec(
-      [
-        "set -eu",
-        buildRemoteChmodExecutableCommand(remoteBinaryPath),
-        `${quotePosixPathArg(remoteBinaryPath)} --doctor >/dev/null`,
-      ].join("\n"),
-    ),
-  );
+  try {
+    await waitForClose(
+      await backend.exec(
+        [
+          "set -eu",
+          buildRemoteChmodExecutableCommand(remoteBinaryPath),
+          `${quotePosixPathArg(remoteBinaryPath)} --doctor >/dev/null`,
+        ].join("\n"),
+      ),
+    );
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    // lcode-execd 为性能加速守护进程；若目标宿主机因旧 glibc、musl 或 noexec 挂载导致自检失败，
+    // 清理不可执行二进制并无损降级至 NodeExecutionAdapter，绝不阻断 SSH/WSL/Docker 会话连接。
+    await waitForClose(await backend.exec(`rm -f ${quotePosixPathArg(remoteBinaryPath)}`)).catch(
+      () => {},
+    );
+    loggers.logWarn(
+      `[runtime-deploy] lcode-execd unavailable on ${options.platformArch}, falling back to NodeExecutionAdapter: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return false;
+  }
   if (needsInstall) {
     const version =
       (await options.installer.resolveComponentVersion?.(EXECD_COMPONENT_ID)) ?? "0.1.0";

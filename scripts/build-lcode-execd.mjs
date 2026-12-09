@@ -26,11 +26,13 @@ export function resolveExecdTargetPlan({
   arch = process.arch,
   repoRoot = defaultRepoRoot,
   outputDir,
+  rustTriple: explicitRustTriple,
 } = {}) {
   const normalizedPlatform = platform === "win" || platform === "windows" ? "win32" : platform;
   const platformKey = `${normalizedPlatform}-${arch}`;
-  const rustTriple = RUST_TARGET_BY_PLATFORM_KEY[platformKey];
-  if (!rustTriple) {
+  const defaultTriple = RUST_TARGET_BY_PLATFORM_KEY[platformKey];
+  const rustTriple = explicitRustTriple ?? defaultTriple;
+  if (!rustTriple || !defaultTriple) {
     throw new Error(`Unsupported lcode-execd target: ${platformKey}`);
   }
   const binaryName = normalizedPlatform === "win32" ? "lcode-execd.exe" : "lcode-execd";
@@ -42,6 +44,7 @@ export function resolveExecdTargetPlan({
     binaryName,
     bundledBinaryPath: join(bundledDir, binaryName),
     bundledDir,
+    defaultTriple,
     metaPath: join(bundledDir, ".bundle-meta.json"),
     platform: normalizedPlatform,
     platformKey,
@@ -65,11 +68,13 @@ export async function buildLCodeExecd({
   arch = process.arch,
   outputDir,
   optional = false,
+  rustTriple,
   env = process.env,
 } = {}) {
-  const plan = resolveExecdTargetPlan({ platform, arch, repoRoot, outputDir });
+  const plan = resolveExecdTargetPlan({ platform, arch, repoRoot, outputDir, rustTriple });
   const workspaceDir = join(repoRoot, "crates", "lcode-execd");
-  const isHostTarget = plan.platform === process.platform && plan.arch === process.arch;
+  const isHostPlatformArch = plan.platform === process.platform && plan.arch === process.arch;
+  const isHostDefaultTriple = isHostPlatformArch && plan.rustTriple === plan.defaultTriple;
 
   if (!existsSync(join(workspaceDir, "Cargo.toml"))) {
     if (optional) return { skipped: true, reason: "workspace_missing", plan };
@@ -86,9 +91,10 @@ export async function buildLCodeExecd({
   );
 
   if (!hasCargo(env)) {
-    const existing = [targetReleaseCandidate, isHostTarget ? hostReleaseCandidate : null].find(
-      (p) => p && existsSync(p),
-    );
+    const existing = [
+      targetReleaseCandidate,
+      isHostDefaultTriple ? hostReleaseCandidate : null,
+    ].find((p) => p && existsSync(p));
     if (!existing) {
       if (optional) {
         console.warn(
@@ -99,7 +105,7 @@ export async function buildLCodeExecd({
       throw new Error("Rust `cargo` toolchain is required to build lcode-execd");
     }
   } else {
-    const args = isHostTarget
+    const args = isHostDefaultTriple
       ? ["build", "--release"]
       : ["build", "--release", "--target", plan.rustTriple];
     const buildRes = spawnSync("cargo", args, {
@@ -110,7 +116,7 @@ export async function buildLCodeExecd({
       windowsHide: true,
     });
     if (buildRes.status !== 0) {
-      if (optional && !isHostTarget) {
+      if (optional && !isHostDefaultTriple) {
         console.warn(
           `[build-lcode-execd] cross-compile failed for ${plan.rustTriple}; skipping optional target`,
         );
@@ -120,7 +126,7 @@ export async function buildLCodeExecd({
     }
   }
 
-  const builtBinaryPath = isHostTarget
+  const builtBinaryPath = isHostDefaultTriple
     ? existsSync(hostReleaseCandidate)
       ? hostReleaseCandidate
       : targetReleaseCandidate
@@ -130,7 +136,7 @@ export async function buildLCodeExecd({
     throw new Error(`Expected built lcode-execd binary at ${builtBinaryPath}`);
   }
 
-  if (isHostTarget) {
+  if (isHostPlatformArch) {
     const doctor = spawnSync(builtBinaryPath, ["--doctor"], {
       encoding: "utf8",
       env,

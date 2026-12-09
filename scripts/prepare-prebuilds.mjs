@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable max-lines */
 
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -32,6 +33,7 @@ import {
   validateRemoteMiseRuntimeAssets,
 } from "./prepare-remote-mise-assets.mjs";
 import { MISE_VERSION } from "../packages/desktop/scripts/prepare-mise-runtime-assets.mjs";
+import { buildLCodeExecd, EXECD_VERSION } from "./build-lcode-execd.mjs";
 import { stageNodeNotices, stageThirdPartyNotices } from "./third-party-notices.mjs";
 import {
   computeDeterministicSourceSha256 as computeComponentSourceSha256,
@@ -638,6 +640,72 @@ export async function prepareRemoteNativeSearchTools({
   }
 }
 
+function hasExecutableOnPath(binaryName) {
+  const probe = spawnSync(binaryName, ["--version"], {
+    encoding: "utf8",
+    stdio: "pipe",
+    windowsHide: true,
+  });
+  return probe.status === 0;
+}
+
+export async function prepareRemoteExecdTools({
+  platforms = remotePlatforms,
+  outputDir = join(releaseDir, "tools"),
+} = {}) {
+  const isStrictRelease =
+    process.env.LCODE_VERIFY_RELEASE_INPUTS === "1" || process.env.CI === "true";
+  console.log("==> Preparing lcode-execd native daemon for Linux remote platforms");
+  for (const platformKey of platforms) {
+    const [targetOs, targetArch] = platformKey.split("-");
+    if (targetOs !== "linux" || !targetArch) continue;
+
+    let rustTriple;
+    const buildEnv = { ...process.env };
+    if (process.platform === "linux" && targetArch === "x64" && hasExecutableOnPath("musl-gcc")) {
+      // 优先编译静态 musl 二进制，兼容低版本 glibc 宿主机与 Alpine 容器。
+      rustTriple = "x86_64-unknown-linux-musl";
+      buildEnv.CC_x86_64_unknown_linux_musl = "musl-gcc";
+    } else if (
+      process.platform === "linux" &&
+      targetArch === "arm64" &&
+      process.arch !== "arm64" &&
+      hasExecutableOnPath("aarch64-linux-gnu-gcc")
+    ) {
+      buildEnv.CC_aarch64_unknown_linux_gnu = "aarch64-linux-gnu-gcc";
+      buildEnv.CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "aarch64-linux-gnu-gcc";
+    }
+
+    const outcome = await buildLCodeExecd({
+      repoRoot: rootDir,
+      platform: "linux",
+      arch: targetArch,
+      rustTriple,
+      outputDir: join(outputDir, platformKey),
+      optional: !isStrictRelease,
+      env: buildEnv,
+    });
+
+    if (outcome.skipped) {
+      if (isStrictRelease) {
+        throw new Error(
+          `[prepare-prebuilds] failed to build required remote lcode-execd for ${platformKey} (${outcome.reason})`,
+        );
+      }
+      // 非 Linux 开发机本地跑 bootstrap:with-remote 未安装交叉工具链时写入安全占位脚本；
+      // 远端部署运行 --doctor 返回非 0 后会自动清理并无损降级至 NodeExecutionAdapter。
+      const stubDir = join(outputDir, platformKey, "lcode-execd");
+      const stubPath = join(stubDir, "lcode-execd");
+      mkdirSync(stubDir, { recursive: true });
+      writeFileSync(stubPath, "#!/bin/sh\nexit 1\n", "utf8");
+      chmodSync(stubPath, 0o755);
+      console.warn(`  [stub] remote lcode-execd ${platformKey} (local cross-toolchain absent)`);
+    } else {
+      console.log(`  [ok] mock-cdn tools/${platformKey}/lcode-execd/lcode-execd`);
+    }
+  }
+}
+
 function joinPosix(...segments) {
   return segments.join("/").replace(/\/+/g, "/");
 }
@@ -699,7 +767,7 @@ function resolveComponentSemanticVersion(componentVersion) {
 // glm 承载 lcode-cli app-server 协议 schema。即使 runtime 版本未变化，
 // lcode.cjs 也可能随 app 代码变更；跨 release 复用旧 glm 会让远端 agent 拒绝新协议字段。
 // mise 由固定归档驱动独占准备；历史复制会在 skip 校验之前补齐缺件，违反只读跳过合同。
-const nonReusableReleaseAssetIds = new Set(["server-bundle", "glm", "mise"]);
+const nonReusableReleaseAssetIds = new Set(["server-bundle", "glm", "mise", "lcode-execd"]);
 
 function readJsonFile(filePath) {
   try {
@@ -870,6 +938,8 @@ export function buildRemoteComponentRequiredPaths(componentId, platformKey) {
       return [platformKey.startsWith("win32-") ? "rg.exe" : "rg"];
     case "ugrep":
       return ["ugrep"];
+    case "lcode-execd":
+      return ["lcode-execd"];
     case "mise":
       return ["bin/mise", "LICENSE", "README.md", "backend-manifest.json"];
     default:
@@ -924,6 +994,16 @@ export function buildRemoteComponentDefinitions(platformKey) {
       mount: joinPosix("tools", platformKey, "mise"),
       sourcePath: join(releaseDir, "tools", platformKey, "mise"),
     },
+    ...(platform === "linux"
+      ? [
+          {
+            id: "lcode-execd",
+            semanticPrefix: EXECD_VERSION,
+            mount: joinPosix("tools", platformKey, "lcode-execd"),
+            sourcePath: join(releaseDir, "tools", platformKey, "lcode-execd"),
+          },
+        ]
+      : []),
     ...nativeSearchPlan.artifacts
       .toSorted((left, right) => left.toolId.localeCompare(right.toolId))
       .map((artifact) => ({
@@ -1003,7 +1083,12 @@ export async function prepareRemoteComponentArtifact({
     );
   }
 
-  const archiveOptions = component.id === "mise" ? { executablePaths: ["bin/mise"] } : undefined;
+  const archiveOptions =
+    component.id === "mise"
+      ? { executablePaths: ["bin/mise"] }
+      : component.id === "lcode-execd"
+        ? { executablePaths: ["lcode-execd"] }
+        : undefined;
   const sourceSha256 = computeComponentSourceSha256(component.sourcePath, archiveOptions);
   const previousComponent = previousComponents.get(component.id);
   const reusedComponent = tryReuseRemoteComponentArtifact({
@@ -1122,6 +1207,7 @@ async function main() {
   copyNodePtyPrebuilds();
   stageRemoteAgentBundles();
   await prepareRemoteNativeSearchTools();
+  await prepareRemoteExecdTools();
   for (const platformKey of remotePlatforms) {
     await prepareRemoteMiseRuntimeAssets({ platformKey, outputDir: join(releaseDir, "tools") });
   }

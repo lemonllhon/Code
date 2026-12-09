@@ -350,3 +350,47 @@ test("deployExecdRuntimeIfAvailable deploys and verifies lcode-execd when presen
   assert.equal(deployedAgain, true);
   assert.equal(fixture.backend.uploads.length, 1, "verified lcode-execd must not re-upload");
 });
+
+test("deployExecdRuntimeIfAvailable cleans up binary and degrades gracefully when --doctor fails on remote host", async (t) => {
+  const fixture = await createMiseDeployFixture(t, "linux-x64");
+  const execdRelDir = `tools/${fixture.platformArch}/lcode-execd`;
+  const execdLocalDir = join(fixture.releaseDir, execdRelDir);
+  await mkdir(execdLocalDir, { recursive: true });
+  const incompatibleScript = "#!/bin/sh\nexit 127\n";
+  const execdSha = createHash("sha256").update(incompatibleScript).digest("hex");
+  await writeFile(join(execdLocalDir, "lcode-execd"), incompatibleScript, { mode: 0o755 });
+
+  fixture.manifestRef.manifest.components.push({
+    id: "lcode-execd",
+    version: "0.1.0",
+    sha256: execdSha,
+    artifactPath: `components/${fixture.platformArch}/lcode-execd.tar.gz`,
+    mount: execdRelDir,
+  });
+  await writeFile(
+    join(fixture.releaseDir, `manifest-${fixture.platformArch}.json`),
+    JSON.stringify(fixture.manifestRef.manifest),
+  );
+
+  const warnings: string[] = [];
+  const loggers = {
+    log() {},
+    logWarn(...args: unknown[]) {
+      warnings.push(args.map(String).join(" "));
+    },
+  };
+  const installer = new LocalUploadAssetInstaller(fixture.backend, fixture, loggers);
+  const deployed = await deployExecdRuntimeIfAvailable(
+    fixture.backend,
+    fixture.backend.environment,
+    { platformArch: fixture.platformArch, installer },
+    loggers,
+  );
+  assert.equal(deployed, false);
+  assert.equal(await fixture.backend.exists(`${REMOTE_BASE}/tools/lcode-execd/lcode-execd`), false);
+  assert.equal(
+    await fixture.backend.exists(`${REMOTE_BASE}/.asset-components/lcode-execd.json`),
+    false,
+  );
+  assert.ok(warnings.some((w) => w.includes("falling back to NodeExecutionAdapter")));
+});

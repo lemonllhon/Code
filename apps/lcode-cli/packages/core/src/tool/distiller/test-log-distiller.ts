@@ -1,4 +1,5 @@
 import { stripAnsiAndSpinnerNoise, truncateUtf8AndCloseCodeFences } from "./ansi-clean.js";
+import { foldBuildAndPackageProgressLines } from "./build-log-distiller.js";
 import { foldGeneratedGitDiffSections } from "./git-diff-distiller.js";
 
 const PASSING_TEST_LINE_PATTERNS: readonly RegExp[] = [
@@ -53,6 +54,13 @@ export function distillCommandOutput(
     if (diffFolded.distilled) {
       working = diffFolded.text;
       collapsedLines += diffFolded.collapsedLines;
+      distilled = true;
+    }
+
+    const buildFolded = foldBuildAndPackageProgressLines(working);
+    if (buildFolded.distilled) {
+      working = buildFolded.text;
+      collapsedLines += buildFolded.collapsedLines;
       distilled = true;
     }
 

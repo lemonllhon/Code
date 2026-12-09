@@ -27,9 +27,12 @@ test("tag releases build and verify remote runtimes before publishing desktop in
     (step) => step.name === "Restore committed release input after install",
   );
   const tests = steps.findIndex((step) => step.name === "Verify remote resource distribution");
+  const rust = steps.findIndex(
+    (step) => step.name === "Install Rust toolchain for remote lcode-execd",
+  );
   const build = steps.findIndex((step) => step.name === "Build and stage remote runtimes");
   const upload = steps.findIndex((step) => step.uses === "actions/upload-artifact@v7");
-  assert.ok(install >= 0 && tests > install && build > tests && upload > build);
+  assert.ok(install >= 0 && tests > install && rust > tests && build > rust && upload > build);
   assert.ok(install < restore && restore < tests);
   assert.match(steps[restore].run, /git diff -- pnpm-lock\.yaml/u);
   assert.match(steps[restore].run, /git restore --source=HEAD -- pnpm-lock\.yaml/u);

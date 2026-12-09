@@ -1,4 +1,5 @@
 pub mod outline;
+mod outline_treesitter;
 mod parser;
 mod search;
 mod text;

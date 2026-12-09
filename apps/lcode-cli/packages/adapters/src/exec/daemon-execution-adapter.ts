@@ -68,7 +68,7 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     if (!this.client || !this.canAttemptDaemon(request)) {
       return await this.fallback.run(request, options);
     }
-    const builtinOnly = Boolean(request.bashPrelude);
+    const builtinOnly = Boolean(request.bashPrelude) && !request.fastForegroundEligible;
     const daemonResult = await this.tryRunViaDaemon(request, options, builtinOnly);
     if (daemonResult) return daemonResult;
     return await this.fallback.run(request, options);
@@ -87,7 +87,8 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     }
 
     if (this.client && this.canAttemptDaemon(request)) {
-      const fastResult = await this.tryRunViaDaemon(request, options, true);
+      const builtinOnly = !request.fastForegroundEligible;
+      const fastResult = await this.tryRunViaDaemon(request, options, builtinOnly);
       if (fastResult) {
         return { kind: "foreground", result: fastResult };
       }

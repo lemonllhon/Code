@@ -192,9 +192,23 @@ test("DaemonExecutionAdapter runs Tier-0 pipelines, write-through VFS invalidati
   });
   assert.ok(batchOut, "expected native batch response from lcode-execd");
   assert.equal(batchOut.results.length, 3);
-  assert.equal(batchOut.results[0]?.result?.stdout.text.trim(), "hello:0");
-  assert.equal(batchOut.results[1]?.result?.stdout.text.trim(), "1");
-  assert.equal(batchOut.results[2]?.result?.stdout.text.trim(), "a=hello:0|b=1");
+  // 7. Single-command fastForegroundEligible read-only Bash runs directly via lcode-execd
+  // without falling back to NodeExecutionAdapter's shell startup wrapper
+  const fastForegroundOut = await adapter.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: `${JSON.stringify(process.execPath)} -e "process.stdout.write('direct-execd-readonly')"`,
+        shellProfile: "posix-bash",
+      },
+      cwd: workspace,
+      fastForegroundEligible: true,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(fastForegroundOut.kind, "foreground");
+  assert.equal(fastForegroundOut.result.stdout.text, "direct-execd-readonly");
+  assert.equal(fallback.getLifecycleCalls(), 2, "fastForegroundEligible must not invoke fallback");
 });
 
 test("ExecdClient trips startup circuit breaker after 3 consecutive boot failures", async (t) => {

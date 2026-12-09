@@ -479,3 +479,50 @@ test("OutputDistiller folds lockfile/minified git diffs while keeping source dif
   assert.match(formatExploreAllowedToolsForAgentDescription(), /\bOutline\b/u);
   assert.match(formatExploreAllowedToolsForAgentDescription(), /\bBashBatch\b/u);
 });
+
+test("OutputDistiller folds Cargo/compiler progress, pnpm spam, and clean Turbo cache replays while preserving warnings and errors", () => {
+  const cargoAndTurboLog = [
+    "@lcode/shared:build: cache hit, replaying logs 8a9b0c1d",
+    "@lcode/shared:build: ",
+    "@lcode/shared:build: > @lcode/shared@5.4.0 build",
+    "@lcode/shared:build: > tsc -b",
+    "@lcode/shared:build: Done in 0.4s",
+    "@lcode/ui:typecheck: cache hit, replaying logs 11223344",
+    "@lcode/ui:typecheck: src/view.tsx(12,5): error TS2322: Type 'number' is not assignable to type 'string'.",
+    "@lcode/ui:typecheck: Failed",
+    "@lcode/ui:typecheck: Done",
+    "   Downloading crates ...",
+    "  Downloaded serde v1.0.210",
+    "  Downloaded serde_json v1.0.128",
+    "   Compiling proc-macro2 v1.0.86",
+    "   Compiling unicode-ident v1.0.13",
+    "   Compiling quote v1.0.37",
+    "   Compiling syn v2.0.79",
+    "   Compiling serde_derive v1.0.210",
+    "   Compiling serde v1.0.210",
+    "warning: unused variable: `token`",
+    "  --> src/lib.rs:42:9",
+    "   Compiling execd-protocol v0.1.0",
+    "   Compiling execd-vfs v0.1.0",
+    "   Compiling execd-os v0.1.0",
+    "   Compiling execd-builtins v0.1.0",
+    "   Compiling lcode-execd v0.1.0",
+    "    Checking lcode-execd v0.1.0",
+    "Progress: resolved 120, reused 118, downloaded 2, added 0",
+    "Progress: resolved 240, reused 235, downloaded 5, added 0",
+    "Progress: resolved 480, reused 470, downloaded 10, added 0",
+    "Progress: resolved 720, reused 710, downloaded 10, added 120, done",
+  ].join("\n");
+
+  const distilled = distillCommandOutput(cargoAndTurboLog, { minBytesToFoldPassingTests: 256 });
+  assert.equal(distilled.distilled, true);
+  assert.match(
+    distilled.text,
+    /@lcode\/shared:build: cache hit, replaying logs 8a9b0c1d \[distilled: 4 cached replay lines\]/u,
+  );
+  assert.doesNotMatch(distilled.text, /> @lcode\/shared@5\.4\.0 build/u);
+  assert.match(distilled.text, /error TS2322: Type 'number' is not assignable/u);
+  assert.match(distilled.text, /warning: unused variable: `token`/u);
+  assert.match(distilled.text, /\[distilled: collapsed \d+ build progress lines\]/u);
+  assert.match(distilled.text, /\[distilled: collapsed 2 package progress lines\]/u);
+});

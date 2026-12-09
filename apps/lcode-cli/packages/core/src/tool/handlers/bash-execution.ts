@@ -27,6 +27,8 @@ import {
 import { applyBashReadFileStateEffects } from "./bash-read-file-state.js";
 import { attachToolExecutionTelemetry } from "./tool-perf.js";
 import { assertGitNetworkResultVisible } from "./bash-git-result-policy.js";
+import { isRuntimeReadOnlyBashCommand } from "./bash-semantics.js";
+import { supportsPosixCommandAnalysis } from "./shell-command-analysis.js";
 import {
   createExecutionRunOptions,
   startBashCommandTelemetry,
@@ -193,6 +195,23 @@ function createExecutionRequest(
   timeoutPolicy: BashTimeoutPolicy,
 ): ExecutionRequest {
   const shellSelection = context.bashShellSelection;
+  const cwd = resolveToolWorkingDirectory(undefined, {
+    operation: "execute",
+    workingDirectory: context.workingDirectory,
+    workspaceRoot: context.workspaceRoot,
+  });
+  // 纯只读且不含 cd/pushd/popd（无需执行后 pwd 捕获）及 find/grep（无需嵌入式搜索 shell 函数 prelude）
+  // 的单条前台命令可直接交由常驻 lcode-execd 执行，跳过 bash.exe 包装脚本与临时 .log 落盘开销。
+  const fastForegroundEligible =
+    !input.run_in_background &&
+    !context.workspaceIdentity &&
+    shellSelection?.source !== "user-config" &&
+    supportsPosixCommandAnalysis(shellSelection) &&
+    !/\b(?:cd|pushd|popd|find|grep)\b/u.test(input.command) &&
+    isRuntimeReadOnlyBashCommand(input.command, {
+      workingDirectory: cwd,
+      workspaceRoot: context.workspaceRoot,
+    });
   const bashPrelude =
     shouldInjectEmbeddedSearchBashPrelude() &&
     context.embeddedSearch?.enabled === true &&
@@ -213,12 +232,9 @@ function createExecutionRequest(
       shellProfile: "posix-bash",
       ...(shellSelection ? { shellOverride: shellSelection } : {}),
     },
-    cwd: resolveToolWorkingDirectory(undefined, {
-      operation: "execute",
-      workingDirectory: context.workingDirectory,
-      workspaceRoot: context.workspaceRoot,
-    }),
+    cwd,
     ...(bashPrelude ? { bashPrelude } : {}),
+    ...(fastForegroundEligible ? { fastForegroundEligible: true } : {}),
     captureCwdAfterSuccess: input.run_in_background ? undefined : true,
     timeoutMs: resolveBashTimeoutMs(input.timeout, timeoutPolicy),
     outputLimit: {

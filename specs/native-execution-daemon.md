@@ -15,7 +15,7 @@ Windows / macOS / Linux 跨平台 Agent 高频只读探查与工具链输出面�
 
 - **`FileSystemPort`（`NodeFileSystemAdapter`）**：Agent 文件写入（`Write` / `Edit` / `ApplyPatch`）的唯一落盘入口，负责在写盘完成后通过 `onPathsMutated` 同步通知 `ExecutionPort.invalidatePaths`。
 - **`DaemonExecutionAdapter`（`@lcode/adapters/exec`）**：`ExecutionPort` 的本地默认实现，持有单会话 `ExecdClient` 生命周期与 3 次连续握手失败熔断器（`isCircuitOpen`），不可处理或被策略排除的请求无损回退 `NodeExecutionAdapter`。
-- **`WorkspaceCache`（`lcode-execd` 内 `execd-vfs`）**：唯一持有进程内有界文件树与 `mtime + size` 校验文本缓存（`64 MiB` 上限）；同时接收写穿透 `invalidate` 帧、外部子进程退出 `invalidate_trees_only()` 与 OS `notify` 异步监听兜底。
+- **`WorkspaceCache`（`lcode-execd` 内 `execd-vfs`）**：唯一持有进程内有界文件树、`mtime + size` 校验文本缓存（`64 MiB` 上限）及 `(canonical_path, mtime_ns, size_bytes)` 校验的 AST `Outline` 符号缓存；同时接收写穿透 `invalidate` 帧、外部子进程退出 `invalidate_trees_only()` 与 OS `notify` 异步监听兜底。
 - **`PermissionService`（`@lcode/core`）**：唯一持有 `Bash` 与 `BashBatch` 的权限裁决权；`BashBatch` 继承项目级 `Bash` 规则与 `PreToolUse` / `PostToolUse` Hook 别名，并在 UI 权限预览中完整展示批内全部命令。
 
 ```mermaid
@@ -49,6 +49,7 @@ sequenceDiagram
 
 ### 3.1 `ExecutionPort` 扩展（`@lcode/contracts`）
 
+- `ExecutionRequest.fastForegroundEligible?: boolean`：标记经 POSIX AST 静态证明纯只读、非后台、无自定义 Shell 覆盖且不依赖 `find`/`grep` 嵌入式搜索 Shell 函数包装的单条前台 `Bash` 请求，允许 `DaemonExecutionAdapter` 直接通过 `lcode-execd`（`builtinOnly = false`）执行外部只读命令（如 `git status`、`git branch -vv`、`git log`），跳过 `bash.exe` 包装脚本开销；写命令或潜在长耗时命令仍走 `NodeExecutionAdapter` 保留 `auto_on_timeout` 自动后台化生命周期。
 - `invalidatePaths?(paths: readonly string[]): Promise<void>`：同步写穿透失效通知。
 - `runBatch?(request: ExecutionBatchRequest, options?: { signal?: AbortSignal }): Promise<ExecutionBatchResult | undefined>`：单帧 DAG 批量执行；远端 `Proxy` 或自定义用户 Shell 返回 `undefined` / 抛错时，调用方自动回退逐波并发 `run()`。
 - `extractOutline?(request: ExecutionOutlineRequest, options?: { signal?: AbortSignal }): Promise<ExecutionOutlineResult | undefined>`：零子进程符号骨架提取；不可用时回退 TS 轻量解析器。
@@ -67,20 +68,27 @@ sequenceDiagram
 ### 3.4 工具层与输出蒸馏（`@lcode/core`）
 
 - **`BashBatch`**：支持 `cmds: string[]` 并行数组与 `jobs: [{ id, cmd, cwd?, after?, timeout? }]` 有向无环图（上游成功后注入 `$OUT_<id>` 与 `$FILE_<id>`，上游失败自动 `skipped` 下游），共享总输出预算并按失败任务 `2:1` 权重分配；纯只读批次免审批，含写操作批次继承 `Bash` 规则并在审批弹窗完整列出所有子命令。
-- **`Outline`**：毫秒级提取 TS/JS/TSX、Rust、Python、Go、C/C++、Java、Markdown 的符号签名与精确 `startLine–endLine`；同时授权内置只读 `Explore` 子代理使用 `Outline` 与 `BashBatch`。
-- **`OutputDistiller`**：剥离 ANSI 转义与 `\r` 进度条覆盖噪声，自动折叠大输出中的连续通过测试行及 `git diff` 中的锁文件/生成物（`pnpm-lock.yaml`、`Cargo.lock`、`*.min.js`、`*.map`、`*.snap` 等）hunk，100% 保留报错栈与业务源码 diff，并在 UTF-8 截断时自动闭合未闭合的 Markdown 代码围栏。
+- **`Outline`**：在 `lcode-execd` 内对 TypeScript/TSX/JS/JSX、Rust、Python、Go 采用原生 `tree-sitter` 语法树提取跨行泛型签名、装饰器与 `Class.method` / `Type::method` 限定符号名及精确 `startLine–endLine`（C/C++/Java/Markdown 采用轻量扫描器兜底），结果缓存于 `execd-vfs` 的 `(path, mtime_ns, size)` 符号表中并随写穿透同步失效；同时向内置 `Explore` 子代理与自定义 Subagent 工具选择器开放 `Outline` 与 `BashBatch`。
+- **`OutputDistiller`**：剥离 ANSI 转义与 `\r` 进度条覆盖噪声，自动折叠大输出中的连续通过测试行、连续 Cargo/CMake/编译器构建进度行、包管理器下载进度行、零错误/零警告的 Turbo `<pkg>:<task>: cache hit, replaying logs` 缓存回放块，以及 `git diff` 中的锁文件/生成物（`pnpm-lock.yaml`、`Cargo.lock`、`*.min.js`、`*.map`、`*.snap` 等）hunk，100% 保留报错栈、`warning:`/`error`/`note:`/`help:` 诊断行与业务源码 diff，并在 UTF-8 截断时自动闭合未闭合的 Markdown 代码围栏。
 - **`WebFetch`**：默认 `map` 模式在超预算网页上零额外 LLM 调用生成标题目录与代码块预览，支持 `mode: "section"` 命中进程内 LRU 缓存（`15 min` TTL）按章节零网络钻取。
 
-### 3.5 多端分发与供应链安全
+### 3.5 UI 呈现与自定义 Subagent 契约（`@lcode/ui`）
+
+- **`ExecuteToolCallBlock`（`execute.tsx` / `executeInput.ts`）**：识别 `BashBatch` 的 `cmds: string[]` 与 `jobs: [{ id, cmd, after }]` 参数，在折叠头部显示 `description` 或批量命令摘要，在展开详情代码框内完整渲染多条命令/DAG 依赖标注并支持复制。
+- **`conversationToolLiveSummary.ts`**：实时状态条对 `Outline` 提取目标文件 `basename`，对 `BashBatch` 优先展示 `input.description` 或 `N commands` / `N jobs` 摘要。
+- **`SubagentsSection.tsx`**：`TOOL_OPTIONS` 纳入 `"Outline"` 与 `"BashBatch"`，并将 `"BashBatch"` 列入 `RISKY_TOOLS` 风险提示集合。
+
+### 3.6 多端分发与供应链安全
 
 - `resolveExecdBinaryPath` / `findExecdRuntimeBinary` 仅接受绝对路径或宿主安装目录哨兵（`<Resources>/tools/lcode-execd`、`~/.lcode/server/tools/lcode-execd`、SEA 解包目录），严禁从工作区或 `PATH` 加载同名二进制；支持 `LCODE_EXECD_DISABLED=1` 一键回退。
-- Desktop 打包通过 `prepare:execd` 构建并由 `electron-builder.config.js` 打入 `extraResources`（`tools/lcode-execd`），macOS 在 `afterPack` 中执行 `signMacExecutable` 预签名与严格验签；Remote SSH 在发布清单包含 `lcode-execd` 组件时按 SHA-256 校验部署并运行 `--doctor` 自检。
+- Desktop 打包通过 `prepare:execd` 构建并由 `electron-builder.config.js` 打入 `extraResources`（`tools/lcode-execd`），macOS 在 `afterPack` 中执行 `signMacExecutable` 预签名与严格验签。
+- 远端发布资产管线（`prepare-prebuilds.mjs` / `stage-remote-release-assets.mjs` / `desktop-release.yml` `remote-assets`）为 `linux-x64` 与 `linux-arm64` 构建、打包并校验 `lcode-execd` 组件；远端 SSH/WSL/Docker 部署时按 SHA-256 校验并运行 `--doctor` 自检，若目标宿主机内核/挂载策略（如 `noexec` 或旧 ABI）导致自检失败，自动清理远端二进制并无损降级至 `NodeExecutionAdapter`，绝不阻断远端会话连接。
 
 ---
 
 ## 4. 验收场景
 
-1. **内建精确度与回退门禁**：`execd-builtins` 覆盖管道、动态 `$VAR` / `$?`、`cd -`、`CRLF` `sed -i`、`cp -r`、`iconv -o` 及未支持 flag 自动回退（`cargo test --workspace`）。
-2. **写穿透零脏读**：通过 `Write` / `NodeFileSystemAdapter` 修改文件后 0 ms 内通过 `DaemonExecutionAdapter` / `BashBatch` 读取立即返回新内容（`daemon-execution-adapter.test.ts`、`native-execution-e2e.test.ts`）。
-3. **权限、Hook 与 UI 预览一致性**：`BashBatch` 命中 `Bash` `deny` 规则即阻断、部分匹配 `allow` 规则不误放行、`hookMatcherToolNamesForTool("BashBatch")` 包含 `"Bash"`、`getPermissionRequestPreview` 完整返回全部批命令（`native-execution-tools.test.ts`）。
-4. **熔断与跨端兼容**：`ExecdClient` 连续 3 次启动握手失败自动开路降级；远端 `Proxy` 端口调用 `Outline` 与 `BashBatch` 自动回退（`daemon-execution-adapter.test.ts`、`native-execution-tools.test.ts`、`runtimeToolDeploy.test.ts`）。
+1. **内建精确度、`tree-sitter` Outline 与回退门禁**：`execd-builtins` 覆盖管道、动态 `$VAR` / `$?`、`cd -`、`CRLF` `sed -i`、`cp -r`、`iconv -o`、未支持 flag 自动回退，以及 TS/Rust/Python/Go 多行泛型签名、`Class.method` / `Type::method` 限定符号提取与 VFS 符号缓存写穿透失效（`cargo test --workspace`）。
+2. **写穿透零脏读与单条只读 `Bash` 直通**：通过 `Write` / `NodeFileSystemAdapter` 修改文件后 0 ms 内通过 `DaemonExecutionAdapter` / `BashBatch` / `Outline` 读取立即返回新内容；单条只读前台 `Bash`（`fastForegroundEligible`）直通 `lcode-execd` 执行（`daemon-execution-adapter.test.ts`、`native-execution-e2e.test.ts`）。
+3. **权限、Hook、构建/Turbo 蒸馏与 UI 契约一致性**：`BashBatch` 命中 `Bash` `deny` 规则即阻断、部分匹配 `allow` 规则不误放行、`hookMatcherToolNamesForTool("BashBatch")` 包含 `"Bash"`；`OutputDistiller` 折叠 Cargo/编译器进度与零错误 Turbo 缓存重放且 100% 保留诊断行；UI 工具卡片与实时状态条正确渲染 `BashBatch` / `Outline`（`native-execution-tools.test.ts`、`executeInput.test.ts`、`conversationToolLiveSummary.test.ts`）。
+4. **熔断、远端资产打包与优雅降级**：`ExecdClient` 连续 3 次启动握手失败自动开路降级；`linux-x64` / `linux-arm64` 远端 manifest 完整打包校验 `lcode-execd` 组件，且 `--doctor` 失败时清理坏二进制并无损回退（`daemon-execution-adapter.test.ts`、`remote-release-assets.test.mjs`、`remote-runtime-download.test.mjs`、`runtimeToolDeploy.test.ts`）。

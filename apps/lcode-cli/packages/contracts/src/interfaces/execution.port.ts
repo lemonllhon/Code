@@ -146,6 +146,11 @@ export interface ExecutionRequest {
    * foreground executions. This must not be used for hooks or generic shell commands.
    */
   captureCwdAfterSuccess?: boolean;
+  /**
+   * Internal Bash fast-path hint: true when POSIX AST analysis proves a foreground command is
+   * strictly read-only, does not mutate cwd, and does not rely on embedded-search shell functions.
+   */
+  fastForegroundEligible?: boolean;
   env?: ExecutionEnvOverlay;
   stdin?: string | Uint8Array;
   timeoutMs?: number;

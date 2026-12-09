@@ -3,6 +3,11 @@ export {
   truncateUtf8AndCloseCodeFences,
 } from "./ansi-clean.js";
 export {
+  foldBuildAndPackageProgressLines,
+  foldTurboCachedReplayBlocks,
+  type BuildLogFoldResult,
+} from "./build-log-distiller.js";
+export {
   foldGeneratedGitDiffSections,
   isGeneratedOrLockfileDiffPath,
 } from "./git-diff-distiller.js";
