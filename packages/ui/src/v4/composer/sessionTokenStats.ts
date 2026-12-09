@@ -1,8 +1,9 @@
 import { ESTIMATED_TOKEN_CHAR_DIVISOR } from "@lcode/shared";
-import type {
-  ConversationSnapshot,
-  SessionPhase,
-  SessionUsageState,
+import {
+  isSessionWorkflowRunLive,
+  type ConversationSnapshot,
+  type SessionPhase,
+  type SessionUsageState,
 } from "@lcode/shared/lcode-protocol-v4";
 
 type SessionCumulative = SessionUsageState["cumulative"];
@@ -12,6 +13,14 @@ export interface ChildSessionUsage {
   inputTokens: number;
   outputTokens: number;
   unknownCount: number;
+}
+
+/** 连接级有界终态子会话用量摘要；仅派生自权威终态快照，不落库、不跨连接保留。 */
+export interface SettledSessionUsageSummary {
+  inputTokens: number;
+  outputTokens: number;
+  known: boolean;
+  averageSpeed: { rate: number; completedAt: number } | null;
 }
 
 export function collectChildSessionIds(
@@ -40,6 +49,88 @@ export function collectChildSessionIds(
     }
   }
   return [...ids];
+}
+
+/**
+ * 从父会话权威投影提取当前仍可能产生实时增量或新账单的活跃子会话 ID 集合。
+ * 未在此集合中的子会话处于已完结态，首次采集到终态快照摘要后即可释放实时订阅。
+ */
+export function collectActiveChildSessionIds(
+  snapshot: ConversationSnapshot | null,
+  parentSessionId: string,
+): string[] {
+  if (!snapshot) return [];
+  const active = new Set<string>();
+  for (const running of snapshot.subagents?.running ?? []) {
+    if (running.childSessionId && running.childSessionId !== parentSessionId) {
+      active.add(running.childSessionId);
+    }
+  }
+  for (const work of snapshot.backgroundWorks ?? []) {
+    if (
+      work.endedAt === undefined &&
+      work.childSessionId &&
+      work.childSessionId !== parentSessionId
+    ) {
+      active.add(work.childSessionId);
+    }
+  }
+  for (const run of snapshot.workflowRuns?.runs ?? []) {
+    if (!isSessionWorkflowRunLive(run.status)) continue;
+    for (const actor of run.actors) {
+      if (!actor.sessionId || actor.sessionId === parentSessionId) continue;
+      if (
+        run.nodes.some(
+          (node) =>
+            node.actorSiteId === actor.siteId &&
+            node.actorOrdinal === actor.ordinal &&
+            node.phase !== "queued",
+        )
+      ) {
+        active.add(actor.sessionId);
+      }
+    }
+  }
+  return [...active];
+}
+
+export function extractSettledSessionUsageSummary(
+  snapshot: ConversationSnapshot | null | undefined,
+): SettledSessionUsageSummary | null {
+  if (!snapshot || isLiveOutputPhase(snapshot.control.phase)) return null;
+  if (snapshot.usage.modelOutput?.activeRequestId) return null;
+  const cumulative = snapshot.usage.cumulative ?? null;
+  const tokenTotal = readChildSessionTokenTotal(snapshot);
+  const recorded = snapshot.usage.modelOutput;
+  const output = recorded?.turnId === snapshot.rows.window.at(-1)?.turnId ? recorded : null;
+  const request = output?.lastRequest;
+  const measured = request ? (request.outputTokens * 1_000) / request.durationMs : null;
+  const validAverage =
+    request &&
+    Number.isFinite(request.outputTokens) &&
+    request.outputTokens > 0 &&
+    Number.isFinite(request.durationMs) &&
+    request.durationMs > 0 &&
+    Number.isFinite(request.completedAt) &&
+    request.completedAt >= 0 &&
+    measured !== null &&
+    Number.isFinite(measured) &&
+    measured > 0;
+  const averageSpeed = validAverage ? { rate: measured!, completedAt: request.completedAt } : null;
+  if (tokenTotal === null || !cumulative) {
+    return {
+      inputTokens: 0,
+      outputTokens: 0,
+      known: false,
+      averageSpeed,
+    };
+  }
+  return {
+    inputTokens: cumulative.inputTokens,
+    outputTokens: cumulative.outputTokens,
+    known: true,
+    averageSpeed,
+  };
 }
 
 export function aggregateChildSessionUsage(

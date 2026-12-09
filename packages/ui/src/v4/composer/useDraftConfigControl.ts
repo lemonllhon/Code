@@ -5,12 +5,7 @@ import { useColdWorkspacePrewarmSettled } from "./coldWorkspacePrewarmGate.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LCODE_AGENT_PROVIDER, resolveExecutionState, resolveSessionDefaults } from "@lcode/shared";
 import { applyComposerPlanTransition } from "@/v4/composer/composerPlanTransition.js";
-import type {
-  LCodeConfigOption,
-  ModelSelection,
-  LCodeProvider,
-  LCodeSlashCommand,
-} from "@lcode/shared";
+import type { ModelSelection, LCodeProvider } from "@lcode/shared";
 import type { SessionConfigState } from "@lcode/shared/lcode-protocol-v4";
 import type { IModelSelectionService } from "@lcode/services";
 import type { ModelSelectionView } from "@lcode/services";
@@ -21,7 +16,11 @@ import {
 } from "@/hooks/useModelSelectionView.js";
 import { submissionModeSchema } from "@lcode/shared/lcode-protocol-v4";
 import { prepareWorkspaceWithLCodeSessionService } from "@/hooks/useWorkspacePrepare.js";
-import { shouldDeferDraftRuntime } from "./draftRuntimeStartupPolicy.js";
+import {
+  shouldDeferDraftRuntime,
+  shouldDeferKnownSessionCatalogUntilSnapshot,
+  shouldHydrateWorkspaceCatalog,
+} from "./draftRuntimeStartupPolicy.js";
 import { useLCodeSessionService } from "@/hooks/useLCodeSessionService.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { parseModelPickerValue } from "@/lib/lcodeSessionProjection.js";
@@ -63,18 +62,6 @@ function applyDraftModelSelection(
   // 在目标模型已切成功后把它当成“同模型显式切 thought”再次写入，必须先清除。
   delete next.thought;
   return next;
-}
-
-function shouldHydrateWorkspaceCatalog(params: {
-  configOptions: readonly LCodeConfigOption[];
-  sessionId: string | null;
-  slashCommands: readonly LCodeSlashCommand[];
-}): boolean {
-  const hasModePresentation = params.configOptions.some(
-    (option) => option.category === "mode" && option.type === "select",
-  );
-  // slashCommands 属 workspace identity，已有 session 目录为空或缺少 mode 目录时均需独立水合。
-  return params.slashCommands.length === 0 || !hasModePresentation;
 }
 
 interface DraftConfigControl {
@@ -400,10 +387,11 @@ export function useDraftConfigControl(params: {
 
   // ── workspace 目录水合 ──
   const workspaceCatalogRequested = draft.text.trimStart().startsWith("/");
+  const hasSessionConfigSnapshot = sessionConfig != null;
   const coldPrewarmSettled = useColdWorkspacePrewarmSettled({
     workspaceKey,
     immediate:
-      sessionId !== null ||
+      (sessionId !== null && hasSessionConfigSnapshot) ||
       workspaceCatalogRequested ||
       useLCodeSessionStore.getState().getWorkspaceState(workspacePath, workspaceIdentity)
         .configOptionsStatus === "ready",
@@ -418,6 +406,15 @@ export function useDraftConfigControl(params: {
       (shouldDeferDraftRuntime(sessionId, workspaceIdentity) && !workspaceCatalogRequested)
     ) {
       store.setConfigOptionsStatus(workspacePath, "idle", workspaceIdentity);
+      return;
+    }
+    if (
+      shouldDeferKnownSessionCatalogUntilSnapshot({
+        sessionId,
+        hasSessionConfigSnapshot,
+        workspaceCatalogRequested,
+      })
+    ) {
       return;
     }
     const configOptions = workspaceState.configOptions ?? [];
@@ -483,6 +480,7 @@ export function useDraftConfigControl(params: {
     workspaceCatalogHydrationFlights.set(workspaceKey, flight);
   }, [
     coldPrewarmSettled,
+    hasSessionConfigSnapshot,
     workspaceCatalogRequested,
     agentStartupAllowed,
     displayProvider,

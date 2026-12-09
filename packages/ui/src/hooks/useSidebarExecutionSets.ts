@@ -10,6 +10,7 @@ import type { SidebarWorktreesResult } from "./useSidebarWorktrees.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import { scopeKey, executionSetRef } from "@/WorkspaceSidebar/sidebarReferences.js";
 import type { IServiceAccessor } from "@lcode/services";
+import { diffSidebarScopeSignatures } from "./sidebarScopeDiff.js";
 export interface SidebarExecutionSetEntry {
   snapshot: ExecutionSetSnapshot;
   origin: WorkspaceTabState;
@@ -118,11 +119,31 @@ export function useSidebarExecutionSets(
       ),
     [projects, lookup],
   );
-  const refresh = useCallback(async (scope?: string) => {
+  const scopeSignatures = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const origin of projects) {
+      const key = scopeKey(origin);
+      map.set(
+        key,
+        JSON.stringify([
+          origin.workspacePath,
+          origin.workspaceIdentity ?? "",
+          getServiceIdentity(lookup.get(key)?.services.projectExecutionSetService),
+          revisions[key] ?? 0,
+        ]),
+      );
+    }
+    return map;
+  }, [projects, lookup, revisions]);
+  const previousScopeSignaturesRef = useRef<Map<string, string> | null>(null);
+  const refreshScopes = useCallback(async (scopes?: readonly string[]) => {
     const activeProjects = projectsRef.current;
     const activeLookup = lookupRef.current;
     const current = new Set(activeProjects.map(scopeKey));
-    const targets = activeProjects.filter((project) => !scope || scopeKey(project) === scope);
+    const scopeFilter = scopes ? new Set(scopes) : null;
+    const targets = activeProjects.filter(
+      (project) => !scopeFilter || scopeFilter.has(scopeKey(project)),
+    );
     const requests = targets.map((origin) => {
       const key = scopeKey(origin),
         token = (tickets.current.get(key) ?? 0) + 1;
@@ -135,6 +156,16 @@ export function useSidebarExecutionSets(
         ...requests.map((request) => request.key),
       ]),
     ]);
+    if (requests.length === 0) {
+      setEmptyDeletion((previous) => previous.filter((item) => current.has(item)));
+      setDeletion((previous) => previous.filter((item) => current.has(item)));
+      setSupported((previous) => previous.filter((item) => current.has(item)));
+      setFailures((previous) =>
+        Object.fromEntries(Object.entries(previous).filter(([item]) => current.has(item))),
+      );
+      setEntries((previous) => previous.filter((entry) => current.has(scopeKey(entry.origin))));
+      return;
+    }
     for (let offset = 0; offset < requests.length; offset += 4)
       await Promise.all(
         requests.slice(offset, offset + 4).map(async ({ origin, key, token }) => {
@@ -200,12 +231,32 @@ export function useSidebarExecutionSets(
         }),
       );
   }, []);
+  const refresh = useCallback(
+    (scope?: string) => refreshScopes(scope ? [scope] : undefined),
+    [refreshScopes],
+  );
   useEffect(() => {
-    void refresh();
-    return () => {
+    const diff = diffSidebarScopeSignatures(previousScopeSignaturesRef.current, scopeSignatures);
+    previousScopeSignaturesRef.current = new Map(scopeSignatures);
+    for (const removedKey of diff.removedScopes) {
+      tickets.current.set(removedKey, (tickets.current.get(removedKey) ?? 0) + 1);
+      completedReads.current.delete(removedKey);
+      capabilityOwners.current.delete(removedKey);
+    }
+    if (diff.fullRefresh) {
+      void refreshScopes();
+      return;
+    }
+    if (diff.changedScopes.length > 0 || diff.removedScopes.length > 0) {
+      void refreshScopes(diff.changedScopes);
+    }
+  }, [refreshScopes, scopeSignatures]);
+  useEffect(
+    () => () => {
       for (const [key, token] of tickets.current) tickets.current.set(key, token + 1);
-    };
-  }, [refresh, scopeServiceSignature, revisions]);
+    },
+    [],
+  );
   useEffect(() => {
     let active = true;
     const subscriptions: Array<{ dispose(): void }> = [];

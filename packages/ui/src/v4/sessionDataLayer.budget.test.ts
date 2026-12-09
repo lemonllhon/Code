@@ -218,3 +218,58 @@ test("repeated parent/child switching bounds subscriptions, preserves shared pan
   assert.equal(local.listeners, 0);
   assert.equal(remote.listeners, 0);
 });
+
+test("auxiliary keepWarm=false child leases never evict warm main sessions and retain settled usage summaries", async () => {
+  const layer = new SessionDataLayer({
+    transport: transport(),
+    keepWarmMs: 60_000,
+    maxKeepWarmEntries: 8,
+  });
+
+  // 先打开并释放主父会话，使其进入 8 槽保温池。
+  const parent = layer.acquire("sess-parent");
+  parent.release();
+  assert.equal(layer.size, 1);
+
+  // 模拟后台 Token 统计获取并释放 12 个已完结子会话（超出 maxKeepWarmEntries=8）。
+  for (let i = 0; i < 12; i++) {
+    const childId = `sess-subagent-${i}`;
+    const child = layer.acquire(childId, { keepWarm: false });
+    layer.recordSettledUsageSummary(childId, {
+      sessionId: childId,
+      control: { phase: "completedSuccess" },
+      usage: {
+        cumulative: { inputTokens: 100 + i, outputTokens: 20 + i },
+      },
+      rows: { window: [] },
+    } as never);
+    child.release();
+    assert.equal(child.store.getState().status, "closed");
+  }
+
+  // 主父会话未被 12 个辅助子租约驱逐，重新切回时仍命中 keep_warm！
+  assert.equal(layer.size, 1);
+  const reopenedParent = layer.acquire("sess-parent");
+  assert.equal(reopenedParent.openKind, "keep_warm");
+  assert.equal(reopenedParent.store, parent.store);
+
+  // 12 个子会话的终态用量摘要仍可直接读取（无需重新 subscribe）。
+  assert.deepEqual(layer.readSettledUsageSummary("sess-subagent-0"), {
+    inputTokens: 100,
+    outputTokens: 20,
+    known: true,
+    averageSpeed: null,
+  });
+
+  // 若同一子会话同时被普通只读面板（keepWarm=true）打开，则升级为可保温视图。
+  const statsLease = layer.acquire("sess-subagent-shared", { keepWarm: false });
+  const drawerLease = layer.acquire("sess-subagent-shared");
+  statsLease.release();
+  drawerLease.release();
+  assert.notEqual(drawerLease.store.getState().status, "closed");
+
+  reopenedParent.release();
+  layer.dispose();
+  assert.equal(layer.readSettledUsageSummary("sess-subagent-0"), null);
+  await new Promise(setImmediate);
+});

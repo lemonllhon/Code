@@ -12,7 +12,15 @@ import {
   LiveOutputRateRegistry,
   observeLiveOutputRateStore,
 } from "@/v4/composer/liveOutputRateRegistry.js";
-import type { CommandsQueryParams, CommandsQueryResult } from "@lcode/shared/lcode-protocol-v4";
+import {
+  extractSettledSessionUsageSummary,
+  type SettledSessionUsageSummary,
+} from "@/v4/composer/sessionTokenStats.js";
+import type {
+  CommandsQueryParams,
+  CommandsQueryResult,
+  ConversationSnapshot,
+} from "@lcode/shared/lcode-protocol-v4";
 
 /** pane 持有的租约；release 幂等。 */
 export interface SessionLease {
@@ -33,8 +41,18 @@ interface SessionDataLayerOptions {
   maxKeepWarmEntries?: number;
 }
 
+export interface SessionAcquireOptions {
+  /**
+   * 引用归零后是否进入 keep-warm 池（默认 true）。
+   * 后台子会话 Token 统计传 false：不抢占用户主会话的 8 槽保温池，也不触发 keep_warm_evicted；
+   * 若同一会话同时或此前被常规视图以 keepWarm=true 打开，则保留保温资格。
+   */
+  keepWarm?: boolean;
+}
+
 const SESSION_DATA_LAYER_KEEP_WARM_MS = 30_000;
 const E2E_SESSION_DATA_LAYER_KEEP_WARM_MS = 1_000;
+const MAX_SETTLED_USAGE_SUMMARIES = 256;
 
 function resolveSessionDataLayerKeepWarmMs(
   e2eStoreBridgeEnabled = shouldExposeE2EStoreBridge(),
@@ -47,6 +65,7 @@ function resolveSessionDataLayerKeepWarmMs(
 interface SessionEntry {
   store: ConversationProjectionStore;
   refCount: number;
+  keepWarmEligible: boolean;
   keepWarmTimer: ReturnType<typeof setTimeout> | null;
   stopRateObservation: () => void;
 }
@@ -61,6 +80,9 @@ export class SessionDataLayer {
   private readonly keepWarmMs: number;
   private readonly maxKeepWarmEntries: number;
   private readonly entries = new Map<string, SessionEntry>();
+  private readonly settledUsageSummaries = new Map<string, SettledSessionUsageSummary>();
+  private readonly settledSummaryListeners = new Set<() => void>();
+  private settledSummaryRevision = 0;
   private readonly offFrame: () => void;
   private disposed = false;
 
@@ -70,7 +92,13 @@ export class SessionDataLayer {
     this.maxKeepWarmEntries = options.maxKeepWarmEntries ?? 8;
     // 连接级单监听：按 topic 扇入到各 store（pane 间共享的正是这一条连接）。
     this.offFrame = this.transport.onFrame((frame, context) => {
-      this.entries.get(frame.topic)?.store.handleFrame(frame, context);
+      const entry = this.entries.get(frame.topic);
+      if (!entry) return;
+      entry.store.handleFrame(frame, context);
+      const snapshot = entry.store.getState().snapshot;
+      if (snapshot) {
+        this.syncSettledUsageSummaryFromSnapshot(snapshot.sessionId, snapshot);
+      }
     });
   }
 
@@ -79,10 +107,11 @@ export class SessionDataLayer {
    * subscribe，与刷新、新设备同一路径）；重复 acquire 共享同一 store（readonly，
    * 同 session 多 pane = 多视图）。
    */
-  acquire(sessionId: string): SessionLease {
+  acquire(sessionId: string, options?: SessionAcquireOptions): SessionLease {
     if (this.disposed) {
       throw new Error("SessionDataLayer 已释放，不能再 acquire");
     }
+    const keepWarmRequested = options?.keepWarm ?? true;
     const topic = conversationTopic(sessionId);
     const startedAt = monotonicNow();
     let entry = this.entries.get(topic);
@@ -90,6 +119,9 @@ export class SessionDataLayer {
     if (entry) {
       openKind = entry.keepWarmTimer !== null ? "keep_warm" : "warm";
       entry.refCount++;
+      if (keepWarmRequested) {
+        entry.keepWarmEligible = true;
+      }
       if (entry.keepWarmTimer !== null) {
         clearTimeout(entry.keepWarmTimer);
         entry.keepWarmTimer = null;
@@ -102,7 +134,13 @@ export class SessionDataLayer {
         this.liveOutputRates,
         sessionId,
       );
-      entry = { store, refCount: 1, keepWarmTimer: null, stopRateObservation };
+      entry = {
+        store,
+        refCount: 1,
+        keepWarmEligible: keepWarmRequested,
+        keepWarmTimer: null,
+        stopRateObservation,
+      };
       this.entries.set(topic, entry);
       openKind = "cold";
       // 订阅失败落在 store.state（status=error + retry()），不在这里抛。
@@ -138,6 +176,84 @@ export class SessionDataLayer {
     return this.entries.get(conversationTopic(sessionId))?.store ?? null;
   }
 
+  readSettledUsageSummary(sessionId: string): SettledSessionUsageSummary | null {
+    const liveSnapshot = this.peek(sessionId)?.getState().snapshot;
+    if (liveSnapshot) {
+      return extractSettledSessionUsageSummary(liveSnapshot);
+    }
+    const cached = this.settledUsageSummaries.get(sessionId);
+    if (!cached) return null;
+    // 命中更新 LRU 顺序，确保活跃父会话的直属子摘要不被旧历史挤出。
+    this.settledUsageSummaries.delete(sessionId);
+    this.settledUsageSummaries.set(sessionId, cached);
+    return cached;
+  }
+
+  recordSettledUsageSummary(
+    sessionId: string,
+    snapshot: ConversationSnapshot | null | undefined,
+  ): SettledSessionUsageSummary | null {
+    if (this.disposed || !snapshot) return null;
+    return this.syncSettledUsageSummaryFromSnapshot(sessionId, snapshot);
+  }
+
+  forgetSettledUsageSummary(sessionId: string): void {
+    if (this.settledUsageSummaries.delete(sessionId)) {
+      this.notifySettledSummaryListeners();
+    }
+  }
+
+  subscribeSettledUsageSummaries(listener: () => void): () => void {
+    this.settledSummaryListeners.add(listener);
+    return () => {
+      this.settledSummaryListeners.delete(listener);
+    };
+  }
+
+  getSettledUsageSummaryRevision(): number {
+    return this.settledSummaryRevision;
+  }
+
+  private notifySettledSummaryListeners(): void {
+    this.settledSummaryRevision += 1;
+    for (const listener of this.settledSummaryListeners) {
+      listener();
+    }
+  }
+
+  private syncSettledUsageSummaryFromSnapshot(
+    sessionId: string,
+    snapshot: ConversationSnapshot,
+  ): SettledSessionUsageSummary | null {
+    const summary = extractSettledSessionUsageSummary(snapshot);
+    if (!summary) {
+      if (this.settledUsageSummaries.delete(sessionId)) {
+        this.notifySettledSummaryListeners();
+      }
+      return null;
+    }
+    const previous = this.settledUsageSummaries.get(sessionId);
+    if (
+      previous &&
+      previous.known === summary.known &&
+      previous.inputTokens === summary.inputTokens &&
+      previous.outputTokens === summary.outputTokens &&
+      previous.averageSpeed?.rate === summary.averageSpeed?.rate &&
+      previous.averageSpeed?.completedAt === summary.averageSpeed?.completedAt
+    ) {
+      return previous;
+    }
+    this.settledUsageSummaries.delete(sessionId);
+    this.settledUsageSummaries.set(sessionId, summary);
+    while (this.settledUsageSummaries.size > MAX_SETTLED_USAGE_SUMMARIES) {
+      const oldestKey = this.settledUsageSummaries.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.settledUsageSummaries.delete(oldestKey);
+    }
+    this.notifySettledSummaryListeners();
+    return summary;
+  }
+
   /** 当前活跃（含 keep-warm 中）的 session 数，测试与调试观测点。 */
   get size(): number {
     return this.entries.size;
@@ -158,6 +274,25 @@ export class SessionDataLayer {
         module: "ui.v4.session_data_layer",
         refCount: entry.refCount,
         status: "completed",
+        topic,
+      });
+      return;
+    }
+    const finalSnapshot = entry.store.getState().snapshot;
+    if (finalSnapshot) {
+      this.syncSettledUsageSummaryFromSnapshot(finalSnapshot.sessionId, finalSnapshot);
+    }
+    // 修复原因：后台子会话统计（keepWarm=false）若进入 8 槽保温池，单次切走带 10 个子代理的父会话就会触发
+    // keep_warm_evicted 并把用户刚浏览的主会话驱逐出保温池；无保温资格且无待确认命令时直接关闭退订。
+    if (!entry.keepWarmEligible && entry.store.getState().optimisticCommands.length === 0) {
+      this.entries.delete(topic);
+      entry.stopRateObservation();
+      void entry.store.close();
+      logger.lifecycle.info("v4 session data lease released", {
+        event: "v4.session_data.release",
+        module: "ui.v4.session_data_layer",
+        refCount: 0,
+        status: "closed_auxiliary",
         topic,
       });
       return;
@@ -233,6 +368,8 @@ export class SessionDataLayer {
       closing.push(entry.store.close());
     }
     this.entries.clear();
+    this.settledUsageSummaries.clear();
+    this.settledSummaryListeners.clear();
     this.liveOutputRates.clear();
     logger.lifecycle.info("v4 session data layer dispose completed", {
       event: "v4.session_data.dispose.completed",

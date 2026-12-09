@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buildRemoteWorkspaceIdentity } from "@lcode/shared";
 import {
   getExecutionSetCapabilities,
   listExecutionSetsSingleFlight,
 } from "./useSidebarExecutionSets.js";
+import { diffSidebarScopeSignatures } from "./sidebarScopeDiff.js";
 import type { IServiceAccessor } from "@lcode/services";
 
 type ExecutionSetService = NonNullable<IServiceAccessor["projectExecutionSetService"]>;
@@ -85,4 +87,41 @@ test("listExecutionSetsSingleFlight 合并同一 service 与范围的并发 list
   assert.equal(calls, 2, "前一次完成后后续刷新应重新发起 list");
   gate.resolve([]);
   await p3;
+});
+
+test("diffSidebarScopeSignatures 仅标记实际变化的单个 scope，避免单远端重连触发全量工作区 RPC 风暴", () => {
+  const remoteIdentity = buildRemoteWorkspaceIdentity("/srv/a", {
+    kind: "ssh",
+    host: "example.invalid",
+    username: "user",
+  });
+  const initial = new Map([
+    ["local-1", '["/ws/1","",1,0]'],
+    ["local-2", '["/ws/2","",1,0]'],
+    [remoteIdentity, JSON.stringify(["/srv/a", remoteIdentity, 0, 0])],
+  ]);
+  const firstDiff = diffSidebarScopeSignatures(null, initial);
+  assert.equal(firstDiff.fullRefresh, true);
+  assert.deepEqual(firstDiff.changedScopes, ["local-1", "local-2", remoteIdentity]);
+
+  // 仅 remote-1 连接完成（serviceId 从 0 -> 2），其余本地项目不变。
+  const afterRemoteConnected = new Map([
+    ["local-1", '["/ws/1","",1,0]'],
+    ["local-2", '["/ws/2","",1,0]'],
+    [remoteIdentity, JSON.stringify(["/srv/a", remoteIdentity, 2, 0])],
+  ]);
+  const incrementalDiff = diffSidebarScopeSignatures(initial, afterRemoteConnected);
+  assert.equal(incrementalDiff.fullRefresh, false);
+  assert.deepEqual(incrementalDiff.changedScopes, [remoteIdentity]);
+  assert.deepEqual(incrementalDiff.removedScopes, []);
+
+  // 关闭 local-2 标签且未改变其他标签时，0 个 changedScopes，仅裁剪 removedScopes。
+  const afterCloseTab = new Map([
+    ["local-1", '["/ws/1","",1,0]'],
+    [remoteIdentity, JSON.stringify(["/srv/a", remoteIdentity, 2, 0])],
+  ]);
+  const closeDiff = diffSidebarScopeSignatures(afterRemoteConnected, afterCloseTab);
+  assert.equal(closeDiff.fullRefresh, false);
+  assert.deepEqual(closeDiff.changedScopes, []);
+  assert.deepEqual(closeDiff.removedScopes, ["local-2"]);
 });

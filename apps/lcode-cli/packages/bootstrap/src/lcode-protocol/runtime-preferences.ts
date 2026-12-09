@@ -9,7 +9,99 @@ import {
 } from "@lcode/shared";
 import type { SessionId, TraceId } from "@lcode/contracts";
 import { ProtocolRequestError, type LCodeProtocolAgentServerContext } from "./server-types.js";
+
+const MAX_TRACE_PREFERENCE_ENTRIES = 32;
+
+const inFlightPreferencesByContext = new WeakMap<
+  LCodeProtocolAgentServerContext,
+  Map<string, Promise<LCodeSessionRuntimePreferencesResult>>
+>();
+const tracePreferencesByContext = new WeakMap<
+  LCodeProtocolAgentServerContext,
+  Map<string, Promise<LCodeSessionRuntimePreferencesResult>>
+>();
+
+function getContextMap(
+  store: WeakMap<
+    LCodeProtocolAgentServerContext,
+    Map<string, Promise<LCodeSessionRuntimePreferencesResult>>
+  >,
+  context: LCodeProtocolAgentServerContext,
+): Map<string, Promise<LCodeSessionRuntimePreferencesResult>> {
+  let map = store.get(context);
+  if (!map) {
+    map = new Map();
+    store.set(context, map);
+  }
+  return map;
+}
+
+/**
+ * 请求会话运行期偏好，合并同一 `(context, sessionId, scope)` 的并发在途请求，
+ * 并在同一命令轮次 `traceId` 内复用成功结果（避免单条远端用户消息跨 SSH 连续往返 4 次 `user-execution` 查询）；
+ * 跨轮次（新 `traceId` 或未携带 `traceId`）始终向 Host 拉取最新权威设置。
+ */
 export async function requestSessionRuntimePreferences(
+  context: LCodeProtocolAgentServerContext,
+  sessionId: SessionId,
+  scope: LCodeSessionRuntimePreferencesScope,
+  trace?: LCodeProtocolTrace,
+): Promise<LCodeSessionRuntimePreferencesResult> {
+  const normalizedTraceId = trace?.traceId?.trim();
+  const traceMap = normalizedTraceId
+    ? getContextMap(tracePreferencesByContext, context)
+    : undefined;
+  const traceKey = normalizedTraceId ? `${sessionId}\0${scope}\0${normalizedTraceId}` : undefined;
+  if (traceMap && traceKey) {
+    const cachedForTrace = traceMap.get(traceKey);
+    if (cachedForTrace) {
+      return cachedForTrace;
+    }
+  }
+
+  const inFlightMap = getContextMap(inFlightPreferencesByContext, context);
+  const inFlightKey = `${sessionId}\0${scope}`;
+  const existingFlight = inFlightMap.get(inFlightKey);
+  if (existingFlight) {
+    if (traceMap && traceKey) {
+      traceMap.set(traceKey, existingFlight);
+      while (traceMap.size > MAX_TRACE_PREFERENCE_ENTRIES) {
+        const oldest = traceMap.keys().next().value;
+        if (oldest === undefined) break;
+        traceMap.delete(oldest);
+      }
+      void existingFlight.catch(() => {
+        if (traceMap.get(traceKey) === existingFlight) traceMap.delete(traceKey);
+      });
+    }
+    return existingFlight;
+  }
+
+  const flight = executeSessionRuntimePreferencesRequest(context, sessionId, scope, trace).finally(
+    () => {
+      if (inFlightMap.get(inFlightKey) === flight) {
+        inFlightMap.delete(inFlightKey);
+      }
+    },
+  );
+  inFlightMap.set(inFlightKey, flight);
+
+  if (traceMap && traceKey) {
+    traceMap.set(traceKey, flight);
+    while (traceMap.size > MAX_TRACE_PREFERENCE_ENTRIES) {
+      const oldest = traceMap.keys().next().value;
+      if (oldest === undefined) break;
+      traceMap.delete(oldest);
+    }
+    void flight.catch(() => {
+      if (traceMap.get(traceKey) === flight) traceMap.delete(traceKey);
+    });
+  }
+
+  return flight;
+}
+
+async function executeSessionRuntimePreferencesRequest(
   context: LCodeProtocolAgentServerContext,
   sessionId: SessionId,
   scope: LCodeSessionRuntimePreferencesScope,

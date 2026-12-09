@@ -65,8 +65,7 @@ import {
   hasStatusBarConversation,
   readComposerTaskUsage,
 } from "@/v4/composer/tokenUsageStatusBarModel.js";
-import { useChildSessionTokenStats } from "@/v4/composer/useChildSessionTokenStats.js";
-import { collectChildSessionIds } from "@/v4/composer/sessionTokenStats.js";
+import { useSnapshotChildSessionTokenStats } from "@/v4/composer/useChildSessionTokenStats.js";
 import { useV4Conversation } from "@/v4/V4ConversationContext.js";
 import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/lcodeCustomModelValue.js";
 import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
@@ -167,11 +166,11 @@ function V4ComposerModelControlsImpl({
   const outputSpeed = readSessionOutputSpeed(sessionSnapshot, liveOutputRate);
   const observedSessionId = sessionSnapshot?.sessionId ?? sessionId;
   const { layer } = useV4Conversation();
-  const childIds = useMemo(
-    () => collectChildSessionIds(sessionSnapshot ?? null, observedSessionId ?? ""),
-    [sessionSnapshot?.subagents, sessionSnapshot?.workflowRuns, observedSessionId],
+  const childStats = useSnapshotChildSessionTokenStats(
+    layer,
+    sessionSnapshot ?? null,
+    observedSessionId ?? "",
   );
-  const childStats = useChildSessionTokenStats(layer, childIds);
   const displayProvider = provider ?? LCODE_AGENT_PROVIDER;
   // 配置面读取：workspace 缺省目录（taskId=null），不读旧会话态。
   const { error: configOptionsError } = useToolbarConfigOptions(

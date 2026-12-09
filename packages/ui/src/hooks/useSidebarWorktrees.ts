@@ -7,6 +7,7 @@ import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionSt
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import { buildWorkspaceServiceLookup } from "@/lib/workspaceServiceResolver.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
+import { diffSidebarScopeSignatures } from "./sidebarScopeDiff.js";
 
 export interface SidebarWorktreeEntry {
   binding: WorktreeBinding;
@@ -108,34 +109,39 @@ export function useSidebarWorktrees(
   tabsRef.current = tabs;
   const lookupRef = useRef(lookup);
   lookupRef.current = lookup;
-  // 修复依据：tabs 在无关标签切换或渲染时常换新数组引用，原实现直接以 [tabs, lookup] 触发全量
-  // worktree.list，造成 9ms 内 4 并发重复查询。按规范化范围与服务实例签名去重，仅真实变化才刷新。
-  const refreshSignature = useMemo(
-    () =>
-      JSON.stringify([
-        includeExecutionSets,
-        tabs.map((tab) => {
-          const key = tab.workspaceIdentity?.trim() || tab.workspacePath;
-          const resolved = lookup.get(key);
-          return [
-            key,
-            tab.workspacePath,
-            resolved?.remoteSessionId ?? tab.remoteSessionId ?? "",
-            getWorktreeServiceId(resolved?.services.worktreeService),
-          ];
-        }),
-      ]),
-    [tabs, lookup, includeExecutionSets],
-  );
-  const refresh = useCallback(
-    async (scope?: string) => {
+  // 修复依据：单个远端工作区连接或单个项目 lifecycle revision 变化时，不能重刷其余 20+ 个未变化工作区；
+  // 按每个 scope 独立记录服务与 revision 签名，仅对新增/变更的 scope 发起 worktree.list，移除项原地裁剪。
+  const scopeSignatures = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const tab of tabs) {
+      const key = tab.workspaceIdentity?.trim() || tab.workspacePath;
+      const resolved = lookup.get(key);
+      map.set(
+        key,
+        JSON.stringify([
+          includeExecutionSets,
+          tab.workspacePath,
+          resolved?.remoteSessionId ?? tab.remoteSessionId ?? "",
+          getWorktreeServiceId(resolved?.services.worktreeService),
+          revisions[key] ?? 0,
+        ]),
+      );
+    }
+    return map;
+  }, [tabs, lookup, includeExecutionSets, revisions]);
+  const previousScopeSignaturesRef = useRef<Map<string, string> | null>(null);
+  const previousIncludeExecutionSetsRef = useRef(includeExecutionSets);
+  const refreshScopes = useCallback(
+    async (scopes?: readonly string[]) => {
       const currentTabs = tabsRef.current;
       const currentLookup = lookupRef.current;
       const currentKeys = new Set(
         currentTabs.map((tab) => tab.workspaceIdentity?.trim() || tab.workspacePath),
       );
+      const scopeFilter = scopes ? new Set(scopes) : null;
       const requested = currentTabs.filter(
-        (tab) => !scope || (tab.workspaceIdentity?.trim() || tab.workspacePath) === scope,
+        (tab) =>
+          !scopeFilter || scopeFilter.has(tab.workspaceIdentity?.trim() || tab.workspacePath),
       );
       const requests = requested.map((origin) => {
         const key = origin.workspaceIdentity?.trim() || origin.workspacePath;
@@ -305,12 +311,35 @@ export function useSidebarWorktrees(
     },
     [includeExecutionSets],
   );
+  const refresh = useCallback(
+    (scope?: string) => refreshScopes(scope ? [scope] : undefined),
+    [refreshScopes],
+  );
   useEffect(() => {
-    void refresh();
-    return () => {
+    const modeChanged = previousIncludeExecutionSetsRef.current !== includeExecutionSets;
+    previousIncludeExecutionSetsRef.current = includeExecutionSets;
+    const diff = diffSidebarScopeSignatures(
+      modeChanged ? null : previousScopeSignaturesRef.current,
+      scopeSignatures,
+    );
+    previousScopeSignaturesRef.current = new Map(scopeSignatures);
+    for (const removedKey of diff.removedScopes) {
+      tickets.current.set(removedKey, (tickets.current.get(removedKey) ?? 0) + 1);
+    }
+    if (diff.fullRefresh) {
+      void refreshScopes();
+      return;
+    }
+    if (diff.changedScopes.length > 0 || diff.removedScopes.length > 0) {
+      void refreshScopes(diff.changedScopes);
+    }
+  }, [includeExecutionSets, refreshScopes, scopeSignatures]);
+  useEffect(
+    () => () => {
       for (const [key, token] of tickets.current) tickets.current.set(key, token + 1);
-    };
-  }, [refresh, refreshSignature, revisions]);
+    },
+    [],
+  );
   const ownerLookup = useMemo(() => {
     const result = new Map(lookup);
     for (const entry of state.entries) {

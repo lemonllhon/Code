@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   aggregateChildSessionUsage,
+  collectActiveChildSessionIds,
   collectChildSessionIds,
+  extractSettledSessionUsageSummary,
   readLiveOutputObservation,
   readChildSessionTokenTotal,
   readDisplayableSessionTokenTotal,
@@ -263,4 +265,100 @@ test("a long pause restarts the sampling window without losing the last displaye
   assert.equal(retainObservedOutputRate(displayed, readStreamingOutputRate(tracker, 11_000)), 20);
   tracker = recordStreamingOutputSample(tracker, { responseId: "a", estimatedTokens: 125 }, 11_600);
   assert.equal(readStreamingOutputRate(tracker, 11_600), 20);
+});
+
+test("collectActiveChildSessionIds distinguishes running subagents/workflows from finished historical children", () => {
+  const snapshot = {
+    subagents: {
+      revision: 3,
+      childSessionIds: ["child-done-1", "child-live-1", "child-done-2"],
+      running: [
+        {
+          childSessionId: "child-live-1",
+          subagentType: "research",
+          title: "Running subagent",
+          status: "running",
+        },
+      ],
+      endedTotal: 2,
+    },
+    backgroundWorks: [
+      { kind: "subagent", workId: "w1", childSessionId: "child-bg-live", anchorRowId: 1 },
+      {
+        kind: "subagent",
+        workId: "w2",
+        childSessionId: "child-done-1",
+        endedAt: 1000,
+        anchorRowId: 2,
+      },
+    ],
+    workflowRuns: {
+      runs: [
+        {
+          runId: "run-live",
+          status: "running",
+          actors: [
+            { siteId: "s1", ordinal: 0, sessionId: "wf-live" },
+            { siteId: "s2", ordinal: 0, sessionId: "wf-queued" },
+          ],
+          nodes: [
+            { actorSiteId: "s1", actorOrdinal: 0, phase: "executing" },
+            { actorSiteId: "s2", actorOrdinal: 0, phase: "queued" },
+          ],
+        },
+        {
+          runId: "run-settled",
+          status: "completed",
+          actors: [{ siteId: "s3", ordinal: 0, sessionId: "wf-done" }],
+          nodes: [{ actorSiteId: "s3", actorOrdinal: 0, phase: "settled" }],
+        },
+      ],
+    },
+  } as never;
+
+  assert.deepEqual(collectActiveChildSessionIds(snapshot, "parent"), [
+    "child-live-1",
+    "child-bg-live",
+    "wf-live",
+  ]);
+});
+
+test("extractSettledSessionUsageSummary returns null for live phases and preserves settled usage and average speed", () => {
+  assert.equal(
+    extractSettledSessionUsageSummary({
+      control: { phase: "running" },
+      usage: { cumulative: { inputTokens: 10, outputTokens: 5 } },
+      rows: { window: [] },
+    } as never),
+    null,
+  );
+
+  const settled = extractSettledSessionUsageSummary({
+    control: { phase: "completedSuccess" },
+    usage: {
+      cumulative: { inputTokens: 240, outputTokens: 60 },
+      modelOutput: {
+        turnId: "turn-1",
+        activeRequestId: null,
+        lastRequest: {
+          requestId: "req-1",
+          outputTokens: 60,
+          durationMs: 1_500,
+          completedAt: 5_000,
+        },
+      },
+    },
+    rows: {
+      window: [
+        { rowId: 1, turnId: "turn-1", kind: "assistantText", state: "complete", text: "ok" },
+      ],
+    },
+  } as never);
+
+  assert.deepEqual(settled, {
+    inputTokens: 240,
+    outputTokens: 60,
+    known: true,
+    averageSpeed: { rate: 40, completedAt: 5_000 },
+  });
 });
