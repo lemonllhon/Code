@@ -65,10 +65,11 @@ sequenceDiagram
 
 - Windows 绑定 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + 异步命名管道；Unix 使用 `setsid` 独立进程组与 `killpg`。孤儿孙进程在主进程退出后最多排空 `150 ms` 即关闭管道，杜绝句柄挂起。
 - `StreamCollector` 仅在输出字节严格超过 `max_inline_bytes`（默认 `30 KB`）时才惰性创建 `.stdout.log` / `.stderr.log`，常规短命令零磁盘文件创建。
+- **Windows 混合编码按行无损解码（`execd-os` + `outputEncoding.ts`）**：当同一 `stdout`/`stderr` 流内同时存在 Git Bash / Node 输出的 UTF-8 行与 `cmd.exe` / Win32 工具输出的本地代码页（如 `GB18030` / `CP936`）行时，缓冲解码与流式解码均以 `\n`（`0x0A`，在 UTF-8 及所有 CJK/OEM 多字节编码中均不可能作为尾字节）为安全行边界逐行判定：合法完整 UTF-8 行保持 UTF-8 解码，仅含非 UTF-8 字节的行回退本地代码页解码，严禁因单行传统代码页输出把整段流锁死为 `legacy` 模式导致前后 UTF-8 中文乱码。
 
 ### 3.4 工具层与输出蒸馏（`@lcode/core`）
 
-- **`BashBatch`**：支持 `cmds: string[]` 并行数组与 `jobs: [{ id, cmd, cwd?, after?, timeout? }]` 有向无环图（上游成功后注入 `$OUT_<id>` 与 `$FILE_<id>`，上游失败自动 `skipped` 下游），共享总输出预算并按失败任务 `2:1` 权重分配；纯只读批次免审批，含写操作批次继承 `Bash` 规则并在审批弹窗完整列出所有子命令。
+- **`BashBatch`**：支持 `cmds: string[]` 并行数组与 `jobs: [{ id, cmd, cwd?, after?, timeout? }]` 有向无环图（上游成功后注入 `$OUT_<id>` 与 `$FILE_<id>`，上游失败自动 `skipped` 下游），顶层支持可选 `timeout`（作为 `cmds` 与未显式指定 `job.timeout` 子任务的默认超时，并与 `max_output_bytes`、`fail_fast`、`jobs[i].timeout` 一同兼容模型传入的数字字符串/布尔字符串，同时通过 `resolveTimeoutBudgetMs` 同步外层执行器看门狗预算），共享总输出预算并按失败任务 `2:1` 权重分配；纯只读批次免审批，含写操作批次继承 `Bash` 规则并在审批弹窗完整列出所有子命令。
 - **`Outline`**：在 `lcode-execd` 内对 TypeScript/TSX/JS/JSX、Rust、Python、Go 采用原生 `tree-sitter` 语法树提取跨行泛型签名、装饰器与 `Class.method` / `Type::method` 限定符号名及精确 `startLine–endLine`（C/C++/Java/Markdown 采用轻量扫描器兜底），结果缓存于 `execd-vfs` 的 `(path, mtime_ns, size)` 符号表中并随写穿透同步失效；同时向内置 `Explore` 子代理与自定义 Subagent 工具选择器开放 `Outline` 与 `BashBatch`。
 - **`OutputDistiller`**：剥离 ANSI 转义与 `\r` 进度条覆盖噪声，自动折叠大输出中的连续通过测试行、连续 Cargo/CMake/编译器构建进度行、包管理器下载进度行、零错误/零警告的 Turbo `<pkg>:<task>: cache hit, replaying logs` 缓存回放块，以及 `git diff` 中的锁文件/生成物（`pnpm-lock.yaml`、`Cargo.lock`、`*.min.js`、`*.map`、`*.snap` 等）hunk，100% 保留报错栈、`warning:`/`error`/`note:`/`help:` 诊断行与业务源码 diff，并在 UTF-8 截断时自动闭合未闭合的 Markdown 代码围栏。
 - **`WebFetch`**：默认 `map` 模式在超预算网页上零额外 LLM 调用生成标题目录与代码块预览，支持 `mode: "section"` 命中进程内 LRU 缓存（`15 min` TTL）按章节零网络钻取。

@@ -73,6 +73,12 @@ function sameExecutionShell(
 
 function buildShellChangeNotice(selection: ExecutionShellSelection): string {
   const executable = selection.path ? ` (${selection.path})` : "";
+  if (selection.dialect === "git-bash") {
+    return `The Bash tool shell has changed to ${selection.display.name}${executable}. Use POSIX bash syntax strictly for subsequent commands — do NOT reuse PowerShell/CMD syntax from earlier history (never use Write-Output, Get-Command, foreach ($x in ...), $env:VAR, or $null). Note that MSYS /tmp is virtualized; share temp paths with native Windows tools (node, python) via os.tmpdir(), $TEMP, or cygpath -m.`;
+  }
+  if (selection.dialect === "posix" || selection.dialect === "sh") {
+    return `The Bash tool shell has changed to ${selection.display.name}${executable}. Use POSIX ${selection.dialect} shell syntax strictly for subsequent commands (do not reuse PowerShell/CMD syntax from earlier history).`;
+  }
   return `The Bash tool shell has changed to ${selection.display.name}${executable}. Use ${selection.dialect} shell syntax for subsequent commands.`;
 }
 

@@ -526,3 +526,65 @@ test("OutputDistiller folds Cargo/compiler progress, pnpm spam, and clean Turbo 
   assert.match(distilled.text, /\[distilled: collapsed \d+ build progress lines\]/u);
   assert.match(distilled.text, /\[distilled: collapsed 2 package progress lines\]/u);
 });
+
+test("BashBatch accepts top-level timeout (including numeric strings), propagates per-job defaults, and resolves outer watchdog budget", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-batch-timeout-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+
+  let observedDefaultTimeoutMs: number | undefined;
+  let observedJobTimeouts: Array<number | undefined> = [];
+  const execPort: ExecutionPort = {
+    async run() {
+      return makeOkExecResult("fallback");
+    },
+    async runBatch(req) {
+      observedDefaultTimeoutMs = req.defaultTimeoutMs;
+      observedJobTimeouts = req.jobs.map((j) => j.timeoutMs);
+      return {
+        durationMs: 2,
+        results: req.jobs.map((j) => ({
+          id: j.id,
+          command: j.command,
+          skipped: false,
+          result: makeOkExecResult(`ok:${j.id}`),
+        })),
+      };
+    },
+  };
+
+  // Shorthand `cmds` with stringified `"timeout": "600000"` and `"max_output_bytes": "40000"`
+  const rawCmdsInput = {
+    cmds: ["echo gate1", "echo gate2"],
+    timeout: "600000",
+    max_output_bytes: "40000",
+    fail_fast: "true",
+    description: "并行运行发行门禁验证",
+  };
+  assert.equal(bashBatchToolEntry.resolveTimeoutBudgetMs!(rawCmdsInput), 600_000);
+
+  const out = (await bashBatchToolEntry.handler(
+    rawCmdsInput,
+    makeToolContext({ workspace, executionPort: execPort }),
+  )) as { status: string; budgetBytes: number; succeededJobs: number };
+  assert.equal(out.status, "completed");
+  assert.equal(out.succeededJobs, 2);
+  assert.equal(out.budgetBytes, 40_000);
+  assert.equal(observedDefaultTimeoutMs, 600_000);
+  assert.deepEqual(observedJobTimeouts, [600_000, 600_000]);
+
+  // Per-job timeout overrides top-level batch timeout
+  const mixedJobsInput = {
+    timeout: 180_000,
+    jobs: [
+      { id: "fast", cmd: "echo fast" },
+      { id: "slow", cmd: "echo slow", timeout: "480000" },
+    ],
+  };
+  assert.equal(bashBatchToolEntry.resolveTimeoutBudgetMs!(mixedJobsInput), 480_000);
+  await bashBatchToolEntry.handler(
+    mixedJobsInput,
+    makeToolContext({ workspace, executionPort: execPort }),
+  );
+  assert.equal(observedDefaultTimeoutMs, 180_000);
+  assert.deepEqual(observedJobTimeouts, [180_000, 480_000]);
+});

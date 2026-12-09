@@ -20,15 +20,21 @@ export function normalizeAndValidateBatchJobs(
 ): NormalizedBatchJob[] {
   const jobs: NormalizedBatchJob[] = [];
   for (let i = 0; i < (input.cmds?.length ?? 0); i += 1) {
-    jobs.push({ id: `c${i + 1}`, cmd: input.cmds![i]!, after: [] });
+    jobs.push({
+      id: `c${i + 1}`,
+      cmd: input.cmds![i]!,
+      after: [],
+      ...(input.timeout !== undefined ? { timeout: input.timeout } : {}),
+    });
   }
   for (const job of input.jobs ?? []) {
+    const effectiveTimeout = job.timeout ?? input.timeout;
     jobs.push({
       id: job.id,
       cmd: job.cmd,
       cwd: job.cwd,
       after: job.after ?? [],
-      timeout: job.timeout,
+      ...(effectiveTimeout !== undefined ? { timeout: effectiveTimeout } : {}),
     });
   }
 

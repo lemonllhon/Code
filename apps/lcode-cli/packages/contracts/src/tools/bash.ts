@@ -102,7 +102,7 @@ export type BashInput = z.infer<typeof BashInputSchema>;
 
 export const BashInputJsonSchema = toToolJsonSchema(BashInputSchema);
 
-function semanticNumber(schema: z.ZodNumber): z.ZodEffects<z.ZodNumber, number, unknown> {
+export function semanticNumber(schema: z.ZodNumber): z.ZodEffects<z.ZodNumber, number, unknown> {
   return z.preprocess((value) => {
     if (typeof value !== "string") return value;
     const trimmed = value.trim();
@@ -112,7 +112,7 @@ function semanticNumber(schema: z.ZodNumber): z.ZodEffects<z.ZodNumber, number, 
   }, schema);
 }
 
-function semanticBoolean(): z.ZodEffects<z.ZodBoolean, boolean, unknown> {
+export function semanticBoolean(): z.ZodEffects<z.ZodBoolean, boolean, unknown> {
   return z.preprocess((value) => {
     if (typeof value === "boolean") return value;
     if (typeof value === "number") {

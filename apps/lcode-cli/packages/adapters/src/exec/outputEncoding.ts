@@ -142,6 +142,36 @@ function analyzeUtf8Buffer(buffer: Buffer): Utf8BufferAnalysis {
   return { hasNonAscii, incomplete: false, valid: true };
 }
 
+function decodeSingleLineBuffer(line: Buffer, legacyOutputEncoding: string): string {
+  if (line.length === 0) return "";
+  const analysis = analyzeUtf8Buffer(line);
+  if (analysis.valid && !analysis.incomplete) {
+    return line.toString("utf8");
+  }
+  return iconv.decode(line, legacyOutputEncoding);
+}
+
+function trailingIncompleteUtf8Length(buffer: Buffer): number {
+  const minIdx = Math.max(0, buffer.length - 3);
+  let cursor = buffer.length - 1;
+  while (cursor >= minIdx && (buffer[cursor]! & 0xc0) === 0x80) {
+    cursor -= 1;
+  }
+  if (cursor < minIdx) return 0;
+  const lead = buffer[cursor]!;
+  let expectedLength = 0;
+  if (lead >= 0xc2 && lead <= 0xdf) expectedLength = 2;
+  else if (lead >= 0xe0 && lead <= 0xef) expectedLength = 3;
+  else if (lead >= 0xf0 && lead <= 0xf4) expectedLength = 4;
+  else return 0;
+
+  const available = buffer.length - cursor;
+  if (available >= expectedLength) return 0;
+  const prefix = buffer.subarray(0, cursor);
+  const prefixAnalysis = analyzeUtf8Buffer(prefix);
+  return prefixAnalysis.valid && !prefixAnalysis.incomplete ? available : 0;
+}
+
 export function decodeExecutionOutputBuffer(
   buffer: Buffer,
   legacyOutputEncoding: string | null = null,
@@ -151,7 +181,17 @@ export function decodeExecutionOutputBuffer(
   if (!legacyOutputEncoding || (analysis.valid && !analysis.incomplete)) {
     return buffer.toString("utf8");
   }
-  return iconv.decode(buffer, legacyOutputEncoding);
+  // 原因：Windows Git Bash 脚本（UTF-8）常在同一 stdout/stderr 内混调 cmd.exe / mklink / taskkill（CP936/GBK）。
+  // 0x0A (\n) 在 UTF-8 与全部 CJK/OEM 多字节编码中均不可能是尾字节，按行判定可同时保留 UTF-8 与本地代码页中文。
+  let decoded = "";
+  let start = 0;
+  while (start < buffer.length) {
+    const nlIndex = buffer.indexOf(0x0a, start);
+    const end = nlIndex === -1 ? buffer.length : nlIndex + 1;
+    decoded += decodeSingleLineBuffer(buffer.subarray(start, end), legacyOutputEncoding);
+    start = end;
+  }
+  return decoded;
 }
 
 export function createExecutionOutputStreamDecoder(legacyOutputEncoding: string | null) {
@@ -162,38 +202,43 @@ export function createExecutionOutputStreamDecoder(legacyOutputEncoding: string 
     };
   }
 
-  const utf8Decoder = new StringDecoder("utf8");
   const legacyDecoder = iconv.getDecoder(legacyOutputEncoding);
   let pending: Buffer = Buffer.alloc(0);
-  let mode: "unknown" | "utf8" | "legacy" = "unknown";
 
   return {
     write(buffer: Buffer): string {
-      if (mode === "utf8") {
-        return utf8Decoder.write(buffer);
-      }
-      if (mode === "legacy") {
-        return legacyDecoder.write(buffer);
-      }
-
+      if (buffer.length === 0 && pending.length === 0) return "";
       const combined = pending.length > 0 ? Buffer.concat([pending, buffer]) : buffer;
-      const analysis = analyzeUtf8Buffer(combined);
-      if (!analysis.valid) {
-        mode = "legacy";
-        pending = Buffer.alloc(0);
-        return legacyDecoder.write(combined);
-      }
-      if (analysis.incomplete) {
-        pending = combined;
-        return "";
+      pending = Buffer.alloc(0);
+
+      const lastNl = combined.lastIndexOf(0x0a);
+      let emitted = "";
+      if (lastNl !== -1) {
+        emitted += decodeExecutionOutputBuffer(
+          combined.subarray(0, lastNl + 1),
+          legacyOutputEncoding,
+        );
       }
 
-      pending = Buffer.alloc(0);
-      if (analysis.hasNonAscii) {
-        mode = "utf8";
-        return utf8Decoder.write(combined);
+      const tail = lastNl === -1 ? combined : combined.subarray(lastNl + 1);
+      if (tail.length === 0) {
+        return emitted;
       }
-      return combined.toString("utf8");
+
+      const incompleteUtf8Bytes = trailingIncompleteUtf8Length(tail);
+      if (incompleteUtf8Bytes > 0) {
+        if (tail.length > incompleteUtf8Bytes) {
+          emitted += tail.subarray(0, tail.length - incompleteUtf8Bytes).toString("utf8");
+        }
+        pending = Buffer.from(tail.subarray(tail.length - incompleteUtf8Bytes));
+        return emitted;
+      }
+
+      const tailAnalysis = analyzeUtf8Buffer(tail);
+      if (tailAnalysis.valid && !tailAnalysis.incomplete) {
+        return emitted + tail.toString("utf8");
+      }
+      return emitted + legacyDecoder.write(tail);
     },
   };
 }

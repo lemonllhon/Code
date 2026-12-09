@@ -33,7 +33,7 @@
 - `IPlatformService.selectDirectory/selectFile` 只负责桌面原生选择。UI 通过平台 hook 访问，路径解析通过 `useIntegratedTerminalShellOptions` 访问本地 Host；不按浏览器操作系统推断 Host 路径。
 - `IntegratedTerminalShellDialect` 和复用的 settings/Agent 协议运行时 schema 新增 `custom`。既有配置无需迁移，自动探测和原方言保持兼容。
 - `settingService`、`systemService`、`terminalService` 的接口与状态所有者不变。`buildLocalSessionRuntimePreferences` 在 `runtime-materialization` 与 `user-execution` 两个 scope 均不下发 `integratedTerminalShell`；Agent App 的 `resolveBashShellSelection` 直接使用当前执行宿主机的 `resolveEffectiveBashShellSelection` 原生自动探测结果。
-- 历史会话若此前持久化过 `user-config`（如 PowerShell 7）的 `bash_shell_selection` 快照，在继续对话的任务边界自动被宿主机原生自动探测结果覆盖并刷新模型上下文，无需重建会话。V4 协议 schema 中的可选 `executionShell` 字段保留以兼容历史会话事件回放。
+- 历史会话若此前持久化过 `user-config`（如 PowerShell 7）的 `bash_shell_selection` 快照，在继续对话的任务边界自动被宿主机原生自动探测结果覆盖并刷新模型上下文，无需重建会话；当目标方言切换或自动迁移至 `git-bash` / POSIX `bash` 时，provider-visible 提醒需显式要求后续命令严格使用 POSIX `bash` 语法（忽略历史消息中的 PowerShell cmdlet / `$env:` / `$null` 习惯），并在 Windows Git Bash 下说明 MSYS `/tmp` 虚拟路径与原生 Win32 进程（`node`/`python` 等需使用 `os.tmpdir()` / `$TEMP` / `cygpath -m`）的边界。V4 协议 schema 中的可选 `executionShell` 字段保留以兼容历史会话事件回放。
 - PowerShell 命令由 execution adapter 使用参数数组直接启动，以 UTF-16LE `EncodedCommand` 传递源码，使用无交互、无 profile 模式，文本输出采用 UTF-8；不注入 POSIX 启动快照、find/grep 函数或 `nul` 重写。每次调用重建进程，只在命令成功且当前位置属于文件系统时回传 cwd；原生命令非零退出、显式 exit、PowerShell 错误保持失败。后台执行、取消、超时和进程所有权继续使用同一 execution adapter。
 - fish、sh、Nushell 和 custom 直接使用所选程序的 `-c` 模式。sh 使用 POSIX cwd 包装；fish 使用 `$status`；Nushell 使用自身错误传播与 `$env.PWD`。未知 custom 不猜测退出/cwd 语法，保留原始进程退出码。新方言不注入 Bash profile 快照或搜索函数。
 - 权限策略读取 Runtime 本次采用的 Shell；PowerShell、fish、Nushell、custom 不使用 POSIX 解析得到的只读放行或命令前缀授权，沿用既有普通权限决策与完整命令匹配，避免不同语法被错误判为只读。已有完整访问模式及显式用户授权语义不变。

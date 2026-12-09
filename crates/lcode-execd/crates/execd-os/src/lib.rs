@@ -363,12 +363,23 @@ pub fn decode_smart_bytes(bytes: &[u8]) -> String {
     }
     #[cfg(windows)]
     {
-        let (cow, _, had_errors) = encoding_rs::GB18030.decode(bytes);
-        if !had_errors {
-            return cow.into_owned();
+        // 原因：Windows Git Bash (UTF-8) 在同一管道内调用 cmd.exe / mklink / taskkill (CP936/GBK) 时会产生混合字节流；
+        // \n (0x0A) 绝不出现在 UTF-8 或 GB18030 多字节序列内部，按行分别判定可避免整段流降级导致 UTF-8 中文乱码。
+        let mut out = String::with_capacity(bytes.len());
+        for line in bytes.split_inclusive(|&b| b == b'\n') {
+            if let Ok(utf8_line) = std::str::from_utf8(line) {
+                out.push_str(utf8_line);
+            } else {
+                let (cow, _, _) = encoding_rs::GB18030.decode(line);
+                out.push_str(&cow);
+            }
         }
+        out
     }
-    String::from_utf8_lossy(bytes).into_owned()
+    #[cfg(not(windows))]
+    {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
 }
 
 fn decode_truncated_utf8_safe(bytes: &[u8], was_truncated: bool) -> String {
@@ -797,5 +808,21 @@ mod tests {
         assert_eq!(fs::read(&large_log).unwrap(), b"0123456789ABCDEF_TAIL");
 
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn decode_smart_bytes_preserves_mixed_utf8_and_gb18030_lines() {
+        let mut mixed = Vec::new();
+        mixed.extend_from_slice("=== 复制 cfworker 输入到 worktree ===\n".as_bytes());
+        let (gbk_err, _, _) = encoding_rs::GB18030.encode("文件名、目录名或卷标语法不正确。\r\n");
+        mixed.extend_from_slice(&gbk_err);
+        mixed.extend_from_slice("=== 验证 ===\n".as_bytes());
+
+        let decoded = decode_smart_bytes(&mixed);
+        assert_eq!(
+            decoded,
+            "=== 复制 cfworker 输入到 worktree ===\n文件名、目录名或卷标语法不正确。\r\n=== 验证 ===\n"
+        );
     }
 }

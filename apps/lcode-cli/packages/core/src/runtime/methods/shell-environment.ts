@@ -26,7 +26,7 @@ export function buildShellEnvironmentResumeNotice(
   selection: ExecutionShellSelection,
 ): string {
   if (kind === "windows_git_bash_auto_migration") {
-    return "The Bash tool shell is Git Bash.";
+    return "The Bash tool shell is Git Bash. Use POSIX bash syntax strictly (do NOT reuse PowerShell/CMD syntax such as Write-Output, Get-Command, $env:VAR, or $null from earlier history); MSYS /tmp is virtualized, so pass os.tmpdir(), $TEMP, or cygpath -m to native Windows tools.";
   }
 
   return `The Bash tool shell is ${selection.display.name}.`;

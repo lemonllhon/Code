@@ -117,6 +117,37 @@ test("cold resume uses current shell instead of the persisted creation snapshot"
     JSON.stringify(runtime.messageHistory.borrowReadOnlyRuntimeEntries()),
     /changed to B/,
   );
+
+  // Resuming a former PowerShell session into Git Bash explicitly warns against PowerShell syntax and /tmp traps
+  const psOld: ExecutionShellSelection = {
+    dialect: "powershell",
+    display: { name: "PowerShell 7" },
+    path: process.execPath,
+    source: "user-config",
+  };
+  const gitBash: ExecutionShellSelection = {
+    dialect: "git-bash",
+    display: { name: "Git Bash" },
+    path: "/usr/bin/bash",
+    source: "auto-detected",
+  };
+  const { runtime: winRuntime } = createMockRuntime({ bashShellSelection: gitBash });
+  winRuntime.sessionStore = {
+    sessionEntries: async () => [{ data: psOld }],
+    saveSessionEntry: async () => {},
+  } as unknown as SessionStorePort;
+  const winRestore = await restoreSessionShellEnvironmentSelectionForResume(winRuntime, {
+    currentSelection: gitBash,
+    traceContext: winRuntime.rootTraceContext,
+  });
+  announceSessionShellEnvironmentNoticeAfterResume(winRuntime, {
+    persistedEnvInfo: { shell: "PowerShell 7" } as never,
+    restore: winRestore,
+  });
+  const winNoticeText = JSON.stringify(winRuntime.messageHistory.borrowReadOnlyRuntimeEntries());
+  assert.match(winNoticeText, /Use POSIX bash syntax strictly/);
+  assert.match(winNoticeText, /Write-Output/);
+  assert.match(winNoticeText, /MSYS \/tmp is virtualized/);
 });
 
 test("a failed Shell read releases prompt admission so the next task can start", async () => {

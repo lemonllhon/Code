@@ -4,12 +4,14 @@
 
 import { z } from "zod";
 import type { ToolCallId, TraceId } from "../interfaces/shared.js";
+import { semanticBoolean, semanticNumber } from "./bash.js";
 import { toToolJsonSchema } from "./json-schema.js";
 
 export const BASH_BATCH_TOOL_NAME = "BashBatch" as const;
 export const BASH_BATCH_DEFAULT_BUDGET_BYTES = 10_240;
 export const BASH_BATCH_MAX_BUDGET_BYTES = 60_000;
 export const BASH_BATCH_MAX_JOBS = 32;
+export const BASH_BATCH_MAX_TIMEOUT_MS = 600_000;
 
 export const BashBatchJobSpecSchema = z
   .object({
@@ -29,13 +31,9 @@ export const BashBatchJobSpecSchema = z
       .describe(
         "Optional list of upstream job IDs that must succeed first. Exposes $OUT_<id> and $FILE_<id>.",
       ),
-    timeout: z
-      .number()
-      .int()
-      .positive()
-      .max(600_000)
+    timeout: semanticNumber(z.number().int().positive().max(BASH_BATCH_MAX_TIMEOUT_MS))
       .optional()
-      .describe("Optional per-job timeout in milliseconds"),
+      .describe(`Optional per-job timeout in milliseconds (max ${BASH_BATCH_MAX_TIMEOUT_MS})`),
   })
   .strict();
 
@@ -59,17 +57,19 @@ export const BashBatchInputSchema = z
       .string()
       .optional()
       .describe("Optional default working directory for all commands in this batch"),
-    max_output_bytes: z
-      .number()
-      .int()
-      .min(1_024)
-      .max(BASH_BATCH_MAX_BUDGET_BYTES)
+    timeout: semanticNumber(z.number().int().positive().max(BASH_BATCH_MAX_TIMEOUT_MS))
+      .optional()
+      .describe(
+        `Optional default timeout in milliseconds applied to each command/job in this batch (max ${BASH_BATCH_MAX_TIMEOUT_MS})`,
+      ),
+    max_output_bytes: semanticNumber(
+      z.number().int().min(1_024).max(BASH_BATCH_MAX_BUDGET_BYTES),
+    )
       .optional()
       .describe(
         `Shared inline output budget across all jobs in bytes (default ${BASH_BATCH_DEFAULT_BUDGET_BYTES})`,
       ),
-    fail_fast: z
-      .boolean()
+    fail_fast: semanticBoolean()
       .optional()
       .describe("Stop launching subsequent DAG waves after the first job failure"),
     description: z

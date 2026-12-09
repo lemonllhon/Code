@@ -11,6 +11,7 @@ import {
 } from "@lcode/contracts";
 import {
   DEFAULT_BASH_TIMEOUT_POLICY,
+  resolveBashTimeoutMs,
   type BashTimeoutPolicy,
 } from "../bash-timeout-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
@@ -24,8 +25,8 @@ const BASH_BATCH_DESCRIPTION = [
   "Execute multiple shell commands concurrently (`cmds`) or as an explicit dependency DAG (`jobs`) in a single turn with a shared output budget.",
   "",
   "- Prefer `BashBatch` whenever you need 2+ independent shell checks (e.g., `git status -s`, `git diff --stat`, `rg`, `wc -l`, `tsc --noEmit`, `cargo check`) so they complete in 1 model turn instead of sequential turns.",
-  "- Use `cmds: [\"cmd1\", \"cmd2\"]` for parallel independent commands.",
-  "- Use `jobs: [{ id: \"a\", cmd: \"...\" }, { id: \"b\", cmd: \"... $OUT_a\", after: [\"a\"] }]` when downstream commands depend on upstream stdout (`$OUT_<id>`) or full output file (`$FILE_<id>`).",
+  "- Use `cmds: [\"cmd1\", \"cmd2\"]` for parallel independent commands (optional top-level `timeout` in ms applies to each command, max 600000).",
+  "- Use `jobs: [{ id: \"a\", cmd: \"...\" }, { id: \"b\", cmd: \"... $OUT_a\", after: [\"a\"] }]` when downstream commands depend on upstream stdout (`$OUT_<id>`) or full output file (`$FILE_<id>`), or need per-job `timeout` / `cwd` overrides.",
   "- Pure read-only batches execute concurrently without approval prompts and never mutate session working directory.",
 ].join("\n");
 
@@ -84,6 +85,17 @@ export const bashBatchToolEntry: ToolEntry = {
   },
   formatModelContent: formatBashBatchModelContent,
   handler: bashBatchHandler,
+  resolveTimeoutBudgetMs: (input) => {
+    const parsed = BashBatchInputSchema.safeParse(input);
+    if (!parsed.success) return DEFAULT_BASH_TIMEOUT_POLICY.defaultTimeoutMs;
+    // 原因：模型在 cmds 并行门禁中常传顶层 timeout（或字符串数字），或仅在 jobs[i].timeout 指定 600000ms；
+    // 外层执行器看门狗必须按批次内最大有效超时同步放宽预算，避免子任务尚未超时就被外层默认 300s 误杀。
+    const requested = Math.max(
+      parsed.data.timeout ?? 0,
+      ...(parsed.data.jobs?.map((job) => job.timeout ?? 0) ?? []),
+    );
+    return resolveBashTimeoutMs(requested > 0 ? requested : undefined, DEFAULT_BASH_TIMEOUT_POLICY);
+  },
   resolvePermissionCapability: resolveBashBatchPermissionCapability,
   resolvePermissionRulePolicy: resolveBashBatchPermissionRulePolicy,
   inputSchema: BashBatchInputJsonSchema,

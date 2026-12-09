@@ -83,7 +83,7 @@ export async function executeBashBatchHandler(
           })),
           cwd: baseCwd,
           workspaceRoot: context.workspaceRoot,
-          defaultTimeoutMs: timeoutPolicy.defaultTimeoutMs,
+          defaultTimeoutMs: resolveBashTimeoutMs(parsed.timeout, timeoutPolicy),
           maxTotalInlineBytes: MAX_INLINE_OUTPUT_BYTES * jobs.length,
           failFast,
         },
