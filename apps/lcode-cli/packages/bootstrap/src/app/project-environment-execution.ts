@@ -137,5 +137,10 @@ export function createProjectScopedExecutionPort(
     };
   if (base.extractOutline)
     port.extractOutline = (request, options) => base.extractOutline!(request, options);
+  if (base.searchSymbols)
+    port.searchSymbols = (request, options) => base.searchSymbols!(request, options);
+  if (base.vfsGlob) port.vfsGlob = (request, options) => base.vfsGlob!(request, options);
+  if (base.vfsGrep) port.vfsGrep = (request, options) => base.vfsGrep!(request, options);
+  if (base.getDaemonStats) port.getDaemonStats = (options) => base.getDaemonStats!(options);
   return port;
 }

@@ -35,6 +35,10 @@ const execMethods = new Set([
   "runBashWithBackgroundLifecycle",
   "runBatch",
   "extractOutline",
+  "searchSymbols",
+  "vfsGlob",
+  "vfsGrep",
+  "getDaemonStats",
   "invalidatePaths",
   "start",
   "getBackgroundTask",
@@ -95,6 +99,7 @@ export class ProjectNativeServer {
       owner = {
         fs: createNodeFileSystemAdapter({
           onPathsMutated: (paths) => baseExec.invalidatePaths?.(paths),
+          nativeSearch: baseExec,
         }),
         exec: this.resolveGitCredential
           ? createGitCredentialExecutionPort(baseExec, (credential) =>
@@ -134,13 +139,13 @@ export class ProjectNativeServer {
       throw new Error("Invalid native batch request");
     if (
       operation.port === "execution" &&
-      operation.method === "extractOutline" &&
+      ["extractOutline", "searchSymbols", "vfsGlob", "vfsGrep"].includes(operation.method) &&
       (!payload ||
         typeof payload !== "object" ||
         !("path" in payload) ||
         typeof (payload as { path?: unknown }).path !== "string")
     )
-      throw new Error("Invalid native outline request");
+      throw new Error(`Invalid native ${operation.method} request`);
     if (
       operation.port === "execution" &&
       operation.method === "invalidatePaths" &&
@@ -165,10 +170,19 @@ export class ProjectNativeServer {
       // signal 属于目标执行资源；不能把源设备的 AbortSignal 作为 JSON 对象传给适配器。
       if (operation.method === "runBashWithBackgroundLifecycle")
         args[2] = { signal: controller.signal };
+      else if (operation.method === "getDaemonStats")
+        args[0] = { signal: controller.signal };
       else if (
-        ["run", "start", "runBatch", "extractOutline", "waitForBackgroundTask"].includes(
-          operation.method,
-        ) ||
+        [
+          "run",
+          "start",
+          "runBatch",
+          "extractOutline",
+          "searchSymbols",
+          "vfsGlob",
+          "vfsGrep",
+          "waitForBackgroundTask",
+        ].includes(operation.method) ||
         operation.port === "filesystem"
       )
         args[1] = { signal: controller.signal };

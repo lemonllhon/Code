@@ -54,6 +54,9 @@ export function setRipgrepTimeoutMsForTests(timeoutMs: number | undefined): () =
     ripgrepTimeoutMsForTests = previous;
   };
 }
+export function hasRipgrepTestOverride(): boolean {
+  return ripgrepWorkerFactoryForTests !== undefined || ripgrepTimeoutMsForTests !== undefined;
+}
 export class RipgrepRuntimeFailure extends Error {
   constructor(override readonly cause: unknown) {
     super(

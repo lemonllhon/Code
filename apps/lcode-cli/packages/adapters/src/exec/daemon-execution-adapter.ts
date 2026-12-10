@@ -5,12 +5,19 @@ import type {
   BashBackgroundLifecycleResult,
   ExecutionBatchRequest,
   ExecutionBatchResult,
+  ExecutionDaemonStats,
   ExecutionOutlineRequest,
   ExecutionOutlineResult,
   ExecutionPort,
   ExecutionRequest,
   ExecutionResult,
   ExecutionRunOptions,
+  ExecutionSymbolSearchRequest,
+  ExecutionSymbolSearchResult,
+  ExecutionVfsGlobRequest,
+  ExecutionVfsGlobResult,
+  ExecutionVfsGrepRequest,
+  ExecutionVfsGrepResult,
 } from "@lcode/contracts";
 import type { BackgroundBashOutputResult } from "@lcode/shared";
 import { buildExecutionEnv } from "./execution-command.js";
@@ -26,6 +33,13 @@ import {
   toExecdOutputLimit,
   toExecutionResultFromExecd,
 } from "./daemon-execution-mapper.js";
+import {
+  extractOutlineViaDaemon,
+  getDaemonStatsViaDaemon,
+  searchSymbolsViaDaemon,
+  vfsGlobViaDaemon,
+  vfsGrepViaDaemon,
+} from "./daemon-vfs-operations.js";
 
 export interface DaemonExecutionAdapterOptions extends NodeExecutionAdapterOptions {
   execdBinaryPath?: string;
@@ -222,32 +236,41 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     };
   }
 
-  async extractOutline(
+  extractOutline(
     request: ExecutionOutlineRequest,
     options?: { signal?: AbortSignal },
   ): Promise<ExecutionOutlineResult | undefined> {
-    if (!this.client) return undefined;
-    const response = await this.client.outline(
-      {
-        path: request.path,
-        workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
-        maxSymbols: request.maxSymbols,
-      },
-      options?.signal,
-    );
-    if (!response || response.error) return undefined;
-    return {
-      language: response.language,
-      totalLines: response.totalLines,
-      durationMs: response.durationMs,
-      symbols: response.symbols.map((sym) => ({
-        kind: sym.kind,
-        name: sym.name,
-        signature: sym.signature,
-        startLine: sym.start_line,
-        endLine: sym.end_line,
-      })),
-    };
+    if (!this.client) return Promise.resolve(undefined);
+    return extractOutlineViaDaemon(this.client, this.workspaceRoot, request, options);
+  }
+
+  searchSymbols(
+    request: ExecutionSymbolSearchRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionSymbolSearchResult | undefined> {
+    if (!this.client) return Promise.resolve(undefined);
+    return searchSymbolsViaDaemon(this.client, this.workspaceRoot, request, options);
+  }
+
+  vfsGlob(
+    request: ExecutionVfsGlobRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionVfsGlobResult | undefined> {
+    if (!this.client) return Promise.resolve(undefined);
+    return vfsGlobViaDaemon(this.client, request, options);
+  }
+
+  vfsGrep(
+    request: ExecutionVfsGrepRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionVfsGrepResult | undefined> {
+    if (!this.client) return Promise.resolve(undefined);
+    return vfsGrepViaDaemon(this.client, request, options);
+  }
+
+  getDaemonStats(options?: { signal?: AbortSignal }): Promise<ExecutionDaemonStats | undefined> {
+    if (!this.client) return Promise.resolve(undefined);
+    return getDaemonStatsViaDaemon(this.client, options);
   }
 
   async close(): Promise<void> {

@@ -197,7 +197,7 @@ interface RipgrepJsonEvent {
 
 // 原因：ripgrep 在 --json 模式下会忽略 --max-columns 并原样输出整行（如 3MB 的单行打包字符串），
 // 导致单条匹配撑爆 Grep 20KB 内联预算并遮蔽其余命中；按首个 submatch 的 UTF-8 字节偏移截取安全预览窗口。
-function boundRipgrepLineText(text: string, firstMatchByteStart?: number): string {
+export function boundRipgrepLineText(text: string, firstMatchByteStart?: number): string {
   if (text.length <= SEARCH_MAX_LINE_COLUMNS) return text;
   if (text.includes("\n")) {
     return text

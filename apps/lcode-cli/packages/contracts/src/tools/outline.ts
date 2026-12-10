@@ -10,12 +10,34 @@ export const OUTLINE_TOOL_NAME = "Outline" as const;
 export const OUTLINE_DEFAULT_MAX_SYMBOLS = 300;
 export const OUTLINE_MAX_SYMBOLS_LIMIT = 2_000;
 
-export const OutlineInputSchema = z
+export const OutlineInputObjectSchema = z
   .object({
     file_path: z
       .string()
       .min(1)
-      .describe("Path to the source or documentation file to extract a symbol outline from"),
+      .optional()
+      .describe(
+        "Path to a source/doc file (for full file symbol skeleton) or directory scope (when searching definitions with `query`)",
+      ),
+    query: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Optional symbol name query (e.g. `DaemonExecutionAdapter` or `runBatch`) to search symbol definitions across a file or directory",
+      ),
+    kind: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Optional symbol kind filter (e.g. `function`, `class`, `interface`, `type`, `method`, `struct`, `enum`, `trait`)",
+      ),
+    glob: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Optional glob filter when searching symbol definitions across a directory (e.g. `**/*.ts`)"),
     max_symbols: z
       .number()
       .int()
@@ -26,12 +48,15 @@ export const OutlineInputSchema = z
   })
   .strict();
 
+export const OutlineInputSchema = OutlineInputObjectSchema;
+
 export type OutlineInput = z.infer<typeof OutlineInputSchema>;
 
-export const OutlineInputJsonSchema = toToolJsonSchema(OutlineInputSchema);
+export const OutlineInputJsonSchema = toToolJsonSchema(OutlineInputObjectSchema);
 
 export const OutlineSymbolItemSchema = z
   .object({
+    filePath: z.string().optional(),
     kind: z.string(),
     name: z.string(),
     signature: z.string(),
@@ -47,6 +72,8 @@ export const OutlineOutputSchema = z
     filePath: z.string(),
     language: z.string(),
     totalLines: z.number().int().nonnegative(),
+    scannedFiles: z.number().int().nonnegative().optional(),
+    query: z.string().optional(),
     symbolCount: z.number().int().nonnegative(),
     truncated: z.boolean(),
     symbols: z.array(OutlineSymbolItemSchema),

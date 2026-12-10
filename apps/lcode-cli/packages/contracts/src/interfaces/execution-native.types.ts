@@ -87,6 +87,111 @@ export interface ExecutionOutlineResult {
   durationMs: number;
 }
 
+export interface ExecutionWorkspaceSymbolHit extends ExecutionOutlineSymbol {
+  filePath: string;
+}
+
+export interface ExecutionSymbolSearchRequest {
+  path: string;
+  query?: string;
+  kind?: string;
+  glob?: string;
+  workspaceRoot?: string;
+  maxSymbols?: number;
+}
+
+export interface ExecutionSymbolSearchResult {
+  durationMs: number;
+  scannedFiles: number;
+  truncated: boolean;
+  symbols: ExecutionWorkspaceSymbolHit[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface ExecutionVfsGlobRequest {
+  path: string;
+  patterns: string[];
+  maxCandidates?: number;
+}
+
+export interface ExecutionVfsGlobResult {
+  durationMs: number;
+  files: string[];
+  totalCandidates: number;
+  candidateLimited: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface ExecutionVfsGrepSubmatch {
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface ExecutionVfsGrepEntry {
+  path: string;
+  lineNumber?: number;
+  text?: string;
+  matched?: boolean;
+  count?: number;
+  submatches?: ExecutionVfsGrepSubmatch[];
+}
+
+export interface ExecutionVfsGrepRequest {
+  path: string;
+  pattern: string;
+  globs?: string[];
+  typeGlobs?: string[];
+  outputMode?: "files_with_matches" | "content" | "count";
+  ignoreCase?: boolean;
+  multiline?: boolean;
+  onlyMatching?: boolean;
+  beforeContext?: number;
+  afterContext?: number;
+  maxFileSizeBytes?: number;
+  maxCandidates?: number;
+}
+
+export interface ExecutionVfsGrepResult {
+  durationMs: number;
+  files: string[];
+  entries: ExecutionVfsGrepEntry[];
+  numMatches: number;
+  candidateLimited: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface ExecutionDaemonStats {
+  hostMemoryBytes: number;
+  vfsEnabled: boolean;
+  vfsMaxBytes: number;
+  vfsTotalBytes: number;
+  vfsCachedFiles: number;
+  vfsCachedTrees: number;
+  vfsMaxTrees: number;
+  vfsCachedOutlines: number;
+  vfsMaxOutlines: number;
+  vfsGeneration: number;
+  fileHits: number;
+  fileMisses: number;
+  treeHits: number;
+  treeMisses: number;
+  outlineHits: number;
+  outlineMisses: number;
+  invalidations: number;
+  builtinRuns: number;
+  hybridPrefixRuns: number;
+  externalRuns: number;
+  batchRuns: number;
+  outlineRuns: number;
+  symbolSearchRuns: number;
+  vfsGlobRuns: number;
+  vfsGrepRuns: number;
+}
+
 /**
  * 冻结的项目执行上下文（spec: specs/worktree-runtime-environments.md §9.2）。
  * 一命令一份不可变值；resourceLeaseToken 仅内部传递，不得进入投影或日志。

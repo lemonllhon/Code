@@ -39,14 +39,30 @@ import { removeFile, writeTextFile } from "./file-write.js";
 import { NodeProjectMemory } from "./project-memory.js";
 import { searchFilesWithRipgrep as searchFiles } from "./ripgrep-file-search.js";
 import { searchTextWithRipgrep } from "./ripgrep-search.js";
+import {
+  hasRipgrepTestOverride,
+  setRipgrepTimeoutMsForTests,
+  setRipgrepWorkerFactoryForTests,
+} from "./ripgrep-worker.js";
+import {
+  trySearchFilesViaNativeVfs,
+  trySearchTextViaNativeVfs,
+  type NativeVfsSearchDelegate,
+} from "./vfs-native-search.js";
 
-export { setRipgrepTimeoutMsForTests, setRipgrepWorkerFactoryForTests } from "./ripgrep-worker.js";
+export {
+  setRipgrepTimeoutMsForTests,
+  setRipgrepWorkerFactoryForTests,
+  type NativeVfsSearchDelegate,
+};
 
 export interface NodeFileSystemAdapterOptions {
   /** @deprecated javascript is a compatibility alias for the isolated ripgrep backend. */
   textSearchEngine?: "ripgrep" | "javascript";
   /** 同步写穿透钩子：CreateDirectory / Write / Edit / Remove 完成后立即失效执行层 VFS 缓存。 */
   onPathsMutated?: (paths: readonly string[]) => void | Promise<void>;
+  /** 可选原生 VFS 搜索委托（lcode-execd vfs_glob / vfs_grep），未配置或不可用时回退 ripgrep。 */
+  nativeSearch?: NativeVfsSearchDelegate;
 }
 
 export class NodeFileSystemAdapter implements FileSystemPort {
@@ -139,6 +155,10 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     request: FileSystemSearchFilesRequest,
     options?: { signal?: AbortSignal },
   ): Promise<FileSystemSearchFilesResult> {
+    if (this.options.nativeSearch && !hasRipgrepTestOverride()) {
+      const native = await trySearchFilesViaNativeVfs(this.options.nativeSearch, request, options);
+      if (native) return native;
+    }
     return searchFiles(request, options);
   }
 
@@ -188,6 +208,14 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     const normalizedRequest = request.path === path ? request : { ...request, path };
 
     try {
+      if (this.options.nativeSearch && !hasRipgrepTestOverride()) {
+        const native = await trySearchTextViaNativeVfs(
+          this.options.nativeSearch,
+          normalizedRequest,
+          options?.signal,
+        );
+        if (native) return native;
+      }
       return await searchTextWithRipgrep(normalizedRequest, options?.signal);
     } catch (error) {
       throw toFileSystemError(error, path);

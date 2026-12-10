@@ -156,6 +156,7 @@ dependencies = [
  "encoding_rs",
  "execd-protocol",
  "ignore",
+ "libc",
  "memchr",
  "notify",
  "parking_lot",

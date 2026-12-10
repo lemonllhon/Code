@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use execd_protocol::{
     BatchJobSpec, ClientRequest, CommandSpec, ExecEngineKind, ExecStatus, ServerFrame,
-    PROTOCOL_VERSION,
+    VfsGrepOutputMode, PROTOCOL_VERSION,
 };
 
 struct DaemonHarness {
@@ -330,6 +330,120 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
     });
     let _ =
         daemon.recv_until_id(|f| matches!(f, ServerFrame::FallbackExternal { id } if id == "fb1"));
+
+    // 5c. Hybrid Mixed-Chain: short-circuit (`rg -q MISSING && external`) completes in pure Builtin without spawning external process,
+    // and non-short-circuited prefix (`mkdir -p sub_hyb && cd sub_hyb && ...`) updates cwd and prepends builtin stdout!
+    daemon.send(&ClientRequest::ExecRun {
+        id: "hyb_sc".to_string(),
+        command: CommandSpec::Shell {
+            command: "rg -q DEFINITELY_ABSENT_TOKEN sample.ts && nonexistent_external_binary_xyz"
+                .to_string(),
+            shell_program: None,
+            shell_dialect: None,
+            capture_cwd: false,
+            external_prelude: None,
+            login_shell: false,
+        },
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        env: None,
+        stdin_b64: None,
+        timeout_ms: Some(5_000),
+        output_limit: None,
+        force_external: false,
+        builtin_only: false,
+        kill_descendants_on_exit: None,
+    });
+    if let ServerFrame::Completed { outcome, .. } =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "hyb_sc"))
+    {
+        assert_eq!(outcome.engine, ExecEngineKind::Builtin);
+        assert_eq!(outcome.exit_code, Some(1));
+    }
+
+    // 5d. VfsGlob, VfsGrep, SearchSymbols, and Stats over IPC
+    daemon.send(&ClientRequest::VfsGlob {
+        id: "vg1".to_string(),
+        path: dir.to_string_lossy().into_owned(),
+        patterns: vec!["*.ts".to_string()],
+        max_candidates: Some(100),
+    });
+    if let ServerFrame::VfsGlobCompleted {
+        files, error_code, ..
+    } = daemon
+        .recv_until_id(|f| matches!(f, ServerFrame::VfsGlobCompleted { id, .. } if id == "vg1"))
+    {
+        assert!(error_code.is_none());
+        assert_eq!(files.len(), 1);
+        assert!(files[0].ends_with("sample.ts"));
+    }
+
+    daemon.send(&ClientRequest::VfsGrep {
+        id: "vgr1".to_string(),
+        path: dir.to_string_lossy().into_owned(),
+        pattern: "class\\s+Engine".to_string(),
+        globs: vec!["*.ts".to_string()],
+        type_globs: vec![],
+        output_mode: VfsGrepOutputMode::Content,
+        ignore_case: false,
+        multiline: false,
+        only_matching: false,
+        before_context: 0,
+        after_context: 0,
+        max_file_size_bytes: None,
+        max_candidates: Some(100),
+    });
+    if let ServerFrame::VfsGrepCompleted {
+        files,
+        entries,
+        num_matches,
+        error_code,
+        ..
+    } = daemon
+        .recv_until_id(|f| matches!(f, ServerFrame::VfsGrepCompleted { id, .. } if id == "vgr1"))
+    {
+        assert!(error_code.is_none());
+        assert_eq!(num_matches, 1);
+        assert_eq!(files.len(), 1);
+        assert_eq!(entries.len(), 1);
+    }
+
+    daemon.send(&ClientRequest::SearchSymbols {
+        id: "sym1".to_string(),
+        path: dir.to_string_lossy().into_owned(),
+        query: Some("Engine".to_string()),
+        kind: Some("class".to_string()),
+        glob: Some("*.ts".to_string()),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        max_symbols: Some(20),
+    });
+    if let ServerFrame::SearchSymbolsCompleted {
+        symbols,
+        scanned_files,
+        error_code,
+        ..
+    } = daemon.recv_until_id(
+        |f| matches!(f, ServerFrame::SearchSymbolsCompleted { id, .. } if id == "sym1"),
+    ) {
+        assert!(error_code.is_none());
+        assert_eq!(scanned_files, 1);
+        assert!(symbols
+            .iter()
+            .any(|s| s.name == "Engine" && s.kind == "class"));
+    }
+
+    daemon.send(&ClientRequest::Stats {
+        id: "st1".to_string(),
+    });
+    if let ServerFrame::StatsCompleted { stats, .. } =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::StatsCompleted { id, .. } if id == "st1"))
+    {
+        assert!(stats.vfs_max_bytes >= 32 * 1024 * 1024);
+        assert!(stats.vfs_glob_runs >= 1);
+        assert!(stats.vfs_grep_runs >= 1);
+        assert!(stats.symbol_search_runs >= 1);
+        assert!(stats.builtin_runs >= 2);
+    }
 
     // 6. Graceful Shutdown
     daemon.send(&ClientRequest::Shutdown {

@@ -45,7 +45,7 @@ export function recoverDirectoryRead(error: unknown, path: string): void {
 
 export function rethrowSearchTargetError(
   error: unknown,
-  tool: "Glob" | "Grep",
+  tool: "Glob" | "Grep" | "Outline",
   path: string,
 ): never {
   if (matchesFileTargetError(error, "cancelled")) {

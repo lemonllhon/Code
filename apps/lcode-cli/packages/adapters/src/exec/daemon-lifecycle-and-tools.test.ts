@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { ExecutionPort, ExecutionResult } from "@lcode/contracts";
+import { isFileSystemPortError, type ExecutionPort, type ExecutionResult } from "@lcode/contracts";
+import { createNodeFileSystemAdapter } from "../fs/index.js";
 import { resolveTrustedRipgrepBinaryPath } from "../fs/ripgrep-binary-resolver.js";
+import { SEARCH_MAX_FILE_BYTES } from "../fs/search-bounds.js";
 import { createDaemonExecutionAdapter } from "./index.js";
 
 function createNeverCalledFallbackPort(): {
@@ -217,4 +219,141 @@ test("resolveTrustedRipgrepBinaryPath rejects relative env paths and discovers b
   if (discovered) {
     assert.equal(existsSync(discovered), true);
   }
+});
+
+test("NodeFileSystemAdapter VFS nativeSearch matches ripgrep Glob/Grep semantics with 0ms write-through invalidation", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-vfs-search-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  await mkdir(join(dir, ".git"), { recursive: true });
+  await writeFile(join(dir, ".git", "hidden.ts"), "needle\n");
+  await writeFile(join(dir, ".ignore"), "*.generated.ts\n");
+  const oldFile = join(dir, "old.ts");
+  const newFile = join(dir, "new.ts");
+  const ignoredFile = join(dir, "skip.generated.ts");
+  await writeFile(oldFile, "before\nneedle needle\nafter\nneedle\n");
+  await writeFile(newFile, "export class TargetService {}\n");
+  await writeFile(ignoredFile, "needle\n");
+  await utimes(oldFile, new Date(1_000), new Date(1_000));
+  await utimes(newFile, new Date(5_000), new Date(5_000));
+
+  const exec = createDaemonExecutionAdapter({ workspaceRoot: dir, processEnv: {} });
+  t.after(() => exec.close?.());
+  const fsAdapter = createNodeFileSystemAdapter({
+    onPathsMutated: (paths) => exec.invalidatePaths?.(paths),
+    nativeSearch: exec,
+  });
+
+  const glob1 = await fsAdapter.searchFiles({ path: dir, pattern: "*.{ts,js}" });
+  assert.deepEqual(glob1.files, [newFile, oldFile]);
+
+  const addedFile = join(dir, "added.ts");
+  await fsAdapter.writeTextFile({ path: addedFile, content: "export const fresh = 'needle';\n" });
+  const glob2 = await fsAdapter.searchFiles({ path: dir, pattern: "*.ts" });
+  assert.equal(glob2.files[0], addedFile, "write-through invalidation must expose new file in 0ms");
+
+  // Binary file with .ts extension must be skipped by content Grep
+  await fsAdapter.writeTextFile({ path: join(dir, "bin.ts"), content: "needle\0binary" });
+
+  const countRes = await fsAdapter.searchText({
+    path: dir,
+    pattern: "needle",
+    type: "ts",
+    outputMode: "count",
+  });
+  assert.equal(countRes.numMatches, 3);
+
+  const ctxRes = await fsAdapter.searchText({
+    path: oldFile,
+    pattern: "needle",
+    outputMode: "content",
+    onlyMatching: true,
+    context: 1,
+  });
+  assert.equal(ctxRes.entries.length, 5);
+  assert.equal(ctxRes.numMatches, 2);
+
+  const multiRes = await fsAdapter.searchText({
+    path: oldFile,
+    pattern: "needle\\nafter",
+    multiline: true,
+    onlyMatching: true,
+    outputMode: "content",
+  });
+  assert.deepEqual(
+    multiRes.entries.map((e) => e.text),
+    ["needle", "after"],
+  );
+
+  // Explicit ignored file target must bypass .ignore rules, while invalid regex & >8MiB explicit file reject
+  const explicitIgnored = await fsAdapter.searchText({ path: ignoredFile, pattern: "needle" });
+  assert.deepEqual(explicitIgnored.files, [ignoredFile]);
+  await assert.rejects(
+    fsAdapter.searchText({ path: oldFile, pattern: "[" }),
+    (err: unknown) => isFileSystemPortError(err) && err.code === "invalid_pattern",
+  );
+  const hugeFile = join(dir, "huge.txt");
+  await writeFile(hugeFile, Buffer.alloc(SEARCH_MAX_FILE_BYTES + 1, 97));
+  await assert.rejects(fsAdapter.searchText({ path: hugeFile, pattern: "a" }), /bounded Read ranges/);
+});
+
+test("Hybrid mixed-chain short-circuit, prefix execution, CR progress compaction, and getDaemonStats", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-execd-hyb-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "cfg.txt"), "FEATURE_A=1\n", "utf8");
+
+  const fallback = createNeverCalledFallbackPort();
+  const exec = createDaemonExecutionAdapter({
+    fallbackPort: fallback.port,
+    workspaceRoot: dir,
+  });
+  t.after(() => exec.close?.());
+
+  // 1. Short-circuit eliminates external spawn completely (0ms Builtin!)
+  const sc = await exec.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: "rg -q NONEXISTENT_TOKEN cfg.txt && definitely_missing_binary_xyz",
+        shellProfile: "posix-bash",
+      },
+      cwd: dir,
+      workspaceRoot: dir,
+      daemonLifecycleEligible: true,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(sc.kind, "foreground");
+  assert.equal(sc.result.engine, "execd-builtin");
+  assert.equal(sc.result.exitCode, 1);
+
+  // 2. Hybrid prefix executes mkdir + cd in Tier-0 and runs external node with CR spinner compaction
+  const nodeBin = process.execPath.replaceAll("\\", "/");
+  const spinnerScript =
+    "for (let i = 0; i < 1500; i++) process.stdout.write('Progress ' + i + '/1500...\\r'); process.stdout.write('Done 1500/1500\\n');";
+  const hyb = await exec.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: `mkdir -p nested_out && cd nested_out && echo PREFIX_OK && "${nodeBin}" -e "${spinnerScript}"`,
+        shellProfile: "posix-bash",
+      },
+      cwd: dir,
+      workspaceRoot: dir,
+      daemonLifecycleEligible: true,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(hyb.kind, "foreground");
+  assert.equal(hyb.result.exitCode, 0);
+  assert.equal(hyb.result.stdout.truncated, false, "40KB+ CR overwrites must compact below 30KB");
+  assert.match(hyb.result.stdout.text, /PREFIX_OK/);
+  assert.match(hyb.result.stdout.text, /Done 1500\/1500/);
+  assert.doesNotMatch(hyb.result.stdout.text, /Progress 10\//);
+
+  const stats = await exec.getDaemonStats!();
+  assert.ok(stats);
+  assert.ok(stats.vfsMaxBytes >= 32 * 1024 * 1024);
+  assert.ok(stats.hybridPrefixRuns >= 1);
+  assert.equal(fallback.getCalls(), 0);
 });

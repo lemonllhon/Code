@@ -13,10 +13,20 @@ import type {
   ExecutionBatchJobSpec,
   ExecutionBatchRequest,
   ExecutionBatchResult,
+  ExecutionDaemonStats,
   ExecutionEmbeddedSearchPrelude,
   ExecutionOutlineRequest,
   ExecutionOutlineResult,
   ExecutionOutlineSymbol,
+  ExecutionSymbolSearchRequest,
+  ExecutionSymbolSearchResult,
+  ExecutionVfsGlobRequest,
+  ExecutionVfsGlobResult,
+  ExecutionVfsGrepEntry,
+  ExecutionVfsGrepRequest,
+  ExecutionVfsGrepResult,
+  ExecutionVfsGrepSubmatch,
+  ExecutionWorkspaceSymbolHit,
   ProjectEnvironmentResolverPort,
   ProjectExecutionContext,
 } from "./execution-native.types.js";
@@ -30,10 +40,20 @@ export type {
   ExecutionBatchJobSpec,
   ExecutionBatchRequest,
   ExecutionBatchResult,
+  ExecutionDaemonStats,
   ExecutionEmbeddedSearchPrelude,
   ExecutionOutlineRequest,
   ExecutionOutlineResult,
   ExecutionOutlineSymbol,
+  ExecutionSymbolSearchRequest,
+  ExecutionSymbolSearchResult,
+  ExecutionVfsGlobRequest,
+  ExecutionVfsGlobResult,
+  ExecutionVfsGrepEntry,
+  ExecutionVfsGrepRequest,
+  ExecutionVfsGrepResult,
+  ExecutionVfsGrepSubmatch,
+  ExecutionWorkspaceSymbolHit,
   ProjectEnvironmentResolverPort,
   ProjectExecutionContext,
 };
@@ -333,5 +353,22 @@ export interface ExecutionPort {
     request: ExecutionOutlineRequest,
     options?: { signal?: AbortSignal },
   ): Promise<ExecutionOutlineResult | undefined>;
+  /** 基于 VFS 缓存的跨目录/工作区零子进程符号定义检索；不可用时返回 undefined 回退。 */
+  searchSymbols?(
+    request: ExecutionSymbolSearchRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionSymbolSearchResult | undefined>;
+  /** 基于 VFS 缓存的零子进程 Glob 文件树检索；不可用时返回 undefined 回退 ripgrep。 */
+  vfsGlob?(
+    request: ExecutionVfsGlobRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionVfsGlobResult | undefined>;
+  /** 基于 VFS 缓存的零子进程 Grep 内容搜索；不可用时返回 undefined 回退 ripgrep。 */
+  vfsGrep?(
+    request: ExecutionVfsGrepRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ExecutionVfsGrepResult | undefined>;
+  /** 读取 lcode-execd 进程内 VFS 容量、缓存命中率与通道统计。 */
+  getDaemonStats?(options?: { signal?: AbortSignal }): Promise<ExecutionDaemonStats | undefined>;
   close?(): Promise<void>;
 }

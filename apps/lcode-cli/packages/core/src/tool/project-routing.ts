@@ -134,7 +134,8 @@ export function createProjectToolRouting(options: {
       get:
         (_object, name: string) =>
         async (...args: unknown[]) => {
-          const optionIndex = name === "runBashWithBackgroundLifecycle" ? 2 : 1;
+          const optionIndex =
+            name === "getDaemonStats" ? 0 : name === "runBashWithBackgroundLifecycle" ? 2 : 1;
           const signal = (args[optionIndex] as { signal?: AbortSignal } | undefined)?.signal;
           if (["run", "start", "runBashWithBackgroundLifecycle"].includes(name)) {
             const request = { ...(args[0] as Record<string, unknown>) };

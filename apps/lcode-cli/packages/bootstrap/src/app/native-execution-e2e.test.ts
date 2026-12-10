@@ -30,6 +30,7 @@ test("Full-stack BashBatch + Outline + Write-through invalidation over real lcod
   t.after(() => execPort.close?.());
   const fsPort = createNodeFileSystemAdapter({
     onPathsMutated: (paths) => execPort.invalidatePaths?.(paths),
+    nativeSearch: execPort,
   });
 
   const ctx: ToolExecutionContext = {
@@ -84,13 +85,33 @@ test("Full-stack BashBatch + Outline + Write-through invalidation over real lcod
   )) as { jobs: Array<{ stdout: string }> };
   assert.equal(afterWriteRes.jobs[0]?.stdout.trim(), "2.5.0");
 
-  // 3. Outline extraction
+  // 3. Outline single-file skeleton + cross-directory symbol definition search (native VFS + TS fallback)
   const outlineRes = (await outline.handler({ file_path: fileA }, ctx)) as {
     language: string;
     symbols: Array<{ name: string }>;
   };
   assert.equal(outlineRes.language, "typescript");
   assert.ok(outlineRes.symbols.some((s) => s.name === "computeTotal"));
+
+  const symSearchNative = (await outline.handler(
+    { query: "computeTotal", kind: "function", glob: "*.ts" },
+    ctx,
+  )) as {
+    scannedFiles?: number;
+    symbols: Array<{ filePath?: string; name: string; startLine: number }>;
+  };
+  assert.equal(symSearchNative.scannedFiles, 1);
+  assert.equal(symSearchNative.symbols[0]?.filePath, "alpha.ts");
+  assert.equal(symSearchNative.symbols[0]?.name, "computeTotal");
+  assert.equal(symSearchNative.symbols[0]?.startLine, 1);
+
+  const symSearchFallback = (await outline.handler(
+    { file_path: workspace, query: "computeTotal" },
+    { ...ctx, executionPort: undefined },
+  )) as {
+    symbols: Array<{ filePath?: string; name: string }>;
+  };
+  assert.equal(symSearchFallback.symbols[0]?.filePath, "alpha.ts");
 
   // 4. Latency sanity check: 5 sequential Tier-0 pipeline calls via DaemonExecutionAdapter vs 1 stock NodeExecutionAdapter call
   const tDaemon0 = performance.now();
@@ -196,4 +217,16 @@ test("ProjectNativeServer routes extractOutline, runBatch, and write-through inv
     },
   ])) as { results: Array<{ outcome?: unknown; result?: { stdout: { text: string } } }> };
   assert.equal(batch.results[0]?.result?.stdout.text.trim(), "1");
+
+  const symHits = (await callNative("execution", "searchSymbols", [
+    { path: workspace, query: "Beta", kind: "class", workspaceRoot: workspace },
+  ])) as { symbols: Array<{ name: string }> };
+  assert.equal(symHits.symbols[0]?.name, "Beta");
+
+  const stats = (await callNative("execution", "getDaemonStats", [])) as {
+    vfsMaxBytes: number;
+    symbolSearchRuns: number;
+  };
+  assert.ok(stats.vfsMaxBytes >= 32 * 1024 * 1024);
+  assert.ok(stats.symbolSearchRuns >= 1);
 });

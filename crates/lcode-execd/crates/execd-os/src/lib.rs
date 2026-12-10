@@ -19,6 +19,7 @@ mod win;
 
 pub const DEFAULT_MAX_INLINE_BYTES: usize = 30_000;
 pub const TAIL_PREVIEW_BYTES: usize = 4_096;
+const MAX_CR_LINE_BUF_BYTES: usize = 65_536;
 
 pub type ProgressCallback = Box<dyn Fn(ProgressSnapshot) + Send + Sync>;
 
@@ -167,6 +168,7 @@ pub struct StreamCollector {
     tail_buf: Vec<u8>,
     max_inline: usize,
     total_bytes: u64,
+    raw_input_bytes: u64,
     truncated: bool,
     always_persist: bool,
     persisted_file_created: bool,
@@ -176,6 +178,9 @@ pub struct StreamCollector {
     persisted_bytes: u64,
     max_persisted: Option<u64>,
     limit_exceeded: bool,
+    compact_progress_cr: bool,
+    cr_line_buf: Vec<u8>,
+    cr_pending: bool,
 }
 
 impl StreamCollector {
@@ -189,6 +194,7 @@ impl StreamCollector {
             tail_buf: Vec::with_capacity(TAIL_PREVIEW_BYTES),
             max_inline,
             total_bytes: 0,
+            raw_input_bytes: 0,
             truncated: false,
             always_persist: false,
             persisted_file_created: false,
@@ -198,7 +204,15 @@ impl StreamCollector {
             persisted_bytes: 0,
             max_persisted,
             limit_exceeded: false,
+            compact_progress_cr: false,
+            cr_line_buf: Vec::new(),
+            cr_pending: false,
         }
+    }
+
+    pub fn with_cr_compaction(mut self, enabled: bool) -> Self {
+        self.compact_progress_cr = enabled;
+        self
     }
 
     fn ensure_persisted_file_open(&mut self) -> bool {
@@ -273,6 +287,59 @@ impl StreamCollector {
         if chunk.is_empty() {
             return false;
         }
+        self.raw_input_bytes += chunk.len() as u64;
+        if !self.compact_progress_cr {
+            return self.push_raw(chunk);
+        }
+
+        for &b in chunk {
+            if self.cr_pending {
+                if b == b'\n' {
+                    self.cr_line_buf.push(b'\r');
+                    self.cr_line_buf.push(b'\n');
+                    self.cr_pending = false;
+                    self.flush_cr_line_buf();
+                } else if b == b'\r' {
+                    // Consecutive '\r' -> stay pending
+                } else {
+                    // Bare '\r' followed by non-LF byte -> progress bar overwrite of current line
+                    self.cr_line_buf.clear();
+                    self.cr_line_buf.push(b);
+                    self.cr_pending = false;
+                }
+            } else if b == b'\r' {
+                self.cr_pending = true;
+            } else if b == b'\n' {
+                self.cr_line_buf.push(b'\n');
+                self.flush_cr_line_buf();
+            } else {
+                self.cr_line_buf.push(b);
+                if self.cr_line_buf.len() >= MAX_CR_LINE_BUF_BYTES {
+                    self.flush_cr_line_buf();
+                }
+            }
+        }
+
+        if let Some(limit) = self.max_persisted {
+            if self.raw_input_bytes > limit.saturating_mul(8) {
+                self.limit_exceeded = true;
+            }
+        }
+        self.limit_exceeded
+    }
+
+    fn flush_cr_line_buf(&mut self) {
+        if self.cr_line_buf.is_empty() {
+            return;
+        }
+        let line = std::mem::take(&mut self.cr_line_buf);
+        self.push_raw(&line);
+    }
+
+    fn push_raw(&mut self, chunk: &[u8]) -> bool {
+        if chunk.is_empty() {
+            return false;
+        }
         self.total_bytes += chunk.len() as u64;
 
         let was_persisting = self.persisted_file.is_some();
@@ -321,14 +388,36 @@ impl StreamCollector {
     }
 
     pub fn total_bytes(&self) -> u64 {
-        self.total_bytes
+        self.total_bytes + self.cr_line_buf.len() as u64
     }
 
     pub fn tail_string(&self) -> String {
-        decode_smart_bytes(&self.tail_buf)
+        if self.cr_line_buf.is_empty() {
+            return decode_smart_bytes(&self.tail_buf);
+        }
+        let mut combined = Vec::with_capacity(
+            (self.tail_buf.len() + self.cr_line_buf.len()).min(TAIL_PREVIEW_BYTES),
+        );
+        let total = self.tail_buf.len() + self.cr_line_buf.len();
+        if self.cr_line_buf.len() >= TAIL_PREVIEW_BYTES {
+            combined.extend_from_slice(
+                &self.cr_line_buf[self.cr_line_buf.len() - TAIL_PREVIEW_BYTES..],
+            );
+        } else {
+            let drop_from_tail = total.saturating_sub(TAIL_PREVIEW_BYTES);
+            if drop_from_tail < self.tail_buf.len() {
+                combined.extend_from_slice(&self.tail_buf[drop_from_tail..]);
+            }
+            combined.extend_from_slice(&self.cr_line_buf);
+        }
+        decode_smart_bytes(&combined)
     }
 
     pub fn finish(&mut self) -> StreamOutcome {
+        if self.compact_progress_cr {
+            self.cr_pending = false;
+            self.flush_cr_line_buf();
+        }
         if let Some(mut f) = self.persisted_file.take() {
             let _ = f.flush();
         }
@@ -363,21 +452,28 @@ impl SharedStreams {
     pub fn new(limit: &OutputLimitSpec) -> Arc<Self> {
         let max_inline = limit.max_inline_bytes.unwrap_or(DEFAULT_MAX_INLINE_BYTES);
         let merge_stderr = limit.merge_stderr_into_stdout;
+        let compact_cr = limit.compact_progress_cr;
         Arc::new(Self {
-            stdout: Mutex::new(StreamCollector::new(
-                max_inline,
-                limit.persisted_stdout_path.clone(),
-                limit.max_persisted_bytes,
-            )),
-            stderr: Mutex::new(StreamCollector::new(
-                max_inline,
-                if merge_stderr {
-                    None
-                } else {
-                    limit.persisted_stderr_path.clone()
-                },
-                limit.max_persisted_bytes,
-            )),
+            stdout: Mutex::new(
+                StreamCollector::new(
+                    max_inline,
+                    limit.persisted_stdout_path.clone(),
+                    limit.max_persisted_bytes,
+                )
+                .with_cr_compaction(compact_cr),
+            ),
+            stderr: Mutex::new(
+                StreamCollector::new(
+                    max_inline,
+                    if merge_stderr {
+                        None
+                    } else {
+                        limit.persisted_stderr_path.clone()
+                    },
+                    limit.max_persisted_bytes,
+                )
+                .with_cr_compaction(compact_cr),
+            ),
             merge_stderr,
             done_lock: Mutex::new(0),
             done_cv: Condvar::new(),
@@ -1006,6 +1102,33 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn stream_collector_cr_compaction_collapses_spinners_across_chunks_while_preserving_crlf() {
+        let mut col = StreamCollector::new(128, None, None).with_cr_compaction(true);
+        col.push(b"Header line\r\n");
+        // Split CRLF across two chunks: '\r' at end of chunk 1, '\n' at start of chunk 2
+        col.push(b"Keep CRLF line\r");
+        col.push(b"\n");
+        // Emit 500 progress overwrite frames (> 10 KB raw bytes, which would exceed 128B cap without CR compaction!)
+        for pct in 0..500 {
+            let frame = format!("Downloading {}%\r", pct);
+            col.push(frame.as_bytes());
+        }
+        col.push(b"Downloading 100% done\n");
+        col.push(b"Trailing without newline\r");
+
+        assert!(col.tail_string().contains("Trailing without newline"));
+        let out = col.finish();
+        assert!(
+            !out.truncated,
+            "compacted output fits easily inside 128B cap"
+        );
+        assert_eq!(
+            out.text,
+            "Header line\r\nKeep CRLF line\r\nDownloading 100% done\nTrailing without newline"
+        );
     }
 
     #[cfg(windows)]

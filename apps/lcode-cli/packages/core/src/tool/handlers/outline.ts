@@ -11,30 +11,69 @@ import {
   type OutlineInput,
   type OutlineOutput,
 } from "@lcode/contracts";
-import { resolveWorkspacePath } from "../path-policy.js";
+import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { extractOutlineFromText } from "./outline-extractor.js";
+import { executeOutlineSymbolSearch } from "./outline-symbol-search.js";
 
 const OUTLINE_MAX_OUTPUT_BYTES = 24_000;
 
 const OUTLINE_DESCRIPTION = [
-  "Extracts a compact symbol skeleton (`class`, `interface`, `type`, `function`, `method`, `struct`, `enum`, `trait`, Markdown headings) with exact 1-based `startLine`–`endLine` spans.",
+  "Extracts a compact AST symbol skeleton (`class`, `interface`, `type`, `function`, `method`, `struct`, `enum`, `trait`, Markdown headings) with exact 1-based `startLine`–`endLine` spans, OR searches symbol definitions across a directory/workspace.",
   "",
-  "- Prefer `Outline` before reading a large (> 250 lines) unfamiliar file so you can jump straight to the exact symbol range via `Read` with `offset` and `limit`.",
-  "- Read-only, zero-subprocess, and safe to call in parallel across multiple files.",
+  "- **Single-file skeleton**: pass `file_path` to map all symbols in a large (> 250 lines) file before calling `Read` with `offset` and `limit`.",
+  "- **Workspace/directory symbol search**: pass `query` (optional `file_path` directory scope, `kind`, `glob`) to jump straight to symbol definitions without noisy call-site `Grep` hits.",
+  "- Read-only, zero-subprocess via `lcode-execd` VFS cache, and safe to call in parallel.",
 ].join("\n");
 
 const outlineHandler: ToolHandler = async (input, context) => {
   const parsed = OutlineInputSchema.parse(input) as OutlineInput;
   context.abortSignal?.throwIfAborted();
 
-  const filePath = resolveWorkspacePath({
-    inputPath: parsed.file_path,
-    operation: "read",
-    workingDirectory: context.workingDirectory,
-    workspaceRoot: context.workspaceRoot,
-  });
+  if (!parsed.file_path && !parsed.query && !parsed.kind) {
+    throw createCoreError(
+      CoreErrorType.ToolExecutionFailed,
+      "Outline requires `file_path` (for file skeleton) or `query`/`kind` (for workspace symbol search)",
+      {
+        context: { toolCallId: context.toolCallId, toolName: OUTLINE_TOOL_NAME },
+        recoverable: true,
+      },
+    );
+  }
+
+  const targetPath = parsed.file_path
+    ? resolveWorkspacePath({
+        inputPath: parsed.file_path,
+        operation: "read",
+        workingDirectory: context.workingDirectory,
+        workspaceRoot: context.workspaceRoot,
+      })
+    : resolveToolWorkingDirectory(undefined, {
+        operation: "read",
+        workingDirectory: context.workingDirectory,
+        workspaceRoot: context.workspaceRoot,
+      });
   const maxSymbols = parsed.max_symbols ?? OUTLINE_DEFAULT_MAX_SYMBOLS;
+
+  const isExplicitSymbolSearch =
+    Boolean(parsed.query?.trim()) || Boolean(parsed.kind?.trim()) || Boolean(parsed.glob?.trim()) || !parsed.file_path;
+  if (isExplicitSymbolSearch) {
+    return await executeOutlineSymbolSearch(targetPath, parsed, maxSymbols, context);
+  }
+
+  // Check if file_path was actually a directory passed without query -> run directory symbol scan!
+  if (context.fileSystemPort) {
+    try {
+      const st = await context.fileSystemPort.stat({ path: targetPath });
+      if (st.kind === "directory") {
+        return await executeOutlineSymbolSearch(targetPath, parsed, maxSymbols, context);
+      }
+    } catch {
+      // Let single-file read/outline surface the exact file error below.
+    }
+  }
+
+  const filePath = targetPath;
 
   // Fast path: native zero-spawn outline extraction via lcode-execd VFS cache when available.
   if (context.executionPort?.extractOutline) {
@@ -96,6 +135,26 @@ export function formatOutlineModelContent(output: unknown): ModelMessageContent 
     return typeof output === "string" ? output : (JSON.stringify(output) ?? String(output));
   }
   const data = parsed.data;
+  if (data.scannedFiles !== undefined || data.query !== undefined) {
+    const header = `Outline Symbol Search: ${data.filePath}${data.query ? ` (query: "${data.query}")` : ""} — ${data.symbolCount} matches across ${data.scannedFiles ?? 1} scanned files${data.truncated ? " (truncated)" : ""}`;
+    if (data.symbols.length === 0) {
+      return `${header}\n  (no matching symbol definitions found; try a broader query or Grep for textual references)`;
+    }
+    const rows = data.symbols.map((sym) => {
+      const span =
+        sym.startLine === sym.endLine
+          ? `L${sym.startLine}`
+          : `L${sym.startLine}-L${sym.endLine}`;
+      const loc = sym.filePath ? `${sym.filePath}:${span}` : span;
+      return `  ${loc} [${sym.kind}] ${sym.name} — ${sym.signature}`;
+    });
+    return [
+      header,
+      ...rows,
+      "Use Read with `file_path`, `offset`, and `limit` to inspect the exact definition range.",
+    ].join("\n");
+  }
+
   const header = `Outline: ${data.filePath} (${data.language}, ${data.totalLines} lines, ${data.symbolCount} symbols${data.truncated ? ", truncated" : ""})`;
   if (data.symbols.length === 0) {
     return `${header}\n  (no top-level symbols detected; use Read to inspect file lines directly)`;

@@ -27,6 +27,7 @@ export interface ExecdOutputLimitSpec {
   max_persisted_bytes?: number;
   kill_on_persisted_limit?: boolean;
   merge_stderr_into_stdout?: boolean;
+  compact_progress_cr?: boolean;
 }
 
 export interface ExecdBatchJobSpec {
@@ -73,6 +74,40 @@ export type ExecdClientRequest =
       workspace_root?: string;
       max_symbols?: number;
     }
+  | {
+      op: "search_symbols";
+      id: string;
+      path: string;
+      query?: string;
+      kind?: string;
+      glob?: string;
+      workspace_root?: string;
+      max_symbols?: number;
+    }
+  | {
+      op: "vfs_glob";
+      id: string;
+      path: string;
+      patterns: string[];
+      max_candidates?: number;
+    }
+  | {
+      op: "vfs_grep";
+      id: string;
+      path: string;
+      pattern: string;
+      globs?: string[];
+      type_globs?: string[];
+      output_mode?: "files_with_matches" | "content" | "count";
+      ignore_case?: boolean;
+      multiline?: boolean;
+      only_matching?: boolean;
+      before_context?: number;
+      after_context?: number;
+      max_file_size_bytes?: number;
+      max_candidates?: number;
+    }
+  | { op: "stats"; id: string }
   | {
       op: "invalidate";
       id: string;
@@ -132,6 +167,53 @@ export interface ExecdOutlineSymbol {
   end_line: number;
 }
 
+export interface ExecdWorkspaceSymbolHit extends ExecdOutlineSymbol {
+  file_path: string;
+}
+
+export interface ExecdVfsGrepSubmatch {
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface ExecdVfsGrepEntry {
+  path: string;
+  line_number?: number;
+  text?: string;
+  matched?: boolean;
+  count?: number;
+  submatches?: ExecdVfsGrepSubmatch[];
+}
+
+export interface ExecdStatsSnapshot {
+  host_memory_bytes: number;
+  vfs_enabled: boolean;
+  vfs_max_bytes: number;
+  vfs_total_bytes: number;
+  vfs_cached_files: number;
+  vfs_cached_trees: number;
+  vfs_max_trees: number;
+  vfs_cached_outlines: number;
+  vfs_max_outlines: number;
+  vfs_generation: number;
+  file_hits: number;
+  file_misses: number;
+  tree_hits: number;
+  tree_misses: number;
+  outline_hits: number;
+  outline_misses: number;
+  invalidations: number;
+  builtin_runs: number;
+  hybrid_prefix_runs: number;
+  external_runs: number;
+  batch_runs: number;
+  outline_runs: number;
+  symbol_search_runs: number;
+  vfs_glob_runs: number;
+  vfs_grep_runs: number;
+}
+
 export type ExecdServerFrame =
   | {
       event: "pong";
@@ -142,6 +224,7 @@ export type ExecdServerFrame =
       platform: string;
       cache_generation: number;
       cache_bytes: number;
+      max_cache_bytes?: number;
     }
   | {
       event: "started";
@@ -181,6 +264,42 @@ export type ExecdServerFrame =
       total_lines: number;
       symbols: ExecdOutlineSymbol[];
       error?: string;
+    }
+  | {
+      event: "search_symbols_completed";
+      id: string;
+      duration_ms: number;
+      scanned_files: number;
+      truncated: boolean;
+      symbols: ExecdWorkspaceSymbolHit[];
+      error_code?: string;
+      error?: string;
+    }
+  | {
+      event: "vfs_glob_completed";
+      id: string;
+      duration_ms: number;
+      files: string[];
+      total_candidates: number;
+      candidate_limited: boolean;
+      error_code?: string;
+      error?: string;
+    }
+  | {
+      event: "vfs_grep_completed";
+      id: string;
+      duration_ms: number;
+      files: string[];
+      entries: ExecdVfsGrepEntry[];
+      num_matches: number;
+      candidate_limited: boolean;
+      error_code?: string;
+      error?: string;
+    }
+  | {
+      event: "stats_completed";
+      id: string;
+      stats: ExecdStatsSnapshot;
     }
   | {
       event: "invalidate_ack";

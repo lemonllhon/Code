@@ -4,6 +4,8 @@ mod parser;
 mod search;
 mod sha256;
 mod text;
+pub mod vfs_ops;
+pub mod vfs_symbol_search;
 
 use std::collections::HashMap;
 use std::fs;
@@ -15,11 +17,29 @@ use execd_os::{CancelToken, StreamCollector, DEFAULT_MAX_INLINE_BYTES};
 use execd_protocol::{ExecEngineKind, ExecOutcome, ExecStatus, OutputLimitSpec};
 use execd_vfs::{resolve_scoped_path, PathAccess, WorkspaceCache};
 
-use crate::parser::{parse_posix_script, ChainOp, Pipeline, RedirSpec, SimpleCmd};
+use crate::parser::{
+    parse_posix_script, split_top_level_chain_segments, ChainItem, ChainOp, Pipeline, RedirSpec,
+    SimpleCmd,
+};
 
 #[allow(clippy::large_enum_variant)]
 pub enum BuiltinAttempt {
     Executed(ExecOutcome),
+    FallbackExternal,
+}
+
+pub struct HybridPrefixContinuation {
+    pub cwd: PathBuf,
+    pub remaining_script: String,
+    pub stdout_prefix: Vec<u8>,
+    pub stderr_prefix: Vec<u8>,
+    pub mutated_fs: bool,
+}
+
+#[allow(clippy::large_enum_variant)]
+pub enum HybridAttempt {
+    Executed(ExecOutcome),
+    HybridExternal(HybridPrefixContinuation),
     FallbackExternal,
 }
 
@@ -266,6 +286,279 @@ pub fn try_execute_shell_builtin(
         resolved_cwd,
         started,
     ))
+}
+
+/// Attempts full-script Tier-0 builtin execution first; if the script chains leading Tier-0
+/// builtins before an external command (e.g. `cd pkg && mkdir -p dist && pnpm test` or
+/// `rg -q FLAG src/cfg.ts && cargo build`), executes the verified builtin prefix in-process,
+/// short-circuits the external suffix in 0 ms when POSIX `&&`/`||` eliminates it, or returns
+/// `HybridAttempt::HybridExternal` with the verbatim remaining command slice and updated `cwd`.
+#[allow(clippy::too_many_arguments)]
+pub fn try_execute_shell_builtin_or_hybrid(
+    script: &str,
+    initial_cwd: PathBuf,
+    workspace_root: Option<PathBuf>,
+    env: HashMap<String, String>,
+    stdin_data: Option<&[u8]>,
+    output_limit: &OutputLimitSpec,
+    capture_cwd: bool,
+    allow_hybrid_prefix: bool,
+    cancel: CancelToken,
+) -> HybridAttempt {
+    match try_execute_shell_builtin(
+        script,
+        initial_cwd.clone(),
+        workspace_root.clone(),
+        env.clone(),
+        stdin_data,
+        output_limit,
+        capture_cwd,
+        cancel.clone(),
+    ) {
+        BuiltinAttempt::Executed(outcome) => return HybridAttempt::Executed(outcome),
+        BuiltinAttempt::FallbackExternal => {}
+    }
+
+    if !allow_hybrid_prefix || stdin_data.is_some() {
+        return HybridAttempt::FallbackExternal;
+    }
+
+    let started = Instant::now();
+    let trimmed = script.trim();
+    if let Some(ref root) = workspace_root {
+        if resolve_scoped_path(".", &initial_cwd, Some(root), PathAccess::Read).is_err() {
+            return HybridAttempt::FallbackExternal;
+        }
+    }
+
+    let Some(segments) = split_top_level_chain_segments(trimmed) else {
+        return HybridAttempt::FallbackExternal;
+    };
+    if segments.len() < 2 {
+        return HybridAttempt::FallbackExternal;
+    }
+
+    let mut prefix_items: Vec<ChainItem> = Vec::new();
+    for seg in &segments {
+        if seg.is_opaque_compound {
+            break;
+        }
+        let Ok(mut parsed) = parse_posix_script(seg.raw) else {
+            break;
+        };
+        if parsed.len() != 1 {
+            break;
+        }
+        let item = &mut parsed[0];
+        let all_registered = item.pipeline.commands.iter().all(|cmd| {
+            !cmd.argv.is_empty()
+                && cmd
+                    .argv
+                    .first()
+                    .and_then(|w| w.static_literal())
+                    .is_some_and(is_registered_builtin)
+        });
+        if !all_registered {
+            break;
+        }
+        item.op_before = seg.op_before;
+        prefix_items.push(parsed.remove(0));
+    }
+
+    // Must leave at least one external tail segment (full-builtin case was already handled above).
+    if prefix_items.len() >= segments.len() {
+        prefix_items.truncate(segments.len() - 1);
+    }
+    if prefix_items.is_empty() {
+        return HybridAttempt::FallbackExternal;
+    }
+
+    let mut base_env = env;
+    base_env.insert(
+        "PWD".to_string(),
+        initial_cwd.to_string_lossy().replace('\\', "/"),
+    );
+
+    // Pre-flight zero-side-effect dry_run over prefix_items; truncate at first Unsupported step.
+    {
+        let mut dry_ctx = BuiltinCtx {
+            cwd: initial_cwd.clone(),
+            workspace_root: workspace_root.clone(),
+            env: base_env.clone(),
+            cancel: cancel.clone(),
+            has_piped_stdin: false,
+            dry_run: true,
+        };
+        let mut valid_len = prefix_items.len();
+        for (idx, item) in prefix_items.iter().enumerate() {
+            if dry_ctx.cancel.is_cancelled() {
+                return HybridAttempt::Executed(cancelled_outcome(started));
+            }
+            match execute_pipeline(&item.pipeline, &[], &mut dry_ctx, 0) {
+                StepResult::Done { .. } => {}
+                StepResult::Unsupported => {
+                    valid_len = idx;
+                    break;
+                }
+                StepResult::Cancelled => {
+                    return HybridAttempt::Executed(cancelled_outcome(started))
+                }
+            }
+        }
+        prefix_items.truncate(valid_len);
+    }
+
+    if prefix_items.is_empty() {
+        return HybridAttempt::FallbackExternal;
+    }
+
+    let mut ctx = BuiltinCtx {
+        cwd: initial_cwd,
+        workspace_root,
+        env: base_env,
+        cancel,
+        has_piped_stdin: false,
+        dry_run: false,
+    };
+
+    let mut acc_stdout: Vec<u8> = Vec::new();
+    let mut acc_stderr: Vec<u8> = Vec::new();
+    let mut last_code: i32 = 0;
+    let mut mutated_fs = false;
+
+    for item in &prefix_items {
+        if ctx.cancel.is_cancelled() {
+            return HybridAttempt::Executed(cancelled_outcome(started));
+        }
+        if let Some(op) = item.op_before {
+            match op {
+                ChainOp::And if last_code != 0 => continue,
+                ChainOp::Or if last_code == 0 => continue,
+                _ => {}
+            }
+        }
+        let step_mutates = item
+            .pipeline
+            .commands
+            .iter()
+            .any(|c| simple_cmd_mutates_fs(c, &ctx.env, last_code));
+        match execute_pipeline(&item.pipeline, &[], &mut ctx, last_code) {
+            StepResult::Done {
+                code,
+                stdout,
+                stderr,
+            } => {
+                if step_mutates {
+                    mutated_fs = true;
+                }
+                last_code = code;
+                acc_stdout.extend_from_slice(&stdout);
+                acc_stderr.extend_from_slice(&stderr);
+            }
+            StepResult::Unsupported => {
+                if !mutated_fs && acc_stdout.is_empty() && acc_stderr.is_empty() {
+                    return HybridAttempt::FallbackExternal;
+                }
+                return HybridAttempt::Executed(finish_builtin_outcome(
+                    2,
+                    &acc_stdout,
+                    b"execd: unexpected unsupported step in pre-validated hybrid prefix\n",
+                    output_limit,
+                    None,
+                    started,
+                ));
+            }
+            StepResult::Cancelled => return HybridAttempt::Executed(cancelled_outcome(started)),
+        }
+    }
+
+    if mutated_fs {
+        WorkspaceCache::global().invalidate_trees_only();
+    }
+
+    // Evaluate POSIX left-associative short-circuiting across the external boundary!
+    let mut tail_idx = prefix_items.len();
+    while tail_idx < segments.len() {
+        let seg = &segments[tail_idx];
+        match seg.op_before {
+            Some(ChainOp::And) if last_code != 0 => {
+                if seg.is_opaque_compound {
+                    // Opaque compound tail (e.g. heredoc / `if`) may contain top-level `||` or `;` inside raw tail;
+                    // delegate exact exit-status precedence to external shell via `(exit N) && <tail>`.
+                    let remaining = format!(
+                        "(exit {}) && {}",
+                        last_code,
+                        trimmed[seg.start_offset..].trim_start()
+                    );
+                    return HybridAttempt::HybridExternal(HybridPrefixContinuation {
+                        cwd: ctx.cwd,
+                        remaining_script: remaining,
+                        stdout_prefix: acc_stdout,
+                        stderr_prefix: acc_stderr,
+                        mutated_fs,
+                    });
+                }
+                tail_idx += 1;
+            }
+            Some(ChainOp::Or) if last_code == 0 => {
+                if seg.is_opaque_compound {
+                    let remaining =
+                        format!("(exit 0) || {}", trimmed[seg.start_offset..].trim_start());
+                    return HybridAttempt::HybridExternal(HybridPrefixContinuation {
+                        cwd: ctx.cwd,
+                        remaining_script: remaining,
+                        stdout_prefix: acc_stdout,
+                        stderr_prefix: acc_stderr,
+                        mutated_fs,
+                    });
+                }
+                tail_idx += 1;
+            }
+            _ => break,
+        }
+    }
+
+    if tail_idx >= segments.len() {
+        // Entire external suffix was short-circuited! Zero external process spawn!
+        let resolved_cwd = if capture_cwd && last_code == 0 {
+            Some(ctx.cwd.as_path())
+        } else {
+            None
+        };
+        return HybridAttempt::Executed(finish_builtin_outcome(
+            last_code,
+            &acc_stdout,
+            &acc_stderr,
+            output_limit,
+            resolved_cwd,
+            started,
+        ));
+    }
+
+    let remaining_slice = trimmed[segments[tail_idx].start_offset..].trim_start();
+    if remaining_slice.is_empty() {
+        let resolved_cwd = if capture_cwd && last_code == 0 {
+            Some(ctx.cwd.as_path())
+        } else {
+            None
+        };
+        return HybridAttempt::Executed(finish_builtin_outcome(
+            last_code,
+            &acc_stdout,
+            &acc_stderr,
+            output_limit,
+            resolved_cwd,
+            started,
+        ));
+    }
+
+    HybridAttempt::HybridExternal(HybridPrefixContinuation {
+        cwd: ctx.cwd,
+        remaining_script: remaining_slice.to_string(),
+        stdout_prefix: acc_stdout,
+        stderr_prefix: acc_stderr,
+        mutated_fs,
+    })
 }
 
 fn execute_pipeline(
@@ -690,7 +983,8 @@ fn finish_builtin_outcome(
         max_inline,
         output_limit.persisted_stdout_path.clone(),
         output_limit.max_persisted_bytes,
-    );
+    )
+    .with_cr_compaction(output_limit.compact_progress_cr);
     out_col.push(stdout_bytes);
     let mut err_col = StreamCollector::new(
         max_inline,
@@ -700,7 +994,8 @@ fn finish_builtin_outcome(
             output_limit.persisted_stderr_path.clone()
         },
         output_limit.max_persisted_bytes,
-    );
+    )
+    .with_cr_compaction(output_limit.compact_progress_cr);
     if output_limit.merge_stderr_into_stdout {
         if !stdout_bytes.is_empty() && !stdout_bytes.ends_with(b"\n") && !stderr_bytes.is_empty() {
             out_col.push(b"\n");

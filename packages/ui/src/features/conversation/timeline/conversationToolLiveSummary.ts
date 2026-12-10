@@ -87,6 +87,8 @@ export function formatToolOperationTarget(row: ToolCallRow): string | undefined 
     normalized === "filewrite" ||
     normalized === "delete"
   ) {
+    if (normalized === "outline" && typeof input.query === "string" && input.query.trim())
+      return truncateText(input.query.trim(), MAX_TARGET_CHARS);
     const pathText = readFirstNonEmptyString(input, [
       "file_path",
       "filePath",

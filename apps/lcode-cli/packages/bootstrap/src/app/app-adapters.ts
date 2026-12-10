@@ -140,6 +140,7 @@ export function createAppAdapters(
     options.fileSystemPort ??
     createNodeFileSystemAdapter({
       onPathsMutated: (paths) => nodeExecutionPort.invalidatePaths?.(paths),
+      nativeSearch: nodeExecutionPort,
     });
   const httpClientPort =
     options.httpClientPort ??

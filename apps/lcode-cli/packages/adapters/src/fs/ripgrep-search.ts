@@ -203,7 +203,7 @@ function addRipgrepGlobArgs(args: RgArg[], glob: string): void {
   }
 }
 
-function splitRipgrepGlobPatterns(glob: string): string[] {
+export function splitRipgrepGlobPatterns(glob: string): string[] {
   const tokens: string[] = [];
   let current = "";
   let braceDepth = 0;

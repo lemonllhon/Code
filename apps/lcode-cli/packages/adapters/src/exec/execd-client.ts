@@ -8,8 +8,23 @@ import type {
   ExecdRunParams,
   ExecdRunResponse,
   ExecdServerFrame,
+  ExecdStatsSnapshot,
   ManagedExecdRun,
 } from "./execd-protocol.types.js";
+import {
+  callExecdBatch,
+  callExecdInvalidate,
+  callExecdOutline,
+  callExecdSearchSymbols,
+  callExecdStats,
+  callExecdVfsGlob,
+  callExecdVfsGrep,
+  type ExecdPendingEntry,
+  type ExecdSearchSymbolsResponse,
+  type ExecdUnaryTransport,
+  type ExecdVfsGlobResponse,
+  type ExecdVfsGrepResponse,
+} from "./execd-client-rpc.js";
 
 export type {
   ExecdBatchParams,
@@ -17,16 +32,13 @@ export type {
   ExecdOutlineResponse,
   ExecdRunParams,
   ExecdRunResponse,
+  ExecdSearchSymbolsResponse,
+  ExecdVfsGlobResponse,
+  ExecdVfsGrepResponse,
   ManagedExecdRun,
 };
 
 const MAX_CONSECUTIVE_BOOT_FAILURES = 3;
-
-interface PendingEntry {
-  onFrame: (frame: ExecdServerFrame) => void;
-  onDisconnect: (reason: Error) => void;
-  cleanup?: () => void;
-}
 
 export class ExecdClient {
   private child: ChildProcessByStdio<Writable, Readable, null> | undefined;
@@ -35,12 +47,22 @@ export class ExecdClient {
   private closed = false;
   private consecutiveBootFailures = 0;
   private currentChildHealthy = false;
-  private readonly pending = new Map<string, PendingEntry>();
+  private readonly pending = new Map<string, ExecdPendingEntry>();
+  private readonly unaryTransport: ExecdUnaryTransport;
 
   constructor(
     private readonly binaryPath: string,
     private readonly spawnEnv: NodeJS.ProcessEnv,
-  ) {}
+  ) {
+    this.unaryTransport = {
+      isUnavailable: () => this.closed || this.isCircuitOpen(),
+      isRunning: () => this.isRunning(),
+      nextId: (prefix) => this.nextId(prefix),
+      registerPending: (id, entry) => this.pending.set(id, entry),
+      deletePending: (id) => this.pending.delete(id),
+      sendFrame: (frame) => this.sendFrame(frame),
+    };
+  }
 
   isRunning(): boolean {
     return this.child !== undefined && this.child.exitCode === null && !this.child.killed;
@@ -224,132 +246,64 @@ export class ExecdClient {
     return { id, completion, promoteBackground, cancel, detachAbort };
   }
 
-  async batch(params: ExecdBatchParams): Promise<ExecdBatchResponse | undefined> {
-    if (this.closed || this.isCircuitOpen()) return undefined;
-    const id = this.nextId("batch");
-    return await new Promise<ExecdBatchResponse | undefined>((resolve) => {
-      const onAbort = () => {
-        if (this.isRunning()) this.sendFrame({ op: "cancel", target_id: id });
-      };
-      const cleanup = () => params.signal?.removeEventListener("abort", onAbort);
-
-      this.pending.set(id, {
-        cleanup,
-        onDisconnect: () => resolve(undefined),
-        onFrame: (frame) => {
-          if (frame.event === "batch_completed") {
-            this.settleRequest(id, cleanup);
-            resolve({ durationMs: frame.duration_ms, results: frame.results });
-          } else if (frame.event === "protocol_error") {
-            this.settleRequest(id, cleanup);
-            resolve(undefined);
-          }
-        },
-      });
-
-      const sent = this.sendFrame({
-        op: "exec_batch",
-        id,
-        jobs: params.jobs,
-        ...(params.cwd ? { cwd: params.cwd } : {}),
-        ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
-        ...(params.env ? { env: params.env } : {}),
-        ...(params.defaultTimeoutMs !== undefined
-          ? { default_timeout_ms: params.defaultTimeoutMs }
-          : {}),
-        ...(params.maxTotalInlineBytes !== undefined
-          ? { max_total_inline_bytes: params.maxTotalInlineBytes }
-          : {}),
-        ...(params.failFast ? { fail_fast: true } : {}),
-        ...(params.shellProgram ? { shell_program: params.shellProgram } : {}),
-        ...(params.shellDialect ? { shell_dialect: params.shellDialect } : {}),
-      });
-      if (!sent) {
-        this.settleRequest(id, cleanup);
-        resolve(undefined);
-        return;
-      }
-      if (params.signal?.aborted) onAbort();
-      else params.signal?.addEventListener("abort", onAbort, { once: true });
-    });
+  batch(params: ExecdBatchParams): Promise<ExecdBatchResponse | undefined> {
+    return callExecdBatch(this.unaryTransport, params);
   }
 
-  async invalidate(paths: readonly string[]): Promise<void> {
-    if (this.closed || paths.length === 0 || !this.isRunning()) return;
-    const id = this.nextId("inv");
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        resolve();
-      }, 250);
-      timer.unref?.();
-      const cleanup = () => clearTimeout(timer);
-      this.pending.set(id, {
-        cleanup,
-        onDisconnect: () => resolve(),
-        onFrame: (frame) => {
-          if (frame.event === "invalidate_ack" || frame.event === "protocol_error") {
-            this.pending.delete(id);
-            cleanup();
-            resolve();
-          }
-        },
-      });
-      if (!this.sendFrame({ op: "invalidate", id, paths: [...paths] })) {
-        this.pending.delete(id);
-        cleanup();
-        resolve();
-      }
-    });
+  invalidate(paths: readonly string[]): Promise<void> {
+    return callExecdInvalidate(this.unaryTransport, paths);
   }
 
-  async outline(
+  outline(
     request: { path: string; workspaceRoot?: string; maxSymbols?: number },
     signal?: AbortSignal,
   ): Promise<ExecdOutlineResponse | undefined> {
-    if (this.closed || signal?.aborted || this.isCircuitOpen()) return undefined;
-    const id = this.nextId("out");
-    return await new Promise<ExecdOutlineResponse | undefined>((resolve) => {
-      const onAbort = () => {
-        this.pending.delete(id);
-        resolve(undefined);
-      };
-      const cleanup = () => signal?.removeEventListener("abort", onAbort);
-      this.pending.set(id, {
-        cleanup,
-        onDisconnect: () => resolve(undefined),
-        onFrame: (frame) => {
-          if (frame.event === "outline_completed") {
-            this.settleRequest(id, cleanup);
-            resolve({
-              durationMs: frame.duration_ms,
-              language: frame.language,
-              totalLines: frame.total_lines,
-              symbols: frame.symbols,
-              error: frame.error,
-            });
-          } else if (frame.event === "protocol_error") {
-            this.settleRequest(id, cleanup);
-            resolve(undefined);
-          }
-        },
-      });
-      if (
-        !this.sendFrame({
-          op: "outline",
-          id,
-          path: request.path,
-          ...(request.workspaceRoot ? { workspace_root: request.workspaceRoot } : {}),
-          ...(request.maxSymbols !== undefined ? { max_symbols: request.maxSymbols } : {}),
-        })
-      ) {
-        this.pending.delete(id);
-        cleanup();
-        resolve(undefined);
-        return;
-      }
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
+    return callExecdOutline(this.unaryTransport, request, signal);
+  }
+
+  searchSymbols(
+    request: {
+      path: string;
+      query?: string;
+      kind?: string;
+      glob?: string;
+      workspaceRoot?: string;
+      maxSymbols?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<ExecdSearchSymbolsResponse | undefined> {
+    return callExecdSearchSymbols(this.unaryTransport, request, signal);
+  }
+
+  vfsGlob(
+    request: { path: string; patterns: string[]; maxCandidates?: number },
+    signal?: AbortSignal,
+  ): Promise<ExecdVfsGlobResponse | undefined> {
+    return callExecdVfsGlob(this.unaryTransport, request, signal);
+  }
+
+  vfsGrep(
+    request: {
+      path: string;
+      pattern: string;
+      globs?: string[];
+      typeGlobs?: string[];
+      outputMode?: "files_with_matches" | "content" | "count";
+      ignoreCase?: boolean;
+      multiline?: boolean;
+      onlyMatching?: boolean;
+      beforeContext?: number;
+      afterContext?: number;
+      maxFileSizeBytes?: number;
+      maxCandidates?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<ExecdVfsGrepResponse | undefined> {
+    return callExecdVfsGrep(this.unaryTransport, request, signal);
+  }
+
+  stats(signal?: AbortSignal): Promise<ExecdStatsSnapshot | undefined> {
+    return callExecdStats(this.unaryTransport, signal);
   }
 
   async close(): Promise<void> {

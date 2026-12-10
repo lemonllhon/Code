@@ -135,6 +135,10 @@ test("L03: semantic tool operation labels format safe targets and fall back to t
     "Outline outline.rs",
   );
   assert.equal(
+    conversationWorkOperation(makeTool(84, "Outline", { query: "DaemonExecutionAdapter" })),
+    "Outline DaemonExecutionAdapter",
+  );
+  assert.equal(
     formatToolOperationLabel(
       makeTool(82, "BashBatch", {
         cmds: ["git status", "git log -n 3"],

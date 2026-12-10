@@ -308,6 +308,7 @@ function createWorkflowChildRuntime(
         deps.appOptions.fileSystemPort ??
         createNodeFileSystemAdapter({
           onPathsMutated: (paths) => childExecutionPort.invalidatePaths?.(paths),
+          nativeSearch: childExecutionPort,
         });
       return new AgentRuntime(
         options.childSessionId,

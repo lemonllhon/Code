@@ -676,3 +676,294 @@ fn lookup_env(env: &HashMap<String, String>, name: &str) -> String {
     }
     String::new()
 }
+
+#[derive(Debug, Clone)]
+pub struct RawChainSegment<'a> {
+    pub op_before: Option<ChainOp>,
+    pub start_offset: usize,
+    pub raw: &'a str,
+    pub is_opaque_compound: bool,
+}
+
+/// Splits a POSIX shell script at top-level `&&`, `||`, and `;`/`\n` boundaries so leading Tier-0
+/// builtin segments can execute in-process even when a later segment invokes an external command
+/// or compound shell construct (`if`/`for`/`while`/subshell/command-substitution/heredoc).
+pub fn split_top_level_chain_segments(input: &str) -> Option<Vec<RawChainSegment<'_>>> {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut segments: Vec<RawChainSegment<'_>> = Vec::new();
+    let mut seg_start = 0usize;
+    let mut next_op: Option<ChainOp> = None;
+
+    let mut i = 0usize;
+    let mut paren_depth = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut in_backtick = false;
+    let mut at_word_boundary = true;
+    let mut checked_seg_head = false;
+
+    while i < len {
+        let b = bytes[i];
+
+        if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+            i += 1;
+            continue;
+        }
+
+        if in_backtick {
+            if b == b'\\' && i + 1 < len {
+                i += 2;
+                continue;
+            }
+            if b == b'`' {
+                in_backtick = false;
+            }
+            i += 1;
+            continue;
+        }
+
+        if in_double {
+            if b == b'\\' && i + 1 < len {
+                i += 2;
+                continue;
+            }
+            if b == b'`' {
+                in_backtick = true;
+                i += 1;
+                continue;
+            }
+            if b == b'$' && i + 1 < len && bytes[i + 1] == b'(' {
+                paren_depth += 1;
+                i += 2;
+                continue;
+            }
+            if b == b'"' && paren_depth == 0 {
+                in_double = false;
+            } else if b == b'(' && paren_depth > 0 {
+                paren_depth += 1;
+            } else if b == b')' && paren_depth > 0 {
+                paren_depth -= 1;
+            }
+            i += 1;
+            continue;
+        }
+
+        // Unquoted state
+        if b == b'\\' && i + 1 < len {
+            checked_seg_head = true;
+            at_word_boundary = false;
+            i += 2;
+            continue;
+        }
+
+        if paren_depth == 0 && !checked_seg_head {
+            if matches!(b, b' ' | b'\t' | b'\r') {
+                i += 1;
+                continue;
+            }
+            if b == b'\n' || b == b';' {
+                // Leading empty separator before any command in this segment
+                i += 1;
+                seg_start = i;
+                continue;
+            }
+            checked_seg_head = true;
+            if starts_with_compound_shell_construct(&input[i..]) {
+                segments.push(RawChainSegment {
+                    op_before: next_op,
+                    start_offset: seg_start,
+                    raw: &input[seg_start..],
+                    is_opaque_compound: true,
+                });
+                return Some(segments);
+            }
+        }
+
+        if b == b'#' && at_word_boundary {
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+
+        if b == b'\'' {
+            in_single = true;
+            at_word_boundary = false;
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_double = true;
+            at_word_boundary = false;
+            i += 1;
+            continue;
+        }
+        if b == b'`' {
+            in_backtick = true;
+            at_word_boundary = false;
+            i += 1;
+            continue;
+        }
+        if b == b'$' && i + 1 < len && bytes[i + 1] == b'(' {
+            paren_depth += 1;
+            at_word_boundary = false;
+            i += 2;
+            continue;
+        }
+        if b == b'(' {
+            paren_depth += 1;
+            at_word_boundary = true;
+            i += 1;
+            continue;
+        }
+        if b == b')' {
+            if paren_depth == 0 {
+                return None;
+            }
+            paren_depth -= 1;
+            at_word_boundary = false;
+            i += 1;
+            continue;
+        }
+
+        if paren_depth > 0 {
+            at_word_boundary = matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b';' | b'|' | b'&');
+            i += 1;
+            continue;
+        }
+
+        // Heredoc `<<` at top level consumes subsequent lines -> treat current segment + rest as opaque
+        if b == b'<' && i + 1 < len && bytes[i + 1] == b'<' {
+            segments.push(RawChainSegment {
+                op_before: next_op,
+                start_offset: seg_start,
+                raw: &input[seg_start..],
+                is_opaque_compound: true,
+            });
+            return Some(segments);
+        }
+
+        // Top-level chain operators
+        if b == b'&' {
+            if i + 1 < len && bytes[i + 1] == b'&' {
+                let raw = input[seg_start..i].trim();
+                if raw.is_empty() {
+                    return None;
+                }
+                segments.push(RawChainSegment {
+                    op_before: next_op,
+                    start_offset: seg_start,
+                    raw,
+                    is_opaque_compound: false,
+                });
+                next_op = Some(ChainOp::And);
+                i += 2;
+                seg_start = i;
+                checked_seg_head = false;
+                at_word_boundary = true;
+                continue;
+            }
+            // Check for `>&` fd redirect (e.g. `2>&1`)
+            if i > 0 && (bytes[i - 1] == b'>' || bytes[i - 1] == b'<') {
+                at_word_boundary = false;
+                i += 1;
+                continue;
+            }
+            // Background operator `cmd &` -> treat current segment + rest as opaque external shell
+            segments.push(RawChainSegment {
+                op_before: next_op,
+                start_offset: seg_start,
+                raw: &input[seg_start..],
+                is_opaque_compound: true,
+            });
+            return Some(segments);
+        }
+
+        if b == b'|' {
+            if i + 1 < len && bytes[i + 1] == b'|' {
+                let raw = input[seg_start..i].trim();
+                if raw.is_empty() {
+                    return None;
+                }
+                segments.push(RawChainSegment {
+                    op_before: next_op,
+                    start_offset: seg_start,
+                    raw,
+                    is_opaque_compound: false,
+                });
+                next_op = Some(ChainOp::Or);
+                i += 2;
+                seg_start = i;
+                checked_seg_head = false;
+                at_word_boundary = true;
+                continue;
+            }
+            // Regular pipe `|` stays within the current pipeline segment
+            at_word_boundary = true;
+            i += 1;
+            continue;
+        }
+
+        if b == b';' || b == b'\n' {
+            if b == b';' && i + 1 < len && bytes[i + 1] == b';' {
+                return None;
+            }
+            let raw = input[seg_start..i].trim();
+            if !raw.is_empty() {
+                segments.push(RawChainSegment {
+                    op_before: next_op,
+                    start_offset: seg_start,
+                    raw,
+                    is_opaque_compound: false,
+                });
+                next_op = Some(ChainOp::Seq);
+            }
+            i += 1;
+            seg_start = i;
+            checked_seg_head = false;
+            at_word_boundary = true;
+            continue;
+        }
+
+        at_word_boundary = matches!(b, b' ' | b'\t' | b'\r');
+        i += 1;
+    }
+
+    if in_single || in_double || in_backtick || paren_depth != 0 {
+        return None;
+    }
+
+    let tail = input[seg_start..].trim();
+    if !tail.is_empty() {
+        segments.push(RawChainSegment {
+            op_before: next_op,
+            start_offset: seg_start,
+            raw: tail,
+            is_opaque_compound: false,
+        });
+    } else if matches!(next_op, Some(ChainOp::And | ChainOp::Or)) {
+        // Trailing `&&` or `||` with no right-hand operand is invalid / incomplete
+        return None;
+    }
+
+    Some(segments)
+}
+
+fn starts_with_compound_shell_construct(rest: &str) -> bool {
+    let trimmed = rest.trim_start();
+    if trimmed.starts_with('(') || trimmed.starts_with('{') || trimmed.starts_with("[[") {
+        return true;
+    }
+    let word_end = trimmed
+        .find(|c: char| c.is_ascii_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')'))
+        .unwrap_or(trimmed.len());
+    let first_word = &trimmed[..word_end];
+    matches!(
+        first_word,
+        "if" | "for" | "while" | "until" | "case" | "select" | "function" | "time" | "coproc" | "!"
+    )
+}

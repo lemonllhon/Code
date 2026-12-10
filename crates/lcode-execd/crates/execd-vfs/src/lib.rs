@@ -11,10 +11,164 @@ use ignore::WalkBuilder;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use parking_lot::Mutex;
 
+pub const HIGH_RAM_MAX_CACHE_BYTES: usize = 128 * 1024 * 1024;
 pub const DEFAULT_MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
+pub const LOW_RAM_MAX_CACHE_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_SINGLE_CACHED_FILE_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_CACHED_TREES: usize = 24;
-const MAX_CACHED_OUTLINES: usize = 512;
+const HIGH_RAM_THRESHOLD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const MID_RAM_THRESHOLD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VfsBudgetConfig {
+    pub max_bytes: usize,
+    pub max_outlines: usize,
+    pub max_trees: usize,
+    pub host_memory_bytes: u64,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VfsStatsSnapshot {
+    pub host_memory_bytes: u64,
+    pub enabled: bool,
+    pub max_bytes: usize,
+    pub total_bytes: usize,
+    pub cached_files: usize,
+    pub cached_trees: usize,
+    pub max_trees: usize,
+    pub cached_outlines: usize,
+    pub max_outlines: usize,
+    pub generation: u64,
+    pub file_hits: u64,
+    pub file_misses: u64,
+    pub tree_hits: u64,
+    pub tree_misses: u64,
+    pub outline_hits: u64,
+    pub outline_misses: u64,
+    pub invalidations: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct TreeFileRecord {
+    pub path: PathBuf,
+    pub mtime_ns: u128,
+    pub size: u64,
+}
+
+pub fn resolve_cache_budget(
+    no_cache_env: Option<&str>,
+    cache_mb_env: Option<&str>,
+    host_memory_bytes: u64,
+) -> VfsBudgetConfig {
+    let disabled_by_flag = no_cache_env
+        .map(str::trim)
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+
+    if let Some(raw_mb) = cache_mb_env.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(parsed_mb) = raw_mb.parse::<usize>() {
+            if parsed_mb == 0 {
+                return VfsBudgetConfig {
+                    max_bytes: 0,
+                    max_outlines: 0,
+                    max_trees: 0,
+                    host_memory_bytes,
+                    enabled: false,
+                };
+            }
+            let clamped_mb = parsed_mb.clamp(4, 1_024);
+            return VfsBudgetConfig {
+                max_bytes: clamped_mb * 1024 * 1024,
+                max_outlines: (clamped_mb * 64).clamp(512, 32_768),
+                max_trees: (clamped_mb / 2).clamp(16, 256),
+                host_memory_bytes,
+                enabled: !disabled_by_flag,
+            };
+        }
+    }
+
+    let (max_bytes, max_outlines, max_trees) = if host_memory_bytes >= HIGH_RAM_THRESHOLD_BYTES {
+        (HIGH_RAM_MAX_CACHE_BYTES, 8_192, 64)
+    } else if host_memory_bytes > 0 && host_memory_bytes < MID_RAM_THRESHOLD_BYTES {
+        (LOW_RAM_MAX_CACHE_BYTES, 2_048, 24)
+    } else {
+        (DEFAULT_MAX_CACHE_BYTES, 4_096, 48)
+    };
+
+    VfsBudgetConfig {
+        max_bytes,
+        max_outlines,
+        max_trees,
+        host_memory_bytes,
+        enabled: !disabled_by_flag,
+    }
+}
+
+pub fn detect_host_total_memory_bytes() -> u64 {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            length: u32,
+            memory_load: u32,
+            total_phys: u64,
+            avail_phys: u64,
+            total_page_file: u64,
+            avail_page_file: u64,
+            total_virtual: u64,
+            avail_virtual: u64,
+            avail_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut status = MemoryStatusEx {
+            length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            memory_load: 0,
+            total_phys: 0,
+            avail_phys: 0,
+            total_page_file: 0,
+            avail_page_file: 0,
+            total_virtual: 0,
+            avail_virtual: 0,
+            avail_extended_virtual: 0,
+        };
+        // SAFETY: `status` is properly sized and initialized with `dwLength = sizeof(MEMORYSTATUSEX)`.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status as *mut MemoryStatusEx) };
+        if ok != 0 {
+            return status.total_phys;
+        }
+        0
+    }
+    #[cfg(unix)]
+    {
+        #[cfg(target_os = "linux")]
+        if let Ok(meminfo) = fs::read_to_string("/proc/meminfo") {
+            for line in meminfo.lines() {
+                if let Some(rest) = line.strip_prefix("MemTotal:") {
+                    if let Some(kb_str) = rest.split_whitespace().next() {
+                        if let Ok(kb) = kb_str.parse::<u64>() {
+                            return kb.saturating_mul(1024);
+                        }
+                    }
+                }
+            }
+        }
+        // SAFETY: `sysconf` with standard POSIX constants has no memory-safety preconditions.
+        unsafe {
+            let pages = libc::sysconf(libc::_SC_PHYS_PAGES);
+            let page_size = libc::sysconf(libc::_SC_PAGESIZE);
+            if pages > 0 && page_size > 0 {
+                return (pages as u64).saturating_mul(page_size as u64);
+            }
+        }
+        0
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        0
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct CachedOutlineSnapshot {
@@ -55,6 +209,7 @@ struct TreeCacheKey {
 #[derive(Clone)]
 struct CachedTreeEntry {
     files: Arc<[PathBuf]>,
+    records: Arc<[TreeFileRecord]>,
     generation: u64,
 }
 
@@ -65,12 +220,22 @@ struct CacheStore {
     watched_roots: HashSet<PathBuf>,
     total_bytes: usize,
     max_bytes: usize,
+    max_outlines: usize,
+    max_trees: usize,
     access_clock: u64,
 }
 
 pub struct WorkspaceCache {
     generation: AtomicU64,
     tree_epoch: AtomicU64,
+    file_hits: AtomicU64,
+    file_misses: AtomicU64,
+    tree_hits: AtomicU64,
+    tree_misses: AtomicU64,
+    outline_hits: AtomicU64,
+    outline_misses: AtomicU64,
+    invalidations: AtomicU64,
+    host_memory_bytes: u64,
     store: Mutex<CacheStore>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     enabled: bool,
@@ -81,31 +246,53 @@ static GLOBAL_CACHE: OnceLock<Arc<WorkspaceCache>> = OnceLock::new();
 impl WorkspaceCache {
     pub fn global() -> &'static Arc<WorkspaceCache> {
         GLOBAL_CACHE.get_or_init(|| {
-            let disabled = std::env::var("LCODE_EXECD_NO_CACHE")
-                .ok()
-                .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-            Self::new(DEFAULT_MAX_CACHE_BYTES, !disabled)
+            let no_cache = std::env::var("LCODE_EXECD_NO_CACHE").ok();
+            let cache_mb = std::env::var("LCODE_EXECD_CACHE_MB").ok();
+            let host_ram = detect_host_total_memory_bytes();
+            let budget = resolve_cache_budget(no_cache.as_deref(), cache_mb.as_deref(), host_ram);
+            Self::with_budget(budget)
         })
     }
 
     pub fn new(max_bytes: usize, enabled: bool) -> Arc<Self> {
+        let mb = (max_bytes / (1024 * 1024)).max(1);
+        Self::with_budget(VfsBudgetConfig {
+            max_bytes,
+            max_outlines: (mb * 64).clamp(512, 32_768),
+            max_trees: (mb / 2).clamp(16, 256),
+            host_memory_bytes: 0,
+            enabled,
+        })
+    }
+
+    pub fn with_budget(budget: VfsBudgetConfig) -> Arc<Self> {
         let cache = Arc::new(Self {
             generation: AtomicU64::new(1),
             tree_epoch: AtomicU64::new(1),
+            file_hits: AtomicU64::new(0),
+            file_misses: AtomicU64::new(0),
+            tree_hits: AtomicU64::new(0),
+            tree_misses: AtomicU64::new(0),
+            outline_hits: AtomicU64::new(0),
+            outline_misses: AtomicU64::new(0),
+            invalidations: AtomicU64::new(0),
+            host_memory_bytes: budget.host_memory_bytes,
             store: Mutex::new(CacheStore {
                 files: HashMap::new(),
                 trees: HashMap::new(),
                 outlines: HashMap::new(),
                 watched_roots: HashSet::new(),
                 total_bytes: 0,
-                max_bytes,
+                max_bytes: budget.max_bytes,
+                max_outlines: budget.max_outlines,
+                max_trees: budget.max_trees,
                 access_clock: 0,
             }),
             watcher: Mutex::new(None),
-            enabled,
+            enabled: budget.enabled,
         });
 
-        if enabled {
+        if budget.enabled {
             let weak = Arc::downgrade(&cache);
             let watcher_res =
                 notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
@@ -134,6 +321,33 @@ impl WorkspaceCache {
 
     pub fn total_bytes(&self) -> usize {
         self.store.lock().total_bytes
+    }
+
+    pub fn max_bytes(&self) -> usize {
+        self.store.lock().max_bytes
+    }
+
+    pub fn stats_snapshot(&self) -> VfsStatsSnapshot {
+        let store = self.store.lock();
+        VfsStatsSnapshot {
+            host_memory_bytes: self.host_memory_bytes,
+            enabled: self.enabled,
+            max_bytes: store.max_bytes,
+            total_bytes: store.total_bytes,
+            cached_files: store.files.len(),
+            cached_trees: store.trees.len(),
+            max_trees: store.max_trees,
+            cached_outlines: store.outlines.len(),
+            max_outlines: store.max_outlines,
+            generation: self.generation.load(Ordering::Acquire),
+            file_hits: self.file_hits.load(Ordering::Relaxed),
+            file_misses: self.file_misses.load(Ordering::Relaxed),
+            tree_hits: self.tree_hits.load(Ordering::Relaxed),
+            tree_misses: self.tree_misses.load(Ordering::Relaxed),
+            outline_hits: self.outline_hits.load(Ordering::Relaxed),
+            outline_misses: self.outline_misses.load(Ordering::Relaxed),
+            invalidations: self.invalidations.load(Ordering::Relaxed),
+        }
     }
 
     pub fn ensure_watched(&self, root: &Path) {
@@ -189,6 +403,7 @@ impl WorkspaceCache {
 
     /// Write-through synchronous invalidation invoked when LCode mutates files via Edit/Write/builtins.
     pub fn invalidate_paths(&self, paths: &[PathBuf]) -> u64 {
+        self.invalidations.fetch_add(1, Ordering::Relaxed);
         let mut store = self.store.lock();
         if paths.is_empty() {
             store.files.clear();
@@ -253,6 +468,7 @@ impl WorkspaceCache {
             if let Some(entry) = store.files.get_mut(&key) {
                 if entry.size == size && entry.mtime_ns == mtime_ns {
                     entry.last_access_tick = tick;
+                    self.file_hits.fetch_add(1, Ordering::Relaxed);
                     return Ok(Arc::clone(&entry.bytes));
                 }
                 let old_len = entry.bytes.len();
@@ -260,6 +476,7 @@ impl WorkspaceCache {
                 store.total_bytes = store.total_bytes.saturating_sub(old_len);
             }
         }
+        self.file_misses.fetch_add(1, Ordering::Relaxed);
 
         let raw = fs::read(path).map_err(|e| format!("{}: {}", path.display(), e))?;
         let arc: Arc<[u8]> = Arc::from(raw);
@@ -309,10 +526,12 @@ impl WorkspaceCache {
         if let Some(entry) = store.outlines.get_mut(key) {
             if entry.size == size && entry.mtime_ns == mtime_ns {
                 entry.last_access_tick = tick;
+                self.outline_hits.fetch_add(1, Ordering::Relaxed);
                 return Some(entry.snapshot.clone());
             }
             store.outlines.remove(key);
         }
+        self.outline_misses.fetch_add(1, Ordering::Relaxed);
         None
     }
 
@@ -327,7 +546,11 @@ impl WorkspaceCache {
             return;
         }
         let mut store = self.store.lock();
-        if store.outlines.len() >= MAX_CACHED_OUTLINES && !store.outlines.contains_key(&key) {
+        let max_outlines = store.max_outlines;
+        if max_outlines == 0 {
+            return;
+        }
+        if store.outlines.len() >= max_outlines && !store.outlines.contains_key(&key) {
             if let Some(oldest_key) = store
                 .outlines
                 .iter()
@@ -350,21 +573,47 @@ impl WorkspaceCache {
         );
     }
 
-    fn max_bytes(&self) -> usize {
-        self.store.lock().max_bytes
-    }
-
     pub fn walk_files(
         &self,
         root: &Path,
         include_hidden: bool,
         respect_ignore: bool,
     ) -> Result<Arc<[PathBuf]>, String> {
+        let entry = self.walk_tree_entry(root, include_hidden, respect_ignore)?;
+        Ok(entry.files)
+    }
+
+    pub fn walk_file_records(
+        &self,
+        root: &Path,
+        include_hidden: bool,
+        respect_ignore: bool,
+    ) -> Result<Arc<[TreeFileRecord]>, String> {
+        let entry = self.walk_tree_entry(root, include_hidden, respect_ignore)?;
+        Ok(entry.records)
+    }
+
+    fn walk_tree_entry(
+        &self,
+        root: &Path,
+        include_hidden: bool,
+        respect_ignore: bool,
+    ) -> Result<CachedTreeEntry, String> {
         if !root.exists() {
             return Err(format!("{}: No such file or directory", root.display()));
         }
         if root.is_file() {
-            return Ok(Arc::from(vec![root.to_path_buf()]));
+            let meta = fs::metadata(root).map_err(|e| format!("{}: {}", root.display(), e))?;
+            let path = root.to_path_buf();
+            return Ok(CachedTreeEntry {
+                files: Arc::from(vec![path.clone()]),
+                records: Arc::from(vec![TreeFileRecord {
+                    path,
+                    mtime_ns: file_mtime_ns(&meta),
+                    size: meta.len(),
+                }]),
+                generation: 0,
+            });
         }
 
         let clean_root = normalize_key_path(root);
@@ -381,10 +630,12 @@ impl WorkspaceCache {
             let store = self.store.lock();
             if let Some(cached) = store.trees.get(&key) {
                 if cached.generation == epoch_before {
-                    return Ok(Arc::clone(&cached.files));
+                    self.tree_hits.fetch_add(1, Ordering::Relaxed);
+                    return Ok(cached.clone());
                 }
             }
         }
+        self.tree_misses.fetch_add(1, Ordering::Relaxed);
 
         let mut builder = WalkBuilder::new(&clean_root);
         builder
@@ -398,37 +649,47 @@ impl WorkspaceCache {
             builder.add_custom_ignore_filename(".lcodeignore");
         }
 
-        let mut files = Vec::new();
+        let mut records = Vec::new();
         for entry in builder.build().flatten() {
             let p = entry.path();
             if include_hidden
                 && p.components()
-                    .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+                    .any(|c| is_vcs_metadata_component(c.as_os_str()))
             {
                 continue;
             }
             if entry.file_type().is_some_and(|ft| ft.is_file()) {
-                files.push(p.to_path_buf());
+                let (mtime_ns, size) = entry
+                    .metadata()
+                    .ok()
+                    .map(|m| (file_mtime_ns(&m), m.len()))
+                    .unwrap_or((0, 0));
+                records.push(TreeFileRecord {
+                    path: p.to_path_buf(),
+                    mtime_ns,
+                    size,
+                });
             }
         }
-        files.sort();
-        let arc: Arc<[PathBuf]> = Arc::from(files);
+        records.sort_by(|a, b| a.path.cmp(&b.path));
+        let files_vec: Vec<PathBuf> = records.iter().map(|r| r.path.clone()).collect();
+        let built = CachedTreeEntry {
+            files: Arc::from(files_vec),
+            records: Arc::from(records),
+            generation: epoch_before,
+        };
 
         if self.enabled && self.tree_epoch.load(Ordering::Acquire) == epoch_before {
             let mut store = self.store.lock();
-            if store.trees.len() >= MAX_CACHED_TREES {
-                store.trees.clear();
+            if store.max_trees > 0 {
+                if store.trees.len() >= store.max_trees {
+                    store.trees.clear();
+                }
+                store.trees.insert(key, built.clone());
             }
-            store.trees.insert(
-                key,
-                CachedTreeEntry {
-                    files: Arc::clone(&arc),
-                    generation: epoch_before,
-                },
-            );
         }
 
-        Ok(arc)
+        Ok(built)
     }
 }
 
@@ -447,6 +708,15 @@ fn evict_until_fits(store: &mut CacheStore, needed: usize) {
             break;
         }
     }
+}
+
+fn is_vcs_metadata_component(name: &std::ffi::OsStr) -> bool {
+    name.eq_ignore_ascii_case(".git")
+        || name.eq_ignore_ascii_case(".svn")
+        || name.eq_ignore_ascii_case(".hg")
+        || name.eq_ignore_ascii_case(".bzr")
+        || name.eq_ignore_ascii_case(".jj")
+        || name.eq_ignore_ascii_case(".sl")
 }
 
 fn file_mtime_ns(meta: &fs::Metadata) -> u128 {
@@ -779,5 +1049,66 @@ mod tests {
             state_write,
             Err(ScopeError::ProtectedMemoryWrite(_))
         ));
+    }
+
+    #[test]
+    fn adaptive_cache_budget_scales_by_host_ram_and_env_override() {
+        let high = resolve_cache_budget(None, None, 16 * 1024 * 1024 * 1024);
+        assert_eq!(high.max_bytes, HIGH_RAM_MAX_CACHE_BYTES);
+        assert_eq!(high.max_outlines, 8_192);
+        assert_eq!(high.max_trees, 64);
+        assert!(high.enabled);
+
+        let mid = resolve_cache_budget(None, None, 6 * 1024 * 1024 * 1024);
+        assert_eq!(mid.max_bytes, DEFAULT_MAX_CACHE_BYTES);
+        assert_eq!(mid.max_outlines, 4_096);
+        assert_eq!(mid.max_trees, 48);
+
+        let low = resolve_cache_budget(None, None, 2 * 1024 * 1024 * 1024);
+        assert_eq!(low.max_bytes, LOW_RAM_MAX_CACHE_BYTES);
+        assert_eq!(low.max_outlines, 2_048);
+        assert_eq!(low.max_trees, 24);
+
+        let custom = resolve_cache_budget(None, Some("256"), 2 * 1024 * 1024 * 1024);
+        assert_eq!(custom.max_bytes, 256 * 1024 * 1024);
+        assert!(custom.enabled);
+
+        let zero_disabled = resolve_cache_budget(None, Some("0"), 16 * 1024 * 1024 * 1024);
+        assert!(!zero_disabled.enabled);
+
+        let flag_disabled = resolve_cache_budget(Some("1"), Some("128"), 16 * 1024 * 1024 * 1024);
+        assert!(!flag_disabled.enabled);
+
+        assert!(detect_host_total_memory_bytes() > 0);
+    }
+
+    #[test]
+    fn vfs_stats_and_vcs_exclusion_track_hits_and_ignore_all_vcs_dirs() {
+        let dir = std::env::temp_dir().join(format!("execd_vfs_stats_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::create_dir_all(dir.join(".jj")).unwrap();
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join(".git/secret.ts"), b"git").unwrap();
+        fs::write(dir.join(".jj/secret.ts"), b"jj").unwrap();
+        let src_file = dir.join("src/main.ts");
+        fs::write(&src_file, b"export const x = 1;\n").unwrap();
+
+        let cache = WorkspaceCache::new(8 * 1024 * 1024, true);
+        let r1 = cache.walk_file_records(&dir, true, true).unwrap();
+        assert_eq!(r1.len(), 1);
+        assert!(r1[0].path.ends_with("main.ts"));
+        let r2 = cache.walk_file_records(&dir, true, true).unwrap();
+        assert_eq!(r2.len(), 1);
+
+        let _ = cache.read_file_bytes(&src_file).unwrap();
+        let _ = cache.read_file_bytes(&src_file).unwrap();
+
+        let snap = cache.stats_snapshot();
+        assert_eq!(snap.tree_misses, 1);
+        assert_eq!(snap.tree_hits, 1);
+        assert_eq!(snap.file_misses, 1);
+        assert_eq!(snap.file_hits, 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

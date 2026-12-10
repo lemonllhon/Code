@@ -59,6 +59,17 @@ pub struct OutputLimitSpec {
     pub kill_on_persisted_limit: bool,
     #[serde(default)]
     pub merge_stderr_into_stdout: bool,
+    #[serde(default)]
+    pub compact_progress_cr: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VfsGrepOutputMode {
+    #[default]
+    FilesWithMatches,
+    Content,
+    Count,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -128,6 +139,56 @@ pub enum ClientRequest {
         workspace_root: Option<String>,
         #[serde(default)]
         max_symbols: Option<usize>,
+    },
+    SearchSymbols {
+        id: String,
+        path: String,
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        kind: Option<String>,
+        #[serde(default)]
+        glob: Option<String>,
+        #[serde(default)]
+        workspace_root: Option<String>,
+        #[serde(default)]
+        max_symbols: Option<usize>,
+    },
+    VfsGlob {
+        id: String,
+        path: String,
+        #[serde(default)]
+        patterns: Vec<String>,
+        #[serde(default)]
+        max_candidates: Option<usize>,
+    },
+    VfsGrep {
+        id: String,
+        path: String,
+        pattern: String,
+        #[serde(default)]
+        globs: Vec<String>,
+        #[serde(default)]
+        type_globs: Vec<String>,
+        #[serde(default)]
+        output_mode: VfsGrepOutputMode,
+        #[serde(default)]
+        ignore_case: bool,
+        #[serde(default)]
+        multiline: bool,
+        #[serde(default)]
+        only_matching: bool,
+        #[serde(default)]
+        before_context: usize,
+        #[serde(default)]
+        after_context: usize,
+        #[serde(default)]
+        max_file_size_bytes: Option<u64>,
+        #[serde(default)]
+        max_candidates: Option<usize>,
+    },
+    Stats {
+        id: String,
     },
     Invalidate {
         id: String,
@@ -214,6 +275,67 @@ pub struct OutlineSymbol {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceSymbolHit {
+    pub file_path: String,
+    pub kind: String,
+    pub name: String,
+    pub signature: String,
+    pub start_line: usize,
+    pub end_line: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VfsGrepSubmatch {
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VfsGrepEntry {
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_number: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matched: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub submatches: Vec<VfsGrepSubmatch>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DaemonStatsSnapshot {
+    pub host_memory_bytes: u64,
+    pub vfs_enabled: bool,
+    pub vfs_max_bytes: usize,
+    pub vfs_total_bytes: usize,
+    pub vfs_cached_files: usize,
+    pub vfs_cached_trees: usize,
+    pub vfs_max_trees: usize,
+    pub vfs_cached_outlines: usize,
+    pub vfs_max_outlines: usize,
+    pub vfs_generation: u64,
+    pub file_hits: u64,
+    pub file_misses: u64,
+    pub tree_hits: u64,
+    pub tree_misses: u64,
+    pub outline_hits: u64,
+    pub outline_misses: u64,
+    pub invalidations: u64,
+    pub builtin_runs: u64,
+    pub hybrid_prefix_runs: u64,
+    pub external_runs: u64,
+    pub batch_runs: u64,
+    pub outline_runs: u64,
+    pub symbol_search_runs: u64,
+    pub vfs_glob_runs: u64,
+    pub vfs_grep_runs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ServerFrame {
     Pong {
@@ -224,6 +346,8 @@ pub enum ServerFrame {
         platform: String,
         cache_generation: u64,
         cache_bytes: usize,
+        #[serde(default)]
+        max_cache_bytes: usize,
     },
     Started {
         id: String,
@@ -260,6 +384,44 @@ pub enum ServerFrame {
         symbols: Vec<OutlineSymbol>,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+    },
+    SearchSymbolsCompleted {
+        id: String,
+        duration_ms: u64,
+        scanned_files: usize,
+        truncated: bool,
+        symbols: Vec<WorkspaceSymbolHit>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error_code: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    VfsGlobCompleted {
+        id: String,
+        duration_ms: u64,
+        files: Vec<String>,
+        total_candidates: usize,
+        candidate_limited: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error_code: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    VfsGrepCompleted {
+        id: String,
+        duration_ms: u64,
+        files: Vec<String>,
+        entries: Vec<VfsGrepEntry>,
+        num_matches: usize,
+        candidate_limited: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error_code: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    StatsCompleted {
+        id: String,
+        stats: DaemonStatsSnapshot,
     },
     InvalidateAck {
         id: String,

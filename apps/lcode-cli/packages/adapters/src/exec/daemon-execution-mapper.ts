@@ -142,11 +142,15 @@ export function toExecdOutputLimit(
 ): ExecdOutputLimitSpec {
   const maxInline = request.outputLimit?.maxInlineBytes ?? DEFAULT_INLINE_OUTPUT_BYTES;
   const mergeStderr = isBashMergedOutputRequest(request);
+  // 原因：Bash shell 命令（cargo/pnpm/curl/vitest）常吐出成千上万字节同行 '\r' 进度刷新帧，
+  // 在 StreamCollector 侧流式压缩裸 '\r' 覆盖（保留 '\r\n'），避免虚占 30KB 内联预算；argv（如 Git）保持原样。
+  const compactProgressCr = request.command.mode === "shell";
   const persistMode = request.outputLimit?.persistOutput ?? "none";
   if (persistMode === "none" && !options?.forcePersistPaths) {
     return {
       max_inline_bytes: maxInline,
       ...(mergeStderr ? { merge_stderr_into_stdout: true } : {}),
+      ...(compactProgressCr ? { compact_progress_cr: true } : {}),
     };
   }
   const sessionSeg = sanitizePathSegment(String(request.trace?.sessionId ?? "default-session"));
@@ -160,6 +164,7 @@ export function toExecdOutputLimit(
       request.outputLimit?.maxPersistedBytes ?? DEFAULT_MAX_PERSISTED_OUTPUT_BYTES,
     kill_on_persisted_limit: request.outputLimit?.killProcessOnPersistedLimit === true,
     ...(mergeStderr ? { merge_stderr_into_stdout: true } : {}),
+    ...(compactProgressCr ? { compact_progress_cr: true } : {}),
   };
 }
 

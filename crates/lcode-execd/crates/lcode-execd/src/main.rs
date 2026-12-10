@@ -8,20 +8,78 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use execd_builtins::outline::extract_outline_from_path;
-use execd_builtins::{try_execute_shell_builtin, BuiltinAttempt};
+use execd_builtins::vfs_ops::{execute_vfs_glob, execute_vfs_grep, VfsGrepParams};
+use execd_builtins::vfs_symbol_search::{execute_symbol_search, SymbolSearchParams};
+use execd_builtins::{
+    try_execute_shell_builtin, try_execute_shell_builtin_or_hybrid, HybridAttempt,
+};
 use execd_os::{
     build_merged_env, make_spawn_error_outcome, run_external_process, CancelToken, OsSpawnRequest,
     PromoteToken, DEFAULT_MAX_INLINE_BYTES,
 };
 use execd_protocol::{
-    BatchJobResult, BatchJobSpec, ClientRequest, CommandSpec, EnvOverlay, ExecOutcome, ExecStatus,
-    OutputLimitSpec, ServerFrame, DEFAULT_ORPHAN_DRAIN_MS, PROTOCOL_VERSION,
+    BatchJobResult, BatchJobSpec, ClientRequest, CommandSpec, DaemonStatsSnapshot, EnvOverlay,
+    ExecOutcome, ExecStatus, OutputLimitSpec, ServerFrame, StreamOutcome, DEFAULT_ORPHAN_DRAIN_MS,
+    PROTOCOL_VERSION,
 };
 use execd_vfs::{resolve_scoped_path, resolve_unscoped_path, PathAccess, WorkspaceCache};
 use parking_lot::Mutex;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 static BATCH_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+struct DaemonMetrics {
+    builtin_runs: AtomicU64,
+    hybrid_prefix_runs: AtomicU64,
+    external_runs: AtomicU64,
+    batch_runs: AtomicU64,
+    outline_runs: AtomicU64,
+    symbol_search_runs: AtomicU64,
+    vfs_glob_runs: AtomicU64,
+    vfs_grep_runs: AtomicU64,
+}
+
+static METRICS: DaemonMetrics = DaemonMetrics {
+    builtin_runs: AtomicU64::new(0),
+    hybrid_prefix_runs: AtomicU64::new(0),
+    external_runs: AtomicU64::new(0),
+    batch_runs: AtomicU64::new(0),
+    outline_runs: AtomicU64::new(0),
+    symbol_search_runs: AtomicU64::new(0),
+    vfs_glob_runs: AtomicU64::new(0),
+    vfs_grep_runs: AtomicU64::new(0),
+};
+
+fn build_daemon_stats_snapshot() -> DaemonStatsSnapshot {
+    let vfs = WorkspaceCache::global().stats_snapshot();
+    DaemonStatsSnapshot {
+        host_memory_bytes: vfs.host_memory_bytes,
+        vfs_enabled: vfs.enabled,
+        vfs_max_bytes: vfs.max_bytes,
+        vfs_total_bytes: vfs.total_bytes,
+        vfs_cached_files: vfs.cached_files,
+        vfs_cached_trees: vfs.cached_trees,
+        vfs_max_trees: vfs.max_trees,
+        vfs_cached_outlines: vfs.cached_outlines,
+        vfs_max_outlines: vfs.max_outlines,
+        vfs_generation: vfs.generation,
+        file_hits: vfs.file_hits,
+        file_misses: vfs.file_misses,
+        tree_hits: vfs.tree_hits,
+        tree_misses: vfs.tree_misses,
+        outline_hits: vfs.outline_hits,
+        outline_misses: vfs.outline_misses,
+        invalidations: vfs.invalidations,
+        builtin_runs: METRICS.builtin_runs.load(Ordering::Relaxed),
+        hybrid_prefix_runs: METRICS.hybrid_prefix_runs.load(Ordering::Relaxed),
+        external_runs: METRICS.external_runs.load(Ordering::Relaxed),
+        batch_runs: METRICS.batch_runs.load(Ordering::Relaxed),
+        outline_runs: METRICS.outline_runs.load(Ordering::Relaxed),
+        symbol_search_runs: METRICS.symbol_search_runs.load(Ordering::Relaxed),
+        vfs_glob_runs: METRICS.vfs_glob_runs.load(Ordering::Relaxed),
+        vfs_grep_runs: METRICS.vfs_grep_runs.load(Ordering::Relaxed),
+    }
+}
 
 #[derive(Clone)]
 struct FrameWriter {
@@ -155,6 +213,13 @@ async fn run_daemon_loop() {
                     platform: std::env::consts::OS.to_string(),
                     cache_generation: cache.generation(),
                     cache_bytes: cache.total_bytes(),
+                    max_cache_bytes: cache.max_bytes(),
+                });
+            }
+            ClientRequest::Stats { id } => {
+                writer.send(&ServerFrame::StatsCompleted {
+                    id,
+                    stats: build_daemon_stats_snapshot(),
                 });
             }
             ClientRequest::Invalidate { id, paths } => {
@@ -179,6 +244,7 @@ async fn run_daemon_loop() {
                 workspace_root,
                 max_symbols,
             } => {
+                METRICS.outline_runs.fetch_add(1, Ordering::Relaxed);
                 let w = writer.clone();
                 tokio::task::spawn_blocking(move || {
                     let started = Instant::now();
@@ -210,6 +276,152 @@ async fn run_daemon_loop() {
                             });
                         }
                     }
+                });
+            }
+            ClientRequest::SearchSymbols {
+                id,
+                path,
+                query,
+                kind,
+                glob,
+                workspace_root,
+                max_symbols,
+            } => {
+                METRICS.symbol_search_runs.fetch_add(1, Ordering::Relaxed);
+                let (cancel, _promote) = registry.register(&id);
+                let reg = Arc::clone(&registry);
+                let w = writer.clone();
+                tokio::task::spawn_blocking(move || {
+                    let started = Instant::now();
+                    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+                    let fence = workspace_root.as_deref().map(Path::new);
+                    let resolved_res = resolve_scoped_path(&path, &cwd, fence, PathAccess::Read);
+                    match resolved_res {
+                        Ok(resolved) => {
+                            // Preserve caller path prefix (e.g. macOS /var symlink or relative display base)
+                            let target_str = if Path::new(&path).is_absolute() {
+                                path
+                            } else {
+                                resolved.to_string_lossy().into_owned()
+                            };
+                            let out = execute_symbol_search(
+                                WorkspaceCache::global(),
+                                SymbolSearchParams {
+                                    path: target_str,
+                                    query,
+                                    kind,
+                                    glob,
+                                    max_symbols,
+                                },
+                                &cancel,
+                            );
+                            reg.remove(&id);
+                            w.send(&ServerFrame::SearchSymbolsCompleted {
+                                id,
+                                duration_ms: started.elapsed().as_millis() as u64,
+                                scanned_files: out.scanned_files,
+                                truncated: out.truncated,
+                                symbols: out.symbols,
+                                error_code: out.error_code,
+                                error: out.error,
+                            });
+                        }
+                        Err(err) => {
+                            reg.remove(&id);
+                            w.send(&ServerFrame::SearchSymbolsCompleted {
+                                id,
+                                duration_ms: started.elapsed().as_millis() as u64,
+                                scanned_files: 0,
+                                truncated: false,
+                                symbols: Vec::new(),
+                                error_code: Some("outside_workspace".to_string()),
+                                error: Some(err.to_string()),
+                            });
+                        }
+                    }
+                });
+            }
+            ClientRequest::VfsGlob {
+                id,
+                path,
+                patterns,
+                max_candidates,
+            } => {
+                METRICS.vfs_glob_runs.fetch_add(1, Ordering::Relaxed);
+                let (cancel, _promote) = registry.register(&id);
+                let reg = Arc::clone(&registry);
+                let w = writer.clone();
+                tokio::task::spawn_blocking(move || {
+                    let started = Instant::now();
+                    let out = execute_vfs_glob(
+                        WorkspaceCache::global(),
+                        &path,
+                        &patterns,
+                        max_candidates,
+                        &cancel,
+                    );
+                    reg.remove(&id);
+                    w.send(&ServerFrame::VfsGlobCompleted {
+                        id,
+                        duration_ms: started.elapsed().as_millis() as u64,
+                        files: out.files,
+                        total_candidates: out.total_candidates,
+                        candidate_limited: out.candidate_limited,
+                        error_code: out.error_code,
+                        error: out.error,
+                    });
+                });
+            }
+            ClientRequest::VfsGrep {
+                id,
+                path,
+                pattern,
+                globs,
+                type_globs,
+                output_mode,
+                ignore_case,
+                multiline,
+                only_matching,
+                before_context,
+                after_context,
+                max_file_size_bytes,
+                max_candidates,
+            } => {
+                METRICS.vfs_grep_runs.fetch_add(1, Ordering::Relaxed);
+                let (cancel, _promote) = registry.register(&id);
+                let reg = Arc::clone(&registry);
+                let w = writer.clone();
+                tokio::task::spawn_blocking(move || {
+                    let started = Instant::now();
+                    let out = execute_vfs_grep(
+                        WorkspaceCache::global(),
+                        VfsGrepParams {
+                            path,
+                            pattern,
+                            globs,
+                            type_globs,
+                            output_mode,
+                            ignore_case,
+                            multiline,
+                            only_matching,
+                            before_context,
+                            after_context,
+                            max_file_size_bytes,
+                            max_candidates,
+                        },
+                        &cancel,
+                    );
+                    reg.remove(&id);
+                    w.send(&ServerFrame::VfsGrepCompleted {
+                        id,
+                        duration_ms: started.elapsed().as_millis() as u64,
+                        files: out.files,
+                        entries: out.entries,
+                        num_matches: out.num_matches,
+                        candidate_limited: out.candidate_limited,
+                        error_code: out.error_code,
+                        error: out.error,
+                    });
                 });
             }
             ClientRequest::ExecRun {
@@ -264,6 +476,7 @@ async fn run_daemon_loop() {
                 shell_program,
                 shell_dialect,
             } => {
+                METRICS.batch_runs.fetch_add(1, Ordering::Relaxed);
                 let (cancel, _promote) = registry.register(&id);
                 let reg = Arc::clone(&registry);
                 let w = writer.clone();
@@ -346,6 +559,11 @@ fn execute_single_request(
         _ => None,
     };
 
+    let mut command = command;
+    let mut resolved_cwd = resolved_cwd;
+    let mut hybrid_stdout_prefix: Vec<u8> = Vec::new();
+    let mut hybrid_stderr_prefix: Vec<u8> = Vec::new();
+
     if !force_external {
         if let CommandSpec::Shell {
             command: ref script,
@@ -354,7 +572,7 @@ fn execute_single_request(
         } = command
         {
             let merged_env = build_merged_env(env_overlay.as_ref());
-            match try_execute_shell_builtin(
+            match try_execute_shell_builtin_or_hybrid(
                 script,
                 resolved_cwd.clone(),
                 workspace_root.clone(),
@@ -362,9 +580,11 @@ fn execute_single_request(
                 stdin_bytes.as_deref(),
                 &output_limit,
                 capture_cwd,
+                !builtin_only,
                 cancel.clone(),
             ) {
-                BuiltinAttempt::Executed(outcome) => {
+                HybridAttempt::Executed(outcome) => {
+                    METRICS.builtin_runs.fetch_add(1, Ordering::Relaxed);
                     if let Some(w) = stream_writer {
                         w.send(&ServerFrame::Started {
                             id: req_id.to_string(),
@@ -373,7 +593,20 @@ fn execute_single_request(
                     }
                     return Some(outcome);
                 }
-                BuiltinAttempt::FallbackExternal => {}
+                HybridAttempt::HybridExternal(cont) => {
+                    METRICS.hybrid_prefix_runs.fetch_add(1, Ordering::Relaxed);
+                    resolved_cwd = cont.cwd;
+                    hybrid_stdout_prefix = cont.stdout_prefix;
+                    hybrid_stderr_prefix = cont.stderr_prefix;
+                    if let CommandSpec::Shell {
+                        command: ref mut cmd_mut,
+                        ..
+                    } = command
+                    {
+                        *cmd_mut = cont.remaining_script;
+                    }
+                }
+                HybridAttempt::FallbackExternal => {}
             }
         }
     }
@@ -381,6 +614,7 @@ fn execute_single_request(
     if builtin_only {
         return None;
     }
+    METRICS.external_runs.fetch_add(1, Ordering::Relaxed);
 
     let on_started = stream_writer.map(|w| {
         let w_clone = w.clone();
@@ -409,6 +643,10 @@ fn execute_single_request(
         }) as execd_os::ProgressCallback
     });
 
+    let max_inline = output_limit
+        .max_inline_bytes
+        .unwrap_or(DEFAULT_MAX_INLINE_BYTES);
+    let merge_stderr = output_limit.merge_stderr_into_stdout;
     let os_req = OsSpawnRequest {
         command,
         cwd: resolved_cwd,
@@ -423,7 +661,23 @@ fn execute_single_request(
         on_started,
         on_progress,
     };
-    let outcome = run_external_process(os_req);
+    let mut outcome = run_external_process(os_req);
+    if !hybrid_stdout_prefix.is_empty() || !hybrid_stderr_prefix.is_empty() {
+        if merge_stderr {
+            let mut combined = hybrid_stdout_prefix;
+            if !combined.is_empty()
+                && !combined.ends_with(b"\n")
+                && !hybrid_stderr_prefix.is_empty()
+            {
+                combined.push(b'\n');
+            }
+            combined.extend_from_slice(&hybrid_stderr_prefix);
+            prepend_stream_prefix(&mut outcome.stdout, &combined, max_inline);
+        } else {
+            prepend_stream_prefix(&mut outcome.stdout, &hybrid_stdout_prefix, max_inline);
+            prepend_stream_prefix(&mut outcome.stderr, &hybrid_stderr_prefix, max_inline);
+        }
+    }
     // External subprocesses may create/delete files before asynchronous OS watcher events arrive.
     // Increment tree_epoch immediately while keeping mtime-verified file contents cached.
     WorkspaceCache::global().invalidate_trees_only();
@@ -554,6 +808,7 @@ async fn execute_dag_batch(
             let sh_dialect = shell_dialect.clone();
             let limit = OutputLimitSpec {
                 max_inline_bytes: Some(per_job_inline_cap),
+                compact_progress_cr: true,
                 ..Default::default()
             };
 
@@ -660,6 +915,26 @@ fn sanitize_env_id(id: &str) -> String {
         .collect()
 }
 
+fn prepend_stream_prefix(stream: &mut StreamOutcome, prefix_bytes: &[u8], max_inline: usize) {
+    if prefix_bytes.is_empty() {
+        return;
+    }
+    let prefix_str = String::from_utf8_lossy(prefix_bytes);
+    stream.bytes = stream.bytes.saturating_add(prefix_bytes.len() as u64);
+    let mut combined = String::with_capacity(prefix_str.len() + stream.text.len());
+    combined.push_str(&prefix_str);
+    combined.push_str(&stream.text);
+    if combined.len() > max_inline {
+        let mut cut = max_inline;
+        while cut > 0 && !combined.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        combined.truncate(cut);
+        stream.truncated = true;
+    }
+    stream.text = combined;
+}
+
 fn run_doctor() {
     let started = Instant::now();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -680,6 +955,7 @@ fn run_doctor() {
     }
     timings.sort();
     let median_us = timings[timings.len() / 2];
+    let vfs = WorkspaceCache::global().stats_snapshot();
 
     println!(
         "lcode-execd {} ({}/{})",
@@ -692,9 +968,17 @@ fn run_doctor() {
         median_us as f64 / 1000.0
     );
     println!(
-        "  vfs cache generation   : {}",
-        WorkspaceCache::global().generation()
+        "  host physical memory   : {:.1} GiB",
+        vfs.host_memory_bytes as f64 / (1024.0 * 1024.0 * 1024.0)
     );
+    println!(
+        "  vfs cache budget       : {} MiB (outlines: {}, trees: {}, enabled: {})",
+        vfs.max_bytes / (1024 * 1024),
+        vfs.max_outlines,
+        vfs.max_trees,
+        vfs.enabled
+    );
+    println!("  vfs cache generation   : {}", vfs.generation);
     println!(
         "  doctor elapsed         : {} ms",
         started.elapsed().as_millis()
