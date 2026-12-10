@@ -33,14 +33,18 @@ export const MAC_CUA_SIGN_IGNORE =
   "[/\\\\]Contents[/\\\\]Resources[/\\\\]cua-helper[/\\\\]LCode Computer Use\\.app(?:[/\\\\]|$)";
 
 export function createMacCuaBuildVersion(buildIdentity) {
-  if (typeof buildIdentity !== "string" || !buildIdentity.trim()) {
+  if (
+    typeof buildIdentity !== "string" ||
+    !buildIdentity.trim() ||
+    buildIdentity.trim() !== buildIdentity
+  ) {
     throw new Error("Helper build identity must be non-empty");
   }
-  const digest = createHash("sha256").update(buildIdentity.trim()).digest();
-  const hi = digest.readUInt16BE(0);
-  const mid = digest.readUInt16BE(2);
-  const lo = digest.readUInt16BE(4);
-  return `${hi}.${mid}.${lo}`;
+  // 原因：cua-helper 分支构建 macOS Helper 时按 `((uint16 % 65535) + 1)` 规避 Apple CFBundleVersion 出现 0 段，
+  // 此前解耦抽取时漏掉 `% 65_535 + 1` 导致三段构建号均少 1 并在 afterPack 触发 manifest identity mismatch；
+  // 修复依据：与 cua-helper:scripts/macos-helper-app.mjs 保持逐字节一致的三段非零映射公式。
+  const digest = createHash("sha256").update(buildIdentity).digest();
+  return [0, 2, 4].map((offset) => String((digest.readUInt16BE(offset) % 65_535) + 1)).join(".");
 }
 
 async function hashSignedBundle(appPath) {

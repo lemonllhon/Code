@@ -84,7 +84,7 @@ packages/desktop/resources/cua-helper-release.json ({ "version": "1.0.7" })
 各平台归档内容与不可变性：
 
 1. **macOS (`darwin-arm64`, `darwin-x64`)**：
-   - 顶层为已完成代码签名/ad-hoc 封印的 `LCode Computer Use.app`（含 Node SEA 可执行文件、Swift `LCodeComputerUsePip`、`Contents/Resources/runtime-manifest.json`）。
+   - 顶层为已完成代码签名/ad-hoc 封印的 `LCode Computer Use.app`（含 Node SEA 可执行文件、Swift `LCodeComputerUsePip`、`Contents/Resources/runtime-manifest.json`）。其中 `runtime-manifest.json#buildVersion` 与 `Info.plist#CFBundleVersion` 由 `sourceId` 的 SHA-256 前 3 个 16 位大端无符号整数按 `((uint16 % 65535) + 1)` 映射为三段非零版本号（`1..65535`），主分支 `cua-release-import.mjs` 必须使用完全相同的映射公式并由固定向量单测锁定。
    - 桌面包 `afterPack` 原样导入到 `Contents/Resources/cua-helper/LCode Computer Use.app`，`signIgnore` 跳过外层重签，`afterSign` 复核完整 bundle 摘要不变。
 2. **Windows & Linux (`win32-x64`, `win32-arm64`, `linux-x64`, `linux-arm64`)**：
    - 包含 `helper-entry.js`、`xa11y-native-loader.js`、其最小本地 ESM 依赖闭包、`node_modules/@crowecawcaw/xa11y` 与对应单架构原生包 `@crowecawcaw/xa11y-<platform>-<arch>-<abi>`（Linux 强制校验 64 位 ELF 且最高符号版本 `<= GLIBC_2.28`；Windows 支持在配置证书凭据时对 `.node` 执行 Authenticode 签名），以及根目录 `runtime-manifest.json`：

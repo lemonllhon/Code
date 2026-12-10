@@ -124,6 +124,11 @@ test("imports verified macOS Helper archive and detects post-import outer signin
   const root = await mkdtemp(join(tmpdir(), "lcode-mac-import-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const sourceId = "a".repeat(64);
+  // 固定跨分支向量：SHA-256("a"*64) 前 3 个 uint16BE 按 ((x % 65535) + 1) 映射为 "65505.21759.31457"
+  // 锁定字面量防止测试夹具自调用 createMacCuaBuildVersion 掩盖与 cua-helper 分支的公式偏差。
+  const expectedPinnedBuildVersion = "65505.21759.31457";
+  assert.equal(createMacCuaBuildVersion(sourceId), expectedPinnedBuildVersion);
+
   const archive = join(root, "darwin.zip");
   await writeFile(archive, "darwin-release");
   const release = await importMacCuaReleaseArchive({
@@ -149,7 +154,7 @@ test("imports verified macOS Helper archive and detects post-import outer signin
           arch: "arm64",
           appVersion: "1.0.7",
           sourceId,
-          buildVersion: createMacCuaBuildVersion(sourceId),
+          buildVersion: expectedPinnedBuildVersion,
         }),
       );
     },
