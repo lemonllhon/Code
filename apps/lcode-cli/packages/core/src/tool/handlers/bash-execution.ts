@@ -27,6 +27,11 @@ import {
 import { applyBashReadFileStateEffects } from "./bash-read-file-state.js";
 import { attachToolExecutionTelemetry } from "./tool-perf.js";
 import { assertGitNetworkResultVisible } from "./bash-git-result-policy.js";
+import { analyzeBashCommand } from "./bash-command-parser.js";
+import {
+  analysisContainsEmbeddedSearchShellFunction,
+  analysisHasNonNoopDirectoryChange,
+} from "./bash-git-runtime-safety.js";
 import { isRuntimeReadOnlyBashCommand } from "./bash-semantics.js";
 import { supportsPosixCommandAnalysis } from "./shell-command-analysis.js";
 import {
@@ -200,18 +205,6 @@ function createExecutionRequest(
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,
   });
-  // 纯只读且不含 cd/pushd/popd（无需执行后 pwd 捕获）及 find/grep（无需嵌入式搜索 shell 函数 prelude）
-  // 的单条前台命令可直接交由常驻 lcode-execd 执行，跳过 bash.exe 包装脚本与临时 .log 落盘开销。
-  const fastForegroundEligible =
-    !input.run_in_background &&
-    !context.workspaceIdentity &&
-    shellSelection?.source !== "user-config" &&
-    supportsPosixCommandAnalysis(shellSelection) &&
-    !/\b(?:cd|pushd|popd|find|grep)\b/u.test(input.command) &&
-    isRuntimeReadOnlyBashCommand(input.command, {
-      workingDirectory: cwd,
-      workspaceRoot: context.workspaceRoot,
-    });
   const bashPrelude =
     shouldInjectEmbeddedSearchBashPrelude() &&
     context.embeddedSearch?.enabled === true &&
@@ -225,6 +218,18 @@ function createExecutionRequest(
             : {}),
         }
       : undefined;
+  // 原因：旧实现用原始文本正则 `!/\b(?:cd|pushd|popd|find|grep)\b/u` 判定直通资格，把指向当前目录的冗余 `cd <cwd>`
+  // 以及 `git log --grep=...` 等字面量参数全部误打回 Tier-2 NodeExecutionAdapter；
+  // 修复依据：基于 AST 命令节点判定，允许同目录无副作用静态 `cd` 与非命令位 `find`/`grep` 参数直通 lcode-execd。
+  const fastForegroundEligible = isFastForegroundBashCommand({
+    command: input.command,
+    cwd,
+    embeddedFindAndGrepActive: Boolean(bashPrelude && bashPrelude.findAndGrepEnabled !== false),
+    runInBackground: input.run_in_background,
+    shellSelection,
+    workspaceIdentity: context.workspaceIdentity,
+    workspaceRoot: context.workspaceRoot,
+  });
   return {
     command: {
       mode: "shell",
@@ -260,4 +265,38 @@ function createExecutionRequest(
       },
     } as unknown as TraceContext,
   };
+}
+
+export function isFastForegroundBashCommand(input: {
+  command: string;
+  cwd: string;
+  embeddedFindAndGrepActive?: boolean;
+  runInBackground?: boolean;
+  shellSelection: ToolExecutionContext["bashShellSelection"];
+  workspaceIdentity?: string;
+  workspaceRoot?: string;
+}): boolean {
+  if (input.runInBackground) return false;
+  if (input.workspaceIdentity) return false;
+  if (input.shellSelection?.source === "user-config") return false;
+  if (!supportsPosixCommandAnalysis(input.shellSelection)) return false;
+
+  const analysis = analyzeBashCommand(input.command);
+  if (analysis.hasParseErrors || analysis.hasUnsupportedSyntax || analysis.hasDynamicWords) {
+    return false;
+  }
+  const runtimeContext = {
+    workingDirectory: input.cwd,
+    workspaceRoot: input.workspaceRoot,
+  };
+  if (analysisHasNonNoopDirectoryChange(analysis.commands, runtimeContext)) {
+    return false;
+  }
+  if (
+    input.embeddedFindAndGrepActive !== false &&
+    analysisContainsEmbeddedSearchShellFunction(analysis.commands)
+  ) {
+    return false;
+  }
+  return isRuntimeReadOnlyBashCommand(input.command, runtimeContext);
 }

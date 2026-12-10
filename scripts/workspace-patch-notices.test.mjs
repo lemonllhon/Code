@@ -27,4 +27,11 @@ test("release notice records use workspace patch ownership and track changed pat
   files.set("patches/fixture.patch", "second revision\n");
   const second = await collectWorkspacePatches(readInput);
   assert.notEqual(second[0].sha256, first[0].sha256);
+
+  // Windows autocrlf CRLF working-tree bytes must hash identically to Git LF blob bytes.
+  files.set("patches/fixture.patch", "second revision\r\nline two\r\n");
+  const crlfResult = await collectWorkspacePatches(readInput);
+  files.set("patches/fixture.patch", "second revision\nline two\n");
+  const lfResult = await collectWorkspacePatches(readInput);
+  assert.equal(crlfResult[0].sha256, lfResult[0].sha256);
 });

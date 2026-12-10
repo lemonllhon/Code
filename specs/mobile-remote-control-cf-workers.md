@@ -67,6 +67,7 @@
 - 端点:`GET /`(移动端 SPA)、`GET /p/:roomId`(配对深链,同一 SPA)、`WS /connect/host`(桌面,官方托管模式凭每房间 hostToken + 限速;自建模式另需接入 Key)、`WS /connect/client`(手机,凭一次性 capability 或设备凭据)。可选 `POST /api/health` 供设置页「测试连接」。
 - DO 内状态仅限:roomId、capHash、过期时间、已配对设备凭据哈希(含设备名)、双向 socket 引用、失败计数。TTL 到期与房间关闭即清理;不落 KV/R2 的业务数据。
 - 透传规则:授权前仅允许配对控制帧;授权后所有帧双向透传,不解析、不缓存消息内容;心跳由两端各自与 DO 维持,DO 负责断连检测与对端通知。
+- Hibernatable WebSocket 关闭回执:`Room.webSocketClose(ws, code, reason, wasClean)` 在完成 `handleSocketDown(ws)` 断连状态更新后,必须调用 `ws.close(reciprocalCode, reason)`(`1000` 或 `3000..4999` 原样回传,`1005`/`1006` 等 RFC 6455 保留码归一化为 `1000`)完成双向 Close 握手回执,防止 `workerd` 因缺少服务端回执将已关闭连接保持半开等待 10 秒超时。
 - 桌面更新清单服务(2026-09-29 追加,契约见 cfworker-remote/PROTOCOL.md 更新章节):`GET /api/v1/releases/electron/manifest?platform=<os>-<arch>&channel=<1|3>` 代理 GitHub Release 上的 `latest-<os>-<arch>.yml` 并把文件 URL 改写到 `GET /api/v1/releases/download/<tag>/<文件名>`(确定性 302 回指定 GitHub 资产);stable 直接读取 GitHub `releases/latest/download`，不依赖 Releases API 匿名限额，preview 才查询 release 列表；旧单文件下载路径保留短期兼容。服务无状态、带短缓存,不改动版本与校验和。桌面端自动更新源随之从产品服务端切换到该域名(`https://code.lemon.vin`),发布 specs/github-actions-desktop-release.md 同步要求 Release 上传 `latest-<os>-<arch>.yml`。
 
 ## 桌面端改动

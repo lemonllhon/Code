@@ -8,14 +8,23 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { gitBashPathToWindowsPath } from "@lcode/contracts";
 
 export interface BashReadonlyRuntimeContext {
   workingDirectory?: string;
   workspaceRoot?: string;
 }
 
+export interface BashAnalyzedCommandLike {
+  readonly argv: readonly string[];
+  readonly hasAssignmentPrefix?: boolean;
+  readonly hasDynamicWords?: boolean;
+  readonly hasRedirects?: boolean;
+  readonly name: string;
+}
+
 export function analysisContainsGitCommand(
-  commands: readonly { argv: readonly string[]; name: string }[],
+  commands: readonly BashAnalyzedCommandLike[],
 ): boolean {
   return commands.some((commandPart) => {
     const name = normalizedSimpleCommandName(commandPart.argv) ?? commandPart.name;
@@ -23,45 +32,122 @@ export function analysisContainsGitCommand(
   });
 }
 
-export function analysisContainsGitAndDirectoryChange(
-  commands: readonly { argv: readonly string[]; name: string }[],
+export function analysisHasNonNoopDirectoryChange(
+  commands: readonly BashAnalyzedCommandLike[],
+  context?: BashReadonlyRuntimeContext,
 ): boolean {
-  let hasGit = false;
-  let hasDirectoryChange = false;
   for (const commandPart of commands) {
-    const name = normalizedSimpleCommandName(commandPart.argv) ?? commandPart.name;
-    hasGit ||= name === "git";
-    hasDirectoryChange ||= name === "cd" || name === "pushd" || name === "popd";
+    const words = unwrapSimpleCommandWords(commandPart.argv);
+    const name = words[0] ?? commandPart.name;
+    if (name === "pushd" || name === "popd") return true;
+    if (name === "cd" && !isStaticSameWorkingDirectoryCd(commandPart, words, context)) {
+      return true;
+    }
   }
-
-  // 因为 git 可能在目标目录加载 hooks/config；普通 `cd && grep/find` 仍可只读放行。
-  return hasGit && hasDirectoryChange;
+  return false;
 }
 
-function normalizedSimpleCommandName(argv: readonly string[]): string | undefined {
+export function analysisContainsEmbeddedSearchShellFunction(
+  commands: readonly BashAnalyzedCommandLike[],
+): boolean {
+  return commands.some((commandPart) => {
+    const name = normalizedSimpleCommandName(commandPart.argv) ?? commandPart.name;
+    return name === "find" || name === "grep";
+  });
+}
+
+export function analysisContainsGitAndDirectoryChange(
+  commands: readonly BashAnalyzedCommandLike[],
+  context?: BashReadonlyRuntimeContext,
+): boolean {
+  // 原因：模型常在命令开头附带指向当前工作目录的冗余 `cd <cwd>`（含 Windows Git Bash `/e/...`），
+  // 若不做同目录无副作用归一化，整条 `cd <cwd> && git ...` 会失去只读并发与 lcode-execd 直通资格；
+  // 修复依据：仅当所有目录切换均为指向当前已校验 workingDirectory 的静态字面量 `cd` 时才视为未切目录，
+  // 任何跨目录 `cd`、`cd -`、动态展开或 `pushd`/`popd` 仍拦截以防加载未受信目录的 Git hooks/config。
+  return (
+    analysisContainsGitCommand(commands) &&
+    analysisHasNonNoopDirectoryChange(commands, context)
+  );
+}
+
+function isStaticSameWorkingDirectoryCd(
+  commandPart: BashAnalyzedCommandLike,
+  unwrappedWords: readonly string[],
+  context?: BashReadonlyRuntimeContext,
+): boolean {
+  if (
+    commandPart.hasDynamicWords ||
+    commandPart.hasRedirects ||
+    commandPart.hasAssignmentPrefix
+  ) {
+    return false;
+  }
+  const cwd = context?.workingDirectory;
+  if (!cwd || !isAbsolute(cwd)) return false;
+
+  let targetArg: string | undefined;
+  if (unwrappedWords.length === 2) {
+    targetArg = unwrappedWords[1];
+  } else if (unwrappedWords.length === 3 && unwrappedWords[1] === "--") {
+    targetArg = unwrappedWords[2];
+  }
+  if (!targetArg || targetArg === "-" || targetArg.startsWith("-") || targetArg.startsWith("~")) {
+    return false;
+  }
+
+  const hostTarget =
+    process.platform === "win32" && targetArg.startsWith("/")
+      ? gitBashPathToWindowsPath(targetArg)
+      : targetArg;
+  const resolvedCwd = normalizeLogicalPath(resolve(cwd));
+  const resolvedTarget = normalizeLogicalPath(
+    isAbsolute(hostTarget) ? resolve(hostTarget) : resolve(cwd, hostTarget),
+  );
+  if (resolvedCwd !== resolvedTarget) return false;
+
+  const cwdCanonical = canonicalPath(cwd);
+  const targetCanonical = canonicalPath(
+    isAbsolute(hostTarget) ? resolve(hostTarget) : resolve(cwd, hostTarget),
+  );
+  return Boolean(cwdCanonical && targetCanonical && cwdCanonical === targetCanonical);
+}
+
+function normalizeLogicalPath(value: string): string {
+  const normalized =
+    process.platform === "win32" ? value.replace(/\\/g, "/").toLowerCase() : value;
+  return normalized.length > 1 && normalized.endsWith("/")
+    ? normalized.replace(/\/+$/, "")
+    : normalized;
+}
+
+function unwrapSimpleCommandWords(argv: readonly string[]): string[] {
   let words = [...argv];
   for (;;) {
     if (words[0] === "command") {
       let index = 1;
       while (words[index] !== undefined && /^-p+$/.test(words[index] ?? "")) index += 1;
       if (words[index] === "--") index += 1;
-      if (index >= words.length || words[index]?.startsWith("-")) return words[0];
+      if (index >= words.length || words[index]?.startsWith("-")) return [words[0]];
       words = words.slice(index);
       continue;
     }
     if (words[0] === "builtin") {
       const index = words[1] === "--" ? 2 : 1;
-      if (index >= words.length) return words[0];
+      if (index >= words.length) return [words[0]];
       words = words.slice(index);
       continue;
     }
     if (words[0] === "noglob") {
-      if (words.length <= 1) return words[0];
+      if (words.length <= 1) return [words[0]];
       words = words.slice(1);
       continue;
     }
-    return words[0];
+    return words;
   }
+}
+
+function normalizedSimpleCommandName(argv: readonly string[]): string | undefined {
+  return unwrapSimpleCommandWords(argv)[0];
 }
 
 type GitDirectoryState = "none" | "trusted" | "unsafe";

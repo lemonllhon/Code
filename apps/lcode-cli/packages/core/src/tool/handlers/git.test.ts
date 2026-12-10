@@ -101,3 +101,40 @@ test("bind conflict requests current facts without implying an immutable account
     false,
   );
 });
+
+test("Git ls-remote exposes network-domain read-only concurrency in trusted repos while keeping approval and untrusted repo guards", async () => {
+  const entry = createGitToolEntry();
+  const trustedCap = entry.resolvePermissionCapability!(
+    { action: "ls-remote", remote: "origin", refs: ["refs/heads/main"] },
+    { workingDirectory: process.cwd(), workspaceRoot: process.cwd() },
+  );
+  assert.deepEqual(trustedCap, {
+    concurrentSafe: true,
+    destructive: false,
+    readOnly: true,
+    riskLevel: "low",
+    sideEffectScope: "network",
+    permission: {
+      needsApproval: true,
+      riskLevel: "low",
+      sideEffectScope: "network",
+    },
+  });
+
+  // Untrusted / unknown cwd must fall back to default exclusive high-risk metadata.
+  assert.equal(
+    entry.resolvePermissionCapability!(
+      { action: "ls-remote", remote: "origin" },
+      { workingDirectory: "", workspaceRoot: "" },
+    ),
+    undefined,
+  );
+  // Mutating network actions remain exclusive.
+  assert.equal(
+    entry.resolvePermissionCapability!(
+      { action: "push", remote: "origin", refs: ["refs/heads/main"] },
+      { workingDirectory: process.cwd(), workspaceRoot: process.cwd() },
+    ),
+    undefined,
+  );
+});

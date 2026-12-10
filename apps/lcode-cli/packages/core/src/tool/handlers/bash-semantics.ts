@@ -43,7 +43,7 @@ export function isRuntimeReadOnlyBashCommand(
   const analysis = analyzeBashCommand(command);
   if (!isBashCommandPermissionSafe(analysis)) return false;
   if (analysis.commands.length === 0) return false;
-  if (analysisContainsGitAndDirectoryChange(analysis.commands)) return false;
+  if (analysisContainsGitAndDirectoryChange(analysis.commands, context)) return false;
   if (analysisContainsGitCommand(analysis.commands) && isGitRuntimeContextUnsafe(context))
     return false;
 

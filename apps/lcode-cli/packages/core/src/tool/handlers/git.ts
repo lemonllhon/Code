@@ -9,6 +9,7 @@ import { gitAccountOperationSchema, gitAccountOperationResultSchema } from "@lco
 import type { AgentRuntimeDeps } from "../../runtime/types.js";
 import type { ToolEntry } from "../types.js";
 import { resolveToolWorkingDirectory } from "../path-policy.js";
+import { isGitRuntimeContextUnsafe } from "./bash-git-runtime-safety.js";
 import { bashToolEntry } from "./bash.js";
 import { toBashOutput } from "./bash-output.js";
 
@@ -62,7 +63,7 @@ export function createGitToolEntry(
         "inspect and bind require url: the exact remote URL, not a remote name or a repository overview. If unknown, read it with Bash git remote get-url --all <remote> (add --push for push targets); inspect each actual target URL. Never guess it. bind also requires username and the current expectedRevision from inspect.",
         "Before network operations, use inspect when current account facts are needed to compare user-approved preferences from project memory; ordinary model steps do not preload Git accounts. Inspect returns current URL candidates/revision; bind the specified username/auth with that revision when necessary. A remembered preference is intent, not credentials or write approval. Execution authenticates again. Do not guess from repository owner/author, switch helpers, or silently replace a stale account.",
         "A binding conflict requires a fresh inspect; it does not mean an existing account cannot be reselected. Only fetch, push and ls-remote accept timeout. A successful public ls-remote proves read access only, not authenticated push permission. A local helper refusal is not evidence that a network authentication failure has recovered.",
-        "Fetch/Push for the same target share the Host binding. Distinct repositories and multi-remote targets remain separate. No shell pipelines, truncation, forced push or automatic retry.",
+        "Fetch/Push for the same target share the Host binding. Distinct repositories and multi-remote targets remain separate. Batch independent inspect or ls-remote calls across distinct remotes/repositories in parallel in one response. No shell pipelines, truncation, forced push or automatic retry.",
       ].join("\n"),
     },
     inputSchema: z.toJSONSchema(gitToolInputSchema) as JsonSchema,
@@ -122,17 +123,58 @@ export function createGitToolEntry(
     },
     resolvePermissionRulePolicy: undefined,
     resolveTimeoutBudgetMs: undefined,
-    resolvePermissionCapability: (input) =>
-      (input as { action?: string })?.action === "inspect"
-        ? {
-            concurrentSafe: true,
-            readOnly: true,
-            needsApproval: false,
-            sideEffectScope: "none",
+    // 原因：此前仅 action=inspect 声明并发只读，导致模型同轮发出的多路 Git ls-remote 被当作 workspace 独占写屏障串行排队；
+    // 修复依据：在受信本地 Git 元数据目录下将 ls-remote 声明为 network 域只读并发（保留 needsApproval: true 审批契约，
+    // 仅在 Full Access 或 allow 规则预检通过后并行放行），fetch/push 继续保持独占屏障。
+    resolvePermissionCapability: (input, context) => {
+      const action = (input as { action?: unknown })?.action;
+      if (action === "inspect") {
+        return {
+          concurrentSafe: true,
+          readOnly: true,
+          needsApproval: false,
+          sideEffectScope: "none",
+          riskLevel: "low",
+          permission: { needsApproval: false, sideEffectScope: "none", riskLevel: "low" },
+        };
+      }
+      if (action === "ls-remote") {
+        if (!context?.workingDirectory) return undefined;
+        const parsed = gitToolInputSchema.safeParse(input);
+        if (!parsed.success || parsed.data.action !== "ls-remote") return undefined;
+        let cwd: string;
+        try {
+          cwd = resolveToolWorkingDirectory(parsed.data.cwd, {
+            workingDirectory: context.workingDirectory,
+            workspaceRoot: context.workspaceRoot ?? context.workingDirectory,
+            operation: "execute",
+          });
+        } catch {
+          return undefined;
+        }
+        if (
+          isGitRuntimeContextUnsafe({
+            workingDirectory: cwd,
+            workspaceRoot: context.workspaceRoot,
+          })
+        ) {
+          return undefined;
+        }
+        return {
+          concurrentSafe: true,
+          destructive: false,
+          readOnly: true,
+          riskLevel: "low",
+          sideEffectScope: "network",
+          permission: {
+            needsApproval: true,
             riskLevel: "low",
-            permission: { needsApproval: false, sideEffectScope: "none", riskLevel: "low" },
-          }
-        : undefined,
+            sideEffectScope: "network",
+          },
+        };
+      }
+      return undefined;
+    },
     handler: async (input, context) => {
       const parsed = gitToolInputSchema.parse(input);
       const cwd = resolveToolWorkingDirectory(parsed.cwd, {

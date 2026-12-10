@@ -14,10 +14,13 @@ import {
 
 export async function collectWorkspacePatches(readInput) {
   // pnpm 10 的补丁所有者已经迁移到 workspace 配置；读取旧 package.json 字段会丢失发行声明。
+  // 修复：.gitattributes 规定 *.patch text eol=lf，Windows autocrlf 旧检出可能保留 CRLF，
+  // 统一按 UTF-8 LF 归一化计算补丁摘要，确保与 Git 提交对象及 inputs 哈希口径一致。
   const workspace = YAML.parse((await readInput("pnpm-workspace.yaml")).toString("utf8"));
   const patches = [];
   for (const [name, file] of Object.entries(workspace?.patchedDependencies ?? {})) {
-    patches.push({ package: name, file, sha256: hashBytes(await readInput(file)) });
+    const normalizedPatch = (await readInput(file)).toString("utf8").replaceAll("\r\n", "\n");
+    patches.push({ package: name, file, sha256: hashBytes(normalizedPatch) });
   }
   return patches;
 }

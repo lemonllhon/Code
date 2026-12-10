@@ -18,6 +18,16 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### 补丁 LF 哈希归一化与确定性发版预检（2026-12-10）
+
+- **补丁文本跨平台 LF 摘要一致性**：`scripts/generate-third-party-notices.mjs` 的 `collectWorkspacePatches` 是 `third-party/inventory.json` 中 `patches[].sha256` 的唯一生成所有者。对 `pnpm-workspace.yaml` `patchedDependencies` 声明的 `.patch` 补丁文件统一按 UTF-8 `CRLF -> LF` 归一化后计算 SHA-256，与 `.gitattributes`（`*.patch text eol=lf`）及 `inputs` 字段口径保持一致，避免 Windows `core.autocrlf=true` 历史工作树检出写入 CRLF 摘要。上游原始许可文件、`copied` 源码快照与 `THIRD-PARTY-NOTICES.md` 继续保持字节精确校验。
+- **确定性发版准备入口 `pnpm release:prepare`**：`scripts/prepare-release.mjs` 作为本地发版前预检与确定性构建比对的单入口编排器，不新建第二套校验规则，全部复用 `check-workspace-freshness.mjs`、`third-party-notices.mjs`、`generate-third-party-notices.mjs`、`verify-release-inputs.mjs` 与 `build-mobile-web.mjs`：
+  - `--version=X.Y.Z`：校验 semver 并更新根 `package.json` 版本号；当除 `package.json` 外的全部 `third-party/inventory.json` 输入与 `THIRD-PARTY-NOTICES.md` 均已通过 `readVerifiedNotices` 校验且未指定 `--full-notices` 时，仅增量同步 `inputs["package.json"]` 的 LF SHA-256，否则调用 `generateThirdPartyNotices` 全量刷新声明与库存。
+  - `--files=...` / 默认发行文件集：对修改的发行文件执行 `oxfmt --check`（传 `--format` 时先运行 `oxfmt --write`）；传 `--stage` 时显式 `git add --` 指定发行文件（绝不触碰工作区无关未提交文件）并调用 `verifyReleaseInputs({ source: "index" })` 核验暂存树。
+  - `--mobile-web`：在生产态（`LCODE_ENV=production`）下连续执行两次 `build:mobile-web`，对两次 `cfworker-remote/public` 全量文件逐一比对相对路径与 SHA-256（要求 `0` 差异、`0` 个 `.map` sourcemap 文件，并校验产物非空），随后执行 `cfworker-remote` 的 `typecheck` 与 `test`。
+  - 输出结构化 JSON 报告，任一阶段失败即以非零退出码终止；该命令不自动创建 `git commit`、不打 tag、不执行远端 `git push`。
+- **验收场景**：Windows CRLF `.patch` 工作树字节与 LF Git 对象字节在 `collectWorkspacePatches` 下生成完全一致的 `sha256`；`prepare-release.mjs` 在隔离 Git 夹具中完成版本递增、增量库存同步、无关脏文件保护、`--source=index` 暂存校验及异常阻断。
+
 ### 发布中途更换推送目标
 
 用户更新当前推送目标时，Agent 在下一次推送前按最新指令核对目标仓库和原定发布对象。用户只指定新目标时，更新该项推送的远端，保留原定 ref。只有用户明确要求向多个位置发布时，才将旧目标与新目标列为并行目的地。按实际 push URL 核对远端别名。计划应反映更正后的目标，原始步骤及已发生的远端结果留在会话记录。远端拒绝或连接失败时报告其结果，转推其他目的地需要用户指令。

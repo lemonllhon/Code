@@ -10,7 +10,7 @@ export function createBashProviderDescription(input: {
   return [
     "Run commands in the active Shell shown in context; use that shell's syntax.",
     "",
-    "- Prefer absolute paths. Cwd persists, but environment variables and functions do not. Compound `cd` can prompt for approval. POSIX shells load profiles; PowerShell runs noninteractively without profiles.",
+    "- Prefer absolute paths. Commands start in the current working directory—omit redundant leading `cd` to the current workspace root so read-only commands stay concurrent and daemon-accelerated. Cwd persists, but environment variables and functions do not. Compound `cd` can prompt for approval. POSIX shells load profiles; PowerShell runs noninteractively without profiles.",
     "- Run verification/release checks separately or fail fast, preserving every exit status. Check PowerShell `$LASTEXITCODE` immediately after native commands and quote Git revisions with braces (e.g. `'refs/tags/v1.2.3^{}'`).",
     "- Let long-running build, typecheck, and test commands stream live output instead of buffering everything behind tail-only pipes (e.g. `Select-Object -Last`, `| tail`) or silent file redirection; when capturing logs, prefer `Tee-Object` or `tee` so progress stays visible (without `set -o pipefail`, `| tail` also masks upstream non-zero exit codes as 0).",
     "- PowerShell uses `$env:NAME`, `Set-Location -LiteralPath`, `& 'executable path'` and `$null`. Use script files for complex code. Avoid POSIX assignments, heredocs and `/dev/null`. PowerShell 5.1 lacks `&&`/`||` and passes native arguments differently from 7.",
