@@ -1,4 +1,7 @@
-import { runMultiSessionSendCases } from "./multi-session-send-cases.mjs";
+import {
+  runExistingSessionSubmitCases,
+  runMultiSessionSendCases,
+} from "./multi-session-send-cases.mjs";
 import { runDraftAttachmentCases } from "./draft-attachment-and-branch-cases.mjs";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -116,46 +119,7 @@ test("真实 ConversationComposer 的新旧会话回车及按钮发送", { timeo
     }
   }
   await runMultiSessionSendCases(t, browser, url);
-  await t.test("发送失败保留原输入，明确错误后可以重试", async () => {
-    await page.goto(url);
-    await page.getByTestId("v4-composer-input").waitFor();
-    await page.evaluate(() => {
-      globalThis.__sendFixture.fail = true;
-    });
-    const editor = page.getByTestId("v4-composer-input");
-    await editor.fill("失败时保留内容");
-    await editor.press("Enter");
-    await page.getByRole("alert").waitFor();
-    assert.equal(await editor.innerText(), "失败时保留内容");
-    await page.evaluate(() => {
-      globalThis.__sendFixture.fail = false;
-    });
-    await page.getByTestId("v4-composer-send").click();
-    await page
-      .locator('[data-v4-timeline-message-layer="true"]')
-      .getByText("失败时保留内容", { exact: true })
-      .waitFor();
-  });
-  await t.test("等待发送结果期间不重复发送，也不清除新输入", async () => {
-    await page.goto(`${url}?existing`);
-    const editor = page.getByTestId("v4-composer-input");
-    await editor.waitFor();
-    await page.evaluate(() => {
-      globalThis.__sendFixture.hold = true;
-    });
-    await editor.fill("等待结果的消息");
-    await editor.press("Enter");
-    await page.waitForFunction(() => globalThis.__sendFixture.calls.length === 1);
-    assert.equal(await page.getByTestId("v4-composer-send").isDisabled(), true);
-    await editor.fill("发送期间的新输入");
-    await page.evaluate(() => globalThis.__sendFixture.release());
-    await page
-      .locator('[data-v4-timeline-message-layer="true"]')
-      .getByText("等待结果的消息", { exact: true })
-      .waitFor();
-    assert.equal(await editor.innerText(), "发送期间的新输入");
-    assert.equal(await page.evaluate(() => globalThis.__sendFixture.calls.length), 1);
-  });
+  await runExistingSessionSubmitCases(t, page, url);
   for (const width of [1280, 390]) {
     for (const english of [false, true]) {
       await t.test(

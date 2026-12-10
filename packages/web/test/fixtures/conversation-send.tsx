@@ -41,7 +41,6 @@ import {
   V4ConversationContext,
   type V4ConversationContextValue,
 } from "@/features/conversation/timeline/V4ConversationContext.js";
-import { LiveOutputRateRegistry } from "@/features/composer/core/liveOutputRateRegistry.js";
 import { SessionDataLayer } from "@/features/conversation/transport/sessionDataLayer.js";
 import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
 import type { ConversationDropTargetController } from "@/features/composer/core/conversationDropTarget.js";
@@ -219,7 +218,19 @@ if (query.has("quick"))
     remoteSessionId: remoteAttachments ? "remote-folder-session" : undefined,
   });
 const context = {
-  layer: { liveOutputRates: new LiveOutputRateRegistry() },
+  layer: new SessionDataLayer({
+    transport: {
+      subscribe: async () => ({
+        ack: { subscriptionId: "noop", logEpoch: "fixture", mode: "snapshot" },
+      }),
+      activate: () => {},
+      unsubscribe: async () => {},
+      onFrame: () => () => {},
+      onAssemblyFault: () => () => {},
+      onRuntimeRestart: () => () => {},
+      plans: async () => ({ plans: [], atSeq: 0, atLogEpoch: "fixture" }),
+    } as unknown as ConversationTransport,
+  }),
 } as unknown as V4ConversationContextValue;
 
 function ProjectlessSendFixture() {

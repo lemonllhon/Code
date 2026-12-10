@@ -557,16 +557,11 @@ function KeyboardPlugin({
           return true;
         }
 
-        // IME 正在组合中（如中文输入法），不拦截
-        if (event.isComposing) {
-          return false;
-        }
-
-        const text = getEditorMarkdown(editor.getEditorState());
-
-        // 作用域改绑层：用户键位表优先于内置默认。
-        // 命中换行 → 放行 Lexical 插段落；命中发送 → 走与主链等价的门禁分支；
-        // 未命中 → 落到下方主链（含反转投递 / 修饰组合换行 / 视口门禁）。
+        if (event.isComposing || editor.isComposing()) return false;
+        // 原因：KEY_ENTER_COMMAND 在 updateEditorSync 事务内执行，editor.getEditorState() 仍指向旧快照，提交收尾会误推进 contentRevisionRef。
+        // 修复依据：直接从当前活动更新态读取 $getPromptMarkdown()。
+        const text = $getPromptMarkdown();
+        // 作用域改绑层：用户键位表优先于内置默认（newline 放行换行，send 走发送门禁，未命中落入下方主链）。
         const composerEffective = composerEffectiveRef.current;
         const scopedAction = resolveComposerKeyAction(event, composerEffective);
         if (scopedAction === "newline") {

@@ -104,7 +104,6 @@ import { ConversationCommitMessageButton } from "@/features/composer/core/Conver
 import { logger } from "@/shared/lib/logger.js";
 import { runUserAction, startUserAction } from "@/shared/lib/userActionTelemetry.js";
 import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
-import type { ComposerMentionPrefill } from "@/features/conversation/store/lcodeSessionStoreTypes.js";
 import {
   FileDisplayIcon,
   resolveFileDisplayDescriptor,
@@ -143,6 +142,15 @@ import {
   V4_DRAFT_SCOPE_ROOT,
   type V4ComposerDraft,
 } from "@/features/composer/core/composerDraftStore.js";
+import {
+  applyComposerRestoreRequestToComposer,
+  applyExternalTextInsertRequestToComposer,
+  restorePersistedComposerDraftIntoInput,
+  shouldOptimisticallyClearComposerOnSubmit,
+  type ComposerRestoreRequest,
+  type ExternalTextInsertRequest,
+} from "@/features/composer/core/composerDraftRestoration.js";
+export type { ComposerRestoreRequest };
 import {
   resolveOppositeFollowupDelivery,
   resolveFollowupModifierTooltip,
@@ -234,164 +242,6 @@ function getComposerAttachmentTypeLabel(filename: string, mimeType: string): str
     return leaf.slice(dotIndex + 1).toUpperCase();
   }
   return (mimeType.split("/").at(-1) ?? mimeType).toUpperCase();
-}
-
-interface ExternalTextInsertRequest {
-  requestId: number;
-  text: string;
-  mention?: ComposerMentionPrefill;
-  mode?: "replace" | "prepend-if-missing" | "append";
-}
-
-function restorePersistedComposerDraftIntoInput({
-  draft,
-  inputApi,
-  onEditorStateError,
-}: {
-  draft: Pick<V4ComposerDraft, "editorStateJson" | "mention" | "text">;
-  inputApi: Pick<
-    LexicalChatInputHandle,
-    "getMarkdown" | "setEditorStateJson" | "setMention" | "setText"
-  >;
-  onEditorStateError?: (error: unknown) => void;
-}): string {
-  if (draft.editorStateJson) {
-    try {
-      inputApi.setEditorStateJson(draft.editorStateJson);
-      return inputApi.getMarkdown();
-    } catch (error) {
-      onEditorStateError?.(error);
-    }
-  }
-  if (draft.mention && draft.text.startsWith(draft.mention.markdown)) {
-    // Workspace 插件详情会卸载聊天 Composer。结构化 mention 必须从共享草稿事实源恢复，
-    // 不能只依赖一次性插入事件，否则重挂载时会退化成 canonical 普通文本。
-    inputApi.setMention(draft.mention, draft.text.slice(draft.mention.markdown.length));
-    return draft.text;
-  }
-  inputApi.setText(draft.text);
-  return draft.text;
-}
-
-function applyExternalTextInsertRequestToComposer({
-  appliedRequestId,
-  inputApi,
-  request,
-  requestFocus,
-  scheduleDraftPersist,
-  updateText,
-}: {
-  appliedRequestId: number | null;
-  inputApi: Pick<
-    LexicalChatInputHandle,
-    | "getMarkdown"
-    | "appendText"
-    | "prependMentionIfMissing"
-    | "setMention"
-    | "setText"
-    | "setTextWithPluginMentions"
-  > | null;
-  request: ExternalTextInsertRequest | null | undefined;
-  requestFocus: () => void;
-  scheduleDraftPersist: () => void;
-  updateText: (text: string) => void;
-}): number | null {
-  if (!request || request.requestId === appliedRequestId) {
-    return appliedRequestId;
-  }
-  if (!inputApi) {
-    return appliedRequestId;
-  }
-  if (request.mode === "append") {
-    // 根因：失败预填不能替换现有富文本草稿；使用节点级追加保留提及、附件和当前编辑。
-    inputApi.appendText(`${inputApi.getMarkdown() ? "\n\n" : ""}${request.text}`);
-    updateText(inputApi.getMarkdown());
-    scheduleDraftPersist();
-    requestFocus();
-    return request.requestId;
-  }
-  if (request.mode === "prepend-if-missing" && request.mention) {
-    if (!inputApi.prependMentionIfMissing(request.mention)) {
-      return request.requestId;
-    }
-    // Bug 原因：安装完成后若回放点击时保存的旧 prompt，会覆盖用户安装期间的编辑。
-    // 节点级前置保留编辑器当前的 mention 与段落结构，再从编辑器读取 canonical 草稿。
-    updateText(inputApi.getMarkdown());
-    scheduleDraftPersist();
-    requestFocus();
-    return request.requestId;
-  }
-  if (request.mention && request.text.startsWith(request.mention.markdown)) {
-    // 根因：商店试用以前只传 canonical 文本，Lexical 无法知道开头链接是结构化 Plugin mention。
-    // request 同时携带 display-only 节点数据；发送与草稿事实源仍使用 request.text 原文。
-    inputApi.setMention(request.mention, request.text.slice(request.mention.markdown.length));
-  } else if (request.text.includes("](plugin://")) {
-    // 推荐任务可在正文中组合多个插件；按原位置构造成真实提及节点。
-    inputApi.setTextWithPluginMentions(request.text);
-  } else {
-    inputApi.setText(request.text);
-  }
-  updateText(request.text);
-  scheduleDraftPersist();
-  requestFocus();
-  return request.requestId;
-}
-
-export interface ComposerRestoreRequest {
-  requestId: number;
-  sessionId: string;
-  workspaceKey: string;
-  inputKind: "sendText" | "sendGoalCommand";
-  text: string;
-  attachments: readonly AttachmentRef[];
-  config?: Pick<V4ComposerDraft, "mode" | "planEnabled" | "modelSelection">;
-}
-
-function applyComposerRestoreRequestToComposer({
-  appliedRequestId,
-  currentSessionId,
-  currentWorkspaceKey,
-  hasDraftContent,
-  inputApi,
-  request,
-  requestFocus,
-  restoreSessionOwnedAttachments,
-  restoreDraftConfig,
-  scheduleDraftPersist,
-  updateText,
-}: {
-  appliedRequestId: number | null;
-  currentSessionId: string | null;
-  currentWorkspaceKey: string;
-  hasDraftContent: boolean;
-  inputApi: Pick<LexicalChatInputHandle, "setText"> | null;
-  request: ComposerRestoreRequest | null | undefined;
-  requestFocus: () => void;
-  restoreSessionOwnedAttachments: (attachments: readonly AttachmentRef[]) => boolean;
-  restoreDraftConfig?: (config: NonNullable<ComposerRestoreRequest["config"]>) => void;
-  scheduleDraftPersist: () => void;
-  updateText: (text: string) => void;
-}): number | null {
-  if (!request || request.requestId === appliedRequestId) {
-    return appliedRequestId;
-  }
-  if (
-    request.sessionId !== currentSessionId ||
-    request.workspaceKey !== currentWorkspaceKey ||
-    hasDraftContent ||
-    !inputApi
-  ) {
-    return appliedRequestId;
-  }
-  if (!restoreSessionOwnedAttachments(request.attachments)) {
-    return appliedRequestId;
-  }
-  inputApi.setText(request.text);
-  updateText(request.text);
-  if (request.config) restoreDraftConfig?.(request.config);
-  scheduleDraftPersist();
-  requestFocus();
-  return request.requestId;
 }
 
 function arePromptHistoryEntriesEqual(left: readonly string[], right: readonly string[]): boolean {
@@ -622,10 +472,6 @@ function ConversationComposerImpl({
   const renderedDraftResetRef = useRef(draftResetVersion);
   renderedDraftResetRef.current = draftResetVersion;
   const lastDraftResetRef = useRef({ workspaceKey, version: draftResetVersion });
-  const draftWasResetRef = useRef(false);
-  draftWasResetRef.current =
-    lastDraftResetRef.current.workspaceKey === workspaceKey &&
-    lastDraftResetRef.current.version !== draftResetVersion;
 
   const configPickerScopeKey = `${workspaceKey}\0${draftScopeId}`;
   const [text, setText] = useState("");
@@ -1160,6 +1006,7 @@ function ConversationComposerImpl({
   });
   const draftPersistTimerRef = useRef<number | null>(null);
   const suppressDraftPersistRef = useRef(false);
+  const hasHydratedDraftTargetRef = useRef(false);
 
   const snapshotDraftOfEditor = useCallback((): {
     text: string;
@@ -1402,9 +1249,11 @@ function ConversationComposerImpl({
       previousTarget.scopeId !== draftScopeId ||
       previousTarget.workspacePath !== workspacePath ||
       previousTarget.workspaceIdentity !== workspaceIdentity;
-    // 原因：请求在途时 callback 变化曾触发同 scope 恢复，把已提交正文写回编辑器。
-    // 真实 scope promotion 仍读取新 owner 草稿，后续输入因此能随会话交接。
-    if (!targetChanged && (suppressDraftPersistRef.current || draftWasResetRef.current)) return;
+    // 原因：草稿恢复只应在首次挂载或真实 workspace/scope 切换时触发；
+    // 原实现仅在请求在途（suppressDraftPersistRef=true）拦截同 scope 重入，落定后若依赖回调变化仍可能将旧草稿回填编辑器。
+    // 修复依据：首次挂载后由 hasHydratedDraftTargetRef 严格限制，同 scope（!targetChanged）不再重复回填。
+    if (!targetChanged && hasHydratedDraftTargetRef.current) return;
+    hasHydratedDraftTargetRef.current = true;
     let transferredDraft: ReturnType<typeof snapshotDraftOfEditor> | null = null;
     if (targetChanged && !suppressDraftPersistRef.current) {
       if (draftPersistTimerRef.current !== null) {
@@ -1738,13 +1587,8 @@ function ConversationComposerImpl({
       };
       const restoreSubmittedDraft = () => {
         if (!draftSubmissionClaimed) return;
-        // 用户在等待期间已经产生更新时，当前完整正文是更新后的事实；旧失败回包不能覆盖。
-        if (contentRevisionRef.current === cleanupRevision) {
-          updateComposerContent(submittedDraft);
-        }
-        suppressDraftPersistRef.current = false;
-        draftSubmissionClaimed = false;
-        if (editorClearedOptimistically && contentRevisionRef.current === cleanupRevision) {
+        const unchangedSinceSubmit = contentRevisionRef.current === cleanupRevision;
+        if (editorClearedOptimistically && unchangedSinceSubmit) {
           if (submittedDraft.editorStateJson) {
             inputApiRef.current?.setEditorStateJson(submittedDraft.editorStateJson);
           } else {
@@ -1753,6 +1597,17 @@ function ConversationComposerImpl({
           updateText(submittedDraft.text);
           editorClearedOptimistically = false;
         }
+        // 用户在等待期间已经产生更新时，当前完整正文是更新后的事实；旧失败回包不能覆盖。
+        // 放在编辑器回填之后同步完整 submittedDraft（含 editorStateJson），避免回填触发的 onChange 冲掉富文本节点快照。
+        if (unchangedSinceSubmit) {
+          if (draftPersistTimerRef.current !== null) {
+            window.clearTimeout(draftPersistTimerRef.current);
+            draftPersistTimerRef.current = null;
+          }
+          updateComposerContent(submittedDraft);
+        }
+        suppressDraftPersistRef.current = false;
+        draftSubmissionClaimed = false;
       };
       const finalizeSubmittedDraft = () => {
         if (!draftSubmissionClaimed) return;
@@ -1836,11 +1691,18 @@ function ConversationComposerImpl({
           }
         }
         claimSubmittedDraft();
-        if (draftMode || requestedDelivery === "startNow") {
-          // 原子抢占需要等旧 turn 退出并提交新 TurnStarted ACK；
-          // 若编辑器也等整条链路才清空，用户会误以为快捷键未生效。
-          // 草稿首发还需等待工作树准备；先清空可见正文，下一条输入仍可编辑。
-          // 命令拒绝时只恢复未继续编辑的冻结 editor state。
+        // 原因：已有会话普通回车续发（draftMode=false 且无 requestedDelivery）原先不走乐观清空，
+        // 在 await 让出微任务与等待 ~200ms RPC ACK 期间，IME/Lexical 尾随状态收尾触发 onChange 会推进 contentRevisionRef，
+        // 导致 ACK 返回时误判为用户已输入新草稿而跳过 clear()，已发送正文残留在输入框。
+        // 修复依据：除需先弹暂停队列选择框的首次 choice 门禁外，统一在提交边界立即清空编辑器并锚定 cleanupRevision；
+        // 被拦截、需确认或发送异常时由 restoreSubmittedDraft() 在无新输入前提下原样回滚。
+        if (
+          shouldOptimisticallyClearComposerOnSubmit({
+            draftMode,
+            inputRoutingMode: snapshotRef.current?.inputRouting.mode,
+            heldQueueDisposition,
+          })
+        ) {
           inputApiRef.current?.clear();
           updateText("");
           cleanupRevision = contentRevisionRef.current;
@@ -2000,7 +1862,9 @@ function ConversationComposerImpl({
   // 由 submit 成功后经 inputApiRef.clear() 清空——失败时草稿留在输入框。
   const handleEditorSubmit = useCallback(
     (value: string) => {
-      textRef.current = value;
+      // 原因：直接写 textRef.current = value 不会同步推进 contentRevisionRef 和受控 text 状态，
+      // 易与同拍稍后到达的 Lexical update listener 产生版本错位。统一经 updateText 对齐提交基线。
+      updateText(value);
       const reverseDelivery = reversePointerDeliveryRef.current;
       reversePointerDeliveryRef.current = false;
       const followupMode = snapshotRef.current?.config.followupMode;
@@ -2012,13 +1876,13 @@ function ConversationComposerImpl({
       );
       return false;
     },
-    [submit],
+    [submit, updateText],
   );
 
   const handleModifiedEditorSubmit = useCallback(
     (value: string) => {
       const followupMode = snapshotRef.current?.config.followupMode;
-      textRef.current = value;
+      updateText(value);
       // inputRouting 在 turn 启动初期可能仍为 startNow，不能用它
       // 推断空闲。组合键始终表达单次反向 delivery；空闲时 CLI 自然 startNow。
       void submit(
@@ -2029,7 +1893,7 @@ function ConversationComposerImpl({
       );
       return false;
     },
-    [submit],
+    [submit, updateText],
   );
 
   const handleClearQueueSend = useCallback(() => {
