@@ -4,6 +4,11 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  executeArchivedTaskDelete,
+  executeArchivedTasksBatchDelete,
+  executeTaskServiceDelete,
+} from "./singleTaskPermanentCleanup.js";
+import {
   Emitter,
   Event,
   emitNetworkTelemetryObservation,
@@ -2662,60 +2667,41 @@ export function createLCodeTaskServiceAdapter(
         pruneTaskAdapterMemoryByWorkspace(memoryTables, workspaceKey(workspace));
       }
     },
-    async deleteTask(params): Promise<void> {
-      const meta = params.purgeHistory
-        ? await taskIndexRepo.purgeTaskHistory(params)
-        : await updateIndexedTaskState(params, { deleted: true });
-      setOverlay(params, { deleted: true });
-      // 用 task_deleted 通知所有观察端换代 deleted tombstone join 并携带 meta 去重。
-      emitWorkspaceTaskListChanged(params, meta, "task_deleted");
-    },
-
-    async deleteArchivedTask(params): Promise<boolean> {
-      const meta = await taskIndexRepo.deleteArchivedTask(params);
-      if (!meta) return false;
-      // 先持久化成功再写 overlay；否则失败项会被内存 deleted 标记提前隐藏。
-      setOverlay(params, { deleted: true });
-      emitWorkspaceTaskListChanged(params, meta, "task_deleted");
-      return true;
-    },
-
+    deleteTask: (params) =>
+      executeTaskServiceDelete({
+        agentService: options.lcodeAgentService,
+        taskIndexRepo,
+        updateIndexedTaskState,
+        setOverlay,
+        emitDeleted: (target, meta) => emitWorkspaceTaskListChanged(target, meta, "task_deleted"),
+        pruneTasks: (scope, ids) =>
+          pruneTaskAdapterMemoryByTasks(memoryTables, workspaceKey(scope), ids),
+        params,
+      }),
+    deleteArchivedTask: (params) =>
+      executeArchivedTaskDelete({
+        agentService: options.lcodeAgentService,
+        taskIndexRepo,
+        emitDeleted: (target, meta) => emitWorkspaceTaskListChanged(target, meta, "task_deleted"),
+        pruneTasks: (scope, ids) =>
+          pruneTaskAdapterMemoryByTasks(memoryTables, workspaceKey(scope), ids),
+        params,
+      }),
     async deleteArchivedTasks(params): Promise<LCodeArchivedTaskDeletionResult> {
-      const result: LCodeArchivedTaskDeletionResult = {
-        deletedTaskIds: [],
-        skippedTaskIds: [],
-        failedTaskIds: [],
-      };
-      const taskIds = [...new Set(params.taskIds)];
-      if (taskIds.length === 0) return result;
       const startedAt = Date.now();
-      for (const taskId of taskIds) {
-        const target = {
-          workspacePath: params.workspacePath,
-          workspaceIdentity: params.workspaceIdentity,
-          taskId,
-        };
-        try {
-          // 保留逐项事务与归档 guard：一项失败不能回滚其它成功项，也不能提前隐藏失败项。
-          const meta = await taskIndexRepo.deleteArchivedTask(target);
-          if (!meta) {
-            result.skippedTaskIds.push(taskId);
-            continue;
-          }
-          setOverlay(target, { deleted: true });
-          result.deletedTaskIds.push(taskId);
-        } catch (error) {
-          result.failedTaskIds.push(taskId);
-          logger.warn(undefined, "[ArchivedTaskDeletion] 批次目标删除失败", { ...target, error });
-        }
-      }
-      if (result.deletedTaskIds.length > 0) {
-        // 批次完成只广播一次 workspace 事件，使观察端换代 deleted membership 且避免全量重复重读。
-        emitWorkspaceTaskListChanged(params, undefined, "task_deleted");
-      }
+      const result = await executeArchivedTasksBatchDelete({
+        agentService: options.lcodeAgentService,
+        taskIndexRepo,
+        emitDeleted: (target, meta) => emitWorkspaceTaskListChanged(target, meta, "task_deleted"),
+        pruneTasks: (scope, ids) =>
+          pruneTaskAdapterMemoryByTasks(memoryTables, workspaceKey(scope), ids),
+        onItemFailure: (target, error) =>
+          logger.warn(undefined, "[ArchivedTaskDeletion] 批次目标删除失败", { ...target, error }),
+        params,
+      });
       logger.info(undefined, "[ArchivedTaskDeletion] batch completed", {
         workspaceKey: resolveWorkspaceKey(params),
-        requested: taskIds.length,
+        requested: new Set(params.taskIds).size,
         deleted: result.deletedTaskIds.length,
         skipped: result.skippedTaskIds.length,
         failed: result.failedTaskIds.length,

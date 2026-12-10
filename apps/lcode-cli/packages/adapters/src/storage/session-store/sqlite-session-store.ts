@@ -59,6 +59,7 @@ import { sessionTargetMethods } from "./store-target.js";
 import { auxiliaryStoreMethods } from "./store-auxiliary.js";
 import { worktreeCleanupMethods } from "./store-worktree-cleanup.js";
 import { workspaceCleanupMethods } from "./store-workspace-cleanup.js";
+import { taskCleanupMethods } from "./store-task-cleanup.js";
 import { worktreeRebindMethods } from "./store-worktree-rebind.js";
 import type { StoreMethods } from "./store-access.js";
 type ForkMethods = StoreMethods<typeof sessionForkMethods>;
@@ -131,6 +132,7 @@ export class SqliteSessionStore
   declare createSessionTaskLink: AuxiliaryMethods["createSessionTaskLink"];
   declare worktreeCleanup: StoreMethods<typeof worktreeCleanupMethods>["worktreeCleanup"];
   declare workspaceCleanup: StoreMethods<typeof workspaceCleanupMethods>["workspaceCleanup"];
+  declare taskCleanup: StoreMethods<typeof taskCleanupMethods>["taskCleanup"];
   declare worktreeRebind: StoreMethods<typeof worktreeRebindMethods>["worktreeRebind"];
   declare workflowJournalStore: WorkflowJournalMethods["workflowJournalStore"];
   declare hasWorkflowExecutionOwnerOrActiveRun: WorkflowJournalMethods["hasWorkflowExecutionOwnerOrActiveRun"];
@@ -411,6 +413,7 @@ for (const methods of [
   auxiliaryStoreMethods,
   worktreeCleanupMethods,
   workspaceCleanupMethods,
+  taskCleanupMethods,
   worktreeRebindMethods,
   workflowJournalMethods,
   historyDiscoveryMethods,
@@ -421,10 +424,7 @@ for (const methods of [
     Object.defineProperty(SqliteSessionStore.prototype, name, { ...descriptor, enumerable: false });
   }
 }
-
-export function createSqliteSessionStore(
-  options: SqliteSessionStoreOptions = {},
-): SqliteSessionStore {
+export function createSqliteSessionStore(options: SqliteSessionStoreOptions = {}): SqliteSessionStore {
   return new SqliteSessionStore(options);
 }
 

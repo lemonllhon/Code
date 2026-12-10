@@ -112,6 +112,7 @@ import {
   lcodeSessionCloseResultSchema,
   lcodeSessionWorktreeCleanupResultSchema,
   lcodeSessionWorkspaceCleanupParamsSchema,
+  lcodeSessionTaskCleanupParamsSchema,
   lcodeSessionWorktreeRebindParamsSchema,
   lcodeSessionWorktreeRebindResultSchema,
   lcodeSessionCompactResultSchema,
@@ -4860,13 +4861,20 @@ export function createLCodeAgentService(
     },
 
     async cleanupWorktreeSessions(params) {
-      // 根因：维护查询借用了常规只读入口，项目没有会话消费者时也会长期驻留。
       return processManager.withMaintenanceClient(params, (client) =>
-        client.request(
-          lcodeProtocolMethods.sessionWorktreeCleanup,
-          params.cleanup,
-          lcodeSessionWorktreeCleanupResultSchema,
-        ),
+        client.request(lcodeProtocolMethods.sessionWorktreeCleanup, params.cleanup, lcodeSessionWorktreeCleanupResultSchema),
+      );
+    },
+    async rebindWorktreeSessions(params) {
+      const rebind = lcodeSessionWorktreeRebindParamsSchema.parse(params.rebind);
+      if (
+        !sameRuntimeWorkspacePath(params.workspacePath, rebind.originWorkspacePath) ||
+        (params.workspaceIdentity?.trim() || "") !== (rebind.originWorkspaceIdentity?.trim() || "")
+      )
+        throw new Error("scope-mismatch: runtime rebind must use the origin workspace maintenance lane");
+      // 原因与修复依据：工作树环境重绑只维护既有持久会话，改走临时维护租约避免在冷源工作区残留无租约进程。
+      return processManager.withMaintenanceClient(params, (client) =>
+        client.request(lcodeProtocolMethods.sessionWorktreeRebind, rebind, lcodeSessionWorktreeRebindResultSchema),
       );
     },
     async cleanupWorkspaceSessions(params) {
@@ -4875,35 +4883,21 @@ export function createLCodeAgentService(
         !sameRuntimeWorkspacePath(params.workspacePath, cleanup.workspacePath) ||
         (params.workspaceIdentity?.trim() || "") !== (cleanup.workspaceIdentity?.trim() || "")
       )
-        throw new Error(
-          "scope-mismatch: project cleanup must use its own workspace maintenance lane",
-        );
+        throw new Error("scope-mismatch: project cleanup must use its own workspace maintenance lane");
       // 原因与修复依据：冷态删除/组合清理走只读入口会残留无租约进程；改用维护租约在无消费者时立即回收。
       return processManager.withMaintenanceClient(params, (client) =>
-        client.request(
-          lcodeProtocolMethods.sessionWorkspaceCleanup,
-          cleanup,
-          lcodeSessionWorktreeCleanupResultSchema,
-        ),
+        client.request(lcodeProtocolMethods.sessionWorkspaceCleanup, cleanup, lcodeSessionWorktreeCleanupResultSchema),
       );
     },
-
-    async rebindWorktreeSessions(params) {
-      const rebind = lcodeSessionWorktreeRebindParamsSchema.parse(params.rebind);
+    async cleanupTaskSessions(params) {
+      const cleanup = lcodeSessionTaskCleanupParamsSchema.parse(params.cleanup);
       if (
-        !sameRuntimeWorkspacePath(params.workspacePath, rebind.originWorkspacePath) ||
-        (params.workspaceIdentity?.trim() || "") !== (rebind.originWorkspaceIdentity?.trim() || "")
+        !sameRuntimeWorkspacePath(params.workspacePath, cleanup.workspacePath) ||
+        (params.workspaceIdentity?.trim() || "") !== (cleanup.workspaceIdentity?.trim() || "")
       )
-        throw new Error(
-          "scope-mismatch: runtime rebind must use the origin workspace maintenance lane",
-        );
-      // 原因与修复依据：工作树环境重绑只维护既有持久会话，改走临时维护租约避免在冷源工作区残留无租约进程。
+        throw new Error("scope-mismatch: task cleanup must use its own workspace maintenance lane");
       return processManager.withMaintenanceClient(params, (client) =>
-        client.request(
-          lcodeProtocolMethods.sessionWorktreeRebind,
-          rebind,
-          lcodeSessionWorktreeRebindResultSchema,
-        ),
+        client.request(lcodeProtocolMethods.sessionTaskCleanup, cleanup, lcodeSessionWorktreeCleanupResultSchema),
       );
     },
 

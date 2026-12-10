@@ -23,7 +23,7 @@ import type {
 export type WindowHostControllerMutation =
   | { kind: "pin"; pinned: boolean }
   | { kind: "archive"; archived: boolean }
-  | { kind: "delete" }
+  | { kind: "delete"; purgeHistory?: boolean; purgeCliSession?: boolean }
   | { kind: "delete-archived" }
   | { kind: "mark-read"; expectedUnreadAt?: number }
   | { kind: "mark-unread" }

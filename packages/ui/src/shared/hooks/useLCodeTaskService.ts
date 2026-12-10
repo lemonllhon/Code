@@ -152,6 +152,32 @@ function flushPersistedSnapshotCache() {
   }
 }
 
+export function evictPersistedTaskSnapshotCache(params: {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  taskId: string;
+}): void {
+  ensurePersistedSnapshotCacheLoaded();
+  const prefix = `${params.workspacePath}::${params.workspaceIdentity ?? ""}::${params.taskId}::`;
+  let mutated = false;
+  for (const key of persistedSnapshotCache.keys()) {
+    if (key.startsWith(prefix)) {
+      persistedSnapshotCache.delete(key);
+      mutated = true;
+    }
+  }
+  if (latestSnapshotCache) {
+    for (const key of latestSnapshotCache.keys()) {
+      if (key.startsWith(prefix)) {
+        latestSnapshotCache.delete(key);
+      }
+    }
+  }
+  if (mutated) {
+    flushPersistedSnapshotCache();
+  }
+}
+
 function prunePersistedSnapshotCache() {
   const entries = [...persistedSnapshotCache.values()].sort(
     (left, right) => right.updatedAt - left.updatedAt,

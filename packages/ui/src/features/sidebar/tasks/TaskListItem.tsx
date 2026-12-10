@@ -6,6 +6,7 @@ import { taskProjectOwner } from "@/features/sidebar/tree/sidebarReferences.js";
 import { SidebarEntryInteraction } from "@/features/sidebar/tree/SidebarEntryInteraction.js";
 import { taskSidebarRef } from "@/features/sidebar/model/sidebarOrganization.js";
 import { useSidebarOrganization } from "@/features/sidebar/hooks/useSidebarOrganization.js";
+import { usePermanentTaskDeletion } from "@/features/sidebar/hooks/usePermanentTaskDeletion.js";
 /* eslint-disable max-lines -- task item 同时承载默认列表和 timeline 两行布局的共享交互，先保持动作链路集中避免归档/置顶回归。 */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -964,15 +965,14 @@ export function TaskListItemContextMenuContent({
   onForkCreated?: TaskForkNavigation;
 }) {
   const organization = useSidebarOrganization();
+  const handleDeleteTask = usePermanentTaskDeletion({ task, remoteSessionId });
   const workspaceActionsDisabled = useOptionalTabStore(
-    (state) =>
-      disableTaskActions || isWorkspaceReadOnly(state, task.workspacePath, task.workspaceIdentity),
+    (state) => disableTaskActions || isWorkspaceReadOnly(state, task.workspacePath, task.workspaceIdentity),
   );
   const workspaceActionsDisabledReason = workspaceActionsDisabled
     ? (disabledReason ?? intl.formatMessage({ id: "workspaceSidebar.unavailableLocalDirectory" }))
     : undefined;
-  // 收尾：「在分屏打开」仅桌面 shell（context 由 WorkspaceShellLayout 提供；
-  // 手机远控/无 Provider 环境默认 false → 菜单项整体不渲染）。
+  // 「在分屏打开」仅桌面 shell 提供；手机远控/无 Provider 环境默认 false 不渲染。
   const splitPaneEntry = useV4SplitPaneEntry();
   const splitPaneEntryEnabled = splitPaneEntry.enabled;
   const splitPaneTarget = useMemo(
@@ -1090,18 +1090,11 @@ export function TaskListItemContextMenuContent({
       taskNativeSessionLogFile={taskNativeSessionLogFile}
       disableTaskActions={workspaceActionsDisabled}
       disabledReason={workspaceActionsDisabledReason}
-      onTogglePinTask={() => {
-        onTogglePinTask(task.taskId, !isPinned);
-      }}
-      onStartRenameTask={() => {
-        onStartRenameTask(task.taskId, task.title);
-      }}
-      onArchiveTask={() => {
-        onArchiveTask(task.taskId);
-      }}
-      onMarkTaskAsUnread={() => {
-        onMarkTaskAsUnread(task.taskId);
-      }}
+      onTogglePinTask={() => onTogglePinTask(task.taskId, !isPinned)}
+      onStartRenameTask={() => onStartRenameTask(task.taskId, task.title)}
+      onArchiveTask={() => onArchiveTask(task.taskId)}
+      onDeleteTask={() => void handleDeleteTask()}
+      onMarkTaskAsUnread={() => onMarkTaskAsUnread(task.taskId)}
       onOpenInSplitPane={
         splitPaneEntryEnabled
           ? () => {

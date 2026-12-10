@@ -533,13 +533,13 @@ export interface ILCodeTaskService {
     bumpRuntimeEpoch?: boolean;
   }): Promise<void>;
 
-  /** 将已持久化 task 标记为列表不可见；CLI session 内容继续保留 */
+  /** 将已持久化 task 标记为列表不可见；传入 purgeCliSession 时物理清理 CLI 会话及内部子代理记录。 */
   deleteTask(params: {
     taskId: string;
     workspacePath: string;
     workspaceIdentity?: string;
-    /** CLI 已永久删除记录后清空 Host 内容投影，保留删除墓碑。 */
     purgeHistory?: boolean;
+    purgeCliSession?: boolean;
   }): Promise<void>;
   /** 永久删除 workspace 或指定项目组合的正文/诊断和 Host 内容投影。 */
   deleteWorkspaceTasks(params: {

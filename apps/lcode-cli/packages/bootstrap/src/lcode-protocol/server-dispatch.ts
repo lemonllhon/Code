@@ -5,9 +5,9 @@ import { workspaceFileMutationJournal } from "./workspace-file-mutation-journal.
 import { readWorkspaceIdleState } from "./workspace-idle-state.js";
 import type { ProtocolRuntimeResources } from "./runtime-resources.js";
 import { cleanupWorkspaceSessions } from "./workspace-session-cleanup.js";
+import { cleanupTaskSessions } from "./task-session-cleanup.js";
 import { cleanupWorktreeSessions } from "./worktree-session-cleanup.js";
 import { rebindWorktreeSessions } from "./worktree-session-rebind.js";
-
 import type { LCodeProtocolRequest, LCodeProtocolRequestId } from "@lcode/shared";
 import {
   parseSessionsIndexTopic,
@@ -288,6 +288,8 @@ export async function dispatchRequest(
       return await cleanupWorktreeSessions(host.context, request.params);
     case lcodeProtocolMethods.sessionWorkspaceCleanup:
       return await cleanupWorkspaceSessions(host.context, request.params);
+    case lcodeProtocolMethods.sessionTaskCleanup:
+      return await cleanupTaskSessions(host.context, request.params);
     case lcodeProtocolMethods.sessionWorktreeRebind:
       return await rebindWorktreeSessions(host.context, request.params);
     case lcodeProtocolMethods.workspaceReadIdleState:
@@ -301,8 +303,6 @@ export async function dispatchRequest(
       });
       if (grantResult.accepted) {
         await notifyWorkspaceHookTrustGrantSessions({
-          // dispatch 层的 params 是弱类型；grant 内部已用同一 schema parse 过，这里
-          // safeParse 只为取出 workspaceKey 做匹配，失败即跳过通知（防御，正常必成功）。
           grantedWorkspaceKey: lcodeWorkspaceHookTrustGrantParamsSchema.safeParse(request.params)
             .success
             ? lcodeWorkspaceHookTrustGrantParamsSchema.parse(request.params).workspace.workspaceKey

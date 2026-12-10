@@ -306,8 +306,26 @@ const labels = {
     "项目仍有独立工作树，请先在工作树管理中处理后再删除项目。可以直接归档项目。",
     "Manage this project's worktrees before deleting it. You can archive the project now.",
   ],
+  deleteTaskPermanently: ["彻底删除任务…", "Permanently delete task…"],
+  deleteTaskConfirm: ["彻底删除", "Delete permanently"],
+  deleteTaskTitle: ["彻底删除这个任务？", "Permanently delete this task?"],
+  deleteTaskRunning: [
+    "任务正在运行或等待操作，请先停止任务后再彻底删除。",
+    "Stop the running or pending task before permanently deleting it.",
+  ],
+  deleteTaskFailed: ["彻底删除任务失败，请稍后重试。", "Failed to permanently delete task. Try again."],
+  resumeWorktreePreparation: ["继续准备", "Continue preparation"],
+  resumeWorktreeFailed: [
+    "继续准备工作树失败，请在工作树管理中查看详情。",
+    "Failed to continue worktree preparation. Check Worktree Management for details.",
+  ],
 } as const;
 export type SidebarTextKey = keyof typeof labels;
+export function formatPermanentTaskDeleteDescription(locale: string, title: string): string {
+  return locale === "zh-CN"
+    ? `将永久删除任务“${title}”的聊天记录、子代理轨迹与诊断数据，无法恢复。所属项目、源码目录、工作树与协作工作集不受影响。`
+    : `Permanently deletes chat history, subagent traces, and diagnostic data for "${title}". This cannot be undone. Your project, source directories, worktrees, and collaboration sets are not affected.`;
+}
 export function useSidebarText() {
   const { locale } = useLCodeIntl();
   return (key: SidebarTextKey) => labels[key][locale === "zh-CN" ? 0 : 1];

@@ -47,6 +47,17 @@ export function installSidebarMenuServices(
       update("unread-task", params, { unreadAt: Date.now() }),
     archiveTask: async (params: { taskId: string }) =>
       update("archive-task", params, { archivedAt: Date.now() }),
+    deleteTask: async (params: {
+      taskId: string;
+      workspacePath: string;
+      workspaceIdentity?: string;
+      purgeHistory?: boolean;
+      purgeCliSession?: boolean;
+    }) => {
+      calls.push({ method: "delete-task", params });
+      if (control.failMutation === "delete-task") throw new Error("Fixture rejected delete-task");
+      setTasks(getTasks().filter((task) => task.taskId !== params.taskId));
+    },
   });
   const sessionService = {
     readSession: async ({ sessionId }: { sessionId: string }) => {

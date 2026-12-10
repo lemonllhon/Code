@@ -59,7 +59,7 @@ export interface WindowHostControllerSessionOverlay {
 export type WindowHostControllerMutation =
   | { kind: "pin"; pinned: boolean }
   | { kind: "archive"; archived: boolean }
-  | { kind: "delete" }
+  | { kind: "delete"; purgeHistory?: boolean; purgeCliSession?: boolean }
   | { kind: "delete-archived" }
   | { kind: "delete-archived-batch"; taskIds: string[] }
   | { kind: "mark-read"; expectedUnreadAt?: number }

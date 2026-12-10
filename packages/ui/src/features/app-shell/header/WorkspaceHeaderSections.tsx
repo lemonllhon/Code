@@ -14,6 +14,7 @@ import { cn } from "@/shared/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Cloud, Ellipsis, Folder, GitBranch, LoaderIcon } from "lucide-react";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
+import { usePermanentTaskDeletion } from "@/features/sidebar/hooks/usePermanentTaskDeletion.js";
 import { useGlobalTaskList } from "@/features/sidebar/hooks/useGlobalTaskList.js";
 import {
   useBaseWorkspaceServices,
@@ -326,14 +327,15 @@ export function WorkspaceHeaderTitleSection({
     }
   };
 
+  const handleDeleteTask = usePermanentTaskDeletion({
+    task: activeTaskMeta ?? (resolvedTaskActionTaskId ? { taskId: resolvedTaskActionTaskId, workspacePath: workspaceAbsPath, workspaceIdentity } : null),
+    remoteSessionId,
+    fallbackTitle: activeTaskTitle,
+    isRunning: activeTaskMeta?.status === "running",
+    onBeforeDelete: handleCancelRenameTask,
+  });
   const handleArchiveTask = async () => {
-    if (!resolvedTaskActionTaskId) {
-      return;
-    }
-
-    // Header 更多菜单之前点击“归档任务”会直接执行，
-    // 和 Sidebar 的二次确认心智不一致，用户容易在查看菜单时误触归档。
-    // 这里统一先走现成 ConfirmDialog，再复用原有归档链路。
+    if (!resolvedTaskActionTaskId) return;
     const confirmed = await confirmDialog({
       title: intl.formatMessage({ id: "confirmDialog.taskArchiveTitle" }),
       description: intl.formatMessage(
@@ -347,9 +349,7 @@ export function WorkspaceHeaderTitleSection({
       ),
       confirmLabel: intl.formatMessage({ id: "taskList.archive" }),
     });
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     handleCancelRenameTask();
     void services.lcodeTaskService
@@ -647,9 +647,8 @@ export function WorkspaceHeaderTitleSection({
                     });
                 }}
                 onStartRenameTask={handleStartRenameTask}
-                onArchiveTask={() => {
-                  void handleArchiveTask();
-                }}
+                onArchiveTask={() => void handleArchiveTask()}
+                onDeleteTask={() => void handleDeleteTask()}
                 onMarkTaskAsUnread={() => {
                   if (!resolvedTaskActionTaskId) {
                     return;

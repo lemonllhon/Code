@@ -73,6 +73,10 @@ export interface SessionStorePort {
   workspaceCleanup?(
     input: import("@lcode/shared").LCodeSessionWorkspaceCleanupParams,
   ): Promise<{ sessionIds: string[] }>;
+  /** 按单任务归属查询/永久清理该顶层会话及其内部衍生子会话（不影响项目、工作树与独立分叉任务）。 */
+  taskCleanup?(
+    input: import("@lcode/shared").LCodeSessionTaskCleanupParams,
+  ): Promise<{ sessionIds: string[] }>;
   /**
    * 受信 Host 环境重绑；无 expectedSessionIds 仅校验/查询全部 latest binding。
    * 提交须携带已关闭 resident 的完整查询集合，BEGIN IMMEDIATE 内重读并整批 CAS；

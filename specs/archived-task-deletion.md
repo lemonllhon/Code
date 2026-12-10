@@ -38,3 +38,35 @@ sequenceDiagram
 规则：该菜单使用显式宽度，保证在最大界面字号（`MAX_UI_FONT_SIZE_PX`）下删除项文案仍单行完整显示，不依赖可用宽度变量兜底。同工具栏的“筛选和排序”菜单沿用同一显式宽度写法。
 
 验收：界面字号 12–20px 全区间内，删除项文案完整可见、不折行、不裁切。
+
+### 2026-12-10：不影响项目的单任务彻底删除（全项目形态与归档区物理清理）
+
+- **入口与边界**：
+  - 所有项目形态（普通项目、组合项目、协作工作集、独立工作树、自定义分区、置顶区、对话专注视图）的活动任务右键菜单、会话顶部标题栏 `···` 菜单，以及已归档任务列表（单项与批量删除）均提供物理**「彻底删除任务」**。
+  - **严格隔离项目与工作树资产**：单任务彻底删除仅物理清理目标顶层会话及其内部隐藏子会话（`subagent_child`、`workflow_child`、`nested_workflow_child`、`selection_side_chat`、`worktree_repair` 及 `dwf_actor` 运行记录），**绝不修改或删除**所属本地项目定义、组合项目定义、磁盘源目录、工作树绑定/检出目录/Git 分支或协作工作集，**亦不级联删除**从该任务分叉出的独立顶层会话（`task_type IN ('interactive', 'fork', 'workflow_parent')`）。
+  - **二次确认与运行态防护**：统一弹出破坏性二次确认框，说明聊天记录与诊断文件将被永久清理且不影响项目文件；正在运行、预热、存在待决交互或排队阻塞命令的会话禁止直接删除，CLI `sessionResidentPool.withMaintenance` 独占门禁做权威 fail-closed 拦截并提示先停止任务。
+- **状态所有者与跨层清理顺序**：
+  - CLI `SessionStore` 与诊断适配器拥有会话持久化事实：新增协议 `session/taskCleanup`，核验 `workspaceIdentity?.trim() || workspacePath`（同时兼容源目录会话与 `runtime/worktree_binding` 原项目归属会话），写入幂等重试 journal，关闭 resident 会话并从存活 Workspace Agent 的 `v4Gateway.indexPublishers` 移除冷/热会话摘要以广播 `session.removed`，随后在 SQLite 事务内删除 `input_history`、`dwf_run`、`workflow_run`、`session`（外键与触发器级联清理 `message`、`part`、`session_entry`、`session_input`、`*_usage`、`selection_context_*`），最后删除 `model-io-*.jsonl` 与 `cli/{agents,artifacts,exec}/<id>` 私有目录。
+  - Host `ILCodeTaskService`（经 `WindowHostController` 透传 `purgeHistory` 与 `allowMissingTask`）在 CLI 确认清理后写入 `tasks-index` `purgeTaskHistory` 防复活墓碑、回收 `pruneTaskAdapterMemoryByTasks` 内存投影并广播 `task_deleted`，桌面 `desktop-continuous` 与手机 `web-remote-replayable` 共用同一 Host 服务。
+  - Renderer 确认删除成功后统一清理 `useLCodeSessionStore` 任务缓存、关闭 `usePaneLayoutStore` / `useWorkbenchGroupStore` 中绑定该会话的分屏面板、清除 `clearV4ComposerDraft` 与 `localStorage` 任务快照缓存，并从 `sidebarOrganization` 移除显式分区引用。
+
+```mermaid
+sequenceDiagram
+  participant UI as 桌面/手机 UI（右键 / 顶栏 / 归档）
+  participant Host as Host TaskService / WindowController
+  participant CLI as CLI Maintenance & SessionStore
+  participant V4 as V4 SessionsIndex & TasksIndex
+
+  UI->>UI: 二次确认（运行中提示先停止）
+  UI->>Host: deleteTask(purgeHistory=true) / deleteArchivedTask(s)
+  Host->>CLI: session/taskCleanup（按 workspaceKey 核验顶层任务）
+  CLI->>CLI: withMaintenance 独占检查无运行/待决交互，展开内部子会话并记录 journal
+  CLI->>V4: 关闭 resident 并从 indexPublishers 移除冷/热会话（广播 session.removed）
+  CLI->>CLI: SQLite 事务物理删除 + model-io 与 cli 私有目录清理
+  CLI-->>Host: 已清理 sessionIds
+  Host->>V4: tasks-index purgeTaskHistory 墓碑 + 释放内存投影 + 广播 task_deleted
+  Host-->>UI: 完成
+  UI->>UI: 清理会话缓存、V4 草稿、快照缓存、分屏面板与分区引用
+```
+
+- **验收**：普通项目、组合项目、工作树子会话、工作集会话、置顶/自定义分区会话及归档会话均可彻底删除；删除后 SQLite 会话/消息记录与诊断文件物理消失，原项目、组合项目、工作树目录/分支与已分叉独立子任务完好无损；运行中任务被拒绝且记录不丢失；当前打开或位于分屏中的任务被删除后视图干净收口且无残留草稿。

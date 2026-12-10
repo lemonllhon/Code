@@ -2143,12 +2143,16 @@ export const lcodeSessionWorkspaceCleanupParamsSchema = z.strictObject({
   projectCombinationId: nonEmptyString.max(200).refine(isProjectCombinationId).optional(),
   sessionIds: z.array(nonEmptyString).optional(),
 });
-export type LCodeSessionWorkspaceCleanupParams = z.infer<
-  typeof lcodeSessionWorkspaceCleanupParamsSchema
->;
-export const lcodeSessionWorktreeCleanupResultSchema = z
-  .object({ sessionIds: z.array(nonEmptyString) })
-  .strict();
+export type LCodeSessionWorkspaceCleanupParams = z.infer<typeof lcodeSessionWorkspaceCleanupParamsSchema>;
+/** 单任务永久物理删除维护；无 sessionIds 时查询该顶层任务及内部隐藏子会话集合，提交时携带冻结集合事务删除。 */
+export const lcodeSessionTaskCleanupParamsSchema = z.strictObject({
+  workspacePath: nonEmptyString,
+  workspaceIdentity: nonEmptyString.optional(),
+  rootSessionId: nonEmptyString,
+  sessionIds: z.array(nonEmptyString).optional(),
+});
+export type LCodeSessionTaskCleanupParams = z.infer<typeof lcodeSessionTaskCleanupParamsSchema>;
+export const lcodeSessionWorktreeCleanupResultSchema = z.object({ sessionIds: z.array(nonEmptyString) }).strict();
 /** 受信 Host restore 维护；不 hydrate，不接受 routing 或调用者指定的 session 子集。 */
 export const lcodeSessionWorktreeRebindParamsSchema = z
   .object({
@@ -3800,26 +3804,21 @@ export const lcodeProtocolMethods = {
   sessionClose: "session/close",
   sessionWorktreeCleanup: "session/worktreeCleanup",
   sessionWorkspaceCleanup: "session/workspaceCleanup",
+  sessionTaskCleanup: "session/taskCleanup",
   sessionWorktreeRebind: "session/worktreeRebind",
-  // setModel 仍被 lcodeSessionService 的 desktop 旧链路消费；replayable
-  // switchModelConfig 已直接由目标 Environment Registry 解析 Selection。
+  // setModel 仍被 lcodeSessionService 的 desktop 旧链路消费；replayable switchModelConfig 已由目标 Registry 解析。
   sessionSetModel: "session/setModel",
-  // replayable facade 的思考深度/模式已收敛 v4 switchModelConfig/
-  // switchCollaborationMode；剩余消费 = lcodeSessionService（desktop 旧链路，随
-  // 桌面 v4 UI 收口清零）与 setMode 的 auto 值残留（v4 值域刻意排除 auto）。
+  // 思考深度/模式已收敛 v4；剩余消费为 lcodeSessionService 与 setMode 的 auto 值。
   sessionSetThoughtLevel: "session/setThoughtLevel",
   sessionSetMode: "session/setMode",
   workspaceReadIdleState: "workspace/readIdleState",
   workspaceReadPresentation: "workspace/readPresentation",
   workspaceHookTrustGrant: "workspace/hooks/trustGrant",
-  // 进程级 Account Provider Config 与 workspace 运行目录分离。
   providerUpdateAccountConfig: "provider/updateAccountConfig",
   workspaceUpdateInteractionPreferences: "workspace/updateInteractionPreferences",
   workspaceUpdateModelIoPreferences: "workspace/updateModelIoPreferences",
-  // CLI 对 legacy create/resume 与 v4 冷恢复统一读取。旧 CLI method-not-found → host 降级忽略。
   workspaceUpdateDynamicWorkflowPolicy: "workspace/updateDynamicWorkflowPolicy",
-  // LLM 执行面在 CLI，直连不可行；消费仅 services 内部
-  // （commit message），待 v4 workspace 查询/命令面覆盖后移除。
+  // LLM 执行面在 CLI（仅 commit message 内部消费）。
   workspaceGenerateText: "workspace/generateText",
   workspaceFileMutationJournal: "workspace/fileMutationJournal",
   workspaceCancelGenerateText: "workspace/cancelGenerateText",

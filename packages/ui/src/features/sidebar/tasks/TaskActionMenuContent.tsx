@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { TID_V4_TASK_OPEN_IN_SPLIT } from "@lcode/shared";
+import { useSidebarText } from "@/features/sidebar/tree/sidebarText.js";
 import type { TaskDirectoryActions } from "./useTaskListItemContextActions.js";
 
 interface TaskActionMenuItemProps {
@@ -8,6 +9,7 @@ interface TaskActionMenuItemProps {
   disabled?: boolean;
   onSelect?: () => void;
   title?: string;
+  variant?: "default" | "destructive";
 }
 
 interface TaskActionMenuSeparatorProps {
@@ -35,6 +37,7 @@ export function TaskActionMenuContent({
   onTogglePinTask,
   onStartRenameTask,
   onArchiveTask,
+  onDeleteTask,
   onMarkTaskAsUnread,
   onOpenInSplitPane,
   openInSplitPaneDisabled = false,
@@ -72,6 +75,7 @@ export function TaskActionMenuContent({
   onTogglePinTask: () => void;
   onStartRenameTask: () => void;
   onArchiveTask: () => void;
+  onDeleteTask?: () => void;
   onMarkTaskAsUnread: () => void;
   /** 「在分屏打开」（仅桌面 shell 传入；手机远控不显示该入口）。 */
   onOpenInSplitPane?: () => void;
@@ -86,6 +90,7 @@ export function TaskActionMenuContent({
   onViewModelTrajectory?: () => void;
 }) {
   const taskTargetActionsDisabled = disableTaskActions || disableTaskTargetActions;
+  const sidebarText = useSidebarText();
 
   return (
     <>
@@ -134,6 +139,21 @@ export function TaskActionMenuContent({
       >
         {intl.formatMessage({ id: "taskList.archive" })}
       </Item>
+      {onDeleteTask ? (
+        <Item
+          variant="destructive"
+          data-testid="task-delete-permanently"
+          disabled={taskTargetActionsDisabled}
+          title={disabledReason}
+          onSelect={() => {
+            if (!taskTargetActionsDisabled) {
+              onDeleteTask();
+            }
+          }}
+        >
+          {sidebarText("deleteTaskPermanently")}
+        </Item>
+      ) : null}
       {onOpenInSplitPane ? (
         <Item
           data-testid={TID_V4_TASK_OPEN_IN_SPLIT}

@@ -14,7 +14,9 @@ import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/sto
 import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import { buildTaskWorkspaceKey } from "@/features/sidebar/model/taskQueryCache.js";
 import { applyTaskQueryCacheMutation } from "@/features/sidebar/store/taskQueryCacheStore.js";
-import { removeTaskFromTaskCaches } from "@/features/sidebar/model/taskListMetaSync.js";
+import { finalizePermanentTaskDeletion } from "@/features/sidebar/hooks/usePermanentTaskDeletion.js";
+import { useSidebarText } from "@/features/sidebar/tree/sidebarText.js";
+import { toast } from "@/components/ui/toast.js";
 import { TaskListRemoteSyncHint } from "./TaskListRemoteSyncHint.js";
 import { TaskListLoadingHint } from "./TaskListLoadingHint.js";
 import { buildWorkspaceServiceLookup } from "@/features/app-shell/model/workspaceServiceResolver.js";
@@ -45,6 +47,7 @@ export function WorkspaceArchivedTasksFlatSection({
   onSelectTask: SelectSidebarTask;
 }) {
   const { intl } = useLCodeIntl();
+  const sidebarText = useSidebarText();
   const confirmDialog = useConfirmDialog();
   const organization = useSidebarOrganization();
   const baseServices = useBaseWorkspaceServices();
@@ -133,7 +136,7 @@ export function WorkspaceArchivedTasksFlatSection({
             buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity),
           )?.services.lcodeTaskService,
         }))}
-        onDeleted={removeTaskFromTaskCaches}
+        onDeleted={(target) => finalizePermanentTaskDeletion({ task: target })}
         onRefresh={refresh}
       />
       {items.length === 0 ? (
@@ -196,17 +199,13 @@ export function WorkspaceArchivedTasksFlatSection({
                 taskId: task.taskId,
                 workspacePath: task.workspacePath,
                 ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
+                purgeHistory: true,
+                purgeCliSession: true,
               });
-              removeTaskFromTaskCaches({
-                workspacePath: task.workspacePath,
-                workspaceIdentity: task.workspaceIdentity,
-                taskId: task.taskId,
-              });
-              void organization?.run([{ type: "forget", entries: [taskSidebarRef(task)] }], {
-                reconcile: true,
-              });
+              finalizePermanentTaskDeletion({ task, organization });
             } catch (error) {
               logger.error("[WorkspaceArchivedTasksFlatSection] delete failed", error);
+              toast(sidebarText("deleteTaskFailed"));
             } finally {
               setDeletingTaskKeys((current) => {
                 const next = new Set(current);

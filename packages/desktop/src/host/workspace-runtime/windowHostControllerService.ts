@@ -252,22 +252,21 @@ export function createWindowHostControllerRuntime(options: {
         await service.setTaskPinned({ ...base, pinned: mutation.pinned });
         break;
       case "archive":
-        if (mutation.archived) {
-          await service.archiveTask(base);
-        } else {
-          await service.unarchiveTask(base);
-        }
+        if (mutation.archived) await service.archiveTask(base);
+        else await service.unarchiveTask(base);
         break;
       case "delete":
-        await service.deleteTask(base);
+        await service.deleteTask({
+          ...base,
+          ...(mutation.purgeHistory ? { purgeHistory: true } : {}),
+          ...(mutation.purgeCliSession ? { purgeCliSession: true } : {}),
+        });
         break;
       case "delete-archived":
         return service.deleteArchivedTask(base);
       case "delete-archived-batch":
         // 确认期间远端 session 可能已替换；不能将旧地址的批次写入同 identity 的新 source。
-        if (sourceKey(current.scope) !== sourceKey(scope)) {
-          throw new Error("归档删除批次的 source 已替换");
-        }
+        if (sourceKey(current.scope) !== sourceKey(scope)) throw new Error("归档删除批次的 source 已替换");
         return service.deleteArchivedTasks({
           workspacePath: base.workspacePath,
           workspaceIdentity: base.workspaceIdentity,

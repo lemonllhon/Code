@@ -193,6 +193,15 @@ export function cleanupSessionRuntime(
         if (indexPublisher?.removeSession(sessionId)) {
           flushIndex(gateway, workspaceId);
         }
+      } else {
+        // 原因：单任务物理删除不会销毁存活的 Workspace Agent；若目标会话处于冷态（已从 resident 池去激活），
+        // getSessionWorkspaceId 返回 null，已建好的 indexPublishers 种子中仍保留该会话摘要。
+        // 修复依据：遍历现有 indexPublishers.keys() 移除该 sessionId 并 flush session.removed。
+        for (const id of gateway.indexPublishers.keys()) {
+          if (gateway.indexPublishers.get(id)?.removeSession(sessionId)) {
+            flushIndex(gateway, id);
+          }
+        }
       }
     } catch (error) {
       gateway.host.onError?.("v4.sessionsIndex.remove", error);
@@ -211,7 +220,12 @@ export function cleanupSessionRuntime(
   gateway.hydrationInFlight.delete(sessionId);
   gateway.readyFlights.delete(sessionId);
   gateway.rawSequenceStates.delete(sessionId);
-  if (options.clearCommandInbox) gateway.inbox.clearSession(sessionId);
+  if (
+    options.clearCommandInbox ||
+    (options.notifyIndexRemoved && !gateway.inbox.hasPinnedSessionState(sessionId))
+  ) {
+    gateway.inbox.clearSession(sessionId);
+  }
   gateway.telemetryNormalizer.clearSession(sessionId);
   gateway.detachedLiveSessions.delete(sessionId);
   gateway.contentRepairs.delete(sessionId);

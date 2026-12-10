@@ -1618,17 +1618,14 @@ function createControllerRoutedTaskService(
   attachmentScope: WindowHostAttachmentScope,
 ): ILCodeTaskService {
   const route = async (
-    params: {
-      taskId: string;
-      workspacePath: string;
-      workspaceIdentity?: string;
-    },
+    params: { taskId: string; workspacePath: string; workspaceIdentity?: string },
     mutation:
       | { kind: "pin"; pinned: boolean }
       | { kind: "archive"; archived: boolean }
-      | { kind: "delete" }
+      | { kind: "delete"; purgeHistory?: boolean; purgeCliSession?: boolean }
       | { kind: "mark-read"; expectedUnreadAt?: number }
       | { kind: "mark-unread" },
+    allowMissingTask = false,
   ) =>
     windowHostControllerRuntime.service.mutateTask({
       address: await windowHostControllerRuntime.resolveTaskAddress({
@@ -1636,6 +1633,7 @@ function createControllerRoutedTaskService(
         workspacePath: params.workspacePath,
         ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
         attachmentScope,
+        ...(allowMissingTask ? { allowMissingTask: true } : {}),
       }),
       mutation,
     });
@@ -1651,28 +1649,30 @@ function createControllerRoutedTaskService(
       }
       if (property === "archiveTask" || property === "unarchiveTask") {
         return async (
-          params:
-            | Parameters<ILCodeTaskService["archiveTask"]>[0]
-            | Parameters<ILCodeTaskService["unarchiveTask"]>[0],
+          params: Parameters<ILCodeTaskService["archiveTask"]>[0] | Parameters<ILCodeTaskService["unarchiveTask"]>[0],
         ) => {
-          const meta = await route(params, {
-            kind: "archive",
-            archived: property === "archiveTask",
-          });
+          const meta = await route(params, { kind: "archive", archived: property === "archiveTask" });
           if (!meta) throw new Error("archive mutation 后 task 投影缺失");
           return meta;
         };
       }
       if (property === "deleteTask") {
         return async (params: Parameters<ILCodeTaskService["deleteTask"]>[0]) => {
-          await route(params, { kind: "delete" });
+          const purge = Boolean(params.purgeHistory || params.purgeCliSession);
+          await route(
+            params,
+            {
+              kind: "delete",
+              ...(params.purgeHistory ? { purgeHistory: true } : {}),
+              ...(params.purgeCliSession ? { purgeCliSession: true } : {}),
+            },
+            purge,
+          );
         };
       }
       if (property === "deleteArchivedTasks") {
         return async (params: Parameters<ILCodeTaskService["deleteArchivedTasks"]>[0]) => {
-          if (params.taskIds.length === 0) {
-            return { deletedTaskIds: [], skippedTaskIds: [], failedTaskIds: [] };
-          }
+          if (params.taskIds.length === 0) return { deletedTaskIds: [], skippedTaskIds: [], failedTaskIds: [] };
           return windowHostControllerRuntime.service.deleteArchivedTasks({
             address: await windowHostControllerRuntime.resolveTaskAddress({
               workspacePath: params.workspacePath,
