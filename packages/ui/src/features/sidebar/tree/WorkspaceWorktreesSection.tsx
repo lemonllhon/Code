@@ -93,6 +93,7 @@ export function WorkspaceWorktreesSection({
           header: (
             <WorktreeSidebarRow
               entry={entry}
+              hasChats={items.length > 0}
               task={rootTask}
               collapsed={Boolean(collapsed[key])}
               onToggle={() => toggle(key)}

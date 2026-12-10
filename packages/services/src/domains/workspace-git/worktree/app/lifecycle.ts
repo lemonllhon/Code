@@ -8,7 +8,11 @@ import type { WorktreeContext } from "./ports.js";
 import { prepareBindingEnvironment } from "./bindingEnvironment.js";
 import { registerWorktreeSessionAlias } from "./sessionAliases.js";
 import type { CheckoutCoordinator } from "../nodeTypes.js";
-import { assertPreparationActive, preparationProgress } from "./preparation.js";
+import {
+  assertPreparationActive,
+  preparationProgress,
+  resumeCancelledBinding,
+} from "./preparation.js";
 import { captureForkSource } from "./forkSource.js";
 import { reserveTaskBranch } from "./branchNaming.js";
 import { worktreeCapability, mappedSourcePath, canonicalSourcePath } from "./capability.js";
@@ -33,7 +37,7 @@ export function createWorktreeLifecycle(
       throw new Error("Worktree request and explicit owner are required");
     if (params.ownerRef?.kind === "executionSet" && params.taskId)
       throw new Error("Execution set bindings cannot use a synthetic task ID");
-    const id = bindingKey(context, params);
+    const id = params.resumeBindingId || bindingKey(context, params);
     if (params.cancel) {
       const cancelled = await store.lock(store.key(`preparation-claim:${id}`), async () => {
         const binding = await store.readBinding(id);
@@ -94,14 +98,15 @@ export function createWorktreeLifecycle(
       let binding = await store.readBinding(id);
       if (binding && ["deleting", "deleted"].includes(binding.status))
         throw new Error("Worktree has been deleted; create a new task");
-      if (binding && (binding.status === "cancelled" || (await store.isPreparationCancelled(id))))
+      if (await store.readAlias(id)) throw new Error("Forked session already uses its parent worktree");
+      if (binding && !params.resumeBindingId && binding.creationFingerprint !== creationFingerprint)
+        throw new Error("Worktree creation scope or base changed; use the original immutable binding");
+      const isCancelled = Boolean(binding) && (binding!.status === "cancelled" || (await store.isPreparationCancelled(id)));
+      const canResumeCancelled =
+        Boolean(params.resumeBindingId) ||
+        (Boolean(params.retrySetup) && binding?.ownerRef?.kind === "worktree" && Boolean(binding.creationRequest));
+      if (isCancelled && !canResumeCancelled)
         throw new Error("Worktree preparation cancelled; submit a new request");
-      if (await store.readAlias(id))
-        throw new Error("Forked session already uses its parent worktree");
-      if (binding && binding.creationFingerprint !== creationFingerprint)
-        throw new Error(
-          "Worktree creation scope or base changed; use the original immutable binding",
-        );
       const policy = binding
         ? binding.environmentRef
           ? "managed"
@@ -132,8 +137,11 @@ export function createWorktreeLifecycle(
         await resolveBindingRuntime(context, binding);
         return binding;
       }
-      if (
+      if (isCancelled && binding && canResumeCancelled) {
+        binding = await resumeCancelledBinding(context, binding);
+      } else if (
         binding?.recovery &&
+        !params.resumeBindingId &&
         ["needsDecision", "repairing", "deferred"].includes(binding.recovery.environmentStatus)
       )
         return binding;
@@ -234,17 +242,19 @@ export function createWorktreeLifecycle(
         };
         binding = await reserveTaskBranch(context, binding, params.taskName, params.branchName);
       }
-      if (binding.recovery) {
-        const { checkoutOnly: _checkoutOnly, ...plan } = params;
+      if (!params.resumeBindingId) {
+        const { checkoutOnly: _c, resumeBindingId: _r, ...plan } = params;
         await store.savePreparationPlan(id, plan);
+      }
+      if (binding.recovery) {
         binding = {
           ...binding,
           status: "preparing",
           error: undefined,
           preparation: binding.preparation
-            ? { ...binding.preparation, runtimeError: undefined }
+            ? { ...binding.preparation, cancelRequested: false, runtimeError: undefined }
             : undefined,
-          recovery: { ...binding.recovery, environmentStatus: "preparing" },
+          recovery: { ...binding.recovery, environmentStatus: "preparing", issue: undefined },
         };
         await store.saveBinding(binding);
       }
@@ -281,6 +291,7 @@ export function createWorktreeLifecycle(
             "checkout",
             `Checking out ${binding.baseCommit}.\n`,
           );
+          await assertPreparationActive(context, binding);
           await git.command(binding.repositoryRoot, [
             "worktree",
             "add",
@@ -367,19 +378,9 @@ export function createWorktreeLifecycle(
         }
         if (await store.isPreparationCancelled(id)) await assertPreparationActive(context, latest);
         if (latest.status !== "cancelled") {
-          const failed = latest.recovery
-            ? preparationIssue(latest, error)
-            : {
-                ...latest,
-                status: "failed" as const,
-                error: error instanceof Error ? error.message : String(error),
-              };
-          const result = await preparationProgress(
-            context,
-            failed,
-            "failed",
-            `Preparation failed: ${error instanceof Error ? error.message : String(error)}\n`,
-          );
+          const message = error instanceof Error ? error.message : String(error);
+          const failed = latest.recovery ? preparationIssue(latest, error) : { ...latest, status: "failed" as const, error: message };
+          const result = await preparationProgress(context, failed, "failed", `Preparation failed: ${message}\n`);
           if (result.recovery) return result;
         }
         throw error;

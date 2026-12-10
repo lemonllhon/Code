@@ -21,6 +21,7 @@ export const worktreeRequests = {
   prepare: worktreePrepareExecutionParamsSchema,
   getBinding: worktreeGetBindingParamsSchema,
   list: z.object(scope).strict(),
+  resumePreparation: z.object({ ...scope, bindingId: id }).strict(),
   getIntegrationPreflight: worktreeIntegrationPreflightRequestSchema,
   integrate: z
     .object({

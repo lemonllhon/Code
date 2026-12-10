@@ -16,7 +16,7 @@
 
 验收增加：同组至少两个会话，工作树列表只出现各 binding 一次，类型与所属组清楚；工作集页显示完整会话集合；成员跳转和返回保持原项目/目录/范围，切换选项卡清除详情选择，删除确认显示全组会话数量。删除过程的只读进度与重试遵循 `execution-set-deletion.md`。
 
-新会话的工作位置菜单直接列出当前 origin/identity 下可用的独立托管树。选择通过原 existingBinding 草稿与 alias admission 复用，首发前可改；保留源项目归属与右侧所选分支，不调用 switch、prepare/createWorkspace 或项目设置写入。候选为空不显示空分组，外部树、工作集成员、不健康树不能混入。点击时向原 owner 重新核验，移除或切换项目的迟到结果不能覆盖新草稿。多个会话复用同树继续走共享 execution permit，生命周期删除保持独占，不能把已检出分支误当成新树冲突。
+新会话的工作位置菜单直接列出当前 origin/identity 下可用的独立工作树（含已显式接入且处于 `ready` 状态的外部工作树）。选择通过原 existingBinding 草稿与 alias admission 复用，首发前可改；保留源项目归属与右侧所选分支，不调用 switch、prepare/createWorkspace 或项目设置写入。候选为空不显示空分组，未接入的外部树、工作集成员、不健康树不能混入。点击时向原 owner 重新核验，移除或切换项目的迟到结果不能覆盖新草稿。多个会话复用同树继续走共享 execution permit，生命周期删除保持独占，不能把已检出分支误当成新树冲突。
 
 设置中的工作树管理、运行环境管理读取 SettingService 的已保存项目定义，按项目名选择项目；即使项目目录未打开，也可选择。归档项目不进入默认列表，未归档但侧栏隐藏的项目仍可管理。没有定义的已打开原目录保留兼容入口；checkout 与会话标签不冒充原项目。
 
@@ -60,6 +60,11 @@ sequenceDiagram
 当前目录范围也按 binding 已保存的 projectId 排除其它逻辑项目的工作树；旧版本没有 projectId 的绑定沿用目录身份规则。协作树可通过整组确认永久删除，见 `execution-set-deletion.md`，替代此前仅提供整组归档/恢复的限制。
 
 验收补充：Atlas 与独立 Edge 共用 `/fixture/edge`，先后选择两个项目，标签和选中项一致；Edge 当前目录不展示 Atlas 工作集，Host 范围仍可查看它；切换目录、查看/返回详情后不改变明确项目。
+
+### 基础项目与组合项目共用目录时的工作树归属定位（2026-12-10）
+
+- 当侧栏工作树行打开「工作树管理」或「删除工作树」且目标未显式指定组合项目 ID 时，`findWorktreeManagementProject` 必须排除 `project-combination:*` 组合项目，按 `localProjectPathKey` 规范化本地路径（远端仍优先按 `workspaceIdentity`），优先匹配主目录一致的基础项目，其次匹配成员目录包含该路径的多目录基础项目；若 `binding.projectId` 已指向当前已保存项目列表中的具体项目，则直接携带该 `localProjectId` 精准定位。
+- 验收：同一源目录同时属于基础项目 `Lcode` 与排在前面的组合项目 `插件` 时，从 `Lcode` 下的工作树点击「删除工作树」或「工作树管理」准确落到 `Lcode` 并选中目标 `bindingId`，不再误跳到 `插件` 导致绑定被 `projectId` 过滤隐藏。
 
 删除确认后的命令由原 Host 继续完成；切换项目后，旧命令的完成回调不能用旧范围刷新覆盖新项目的列表。项目身份与迟到删除浏览器场景已通过，永久删除的完整验证记录见 `execution-set-deletion.md`。
 

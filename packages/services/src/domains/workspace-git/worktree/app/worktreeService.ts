@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { isRemoteWorkspaceIdentity, localProjectPathKey } from "@lcode/shared";
-import { createPreparationRecovery } from "./recovery.js";
+import { createPreparationRecovery, createCancelledWorktreeResumer } from "./recovery.js";
 import { createIndependentWorktrees } from "./independentWorktrees.js";
 import { projectBindingHealth } from "./bindingHealth.js";
 import type { IWorktreeHostService, WorktreeCommandRunner, WorktreeBinding } from "../contract.js";
@@ -47,7 +47,9 @@ export function createWorktreeApplication(
     }
   }
   async function prepare(params: WorktreePreparationRequest) {
-    const previous = await context.store.readBinding(bindingKey(context, params));
+    const previous = await context.store.readBinding(
+      params.resumeBindingId || bindingKey(context, params),
+    );
     const binding = await lifecycle.prepare(params);
     // 已完成请求重放只是幂等读取，不因其重试触发新一轮自动归档。
     if (
@@ -88,6 +90,7 @@ export function createWorktreeApplication(
       return projectHealth(bindings);
     },
     getExecutionBinding: (scope) => context.store.findExecutionBinding(scope),
+    resumePreparation: createCancelledWorktreeResumer(context, prepare),
     resolvePreparation: createPreparationRecovery(
       context,
       prepare,

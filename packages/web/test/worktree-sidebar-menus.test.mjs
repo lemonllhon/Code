@@ -306,3 +306,65 @@ test(
     }
   },
 );
+
+test(
+  "Permanently delete single task, resume cancelled worktree, and left-click empty ready worktree",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(45000);
+      try {
+        await page.goto(`http://127.0.0.1:${port}/test/fixtures/worktree-sidebar.html`, {
+          waitUntil: "networkidle",
+        });
+        await page.getByRole("tab", { name: "工作树", exact: true }).click();
+        const taskRow = page.getByText("树 A 复用会话", { exact: true });
+        await taskRow.waitFor();
+
+        // 1. Permanently delete single task without affecting project or worktree
+        await taskRow.click({ button: "right" });
+        await item(page, "彻底删除任务…").click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByText("彻底删除这个任务？", { exact: true }).waitFor();
+        await dialog.getByRole("button", { name: /^彻底删除/ }).click();
+        await taskRow.waitFor({ state: "detached" });
+
+        const deleteCall = await page.evaluate(() =>
+          globalThis.__worktreeSidebar.calls.find((c) => c.method === "delete-task"),
+        );
+        assert.deepEqual(deleteCall?.params, {
+          taskId: "fork-a",
+          workspacePath: "/fixture/repo",
+          purgeHistory: true,
+          purgeCliSession: true,
+        });
+        await page.getByText("树 A 主会话", { exact: true }).waitFor();
+        const factsAfterDelete = await page.evaluate(() => globalThis.__worktreeSidebar.facts());
+        assert.deepEqual(factsAfterDelete.bindingIds, ["tree-a", "tree-b"]);
+
+        // 2. Cancelled empty worktree shows "继续准备" and transitions back to ready
+        await page.evaluate(() => {
+          globalThis.__worktreeSidebar.removeTask("root-b");
+          globalThis.__worktreeSidebar.setBindingStatus("tree-b", "cancelled");
+        });
+        await page.getByText("树 B 会话", { exact: true }).waitFor({ state: "detached" });
+        const treeB = page.locator('[data-binding-id="tree-b"]');
+        await treeB.getByRole("img", { name: "工作树准备已取消", exact: true }).waitFor();
+        await treeB.click({ button: "right" });
+        await item(page, "继续准备").click();
+        await treeB.getByRole("img", { name: "工作树可用", exact: true }).waitFor();
+
+        // 3. Left-clicking an empty ready worktree opens a blank draft targeting that worktree
+        await treeB.getByRole("button", { name: "worktree/task-b", exact: true }).click();
+        const createReq = JSON.parse((await page.getByTestId("create-request").textContent()) ?? "null");
+        assert.equal(createReq?.targetWorkspace?.workspacePath, "/fixture/repo");
+        assert.equal(createReq?.worktree?.bindingId, "tree-b");
+      } finally {
+        await page.close();
+      }
+    }
+  },
+);

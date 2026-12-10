@@ -17,11 +17,14 @@ import {
   LoaderCircle,
   MoreHorizontal,
   Plus,
+  RotateCcw,
   Settings2,
   Trash2,
 } from "lucide-react";
 import type { LCodeTaskMeta } from "@lcode/shared";
 import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
+import { toast } from "@/components/ui/toast.js";
+import { useWorktreeLifecycleStore } from "@/features/worktree/store/worktreeLifecycleStore.js";
 import type { SidebarWorktreeEntry } from "@/features/sidebar/hooks/useSidebarWorktrees.js";
 import { useTaskFork } from "@/features/sidebar/hooks/useTaskFork.js";
 import { useTaskForkAvailability } from "@/features/sidebar/hooks/useTaskForkAvailability.js";
@@ -55,6 +58,7 @@ export interface WorktreeFileTarget {
 }
 export function WorktreeSidebarRow({
   entry,
+  hasChats,
   task,
   collapsed,
   onToggle,
@@ -67,6 +71,7 @@ export function WorktreeSidebarRow({
   onRefreshSource,
 }: {
   entry: SidebarWorktreeEntry;
+  hasChats?: boolean;
   task?: LCodeTaskMeta;
   collapsed: boolean;
   onToggle?: () => void;
@@ -88,6 +93,7 @@ export function WorktreeSidebarRow({
   const { copyAbsolutePath } = useFileContextActions();
   const [contextOpen, setContextOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const text = (id: string) => intl.formatMessage({ id });
   const forkTask = task ?? {
     taskId: binding.taskId,
@@ -114,20 +120,48 @@ export function WorktreeSidebarRow({
   const label = binding.displayName ?? binding.branch;
   const status = text(`worktree.binding.${binding.status}`);
   const Status =
-    binding.status === "ready"
-      ? CircleCheck
-      : binding.status === "archived"
-        ? Archive
-        : ["preparing", "archiving", "restoring", "updating", "deleting"].includes(binding.status)
-          ? LoaderCircle
+    resuming ||
+    ["preparing", "archiving", "restoring", "updating", "deleting"].includes(binding.status)
+      ? LoaderCircle
+      : binding.status === "ready"
+        ? CircleCheck
+        : binding.status === "archived"
+          ? Archive
           : CircleAlert;
   const target = {
     ...projectOwner,
+    ...(binding.projectId ? { localProjectId: binding.projectId } : {}),
     bindingId: binding.id,
   };
+  const showDisclosure = hasChats ?? Boolean(onToggle);
   const create = () => {
     if (!ready) return;
     onCreateTask?.(worktreeDraftRequest(entry));
+  };
+  const resumeWorktree = async () => {
+    if (resuming || !available || readOnly || !resolved.rpcReady) return;
+    if (typeof resolved.services.worktreeService?.resumePreparation !== "function") {
+      openSettings(target);
+      return;
+    }
+    setResuming(true);
+    try {
+      await resolved.services.worktreeService.resumePreparation({
+        workspacePath: origin.workspacePath,
+        ...(origin.workspaceIdentity ? { workspaceIdentity: origin.workspaceIdentity } : {}),
+        bindingId: binding.id,
+      });
+      useWorktreeLifecycleStore
+        .getState()
+        .invalidate(origin.workspacePath, origin.workspaceIdentity);
+    } catch {
+      useWorktreeLifecycleStore
+        .getState()
+        .invalidate(origin.workspacePath, origin.workspaceIdentity);
+      toast(sidebarText("resumeWorktreeFailed"));
+    } finally {
+      setResuming(false);
+    }
   };
   const openFolder = () =>
     onOpenFileTree?.({
@@ -139,13 +173,26 @@ export function WorktreeSidebarRow({
       workspaceRemoteSessionId: origin.remoteSessionId,
       workspaceName: label,
     });
+  const canResume =
+    !binding.external &&
+    binding.ownerRef?.kind !== "executionSet" &&
+    ["cancelled", "failed"].includes(binding.status);
   const items = [
     {
       id: "worktree.newTask",
+      label: text("worktree.newTask"),
       icon: Plus,
       disabled: !ready || !onCreateTask,
       title: ready ? undefined : available ? status : sidebarText("offline"),
       action: create,
+    },
+    {
+      id: "worktree.resumePreparation",
+      label: sidebarText("resumeWorktreePreparation"),
+      icon: RotateCcw,
+      hidden: !canResume,
+      disabled: !available || readOnly || !resolved.rpcReady || resuming,
+      action: () => void resumeWorktree(),
     },
     {
       id: "taskList.fork.sameWorktree",
@@ -213,14 +260,16 @@ export function WorktreeSidebarRow({
             <button
               type="button"
               className="-mx-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 text-left text-ui-base hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused"
-              aria-expanded={onToggle ? !collapsed : undefined}
+              aria-expanded={showDisclosure && onToggle ? !collapsed : undefined}
               aria-label={label}
-              onClick={onToggle}
+              onClick={showDisclosure ? onToggle : ready ? create : undefined}
             >
-              {onToggle ? (
+              {showDisclosure && onToggle ? (
                 <ChevronRight
                   className={`size-3.5 shrink-0 transition-transform ${collapsed ? "" : "rotate-90"}`}
                 />
+              ) : onToggle ? (
+                <ChevronRight aria-hidden="true" className="invisible size-3.5 shrink-0" />
               ) : null}
               <GitBranch className="size-3.5 shrink-0 text-foreground-subtle" />
               <span className="min-w-0 truncate">{label}</span>
@@ -286,68 +335,48 @@ export function WorktreeSidebarRow({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {remote ? (
-                  <DropdownMenuItem disabled>
-                    {sidebarText("remoteTree")} · {origin.label}
-                  </DropdownMenuItem>
-                ) : null}
-                {items.slice(0, -1).map((item) => (
-                  <DropdownMenuItem
-                    key={item.id}
-                    disabled={item.disabled}
-                    title={item.title}
-                    onSelect={item.action}
-                  >
-                    <item.icon className="size-3.5" />
-                    <span className="min-w-0 whitespace-normal">{text(item.id)}</span>
-                  </DropdownMenuItem>
-                ))}
-                <SidebarPlacementItems
-                  entry={entryRef}
-                  projectOwner={projectOwner}
-                  Item={DropdownMenuItem}
-                  Separator={DropdownMenuSeparator}
-                />
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => openSettings(target)}>
-                  <Settings2 className="size-3.5" />
-                  {text("worktree.manage")}
-                </DropdownMenuItem>
+                {renderMenuBody(DropdownMenuItem, DropdownMenuSeparator)}
               </DropdownMenuContent>
             </DropdownMenu>
           </span>
         </div>
       </ContextMenuTrigger>
       {/* 右键点击点两侧的可用空间小于视口；复用共享菜单的宽度约束，避免窄屏长文案被裁掉。 */}
-      <ContextMenuContent>
+      <ContextMenuContent>{renderMenuBody(ContextMenuItem, ContextMenuSeparator)}</ContextMenuContent>
+    </ContextMenu>
+  );
+
+  function renderMenuBody(
+    MenuItem: typeof DropdownMenuItem | typeof ContextMenuItem,
+    MenuSeparator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator,
+  ) {
+    return (
+      <>
         {remote ? (
-          <ContextMenuItem disabled>
+          <MenuItem disabled>
             {sidebarText("remoteTree")} · {origin.label}
-          </ContextMenuItem>
+          </MenuItem>
         ) : null}
         {items.slice(0, -1).map((item) => (
-          <ContextMenuItem
-            key={item.id}
-            disabled={item.disabled}
-            title={item.title}
-            onSelect={item.action}
-          >
+          <MenuItem key={item.id} disabled={item.disabled} title={item.title} onSelect={item.action}>
             <item.icon className="size-3.5" />
-            <span className="min-w-0 whitespace-normal">{text(item.id)}</span>
-          </ContextMenuItem>
+            <span className="min-w-0 whitespace-normal">
+              {"label" in item && item.label ? item.label : text(item.id)}
+            </span>
+          </MenuItem>
         ))}
         <SidebarPlacementItems
           entry={entryRef}
           projectOwner={projectOwner}
-          Item={ContextMenuItem}
-          Separator={ContextMenuSeparator}
+          Item={MenuItem}
+          Separator={MenuSeparator}
         />
-        <ContextMenuSeparator />
-        <ContextMenuItem onSelect={() => openSettings(target)}>
+        <MenuSeparator />
+        <MenuItem onSelect={() => openSettings(target)}>
           <Settings2 className="size-3.5" />
           {text("worktree.manage")}
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  );
+        </MenuItem>
+      </>
+    );
+  }
 }

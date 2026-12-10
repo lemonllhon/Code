@@ -55,6 +55,47 @@ test("explicit project IDs survive overlapping directories without crossing envi
   assert.deepEqual(filterManagementExecutionSets([entry], independent, false), []);
   assert.deepEqual(filterManagementExecutionSets([entry], independent, true), [entry]);
 });
+test("unscoped worktree navigation skips project combinations and prefers base project with matching primary folder", () => {
+  const combination = {
+    ...tab,
+    id: "combo-plugins",
+    workspacePath: "E:\\Biancheng\\Ai\\plugins",
+    localProjectId: "project-combination:plugins",
+    members: [
+      { ...tab, workspacePath: "E:\\Biancheng\\Ai\\plugins", localProjectId: "project-combination:plugins" },
+      { ...tab, workspacePath: "E:\\Biancheng\\Ai\\zcode-full", localProjectId: "project-combination:plugins" },
+    ],
+  };
+  const multiBase = {
+    ...tab,
+    id: "suite",
+    workspacePath: "E:\\Biancheng\\Ai\\plugins",
+    localProjectId: "base-suite",
+    members: [
+      { ...tab, workspacePath: "E:\\Biancheng\\Ai\\plugins", localProjectId: "base-suite" },
+      { ...tab, workspacePath: "E:\\Biancheng\\Ai\\zcode-full", localProjectId: "base-suite" },
+    ],
+  };
+  const lcodeBase = {
+    ...tab,
+    id: "lcode",
+    workspacePath: "E:\\Biancheng\\Ai\\zcode-full",
+    localProjectId: "base-lcode",
+    members: [{ ...tab, workspacePath: "E:\\Biancheng\\Ai\\zcode-full", localProjectId: "base-lcode" }],
+  };
+  const projects = [combination, multiBase, lcodeBase];
+  assert.equal(
+    findWorktreeManagementProject(projects, { workspacePath: "e:/Biancheng/Ai/zcode-full" }),
+    lcodeBase,
+  );
+  assert.equal(
+    findWorktreeManagementProject(projects, {
+      workspacePath: "E:\\Biancheng\\Ai\\zcode-full",
+      localProjectId: "project-combination:plugins",
+    }),
+    combination,
+  );
+});
 test("workset management filters plans independently of bindings and preserves member identities", () => {
   const local = {
     origin: tab,

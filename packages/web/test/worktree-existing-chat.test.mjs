@@ -301,3 +301,57 @@ for (const entry of ["branch", "location"])
       );
     },
   );
+
+test(
+  "registered external worktrees are directly selectable in branch switcher and execution mode menu",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(45000);
+      try {
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?occupiedBranch&attachedExternal`,
+        );
+        const controls = page.getByTestId("draft-execution-controls");
+        await controls.getByTestId("git-branch-switcher-trigger").click();
+        await page.getByTestId("git-branch-row").filter({ hasText: "external" }).click();
+        await controls
+          .getByTestId("git-branch-switcher-trigger")
+          .getByText("external", { exact: true })
+          .waitFor();
+        assert.deepEqual(
+          (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding,
+          { bindingId: "external-binding" },
+        );
+        assert.equal(
+          (await page.evaluate(() => globalThis.__worktreeFixture.calls)).some(
+            ({ method }) => method === "switchBranch",
+          ),
+          false,
+        );
+
+        await controls.getByTestId("git-branch-switcher-trigger").click();
+        await page.getByTestId("git-branch-row").filter({ hasText: "L-GO" }).click();
+        await controls
+          .getByTestId("git-branch-switcher-trigger")
+          .getByText("L-GO", { exact: true })
+          .waitFor();
+        await controls.getByTestId("draft-execution-mode").click();
+        await page.getByRole("option", { name: "external", exact: true }).click();
+        await controls
+          .getByTestId("git-branch-switcher-trigger")
+          .getByText("external", { exact: true })
+          .waitFor();
+        assert.deepEqual(
+          (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding,
+          { bindingId: "external-binding" },
+        );
+      } finally {
+        await page.close();
+      }
+    }
+  },
+);

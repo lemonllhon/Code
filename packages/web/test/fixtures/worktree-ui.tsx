@@ -380,7 +380,23 @@ const services = {
           fixture.releaseList = resolve;
         });
       if (fixture.failList) throw new Error("fixture-list-failed");
-      return binding.status === "deleted" ? [] : [structuredClone(binding)];
+      const externalAttached = new URLSearchParams(location.search).has("attachedExternal")
+        ? [
+            {
+              ...structuredClone(binding),
+              id: "external-binding",
+              taskId: undefined,
+              ownerRef: { kind: "worktree" as const, worktreeId: "ext" },
+              external: true,
+              branch: "external",
+              checkoutPath: "/fixture/other-worktree",
+              workspacePath: "/fixture/other-worktree",
+            },
+          ]
+        : [];
+      return binding.status === "deleted"
+        ? externalAttached
+        : [structuredClone(binding), ...externalAttached];
     },
     getBinding: async (params: { taskId?: string }) =>
       params.taskId === "local" ? null : structuredClone(binding),

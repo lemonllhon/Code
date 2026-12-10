@@ -16,6 +16,7 @@ export type WorktreeOwnedPrepareRequest = Omit<
 };
 export type WorktreePreparationRequest = Omit<WorktreePrepareRequest, "taskId"> & {
   checkoutOnly?: boolean;
+  resumeBindingId?: string;
   taskId?: string;
   ownerRef?: BindingOwnerRef;
   creationRequest?: import("@lcode/shared").WorktreeCreateRequest;

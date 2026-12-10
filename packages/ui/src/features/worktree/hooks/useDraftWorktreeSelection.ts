@@ -36,7 +36,9 @@ export function useDraftWorktreeSelection(
   const readyInOrigin = (binding: WorktreeBinding) =>
     binding.status === "ready" &&
     (binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath) === workspaceKey;
-  const reusable = (binding: WorktreeBinding) => readyInOrigin(binding) && !binding.external;
+  // 原因：已通过 attachWorkspace 显式接入的外部工作树（binding.external === true）原先被 !binding.external 拦截，
+  // 导致源目录分支切换器与执行目录「复用已有工作树」均无法切入；未接入的外部 git worktree 不在 list() 返回列表中，仍保持占用保护。
+  const reusable = (binding: WorktreeBinding) => readyInOrigin(binding);
   const selectable = (binding: WorktreeBinding) =>
     reusable(binding) && binding.ownerRef?.kind !== "executionSet";
   const selectExisting = (binding: WorktreeBinding, reuseBaseBranch?: string) => {

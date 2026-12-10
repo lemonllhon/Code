@@ -7,4 +7,9 @@ export interface WorktreePreparationRecovery {
     workspaceIdentity?: string;
   }): Promise<WorktreeExecutionBinding | null>;
   resolvePreparation(params: WorktreeResolvePreparation): Promise<WorktreeExecutionBinding>;
+  resumePreparation(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    bindingId: string;
+  }): Promise<WorktreeExecutionBinding>;
 }

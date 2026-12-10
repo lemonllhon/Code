@@ -130,8 +130,15 @@ export function WorktreeManagementActions({
         ) : null}
       </WorktreeDetailsTable>
       <WorktreeReadStatus loading={task.pending} error={task.error ?? binding.error} />
-      {binding.creationRequest && ["preparing", "failed"].includes(binding.status) ? (
-        <WorktreeCreationRecovery key={binding.id} binding={binding} disabled={locked} />
+      {!ownedBySet &&
+      !binding.external &&
+      ["preparing", "failed", "cancelled"].includes(binding.status) ? (
+        <WorktreeCreationRecovery
+          key={binding.id}
+          binding={binding}
+          disabled={locked}
+          onSettled={() => void task.refresh()}
+        />
       ) : null}
       {binding.health ? (
         <p role="status" className="text-ui-sm text-warning">

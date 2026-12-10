@@ -1,4 +1,6 @@
 import {
+  isProjectCombinationId,
+  localProjectPathKey,
   projectMemberIsInOrigin,
   projectMemberWorkspaceIdentity,
   type AppSettings,
@@ -9,20 +11,33 @@ import type { SidebarExecutionSetEntry } from "@/features/sidebar/hooks/useSideb
 import { resolveSessionConfigurationProjects } from "@/features/settings/prompts-memory/hooks/useSessionConfigurationProjects.js";
 import type { SidebarWorktreeEntry } from "@/features/sidebar/hooks/useSidebarWorktrees.js";
 
+export function worktreeManagementScopeKey(
+  scope: { workspacePath?: string | null; workspaceIdentity?: string } | null | undefined,
+): string {
+  const identity = scope?.workspaceIdentity?.trim();
+  if (identity) return identity;
+  const path = scope?.workspacePath?.trim();
+  return path ? localProjectPathKey(path) : "";
+}
+
 export function filterManagementExecutionSets(
   entries: SidebarExecutionSetEntry[],
   project: WorkspaceTabState | undefined,
   hostScope: boolean,
 ) {
-  const key = project?.workspaceIdentity?.trim() || project?.workspacePath;
+  const key = worktreeManagementScopeKey(project);
   return entries.filter(
     (entry) =>
       hostScope ||
       ((!project?.localProjectId ||
         entry.snapshot.projectContext.projectId === project.localProjectId) &&
-        ((entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath) === key ||
+        (worktreeManagementScopeKey(entry.origin) === key ||
           entry.snapshot.projectContext.members.some(
-            (member) => (member.workspaceIdentity?.trim() || member.sourcePath) === key,
+            (member) =>
+              worktreeManagementScopeKey({
+                workspacePath: member.sourcePath,
+                workspaceIdentity: member.workspaceIdentity,
+              }) === key,
           ))),
   );
 }
@@ -34,14 +49,27 @@ export function findWorktreeManagementProject(
   projects: WorktreeManagementProject[],
   target: { localProjectId?: string; workspacePath?: string | null; workspaceIdentity?: string },
 ) {
-  const key = target.workspaceIdentity?.trim() || target.workspacePath;
+  const key = worktreeManagementScopeKey(target);
+  if (!key) return undefined;
+  const hasMember = (project: WorktreeManagementProject) =>
+    project.members.some((member) => worktreeManagementScopeKey(member) === key);
   // 共用目录不能决定逻辑项目归属；显式选择必须同时匹配项目 ID 和完整执行身份。
-  return projects.find(
-    (project) =>
-      (!target.localProjectId || project.localProjectId === target.localProjectId) &&
-      project.members.some(
-        (member) => (member.workspaceIdentity?.trim() || member.workspacePath) === key,
-      ),
+  if (target.localProjectId) {
+    return projects.find(
+      (project) => project.localProjectId === target.localProjectId && hasMember(project),
+    );
+  }
+  // 原因：目标未携带显式 localProjectId 时（如侧栏工作树行打开管理/删除），原 find 会误命中排在前面的组合项目，
+  // 进而按组合 projectId 过滤掉基础项目的工作树。修复依据：排除组合项目并优先命中主目录一致的基础项目。
+  const nonCombination = projects.filter(
+    (project) => !isProjectCombinationId(project.localProjectId ?? ""),
+  );
+  return (
+    nonCombination.find(
+      (project) => worktreeManagementScopeKey(project) === key && hasMember(project),
+    ) ??
+    nonCombination.find(hasMember) ??
+    projects.find(hasMember)
   );
 }
 

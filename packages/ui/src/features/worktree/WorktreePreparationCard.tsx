@@ -34,6 +34,7 @@ export function WorktreePreparationCard({
   binding,
   error,
   pending = false,
+  managementMode = false,
   onCancel,
   onLocal,
   onRetry,
@@ -42,12 +43,13 @@ export function WorktreePreparationCard({
   binding: WorktreeBinding | null;
   error?: string;
   pending?: boolean;
+  managementMode?: boolean;
   actionPending?: boolean;
   onCancel?: () => void;
   onLocal?: () => void;
   onRetry?: () => void;
 }) {
-  const { intl } = useLCodeIntl();
+  const { intl, locale } = useLCodeIntl();
   const [expanded, setExpanded] = useState(false);
   const text = (key: string) => intl.formatMessage({ id: `worktree.preparation.${key}` });
   const stage = binding?.preparation?.stage ?? "workspace";
@@ -175,7 +177,13 @@ export function WorktreePreparationCard({
           ))}
         </ol>
       ) : cancelled ? (
-        <p className="mt-1.5 text-foreground-subtle">{text("cancelledDescription")}</p>
+        <p className="mt-1.5 text-foreground-subtle">
+          {managementMode
+            ? locale === "zh-CN"
+              ? "工作树准备已取消，可继续准备或删除此工作树。"
+              : "Worktree preparation was cancelled. You can continue preparation or delete this worktree."
+            : text("cancelledDescription")}
+        </p>
       ) : null}
       {!ready && toolSource ? (
         <p className="mt-1 text-foreground-subtle">{text(`toolSource.${toolSource}`)}</p>

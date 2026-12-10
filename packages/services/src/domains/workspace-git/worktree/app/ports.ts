@@ -45,6 +45,8 @@ export interface WorktreeStore {
   savePreparationRequest(scope: string, requestId: string, bindingId: string): Promise<void>;
   isPreparationCancelled(id: string): Promise<boolean>;
   cancelPreparation(id: string): Promise<void>;
+  getPreparationCancellationGeneration?(id: string): Promise<number>;
+  resumePreparation?(id: string): Promise<number>;
   listBindings(): Promise<WorktreeBinding[]>;
   findExecutionBinding(
     scope: import("../contract.js").WorktreeScope,

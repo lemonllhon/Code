@@ -260,10 +260,33 @@ export function createWorktreeStore(
       await write("requests", id, bindingId);
     },
     async isPreparationCancelled(id) {
-      return (await read("cancellations", id)) === true;
+      const raw = await read("cancellations", id);
+      if (raw === true) return true;
+      return Boolean(raw && typeof raw === "object" && "cancelled" in raw && raw.cancelled === true);
+    },
+    async getPreparationCancellationGeneration(id) {
+      const raw = await read("cancellations", id);
+      if (raw && typeof raw === "object" && "generation" in raw && typeof raw.generation === "number")
+        return raw.generation;
+      return 0;
     },
     async cancelPreparation(id) {
-      await write("cancellations", id, true);
+      const raw = await read("cancellations", id);
+      const generation =
+        raw && typeof raw === "object" && "generation" in raw && typeof raw.generation === "number"
+          ? raw.generation
+          : 0;
+      await write("cancellations", id, generation > 0 ? { cancelled: true, generation } : true);
+    },
+    async resumePreparation(id) {
+      const raw = await read("cancellations", id);
+      const generation =
+        raw && typeof raw === "object" && "generation" in raw && typeof raw.generation === "number"
+          ? raw.generation
+          : 0;
+      const next = generation + 1;
+      await write("cancellations", id, { cancelled: false, generation: next });
+      return next;
     },
     listBindings,
     async findExecutionBinding(scope, resource) {

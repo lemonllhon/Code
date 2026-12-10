@@ -1,4 +1,6 @@
+/* eslint-disable max-lines -- 侧栏工作树与会话菜单共享浏览器测试入口。 */
 import { useEffect, useState } from "react";
+import { ConfirmDialogHost } from "@/shared/components/ConfirmDialog.js";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, WorktreeBinding } from "@lcode/services";
 import type { LCodeTaskMeta } from "@lcode/shared";
@@ -136,6 +138,13 @@ const services = {
       const binding = bindings.find((b) => b.id === bindingId)!;
       binding.status = "ready";
       return { ...binding };
+    },
+    resumePreparation: async ({ bindingId }: { bindingId: string }) => {
+      calls.push({ method: "resumePreparation", params: { bindingId } });
+      const binding = bindings.find((b) => b.id === bindingId)!;
+      binding.status = "ready";
+      binding.preparation = { stage: "ready" } as WorktreeBinding["preparation"];
+      return structuredClone(binding);
     },
     list: async ({ workspacePath }: { workspacePath: string }) =>
       bindings.filter(
@@ -483,6 +492,7 @@ createRoot(document.getElementById("root")!).render(
           <TabStoreProvider>
             <TooltipProvider>
               <Fixture />
+              <ConfirmDialogHost />
             </TooltipProvider>
           </TabStoreProvider>
         </StoreProvider>

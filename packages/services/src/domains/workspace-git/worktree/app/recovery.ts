@@ -187,3 +187,61 @@ export function createPreparationRecovery(
       : ((await store.readBinding(request.bindingId)) ?? selected.binding);
   };
 }
+
+export function createCancelledWorktreeResumer(
+  context: WorktreeContext,
+  prepare: (request: WorktreePreparationRequest) => Promise<WorktreeBinding>,
+) {
+  const { store } = context;
+  const key = (path: string, identity?: string) => identity?.trim() || resolve(path);
+  return async (request: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    bindingId: string;
+  }): Promise<WorktreeBinding> => {
+    const binding = await store.readBinding(request.bindingId);
+    if (!binding) throw new Error("Worktree binding not found");
+    if (
+      key(request.workspacePath, request.workspaceIdentity) !==
+        key(binding.originalWorkspacePath, binding.originalWorkspaceIdentity) ||
+      resolve(request.workspacePath) !== resolve(binding.originalWorkspacePath)
+    ) {
+      throw new Error("Preparation resume scope mismatch");
+    }
+    if (binding.external) throw new Error("External worktrees do not run preparation");
+    if (binding.ownerRef?.kind === "executionSet") {
+      throw new Error("Execution set members must be resumed through their execution set");
+    }
+    if (["deleting", "deleted", "archiving", "archived", "restoring", "updating"].includes(binding.status)) {
+      throw new Error("Worktree has a pending lifecycle operation; finish it before continuing");
+    }
+    if (binding.status === "ready") return binding;
+    const savedPlan = await store.readPreparationPlan(binding.id);
+    const plan: WorktreePreparationRequest = savedPlan
+      ? {
+          ...savedPlan,
+          retrySetup: true,
+          cancel: undefined,
+          checkoutOnly: undefined,
+          resumeBindingId: binding.id,
+        }
+      : {
+          workspacePath: binding.originalWorkspacePath,
+          ...(binding.originalWorkspaceIdentity
+            ? { workspaceIdentity: binding.originalWorkspaceIdentity }
+            : {}),
+          ...(binding.projectId ? { projectId: binding.projectId } : {}),
+          ...(binding.taskId ? { taskId: binding.taskId } : {}),
+          requestId: binding.requestId,
+          ...(binding.ownerRef ? { ownerRef: binding.ownerRef } : {}),
+          ...(binding.creationRequest ? { creationRequest: binding.creationRequest } : {}),
+          ...(binding.environmentPolicy ? { environmentPolicy: binding.environmentPolicy } : {}),
+          ...(binding.recovery?.version ? { recoveryVersion: binding.recovery.version } : {}),
+          setupCommands: binding.setup?.commands ?? [],
+          copyIgnoredPaths: binding.setup?.copyIgnoredPaths ?? [],
+          retrySetup: true,
+          resumeBindingId: binding.id,
+        };
+    return prepare(plan);
+  };
+}

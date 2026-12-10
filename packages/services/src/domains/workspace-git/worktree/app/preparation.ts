@@ -49,3 +49,37 @@ export async function assertPreparationActive(context: WorktreeContext, binding:
   );
   throw new Error("Worktree preparation cancelled");
 }
+
+export async function resumeCancelledBinding(
+  context: WorktreeContext,
+  binding: WorktreeBinding,
+): Promise<WorktreeBinding> {
+  return context.store.lock(context.store.key(`preparation-claim:${binding.id}`), async () => {
+    await context.store.resumePreparation?.(binding.id);
+    const next: WorktreeBinding = {
+      ...binding,
+      status: "preparing",
+      error: undefined,
+      preparation: binding.preparation
+        ? {
+            ...binding.preparation,
+            stage: binding.ownedBranch || binding.creationReceipt ? "environment" : "workspace",
+            cancelRequested: false,
+            runtimeError: undefined,
+          }
+        : undefined,
+      ...(binding.recovery
+        ? {
+            recovery: {
+              ...binding.recovery,
+              environmentStatus: "preparing",
+              issue: undefined,
+            },
+          }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    await context.store.saveBinding(next);
+    return next;
+  });
+}

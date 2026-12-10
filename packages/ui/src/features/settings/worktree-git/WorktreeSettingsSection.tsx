@@ -7,10 +7,12 @@ import { useSidebarWorktrees } from "@/features/sidebar/hooks/useSidebarWorktree
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useSettings } from "@/shared/hooks/useSettingService.js";
 import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { isProjectCombinationId } from "@lcode/shared";
 import {
   resolveWorktreeManagementProjects,
   resolveWorktreeManagementScopes,
   findWorktreeManagementProject,
+  worktreeManagementScopeKey,
 } from "@/features/worktree/model/worktreeManagementProjects.js";
 import { buildWorkspaceServiceLookup } from "@/features/app-shell/model/workspaceServiceResolver.js";
 import { WorktreeSettingsContext } from "./WorktreeSettingsContext.js";
@@ -62,33 +64,40 @@ export function WorktreeSettingsSection({
       }),
     [settings, workspaceTabs, sessionsById, sessionIdByWorkspaceIdentity],
   );
-  const requestedKey = target
-    ? target.workspaceIdentity?.trim() || target.workspacePath
-    : activeWorkspaceIdentity?.trim() || activeWorkspacePath;
+  const requestedKey = worktreeManagementScopeKey(
+    target ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
+  );
+  const resolvedTarget =
+    target?.bindingId &&
+    target.localProjectId &&
+    !isProjectCombinationId(target.localProjectId) &&
+    sources.length > 0 &&
+    !sources.some((item) => item.localProjectId === target.localProjectId)
+      ? { ...target, localProjectId: undefined }
+      : target;
   const source =
     findWorktreeManagementProject(
       sources,
-      target ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
-    ) ?? (target ? undefined : sources[0]);
+      resolvedTarget ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
+    ) ?? (resolvedTarget ? undefined : sources[0]);
   const projectScopes = useMemo(
     () =>
       source?.members ??
-      (target
+      (resolvedTarget
         ? [
             {
-              ...target,
-              id: requestedKey!,
+              ...resolvedTarget,
+              id: requestedKey || resolvedTarget.workspacePath,
               kind: "workspace" as const,
-              label: target.workspacePath,
+              label: resolvedTarget.workspacePath,
             },
           ]
         : []),
-    [source, target, requestedKey],
+    [source, resolvedTarget, requestedKey],
   );
   const current =
-    projectScopes.find(
-      (item) => (item.workspaceIdentity?.trim() || item.workspacePath) === requestedKey,
-    ) ?? projectScopes[0];
+    projectScopes.find((item) => worktreeManagementScopeKey(item) === requestedKey) ??
+    projectScopes[0];
   const scopes = useMemo(() => {
     if (section === "environments") return projectScopes;
     const members = sources.flatMap((project) => project.members);
@@ -149,40 +158,53 @@ export function WorktreeSettingsSection({
       }),
     [settings, workspaceTabs, trees.entries, sessionsById, sessionIdByWorkspaceIdentity],
   );
+  const resolvedGroupTarget =
+    target?.bindingId &&
+    target.localProjectId &&
+    !isProjectCombinationId(target.localProjectId) &&
+    projects.length > 0 &&
+    !projects.some((item) => item.localProjectId === target.localProjectId)
+      ? { ...target, localProjectId: undefined }
+      : target;
   const group =
     findWorktreeManagementProject(
       projects,
-      target ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
-    ) ?? (target ? undefined : projects[0]);
+      resolvedGroupTarget ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
+    ) ?? (resolvedGroupTarget ? undefined : projects[0]);
   const project =
-    group?.members.find(
-      (member) => (member.workspaceIdentity?.trim() || member.workspacePath) === requestedKey,
-    ) ?? group?.members[0];
+    group?.members.find((member) => worktreeManagementScopeKey(member) === requestedKey) ??
+    group?.members[0];
   const key = project?.workspaceIdentity?.trim() || project?.workspacePath || "";
+  const normalizedProjectKey = worktreeManagementScopeKey(project);
+  const knownProjectIds = new Set(
+    projects.flatMap((item) => (item.localProjectId ? [item.localProjectId] : [])),
+  );
   const resolved = trees.lookup.get(key);
-  const services = project ? resolved?.services : target ? undefined : base;
+  const services = project ? resolved?.services : resolvedGroupTarget ? undefined : base;
   const bindings = trees.entries
     .filter((entry) =>
       scopes.some(
-        (member) =>
-          (member.workspaceIdentity?.trim() || member.workspacePath) ===
-          (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath),
+        (member) => worktreeManagementScopeKey(member) === worktreeManagementScopeKey(entry.origin),
       ),
     )
     .map((entry) => entry.binding)
-    // 同一物理仓库可被多个逻辑项目引用；当前目录不能混入有明确其它 projectId 的工作树。
+    // 同一物理仓库可被多个逻辑项目引用；当前目录不能混入有明确其它已知 projectId 的工作树。
     .filter(
       (binding) =>
         hostScope ||
         !project?.localProjectId ||
         !binding.projectId ||
+        (!isProjectCombinationId(binding.projectId) && !knownProjectIds.has(binding.projectId)) ||
         binding.projectId === project.localProjectId,
     );
   const selected = group
     ? bindings.find(
         // 协作/独立树没有 taskId，两个 undefined 不能判定选中；显式 bindingId 优先。
         (binding) =>
-          (binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath) === key &&
+          worktreeManagementScopeKey({
+            workspacePath: binding.originalWorkspacePath,
+            workspaceIdentity: binding.originalWorkspaceIdentity,
+          }) === normalizedProjectKey &&
           (target?.bindingId
             ? binding.id === target.bindingId
             : Boolean(target?.sessionId) && binding.taskId === target?.sessionId),
@@ -286,12 +308,18 @@ export function WorktreeSettingsSection({
                     ? {
                         ...project,
                         localProjectId:
-                          binding.projectId ??
+                          (binding.projectId &&
+                          (isProjectCombinationId(binding.projectId) ||
+                            knownProjectIds.has(binding.projectId))
+                            ? binding.projectId
+                            : undefined) ??
                           (group?.members.some(
                             (member) =>
-                              (member.workspaceIdentity?.trim() || member.workspacePath) ===
-                              (binding.originalWorkspaceIdentity?.trim() ||
-                                binding.originalWorkspacePath),
+                              worktreeManagementScopeKey(member) ===
+                              worktreeManagementScopeKey({
+                                workspacePath: binding.originalWorkspacePath,
+                                workspaceIdentity: binding.originalWorkspaceIdentity,
+                              }),
                           )
                             ? project.localProjectId
                             : undefined),

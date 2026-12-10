@@ -2,6 +2,38 @@
 
 ## 产品规则
 
+### 2026-12-10：已取消工作树的继续准备与彻底删除
+
+- **未完成检出即取消/失败的工作树允许彻底删除，同时保护外部同名分支**：
+  - 显式指定或预留分支名的工作树在 `git worktree add -b` 成功前 `ownedBranch === false`。确认执行 `archive(..., { discard })` 时，若该绑定在 Git 中既未登记工作树、也不存在 `refs/heads/<branch>`（且无 `deletion.branchHead`），允许跳过 `git branch -D`，继续完成会话/环境清理并落定 `status = "deleted"`（同时释放预留分支名）。
+  - 若 `ownedBranch !== true`（且非旧版默认拥有的 `lcode/task-*`）但仓库中已存在外部创建的同名分支或工作树登记，继续严格拒绝删除该分支（保持 `Worktree ownership does not permit task branch deletion` 防护）。`git worktree add` 完成后取消的工作树（`ownedBranch === true`）按既有 discard 流程完整移除受管目录与任务分支。
+- **显式继续准备已取消工作树（不重放已取消的首发会话输入）**：
+  - `IWorktreeService` 新增 `resumePreparation({ workspacePath, workspaceIdentity, bindingId })`，唯一由目标 Host `WorktreeService` 拥有生命周期状态，适用于「新建任务选独立工作树发送后取消」与「设置页新建独立工作树后取消」两类非工作集绑定（`status === "cancelled"` 或无未决恢复决策的 `failed`）。
+  - `resumePreparation` 校验原来源 `workspaceIdentity?.trim() || workspacePath` 一致后，递增内部取消记录代际（`{ cancelled: false, generation: n + 1 }`，使托管 `RuntimeEnvironment` 派生 `${requestId}:resume:${generation}` 避免命中前次终态取消记录），将绑定切回 `preparing`：若尚未检出则执行 `git worktree add -b` 并标记 `ownedBranch = true`，若已检出则复用既有目录并从 `setup.nextCommand` 继续环境与依赖准备，完成后落定 `ready`；**绝不重新执行已取消的原会话 `firstInput`**。普通未显式恢复的 `prepare(sameRequestId)` 调用仍保持取消幂等拒绝。
+  - 「工作树管理」详情对所有非工作集 `preparing / failed / cancelled` 绑定展示准备进度卡片与「继续准备」/「重试」按钮（仅在存在真实 `recovery.issue` 时渲染问题决策组件）；侧栏工作树右键与 `···` 菜单在绑定处于 `cancelled` 或可重试 `failed` 时提供「继续准备」入口（`ready` 工作树菜单项保持不变）。
+
+```mermaid
+sequenceDiagram
+  participant UI as 桌面/手机 UI（侧栏 / 工作树管理）
+  participant WT as Host WorktreeService
+  participant Git as Git / RuntimeEnvironment
+
+  alt 用户点击「继续准备」
+    UI->>WT: resumePreparation(scope, bindingId)
+    WT->>WT: 校验 origin scope，递增取消代际 generation，置 status=preparing
+    WT->>Git: 未检出则 worktree add -b；继续环境与 setup 准备（新 runtime requestId 代际）
+    Git-->>WT: 准备完成
+    WT->>WT: 持久化 status=ready（不触发任何旧会话 firstInput）
+    WT-->>UI: 返回 ready binding，侧栏与分支入口立即可用
+  else 用户点击「删除工作树」
+    UI->>WT: archive(bindingId, requestId, discard)
+    WT->>WT: 核验受管路径与分支所有权（未建分支跳过 branch -D，外部同名分支拒绝）
+    WT->>Git: 清理已建 checkout / 自有分支 / 私有环境
+    WT->>WT: 持久化 status=deleted
+    WT-->>UI: 刷新列表移除条目并释放分支占用
+  end
+```
+
 ### 2026-10-11：删除前主动释放占用，并禁止监听器重新打开
 
 用户确认删除后，WorktreeService 先持久化原 deletion fence，再由各资源 owner 关闭精确会话、Agent/插件/MCP 进程、终端及 checkout 内文件监听器；所有真实退出/close 完成后才能取得 writer 并删除目录。复用现有停止入口，不增加强杀未知进程或按 PID/目录猜测所有权的路径。

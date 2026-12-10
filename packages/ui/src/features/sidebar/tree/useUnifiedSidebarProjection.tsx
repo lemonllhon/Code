@@ -195,6 +195,7 @@ export function useUnifiedSidebarProjection(params: UnifiedSidebarProjectionPara
               <SidebarEntryInteraction entry={ref}>
                 <WorktreeSidebarRow
                   entry={entry}
+                  hasChats={items.length > 0}
                   task={tasks.find(
                     (task) =>
                       task.taskId === entry.binding.taskId &&

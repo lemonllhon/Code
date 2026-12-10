@@ -87,12 +87,19 @@ export async function prepareBindingRuntime(
   if (!context.prepareRuntimeEnvironment || !context.resolveRuntimeEnvironment)
     throw new Error("Managed runtime environment capability is unavailable");
   let environment: PreparedWorktreeRuntime;
+  const resumeGeneration =
+    (await context.store.getPreparationCancellationGeneration?.(binding.id)) ?? 0;
+  const runtimeRequestId = recovering
+    ? `${binding.requestId}:recovery:${decision!.id}`
+    : resumeGeneration > 0
+      ? `${binding.requestId}:resume:${resumeGeneration}`
+      : binding.requestId;
   try {
     environment = await context.prepareRuntimeEnvironment(
       {
         bindingId: binding.id,
         checkoutPath: binding.checkoutPath,
-        requestId: recovering ? `${binding.requestId}:recovery:${decision!.id}` : binding.requestId,
+        requestId: runtimeRequestId,
         ...(recovering && binding.environmentRef && binding.environmentRef.revision > 0
           ? {
               operation: "upgrade" as const,
@@ -138,11 +145,15 @@ export async function cancelBindingRuntime(context: WorktreeContext, binding: Wo
   if (!binding.environmentRef && binding.environmentPolicy !== "managed") return;
   if (!context.prepareRuntimeEnvironment)
     throw new Error("Managed environment cancellation port is unavailable");
+  const resumeGeneration =
+    (await context.store.getPreparationCancellationGeneration?.(binding.id)) ?? 0;
+  const runtimeRequestId =
+    resumeGeneration > 0 ? `${binding.requestId}:resume:${resumeGeneration}` : binding.requestId;
   try {
     await context.prepareRuntimeEnvironment({
       bindingId: binding.id,
       checkoutPath: binding.checkoutPath,
-      requestId: binding.requestId,
+      requestId: runtimeRequestId,
       purpose: "worktree",
       environmentId: binding.environmentRef?.environmentId,
       cancel: true,
@@ -160,7 +171,7 @@ export async function cancelBindingRuntime(context: WorktreeContext, binding: Wo
       // 外来收据继续拒绝；取消墓碑与零代清理引用保留，绝不重放安装或恢复 ready。
       if (
         settledFailure &&
-        (operation.requestId !== binding.requestId ||
+        (operation.requestId !== runtimeRequestId ||
           (knownEnvironmentId && knownEnvironmentId !== reference.environmentId))
       )
         throw error;

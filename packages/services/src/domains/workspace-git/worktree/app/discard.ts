@@ -34,11 +34,7 @@ export function createWorktreeDiscard(
     )
       throw new Error("Worktree deletion confirmation does not match its binding");
     await store.assertManagedPath(value.checkoutPath, { allowMissing: true });
-    if (
-      value.checkoutPath !== store.checkout(value.id, value.checkoutRoot, value.checkoutName) ||
-      (value.ownedBranch !== true &&
-        (value.ownedBranch === false || !value.branch.startsWith("lcode/task-")))
-    )
+    if (value.checkoutPath !== store.checkout(value.id, value.checkoutRoot, value.checkoutName))
       throw new Error("Worktree ownership does not permit task branch deletion");
     return value;
   }
@@ -104,6 +100,13 @@ export function createWorktreeDiscard(
             ref,
           ])
         : "";
+      // 原因：在 git worktree add -b 完成前取消或失败的工作树 ownedBranch=false 且尚未创建分支；
+      // 修复依据：仅在仓库中确实存在同名分支或工作树登记时才因非自有分支拒绝删除，保护外部同名分支的同时放行预检期取消绑定的清理。
+      const branchDeletionPermitted =
+        value.ownedBranch === true ||
+        (value.ownedBranch !== false && value.branch.startsWith("lcode/task-"));
+      if (!branchDeletionPermitted && (branchHead || value.deletion?.branchHead || registered))
+        throw new Error("Worktree ownership does not permit task branch deletion");
       if (value.deletion && branchHead && branchHead !== value.deletion.branchHead)
         throw new Error("Task branch changed during deletion; preserve the newer work");
       if (!value.deletion) {
@@ -253,8 +256,11 @@ export function createWorktreeDiscard(
           : "";
         if (currentHead && currentHead !== value.deletion!.branchHead)
           throw new Error("Task branch changed during deletion; preserve the newer work");
-        if (currentHead)
+        if (currentHead) {
+          if (!branchDeletionPermitted)
+            throw new Error("Worktree ownership does not permit task branch deletion");
           await git.command(value.repositoryRoot, ["branch", "-D", "--", value.branch]);
+        }
         for (const kind of repository ? ["worktree-snapshots", "worktree-indexes"] : [])
           await git.command(value.repositoryRoot, [
             "update-ref",

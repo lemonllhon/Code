@@ -13,6 +13,8 @@ export function validateWorktreeRequests(service: IWorktreeService): IWorktreeSe
     getExecutionBinding: (scope) => service.getExecutionBinding(schemas.list.parse(scope)),
     resolvePreparation: (params) =>
       service.resolvePreparation(worktreeResolvePreparationSchema.parse(params)),
+    resumePreparation: (params) =>
+      service.resumePreparation(schemas.resumePreparation.parse(params)),
     getManagementSettings: (scope) =>
       service.getManagementSettings(scope ? schemas.list.parse(scope) : undefined),
     updateManagementSettings: async (patch, scope) =>
