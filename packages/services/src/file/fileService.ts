@@ -423,15 +423,6 @@ export function createFileService(options: CreateFileServiceOptions = {}): IFile
       // 这里统一走 realpath，供上层做稳定身份计算，避免同目录被识别成两个 workspace。
       return realpath(params.path);
     },
-    async createDefaultWorkspace(): Promise<{ path: string }> {
-      const workspacePath = join(homedir(), SCRATCH_WORKSPACE_ROOT_NAME);
-      await mkdir(workspacePath, { recursive: true });
-      const workspaceStat = await stat(workspacePath);
-      if (!workspaceStat.isDirectory()) {
-        throw new Error(`Workspace path is not a directory: ${workspacePath}`);
-      }
-      return { path: workspacePath };
-    },
     async ensureConversationWorkspace() {
       const workspacePath = getConversationWorkspaceDir();
       let created = false;

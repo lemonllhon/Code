@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-export const AGENT_CONTEXT_REVISION = "background-compaction-v2";
+const AGENT_CONTEXT_REVISION = "background-compaction-v2";
 export const AGENT_CONTEXT_SOURCE_FILES = [
   "packages/shared/src/node/runtimeMemoryBudget.ts",
   "packages/shared/src/node/runtimeHeapOptions.ts",

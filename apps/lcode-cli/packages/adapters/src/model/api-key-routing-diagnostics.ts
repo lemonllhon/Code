@@ -18,7 +18,7 @@ export function apiKeyLocalDiagnostics<T extends { items: { keyId: string }[] }>
 }
 
 /** 每页最多 100 个池；失败保留未知，不把本地预览包装成共享额度事实。 */
-export async function readApiKeySharedDiagnostics(
+async function readApiKeySharedDiagnostics(
   providerId: string,
   poolIds: readonly string[],
   coordinator?: SharedQuotaCoordinator,

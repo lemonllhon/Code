@@ -1,4 +1,4 @@
-export const MAX_TRACKED_LIFECYCLE_KEYS = 2_000;
+const MAX_TRACKED_LIFECYCLE_KEYS = 2_000;
 
 export class BoundedKeySet {
   private readonly keys = new Set<string>();

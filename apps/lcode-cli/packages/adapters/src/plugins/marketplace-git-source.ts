@@ -29,11 +29,11 @@ import type { ResolvedPluginSourceRoot } from "./marketplace-types.js";
 
 export const execFileAsync = promisify(execFile);
 
-export const GIT_CLONE_MAX_ATTEMPTS = 3;
+const GIT_CLONE_MAX_ATTEMPTS = 3;
 
-export const GIT_COMMAND_TIMEOUT_MS = 90_000;
+const GIT_COMMAND_TIMEOUT_MS = 90_000;
 
-export const GIT_CLONE_RETRY_DELAY_MS = 1_000;
+const GIT_CLONE_RETRY_DELAY_MS = 1_000;
 
 export function buildMarketplaceGitEnv(
   sourceEnv: NodeJS.ProcessEnv = process.env,

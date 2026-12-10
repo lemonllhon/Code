@@ -12,7 +12,7 @@ import {
   type SessionStorePort,
 } from "@lcode/contracts";
 
-export const MIN_MESSAGES_FOR_NARROW_RESUME = 150;
+const MIN_MESSAGES_FOR_NARROW_RESUME = 150;
 const MAX_NARROW_LOAD_RATIO = 0.7;
 
 export interface LoadedResumeMessages {

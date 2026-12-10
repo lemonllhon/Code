@@ -227,7 +227,7 @@ export function createCuaPermissionDragPanel(
  *   两者兼备                       → 点击后零 focus 事件，系统设置保持前台 ✓
  * 换言之 focusable 管「窗口不拿焦点」，type:panel 管「app 不被激活」，缺任一半都会破功。
  */
-export function createRealCuaPermissionPanelWindow(deps: {
+function createRealCuaPermissionPanelWindow(deps: {
   BrowserWindow: typeof import("electron").BrowserWindow;
   app: Pick<typeof import("electron").app, "isPackaged">;
   preloadPath: string;

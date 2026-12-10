@@ -31,12 +31,6 @@ export interface IOAuthService {
   /** 显式校验当前 provider 会话：成功返回用户信息，失败或过期返回 null */
   restoreSession(): Promise<UserInfo | null>;
 
-  /**
-   * 发起 OAuth：指定 provider，生成 state，返回 authorize URL
-   * state 由 renderer 上报给 main process 用于 deep link 路由
-   */
-  startOAuth(provider: OAuthProviderId): Promise<OAuthStartResponse>;
-
   /** 使用后端短期 flow 发起 OAuth；当前仅 Z.AI 支持，其他 provider 保持原流程。 */
   startOAuthWithPolling(provider: OAuthProviderId): Promise<OAuthStartResponse>;
 

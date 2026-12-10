@@ -8,7 +8,7 @@ import {
   type StoredAccount,
 } from "./providerAccountStoreSchema.js";
 
-export const DEFAULT_DRIVER_IDLE_TIMEOUT_MS = 5 * 60_000;
+const DEFAULT_DRIVER_IDLE_TIMEOUT_MS = 5 * 60_000;
 const logger = createServiceLogger("provider-account-driver-idle");
 
 /**

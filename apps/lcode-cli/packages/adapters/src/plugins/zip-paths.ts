@@ -1,6 +1,6 @@
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 
-export const ZIP_DENIED_HEADERS = new Set([
+const ZIP_DENIED_HEADERS = new Set([
   "authorization",
   "cookie",
   "proxy-authorization",

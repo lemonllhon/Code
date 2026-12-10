@@ -587,10 +587,6 @@ export class OAuthService implements IOAuthService {
     }
   }
 
-  async startOAuth(provider: OAuthProviderId): Promise<OAuthStartResponse> {
-    return this.startOAuthInternal(provider);
-  }
-
   async startOAuthWithPolling(provider: OAuthProviderId): Promise<OAuthStartResponse> {
     if (provider !== ZAI_PROVIDER_ID && provider !== BIGMODEL_PROVIDER_ID) {
       return this.startOAuthInternal(provider);

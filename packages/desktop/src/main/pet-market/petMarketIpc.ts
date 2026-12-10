@@ -48,7 +48,7 @@ function decodeWebp(buffer: Buffer): Promise<{ width: number; height: number }> 
   return result;
 }
 
-export async function decodePetImage(bytes: Uint8Array) {
+async function decodePetImage(bytes: Uint8Array) {
   const buffer = Buffer.from(bytes);
   let width = 0,
     height = 0;

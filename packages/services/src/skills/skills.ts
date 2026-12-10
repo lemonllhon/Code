@@ -1,9 +1,4 @@
-import type {
-  LCodeProvider,
-  SkillsPromptContext,
-  SkillsListResult,
-  SkillUsageMode,
-} from "@lcode/shared";
+import type { LCodeProvider, SkillsListResult, SkillUsageMode } from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
@@ -27,12 +22,6 @@ export interface ISkillsService {
     skillId: string;
     enabled: boolean;
   }): Promise<void>;
-  buildPromptContext(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    provider?: LCodeProvider;
-    prompt: string;
-  }): Promise<SkillsPromptContext>;
   /** 将指定 skill 复制到通用目录（.lcode/skills），成功后返回新 skill 的路径。 */
   copyToCommon(params: {
     workspacePath: string;

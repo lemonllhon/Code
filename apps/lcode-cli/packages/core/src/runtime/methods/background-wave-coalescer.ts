@@ -2,7 +2,7 @@ import { isTerminalRuntimeTask } from "../../runtime-task/registry.js";
 import type { RuntimeCommandId, TaskNotificationRuntimeCommand } from "../command-queue.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 
-export const DEFAULT_SUBAGENT_WAVE_COALESCE_MAX_WAIT_MS = 3_000;
+const DEFAULT_SUBAGENT_WAVE_COALESCE_MAX_WAIT_MS = 3_000;
 
 interface BackgroundWaveHoldState {
   readonly timers: Map<string, ReturnType<typeof setTimeout>>;

@@ -36,7 +36,7 @@ interface WorldReadRow {
  * `git.log` 那一行是这张表存在的理由：它的成员名与顶层 `log()` 撞名，而这里的键带容器，
  * 所以两者从不相遇（见本模块顶部）。
  */
-export const WORLD_READ_REGISTRY = [
+const WORLD_READ_REGISTRY = [
   { container: "files", member: "glob", op: "glob" },
   { container: "files", member: "read", op: "read" },
   { container: "files", member: "grep", op: "grep" },

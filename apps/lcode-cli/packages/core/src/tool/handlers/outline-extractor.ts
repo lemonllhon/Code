@@ -32,7 +32,7 @@ const EXT_TO_LANGUAGE: Readonly<Record<string, string>> = {
   ".yml": "yaml",
 };
 
-export function detectOutlineLanguage(filePath: string): string {
+function detectOutlineLanguage(filePath: string): string {
   return EXT_TO_LANGUAGE[extname(filePath).toLowerCase()] ?? "text";
 }
 

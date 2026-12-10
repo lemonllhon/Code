@@ -3574,13 +3574,6 @@ export function createLCodeAgentService(
     async getStorageStartupState(params) {
       return processManager.getStorageStartupState(params);
     },
-    onDynamicStorageStartupState(params) {
-      const workspaceKey = resolveWorkspaceKey(params);
-      return (listener) =>
-        processManager.onStorageStartupChanged((event) => {
-          if (event.workspaceKey === workspaceKey) listener(event.snapshot);
-        });
-    },
     hasActiveCuaOperationTurn(): boolean {
       return cuaOperationTurnTracker?.hasActiveTurn() ?? false;
     },
@@ -4436,10 +4429,6 @@ export function createLCodeAgentService(
         lcodePluginsSetEnabledResultSchema,
         { timeoutMs: PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS },
       );
-    },
-
-    async listAutomations(params: LCodeAgentWorkspaceTarget) {
-      return automationService.list(params);
     },
 
     async listAllAutomations() {

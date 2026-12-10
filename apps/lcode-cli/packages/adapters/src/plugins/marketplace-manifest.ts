@@ -2,7 +2,7 @@ import type { PluginStoreListing } from "@lcode/contracts";
 import { isRecord } from "./helpers.js";
 import type { PluginMarketplaceEntry, PluginMarketplaceManifest } from "./marketplace-types.js";
 
-export const MARKETPLACE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+const MARKETPLACE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
 export function parseRequiredMarketplaceManifest(value: unknown): PluginMarketplaceManifest {
   const parsed = parseMarketplaceManifest(value);

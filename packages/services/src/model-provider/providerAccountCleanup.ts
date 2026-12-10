@@ -25,10 +25,7 @@ export function findOrphanAntigravityHomeIds(
   return [...before].filter((id) => !retained.has(id));
 }
 
-export function removeAccountAndCollectOrphans(
-  accounts: StoredAccount[],
-  connectionId: string,
-): string[] {
+function removeAccountAndCollectOrphans(accounts: StoredAccount[], connectionId: string): string[] {
   const before = collectAntigravityHomeIds(accounts);
   const index = accounts.findIndex((item) => item.connectionId === connectionId);
   if (index >= 0) accounts.splice(index, 1);
@@ -45,7 +42,7 @@ export async function retireAndCleanupAntigravityHomes(
   await cleanupAntigravityHomes(orphanHomes, env);
 }
 
-export async function runChannelEmptiedCleanup(
+async function runChannelEmptiedCleanup(
   onChannelEmptied: ((channelId: string) => Promise<void>) | undefined,
   channelId: string | undefined,
 ): Promise<void> {

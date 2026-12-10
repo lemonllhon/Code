@@ -1,14 +1,11 @@
-import { access, mkdir } from "node:fs/promises";
-import { join } from "node:path";
 import { homedir } from "node:os";
 import { copyDataDirectory, getDataBaseDir, validateDataBaseDirTarget } from "../paths.js";
-import { maybeThrowInjectedFsFault } from "../fs/fsFaultInjection.js";
 import type { ISettingService } from "./setting.js";
 
 /** 目录命令仍通过同一个设置 owner 提交，不另行写设置文件。 */
 export function settingDirectoryCommands(
   update: ISettingService["update"],
-): Pick<ISettingService, "updateDataBaseDir" | "ensureDefaultProject"> {
+): Pick<ISettingService, "updateDataBaseDir"> {
   let migrationInProgress = false;
   return {
     async updateDataBaseDir(newDir) {
@@ -31,16 +28,6 @@ export function settingDirectoryCommands(
       } finally {
         migrationInProgress = false;
       }
-    },
-    async ensureDefaultProject(userHomeDir) {
-      const path = join(userHomeDir, "LCodeProject");
-      let existedBefore = true;
-      await access(path).catch(() => {
-        existedBefore = false;
-      });
-      maybeThrowInjectedFsFault({ operation: "mkdir", path });
-      await mkdir(path, { recursive: true });
-      return { path, created: !existedBefore };
     },
   };
 }

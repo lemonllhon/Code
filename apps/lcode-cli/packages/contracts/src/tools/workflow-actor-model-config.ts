@@ -17,7 +17,7 @@ export const WorkflowModelSelectionSchema = z
   .strict();
 
 /** Runtime-only approval payload. It is deliberately absent from the model-facing tool schema. */
-export const WorkflowActorModelOverrideSchema = z
+const WorkflowActorModelOverrideSchema = z
   .object({
     siteId: z.string().trim().min(1).optional(),
     name: z.string().trim().min(1).optional(),
@@ -30,5 +30,3 @@ export const WorkflowActorModelOverrideSchema = z
   });
 
 export const WorkflowActorModelOverridesSchema = z.array(WorkflowActorModelOverrideSchema).max(128);
-
-export type WorkflowActorModelOverrideInput = z.infer<typeof WorkflowActorModelOverrideSchema>;

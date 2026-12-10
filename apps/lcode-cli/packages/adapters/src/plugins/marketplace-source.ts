@@ -13,11 +13,11 @@ import { resolveRepositoryMarketplaceSource } from "./marketplace-git-source.js"
 import { UnsupportedMarketplaceSourceError } from "./marketplace-errors.js";
 import type { LoadMarketplaceResult, MarketplaceSource } from "./marketplace-types.js";
 
-export const MARKETPLACE_JSON_MAX_BYTES = 10 * 1024 * 1024;
+const MARKETPLACE_JSON_MAX_BYTES = 10 * 1024 * 1024;
 
-export const MARKETPLACE_JSON_MAX_REDIRECTS = 5;
+const MARKETPLACE_JSON_MAX_REDIRECTS = 5;
 
-export const MARKETPLACE_JSON_TIMEOUT_MS = 180_000;
+const MARKETPLACE_JSON_TIMEOUT_MS = 180_000;
 
 export async function requestMarketplaceJson(
   url: string,

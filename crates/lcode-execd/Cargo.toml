@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/execd-protocol",
-    "crates/execd-os",
-    "crates/execd-vfs",
-    "crates/execd-builtins",
-    "crates/lcode-execd",
+  "crates/execd-protocol",
+  "crates/execd-os",
+  "crates/execd-vfs",
+  "crates/execd-builtins",
+  "crates/lcode-execd",
 ]
 
 [workspace.package]
@@ -31,17 +31,17 @@ tree-sitter-typescript = "0.23"
 tree-sitter-rust = "0.23"
 tree-sitter-python = "0.23"
 tree-sitter-go = "0.23"
-tokio = { version = "1.40", features = ["rt-multi-thread", "io-util", "io-std", "sync", "time", "macros"] }
+tokio = { version = "1.40", features = ["rt-multi-thread"] }
 libc = "0.2"
 windows-sys = { version = "0.59", features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_Storage_FileSystem",
-    "Win32_System_Console",
-    "Win32_System_IO",
-    "Win32_System_JobObjects",
-    "Win32_System_Pipes",
-    "Win32_System_Threading",
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_IO",
+  "Win32_System_JobObjects",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
 ] }
 
 [profile.release]

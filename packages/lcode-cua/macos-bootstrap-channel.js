@@ -57,7 +57,7 @@ async function signedCodeHash(bundle) {
   return hash;
 }
 
-export function identifyMacHost(host, command) {
+function identifyMacHost(host, command) {
   const nodeService = /(?:^|\s)--utility-sub-type=(?:electron|node)\.mojom\.NodeService(?:\s|$)/u;
   if (!nodeService.test(command)) throw new Error("Expected the LCode desktop Node service.");
   for (const [name, bundleId] of desktopIds) {

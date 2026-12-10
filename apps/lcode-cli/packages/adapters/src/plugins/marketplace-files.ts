@@ -9,11 +9,11 @@ export const INSTALLED_PLUGINS_FILE = "installed_plugins.json";
 
 export const MARKETPLACE_FILE = "marketplace.json";
 
-export const LCODE_MARKETPLACE_FILE = join(".lcode-plugin", "marketplace.json");
+const LCODE_MARKETPLACE_FILE = join(".lcode-plugin", "marketplace.json");
 
-export const CLAUDE_MARKETPLACE_FILE = join(".claude-plugin", "marketplace.json");
+const CLAUDE_MARKETPLACE_FILE = join(".claude-plugin", "marketplace.json");
 
-export const CODEX_MARKETPLACE_FILE = join(".codex-plugin", "marketplace.json");
+const CODEX_MARKETPLACE_FILE = join(".codex-plugin", "marketplace.json");
 
 export const LCODE_MANIFEST_PATH = join(".lcode-plugin", "plugin.json");
 

@@ -4,7 +4,6 @@
 
 // Re-export all tool types
 export * from "./agent.js";
-export * from "./apply-patch.js";
 export * from "./ask-user-question.js";
 export * from "./automation.js";
 export * from "./bash-batch.js";

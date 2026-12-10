@@ -39,7 +39,7 @@ export function projectToolNameForNonEmptyBoundary(toolName: string): NonEmptyTo
   };
 }
 
-export function buildPendingToolPart(
+function buildPendingToolPart(
   runtime: AgentRuntimeInternal,
   options: PendingToolPartInput,
 ): MessagePart {

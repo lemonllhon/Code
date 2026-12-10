@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -106,7 +106,6 @@ fn main() {
 async fn run_daemon_loop() {
     let writer = FrameWriter::new();
     let registry = ActiveRegistry::new();
-    let shutting_down = Arc::new(AtomicBool::new(false));
 
     let stdin = io::stdin();
     let reader = io::BufReader::new(stdin);
@@ -152,7 +151,6 @@ async fn run_daemon_loop() {
                 registry.cancel(&target_id);
             }
             ClientRequest::Shutdown { id } => {
-                shutting_down.store(true, Ordering::Release);
                 registry.cancel_all();
                 writer.send(&ServerFrame::ShutdownAck { id });
                 break;

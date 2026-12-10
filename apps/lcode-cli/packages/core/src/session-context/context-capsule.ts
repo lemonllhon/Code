@@ -28,7 +28,7 @@ export function contextCapsuleScope(session: SessionInfo): ContextCapsule["sourc
     path: session.path,
   };
 }
-export function unavailableContextOutput(
+function unavailableContextOutput(
   parsed: Pick<ReadSessionContextInput, "sessionId" | "query" | "strategy">,
   reason: string,
 ): ReadSessionContextOutput {

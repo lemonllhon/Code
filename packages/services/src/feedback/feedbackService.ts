@@ -162,13 +162,6 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
     },
     get: (id) => httpClient.get(id),
     comment: (id, body) => httpClient.comment(id, body),
-    uploadAttachment: async (id, kind, file) => {
-      const filename = file.filename ?? basename(file.path);
-      const contentType = file.contentType ?? (kind === "image" ? "image/png" : "application/zip");
-      return httpClient.uploadFile(id, kind, file.path, filename, contentType, {
-        messageId: file.messageId,
-      });
-    },
     uploadAttachmentWithProgress: async (id, kind, file, progressId) => {
       const filename = file.filename ?? basename(file.path);
       const contentType = file.contentType ?? (kind === "image" ? "image/png" : "application/zip");
@@ -229,23 +222,6 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
         await rm(tempDir, { recursive: true, force: true }).catch(() => {});
       }
     },
-    attachLogsFromExport: async (id, attachOptions) => {
-      const archive = await prepareCompactLogArchive({
-        full: attachOptions?.full,
-        createFullArchive: options.createFullLogArchive,
-      });
-      try {
-        return await httpClient.uploadFile(
-          id,
-          "log",
-          archive.path,
-          basename(archive.path),
-          "application/zip",
-        );
-      } finally {
-        await cleanupLogArchive(archive.path);
-      }
-    },
     getDeviceSnapshot: async () => buildDeviceSnapshot(),
     prepareCompactLogArchive: async (archiveOptions) => {
       const progressId = archiveOptions?.progressId;
@@ -266,11 +242,5 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
       });
     },
     cleanupPreparedLogArchive: (path) => cleanupLogArchive(path),
-    revealLogArchive: async (path) => {
-      if (options.revealPath) {
-        await options.revealPath(path);
-        return;
-      }
-    },
   };
 }

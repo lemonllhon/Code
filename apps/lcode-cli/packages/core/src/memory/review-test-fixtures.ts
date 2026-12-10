@@ -23,7 +23,7 @@ import {
 } from "@lcode/contracts";
 import type { ToolExecutionContext } from "../tool/types.js";
 
-export const REVIEW_FIXTURE_ROOT = resolve("review-fake-workspace");
+const REVIEW_FIXTURE_ROOT = resolve("review-fake-workspace");
 export const REVIEW_FIXTURE_MEMORY_ROOT = join(REVIEW_FIXTURE_ROOT, "memory");
 export const REVIEW_CURRENT_SESSION = "sess_review_current" as SessionId;
 export const REVIEW_PAST_SESSION = "sess_review_past" as SessionId;

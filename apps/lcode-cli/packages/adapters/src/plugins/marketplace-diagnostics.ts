@@ -15,9 +15,9 @@ import {
 } from "./marketplace-plugin-source.js";
 import type { PluginMarketplaceEntry, PluginValidationDiagnostic } from "./marketplace-types.js";
 
-export const SOURCE_SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+const SOURCE_SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 
-export const UNSUPPORTED_MANIFEST_FIELDS = [
+const UNSUPPORTED_MANIFEST_FIELDS = [
   "channels",
   "lspServers",
   "outputStyles",

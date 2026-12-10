@@ -5,14 +5,14 @@ import {
   appSettingsPatchSchema,
 } from "../../shared/src/validationAppSettings.js";
 import { lcodeTaskMetaSchema } from "../../shared/src/validation.js";
-import { readAskUserQuestionAnswers } from "../src/lib/askUserQuestion.js";
+import { readAskUserQuestionAnswers } from "../src/features/conversation/model/askUserQuestion.js";
 import {
   getAgentPrimaryText,
   getAgentKindLabel,
-} from "../src/ToolCallBlocks/renderers/agentHelpers.js";
-import { getToolCallErrorText } from "../src/lib/toolError.js";
-import { resolveToolCallIdentity } from "../src/lib/toolIdentity.js";
-import { extractStructuredDiff } from "../src/lib/toolDiffPreview.js";
+} from "../src/features/tool-calls/renderers/agentHelpers.js";
+import { getToolCallErrorText } from "../src/features/tool-calls/model/toolError.js";
+import { resolveToolCallIdentity } from "../src/features/tool-calls/model/toolIdentity.js";
+import { extractStructuredDiff } from "../src/features/tool-calls/model/toolDiffPreview.js";
 
 const meta = {
   taskId: "session-example",

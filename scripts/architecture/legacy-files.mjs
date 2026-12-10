@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { posix } from "./policy.mjs";
 
-export function legacyProductionFile(relative) {
+function legacyProductionFile(relative) {
   // 此文件由 browser-use-plugin 的 esbuild 构建生成，并由包自己的 .gitignore 排除。
   if (relative === "apps/lcode-cli/packages/browser-use-plugin/scripts/browser-client.mjs")
     return false;

@@ -2,7 +2,7 @@ import type { WebFetchInput } from "@lcode/contracts";
 import { truncateUtf8AndCloseCodeFences } from "../distiller/index.js";
 import { MAX_WEBFETCH_MODEL_BYTES } from "./webfetch-constants.js";
 
-export const MAX_WEBFETCH_MAP_BYTES = 8_800;
+const MAX_WEBFETCH_MAP_BYTES = 8_800;
 
 interface MarkdownHeadingSection {
   level: number;

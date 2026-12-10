@@ -31,11 +31,6 @@ export interface IFeedbackService {
   list(query?: FeedbackListQuery): Promise<FeedbackListResult>;
   get(id: string): Promise<FeedbackTicketDetail>;
   comment(id: string, body: string): Promise<FeedbackComment>;
-  uploadAttachment(
-    id: string,
-    kind: FeedbackAttachmentKind,
-    file: { path: string; filename?: string; contentType?: string; messageId?: string },
-  ): Promise<FeedbackAttachment>;
   uploadAttachmentWithProgress(
     id: string,
     kind: FeedbackAttachmentKind,
@@ -54,14 +49,12 @@ export interface IFeedbackService {
       messageId?: string;
     },
   ): Promise<FeedbackAttachment>;
-  attachLogsFromExport(id: string, options?: { full?: boolean }): Promise<FeedbackAttachment>;
   getDeviceSnapshot(): Promise<import("@lcode/shared").FeedbackDeviceInfo>;
   prepareCompactLogArchive(options?: { full?: boolean; progressId?: string }): Promise<{
     path: string;
     size: number;
   }>;
   cleanupPreparedLogArchive(path: string): Promise<void>;
-  revealLogArchive(path: string): Promise<void>;
 }
 
 export const IFeedbackService = createServiceDescriptor<IFeedbackService>(ServiceChannels.Feedback);

@@ -17,22 +17,15 @@ import type {
   LCodeTaskMode,
   LCodeConfigOption,
   LCodeError,
-  LCodeAssistantMessageFeedback,
   LCodePromptAttachment,
   LCodeProvider,
   LCodeWorkspaceEvent,
   TraceId,
-  LCodeSessionFile,
   LCodeAgentMcpServer,
   LCodeTaskSnapshot,
-  LCodeTaskSnapshotBody,
-  LCodeTaskSnapshotToolCallsSlice,
-  LCodeTaskSnapshotRefContent,
   LCodeEnqueueTaskCommandResult,
-  LCodeCancelTaskCommandResult,
   LCodeTaskClientMode,
   LCodeTaskTokenUsageResult,
-  LCodePermissionResponse,
   ModelSelection,
   LCodeBackgroundTurnAttribution,
 } from "@lcode/shared";
@@ -280,32 +273,6 @@ export interface ILCodeTaskService {
     ownerRunId?: TraceId;
   }): Promise<LCodeEnqueueTaskCommandResult>;
 
-  promoteTaskCommand(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    taskId: string;
-    commandId: string;
-    ownerRunId: TraceId;
-    clientMode: LCodeTaskClientMode;
-  }): Promise<LCodeEnqueueTaskCommandResult>;
-
-  cancelTaskCommand(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    taskId: string;
-    commandId: string;
-    ownerRunId?: TraceId;
-    clientMode: LCodeTaskClientMode;
-  }): Promise<LCodeCancelTaskCommandResult>;
-
-  /** 停止当前正在进行的生成 */
-  stopGeneration(params: {
-    taskId: string;
-    workspacePath?: string;
-    workspaceIdentity?: string;
-    runId?: TraceId;
-  }): Promise<void>;
-
   /** 执行 agent 内建 /compact 命令；手机 replayable 仍经 shared host 路由。 */
   compactSession(params: {
     taskId: string;
@@ -327,17 +294,6 @@ export interface ILCodeTaskService {
     expectedRevision?: number;
   }): Promise<LCodeSessionGoalResult>;
 
-  /** 响应权限请求 */
-  respondPermission(params: {
-    taskId: string;
-    workspacePath?: string;
-    workspaceIdentity?: string;
-    runId?: TraceId;
-    requestId: string;
-    optionId: string;
-    response: LCodePermissionResponse;
-  }): Promise<boolean>;
-
   /** 响应用户问答请求（Elicitation） */
   respondElicitation(params: {
     taskId: string;
@@ -349,9 +305,6 @@ export interface ILCodeTaskService {
     content?: Record<string, unknown>;
     clientMode?: LCodeTaskClientMode;
   }): Promise<boolean>;
-
-  /** 关闭 task（优先 session/close；当 workspace 下最后一个 task 结束时再回收共享进程） */
-  closeTask(params: { taskId: string }): Promise<void>;
 
   /** 恢复已有 task（复用 workspace 级 agent 进程，如无则创建，再执行 session/load） */
   resumeTask(params: {
@@ -448,12 +401,6 @@ export interface ILCodeTaskService {
     olderThanDays: number;
   }): Promise<LCodeTaskMeta[]>;
 
-  /** 移除 workspace 时批量归档该 workspace 下所有未归档 task，包含 pinned task */
-  archiveWorkspaceTasks(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }): Promise<LCodeTaskMeta[]>;
-
   /** 读取单个 task 的本地持久化快照，用于历史任务首屏展示 */
   getTaskSnapshot(params: {
     taskId: string;
@@ -483,32 +430,6 @@ export interface ILCodeTaskService {
     thoughtLevel?: string;
   }): Promise<LCodeTaskSnapshotWithEtagResult>;
 
-  /** 按 bodyRef 读取被首屏预算裁剪的大消息完整正文。 */
-  getTaskSnapshotBody(params: {
-    taskId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    refId: string;
-  }): Promise<LCodeTaskSnapshotBody | null>;
-
-  /** 按 ref 读取被首屏预算裁剪的工具或文件变更完整字段。 */
-  getTaskSnapshotRef(params: {
-    taskId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    refId: string;
-  }): Promise<LCodeTaskSnapshotRefContent | null>;
-
-  /** 按 message + 下标范围补拉 tools 切片，用于远控首屏按条数裁剪后的增量加载。 */
-  getTaskSnapshotToolCallsSlice(params: {
-    taskId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    messageIndex: number;
-    startToolIndex: number;
-    limit: number;
-  }): Promise<LCodeTaskSnapshotToolCallsSlice | null>;
-
   /** 读取单个 task 的轻量 meta（不包含 messages/fileChanges），用于标题/provider 等展示兜底 */
   getTaskMeta(params: {
     /** 阅读摘录只查询索引，不改变后续命令的会话路由。 */
@@ -521,31 +442,11 @@ export interface ILCodeTaskService {
   /** 读取当前 active task 内存态的配置选项，不做 workspace 预热兜底 */
   getTaskConfigOptions(params: { taskId: string }): Promise<LCodeConfigOption[]>;
 
-  /** 读取绑定 Session 的原模型选择；不从候选菜单反推，不做有效解析或写入。 */
-  getTaskModelSelection(params: { taskId: string }): Promise<ModelSelection | null>;
-
-  /** 持久化用户对 assistant 回复的本地反馈；不会注入 provider 上下文。 */
-  setAssistantMessageFeedback(params: {
-    taskId: string;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    turnIndex: number;
-    feedback: LCodeAssistantMessageFeedback | null;
-  }): Promise<LCodeSessionFile>;
-
   /** 扫描 Claude Code / Codex 历史候选，保留来源项目与各自工作目录。 */
   scanImportableSessions(params: SessionImportScan): Promise<LCodeImportableSessionCandidate[]>;
 
   /** 重新校验候选并导入真实可续聊 session，逐项返回结果。 */
   importSessions(params: SessionImportRequest): Promise<LCodeImportSessionsResult>;
-
-  /** 兼容 Claude 原生 session 扫描；新调用使用通用入口。 */
-  scanImportableClaudeSessions(params: {
-    workspacePath?: string;
-    workspaceIdentity?: string;
-    modifiedSince?: number;
-    limit?: number;
-  }): Promise<LCodeImportableSessionCandidate[]>;
 
   /** 导入选中的 Claude 原生 session，并反向生成最小 task snapshot；不传 workspacePath 时按原始 workspace 导入。 */
   importClaudeSessions(params: {
@@ -700,13 +601,6 @@ export interface ILCodeTaskService {
     workspacePath: string;
     workspaceIdentity?: string;
   }): Promise<LCodeTaskMeta>;
-
-  /** 基于 source task 的会话配置新建一个空白分支，用于重新编辑某条用户输入。 */
-  branchTaskFromPrompt(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    sourceTaskId: string;
-  }): Promise<LCodeTaskCreateResult>;
 
   // ---- 流式事件 ----
 

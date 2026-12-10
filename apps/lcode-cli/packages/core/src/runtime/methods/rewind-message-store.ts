@@ -60,7 +60,7 @@ export async function loadRewindPlanningMessages(
   };
 }
 
-export async function hydrateRewindDerivedMessages(input: {
+async function hydrateRewindDerivedMessages(input: {
   branchCutAfterMessageId: MessageId;
   keptMessageIds: MessageId[];
   persistedMessages: MessageWithParts[];

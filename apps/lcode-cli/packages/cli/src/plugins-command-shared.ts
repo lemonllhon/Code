@@ -14,7 +14,7 @@ export type PluginScope = "user" | "workspace";
  * CLI 依赖名 → bootstrap 导出名。测试按依赖名注入假实现；生产路径按导出名懒加载 bootstrap，
  * 避免 `lcode plugins list` 这类轻命令把整个 bootstrap 图提前拉起来。
  */
-export const BOOTSTRAP_EXPORTS = {
+const BOOTSTRAP_EXPORTS = {
   addMarketplace: "addLCodePluginMarketplace",
   getPluginsOverview: "getLCodePluginsOverview",
   installPlugin: "installLCodeMarketplacePlugin",

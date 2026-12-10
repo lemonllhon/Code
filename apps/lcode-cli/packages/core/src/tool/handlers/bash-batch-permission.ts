@@ -8,7 +8,7 @@ import { resolveBashPermissionRulePolicy } from "./bash-command-permission-polic
 import { isRuntimeReadOnlyBashCommand } from "./bash-semantics.js";
 import { supportsPosixCommandAnalysis } from "./shell-command-analysis.js";
 
-export function extractBashBatchCommands(input: unknown): string[] | undefined {
+function extractBashBatchCommands(input: unknown): string[] | undefined {
   const parsed = BashBatchInputSchema.safeParse(input);
   if (!parsed.success) return undefined;
   const commands: string[] = [];

@@ -48,11 +48,9 @@ import {
   lcodeTaskNetworkDebugStatusFromPayload,
   shouldMaterializeLCodeStreamingToolInputPreview,
   type LCodeApiRetryStatus,
-  type LCodeAssistantMessageFeedback,
   type LCodeBackgroundTaskNotificationInfo,
   type LCodeBackgroundTaskControlItem,
   type LCodeBackgroundTurnAttribution,
-  type LCodeCancelTaskCommandResult,
   type LCodeConfigOption,
   type LCodeEnqueueTaskCommandResult,
   type LCodeError,
@@ -67,7 +65,6 @@ import {
   type LCodePersistedToolCall,
   type LCodePromptAttachment,
   type LCodeProvider,
-  type LCodeSessionFile,
   type LCodeTaskGoal,
   type LCodeTaskGoalStats,
   type LCodeTaskMode,
@@ -79,9 +76,6 @@ import {
   type LCodeTaskClientMode,
   type LCodeTaskRuntimeCommand,
   type LCodeTaskSnapshot,
-  type LCodeTaskSnapshotBody,
-  type LCodeTaskSnapshotRefContent,
-  type LCodeTaskSnapshotToolCallsSlice,
   type LCodeTaskTokenUsageResult,
   type LCodeTodoGroup,
   type LCodeTurnSteerCommandKind,
@@ -562,18 +556,6 @@ export function createLCodeTaskServiceAdapter(
         (command) => command.commandId !== commandId,
       ),
     );
-  }
-
-  function emitRuntimeCommandSnapshotUpdated(params: TaskTarget, traceId?: TraceId): void {
-    emitTaskEvent(params, {
-      type: "task_snapshot_updated",
-      workspacePath: params.workspacePath,
-      workspaceIdentity: params.workspaceIdentity,
-      workspaceKey: workspaceKey(params),
-      taskId: params.taskId,
-      traceId: traceId ?? generateTraceId(params.taskId),
-      reason: "task_status_changed",
-    });
   }
 
   function completeRuntimeCommandByInputId(
@@ -1981,121 +1963,6 @@ export function createLCodeTaskServiceAdapter(
       return { accepted: true, command };
     },
 
-    async promoteTaskCommand(params): Promise<LCodeEnqueueTaskCommandResult> {
-      assertCurrentOwnerRun(params, params.ownerRunId);
-      const key = taskKey(params);
-      const commands = runtimeCommands.get(key) ?? [];
-      const command = commands.find((candidate) => candidate.commandId === params.commandId);
-      if (!command) {
-        throw Object.assign(new Error("Task command not found."), {
-          code: "OWNER_COMMAND_FAILED",
-        });
-      }
-      if (command.status === "running") {
-        return { accepted: true, command };
-      }
-      const nextCommand = {
-        ...command,
-        status: "accepted" as const,
-        updatedAt: Date.now(),
-      };
-      runtimeCommands.set(key, [nextCommand, ...commands.filter((item) => item !== command)]);
-      scheduleRuntimeCommandDrain(params, "promote");
-      return { accepted: true, command: nextCommand };
-    },
-
-    async cancelTaskCommand(params): Promise<LCodeCancelTaskCommandResult> {
-      assertCurrentOwnerRun(params, params.ownerRunId);
-      const key = taskKey(params);
-      const commands = runtimeCommands.get(key) ?? [];
-      const command = commands.find((candidate) => candidate.commandId === params.commandId);
-      if (!command) {
-        logger.info(undefined, "LCode task command 取消时已不存在", {
-          commandId: params.commandId,
-          taskId: params.taskId,
-          workspaceIdentity: params.workspaceIdentity ?? null,
-          workspaceKey: resolveWorkspaceKey(params),
-          workspacePath: params.workspacePath,
-        });
-        return {
-          canceled: true,
-          commandId: params.commandId,
-          reason: "not_found",
-        };
-      }
-      if (command.status === "running") {
-        logger.info(command.traceId, "LCode task command 已开始运行，跳过取消", {
-          commandId: command.commandId,
-          taskId: params.taskId,
-          workspaceIdentity: params.workspaceIdentity ?? null,
-          workspaceKey: resolveWorkspaceKey(params),
-          workspacePath: params.workspacePath,
-        });
-        return {
-          canceled: false,
-          commandId: command.commandId,
-          reason: "already_running",
-          status: command.status,
-        };
-      }
-      // 手机 replayable 队列的事实源在 host runtime command queue。
-      // 删除按钮不能只清 renderer 本地 store，否则下一次 snapshot 会把已 accepted 的命令恢复回来。
-      setRuntimeCommands(
-        params,
-        commands.filter((item) => item.commandId !== command.commandId),
-      );
-      emitRuntimeCommandSnapshotUpdated(params, command.traceId);
-      logger.info(command.traceId, "LCode task command 已取消", {
-        commandId: command.commandId,
-        status: command.status,
-        taskId: params.taskId,
-        workspaceIdentity: params.workspaceIdentity ?? null,
-        workspaceKey: resolveWorkspaceKey(params),
-        workspacePath: params.workspacePath,
-      });
-      return {
-        canceled: true,
-        commandId: command.commandId,
-        status: command.status,
-      };
-    },
-
-    async stopGeneration(params): Promise<void> {
-      const startedAt = Date.now();
-      const target = params.workspacePath
-        ? {
-            taskId: params.taskId,
-            workspacePath: params.workspacePath,
-            workspaceIdentity: params.workspaceIdentity,
-          }
-        : getTaskTarget(params.taskId);
-      logger.info(params.runId, "LCode task facade stopGeneration 开始", {
-        hasRunId: Boolean(params.runId),
-        taskId: params.taskId,
-        workspaceIdentity: target.workspaceIdentity ?? null,
-        workspaceKey: resolveWorkspaceKey(target),
-        workspacePath: target.workspacePath,
-      });
-      // session/stop → v4 stop 命令（goal-pause barrier 语义由 CLI 原生 handler 承接）。
-      const ack = await options.lcodeAgentService.sendConversationCommandV4({
-        workspacePath: target.workspacePath,
-        workspaceIdentity: target.workspaceIdentity,
-        envelope: createHostCommandEnvelope({
-          type: "stop",
-          payload: {},
-          sessionId: params.taskId,
-        }),
-      });
-      assertV4CommandAckOk("stop", ack, `session=${params.taskId}`);
-      logger.info(params.runId, "LCode task facade stopGeneration ACK", {
-        durationMs: Date.now() - startedAt,
-        taskId: params.taskId,
-        workspaceIdentity: target.workspaceIdentity ?? null,
-        workspaceKey: resolveWorkspaceKey(target),
-        workspacePath: target.workspacePath,
-      });
-    },
-
     async compactSession(params) {
       // v4 compact 是 CAS 命令（必带 v4 conversation revision
       // 的 baseRevision），而本 facade 的 expectedRevision 是旧协议 stateRevision——
@@ -2206,34 +2073,6 @@ export function createLCodeTaskServiceAdapter(
       return result;
     },
 
-    async respondPermission(params): Promise<boolean> {
-      const target = params.workspacePath
-        ? {
-            taskId: params.taskId,
-            workspacePath: params.workspacePath,
-            workspaceIdentity: params.workspaceIdentity,
-          }
-        : getTaskTarget(params.taskId);
-      // permission 回执收敛 v4 resolveInteraction。
-      // interactionId ≡ 业务 requestId（CLI interaction-broker 同源注册）；optionId 由
-      // CLI 侧 buildProtocolPermissionOptions 精确回映 response（allow_project 的
-      // permissionUpdates 持久化规则不丢，见 interaction-broker v4AnswerToPermissionResponse）。
-      const ack = await options.lcodeAgentService.sendConversationCommandV4({
-        workspacePath: target.workspacePath,
-        workspaceIdentity: target.workspaceIdentity,
-        envelope: createHostCommandEnvelope({
-          type: "resolveInteraction",
-          payload: {
-            interactionId: params.requestId,
-            answer: { optionId: params.optionId },
-          },
-          sessionId: params.taskId,
-        }),
-      });
-      assertV4CommandAckOk("resolveInteraction", ack, `permission ${params.requestId}`);
-      return true;
-    },
-
     async respondElicitation(params): Promise<boolean> {
       const target = params.workspacePath
         ? {
@@ -2274,22 +2113,6 @@ export function createLCodeTaskServiceAdapter(
         );
       }
       return true;
-    },
-
-    async closeTask(params): Promise<void> {
-      // 此兼容入口仍通过 closeSession 关闭会话；尚无只关闭 runtime、保留会话的独立操作。
-      const target = getTaskTarget(params.taskId);
-      await options.lcodeAgentService.closeSession({
-        workspacePath: target.workspacePath,
-        workspaceIdentity: target.workspaceIdentity,
-        sessionId: params.taskId,
-      });
-      setOverlay(target, { deleted: true });
-      await updateIndexedTaskState(target, { deleted: true });
-      clearLiveToolProjection(target);
-      clearStreamingToolInputCache(target);
-      // 删除的列表内容收敛由 sessions-index session.removed 驱动；此处广播沿用旧语义兜底。
-      emitWorkspaceTaskListChanged(target, undefined, "task_meta_changed");
     },
 
     async resumeTask(params): Promise<LCodeTaskMeta> {
@@ -2462,32 +2285,6 @@ export function createLCodeTaskServiceAdapter(
       return archivedTasks;
     },
 
-    async archiveWorkspaceTasks(params): Promise<LCodeTaskMeta[]> {
-      const tasks = await taskIndexRepo.listTaskMetas({
-        workspacePath: params.workspacePath,
-        workspaceIdentity: params.workspaceIdentity,
-        provider: GLM_PROVIDER,
-        archived: false,
-      });
-      for (const task of tasks) {
-        setOverlay(task, { archived: true });
-        await taskIndexRepo.updateTaskState({
-          workspacePath: task.workspacePath,
-          workspaceIdentity: task.workspaceIdentity,
-          taskId: task.taskId,
-          patch: { archived: true },
-        });
-      }
-      // 批量归档无逐任务 meta，沿用 task_meta_changed 走 membership 重拉收敛。
-      emitWorkspaceTaskListChanged(params, undefined, "task_meta_changed");
-      return taskIndexRepo.listTaskMetas({
-        workspacePath: params.workspacePath,
-        workspaceIdentity: params.workspaceIdentity,
-        provider: GLM_PROVIDER,
-        archived: true,
-      });
-    },
-
     async getTaskSnapshot(params): Promise<LCodeTaskSnapshot | null> {
       const startedAt = Date.now();
       const resumeStartedAt = Date.now();
@@ -2578,18 +2375,6 @@ export function createLCodeTaskServiceAdapter(
       return { snapshot, etag };
     },
 
-    async getTaskSnapshotBody(): Promise<LCodeTaskSnapshotBody | null> {
-      return null;
-    },
-
-    async getTaskSnapshotRef(): Promise<LCodeTaskSnapshotRefContent | null> {
-      return null;
-    },
-
-    async getTaskSnapshotToolCallsSlice(): Promise<LCodeTaskSnapshotToolCallsSlice | null> {
-      return null;
-    },
-
     async getTaskMeta(params): Promise<LCodeTaskMeta | null> {
       const meta = await taskIndexRepo.getTaskMeta(params);
       // 旧会话的预览请求可在切换后才返回，不能把相同 taskId 的执行目标写回旧作用域。
@@ -2599,38 +2384,6 @@ export function createLCodeTaskServiceAdapter(
     async getTaskConfigOptions(params): Promise<LCodeConfigOption[]> {
       const snapshot = await resumeSnapshot(getTaskTarget(params.taskId));
       return settingsToConfigOptions(snapshot.settings);
-    },
-
-    async getTaskModelSelection(params): Promise<ModelSelection | null> {
-      const target = getTaskTarget(params.taskId);
-      const snapshot = await options.lcodeAgentService.readSession({
-        workspacePath: target.workspacePath,
-        workspaceIdentity: target.workspaceIdentity,
-        sessionId: params.taskId,
-      });
-      return snapshot.settings.model.current ?? null;
-    },
-
-    async setAssistantMessageFeedback(params): Promise<LCodeSessionFile> {
-      const snapshot = await service.getTaskSnapshot(params);
-      if (!snapshot) {
-        unsupported("setAssistantMessageFeedback");
-      }
-      const assistantMessages = snapshot.messages.filter((message) => message.role === "assistant");
-      const targetMessage = assistantMessages[params.turnIndex];
-      if (targetMessage) {
-        targetMessage.feedback = params.feedback as LCodeAssistantMessageFeedback | undefined;
-      }
-      return snapshot;
-    },
-
-    async scanImportableClaudeSessions(params: {
-      workspacePath?: string;
-      workspaceIdentity?: string;
-      modifiedSince?: number;
-      limit?: number;
-    }): Promise<LCodeImportableSessionCandidate[]> {
-      return service.scanImportableSessions({ ...params, provider: "claude" });
     },
 
     async importClaudeSessions(params: {
@@ -3093,10 +2846,6 @@ export function createLCodeTaskServiceAdapter(
       const meta = await updateIndexedTaskState(params, { archived: false });
       emitWorkspaceTaskListChanged(params, meta, "task_unarchived");
       return meta;
-    },
-
-    async branchTaskFromPrompt(): Promise<LCodeTaskCreateResult> {
-      unsupported("branchTaskFromPrompt");
     },
 
     onDynamicStreamEvent(taskId: string): Event<LCodeStreamEvent> {

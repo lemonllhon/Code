@@ -3,11 +3,11 @@ import { isDeepStrictEqual } from "node:util";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/client";
 import type { SharedLCodeCredentialStore } from "../auth/shared-credentials.js";
 
-export const MCP_OAUTH_CANONICAL_CREDENTIALS_KEY = "authorization_credentials";
+const MCP_OAUTH_CANONICAL_CREDENTIALS_KEY = "authorization_credentials";
 const MCP_OAUTH_LEGACY_CLIENT_KEY = "client_information";
 const MCP_OAUTH_LEGACY_TOKENS_KEY = "tokens";
-export const MCP_OAUTH_CREDENTIALS_VERSION = 2;
-export const MCP_OAUTH_SUPPORTED_CREDENTIAL_VERSIONS = new Set([1, MCP_OAUTH_CREDENTIALS_VERSION]);
+const MCP_OAUTH_CREDENTIALS_VERSION = 2;
+const MCP_OAUTH_SUPPORTED_CREDENTIAL_VERSIONS = new Set([1, MCP_OAUTH_CREDENTIALS_VERSION]);
 
 /**
  * canonical credential pair。

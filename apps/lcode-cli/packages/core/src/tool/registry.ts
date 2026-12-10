@@ -166,7 +166,7 @@ export function withProjectMemberSelector(
       );
   if (result.type === "object" || result.properties)
     result.properties = {
-      ...((result.properties as object) ?? {}),
+      ...(result.properties as Record<string, unknown> | undefined),
       projectMemberId: {
         type: "string",
         description:

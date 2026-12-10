@@ -17,7 +17,7 @@ type SystemReminderLifecycle =
 
 type SystemReminderProviderVisibility = "provider_visible" | "provider_hidden";
 
-export const SYSTEM_REMINDER_PREFIX_SOURCES = ["context_prefix", "skills_listing"] as const;
+const SYSTEM_REMINDER_PREFIX_SOURCES = ["context_prefix", "skills_listing"] as const;
 
 export const SYSTEM_REMINDER_PERSISTED_SOURCES = [
   "todo_reminder",
@@ -37,7 +37,7 @@ export const SYSTEM_REMINDER_PERSISTED_SOURCES = [
   "shell_environment_change",
 ] as const;
 
-export const SYSTEM_REMINDER_PER_REQUEST_SOURCES = [
+const SYSTEM_REMINDER_PER_REQUEST_SOURCES = [
   "read_budget_review",
   "incoming_message",
   "hook_context",

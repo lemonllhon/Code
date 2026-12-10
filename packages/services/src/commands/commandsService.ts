@@ -82,11 +82,6 @@ function getCommandSourceDescriptor(
   return COMMAND_AGENT_SOURCE_DESCRIPTORS[agentSource];
 }
 
-function getUserCommandsRoot(agentSource?: CommandAgentSource): string {
-  const descriptor = getCommandSourceDescriptor(agentSource);
-  return join(resolveUserHomeDir(), ...descriptor.userDirectorySegments);
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -564,23 +559,12 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     );
   }
 
-  async function getPrimaryUserCommandsDirectory(params?: {
-    agentSource?: CommandAgentSource;
-  }): Promise<{ path: string }> {
-    const path = getUserCommandsRoot(params?.agentSource);
-    // open-in-file-manager 在 Windows 上不能可靠打开不存在的路径，
-    // 这里先确保命令目录落盘，再把路径交给系统文件管理器。
-    await mkdir(path, { recursive: true });
-    return { path };
-  }
-
   return {
     list,
     writeCommandFile,
     updateCommandFile,
     deleteCommandFile,
     setCommandEnabled,
-    getPrimaryUserCommandsDirectory,
   };
 }
 

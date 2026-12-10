@@ -147,9 +147,7 @@ export interface ILCodeSessionService {
   readSession(params: LCodeSessionReadParams): Promise<LCodeSessionStateSnapshot>;
   readSessionMessages(params: LCodeSessionMessagesParams): Promise<LCodeMessageWithParts[]>;
   readSessionEvents(params: LCodeSessionEventsParams): Promise<LCodeSessionEvent[]>;
-  promoteDeferredDraftSession(params: LCodeTaskTarget): Promise<void>;
   closeSession(params: LCodeTaskTarget): Promise<void>;
-  closeDeferredDraftSession(params: LCodeTaskTarget): Promise<boolean>;
   setModel(params: LCodeSessionSetModelParams): Promise<LCodeSessionStateSnapshot>;
   setThoughtLevel(params: LCodeSessionSetThoughtLevelParams): Promise<LCodeSessionStateSnapshot>;
   setMode(params: LCodeSessionSetModeParams): Promise<LCodeSessionStateSnapshot>;

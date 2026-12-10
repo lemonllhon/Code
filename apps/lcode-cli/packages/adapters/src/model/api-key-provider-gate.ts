@@ -17,7 +17,7 @@ const CAPACITY = 4096,
   RESERVATION_TTL_MS = 30000,
   FAILURE_BACKOFF_MS = 1000;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-export const providerGateLeaseId = (poolKey: string, leaseId: string) => hash([poolKey, leaseId]);
+const providerGateLeaseId = (poolKey: string, leaseId: string) => hash([poolKey, leaseId]);
 const leaseSchema = sharedQuotaStateSchema.shape.leases.valueType.pick({
   recoveryPermit: true,
   expiresAt: true,

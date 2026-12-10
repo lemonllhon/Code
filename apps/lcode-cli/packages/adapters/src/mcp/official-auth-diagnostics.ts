@@ -1,6 +1,6 @@
 import type { McpServerFailureKind } from "@lcode/shared";
 
-export const MAX_DIAGNOSTIC_RESPONSE_BYTES = 64 * 1024;
+const MAX_DIAGNOSTIC_RESPONSE_BYTES = 64 * 1024;
 
 export async function classifyOfficialMcpResponse(
   response: Response,

@@ -19,7 +19,7 @@ export const LCODE_PLUGIN_MANIFEST_PATH = join(".lcode-plugin", "plugin.json");
 export const CLAUDE_PLUGIN_MANIFEST_PATH = join(".claude-plugin", "plugin.json");
 export const CODEX_PLUGIN_MANIFEST_PATH = join(".codex-plugin", "plugin.json");
 
-export interface EffectivePluginConfigSummary {
+interface EffectivePluginConfigSummary {
   dirs: string[];
   enabled: boolean;
   enabledPlugins: Record<string, boolean>;
@@ -185,7 +185,7 @@ function resolveProjectPluginDir(dir: string, configPath: string): string {
  * 修复依据：过去技能与命令服务只读用户配置、忽略工作区级 `plugins.enabledPlugins` 与 `plugins.dirs`，
  * 导致在工作区作用域启用的插件无法展示其技能与命令。
  */
-export async function readEffectivePluginConfig(
+async function readEffectivePluginConfig(
   workspacePath?: string,
 ): Promise<EffectivePluginConfigSummary> {
   const userConfig = await readConfigDocument(getUserCliConfigPath());

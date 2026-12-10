@@ -20,10 +20,10 @@ const OUTPUT_TOKEN_CONTINUE_PROMPT =
 const INCOMPLETE_EMPTY_CONTINUE_PROMPT =
   "Your previous response ended unexpectedly before producing a reply or tool call. Continue directly — no apology, no recap.";
 
-export const OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE =
+const OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE =
   "The model's response exceeded the output token maximum.";
 
-export const INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE =
+const INCOMPLETE_EMPTY_RESPONSE_ERROR_MESSAGE =
   "The model response ended unexpectedly without producing any text or tool call.";
 
 const MAX_OUTPUT_TOKEN_CONTINUATIONS = 3;

@@ -1,7 +1,7 @@
 import { ModelErrorCode } from "@lcode/contracts";
 import { AiSdkModelAdapterError } from "./errors.js";
 
-export const MODEL_REQUEST_MAX_BYTES = 32 * 1024 * 1024;
+const MODEL_REQUEST_MAX_BYTES = 32 * 1024 * 1024;
 
 function oversized(limit: number): AiSdkModelAdapterError {
   return new AiSdkModelAdapterError(

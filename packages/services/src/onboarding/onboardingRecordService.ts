@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { onboardingRecordFileSchema } from "@lcode/shared";
 import { appSettingsOccupationEnum } from "@lcode/shared";
@@ -180,16 +180,6 @@ export function createOnboardingRecordService(
           ...patch,
         });
         await atomicWriteText(filePath, JSON.stringify(file, null, 2));
-      });
-    },
-
-    async getRecords(): Promise<OnboardingRecordFile | null> {
-      return readRecordFile(getRecordFile());
-    },
-
-    async clearRecords(): Promise<void> {
-      await enqueueWrite(async () => {
-        await rm(getRecordFile(), { force: true });
       });
     },
   };

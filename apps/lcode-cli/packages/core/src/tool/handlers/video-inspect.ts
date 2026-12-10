@@ -149,7 +149,7 @@ async function inspectVideo(
   }
 }
 
-export function formatVideoInspection(output: VideoInspectOutput): ModelMessageContent {
+function formatVideoInspection(output: VideoInspectOutput): ModelMessageContent {
   const metadata = output.metadata;
   const text = [
     `Video ${output.action}: ${output.filePath}`,

@@ -594,9 +594,6 @@ export interface ILCodeAgentService {
   getStorageStartupState(
     params: LCodeAgentWorkspaceTarget,
   ): Promise<LCodeAgentStorageStartupSnapshot | null>;
-  onDynamicStorageStartupState(
-    params: LCodeAgentWorkspaceTarget,
-  ): Event<LCodeAgentStorageStartupSnapshot>;
   initialize(params: LCodeAgentWorkspaceTarget): Promise<LCodeAgentInitializeResult>;
   /**
    * 同步 App 全局运行时偏好到所有已活动 workspace；不得为此启动空闲 Agent。
@@ -697,7 +694,6 @@ export interface ILCodeAgentService {
   describePlugin(params: LCodeAgentDescribePluginParams): Promise<LCodePluginsDescribeResult>;
   setPluginEnabled(params: LCodeAgentSetPluginEnabledParams): Promise<LCodePluginsSetEnabledResult>;
   // ---- 定时任务(automation)管理 ----
-  listAutomations(params: LCodeAgentWorkspaceTarget): Promise<LCodeAutomation[]>;
   listAllAutomations(): Promise<LCodeAutomation[]>;
   createAutomation(params: LCodeAgentCreateAutomationParams): Promise<LCodeAutomation>;
   updateAutomation(params: LCodeAgentUpdateAutomationParams): Promise<LCodeAutomation | null>;

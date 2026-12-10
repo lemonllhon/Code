@@ -692,14 +692,6 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
       await queued;
     },
 
-    async getPrimaryUserAgentsDirectory(_params: { provider: LCodeProvider }): Promise<{
-      path: string;
-    }> {
-      const path = await resolveUserSubagentRoot(storageOptions);
-      await mkdir(path, { recursive: true });
-      return { path };
-    },
-
     async createAgent(params: AgentCreateParams): Promise<{ agent: AgentSummary }> {
       validateUserAgentConfig(params.config);
       assertNotBuiltInName(params.config.name);

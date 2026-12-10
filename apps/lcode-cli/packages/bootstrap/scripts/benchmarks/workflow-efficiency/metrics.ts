@@ -2,7 +2,7 @@ import type { ModelNetworkStatusEvent, ModelUsage } from "@lcode/contracts";
 import type { RunEvent } from "@lcode/dynamic-workflow";
 import { TASK_IDS, type Arm, type TaskId } from "./fixtures.js";
 
-export const USAGE_KEYS = [
+const USAGE_KEYS = [
   "inputTokens",
   "outputTokens",
   "totalTokens",
@@ -12,7 +12,7 @@ export const USAGE_KEYS = [
 ] as const;
 export type UsageKey = (typeof USAGE_KEYS)[number];
 export type Usage = Record<UsageKey, number | null>;
-export const FAILURE_REASONS = new Set([
+const FAILURE_REASONS = new Set([
   "auth",
   "not_configured",
   "model_unavailable",

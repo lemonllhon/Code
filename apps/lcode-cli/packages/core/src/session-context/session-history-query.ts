@@ -241,7 +241,7 @@ export interface HistoryQueryAnalysis {
   skipReason?: AutoRecallSkipReason;
 }
 
-export function extractExplicitSessionIds(query: string): SessionId[] {
+function extractExplicitSessionIds(query: string): SessionId[] {
   const unique = new Set<string>();
   for (const match of query.matchAll(EXPLICIT_SESSION_ID_PATTERN)) {
     const id = match[1];
@@ -250,7 +250,7 @@ export function extractExplicitSessionIds(query: string): SessionId[] {
   return [...unique] as SessionId[];
 }
 
-export function stripExplicitSessionIds(query: string): string {
+function stripExplicitSessionIds(query: string): string {
   return query.replace(EXPLICIT_SESSION_ID_PATTERN, " ").replace(/\s+/gu, " ").trim();
 }
 

@@ -3,7 +3,7 @@ import { PrivacyEngine, PrivacyTextRestorer } from "./privacy-engine.js";
 import { PrivacyReasoningBuffer } from "./privacy-reasoning-buffer.js";
 
 /** 空签名是现有 serializer 的 unsigned 契约；其余不可解释的非空 metadata 保守视为不透明。 */
-export function opaqueReasoning(metadata: unknown, depth = 0): boolean {
+function opaqueReasoning(metadata: unknown, depth = 0): boolean {
   if (depth > 64) throw new Error("Privacy value depth exceeded");
   if (!metadata || typeof metadata !== "object") return false;
   return Object.entries(metadata).some(([key, value]) => {

@@ -193,11 +193,6 @@ export function createRuntimeEnvironmentHost(
     },
   };
 }
-export function createRuntimeEnvironmentServiceHost(
-  dataDir: string,
-): IRuntimeEnvironmentHostService {
-  return createRuntimeEnvironmentHost(dataDir).service;
-}
 export function createRuntimeEnvironmentServiceForTests(
   options: RuntimeEnvironmentServiceOptions,
 ): IRuntimeEnvironmentHostService {

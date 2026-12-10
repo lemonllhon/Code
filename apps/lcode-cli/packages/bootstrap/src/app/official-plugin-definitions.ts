@@ -35,7 +35,7 @@ const OFFICIAL_NODE_REPL_HOST_REQUIRED_SEED_PATHS = [
   "dist/mcp/executor-worker.js",
 ] as const;
 
-export const OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS = [
+const OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS = [
   "NOTICE.md",
   "LICENSE",
   "docs/api.json",

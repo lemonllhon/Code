@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- skill 发现 + 校验 + 状态 + 通用目录管理在同一服务里聚合，分层后跳转成本更高 */
-import { access, appendFile, cp, mkdir, realpath, rm, readFile } from "node:fs/promises";
+import { access, cp, mkdir, realpath, rm, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
@@ -10,7 +10,6 @@ import type {
   SkillMetadata,
   SkillScope,
   SkillSummary,
-  SkillsPromptContext,
   SkillsListResult,
   SkillsCapability,
   SkillUsageMode,
@@ -53,9 +52,6 @@ const MAX_DESCRIPTION_LENGTH = 1024;
 function resolveUserHomeDir(): string {
   // 修复依据：动态解析资料根与用户目录，兼容 LCODE_DATA_BASE_DIR / setDataBaseDir / 运行时 HOME 切换。
   return resolveCliDataBaseDir();
-}
-function getSkillSettingsDir(): string {
-  return join(resolveUserHomeDir(), ".lcode", "v2");
 }
 
 interface SkillsServiceOptions {
@@ -233,59 +229,6 @@ function buildSkillId(params: {
   path: string;
 }): string {
   return `${params.provider}:${params.scope}:${params.name}:${hashStableIdPart(params.path)}`;
-}
-
-function collectMentionedSkillNames(prompt: string): Set<string> {
-  const names = new Set<string>();
-  // 修复依据：允许包含大写字母或下划线的合法技能名（与 929 行发现规则一致）。
-  for (const match of prompt.matchAll(/\$([A-Za-z0-9][A-Za-z0-9._-]*)/g)) {
-    const name = match[1];
-    if (name) {
-      names.add(name);
-    }
-  }
-  return names;
-}
-
-function escapeXmlAttribute(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function buildActivatedSkillsPromptBlock(skills: SkillSummary[]): string {
-  return [
-    "<available_skills>",
-    ...skills.map((skill) =>
-      [
-        `<activated_skill name="${escapeXmlAttribute(skill.name)}" path="${escapeXmlAttribute(skill.path)}">`,
-        skill.body,
-        "</activated_skill>",
-      ].join("\n"),
-    ),
-    "</available_skills>",
-  ].join("\n");
-}
-
-async function appendSkillsAuditLog(params: {
-  workspacePath: string;
-  workspaceIdentity?: string;
-  activatedSkillNames: string[];
-}): Promise<void> {
-  const settingsDir = getSkillSettingsDir();
-  await mkdir(settingsDir, { recursive: true });
-  await appendFile(
-    join(settingsDir, "skills-audit.log"),
-    `${JSON.stringify({
-      createdAt: Date.now(),
-      workspacePath: params.workspacePath,
-      workspaceIdentity: params.workspaceIdentity ?? null,
-      activatedSkillNames: params.activatedSkillNames,
-    })}\n`,
-    "utf-8",
-  );
 }
 
 function readFrontmatter(content: string): ParsedFrontmatter {
@@ -895,43 +838,6 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       const queued = writeQueue.then(runUpdate, runUpdate);
       writeQueue = queued.catch(() => {});
       await queued;
-    },
-
-    async buildPromptContext(params: {
-      workspacePath: string;
-      workspaceIdentity?: string;
-      provider?: LCodeProvider;
-      prompt: string;
-    }): Promise<SkillsPromptContext> {
-      const mentionedSkillNames = collectMentionedSkillNames(params.prompt);
-      if (mentionedSkillNames.size === 0) {
-        return { prompt: params.prompt, activatedSkillNames: [] };
-      }
-
-      const { skills } = await this.list({
-        workspacePath: params.workspacePath,
-        workspaceIdentity: params.workspaceIdentity,
-        provider: params.provider,
-      });
-      const activatedSkills = skills.filter(
-        (skill) => skill.enabled && mentionedSkillNames.has(skill.name),
-      );
-      if (activatedSkills.length === 0) {
-        return { prompt: params.prompt, activatedSkillNames: [] };
-      }
-
-      const activatedSkillNames = activatedSkills.map((skill) => skill.name);
-      // 技能目录是可见资源，但不能在每次 session 发送时全量注入。
-      // 只有用户在 prompt 中显式提到且当前启用的技能才进入上下文，避免技能状态从 UI 列表泄漏到 agent 核心 session。
-      await appendSkillsAuditLog({
-        workspacePath: params.workspacePath,
-        workspaceIdentity: params.workspaceIdentity,
-        activatedSkillNames,
-      });
-      return {
-        prompt: `${params.prompt}\n\n${buildActivatedSkillsPromptBlock(activatedSkills)}`,
-        activatedSkillNames,
-      };
     },
 
     async copyToCommon(params: {

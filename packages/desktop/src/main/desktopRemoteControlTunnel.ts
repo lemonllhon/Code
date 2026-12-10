@@ -50,12 +50,6 @@ const CLOSE_ROOM_INVALIDATED = 4006;
 const CLOSE_ROOM_STOPPED = 4007;
 const CLOSE_ROOM_BUSY = 4008;
 
-export interface RemoteControlTunnelLogger {
-  info: (...args: unknown[]) => void;
-  warn: (...args: unknown[]) => void;
-  error: (...args: unknown[]) => void;
-}
-
 export interface RemoteControlTunnelDelegate {
   /** 每条 socket 的首个同房间 ACK 负责注册协商，其余 ACK 对应二维码刷新。 */
   onRoomReady(frame: RemoteControlRoomReadyFrame, refresh?: boolean): void;

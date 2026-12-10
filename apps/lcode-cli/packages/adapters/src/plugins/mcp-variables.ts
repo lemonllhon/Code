@@ -2,9 +2,9 @@ import type { PluginManifest, PluginOptionValues } from "@lcode/contracts";
 import { isPluginOptionValue } from "./helpers.js";
 import type { LoadedPlugin } from "./types.js";
 
-export const TEMPLATE_PATTERN = /\$\{([^}]+)\}/g;
+const TEMPLATE_PATTERN = /\$\{([^}]+)\}/g;
 
-export const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export interface VariableContext {
   dataPath: string;

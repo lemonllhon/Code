@@ -243,7 +243,7 @@ See `specs/provider-plugin-backports-2026-10-22.md` for acceptance and validatio
 
 Follow-up review at plugins `1b06308fad9386171c25f377d3ff8fcc4d4f3757` and
 magpie `95be6bb75f6128318619c450f0584696a5ba888e` adds bounded adaptations in
-`vendor-followup-patch.mjs` and `vendor-minimax-checkin-patch.mjs`: Kiro API key
+`vendor-minimax-checkin-patch.mjs` and the active provider patches: Kiro API key
 control-plane discovery (`2039678`), Zed inline system projection (`3d355d3`),
 Devin Connect compression (`4fd68ba`), MiniMax account signing and one renewal
 (`4d73d22`, `532e738`), Trae reasoning/name deltas (`40d7c52`), and Qoder's

@@ -33,11 +33,11 @@ import type {
   PluginComponents,
 } from "./types.js";
 
-export const FIRST_PLUGIN_PRIORITY = 1_000;
+const FIRST_PLUGIN_PRIORITY = 1_000;
 
 export const PRIORITY_STEP = 10;
 
-export const UNSUPPORTED_COMPONENT_KEYS = [
+const UNSUPPORTED_COMPONENT_KEYS = [
   "channels",
   "lspServers",
   "outputStyles",

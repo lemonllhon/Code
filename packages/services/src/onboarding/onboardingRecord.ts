@@ -51,10 +51,6 @@ export interface IOnboardingRecordService {
       >
     >,
   ): Promise<void>;
-  /** 读取整份记录文件（后续上传服务器使用）；文件不存在返回 null。 */
-  getRecords(): Promise<OnboardingRecordFile | null>;
-  /** 删除记录文件（调试用）。 */
-  clearRecords(): Promise<void>;
 }
 
 /** 工厂入参：userId 解析注入（正式装配用 oauthCredentialRepo，测试用桩）。 */

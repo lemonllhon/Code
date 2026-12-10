@@ -18,7 +18,7 @@ export const TAIL_WINDOW_SPLIT_THRESHOLD_MESSAGES = 160;
 /** 尾窗首屏至少解码的活跃消息条数（会继续向前对齐到 user 轮边界）。 */
 export const TAIL_WINDOW_MIN_MESSAGES = 120;
 /** 上滚分页每次按需加载的历史消息分块目标条数（同样对齐到 user 轮边界）。 */
-export const OLDER_HISTORY_CHUNK_MESSAGES = 120;
+const OLDER_HISTORY_CHUNK_MESSAGES = 120;
 
 const TERMINAL_PLAN_STATUSES: ReadonlySet<ToolCallRow["status"]> = new Set([
   "success",

@@ -3,11 +3,11 @@ import { dirname, resolve } from "node:path";
 import * as yauzl from "yauzl";
 import { normalizeZipRelativePath, resolveZipPathWithin, throwIfAborted } from "./zip-paths.js";
 
-export const ZIP_EXTRACT_MAX_BYTES = 500 * 1024 * 1024;
+const ZIP_EXTRACT_MAX_BYTES = 500 * 1024 * 1024;
 
-export const ZIP_MAX_ENTRIES = 20_000;
+const ZIP_MAX_ENTRIES = 20_000;
 
-export const ZIP_MAX_SINGLE_FILE_BYTES = 50 * 1024 * 1024;
+const ZIP_MAX_SINGLE_FILE_BYTES = 50 * 1024 * 1024;
 
 export interface ZipExtractResult {
   topLevelSegments: Set<string>;

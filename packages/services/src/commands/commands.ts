@@ -20,9 +20,6 @@ export interface ICommandsService {
   updateCommandFile(params: CommandUpdateParams): Promise<{ command: UserCommand }>;
   deleteCommandFile(params: CommandDeleteParams): Promise<void>;
   setCommandEnabled(params: CommandSetEnabledParams): Promise<void>;
-  getPrimaryUserCommandsDirectory(params?: {
-    agentSource?: CommandAgentSource;
-  }): Promise<{ path: string }>;
 }
 
 export const ICommandsService = createServiceDescriptor<ICommandsService>(ServiceChannels.Commands);

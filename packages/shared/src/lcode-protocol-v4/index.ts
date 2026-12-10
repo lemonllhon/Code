@@ -38,7 +38,6 @@ export * from "./apply.js";
 export * from "./transport.js";
 export * from "./wire.js";
 export * from "./wire-codec.js";
-export * from "./wire-reassembly.js";
 export * from "./wire-assembler.js";
 export * from "./sessions-index.js";
 export * from "./sessions-index-workflow-activity.js";

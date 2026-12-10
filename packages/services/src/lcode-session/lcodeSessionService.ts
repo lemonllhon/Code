@@ -418,53 +418,9 @@ export function createLCodeSessionService({
       return agentService.readSessionEvents(params);
     },
 
-    promoteDeferredDraftSession(params: LCodeTaskTarget) {
-      const wasDeferredDraft = deferredDraftSessions.has(params);
-      deferredDraftSessions.forget(params);
-      if (!wasDeferredDraft) {
-        return Promise.resolve();
-      }
-      // 手机 replayable 首发由 task facade 消费 deferred draft，需要在这里清除草稿标记
-      // 并通知 task index 同步，避免桌面后续控制同一 task 时仍按 deferred 规则跳过同步。
-      notifySyncer(params);
-      logger.info(undefined, "[lcode-session-service] deferred draft session 已提升为 task", {
-        sessionId: params.sessionId,
-        workspaceIdentity: params.workspaceIdentity ?? null,
-        workspacePath: params.workspacePath,
-      });
-      return Promise.resolve();
-    },
-
     closeSession(params: LCodeTaskTarget) {
       deferredDraftSessions.forget(params);
       return agentService.closeSession(params).then(() => undefined);
-    },
-
-    async closeDeferredDraftSession(params: LCodeTaskTarget) {
-      try {
-        const closed = await agentService.closeSession({
-          ...params,
-          expectedPersistence: "deferred",
-        });
-        if (closed) {
-          deferredDraftSessions.forget(params);
-        }
-        return closed;
-      } catch (error) {
-        // 旧 Agent 会拒绝 expectedPersistence。安全降级是保留旧 session 并创建新草稿，
-        // 不能回退到无条件 close，否则可能关闭刚被其他客户端提升的 active task。
-        logger.warn(
-          undefined,
-          "[lcode-session-service] 条件关闭 deferred draft 失败，保留旧 session",
-          {
-            error: error instanceof Error ? error.message : String(error),
-            sessionId: params.sessionId,
-            workspaceIdentity: params.workspaceIdentity ?? null,
-            workspacePath: params.workspacePath,
-          },
-        );
-        return false;
-      }
     },
 
     async setModel(params: LCodeSessionSetModelParams) {

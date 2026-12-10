@@ -15,7 +15,6 @@ import {
   LCODE_PLUGIN_ID_ENV_KEY,
 } from "@lcode/shared";
 
-export { LCODE_CUA_BROKER_SOCKET_ENV_KEY as LCODE_CUA_BROKER_SOCKET_ENV } from "@lcode/shared";
 // CLI 入口会先清理 broker 凭据；shared node_repl 的可信配置随后从进程内捕获快照恢复它们。
 function resolveLCodeCuaBrokerSocket(): string | undefined {
   // captured 优先；运行时残留的 stale socket 不能覆盖可信快照。

@@ -877,19 +877,6 @@ export interface DrainedPendingInputDiagnostics {
   toolDisallowlist?: readonly string[];
 }
 
-export interface ProviderContextUsageSnapshot {
-  cacheReadTokens?: number;
-  cacheWriteTokens?: number;
-  contextUsageTokens?: number;
-  inputTokens: number;
-  messageCount: number;
-  model: { providerId: Model["providerId"]; modelId: Model["modelId"] };
-  outputTokens?: number;
-  recordedAt: number;
-  traceId: TraceId;
-  turnId?: TurnId;
-}
-
 export interface RunModelTextRequestOptions {
   /** 仅用于当前 step 的恢复判定；来自实际发出前的能力及预算投影。 */
   onProviderMediaCount?: (count: number) => void;

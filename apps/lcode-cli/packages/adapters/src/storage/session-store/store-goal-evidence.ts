@@ -176,7 +176,7 @@ export function saveSessionEntryWithGoalEvidence(db: DatabaseSync, input: Sessio
 }
 
 /** generic entry upsert 不能覆盖同一实际执行的首份 terminal receipt。 */
-export function saveImmutableGoalEvidenceReceipt(db: DatabaseSync, input: SessionEntryInfo): void {
+function saveImmutableGoalEvidenceReceipt(db: DatabaseSync, input: SessionEntryInfo): void {
   const evidence = goalEvidenceSchema.parse(input.data);
   if (
     input.id !== evidence.evidenceId ||

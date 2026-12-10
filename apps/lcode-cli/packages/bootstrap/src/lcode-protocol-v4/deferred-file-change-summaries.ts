@@ -12,7 +12,7 @@ import {
  * 冷打开首帧仅交付末尾 60 行；只对末尾 120 条消息内的工作区 checkpoint 急切读盘，
  * 覆盖首帧及初始首轮补齐，更早轮次延后到 rowsRange 按需物化。
  */
-export const COLD_EAGER_FILE_CHANGE_TAIL_MESSAGES = 120;
+const COLD_EAGER_FILE_CHANGE_TAIL_MESSAGES = 120;
 
 export interface DeferredFileChangeHydrator {
   readonly deferredTurnCount: number;
@@ -50,7 +50,7 @@ function createDeferredFileChangePlaceholder(
  *
  * 只持有待补齐 checkpoint 引用与 readArtifact 闭包，不持有完整 reader / 内存事件列表。
  */
-export function createDeferredFileChangeHydrator(input: {
+function createDeferredFileChangeHydrator(input: {
   deferredCheckpointsByMessageId: ReadonlyMap<string, readonly WorkspaceCheckpointWithTurn[]>;
   onArtifactError?: (messageId: string, error: unknown) => void;
   readArtifact: ReadArtifact;

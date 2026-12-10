@@ -20,7 +20,7 @@ import type { TraceContext, TraceId, TurnId } from "../deps.js";
  * 仅当自动 drain 门仍打开时才检查待 drain 项，并对 rebuildProjection 异常做保守降级，
  * 确保投影读取异常绝不阻断 appendTurnOutcomeEvent 写入终态事件。
  */
-export async function pauseQueueAutoDrainOnTurnFailure(
+async function pauseQueueAutoDrainOnTurnFailure(
   runtime: AgentRuntimeInternal,
   options: {
     activeTurn: ActiveTurnSteeringState | undefined;

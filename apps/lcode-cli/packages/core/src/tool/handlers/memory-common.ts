@@ -7,8 +7,8 @@ import {
 } from "@lcode/contracts";
 import type { ToolEntry, ToolExecutionContext } from "../types.js";
 
-export const MEMORY_TOOL_RESULT_BYTES = 192_000;
-export const MEMORY_TOOL_TIMEOUT_MS = 120_000;
+const MEMORY_TOOL_RESULT_BYTES = 192_000;
+const MEMORY_TOOL_TIMEOUT_MS = 120_000;
 export const memoryToolPolicies = {
   configuredHooks: "skip" as const,
   resultBudget: {

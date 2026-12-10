@@ -21,7 +21,7 @@ export const REVIEW_REQUEST_TOKEN_LIMIT = 32_000;
 export const REVIEW_REQUEST_TOKEN_RESERVE = 1_024;
 export const REVIEW_OUTPUT_TOKEN_LIMIT = 4_096;
 export const REVIEW_RESPONSE_CHARACTER_LIMIT = 80_000;
-export const REVIEW_PATH_DEPTH_LIMIT = 8;
+const REVIEW_PATH_DEPTH_LIMIT = 8;
 
 const SOURCE_REVISION_PATTERN = /^review-v[12]:([a-f0-9]{64}):(0|[1-9][0-9]{0,4}):([a-f0-9]{64})$/u;
 const RESERVED_FILE_PATTERN = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu;

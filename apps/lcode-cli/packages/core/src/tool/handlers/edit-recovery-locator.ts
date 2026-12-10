@@ -67,7 +67,7 @@ export function findMatchLines(content: string, needle: string, maxLines = 6): n
 }
 
 /** 生成受字节上限约束的 L±8 行带行号窗口，仅用于已获 Read 授权文件的模型恢复反馈。 */
-export function formatRecoverySnippet(content: string, centerLine: number): string | undefined {
+function formatRecoverySnippet(content: string, centerLine: number): string | undefined {
   const lines = content.split("\n");
   if (lines.length === 0) return undefined;
   const start = Math.max(1, centerLine - SNIPPET_RADIUS_LINES);
