@@ -348,3 +348,39 @@ sequenceDiagram
     - 超过 3 行后自动纵向滚动（内层轨道 `transform` 的 `translateY` 随时间变为负值，并驱动动态遮罩），悬停时暂停且不改变位置；
     - 窗口触发 `blur` 或启用 `prefers-reduced-motion: reduce` 时停止动态滚动；
     - L09 单轮高水位锁（6 行 → 1 行替换时上方用户消息与「工作中」标题 `y` 位移 ≤ 1px、展开/终态释放）继续全部通过。
+
+## 2026-12-10（续七）：解除单轮高水位锁与过程旁白 3 行上限（不设上限）
+
+> 替代并撤销上文「续四（L09：单轮高水位锁与过程旁白 3 行上限）」及「续六（L11：超 3 行过程旁白动态滚屏）」约束；L08（等待态衔接、工作头/实时行单行基高、时间线 Dock 遮罩）与 L10（运行工具扫光、Bash 实时尾行、5s 读秒与失焦可见时钟）保持不变。
+
+用户反馈：过程旁白超出 3 行上限后采用动态滚屏显示观感不舒服，明确要求**解除单轮高水位锁与过程旁白 3 行上限，不设上限**。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Seg as ConversationWorkSegmentFlow (ConversationTurnGroup.tsx)
+  participant Live as resolveFoldedNarrationRow / resolveWorkSegmentLiveFeedback (conversationLiveProcess.ts)
+  participant Row as ConversationTurnRow (assistantTextVariant="narration")
+  Seg->>Live: 读取运行中折叠态最新非空 assistantText（过滤空白 text_start 壳行）
+  Live-->>Seg: 返回 foldedText 与互斥的 liveRow / liveActivity
+  Seg->>Row: 在原位自然流完整渲染旁白（无 max-h / 无 overflow-hidden / 无动态滚屏）
+  Seg->>Seg: 直接渲染 liveRow 或 liveActivity（无高水位 minHeight 锁，随内容自然增减）
+```
+
+- **UI 唯一展示所有者**（`packages/ui/src/features/conversation/timeline/conversationLiveProcess.ts`、`ConversationTurnGroup.tsx`）：
+  - **移除限制与锁容器**：删除已不再需要的 `ConversationFoldedLiveTail.tsx`（含 `ConversationFoldedNarrationViewport` 与 `ConversationFoldedLiveTail`）及 `foldedLiveTailModel.ts` / `foldedLiveTailModel.test.ts`，不再对折叠运行态尾部设置单轮单调 `minHeight` 高水位锁，也不再提升（hoist）过程旁白到独立锁容器中。
+  - **过程旁白不设行数/高度上限**：
+    - `resolveFoldedNarrationRow(segment, reviewing)` 作为纯函数保留空白 `text_start` 壳行过滤：仅在 `segment.workStatus?.state === "running" && Boolean(segment.overview) && !reviewing` 时选取 `segment.assistantHistoryRows` 中最后一条 `kind === "assistantText" && text.trim().length > 0` 的行；
+    - 过程旁白直接以 `<ConversationTurnRow assistantTextVariant="narration" hideAssistantActions />` 渲染（无论是折叠态原位展示还是展开态 `ConversationWorkPhases` 的 `liveTextPreview`），不施加 `max-h`、不裁切 `overflow-hidden`、不添加内嵌滚动条，也不启动 `translate3d` / rAF / 定时器滚屏动画；
+    - 桌面 `desktop-continuous` 与手机 Web `web-remote-replayable` 共用同一渲染链路，不修改协议、投影或持久化。
+  - **自然高度回收**：折叠运行态尾部按自然文档流依次渲染最新过程旁白与实时进展行（`ConversationLiveProcessRow` / `ConversationSessionActivityRow`），当长旁白替换为短旁白、进展行切换或整轮完结时，容器高度立即随实际内容自然收缩，不保留任何高水位占位空白。
+
+### 验收
+
+- **L12**：
+  - 单元单测（`conversationToolLiveSummary.test.ts`）：验证 `resolveFoldedNarrationRow` 忽略空白 `text_start` 壳行并返回上一条非空过程旁白，在非运行态、无 `overview` 或 `reviewing === true` 时返回 `undefined`。
+  - 浏览器 Playwright E2E 验证（桌面 1280px 与移动端 390px，`packages/web/test/conversation-folded-live-tail-stability.test.mjs`）：
+    - 6 行长过程旁白在折叠运行态下完整展开展示（第 1 行与第 6 行均完整渲染、单份 DOM 节点不重复），其祖先链在主时间线滚动容器内不存在 3 行 `max-height` 限制、不存在 `overflow-hidden` 裁切，也不存在 `conversation-folded-live-tail` / `conversation-folded-live-narration` / `translate3d` 滚屏包装；
+    - 当 6 行长旁白被 1 行短旁白替换时，工作段高度立即自然收缩（不维持此前峰值高度占位）；
+    - 展开工作头与整轮完结后展示正常，控制台零报错。

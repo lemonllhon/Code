@@ -4,7 +4,7 @@ import { tsImport } from "tsx/esm/api";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
-  "L09: folded live tail caps narration at 3 lines and holds monotonic high-water height without shifting messages above",
+  "L12: folded narration renders full uncapped content without 3-line rolling viewport or high-water height lock",
   { timeout: 120_000 },
   async (t) => {
     const { ProductProjection } = await tsImport(
@@ -17,7 +17,7 @@ test(
     const { browser, port } = await startWorkflowProgressBrowser(t);
 
     for (const width of [1280, 390]) {
-      await t.test(`${width}px 折叠运行态旁白 3 行封顶与单轮高水位防跳动`, async () => {
+      await t.test(`${width}px 折叠运行态过程旁白不设行数上限且自然高度回收`, async () => {
         const sessionId = "owner-recovery-session";
         const projection = new ProductProjection(sessionId, "observed");
         let seq = 0;
@@ -27,7 +27,7 @@ test(
             id: `evt-${++seq}`,
             sessionId,
             turnId,
-            traceId: "trace-l09",
+            traceId: "trace-l12",
             sequenceNumber: seq,
             timestamp: new Date(100_000 + seq * 1_000),
             type,
@@ -36,14 +36,14 @@ test(
           return { fromSeq, toSeq: seq, deltas };
         };
 
-        // 先填充多段超过一屏的历史轮次，确保时间线处于滚到底部贴底跟随态。
+        // 先填充历史轮次，确保时间线处于常规可滚状态。
         apply(
           "turn_started",
           { turnNumber: 1, input: "Prepare release checklist", messageId: "u1" },
           "turn-1",
         );
         const filler = Array.from(
-          { length: 14 },
+          { length: 8 },
           (_, index) =>
             `- Step ${index + 1}: Verified repository artifact integrity, release tag hashes, and remote mirror parity across targets.`,
         ).join("\n");
@@ -59,7 +59,7 @@ test(
         );
         apply("turn_complete", { resultType: "success", duration: 12_000 }, "turn-1");
 
-        // 第 2 轮进入折叠运行态：先有工具 + 超 3 行（6 行）长过程旁白 + 带末行输出的运行中 Bash。
+        // 第 2 轮进入折叠运行态：工具 + 6 段超长过程旁白 + 运行中 Bash。
         apply(
           "turn_started",
           { turnNumber: 2, input: "Verify v5.7.4 tags and push remotes", messageId: "u2" },
@@ -129,125 +129,77 @@ test(
             );
           };
 
-          const narrationBox = page.getByTestId("conversation-folded-live-narration");
-          const liveTail = page.getByTestId("conversation-folded-live-tail");
-          const userBubble = page.getByText("Verify v5.7.4 tags and push remotes", { exact: true });
+          const narrationBox = page.locator('[data-assistant-text-variant="narration"]').last();
           const workHeader = page.locator("button[data-history-open]").last();
           await narrationBox.waitFor({ timeout: 20_000 });
           await page.getByTestId("conversation-live-work-status").waitFor();
 
           const readGeometry = () =>
             page.evaluate(() => {
-              const tail = document.querySelector('[data-testid="conversation-folded-live-tail"]');
-              const narration = document.querySelector(
-                '[data-testid="conversation-folded-live-narration"]',
+              const narrations = document.querySelectorAll(
+                '[data-assistant-text-variant="narration"]',
               );
-              const track = document.querySelector(
-                '[data-testid="conversation-folded-live-narration-track"]',
-              );
-              const transform = track ? getComputedStyle(track).transform : "none";
-              const translateY =
-                transform && transform !== "none" ? new DOMMatrix(transform).m42 : 0;
-              const headers = document.querySelectorAll("button[data-history-open]");
-              const header = headers[headers.length - 1];
-              const user = [...document.querySelectorAll("*")].find(
-                (el) =>
-                  el.childNodes.length === 1 &&
-                  el.textContent === "Verify v5.7.4 tags and push remotes",
-              );
+              const narration = narrations[narrations.length - 1] ?? null;
+              const segment = narration?.closest(".history-message") ?? null;
+              const narrationStyle = narration ? getComputedStyle(narration) : null;
+              const parentStyle = narration?.parentElement
+                ? getComputedStyle(narration.parentElement)
+                : null;
+              const segmentStyle = segment ? getComputedStyle(segment) : null;
               return {
-                tailHeight: tail?.getBoundingClientRect().height ?? 0,
-                tailActive: tail?.getAttribute("data-high-water-active") ?? null,
+                hasLegacyLiveTail:
+                  document.querySelector('[data-testid="conversation-folded-live-tail"]') !== null,
+                hasLegacyNarrationViewport:
+                  document.querySelector('[data-testid="conversation-folded-live-narration"]') !==
+                  null,
+                hasLegacyNarrationTrack:
+                  document.querySelector(
+                    '[data-testid="conversation-folded-live-narration-track"]',
+                  ) !== null,
                 narrationHeight: narration?.getBoundingClientRect().height ?? 0,
-                narrationOverflowY: narration ? getComputedStyle(narration).overflowY : null,
-                narrationOverflowAttr: narration?.getAttribute("data-narration-overflow") ?? null,
-                narrationRollPhase: narration?.getAttribute("data-narration-roll-phase") ?? null,
-                narrationScrollMask: narration?.getAttribute("data-narration-scroll-mask") ?? null,
+                narrationScrollHeight: narration?.scrollHeight ?? 0,
                 narrationClientHeight: narration?.clientHeight ?? 0,
-                narrationTrackHeight: track?.scrollHeight ?? 0,
-                translateY,
-                headerY: header?.getBoundingClientRect().y ?? 0,
-                userY: user?.getBoundingClientRect().y ?? 0,
+                narrationMaxHeight: narrationStyle?.maxHeight ?? null,
+                narrationOverflowY: narrationStyle?.overflowY ?? null,
+                parentMaxHeight: parentStyle?.maxHeight ?? null,
+                parentOverflowY: parentStyle?.overflowY ?? null,
+                segmentHeight: segment?.getBoundingClientRect().height ?? 0,
+                segmentMinHeight: segmentStyle?.minHeight ?? null,
               };
             });
 
-          // 等待贴底稳定与首帧高水位落定
           await page.waitForTimeout(120);
-          const peak = await readGeometry();
-          assert.equal(peak.tailActive, "true", JSON.stringify(peak));
-          // 6 行长旁白必须封顶在 3 行上限内且为 overflow-hidden（无内嵌滚动条），单份 DOM 节点不重复
-          assert.equal(peak.narrationOverflowY, "hidden", JSON.stringify(peak));
-          assert.equal(peak.narrationOverflowAttr, "true", JSON.stringify(peak));
+          const longGeometry = await readGeometry();
+
+          // 1. 不存在高水位锁与 3 行滚屏包装；6 段长旁白完整展示，无 max-height / overflow-hidden 裁切
+          assert.equal(longGeometry.hasLegacyLiveTail, false, JSON.stringify(longGeometry));
+          assert.equal(
+            longGeometry.hasLegacyNarrationViewport,
+            false,
+            JSON.stringify(longGeometry),
+          );
+          assert.equal(longGeometry.hasLegacyNarrationTrack, false, JSON.stringify(longGeometry));
+          assert.equal(longGeometry.narrationMaxHeight, "none", JSON.stringify(longGeometry));
+          assert.equal(longGeometry.parentMaxHeight, "none", JSON.stringify(longGeometry));
+          assert.notEqual(longGeometry.narrationOverflowY, "hidden", JSON.stringify(longGeometry));
+          assert.notEqual(longGeometry.parentOverflowY, "hidden", JSON.stringify(longGeometry));
+          assert.ok(
+            longGeometry.narrationHeight > 140,
+            `expected uncapped 6-paragraph narration height > 140px, got ${JSON.stringify(longGeometry)}`,
+          );
+          assert.ok(
+            Math.abs(longGeometry.narrationScrollHeight - longGeometry.narrationClientHeight) <= 2,
+            `expected no vertical clipping on narration: ${JSON.stringify(longGeometry)}`,
+          );
           assert.equal(await page.getByText(/Line 1: tag tree verified/).count(), 1);
-          assert.ok(
-            peak.narrationHeight > 40 && peak.narrationHeight <= 105,
-            `expected 3-line capped narration height, got ${JSON.stringify(peak)}`,
-          );
-          assert.ok(
-            peak.narrationTrackHeight > peak.narrationClientHeight + 10,
-            `expected overflowing track for 6-line narration, got ${JSON.stringify(peak)}`,
-          );
+          assert.equal(await page.getByText(/Line 6: final pre-push verification/).count(), 1);
+          assert.ok(await page.getByText(/Line 6: final pre-push verification/).isVisible());
 
-          // L11：超出 3 行后自动纵向滚屏显示（translateY 自动变为负值，触发渐隐遮罩，上方消息纹丝不动）
-          await page.waitForFunction(
-            () => {
-              const track = document.querySelector(
-                '[data-testid="conversation-folded-live-narration-track"]',
-              );
-              if (!track) return false;
-              const transform = getComputedStyle(track).transform;
-              return transform !== "none" && new DOMMatrix(transform).m42 < -8;
-            },
-            { timeout: 6_000 },
-          );
-          const rolling = await readGeometry();
-          assert.ok(rolling.translateY < -8, JSON.stringify(rolling));
-          assert.ok(
-            rolling.narrationScrollMask === "both" || rolling.narrationScrollMask === "top",
-            JSON.stringify(rolling),
-          );
-          assert.ok(
-            Math.abs(rolling.headerY - peak.headerY) <= 1,
-            JSON.stringify({ peak, rolling }),
-          );
-          assert.ok(Math.abs(rolling.userY - peak.userY) <= 1, JSON.stringify({ peak, rolling }));
-
-          // 桌面端悬停暂停滚屏；移出鼠标后继续；reduced-motion 立即停在顶部不滚屏
-          if (width === 1280) {
-            await narrationBox.hover();
-            await page.waitForTimeout(60);
-            const hoverStart = (await readGeometry()).translateY;
-            await page.waitForTimeout(260);
-            const hoverAfter = (await readGeometry()).translateY;
-            assert.ok(
-              Math.abs(hoverAfter - hoverStart) <= 1,
-              `hover should pause rolling: ${JSON.stringify({ hoverStart, hoverAfter })}`,
-            );
-            await page.mouse.move(4, 4);
-            await page.emulateMedia({ reducedMotion: "reduce" });
-            await page.waitForTimeout(80);
-            assert.equal((await readGeometry()).translateY, 0);
-            await page.emulateMedia({ reducedMotion: "no-preference" });
-          }
-
-          // 阶段 2：Bash 完成进入 waitingForModel（bashTailLine 消失，-20px）+ 新 1 行短旁白流式替换
-          // （期间 liveRow/liveActivity 暂隐 -44px，旁白从 3 行缩为 1 行 -52px）
+          // 2. 长旁白替换为 1 行短旁白后，工作段高度随之自然回落（不再被单轮高水位锁撑住）
           await deliver(
             apply(
               "tool_call_result",
               { toolCallId: "bash-2", duration: 1, result: { success: true, content: "ok" } },
-              "turn-2",
-            ),
-          );
-          await deliver(
-            apply(
-              "model_network_status",
-              {
-                type: "model_request_started",
-                attempt: 1,
-                requestId: "req-next",
-                querySource: "main_turn",
-              },
               "turn-2",
             ),
           );
@@ -265,21 +217,28 @@ test(
           );
           await page.getByText("Short 1-line update: pushing tag now.", { exact: true }).waitFor();
           await page.waitForTimeout(80);
-          const duringShortStreaming = await readGeometry();
+          const shortGeometry = await readGeometry();
           assert.ok(
-            duringShortStreaming.tailHeight >= peak.tailHeight - 1,
-            `high-water tail must not shrink on 3->1 line swap: ${JSON.stringify({ peak, duringShortStreaming })}`,
+            shortGeometry.narrationHeight < longGeometry.narrationHeight - 80,
+            `expected narration height to shrink naturally: ${JSON.stringify({ longGeometry, shortGeometry })}`,
           );
           assert.ok(
-            Math.abs(duringShortStreaming.headerY - peak.headerY) <= 1,
-            `work header shifted vertically: ${JSON.stringify({ peak, duringShortStreaming })}`,
-          );
-          assert.ok(
-            Math.abs(duringShortStreaming.userY - peak.userY) <= 1,
-            `user message shifted vertically: ${JSON.stringify({ peak, duringShortStreaming })}`,
+            shortGeometry.segmentHeight < longGeometry.segmentHeight - 80,
+            `expected work segment height to shrink without high-water floor: ${JSON.stringify({ longGeometry, shortGeometry })}`,
           );
 
-          // 阶段 3：短旁白结束再次等待模型响应 -> 仍维持同一高水位，上方零位移
+          // 3. 展开工作头与阶段明细、收起并完结整轮，渲染正常且控制台零报错
+          await workHeader.click();
+          await page.waitForFunction(() => {
+            const headers = document.querySelectorAll("button[data-history-open]");
+            return headers[headers.length - 1]?.getAttribute("data-history-open") === "true";
+          });
+          const collapsedPhases = page.locator('[data-work-phase-open="false"] > button');
+          while ((await collapsedPhases.count()) > 0) {
+            await collapsedPhases.first().click();
+          }
+          await page.getByText(/Line 1: tag tree verified/).waitFor();
+          await workHeader.click();
           await deliver(
             apply(
               "model_streaming",
@@ -287,43 +246,6 @@ test(
               "turn-2",
             ),
           );
-          await deliver(
-            apply(
-              "model_network_status",
-              {
-                type: "model_request_started",
-                attempt: 1,
-                requestId: "req-wait",
-                querySource: "main_turn",
-              },
-              "turn-2",
-            ),
-          );
-          await page.getByTestId("conversation-live-activity-status").waitFor();
-          await page.waitForTimeout(80);
-          const duringWaitAfterShort = await readGeometry();
-          assert.ok(
-            duringWaitAfterShort.tailHeight >= peak.tailHeight - 1,
-            JSON.stringify({ peak, duringWaitAfterShort }),
-          );
-          assert.ok(
-            Math.abs(duringWaitAfterShort.headerY - peak.headerY) <= 1,
-            JSON.stringify({ peak, duringWaitAfterShort }),
-          );
-          assert.ok(
-            Math.abs(duringWaitAfterShort.userY - peak.userY) <= 1,
-            JSON.stringify({ peak, duringWaitAfterShort }),
-          );
-
-          // 阶段 4：展开工作头立即释放高水位锁；收起后再完结整轮，尾部彻底释放零残留空白
-          await workHeader.click();
-          await page.waitForFunction(
-            () =>
-              !document.querySelector(
-                '[data-testid="conversation-folded-live-tail"][data-high-water-active="true"]',
-              ),
-          );
-          await workHeader.click();
           await deliver(
             apply(
               "model_streaming",
@@ -347,8 +269,6 @@ test(
             apply("turn_complete", { resultType: "success", duration: 30_000 }, "turn-2"),
           );
           await page.getByText("All release tags pushed.", { exact: true }).waitFor();
-          assert.equal(await liveTail.count(), 0);
-          assert.ok(await userBubble.isVisible());
           assert.deepEqual(errors, []);
         } finally {
           await page.close();

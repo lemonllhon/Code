@@ -1,4 +1,5 @@
 import { isMainAgentToolProjectionSource } from "@lcode/shared";
+import type { AssistantTextRow } from "@lcode/shared/lcode-protocol-v4";
 import { shouldDeferUnclassifiedShellToolCall } from "./conversationAssistantWorkItems.js";
 import {
   isConversationReasoningRowVisible,
@@ -122,4 +123,22 @@ export function resolveWorkSegmentLiveFeedback(options: {
     hideHeaderToolAction:
       showLiveProcess || Boolean(liveActivity) || liveRow?.kind === "timelineMarker",
   };
+}
+
+/** 选取折叠运行态最新非空过程旁白（过滤空白 text_start 壳行），不施加行数/高度上限。 */
+export function resolveFoldedNarrationRow(
+  segment: {
+    workStatus?: { state: string };
+    overview?: unknown;
+    assistantHistoryRows: readonly { kind: string; text?: string }[];
+  },
+  reviewing: boolean,
+): AssistantTextRow | undefined {
+  if (segment.workStatus?.state !== "running" || !segment.overview || reviewing) {
+    return undefined;
+  }
+  return segment.assistantHistoryRows.findLast(
+    (row): row is AssistantTextRow =>
+      row.kind === "assistantText" && typeof row.text === "string" && row.text.trim().length > 0,
+  ) as AssistantTextRow | undefined;
 }

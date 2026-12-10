@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ReasoningRow, TimelineMarkerRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import type {
+  AssistantTextRow,
+  ReasoningRow,
+  TimelineMarkerRow,
+  ToolCallRow,
+} from "@lcode/shared/lcode-protocol-v4";
 import {
   latestFoldedConversationProcessRow,
+  resolveFoldedNarrationRow,
   resolveWorkSegmentLiveFeedback,
 } from "./conversationLiveProcess.js";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
@@ -549,4 +555,73 @@ test("L10: resolveRunningToolElapsedProgress gates elapsed display at 5s and loc
     assert.ok(conversationHistoryZhCN[key], `missing zh-CN locale key ${key}`);
     assert.ok(conversationHistoryEnUS[key], `missing en-US locale key ${key}`);
   }
+});
+
+test("L12: resolveFoldedNarrationRow ignores whitespace text_start shells and requires running overview without reviewing", () => {
+  const prevNarration: AssistantTextRow = {
+    kind: "assistantText",
+    rowId: 1,
+    turnId: "turn-1",
+    visibility: "visible",
+    createdAt: 1_000,
+    createdAtSeq: 1,
+    text: "Checking release tags across remotes.",
+    state: "complete",
+  };
+  const emptyOpening: AssistantTextRow = {
+    kind: "assistantText",
+    rowId: 2,
+    turnId: "turn-1",
+    visibility: "visible",
+    createdAt: 2_000,
+    createdAtSeq: 2,
+    text: "   \n",
+    state: "streaming",
+  };
+  const tool = makeTool(3, "Bash", { command: "git status" });
+
+  assert.equal(
+    resolveFoldedNarrationRow(
+      {
+        workStatus: { state: "running" },
+        overview: { action: "Bash" },
+        assistantHistoryRows: [prevNarration, emptyOpening, tool],
+      },
+      false,
+    ),
+    prevNarration,
+  );
+  assert.equal(
+    resolveFoldedNarrationRow(
+      {
+        workStatus: { state: "running" },
+        overview: { action: "Bash" },
+        assistantHistoryRows: [prevNarration, tool],
+      },
+      true,
+    ),
+    undefined,
+  );
+  assert.equal(
+    resolveFoldedNarrationRow(
+      {
+        workStatus: { state: "completed" },
+        overview: { action: "Bash" },
+        assistantHistoryRows: [prevNarration, tool],
+      },
+      false,
+    ),
+    undefined,
+  );
+  assert.equal(
+    resolveFoldedNarrationRow(
+      {
+        workStatus: { state: "running" },
+        overview: undefined,
+        assistantHistoryRows: [prevNarration, tool],
+      },
+      false,
+    ),
+    undefined,
+  );
 });
