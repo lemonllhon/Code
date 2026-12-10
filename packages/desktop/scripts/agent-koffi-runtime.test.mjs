@@ -119,9 +119,10 @@ async function prepareRepoFixture(root) {
     "plugin-creator-plugin",
     "skill-creator-plugin",
   ]) {
+    // 修复：官方内置插件已分层迁移至 apps/lcode-cli/plugins，测试夹具需与 stage-agent-bundle.mjs 源路径对齐。
     await cp(
-      join(repoRoot, "apps/lcode-cli/packages", plugin),
-      join(root, "apps/lcode-cli/packages", plugin),
+      join(repoRoot, "apps/lcode-cli/plugins", plugin),
+      join(root, "apps/lcode-cli/plugins", plugin),
       { recursive: true },
     );
   }

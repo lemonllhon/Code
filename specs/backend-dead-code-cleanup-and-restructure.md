@@ -81,7 +81,7 @@ LCode 后端采用本地优先（Local-First）的多进程分层架构，横跨
    - `@lcode/dynamic-workflow`：从 `analysis/calls.ts` 抽离叶子原语至 `analysis/call-primitives.ts` 解除与 `array-methods.ts` / `promise-ops.ts` 的双向环；将流图常量提取至 `analysis/constants.ts` 解除 `flow-graph.ts` ↔ `flow-phase.ts` 环。
 2. **`apps/lcode-cli` 核心包与官方内置插件物理分层**：
    - 移除 55 行的冗余包 `apps/lcode-cli/packages/shared-types`（通用 `JsonValue` / `RuntimeInfo` 收敛至 `@lcode/contracts`，CLI 专用运行参数类型下沉至 `packages/cli/src/types/cli-runtime-types.ts`）。
-   - 将 8 个内置官方插件（`browser-use-plugin`、`lcode-cua-plugin`、`lcode-guide-plugin`、`lemon-video-studio-plugin`、`lemon-workflow-plugin`、`plugin-creator-plugin`、`skill-creator-plugin`、`superpowers-plugin`）迁移至 `apps/lcode-cli/plugins/*`，同步更新 `pnpm-workspace.yaml` 与 SEA/Desktop 打包探测路径（保留打包态 `resources/glm/packages/*` 兼容候选）。
+   - 将 8 个内置官方插件（`browser-use-plugin`、`lcode-cua-plugin`、`lcode-guide-plugin`、`lemon-video-studio-plugin`、`lemon-workflow-plugin`、`plugin-creator-plugin`、`skill-creator-plugin`、`superpowers-plugin`）迁移至 `apps/lcode-cli/plugins/*`，同步更新 `pnpm-workspace.yaml`、SEA/Desktop 打包探测路径、`@lcode/server-cli` 独立发行打包入口（`stageCli.ts`）与 Koffi 暂存测试夹具（保留打包态 `resources/glm/packages/*` 与 `runtime/packages/*` 兼容候选）。
    - 将散落在生产 `src/` 目录中的测试夹具迁入对应模块的 `testing/` 子目录。
 3. **`@lcode/shared`、`@lcode/services` 与 `@lcode/desktop`（Main / Host）领域分层**：
    - `@lcode/shared`：保持根 `src/index.ts` 与 `package.json#exports` 全部公开子路径 100% 兼容，将 260+ 个根平铺契约归入 `src/protocol/ipc/*` 与 `src/domains/{session,workspace-git,providers,extensions,runtime-environment,settings,telemetry,ui-platform}/*`，收敛 `SessionMessageDeliveryResult` / `SessionMessageSendRequested` 跨进程重复类型。

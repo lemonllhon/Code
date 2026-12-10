@@ -179,9 +179,20 @@ export async function resolveNativeToolsDir(
   return cacheDir;
 }
 
-async function resolveWorkspacePackageDirs(repoRoot: string): Promise<Map<string, string>> {
+export function resolveOfficialPluginsDir(repoRoot: string): string {
+  // 修复：官方内置插件目录已从 apps/lcode-cli/packages 迁移至 apps/lcode-cli/plugins，
+  // 独立 server-cli 发行打包需指向新目录，避免 stage.ts 按 *-plugin 扫描为空而漏打 official-plugins 组件。
+  return join(repoRoot, "apps/lcode-cli/plugins");
+}
+
+export async function resolveWorkspacePackageDirs(repoRoot: string): Promise<Map<string, string>> {
   const map = new Map<string, string>();
-  for (const root of [join(repoRoot, "apps/lcode-cli/packages"), join(repoRoot, "packages")]) {
+  // 修复：同步纳入 apps/lcode-cli/plugins 工作区根目录，确保迁移后的官方插件包均可被依赖闭包解析命中。
+  for (const root of [
+    join(repoRoot, "apps/lcode-cli/packages"),
+    resolveOfficialPluginsDir(repoRoot),
+    join(repoRoot, "packages"),
+  ]) {
     if (!(await pathExists(root))) continue;
     for (const entry of await readdir(root, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
@@ -242,7 +253,7 @@ async function main(): Promise<void> {
   ]);
   const [nativeToolsDir, officialPluginsDir, workspacePackageDirs] = await Promise.all([
     resolveNativeToolsDir(repoRoot, target),
-    Promise.resolve(join(repoRoot, "apps/lcode-cli/packages")),
+    Promise.resolve(resolveOfficialPluginsDir(repoRoot)),
     resolveWorkspacePackageDirs(repoRoot),
   ]);
 
