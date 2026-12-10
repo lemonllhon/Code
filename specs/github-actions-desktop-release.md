@@ -46,6 +46,16 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.1.2 折叠直播尾巴与打包路径修复发行（2026-12-10）
+
+- 根 `package.json` 的桌面版本由 `6.1.1` 更新为 `6.1.2`。源码基线 `HEAD` 为 `504cdece1cf061ca94d1d4023bb4e2d8cc8cbd06`，相对上一版发行提交 `v6.1.1^{}` 新增两个已提交的修复：`2473295e fix(packaging): align server-cli staging and koffi test fixture with plugins directory`、`504cdece fix(ui): remove folded live tail high-water lock and 3-line narration cap`。工作区仅保留一个无关并行改动 `apps/lcode-cli/packages/node-repl-host/dist-types/cua-broker.d.ts.map`，未纳入发行。
+- OAuth Worker 产物未变化：`worker-source.ts` 的 git blob 仍为 `ec34cd790008369639a4ec1e54a5eae0113ff0ff`（SHA-256 `581264ad1805a702ee3ee06fa181b24a0438664cc29bf2899ddf9867dbb2f05e`，产物 3068222 字节）。发行前连续两次重建均为 `(unchanged)`，工作树中该产物干净，本版无需单独提交 Worker。
+- 库存输入集合与第三方声明均未变化（`inputs` 仍为 3110 项、材料缺口 18，`THIRD-PARTY-NOTICES.md` 的 git blob 与字节哈希保持 `ea1cdba8` / `9f1d4d34…`）。版本升级后重生成库存，唯一实质差异是根 manifest 的 `package.json` 摘要 `5b42a3ec1b495b287cf0ec34824eddcd9106048c0ecf732f63f2f4b43d4ec17b` → `7114e2160db27b2d1aaa14aa73f8fc301ae6d3fe7116a4015a9f2d8345e21b47`；`copied` 区 `patches/@arms__rum-electron@0.0.3.patch` 生成器写出工作区 CRLF 摘要 `dc88933f…` 后恢复为 Git 对象字节哈希 `36855354…`。库存以提交对象为准，非 CRLF 工作区字节。
+- 门禁（实际执行结果）：`pnpm typecheck`（8 GiB 堆）24/24 成功；`pnpm lint` 0 error（14/14 任务成功）；`pnpm architecture:check -- --changed` 0 violation（历史生产文件限额 421）；`pnpm test:release` 237 tests、234 pass、0 fail、3 skipped；`pnpm test:remote-assets` 44/44 通过；`node scripts/licenses.mjs check` 通过（1692 实装包、26 构建依赖复核、18 项材料缺口仅作记录）；`cargo test --workspace` 与 `cargo clippy --workspace -- -D warnings` 通过；发行文件 `oxfmt --check` 通过。
+- 发行输入以提交对象为准：提交前 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交与附注 tag `v6.1.2` 生成后用 `--source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.1.2 --version=6.1.2` 复核；`--source=HEAD` 基线已显示 `3110 inputs verified; 18 recorded material gaps retained`。
+- 新建附注 tag `v6.1.2` 推送至 `code` remote 对应的 `lemonllhon/Code`。`cfworker-remote` 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA，只推送 `refs/heads/main`。另按用户要求把 `L-GO` 分支推送至 `origin`（`git.lemon.vin`）的 `main`。不向 `lemon-casino/LemonCode` 推送，不移动或覆盖既有 tag。
+- 验收：远端 tag 解引用后的 SHA 等于该 tag 指向的提交，`cfworker-remote` 的 `public` 聚合哈希与 tag 树构建产物一致，`origin/main` 指向发行提交。本版基线为两个上游修复提交（折叠直播尾巴稳定性与打包路径对齐），Worker 与库存/声明输入未受影响。
+
 ### v6.1.1 架构重组与死代码清理发行（2026-12-10）
 
 - 根 `package.json` 的桌面版本由 `6.1.0` 更新为 `6.1.1`。源码基线 `HEAD` 为 `d3c50ce68637bbd520d9d9e3cc0760d1f1b543ec`，相对上一版发行提交 `v6.1.0^{}` 新增 4 个已提交的重构提交：`8e500244 refactor(ui): remove frontend dead code, unused exports and dependencies`、`68adef65 refactor(ui): restructure frontend directory architecture and normalize imports`、`4e06d0f0 refactor(backend): remove dead modules, zombie RPC methods, unused exports and cargo deps`、`d3c50ce6 refactor(backend): reorganize domain architecture, break runtime cycles and normalize imports`（合计 4710 文件，`+22067/-32317`）。这些是纯结构/清理改动，无新增产品行为；工作区仅保留一个无关并行改动 `apps/lcode-cli/packages/node-repl-host/dist-types/cua-broker.d.ts.map`，未纳入发行。
