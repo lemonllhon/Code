@@ -6,7 +6,7 @@ import {
   type ConversationWorkMomentLabels,
   type ConversationWorkMomentVisibility,
 } from "./conversationWorkMoments.js";
-import { conversationWorkPhases } from "./conversationWorkOverview.js";
+import { conversationWorkPhases, updatedConversationWorkTask } from "./conversationWorkOverview.js";
 
 export type ConversationWorkCollapsibleSection =
   | {
@@ -117,22 +117,50 @@ export function buildConversationWorkCollapsibleSections(
     }
   }
 
+  let sections = rawSections;
+
   // 首个折叠时刻前的纯思考/开场白（不含工具调用）并入首个折叠时刻，保留原锚点 key。
   if (
-    rawSections.length >= 2 &&
-    rawSections[0]?.kind === "plain" &&
-    rawSections[1]?.kind === "collapsible" &&
-    !rawSections[0].rows.some((row) => row.kind === "toolCall")
+    sections.length >= 2 &&
+    sections[0]?.kind === "plain" &&
+    sections[1]?.kind === "collapsible" &&
+    !sections[0].rows.some((row) => row.kind === "toolCall")
   ) {
-    const [preamble, firstCollapsible, ...rest] = rawSections;
-    return [
+    const [preamble, firstCollapsible, ...rest] = sections;
+    sections = [
       {
-        ...firstCollapsible,
-        rows: [...preamble.rows, ...firstCollapsible.rows],
+        ...firstCollapsible!,
+        rows: [...preamble!.rows, ...firstCollapsible!.rows],
       },
       ...rest,
     ];
   }
 
-  return rawSections;
+  // 轮末 TodoWrite 全部收口为 completed 后，正式正文前若仅剩隐藏的完成态 TodoWrite 与已完成纯思考
+  // （无其它工具、无过程正文、非流式），并入最后一个折叠阶段，避免展开工作区时在折叠列表下方悬置孤立的「思考」。
+  const lastSection = sections.at(-1);
+  const previousSection = sections.at(-2);
+  if (
+    sections.length >= 2 &&
+    lastSection?.kind === "plain" &&
+    previousSection?.kind === "collapsible" &&
+    lastSection.rows.every(
+      (row) =>
+        (row.kind === "reasoning" && row.state !== "streaming") ||
+        (row.kind === "toolCall" &&
+          row.toolName === "TodoWrite" &&
+          visibility.messageStreamShowTodos !== true &&
+          updatedConversationWorkTask(row) === null),
+    )
+  ) {
+    sections = [
+      ...sections.slice(0, -2),
+      {
+        ...previousSection,
+        rows: [...previousSection.rows, ...lastSection.rows],
+      },
+    ];
+  }
+
+  return sections;
 }

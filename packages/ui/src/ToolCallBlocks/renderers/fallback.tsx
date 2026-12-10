@@ -50,9 +50,9 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
   const handleLoadFullToolCallFields = context.onLoadFullToolCallFields;
   const renderContent = useCallback(
     () => (
-      <>
+      <div className="mb-2 space-y-2.5 py-0.5">
         {failure && (!displayModel.showOutput || !toolCall.error) && (
-          <p className="min-w-0 whitespace-pre-wrap text-ui-sm text-destructive [overflow-wrap:anywhere]">
+          <p className="min-w-0 rounded-xl border border-destructive/20 bg-destructive/[0.06] px-3.5 py-2.5 whitespace-pre-wrap text-ui-sm text-destructive [overflow-wrap:anywhere]">
             {failure}
           </p>
         )}
@@ -78,17 +78,25 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
         {!hasInlinePreview && !hideRawFallback ? (
           <Collapsible>
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="ghost" size="sm" className="group">
-                <ChevronRightIcon aria-hidden className="size-3.5 group-aria-expanded:rotate-90" />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="group -ml-2 text-foreground-subtlest hover:bg-transparent hover:text-foreground"
+              >
+                <ChevronRightIcon
+                  aria-hidden
+                  className="size-3.5 transition-transform group-aria-expanded:rotate-90"
+                />
                 {rawLabel}
               </Button>
             </CollapsibleTrigger>
-            <CollapsibleContent>
+            <CollapsibleContent className="pt-1.5">
               <RawToolCodeDetails toolCall={toolCall} />
             </CollapsibleContent>
           </Collapsible>
         ) : null}
-      </>
+      </div>
     ),
     [
       childToolList,

@@ -26,7 +26,7 @@ export function ToolCodeDetails({
       enableSyntaxHighlighting={language === "json"}
       renderMermaid={false}
       wrapLongLines
-      className="min-w-0"
+      className="min-w-0 border border-border/80"
       contentClassName="max-h-56"
       data-testid={testId}
     >

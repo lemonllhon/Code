@@ -15,6 +15,11 @@ import { ExploreToolCallBlock } from "@/ToolCallBlocks/renderers/explore.js";
 import { ExecuteToolCallBlock } from "@/ToolCallBlocks/renderers/execute.js";
 import { ExecuteGroupToolCallBlock } from "@/ToolCallBlocks/renderers/execute-group.js";
 import { FallbackToolCallBlock } from "@/ToolCallBlocks/renderers/fallback.js";
+import { GitToolCallBlock } from "@/ToolCallBlocks/renderers/git.js";
+import {
+  BuiltinUtilityToolCallBlock,
+  isBuiltinUtilityToolCall,
+} from "@/ToolCallBlocks/renderers/builtin-utility.js";
 import { GetWorkflowRunToolCallBlock } from "@/ToolCallBlocks/renderers/get-workflow-run.js";
 import { ListModelsToolCallBlock } from "@/ToolCallBlocks/renderers/list-models.js";
 import { ListSavedWorkflowsToolCallBlock } from "@/ToolCallBlocks/renderers/list-saved-workflows.js";
@@ -116,6 +121,9 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
   if (isResolveWorkflowQuestionToolCall(context.toolCallNode.toolCall)) {
     return ResolveWorkflowQuestionToolCallBlock;
   }
+  if (isBuiltinUtilityToolCall(context.toolCallNode.toolCall)) {
+    return BuiltinUtilityToolCallBlock;
+  }
 
   // 宿主 Node REPL 也通过 MCP 注册，因此同样带有 mcp_tool presentation。
   // 通用 MCP 分流若先执行，会吞掉代码、错误栈和 artifact 等专用交互。
@@ -167,6 +175,8 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
       return SearchToolCallBlock;
     case "shell":
       return ExecuteToolCallBlock;
+    case "git":
+      return GitToolCallBlock;
     case "goal":
       return GoalToolCallBlock;
     default:

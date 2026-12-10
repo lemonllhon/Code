@@ -42,20 +42,14 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   enableSyntaxHighlighting?: boolean;
   showLineNumbers?: boolean;
   theme?: BundledTheme;
-  /**
-   * 应用主题（store 耦合剥离）：仅透传给 Mermaid 渲染分支；
-   * `theme` 已被 shiki 高亮主题占用，故另起名 appTheme。缺省时 Mermaid 按 "system" 兜底。
-   */
+  /** 应用主题：仅透传给 Mermaid 渲染分支，缺省按 "system" 兜底。 */
   appTheme?: Theme;
   wrapLongLines?: boolean;
   fontSizePx?: number;
   renderMermaid?: boolean;
   /** 正文独立限高，避免滚动时把 Header 的复制/换行按钮一起卷走。 */
   contentClassName?: string;
-  /**
-   * 行定位透传（CodeViewer 已实现滚动+高亮，CodeBlock 也一并暴露）：
-   * focusedRange 高亮行区间，focusRequestId 变化时触发滚动到该区间。
-   */
+  /** 行定位透传：focusedRange 高亮行区间，focusRequestId 变化时触发滚动。 */
   focusedRange?: { startLine: number; endLine: number } | null;
   focusRequestId?: string;
   /** 行号着警示色的行（透传 CodeViewer `markedLines`），编译反馈卡标出被诊断指到的行。 */
@@ -152,7 +146,7 @@ export const CodeBlockContainer = ({
 }: HTMLAttributes<HTMLDivElement> & { language: string }) => (
   <div
     className={cn(
-      "group relative w-full overflow-hidden rounded-xl bg-background text-foreground",
+      "group relative w-full overflow-hidden rounded-xl bg-card text-foreground",
       className,
     )}
     data-language={language}
@@ -384,18 +378,19 @@ export const CodeBlockWrapButton = ({
   const { toggleWrapLongLines, wrapLongLines } = useContext(CodeBlockContext);
   const { intl } = useLCodeIntl();
   const label = title ?? intl.formatMessage({ id: "codeBlock.wrapLines" });
+  const toneClass = wrapLongLines
+    ? "bg-surface-hover text-foreground"
+    : "text-foreground-subtlest hover:text-foreground";
 
   return (
     <ControlHintTooltip title={label} side="top">
       <Button
         aria-label={ariaLabel ?? label}
         aria-pressed={wrapLongLines}
-        className={cn("shrink-0", wrapLongLines && "bg-muted", className)}
+        className={cn("shrink-0", toneClass, className)}
         onClick={(event) => {
           onClick?.(event);
-          if (!event.defaultPrevented) {
-            toggleWrapLongLines();
-          }
+          if (!event.defaultPrevented) toggleWrapLongLines();
         }}
         size="icon-md"
         type="button"
@@ -493,12 +488,13 @@ export const CodeBlockCopyButton = ({
   );
 
   const Icon = isCopied ? CheckIcon : CopyIcon;
+  const copyTone = isCopied ? "text-success" : "text-foreground-subtlest hover:text-foreground";
 
   return (
     <ControlHintTooltip title={label} side="top">
       <Button
         aria-label={ariaLabel ?? label}
-        className={cn("shrink-0", className)}
+        className={cn("shrink-0", copyTone, className)}
         onClick={copyToClipboard}
         size="icon-md"
         type="button"

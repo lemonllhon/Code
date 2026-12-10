@@ -37,6 +37,7 @@ interface ConversationTurnRowProps {
   assistantCodeCommentCards?: AssistantCodeCommentCard[];
   assistantCodeCommentProjectionEnabled?: boolean;
   reasoningContentVariant?: "default" | "nested";
+  assistantTextVariant?: "default" | "narration";
   userInputStatus?: string;
 }
 
@@ -56,6 +57,7 @@ export function ConversationTurnRow({
   assistantCodeCommentCards,
   assistantCodeCommentProjectionEnabled,
   reasoningContentVariant,
+  assistantTextVariant,
   userInputStatus,
 }: ConversationTurnRowProps) {
   return (
@@ -75,6 +77,7 @@ export function ConversationTurnRow({
       assistantCodeCommentCards={assistantCodeCommentCards}
       assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
       reasoningContentVariant={reasoningContentVariant}
+      assistantTextVariant={assistantTextVariant}
       userInputStatus={userInputStatus}
     />
   );

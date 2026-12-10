@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
+import { cn } from "@/components/lib/utils.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
@@ -18,20 +19,28 @@ function WorkPhase({
   children: () => ReactNode;
 }) {
   return (
-    <div>
+    <div data-work-phase-open={String(open)}>
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="inline-flex max-w-full items-center gap-2 text-left text-ui-base text-chat-tool-target"
+        className={cn(
+          "group/work-phase inline-flex min-h-7 max-w-full items-center gap-2 rounded-md py-0.5 text-left text-ui-base font-medium transition-colors",
+          open ? "text-foreground" : "text-chat-tool-target/90 hover:text-foreground",
+        )}
       >
         <ChevronRightIcon
           aria-hidden
-          className={open ? "size-4 shrink-0 rotate-90" : "size-4 shrink-0"}
+          className={cn(
+            "size-4 shrink-0 transition-transform duration-150",
+            open
+              ? "rotate-90 text-foreground-subtle"
+              : "text-foreground-subtlest group-hover/work-phase:text-foreground-subtle",
+          )}
         />
         <span className="break-words">{title}</span>
       </button>
-      {open && <div className="pt-3">{children()}</div>}
+      {open && <div className="ml-2 mt-2 border-l border-border/80 pl-4 pb-1">{children()}</div>}
     </div>
   );
 }

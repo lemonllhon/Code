@@ -24,6 +24,11 @@ export const conversationHistoryEnUS = {
   "chat.contextOptimization.startedWithElapsed": "Optimizing conversation ({duration})",
   "chat.toolCall.kind.sessionHistorySearch": "Session history",
   "chat.toolCall.kind.git": "Git",
+  "chat.toolCall.kind.memory": "Memory",
+  "chat.toolCall.kind.cron": "Automation",
+  "chat.toolCall.kind.videoInspect": "Video",
+  "chat.toolCall.git.running": "Running Git",
+  "chat.toolCall.git.exitCode": "Exit {code}",
   "chat.toolCall.kind.webSearch": "Web search",
   "chat.toolCall.kind.webFetch": "Web fetch",
 };
@@ -54,6 +59,11 @@ export const conversationHistoryZhCN = {
   "chat.contextOptimization.startedWithElapsed": "正在优化对话（已等待 {duration}）",
   "chat.toolCall.kind.sessionHistorySearch": "检索会话历史",
   "chat.toolCall.kind.git": "Git",
+  "chat.toolCall.kind.memory": "记忆",
+  "chat.toolCall.kind.cron": "定时任务",
+  "chat.toolCall.kind.videoInspect": "视频分析",
+  "chat.toolCall.git.running": "正在执行 Git",
+  "chat.toolCall.git.exitCode": "退出码 {code}",
   "chat.toolCall.kind.webSearch": "网络搜索",
   "chat.toolCall.kind.webFetch": "读取网页",
 };

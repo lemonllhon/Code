@@ -189,7 +189,7 @@ const genericImageStrategy: ToolDisplayStrategy = {
 
 const executeToolStrategy: ToolDisplayStrategy = {
   matches(context) {
-    return context.identity.family === "shell";
+    return context.identity.family === "shell" || context.identity.family === "git";
   },
   build(context) {
     return {
@@ -293,7 +293,8 @@ export function buildToolDisplayModel(
     showSummaryFileLink: Boolean(preview?.path),
     showInput: planResult ? false : toolCall.input !== undefined,
     showOutput: toolCall.output !== undefined || Boolean(errorText),
-    showKind: true,
+    // 工具类型已由 ToolLayout 标题栏的 kindLabel 统一呈现；底部再打印一次裸 kind 字符串属于重复噪音。
+    showKind: false,
   };
 
   const matchedStrategy = TOOL_DISPLAY_STRATEGIES.find((strategy) => strategy.matches(context));

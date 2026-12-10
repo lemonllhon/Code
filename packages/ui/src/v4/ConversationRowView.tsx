@@ -253,6 +253,8 @@ interface ConversationRowViewProps {
   editWorkspaceRewindAvailability?: EditWorkspaceRewindAvailability;
   /** 嵌套在工具 Group 内时去掉 Reasoning 内容的重复左导线与缩进。 */
   reasoningContentVariant?: "default" | "nested";
+  /** 工作历史内部的过程旁白使用次级阅读色阶与紧凑间距，区分于最终正式回复。 */
+  assistantTextVariant?: "default" | "narration";
   /** renderer-only 提交状态；不写入协议 row，也不冒充已 drain 的历史事实。 */
   userInputStatus?: string;
   /**
@@ -1491,6 +1493,7 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
   previewCardsAutoOpenKey,
   codeCommentCards,
   codeCommentProjectionEnabled,
+  variant = "default",
 }: {
   row: AssistantTextRow;
   context: ConversationRowRenderContext;
@@ -1504,6 +1507,7 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
   previewCardsAutoOpenKey?: string;
   codeCommentCards?: AssistantCodeCommentCard[];
   codeCommentProjectionEnabled?: boolean;
+  variant?: "default" | "narration";
 }) {
   const streaming = row.state === "streaming";
   const isOfficeMode = useIsOfficeMode();
@@ -1524,8 +1528,15 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
       {/* MessageResponse 只消费自身声明的 props，不会把 data-* 透传到真实 DOM，
           导致 assistant 正文虽然在 JSX 上标了 selectable，框选逻辑却永远找不到该区域。
           selectable 语义必须放在稳定的 DOM 包装层上，完成态和 streaming 共用同一路径。 */}
-      <div data-conversation-selectable="true" className="w-full text-ui-base">
+      <div
+        data-conversation-selectable="true"
+        data-assistant-text-variant={variant}
+        className={cn("w-full text-ui-base", variant === "narration" && "text-chat-meta")}
+      >
         <MessageResponse
+          className={
+            variant === "narration" ? "leading-[1.6] text-chat-meta [&_p]:my-1.5" : undefined
+          }
           renderLCodeFileCitations
           streaming={streaming}
           workspacePath={context.workspacePath}
@@ -2050,6 +2061,7 @@ function ConversationRowViewImpl({
   assistantCodeCommentCards,
   assistantCodeCommentProjectionEnabled,
   reasoningContentVariant,
+  assistantTextVariant,
   userInputStatus,
 }: ConversationRowViewProps) {
   switch (row.kind) {
@@ -2078,6 +2090,7 @@ function ConversationRowViewImpl({
           previewCardsAutoOpenKey={assistantPreviewCardsAutoOpenKey}
           codeCommentCards={assistantCodeCommentCards}
           codeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+          variant={assistantTextVariant}
         />
       );
     case "reasoning":

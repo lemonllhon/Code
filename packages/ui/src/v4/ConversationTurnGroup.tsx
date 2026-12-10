@@ -217,6 +217,7 @@ function ConversationToolGroupRow({
         row={event.row}
         context={context}
         hideAssistantActions
+        assistantTextVariant="narration"
         assistantCodeCommentProjectionEnabled={false}
       />
     ),
@@ -278,6 +279,7 @@ function ConversationCuaGroupRow({
         row={event.row}
         context={context}
         hideAssistantActions
+        assistantTextVariant="narration"
         assistantCodeCommentProjectionEnabled={false}
       />
     ),
@@ -379,10 +381,9 @@ function ConversationAssistantWorkItems({
     return null;
   }
 
-  // 连续工作项（工具/explore/reasoning）统一 gap-4 组容器（对齐旧版 tool-call-group），
-  // 取代继承父级 gap-5/gap-2 + 每行 py-2 的双重且不一致的间距。
+  // 连续工作项使用紧凑组间距，过程旁白走 narration 次级色阶，与最终正式回复形成层次。
   const content = (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2.5">
       {items.map((item) =>
         item.kind === "row" ? (
           <ConversationTurnRow
@@ -390,6 +391,7 @@ function ConversationAssistantWorkItems({
             row={item.row}
             context={context}
             hideAssistantActions={item.row.kind === "assistantText"}
+            assistantTextVariant={item.row.kind === "assistantText" ? "narration" : undefined}
             assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
           />
         ) : item.kind === "agentToolCall" ? (
@@ -404,17 +406,13 @@ function ConversationAssistantWorkItems({
       )}
     </div>
   );
-
-  if (!historyContainer) {
-    return content;
-  }
-
+  if (!historyContainer) return content;
   return (
     <CollapsibleContent
       data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, historyContainer.chunkKey)}
       data-history-open={String(historyContainer.open)}
     >
-      <div className="pt-5">{content}</div>
+      <div className="border-b border-border/60 pt-3.5 pb-4">{content}</div>
     </CollapsibleContent>
   );
 }
@@ -603,6 +601,7 @@ function ConversationWorkSegmentFlow({
         row={foldedText}
         context={context}
         hideAssistantActions
+        assistantTextVariant="narration"
         assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
       />
     </ConversationFoldedNarrationViewport>
@@ -637,7 +636,10 @@ function ConversationWorkSegmentFlow({
         }
       />
       {reviewing && (
-        <div data-testid="conversation-selected-moment">
+        <div
+          data-testid="conversation-selected-moment"
+          className="ml-2 border-b border-l border-border/70 pb-4 pl-4"
+        >
           <ConversationAssistantWorkItems
             rows={reviewRows}
             context={context}
@@ -655,9 +657,7 @@ function ConversationWorkSegmentFlow({
         if (reviewing && !nextOpen) selectMoment(null);
         setHistoryOpen(nextOpen);
       }}
-      // 外层 flex gap 不属于 Radix 测量的 content 高度，收起到 0 后会在
-      // display:none 的最后一帧再少 20px。普通兄弟用外边距保持原盒模型，history
-      // 的间距则放进动画层。
+      // 普通兄弟用外边距保持盒模型，history 的间距放进动画层。
       className="history-message flex flex-col [&>*+*:not([data-slot='collapsible-content'])]:mt-5"
     >
       {segment.flowItems.map((item, index) => {
@@ -707,7 +707,7 @@ function ConversationWorkSegmentFlow({
                 data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, chunkKey)}
                 data-history-open={String(open)}
               >
-                <div className="pt-5">{group}</div>
+                <div className="border-b border-border/60 pt-3.5 pb-4">{group}</div>
               </CollapsibleContent>
             );
           } else {
@@ -733,7 +733,7 @@ function ConversationWorkSegmentFlow({
                 data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, chunkKey)}
                 data-history-open={String(open)}
               >
-                <div className="pt-5">
+                <div className="border-b border-border/60 pt-3.5 pb-4">
                   <ConversationWorkPhases
                     rows={item.rows}
                     visibility={context}

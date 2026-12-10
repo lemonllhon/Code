@@ -132,3 +132,39 @@ test("keeps pure narration without actionable work unfolded as plain section", (
   assert.equal(sections.length, 1);
   assert.equal(sections[0]?.kind, "plain");
 });
+
+test("absorbs completed trailing pure reasoning into final collapsible phase while preserving live streaming reasoning", () => {
+  const completedRows: AssistantWorkRow[] = [
+    todo(1, "推送代码到 git.lemon.vin 并回查所有远端与哈希一致性"),
+    tool(2, "Git", { action: "push", remote: "origin", refs: ["L-GO:refs/heads/main"] }),
+    todo(3, null),
+    reasoning(4, "汇总发行结果"),
+  ];
+  const completedSections = buildConversationWorkCollapsibleSections(
+    completedRows,
+    { messageStreamShowReasoning: true },
+    labels,
+    false,
+  );
+  assert.equal(completedSections.length, 1);
+  assert.equal(completedSections[0]?.kind, "collapsible");
+  assert.deepEqual(
+    completedSections[0]?.rows.map((row) => row.rowId),
+    [1, 2, 3, 4],
+  );
+
+  const streamingRows: AssistantWorkRow[] = [
+    todo(1, "推送代码到 git.lemon.vin"),
+    tool(2, "Git", { action: "push" }),
+    todo(3, null),
+    { ...reasoning(4, "仍在思考"), state: "streaming" },
+  ];
+  const streamingSections = buildConversationWorkCollapsibleSections(
+    streamingRows,
+    { messageStreamShowReasoning: true },
+    labels,
+    false,
+  );
+  assert.equal(streamingSections.length, 2);
+  assert.equal(streamingSections[1]?.kind, "plain");
+});

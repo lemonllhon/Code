@@ -8,7 +8,7 @@ import { useCallback, useMemo } from "react";
 import { useRunningToolElapsedLabel } from "@/hooks/useRunningToolElapsedLabel.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
-import { ToolCodeDetails } from "@/ToolCallBlocks/renderers/ToolCodeDetails.js";
+import { TerminalCommandCard } from "@/ToolCallBlocks/renderers/TerminalCommandCard.js";
 import { ToolLayout } from "../ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "../shared.js";
 import {
@@ -55,24 +55,21 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
     () => <code className="truncate font-sans text-chat-tool-target">{secondaryText}</code>,
     [secondaryText],
   );
+  const isFailed = toolCall.status === "failed";
   const renderContent = useCallback(
     () => (
-      <div className="space-y-3 mb-2 rounded-xl border border-border bg-panel px-4 py-3">
-        {/* 收起行可以省略命令，展开区的换行与滚动保留每一行，复制使用完整命令。 */}
-        {contentParts.executionCommand && (
-          <ToolCodeDetails
-            code={contentParts.executionCommand}
-            language="text"
-            label={intl.formatMessage({ id: "chat.toolCall.execute.command" })}
-            copyLabel={intl.formatMessage({ id: "chat.toolCall.execute.copyCommand" })}
-            testId="tool-command-code"
-          />
-        )}
-
+      <TerminalCommandCard
+        command={contentParts.executionCommand}
+        commandLabel={intl.formatMessage({ id: "chat.toolCall.execute.command" })}
+        copyLabel={intl.formatMessage({ id: "chat.toolCall.execute.copyCommand" })}
+        tone={isFailed ? "error" : "default"}
+        commandTestId="tool-command-code"
+      >
         {outputPreview || failureVisibleText || resultText ? (
           <ExecuteOutput
             text={outputPreview?.fullText ?? failureVisibleText ?? resultText ?? ""}
             running={isRunning}
+            tone={isFailed ? "error" : "default"}
           />
         ) : isRunning ? (
           <p
@@ -82,13 +79,21 @@ export function ExecuteToolCallBlock(context: ToolCallBlockRenderContext) {
             {intl.formatMessage({ id: "chat.toolCall.execute.waitingForOutput" })}
           </p>
         ) : (
-          <p className="font-mono text-ui-base text-foreground-subtle">
+          <p className="font-mono text-ui-sm text-foreground-subtle">
             {intl.formatMessage({ id: "chat.toolCall.execute.noOutput" })}
           </p>
         )}
-      </div>
+      </TerminalCommandCard>
     ),
-    [contentParts.executionCommand, failureVisibleText, intl, isRunning, resultText, outputPreview],
+    [
+      contentParts.executionCommand,
+      failureVisibleText,
+      intl,
+      isFailed,
+      isRunning,
+      resultText,
+      outputPreview,
+    ],
   );
 
   return (

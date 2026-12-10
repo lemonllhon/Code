@@ -55,6 +55,7 @@ import {
   messageLinkClassName,
   messageMarkdownHeadingClassNames,
   messageStrongClassName,
+  shouldBreakLongInlineCode,
 } from "@/components/ai-elements/markdown-typography.js";
 import {
   MarkdownListItem,
@@ -1379,7 +1380,7 @@ export const MessageResponse = memo(
       [renderLCodeFileCitations, workspaceHomePath, workspacePath],
     );
     const responseClassName = cn(
-      "lcode-message-response size-full text-ui-base leading-[1.75] tracking-wide [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+      "lcode-message-response size-full break-words text-ui-base leading-[1.75] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
       className,
     );
     const fallbackClassName = cn(responseClassName, "whitespace-pre-wrap break-words");
@@ -1557,8 +1558,16 @@ export const MessageResponse = memo(
           const isBlockCode = "data-block" in codeProps;
 
           if (!isBlockCode) {
+            const inlineText = extractCodeText(children);
             return (
-              <code className={cn(messageInlineCodeClassName, codeClassName)} {...codeProps}>
+              <code
+                className={cn(
+                  messageInlineCodeClassName,
+                  shouldBreakLongInlineCode(inlineText) && "break-all",
+                  codeClassName,
+                )}
+                {...codeProps}
+              >
                 {children}
               </code>
             );

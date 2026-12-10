@@ -6,6 +6,7 @@ export const LCODE_KNOWN_TOOL_NAMES = [
   "ApplyPatch",
   "Bash",
   "BashBatch",
+  "Git",
   "Glob",
   "Grep",
   "WebFetch",
@@ -44,6 +45,7 @@ export type LCodeToolFamily =
   | "file-read"
   | "file-write"
   | "shell"
+  | "git"
   | "search"
   | "todo"
   | "ask-user-question"
@@ -64,6 +66,7 @@ const TOOL_FAMILY_BY_NAME: Record<LCodeKnownToolName, LCodeToolFamily> = {
   ApplyPatch: "file-write",
   Bash: "shell",
   BashBatch: "shell",
+  Git: "git",
   Glob: "search",
   Grep: "search",
   WebFetch: "search",

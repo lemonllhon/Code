@@ -14,15 +14,14 @@ import {
   useState,
 } from "react";
 import {
-  FilePenLineIcon,
   FileTextIcon,
   FilesIcon,
   InfoIcon,
   MonitorIcon,
   SearchIcon,
   SquareTerminalIcon,
-  WrenchIcon,
 } from "lucide-react";
+import { resolveReadonlyToolPresentation } from "./readonlyToolPresentation.js";
 import { getCompactToolCallStatusMessageId, type Locale } from "@lcode/shared";
 import type {
   ArtifactRow,
@@ -247,21 +246,30 @@ const AssistantTextPresentation = memo(function AssistantTextPresentation({
   codePreviewSettings,
   artifactNames,
   onOpenExternalUrl,
+  variant = "default",
 }: {
   row: AssistantTextRow;
   theme: Theme;
   codePreviewSettings: CodePreviewSettings;
   artifactNames: ReadonlyMap<string, string>;
   onOpenExternalUrl: (url: string) => void;
+  variant?: "default" | "narration";
 }) {
   const markdown = useMemo(
     () => normalizeConversationShareMarkdown(row.text, artifactNames),
     [artifactNames, row.text],
   );
+  const narrationClass =
+    variant === "narration" ? "leading-[1.6] text-chat-meta [&_p]:my-1.5" : undefined;
   return (
     <div data-conversation-share-row-kind="assistantText" className="group/assistant-row">
-      <div data-conversation-selectable="true" className="w-full text-ui-base">
+      <div
+        data-conversation-selectable="true"
+        data-assistant-text-variant={variant}
+        className={`w-full text-ui-base${variant === "narration" ? " text-chat-meta" : ""}`}
+      >
         <MessageResponse
+          className={narrationClass}
           streaming={false}
           theme={theme}
           codePreviewSettings={codePreviewSettings}
@@ -315,16 +323,6 @@ function resolveToolStatusLabel(
   });
 }
 
-function readToolInputSummary(input: unknown, keys: readonly string[]): string | null {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const record = input as Record<string, unknown>;
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return null;
-}
-
 const ToolCallPresentation = memo(function ToolCallPresentation({
   row,
   theme,
@@ -349,40 +347,13 @@ const ToolCallPresentation = memo(function ToolCallPresentation({
     () => resolveToolCallIdentity({ toolName: row.toolName, kind: row.toolName, input: row.input }),
     [row.input, row.toolName],
   );
-  const searchSummary =
-    identity.family === "search"
-      ? readToolInputSummary(row.input, ["query", "pattern", "prompt"])
-      : null;
-  const presentation =
-    identity.family === "search"
-      ? {
-          icon: <SearchIcon className="size-4 shrink-0" aria-hidden="true" />,
-          kindLabel: intl.formatMessage({ id: "chat.toolCall.kind.search" }),
-          primaryText: searchSummary ?? statusLabel,
-        }
-      : identity.family === "shell"
-        ? {
-            icon: <SquareTerminalIcon className="size-4 shrink-0" aria-hidden="true" />,
-            kindLabel: intl.formatMessage({ id: "chat.toolCall.kind.terminal" }),
-            primaryText: statusLabel,
-          }
-        : identity.family === "file-read"
-          ? {
-              icon: <FileTextIcon className="size-4 shrink-0" aria-hidden="true" />,
-              kindLabel: intl.formatMessage({ id: "chat.toolCall.kind.read" }),
-              primaryText: statusLabel,
-            }
-          : identity.family === "file-write"
-            ? {
-                icon: <FilePenLineIcon className="size-4 shrink-0" aria-hidden="true" />,
-                kindLabel: intl.formatMessage({ id: "chat.toolCall.kind.edit" }),
-                primaryText: statusLabel,
-              }
-            : {
-                icon: <WrenchIcon className="size-4 shrink-0" aria-hidden="true" />,
-                kindLabel: row.toolName,
-                primaryText: statusLabel,
-              };
+  const presentation = resolveReadonlyToolPresentation({
+    family: identity.family,
+    toolName: row.toolName,
+    input: row.input,
+    statusLabel,
+    formatMessage: intl.formatMessage,
+  });
   const content: ReactNode = markdown ? (
     <MessageResponse
       theme={theme}
@@ -536,6 +507,7 @@ function renderReadonlyRow(
           codePreviewSettings={codePreviewSettings}
           artifactNames={artifactNames}
           onOpenExternalUrl={onOpenExternalUrl}
+          variant="narration"
         />
       );
     case "reasoning":
@@ -661,6 +633,7 @@ function GroupedToolPresentation({
                 codePreviewSettings={codePreviewSettings}
                 artifactNames={artifactNames}
                 onOpenExternalUrl={onOpenExternalUrl}
+                variant="narration"
               />
             ) : (
               <ReasoningPresentation key={event.row.rowId} row={event.row} />
@@ -731,7 +704,7 @@ function ReadonlyAssistantWorkItems({
     [rows, stageTailIsRunning],
   );
   return (
-    <div className="flex flex-col gap-4" data-conversation-share-work-items>
+    <div className="flex flex-col gap-2.5" data-conversation-share-work-items>
       {/* 根因：.map() 返回子数组触发 React 告警；flatMap 拍平 agentWaveGroup 成员。 */}
       {items.flatMap((item) => {
         if (item.kind === "row")
@@ -899,7 +872,7 @@ function ReadonlySegment({
           content =
             item.flowKind === "assistantHistory" ? (
               <CollapsibleContent data-history-open={String(open)}>
-                <div className="pt-5">{group}</div>
+                <div className="border-b border-border/60 pt-3.5 pb-4">{group}</div>
               </CollapsibleContent>
             ) : (
               <div>{group}</div>
@@ -907,7 +880,7 @@ function ReadonlySegment({
         } else if (item.kind === "assistantHistory") {
           content = (
             <CollapsibleContent data-history-open={String(open)}>
-              <div className="pt-5">
+              <div className="border-b border-border/60 pt-3.5 pb-4">
                 <ConversationWorkPhases rows={item.rows}>
                   {(rows) => (
                     <ReadonlyAssistantWorkItems
