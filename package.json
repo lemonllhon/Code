@@ -1,0 +1,89 @@
+{
+  "name": "@lcode/lcode-cua",
+  "version": "1.0.7",
+  "private": true,
+  "description": "Standalone LCode Computer Use Helper runtime and 6-platform signed release builder (darwin/win32/linux x64/arm64).",
+  "license": "Apache-2.0",
+  "author": "Lemon",
+  "type": "module",
+  "packageManager": "pnpm@10.34.6",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    },
+    "./frame-contract": {
+      "types": "./src/contracts/frame-contract.d.ts",
+      "import": "./src/contracts/frame-contract.js"
+    },
+    "./host-display-contract": {
+      "types": "./src/contracts/host-display-contract.d.ts",
+      "import": "./src/contracts/host-display-contract.js"
+    },
+    "./request-access-contract": {
+      "types": "./src/contracts/request-access-contract.d.ts",
+      "import": "./src/contracts/request-access-contract.js"
+    },
+    "./pip-session": {
+      "types": "./src/pip/pip-session.d.ts",
+      "import": "./src/pip/pip-session.js"
+    },
+    "./pip-session/node": {
+      "types": "./src/pip/pip-session-node.d.ts",
+      "import": "./src/pip/pip-session-node.js"
+    },
+    "./broker": {
+      "types": "./src/broker/broker.d.ts",
+      "import": "./src/broker/broker.js"
+    },
+    "./broker/ports": {
+      "types": "./src/broker/broker-ports.d.ts",
+      "import": "./src/broker/broker-ports.js"
+    },
+    "./broker/helperConstants": {
+      "types": "./src/contracts/broker-helper-constants.d.ts",
+      "import": "./src/contracts/broker-helper-constants.js"
+    }
+  },
+  "scripts": {
+    "lint": "oxlint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test",
+    "e2e:helper": "node ./scripts/e2e-helper.mjs",
+    "release:inputs": "node ./scripts/release-inputs.mjs",
+    "release:build": "node ./scripts/release-artifact.mjs build",
+    "release:publish": "node ./scripts/release-registry.mjs publish"
+  },
+  "dependencies": {
+    "@crowecawcaw/xa11y": "0.15.0",
+    "koffi": "2.15.6"
+  },
+  "devDependencies": {
+    "@electron/osx-sign": "1.3.3",
+    "@types/node": "25.5.0",
+    "oxlint": "1.87.0",
+    "postject": "1.0.0-alpha.6",
+    "typescript": "6.0.2",
+    "yaml": "2.9.1",
+    "yauzl": "3.3.0",
+    "yazl": "3.3.1"
+  },
+  "lcodeCuaRuntime": {
+    "schema": 1,
+    "windows": {
+      "entry": "helper-entry.js",
+      "nativeAddon": "xa11y-native-loader.js"
+    },
+    "linux": {
+      "entry": "helper-entry.js",
+      "nativeAddon": "xa11y-native-loader.js"
+    },
+    "macos": {
+      "entry": "helper-entry.js",
+      "nativeAddon": "xa11y-native-loader.js"
+    }
+  }
+}

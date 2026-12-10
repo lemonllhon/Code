@@ -1,0 +1,189 @@
+name: Release Computer Use Helper (6 Platforms)
+
+on:
+  push:
+    tags: ["cua-helper-v*"]
+
+concurrency:
+  group: cua-helper-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-linux-xa11y:
+    name: Build Linux xa11y (${{ matrix.arch }}, glibc 2.28)
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.container }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+            target: x86_64-unknown-linux-gnu
+            container: quay.io/pypa/manylinux_2_28_x86_64
+            package_dir: linux-x64-gnu
+            binary: xa11y.linux-x64-gnu.node
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            target: aarch64-unknown-linux-gnu
+            container: quay.io/pypa/manylinux_2_28_aarch64
+            package_dir: linux-arm64-gnu
+            binary: xa11y.linux-arm64-gnu.node
+    steps:
+      - name: Check out locked xa11y source
+        uses: actions/checkout@v7
+        with:
+          repository: xa11y/xa11y
+          ref: a3badccf5761615ea3412ee55c19ac3764e27913
+          path: xa11y-upstream
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: xa11y-upstream/xa11y-js/package-lock.json
+      - name: Verify locked xa11y identity
+        working-directory: xa11y-upstream
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "a3badccf5761615ea3412ee55c19ac3764e27913"
+          test "$(node -p "require('./xa11y-js/package.json').version")" = "0.15.0"
+      - name: Install Rust 1.88
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.88.0
+          targets: ${{ matrix.target }}
+      - name: Install xa11y Linux build dependencies
+        run: dnf install -y libxkbcommon-devel
+      - name: Install xa11y JS build dependencies
+        working-directory: xa11y-upstream/xa11y-js
+        run: npm ci
+      - name: Build xa11y N-API addon
+        working-directory: xa11y-upstream/xa11y-js
+        shell: bash
+        run: >-
+          npx napi build --platform --release --target ${{ matrix.target }}
+          --js native.js --dts native.d.ts
+      - name: Assemble and load-test native package
+        working-directory: xa11y-upstream/xa11y-js
+        shell: bash
+        env:
+          XA11Y_BINARY: ${{ matrix.binary }}
+          XA11Y_PACKAGE_DIR: npm/${{ matrix.package_dir }}
+        run: |
+          npm run create-npm-dirs
+          test -f "$XA11Y_BINARY"
+          install -m 0644 "$XA11Y_BINARY" "$XA11Y_PACKAGE_DIR/$XA11Y_BINARY"
+          node --input-type=commonjs <<'NODE'
+          const assert = require("node:assert/strict");
+          const path = require("node:path");
+          const packageRoot = path.resolve(process.env.XA11Y_PACKAGE_DIR);
+          const packageJson = require(path.join(packageRoot, "package.json"));
+          assert.equal(packageJson.version, "0.15.0");
+          assert.equal(packageJson.main, process.env.XA11Y_BINARY);
+          const binding = require(packageRoot);
+          assert.equal(typeof binding.App, "function");
+          assert.equal(typeof binding.inputSim, "function");
+          NODE
+      - name: Upload xa11y native package root
+        uses: actions/upload-artifact@v7
+        with:
+          name: cua-xa11y-linux-${{ matrix.arch }}-gnu
+          path: xa11y-upstream/xa11y-js/npm/${{ matrix.package_dir }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  build:
+    name: Build and verify Helper (${{ matrix.platform }}-${{ matrix.arch }})
+    needs: build-linux-xa11y
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, platform: darwin, arch: x64 }
+          - { runner: macos-15, platform: darwin, arch: arm64 }
+          - { runner: windows-2025, platform: win32, arch: x64 }
+          - { runner: windows-11-vs2026-arm, platform: win32, arch: arm64 }
+          - { runner: ubuntu-24.04, platform: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux, arch: arm64 }
+    env:
+      LCODE_ENABLE_MAC_SIGN: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.6
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          architecture: ${{ matrix.arch }}
+          cache: pnpm
+      - name: Install Linux runtime library for native smoke test
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon0
+      - name: Install locked Helper dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download glibc-2.28 Linux xa11y native package
+        if: matrix.platform == 'linux'
+        uses: actions/download-artifact@v8
+        with:
+          name: cua-xa11y-linux-${{ matrix.arch }}-gnu
+          path: .release-inputs/xa11y-native
+      - name: Configure Linux xa11y native package root
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          native_root="$(realpath .release-inputs/xa11y-native)"
+          test -f "$native_root/package.json"
+          echo "LCODE_CUA_LINUX_XA11Y_NATIVE_ROOT=$native_root" >> "$GITHUB_ENV"
+      - name: Run Helper unit and packaging tests
+        run: pnpm test
+      - name: Build and verify platform release archive
+        run: node scripts/release-artifact.mjs build ${{ matrix.platform }} ${{ matrix.arch }} "${{ runner.temp }}/cua-helper"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cua-helper-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/cua-helper/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish 6-platform archives and receipt
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.6
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - name: Install release verification dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cua-helper-*
+          path: ${{ runner.temp }}/cua-helper
+          merge-multiple: true
+      - name: Verify tag, archive manifests and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-registry.mjs publish "${{ runner.temp }}/cua-helper"
