@@ -56,6 +56,15 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.1.7 自适应 VFS 与原生 Glob/Grep/SymbolSearch 发行（2026-12-10）
+
+- 根 `package.json` 的桌面版本由 `6.1.6` 更新为 `6.1.7`。源码基线 `HEAD` 为 `792ae8fc1d14240c144e55f5991bfea2e49cb2b3`，相对上一版发行提交 `v6.1.6^{}` 新增一个已提交变更 `792ae8fc feat(execd,tools): adaptive 128MiB VFS, native Glob/Grep/SymbolSearch, hybrid chains, and CR compaction`（43 文件，`+4501/-268`）：execd 自适应 128MiB 虚拟文件系统、原生 Glob/Grep/SymbolSearch 工具、混合链接与 CR 压缩，并更新 `specs/native-execution-daemon.md` 与配套测试。
+- OAuth Worker 产物已在上一提交同步生成：本版发行前连续两次重建均为 `Embedded plugin worker: 3068480 bytes (unchanged)`，产物工作树干净（git blob `50b463cc`、SHA-256 `845af61b…`），本版无需单独提交 `worker-source.ts`。
+- 库存输入为 3109 项、材料缺口 18（前序提交已同步 Worker 与其库存哈希，38 行差异属该提交范围）。本版重生成库存仅根 manifest 的 `package.json` 摘要随版本变化；无 CRLF patch 污染（生成器已在 v6.1.4 修复）。`THIRD-PARTY-NOTICES.md` 未变化。
+- 门禁（实际执行结果）：`pnpm typecheck`（8 GiB 堆）24/24 成功；`pnpm lint` 0 error（14/14 任务成功）；`pnpm architecture:check -- --changed` 0 violation（历史生产文件限额 414）；`pnpm test:remote-assets` 44/44 通过；`node scripts/licenses.mjs check` 通过（1685 实装包、26 构建依赖复核、18 项材料缺口仅作记录）；`cargo test --workspace` 与 `cargo clippy --workspace -- -D warnings` 通过；发行文件 `oxfmt --check` 通过。`pnpm test:release` 在排除用户要求保留的并行改动 `packages/desktop/scripts/cua-release-import.mjs`（该改动撤销 v6.1.4 的 macOS Helper 构建号 `% 65535 + 1` 映射）后为 222 pass / 0 fail / 2 skipped；包含该并行改动时因该映射断言失败（actual `65504.21758.31456` / expected `65505.21759.31457`），该改动不纳入发行提交，工作区原样保留。
+- 版本与库存同步采用 `node scripts/prepare-release.mjs --version=6.1.7 --stage` 完成：版本更新、库存根 manifest 摘要同步、`oxfmt --check`、仅暂存三个发行文件并以 `--source=index` 核验；发行提交与附注 tag `v6.1.7` 生成后再用 `--source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.1.7 --version=6.1.7` 复核。
+- 新建附注 tag `v6.1.7` 推送至 `code` remote 对应的 `lemonllhon/Code`。`cfworker-remote` 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA，只推送 `refs/heads/main`。另按用户要求把 `L-GO` 分支推送至 `origin`（`git.lemon.vin`）的 `main`。不向 `lemon-casino/LemonCode` 推送，不移动或覆盖既有 tag。
+
 ### v6.1.6 全栈工具路由统一与后台自动提升发行（2026-12-10）
 
 - 根 `package.json` 的桌面版本由 `6.1.5` 更新为 `6.1.6`。源码基线 `HEAD` 为 `195f0d4f70b4a06987bad7d4c4aa4d55fa59a2f0`，相对上一版发行提交 `v6.1.5^{}` 新增一个已提交变更 `195f0d4f perf(execd,tools): unify full-stack tool routing, auto-background promotion, and engine telemetry`（37 文件，`+1981/-200`）：统一 execd/CLI 全栈工具路由与后台自动提升、原生执行引擎遥测、`ripgrep` 二进制解析及 Bash/Git 运行时安全处理，并新增 `native-execution-daemon.md` spec 与配套测试。
