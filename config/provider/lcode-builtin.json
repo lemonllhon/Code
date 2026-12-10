@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 34,
+  "revision": 35,
   "config": {
     "providerConfigRules": {
       "templateRules": [
@@ -1999,7 +1999,7 @@
           }
         },
         {
-          "modelMatch": ".*deepseek-v4[.-]1-flash(?:[.\\-:/\\[].*)?:free",
+          "modelMatch": ".*deepseek-v4[.-]1-flash(?:[.\\-:/\\[].*)?[:-]free",
           "config": {
             "optionSpecs": {
               "maxOutputTokens": {

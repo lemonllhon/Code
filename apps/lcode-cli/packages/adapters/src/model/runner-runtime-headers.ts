@@ -27,7 +27,7 @@ export async function resolveModelForAttempt(input: {
   const signal = input.request.abortSignal;
   signal?.throwIfAborted();
   const speed = input.request.selectedSpeed ?? undefined;
-  const boundModel = input.resolveModel(undefined, speed);
+  const boundModel = input.resolveModel(undefined, speed, input.request.maxOutputTokens);
   const trace = input.request.traceContext;
   const tokens = apiKeyTokenBounds(
     boundModel.properties?.contextWindow,
@@ -104,7 +104,7 @@ export async function resolveModelForAttempt(input: {
       "api_key",
       () =>
         acquireApiKeyAttempt(
-          input.resolveModel(refreshResult.requestAuth, speed),
+          input.resolveModel(refreshResult.requestAuth, speed, input.request.maxOutputTokens),
           signal,
           input.outsideTicket,
           context,

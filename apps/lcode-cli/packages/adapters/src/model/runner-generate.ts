@@ -49,6 +49,7 @@ import {
 import type { GenerateAttemptState } from "./runner-generate-state.js";
 import {
   compatibilityRetryCount,
+  createLogicalAttemptRequest,
   type ModelRunnerInput,
   type ModelRunnerRetryState,
 } from "./runner-request-state.js";
@@ -94,11 +95,7 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
     const attemptState: GenerateAttemptState = {
       attempt,
       retryBudgetAttempt: attempt - compatibilityRetryCount(retryState),
-      attemptRequest: {
-        ...input.request,
-        messages: retryState.requestMessages,
-        selectedSpeed: retryState.fallbackSpeed ?? input.request.selectedSpeed,
-      },
+      attemptRequest: createLogicalAttemptRequest(input.request, retryState),
       startedAt: Date.now(),
       resolved: input.resolved,
       statusContext: createAttemptStatusContext(

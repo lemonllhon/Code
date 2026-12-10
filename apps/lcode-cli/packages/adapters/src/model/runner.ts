@@ -280,8 +280,8 @@ export class AiSdkModelAdapter {
       request: AiSdkModelTextRequest,
       optionValues: ResolvedModelOptions,
     ): ResolveRunnerModel => {
-      const maxOutputTokens = requireMaxOutputTokens(optionValues);
-      return (requestAuth, speed = optionValues.speed) => {
+      const requestedMaximum = requireMaxOutputTokens(optionValues);
+      return (requestAuth, speed = optionValues.speed, maxOutputTokens = requestedMaximum) => {
         const binding = boundResolution.resolveRequest({
           options: {
             maxOutputTokens,

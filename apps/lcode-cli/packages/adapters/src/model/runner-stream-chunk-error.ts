@@ -1,3 +1,4 @@
+import { outputTokenFallbackForAttempt } from "./output-token-rejection.js";
 import { ModelRetryReason } from "@lcode/contracts";
 import { classifyModelFailure, type ClassifiedModelFailure } from "./failure-classifier.js";
 import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
@@ -29,7 +30,8 @@ export async function handleStreamErrorEvent(
   // SDK 把连接阶段的 HTTP 参数拒绝也包装成流式 error chunk。交给同一个 Runner 失败分支结算并换档。
   if (
     !input.emittedRetryBoundaryEvent &&
-    speedFallbackForAttempt(input.input.request, input.input.resolved, error)
+    (speedFallbackForAttempt(input.input.request, input.input.resolved, error) ||
+      outputTokenFallbackForAttempt(input.input.request, input.input.resolved, error))
   )
     throw error;
   const retryWithRepairedHistory =

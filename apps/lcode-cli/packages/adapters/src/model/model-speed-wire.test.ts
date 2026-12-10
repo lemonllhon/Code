@@ -139,6 +139,32 @@ for (const apiType of ["openai-chat-completions", "openai-responses"] as const) 
   });
 }
 
+test("explicit output ceiling gives a single retry and respects single-attempt admission", async (t) => {
+  for (const streaming of [true, false]) {
+    for (const single of [true, false]) {
+      const fixture = await speedRejectionFixture(t, "openai-chat-completions", {
+        errorMessage: "max_completion_tokens must be at most 512 for this model.",
+        rejections: 2,
+      });
+      const run = () => fixture.run(streaming);
+      await assert.rejects(
+        single
+          ? runWithModelInvocationContext({ modelRetryBudget: ModelRetryBudget.SingleAttempt }, run)
+          : run(),
+        rejectWithProviderMessage(/max_completion_tokens/u),
+      );
+      assert.deepEqual(
+        fixture.requests.map(({ body }) => body.max_completion_tokens),
+        single ? [1024] : [1024, 512],
+      );
+      assert.deepEqual(
+        fixture.accounted.map(({ maxOutputTokens }) => maxOutputTokens),
+        single ? [1024] : [1024, 512],
+      );
+    }
+  }
+});
+
 test("range errors and single-attempt requests keep the original failure", async (t) => {
   const mismatchedLimit = await speedRejectionFixture(t, "openai-chat-completions", {
     errorMessage: "max_completion_tokens is outside the allowed range",
@@ -212,7 +238,11 @@ async function speedRejectionFixture(
   } = {},
 ) {
   const requests: Array<{ body: Record<string, unknown>; beta: string }> = [];
-  const accounted: Array<{ id: string; speed: string | null | undefined }> = [];
+  const accounted: Array<{
+    id: string;
+    speed: string | null | undefined;
+    maxOutputTokens?: number;
+  }> = [];
   const fallbacks: unknown[] = [];
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -251,7 +281,11 @@ async function speedRejectionFixture(
   t.after(() => adapter.disposeAndWait());
   adapter.setPhysicalRequestAccounting({
     beforeRequest(attempt) {
-      accounted.push({ id: attempt.requestId, speed: attempt.selectedSpeed });
+      accounted.push({
+        id: attempt.requestId,
+        speed: attempt.selectedSpeed,
+        maxOutputTokens: attempt.maxOutputTokens,
+      });
     },
     publish(event) {
       if (event.type === "model_retry_scheduled" && event.speedFallback)

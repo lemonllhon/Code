@@ -1,3 +1,4 @@
+import { outputTokenFallbackForAttempt } from "./output-token-rejection.js";
 import {
   ModelErrorCode,
   ModelProtocolError,
@@ -43,7 +44,11 @@ export async function handleGenerateFailure(
   input: ModelRunnerInput,
   retryState: Pick<
     ModelRunnerRetryState,
-    "signatureRepairAttempted" | "requestMessages" | "pendingRetryYield" | "fallbackSpeed"
+    | "signatureRepairAttempted"
+    | "requestMessages"
+    | "pendingRetryYield"
+    | "fallbackSpeed"
+    | "fallbackOutputTokens"
   >,
   attemptState: GenerateAttemptState,
   admission: AttemptAdmission,
@@ -85,8 +90,14 @@ export async function handleGenerateFailure(
     error,
   );
   if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed.to;
+  const fallbackTokens =
+    retryState.fallbackOutputTokens === undefined
+      ? outputTokenFallbackForAttempt(attemptState.attemptRequest, attemptState.resolved, error)
+      : undefined;
+  retryState.fallbackOutputTokens ??= fallbackTokens;
   const repairedMessages =
     !fallbackSpeed &&
+    !fallbackTokens &&
     !retryState.signatureRepairAttempted &&
     attemptState.resolved.providerKind === "anthropic"
       ? repairReasoningHistoryAfterSignatureRejection(retryState.requestMessages, error)
@@ -99,7 +110,7 @@ export async function handleGenerateFailure(
     retryState.signatureRepairAttempted = true;
     retryState.requestMessages = repairedMessages;
   }
-  if (retryWithRepairedHistory || fallbackSpeed) {
+  if (retryWithRepairedHistory || fallbackSpeed || fallbackTokens) {
     attemptState.statusContext = {
       ...attemptState.statusContext,
       maxAttempts: retryBudgetMaxAttempts(
@@ -125,7 +136,10 @@ export async function handleGenerateFailure(
     maxAttempts: input.retry.maxAttempts,
   });
   const canRetry =
-    Boolean(fallbackSpeed) || retryWithRepairedHistory || rotateApiKey || canRetryWithFailurePolicy;
+    Boolean(fallbackSpeed || fallbackTokens) ||
+    retryWithRepairedHistory ||
+    rotateApiKey ||
+    canRetryWithFailurePolicy;
 
   if (attemptState.options) {
     await recordGenerateTextDebug({
@@ -181,13 +195,18 @@ export async function handleGenerateFailure(
     });
   }
 
-  if (fallbackSpeed) {
+  if (fallbackSpeed || fallbackTokens) {
     await publishRetryScheduledStatus(
       input,
       attemptState.statusContext,
       attemptState.attempt,
       0,
-      { ...failure, message: "Retrying with the default model speed." },
+      {
+        ...failure,
+        message: fallbackSpeed
+          ? "Retrying with the default model speed."
+          : "Retrying with the provider output token limit.",
+      },
       attemptState.requestHeaders,
       responseHeaders,
       admission,

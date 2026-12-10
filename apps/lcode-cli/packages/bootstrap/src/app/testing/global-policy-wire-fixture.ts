@@ -36,7 +36,7 @@ export async function inventory(): Promise<MatrixProvider[]> {
   ).config.providerConfigRules;
   const source = await readFile(
     new URL(
-      "../../../../../../packages/services/src/domains/providers/model-provider/providerAccountStoreSchema.ts",
+      "../../../../../../../packages/services/src/domains/providers/model-provider/providerAccountStoreSchema.ts",
       import.meta.url,
     ),
     "utf8",
@@ -102,6 +102,7 @@ export async function matrixFixture(
     modelId: string;
     config: ModelConfig;
     maxAcceptedOutputTokens: number;
+    reportExactOutputLimit?: boolean;
     outputTokenField?: "max_tokens" | "max_output_tokens" | "max_completion_tokens";
   },
 ) {
@@ -148,7 +149,10 @@ export async function matrixFixture(
             ...(req.url!.endsWith("/messages") ? { type: "error" } : {}),
             error: {
               type: "invalid_request_error",
-              message: `${outputTokenField} is outside the allowed range`,
+              ...(extraModel.reportExactOutputLimit ? { code: "invalid_max_tokens" } : {}),
+              message: extraModel.reportExactOutputLimit
+                ? `${outputTokenField} must be at most ${extraModel.maxAcceptedOutputTokens} for this model.`
+                : `${outputTokenField} is outside the allowed range`,
             },
           }),
         );

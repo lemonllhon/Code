@@ -28,12 +28,32 @@ export interface ModelRunnerRetryState {
   requestMessages: AiSdkModelTextRequest["messages"];
   signatureRepairAttempted: boolean;
   fallbackSpeed?: string;
+  fallbackOutputTokens?: number;
   emptyCompletionRetryCount: number;
   pendingRetryYield: DeferredRetryYieldGate | undefined;
 }
 
 export function compatibilityRetryCount(
-  state: Pick<ModelRunnerRetryState, "signatureRepairAttempted" | "fallbackSpeed">,
+  state: Pick<
+    ModelRunnerRetryState,
+    "signatureRepairAttempted" | "fallbackSpeed" | "fallbackOutputTokens"
+  >,
 ): number {
-  return Number(state.signatureRepairAttempted) + Number(state.fallbackSpeed !== undefined);
+  return (
+    Number(state.signatureRepairAttempted) +
+    Number(state.fallbackSpeed !== undefined) +
+    Number(state.fallbackOutputTokens !== undefined)
+  );
+}
+
+export function createLogicalAttemptRequest(
+  request: AiSdkModelTextRequest,
+  retry: ModelRunnerRetryState,
+): AiSdkModelTextRequest {
+  return {
+    ...request,
+    messages: retry.requestMessages,
+    selectedSpeed: retry.fallbackSpeed ?? request.selectedSpeed,
+    maxOutputTokens: retry.fallbackOutputTokens ?? request.maxOutputTokens,
+  };
 }

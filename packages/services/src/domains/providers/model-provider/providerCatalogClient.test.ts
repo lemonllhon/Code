@@ -217,3 +217,34 @@ for (const type of ["openai-chat-completions", "openai-responses"] as const) {
     });
   });
 }
+
+test("chat catalog excludes SystemOne only, including legacy Zen ID-only listings", async (t) => {
+  const client = createProviderCatalogClient(async () =>
+    Response.json({
+      data: [
+        "jev-1.13-free",
+        "deepseek-v4.1-flash-free",
+        { id: "other-judge", supported_endpoints: ["/v1/systemone"] },
+        { id: "multi", supported_endpoints: ["/v1/systemone", "/v1/chat/completions"] },
+        { id: "judge-model-conversation" },
+      ],
+    }),
+  );
+  t.after(() => client.disposeAndWait?.());
+  for (const baseUrl of [
+    "https://opencode.ai/inference/v1",
+    "https://opencode.ai/zen/v1",
+    "https://opencode.ai/inference/openai/v1",
+  ]) {
+    assert.deepEqual(
+      (await client.listModels({ ...config, api: { ...config.api, baseUrl } })).models,
+      ["deepseek-v4.1-flash-free", "multi", "judge-model-conversation"],
+    );
+  }
+  assert.deepEqual((await client.listModels(config)).models, [
+    "jev-1.13-free",
+    "deepseek-v4.1-flash-free",
+    "multi",
+    "judge-model-conversation",
+  ]);
+});

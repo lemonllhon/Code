@@ -1,3 +1,4 @@
+import { outputTokenFallbackForAttempt } from "./output-token-rejection.js";
 import {
   ModelErrorCode,
   ModelFailureReason as ModelFailureReasonValue,
@@ -64,7 +65,7 @@ type AttemptState = Pick<
 >;
 type RetryState = Pick<
   ModelRunnerRetryState,
-  "pendingRetryYield" | "fallbackSpeed" | "signatureRepairAttempted"
+  "pendingRetryYield" | "fallbackSpeed" | "fallbackOutputTokens" | "signatureRepairAttempted"
 >;
 
 export async function handleStreamFailure(
@@ -118,9 +119,19 @@ export async function handleStreamFailure(
       ? speedFallbackForAttempt(state.attemptRequest, state.resolved, error)
       : undefined;
   if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed.to;
+  const fallbackTokens =
+    retryState.fallbackOutputTokens === undefined &&
+    !state.emittedRetryBoundaryEvent &&
+    !state.streamOutputCommitted
+      ? outputTokenFallbackForAttempt(state.attemptRequest, state.resolved, error)
+      : undefined;
+  retryState.fallbackOutputTokens ??= fallbackTokens;
   const retryWithRepairedHistory =
-    !fallbackSpeed && !state.emittedRetryBoundaryEvent && repairThinkingSignatureRejection(error);
-  if (retryWithRepairedHistory || fallbackSpeed) {
+    !fallbackSpeed &&
+    !fallbackTokens &&
+    !state.emittedRetryBoundaryEvent &&
+    repairThinkingSignatureRejection(error);
+  if (retryWithRepairedHistory || fallbackSpeed || fallbackTokens) {
     state.statusContext = {
       ...state.statusContext,
       maxAttempts: retryBudgetMaxAttempts(
@@ -182,7 +193,7 @@ export async function handleStreamFailure(
     maxAttempts: input.retry.maxAttempts,
   });
   if (rotateApiKey) failureDecision.canRetry = true;
-  if (retryWithRepairedHistory || fallbackSpeed) {
+  if (retryWithRepairedHistory || fallbackSpeed || fallbackTokens) {
     failureDecision.canRetry = true;
   }
 
@@ -224,7 +235,7 @@ export async function handleStreamFailure(
   );
   state.terminalStatusPublished = true;
 
-  if (retryWithRepairedHistory || fallbackSpeed) {
+  if (retryWithRepairedHistory || fallbackSpeed || fallbackTokens) {
     await publishRetryScheduledStatus(
       input,
       state.statusContext,
@@ -232,10 +243,9 @@ export async function handleStreamFailure(
       0,
       fallbackSpeed
         ? { ...failure, message: "Retrying with the default model speed." }
-        : {
-            ...failure,
-            retryReason: ModelRetryReason.ReasoningSignatureRepair,
-          },
+        : fallbackTokens
+          ? { ...failure, message: "Retrying with the provider output token limit." }
+          : { ...failure, retryReason: ModelRetryReason.ReasoningSignatureRepair },
       state.requestHeaders,
       responseHeaders,
       admission,

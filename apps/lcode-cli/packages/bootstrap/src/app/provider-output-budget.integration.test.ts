@@ -36,6 +36,7 @@ test("only canonical or site-specific DeepSeek V4.1 Flash routes inherit the lar
   assert.equal(maximum("ordinary-model"), 32000);
   assert.equal(maximum("DeepSeek/DeepSeek-V4.1-Flash:free"), recommendedOutput);
   assert.equal(maximum(modelId), recommendedOutput);
+  assert.equal(maximum("deepseek-v4.1-flash-free"), recommendedOutput);
 
   const target = { providerId, modelId, apiType, baseUrl };
   const desktopOverride = rules
@@ -98,6 +99,60 @@ for (const streaming of ["on", "off"] as const) {
           { model: modelId, budget: recommendedOutput, stream: streaming === "on" },
         ],
       );
+    },
+  );
+}
+
+for (const streaming of ["on", "off"] as const) {
+  test(
+    `a gateway's exact output ceiling repairs both the probe and main turn (${streaming})`,
+    { timeout: 20_000 },
+    async (t) => {
+      const modelId = "unknown-chat-model";
+      const initial = 128000;
+      const maximum = 65536;
+      const config = rules.resolve({ providerId, modelId, apiType, baseUrl }).overlay(
+        ModelConfig.fromData({
+          optionSpecs: {
+            maxOutputTokens: { max: initial, map: "{'max_tokens': maxOutputTokens}" },
+          },
+        }),
+      );
+      const f = await matrixFixture(t, streaming, [], {
+        providerId,
+        modelId,
+        config,
+        maxAcceptedOutputTokens: maximum,
+        outputTokenField: "max_tokens",
+        reportExactOutputLimit: true,
+      });
+      const selection = {
+        providerId,
+        modelId,
+        options: { reasoningLevel: "high", speed: "standard" },
+      };
+      await f.app.testModelConnectivity({ selection, mode: "temporary" });
+      await f.app.setModel(selection, { transient: true });
+      const results: ModelCompletePayload[] = [];
+      await f.app.submitPrompt("gateway output ceiling", {
+        onEvent(event) {
+          if (event.type === SessionEventType.ModelComplete)
+            results.push(event.payload as ModelCompletePayload);
+        },
+      });
+      assert.ok(results.some((event) => event.content?.trim()));
+      const calls = f.requests
+        .filter((r) => r.providerId === providerId)
+        .map(({ body }) => JSON.parse(body));
+      assert.deepEqual(
+        calls.map((body) => body.max_tokens),
+        [initial, maximum, initial, maximum],
+      );
+      assert.deepEqual(
+        calls.map((body) => body.reasoning_effort),
+        ["none", "none", "high", "high"],
+      );
+      assert.equal(config.optionSpecs?.maxOutputTokens?.max, initial);
     },
   );
 }

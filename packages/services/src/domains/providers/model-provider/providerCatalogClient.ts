@@ -143,7 +143,7 @@ export function createProviderCatalogClient(
             throw error;
           }
           signal.throwIfAborted();
-          return parseRemoteModelCatalog(payload, request.apiType);
+          return parseRemoteModelCatalog(payload, request);
         }
         throw new Error(
           lastAuthStatus
@@ -253,7 +253,7 @@ function createCatalogHeaders(
 
 function parseRemoteModelCatalog(
   payload: unknown,
-  apiType: ReturnType<typeof resolveCatalogRequest>["apiType"],
+  { apiType, url }: ReturnType<typeof resolveCatalogRequest>,
 ): ProviderRemoteModelCatalog {
   if (!payload || typeof payload !== "object") throw new Error("模型目录响应格式无效");
   const record = payload as Record<string, unknown>;
@@ -263,6 +263,7 @@ function parseRemoteModelCatalog(
       ? record.models
       : null;
   if (!items) throw new Error("模型目录响应缺少模型列表");
+  const catalogUrl = new URL(url);
   const ids = new Set<string>();
   const limits = new Map<string, number>();
   const tiers = new Map<string, readonly string[]>();
@@ -270,7 +271,7 @@ function parseRemoteModelCatalog(
     const model = item && typeof item === "object" ? (item as Record<string, unknown>) : undefined;
     const idValue = typeof item === "string" ? item : model?.id;
     const id = typeof idValue === "string" ? idValue.trim() : "";
-    if (!id) continue;
+    if (!id || isSystemOneOnly(id, model?.supported_endpoints, catalogUrl)) continue;
     ids.add(id);
     if (!model) continue;
     if (apiType !== "anthropic-messages") {
@@ -314,4 +315,20 @@ function parseRemoteModelCatalog(
     ...(tiers.size ? { serviceTiers: Object.freeze(Object.fromEntries(tiers)) } : {}),
     ...(limits.size ? { outputTokenLimits: Object.freeze(Object.fromEntries(limits)) } : {}),
   };
+}
+
+function isSystemOneOnly(id: string, endpoints: unknown, url: URL): boolean {
+  if (Array.isArray(endpoints) && endpoints.length) {
+    // 明确声明聊天能力的混合模型仍走原探测。只有全部端点均为 SystemOne 才能确认不兼容。
+    return endpoints.every(
+      (endpoint: unknown) =>
+        typeof endpoint === "string" && /(?:^|\/)systemone\/?$/iu.test(endpoint),
+    );
+  }
+  // OpenCode 旧目录只给 ID。其 Jev 1.13 Free 只在 SystemOne 提供，不能走聊天请求。
+  return (
+    id === "jev-1.13-free" &&
+    url.origin === "https://opencode.ai" &&
+    /^\/(?:zen|inference(?:\/(?:openai|anthropic))?)\/v1\/models$/u.test(url.pathname)
+  );
 }

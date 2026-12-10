@@ -14,7 +14,11 @@ import {
 } from "./stream-idle-timeout.js";
 import { StreamingToolCallAssembler } from "./streaming-tool-call-assembler.js";
 
-import { compatibilityRetryCount, type ModelRunnerRetryState } from "./runner-request-state.js";
+import {
+  compatibilityRetryCount,
+  createLogicalAttemptRequest,
+  type ModelRunnerRetryState,
+} from "./runner-request-state.js";
 import { admitStreamAttempt } from "./runner-stream-admission.js";
 import {
   cleanupStreamAttempt,
@@ -69,10 +73,8 @@ export async function* runStreamText(input: StreamRunnerInput): AsyncGenerator<M
     const diagnostics = createStreamDiagnostics();
     const attemptAbortController = createLinkedAbortController(input.request.abortSignal);
     const attemptRequest = {
-      ...input.request,
+      ...createLogicalAttemptRequest(input.request, retryState),
       abortSignal: attemptAbortController.signal,
-      messages: retryState.requestMessages,
-      selectedSpeed: retryState.fallbackSpeed ?? input.request.selectedSpeed,
     };
     const statusContext = createAttemptStatusContext(
       {

@@ -22,6 +22,7 @@ export type ResolvedAiSdkModel = AiSdkResolvedModel & {
 export type ResolveRunnerModel = (
   requestAuth?: ModelRequestAuth,
   speed?: string,
+  maxOutputTokens?: number,
 ) => ResolvedAiSdkModel;
 
 export interface AiSdkModelRuntime {

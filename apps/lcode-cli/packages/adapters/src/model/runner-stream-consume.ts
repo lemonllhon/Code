@@ -108,7 +108,7 @@ export async function* consumeStreamAttempt(
         beforeRetryYieldEvaluation: closeAttemptBeforeRetryYield,
         input: {
           ...input,
-          request: { ...input.request, selectedSpeed: state.attemptRequest.selectedSpeed },
+          request: state.attemptRequest,
           resolved: state.resolved,
         },
         pendingRetrySafeEvents: state.pendingRetrySafeEvents,
