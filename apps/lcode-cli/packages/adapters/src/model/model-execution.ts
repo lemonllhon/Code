@@ -65,6 +65,7 @@ import { createRoutingFeedback, routingFailure } from "./routing-feedback.js";
 import { sniffModelSseResponse } from "./model-sse-sniff.js";
 import { createApiKeyFailoverFetch, withApiKeyLease } from "./api-key-fetch.js";
 import { readWalletRequestRejection } from "./provider-request-rejection.js";
+import { summarizeProviderBusinessBody } from "./provider-business-body-summary.js";
 export { createApiKeyFailoverFetch } from "./api-key-fetch.js";
 export type { ApiKeyFailoverState } from "./api-key-fetch.js";
 
@@ -1552,55 +1553,6 @@ function normalizeProviderId(value: unknown): string | undefined {
   return normalized.length > MAX_PROVIDER_MESSAGE_CHARS
     ? `${normalized.slice(0, MAX_PROVIDER_MESSAGE_CHARS)}...`
     : normalized;
-}
-
-function summarizeProviderBusinessBody(record: Record<string, unknown>): Record<string, unknown> {
-  const summary: Record<string, unknown> = {
-    keys: Object.keys(record).slice(0, 20),
-  };
-
-  copyScalar(record, summary, "success");
-  copyScalar(record, summary, "code");
-  copyScalar(record, summary, "error_code");
-  copyScalar(record, summary, "msg");
-  copyScalar(record, summary, "message");
-  copyScalar(record, summary, "request_id");
-  copyScalar(record, summary, "requestId");
-
-  const errorRecord = asRecord(record.error);
-  if (errorRecord) {
-    const errorSummary: Record<string, unknown> = {
-      keys: Object.keys(errorRecord).slice(0, 20),
-    };
-    copyScalar(errorRecord, errorSummary, "code");
-    copyScalar(errorRecord, errorSummary, "error_code");
-    copyScalar(errorRecord, errorSummary, "upstream_code");
-    copyScalar(errorRecord, errorSummary, "msg");
-    copyScalar(errorRecord, errorSummary, "message");
-    copyScalar(errorRecord, errorSummary, "request_id");
-    copyScalar(errorRecord, errorSummary, "requestId");
-    copyScalar(errorRecord, errorSummary, "type");
-    summary.error = errorSummary;
-  }
-
-  return summary;
-}
-
-function copyScalar(
-  source: Record<string, unknown>,
-  target: Record<string, unknown>,
-  key: string,
-): void {
-  const value = source[key];
-  if (
-    value === undefined ||
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    target[key] = value;
-  }
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

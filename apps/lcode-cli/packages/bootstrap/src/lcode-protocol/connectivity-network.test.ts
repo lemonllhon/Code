@@ -30,6 +30,7 @@ function deferred() {
   });
   return { promise, resolve };
 }
+const reasoningRequiredIds = ["future-model", "provider/preview-model:v2"];
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 const modelConfig = ModelConfig.fromData({
   enabled: true,
@@ -50,7 +51,10 @@ const modelConfig = ModelConfig.fromData({
     supportsMidConversationSystem: true,
   },
   optionSpecs: {
-    reasoningLevel: { values: ["low", "high"], map: '{"reasoning_effort": reasoningLevel}' },
+    reasoningLevel: {
+      values: ["disabled", "low", "high"],
+      map: `{"reasoning_effort": reasoningLevel == "disabled" ? "none" : reasoningLevel}`,
+    },
     maxOutputTokens: { max: 1024, map: '{"max_tokens": maxOutputTokens}' },
     speed: { values: ["normal", "fast"], map: '{"service_tier": speed}' },
   },
@@ -83,6 +87,21 @@ test(
         calls.push({ body, headers: request.headers, response });
         if (calls.length === 4) enteredFour.resolve();
         await release.promise;
+        if (reasoningRequiredIds.includes(String(body.model)) && body.reasoning_effort === "none") {
+          response.writeHead(400, { "content-type": "application/json" });
+          response.end(
+            JSON.stringify({
+              error: {
+                message:
+                  "Unsupported value: 'none'. Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'.",
+                type: "invalid_request_error",
+                code: "unsupported_value",
+                param: "reasoning_effort",
+              },
+            }),
+          );
+          return;
+        }
         if (httpFailure) {
           response.writeHead(httpFailure.status, { "content-type": "application/json" });
           response.end(
@@ -343,7 +362,7 @@ test(
         assert.equal(headers["x-fixture"], "frozen-header");
         assert.equal(headers["user-agent"], "fixture-client/1.0");
         assert.equal(body.max_tokens, modelConfig.optionSpecs?.maxOutputTokens?.max);
-        assert.equal(body.reasoning_effort, "low");
+        assert.equal(body.reasoning_effort, "none");
         assert.equal(body.service_tier, "normal");
         assert.equal(body.stream, true);
         assert.equal(body.tools, undefined);
@@ -365,6 +384,36 @@ test(
       assert.equal(accountRefreshes, 0);
       assert.equal(closeCount, 0);
       assert.ok(reads >= 2, "workspace handler refreshes authoritative provider facts");
+      for (const modelId of reasoningRequiredIds) {
+        const result = await testProviderModelConnectivity(context, {
+          workspace,
+          selection: { providerId: "custom", modelId },
+          mode: "temporary",
+        });
+        assert.deepEqual(result, { success: true });
+        assert.deepEqual(
+          calls
+            .filter(({ body }) => body.model === modelId)
+            .map(({ body }) => body.reasoning_effort),
+          ["none", "low"],
+        );
+        assert.equal(registry.getModel("custom", modelId), undefined);
+      }
+      // 同步的兼容档位只存在于当前探测；正式会话仍按用户选择发 high。
+      const conversationModel = modelRuntime.modelFactory({ selection: selected });
+      const conversation = conversationModel.streamText({
+        messages: [{ role: "user", content: "hello" }],
+        options: { maxOutputTokens: 128 },
+      });
+      let reply = "";
+      for await (const event of conversation) {
+        if (event.type === "text_delta") reply += event.text;
+        if (event.type === "error") throw event.error;
+      }
+      assert.equal(reply, "x");
+      assert.equal(calls.at(-1)?.body.model, selected.modelId);
+      assert.equal(calls.at(-1)?.body.reasoning_effort, "high");
+      assert.equal(registry.getSnapshot(), snapshot);
       const failures = [
         { status: 404, code: "model_not_found", expected: "model-not-found" },
         { status: 400, code: "invalid_model", expected: "model-not-found" },

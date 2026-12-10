@@ -22,6 +22,7 @@ import { recordModelUsageFact } from "./usage-observability.js";
 import { createRuntimeModel } from "./runtime-model.js";
 import { workspaceExecutionPolicy } from "./workspace-execution-policy.js";
 import { normalizeStreamError } from "../helpers/index.js";
+import { isPlainRecord } from "../helpers/data.js";
 import { auxiliaryModelOptions } from "../../model/auxiliary-model-options.js";
 import { COMPOSER_PREDICTION_QUERY_SOURCE, type ComposerPredictionRequest } from "@lcode/shared";
 import { withComposerPrediction } from "./composer-prediction.js";
@@ -30,6 +31,7 @@ const WORKSPACE_GENERATE_TEXT_TIMEOUT_MS = 60_000;
 // 探测请求使用固定最小 prompt，避免多余推理开销；不可改写角色、文本或混入会话历史。
 const CONNECTIVITY_PROBE_SYSTEM = "You are LCode connectivity probe.";
 const CONNECTIVITY_PROBE_USER = "hi";
+const LOW_REASONING_LEVEL = "low";
 const OUTPUT_TOKEN_PROBE_USER = "Reply with OK.";
 const GIT_COMMIT_MESSAGE_QUERY_SOURCE = "git_commit_message";
 const WORKTREE_TASK_NAME_QUERY_SOURCE = "worktree_task_name";
@@ -81,8 +83,9 @@ export async function testModelConnectivity(
   });
   // 固定 1 Token 会被要求更高输出下限的接口拒绝，不能据此判定模型不可用。
   // 预算沿用正式执行链的模型配置上限；最低档位、最小提示和 deadline 控制探测开销。
+  const auxiliaryOptions = auxiliaryModelOptions(baseModel);
   const model = baseModel.bind({
-    ...auxiliaryModelOptions(baseModel),
+    ...auxiliaryOptions,
     ...(options?.outputTokenProbe && baseModel.optionSpecs.speed?.values.includes("standard")
       ? { speed: "standard" }
       : {}),
@@ -131,13 +134,42 @@ export async function testModelConnectivity(
       }),
     },
     async () => {
-      for await (const event of model.streamText(request)) {
-        if (event.type === "error") throw normalizeStreamError(event.error);
-        if (event.type === "text_delta" && event.text.trim()) receivedText = true;
-        if (event.type === "finish") {
-          finished = true;
-          finishReason = event.finishReason;
+      const runProbe = async (probeModel: typeof model, canRetryReasoning: boolean) => {
+        let emittedError = false;
+        try {
+          for await (const event of probeModel.streamText(request)) {
+            if (event.type === "error") {
+              emittedError = true;
+              throw event.error;
+            }
+            if (event.type === "text_delta" && event.text.trim()) receivedText = true;
+            if (event.type === "finish") {
+              finished = true;
+              finishReason = event.finishReason;
+            }
+          }
+        } catch (error) {
+          if (
+            canRetryReasoning &&
+            !receivedText &&
+            !finished &&
+            isUnsupportedReasoningEffort(error)
+          )
+            return false;
+          throw emittedError ? normalizeStreamError(error) : error;
         }
+        return true;
+      };
+      const canRetryReasoning =
+        options?.rawModelFactory !== undefined &&
+        !options.outputTokenProbe &&
+        (auxiliaryOptions.reasoningLevel === "disabled" ||
+          auxiliaryOptions.reasoningLevel === "none") &&
+        model.optionSpecs.reasoningLevel.values.includes(LOW_REASONING_LEVEL);
+      // 旧规则可能把关闭档位映射成上游不接受的 none，只在同一次临时探测内尝试最低有效档。
+      if (!(await runProbe(model, canRetryReasoning))) {
+        abortSignal.throwIfAborted();
+        await runProbe(model.bind({ reasoningLevel: LOW_REASONING_LEVEL }), false);
       }
     },
   );
@@ -149,6 +181,20 @@ export async function testModelConnectivity(
   // 最小文字探测必须实际收到正文并正常完成，usage 和推理不能证明用户可获得回复。
   if (!receivedText) throw new Error("模型连通性测试未返回有效文本，请导出日志检查响应解析");
   if (finishReason !== "stop") throw new Error("模型连通性测试未正常完成");
+}
+
+function isUnsupportedReasoningEffort(error: unknown): boolean {
+  for (let depth = 0; depth < 8 && isPlainRecord(error); depth += 1, error = error.cause) {
+    if (error.isProviderBusinessError !== true) continue;
+    const summary = error.responseBodySummary;
+    const param = isPlainRecord(summary) && isPlainRecord(summary.error) && summary.error.param;
+    return (
+      (error.responseStatus === 400 || error.responseStatus === 422) &&
+      error.providerCode === "unsupported_value" &&
+      (param === "reasoning.effort" || param === "reasoning_effort")
+    );
+  }
+  return false;
 }
 
 export async function generateWorkspaceText(

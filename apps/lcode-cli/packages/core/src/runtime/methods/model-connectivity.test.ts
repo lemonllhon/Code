@@ -15,6 +15,7 @@ import { testModelConnectivity } from "./workspace-generate-text.js";
 
 function harness(
   outcome: "finish" | "error" | "unfinished" | "abort" | ModelStreamEvent[] = "finish",
+  reasoningLevels = ["low", "high"],
 ) {
   const bindings: ModelOptions[] = [];
   const requests: ModelRequest[] = [];
@@ -24,7 +25,7 @@ function harness(
     modelId: "unregistered",
     properties: {},
     optionSpecs: {
-      reasoningLevel: { values: ["low", "high"] },
+      reasoningLevel: { values: reasoningLevels },
       maxOutputTokens: { max: 1024 },
       speed: { values: ["normal", "fast"] },
     },
@@ -222,4 +223,77 @@ test("connectivity requires successful completion even after receiving text", as
     ),
     /original upstream failure/,
   );
+});
+
+function unsupportedReasoning(param = "reasoning.effort", responseStatus = 400) {
+  return Object.assign(new Error("Fixture rejected request"), {
+    isProviderBusinessError: true,
+    providerCode: "unsupported_value",
+    responseStatus,
+    responseBodySummary: { error: { param } },
+  });
+}
+
+const probeSelection = { selection: { providerId: "custom", modelId: "unregistered" } };
+
+test("the compatibility retry is bounded and preserves the same request and deadline", async () => {
+  const error = unsupportedReasoning();
+  const h = harness([{ type: "error", error }], ["none", "low"]);
+  await assert.rejects(
+    testModelConnectivity.call(h.runtime, probeSelection, { rawModelFactory: () => h.model }),
+    /Fixture rejected request/,
+  );
+  assert.deepEqual(
+    h.bindings.map(({ reasoningLevel }) => reasoningLevel),
+    ["none", "low"],
+  );
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[0], h.requests[1]);
+});
+
+test("unrelated errors, unsupported local low, and partial output do not retry", async () => {
+  for (const [events, reasoningLevels] of [
+    [[{ type: "error", error: unsupportedReasoning("max_output_tokens") }], ["disabled", "low"]],
+    [
+      [{ type: "error", error: unsupportedReasoning("reasoning.effort", 401) }],
+      ["disabled", "low"],
+    ],
+    [[{ type: "error", error: unsupportedReasoning() }], ["disabled", "high"]],
+    [
+      [
+        { type: "text_delta", text: "partial" },
+        { type: "error", error: unsupportedReasoning() },
+      ],
+      ["disabled", "low"],
+    ],
+  ] satisfies [ModelStreamEvent[], string[]][]) {
+    const h = harness(events, reasoningLevels);
+    await assert.rejects(
+      testModelConnectivity.call(h.runtime, probeSelection, { rawModelFactory: () => h.model }),
+      /Fixture rejected request/,
+    );
+    assert.equal(h.requests.length, 1);
+  }
+});
+
+test("caller cancellation between the rejection and retry prevents a second probe", async (t) => {
+  const h = harness([], ["disabled", "low"]);
+  const abort = new AbortController();
+  const reason = new Error("caller stopped");
+  const attempt = t.mock.method(h.model, "streamText", async function* () {
+    const error = unsupportedReasoning();
+    try {
+      yield { type: "error" as const, error };
+    } finally {
+      abort.abort(reason);
+    }
+  });
+  await assert.rejects(
+    testModelConnectivity.call(h.runtime, probeSelection, {
+      rawModelFactory: () => h.model,
+      abortSignal: abort.signal,
+    }),
+    reason,
+  );
+  assert.equal(attempt.mock.callCount(), 1);
 });

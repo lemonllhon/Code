@@ -1,5 +1,5 @@
 import type { AiSdkProviderKind, ProviderBusinessErrorOptions } from "./model-execution.js";
-import { ProviderBusinessError } from "./model-execution.js";
+import { isProviderBusinessError, ProviderBusinessError } from "./model-execution.js";
 import {
   getErrorCode,
   getHttpResponseStatus,
@@ -69,7 +69,10 @@ export function detectProviderBusinessFinishError(
         ? "Provider returned a business error."
         : undefined),
     providerRequestId: extracted.providerRequestId,
-    responseBodySummary: extracted.responseBodySummary,
+    // HTTP 业务错误已保留经过筛选的参数字段。SDK 的外层 chunk 只提供包装，不覆盖该摘要。
+    responseBodySummary:
+      (isProviderBusinessError(original) ? original.responseBodySummary : undefined) ??
+      extracted.responseBodySummary,
     // AI SDK 的 error chunk 会把 fetch 层业务错误重新包一层；
     // 重建 ProviderBusinessError 时不带 responseHeaders，会让 retry-after 在重试计算前丢失。
     responseHeaders: extracted.responseHeaders,
