@@ -61,7 +61,7 @@ function wireOptions(model: AuthModel, raw: Record<string, unknown>): Record<str
   return out;
 }
 
-function authModelSpeedSpec(model: AuthModel) {
+function authModelSpeedSpec(model: AuthModel, preferDefaultSpeed: boolean) {
   const tiers = [...new Set((model.serviceTiers ?? []).filter((tier) => tier !== "default"))];
   if (!tiers.length) {
     // 账号目录缺少额外档位时保留手动尝试快速的入口。新草稿继续使用默认档，避免自动申请未确认的加速。
@@ -76,6 +76,7 @@ function authModelSpeedSpec(model: AuthModel) {
   }
   return {
     values: ["default", ...tiers],
+    ...(preferDefaultSpeed ? { defaultValue: "default" } : {}),
     map: tiers.reduceRight(
       (tail, tier) =>
         `speed == ${JSON.stringify(tier)} ? ${JSON.stringify({ service_tier: tier })} : ${tail}`,
@@ -85,7 +86,7 @@ function authModelSpeedSpec(model: AuthModel) {
 }
 
 /** Pure catalog projection. Actual requests use the same option-map interpreter as API models. */
-export function createAuthModelOptionSpecs(model: AuthModel) {
+export function createAuthModelOptionSpecs(model: AuthModel, preferDefaultSpeed = false) {
   const variants = new Map(
     (model.reasoningVariants ?? []).map((variant) => [
       variant.id,
@@ -110,6 +111,6 @@ export function createAuthModelOptionSpecs(model: AuthModel) {
       max: model.maxOutputTokens ?? 8192,
       map: `{${JSON.stringify(outputField)}: maxOutputTokens}`,
     },
-    speed: authModelSpeedSpec(model),
+    speed: authModelSpeedSpec(model, preferDefaultSpeed),
   };
 }

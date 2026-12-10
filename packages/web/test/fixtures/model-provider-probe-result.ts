@@ -37,3 +37,23 @@ export function simulateModelProbeResult(
   record("success");
   return { success: true };
 }
+
+const remoteIds = [
+  " remote-a ",
+  "remote-a",
+  "remote-b",
+  "bad-model",
+  "throws-model",
+  ...Array.from({ length: 8 }, (_, index) => `good-${index + 1}`),
+  "builtin-a",
+  "disabled-a",
+];
+
+export function fixtureModelCatalog() {
+  return new URLSearchParams(location.search).has("catalogSpeed")
+    ? {
+        models: [...remoteIds],
+        serviceTiers: { "remote-a": ["fast", "ultrafast"], "builtin-a": ["ultrafast"] },
+      }
+    : { models: [...remoteIds] };
+}

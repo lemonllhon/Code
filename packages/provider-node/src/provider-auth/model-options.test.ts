@@ -249,3 +249,42 @@ test("Google catalog thinking options reach the shared Anthropic wire adapter", 
     },
   );
 });
+
+for (const channel of ["codex", "chatgpt-api"] as const) {
+  test(`${channel} reads all OpenAI catalog speed tier formats for a future model`, async (t) => {
+    const driver = new OpenAIAuthDriver(channel, async () =>
+      Response.json({
+        models: [
+          {
+            slug: "future-model",
+            visibility: "list",
+            service_tiers: [{ id: "priority" }],
+            additional_speed_tiers: ["fast", "ultrafast"],
+            supported_service_tiers: ["flex", "invalid"],
+          },
+        ],
+      }),
+    );
+    t.after(() => driver.dispose());
+    const [model] = await driver.models({
+      read: async () => ({
+        type: "oauth",
+        access: "fixture-token",
+        expires: Date.now() + 3_600_000,
+        accountId: "fixture-account",
+      }),
+      write: async () => {},
+    });
+    assert.ok(model);
+    const specs = createAuthModelOptionSpecs(model, true);
+    assert.deepEqual(specs.speed.values, ["default", "priority", "ultrafast", "flex"]);
+    assert.equal(specs.speed.defaultValue, "default");
+    for (const tier of ["ultrafast", "flex"]) {
+      const body = compileModelOptionMaps(specs).apply(
+        {},
+        { reasoningLevel: "default", maxOutputTokens: 1024, speed: tier },
+      );
+      assert.equal(prepareResponses(body, channel).service_tier, tier);
+    }
+  });
+}

@@ -159,11 +159,17 @@ export function useModelProviders(target: {
   );
 
   const setPersonalModelEnabled = useCallback(
-    async (providerId: string, modelId: string, enabled: boolean) => {
+    async (
+      providerId: string,
+      modelId: string,
+      enabled: boolean,
+      serviceTiers?: readonly string[],
+    ) => {
       const view = await providerSettingsService.setPersonalModelEnabled(
         providerId,
         modelId,
         enabled,
+        serviceTiers,
       );
       commitProviderSettingsView(view);
       return view;

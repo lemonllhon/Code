@@ -375,3 +375,42 @@ test("exclusion wins over overlapping inherited/personal members and later sourc
     false,
   );
 });
+
+test("sync refreshes catalog speed in the existing manual model rule without changing reasoning", async (t) => {
+  const f = await createMembershipFixture(t);
+  const providerId = "personal";
+  const modelId = "Custom";
+  await f.settings.savePersonalModelDraft({
+    providerId,
+    originalModelId: modelId,
+    nextModelId: modelId,
+    personalConfig: manualModelConfig.toJSON(),
+    useRecommendedConfig: false,
+    basedOnRevision: f.settings.getView().revision,
+  });
+  await f.settings.setPersonalModelEnabled(providerId, modelId, true, ["ultrafast", "fast"]);
+  assert.equal(
+    f.repository.snapshot.models.getExactRule(providerId, modelId)?.type,
+    "manual-provider-model",
+  );
+  const speed = f.registry.getModel(providerId, modelId)?.config.optionSpecs.speed;
+  assert.deepEqual(speed?.values, ["default", "ultrafast", "fast"]);
+  assert.equal(speed?.defaultValue, "default");
+  assert.deepEqual(
+    f.registry.getModel(providerId, modelId)?.config.optionSpecs.reasoningLevel.values,
+    ["low", "high"],
+  );
+  await f.settings.savePersonalModelDraft({
+    providerId,
+    originalModelId: modelId,
+    nextModelId: modelId,
+    personalConfig: manualModelConfig.toJSON(),
+    useRecommendedConfig: false,
+    basedOnRevision: f.settings.getView().revision,
+  });
+  await f.settings.setPersonalModelEnabled(providerId, modelId, true);
+  assert.deepEqual(
+    f.registry.getModel(providerId, modelId)?.config.optionSpecs.speed?.values,
+    speed?.values,
+  );
+});

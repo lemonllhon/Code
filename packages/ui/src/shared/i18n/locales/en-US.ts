@@ -1,3 +1,4 @@
+import { modelSpeedEnUS } from "./modelSpeed.js";
 import { startupSceneEnUS } from "./startupScene.js";
 import { providerManagementEnUS } from "./providerManagement.js";
 import { worktreeFlexibilityEnUS } from "./worktreeFlexibility.js";
@@ -11,6 +12,7 @@ import { conversationHistoryEnUS } from "./conversationHistory.js";
 import { themeModesEnUS } from "./themeModes.js";
 import { mcpApprovalEnUS } from "./mcpApproval.js";
 const enUS: Record<string, string> = {
+  ...modelSpeedEnUS,
   ...providerManagementEnUS,
   ...worktreeFlexibilityEnUS,
   ...backupEnUS,
@@ -5997,10 +5999,6 @@ const enUS: Record<string, string> = {
   "chat.toolbar.thoughtLevel.value.xhigh": "Extra high",
   "chat.toolbar.thoughtLevel.value.max": "Max",
   "chat.toolbar.thoughtLevel.value.ultra": "Ultra",
-  "chat.toolbar.speed.tooltip": "Model speed",
-  "chat.toolbar.speed.modelDefault": "Default",
-  "chat.toolbar.speed.standard": "Standard",
-  "chat.toolbar.speed.fast": "Fast",
   "chat.longRunning.expand": "Expand long-running panel",
   "chat.longRunning.collapse": "Collapse long-running panel",
   "chat.longRunning.elapsedSeconds": "Running for {seconds}s",

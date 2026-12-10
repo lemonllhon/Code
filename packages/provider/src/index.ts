@@ -10,6 +10,7 @@ export * from "./provider-auth-config-migration.js";
 export * from "./provider-deletion.js";
 export * from "./model-selection-config.js";
 export * from "./owned-order.js";
+export { createOpenAICatalogSpeedSpec, readOpenAIServiceTiers } from "./openai-service-tiers.js";
 export * from "./resolver.js";
 export * from "./registry.js";
 export * from "./registry-service.js";

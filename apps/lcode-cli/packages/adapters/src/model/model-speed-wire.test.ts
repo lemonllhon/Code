@@ -5,6 +5,8 @@ import test from "node:test";
 import { generateText, streamText } from "ai";
 import { ModelRetryBudget, runWithModelInvocationContext } from "@lcode/contracts";
 import {
+  ModelConfig,
+  createOpenAICatalogSpeedSpec,
   parseLCodeBuiltinModelConfigRules,
   parseProviderConfig,
   type RegistryModelConfig,
@@ -119,6 +121,24 @@ for (const apiType of apiTypes) {
   }
 }
 
+for (const apiType of ["openai-chat-completions", "openai-responses"] as const) {
+  test(`${apiType}: declared Ultra Fast and explicit Default reach the relay`, async (t) => {
+    const fixture = await speedRejectionFixture(t, apiType, {
+      serviceTiers: ["fast", "ultrafast"],
+      selectedSpeed: "ultrafast",
+    });
+    assert.equal(await fixture.run(true), "pong");
+    assert.deepEqual(
+      fixture.requests.map(({ body }) => body.service_tier),
+      ["ultrafast", "default"],
+    );
+    assert.deepEqual(fixture.fallbacks, [{ from: "ultrafast", to: "default" }]);
+    for (const { body } of fixture.requests) {
+      assert.equal((body.reasoning as { effort?: string })?.effort, "high");
+    }
+  });
+}
+
 test("range errors and single-attempt requests keep the original failure", async (t) => {
   const mismatchedLimit = await speedRejectionFixture(t, "openai-chat-completions", {
     errorMessage: "max_completion_tokens is outside the allowed range",
@@ -187,6 +207,8 @@ async function speedRejectionFixture(
     status?: number;
     firstReply?: Response;
     rejections?: number;
+    serviceTiers?: readonly string[];
+    selectedSpeed?: string;
   } = {},
 ) {
   const requests: Array<{ body: Record<string, unknown>; beta: string }> = [];
@@ -236,6 +258,8 @@ async function speedRejectionFixture(
         fallbacks.push(event.speedFallback);
     },
   });
+  const config = rules.resolve({ providerId, modelId, apiType, baseUrl });
+  const speed = options.serviceTiers && createOpenAICatalogSpeedSpec(options.serviceTiers, true);
   const model = adapter.createModel({
     providerId,
     modelId,
@@ -244,8 +268,14 @@ async function speedRejectionFixture(
       api: { type: apiType, baseUrl },
       access: { type: "api-key", apiKey: "test-only" },
     }) as RegistryProviderConfig,
-    modelConfig: rules.resolve({ providerId, modelId, apiType, baseUrl }) as RegistryModelConfig,
-    options: { reasoningLevel: "high", maxOutputTokens: 1024, speed: "fast" },
+    modelConfig: (speed
+      ? config.overlay(ModelConfig.fromData({ optionSpecs: { speed } }))
+      : config) as RegistryModelConfig,
+    options: {
+      reasoningLevel: "high",
+      maxOutputTokens: 1024,
+      speed: options.selectedSpeed ?? "fast",
+    },
   });
   const request = { messages: [{ role: "user" as const, content: "ping" }] };
   return {

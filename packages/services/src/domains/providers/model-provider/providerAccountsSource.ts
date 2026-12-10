@@ -127,7 +127,10 @@ export function createProviderAccountsSource(
               supportsNativeWebSearch: false,
               supportsMidConversationSystem: true,
             },
-            optionSpecs: createAuthModelOptionSpecs(model),
+            optionSpecs: createAuthModelOptionSpecs(
+              model,
+              pool.channelId === "codex" || pool.channelId === "chatgpt-api",
+            ),
           }),
         });
     }

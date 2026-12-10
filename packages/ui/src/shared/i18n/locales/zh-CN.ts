@@ -1,3 +1,4 @@
+import { modelSpeedZhCN } from "./modelSpeed.js";
 import { startupSceneZhCN } from "./startupScene.js";
 import { providerManagementZhCN } from "./providerManagement.js";
 import { worktreeFlexibilityZhCN } from "./worktreeFlexibility.js";
@@ -11,6 +12,7 @@ import { conversationHistoryZhCN } from "./conversationHistory.js";
 import { themeModesZhCN } from "./themeModes.js";
 import { mcpApprovalZhCN } from "./mcpApproval.js";
 const zhCN: Record<string, string> = {
+  ...modelSpeedZhCN,
   ...providerManagementZhCN,
   ...worktreeFlexibilityZhCN,
   ...backupZhCN,
@@ -5625,10 +5627,6 @@ const zhCN: Record<string, string> = {
   "chat.toolbar.thoughtLevel.value.xhigh": "极高",
   "chat.toolbar.thoughtLevel.value.max": "最高",
   "chat.toolbar.thoughtLevel.value.ultra": "极致",
-  "chat.toolbar.speed.tooltip": "模型速度",
-  "chat.toolbar.speed.modelDefault": "默认",
-  "chat.toolbar.speed.standard": "标准",
-  "chat.toolbar.speed.fast": "快速",
   "chat.longRunning.expand": "展开长时间运行面板",
   "chat.longRunning.collapse": "收起长时间运行面板",
   "chat.longRunning.elapsedSeconds": "已运行 {seconds} 秒",

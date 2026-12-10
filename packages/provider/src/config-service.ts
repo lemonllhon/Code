@@ -19,7 +19,9 @@ import {
 import { patchApiKeyRoutingRows, preserveApiKeyRoutingRows } from "./api-key-routing-settings.js";
 import type { SetApiKeyRoutingMetadata } from "@lcode/shared/provider-routing";
 import { isApiKeyAccess, resolveApiKeyAccessKeys } from "./config/provider-config.js";
+import { isStructurallyEmpty } from "./config-overlay.js";
 import { resolveOwnedOrder } from "./owned-order.js";
+import { catalogModelEnablePatch, preserveModelCatalogSpeed } from "./openai-service-tiers.js";
 import type { ModelSelection } from "@lcode/shared/model-selection";
 import {
   parseNetworkProxyLines,
@@ -626,6 +628,7 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
     modelId: ModelId,
     enabled: boolean,
     membership?: ProviderModelMembership,
+    serviceTiers?: readonly string[],
   ): Promise<ProviderConfigLayerSnapshot> {
     const id = normalizeId("providerId", providerId);
     const model = normalizeId("modelId", modelId);
@@ -646,8 +649,8 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
       }
       // 启停曾复用完整草稿保存，可能覆盖其他编辑或被固定配置完整性阻挡。
       // 在事务内只修改最新 enabled；不改变模式、成员和其他模型字段。
-      const config = (current.models.getExact(id, model) ?? new ModelConfig({})).overlay(
-        new ModelConfig({ enabled }),
+      const config = (current.models.getExact(id, model) ?? ModelConfig.empty()).overlay(
+        catalogModelEnablePatch(enabled, serviceTiers),
       );
       return {
         providers: current.providers,
@@ -737,10 +740,14 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
         );
         models = models.renameExactModel(normalizedProviderId, originalId, nextId);
       }
+      const nextConfig = preserveModelCatalogSpeed(
+        originalId === nextId ? models.getExact(normalizedProviderId, nextId) : undefined,
+        config,
+      );
       models =
-        recommended && isStructurallyEmpty(config.toJSON())
+        recommended && isStructurallyEmpty(nextConfig.toJSON())
           ? models.deleteExact(normalizedProviderId, nextId)
-          : models.setExact(normalizedProviderId, nextId, config, recommended);
+          : models.setExact(normalizedProviderId, nextId, nextConfig, recommended);
       return {
         providers,
         models,
@@ -824,13 +831,6 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
   #assertNotDisposed(): void {
     if (this.#disposed) throw new Error("ProviderConfigService 已 dispose");
   }
-}
-
-function isStructurallyEmpty(value: unknown): boolean {
-  if (value === undefined) return true;
-  if (value === null || typeof value !== "object") return false;
-  if (Array.isArray(value)) return value.length === 0;
-  return Object.values(value).every(isStructurallyEmpty);
 }
 
 function assertProviderLabelMutationIsUnique(

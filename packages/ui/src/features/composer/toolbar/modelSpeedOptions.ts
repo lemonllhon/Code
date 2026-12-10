@@ -17,6 +17,10 @@ export function modelSpeedLabelId(value: string): string | undefined {
     case "fast":
     case "priority":
       return "chat.toolbar.speed.fast";
+    case "ultrafast":
+      return "chat.toolbar.speed.ultrafast";
+    case "flex":
+      return "chat.toolbar.speed.flex";
     default:
       return undefined;
   }

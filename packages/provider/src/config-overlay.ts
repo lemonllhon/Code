@@ -44,3 +44,10 @@ export function requiredFieldIssue(path: readonly string[], field: string): Conf
     message: `缺少必填配置 ${[...path, field].join(".")}`,
   };
 }
+
+export function isStructurallyEmpty(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (value === null || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.length === 0;
+  return Object.values(value).every(isStructurallyEmpty);
+}

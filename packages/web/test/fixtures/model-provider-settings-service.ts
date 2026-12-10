@@ -21,23 +21,13 @@ import {
 // Web 未声明此包依赖且夹具不能改 manifest；上面显式引用 @lcode/provider exports["."] 的公开入口。
 import type { IProviderSettingsService } from "@lcode/services";
 import type { ModelConnectivityResult } from "@lcode/shared";
-import { simulateModelProbeResult } from "./model-provider-probe-result.js";
+import { fixtureModelCatalog, simulateModelProbeResult } from "./model-provider-probe-result.js";
 import builtinProviderData from "../../../../config/provider/lcode-builtin.json";
 
 export const STORAGE_KEY = "lcode-test-model-provider-settings-fixture-v1";
 export const PROVIDER_ID = "test";
 const TEMPLATE_ID = "test-template";
 const BUILTIN_REVISION = "fixture-template-v1";
-const remoteIds = [
-  " remote-a ",
-  "remote-a",
-  "remote-b",
-  "bad-model",
-  "throws-model",
-  ...Array.from({ length: 8 }, (_, index) => `good-${index + 1}`),
-  "builtin-a",
-  "disabled-a",
-];
 const recommended = parseModelConfig({
   enabled: true,
   properties: {
@@ -298,14 +288,14 @@ function createFixture() {
       mutate(`save-model ${input.providerId}/${input.nextModelId}`, () =>
         facade.savePersonalModelDraft(input),
       ),
-    setPersonalModelEnabled: (id, model, enabled) =>
+    setPersonalModelEnabled: (id, model, enabled, serviceTiers) =>
       mutate(`enable-model ${id}/${model}=${enabled}`, () =>
-        facade.setPersonalModelEnabled(id, model, enabled),
+        facade.setPersonalModelEnabled(id, model, enabled, serviceTiers),
       ),
     async listRemoteModels(providerId) {
       await providerView(providerId);
       publish({ catalogLoads: metrics.catalogLoads + 1 }, `catalog ${providerId} (simulated)`);
-      return { models: [...remoteIds] };
+      return fixtureModelCatalog();
     },
     async probeApiKeys(providerId, keyIds) {
       const provider = await providerView(providerId);

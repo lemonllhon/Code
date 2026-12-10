@@ -1,3 +1,4 @@
+import type { ProviderRemoteModelCatalog } from "@lcode/services";
 import type { ProviderApiKeyProbeRunOptions } from "@/features/settings/providers/hooks/providerApiKeyProbe.js";
 import {
   getProviderFormApiKeyManagementUrl,
@@ -51,6 +52,7 @@ export function ModelProviderSectionDetail({
     providerId: string,
     modelId: string,
     enabled: boolean,
+    serviceTiers?: readonly string[],
   ) => Promise<unknown>;
   onDeletePersonalModel?: (providerId: string, modelId: string) => Promise<unknown>;
   onDelete: (
@@ -60,7 +62,7 @@ export function ModelProviderSectionDetail({
   isDeletingProvider?: (providerId: string) => boolean;
   onReorderProviderModels?: (providerId: string, modelIds: string[]) => Promise<void>;
   onTestModel: TestProviderModelConnectivity;
-  onListRemoteModels?: (providerId: string) => Promise<readonly string[]>;
+  onListRemoteModels?: (providerId: string) => Promise<ProviderRemoteModelCatalog>;
   onProbeApiKeys?: (
     providerId: string,
     keyIds: readonly string[],
@@ -148,7 +150,7 @@ export function ModelProviderSectionDetail({
         key={channelId}
         channelId={channelId}
         title={selectedNavItem.label}
-        modelEditor={(listModels) => models(async () => listModels())}
+        modelEditor={(listModels) => models(async () => ({ models: await listModels() }))}
         renderSections={(sections) => (
           <ProviderManagement
             provider={customProvider}

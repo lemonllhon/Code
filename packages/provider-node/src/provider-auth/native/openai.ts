@@ -1,3 +1,4 @@
+import { readOpenAIServiceTiers } from "@lcode/provider";
 import { prepareResponses } from "./openai-request.js";
 import { codexCatalogVersion } from "./codex-catalog-version.js";
 import { OpenAIRefresh } from "./openai-refresh.js";
@@ -287,9 +288,12 @@ export class OpenAIAuthDriver implements AuthDriver {
             reasoningEfforts: list(model.supported_reasoning_levels)
               .map((item) => text(record(item).effort))
               .filter(Boolean),
-            serviceTiers: list(model.service_tiers)
-              .map((item) => text(record(item).id))
-              .filter(Boolean),
+            // Codex 与 ChatGPT API 目录有两种档位表达，旧解析只认对象 id 会丢掉字符串档位。
+            serviceTiers: readOpenAIServiceTiers(
+              model.service_tiers,
+              model.additional_speed_tiers,
+              model.supported_service_tiers,
+            ),
             inputModalities: list(model.input_modalities).filter(
               (value): value is "text" | "image" | "audio" | "video" | "pdf" =>
                 ["text", "image", "audio", "video", "pdf"].includes(String(value)),

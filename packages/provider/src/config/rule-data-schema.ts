@@ -49,7 +49,12 @@ export const providerModelConfigRuleSchema = templateModelConfigRuleSchema
     providerId: idSchema,
   });
 export const manualProviderModelConfigRuleSchema = providerModelConfigRuleSchema.extend({
-  config: manualModelConfigSchema,
+  config: manualModelConfigSchema.extend({
+    // 目录速度属于系统事实；允许在手动模型的同一规则中保存，不扩大编辑器可写字段。
+    optionSpecs: manualModelConfigSchema.shape.optionSpecs.extend({
+      speed: modelConfigDataSchema.shape.optionSpecs.unwrap().unwrap().shape.speed,
+    }),
+  }),
 });
 
 export const builtinModelConfigRulesSchema = z

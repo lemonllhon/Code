@@ -68,10 +68,7 @@ function FixturePage({
     (ids: string[]) => providers.reorderProviderModels(PROVIDER_ID, ids),
     [providers.reorderProviderModels],
   );
-  const listRemoteModels = useCallback(
-    async (id: string) => (await providers.listRemoteModels(id)).models,
-    [providers.listRemoteModels],
-  );
+  const { listRemoteModels } = providers;
   useEffect(
     () =>
       fixture.onProbeStarted(() => {
@@ -112,6 +109,7 @@ function FixturePage({
         mode: model.useRecommendedConfig === false ? "manual" : "recommended",
         contextWindow: model.config.properties?.contextWindow,
         maxOutputTokens: model.config.optionSpecs?.maxOutputTokens?.max,
+        speed: model.config.optionSpecs?.speed?.values,
         personalReasoningMap: model.personalConfig.optionSpecs?.reasoningLevel?.map,
         selectable: model.selectable,
       })) ?? [],

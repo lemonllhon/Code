@@ -32,12 +32,9 @@ import {
   parseProviderConfig,
 } from "./config/index.js";
 import type { ProviderRegistryView } from "./registry.js";
-import {
-  serializeRegistryModelConfig,
-  serializeRegistryProviderConfig,
-  type ProviderConfigResolution,
-  type RegistryModelConfigObject,
-} from "./resolver.js";
+import { type ProviderConfigResolution, type RegistryModelConfigObject } from "./resolver.js";
+import { projectModelSelectionProviderView } from "./model-selection-projection.js";
+export { projectModelSelectionProviderView } from "./model-selection-projection.js";
 import { resolveInitialModelSelection } from "./model-selection-config.js";
 import {
   resolveEffectiveModelSelection,
@@ -126,6 +123,7 @@ export interface ProviderSettingsMutationTarget {
     modelId: ModelId,
     enabled: boolean,
     membership?: ProviderModelMembership,
+    serviceTiers?: readonly string[],
   ): Promise<unknown>;
   refresh(reason: string): Promise<ProviderRegistryServiceSnapshot>;
   /** 主动重读上游事实后再刷新 Registry。 */
@@ -540,6 +538,7 @@ export class ProviderSettingsFacade {
     providerId: ProviderId,
     modelId: ModelId,
     enabled: boolean,
+    serviceTiers?: readonly string[],
   ): Promise<ProviderSettingsView> {
     return this.#mutateProvider(providerId, "set-model-enabled", (target) =>
       target.setPersonalModelEnabled(
@@ -547,6 +546,7 @@ export class ProviderSettingsFacade {
         modelId,
         enabled,
         this.#modelMembership(providerId),
+        serviceTiers,
       ),
     );
   }
@@ -688,31 +688,6 @@ export class ModelSelectionFacade {
   onDidChange(listener: (view: ModelSelectionView) => void): () => void {
     return this.#source.onDidChange(() => listener(this.getView()));
   }
-}
-
-/** 把一个已进入 Registry 的 Provider 投影为标准模型选择候选。调用方负责产品作用域。 */
-export function projectModelSelectionProviderView(
-  provider: ProviderRegistryView["providers"][number],
-  catalog?: AccountModelCatalog,
-): ModelSelectionProviderView {
-  return Object.freeze({
-    providerId: provider.providerId,
-    providerName: provider.providerName,
-    templateId: provider.templateId,
-    // 候选只描述选择资格；执行仍从 Registry 读取完整凭据池。
-    config: serializeRegistryProviderConfig(provider.config, false),
-    models: Object.freeze(
-      provider.models.map((model) =>
-        Object.freeze({
-          modelId: model.modelId,
-          ...(catalog?.[provider.providerId]?.[model.modelId]
-            ? { catalog: catalog[provider.providerId]![model.modelId] }
-            : {}),
-          config: serializeRegistryModelConfig(model.config),
-        }),
-      ),
-    ),
-  });
 }
 
 function requireSnapshot(source: ProviderRegistryFacadeSource): ProviderRegistryServiceSnapshot {

@@ -9,7 +9,7 @@ import {
   type ProviderSettingsFormModel,
 } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
 import type { ModelConnectivityResult } from "@lcode/shared";
-import type { ProviderApiKeyProbeResult } from "@lcode/services";
+import type { ProviderApiKeyProbeResult, ProviderRemoteModelCatalog } from "@lcode/services";
 import type {
   ModelConnectivityOptions,
   TestProviderModelConnectivity,
@@ -95,12 +95,6 @@ function resolveProviderNameEditKeyAction(event: {
   return null;
 }
 
-function resolveVisibleProviderModelsForEdit(
-  provider: ProviderSettingsFormProvider,
-): ProviderSettingsFormModel[] {
-  return provider.models.map((model) => structuredClone(model));
-}
-
 function projectModelsToOrder(
   models: readonly ProviderSettingsFormModel[],
   modelIds: readonly string[],
@@ -151,12 +145,13 @@ export function InlineEditableProviderCard({
     providerId: string,
     modelId: string,
     enabled: boolean,
+    serviceTiers?: readonly string[],
   ) => Promise<unknown>;
   onDeletePersonalModel?: (providerId: string, modelId: string) => Promise<unknown>;
   onDelete?: () => boolean | void | Promise<boolean | void>;
   isDeletingProvider?: (providerId: string) => boolean;
   onTestModel?: TestProviderModelConnectivity;
-  onListRemoteModels?: (providerId: string) => Promise<readonly string[]>;
+  onListRemoteModels?: (providerId: string) => Promise<ProviderRemoteModelCatalog>;
   onProbeApiKeys?: (
     providerId: string,
     keyIds: readonly string[],
@@ -185,7 +180,7 @@ export function InlineEditableProviderCard({
   const [baseUrlValue, setBaseUrlValue] = useState(provider.config.api?.baseUrl ?? "");
   const [savingEnabled, setSavingEnabled] = useState(false);
   const authoritativeModels = useMemo(
-    () => resolveVisibleProviderModelsForEdit(provider),
+    () => provider.models.map((model) => structuredClone(model)),
     [provider],
   );
   const authoritativeModelIds = useMemo(
@@ -739,7 +734,12 @@ export function InlineEditableProviderCard({
     async (modelId: string, enabled: boolean, options?: ProviderModelMutationOptions) => {
       if (!onSetPersonalModelEnabled) throw new Error("当前设置入口未装配 Model 启停能力");
       const operation = () =>
-        onSetPersonalModelEnabled(provider.providerId, modelId, enabled).then(() => undefined);
+        onSetPersonalModelEnabled(
+          provider.providerId,
+          modelId,
+          enabled,
+          options?.serviceTiers,
+        ).then(() => undefined);
       if (options?.silentFeedback) await runSilentSaveOperation(operation);
       else await runSaveOperation(operation, { modelId });
     },

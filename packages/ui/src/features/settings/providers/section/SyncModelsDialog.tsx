@@ -1,3 +1,4 @@
+import type { ProviderRemoteModelCatalog } from "@lcode/services";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCwIcon, ShieldCheckIcon } from "lucide-react";
 import { TID_MODEL_PROVIDER_SYNC_MODELS_DIALOG } from "@lcode/shared";
@@ -32,13 +33,17 @@ interface SyncModelsDialogProps {
   open: boolean;
   configuredModels: readonly SyncModelItem[];
   onOpenChange: (open: boolean) => void;
-  onLoadRemoteModels: () => Promise<readonly string[]>;
-  onProbeModel: (id: string, signal: AbortSignal) => Promise<SyncModelProbeResult>;
+  onLoadRemoteModels: () => Promise<ProviderRemoteModelCatalog>;
+  onProbeModel: (
+    id: string,
+    signal: AbortSignal,
+    serviceTiers?: readonly string[],
+  ) => Promise<SyncModelProbeResult>;
 }
 
 export function SyncModelsDialog(props: SyncModelsDialogProps) {
   const { intl } = useLCodeIntl();
-  const [remoteIds, setRemoteIds] = useState<readonly string[]>([]);
+  const [catalog, setCatalog] = useState<ProviderRemoteModelCatalog>({ models: [] });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Record<string, SyncModelProbeResult>>({});
@@ -84,16 +89,17 @@ export function SyncModelsDialog(props: SyncModelsDialogProps) {
   const load = useCallback(async () => {
     const { operationId } = beginOperation();
     setBusy("load");
-    setRemoteIds([]);
+    setCatalog({ models: [] });
     setSelected(new Set(normalizeModelIds(configuredModelsRef.current.map((model) => model.id))));
     setResults({});
     setChecking(new Set());
     setProgress(null);
     setError(null);
     try {
-      const ids = normalizeModelIds(await loadRemoteModelsRef.current());
+      const result = await loadRemoteModelsRef.current();
+      const ids = normalizeModelIds(result.models);
       if (!isCurrentOperation(operationId)) return;
-      setRemoteIds(ids);
+      setCatalog({ ...result, models: ids });
       setSelected(
         new Set(
           normalizeModelIds([...ids, ...configuredModelsRef.current.map((model) => model.id)]),
@@ -128,8 +134,8 @@ export function SyncModelsDialog(props: SyncModelsDialogProps) {
     [props.configuredModels],
   );
   const rows = useMemo(
-    () => normalizeModelIds([...remoteIds, ...configured.keys()]),
-    [configured, remoteIds],
+    () => normalizeModelIds([...catalog.models, ...configured.keys()]),
+    [configured, catalog.models],
   );
   const selectedIds = selectedModelIds(rows, selected);
   const visibleRows = useMemo(() => filterModelIds(rows, query), [rows, query]);
@@ -156,7 +162,7 @@ export function SyncModelsDialog(props: SyncModelsDialogProps) {
         run: async (id): Promise<SyncModelProbeResult> => {
           setChecking((current) => new Set([...current, id]));
           try {
-            return await props.onProbeModel(id, signal);
+            return await props.onProbeModel(id, signal, catalog.serviceTiers?.[id]);
           } catch (cause) {
             return {
               id,

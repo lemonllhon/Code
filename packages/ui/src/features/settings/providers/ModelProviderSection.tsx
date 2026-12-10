@@ -286,7 +286,7 @@ export function ModelProviderSection({
           isDeletingProvider={isDeletingProvider}
           onReorderProviderModels={reorderProviderModels}
           onTestModel={testModelConnectivity}
-          onListRemoteModels={(id) => listRemoteModels(id).then((c) => c.models)}
+          onListRemoteModels={listRemoteModels}
           onProbeApiKeys={probeApiKeys}
           onOpenApiKeyUrl={handleOpenApiKeyUrl}
         />
@@ -311,7 +311,7 @@ export function ModelProviderSection({
                 onSetPersonalModelEnabled={setPersonalModelEnabled}
                 onDeletePersonalModel={deletePersonalModel}
                 onTestModel={testModelConnectivity}
-                onListRemoteModels={listOAuthModels}
+                onListRemoteModels={async () => ({ models: await listOAuthModels() })}
                 onReorderModelIds={(ids) => reorderProviderModels(provider.providerId, ids)}
                 settingsRevision={providerSettingsView?.revision}
                 hideConnectionSettings

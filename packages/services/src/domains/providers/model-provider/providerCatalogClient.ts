@@ -1,5 +1,6 @@
 import {
   isApiKeyAccess,
+  readOpenAIServiceTiers,
   resolveApiKeyAccessKeys,
   RateLimitWindow,
   readRateLimitHint,
@@ -10,6 +11,7 @@ import { ProviderResourceCleanup } from "./providerResourceCleanup.js";
 
 export interface ProviderRemoteModelCatalog {
   readonly models: readonly string[];
+  readonly serviceTiers?: Readonly<Record<string, readonly string[]>>;
   readonly outputTokenLimits?: Readonly<Record<string, number>>;
 }
 
@@ -263,6 +265,7 @@ function parseRemoteModelCatalog(
   if (!items) throw new Error("模型目录响应缺少模型列表");
   const ids = new Set<string>();
   const limits = new Map<string, number>();
+  const tiers = new Map<string, readonly string[]>();
   for (const item of items) {
     const model = item && typeof item === "object" ? (item as Record<string, unknown>) : undefined;
     const idValue = typeof item === "string" ? item : model?.id;
@@ -270,6 +273,16 @@ function parseRemoteModelCatalog(
     if (!id) continue;
     ids.add(id);
     if (!model) continue;
+    if (apiType !== "anthropic-messages") {
+      // 同步过去只保留 ID 和输出上限，导致兼容网关声明的速度菜单不可用。
+      const available = readOpenAIServiceTiers(
+        tiers.get(id),
+        model.supported_service_tiers,
+        model.service_tiers,
+        model.additional_speed_tiers,
+      );
+      if (available.length) tiers.set(id, Object.freeze(available));
+    }
     const route = model.top_provider as Record<string, unknown> | undefined;
     const field =
       apiType === "anthropic-messages"
@@ -298,6 +311,7 @@ function parseRemoteModelCatalog(
   }
   return {
     models: Object.freeze([...ids]),
+    ...(tiers.size ? { serviceTiers: Object.freeze(Object.fromEntries(tiers)) } : {}),
     ...(limits.size ? { outputTokenLimits: Object.freeze(Object.fromEntries(limits)) } : {}),
   };
 }

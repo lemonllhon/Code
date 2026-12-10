@@ -79,3 +79,19 @@ export function getProviderFormApiKeyManagementUrl(
     ? (provider.config.access.apiKeyManagementUrl ?? undefined)
     : undefined;
 }
+
+export function createEmptyModel(): ProviderSettingsFormModel {
+  return {
+    kind: "candidate",
+    modelId: "",
+    builtin: false,
+    personalConfig: {},
+    // 空 ID 尚未解析模型配置，硬编码档位会被误认为智能推荐。
+    config: {
+      properties: { supportsToolCall: true },
+    },
+    hasPersonalConfig: false,
+    executable: false,
+    selectable: false,
+  };
+}

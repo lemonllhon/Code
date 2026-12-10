@@ -189,3 +189,31 @@ test("catalog exposes physical body cancellation failure and does not consume an
   await assert.rejects(client.disposeAndWait!(), AggregateError);
   assert.equal(calls, 1);
 });
+
+for (const type of ["openai-chat-completions", "openai-responses"] as const) {
+  test(`${type} discovers future model service tiers from the catalog`, async (t) => {
+    const client = createProviderCatalogClient(async () =>
+      Response.json({
+        data: [
+          {
+            id: "example/future-model",
+            supported_service_tiers: [
+              "fast",
+              "ultrafast",
+              "priority",
+              "flex",
+              "default",
+              "invalid",
+            ],
+          },
+          { id: "ordinary" },
+        ],
+      }),
+    );
+    t.after(() => client.disposeAndWait?.());
+    const catalog = await client.listModels({ ...config, api: { ...config.api, type } });
+    assert.deepEqual(catalog.serviceTiers, {
+      "example/future-model": ["fast", "ultrafast", "flex"],
+    });
+  });
+}

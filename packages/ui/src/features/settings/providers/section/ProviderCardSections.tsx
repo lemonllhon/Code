@@ -1,3 +1,4 @@
+import { createEmptyModel } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
 import type { ProviderApiKeyProbeRunOptions } from "@/features/settings/providers/hooks/providerApiKeyProbe.js";
 /* eslint-disable max-lines -- 模型供应商卡片仍在迁移期集中维护多个紧耦合区块，后续拆分时再移除。 */
 import {
@@ -15,8 +16,12 @@ import type {
   ProviderSettingsFormModel,
 } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
 import type { ModelConnectivityResult } from "@lcode/shared";
-import type { ProviderApiKey, ProviderApiType } from "@lcode/provider";
-import type { ProviderApiKeyProbeResult } from "@lcode/services";
+import {
+  createOpenAICatalogSpeedSpec,
+  type ProviderApiKey,
+  type ProviderApiType,
+} from "@lcode/provider";
+import type { ProviderApiKeyProbeResult, ProviderRemoteModelCatalog } from "@lcode/services";
 import {
   TID_MODEL_PROVIDER_ADD_MODEL_DIALOG,
   TID_MODEL_PROVIDER_ADD_MODEL_BUTTON,
@@ -365,24 +370,9 @@ export function ProviderApiKeySection({
   );
 }
 
-function createEmptyModel(): ProviderSettingsFormModel {
-  return {
-    kind: "candidate",
-    modelId: "",
-    builtin: false,
-    personalConfig: {},
-    // 空 ID 尚未解析模型配置，硬编码档位会被误认为智能推荐。
-    config: {
-      properties: { supportsToolCall: true },
-    },
-    hasPersonalConfig: false,
-    executable: false,
-    selectable: false,
-  };
-}
-
 export interface ProviderModelMutationOptions {
   readonly silentFeedback?: boolean;
+  readonly serviceTiers?: readonly string[];
 }
 
 export function ProviderModelsSection({
@@ -426,7 +416,7 @@ export function ProviderModelsSection({
     model: ProviderSettingsFormModel,
     options?: ProviderModelMutationOptions,
   ) => void | Promise<void>;
-  onListRemoteModels?: () => Promise<readonly string[]>;
+  onListRemoteModels?: () => Promise<ProviderRemoteModelCatalog>;
   onReorderModelIds?: (modelIds: string[]) => void;
   settingsRevision?: number;
 }) {
@@ -530,12 +520,14 @@ export function ProviderModelsSection({
     : null;
 
   const addSyncedModel = useCallback(
-    async (id: string) => {
+    async (id: string, serviceTiers?: readonly string[]) => {
       if (configuredModelIdsRef.current.has(id)) return;
+      const speed = serviceTiers && createOpenAICatalogSpeedSpec(serviceTiers, true);
       await onAddModel(
         {
           ...createEmptyModel(),
           modelId: id,
+          personalConfig: speed ? { optionSpecs: { speed } } : {},
           useRecommendedConfig: true,
         },
         { silentFeedback: true },
@@ -545,7 +537,7 @@ export function ProviderModelsSection({
   );
 
   const probeSyncedModel = useCallback(
-    (id: string, signal: AbortSignal) =>
+    (id: string, signal: AbortSignal, serviceTiers?: readonly string[]) =>
       probeAndSyncModel({
         id,
         signal,
@@ -554,10 +546,10 @@ export function ProviderModelsSection({
           if (!onTestModel) throw new Error("Connectivity test unavailable");
           return onTestModel(id, { mode: "temporary" });
         },
-        add: () => addSyncedModel(id),
+        add: () => addSyncedModel(id, serviceTiers),
         setEnabled: async (enabled) => {
           if (!onModelEnabledChange) throw new Error("Model enable operation unavailable");
-          await onModelEnabledChange(id, enabled, { silentFeedback: true });
+          await onModelEnabledChange(id, enabled, { silentFeedback: true, serviceTiers });
         },
       }),
     [addSyncedModel, onModelEnabledChange, onTestModel],

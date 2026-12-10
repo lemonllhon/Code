@@ -113,6 +113,7 @@ export interface IProviderSettingsService {
     providerId: ProviderId,
     modelId: ModelId,
     enabled: boolean,
+    serviceTiers?: readonly string[],
   ): Promise<ProviderSettingsView>;
   /** 缺省测试已发布 Model；temporary 由目标 Environment 只读解析一次性 Model。 */
   testModelConnectivity(
@@ -276,8 +277,7 @@ export function createProviderSettingsService(
     deletePersonalModel: (providerId, modelId) =>
       compact(() => facade.deletePersonalModel(providerId, modelId)),
     savePersonalModelDraft: (input) => compact(() => facade.savePersonalModelDraft(input)),
-    setPersonalModelEnabled: (providerId, modelId, enabled) =>
-      compact(() => facade.setPersonalModelEnabled(providerId, modelId, enabled)),
+    setPersonalModelEnabled: (...args) => compact(() => facade.setPersonalModelEnabled(...args)),
     testModelConnectivity: async (input) => {
       if (input.outputTokens === "cancel") return outputTokens.cancel(input);
       if (input.outputTokens === "measure")

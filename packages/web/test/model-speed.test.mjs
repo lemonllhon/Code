@@ -314,3 +314,66 @@ test("目录未声明快速能力的账号模型在新建和已有会话可手�
     });
   }
 });
+
+test("同步为已有与新增模型保存目录速度，重载后会话可以选择极速", { timeout: 90_000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  for (const width of [1280, 390]) {
+    await t.test(`${width}px`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      try {
+        const base = `http://127.0.0.1:${port}/test/fixtures`;
+        await page.goto(`${base}/model-provider-settings.html?catalogSpeed`);
+        await page.getByRole("button", { name: "同步模型", exact: true }).click();
+        const dialog = page.getByTestId("model-provider-sync-models-dialog");
+        await dialog.getByText("remote-a", { exact: true }).waitFor();
+        await dialog.getByRole("button", { name: /检测并添加/ }).click();
+        const configuration = page.getByTestId("fixture-configuration");
+        const readSpeeds = async () =>
+          Object.fromEntries(
+            JSON.parse(await configuration.textContent()).models.map(({ id, speed }) => [
+              id,
+              speed,
+            ]),
+          );
+        await page.waitForFunction(() => {
+          const data = document.querySelector('[data-testid="fixture-configuration"]')?.textContent;
+          return (
+            data &&
+            ["remote-a", "builtin-a"].every((id) =>
+              JSON.parse(data)
+                .models.find((model) => model.id === id)
+                ?.speed?.includes("ultrafast"),
+            )
+          );
+        });
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        await page.getByRole("button", { name: "Reload configuration", exact: true }).click();
+        await page.waitForFunction(() =>
+          document.querySelector('[data-testid="fixture-log"]')?.textContent.includes("reload"),
+        );
+        const available = await readSpeeds();
+        assert.deepEqual(available["builtin-a"], ["default", "ultrafast"]);
+        assert.deepEqual(available["remote-a"], ["default", "fast", "ultrafast"]);
+        await page.goto(
+          `${base}/conversation-send.html?existing&initialSpeed=default&catalogSpeeds=${available["remote-a"].join(",")}`,
+        );
+        const trigger = page.getByTestId("chat-model-speed-trigger");
+        await trigger.click();
+        await page.getByRole("option", { name: "快速", exact: true }).waitFor();
+        await page.getByRole("option", { name: "极速", exact: true }).click();
+        await page.getByTestId("v4-composer-input").fill("catalog speed");
+        await page.getByTestId("v4-composer-send").click();
+        await page.waitForFunction(() => globalThis.__sendFixture.calls.length === 1);
+        assert.deepEqual(
+          await page.evaluate(
+            () => globalThis.__sendFixture.calls[0].options.submission.modelSelection.options,
+          ),
+          { reasoningLevel: "high", speed: "ultrafast" },
+        );
+      } finally {
+        await page.close();
+      }
+    });
+  }
+});

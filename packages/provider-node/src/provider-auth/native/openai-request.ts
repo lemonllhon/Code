@@ -1,7 +1,7 @@
 import { digest, list, record, text, type Json } from "./common.js";
 import { prepareToolSchemas } from "./tool-schema.js";
 type OpenAIChannel = "codex" | "chatgpt-api";
-const CODEX_SPEED_TIERS = new Set(["fast", "priority", "ultrafast"]);
+const CODEX_SPEED_TIERS = new Set(["fast", "priority", "ultrafast", "flex"]);
 export function prepareResponses(incoming: Json, channel: OpenAIChannel, instructions = ""): Json {
   const body = structuredClone(incoming);
   const dropped = [

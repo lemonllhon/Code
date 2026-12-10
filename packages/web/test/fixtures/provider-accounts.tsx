@@ -82,7 +82,7 @@ function FixtureNavigation() {
             onSavePersonalModelDraft={providers.savePersonalModelDraft}
             onSetPersonalModelEnabled={providers.setPersonalModelEnabled}
             onDeletePersonalModel={providers.deletePersonalModel}
-            onListRemoteModels={(id) => providers.listRemoteModels(id).then((c) => c.models)}
+            onListRemoteModels={providers.listRemoteModels}
             onDelete={async () => {}}
             onTestModel={providers.testModelConnectivity}
             onOpenApiKeyUrl={() => {}}
