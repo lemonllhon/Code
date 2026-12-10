@@ -11,13 +11,12 @@ window screenshots, semantic actions, and raw input simulation. Screenshots are
 emitted as official CUA frame triples (raster + frame reference + integrity
 `_meta`), with the captured application/window binding carried in the frame
 reference so later coordinate actions cannot silently retarget after focus
-changes. The older `@nut-tree-fork/nut-js` driver remains an internal regression
-seam; the product runtime never falls back to it when the Helper is unavailable.
+changes. The product runtime never executes native accessibility or input
+drivers inside `node_repl` or the Desktop Host process.
 
-`LCODE_CUA_E2E=1 pnpm --dir packages/lcode-cua e2e:local` checks the direct
-driver seam. On Windows, `LCODE_CUA_HELPER_E2E=1 pnpm --dir packages/lcode-cua
-e2e:helper` checks the public runtime, broker, real Helper, UIA tree, window
-screenshot, session close, and authenticated shutdown without sending input.
+On Windows, `LCODE_CUA_HELPER_E2E=1 pnpm --dir packages/lcode-cua e2e:helper`
+checks the public runtime, broker, real Helper, UIA tree, window screenshot,
+session close, and authenticated shutdown without sending input.
 
 See `specs/computer-use-open-replacement.md` for the action surface, the
 wire contracts, permission ownership, model compatibility, and packaging

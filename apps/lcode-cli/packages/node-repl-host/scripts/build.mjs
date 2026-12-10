@@ -23,15 +23,10 @@ export const buildNodeReplHostBundle = async ({
       banner: { js: nodeRequireBanner },
       bundle: true,
       entryPoints: [resolve(packageRoot, "src", `${name}.ts`)],
-      // CUA 本地输入驱动的运行时依赖必须外部化：server.ts 静态 import @lcode/lcode-cua，
-      // 其驱动内部动态 import @nut-tree-fork/nut-js（含原生 .node）。不登记 external 时
-      // esbuild 会把它 chase 进 dist/mcp/server.js 并在 .node 上构建失败/运行时崩溃。
-      // CLI 运行时从自身 node_modules 解析（CLI 是本 build 唯一携带 addon 的分发面）。
-      // 见 specs/computer-use-open-replacement.md「打包接线约束」。
       // 保留模块边界：将动态执行器内联回 server 会破坏按需求值，并产生 Zod 初始化顺序错误。
       // shared 的 Windows Job Object 使用延迟 Koffi；构建器仍会追踪动态导入并误打包所有平台 addon。
       // 原生库由 Agent staging 单点提供，宿主保留模块边界，不把 .node 内联到 SDK/执行器。
-      external: ["@nut-tree-fork/nut-js", "koffi", "./executor.js"],
+      external: ["koffi", "./executor.js"],
       format: "esm",
       legalComments: "none",
       outfile: name === "server" ? outfile : resolve(outputRoot, `${name}.js`),

@@ -122,16 +122,8 @@ const config: KnipConfig = {
       entry: ["src/rate-limit.example.ts", "src/routing/contract.example.ts"],
     },
     "packages/lcode-cua": {
-      // JS 模块的 TS 类型解析面，以及 Helper staging 动态复制的原生加载边界；electron 版本由 @lcode/desktop 唯一锁定。
-      entry: [
-        "cua-driver.d.ts",
-        "installed-app-launcher.d.ts",
-        "motion-profile.d.ts",
-        "png.d.ts",
-        "runtime.d.ts",
-        "xa11y-producer.d.ts",
-        "xa11y-native-loader.js",
-      ],
+      // Helper staging 动态复制的进程入口与原生加载边界；electron 版本由 @lcode/desktop 唯一锁定。
+      entry: ["helper-entry.js", "xa11y-native-loader.js"],
       ignoreDependencies: ["electron"],
     },
     "apps/lcode-cli": {

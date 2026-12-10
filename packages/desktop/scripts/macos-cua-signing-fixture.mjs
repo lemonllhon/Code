@@ -73,7 +73,7 @@ export async function verifyMacCuaSignatureRewrite(fixture) {
 
 export async function verifyNativeMacCuaSigning(fixture) {
   await copyFile(
-    resolve(import.meta.dirname, "../../lcode-cua/macos-permission-preflight.js"),
+    resolve(import.meta.dirname, "../../lcode-cua/src/helper/macos-permission-preflight.js"),
     resolve(fixture.lcodeCuaRoot, "macos-permission-preflight.js"),
   );
   await writeFile(

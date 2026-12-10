@@ -28,7 +28,7 @@ import { resolvePluginRuntimeFeatures } from "../apps/lcode-cli/packages/bootstr
 import {
   isOfficialCuaPluginEnabledForWorkspace,
   isPotentialLCodeCuaAgentMcpServer,
-} from "../packages/lcode-cua/broker-server.js";
+} from "../packages/lcode-cua/src/broker/broker-server.js";
 
 const current = LCODE_CUA_OFFICIAL_PLUGIN_ID;
 const retired = "computer-use@zcode-plugins-official";

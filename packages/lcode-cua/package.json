@@ -12,61 +12,51 @@
       "import": "./index.js"
     },
     "./frame-contract": {
-      "types": "./frame-contract.d.ts",
-      "import": "./frame-contract.js"
+      "types": "./src/contracts/frame-contract.d.ts",
+      "import": "./src/contracts/frame-contract.js"
     },
     "./host-display-contract": {
-      "types": "./host-display-contract.d.ts",
-      "import": "./host-display-contract.js"
+      "types": "./src/contracts/host-display-contract.d.ts",
+      "import": "./src/contracts/host-display-contract.js"
     },
     "./request-access-contract": {
-      "types": "./request-access-contract.d.ts",
-      "import": "./request-access-contract.js"
+      "types": "./src/contracts/request-access-contract.d.ts",
+      "import": "./src/contracts/request-access-contract.js"
     },
     "./pip-session": {
-      "types": "./pip-session.d.ts",
-      "import": "./pip-session.js"
+      "types": "./src/pip/pip-session.d.ts",
+      "import": "./src/pip/pip-session.js"
     },
     "./pip-session/node": {
-      "types": "./pip-session-node.d.ts",
-      "import": "./pip-session-node.js"
+      "types": "./src/pip/pip-session-node.d.ts",
+      "import": "./src/pip/pip-session-node.js"
     },
     "./broker": {
-      "types": "./broker.d.ts",
-      "import": "./broker.js"
+      "types": "./src/broker/broker.d.ts",
+      "import": "./src/broker/broker.js"
     },
     "./broker/server": {
-      "types": "./broker-server.d.ts",
-      "import": "./broker-server.js"
+      "types": "./src/broker/broker-server.d.ts",
+      "import": "./src/broker/broker-server.js"
     },
     "./broker/ports": {
-      "types": "./broker-ports.d.ts",
-      "import": "./broker-ports.js"
-    },
-    "./broker/socketPath": {
-      "types": "./broker-socket-path.d.ts",
-      "import": "./broker-socket-path.js"
+      "types": "./src/broker/broker-ports.d.ts",
+      "import": "./src/broker/broker-ports.js"
     },
     "./broker/helperConstants": {
-      "types": "./broker-helper-constants.d.ts",
-      "import": "./broker-helper-constants.js"
-    },
-    "./broker/helperHealth": {
-      "types": "./broker-helper-health.d.ts",
-      "import": "./broker-helper-health.js"
+      "types": "./src/contracts/broker-helper-constants.d.ts",
+      "import": "./src/contracts/broker-helper-constants.js"
     }
   },
   "scripts": {
     "lint": "oxlint .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test",
-    "e2e:local": "node ./e2e-local.mjs",
-    "e2e:helper": "node ./e2e-helper.mjs",
-    "e2e:packaged-node-repl": "node ./e2e-packaged-node-repl.mjs"
+    "e2e:helper": "node ./scripts/e2e-helper.mjs",
+    "e2e:packaged-node-repl": "node ./scripts/e2e-packaged-node-repl.mjs"
   },
   "dependencies": {
     "@crowecawcaw/xa11y": "0.15.0",
-    "@nut-tree-fork/nut-js": "^4.2.6",
     "koffi": "2.15.6"
   },
   "devDependencies": {

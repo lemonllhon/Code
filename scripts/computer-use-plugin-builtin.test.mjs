@@ -21,7 +21,7 @@ import {
 import "./computer-use-plugin-staging-cases.mjs";
 import "./computer-use-app-discovery-cases.mjs";
 import "./computer-use-identity-migration.test.mjs";
-import { findOfficialCuaFrameContentPair } from "../packages/lcode-cua/frame-contract.js";
+import { findOfficialCuaFrameContentPair } from "../packages/lcode-cua/src/contracts/frame-contract.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pluginRoot = join(repoRoot, "apps/lcode-cli/plugins/lcode-cua-plugin");

@@ -6,5 +6,5 @@
     "skipLibCheck": false,
     "noEmit": true
   },
-  "include": ["*.d.ts"]
+  "include": ["index.d.ts", "src/**/*.d.ts"]
 }

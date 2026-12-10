@@ -851,9 +851,6 @@ importers:
       '@crowecawcaw/xa11y':
         specifier: 0.15.0
         version: 0.15.0
-      '@nut-tree-fork/nut-js':
-        specifier: ^4.2.6
-        version: 4.2.6(encoding@0.1.13)
       koffi:
         specifier: 2.15.6
         version: 2.15.6

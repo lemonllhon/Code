@@ -7,7 +7,7 @@ import { appSettingsSchema } from "../packages/shared/src/domains/settings/valid
 import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "../packages/shared/src/domains/extensions/plugin-marketplaces.ts";
 import { OFFICIAL_PLUGIN_DEFINITIONS } from "../apps/lcode-cli/packages/bootstrap/src/app/official-plugin-definitions.ts";
 import { resolveLCodePlugins } from "../apps/lcode-cli/packages/bootstrap/src/plugins.ts";
-import { isOfficialCuaPluginEnabledForWorkspace } from "../packages/lcode-cua/broker-server.js";
+import { isOfficialCuaPluginEnabledForWorkspace } from "../packages/lcode-cua/src/broker/broker-server.js";
 const id = "computer-use@lcode-plugins-official";
 
 test("Lemon 电脑控制在 CLI、Settings、Helper broker 中默认开启，入口默认显示", async (t) => {

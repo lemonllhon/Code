@@ -42,51 +42,18 @@ export type {
   CuaPermissionRestartOptions,
 } from "./cuaPermissionService.js";
 
-// Protocol-layer symbols services actually consumes (node.ts) that the 51
-// server files do not re-export. Listed explicitly to avoid TS2308 collisions
-// on the shared ax-types names.
+// Protocol-layer symbols consumed by @lcode/services (node.ts / windowsCuaDevHelperHost.ts).
 export {
-  // brokerProtocol.ts / types.ts -- these intentionally live in the protocol
-  // barrel, not the server barrel. Keep the services compatibility shim
-  // complete when the producer tightens its server export boundary.
-  BrokerError,
-  actionUnavailable,
-  dispatchRequest,
-  errorResponse,
-  errorResponseFromException,
-  handleRequestLine,
-  elementUnavailable,
-  foregroundRequired,
-  isBrokerMethod,
-  isReadOnlyBrokerMethod,
-  okResponse,
-  notAuthorized,
-  notSelectable,
-  notSettable,
-  parseRequestLine,
-  serializeResponse,
-  // helperHealth.ts -- client-side broker RPC. Only the protocol barrel exports
-  // it (the 51 server files do not), so the PiP turn-boundary closer reaches it
-  // through here rather than importing the producer barrel per call site.
-  callBrokerMethod,
-  // socketPath.ts
   BROKER_GENERATION_ENV,
   BROKER_SOCKET_ENV,
   BROKER_UNAVAILABLE_ENV,
-  mintBrokerSocketPath,
-  resolveBrokerSocketPath,
-  // helperErrors.ts
+  callBrokerMethod,
   CuaHelperError,
   isCuaHelperError,
+  mintBrokerSocketPath,
+  resolveBrokerSocketPath,
 } from "@lcode/lcode-cua/broker";
-export type {
-  BrokerErrorCode,
-  BrokerMethod,
-  BrokerRequest,
-  BrokerResponse,
-  CuaHelperErrorCode,
-  NativeAutomationBackend,
-} from "@lcode/lcode-cua/broker";
+export type { CuaHelperErrorCode } from "@lcode/lcode-cua/broker";
 
 export { WindowsCuaHelperHost } from "./windowsCuaDevHelperHost.js";
 export type {

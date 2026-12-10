@@ -42,11 +42,8 @@ export interface ComputerUseRuntimeOptions {
   /** transport credential generation。缺省为兼容代次 0。 */
   brokerGeneration?: number;
   refreshMarkerPath?: string;
-  ensureBrokerAvailable?: () => Promise<void>;
   env?: Record<string, string | undefined>;
   logger?: ComputerUseRuntimeLogger;
-  /** 仅供包内本地驱动 seam 使用；产品入口不会在 node_repl 进程执行驱动。 */
-  isKnownKeyName?: (name: string) => boolean;
 }
 
 export declare function createComputerUseRuntime(
