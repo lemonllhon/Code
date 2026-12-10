@@ -46,6 +46,16 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.1.0 工具调用展示增强发行（2026-12-10）
+
+- 根 `package.json` 的桌面版本由 `6.0.9` 更新为 `6.1.0`。源码基线 `HEAD` 为功能提交 `4d58f867fda22c08fb7edea86d0c12cf104e28c6`，相对上一版发行提交 `v6.0.9^{}` 新增 1 个提交 `4d58f867 feat(ui): unify tool call display with terminal command cards and git tool family`（27 文件，`+1256/-163`）：shared 工具身份注册表新增 `Git` 工具族，Shell/Git 统一终端命令卡片，内建工具（Memory/SessionHistory/ToolSearch/VideoInspect/Cron）专用渲染器先于 MCP 分流，只读与实时时间线共用身份呈现映射，长 token 行内代码断行与工作阶段旁白收敛，并补齐 spec 与测试。产品规则、状态所有者与验收场景见 `specs/tool-call-display-enhancement.md`。
+- OAuth Worker 本版确实变化：`tool-identity.ts` 是 Worker 内嵌输入，重建 `worker-source.ts` 产物由 3068216 字节增至 3068222 字节，连续三次重建一致，工作区 blob `1932247a382297174a88039467cc0b3f200c75a9`（SHA-256 `99e1fdb9c24e9b96d9bb988a77ae69871e996aa738e4a868bb4f971cab709b85`）。功能提交已包含重建后的 `worker-source.ts`；本版无需再次单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 曾因功能提交的 Worker 变化提示重生成声明。版本升级后重生成库存：输入总数仍为 3136，除根 manifest `package.json` 摘要 `6cfc19be…` → `8ed01108dad934933b7396f7eddebd1af9e11f9d7cfbf9e25441833e782ff390` 外，Worker 条目及其内嵌引用由 `c3f341a9…` → `99e1fdb9…`，另有 4 个 UI 组件源摘要随功能改动更新；`patches/@arms__rum-electron@0.0.3.patch` 生成器写出工作区 CRLF 摘要 `dc88933f…` 后恢复为 Git 对象字节哈希 `36855354…`。`copied` 仍为 50 项，`THIRD-PARTY-NOTICES.md` 未变化（1202 包版本／50 复制组件／18 原生归档，2043073 字节，SHA-256 `82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f`）。
+- 门禁（实际执行结果）：`pnpm lint` 本版 0 error（14/14 任务成功，仅 1 项既有 warning）；`pnpm typecheck`（8 GiB 堆）27/27 成功；`pnpm architecture:check -- --changed` 0 violation；`pnpm test:release` 237 tests、234 pass、0 fail、3 skipped；`pnpm test:remote-assets` 44/44 通过；新增 UI 测试 `git.test.ts` 与 `conversationWorkCollapsibleSections.test.ts` 共 8/8 通过（以 `TSX_TSCONFIG_PATH=packages/ui/tsconfig.json` 解析别名）；`cargo test --workspace` 与 `cargo clippy --workspace -- -D warnings` 通过；`node scripts/licenses.mjs check` 通过（1711 实装包、26 构建依赖复核、19 项材料缺口仅作记录）；发行文件 `oxfmt --check` 通过。
+- 发行输入以提交对象为准：提交前 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交与附注 tag `v6.1.0` 生成后用 `--source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.1.0 --version=6.1.0` 复核；不以 Windows CRLF 工作区字节为准。
+- 新建附注 tag `v6.1.0`，推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`；`cfworker-remote` 以 `LCODE_ENV=production` 从 tag 提交树重建 `public`，提交信息记录源码 tag 信息，只推送 `refs/heads/main`；另按用户要求把 `L-GO` 分支推送至 `origin`（`git.lemon.vin`）的 `main`。不向 `lemon-casino/LemonCode` 推送，不移动或覆盖既有 tag。
+- 验收：远端 tag 解引用后的 SHA 等于该 tag 指向的提交，`cfworker-remote` 的 `public` 聚合哈希与 tag 树构建产物一致，`origin/main` 指向发行提交；三路远端对象逐项回查一致。
+
 ### v6.0.9 子代理批处理水合与查询快照修复发行（2026-12-09）
 
 - 根 `package.json` 的桌面版本由 `6.0.8` 更新为 `6.0.9`（用户选择新建版本，避免覆盖远端已存在的 `v6.0.7` tag）。源码基线 `HEAD` 为 `b3862b897004c12cd0d1d077975c75d96325d1c6`，相对上一版发行提交 `v6.0.8^{}` 新增 1 个源码提交：`b3862b89 fix(v4,subagent): keep batch hydration attached on TurnStarted, prevent read-query snapshot loops, and align child memory/coordinator tools`（12 文件，`+468/-38`），让 V4 TurnStarted 保留批处理水合、阻止只读查询快照循环，并对齐子代理记忆与协调器工具。主工作树无关未提交改动全部原样保留。
