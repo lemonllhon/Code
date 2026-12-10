@@ -56,6 +56,14 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.1.4 macOS Helper 构建号校验修复与 CLI/发行并发加速发行（2026-12-10）
+
+- 根 `package.json` 的桌面版本由 `6.1.3` 更新为 `6.1.4`。源码基线 `HEAD` 为 `1316aebd`，相对上一版发行提交 `v6.1.3^{}`（`ffcd3679`）包含 2 个已提交变更：`419d49ca perf(cli,release): accelerate readonly Bash/Git concurrency, fix CRLF patch hashing and add prepare-release`、`1316aebd fix(desktop): align macOS Helper CFBundleVersion formula with cua-helper branch`。工作区仅保留无关并行改动 `apps/lcode-cli/packages/node-repl-host/dist-types/cua-broker.d.ts.map`，未纳入发行。
+- 修复 `v6.1.3` macOS 双架构打包在 `afterPack:importCuaRelease` 阶段的 `macOS Helper runtime manifest identity mismatch`：`packages/desktop/scripts/cua-release-import.mjs` 的 `createMacCuaBuildVersion` 已与 `cua-helper` 分支统一为 `((uint16 % 65535) + 1)` 三段非零版本号映射并由固定向量单测锁定，继续复用线上已发布的 `cua-helper-v1.0.7` 六平台归档。
+- 通过 `pnpm release:prepare --version=6.1.4 --format --stage` 增量同步根 manifest `package.json` 的 LF 摘要并完成发行文件 `oxfmt --check` 与暂存树 `verify-release-inputs --source=index` 核验（`3109 inputs verified; 18 recorded material gaps retained`）。
+- 门禁验证：`pnpm typecheck` 通过、`pnpm lint` 0 warning/0 error、`pnpm architecture:check --changed` 0 violation（历史生产文件限额 414）、`pnpm test:release` 通过、`pnpm test:remote-assets` 44/44 通过、`node scripts/licenses.mjs check` 通过、`pnpm verify:pre-push` 通过。
+- 发行提交与附注 tag `v6.1.4` 创建后，经 `node scripts/verify-release-inputs.mjs --source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.1.4 --version=6.1.4` 复核通过，随后将附注 tag `v6.1.4` 推送至 `code` remote（`lemonllhon/Code`）并回查远端 tag 对象与解引用提交哈希一致。
+
 ### v6.1.3 Computer Use Helper 独立分支解耦与六平台线上统一发行（2026-12-10）
 
 - 根 `package.json` 的桌面版本由 `6.1.2` 更新为 `6.1.3`。源码基线 `HEAD` 为 `1a2d3d0d`，相对上一版发行提交 `v6.1.2^{}` 包含 3 个已提交变更：`572c8d76 feat(ui): introduce theme-adaptive unified execution card and fix Chromium thin scrollbar fallback`、`e4eb5644 refactor(cua): clean dead code, modularize lcode-cua and bump helper to 1.0.6`、`1a2d3d0d refactor(cua): decouple Helper to cua-helper branch and unify 6-platform online release 1.0.7`。工作区仅保留无关并行改动 `apps/lcode-cli/packages/node-repl-host/dist-types/cua-broker.d.ts.map`，未纳入发行。
