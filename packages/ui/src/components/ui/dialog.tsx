@@ -2,10 +2,10 @@ import { useOwnerDocument } from "./owner-document.js";
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 import { Button } from "./button.js";
 import { XIcon } from "lucide-react";
-import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;

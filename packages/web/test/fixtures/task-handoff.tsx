@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useGitFailureDraftReceiver } from "@/hooks/useGitFailureHandoff.js";
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
+import { useGitFailureDraftReceiver } from "@/features/git/hooks/useGitFailureHandoff.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
 
 export function TaskHandoffFixture() {
   const [draft, setDraft] = useState("preserved draft");

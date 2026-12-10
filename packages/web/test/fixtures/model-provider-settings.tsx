@@ -6,12 +6,12 @@ import type { IServiceAccessor } from "@lcode/services";
 import type { Locale, ModelConnectivityResult } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { useModelProviders } from "@/hooks/useModelProviders.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { InlineEditableProviderCard } from "@/settings/model-provider-section/InlineEditableProviderCard.js";
-import { ProviderDetailFeedbackBoundary } from "@/settings/model-provider-section/ProviderDetailFeedback.js";
-import { applyTheme, THEME_OPTIONS, type Theme } from "@/useTheme.js";
+import { useModelProviders } from "@/features/settings/providers/hooks/useModelProviders.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { InlineEditableProviderCard } from "@/features/settings/providers/section/InlineEditableProviderCard.js";
+import { ProviderDetailFeedbackBoundary } from "@/features/settings/providers/section/ProviderDetailFeedback.js";
+import { applyTheme, THEME_OPTIONS, type Theme } from "@/styles/useTheme.js";
 import { fixture, PROVIDER_ID, STORAGE_KEY } from "./model-provider-settings-service.js";
 import "@lcode/ui/styles.css";
 

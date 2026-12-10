@@ -3,25 +3,28 @@ import { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppSettings } from "@lcode/shared";
 import type { ConversationSnapshot, QueueState } from "@lcode/shared/lcode-protocol-v4";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { Button } from "@/components/ui/button.js";
-import { ConversationComposer, type ComposerRestoreRequest } from "@/v4/ConversationComposer.js";
-import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
-import { projectPendingGuideQueue } from "@/v4/pendingGuideProjection.js";
-import { V4ConversationContext } from "@/v4/V4ConversationContext.js";
-import { TokenUsageStatusBarSection } from "@/settings/TokenUsageStatusBarSection.js";
-import { useTokenUsageStatusBarSettings } from "@/hooks/useTokenUsageStatusBarSettings.js";
-import { TokenUsageStatusBar } from "@/v4/composer/TokenUsageStatusBar.js";
-import { shouldReserveTokenUsageStatusBarSlot } from "@/v4/composer/tokenUsageStatusBarModel.js";
-import { createSettingsPageConfig } from "@/settings/settingsPageConfig.js";
-import { connectProviderSettingsSnapshot } from "@/lib/providerSettingsSnapshot.js";
-import { applyTheme, type Theme } from "@/useTheme.js";
-import type { V4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
+import {
+  ConversationComposer,
+  type ComposerRestoreRequest,
+} from "@/features/conversation/timeline/ConversationComposer.js";
+import { ConversationQueuePanel } from "@/features/conversation/timeline/ConversationQueuePanel.js";
+import { projectPendingGuideQueue } from "@/features/conversation/timeline/pendingGuideProjection.js";
+import { V4ConversationContext } from "@/features/conversation/timeline/V4ConversationContext.js";
+import { TokenUsageStatusBarSection } from "@/features/settings/usage-stats/TokenUsageStatusBarSection.js";
+import { useTokenUsageStatusBarSettings } from "@/features/settings/usage-stats/hooks/useTokenUsageStatusBarSettings.js";
+import { TokenUsageStatusBar } from "@/features/composer/core/TokenUsageStatusBar.js";
+import { shouldReserveTokenUsageStatusBarSlot } from "@/features/composer/core/tokenUsageStatusBarModel.js";
+import { createSettingsPageConfig } from "@/features/settings/shell/settingsPageConfig.js";
+import { connectProviderSettingsSnapshot } from "@/features/settings/providers/model/providerSettingsSnapshot.js";
+import { applyTheme, type Theme } from "@/styles/useTheme.js";
+import type { V4ComposerDraft } from "@/features/composer/core/composerDraftStore.js";
 import {
   conversation,
   conversationContext,

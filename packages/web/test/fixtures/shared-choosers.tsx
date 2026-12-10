@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { TextSuggestions } from "@/components/ui/text-suggestions.js";
-import { PromptSelect } from "@/settings/PromptSelect.js";
+import { PromptSelect } from "@/features/settings/prompts-memory/PromptSelect.js";
 import "@lcode/ui/styles.css";
 
 const options = [

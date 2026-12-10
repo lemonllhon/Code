@@ -1,18 +1,25 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { WorkspaceSidebarFooter } from "@/WorkspaceSidebarFooter.js";
-import { LazySettingsPage, preloadSettingsPage } from "@/root/LazySettingsPage.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { StoreProvider, useLCodeStore } from "@/store/StoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { WorkspaceSidebarFooter } from "@/features/sidebar/WorkspaceSidebarFooter.js";
+import {
+  LazySettingsPage,
+  preloadSettingsPage,
+} from "@/features/app-shell/bootstrap/LazySettingsPage.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import {
+  TabStoreProvider,
+  useTabStore,
+  useTabStoreApi,
+} from "@/features/app-shell/store/TabStoreProvider.js";
+import { StoreProvider, useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { services as defaultServices, origin } from "./sidebar-file-tree-service.js";
 import { createSettingsProjectManagementFixture } from "./settings-project-management.js";
 import { platform } from "./git-backup-platform.js";
-import { ConfirmDialogHost } from "@/ConfirmDialog.js";
-import "@/styles.css";
+import { ConfirmDialogHost } from "@/shared/components/ConfirmDialog.js";
+import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 const projectManagement = params.has("projectManagement");

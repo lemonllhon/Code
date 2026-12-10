@@ -24,7 +24,7 @@ test(
     });
     const source = resolve(
       desktopRoot,
-      "../ui/src/hooks/useActiveExecutionWorkspace.ts",
+      "../ui/src/features/worktree/hooks/useActiveExecutionWorkspace.ts",
     ).replaceAll("\\", "/");
     await build({
       stdin: {
@@ -65,8 +65,8 @@ test(
           setup(builder) {
             const stubs = {
               "./useWorkspaceServices.js": `export const useWorkspaceServicesResolution=()=>({services:window.facts.services,rpcReady:true,remoteSessionId:window.facts.remoteSessionId});`,
-              "@/store/worktreeLifecycleStore.js": `export const useWorktreeLifecycleStore=selector=>selector({revisions:{}});`,
-              "@/v4/workspaceConnectionRegistry.js": `export const acquireWorkspaceConnection=()=>({activateRemoteService(){},release(){window.facts.released++},layer:{acquire(){return {release(){},store:{getState:()=>window.facts.projection,subscribe(listener){window.facts.listeners.add(listener);return ()=>window.facts.listeners.delete(listener)},retry:async()=>{}}}}}});`,
+              "@/features/worktree/store/worktreeLifecycleStore.js": `export const useWorktreeLifecycleStore=selector=>selector({revisions:{}});`,
+              "@/features/conversation/transport/workspaceConnectionRegistry.js": `export const acquireWorkspaceConnection=()=>({activateRemoteService(){},release(){window.facts.released++},layer:{acquire(){return {release(){},store:{getState:()=>window.facts.projection,subscribe(listener){window.facts.listeners.add(listener);return ()=>window.facts.listeners.delete(listener)},retry:async()=>{}}}}}});`,
             };
             builder.onResolve({ filter: /.*/ }, (args) =>
               args.path in stubs

@@ -31,7 +31,7 @@ test("应用不再装配订阅支付服务、购买 WebView 或闲时调度协�
     "packages/desktop/src/main/desktopCommandHandlers.ts",
     "packages/desktop/src/main/desktopDataBaseDirBootstrap.ts",
     "packages/desktop/src/scheduler/schedulerProtocol.ts",
-    "packages/ui/src/settings/ModelProviderSection.tsx",
+    "packages/ui/src/features/settings/providers/ModelProviderSection.tsx",
   ]) {
     assert.doesNotMatch(
       await read(path),

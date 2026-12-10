@@ -6,7 +6,7 @@ import {
   type Ref,
 } from "react";
 import { Slider as SliderPrimitive } from "radix-ui";
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 /**
  * 基于 radix-ui 的共享滑块原语（位于项目自有的 controls 适配层）。

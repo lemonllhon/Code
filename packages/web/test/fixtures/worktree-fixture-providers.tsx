@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import type { IServiceAccessor } from "@lcode/services";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { platform } from "./git-backup-platform.js";
-import { ConfirmDialogHost } from "@/ConfirmDialog.js";
+import { ConfirmDialogHost } from "@/shared/components/ConfirmDialog.js";
 const broadcast = { send: async () => {}, onMessage: () => ({ dispose() {} }) };
 export function WorktreeFixtureProviders({
   services,

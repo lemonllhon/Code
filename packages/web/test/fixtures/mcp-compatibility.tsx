@@ -1,23 +1,23 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { McpServerForm } from "@/settings/McpServerForm.js";
-import { McpServerList } from "@/settings/McpServerList.js";
-import { McpServerGearButton } from "@/settings/McpServerGearButton.js";
-import { PluginMcpEditor } from "@/settings/PluginMcpEditor.js";
-import { formToConfig } from "@/settings/mcpSettingsShared.js";
-import { McpToolCallBlock } from "@/ToolCallBlocks/renderers/mcp.js";
-import { NodeReplToolCallBlock } from "@/ToolCallBlocks/renderers/node-repl.js";
-import { useBrowserScreenshotSurfaceRequest } from "@/browser-use/useBrowserScreenshotSurfaceRequest.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { McpServerForm } from "@/features/settings/plugins-mcp/McpServerForm.js";
+import { McpServerList } from "@/features/settings/plugins-mcp/McpServerList.js";
+import { McpServerGearButton } from "@/features/settings/plugins-mcp/McpServerGearButton.js";
+import { PluginMcpEditor } from "@/features/settings/plugins-mcp/PluginMcpEditor.js";
+import { formToConfig } from "@/features/settings/plugins-mcp/mcpSettingsShared.js";
+import { McpToolCallBlock } from "@/features/tool-calls/renderers/McpToolRenderer.js";
+import { NodeReplToolCallBlock } from "@/features/tool-calls/renderers/NodeReplToolRenderer.js";
+import { useBrowserScreenshotSurfaceRequest } from "@/features/browser-use/useBrowserScreenshotSurfaceRequest.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
 import type {
   BrowserViewScreenshotSurfacePreparePayload,
   IPlatformService,
   LCodeMcpServer,
   LCodePluginInfo,
 } from "@lcode/shared";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const server: LCodeMcpServer = {
   id: "idea",

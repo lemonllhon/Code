@@ -1,11 +1,11 @@
 import { createRoot } from "react-dom/client";
 import type { ProviderSettingsView, IServiceAccessor } from "@lcode/services";
 import type { ProviderRoutingPolicy } from "@lcode/shared";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { ProviderRoutingEditor } from "@/settings/ProviderRoutingEditor.js";
-import { applyTheme } from "@/useTheme.js";
-import "@/styles.css";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { ProviderRoutingEditor } from "@/features/settings/providers/ProviderRoutingEditor.js";
+import { applyTheme } from "@/styles/useTheme.js";
+import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 localStorage.setItem("lcode-locale-preference", params.get("locale") ?? "zh-CN");

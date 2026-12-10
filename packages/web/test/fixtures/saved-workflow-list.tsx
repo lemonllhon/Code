@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@lcode/ui/useTheme";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { TabStoreProvider, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { SavedWorkflowsSection } from "@/settings/saved-workflows/SavedWorkflowsSection.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { TabStoreProvider, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { SavedWorkflowsSection } from "@/features/settings/automations/saved-workflows/SavedWorkflowsSection.js";
 import { SavedWorkflowListCardFixture } from "./saved-workflow-list-card.js";
 import {
   releaseOldEmptyResults,

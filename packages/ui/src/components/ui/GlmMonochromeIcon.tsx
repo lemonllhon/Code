@@ -1,9 +1,9 @@
 import type { ImgHTMLAttributes } from "react";
-import glmDarkIcon from "@/assets/cli-icons/icon-glm-for-dark.png";
-import glmLightIcon from "@/assets/cli-icons/icon-glm-for-light.png";
-import { cn } from "@/components/lib/utils.js";
-import { useLCodeStore } from "@/store/StoreProvider.js";
-import { resolveTheme } from "@/useTheme.js";
+import glmDarkIcon from "@/shared/assets/cli-icons/icon-glm-for-dark.png";
+import glmLightIcon from "@/shared/assets/cli-icons/icon-glm-for-light.png";
+import { cn } from "@/shared/lib/utils.js";
+import { useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { resolveTheme } from "@/styles/useTheme.js";
 
 type GlmMonochromeIconProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src">;
 

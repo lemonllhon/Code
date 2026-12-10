@@ -4,7 +4,7 @@ import {
   AutomationInstructionsComposer,
   AutomationInstructionsTextarea,
   AutomationInstructionsToolbar,
-} from "@/settings/AutomationInstructionsComposer.js";
+} from "@/features/settings/automations/AutomationInstructionsComposer.js";
 import { Button } from "@/components/ui/button.js";
 import "@lcode/ui/styles.css";
 

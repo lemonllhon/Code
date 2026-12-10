@@ -5,10 +5,10 @@ import test from "node:test";
 for (const [name, path, declaration] of [
   [
     "Desktop",
-    "../../desktop/src/renderer/src/desktopPlatform.ts",
+    "../../desktop/src/renderer/src/platform/desktopPlatform.ts",
     "export function createDesktopPlatform",
   ],
-  ["Web / mobile", "../src/main.tsx", "function createWebPlatform"],
+  ["Web / mobile", "../src/app/createWebPlatform.ts", "function createWebPlatform"],
 ]) {
   test(`${name} 剪贴板适配器写入当前设备，原样传递并保留权限失败`, async () => {
     const source = await readFile(new URL(path, import.meta.url), "utf8");

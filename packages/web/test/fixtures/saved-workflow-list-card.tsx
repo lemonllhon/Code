@@ -3,9 +3,9 @@ import type {
   ToolCallRow,
   ToolCallSavedWorkflowListDisplay,
 } from "@lcode/shared/lcode-protocol-v4";
-import { ListSavedWorkflowsToolCallBlock } from "@/ToolCallBlocks/renderers/list-saved-workflows.js";
-import { buildToolDisplayModel } from "@/lib/toolDisplay.js";
-import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
+import { ListSavedWorkflowsToolCallBlock } from "@/features/tool-calls/renderers/ListSavedWorkflowsToolRenderer.js";
+import { buildToolDisplayModel } from "@/features/tool-calls/model/toolDisplay.js";
+import { toolCallRowToLegacyNode } from "@/features/conversation/timeline/toolCallRowAdapter.js";
 
 export function SavedWorkflowListCardFixture() {
   const [scenario, setScenario] = useState("empty");

@@ -7,26 +7,26 @@ import {
   type RemoteDeviceDefinition,
   type RemoteDeviceMutationResult,
 } from "@lcode/shared";
-import { RemoteDevicesSection } from "@/settings/RemoteDevicesSection.js";
-import { useRemoteDeviceManagement } from "@/hooks/useRemoteDeviceManagement.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { TabStoreProvider, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { RemoteDevicesSection } from "@/features/settings/remote-control/RemoteDevicesSection.js";
+import { useRemoteDeviceManagement } from "@/features/settings/remote-control/hooks/useRemoteDeviceManagement.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { TabStoreProvider, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ConfirmDialogHost } from "@/ConfirmDialog.js";
-import { WorkspaceSettingsLayer } from "@/root/WorkspaceSettingsLayer.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
+import { ConfirmDialogHost } from "@/shared/components/ConfirmDialog.js";
+import { WorkspaceSettingsLayer } from "@/features/app-shell/bootstrap/WorkspaceSettingsLayer.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { setPendingSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
 import {
   buildWorkspaceSessionKey,
   createRemoteTargetFromSnapshot,
-} from "@/lib/remoteWorkspaceHistory.js";
+} from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
 import { platform } from "./git-backup-platform.js";
-import { useReconnectingRemoteWorkspaceLogs } from "@/root/useReconnectingRemoteWorkspaceLogs.js";
-import "@/styles.css";
+import { useReconnectingRemoteWorkspaceLogs } from "@/features/app-shell/bootstrap/useReconnectingRemoteWorkspaceLogs.js";
+import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 const logListeners = new Set<(entry: import("@lcode/shared").RemoteConnectionRuntimeLog) => void>();

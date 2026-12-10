@@ -4,7 +4,7 @@ import { useOwnerDocument } from "./owner-document.js";
 import * as React from "react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 function Popover({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;

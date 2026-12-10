@@ -6,19 +6,19 @@ import {
   type SessionImportScan,
   type SessionImportRequest,
 } from "@lcode/shared";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { MigrationSection } from "@/settings/MigrationSection.js";
-import { OnboardingSessionsStep } from "@/onboarding/OnboardingFlowParts.js";
-import { useSessionMigration } from "@/hooks/useSessionMigration.js";
-import { groupSessionMigrationCandidates } from "@/onboarding/sessionMigrationGroups.js";
-import { useOnboardingMigration } from "@/onboarding/useOnboardingMigration.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { MigrationSection } from "@/features/settings/prompts-memory/MigrationSection.js";
+import { OnboardingSessionsStep } from "@/features/onboarding/OnboardingFlowParts.js";
+import { useSessionMigration } from "@/features/settings/prompts-memory/hooks/useSessionMigration.js";
+import { groupSessionMigrationCandidates } from "@/features/onboarding/sessionMigrationGroups.js";
+import { useOnboardingMigration } from "@/features/onboarding/useOnboardingMigration.js";
 import { Button } from "@/components/ui/button.js";
-import { applyTheme } from "@/useTheme.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const query = new URLSearchParams(location.search);
 const fixture = {

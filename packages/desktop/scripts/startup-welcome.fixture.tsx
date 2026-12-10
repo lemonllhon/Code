@@ -2,15 +2,18 @@ import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
 import type { IServiceAccessor } from "@lcode/services";
 import type { IPlatformService } from "@lcode/shared";
-import { WelcomeScreen, type LoginCompleteReason } from "../../ui/src/WelcomeScreen.js";
-import { resolveStartupSurface } from "../../ui/src/root/startupSurface.js";
-import { ServiceProvider } from "../../ui/src/hooks/useServices.js";
-import { PlatformProvider } from "../../ui/src/hooks/usePlatform.js";
-import { StoreProvider } from "../../ui/src/store/StoreProvider.js";
-import { LCodeIntlProvider } from "../../ui/src/i18n/IntlProvider.js";
+import {
+  WelcomeScreen,
+  type LoginCompleteReason,
+} from "../../ui/src/features/app-shell/WelcomeScreen.js";
+import { resolveStartupSurface } from "../../ui/src/features/app-shell/bootstrap/startupSurface.js";
+import { ServiceProvider } from "../../ui/src/shared/hooks/useServices.js";
+import { PlatformProvider } from "../../ui/src/shared/hooks/usePlatform.js";
+import { StoreProvider } from "../../ui/src/shared/store/StoreProvider.js";
+import { LCodeIntlProvider } from "../../ui/src/shared/i18n/IntlProvider.js";
 import { notifyStartupSurface } from "../src/renderer/src/startup/bridge.js";
 import { saveStartupSceneImage } from "../src/renderer/src/startup/sceneImages.js";
-import "../../ui/src/styles.css";
+import "../../ui/src/styles/index.css";
 
 const reasons: LoginCompleteReason[] = [];
 const services = {

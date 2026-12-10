@@ -4,9 +4,9 @@ import {
   type ConversationSnapshot,
   type V4ConversationSubscribeResult,
 } from "@lcode/shared/lcode-protocol-v4";
-import { ConversationProjectionStore } from "@/v4/conversationProjectionStore.js";
-import type { ConversationTransport } from "@/v4/transport.js";
-import type { SessionLease } from "@/v4/sessionDataLayer.js";
+import { ConversationProjectionStore } from "@/features/conversation/timeline/conversationProjectionStore.js";
+import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
+import type { SessionLease } from "@/features/conversation/transport/sessionDataLayer.js";
 import { progressRun, type ProgressScenario } from "./workflow-execution-progress-data.js";
 
 const topic = "conversation/fixture-parent";

@@ -66,7 +66,7 @@ test(
       `
     import {createMessagePortServiceConnection} from '@lcode/client';
     import {InternalChannels} from '@lcode/shared';
-    import {DatabaseStartupAdmission} from ${source("src/renderer/src/databaseStartupAdmission.ts")};
+    import {DatabaseStartupAdmission} from ${source("src/renderer/src/platform/databaseStartupAdmission.ts")};
     const {ipcRenderer}=require('electron');
     const admission=new DatabaseStartupAdmission();let connected=false;
     document.body.innerHTML='<p id="status">preparing</p><textarea id="draft"></textarea>';

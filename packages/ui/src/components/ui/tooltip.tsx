@@ -4,7 +4,7 @@ import { useOwnerDocument } from "./owner-document.js";
 import * as React from "react";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 function TooltipProvider({
   delayDuration = 0,

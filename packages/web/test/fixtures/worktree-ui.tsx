@@ -17,12 +17,12 @@ import {
   type GitRepositorySummary,
   type ProjectDefinition,
 } from "@lcode/shared";
-import { WorktreeBadge } from "@/worktree/WorktreeBadge.js";
+import { WorktreeBadge } from "@/features/worktree/WorktreeBadge.js";
 import { WorktreeFixtureProviders } from "./worktree-fixture-providers.js";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
-import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
-import { useActiveExecutionWorkspace } from "@/hooks/useActiveExecutionWorkspace.js";
-import { useFileMentionProvider } from "@/mentions/providers/fileMentionProvider.js";
+import { useDraftExecutionStore } from "@/features/worktree/store/draftExecutionStore.js";
+import { useWorktreeLifecycleStore } from "@/features/worktree/store/worktreeLifecycleStore.js";
+import { useActiveExecutionWorkspace } from "@/features/worktree/hooks/useActiveExecutionWorkspace.js";
+import { useFileMentionProvider } from "@/features/composer/mentions/providers/fileMentionProvider.js";
 import { services as sessionServices } from "./git-session-refresh-runtime.js";
 import { services as layoutServices } from "./mobile-layout-data.js";
 import { WorktreeWorkflowScenario } from "./worktree-ui-scenarios.js";
@@ -35,7 +35,7 @@ import {
 } from "./worktree-fork-preparation.js";
 import { createReviewWorkspaceFixture } from "./review-workspace-service.js";
 import { installWorktreeManagementAudit } from "./worktree-management-audit.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const origin = "/fixture/repo";
 const actual = "/fixture/worktrees/task";

@@ -2,21 +2,27 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppSettings, ProjectMutationRequest } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { useSettings } from "@/hooks/useSettingService.js";
-import { useTabPersistence } from "@/hooks/useTabPersistence.js";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { buildWorkspaceProjectMenuTabs } from "@/workspaceProjectMenu.js";
-import { useRootWorkspaceActions } from "@/root/useRootWorkspaceActions.js";
-import { restorePersistedRemoteWorkspaceSessions } from "@/root/remoteWorkspaceSessionPersistence.js";
-import { isWorkspaceTab } from "@/store/tabStore.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
+import { useTabPersistence } from "@/features/app-shell/hooks/useTabPersistence.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import {
+  TabStoreProvider,
+  useTabStore,
+  useTabStoreApi,
+} from "@/features/app-shell/store/TabStoreProvider.js";
+import { buildWorkspaceProjectMenuTabs } from "@/features/sidebar/workspaceProjectMenu.js";
+import { useRootWorkspaceActions } from "@/features/app-shell/bootstrap/useRootWorkspaceActions.js";
+import { restorePersistedRemoteWorkspaceSessions } from "@/features/app-shell/bootstrap/remoteWorkspaceSessionPersistence.js";
+import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
-const Root = lazy(() => import("@/Root.js").then((module) => ({ default: module.Root })));
+const Root = lazy(() =>
+  import("@/features/app-shell/Root.js").then((module) => ({ default: module.Root })),
+);
 const origin = new URLSearchParams(location.search).get("settingsOrigin")!;
 const pending = () => new Promise<never>(() => {});
 const dispose = () => ({ dispose() {} });

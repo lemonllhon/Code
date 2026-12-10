@@ -2,10 +2,10 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProviderSettingsFacade, ProviderApiKey } from "../../../provider/src/index.js";
 import { createProviderSettingsService } from "../../../services/src/model-provider/providerFacadeServices.js";
-import { probeProviderApiKeys } from "@/hooks/providerApiKeyProbe.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { ProviderApiKeyManagerDialog } from "@/settings/model-provider-section/ProviderApiKeyManagerDialog.js";
-import "@/styles.css";
+import { probeProviderApiKeys } from "@/features/settings/providers/hooks/providerApiKeyProbe.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { ProviderApiKeyManagerDialog } from "@/features/settings/providers/section/ProviderApiKeyManagerDialog.js";
+import "@/styles/index.css";
 
 // 真实弹窗、hook、Service、八路检测池和 fetch；只使用合成数据及本地拦截的网络。
 let saved: readonly ProviderApiKey[] = [];

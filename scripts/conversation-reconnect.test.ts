@@ -9,9 +9,9 @@ import {
   type DeliveryProfileName,
 } from "../packages/shared/src/lcode-protocol-v4/index.js";
 import { ConversationTopicPublisher } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/conversation-topic-publisher.js";
-import { ConversationProjectionStore } from "../packages/ui/src/v4/conversationProjectionStore.js";
-import { ReplaceableConversationTransport } from "../packages/ui/src/v4/replaceableConversationTransport.js";
-import type { ConversationTransport } from "../packages/ui/src/v4/transport.js";
+import { ConversationProjectionStore } from "../packages/ui/src/features/conversation/timeline/conversationProjectionStore.js";
+import { ReplaceableConversationTransport } from "../packages/ui/src/features/conversation/transport/replaceableConversationTransport.js";
+import type { ConversationTransport } from "../packages/ui/src/features/conversation/transport/transport.js";
 
 const timeoutMs = PROTOCOL_V4_LIMITS.logicalFrameAssemblyTimeoutMs;
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));

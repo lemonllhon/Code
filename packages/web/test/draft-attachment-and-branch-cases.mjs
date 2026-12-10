@@ -5,7 +5,10 @@ export async function runDraftAttachmentCases({ t, page, url }) {
   await t.test("浏览器附件使用有界 File 切片校验与上传，取消后终止同一事务", async () => {
     await page.goto(new URL("/", url).href, { waitUntil: "commit" });
     const source = fileURLToPath(
-      new URL("../../ui/src/v4/attachmentUploadTransaction.ts", import.meta.url),
+      new URL(
+        "../../ui/src/features/conversation/timeline/attachmentUploadTransaction.ts",
+        import.meta.url,
+      ),
     );
     const result = await page.evaluate(
       async (url) => {

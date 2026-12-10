@@ -3,15 +3,15 @@ import { createRoot } from "react-dom/client";
 import { appSettingsSchema } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
 import type { ConversationRow } from "@lcode/shared/lcode-protocol-v4";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
-import { ChatPromptEditor } from "@/prompt-editor/ChatPromptEditor.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { ConversationTimeline } from "@/features/conversation/timeline/ConversationTimeline.js";
+import { ChatPromptEditor } from "@/features/composer/editor/ChatPromptEditor.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 
@@ -73,7 +73,12 @@ const SKILL_CATALOG = [
 ];
 
 const WORKSPACE_FILES = [
-  { name: "README.md", path: `${WORKSPACE_PATH}/README.md`, relativePath: "README.md", type: "file" as const },
+  {
+    name: "README.md",
+    path: `${WORKSPACE_PATH}/README.md`,
+    relativePath: "README.md",
+    type: "file" as const,
+  },
   {
     name: "ChatPromptEditor.tsx",
     path: `${WORKSPACE_PATH}/src/ChatPromptEditor.tsx`,

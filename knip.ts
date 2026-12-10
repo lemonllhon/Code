@@ -47,10 +47,10 @@ const config: KnipConfig = {
         "electron-builder.config.js",
         // HTML link 引入的启动页样式；JS 入口已由 Vite 插件识别。
         "src/renderer/src/startup/startup.css",
-        "src/renderer/src/cua-permission-panel.css",
-        "src/renderer/src/desktop-dialog.tsx",
-        "src/renderer/cuaPermissionPanel.ts",
-        "src/renderer/src/resource-manager.tsx",
+        "src/renderer/src/windows/cua-permission/cua-permission-panel.css",
+        "src/renderer/src/entries/desktop-dialog.tsx",
+        "src/renderer/src/entries/cua-permission-panel.ts",
+        "src/renderer/src/entries/resource-manager.tsx",
         "src/shared/armsRumShared.ts",
         "scripts/startup-settings.fixture.tsx",
         "scripts/startup-welcome.fixture.tsx",
@@ -104,10 +104,10 @@ const config: KnipConfig = {
     "packages/services": { entry: ["src/**/module.ts", "src/**/contract.example.ts"] },
     // Node 的 TSX 单测由 --import tsx 执行，不能按普通产品组件判定为孤立代码。
     "packages/ui": {
-      entry: ["src/**/*.test.tsx", "src/hooks/useWorkspaceTaskLists.ts"],
+      entry: ["src/**/*.test.tsx", "src/features/sidebar/hooks/useWorkspaceTaskLists.ts"],
     },
     "packages/web": {
-      entry: [...webEntries, "src/remote/rootRecoveryEntry.ts"],
+      entry: [...webEntries, "src/features/remote-pairing/rootRecoveryEntry.ts"],
       ignoreDependencies: ["tailwindcss"],
     },
     "packages/provider-node": {

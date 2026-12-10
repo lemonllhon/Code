@@ -8,13 +8,13 @@ import {
   type IPlatformService,
   type StartupAnimationUpdate,
 } from "@lcode/shared";
-import { ServiceProvider } from "../../ui/src/hooks/useServices.js";
-import { PlatformProvider } from "../../ui/src/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "../../ui/src/i18n/IntlProvider.js";
+import { ServiceProvider } from "../../ui/src/shared/hooks/useServices.js";
+import { PlatformProvider } from "../../ui/src/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "../../ui/src/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "../../ui/src/components/ui/tooltip.js";
-import { StartupAnimationSettingsSection } from "../../ui/src/settings/StartupAnimationSettingsSection.js";
-import { WallpaperSettingsSection } from "../../ui/src/settings/WallpaperSettingsSection.js";
-import { WorkspaceShellSurface } from "../../ui/src/app-shell/WorkspaceShellSurface.js";
+import { StartupAnimationSettingsSection } from "../../ui/src/features/settings/appearance/StartupAnimationSettingsSection.js";
+import { WallpaperSettingsSection } from "../../ui/src/features/settings/appearance/WallpaperSettingsSection.js";
+import { WorkspaceShellSurface } from "../../ui/src/features/app-shell/layout/WorkspaceShellSurface.js";
 import {
   getBuiltinWallpaperUrl,
   getStartupAnimationPresets,
@@ -24,7 +24,7 @@ import { mountStartupScenePreview } from "../src/renderer/src/startup/scene.js";
 import { mountAemeathWallpaper } from "../src/renderer/src/startup/aemeathWallpaper.js";
 import { validateStartupSceneMedia } from "../src/renderer/src/startup/sceneResource.js";
 import { saveStartupSceneImage } from "../src/renderer/src/startup/sceneImages.js";
-import "../../ui/src/styles.css";
+import "../../ui/src/styles/index.css";
 
 let settings = appSettingsSchema.parse(
   JSON.parse(localStorage.getItem("startup-settings-fixture") ?? "{}"),

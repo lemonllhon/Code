@@ -5,15 +5,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./controls": "./src/components/controls/index.ts",
-    "./controls.css": "./src/controls.css",
+    "./controls.css": "./src/styles/controls.css",
     "./brand-logo": "./src/components/ui/LCodeAboutLogo.tsx",
-    "./ui-font-size": "./src/lib/uiFontSize.ts",
-    "./useTheme": "./src/useTheme.ts",
-    "./theme-config": "./src/themeConfig.ts",
-    "./conversation-share-readonly": "./src/v4/ConversationShareReadonlyTimeline.tsx",
-    "./oauth-provider-icon": "./src/lib/oauthProviderIcon.tsx",
-    "./e2e-store-bridge": "./src/lib/e2eStoreBridgeBootstrap.ts",
-    "./styles.css": "./src/styles.css",
+    "./ui-font-size": "./src/styles/uiFontSize.ts",
+    "./useTheme": "./src/styles/useTheme.ts",
+    "./theme-config": "./src/styles/themeConfig.ts",
+    "./conversation-share-readonly": "./src/features/conversation/share/ConversationShareReadonlyTimeline.tsx",
+    "./oauth-provider-icon": "./src/features/settings/providers/components/OAuthProviderIcon.tsx",
+    "./e2e-store-bridge": "./src/shared/lib/e2eStoreBridgeBootstrap.ts",
+    "./styles.css": "./src/styles/index.css",
     "./replay": "./src/replay.ts"
   },
   "scripts": {

@@ -10,25 +10,28 @@ import {
   type LCodeElicitationRequest,
   type LCodePermissionRequest,
 } from "@lcode/shared";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { ElicitationDialog } from "@/ElicitationDialog.js";
-import { PermissionDialog } from "@/PermissionDialog.js";
-import { GitGraphPane } from "@/git-graph/GitGraphPane.js";
-import { AutomationsSection } from "@/settings/AutomationsSection.js";
-import { PluginStoreListView, type PluginStoreSegment } from "@/settings/PluginStoreListView.js";
-import { SettingsSegmentedTabs } from "@/settings/SettingsSegmentedTabs.js";
-import { UsageStatsTabs } from "@/settings/usage-stats/UsageStatsTabs.js";
-import { AppUsagePanel } from "@/settings/usage-stats/AppUsagePanel.js";
-import type { UsageStatsSectionTab } from "@/settings/UsageStatsSection.js";
-import { applyTheme, THEME_OPTIONS, type Theme } from "@/useTheme.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { ElicitationDialog } from "@/features/conversation/interactions/ElicitationDialog.js";
+import { PermissionDialog } from "@/features/conversation/interactions/PermissionDialog.js";
+import { GitGraphPane } from "@/features/git/graph/GitGraphPane.js";
+import { AutomationsSection } from "@/features/settings/automations/AutomationsSection.js";
+import {
+  PluginStoreListView,
+  type PluginStoreSegment,
+} from "@/features/settings/plugins-mcp/PluginStoreListView.js";
+import { SettingsSegmentedTabs } from "@/features/settings/shell/SettingsSegmentedTabs.js";
+import { UsageStatsTabs } from "@/features/settings/usage-stats/UsageStatsTabs.js";
+import { AppUsagePanel } from "@/features/settings/usage-stats/AppUsagePanel.js";
+import type { UsageStatsSectionTab } from "@/features/settings/usage-stats/UsageStatsSection.js";
+import { applyTheme, THEME_OPTIONS, type Theme } from "@/styles/useTheme.js";
 import { platform, services as baseServices, workspacePath } from "./mobile-layout-data.js";
 const query = new URLSearchParams(location.search);
 const initialTheme =

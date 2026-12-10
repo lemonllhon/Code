@@ -2,11 +2,11 @@
 import { useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "@/components/ui/button.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { useGitBackupOnboarding } from "@/hooks/useGitBackupOnboarding.js";
-import { GitBackupWelcomeView } from "@/GitBackupWelcomeDialog.js";
-import { GitBackupSectionController } from "@/settings/GitBackupSection.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { useGitBackupOnboarding } from "@/features/settings/backup/hooks/useGitBackupOnboarding.js";
+import { GitBackupWelcomeView } from "@/features/git/backup/GitBackupWelcomeDialog.js";
+import { GitBackupSectionController } from "@/features/settings/backup/GitBackupSection.js";
 import { fixture, platform, workspace, type Operation } from "./git-backup-service.js";
 import "@lcode/ui/styles.css";
 

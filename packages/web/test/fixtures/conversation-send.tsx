@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- 发送夹具同时覆盖 composer、工作树准备与时间线故障注入，保持一个可复用浏览器入口。 */
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { useConversationShareSelectionStore } from "@/store/conversationShareSelectionStore.js";
-import { useWorktreeSettingsNavigation } from "@/store/worktreeSidebarStore.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { useConversationShareSelectionStore } from "@/features/conversation/share/conversationShareSelectionStore.js";
+import { useWorktreeSettingsNavigation } from "@/features/worktree/store/worktreeSidebarStore.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView, WorktreeBinding } from "@lcode/services";
@@ -12,67 +12,72 @@ import type {
   ConversationRow,
 } from "@lcode/shared/lcode-protocol-v4";
 import type { SessionPhase } from "@lcode/shared/lcode-protocol-v4";
-import { currentSessionPetSummary } from "@/pet-market/currentSessionPetSummary.js";
-import type { ConversationStoreStatus } from "@/v4/conversationProjectionStore.js";
-import { useGitFailureComposerBridge } from "@/hooks/useGitFailureHandoff.js";
-import { GitFailureAction } from "@/git-action-menu/GitFailureAction.js";
-import { ConversationComposer } from "@/v4/ConversationComposer.js";
-import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
-import { createCommandEnvelope } from "@/v4/commandFactory.js";
+import { currentSessionPetSummary } from "@/features/pet-market/currentSessionPetSummary.js";
+import type { ConversationStoreStatus } from "@/features/conversation/timeline/conversationProjectionStore.js";
+import { useGitFailureComposerBridge } from "@/features/git/hooks/useGitFailureHandoff.js";
+import { GitFailureAction } from "@/features/git/action-menu/GitFailureAction.js";
+import { ConversationComposer } from "@/features/conversation/timeline/ConversationComposer.js";
+import { ConversationTimeline } from "@/features/conversation/timeline/ConversationTimeline.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
+import { useDraftExecutionStore } from "@/features/worktree/store/draftExecutionStore.js";
+import { createCommandEnvelope } from "@/features/conversation/transport/commandFactory.js";
 import {
   DraftWorktreeConversation,
   hasDraftWorktreePreparation,
   SessionWorktreePreparation,
-} from "@/worktree/WorktreeConversationPreparation.js";
-import { createComposerSubmissionConfig } from "@/v4/composer/composerSubmissionConfig.js";
-import { updateDraftModelSelectionOption } from "@/v4/composer/draftModelSelection.js";
-import { persistV4ComposerDraft, type V4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider, useTabStore } from "@/store/TabStoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+} from "@/features/worktree/WorktreeConversationPreparation.js";
+import { createComposerSubmissionConfig } from "@/features/composer/core/composerSubmissionConfig.js";
+import { updateDraftModelSelectionOption } from "@/features/composer/core/draftModelSelection.js";
+import {
+  persistV4ComposerDraft,
+  type V4ComposerDraft,
+} from "@/features/composer/core/composerDraftStore.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TabStoreProvider, useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import {
   V4ConversationContext,
   type V4ConversationContextValue,
-} from "@/v4/V4ConversationContext.js";
-import { LiveOutputRateRegistry } from "@/v4/composer/liveOutputRateRegistry.js";
-import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
-import type { ConversationTransport } from "@/v4/transport.js";
-import type { ConversationDropTargetController } from "@/v4/composer/conversationDropTarget.js";
+} from "@/features/conversation/timeline/V4ConversationContext.js";
+import { LiveOutputRateRegistry } from "@/features/composer/core/liveOutputRateRegistry.js";
+import { SessionDataLayer } from "@/features/conversation/transport/sessionDataLayer.js";
+import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
+import type { ConversationDropTargetController } from "@/features/composer/core/conversationDropTarget.js";
 import { platform } from "./git-backup-platform.js";
-import { WorktreeManagementActions } from "@/worktree/WorktreeManagementActions.js";
+import { WorktreeManagementActions } from "@/features/worktree/WorktreeManagementActions.js";
 import { createReviewWorkspaceFixture } from "./review-workspace-service.js";
 import { installRemoteDirectoryAttachmentBridge } from "./remote-directory-attachment-bridge.js";
 import "@lcode/ui/styles.css";
 import { PipelineRowsFixture } from "./pipeline-rows.js";
 import { PermissionModeFixture } from "./permission-mode-switch.js";
 import { RoutingRetrySessionsFixture } from "./routing-retry-sessions.js";
-import { applyTheme, isThemeValue } from "@/useTheme.js";
-import { QuickConversationSurface } from "@/quick-conversation/QuickConversationSurface.js";
-import { DesktopPetProvider } from "@/pet-market/DesktopPetProvider.js";
+import { applyTheme, isThemeValue } from "@/styles/useTheme.js";
+import { QuickConversationSurface } from "@/features/command-center/quick-conversation/QuickConversationSurface.js";
+import { DesktopPetProvider } from "@/features/pet-market/DesktopPetProvider.js";
 import {
   installInlineQuickConversationPlatform,
   installQuickConversationFixture,
 } from "./quick-conversation-fixture.js";
 import { installNativeQuickConversationPlatform } from "./quick-conversation-native-platform.js";
-import { PetSettingsSection } from "@/settings/PetSettingsSection.js";
-import { RemoteBrowserNavigationScopeContext } from "@/hooks/useRemoteBrowserNavigationPersistence.js";
+import { PetSettingsSection } from "@/features/settings/general/PetSettingsSection.js";
+import { RemoteBrowserNavigationScopeContext } from "@/features/browser-use/hooks/useRemoteBrowserNavigationPersistence.js";
 import { petDisplayModeSchema, type AppSettings } from "@lcode/shared";
-import { shouldIgnoreEscapeForStopGeneration } from "@/v4/composer/escapeStop.js";
+import { shouldIgnoreEscapeForStopGeneration } from "@/features/composer/core/escapeStop.js";
 import { useSessionReferenceDragFixture } from "./session-reference-drag.js";
 import { sidebarExecutionSetFixture } from "./sidebar-execution-set-service.js";
-import { DraftWorkspaceExecutionControls } from "@/worktree/DraftWorkspaceExecutionControls.js";
-import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
+import { DraftWorkspaceExecutionControls } from "@/features/worktree/DraftWorkspaceExecutionControls.js";
+import { ChatEmptyWorkspacePreviewMenu } from "@/features/conversation/components/ChatEmptyState.js";
 
 const query = new URLSearchParams(location.search);
 const projectless = query.has("projectless");
 const worktreeRecovery = query.has("worktree-recovery");
 const ownerRecovery = query.has("owner-recovery") || worktreeRecovery;
 const FixtureSessionPane =
-  projectless || ownerRecovery ? (await import("@/v4/SessionPane.js")).SessionPane : null;
+  projectless || ownerRecovery
+    ? (await import("@/features/conversation/timeline/SessionPane.js")).SessionPane
+    : null;
 const ShareTimeline = query.has("shareUserMessages")
   ? (await import("@lcode/ui/conversation-share-readonly")).ConversationShareReadonlyTimeline
   : null;

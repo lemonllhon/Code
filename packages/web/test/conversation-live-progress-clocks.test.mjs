@@ -82,7 +82,10 @@ test(
             {
               toolCallId: "read-1",
               toolName: "Read",
-              input: { file_path: "packages/ui/src/v4/ConversationLiveProcessRow.tsx" },
+              input: {
+                file_path:
+                  "packages/ui/src/features/conversation/timeline/ConversationLiveProcessRow.tsx",
+              },
             },
             "turn-2",
             baseNow + 500,
@@ -152,9 +155,9 @@ test(
                   stdoutBytes: 120,
                   stderrBytes: 0,
                   outputPreview: {
-                    text: "\u001b[32m@lcode/ui:typecheck\u001b[0m\nChecking packages/ui/src/v4/ConversationLiveProcessRow.tsx\n",
+                    text: "\u001b[32m@lcode/ui:typecheck\u001b[0m\nChecking packages/ui/src/features/conversation/timeline/ConversationLiveProcessRow.tsx\n",
                     fullText:
-                      "@lcode/ui:typecheck\nChecking packages/ui/src/v4/ConversationLiveProcessRow.tsx\n",
+                      "@lcode/ui:typecheck\nChecking packages/ui/src/features/conversation/timeline/ConversationLiveProcessRow.tsx\n",
                     totalLines: 2,
                     totalBytes: 120,
                     linesEstimated: false,
@@ -168,7 +171,7 @@ test(
             await bashTail.waitFor({ timeout: 10_000 });
             assert.equal(
               (await bashTail.textContent())?.trim(),
-              "Checking packages/ui/src/v4/ConversationLiveProcessRow.tsx",
+              "Checking packages/ui/src/features/conversation/timeline/ConversationLiveProcessRow.tsx",
             );
 
             // 3. 失焦但页面仍可见（document.hidden === false）时，运行中轮次与单工具 1Hz 计时器必须继续推进而非冻结

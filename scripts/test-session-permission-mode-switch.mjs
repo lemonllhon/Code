@@ -30,7 +30,12 @@ function run(args, env = {}) {
 let code = await run(["--import", "tsx", "--test", ...tests]);
 if (!code)
   code = await run(
-    ["--import", "tsx", "--test", "packages/ui/src/v4/composer/composerPermissionGrant.test.ts"],
+    [
+      "--import",
+      "tsx",
+      "--test",
+      "packages/ui/src/features/composer/core/composerPermissionGrant.test.ts",
+    ],
     {
       TSX_TSCONFIG_PATH: "packages/ui/tsconfig.json",
     },

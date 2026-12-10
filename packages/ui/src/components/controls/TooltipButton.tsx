@@ -1,7 +1,10 @@
 import type { ComponentProps, ReactNode } from "react";
-import { ControlHintTooltip, useHasSharedTooltipProvider } from "../../ControlHintTooltip.js";
-import { cn } from "../lib/utils.js";
-import { Button } from "../ui/button.js";
+import {
+  ControlHintTooltip,
+  useHasSharedTooltipProvider,
+} from "@/shared/components/ControlHintTooltip.js";
+import { cn } from "@/shared/lib/utils.js";
+import { Button } from "@/components/ui/button.js";
 
 export interface TooltipButtonProps extends Omit<ComponentProps<typeof Button>, "title"> {
   /** 悬浮与键盘聚焦时展示的主题化提示文案，取代浏览器原生 title 气泡。 */

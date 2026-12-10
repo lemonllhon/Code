@@ -30,17 +30,17 @@ nodes:
     label: Side chat creation, immutable inherited context and resource navigation
     aliases: [辅助对话, 侧边辅助会话, 副屏, selection side chat, createSelectionSideSession]
     codeSeeds:
-      - file: packages/ui/src/hooks/useAppPanels.ts
+      - file: packages/ui/src/features/app-shell/hooks/useAppPanels.ts
         symbol: useAppPanels
-      - file: packages/ui/src/lib/selectionSideChatCreation.ts
+      - file: packages/ui/src/features/conversation/model/selectionSideChatCreation.ts
         symbol: applySelectionSideChatCreation
-      - file: packages/ui/src/v4/pendingCommandRegistry.ts
+      - file: packages/ui/src/features/conversation/transport/pendingCommandRegistry.ts
         symbol: pendingCommandRegistry
-      - file: packages/ui/src/app-shell/AnimatedSidePanePanel.tsx
+      - file: packages/ui/src/features/app-shell/side-pane/AnimatedSidePanePanel.tsx
         symbol: AnimatedSidePanePanel
-      - file: packages/ui/src/app-shell/SidePaneTabOverview.tsx
+      - file: packages/ui/src/features/app-shell/side-pane/SidePaneTabOverview.tsx
         symbol: SidePaneTabOverview
-      - file: packages/ui/src/app-shell/sidePaneTabDescription.ts
+      - file: packages/ui/src/features/app-shell/side-pane/sidePaneTabDescription.ts
         symbol: getSidePaneTabDescription
       - file: apps/lcode-cli/packages/core/src/runtime/methods/session-fork.ts
         symbol: createSelectionSideConversation
@@ -114,7 +114,7 @@ nodes:
         symbol: createNativeCompactionFetch
       - file: packages/shared/src/lcode-protocol-v4/cache-coverage.ts
         symbol: advanceCacheCoverage
-      - file: packages/ui/src/chat-input-toolbar/display.tsx
+      - file: packages/ui/src/features/composer/toolbar/ToolbarDisplay.tsx
         symbol: ChatApiRetryStatus
     invariants:
       - "Original Runtime owns compaction; working budgets do not rewrite model capacity, reasoning, provider configuration or recall rules."
@@ -212,9 +212,9 @@ nodes:
     label: Delete uninstalled personal marketplace catalog entries
     aliases: [个人插件, 个人市场, 删除插件, 重新添加市场源, marketplace plugin removal]
     codeSeeds:
-      - file: packages/ui/src/settings/PluginStorePage.tsx
+      - file: packages/ui/src/features/settings/plugins-mcp/PluginStorePage.tsx
         symbol: PluginStorePage
-      - file: packages/ui/src/settings/PluginStoreCard.tsx
+      - file: packages/ui/src/features/settings/plugins-mcp/PluginStoreCard.tsx
         symbol: PluginStoreItemMenu
       - file: packages/shared/src/lcode-protocol/index.ts
         symbol: lcodePluginsMarketplaceRemoveParamsSchema
@@ -233,15 +233,15 @@ nodes:
     label: Codex Pets marketplace and local pet appearance library
     aliases: [宠物市场, Codex Pets, codeg 宠物市场, 九种动作, 宠物下载, 宠物外观]
     codeSeeds:
-      - file: packages/ui/src/pet-market/PetMarketDialog.tsx
+      - file: packages/ui/src/features/pet-market/PetMarketDialog.tsx
         symbol: PetMarketDialog
-      - file: packages/ui/src/hooks/usePetMarket.ts
+      - file: packages/ui/src/features/pet-market/hooks/usePetMarket.ts
         symbol: usePetMarket
-      - file: packages/ui/src/hooks/usePetDisplaySettings.ts
+      - file: packages/ui/src/features/pet-market/hooks/usePetDisplaySettings.ts
         symbol: usePetDisplaySettings
       - file: packages/shared/src/petMarket.ts
         symbol: petDisplaySurfaces
-      - file: packages/ui/src/store/petLibraryStore.ts
+      - file: packages/ui/src/features/pet-market/store/petLibraryStore.ts
         symbol: createPetLibraryStore
       - file: packages/shared/src/petMarket.ts
         symbol: petLibraryCommandSchema
@@ -270,29 +270,29 @@ nodes:
         宠物能力入口,
       ]
     codeSeeds:
-      - file: packages/ui/src/quick-conversation/QuickConversationSurface.tsx
+      - file: packages/ui/src/features/command-center/quick-conversation/QuickConversationSurface.tsx
         symbol: QuickConversationSurface
-      - file: packages/ui/src/quick-conversation/QuickConversationActivity.tsx
+      - file: packages/ui/src/features/command-center/quick-conversation/QuickConversationActivity.tsx
         symbol: QuickConversationActivity
-      - file: packages/ui/src/hooks/useGlobalTaskList.ts
+      - file: packages/ui/src/features/sidebar/hooks/useGlobalTaskList.ts
         symbol: useGlobalTaskList
-      - file: packages/ui/src/hooks/useQuickConversationWindow.ts
+      - file: packages/ui/src/features/command-center/hooks/useQuickConversationWindow.ts
         symbol: useQuickConversationWindow
-      - file: packages/ui/src/hooks/useAttachedQuickWindow.ts
+      - file: packages/ui/src/features/command-center/hooks/useAttachedQuickWindow.ts
         symbol: useAttachedQuickWindow
-      - file: packages/ui/src/hooks/useDesktopPetWindow.ts
+      - file: packages/ui/src/features/pet-market/hooks/useDesktopPetWindow.ts
         symbol: useDesktopPetWindow
-      - file: packages/ui/src/hooks/useDesktopPetInputRegions.ts
+      - file: packages/ui/src/features/pet-market/hooks/useDesktopPetInputRegions.ts
         symbol: useDesktopPetInputRegions
-      - file: packages/ui/src/pet-market/currentSessionPetActivity.ts
+      - file: packages/ui/src/features/pet-market/currentSessionPetActivity.ts
         symbol: currentSessionPetActivity
-      - file: packages/ui/src/pet-market/currentSessionPetSummary.ts
+      - file: packages/ui/src/features/pet-market/currentSessionPetSummary.ts
         symbol: currentSessionPetSummary
-      - file: packages/ui/src/pet-market/PetTaskBubble.tsx
+      - file: packages/ui/src/features/pet-market/PetTaskBubble.tsx
         symbol: PetTaskBubble
-      - file: packages/ui/src/pet-market/DesktopPetSurface.tsx
+      - file: packages/ui/src/features/pet-market/DesktopPetSurface.tsx
         symbol: DesktopPetSurface
-      - file: packages/ui/src/pet-market/DesktopPetProvider.tsx
+      - file: packages/ui/src/features/pet-market/DesktopPetProvider.tsx
         symbol: DesktopPetProvider
       - file: packages/shared/src/quickConversationWindow.ts
         symbol: quickConversationWindowControlSchema
@@ -313,13 +313,13 @@ nodes:
     label: Derived Renderer resources and terminal output consumption
     aliases: [显示资源回收, 终端背压, 暖会话预算, settings lazy loading]
     codeSeeds:
-      - file: packages/ui/src/v4/sessionDataLayer.ts
+      - file: packages/ui/src/features/conversation/transport/sessionDataLayer.ts
         symbol: SessionDataLayer
-      - file: packages/ui/src/v4/windowControllerTaskListRegistry.ts
+      - file: packages/ui/src/features/conversation/transport/windowControllerTaskListRegistry.ts
         symbol: getWindowControllerTaskListRegistry
-      - file: packages/ui/src/root/LazySettingsPage.tsx
+      - file: packages/ui/src/features/app-shell/bootstrap/LazySettingsPage.tsx
         symbol: LazySettingsPage
-      - file: packages/ui/src/lib/pdfRangeRequests.ts
+      - file: packages/ui/src/features/preview/model/pdfRangeRequests.ts
         symbol: PdfRangeRequests
       - file: packages/services/src/terminal/terminalOutputFlow.ts
         symbol: TerminalOutputFlow
@@ -383,17 +383,17 @@ nodes:
     aliases:
       [远程设备, 新建远程连接, 多设备混合目录, 执行路由, remote devices, remote connection tabs]
     codeSeeds:
-      - file: packages/ui/src/hooks/useRemoteDeviceManagement.ts
+      - file: packages/ui/src/features/settings/remote-control/hooks/useRemoteDeviceManagement.ts
         symbol: useRemoteDeviceManagement
-      - file: packages/ui/src/settings/RemoteDevicesSection.tsx
+      - file: packages/ui/src/features/settings/remote-control/RemoteDevicesSection.tsx
         symbol: RemoteDevicesSection
-      - file: packages/ui/src/RemoteConnectionDialogContent.tsx
+      - file: packages/ui/src/features/remote-connection/RemoteConnectionDialogContent.tsx
         symbol: RemoteConnectionKindTabs
       - file: packages/services/src/setting/remoteDeviceMutations.ts
         symbol: applyRemoteDeviceMutation
       - file: packages/shared/src/remoteDeviceDefinitions.ts
         symbol: remoteDeviceDefinitionSchema
-      - file: packages/ui/src/WorkspaceSidebar/RemoteProjectFolderPicker.tsx
+      - file: packages/ui/src/features/sidebar/tree/RemoteProjectFolderPicker.tsx
         symbol: RemoteProjectFolderPicker
       - file: packages/desktop/src/host/windowProjectNativeRouter.ts
         symbol: createWindowProjectNativeRouter
@@ -425,7 +425,7 @@ nodes:
     label: SSH proxy selection reuses the local Settings proxy library
     aliases: [SSH代理, SSH代理模式, 复用设置代理, SSH proxy mode]
     codeSeeds:
-      - file: packages/ui/src/remote-connection/SshProxyModeField.tsx
+      - file: packages/ui/src/features/remote-connection/SshProxyModeField.tsx
         symbol: SshProxyModeField
       - file: packages/desktop/src/host/sshSettingsProxy.ts
         symbol: resolveSshSettingsProxy
@@ -465,9 +465,9 @@ nodes:
         symbol: createStartupAnimationPolicy
       - file: packages/desktop/src/renderer/src/startup/presentation.ts
         symbol: bootStartupPresentation
-      - file: packages/ui/src/root/startupSurface.ts
+      - file: packages/ui/src/features/app-shell/bootstrap/startupSurface.ts
         symbol: resolveStartupSurface
-      - file: packages/ui/src/settings/StartupAnimationSettingsSection.tsx
+      - file: packages/ui/src/features/settings/appearance/StartupAnimationSettingsSection.tsx
         symbol: StartupAnimationSettingsSection
     invariants:
       - "SettingService owns preferences; Main owns first-window eligibility; the current Renderer document owns only animation presentation."
@@ -483,13 +483,13 @@ nodes:
     label: Device-local project wallpaper
     aliases: [壁纸, 更换壁纸, 动态壁纸, wallpaper]
     codeSeeds:
-      - file: packages/ui/src/store/wallpaperStore.ts
+      - file: packages/ui/src/features/app-shell/wallpaper/store/wallpaperStore.ts
         symbol: createWallpaperStore
-      - file: packages/ui/src/hooks/useWallpaper.ts
+      - file: packages/ui/src/features/app-shell/wallpaper/hooks/useWallpaper.ts
         symbol: useWallpaper
-      - file: packages/ui/src/settings/WallpaperSettingsSection.tsx
+      - file: packages/ui/src/features/settings/appearance/WallpaperSettingsSection.tsx
         symbol: WallpaperSettingsSection
-      - file: packages/ui/src/app-shell/WorkspaceWallpaper.tsx
+      - file: packages/ui/src/features/app-shell/wallpaper/WorkspaceWallpaper.tsx
         symbol: WorkspaceWallpaper
     invariants:
       - "Wallpaper is device-local IndexedDB state with serial writes through wallpaperStore, separate from SettingService startup preferences."
@@ -517,27 +517,27 @@ nodes:
         symbol: ISidebarOrganizationService
       - file: packages/services/src/sidebar-organization/node.ts
         symbol: createSidebarOrganizationService
-      - file: packages/ui/src/hooks/useSidebarOrganization.tsx
+      - file: packages/ui/src/features/sidebar/hooks/useSidebarOrganization.tsx
         symbol: SidebarOrganizationProvider
-      - file: packages/ui/src/WorkspaceSidebar/UnifiedSidebarTree.tsx
+      - file: packages/ui/src/features/sidebar/tree/UnifiedSidebarTree.tsx
         symbol: UnifiedSidebarTree
-      - file: packages/ui/src/hooks/useUnifiedSidebarSources.ts
+      - file: packages/ui/src/features/sidebar/hooks/useUnifiedSidebarSources.ts
         symbol: useUnifiedSidebarSources
-      - file: packages/ui/src/hooks/useSidebarWorktrees.ts
+      - file: packages/ui/src/features/sidebar/hooks/useSidebarWorktrees.ts
         symbol: useSidebarWorktrees
-      - file: packages/ui/src/WorkspaceSidebar/SidebarSourceReadError.tsx
+      - file: packages/ui/src/features/sidebar/tree/SidebarSourceReadError.tsx
         symbol: SidebarSourceReadError
-      - file: packages/ui/src/WorkspaceSidebar/SidebarArchivePanel.tsx
+      - file: packages/ui/src/features/sidebar/tree/SidebarArchivePanel.tsx
         symbol: SidebarArchivePanel
-      - file: packages/ui/src/settings/project-management/ProjectManagementPanel.tsx
+      - file: packages/ui/src/features/settings/worktree-git/project-management/ProjectManagementPanel.tsx
         symbol: ProjectManagementPanel
-      - file: packages/ui/src/hooks/useProjectDeletion.ts
+      - file: packages/ui/src/features/sidebar/hooks/useProjectDeletion.ts
         symbol: useProjectDeletion
-      - file: packages/ui/src/WorkspaceSidebar/SidebarOrganizeMenu.tsx
+      - file: packages/ui/src/features/sidebar/tree/SidebarOrganizeMenu.tsx
         symbol: SidebarOrganizeMenu
-      - file: packages/ui/src/WorkspaceSidebar/sidebarFocusProjection.ts
+      - file: packages/ui/src/features/sidebar/tree/sidebarFocusProjection.ts
         symbol: projectSidebarFocus
-      - file: packages/ui/src/hooks/useSidebarTreePreferences.ts
+      - file: packages/ui/src/features/sidebar/hooks/useSidebarTreePreferences.ts
         symbol: useSidebarTreePreferences
     invariants:
       - "The profile organization service owns placement, with revision CAS, operation deduplication and atomic file commits. Renderer state is a revision-checked mirror."
@@ -569,17 +569,17 @@ nodes:
         空工作集删除,
       ]
     codeSeeds:
-      - file: packages/ui/src/ChatEmptyCreateProjectDialog.tsx
+      - file: packages/ui/src/features/conversation/components/ChatEmptyCreateProjectDialog.tsx
         symbol: ChatEmptyCreateProjectDialog
       - file: packages/shared/src/projectDefinitions.ts
         symbol: projectMutationRequestSchema
       - file: packages/services/src/setting/projectMutations.ts
         symbol: applyProjectMutation
-      - file: packages/ui/src/WorkspaceSidebar/SidebarProjectEditor.tsx
+      - file: packages/ui/src/features/sidebar/tree/SidebarProjectEditor.tsx
         symbol: SidebarProjectEditor
-      - file: packages/ui/src/WorkspaceSidebar/ProjectMemberWorktreePicker.tsx
+      - file: packages/ui/src/features/sidebar/tree/ProjectMemberWorktreePicker.tsx
         symbol: ProjectMemberWorktreePicker
-      - file: packages/ui/src/WorkspaceSidebar/SidebarSectionEditor.tsx
+      - file: packages/ui/src/features/sidebar/tree/SidebarSectionEditor.tsx
         symbol: SidebarSectionEditor
       - file: packages/shared/src/projectContext.ts
         symbol: projectContextSnapshotSchema
@@ -597,7 +597,7 @@ nodes:
         symbol: synchronizeExecutionSetProject
       - file: packages/services/src/project-execution-set/app/deletion.ts
         symbol: deleteExecutionSet
-      - file: packages/ui/src/hooks/useDeleteExecutionSets.ts
+      - file: packages/ui/src/features/worktree/hooks/useDeleteExecutionSets.ts
         symbol: useDeleteExecutionSets
       - file: packages/shared/src/projectExecutionSet.ts
         symbol: executionSetRepositoryPlans
@@ -605,19 +605,19 @@ nodes:
         symbol: resolveExecutionSetContext
       - file: packages/services/src/project-execution-set/app/repositoryBinding.ts
         symbol: readExecutionSetBinding
-      - file: packages/ui/src/WorkspaceSidebar/ExecutionSetSidebarRow.tsx
+      - file: packages/ui/src/features/sidebar/tree/ExecutionSetSidebarRow.tsx
         symbol: ExecutionSetSidebarRow
-      - file: packages/ui/src/worktree/DraftExecutionSetPreparation.tsx
+      - file: packages/ui/src/features/worktree/DraftExecutionSetPreparation.tsx
         symbol: DraftExecutionSetPreparation
-      - file: packages/ui/src/hooks/useDraftExecutionSets.ts
+      - file: packages/ui/src/features/worktree/hooks/useDraftExecutionSets.ts
         symbol: useDraftExecutionSets
-      - file: packages/ui/src/hooks/useDraftWorktreeSelection.ts
+      - file: packages/ui/src/features/worktree/hooks/useDraftWorktreeSelection.ts
         symbol: useDraftWorktreeSelection
       - file: packages/services/src/project-execution-set/app/memberReuse.ts
         symbol: createMemberReuse
-      - file: packages/ui/src/worktree/DraftExecutionSetPicker.tsx
+      - file: packages/ui/src/features/worktree/DraftExecutionSetPicker.tsx
         symbol: DraftExecutionSetPicker
-      - file: packages/ui/src/worktree/DraftWorkspaceExecutionControls.tsx
+      - file: packages/ui/src/features/worktree/DraftWorkspaceExecutionControls.tsx
         symbol: DraftWorkspaceExecutionControls
       - file: packages/services/src/project-execution-set/app/emptyDeletion.ts
         symbol: deleteEmptyExecutionSet
@@ -653,15 +653,15 @@ nodes:
         供应商兼容回移,
       ]
     codeSeeds:
-      - file: packages/ui/src/settings/model-provider-section/ProviderAccountsDialog.tsx
+      - file: packages/ui/src/features/settings/providers/section/ProviderAccountsDialog.tsx
         symbol: ProviderAccountsDialog
-      - file: packages/ui/src/settings/model-provider-section/ProviderAccountsContent.tsx
+      - file: packages/ui/src/features/settings/providers/section/ProviderAccountsContent.tsx
         symbol: ProviderAccountsDetails
       - file: packages/provider/src/sources.ts
         symbol: serializeAccountProviderConfigSnapshot
       - file: packages/provider/src/config/schema.ts
         symbol: parseAccountModelConfigRules
-      - file: packages/ui/src/settings/model-provider-section/InlineEditableProviderCard.tsx
+      - file: packages/ui/src/features/settings/providers/section/InlineEditableProviderCard.tsx
         symbol: InlineEditableProviderCard
       - file: packages/services/src/model-provider/providerAccounts.ts
         symbol: ProviderAccounts
@@ -675,9 +675,9 @@ nodes:
         symbol: applyProviderCompatibility
       - file: packages/services/src/model-provider/providerAccountAuthorizationStart.ts
         symbol: startProviderAccountAuthorization
-      - file: packages/ui/src/settings/model-provider-section/ProviderAuthorizationDiagnostic.tsx
+      - file: packages/ui/src/features/settings/providers/section/ProviderAuthorizationDiagnostic.tsx
         symbol: ProviderAuthorizationDiagnostic
-      - file: packages/ui/src/settings/model-provider-section/ProviderAuthorizationForm.tsx
+      - file: packages/ui/src/features/settings/providers/section/ProviderAuthorizationForm.tsx
         symbol: ProviderAuthorizationForm
     invariants:
       - "ProviderAccounts owns attempts and encrypted connections; import and local methods share the existing authorization lifecycle."
@@ -701,7 +701,7 @@ nodes:
         symbol: ProviderAccountScheduler
       - file: apps/lcode-cli/packages/adapters/src/model/api-key-pool-owner.ts
         symbol: ApiKeyPool
-      - file: packages/ui/src/settings/ProviderRoutingEditor.tsx
+      - file: packages/ui/src/features/settings/providers/ProviderRoutingEditor.tsx
         symbol: ProviderRoutingEditor
       - file: packages/provider/src/routing/directory.ts
         symbol: RoutingDirectory
@@ -758,9 +758,9 @@ nodes:
         symbol: getProviderUsageStats
       - file: apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/provider-usage-query.ts
         symbol: queryProviderUsage
-      - file: packages/ui/src/settings/usage-stats/ProviderUsageOverview.tsx
+      - file: packages/ui/src/features/settings/usage-stats/ProviderUsageOverview.tsx
         symbol: ProviderUsageOverview
-      - file: packages/ui/src/settings/usage-stats/ProviderModelUsageChart.tsx
+      - file: packages/ui/src/features/settings/usage-stats/ProviderModelUsageChart.tsx
         symbol: ProviderModelUsageChart
       - file: apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/provider-usage-activity.ts
         symbol: providerUsageActivity
@@ -778,9 +778,9 @@ nodes:
         symbol: mergeContextTrend
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/session-context-trend.ts
         symbol: contextTrendFromPersistedMessages
-      - file: packages/ui/src/v4/composer/SessionContextTrend.tsx
+      - file: packages/ui/src/features/composer/core/SessionContextTrend.tsx
         symbol: SessionContextTrend
-      - file: packages/ui/src/v4/composer/SessionContextTrendChart.tsx
+      - file: packages/ui/src/features/composer/core/SessionContextTrendChart.tsx
         symbol: SessionContextTrendChart
     invariants:
       - "Only same-session request and explicit compaction facts become bounded samples; historical unknown capacity stays null."
@@ -790,9 +790,9 @@ nodes:
     label: Unified commit review mode after task completion
     aliases: [任务完成后的提交审核, 仅生成草稿, 生成并打开审核, gitCommitReviewMode]
     codeSeeds:
-      - file: packages/ui/src/worktree/ExecutionPolicySettings.tsx
+      - file: packages/ui/src/features/worktree/ExecutionPolicySettings.tsx
         symbol: GlobalExecutionPolicySettings
-      - file: packages/ui/src/worktree/ExecutionPolicySettings.tsx
+      - file: packages/ui/src/features/worktree/ExecutionPolicySettings.tsx
         symbol: ProjectExecutionPolicySettings
       - file: packages/shared/src/worktreePolicy.ts
         symbol: resolveGlobalGitCommitReviewMode
@@ -826,65 +826,65 @@ nodes:
         symbol: worktreeExecutionBindingSchema
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/worktree-execution.ts
         symbol: prepareProtocolExecution
-      - file: packages/ui/src/hooks/useActiveExecutionWorkspace.ts
+      - file: packages/ui/src/features/worktree/hooks/useActiveExecutionWorkspace.ts
         symbol: useActiveExecutionWorkspace
-      - file: packages/ui/src/hooks/useAppPanels.ts
+      - file: packages/ui/src/features/app-shell/hooks/useAppPanels.ts
         symbol: useAppPanels
-      - file: packages/ui/src/app-shell/WorkspaceShellLayout.tsx
+      - file: packages/ui/src/features/app-shell/layout/WorkspaceShellLayout.tsx
         symbol: WorkspaceShellLayout
-      - file: packages/ui/src/app-shell/AnimatedSidePanePanel.tsx
+      - file: packages/ui/src/features/app-shell/side-pane/AnimatedSidePanePanel.tsx
         symbol: AnimatedSidePanePanel
-      - file: packages/ui/src/worktree/DraftWorkspaceExecutionControls.tsx
+      - file: packages/ui/src/features/worktree/DraftWorkspaceExecutionControls.tsx
         symbol: DraftWorkspaceExecutionControls
-      - file: packages/ui/src/hooks/useDraftWorktreeSelection.ts
+      - file: packages/ui/src/features/worktree/hooks/useDraftWorktreeSelection.ts
         symbol: useDraftWorktreeSelection
-      - file: packages/ui/src/hooks/useWorktreeCapabilities.ts
+      - file: packages/ui/src/features/worktree/hooks/useWorktreeCapabilities.ts
         symbol: useWorktreeCapabilities
-      - file: packages/ui/src/worktree/ProjectWorktreeManagementDialog.tsx
+      - file: packages/ui/src/features/worktree/ProjectWorktreeManagementDialog.tsx
         symbol: ProjectWorktreeManagementDialog
-      - file: packages/ui/src/worktree/WorktreeManagementActions.tsx
+      - file: packages/ui/src/features/worktree/WorktreeManagementActions.tsx
         symbol: WorktreeManagementActions
-      - file: packages/ui/src/worktree/WorktreeCreationPanel.tsx
+      - file: packages/ui/src/features/worktree/WorktreeCreationPanel.tsx
         symbol: WorktreeCreationPanel
-      - file: packages/ui/src/settings/WorktreeGeneralSettings.tsx
+      - file: packages/ui/src/features/settings/worktree-git/WorktreeGeneralSettings.tsx
         symbol: WorktreeGeneralSettings
-      - file: packages/ui/src/settings/WorktreeSettingsSection.tsx
+      - file: packages/ui/src/features/settings/worktree-git/WorktreeSettingsSection.tsx
         symbol: WorktreeSettingsSection
-      - file: packages/ui/src/settings/WorktreeSettingsContext.tsx
+      - file: packages/ui/src/features/settings/worktree-git/WorktreeSettingsContext.tsx
         symbol: WorktreeSettingsContext
-      - file: packages/ui/src/settings/WorktreeSettingsProject.tsx
+      - file: packages/ui/src/features/settings/worktree-git/WorktreeSettingsProject.tsx
         symbol: WorktreeSettingsProject
-      - file: packages/ui/src/lib/worktreeManagementProjects.ts
+      - file: packages/ui/src/features/worktree/model/worktreeManagementProjects.ts
         symbol: resolveWorktreeManagementProjects
-      - file: packages/ui/src/lib/worktreeManagementProjects.ts
+      - file: packages/ui/src/features/worktree/model/worktreeManagementProjects.ts
         symbol: resolveWorktreeManagementScopes
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/worktree-task-name.ts
         symbol: summarizeWorktreeTaskName
-      - file: packages/ui/src/hooks/useCommitReviewNavigation.ts
+      - file: packages/ui/src/features/git/hooks/useCommitReviewNavigation.ts
         symbol: useCommitReviewNavigation
-      - file: packages/ui/src/git-action-menu/commitMergeState.ts
+      - file: packages/ui/src/features/git/action-menu/commitMergeState.ts
         symbol: commitMergeState
-      - file: packages/ui/src/WorkspaceSidebarItem.tsx
+      - file: packages/ui/src/features/sidebar/WorkspaceSidebarItem.tsx
         symbol: WorkspaceSidebarItem
-      - file: packages/ui/src/WorkspaceSidebar/WorkspaceWorktreesSection.tsx
+      - file: packages/ui/src/features/sidebar/tree/WorkspaceWorktreesSection.tsx
         symbol: WorkspaceWorktreesSection
-      - file: packages/ui/src/hooks/useSidebarWorktrees.ts
+      - file: packages/ui/src/features/sidebar/hooks/useSidebarWorktrees.ts
         symbol: useSidebarWorktrees
-      - file: packages/ui/src/worktree/WorktreeBadge.tsx
+      - file: packages/ui/src/features/worktree/WorktreeBadge.tsx
         symbol: WorktreeBadge
-      - file: packages/ui/src/worktree/WorktreePreparationCard.tsx
+      - file: packages/ui/src/features/worktree/WorktreePreparationCard.tsx
         symbol: WorktreePreparationCard
-      - file: packages/ui/src/worktree/WorktreeConversationPreparation.tsx
+      - file: packages/ui/src/features/worktree/WorktreeConversationPreparation.tsx
         symbol: DraftWorktreeConversation
-      - file: packages/ui/src/worktree/WorktreeConversationPreparation.tsx
+      - file: packages/ui/src/features/worktree/WorktreeConversationPreparation.tsx
         symbol: SessionWorktreePreparation
-      - file: packages/ui/src/TaskForkMenu.tsx
+      - file: packages/ui/src/features/sidebar/tasks/TaskForkMenu.tsx
         symbol: TaskForkMenu
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/v4-bridge-sidebar-fork.ts
         symbol: createSidebarForkHost
-      - file: packages/ui/src/TaskListItem.tsx
+      - file: packages/ui/src/features/sidebar/tasks/TaskListItem.tsx
         symbol: MemoTaskItem
-      - file: packages/ui/src/workspace-grouped-tasks/task-row.tsx
+      - file: packages/ui/src/features/sidebar/grouped-tasks/task-row.tsx
         symbol: GroupedTaskRow
     invariants:
       - "Draft attachments upload without creating a session or worktree; first send alone admits the worktree create command."
@@ -932,15 +932,15 @@ nodes:
         历史 Reset 恢复,
       ]
     codeSeeds:
-      - file: packages/ui/src/git-graph/GitHistoryPane.tsx
+      - file: packages/ui/src/features/git/graph/GitHistoryPane.tsx
         symbol: GitHistoryPane
-      - file: packages/ui/src/git-graph/GitHistoryToolbar.tsx
+      - file: packages/ui/src/features/git/graph/GitHistoryToolbar.tsx
         symbol: GitHistoryToolbar
-      - file: packages/ui/src/git-graph/GitHistoryDetail.tsx
+      - file: packages/ui/src/features/git/graph/GitHistoryDetail.tsx
         symbol: GitHistoryDetail
-      - file: packages/ui/src/git-graph/GitHistoryDiff.tsx
+      - file: packages/ui/src/features/git/graph/GitHistoryDiff.tsx
         symbol: GitHistoryDiff
-      - file: packages/ui/src/hooks/useGitHistory.ts
+      - file: packages/ui/src/features/git/hooks/useGitHistory.ts
         symbol: useGitHistory
       - file: packages/services/src/git/gitServiceHistory.ts
         symbol: createGitHistoryOperations
@@ -950,13 +950,13 @@ nodes:
         symbol: GitHistoryTagRepo
       - file: packages/shared/src/gitHistory.ts
         symbol: gitHistoryRequestSchema
-      - file: packages/ui/src/git-graph/GitHistoryFiles.tsx
+      - file: packages/ui/src/features/git/graph/GitHistoryFiles.tsx
         symbol: GitHistoryFiles
-      - file: packages/ui/src/git-graph/GitGraphRow.tsx
+      - file: packages/ui/src/features/git/graph/GitGraphRow.tsx
         symbol: GitGraphRow
-      - file: packages/ui/src/hooks/useGitGraphViewport.ts
+      - file: packages/ui/src/features/git/hooks/useGitGraphViewport.ts
         symbol: useGitGraphViewport
-      - file: packages/ui/src/hooks/useGitGraphColumns.ts
+      - file: packages/ui/src/features/git/hooks/useGitGraphColumns.ts
         symbol: useGitGraphColumns
       - file: packages/services/src/git/repo/gitHistoryCandidatesRepo.ts
         symbol: GitHistoryCandidatesRepo
@@ -979,9 +979,9 @@ nodes:
     label: Reviewed native merge and linear rebase lifecycle
     aliases: [通用 merge, 通用 rebase, 继续整合, 中止整合, git E2 阶段]
     codeSeeds:
-      - file: packages/ui/src/git-workspace/GitIntegrationPane.tsx
+      - file: packages/ui/src/features/git/workspace/GitIntegrationPane.tsx
         symbol: GitIntegrationPane
-      - file: packages/ui/src/hooks/useGitIntegration.ts
+      - file: packages/ui/src/features/git/hooks/useGitIntegration.ts
         symbol: useGitIntegration
       - file: packages/services/src/git/gitServiceIntegration.ts
         symbol: createGitIntegrationOperations
@@ -998,9 +998,9 @@ nodes:
     label: Three-way stage diffs and reviewed manual conflict results
     aliases: [三方 Diff, 人工冲突解决, 保存解决结果, git E 阶段]
     codeSeeds:
-      - file: packages/ui/src/git-conflicts/GitConflictsPane.tsx
+      - file: packages/ui/src/features/git/conflicts/GitConflictsPane.tsx
         symbol: GitConflictsPane
-      - file: packages/ui/src/hooks/useGitConflicts.ts
+      - file: packages/ui/src/features/git/hooks/useGitConflicts.ts
         symbol: useGitConflicts
       - file: packages/services/src/git/gitServiceConflicts.ts
         symbol: createGitConflictOperations
@@ -1020,13 +1020,13 @@ nodes:
     label: Reviewed repository init and clone, shared Stash and durable checkout recovery
     aliases: [初始化仓库, 克隆仓库, Git 仓库向导, 项目内仓库引导, Stash, git D 阶段]
     codeSeeds:
-      - file: packages/ui/src/git-workspace/GitRepositoryWizard.tsx
+      - file: packages/ui/src/features/git/workspace/GitRepositoryWizard.tsx
         symbol: GitRepositoryWizard
-      - file: packages/ui/src/hooks/useGitRepositoryAcquisition.ts
+      - file: packages/ui/src/features/git/hooks/useGitRepositoryAcquisition.ts
         symbol: useGitRepositoryAcquisition
-      - file: packages/ui/src/git-workspace/GitRepositoryImportForm.tsx
+      - file: packages/ui/src/features/git/workspace/GitRepositoryImportForm.tsx
         symbol: GitRepositoryImportForm
-      - file: packages/ui/src/hooks/useGitStash.ts
+      - file: packages/ui/src/features/git/hooks/useGitStash.ts
         symbol: useGitStash
       - file: packages/services/src/git/gitServiceWorkspaceOperations.ts
         symbol: createGitWorkspaceOperations
@@ -1066,13 +1066,13 @@ nodes:
         Git 网络操作退出码,
       ]
     codeSeeds:
-      - file: packages/ui/src/settings/GitManagementSection.tsx
+      - file: packages/ui/src/features/settings/worktree-git/GitManagementSection.tsx
         symbol: GitManagementSection
-      - file: packages/ui/src/settings/GitBinaryPathControl.tsx
+      - file: packages/ui/src/features/settings/worktree-git/GitBinaryPathControl.tsx
         symbol: GitBinaryPathControl
-      - file: packages/ui/src/settings/GitSshKeyList.tsx
+      - file: packages/ui/src/features/settings/worktree-git/GitSshKeyList.tsx
         symbol: GitSshKeyList
-      - file: packages/ui/src/hooks/useGitManagement.ts
+      - file: packages/ui/src/features/settings/worktree-git/hooks/useGitManagement.ts
         symbol: useGitManagement
       - file: packages/services/src/git-management/contract.ts
         symbol: IGitManagementService
@@ -1092,7 +1092,7 @@ nodes:
         symbol: detectSystemGitCredentials
       - file: packages/services/src/git-management/gitAccountAuthorization.ts
         symbol: createGitAccountAuthorization
-      - file: packages/ui/src/settings/GitAccountAuthorization.tsx
+      - file: packages/ui/src/features/settings/worktree-git/GitAccountAuthorization.tsx
         symbol: GitAccountAuthorization
       - file: packages/services/src/git-management/gitAccountRouting.ts
         symbol: createGitAccountRouting
@@ -1104,7 +1104,7 @@ nodes:
         symbol: createGitCredentialExecutionPort
       - file: apps/lcode-cli/packages/cli/src/main.ts
         symbol: main
-      - file: packages/ui/src/git-network/GitRemoteAuthentication.tsx
+      - file: packages/ui/src/features/git/network/GitRemoteAuthentication.tsx
         symbol: GitRemoteAuthentication
       - file: packages/services/src/git-management/gitRepositoryContext.ts
         symbol: projectGitRepositoryContext
@@ -1140,9 +1140,9 @@ nodes:
     label: Remote configuration, branch tracking, explicit Fetch and reviewed fast-forward updates
     aliases: [远端管理, 分支跟踪, Fetch, 仅快进更新, git C 阶段]
     codeSeeds:
-      - file: packages/ui/src/git-network/GitNetworkPane.tsx
+      - file: packages/ui/src/features/git/network/GitNetworkPane.tsx
         symbol: GitNetworkPane
-      - file: packages/ui/src/hooks/useGitNetwork.ts
+      - file: packages/ui/src/features/git/hooks/useGitNetwork.ts
         symbol: useGitNetwork
       - file: packages/services/src/git/gitServiceNetwork.ts
         symbol: createGitNetworkOperations
@@ -1160,13 +1160,13 @@ nodes:
     label: Scoped stage, unstage and confirmed discard in the Git changes pane
     aliases: [暂存, 取消暂存, 丢弃改动, stagePaths, unstagePaths, discardPaths, 提交再切分支]
     codeSeeds:
-      - file: packages/ui/src/hooks/useGitActions.ts
+      - file: packages/ui/src/features/git/hooks/useGitActions.ts
         symbol: useGitActions
-      - file: packages/ui/src/GitPane.tsx
+      - file: packages/ui/src/features/git/pane/GitPane.tsx
         symbol: GitPane
-      - file: packages/ui/src/hooks/useGitPaneDiffs.ts
+      - file: packages/ui/src/features/git/hooks/useGitPaneDiffs.ts
         symbol: useGitPaneDiffs
-      - file: packages/ui/src/hooks/useGitAutoRefresh.ts
+      - file: packages/ui/src/features/git/hooks/useGitAutoRefresh.ts
         symbol: useGitAutoRefresh
       - file: packages/services/src/git/gitServiceFileOperations.ts
         symbol: createGitFileOperations
@@ -1197,21 +1197,21 @@ nodes:
         审核范围误阻断,
       ]
     codeSeeds:
-      - file: packages/ui/src/git-action-menu/GitCommitReviewPane.tsx
+      - file: packages/ui/src/features/git/action-menu/GitCommitReviewPane.tsx
         symbol: GitCommitReviewPane
-      - file: packages/ui/src/git-action-menu/ReviewWorkspaceSyncStatus.tsx
+      - file: packages/ui/src/features/git/action-menu/ReviewWorkspaceSyncStatus.tsx
         symbol: ReviewWorkspaceSyncStatus
-      - file: packages/ui/src/hooks/useSynchronizedCommitReview.ts
+      - file: packages/ui/src/features/git/hooks/useSynchronizedCommitReview.ts
         symbol: useSynchronizedCommitReview
-      - file: packages/ui/src/git-action-menu/commitReviewCompletion.ts
+      - file: packages/ui/src/features/git/action-menu/commitReviewCompletion.ts
         symbol: commitReviewCompletionPatch
-      - file: packages/ui/src/git-action-menu/GitPublicationPortal.tsx
+      - file: packages/ui/src/features/git/action-menu/GitPublicationPortal.tsx
         symbol: GitPublicationHost
-      - file: packages/ui/src/git-action-menu/GitSourcePublication.tsx
+      - file: packages/ui/src/features/git/action-menu/GitSourcePublication.tsx
         symbol: GitSourcePublication
-      - file: packages/ui/src/app-shell/GitReviewSidePane.tsx
+      - file: packages/ui/src/features/app-shell/side-pane/GitReviewSidePane.tsx
         symbol: GitReviewSidePane
-      - file: packages/ui/src/worktree/WorktreePublication.tsx
+      - file: packages/ui/src/features/worktree/WorktreePublication.tsx
         symbol: WorktreePublication
       - file: packages/services/src/worktree/app/integrationPreflight.ts
         symbol: readIntegrationPreflight
@@ -1254,21 +1254,21 @@ nodes:
       - 删除失效模型
       - 输出 Token 限额探测
     codeSeeds:
-      - file: packages/ui/src/settings/model-provider-section/SyncModelsDialog.tsx
+      - file: packages/ui/src/features/settings/providers/section/SyncModelsDialog.tsx
         symbol: SyncModelsDialog
-      - file: packages/ui/src/settings/model-provider-section/ProviderManagement.tsx
+      - file: packages/ui/src/features/settings/providers/section/ProviderManagement.tsx
         symbol: ProviderManagement
-      - file: packages/ui/src/settings/model-provider-section/InlineEditableProviderCard.tsx
+      - file: packages/ui/src/features/settings/providers/section/InlineEditableProviderCard.tsx
         symbol: InlineEditableProviderCard
-      - file: packages/ui/src/settings/model-provider-section/ProviderGlobalPolicyDialog.tsx
+      - file: packages/ui/src/features/settings/providers/section/ProviderGlobalPolicyDialog.tsx
         symbol: ProviderGlobalPolicyDialog
       - file: packages/shared/src/provider-execution-policy.ts
         symbol: resolveProviderExecutionPolicy
       - file: apps/lcode-cli/packages/adapters/src/model/privacy-model.ts
         symbol: withModelPrivacy
-      - file: packages/ui/src/hooks/useModelProviders.ts
+      - file: packages/ui/src/features/settings/providers/hooks/useModelProviders.ts
         symbol: useModelProviders
-      - file: packages/ui/src/settings/model-provider-section/ModelOutputTokenDiscoveryControl.tsx
+      - file: packages/ui/src/features/settings/providers/section/ModelOutputTokenDiscoveryControl.tsx
         symbol: ModelOutputTokenDiscoveryControl
     invariants:
       - "Provider settings use the active Environment owner. SSH provisioning preserves the target Provider's network settings."
@@ -1306,7 +1306,7 @@ nodes:
     codeSeeds:
       - file: packages/provider/src/facades.ts
         symbol: ModelSelectionFacade
-      - file: packages/ui/src/hooks/useModelSelectionView.ts
+      - file: packages/ui/src/features/settings/providers/hooks/useModelSelectionView.ts
         symbol: useModelSelectionView
     invariants:
       - "Shared model controls do not share commit effects: conversation commands, automation records
@@ -1316,9 +1316,9 @@ nodes:
     label: Shared prompt library and multi-project model bindings
     aliases: [提示词管理, 模型与项目绑定, 跨项目提示词, prompt bindings]
     codeSeeds:
-      - file: packages/ui/src/settings/PromptManagementSection.tsx
+      - file: packages/ui/src/features/settings/prompts-memory/PromptManagementSection.tsx
         symbol: PromptManagementSection
-      - file: packages/ui/src/settings/PromptModelBindings.tsx
+      - file: packages/ui/src/features/settings/prompts-memory/PromptModelBindings.tsx
         symbol: PromptModelBindings
       - file: packages/services/src/file/promptFiles.ts
         symbol: createPromptFileOperations
@@ -1332,7 +1332,7 @@ nodes:
     label: Automatic project and member directory instructions
     aliases: [AGENTS.md, 自动应用规则, 参与目录规则, directory rules]
     codeSeeds:
-      - file: packages/ui/src/settings/ProjectInstructionSources.tsx
+      - file: packages/ui/src/features/settings/prompts-memory/ProjectInstructionSources.tsx
         symbol: ProjectInstructionSources
       - file: packages/shared/src/node/instructionFiles.ts
         symbol: inspectDirectoryInstructions
@@ -1351,15 +1351,15 @@ nodes:
     label: Project session defaults across local and existing remote environments
     aliases: [项目会话配置, 默认模型, 远程默认配置, 配置项目选择]
     codeSeeds:
-      - file: packages/ui/src/settings/SessionConfigurationSection.tsx
+      - file: packages/ui/src/features/settings/prompts-memory/SessionConfigurationSection.tsx
         symbol: SessionConfigurationSection
-      - file: packages/ui/src/hooks/useSessionConfigurationProjects.ts
+      - file: packages/ui/src/features/settings/prompts-memory/hooks/useSessionConfigurationProjects.ts
         symbol: useSessionConfigurationProjects
-      - file: packages/ui/src/settings/SessionConfigurationForm.tsx
+      - file: packages/ui/src/features/settings/prompts-memory/SessionConfigurationForm.tsx
         symbol: SessionConfigurationForm
-      - file: packages/ui/src/worktree/ExecutionPriorityControl.tsx
+      - file: packages/ui/src/features/worktree/ExecutionPriorityControl.tsx
         symbol: ExecutionPriorityControl
-      - file: packages/ui/src/hooks/useDraftExecutionResolution.ts
+      - file: packages/ui/src/features/worktree/hooks/useDraftExecutionResolution.ts
         symbol: useDraftExecutionResolution
       - file: packages/shared/src/worktreePolicy.ts
         symbol: resolveSessionExecutionPreference
@@ -1382,7 +1382,7 @@ nodes:
       - 运行中模型故障切换
       - 供应商故障接管
     codeSeeds:
-      - file: packages/ui/src/v4/SessionPane.tsx
+      - file: packages/ui/src/features/conversation/timeline/SessionPane.tsx
         symbol: handleSelectModel
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/command-inbox.ts
         symbol: CommandInbox
@@ -1402,57 +1402,57 @@ nodes:
     kind: ui-surface
     label: Conversation composer model control
     codeSeeds:
-      - file: packages/ui/src/v4/composer/V4ComposerToolbar.tsx
+      - file: packages/ui/src/features/composer/core/V4ComposerToolbar.tsx
         symbol: V4ComposerModelControlsImpl
-      - file: packages/ui/src/v4/SessionPane.tsx
+      - file: packages/ui/src/features/conversation/timeline/SessionPane.tsx
         symbol: handleSelectModel
   - id: surface.automation-edit
     kind: ui-surface
     label: Automation edit model control
     codeSeeds:
-      - file: packages/ui/src/settings/AutomationEditView.tsx
+      - file: packages/ui/src/features/settings/automations/AutomationEditView.tsx
         symbol: AutomationEditView
-      - file: packages/ui/src/settings/AutomationsSection.tsx
+      - file: packages/ui/src/features/settings/automations/AutomationsSection.tsx
         symbol: handleEditSubmit
   - id: surface.user-subagent-form
     kind: ui-surface
     label: User Subagent form model control
     codeSeeds:
       - symbol: SubagentForm
-        file: packages/ui/src/settings/SubagentsSection.tsx
+        file: packages/ui/src/features/settings/plugins-mcp/SubagentsSection.tsx
   - id: surface.builtin-subagent-model
     kind: ui-surface
     label: Built-in and plugin Subagent model override
     codeSeeds:
       - symbol: SubagentModelOverrideControl
-        file: packages/ui/src/settings/SubagentsSection.tsx
+        file: packages/ui/src/features/settings/plugins-mcp/SubagentsSection.tsx
   - id: shared-ui.model-config-select
     kind: shared-ui
     label: ModelConfigSelect
     codeSeeds:
       - symbol: ModelConfigSelect
-        file: packages/ui/src/ModelConfigSelect.tsx
+        file: packages/ui/src/features/composer/ModelConfigSelect.tsx
   - id: shared-ui.model-select-groups
     kind: shared-ui
     label: Model selection option builder
     codeSeeds:
       - symbol: buildRegistryModelSelectGroups
-        file: packages/ui/src/lib/modelSelectionGroups.ts
+        file: packages/ui/src/features/settings/providers/model/modelSelectionGroups.ts
   - id: state.renderer-model-selection-read
     kind: state-owner
     label: Renderer target-host model selection read lifecycle
     codeSeeds:
       - symbol: useModelSelectionServiceView
-        file: packages/ui/src/hooks/useModelSelectionView.ts
+        file: packages/ui/src/features/settings/providers/hooks/useModelSelectionView.ts
       - symbol: useModelSelectionView
-        file: packages/ui/src/hooks/useModelSelectionView.ts
+        file: packages/ui/src/features/settings/providers/hooks/useModelSelectionView.ts
   - id: service.host-model-selection
     kind: service
     label: Target Workspace Host model selection service
     codeSeeds:
       - file: packages/services/src/model-provider/providerFacadeServices.ts
         symbol: IModelSelectionService
-      - file: packages/ui/src/hooks/useWorkspaceServices.tsx
+      - file: packages/ui/src/shared/hooks/useWorkspaceServices.tsx
         symbol: useWorkspaceServicesResolution
   - id: capability.automations
     kind: capability
@@ -1481,7 +1481,7 @@ nodes:
     label: Automation edit React draft
     codeSeeds:
       - symbol: AutomationEditView
-        file: packages/ui/src/settings/AutomationEditView.tsx
+        file: packages/ui/src/features/settings/automations/AutomationEditView.tsx
   - id: service.automation
     kind: service
     label: Automation service
@@ -1503,7 +1503,7 @@ nodes:
       - 子代理
       - 智能体配置
     codeSeeds:
-      - file: packages/ui/src/settings/SubagentsSection.tsx
+      - file: packages/ui/src/features/settings/plugins-mcp/SubagentsSection.tsx
         symbol: SubagentsSection
       - file: apps/lcode-cli/packages/core/src/tool/handlers/agent.ts
         symbol: agentHandler
@@ -1634,7 +1634,7 @@ nodes:
     label: Subagent form draft
     codeSeeds:
       - symbol: SubagentForm
-        file: packages/ui/src/settings/SubagentsSection.tsx
+        file: packages/ui/src/features/settings/plugins-mcp/SubagentsSection.tsx
   - id: service.subagents
     kind: service
     label: Subagents service
@@ -1692,7 +1692,7 @@ nodes:
     kind: state-owner
     label: Client conversation projection and pending optimistic overlay
     codeSeeds:
-      - file: packages/ui/src/v4/conversationProjectionStore.ts
+      - file: packages/ui/src/features/conversation/timeline/conversationProjectionStore.ts
         symbol: ConversationProjectionStore
     invariants:
       - Snapshots replace state; only contiguous deltas apply. Gaps require resync, and pending optimistic
@@ -1710,7 +1710,7 @@ nodes:
       - Docker
       - 工作区隔离
     codeSeeds:
-      - file: packages/ui/src/lib/remoteWorkspaceHistory.ts
+      - file: packages/ui/src/features/remote-connection/model/remoteWorkspaceHistory.ts
         symbol: buildRemoteWorkspaceIdentity
       - file: packages/services/src/lcode-agent/lcodeAgentConnectionScope.ts
         symbol: workspaceKey
@@ -1728,15 +1728,15 @@ nodes:
       - 项目内 Git 仓库
       - 重叠项目目录
     codeSeeds:
-      - file: packages/ui/src/ChatEmptyState.tsx
+      - file: packages/ui/src/features/conversation/components/ChatEmptyState.tsx
         symbol: ChatEmptyWorkspacePreviewMenu
       - file: packages/shared/src/localProjects.ts
         symbol: createLocalProject
-      - file: packages/ui/src/WorkspaceSidebar/ProjectSourceFolders.tsx
+      - file: packages/ui/src/features/sidebar/tree/ProjectSourceFolders.tsx
         symbol: ProjectSourceFolders
       - file: packages/services/src/session/mcpWorkspaceScope.ts
         symbol: appendWorkspaceToFilesystemMcpServers
-      - file: packages/ui/src/localProjectLifecycle.ts
+      - file: packages/ui/src/features/sidebar/localProjectLifecycle.ts
         symbol: isWorkspaceReferenceForLocalProject
     invariants:
       - AppSettings.projectDefinitions is the writable registry; localProjects is its same-commit
@@ -1753,9 +1753,9 @@ nodes:
         symbol: AppSettings
       - file: packages/shared/src/validationAppSettings.ts
         symbol: appSettingsSchema
-      - file: packages/ui/src/root/useRootWorkspaceActions.ts
+      - file: packages/ui/src/features/app-shell/bootstrap/useRootWorkspaceActions.ts
         symbol: useRootWorkspaceActions
-      - file: packages/ui/src/workspaceProjectMenu.ts
+      - file: packages/ui/src/features/sidebar/workspaceProjectMenu.ts
         symbol: buildWorkspaceProjectMenuTabs
     invariants:
       - Saved projects outlive window tabs, startup gates and failed or deferred restores; only an
@@ -1765,14 +1765,14 @@ nodes:
     label: Remote workspace identity builder
     codeSeeds:
       - symbol: buildRemoteWorkspaceIdentity
-        file: packages/ui/src/lib/remoteWorkspaceHistory.ts
+        file: packages/ui/src/features/remote-connection/model/remoteWorkspaceHistory.ts
   - id: boundary.workspace-key
     kind: delivery-boundary
     label: workspaceIdentity fallback isolation key
     codeSeeds:
       - file: packages/shared/src/task-realtime-core.ts
         symbol: resolveWorkspaceKey
-      - file: packages/ui/src/lib/remoteWorkspaceHistory.ts
+      - file: packages/ui/src/features/remote-connection/model/remoteWorkspaceHistory.ts
         symbol: buildWorkspaceSessionKey
       - file: packages/services/src/session/taskIndexRepo.ts
         symbol: workspaceKey
@@ -1975,9 +1975,9 @@ nodes:
       - session recall setting
       - 自动历史召回开关
     codeSeeds:
-      - file: packages/ui/src/settings/MemorySettingsSection.tsx
+      - file: packages/ui/src/features/settings/prompts-memory/MemorySettingsSection.tsx
         symbol: MemorySettingsSection
-      - file: packages/ui/src/SettingsPage.tsx
+      - file: packages/ui/src/features/settings/shell/SettingsPage.tsx
         symbol: SettingsPage
     invariants:
       - "The Memory settings row writes AppSettings through the Setting service and provides a
@@ -2040,7 +2040,7 @@ nodes:
         symbol: buildWebsite
       - file: cfworker-remote/src/releaseCatalog.ts
         symbol: createReleaseCatalog
-      - file: packages/web/src/remote/rootRecovery.ts
+      - file: packages/web/src/features/remote-pairing/rootRecovery.ts
         symbol: getRootRecoveryTarget
       - file: scripts/mobile-web-assembly.mjs
         symbol: assembleMobileWeb
@@ -2061,17 +2061,17 @@ nodes:
       - 多设备远控
       - 一对多远程控制
     codeSeeds:
-      - file: packages/ui/src/settings/MobileRemoteControlPanel.tsx
+      - file: packages/ui/src/features/settings/remote-control/MobileRemoteControlPanel.tsx
         symbol: MobileRemoteControlPanel
       - file: packages/desktop/src/main/desktopRemoteControlController.ts
         symbol: createRemoteControlController
-      - file: packages/ui/src/hooks/remoteBrowserWorkspaceCatalog.ts
+      - file: packages/ui/src/features/browser-use/hooks/remoteBrowserWorkspaceCatalog.ts
         symbol: createRemoteBrowserWorkspaceCatalog
       - file: packages/desktop/src/host/windowWorkspaceAttachmentService.ts
         symbol: createWindowWorkspaceAttachmentService
       - file: packages/desktop/src/host/windowWorkspaceReconnectOwner.ts
         symbol: createWindowWorkspaceReconnectOwner
-      - file: packages/ui/src/hooks/useWindowWorkspaceReconnect.ts
+      - file: packages/ui/src/features/remote-connection/hooks/useWindowWorkspaceReconnect.ts
         symbol: useWindowWorkspaceReconnect
     invariants:
       - "The Desktop footer shortcut and Basics settings section share the same Main-owned config and
@@ -2086,11 +2086,11 @@ nodes:
     kind: ui-surface
     label: Basics remote control settings and footer pairing shortcut
     codeSeeds:
-      - file: packages/ui/src/settings/settingsPageConfig.ts
+      - file: packages/ui/src/features/settings/shell/settingsPageConfig.ts
         symbol: createSettingsPageConfig
-      - file: packages/ui/src/settings/RemoteControlSettingsSection.tsx
+      - file: packages/ui/src/features/settings/remote-control/RemoteControlSettingsSection.tsx
         symbol: RemoteControlSettingsSection
-      - file: packages/ui/src/WorkspaceSidebarFooter.tsx
+      - file: packages/ui/src/features/sidebar/WorkspaceSidebarFooter.tsx
         symbol: WorkspaceSidebarFooter
   - id: state.desktop-remote-control
     kind: state-owner
@@ -2160,19 +2160,19 @@ nodes:
       - 输入框触发器
     codeSeeds:
       - symbol: extractActivePromptInputTrigger
-        file: packages/ui/src/lib/promptInputTriggers.ts
+        file: packages/ui/src/features/composer/model/promptInputTriggers.ts
       - symbol: ChatPromptActionMenu
-        file: packages/ui/src/prompt-editor/ChatPromptActionMenu.tsx
+        file: packages/ui/src/features/composer/editor/ChatPromptActionMenu.tsx
   - id: capability.composer-predictions
     kind: capability
     label: Completed-turn composer input predictions
     aliases: [灰字建议, 下一步输入建议, composer predictions]
     codeSeeds:
-      - file: packages/ui/src/hooks/useComposerPrediction.ts
+      - file: packages/ui/src/features/composer/hooks/useComposerPrediction.ts
         symbol: useComposerPrediction
-      - file: packages/ui/src/prompt-editor/ComposerPredictionPlugin.tsx
+      - file: packages/ui/src/features/composer/editor/ComposerPredictionPlugin.tsx
         symbol: ComposerPredictionPlugin
-      - file: packages/ui/src/v4/conversationProjectionStore.ts
+      - file: packages/ui/src/features/conversation/timeline/conversationProjectionStore.ts
         symbol: ConversationProjectionStore
       - file: apps/lcode-cli/packages/core/src/runtime/methods/composer-prediction.ts
         symbol: withComposerPrediction
@@ -2222,13 +2222,13 @@ nodes:
       - "@ 面板"
     codeSeeds:
       - symbol: MentionPlugin
-        file: packages/ui/src/mentions/MentionPlugin.tsx
+        file: packages/ui/src/features/composer/mentions/MentionPlugin.tsx
       - symbol: useFileMentionProvider
-        file: packages/ui/src/mentions/providers/fileMentionProvider.ts
+        file: packages/ui/src/features/composer/mentions/providers/fileMentionProvider.ts
       - symbol: useSessionsMentionProvider
-        file: packages/ui/src/mentions/providers/sessionsMentionProvider.ts
+        file: packages/ui/src/features/composer/mentions/providers/sessionsMentionProvider.ts
       - symbol: useWhiteboardMentionProvider
-        file: packages/ui/src/mentions/providers/whiteboardMentionProvider.ts
+        file: packages/ui/src/features/composer/mentions/providers/whiteboardMentionProvider.ts
   - id: surface.composer-slash-capability-picker
     kind: ui-surface
     label: Composer slash picker (commands, Skills, Subagents)
@@ -2237,11 +2237,11 @@ nodes:
       - / 面板
     codeSeeds:
       - symbol: SlashCommandPlugin
-        file: packages/ui/src/SlashCommandPlugin.tsx
+        file: packages/ui/src/features/composer/slash-commands/SlashCommandPlugin.tsx
       - symbol: useSlashCommandMentionPanelSections
-        file: packages/ui/src/slashCommandPanelSections.tsx
+        file: packages/ui/src/features/composer/slash-commands/SlashCommandPanelSections.tsx
       - symbol: buildSlashApplyMentionPayload
-        file: packages/ui/src/lib/slashApplyMentionPayload.ts
+        file: packages/ui/src/features/composer/model/slashApplyMentionPayload.ts
   - id: surface.composer-skill-compatibility-picker
     kind: ui-surface
     label: Composer compatible Skill picker ($ and Yen aliases)
@@ -2251,9 +2251,9 @@ nodes:
       - ¥ 技能面板
     codeSeeds:
       - symbol: MentionPlugin
-        file: packages/ui/src/mentions/MentionPlugin.tsx
+        file: packages/ui/src/features/composer/mentions/MentionPlugin.tsx
       - symbol: useSkillsMentionProvider
-        file: packages/ui/src/mentions/providers/skillsMentionProvider.ts
+        file: packages/ui/src/features/composer/mentions/providers/skillsMentionProvider.ts
   - id: service.composer-host-file-search
     kind: service
     label: Host-owned bounded Composer file search
@@ -2287,9 +2287,9 @@ nodes:
     kind: state-owner
     label: Renderer model intent for the next submission
     codeSeeds:
-      - file: packages/ui/src/v4/SessionPane.tsx
+      - file: packages/ui/src/features/conversation/timeline/SessionPane.tsx
         symbol: handleSelectModel
-      - file: packages/ui/src/v4/SessionPane.tsx
+      - file: packages/ui/src/features/conversation/timeline/SessionPane.tsx
         symbol: createComposerSubmissionConfig
   - id: service.conversation-submission
     kind: service
@@ -2346,9 +2346,9 @@ nodes:
     kind: ui-surface
     label: Desktop update status and install controls
     codeSeeds:
-      - file: packages/ui/src/UpdateStatusDialogController.tsx
+      - file: packages/ui/src/features/app-shell/update-status/UpdateStatusDialogController.tsx
         symbol: UpdateStatusDialogController
-      - file: packages/ui/src/UpdateStatusButton.tsx
+      - file: packages/ui/src/features/app-shell/update-status/UpdateStatusButton.tsx
         symbol: UpdateStatusButton
   - id: state.desktop-auto-updater
     kind: state-owner
@@ -2382,13 +2382,13 @@ nodes:
     kind: ui-surface
     label: Automatic backup Git and provider tabs with shared destination operations
     codeSeeds:
-      - file: packages/ui/src/settings/AutomaticBackupSection.tsx
+      - file: packages/ui/src/features/settings/backup/AutomaticBackupSection.tsx
         symbol: AutomaticBackupSection
-      - file: packages/ui/src/hooks/useAutomaticBackup.ts
+      - file: packages/ui/src/features/settings/backup/hooks/useAutomaticBackup.ts
         symbol: useAutomaticBackup
-      - file: packages/ui/src/settings/GitBackupSection.tsx
+      - file: packages/ui/src/features/settings/backup/GitBackupSection.tsx
         symbol: GitBackupSection
-      - file: packages/ui/src/settings/git-backup/GitBackupDestinationTabs.tsx
+      - file: packages/ui/src/features/settings/backup/git-backup/GitBackupDestinationTabs.tsx
         symbol: GitBackupDestinationTabs
     invariants:
       - "Provider tabs change only the displayed destination; both destinations may remain selected and drafts share one hook owner."
@@ -2396,7 +2396,7 @@ nodes:
     kind: ui-surface
     label: Git backup introduction and settings handoff
     codeSeeds:
-      - file: packages/ui/src/GitBackupWelcomeDialog.tsx
+      - file: packages/ui/src/features/git/backup/GitBackupWelcomeDialog.tsx
         symbol: GitBackupWelcomeDialog
   - id: service.git-backup-host
     kind: state-owner
@@ -2456,7 +2456,7 @@ nodes:
       - file: apps/lcode-cli/packages/core/src/runtime/methods/target-completion-commit.ts
       - file: apps/lcode-cli/packages/bootstrap/src/app/workflow-world-evidence.ts
         symbol: executeWorkflowWorldWithEvidence
-      - file: packages/ui/src/v4/GoalEvidenceSummary.tsx
+      - file: packages/ui/src/features/conversation/timeline/GoalEvidenceSummary.tsx
         symbol: GoalEvidenceSummaryView
     invariants:
       - "Strict acceptance is explicit; required execution facts are scoped and versioned, and completion uses the existing Goal store conditional write."
@@ -2503,11 +2503,11 @@ nodes:
     label: Same-scope handoff and saved summary references in Composer
     aliases: [回带, 分支摘要, capsule, 持久摘要]
     codeSeeds:
-      - file: packages/ui/src/TaskHandoffMenuItem.tsx
+      - file: packages/ui/src/features/sidebar/tasks/TaskHandoffMenuItem.tsx
         symbol: TaskHandoffMenuItem
-      - file: packages/ui/src/hooks/useTaskHandoff.ts
+      - file: packages/ui/src/features/sidebar/hooks/useTaskHandoff.ts
         symbol: useTaskHandoff
-      - file: packages/ui/src/v4/composer/contextCapsuleRefs.ts
+      - file: packages/ui/src/features/composer/core/contextCapsuleRefs.ts
         symbol: readComposerCapsuleRefs
     invariants:
       - "Menus append editable drafts through the scoped existing receiver; only an explicit send admits context."

@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { cn } from "@/components/lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 type ScrollMaskState = "none" | "top" | "bottom" | "both";
 

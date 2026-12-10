@@ -8,16 +8,16 @@ import {
   type ProjectMutationResult,
 } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
-import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
-import { useRemoteWorkspaceHistory } from "@/root/useRemoteWorkspaceHistory.js";
-import { useRootWorkspaceActions } from "@/root/useRootWorkspaceActions.js";
-import { useTabStoreApi } from "@/store/TabStoreProvider.js";
-import type { WorkspaceTabState } from "@/store/tabStore.js";
-import type { DesktopWorkspaceReconnect } from "@/hooks/windowWorkspaceReconnect.js";
-import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
-import { useSettings } from "@/hooks/useSettingService.js";
-import { isWorkspaceTab } from "@/store/tabStore.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { usePlatform } from "@/shared/hooks/usePlatform.js";
+import { useRemoteWorkspaceHistory } from "@/features/app-shell/bootstrap/useRemoteWorkspaceHistory.js";
+import { useRootWorkspaceActions } from "@/features/app-shell/bootstrap/useRootWorkspaceActions.js";
+import { useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
+import type { DesktopWorkspaceReconnect } from "@/features/remote-connection/hooks/windowWorkspaceReconnect.js";
+import { ChatEmptyWorkspacePreviewMenu } from "@/features/conversation/components/ChatEmptyState.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
+import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
 
 /** 网络和磁盘桩只提供 IO，历史状态、提交顺序、失败恢复均执行真实 Root owner。 */
 export function createHistoryRemovalFixture({

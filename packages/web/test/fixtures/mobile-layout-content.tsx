@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { V4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
+import type { V4ComposerDraft } from "@/features/composer/core/composerDraftStore.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
-import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
-import { SettingsRow, SettingsGroupCard, ThemeSelect } from "@/settings/SettingsPageParts.js";
-import { useLCodeStore } from "@/store/StoreProvider.js";
-import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { ConversationComposer } from "@/v4/ConversationComposer.js";
-import { ConversationRowView } from "@/v4/ConversationRowView.js";
-import { ConversationTurnGroup } from "@/v4/ConversationTurnGroup.js";
-import { buildConversationTurnRenderUnits } from "@/v4/conversationTurnRenderUnits.js";
-import { ChatContextUsage } from "@/chat-input-toolbar/contextUsage.js";
-import { GitActionMenu } from "@/GitActionMenu.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
-import { THEME_OPTIONS, type Theme } from "@/useTheme.js";
+import { DesktopWindowFrame } from "@/features/app-shell/window-chrome/DesktopWindowFrame.js";
+import {
+  SettingsRow,
+  SettingsGroupCard,
+  ThemeSelect,
+} from "@/features/settings/shell/SettingsPageParts.js";
+import { useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { ConversationComposer } from "@/features/conversation/timeline/ConversationComposer.js";
+import { ConversationRowView } from "@/features/conversation/timeline/ConversationRowView.js";
+import { ConversationTurnGroup } from "@/features/conversation/timeline/ConversationTurnGroup.js";
+import { buildConversationTurnRenderUnits } from "@/features/conversation/timeline/conversationTurnRenderUnits.js";
+import { ChatContextUsage } from "@/features/composer/toolbar/ContextUsage.js";
+import { GitActionMenu } from "@/features/git/action-menu/GitActionMenu.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
+import { THEME_OPTIONS, type Theme } from "@/styles/useTheme.js";
 import {
   action,
   assistantRow,

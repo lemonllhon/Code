@@ -1,11 +1,11 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
-import { cn } from "@/components/lib/utils.js";
-import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { cn } from "@/shared/lib/utils.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import {
   getPatchPreviewLineContent,
   parseTruncatedMarkerOmittedLineCount,
-} from "@/lib/patchDiffPreview.js";
-import type { CodePreviewSettings } from "@/store/index.js";
+} from "@/features/preview/model/patchDiffPreview.js";
+import type { CodePreviewSettings } from "@/shared/store/index.js";
 
 export type LightweightDiffLineKind = "added" | "removed" | "context";
 

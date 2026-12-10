@@ -4,7 +4,7 @@ import {
   type WorkflowRunNode,
   type WorkflowRunState,
 } from "@lcode/shared/lcode-protocol-v4";
-import type { WorkflowCausalityGraphData } from "@/components/workflow-graph/types.js";
+import type { WorkflowCausalityGraphData } from "@/features/workflow/graph/types.js";
 
 export const scenarios = [
   "model",

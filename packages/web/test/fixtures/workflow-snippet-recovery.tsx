@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { toolCallRowSchema, type ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { EvalWorkflowSnippetToolCallBlock } from "@/ToolCallBlocks/renderers/eval-workflow-snippet.js";
-import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
-import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
+import { EvalWorkflowSnippetToolCallBlock } from "@/features/tool-calls/renderers/EvalWorkflowSnippetToolRenderer.js";
+import { toolCallRowToLegacyNode } from "@/features/conversation/timeline/toolCallRowAdapter.js";
+import type { ToolCallBlockRenderContext } from "@/features/tool-calls/core/shared.js";
 import "@lcode/ui/styles.css";
 
 declare global {

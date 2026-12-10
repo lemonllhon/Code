@@ -4,10 +4,10 @@ import type {
   IntegratedTerminalShellOption,
   IntegratedTerminalShellSelection,
 } from "@lcode/shared";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { IntegratedTerminalShellControl } from "@/settings/IntegratedTerminalShellControl.js";
-import { SettingsRow } from "@/settings/SettingsPageParts.js";
-import "@/styles.css";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { IntegratedTerminalShellControl } from "@/features/settings/general/IntegratedTerminalShellControl.js";
+import { SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import "@/styles/index.css";
 
 const fixture = {
   file: "/opt/自定义 Shell/my-shell" as string | null,

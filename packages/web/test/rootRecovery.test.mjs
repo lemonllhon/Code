@@ -6,7 +6,7 @@ const {
   isRootRecoveryEntry,
   finishRootRecovery,
   returnRootRecoveryToWebsite,
-} = await tsImport("../src/remote/rootRecovery.ts", import.meta.url);
+} = await tsImport("../src/features/remote-pairing/rootRecovery.ts", import.meta.url);
 
 const key = "lcode:remote-pairing:device:v1";
 const grant = {

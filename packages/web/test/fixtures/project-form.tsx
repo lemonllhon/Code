@@ -4,14 +4,14 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppSettings, SidebarOrganization } from "@lcode/shared";
 import type { ISidebarOrganizationService } from "@lcode/services";
-import { WorkspaceSidebar } from "@/WorkspaceSidebar.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { StoreProvider, useLCodeStore } from "@/store/StoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { WorkspaceSidebar } from "@/features/sidebar/WorkspaceSidebar.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TabStoreProvider, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { StoreProvider, useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ConfirmDialogHost } from "@/ConfirmDialog.js";
+import { ConfirmDialogHost } from "@/shared/components/ConfirmDialog.js";
 import { platform } from "./git-backup-platform.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
 import { createSidebarProjectCommands } from "./sidebar-project-service.js";
@@ -19,8 +19,8 @@ import {
   ProjectCreationControls,
   createProjectCreationFixture,
 } from "./project-creation-controls.js";
-import "@/styles.css";
-import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragState.js";
+import "@/styles/index.css";
+import { usePromptEditorDragState } from "@/features/composer/editor/usePromptEditorDragState.js";
 import { createProjectGitFixture } from "./project-git-service.js";
 import { gitManagementService } from "./git-management-service.js";
 import { projectMemberWorktreeFixture } from "./project-member-worktree-service.js";

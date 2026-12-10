@@ -1,6 +1,9 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
-import { describePairingClose, parsePairingControlFrame } from "../src/remote/pairingFrames.ts";
+import {
+  describePairingClose,
+  parsePairingControlFrame,
+} from "../src/features/remote-pairing/pairingFrames.ts";
 
 // 覆盖点(cfworker-remote/PROTOCOL.md §2/§3.2):TEXT 控制帧解析的容错性
 // (二进制/非 JSON/缺 type 一律 null 不抛错)与语义化关闭码到失败文案 key 的映射。

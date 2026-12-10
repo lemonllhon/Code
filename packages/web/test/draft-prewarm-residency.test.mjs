@@ -13,7 +13,7 @@ test("unmounting draft panes releases transports and only enabled panes prewarm"
         import { StrictMode, createElement } from "react";
         import { createRoot } from "react-dom/client";
         import { flushSync } from "react-dom";
-        import { useDraftSessionPrewarm } from "./v4/composer/useDraftSessionPrewarm.ts";
+        import { useDraftSessionPrewarm } from "./features/composer/core/useDraftSessionPrewarm.ts";
         const transports = [];
         const commands = [];
         async function dispatchCommand(type) {

@@ -39,12 +39,12 @@ test(
         resolveDir: desktopRoot,
         contents: `
       import React from 'react';import {createRoot} from 'react-dom/client';
-      import {PluginIcon} from ${source("components/PluginIcon.tsx")};
-      import {PluginStoreAvatar} from ${source("settings/PluginStoreAvatar.tsx")};
-      import {resolvePluginIconSource,isTrustedPluginIconSource} from ${source("lib/pluginIconSource.ts")};
-      import {buildSessionPluginIconMap} from ${source("v4/pluginReferenceIconProjection.ts")};
-      import {buildStoreItems} from ${source("settings/pluginStoreListing.ts")};
-      import {THEME_OPTIONS} from ${source("themeConfig.ts")};
+      import {PluginIcon} from ${source("features/settings/plugins-mcp/components/PluginIcon.tsx")};
+      import {PluginStoreAvatar} from ${source("features/settings/plugins-mcp/PluginStoreAvatar.tsx")};
+      import {resolvePluginIconSource,isTrustedPluginIconSource} from ${source("features/settings/plugins-mcp/model/pluginIconSource.ts")};
+      import {buildSessionPluginIconMap} from ${source("features/conversation/timeline/pluginReferenceIconProjection.ts")};
+      import {buildStoreItems} from ${source("features/settings/plugins-mcp/pluginStoreListing.ts")};
+      import {THEME_OPTIONS} from ${source("styles/themeConfig.ts")};
       import {DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,LCODE_NODE_REPL_HOST_PLUGIN_ID} from '@lcode/shared';
       const names={'browser-use':'浏览器操作','computer-use':'电脑控制','skill-creator':'技能创建器','lcode-guide':'LCode 使用指南','lemon-workflow':'Lemon 工作流','lemon-video-studio':'Lemon 视频工坊','plugin-creator':'插件创建器'};
       const rows=[...DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,'lemon-video-studio@lcode-plugins-official'].filter(id=>id!==LCODE_NODE_REPL_HOST_PLUGIN_ID).map(id=>({id,name:id.split('@')[0],listing:{icon:'https://example.invalid/unexpected.png'}}));
@@ -79,7 +79,7 @@ test(
     });
     await writeFile(
       join(directory, "index.html"),
-      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><div id="personal"></div><script src="/fixture.js"></script></body></html>`,
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles/index.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><div id="personal"></div><script src="/fixture.js"></script></body></html>`,
     );
     server = await createServer({
       configFile: false,
@@ -196,7 +196,10 @@ test(
       await page.close();
     }
     for (const name of newIcons) {
-      const svg = await readFile(join(uiRoot, "src/assets/plugin-icons", name + ".svg"), "utf8");
+      const svg = await readFile(
+        join(uiRoot, "src/shared/assets/plugin-icons", name + ".svg"),
+        "utf8",
+      );
       assert.match(svg, /viewBox="0 0 64 64"/u);
       assert.doesNotMatch(svg, /<(?:script|foreignObject|text|image)\b|(?:href|onload)=|zcode/iu);
     }

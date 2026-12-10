@@ -32,9 +32,9 @@ for (const remote of [false, true])
           loader: "tsx",
           contents: `
     import React,{useState}from'react';import{createRoot}from'react-dom/client';
-    import{useWorkspaceTaskLists}from ${source("hooks/useWorkspaceTaskLists.ts")};
-    import{useTaskQueryCacheStore as cache}from ${source("store/taskQueryCacheStore.ts")};
-    import{useRemoteWorkspaceSessionStore as remoteStore}from ${source("store/remoteWorkspaceSessionStore.ts")};
+    import{useWorkspaceTaskLists}from ${source("features/sidebar/hooks/useWorkspaceTaskLists.ts")};
+    import{useTaskQueryCacheStore as cache}from ${source("features/sidebar/store/taskQueryCacheStore.ts")};
+    import{useRemoteWorkspaceSessionStore as remoteStore}from ${source("features/remote-connection/store/remoteWorkspaceSessionStore.ts")};
     const remote=${JSON.stringify(remote)};
     window.scopeKey=remote?'fixture-identity':'/fixture';
     window.pending=[];window.endpoints=[];window.cache=cache;
@@ -60,13 +60,13 @@ for (const remote of [false, true])
             name: "indexed-query-ports",
             setup(builder) {
               const stubs = {
-                "@/hooks/useWorkspaceServices.js":
+                "@/shared/hooks/useWorkspaceServices.js":
                   "export const useBaseWorkspaceServices=()=>window.services;",
-                "@/v4/useWorkspaceSessionsIndexItems.js":
+                "@/features/conversation/transport/useWorkspaceSessionsIndexItems.js":
                   "export const useWorkspaceSessionsIndexItems=()=>window.index;export const buildWorkspaceSessionsIndexSourceKey=scope=>scope.workspaceIdentity||scope.workspacePath;",
-                "@/lib/taskListMembershipSets.js":
+                "@/features/sidebar/model/taskListMembershipSets.js":
                   "export const fetchTaskListMembershipSetsForEndpointsCached=params=>{window.endpoints.push(params.endpoints[0].service.marker);return new Promise(done=>window.pending.push(done));};",
-                "@/logger.js":
+                "@/shared/lib/logger.js":
                   "export const logMemoryDiagnostics=()=>{};export const logger={debug(){},info(){},warn(){},error(...args){throw Error(args.map(String).join(' '));}};",
               };
               builder.onResolve({ filter: /.*/ }, (args) =>

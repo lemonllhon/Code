@@ -1,8 +1,8 @@
-import { MessageResponse } from "@/components/ai-elements/message.js";
+import { MessageResponse } from "@/features/conversation/markdown-elements/message.js";
 import type { ExecutionSetRef } from "@lcode/shared";
 import type { IServiceAccessor, SessionPreviewScope } from "@lcode/services";
-import type { CodeViewerSource } from "@/lib/codeViewer.js";
-import type { ExecutionWorkspaceView } from "@/hooks/useActiveExecutionWorkspace.js";
+import type { CodeViewerSource } from "@/features/preview/model/codeViewer.js";
+import type { ExecutionWorkspaceView } from "@/features/worktree/hooks/useActiveExecutionWorkspace.js";
 
 export function fixtureExecutionProps(execution: ExecutionWorkspaceView) {
   return {

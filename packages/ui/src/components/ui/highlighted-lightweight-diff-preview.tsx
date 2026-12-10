@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useState, type HTMLAttributes } from "react";
 import type { BundledTheme, ThemedToken } from "shiki";
-import {
-  getLightweightDiffLineParts,
-  LightweightDiffPreview,
-} from "@/components/ui/lightweight-diff-preview.js";
+import { getLightweightDiffLineParts, LightweightDiffPreview } from "./lightweight-diff-preview.js";
 import {
   highlightCode,
   unsubscribeHighlightCode,
   shouldUseSyntaxHighlighting,
   type TokenizedCode,
-} from "@/lib/shikiHighlighter.js";
-import { logger } from "@/logger.js";
-import type { CodePreviewSettings } from "@/store/index.js";
+} from "@/features/preview/model/shikiHighlighter.js";
+import { logger } from "@/shared/lib/logger.js";
+import type { CodePreviewSettings } from "@/shared/store/index.js";
 
 const HIGHLIGHTED_LIGHTWEIGHT_DIFF_MAX_CHARS = 120_000;
 

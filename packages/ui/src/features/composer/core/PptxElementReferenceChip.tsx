@@ -1,0 +1,107 @@
+import { PresentationIcon, Trash2Icon } from "lucide-react";
+import { TooltipButton } from "@/components/controls/TooltipButton.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { useRestorePromptEditorFocus } from "@/features/composer/editor/editorFocus.js";
+import type { PptxElementReference } from "@/features/preview/model/pptxElementReference.js";
+import { ContextAttachmentPill, type ContextAttachmentPillAlign } from "./ContextAttachmentPill.js";
+
+function getReferenceText(reference: PptxElementReference) {
+  return reference.selectedText || reference.text || reference.nodeName || reference.nodeType;
+}
+
+export function PptxElementReferenceChip({
+  references,
+  contentAlign = "start",
+  onOpen,
+  onRemove,
+  onRemoveAll,
+}: {
+  references: readonly PptxElementReference[];
+  contentAlign?: ContextAttachmentPillAlign;
+  onOpen?: (reference: PptxElementReference) => void;
+  onRemove?: (id: string) => void;
+  onRemoveAll?: () => void;
+}) {
+  const { intl } = useLCodeIntl();
+  const restoreEditorFocus = useRestorePromptEditorFocus();
+  if (references.length === 0) {
+    return null;
+  }
+  const label = intl.formatMessage(
+    {
+      id: references.length === 1 ? "chat.pptxElements.one" : "chat.pptxElements.many",
+    },
+    { count: String(references.length) },
+  );
+  const removeLabel = intl.formatMessage({ id: "chat.pptxElements.remove" });
+  return (
+    <ContextAttachmentPill
+      contentAlign={contentAlign}
+      icon={<PresentationIcon className="size-4 shrink-0 text-foreground-subtle" />}
+      label={label}
+      onRemoveAll={onRemoveAll}
+      restoreEditorFocus={restoreEditorFocus}
+      removeLabel={removeLabel}
+    >
+      {references.map((reference) => (
+        <div
+          key={reference.id}
+          className="flex min-h-7 items-start gap-1 rounded-lg px-1 py-0.5 text-ui-base/relaxed"
+        >
+          {onOpen ? (
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-0.5 text-left outline-none hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-input-border-focused"
+              onClick={() => onOpen(reference)}
+            >
+              <PresentationIcon className="mt-1 size-4 shrink-0 text-foreground-subtle" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{getReferenceText(reference)}</span>
+                <span className="block truncate font-mono text-ui-sm text-foreground-subtle">
+                  {reference.sourceTitle} · {reference.slideIndex + 1} · {reference.nodeId}
+                </span>
+                {reference.comment?.trim() ? (
+                  <span className="line-clamp-2 text-ui-base/relaxed text-foreground-subtle">
+                    {reference.comment}
+                  </span>
+                ) : null}
+              </span>
+            </button>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-start gap-2 px-1 py-0.5">
+              <PresentationIcon className="mt-1 size-4 shrink-0 text-foreground-subtle" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{getReferenceText(reference)}</div>
+                <div className="truncate font-mono text-ui-sm text-foreground-subtle">
+                  {reference.sourceTitle} · {reference.slideIndex + 1} · {reference.nodeId}
+                </div>
+                {reference.comment?.trim() ? (
+                  <div className="line-clamp-2 text-ui-base/relaxed text-foreground-subtle">
+                    {reference.comment}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          )}
+          {onRemove ? (
+            <TooltipButton
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="mt-0.5 shrink-0 rounded-sm text-foreground-subtle"
+              aria-label={removeLabel}
+              hint={removeLabel}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (event.detail === 0 && references.length === 1) restoreEditorFocus?.();
+                onRemove(reference.id);
+              }}
+            >
+              <Trash2Icon className="size-3.5" />
+            </TooltipButton>
+          ) : null}
+        </div>
+      ))}
+    </ContextAttachmentPill>
+  );
+}

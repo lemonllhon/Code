@@ -1,4 +1,4 @@
-import { useGitBranchSwitcher } from "@/hooks/useGitBranchSwitcher.js";
+import { useGitBranchSwitcher } from "@/features/git/hooks/useGitBranchSwitcher.js";
 
 export function BranchProbe({
   root,

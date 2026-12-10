@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { LCodeElicitationRequest } from "@lcode/shared";
-import { ElicitationDialog } from "@/ElicitationDialog.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { applyTheme } from "@/useTheme.js";
+import { ElicitationDialog } from "@/features/conversation/interactions/ElicitationDialog.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import { createWalletMediaRecoveryQuestion } from "../../../../apps/lcode-cli/packages/core/src/runtime/helpers/wallet-media-recovery-question.js";
-import "@/styles.css";
+import "@/styles/index.css";
 const locale = new URLSearchParams(location.search).get("locale") ?? "zh-CN";
 localStorage.setItem("lcode-locale-preference", locale);
 applyTheme(locale === "en-US" ? "zai-light" : "zai-dark");

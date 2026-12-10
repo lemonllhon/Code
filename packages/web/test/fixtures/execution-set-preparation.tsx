@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { buildRemoteWorkspaceIdentity, type ExecutionSetSnapshot } from "@lcode/shared";
-import { createCommandEnvelope } from "@/v4/commandFactory.js";
+import { createCommandEnvelope } from "@/features/conversation/transport/commandFactory.js";
 import type { IServiceAccessor } from "@lcode/services";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
-import { useLCodeStore } from "@/store/StoreProvider.js";
-import { DraftExecutionSetPreparation } from "@/worktree/DraftExecutionSetPreparation.js";
+import { useDraftExecutionStore } from "@/features/worktree/store/draftExecutionStore.js";
+import { useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { DraftExecutionSetPreparation } from "@/features/worktree/DraftExecutionSetPreparation.js";
 import { Button } from "@/components/ui/button.js";
 import { WorktreeFixtureProviders } from "./worktree-fixture-providers.js";
 import { sidebarExecutionSetFixture } from "./sidebar-execution-set-service.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const origin = "/fixture/react-frontend";
 const identity = buildRemoteWorkspaceIdentity(origin, {

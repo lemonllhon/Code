@@ -2,24 +2,24 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IBroadcastService, IGitService, IServiceAccessor } from "@lcode/services";
 import type { GitNetworkOperation, GitStashSnapshot } from "@lcode/shared";
-import { GitReviewSidePane } from "@/app-shell/GitReviewSidePane.js";
-import { ChatEmptyCreateProjectDialog } from "@/ChatEmptyCreateProjectDialog.js";
-import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
-import { GitManagementSection } from "@/settings/GitManagementSection.js";
-import { GitRemoteAuthentication } from "@/git-network/GitRemoteAuthentication.js";
+import { GitReviewSidePane } from "@/features/app-shell/side-pane/GitReviewSidePane.js";
+import { ChatEmptyCreateProjectDialog } from "@/features/conversation/components/ChatEmptyCreateProjectDialog.js";
+import { ChatEmptyWorkspacePreviewMenu } from "@/features/conversation/components/ChatEmptyState.js";
+import { GitManagementSection } from "@/features/settings/worktree-git/GitManagementSection.js";
+import { GitRemoteAuthentication } from "@/features/git/network/GitRemoteAuthentication.js";
 import { gitManagementService, gitManagementControls } from "./git-management-service.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
 import {
   commitReviewNavigationKey,
   useCommitReviewNavigationStore,
   type GitWorkbenchView,
-} from "@/store/commitReviewNavigationStore.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { StoreProvider, useLCodeStore } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+} from "@/features/git/store/commitReviewNavigationStore.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { StoreProvider, useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";

@@ -8,23 +8,23 @@ import {
   type TurnHeaderRow,
   type V4ConversationFileChangesResult,
 } from "@lcode/shared/lcode-protocol-v4";
-import { GitPane } from "@/GitPane.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { useGitRepository } from "@/hooks/useGitRepository.js";
-import { useGitLastTurn } from "@/hooks/useGitLastTurn.js";
-import { useGitAutoRefresh } from "@/hooks/useGitAutoRefresh.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { StoreProvider, useLCodeStore } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
-import type { SessionLease } from "@/v4/sessionDataLayer.js";
-import type { ConversationTransport } from "@/v4/transport.js";
-import { ConversationFileSummaryPanel } from "@/v4/ConversationFileSummaryPanel.js";
-import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
-import type { GitTurnReviewRequest } from "@/v4/gitTurnReview.js";
+import { GitPane } from "@/features/git/pane/GitPane.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { useGitRepository } from "@/features/git/hooks/useGitRepository.js";
+import { useGitLastTurn } from "@/features/git/hooks/useGitLastTurn.js";
+import { useGitAutoRefresh } from "@/features/git/hooks/useGitAutoRefresh.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { StoreProvider, useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { SessionDataLayer } from "@/features/conversation/transport/sessionDataLayer.js";
+import type { SessionLease } from "@/features/conversation/transport/sessionDataLayer.js";
+import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
+import { ConversationFileSummaryPanel } from "@/features/conversation/timeline/ConversationFileSummaryPanel.js";
+import type { ConversationRowRenderContext } from "@/features/conversation/timeline/conversationRowContext.js";
+import type { GitTurnReviewRequest } from "@/features/conversation/timeline/gitTurnReview.js";
 import { platform } from "./git-backup-platform.js";
-import { DiffsWorkerPoolProvider } from "@/root/DiffsWorkerPoolProvider.js";
+import { DiffsWorkerPoolProvider } from "@/features/preview/workers/DiffsWorkerPoolProvider.js";
 import "@lcode/ui/styles.css";
 
 const workspacePath = "/fixture/repo";

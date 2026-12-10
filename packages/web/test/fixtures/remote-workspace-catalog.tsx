@@ -9,16 +9,20 @@ import {
   type LCodeTaskMeta,
 } from "@lcode/shared";
 import type { IServiceAccessor, LCodeTaskListQuery, WorktreeBinding } from "@lcode/services";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { isWorkspaceTab } from "@/store/tabStore.js";
-import { useTabPersistence } from "@/hooks/useTabPersistence.js";
-import { useRemoteBrowserNavigationPersistence } from "@/hooks/useRemoteBrowserNavigationPersistence.js";
-import { useSidebarWorktrees } from "@/hooks/useSidebarWorktrees.js";
-import { useGroupedTaskView } from "@/hooks/useGroupedTaskView.js";
-import "@/styles.css";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import {
+  TabStoreProvider,
+  useTabStore,
+  useTabStoreApi,
+} from "@/features/app-shell/store/TabStoreProvider.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
+import { useTabPersistence } from "@/features/app-shell/hooks/useTabPersistence.js";
+import { useRemoteBrowserNavigationPersistence } from "@/features/browser-use/hooks/useRemoteBrowserNavigationPersistence.js";
+import { useSidebarWorktrees } from "@/features/sidebar/hooks/useSidebarWorktrees.js";
+import { useGroupedTaskView } from "@/features/sidebar/hooks/useGroupedTaskView.js";
+import "@/styles/index.css";
 
 const targets = [
   {

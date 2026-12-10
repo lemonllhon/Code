@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IPlatformService } from "@lcode/shared";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { WorkspaceShellSurface } from "@/app-shell/WorkspaceShellSurface.js";
-import { useWallpaperStore } from "@/store/wallpaperStore.js";
-import { applyTheme } from "@/useTheme.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { WorkspaceShellSurface } from "@/features/app-shell/layout/WorkspaceShellSurface.js";
+import { useWallpaperStore } from "@/features/app-shell/wallpaper/store/wallpaperStore.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import "@lcode/ui/styles.css";
 
 const query = new URLSearchParams(location.search);

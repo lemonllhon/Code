@@ -6,7 +6,7 @@ import { loadSource } from "./main-runtime-test-fixture.mjs";
 test("legacy preload returns shared Chrome import and guest admission failures", async (t) => {
   const { desktopBrowserPlatformBridge: bridge } = await loadSource(
     t,
-    "src/renderer/src/desktopBrowserPlatformBridge.ts",
+    "src/renderer/src/platform/desktopBrowserPlatformBridge.ts",
     {},
     { banner: { js: "const window={lcode:{}};" } },
   );

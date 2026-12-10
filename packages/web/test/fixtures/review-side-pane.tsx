@@ -1,16 +1,16 @@
-import type { CodeViewerSource } from "@/lib/codeViewer.js";
-import type { GitPaneRepositoryState } from "@/hooks/useGitRepository.js";
-import { useAppPanels } from "@/hooks/useAppPanels.js";
-import { useServices } from "@/hooks/useServices.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
-import { useNarrowWebLayout } from "@/hooks/useNarrowWebLayout.js";
-import { AnimatedSidePanePanel } from "@/app-shell/AnimatedSidePanePanel.js";
-import { useAnimatedResizablePanel } from "@/app-shell/useAnimatedResizablePanel.js";
+import type { CodeViewerSource } from "@/features/preview/model/codeViewer.js";
+import type { GitPaneRepositoryState } from "@/features/git/hooks/useGitRepository.js";
+import { useAppPanels } from "@/features/app-shell/hooks/useAppPanels.js";
+import { useServices } from "@/shared/hooks/useServices.js";
+import { usePlatform } from "@/shared/hooks/usePlatform.js";
+import { useNarrowWebLayout } from "@/shared/hooks/useNarrowWebLayout.js";
+import { AnimatedSidePanePanel } from "@/features/app-shell/side-pane/AnimatedSidePanePanel.js";
+import { useAnimatedResizablePanel } from "@/features/app-shell/side-pane/useAnimatedResizablePanel.js";
 import { ResizablePanel } from "@/components/ui/resizable.js";
 import {
   WorkspaceShellSurface,
   WorkspaceBodyPanelGroup,
-} from "@/app-shell/WorkspaceShellSurface.js";
+} from "@/features/app-shell/layout/WorkspaceShellSurface.js";
 
 const noop = () => {};
 const gitState = {

@@ -11,7 +11,7 @@ import {
   planMirrorReconnectReload,
   scheduleMirrorReconnectReload,
   shouldFallbackToPairingCapability,
-} from "../src/remote/mirrorReconnect.ts";
+} from "../src/features/remote-pairing/mirrorReconnect.ts";
 
 // 覆盖点(契约 §3.3 / specs/mobile-remote-control-cf-workers.md:87):
 // 接管后仅网络类断链自动刷新重连;建连阶段仅对 busy/网络类失败有界重试;

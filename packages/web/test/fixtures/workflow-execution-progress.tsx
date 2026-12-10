@@ -2,23 +2,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ToolCallGetWorkflowRunDisplay } from "@lcode/shared/lcode-protocol-v4";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { WorkflowRunDigest } from "@/components/workflow-timeline/WorkflowRunDigest.js";
-import { WorkflowRunStatus } from "@/components/workflow-timeline/WorkflowCardChrome.js";
-import { WorkflowRunStatusHeader } from "@/app-shell/WorkflowRunSidePaneSections.js";
+import { WorkflowRunDigest } from "@/features/workflow/timeline/WorkflowRunDigest.js";
+import { WorkflowRunStatus } from "@/features/workflow/timeline/WorkflowCardChrome.js";
+import { WorkflowRunStatusHeader } from "@/features/workflow/run-pane/WorkflowRunSidePaneSections.js";
 import {
   describeWorkflowRunActionRejection,
   workflowRunActionRejectionMessageId,
   type WorkflowRunActionRejection,
-} from "@/app-shell/workflowRunActionRejection.js";
-import { WorkflowRunPhaseList } from "@/app-shell/WorkflowRunPhaseList.js";
-import { WorkflowPermissionBlock } from "@/WorkflowPermissionBlock.js";
-import { buildWorkflowTimeline } from "@/components/workflow-timeline/timeline-model.js";
-import { workflowProjectionDisplay } from "@/components/workflow-timeline/timeline-activity.js";
-import { ConversationStatusPanel } from "@/v4/ConversationStatusPanel.js";
-import { WorkflowRunSubagentRoster } from "@/ToolCallBlocks/renderers/get-workflow-run-roster.js";
-import { useConversationProjection } from "@/v4/useConversationProjection.js";
+} from "@/features/workflow/run-pane/workflowRunActionRejection.js";
+import { WorkflowRunPhaseList } from "@/features/workflow/run-pane/WorkflowRunPhaseList.js";
+import { WorkflowPermissionBlock } from "@/features/workflow/components/WorkflowPermissionBlock.js";
+import { buildWorkflowTimeline } from "@/features/workflow/timeline/timeline-model.js";
+import { workflowProjectionDisplay } from "@/features/workflow/timeline/timeline-activity.js";
+import { ConversationStatusPanel } from "@/features/conversation/timeline/ConversationStatusPanel.js";
+import { WorkflowRunSubagentRoster } from "@/features/tool-calls/renderers/GetWorkflowRunRosterToolRenderer.js";
+import { useConversationProjection } from "@/features/conversation/timeline/useConversationProjection.js";
 import {
   graph,
   progressPermission,

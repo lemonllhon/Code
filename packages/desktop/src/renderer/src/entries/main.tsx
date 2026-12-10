@@ -1,0 +1,363 @@
+import { applyTheme, isThemeValue } from "@lcode/ui/useTheme";
+import { THEME_STORAGE_KEY } from "@lcode/ui/theme-config";
+import { DatabaseStartupAdmission } from "../platform/databaseStartupAdmission.js";
+import { notifyStartupShellReady, notifyStartupSurface } from "../startup/bridge.js";
+import { initializeDesktopLocalTtft } from "../platform/localTtftBootstrap.js";
+import { createRoot } from "react-dom/client";
+import { useEffect } from "react";
+import {
+  AppErrorBoundary,
+  Root,
+  GlobalDatabaseStartupLoading,
+  UpdateStatusWindowRoot,
+  LCodeIntlProvider,
+  registerBaseWorkspaceServices,
+  registerRemoteWorkspaceSession,
+  createRemoteWorkspaceDisconnectedError,
+  playTaskNotificationSound,
+  setStreamClientId,
+  setReactErrorArmsReporter,
+} from "@lcode/ui";
+import "@lcode/ui/styles.css";
+import { connectViaMessagePort, createMessagePortServiceConnection } from "@lcode/client";
+import {
+  InternalChannels,
+  databaseStartupStateSchema,
+  type DatabaseStartupControl,
+  collectTelemetryRendererContext,
+  parseLaunchMarks,
+  LAUNCH_MARKS_QUERY_KEY,
+  type LaunchMarks,
+  DEFAULT_LOCALE,
+} from "@lcode/shared";
+import type { Locale } from "@lcode/shared";
+import type { IServiceAccessor } from "@lcode/services";
+import { syncAppTelemetryContext } from "../platform/appTelemetryBridge.js";
+import { createDesktopPlatform } from "../platform/desktopPlatform.js";
+import { startPerformanceTimelineCleanup } from "../platform/performanceTimelineCleanup.js";
+import { initializeDesktopUserActionTrace } from "../platform/userActionTraceBootstrap.js";
+import { buildRemoteWorkspaceSessionServices } from "../platform/remoteWorkspaceSessionServices.js";
+import {
+  notifyRemoteWorkspaceServicePortReady,
+  parseRemoteWorkspaceServicePortMessage,
+  type RemoteWorkspaceServicePortRegistration,
+} from "../platform/remoteWorkspaceServicePortBridge.js";
+
+type DesktopRendererImportMetaEnv = {
+  VITE_LCODE_E2E_STORE_BRIDGE?: string;
+};
+
+startPerformanceTimelineCleanup();
+
+// T4:renderer bundle 开始执行。同时从 loadURL query 解析 main 注入的 T0-T3。
+const rendererStartedAt = Date.now();
+const launchMarks: LaunchMarks | null = parseLaunchMarks(
+  new URLSearchParams(window.location.search).get(LAUNCH_MARKS_QUERY_KEY),
+);
+(
+  window as Window & {
+    __LCODE_RENDERER_START__?: number;
+    __LCODE_LAUNCH_MARKS__?: LaunchMarks | null;
+  }
+).__LCODE_RENDERER_START__ = rendererStartedAt;
+(window as Window & { __LCODE_LAUNCH_MARKS__?: LaunchMarks | null }).__LCODE_LAUNCH_MARKS__ =
+  launchMarks;
+registerE2EStoreBridgesIfEnabled();
+
+function registerE2EStoreBridgesIfEnabled() {
+  const env = ((import.meta as ImportMeta & { env?: DesktopRendererImportMetaEnv }).env ??
+    {}) as DesktopRendererImportMetaEnv;
+  if (env.VITE_LCODE_E2E_STORE_BRIDGE !== "1") {
+    return;
+  }
+
+  void import("@lcode/ui/e2e-store-bridge").then(({ registerE2EStoreBridges }) => {
+    registerE2EStoreBridges();
+  });
+}
+
+// 首屏复用全局解析与 DOM 投影。LCode 各入口从同一存储键读取偏好。
+{
+  const saved = localStorage.getItem(THEME_STORAGE_KEY);
+  applyTheme(isThemeValue(saved) ? saved : "zai-dark");
+}
+
+const isMacDesktop = navigator.userAgent.includes("Mac");
+const isWindowsDesktop = navigator.userAgent.includes("Windows");
+const isLinuxDesktop = !isMacDesktop && !isWindowsDesktop;
+// macOS hidden 原生标题栏仍参与鼠标拖拽命中，深层浮层需要平台标记避开其高度。
+document.documentElement.classList.toggle("platform-mac-desktop", isMacDesktop);
+// Windows 的原生 titleBarOverlay 与 renderer 共用右上角，深层浮层拿不到
+// Root 的 isWindowsDesktop prop 时会把关闭按钮放进原生窗控命中区。根节点平台标记只描述
+// Desktop chrome，不会让普通 Windows Web 误用标题栏安全区。
+document.documentElement.classList.toggle("platform-windows-desktop", isWindowsDesktop);
+// Linux 的窗口标题栏由 renderer 自绘，应用内 Dialog overlay 如果覆盖整个 webContents，
+// 会把标题栏点击区一起拦截。给桌面 Linux 根节点打平台标记，让 UI overlay 能只在 Linux 避开标题栏。
+document.documentElement.classList.toggle("platform-linux-desktop", isLinuxDesktop);
+const isLocalDevelopmentRuntime =
+  (globalThis as typeof globalThis & { __LCODE_LOCAL_DEVELOPMENT_RUNTIME__?: boolean })
+    .__LCODE_LOCAL_DEVELOPMENT_RUNTIME__ === true;
+
+function readBooleanFlag(name: string, defaultValue: boolean): boolean {
+  const value = new URLSearchParams(window.location.search).get(name);
+  if (value == null) return defaultValue;
+  return value !== "false" && value !== "0";
+}
+
+function readStringFlag(name: string): string | undefined {
+  const value = new URLSearchParams(window.location.search).get(name);
+  return value == null || value.trim() === "" ? undefined : value;
+}
+
+const restoreSession = readBooleanFlag("restoreSession", true);
+const supportsSettings = readBooleanFlag("supportsSettings", true);
+const initialWorkspaceAbsPath = readStringFlag("initialWorkspacePath");
+const initialWorkspacePurpose = readStringFlag("initialWorkspacePurpose");
+const unavailableWorkspacePath = readStringFlag("unavailableWorkspacePath");
+const windowKind = readStringFlag("windowKind");
+const initialLocaleFlag = readStringFlag("locale");
+const initialLocale: Locale =
+  initialLocaleFlag === "zh-CN" || initialLocaleFlag === "en-US"
+    ? initialLocaleFlag
+    : DEFAULT_LOCALE;
+let baseServicesForRemoteSessions: IServiceAccessor | null = null;
+const pendingRemoteWorkspaceServicePorts: RemoteWorkspaceServicePortRegistration[] = [];
+
+const desktopPlatform = createDesktopPlatform({ isLocalDevelopmentRuntime });
+initializeDesktopLocalTtft(desktopPlatform);
+initializeDesktopUserActionTrace({
+  platform: desktopPlatform,
+  isLocalDevelopmentRuntime,
+});
+
+/**
+ * 等待 preload 通过 window.postMessage 转发 MessagePort。
+ *
+ * MessagePort 不能经过 contextBridge（会丢失原生方法），
+ * 所以 preload 用 window.postMessage + transfer 把 port 原样传递到 renderer。
+ * 本地窗口的 port 来自 utilityProcess，远程窗口也一样，renderer 无需区分。
+ */
+// 之前用匿名函数注册 addEventListener("message")，reload/HMR 时会重复注册，
+// 导致多次 createRoot 在同一 DOM 节点上挂载。用 flag 防止重复初始化。
+let appInitialized = false;
+const databaseStartupAdmission = new DatabaseStartupAdmission();
+const appRoot =
+  windowKind === "update-status" ? null : createRoot(document.getElementById("root")!);
+const sendStartupControl = (control: DatabaseStartupControl) =>
+  window.postMessage({ type: InternalChannels.DatabaseStartupControl, control }, "*");
+function renderDatabaseStartup(): void {
+  const startup = databaseStartupAdmission.state;
+  if (startup?.phase === "failed" || (startup?.migration && startup.migration.kind !== "none"))
+    notifyStartupSurface("attention");
+  appRoot?.render(
+    <AppErrorBoundary isDesktop isMacDesktop={isMacDesktop} isWindowsDesktop={isWindowsDesktop}>
+      <LCodeIntlProvider
+        initialLocale={initialLocaleFlag ? initialLocale : undefined}
+        resolveSystemLocale={desktopPlatform.getSystemLocale}
+      >
+        <StartupReadyNotifier />
+        <GlobalDatabaseStartupLoading
+          state={databaseStartupAdmission.state}
+          onRetry={() => {
+            if (databaseStartupAdmission.state)
+              sendStartupControl({
+                action: "retry",
+                attemptId: databaseStartupAdmission.state.attemptId,
+              });
+          }}
+          onCopy={(details) => navigator.clipboard.writeText(details)}
+          onExit={() => sendStartupControl({ action: "exit" })}
+        />
+      </LCodeIntlProvider>
+    </AppErrorBoundary>,
+  );
+}
+function enterAppIfPrepared(): void {
+  if (appInitialized) return;
+  const port = databaseStartupAdmission.takeReadyPort();
+  if (port) initializeBusinessRoot(port);
+}
+const firstStartupStateTimer =
+  windowKind === "update-status"
+    ? undefined
+    : setTimeout(() => {
+        if (databaseStartupAdmission.state) return;
+        const now = Date.now();
+        databaseStartupAdmission.state = {
+          schemaVersion: 1,
+          startupId: "unavailable",
+          attemptId: "startup-channel-unavailable",
+          sequence: 0,
+          startedAt: rendererStartedAt,
+          updatedAt: now,
+          phase: "failed",
+          errorCode: "startup_status_timeout",
+          disk: [],
+        };
+        renderDatabaseStartup();
+      }, 30_000);
+
+function registerRemoteWorkspaceServicePort(params: RemoteWorkspaceServicePortRegistration) {
+  if (!baseServicesForRemoteSessions) {
+    return;
+  }
+
+  const remoteConnection = createMessagePortServiceConnection(params.port);
+  const remoteServices = remoteConnection.services;
+  const services = buildRemoteWorkspaceSessionServices(
+    baseServicesForRemoteSessions,
+    remoteServices,
+  );
+  registerRemoteWorkspaceSession({
+    sessionId: params.sessionId,
+    target: params.target,
+    services,
+    dispose: (reason) =>
+      remoteConnection.dispose(reason ?? createRemoteWorkspaceDisconnectedError()),
+  });
+  // canonical workspace bind 会换代 remote-scoped port。
+  // 只有 store 已注册新 services 后才能确认 ready，bind IPC 返回后的调用方才可重新读取并使用新代 services。
+  notifyRemoteWorkspaceServicePortReady(params);
+}
+
+function flushPendingRemoteWorkspaceServicePorts(): void {
+  if (!baseServicesForRemoteSessions || pendingRemoteWorkspaceServicePorts.length === 0) {
+    return;
+  }
+
+  const pending = pendingRemoteWorkspaceServicePorts.splice(0);
+  for (const entry of pending) {
+    registerRemoteWorkspaceServicePort(entry);
+  }
+}
+
+function StartupReadyNotifier() {
+  useEffect(() => {
+    // T5:React 首次 commit。供启动分阶段耗时计算 react_commit 段。
+    (window as Window & { __LCODE_REACT_COMMIT_AT__?: number }).__LCODE_REACT_COMMIT_AT__ =
+      Date.now();
+    // HTML 启动壳的弹出动画结束时，React 首屏可能还没 commit，直接移除壳会露出空白。
+    // 这里只通知独立启动壳已有可绘制页面；工作台 ready 仍由 Root 原门禁单独投影。
+    notifyStartupShellReady();
+  }, []);
+
+  return null;
+}
+
+function handleServicePortMessage(event: MessageEvent): void {
+  if (event.source === window && event.data?.type === InternalChannels.DatabaseStartupState) {
+    const result = databaseStartupStateSchema.safeParse(event.data.state);
+    if (!result.success) return;
+    const next = result.data;
+    if (appInitialized) {
+      if (!databaseStartupAdmission.acceptTransportFailure(next)) return;
+      // Host 退出后原 business port 已失效。恢复预算耗尽时必须显示可重试的失败面，
+      // 不能继续停在永远不会重新接收 ServicePort 的旧工作台。
+    } else if (!databaseStartupAdmission.acceptState(next)) return;
+    appInitialized = false;
+    if (firstStartupStateTimer) clearTimeout(firstStartupStateTimer);
+    renderDatabaseStartup();
+    enterAppIfPrepared();
+    return;
+  }
+
+  if (event.data === InternalChannels.TaskNotificationSound) {
+    void playTaskNotificationSound();
+    return;
+  }
+
+  const remoteWorkspacePort = parseRemoteWorkspaceServicePortMessage(event);
+  if (remoteWorkspacePort) {
+    if (!baseServicesForRemoteSessions) {
+      // renderer reload 时 main 可能先补投 remote port，再投本地 ServicePort。
+      // 早到的 remote port 不能直接丢弃，否则 SSH host 仍存活但 UI 会进入断连代理。
+      pendingRemoteWorkspaceServicePorts.push(remoteWorkspacePort);
+      return;
+    }
+
+    registerRemoteWorkspaceServicePort(remoteWorkspacePort);
+    return;
+  }
+
+  if (
+    event.source !== window ||
+    event.data?.type !== InternalChannels.ServicePort ||
+    appInitialized
+  )
+    return;
+  const port = event.ports[0];
+  if (!port) return;
+  databaseStartupAdmission.acceptPort({ databaseStartupId: event.data.databaseStartupId }, port);
+  enterAppIfPrepared();
+}
+
+function initializeBusinessRoot(port: MessagePort): void {
+  appInitialized = true;
+  const services = connectViaMessagePort(port);
+  baseServicesForRemoteSessions = services;
+  registerBaseWorkspaceServices(services);
+  flushPendingRemoteWorkspaceServicePorts();
+  const settingService = supportsSettings ? services.settingService : undefined;
+
+  syncAppTelemetryContext({
+    bridge: {
+      syncTelemetryContext: (context) => window.lcode.syncTelemetryContext(context),
+    },
+    createRendererContext: collectTelemetryRendererContext,
+  });
+
+  // 初始化稳定的设备 ID，确保所有 hook 在首次渲染前就使用正确的值
+  setStreamClientId(desktopPlatform.getDeviceId());
+
+  // React 错误边界捕获的异常不会冒泡到 window.onerror，RUM Browser SDK 默认收不到。
+  // 必须在 createRoot 之前注入 reporter：根级 AppErrorBoundary 的职责正是兜住 Root 自身
+  // 渲染崩溃，若依赖 Root 的 effect 注入，则 Root 首帧就崩时上报会丢失。
+  setReactErrorArmsReporter(desktopPlatform);
+
+  appRoot?.render(
+    <AppErrorBoundary isDesktop isMacDesktop={isMacDesktop} isWindowsDesktop={isWindowsDesktop}>
+      <LCodeIntlProvider
+        settingService={settingService}
+        broadcastService={services.broadcastService}
+        resolveSystemLocale={desktopPlatform.getSystemLocale}
+      >
+        <StartupReadyNotifier />
+        <Root
+          onStartupSurfaceChange={notifyStartupSurface}
+          services={services}
+          platform={desktopPlatform}
+          isDesktop
+          assistantCodeCommentCardsEnabled
+          isMacDesktop={isMacDesktop}
+          isWindowsDesktop={isWindowsDesktop}
+          restoreSession={restoreSession}
+          supportsSettings={supportsSettings}
+          initialWorkspaceAbsPath={initialWorkspaceAbsPath}
+          initialWorkspacePurpose={
+            initialWorkspacePurpose === "conversation" ? "conversation" : "project"
+          }
+          unavailableWorkspacePath={unavailableWorkspacePath}
+        />
+      </LCodeIntlProvider>
+    </AppErrorBoundary>,
+  );
+}
+
+window.addEventListener("message", handleServicePortMessage);
+if (windowKind !== "update-status") {
+  renderDatabaseStartup();
+  sendStartupControl({ action: "snapshot" });
+}
+
+if (windowKind === "update-status") {
+  createRoot(document.getElementById("root")!).render(
+    <AppErrorBoundary isDesktop isMacDesktop={isMacDesktop} isWindowsDesktop={isWindowsDesktop}>
+      <StartupReadyNotifier />
+      <UpdateStatusWindowRoot
+        platform={desktopPlatform}
+        initialLocale={initialLocale}
+        onRequestClose={() => window.close()}
+      />
+    </AppErrorBoundary>,
+  );
+}

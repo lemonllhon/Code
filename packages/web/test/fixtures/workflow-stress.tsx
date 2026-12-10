@@ -1,14 +1,14 @@
 /// <reference types="vite/client" />
 import { Profiler, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { Button } from "@/components/ui/button.js";
-import { WorkflowRunDigest } from "@/components/workflow-timeline/WorkflowRunDigest.js";
-import { WorkflowRunPhaseList } from "@/app-shell/WorkflowRunPhaseList.js";
-import { buildWorkflowTimeline } from "@/components/workflow-timeline/timeline-model.js";
-import { workflowProjectionDisplay } from "@/components/workflow-timeline/timeline-activity.js";
-import { useConversationProjection } from "@/v4/useConversationProjection.js";
+import { WorkflowRunDigest } from "@/features/workflow/timeline/WorkflowRunDigest.js";
+import { WorkflowRunPhaseList } from "@/features/workflow/run-pane/WorkflowRunPhaseList.js";
+import { buildWorkflowTimeline } from "@/features/workflow/timeline/timeline-model.js";
+import { workflowProjectionDisplay } from "@/features/workflow/timeline/timeline-activity.js";
+import { useConversationProjection } from "@/features/conversation/timeline/useConversationProjection.js";
 import { stressGraph } from "./workflow-stress-data.js";
 import { BrowserStressController, type StressProfile } from "./workflow-stress-runtime.js";
 import "@lcode/ui/styles.css";

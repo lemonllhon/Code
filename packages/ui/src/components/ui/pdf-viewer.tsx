@@ -7,12 +7,12 @@ import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/TextLayer.css";
 import pdfWorkerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
-import { cn } from "@/components/lib/utils.js";
-import { Button } from "@/components/ui/button.js";
-import * as pdfZoom from "@/components/ui/usePdfZoomOverlay.js";
-import { isAppleKeyboardPlatform } from "@/lib/keyboardShortcuts.js";
-import { createPdfJsDocumentOptions } from "@/lib/pdfJsAssets.js";
-import { PdfRangeRequests } from "@/lib/pdfRangeRequests.js";
+import { cn } from "@/shared/lib/utils.js";
+import { Button } from "./button.js";
+import * as pdfZoom from "./usePdfZoomOverlay.js";
+import { isAppleKeyboardPlatform } from "@/shared/lib/keyboardShortcuts.js";
+import { createPdfJsDocumentOptions } from "@/features/preview/model/pdfJsAssets.js";
+import { PdfRangeRequests } from "@/features/preview/model/pdfRangeRequests.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
 

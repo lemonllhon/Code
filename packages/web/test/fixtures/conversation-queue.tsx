@@ -2,13 +2,13 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ExecutionFailoverState, QueueState } from "@lcode/shared/lcode-protocol-v4";
-import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
-import { ExecutionSwitchStatus } from "@/v4/ExecutionSwitchStatus.js";
-import { QueueSendNowError } from "@/v4/queueSendNowFailure.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { ConversationQueuePanel } from "@/features/conversation/timeline/ConversationQueuePanel.js";
+import { ExecutionSwitchStatus } from "@/features/conversation/timeline/ExecutionSwitchStatus.js";
+import { QueueSendNowError } from "@/features/conversation/timeline/queueSendNowFailure.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { platform } from "./git-backup-platform.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
 import "@lcode/ui/styles.css";
 
 let calls = 0;

@@ -58,7 +58,7 @@
     ".artifacts",
     "dist-release",
     "packages/ui/src/components/ui",
-    "packages/ui/src/components/ai-elements",
+    "packages/ui/src/features/conversation/markdown-elements",
     ".agents/skills",
     "packages/formal-proof",
     "apps/lcode-cli",

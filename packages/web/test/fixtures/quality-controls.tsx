@@ -38,9 +38,9 @@ import {
   DialogClose,
 } from "@/components/ui/dialog.js";
 import { ToastMessageView } from "@/components/ui/toast.js";
-import { OnboardingThemeSelector } from "@/onboarding/OnboardingThemeSelector.js";
-import { SavedWorkflowLaunchDialog } from "@/settings/saved-workflows/SavedWorkflowLaunchDialog.js";
-import { useLCodeStore } from "@/store/StoreProvider.js";
+import { OnboardingThemeSelector } from "@/features/onboarding/OnboardingThemeSelector.js";
+import { SavedWorkflowLaunchDialog } from "@/features/settings/automations/saved-workflows/SavedWorkflowLaunchDialog.js";
+import { useLCodeStore } from "@/shared/store/StoreProvider.js";
 
 const longLabel =
   "一个很长的中文与 English 选项名称 / https://example.invalid/very-long-path/for-quality";

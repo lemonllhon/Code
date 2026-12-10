@@ -1,0 +1,473 @@
+/* 磨砂玻璃效果：html/body 需要透明背景，让 Electron vibrancy 透出来 */
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: transparent !important;
+}
+
+:root {
+  --ui-font-size: 14px;
+}
+
+/* 窄窗口与手机横屏沿用更紧凑的大标题；不修改 html font-size 或其它 UI token。 */
+@media (max-width: 639px), (pointer: coarse) and (max-width: 1023px) {
+  :root {
+    --text-ui-greeting: calc(var(--ui-font-size) + 10px);
+  }
+}
+
+/* Radix item-aligned 按至少五行设置内联 min-height；长选项换行后会超过视口。
+ * 仅撤去此组件 positioner 的下限，沿用 Radix 的 max-height/定位/滚动，不接管状态。 */
+div:has(> [data-slot="select-content"][data-align-trigger="true"]) {
+  min-height: 0 !important;
+}
+
+body {
+  font-family: var(--font-sans);
+  margin: 0;
+  overflow: hidden;
+}
+
+/* 中文模板描述按单字断行会拆开“简报”等词组，并把标点挤到下一行。
+ * Chromium 支持时启用短语级换行；其它环境保留正常断行，避免 keep-all 在窄屏产生溢出。 */
+.text-wrap-phrase {
+  overflow-wrap: break-word;
+  word-break: normal;
+  line-break: strict;
+  text-wrap: pretty;
+}
+
+@supports (word-break: auto-phrase) {
+  .text-wrap-phrase {
+    word-break: auto-phrase;
+  }
+}
+
+#root {
+  /*  Windows 桌面窗口拉伸后，根节点如果只靠内容撑开，Chromium 偶发会把新尺寸区域留给宿主底层。
+   * 这里把 React 挂载点固定成完整动态视口，让桌面/Web/手机端都从根节点开始明确铺满可视区。 */
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* 仅提供兜底；组件自己的边框/ring 可覆盖，避免给输入和弹窗叠加两种焦点标记。 */
+@layer base {
+  :where(
+    button,
+    a,
+    input,
+    textarea,
+    select,
+    summary,
+    [tabindex],
+    [role="button"],
+    [role="checkbox"],
+    [role="switch"]
+  ):focus-visible {
+    outline: 2px solid var(--color-input-border-focused);
+    outline-offset: 2px;
+  }
+
+  /* 原生 disclosure 三角由浏览器绘制，各系统形状不一，且无法跟随主题或字号。
+   * 需要朝向反馈的组件用 [&::marker] / group-open: 自行表达，这里只做统一隐藏。 */
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    caret-color: var(--color-foreground);
+    color-scheme: inherit;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-primary);
+  }
+  /* 数字步进按钮在各系统颜色不同；只隐藏外观，保留原生键盘数值操作。 */
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+  select option {
+    background: var(--color-menu);
+    color: var(--color-foreground);
+  }
+}
+
+/* 原生自动填充底色不跟主题，base 中的 inset 又会被组件 ring utility 覆盖。
+ * 仅对 autofill 合成既有 ring/shadow 与语义填充，保留错误/焦点标记，不用超长过渡。 */
+input:autofill,
+textarea:autofill {
+  -webkit-text-fill-color: var(--color-foreground);
+  box-shadow:
+    var(--tw-inset-shadow, 0 0 #0000),
+    var(--tw-inset-ring-shadow, 0 0 #0000),
+    var(--tw-ring-shadow, 0 0 #0000),
+    var(--tw-shadow, 0 0 #0000),
+    inset 0 0 0 1000px var(--color-input);
+}
+input:autofill:focus,
+textarea:autofill:focus {
+  box-shadow:
+    var(--tw-inset-shadow, 0 0 #0000),
+    var(--tw-inset-ring-shadow, 0 0 #0000),
+    var(--tw-ring-shadow, 0 0 #0000),
+    var(--tw-shadow, 0 0 #0000),
+    inset 0 0 0 1000px var(--color-input-focused);
+}
+
+/* 手机 Web 的编辑字段低于 16px 会触发 iOS 聚焦缩放；只给输入设置 token 下限。
+ * desktop（含触屏 Windows）没有浏览器主题根，不改根字号、间距或桌面控件密度。 */
+@media (pointer: coarse) and (max-width: 767px) {
+  html[data-lcode-browser-theme-surface]
+    :is([data-slot="input"], [data-slot="input-group-control"], [data-slot="textarea"]):not(
+      [readonly]
+    ):not([disabled]) {
+    font-size: max(var(--text-mobile-input-safe), var(--text-ui-base));
+  }
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+}
+
+/* 浮层只是状态反馈；减少动态效果时直接展示最终布局，不改变 Radix 的开关/回焦语义。 */
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="dialog-overlay"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="alert-dialog-overlay"],
+    [data-slot="select-content"],
+    [data-slot="popover-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="tooltip-content"]
+  ) {
+    animation: none;
+    transition: none;
+  }
+}
+
+/*
+ *  裸按钮和原生折叠摘要悬停默认显示系统箭头，导致提示词记录的展开入口看起来像普通文本。
+ *  这里在 base 层统一恢复“可按压即手型”：禁用态不显示手型；
+ *  cursor-grab / cursor-wait / cursor-default 等 utilities 层类仍可按交互语义覆盖。
+ */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  :where(details > summary:first-of-type) {
+    cursor: pointer;
+  }
+}
+
+@layer base {
+  /*
+   * 原因：Chromium 121+（Electron / Chrome / Edge）一旦命中非 auto 的 scrollbar-color 或
+   * scrollbar-width，会直接禁用整套 ::-webkit-scrollbar 伪元素并回退到 Windows 经典 15px
+   * 带上下箭头的粗滚动条，同时全局 scrollbar-color 会诱发过渡/resize 时的非合成动画。
+   * 修复依据：仅对不支持 ::-webkit-scrollbar 的引擎（如 Firefox）使用标准属性回退；
+   * Chromium / WebKit 统一在 base 层渲染 8px 透明轨道 + 4px 圆角细胶囊（隐藏箭头），
+   * 并让 utilities（如 scrollbar-hide）与 components 样式自然覆盖。
+   */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in oklab, var(--color-foreground) 18%, transparent) transparent;
+    }
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  *::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    min-height: 28px;
+    min-width: 28px;
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-color: color-mix(in oklab, var(--color-foreground) 16%, transparent);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--color-foreground) 30%, transparent);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in oklab, var(--color-foreground) 44%, transparent);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background-color: transparent;
+  }
+}
+
+@layer components {
+  /*
+   * 浮层状态卡片（Git 工具 / 待办 / 计划等）紧邻主时间线滚动条，采用更克制的 6px 细轨 + 悬停显现，
+   * 外层卡片滚动条增加上下 10px 圆角安全内缩，避免顶破 rounded-2xl 圆角或挤压右上角操作按钮。
+   * 原因：Chromium/Blink 在容器切换 :hover/:focus-within 时不会可靠重绘
+   * `:hover::-webkit-scrollbar-thumb`，将滑块色放在容器自定义属性上可稳定触发重绘并复用至 Firefox。
+   */
+  .lcode-panel-scroll {
+    --lcode-panel-scrollbar-thumb: transparent;
+  }
+
+  .lcode-panel-scroll:hover,
+  .lcode-panel-scroll:focus-within {
+    --lcode-panel-scrollbar-thumb: color-mix(in oklab, var(--color-foreground) 22%, transparent);
+  }
+
+  @media (hover: none) {
+    .lcode-panel-scroll {
+      --lcode-panel-scrollbar-thumb: color-mix(in oklab, var(--color-foreground) 20%, transparent);
+    }
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .lcode-panel-scroll {
+      scrollbar-color: var(--lcode-panel-scrollbar-thumb) transparent;
+    }
+  }
+
+  .lcode-panel-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .lcode-panel-scroll::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background-color: var(--lcode-panel-scrollbar-thumb);
+    background-clip: padding-box;
+  }
+
+  .lcode-panel-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--color-foreground) 36%, transparent);
+    background-clip: padding-box;
+  }
+
+  .lcode-panel-scroll::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in oklab, var(--color-foreground) 48%, transparent);
+    background-clip: padding-box;
+  }
+
+  .lcode-panel-scroll-card::-webkit-scrollbar-track {
+    margin-block: 10px;
+  }
+}
+
+@layer utilities {
+  /*
+   * 原因：background-position 属于非合成属性，每帧触发主线程 Paint + 4 条 raster 线程光栅化
+   * 与 GPU 纹理上传，运行期多处活跃状态文字叠加会把 Renderer/GPU CPU 长期推高至满载。
+   * 修复依据：改为纯合成器线程执行的 opacity 呼吸脉冲，保持语义前景色与无障碍关闭语义。
+   */
+  .animated-gradient-text {
+    display: inline-block;
+    color: var(--animated-gradient-text-strong);
+    animation: lcode-active-text-pulse 2.2s ease-in-out infinite;
+    will-change: opacity;
+  }
+
+  .animated-gradient-text-subtle {
+    --animated-gradient-text-strong: var(--color-foreground-subtle);
+  }
+
+  .cua-group-gradient-text {
+    display: inline-block;
+    color: var(--animated-gradient-text-strong);
+    animation: lcode-active-text-pulse 1.4s ease-in-out infinite;
+    animation-delay: 0.5s;
+    will-change: opacity;
+  }
+
+  @keyframes lcode-active-text-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.48;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animated-gradient-text,
+    .cua-group-gradient-text {
+      animation: none;
+    }
+  }
+}
+
+/*
+ *  footer 身份区品牌徽标（app-logo.svg）外圈光环。
+ *  颜色只取 --color-brand：Zai 对随品牌黑/白，暖纸褐、午夜蓝、森林绿各自跟随主题主色，
+ *  不新增主题变量，6 套主题无需各自写规则。
+ *  光带是同一品牌色的彗星渐变（尾部 14% → 头部 92%），沿 1.5px 环形掩膜顺时针流动；
+ *  掩膜只保留描边，旋转光场不覆盖图标本体。光环需留在头像 32px 盒内——
+ *  footer 触发按钮 overflow-hidden 且 pl-0，向外发光会被左侧裁掉。
+ */
+/* 根因：原 mask-composite: exclude + 未声明合成层的 ::before 旋转在高刷屏下触发 360Hz 主线程样式重算与重绘。
+ * 改用单层径向 mask-image、严格包含边界及 will-change: transform，将光环旋转完整移交 GPU 合成器线程。 */
+.lcode-brand-avatar-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  contain: strict;
+  isolation: isolate;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(
+    closest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1.5px)
+  );
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+}
+
+.lcode-brand-avatar-halo::before {
+  content: "";
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(
+    from 0deg,
+    color-mix(in oklab, var(--color-brand) 14%, transparent) 0deg 200deg,
+    color-mix(in oklab, var(--color-brand) 42%, transparent) 268deg,
+    color-mix(in oklab, var(--color-brand) 92%, transparent) 352deg,
+    color-mix(in oklab, var(--color-brand) 14%, transparent) 360deg
+  );
+  will-change: transform;
+  animation: lcode-brand-avatar-halo-flow 3.6s linear infinite;
+}
+
+@keyframes lcode-brand-avatar-halo-flow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 设置页覆盖在工作区之上或窗口隐藏/最小化时暂停后台无限 CSS 动画，避免空耗 CPU/GPU。 */
+[data-root-workspace-surface="inert"] *,
+[data-root-workspace-surface="inert"] *::before,
+[data-root-workspace-surface="inert"] *::after,
+html[data-lcode-visibility="hidden"] *,
+html[data-lcode-visibility="hidden"] *::before,
+html[data-lcode-visibility="hidden"] *::after {
+  animation-play-state: paused !important;
+}
+
+/* 窗口失焦未最小化时（Windows document.hidden 仍为 false）暂停工作区装饰性及通用无限动画，
+   避免高刷屏后台持续唤醒合成器与 GPU；仅匹配无限循环动效，不影响一次性弹层过渡（animate-in/out）。 */
+html[data-lcode-window-focus="blurred"] .composer-model-spark,
+html[data-lcode-window-focus="blurred"] .composer-thought-aurora,
+html[data-lcode-window-focus="blurred"] .composer-thought-sheen,
+html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before,
+html[data-lcode-window-focus="blurred"] .wf-agent-avatar *,
+html[data-lcode-window-focus="blurred"] .thought-level-pixel-belt,
+html[data-lcode-window-focus="blurred"] .thought-level-brain,
+html[data-lcode-window-focus="blurred"] .thought-level-thumb::before,
+html[data-lcode-window-focus="blurred"] .token-usage-wave,
+html[data-lcode-window-focus="blurred"] .token-usage-live-dot,
+html[data-lcode-window-focus="blurred"] .animated-gradient-text,
+html[data-lcode-window-focus="blurred"] .cua-group-gradient-text,
+html[data-lcode-window-focus="blurred"] .wf-ws-shine,
+html[data-lcode-window-focus="blurred"] .wf-lamp-running,
+html[data-lcode-window-focus="blurred"] .session-reference-target::after,
+html[data-lcode-window-focus="blurred"] .markdown-image-loading-shimmer,
+html[data-lcode-window-focus="blurred"] .workspace-remote-connecting-breathe,
+html[data-lcode-window-focus="blurred"] .browser-use-operation-breathe,
+html[data-lcode-window-focus="blurred"] .generated-image-cell,
+html[data-lcode-window-focus="blurred"] .animate-spin,
+html[data-lcode-window-focus="blurred"] .animate-pulse,
+html[data-lcode-window-focus="blurred"] .animate-bounce,
+html[data-lcode-window-focus="blurred"] .animate-ping,
+html[data-lcode-window-focus="blurred"] [class*="animate-spin"],
+html[data-lcode-window-focus="blurred"] [class*="animate-pulse"],
+html[data-lcode-window-focus="blurred"] [class*="animate-bounce"],
+html[data-lcode-window-focus="blurred"] [class*="animate-ping"],
+html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"])
+  .pet-companion-runner,
+html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"])
+  .pet-market-sprite[data-animated="true"],
+html[data-lcode-window-focus="blurred"] .onboarding-logo-sweep > div {
+  animation-play-state: paused !important;
+}
+
+/* 后台隐藏、失焦或设置页遮挡期间同步释放装饰层 will-change，避免 26+ 独立合成纹理持续占显存；
+   窗口恢复激活后自动还原原有 will-change 合成层，零闪烁。 */
+:is(
+    html[data-lcode-visibility="hidden"],
+    html[data-lcode-window-focus="blurred"],
+    [data-root-workspace-surface="inert"]
+  )
+  :is(
+    .composer-model-spark,
+    .composer-thought-aurora,
+    .composer-thought-sheen,
+    .thought-level-pixel-belt,
+    .thought-level-brain,
+    .token-usage-wave,
+    .token-usage-live-dot,
+    .animated-gradient-text,
+    .cua-group-gradient-text,
+    .wf-ws-shine,
+    .wf-lamp-running,
+    .browser-use-operation-breathe,
+    .onboarding-logo-sweep > div
+  ),
+html[data-lcode-visibility="hidden"] .lcode-brand-avatar-halo::before,
+html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before,
+[data-root-workspace-surface="inert"] .lcode-brand-avatar-halo::before,
+html[data-lcode-visibility="hidden"] .thought-level-thumb::before,
+html[data-lcode-window-focus="blurred"] .thought-level-thumb::before,
+[data-root-workspace-surface="inert"] .thought-level-thumb::before,
+html[data-lcode-visibility="hidden"] .pet-companion-runner,
+html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"])
+  .pet-companion-runner,
+[data-root-workspace-surface="inert"] .pet-companion-runner,
+html[data-lcode-visibility="hidden"] .pet-market-sprite,
+html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) .pet-market-sprite,
+[data-root-workspace-surface="inert"] .pet-market-sprite {
+  will-change: auto !important;
+}
+
+/* 减少动效时保留静态光环（等同品牌描边），只停掉流动。 */
+@media (prefers-reduced-motion: reduce) {
+  .lcode-brand-avatar-halo::before {
+    animation: none;
+  }
+}

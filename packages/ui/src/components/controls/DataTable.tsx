@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 /**
  * 共享业务数据表格原语：统一滚动容器、粘性表头、细边框、紧凑字号与柔和行悬停。

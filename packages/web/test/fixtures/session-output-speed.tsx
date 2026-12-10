@@ -3,16 +3,16 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
 import type { LCodeProvider } from "@lcode/shared";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ChatContextUsage } from "@/chat-input-toolbar/contextUsage.js";
-import { ReadOnlySessionTokenStats } from "@/v4/composer/ReadOnlySessionTokenStats.js";
-import { LiveOutputRateRegistry } from "@/v4/composer/liveOutputRateRegistry.js";
-import { readSessionOutputSpeed } from "@/v4/composer/sessionOutputSpeed.js";
+import { ChatContextUsage } from "@/features/composer/toolbar/ContextUsage.js";
+import { ReadOnlySessionTokenStats } from "@/features/composer/core/ReadOnlySessionTokenStats.js";
+import { LiveOutputRateRegistry } from "@/features/composer/core/liveOutputRateRegistry.js";
+import { readSessionOutputSpeed } from "@/features/composer/core/sessionOutputSpeed.js";
 import {
   V4ConversationContext,
   type V4ConversationContextValue,
-} from "@/v4/V4ConversationContext.js";
+} from "@/features/conversation/timeline/V4ConversationContext.js";
 import "@lcode/ui/styles.css";
 
 const rates = new LiveOutputRateRegistry();

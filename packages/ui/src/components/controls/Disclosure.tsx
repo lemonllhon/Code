@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { Collapsible as CollapsiblePrimitive } from "radix-ui";
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 export interface DisclosureProps extends React.ComponentProps<typeof CollapsiblePrimitive.Root> {
   label: React.ReactNode;

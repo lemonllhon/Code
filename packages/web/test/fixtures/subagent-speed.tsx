@@ -1,12 +1,12 @@
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView } from "@lcode/services";
 import type { AgentSummary, ModelSelection } from "@lcode/shared";
-import { SubagentsSection } from "@/settings/SubagentsSection.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
+import { SubagentsSection } from "@/features/settings/plugins-mcp/SubagentsSection.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 

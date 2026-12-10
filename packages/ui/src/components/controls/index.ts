@@ -1,7 +1,7 @@
-export { Button, buttonVariants } from "../ui/button.js";
-export { Checkbox } from "../ui/checkbox.js";
+export { Button, buttonVariants } from "@/components/ui/button.js";
+export { Checkbox } from "@/components/ui/checkbox.js";
 export { Disclosure, type DisclosureProps } from "./Disclosure.js";
-export { Input, type InputProps } from "../ui/input.js";
+export { Input, type InputProps } from "@/components/ui/input.js";
 export {
   InputGroup,
   InputGroupAddon,
@@ -9,10 +9,10 @@ export {
   InputGroupInput,
   InputGroupText,
   InputGroupTextarea,
-} from "../ui/input-group.js";
-export { Label } from "../ui/label.js";
+} from "@/components/ui/input-group.js";
+export { Label } from "@/components/ui/label.js";
 export { OptionSelect, type OptionSelectProps } from "./OptionSelect.js";
-export { Progress, type ProgressSegment } from "../ui/progress.js";
+export { Progress, type ProgressSegment } from "@/components/ui/progress.js";
 export {
   Select,
   SelectContent,
@@ -22,9 +22,9 @@ export {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
-} from "../ui/select.js";
-export { Switch } from "../ui/switch.js";
-export { Textarea } from "../ui/textarea.js";
+} from "@/components/ui/select.js";
+export { Switch } from "@/components/ui/switch.js";
+export { Textarea } from "@/components/ui/textarea.js";
 
 export {
   DataTable,

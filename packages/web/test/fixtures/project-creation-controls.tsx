@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { ChatEmptyCreateProjectDialog } from "@/ChatEmptyCreateProjectDialog.js";
-import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
+import { ChatEmptyCreateProjectDialog } from "@/features/conversation/components/ChatEmptyCreateProjectDialog.js";
+import { ChatEmptyWorkspacePreviewMenu } from "@/features/conversation/components/ChatEmptyState.js";
 import { Button } from "@/components/ui/button.js";
-import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
-import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { useRootWorkspaceActions } from "@/root/useRootWorkspaceActions.js";
-import { useTabStoreApi } from "@/store/TabStoreProvider.js";
+import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
+import { usePlatform } from "@/shared/hooks/usePlatform.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { useRootWorkspaceActions } from "@/features/app-shell/bootstrap/useRootWorkspaceActions.js";
+import { useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
 import type { ProjectMutationRequest, ProjectMutationResult } from "@lcode/shared";
 
 export function createProjectCreationFixture(

@@ -8,10 +8,10 @@ import {
   type SettingsSyncAgentsFileRequest,
   type ProjectDefinition,
 } from "@lcode/shared";
-import { OnboardingDialog } from "@/onboarding/OnboardingDialog.js";
-import { OnboardingAgentsFileStep } from "@/onboarding/OnboardingAgentsFileStep.js";
-import { useOnboardingAgentsFileMigration } from "@/onboarding/useOnboardingAgentsFileMigration.js";
-import { useLCodeStore } from "@/store/StoreProvider.js";
+import { OnboardingDialog } from "@/features/onboarding/OnboardingDialog.js";
+import { OnboardingAgentsFileStep } from "@/features/onboarding/OnboardingAgentsFileStep.js";
+import { useOnboardingAgentsFileMigration } from "@/features/onboarding/useOnboardingAgentsFileMigration.js";
+import { useLCodeStore } from "@/shared/store/StoreProvider.js";
 import { Button } from "@/components/ui/button.js";
 
 const query = new URLSearchParams(location.search);

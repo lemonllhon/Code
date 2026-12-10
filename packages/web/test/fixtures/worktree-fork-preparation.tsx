@@ -4,9 +4,9 @@ import {
   type CommandAck,
   type CommandEnvelope,
 } from "@lcode/shared/lcode-protocol-v4";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
-import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
-import { createCommandEnvelope } from "@/v4/commandFactory.js";
+import { useDraftExecutionStore } from "@/features/worktree/store/draftExecutionStore.js";
+import { useWorktreeLifecycleStore } from "@/features/worktree/store/worktreeLifecycleStore.js";
+import { createCommandEnvelope } from "@/features/conversation/transport/commandFactory.js";
 const emptyEvent = () => ({ dispose() {} });
 
 export function beginFixtureDraftExecution(scope: string) {

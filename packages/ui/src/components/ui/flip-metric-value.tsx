@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { cn } from "@/components/lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 const FLIP_TRANSITION = {
   duration: 0.16,

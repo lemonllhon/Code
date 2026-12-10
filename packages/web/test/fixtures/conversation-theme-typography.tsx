@@ -4,21 +4,24 @@ import { createRoot } from "react-dom/client";
 import type { ConversationRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { Collapsible } from "@/components/ui/collapsible.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
-import { applyTheme, THEME_OPTIONS, type Theme } from "@/useTheme.js";
-import { ConversationAssistantTextActions, ConversationRowView } from "@/v4/ConversationRowView.js";
-import { ConversationHistoryTrigger } from "@/v4/ConversationHistoryTrigger.js";
-import { ConversationTurnNavigator } from "@/v4/ConversationTurnNavigator.js";
-import { ConversationUserInputBubble } from "@/v4/ConversationUserInputBubble.js";
-import { ConversationUserInputContent } from "@/v4/ConversationUserInputContent.js";
-import { ConversationUserInputEpilogue } from "@/v4/ConversationUserInputEpilogue.js";
-import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
-import type { ConversationTurnRenderUnit } from "@/v4/conversationTurnRenderUnits.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
+import { applyTheme, THEME_OPTIONS, type Theme } from "@/styles/useTheme.js";
+import {
+  ConversationAssistantTextActions,
+  ConversationRowView,
+} from "@/features/conversation/timeline/ConversationRowView.js";
+import { ConversationHistoryTrigger } from "@/features/conversation/timeline/ConversationHistoryTrigger.js";
+import { ConversationTurnNavigator } from "@/features/conversation/timeline/ConversationTurnNavigator.js";
+import { ConversationUserInputBubble } from "@/features/conversation/timeline/ConversationUserInputBubble.js";
+import { ConversationUserInputContent } from "@/features/conversation/timeline/ConversationUserInputContent.js";
+import { ConversationUserInputEpilogue } from "@/features/conversation/timeline/ConversationUserInputEpilogue.js";
+import type { ConversationRowRenderContext } from "@/features/conversation/timeline/conversationRowContext.js";
+import type { ConversationTurnRenderUnit } from "@/features/conversation/timeline/conversationTurnRenderUnits.js";
 import { platform, services, workspacePath } from "./mobile-layout-data.js";
 
 const query = new URLSearchParams(location.search);

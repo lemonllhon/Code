@@ -11,19 +11,23 @@ import {
   type WindowWorkspaceReconnectResult,
   type WindowWorkspaceReconnectTarget,
 } from "@lcode/shared";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { WorkspaceSidebarItem } from "@/WorkspaceSidebarItem.js";
-import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { createTabStore, isWorkspaceTab } from "@/store/tabStore.js";
-import { createRemoteBrowserWorkspaceCatalog } from "@/hooks/remoteBrowserWorkspaceCatalog.js";
-import { useWindowWorkspaceReconnect } from "@/hooks/useWindowWorkspaceReconnect.js";
-import type { DesktopWorkspaceReconnect } from "@/hooks/windowWorkspaceReconnect.js";
-import { applyTheme } from "@/useTheme.js";
+import { WorkspaceSidebarItem } from "@/features/sidebar/WorkspaceSidebarItem.js";
+import {
+  TabStoreProvider,
+  useTabStore,
+  useTabStoreApi,
+} from "@/features/app-shell/store/TabStoreProvider.js";
+import { createTabStore, isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
+import { createRemoteBrowserWorkspaceCatalog } from "@/features/browser-use/hooks/remoteBrowserWorkspaceCatalog.js";
+import { useWindowWorkspaceReconnect } from "@/features/remote-connection/hooks/useWindowWorkspaceReconnect.js";
+import type { DesktopWorkspaceReconnect } from "@/features/remote-connection/hooks/windowWorkspaceReconnect.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const noop = () => {};
 const english = new URLSearchParams(location.search).has("english");

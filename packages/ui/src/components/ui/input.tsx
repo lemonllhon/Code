@@ -1,7 +1,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 // 固定高度无法容纳大字号行高与内边距，使用最小高度让浏览器按文字自然增高。
 const inputVariants = cva(

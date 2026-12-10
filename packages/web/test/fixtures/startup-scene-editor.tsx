@@ -7,11 +7,11 @@ import {
   type StartupAnimationUpdate,
   type StartupAnimationUpdateResult,
 } from "@lcode/shared/startup-animation";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { StartupSceneEditor } from "@/settings/StartupSceneEditor.js";
-import { StartupAnimationSettingsSection } from "@/settings/StartupAnimationSettingsSection.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { StartupSceneEditor } from "@/features/settings/appearance/StartupSceneEditor.js";
+import { StartupAnimationSettingsSection } from "@/features/settings/appearance/StartupAnimationSettingsSection.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import "@lcode/ui/styles.css";
 
 const mediaRequests: Array<{ name: string; finish: (success: boolean) => void }> = [];

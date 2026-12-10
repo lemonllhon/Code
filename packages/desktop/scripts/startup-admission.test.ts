@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DatabaseStartupState } from "@lcode/shared";
-import { DatabaseStartupAdmission } from "../src/renderer/src/databaseStartupAdmission.js";
+import { DatabaseStartupAdmission } from "../src/renderer/src/platform/databaseStartupAdmission.js";
 import { StartupAnimationState } from "../src/renderer/src/startup/animationState.js";
 
 const state = (

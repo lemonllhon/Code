@@ -18,38 +18,41 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
-import { PopoverAnchor } from "@/components/ui/popover.js";
-import { toast } from "@/components/ui/toast.js";
-import { PptxSelectionActionBar } from "@/components/ui/pptx-selection-action-bar.js";
-import { cn } from "@/components/lib/utils.js";
-import { logger } from "@/logger.js";
-import { useOptionalPlatform } from "@/hooks/usePlatform.js";
-import type { PresentationPrintHost } from "@/presentation/presentationPdfPrintExport.js";
+import { Button } from "./button.js";
+import { Input } from "./input.js";
+import { PopoverAnchor } from "./popover.js";
+import { toast } from "./toast.js";
+import { PptxSelectionActionBar } from "./pptx-selection-action-bar.js";
+import { cn } from "@/shared/lib/utils.js";
+import { logger } from "@/shared/lib/logger.js";
+import { useOptionalPlatform } from "@/shared/hooks/usePlatform.js";
+import type { PresentationPrintHost } from "@/features/preview/pptx/presentationPdfPrintExport.js";
 import {
   PPTX_MAX_ZOOM_PERCENT,
   PPTX_MIN_ZOOM_PERCENT,
   PPTX_ZOOM_STEP_PERCENT,
   clampPresentationPageNumber,
   clampPresentationZoomPercent,
-} from "@/presentation/presentationPreviewControls.js";
-import { hitTestPresentationElement } from "@/presentation/presentationElementModel.js";
-import { getPresentationElementSelectedText } from "@/presentation/presentationTextSelection.js";
+} from "@/features/preview/pptx/presentationPreviewControls.js";
+import { hitTestPresentationElement } from "@/features/preview/pptx/presentationElementModel.js";
+import { getPresentationElementSelectedText } from "@/features/preview/pptx/presentationTextSelection.js";
 import type {
   PresentationPageSize,
   PresentationPageElement,
   PresentationPreviewDocument,
   PresentationRenderHandle,
-} from "@/presentation/types.js";
-import { installDocumentLinkSafety, sanitizeDocumentHref } from "@/lib/officeFilePreview.js";
-import type { PptxReferencePreviewNavigation } from "@/lib/codeViewer.js";
+} from "@/features/preview/pptx/types.js";
+import {
+  installDocumentLinkSafety,
+  sanitizeDocumentHref,
+} from "@/features/preview/model/officeFilePreview.js";
+import type { PptxReferencePreviewNavigation } from "@/features/preview/model/codeViewer.js";
 import {
   createPptxElementReference,
   dispatchPptxElementReferenceAddToChat,
   sha256Fingerprint,
   type PptxElementReferenceSource,
-} from "@/lib/pptxElementReference.js";
+} from "@/features/preview/model/pptxElementReference.js";
 
 export interface PptxPreviewViewerLabels {
   loading: string;
@@ -496,7 +499,7 @@ export function PptxPreviewViewer({
 
     void sha256Fingerprint(data)
       .then((sourceFingerprint) =>
-        import("@/presentation/pptxRendererPreviewEngine.js")
+        import("@/features/preview/pptx/pptxRendererPreviewEngine.js")
           .then(({ pptxRendererPreviewEngine }) => pptxRendererPreviewEngine.open(data))
           .then((nextDocument) => ({ nextDocument, sourceFingerprint })),
       )
@@ -737,7 +740,7 @@ export function PptxPreviewViewer({
     let printHost: PresentationPrintHost | null = null;
     try {
       const { renderPresentationToPrintHost } =
-        await import("@/presentation/presentationPdfPrintExport.js");
+        await import("@/features/preview/pptx/presentationPdfPrintExport.js");
       printHost = await renderPresentationToPrintHost(document, window.document);
       const printResult = await printPageToPdf();
       // 拿到 PDF 字节立即释放打印 DOM，避免保存对话框期间占着全量页面的内存

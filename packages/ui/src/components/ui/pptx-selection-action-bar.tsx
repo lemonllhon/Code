@@ -2,10 +2,10 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { SparklesIcon } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
-import { Popover, PopoverContent } from "@/components/ui/popover.js";
-import { Textarea } from "@/components/ui/textarea.js";
-import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
+import { Button } from "./button.js";
+import { Popover, PopoverContent } from "./popover.js";
+import { Textarea } from "./textarea.js";
+import { isImeComposingKeyEvent } from "@/shared/lib/imeComposition.js";
 
 interface PptxSelectionActionBarProps {
   children: ReactNode;

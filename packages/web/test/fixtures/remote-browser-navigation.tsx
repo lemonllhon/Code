@@ -2,22 +2,26 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { appSettingsSchema, type AppSettings } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { useTabPersistence } from "@/hooks/useTabPersistence.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { useTabPersistence } from "@/features/app-shell/hooks/useTabPersistence.js";
 import {
   RemoteBrowserNavigationScopeContext,
   useRemoteBrowserNavigationPersistence,
-} from "@/hooks/useRemoteBrowserNavigationPersistence.js";
-import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { usePaneSessionPersistence } from "@/v4/usePaneSessionPersistence.js";
-import { WelcomeScreen } from "@/WelcomeScreen.js";
+} from "@/features/browser-use/hooks/useRemoteBrowserNavigationPersistence.js";
+import {
+  TabStoreProvider,
+  useTabStore,
+  useTabStoreApi,
+} from "@/features/app-shell/store/TabStoreProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { usePaneSessionPersistence } from "@/features/conversation/workbench/usePaneSessionPersistence.js";
+import { WelcomeScreen } from "@/features/app-shell/WelcomeScreen.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 const scope = params.get("device") ?? "device-a";
@@ -142,7 +146,9 @@ function NavigationFixture() {
     </main>
   );
 }
-const Root = lazy(() => import("@/Root.js").then((module) => ({ default: module.Root })));
+const Root = lazy(() =>
+  import("@/features/app-shell/Root.js").then((module) => ({ default: module.Root })),
+);
 createRoot(document.getElementById("root")!).render(
   <LCodeIntlProvider initialLocale="zh-CN">
     {params.has("root") ? (

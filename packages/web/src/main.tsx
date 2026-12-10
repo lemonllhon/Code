@@ -1,6 +1,5 @@
 import { applyTheme } from "@lcode/ui/useTheme";
 import { THEME_STORAGE_KEY } from "@lcode/ui/theme-config";
-/* eslint-disable max-lines -- Web 入口集中编排启动、路由与 workspace shell wiring，与 Root.tsx 同样先保持入口收口，避免跨层状态拆散。 */
 import { useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -9,36 +8,40 @@ import {
   Root,
   LCodeIntlProvider,
   generateMobileDeviceFingerprint,
-  playTaskNotificationSound,
   setStreamClientId,
   type Theme,
 } from "@lcode/ui";
 import "@lcode/ui/styles.css";
 import { connectViaWebSocket } from "@lcode/client";
-import { WebCallbackPage } from "./auth/WebCallbackPage.js";
-import { createWebAuthService } from "./auth/webAuthService.js";
-import { WEB_ZAI_OAUTH_CONFIG, resolveWebAuthDevReturnTo } from "./auth/webZaiOAuthConfig.js";
-import { parseOAuthState, resolveSafeAppReturnTo } from "./auth/oauthStateCodec.js";
-import { resolveWebCommunityUrl, resolveWebHelpConfig } from "./communityUrl.js";
+import { WebCallbackPage } from "./features/auth/WebCallbackPage.js";
+import { createWebAuthService } from "./features/auth/webAuthService.js";
+import {
+  WEB_ZAI_OAUTH_CONFIG,
+  resolveWebAuthDevReturnTo,
+} from "./features/auth/webZaiOAuthConfig.js";
+import { parseOAuthState, resolveSafeAppReturnTo } from "./features/auth/oauthStateCodec.js";
 import {
   ConversationShareLandingLoader,
   ConversationShareLandingStatus,
-} from "./share/ConversationShareLandingPage.js";
+} from "./features/share/ConversationShareLandingPage.js";
 import {
   ConversationSharePreviewClient,
   resolveConversationShareRouteLocale,
-} from "./share/conversationSharePreviewClient.js";
+} from "./features/share/conversationSharePreviewClient.js";
 import {
   isConversationSharePath,
   resolveConversationShareCodeFromPath,
-} from "./share/conversationShareRoute.js";
-import type { IPlatformService, RemoteTarget, ServerRemoteInfo } from "@lcode/shared";
-import { parsePairingDeepLink, type PairingDeepLinkRoute } from "./remote/pairingDeepLink.js";
-import { MobilePairingPage } from "./remote/MobilePairingPage.js";
-import { loadStoredPairingCredential } from "./remote/pairingCredentialStore.js";
-import type { MobileDataServices } from "./remote/pairingSockets.js";
-import { WEB_DEFAULT_THEME, resolveWebInitialTheme } from "./webThemeSeed.js";
-import { saveWebFile } from "./saveWebFile.js";
+} from "./features/share/conversationShareRoute.js";
+import type { ServerRemoteInfo } from "@lcode/shared";
+import {
+  parsePairingDeepLink,
+  type PairingDeepLinkRoute,
+} from "./features/remote-pairing/pairingDeepLink.js";
+import { MobilePairingPage } from "./features/remote-pairing/MobilePairingPage.js";
+import { loadStoredPairingCredential } from "./features/remote-pairing/pairingCredentialStore.js";
+import type { MobileDataServices } from "./features/remote-pairing/pairingSockets.js";
+import { WEB_DEFAULT_THEME, resolveWebInitialTheme } from "./app/webThemeSeed.js";
+import { createWebPlatform } from "./app/createWebPlatform.js";
 
 function resolveWebThemePreference(defaultTheme: Theme = WEB_DEFAULT_THEME): Theme {
   const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -50,10 +53,6 @@ applyTheme(
     isConversationSharePath(window.location.pathname) ? "zai-light" : undefined,
   ),
 );
-
-async function resolveFeedbackUrl(): Promise<string | undefined> {
-  return (await resolveWebHelpConfig()).feedback_url;
-}
 
 const root = createRoot(document.getElementById("root")!);
 const webAuthService = createWebAuthService();
@@ -137,7 +136,7 @@ async function renderConversationSharePage(): Promise<void> {
   });
   const client = mockMode
     ? new (
-        await import("./share/mockConversationSharePreviewClient.js")
+        await import("./features/share/mockConversationSharePreviewClient.js")
       ).MockConversationSharePreviewClient()
     : new ConversationSharePreviewClient({ baseUrl: `${endpointOrigin}/api/v1` });
   const getMockToken = () =>
@@ -175,175 +174,6 @@ async function renderConversationSharePage(): Promise<void> {
       theme={resolveWebThemePreference("zai-light")}
     />,
   );
-}
-
-function createWebPlatform(): IPlatformService {
-  return {
-    canSelectFilePath: false,
-    async writeClipboardText(text) {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard is unavailable");
-      await navigator.clipboard.writeText(text);
-    },
-    // Web 端无法打开系统目录选择框
-    selectDirectory: () => Promise.resolve(null),
-    // Web 端无法打开系统文件选择框
-    selectFile: () => Promise.resolve(null),
-    selectFiles: () => Promise.resolve([]),
-    saveFile: saveWebFile,
-    getPathForFile: () => null,
-    createTempTextAttachment: () =>
-      Promise.reject(new Error("Temporary text attachments require a desktop host")),
-    onRemoteConnectionLog: () => () => {},
-    onRemoteSessionClosed: () => () => {},
-    // Web 端无多窗口管理
-    activateOrSetWorkspace: () => Promise.resolve({ activated: false }),
-    // TODO(web-remote-workspace): 普通 Web 模式先只保证 server 本地工作区可用。
-    // 远程 WebSocket 只暴露部分 service，与 Root/RemoteServiceAccess 需要的完整
-    // accessor 不匹配，直接打开 ?remote=<id> 会在项目向导或首屏卡住。
-    connectRemote(options: RemoteTarget) {
-      return Promise.resolve({
-        success: false,
-        error: `Remote connect is not supported in Web mode yet: ${options.kind}`,
-      });
-    },
-    cancelPendingRemoteConnection: (_requestId?: string) => Promise.resolve(),
-    disposeRemoteSession: () => Promise.resolve(),
-    isDockerAvailable: () => Promise.resolve(false),
-    listWSLDistros: () => Promise.resolve([]),
-    listDockerContainers: () => Promise.resolve([]),
-    listSSHConfigAliases: () => Promise.resolve([]),
-    loadMcpFromUserDirectory: () => Promise.resolve({ servers: [] }),
-    saveMcpToUserDirectory: () =>
-      Promise.resolve({
-        success: false,
-        error: "MCP native directory management requires a desktop attachment",
-      }),
-    migrateLegacyCommonMcp: () =>
-      Promise.resolve({
-        servers: {},
-        totalCount: 0,
-        importedCount: 0,
-        skippedCount: 0,
-      }),
-    openExternal: (url) => {
-      window.open(url, "_blank", "noopener,noreferrer");
-    },
-    openFeedback: async () => {
-      const feedbackUrl = await resolveFeedbackUrl();
-      if (!feedbackUrl) {
-        return;
-      }
-      window.open(feedbackUrl, "_blank", "noopener,noreferrer");
-    },
-    openCommunity: async () => {
-      const locale = document.documentElement.lang === "en-US" ? "en-US" : "zh-CN";
-      const communityUrl = await resolveWebCommunityUrl(locale);
-      if (!communityUrl) {
-        return;
-      }
-      window.open(communityUrl, "_blank", "noopener,noreferrer");
-    },
-    canOpenCommunity: async (locale) => {
-      const communityUrl = await resolveWebCommunityUrl(locale);
-      return typeof communityUrl === "string" && communityUrl.length > 0;
-    },
-    openInFileManager: () =>
-      Promise.resolve({ success: false, error: "Not supported in web mode" }),
-    openExternalFile: () => Promise.resolve({ success: false, error: "Not supported in web mode" }),
-    registerOAuthState: (_payload) => {},
-    onOAuthCallback: () => () => {},
-    onPaymentCallback: () => () => {},
-    onShareImport: () => () => {},
-    notifyRendererReady: () => {},
-    reportTelemetryEvent: async () => {},
-    reportArmsCustomEvent: () => Promise.resolve(),
-    showTaskNotification: (payload) => {
-      if (document.hasFocus()) {
-        return;
-      }
-
-      if (
-        typeof window.Notification === "undefined" ||
-        window.Notification.permission !== "granted"
-      ) {
-        return;
-      }
-
-      try {
-        new window.Notification(payload.title, {
-          body: payload.body,
-          silent: true,
-        });
-        void playTaskNotificationSound();
-      } catch {
-        // 浏览器通知不可用时静默忽略，避免打断主流程
-      }
-    },
-    // Web 端不需要跨窗口 tab 管理
-    syncWindowTabs: () => {},
-    // Web 端没有宿主层 Dock / 任务栏徽标，保持空实现以兼容统一平台接口
-    syncWindowUnreadCount: () => {},
-    syncActiveTaskSession: () => {},
-    onFocusTab: () => () => {},
-    onNewTab: () => () => {},
-    onCloseActiveContextRequest: () => () => {},
-    onOpenBrowserUrl: () => () => {},
-    onNewTask: () => () => {},
-    onOpenWorkspace: () => () => {},
-    onWindowFullscreenChanged: () => () => {},
-    onTaskNotificationClick: () => () => {},
-    exportLogs: () => Promise.resolve({ success: false, error: "Not supported in web mode" }),
-    captureWindowScreenshot: () => Promise.resolve(null),
-    importChromeBrowserData: (_options) =>
-      Promise.resolve({
-        success: false,
-        cookies: { imported: 0, skipped: 0, failed: 0 },
-        localStorage: {
-          originsImported: 0,
-          entriesImported: 0,
-          originsSkipped: 0,
-          originsFailed: 0,
-        },
-        error: "chrome_import_not_supported" as const,
-      }),
-    clearEmbeddedBrowserData: () =>
-      Promise.resolve({ success: false, error: "Not supported in web mode" }),
-    // IPlatformService 新增更新提示能力后，Web fallback 没有同步补齐空实现，
-    // 根级 typecheck 会直接失败，连与桌面端无关的改动都没法完成校验。
-    // Web 端当前没有桌面更新器，先显式 no-op，保持接口完整且不改变现有行为。
-    onUpdateReady: () => () => {},
-    onUpdateCheckResult: () => () => {},
-    onUpdateStateChanged: () => () => {},
-    getUpdateState: () => Promise.resolve({ kind: "idle", enabled: true }),
-    downloadUpdate: () => Promise.resolve(),
-    cancelUpdateDownload: () => Promise.resolve(),
-    getDesktopSessionActivity: () => Promise.resolve({ runningAgentSessionCount: 0 }),
-    getDesktopZoomLevel: () => Promise.resolve({ zoomLevel: 0 }),
-    onDesktopZoomLevelChanged: () => () => {},
-    onPostUpdateReleaseNotes: () => () => {},
-    acknowledgePostUpdateReleaseNotes: () => Promise.resolve(),
-    skipUpdateVersion: () => Promise.resolve(),
-    quitAndInstallUpdate: () => Promise.resolve(),
-    getInstalledEditors: () => Promise.resolve([]),
-    openInEditor: () => Promise.resolve({ success: false, error: "Not supported in web mode" }),
-    executeDesktopCommand: () => Promise.resolve(),
-    setApplicationLocale: (_locale) => Promise.resolve(),
-    setTitleBarTheme: () => Promise.resolve(),
-    getDeviceId: () => {
-      const nav = globalThis.navigator as Navigator & { platform?: string };
-      const platform = nav?.platform ?? "";
-      const screenWidth = globalThis.screen?.width;
-      const screenHeight = globalThis.screen?.height;
-      const colorDepth = globalThis.screen?.colorDepth;
-      const parts = [
-        platform,
-        screenWidth !== undefined ? String(screenWidth) : "",
-        screenHeight !== undefined ? String(screenHeight) : "",
-        colorDepth !== undefined ? String(colorDepth) : "",
-      ];
-      return parts.filter(Boolean).join("|");
-    },
-  };
 }
 
 function resolveDefaultWsOrigin(): string {

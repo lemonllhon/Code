@@ -134,7 +134,7 @@ test("只有当前可见的选择器浮窗可以请求复制", async (t) => {
 test("选择器浮窗等待 Helper 准备后提供复制按钮，切换到录屏后可拖拽", async (t) => {
   const html = await readFile(resolve(rendererDir, "cua-permission-panel.html"), "utf8");
   const { outputFiles } = await build({
-    entryPoints: [resolve(rendererDir, "cuaPermissionPanel.ts")],
+    entryPoints: [resolve(rendererDir, "src/entries/cua-permission-panel.ts")],
     bundle: true,
     write: false,
     platform: "browser",

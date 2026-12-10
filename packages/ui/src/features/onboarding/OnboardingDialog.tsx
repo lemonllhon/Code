@@ -1,0 +1,498 @@
+/* eslint-disable max-lines -- onboarding 弹窗集中编排欢迎页、会话迁移、外部导入和最终执行状态，拆开会增加跨步骤状态传递复杂度 */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog.js";
+import { useSessionMigration } from "@/features/settings/prompts-memory/hooks/useSessionMigration.js";
+import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
+import { useSettingsSync } from "@/features/settings/prompts-memory/hooks/useSettingsSync.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { groupSessionMigrationCandidates } from "./sessionMigrationGroups.js";
+import { logger } from "@/shared/lib/logger.js";
+import {
+  getOnboardingStepMessageKey,
+  OnboardingWizardSidebar,
+  OnboardingWizardFooter,
+  OnboardingWizardHeader,
+  type OnboardingView,
+  type OnboardingWizardStep,
+} from "./OnboardingDialogParts.js";
+import {
+  OnboardingExternalAgentImportStep,
+  OnboardingMigrationStep,
+  OnboardingSessionsStep,
+  OnboardingWelcomeView,
+  OnboardingFinishStep,
+} from "./OnboardingFlowParts.js";
+import { OnboardingAgentsFileStep } from "./OnboardingAgentsFileStep.js";
+import { useLCodeStore } from "@/shared/store/StoreProvider.js";
+import {
+  shouldAutoScanOnboardingSessions,
+  useOnboardingMigration,
+} from "./useOnboardingMigration.js";
+import { useOnboardingAgentsFileMigration } from "./useOnboardingAgentsFileMigration.js";
+import { useServices } from "@/shared/hooks/useServices.js";
+import { useExternalAgentImportCategoryState } from "@/features/settings/prompts-memory/ExternalAgentImportDialog.js";
+
+const ONBOARDING_STEP_ORDER: OnboardingWizardStep[] = [
+  "session",
+  "skills-import",
+  "mcp-import",
+  // 插件导入步骤未启用。
+  // "plugins-import",
+  "commands-import",
+  "agents-file",
+
+  "migration",
+];
+
+export function OnboardingDialog(props: {
+  workspacePath?: string;
+  workspaceIdentity?: string;
+  isDesktop?: boolean;
+}) {
+  const { intl } = useLCodeIntl();
+  const confirmDialog = useConfirmDialog();
+  const settingsSync = useSettingsSync({
+    workspacePath: props.workspacePath,
+    workspaceIdentity: props.workspaceIdentity,
+  });
+  const sessionMigration = useSessionMigration({
+    workspacePath: props.workspacePath ?? null,
+    workspaceIdentity: props.workspaceIdentity,
+    isDesktop: props.isDesktop,
+  });
+  const onboardingDialogRequested = useLCodeStore((state) => state.onboardingDialogRequested);
+  const clearOnboardingDialogRequest = useLCodeStore((state) => state.clearOnboardingDialogRequest);
+  const setNewUserOnboardingOpen = useLCodeStore((state) => state.setNewUserOnboardingOpen);
+  const [view, setView] = useState<OnboardingView>("welcome");
+  const [wizardStep, setWizardStep] = useState<OnboardingWizardStep>("session");
+  const [selectedGroupKeys, setSelectedGroupKeys] = useState<string[]>([]);
+  const initializedWorkspaceSelectionRef = useRef(false);
+  const autoScannedSessionStepRef = useRef(false);
+
+  // 引导阶段没有 Scope 选择，target 恒为当前上下文 workspace，直接注入其 service。
+  const { settingsSyncService } = useServices();
+
+  const skillsImportState = useExternalAgentImportCategoryState({
+    category: "skills",
+    enabled: view === "wizard" && wizardStep === "skills-import",
+    settingsSyncService,
+    workspacePath: props.workspacePath,
+    workspaceIdentity: props.workspaceIdentity,
+  });
+  const mcpImportState = useExternalAgentImportCategoryState({
+    category: "mcpServers",
+    enabled: view === "wizard" && wizardStep === "mcp-import",
+    settingsSyncService,
+    workspacePath: props.workspacePath,
+    workspaceIdentity: props.workspaceIdentity,
+  });
+  /*
+   * 插件导入步骤未启用。
+   * const pluginsImportState = useExternalAgentImportCategoryState({
+   *   category: "plugins",
+   *   enabled: view === "wizard" && wizardStep === "plugins-import",
+   *   settingsSyncService,
+   *   workspacePath: props.workspacePath,
+   *   workspaceIdentity: props.workspaceIdentity,
+   * });
+   */
+  const commandsImportState = useExternalAgentImportCategoryState({
+    category: "commands",
+    enabled: view === "wizard" && wizardStep === "commands-import",
+    settingsSyncService,
+    workspacePath: props.workspacePath,
+    workspaceIdentity: props.workspaceIdentity,
+  });
+  const agentsFileMigration = useOnboardingAgentsFileMigration({
+    provider: sessionMigration.provider,
+    enabled: view === "wizard" && wizardStep === "agents-file",
+    workspacePath: props.workspacePath,
+    workspaceIdentity: props.workspaceIdentity,
+  });
+
+  const workspaceCandidates = useMemo(
+    () => groupSessionMigrationCandidates(sessionMigration.candidates),
+    [sessionMigration.candidates],
+  );
+
+  const externalImportSelections = useMemo(
+    () => [
+      ...skillsImportState.selections,
+      ...mcpImportState.selections,
+      ...commandsImportState.selections,
+    ],
+    [commandsImportState.selections, mcpImportState.selections, skillsImportState.selections],
+  );
+  const totalExternalImportSelectedCount =
+    skillsImportState.selectedCount +
+    mcpImportState.selectedCount +
+    commandsImportState.selectedCount;
+  const { finishExecution, resetFinishExecution } = useOnboardingMigration(
+    view,
+    wizardStep,
+    selectedGroupKeys,
+    externalImportSelections,
+    sessionMigration,
+    agentsFileMigration,
+    settingsSync,
+    // 代理设置步骤未启用，不导入其默认选择。
+    { includeSettingsSelections: false },
+  );
+
+  useEffect(() => {
+    if (!settingsSync.state.open) {
+      setView("welcome");
+      setWizardStep("session");
+      setSelectedGroupKeys([]);
+      resetFinishExecution();
+      initializedWorkspaceSelectionRef.current = false;
+      autoScannedSessionStepRef.current = false;
+      return;
+    }
+  }, [settingsSync.state.open, resetFinishExecution]);
+
+  useEffect(() => {
+    if (!onboardingDialogRequested) {
+      return;
+    }
+
+    setView(onboardingDialogRequested === "migration" ? "wizard" : "welcome");
+    setWizardStep("session");
+    resetFinishExecution();
+    settingsSync.actions.reopen();
+    clearOnboardingDialogRequest();
+  }, [
+    clearOnboardingDialogRequest,
+    onboardingDialogRequested,
+    resetFinishExecution,
+    settingsSync.actions,
+  ]);
+
+  useEffect(() => {
+    if (view !== "wizard" || wizardStep !== "session") {
+      autoScannedSessionStepRef.current = false;
+    }
+  }, [view, wizardStep]);
+
+  useEffect(() => {
+    if (
+      !shouldAutoScanOnboardingSessions({
+        view,
+        wizardStep,
+        supported: sessionMigration.canScan,
+        isScanning: sessionMigration.isScanning,
+        candidateCount: sessionMigration.candidates.length,
+        scanError: sessionMigration.scanError,
+        hasAutoScannedInCurrentEntry: autoScannedSessionStepRef.current,
+      })
+    ) {
+      return;
+    }
+
+    autoScannedSessionStepRef.current = true;
+    void sessionMigration.scan();
+  }, [
+    sessionMigration.candidates.length,
+    sessionMigration.isScanning,
+    sessionMigration.scan,
+    sessionMigration.scanError,
+    sessionMigration.supportState.supported,
+    view,
+    wizardStep,
+  ]);
+
+  useEffect(() => {
+    setSelectedGroupKeys((previous) => {
+      const nextWorkspacePaths = workspaceCandidates.map((group) => group.key);
+
+      if (nextWorkspacePaths.length === 0) {
+        initializedWorkspaceSelectionRef.current = false;
+        return [];
+      }
+
+      if (!initializedWorkspaceSelectionRef.current) {
+        initializedWorkspaceSelectionRef.current = true;
+        return nextWorkspacePaths;
+      }
+
+      return previous.filter((workspacePath) => nextWorkspacePaths.includes(workspacePath));
+    });
+  }, [workspaceCandidates]);
+
+  const selectedWorkspaceCount = selectedGroupKeys.length;
+  /** 既无会话也无外部导入项时，禁止进入迁移步骤。 */
+  const beginMigrationDisabled =
+    selectedWorkspaceCount === 0 &&
+    totalExternalImportSelectedCount === 0 &&
+    !agentsFileMigration.selected;
+  const settingsCompletedTaskCount = useMemo(
+    () =>
+      settingsSync.state.tasks.filter(
+        (task) => task.status !== "pending" && task.status !== "running",
+      ).length,
+    [settingsSync.state.tasks],
+  );
+  const totalExecutionTaskCount =
+    finishExecution.sessionTotalCount +
+    finishExecution.agentsFileTotalCount +
+    externalImportSelections.length;
+  const completedExecutionTaskCount =
+    finishExecution.sessionCompletedCount +
+    finishExecution.agentsFileCompletedCount +
+    settingsCompletedTaskCount;
+  const overallProgress =
+    totalExecutionTaskCount > 0
+      ? Math.round((completedExecutionTaskCount / totalExecutionTaskCount) * 100)
+      : finishExecution.finished
+        ? 100
+        : 0;
+
+  const stepMessageKey = getOnboardingStepMessageKey(wizardStep);
+  const dialogTitle =
+    view === "welcome"
+      ? intl.formatMessage({ id: "onboarding.dialog.title" })
+      : intl.formatMessage({ id: `onboarding.step.${stepMessageKey}` });
+  const dialogDescription =
+    view === "welcome"
+      ? intl.formatMessage({ id: "onboarding.dialog.description" })
+      : wizardStep === "agents-file"
+        ? ""
+        : intl.formatMessage({ id: `onboarding.stepDescription.${stepMessageKey}` });
+
+  const toggleWorkspaceSelection = (workspacePath: string) => {
+    setSelectedGroupKeys((previous) =>
+      previous.includes(workspacePath)
+        ? previous.filter((current) => current !== workspacePath)
+        : [...previous, workspacePath],
+    );
+  };
+
+  const clearWorkspaceSelection = () => {
+    setSelectedGroupKeys([]);
+  };
+
+  const selectAllWorkspaces = () => {
+    setSelectedGroupKeys(workspaceCandidates.map((workspace) => workspace.key));
+  };
+
+  const goToPreviousWizardStep = useCallback(() => {
+    const currentIndex = ONBOARDING_STEP_ORDER.indexOf(wizardStep);
+    if (currentIndex <= 0) {
+      setView("welcome");
+      return;
+    }
+    setWizardStep(ONBOARDING_STEP_ORDER[currentIndex - 1] ?? "session");
+  }, [wizardStep]);
+
+  const goToNextWizardStep = useCallback(() => {
+    const currentIndex = ONBOARDING_STEP_ORDER.indexOf(wizardStep);
+    const nextStep = ONBOARDING_STEP_ORDER[currentIndex + 1];
+    if (nextStep && nextStep !== "migration") {
+      setWizardStep(nextStep);
+    }
+  }, [wizardStep]);
+
+  const handleBeginMigration = useCallback(async () => {
+    if (agentsFileMigration.selected) {
+      const status = agentsFileMigration.status;
+      if (!status?.supported) return;
+      const confirmed = await confirmDialog({
+        title: intl.formatMessage({ id: "onboarding.agentsFile.confirmTitle" }),
+        description: intl.formatMessage(
+          { id: "onboarding.agentsFile.confirmDescription" },
+          {
+            source: status.sourcePath,
+            target: status.targetPath,
+          },
+        ),
+        confirmLabel: intl.formatMessage({ id: "onboarding.agentsFile.confirmAction" }),
+        cancelLabel: intl.formatMessage({ id: "common.cancel" }),
+      });
+
+      if (!confirmed) {
+        logger.info("[OnboardingDialog] AGENTS.md migration canceled by user", {
+          workspacePath: props.workspacePath ?? null,
+          workspaceIdentity: props.workspaceIdentity ?? null,
+        });
+        return;
+      }
+    }
+
+    setWizardStep("migration");
+  }, [
+    agentsFileMigration.selected,
+    agentsFileMigration.status?.sourcePath,
+    agentsFileMigration.status?.targetPath,
+    confirmDialog,
+    intl,
+    props.workspaceIdentity,
+    props.workspacePath,
+  ]);
+
+  const handleCloseRequest = useCallback(async () => {
+    if (!finishExecution.running) {
+      settingsSync.actions.close();
+      return;
+    }
+
+    logger.info("[OnboardingDialog] migration close requested while running", {
+      workspacePath: props.workspacePath ?? null,
+      workspaceIdentity: props.workspaceIdentity ?? null,
+      currentTaskLabel: finishExecution.currentTaskLabel,
+      overallProgress,
+    });
+
+    const confirmed = await confirmDialog({
+      title: intl.formatMessage({ id: "onboarding.migration.confirmCloseTitle" }),
+      description: intl.formatMessage({
+        id: "onboarding.migration.confirmCloseDescription",
+      }),
+      confirmLabel: intl.formatMessage({ id: "onboarding.migration.confirmCloseConfirm" }),
+      cancelLabel: intl.formatMessage({ id: "common.cancel" }),
+    });
+
+    if (!confirmed) {
+      logger.info("[OnboardingDialog] migration close canceled by user", {
+        workspacePath: props.workspacePath ?? null,
+        workspaceIdentity: props.workspaceIdentity ?? null,
+      });
+      return;
+    }
+
+    settingsSync.actions.close();
+  }, [
+    confirmDialog,
+    finishExecution.currentTaskLabel,
+    finishExecution.running,
+    intl,
+    overallProgress,
+    props.workspaceIdentity,
+    props.workspacePath,
+    settingsSync.actions,
+  ]);
+
+  const renderWizardBody = () => {
+    switch (wizardStep) {
+      case "session":
+        return (
+          <OnboardingSessionsStep
+            migration={sessionMigration}
+            workspaceCandidates={workspaceCandidates}
+            selectedGroupKeys={selectedGroupKeys}
+            onToggleWorkspace={toggleWorkspaceSelection}
+            onSelectAll={selectAllWorkspaces}
+            onClearSelection={clearWorkspaceSelection}
+          />
+        );
+      case "skills-import":
+        return (
+          <OnboardingExternalAgentImportStep
+            category="skills"
+            state={skillsImportState}
+            workspacePath={props.workspacePath}
+          />
+        );
+      case "mcp-import":
+        return (
+          <OnboardingExternalAgentImportStep
+            category="mcpServers"
+            state={mcpImportState}
+            workspacePath={props.workspacePath}
+          />
+        );
+      /*
+       * 插件导入步骤未启用。
+       * case "plugins-import":
+       *   return (
+       *     <OnboardingExternalAgentImportStep
+       *       category="plugins"
+       *       state={pluginsImportState}
+       *       workspacePath={props.workspacePath}
+       *     />
+       *   );
+       */
+      case "commands-import":
+        return (
+          <OnboardingExternalAgentImportStep
+            category="commands"
+            state={commandsImportState}
+            workspacePath={props.workspacePath}
+          />
+        );
+      case "agents-file":
+        return <OnboardingAgentsFileStep migration={agentsFileMigration} />;
+
+      case "migration":
+        return finishExecution.finished ? (
+          <OnboardingFinishStep
+            overallProgress={overallProgress}
+            finishExecution={finishExecution}
+            settingsImportedCount={settingsSync.state.result?.successCount ?? 0}
+            settingsSkippedCount={settingsSync.state.result?.skippedCount ?? 0}
+            settingsFailedCount={settingsSync.state.result?.failedCount ?? 0}
+          />
+        ) : (
+          <OnboardingMigrationStep
+            overallProgress={overallProgress}
+            finishExecution={finishExecution}
+          />
+        );
+    }
+  };
+
+  return (
+    <Dialog
+      open={settingsSync.state.open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          // onboarding 迁移执行中即使隐藏了右上角关闭按钮，Radix 仍会响应遮罩点击和 Esc。
+          // 之前这里直接 close 会把长时间迁移任务瞬间关掉，用户也拿不到二次确认；统一收口到确认逻辑后才不会误关。
+          void handleCloseRequest();
+        }
+      }}
+    >
+      <DialogContent
+        className="h-[calc(100vh-6rem)] max-w-4xl max-h-168 overflow-hidden rounded-2xl p-0"
+        showCloseButton
+      >
+        <DialogTitle className="sr-only">{dialogTitle}</DialogTitle>
+        <DialogDescription className="sr-only">{dialogDescription}</DialogDescription>
+
+        {view === "welcome" ? (
+          <OnboardingWelcomeView
+            onStart={settingsSync.actions.close}
+            onOpenMigration={() => {
+              setView("wizard");
+              setWizardStep("session");
+            }}
+            onOpenOnboarding={() => {
+              // 先关闭欢迎/迁移弹窗，再复用原四步入口，避免重做引导后残留旧弹窗。
+              settingsSync.actions.close();
+              setNewUserOnboardingOpen(true);
+            }}
+          />
+        ) : (
+          <div className="flex h-full min-h-0 min-w-0">
+            <OnboardingWizardSidebar currentStep={wizardStep} />
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-hidden p-6">
+              <OnboardingWizardHeader title={dialogTitle} description={dialogDescription} />
+              <div className="min-h-0 flex-1">{renderWizardBody()}</div>
+              <OnboardingWizardFooter
+                currentStep={wizardStep}
+                selectedWorkspaceCount={selectedWorkspaceCount}
+                finishRunning={finishExecution.running}
+                finishReady={finishExecution.finished}
+                onBackToWelcome={() => setView("welcome")}
+                onBackStep={goToPreviousWizardStep}
+                onNextStep={goToNextWizardStep}
+                onBeginMigration={() => void handleBeginMigration()}
+                onFinish={settingsSync.actions.finish}
+                beginMigrationDisabled={beginMigrationDisabled}
+              />
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

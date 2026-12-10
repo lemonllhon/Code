@@ -11,22 +11,25 @@ const ui = resolve(desktopRoot, "../ui");
 
 test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入口，旧检测结果隔离", async (t) => {
   const ports = {
-    "@/hooks/usePlatform.js":
+    "@/shared/hooks/usePlatform.js":
       "export const usePlatform=()=>window.platform, useOptionalPlatform=usePlatform;",
-    "@/hooks/useServices.js":
+    "@/shared/hooks/useServices.js":
       "export const useServices=()=>window.services, useOptionalServices=useServices;",
-    "@/hooks/useSettingService.js": "export const useSettings=()=>({settings:{}});",
-    "@/hooks/useCuaPermissionStatus.js": "export const useCuaPermissionStatus=()=>({status:null});",
-    "@/store/lcodeSessionStore.js": "export const useLCodeSessionStore=()=>false;",
-    "@/store/lcodeSessionStoreSelectors.js":
+    "@/shared/hooks/useSettingService.js": "export const useSettings=()=>({settings:{}});",
+    "@/features/cua-permission/hooks/useCuaPermissionStatus.js":
+      "export const useCuaPermissionStatus=()=>({status:null});",
+    "@/features/conversation/store/lcodeSessionStore.js":
+      "export const useLCodeSessionStore=()=>false;",
+    "@/features/conversation/store/lcodeSessionStoreSelectors.js":
       "export const getWorkspaceState=()=>null, hasRunningWorkspaceTask=()=>false;",
-    "@/store/TabStoreProvider.js": "export const useOptionalTabStore=()=>window.openSettings;",
-    "@/store/pluginManagementStore.js": `import {LCODE_CUA_OFFICIAL_PLUGIN_ID} from "@lcode/shared";
+    "@/features/app-shell/store/TabStoreProvider.js":
+      "export const useOptionalTabStore=()=>window.openSettings;",
+    "@/features/settings/plugins-mcp/store/pluginManagementStore.js": `import {LCODE_CUA_OFFICIAL_PLUGIN_ID} from "@lcode/shared";
       const state={plugins:[{id:LCODE_CUA_OFFICIAL_PLUGIN_ID,enabled:true}],initialize:async()=>{}};
       export const usePluginManagementStore=select=>select(state);`,
-    "@/i18n/IntlProvider.js": `import messages from "@/i18n/locales/zh-CN.ts";
+    "@/shared/i18n/IntlProvider.js": `import messages from "@/shared/i18n/locales/zh-CN.ts";
       export const useLCodeIntl=()=>({intl:{formatMessage:({id})=>messages[id]??id}});`,
-    "@/components/ai-elements/code-block.js": "export const CodeBlock=()=>null;",
+    "@/features/conversation/markdown-elements/code-block.js": "export const CodeBlock=()=>null;",
   };
   const bundle = await build({
     stdin: {
@@ -35,9 +38,9 @@ test("本地输入框可打开设置并显式读取窗口，Web/远端隐藏入�
       contents: `
       import {createRoot} from "react-dom/client";
       import {TooltipProvider} from "@/components/ui/tooltip.js";
-      import {V4ComposerCuaEntry} from "@/v4/composer/V4ComposerCuaEntry.js";
-      import {ComputerUseSection} from "@/settings/ComputerUseSection.js";
-      import {consumeInitialSettingsSection} from "@/lib/settingsNavigation.js";
+      import {V4ComposerCuaEntry} from "@/features/composer/core/V4ComposerCuaEntry.js";
+      import {ComputerUseSection} from "@/features/settings/general/ComputerUseSection.js";
+      import {consumeInitialSettingsSection} from "@/features/settings/shell/model/settingsNavigation.js";
       const root=createRoot(document.getElementById("root"));
       window.calls=[];
       window.platform={executeDesktopCommand:async()=>{}};

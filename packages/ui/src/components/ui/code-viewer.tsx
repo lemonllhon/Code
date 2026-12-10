@@ -10,20 +10,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Trash2Icon } from "lucide-react";
 import type { FileContents, LineAnnotation, SupportedLanguages } from "@pierre/diffs";
 import { File, type FileOptions } from "@pierre/diffs/react";
-import { DiffsWorkerLease } from "@/lib/diffsWorkerPoolContext.js";
+import { DiffsWorkerLease } from "@/features/preview/workers/DiffsWorkerPoolContext.js";
 import type { BundledTheme } from "shiki";
 
-import { cn } from "@/components/lib/utils.js";
-import { Button } from "@/components/ui/button.js";
-import { Textarea } from "@/components/ui/textarea.js";
-import type { CodeCommentPreview, CodeCommentRange } from "@/lib/codeCommentContext.js";
-import { isDarkCodePreviewTheme } from "@/lib/codePreviewPreferences.js";
-import { DIFFS_PREFERRED_HIGHLIGHTER } from "@/lib/diffsHighlighterEngine.js";
+import { cn } from "@/shared/lib/utils.js";
+import { Button } from "./button.js";
+import { Textarea } from "./textarea.js";
+import type {
+  CodeCommentPreview,
+  CodeCommentRange,
+} from "@/features/conversation/model/codeCommentContext.js";
+import { isDarkCodePreviewTheme } from "@/features/preview/model/codePreviewPreferences.js";
+import { DIFFS_PREFERRED_HIGHLIGHTER } from "@/features/preview/model/diffsHighlighterEngine.js";
 import {
   formatCommandShortcutLabel,
   isAppleKeyboardPlatform,
   type KeyboardShortcutPlatformInfo,
-} from "@/lib/keyboardShortcuts.js";
+} from "@/shared/lib/keyboardShortcuts.js";
 
 export interface CodeCommentLabels {
   addComment: string;

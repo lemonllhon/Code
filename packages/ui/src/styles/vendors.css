@@ -1,0 +1,512 @@
+/*
+ * xterm 自己的 viewport 会吃到全局滚动条样式，在终端右侧露出一条独立滚动条。
+ * 终端滚动仍交给 xterm 内部处理，这里只隐藏原生滚动条，避免终端面板出现额外视觉噪音。
+ */
+.terminal-xterm-shell .xterm-viewport {
+  scrollbar-width: none;
+}
+
+.terminal-xterm-shell .xterm-viewport::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/*
+ * pptx 幻灯片按固有尺寸渲染后用 transform 缩放展示，文本框等内部元素的轻微溢出
+ * 会命中上面的全局滚动条样式，在幻灯片内部露出滚动条。幻灯片内容不存在用户滚动交互，
+ * 这里整体隐藏渲染表面内部的原生滚动条。
+ */
+[data-lcode-pptx-render-surface] * {
+  scrollbar-width: none;
+}
+
+[data-lcode-pptx-render-surface] *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@keyframes lcode-stream-text-in {
+  0% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes lcode-draft-prompt-waterfall {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-12px);
+  }
+
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translateY(0);
+  }
+}
+
+.lcode-draft-prompt-waterfall {
+  animation: lcode-draft-prompt-waterfall 260ms cubic-bezier(0.22, 1, 0.36, 1)
+    var(--lcode-draft-prompt-waterfall-delay, 0ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcode-draft-prompt-waterfall {
+    animation: none;
+  }
+}
+
+/* 会话引用 armed 状态只改变伪元素描边透明度，避免动画 box-shadow + CSS 变量触发每帧重绘；
+   reduced-motion 保留静态目标提示。 */
+.session-reference-target::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 62%, transparent);
+  will-change: opacity;
+  animation: session-reference-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes session-reference-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-reference-target::after {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+
+.generated-image-grid[aria-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.generated-image-mosaic {
+  image-rendering: pixelated;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .generated-image-cell {
+    animation: generated-image-cell 2.4s ease-in-out infinite alternate;
+  }
+
+  .generated-image-grid {
+    transition:
+      opacity 180ms ease-out,
+      visibility 180ms;
+  }
+
+  .generated-image-mosaic[data-generated-image-mosaic="ready"] {
+    animation: generated-image-reveal 650ms ease-out both;
+  }
+}
+
+@keyframes generated-image-cell {
+  from {
+    opacity: 0.08;
+  }
+  to {
+    opacity: 0.26;
+  }
+}
+
+@keyframes generated-image-reveal {
+  0%,
+  28% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 改用纯合成器 opacity 呼吸，避免 background-position 每帧触发图片占位重绘。 */
+@keyframes markdown-image-loading-shimmer {
+  0%,
+  100% {
+    opacity: 0.6;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+.markdown-image-loading-shimmer {
+  background-color: var(--color-card);
+  background-image: linear-gradient(
+    135deg,
+    var(--color-card) 0%,
+    var(--color-background) 50%,
+    var(--color-card) 100%
+  );
+  will-change: opacity;
+  animation: markdown-image-loading-shimmer 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-image-loading-shimmer {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+@keyframes lcode-stream-marker-in {
+  0% {
+    color: transparent;
+  }
+
+  100% {
+    color: var(--color-chat-list-marker);
+  }
+}
+
+[data-lcode-stream-animate="true"] {
+  animation: lcode-stream-text-in 900ms cubic-bezier(0.16, 1, 0.3, 1)
+    var(--lcode-stream-animation-delay, 0ms) both;
+  will-change: opacity;
+}
+
+[data-lcode-stream-marker-animate="true"]::marker {
+  animation: lcode-stream-marker-in 900ms cubic-bezier(0.16, 1, 0.3, 1)
+    var(--lcode-stream-animation-delay, 0ms) both;
+}
+
+[data-lcode-tool-stream-animate="true"],
+[data-lcode-chat-loading-animate="true"] {
+  animation: lcode-stream-text-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: opacity;
+}
+
+/*  Radix Collapsible 在测量 closed 高度时会写入 inline animation-name:none。
+   assistant 历史区自动结束收起需要在延迟卸载期间继续播放高度动画，
+   所以这里用 !important 覆盖 Radix 的 inline style，只作用于显式标记的收起窗口。 */
+[data-lcode-collapsible-animate-close="true"][data-state="closed"] {
+  animation: lcode-collapsible-up 300ms ease-in-out forwards !important;
+}
+
+[data-lcode-collapsible-animate-close="true"][data-state="closed"] > * {
+  animation: lcode-collapsible-fade-out 300ms ease-in-out forwards !important;
+}
+
+@keyframes lcode-collapsible-up {
+  from {
+    height: var(--radix-collapsible-content-height);
+  }
+
+  to {
+    height: 0;
+  }
+}
+
+@keyframes lcode-collapsible-fade-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-lcode-stream-animate="true"],
+  [data-lcode-stream-marker-animate="true"]::marker,
+  [data-lcode-tool-stream-animate="true"],
+  [data-lcode-chat-loading-animate="true"],
+  [data-lcode-collapsible-animate-close="true"][data-state="closed"],
+  [data-lcode-collapsible-animate-close="true"][data-state="closed"] > * {
+    animation: none;
+  }
+}
+
+/* 点赞/点踩选中时的反馈动画：参考微信/X 的做法，只做图标回弹 + 细小粒子飞散两段，
+   粒子用 box-shadow 画在 ::after 上且跟随 currentColor，零额外 DOM、不引入新颜色。 */
+.lcode-reaction-burst {
+  position: relative;
+  display: inline-flex;
+}
+
+.lcode-reaction-burst > svg {
+  animation: lcode-reaction-pop 450ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.lcode-reaction-burst::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 3px;
+  margin: -1.5px 0 0 -1.5px;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+  animation: lcode-reaction-particles 560ms cubic-bezier(0.16, 1, 0.3, 1) 60ms forwards;
+}
+
+@keyframes lcode-reaction-pop {
+  0% {
+    transform: scale(0);
+  }
+
+  45% {
+    transform: scale(1.3);
+  }
+
+  70% {
+    transform: scale(0.95);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes lcode-reaction-particles {
+  0% {
+    opacity: 0;
+    box-shadow:
+      7.7px 2.1px 0 0,
+      2.1px 7.7px 0 0,
+      -5.7px 5.7px 0 0,
+      -7.7px -2.1px 0 0,
+      -2.1px -7.7px 0 0,
+      5.7px -5.7px 0 0;
+  }
+
+  20% {
+    opacity: 0.7;
+  }
+
+  100% {
+    opacity: 0;
+    box-shadow:
+      15.5px 4.1px 0 -1px,
+      4.1px 15.5px 0 -1px,
+      -11.3px 11.3px 0 -1px,
+      -15.5px -4.1px 0 -1px,
+      -4.1px -15.5px 0 -1px,
+      11.3px -11.3px 0 -1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcode-reaction-burst > svg,
+  .lcode-reaction-burst::after {
+    animation: none;
+  }
+}
+
+/* 改用纯合成器 opacity 呼吸，避免 background-color/box-shadow + CSS 变量触发主线程每帧重算。 */
+@keyframes workspace-remote-connecting-breathe {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes lcode-task-interaction-countdown {
+  from {
+    transform: scaleX(var(--lcode-interaction-progress, 1));
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.lcode-task-interaction-countdown-fill {
+  animation: lcode-task-interaction-countdown var(--lcode-interaction-remaining-ms, 240000ms) linear
+    forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcode-task-interaction-countdown-fill {
+    animation: none;
+    transform: scaleX(var(--lcode-interaction-progress, 1));
+  }
+}
+
+.workspace-remote-connecting-breathe {
+  background-color: color-mix(in oklab, var(--color-brand) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-brand) 16%, transparent);
+  will-change: opacity;
+  animation: workspace-remote-connecting-breathe 1.8s ease-in-out infinite;
+}
+
+.lcode-update-charge-progress [data-slot="progress-indicator"] {
+  position: relative;
+  overflow: hidden;
+}
+
+.lcode-update-charge-progress [data-slot="progress-indicator"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  top: 0;
+  width: min(3.5rem, 70%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-primary-foreground) 62%, transparent),
+    transparent
+  );
+  animation: lcode-update-charge-sweep 1.15s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  transform: translateX(-120%);
+}
+
+@keyframes lcode-update-charge-sweep {
+  0% {
+    opacity: 0.35;
+    transform: translateX(-120%);
+  }
+
+  50% {
+    opacity: 0.9;
+  }
+
+  100% {
+    opacity: 0.35;
+    transform: translateX(260%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcode-update-charge-progress [data-slot="progress-indicator"]::after {
+    animation: none;
+    opacity: 0.2;
+    transform: none;
+  }
+}
+
+/*
+ *  通用 animate-pulse 只让 14px 的 SVG 以 2 秒周期改变透明度，运行时虽然处于 running，
+ * 但视觉上几乎像静止。把专用呼吸动画挂到图标外层，同时改变透明度和缩放，确保操作状态可感知。
+ */
+@keyframes browser-use-operation-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(0.9);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.browser-use-operation-breathe {
+  transform-origin: center;
+  animation: browser-use-operation-breathe 900ms ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+/*
+ * Browser Use 执行期间发生 resize 时，直接降低 webview guest 的亮度，让提示不会只浮在复杂网页上。
+ * filter 不增加点击遮罩，地址栏也不在该节点内，因此自动操作与用户控制仍保持可用。
+ */
+.browser-use-viewport {
+  transition: filter 160ms ease-out;
+}
+
+.browser-use-viewport[data-browser-resize-dimmed="true"] {
+  filter: brightness(0.88);
+  will-change: filter;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-use-operation-breathe {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    will-change: auto;
+  }
+
+  .browser-use-viewport {
+    transition: none;
+  }
+}
+
+@keyframes fork-highlight-pulse {
+  0% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+  20% {
+    background-color: color-mix(in oklab, var(--color-brand) 24%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-brand) 32%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
+[data-fork-highlight="true"] {
+  animation: fork-highlight-pulse 1.6s ease-out 1;
+  border-radius: 0.5rem;
+}
+
+/* 走马灯文字从两侧进出时只保留右侧渐隐，左边缘会出现硬切。 */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .task-title-marquee:hover .task-title-marquee-track {
+    will-change: transform;
+  }
+}
+
+/* Mention 图标不进入 TextNode DOM，避免首部 img/svg 截断 Lexical 原生选区映射。 */
+.prompt-mention::before {
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  background: var(--mention-icon-color, transparent) var(--mention-image, none) center / contain
+    no-repeat;
+  mask: var(--mention-mask, none) center / contain no-repeat;
+}
+
+.prompt-mention[data-mention-category="plugins"]::before {
+  border-radius: var(--radius-sm);
+}
+
+/* Streamdown 原生标签（斜体、删除线、分隔线、KaTeX 公式）按当前主题会话色板投影，
+   避免为每个行内节点新增 React 包装而增加流式重渲染开销。 */
+.lcode-message-response em {
+  color: var(--color-chat-em);
+}
+
+.lcode-message-response del {
+  color: var(--color-chat-meta);
+}
+
+.lcode-message-response hr {
+  border-color: color-mix(in oklab, var(--color-chat-quote-border) 35%, var(--color-border));
+}
+
+.lcode-message-response .katex {
+  color: var(--color-chat-heading);
+}

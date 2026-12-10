@@ -1,11 +1,11 @@
 import type { IServiceAccessor } from "@lcode/services";
 import { buildRemoteWorkspaceIdentity } from "@lcode/shared";
-import { useWorktreeCapabilities } from "@/hooks/useWorktreeCapabilities.js";
-import { CollaborationBasePicker } from "@/worktree/CollaborationBasePicker.js";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
+import { useWorktreeCapabilities } from "@/features/worktree/hooks/useWorktreeCapabilities.js";
+import { CollaborationBasePicker } from "@/features/worktree/CollaborationBasePicker.js";
+import { useDraftExecutionStore } from "@/features/worktree/store/draftExecutionStore.js";
 import { Button } from "@/components/ui/button.js";
-import { DraftExecutionSetPreparation } from "@/worktree/DraftExecutionSetPreparation.js";
-import { DraftWorkspaceExecutionControls } from "@/worktree/DraftWorkspaceExecutionControls.js";
+import { DraftExecutionSetPreparation } from "@/features/worktree/DraftExecutionSetPreparation.js";
+import { DraftWorkspaceExecutionControls } from "@/features/worktree/DraftWorkspaceExecutionControls.js";
 import { sidebarExecutionSetFixture } from "./sidebar-execution-set-service.js";
 
 const origin = "/fixture/repo";

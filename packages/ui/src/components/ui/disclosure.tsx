@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible.js";
 
 interface DisclosureProps extends ComponentProps<typeof Collapsible> {

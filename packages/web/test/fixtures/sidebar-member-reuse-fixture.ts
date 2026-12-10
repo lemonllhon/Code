@@ -1,6 +1,6 @@
 import { lcodeTaskMetaSchema, type AppSettings } from "@lcode/shared";
 import type { WorktreeBinding, IServiceAccessor } from "@lcode/services";
-import type { WorkspaceTabState } from "@/store/tabStore.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import type { SidebarFixtureTask } from "./worktree-sidebar-menu-service.js";
 
 export function installMemberReuseFixture(

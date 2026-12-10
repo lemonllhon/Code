@@ -1,0 +1,60 @@
+import { cn } from "@/shared/lib/utils.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { modelEditorControlStyle } from "./modelEditorControlStyle.js";
+import type { ModelInteractionProtocol } from "@lcode/shared/model-config";
+import { useId } from "react";
+import { Label } from "@/components/ui/label.js";
+
+const MODEL_INTERACTION_PROTOCOLS = [
+  "native-tool-calls",
+  "ui-tars-text-actions",
+] as const satisfies readonly ModelInteractionProtocol[];
+
+export function ProviderModelInteractionProtocolSelect({
+  value,
+  overridden,
+  onChange,
+}: {
+  value: ModelInteractionProtocol;
+  overridden: boolean;
+  onChange: (value: ModelInteractionProtocol) => void;
+}) {
+  const { intl } = useLCodeIntl();
+  const label = intl.formatMessage({ id: "settings.modelProvider.interactionProtocol" });
+  const triggerId = useId();
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={triggerId} className="block text-ui-base text-foreground-subtle">
+        {label}
+      </Label>
+      <Select value={value} onValueChange={(next) => onChange(next as ModelInteractionProtocol)}>
+        <SelectTrigger
+          id={triggerId}
+          size="lg"
+          className={cn("w-full", modelEditorControlStyle(overridden))}
+          data-model-interaction-protocol="true"
+          data-personal-override={overridden}
+          aria-label={label}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper" align="start">
+          {MODEL_INTERACTION_PROTOCOLS.map((protocol) => (
+            <SelectItem key={protocol} value={protocol}>
+              {intl.formatMessage({
+                id: `settings.modelProvider.interactionProtocol.${protocol}`,
+              })}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}

@@ -2,7 +2,7 @@ import type { IPlatformService } from "@lcode/shared";
 import {
   openDesktopQuickConversationWindow,
   registerDesktopQuickConversationTarget,
-} from "../../../desktop/src/renderer/src/desktopQuickConversationWindow.js";
+} from "../../../desktop/src/renderer/src/platform/desktopQuickConversationWindow.js";
 
 function petFixture() {
   return (

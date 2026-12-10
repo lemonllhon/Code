@@ -44,13 +44,13 @@ if (process.argv.includes("--ui")) {
     ...(await testFiles("packages/services/src/git-backup")),
     ...ownerTests,
     "packages/client/src/remoteServiceAccess.gitBackup.test.ts",
-    "packages/desktop/src/renderer/src/remoteWorkspaceSessionServices.gitBackup.test.ts",
+    "packages/desktop/src/renderer/src/platform/remoteWorkspaceSessionServices.gitBackup.test.ts",
   ]);
   await run(
     [
-      "src/settings/settingsPageConfig.test.ts",
-      "src/settings/GitBackupSection.test.tsx",
-      "src/hooks/useGitBackup.test.ts",
+      "src/features/settings/shell/settingsPageConfig.test.ts",
+      "src/features/settings/backup/GitBackupSection.test.tsx",
+      "src/features/settings/backup/hooks/useGitBackup.test.ts",
     ],
     join(root, "packages/ui"),
   );

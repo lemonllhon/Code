@@ -40,7 +40,7 @@ export async function startWebsite(t) {
   await buildWebsite(site);
   const { build } = createRequire(resolve(root, "cfworker-remote/package.json"))("esbuild");
   await build({
-    entryPoints: [resolve(root, "packages/web/src/remote/rootRecoveryEntry.ts")],
+    entryPoints: [resolve(root, "packages/web/src/features/remote-pairing/rootRecoveryEntry.ts")],
     bundle: true,
     minify: true,
     format: "esm",

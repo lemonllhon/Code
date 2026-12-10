@@ -28,7 +28,7 @@ test(
       await cleanupFixtureDirectory(directory);
     });
     await build({
-      entryPoints: [resolve(ui, "workers/diffs.worker.ts")],
+      entryPoints: [resolve(ui, "features/preview/workers/diffs.worker.ts")],
       outfile: join(directory, "worker.js"),
       bundle: true,
       format: "esm",
@@ -44,14 +44,14 @@ test(
         loader: "tsx",
         contents: `
     import React,{useState} from 'react';import{createRoot}from'react-dom/client';
-    import{DiffsWorkerPoolProvider}from ${source("root/DiffsWorkerPoolProvider.tsx")};
+    import{DiffsWorkerPoolProvider}from ${source("features/preview/workers/DiffsWorkerPoolProvider.tsx")};
     import{CodeViewer}from ${source("components/ui/code-viewer.tsx")};
     import{DiffViewer}from ${source("components/ui/diff-viewer.tsx")};
-    import{uiMemoryDiagnosticsRegistry as registry}from ${source("lib/memoryDiagnostics.ts")};
-    import{highlightCode}from ${source("lib/shikiHighlighter.ts")};
-    import{useWorkspaceCacheReclamation}from ${source("hooks/useWorkspaceCacheReclamation.ts")};
-    import{useLCodeSessionStore as sessionStore}from ${source("store/lcodeSessionStore.ts")};
-    import{createDefaultWorkspaceState}from ${source("store/lcodeSessionStoreTypes.ts")};
+    import{uiMemoryDiagnosticsRegistry as registry}from ${source("shared/lib/memoryDiagnostics.ts")};
+    import{highlightCode}from ${source("features/preview/model/shikiHighlighter.ts")};
+    import{useWorkspaceCacheReclamation}from ${source("features/app-shell/hooks/useWorkspaceCacheReclamation.ts")};
+    import{useLCodeSessionStore as sessionStore}from ${source("features/conversation/store/lcodeSessionStore.ts")};
+    import{createDefaultWorkspaceState}from ${source("features/conversation/store/lcodeSessionStoreTypes.ts")};
     const seeded=()=>({...createDefaultWorkspaceState('glm'),configOptions:[],configOptionsStatus:'ready',taskListCache:[]});
     sessionStore.setState({workspaces:{local:seeded(),remote:{...seeded(),draftSessionId:'protected-draft'}}});
     window.sessionStore=sessionStore;
@@ -81,9 +81,9 @@ test(
           name: "display-settings-port",
           setup(builder) {
             const stubs = {
-              "@/store/StoreProvider.js":
+              "@/shared/store/StoreProvider.js":
                 "export const useLCodeStore=selector=>selector({codePreviewSettings:window.settings});",
-              "@/logger.js":
+              "@/shared/lib/logger.js":
                 "export const logMemoryDiagnostics=()=>{};export const logger={debug(){},info(){},warn(...args){window.facts?.warnings.push(args.map(String));},error(){}};",
             };
             builder.onResolve({ filter: /.*/ }, (args) =>
@@ -97,7 +97,7 @@ test(
             }));
             builder.onLoad({ filter: /DiffsWorkerPoolProvider\.tsx$/ }, async (args) => ({
               contents: (await readFile(args.path, "utf8")).replace(
-                'new URL("../workers/diffs.worker.ts", import.meta.url)',
+                'new URL("./diffs.worker.ts", import.meta.url)',
                 'new URL("/worker.js", window.location.href)',
               ),
               loader: "tsx",

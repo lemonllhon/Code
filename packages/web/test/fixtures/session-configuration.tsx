@@ -2,27 +2,27 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView } from "@lcode/services";
 import { appSettingsSchema, type AppSettings } from "@lcode/shared";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { useServices } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import type { WorkspaceTabState } from "@/store/tabStore.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { SessionConfigurationSection } from "@/settings/SessionConfigurationSection.js";
-import { useDraftConfigControl } from "@/v4/composer/useDraftConfigControl.js";
-import { createComposerSubmissionConfig } from "@/v4/composer/composerSubmissionConfig.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { useServices } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { SessionConfigurationSection } from "@/features/settings/prompts-memory/SessionConfigurationSection.js";
+import { useDraftConfigControl } from "@/features/composer/core/useDraftConfigControl.js";
+import { createComposerSubmissionConfig } from "@/features/composer/core/composerSubmissionConfig.js";
 import {
   clearV4ComposerDraft,
   persistV4ComposerDraft,
   V4_DRAFT_SCOPE_ROOT,
-} from "@/v4/composer/composerDraftStore.js";
-import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
-import { captureComposerRecentSubmission } from "@/lib/composerRecent.js";
+} from "@/features/composer/core/composerDraftStore.js";
+import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
+import { captureComposerRecentSubmission } from "@/features/composer/model/composerRecent.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { applyTheme } from "@/useTheme.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const query = new URLSearchParams(location.search);
 const locale = query.has("english") ? "en-US" : "zh-CN";

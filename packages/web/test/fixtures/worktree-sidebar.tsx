@@ -3,39 +3,42 @@ import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, WorktreeBinding } from "@lcode/services";
 import type { LCodeTaskMeta } from "@lcode/shared";
 import { DEFAULT_WORKTREE_MANAGEMENT_SETTINGS } from "@lcode/shared";
-import { WorktreeSettingsSection } from "@/settings/WorktreeSettingsSection.js";
-import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { addPendingSettingsSectionListener } from "@/lib/settingsNavigation.js";
-import type { CreateTaskRequest } from "@/app-shell/types.js";
-import type { WorkspaceTabState } from "@/store/tabStore.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { WorktreeSettingsSection } from "@/features/settings/worktree-git/WorktreeSettingsSection.js";
+import { useTabStore, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { addPendingSettingsSectionListener } from "@/features/settings/shell/model/settingsNavigation.js";
+import type { CreateTaskRequest } from "@/features/app-shell/layout/types.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import {
   SidebarTaskModeTabs,
   type SidebarPrimaryTaskMode,
-} from "@/WorkspaceSidebar/SidebarTaskModeTabs.js";
-import { WorkspaceWorktreesSection } from "@/WorkspaceSidebar/WorkspaceWorktreesSection.js";
-import { useSidebarWorktrees } from "@/hooks/useSidebarWorktrees.js";
-import { useWorktreePreparation } from "@/hooks/useWorktreePreparation.js";
-import { isWorktreeSidebarTask, isWorktreeSidebarWorkspace } from "@/lib/worktreeSidebar.js";
+} from "@/features/sidebar/tree/SidebarTaskModeTabs.js";
+import { WorkspaceWorktreesSection } from "@/features/sidebar/tree/WorkspaceWorktreesSection.js";
+import { useSidebarWorktrees } from "@/features/sidebar/hooks/useSidebarWorktrees.js";
+import { useWorktreePreparation } from "@/features/worktree/hooks/useWorktreePreparation.js";
+import {
+  isWorktreeSidebarTask,
+  isWorktreeSidebarWorkspace,
+} from "@/features/worktree/model/worktreeSidebar.js";
 import {
   readSidebarTaskPreferences,
   persistSidebarTaskPreferences,
-} from "@/lib/sidebarTaskPreferences.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
+} from "@/features/sidebar/model/sidebarTaskPreferences.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { useDraftExecutionStore } from "@/features/worktree/store/draftExecutionStore.js";
 import { createReviewWorkspaceFixture } from "./review-workspace-service.js";
 import { installSidebarMenuServices } from "./worktree-sidebar-menu-service.js";
-import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
-import { WorkspacePinnedTasksSection } from "@/WorkspacePinnedTasksSection.js";
-import { useFeedbackStore } from "@/feedback/feedbackStore.js";
+import { useWorktreeLifecycleStore } from "@/features/worktree/store/worktreeLifecycleStore.js";
+import { WorkspacePinnedTasksSection } from "@/features/sidebar/tasks/WorkspacePinnedTasksSection.js";
+import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const noop = () => {};
 const subscribe = () => ({ dispose: noop });

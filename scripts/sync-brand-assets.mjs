@@ -9,7 +9,7 @@ import sharp from "sharp";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const desktopRequire = createRequire(resolve(root, "packages/desktop/package.json"));
 const { Icns, IcnsImage } = desktopRequire("@fiahfy/icns");
-const svg = await readFile(resolve(root, "packages/ui/src/assets/app-logo.svg"));
+const svg = await readFile(resolve(root, "packages/ui/src/shared/assets/app-logo.svg"));
 const sizes = [16, 24, 32, 48, 64, 128, 180, 256, 512, 1024];
 const pngs = new Map(
   await Promise.all(

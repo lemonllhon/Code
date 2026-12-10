@@ -10,8 +10,8 @@ import {
   Sunset,
   type LucideIcon,
 } from "lucide-react";
-import { cn } from "@/components/lib/utils.js";
-import type { ThemeOption } from "@/useTheme.js";
+import { cn } from "@/shared/lib/utils.js";
+import type { ThemeOption } from "@/styles/useTheme.js";
 
 // 这里只定义展示符号；可选主题与色板仍由 themeConfig 的注册表独占。
 const THEME_SYMBOLS: Record<ThemeOption["id"], LucideIcon> = {

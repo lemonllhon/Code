@@ -26,7 +26,9 @@ export async function assembleMobileWeb({ distDir, outputDir, buildSite = buildW
     const workerRequire = createRequire(resolve(repoRoot, "cfworker-remote/package.json"));
     const { build } = workerRequire("esbuild");
     await build({
-      entryPoints: [resolve(repoRoot, "packages/web/src/remote/rootRecoveryEntry.ts")],
+      entryPoints: [
+        resolve(repoRoot, "packages/web/src/features/remote-pairing/rootRecoveryEntry.ts"),
+      ],
       bundle: true,
       format: "esm",
       platform: "browser",

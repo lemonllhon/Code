@@ -1,17 +1,20 @@
 import { useMemo, useState } from "react";
 import type { LCodeTaskMeta } from "@lcode/shared";
-import { MemoTaskItem, TaskListItemContextMenuContent } from "@/TaskListItem.js";
+import {
+  MemoTaskItem,
+  TaskListItemContextMenuContent,
+} from "@/features/sidebar/tasks/TaskListItem.js";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu.js";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu.js";
-import { TaskForkMenu } from "@/TaskForkMenu.js";
-import { GroupedTaskRow } from "@/workspace-grouped-tasks/task-row.js";
-import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { GlobalExecutionPolicySettings } from "@/worktree/ExecutionPolicySettings.js";
-import { useTabStoreApi } from "@/store/TabStoreProvider.js";
+import { TaskForkMenu } from "@/features/sidebar/tasks/TaskForkMenu.js";
+import { GroupedTaskRow } from "@/features/sidebar/grouped-tasks/task-row.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { GlobalExecutionPolicySettings } from "@/features/worktree/ExecutionPolicySettings.js";
+import { useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
 import { TaskHandoffFixture } from "./task-handoff.js";
 
 const noop = () => {};

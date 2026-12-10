@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { cn } from "../lib/utils.js";
-import { Button } from "../ui/button.js";
-import { Input } from "../ui/input.js";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.js";
+import { cn } from "@/shared/lib/utils.js";
+import { Button } from "@/components/ui/button.js";
+import { Input } from "@/components/ui/input.js";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 

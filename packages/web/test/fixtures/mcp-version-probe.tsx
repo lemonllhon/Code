@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { LCodeMcpServer } from "@lcode/shared";
-import { McpServerForm } from "@/settings/McpServerForm.js";
-import { formToConfig, type McpEditorMode } from "@/settings/mcpSettingsShared.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { McpServerForm } from "@/features/settings/plugins-mcp/McpServerForm.js";
+import {
+  formToConfig,
+  type McpEditorMode,
+} from "@/features/settings/plugins-mcp/mcpSettingsShared.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { Button } from "@/components/ui/button.js";
 import "@lcode/ui/styles.css";

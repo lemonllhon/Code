@@ -26,38 +26,42 @@ test(
       await cleanupFixtureDirectory(directory);
     });
     const ports = {
-      "@/i18n/IntlProvider.js": `import messages from ${source("i18n/locales/zh-CN.ts")};export const useLCodeIntl=()=>({locale:'zh-CN',intl:{formatMessage:({id},values)=>String(messages[id]??id).replace(/\\{(\\w+)\\}/g,(match,key)=>values?.[key]??match)}});`,
-      "@/hooks/useServices.js":
+      "@/shared/i18n/IntlProvider.js": `import messages from ${source("shared/i18n/locales/zh-CN.ts")};export const useLCodeIntl=()=>({locale:'zh-CN',intl:{formatMessage:({id},values)=>String(messages[id]??id).replace(/\\{(\\w+)\\}/g,(match,key)=>values?.[key]??match)}});`,
+      "@/shared/hooks/useServices.js":
         "export const useServices=()=>({pluginManagementService:window.service,skillsService:{}});export const useOptionalServices=useServices;",
-      "@/hooks/useLCodeSessionService.js": "export const useLCodeSessionService=()=>null;",
-      "@/hooks/usePluginStoreOrder.js":
+      "@/shared/hooks/useLCodeSessionService.js": "export const useLCodeSessionService=()=>null;",
+      "@/features/settings/plugins-mcp/hooks/usePluginStoreOrder.js":
         "export const usePluginStoreOrder=()=>({order:null,refresh:async()=>{}});",
-      "@/store/lcodeSessionStore.js": "export const useLCodeSessionStore=()=>false;",
-      "@/store/TabStoreProvider.js":
+      "@/features/conversation/store/lcodeSessionStore.js":
+        "export const useLCodeSessionStore=()=>false;",
+      "@/features/app-shell/store/TabStoreProvider.js":
         "const state={tabs:[{id:'fixture',kind:'workspace',label:'fixture',workspacePath:'/fixture',workspaceIdentity:'fixture-id',remoteSessionId:'fixture-session'}],activeWorkspacePath:'/fixture',activeWorkspaceIdentity:'fixture-id'};export const useTabStore=selector=>selector(state);",
-      "@/hooks/useWorkspaceServices.js":
+      "@/shared/hooks/useWorkspaceServices.js":
         "export const useBaseWorkspaceServices=()=>({});export const useWorkspaceServicesResolution=()=>({services:{pluginManagementService:window.service},rpcReady:true});",
-      "@/settings/McpSettingsSection.js": "export const McpSettingsSection=()=>null;",
-      "@/settings/SkillsSection.js": "export const SkillsSection=()=>null;",
-      "@/settings/CommandsSection.js": "export const CommandsSection=()=>null;",
-      "@/lib/lcodeDraftSkillInvalidation.js":
+      "@/features/settings/plugins-mcp/McpSettingsSection.js":
+        "export const McpSettingsSection=()=>null;",
+      "@/features/settings/plugins-mcp/SkillsSection.js": "export const SkillsSection=()=>null;",
+      "@/features/settings/plugins-mcp/CommandsSection.js":
+        "export const CommandsSection=()=>null;",
+      "@/features/settings/plugins-mcp/model/lcodeDraftSkillInvalidation.js":
         "export const invalidateDeferredDraftSessionForSkillChange=async()=>{window.refreshed++};",
-      "@/lib/skillStoreRefresh.js":
+      "@/features/settings/plugins-mcp/model/skillStoreRefresh.js":
         "export const refreshSharedSkillStoreForWorkspace=async()=>{window.refreshed++};",
-      "@/settings/SettingsHeaderBreadcrumb.js": "export const SettingsBreadcrumbReporter=()=>null;",
-      "@/hooks/usePluginCreator.js":
+      "@/features/settings/shell/SettingsHeaderBreadcrumb.js":
+        "export const SettingsBreadcrumbReporter=()=>null;",
+      "@/features/settings/plugins-mcp/hooks/usePluginCreator.js":
         "export const usePluginCreator=()=>({available:false,busy:false,create:async()=>{}});",
-      "@/hooks/useInterfaceMode.js": "export const useIsOfficeMode=()=>false;",
+      "@/shared/hooks/useInterfaceMode.js": "export const useIsOfficeMode=()=>false;",
     };
     await build({
       stdin: {
         resolveDir: desktopRoot,
         contents: `
       import React from 'react';import {createRoot} from 'react-dom/client';
-      import {PluginStorePage} from ${source("settings/PluginStorePage.tsx")};
-      import {PluginsSection} from ${source("settings/PluginsSection.tsx")};
+      import {PluginStorePage} from ${source("features/settings/plugins-mcp/PluginStorePage.tsx")};
+      import {PluginsSection} from ${source("features/settings/plugins-mcp/PluginsSection.tsx")};
       import {TooltipProvider} from ${source("components/ui/tooltip.tsx")};
-      import {usePluginManagementStore} from ${source("store/pluginManagementStore.ts")};
+      import {usePluginManagementStore} from ${source("features/settings/plugins-mcp/store/pluginManagementStore.ts")};
       window.calls=[];window.refreshed=0;
       const plugin={id:'plugin-creator@lcode-plugins-official',name:'plugin-creator',source:'official',marketplace:'lcode-plugins-official',enabled:true};
       window.service={listPlugins:async()=>({plugins:[{...plugin},...(window.includePersonal?[{...plugin,id:'personal@fixture',name:'personal',source:'marketplace'}]:[])],diagnostics:[]}),getPluginsOverview:async()=>({marketplaces:[],availablePlugins:[],installedPlugins:[],restorableBuiltins:[],diagnostics:[]}),
@@ -82,7 +86,7 @@ test(
           setup(builder) {
             builder.onResolve({ filter: /.*/ }, (args) => {
               if (Object.hasOwn(ports, args.path)) return { path: args.path, namespace: "fixture" };
-              if (args.path.endsWith("openWorkspacePageThemeHero.js"))
+              if (args.path.endsWith("OpenWorkspacePageThemeHero.js"))
                 return { path: "hero", namespace: "fixture" };
             });
             builder.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({

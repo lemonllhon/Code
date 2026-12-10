@@ -13,22 +13,25 @@ import type {
   SessionDebugSnapshot,
 } from "@lcode/shared";
 import type { ContextTrend, ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { UsageStatsSection, type UsageStatsSectionTab } from "@/settings/UsageStatsSection.js";
-import { UsageStatsTabs } from "@/settings/usage-stats/UsageStatsTabs.js";
-import { consumePendingSettingsUsageTab } from "@/lib/settingsNavigation.js";
-import { ChatContextUsage } from "@/chat-input-toolbar/contextUsage.js";
-import { ReadOnlySessionTokenStats } from "@/v4/composer/ReadOnlySessionTokenStats.js";
+import {
+  UsageStatsSection,
+  type UsageStatsSectionTab,
+} from "@/features/settings/usage-stats/UsageStatsSection.js";
+import { UsageStatsTabs } from "@/features/settings/usage-stats/UsageStatsTabs.js";
+import { consumePendingSettingsUsageTab } from "@/features/settings/shell/model/settingsNavigation.js";
+import { ChatContextUsage } from "@/features/composer/toolbar/ContextUsage.js";
+import { ReadOnlySessionTokenStats } from "@/features/composer/core/ReadOnlySessionTokenStats.js";
 import {
   V4ConversationContext,
   type V4ConversationContextValue,
-} from "@/v4/V4ConversationContext.js";
-import { LiveOutputRateRegistry } from "@/v4/composer/liveOutputRateRegistry.js";
-import { applyTheme } from "@/useTheme.js";
-import { DeveloperToolsPane } from "@/DeveloperToolsPane.js";
+} from "@/features/conversation/timeline/V4ConversationContext.js";
+import { LiveOutputRateRegistry } from "@/features/composer/core/liveOutputRateRegistry.js";
+import { applyTheme } from "@/styles/useTheme.js";
+import { DeveloperToolsPane } from "@/features/preview/DeveloperToolsPane.js";
 import {
   first,
   second,
@@ -37,7 +40,7 @@ import {
   snapshot as defaultSnapshot,
   snapshotWithRetiredProvider,
 } from "./usage-analytics-data.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const query = new URLSearchParams(location.search);
 const snapshot =

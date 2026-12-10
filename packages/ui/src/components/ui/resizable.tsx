@@ -1,5 +1,5 @@
 // import { GripHorizontal, GripVertical } from "lucide-react";
-import { cn } from "@/components/lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 import {
   Group,
   Panel,

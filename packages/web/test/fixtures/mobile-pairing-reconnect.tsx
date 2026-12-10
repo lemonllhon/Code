@@ -2,15 +2,15 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IPlatformService } from "@lcode/shared";
 import type { RemotePairingStatePush } from "@lcode/shared";
-import { useRemoteControl } from "@/hooks/useRemoteControl.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { RemotePairingPanel } from "@/settings/RemotePairingPanel.js";
-import { WorkspaceSidebarRemoteControl } from "@/WorkspaceSidebar/WorkspaceSidebarRemoteControl.js";
+import { useRemoteControl } from "@/features/settings/remote-control/hooks/useRemoteControl.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { RemotePairingPanel } from "@/features/settings/remote-control/RemotePairingPanel.js";
+import { WorkspaceSidebarRemoteControl } from "@/features/sidebar/tree/WorkspaceSidebarRemoteControl.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { MobilePairingPage } from "../../src/remote/MobilePairingPage.js";
-import { parsePairingDeepLink } from "../../src/remote/pairingDeepLink.js";
-import "@/styles.css";
+import { MobilePairingPage } from "../../src/features/remote-pairing/MobilePairingPage.js";
+import { parsePairingDeepLink } from "../../src/features/remote-pairing/pairingDeepLink.js";
+import "@/styles/index.css";
 
 const query = new URLSearchParams(location.search);
 const route =

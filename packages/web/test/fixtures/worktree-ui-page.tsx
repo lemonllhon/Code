@@ -1,29 +1,29 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { GitRepositorySummary } from "@lcode/shared";
-import { DraftWorkspaceExecutionControls } from "@/worktree/DraftWorkspaceExecutionControls.js";
+import { DraftWorkspaceExecutionControls } from "@/features/worktree/DraftWorkspaceExecutionControls.js";
 import {
   DraftWorktreeConversation,
   SessionWorktreePreparation,
-} from "@/worktree/WorktreeConversationPreparation.js";
-import { ProjectWorktreeManagementDialog } from "@/worktree/ProjectWorktreeManagementDialog.js";
+} from "@/features/worktree/WorktreeConversationPreparation.js";
+import { ProjectWorktreeManagementDialog } from "@/features/worktree/ProjectWorktreeManagementDialog.js";
 import {
   GlobalExecutionPolicySettings,
   ProjectExecutionPolicySettings,
-} from "@/worktree/ExecutionPolicySettings.js";
+} from "@/features/worktree/ExecutionPolicySettings.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
-import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { GitActionMenu } from "@/GitActionMenu.js";
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { useLCodeStore } from "@/store/StoreProvider.js";
-import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { WorktreeSettingsSection } from "@/settings/WorktreeSettingsSection.js";
-import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
-import { useSettings } from "@/hooks/useSettingService.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { GitActionMenu } from "@/features/git/action-menu/GitActionMenu.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { useTabStore, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { WorktreeSettingsSection } from "@/features/settings/worktree-git/WorktreeSettingsSection.js";
+import { useOpenWorktreeSettings } from "@/features/settings/worktree-git/hooks/useOpenWorktreeSettings.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
 import { FixtureReviewPreview } from "./review-preview.js";
 
 export function WorktreeFixturePage({

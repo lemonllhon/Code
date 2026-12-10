@@ -2,9 +2,9 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { LCodePermissionRequest } from "@lcode/shared";
-import { PermissionDialog } from "@/PermissionDialog.js";
+import { PermissionDialog } from "@/features/conversation/interactions/PermissionDialog.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import "@lcode/ui/styles.css";
 
 function Fixture() {

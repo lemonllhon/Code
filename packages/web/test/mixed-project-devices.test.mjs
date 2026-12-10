@@ -4,7 +4,10 @@ import { mkdir, readFile } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test("Root leaves project return navigation to the shared settings page", async () => {
-  const source = await readFile(new URL("../../ui/src/Root.tsx", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../../ui/src/features/app-shell/Root.tsx", import.meta.url),
+    "utf8",
+  );
   // 原悬浮按钮挂在 Root，切换设置项也会残留；浏览器夹具之外同时约束真实入口。
   assert.equal(/返回项目配置|Return to project setup/.test(source), false);
 });

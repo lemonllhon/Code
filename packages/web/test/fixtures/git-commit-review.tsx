@@ -2,12 +2,12 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { GitCommitReview, GitRepositorySummary, GitFileChange } from "@lcode/shared";
 import type { IServiceAccessor, IGitService } from "@lcode/services";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { GitActionMenu } from "@/GitActionMenu.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { GitActionMenu } from "@/features/git/action-menu/GitActionMenu.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { buildGitChangesFingerprint } from "@/git-action-menu/currentSessionFileScope.js";
+import { buildGitChangesFingerprint } from "@/features/git/action-menu/currentSessionFileScope.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 

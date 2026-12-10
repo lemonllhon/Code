@@ -15,7 +15,7 @@ import {
   RadioGroupItem,
   TooltipButton,
 } from "@/components/controls/index.js";
-import { AutomationSwitchToggle } from "@/settings/AutomationSwitchToggle.js";
+import { AutomationSwitchToggle } from "@/features/settings/automations/AutomationSwitchToggle.js";
 import "@lcode/ui/styles.css";
 
 function Fixture() {

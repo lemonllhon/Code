@@ -10,32 +10,41 @@
 // Script 三节已从产品里撤走，对应的三个组件随之删除，这里的条目也一并去掉。事件行的纯
 // 格式化器 `workflowRunEventLines` 与它那批 i18n 键**保留**：它不是被撤掉的那块 UI，
 // 而是 journal 事件的展示规则，浏览器端回放仍在静态数据上用它。
-export { SessionPane, type SessionPaneProps } from "./v4/SessionPane.js";
+export {
+  SessionPane,
+  type SessionPaneProps,
+} from "@/features/conversation/timeline/SessionPane.js";
 export {
   V4ConversationContext,
   type V4ConversationContextValue,
-} from "./v4/V4ConversationContext.js";
-export { SessionDataLayer, type SessionLease } from "./v4/sessionDataLayer.js";
-export type { ConversationTransport, ConversationAttachmentReadParams } from "./v4/transport.js";
-export { WorkflowRunPhaseList } from "./app-shell/WorkflowRunPhaseList.js";
-export { WorkflowRunSectionToggle } from "./app-shell/WorkflowRunSectionToggle.js";
+} from "@/features/conversation/timeline/V4ConversationContext.js";
+export {
+  SessionDataLayer,
+  type SessionLease,
+} from "@/features/conversation/transport/sessionDataLayer.js";
+export type {
+  ConversationTransport,
+  ConversationAttachmentReadParams,
+} from "@/features/conversation/transport/transport.js";
+export { WorkflowRunPhaseList } from "@/features/workflow/run-pane/WorkflowRunPhaseList.js";
+export { WorkflowRunSectionToggle } from "@/features/workflow/run-pane/WorkflowRunSectionToggle.js";
 export {
   workflowRunEventLines,
   workflowRunResultView,
   type WorkflowActorInstance,
   type WorkflowRunEventItem,
   type WorkflowRunEventLine,
-} from "./app-shell/workflowRunPanel.js";
-export { WorkflowTimeline } from "./components/workflow-timeline/WorkflowTimeline.js";
-export { buildWorkflowTimeline } from "./components/workflow-timeline/timeline-model.js";
-export type { WorkflowCausalityGraphData } from "./components/workflow-graph/types.js";
-export { workflowRunOverlay } from "./components/workflow-graph/run-status.js";
-export { TooltipProvider } from "./components/ui/tooltip.js";
-export { ServiceProvider } from "./hooks/useServices.js";
-export { PlatformProvider } from "./hooks/usePlatform.js";
-export { StoreProvider, useLCodeStore } from "./store/StoreProvider.js";
-export { TabStoreProvider } from "./store/TabStoreProvider.js";
-export { DiffsWorkerPoolProvider } from "./root/DiffsWorkerPoolProvider.js";
-export { LCodeIntlProvider, useLCodeIntl } from "./i18n/IntlProvider.js";
-export { Button } from "./components/ui/button.js";
-export { cn } from "./components/lib/utils.js";
+} from "@/features/workflow/run-pane/workflowRunPanel.js";
+export { WorkflowTimeline } from "@/features/workflow/timeline/WorkflowTimeline.js";
+export { buildWorkflowTimeline } from "@/features/workflow/timeline/timeline-model.js";
+export type { WorkflowCausalityGraphData } from "@/features/workflow/graph/types.js";
+export { workflowRunOverlay } from "@/features/workflow/graph/run-status.js";
+export { TooltipProvider } from "@/components/ui/tooltip.js";
+export { ServiceProvider } from "@/shared/hooks/useServices.js";
+export { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+export { StoreProvider, useLCodeStore } from "@/shared/store/StoreProvider.js";
+export { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+export { DiffsWorkerPoolProvider } from "@/features/preview/workers/DiffsWorkerPoolProvider.js";
+export { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+export { Button } from "@/components/ui/button.js";
+export { cn } from "@/shared/lib/utils.js";

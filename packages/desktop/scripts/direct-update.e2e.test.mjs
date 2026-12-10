@@ -161,8 +161,8 @@ test(
       stdin: {
         contents: `import {createRoot} from 'react-dom/client';
           import {useState,useEffect} from 'react';
-          import {UpdateStatusDialogController} from ${JSON.stringify(resolve(desktopRoot, "../ui/src/UpdateStatusDialogController.tsx"))};
-          import {LCodeIntlProvider} from ${JSON.stringify(resolve(desktopRoot, "../ui/src/i18n/IntlProvider.tsx"))};
+          import {UpdateStatusDialogController} from ${JSON.stringify(resolve(desktopRoot, "../ui/src/features/app-shell/update-status/UpdateStatusDialogController.tsx"))};
+          import {LCodeIntlProvider} from ${JSON.stringify(resolve(desktopRoot, "../ui/src/shared/i18n/IntlProvider.tsx"))};
           const platform={
             getUpdateState:()=>window.fixture.state(),
             onUpdateStateChanged:callback=>window.fixture.onState(callback),

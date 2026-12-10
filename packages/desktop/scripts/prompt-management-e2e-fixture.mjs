@@ -14,11 +14,11 @@ const uiRoot = resolve(desktopRoot, "../ui");
 const promptRunRenderer = `
   import { useState } from "react";
   import { createRoot } from "react-dom/client";
-  import { LCodeIntlProvider } from ${source("../ui/src/i18n/IntlProvider.tsx")};
+  import { LCodeIntlProvider } from ${source("../ui/src/shared/i18n/IntlProvider.tsx")};
   import { TooltipProvider } from ${source("../ui/src/components/ui/tooltip.tsx")};
-  import { ConversationTurnGroup } from ${source("../ui/src/v4/ConversationTurnGroup.tsx")};
-  import { buildConversationTurnRenderUnits } from ${source("../ui/src/v4/conversationTurnRenderUnits.ts")};
-  import { DEFAULT_CODE_PREVIEW_SETTINGS } from ${source("../ui/src/lib/codePreviewSettings.ts")};
+  import { ConversationTurnGroup } from ${source("../ui/src/features/conversation/timeline/ConversationTurnGroup.tsx")};
+  import { buildConversationTurnRenderUnits } from ${source("../ui/src/features/conversation/timeline/conversationTurnRenderUnits.ts")};
+  import { DEFAULT_CODE_PREVIEW_SETTINGS } from ${source("../ui/src/features/preview/model/codePreviewSettings.ts")};
   const context = { workspacePath: "/", sessionId: "fixture", theme: "sepia-light",
     codePreviewSettings: DEFAULT_CODE_PREVIEW_SETTINGS };
   function PromptRun() {
@@ -128,14 +128,14 @@ export async function launchPromptManagementFixture(
         : `
         import { useState } from "react";
         import { createRoot } from "react-dom/client";
-        import { LCodeIntlProvider } from ${source("../ui/src/i18n/IntlProvider.tsx")};
-        import { PlatformProvider } from ${source("../ui/src/hooks/usePlatform.tsx")};
-        import { ServiceProvider } from ${source("../ui/src/hooks/useServices.tsx")};
-        import { TabStoreProvider } from ${source("../ui/src/store/TabStoreProvider.tsx")};
-        import { PromptManagementSection } from ${source("../ui/src/settings/PromptManagementSection.tsx")};
-        import { ModelConfigSelect } from ${source("../ui/src/ModelConfigSelect.tsx")};
-        import { buildRegistryModelSelectGroups, getPromptBoundModelValues } from ${source("../ui/src/lib/modelSelectionGroups.ts")};
-        import { usePromptLibrary } from ${source("../ui/src/hooks/usePromptLibrary.ts")};
+        import { LCodeIntlProvider } from ${source("../ui/src/shared/i18n/IntlProvider.tsx")};
+        import { PlatformProvider } from ${source("../ui/src/shared/hooks/usePlatform.tsx")};
+        import { ServiceProvider } from ${source("../ui/src/shared/hooks/useServices.tsx")};
+        import { TabStoreProvider } from ${source("../ui/src/features/app-shell/store/TabStoreProvider.tsx")};
+        import { PromptManagementSection } from ${source("../ui/src/features/settings/prompts-memory/PromptManagementSection.tsx")};
+        import { ModelConfigSelect } from ${source("../ui/src/features/composer/ModelConfigSelect.tsx")};
+        import { buildRegistryModelSelectGroups, getPromptBoundModelValues } from ${source("../ui/src/features/settings/providers/model/modelSelectionGroups.ts")};
+        import { usePromptLibrary } from ${source("../ui/src/features/settings/prompts-memory/hooks/usePromptLibrary.ts")};
         const demoModel = {
           modelId: "demo-model",
           config: { properties: { inputFormat: { supportsImage: true } } },
@@ -228,7 +228,7 @@ export async function launchPromptManagementFixture(
   );
   await writeFile(
     join(directory, "index.html"),
-    `<!doctype html><html class="theme-sepia-light"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/renderer.js"></script></body></html>`,
+    `<!doctype html><html class="theme-sepia-light"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles/index.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/renderer.js"></script></body></html>`,
   );
   server = await createServer({
     configFile: false,

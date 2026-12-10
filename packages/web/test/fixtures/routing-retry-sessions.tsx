@@ -7,12 +7,15 @@ import {
   type ConversationTopicFrame,
   type TopicFrameDeliveryKind,
 } from "@lcode/shared/lcode-protocol-v4";
-import { SessionDataLayer, type SessionLease } from "@/v4/sessionDataLayer.js";
-import { useConversationProjection } from "@/v4/useConversationProjection.js";
-import type { ConversationTransport } from "@/v4/transport.js";
-import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
-import { SessionSubscriptionErrorPanel } from "@/v4/SessionSubscriptionErrorPanel.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
+import {
+  SessionDataLayer,
+  type SessionLease,
+} from "@/features/conversation/transport/sessionDataLayer.js";
+import { useConversationProjection } from "@/features/conversation/timeline/useConversationProjection.js";
+import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
+import { ConversationTimeline } from "@/features/conversation/timeline/ConversationTimeline.js";
+import { SessionSubscriptionErrorPanel } from "@/features/conversation/timeline/SessionSubscriptionErrorPanel.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
 import { Button } from "@/components/ui/button.js";
 
 const sessions = ["parent", "independent", "child"];

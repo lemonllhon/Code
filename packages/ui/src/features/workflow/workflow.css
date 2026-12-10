@@ -1,0 +1,1028 @@
+/* 工作流图·行进边：控制流进入正在运行的站所走的
+ * 那条边**亮着、不动**——它说的是过去（控制流走了这条边），动作属于正在运行的灯（下面的 wf-beat）。
+ * 光是灯的颜色，在灯那一头最亮、朝控制流来的方向淡去，像灯照亮了自己来的路。之前是一条沿边滚动的
+ * 警示色虚线，读起来像「还在从上一站往这一站赶路」。
+ * 平轨道是一条 border，光叠在 ::after 上：1.5px、圆头，从远端的全透明到 80% 处的满色，右端越过轨道
+ * 末端 4px 好贴到光晕上。SVG 里的边（弧、分叉与汇合曲线、脊线的曲线）由 WorkflowMarchLight.tsx 画一条
+ * .wf-lit 路径，描边是沿路径首尾铺的渐变。全是静止的墨，reduced-motion 下无需改动。
+ */
+.wf-rail-march::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: -4px;
+  top: -1.25px;
+  height: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, var(--color-warning) 80%);
+}
+.wf-lit {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* 侧栏脊线：行进段是两截 1.5px 的竖条，按
+ * data-rail-position 选渐变——上一节的下半截从透明淡入到七成，运行那一节的上半截从七成涨到满、一直亮进
+ * 灯里，整节穿过的 full 是平的七成。脊线的灯与卡上的灯同一个类（wf-lamp-running），一起搏动。
+ */
+.wf-spine-march[data-rail-position="below"] {
+  background: linear-gradient(
+    180deg,
+    transparent,
+    color-mix(in oklab, var(--color-warning) 70%, transparent)
+  );
+}
+.wf-spine-march[data-rail-position="above"] {
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--color-warning) 70%, transparent),
+    var(--color-warning)
+  );
+}
+.wf-spine-march[data-rail-position="full"] {
+  background: color-mix(in oklab, var(--color-warning) 70%, transparent);
+}
+
+/* 工作流时间线·运动词汇：四个时长
+ * 一条曲线，卡片、确认窗与侧栏清单共用。到场 / 弹入 / 展开 / 换词只动 opacity 与 transform，
+ * 灯与墨迹只动颜色；从不动布局属性。reduced-motion 下全部归零，循环停在静止帧。
+ */
+.wf-motion {
+  --wf-t-fast: 120ms;
+  --wf-t-base: 160ms;
+  --wf-t-enter: 200ms;
+  --wf-t-ink: 320ms;
+  --wf-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* 正在运行的灯的心跳周期；脊线与卡共用。 */
+  --wf-beat: 1.6s;
+}
+.wf-pill {
+  box-shadow: inset 0 0 0 1px transparent;
+  transition:
+    background-color var(--wf-t-base) var(--wf-ease),
+    box-shadow var(--wf-t-base) var(--wf-ease),
+    transform var(--wf-t-fast) var(--wf-ease);
+}
+.wf-pill-name {
+  transition: color var(--wf-t-base) var(--wf-ease);
+}
+.wf-pill-go {
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity var(--wf-t-base) var(--wf-ease),
+    transform var(--wf-t-base) var(--wf-ease),
+    color var(--wf-t-base) var(--wf-ease);
+}
+.wf-pill-open:hover,
+.wf-pill-open:focus-visible {
+  background-color: var(--color-surface-hover);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklab, var(--wf-avatar, var(--color-border-hover)) 35%, transparent);
+}
+/* 代理胶囊仅用底色反馈悬停，避免彩色描边抢占状态层级。 */
+.wf-agent-pill:hover {
+  box-shadow: none;
+}
+.wf-pill-open:hover .wf-pill-name,
+.wf-pill-open:focus-visible .wf-pill-name {
+  color: var(--color-foreground);
+}
+.wf-pill-open:hover .wf-pill-go,
+.wf-pill-open:focus-visible .wf-pill-go {
+  opacity: 1;
+  transform: none;
+  color: var(--color-foreground-subtle);
+}
+/* 尾槽里 ↗ 顶替状态标记：标记缩出、箭头缩入，同一格、同一拍。 */
+.wf-pill-open:hover .wf-mark,
+.wf-pill-open:focus-visible .wf-mark {
+  opacity: 0;
+  transform: scale(0.6);
+}
+.wf-pill-open:active {
+  transform: scale(0.985);
+}
+/* 「还有 n 个」那一行（追记「五枚药丸与一扇门」）：三张脸叠成一叠、各带一圈底色描边好分开，悬停时
+ * 扇开两格。它是一扇门不是状态，所以 ↗ 不等悬停就在（没有状态标记可让位，空尾槽读作「没东西」）。 */
+.wf-more-face {
+  border-radius: 35%;
+  box-shadow: 0 0 0 1.5px var(--color-background);
+  transition: margin-left var(--wf-t-base) var(--wf-ease);
+}
+.wf-more-face.wf-agent-avatar {
+  border-radius: 0;
+  box-shadow: none;
+}
+.wf-more-deck > * + * {
+  margin-left: -5px;
+}
+.wf-more-row:hover .wf-more-deck > * + *,
+.wf-more-row:focus-visible .wf-more-deck > * + * {
+  margin-left: -2px;
+}
+/* 外圈占据头像边缘，代理间只叠透明留白，不能继续用旧头像的负间距。 */
+.wf-more-deck > .wf-agent-avatar + .wf-agent-avatar {
+  margin-left: -2px;
+}
+.wf-pill-go-rest {
+  opacity: 1;
+  transform: none;
+}
+/* 迷你量条（追记「阶段名册」）的段宽随计数过渡，读作「又结算了几个」。 */
+.wf-meter-seg {
+  transition: flex-grow var(--wf-t-ink) var(--wf-ease);
+}
+/* 完成卡的产物瓦片：悬停时预览框的边
+ * 抬到 hover 色、说明行的 kind 瓦片与名字转前景、尾槽里 ↗ 顶替版本号——与药丸同一套语法，
+ * 只是「抬起」落在预览框上而不是整块底色上。
+ * 结构（见 WorkflowArtifactTile 文件头说明）：预览框是按钮的**兄弟**，按钮用 ::after 铺满整张瓦片
+ * 接住点击；所以框的悬停态从瓦片容器上用 :has() 读按钮的状态，焦点环也画在容器上。
+ */
+.wf-tile-hit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 0.5rem;
+}
+.wf-tile:has(.wf-tile-hit:focus-visible) {
+  outline: 2px solid color-mix(in oklab, var(--color-ring) 40%, transparent);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+.wf-tile-frame {
+  transition:
+    border-color var(--wf-t-base) var(--wf-ease),
+    transform var(--wf-t-fast) var(--wf-ease);
+}
+.wf-tile:has(.wf-tile-open:hover) .wf-tile-frame,
+.wf-tile:has(.wf-tile-open:focus-visible) .wf-tile-frame {
+  border-color: var(--color-border-hover);
+}
+.wf-tile-open:hover .wf-pill-go,
+.wf-tile-open:focus-visible .wf-pill-go {
+  opacity: 1;
+  transform: none;
+  color: var(--color-foreground-subtle);
+}
+.wf-tile-open:hover .wf-mark,
+.wf-tile-open:focus-visible .wf-mark {
+  opacity: 0;
+  transform: scale(0.6);
+}
+.wf-tile:has(.wf-tile-open:active) .wf-tile-frame {
+  transform: scale(0.99);
+}
+/* 产物索引的行：交付物行之后的其余产物是一行行
+ * 文字，不是框。悬停 / 聚焦时整行填 surface-hover（像侧栏行），kind 图标转前景，尾槽里 ↗ 顶替版本号——
+ * 与药丸同一套语法，只是没有底色也没有描边：一行文字的抬起只需要一层填色。「还有 N 个」那一行是
+ * 一扇门，↗ 不等悬停就在（wf-pill-go-rest）。
+ */
+.wf-line {
+  transition: background-color var(--wf-t-base) var(--wf-ease);
+}
+.wf-line-icon {
+  transition: color var(--wf-t-base) var(--wf-ease);
+}
+.wf-line-open:hover,
+.wf-line-open:focus-visible {
+  background-color: var(--color-surface-hover);
+}
+.wf-line-open:hover .wf-line-icon,
+.wf-line-open:focus-visible .wf-line-icon {
+  color: var(--color-foreground);
+}
+.wf-line-open:hover .wf-pill-go,
+.wf-line-open:focus-visible .wf-pill-go {
+  opacity: 1;
+  transform: none;
+  color: var(--color-foreground-subtle);
+}
+.wf-line-open:hover .wf-mark,
+.wf-line-open:focus-visible .wf-mark {
+  opacity: 0;
+  transform: scale(0.6);
+}
+/* 预览区里的文档缩略：按 2× 排版再缩到一半——是内容的缩略，不是把界面字号调小。
+ * 盒子的宽**和高**都按倍数放大再缩回框内：只放宽不放高，缩后的盒子只盖住框的上半截，下半截空白。 */
+.wf-preview-doc {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200%;
+  height: 200%;
+  transform: scale(0.5);
+  transform-origin: top left;
+  padding: 22px 26px;
+  overflow: hidden;
+  animation: wf-arrive var(--wf-t-ink, 320ms) var(--wf-ease, ease);
+}
+.wf-station {
+  transition: color var(--wf-t-base) var(--wf-ease);
+}
+.wf-lamp {
+  transition:
+    background-color var(--wf-t-ink) var(--wf-ease),
+    border-color var(--wf-t-ink) var(--wf-ease),
+    box-shadow var(--wf-t-base) var(--wf-ease);
+}
+/*
+ * 正在运行的灯：常亮的 3px 光晕，加每 1.6s 一下心跳（wf-beat）——灯鼓到 1.12 倍
+ * 再落回，同时从光晕边缘放出一圈环，涨到灯外 8px 时淡尽。环是第二层 box-shadow，静止时透明；灯是页面上
+ * 唯一在走时钟的东西。reduced-motion 下只剩常亮的光晕。
+ */
+.wf-lamp-running {
+  box-shadow:
+    0 0 0 3px color-mix(in oklab, var(--color-warning) 20%, transparent),
+    0 0 0 3px transparent;
+}
+.wf-station-open:hover .wf-lamp[data-lamp="pending"] {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-foreground) 10%, transparent);
+}
+.wf-station-open:hover .wf-lamp[data-lamp="done"] {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-success) 18%, transparent);
+}
+.wf-station-open:hover .wf-lamp[data-lamp="failed"] {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-destructive) 18%, transparent);
+}
+.wf-ink {
+  transition:
+    stroke var(--wf-t-ink) var(--wf-ease),
+    fill var(--wf-t-ink) var(--wf-ease),
+    border-color var(--wf-t-ink) var(--wf-ease);
+}
+/* 入场动画不带 fill：只声明 from 帧，播完即交还给悬停过渡（标记让位、按下缩放）。 */
+.wf-arrive {
+  animation: wf-arrive var(--wf-t-enter) var(--wf-ease);
+}
+.wf-mark {
+  transform-origin: center;
+  animation: wf-mark 180ms var(--wf-ease);
+  transition:
+    opacity var(--wf-t-base) var(--wf-ease),
+    transform var(--wf-t-base) var(--wf-ease);
+}
+.wf-unfold {
+  animation: wf-unfold var(--wf-t-enter) var(--wf-ease);
+}
+.wf-swap {
+  display: inline-block;
+  animation: wf-swap var(--wf-t-enter) var(--wf-ease);
+}
+.wf-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: wf-draw 420ms var(--wf-ease) forwards;
+}
+.wf-caret {
+  animation: wf-caret 1s step-end infinite;
+}
+/* 草稿的笔：轨道段从左伸出、灯落地，然后名字逐字写出。 */
+.wf-rail-grow {
+  transform-origin: left center;
+  animation: wf-rail-grow var(--wf-t-base) var(--wf-ease);
+}
+.wf-land {
+  animation: wf-land var(--wf-t-enter) var(--wf-ease);
+}
+/* 轮尾摘要：展开 / 收起时外框高度在两个值之间过渡；展开时药丸挂载、依次
+ * 落地（wf-arrive + 30 ms 错位），收起时只收高度。 */
+.wf-digest-plot {
+  transition: height var(--wf-t-ink) var(--wf-ease);
+}
+/* 边檐：时间线自由滚动，原生滚动条隐藏；
+ * 折到檐上的站在内容里淡出（160 ms 后 visibility 才切，淡出期间不可点也不可聚焦）；檐上的灯悬停
+ * 放大 1.25；底部 2px 滚动条静止时隐形，指针在时间线上或正在滚 / 拖时露出，悬停轨道加粗到 4px。
+ */
+.wf-scroller {
+  scrollbar-width: none;
+}
+.wf-scroller::-webkit-scrollbar {
+  display: none;
+}
+.wf-foldable {
+  transition:
+    opacity var(--wf-t-base) var(--wf-ease),
+    visibility 0s linear 0s;
+}
+.wf-folded {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--wf-t-base) var(--wf-ease),
+    visibility 0s linear var(--wf-t-base);
+}
+.wf-ledge-lamp {
+  transition: transform var(--wf-t-base) var(--wf-ease);
+}
+.wf-ledge-lamp:hover,
+.wf-ledge-lamp:focus-visible {
+  transform: scale(1.25);
+}
+.wf-sb {
+  opacity: 0;
+  transition:
+    opacity var(--wf-t-base) var(--wf-ease),
+    height var(--wf-t-fast) var(--wf-ease);
+}
+.wf-timeline:hover .wf-sb,
+.wf-sb[data-scrolling="true"],
+.wf-sb[data-dragging="true"] {
+  opacity: 1;
+}
+.wf-sb:hover,
+.wf-sb[data-dragging="true"] {
+  height: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wf-lamp-running {
+    will-change: transform, opacity;
+    animation: wf-beat var(--wf-beat, 1.6s) var(--wf-ease, ease-in-out) infinite;
+  }
+}
+/* 工作区 transcript：
+ * 条目依次到场（wf-arrive + 每张错 24 ms，封顶 360 ms）；章头的横线从左长出；命令输出的尾巴
+ * 与展开面板从上方落下；落点那个条目到位后底色亮一下再退回（一次，不是常驻的焦点带）；
+ * 运行中的动词扫光；状态词换值时旧词退场新词进场（wf-swap）。全部只动 opacity / transform /
+ * background-color；reduced-motion 下到场、落点与扫光都归零。
+ */
+.wf-ws-entry {
+  transition: background-color var(--wf-t-base) var(--wf-ease);
+}
+.wf-ws-landed {
+  animation: wf-ws-land 1.4s var(--wf-ease) 1;
+}
+/* 详情页的落点：节头到位后底色持 400 ms 再用 800 ms 退回，一次。 */
+.wf-landed {
+  animation: wf-land 1.2s var(--wf-ease) 1;
+}
+@keyframes wf-land {
+  0%,
+  33% {
+    background-color: var(--color-surface-hover);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-landed {
+    animation: none;
+  }
+}
+.wf-ws-body {
+  animation: wf-unfold var(--wf-t-enter) var(--wf-ease);
+}
+.wf-ws-peek {
+  animation: wf-unfold var(--wf-t-enter) var(--wf-ease);
+  -webkit-mask-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.35), #000 40%),
+    linear-gradient(90deg, #000 82%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.35), #000 40%),
+    linear-gradient(90deg, #000 82%, transparent);
+  mask-composite: intersect;
+}
+.wf-ws-rule {
+  transform-origin: left center;
+  animation: wf-rail-grow var(--wf-t-ink) var(--wf-ease);
+}
+/* 改用纯合成器 opacity 呼吸，避免 background-position + background-clip:text 每帧重栅格文字。 */
+.wf-ws-shine {
+  color: var(--color-foreground-subtle);
+  will-change: opacity;
+  animation: wf-ws-shine 2.4s ease-in-out infinite;
+}
+@keyframes wf-ws-land {
+  0% {
+    background-color: transparent;
+  }
+  20% {
+    background-color: var(--color-surface-hover);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+@keyframes wf-ws-shine {
+  0%,
+  100% {
+    opacity: 0.58;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-ws-landed,
+  .wf-ws-body,
+  .wf-ws-peek,
+  .wf-ws-rule {
+    animation: none;
+  }
+  .wf-ws-shine {
+    animation: none;
+    opacity: 1;
+  }
+}
+/* 面板保持明亮、五官保持深色，避免主题切换把角色反转成黑色屏幕脸。 */
+.wf-agent-avatar {
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  --wf-sprout-paper: var(--color-neutral-50);
+  --wf-sprout-ink: var(--color-neutral-900);
+  --wf-sprout-blue: var(--color-sky-400);
+  --wf-sprout-yellow: var(--color-yellow-300);
+  --wf-sprout-green: var(--color-green-400);
+  --wf-sprout-leaf-rim: color-mix(in oklab, var(--color-neutral-600) 78%, var(--wf-sprout-green));
+  /* 身体与绿叶共用色源会让所有主题都偏绿；身体独立取主色，叶片保持品牌三色。 */
+  --wf-sprout-body-accent: color-mix(in oklab, var(--color-brand) 70%, var(--color-neutral-400));
+  --wf-sprout-shell: color-mix(in oklab, var(--wf-sprout-body-accent) 50%, var(--wf-sprout-paper));
+  --wf-sprout-body-shade: color-mix(
+    in oklab,
+    var(--wf-sprout-body-accent) 70%,
+    var(--wf-sprout-paper)
+  );
+  --wf-sprout-rim: color-mix(in oklab, var(--color-neutral-600) 80%, var(--wf-sprout-body-accent));
+  --wf-sprout-blush: color-mix(in oklab, var(--color-rose-400) 68%, var(--wf-sprout-yellow));
+  --wf-sprout-cool-rim: color-mix(in oklab, var(--color-neutral-600) 70%, var(--wf-sprout-blue));
+  --wf-sprout-halo-color: color-mix(in oklab, var(--color-brand) 62%, var(--color-sky-600));
+  --wf-sprout-duration: 2850ms;
+}
+.wf-sprout-leaf {
+  stroke: var(--wf-sprout-leaf-rim);
+  stroke-width: 1.8;
+}
+.wf-sprout-leaf-blue {
+  fill: var(--wf-sprout-blue);
+  stroke: var(--wf-sprout-cool-rim);
+}
+.wf-sprout-leaf-yellow {
+  fill: var(--wf-sprout-yellow);
+}
+.wf-sprout-leaf-green {
+  fill: var(--wf-sprout-green);
+}
+.wf-sprout-ears {
+  fill: var(--wf-sprout-body-shade);
+  stroke: var(--wf-sprout-rim);
+  stroke-width: 1.8;
+}
+.wf-sprout-body-shade {
+  fill: var(--wf-sprout-body-shade);
+}
+.wf-sprout-body {
+  fill: var(--wf-sprout-shell);
+  stroke: var(--wf-sprout-rim);
+  stroke-width: 2.4;
+}
+.wf-sprout-faceplate {
+  fill: color-mix(in oklab, var(--wf-sprout-yellow) 12%, var(--wf-sprout-paper));
+}
+.wf-sprout-shine {
+  fill: none;
+  stroke: var(--wf-sprout-paper);
+  stroke-width: 2.2;
+  opacity: 0.8;
+}
+.wf-sprout-blush {
+  fill: var(--wf-sprout-blush);
+  opacity: 0.65;
+}
+.wf-sprout-face {
+  fill: var(--wf-sprout-ink);
+}
+.wf-sprout-feature,
+.wf-sprout-brows {
+  fill: none;
+  stroke: var(--wf-sprout-ink);
+  stroke-width: 2.9;
+}
+.wf-sprout-brows {
+  stroke-width: 1.8;
+}
+.wf-sprout-tongue {
+  fill: var(--wf-sprout-blush);
+}
+.wf-sprout-keyboard-case,
+.wf-sprout-rain-cloud {
+  fill: color-mix(in oklab, var(--wf-sprout-blue) 24%, var(--wf-sprout-paper));
+  stroke: var(--wf-sprout-cool-rim);
+  stroke-width: 1.8;
+}
+.wf-sprout-keyboard-edge {
+  stroke: var(--wf-sprout-cool-rim);
+  stroke-width: 1.8;
+}
+.wf-sprout-keys {
+  fill: var(--wf-sprout-paper);
+  stroke: var(--wf-sprout-cool-rim);
+  stroke-width: 0.6;
+}
+.wf-sprout-typing-hand {
+  fill: var(--wf-sprout-shell);
+  stroke: var(--wf-sprout-rim);
+  stroke-width: 1.6;
+}
+.wf-sprout-arm {
+  fill: none;
+  stroke-width: 3.5;
+}
+.wf-sprout-rain-drops {
+  stroke: var(--wf-sprout-blue);
+  stroke-width: 2.4;
+}
+.wf-sprout-rain-drop {
+  opacity: 0.8;
+}
+.wf-sprout-puddle {
+  fill: var(--wf-sprout-blue);
+  opacity: 0.2;
+}
+.wf-sprout-jump-shadow {
+  fill: var(--wf-sprout-rim);
+  opacity: 0.15;
+}
+.wf-sprout-halo {
+  pointer-events: none;
+}
+.wf-sprout-halo-track {
+  stroke: var(--wf-sprout-halo-color);
+  stroke-width: 2;
+  opacity: 0.4;
+}
+.wf-sprout-halo-flow {
+  stroke-width: 2.8;
+  stroke-dasharray: 18 82;
+  stroke-dashoffset: 12;
+  opacity: 0.95;
+}
+.wf-sprout-halo-tint {
+  stop-color: var(--wf-sprout-halo-color);
+}
+.wf-sprout-halo-tint-secondary {
+  stop-color: color-mix(in oklab, var(--color-brand) 60%, var(--color-green-600));
+}
+.wf-sprout-character,
+.wf-sprout-hair,
+.wf-sprout-leaf,
+.wf-sprout-jump-shadow {
+  transform-box: view-box;
+}
+.wf-sprout-character {
+  transform-origin: 48px 72px;
+}
+.wf-sprout-hair,
+.wf-sprout-leaf {
+  transform-origin: 48px 33px;
+}
+.wf-sprout-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wf-sprout-jump-shadow {
+  transform-origin: 48px 91px;
+}
+.wf-agent-avatar[data-avatar-status="running"] {
+  --wf-sprout-duration: 1650ms;
+}
+.wf-agent-avatar[data-avatar-status="failed"] {
+  --wf-sprout-duration: 4400ms;
+}
+.wf-agent-avatar[data-avatar-status="done"] {
+  --wf-sprout-duration: 3600ms;
+}
+.wf-agent-avatar[data-avatar-status="cancelled"] .wf-sprout-hair {
+  transform: rotate(-12deg);
+}
+.wf-agent-avatar[data-avatar-status="cancelled"] .wf-sprout-character {
+  transform: rotate(-2deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wf-agent-avatar:not([data-avatar-status="cancelled"]) .wf-sprout-halo-flow {
+    animation: wf-sprout-halo-flow 5500ms linear infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar:is(
+      [data-avatar-status="pending"],
+      [data-avatar-status="running"],
+      [data-avatar-status="failed"]
+    )
+    .wf-sprout-character {
+    animation: wf-sprout-jelly var(--wf-sprout-duration) ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  /* 根因：@keyframes 内引用 CSS 自定义属性 var(--wf-sprout-angle) 在 Chromium 下会退化为主线程 RecalcStyle。
+     修复依据：按三种状态角（pending=20deg、running=24deg、failed=16deg）提供静态关键帧，保持完全一致的摆动轨迹且全程走合成器线程。 */
+  .wf-agent-avatar[data-avatar-status="pending"] .wf-sprout-hair {
+    animation: wf-sprout-sway-pending var(--wf-sprout-duration) cubic-bezier(0.45, 0, 0.3, 1)
+      infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar[data-avatar-status="running"] .wf-sprout-hair {
+    animation: wf-sprout-sway-running var(--wf-sprout-duration) cubic-bezier(0.45, 0, 0.3, 1)
+      infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar[data-avatar-status="failed"] .wf-sprout-hair {
+    animation: wf-sprout-sway-failed var(--wf-sprout-duration) cubic-bezier(0.45, 0, 0.3, 1)
+      infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar:is(
+      [data-avatar-status="pending"],
+      [data-avatar-status="running"],
+      [data-avatar-status="failed"]
+    )
+    .wf-sprout-leaf {
+    animation: wf-sprout-leaf var(--wf-sprout-duration) ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar:is(
+      [data-avatar-status="pending"],
+      [data-avatar-status="running"],
+      [data-avatar-status="failed"]
+    )
+    .wf-sprout-leaf-yellow {
+    animation-delay: calc(var(--wf-avatar-phase) - 230ms);
+  }
+  .wf-agent-avatar:is(
+      [data-avatar-status="pending"],
+      [data-avatar-status="running"],
+      [data-avatar-status="failed"]
+    )
+    .wf-sprout-leaf-green {
+    animation-delay: calc(var(--wf-avatar-phase) - 410ms);
+  }
+  .wf-sprout-eyes {
+    animation: wf-sprout-blink 5200ms ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar[data-avatar-status="running"] .wf-sprout-gaze {
+    animation: wf-sprout-gaze 2600ms ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-sprout-typing-hand {
+    animation: wf-sprout-type 520ms ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-sprout-key-active {
+    fill: var(--wf-sprout-yellow);
+    animation: wf-sprout-key 520ms ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-sprout-hand-right,
+  .wf-sprout-key-right {
+    animation-delay: calc(var(--wf-avatar-phase) - 260ms);
+  }
+  .wf-sprout-rain-drop {
+    animation: wf-sprout-rain 1400ms linear infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-sprout-rain-drop:nth-child(2n) {
+    animation-delay: calc(var(--wf-avatar-phase) - 420ms);
+  }
+  .wf-sprout-rain-drop:nth-child(3n) {
+    animation-delay: calc(var(--wf-avatar-phase) - 930ms);
+  }
+  .wf-sprout-rain-drop:nth-child(5n) {
+    animation-delay: calc(var(--wf-avatar-phase) - 690ms);
+  }
+  .wf-sprout-rain-cloud {
+    animation: wf-sprout-cloud 4400ms ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar[data-avatar-status="done"] .wf-sprout-character {
+    animation: wf-sprout-celebrate 3600ms ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar[data-avatar-status="done"] .wf-sprout-hair {
+    animation: wf-sprout-celebrate-hair 3600ms ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-sprout-jump-shadow {
+    animation: wf-sprout-shadow 3600ms ease-in-out infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+}
+@keyframes wf-sprout-halo-flow {
+  to {
+    stroke-dashoffset: -88;
+  }
+}
+@keyframes wf-sprout-sway-pending {
+  0%,
+  100% {
+    transform: rotate(-20deg);
+  }
+  25% {
+    transform: rotate(14deg);
+  }
+  43% {
+    transform: rotate(20deg);
+  }
+  65% {
+    transform: rotate(-12deg);
+  }
+  82% {
+    transform: rotate(-18deg);
+  }
+}
+@keyframes wf-sprout-sway-running {
+  0%,
+  100% {
+    transform: rotate(-24deg);
+  }
+  25% {
+    transform: rotate(16.8deg);
+  }
+  43% {
+    transform: rotate(24deg);
+  }
+  65% {
+    transform: rotate(-14.4deg);
+  }
+  82% {
+    transform: rotate(-21.6deg);
+  }
+}
+@keyframes wf-sprout-sway-failed {
+  0%,
+  100% {
+    transform: rotate(-16deg);
+  }
+  25% {
+    transform: rotate(11.2deg);
+  }
+  43% {
+    transform: rotate(16deg);
+  }
+  65% {
+    transform: rotate(-9.6deg);
+  }
+  82% {
+    transform: rotate(-14.4deg);
+  }
+}
+@keyframes wf-sprout-leaf {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(2.5deg);
+  }
+}
+@keyframes wf-sprout-jelly {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateY(1px) scale(1.035, 0.965);
+  }
+  65% {
+    transform: translateY(-1.3px) scale(0.98, 1.02);
+  }
+}
+@keyframes wf-sprout-blink {
+  0%,
+  40%,
+  45%,
+  100% {
+    transform: scaleY(1);
+  }
+  42%,
+  43% {
+    transform: scaleY(0.12);
+  }
+}
+@keyframes wf-sprout-gaze {
+  0%,
+  100% {
+    transform: translateX(-1.5px);
+  }
+  45%,
+  60% {
+    transform: translateX(1.5px);
+  }
+}
+@keyframes wf-sprout-type {
+  0%,
+  100% {
+    transform: translateY(-1.2px);
+  }
+  45%,
+  65% {
+    transform: translateY(1.1px);
+  }
+}
+/* 改用 opacity 闪烁替代 SVG fill + CSS 变量动画，避免每帧触发主线程样式重算与 SVG 重绘。 */
+@keyframes wf-sprout-key {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  45%,
+  65% {
+    opacity: 1;
+  }
+}
+@keyframes wf-sprout-rain {
+  0% {
+    opacity: 0;
+    transform: translate(1px, -6px);
+  }
+  18%,
+  64% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-2px, 11px);
+  }
+}
+@keyframes wf-sprout-cloud {
+  0%,
+  100% {
+    transform: translateX(-1px);
+  }
+  50% {
+    transform: translateX(1px);
+  }
+}
+@keyframes wf-sprout-celebrate {
+  0%,
+  72%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  8% {
+    transform: translateY(3px) scale(1.12, 0.86);
+  }
+  18% {
+    transform: translateY(-12px) scale(0.94, 1.05);
+  }
+  24% {
+    transform: translateY(-16px) scale(0.97, 1.025);
+  }
+  31% {
+    transform: translateY(-13px) scale(0.97, 1.02);
+  }
+  42% {
+    transform: translateY(2.5px) scale(1.12, 0.86);
+  }
+  52% {
+    transform: translateY(-6px) scale(0.98, 1.02);
+  }
+  63% {
+    transform: translateY(1px) scale(1.025, 0.98);
+  }
+}
+@keyframes wf-sprout-celebrate-hair {
+  0%,
+  57%,
+  100% {
+    transform: rotate(0);
+  }
+  11% {
+    transform: rotate(-26deg);
+  }
+  23% {
+    transform: rotate(26deg);
+  }
+  35% {
+    transform: rotate(-14.3deg);
+  }
+  47% {
+    transform: rotate(7.8deg);
+  }
+}
+@keyframes wf-sprout-shadow {
+  0%,
+  72%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0.15;
+  }
+  8%,
+  42% {
+    transform: scaleX(1.13);
+    opacity: 0.2;
+  }
+  24% {
+    transform: scaleX(0.62);
+    opacity: 0.07;
+  }
+  52% {
+    transform: scaleX(0.82);
+    opacity: 0.1;
+  }
+}
+@keyframes wf-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes wf-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes wf-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+@keyframes wf-swap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@keyframes wf-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes wf-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes wf-rail-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes wf-land {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+/* 静态 3px 光晕留在 .wf-lamp-running 上，心跳关键帧只做 transform/opacity 合成，消除每帧 box-shadow 重绘。 */
+@keyframes wf-beat {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  12% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-arrive,
+  .wf-mark,
+  .wf-unfold,
+  .wf-swap,
+  .wf-draw,
+  .wf-caret,
+  .wf-rail-grow,
+  .wf-land {
+    animation: none;
+  }
+  .wf-draw {
+    stroke-dashoffset: 0;
+  }
+  .wf-pill,
+  .wf-pill-name,
+  .wf-pill-go,
+  .wf-mark,
+  .wf-station,
+  .wf-lamp,
+  .wf-ink,
+  .wf-tile-frame,
+  .wf-line,
+  .wf-line-icon,
+  .wf-meter-seg,
+  .wf-digest-plot,
+  .wf-foldable,
+  .wf-folded,
+  .wf-ledge-lamp,
+  .wf-sb {
+    transition: none;
+  }
+  .wf-preview-doc {
+    animation: none;
+  }
+  .wf-agent-avatar * {
+    animation: none;
+    transition: none;
+  }
+}

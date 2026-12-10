@@ -2,7 +2,7 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 // 标记文本同样跟随 UI 字号，固定 20px 会裁掉 16px 文本的行高和内边距。
 const badgeVariants = cva(

@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import type { IServiceAccessor } from "@lcode/services";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { RemoteProjectDevicesProvider } from "@/hooks/useRemoteProjectDevices.js";
-import type { RemoteDevice } from "@/lib/remoteDevices.js";
-import { LazySettingsPage } from "@/root/LazySettingsPage.js";
-import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
-import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { RemoteProjectDevicesProvider } from "@/features/remote-connection/hooks/useRemoteProjectDevices.js";
+import type { RemoteDevice } from "@/features/settings/remote-control/model/remoteDevices.js";
+import { LazySettingsPage } from "@/features/app-shell/bootstrap/LazySettingsPage.js";
+import { setPendingSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
+import { useTabStore, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
 
 const directoryCalls: Array<{ deviceId: string; path: string; includeHidden?: boolean }> = [];
 const createDirectoryCalls: Array<{ deviceId: string; parentPath: string; name: string }> = [];

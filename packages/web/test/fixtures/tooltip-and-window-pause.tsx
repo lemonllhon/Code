@@ -1,21 +1,21 @@
 import { useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { SquareTerminalIcon } from "lucide-react";
-import { ControlHintTooltip } from "@/ControlHintTooltip.js";
+import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ChatLoading } from "@/components/ai-elements/chat-loading.js";
-import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
-import { ComposerModelSparks } from "@/prompt-editor/ComposerModelSparks.js";
-import { PetTaskBubble } from "@/pet-market/PetTaskBubble.js";
-import { useForegroundNow } from "@/hooks/useForegroundNow.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { ChatLoading } from "@/features/conversation/markdown-elements/chat-loading.js";
+import { ToolLayout } from "@/features/tool-calls/core/ToolLayout.js";
+import { ComposerModelSparks } from "@/features/composer/editor/ComposerModelSparks.js";
+import { PetTaskBubble } from "@/features/pet-market/PetTaskBubble.js";
+import { useForegroundNow } from "@/shared/hooks/useForegroundNow.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import {
   getWindowVisualActivity,
   subscribeWindowVisualActivity,
   type WindowVisualActivityState,
-} from "@/lib/windowVisualActivity.js";
-import "@/pet-market/desktopPet.css";
-import "@/styles.css";
+} from "@/shared/lib/windowVisualActivity.js";
+import "@/features/pet-market/desktopPet.css";
+import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 const theme = params.get("theme") ?? "sepia-light";

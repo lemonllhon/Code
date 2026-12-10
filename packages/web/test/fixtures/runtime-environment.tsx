@@ -2,22 +2,25 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppSettings } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { useGitFailureDraftReceiver, useGitFailureHandoff } from "@/hooks/useGitFailureHandoff.js";
-import { appendGitFailureDraft } from "@/git-action-menu/gitFailureDraft.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import {
+  useGitFailureDraftReceiver,
+  useGitFailureHandoff,
+} from "@/features/git/hooks/useGitFailureHandoff.js";
+import { appendGitFailureDraft } from "@/features/git/action-menu/gitFailureDraft.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { RuntimeEnvironmentDetails } from "@/worktree/RuntimeEnvironmentDetails.js";
-import { ProjectExecutionPolicySettings } from "@/worktree/ExecutionPolicySettings.js";
-import { WorktreeTaskActions } from "@/worktree/WorktreeTaskActions.js";
+import { RuntimeEnvironmentDetails } from "@/features/worktree/RuntimeEnvironmentDetails.js";
+import { ProjectExecutionPolicySettings } from "@/features/worktree/ExecutionPolicySettings.js";
+import { WorktreeTaskActions } from "@/features/worktree/WorktreeTaskActions.js";
 import { createReviewWorkspaceFixture } from "./review-workspace-service.js";
 import { createRuntimeEnvironmentFixture, origin } from "./runtime-environment-service.js";
 import { createRuntimeCandidateFixture } from "./runtime-environment-candidate.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const query = new URLSearchParams(location.search);
 const { service, controller } = createRuntimeEnvironmentFixture(query.has("subdirectory"));

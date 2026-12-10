@@ -1,7 +1,7 @@
 import { buildRemoteWorkspaceIdentity } from "@lcode/shared";
 import type { SidebarFixtureTask } from "./worktree-sidebar-menu-service.js";
 import type { WorktreeBinding } from "@lcode/services";
-import type { WorkspaceTabState } from "@/store/tabStore.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import { binding as template } from "./sidebar-file-tree-service.js";
 export function createSidebarFixtureData(
   origin: string,

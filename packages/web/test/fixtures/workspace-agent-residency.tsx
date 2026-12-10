@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
-import type { ConversationTransport } from "@/v4/transport.js";
+import { SessionDataLayer } from "@/features/conversation/transport/sessionDataLayer.js";
+import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
 import {
   acquireWorkspaceConnection,
   evictWorkspaceConnection,
   expediteIdleWorkspaceReclaim,
   type WorkspaceConnectionAgentService,
-} from "@/v4/workspaceConnectionRegistry.js";
-import { useColdWorkspacePrewarmSettled } from "@/v4/composer/coldWorkspacePrewarmGate.js";
+} from "@/features/conversation/transport/workspaceConnectionRegistry.js";
+import { useColdWorkspacePrewarmSettled } from "@/features/composer/core/coldWorkspacePrewarmGate.js";
 
 const listeners = new Set<(state: "unavailable" | "available") => void>();
 let subscribed = 0;

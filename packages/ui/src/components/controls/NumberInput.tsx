@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "../lib/utils.js";
-import { Input, type InputProps } from "../ui/input.js";
+import { cn } from "@/shared/lib/utils.js";
+import { Input, type InputProps } from "@/components/ui/input.js";
 
 export interface NumberInputProps extends Omit<InputProps, "type"> {
   /** 可选尾部单位后缀（如 px、s、%）。 */

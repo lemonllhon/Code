@@ -4,7 +4,7 @@ import {
   type ConversationSnapshot,
   type WorkflowRunsState,
 } from "@lcode/shared/lcode-protocol-v4";
-import type { WorkflowCausalityGraphData } from "@/components/workflow-graph/types.js";
+import type { WorkflowCausalityGraphData } from "@/features/workflow/graph/types.js";
 
 export const stressGraph: WorkflowCausalityGraphData = {
   lanes: [{ id: "actor#parallel", name: "Synthetic actors" }],

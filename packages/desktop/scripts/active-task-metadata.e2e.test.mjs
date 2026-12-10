@@ -23,10 +23,10 @@ test(
       await new Promise((resolve) => (server ? server.close(resolve) : resolve()));
       await cleanupFixtureDirectory(directory);
     });
-    const source = resolve(desktopRoot, "../ui/src/hooks/useActiveTaskSnapshotMeta.ts").replaceAll(
-      "\\",
-      "/",
-    );
+    const source = resolve(
+      desktopRoot,
+      "../ui/src/features/sidebar/hooks/useActiveTaskSnapshotMeta.ts",
+    ).replaceAll("\\", "/");
     await build({
       stdin: {
         resolveDir: desktopRoot,
@@ -69,9 +69,9 @@ test(
             const stubs = {
               "./useWorkspaceServices.js":
                 "export const useWorkspaceServicesResolution=()=>({services:window.state.services,rpcReady:window.state.rpcReady,remoteSessionId:window.state.remote});",
-              "@/hooks/useLCodeSessionService.js":
+              "@/shared/hooks/useLCodeSessionService.js":
                 "export const useLCodeSessionService=()=>window.state.services.lcodeSessionService;",
-              "@/lib/lcodeSessionProjection.js":
+              "@/features/conversation/model/lcodeSessionProjection.js":
                 "export const lcodeSessionSnapshotToTaskMeta=value=>value.meta;",
             };
             builder.onResolve({ filter: /.*/ }, (args) =>

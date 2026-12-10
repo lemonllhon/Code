@@ -1,0 +1,388 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import {
+  TID_CHAT_THOUGHT_LEVEL_SELECT_ITEM,
+  TID_CHAT_THOUGHT_LEVEL_SELECT_TRIGGER,
+  testId,
+  type LCodeConfigOption,
+  type LCodeProvider,
+} from "@lcode/shared";
+import { BrainIcon, ChevronDownIcon, SparklesIcon } from "lucide-react";
+import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
+import { cn } from "@/shared/lib/utils.js";
+import { Button } from "@/components/ui/button.js";
+import { useOwnerDocument } from "@/components/ui/owner-document.js";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select.js";
+import type { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import {
+  isCoarseTouchDevice,
+  shouldRestoreChatInputFocusAfterPickerClose,
+} from "@/shared/lib/pickerFocus.js";
+import { getThoughtLevelLabel } from "./thoughtLevelOptions.js";
+import { RollingToolbarLabel } from "./RollingToolbarLabel.js";
+import { resolveThoughtLevelPresentation } from "./ThoughtLevelSliderContent.js";
+import { ThoughtLevelSliderPopover } from "./ThoughtLevelSliderPopover.js";
+
+type ThoughtLevelInteractionMode = "select" | "cycle" | "slider";
+
+export function ThoughtLevelCycleControl({
+  disabled,
+  disabledReason,
+  interactionMode = "select",
+  indicatorClassName,
+  intl,
+  labelVisibilityClassName = "hidden @xl/composer:inline-flex",
+  option,
+  provider,
+  showInvalidCurrentValue = false,
+  restoreFocusSelector = '[data-testid="chat-input"]',
+  shortcutLabel,
+  triggerClassName,
+  triggerRef,
+  open,
+  onOpenChange,
+  onCurrentValueCommit,
+  onValueChange,
+}: {
+  disabled?: boolean;
+  disabledReason?: string;
+  interactionMode?: ThoughtLevelInteractionMode;
+  indicatorClassName?: string;
+  intl: ReturnType<typeof useLCodeIntl>["intl"];
+  labelVisibilityClassName?: string;
+  option: LCodeConfigOption;
+  provider?: LCodeProvider;
+  showInvalidCurrentValue?: boolean;
+  restoreFocusSelector?: string | null;
+  shortcutLabel?: string;
+  triggerClassName?: string;
+  triggerRef: RefObject<HTMLSpanElement | null>;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onCurrentValueCommit?: (value: string) => void;
+  onValueChange: (value: string) => void;
+}) {
+  const labelRef = useRef<HTMLSpanElement | null>(null);
+  const ownerDocument = useOwnerDocument() ?? document;
+  const pendingCurrentValueCommitRef = useRef<string | null>(null);
+  const [inlineLabelVisible, setInlineLabelVisible] = useState(true);
+
+  const updateInlineLabelVisible = useCallback((element: HTMLSpanElement | null) => {
+    if (!element) {
+      return;
+    }
+    const style = window.getComputedStyle(element);
+    const visible =
+      style.display !== "none" &&
+      style.visibility !== "hidden" &&
+      element.getClientRects().length > 0;
+    setInlineLabelVisible(visible);
+  }, []);
+
+  // RAF-based debounce to coalesce resize events
+  let rafId: number | null = null;
+  const debouncedUpdateInlineLabelVisible = () => {
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      updateInlineLabelVisible(labelRef.current);
+    });
+  };
+
+  const {
+    entries,
+    currentValueIsValid,
+    currentIndex,
+    currentEntry,
+    isFixedThoughtLevel,
+    currentLabel,
+    reserveLabels,
+    progressPercent,
+    isPeakThought,
+  } = resolveThoughtLevelPresentation(option, intl, provider, { showInvalidCurrentValue });
+  const tooltipTitle = intl.formatMessage({
+    id: "chat.toolbar.thoughtLevel.tooltip",
+  });
+  const effectiveTooltipTitle =
+    disabledReason ?? (inlineLabelVisible ? tooltipTitle : currentLabel);
+
+  useEffect(() => {
+    const labelElement = labelRef.current;
+    if (!labelElement) {
+      return;
+    }
+
+    updateInlineLabelVisible(labelElement);
+
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            debouncedUpdateInlineLabelVisible();
+          });
+    observer?.observe(labelElement);
+    if (labelElement.parentElement) {
+      observer?.observe(labelElement.parentElement);
+    }
+    window.addEventListener("resize", debouncedUpdateInlineLabelVisible);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", debouncedUpdateInlineLabelVisible);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [currentLabel, labelVisibilityClassName]);
+
+  const ThoughtIcon = interactionMode === "slider" && isPeakThought ? SparklesIcon : BrainIcon;
+
+  if (option.type !== "select" || entries.length === 0 || !currentEntry) {
+    return null;
+  }
+
+  const handleClick = () => {
+    const nextIndex = !currentValueIsValid ? 0 : (currentIndex + 1) % entries.length;
+    const nextEntry = entries[nextIndex];
+    if (!nextEntry) {
+      return;
+    }
+    onValueChange(nextEntry.value);
+  };
+
+  const armCurrentValueCommit = (value: string) => {
+    if (!onCurrentValueCommit || value !== String(option.currentValue)) {
+      return;
+    }
+    pendingCurrentValueCommitRef.current = value;
+    // Radix 对 typeahead Space 不执行选择。只在同一轮交互确实关闭
+    // Select 时提交当前值，未关闭的键盘意图在微任务中作废。
+    queueMicrotask(() => {
+      if (pendingCurrentValueCommitRef.current === value) {
+        pendingCurrentValueCommitRef.current = null;
+      }
+    });
+  };
+
+  const handleSelectOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      pendingCurrentValueCommitRef.current = null;
+    } else {
+      const committedValue = pendingCurrentValueCommitRef.current;
+      pendingCurrentValueCommitRef.current = null;
+      if (committedValue) {
+        onCurrentValueCommit?.(committedValue);
+      }
+    }
+    onOpenChange?.(nextOpen);
+  };
+
+  const triggerContent = (
+    <>
+      <ThoughtIcon className="pointer-events-none size-4 text-current" />
+      <span
+        className={cn(
+          "relative w-1 self-stretch overflow-hidden rounded-full bg-current/10",
+          interactionMode === "slider"
+            ? "hidden"
+            : "hidden @sm/composer:inline-flex @xl/composer:hidden",
+        )}
+        aria-hidden="true"
+      >
+        <span
+          className={cn(
+            "absolute bottom-0 left-0 w-full rounded-full bg-success transition-[height] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
+            progressPercent > 0 ? "min-h-1" : undefined,
+          )}
+          style={{ height: `${progressPercent}%` }}
+        />
+      </span>
+      <span ref={labelRef} className={cn("min-w-0 whitespace-nowrap", labelVisibilityClassName)}>
+        <RollingToolbarLabel
+          label={currentLabel}
+          reserveLabels={interactionMode === "slider" ? reserveLabels : undefined}
+        />
+      </span>
+    </>
+  );
+
+  if (isFixedThoughtLevel) {
+    return (
+      <ControlHintTooltip title={effectiveTooltipTitle} triggerRef={triggerRef}>
+        <span
+          className={cn(
+            "inline-flex h-7 items-center gap-1 rounded-lg px-1.5 py-1.5 text-ui-base text-foreground",
+            triggerClassName,
+          )}
+          aria-label={currentLabel}
+          data-thought-level-fixed="true"
+          data-composer-control="thought"
+          data-thought-peak="false"
+          data-testid={TID_CHAT_THOUGHT_LEVEL_SELECT_TRIGGER}
+        >
+          {/* 单档模型（如 Kimi K3）没有可切换状态，不能继续渲染带箭头的 Select。*/}
+          {triggerContent}
+        </span>
+      </ControlHintTooltip>
+    );
+  }
+
+  if (interactionMode === "slider") {
+    return (
+      <ThoughtLevelSliderPopover
+        option={option}
+        provider={provider}
+        intl={intl}
+        currentLabel={currentLabel}
+        tooltipTitle={effectiveTooltipTitle}
+        shortcutLabel={shortcutLabel}
+        triggerRef={triggerRef}
+        disabled={disabled}
+        open={open}
+        onOpenChange={onOpenChange}
+        onValueChange={onValueChange}
+        restoreFocusSelector={restoreFocusSelector}
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="default"
+          disabled={disabled}
+          className={cn("gap-1 rounded-lg px-1.5 py-1.5 text-ui-base", triggerClassName)}
+          aria-label={currentLabel}
+          data-chat-toolbar-popover-trigger="true"
+          data-composer-control="thought"
+          data-thought-peak={isPeakThought ? "true" : "false"}
+          data-testid={TID_CHAT_THOUGHT_LEVEL_SELECT_TRIGGER}
+        >
+          {triggerContent}
+          <ChevronDownIcon
+            className={cn(
+              "pointer-events-none size-3.5 text-foreground-subtle",
+              indicatorClassName,
+            )}
+          />
+        </Button>
+      </ThoughtLevelSliderPopover>
+    );
+  }
+
+  if (interactionMode === "select") {
+    return (
+      <Select
+        open={open}
+        onOpenChange={handleSelectOpenChange}
+        value={String(option.currentValue)}
+        onValueChange={(value) => {
+          // Radix Select 在受控值与子项注册竞争时可能发出空值等未渲染值；
+          // 直接上抛会被调用方误当成用户切换档位。只接受已渲染 entries 中的值。
+          if (!entries.some((entry) => entry.value === value)) {
+            return;
+          }
+          onValueChange(value);
+        }}
+        disabled={disabled}
+      >
+        <ControlHintTooltip
+          title={effectiveTooltipTitle}
+          shortcut={shortcutLabel}
+          triggerRef={triggerRef}
+        >
+          <SelectTrigger
+            variant="ghost"
+            size="default"
+            indicator={
+              <ChevronDownIcon
+                className={cn(
+                  "pointer-events-none size-3.5 text-foreground-subtle",
+                  indicatorClassName,
+                )}
+              />
+            }
+            className={cn("gap-1 rounded-lg px-1.5 py-1.5 text-ui-base", triggerClassName)}
+            aria-label={currentLabel}
+            data-chat-toolbar-popover-trigger="true"
+            data-testid={TID_CHAT_THOUGHT_LEVEL_SELECT_TRIGGER}
+          >
+            {triggerContent}
+          </SelectTrigger>
+        </ControlHintTooltip>
+        <SelectContent
+          position="popper"
+          side="top"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          onCloseAutoFocus={(event) => {
+            if (!restoreFocusSelector) {
+              // Automations 没有聊天输入框可恢复；保留 Radix 默认行为，
+              // 让键盘焦点回到触发器，而不是 preventDefault 后掉到 body。
+              return;
+            }
+            event.preventDefault();
+            if (
+              !shouldRestoreChatInputFocusAfterPickerClose({
+                isCoarseTouchDevice: isCoarseTouchDevice(),
+              })
+            ) {
+              return;
+            }
+            // 输入区随稳定 portal 跨 document 移动，不能再从原窗口查找。
+            const input = ownerDocument.querySelector<HTMLElement>(restoreFocusSelector);
+            input?.focus();
+          }}
+        >
+          {entries.map((entry) => (
+            <SelectItem
+              key={entry.value}
+              value={entry.value}
+              onClick={onCurrentValueCommit ? () => armCurrentValueCommit(entry.value) : undefined}
+              onPointerUp={
+                onCurrentValueCommit
+                  ? (event) => {
+                      if (event.button === 0 && event.pointerType === "mouse") {
+                        armCurrentValueCommit(entry.value);
+                      }
+                    }
+                  : undefined
+              }
+              onKeyDown={
+                onCurrentValueCommit
+                  ? (event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        armCurrentValueCommit(entry.value);
+                      }
+                    }
+                  : undefined
+              }
+              data-testid={testId(TID_CHAT_THOUGHT_LEVEL_SELECT_ITEM, entry.value)}
+            >
+              <span className="first-letter:uppercase">
+                {getThoughtLevelLabel(intl, provider, option, entry)}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    );
+  }
+
+  return (
+    <ControlHintTooltip
+      title={effectiveTooltipTitle}
+      shortcut={shortcutLabel}
+      triggerRef={triggerRef}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="default"
+        disabled={disabled}
+        data-chat-toolbar-popover-trigger="true"
+        data-testid={TID_CHAT_THOUGHT_LEVEL_SELECT_TRIGGER}
+        className={cn("gap-1 rounded-lg px-1.5 py-1.5 text-ui-base", triggerClassName)}
+        aria-label={currentLabel}
+        onClick={handleClick}
+      >
+        {triggerContent}
+      </Button>
+    </ControlHintTooltip>
+  );
+}

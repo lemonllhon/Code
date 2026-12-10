@@ -4,7 +4,7 @@ import {
   clearStoredPairingCredential,
   loadStoredPairingCredential,
   saveStoredPairingCredential,
-} from "../src/remote/pairingCredentialStore.ts";
+} from "../src/features/remote-pairing/pairingCredentialStore.ts";
 
 // 覆盖点(specs/mobile-remote-reconnect.md):设备凭据的持久存取与会话迁移、
 // 形状校验与损坏数据容错;存储不可用(Safari 隐私模式等)时不抛错。

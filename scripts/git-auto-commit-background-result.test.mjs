@@ -9,7 +9,7 @@ import {
   createAutoGitCommitMessageGateState,
   resolveLatestCompletedGitCommitMessageTurn,
   shouldAutoOpenGitCommitDialog,
-} from "../packages/ui/src/git-action-menu/autoCommitMessage.ts";
+} from "../packages/ui/src/features/git/action-menu/autoCommitMessage.ts";
 
 for (const taskMode of ["普通任务", "计划任务", "工作流任务"]) {
   test(`${taskMode}：真实未消费结果等待，消费后保留预览不阻止自动弹窗`, () => {

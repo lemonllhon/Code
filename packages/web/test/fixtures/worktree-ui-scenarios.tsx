@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { WorktreeCreationPanel } from "@/worktree/WorktreeCreationPanel.js";
+import { WorktreeCreationPanel } from "@/features/worktree/WorktreeCreationPanel.js";
 import type { WorktreeIntegration } from "@lcode/services";
 import type { GitCommitReview } from "@lcode/shared";
-import { CommitAndMergeControl } from "@/worktree/CommitAndMergeControl.js";
-import { WorktreeTaskActions } from "@/worktree/WorktreeTaskActions.js";
-import { WorktreeManagementActions } from "@/worktree/WorktreeManagementActions.js";
-import { useGitFailureDraftReceiver } from "@/hooks/useGitFailureHandoff.js";
-import { appendGitFailureDraft } from "@/git-action-menu/gitFailureDraft.js";
+import { CommitAndMergeControl } from "@/features/worktree/CommitAndMergeControl.js";
+import { WorktreeTaskActions } from "@/features/worktree/WorktreeTaskActions.js";
+import { WorktreeManagementActions } from "@/features/worktree/WorktreeManagementActions.js";
+import { useGitFailureDraftReceiver } from "@/features/git/hooks/useGitFailureHandoff.js";
+import { appendGitFailureDraft } from "@/features/git/action-menu/gitFailureDraft.js";
 
 export function WorktreeWorkflowScenario({
   mode,

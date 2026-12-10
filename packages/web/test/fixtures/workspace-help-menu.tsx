@@ -1,9 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { LCODE_PRODUCT_FLAVOR } from "@lcode/shared";
-import { WorkspaceHelpMenuButton } from "@/WorkspaceHelpMenuButton.js";
+import { WorkspaceHelpMenuButton } from "@/features/app-shell/header/WorkspaceHelpMenuButton.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 

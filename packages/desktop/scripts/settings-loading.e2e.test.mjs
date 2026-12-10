@@ -24,7 +24,10 @@ test(
       await cleanupFixtureDirectory(directory);
     });
     const source = JSON.stringify(
-      resolve(desktopRoot, "../ui/src/root/LazySettingsPage.tsx").replaceAll("\\", "/"),
+      resolve(
+        desktopRoot,
+        "../ui/src/features/app-shell/bootstrap/LazySettingsPage.tsx",
+      ).replaceAll("\\", "/"),
     );
     const result = await build({
       stdin: {

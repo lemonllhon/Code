@@ -1,17 +1,20 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { buildRemoteWorkspaceIdentity } from "@lcode/shared";
-import { WorkspaceSidebar, type SidebarFileTreeOpenRequest } from "@/WorkspaceSidebar.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { useActiveExecutionWorkspace } from "@/hooks/useActiveExecutionWorkspace.js";
-import { TabStoreProvider, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import {
+  WorkspaceSidebar,
+  type SidebarFileTreeOpenRequest,
+} from "@/features/sidebar/WorkspaceSidebar.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { useActiveExecutionWorkspace } from "@/features/worktree/hooks/useActiveExecutionWorkspace.js";
+import { TabStoreProvider, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
+import { ScopedErrorBoundary } from "@/shared/components/ErrorBoundary.js";
 import { platform } from "./git-backup-platform.js";
 import {
   services,
@@ -21,7 +24,7 @@ import {
   facts,
   createFileServices,
 } from "./sidebar-file-tree-service.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 facts.pendingSession = params.has("pending");

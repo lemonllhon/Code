@@ -25,7 +25,7 @@ test(
     });
     const source = resolve(
       desktopRoot,
-      "../ui/src/settings/PluginStoreSourcesDialog.tsx",
+      "../ui/src/features/settings/plugins-mcp/PluginStoreSourcesDialog.tsx",
     ).replaceAll("\\", "/");
     await build({
       stdin: {
@@ -57,11 +57,11 @@ test(
                 "import React from 'react';export const Button=({variant,size,...props})=>React.createElement('button',props);",
               "@/components/ui/dialog.js":
                 "import React from 'react';export const Dialog=({children})=>children;export const DialogContent=props=>React.createElement('section',props);export const DialogTitle=props=>React.createElement('h1',props);",
-              "@/i18n/IntlProvider.js":
+              "@/shared/i18n/IntlProvider.js":
                 "export const useLCodeIntl=()=>({locale:'en-US',intl:{formatMessage:({id})=>id}});",
-              "@/settings/pluginSourceLabel.js":
+              "@/features/settings/plugins-mcp/pluginSourceLabel.js":
                 "export const resolveMarketplaceDisplayName=(id,items)=>items.find(x=>x.id===id).name;",
-              "@/settings/pluginStoreListing.js":
+              "@/features/settings/plugins-mcp/pluginStoreListing.js":
                 "export const sortMarketplaceSources=items=>items;export const isPublicStoreMarketplaceId=id=>id==='lcode-plugins-official';",
             };
             builder.onResolve({ filter: /.*/ }, (args) =>

@@ -3,21 +3,21 @@ import { useState } from "react";
 import {
   V4ConversationContext,
   type V4ConversationContextValue,
-} from "@/v4/V4ConversationContext.js";
-import { usePreparationRepairExecutor } from "@/hooks/usePreparationRepairExecutor.js";
-import type { SessionLease } from "@/v4/sessionDataLayer.js";
+} from "@/features/conversation/timeline/V4ConversationContext.js";
+import { usePreparationRepairExecutor } from "@/features/worktree/hooks/usePreparationRepairExecutor.js";
+import type { SessionLease } from "@/features/conversation/transport/sessionDataLayer.js";
 import {
   buildRemoteWorkspaceIdentity,
   worktreeResolvePreparationSchema,
   type WorktreeExecutionBinding,
 } from "@lcode/shared";
-import { DraftWorktreePreparation } from "@/worktree/DraftWorktreePreparation.js";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
-import { usePreparationRepairStore } from "@/store/preparationRepairStore.js";
-import { createCommandEnvelope } from "@/v4/commandFactory.js";
+import { DraftWorktreePreparation } from "@/features/worktree/DraftWorktreePreparation.js";
+import { useDraftExecutionStore } from "@/features/worktree/store/draftExecutionStore.js";
+import { usePreparationRepairStore } from "@/features/worktree/store/preparationRepairStore.js";
+import { createCommandEnvelope } from "@/features/conversation/transport/commandFactory.js";
 import { WorktreeFixtureProviders } from "./worktree-fixture-providers.js";
 import { services as defaults, binding as base } from "./sidebar-file-tree-service.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 const origin = "/fixture/frontend";

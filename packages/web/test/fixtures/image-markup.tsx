@@ -1,10 +1,10 @@
-import { ImageDraftAttachmentContext } from "@/components/ai-elements/image-draft-attachment-context.js";
-import { ImagePreviewDialog } from "@/components/ai-elements/image-preview-dialog.js";
-import { MarkdownImage } from "@/components/ai-elements/markdown-image.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { useComposerAttachments } from "@/v4/composer/useComposerAttachments.js";
+import { ImageDraftAttachmentContext } from "@/features/conversation/markdown-elements/image-draft-attachment-context.js";
+import { ImagePreviewDialog } from "@/features/conversation/markdown-elements/image-preview-dialog.js";
+import { MarkdownImage } from "@/features/conversation/markdown-elements/markdown-image.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { useComposerAttachments } from "@/features/composer/core/useComposerAttachments.js";
 import type { IServiceAccessor } from "@lcode/services";
 import type { IPlatformService } from "@lcode/shared";
 import { useImperativeHandle, useRef, useState } from "react";

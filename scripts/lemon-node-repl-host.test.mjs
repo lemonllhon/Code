@@ -78,7 +78,7 @@ test("浏览器和电脑控制使用同一个 Lemon 宿主，不额外展示宿�
   await build({
     stdin: {
       resolveDir: process.cwd(),
-      contents: `export {buildStoreItems} from ${JSON.stringify(resolve(import.meta.dirname, "../packages/ui/src/settings/pluginStoreListing.ts"))}; export {selectPluginsForScope} from ${JSON.stringify(resolve(import.meta.dirname, "../packages/ui/src/settings/pluginCapabilityProjection.ts"))};`,
+      contents: `export {buildStoreItems} from ${JSON.stringify(resolve(import.meta.dirname, "../packages/ui/src/features/settings/plugins-mcp/pluginStoreListing.ts"))}; export {selectPluginsForScope} from ${JSON.stringify(resolve(import.meta.dirname, "../packages/ui/src/features/settings/plugins-mcp/pluginCapabilityProjection.ts"))};`,
     },
     tsconfig: resolve(import.meta.dirname, "../packages/ui/tsconfig.json"),
     bundle: true,

@@ -199,7 +199,9 @@ test("创建器仅按 lcode-plugins-official 身份匹配本地图标，退役�
   const root = await fixture(t);
   const outfile = join(root, "icon.cjs");
   await build({
-    entryPoints: [join(repo, "packages/ui/src/lib/pluginIconSource.ts")],
+    entryPoints: [
+      join(repo, "packages/ui/src/features/settings/plugins-mcp/model/pluginIconSource.ts"),
+    ],
     tsconfig: join(repo, "packages/ui/tsconfig.json"),
     bundle: true,
     platform: "node",

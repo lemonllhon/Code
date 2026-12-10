@@ -6,9 +6,9 @@ import {
   type AssistantTextRow,
   type HookInvocationRow,
 } from "@lcode/shared/lcode-protocol-v4";
-import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
-import type { ConversationTransport } from "@/v4/transport.js";
-import type { V4ConversationContextValue } from "@/v4/V4ConversationContext.js";
+import { SessionDataLayer } from "@/features/conversation/transport/sessionDataLayer.js";
+import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
+import type { V4ConversationContextValue } from "@/features/conversation/timeline/V4ConversationContext.js";
 import { platform as basePlatform } from "./git-backup-platform.js";
 
 export const workspacePath = "/mobile-layout-fixture";

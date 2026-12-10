@@ -2,17 +2,17 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IPlatformService } from "@lcode/shared";
 import type { IBroadcastService, IServiceAccessor } from "@lcode/services";
-import { openDesktopToolWindow } from "../../../desktop/src/renderer/src/desktopToolWindow.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { SidePaneToolNavigation } from "@/app-shell/SidePaneToolNavigation.js";
-import { SidePaneTabSurface } from "@/app-shell/SidePaneTabSurface.js";
-import { useSidePaneToolWindows } from "@/hooks/useSidePaneToolWindows.js";
-import { useBeforeToolWindowMove } from "@/hooks/useToolWindowMove.js";
-import { SidePaneTerminalPane } from "@/SidePaneTerminalPane.js";
-import { sidePaneTerminalSessionRegistry } from "@/terminal/sidePaneTerminalSessionRegistry.js";
+import { openDesktopToolWindow } from "../../../desktop/src/renderer/src/platform/desktopToolWindow.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { SidePaneToolNavigation } from "@/features/app-shell/side-pane/SidePaneToolNavigation.js";
+import { SidePaneTabSurface } from "@/features/app-shell/side-pane/SidePaneTabSurface.js";
+import { useSidePaneToolWindows } from "@/features/app-shell/hooks/useSidePaneToolWindows.js";
+import { useBeforeToolWindowMove } from "@/features/app-shell/hooks/useToolWindowMove.js";
+import { SidePaneTerminalPane } from "@/features/terminal/SidePaneTerminalPane.js";
+import { sidePaneTerminalSessionRegistry } from "@/features/terminal/sidePaneTerminalSessionRegistry.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,8 +20,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import type { WorkspaceSidePaneTab } from "@/lib/workspaceSidePane.js";
-import "@/styles.css";
+import type { WorkspaceSidePaneTab } from "@/features/app-shell/model/workspaceSidePane.js";
+import "@/styles/index.css";
 
 const noop = () => {};
 const facts = { mounts: 0, unmounts: 0, creates: 0, disposes: 0, writes: "", guardAllowed: true };

@@ -1,16 +1,16 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ConversationShareAccessMode } from "@lcode/shared";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { PromptEditorFocusRef } from "@/prompt-editor/editorFocus.js";
-import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
-import { ExecuteToolCallBlock } from "@/ToolCallBlocks/renderers/execute.js";
-import { FallbackToolCallBlock } from "@/ToolCallBlocks/renderers/fallback.js";
-import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
-import { CodeCommentAttachmentChip } from "@/v4/composer/CodeCommentAttachmentChip.js";
-import { ConversationShareConfirmationDock } from "@/v4/ConversationShareConfirmationDock.js";
-import { ConversationShareSuccessDock } from "@/v4/ConversationShareSuccessDock.js";
+import { PromptEditorFocusRef } from "@/features/composer/editor/editorFocus.js";
+import { ToolLayout } from "@/features/tool-calls/core/ToolLayout.js";
+import { ExecuteToolCallBlock } from "@/features/tool-calls/renderers/ExecuteToolRenderer.js";
+import { FallbackToolCallBlock } from "@/features/tool-calls/renderers/FallbackToolRenderer.js";
+import type { ToolCallBlockRenderContext } from "@/features/tool-calls/core/shared.js";
+import { CodeCommentAttachmentChip } from "@/features/composer/core/CodeCommentAttachmentChip.js";
+import { ConversationShareConfirmationDock } from "@/features/conversation/share/ConversationShareConfirmationDock.js";
+import { ConversationShareSuccessDock } from "@/features/conversation/share/ConversationShareSuccessDock.js";
 import "@lcode/ui/styles.css";
 
 // C04：分享确认 dock 的控件迁移契约。dock 只负责展示与单次事件适配，

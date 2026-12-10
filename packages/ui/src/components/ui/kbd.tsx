@@ -1,4 +1,4 @@
-import { cn } from "@/components/lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 
 /**
  * 键帽组件（对齐 shadcn Kbd）：每个按键独立成 chip，固定高度 + 最小方形宽度 +

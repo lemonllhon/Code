@@ -1,16 +1,16 @@
 import { useState } from "react";
 import type { IServiceAccessor } from "@lcode/services";
-import { WorkspaceSidebarItem } from "@/WorkspaceSidebarItem.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { StoreProvider, useLCodeStore } from "@/store/StoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { WorkspaceSidebarItem } from "@/features/sidebar/WorkspaceSidebarItem.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { StoreProvider, useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
-import { THEME_OPTIONS } from "@/themeConfig.js";
-import { buildWorkspaceSessionKey } from "@/lib/remoteWorkspaceHistory.js";
-import type { WorkspaceTabState } from "@/store/tabStore.js";
+import { ScopedErrorBoundary } from "@/shared/components/ErrorBoundary.js";
+import { THEME_OPTIONS } from "@/styles/themeConfig.js";
+import { buildWorkspaceSessionKey } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import { platform } from "./git-backup-platform.js";
 
 const noop = () => {};

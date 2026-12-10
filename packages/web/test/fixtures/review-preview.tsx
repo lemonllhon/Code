@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useState, type ComponentProps } from "react";
 import type { IBroadcastService } from "@lcode/services";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import type { CodeViewerSource } from "@/lib/codeViewer.js";
-import { PreviewPane } from "@/PreviewPane.js";
-import { useReviewDiffNavigationStore } from "@/store/reviewDiffNavigationStore.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import type { CodeViewerSource } from "@/features/preview/model/codeViewer.js";
+import { PreviewPane } from "@/features/preview/PreviewPane.js";
+import { useReviewDiffNavigationStore } from "@/features/git/store/reviewDiffNavigationStore.js";
 import type { FixtureReviewSidePane as ReviewSidePane } from "./review-side-pane.js";
 
 const FixtureReviewSidePane = lazy(() =>

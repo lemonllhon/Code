@@ -1,11 +1,11 @@
 import { createRoot } from "react-dom/client";
 import type { BroadcastMessage, IBroadcastService } from "@lcode/services";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { StoreProvider, useLCodeStore } from "@/store/StoreProvider.js";
-import { OnboardingThemeSelector } from "@/onboarding/OnboardingThemeSelector.js";
-import { ConversationDraftEmptyState } from "@/v4/ConversationDraftEmptyState.js";
-import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { StoreProvider, useLCodeStore } from "@/shared/store/StoreProvider.js";
+import { OnboardingThemeSelector } from "@/features/onboarding/OnboardingThemeSelector.js";
+import { ConversationDraftEmptyState } from "@/features/conversation/timeline/ConversationDraftEmptyState.js";
+import { ConversationTimeline } from "@/features/conversation/timeline/ConversationTimeline.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
@@ -17,9 +17,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu.js";
-import { UI_FONT_SIZE_STORAGE_KEY } from "@/lib/uiFontSize.js";
+import { UI_FONT_SIZE_STORAGE_KEY } from "@/styles/uiFontSize.js";
 import { QualityControls } from "./quality-controls.js";
-import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
+import { DesktopWindowFrame } from "@/features/app-shell/window-chrome/DesktopWindowFrame.js";
 import "./theme-quality.css";
 
 const query = new URLSearchParams(location.search);

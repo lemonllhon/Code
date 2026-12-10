@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { ConversationDropTargetController } from "@/v4/composer/conversationDropTarget.js";
+import type { ConversationDropTargetController } from "@/features/composer/core/conversationDropTarget.js";
 import {
   SESSION_REFERENCE_DRAG_MIME,
   clearActivePointerSessionReference,
@@ -9,7 +9,7 @@ import {
   serializeSessionReferenceDragPayload,
   setActivePointerSessionReference,
   updateSessionReferencePointerDrag,
-} from "@/v4/sessionReferenceDragDrop.js";
+} from "@/features/conversation/workbench/sessionReferenceDragDrop.js";
 
 export function useSessionReferenceDragFixture(
   enabled: boolean,

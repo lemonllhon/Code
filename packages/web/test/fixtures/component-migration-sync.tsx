@@ -13,11 +13,11 @@ import type {
   SkillSyncImportResult,
 } from "@lcode/shared";
 import type { IMcpSyncService, IPluginSyncService, ISkillSyncService } from "@lcode/services";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { RemoteMcpSyncDialog } from "@/settings/RemoteMcpSyncDialog.js";
-import { RemotePluginSyncDialog } from "@/settings/RemotePluginSyncDialog.js";
-import { RemoteSkillSyncDialog } from "@/settings/RemoteSkillSyncDialog.js";
+import { RemoteMcpSyncDialog } from "@/features/settings/remote-control/RemoteMcpSyncDialog.js";
+import { RemotePluginSyncDialog } from "@/features/settings/remote-control/RemotePluginSyncDialog.js";
+import { RemoteSkillSyncDialog } from "@/features/settings/remote-control/RemoteSkillSyncDialog.js";
 import "@lcode/ui/styles.css";
 
 // C03：三类远端同步面板的复选框迁移契约。三个弹窗都挂真实组件，只注入同步服务 mock；

@@ -1,4 +1,4 @@
-import "@/styles.css";
+import "@/styles/index.css";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ProviderSettingsView } from "@lcode/services";
 import {
@@ -16,16 +16,16 @@ import {
   Emitter,
   ProxyChannel,
 } from "../../../rpc/src/index.js";
-import { SharedTooltipProvider } from "@/ControlHintTooltip.js";
-import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
-import { SettingsPage } from "@/SettingsPage.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { applyTheme } from "@/useTheme.js";
+import { SharedTooltipProvider } from "@/shared/components/ControlHintTooltip.js";
+import { ScopedErrorBoundary } from "@/shared/components/ErrorBoundary.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { setPendingSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
+import { SettingsPage } from "@/features/settings/shell/SettingsPage.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import { platform as layoutPlatform, services as layoutServices } from "./mobile-layout-data.js";
 
 const params = new URLSearchParams(location.search);

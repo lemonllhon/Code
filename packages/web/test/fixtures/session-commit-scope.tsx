@@ -1,12 +1,12 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor } from "@lcode/services";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { useSessionCommitMessageFiles } from "@/hooks/useSessionCommitMessageFiles.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { useSessionCommitMessageFiles } from "@/features/git/hooks/useSessionCommitMessageFiles.js";
 import {
   V4ConversationContext,
   type V4ConversationContextValue,
-} from "@/v4/V4ConversationContext.js";
+} from "@/features/conversation/timeline/V4ConversationContext.js";
 
 const reads: string[] = [];
 const directories: unknown[] = [];

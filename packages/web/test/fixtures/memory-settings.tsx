@@ -4,12 +4,12 @@ import { createRoot } from "react-dom/client";
 import type { Locale } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { useSettings } from "@/hooks/useSettingService.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { MemorySettingsSectionController } from "@/settings/MemorySettingsSectionController.js";
-import { applyTheme, THEME_OPTIONS, type Theme } from "@/useTheme.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { MemorySettingsSectionController } from "@/features/settings/prompts-memory/MemorySettingsSectionController.js";
+import { applyTheme, THEME_OPTIONS, type Theme } from "@/styles/useTheme.js";
 import { memoryFixture } from "./memory-settings-service.js";
 import "@lcode/ui/styles.css";
 

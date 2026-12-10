@@ -1,0 +1,25 @@
+@import "tailwindcss" source("..");
+@import "tw-animate-css";
+@import "tailwind-scrollbar-hide/v4";
+@import "shadcn/tailwind.css";
+@import "@xterm/xterm/css/xterm.css";
+@import "katex/dist/katex.min.css";
+@import "./tokens.css";
+@import "./themes.css";
+@import "./base.css";
+@import "./vendors.css";
+@import "../features/workflow/workflow.css";
+
+@source "../../../../node_modules/streamdown/dist/*.js"; /* 显式扫描 streamdown 的运行时类名 */
+@source "../**/*.{ts,tsx}";
+/* 云端模板常用样式的构建保障，不是运行时 class 白名单。 */
+@source inline("text-center text-ui-base/relaxed text-foreground-subtle font-semibold font-normal text-foreground whitespace-nowrap underline decoration-foreground-subtle decoration-dashed underline-offset-4");
+
+@plugin "@tailwindcss/typography";
+
+/* 显式主题优先于 OS，避免组件明暗与全局背景冲突。 */
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant platform-linux-desktop (&:where(.platform-linux-desktop, .platform-linux-desktop *));
+@custom-variant platform-linux-window-maximized (&:where(.platform-linux-desktop.window-maximized, .platform-linux-desktop.window-maximized *));
+@custom-variant platform-mac-desktop (&:where(.platform-mac-desktop, .platform-mac-desktop *));
+@custom-variant platform-windows-desktop (&:where(.platform-windows-desktop, .platform-windows-desktop *));

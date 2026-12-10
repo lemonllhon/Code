@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { buildRemoteWorkspaceIdentity, type ProjectDefinition } from "@lcode/shared";
-import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
+import { ChatEmptyWorkspacePreviewMenu } from "@/features/conversation/components/ChatEmptyState.js";
 import { Input } from "@/components/ui/input.js";
-import type { ChatEmptyWorkspaceMenuTab } from "@/ChatEmptyState.js";
+import type { ChatEmptyWorkspaceMenuTab } from "@/features/conversation/components/ChatEmptyState.js";
 import {
   bindRemoteWorkspaceIdentity,
   registerRemoteWorkspaceSession,
   unregisterRemoteWorkspaceSession,
-} from "@/store/remoteWorkspaceSessionStore.js";
+} from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 
 const workspaceIdentity = buildRemoteWorkspaceIdentity("/srv/remote-folder", {
   kind: "ssh",

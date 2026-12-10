@@ -1,15 +1,15 @@
 import { useMemo, useRef, useState } from "react";
 import type { IModelSelectionService, ModelSelectionView } from "@lcode/services";
 import type { CommandAck, SessionConfigState } from "@lcode/shared/lcode-protocol-v4";
-import { ConversationComposer } from "@/v4/ConversationComposer.js";
-import { useDraftConfigControl } from "@/v4/composer/useDraftConfigControl.js";
-import { usePermissionModeSwitch } from "@/v4/composer/usePermissionModeSwitch.js";
+import { ConversationComposer } from "@/features/conversation/timeline/ConversationComposer.js";
+import { useDraftConfigControl } from "@/features/composer/core/useDraftConfigControl.js";
+import { usePermissionModeSwitch } from "@/features/composer/core/usePermissionModeSwitch.js";
 import {
   createComposerSubmissionConfig,
   isComposerPermissionSubmissionCurrent,
-} from "@/v4/composer/composerSubmissionConfig.js";
-import { createConfigCommandBarrier } from "@/v4/configCommandBarrier.js";
-import { persistV4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
+} from "@/features/composer/core/composerSubmissionConfig.js";
+import { createConfigCommandBarrier } from "@/features/conversation/transport/configCommandBarrier.js";
+import { persistV4ComposerDraft } from "@/features/composer/core/composerDraftStore.js";
 
 const fixture = {
   requests: [] as { sessionId: string | null; mode: string }[],

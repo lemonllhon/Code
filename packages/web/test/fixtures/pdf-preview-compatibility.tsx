@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
-import { PdfPreviewContent } from "@/previewPanePdfContent.js";
+import { PdfPreviewContent } from "@/features/preview/PreviewPanePdfContent.js";
 
 function createPdf() {
   const content = "0 0 100 100 re f\n";

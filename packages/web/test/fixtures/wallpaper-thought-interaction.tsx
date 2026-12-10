@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IPlatformService, LCodeConfigOption } from "@lcode/shared";
-import { ThoughtLevelCycleControl } from "@/chat-input-toolbar/ThoughtLevelCycleControl.js";
+import { ThoughtLevelCycleControl } from "@/features/composer/toolbar/ThoughtLevelCycleControl.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { WorkspaceShellSurface } from "@/app-shell/WorkspaceShellSurface.js";
-import { useWallpaperStore } from "@/store/wallpaperStore.js";
-import { applyTheme } from "@/useTheme.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { WorkspaceShellSurface } from "@/features/app-shell/layout/WorkspaceShellSurface.js";
+import { useWallpaperStore } from "@/features/app-shell/wallpaper/store/wallpaperStore.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import "@lcode/ui/styles.css";
 
 const query = new URLSearchParams(location.search);

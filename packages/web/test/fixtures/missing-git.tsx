@@ -2,12 +2,12 @@ import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { GIT_NOT_AVAILABLE_ERROR_CODE, type GitRepositorySummary } from "@lcode/shared";
 import type { IModelSelectionService } from "@lcode/services";
-import { getWorkspaceGitSummary } from "@/hooks/useGitRepository.js";
-import { ModelSelectionLoadErrorNotice } from "@/root/ModelSelectionLoadErrorNotice.js";
-import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { applyTheme } from "@/useTheme.js";
-import "@/styles.css";
+import { getWorkspaceGitSummary } from "@/features/git/hooks/useGitRepository.js";
+import { ModelSelectionLoadErrorNotice } from "@/features/app-shell/bootstrap/ModelSelectionLoadErrorNotice.js";
+import { useModelSelectionServiceView } from "@/features/settings/providers/hooks/useModelSelectionView.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { applyTheme } from "@/styles/useTheme.js";
+import "@/styles/index.css";
 
 const english = new URLSearchParams(location.search).has("english");
 applyTheme(english ? "zai-dark" : "zai-light");

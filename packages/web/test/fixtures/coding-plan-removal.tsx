@@ -3,11 +3,11 @@ import { createRoot } from "react-dom/client";
 import type { IServiceAccessor } from "@lcode/services";
 import type { IPlatformService } from "@lcode/shared";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
-import { applyTheme } from "@/useTheme.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { ModelProviderSection } from "@/features/settings/providers/ModelProviderSection.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import { fixture } from "./model-provider-settings-service.js";
 
 applyTheme(new URLSearchParams(location.search).has("light") ? "zai-light" : "zai-dark");

@@ -7,25 +7,25 @@ import {
   type AppSettings,
   type RemoteTarget,
 } from "@lcode/shared";
-import { ServiceProvider, useServices } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import type { WorkspaceTabState } from "@/store/tabStore.js";
+import { ServiceProvider, useServices } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import {
   registerRemoteWorkspaceSession,
   useRemoteWorkspaceSessionStore,
-} from "@/store/remoteWorkspaceSessionStore.js";
-import { SessionConfigurationSection } from "@/settings/SessionConfigurationSection.js";
-import { useDraftConfigControl } from "@/v4/composer/useDraftConfigControl.js";
-import { useDraftSessionPrewarm } from "@/v4/composer/useDraftSessionPrewarm.js";
-import { shouldDeferDraftRuntime } from "@/v4/composer/draftRuntimeStartupPolicy.js";
-import { createComposerSubmissionConfig } from "@/v4/composer/composerSubmissionConfig.js";
+} from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { SessionConfigurationSection } from "@/features/settings/prompts-memory/SessionConfigurationSection.js";
+import { useDraftConfigControl } from "@/features/composer/core/useDraftConfigControl.js";
+import { useDraftSessionPrewarm } from "@/features/composer/core/useDraftSessionPrewarm.js";
+import { shouldDeferDraftRuntime } from "@/features/composer/core/draftRuntimeStartupPolicy.js";
+import { createComposerSubmissionConfig } from "@/features/composer/core/composerSubmissionConfig.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { applyTheme } from "@/useTheme.js";
+import { applyTheme } from "@/styles/useTheme.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const english = new URLSearchParams(location.search).has("english");
 const locale = english ? "en-US" : "zh-CN";

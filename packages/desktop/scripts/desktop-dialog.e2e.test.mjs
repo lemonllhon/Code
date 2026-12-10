@@ -15,8 +15,8 @@ test("desktop lightweight dialogs render shared @lcode/ui controls and typed IPC
   const entrySource = `
     import { createElement, useCallback, useEffect, useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { DesktopAboutDialogView, DesktopEndpointPromptView } from ${JSON.stringify(resolve(rendererSrcDir, "DesktopDialogViews.tsx"))};
-    import { DesktopForceUpdateView } from ${JSON.stringify(resolve(rendererSrcDir, "DesktopForceUpdateView.tsx"))};
+    import { DesktopAboutDialogView, DesktopEndpointPromptView } from ${JSON.stringify(resolve(rendererSrcDir, "windows/dialog/DesktopDialogViews.tsx"))};
+    import { DesktopForceUpdateView } from ${JSON.stringify(resolve(rendererSrcDir, "windows/dialog/DesktopForceUpdateView.tsx"))};
 
     function Harness() {
       const [state, setState] = useState(window.__initialDialogState);

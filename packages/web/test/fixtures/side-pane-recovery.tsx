@@ -1,38 +1,38 @@
 /* eslint-disable max-lines -- 侧栏恢复夹具共用同一次会话投影，以便覆盖真实的标签与工作区切换。 */
-import { applyTheme } from "@/useTheme.js";
-import { THEME_OPTIONS } from "@/themeConfig.js";
-import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
-import { publishSelectionSideChatCreation } from "@/lib/selectionSideChatCreation.js";
+import { applyTheme } from "@/styles/useTheme.js";
+import { THEME_OPTIONS } from "@/styles/themeConfig.js";
+import { pendingCommandRegistry } from "@/features/conversation/transport/pendingCommandRegistry.js";
+import { publishSelectionSideChatCreation } from "@/features/conversation/model/selectionSideChatCreation.js";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IBroadcastService, IServiceAccessor } from "@lcode/services";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { useWorkspaceGitState } from "@/hooks/useWorkspaceGitState.js";
-import { useAppPanels } from "@/hooks/useAppPanels.js";
-import { useNarrowWebLayout } from "@/hooks/useNarrowWebLayout.js";
-import { WorkspaceHeaderActionSection } from "@/WorkspaceHeaderSections/WorkspaceHeaderActionSection.js";
-import { AnimatedSidePanePanel } from "@/app-shell/AnimatedSidePanePanel.js";
+import { useWorkspaceGitState } from "@/features/git/hooks/useWorkspaceGitState.js";
+import { useAppPanels } from "@/features/app-shell/hooks/useAppPanels.js";
+import { useNarrowWebLayout } from "@/shared/hooks/useNarrowWebLayout.js";
+import { WorkspaceHeaderActionSection } from "@/features/app-shell/header/WorkspaceHeaderActionSection.js";
+import { AnimatedSidePanePanel } from "@/features/app-shell/side-pane/AnimatedSidePanePanel.js";
 import {
   WorkspaceBodyPanelGroup,
   WorkspaceShellSurface,
-} from "@/app-shell/WorkspaceShellSurface.js";
+} from "@/features/app-shell/layout/WorkspaceShellSurface.js";
 import { ResizablePanel } from "@/components/ui/resizable.js";
 import {
   worksetPreviewFixture,
   WorksetPreviewLinks,
   fixtureExecutionProps,
 } from "./side-pane-workset-preview.js";
-import { ToolCallBlock } from "@/ToolCallBlocks.js";
-import { useAnimatedResizablePanel } from "@/app-shell/useAnimatedResizablePanel.js";
-import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
-import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
-import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
+import { ToolCallBlock } from "@/features/tool-calls/ToolCallBlocks.js";
+import { useAnimatedResizablePanel } from "@/features/app-shell/side-pane/useAnimatedResizablePanel.js";
+import { acquireWorkspaceConnection } from "@/features/conversation/transport/workspaceConnectionRegistry.js";
+import { toolCallRowToLegacyNode } from "@/features/conversation/timeline/toolCallRowAdapter.js";
+import { useWorktreeLifecycleStore } from "@/features/worktree/store/worktreeLifecycleStore.js";
 import {
   services as base,
   metrics,
@@ -49,8 +49,9 @@ const browserGuestFixture = query.has("browser-guest");
 const platform = browserGuestFixture
   ? {
       ...basePlatform,
-      ...(await import("../../../desktop/src/renderer/src/desktopBrowserPlatformBridge.js"))
-        .desktopBrowserPlatformBridge,
+      ...(
+        await import("../../../desktop/src/renderer/src/platform/desktopBrowserPlatformBridge.js")
+      ).desktopBrowserPlatformBridge,
     }
   : basePlatform;
 const { readSession, reads, services: worksetServices } = worksetPreviewFixture(origin, base);

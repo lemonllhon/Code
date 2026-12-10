@@ -54,10 +54,10 @@ for (const mode of ["production", "development"])
           loader: "tsx",
           contents: `
       import React,{StrictMode}from'react';import{createRoot}from'react-dom/client';
-      import{PreviewPaneMediaContent}from ${source("previewPaneMediaContent.tsx")};
-      import{TerminalSession}from ${source("terminal/TerminalSession.tsx")};
+      import{PreviewPaneMediaContent}from ${source("features/preview/PreviewPaneMediaContent.tsx")};
+      import{TerminalSession}from ${source("features/terminal/TerminalSession.tsx")};
       import{PdfViewer}from ${source("components/ui/pdf-viewer.tsx")};
-      import{sidePaneTerminalSessionRegistry as registry}from ${source("terminal/sidePaneTerminalSessionRegistry.ts")};
+      import{sidePaneTerminalSessionRegistry as registry}from ${source("features/terminal/sidePaneTerminalSessionRegistry.ts")};
       window.registry=registry;window.mediaEvents=[];window.disposed=[];window.data=new Map();window.created=0;
       for(const method of ['pause','load']){const original=HTMLMediaElement.prototype[method];HTMLMediaElement.prototype[method]=function(...args){window.mediaEvents.push([method,this.getAttribute('data-resource-id'),this.getAttribute('src')]);return original.apply(this,args);};}
       const media=createRoot(document.getElementById('media'));window.renderMedia=(url,kind='video')=>media.render(React.createElement(StrictMode,null,React.createElement(PreviewPaneMediaContent,{source:{kind},loading:false,url,error:null,labels:{loading:'loading',unavailable:'unavailable',unsupported:'unsupported'},onMediaLoadedMetadata:()=>window.loaded=(window.loaded||0)+1})));
@@ -86,9 +86,9 @@ for (const mode of ["production", "development"])
             name: "ui-ports",
             setup(builder) {
               const stubs = {
-                "@/logger.js":
+                "@/shared/lib/logger.js":
                   "export const logger={info(){},debug(){},warn(){},error(){}};export const logMemoryDiagnostics=()=>{};",
-                "@/i18n/IntlProvider.js":
+                "@/shared/i18n/IntlProvider.js":
                   "export const useLCodeIntl=()=>({intl:{formatMessage:()=> 'exited'}});",
                 "@/components/ui/context-menu.js":
                   "import React from'react';export const ContextMenu=({children})=>children;export const ContextMenuTrigger=({children})=>children;export const ContextMenuContent=()=>null;export const ContextMenuItem=()=>null;",

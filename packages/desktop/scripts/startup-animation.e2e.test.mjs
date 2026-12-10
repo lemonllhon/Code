@@ -48,7 +48,10 @@ test(
     let actualMediaDecoded = false;
     await mkdir(artifacts, { recursive: true });
     const userData = await mkdtemp(resolve(artifacts, "user-data-"));
-    const mainEntry = resolve(desktopRoot, "src/renderer/src/main.tsx").replaceAll("\\", "/");
+    const mainEntry = resolve(desktopRoot, "src/renderer/src/entries/main.tsx").replaceAll(
+      "\\",
+      "/",
+    );
     const fixturePlugin = {
       name: "startup-business-fixture",
       enforce: "pre",

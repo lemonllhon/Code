@@ -7,9 +7,9 @@ import type {
   BackupVersion,
   IBackupLifecycleService,
 } from "@lcode/services";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { AutomaticBackupSettingsView } from "@/settings/AutomaticBackupSection.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { AutomaticBackupSettingsView } from "@/features/settings/backup/AutomaticBackupSection.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Select,

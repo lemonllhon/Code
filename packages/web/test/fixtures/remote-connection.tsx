@@ -2,13 +2,13 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ProviderSettingsView } from "@lcode/services";
 import type { IPlatformService, ProxyProfile, RemoteTarget } from "@lcode/shared";
-import { RemoteConnectionDialog } from "@/SSHDialog.js";
-import { ConfirmDialogHost } from "@/ConfirmDialog.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { RemoteConnectionDialog } from "@/features/remote-connection/SSHDialog.js";
+import { ConfirmDialogHost } from "@/shared/components/ConfirmDialog.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 import "@lcode/ui/styles.css";
 
 const attempts: {

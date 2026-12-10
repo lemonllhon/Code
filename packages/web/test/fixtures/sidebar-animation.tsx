@@ -1,9 +1,9 @@
 import { Profiler, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BorderBeam } from "border-beam";
-import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
+import { ScopedErrorBoundary } from "@/shared/components/ErrorBoundary.js";
 import { SidebarAnimationRows } from "./sidebar-animation-rows.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 let commits = 0;
 const trace: { phase: string; revision: number }[] = [];

@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ChatErrorBanner } from "@/ChatErrorBanner.js";
-import { ChatApiRetryStatus } from "@/chat-input-toolbar/display.js";
+import { ChatErrorBanner } from "@/features/conversation/components/ChatErrorBanner.js";
+import { ChatApiRetryStatus } from "@/features/composer/toolbar/ToolbarDisplay.js";
 import { Button } from "@/components/ui/button.js";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { normalizeLCodeUiError } from "@/lib/lcodeUiError.js";
-import { applyTheme } from "@/useTheme.js";
-import "@/styles.css";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { normalizeLCodeUiError } from "@/shared/lib/lcodeUiError.js";
+import { applyTheme } from "@/styles/useTheme.js";
+import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 localStorage.setItem("lcode-locale-preference", params.get("locale") ?? "zh-CN");

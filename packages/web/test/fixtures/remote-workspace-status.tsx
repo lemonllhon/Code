@@ -10,24 +10,24 @@ import {
   CONTROLLER_TASKS_INDEX_TOPIC,
   type ControllerResyncResult,
 } from "@lcode/shared/lcode-protocol-v4";
-import { WorkspaceSidebarItem } from "@/WorkspaceSidebarItem.js";
-import { WorkspaceTimelineTasksSection } from "@/WorkspaceTimelineTasksSection.js";
-import { WorkspacePinnedTasksSection } from "@/WorkspacePinnedTasksSection.js";
-import { useGlobalTaskList } from "@/hooks/useGlobalTaskList.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { WorkspaceSidebarItem } from "@/features/sidebar/WorkspaceSidebarItem.js";
+import { WorkspaceTimelineTasksSection } from "@/features/sidebar/tasks/WorkspaceTimelineTasksSection.js";
+import { WorkspacePinnedTasksSection } from "@/features/sidebar/tasks/WorkspacePinnedTasksSection.js";
+import { useGlobalTaskList } from "@/features/sidebar/hooks/useGlobalTaskList.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { useRemoteTimelineTaskStore } from "@/store/remoteTimelineTaskStore.js";
-import { useRemotePinnedTaskStore } from "@/store/remotePinnedTaskStore.js";
-import { buildWorkspaceSessionKey } from "@/lib/remoteWorkspaceHistory.js";
-import type { WorkspaceTabState } from "@/store/tabStore.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { useRemoteTimelineTaskStore } from "@/features/remote-connection/store/remoteTimelineTaskStore.js";
+import { useRemotePinnedTaskStore } from "@/features/remote-connection/store/remotePinnedTaskStore.js";
+import { buildWorkspaceSessionKey } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
 import { platform } from "./git-backup-platform.js";
-import "@/styles.css";
+import "@/styles/index.css";
 
 const noop = () => {};
 const subscribe = () => ({ dispose: noop });

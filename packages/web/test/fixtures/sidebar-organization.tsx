@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- 隔离 IO 夹具集中维护项目、远端历史及目录错误，保持真实 Root hook 的状态流转路径。 */
-import { useLCodeStore } from "@/store/StoreProvider.js";
+import { useLCodeStore } from "@/shared/store/StoreProvider.js";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,26 +15,26 @@ import {
   applySidebarMutations,
   SidebarSectionLimitError,
 } from "../../../services/src/sidebar-organization/domain/transition.js";
-import { WorkspaceSidebar } from "@/WorkspaceSidebar.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { isWorkspaceTab } from "@/store/tabStore.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { WorkspaceSidebar } from "@/features/sidebar/WorkspaceSidebar.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { TabStoreProvider, useTabStoreApi } from "@/features/app-shell/store/TabStoreProvider.js";
+import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import {
   createHistoryRemovalFixture,
   SavedHistoryFixture,
   type HistoryRemovalActions,
 } from "./sidebar-history-removal.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { createProjectWorkspacePreparation } from "@/hooks/useProjectWorkspacePreparation.js";
-import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
-import { useWorktreeSettingsNavigation } from "@/store/worktreeSidebarStore.js";
-import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
-import { ConfirmDialogHost } from "@/ConfirmDialog.js";
+import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { createProjectWorkspacePreparation } from "@/features/sidebar/hooks/useProjectWorkspacePreparation.js";
+import { useWorktreeLifecycleStore } from "@/features/worktree/store/worktreeLifecycleStore.js";
+import { useWorktreeSettingsNavigation } from "@/features/worktree/store/worktreeSidebarStore.js";
+import { usePaneLayoutStore } from "@/features/conversation/workbench/paneLayoutStore.js";
+import { ConfirmDialogHost } from "@/shared/components/ConfirmDialog.js";
 import { platform } from "./git-backup-platform.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
 import { createSidebarFixtureData } from "./sidebar-organization-data.js";
@@ -43,7 +43,7 @@ import { installSidebarExecutionSets } from "./sidebar-execution-set-service.js"
 import { installMemberReuseFixture } from "./sidebar-member-reuse-fixture.js";
 import { installSidebarMenuServices } from "./worktree-sidebar-menu-service.js";
 import { installSidebarBasesFixture, SidebarBasesFixture } from "./sidebar-collaboration-bases.js";
-import "@/styles.css";
+import "@/styles/index.css";
 import {
   installMigrationCompletion,
   MigrationCompletionFixture,

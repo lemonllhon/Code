@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ConversationRow } from "@lcode/shared/lcode-protocol-v4";
-import { ConversationRowView } from "@/v4/ConversationRowView.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
+import { ConversationRowView } from "@/features/conversation/timeline/ConversationRowView.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
 
 const text = Array.from({ length: 2256 }, (_, index) => `fragment-${index} `).join("");
 const context = {

@@ -33,3 +33,31 @@
    - `pnpm architecture:check --changed` 零新增违规；
    - `pnpm --filter @lcode/web build` 与 `pnpm --filter @lcode/desktop build:no-runtime-assets` 构建通过；
    - 定向单测（`WorkspaceHelpMenuButton.retirement.test.ts`、`styles.*.test.ts`、`test:renderer` 等）与许可材料校验通过。
+
+## 4. 第三阶段：目录架构重组、路径归一化与循环依赖消除
+
+### 4.1 分层目标目录架构
+
+1. **全局样式与主题层（`packages/ui/src/styles/`）**：
+   - 将原 3,426 行 `styles.css` 按职责拆分为 `styles/index.css`（Tailwind v4 主入口与 `@source`/`@custom-variant`）、`styles/tokens.css`（`@theme` 设计令牌与基础明暗色板）、`styles/themes.css`（8 套具名主题色板）、`styles/base.css`（全局 Reset、表单归一化、基础与浮层滚动条、窗口隐藏/失焦动画暂停）、`styles/vendors.css`（Streamdown/KaTeX/Xterm/PPTX 第三方视图覆写与通用过渡），并将 1,028 行工作流专属样式下沉至 `features/workflow/workflow.css`（由 `styles/index.css` 统一聚合以保持 `@lcode/ui/styles.css` 级联顺序不变）。
+   - 收敛 `styles/controls.css`、`styles/themeConfig.ts`、`styles/useTheme.ts`、`styles/uiFontSize.ts`，同步更新 `packages/ui/package.json#exports`。
+2. **基础通用层（`packages/ui/src/shared/` + `packages/ui/src/components/{ui,controls}/`）**：
+   - `components/ui/` 与 `components/controls/` 原位保留以兼容三方基元边界与 `@lcode/ui/controls` 契约，消除冗余的 `components/lib/utils.ts`（统一至 `shared/lib/utils.ts`）。
+   - `shared/{components,hooks,lib,store,i18n,types,assets}` 收敛无特定业务域耦合的基础容器组件、DI 服务/平台访问 Hooks、纯工具函数、全局根 Store 与弹窗基础设施、国际化词条、全局 `.d.ts` 声明及公共静态资源。
+3. **业务领域层（`packages/ui/src/features/<domain>/`）**：
+   - 将原根目录平铺文件、`hooks/`、`lib/`、`store/`、`v4/`、`app-shell/`、`settings/` 等按 20 个高内聚业务域归拢：`app-shell`、`conversation`、`composer`、`tool-calls`、`workflow`、`sidebar`、`file-explorer`、`preview`、`git`、`worktree`、`terminal`、`browser-use`、`remote-connection`、`command-center`、`settings`（含 `shell`、`general`、`appearance`、`providers`、`plugins-mcp`、`automations`、`prompts-memory`、`remote-control`、`backup`、`usage-stats`、`worktree-git` 子域）、`onboarding`、`pet-market`、`feedback`、`cua-permission`、`resource-manager`。
+   - 统一目录名为 `kebab-case`，修正平铺组件命名大小写不一致（如 `previewPane*.tsx` → `PreviewPane*.tsx`、`ModelTrajectory*.ts` 纯逻辑文件 → `modelTrajectory*.ts`、`ToolCallBlocks/renderers/*` 组件 → `*ToolRenderer.tsx`）。
+4. **宿主接入层（`packages/web/src/` 与 `packages/desktop/src/renderer/`）**：
+   - `@lcode/web`：从 `src/main.tsx` 抽离 `src/app/createWebPlatform.ts`（使 `main.tsx` 降至 400 行以内并移除 `max-lines` 豁免），宿主模块收敛至 `src/app/`，三大独立路由域归入 `src/features/{auth,remote-pairing,share}/`。
+   - `@lcode/desktop` Renderer：保留 4 个窗口根 `.html` 位置不变，将 TS 启动入口统一收敛至 `src/renderer/src/entries/`，桌面平台桥接与会话服务归入 `src/renderer/src/platform/`，辅助窗口视图与样式归入 `src/renderer/src/windows/{dialog,cua-permission}/`，保留 `src/renderer/src/startup/`。
+
+### 4.2 路径归一化与循环依赖消除
+
+1. **导入路径归一化**：
+   - `@lcode/ui` 包内所有跨子目录导入（原 `../`、`../../` 等向上相对导入）统一归一化为 `@/...` 别名（保留 NodeNext `.js` 后缀；Web Worker / 静态资源的 `new URL("./...", import.meta.url)` 按新物理位置精确重算相对路径）；同目录紧邻文件保持 `./sibling.js`。
+   - `@lcode/web` 与 `@lcode/desktop` Renderer 严禁跨包使用 `@/` 深层导入 UI 源码，继续 100% 走 `@lcode/ui` 公开 `exports`；包内相对导入按新层级重算。
+2. **消除全部 8 组生产运行时循环依赖**：
+   - **工具调用渲染器 5 组循环**：新增 `features/tool-calls/core/ToolRendererContext.tsx` 注入嵌套工具调用块渲染能力，解除 `agent`、`explore`、`changes-group`、`execute-group`、`cua-group` 对顶层 `ToolCallBlocks.tsx` 的反向值级导入。
+   - **远程同步弹窗 3 组循环**：将 `RemoteSyncActions.tsx` 与 `Remote{Mcp,Plugin,Skill}SyncDialog.tsx` 共享的动作类型与辅助函数下沉至 `features/settings/remote-control/remoteSyncShared.ts`，解除双向值级耦合。
+3. **工程清单与门禁同步**：
+   - 同步更新 `packages/ui/package.json`、根 `package.json`、`packages/ui/components.json`、`knip.ts`、`.oxlintrc.json`、`.gitignore`（移除过时的 `/packages/ui/src/lib/*` 历史屏蔽段）、`.gitattributes`、`.github/workflows/startup-animation.yml`、`.architecture-legacy-file-limits.json`、`third-party/copied-components.json`、测试脚本（`scripts/*.mjs`、`packages/desktop/scripts/*`、`packages/web/test/**`）及第三方许可声明（`THIRD-PARTY-NOTICES.md`、`third-party/inventory.json`）。

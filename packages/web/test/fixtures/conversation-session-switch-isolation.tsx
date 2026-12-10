@@ -10,19 +10,19 @@ import {
   type TopicFrameDeliveryKind,
 } from "@lcode/shared/lcode-protocol-v4";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { DesktopPetProvider } from "@/pet-market/DesktopPetProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
-import { SessionPane } from "@/v4/SessionPane.js";
-import type { ConversationTransport } from "@/v4/transport.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { DesktopPetProvider } from "@/features/pet-market/DesktopPetProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { SessionDataLayer } from "@/features/conversation/transport/sessionDataLayer.js";
+import { SessionPane } from "@/features/conversation/timeline/SessionPane.js";
+import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
 import {
   V4ConversationContext,
   type V4ConversationContextValue,
-} from "@/v4/V4ConversationContext.js";
+} from "@/features/conversation/timeline/V4ConversationContext.js";
 import {
   conversation as baseConversation,
   conversationContext,

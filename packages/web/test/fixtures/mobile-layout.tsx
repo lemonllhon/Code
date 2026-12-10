@@ -1,10 +1,10 @@
 /// <reference types="vite/client" />
 import { useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
-import type { GitPaneRepositoryState } from "@/hooks/useGitRepository.js";
-import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
-import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
-import { WorkspaceHeader } from "@/WorkspaceHeader.js";
+import type { GitPaneRepositoryState } from "@/features/git/hooks/useGitRepository.js";
+import { DesktopWindowFrame } from "@/features/app-shell/window-chrome/DesktopWindowFrame.js";
+import { DesktopTopOverlay } from "@/features/app-shell/window-chrome/DesktopTopOverlay.js";
+import { WorkspaceHeader } from "@/features/app-shell/header/WorkspaceHeader.js";
 import {
   WorkspaceShellSurface,
   WorkspaceSidebarPanel,
@@ -12,14 +12,14 @@ import {
   WorkspaceBodyPanelGroup,
   WorkspaceDrawerBackdrop,
   WorkspaceTopNavigation,
-} from "@/app-shell/WorkspaceShellSurface.js";
-import { WorkspacePanelDrawer } from "@/app-shell/WorkspacePanelDrawer.js";
-import { AnimatedSidePanePanel } from "@/app-shell/AnimatedSidePanePanel.js";
-import { AnimatedTerminalPanel } from "@/app-shell/AnimatedTerminalPanel.js";
-import { useAnimatedResizablePanel } from "@/app-shell/useAnimatedResizablePanel.js";
+} from "@/features/app-shell/layout/WorkspaceShellSurface.js";
+import { WorkspacePanelDrawer } from "@/features/app-shell/layout/WorkspacePanelDrawer.js";
+import { AnimatedSidePanePanel } from "@/features/app-shell/side-pane/AnimatedSidePanePanel.js";
+import { AnimatedTerminalPanel } from "@/features/app-shell/side-pane/AnimatedTerminalPanel.js";
+import { useAnimatedResizablePanel } from "@/features/app-shell/side-pane/useAnimatedResizablePanel.js";
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable.js";
-import { useAppPanels } from "@/hooks/useAppPanels.js";
-import { useNarrowWebLayout } from "@/hooks/useNarrowWebLayout.js";
+import { useAppPanels } from "@/features/app-shell/hooks/useAppPanels.js";
+import { useNarrowWebLayout } from "@/shared/hooks/useNarrowWebLayout.js";
 import { Button } from "@/components/ui/button.js";
 import {
   DropdownMenu,
@@ -28,16 +28,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider, useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { DiffsWorkerPoolProvider } from "@/root/DiffsWorkerPoolProvider.js";
-import { SettingsPage } from "@/SettingsPage.js";
-import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
-import { connectProviderSettingsSnapshot } from "@/lib/providerSettingsSnapshot.js";
-import { V4ConversationContext } from "@/v4/V4ConversationContext.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { DiffsWorkerPoolProvider } from "@/features/preview/workers/DiffsWorkerPoolProvider.js";
+import { SettingsPage } from "@/features/settings/shell/SettingsPage.js";
+import { setPendingSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
+import { connectProviderSettingsSnapshot } from "@/features/settings/providers/model/providerSettingsSnapshot.js";
+import { V4ConversationContext } from "@/features/conversation/timeline/V4ConversationContext.js";
 import { Controls, FixtureConversation, RowsFixture } from "./mobile-layout-content.js";
 import { FocusScrollProbe } from "./mobile-layout-focus-scroll.js";
 import {

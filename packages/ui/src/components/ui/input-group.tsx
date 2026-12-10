@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 import { Button } from "./button.js";
 import { Input, type InputProps } from "./input.js";
 import { Textarea } from "./textarea.js";

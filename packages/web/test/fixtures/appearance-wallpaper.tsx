@@ -2,9 +2,9 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { appSettingsSchema, type IPlatformService } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Select,
@@ -13,14 +13,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.js";
-import { AppearanceSectionContent } from "@/settingsCodePreview.js";
-import { WallpaperSettingsSection } from "@/settings/WallpaperSettingsSection.js";
-import { StartupAnimationSettingsSection } from "@/settings/StartupAnimationSettingsSection.js";
-import { PetSettingsSection } from "@/settings/PetSettingsSection.js";
-import { WorkspaceShellSurface } from "@/app-shell/WorkspaceShellSurface.js";
-import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
-import { useWallpaperStore } from "@/store/wallpaperStore.js";
-import { applyTheme, type Theme } from "@/useTheme.js";
+import { AppearanceSectionContent } from "@/features/settings/appearance/SettingsCodePreview.js";
+import { WallpaperSettingsSection } from "@/features/settings/appearance/WallpaperSettingsSection.js";
+import { StartupAnimationSettingsSection } from "@/features/settings/appearance/StartupAnimationSettingsSection.js";
+import { PetSettingsSection } from "@/features/settings/general/PetSettingsSection.js";
+import { WorkspaceShellSurface } from "@/features/app-shell/layout/WorkspaceShellSurface.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
+import { useWallpaperStore } from "@/features/app-shell/wallpaper/store/wallpaperStore.js";
+import { applyTheme, type Theme } from "@/styles/useTheme.js";
 import "@lcode/ui/styles.css";
 
 let settings = appSettingsSchema.parse({});

@@ -17,10 +17,13 @@ if (!baseline || !/^[0-9a-f]{7,40}$/.test(baseline))
 const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("tsup"))("esbuild");
 const root = resolve(desktopRoot, "../..");
-const provider = resolve(root, "packages/ui/src/root/DiffsWorkerPoolProvider.tsx");
+const provider = resolve(
+  root,
+  "packages/ui/src/features/preview/workers/DiffsWorkerPoolProvider.tsx",
+);
 const { stdout: before } = await promisify(execFile)(
   "git",
-  ["show", `${baseline}:packages/ui/src/root/DiffsWorkerPoolProvider.tsx`],
+  ["show", `${baseline}:packages/ui/src/features/preview/workers/DiffsWorkerPoolProvider.tsx`],
   { cwd: root, windowsHide: true },
 );
 const after = await readFile(provider, "utf8");
@@ -30,7 +33,7 @@ let server, electron;
 const samples = [];
 try {
   await build({
-    entryPoints: [resolve(root, "packages/ui/src/workers/diffs.worker.ts")],
+    entryPoints: [resolve(root, "packages/ui/src/features/preview/workers/diffs.worker.ts")],
     outfile: join(directory, "worker.js"),
     bundle: true,
     platform: "browser",
@@ -74,11 +77,11 @@ try {
               resolveDir: resolve(provider, ".."),
             }));
             const stubs = {
-              "@/store/StoreProvider.js":
+              "@/shared/store/StoreProvider.js":
                 "export const useLCodeStore=selector=>selector({codePreviewSettings:{lightTheme:'github-light',darkTheme:'github-dark'}});",
-              "@/store/index.js":
+              "@/shared/store/index.js":
                 "export const DEFAULT_CODE_PREVIEW_SETTINGS={lightTheme:'github-light',darkTheme:'github-dark'};",
-              "@/logger.js":
+              "@/shared/lib/logger.js":
                 "export const logMemoryDiagnostics=()=>{};export const logger={debug(){},info(){},warn(){},error(){}};",
             };
             builder.onResolve({ filter: /.*/ }, (args) =>

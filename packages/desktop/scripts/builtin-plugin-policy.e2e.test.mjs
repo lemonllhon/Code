@@ -44,9 +44,9 @@ test(
         resolveDir: desktopRoot,
         contents: `
       import React from 'react';import {createRoot} from 'react-dom/client';
-      import {PluginStoreItemMenu} from ${modulePath("settings/PluginStoreCard.tsx")};
-      import {PluginStoreDetailView,PluginStoreAdvancedSection} from ${modulePath("settings/PluginStoreDetailView.tsx")};
-      import {PluginDetailRow} from ${modulePath("settings/InstalledPluginManagement.tsx")};
+      import {PluginStoreItemMenu} from ${modulePath("features/settings/plugins-mcp/PluginStoreCard.tsx")};
+      import {PluginStoreDetailView,PluginStoreAdvancedSection} from ${modulePath("features/settings/plugins-mcp/PluginStoreDetailView.tsx")};
+      import {PluginDetailRow} from ${modulePath("features/settings/plugins-mcp/InstalledPluginManagement.tsx")};
       import {TooltipProvider} from ${modulePath("components/ui/tooltip.tsx")};
       window.actions=[];const root=createRoot(document.getElementById('root'));
       const base={id:${JSON.stringify(plugin.id)},name:'computer-use',marketplace:'lcode-plugins-official',installed:true,restorable:false,orphaned:false,info:{source:'official',enabled:true}};
@@ -71,7 +71,7 @@ test(
         {
           name: "intl-port",
           setup(builder) {
-            builder.onResolve({ filter: /openWorkspacePageThemeHero\.js$/ }, () => ({
+            builder.onResolve({ filter: /OpenWorkspacePageThemeHero\.js$/ }, () => ({
               path: "theme-hero",
               namespace: "theme-port",
             }));
@@ -79,12 +79,12 @@ test(
               contents: "export const ThemeHeroVisual=()=>null;",
               loader: "js",
             }));
-            builder.onResolve({ filter: /^@\/i18n\/IntlProvider\.js$/ }, () => ({
+            builder.onResolve({ filter: /^@\/shared\/i18n\/IntlProvider\.js$/ }, () => ({
               path: "intl",
               namespace: "ports",
             }));
             builder.onLoad({ filter: /.*/, namespace: "ports" }, () => ({
-              contents: `import messages from ${modulePath("i18n/locales/zh-CN.ts")}; export const useLCodeIntl=()=>({locale:'zh-CN',intl:{formatMessage:({id})=>messages[id]??id}});`,
+              contents: `import messages from ${modulePath("shared/i18n/locales/zh-CN.ts")}; export const useLCodeIntl=()=>({locale:'zh-CN',intl:{formatMessage:({id})=>messages[id]??id}});`,
               loader: "js",
               resolveDir: desktopRoot,
             }));

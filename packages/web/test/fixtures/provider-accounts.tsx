@@ -1,4 +1,4 @@
-import "@/styles.css";
+import "@/styles/index.css";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IPlatformService } from "@lcode/shared";
@@ -11,19 +11,19 @@ import {
   navigationScenario,
   scrollScenario,
 } from "./provider-accounts-service.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ProviderTemplatePicker } from "@/settings/model-provider-section/ProviderTemplatePicker.js";
-import { ModelProviderSectionDetail } from "@/settings/model-provider-section/Detail.js";
-import { ModelProviderSectionLayout } from "@/settings/model-provider-section/SectionLayout.js";
-import { useProviderDetailFeedback } from "@/settings/model-provider-section/ProviderDetailFeedback.js";
-import { useModelProviders } from "@/hooks/useModelProviders.js";
-import { useProviderAccountsDialog } from "@/hooks/useProviderAccountsDialog.js";
-import { ProxySettingsSection } from "@/settings/ProxySettingsSection.js";
-import { ProviderAccountsDialog } from "@/settings/model-provider-section/ProviderAccountsDialog.js";
-import { applyTheme } from "@/useTheme.js";
+import { ProviderTemplatePicker } from "@/features/settings/providers/section/ProviderTemplatePicker.js";
+import { ModelProviderSectionDetail } from "@/features/settings/providers/section/Detail.js";
+import { ModelProviderSectionLayout } from "@/features/settings/providers/section/SectionLayout.js";
+import { useProviderDetailFeedback } from "@/features/settings/providers/section/ProviderDetailFeedback.js";
+import { useModelProviders } from "@/features/settings/providers/hooks/useModelProviders.js";
+import { useProviderAccountsDialog } from "@/features/settings/providers/hooks/useProviderAccountsDialog.js";
+import { ProxySettingsSection } from "@/features/settings/providers/ProxySettingsSection.js";
+import { ProviderAccountsDialog } from "@/features/settings/providers/section/ProviderAccountsDialog.js";
+import { applyTheme } from "@/styles/useTheme.js";
 applyTheme(
   new URLSearchParams(location.search).get("theme") === "light" ? "zai-light" : "zai-dark",
 );

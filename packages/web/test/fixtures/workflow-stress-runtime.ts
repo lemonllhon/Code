@@ -5,9 +5,9 @@ import {
   type ConversationTopicFrame,
   type V4ConversationResyncResult,
 } from "@lcode/shared/lcode-protocol-v4";
-import { ConversationProjectionStore } from "@/v4/conversationProjectionStore.js";
-import type { ConversationTransport } from "@/v4/transport.js";
-import type { SessionLease } from "@/v4/sessionDataLayer.js";
+import { ConversationProjectionStore } from "@/features/conversation/timeline/conversationProjectionStore.js";
+import type { ConversationTransport } from "@/features/conversation/transport/transport.js";
+import type { SessionLease } from "@/features/conversation/transport/sessionDataLayer.js";
 import { emptyStressSnapshot, StressSource } from "./workflow-stress-data.js";
 import { StressBrowserMetrics } from "./workflow-stress-metrics.js";
 

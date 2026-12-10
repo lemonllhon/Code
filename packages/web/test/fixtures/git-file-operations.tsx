@@ -2,20 +2,23 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IBroadcastService, IGitService, IServiceAccessor } from "@lcode/services";
 import type { GitChangeSourceId, GitPublishState } from "@lcode/shared";
-import { GitPane } from "@/GitPane.js";
+import { GitPane } from "@/features/git/pane/GitPane.js";
 import { BranchProbe } from "./git-file-operations-branch.js";
 import { createFileRefreshProbe } from "./git-file-operations-refresh.js";
-import { useGitRepository } from "@/hooks/useGitRepository.js";
-import { useGitAutoRefresh } from "@/hooks/useGitAutoRefresh.js";
-import type { GitPaneFileChange, GitPaneRepositoryState } from "@/hooks/useGitRepository.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { StoreProvider } from "@/store/StoreProvider.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { useGitRepository } from "@/features/git/hooks/useGitRepository.js";
+import { useGitAutoRefresh } from "@/features/git/hooks/useGitAutoRefresh.js";
+import type {
+  GitPaneFileChange,
+  GitPaneRepositoryState,
+} from "@/features/git/hooks/useGitRepository.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { StoreProvider } from "@/shared/store/StoreProvider.js";
+import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { DiffsWorkerPoolProvider } from "@/root/DiffsWorkerPoolProvider.js";
+import { DiffsWorkerPoolProvider } from "@/features/preview/workers/DiffsWorkerPoolProvider.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 

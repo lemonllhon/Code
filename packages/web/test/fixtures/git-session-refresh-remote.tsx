@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { IServiceAccessor } from "@lcode/services";
-import { useActiveExecutionWorkspace } from "@/hooks/useActiveExecutionWorkspace.js";
-import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
+import { useActiveExecutionWorkspace } from "@/features/worktree/hooks/useActiveExecutionWorkspace.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import { useWorktreeLifecycleStore } from "@/features/worktree/store/worktreeLifecycleStore.js";
 import { origin, services } from "./git-session-refresh-runtime.js";
 
 let hold = false;

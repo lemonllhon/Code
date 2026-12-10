@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor } from "@lcode/services";
 import { appSettingsSchema } from "@lcode/shared";
-import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { ServiceProvider } from "@/hooks/useServices.js";
-import { useSettings } from "@/hooks/useSettingService.js";
-import { usePetDisplaySettings } from "@/hooks/usePetDisplaySettings.js";
+import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
+import { usePetDisplaySettings } from "@/features/pet-market/hooks/usePetDisplaySettings.js";
 import {
   FileDisplayInline,
   FileDisplayIcon,
   createFileDisplayDom,
   resolveFileDisplayDescriptor,
-} from "@/lib/fileDisplay.js";
+} from "@/features/file-explorer/model/FileDisplay.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
 import { platform as defaultPlatform } from "./git-backup-platform.js";
 

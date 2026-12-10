@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme, THEME_OPTIONS } from "@lcode/ui/useTheme";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { WorkflowAgentFace } from "@/components/workflow-timeline/WorkflowAgentFace.js";
-import { WorkflowAgentPill } from "@/components/workflow-timeline/WorkflowAgentPill.js";
-import { WorkflowMoreRow } from "@/components/workflow-timeline/WorkflowMoreRow.js";
-import { AvatarCluster } from "@/app-shell/WorkflowRunSpineParts.js";
-import type { StepRunStatus } from "@/components/workflow-graph/types.js";
-import type { TimelinePill } from "@/components/workflow-timeline/timeline-model.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { WorkflowAgentFace } from "@/features/workflow/timeline/WorkflowAgentFace.js";
+import { WorkflowAgentPill } from "@/features/workflow/timeline/WorkflowAgentPill.js";
+import { WorkflowMoreRow } from "@/features/workflow/timeline/WorkflowMoreRow.js";
+import { AvatarCluster } from "@/features/workflow/run-pane/WorkflowRunSpineParts.js";
+import type { StepRunStatus } from "@/features/workflow/graph/types.js";
+import type { TimelinePill } from "@/features/workflow/timeline/timeline-model.js";
 import { checkReducedAvatarMotion, checkWorkflowAvatars } from "./workflow-avatar-checks.js";
 import "@lcode/ui/styles.css";
 

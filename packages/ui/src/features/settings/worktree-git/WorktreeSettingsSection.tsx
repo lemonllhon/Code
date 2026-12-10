@@ -1,0 +1,333 @@
+import { WorktreeSettingsProject } from "./WorktreeSettingsProject.js";
+import { useMemo, useState } from "react";
+import type { CreateTaskRequest } from "@/features/app-shell/layout/types.js";
+import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { useSidebarWorktrees } from "@/features/sidebar/hooks/useSidebarWorktrees.js";
+import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
+import { useSettings } from "@/shared/hooks/useSettingService.js";
+import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
+import {
+  resolveWorktreeManagementProjects,
+  resolveWorktreeManagementScopes,
+  findWorktreeManagementProject,
+} from "@/features/worktree/model/worktreeManagementProjects.js";
+import { buildWorkspaceServiceLookup } from "@/features/app-shell/model/workspaceServiceResolver.js";
+import { WorktreeSettingsContext } from "./WorktreeSettingsContext.js";
+import { useSidebarExecutionSets } from "@/features/sidebar/hooks/useSidebarExecutionSets.js";
+import { useWorktreeSettingsNavigation } from "@/features/worktree/store/worktreeSidebarStore.js";
+import { ServiceProvider } from "@/shared/hooks/useServices.js";
+
+export function WorktreeSettingsSection({
+  section,
+  workspaceTabs,
+  activeWorkspacePath,
+  activeWorkspaceIdentity,
+  isDesktop,
+  onCreateTask,
+  onBack,
+  onSectionChange,
+}: {
+  section: "worktrees" | "environments";
+  workspaceTabs: WorkspaceTabState[];
+  activeWorkspacePath?: string | null;
+  activeWorkspaceIdentity?: string;
+  isDesktop?: boolean;
+  onCreateTask?: (request?: CreateTaskRequest) => void;
+  onBack?: () => void;
+  onSectionChange: (section: "worktrees" | "environments") => void;
+}) {
+  const { intl } = useLCodeIntl();
+  const [hostScope, setHostScope] = useState(false);
+  const [view, setView] = useState<"general" | "worktrees" | "executionSets">("worktrees");
+  const base = useBaseWorkspaceServices();
+  const { settings, error: settingsError } = useSettings(base);
+  const sessionsById = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
+  const sessionIdByWorkspaceIdentity = useRemoteWorkspaceSessionStore(
+    (state) => state.sessionIdByWorkspaceIdentity,
+  );
+  const sessionIdByWorkspacePath = useRemoteWorkspaceSessionStore(
+    (state) => state.sessionIdByWorkspacePath,
+  );
+  const target = useWorktreeSettingsNavigation((state) => state.target);
+  const select = useWorktreeSettingsNavigation((state) => state.select);
+  const sources = useMemo(
+    () =>
+      resolveWorktreeManagementProjects(settings, workspaceTabs, [], {
+        settings,
+        workspaceTabs,
+        worktreeEntries: [],
+        sessionsById,
+        sessionIdByWorkspaceIdentity,
+      }),
+    [settings, workspaceTabs, sessionsById, sessionIdByWorkspaceIdentity],
+  );
+  const requestedKey = target
+    ? target.workspaceIdentity?.trim() || target.workspacePath
+    : activeWorkspaceIdentity?.trim() || activeWorkspacePath;
+  const source =
+    findWorktreeManagementProject(
+      sources,
+      target ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
+    ) ?? (target ? undefined : sources[0]);
+  const projectScopes = useMemo(
+    () =>
+      source?.members ??
+      (target
+        ? [
+            {
+              ...target,
+              id: requestedKey!,
+              kind: "workspace" as const,
+              label: target.workspacePath,
+            },
+          ]
+        : []),
+    [source, target, requestedKey],
+  );
+  const current =
+    projectScopes.find(
+      (item) => (item.workspaceIdentity?.trim() || item.workspacePath) === requestedKey,
+    ) ?? projectScopes[0];
+  const scopes = useMemo(() => {
+    if (section === "environments") return projectScopes;
+    const members = sources.flatMap((project) => project.members);
+    // 依据：原选择器只改配置，列表未联动。先解析 attachment，再派生同 Host 范围，不遍历其它远端。
+    const lookup = buildWorkspaceServiceLookup(members, base, {
+      sessionsById,
+      sessionIdByWorkspaceIdentity,
+      sessionIdByWorkspacePath,
+    });
+    return resolveWorktreeManagementScopes(
+      members,
+      current,
+      section === "worktrees" && hostScope,
+      lookup,
+    );
+  }, [
+    sources,
+    current,
+    section,
+    projectScopes,
+    hostScope,
+    base,
+    sessionsById,
+    sessionIdByWorkspaceIdentity,
+    sessionIdByWorkspacePath,
+  ]);
+  const trees = useSidebarWorktrees(scopes, true);
+  // 单目录列表仍需读取所属逻辑项目的协作 owner，不能因隐藏其它成员丢失整组操作。
+  const executionLookup = useMemo(
+    () =>
+      buildWorkspaceServiceLookup(hostScope ? scopes : projectScopes, base, {
+        sessionsById,
+        sessionIdByWorkspaceIdentity,
+        sessionIdByWorkspacePath,
+      }),
+    [
+      hostScope,
+      scopes,
+      projectScopes,
+      base,
+      sessionsById,
+      sessionIdByWorkspaceIdentity,
+      sessionIdByWorkspacePath,
+    ],
+  );
+  const executionSets = useSidebarExecutionSets(
+    hostScope ? scopes : projectScopes,
+    executionLookup,
+  );
+  const projects = useMemo(
+    () =>
+      resolveWorktreeManagementProjects(settings, workspaceTabs, trees.entries, {
+        settings,
+        workspaceTabs,
+        worktreeEntries: trees.entries,
+        sessionsById,
+        sessionIdByWorkspaceIdentity,
+      }),
+    [settings, workspaceTabs, trees.entries, sessionsById, sessionIdByWorkspaceIdentity],
+  );
+  const group =
+    findWorktreeManagementProject(
+      projects,
+      target ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
+    ) ?? (target ? undefined : projects[0]);
+  const project =
+    group?.members.find(
+      (member) => (member.workspaceIdentity?.trim() || member.workspacePath) === requestedKey,
+    ) ?? group?.members[0];
+  const key = project?.workspaceIdentity?.trim() || project?.workspacePath || "";
+  const resolved = trees.lookup.get(key);
+  const services = project ? resolved?.services : target ? undefined : base;
+  const bindings = trees.entries
+    .filter((entry) =>
+      scopes.some(
+        (member) =>
+          (member.workspaceIdentity?.trim() || member.workspacePath) ===
+          (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath),
+      ),
+    )
+    .map((entry) => entry.binding)
+    // 同一物理仓库可被多个逻辑项目引用；当前目录不能混入有明确其它 projectId 的工作树。
+    .filter(
+      (binding) =>
+        hostScope ||
+        !project?.localProjectId ||
+        !binding.projectId ||
+        binding.projectId === project.localProjectId,
+    );
+  const selected = group
+    ? bindings.find(
+        // 协作/独立树没有 taskId，两个 undefined 不能判定选中；显式 bindingId 优先。
+        (binding) =>
+          (binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath) === key &&
+          (target?.bindingId
+            ? binding.id === target.bindingId
+            : Boolean(target?.sessionId) && binding.taskId === target?.sessionId),
+      )
+    : undefined;
+  return (
+    <div className="min-w-0 space-y-4" data-testid={`settings-${section}-section`}>
+      {projects.length ? (
+        <WorktreeSettingsContext
+          projects={projects}
+          group={group}
+          project={project}
+          hostScope={hostScope}
+          showScope={section === "worktrees"}
+          onSelect={select}
+          onHostScopeChange={setHostScope}
+        />
+      ) : null}
+      {settingsError ? (
+        <p role="alert" className="break-words text-ui-sm text-destructive">
+          {String(settingsError)}
+        </p>
+      ) : null}
+      {Object.entries(executionSets.failures).map(([scope, error]) => (
+        <p key={scope} role="alert" className="break-all text-ui-sm text-destructive">
+          {scope}: {error}
+        </p>
+      ))}
+      {scopes.flatMap((member) => {
+        const error = trees.failures[member.workspaceIdentity?.trim() || member.workspacePath];
+        return error
+          ? [
+              <p
+                key={member.workspaceIdentity?.trim() || member.workspacePath}
+                role="alert"
+                className="break-all text-ui-sm text-destructive"
+              >
+                {member.label}: {error}
+              </p>,
+            ]
+          : [];
+      })}
+      {scopes
+        .filter(
+          (member) =>
+            trees.unavailableScopeKeys.includes(
+              member.workspaceIdentity?.trim() || member.workspacePath,
+            ) && !trees.failures[member.workspaceIdentity?.trim() || member.workspacePath],
+        )
+        .map((member) => (
+          <p
+            key={member.workspaceIdentity?.trim() || member.workspacePath}
+            role="status"
+            className="break-all text-ui-sm text-foreground-subtle"
+          >
+            {member.label}: {intl.formatMessage({ id: "worktree.sidebarDisconnected" })}
+          </p>
+        ))}
+      {(!group && target ? [intl.formatMessage({ id: "worktree.sidebarDisconnected" })] : []).map(
+        (error) => (
+          <p key={error} role="alert" className="break-words text-ui-sm text-destructive">
+            {error === "remote-workspace-disconnected"
+              ? intl.formatMessage({ id: "worktree.sidebarDisconnected" })
+              : error}
+          </p>
+        ),
+      )}
+      {services ? (
+        <ServiceProvider services={services}>
+          <WorktreeSettingsProject
+            key={`${group?.localProjectId}:${key}:${section}`}
+            section={section}
+            hostScope={section === "worktrees" && hostScope}
+            view={view}
+            onViewChange={(value) => {
+              setView(value);
+              if ((selected || target?.executionSetId) && project) select(project);
+            }}
+            bindings={bindings}
+            executionSets={executionSets}
+            selected={selected}
+            navigationTarget={target ?? undefined}
+            project={project}
+            canSelectDirectory={Boolean(isDesktop && !resolved?.isRemoteWorkspace)}
+            loading={Boolean(
+              executionSets.loading.length ||
+              scopes.some((member) =>
+                trees.loadingScopeKeys.includes(
+                  member.workspaceIdentity?.trim() || member.workspacePath,
+                ),
+              ),
+            )}
+            refresh={async () => {
+              await Promise.all([trees.refresh(), executionSets.refresh()]);
+            }}
+            onSelect={(binding) => {
+              setView(!binding && target?.executionSetId ? "executionSets" : "worktrees");
+              if (project)
+                select(
+                  binding
+                    ? {
+                        ...project,
+                        localProjectId:
+                          binding.projectId ??
+                          (group?.members.some(
+                            (member) =>
+                              (member.workspaceIdentity?.trim() || member.workspacePath) ===
+                              (binding.originalWorkspaceIdentity?.trim() ||
+                                binding.originalWorkspacePath),
+                          )
+                            ? project.localProjectId
+                            : undefined),
+                        workspacePath: binding.originalWorkspacePath,
+                        workspaceIdentity: binding.originalWorkspaceIdentity,
+                        bindingId: binding.id,
+                      }
+                    : project,
+                );
+            }}
+            onSelectExecutionSet={(entry) => {
+              setView("executionSets");
+              select({
+                ...(project && project.localProjectId === entry.snapshot.projectContext.projectId
+                  ? {
+                      workspacePath: project.workspacePath,
+                      workspaceIdentity: project.workspaceIdentity,
+                    }
+                  : entry.origin),
+                localProjectId: entry.snapshot.projectContext.projectId,
+                executionSetId: entry.snapshot.id,
+                executionSetOrigin: entry.origin,
+              });
+            }}
+            onSectionChange={onSectionChange}
+            onCreateTask={(request) => {
+              onBack?.();
+              onCreateTask?.(request);
+            }}
+          />
+        </ServiceProvider>
+      ) : (
+        <p role="status" className="text-ui-sm text-foreground-subtle">
+          {intl.formatMessage({ id: "worktree.sidebarDisconnected" })}
+        </p>
+      )}
+    </div>
+  );
+}

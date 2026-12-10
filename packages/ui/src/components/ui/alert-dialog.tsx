@@ -2,7 +2,7 @@ import { useOwnerDocument } from "./owner-document.js";
 import * as React from "react";
 import type { VariantProps } from "class-variance-authority";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
-import { cn } from "../lib/utils.js";
+import { cn } from "@/shared/lib/utils.js";
 import { buttonVariants } from "./button.js";
 
 export const ALERT_DIALOG_LAYERS = {

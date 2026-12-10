@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ModelConfigSelect, type ModelSelectGroupItem } from "@/ModelConfigSelect.js";
-import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
-import { applyTheme } from "@/useTheme.js";
-import "@/styles.css";
+import {
+  ModelConfigSelect,
+  type ModelSelectGroupItem,
+} from "@/features/composer/ModelConfigSelect.js";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { applyTheme } from "@/styles/useTheme.js";
+import "@/styles/index.css";
 
 const query = new URLSearchParams(location.search);
 applyTheme(query.get("theme") === "light" ? "zai-light" : "zai-dark");
