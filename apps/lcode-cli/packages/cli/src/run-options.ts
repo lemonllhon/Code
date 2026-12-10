@@ -1,6 +1,6 @@
 import type { PresentationSurface } from "@lcode/core";
 import { getLCodeCopy, isUiLocale, type UiLocale } from "@lcode/i18n";
-import type { GlobalOptions, GlobalOutputFormat } from "@lcode/shared-types";
+import type { GlobalOptions, GlobalOutputFormat } from "./types/cli-runtime-types.js";
 import type { parseGlobalArgs } from "./arguments.js";
 import type { CliPermissionMode, CliTargetRequest } from "./cli-types.js";
 import type { PluginsCommandFlags } from "./plugins-command.js";

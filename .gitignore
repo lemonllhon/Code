@@ -558,12 +558,12 @@ nul
 
 !/packages/web/test/git-history-interaction-cases.mjs
 !/packages/ui/src/git-graph/gitHistoryTree.test.ts
-!/packages/services/src/git/gitHistoryCandidates.integration.test.ts
+!/packages/services/src/domains/workspace-git/git/gitHistoryCandidates.integration.test.ts
 
-!/packages/services/src/git/gitHistorySearch.integration.test.ts
+!/packages/services/src/domains/workspace-git/git/gitHistorySearch.integration.test.ts
 
-!/packages/services/src/git/gitHistoryBatch.integration.test.ts
-!/packages/services/src/git/gitHistoryReset.integration.test.ts
+!/packages/services/src/domains/workspace-git/git/gitHistoryBatch.integration.test.ts
+!/packages/services/src/domains/workspace-git/git/gitHistoryReset.integration.test.ts
 
 !/packages/web/test/git-history-advanced-cases.mjs
 
@@ -594,7 +594,7 @@ nul
 !/packages/web/test/remote-connection-switches.test.mjs
 !/packages/web/test/project-source-interaction.test.mjs
 !/packages/web/test/mixed-project-reopen.test.mjs
-!/packages/services/src/setting/remoteDeviceMutations.test.ts
+!/packages/services/src/domains/settings/app-settings/remoteDeviceMutations.test.ts
 
 # 会话路由恢复提示与永久浏览器回归。
 !/packages/ui/src/lib/chatRoutingError.ts

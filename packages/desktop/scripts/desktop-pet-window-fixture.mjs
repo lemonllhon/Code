@@ -52,8 +52,8 @@ export async function startPetWindowFixture(t, options = {}) {
       resolveDir: desktopRoot,
       contents: `
  import {app,BrowserWindow,nativeImage} from 'electron';
- import {configureDesktopToolWindows} from ${source("src/main/desktopToolWindows.ts")};
- import {requestQuickConversation} from ${source("src/main/desktopQuickConversationWindows.ts")};
+ import {configureDesktopToolWindows} from ${source("src/main/windows/desktopToolWindows.ts")};
+ import {requestQuickConversation} from ${source("src/main/windows/desktopQuickConversationWindows.ts")};
  import {registerPetMarketIpc} from ${source("src/main/pet-market/petMarketIpc.ts")};
  import {makePetZip} from ${source("src/main/pet-market/petPackageFixture.ts")};
  app.setPath('userData',${JSON.stringify(join(directory, "profile"))});app.disableHardwareAcceleration();

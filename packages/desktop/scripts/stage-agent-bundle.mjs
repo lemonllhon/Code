@@ -45,7 +45,7 @@ const SKILL_CREATOR_REQUIRED_PATHS = [
   "skills/skill-creator/references/authoring.md",
   "skills/skill-creator/references/testing.md",
 ];
-const LEMON_PLUGIN_SOURCE_RELATIVE = "apps/lcode-cli/packages/lemon-workflow-plugin";
+const LEMON_PLUGIN_SOURCE_RELATIVE = "apps/lcode-cli/plugins/lemon-workflow-plugin";
 const LEMON_PLUGIN_REQUIRED_PATHS = [
   ".lcode-plugin/plugin.json",
   "commands/lemon.md",
@@ -60,7 +60,7 @@ const LEMON_PLUGIN_REQUIRED_PATHS = [
   "skills/dynamic-workflows/examples.md",
   "skills/dynamic-workflows/patterns.md",
 ];
-const CUA_PLUGIN_SOURCE_RELATIVE = "apps/lcode-cli/packages/lcode-cua-plugin";
+const CUA_PLUGIN_SOURCE_RELATIVE = "apps/lcode-cli/plugins/lcode-cua-plugin";
 const GUIDE_PLUGIN_REQUIRED_PATHS = [
   ".lcode-plugin/plugin.json",
   "README.md",
@@ -178,7 +178,7 @@ export async function stageAgentBundle({
   await stageContentPlugin({
     glmDir,
     repoRoot,
-    sourceRelative: "apps/lcode-cli/packages/lemon-video-studio-plugin",
+    sourceRelative: "apps/lcode-cli/plugins/lemon-video-studio-plugin",
     stagedRelative: "packages/lemon-video-studio-plugin",
     requiredPaths: [
       ".lcode-plugin/plugin.json",
@@ -200,7 +200,7 @@ export async function stageAgentBundle({
   await stageContentPlugin({
     glmDir,
     repoRoot,
-    sourceRelative: "apps/lcode-cli/packages/lcode-guide-plugin",
+    sourceRelative: "apps/lcode-cli/plugins/lcode-guide-plugin",
     stagedRelative: "packages/lcode-guide-plugin",
     requiredPaths: GUIDE_PLUGIN_REQUIRED_PATHS,
   });
@@ -208,14 +208,14 @@ export async function stageAgentBundle({
   await stageContentPlugin({
     glmDir,
     repoRoot,
-    sourceRelative: "apps/lcode-cli/packages/plugin-creator-plugin",
+    sourceRelative: "apps/lcode-cli/plugins/plugin-creator-plugin",
     stagedRelative: "packages/plugin-creator-plugin",
     requiredPaths: PLUGIN_CREATOR_REQUIRED_PATHS,
   });
   await stageContentPlugin({
     glmDir,
     repoRoot,
-    sourceRelative: "apps/lcode-cli/packages/skill-creator-plugin",
+    sourceRelative: "apps/lcode-cli/plugins/skill-creator-plugin",
     stagedRelative: "packages/skill-creator-plugin",
     requiredPaths: SKILL_CREATOR_REQUIRED_PATHS,
   });

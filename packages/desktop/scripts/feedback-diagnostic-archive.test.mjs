@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import test from "node:test";
 import yauzl from "yauzl";
 import { ZipFile } from "yazl";
-import { createFeedbackDiagnosticArchive } from "../../services/src/feedback/feedbackLogArchive.ts";
+import { createFeedbackDiagnosticArchive } from "../../services/src/domains/desktop-integration/feedback/feedbackLogArchive.ts";
 
 async function setup(t) {
   const root = await mkdtemp(join(tmpdir(), "feedback-archive-"));

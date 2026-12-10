@@ -1,7 +1,7 @@
 import { createConfig } from "@lcode/adapters/config";
 import type { RuntimeConfigPatch } from "@lcode/contracts";
 import { resolveLocale, type SupportedLocale } from "@lcode/i18n";
-import type { GlobalOptions } from "@lcode/shared-types";
+import type { GlobalOptions } from "./types/cli-runtime-types.js";
 import type { RunDependencies } from "./cli-types.js";
 
 type ResolveTuiStartupLocaleInput = {

@@ -1,5 +1,5 @@
 import { formatJson } from "@lcode/core";
-import type { RunContext, GlobalOptions } from "@lcode/shared-types";
+import type { RunContext, GlobalOptions } from "./types/cli-runtime-types.js";
 import { loadBootstrapModule } from "./bootstrap-loader.js";
 import { createCommandCenter, type CommandCenterApp, type SlashCommand } from "./command-center.js";
 import type { CliPermissionMode, ModeCapableApp, RunDependencies } from "./cli-types.js";

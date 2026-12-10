@@ -9,7 +9,7 @@ import { build } from "esbuild";
 import { resolveLCodePlugins } from "../apps/lcode-cli/packages/bootstrap/src/plugins.ts";
 import { createNodeSkillAdapter } from "../apps/lcode-cli/packages/adapters/src/skills/index.ts";
 import { createNodeCustomCommandAdapter } from "../apps/lcode-cli/packages/adapters/src/commands/index.ts";
-import { isRetiredZCodePluginId } from "../packages/shared/src/plugin-identity.ts";
+import { isRetiredZCodePluginId } from "../packages/shared/src/domains/extensions/plugin-identity.ts";
 import { OFFICIAL_PLUGIN_DEFINITIONS } from "../apps/lcode-cli/packages/bootstrap/src/app/official-plugin-definitions.ts";
 import { collectSeaOfficialPluginAssets } from "../apps/lcode-cli/packages/cli/scripts/sea-official-plugin-assets.mjs";
 import { REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS } from "../packages/server/src/remote/lcodeAgentOfficialPluginAssets.ts";
@@ -24,7 +24,7 @@ const repo = resolve(import.meta.dirname, "..");
 const script = (creator, name) =>
   import(
     pathToFileURL(
-      join(repo, `apps/lcode-cli/packages/${creator}-plugin/skills/${creator}/scripts/${name}.mjs`),
+      join(repo, `apps/lcode-cli/plugins/${creator}-plugin/skills/${creator}/scripts/${name}.mjs`),
     ).href
   );
 async function fixture(t) {
@@ -139,7 +139,7 @@ test("两个创建器的 links、SEA、Remote 和共享 staging 完整，缺脚�
         ),
       );
       if (file.endsWith(".md")) {
-        const source = join(repo, "apps/lcode-cli/packages", definition.name + "-plugin", file);
+        const source = join(repo, "apps/lcode-cli/plugins", definition.name + "-plugin", file);
         for (const [, link] of (await readFile(source, "utf8")).matchAll(/\]\(([^)]+)\)/gu)) {
           if (!/^(?:https?:|#)/u.test(link)) await access(resolve(dirname(source), link));
         }
@@ -160,8 +160,8 @@ test("两个创建器的 links、SEA、Remote 和共享 staging 完整，缺脚�
     "skill-creator",
   ]) {
     await cp(
-      join(repo, "apps/lcode-cli/packages", name + "-plugin"),
-      join(root, "apps/lcode-cli/packages", name + "-plugin"),
+      join(repo, "apps/lcode-cli/plugins", name + "-plugin"),
+      join(root, "apps/lcode-cli/plugins", name + "-plugin"),
       { recursive: true },
     );
   }
@@ -184,12 +184,12 @@ test("两个创建器的 links、SEA、Remote 和共享 staging 完整，缺脚�
             file,
           ),
         ),
-        await readFile(join(repo, "apps/lcode-cli/packages", definition.name + "-plugin", file)),
+        await readFile(join(repo, "apps/lcode-cli/plugins", definition.name + "-plugin", file)),
       );
     }
   const missing = join(
     root,
-    "apps/lcode-cli/packages/skill-creator-plugin/skills/skill-creator/scripts/validate-skill.mjs",
+    "apps/lcode-cli/plugins/skill-creator-plugin/skills/skill-creator/scripts/validate-skill.mjs",
   );
   await rm(missing);
   await assert.rejects(stage(), (error) => error.message.includes(missing));

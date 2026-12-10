@@ -7,7 +7,7 @@ import type {
   inspectWorkspaceHookTrust,
   revokeWorkspaceHookTrustCli,
 } from "@lcode/bootstrap";
-import type { RunContext } from "@lcode/shared-types";
+import type { RunContext } from "./types/cli-runtime-types.js";
 import type { RunDependencies } from "./cli-types.js";
 
 const USAGE = `Usage:

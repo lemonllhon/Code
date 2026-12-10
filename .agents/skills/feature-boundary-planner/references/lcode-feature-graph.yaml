@@ -184,7 +184,7 @@ nodes:
     label: Request-scoped tool exposure and capability discovery
     aliases: [能力召回, 工具召回, ToolSearch, capabilityExposure, 按需工具]
     codeSeeds:
-      - file: packages/shared/src/capabilityExposure.ts
+      - file: packages/shared/src/domains/session/capabilityExposure.ts
         symbol: DEFAULT_PROTOCOL_CAPABILITY_EXPOSURE_MODE
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/server-operations.ts
         symbol: createSessionRecordForV4
@@ -239,11 +239,11 @@ nodes:
         symbol: usePetMarket
       - file: packages/ui/src/features/pet-market/hooks/usePetDisplaySettings.ts
         symbol: usePetDisplaySettings
-      - file: packages/shared/src/petMarket.ts
+      - file: packages/shared/src/domains/ui-platform/petMarket.ts
         symbol: petDisplaySurfaces
       - file: packages/ui/src/features/pet-market/store/petLibraryStore.ts
         symbol: createPetLibraryStore
-      - file: packages/shared/src/petMarket.ts
+      - file: packages/shared/src/domains/ui-platform/petMarket.ts
         symbol: petLibraryCommandSchema
       - file: packages/desktop/src/main/pet-market/petLibrary.ts
         symbol: createPetLibrary
@@ -294,11 +294,11 @@ nodes:
         symbol: DesktopPetSurface
       - file: packages/ui/src/features/pet-market/DesktopPetProvider.tsx
         symbol: DesktopPetProvider
-      - file: packages/shared/src/quickConversationWindow.ts
+      - file: packages/shared/src/domains/ui-platform/quickConversationWindow.ts
         symbol: quickConversationWindowControlSchema
-      - file: packages/desktop/src/main/desktopQuickConversationWindows.ts
+      - file: packages/desktop/src/main/windows/desktopQuickConversationWindows.ts
         symbol: configureQuickConversationOwner
-      - file: packages/desktop/src/main/desktopPetInput.ts
+      - file: packages/desktop/src/main/pet-market/desktopPetInput.ts
         symbol: createDesktopPetInputController
     invariants:
       - "A stable portal moves the existing Composer and upload owner; quick view never mounts another accepted queue, Host or Runtime."
@@ -321,7 +321,7 @@ nodes:
         symbol: LazySettingsPage
       - file: packages/ui/src/features/preview/model/pdfRangeRequests.ts
         symbol: PdfRangeRequests
-      - file: packages/services/src/terminal/terminalOutputFlow.ts
+      - file: packages/services/src/domains/terminal/terminalOutputFlow.ts
         symbol: TerminalOutputFlow
     invariants:
       - "Only unreferenced derived projections and settled request caches are evicted; active panes, drafts and pending optimistic input remain protected. Closing a projection never stops CLI work."
@@ -350,17 +350,17 @@ nodes:
         symbol: createBoundedWorker
       - file: packages/shared/src/node/runtimeMemoryTelemetry.ts
         symbol: installRuntimeMemoryTelemetry
-      - file: packages/services/src/lcode-agent/lcodeAgentProcessManager.ts
+      - file: packages/services/src/domains/session/agent-host/lcodeAgentProcessManager.ts
         symbol: LCodeAgentProcessManager
-      - file: packages/services/src/lcode-agent/lcodeAgentService.ts
+      - file: packages/services/src/domains/session/agent-host/lcodeAgentService.ts
         symbol: subscribeConversationV4
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/v4-bridge-hydration.ts
         symbol: createV4HydrationHost
-      - file: packages/desktop/src/main/startupWorkspace.ts
+      - file: packages/desktop/src/main/lifecycle/startupWorkspace.ts
         symbol: resolveStartupWindowBootstrap
-      - file: packages/desktop/src/host/hostInitialization.ts
+      - file: packages/desktop/src/host/workspace-runtime/hostInitialization.ts
         symbol: resolveHostAgentWarmupTargets
-      - file: packages/desktop/src/host/windowRemoteConnectionRegistry.ts
+      - file: packages/desktop/src/host/workspace-runtime/windowRemoteConnectionRegistry.ts
         symbol: createWindowRemoteConnectionRegistry
       - file: apps/lcode-cli/packages/node-repl-host/src/server.ts
         symbol: createNodeReplMcpRuntime
@@ -389,13 +389,13 @@ nodes:
         symbol: RemoteDevicesSection
       - file: packages/ui/src/features/remote-connection/RemoteConnectionDialogContent.tsx
         symbol: RemoteConnectionKindTabs
-      - file: packages/services/src/setting/remoteDeviceMutations.ts
+      - file: packages/services/src/domains/settings/app-settings/remoteDeviceMutations.ts
         symbol: applyRemoteDeviceMutation
-      - file: packages/shared/src/remoteDeviceDefinitions.ts
+      - file: packages/shared/src/domains/runtime-environment/remoteDeviceDefinitions.ts
         symbol: remoteDeviceDefinitionSchema
       - file: packages/ui/src/features/sidebar/tree/RemoteProjectFolderPicker.tsx
         symbol: RemoteProjectFolderPicker
-      - file: packages/desktop/src/host/windowProjectNativeRouter.ts
+      - file: packages/desktop/src/host/workspace-runtime/windowProjectNativeRouter.ts
         symbol: createWindowProjectNativeRouter
       - file: apps/lcode-cli/packages/core/src/tool/project-routing.ts
         symbol: createProjectToolRouting
@@ -414,7 +414,7 @@ nodes:
         symbol: buildPosixShellArgs
       - file: packages/server/src/remote/wsl-backend.ts
         symbol: buildWslArgs
-      - file: packages/desktop/src/host/remoteWorkspaceServiceCollection.ts
+      - file: packages/desktop/src/host/workspace-runtime/remoteWorkspaceServiceCollection.ts
         symbol: createRemoteWorkspaceServiceCollection
     invariants:
       - "SSH, WSL and Docker bootstrap use non-login POSIX Shell semantics; WSL --exec preserves argv without a default-shell reparse."
@@ -427,15 +427,15 @@ nodes:
     codeSeeds:
       - file: packages/ui/src/features/remote-connection/SshProxyModeField.tsx
         symbol: SshProxyModeField
-      - file: packages/desktop/src/host/sshSettingsProxy.ts
+      - file: packages/desktop/src/host/workspace-runtime/sshSettingsProxy.ts
         symbol: resolveSshSettingsProxy
       - file: packages/provider-node/src/proxy-socket.ts
         symbol: connectNetworkProxySocket
       - file: packages/server/src/remote/create-backend.ts
         symbol: createRemoteBackend
-      - file: packages/shared/src/remoteTargetSchema.ts
+      - file: packages/shared/src/domains/runtime-environment/remoteTargetSchema.ts
         symbol: sshConnectOptionsSchema
-      - file: packages/shared/src/windowWorkspace.ts
+      - file: packages/shared/src/domains/ui-platform/windowWorkspace.ts
         symbol: createWindowWorkspaceCatalogTarget
     invariants:
       - "One selector chooses direct, Settings default or a saved proxy; the target and history carry only useProxy and proxyProfileId, while the local Host reads current credentials."
@@ -461,7 +461,7 @@ nodes:
         cinematic startup,
       ]
     codeSeeds:
-      - file: packages/desktop/src/main/startupAnimationPolicy.ts
+      - file: packages/desktop/src/main/lifecycle/startupAnimationPolicy.ts
         symbol: createStartupAnimationPolicy
       - file: packages/desktop/src/renderer/src/startup/presentation.ts
         symbol: bootStartupPresentation
@@ -511,11 +511,11 @@ nodes:
         设置项目管理,
       ]
     codeSeeds:
-      - file: packages/shared/src/sidebarOrganization.ts
+      - file: packages/shared/src/domains/workspace-git/sidebarOrganization.ts
         symbol: sidebarOrganizationRequestSchema
-      - file: packages/services/src/sidebar-organization/contract.ts
+      - file: packages/services/src/domains/workspace-git/sidebar-organization/contract.ts
         symbol: ISidebarOrganizationService
-      - file: packages/services/src/sidebar-organization/node.ts
+      - file: packages/services/src/domains/workspace-git/sidebar-organization/node.ts
         symbol: createSidebarOrganizationService
       - file: packages/ui/src/features/sidebar/hooks/useSidebarOrganization.tsx
         symbol: SidebarOrganizationProvider
@@ -571,9 +571,9 @@ nodes:
     codeSeeds:
       - file: packages/ui/src/features/conversation/components/ChatEmptyCreateProjectDialog.tsx
         symbol: ChatEmptyCreateProjectDialog
-      - file: packages/shared/src/projectDefinitions.ts
+      - file: packages/shared/src/domains/workspace-git/projectDefinitions.ts
         symbol: projectMutationRequestSchema
-      - file: packages/services/src/setting/projectMutations.ts
+      - file: packages/services/src/domains/settings/app-settings/projectMutations.ts
         symbol: applyProjectMutation
       - file: packages/ui/src/features/sidebar/tree/SidebarProjectEditor.tsx
         symbol: SidebarProjectEditor
@@ -581,7 +581,7 @@ nodes:
         symbol: ProjectMemberWorktreePicker
       - file: packages/ui/src/features/sidebar/tree/SidebarSectionEditor.tsx
         symbol: SidebarSectionEditor
-      - file: packages/shared/src/projectContext.ts
+      - file: packages/shared/src/domains/workspace-git/projectContext.ts
         symbol: projectContextSnapshotSchema
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/admission-project-context.ts
         symbol: resolveAdmissionProjectContext
@@ -589,21 +589,21 @@ nodes:
         symbol: resolveInputCommandForAdmission
       - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-project-context.ts
         symbol: prepareTurnProjectContext
-      - file: packages/services/src/project-execution-set/contract.ts
+      - file: packages/services/src/domains/workspace-git/project-execution-set/contract.ts
         symbol: IProjectExecutionSetService
-      - file: packages/services/src/project-execution-set/node.ts
+      - file: packages/services/src/domains/workspace-git/project-execution-set/node.ts
         symbol: createProjectExecutionSetService
-      - file: packages/services/src/project-execution-set/app/projectSync.ts
+      - file: packages/services/src/domains/workspace-git/project-execution-set/app/projectSync.ts
         symbol: synchronizeExecutionSetProject
-      - file: packages/services/src/project-execution-set/app/deletion.ts
+      - file: packages/services/src/domains/workspace-git/project-execution-set/app/deletion.ts
         symbol: deleteExecutionSet
       - file: packages/ui/src/features/worktree/hooks/useDeleteExecutionSets.ts
         symbol: useDeleteExecutionSets
-      - file: packages/shared/src/projectExecutionSet.ts
+      - file: packages/shared/src/domains/workspace-git/projectExecutionSet.ts
         symbol: executionSetRepositoryPlans
-      - file: packages/services/src/project-execution-set/app/execution.ts
+      - file: packages/services/src/domains/workspace-git/project-execution-set/app/execution.ts
         symbol: resolveExecutionSetContext
-      - file: packages/services/src/project-execution-set/app/repositoryBinding.ts
+      - file: packages/services/src/domains/workspace-git/project-execution-set/app/repositoryBinding.ts
         symbol: readExecutionSetBinding
       - file: packages/ui/src/features/sidebar/tree/ExecutionSetSidebarRow.tsx
         symbol: ExecutionSetSidebarRow
@@ -613,13 +613,13 @@ nodes:
         symbol: useDraftExecutionSets
       - file: packages/ui/src/features/worktree/hooks/useDraftWorktreeSelection.ts
         symbol: useDraftWorktreeSelection
-      - file: packages/services/src/project-execution-set/app/memberReuse.ts
+      - file: packages/services/src/domains/workspace-git/project-execution-set/app/memberReuse.ts
         symbol: createMemberReuse
       - file: packages/ui/src/features/worktree/DraftExecutionSetPicker.tsx
         symbol: DraftExecutionSetPicker
       - file: packages/ui/src/features/worktree/DraftWorkspaceExecutionControls.tsx
         symbol: DraftWorkspaceExecutionControls
-      - file: packages/services/src/project-execution-set/app/emptyDeletion.ts
+      - file: packages/services/src/domains/workspace-git/project-execution-set/app/emptyDeletion.ts
         symbol: deleteEmptyExecutionSet
     invariants:
       - "Profile SettingService owns project CAS and operation receipts; localProjects is a compatibility projection after migration."
@@ -663,17 +663,17 @@ nodes:
         symbol: parseAccountModelConfigRules
       - file: packages/ui/src/features/settings/providers/section/InlineEditableProviderCard.tsx
         symbol: InlineEditableProviderCard
-      - file: packages/services/src/model-provider/providerAccounts.ts
+      - file: packages/services/src/domains/providers/model-provider/providerAccounts.ts
         symbol: ProviderAccounts
-      - file: packages/services/src/model-provider/providerAccountCompletion.ts
+      - file: packages/services/src/domains/providers/model-provider/providerAccountCompletion.ts
         symbol: completeProviderAccountAuthorization
-      - file: packages/services/src/model-provider/providerAccountsSource.ts
+      - file: packages/services/src/domains/providers/model-provider/providerAccountsSource.ts
         symbol: createProviderAccountsSource
       - file: packages/provider-node/src/provider-auth/model-options.ts
         symbol: createAuthModelOptionSpecs
       - file: packages/provider-node/src/provider-auth/plugins/vendor-compatibility-patch.mjs
         symbol: applyProviderCompatibility
-      - file: packages/services/src/model-provider/providerAccountAuthorizationStart.ts
+      - file: packages/services/src/domains/providers/model-provider/providerAccountAuthorizationStart.ts
         symbol: startProviderAccountAuthorization
       - file: packages/ui/src/features/settings/providers/section/ProviderAuthorizationDiagnostic.tsx
         symbol: ProviderAuthorizationDiagnostic
@@ -693,11 +693,11 @@ nodes:
     label: Automatic same-provider connection routing
     aliases: [连接调度, 可靠优选, 主备接管, 份额轮转, 余量均衡, 到期优先, 批量Key路由, 共享额度池]
     codeSeeds:
-      - file: packages/shared/src/provider-routing.ts
+      - file: packages/shared/src/domains/providers/provider-routing.ts
         symbol: providerRoutingPolicySchema
       - file: packages/provider/src/routing/scheduler.ts
         symbol: RoutingScheduler
-      - file: packages/services/src/model-provider/providerAccountScheduler.ts
+      - file: packages/services/src/domains/providers/model-provider/providerAccountScheduler.ts
         symbol: ProviderAccountScheduler
       - file: apps/lcode-cli/packages/adapters/src/model/api-key-pool-owner.ts
         symbol: ApiKeyPool
@@ -709,7 +709,7 @@ nodes:
         symbol: RoutingTournament
       - file: apps/lcode-cli/packages/adapters/src/model/api-key-shared-quota.ts
         symbol: FileSharedQuotaCoordinator
-      - file: packages/shared/src/provider-routing.ts
+      - file: packages/shared/src/domains/providers/provider-routing.ts
         symbol: setApiKeyRoutingMetadataSchema
       - file: packages/provider/src/routing/cache-decision.ts
         symbol: decideRoutingCache
@@ -721,7 +721,7 @@ nodes:
         symbol: readRoutingCacheFacts
       - file: apps/lcode-cli/packages/adapters/src/model/api-key-provider-gate.ts
         symbol: ApiKeyProviderGate
-      - file: packages/services/src/model-provider/providerRoutingFeedback.ts
+      - file: packages/services/src/domains/providers/model-provider/providerRoutingFeedback.ts
         symbol: ProviderRoutingFeedback
       - file: apps/lcode-cli/packages/adapters/src/model/api-key-index-preparation.ts
         symbol: prepareApiKeyIndex
@@ -750,9 +750,9 @@ nodes:
     aliases:
       [OAuth用量, 按账号统计, 供应商用量概览, OAuth累计Token, OAuth活动图, 删除供应商保留统计]
     codeSeeds:
-      - file: packages/shared/src/usage-analytics.ts
+      - file: packages/shared/src/domains/session/usage-analytics.ts
         symbol: providerUsageSnapshotSchema
-      - file: packages/services/src/usage-stats/usageStatsService.ts
+      - file: packages/services/src/domains/session/usage-stats/usageStatsService.ts
         symbol: createUsageStatsService
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/provider-usage-stats.ts
         symbol: getProviderUsageStats
@@ -794,11 +794,11 @@ nodes:
         symbol: GlobalExecutionPolicySettings
       - file: packages/ui/src/features/worktree/ExecutionPolicySettings.tsx
         symbol: ProjectExecutionPolicySettings
-      - file: packages/shared/src/worktreePolicy.ts
+      - file: packages/shared/src/domains/workspace-git/worktreePolicy.ts
         symbol: resolveGlobalGitCommitReviewMode
-      - file: packages/shared/src/worktreePolicy.ts
+      - file: packages/shared/src/domains/workspace-git/worktreePolicy.ts
         symbol: resolveProjectExecutionPolicy
-      - file: packages/services/src/setting/settingService.ts
+      - file: packages/services/src/domains/settings/app-settings/settingService.ts
         symbol: createSettingService
     invariants:
       - "AppSettings is the single settings owner. UI writes one off/draft/draft-and-review mode;
@@ -822,7 +822,7 @@ nodes:
         工作树管理范围联动,
       ]
     codeSeeds:
-      - file: packages/shared/src/worktreeExecution.ts
+      - file: packages/shared/src/domains/workspace-git/worktreeExecution.ts
         symbol: worktreeExecutionBindingSchema
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/worktree-execution.ts
         symbol: prepareProtocolExecution
@@ -905,9 +905,9 @@ nodes:
     kind: state-owner
     label: Environment worktree binding and operation owner
     codeSeeds:
-      - file: packages/services/src/worktree/contract.ts
+      - file: packages/services/src/domains/workspace-git/worktree/contract.ts
         symbol: IWorktreeService
-      - file: packages/services/src/worktree/node.ts
+      - file: packages/services/src/domains/workspace-git/worktree/node.ts
         symbol: createWorktreeService
     invariants:
       - "Binding and operation records belong to the target Host; remote identity and connection routing must remain intact."
@@ -942,13 +942,13 @@ nodes:
         symbol: GitHistoryDiff
       - file: packages/ui/src/features/git/hooks/useGitHistory.ts
         symbol: useGitHistory
-      - file: packages/services/src/git/gitServiceHistory.ts
+      - file: packages/services/src/domains/workspace-git/git/gitServiceHistory.ts
         symbol: createGitHistoryOperations
-      - file: packages/services/src/git/repo/gitHistoryRepo.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitHistoryRepo.ts
         symbol: GitHistoryRepo
-      - file: packages/services/src/git/repo/gitHistoryTagRepo.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitHistoryTagRepo.ts
         symbol: GitHistoryTagRepo
-      - file: packages/shared/src/gitHistory.ts
+      - file: packages/shared/src/domains/workspace-git/gitHistory.ts
         symbol: gitHistoryRequestSchema
       - file: packages/ui/src/features/git/graph/GitHistoryFiles.tsx
         symbol: GitHistoryFiles
@@ -958,13 +958,13 @@ nodes:
         symbol: useGitGraphViewport
       - file: packages/ui/src/features/git/hooks/useGitGraphColumns.ts
         symbol: useGitGraphColumns
-      - file: packages/services/src/git/repo/gitHistoryCandidatesRepo.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitHistoryCandidatesRepo.ts
         symbol: GitHistoryCandidatesRepo
-      - file: packages/services/src/git/repo/gitHistorySearch.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitHistorySearch.ts
         symbol: GitHistorySearch
-      - file: packages/services/src/git/repo/gitHistoryResetRepo.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitHistoryResetRepo.ts
         symbol: GitHistoryResetRepo
-      - file: packages/shared/src/gitHistoryReset.ts
+      - file: packages/shared/src/domains/workspace-git/gitHistoryReset.ts
         symbol: gitHistoryResetRequestSchema
     invariants:
       - "Compact and wide history share one graph/list. Layout sizes and filter drafts are local UI state; resizing and closing never write Git."
@@ -983,11 +983,11 @@ nodes:
         symbol: GitIntegrationPane
       - file: packages/ui/src/features/git/hooks/useGitIntegration.ts
         symbol: useGitIntegration
-      - file: packages/services/src/git/gitServiceIntegration.ts
+      - file: packages/services/src/domains/workspace-git/git/gitServiceIntegration.ts
         symbol: createGitIntegrationOperations
-      - file: packages/services/src/git/repo/gitIntegrationState.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitIntegrationState.ts
         symbol: GitIntegrationState
-      - file: packages/shared/src/gitIntegration.ts
+      - file: packages/shared/src/domains/workspace-git/gitIntegration.ts
         symbol: gitIntegrationActionRequestSchema
     invariants:
       - "Start freezes target OID and requires a clean branch. The original journal and reservation survive every conflict pause."
@@ -1002,13 +1002,13 @@ nodes:
         symbol: GitConflictsPane
       - file: packages/ui/src/features/git/hooks/useGitConflicts.ts
         symbol: useGitConflicts
-      - file: packages/services/src/git/gitServiceConflicts.ts
+      - file: packages/services/src/domains/workspace-git/git/gitServiceConflicts.ts
         symbol: createGitConflictOperations
-      - file: packages/services/src/git/repo/gitConflictRepo.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitConflictRepo.ts
         symbol: GitConflictRepo
-      - file: packages/services/src/git/repo/gitConflictMutations.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitConflictMutations.ts
         symbol: GitConflictMutations
-      - file: packages/shared/src/gitConflicts.ts
+      - file: packages/shared/src/domains/workspace-git/gitConflicts.ts
         symbol: gitSaveConflictRequestSchema
     invariants:
       - "Base, ours and theirs are exact index stages. Saving a result and marking it resolved are separate reviewed commands."
@@ -1028,11 +1028,11 @@ nodes:
         symbol: GitRepositoryImportForm
       - file: packages/ui/src/features/git/hooks/useGitStash.ts
         symbol: useGitStash
-      - file: packages/services/src/git/gitServiceWorkspaceOperations.ts
+      - file: packages/services/src/domains/workspace-git/git/gitServiceWorkspaceOperations.ts
         symbol: createGitWorkspaceOperations
-      - file: packages/services/src/worktree/adapters/reservations.ts
+      - file: packages/services/src/domains/workspace-git/worktree/adapters/reservations.ts
         symbol: createCheckoutReservations
-      - file: packages/shared/src/gitWorkspaceOperations.ts
+      - file: packages/shared/src/domains/workspace-git/gitWorkspaceOperations.ts
         symbol: gitAcquireRepositoryRequestSchema
     invariants:
       - "Init preserves existing files. Clone owns one absent child directory, preserves failed results, and never cleans or retries automatically."
@@ -1074,29 +1074,29 @@ nodes:
         symbol: GitSshKeyList
       - file: packages/ui/src/features/settings/worktree-git/hooks/useGitManagement.ts
         symbol: useGitManagement
-      - file: packages/services/src/git-management/contract.ts
+      - file: packages/services/src/domains/workspace-git/git-management/contract.ts
         symbol: IGitManagementService
-      - file: packages/services/src/git-management/gitManagementService.ts
+      - file: packages/services/src/domains/workspace-git/git-management/gitManagementService.ts
         symbol: createGitManagementService
-      - file: packages/services/src/git-management/managedGitCommand.ts
+      - file: packages/services/src/domains/workspace-git/git-management/managedGitCommand.ts
         symbol: createManagedGitCommand
-      - file: packages/services/src/git/gitCheckpointService.ts
+      - file: packages/services/src/domains/workspace-git/git/gitCheckpointService.ts
         symbol: createGitCheckpointService
-      - file: packages/services/src/git-backup/gitBackupSnapshot.ts
+      - file: packages/services/src/domains/workspace-git/git-backup/gitBackupSnapshot.ts
         symbol: captureGitSnapshot
-      - file: packages/shared/src/gitManagement.ts
+      - file: packages/shared/src/domains/workspace-git/gitManagement.ts
         symbol: gitManagementMutationSchema
-      - file: packages/services/src/git-management/gitDetection.ts
+      - file: packages/services/src/domains/workspace-git/git-management/gitDetection.ts
         symbol: detectGitAccounts
-      - file: packages/services/src/git-management/gitSystemCredentialDetection.ts
+      - file: packages/services/src/domains/workspace-git/git-management/gitSystemCredentialDetection.ts
         symbol: detectSystemGitCredentials
-      - file: packages/services/src/git-management/gitAccountAuthorization.ts
+      - file: packages/services/src/domains/workspace-git/git-management/gitAccountAuthorization.ts
         symbol: createGitAccountAuthorization
       - file: packages/ui/src/features/settings/worktree-git/GitAccountAuthorization.tsx
         symbol: GitAccountAuthorization
-      - file: packages/services/src/git-management/gitAccountRouting.ts
+      - file: packages/services/src/domains/workspace-git/git-management/gitAccountRouting.ts
         symbol: createGitAccountRouting
-      - file: packages/services/src/lcode-agent/gitCredentialRequest.ts
+      - file: packages/services/src/domains/session/agent-host/gitCredentialRequest.ts
         symbol: handleGitCredentialRequest
       - file: packages/provider-node/src/git-credential-helper.ts
         symbol: createGitCredentialHelper
@@ -1106,15 +1106,15 @@ nodes:
         symbol: main
       - file: packages/ui/src/features/git/network/GitRemoteAuthentication.tsx
         symbol: GitRemoteAuthentication
-      - file: packages/services/src/git-management/gitRepositoryContext.ts
+      - file: packages/services/src/domains/workspace-git/git-management/gitRepositoryContext.ts
         symbol: projectGitRepositoryContext
-      - file: packages/services/src/lcode-agent/gitContextRequest.ts
+      - file: packages/services/src/domains/session/agent-host/gitContextRequest.ts
         symbol: handleGitContextRequest
       - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-git-context.ts
         symbol: clearGitContextForModelStep
-      - file: packages/services/src/git-management/gitAccountHost.ts
+      - file: packages/services/src/domains/workspace-git/git-management/gitAccountHost.ts
         symbol: createHostGitAccountOperator
-      - file: packages/services/src/lcode-agent/gitAccountRequest.ts
+      - file: packages/services/src/domains/session/agent-host/gitAccountRequest.ts
         symbol: handleGitAccountRequest
       - file: apps/lcode-cli/packages/core/src/tool/handlers/git.ts
         symbol: createGitToolEntry
@@ -1144,11 +1144,11 @@ nodes:
         symbol: GitNetworkPane
       - file: packages/ui/src/features/git/hooks/useGitNetwork.ts
         symbol: useGitNetwork
-      - file: packages/services/src/git/gitServiceNetwork.ts
+      - file: packages/services/src/domains/workspace-git/git/gitServiceNetwork.ts
         symbol: createGitNetworkOperations
-      - file: packages/services/src/git/repo/gitNetworkRepo.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitNetworkRepo.ts
         symbol: GitNetworkRepo
-      - file: packages/services/src/git/gitNetworkJournal.ts
+      - file: packages/services/src/domains/workspace-git/git/gitNetworkJournal.ts
         symbol: GitNetworkJournal
     invariants:
       - "Refresh stays offline. Explicit Fetch only changes the selected remote-tracking namespace; no prune, tags or worktree update."
@@ -1168,11 +1168,11 @@ nodes:
         symbol: useGitPaneDiffs
       - file: packages/ui/src/features/git/hooks/useGitAutoRefresh.ts
         symbol: useGitAutoRefresh
-      - file: packages/services/src/git/gitServiceFileOperations.ts
+      - file: packages/services/src/domains/workspace-git/git/gitServiceFileOperations.ts
         symbol: createGitFileOperations
-      - file: packages/services/src/git/repo/gitFileMutationRepo.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitFileMutationRepo.ts
         symbol: mutateGitFiles
-      - file: packages/services/src/git/gitServiceCommit.ts
+      - file: packages/services/src/domains/workspace-git/git/gitServiceCommit.ts
         symbol: commitAndSwitchWithPublishState
     invariants:
       - "Git owns index and working tree facts; the UI owns pending interaction and confirmation only. Review inclusion is not staging."
@@ -1213,9 +1213,9 @@ nodes:
         symbol: GitReviewSidePane
       - file: packages/ui/src/features/worktree/WorktreePublication.tsx
         symbol: WorktreePublication
-      - file: packages/services/src/worktree/app/integrationPreflight.ts
+      - file: packages/services/src/domains/workspace-git/worktree/app/integrationPreflight.ts
         symbol: readIntegrationPreflight
-      - file: packages/shared/src/worktreeIntegration.ts
+      - file: packages/shared/src/domains/workspace-git/worktreeIntegration.ts
         symbol: worktreeIntegrationPreflightSchema
     invariants:
       - "Already-contained source commits end as up-to-date before creating a candidate or running checks; uncommitted source changes require an explicit range choice."
@@ -1228,7 +1228,7 @@ nodes:
     kind: service
     label: Canonical checkout execution permit
     codeSeeds:
-      - file: packages/services/src/worktree/adapters/coordinator.ts
+      - file: packages/services/src/domains/workspace-git/worktree/adapters/coordinator.ts
         symbol: createCheckoutCoordinator
       - file: apps/lcode-cli/packages/core/src/runtime/methods/checkout-execution-lease.ts
         symbol: acquireCheckoutExecutionLease
@@ -1262,7 +1262,7 @@ nodes:
         symbol: InlineEditableProviderCard
       - file: packages/ui/src/features/settings/providers/section/ProviderGlobalPolicyDialog.tsx
         symbol: ProviderGlobalPolicyDialog
-      - file: packages/shared/src/provider-execution-policy.ts
+      - file: packages/shared/src/domains/providers/provider-execution-policy.ts
         symbol: resolveProviderExecutionPolicy
       - file: apps/lcode-cli/packages/adapters/src/model/privacy-model.ts
         symbol: withModelPrivacy
@@ -1283,7 +1283,7 @@ nodes:
         symbol: ProviderSettingsFacade
       - file: packages/provider/src/config-service.ts
         symbol: ProviderConfigService
-      - file: packages/services/src/model-provider/providerFacadeServices.ts
+      - file: packages/services/src/domains/providers/model-provider/providerFacadeServices.ts
         symbol: IProviderSettingsService
   - id: boundary.provider-connectivity
     kind: service
@@ -1320,9 +1320,9 @@ nodes:
         symbol: PromptManagementSection
       - file: packages/ui/src/features/settings/prompts-memory/PromptModelBindings.tsx
         symbol: PromptModelBindings
-      - file: packages/services/src/file/promptFiles.ts
+      - file: packages/services/src/foundation/file/promptFiles.ts
         symbol: createPromptFileOperations
-      - file: packages/shared/src/promptResolution.ts
+      - file: packages/shared/src/domains/session/promptResolution.ts
         symbol: readProjectPromptPolicy
     invariants:
       - "Each execution environment owns its library. A multi-project save updates all selected project matches in one FileService revision."
@@ -1361,11 +1361,11 @@ nodes:
         symbol: ExecutionPriorityControl
       - file: packages/ui/src/features/worktree/hooks/useDraftExecutionResolution.ts
         symbol: useDraftExecutionResolution
-      - file: packages/shared/src/worktreePolicy.ts
+      - file: packages/shared/src/domains/workspace-git/worktreePolicy.ts
         symbol: resolveSessionExecutionPreference
-      - file: packages/shared/src/sessionDefaults.ts
+      - file: packages/shared/src/domains/session/sessionDefaults.ts
         symbol: resolveSessionDefaults
-      - file: packages/services/src/setting/setting.ts
+      - file: packages/services/src/domains/settings/app-settings/setting.ts
         symbol: ISettingService
     invariants:
       - "Project choices derive from saved sessions, live registry metadata and tabs; selection never creates or disposes a connection."
@@ -1450,7 +1450,7 @@ nodes:
     kind: service
     label: Target Workspace Host model selection service
     codeSeeds:
-      - file: packages/services/src/model-provider/providerFacadeServices.ts
+      - file: packages/services/src/domains/providers/model-provider/providerFacadeServices.ts
         symbol: IModelSelectionService
       - file: packages/ui/src/shared/hooks/useWorkspaceServices.tsx
         symbol: useWorkspaceServicesResolution
@@ -1464,11 +1464,11 @@ nodes:
       - 自动化
       - 定时任务
     codeSeeds:
-      - file: packages/services/src/session/automationService.ts
+      - file: packages/services/src/domains/session/task-index/automationService.ts
         symbol: AutomationService
-      - file: packages/services/src/session/automationRepo.ts
+      - file: packages/services/src/domains/session/task-index/automationRepo.ts
         symbol: AutomationRepo
-      - file: packages/desktop/src/main/cronSchedulerResidency.ts
+      - file: packages/desktop/src/main/lifecycle/cronSchedulerResidency.ts
         symbol: createCronSchedulerResidency
       - file: packages/desktop/src/scheduler/schedulerIdleExit.ts
         symbol: createSchedulerIdleExit
@@ -1487,12 +1487,12 @@ nodes:
     label: Automation service
     codeSeeds:
       - symbol: AutomationService
-        file: packages/services/src/session/automationService.ts
+        file: packages/services/src/domains/session/task-index/automationService.ts
   - id: persistence.automation-record
     kind: persistence
     label: Persisted automation record
     codeSeeds:
-      - file: packages/services/src/session/automationRepo.ts
+      - file: packages/services/src/domains/session/task-index/automationRepo.ts
         symbol: AutomationRepo
   - id: capability.subagents
     kind: capability
@@ -1563,9 +1563,9 @@ nodes:
     label: SSH API Key model egress using the trusted Desktop Host relay
     aliases: [SSH代理同步, 桌面模型出口, remote model proxy, desktop API egress]
     codeSeeds:
-      - file: packages/services/src/model-provider/desktopApiKeyRelay.ts
+      - file: packages/services/src/domains/providers/model-provider/desktopApiKeyRelay.ts
         symbol: createDesktopApiKeyRelay
-      - file: packages/services/src/model-provider/providerProvisioningTarget.ts
+      - file: packages/services/src/domains/providers/model-provider/providerProvisioningTarget.ts
         symbol: createProviderProvisioningTarget
     invariants:
       - "The connector and target own different proxy policies. A relay is bound to a known provider, model, protocol and current SSH attachment."
@@ -1588,7 +1588,7 @@ nodes:
     codeSeeds:
       - file: apps/lcode-cli/packages/cli/src/process-errors.ts
         symbol: installCliProcessErrorBoundary
-      - file: packages/shared/src/process-diagnostic.ts
+      - file: packages/shared/src/domains/telemetry/process-diagnostic.ts
         symbol: parseLCodeProcessDiagnostic
     invariants:
       - "Fatal diagnostics use the structured stderr contract without writing ordinary logs to protocol stdout."
@@ -1639,17 +1639,17 @@ nodes:
     kind: service
     label: Subagents service
     codeSeeds:
-      - file: packages/services/src/subagents/subagents.ts
+      - file: packages/services/src/domains/extensions/subagents/subagents.ts
         symbol: ISubagentsService
-      - file: packages/services/src/subagents/subagentsService.ts
+      - file: packages/services/src/domains/extensions/subagents/subagentsService.ts
         symbol: createSubagentsService
   - id: persistence.subagent-markdown
     kind: persistence
     label: User agent Markdown, built-in and plugin agent overrides
     codeSeeds:
-      - file: packages/services/src/subagents/subagentsService.ts
+      - file: packages/services/src/domains/extensions/subagents/subagentsService.ts
         symbol: createSubagentsService
-      - file: packages/services/src/subagents/subagentStorage.ts
+      - file: packages/services/src/domains/extensions/subagents/subagentStorage.ts
         symbol: resolveSubagentStateFile
   - id: capability.conversation-runtime
     kind: capability
@@ -1684,9 +1684,9 @@ nodes:
         symbol: runTimedTurnPreparation
       - file: apps/lcode-cli/packages/core/src/tool/handlers/create-workflow-description.ts
         symbol: CREATE_WORKFLOW_TOOL_DESCRIPTION
-      - file: packages/services/src/git/repo/gitWorkingTreeFingerprint.ts
+      - file: packages/services/src/domains/workspace-git/git/repo/gitWorkingTreeFingerprint.ts
         symbol: readWorkingTreeFingerprint
-      - file: packages/shared/src/gitWorkingTreeFingerprint.ts
+      - file: packages/shared/src/domains/workspace-git/gitWorkingTreeFingerprint.ts
         symbol: gitWorkingTreeFingerprintResultSchema
   - id: state.conversation-projection
     kind: state-owner
@@ -1712,7 +1712,7 @@ nodes:
     codeSeeds:
       - file: packages/ui/src/features/remote-connection/model/remoteWorkspaceHistory.ts
         symbol: buildRemoteWorkspaceIdentity
-      - file: packages/services/src/lcode-agent/lcodeAgentConnectionScope.ts
+      - file: packages/services/src/domains/session/agent-host/lcodeAgentConnectionScope.ts
         symbol: workspaceKey
   - id: capability.local-multi-folder-projects
     kind: capability
@@ -1730,11 +1730,11 @@ nodes:
     codeSeeds:
       - file: packages/ui/src/features/conversation/components/ChatEmptyState.tsx
         symbol: ChatEmptyWorkspacePreviewMenu
-      - file: packages/shared/src/localProjects.ts
+      - file: packages/shared/src/domains/workspace-git/localProjects.ts
         symbol: createLocalProject
       - file: packages/ui/src/features/sidebar/tree/ProjectSourceFolders.tsx
         symbol: ProjectSourceFolders
-      - file: packages/services/src/session/mcpWorkspaceScope.ts
+      - file: packages/services/src/domains/session/task-index/mcpWorkspaceScope.ts
         symbol: appendWorkspaceToFilesystemMcpServers
       - file: packages/ui/src/features/sidebar/localProjectLifecycle.ts
         symbol: isWorkspaceReferenceForLocalProject
@@ -1749,9 +1749,9 @@ nodes:
     kind: persistence
     label: Local multi-folder project registry in AppSettings
     codeSeeds:
-      - file: packages/shared/src/protocol.ts
+      - file: packages/shared/src/protocol/ipc/protocol.ts
         symbol: AppSettings
-      - file: packages/shared/src/validationAppSettings.ts
+      - file: packages/shared/src/domains/settings/validationAppSettings.ts
         symbol: appSettingsSchema
       - file: packages/ui/src/features/app-shell/bootstrap/useRootWorkspaceActions.ts
         symbol: useRootWorkspaceActions
@@ -1770,11 +1770,11 @@ nodes:
     kind: delivery-boundary
     label: workspaceIdentity fallback isolation key
     codeSeeds:
-      - file: packages/shared/src/task-realtime-core.ts
+      - file: packages/shared/src/domains/session/task-realtime-core.ts
         symbol: resolveWorkspaceKey
       - file: packages/ui/src/features/remote-connection/model/remoteWorkspaceHistory.ts
         symbol: buildWorkspaceSessionKey
-      - file: packages/services/src/session/taskIndexRepo.ts
+      - file: packages/services/src/domains/session/task-index/taskIndexRepo.ts
         symbol: workspaceKey
     invariants:
       - Use workspaceIdentity?.trim() || workspacePath for isolation; workspacePath remains the execution
@@ -1784,7 +1784,7 @@ nodes:
     label: Task sqlite index
     codeSeeds:
       - symbol: TaskIndexRepo
-        file: packages/services/src/session/taskIndexRepo.ts
+        file: packages/services/src/domains/session/task-index/taskIndexRepo.ts
   - id: service.filesystem-directory-listing
     kind: service
     label: Bounded FileSystemPort directory listing
@@ -1836,9 +1836,9 @@ nodes:
         symbol: resolveProjectMemoryRoot
       - file: apps/lcode-cli/packages/core/src/runtime/helpers/project-memory-agent.ts
         symbol: createProjectMemoryAgentToolExecutor
-      - file: packages/shared/src/projectMemoryStorage.ts
+      - file: packages/shared/src/domains/session/projectMemoryStorage.ts
         symbol: prepareProjectMemoryStorage
-      - file: packages/services/src/memory/memoryService.ts
+      - file: packages/services/src/domains/session/memory/memoryService.ts
         symbol: createMemoryService
     invariants:
       - "MEMORY.md is the bounded index and topic Markdown files hold durable detail under the
@@ -1986,7 +1986,7 @@ nodes:
     kind: state-owner
     label: Session history recall enable setting
     codeSeeds:
-      - file: packages/shared/src/protocol.ts
+      - file: packages/shared/src/protocol/ipc/protocol.ts
         symbol: AppSettings
       - file: packages/shared/src/lcode-protocol/index.ts
         symbol: lcodeSessionRuntimePreferencesResultSchema
@@ -2030,7 +2030,7 @@ nodes:
     label: Host-trusted LCode Agent attachment connection scope
     codeSeeds:
       - symbol: createLCodeAgentConnectionScope
-        file: packages/services/src/lcode-agent/lcodeAgentConnectionScope.ts
+        file: packages/services/src/domains/session/agent-host/lcodeAgentConnectionScope.ts
   - id: capability.project-website-downloads
     kind: capability
     label: Public project website, release downloads and paired root recovery
@@ -2038,7 +2038,7 @@ nodes:
     codeSeeds:
       - file: cfworker-remote/site/build.mjs
         symbol: buildWebsite
-      - file: cfworker-remote/src/releaseCatalog.ts
+      - file: cfworker-remote/src/releases/release-catalog.ts
         symbol: createReleaseCatalog
       - file: packages/web/src/features/remote-pairing/rootRecovery.ts
         symbol: getRootRecoveryTarget
@@ -2063,13 +2063,13 @@ nodes:
     codeSeeds:
       - file: packages/ui/src/features/settings/remote-control/MobileRemoteControlPanel.tsx
         symbol: MobileRemoteControlPanel
-      - file: packages/desktop/src/main/desktopRemoteControlController.ts
+      - file: packages/desktop/src/main/remote/desktopRemoteControlController.ts
         symbol: createRemoteControlController
       - file: packages/ui/src/features/browser-use/hooks/remoteBrowserWorkspaceCatalog.ts
         symbol: createRemoteBrowserWorkspaceCatalog
-      - file: packages/desktop/src/host/windowWorkspaceAttachmentService.ts
+      - file: packages/desktop/src/host/workspace-runtime/windowWorkspaceAttachmentService.ts
         symbol: createWindowWorkspaceAttachmentService
-      - file: packages/desktop/src/host/windowWorkspaceReconnectOwner.ts
+      - file: packages/desktop/src/host/workspace-runtime/windowWorkspaceReconnectOwner.ts
         symbol: createWindowWorkspaceReconnectOwner
       - file: packages/ui/src/features/remote-connection/hooks/useWindowWorkspaceReconnect.ts
         symbol: useWindowWorkspaceReconnect
@@ -2096,9 +2096,9 @@ nodes:
     kind: state-owner
     label: Desktop remote control configuration and active pairing state
     codeSeeds:
-      - file: packages/desktop/src/main/desktopRemoteControlController.ts
+      - file: packages/desktop/src/main/remote/desktopRemoteControlController.ts
         symbol: createRemoteControlController
-      - file: packages/shared/src/remoteControl.ts
+      - file: packages/shared/src/domains/runtime-environment/remoteControl.ts
         symbol: DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL
     invariants:
       - "The hosted service defaults to https://code.lemon.vin and never embeds a shared client key.
@@ -2118,7 +2118,7 @@ nodes:
     kind: persistence
     label: Desktop credential-backed remote control config, installation id and authorized devices
     codeSeeds:
-      - file: packages/desktop/src/main/desktopRemoteControlStore.ts
+      - file: packages/desktop/src/main/remote/desktopRemoteControlStore.ts
         symbol: createRemoteControlStore
   - id: boundary.cfworker-remote-room
     kind: delivery-boundary
@@ -2126,7 +2126,7 @@ nodes:
     codeSeeds:
       - file: cfworker-remote/src/index.ts
         symbol: authorizeHostRequest
-      - file: cfworker-remote/src/room.ts
+      - file: cfworker-remote/src/rooms/room-do.ts
         symbol: Room
     invariants:
       - "Hosted admission is public-rate-limited and fails closed when either limiter binding is missing;
@@ -2139,7 +2139,7 @@ nodes:
     codeSeeds:
       - file: packages/shared/src/lcode-protocol-v4/core.ts
         symbol: DELIVERY_PROFILES
-      - file: packages/services/src/lcode-agent/lcodeAgentConnectionScope.ts
+      - file: packages/services/src/domains/session/agent-host/lcodeAgentConnectionScope.ts
         symbol: LCodeAgentV4ClientMode
   - id: boundary.web-remote-replayable
     kind: delivery-boundary
@@ -2147,7 +2147,7 @@ nodes:
     codeSeeds:
       - file: packages/shared/src/lcode-protocol-v4/core.ts
         symbol: DELIVERY_PROFILES
-      - file: packages/services/src/lcode-agent/lcodeAgentConnectionScope.ts
+      - file: packages/services/src/domains/session/agent-host/lcodeAgentConnectionScope.ts
         symbol: LCodeAgentV4ClientMode
   - id: capability.composer-trigger-routing
     kind: capability
@@ -2259,7 +2259,7 @@ nodes:
     label: Host-owned bounded Composer file search
     codeSeeds:
       - symbol: createFileService
-        file: packages/services/src/file/fileService.ts
+        file: packages/services/src/foundation/file/fileService.ts
   - id: service.conversation-command-inbox
     kind: service
     label: CLI serial command admission and idempotency
@@ -2334,7 +2334,7 @@ nodes:
       - 自动更新
       - 更新清单
     codeSeeds:
-      - file: packages/desktop/src/main/autoUpdater.ts
+      - file: packages/desktop/src/main/updates/autoUpdater.ts
         symbol: initAutoUpdater
       - file: scripts/stage-release-artifacts.mjs
         symbol: stageReleaseArtifacts
@@ -2354,13 +2354,13 @@ nodes:
     kind: state-owner
     label: Desktop Main update lifecycle state
     codeSeeds:
-      - file: packages/desktop/src/main/autoUpdater.ts
+      - file: packages/desktop/src/main/updates/autoUpdater.ts
         symbol: initAutoUpdater
   - id: service.desktop-update-manifest
     kind: service
     label: cfworker-remote Electron manifest provider
     codeSeeds:
-      - file: packages/desktop/src/main/manifestUpdateProvider.ts
+      - file: packages/desktop/src/main/updates/manifestUpdateProvider.ts
         symbol: ManifestUpdateProvider
   - id: service.desktop-release-artifact-staging
     kind: service
@@ -2373,7 +2373,7 @@ nodes:
     label: Git automatic backup to OSS and MinIO
     aliases: [Git 自动备份, Git backup, OSS, MinIO, 多目的地备份]
     codeSeeds:
-      - file: packages/services/src/git-backup/gitBackup.ts
+      - file: packages/services/src/domains/workspace-git/git-backup/gitBackup.ts
         symbol: IGitBackupService
     invariants:
       - "One Host owns configuration, credentials, workspace targets, scheduling and destination results; UI owns only drafts and projections."
@@ -2402,16 +2402,16 @@ nodes:
     kind: state-owner
     label: Profile filesystem Host backup owner
     codeSeeds:
-      - file: packages/services/src/git-backup/gitBackupService.ts
+      - file: packages/services/src/domains/workspace-git/git-backup/gitBackupService.ts
         symbol: createGitBackupService
-      - file: packages/services/src/git-backup/gitBackupStore.ts
+      - file: packages/services/src/domains/workspace-git/git-backup/gitBackupStore.ts
         symbol: createBackupStore
   - id: capability.automatic-backup
     kind: capability
     label: Provider and Git backup restoration, retention and content deduplication
     aliases: [自动备份, 供应商备份, 供应商还原, Git 还原, 备份版本清理]
     codeSeeds:
-      - file: packages/services/src/backup/contract.ts
+      - file: packages/services/src/domains/settings/backup/contract.ts
         symbol: IBackupLifecycleService
     invariants:
       - "The existing Host timer and execution lock admit one shared lifecycle; the backup module creates no scheduler."
@@ -2421,17 +2421,17 @@ nodes:
     kind: state-owner
     label: Shared immutable backup lifecycle
     codeSeeds:
-      - file: packages/services/src/backup/app/backupEngine.ts
+      - file: packages/services/src/domains/settings/backup/app/backupEngine.ts
         symbol: createBackupEngine
-      - file: packages/services/src/git-backup/gitBackupLifecycle.ts
+      - file: packages/services/src/domains/workspace-git/git-backup/gitBackupLifecycle.ts
         symbol: createGitBackupLifecycle
   - id: boundary.provider-backup-source
     kind: service
     label: Provider owner snapshot and rollback transaction
     codeSeeds:
-      - file: packages/services/src/model-provider/providerBackupSource.ts
+      - file: packages/services/src/domains/providers/model-provider/providerBackupSource.ts
         symbol: createProviderBackupSource
-      - file: packages/services/src/model-provider/providerAccounts.ts
+      - file: packages/services/src/domains/providers/model-provider/providerAccounts.ts
         symbol: getProviderAccountBackupPort
     invariants:
       - "Credential-bearing ports remain in a Host-only WeakMap, not reflective account RPC methods."
@@ -2440,7 +2440,7 @@ nodes:
     kind: service
     label: Validated Git staging and empty-directory publication
     codeSeeds:
-      - file: packages/services/src/git-backup/gitBackupRestore.ts
+      - file: packages/services/src/domains/workspace-git/git-backup/gitBackupRestore.ts
         symbol: createGitBackupSource
     invariants:
       - "Restore validates and stages committed Git data before publication; hooks remain inactive and nonempty destinations are rejected."
@@ -2449,7 +2449,7 @@ nodes:
     label: Opt-in strict Goal acceptance from versioned execution facts
     aliases: [严格验收, 验证证据, strict Goal, 验收覆盖]
     codeSeeds:
-      - file: packages/shared/src/goal-evidence.ts
+      - file: packages/shared/src/domains/session/goal-evidence.ts
         symbol: goalAcceptanceSchema
       - file: apps/lcode-cli/packages/core/src/goal/evidence.ts
         symbol: readGoalEvidenceSummary

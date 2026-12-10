@@ -148,10 +148,10 @@ export default defineConfig([
     name: "main",
     entry: {
       "main/index": "src/main/index.ts",
-      "main/browserWebmRecorder": "src/main/browserView/electronBrowserWebmRecorder.ts",
-      "main/lcodeDataSizeWorker": "src/main/lcodeDataSizeWorker.ts",
+      "main/browserWebmRecorder": "src/main/browser-view/electronBrowserWebmRecorder.ts",
+      "main/lcodeDataSizeWorker": "src/main/telemetry/lcodeDataSizeWorker.ts",
       // 资源管理器「存储」tab 的扫描 Worker：main 持有 StorageService，遍历放独立线程，供 new Worker(new URL()) 解析。
-      "main/storageScanWorker": "src/main/storageScanWorker.ts",
+      "main/storageScanWorker": "src/main/telemetry/storageScanWorker.ts",
     },
     outDir: "out",
     format: "esm",
@@ -223,7 +223,7 @@ export default defineConfig([
     name: "host",
     entry: {
       "host/index": "src/host/index.ts",
-      "host/tasksStorageWorker": "src/host/tasksStorageWorker.ts",
+      "host/tasksStorageWorker": "src/host/database-startup/tasksStorageWorker.ts",
     },
     outDir: "out",
     format: "esm",

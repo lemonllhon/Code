@@ -10,7 +10,7 @@ import { prepareProtocolExecution } from "../apps/lcode-cli/packages/bootstrap/s
 import {
   createWorktreeService,
   type WorktreeGitPort,
-} from "../packages/services/src/worktree/node.js";
+} from "../packages/services/src/domains/workspace-git/worktree/node.js";
 import { lcodeProtocolMethods } from "../packages/shared/src/index.js";
 import type { LCodeProtocolAgentServerContext } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/server-types.js";
 

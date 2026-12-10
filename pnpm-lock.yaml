@@ -310,25 +310,6 @@ importers:
         specifier: ^24.0.0
         version: 24.19.1
 
-  apps/lcode-cli/packages/browser-use-plugin:
-    dependencies:
-      '@lcode/core':
-        specifier: workspace:*
-        version: link:../core
-      '@lcode/node-repl-host':
-        specifier: workspace:*
-        version: link:../node-repl-host
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.1
-      esbuild:
-        specifier: ^0.25.0
-        version: 0.25.12
-      typescript:
-        specifier: ^5.9.0
-        version: 5.9.3
-
   apps/lcode-cli/packages/cli:
     dependencies:
       '@lcode/adapters':
@@ -352,9 +333,6 @@ importers:
       '@lcode/shared':
         specifier: workspace:*
         version: link:../../../../packages/shared
-      '@lcode/shared-types':
-        specifier: workspace:*
-        version: link:../shared-types
       '@lcode/tui':
         specifier: workspace:*
         version: link:../tui
@@ -395,9 +373,6 @@ importers:
       '@lcode/shared':
         specifier: workspace:*
         version: link:../../../../packages/shared
-      '@lcode/shared-types':
-        specifier: workspace:*
-        version: link:../shared-types
       diff:
         specifier: ^9.0.0
         version: 9.0.0
@@ -505,14 +480,6 @@ importers:
         specifier: workspace:*
         version: link:../contracts
 
-  apps/lcode-cli/packages/lcode-cua-plugin: {}
-
-  apps/lcode-cli/packages/lcode-guide-plugin: {}
-
-  apps/lcode-cli/packages/lemon-video-studio-plugin: {}
-
-  apps/lcode-cli/packages/lemon-workflow-plugin: {}
-
   apps/lcode-cli/packages/node-repl-host:
     dependencies:
       '@lcode/contracts':
@@ -552,16 +519,6 @@ importers:
       typescript:
         specifier: ^5.9.0
         version: 5.9.3
-
-  apps/lcode-cli/packages/plugin-creator-plugin: {}
-
-  apps/lcode-cli/packages/shared-types:
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.1
-
-  apps/lcode-cli/packages/skill-creator-plugin: {}
 
   apps/lcode-cli/packages/telemetry:
     dependencies:
@@ -636,6 +593,37 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  apps/lcode-cli/plugins/browser-use-plugin:
+    dependencies:
+      '@lcode/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@lcode/node-repl-host':
+        specifier: workspace:*
+        version: link:../../packages/node-repl-host
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.1
+      esbuild:
+        specifier: ^0.25.0
+        version: 0.25.12
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+
+  apps/lcode-cli/plugins/lcode-cua-plugin: {}
+
+  apps/lcode-cli/plugins/lcode-guide-plugin: {}
+
+  apps/lcode-cli/plugins/lemon-video-studio-plugin: {}
+
+  apps/lcode-cli/plugins/lemon-workflow-plugin: {}
+
+  apps/lcode-cli/plugins/plugin-creator-plugin: {}
+
+  apps/lcode-cli/plugins/skill-creator-plugin: {}
 
   apps/lcode-cli/tools/prompt-trajectory:
     devDependencies:
@@ -13752,7 +13740,7 @@ snapshots:
 
   '@types/fs-extra@9.0.13':
     dependencies:
-      '@types/node': 26.6.4
+      '@types/node': 25.9.9
 
   '@types/geojson@7946.0.16': {}
 
@@ -13798,7 +13786,7 @@ snapshots:
 
   '@types/qrcode@1.5.6':
     dependencies:
-      '@types/node': 26.6.4
+      '@types/node': 25.9.9
 
   '@types/react-dom@19.3.0(@types/react@19.3.0)':
     dependencies:
@@ -13818,7 +13806,7 @@ snapshots:
 
   '@types/set-cookie-parser@2.4.10':
     dependencies:
-      '@types/node': 26.6.4
+      '@types/node': 25.9.9
 
   '@types/ssh2@1.15.6':
     dependencies:
@@ -13839,7 +13827,7 @@ snapshots:
 
   '@types/ws@8.18.2':
     dependencies:
-      '@types/node': 26.6.4
+      '@types/node': 25.9.9
 
   '@types/yauzl@2.10.3':
     dependencies:
@@ -13847,7 +13835,7 @@ snapshots:
 
   '@types/yazl@3.3.1':
     dependencies:
-      '@types/node': 24.19.1
+      '@types/node': 25.9.9
 
   '@ui-tars/action-parser@1.2.3':
     dependencies:

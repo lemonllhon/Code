@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { migrateSubagentMarkdownProvider } from "../subagent-markdown-selection.js";
-import { importSubagentStateSelections } from "../subagent-state-migration.js";
+import { migrateSubagentMarkdownProvider } from "../domains/extensions/subagent-markdown-selection.js";
+import { importSubagentStateSelections } from "../domains/extensions/subagent-state-migration.js";
 import { withFileLock } from "./privateFilePersistence.js";
 
 interface SubagentMarkdownMigrationResult {

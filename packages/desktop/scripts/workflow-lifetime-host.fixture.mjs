@@ -2,7 +2,7 @@ import { app } from "electron";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { LCodeAgentProcessManager } from "../../services/src/lcode-agent/lcodeAgentProcessManager.ts";
+import { LCodeAgentProcessManager } from "../../services/src/domains/session/agent-host/lcodeAgentProcessManager.ts";
 
 const [directory, nodeExecutable, backendBundle] = process.argv.slice(2);
 async function main() {

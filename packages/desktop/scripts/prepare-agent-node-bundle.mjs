@@ -90,7 +90,7 @@ const browserUseRequiredRuntimePaths = [
 const officialPluginPackages = [
   {
     packageName: "@lcode/plugin-creator-plugin",
-    relativePath: "apps/lcode-cli/packages/plugin-creator-plugin",
+    relativePath: "apps/lcode-cli/plugins/plugin-creator-plugin",
     requiresRuntime: false,
     requiredSeedPaths: [
       "README.md",
@@ -111,7 +111,7 @@ const officialPluginPackages = [
   },
   {
     packageName: "@lcode/skill-creator-plugin",
-    relativePath: "apps/lcode-cli/packages/skill-creator-plugin",
+    relativePath: "apps/lcode-cli/plugins/skill-creator-plugin",
     requiresRuntime: false,
     requiredSeedPaths: [
       "README.md",
@@ -131,7 +131,7 @@ const officialPluginPackages = [
   },
   {
     packageName: "@lcode/lcode-guide-plugin",
-    relativePath: "apps/lcode-cli/packages/lcode-guide-plugin",
+    relativePath: "apps/lcode-cli/plugins/lcode-guide-plugin",
     requiresRuntime: false,
     requiredSeedPaths: [
       "README.md",
@@ -162,7 +162,7 @@ const officialPluginPackages = [
     // browser-use 只携带自己的 client script 与 skill/docs；node_repl MCP runtime 归
     // @lcode/node-repl-host（见上方常量注释）。
     packageName: "@lcode/browser-use-plugin",
-    relativePath: "apps/lcode-cli/packages/browser-use-plugin",
+    relativePath: "apps/lcode-cli/plugins/browser-use-plugin",
     requiresRuntime: true,
     requiredRuntimePaths: browserUseRequiredRuntimePaths,
     stagedPath: "packages/browser-use-plugin",
@@ -186,7 +186,7 @@ const officialPluginPackages = [
   },
   {
     packageName: "@lcode/lemon-video-studio-plugin",
-    relativePath: "apps/lcode-cli/packages/lemon-video-studio-plugin",
+    relativePath: "apps/lcode-cli/plugins/lemon-video-studio-plugin",
     requiresRuntime: false,
     requiredSeedPaths: [
       "commands/video-studio.md",
@@ -199,7 +199,7 @@ const officialPluginPackages = [
     // Bug 修复：只在源码树注册内容插件会让 dev 可见、安装包缺失。生产资源必须把同一份
     // /lemon 命令与技能复制到 lcode.cjs 同级的 packages/，首启才能完成 filesystem seed。
     packageName: "@lcode/lemon-workflow-plugin",
-    relativePath: "apps/lcode-cli/packages/lemon-workflow-plugin",
+    relativePath: "apps/lcode-cli/plugins/lemon-workflow-plugin",
     requiresRuntime: false,
     requiredSeedPaths: [
       "commands/lemon.md",
@@ -220,7 +220,7 @@ const officialPluginPackages = [
     // Computer Use 本身是内容包，node_repl-host 才是 executable host。生产 staging
     // 仍必须显式复制 SDK/docs/skill；否则开发机 cache 会掩盖干净安装缺包。
     packageName: "@lcode/lcode-cua-plugin",
-    relativePath: "apps/lcode-cli/packages/lcode-cua-plugin",
+    relativePath: "apps/lcode-cli/plugins/lcode-cua-plugin",
     requiresRuntime: false,
     requiredSeedPaths: [
       "docs/computer-use.md",

@@ -4,7 +4,7 @@ import { loadMacUpdateRuntime } from "./main-runtime-test-fixture.mjs";
 
 test("progress storms keep product completion while production logs remain bounded per download", async (t) => {
   const runtime = await loadMacUpdateRuntime(t, {
-    "./logger.js": `import {events} from 'electron'; export const logger={info:message=>events.push(message),warn(){},error(){},debug(){}};`,
+    "../telemetry/logger.js": `import {events} from 'electron'; export const logger={info:message=>events.push(message),warn(){},error(){},debug(){}};`,
     "./macDifferentialUpdate.js": `
       export const downloadMacUpdateArtifact=async options=>{for(let i=0;i<=10000;i++)options.onProgress(i,10000);return '/fixture/verified-LCode.dmg'};
     `,

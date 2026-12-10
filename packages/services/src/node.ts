@@ -7,17 +7,17 @@ import {
   ownsServiceResource,
   disposeResourceSteps,
   takeServiceResourceDisposers,
-} from "./serviceResourceLifecycle.js";
+} from "#src/foundation/lifecycle/serviceResourceLifecycle.js";
 export {
   registerBorrowedServiceResources,
   registerServiceResourceDisposer,
   disposeResourceSteps,
-} from "./serviceResourceLifecycle.js";
+} from "#src/foundation/lifecycle/serviceResourceLifecycle.js";
 export {
   installProjectNativeRoutingOwner,
   prepareNativeProjectContext,
   getProjectNativeRoutingOwner,
-} from "./lcode-agent/projectNativeOwner.js";
+} from "#src/domains/session/agent-host/projectNativeOwner.js";
 /* eslint-disable max-lines -- host process 服务注册和启动装配需要集中维护，拆散后会更难追踪依赖注入顺序 */
 // Node.js service implementations — NOT safe to import in browser code
 import { readFileSync } from "node:fs";
@@ -28,44 +28,47 @@ import {
   NodeModelSelectionConfigRepository,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
 } from "@lcode/provider-node";
-import { getAppConfigDir as resolveAppConfigDir } from "./paths.js";
-import { RemoteProviderAccounts } from "./model-provider/remoteProviderAccounts.js";
-import { drainProviderServiceResources } from "./model-provider/providerServiceShutdown.js";
-import { createProviderAccountRelaySource } from "./model-provider/providerAccountRelaySource.js";
+import { getAppConfigDir as resolveAppConfigDir } from "#src/foundation/paths.js";
+import { RemoteProviderAccounts } from "#src/domains/providers/model-provider/remoteProviderAccounts.js";
+import { drainProviderServiceResources } from "#src/domains/providers/model-provider/providerServiceShutdown.js";
+import { createProviderAccountRelaySource } from "#src/domains/providers/model-provider/providerAccountRelaySource.js";
 import {
   createDesktopApiKeyRelay,
   prepareRemoteApiRelayTarget,
-} from "./model-provider/desktopApiKeyRelay.js";
-import type { ProviderAccountRelayService } from "./model-provider/providerAccountRelay.js";
-import { IWorktreeService } from "./worktree/contract.js";
-import { IProjectExecutionSetService } from "./project-execution-set/contract.js";
+} from "#src/domains/providers/model-provider/desktopApiKeyRelay.js";
+import type { ProviderAccountRelayService } from "#src/domains/providers/model-provider/providerAccountRelay.js";
+import { IWorktreeService } from "#src/domains/workspace-git/worktree/contract.js";
+import { IProjectExecutionSetService } from "#src/domains/workspace-git/project-execution-set/contract.js";
 import {
   createProjectExecutionSetService,
   createPublicProjectExecutionSetService,
-} from "./project-execution-set/node.js";
+} from "#src/domains/workspace-git/project-execution-set/node.js";
 import {
   createWorktreeService,
   createCheckoutCoordinator,
   createPublicWorktreeService,
-} from "./worktree/node.js";
-import { IRuntimeEnvironmentService } from "./runtime-environment/contract.js";
+} from "#src/domains/workspace-git/worktree/node.js";
+import { IRuntimeEnvironmentService } from "#src/domains/runtime-environment/environment/contract.js";
 import {
   createRuntimeEnvironmentHost,
   createPublicRuntimeEnvironmentService,
   createWorktreeRuntimePorts,
   prepareBoundRuntime,
   createRuntimeTerminalEnvironment,
-} from "./runtime-environment/node.js";
-export { createPublicRuntimeEnvironmentService } from "./runtime-environment/node.js";
-import { coordinateGitCheckoutWrites } from "./git/gitCheckoutCoordination.js";
-import { createGitManagementService } from "./git-management/gitManagementService.js";
-import { createManagedGitCommand } from "./git-management/managedGitCommand.js";
-import { withGitAuthenticationScope } from "./git-management/gitAuthenticationScope.js";
-import { createHostGitCredentialResolver } from "./git-management/gitCredentialHost.js";
-import { createHostGitContextProvider } from "./git-management/gitContextHost.js";
-import { createHostGitAccountOperator } from "./git-management/gitAccountHost.js";
-import { IGitManagementService } from "./git-management/contract.js";
-export { createWorktreeService, createCheckoutCoordinator } from "./worktree/node.js";
+} from "#src/domains/runtime-environment/environment/node.js";
+export { createPublicRuntimeEnvironmentService } from "#src/domains/runtime-environment/environment/node.js";
+import { coordinateGitCheckoutWrites } from "#src/domains/workspace-git/git/gitCheckoutCoordination.js";
+import { createGitManagementService } from "#src/domains/workspace-git/git-management/gitManagementService.js";
+import { createManagedGitCommand } from "#src/domains/workspace-git/git-management/managedGitCommand.js";
+import { withGitAuthenticationScope } from "#src/domains/workspace-git/git-management/gitAuthenticationScope.js";
+import { createHostGitCredentialResolver } from "#src/domains/workspace-git/git-management/gitCredentialHost.js";
+import { createHostGitContextProvider } from "#src/domains/workspace-git/git-management/gitContextHost.js";
+import { createHostGitAccountOperator } from "#src/domains/workspace-git/git-management/gitAccountHost.js";
+import { IGitManagementService } from "#src/domains/workspace-git/git-management/contract.js";
+export {
+  createWorktreeService,
+  createCheckoutCoordinator,
+} from "#src/domains/workspace-git/worktree/node.js";
 import {
   buildLocalMediaPreviewUrl,
   isProviderProvisioningAccountCredentialKey,
@@ -78,8 +81,8 @@ export {
   LCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV,
 } from "@lcode/provider-node";
 
-export { createFileService } from "./file/fileService.js";
-export { createGitBackupService } from "./git-backup/gitBackupService.js";
+export { createFileService } from "#src/foundation/file/fileService.js";
+export { createGitBackupService } from "#src/domains/workspace-git/git-backup/gitBackupService.js";
 export {
   attributeHostProcessTree,
   createProcessResourceSampler,
@@ -87,15 +90,15 @@ export {
   type HostResourceUsageAgent,
   type ProcessResourceSample,
   type ProcessResourceSampler,
-} from "./process/processResourceSampler.js";
-export { createMediaPreviewService } from "./media-preview/mediaPreview.js";
-export type { CreateFileServiceOptions } from "./file/fileService.js";
+} from "#src/foundation/process/processResourceSampler.js";
+export { createMediaPreviewService } from "#src/domains/desktop-integration/media-preview/mediaPreview.js";
+export type { CreateFileServiceOptions } from "#src/foundation/file/fileService.js";
 export {
   defaultWorkspaceFileSearchFilter,
   type WorkspaceFileSearchDecision,
   type WorkspaceFileSearchEntry,
   type WorkspaceFileSearchFilter,
-} from "./file/workspaceFileMentionFilter.js";
+} from "#src/foundation/file/workspaceFileMentionFilter.js";
 export {
   createFsFaultInjector,
   getProcessFsFaultInjector,
@@ -105,7 +108,7 @@ export {
   setFsFaultInjectorForTests,
   LCODE_E2E_FS_FAULTS_ALLOW_ENV,
   LCODE_E2E_FS_FAULTS_ENV,
-} from "./fs/fsFaultInjection.js";
+} from "#src/foundation/fs/fsFaultInjection.js";
 export type {
   FsFaultCheckInput,
   FsFaultHit,
@@ -113,7 +116,7 @@ export type {
   FsFaultOperation,
   FsFaultRuleConfig,
   InjectedFsFaultError,
-} from "./fs/fsFaultInjection.js";
+} from "#src/foundation/fs/fsFaultInjection.js";
 export {
   setDataBaseDir,
   getDataBaseDir,
@@ -129,156 +132,162 @@ export {
   copyDataDirectory,
   validateDataBaseDirTarget,
   LCODE_WINDOWS_APP_INSTALL_DIR_ENV,
-} from "./paths.js";
-export { createGitService } from "./git/gitService.js";
-export { GitCommitMessageGenerator } from "./git/gitCommitMessageGenerator.js";
-export { createGitCheckpointService } from "./git/gitCheckpointService.js";
-export { createSystemService } from "./system/systemService.js";
-export { listSSHConfigAliasesFromLocalConfig } from "./system/sshConfigAlias.js";
-export { createTerminalService } from "./terminal/terminalService.js";
+} from "#src/foundation/paths.js";
+export { createGitService } from "#src/domains/workspace-git/git/gitService.js";
+export { GitCommitMessageGenerator } from "#src/domains/workspace-git/git/gitCommitMessageGenerator.js";
+export { createGitCheckpointService } from "#src/domains/workspace-git/git/gitCheckpointService.js";
+export { createSystemService } from "#src/foundation/system/systemService.js";
+export { listSSHConfigAliasesFromLocalConfig } from "#src/foundation/system/sshConfigAlias.js";
+export { createTerminalService } from "#src/domains/terminal/terminalService.js";
 export {
   createSettingService,
   createSettingServiceWithMigrations,
-} from "./setting/settingService.js";
-export { createCredentialService } from "./credential/credentialService.js";
-export { createBroadcastService } from "./broadcast/broadcastService.js";
-export { createLCodeAgentService } from "./lcode-agent/lcodeAgentService.js";
-export { createLCodeTaskServiceAdapter } from "./lcode-agent/lcodeTaskServiceAdapter.js";
-export { createLCodeSessionService } from "./lcode-session/lcodeSessionService.js";
+} from "#src/domains/settings/app-settings/settingService.js";
+export { createCredentialService } from "#src/domains/providers/credential/credentialService.js";
+export { createBroadcastService } from "#src/foundation/broadcast/broadcastService.js";
+export { createLCodeAgentService } from "#src/domains/session/agent-host/lcodeAgentService.js";
+export { createLCodeTaskServiceAdapter } from "#src/domains/session/agent-host/lcodeTaskServiceAdapter.js";
+export { createLCodeSessionService } from "#src/domains/session/session-rpc/lcodeSessionService.js";
 export {
   resolveDefaultLCodeAgentCommand,
   LCodeAgentProcessManager,
-} from "./lcode-agent/lcodeAgentProcessManager.js";
+} from "#src/domains/session/agent-host/lcodeAgentProcessManager.js";
 export type {
   LCodeAgentCommand,
   LCodeAgentCommandResolver,
   LCodeAgentCommandResolverContext,
   LCodeAgentProcessManagerOptions,
-} from "./lcode-agent/lcodeAgentProcessManager.js";
-export { LCodeProtocolClient } from "./lcode-agent/lcodeProtocolClient.js";
-export type { LCodeProtocolTransport } from "./lcode-agent/lcodeProtocolTransport.js";
-export { LCodeStdioTransport } from "./lcode-agent/lcodeStdioTransport.js";
+} from "#src/domains/session/agent-host/lcodeAgentProcessManager.js";
+export { LCodeProtocolClient } from "#src/domains/session/agent-host/lcodeProtocolClient.js";
+export type { LCodeProtocolTransport } from "#src/domains/session/agent-host/lcodeProtocolTransport.js";
+export { LCodeStdioTransport } from "#src/domains/session/agent-host/lcodeStdioTransport.js";
 export {
   getLCodeStdioTapDevLogDir,
   readLCodeStdioTapDevState,
   setLCodeStdioTapDevEnabled,
-} from "./lcode-agent/lcodeStdioTapDevConfig.js";
+} from "#src/domains/session/agent-host/lcodeStdioTapDevConfig.js";
 export type { LCodeStdioTapDevState } from "@lcode/shared";
 export {
   createCuaHelperInstaller,
   requestHelperAccessibilityPermissionViaLaunchServices,
   requestHelperScreenRecordingPermissionViaLaunchServices,
-} from "./cua-permission-broker/index.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/index.js";
 export {
   canonicalizeCuaHelperInstallerOptions,
   createCanonicalCuaHelperInstaller,
   normalizeCuaHelperArch,
   normalizeCuaHelperArchs,
-} from "./cua-permission-broker/cuaHelperInstaller.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/cuaHelperInstaller.js";
 export type {
   CuaHelperInstaller,
   CuaHelperInstallerOptions,
-} from "./cua-permission-broker/index.js";
-export { createFileWatcherService } from "./fileWatcher/fileWatcherService.js";
-export { createOAuthService } from "./oauth/oauthService.js";
-export { OAuthCredentialRepo } from "./oauth/repo/oauthCredentialRepo.js";
-export { ensureDeviceMid } from "./device/deviceMid.js";
-export type { EnsureDeviceMidOptions } from "./device/deviceMid.js";
-export { createTelemetryCore, ensureTelemetryDeviceMid } from "./telemetry/telemetryCore.js";
-export type { EnsureTelemetryDeviceMidOptions } from "./telemetry/telemetryCore.js";
-export type { AccountRequestAuthResolver } from "./model-provider/accountProviderRequestAuthService.js";
-export { createAccountProviderCredentialStore } from "./model-provider/accountProviderCredentialStore.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/index.js";
+export { createFileWatcherService } from "#src/foundation/file-watcher/fileWatcherService.js";
+export { createOAuthService } from "#src/domains/providers/oauth/oauthService.js";
+export { OAuthCredentialRepo } from "#src/domains/providers/oauth/repo/oauthCredentialRepo.js";
+export { ensureDeviceMid } from "#src/foundation/device/deviceMid.js";
+export type { EnsureDeviceMidOptions } from "#src/foundation/device/deviceMid.js";
+export {
+  createTelemetryCore,
+  ensureTelemetryDeviceMid,
+} from "#src/foundation/telemetry/telemetryCore.js";
+export type { EnsureTelemetryDeviceMidOptions } from "#src/foundation/telemetry/telemetryCore.js";
+export type { AccountRequestAuthResolver } from "#src/domains/providers/model-provider/accountProviderRequestAuthService.js";
+export { createAccountProviderCredentialStore } from "#src/domains/providers/model-provider/accountProviderCredentialStore.js";
 export type {
   AccountProviderCredentialStore,
   AccountProviderCredentialStoreOptions,
-} from "./model-provider/accountProviderCredentialStore.js";
-export { importLegacyPersonalProviderConfig } from "./model-provider/legacyPersonalProviderConfigImporter.js";
-export { bindAccountProviderInvalidation } from "./model-provider/accountProviderInvalidation.js";
+} from "#src/domains/providers/model-provider/accountProviderCredentialStore.js";
+export { importLegacyPersonalProviderConfig } from "#src/domains/providers/model-provider/legacyPersonalProviderConfigImporter.js";
+export { bindAccountProviderInvalidation } from "#src/domains/providers/model-provider/accountProviderInvalidation.js";
 export {
   createProviderConfigRuntime,
   ProviderConfigRuntime,
-} from "./model-provider/providerConfigRuntime.js";
-export type { ProviderConfigRuntimeOptions } from "./model-provider/providerConfigRuntime.js";
+} from "#src/domains/providers/model-provider/providerConfigRuntime.js";
+export type { ProviderConfigRuntimeOptions } from "#src/domains/providers/model-provider/providerConfigRuntime.js";
 export {
   createProviderRuntime,
   createProviderRuntimeFromConfigRuntime,
   EmptyAccountProviderConfigSource,
   ProviderRuntime,
-} from "./model-provider/providerRuntime.js";
+} from "#src/domains/providers/model-provider/providerRuntime.js";
 export type {
   ProviderRuntimeDependencies,
   ProviderRuntimeOptions,
-} from "./model-provider/providerRuntime.js";
+} from "#src/domains/providers/model-provider/providerRuntime.js";
 export {
   createProviderProvisioningSource,
   listProviderProvisioningCredentialKeys,
   resolveCredentialFilePath,
   type ProviderProvisioningSource,
   type ProviderProvisioningSourceOptions,
-} from "./model-provider/providerProvisioningSource.js";
+} from "#src/domains/providers/model-provider/providerProvisioningSource.js";
 export {
   createProviderProvisioningTarget,
   type ProviderProvisioningTargetOptions,
-} from "./model-provider/providerProvisioningTarget.js";
+} from "#src/domains/providers/model-provider/providerProvisioningTarget.js";
 export {
   createModelSelectionService,
   createProviderSettingsService,
   IModelSelectionService,
   IProviderSettingsService,
-} from "./model-provider/providerFacadeServices.js";
-export { createAccountRequestAuthService } from "./model-provider/accountRequestAuthService.js";
-export type { IAccountRequestAuthService } from "./model-provider/accountRequestAuthService.js";
-export { createUsageStatsService } from "./usage-stats/usageStatsService.js";
+} from "#src/domains/providers/model-provider/providerFacadeServices.js";
+export { createAccountRequestAuthService } from "#src/domains/providers/model-provider/accountRequestAuthService.js";
+export type { IAccountRequestAuthService } from "#src/domains/providers/model-provider/accountRequestAuthService.js";
+export { createUsageStatsService } from "#src/domains/session/usage-stats/usageStatsService.js";
 // Storage：service 与 adapters 工厂；desktop host 负责组装（Worker runner 在 desktop 包内）
-export { createStorageService } from "./storage/app/storageService.js";
-export { createRuntimePackageCacheCleaner } from "./runtime-environment/node.js";
+export { createStorageService } from "#src/domains/settings/storage/app/storageService.js";
+export { createRuntimePackageCacheCleaner } from "#src/domains/runtime-environment/environment/node.js";
 export type {
   FsCleanerPort as StorageFsCleanerPort,
   RootsResolverPort as StorageRootsResolverPort,
   ScanRunnerPort as StorageScanRunnerPort,
   StorageScanProgress,
   StorageScanRunRequest,
-} from "./storage/app/ports.js";
-export { createFsStorageCleaner } from "./storage/adapters/fsCleaner.js";
+} from "#src/domains/settings/storage/app/ports.js";
+export { createFsStorageCleaner } from "#src/domains/settings/storage/adapters/fsCleaner.js";
 export {
   createStorageRootsResolver,
   resolveStorageRoots,
-} from "./storage/adapters/rootsResolver.js";
-export { createFsVolumeProbe } from "./storage/adapters/volumeProbe.js";
-export { runStorageScan } from "./storage/adapters/inProcessScanRunner.js";
-export { createApplicationConfigService } from "./application-config/applicationConfigService.js";
-export { createClientConfigService } from "./client-config/clientConfigService.js";
-export { createClientScenesService } from "./client-scenes/clientScenesService.js";
-export { createSkillsService } from "./skills/skillsService.js";
-export { createSkillSyncService } from "./skill-sync/skillSyncService.js";
-export { createMcpSyncService } from "./mcp-sync/mcpSyncService.js";
-export { createPluginSyncService } from "./plugin-sync/pluginSyncService.js";
-export { createPluginsService } from "./plugins/pluginsService.js";
-export { createPluginManagementService } from "./plugins/pluginManagementService.js";
-export { createSubagentsService } from "./subagents/subagentsService.js";
-export { createCommandsService } from "./commands/commandsService.js";
-export { createHooksService } from "./hooks/hooksService.js";
-export { createMemoryService } from "./memory/memoryService.js";
-export { createSettingsSyncService } from "./settings-sync/settingsSyncService.js";
-export { createFeedbackDiagnosticArchive } from "./feedback/feedbackLogArchive.js";
-export { createFeedbackService } from "./feedback/feedbackService.js";
-export type { CreateFeedbackServiceOptions } from "./feedback/feedbackService.js";
-export { createLocalPromptAttachmentTransferService } from "./prompt-attachment-transfer/promptAttachmentTransferService.js";
+} from "#src/domains/settings/storage/adapters/rootsResolver.js";
+export { createFsVolumeProbe } from "#src/domains/settings/storage/adapters/volumeProbe.js";
+export { runStorageScan } from "#src/domains/settings/storage/adapters/inProcessScanRunner.js";
+export { createApplicationConfigService } from "#src/domains/settings/application-config/applicationConfigService.js";
+export { createClientConfigService } from "#src/domains/settings/client-config/clientConfigService.js";
+export { createClientScenesService } from "#src/domains/settings/client-scenes/clientScenesService.js";
+export { createSkillsService } from "#src/domains/extensions/skills/skillsService.js";
+export { createSkillSyncService } from "#src/domains/extensions/skill-sync/skillSyncService.js";
+export { createMcpSyncService } from "#src/domains/extensions/mcp-sync/mcpSyncService.js";
+export { createPluginSyncService } from "#src/domains/extensions/plugin-sync/pluginSyncService.js";
+export { createPluginsService } from "#src/domains/extensions/plugins/pluginsService.js";
+export { createPluginManagementService } from "#src/domains/extensions/plugins/pluginManagementService.js";
+export { createSubagentsService } from "#src/domains/extensions/subagents/subagentsService.js";
+export { createCommandsService } from "#src/domains/extensions/commands/commandsService.js";
+export { createHooksService } from "#src/domains/extensions/hooks/hooksService.js";
+export { createMemoryService } from "#src/domains/session/memory/memoryService.js";
+export { createSettingsSyncService } from "#src/domains/settings/settings-sync/settingsSyncService.js";
+export { createFeedbackDiagnosticArchive } from "#src/domains/desktop-integration/feedback/feedbackLogArchive.js";
+export { createFeedbackService } from "#src/domains/desktop-integration/feedback/feedbackService.js";
+export type { CreateFeedbackServiceOptions } from "#src/domains/desktop-integration/feedback/feedbackService.js";
+export { createLocalPromptAttachmentTransferService } from "#src/domains/session/attachments/promptAttachmentTransferService.js";
 export {
   createLocalConversationShareArtifactSource,
   createRemoteConversationShareArtifactSource,
-} from "./conversation-share/conversationShareArtifactSource.js";
-export { createNodeApiClient, NodeApiClient } from "./providers/api/nodeApiClient.js";
+} from "#src/domains/session/share/conversationShareArtifactSource.js";
+export {
+  createNodeApiClient,
+  NodeApiClient,
+} from "#src/domains/providers/builtin-providers/api/nodeApiClient.js";
 export {
   createHostApiNetworkTransport,
   type HostApiNetworkTransport,
-} from "./providers/api/nodeApiNetwork.js";
+} from "#src/domains/providers/builtin-providers/api/nodeApiNetwork.js";
 export {
   buildRuntimeProcessEnvPatch,
   captureLoginShellEnvSnapshot,
   normalizeRuntimeProcessEnv,
   prepareRuntimeProcessEnvPatch,
-} from "./runtime-tools/runtimeCommandEnv.js";
+} from "#src/domains/runtime-environment/runtime-tools/runtimeCommandEnv.js";
 
 // 定时任务管理与 scheduler 共用同一套 node-only 存储和 cron 语义。
 export {
@@ -288,170 +297,176 @@ export {
   DISPATCH_MAX_ATTEMPTS,
   CLAIM_STALE_MS,
   computeRetryAt,
-} from "./session/automationRepo.js";
-export { AutomationService, InvalidCronExprError } from "./session/automationService.js";
+} from "#src/domains/session/task-index/automationRepo.js";
+export {
+  AutomationService,
+  InvalidCronExprError,
+} from "#src/domains/session/task-index/automationService.js";
 // host 域终态回填 files_changed 复用现有 task diff 汇总。
-export { buildTaskChangeSummary } from "./session/taskChangeSummary.js";
-export { createServiceLogger } from "./logger/serviceLogger.js";
+export { buildTaskChangeSummary } from "#src/domains/session/task-index/taskChangeSummary.js";
+export { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 export {
   buildOfficialMcpAuthHeaders,
   createOfficialMcpAuthHeadersResolver,
   resolveOfficialMcpCredentials,
-} from "./official-mcp/officialMcpCredentials.js";
+} from "#src/domains/extensions/mcp/officialMcpCredentials.js";
 export {
   computeAutomationNextRunAt,
   computeNextRunAt,
   computeScheduleRuleNextRunAt,
   isOneShotAutomation,
   isValidCronExpr,
-} from "./session/automationCron.js";
+} from "#src/domains/session/task-index/automationCron.js";
 
-import { ServiceCollection } from "./collection.js";
-import { IFileService } from "./file/file.js";
-import { IMediaPreviewService } from "./media-preview/mediaPreview.js";
-import { IGitService } from "./git/git.js";
-import { IGitCheckpointService } from "./git/gitCheckpoint.js";
-import { ISystemService } from "./system/system.js";
-import { ITerminalService } from "./terminal/terminal.js";
-import { ISettingService } from "./setting/setting.js";
-import { IOnboardingRecordService } from "./onboarding/onboardingRecord.js";
-import { ICredentialService } from "./credential/credential.js";
-import { IBroadcastService } from "./broadcast/broadcast.js";
-import { ILCodeTaskService } from "./session/lcodeTaskService.js";
-import { ILCodeAgentService } from "./lcode-agent/lcodeAgent.js";
-import type { CuaOperationStateReporter } from "./lcode-agent/cuaOperationTurnTracker.js";
-import { ILCodeSessionService } from "./lcode-session/lcodeSession.js";
+import { ServiceCollection } from "#src/di/collection.js";
+import { IFileService } from "#src/foundation/file/file.js";
+import { IMediaPreviewService } from "#src/domains/desktop-integration/media-preview/mediaPreview.js";
+import { IGitService } from "#src/domains/workspace-git/git/git.js";
+import { IGitCheckpointService } from "#src/domains/workspace-git/git/gitCheckpoint.js";
+import { ISystemService } from "#src/foundation/system/system.js";
+import { ITerminalService } from "#src/domains/terminal/terminal.js";
+import { ISettingService } from "#src/domains/settings/app-settings/setting.js";
+import { IOnboardingRecordService } from "#src/domains/settings/onboarding/onboardingRecord.js";
+import { ICredentialService } from "#src/domains/providers/credential/credential.js";
+import { IBroadcastService } from "#src/foundation/broadcast/broadcast.js";
+import { ILCodeTaskService } from "#src/domains/session/task-index/lcodeTaskService.js";
+import { ILCodeAgentService } from "#src/domains/session/agent-host/lcodeAgent.js";
+import type { CuaOperationStateReporter } from "#src/domains/session/agent-host/cuaOperationTurnTracker.js";
+import { ILCodeSessionService } from "#src/domains/session/session-rpc/lcodeSession.js";
 import {
   createUnsupportedConversationShareService,
   IConversationShareService,
   type IConversationShareService as IConversationShareServiceType,
-} from "./conversation-share/conversationShare.js";
+} from "#src/domains/session/share/conversationShare.js";
 import {
   ConversationShareService,
   conversationShareConnectionScopeFactory,
-} from "./conversation-share/conversationShareService.js";
-import { createLocalConversationShareArtifactSource } from "./conversation-share/conversationShareArtifactSource.js";
-import { ConversationShareHttpClient } from "./conversation-share/conversationShareHttpClient.js";
-import { IFileWatcherService } from "./fileWatcher/fileWatcher.js";
-import { IOAuthService } from "./oauth/oauth.js";
-import { IUsageStatsService } from "./usage-stats/usageStats.js";
-import { IApplicationConfigService } from "./application-config/applicationConfig.js";
-import { IClientScenesService } from "./client-scenes/clientScenes.js";
-import { ISkillsService } from "./skills/skills.js";
-import { ISkillSyncService } from "./skill-sync/skillSync.js";
-import { IMcpSyncService } from "./mcp-sync/mcpSync.js";
-import { IPluginSyncService } from "./plugin-sync/pluginSync.js";
-import { IPluginsService } from "./plugins/plugins.js";
-import { IPluginManagementService } from "./plugins/pluginManagement.js";
-import { ISubagentsService } from "./subagents/subagents.js";
-import { ICommandsService } from "./commands/commands.js";
-import { IHooksService } from "./hooks/hooks.js";
-import { IMemoryService } from "./memory/memory.js";
-import { ISettingsSyncService } from "./settings-sync/settingsSync.js";
-import { IFeedbackService } from "./feedback/feedback.js";
-import { IPromptAttachmentTransferService } from "./prompt-attachment-transfer/promptAttachmentTransfer.js";
-import { createFileService } from "./file/fileService.js";
-import { createMediaPreviewService } from "./media-preview/mediaPreview.js";
-import type { WorkspaceFileSearchFilter } from "./file/workspaceFileMentionFilter.js";
-import { createGitService } from "./git/gitService.js";
-import { GitCommitMessageGenerator } from "./git/gitCommitMessageGenerator.js";
-import { createGitCheckpointService } from "./git/gitCheckpointService.js";
-import { IGitBackupService } from "./git-backup/gitBackup.js";
-import { createGitBackupService } from "./git-backup/gitBackupService.js";
-import { createProviderBackupSource } from "./model-provider/providerBackupSource.js";
-import { createSystemService } from "./system/systemService.js";
-import { createTerminalService, createPublicTerminalService } from "./terminal/terminalService.js";
-import { createSettingServiceWithMigrations } from "./setting/settingService.js";
-import { createOnboardingRecordService } from "./onboarding/onboardingRecordService.js";
-import { createObservableSettingService } from "./setting/observableSettingService.js";
-import { createCredentialService } from "./credential/credentialService.js";
-import { createBroadcastService } from "./broadcast/broadcastService.js";
+} from "#src/domains/session/share/conversationShareService.js";
+import { createLocalConversationShareArtifactSource } from "#src/domains/session/share/conversationShareArtifactSource.js";
+import { ConversationShareHttpClient } from "#src/domains/session/share/conversationShareHttpClient.js";
+import { IFileWatcherService } from "#src/foundation/file-watcher/fileWatcher.js";
+import { IOAuthService } from "#src/domains/providers/oauth/oauth.js";
+import { IUsageStatsService } from "#src/domains/session/usage-stats/usageStats.js";
+import { IApplicationConfigService } from "#src/domains/settings/application-config/applicationConfig.js";
+import { IClientScenesService } from "#src/domains/settings/client-scenes/clientScenes.js";
+import { ISkillsService } from "#src/domains/extensions/skills/skills.js";
+import { ISkillSyncService } from "#src/domains/extensions/skill-sync/skillSync.js";
+import { IMcpSyncService } from "#src/domains/extensions/mcp-sync/mcpSync.js";
+import { IPluginSyncService } from "#src/domains/extensions/plugin-sync/pluginSync.js";
+import { IPluginsService } from "#src/domains/extensions/plugins/plugins.js";
+import { IPluginManagementService } from "#src/domains/extensions/plugins/pluginManagement.js";
+import { ISubagentsService } from "#src/domains/extensions/subagents/subagents.js";
+import { ICommandsService } from "#src/domains/extensions/commands/commands.js";
+import { IHooksService } from "#src/domains/extensions/hooks/hooks.js";
+import { IMemoryService } from "#src/domains/session/memory/memory.js";
+import { ISettingsSyncService } from "#src/domains/settings/settings-sync/settingsSync.js";
+import { IFeedbackService } from "#src/domains/desktop-integration/feedback/feedback.js";
+import { IPromptAttachmentTransferService } from "#src/domains/session/attachments/promptAttachmentTransfer.js";
+import { createFileService } from "#src/foundation/file/fileService.js";
+import { createMediaPreviewService } from "#src/domains/desktop-integration/media-preview/mediaPreview.js";
+import type { WorkspaceFileSearchFilter } from "#src/foundation/file/workspaceFileMentionFilter.js";
+import { createGitService } from "#src/domains/workspace-git/git/gitService.js";
+import { GitCommitMessageGenerator } from "#src/domains/workspace-git/git/gitCommitMessageGenerator.js";
+import { createGitCheckpointService } from "#src/domains/workspace-git/git/gitCheckpointService.js";
+import { IGitBackupService } from "#src/domains/workspace-git/git-backup/gitBackup.js";
+import { createGitBackupService } from "#src/domains/workspace-git/git-backup/gitBackupService.js";
+import { createProviderBackupSource } from "#src/domains/providers/model-provider/providerBackupSource.js";
+import { createSystemService } from "#src/foundation/system/systemService.js";
+import {
+  createTerminalService,
+  createPublicTerminalService,
+} from "#src/domains/terminal/terminalService.js";
+import { createSettingServiceWithMigrations } from "#src/domains/settings/app-settings/settingService.js";
+import { createOnboardingRecordService } from "#src/domains/settings/onboarding/onboardingRecordService.js";
+import { createObservableSettingService } from "#src/domains/settings/app-settings/observableSettingService.js";
+import { createCredentialService } from "#src/domains/providers/credential/credentialService.js";
+import { createBroadcastService } from "#src/foundation/broadcast/broadcastService.js";
 import { rm } from "node:fs/promises";
 import {
   createLCodeAgentService,
   worktreeExecutionOwner,
   runtimeProcessOwnerRegistry,
-} from "./lcode-agent/lcodeAgentService.js";
-import type { LCodeAgentCommandResolver } from "./lcode-agent/lcodeAgentProcessManager.js";
-import { buildAgentTelemetrySpawnEnv } from "./lcode-agent/agentTelemetryEnv.js";
-import { resolveLCodeAgentPresentationSurface } from "./lcode-agent/lcodeAgentPresentationSurface.js";
-import { createLCodeTaskServiceAdapter } from "./lcode-agent/lcodeTaskServiceAdapter.js";
-import { createLCodeSessionService } from "./lcode-session/lcodeSessionService.js";
-import { createLCodeTaskIndexSyncer } from "./lcode-agent/lcodeTaskIndexSyncer.js";
-import { TaskIndexRepo } from "./session/taskIndexRepo.js";
-import type { SessionMessageSendRequested } from "#src/session/sessionMailbox.js";
+} from "#src/domains/session/agent-host/lcodeAgentService.js";
+import type { LCodeAgentCommandResolver } from "#src/domains/session/agent-host/lcodeAgentProcessManager.js";
+import { buildAgentTelemetrySpawnEnv } from "#src/domains/session/agent-host/agentTelemetryEnv.js";
+import { resolveLCodeAgentPresentationSurface } from "#src/domains/session/agent-host/lcodeAgentPresentationSurface.js";
+import { createLCodeTaskServiceAdapter } from "#src/domains/session/agent-host/lcodeTaskServiceAdapter.js";
+import { createLCodeSessionService } from "#src/domains/session/session-rpc/lcodeSessionService.js";
+import { createLCodeTaskIndexSyncer } from "#src/domains/session/agent-host/lcodeTaskIndexSyncer.js";
+import { TaskIndexRepo } from "#src/domains/session/task-index/taskIndexRepo.js";
+import type { SessionMessageSendRequested } from "#src/domains/session/task-index/sessionMailbox.js";
 import {
   createFileWatcherService,
   createPublicFileWatcherService,
-} from "./fileWatcher/fileWatcherService.js";
-import { createOAuthService } from "./oauth/oauthService.js";
-import { isCurrentOAuthCredentialRequest } from "#src/oauth/oauthUnauthorizedRequest.js";
-import { OAuthCredentialRepo } from "./oauth/repo/oauthCredentialRepo.js";
-import { readLegacyLCodeConfigProviders } from "./model-provider/legacyLCodeConfigProviderReader.js";
-import { createProviderConfigRuntime } from "./model-provider/providerConfigRuntime.js";
-import { fetchLCodeBuiltinRemoteRelease } from "./model-provider/lcodeBuiltinRemoteConfig.js";
+} from "#src/foundation/file-watcher/fileWatcherService.js";
+import { createOAuthService } from "#src/domains/providers/oauth/oauthService.js";
+import { isCurrentOAuthCredentialRequest } from "#src/domains/providers/oauth/oauthUnauthorizedRequest.js";
+import { OAuthCredentialRepo } from "#src/domains/providers/oauth/repo/oauthCredentialRepo.js";
+import { readLegacyLCodeConfigProviders } from "#src/domains/providers/model-provider/legacyLCodeConfigProviderReader.js";
+import { createProviderConfigRuntime } from "#src/domains/providers/model-provider/providerConfigRuntime.js";
+import { fetchLCodeBuiltinRemoteRelease } from "#src/domains/providers/model-provider/lcodeBuiltinRemoteConfig.js";
 import {
   createProviderRuntimeFromConfigRuntime,
   type ProviderRuntime,
-} from "./model-provider/providerRuntime.js";
+} from "#src/domains/providers/model-provider/providerRuntime.js";
 import {
   IModelSelectionService,
   IProviderSettingsService,
-} from "./model-provider/providerFacadeServices.js";
-import { createProviderSettingsConnectivityTester } from "./model-provider/providerSettingsConnectivity.js";
+} from "#src/domains/providers/model-provider/providerFacadeServices.js";
+import { createProviderSettingsConnectivityTester } from "#src/domains/providers/model-provider/providerSettingsConnectivity.js";
 import {
   createProviderProvisioningSource,
   listProviderProvisioningCredentialKeys,
   PROVIDER_PROVISIONING_OAUTH_CREDENTIAL_KEYS,
   resolveCredentialFilePath,
   type ProviderProvisioningSource,
-} from "./model-provider/providerProvisioningSource.js";
-import { createProviderProvisioningTarget } from "./model-provider/providerProvisioningTarget.js";
-import { IProviderProvisioningTargetService } from "./model-provider/providerProvisioning.js";
-import { resolveClientConfigPlatform } from "./runtime-tools/clientPlatform.js";
+} from "#src/domains/providers/model-provider/providerProvisioningSource.js";
+import { createProviderProvisioningTarget } from "#src/domains/providers/model-provider/providerProvisioningTarget.js";
+import { IProviderProvisioningTargetService } from "#src/domains/providers/model-provider/providerProvisioning.js";
+import { resolveClientConfigPlatform } from "#src/domains/runtime-environment/runtime-tools/clientPlatform.js";
 import {
   createAccountRequestAuthService,
   type IAccountRequestAuthService,
-} from "./model-provider/accountRequestAuthService.js";
-import { createUsageStatsService } from "./usage-stats/usageStatsService.js";
-import { createApplicationConfigService } from "./application-config/applicationConfigService.js";
-import { createClientConfigService } from "./client-config/clientConfigService.js";
-import { IClientConfigService } from "./client-config/clientConfig.js";
-import { createClientScenesService } from "./client-scenes/clientScenesService.js";
-import { createSkillsService } from "./skills/skillsService.js";
-import { createSkillSyncService } from "./skill-sync/skillSyncService.js";
-import { createMcpSyncService } from "./mcp-sync/mcpSyncService.js";
-import { createPluginSyncService } from "./plugin-sync/pluginSyncService.js";
-import { createPluginsService } from "./plugins/pluginsService.js";
-import { createPluginManagementService } from "./plugins/pluginManagementService.js";
-import { createSubagentsService } from "./subagents/subagentsService.js";
-import { createCommandsService } from "./commands/commandsService.js";
-import { createHooksService } from "./hooks/hooksService.js";
-import { createMemoryService } from "./memory/memoryService.js";
-import { buildLocalSessionRuntimePreferences } from "./lcode-agent/sessionRuntimePreferences.js";
-import { createSettingsSyncService } from "./settings-sync/settingsSyncService.js";
+} from "#src/domains/providers/model-provider/accountRequestAuthService.js";
+import { createUsageStatsService } from "#src/domains/session/usage-stats/usageStatsService.js";
+import { createApplicationConfigService } from "#src/domains/settings/application-config/applicationConfigService.js";
+import { createClientConfigService } from "#src/domains/settings/client-config/clientConfigService.js";
+import { IClientConfigService } from "#src/domains/settings/client-config/clientConfig.js";
+import { createClientScenesService } from "#src/domains/settings/client-scenes/clientScenesService.js";
+import { createSkillsService } from "#src/domains/extensions/skills/skillsService.js";
+import { createSkillSyncService } from "#src/domains/extensions/skill-sync/skillSyncService.js";
+import { createMcpSyncService } from "#src/domains/extensions/mcp-sync/mcpSyncService.js";
+import { createPluginSyncService } from "#src/domains/extensions/plugin-sync/pluginSyncService.js";
+import { createPluginsService } from "#src/domains/extensions/plugins/pluginsService.js";
+import { createPluginManagementService } from "#src/domains/extensions/plugins/pluginManagementService.js";
+import { createSubagentsService } from "#src/domains/extensions/subagents/subagentsService.js";
+import { createCommandsService } from "#src/domains/extensions/commands/commandsService.js";
+import { createHooksService } from "#src/domains/extensions/hooks/hooksService.js";
+import { createMemoryService } from "#src/domains/session/memory/memoryService.js";
+import { buildLocalSessionRuntimePreferences } from "#src/domains/session/agent-host/sessionRuntimePreferences.js";
+import { createSettingsSyncService } from "#src/domains/settings/settings-sync/settingsSyncService.js";
 import {
   createFeedbackService,
   type CreateFeedbackServiceOptions,
-} from "./feedback/feedbackService.js";
-import { createLocalPromptAttachmentTransferService } from "./prompt-attachment-transfer/promptAttachmentTransferService.js";
-import { createNodeApiClient } from "./providers/api/nodeApiClient.js";
+} from "#src/domains/desktop-integration/feedback/feedbackService.js";
+import { createLocalPromptAttachmentTransferService } from "#src/domains/session/attachments/promptAttachmentTransferService.js";
+import { createNodeApiClient } from "#src/domains/providers/builtin-providers/api/nodeApiClient.js";
 import {
   createHostApiNetworkTransport,
   type HostApiNetworkTransport,
-} from "./providers/api/nodeApiNetwork.js";
+} from "#src/domains/providers/builtin-providers/api/nodeApiNetwork.js";
 import type {
   RuntimeProcessLifecycleReporter,
   RuntimeTaskReporter,
-} from "#src/process/runtimeProcessLifecycle.js";
-import { initializeRuntimeProcessEnv } from "./runtime-tools/runtimeCommandEnv.js";
+} from "#src/foundation/process/runtimeProcessLifecycle.js";
+import { initializeRuntimeProcessEnv } from "#src/domains/runtime-environment/runtime-tools/runtimeCommandEnv.js";
 import {
   buildAgentEndpointOriginEnv,
   buildAgentRuntimeEnv,
-} from "./runtime-tools/agentProxyEnv.js";
-import { ensureAppCaCert } from "./runtime-tools/appCaCert.js";
-import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
-import { createOfficialMcpAuthHeadersResolver } from "./official-mcp/officialMcpCredentials.js";
+} from "#src/domains/runtime-environment/runtime-tools/agentProxyEnv.js";
+import { ensureAppCaCert } from "#src/domains/runtime-environment/runtime-tools/appCaCert.js";
+import { createServiceLogger, type ServiceLogger } from "#src/foundation/logger/serviceLogger.js";
+import { createOfficialMcpAuthHeadersResolver } from "#src/domains/extensions/mcp/officialMcpCredentials.js";
 import {
   createOfficialMcpTrustedOriginRegistry,
   findLocalProjectForWorkspace,
@@ -489,19 +504,19 @@ import {
   type CuaPermissionRestartResult,
   type CuaPermissionStatusQueryOptions,
   type CuaPermissionStatusResult,
-} from "#src/cua-permission-broker/index.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/index.js";
 import {
   resolveCuaNodeRuntime,
   WindowsCuaDevRuntimeResolutionError,
   type CuaNodeRuntime,
   type WindowsCuaRuntime,
-} from "#src/cua-permission-broker/windowsCuaDevRuntime.js";
-import { createCanonicalCuaHelperInstaller } from "./cua-permission-broker/cuaHelperInstaller.js";
-import { WindowsCuaHelperHost } from "#src/cua-permission-broker/windowsCuaDevHelperHost.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/windowsCuaDevRuntime.js";
+import { createCanonicalCuaHelperInstaller } from "#src/domains/desktop-integration/cua-permission-broker/cuaHelperInstaller.js";
+import { WindowsCuaHelperHost } from "#src/domains/desktop-integration/cua-permission-broker/windowsCuaDevHelperHost.js";
 import { HELPER_APP_NAME } from "@lcode/lcode-cua/broker/helperConstants";
 import { createComputerUseRuntime } from "@lcode/lcode-cua";
-import { readMacCuaPermissionStatus } from "./cua-permission-broker/macCuaPermissionStatus.js";
-import { probeDesktopWindow } from "./cua-permission-broker/cuaWindowRead.js";
+import { readMacCuaPermissionStatus } from "#src/domains/desktop-integration/cua-permission-broker/macCuaPermissionStatus.js";
+import { probeDesktopWindow } from "#src/domains/desktop-integration/cua-permission-broker/cuaWindowRead.js";
 import {
   LCODE_JWT_INVALID_BROADCAST_CHANNEL,
   formatLogPrefix,
@@ -799,7 +814,7 @@ export function shouldEnableCuaOperationStateReporter(opts: {
 export {
   resolveCuaScreenRecordingState,
   runCuaScreenCaptureReadinessProbe,
-} from "./cua-permission-broker/macCuaPermissionStatus.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/macCuaPermissionStatus.js";
 
 export function createDynamicCuaProductMcpServerResolver(options: {
   isPluginEnabled: (context?: CuaProductMcpServerResolverContext) => boolean;
@@ -1092,8 +1107,8 @@ export function createDefaultCuaProductHelper(
   };
 }
 
-export { LCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV } from "./cua-permission-broker/helperEnvironment.js";
-import { LCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV } from "./cua-permission-broker/helperEnvironment.js";
+export { LCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV } from "#src/domains/desktop-integration/cua-permission-broker/helperEnvironment.js";
+import { LCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV } from "#src/domains/desktop-integration/cua-permission-broker/helperEnvironment.js";
 
 export function resolveBundledCuaHelperAppPath(
   env: NodeJS.ProcessEnv = process.env,
@@ -2790,7 +2805,7 @@ export {
   createTelemetryUserIdLoader,
   createTelemetryAuthorizationLoader,
   createTelemetryMarketingParamsLoader,
-} from "./telemetry/credentialLoaders.js";
+} from "#src/foundation/telemetry/credentialLoaders.js";
 
 function ownedDisposableServices(services: ServiceCollection) {
   return [
@@ -2922,12 +2937,12 @@ async function disposeOtherServiceResourcesAndWait(services: ServiceCollection):
 import {
   ProviderAccounts,
   getProviderAccountBackupPort,
-} from "./model-provider/providerAccounts.js";
+} from "#src/domains/providers/model-provider/providerAccounts.js";
 import { createAuthDriver, resolveProviderNetworkOptions } from "@lcode/provider-node";
-import { IProviderAccountService } from "./model-provider/providerAccountService.js";
+import { IProviderAccountService } from "#src/domains/providers/model-provider/providerAccountService.js";
 import {
   createProviderAccountsSource,
   oauthProviderId,
-} from "./model-provider/providerAccountsSource.js";
-import { ISidebarOrganizationService } from "./sidebar-organization/contract.js";
-import { createSidebarOrganizationService } from "./sidebar-organization/node.js";
+} from "#src/domains/providers/model-provider/providerAccountsSource.js";
+import { ISidebarOrganizationService } from "#src/domains/workspace-git/sidebar-organization/contract.js";
+import { createSidebarOrganizationService } from "#src/domains/workspace-git/sidebar-organization/node.js";

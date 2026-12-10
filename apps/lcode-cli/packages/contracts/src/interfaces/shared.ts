@@ -75,3 +75,21 @@ export function createWorkspaceId(id?: string): WorkspaceId {
 function createSortableIdSegment(): string {
   return `${Date.now().toString(36)}_${crypto.randomUUID()}`;
 }
+
+export type JsonValue =
+  | boolean
+  | null
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+export type RuntimeInfo = {
+  arch: NodeJS.Architecture;
+  cwd: string;
+  execPath: string;
+  node: string;
+  platform: NodeJS.Platform;
+  sea: boolean;
+  versions: NodeJS.ProcessVersions;
+};

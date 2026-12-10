@@ -16,12 +16,12 @@ import {
   collectSeaOfficialPluginAssets,
   seaOfficialPluginAssetPrefix,
 } from "../apps/lcode-cli/packages/cli/scripts/sea-official-plugin-assets.mjs";
-import { resolveDynamicWorkflowClientConfig } from "../packages/shared/src/dynamic-workflow-feature.ts";
+import { resolveDynamicWorkflowClientConfig } from "../packages/shared/src/domains/session/dynamic-workflow-feature.ts";
 import { stageAgentBundle } from "../packages/desktop/scripts/stage-agent-bundle.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const exec = promisify(execFile);
-const pluginRoot = join(repoRoot, "apps/lcode-cli/packages/lemon-workflow-plugin");
+const pluginRoot = join(repoRoot, "apps/lcode-cli/plugins/lemon-workflow-plugin");
 const requiredPluginAssets = [
   ".lcode-plugin/plugin.json",
   "commands/lemon.md",
@@ -52,7 +52,7 @@ test("lemon workflow plugin contains every runtime asset", async () => {
   }
 
   const manifest = JSON.parse(
-    await readRepoFile("apps/lcode-cli/packages/lemon-workflow-plugin/.lcode-plugin/plugin.json"),
+    await readRepoFile("apps/lcode-cli/plugins/lemon-workflow-plugin/.lcode-plugin/plugin.json"),
   );
   assert.equal(manifest.name, "lemon-workflow");
   assert.equal(manifest.commands, "commands");
@@ -61,7 +61,7 @@ test("lemon workflow plugin contains every runtime asset", async () => {
 
 test("lemon command starts or resumes without the broken snippet preflight", async () => {
   const command = await readRepoFile(
-    "apps/lcode-cli/packages/lemon-workflow-plugin/commands/lemon.md",
+    "apps/lcode-cli/plugins/lemon-workflow-plugin/commands/lemon.md",
   );
 
   assert.match(command, /\u4e0d\u8981\u8c03\u7528 `EvalWorkflowSnippet`/u);
@@ -76,7 +76,7 @@ test("lemon command starts or resumes without the broken snippet preflight", asy
 
 test("built-in authoring guidance makes snippet testing optional and repairs actual fields", async () => {
   const skill = await readRepoFile(
-    "apps/lcode-cli/packages/lemon-workflow-plugin/skills/dynamic-workflows/SKILL.md",
+    "apps/lcode-cli/plugins/lemon-workflow-plugin/skills/dynamic-workflows/SKILL.md",
   );
   assert.match(skill, /optional `EvalWorkflowSnippet` tool/);
   assert.match(skill, /remove `path` entirely/);
@@ -87,7 +87,7 @@ test("built-in authoring guidance makes snippet testing optional and repairs act
 
 test("lemon loads qualified skills and selects a review scope with actual changes", async () => {
   const source = await readRepoFile(
-    "apps/lcode-cli/packages/lemon-workflow-plugin/commands/lemon.md",
+    "apps/lcode-cli/plugins/lemon-workflow-plugin/commands/lemon.md",
   );
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/u.exec(source);
   assert.ok(frontmatter);
@@ -118,7 +118,7 @@ test("lemon loads qualified skills and selects a review scope with actual change
 
 test("lemon applies Ponytail to engineering actors and Caveman only to user-facing summaries", async () => {
   const command = await readRepoFile(
-    "apps/lcode-cli/packages/lemon-workflow-plugin/commands/lemon.md",
+    "apps/lcode-cli/plugins/lemon-workflow-plugin/commands/lemon.md",
   );
 
   assert.match(command, /规划、编码、重构或代码审查 actor/u);
@@ -222,7 +222,7 @@ test("SEA embeds a complete lemon workflow content plugin", async () => {
 test("desktop dev bundle stages the plugin beside the agent", async () => {
   const tempRepoRoot = await mkdtemp(join(tmpdir(), "lcode-lemon-desktop-"));
   try {
-    const tempPluginRoot = join(tempRepoRoot, "apps/lcode-cli/packages/lemon-workflow-plugin");
+    const tempPluginRoot = join(tempRepoRoot, "apps/lcode-cli/plugins/lemon-workflow-plugin");
     const tempBundle = join(tempRepoRoot, "apps/lcode-cli/packages/cli/dist/lcode.cjs");
     await mkdir(dirname(tempBundle), { recursive: true });
     await writeFile(tempBundle, "// fixture bundle\n");
@@ -236,19 +236,19 @@ test("desktop dev bundle stages the plugin beside the agent", async () => {
       "lemon-video-studio-plugin",
     ]) {
       await cp(
-        join(repoRoot, "apps/lcode-cli/packages", creator),
-        join(tempRepoRoot, "apps/lcode-cli/packages", creator),
+        join(repoRoot, "apps/lcode-cli/plugins", creator),
+        join(tempRepoRoot, "apps/lcode-cli/plugins", creator),
         { recursive: true },
       );
     }
     await cp(
-      join(repoRoot, "apps/lcode-cli/packages/lcode-guide-plugin"),
-      join(tempRepoRoot, "apps/lcode-cli/packages/lcode-guide-plugin"),
+      join(repoRoot, "apps/lcode-cli/plugins/lcode-guide-plugin"),
+      join(tempRepoRoot, "apps/lcode-cli/plugins/lcode-guide-plugin"),
       { recursive: true },
     );
     await cp(
-      join(repoRoot, "apps/lcode-cli/packages/lcode-cua-plugin"),
-      join(tempRepoRoot, "apps/lcode-cli/packages/lcode-cua-plugin"),
+      join(repoRoot, "apps/lcode-cli/plugins/lcode-cua-plugin"),
+      join(tempRepoRoot, "apps/lcode-cli/plugins/lcode-cua-plugin"),
       { recursive: true },
     );
 
@@ -295,7 +295,7 @@ test("desktop dev bundle stages the plugin beside the agent", async () => {
 test("every official plugin distribution path stages lemon workflow", async () => {
   const sourceContracts = [
     "apps/lcode-cli/packages/bootstrap/src/app/official-plugin-definitions.ts",
-    "packages/shared/src/plugin-marketplaces.ts",
+    "packages/shared/src/domains/extensions/plugin-marketplaces.ts",
     "packages/desktop/scripts/stage-agent-bundle.mjs",
     "packages/desktop/scripts/prepare-agent-node-bundle.mjs",
     "apps/lcode-cli/packages/cli/scripts/sea-official-plugin-assets.mjs",

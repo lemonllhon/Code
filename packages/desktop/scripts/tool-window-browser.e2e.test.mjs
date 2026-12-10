@@ -42,7 +42,7 @@ test(
       "const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('testBridge',{attach:id=>ipcRenderer.invoke('fixture:attach',id),onAttached:callback=>{const listener=(_,id)=>callback(id);ipcRenderer.on('fixture:attached',listener);return ()=>ipcRenderer.removeListener('fixture:attached',listener)}});",
     );
     const source = (file) =>
-      JSON.stringify(resolve(desktopRoot, `src/main/browserView/${file}`).replaceAll("\\", "/"));
+      JSON.stringify(resolve(desktopRoot, `src/main/browser-view/${file}`).replaceAll("\\", "/"));
     await build({
       stdin: {
         resolveDir: desktopRoot,

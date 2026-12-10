@@ -8,7 +8,7 @@ import {
   reviewHarness,
   reviewMessage,
   REVIEW_CURRENT_SESSION,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 function proofHarness() {
   const h = reviewHarness();

@@ -742,6 +742,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @types/node@24.19.1 — MIT
 
+- @types/node@25.9.9 — MIT
+
 - @types/node@26.6.4 — MIT
 
 - @types/react-dom@19.3.0 — MIT
@@ -2420,13 +2422,13 @@ The original import revisions of copied components are not recorded in the curre
 
 - Visual Studio Code IPC and common utilities (MIT): packages/rpc/src, packages/rpc/examples, packages/shared/src/lcode-protocol-v4/wire-codec.ts. License reference: https://raw.githubusercontent.com/microsoft/vscode/44825207bf4389c3bd17c92d3ec28cf784c324cc/LICENSE.txt. Original import revision: not recorded.
 
-- Superpowers skill description adaptations (MIT): packages/ui/src/features/settings/plugins-mcp/model/builtinSkillI18n.ts, apps/lcode-cli/packages/superpowers-plugin/LICENSE. License reference: https://raw.githubusercontent.com/obra/superpowers/f2cbfbefebbfef77321e4c9abc9e949826bea9d7/LICENSE. Original import revision: not recorded.
+- Superpowers skill description adaptations (MIT): packages/ui/src/features/settings/plugins-mcp/model/builtinSkillI18n.ts, apps/lcode-cli/plugins/superpowers-plugin/LICENSE. License reference: https://raw.githubusercontent.com/obra/superpowers/f2cbfbefebbfef77321e4c9abc9e949826bea9d7/LICENSE. Original import revision: not recorded.
 
 - React Best Practices skill (MIT): .agents/skills/react-best-practices. License reference: https://github.com/vercel-labs/agent-skills/tree/063bee94c3f4df8453406c830b0a7df0f2860278. Original import revision: not recorded. Review required: Pinned upstream README and skill declare MIT, but a complete original copyright/license notice has not been obtained.
 
-- Ponytail skill (MIT): apps/lcode-cli/packages/lemon-workflow-plugin/skills/ponytail. License reference: https://raw.githubusercontent.com/DietrichGebert/ponytail/e3ba2aa6f1e6f0bc4d69eb09c9f0d0a93af56156/LICENSE. Original import revision: e3ba2aa6f1e6f0bc4d69eb09c9f0d0a93af56156.
+- Ponytail skill (MIT): apps/lcode-cli/plugins/lemon-workflow-plugin/skills/ponytail. License reference: https://raw.githubusercontent.com/DietrichGebert/ponytail/e3ba2aa6f1e6f0bc4d69eb09c9f0d0a93af56156/LICENSE. Original import revision: e3ba2aa6f1e6f0bc4d69eb09c9f0d0a93af56156.
 
-- Caveman skill (MIT): apps/lcode-cli/packages/lemon-workflow-plugin/skills/caveman. License reference: https://raw.githubusercontent.com/JuliusBrussee/caveman/ae26f3a4775574bd49dc8bdb61c0287bbc3cd268/LICENSE. Original import revision: ae26f3a4775574bd49dc8bdb61c0287bbc3cd268.
+- Caveman skill (MIT): apps/lcode-cli/plugins/lemon-workflow-plugin/skills/caveman. License reference: https://raw.githubusercontent.com/JuliusBrussee/caveman/ae26f3a4775574bd49dc8bdb61c0287bbc3cd268/LICENSE. Original import revision: ae26f3a4775574bd49dc8bdb61c0287bbc3cd268.
 
 - Magpie native provider protocol adaptations (MIT): packages/provider-node/src/provider-auth/native, packages/provider/src/tool-schema.ts, packages/provider-node/src/provider-auth/native.ts, packages/provider-node/src/provider-auth/plugins/factory-import.mjs, packages/provider-node/src/provider-auth/plugins/method-details.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/93c5d846ca2b05ac8ca961956304104e5d112845/LICENSE. Original import revision: 93c5d846ca2b05ac8ca961956304104e5d112845.
 
@@ -2468,13 +2470,13 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie OAuth incremental upgrades 2026-10-30 (MIT): packages/provider-node/src/provider-auth/vendor/workbuddy, packages/provider-node/src/provider-auth/vendor/zcode, packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/f6412abc6f6cb4808fc380ef6a3a3f5e870790b1/LICENSE. Original import revision: f6412abc6f6cb4808fc380ef6a3a3f5e870790b1.
 
-- Magpie credit recovery review 2026-10-30 (MIT): packages/services/src/model-provider/providerAccountCreditRecovery.ts, packages/provider/src/routing/scheduler.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/1534474c8ee1f7e1d45e2574c463a8cb11bd466e/LICENSE. Original import revision: 1534474c8ee1f7e1d45e2574c463a8cb11bd466e.
+- Magpie credit recovery review 2026-10-30 (MIT): packages/services/src/domains/providers/model-provider/providerAccountCreditRecovery.ts, packages/provider/src/routing/scheduler.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/1534474c8ee1f7e1d45e2574c463a8cb11bd466e/LICENSE. Original import revision: 1534474c8ee1f7e1d45e2574c463a8cb11bd466e.
 
 - Magpie OAuth provider upgrades 2026-11-02 (MIT): packages/provider-node/src/provider-auth/vendor/commandcode, packages/provider-node/src/provider-auth/vendor/cursor, packages/provider-node/src/provider-auth/vendor/devin, packages/provider-node/src/provider-auth/vendor/grok, packages/provider-node/src/provider-auth/vendor/kiro, packages/provider-node/src/provider-auth/vendor/qoder, packages/provider-node/src/provider-auth/vendor/trae, packages/provider-node/src/provider-auth/vendor/workbuddy, packages/provider-node/src/provider-auth/vendor/zcode, packages/provider-node/src/provider-auth/vendor/zed, packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-kiro-runtime-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-cache-usage-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-remaining-providers-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/53d48137437a6793b798ae26ffab0c0e1d84851a/LICENSE. Original import revision: 53d48137437a6793b798ae26ffab0c0e1d84851a.
 
 - Magpie Copilot protocol review 2026-11-02 (MIT): packages/provider-node/src/provider-auth/native/copilot-models.ts, packages/provider-node/src/provider-auth/native/copilot-auth-facts.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/541102eba26084476d7a2feba09b66279ef2af0b/LICENSE. Original import revision: 541102eba26084476d7a2feba09b66279ef2af0b.
 
-- ZCode Plugin Creator adaptations (MIT): apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts. License reference: ZCode Plugin Creator 0.1.1 shipped distribution (package.json declares MIT); local reference retains MIT terms and project attribution, not an asserted original upstream LICENSE file.. Original import revision: source-snapshot-sha256:6f70baf94b41f8429e768a1e50ba669e9571f8c669c40e8cb2353ceaf417b41b.
+- ZCode Plugin Creator adaptations (MIT): apps/lcode-cli/plugins/plugin-creator-plugin/skills/plugin-creator/scripts. License reference: ZCode Plugin Creator 0.1.1 shipped distribution (package.json declares MIT); local reference retains MIT terms and project attribution, not an asserted original upstream LICENSE file.. Original import revision: source-snapshot-sha256:6f70baf94b41f8429e768a1e50ba669e9571f8c669c40e8cb2353ceaf417b41b.
 
 - Magpie Codex device authorization 2026-11-04 (MIT): packages/provider-node/src/provider-auth/native/openai-device.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE. Original import revision: e17b6cefc7b25c19d1e522f9e8a9626bf68912d9.
 
@@ -2492,13 +2494,13 @@ The original import revisions of copied components are not recorded in the curre
 
 - dumate-community-provider-20261116 (MIT): packages/provider-node/src/provider-auth/vendor/dumate, packages/provider-node/src/provider-auth/plugins/dumate.mjs, packages/provider-node/src/provider-auth/plugins/dumate-local.mjs. License reference: https://raw.githubusercontent.com/R227BOUT/magpie-dumate/1d950b324b971fa162183d8114ce38a9ea411559/LICENSE. Original import revision: 1d950b324b971fa162183d8114ce38a9ea411559.
 
-- magpie-privacy-enhancement-2026-11-16 (MIT): packages/shared/src/privacy-secret-fields.ts, packages/shared/src/privacy-wallet-rules.ts, packages/shared/src/privacy-rules.ts, apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/023a5637350bfc21020d486c7703fc2a23be366e/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
+- magpie-privacy-enhancement-2026-11-16 (MIT): packages/shared/src/domains/providers/privacy-secret-fields.ts, packages/shared/src/domains/providers/privacy-wallet-rules.ts, packages/shared/src/domains/providers/privacy-rules.ts, apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/023a5637350bfc21020d486c7703fc2a23be366e/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
 
 - plugins OAuth and agy ACP 2026-11-23 (MIT): packages/provider-node/src/provider-auth/vendor/agy-cli, packages/provider-node/src/provider-auth/vendor/factory, packages/provider-node/src/provider-auth/vendor/kiro, packages/provider-node/src/provider-auth/vendor/trae, packages/provider-node/src/provider-auth/vendor/workbuddy, packages/provider-node/src/provider-auth/vendor/zcode, packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-agy-prompt-patch.mjs, packages/provider-node/src/provider-auth/plugins/agy-cli-install.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/c18d87f7439cb9a62bbd93e338e7d06c428c1ade/packages/agy-cli/LICENSE. Original import revision: c18d87f7439cb9a62bbd93e338e7d06c428c1ade.
 
 - Magpie Codex catalog version 2026-11-18 (MIT): packages/provider-node/src/provider-auth/native/openai.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e1c186cfee68e124a05defb621a4f435a457b1d7/LICENSE. Original import revision: e1c186cfee68e124a05defb621a4f435a457b1d7.
 
-- bip39-english-privacy-wordlist (MIT): packages/shared/src/privacy-bip39-english.ts. License reference: https://raw.githubusercontent.com/trezor/python-mnemonic/f3348b32217d2bacf7438f5c40e8da4653887c70/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
+- bip39-english-privacy-wordlist (MIT): packages/shared/src/domains/providers/privacy-bip39-english.ts. License reference: https://raw.githubusercontent.com/trezor/python-mnemonic/f3348b32217d2bacf7438f5c40e8da4653887c70/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
 
 - Cursor checkpoints and model pool hints (0.2.62) (MIT): packages/provider-node/src/provider-auth/vendor/cursor, packages/provider-node/src/provider-auth/plugins/vendor-cursor-tool-continuation-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/3eb4d46c21eb57b682470abec1205880a66297de/LICENSE. Original import revision: 3eb4d46c21eb57b682470abec1205880a66297de.
 
@@ -6977,6 +6979,8 @@ SOFTWARE.
 - @types/node@16.9.1: LICENSE
 
 - @types/node@24.19.1: LICENSE
+
+- @types/node@25.9.9: LICENSE
 
 - @types/node@26.6.4: LICENSE
 

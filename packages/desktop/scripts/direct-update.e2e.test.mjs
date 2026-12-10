@@ -115,7 +115,7 @@ test(
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const manifestUrl = `http://127.0.0.1:${server.address().port}/manifest`;
-    const source = resolve(desktopRoot, "src/main/autoUpdater.ts").replaceAll("\\", "/");
+    const source = resolve(desktopRoot, "src/main/updates/autoUpdater.ts").replaceAll("\\", "/");
     const updaterBuildOptions = {
       stdin: {
         contents: `export * from ${JSON.stringify(source)};`,

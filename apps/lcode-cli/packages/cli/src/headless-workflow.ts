@@ -6,7 +6,7 @@ import {
   type SessionEvent,
 } from "@lcode/contracts";
 import { createDenyPermissionBroker } from "@lcode/core";
-import type { GlobalOptions } from "@lcode/shared-types";
+import type { GlobalOptions } from "./types/cli-runtime-types.js";
 import type { LCodeAppOptions } from "@lcode/bootstrap";
 import { readRuntimeFunction } from "./runtime-event-subscriber.js";
 

@@ -3,19 +3,19 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { fixture } from "../packages/services/src/runtime-environment/legacyDiscard.fixture.ts";
-import { LCodeAgentProcessManager } from "../packages/services/src/lcode-agent/lcodeAgentProcessManager.ts";
-import { createRuntimeEnvironmentClient } from "../packages/services/src/lcode-agent/runtimeEnvironmentRequests.ts";
-import { createNativeProcessOwnerObserver } from "../packages/services/src/runtime-environment/adapters/processOwnerObservation.ts";
-import { createRuntimeEnvironmentStore } from "../packages/services/src/runtime-environment/adapters/store.ts";
-import { createRuntimeEnvironmentService } from "../packages/services/src/runtime-environment/app/runtimeEnvironmentService.ts";
-import { createRuntimeConsumerAuthority } from "../packages/services/src/runtime-environment/app/consumerLifecycle.ts";
-import { createWorktreeEnvironmentRelease } from "../packages/services/src/runtime-environment/app/worktreeRelease.ts";
-import { createWorktreeRuntimePorts } from "../packages/services/src/runtime-environment/worktreeWiring.ts";
+import { fixture } from "../packages/services/src/domains/runtime-environment/testing/legacyDiscard.fixture.ts";
+import { LCodeAgentProcessManager } from "../packages/services/src/domains/session/agent-host/lcodeAgentProcessManager.ts";
+import { createRuntimeEnvironmentClient } from "../packages/services/src/domains/session/agent-host/runtimeEnvironmentRequests.ts";
+import { createNativeProcessOwnerObserver } from "../packages/services/src/domains/runtime-environment/environment/adapters/processOwnerObservation.ts";
+import { createRuntimeEnvironmentStore } from "../packages/services/src/domains/runtime-environment/environment/adapters/store.ts";
+import { createRuntimeEnvironmentService } from "../packages/services/src/domains/runtime-environment/environment/app/runtimeEnvironmentService.ts";
+import { createRuntimeConsumerAuthority } from "../packages/services/src/domains/runtime-environment/environment/app/consumerLifecycle.ts";
+import { createWorktreeEnvironmentRelease } from "../packages/services/src/domains/runtime-environment/environment/app/worktreeRelease.ts";
+import { createWorktreeRuntimePorts } from "../packages/services/src/domains/runtime-environment/environment/worktreeWiring.ts";
 import {
   createCheckoutCoordinator,
   createWorktreeService,
-} from "../packages/services/src/worktree/node.ts";
+} from "../packages/services/src/domains/workspace-git/worktree/node.ts";
 import { lcodeProtocolMethods } from "../packages/shared/src/lcode-protocol/index.ts";
 import { createSqliteSessionStore } from "../apps/lcode-cli/packages/adapters/src/storage/session-store.ts";
 import { restoreProtocolExecution } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/worktree-execution.ts";

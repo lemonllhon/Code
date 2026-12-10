@@ -24,12 +24,12 @@ test("独立 API Key 供应商模板保留 Coding Plan 接入", async () => {
 test("应用不再装配订阅支付服务、购买 WebView 或闲时调度协议", async () => {
   for (const path of [
     "packages/services/src/node.ts",
-    "packages/services/src/accessor.ts",
+    "packages/services/src/di/accessor.ts",
     "packages/client/src/remoteServiceAccess.ts",
-    "packages/shared/src/channels.ts",
-    "packages/desktop/src/main/desktopWindowChrome.ts",
-    "packages/desktop/src/main/desktopCommandHandlers.ts",
-    "packages/desktop/src/main/desktopDataBaseDirBootstrap.ts",
+    "packages/shared/src/protocol/ipc/channels.ts",
+    "packages/desktop/src/main/windows/desktopWindowChrome.ts",
+    "packages/desktop/src/main/ipc/desktopCommandHandlers.ts",
+    "packages/desktop/src/main/lifecycle/desktopDataBaseDirBootstrap.ts",
     "packages/desktop/src/scheduler/schedulerProtocol.ts",
     "packages/ui/src/features/settings/providers/ModelProviderSection.tsx",
   ]) {

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadPatchedVendor } from "../packages/provider-node/src/provider-auth/plugins/vendor-test-support.ts";
-import { normalizeProviderAccountQuota } from "../packages/services/src/model-provider/providerAccountQuotaNormalization.ts";
-import { ProviderAccountScheduler } from "../packages/services/src/model-provider/providerAccountScheduler.ts";
+import { normalizeProviderAccountQuota } from "../packages/services/src/domains/providers/model-provider/providerAccountQuotaNormalization.ts";
+import { ProviderAccountScheduler } from "../packages/services/src/domains/providers/model-provider/providerAccountScheduler.ts";
 
 for (const channel of ["qoder", "qoder-cn", "qoder-team"])
   for (const [custom, used, unit, admitted] of [

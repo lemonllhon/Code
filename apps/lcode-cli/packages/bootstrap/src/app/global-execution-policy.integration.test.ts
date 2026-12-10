@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionEventType, type ModelCompletePayload, type SessionEvent } from "@lcode/contracts";
-import { matrixFixture, syntheticSecret } from "./global-policy-wire-fixture.js";
-import type { Protocol } from "./global-policy-wire-response.js";
+import { matrixFixture, syntheticSecret } from "./testing/global-policy-wire-fixture.js";
+import type { Protocol } from "./testing/global-policy-wire-response.js";
 const protocols: Protocol[] = ["openai-chat-completions", "openai-responses", "anthropic-messages"];
 for (const streaming of ["off", "on"] as const)
   test(

@@ -14,7 +14,7 @@ import type { IServiceAccessor, WorktreeBinding, LCodeTaskListQuery } from "@lco
 import {
   applySidebarMutations,
   SidebarSectionLimitError,
-} from "../../../services/src/sidebar-organization/domain/transition.js";
+} from "../../../services/src/domains/workspace-git/sidebar-organization/domain/transition.js";
 import { WorkspaceSidebar } from "@/features/sidebar/WorkspaceSidebar.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";

@@ -15,7 +15,7 @@ import {
   REVIEW_CURRENT_SESSION,
   REVIEW_PAST_SESSION,
   REVIEW_FIXTURE_MEMORY_ROOT,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 const QUERY = "Review reusable facts";
 

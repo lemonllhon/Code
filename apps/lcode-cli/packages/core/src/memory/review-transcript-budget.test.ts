@@ -6,7 +6,7 @@ import {
   type SessionTranscriptWindow,
 } from "@lcode/contracts";
 import { collectReviewSessionEvidence } from "./review-session-evidence.js";
-import { reviewHarness, reviewMessage, REVIEW_CURRENT_SESSION } from "./review-test-fixtures.js";
+import { reviewHarness, reviewMessage, REVIEW_CURRENT_SESSION } from "./testing/review-test-fixtures.js";
 
 function nearLimitHarness() {
   const h = reviewHarness();

@@ -8,7 +8,7 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 register();
 const { createAuthDriver } = await import("../../provider-node/src/index.ts");
 const { PROVIDER_AUTH_CHANNELS } =
-  await import("../../services/src/model-provider/providerAccountStoreSchema.ts");
+  await import("../../services/src/domains/providers/model-provider/providerAccountStoreSchema.ts");
 const channels = [];
 for (const channel of PROVIDER_AUTH_CHANNELS) {
   const driver = await createAuthDriver(channel.id);

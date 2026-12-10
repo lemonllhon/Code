@@ -1,11 +1,14 @@
-import { localTtftFactsSchema } from "../localTtft.js";
+import { localTtftFactsSchema } from "../domains/session/localTtft.js";
 /* eslint-disable max-lines -- 三个 topic 的 logical/physical/candidate schema 必须共享同一通用传输声明，避免跨文件分叉。 */
 // 传输外壳：连接握手 / 订阅 / 帧信封。
 // 阶段为类型占位（后半接通道层时启用），数据形状已按规范定稿。
 import { z } from "zod";
-import { APP_USAGE_RANGES, appUsageSnapshotSchema } from "../usage-stats.js";
-import { providerUsageRequestSchema, providerUsageSnapshotSchema } from "../usage-analytics.js";
-import { lcodeWorkspaceRefSchema } from "../lcode-protocol-legacy-types.js";
+import { APP_USAGE_RANGES, appUsageSnapshotSchema } from "../domains/session/usage-stats.js";
+import {
+  providerUsageRequestSchema,
+  providerUsageSnapshotSchema,
+} from "../domains/session/usage-analytics.js";
+import { lcodeWorkspaceRefSchema } from "../protocol/ipc/lcode-protocol-legacy-types.js";
 import {
   PROTOCOL_V4_LIMITS,
   V4_WIRE_PROTOCOL_VERSION,
@@ -21,7 +24,7 @@ import { workspaceConfigDeltaSchema, workspaceConfigSnapshotSchema } from "./wor
 import {
   runtimeEnvironmentProtocolCapabilitySchema,
   type RuntimeEnvironmentAction,
-} from "../runtimeEnvironment.js";
+} from "../domains/runtime-environment/runtimeEnvironment.js";
 import { conversationOpenTimingSchema, type ConversationOpenTiming } from "./open-timing.js";
 import { createTopicWireFrameSchema, topicWireFrameCandidateSchema } from "./wire.js";
 

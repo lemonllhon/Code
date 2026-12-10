@@ -7,8 +7,8 @@
  */
 
 import { availableParallelism } from "node:os";
-import { bytesToKb } from "../memoryDiagnostics.js";
-import type { NodeSelfResourceSample } from "../validation.js";
+import { bytesToKb } from "../domains/telemetry/memoryDiagnostics.js";
+import type { NodeSelfResourceSample } from "../protocol/ipc/validation.js";
 
 interface NodeCpuUsageSnapshot {
   user: number;

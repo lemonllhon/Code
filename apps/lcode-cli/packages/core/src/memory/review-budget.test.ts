@@ -11,7 +11,7 @@ import {
   reviewSession,
   REVIEW_CURRENT_SESSION,
   REVIEW_FIXTURE_MEMORY_ROOT,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 test("all request fields share a hard budget, with at most eight bounded session and memory sources", async () => {
   const h = reviewHarness();

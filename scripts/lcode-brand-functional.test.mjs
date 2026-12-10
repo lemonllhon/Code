@@ -25,5 +25,5 @@ test("RPC 序列化：Uint8Array 嵌套经 __lcode_rpc_nested_uint8array_v1 mark
   assert.deepEqual([...restored.list[2]], [9, 8, 7]);
 });
 
-// 流控帧（__lcodeRpcControl）由 packages/desktop/src/main/desktopRemoteControlFramePump.test.ts 覆盖；
+// 流控帧（__lcodeRpcControl）由 packages/desktop/src/main/remote/desktopRemoteControlFramePump.test.ts 覆盖；
 // 判定函数为模块私有，此处不重复断言。

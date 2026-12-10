@@ -9,14 +9,14 @@ import { promisify } from "node:util";
 import {
   discoverWorkspaceHookConfigPaths,
   readWorkspaceHookProjectSources,
-} from "../packages/shared/src/workspace-hook-config.ts";
+} from "../packages/shared/src/domains/extensions/workspace-hook-config.ts";
 
 const runFile = promisify(execFile);
 
 test("Desktop, CLI and Server entrypoints do not invoke cross-brand directory migration", async () => {
   const startupFiles = [
-    "packages/desktop/src/main/desktopEarlyDataBaseDirBootstrap.ts",
-    "packages/desktop/src/main/desktopDataBaseDirBootstrap.ts",
+    "packages/desktop/src/main/lifecycle/desktopEarlyDataBaseDirBootstrap.ts",
+    "packages/desktop/src/main/lifecycle/desktopDataBaseDirBootstrap.ts",
     "packages/desktop/src/main/index.ts",
     "apps/lcode-cli/packages/cli/src/main.ts",
     "packages/server/src/entry-http.ts",

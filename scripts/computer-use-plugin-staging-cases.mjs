@@ -11,7 +11,7 @@ import {
 } from "./agent-build-provenance.fixture.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const pluginRoot = join(repoRoot, "apps/lcode-cli/packages/lcode-cua-plugin");
+const pluginRoot = join(repoRoot, "apps/lcode-cli/plugins/lcode-cua-plugin");
 const requiredPluginAssets = [
   ".lcode-plugin/plugin.json",
   "docs/computer-use.md",
@@ -35,8 +35,8 @@ async function prepareDesktopStagingFixture(tempRepoRoot) {
     "skill-creator-plugin",
   ]) {
     await cp(
-      join(repoRoot, "apps/lcode-cli/packages", packageName),
-      join(tempRepoRoot, "apps/lcode-cli/packages", packageName),
+      join(repoRoot, "apps/lcode-cli/plugins", packageName),
+      join(tempRepoRoot, "apps/lcode-cli/plugins", packageName),
       { recursive: true },
     );
   }
@@ -80,7 +80,7 @@ for (const relativePath of requiredPluginAssets) {
       await prepareDesktopStagingFixture(tempRepoRoot);
       const missingPath = join(
         tempRepoRoot,
-        "apps/lcode-cli/packages/lcode-cua-plugin",
+        "apps/lcode-cli/plugins/lcode-cua-plugin",
         relativePath,
       );
       await rm(missingPath);

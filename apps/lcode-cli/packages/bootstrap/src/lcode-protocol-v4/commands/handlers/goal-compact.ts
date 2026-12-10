@@ -13,8 +13,7 @@ import type {
   CommandPayloadMap,
   CommandResult,
 } from "@lcode/shared/lcode-protocol-v4";
-import type { SteerTurnOptions } from "../../../app/types.js";
-import { runWithSessionResidencyFinalization } from "../../../lcode-protocol/session-residency.js";
+import { runWithSessionResidencyFinalization, type SteerTurnOptions } from "../upstream-deps.js";
 import { inputIntentMetadata } from "../input-intent.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";

@@ -2,7 +2,7 @@ import type { TurnInputIntentMetadata } from "@lcode/contracts";
 import { promptInstructionMatchesModel, type ModelSelection } from "@lcode/shared";
 import type { AttachmentRef, CommandEnvelope, QueueItem } from "@lcode/shared/lcode-protocol-v4";
 import type { SubmissionMode } from "@lcode/shared/lcode-protocol-v4";
-import { commandAdmissionOf } from "./executor.js";
+import { commandAdmissionOf } from "./command-context.js";
 import type { V4CommandAdmission } from "./types.js";
 
 interface CanonicalCommandIntent {

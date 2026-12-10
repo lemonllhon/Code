@@ -1,12 +1,12 @@
-import "./desktopEarlyDataBaseDirBootstrap.js";
-import "./desktopEarlyChromiumHardwareAccelerationBootstrap.js";
-import { createLocalTtftExporter } from "./localTtftExporter.js";
-import { removeRetiredEmbeddedStorage } from "./retiredEmbeddedStorage.js";
+import "./lifecycle/desktopEarlyDataBaseDirBootstrap.js";
+import "./lifecycle/desktopEarlyChromiumHardwareAccelerationBootstrap.js";
+import { createLocalTtftExporter } from "./telemetry/localTtftExporter.js";
+import { removeRetiredEmbeddedStorage } from "./lifecycle/retiredEmbeddedStorage.js";
 import {
   configureQuickConversationShortcuts,
   setQuickConversationShortcutRecording,
   isQuickConversationWindow,
-} from "./desktopQuickConversationWindows.js";
+} from "./windows/desktopQuickConversationWindows.js";
 /* eslint-disable max-lines */
 import armsRum from "@arms/rum-electron";
 import {
@@ -61,17 +61,17 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { resolveWindowsAppUserModelIdForFlavor } from "../../scripts/desktop-product-identity.mjs";
-import { armsInitPromise } from "./appARMSBootstrap.js";
-import { crashCapturePaths } from "./appCrashCaptureBootstrap.js";
-import { createAppLaunchCoordinator } from "./appLaunchCoordinator.js";
-import { createAppLaunchGate } from "./appLaunchGate.js";
+import { armsInitPromise } from "./telemetry/appARMSBootstrap.js";
+import { crashCapturePaths } from "./telemetry/appCrashCaptureBootstrap.js";
+import { createAppLaunchCoordinator } from "./lifecycle/appLaunchCoordinator.js";
+import { createAppLaunchGate } from "./lifecycle/appLaunchGate.js";
 import {
   resolveAppShutdownPolicy,
   selectAppShutdownPolicy,
   type AppShutdownKind,
-} from "./appShutdownPolicy.js";
-import { createAppTelemetryRuntime } from "./appTelemetryRuntime.js";
-import { createArmsUserIdentitySync } from "./armsUserIdentity.js";
+} from "./lifecycle/appShutdownPolicy.js";
+import { createAppTelemetryRuntime } from "./telemetry/appTelemetryRuntime.js";
+import { createArmsUserIdentitySync } from "./telemetry/armsUserIdentity.js";
 import {
   acknowledgePostUpdateReleaseNotes,
   getAutoUpdaterState,
@@ -83,50 +83,50 @@ import {
   syncAutoUpdaterStateToWindow,
   syncPostUpdateReleaseNotesToWindow,
   syncReadyUpdateToWindow,
-} from "./autoUpdater.js";
-import { BroadcastHub } from "./broadcastHub.js";
-import { EMBEDDED_BROWSER_PARTITION } from "./browserDataManager.js";
-import { buildBrowserViewCloseTabNotification } from "./browserView/browserCloseTabNotification.js";
-import { BrowserGuestManager } from "./browserView/browserGuestManager.js";
+} from "./updates/autoUpdater.js";
+import { BroadcastHub } from "./ipc/broadcastHub.js";
+import { EMBEDDED_BROWSER_PARTITION } from "./browser-view/browserDataManager.js";
+import { buildBrowserViewCloseTabNotification } from "./browser-view/browserCloseTabNotification.js";
+import { BrowserGuestManager } from "./browser-view/browserGuestManager.js";
 import {
   browserOperationResetsResizeBaseline,
   resolveBrowserOperationTabId,
-} from "./browserView/browserOperationIndicator.js";
-import { installBrowserRestoreBootstrapProtocol } from "./browserView/browserRestoreBootstrapProtocol.js";
-import { resolveBrowserOwnerWorkspaceKey } from "./browserView/browserWorkspaceScope.js";
-import { createDesktopBrowserScreenshotSurfaceCoordinator } from "./browserView/browserScreenshotSurfaceCoordinatorWiring.js";
-import { createElectronBrowserWebmRecorder } from "./browserView/electronBrowserWebmRecorder.js";
-import { logWindowsBundledRuntimeIntegrityDiagnostic } from "./bundledRuntimeDiagnostic.js";
-import { createCuaPipFocusRouter, resolveCuaPipWindowKey } from "./cuaPipFocusRouter.js";
+} from "./browser-view/browserOperationIndicator.js";
+import { installBrowserRestoreBootstrapProtocol } from "./browser-view/browserRestoreBootstrapProtocol.js";
+import { resolveBrowserOwnerWorkspaceKey } from "./browser-view/browserWorkspaceScope.js";
+import { createDesktopBrowserScreenshotSurfaceCoordinator } from "./browser-view/browserScreenshotSurfaceCoordinatorWiring.js";
+import { createElectronBrowserWebmRecorder } from "./browser-view/electronBrowserWebmRecorder.js";
+import { logWindowsBundledRuntimeIntegrityDiagnostic } from "./lifecycle/bundledRuntimeDiagnostic.js";
+import { createCuaPipFocusRouter, resolveCuaPipWindowKey } from "./windows/cuaPipFocusRouter.js";
 import {
   configureDatabaseStartupQuit,
   onLocalDatabaseStartupReady,
-} from "./databaseStartupRelay.js";
+} from "./lifecycle/databaseStartupRelay.js";
 import {
   getDesktopMenuLabel as getDesktopMenuLabelByLocale,
   rebuildApplicationMenu,
   resolveSystemApplicationLocale,
   updateLCodeStdioTapDevMenuState,
-} from "./desktopApplicationMenu.js";
-import { maybeWarnArchitectureMismatch } from "./desktopArchitectureGuard.js";
-import { executeDesktopCommand } from "./desktopCommandHandlers.js";
+} from "./windows/desktopApplicationMenu.js";
+import { maybeWarnArchitectureMismatch } from "./lifecycle/desktopArchitectureGuard.js";
+import { executeDesktopCommand } from "./ipc/desktopCommandHandlers.js";
 import {
   createDesktopContextPromptRollout,
   createElectronDesktopContextPromptConfigFetcher,
-} from "./desktopContextPromptRollout.js";
-import { spawnCronScheduler, type CronSchedulerHandle } from "./desktopCronScheduler.js";
-import { createCronSchedulerResidency } from "./cronSchedulerResidency.js";
-import { queryCronSchedulerDemand } from "./cronSchedulerDemandQuery.js";
+} from "./telemetry/desktopContextPromptRollout.js";
+import { spawnCronScheduler, type CronSchedulerHandle } from "./lifecycle/desktopCronScheduler.js";
+import { createCronSchedulerResidency } from "./lifecycle/cronSchedulerResidency.js";
+import { queryCronSchedulerDemand } from "./lifecycle/cronSchedulerDemandQuery.js";
 import {
   createDeepLinkSingleInstanceData,
   extractDeepLinkUrlFromArgs,
   extractOpenWorkspacePathFromArgs,
   extractWorkspaceOpenPath,
   isWorkspaceOpenUrl,
-} from "./desktopDeepLinkUrl.js";
-import { ensureDesktopDeviceMidSync } from "./desktopDeviceMid.js";
-import { installFinderOpenFolderWorkflow } from "./desktopFinderOpenFolderWorkflow.js";
-import { createDesktopHelpConfigReader } from "./desktopHelpConfig.js";
+} from "./lifecycle/desktopDeepLinkUrl.js";
+import { ensureDesktopDeviceMidSync } from "./telemetry/desktopDeviceMid.js";
+import { installFinderOpenFolderWorkflow } from "./ipc/desktopFinderOpenFolderWorkflow.js";
+import { createDesktopHelpConfigReader } from "./ipc/desktopHelpConfig.js";
 import {
   disposeHostProcess,
   disposeHostProcessAndWait,
@@ -134,46 +134,49 @@ import {
   listDisposingHostProcesses,
   loadWindow,
   spawnHostProcess,
-} from "./desktopHostProcess.js";
+} from "./lifecycle/desktopHostProcess.js";
 import {
   applyDesktopImmediateAppSettings,
   type ImmediateAppSettingsPatch,
-} from "./desktopImmediateAppSettings.js";
-import { markMainLaunchAppReady } from "./desktopLaunchMarks.js";
+} from "./lifecycle/desktopImmediateAppSettings.js";
+import { markMainLaunchAppReady } from "./telemetry/desktopLaunchMarks.js";
 import {
   registerDesktopLCodeDataSizeTelemetry,
   stopDesktopLCodeDataSizeTelemetry,
-} from "./desktopLCodeDataSizeTelemetry.js";
-import { registerPlatformIpcHandlers } from "./desktopMainIpcPlatform.js";
-import { registerRemoteIpcHandlers } from "./desktopMainIpcRemote.js";
-import { configureDesktopMcpTelemetry, reportMcpTelemetryToArms } from "./desktopMcpTelemetry.js";
-import { applyDesktopChromiumNetworkPolicies } from "./desktopNetworkPolicy.js";
+} from "./telemetry/desktopLCodeDataSizeTelemetry.js";
+import { registerPlatformIpcHandlers } from "./ipc/desktopMainIpcPlatform.js";
+import { registerRemoteIpcHandlers } from "./ipc/desktopMainIpcRemote.js";
+import {
+  configureDesktopMcpTelemetry,
+  reportMcpTelemetryToArms,
+} from "./telemetry/desktopMcpTelemetry.js";
+import { applyDesktopChromiumNetworkPolicies } from "./lifecycle/desktopNetworkPolicy.js";
 import {
   configureDesktopNetworkTelemetry,
   registerDesktopNetworkTelemetry,
   stopDesktopNetworkTelemetry,
-} from "./desktopNetworkTelemetry.js";
+} from "./telemetry/desktopNetworkTelemetry.js";
 import {
   clearOAuthRoutesForWindow,
   handleDeepLink,
   handleOpenWorkspacePath,
   registerDeepLinkProtocol,
   resolveExternalWorkspaceOpenDialogCopy,
-} from "./desktopOAuthDeepLink.js";
-import { resolveLCodeBuiltinProviderConfigFilePath } from "./desktopProviderConfig.js";
-import { createRemoteControlController } from "./desktopRemoteControlController.js";
-import { createRemoteWorkspaceSessionManager } from "./desktopRemoteSessions.js";
+} from "./lifecycle/desktopOAuthDeepLink.js";
+import { resolveLCodeBuiltinProviderConfigFilePath } from "./ipc/desktopProviderConfig.js";
+import { createRemoteControlController } from "./remote/desktopRemoteControlController.js";
+import { createRemoteWorkspaceSessionManager } from "./remote/desktopRemoteSessions.js";
 import {
   reportRemoteConnectionStateChangedToArms,
   reportRemoteDisconnectToArms,
   stopRemoteUsageArmsPeriodicSampling,
-} from "./desktopRemoteUsageArmsTelemetry.js";
+} from "./remote/desktopRemoteUsageArmsTelemetry.js";
 import {
   configureDesktopResourceTelemetry,
   registerDesktopResourceTelemetry,
   resolveResourceUsageScene,
   stopDesktopResourceTelemetry,
-} from "./desktopResourceTelemetry.js";
+} from "./telemetry/desktopResourceTelemetry.js";
 import {
   desktopRuntimeEnv,
   getCredentialsDir,
@@ -189,8 +192,8 @@ import {
   runtimeSessionDataPath,
   runtimeUserDataPath,
   shouldUseElectronDefaultUserDataPath,
-} from "./desktopRuntimeEnv.js";
-import { handleSecondInstanceWorkspaceRequest } from "./desktopSecondInstanceDeepLink.js";
+} from "./lifecycle/desktopRuntimeEnv.js";
+import { handleSecondInstanceWorkspaceRequest } from "./lifecycle/desktopSecondInstanceDeepLink.js";
 import {
   configureDesktopStabilityTelemetry,
   getStabilityLifecycleScene,
@@ -204,10 +207,10 @@ import {
   reportAgentProcessSpawnErrorToArms,
   reportAgentProcessStartToArms,
   scheduleReportPerfAppStartAfterMainViewReady,
-} from "./desktopStabilityTelemetry.js";
-import { createDesktopTelemetryFetch } from "./desktopTelemetryFetch.js";
-import { createWindowsDesktopTray, updateWindowsDesktopTrayMenu } from "./desktopTray.js";
-import { applyAppIcon } from "./desktopWindowChrome.js";
+} from "./telemetry/desktopStabilityTelemetry.js";
+import { createDesktopTelemetryFetch } from "./telemetry/desktopTelemetryFetch.js";
+import { createWindowsDesktopTray, updateWindowsDesktopTrayMenu } from "./windows/desktopTray.js";
+import { applyAppIcon } from "./windows/desktopWindowChrome.js";
 import {
   configureDockMenu,
   createWindow,
@@ -215,41 +218,44 @@ import {
   handleDesktopWindowCloseRequest,
   showCurrentWindowFromDock,
   syncApplicationUnreadBadge,
-} from "./desktopWindowLifecycle.js";
-import type { DesktopWindowSize } from "./desktopWindowSize.js";
-import { installWindowsOpenFolderContextMenu } from "./desktopWindowsOpenFolderContextMenu.js";
-import { resolveCanonicalWslTarget } from "./desktopWslTargetResolver.js";
-import { clampDesktopZoomLevel, resolveDesktopZoomLevelFromFactor } from "./desktopZoom.js";
-import { flushMainE2ECoverage } from "./e2eCoverage.js";
-import { EmbeddedBrowserJavaScriptDialogController } from "./embeddedBrowserJavaScriptDialog.js";
-import { maybeBlockStartupForForceUpdate } from "./forceUpdateGuard.js";
+} from "./windows/desktopWindowLifecycle.js";
+import type { DesktopWindowSize } from "./windows/desktopWindowSize.js";
+import { installWindowsOpenFolderContextMenu } from "./ipc/desktopWindowsOpenFolderContextMenu.js";
+import { resolveCanonicalWslTarget } from "./remote/desktopWslTargetResolver.js";
+import { clampDesktopZoomLevel, resolveDesktopZoomLevelFromFactor } from "./windows/desktopZoom.js";
+import { flushMainE2ECoverage } from "./telemetry/e2eCoverage.js";
+import { EmbeddedBrowserJavaScriptDialogController } from "./browser-view/embeddedBrowserJavaScriptDialog.js";
+import { maybeBlockStartupForForceUpdate } from "./updates/forceUpdateGuard.js";
 import {
   createLocalMediaPreviewPathRegistry,
   installLocalMediaPreviewProtocol,
   registerLocalMediaPreviewScheme,
-} from "./localMediaPreviewProtocol.js";
-import { logger } from "./logger.js";
-import { mainMemoryDiagnosticsRegistry } from "./mainMemoryDiagnostics.js";
-import { createPrimaryWindowCoordinator } from "./primaryWindowCoordinator.js";
-import { registerRendererHeapSampleIpc } from "./processResourceRendererHeapSource.js";
-import { createRendererActionTraceBroker } from "./rendererActionTraceBroker.js";
-import { createRendererActionTraceExporter } from "./rendererActionTraceExporter.js";
-import { registerRendererActionTraceIpc } from "./rendererActionTraceIpc.js";
-import { createRendererActionTraceRollout } from "./rendererActionTraceRollout.js";
+} from "./ipc/localMediaPreviewProtocol.js";
+import { logger } from "./telemetry/logger.js";
+import { mainMemoryDiagnosticsRegistry } from "./telemetry/mainMemoryDiagnostics.js";
+import { createPrimaryWindowCoordinator } from "./windows/primaryWindowCoordinator.js";
+import { registerRendererHeapSampleIpc } from "./telemetry/processResourceRendererHeapSource.js";
+import { createRendererActionTraceBroker } from "./telemetry/rendererActionTraceBroker.js";
+import { createRendererActionTraceExporter } from "./telemetry/rendererActionTraceExporter.js";
+import { registerRendererActionTraceIpc } from "./ipc/rendererActionTraceIpc.js";
+import { createRendererActionTraceRollout } from "./telemetry/rendererActionTraceRollout.js";
 import {
   listRegisteredHostAgentProcessIds,
   setBrowserUseGuestWebContentsIdsProvider,
   updateResourceManagerLocale,
-} from "./resourceManagerWindow.js";
-import { createStartupAnimationPolicy } from "./startupAnimationPolicy.js";
-import { resolveStartupWindowBootstrap, type StartupWindowBootstrap } from "./startupWorkspace.js";
+} from "./windows/resourceManagerWindow.js";
+import { createStartupAnimationPolicy } from "./lifecycle/startupAnimationPolicy.js";
+import {
+  resolveStartupWindowBootstrap,
+  type StartupWindowBootstrap,
+} from "./lifecycle/startupWorkspace.js";
 import {
   createStartupDeepLinkConsumptionGate,
   resolveExplicitStartupWorkspaceBootstrap,
   type ExplicitStartupWorkspaceRequest,
-} from "./startupWorkspaceDeepLinkGate.js";
-import { TaskRealtimeBus } from "./taskRealtimeBus.js";
-import { createWindowsCuaOperationIndicator } from "./windowsCuaOperationIndicator.js";
+} from "./lifecycle/startupWorkspaceDeepLinkGate.js";
+import { TaskRealtimeBus } from "./lifecycle/taskRealtimeBus.js";
+import { createWindowsCuaOperationIndicator } from "./windows/windowsCuaOperationIndicator.js";
 import {
   findWindowsProcessesReferencingResourceMarkers,
   probeWindowsPackagedResourceWritable,
@@ -257,7 +263,7 @@ import {
   runWindowsUpdateProcessCleanup,
   snapshotWindowsPackagedResources,
   WINDOWS_UPDATE_LOCK_RELEASE_GRACE_MS,
-} from "./windowsInstallResourceLocks.js";
+} from "./lifecycle/windowsInstallResourceLocks.js";
 
 registerLocalMediaPreviewScheme(protocol);
 const localMediaPreviewPathRegistry = createLocalMediaPreviewPathRegistry();

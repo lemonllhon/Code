@@ -39,7 +39,9 @@ test("feature request dialog and its store state are gone, feedback center keeps
 });
 
 test("native desktop help menu drops the feedback item but keeps export logs and resource manager", async () => {
-  const source = await readSource("../../../../../desktop/src/main/desktopApplicationMenu.ts");
+  const source = await readSource(
+    "../../../../../desktop/src/main/windows/desktopApplicationMenu.ts",
+  );
   assert.equal(source.includes("helpFeedback"), false);
   assert.match(source, /desktopMenuMessageIds\.helpExportLogs/);
   assert.match(source, /desktopMenuMessageIds\.helpResourceManager/);

@@ -64,7 +64,10 @@ test(
       );
       return;
     }
-    const { InternalChannels } = await tsImport("../../shared/src/channels.ts", import.meta.url);
+    const { InternalChannels } = await tsImport(
+      "../../shared/src/protocol/ipc/channels.ts",
+      import.meta.url,
+    );
     const html = join(root, "fixture.html");
     await writeFile(
       html,

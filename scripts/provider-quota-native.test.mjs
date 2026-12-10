@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseClaudeUsage } from "../packages/provider-node/src/provider-auth/native/claude-quota.ts";
-import { quotaRoutingFixture } from "../packages/services/src/model-provider/providerAccountQuotaRefresh.fixture.ts";
+import { quotaRoutingFixture } from "../packages/services/src/domains/providers/testing/providerAccountQuotaRefresh.fixture.ts";
 
 const models = ["sonnet", "opus", "haiku", "claude-sonnet-5", "claude-opus-5", "claude-haiku-5"];
 for (const modelId of ["opus", "claude-opus-5"])

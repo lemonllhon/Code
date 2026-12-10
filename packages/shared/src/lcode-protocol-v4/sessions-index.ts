@@ -1,7 +1,10 @@
 // sessions-index topic：列表活性数据源；conflated 最新态，永不溢出。
 import { z } from "zod";
-import { executionSetRefSchema, executionSetMemberRefSchema } from "../projectExecutionSet.js";
-import { isProjectCombinationId } from "../localProjects.js";
+import {
+  executionSetRefSchema,
+  executionSetMemberRefSchema,
+} from "../domains/workspace-git/projectExecutionSet.js";
+import { isProjectCombinationId } from "../domains/workspace-git/localProjects.js";
 import { timestampSchema } from "./core.js";
 import { sessionWorkflowActivitySchema } from "./sessions-index-workflow-activity.js";
 import {

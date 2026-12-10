@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { LCodeAgentProcessManager } from "../../services/src/lcode-agent/lcodeAgentProcessManager.js";
+import { LCodeAgentProcessManager } from "../../services/src/domains/session/agent-host/lcodeAgentProcessManager.js";
 import { createMcpAdapter } from "../../../apps/lcode-cli/packages/adapters/src/mcp/index.js";
 import { createMcpConnectionPool } from "../../../apps/lcode-cli/packages/adapters/src/mcp/pool.js";
 import { resolveBuiltInNodeReplMcpServers } from "../../../apps/lcode-cli/packages/bootstrap/src/app/built-in-node-repl.js";

@@ -1,6 +1,6 @@
 // Descriptors & collection (browser-safe)
-export { type ServiceDescriptor, createServiceDescriptor } from "./descriptors.js";
-export { ServiceCollection } from "./collection.js";
+export { type ServiceDescriptor, createServiceDescriptor } from "#src/di/descriptors.js";
+export { ServiceCollection } from "#src/di/collection.js";
 export {
   IModelSelectionService,
   IProviderSettingsService,
@@ -12,29 +12,29 @@ export {
   type ProviderApiKeyProbeProgress,
   type ProviderApiKeyProbeEvent,
   type ProviderRemoteModelCatalog,
-} from "./model-provider/providerFacadeServices.js";
+} from "#src/domains/providers/model-provider/providerFacadeServices.js";
 export {
   createAccountRequestAuthService,
   type IAccountRequestAuthService,
   type AccountRequestAuthInput,
   type AccountRequestAuthMaterial,
   type AccountRequestAuthResolver,
-} from "./model-provider/accountRequestAuthService.js";
-export { IProviderProvisioningTargetService } from "./model-provider/providerProvisioning.js";
-export type { ProviderAccountRelayService } from "./model-provider/providerAccountRelay.js";
+} from "#src/domains/providers/model-provider/accountRequestAuthService.js";
+export { IProviderProvisioningTargetService } from "#src/domains/providers/model-provider/providerProvisioning.js";
+export type { ProviderAccountRelayService } from "#src/domains/providers/model-provider/providerAccountRelay.js";
 export {
   collectServiceMemoryDiagnostics,
   memoryDiagnosticsRegistry,
   registerMemoryDiagnosticsProvider,
-} from "./memoryDiagnostics.js";
+} from "#src/foundation/lifecycle/memoryDiagnostics.js";
 
 // Accessor
-export type { IServiceAccessor } from "./accessor.js";
+export type { IServiceAccessor } from "#src/di/accessor.js";
 export {
   ConversationShareServiceError,
   createUnsupportedConversationShareService,
   IConversationShareService,
-} from "./conversation-share/conversationShare.js";
+} from "#src/domains/session/share/conversationShare.js";
 export type {
   ConversationShareSelection,
   ConversationSharePublishProgress,
@@ -50,26 +50,26 @@ export type {
   ConversationShareAllowedArtifact,
   ConversationShareTurnPreflightResult,
   PublishTextConversationInput,
-} from "./conversation-share/conversationShare.js";
+} from "#src/domains/session/share/conversationShare.js";
 // Conversation share 的具体实现依赖 Node 文件系统，只能从 @lcode/services/node 引入；
 // 根入口必须保持 browser-safe，避免 renderer 解析到 node:* 模块。
 export {
   createConversationTelemetryService,
   type ConversationTelemetryWorkspaceTarget,
   type IConversationTelemetryService,
-} from "./conversation-telemetry/conversationTelemetry.js";
+} from "#src/domains/session/telemetry/conversationTelemetry.js";
 
 // File service — IFileService is both a type (interface) and value (descriptor)
-export { IFileService } from "./file/file.js";
-export { IMediaPreviewService } from "./media-preview/mediaPreview.js";
-export type { MediaPreviewPreparation } from "./media-preview/mediaPreview.js";
+export { IFileService } from "#src/foundation/file/file.js";
+export { IMediaPreviewService } from "#src/domains/desktop-integration/media-preview/mediaPreview.js";
+export type { MediaPreviewPreparation } from "#src/domains/desktop-integration/media-preview/mediaPreview.js";
 
 // Git service — IGitService is both a type (interface) and value (descriptor)
-export { IGitService } from "./git/git.js";
-export * from "./worktree/contract.js";
-export * from "./project-execution-set/contract.js";
-export * from "./runtime-environment/contract.js";
-export { IGitCheckpointService } from "./git/gitCheckpoint.js";
+export { IGitService } from "#src/domains/workspace-git/git/git.js";
+export * from "#src/domains/workspace-git/worktree/contract.js";
+export * from "#src/domains/workspace-git/project-execution-set/contract.js";
+export * from "#src/domains/runtime-environment/environment/contract.js";
+export { IGitCheckpointService } from "#src/domains/workspace-git/git/gitCheckpoint.js";
 
 // Git backup service (LCode 满血版新增)
 export type {
@@ -90,7 +90,7 @@ export type {
   BackupRestorePreview,
   BackupRestoreResult,
   BackupCleanupPreview,
-} from "./backup/contract.js";
+} from "#src/domains/settings/backup/contract.js";
 export {
   IGitBackupService,
   normalizeGitBackupOssConfig,
@@ -100,7 +100,7 @@ export {
   getGitBackupAggregateProviders,
   getGitBackupDestinationLocation,
   gitBackupWorkspaceKey,
-} from "./git-backup/gitBackup.js";
+} from "#src/domains/workspace-git/git-backup/gitBackup.js";
 export type {
   GitBackupConfig,
   GitBackupWorkspaceTarget,
@@ -114,30 +114,30 @@ export type {
   GitBackupConfigUpdate,
   GitBackupManifest,
   GitBackupStatus,
-} from "./git-backup/gitBackup.js";
+} from "#src/domains/workspace-git/git-backup/gitBackup.js";
 
 // System service — ISystemService is both a type (interface) and value (descriptor)
-export { ISystemService } from "./system/system.js";
+export { ISystemService } from "#src/foundation/system/system.js";
 
 // Terminal service — ITerminalService is both a type (interface) and value (descriptor)
-export { ITerminalService } from "./terminal/terminal.js";
-export type { TerminalOutputFrame } from "./terminal/terminal.js";
+export { ITerminalService } from "#src/domains/terminal/terminal.js";
+export type { TerminalOutputFrame } from "#src/domains/terminal/terminal.js";
 
 // Setting service — ISettingService is both a type (interface) and value (descriptor)
-export { ISettingService } from "./setting/setting.js";
+export { ISettingService } from "#src/domains/settings/app-settings/setting.js";
 
 // Credential service — ICredentialService is both a type (interface) and value (descriptor)
-export { ICredentialService } from "./credential/credential.js";
+export { ICredentialService } from "#src/domains/providers/credential/credential.js";
 
 // Broadcast service — IBroadcastService is both a type (interface) and value (descriptor)
-export { IBroadcastService } from "./broadcast/broadcast.js";
+export { IBroadcastService } from "#src/foundation/broadcast/broadcast.js";
 
 // Onboarding 完成记录服务（本地持久化，后续上传服务器）
-export { IOnboardingRecordService } from "./onboarding/onboardingRecord.js";
+export { IOnboardingRecordService } from "#src/domains/settings/onboarding/onboardingRecord.js";
 export type {
   CreateOnboardingRecordServiceOptions,
   OnboardingRecordServiceFactory,
-} from "./onboarding/onboardingRecord.js";
+} from "#src/domains/settings/onboarding/onboardingRecord.js";
 // 这里只能导出 descriptor 和类型。根 index 会被 renderer 经 value import 拉进浏览器包，
 // 若 value 导出 createOnboardingRecordService，会连带 fs/atomicFileUtils → @lcode/shared/node →
 // node:timers/promises 整条 Node 链进浏览器，模块加载直接抛错导致整个应用黑屏。
@@ -146,10 +146,10 @@ export type {
   BroadcastClaimAcquireResult,
   BroadcastClaimLease,
   BroadcastMessage,
-} from "./broadcast/broadcast.js";
+} from "#src/foundation/broadcast/broadcast.js";
 
 // LCode task wrapper service — task 列表/置顶/归档等 app 侧包装状态入口。
-export { ILCodeTaskService } from "./session/lcodeTaskService.js";
+export { ILCodeTaskService } from "#src/domains/session/task-index/lcodeTaskService.js";
 export type {
   LCodeArchivedTaskDeletionResult,
   LCodeModelTrajectory,
@@ -176,38 +176,38 @@ export type {
   LCodeGroupedTaskViewTopLevelNodeRef,
   LCodeTaskGroup,
   LCodeTaskGroupColor,
-} from "./session/lcodeTaskService.js";
-export type { LCodeTaskListItem } from "./session/lcodeTaskListTypes.js";
+} from "#src/domains/session/task-index/lcodeTaskService.js";
+export type { LCodeTaskListItem } from "#src/domains/session/task-index/lcodeTaskListTypes.js";
 
-export { IWindowControllerService } from "./window-controller/windowController.js";
-export { IWindowWorkspaceService } from "./window-controller/windowWorkspace.js";
+export { IWindowControllerService } from "#src/domains/desktop-integration/window-controller/windowController.js";
+export { IWindowWorkspaceService } from "#src/domains/desktop-integration/window-controller/windowWorkspace.js";
 export type {
   WindowHostControllerFrame,
   WindowHostControllerMutation,
   WindowHostControllerTaskListItem,
   WindowHostControllerTaskListResult,
-} from "./window-controller/windowController.js";
+} from "#src/domains/desktop-integration/window-controller/windowController.js";
 
 // LCode agent service — ILCodeAgentService is both a type (interface) and value (descriptor)
 export {
   ILCodeAgentService,
   type LCodeAgentLocalRuntimeChildProcesses,
   LCODE_AGENT_RUNTIME_UNAVAILABLE_CODE,
-} from "./lcode-agent/lcodeAgent.js";
+} from "#src/domains/session/agent-host/lcodeAgent.js";
 export {
   isLCodeAgentMcpStatusModeUnsupportedError,
   LCODE_AGENT_MCP_STATUS_MODE_UNSUPPORTED_ERROR_CODE,
   LCodeAgentMcpStatusModeUnsupportedError,
-} from "./lcode-agent/lcodeAgentErrors.js";
+} from "#src/domains/session/agent-host/lcodeAgentErrors.js";
 export {
   createLCodeAgentConnectionScope,
   readTrustedLCodeAgentV4Connection,
-} from "./lcode-agent/lcodeAgentConnectionScope.js";
+} from "#src/domains/session/agent-host/lcodeAgentConnectionScope.js";
 export type {
   LCodeAgentConnectionScope,
   LCodeAgentV4ClientMode,
   LCodeAgentV4ConnectionContext,
-} from "./lcode-agent/lcodeAgentConnectionScope.js";
+} from "#src/domains/session/agent-host/lcodeAgentConnectionScope.js";
 export type {
   LCodeAgentAttachmentBeginParams,
   LCodeAgentAttachmentChunkParams,
@@ -230,10 +230,10 @@ export type {
   LCodeAgentSetModelParams,
   LCodeAgentSetThoughtLevelParams,
   LCodeAgentWorkspaceTarget,
-} from "./lcode-agent/lcodeAgent.js";
+} from "#src/domains/session/agent-host/lcodeAgent.js";
 
 // LCode session service — app-facing session facade without LCode Agent naming.
-export { ILCodeSessionService } from "./lcode-session/lcodeSession.js";
+export { ILCodeSessionService } from "#src/domains/session/session-rpc/lcodeSession.js";
 export type {
   LCodeSessionCreateParams,
   LCodeSessionEventsParams,
@@ -249,34 +249,37 @@ export type {
   LCodeSessionSubscribeParams,
   LCodeTaskTarget,
   LCodeSessionWorkspaceTarget,
-} from "./lcode-session/lcodeSession.js";
+} from "#src/domains/session/session-rpc/lcodeSession.js";
 
 // Hooks service — IHooksService is both a type (interface) and value (descriptor).
-export { IHooksService } from "./hooks/hooks.js";
+export { IHooksService } from "#src/domains/extensions/hooks/hooks.js";
 
 // Memory service — IMemoryService is both a type (interface) and value (descriptor).
 export {
   IMemoryService,
   PROJECT_MEMORY_FILE_CHANGED_ERROR_CODE,
   PROJECT_MEMORY_PREVIEW_LIMIT_EXCEEDED_ERROR_CODE,
-} from "./memory/memory.js";
-export type { ProjectMemoryFileSummary, ProjectMemoryWorkspaceSummary } from "./memory/memory.js";
+} from "#src/domains/session/memory/memory.js";
+export type {
+  ProjectMemoryFileSummary,
+  ProjectMemoryWorkspaceSummary,
+} from "#src/domains/session/memory/memory.js";
 
-export type { SessionRealtimePort } from "./session/sessionRealtimePort.js";
+export type { SessionRealtimePort } from "#src/domains/session/task-index/sessionRealtimePort.js";
 
 // FileWatcher service — IFileWatcherService is both a type (interface) and value (descriptor)
-export { IFileWatcherService } from "./fileWatcher/fileWatcher.js";
+export { IFileWatcherService } from "#src/foundation/file-watcher/fileWatcher.js";
 
 // OAuth service — IOAuthService is both a type (interface) and value (descriptor)
-export { IOAuthService } from "./oauth/oauth.js";
+export { IOAuthService } from "#src/domains/providers/oauth/oauth.js";
 
 // UsageStats service — IUsageStatsService is both a type (interface) and value (descriptor)
-export { IUsageStatsService } from "./usage-stats/usageStats.js";
+export { IUsageStatsService } from "#src/domains/session/usage-stats/usageStats.js";
 
 // Storage（资源管理器「存储」tab）：数据类型在 @lcode/shared；这里只导出服务接口与卷分组纯函数
-export type { IStorageService } from "./storage/contract.js";
+export type { IStorageService } from "#src/domains/settings/storage/contract.js";
 
-export { IApplicationConfigService } from "./application-config/applicationConfig.js";
+export { IApplicationConfigService } from "#src/domains/settings/application-config/applicationConfig.js";
 export {
   IClientScenesService,
   type ClientSceneConfig,
@@ -284,14 +287,14 @@ export {
   type ClientSceneOption,
   type ClientSceneResponseBody,
   type ClientScenesResponse,
-} from "./client-scenes/clientScenes.js";
-export { isValidCronExpr } from "./session/automationCronValidation.js";
+} from "#src/domains/settings/client-scenes/clientScenes.js";
+export { isValidCronExpr } from "#src/domains/session/task-index/automationCronValidation.js";
 // 闲时任务管理服务（与 automation 服务面独立）；接口/描述符 browser-safe。
 // Skills service — ISkillsService is both a type (interface) and value (descriptor)
-export { ISkillsService } from "./skills/skills.js";
-export { ISkillSyncService } from "./skill-sync/skillSync.js";
-export { IMcpSyncService } from "./mcp-sync/mcpSync.js";
-export { IPluginSyncService } from "./plugin-sync/pluginSync.js";
+export { ISkillsService } from "#src/domains/extensions/skills/skills.js";
+export { ISkillSyncService } from "#src/domains/extensions/skill-sync/skillSync.js";
+export { IMcpSyncService } from "#src/domains/extensions/mcp-sync/mcpSync.js";
+export { IPluginSyncService } from "#src/domains/extensions/plugin-sync/pluginSync.js";
 export {
   ICuaPermissionService,
   type CuaPermissionState,
@@ -301,34 +304,34 @@ export {
   type CuaPermissionStatusResult,
   type CuaPermissionStatusUnavailable,
   isCuaPermissionStatusAvailable,
-} from "./cua-permission-broker/cuaPermissionService.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/cuaPermissionService.js";
 export {
   ICuaPipSessionService,
   type CuaPipSessionService,
-} from "./cua-permission-broker/cuaPipSession.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/cuaPipSession.js";
 
 // Plugins service — IPluginsService is both a type (interface) and value (descriptor)
-export { IPluginsService } from "./plugins/plugins.js";
+export { IPluginsService } from "#src/domains/extensions/plugins/plugins.js";
 // 设置页插件管理薄服务（UI 平台能力面不再直触 lcodeAgentService）
-export { IPluginManagementService } from "./plugins/pluginManagement.js";
+export { IPluginManagementService } from "#src/domains/extensions/plugins/pluginManagement.js";
 
 // Subagents service — ISubagentsService is both a type (interface) and value (descriptor)
-export { ISubagentsService } from "./subagents/subagents.js";
+export { ISubagentsService } from "#src/domains/extensions/subagents/subagents.js";
 
 // Commands service — ICommandsService is both a type (interface) and value (descriptor)
-export { ICommandsService } from "./commands/commands.js";
+export { ICommandsService } from "#src/domains/extensions/commands/commands.js";
 
-export { ISettingsSyncService } from "./settings-sync/settingsSync.js";
+export { ISettingsSyncService } from "#src/domains/settings/settings-sync/settingsSync.js";
 
-export { IFeedbackService } from "./feedback/feedback.js";
-export type { FeedbackUploadProgress } from "./feedback/feedback.js";
-export { IPromptAttachmentTransferService } from "./prompt-attachment-transfer/promptAttachmentTransfer.js";
+export { IFeedbackService } from "#src/domains/desktop-integration/feedback/feedback.js";
+export type { FeedbackUploadProgress } from "#src/domains/desktop-integration/feedback/feedback.js";
+export { IPromptAttachmentTransferService } from "#src/domains/session/attachments/promptAttachmentTransfer.js";
 export type {
   PromptAttachmentStageParams,
   PromptAttachmentStageResult,
   PromptAttachmentTransferPhase,
   PromptAttachmentTransferProgress,
-} from "./prompt-attachment-transfer/promptAttachmentTransfer.js";
+} from "#src/domains/session/attachments/promptAttachmentTransfer.js";
 export type {
   CreateFeedbackTicketInput,
   FeedbackAttachment,
@@ -346,7 +349,7 @@ export type {
   FeedbackTicketSummary,
   FeedbackTicketType,
 } from "@lcode/shared";
-export { IClientConfigService } from "./client-config/clientConfig.js";
-export * from "./model-provider/providerAccountService.js";
-export { ISidebarOrganizationService } from "./sidebar-organization/contract.js";
-export { IGitManagementService } from "./git-management/contract.js";
+export { IClientConfigService } from "#src/domains/settings/client-config/clientConfig.js";
+export * from "#src/domains/providers/model-provider/providerAccountService.js";
+export { ISidebarOrganizationService } from "#src/domains/workspace-git/sidebar-organization/contract.js";
+export { IGitManagementService } from "#src/domains/workspace-git/git-management/contract.js";

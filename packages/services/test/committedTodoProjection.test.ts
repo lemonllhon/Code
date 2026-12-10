@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Emitter } from "@lcode/rpc";
 import type { LCodeStreamEvent } from "@lcode/shared";
-import type { LCodeAgentServiceEvent } from "../src/lcode-agent/lcodeAgent.js";
-import { createLCodeTaskServiceAdapter } from "../src/lcode-agent/lcodeTaskServiceAdapter.js";
+import type { LCodeAgentServiceEvent } from "#src/domains/session/agent-host/lcodeAgent.js";
+import { createLCodeTaskServiceAdapter } from "#src/domains/session/agent-host/lcodeTaskServiceAdapter.js";
 
 test("legacy task subscriptions publish only completed main-agent plans", () => {
   const upstream = new Emitter<LCodeAgentServiceEvent>();

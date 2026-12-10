@@ -9,7 +9,7 @@ import {
   type AbstractValue,
 } from "./domain.js";
 import type { EvalContext, Evaluator } from "./taint.js";
-import { applyPessimistically, recordCall } from "./calls.js";
+import { applyPessimistically, recordCall } from "./call-primitives.js";
 
 /**
  * Promise and constructor transfer rules, split out of calls.ts (max-lines): the unknown-`new`

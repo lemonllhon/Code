@@ -8,7 +8,7 @@ import {
   readReviewPrompt,
   REVIEW_FIXTURE_MEMORY_ROOT,
   reviewHarness,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 const QUERY = "Review memory design";
 

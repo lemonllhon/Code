@@ -40,7 +40,7 @@ const officialSeaPlugins = [
       "skills/plugin-creator/references/installing-and-updating.md",
       "skills/plugin-creator/references/testing.md",
     ],
-    rootPath: join("packages", "plugin-creator-plugin"),
+    rootPath: join("plugins", "plugin-creator-plugin"),
     version: "0.1.0",
   },
   {
@@ -62,7 +62,7 @@ const officialSeaPlugins = [
       "skills/skill-creator/references/authoring.md",
       "skills/skill-creator/references/testing.md",
     ],
-    rootPath: join("packages", "skill-creator-plugin"),
+    rootPath: join("plugins", "skill-creator-plugin"),
     version: "0.1.0",
   },
   {
@@ -93,7 +93,7 @@ const officialSeaPlugins = [
       "skills/lcode-configuration-guide/examples/hooks-process.json",
       "skills/lcode-configuration-guide/examples/plugin-state.json",
     ],
-    rootPath: join("packages", "lcode-guide-plugin"),
+    rootPath: join("plugins", "lcode-guide-plugin"),
     version: "0.1.0",
   },
   {
@@ -121,7 +121,7 @@ const officialSeaPlugins = [
     // Browser Use 的 runtime、client、API 文档和 skills 是同一发布单元；
     // SEA 构建必须在嵌入前拒绝任一缺失项，不能把损坏产物留到用户启动时才发现。
     requiredRuntimePaths: browserUseRequiredRuntimePaths,
-    rootPath: join("packages", "browser-use-plugin"),
+    rootPath: join("plugins", "browser-use-plugin"),
     // SEA 清单仍指向旧版时，runtime 会与官方 definition 精确匹配失败，
     // 导致发布产物不 seed browser-use，进而无法装配宿主 node_repl MCP。
     version: "0.1.0",
@@ -136,7 +136,7 @@ const officialSeaPlugins = [
       "skills/video-studio/SKILL.md",
       "scripts/video-studio.mjs",
     ],
-    rootPath: join("packages", "lemon-video-studio-plugin"),
+    rootPath: join("plugins", "lemon-video-studio-plugin"),
     version: "0.1.1",
   },
   {
@@ -157,7 +157,7 @@ const officialSeaPlugins = [
       "skills/dynamic-workflows/examples.md",
       "skills/dynamic-workflows/patterns.md",
     ],
-    rootPath: join("packages", "lemon-workflow-plugin"),
+    rootPath: join("plugins", "lemon-workflow-plugin"),
     version: "0.1.1",
   },
   {
@@ -172,7 +172,7 @@ const officialSeaPlugins = [
       "scripts/computer-use-client.mjs",
       "skills/computer-use/SKILL.md",
     ],
-    rootPath: join("packages", "lcode-cua-plugin"),
+    rootPath: join("plugins", "lcode-cua-plugin"),
     version: "0.1.1",
   },
 ];

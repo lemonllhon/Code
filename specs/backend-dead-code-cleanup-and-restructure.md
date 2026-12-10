@@ -71,14 +71,37 @@ LCode 后端采用本地优先（Local-First）的多进程分层架构，横跨
 
 ---
 
-## 4. 验收标准
+## 4. 第三阶段：结构化架构重组、循环依赖清零与路径归一化范围
+
+1. **运行时循环依赖清零（8 组强连通分量 → 0 组）**：
+   - `@lcode/adapters`：将 `ConfigPortImpl` 与 `createConfigPort` 抽离至 `config/config-port.ts`，解除 `config-factory.ts` 对 `config/index.ts` 桶文件的反向依赖。
+   - `@lcode/bootstrap`：将 `commandAdmissionOf` / `commandExecutionContextOf` 下沉至 `lcode-protocol-v4/commands/command-context.ts`，并新增 `upstream-deps.ts` 消除 `handlers/*` 的三层深相对导入。
+   - `@lcode/contracts`：将 `compact` 与 `rewind` 共享的边界 Schema/辅助函数抽离至叶子模块 `compact/boundary.ts`。
+   - `@lcode/core`：将 `withModelInvocationContext` 下沉至 `src/model-invocation-context.ts` 解除 `runtime` ↔ `tool` 值循环；`runtime/methods/subagent.ts` 改为 `import type { AgentRuntime }` + 构造器引用解除与 `agent-runtime.ts` 的双向值导入；`workflow-notification-copy.ts` 直接引用叶子 `notification-xml.js`。
+   - `@lcode/dynamic-workflow`：从 `analysis/calls.ts` 抽离叶子原语至 `analysis/call-primitives.ts` 解除与 `array-methods.ts` / `promise-ops.ts` 的双向环；将流图常量提取至 `analysis/constants.ts` 解除 `flow-graph.ts` ↔ `flow-phase.ts` 环。
+2. **`apps/lcode-cli` 核心包与官方内置插件物理分层**：
+   - 移除 55 行的冗余包 `apps/lcode-cli/packages/shared-types`（通用 `JsonValue` / `RuntimeInfo` 收敛至 `@lcode/contracts`，CLI 专用运行参数类型下沉至 `packages/cli/src/types/cli-runtime-types.ts`）。
+   - 将 8 个内置官方插件（`browser-use-plugin`、`lcode-cua-plugin`、`lcode-guide-plugin`、`lemon-video-studio-plugin`、`lemon-workflow-plugin`、`plugin-creator-plugin`、`skill-creator-plugin`、`superpowers-plugin`）迁移至 `apps/lcode-cli/plugins/*`，同步更新 `pnpm-workspace.yaml` 与 SEA/Desktop 打包探测路径（保留打包态 `resources/glm/packages/*` 兼容候选）。
+   - 将散落在生产 `src/` 目录中的测试夹具迁入对应模块的 `testing/` 子目录。
+3. **`@lcode/shared`、`@lcode/services` 与 `@lcode/desktop`（Main / Host）领域分层**：
+   - `@lcode/shared`：保持根 `src/index.ts` 与 `package.json#exports` 全部公开子路径 100% 兼容，将 260+ 个根平铺契约归入 `src/protocol/ipc/*` 与 `src/domains/{session,workspace-git,providers,extensions,runtime-environment,settings,telemetry,ui-platform}/*`，收敛 `SessionMessageDeliveryResult` / `SessionMessageSendRequested` 跨进程重复类型。
+   - `@lcode/services`：保持公开入口（`index.ts`、`node.ts`、`desktop-main.ts`、`scheduler.ts`、`storage-startup.ts`、`resource-profiling.ts`）兼容，按职责重组为 `di/*`、`foundation/*`（`fileWatcher` 统一为 `file-watcher`）与 `domains/{settings,providers,session,workspace-git,runtime-environment,extensions,terminal,desktop-integration}/*`，保留 6 个 `managed: true` 受管模块的内部四层结构并同步 `architecture-policy.yaml`，跨领域导入统一归一化为 `#src/*`。
+   - `@lcode/desktop`：`src/main` 重组为 `{index.ts, lifecycle/*, windows/*, ipc/*, remote/*, telemetry/*, updates/*, browser-view/*, pet-market/*}`；`src/host` 重组为 `{index.ts, attachments/*, database-startup/*, automation-cron/*, telemetry/*, workspace-runtime/*}`，保持 Worker 入口与 `tsup.config.ts` 输出路径一致。
+4. **Rust `execd-builtins` 与 `cfworker-remote` 模块化拆分**：
+   - `crates/lcode-execd/crates/execd-builtins/src/`：将 `text.rs`（2,796 行）拆分为 `text/{mod.rs, stream_lines.rs, structured_data.rs, fs_mutation.rs, path_env.rs}`，将 `search.rs`（1,322 行）拆分为 `search/{mod.rs, rg_grep.rs, fd_find.rs}`。
+   - `cfworker-remote/src/`：重组为 `{index.ts, rooms/{room-do.ts, control-frames.ts, multi-device-room.ts, pairing.ts, bridge-codec.ts}, releases/{release-catalog.ts, update-feed.ts}, site/website.ts}`，保持 Durable Object 导出类名 `Room` 与持久化 Key 零变更。
+
+---
+
+## 5. 验收标准
 
 1. **双栈编译与静态检查全绿**：
    - `pnpm typecheck`（含 `apps/lcode-cli` 全部子包与根工作区 18 个 `tsc -b` 工程）零错误。
-   - `pnpm lint`（根 `oxlint`、`formal-proof`、`apps/lcode-cli`）零错误。
-   - `pnpm fmt:check`、`pnpm architecture:check --changed`、`pnpm verify:pre-push`（含 `verify:release-inputs --source=HEAD`）全部通过。
+   - `pnpm lint`（根 `oxlint`、`formal-proof`、`apps/lcode-cli`）零警告、零错误。
+   - `pnpm fmt:check`、`pnpm architecture:check`（全量与 `--changed`）、`pnpm verify:pre-push`（含 `verify:release-inputs --source=HEAD`）全部通过。
+   - 后端生产代码运行时循环依赖 `0` 组，模块源码间 `../../../` 深层相对导入 `0` 处。
    - `crates/lcode-execd` 下 `cargo check --workspace --all-targets`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全部通过。
 2. **构建与核心回归测试通过**：
    - `pnpm --dir apps/lcode-cli build`、`pnpm --filter @lcode/server build`、`pnpm --filter @lcode/desktop build:no-runtime-assets` 成功构建。
-   - `cfworker-remote` 的 `npm run typecheck` 与 `npm test` 全部通过。
-   - 宿主服务、远端连接、Provider 路由与 CLI 核心回归测试全部通过。
+   - `cfworker-remote` 的 `npm run typecheck` 与 `npm test`（49 项 workerd + 单元测试）全部通过。
+   - 宿主服务、远端连接、Provider 路由、桌面进程边界恢复与 CLI 核心回归测试全部通过。

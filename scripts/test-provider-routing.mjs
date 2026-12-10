@@ -10,7 +10,7 @@ const groups = [
     /^(?:routing-.*|model-membership.*|model-interaction-protocol|provider-api-keys|provider-network|rate-limit|quota-reset)\.test\.ts$/u,
   ],
   [
-    "packages/services/src/model-provider",
+    "packages/services/src/domains/providers/model-provider",
     /^(?:providerAccounts?.*|providerAccountKiroBonus|providerApiKeyQuotas|providerNativeIdentity|providerProxy(?:Persistence|HotUpdate)|providerRuntimeLargeKeys|providerSettingsLargeKeys)\.test\.ts$/u,
   ],
   ["apps/lcode-cli/packages/adapters/src/model", /^api-key-.*\.test\.ts$/u],
@@ -24,11 +24,11 @@ const groups = [
     /^(?:network-hot-update|local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|catalog-consistency|upstream-\d{8})|retired-channel|catalog-capabilities|openai-(?:refresh|device|catalog-version)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
-    "packages/services/src/lcode-agent",
+    "packages/services/src/domains/session/agent-host",
     /^(?:providerConnectivityStartup|mcpStatusIsolation)\.test\.ts$/u,
   ],
   ["apps/lcode-cli/packages/adapters/src/mcp", /^settings-session-isolation\.test\.ts$/u],
-  ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
+  ["packages/services/src/domains/extensions/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
     /^(?:network-epochs|cursor-tool-continuation(?:-worker)?|catalog-initialization|model-catalog-consistency|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}(?:-dumate)?-fixtures|dumate-local|agy-cli-(?:tool-continuation|startup(?:-worker)?|worker|install(?:-contract|-worker|-platform)?|linux-signin|mcp-launcher|efficiency|auth-stability)|remaining-providers|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
@@ -80,7 +80,7 @@ const files = process.argv.includes("--ui")
         "packages/ui/src/features/composer/core/composerSubmissionConfig.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/model-selection-speed.test.ts",
         "packages/provider-node/src/provider-auth/model-options.test.ts",
-        "packages/services/src/subagents/subagentSpeed.test.ts",
+        "packages/services/src/domains/extensions/subagents/subagentSpeed.test.ts",
         "apps/lcode-cli/packages/core/src/runtime/methods/subagent-speed.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/model-speed-request.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/model-speed-wire.test.ts",

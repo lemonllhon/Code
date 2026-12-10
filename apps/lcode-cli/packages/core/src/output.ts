@@ -1,4 +1,4 @@
-import type { JsonValue } from "@lcode/shared-types";
+import type { JsonValue } from "@lcode/contracts";
 
 export { type JsonValue };
 

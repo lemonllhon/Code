@@ -134,7 +134,9 @@ test("singular and plural skill modes validate, with plural overrides taking pre
 test("SkillsService persists mode transitions, legacy aliases and concurrent writes through one owner", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "lcode-skill-settings-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const serviceUrl = pathToFileURL(resolve("packages/services/src/skills/skillsService.ts")).href;
+  const serviceUrl = pathToFileURL(
+    resolve("packages/services/src/domains/extensions/skills/skillsService.ts"),
+  ).href;
   const bootstrapUrl = pathToFileURL(
     resolve("apps/lcode-cli/packages/bootstrap/src/skills.ts"),
   ).href;

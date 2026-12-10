@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { once } from "node:events";
 import { SSHBackend } from "../packages/server/src/remote/ssh-backend.ts";
-import { materializeRemotePromptAttachments } from "../packages/desktop/src/host/remotePromptAttachments.ts";
+import { materializeRemotePromptAttachments } from "../packages/desktop/src/host/attachments/remotePromptAttachments.ts";
 
 const { Server } = createRequire(new URL("../packages/server/package.json", import.meta.url))(
   "ssh2",

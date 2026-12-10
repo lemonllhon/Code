@@ -270,7 +270,7 @@ test("updater 初始化在首次检查前等待缓存清理，清理失败仅记
   let releaseCleanup;
   const cleanupGate = new Promise((resolve) => (releaseCleanup = resolve));
   const runtime = await loadMacUpdateRuntime(t, {
-    "./logger.js": `export const logger={info(){},debug(){},error(){},warn:(...args)=>globalThis.__cleanupWarnings.push(args)};`,
+    "../telemetry/logger.js": `export const logger={info(){},debug(){},error(){},warn:(...args)=>globalThis.__cleanupWarnings.push(args)};`,
     "./updateCacheCleanup.js": `
       export async function cleanupStartupUpdateCaches(options){
         globalThis.__cleanupOrder.push('cleanup-start');

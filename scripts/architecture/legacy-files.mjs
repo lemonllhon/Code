@@ -4,7 +4,7 @@ import { posix } from "./policy.mjs";
 
 function legacyProductionFile(relative) {
   // 此文件由 browser-use-plugin 的 esbuild 构建生成，并由包自己的 .gitignore 排除。
-  if (relative === "apps/lcode-cli/packages/browser-use-plugin/scripts/browser-client.mjs")
+  if (relative === "apps/lcode-cli/plugins/browser-use-plugin/scripts/browser-client.mjs")
     return false;
   return !/(?:^|\/)(?:__tests__|tests?|fixtures?|out|dist|build)\/|\.(?:test|spec)\.|\.d\.[cm]?ts$/u.test(
     relative,

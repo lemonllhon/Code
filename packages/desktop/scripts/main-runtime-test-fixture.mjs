@@ -94,7 +94,7 @@ export function loadMacUpdateRuntime(t, stubs = {}) {
   `;
   return loadSource(
     t,
-    "src/main/autoUpdater.ts",
+    "src/main/updates/autoUpdater.ts",
     {
       electron: updateElectronStub,
       "electron-updater": `

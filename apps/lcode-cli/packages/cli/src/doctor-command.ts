@@ -1,5 +1,5 @@
 import { getRuntimeInfo, color, formatJson, supportsColor } from "@lcode/core";
-import type { RunContext, GlobalOptions } from "@lcode/shared-types";
+import type { RunContext, GlobalOptions } from "./types/cli-runtime-types.js";
 import { CLI_COMMAND_NAME, CLI_PROCESS_NAME } from "./process-name.js";
 
 export const runDoctor = (

@@ -48,4 +48,9 @@ export function isStructuralRegionKind(kind: TraceRegionKind): kind is Structura
  * localized word, exactly as it does for the `workspace` / `unknown` lanes. */
 export const UNPHASED_ID = "unphased";
 
+/** Terminal control-flow node ids. `sink` is normal script completion. */
+export const FLOW_ENTRY = "entry";
+export const FLOW_SINK = "sink";
+export const FLOW_ABORT = "abort";
+
 export type JumpKind = "continue" | "break" | "return" | "throw" | "recur";

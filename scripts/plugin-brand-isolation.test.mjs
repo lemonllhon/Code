@@ -8,7 +8,7 @@ import {
   isRetiredOfficialPluginMarketplaceSource,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
   RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID,
-} from "../packages/shared/src/plugin-marketplaces.ts";
+} from "../packages/shared/src/domains/extensions/plugin-marketplaces.ts";
 import {
   addMarketplace,
   discoverNodePluginsSync,

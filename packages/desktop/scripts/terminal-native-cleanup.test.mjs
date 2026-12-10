@@ -13,7 +13,12 @@ test(
     const root = resolve(import.meta.dirname, "../../..");
     const child = spawn(
       process.execPath,
-      ["--import", "tsx", "--test", "packages/services/src/terminal/terminalPty.smoke.test.ts"],
+      [
+        "--import",
+        "tsx",
+        "--test",
+        "packages/services/src/domains/terminal/terminalPty.smoke.test.ts",
+      ],
       {
         cwd: root,
         windowsHide: true,

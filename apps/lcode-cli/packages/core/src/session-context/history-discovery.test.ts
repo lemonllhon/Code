@@ -6,7 +6,7 @@ import {
   reviewMessage,
   reviewSession,
   REVIEW_PAST_SESSION,
-} from "../memory/review-test-fixtures.js";
+} from "../memory/testing/review-test-fixtures.js";
 
 test("query discovery reads the hit window and retains late facts with adjacent restrictions", async () => {
   const session = reviewSession();

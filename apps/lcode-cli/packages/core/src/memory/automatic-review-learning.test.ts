@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ProjectMemoryPort } from "@lcode/contracts";
 import { runAutomaticMemoryReview } from "./automatic-review.js";
-import { reviewHarness, reviewMessage, REVIEW_CURRENT_SESSION } from "./review-test-fixtures.js";
+import { reviewHarness, reviewMessage, REVIEW_CURRENT_SESSION } from "./testing/review-test-fixtures.js";
 
 test("incremental no-change evidence is consumed before another model request", async () => {
   const h = reviewHarness({ allowDerivedSignals: true });

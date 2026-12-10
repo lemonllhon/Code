@@ -86,7 +86,7 @@ test(
         contents: `
       import {app,BrowserWindow,ipcMain} from 'electron';
       import {PlatformChannels} from '@lcode/shared';
-      import {getInstalledEditors} from ${JSON.stringify(resolve(desktopRoot, "src/main/editors.ts"))};
+      import {getInstalledEditors} from ${JSON.stringify(resolve(desktopRoot, "src/main/ipc/editors.ts"))};
       import {state,releaseCommands} from 'editor-audit-state';
       app.setPath('userData',${JSON.stringify(join(directory, "user-data"))});
       state.holdCommands=true;

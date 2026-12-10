@@ -8,7 +8,7 @@ import {
   reviewDecisionResponse,
   reviewHarness,
   REVIEW_CURRENT_SESSION,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 function incremental() {
   const h = reviewHarness();

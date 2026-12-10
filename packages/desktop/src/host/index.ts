@@ -1,5 +1,5 @@
 import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
-import { createWindowProjectNativeRouter } from "./windowProjectNativeRouter.js";
+import { createWindowProjectNativeRouter } from "./workspace-runtime/windowProjectNativeRouter.js";
 /* eslint-disable max-lines -- Host 入口集中编排窗口级 local/remote 服务、MessagePort 附件与退出回收边界。 */
 import {
   ChannelServer,
@@ -78,21 +78,24 @@ import {
   type WindowWorkspaceScope,
 } from "@lcode/shared";
 import { createHash, randomUUID } from "node:crypto";
-import { createBrowserControlMainBridge } from "./browserControlMainBridge.js";
-import { createCuaPipFocusRelay } from "./cuaPipFocusRelay.js";
-import { materializeBrowserRecordingArtifact } from "./browserRecordingArtifactMaterializer.js";
-import { createHostDatabaseStartup } from "./hostDatabaseStartup.js";
+import { createBrowserControlMainBridge } from "./workspace-runtime/browserControlMainBridge.js";
+import { createCuaPipFocusRelay } from "./workspace-runtime/cuaPipFocusRelay.js";
+import { materializeBrowserRecordingArtifact } from "./attachments/browserRecordingArtifactMaterializer.js";
+import { createHostDatabaseStartup } from "./database-startup/hostDatabaseStartup.js";
 import {
   parseHostIncomingMessageEvent,
   rejectUnavailableAttachedServicePort,
-} from "./hostMessagePortGuard.js";
-import { registerHostNetworkTelemetry, stopHostNetworkTelemetry } from "./hostNetworkTelemetry.js";
-import { resolveResourceTelemetryEnvironmentKey } from "./hostResourceTelemetryEnvironment.js";
-import { createHostResourceUsageResponder } from "./hostResourceUsage.js";
-import { registerHostServiceResourceTelemetry } from "./hostServiceResourceTelemetry.js";
-import { reportHostSessionCreate } from "./hostSessionCreateTelemetry.js";
-import { removePhysicalWorktreeDirectory } from "./physicalWorktreeRemoval.js";
-import { resolveSshSettingsProxy } from "./sshSettingsProxy.js";
+} from "./workspace-runtime/hostMessagePortGuard.js";
+import {
+  registerHostNetworkTelemetry,
+  stopHostNetworkTelemetry,
+} from "./telemetry/hostNetworkTelemetry.js";
+import { resolveResourceTelemetryEnvironmentKey } from "./telemetry/hostResourceTelemetryEnvironment.js";
+import { createHostResourceUsageResponder } from "./telemetry/hostResourceUsage.js";
+import { registerHostServiceResourceTelemetry } from "./telemetry/hostServiceResourceTelemetry.js";
+import { reportHostSessionCreate } from "./telemetry/hostSessionCreateTelemetry.js";
+import { removePhysicalWorktreeDirectory } from "./workspace-runtime/physicalWorktreeRemoval.js";
+import { resolveSshSettingsProxy } from "./workspace-runtime/sshSettingsProxy.js";
 // remote backend 相关模块延迟加载：ssh2 的 CJS 依赖链（asn1 等）在 asar 打包后路径断裂，
 // 静态 import 会导致 local 模式的 host process 也崩溃。
 // 改为动态 import，仅 remote 模式时才加载。
@@ -106,55 +109,58 @@ import type {
 import { createRemoteConnectionProgressContext } from "@lcode/server/remote/remoteConnectionProgressContext.js";
 import { getProviderAccountRelaySource } from "@lcode/services/node";
 import type { RemoteTarget } from "@lcode/shared";
-import { resolveAutomationSubmissionModelSelection } from "./automationModelSelection.js";
-import { createAttachmentResourceScope } from "./attachmentResourceScope.js";
-import { scopeConversationShareServiceForAttachment } from "./conversationShareAttachmentService.js";
+import { resolveAutomationSubmissionModelSelection } from "./automation-cron/automationModelSelection.js";
+import { createAttachmentResourceScope } from "./attachments/attachmentResourceScope.js";
+import { scopeConversationShareServiceForAttachment } from "./attachments/conversationShareAttachmentService.js";
 import {
   recordCronRunOutcomeBestEffort,
   settleCronRunTerminalOutcome,
   settleManualDispatchFailureBestEffort,
   startManualClaimHeartbeat,
-} from "./cronRunLifecycle.js";
-import { flushHostE2ECoverage } from "./e2eCoverage.js";
-import { wrapElectronPort } from "./electronPort.js";
+} from "./automation-cron/cronRunLifecycle.js";
+import { flushHostE2ECoverage } from "./telemetry/e2eCoverage.js";
+import { wrapElectronPort } from "./workspace-runtime/electronPort.js";
 import {
   initializeHostApiNetworkTransportOwner,
   resolveHostAgentWarmupTargets,
-} from "./hostInitialization.js";
+} from "./workspace-runtime/hostInitialization.js";
 import {
   createHostLogWriter,
   shouldReportHostConsoleError,
   stringifyHostLogArg,
   type HostLogLevel,
-} from "./hostLog.js";
-import { createHostRemoteWorkspaceProxyState } from "./hostRemoteWorkspaceProxyState.js";
-import { startHostSelfResourceTelemetry } from "./hostSelfResourceTelemetry.js";
-import { runHostShutdownPhases, type HostShutdownResult } from "./hostShutdownPhases.js";
-import { createHostUncaughtExceptionHandler } from "./hostUncaughtExceptionGuard.js";
-import { createHostWorkspaceTaskTracker } from "./hostWorkspaceTaskTracker.js";
-import { createRemotePromptAttachmentTransferService } from "./promptAttachmentTransferService.js";
+} from "./telemetry/hostLog.js";
+import { createHostRemoteWorkspaceProxyState } from "./workspace-runtime/hostRemoteWorkspaceProxyState.js";
+import { startHostSelfResourceTelemetry } from "./telemetry/hostSelfResourceTelemetry.js";
+import {
+  runHostShutdownPhases,
+  type HostShutdownResult,
+} from "./workspace-runtime/hostShutdownPhases.js";
+import { createHostUncaughtExceptionHandler } from "./workspace-runtime/hostUncaughtExceptionGuard.js";
+import { createHostWorkspaceTaskTracker } from "./workspace-runtime/hostWorkspaceTaskTracker.js";
+import { createRemotePromptAttachmentTransferService } from "./attachments/promptAttachmentTransferService.js";
 import {
   createRemoteMediaPreviewProxy,
   type RemoteMediaPreviewProxy,
-} from "./remoteMediaPreviewProxy.js";
+} from "./attachments/remoteMediaPreviewProxy.js";
 import {
   createRemotePromptAttachmentSessionService,
   createRemotePromptAttachmentTaskService,
   materializeRemotePromptAttachments,
-} from "./remotePromptAttachments.js";
-import { getRemoteProviderProvisioningExecutor } from "./remoteProviderProvisioningService.js";
-import { createRemoteWorkspaceServiceCollection } from "./remoteWorkspaceServiceCollection.js";
-import { resolveRpcLogLevel, shouldIgnoreClosedFlowStateError } from "./rpcLogLevel.js";
-import { createTaskRealtimeBridgeForHostInit } from "./taskRealtimeBridge.js";
-import { createWindowHostAttachmentRegistry } from "./windowHostAttachmentRegistry.js";
-import { createWindowHostControllerRuntime } from "./windowHostControllerService.js";
+} from "./attachments/remotePromptAttachments.js";
+import { getRemoteProviderProvisioningExecutor } from "./workspace-runtime/remoteProviderProvisioningService.js";
+import { createRemoteWorkspaceServiceCollection } from "./workspace-runtime/remoteWorkspaceServiceCollection.js";
+import { resolveRpcLogLevel, shouldIgnoreClosedFlowStateError } from "./telemetry/rpcLogLevel.js";
+import { createTaskRealtimeBridgeForHostInit } from "./workspace-runtime/taskRealtimeBridge.js";
+import { createWindowHostAttachmentRegistry } from "./workspace-runtime/windowHostAttachmentRegistry.js";
+import { createWindowHostControllerRuntime } from "./workspace-runtime/windowHostControllerService.js";
 import {
   createWindowRemoteConnectionRegistry,
   type WindowRemoteConnectionCloseEvent,
   type WindowRemoteConnectionHandle,
-} from "./windowRemoteConnectionRegistry.js";
-import { createWindowWorkspaceAttachmentService } from "./windowWorkspaceAttachmentService.js";
-import { createWindowWorkspaceReconnectOwner } from "./windowWorkspaceReconnectOwner.js";
+} from "./workspace-runtime/windowRemoteConnectionRegistry.js";
+import { createWindowWorkspaceAttachmentService } from "./workspace-runtime/windowWorkspaceAttachmentService.js";
+import { createWindowWorkspaceReconnectOwner } from "./workspace-runtime/windowWorkspaceReconnectOwner.js";
 type RemoteBackendHostConnection = RemoteConnection & {
   backend: IRemoteBackend;
 };

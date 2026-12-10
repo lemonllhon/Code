@@ -1,6 +1,6 @@
 import { access, readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "../plugin-marketplaces.js";
+import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "../domains/extensions/plugin-marketplaces.js";
 
 interface OfficialPluginCacheRoot {
   /** 缓存目录名，即官方插件 name。 */

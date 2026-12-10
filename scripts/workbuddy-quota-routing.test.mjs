@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
 import { createPluginAuthFixtureDriver } from "../packages/provider-node/src/provider-auth/plugins.ts";
-import { quotaRoutingFixture } from "../packages/services/src/model-provider/providerAccountQuotaRefresh.fixture.ts";
+import { quotaRoutingFixture } from "../packages/services/src/domains/providers/testing/providerAccountQuotaRefresh.fixture.ts";
 
 async function meterFixture(t, channel, readMeter) {
   let reads = 0;

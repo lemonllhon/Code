@@ -1,4 +1,4 @@
-import type { CompactBoundaryPayload } from "./index.js";
+import type { CompactBoundaryPayload } from "./boundary.js";
 import type { MessagePart, MessageWithParts } from "../interfaces/session-store/transcript.js";
 import type { MessageId } from "../interfaces/shared.js";
 import { selectActiveConversationBranch } from "../rewind/index.js";

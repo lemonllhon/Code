@@ -24,7 +24,7 @@ test("Main logger cleans before its first persisted line and on midnight without
   await mkdir(logDir);
   await writeFile(join(logDir, "2026-10-28.log"), "old");
   await writeFile(join(logDir, "2026-10-29.log"), "existing\n");
-  const { logger, testElectron } = await loadSource(t, "src/main/logger.ts", {
+  const { logger, testElectron } = await loadSource(t, "src/main/telemetry/logger.ts", {
     electron: `export const app={configDir:${JSON.stringify(directory)}};`,
     "@lcode/services/desktop-main": `import {app} from 'electron';export const getAppConfigDir=()=>app.configDir; export const maybeThrowInjectedFsFault=()=>{};`,
     "@lcode/shared/node": sharedNodeStub,
@@ -70,12 +70,17 @@ test("crash bootstrap restores only today's stable dumps before ARMS while keepi
     await writeFile(join(live, name), "fixture dump");
     await utimes(join(live, name), time, time);
   }
-  const { initializeCrashCapture } = await loadSource(t, "src/main/desktopCrashCapture.ts", {
-    electron: "export const app={name:'LCode',setPath(){}};export const crashReporter={start(){}};",
-    "@lcode/services/desktop-main": `export const getAppConfigDir=()=>${JSON.stringify(directory)};`,
-    "./crashDumpAnnotations.js":
-      "export const readCrashDumpAnnotationsFromFile=()=>({});export const summarizeCrashDumpAnnotations=()=>null;",
-  });
+  const { initializeCrashCapture } = await loadSource(
+    t,
+    "src/main/telemetry/desktopCrashCapture.ts",
+    {
+      electron:
+        "export const app={name:'LCode',setPath(){}};export const crashReporter={start(){}};",
+      "@lcode/services/desktop-main": `export const getAppConfigDir=()=>${JSON.stringify(directory)};`,
+      "./crashDumpAnnotations.js":
+        "export const readCrashDumpAnnotationsFromFile=()=>({});export const summarizeCrashDumpAnnotations=()=>null;",
+    },
+  );
   const paths = initializeCrashCapture({ info() {}, warn() {}, error() {} }, true);
   assert.deepEqual((await readdir(paths.archiveDir)).sort(), ["today.dmp", "today.dmp.json"]);
   assert.deepEqual((await readdir(live)).sort(), ["today.dmp", "yesterday.dmp"]);

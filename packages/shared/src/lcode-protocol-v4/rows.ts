@@ -2,10 +2,13 @@
 // 三条结构性规则：row 自包含（渲染任一行不需看别的行）；
 // 结构变化换整行（row.upserted），文本增长用 append（row.delta）；turn 是 row 上的标签不是容器。
 import { z } from "zod";
-import { projectContextSnapshotSchema } from "../projectContext.js";
-import { promptRunInstructionSchema, promptRequestRecordSchema } from "../promptManagement.js";
-import { appliedDirectoryInstructionsSchema } from "../instructionFileContract.js";
-import { executionOutputPreviewSchema } from "../execution-output-preview.js";
+import { projectContextSnapshotSchema } from "../domains/workspace-git/projectContext.js";
+import {
+  promptRunInstructionSchema,
+  promptRequestRecordSchema,
+} from "../domains/session/promptManagement.js";
+import { appliedDirectoryInstructionsSchema } from "../domains/extensions/instructionFileContract.js";
+import { executionOutputPreviewSchema } from "../domains/session/execution-output-preview.js";
 import { timestampSchema } from "./core.js";
 import { backgroundResultOriginMetaSchema, workflowLaunchMetaSchema } from "./workflow-row-meta.js";
 

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { projectContextForDefinition } from "../packages/shared/src/projectContext.js";
-import { buildRemoteWorkspaceIdentity } from "../packages/shared/src/remote-workspace-identity.js";
-import { createWorktreeService } from "../packages/services/src/worktree/node.js";
-import { createProjectExecutionSetService } from "../packages/services/src/project-execution-set/node.js";
+import { projectContextForDefinition } from "../packages/shared/src/domains/workspace-git/projectContext.js";
+import { buildRemoteWorkspaceIdentity } from "../packages/shared/src/domains/runtime-environment/remote-workspace-identity.js";
+import { createWorktreeService } from "../packages/services/src/domains/workspace-git/worktree/node.js";
+import { createProjectExecutionSetService } from "../packages/services/src/domains/workspace-git/project-execution-set/node.js";
 
 /** SSH 源码验收入口。调用者提供已创建的临时根；不读取凭据、不启动模型、不替换远端运行时。 */
 export async function runSSHSidebarAcceptance(input: {

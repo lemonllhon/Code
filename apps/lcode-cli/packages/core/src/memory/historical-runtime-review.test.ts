@@ -14,7 +14,7 @@ import {
   reviewMessage,
   REVIEW_CURRENT_SESSION,
   REVIEW_FIXTURE_MEMORY_ROOT,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 test("memory generation and independent verification distinguish past identity claims from explicit preferences", async () => {
   const h = reviewHarness();

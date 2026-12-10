@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lcodeTaskMetaSchema } from "../validation.js";
+import { lcodeTaskMetaSchema } from "../protocol/ipc/validation.js";
 import { pendingInteractionSummarySchema } from "./sessions-index.js";
 import { sessionWorkflowActivitySchema } from "./sessions-index-workflow-activity.js";
 import { sessionPhaseSchema } from "./snapshot.js";

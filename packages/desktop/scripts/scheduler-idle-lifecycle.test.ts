@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
-import { AutomationRepo } from "../../services/src/session/automationRepo.js";
+import { AutomationRepo } from "../../services/src/domains/session/task-index/automationRepo.js";
 
 test(
   "real Scheduler process exits only with no demand, then restarts and dispatches once",

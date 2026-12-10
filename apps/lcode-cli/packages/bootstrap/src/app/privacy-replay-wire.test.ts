@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { matrixFixture, syntheticSecret } from "./global-policy-wire-fixture.js";
+import { matrixFixture, syntheticSecret } from "./testing/global-policy-wire-fixture.js";
 
 for (const streaming of ["on", "off"] as const)
   for (const protocol of ["anthropic-messages", "openai-chat-completions"] as const)

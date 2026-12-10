@@ -6,7 +6,7 @@ import test from "node:test";
 import {
   isRetiredZCodePluginId,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
-} from "../packages/shared/src/plugin-identity.ts";
+} from "../packages/shared/src/domains/extensions/plugin-identity.ts";
 import {
   getLCodePluginsOverview,
   resolveLCodePlugins,

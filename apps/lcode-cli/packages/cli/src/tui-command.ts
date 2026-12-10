@@ -1,4 +1,4 @@
-import type { RunContext, GlobalOptions } from "@lcode/shared-types";
+import type { RunContext, GlobalOptions } from "./types/cli-runtime-types.js";
 import { resolveLCodeRuntimeEnv } from "@lcode/shared";
 import { createNodeClipboardImageReader } from "./clipboard-image.js";
 import { createNodeClipboardTextWriter } from "./clipboard-text.js";

@@ -69,8 +69,8 @@ test("原生悬浮快捷对话复用 Composer、原生文件与任务状态", { 
     stdin: {
       contents: `
     import {app,BrowserWindow,globalShortcut} from 'electron';
-    import {configureDesktopToolWindows} from ${source("src/main/desktopToolWindows.ts")};
-    import {configureQuickConversationShortcuts,requestQuickConversation,isQuickConversationWindow} from ${source("src/main/desktopQuickConversationWindows.ts")};
+    import {configureDesktopToolWindows} from ${source("src/main/windows/desktopToolWindows.ts")};
+    import {configureQuickConversationShortcuts,requestQuickConversation,isQuickConversationWindow} from ${source("src/main/windows/desktopQuickConversationWindows.ts")};
     app.setPath('userData',${JSON.stringify(join(directory, "profile"))});app.disableHardwareAcceleration();
     app.whenReady().then(async()=>{
       configureQuickConversationShortcuts(undefined,false);

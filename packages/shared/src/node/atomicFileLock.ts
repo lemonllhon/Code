@@ -1,4 +1,4 @@
-import { LCODE_FILE_LOCK_TIMEOUT_ERROR_CODE } from "../errors.js";
+import { LCODE_FILE_LOCK_TIMEOUT_ERROR_CODE } from "../protocol/ipc/errors.js";
 import { mkdir, readFile, readdir, rmdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";

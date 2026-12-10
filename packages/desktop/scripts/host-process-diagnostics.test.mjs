@@ -15,10 +15,10 @@ test("Agent/Host diagnostics and macOS helper regressions run in the release gat
       "tsx",
       "--test",
       "--test-reporter=tap",
-      resolve(desktopRoot, "src/main/hostLogRelay.test.ts"),
-      resolve(desktopRoot, "src/main/hostFatalErrorDiagnostic.test.ts"),
-      resolve(desktopRoot, "src/main/macUpdateInstall.test.ts"),
-      resolve(desktopRoot, "src/main/bundledRuntimeDiagnostic.test.ts"),
+      resolve(desktopRoot, "src/main/telemetry/hostLogRelay.test.ts"),
+      resolve(desktopRoot, "src/main/telemetry/hostFatalErrorDiagnostic.test.ts"),
+      resolve(desktopRoot, "src/main/updates/macUpdateInstall.test.ts"),
+      resolve(desktopRoot, "src/main/lifecycle/bundledRuntimeDiagnostic.test.ts"),
     ],
     {
       cwd: resolve(desktopRoot, "../.."),
@@ -47,7 +47,10 @@ function recorder() {
 }
 
 test("child diagnostics retain late pipe output, FatalError identity and idempotent stream finalization", async (t) => {
-  const { bindHostProcessDiagnostics } = await loadSource(t, "src/main/hostProcessDiagnostics.ts");
+  const { bindHostProcessDiagnostics } = await loadSource(
+    t,
+    "src/main/telemetry/hostProcessDiagnostics.ts",
+  );
   const child = childFixture();
   const { entries, logger } = recorder();
   const relay = bindHostProcessDiagnostics(child, "fixture", "host-generation-1", logger);
@@ -92,7 +95,10 @@ test("child diagnostics retain late pipe output, FatalError identity and idempot
 });
 
 test("diagnostic sink exceptions never stop sibling exit cleanup and child identities remain isolated", async (t) => {
-  const { bindHostProcessDiagnostics } = await loadSource(t, "src/main/hostProcessDiagnostics.ts");
+  const { bindHostProcessDiagnostics } = await loadSource(
+    t,
+    "src/main/telemetry/hostProcessDiagnostics.ts",
+  );
   const oldChild = childFixture(41);
   const newChild = childFixture(42);
   const { entries, logger } = recorder();
@@ -141,25 +147,28 @@ test("production spawn requests pipes and wires structured logs, raw stderr and 
         spawned.push({modulePath,args,options,child});return child;
       }};
     `,
-    "./desktopResourceTelemetry.js": "export const ingestToolExecResource=()=>{};",
-    "./processResourceMcpTelemetrySource.js": "export const ingestMcpResourceSamples=()=>{};",
+    "../telemetry/desktopResourceTelemetry.js": "export const ingestToolExecResource=()=>{};",
+    "../telemetry/processResourceMcpTelemetrySource.js":
+      "export const ingestMcpResourceSamples=()=>{};",
     "./databaseStartupRelay.js":
       "export const bindDatabaseStartupRelay=()=>({startupId:'fixture',receive(){}});",
-    "./desktopLaunchMarks.js": "export const getMainLaunchPartialMarks=()=>({});",
-    "./desktopNetworkTelemetry.js": "export const ingestHostNetworkObservations=()=>{};",
+    "../telemetry/desktopLaunchMarks.js": "export const getMainLaunchPartialMarks=()=>({});",
+    "../telemetry/desktopNetworkTelemetry.js": "export const ingestHostNetworkObservations=()=>{};",
     "./desktopRuntimeEnv.js":
       "export const hostModulePath='fixture.mjs',buildHostProcessEnv=env=>env,resolveBundledGlmBinaryPath=()=>undefined;",
-    "./e2eCoverage.js": "export const buildHostE2ECoverageEnv=()=>({});",
-    "./exportLogs.js": "export const createFeedbackLogArchiveFromExportLogs=async()=>({});",
-    "./processResourceCliSource.js": "export const ingestCliResourceSample=()=>{};",
-    "./processResourceSelfHeapSource.js": "export const ingestHostSelfResourceSample=()=>{};",
-    "./resourceManagerHostSampling.js": "export const resolveHostResourceUsageResult=()=>({});",
-    "./resourceManagerWindow.js":
+    "../telemetry/e2eCoverage.js": "export const buildHostE2ECoverageEnv=()=>({});",
+    "../ipc/exportLogs.js": "export const createFeedbackLogArchiveFromExportLogs=async()=>({});",
+    "../telemetry/processResourceCliSource.js": "export const ingestCliResourceSample=()=>{};",
+    "../telemetry/processResourceSelfHeapSource.js":
+      "export const ingestHostSelfResourceSample=()=>{};",
+    "../telemetry/resourceManagerHostSampling.js":
+      "export const resolveHostResourceUsageResult=()=>({});",
+    "../windows/resourceManagerWindow.js":
       "export const registerHostAgentProcess=()=>{},registerHostProcess=()=>{},unregisterHostAgentProcess=()=>{},unregisterHostProcess=()=>{};",
   };
   const { spawnHostProcess, testElectron } = await loadSource(
     t,
-    "src/main/desktopHostProcess.ts",
+    "src/main/lifecycle/desktopHostProcess.ts",
     stubs,
   );
   const { HostMessageTypes, HostResponseTypes } = await loadSource(t, "../shared/src/index.ts");

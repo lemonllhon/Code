@@ -5,7 +5,7 @@
 // 拆出让 snapshot.ts 回到 max-lines 上限之内（与 workspace-hook-review.ts 同一先例）。
 
 import { z } from "zod";
-import { modelSelectionSchema } from "../model-selection.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 
 import { workflowRunArtifactSummarySchema } from "./workflow-artifacts.js";
 import {

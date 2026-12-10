@@ -26,7 +26,9 @@ test(
       // Only the deletion helper is transpiled for the test; no desktop application build.
       await build({
         entryPoints: [
-          fileURLToPath(new URL("../src/host/physicalWorktreeRemoval.ts", import.meta.url)),
+          fileURLToPath(
+            new URL("../src/host/workspace-runtime/physicalWorktreeRemoval.ts", import.meta.url),
+          ),
         ],
         outfile: helper,
         platform: "node",
@@ -38,7 +40,7 @@ test(
         entryPoints: [
           fileURLToPath(
             new URL(
-              "../../services/src/runtime-environment/adapters/resources.ts",
+              "../../services/src/domains/runtime-environment/environment/adapters/resources.ts",
               import.meta.url,
             ),
           ),

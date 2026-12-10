@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { createRemotePromptAttachmentTransferService } from "../../desktop/src/host/promptAttachmentTransferService.ts";
+import { createRemotePromptAttachmentTransferService } from "../../desktop/src/host/attachments/promptAttachmentTransferService.ts";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(

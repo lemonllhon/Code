@@ -9,7 +9,7 @@ import {
   parseLCodeBuiltinModelConfigRules,
   parsePersonalModelConfigRules,
 } from "@lcode/provider";
-import { matrixFixture } from "./global-policy-wire-fixture.js";
+import { matrixFixture } from "./testing/global-policy-wire-fixture.js";
 
 const source = JSON.parse(
   await readFile(

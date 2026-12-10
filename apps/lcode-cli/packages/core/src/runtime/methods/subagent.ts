@@ -25,11 +25,11 @@ import type {
   ModelSelection,
   SubagentPort,
 } from "../deps.js";
-import { AgentRuntime } from "../agent-runtime.js";
+import type { AgentRuntime } from "../agent-runtime.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { cloneModelSelection } from "../model-selection.js";
 import { resolveSubagentSelection } from "../helpers/subagent-selection.js";
-import type { AgentRuntimeDeps } from "../types.js";
+import type { AgentRuntimeConfig, AgentRuntimeDeps } from "../types.js";
 import { toMcpToolName } from "../../mcp/index.js";
 import { createBorrowedSubagentMcpAccess } from "../../subagent/borrowed-mcp-port.js";
 import { createSubagentMessageSink } from "../../subagent/message-steering.js";
@@ -294,11 +294,16 @@ export function createDefaultSubagentPort(
         childSessionId: request.sessionId,
         agentType: request.agentType,
       });
+      const RuntimeCtor = this.constructor as new (
+        sessionId: typeof request.sessionId,
+        config: AgentRuntimeConfig,
+        deps: AgentRuntimeDeps,
+      ) => AgentRuntime;
       const childRuntime = constructChildRuntimeWithPorts({
         sessionId: request.sessionId,
         createPorts: childClientPorts,
         construct: (ports) =>
-          new AgentRuntime(
+          new RuntimeCtor(
             request.sessionId,
             {
               // 旧 plan 枚举不包含基础权限；拆分后继承完整状态，避免被构造器回退成 build。

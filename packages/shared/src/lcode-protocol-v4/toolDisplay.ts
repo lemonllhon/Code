@@ -2,9 +2,9 @@
 // 从 rows.ts 拆出：两侧增量叠加后 rows.ts 触发 oxlint max-lines(400)。
 // 本文件只含不依赖 rowBaseFields 的纯展示 union，rows.ts 单向依赖它，无循环。
 import { z } from "zod";
-import { bashOutputDisplaySchema } from "../bash-output-display.js";
+import { bashOutputDisplaySchema } from "../domains/session/bash-output-display.js";
 import { timestampSchema } from "./core.js";
-import { OFFICIAL_MCP_TOOL_ERROR_CODES } from "../official-mcp-tool-error.js";
+import { OFFICIAL_MCP_TOOL_ERROR_CODES } from "../domains/extensions/official-mcp-tool-error.js";
 import { cuaRequestAccessStatusSchema } from "./cuaPermission.js";
 import { toolCallCreateWorkflowDisplaySchema } from "./create-workflow-display.js";
 import {

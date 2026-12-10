@@ -2,24 +2,24 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { writeFile, rm, access } from "node:fs/promises";
 import test from "node:test";
-import { buildRemoteWorkspaceIdentity } from "../packages/shared/src/remote-workspace-identity.js";
+import { buildRemoteWorkspaceIdentity } from "../packages/shared/src/domains/runtime-environment/remote-workspace-identity.js";
 import {
   projectContextForDefinition,
   buildProjectContextSnapshot,
-} from "../packages/shared/src/projectContext.js";
+} from "../packages/shared/src/domains/workspace-git/projectContext.js";
 import {
   authorizeProjectContextRequest,
   materializeProjectContext,
-} from "../packages/services/src/lcode-agent/projectContextScope.js";
-import { executionSetFixture } from "../packages/services/src/project-execution-set/adapters/testFixture.js";
-import { createProjectExecutionSetService } from "../packages/services/src/project-execution-set/node.js";
-import { handleWorktreeRequest } from "../packages/services/src/lcode-agent/worktreeRequests.js";
+} from "../packages/services/src/domains/session/agent-host/projectContextScope.js";
+import { executionSetFixture } from "../packages/services/src/domains/workspace-git/project-execution-set/adapters/testFixture.js";
+import { createProjectExecutionSetService } from "../packages/services/src/domains/workspace-git/project-execution-set/node.js";
+import { handleWorktreeRequest } from "../packages/services/src/domains/session/agent-host/worktreeRequests.js";
 import {
   prepareProtocolExecutionSet,
   restoreProtocolExecutionSet,
 } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/protocol-execution-set.js";
 import type { LCodeProtocolAgentServerContext } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/server-types.js";
-import { executionIntentSchema } from "../packages/shared/src/worktreeExecution.js";
+import { executionIntentSchema } from "../packages/shared/src/domains/workspace-git/worktreeExecution.js";
 import { requestProjectContextForWorkspace } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/admission-project-context.js";
 import { PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/protocol-request-deadlines.js";
 

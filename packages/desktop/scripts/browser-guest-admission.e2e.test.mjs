@@ -42,7 +42,7 @@ test(
   `,
     );
     const source = JSON.stringify(
-      resolve(desktopRoot, "src/main/browserView/browserGuestManager.ts").replaceAll("\\", "/"),
+      resolve(desktopRoot, "src/main/browser-view/browserGuestManager.ts").replaceAll("\\", "/"),
     );
     const sharedExports = JSON.parse(
       await readFile(resolve(desktopRoot, "../shared/package.json"), "utf8"),
@@ -53,8 +53,8 @@ test(
         contents: `
         import {app,BrowserWindow,ipcMain} from 'electron';
         import {BrowserGuestManager} from ${source};
-        import {resolveBrowserOwnerWorkspaceKey} from ${JSON.stringify(resolve(desktopRoot, "src/main/browserView/browserWorkspaceScope.ts").replaceAll("\\", "/"))};
-        import {createBrowserControlMainBridge} from ${JSON.stringify(resolve(desktopRoot, "src/host/browserControlMainBridge.ts").replaceAll("\\", "/"))};
+        import {resolveBrowserOwnerWorkspaceKey} from ${JSON.stringify(resolve(desktopRoot, "src/main/browser-view/browserWorkspaceScope.ts").replaceAll("\\", "/"))};
+        import {createBrowserControlMainBridge} from ${JSON.stringify(resolve(desktopRoot, "src/host/workspace-runtime/browserControlMainBridge.ts").replaceAll("\\", "/"))};
         import {createProtocolBrowserControlBroker} from ${JSON.stringify(resolve(desktopRoot, "../../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/browser-control-broker.ts").replaceAll("\\", "/"))};
         import {lcodeBrowserExecuteParamsSchema,hostBrowserExecuteRequestResponseSchema} from '@lcode/shared';
         process.on('uncaughtException',error=>{console.error(error);app.exit(1)});

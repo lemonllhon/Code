@@ -163,7 +163,7 @@ const config: KnipConfig = {
       // tsconfig 的声明输出是构建产物，项目扫描只针对源码与测试。
       project: ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}", "!dist-types/**"],
     },
-    "apps/lcode-cli/packages/browser-use-plugin": { entry: ["src/browser-client.ts"] },
+    "apps/lcode-cli/plugins/browser-use-plugin": { entry: ["src/browser-client.ts"] },
   },
   ignoreBinaries: ["ffmpeg", "volta", "plutil"],
   ignore: [".agents/**", "packages/ui/src/components/ui/**"],

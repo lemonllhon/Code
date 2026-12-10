@@ -5,7 +5,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ModelNetworkStatusEvent, PhysicalRequestAccountingPort } from "@lcode/contracts";
-import type { RunContext } from "@lcode/shared-types";
+import type { RunContext } from "./types/cli-runtime-types.js";
 import type { RunDependencies } from "./cli-types.js";
 import { runPrompt } from "./prompt-command.js";
 

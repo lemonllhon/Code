@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import { NodePersonalProviderConfigRepository } from "../packages/provider-node/src/personal-provider-config-repository.ts";
 import { encodeProviderConfigFile } from "../packages/provider-node/src/provider-config-file-codec.ts";
-import { createProviderProvisioningTarget } from "../packages/services/src/model-provider/providerProvisioningTarget.ts";
-import { createProviderProvisioningSource } from "../packages/services/src/model-provider/providerProvisioningSource.ts";
-import { createRemoteProviderProvisioningExecutor } from "../packages/desktop/src/host/remoteProviderProvisioningService.ts";
+import { createProviderProvisioningTarget } from "../packages/services/src/domains/providers/model-provider/providerProvisioningTarget.ts";
+import { createProviderProvisioningSource } from "../packages/services/src/domains/providers/model-provider/providerProvisioningSource.ts";
+import { createRemoteProviderProvisioningExecutor } from "../packages/desktop/src/host/workspace-runtime/remoteProviderProvisioningService.ts";
 
 const sensitive =
   "fixture-secret https://private.example.invalid/?token=fixture-token /home/private/account.json\npassword=fixture";

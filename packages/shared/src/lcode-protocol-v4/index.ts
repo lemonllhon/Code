@@ -9,8 +9,8 @@ export {
   sessionSpeedFallbackSchema,
   type ExecutionShellState,
 } from "./session-config.js";
-export * from "../workflow-run-resume.js";
-export * from "../background-bash-output.js";
+export * from "../domains/session/workflow-run-resume.js";
+export * from "../domains/session/background-bash-output.js";
 export * from "./rows.js";
 export * from "./toolDisplay.js";
 export * from "./create-workflow-display.js";
@@ -59,9 +59,9 @@ export * from "./cuaPermission.js";
 export {
   executionOutputPreviewSchema,
   type ExecutionOutputPreview,
-} from "../execution-output-preview.js";
+} from "../domains/session/execution-output-preview.js";
 
-export { bashOutputDisplaySchema } from "../bash-output-display.js";
-export { modelSelectionSchema, type ModelSelection } from "../model-selection.js";
+export { bashOutputDisplaySchema } from "../domains/session/bash-output-display.js";
+export { modelSelectionSchema, type ModelSelection } from "../domains/providers/model-selection.js";
 
-export * from "../localTtft.js";
+export * from "../domains/session/localTtft.js";

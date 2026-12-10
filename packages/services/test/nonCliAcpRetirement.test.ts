@@ -10,16 +10,16 @@ import {
   LCODE_PROTOCOL_VERSION,
   lcodeSessionStateSnapshotSchema,
 } from "@lcode/shared";
-import { TaskIndexRepo } from "../src/session/taskIndexRepo.js";
-import { createLCodeTaskServiceAdapter } from "../src/lcode-agent/lcodeTaskServiceAdapter.js";
+import { TaskIndexRepo } from "#src/domains/session/task-index/taskIndexRepo.js";
+import { createLCodeTaskServiceAdapter } from "#src/domains/session/agent-host/lcodeTaskServiceAdapter.js";
 import {
   getLegacyTaskSessionSnapshotPath,
   getLCodeDataRootDir,
   setDataBaseDir,
-} from "../src/paths.js";
-import { createMemoryService } from "../src/memory/memoryService.js";
-import { parseLegacyTaskSessionFile } from "../src/session/legacyTaskSessionFile.js";
-import { createProviderConfigRuntime } from "../src/model-provider/providerConfigRuntime.js";
+} from "#src/foundation/paths.js";
+import { createMemoryService } from "#src/domains/session/memory/memoryService.js";
+import { parseLegacyTaskSessionFile } from "#src/domains/session/task-index/legacyTaskSessionFile.js";
+import { createProviderConfigRuntime } from "#src/domains/providers/model-provider/providerConfigRuntime.js";
 
 const meta = {
   taskId: "wrapper-example",

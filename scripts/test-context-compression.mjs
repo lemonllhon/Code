@@ -57,8 +57,8 @@ export const CONTEXT_COMPRESSION_TESTS = Object.freeze([
   "apps/lcode-cli/packages/bootstrap/integration-tests/background-compact-durable.integration.test.ts",
   "apps/lcode-cli/packages/bootstrap/integration-tests/microcompact-durable.integration.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/local-ttft-preparation.test.ts",
-  "packages/shared/src/localTtftPreparation.test.ts",
-  "packages/desktop/src/main/localTtftSummary.test.ts",
+  "packages/shared/src/domains/session/localTtftPreparation.test.ts",
+  "packages/desktop/src/main/telemetry/localTtftSummary.test.ts",
 ]);
 
 export async function runContextCompressionTests(args = []) {

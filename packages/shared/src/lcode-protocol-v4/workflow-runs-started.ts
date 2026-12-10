@@ -7,7 +7,7 @@
 // `run-started` 既要清掉上一世的结算残影，又不能把进程里已经学到的共享 cap 抹回天花板。
 
 import { reduceRunStartedConcurrency } from "./workflow-runs-concurrency.js";
-import { modelSelectionSchema } from "../model-selection.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 import { readRunIdField } from "./workflow-runs-lineage.js";
 import { WORKFLOW_RUNS_LIMITS, type WorkflowRunState } from "./workflow-runs.js";
 

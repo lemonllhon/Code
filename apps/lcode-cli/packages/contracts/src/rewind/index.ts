@@ -4,8 +4,8 @@
 
 import { z } from "zod";
 
-import { isCompactBoundaryItem, parseCompactBoundaryPayload } from "../compact/index.js";
-import type { CompactBoundaryPayload, CompactContextItem } from "../compact/index.js";
+import { isCompactBoundaryItem, parseCompactBoundaryPayload } from "../compact/boundary.js";
+import type { CompactBoundaryPayload, CompactContextItem } from "../compact/boundary.js";
 import type { MessageId } from "../interfaces/shared.js";
 
 const diffHunkSchema = z

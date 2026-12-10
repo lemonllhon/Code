@@ -7,7 +7,7 @@ import {
   scanSkillFilesUnderRoot,
   scanSkillFilesUnderRootSync,
 } from "../apps/lcode-cli/packages/adapters/src/skills/scan.ts";
-import { walkSkillMarkdownPaths } from "../packages/services/src/skills/skillDiscoveryWalk.ts";
+import { walkSkillMarkdownPaths } from "../packages/services/src/domains/extensions/skills/skillDiscoveryWalk.ts";
 
 test("Agent sync/async and Host scans consistently ignore generated Python and Node dependencies", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "skill-generated-"));

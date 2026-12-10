@@ -10,44 +10,44 @@ export {
   getExportLogDir,
   getFeedbackLogArchiveDir,
   LCODE_WINDOWS_APP_INSTALL_DIR_ENV,
-} from "./paths.js";
-export { maybeThrowInjectedFsFault } from "./fs/fsFaultInjection.js";
-export { listSSHConfigAliasesFromLocalConfig } from "./system/sshConfigAlias.js";
-export { createSettingService } from "./setting/settingService.js";
-export { createCredentialService } from "./credential/credentialService.js";
+} from "#src/foundation/paths.js";
+export { maybeThrowInjectedFsFault } from "#src/foundation/fs/fsFaultInjection.js";
+export { listSSHConfigAliasesFromLocalConfig } from "#src/foundation/system/sshConfigAlias.js";
+export { createSettingService } from "#src/domains/settings/app-settings/settingService.js";
+export { createCredentialService } from "#src/domains/providers/credential/credentialService.js";
 export {
   readLCodeStdioTapDevState,
   setLCodeStdioTapDevEnabled,
-} from "./lcode-agent/lcodeStdioTapDevConfig.js";
+} from "#src/domains/session/agent-host/lcodeStdioTapDevConfig.js";
 export {
   createCuaHelperInstaller,
   type CuaHelperInstaller,
   type CuaHelperInstallerOptions,
-} from "./cua-permission-broker/index.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/index.js";
 export {
   canonicalizeCuaHelperInstallerOptions,
   normalizeCuaHelperArch,
   normalizeCuaHelperArchs,
-} from "./cua-permission-broker/cuaHelperInstaller.js";
-export { LCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV } from "./cua-permission-broker/helperEnvironment.js";
-export { createTelemetryCore } from "./telemetry/telemetryCore.js";
+} from "#src/domains/desktop-integration/cua-permission-broker/cuaHelperInstaller.js";
+export { LCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV } from "#src/domains/desktop-integration/cua-permission-broker/helperEnvironment.js";
+export { createTelemetryCore } from "#src/foundation/telemetry/telemetryCore.js";
 export {
   createTelemetryUserIdLoader,
   createTelemetryAuthorizationLoader,
   createTelemetryMarketingParamsLoader,
-} from "./telemetry/credentialLoaders.js";
-export { createStorageService } from "./storage/app/storageService.js";
-export { createRuntimePackageCacheCleaner } from "./runtime-environment/node.js";
-export { createFsStorageCleaner } from "./storage/adapters/fsCleaner.js";
-export { createStorageRootsResolver } from "./storage/adapters/rootsResolver.js";
-export { runStorageScan } from "./storage/adapters/inProcessScanRunner.js";
+} from "#src/foundation/telemetry/credentialLoaders.js";
+export { createStorageService } from "#src/domains/settings/storage/app/storageService.js";
+export { createRuntimePackageCacheCleaner } from "#src/domains/runtime-environment/environment/node.js";
+export { createFsStorageCleaner } from "#src/domains/settings/storage/adapters/fsCleaner.js";
+export { createStorageRootsResolver } from "#src/domains/settings/storage/adapters/rootsResolver.js";
+export { runStorageScan } from "#src/domains/settings/storage/adapters/inProcessScanRunner.js";
 export type {
   StorageScanProgress,
   ScanRunnerPort as StorageScanRunnerPort,
-} from "./storage/app/ports.js";
-export { createFeedbackDiagnosticArchive } from "./feedback/feedbackLogArchive.js";
+} from "#src/domains/settings/storage/app/ports.js";
+export { createFeedbackDiagnosticArchive } from "#src/domains/desktop-integration/feedback/feedbackLogArchive.js";
 export {
   buildRuntimeProcessEnvPatch,
   captureLoginShellEnvSnapshot,
   normalizeRuntimeProcessEnv,
-} from "./runtime-tools/runtimeCommandEnv.js";
+} from "#src/domains/runtime-environment/runtime-tools/runtimeCommandEnv.js";

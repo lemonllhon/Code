@@ -8,17 +8,17 @@ import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { prepareLCodeCredentialStore } from "../packages/shared/src/node/lcodeCredentialStore.ts";
-import { createCredentialService } from "../packages/services/src/credential/credentialService.ts";
-import { setDataBaseDir } from "../packages/services/src/paths.ts";
-import { ProviderAccounts } from "../packages/services/src/model-provider/providerAccounts.ts";
-import { createProviderAccountsSource } from "../packages/services/src/model-provider/providerAccountsSource.ts";
-import { createProviderConfigRuntime } from "../packages/services/src/model-provider/providerConfigRuntime.ts";
+import { createCredentialService } from "../packages/services/src/domains/providers/credential/credentialService.ts";
+import { setDataBaseDir } from "../packages/services/src/foundation/paths.ts";
+import { ProviderAccounts } from "../packages/services/src/domains/providers/model-provider/providerAccounts.ts";
+import { createProviderAccountsSource } from "../packages/services/src/domains/providers/model-provider/providerAccountsSource.ts";
+import { createProviderConfigRuntime } from "../packages/services/src/domains/providers/model-provider/providerConfigRuntime.ts";
 import {
   createProviderRuntimeFromConfigRuntime,
   EmptyAccountProviderConfigSource,
-} from "../packages/services/src/model-provider/providerRuntime.ts";
-import { createProviderProvisioningSource } from "../packages/services/src/model-provider/providerProvisioningSource.ts";
-import { OAuthCredentialRepo } from "../packages/services/src/oauth/repo/oauthCredentialRepo.ts";
+} from "../packages/services/src/domains/providers/model-provider/providerRuntime.ts";
+import { createProviderProvisioningSource } from "../packages/services/src/domains/providers/model-provider/providerProvisioningSource.ts";
+import { OAuthCredentialRepo } from "../packages/services/src/domains/providers/oauth/repo/oauthCredentialRepo.ts";
 import {
   decodeProviderConfigFile,
   encodeProviderConfigFile,
@@ -229,7 +229,7 @@ test("独立 Node 进程同时首次迁移和写入，共用文件锁与随机 k
 
 test("日志导出收集器排除 LCode 随机 key，包括私有原子写临时文件", async () => {
   const source = await readFile(
-    new URL("../packages/desktop/src/main/exportLogs.ts", import.meta.url),
+    new URL("../packages/desktop/src/main/ipc/exportLogs.ts", import.meta.url),
     "utf8",
   );
   const names = source.match(

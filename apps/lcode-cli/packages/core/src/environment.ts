@@ -1,5 +1,5 @@
 import { isSea } from "node:sea";
-import type { RuntimeInfo } from "@lcode/shared-types";
+import type { RuntimeInfo } from "@lcode/contracts";
 
 export { type RuntimeInfo };
 

@@ -45,7 +45,7 @@ test(
     import {ChannelServer,MessagePortProtocol,Event} from '@lcode/rpc';
     import {ISettingService} from '@lcode/services';
     import {HostMessageTypes,HostResponseTypes} from '@lcode/shared';
-    import {wrapElectronPort} from ${source("src/host/electronPort.ts")};
+    import {wrapElectronPort} from ${source("src/host/workspace-runtime/electronPort.ts")};
     process.parentPort.on('message',({data,ports})=>{
       if(data.type==='fixture-crash')process.exit(5);
       if(data.type===HostMessageTypes.Dispose)process.exit(0);
@@ -94,8 +94,8 @@ test(
     import {app,BrowserWindow,MessageChannelMain,utilityProcess} from 'electron';
     import {randomUUID} from 'node:crypto';
     import {join} from 'node:path';
-    import {createWindow} from ${source("src/main/desktopWindowLifecycle.ts")};
-    import {bindDatabaseStartupRelay} from ${source("src/main/databaseStartupRelay.ts")};
+    import {createWindow} from ${source("src/main/windows/desktopWindowLifecycle.ts")};
+    import {bindDatabaseStartupRelay} from ${source("src/main/lifecycle/databaseStartupRelay.ts")};
     import {HostMessageTypes,HostResponseTypes,InternalChannels} from '@lcode/shared';
     async function main(){const directory=${JSON.stringify(directory)};
     app.setPath('userData',join(directory,'profile'));app.disableHardwareAcceleration();await app.whenReady();
@@ -132,9 +132,9 @@ test(
             setup(builder) {
               const stubs = {
                 "./desktopWindowChrome.js": `import {BrowserWindow} from 'electron';export const createBrowserWindow=()=>{const win=new BrowserWindow({show:false,webPreferences:{nodeIntegration:true,contextIsolation:false}});win.show=()=>{};win.focus=()=>{};void win.loadFile(${JSON.stringify(join(directory, "index.html"))});return win;};`,
-                "./desktopHostProcess.js": `export const isHostProcessDisposing=child=>child.fixtureDisposing;`,
-                "./databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
-                "./armsBrowserPerfLoadNudge.js": `export const scheduleArmsBrowserPerfLoadNudge=()=>{};`,
+                "../lifecycle/desktopHostProcess.js": `export const isHostProcessDisposing=child=>child.fixtureDisposing;`,
+                "../telemetry/databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
+                "../telemetry/armsBrowserPerfLoadNudge.js": `export const scheduleArmsBrowserPerfLoadNudge=()=>{};`,
                 "./resourceManagerWindow.js": `export const registerMainApplicationWindow=()=>{};export const unregisterMainApplicationWindow=()=>{};`,
                 "./desktopWindowSize.js": `export const attachDesktopWindowSizePersistence=()=>{};`,
                 "./unreadBadge.js": `export const parseWindowUnreadCount=()=>0;export const sumWindowUnreadCounts=()=>0;export const syncAppUnreadBadge=()=>{};`,

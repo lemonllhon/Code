@@ -4,7 +4,7 @@ import test from "node:test";
 import { ModelConfig, parseLCodeBuiltinModelConfigRules } from "@lcode/provider";
 import { testProviderModelConnectivity } from "../lcode-protocol/workspace-model-runtime.js";
 import type { LCodeProtocolAgentServerContext } from "../lcode-protocol/server-types.js";
-import { matrixFixture } from "./global-policy-wire-fixture.js";
+import { matrixFixture } from "./testing/global-policy-wire-fixture.js";
 
 const source = JSON.parse(
   await readFile(

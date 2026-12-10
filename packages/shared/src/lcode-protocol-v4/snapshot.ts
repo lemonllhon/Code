@@ -3,9 +3,9 @@
 // A 区更新语义 = 字段级整体替换（state.updated），绝不深合并——深合并是错乱之母。
 import { z } from "zod";
 import { cacheCoverageSchema } from "./cache-coverage.js";
-import { routingFailureInfoSchema } from "../provider-routing.js";
+import { routingFailureInfoSchema } from "../domains/providers/provider-routing.js";
 import { contextTrendSchema } from "./context-trend.js";
-import { goalEvidenceSummarySchema } from "../goal-evidence.js";
+import { goalEvidenceSummarySchema } from "../domains/session/goal-evidence.js";
 import { sharedContextImportStateSchema } from "./shared-context-import.js";
 export { sharedContextImportStateSchema } from "./shared-context-import.js";
 import { conversationInputDispatchSchema, conversationInputIntentSchema } from "./input-intent.js";
@@ -15,7 +15,7 @@ import {
   lcodePermissionResponseSchema,
   lcodeSessionContextCacheUsageSchema,
   lcodeWorkspaceRefSchema,
-} from "../lcode-protocol-legacy-types.js";
+} from "../protocol/ipc/lcode-protocol-legacy-types.js";
 import { timestampSchema } from "./core.js";
 import { conversationRowSchema } from "./rows.js";
 import { toolCallDisplaySchema } from "./toolDisplay.js";

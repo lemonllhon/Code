@@ -1,7 +1,7 @@
 import type { Logger } from "@lcode/contracts";
 import type { listLCodePlugins } from "@lcode/bootstrap";
 import { createInterface } from "node:readline";
-import type { GlobalOptions, RunContext } from "@lcode/shared-types";
+import type { GlobalOptions, RunContext } from "./types/cli-runtime-types.js";
 import type { CliEnv } from "./env.js";
 
 export type BootstrapModule = typeof import("@lcode/bootstrap");

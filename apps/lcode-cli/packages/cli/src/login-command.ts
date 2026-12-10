@@ -1,5 +1,5 @@
 import { formatJson } from "@lcode/core";
-import type { GlobalOptions, RunContext } from "@lcode/shared-types";
+import type { GlobalOptions, RunContext } from "./types/cli-runtime-types.js";
 import { loadBootstrapModule } from "./bootstrap-loader.js";
 import { loadCliDotenv } from "./env.js";
 import type { RunDependencies } from "./cli-types.js";

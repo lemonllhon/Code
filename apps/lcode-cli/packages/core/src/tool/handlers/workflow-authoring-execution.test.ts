@@ -18,7 +18,7 @@ import {
 } from "@lcode/dynamic-workflow";
 
 const SKILL_URL = new URL(
-  "../../../../lemon-workflow-plugin/skills/dynamic-workflows/SKILL.md",
+  "../../../../../plugins/lemon-workflow-plugin/skills/dynamic-workflows/SKILL.md",
   import.meta.url,
 );
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));

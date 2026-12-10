@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionEventType, type ModelCompletePayload } from "@lcode/contracts";
-import { matrixFixture } from "./global-policy-wire-fixture.js";
+import { matrixFixture } from "./testing/global-policy-wire-fixture.js";
 
 for (const streaming of ["off", "on"] as const) {
   test(

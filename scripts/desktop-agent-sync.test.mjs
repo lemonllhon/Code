@@ -94,7 +94,10 @@ test("every Agent build mode replaces an existing bundle before staging", async 
     assert.equal(calls[0], "inputs");
     assert.equal(calls.at(-1), "stage");
     assert.ok(calls.length > 2);
-    for (const plugin of ["node-repl-host", "browser-use-plugin"]) {
+    for (const [dir, plugin] of [
+      ["packages", "node-repl-host"],
+      ["plugins", "browser-use-plugin"],
+    ]) {
       assert.ok(
         calls.some((call) => Array.isArray(call) && call.includes(`@lcode/${plugin}`)) ||
           calls.some(
@@ -103,7 +106,7 @@ test("every Agent build mode replaces an existing bundle before staging", async 
               call.some((value) =>
                 value
                   .replaceAll("\\", "/")
-                  .endsWith(`/apps/lcode-cli/packages/${plugin}/scripts/build.mjs`),
+                  .endsWith(`/apps/lcode-cli/${dir}/${plugin}/scripts/build.mjs`),
               ),
           ),
         `${mode} must rebuild ${plugin}`,

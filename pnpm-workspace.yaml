@@ -2,6 +2,7 @@ packages:
   - packages/*
   - apps/lcode-cli
   - apps/lcode-cli/packages/*
+  - apps/lcode-cli/plugins/*
   - apps/lcode-cli/tools/*
 allowBuilds:
   cpu-features: true

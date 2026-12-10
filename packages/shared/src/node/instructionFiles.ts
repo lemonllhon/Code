@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { DirectoryInstruction, InstructionProjectFacts } from "../instructionFileContract.js";
+import type {
+  DirectoryInstruction,
+  InstructionProjectFacts,
+} from "../domains/extensions/instructionFileContract.js";
 
 export const MAX_DIRECTORY_INSTRUCTION_BYTES = 100 * 1024;
 const projectFiles = [

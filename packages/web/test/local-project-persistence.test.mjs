@@ -12,7 +12,7 @@ test(
   { timeout: 180_000 },
   async (t) => {
     const { createSettingService } = await tsImport(
-      "../../services/src/setting/settingService.ts",
+      "../../services/src/domains/settings/app-settings/settingService.ts",
       import.meta.url,
     );
     const home = await mkdtemp(join(tmpdir(), "lcode-project-persistence-"));

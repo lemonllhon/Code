@@ -51,6 +51,9 @@ for (const [name, path, declaration] of [
 }
 
 test("shared 剪贴板能力保持可选，不给旧平台伪造成功", async () => {
-  const source = await readFile(new URL("../../shared/src/platform.ts", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../../shared/src/domains/ui-platform/platform.ts", import.meta.url),
+    "utf8",
+  );
   assert.ok(/writeClipboardText\?\(text: string\): Promise<void>/.test(source));
 });

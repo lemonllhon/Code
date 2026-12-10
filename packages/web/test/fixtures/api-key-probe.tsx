@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProviderSettingsFacade, ProviderApiKey } from "../../../provider/src/index.js";
-import { createProviderSettingsService } from "../../../services/src/model-provider/providerFacadeServices.js";
+import { createProviderSettingsService } from "../../../services/src/domains/providers/model-provider/providerFacadeServices.js";
 import { probeProviderApiKeys } from "@/features/settings/providers/hooks/providerApiKeyProbe.js";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { ProviderApiKeyManagerDialog } from "@/features/settings/providers/section/ProviderApiKeyManagerDialog.js";

@@ -8,7 +8,7 @@ import { resolve, extname, relative, isAbsolute } from "node:path";
 import { chromium } from "playwright-core";
 import { createServer as createViteServer } from "vite";
 import { buildWebsite } from "../cfworker-remote/site/build.mjs";
-import { createReleaseCatalog } from "../cfworker-remote/src/releaseCatalog.ts";
+import { createReleaseCatalog } from "../cfworker-remote/src/releases/release-catalog.ts";
 
 const root = resolve(import.meta.dirname, "..");
 export const storageKey = "lcode:remote-pairing:device:v1";

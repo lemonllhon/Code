@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ProjectMemoryReviewSourceSchema } from "@lcode/contracts";
 import { createReviewSource, reviewSourceCharacterLimit } from "./review-common.js";
-import { reviewHarness, REVIEW_CURRENT_SESSION } from "./review-test-fixtures.js";
+import { reviewHarness, REVIEW_CURRENT_SESSION } from "./testing/review-test-fixtures.js";
 
 test("versioned selector identity survives schema field order normalization and rejects unknown versions", () => {
   const h = reviewHarness();

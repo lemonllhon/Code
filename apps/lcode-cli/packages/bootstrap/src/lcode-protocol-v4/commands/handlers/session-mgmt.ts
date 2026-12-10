@@ -7,7 +7,7 @@ import type {
   CommandResult,
 } from "@lcode/shared/lcode-protocol-v4";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
-import { commandAdmissionOf } from "../executor.js";
+import { commandAdmissionOf } from "../command-context.js";
 import { inputIntentMetadata } from "../input-intent.js";
 import { startPromptTurn } from "../prompt-turn.js";
 import { requireRecord } from "../record-access.js";

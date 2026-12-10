@@ -19,7 +19,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
 import { LCODE_DWF_CHILD_COMMAND } from "@lcode/contracts";
-import type { RunContext } from "@lcode/shared-types";
+import type { RunContext } from "./types/cli-runtime-types.js";
 
 export function isDwfChildInvocation(argv: readonly string[]): boolean {
   return argv[0] === LCODE_DWF_CHILD_COMMAND;

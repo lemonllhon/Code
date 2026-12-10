@@ -82,7 +82,7 @@ export function editorDiscoveryStubs() {
     "node:child_process": processes,
     electron,
     "@lcode/services/desktop-main": "export const getLCodeDataRootDir=()=>'/fixture/data';",
-    "./logger.js": `import {state} from 'editor-audit-state'; export const logger={info:(...args)=>state.logs.push(args),warn(){},error(){}};`,
+    "../telemetry/logger.js": `import {state} from 'editor-audit-state'; export const logger={info:(...args)=>state.logs.push(args),warn(){},error(){}};`,
     "@fiahfy/icns": `import {state} from 'editor-audit-state'; export const Icns={supportedIconTypes:[{osType:'png',format:'PNG',size:32}],from(){if(state.invalidIcns)throw Error('fixture invalid icns');return {images:[{osType:'png',image:Buffer.from('png')}]};}};`,
     "@lcode/server/remote/wsl-detect.js":
       "export const listWSLDistros=async()=>[{name:'Fixture',isDefault:true}];",
@@ -101,7 +101,7 @@ export function editorDiscoveryDefines(platform = "win32") {
 }
 
 export function loadEditorDiscovery(t, platform = "win32") {
-  return loadSource(t, "src/main/editors.ts", editorDiscoveryStubs(), {
+  return loadSource(t, "src/main/ipc/editors.ts", editorDiscoveryStubs(), {
     define: editorDiscoveryDefines(platform),
   });
 }

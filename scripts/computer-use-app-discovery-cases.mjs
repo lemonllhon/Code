@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setupComputerUseRuntime } from "../apps/lcode-cli/packages/lcode-cua-plugin/scripts/computer-use-client.mjs";
+import { setupComputerUseRuntime } from "../apps/lcode-cli/plugins/lcode-cua-plugin/scripts/computer-use-client.mjs";
 
 test("computer-use discovery can recover inside the cell without projecting a second error", async () => {
   const projected = [];

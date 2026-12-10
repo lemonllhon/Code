@@ -14,7 +14,7 @@ const desktopRoot = resolve(import.meta.dirname, "..");
 const workspaceRoot = resolve(desktopRoot, "../..");
 const backendArchivePath = resolve(
   workspaceRoot,
-  "packages/services/src/runtime-environment/adapters/backendArchive.ts",
+  "packages/services/src/domains/runtime-environment/environment/adapters/backendArchive.ts",
 );
 const DEFAULT_MISE_LIBC = "glibc";
 const SUPPORTED_LIBCS = new Set(["glibc", "musl"]);

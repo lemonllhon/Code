@@ -9,7 +9,7 @@ import {
   shouldCreateDefaultCuaProductHelper,
   shouldEnableDefaultCuaProductHelper,
 } from "./node.js";
-import type { ManagedCuaProductHelperHost } from "./cua-permission-broker/windowsCuaDevHelperHost.js";
+import type { ManagedCuaProductHelperHost } from "#src/domains/desktop-integration/cua-permission-broker/windowsCuaDevHelperHost.js";
 
 const handle: CuaHelperHandle = {
   socketPath: "/tmp/lcode-cua-test.sock",

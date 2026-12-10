@@ -9,7 +9,7 @@ import { cleanupFixtureDirectory, desktopRoot } from "./main-runtime-test-fixtur
 
 const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("tsup"))("esbuild");
-const mainSource = resolve(desktopRoot, "src/main/resourceManagerWindow.ts");
+const mainSource = resolve(desktopRoot, "src/main/windows/resourceManagerWindow.ts");
 const preloadSource = resolve(desktopRoot, "src/preload/resourceManager.ts");
 const sharedSource = resolve(desktopRoot, "../shared/src/index.ts");
 

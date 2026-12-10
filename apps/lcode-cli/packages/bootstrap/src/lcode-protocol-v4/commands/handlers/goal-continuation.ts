@@ -1,6 +1,9 @@
 // Goal 的后台执行借用原 session record/controller，保留同一 promotion lease 与 ready 边界。
-import type { SteerTurnOptions, SubmitPromptOptions } from "../../../app/types.js";
-import { runWithSessionResidencyFinalization } from "../../../lcode-protocol/session-residency.js";
+import {
+  runWithSessionResidencyFinalization,
+  type SteerTurnOptions,
+  type SubmitPromptOptions,
+} from "../upstream-deps.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";
 
 /**

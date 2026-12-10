@@ -2,21 +2,21 @@ import {
   mcpToolApprovalsSchema,
   mcpServerPolicyFields,
   mcpCredentialReferenceFields,
-} from "../mcp-approval.js";
-import { providerExecutionPolicySchema } from "../provider-execution-policy.js";
-import { legacySessionRecoveryPlanSchema } from "../legacy-session-recovery.js";
-import { capabilityExposureModeSchema } from "../capabilityExposure.js";
-import { isPluginIconDataUrl } from "../plugin-icon.js";
-import { isProjectCombinationId } from "../localProjects.js";
+} from "../domains/extensions/mcp-approval.js";
+import { providerExecutionPolicySchema } from "../domains/providers/provider-execution-policy.js";
+import { legacySessionRecoveryPlanSchema } from "../domains/session/legacy-session-recovery.js";
+import { capabilityExposureModeSchema } from "../domains/session/capabilityExposure.js";
+import { isPluginIconDataUrl } from "../domains/extensions/plugin-icon.js";
+import { isProjectCombinationId } from "../domains/workspace-git/localProjects.js";
 import {
   COMPOSER_PREDICTION_QUERY_SOURCE,
   composerPredictionRequestSchema,
-} from "../composer-predictions.js";
+} from "../domains/session/composer-predictions.js";
 import {
   databaseStartupErrorCodeSchema,
   databaseStartupErrorDetailsSchema,
   databaseMigrationFactsSchema,
-} from "../database-startup.js";
+} from "../domains/settings/database-startup.js";
 /* oxlint-disable max-lines -- LCode Protocol schema 需要单文件导出，方便 app 与 agent 共享同一份协议契约。 */
 // ── 旧协议删除边界──────────────────────
 // 剩余 ~257 个导出：旧 LCode Protocol 方法契约、请求/响应/事件 schema、
@@ -31,25 +31,25 @@ import {
 // UI 旧投影（lcodeSessionProjection 等读路径）。
 // 上述旧协议 client/server 组删除时，本文件整体删除。
 // 注：外部零消费 schema 多为存活 schema 联合的内部依赖，随宿主文件一起处理，勿单删。
-import { bashOutputDisplaySchema } from "../bash-output-display.js";
+import { bashOutputDisplaySchema } from "../domains/session/bash-output-display.js";
 // 后台详情共享精简的只读响应 schema，不携带命令或计时元数据。
-export * from "../background-bash-output.js";
-import { executionOutputPreviewSchema } from "../execution-output-preview.js";
+export * from "../domains/session/background-bash-output.js";
+import { executionOutputPreviewSchema } from "../domains/session/execution-output-preview.js";
 import { z } from "zod";
-import { routingInvocationSchema } from "../provider-routing.js";
-import { projectContextSnapshotSchema } from "../projectContext.js";
-import { accountModelCatalogSchema } from "../model-catalog.js";
+import { routingInvocationSchema } from "../domains/providers/provider-routing.js";
+import { projectContextSnapshotSchema } from "../domains/workspace-git/projectContext.js";
+import { accountModelCatalogSchema } from "../domains/providers/model-catalog.js";
 export {
   workflowRunResumeRejectionReasonSchema,
   type WorkflowRunResumeRejectionReason,
-} from "../workflow-run-resume.js";
-import { executionIntentSchema } from "../worktreeExecution.js";
-export { executionSetRecoveryFaultSchema } from "../projectExecutionSet.js";
+} from "../domains/session/workflow-run-resume.js";
+import { executionIntentSchema } from "../domains/workspace-git/worktreeExecution.js";
+export { executionSetRecoveryFaultSchema } from "../domains/workspace-git/projectExecutionSet.js";
 import {
   executionSetPrepareExecutionParamsSchema,
   executionSetResolveExecutionParamsSchema,
   executionSetExecutionResultSchema,
-} from "../projectExecutionSet.js";
+} from "../domains/workspace-git/projectExecutionSet.js";
 import {
   runtimeEnvironmentProtocolCapabilitySchema,
   runtimeEnvironmentActionSchema,
@@ -80,18 +80,21 @@ import {
   runtimeEnvironmentResourceScanResultSchema,
   runtimeEnvironmentGarbageCollectionParamsSchema,
   runtimeEnvironmentGarbageCollectionResultSchema,
-} from "../runtimeEnvironment.js";
-export * from "../worktreeExecution.js";
-export * from "../worktreeCreation.js";
+} from "../domains/runtime-environment/runtimeEnvironment.js";
+export * from "../domains/workspace-git/worktreeExecution.js";
+export * from "../domains/workspace-git/worktreeCreation.js";
 // 新会话命名沿 executionIntentSchema / executionSetPrepareExecutionParamsSchema 严格校验，
 // baseRef(s) 始终是起点，branchName(s) 只指定待创建分支；旧端缺省继续自动命名。
-export * from "../worktreeIntegration.js";
+export * from "../domains/workspace-git/worktreeIntegration.js";
 // 审核编辑状态由 Host Git RPC 所有；共享严格校验，不进入 Agent 会话队列。
-export * from "../gitReviewWorkspace.js";
+export * from "../domains/workspace-git/gitReviewWorkspace.js";
 // Git 私有凭据成功确认与一次性尝试编号共享严格 schema；不进入公开会话事件。
-export { gitCredentialRequestSchema, gitCredentialResultSchema } from "../gitAuthentication.js";
-export { gitFileMutationJournalSchema } from "../gitCommitReview.js";
-export * from "../process-diagnostic.js";
+export {
+  gitCredentialRequestSchema,
+  gitCredentialResultSchema,
+} from "../domains/workspace-git/gitAuthentication.js";
+export { gitFileMutationJournalSchema } from "../domains/workspace-git/gitCommitReview.js";
+export * from "../domains/telemetry/process-diagnostic.js";
 export {
   workflowNodeActivitySchema,
   workflowNodeWaitSchema,
@@ -103,16 +106,22 @@ export {
 } from "../lcode-protocol-v4/workflow-activity.js";
 // continuous 与 replayable 共用归因 schema，包含安全路由状态及重试预算事实。
 import { errorAttributionSchema } from "../lcode-protocol-v4/snapshot.js";
-import { modelSelectionSchema } from "../model-selection.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 import {
   MAX_OUTPUT_TOKEN_PROBE_CANDIDATE,
   MODEL_CONNECTIVITY_ERROR_CODES,
-} from "../model-provider-types.js";
-import { completeModelPropertiesDataSchema, modelConfigDataSchema } from "../model-config.js";
-import { accountProviderUnavailableReasonSchema } from "../account-provider-state.js";
-import { modelExecutionSchema } from "../model-execution.js";
-import { APP_USAGE_RANGES, appUsageSnapshotSchema } from "../usage-stats.js";
-import { providerUsageRequestSchema, providerUsageSnapshotSchema } from "../usage-analytics.js";
+} from "../domains/providers/model-provider-types.js";
+import {
+  completeModelPropertiesDataSchema,
+  modelConfigDataSchema,
+} from "../domains/providers/model-config.js";
+import { accountProviderUnavailableReasonSchema } from "../domains/providers/account-provider-state.js";
+import { modelExecutionSchema } from "../domains/providers/model-execution.js";
+import { APP_USAGE_RANGES, appUsageSnapshotSchema } from "../domains/session/usage-stats.js";
+import {
+  providerUsageRequestSchema,
+  providerUsageSnapshotSchema,
+} from "../domains/session/usage-analytics.js";
 // browser-use 命令/结果契约单一来源：agent 构造、协议校验和 main executor 共用同一 schema。
 import { browserClientModeSchema, browserCommandSchema } from "../browser-use/commands.js";
 import {
@@ -125,9 +134,9 @@ import {
   integratedTerminalShellSelectionSchema,
   memoryStorageLocationSchema,
   memoryStorageRevisionSchema,
-} from "../validationAppSettings.js";
-import { lcodeTaskModeSchema } from "../lcode-task-mode-schema.js";
-import { OFFICIAL_MCP_AUTH_PORT_FAILURE_REASONS } from "../official-mcp-auth.js";
+} from "../domains/settings/validationAppSettings.js";
+import { lcodeTaskModeSchema } from "../domains/session/lcode-task-mode-schema.js";
+import { OFFICIAL_MCP_AUTH_PORT_FAILURE_REASONS } from "../domains/extensions/official-mcp-auth.js";
 import {
   lcodeDeliveryKindSchema,
   lcodeMessageVisibilitySchema,
@@ -150,7 +159,7 @@ import {
   lcodeSessionRuntimeStateSchema,
   lcodeMessageWithPartsSchema,
   lcodeMessagePartSchema,
-} from "../lcode-protocol-legacy-types.js";
+} from "../protocol/ipc/lcode-protocol-legacy-types.js";
 
 export {
   hookExecutionProjectionSchema,
@@ -4004,13 +4013,13 @@ export const lcodeStoragePathReadySchema = z
     legacyRecovery: legacySessionRecoveryPlanSchema.optional(),
   })
   .strict();
-export * from "../localTtft.js";
+export * from "../domains/session/localTtft.js";
 
 // 运行环境协议 schema 唯一事实源；协议桥接与 UI 投影都从这里引用。
-export * from "../runtimeEnvironment.js";
+export * from "../domains/runtime-environment/runtimeEnvironment.js";
 
 // 桌面本地 TTFT 的严格事实合同；检查点不能替代实际内容帧。
-export { localTtftFactsSchema } from "../localTtft.js";
+export { localTtftFactsSchema } from "../domains/session/localTtft.js";
 export {
   executionShellStateSchema,
   type ExecutionShellState,

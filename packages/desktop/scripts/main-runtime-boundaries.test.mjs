@@ -64,7 +64,7 @@ test("packaged Main registers bundled resources only for the matching compile mo
   for (const bundled of [true, false]) {
     const runtime = await loadSource(
       t,
-      "src/main/desktopRuntimeEnv.ts",
+      "src/main/lifecycle/desktopRuntimeEnv.ts",
       {
         "./desktopElectronApp.js": `export const isElectronAppPackaged=()=>true;export const getElectronAppPath=()=>${JSON.stringify(resources)};`,
         "@lcode/services/desktop-main":
@@ -91,7 +91,10 @@ test("packaged Main registers bundled resources only for the matching compile mo
 });
 
 test("Electron fetch adapter normalizes URL while retaining Request and init", async (t) => {
-  const { createDesktopTelemetryFetch } = await loadSource(t, "src/main/desktopTelemetryFetch.ts");
+  const { createDesktopTelemetryFetch } = await loadSource(
+    t,
+    "src/main/telemetry/desktopTelemetryFetch.ts",
+  );
   const calls = [];
   const response = new Response("ok");
   const fetch = createDesktopTelemetryFetch({
@@ -112,7 +115,7 @@ test("Electron fetch adapter normalizes URL while retaining Request and init", a
 test("PDF IPC copies only visible bytes into an independent ArrayBuffer", async (t) => {
   const { registerDesktopPrintToPdfIpcHandler, testElectron } = await loadSource(
     t,
-    "src/main/desktopPrintToPdf.ts",
+    "src/main/ipc/desktopPrintToPdf.ts",
   );
   registerDesktopPrintToPdfIpcHandler({ warn() {} });
   const source = Buffer.from(new SharedArrayBuffer(16), 3, 4);
@@ -145,7 +148,7 @@ test("Desktop early startup honors only the LCode profile's existing custom data
     electron:
       "export const roots=[], app={getPath:()=>{throw Error('unexpected application path lookup')}};",
   };
-  const earlyBootstrap = "src/main/desktopEarlyDataBaseDirBootstrap.ts";
+  const earlyBootstrap = "src/main/lifecycle/desktopEarlyDataBaseDirBootstrap.ts";
   const zcodeOnly = await loadSource(t, earlyBootstrap, adapters);
   assert.deepEqual(zcodeOnly.testElectron.roots, []);
   assert.equal(await readFile(join(legacyDir, "setting.json"), "utf8"), legacySettings);
@@ -161,7 +164,7 @@ test("Desktop early startup honors only the LCode profile's existing custom data
 test("save-file IPC retains the validated payload across the save dialog", async (t) => {
   const { registerDesktopSaveFileIpcHandler, testElectron } = await loadSource(
     t,
-    "src/main/desktopSaveFile.ts",
+    "src/main/ipc/desktopSaveFile.ts",
   );
   registerDesktopSaveFileIpcHandler({ warn() {} });
   const cache = join(desktopRoot, "node_modules/.cache");
@@ -182,7 +185,7 @@ test("save-file IPC retains the validated payload across the save dialog", async
 test("remote save pins the full validated DNS address list to the connection", async (t) => {
   const { registerDesktopSaveFileIpcHandler, testElectron } = await loadSource(
     t,
-    "src/main/desktopSaveFile.ts",
+    "src/main/ipc/desktopSaveFile.ts",
     {
       "node:dns/promises":
         "export async function lookup(host,options){if(!options.all)throw Error('expected all DNS addresses');return [{address:'1.1.1.1',family:4}]}",
@@ -207,7 +210,7 @@ export async function fetch(url,init){await new Promise((resolve,reject)=>init.d
 test("invalid save payloads are rejected before opening a dialog", async (t) => {
   const { registerDesktopSaveFileIpcHandler, testElectron } = await loadSource(
     t,
-    "src/main/desktopSaveFile.ts",
+    "src/main/ipc/desktopSaveFile.ts",
   );
   registerDesktopSaveFileIpcHandler({ warn() {} });
   testElectron.dialog.showSaveDialog = async () => {
@@ -225,7 +228,7 @@ test("invalid save payloads are rejected before opening a dialog", async (t) => 
 test("a tab closed while awaiting its viewport cannot leak into public summaries", async (t) => {
   const { BrowserGuestManager } = await loadSource(
     t,
-    "src/main/browserView/browserGuestManager.ts",
+    "src/main/browser-view/browserGuestManager.ts",
   );
   const manager = new BrowserGuestManager();
   const tab = {
@@ -245,7 +248,7 @@ test("a tab closed while awaiting its viewport cannot leak into public summaries
 test("guest recovery rechecks closed state after its asynchronous restore", async (t) => {
   const { BrowserGuestManager } = await loadSource(
     t,
-    "src/main/browserView/browserGuestManager.ts",
+    "src/main/browser-view/browserGuestManager.ts",
   );
   const manager = new BrowserGuestManager();
   const guest = {};
@@ -260,7 +263,7 @@ test("guest recovery rechecks closed state after its asynchronous restore", asyn
 test("guest closed during recovery persistence cannot be returned as ready", async (t) => {
   const { BrowserGuestManager } = await loadSource(
     t,
-    "src/main/browserView/browserGuestManager.ts",
+    "src/main/browser-view/browserGuestManager.ts",
   );
   const manager = new BrowserGuestManager();
   const guest = {};
@@ -273,7 +276,7 @@ test("guest closed during recovery persistence cannot be returned as ready", asy
 });
 
 test("relay batching preserves text order and leaves opaque non-text payloads untouched", async (t) => {
-  const { TaskRealtimeBus } = await loadSource(t, "src/main/taskRealtimeBus.ts");
+  const { TaskRealtimeBus } = await loadSource(t, "src/main/lifecycle/taskRealtimeBus.ts");
   const bus = new TaskRealtimeBus({ logger: { info() {}, warn() {} } });
   const text = (content, traceId = "test-run") => ({
     kind: "stream_event",
@@ -296,7 +299,7 @@ test("relay batching preserves text order and leaves opaque non-text payloads un
 });
 
 test("owner leases and invalidation order hold for desktop and mobile delivery kinds", async (t) => {
-  const { TaskRealtimeBus } = await loadSource(t, "src/main/taskRealtimeBus.ts");
+  const { TaskRealtimeBus } = await loadSource(t, "src/main/lifecycle/taskRealtimeBus.ts");
   for (const deliveryKind of ["desktop_window", "relay_bridge"]) {
     const bus = new TaskRealtimeBus({ logger: { info() {}, warn() {} } });
     const owner = new EventEmitter();

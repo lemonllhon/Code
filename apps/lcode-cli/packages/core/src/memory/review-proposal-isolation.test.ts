@@ -11,7 +11,7 @@ import {
   REVIEW_FIXTURE_MEMORY_ROOT,
   REVIEW_CURRENT_SESSION,
   REVIEW_PAST_SESSION,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 function reviewTurn(tool = "MemoryReview", action = "create"): MessageWithParts {
   const message = reviewMessage(REVIEW_PAST_SESSION, "UNADOPTED_PROPOSAL_FACT", "msg_past_review");

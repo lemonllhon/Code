@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { emptySidebarOrganization, sidebarEntryKey, type SidebarEntryRef } from "@lcode/shared";
-import { applySidebarMutations } from "../../../../../services/src/sidebar-organization/domain/transition.js";
+import { applySidebarMutations } from "../../../../../services/src/domains/workspace-git/sidebar-organization/domain/transition.js";
 import { sidebarChildReorder, orderSidebarChildTasks } from "./sidebarChildOrder.js";
 import { invertSidebarMutations, taskSidebarRef } from "./sidebarOrganization.js";
 import { sidebarChildTimeline } from "@/features/sidebar/tree/sidebarChildTimeline.js";

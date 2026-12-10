@@ -1,6 +1,6 @@
 import { formatJson } from "@lcode/core";
 import type { PhysicalRequestSummary } from "@lcode/contracts";
-import type { RunContext, GlobalOptions } from "@lcode/shared-types";
+import type { RunContext, GlobalOptions } from "./types/cli-runtime-types.js";
 import type { loadBootstrapModule } from "./bootstrap-loader.js";
 import type { ModeCapableApp, RunDependencies } from "./cli-types.js";
 

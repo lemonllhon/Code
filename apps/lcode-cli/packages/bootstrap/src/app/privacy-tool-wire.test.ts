@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { matrixFixture, syntheticSecret } from "./global-policy-wire-fixture.js";
-import { wireReply, type Protocol } from "./global-policy-wire-response.js";
+import { matrixFixture, syntheticSecret } from "./testing/global-policy-wire-fixture.js";
+import { wireReply, type Protocol } from "./testing/global-policy-wire-response.js";
 
 function readCall(protocol: Protocol, path: string, stream: boolean) {
   const input = { file_path: path },

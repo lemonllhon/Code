@@ -85,7 +85,7 @@ test("normalizePersona cleans extended persona fields and matchImportedActor inv
 });
 
 test("all lemon-workflow-plugin parameterized templates compile cleanly with zero diagnostics", () => {
-  const templatesDir = resolve(import.meta.dirname, "../../../lemon-workflow-plugin/templates");
+  const templatesDir = resolve(import.meta.dirname, "../../../../plugins/lemon-workflow-plugin/templates");
   const templates = [
     "review-diff.dwf.ts",
     "plan-implement-verify.dwf.ts",

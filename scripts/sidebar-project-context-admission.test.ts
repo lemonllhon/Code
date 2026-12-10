@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectContextForDefinition } from "../packages/shared/src/projectContext.js";
+import { projectContextForDefinition } from "../packages/shared/src/domains/workspace-git/projectContext.js";
 import { resolveAdmissionProjectContext } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/admission-project-context.js";
 import {
   inputIntentMetadata,

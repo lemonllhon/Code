@@ -39,7 +39,6 @@
     "@lcode/dynamic-workflow": "workspace:*",
     "@lcode/lcode-cua": "workspace:*",
     "@lcode/shared": "workspace:*",
-    "@lcode/shared-types": "workspace:*",
     "diff": "^9.0.0",
     "ipaddr.js": "1.9.1",
     "marked": "16.4.2",

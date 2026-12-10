@@ -165,7 +165,7 @@ test("macOS conversion and temporary directory failures retain native icon fallb
 });
 
 test("opening a local file or directory retains the file manager action", async (t) => {
-  const module = await loadSource(t, "src/main/openInEditor.ts", editorDiscoveryStubs(), {
+  const module = await loadSource(t, "src/main/ipc/openInEditor.ts", editorDiscoveryStubs(), {
     define: editorDiscoveryDefines(),
   });
   const state = module.testElectron.state;
@@ -179,7 +179,7 @@ test("opening a local file or directory retains the file manager action", async 
 });
 
 test("VS Code remote opens preserve SSH and WSL URIs without local path probes", async (t) => {
-  const module = await loadSource(t, "src/main/openInEditor.ts", editorDiscoveryStubs(), {
+  const module = await loadSource(t, "src/main/ipc/openInEditor.ts", editorDiscoveryStubs(), {
     define: editorDiscoveryDefines(),
   });
   const state = module.testElectron.state;

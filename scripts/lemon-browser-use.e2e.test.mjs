@@ -7,17 +7,14 @@ import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright-core";
 import { createManagedCdpBrowserRuntime } from "../apps/lcode-cli/packages/adapters/src/browser/index.ts";
-import { buildBrowserUsePluginBundles } from "../apps/lcode-cli/packages/browser-use-plugin/scripts/build.mjs";
+import { buildBrowserUsePluginBundles } from "../apps/lcode-cli/plugins/browser-use-plugin/scripts/build.mjs";
 
 test(
   "Lemon 浏览器 SDK 通过现有 Host transport 完成真实页面导航、输入、点击和截图",
   { timeout: 60_000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "lemon-browser-e2e-"));
-    const pluginRoot = resolve(
-      import.meta.dirname,
-      "../apps/lcode-cli/packages/browser-use-plugin",
-    );
+    const pluginRoot = resolve(import.meta.dirname, "../apps/lcode-cli/plugins/browser-use-plugin");
     const outfile = join(root, "browser-client.mjs");
     await buildBrowserUsePluginBundles({ browserClientOutfile: outfile });
     const server = createServer((_request, response) => {

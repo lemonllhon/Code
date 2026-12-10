@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { connectNetworkProxySocket } from "@lcode/provider-node/network";
 import { remoteTargetSchema } from "@lcode/shared";
 import { createRemoteBackend } from "@lcode/server/remote/create-backend.js";
-import { resolveSshSettingsProxy } from "../src/host/sshSettingsProxy.ts";
+import { resolveSshSettingsProxy } from "../src/host/workspace-runtime/sshSettingsProxy.ts";
 
 const require = createRequire(new URL("../package.json", import.meta.url));
 const { Server: SshServer } = require("ssh2");

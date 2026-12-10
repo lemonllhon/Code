@@ -6,7 +6,7 @@ import test from "node:test";
 import {
   isRetiredZCodePluginId,
   stripRetiredZCodePluginConfigRecord,
-} from "../packages/shared/src/plugin-identity.ts";
+} from "../packages/shared/src/domains/extensions/plugin-identity.ts";
 import {
   resolveLCodePlugins,
   getLCodePluginsOverview,
@@ -23,7 +23,7 @@ import { collectSeaOfficialPluginAssets } from "../apps/lcode-cli/packages/cli/s
 const current = "browser-use@lcode-plugins-official";
 const retired = "browser-use@zcode-plugins-official";
 const retiredMarket = "zcode-plugins-official";
-const pluginRoot = resolve(import.meta.dirname, "../apps/lcode-cli/packages/browser-use-plugin");
+const pluginRoot = resolve(import.meta.dirname, "../apps/lcode-cli/plugins/browser-use-plugin");
 
 async function fixture(t, plugins = {}) {
   const root = await mkdtemp(join(tmpdir(), "lemon-browser-"));

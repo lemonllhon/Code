@@ -170,9 +170,12 @@ test("unsigned desktop updates share one verified artifact contract", async () =
   const root = join(import.meta.dirname, "..");
   const [autoUpdaterSource, runtimeDefaultsSource, providerSource, builderSource] =
     await Promise.all([
-      readFile(join(root, "packages/desktop/src/main/autoUpdater.ts"), "utf8"),
-      readFile(join(root, "packages/desktop/src/main/autoUpdaterRuntimeDefaults.ts"), "utf8"),
-      readFile(join(root, "packages/desktop/src/main/manifestUpdateProvider.ts"), "utf8"),
+      readFile(join(root, "packages/desktop/src/main/updates/autoUpdater.ts"), "utf8"),
+      readFile(
+        join(root, "packages/desktop/src/main/updates/autoUpdaterRuntimeDefaults.ts"),
+        "utf8",
+      ),
+      readFile(join(root, "packages/desktop/src/main/updates/manifestUpdateProvider.ts"), "utf8"),
       readFile(join(root, "packages/desktop/electron-builder.config.js"), "utf8"),
     ]);
   assert.match(autoUpdaterSource, /selectVerifiedUpdateArtifact\(info\)/u);

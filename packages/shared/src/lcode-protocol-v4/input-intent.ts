@@ -1,12 +1,12 @@
 // CLI admission 后的自包含输入事实。
 // queue / guide / runtime / transcript 只能携带同一个 intent，不允许各层重建字段。
 import { z } from "zod";
-import { projectContextSnapshotSchema } from "../projectContext.js";
-import { goalAcceptanceSchema } from "../goal-evidence.js";
+import { projectContextSnapshotSchema } from "../domains/workspace-git/projectContext.js";
+import { goalAcceptanceSchema } from "../domains/session/goal-evidence.js";
 import { timestampSchema } from "./core.js";
 import { attachmentRefSchema } from "./attachment-ref.js";
-import { modelSelectionSchema } from "../model-selection.js";
-import { promptRunInstructionSchema } from "../promptManagement.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
+import { promptRunInstructionSchema } from "../domains/session/promptManagement.js";
 import { submissionModeSchema } from "./submission.js";
 import { sharedContextRefSchema, contextCapsuleRefSchema } from "./shared-context-ref.js";
 

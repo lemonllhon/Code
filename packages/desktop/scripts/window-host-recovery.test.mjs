@@ -14,7 +14,7 @@ const electron = `
 `;
 
 test("a stale Host cannot unregister the replacement broadcast owner", async (t) => {
-  const { BroadcastHub } = await loadSource(t, "src/main/broadcastHub.ts");
+  const { BroadcastHub } = await loadSource(t, "src/main/ipc/broadcastHub.ts");
   const hub = new BroadcastHub();
   const old = new EventEmitter();
   const current = new EventEmitter();
@@ -27,7 +27,7 @@ test("a stale Host cannot unregister the replacement broadcast owner", async (t)
 });
 
 test("stale Host resource cleanup retains replacement Agent registrations", async (t) => {
-  const runtime = await loadSource(t, "src/main/resourceManagerWindow.ts");
+  const runtime = await loadSource(t, "src/main/windows/resourceManagerWindow.ts");
   const old = new EventEmitter(),
     current = new EventEmitter();
   runtime.registerHostProcess("fixture", old);
@@ -47,16 +47,20 @@ test("stale Host resource cleanup retains replacement Agent registrations", asyn
 });
 
 test("window exit wiring rebuilds exactly one Host, preserves reload reattach and bounds crashes", async (t) => {
-  const { createWindow, testElectron } = await loadSource(t, "src/main/desktopWindowLifecycle.ts", {
-    electron,
-    "./desktopWindowChrome.js": `import {win} from 'electron'; export const createBrowserWindow=()=>win;`,
-    "./desktopHostProcess.js": `export const isHostProcessDisposing=child=>child.disposing;`,
-    "./databaseStartupRelay.js": `export const getDatabaseStartupPortPayload=()=>({databaseStartupId:'fixture'});`,
-    "./armsBrowserPerfLoadNudge.js": `export const scheduleArmsBrowserPerfLoadNudge=()=>{};`,
-    "./resourceManagerWindow.js": `export const registerMainApplicationWindow=()=>{};export const unregisterMainApplicationWindow=()=>{};`,
-    "./desktopWindowSize.js": `export const attachDesktopWindowSizePersistence=()=>{};`,
-    "./unreadBadge.js": `export const parseWindowUnreadCount=()=>0;export const sumWindowUnreadCounts=()=>0;export const syncAppUnreadBadge=()=>{};`,
-  });
+  const { createWindow, testElectron } = await loadSource(
+    t,
+    "src/main/windows/desktopWindowLifecycle.ts",
+    {
+      electron,
+      "./desktopWindowChrome.js": `import {win} from 'electron'; export const createBrowserWindow=()=>win;`,
+      "../lifecycle/desktopHostProcess.js": `export const isHostProcessDisposing=child=>child.disposing;`,
+      "../lifecycle/databaseStartupRelay.js": `export const getDatabaseStartupPortPayload=()=>({databaseStartupId:'fixture'});`,
+      "../telemetry/armsBrowserPerfLoadNudge.js": `export const scheduleArmsBrowserPerfLoadNudge=()=>{};`,
+      "./resourceManagerWindow.js": `export const registerMainApplicationWindow=()=>{};export const unregisterMainApplicationWindow=()=>{};`,
+      "./desktopWindowSize.js": `export const attachDesktopWindowSizePersistence=()=>{};`,
+      "./unreadBadge.js": `export const parseWindowUnreadCount=()=>0;export const sumWindowUnreadCounts=()=>0;export const syncAppUnreadBadge=()=>{};`,
+    },
+  );
   const map = new Map();
   const children = [];
   const callbacks = [];
@@ -128,10 +132,10 @@ test("window exit wiring rebuilds exactly one Host, preserves reload reattach an
 test("exited database startup retry is fenced by window and attempt", async (t) => {
   const { bindDatabaseStartupRelay, testElectron } = await loadSource(
     t,
-    "src/main/databaseStartupRelay.ts",
+    "src/main/lifecycle/databaseStartupRelay.ts",
     {
       electron,
-      "./databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
+      "../telemetry/databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
     },
   );
   const { InternalChannels } = await import("@lcode/shared");
@@ -166,9 +170,9 @@ test("exited database startup retry is fenced by window and attempt", async (t) 
 
 test("planned Host disposal never publishes a startup failure or replays stale readiness", async (t) => {
   const { bindDatabaseStartupRelay, getDatabaseStartupPortPayload, testElectron } =
-    await loadSource(t, "src/main/databaseStartupRelay.ts", {
+    await loadSource(t, "src/main/lifecycle/databaseStartupRelay.ts", {
       electron,
-      "./databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
+      "../telemetry/databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
     });
   const { InternalChannels } = await import("@lcode/shared");
   const disposing = new Set();
@@ -234,10 +238,10 @@ test("planned Host disposal never publishes a startup failure or replays stale r
 test("unplanned zero/nonzero exits still fail and an old disposal cannot suppress a new Host", async (t) => {
   const { bindDatabaseStartupRelay, testElectron } = await loadSource(
     t,
-    "src/main/databaseStartupRelay.ts",
+    "src/main/lifecycle/databaseStartupRelay.ts",
     {
       electron,
-      "./databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
+      "../telemetry/databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
     },
   );
   const disposing = new Set([new EventEmitter()]);

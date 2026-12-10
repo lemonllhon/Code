@@ -2,7 +2,7 @@ import {
   createManagedCdpBrowserRuntime,
   type ManagedCdpBrowserRuntime,
 } from "@lcode/adapters/browser";
-import type { GlobalOptions } from "@lcode/shared-types";
+import type { GlobalOptions } from "./types/cli-runtime-types.js";
 import type { RunDependencies } from "./cli-types.js";
 import { loadCliPlaywrightChromium } from "./sea-playwright-runtime.js";
 

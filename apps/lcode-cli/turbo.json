@@ -9,7 +9,6 @@
     },
     "build:desktop-agent": {
       "dependsOn": [
-        "@lcode/shared-types#build",
         "@lcode/contracts#build",
         "@lcode/dynamic-workflow#build",
         "@lcode/core#build",

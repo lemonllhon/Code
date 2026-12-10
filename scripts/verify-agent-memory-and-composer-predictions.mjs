@@ -73,10 +73,10 @@ try {
     "packages/ui/tsconfig.json",
     "--test",
     "packages/ui/src/features/settings/prompts-memory/MemorySettingsSection.test.tsx",
-    "packages/shared/src/composer-predictions.test.ts",
-    "packages/shared/src/sessionRecallSettings.test.ts",
+    "packages/shared/src/domains/session/composer-predictions.test.ts",
+    "packages/shared/src/domains/session/sessionRecallSettings.test.ts",
     "packages/ui/src/features/conversation/timeline/conversationProjectionStore.workflowSync.test.ts",
-    "packages/services/src/lcode-agent/lcodeProtocolClient.predictionTimeout.test.ts",
+    "packages/services/src/domains/session/agent-host/lcodeProtocolClient.predictionTimeout.test.ts",
     "packages/rpc/test/proxyCancellation.test.ts",
     "packages/rpc/test/channelServer.test.ts",
   ]);

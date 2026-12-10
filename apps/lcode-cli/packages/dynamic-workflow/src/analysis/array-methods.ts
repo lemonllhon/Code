@@ -10,7 +10,7 @@ import {
   unionValues,
   type AbstractValue,
 } from "./domain.js";
-import { applyCallbackFns } from "./calls.js";
+import { applyCallbackFns } from "./call-primitives.js";
 import type { EvalContext, Evaluator } from "./taint.js";
 
 /**

@@ -3,7 +3,7 @@ import {
   CREDENTIAL_DECRYPT_ERROR_CODE,
   CREDENTIAL_DECRYPT_ERROR_PREFIX,
   CREDENTIAL_FORMAT_UNSUPPORTED_ERROR_CODE,
-} from "../oauth.js";
+} from "../domains/providers/oauth.js";
 
 export const LCODE_CREDENTIAL_PREFIX = "enc:lcode:v2:";
 const ALGORITHM = "aes-256-gcm";

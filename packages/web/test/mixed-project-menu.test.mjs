@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
-import { buildRemoteWorkspaceIdentity } from "../../shared/src/remote-workspace-identity.ts";
+import { buildRemoteWorkspaceIdentity } from "../../shared/src/domains/runtime-environment/remote-workspace-identity.ts";
 
 test(
   "overlapping project directories keep the selected project's name and checkmark",

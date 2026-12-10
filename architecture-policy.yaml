@@ -25,75 +25,81 @@ modules:
     roots: [packages/services/src]
     managed: false
   - id: backup
-    roots: [packages/services/src/backup]
+    roots: [packages/services/src/domains/settings/backup]
     managed: true
     requires: [shared]
     publicEntrypoints:
-      [packages/services/src/backup/contract.ts, packages/services/src/backup/node.ts]
+      [
+        packages/services/src/domains/settings/backup/contract.ts,
+        packages/services/src/domains/settings/backup/node.ts,
+      ]
     layers: { domain: domain, app: app, adapters: adapters }
     layerOrder: [domain, app, adapters]
     owner: profile-backup
   - id: worktree
     # Existing worktree owner.
-    roots: [packages/services/src/worktree]
+    roots: [packages/services/src/domains/workspace-git/worktree]
     managed: true
     requires: [shared, services]
     publicEntrypoints:
-      [packages/services/src/worktree/contract.ts, packages/services/src/worktree/node.ts]
+      [
+        packages/services/src/domains/workspace-git/worktree/contract.ts,
+        packages/services/src/domains/workspace-git/worktree/node.ts,
+      ]
     layers: { domain: domain, app: app, adapters: adapters }
     layerOrder: [domain, app, adapters]
     owner: workspace-execution
   - id: sidebar-organization
-    roots: [packages/services/src/sidebar-organization]
+    roots: [packages/services/src/domains/workspace-git/sidebar-organization]
     managed: true
     requires: [shared, services, rpc]
     publicEntrypoints:
       [
-        packages/services/src/sidebar-organization/contract.ts,
-        packages/services/src/sidebar-organization/node.ts,
+        packages/services/src/domains/workspace-git/sidebar-organization/contract.ts,
+        packages/services/src/domains/workspace-git/sidebar-organization/node.ts,
       ]
     layers: { domain: domain, app: app, adapters: adapters }
     layerOrder: [domain, app, adapters]
     owner: sidebar-navigation
   - id: project-execution-set
-    roots: [packages/services/src/project-execution-set]
+    roots: [packages/services/src/domains/workspace-git/project-execution-set]
     managed: true
     requires: [shared, services, worktree, rpc]
     publicEntrypoints:
       [
-        packages/services/src/project-execution-set/contract.ts,
-        packages/services/src/project-execution-set/node.ts,
+        packages/services/src/domains/workspace-git/project-execution-set/contract.ts,
+        packages/services/src/domains/workspace-git/project-execution-set/node.ts,
       ]
     layers: { domain: domain, app: app, adapters: adapters }
     layerOrder: [domain, app, adapters]
     owner: workspace-execution
   - id: runtime-environment
-    roots: [packages/services/src/runtime-environment]
+    roots: [packages/services/src/domains/runtime-environment/environment]
     managed: true
     requires: [shared, rpc, services, worktree]
     publicEntrypoints:
       [
-        packages/services/src/runtime-environment/contract.ts,
-        packages/services/src/runtime-environment/node.ts,
+        packages/services/src/domains/runtime-environment/environment/contract.ts,
+        packages/services/src/domains/runtime-environment/environment/node.ts,
       ]
     layers: { domain: domain, app: app, adapters: adapters }
     layerOrder: [domain, app, adapters]
     owner: workspace-execution
   - id: session
-    roots: [packages/services/src/session]
+    roots: [packages/services/src/domains/session/task-index]
     managed: false
     requires: [shared]
-    publicEntrypoints: [packages/services/src/session/contract.ts]
+    publicEntrypoints: [packages/services/src/domains/session/task-index/contract.ts]
     owner: conversation
   - id: git-backup
-    roots: [packages/services/src/git-backup]
+    roots: [packages/services/src/domains/workspace-git/git-backup]
     managed: false
-    publicEntrypoints: [packages/services/src/git-backup/gitBackup.ts]
+    publicEntrypoints: [packages/services/src/domains/workspace-git/git-backup/gitBackup.ts]
     owner: workspace-backup
   - id: memory
-    roots: [packages/services/src/memory]
+    roots: [packages/services/src/domains/session/memory]
     managed: false
-    publicEntrypoints: [packages/services/src/memory/memory.ts]
+    publicEntrypoints: [packages/services/src/domains/session/memory/memory.ts]
     owner: project-memory
   - id: lcode-cua
     roots: [packages/lcode-cua]
@@ -106,10 +112,10 @@ modules:
     publicEntrypoints: [packages/model-option-map/src/index.ts]
     owner: model-options
   - id: storage
-    roots: [packages/services/src/storage]
+    roots: [packages/services/src/domains/settings/storage]
     managed: true
     requires: [shared, rpc, services]
-    publicEntrypoints: [packages/services/src/storage/contract.ts]
+    publicEntrypoints: [packages/services/src/domains/settings/storage/contract.ts]
     layers: { domain: domain, app: app, adapters: adapters }
     layerOrder: [domain, app, adapters]
     owner: desktop-settings

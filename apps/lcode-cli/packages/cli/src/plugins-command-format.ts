@@ -1,5 +1,5 @@
 import { formatJson } from "@lcode/core";
-import type { GlobalOptions, JsonValue, RunContext } from "@lcode/shared-types";
+import type { GlobalOptions, JsonValue, RunContext } from "./types/cli-runtime-types.js";
 import type {
   SetLCodePluginEnabledResult,
   LCodePluginInstallData,

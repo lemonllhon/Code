@@ -10,7 +10,7 @@ import { tsImport } from "tsx/esm/api";
 export async function runGitReviewCrossPlatformCases(t, { browser, url }) {
   await t.test("桌面与手机共用实际 Host：草稿、范围、审核阶段和重连恢复贯通", async () => {
     const { GitReviewWorkspaceState } = await tsImport(
-      new URL("../../services/src/git/gitReviewWorkspaceState.ts", import.meta.url).href,
+      new URL("../../services/src/domains/workspace-git/git/gitReviewWorkspaceState.ts", import.meta.url).href,
       import.meta.url,
     );
     const dir = await mkdtemp(join(tmpdir(), "review-browser-"));

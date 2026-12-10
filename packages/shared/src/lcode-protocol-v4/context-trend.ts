@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   contextPolicyObservationSchema,
   executionPolicyObservationSchema,
-} from "../provider-execution-policy.js";
+} from "../domains/providers/provider-execution-policy.js";
 
 export const CONTEXT_TREND_SAMPLE_LIMIT = 200;
 export const contextTrendSampleSchema = z

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { MemoryLearningLease, ProjectMemoryPort } from "@lcode/contracts";
 import { runAutomaticMemoryReview } from "./automatic-review.js";
-import { reviewHarness, REVIEW_CURRENT_SESSION } from "./review-test-fixtures.js";
+import { reviewHarness, REVIEW_CURRENT_SESSION } from "./testing/review-test-fixtures.js";
 
 test("segmented automatic learning resumes after failure and never pays for consumed segments again", async () => {
   const h = reviewHarness({ allowDerivedSignals: true });

@@ -1,6 +1,6 @@
 import { formatJson } from "@lcode/core";
 import type { Logger } from "@lcode/contracts";
-import type { GlobalOptions, RunContext } from "@lcode/shared-types";
+import type { GlobalOptions, RunContext } from "./types/cli-runtime-types.js";
 import type {
   inspectLCodeCustomCommand,
   InspectLCodeCustomCommandOptions,

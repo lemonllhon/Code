@@ -29,7 +29,6 @@ export async function prepareDesktopAgentInputs({
 // 干净 CI 中该依赖的 dist 尚不存在，bootstrap 会因无法解析类型入口而失败。
 // 两条路径统一从这一份有序清单派生，避免后续新增 workspace 依赖时再次漂移。
 const cliWorkspaceBuilds = [
-  { packageName: "@lcode/shared-types", packageDir: "shared-types" },
   { packageName: "@lcode/contracts", packageDir: "contracts" },
   // dynamic-workflow 的 tsc 构建依赖 gitignored 的 libs.generated.ts，
   // 而 bare-tsc 路径（runBootstrapWithRemoteBuild）不会执行 package build script，
@@ -54,25 +53,25 @@ const requiredDevPluginRuntimeBuilds = [
   {
     // node_repl 宿主：Browser Use 与 Computer Use 共用，产物归属独立包。
     packageName: "@lcode/node-repl-host",
-    packageDir: "node-repl-host",
-    artifactPath: "node-repl-host/dist/mcp/server.js",
+    packageDir: "packages/node-repl-host",
+    artifactPath: "packages/node-repl-host/dist/mcp/server.js",
     additionalArtifactPaths: [
-      "node-repl-host/dist/mcp/executor.js",
-      "node-repl-host/dist/mcp/executor-worker.js",
+      "packages/node-repl-host/dist/mcp/executor.js",
+      "packages/node-repl-host/dist/mcp/executor-worker.js",
     ],
   },
   {
     // browser-use 自己的 runtime 只剩 browser-client；宿主不再由它携带。
     packageName: "@lcode/browser-use-plugin",
-    packageDir: "browser-use-plugin",
-    artifactPath: "browser-use-plugin/scripts/browser-client.mjs",
+    packageDir: "plugins/browser-use-plugin",
+    artifactPath: "plugins/browser-use-plugin/scripts/browser-client.mjs",
   },
 ];
 const defaultBuildFilters = cliWorkspaceBuilds.map(({ packageName }) => packageName);
 
 async function buildRequiredPluginRuntimes(repoRoot, env, run) {
   for (const { packageName, packageDir } of requiredDevPluginRuntimeBuilds) {
-    const cwd = resolve(repoRoot, "apps/lcode-cli/packages", packageDir);
+    const cwd = resolve(repoRoot, "apps/lcode-cli", packageDir);
     if (env.LCODE_BOOTSTRAP_WITH_REMOTE === "1") {
       await run(process.execPath, ["../../node_modules/typescript/bin/tsc"], { cwd, env });
       await run(process.execPath, [resolve(cwd, "scripts/build.mjs")], { cwd, env });
@@ -85,7 +84,7 @@ async function buildRequiredPluginRuntimes(repoRoot, env, run) {
 async function verifyRequiredDevPluginRuntimeArtifacts(repoRoot, checkArtifact) {
   for (const runtime of requiredDevPluginRuntimeBuilds) {
     for (const relativePath of [runtime.artifactPath, ...(runtime.additionalArtifactPaths ?? [])]) {
-      const artifactPath = resolve(repoRoot, "apps/lcode-cli/packages", relativePath);
+      const artifactPath = resolve(repoRoot, "apps/lcode-cli", relativePath);
       try {
         await checkArtifact(artifactPath);
       } catch (error) {

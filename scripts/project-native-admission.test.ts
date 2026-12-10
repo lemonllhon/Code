@@ -16,8 +16,8 @@ import {
   type ProjectNativeResult,
 } from "../packages/shared/src/index.js";
 import { V4_METHODS } from "../packages/shared/src/lcode-protocol-v4/index.js";
-import { createWindowProjectNativeRouter } from "../packages/desktop/src/host/windowProjectNativeRouter.js";
-import { materializeProjectContext } from "../packages/services/src/lcode-agent/projectContextScope.js";
+import { createWindowProjectNativeRouter } from "../packages/desktop/src/host/workspace-runtime/windowProjectNativeRouter.js";
+import { materializeProjectContext } from "../packages/services/src/domains/session/agent-host/projectContextScope.js";
 import { createProjectToolRouting } from "../apps/lcode-cli/packages/core/src/tool/project-routing.js";
 import { requestProjectContextForWorkspace } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/admission-project-context.js";
 import { LCodeProtocolAgentServer } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/server.js";

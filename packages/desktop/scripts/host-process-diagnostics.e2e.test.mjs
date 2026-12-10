@@ -59,8 +59,8 @@ test(
         contents: `
         import {app,BrowserWindow,utilityProcess} from 'electron';
         import {join} from 'node:path';
-        import {bindHostProcessDiagnostics} from ${source("src/main/hostProcessDiagnostics.ts")};
-        import {logger} from ${source("src/main/logger.ts")};
+        import {bindHostProcessDiagnostics} from ${source("src/main/telemetry/hostProcessDiagnostics.ts")};
+        import {logger} from ${source("src/main/telemetry/logger.ts")};
         const fail = error => {process.stderr.write(String(error?.stack||error));app.exit(1)};
         process.on('uncaughtException',fail);process.on('unhandledRejection',fail);
         app.setPath('userData', ${JSON.stringify(join(directory, "profile"))});

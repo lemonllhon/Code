@@ -3,8 +3,8 @@ import test from "node:test";
 import {
   appSettingsSchema,
   appSettingsPatchSchema,
-} from "../../shared/src/validationAppSettings.js";
-import { lcodeTaskMetaSchema } from "../../shared/src/validation.js";
+} from "../../shared/src/domains/settings/validationAppSettings.js";
+import { lcodeTaskMetaSchema } from "../../shared/src/protocol/ipc/validation.js";
 import { readAskUserQuestionAnswers } from "../src/features/conversation/model/askUserQuestion.js";
 import {
   getAgentPrimaryText,

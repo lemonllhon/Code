@@ -103,19 +103,19 @@ const browserUseRequiredRuntimePaths = [
 const remoteOfficialPluginPackages = [
   {
     packageName: "@lcode/plugin-creator-plugin",
-    relativePath: "apps/lcode-cli/packages/plugin-creator-plugin",
+    relativePath: "apps/lcode-cli/plugins/plugin-creator-plugin",
     requiresRuntime: false,
     stagedPath: "packages/plugin-creator-plugin",
   },
   {
     packageName: "@lcode/skill-creator-plugin",
-    relativePath: "apps/lcode-cli/packages/skill-creator-plugin",
+    relativePath: "apps/lcode-cli/plugins/skill-creator-plugin",
     requiresRuntime: false,
     stagedPath: "packages/skill-creator-plugin",
   },
   {
     packageName: "@lcode/lcode-guide-plugin",
-    relativePath: "apps/lcode-cli/packages/lcode-guide-plugin",
+    relativePath: "apps/lcode-cli/plugins/lcode-guide-plugin",
     requiresRuntime: false,
     stagedPath: "packages/lcode-guide-plugin",
   },
@@ -128,7 +128,7 @@ const remoteOfficialPluginPackages = [
     // 该 runtime 现由 @lcode/node-repl-host 提供（见下一个条目），browser-use 只带自己的
     // client script 与 skill/docs。
     packageName: "@lcode/browser-use-plugin",
-    relativePath: "apps/lcode-cli/packages/browser-use-plugin",
+    relativePath: "apps/lcode-cli/plugins/browser-use-plugin",
     requiresRuntime: true,
     requiredRuntimePaths: browserUseRequiredRuntimePaths,
     runtimeBuildScript: "scripts/build.mjs",
@@ -154,7 +154,7 @@ const remoteOfficialPluginPackages = [
     // 纯内容插件不构建 runtime，但远端 GLM 组件仍必须携带命令和技能；否则本地桌面能用、
     // SSH/WSL/Docker workspace 会在同一会话能力面丢失 `/lemon`。
     packageName: "@lcode/lemon-workflow-plugin",
-    relativePath: "apps/lcode-cli/packages/lemon-workflow-plugin",
+    relativePath: "apps/lcode-cli/plugins/lemon-workflow-plugin",
     requiresRuntime: false,
     stagedPath: "packages/lemon-workflow-plugin",
   },
@@ -253,7 +253,10 @@ const remoteOfficialPluginRequiredPaths = [
 ];
 
 function readLCodeAgentRuntimeVersion() {
-  const runtimeSourcePath = join(rootDir, "packages/shared/src/lcode-agent-runtime.ts");
+  const runtimeSourcePath = join(
+    rootDir,
+    "packages/shared/src/domains/session/lcode-agent-runtime.ts",
+  );
   const runtimeSource = readFileSync(runtimeSourcePath, "utf8");
   const match = runtimeSource.match(/version:\s*["']([^"']+)["']/);
   if (!match?.[1]) {

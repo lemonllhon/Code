@@ -13,7 +13,7 @@ const rendererDir = resolve(desktopRoot, "src/renderer");
 test("在系统设置中退出应用会取消每个窗口的引导，真正的打开失败仍返回错误", async (t) => {
   const { registerCuaPermissionIpcHandlers, testElectron } = await loadSource(
     t,
-    "src/main/desktopCuaPermissionIpc.ts",
+    "src/main/ipc/desktopCuaPermissionIpc.ts",
     {
       electron: `
         import { EventEmitter } from 'node:events';
@@ -23,7 +23,7 @@ test("在系统设置中退出应用会取消每个窗口的引导，真正的�
         export const nativeImage = {}, clipboard = {};
       `,
       "node:child_process": `export function execFile(_file, _args, _options, callback) { callback(null, {stdout: ""}); }`,
-      "./cuaPermissionDragPanel.js": `
+      "../windows/cuaPermissionDragPanel.js": `
         import {panelShown} from 'electron';
         export const createDragPanelForSession = () => ({show: panelShown.resolve, hide() {}, destroy() {}});
       `,
@@ -76,7 +76,7 @@ test("在系统设置中退出应用会取消每个窗口的引导，真正的�
 });
 
 test("系统版本与权限阶段决定使用选择器还是拖拽", async (t) => {
-  const { cuaPermissionPanelMode } = await loadSource(t, "src/main/cuaOsSupport.ts");
+  const { cuaPermissionPanelMode } = await loadSource(t, "src/main/ipc/cuaOsSupport.ts");
   for (const [version, permission, mode] of [
     ["15.2", "accessibility", "drag"],
     ["27.2.1", "accessibility", "drag"],
@@ -92,7 +92,7 @@ test("系统版本与权限阶段决定使用选择器还是拖拽", async (t) =
 test("只有当前可见的选择器浮窗可以请求复制", async (t) => {
   const { createCuaPermissionDragPanel } = await loadSource(
     t,
-    "src/main/cuaPermissionDragPanel.ts",
+    "src/main/windows/cuaPermissionDragPanel.ts",
   );
   let ready;
   let visible = false;

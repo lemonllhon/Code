@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAuthDriver } from "../../../../../../provider-node/src/index.ts";
-import { PROVIDER_AUTH_CHANNELS } from "../../../../../../services/src/model-provider/providerAccountStoreSchema.ts";
+import { PROVIDER_AUTH_CHANNELS } from "../../../../../../services/src/domains/providers/model-provider/providerAccountStoreSchema.ts";
 import zhCN from "@/shared/i18n/locales/zh-CN.ts";
 import enUS from "@/shared/i18n/locales/en-US.ts";
 import {

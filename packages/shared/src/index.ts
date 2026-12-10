@@ -1,8 +1,9 @@
-export * from "./projectNative.js";
-export * from "./session-import.js";
-export * from "./composer-predictions.js";
-export * from "./wallpaperMarket.js";
-export * from "./petMarket.js";
+export * from "./domains/workspace-git/projectNative.js";
+export * from "./domains/session/session-import.js";
+export * from "./domains/session/session-mailbox.js";
+export * from "./domains/session/composer-predictions.js";
+export * from "./domains/ui-platform/wallpaperMarket.js";
+export * from "./domains/ui-platform/petMarket.js";
 export type {
   FileBinaryPreview,
   FileEntry,
@@ -30,48 +31,48 @@ export type {
   RemoteTargetSnapshot,
   RemoteWorkspaceSessionEntry,
   PersistedWorkspaceSessionEntry,
-} from "./protocol.js";
-export type { WorkspacePurpose } from "./workspacePurpose.js";
-export * from "./localProjects.js";
-export * from "./projectDefinitions.js";
-export * from "./projectMemberSources.js";
-export * from "./remoteDeviceDefinitions.js";
-export * from "./projectContext.js";
-export * from "./projectExecutionSet.js";
-export * from "./projectExecutionSetView.js";
-export * from "./tokenUsageStatusBarSettings.js";
-export * from "./worktreePolicy.js";
-export * from "./sessionDefaults.js";
-export * from "./worktreeManagement.js";
-export * from "./worktreeExecution.js";
-export * from "./worktreeRecovery.js";
-export * from "./worktreeIntegration.js";
-export * from "./taskTitle.js";
-export * from "./runtimeEnvironment.js";
-export { DEFAULT_LOCALE } from "./protocol.js";
-export { LCODE_VERSION, LCODE_COMMIT, LCODE_BUILD_TIME } from "./version.js";
-export type { HelloMessage, HelloAckMessage } from "./handshake.js";
-export type { ArmsRumEnv, LCodeEnv, LCodeProductFlavor } from "./env.js";
-export type { RemoteAssetInstallMode } from "./remoteAssetInstallMode.js";
+} from "./protocol/ipc/protocol.js";
+export type { WorkspacePurpose } from "./domains/workspace-git/workspacePurpose.js";
+export * from "./domains/workspace-git/localProjects.js";
+export * from "./domains/workspace-git/projectDefinitions.js";
+export * from "./domains/workspace-git/projectMemberSources.js";
+export * from "./domains/runtime-environment/remoteDeviceDefinitions.js";
+export * from "./domains/workspace-git/projectContext.js";
+export * from "./domains/workspace-git/projectExecutionSet.js";
+export * from "./domains/workspace-git/projectExecutionSetView.js";
+export * from "./domains/settings/tokenUsageStatusBarSettings.js";
+export * from "./domains/workspace-git/worktreePolicy.js";
+export * from "./domains/session/sessionDefaults.js";
+export * from "./domains/workspace-git/worktreeManagement.js";
+export * from "./domains/workspace-git/worktreeExecution.js";
+export * from "./domains/workspace-git/worktreeRecovery.js";
+export * from "./domains/workspace-git/worktreeIntegration.js";
+export * from "./domains/session/taskTitle.js";
+export * from "./domains/runtime-environment/runtimeEnvironment.js";
+export { DEFAULT_LOCALE } from "./protocol/ipc/protocol.js";
+export { LCODE_VERSION, LCODE_COMMIT, LCODE_BUILD_TIME } from "./domains/settings/version.js";
+export type { HelloMessage, HelloAckMessage } from "./protocol/ipc/handshake.js";
+export type { ArmsRumEnv, LCodeEnv, LCodeProductFlavor } from "./domains/settings/env.js";
+export type { RemoteAssetInstallMode } from "./domains/runtime-environment/remoteAssetInstallMode.js";
 export type {
   RemoteResourcePackageId,
   RemoteResourcePackageSelection,
-} from "./remoteResourcePackages.js";
+} from "./domains/runtime-environment/remoteResourcePackages.js";
 export type {
   DockerConnectOptions,
   RemoteTarget,
   SSHConnectOptions,
   WSLConnectOptions,
-} from "./remoteTarget.js";
-export { stripRemoteTargetSecrets } from "./remoteTarget.js";
-export { buildSshRemoteHostKey } from "./remoteSshHostKey.js";
-export { buildRemoteEnvironmentKey } from "./remoteEnvironmentKey.js";
+} from "./domains/runtime-environment/remoteTarget.js";
+export { stripRemoteTargetSecrets } from "./domains/runtime-environment/remoteTarget.js";
+export { buildSshRemoteHostKey } from "./domains/runtime-environment/remoteSshHostKey.js";
+export { buildRemoteEnvironmentKey } from "./domains/runtime-environment/remoteEnvironmentKey.js";
 export type {
   ShortcutChannel,
   ShortcutCommandEntry,
   ShortcutCommandId,
   ParsedShortcutBinding,
-} from "./shortcutCommands.js";
+} from "./domains/ui-platform/shortcutCommands.js";
 export {
   SHORTCUT_COMMANDS,
   getDefaultShortcutBindings,
@@ -79,7 +80,7 @@ export {
   normalizeShortcutKey,
   parseShortcutBinding,
   serializeShortcutBinding,
-} from "./shortcutCommands.js";
+} from "./domains/ui-platform/shortcutCommands.js";
 export {
   LCODE_ENV,
   LCODE_PRODUCT_FLAVOR,
@@ -92,43 +93,43 @@ export {
   mapLCodeEnvToArmsRumEnv,
   normalizeLCodeEnv,
   normalizeLCodeProductFlavor,
-} from "./env.js";
-export * from "./errors.js";
-export type { SessionCreateSource } from "./sessionCreateSource.js";
-export * from "./rendererActionTrace.js";
-export * from "./validation.js";
-export * from "./api.js";
+} from "./domains/settings/env.js";
+export * from "./protocol/ipc/errors.js";
+export type { SessionCreateSource } from "./domains/session/sessionCreateSource.js";
+export * from "./domains/telemetry/rendererActionTrace.js";
+export * from "./protocol/ipc/validation.js";
+export * from "./protocol/ipc/api.js";
 export * from "./lcode-protocol/index.js";
-export * from "./account-provider-state.js";
+export * from "./domains/providers/account-provider-state.js";
 // re-home：旧协议承重面的幸存文件（消费者继续走 barrel，零感知）
-export * from "./lcode-protocol-legacy-types.js";
-export * from "./lcode-task-types-core.js";
-export * from "./task-realtime-core.js";
-export * from "./remote-workspace-identity.js";
-export * from "./lcode-api-retry-status.js";
-export * from "./lcode-network-debug-status.js";
-export * from "./lcode-session-visible-content.js";
-export * from "./official-mcp-auth.js";
-export * from "./official-mcp-tool-error.js";
-export * from "./conversation-message-projection-policy.js";
-export * from "./conversation-share.js";
-export * from "./conversation-preview-artifacts.js";
-export * from "./lcode-session-task-status.js";
-export * from "./lcode-tool-projection-memory.js";
-export * from "./lcode-slash-command-help.js";
-export * from "./lcodeEndpoint.js";
-export * from "./official-coding-plan-gateway.js";
-export * from "./lcode-source-headers.js";
-export * from "./lcode-agent-policy.js";
-export * from "./lcode-media-policy.js";
-export * from "./media-preview.js";
-export * from "./plugin-display-name.js";
-export * from "./lcode-agent-runtime.js";
-export * from "./runtimeEnv.js";
-export * from "./dynamic-workflow-feature.js";
-export * from "./markdown-artifact-images.js";
-export * from "./serviceAuthority.js";
-export * from "./server-remote.js";
+export * from "./protocol/ipc/lcode-protocol-legacy-types.js";
+export * from "./domains/session/lcode-task-types-core.js";
+export * from "./domains/session/task-realtime-core.js";
+export * from "./domains/runtime-environment/remote-workspace-identity.js";
+export * from "./domains/providers/lcode-api-retry-status.js";
+export * from "./domains/telemetry/lcode-network-debug-status.js";
+export * from "./domains/session/lcode-session-visible-content.js";
+export * from "./domains/extensions/official-mcp-auth.js";
+export * from "./domains/extensions/official-mcp-tool-error.js";
+export * from "./domains/session/conversation-message-projection-policy.js";
+export * from "./domains/session/conversation-share.js";
+export * from "./domains/session/conversation-preview-artifacts.js";
+export * from "./domains/session/lcode-session-task-status.js";
+export * from "./domains/session/lcode-tool-projection-memory.js";
+export * from "./domains/extensions/lcode-slash-command-help.js";
+export * from "./domains/runtime-environment/lcodeEndpoint.js";
+export * from "./domains/providers/official-coding-plan-gateway.js";
+export * from "./protocol/ipc/lcode-source-headers.js";
+export * from "./domains/session/lcode-agent-policy.js";
+export * from "./domains/session/lcode-media-policy.js";
+export * from "./domains/ui-platform/media-preview.js";
+export * from "./domains/extensions/plugin-display-name.js";
+export * from "./domains/session/lcode-agent-runtime.js";
+export * from "./domains/runtime-environment/runtimeEnv.js";
+export * from "./domains/session/dynamic-workflow-feature.js";
+export * from "./domains/session/markdown-artifact-images.js";
+export * from "./protocol/ipc/serviceAuthority.js";
+export * from "./domains/runtime-environment/server-remote.js";
 
 export interface ICredentialStore {
   get(key: string): Promise<string | null>;
@@ -136,23 +137,23 @@ export interface ICredentialStore {
   delete(key: string): Promise<void>;
 }
 
-export * from "./test-ids.js";
-export * from "./test-ids-workflow.js";
-export * from "./channels.js";
-export * from "./storage.js";
-export type { ResourceManagerBridge } from "./resourceManager.js";
-export * from "./oauth.js";
-export * from "./desktopMenu.js";
-export * from "./feedback.js";
-export * from "./e2e-test-bridge.js";
-export * from "./remoteAppConfig.js";
-export * from "./remoteControl.js";
-export * from "./windowWorkspace.js";
-export * from "./remoteControlBridgeFrame.js";
-export * from "./helpAppConfig.js";
-export * from "./remoteAssetInstallMode.js";
-export * from "./onboardingRecord.js";
-export * from "./remoteResourcePackages.js";
+export * from "./domains/ui-platform/test-ids.js";
+export * from "./domains/ui-platform/test-ids-workflow.js";
+export * from "./protocol/ipc/channels.js";
+export * from "./domains/settings/storage.js";
+export type { ResourceManagerBridge } from "./domains/telemetry/resourceManager.js";
+export * from "./domains/providers/oauth.js";
+export * from "./domains/ui-platform/desktopMenu.js";
+export * from "./domains/ui-platform/feedback.js";
+export * from "./domains/ui-platform/e2e-test-bridge.js";
+export * from "./domains/runtime-environment/remoteAppConfig.js";
+export * from "./domains/runtime-environment/remoteControl.js";
+export * from "./domains/ui-platform/windowWorkspace.js";
+export * from "./domains/runtime-environment/remoteControlBridgeFrame.js";
+export * from "./domains/settings/helpAppConfig.js";
+export * from "./domains/runtime-environment/remoteAssetInstallMode.js";
+export * from "./domains/settings/onboardingRecord.js";
+export * from "./domains/runtime-environment/remoteResourcePackages.js";
 export {
   BROWSER_SCREENSHOT_SURFACE_PREPARE_TIMEOUT_MS,
   BROWSER_VIEW_RESTORE_BOOTSTRAP_URL,
@@ -161,14 +162,14 @@ export {
   buildLocalMediaPreviewUrl,
   createOpenInEditorRemoteTarget,
   isSystemBrowserUrl,
-} from "./platform.js";
+} from "./domains/ui-platform/platform.js";
 // Main 浏览器表面与窗口握手使用同一平台契约，公开类型不能只在实现文件内可见。
 export type {
   BrowserViewSurfaceScaleMode,
   DesktopZoomState,
   WindowControlsOverlayMetrics,
   WindowControlsOverlayReadyPayload,
-} from "./platform.js";
+} from "./domains/ui-platform/platform.js";
 export type {
   ArmsCustomEventPayload,
   ConfigureFinalArmsCustomEventE2ERequest,
@@ -177,18 +178,18 @@ export type {
   RendererTelemetryEventPayload,
   TelemetryEventPayload,
   TelemetryRendererContext,
-} from "./telemetry.js";
+} from "./domains/telemetry/telemetry.js";
 export {
   collectTelemetryRendererContext,
   resolveSafeTelemetryHostname,
   sanitizeTelemetryErrorMessage,
   sanitizeTelemetryEventDetail,
-} from "./telemetry.js";
+} from "./domains/telemetry/telemetry.js";
 export type {
   RedactTelemetryTextOptions,
   TelemetryProviderIdentity,
   TelemetryProviderScope,
-} from "./telemetryRedaction.js";
+} from "./domains/telemetry/telemetryRedaction.js";
 export {
   TELEMETRY_SAFE_BUILTIN_MODEL_IDS,
   TELEMETRY_TEXT_MAX_LENGTH,
@@ -197,11 +198,15 @@ export {
   resolveTelemetryModelId,
   resolveTelemetryProviderScope,
   sanitizeTelemetryModelValue,
-} from "./telemetryRedaction.js";
-export * from "./remoteUsageTelemetry.js";
-export * from "./sessionCreateTelemetry.js";
-export type { LaunchMarks } from "./launchMarks.js";
-export { LAUNCH_MARKS_QUERY_KEY, parseLaunchMarks, serializeLaunchMarks } from "./launchMarks.js";
+} from "./domains/telemetry/telemetryRedaction.js";
+export * from "./domains/runtime-environment/remoteUsageTelemetry.js";
+export * from "./domains/session/sessionCreateTelemetry.js";
+export type { LaunchMarks } from "./domains/telemetry/launchMarks.js";
+export {
+  LAUNCH_MARKS_QUERY_KEY,
+  parseLaunchMarks,
+  serializeLaunchMarks,
+} from "./domains/telemetry/launchMarks.js";
 export type {
   CancelPendingRemoteConnectionRequest,
   BindRemoteWorkspaceSessionContextRequest,
@@ -252,7 +257,7 @@ export type {
   UpdateStatePayload,
   WSLDistro,
   LCodeStdioTapDevState,
-} from "./platform.js";
+} from "./domains/ui-platform/platform.js";
 export {
   CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL,
   CUA_PERMISSION_PANEL_DISMISS_CHANNEL,
@@ -263,121 +268,121 @@ export {
   type CuaPermissionPanelState,
   type OpenCuaPermissionOnboardingOptions,
   type PrepareCuaHelperPermissionDragResult,
-} from "./cuaAccessibilitySettings.js";
-export type { LCodeTaskCreateResult } from "./lcode-task-types.js";
-export * from "./lcode-task-types.js";
-export * from "./automation-types.js";
-export * from "./background-task-control-merge.js";
-export * from "./background-task-controls.js";
-export * from "./background-task-notifications.js";
-export * from "./lcode-agent-model-state.js";
-export * from "./task-realtime.js";
-export { formatTimestamp, formatLogPrefix } from "./log-format.js";
-export * from "./model-provider-types.js";
-export * from "./model-provider-family.js";
-export * from "./provider-family-connection-selection.js";
-export * from "./provider-provisioning.js";
-export * from "./provider-provisioning-diagnostics.js";
-export * from "./custom-model-value.js";
-export * from "./model-selection-types.js";
-export * from "./model-selection-key.js";
-export * from "./model-selection.js";
-export * from "./legacy-model-provider-identity.js";
-export * from "./official-glm-model-id.js";
-export * from "./skills-types.js";
-export * from "./skill-sync.js";
-export * from "./mcp-sync.js";
-export * from "./plugin-sync.js";
-export * from "./remote-sync.js";
-export * from "./plugin-types.js";
-export * from "./subagents-types.js";
-export * from "./settings-source.js";
-export * from "./settings-errors.js";
-export * from "./app-runtime-preferences.js";
-export * from "./capabilityExposure.js";
-export * from "./command-types.js";
-export * from "./plugin-marketplaces.js";
-export * from "./plugin-identity.js";
-export * from "./lineChangeStat.js";
-export * from "./process-names.js";
-export * from "./mcp.js";
-export * from "./runtime-tool-runtime.js";
-export * from "./git.js";
-export * from "./gitWorkingTreeFingerprint.js";
-export * from "./gitPublish.js";
-export * from "./gitNetwork.js";
-export * from "./gitWorkspaceOperations.js";
-export * from "./gitConflicts.js";
-export * from "./gitIntegration.js";
-export * from "./gitHistory.js";
-export * from "./gitHistoryReset.js";
-export * from "./gitCommitReview.js";
-export * from "./gitReviewWorkspace.js";
-export * from "./assistant-message-parts.js";
-export * from "./lcodePersistedMessageMerge.js";
-export * from "./tool-call-summary.js";
-export * from "./tool-identity.js";
-export * from "./streaming-tool-input-preview.js";
-export * from "./tool-plan-adapter.js";
-export * from "./permission-request-preview.js";
-export * from "./settings-sync.js";
-export * from "./uuid.js";
-export * from "./usage-stats.js";
-export * from "./forceUpdate.js";
-export * from "./intranetDefaults.js";
-export * from "./hooks.js";
-export * from "./openrouter-attribution.js";
-export * from "./workspaceSessionRestore.js";
-export * from "./skill-scan-policy.js";
+} from "./domains/settings/cuaAccessibilitySettings.js";
+export type { LCodeTaskCreateResult } from "./domains/session/lcode-task-types.js";
+export * from "./domains/session/lcode-task-types.js";
+export * from "./domains/session/automation-types.js";
+export * from "./domains/session/background-task-control-merge.js";
+export * from "./domains/session/background-task-controls.js";
+export * from "./domains/session/background-task-notifications.js";
+export * from "./domains/providers/lcode-agent-model-state.js";
+export * from "./domains/session/task-realtime.js";
+export { formatTimestamp, formatLogPrefix } from "./domains/telemetry/log-format.js";
+export * from "./domains/providers/model-provider-types.js";
+export * from "./domains/providers/model-provider-family.js";
+export * from "./domains/providers/provider-family-connection-selection.js";
+export * from "./domains/providers/provider-provisioning.js";
+export * from "./domains/providers/provider-provisioning-diagnostics.js";
+export * from "./domains/providers/custom-model-value.js";
+export * from "./domains/providers/model-selection-types.js";
+export * from "./domains/providers/model-selection-key.js";
+export * from "./domains/providers/model-selection.js";
+export * from "./domains/providers/legacy-model-provider-identity.js";
+export * from "./domains/providers/official-glm-model-id.js";
+export * from "./domains/extensions/skills-types.js";
+export * from "./domains/extensions/skill-sync.js";
+export * from "./domains/extensions/mcp-sync.js";
+export * from "./domains/extensions/plugin-sync.js";
+export * from "./domains/extensions/remote-sync.js";
+export * from "./domains/extensions/plugin-types.js";
+export * from "./domains/extensions/subagents-types.js";
+export * from "./domains/settings/settings-source.js";
+export * from "./domains/settings/settings-errors.js";
+export * from "./domains/settings/app-runtime-preferences.js";
+export * from "./domains/session/capabilityExposure.js";
+export * from "./domains/extensions/command-types.js";
+export * from "./domains/extensions/plugin-marketplaces.js";
+export * from "./domains/extensions/plugin-identity.js";
+export * from "./domains/workspace-git/lineChangeStat.js";
+export * from "./domains/telemetry/process-names.js";
+export * from "./domains/extensions/mcp.js";
+export * from "./domains/runtime-environment/runtime-tool-runtime.js";
+export * from "./domains/workspace-git/git.js";
+export * from "./domains/workspace-git/gitWorkingTreeFingerprint.js";
+export * from "./domains/workspace-git/gitPublish.js";
+export * from "./domains/workspace-git/gitNetwork.js";
+export * from "./domains/workspace-git/gitWorkspaceOperations.js";
+export * from "./domains/workspace-git/gitConflicts.js";
+export * from "./domains/workspace-git/gitIntegration.js";
+export * from "./domains/workspace-git/gitHistory.js";
+export * from "./domains/workspace-git/gitHistoryReset.js";
+export * from "./domains/workspace-git/gitCommitReview.js";
+export * from "./domains/workspace-git/gitReviewWorkspace.js";
+export * from "./domains/session/assistant-message-parts.js";
+export * from "./domains/session/lcodePersistedMessageMerge.js";
+export * from "./domains/session/tool-call-summary.js";
+export * from "./domains/session/tool-identity.js";
+export * from "./domains/session/streaming-tool-input-preview.js";
+export * from "./domains/session/tool-plan-adapter.js";
+export * from "./domains/session/permission-request-preview.js";
+export * from "./domains/settings/settings-sync.js";
+export * from "./domains/ui-platform/uuid.js";
+export * from "./domains/session/usage-stats.js";
+export * from "./domains/settings/forceUpdate.js";
+export * from "./domains/runtime-environment/intranetDefaults.js";
+export * from "./domains/extensions/hooks.js";
+export * from "./domains/providers/openrouter-attribution.js";
+export * from "./domains/session/workspaceSessionRestore.js";
+export * from "./domains/extensions/skill-scan-policy.js";
 export * from "./browser-use/index.js";
 export {
   parseSubagentMarkdownSelection,
   formatSubagentMarkdownModel,
-} from "./subagent-markdown-selection.js";
-export * from "./memoryDiagnostics.js";
-export * from "./database-startup.js";
-export * from "./startupAnimation.js";
-export * from "./processResourceTelemetry.js";
-export * from "./execution-state.js";
+} from "./domains/extensions/subagent-markdown-selection.js";
+export * from "./domains/telemetry/memoryDiagnostics.js";
+export * from "./domains/settings/database-startup.js";
+export * from "./domains/ui-platform/startupAnimation.js";
+export * from "./domains/telemetry/processResourceTelemetry.js";
+export * from "./domains/session/execution-state.js";
 
-export { bashOutputDisplaySchema } from "./bash-output-display.js";
+export { bashOutputDisplaySchema } from "./domains/session/bash-output-display.js";
 
-export * from "./localTtft.js";
-export * from "./pluginStoreOrder.js";
-export * from "./plugin-icon.js";
-export * from "./clientConfig.js";
-export * from "./pluginStoreOrdering.js";
-export * from "./session-debug.js";
-export { redactFeedbackText } from "./feedbackPrivacy.js";
+export * from "./domains/session/localTtft.js";
+export * from "./domains/extensions/pluginStoreOrder.js";
+export * from "./domains/extensions/plugin-icon.js";
+export * from "./domains/settings/clientConfig.js";
+export * from "./domains/extensions/pluginStoreOrdering.js";
+export * from "./domains/session/session-debug.js";
+export { redactFeedbackText } from "./domains/ui-platform/feedbackPrivacy.js";
 
-export type { GitDeleteBranchRequest, GitDeleteBranchResult } from "./git.js";
-export { gitDeleteBranchRequestSchema } from "./gitPublish.js";
-export * from "./goal-evidence.js";
-export * from "./provider-accounts.js";
-export * from "./provider-account-relay.js";
-export * from "./provider-account-quota.js";
-export * from "./provider-api-quota.js";
-export * from "./usage-analytics.js";
-export * from "./networkProxy.js";
-export * from "./model-catalog.js";
-export * from "./provider-account-checkin.js";
-export * from "./sidebarOrganization.js";
-export * from "./provider-routing.js";
-export * from "./legacy-session-recovery.js";
-export * from "./gitManagement.js";
-export * from "./gitAuthentication.js";
-export * from "./gitAgentContext.js";
-export * from "./gitAccountOperation.js";
+export type { GitDeleteBranchRequest, GitDeleteBranchResult } from "./domains/workspace-git/git.js";
+export { gitDeleteBranchRequestSchema } from "./domains/workspace-git/gitPublish.js";
+export * from "./domains/session/goal-evidence.js";
+export * from "./domains/providers/provider-accounts.js";
+export * from "./domains/providers/provider-account-relay.js";
+export * from "./domains/providers/provider-account-quota.js";
+export * from "./domains/providers/provider-api-quota.js";
+export * from "./domains/session/usage-analytics.js";
+export * from "./domains/runtime-environment/networkProxy.js";
+export * from "./domains/providers/model-catalog.js";
+export * from "./domains/providers/provider-account-checkin.js";
+export * from "./domains/workspace-git/sidebarOrganization.js";
+export * from "./domains/providers/provider-routing.js";
+export * from "./domains/session/legacy-session-recovery.js";
+export * from "./domains/workspace-git/gitManagement.js";
+export * from "./domains/workspace-git/gitAuthentication.js";
+export * from "./domains/workspace-git/gitAgentContext.js";
+export * from "./domains/workspace-git/gitAccountOperation.js";
 
-export * from "./tool-artifact-uri.js";
-export * from "./usage-model-aliases.js";
-export * from "./quickConversationWindow.js";
-export * from "./worktreeCreation.js";
-export * from "./provider-execution-policy.js";
-export * from "./privacy-rules.js";
-export * from "./promptManagement.js";
-export * from "./desktopDialog.js";
-export * from "./instructionFileContract.js";
+export * from "./domains/session/tool-artifact-uri.js";
+export * from "./domains/session/usage-model-aliases.js";
+export * from "./domains/ui-platform/quickConversationWindow.js";
+export * from "./domains/workspace-git/worktreeCreation.js";
+export * from "./domains/providers/provider-execution-policy.js";
+export * from "./domains/providers/privacy-rules.js";
+export * from "./domains/session/promptManagement.js";
+export * from "./domains/ui-platform/desktopDialog.js";
+export * from "./domains/extensions/instructionFileContract.js";
 export {
   getProjectPromptFallback,
   listPromptGroups,
@@ -388,4 +393,4 @@ export {
   resolveProjectPromptKey,
   samePromptModel,
   type ProjectPromptPolicy,
-} from "./promptResolution.js";
+} from "./domains/session/promptResolution.js";

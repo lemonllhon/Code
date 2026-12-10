@@ -24,7 +24,7 @@ test(
       '<!doctype html><webview style="width:600px;height:400px" src="data:text/html,<input id=field><title>fixture</title>"></webview>',
     );
     const source = JSON.stringify(
-      resolve(desktopRoot, "src/main/browserView/browserGuestManager.ts").replaceAll("\\", "/"),
+      resolve(desktopRoot, "src/main/browser-view/browserGuestManager.ts").replaceAll("\\", "/"),
     );
     await build({
       stdin: {

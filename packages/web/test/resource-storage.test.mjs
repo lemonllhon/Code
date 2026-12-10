@@ -8,15 +8,15 @@ import { tsImport } from "tsx/esm/api";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 const { createFsStorageCleaner } = await tsImport(
-  "../../services/src/storage/adapters/fsCleaner.ts",
+  "../../services/src/domains/settings/storage/adapters/fsCleaner.ts",
   import.meta.url,
 );
 const { runStorageScan } = await tsImport(
-  "../../services/src/storage/adapters/inProcessScanRunner.ts",
+  "../../services/src/domains/settings/storage/adapters/inProcessScanRunner.ts",
   import.meta.url,
 );
 const { createStorageService } = await tsImport(
-  "../../services/src/storage/app/storageService.ts",
+  "../../services/src/domains/settings/storage/app/storageService.ts",
   import.meta.url,
 );
 

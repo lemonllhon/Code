@@ -4,8 +4,15 @@
 // 命中时走本执行器，未命中回落旧桥（binder 侧回落，随每条命令原生化逐条消失）。
 // 完成定义：原生 handler + L2 闭环 + L3 e2e，且写路径不经旧协议代码。
 import type { CommandEnvelope, CommandResult } from "@lcode/shared/lcode-protocol-v4";
+import {
+  commandAdmissionOf,
+  commandExecutionContextOf,
+  type V4CommandExecutionContext,
+} from "./command-context.js";
 import { NATIVE_HANDLERS } from "./handlers/index.js";
 import type { V4CommandAdmission, V4CommandCoreHost } from "./types.js";
+
+export { commandAdmissionOf, commandExecutionContextOf, type V4CommandExecutionContext };
 
 const SELECTION_SIDE_CHAT_RESTRICTED_COMMANDS = new Set<CommandEnvelope["type"]>([
   "sendGoalCommand",
@@ -62,30 +69,4 @@ export class V4CommandExecutor {
       ...(executionContext ? { __v4ExecutionContext: executionContext } : {}),
     });
   }
-}
-
-interface V4CommandExecutionContext {
-  /** 内部 auto-drain 必须在 reserve 前由 handler 原子校验 Core idle。 */
-  autoDrainPromotion?: true;
-}
-
-type V4AdmittedCommandEnvelope = CommandEnvelope & {
-  __v4Admission?: V4CommandAdmission;
-  __v4ExecutionContext?: V4CommandExecutionContext;
-};
-
-export function commandAdmissionOf(envelope: CommandEnvelope): V4CommandAdmission {
-  return (
-    (envelope as V4AdmittedCommandEnvelope).__v4Admission ?? {
-      admissionSeq: 0,
-      admittedAt: Date.now(),
-      queueItemId: `queue_${envelope.commandId}`,
-    }
-  );
-}
-
-export function commandExecutionContextOf(
-  envelope: CommandEnvelope,
-): V4CommandExecutionContext | undefined {
-  return (envelope as V4AdmittedCommandEnvelope).__v4ExecutionContext;
 }

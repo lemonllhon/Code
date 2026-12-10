@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PermissionBrokerPort, ProjectMemoryEffectPort } from "@lcode/contracts";
 import { memoryEffectWorkspaceKey } from "../../memory/effect-observation.js";
-import { reviewHarness } from "../../memory/review-test-fixtures.js";
+import { reviewHarness } from "../../memory/testing/review-test-fixtures.js";
 import { PermissionService } from "../../permission/service.js";
 import { createToolExecutor } from "../executor/impl.js";
 import { ToolRegistryImpl } from "../registry.js";

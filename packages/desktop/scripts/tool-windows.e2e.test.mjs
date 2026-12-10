@@ -45,7 +45,7 @@ test(
     const source = (file) =>
       JSON.stringify(resolve(desktopRoot, `src/main/${file}`).replaceAll("\\", "/"));
     const chrome = JSON.stringify(
-      resolve(desktopRoot, "src/main/desktopToolWindows.ts").replaceAll("\\", "/"),
+      resolve(desktopRoot, "src/main/windows/desktopToolWindows.ts").replaceAll("\\", "/"),
     );
     await writeFile(
       join(directory, "preload.cjs"),
@@ -61,9 +61,9 @@ test(
         resolveDir: desktopRoot,
         contents: `
     import {app,BrowserWindow,ipcMain,session} from 'electron';
-    import {BrowserGuestManager} from ${source("browserView/browserGuestManager.ts")};
-    import {BrowserTabRecoveryStore} from ${source("browserView/browserTabRecoveryStore.ts")};
-    import {installBrowserRestoreBootstrapProtocol} from ${source("browserView/browserRestoreBootstrapProtocol.ts")};
+    import {BrowserGuestManager} from ${source("browser-view/browserGuestManager.ts")};
+    import {BrowserTabRecoveryStore} from ${source("browser-view/browserTabRecoveryStore.ts")};
+    import {installBrowserRestoreBootstrapProtocol} from ${source("browser-view/browserRestoreBootstrapProtocol.ts")};
     import {configureDesktopToolWindows} from ${chrome};
     app.setPath('userData',${JSON.stringify(join(directory, "profile"))});
     app.disableHardwareAcceleration();

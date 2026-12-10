@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-const base = "../apps/lcode-cli/packages/lemon-workflow-plugin/scripts/";
+const base = "../apps/lcode-cli/plugins/lemon-workflow-plugin/scripts/";
 const { compareSemanticRuns, observeCosts } = await import(base + "insight-evaluation.mjs");
 const { collectEvidence } = await import(base + "insight-evidence.mjs");
 

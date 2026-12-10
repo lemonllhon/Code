@@ -59,7 +59,7 @@ export {
   ProjectMemoryStorageError,
   type ProjectMemoryStorageLocation,
   type ProjectMemoryStorageInput,
-} from "./projectMemoryStorage.js";
+} from "./domains/session/projectMemoryStorage.js";
 export {
   resolveOfficialPluginCacheRoots,
   scanOfficialPluginCacheRoots,

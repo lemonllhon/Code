@@ -5,7 +5,7 @@
 // bootstrap 铸 fault code、UI 反查文案，两侧共享这一份词表避免漂移。
 
 import { z } from "zod";
-import { modelSelectionSchema } from "../model-selection.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 import { WORKFLOW_RUNS_LIMITS } from "./workflow-runs.js";
 
 /**

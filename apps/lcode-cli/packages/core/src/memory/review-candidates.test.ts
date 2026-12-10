@@ -3,7 +3,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ProjectMemoryRecallIndex } from "./recall/project-memory-recall.js";
 import { collectReviewMemoryEvidence } from "./review-memory-evidence.js";
-import { reviewHarness, REVIEW_FIXTURE_MEMORY_ROOT } from "./review-test-fixtures.js";
+import { reviewHarness, REVIEW_FIXTURE_MEMORY_ROOT } from "./testing/review-test-fixtures.js";
 
 test("review shares body relevance without scanning or reading extra targets", async () => {
   const h = reviewHarness();

@@ -9,7 +9,7 @@ import {
   type ProjectMemoryVerification,
 } from "@lcode/contracts";
 import { runAutomaticMemoryReview } from "./automatic-review.js";
-import { oneReviewItem, reviewHarness } from "./review-test-fixtures.js";
+import { oneReviewItem, reviewHarness } from "./testing/review-test-fixtures.js";
 
 function fixture(accept = true) {
   const h = reviewHarness();

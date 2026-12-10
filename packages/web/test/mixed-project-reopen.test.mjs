@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildRemoteWorkspaceIdentity } from "../../shared/src/remote-workspace-identity.ts";
+import { buildRemoteWorkspaceIdentity } from "../../shared/src/domains/runtime-environment/remote-workspace-identity.ts";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(

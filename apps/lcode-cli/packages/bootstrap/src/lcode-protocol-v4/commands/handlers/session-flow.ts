@@ -12,9 +12,8 @@ import {
   type ModelSelection,
   type PromptRunInstruction,
 } from "@lcode/shared";
-import { createModelExecutionContext } from "../../../lcode-protocol/model-execution.js";
-import type { SteerTurnOptions } from "../../../app/types.js";
-import { parseProviderQualifiedModelSelection } from "../../../app/provider-registry-selection.js";
+import { createModelExecutionContext } from "../upstream-deps.js";
+import { parseProviderQualifiedModelSelection, type SteerTurnOptions } from "../upstream-deps.js";
 import type { TurnAttachment } from "@lcode/core";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { inputIntentMetadata } from "../input-intent.js";

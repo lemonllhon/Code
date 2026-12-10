@@ -9,10 +9,10 @@ import {
   lcodeSessionStateSnapshotSchema,
   type LCodeSessionStateSnapshot,
 } from "@lcode/shared";
-import { getLegacyTaskSessionSnapshotPath, setDataBaseDir } from "../src/paths.js";
-import { parseLegacyTaskSessionFile } from "../src/session/legacyTaskSessionFile.js";
-import { TaskIndexRepo } from "../src/session/taskIndexRepo.js";
-import { createLCodeTaskServiceAdapter } from "../src/lcode-agent/lcodeTaskServiceAdapter.js";
+import { getLegacyTaskSessionSnapshotPath, setDataBaseDir } from "#src/foundation/paths.js";
+import { parseLegacyTaskSessionFile } from "#src/domains/session/task-index/legacyTaskSessionFile.js";
+import { TaskIndexRepo } from "#src/domains/session/task-index/taskIndexRepo.js";
+import { createLCodeTaskServiceAdapter } from "#src/domains/session/agent-host/lcodeTaskServiceAdapter.js";
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
   test(`previously imported Claude history becomes a real session for ${clientMode}`, async () => {

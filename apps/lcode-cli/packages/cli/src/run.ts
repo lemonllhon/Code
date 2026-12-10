@@ -16,7 +16,7 @@ import { extractDisallowedToolsArgs, parseGlobalArgs } from "./arguments.js";
 import { createNodeLoggerFactory } from "@lcode/adapters/logging";
 import type { PresentationSurface } from "@lcode/core";
 import type { UiLocale } from "@lcode/i18n";
-import type { RunContext, GlobalOptions } from "@lcode/shared-types";
+import type { RunContext, GlobalOptions } from "./types/cli-runtime-types.js";
 import {
   applyCliRuntimeEnvSanitization,
   loadCliDotenv,

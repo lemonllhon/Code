@@ -11,7 +11,7 @@ import {
   reviewHarness,
   reviewMessage,
   REVIEW_CURRENT_SESSION,
-} from "../../memory/review-test-fixtures.js";
+} from "../../memory/testing/review-test-fixtures.js";
 
 function fixture() {
   const h = reviewHarness();

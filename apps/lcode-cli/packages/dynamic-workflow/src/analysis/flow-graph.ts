@@ -85,9 +85,8 @@ export interface FlowPhase {
 }
 
 /** Terminal node ids. `sink` is the causality graph's sink: the script completed normally. */
-export const FLOW_ENTRY = "entry";
-export const FLOW_SINK = "sink";
-export const FLOW_ABORT = "abort";
+import { FLOW_ABORT, FLOW_ENTRY, FLOW_SINK } from "./constants.js";
+export { FLOW_ABORT, FLOW_ENTRY, FLOW_SINK };
 
 export interface ControlFlowGraph {
   /** Leaf-stream order; detached nodes last (the sweep runs after the main walk). */

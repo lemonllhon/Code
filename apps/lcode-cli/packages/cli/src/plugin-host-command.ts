@@ -9,7 +9,7 @@ import {
   LCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
 } from "@lcode/shared/runtime-env";
 import { LCODE_CUA_OFFICIAL_PLUGIN_ID, LCODE_PLUGIN_ID_ENV_KEY } from "@lcode/shared/mcp";
-import type { RunContext } from "@lcode/shared-types";
+import type { RunContext } from "./types/cli-runtime-types.js";
 
 const HOST_USAGE = `${LCODE_PLUGIN_HOST_COMMAND} <server-path> [-- <server-arg>...]`;
 const LCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER_ENV_KEY =

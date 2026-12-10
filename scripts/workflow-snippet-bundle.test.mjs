@@ -9,8 +9,8 @@ import { stageAgentBundle } from "../packages/desktop/scripts/stage-agent-bundle
 const repoRoot = resolve(import.meta.dirname, "..");
 const TEMP_PREFIX = "lcode-snippet-bundle-";
 const sourceBundle = "apps/lcode-cli/packages/cli/dist/lcode.cjs";
-const lemon = "apps/lcode-cli/packages/lemon-workflow-plugin";
-const cua = "apps/lcode-cli/packages/lcode-cua-plugin";
+const lemon = "apps/lcode-cli/plugins/lemon-workflow-plugin";
+const cua = "apps/lcode-cli/plugins/lcode-cua-plugin";
 
 test("new agent bundle and corrected authoring guidance survive actual staging", async (t) => {
   assert.ok(
@@ -29,11 +29,11 @@ test("new agent bundle and corrected authoring guidance survive actual staging",
   await copyAgentProvenanceInputs(fixtureRoot);
   for (const path of [
     lemon,
-    "apps/lcode-cli/packages/lemon-video-studio-plugin",
+    "apps/lcode-cli/plugins/lemon-video-studio-plugin",
     cua,
-    "apps/lcode-cli/packages/lcode-guide-plugin",
-    "apps/lcode-cli/packages/plugin-creator-plugin",
-    "apps/lcode-cli/packages/skill-creator-plugin",
+    "apps/lcode-cli/plugins/lcode-guide-plugin",
+    "apps/lcode-cli/plugins/plugin-creator-plugin",
+    "apps/lcode-cli/plugins/skill-creator-plugin",
   ])
     await cp(resolve(repoRoot, path), resolve(fixtureRoot, path), { recursive: true });
   const platformKey = `${process.platform}-${process.arch}`;

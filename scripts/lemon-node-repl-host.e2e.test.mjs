@@ -10,7 +10,7 @@ import { chromium } from "playwright-core";
 import { createManagedCdpBrowserRuntime } from "../apps/lcode-cli/packages/adapters/src/browser/index.ts";
 import { createNodeReplBrowserBroker } from "../apps/lcode-cli/packages/bootstrap/src/app/node-repl-browser-broker.ts";
 import { buildNodeReplHostBundle } from "../apps/lcode-cli/packages/node-repl-host/scripts/build.mjs";
-import { buildBrowserUsePluginBundles } from "../apps/lcode-cli/packages/browser-use-plugin/scripts/build.mjs";
+import { buildBrowserUsePluginBundles } from "../apps/lcode-cli/plugins/browser-use-plugin/scripts/build.mjs";
 
 const hostRequire = createRequire(
   new URL("../apps/lcode-cli/packages/node-repl-host/package.json", import.meta.url),
@@ -31,7 +31,7 @@ test(
     const pluginRoot = join(root, "browser-use");
     await mkdir(pluginRoot);
     await cp(
-      resolve(import.meta.dirname, "../apps/lcode-cli/packages/browser-use-plugin/docs"),
+      resolve(import.meta.dirname, "../apps/lcode-cli/plugins/browser-use-plugin/docs"),
       join(pluginRoot, "docs"),
       { recursive: true },
     );

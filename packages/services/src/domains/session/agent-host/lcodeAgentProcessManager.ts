@@ -1,0 +1,1845 @@
+import { resolveLCodeAgentSpawnCwd } from "./lcodeAgentSpawnCwd.js";
+import type { LCodeAgentStorageStartupSnapshot } from "./lcodeAgent.js";
+import {
+  isWindowsLogoffInitFailureExitCode,
+  resolveAgentExitTermination,
+} from "./windowsSessionShutdown.js";
+/* eslint-disable max-lines -- lcodeAgentProcessManager 集中维护 agent 子进程启动、复用、超时回收和 runtime identity，拆分会扩大进程生命周期状态同步面 */
+import { spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { Emitter } from "@lcode/rpc";
+import {
+  runtimeMemoryBudget,
+  RuntimeMemoryBudgetError,
+  withRuntimeHeapLimit,
+  parseRuntimeMemorySample,
+  type RuntimeMemorySample,
+} from "@lcode/shared/node";
+import {
+  parseLCodeProcessDiagnostic,
+  LCODE_AGENT_LIFECYCLE_LOG_MARKER,
+  redactLCodeProcessDiagnostic,
+} from "@lcode/shared/process-diagnostic";
+import {
+  LCODE_AGENT_RUNTIME,
+  LCODE_AGENT_PROVIDER,
+  LCODE_PROMPT_LIBRARY_FILE_ENV,
+  LCODE_RUNTIME_ENV_KEY,
+  lcodeProtocolMethods,
+  lcodeProtocolNotifications,
+  lcodeWorkspaceIdleNotificationParamsSchema,
+  lcodeWorkspaceReadIdleStateResultSchema,
+  resolveWorkspaceKey,
+  resolveLCodeRuntimeEnv,
+  sanitizeLCodeRuntimeEnv,
+} from "@lcode/shared";
+import {
+  findLCodeAgentRuntimeBinary,
+  findLCodeAgentRuntimeNodeBundle,
+} from "#src/domains/runtime-environment/runtime-tools/providerRuntimeResolver.js";
+import { isEffectiveDevelopmentNodeEnv } from "#src/domains/runtime-environment/runtime-tools/nodeEnv.js";
+import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
+import { createAgentStderrTail } from "./agentStderrTail.js";
+import { LCodeProtocolClient } from "./lcodeProtocolClient.js";
+import { LCodeStdioTransport } from "./lcodeStdioTransport.js";
+import { readLCodeStdioTapDevState } from "./lcodeStdioTapDevConfig.js";
+import type { LCodeAgentPresentationSurface } from "./lcodeAgentPresentationSurface.js";
+import { shouldSpawnInDetachedProcessGroup } from "#src/foundation/process/processTreeTerminator.js";
+import type { RuntimeProcessLifecycleReporter } from "#src/foundation/process/runtimeProcessLifecycle.js";
+import { buildAgentWorkspaceIdentityEnv } from "#src/domains/runtime-environment/runtime-tools/agentProxyEnv.js";
+import { buildAgentCompileCacheEnv, readAgentEntrySha256 } from "./lcodeAgentBuildIdentity.js";
+import { getPromptLibraryPath } from "#src/foundation/paths.js";
+
+export interface LCodeAgentCommand {
+  /** 本地配套 CLI bundle 的存储专用 Worker 入口；远端/自定义命令不推断能力。 */
+  storagePreparationEntry?: string;
+  /** 本次部署的 Agent 支持迁移前的启动通知；旧自定义命令保持原协议。 */
+  supportsStorageStartup?: boolean;
+  command: string;
+  args?: string[];
+  cwd?: string;
+  env?: Record<string, string>;
+}
+
+export interface LCodeAgentCommandResolverContext {
+  presentationSurface?: LCodeAgentPresentationSurface;
+  workspacePath: string;
+  workspaceIdentity?: string;
+  workspaceKey: string;
+}
+
+export type LCodeAgentCommandResolver = (
+  context: LCodeAgentCommandResolverContext,
+) => Promise<LCodeAgentCommand | null> | LCodeAgentCommand | null;
+
+export interface LCodeAgentProcessManagerOptions {
+  commandResolver?: LCodeAgentCommandResolver;
+  presentationSurface?: LCodeAgentPresentationSurface;
+  requestTimeoutMs?: number;
+  processLifecycleReporter?: RuntimeProcessLifecycleReporter;
+  /** 仅在 disposeAndWait 已确认进程树退出后结算 Host 所有的外部资源。 */
+  onProcessCleanupCompleted?: (client: LCodeProtocolClient) => Promise<void>;
+  /**
+   * 进程泳道标识。同一 workspace 的不同泳道各走独立 manager 实例；lane 会写入
+   * runtimeIdentity 与 spawn/exit 日志，便于排障区分。
+   * 缺省为 chat 主泳道，不追加任何标记。
+   */
+  lane?: string;
+  /**
+   * 空闲回收阈值：连接上没有请求在飞持续超过该时长，就主动回收整棵进程树，
+   * 下次 getClient 透明重新拉起。只给 plugin / mcp-status 控制面使用；
+   * chat 缺省不回收，反向 Host 请求和数据库启动同样受保护。
+   */
+  idleTimeoutMs?: number;
+  /**
+   * 仅当默认进程 cwd 等于目标 workspace 且该目录不可用时使用。
+   * 业务 workspacePath/workspaceKey 不随 cwd 兜底改变。
+   */
+  spawnFallbackCwd?: string;
+  /**
+   * 每次 spawn agent 子进程前解析的额外环境变量（在 process.env 之后、workspace 变量之前合入）。
+   * 用于把设置页的代理等配置注入子进程；按 spawn 时读取，天然「下次启动生效」。
+   *
+   * context 携带本次 spawn 的 workspace 标识三元组（workspacePath/workspaceIdentity/workspaceKey），
+   * 让 CUA broker 凭据注入能按 workspace 记录 Helper admission（见 services/node.ts 的
+   * cuaProductHelperWorkspaceRegistry）。Helper lifecycle 不再回收或重启已有 Agent。
+   */
+  resolveSpawnEnv?: (context: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    workspaceKey: string;
+  }) => Promise<Record<string, string>> | Record<string, string>;
+  /**
+   * 可选的外部 spawn admission hook。CUA 默认装配不再注入 Helper recovery gate，
+   * 避免 Helper lifecycle 阻塞或间接重启 Agent；保留该通用 hook 供其他产品策略使用。
+   */
+  waitForSpawnAdmission?: (context: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    workspaceKey: string;
+    signal?: AbortSignal;
+  }) => Promise<void> | void;
+}
+
+interface AgentProcessDemand {
+  workspace: boolean;
+  maintenanceRequests: number;
+}
+
+export type AgentStartupSource =
+  | "workspace-initialize"
+  | "conversation-history"
+  | "workspace-presentation"
+  | "draft-create"
+  | "conversation-command"
+  | "attachment"
+  | "command-receipt"
+  | "storage-prepare"
+  | "workspace-maintenance"
+  | "workspace-request";
+
+interface AgentAcquisition {
+  demand: AgentProcessDemand;
+  promise: Promise<LCodeProtocolClient>;
+}
+
+interface ManagedLCodeAgentProcess {
+  demand: AgentProcessDemand;
+  memorySample?: RuntimeMemorySample;
+  releaseMemory?: () => void;
+  client: LCodeProtocolClient;
+  child: ChildProcessWithoutNullStreams;
+  cleanupPromise?: Promise<void>;
+  exited: boolean;
+  firstCleanupReason?: AgentProcessCleanupReason;
+  idleTimer?: ReturnType<typeof setTimeout>;
+  idleRelease?: { probe?: Promise<boolean>; recheck: boolean };
+  readyAt?: number;
+  readyReported: boolean;
+  runtimeIdentity: LCodeAgentRuntimeIdentity;
+  runtimeInstanceId: string;
+  spawned: boolean;
+  startedAt: number;
+  terminationIntent?: AgentProcessTerminationIntent;
+  workspace: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  };
+}
+
+type AgentProcessCleanupReason =
+  | "idle-timeout"
+  | "idle-timeout-retry"
+  | "maintenance-completed"
+  | "maintenance-completed-retry"
+  | "manager-dispose"
+  | "manager-dispose-retry"
+  | "protocol-close"
+  | "request-timeout"
+  | "workspace-dispose"
+  | "workspace-dispose-retry"
+  | "workspace-idle"
+  | "workspace-idle-retry";
+
+interface AgentProcessTerminationIntent {
+  kind: "expected" | "watchdog_recycle";
+  reason: Exclude<AgentProcessCleanupReason, "protocol-close">;
+  requestedAt: number;
+}
+
+const E2E_COVERAGE_PRELOAD_SOURCE = `
+const { takeCoverage } = require("node:v8");
+const { writeFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+const coverageDirectory = process.env.NODE_V8_COVERAGE;
+let coverageFlushStarted = false;
+for (const signal of process.platform === "win32"
+  ? ["SIGINT", "SIGTERM"]
+  : ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  const flushCoverage = () => {
+    if (coverageFlushStarted) return;
+    coverageFlushStarted = true;
+    if (coverageDirectory) {
+      writeFileSync(
+        resolve(coverageDirectory, \`coverage-signal-\${process.pid}.marker\`),
+        signal,
+      );
+    }
+    try {
+      takeCoverage();
+    } catch (error) {
+      if (coverageDirectory) {
+        writeFileSync(
+          resolve(coverageDirectory, \`coverage-signal-error-\${process.pid}.txt\`),
+          error instanceof Error ? error.stack || error.message : String(error),
+        );
+      }
+    }
+    if (process.listenerCount(signal) !== 1) return;
+    setTimeout(() => {
+      process.exit(signal === "SIGINT" ? 130 : signal === "SIGTERM" ? 143 : 129);
+    }, 1000);
+  };
+  process.prependListener(signal, flushCoverage);
+}
+if (coverageDirectory) {
+  writeFileSync(resolve(coverageDirectory, \`coverage-ready-\${process.pid}.marker\`), "");
+}
+`;
+
+function buildE2EAgentCoverageEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const artifactDir = env.LCODE_E2E_ARTIFACT_DIR?.trim();
+  if (env.LCODE_E2E_COVERAGE !== "1" || !artifactDir) {
+    return {};
+  }
+  const directory = resolve(artifactDir, "coverage", "raw", "cli");
+  mkdirSync(directory, { recursive: true });
+  const preloadPath = resolve(directory, "lcode-e2e-coverage-preload.cjs");
+  // CLI bundle 未压缩时解析耗时可能超过 E2E 的早退窗口，普通 shutdown
+  // handler 尚未注册就收到 SIGTERM。用 NODE_OPTIONS preload 在解析 bundle 前接管落盘。
+  writeFileSync(preloadPath, E2E_COVERAGE_PRELOAD_SOURCE, "utf8");
+  const requireOption = `--require=${JSON.stringify(preloadPath)}`;
+  return {
+    NODE_OPTIONS: [env.NODE_OPTIONS?.trim(), requireOption].filter(Boolean).join(" "),
+    NODE_V8_COVERAGE: directory,
+  };
+}
+
+/**
+ * （CLI 重连重订边界）：同一 workspace 的 agent 进程被重建（超时回收/崩溃后
+ * 首个 getClient 重新拉起）。v4 订阅（sessions-index/workspace-config/conversation）
+ * 都活在 CLI 进程内存里，进程换代即失效——订阅方收到本事件后必须重发 subscribe。
+ */
+interface LCodeAgentRuntimeRestartedEvent {
+  workspaceKey: string;
+  runtimeIdentity: LCodeAgentRuntimeIdentity;
+}
+
+export interface LCodeAgentRuntimeLifecycleEvent {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  workspaceKey: string;
+  runtimeIdentity: LCodeAgentRuntimeIdentity;
+  state: "available" | "unavailable";
+}
+
+interface LCodeAgentRuntimeIdentity {
+  generation: number;
+  identity: string;
+  processId?: number;
+  workspaceKey: string;
+  /** 进程泳道标识；chat 主泳道缺省为空。 */
+  lane?: string;
+}
+
+interface LCodeAgentSpawnPreflight {
+  command: string;
+  args: string[];
+  requestedCwd: string;
+  cwd: string;
+  cwdSource: "command" | "workspace" | "workspace-fallback";
+  commandPathKind: "absolute" | "path-search";
+  commandExists: boolean | null;
+  cwdExists: boolean;
+}
+
+const serviceLog = createServiceLogger("lcode-agent");
+
+const log = (...args: unknown[]) => serviceLog.info(undefined, ...args);
+const warnLog = (...args: unknown[]) => serviceLog.warn(undefined, ...args);
+const errorLog = (...args: unknown[]) => serviceLog.error(undefined, ...args);
+
+/** 命令超时后的活性探针上限；探针只判定 client 是否还能服务，不参与运行时健康统计。 */
+const REQUEST_TIMEOUT_LIVENESS_PROBE_MS = 5_000;
+const AGENT_STDERR_TAIL_MAX_LINES = 20;
+const AGENT_STDERR_LINE_MAX_CHARS = 1_000;
+const AGENT_STDERR_SENSITIVE_ASSIGNMENT_PATTERN =
+  /(["']?(?:api[-_]?key|authorization|cookie|credential|password|secret|token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi;
+const AGENT_STDERR_AUTH_SCHEME_PATTERN = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
+const AGENT_STDERR_API_KEY_PATTERN = /\b(sk-)[A-Za-z0-9_-]{16,}\b/gi;
+
+function redactAgentDiagnostic(value: string): string {
+  return (
+    value
+      .replace(AGENT_STDERR_SENSITIVE_ASSIGNMENT_PATTERN, "$1<redacted>")
+      .replace(AGENT_STDERR_AUTH_SCHEME_PATTERN, "$1 <redacted>")
+      // 裸 key 也必须在跨进程诊断和生产日志之前遮盖。
+      .replace(AGENT_STDERR_API_KEY_PATTERN, "$1<redacted>")
+  );
+}
+
+/**
+ * 中文：请求超时不能直接证明协议链路失效，用无副作用的 runtime/capabilities 探活。
+ * 探针自身超时不计入运行时健康（timeoutAffectsRuntimeHealth: false），避免递归回收。
+ */
+async function probeClientLiveness(client: LCodeProtocolClient): Promise<boolean> {
+  try {
+    await client.request(lcodeProtocolMethods.runtimeCapabilities, {}, undefined, {
+      timeoutMs: REQUEST_TIMEOUT_LIVENESS_PROBE_MS,
+      timeoutAffectsRuntimeHealth: false,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const debugLog = (...args: unknown[]) => {
+  if (!isEffectiveDevelopmentNodeEnv()) {
+    return;
+  }
+  serviceLog.debug(undefined, ...args);
+};
+
+function parseArgsJson(raw: string | undefined): string[] | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const parsed = JSON.parse(trimmed) as unknown;
+  if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== "string")) {
+    throw new Error("LCODE_AGENT_SERVER_ARGS_JSON must be a JSON string array");
+  }
+  return parsed;
+}
+
+function findUpward(relativePath: string): string | null {
+  let current = process.cwd();
+  while (true) {
+    const candidate = join(current, relativePath);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return null;
+    }
+    current = parent;
+  }
+}
+
+async function buildLCodeAgentSpawnPreflight(
+  command: LCodeAgentCommand,
+  workspacePath: string,
+  spawnFallbackCwd?: string,
+): Promise<LCodeAgentSpawnPreflight> {
+  const commandPathKind = isAbsolute(command.command) ? "absolute" : "path-search";
+  const requestedCwd = command.cwd ?? workspacePath;
+  const {
+    cwd,
+    usedFallback: shouldUseWorkspaceFallback,
+    cwdExists,
+  } = await resolveLCodeAgentSpawnCwd({ requestedCwd, workspacePath, spawnFallbackCwd });
+  return {
+    command: command.command,
+    args: command.args ?? [],
+    requestedCwd,
+    cwd,
+    cwdSource: shouldUseWorkspaceFallback
+      ? "workspace-fallback"
+      : command.cwd === undefined
+        ? "workspace"
+        : "command",
+    commandPathKind,
+    // Node spawn 的 ENOENT 既可能来自 command 缺失，也可能来自 cwd 缺失。
+    // 生产日志在 spawn 前同时记录两者可见性，避免把工作区路径丢失误判成自动更新丢 binary。
+    commandExists: commandPathKind === "absolute" ? existsSync(command.command) : null,
+    cwdExists,
+  };
+}
+
+function resolveBundledWorkspaceLCodeAgentCommand(
+  context: LCodeAgentCommandResolverContext,
+): LCodeAgentCommand | null {
+  const distEntrypoint = findUpward("apps/lcode-cli/packages/cli/dist/lcode.cjs");
+  if (distEntrypoint) {
+    const useBytecode =
+      process.versions.electron && process.env.LCODE_DESKTOP_AGENT_BYTECODE === "1";
+    const entrypoint = useBytecode
+      ? join(dirname(distEntrypoint), "lcode.bytecode.cjs")
+      : distEntrypoint;
+    // 此同步 command resolver 沿用既有 existsSync 契约；显式试验不能静默回退成 JS。
+    if (useBytecode && !existsSync(entrypoint)) {
+      throw new Error("桌面 Agent 字节码入口缺失，请运行 pnpm build:desktop-agent:bytecode");
+    }
+    return {
+      command: process.execPath,
+      args: [entrypoint, "app-server", "--stdio"],
+      // Worker 与 Electron Node 子进程的 V8 snapshot 可不同；临时存储准备继续用 JS。
+      storagePreparationEntry: distEntrypoint,
+      cwd: context.workspacePath,
+      // 桌面端 host 运行在 Electron utility process 中，process.execPath 指向 Electron Helper。
+      // 这里显式启用 Node 运行模式，避免内置 lcode-agent 被当成 Electron/Chromium 子进程启动并卡在 GPU 初始化。
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    };
+  }
+
+  const sourceEntrypoint = findUpward("apps/lcode-cli/packages/cli/src/main.ts");
+  const tsxEntrypoint = findUpward("node_modules/.bin/tsx");
+  if (!sourceEntrypoint || !tsxEntrypoint) {
+    return null;
+  }
+  return {
+    command: tsxEntrypoint,
+    args: [sourceEntrypoint, "app-server", "--stdio"],
+    cwd: context.workspacePath,
+  };
+}
+
+function resolveDeployedLCodeAgentBinaryCommand(
+  context: LCodeAgentCommandResolverContext,
+): LCodeAgentCommand | null {
+  // 旧 resolver 只识别 LCODE_AGENT_SERVER_COMMAND env 和 monorepo 源码树。
+  // SSH 远端把 lcode-server.cjs 单文件部署到 ~/.lcode/server/，宿主进程的 cwd 不在仓库内、
+  // env 也不会被 ssh exec 继承，即使 lcode-agent 已经部署到 ~/.lcode/server/agents/glm/，
+  // resolver 也找不到，第一次 getClient 就抛 "LCode agent server command is not configured"。
+  // 这里复用 findLCodeAgentRuntimeBinary 的候选链（含 GLM_BINARY_PATH env、
+  // packagedResourcesPath、~/.lcode/server/agents/glm、bundled-agents 等），
+  // 把已部署的原生 binary 当成最终兜底，远端/桌面打包形态都能命中。
+  const binaryPath = findLCodeAgentRuntimeBinary();
+  if (!binaryPath) {
+    return null;
+  }
+  return {
+    command: binaryPath,
+    args: LCODE_AGENT_RUNTIME.spawnArgs,
+    cwd: context.workspacePath,
+  };
+}
+
+function resolveElectronRuntimeLCodeAgentCommand(
+  context: LCodeAgentCommandResolverContext,
+): LCodeAgentCommand | null {
+  // 桌面打包态：host 跑在 Electron utility process 里，process.execPath 指向 Electron Helper，
+  // 它内置的 Node runtime 与 lcode-cli 目标版本一致（Electron 41 = Node 24.x）。
+  // 这里直接用 app 自带的 Electron Node 执行打进 resources/glm 的 lcode.cjs，
+  // 不再随包内置一份独立 Node 二进制（体积从 ~180MB 降到 ~16MB，且跨平台同一份 JS）。
+  // 用 process.versions.electron 作为闸门：远端 SSH/WSL host 由系统 Node 运行、没有 electron，
+  // 会跳过这里继续走原生二进制兜底，桌面/远端两条链路互不影响。
+  if (!process.versions.electron) {
+    return null;
+  }
+  const bundlePath = findLCodeAgentRuntimeNodeBundle();
+  if (!bundlePath) {
+    return null;
+  }
+  return {
+    command: process.execPath,
+    args: [bundlePath, ...LCODE_AGENT_RUNTIME.spawnArgs],
+    storagePreparationEntry: bundlePath,
+    cwd: context.workspacePath,
+    // 关键：必须以纯 Node 模式启动，否则子进程会被当成 Electron/Chromium 子进程卡在 GPU 初始化。
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+  };
+}
+
+export function resolveDefaultLCodeAgentCommand(
+  context: LCodeAgentCommandResolverContext,
+): LCodeAgentCommand | null {
+  // 旧名兼容：ZCODE_AGENT_SERVER_* 是既有宿主/用户覆盖面（specs/brand-migration-lcode.md）。
+  const command =
+    process.env.LCODE_AGENT_SERVER_COMMAND?.trim() ||
+    process.env.ZCODE_AGENT_SERVER_COMMAND?.trim();
+  if (command) {
+    return applyPresentationSurfaceToCommand(
+      {
+        command,
+        args: parseArgsJson(process.env.LCODE_AGENT_SERVER_ARGS_JSON) ??
+          parseArgsJson(process.env.ZCODE_AGENT_SERVER_ARGS_JSON) ?? ["app-server", "--stdio"],
+        cwd:
+          process.env.LCODE_AGENT_SERVER_CWD?.trim() ||
+          process.env.ZCODE_AGENT_SERVER_CWD?.trim() ||
+          context.workspacePath,
+      },
+      context.presentationSurface,
+    );
+  }
+
+  // 顺序：env 显式覆盖 → monorepo dev 源码/dist（dev 改源码立刻生效，不会被远端历史装的 native binary
+  // 抢先匹配）→ 桌面打包态 Electron Node runtime 跑 lcode.cjs → 已部署 native binary（远端 SSH 兜底）。
+  const bundled =
+    resolveBundledWorkspaceLCodeAgentCommand(context) ??
+    resolveElectronRuntimeLCodeAgentCommand(context);
+  return applyPresentationSurfaceToCommand(
+    bundled
+      ? { ...bundled, supportsStorageStartup: true }
+      : resolveDeployedLCodeAgentBinaryCommand(context),
+    context.presentationSurface,
+  );
+}
+
+function applyPresentationSurfaceToCommand(
+  command: LCodeAgentCommand | null,
+  presentationSurface: LCodeAgentCommandResolverContext["presentationSurface"],
+): LCodeAgentCommand | null {
+  if (!command || presentationSurface !== "desktop") {
+    return command;
+  }
+
+  const commandArgs = command.args ?? [];
+  const args: string[] = [];
+  for (let index = 0; index < commandArgs.length; index += 1) {
+    const arg = commandArgs[index]!;
+    if (arg === "--surface") {
+      const nextArg = commandArgs[index + 1];
+      // Bug 原因：旧逻辑无条件消费下一个 token，孤立的 --surface 会把后续
+      // --stdio 等 option 一并吞掉，导致自定义 Agent 命令失去协议启动参数。
+      // 只有明确的非 option value 才属于 --surface；其他 option 继续走原参数链路。
+      if (nextArg !== undefined && !nextArg.startsWith("-")) {
+        index += 1;
+      }
+      continue;
+    }
+    if (arg.startsWith("--surface=")) {
+      continue;
+    }
+    args.push(arg);
+  }
+
+  return {
+    ...command,
+    args: [...args, "--surface", "desktop"],
+  };
+}
+
+function wrapLCodeAgentCommandWithStdioTapDevProxy(
+  command: LCodeAgentCommand,
+  workspaceKey: string,
+): LCodeAgentCommand {
+  const tapState = readLCodeStdioTapDevState();
+  if (!tapState.enabled) {
+    return command;
+  }
+
+  const tapScript = findUpward("scripts/dev/lcode-stdio-tap.mjs");
+  if (!tapScript) {
+    debugLog("LCode stdio tap proxy enabled but script not found");
+    return command;
+  }
+
+  // 开发态 raw stdio 帧数据量和消息流同级，不能打进普通 info 日志。
+  // 这里只在显式开关打开时用旁路 proxy 写盘，生产构建和默认开发路径都不受影响。
+  return {
+    supportsStorageStartup: command.supportsStorageStartup,
+    command: process.execPath,
+    args: [
+      tapScript,
+      "--workspace-key",
+      workspaceKey,
+      "--log-dir",
+      tapState.logDir,
+      "--",
+      command.command,
+      ...(command.args ?? []),
+    ],
+    cwd: command.cwd,
+    env: {
+      ...command.env,
+      ELECTRON_RUN_AS_NODE: "1",
+    },
+  };
+}
+
+export class LCodeAgentProcessManager {
+  private readonly processesByWorkspaceKey = new Map<string, ManagedLCodeAgentProcess>();
+  private readonly ownedProcesses = new Set<ManagedLCodeAgentProcess>();
+  private readonly startingByWorkspaceKey = new Map<
+    string,
+    AgentAcquisition & { workspace: ManagedLCodeAgentProcess["workspace"] }
+  >();
+  private readonly restartGenerationByWorkspaceKey = new Map<string, number>();
+  private readonly runtimeGenerationByWorkspaceKey = new Map<string, number>();
+  private readonly availableRuntimeIdentityByWorkspaceKey = new Map<string, string>();
+  private readonly startAdmissionAbortControllersByWorkspaceKey = new Map<
+    string,
+    Set<AbortController>
+  >();
+  private readonly storageStartupEmitter = new Emitter<{
+    workspaceKey: string;
+    snapshot: LCodeAgentStorageStartupSnapshot;
+  }>();
+  readonly onStorageStartupChanged = this.storageStartupEmitter.event;
+
+  getStorageStartupState(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }): LCodeAgentStorageStartupSnapshot | null {
+    const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
+    return managed?.demand.workspace
+      ? {
+          generation: managed.runtimeIdentity.generation,
+          state: managed.client.storageStartup.snapshot ?? null,
+        }
+      : null;
+  }
+
+  private readonly commandResolver: LCodeAgentCommandResolver;
+  private readonly presentationSurface: LCodeAgentProcessManagerOptions["presentationSurface"];
+  private readonly requestTimeoutMs: number | undefined;
+  private readonly processLifecycleReporter: RuntimeProcessLifecycleReporter | undefined;
+  private readonly onProcessCleanupCompleted: LCodeAgentProcessManagerOptions["onProcessCleanupCompleted"];
+  private readonly resolveSpawnEnv: LCodeAgentProcessManagerOptions["resolveSpawnEnv"];
+  private readonly waitForSpawnAdmission: LCodeAgentProcessManagerOptions["waitForSpawnAdmission"];
+  private readonly spawnFallbackCwd: string | undefined;
+  private readonly lane: string | undefined;
+  private readonly idleTimeoutMs: number | undefined;
+  private readonly runtimeRestartedEmitter = new Emitter<LCodeAgentRuntimeRestartedEvent>();
+  private readonly runtimeLifecycleEmitter = new Emitter<LCodeAgentRuntimeLifecycleEvent>();
+  private disposeAllInFlight: Promise<void> | undefined;
+  private disposed = false;
+
+  /** 进程换代通知（generation>1 时触发）；v4 订阅方据此重订，见 LCodeAgentRuntimeRestartedEvent。 */
+  readonly onRuntimeRestarted = this.runtimeRestartedEmitter.event;
+  /** 进程真实 spawn 后 available，当前 protocol client 关闭后 unavailable。 */
+  readonly onRuntimeLifecycle = this.runtimeLifecycleEmitter.event;
+
+  constructor(options?: LCodeAgentProcessManagerOptions) {
+    this.commandResolver = options?.commandResolver ?? resolveDefaultLCodeAgentCommand;
+    this.presentationSurface = options?.presentationSurface;
+    this.requestTimeoutMs = options?.requestTimeoutMs;
+    this.processLifecycleReporter = options?.processLifecycleReporter;
+    this.onProcessCleanupCompleted = options?.onProcessCleanupCompleted;
+    this.resolveSpawnEnv = options?.resolveSpawnEnv;
+    this.waitForSpawnAdmission = options?.waitForSpawnAdmission;
+    this.spawnFallbackCwd = options?.spawnFallbackCwd;
+    this.lane = options?.lane?.trim() || undefined;
+    this.idleTimeoutMs =
+      options?.idleTimeoutMs && options.idleTimeoutMs > 0 ? options.idleTimeoutMs : undefined;
+  }
+
+  private reportProcessLifecycle(
+    callback: (reporter: RuntimeProcessLifecycleReporter) => void,
+  ): void {
+    const reporter = this.processLifecycleReporter;
+    if (!reporter) {
+      return;
+    }
+
+    try {
+      callback(reporter);
+    } catch (error) {
+      // 进程生命周期上报是旁路观测，临时失败不得阻断 agent 启动或回收。
+      warnLog("LCode agent process lifecycle reporter failed", error);
+    }
+  }
+
+  private clearIdleTimer(managed: ManagedLCodeAgentProcess): void {
+    if (managed.idleTimer) {
+      clearTimeout(managed.idleTimer);
+      delete managed.idleTimer;
+    }
+  }
+
+  /**
+   * 空闲回收：每次在飞请求归零就重置计时；到点时若仍无请求在飞且该进程仍是当前活跃实例，
+   * 主动回收整棵进程树（含挂在其下的 MCP 子进程）。归因为 expected/idle-timeout，
+   * 不会被监控当作崩溃。到点时有新请求在飞则什么都不做，等下一次归零重新计时。
+   */
+  private scheduleIdleReclaim(workspaceKey: string, managed: ManagedLCodeAgentProcess): void {
+    if (!this.idleTimeoutMs || this.disposed || managed.exited) {
+      return;
+    }
+    this.clearIdleTimer(managed);
+    const timer = setTimeout(() => {
+      delete managed.idleTimer;
+      if (this.disposed || managed.exited) {
+        return;
+      }
+      if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) {
+        return;
+      }
+      // 自定义 Agent 的旧启动请求可能先结清，再继续数据库准备；无在飞 RPC 不代表迁移空闲。
+      if (
+        managed.client.pendingOperationRequestCount > 0 ||
+        managed.client.pendingHostRequestCount > 0 ||
+        managed.client.storageStartup.isWaiting
+      ) {
+        return;
+      }
+      log("LCode agent process idle timeout; reclaiming", {
+        workspaceKey,
+        pid: managed.child.pid,
+        runtimeIdentity: managed.runtimeIdentity.identity,
+        idleTimeoutMs: this.idleTimeoutMs,
+      });
+      this.processesByWorkspaceKey.delete(workspaceKey);
+      this.reportRuntimeUnavailable(managed);
+      void this.cleanupManagedProcessWithRetry(
+        managed,
+        "idle-timeout",
+        "idle-timeout-retry",
+        "idle timeout",
+      ).catch(() => undefined);
+    }, this.idleTimeoutMs);
+    // 空闲计时器不能把 host 进程钉在事件循环里。
+    timer.unref?.();
+    managed.idleTimer = timer;
+  }
+
+  private recordTerminationIntent(
+    managed: ManagedLCodeAgentProcess,
+    reason: AgentProcessCleanupReason,
+  ): void {
+    if (managed.firstCleanupReason) {
+      return;
+    }
+    managed.firstCleanupReason = reason;
+    log("LCode agent first cleanup requested", {
+      event: "lcode_agent.close.requested",
+      processId: managed.child.pid,
+      runtimeInstanceId: managed.runtimeInstanceId,
+      runtimeGeneration: managed.runtimeIdentity.generation,
+      lane: this.lane ?? "primary",
+      origin: reason,
+      requestedAt: Date.now(),
+    });
+    if (reason === "protocol-close") {
+      return;
+    }
+    // protocol close 可能是 Agent 崩溃的结果，只有 Host 主动发起的回收
+    // 才能建立退出意图。首次 cleanup 原因是根因事实，后续 app quit 等幂等回收不能
+    // 把已经发生的异常 protocol close 改写成 expected。
+    managed.terminationIntent = {
+      kind: reason === "request-timeout" ? "watchdog_recycle" : "expected",
+      reason,
+      requestedAt: Date.now(),
+    };
+  }
+
+  private reportRuntimeUnavailable(managed: ManagedLCodeAgentProcess): void {
+    const workspaceKey = managed.runtimeIdentity.workspaceKey;
+    if (
+      this.availableRuntimeIdentityByWorkspaceKey.get(workspaceKey) !==
+      managed.runtimeIdentity.identity
+    ) {
+      return;
+    }
+    this.availableRuntimeIdentityByWorkspaceKey.delete(workspaceKey);
+    this.runtimeLifecycleEmitter.fire({
+      workspacePath: managed.workspace.workspacePath,
+      ...(managed.workspace.workspaceIdentity
+        ? { workspaceIdentity: managed.workspace.workspaceIdentity }
+        : {}),
+      workspaceKey,
+      runtimeIdentity: managed.runtimeIdentity,
+      state: "unavailable",
+    });
+  }
+
+  private reportRuntimeAvailable(managed: ManagedLCodeAgentProcess): void {
+    const { runtimeIdentity, workspace } = managed;
+    const { workspaceKey } = runtimeIdentity;
+    if (
+      !managed.spawned ||
+      !managed.demand.workspace ||
+      this.processesByWorkspaceKey.get(workspaceKey) !== managed ||
+      this.availableRuntimeIdentityByWorkspaceKey.get(workspaceKey) === runtimeIdentity.identity
+    ) {
+      return;
+    }
+    this.availableRuntimeIdentityByWorkspaceKey.set(workspaceKey, runtimeIdentity.identity);
+    if (runtimeIdentity.generation > 1) {
+      this.runtimeRestartedEmitter.fire({ workspaceKey, runtimeIdentity });
+    }
+    if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) return;
+    this.runtimeLifecycleEmitter.fire({
+      ...workspace,
+      workspaceKey,
+      runtimeIdentity,
+      state: "available",
+    });
+  }
+
+  private reportStorageStartup(managed: ManagedLCodeAgentProcess): void {
+    const { workspaceKey, generation } = managed.runtimeIdentity;
+    if (!managed.demand.workspace || this.processesByWorkspaceKey.get(workspaceKey) !== managed)
+      return;
+    this.storageStartupEmitter.fire({
+      workspaceKey,
+      snapshot: { generation, state: managed.client.storageStartup.snapshot ?? null },
+    });
+  }
+
+  private reportRuntimeReady(managed: ManagedLCodeAgentProcess): void {
+    if (
+      !managed.spawned ||
+      managed.exited ||
+      managed.readyReported ||
+      managed.readyAt == null ||
+      typeof managed.child.pid !== "number"
+    ) {
+      return;
+    }
+    managed.readyReported = true;
+    this.reportProcessLifecycle((reporter) =>
+      reporter.onReady?.({
+        pid: managed.child.pid!,
+        provider: LCODE_AGENT_PROVIDER,
+        ...(this.lane ? { lane: this.lane } : {}),
+        workspacePath: managed.workspace.workspacePath,
+        readyAt: managed.readyAt!,
+        startupDurationMs: Math.max(0, managed.readyAt! - managed.startedAt),
+        runtimeGeneration: managed.runtimeIdentity.generation,
+        runtimeInstanceId: managed.runtimeInstanceId,
+      }),
+    );
+  }
+
+  private cleanupManagedProcess(
+    managed: ManagedLCodeAgentProcess,
+    reason: AgentProcessCleanupReason,
+    options: { reportError?: boolean } = {},
+  ): Promise<void> {
+    this.recordTerminationIntent(managed, reason);
+    this.clearIdleTimer(managed);
+    if (managed.cleanupPromise) {
+      return managed.cleanupPromise;
+    }
+
+    // protocol close 只会使 client 不再可复用，不代表它对应的
+    // OS 进程已退出。将回收 Promise 绑在 managed process 上，timeout、restart 和
+    // app quit 可以共用同一次幂等回收，Host 也不会丢失已退休进程的所有权。
+    let cleanupCompleted = false;
+    const cleanupPromise = managed.client
+      .disposeAndWait()
+      .then(async () => {
+        // stdio 关闭不证明后台写入结束；复用既有进程树回收成功边界再释放 checkout。
+        await this.onProcessCleanupCompleted?.(managed.client);
+        cleanupCompleted = true;
+        log("LCode agent process cleanup completed", {
+          workspaceKey: managed.runtimeIdentity.workspaceKey,
+          pid: managed.child.pid,
+          runtimeIdentity: managed.runtimeIdentity.identity,
+          reason,
+        });
+      })
+      .finally(() => {
+        if (managed.cleanupPromise === cleanupPromise) {
+          delete managed.cleanupPromise;
+        }
+        if (cleanupCompleted) {
+          managed.releaseMemory?.();
+          this.ownedProcesses.delete(managed);
+        }
+      });
+    managed.cleanupPromise = cleanupPromise;
+    if (options.reportError !== false) {
+      void cleanupPromise.catch((error) => {
+        errorLog("LCode agent process cleanup failed", {
+          workspaceKey: managed.runtimeIdentity.workspaceKey,
+          pid: managed.child.pid,
+          runtimeIdentity: managed.runtimeIdentity.identity,
+          reason,
+          error,
+        });
+      });
+    }
+    return cleanupPromise;
+  }
+
+  private async cleanupManagedProcessForShutdown(managed: ManagedLCodeAgentProcess): Promise<void> {
+    await this.cleanupManagedProcessWithRetry(
+      managed,
+      "manager-dispose",
+      "manager-dispose-retry",
+      "manager dispose",
+    );
+  }
+
+  private async cleanupManagedProcessWithRetry(
+    managed: ManagedLCodeAgentProcess,
+    reason: AgentProcessCleanupReason,
+    retryReason: AgentProcessCleanupReason,
+    retryScope: string,
+  ): Promise<void> {
+    try {
+      // 首次 cleanup 的进程树/exit 观察可能只是中间态；在 retry 成功时，
+      // 首次 rejection 不应提前升级为生产 error 告警。最终失败仍由本方法统一上报一次。
+      await this.cleanupManagedProcess(managed, reason, { reportError: false });
+    } catch (firstError) {
+      // Windows 进程表查询/exit 事件可能短暂落后，首次 cleanup 会误报 root
+      // 残留。restart/app quit 都不能把这种中间态暴露给调用方，需重试一次并复用
+      // transport 内部快照；真实残留会在第二次 cleanup 继续抛出。
+      const cleanupError = firstError as NodeJS.ErrnoException;
+      warnLog(`LCode agent process cleanup retrying during ${retryScope}`, {
+        workspaceKey: managed.runtimeIdentity.workspaceKey,
+        pid: managed.child.pid,
+        runtimeIdentity: managed.runtimeIdentity.identity,
+        cleanupStage: reason,
+        errorName: firstError instanceof Error ? firstError.name || "Error" : "UnknownError",
+        ...(typeof cleanupError.code === "string" ? { errorCode: cleanupError.code } : {}),
+        error: firstError,
+      });
+      try {
+        await this.cleanupManagedProcess(managed, retryReason, { reportError: false });
+      } catch (finalError) {
+        errorLog("LCode agent process cleanup failed", {
+          workspaceKey: managed.runtimeIdentity.workspaceKey,
+          pid: managed.child.pid,
+          runtimeIdentity: managed.runtimeIdentity.identity,
+          reason: retryReason,
+          retryScope,
+          error: finalError,
+        });
+        throw finalError;
+      }
+    }
+  }
+
+  async getClient(
+    params: { workspacePath: string; workspaceIdentity?: string },
+    source: AgentStartupSource = "workspace-request",
+  ): Promise<LCodeProtocolClient> {
+    return this.acquireClient(params, "workspace", source).promise;
+  }
+
+  async releaseIdleWorkspace(params: ManagedLCodeAgentProcess["workspace"]): Promise<boolean> {
+    const workspaceKey = resolveWorkspaceKey(params);
+    const managed = this.processesByWorkspaceKey.get(workspaceKey);
+    if (!managed?.demand.workspace || managed.client.transportKind !== "stdio") return false;
+    managed.idleRelease ??= { recheck: false };
+    return this.checkIdleWorkspaceRelease(managed);
+  }
+
+  cancelIdleWorkspaceRelease(params: ManagedLCodeAgentProcess["workspace"]): void {
+    const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
+    if (managed) delete managed.idleRelease;
+  }
+
+  hasLiveOrStartingRuntime(params: ManagedLCodeAgentProcess["workspace"]): boolean {
+    const key = resolveWorkspaceKey(params);
+    const existing = this.processesByWorkspaceKey.get(key);
+    return Boolean((existing && !existing.child.killed) || this.startingByWorkspaceKey.has(key));
+  }
+
+  listLiveWorkspaces(): Array<ManagedLCodeAgentProcess["workspace"]> {
+    return [...this.processesByWorkspaceKey.values()]
+      .filter((managed) => !managed.child.killed && managed.demand.workspace)
+      .map((managed) => managed.workspace);
+  }
+
+  private async checkIdleWorkspaceRelease(managed: ManagedLCodeAgentProcess): Promise<boolean> {
+    const intent = managed.idleRelease;
+    if (!intent) return false;
+    if (intent.probe) {
+      intent.recheck = true;
+      return intent.probe;
+    }
+    const { workspaceKey } = managed.runtimeIdentity;
+    const { client } = managed;
+    const canProbe = () =>
+      !this.disposed &&
+      managed.idleRelease === intent &&
+      this.processesByWorkspaceKey.get(workspaceKey) === managed &&
+      !client.isDisposed &&
+      !client.storageStartup.isWaiting &&
+      managed.demand.maintenanceRequests === 0 &&
+      client.pendingOperationRequestCount === 0 &&
+      client.pendingHostRequestCount === 0;
+    if (!canProbe()) return false;
+    const probe = async () => {
+      do {
+        intent.recheck = false;
+        const activityRevision = client.operationActivityRevision;
+        const result = await client
+          .request(
+            lcodeProtocolMethods.workspaceReadIdleState,
+            {},
+            lcodeWorkspaceReadIdleStateResultSchema,
+            { lifecycle: "observation" },
+          )
+          .catch(() => null);
+        if (!canProbe()) return false;
+        // 首查繁忙后由实际收尾事件触发复查。任一探测期间到达的工作需求使旧答复失效。
+        if (result?.idle && client.operationActivityRevision === activityRevision) {
+          delete managed.idleRelease;
+          this.processesByWorkspaceKey.delete(workspaceKey);
+          this.reportRuntimeUnavailable(managed);
+          await this.cleanupManagedProcessWithRetry(
+            managed,
+            "workspace-idle",
+            "workspace-idle-retry",
+            "workspace idle release",
+          );
+          return true;
+        }
+        debugLog("Workspace Agent idle release deferred", {
+          runtimeGeneration: managed.runtimeIdentity.generation,
+          reason: !result ? "probe-unavailable" : result.idle ? "new-activity" : "cli-busy",
+        });
+      } while (intent.recheck);
+      return false;
+    };
+    intent.probe = probe();
+    try {
+      return await intent.probe;
+    } finally {
+      delete intent.probe;
+    }
+  }
+
+  private resumeIdleWorkspaceRelease(managed: ManagedLCodeAgentProcess): void {
+    if (!managed.idleRelease) return;
+    void this.checkIdleWorkspaceRelease(managed).catch((error: unknown) =>
+      debugLog("Workspace Agent idle release did not settle", { error }),
+    );
+  }
+
+  async withMaintenanceClient<T>(
+    params: ManagedLCodeAgentProcess["workspace"],
+    run: (client: LCodeProtocolClient) => Promise<T>,
+  ): Promise<T> {
+    const { demand, promise } = this.acquireClient(params, "maintenance", "workspace-maintenance");
+    try {
+      return await run(await promise);
+    } finally {
+      demand.maintenanceRequests--;
+      const workspaceKey = resolveWorkspaceKey(params);
+      const managed = this.processesByWorkspaceKey.get(workspaceKey);
+      // 根因：工作树维护冷启动沿用聊天驻留路径，维护结束后没有所有者收尾。
+      // 只回收该请求所属的维护代；运行中的正常需求可以接管同一进程。
+      if (!demand.workspace && demand.maintenanceRequests === 0 && managed?.demand === demand) {
+        this.processesByWorkspaceKey.delete(workspaceKey);
+        await this.cleanupManagedProcessWithRetry(
+          managed,
+          "maintenance-completed",
+          "maintenance-completed-retry",
+          "worktree maintenance",
+        ).catch(() => undefined);
+      } else if (managed?.demand === demand && demand.maintenanceRequests === 0) {
+        this.resumeIdleWorkspaceRelease(managed);
+      }
+    }
+  }
+
+  private acquireClient(
+    params: ManagedLCodeAgentProcess["workspace"],
+    purpose: "workspace" | "maintenance",
+    source: AgentStartupSource,
+  ): AgentAcquisition {
+    if (this.disposed) {
+      throw new Error("LCode agent process manager is disposed.");
+    }
+    const workspaceKey = resolveWorkspaceKey(params);
+    const registerDemand = (demand: AgentProcessDemand) => {
+      if (purpose === "workspace") demand.workspace = true;
+      else demand.maintenanceRequests++;
+    };
+    const existing = this.processesByWorkspaceKey.get(workspaceKey);
+    if (existing && !existing.child.killed) {
+      const adopted = purpose === "workspace" && !existing.demand.workspace;
+      registerDemand(existing.demand);
+      existing.client.noteOperationActivity();
+      if (adopted) {
+        this.reportRuntimeAvailable(existing);
+        this.reportStorageStartup(existing);
+      }
+      return { demand: existing.demand, promise: Promise.resolve(existing.client) };
+    }
+
+    const starting = this.startingByWorkspaceKey.get(workspaceKey);
+    if (starting) {
+      registerDemand(starting.demand);
+      const waitStartedAt = Date.now();
+      log("LCode agent process start already in progress", {
+        workspaceKey,
+        startupSource: source,
+      });
+      return {
+        demand: starting.demand,
+        promise: starting.promise.then((client) => {
+          log("LCode agent process start wait completed", {
+            workspaceKey,
+            durationMs: Date.now() - waitStartedAt,
+          });
+          return client;
+        }),
+      };
+    }
+
+    // agent 启动前置后，host warmup 和 UI 首次 readWorkspacePresentation/sendPrompt
+    // 可能同时进入 getClient。这里按 workspaceKey 收敛启动中的 promise，避免同一工作区重复 spawn。
+    const startGeneration = this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0;
+    const admissionAbortController = new AbortController();
+    let controllers = this.startAdmissionAbortControllersByWorkspaceKey.get(workspaceKey);
+    if (!controllers) {
+      controllers = new Set<AbortController>();
+      this.startAdmissionAbortControllersByWorkspaceKey.set(workspaceKey, controllers);
+    }
+    controllers.add(admissionAbortController);
+    const demand: AgentProcessDemand = { workspace: false, maintenanceRequests: 0 };
+    registerDemand(demand);
+    const startPromise = this.startClient(
+      params,
+      workspaceKey,
+      startGeneration,
+      admissionAbortController.signal,
+      demand,
+      source,
+    );
+    const promise = startPromise.finally(() => {
+      controllers.delete(admissionAbortController);
+      if (controllers.size === 0) {
+        this.startAdmissionAbortControllersByWorkspaceKey.delete(workspaceKey);
+      }
+      if (this.startingByWorkspaceKey.get(workspaceKey) === startup) {
+        this.startingByWorkspaceKey.delete(workspaceKey);
+      }
+    });
+    const startup = { workspace: params, promise, demand };
+    this.startingByWorkspaceKey.set(workspaceKey, startup);
+    return startup;
+  }
+
+  /**
+   * 只读取已经登记的 runtime client；被动 observer 使用本入口避免 getClient 的隐式 spawn。
+   */
+  getExistingClient(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }): LCodeProtocolClient | undefined {
+    const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
+    return managed?.demand.workspace && !managed.child.killed ? managed.client : undefined;
+  }
+
+  /** 生命周期：包含在途启动与尚未结算的退休 owner，不能用复用池替代。 */
+  getOwnedProcessOwner(client: LCodeProtocolClient) {
+    const managed = [...this.ownedProcesses].find((managed) => managed.client === client);
+    if (!managed) return undefined;
+    // 必须从实际 client 取冻结代际；workspace 复用池可能已经指向另一个进程。
+    return {
+      runtimeInstanceId: managed.runtimeInstanceId,
+      runtimeGeneration: managed.runtimeIdentity.generation,
+      startedAt: managed.startedAt,
+      workspacePath: managed.workspace.workspacePath,
+      workspaceIdentity: managed.workspace.workspaceIdentity,
+      pid: managed.child.pid,
+    };
+  }
+
+  /** 删除恢复读取完整 owner 集合；结算失败的退休实例仍须由原 owner 完成清理。 */
+  hasOwnedProcessOwner(owner: {
+    runtimeInstanceId: string;
+    runtimeGeneration: number;
+    startedAt: number;
+  }): boolean {
+    return [...this.ownedProcesses].some(
+      (managed) =>
+        managed.runtimeInstanceId === owner.runtimeInstanceId &&
+        managed.runtimeIdentity.generation === owner.runtimeGeneration &&
+        managed.startedAt === owner.startedAt,
+    );
+  }
+
+  /** 生命周期：包含在途启动与尚未结算的退休 owner，不能用复用池替代。 */
+  listOwnedWorkspaceTargets(): ManagedLCodeAgentProcess["workspace"][] {
+    // 复用池不包含正在退出/结算失败的旧实例；目录生命周期必须读取真正的 owner 集合。
+    return [
+      ...[...this.ownedProcesses].map((managed) => managed.workspace),
+      ...[...this.startingByWorkspaceKey.values()].map((starting) => starting.workspace),
+    ];
+  }
+
+  /** 只读进程归属计数，不把遥测变成第二份准入状态。 */
+  getResourceCounts(): { live: number; starting: number; retiring: number; protected: number } {
+    const owned = [...this.ownedProcesses];
+    return {
+      live: owned.filter((entry) => !entry.exited).length,
+      starting: this.startingByWorkspaceKey.size,
+      retiring: owned.filter((entry) => entry.firstCleanupReason !== undefined).length,
+      protected: owned.filter(
+        (entry) =>
+          entry.client.pendingOperationRequestCount > 0 ||
+          entry.client.pendingHostRequestCount > 0 ||
+          entry.client.storageStartup.isWaiting,
+      ).length,
+    };
+  }
+
+  /** 资源管理器：当前仍存活的受管 runtime（pid + workspace + client） */
+  listManagedProcesses(): Array<{
+    pid: number;
+    workspacePath: string;
+    workspaceIdentity?: string;
+    lane?: string;
+    client: LCodeProtocolClient;
+  }> {
+    const result: Array<{
+      pid: number;
+      workspacePath: string;
+      workspaceIdentity?: string;
+      lane?: string;
+      client: LCodeProtocolClient;
+    }> = [];
+    for (const managed of this.processesByWorkspaceKey.values()) {
+      if (managed.exited || managed.child.killed || typeof managed.child.pid !== "number") continue;
+      result.push({
+        pid: managed.child.pid,
+        workspacePath: managed.workspace.workspacePath,
+        ...(managed.workspace.workspaceIdentity
+          ? { workspaceIdentity: managed.workspace.workspaceIdentity }
+          : {}),
+        ...(this.lane ? { lane: this.lane } : {}),
+        client: managed.client,
+      });
+    }
+    return result;
+  }
+
+  /** Agent service 首次通过 provider/model 门禁后调用；同一 runtime 只上报一次。 */
+  markReady(
+    params: { workspacePath: string; workspaceIdentity?: string },
+    client: LCodeProtocolClient,
+  ): void {
+    const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
+    if (!managed || managed.client !== client || managed.readyAt != null || managed.exited) {
+      return;
+    }
+    managed.readyAt = Date.now();
+    // getClient 可能早于 ChildProcess 的异步 spawn 事件返回，也可能在 await 期间
+    // 被新 runtime 替换。只给返回该 entry 的进程标 ready，并由 spawn 回调保证 start → ready 顺序。
+    this.reportRuntimeReady(managed);
+  }
+
+  private async startClient(
+    params: {
+      workspacePath: string;
+      workspaceIdentity?: string;
+    },
+    workspaceKey: string,
+    startGeneration: number,
+    admissionSignal: AbortSignal,
+    demand: AgentProcessDemand,
+    startupSource: AgentStartupSource,
+  ): Promise<LCodeProtocolClient> {
+    const startStartedAt = Date.now();
+    const resolveCommandStartedAt = Date.now();
+    const command = await this.commandResolver({
+      ...params,
+      ...(this.presentationSurface ? { presentationSurface: this.presentationSurface } : {}),
+      workspaceKey,
+    });
+    const resolveCommandDurationMs = Date.now() - resolveCommandStartedAt;
+    if (!command) {
+      throw new Error(
+        "LCode agent server command is not configured. Set LCODE_AGENT_SERVER_COMMAND before integration.",
+      );
+    }
+    if (admissionSignal.aborted) {
+      throw admissionSignal.reason ?? new Error("LCode agent process start was cancelled.");
+    }
+    const effectiveCommand = wrapLCodeAgentCommandWithStdioTapDevProxy(command, workspaceKey);
+
+    // Helper recovery 可能在 command resolve 期间开始；先等待一次，确保 env 使用恢复后的凭据。
+    await this.waitForSpawnAdmission?.({ ...params, workspaceKey, signal: admissionSignal });
+    admissionSignal.throwIfAborted();
+
+    // 摘要、路径探测和环境配置各有独立来源。串行等待会把冷启动的磁盘和设置读取耗时叠加。
+    const preparationStartedAt = Date.now();
+    const [agentEntrySha256, spawnPreflight, resolvedSpawnEnv] = await Promise.all([
+      readAgentEntrySha256(command),
+      buildLCodeAgentSpawnPreflight(effectiveCommand, params.workspacePath, this.spawnFallbackCwd),
+      this.resolveSpawnEnv?.({ ...params, workspaceKey }),
+    ]);
+    // 设置页代理等环境覆盖继承的同名变量，部署命令的 env 仍有最高优先级。
+    const spawnEnv = resolvedSpawnEnv ?? {};
+    log("LCode agent command resolved", {
+      workspaceKey,
+      command: command.command,
+      effectiveCommand: effectiveCommand.command,
+      resolveCommandDurationMs,
+      agentEntrySha256,
+      preparationDurationMs: Date.now() - preparationStartedAt,
+    });
+
+    if (this.disposed) {
+      // app 正在关闭时，启动中的 warmup 可能刚完成 command/env resolve。
+      // 这时继续 spawn 会绕过 disposeAllAndWait 的快照，重新制造一个无人托管的 agent 进程。
+      throw new Error("LCode agent process manager is disposed.");
+    }
+    if ((this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0) !== startGeneration) {
+      // 切模型会重启单个 workspace。旧启动请求如果在重启后才恢复，
+      // 不能继续 spawn 并写回进程池，否则新配置会被旧 agent 覆盖。
+      throw new Error("LCode agent process start was cancelled.");
+    }
+    admissionSignal.throwIfAborted();
+    // env resolve 本身是异步的，恢复屏障可能在这段时间重新关闭；必须在 spawn 前
+    // 再等待并复查代际，不能只依赖第一次 admission。
+    await this.waitForSpawnAdmission?.({ ...params, workspaceKey, signal: admissionSignal });
+    if (this.disposed) {
+      throw new Error("LCode agent process manager is disposed.");
+    }
+    if ((this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0) !== startGeneration) {
+      throw new Error("LCode agent process start was cancelled.");
+    }
+    // app 以本地开发方式启动时，让 agent 子进程也带上 LCODE_RUNTIME_ENV=development；
+    // 不再传 NODE_ENV，避免用户 shell/runtime 变量影响 LCode 运行模式或泄漏到 Bash 工具。
+    const runtimeEnv = resolveLCodeRuntimeEnv(process.env);
+    log("LCode agent spawn preflight", {
+      workspaceKey,
+      spawnPreflight,
+    });
+    const spawnRequestedAt = Date.now();
+    // 内存预留必须由进程 owner 持有到整棵树完成回收；不能由超时或 UI 解绑提前释放。
+    const inheritedNodeOptions =
+      effectiveCommand.env?.NODE_OPTIONS ?? spawnEnv.NODE_OPTIONS ?? process.env.NODE_OPTIONS;
+    // 管理泳道不执行聊天回合；共享高档堆预留会抢占打开真实会话所需的启动容量。
+    const memoryRole = this.lane ? "auxiliary-agent" : "agent";
+    const memoryLease = await runtimeMemoryBudget
+      .acquire(memoryRole, {
+        nodeOptions: inheritedNodeOptions,
+      })
+      .catch((error: unknown) => {
+        if (error instanceof RuntimeMemoryBudgetError) {
+          // 原错误仅有建议重试的文案，无法区分系统压力与未兑现预留；只记录有界数值。
+          warnLog("LCode agent memory budget refused", {
+            startupSource,
+            role: memoryRole,
+            lane: this.lane ?? "primary",
+            reason: error.reason,
+            decision: error.decision,
+          });
+        }
+        throw error;
+      });
+    try {
+      // 预算探测包含异步 IO；期间 Helper admission 可能换代，spawn 前仍须通过原屏障。
+      await this.waitForSpawnAdmission?.({ ...params, workspaceKey, signal: admissionSignal });
+    } catch (error) {
+      memoryLease.release();
+      throw error;
+    }
+    if (
+      this.disposed ||
+      admissionSignal.aborted ||
+      (this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0) !== startGeneration
+    ) {
+      memoryLease.release();
+      throw new Error("LCode agent process start was cancelled.");
+    }
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = spawn(effectiveCommand.command, spawnPreflight.args, {
+        cwd: spawnPreflight.cwd,
+        // agent 可能再派生实际 runtime/MCP 子进程。POSIX 下让 wrapper 进入独立进程组，
+        // 关闭时才能按进程树整体回收；Windows 保持非 detached，交给 taskkill /T 处理。
+        detached: shouldSpawnInDetachedProcessGroup(),
+        env: {
+          ...sanitizeLCodeRuntimeEnv(process.env),
+          [LCODE_RUNTIME_ENV_KEY]: runtimeEnv,
+          ...spawnEnv,
+          ...effectiveCommand.env,
+          ...buildAgentCompileCacheEnv(effectiveCommand, { ...process.env, ...spawnEnv }),
+          [LCODE_PROMPT_LIBRARY_FILE_ENV]: getPromptLibraryPath(),
+          NODE_OPTIONS: withRuntimeHeapLimit(inheritedNodeOptions, memoryLease.heapMb),
+          // 身份/隔离语义使用 workspaceIdentity；cwd 继续使用 workspacePath。
+          ...buildAgentWorkspaceIdentityEnv(params.workspaceIdentity),
+          ...buildE2EAgentCoverageEnv(),
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+        // stdio Agent 是后台进程；仅重定向 pipe 不会隐藏 Windows 控制台，可能累积外部终端标签。
+        // 与命令执行器/MCP 的隐藏启动保持一致，保留原进程复用和按 owner 回收边界。
+        windowsHide: true,
+      });
+    } catch (error) {
+      memoryLease.release();
+      throw error;
+    }
+    const startedAt = Date.now();
+    const stderrTail = createAgentStderrTail({
+      maxLines: AGENT_STDERR_TAIL_MAX_LINES,
+      maxLineChars: AGENT_STDERR_LINE_MAX_CHARS,
+      redact: redactAgentDiagnostic,
+    });
+    let memoryPressureReported = false;
+    log("LCode agent memory budget admitted", {
+      startupSource,
+      role: memoryRole,
+      lane: this.lane ?? "primary",
+      heapMb: memoryLease.heapMb,
+      reservationBytes: memoryLease.reservationBytes,
+      decision: memoryLease.decision,
+    });
+    const transport = new LCodeStdioTransport(child, {
+      onStderrLine: (line) => {
+        const memory = parseRuntimeMemorySample(line);
+        if (memory && memory.pid === child.pid) {
+          managed.memorySample = memory;
+          if (!managed.exited) memoryLease.observeRss?.(memory.rssBytes);
+          const pressure = memory.heapUsedBytes / Math.max(1, memory.heapLimitBytes);
+          if (!memoryPressureReported && pressure >= 0.85) {
+            memoryPressureReported = true;
+            warnLog("LCode agent heap pressure", { pid: child.pid, memory });
+          } else if (pressure < 0.7) memoryPressureReported = false;
+          return;
+        }
+        const diagnostic = parseLCodeProcessDiagnostic(line);
+        if (diagnostic && typeof child.pid === "number") {
+          // 根因：只保存 exit tail 会漏掉存活 runtime 的异常；此旁路不依赖 debug 开关。
+          // 身份绑定创建时的 child，不能查当前 workspace，避免重启后的迟到事件串进程。
+          this.reportProcessLifecycle((reporter) =>
+            reporter.onException?.({
+              pid: child.pid!,
+              provider: LCODE_AGENT_PROVIDER,
+              ...(this.lane ? { lane: this.lane } : {}),
+              workspacePath: params.workspacePath,
+              runtimeGeneration,
+              runtimeInstanceId,
+              diagnostic: redactLCodeProcessDiagnostic(diagnostic, redactAgentDiagnostic),
+              ...(agentEntrySha256 ? { agentEntrySha256 } : {}),
+            }),
+          );
+          return;
+        }
+        stderrTail.append(line);
+        debugLog(line);
+      },
+      ownedProcessStartedAtMs: spawnRequestedAt,
+      // POSIX 下 child 由本 manager 以 detached=true 启动，pid 同时就是 Host
+      // 拥有的独立 PGID；异常 root exit 后 cleanup 仍可按组回收同组后代。
+      ...(process.platform !== "win32" && child.pid ? { ownedProcessGroupId: child.pid } : {}),
+    });
+    const client = new LCodeProtocolClient(transport, {
+      requireStorageStartup: effectiveCommand.supportsStorageStartup,
+      requestTimeoutMs: this.requestTimeoutMs,
+    });
+    // Agent 进程重启后，Host 仍需要 runtime identity 区分新旧订阅和运行命令。
+    // Provider Registry 由新 Worker 从所属 Environment 的 Config 重建，不再由 UI 重新下发。
+    const runtimeGeneration = (this.runtimeGenerationByWorkspaceKey.get(workspaceKey) ?? 0) + 1;
+    this.runtimeGenerationByWorkspaceKey.set(workspaceKey, runtimeGeneration);
+    // 生命周期事件关联只需要本次 runtime 的不透明身份，不能复用包含 workspaceKey 的协议 identity。
+    const runtimeInstanceId = `agent-${randomUUID()}`;
+    const runtimeIdentity: LCodeAgentRuntimeIdentity = {
+      generation: runtimeGeneration,
+      identity: this.lane
+        ? `${workspaceKey}:${runtimeGeneration}:${child.pid ?? "unknown"}:${this.lane}`
+        : `${workspaceKey}:${runtimeGeneration}:${child.pid ?? "unknown"}`,
+      ...(typeof child.pid === "number" ? { processId: child.pid } : {}),
+      ...(this.lane ? { lane: this.lane } : {}),
+      workspaceKey,
+    };
+    const managed: ManagedLCodeAgentProcess = {
+      demand,
+      releaseMemory: memoryLease.release,
+      child,
+      client,
+      exited: false,
+      readyReported: false,
+      runtimeIdentity,
+      runtimeInstanceId,
+      spawned: false,
+      startedAt,
+      workspace: {
+        workspacePath: params.workspacePath,
+        ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+      },
+    };
+    this.processesByWorkspaceKey.set(workspaceKey, managed);
+    this.ownedProcesses.add(managed);
+    const checkIdleRelease = () => this.resumeIdleWorkspaceRelease(managed);
+    client.onNotification((message) => {
+      if (
+        managed.idleRelease &&
+        message.method === lcodeProtocolNotifications.workspaceIdle &&
+        lcodeWorkspaceIdleNotificationParamsSchema.safeParse(message.params).success
+      )
+        checkIdleRelease();
+    });
+    client.onPendingRequestsDrained(checkIdleRelease);
+    const publishStorage = () => {
+      if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) return;
+      if (client.storageStartup.isWaiting) this.clearIdleTimer(managed);
+      else if (
+        client.storageStartup.snapshot?.phase === "ready" &&
+        client.pendingOperationRequestCount === 0
+      ) {
+        this.scheduleIdleReclaim(workspaceKey, managed);
+        checkIdleRelease();
+      }
+      this.reportStorageStartup(managed);
+    };
+    client.storageStartup.onDidChange(publishStorage);
+    publishStorage();
+    if (this.idleTimeoutMs) {
+      client.onPendingRequestsDrained(() => this.scheduleIdleReclaim(workspaceKey, managed));
+    }
+    child.once("spawn", () => {
+      managed.spawned = true;
+      // Node spawn() 会先返回 ChildProcess，再异步报告 cwd/command ENOENT。
+      // 旧代码在确认 spawn 成功前就发布 runtimeRestarted，订阅方随即重连并再次触发
+      // 启动，最终形成失败启动 -> 假重启 -> 重连的自激风暴。只有 spawn 事件才表示
+      // 新 CLI 运行时真实存在，可以安全通知 v4 订阅方重订。
+      this.reportRuntimeAvailable(managed);
+      if (typeof child.pid === "number") {
+        this.reportProcessLifecycle((reporter) =>
+          reporter.onSpawn({
+            pid: child.pid!,
+            provider: LCODE_AGENT_PROVIDER,
+            ...(this.lane ? { lane: this.lane } : {}),
+            workspacePath: params.workspacePath,
+            command: effectiveCommand.command,
+            args: effectiveCommand.args ?? [],
+            startedAt,
+            ...(agentEntrySha256 ? { agentEntrySha256 } : {}),
+            runtimeGeneration,
+            runtimeInstanceId,
+          }),
+        );
+      }
+      this.reportRuntimeReady(managed);
+      log("LCode agent process started", {
+        startupSource,
+        workspaceKey,
+        command: effectiveCommand.command,
+        cwd: spawnPreflight.cwd,
+        pid: child.pid,
+        durationMs: Date.now() - startStartedAt,
+      });
+    });
+    child.once("error", (error) => {
+      errorLog(
+        `LCode agent process error${this.processLifecycleReporter?.onError ? ` ${LCODE_AGENT_LIFECYCLE_LOG_MARKER}` : ""}`,
+        {
+          workspaceKey,
+          pid: child.pid,
+          runtimeIdentity: runtimeIdentity.identity,
+          errorName: error.name,
+          errorMessage: error.message,
+          errorStack: error.stack,
+          spawnPreflight,
+        },
+      );
+      const errno = error as NodeJS.ErrnoException;
+      this.reportProcessLifecycle((reporter) =>
+        reporter.onError?.({
+          pid: typeof child.pid === "number" ? child.pid : null,
+          provider: LCODE_AGENT_PROVIDER,
+          ...(this.lane ? { lane: this.lane } : {}),
+          workspacePath: params.workspacePath,
+          command: effectiveCommand.command,
+          args: effectiveCommand.args ?? [],
+          errorName: error.name || "Error",
+          ...(typeof errno.code === "string" ? { errorCode: errno.code } : {}),
+          errorMessage: error.message,
+          ...(error.stack ? { errorStack: error.stack } : {}),
+          runtimeGeneration,
+          runtimeInstanceId,
+          occurredAt: Date.now(),
+        }),
+      );
+      if (child.pid == null) {
+        managed.releaseMemory?.();
+        this.ownedProcesses.delete(managed);
+      }
+    });
+    child.once("exit", async (code, signal) => {
+      managed.exited = true;
+      // 根进程退出后 RSS 已被 OS 归还；树清理仍未完成时恢复启动预留，不能继续抵扣旧样本。
+      memoryLease.observeRss?.(0);
+      this.clearIdleTimer(managed);
+      const endedAt = Date.now();
+      // 保留首次 cleanup 原因；Windows 注销/关机退出码（0x40010004/0xC000026B）归为 expected 并在 0xC000026B 时熔断重拉。
+      const { terminationKind, terminationReason } = resolveAgentExitTermination({
+        code,
+        ...managed,
+      });
+      if (isWindowsLogoffInitFailureExitCode(code)) {
+        this.disposed = true;
+        this.abortAllPendingStarts(new Error("OS session is shutting down."));
+      }
+      await transport.waitForStderrDrain();
+      const stderr = stderrTail.snapshot();
+      const exitContext = {
+        workspaceKey,
+        pid: child.pid,
+        runtimeIdentity: runtimeIdentity.identity,
+        code,
+        signal,
+        terminationKind,
+        terminationReason,
+        ...(managed.memorySample ? { memory: managed.memorySample } : {}),
+      };
+      log("LCode agent process exited", exitContext);
+      if (terminationKind === "unexpected") {
+        // 带 lifecycle 标记避免 Electron 重复计为 JS 异常，并附带 stderr tail 保留顶层异常诊断。
+        errorLog(
+          `LCode agent process exited unexpectedly${this.processLifecycleReporter ? ` ${LCODE_AGENT_LIFECYCLE_LOG_MARKER}` : ""}`,
+          { ...exitContext, stderr },
+        );
+      }
+      if (typeof child.pid === "number") {
+        this.reportProcessLifecycle((reporter) =>
+          reporter.onExit({
+            pid: child.pid!,
+            provider: LCODE_AGENT_PROVIDER,
+            ...(this.lane ? { lane: this.lane } : {}),
+            workspacePath: params.workspacePath,
+            exitCode: code,
+            signal,
+            endedAt,
+            terminationKind,
+            runtimeReady: managed.readyAt != null,
+            ...(terminationReason ? { terminationReason } : {}),
+            runtimeGeneration,
+            runtimeInstanceId,
+            uptimeMs: Math.max(0, endedAt - startedAt),
+            stderrLineCount: stderr.lineCount,
+            ...(terminationKind === "unexpected" && stderr.tail.length > 0
+              ? { stderrTail: stderr.tail }
+              : {}),
+          }),
+        );
+      }
+    });
+    client.onRequestTimeout((event) => {
+      if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) {
+        return;
+      }
+      if (event.method === "workspace/cancelGenerateText") {
+        warnLog(
+          "LCode agent cancel notification timed out; keeping client (best-effort control plane)",
+          {
+            workspaceKey,
+            method: event.method,
+            requestId: event.requestId,
+            timeoutMs: event.timeoutMs,
+            pid: child.pid,
+          },
+        );
+        return;
+      }
+      // 中文：单条命令超时只失败该命令。CLI 可能仍在等待 Host 反向请求或执行长任务，
+      // 旧实现直接回收进程树会连带杀掉该 workspace 的全部会话（2026-10-29 托管环境事故）。
+      // 先探活：探针成功说明 client 仍可服务，保留进程；探针失败才按 stale 回收。
+      void probeClientLiveness(client).then((alive) => {
+        // 探活期间 client 可能已被 close/exit 路径替换或回收，只处理仍是当前实例的情况。
+        if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) {
+          return;
+        }
+        if (alive) {
+          warnLog("LCode agent request timed out; client is responsive, keeping process", {
+            workspaceKey,
+            method: event.method,
+            requestId: event.requestId,
+            timeoutMs: event.timeoutMs,
+            pid: child.pid,
+          });
+          return;
+        }
+        warnLog("LCode agent request timed out; disposing stale protocol client", {
+          workspaceKey,
+          method: event.method,
+          requestId: event.requestId,
+          timeoutMs: event.timeoutMs,
+          pid: child.pid,
+        });
+        this.processesByWorkspaceKey.delete(workspaceKey);
+        this.reportRuntimeUnavailable(managed);
+        // 探针也失败才说明协议请求/响应链路不可信。旧实现只 reject 当前请求，
+        // 但 child 仍未 exit，后续同 workspace 会继续复用坏 client 并反复超时。
+        // 这里主动回收进程树，让下一次 getClient 重新拉起干净的 app-server。
+        void this.cleanupManagedProcessWithRetry(
+          managed,
+          "request-timeout",
+          "request-timeout",
+          "request timeout",
+        ).catch(() => undefined);
+      });
+    });
+    client.onClose(() => {
+      const wasActiveClient = this.processesByWorkspaceKey.get(workspaceKey) === managed;
+      log("LCode agent protocol client closed", {
+        workspaceKey,
+        pid: child.pid,
+        runtimeIdentity: runtimeIdentity.identity,
+        wasActiveClient,
+      });
+      if (wasActiveClient) {
+        this.processesByWorkspaceKey.delete(workspaceKey);
+      }
+      this.reportRuntimeUnavailable(managed);
+      if (this.ownedProcesses.has(managed)) {
+        // 根 child 的 exit 不等于同组 MCP 后代已退出。即使 protocol close
+        // 来自根进程退出，也必须按原进程组完成幂等回收后才能释放 Host 所有权。
+        void this.cleanupManagedProcessWithRetry(
+          managed,
+          "protocol-close",
+          "protocol-close",
+          "protocol close",
+        ).catch(() => undefined);
+      }
+    });
+    return client;
+  }
+
+  async getRuntimeIdentity(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }): Promise<LCodeAgentRuntimeIdentity> {
+    const workspaceKey = resolveWorkspaceKey(params);
+    const managed = this.processesByWorkspaceKey.get(workspaceKey);
+    // runtime identity 是查询接口，旧实现却复用了启动型 getClient，
+    // 导致 provider 保存等被动探测按 workspace 数量隐式 spawn Agent CLI。
+    if (!managed || managed.exited || managed.child.killed) {
+      throw new Error("LCode agent runtime identity is unavailable.");
+    }
+    return managed.runtimeIdentity;
+  }
+
+  async canStart(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }): Promise<{ available: boolean; workspaceKey: string; reason?: string }> {
+    const workspaceKey = resolveWorkspaceKey(params);
+    try {
+      const command = await this.commandResolver({
+        ...params,
+        ...(this.presentationSurface ? { presentationSurface: this.presentationSurface } : {}),
+        workspaceKey,
+      });
+      return command
+        ? { available: true, workspaceKey }
+        : {
+            available: false,
+            workspaceKey,
+            reason: "LCODE_AGENT_SERVER_COMMAND is not configured",
+          };
+    } catch (error) {
+      return {
+        available: false,
+        workspaceKey,
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  async disposeWorkspace(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }): Promise<void> {
+    const workspaceKey = resolveWorkspaceKey(params);
+    this.restartGenerationByWorkspaceKey.set(
+      workspaceKey,
+      (this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0) + 1,
+    );
+    this.abortPendingStarts(workspaceKey);
+    this.processesByWorkspaceKey.delete(workspaceKey);
+    // dispose 不能把尚未完成的 start promise 从追踪表中删掉。删除会让
+    // recovery/UI 的下一次 getClient 再开一条 spawn，旧 promise 随后又可能越过异步
+    // resolve 回写进程池，形成同一 workspace 的 spawn/dispose 风暴。代际检查会让旧
+    // promise 在真正 spawn 前失败，finally 再按 promise identity 清理 map。
+    // 启动已越过 spawn 但还未登记时也会持有 cwd；先等 admission 取消完成，再读取所有退休实例。
+    const starting = this.startingByWorkspaceKey.get(workspaceKey);
+    if (starting) await Promise.allSettled([starting.promise]);
+    const results = await Promise.allSettled(
+      [...this.ownedProcesses]
+        .filter((managed) => resolveWorkspaceKey(managed.workspace) === workspaceKey)
+        .map(async (managed) => {
+          // restartWorkspaceProcess 只应回收当前 workspace 的 agent。
+          // 不能复用 disposeAll，否则会把整个 manager 标记为已关闭，后续首发/预热无法重新拉起。
+          this.reportRuntimeUnavailable(managed);
+          await this.cleanupManagedProcessWithRetry(
+            managed,
+            "workspace-dispose",
+            "workspace-dispose-retry",
+            "workspace dispose",
+          );
+        }),
+    );
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") throw failed.reason;
+  }
+
+  private abortPendingStarts(
+    workspaceKey: string,
+    reason = new Error("LCode agent process start was cancelled."),
+  ): void {
+    const controllers = this.startAdmissionAbortControllersByWorkspaceKey.get(workspaceKey);
+    if (!controllers) return;
+    for (const controller of controllers) controller.abort(reason);
+  }
+
+  private abortAllPendingStarts(
+    reason = new Error("LCode agent process manager is disposed."),
+  ): void {
+    for (const workspaceKey of this.startAdmissionAbortControllersByWorkspaceKey.keys())
+      this.abortPendingStarts(workspaceKey, reason);
+  }
+
+  disposeAll(): void {
+    this.disposed = true;
+    this.storageStartupEmitter.dispose();
+    this.abortAllPendingStarts();
+    for (const managed of this.ownedProcesses) {
+      this.recordTerminationIntent(managed, "manager-dispose");
+      this.reportRuntimeUnavailable(managed);
+      managed.client.dispose();
+    }
+    this.processesByWorkspaceKey.clear();
+    this.startingByWorkspaceKey.clear();
+  }
+
+  async disposeAllAndWait(): Promise<void> {
+    if (this.disposeAllInFlight) return this.disposeAllInFlight;
+    this.disposed = true;
+    this.storageStartupEmitter.dispose();
+    this.abortAllPendingStarts();
+    const managedProcesses = [...this.ownedProcesses];
+    for (const managed of managedProcesses) this.reportRuntimeUnavailable(managed);
+    this.processesByWorkspaceKey.clear();
+    this.startingByWorkspaceKey.clear();
+
+    // Host 退出不能仅依赖 unref 强杀计时器，必须等待各工作区进程树完成优雅关闭与强制兜底。
+    this.disposeAllInFlight = Promise.all(
+      managedProcesses.map((managed) => this.cleanupManagedProcessForShutdown(managed)),
+    ).then(() => undefined);
+    try {
+      await this.disposeAllInFlight;
+    } finally {
+      this.disposeAllInFlight = undefined;
+    }
+  }
+}

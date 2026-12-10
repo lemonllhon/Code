@@ -3,7 +3,7 @@ import type { SessionEvent } from "@lcode/contracts";
 import type { LCodeAppOptions } from "@lcode/bootstrap";
 import { DEFAULT_LOCALE, type SupportedLocale } from "@lcode/i18n";
 import type { TuiRequestPermission } from "@lcode/tui";
-import type { GlobalOptions } from "@lcode/shared-types";
+import type { GlobalOptions } from "./types/cli-runtime-types.js";
 import { createCommandCenter, parseSlashCommand } from "./command-center.js";
 import type { CommandCenterApp } from "./command-center.js";
 import { resolveDisplayLocale } from "./locale.js";

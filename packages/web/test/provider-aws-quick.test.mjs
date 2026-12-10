@@ -8,7 +8,7 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 register();
 const { createAuthDriver } = await import("../../provider-node/src/index.ts");
 const { PROVIDER_AUTH_CHANNELS } =
-  await import("../../services/src/model-provider/providerAccountStoreSchema.ts");
+  await import("../../services/src/domains/providers/model-provider/providerAccountStoreSchema.ts");
 assert.equal(PROVIDER_AUTH_CHANNELS.filter((c) => c.id === "aws-quick").length, 1);
 const driver = await createAuthDriver("aws-quick");
 let channel, instructions;

@@ -24,7 +24,7 @@ import "./computer-use-identity-migration.test.mjs";
 import { findOfficialCuaFrameContentPair } from "../packages/lcode-cua/frame-contract.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const pluginRoot = join(repoRoot, "apps/lcode-cli/packages/lcode-cua-plugin");
+const pluginRoot = join(repoRoot, "apps/lcode-cli/plugins/lcode-cua-plugin");
 const computerUsePluginId = "computer-use@lcode-plugins-official";
 const requiredPluginAssets = [
   ".lcode-plugin/plugin.json",
@@ -47,10 +47,10 @@ test("computer-use is a repository-owned content plugin with the public identity
   }
 
   const manifest = JSON.parse(
-    await readRepoFile("apps/lcode-cli/packages/lcode-cua-plugin/.lcode-plugin/plugin.json"),
+    await readRepoFile("apps/lcode-cli/plugins/lcode-cua-plugin/.lcode-plugin/plugin.json"),
   );
   const contentPackage = JSON.parse(
-    await readRepoFile("apps/lcode-cli/packages/lcode-cua-plugin/package.json"),
+    await readRepoFile("apps/lcode-cli/plugins/lcode-cua-plugin/package.json"),
   );
   const runtimePackage = JSON.parse(await readRepoFile("packages/lcode-cua/package.json"));
   assert.equal(manifest.name, "computer-use");
@@ -375,7 +375,7 @@ test("production staging and SEA list the repository-owned computer-use package"
     const source = await readRepoFile(relativePath);
     assert.match(
       source,
-      /apps\/lcode-cli\/packages\/lcode-cua-plugin|packages["', ]+lcode-cua-plugin/u,
+      /apps\/lcode-cli\/(?:packages|plugins)\/lcode-cua-plugin|(?:packages|plugins)["', ]+lcode-cua-plugin/u,
     );
     assert.doesNotMatch(source, /plugins\/cache.*computer-use|private producer/iu);
   }

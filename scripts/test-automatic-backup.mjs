@@ -36,12 +36,14 @@ if (process.argv.includes("--ui")) {
     "packages/web/test/git-backup-workspaces.test.mjs",
   ]);
 } else {
-  const ownerTests = (await readdir(join(root, "packages/services/src/model-provider")))
+  const ownerTests = (
+    await readdir(join(root, "packages/services/src/domains/providers/model-provider"))
+  )
     .filter((file) => /^provider(?:Backup|Account|Accounts).*\.test\.ts$/.test(file))
-    .map((file) => `packages/services/src/model-provider/${file}`);
+    .map((file) => `packages/services/src/domains/providers/model-provider/${file}`);
   await run([
-    ...(await testFiles("packages/services/src/backup")),
-    ...(await testFiles("packages/services/src/git-backup")),
+    ...(await testFiles("packages/services/src/domains/settings/backup")),
+    ...(await testFiles("packages/services/src/domains/workspace-git/git-backup")),
     ...ownerTests,
     "packages/client/src/remoteServiceAccess.gitBackup.test.ts",
     "packages/desktop/src/renderer/src/platform/remoteWorkspaceSessionServices.gitBackup.test.ts",

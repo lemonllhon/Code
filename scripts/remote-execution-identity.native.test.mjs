@@ -7,7 +7,7 @@ import { finished } from "node:stream/promises";
 import test from "node:test";
 import { createRemoteBackend } from "../packages/server/src/remote/create-backend.ts";
 import { quotePosixPathArg, quotePosixShellArg } from "../packages/server/src/remote/posixShell.ts";
-import { remoteTargetSchema } from "../packages/shared/src/remoteTargetSchema.ts";
+import { remoteTargetSchema } from "../packages/shared/src/domains/runtime-environment/remoteTargetSchema.ts";
 
 // 真实 OS 身份验收。配置保存在仓库外，不输出认证字段，也不创建账号/容器或自动提权。
 const configFile = process.env.LCODE_REMOTE_IDENTITY_TARGETS_FILE;

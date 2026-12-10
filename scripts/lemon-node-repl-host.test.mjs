@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { createRequire } from "node:module";
 import { build } from "esbuild";
-import { isRetiredZCodePluginId } from "../packages/shared/src/plugin-identity.ts";
+import { isRetiredZCodePluginId } from "../packages/shared/src/domains/extensions/plugin-identity.ts";
 import { NODE_REPL_SERVER_VERSION } from "../apps/lcode-cli/packages/contracts/src/tools/node-repl.ts";
 import {
   resolveLCodePlugins,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import type { Logger, SessionEvent } from "@lcode/contracts";
-import type { RunContext } from "@lcode/shared-types";
+import type { RunContext } from "./types/cli-runtime-types.js";
 import { run } from "./run.js";
 import { runPrompt } from "./prompt-command.js";
 import type { RunDependencies } from "./cli-types.js";

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { goalAcceptanceSchema } from "../goal-evidence.js";
-import { modelSelectionSchema } from "../model-selection.js";
+import { goalAcceptanceSchema } from "../domains/session/goal-evidence.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 import { submissionModeSchema } from "./submission.js";
 
 export const goalCommandPayloadSchema = z.object({

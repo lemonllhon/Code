@@ -8,8 +8,8 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createPluginAuthFixtureDriver } from "../packages/provider-node/src/provider-auth/plugins.ts";
-import { ProviderAccounts } from "../packages/services/src/model-provider/providerAccounts.ts";
-import { sdkResponse } from "../packages/services/src/model-provider/providerAccountSdk.fixture.ts";
+import { ProviderAccounts } from "../packages/services/src/domains/providers/model-provider/providerAccounts.ts";
+import { sdkResponse } from "../packages/services/src/domains/providers/testing/providerAccountSdk.fixture.ts";
 
 test(
   "DuMate production Host, Worker and SDK generate/stream survive cold account restore",

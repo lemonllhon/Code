@@ -10,7 +10,7 @@ import {
   reviewDecisionResponse,
   reviewHarness,
   REVIEW_FIXTURE_MEMORY_ROOT,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 const QUERY = "Review durable project memory";
 

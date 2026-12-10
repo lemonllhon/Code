@@ -8,8 +8,8 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createPluginAuthFixtureDriver } from "../packages/provider-node/src/provider-auth/plugins.ts";
-import { ProviderAccounts } from "../packages/services/src/model-provider/providerAccounts.ts";
-import { ProviderAccountTransport } from "../packages/services/src/model-provider/providerAccountTransport.ts";
+import { ProviderAccounts } from "../packages/services/src/domains/providers/model-provider/providerAccounts.ts";
+import { ProviderAccountTransport } from "../packages/services/src/domains/providers/model-provider/providerAccountTransport.ts";
 import {
   quickFixture,
   fixtureSession,

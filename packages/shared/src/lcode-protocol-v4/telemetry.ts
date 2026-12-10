@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lcodeSyntheticUserMessageSourceSchema } from "../lcode-protocol-legacy-types.js";
+import { lcodeSyntheticUserMessageSourceSchema } from "../protocol/ipc/lcode-protocol-legacy-types.js";
 import { timestampSchema } from "./core.js";
 
 const factBaseFields = {
@@ -297,7 +297,7 @@ type TurnStartedConversationTelemetryFact = Extract<
   ConversationTelemetryFactBase,
   { kind: "turn.started" }
 > &
-  import("../lcode-task-types-core.js").LCodeBackgroundTurnAttribution;
+  import("../domains/session/lcode-task-types-core.js").LCodeBackgroundTurnAttribution;
 
 export type ConversationTelemetryFact =
   | Exclude<ConversationTelemetryFactBase, { kind: "turn.started" }>

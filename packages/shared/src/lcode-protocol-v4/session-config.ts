@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSelectionSchema } from "../model-selection.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 
 // ── config──
 export const executionShellStateSchema = z

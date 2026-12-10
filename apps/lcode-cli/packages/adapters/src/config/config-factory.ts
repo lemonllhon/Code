@@ -20,7 +20,7 @@ import {
   resolveWorkspaceHookRuntimeRoot,
   type WorkspaceHookRuntimeRoot,
 } from "@lcode/shared/workspace-hook-discovery";
-import { createConfigPort } from "./index.js";
+import { createConfigPort } from "./config-port.js";
 import {
   loadFileConfig,
   getDefaultConfigPath,

@@ -9,7 +9,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 const childSource = `
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createRemoteControlController } from './src/main/desktopRemoteControlController.ts';
+import { createRemoteControlController } from './src/main/remote/desktopRemoteControlController.ts';
 import { createCredentialService } from '@lcode/services/node';
 let params, delegate, connections = 0;
 const warnings = [];

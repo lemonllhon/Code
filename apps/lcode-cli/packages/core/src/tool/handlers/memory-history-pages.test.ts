@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { memoryReviewToolEntry } from "./memory.js";
 import { memoryHistoryToolEntry } from "./memory-history.js";
-import { reviewHarness } from "../../memory/review-test-fixtures.js";
+import { reviewHarness } from "../../memory/testing/review-test-fixtures.js";
 
 test("history tools pass opaque continuation to the original owner and return bounded pages", async () => {
   const h = reviewHarness();

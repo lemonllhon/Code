@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSelectionSchema } from "../model-selection.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 
 /** 请求覆盖字段保留缺省，不能复用会将 mode 默认成 build 的快照 schema。 */
 export const createSessionRequestedConfigSchema = z.object({

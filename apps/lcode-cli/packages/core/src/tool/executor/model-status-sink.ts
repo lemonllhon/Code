@@ -5,7 +5,7 @@ import {
   type ModelNetworkStatusEvent,
   type ModelStatusSink,
 } from "@lcode/contracts";
-import { withModelInvocationContext } from "../../runtime/methods/runtime-model.js";
+import { withModelInvocationContext } from "../../model-invocation-context.js";
 import type { ToolExecutionContext } from "../types.js";
 
 /**

@@ -14,7 +14,7 @@ import {
 } from "./prompt-output.js";
 import { extname } from "node:path";
 import type { PresentationSurface } from "@lcode/core";
-import type { RunContext, GlobalOptions } from "@lcode/shared-types";
+import type { RunContext, GlobalOptions } from "./types/cli-runtime-types.js";
 import { loadBootstrapModule } from "./bootstrap-loader.js";
 import {
   buildManualSkillPrompt,

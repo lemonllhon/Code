@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quotaRoutingFixture } from "../packages/services/src/model-provider/providerAccountQuotaRefresh.fixture.ts";
+import { quotaRoutingFixture } from "../packages/services/src/domains/providers/testing/providerAccountQuotaRefresh.fixture.ts";
 import { pluginQuotaFixture } from "./provider-quota.fixture.mjs";
 
 const channels = [

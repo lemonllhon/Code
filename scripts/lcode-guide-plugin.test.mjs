@@ -16,11 +16,11 @@ import {
   OFFICIAL_PLUGIN_DEFINITIONS,
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
 } from "../apps/lcode-cli/packages/bootstrap/src/app/official-plugin-definitions.ts";
-import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS as settingsDefaults } from "../packages/shared/src/plugin-marketplaces.ts";
+import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS as settingsDefaults } from "../packages/shared/src/domains/extensions/plugin-marketplaces.ts";
 import {
   isRetiredZCodePluginId,
   stripRetiredZCodePluginConfigRecord,
-} from "../packages/shared/src/plugin-identity.ts";
+} from "../packages/shared/src/domains/extensions/plugin-identity.ts";
 import { collectSeaOfficialPluginAssets } from "../apps/lcode-cli/packages/cli/scripts/sea-official-plugin-assets.mjs";
 import { REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS } from "../packages/server/src/remote/lcodeAgentOfficialPluginAssets.ts";
 import { resolveLCodeCustomCommandPrompt } from "../apps/lcode-cli/packages/bootstrap/src/custom-command-prompt.ts";
@@ -32,7 +32,7 @@ import {
 
 const current = "lcode-guide@lcode-plugins-official";
 const previous = "zcode-guide@zcode-plugins-official";
-const packageRoot = resolve(import.meta.dirname, "../apps/lcode-cli/packages/lcode-guide-plugin");
+const packageRoot = resolve(import.meta.dirname, "../apps/lcode-cli/plugins/lcode-guide-plugin");
 const requiredSkills = [
   "lcode-configuration-guide",
   ...["mcp", "commands", "skills", "hooks", "plugins"].map((name) => `diagnosing-lcode-${name}`),
@@ -127,8 +127,8 @@ test("Desktop 共享 staging 包含真实 Guide 内容，缺失 reference 时拒
     "skill-creator-plugin",
   ]) {
     await cp(
-      join(repo, "apps/lcode-cli/packages", name),
-      join(root, "apps/lcode-cli/packages", name),
+      join(repo, "apps/lcode-cli/plugins", name),
+      join(root, "apps/lcode-cli/plugins", name),
       { recursive: true },
     );
   }
@@ -155,7 +155,7 @@ test("Desktop 共享 staging 包含真实 Guide 内容，缺失 reference 时拒
   }
   const missing = join(
     root,
-    "apps/lcode-cli/packages/lcode-guide-plugin/skills/lcode-configuration-guide/references/hooks.md",
+    "apps/lcode-cli/plugins/lcode-guide-plugin/skills/lcode-configuration-guide/references/hooks.md",
   );
   await rm(missing);
   await assert.rejects(stage(), (error) => error.message.includes(missing));

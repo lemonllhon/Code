@@ -13,7 +13,7 @@ import {
   REVIEW_CURRENT_SESSION,
   REVIEW_FIXTURE_MEMORY_ROOT,
   REVIEW_PAST_SESSION,
-} from "./review-test-fixtures.js";
+} from "./testing/review-test-fixtures.js";
 
 const QUERY = "Review memory design constraints";
 

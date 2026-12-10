@@ -1,20 +1,20 @@
-import { localTtftContextSchema, localTtftClockSchema } from "../localTtft.js";
-import { capabilityExposureModeSchema } from "../capabilityExposure.js";
-import { lcodeWorkspaceRefSchema } from "../lcode-protocol-legacy-types.js";
+import { localTtftContextSchema, localTtftClockSchema } from "../domains/session/localTtft.js";
+import { capabilityExposureModeSchema } from "../domains/session/capabilityExposure.js";
+import { lcodeWorkspaceRefSchema } from "../protocol/ipc/lcode-protocol-legacy-types.js";
 // Command 层：信封 / ACK / 命令全集 payload。
 // conversation rewind 无独立命令（裁决：= editUserQuery 的 UI 入口）；
 // workspace-only 文件撤销走 applyFileRewind，不截断聊天历史。
 import { z } from "zod";
 import { goalCommandPayloadSchema, strictGoalCommandPayloadSchema } from "./goal-command.js";
-import { executionIntentSchema } from "../worktreeExecution.js";
+import { executionIntentSchema } from "../domains/workspace-git/worktreeExecution.js";
 import { createSessionRequestedConfigSchema } from "./create-session-command.js";
 import { resolveWorktreeConflictsPayloadSchema } from "./worktree-command.js";
 import { conversationRowTargetSchema, timestampSchema } from "./core.js";
 import { attachmentRefSchema, workflowImageAttachmentRefSchema } from "./attachment-ref.js";
 import { v4ConversationFileRewindPreviewResultSchema } from "./transport.js";
-import { modelSelectionSchema } from "../model-selection.js";
-import { promptRunInstructionSchema } from "../promptManagement.js";
-import { modelExecutionSchema } from "../model-execution.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
+import { promptRunInstructionSchema } from "../domains/session/promptManagement.js";
+import { modelExecutionSchema } from "../domains/providers/model-execution.js";
 import { submissionModeSchema } from "./submission.js";
 import {
   amendWorkflowRunSettingsPayloadSchema,
@@ -253,7 +253,7 @@ export type CommandType = keyof typeof commandPayloadSchemas;
 export type CommandPayloadMap = {
   [T in CommandType]: T extends "sendText"
     ? z.infer<(typeof commandPayloadSchemas)[T]> &
-        import("../lcode-task-types-core.js").LCodeBackgroundTurnAttribution
+        import("../domains/session/lcode-task-types-core.js").LCodeBackgroundTurnAttribution
     : z.infer<(typeof commandPayloadSchemas)[T]>;
 };
 

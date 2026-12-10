@@ -14,12 +14,12 @@ import { collectSeaOfficialPluginAssets } from "../apps/lcode-cli/packages/cli/s
 
 const cli = fileURLToPath(
   new URL(
-    "../apps/lcode-cli/packages/lemon-video-studio-plugin/scripts/video-studio.mjs",
+    "../apps/lcode-cli/plugins/lemon-video-studio-plugin/scripts/video-studio.mjs",
     import.meta.url,
   ),
 );
 const manifest = new URL(
-  "../apps/lcode-cli/packages/lemon-video-studio-plugin/.lcode-plugin/plugin.json",
+  "../apps/lcode-cli/plugins/lemon-video-studio-plugin/.lcode-plugin/plugin.json",
   import.meta.url,
 );
 const run = (cwd, ...args) =>

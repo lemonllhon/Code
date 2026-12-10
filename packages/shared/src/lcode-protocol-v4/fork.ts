@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSelectionSchema } from "../model-selection.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 
 export const selectionSideSessionPayloadSchema = z.object({
   firstInput: z

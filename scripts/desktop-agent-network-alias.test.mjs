@@ -62,7 +62,11 @@ test("Desktop Agent CJS build resolves and executes the public OAuth identity co
   assert.equal(contract.normalizeOAuthProviderId("oauth:agy-cli"), "oauth:antigravity-cli");
   assert.equal(contract.normalizeOAuthProviderId("oauth:antigravity"), "oauth:antigravity");
   const inputs = Object.keys(result.metafile.inputs).map((input) => input.replaceAll("\\", "/"));
-  assert.ok(inputs.some((input) => input.endsWith("shared/src/provider-auth-identity.ts")));
+  assert.ok(
+    inputs.some((input) =>
+      input.endsWith("shared/src/domains/providers/provider-auth-identity.ts"),
+    ),
+  );
   assert.ok(inputs.every((input) => !input.endsWith("shared/src/index.ts")));
 });
 

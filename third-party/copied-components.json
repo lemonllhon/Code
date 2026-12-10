@@ -210,7 +210,7 @@
     "provenance": "Original import revision is not recorded. This pinned upstream license/source reference is not asserted to be the original import version.",
     "roots": [
       "packages/ui/src/features/settings/plugins-mcp/model/builtinSkillI18n.ts",
-      "apps/lcode-cli/packages/superpowers-plugin/LICENSE"
+      "apps/lcode-cli/plugins/superpowers-plugin/LICENSE"
     ],
     "scope": "Superpowers-derived skill descriptions and their translations only; unrelated descriptions from other projects in this file are not covered. The former bundled plugin implementation has been removed; only its retained license remains.",
     "license": "MIT"
@@ -232,7 +232,7 @@
     "file": "third-party/upstream/f1af4301bd3b85026965f9f1cfa101b9bfd73a75c6b92f7a2a72bab5768abd36.txt",
     "sha256": "f1af4301bd3b85026965f9f1cfa101b9bfd73a75c6b92f7a2a72bab5768abd36",
     "importRevision": "e3ba2aa6f1e6f0bc4d69eb09c9f0d0a93af56156",
-    "roots": ["apps/lcode-cli/packages/lemon-workflow-plugin/skills/ponytail"],
+    "roots": ["apps/lcode-cli/plugins/lemon-workflow-plugin/skills/ponytail"],
     "scope": "Vendored Ponytail SKILL.md and its original MIT license.",
     "license": "MIT"
   },
@@ -243,7 +243,7 @@
     "file": "third-party/upstream/94fe75d355887f84ee7eefca68e06d8d082a23dad47a8e1f58a94d98900edf5b.txt",
     "sha256": "94fe75d355887f84ee7eefca68e06d8d082a23dad47a8e1f58a94d98900edf5b",
     "importRevision": "ae26f3a4775574bd49dc8bdb61c0287bbc3cd268",
-    "roots": ["apps/lcode-cli/packages/lemon-workflow-plugin/skills/caveman"],
+    "roots": ["apps/lcode-cli/plugins/lemon-workflow-plugin/skills/caveman"],
     "scope": "Vendored Caveman skill and README only. Upstream LICENSING.md classifies skills/ as MIT; no BSL engine or runtime code is included.",
     "license": "MIT"
   },
@@ -609,7 +609,7 @@
     "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
     "provenance": "Reviewed Codex 402 reset precedence and credit recovery, earlier independent candidate recovery, and effort preservation. LCode implements these semantics in its existing Host, Recovery and Runner owners without importing a gateway, credential store or ledger.",
     "roots": [
-      "packages/services/src/model-provider/providerAccountCreditRecovery.ts",
+      "packages/services/src/domains/providers/model-provider/providerAccountCreditRecovery.ts",
       "packages/provider/src/routing/scheduler.ts"
     ],
     "scope": "Upstream-informed protocol and scheduling rules; implementation and state ownership remain local.",
@@ -693,7 +693,7 @@
         "sha256": "4dc9dda1b0b5450139910bf53ccb24ff41cb427a0118469d2f3c75bafe0cd31d"
       }
     ],
-    "roots": ["apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts"],
+    "roots": ["apps/lcode-cli/plugins/plugin-creator-plugin/skills/plugin-creator/scripts"],
     "scope": "Upstream-derived portions only; LCode-specific changes and new behavior are local adaptations. Generated user source is not treated as installed or capability-verified.",
     "license": "MIT"
   },
@@ -829,9 +829,9 @@
     "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
     "provenance": "Native TypeScript adaptation of internal/redact/{json.go,fieldvalue.go,phone.go,crypto.go,redact.go,restore_test.go,writer.go}. Shared field and wallet rules plus bounded known-token restoration; no upstream gateway or model runtime copied.",
     "roots": [
-      "packages/shared/src/privacy-secret-fields.ts",
-      "packages/shared/src/privacy-wallet-rules.ts",
-      "packages/shared/src/privacy-rules.ts",
+      "packages/shared/src/domains/providers/privacy-secret-fields.ts",
+      "packages/shared/src/domains/providers/privacy-wallet-rules.ts",
+      "packages/shared/src/domains/providers/privacy-rules.ts",
       "apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts"
     ],
     "scope": "Upstream-derived rules and validation algorithms only; LCode retains its original privacy owner, encrypted scope and model dispatch path.",
@@ -880,7 +880,7 @@
     "file": "third-party/upstream/d5e3c7c62a84e80073201e2f6e5130e9e6804fa05f8ac4f8b26a13c7d3969697.txt",
     "sha256": "d5e3c7c62a84e80073201e2f6e5130e9e6804fa05f8ac4f8b26a13c7d3969697",
     "provenance": "BIP-0039 English wordlist copied from Magpie internal/redact/bip39english.txt at 023a5637350bfc21020d486c7703fc2a23be366e. SHA256 of original wordlist: 2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda. BIP-0039 links trezor/python-mnemonic as its reference implementation. Local representation is a browser-compatible Set; no filesystem IO or model dependency.",
-    "roots": ["packages/shared/src/privacy-bip39-english.ts"],
+    "roots": ["packages/shared/src/domains/providers/privacy-bip39-english.ts"],
     "scope": "The 2048 English BIP-0039 words only. Copyright (c) 2013-2016 Pavol Rusnak. Magpie integration is MIT copyright (c) 2026 yetone.",
     "license": "MIT"
   },

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CuaPermissionKind } from "../cuaAccessibilitySettings.js";
+import type { CuaPermissionKind } from "../domains/settings/cuaAccessibilitySettings.js";
 import { timestampSchema } from "./core.js";
 
 export const cuaRequestAccessStatusSchema = z

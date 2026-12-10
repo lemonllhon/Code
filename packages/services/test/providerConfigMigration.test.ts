@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createProviderConfigRuntime } from "../src/model-provider/providerConfigRuntime.js";
-import { readLegacyLCodeConfigProviders } from "../src/model-provider/legacyLCodeConfigProviderReader.js";
-import { getAppConfigDir, setDataBaseDir } from "../src/paths.js";
+import { createProviderConfigRuntime } from "#src/domains/providers/model-provider/providerConfigRuntime.js";
+import { readLegacyLCodeConfigProviders } from "#src/domains/providers/model-provider/legacyLCodeConfigProviderReader.js";
+import { getAppConfigDir, setDataBaseDir } from "#src/foundation/paths.js";
 
 const legacyConfig = {
   provider: {

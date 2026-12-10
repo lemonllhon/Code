@@ -6,7 +6,7 @@ import {
   type SidebarEntryRef,
   type SidebarMutation,
 } from "@lcode/shared";
-import { applySidebarMutations } from "../../../../../services/src/sidebar-organization/domain/transition.js";
+import { applySidebarMutations } from "../../../../../services/src/domains/workspace-git/sidebar-organization/domain/transition.js";
 import {
   invertSidebarMutations,
   normalizeSidebarSelection,

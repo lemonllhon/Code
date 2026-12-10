@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSelectionSchema } from "../model-selection.js";
+import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 import { timestampSchema } from "./core.js";
 
 export const MAX_EXECUTION_FAILOVER_BACKGROUND_WORK_IDS = 64;
