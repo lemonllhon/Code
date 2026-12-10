@@ -458,7 +458,10 @@ test("launch readiness uses the selected installed identity instead of the raw l
   const fixture = createFixture();
   fixture.apps = [];
   fixture.app.name = "QQ";
+  // 修复依据：QQScLauncher 启动器后缀归一化与 AppUserModelID 仅属于 Windows 平台语义，
+  // 显式绑定 platform: "win32" 避免在 Linux/macOS runner 上落入宿主 process.platform。
   const producer = fixture.createProducer({
+    platform: "win32",
     launcher: {
       async launch() {
         fixture.apps = [fixture.app];
@@ -632,6 +635,7 @@ test("launch readiness rejects ambiguous normalized live app identities", async 
     windows: [fixture.window],
   });
   const producer = fixture.createProducer({
+    platform: "win32",
     launcher: {
       async launch() {
         fixture.apps = [fixture.app, duplicate];
