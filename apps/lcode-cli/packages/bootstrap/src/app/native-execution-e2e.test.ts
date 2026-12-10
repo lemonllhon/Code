@@ -113,6 +113,45 @@ test("Full-stack BashBatch + Outline + Write-through invalidation over real lcod
   };
   assert.equal(symSearchFallback.symbols[0]?.filePath, "alpha.ts");
 
+  // 3b. Authorized out-of-workspace Chromium-style multiline C++ (.cc) file outlines natively via lcode-execd AND via TS fallback
+  const externalDir = await mkdtemp(join(tmpdir(), "lcode-e2e-ext-cpp-"));
+  t.after(() => rm(externalDir, { recursive: true, force: true }));
+  const extCpp = join(externalDir, "font_cache.cc");
+  await writeFile(
+    extCpp,
+    [
+      "namespace blink {",
+      "class PLATFORM_EXPORT FontCache final {",
+      " public:",
+      "  void Invalidate();",
+      "};",
+      "scoped_refptr<SimpleFontData> FontCache::GetFontData(",
+      "    const FontDescription& font_description,",
+      "    const AtomicString& family) {",
+      "  return nullptr;",
+      "}",
+      "}  // namespace blink",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  const cppNativeOut = (await outline.handler({ file_path: extCpp }, ctx)) as {
+    language: string;
+    symbols: Array<{ kind: string; name: string }>;
+  };
+  assert.equal(cppNativeOut.language, "c-family");
+  assert.ok(cppNativeOut.symbols.some((s) => s.name === "FontCache::GetFontData"));
+
+  const cppFallbackOut = (await outline.handler(
+    { file_path: extCpp },
+    { ...ctx, executionPort: undefined },
+  )) as {
+    language: string;
+    symbols: Array<{ kind: string; name: string }>;
+  };
+  assert.equal(cppFallbackOut.language, "cpp");
+  assert.ok(cppFallbackOut.symbols.some((s) => s.name === "FontCache::GetFontData"));
+
   // 4. Latency sanity check: 5 sequential Tier-0 pipeline calls via DaemonExecutionAdapter vs 1 stock NodeExecutionAdapter call
   const tDaemon0 = performance.now();
   for (let i = 0; i < 5; i += 1) {

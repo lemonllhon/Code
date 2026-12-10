@@ -6,6 +6,7 @@ use execd_vfs::{
     decode_bytes_with_encoding, is_probably_binary, CachedOutlineSnapshot, WorkspaceCache,
 };
 
+use crate::outline_cfamily::extract_cfamily_outline;
 use crate::outline_treesitter::{try_extract_treesitter_outline, TsDialect};
 
 const MAX_CACHED_OUTLINE_SYMBOLS: usize = 2_000;
@@ -100,7 +101,8 @@ pub fn detect_language(path: &Path) -> &'static str {
         "py" | "pyi" => "python",
         "go" => "go",
         "java" | "kt" | "kts" => "java",
-        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "cs" => "c-family",
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hh" | "hpp" | "hxx" | "inl" | "ipp" | "mm" | "m"
+        | "cs" => "c-family",
         "md" | "mdx" => "markdown",
         "json" => "json",
         _ => "text",
@@ -140,7 +142,8 @@ fn extract_outline_with_dialect(
         "typescript" | "javascript" => outline_brace_lang(&lines, cap, BraceLang::TsJs),
         "rust" => outline_brace_lang(&lines, cap, BraceLang::Rust),
         "go" => outline_brace_lang(&lines, cap, BraceLang::Go),
-        "java" | "c-family" => outline_brace_lang(&lines, cap, BraceLang::JavaC),
+        "c-family" => extract_cfamily_outline(&lines, true, cap),
+        "java" => extract_cfamily_outline(&lines, false, cap),
         _ => outline_markdown(&lines, cap),
     };
 
@@ -320,7 +323,6 @@ enum BraceLang {
     TsJs,
     Rust,
     Go,
-    JavaC,
 }
 
 fn outline_brace_lang(lines: &[&str], cap: usize, lang: BraceLang) -> Vec<OutlineSymbol> {
@@ -382,7 +384,6 @@ fn match_declaration(trimmed: &str, depth: i32, lang: BraceLang) -> Option<(Stri
         BraceLang::TsJs => match_ts_js_decl(trimmed, depth),
         BraceLang::Rust => match_rust_decl(trimmed, depth),
         BraceLang::Go => match_go_decl(trimmed, depth),
-        BraceLang::JavaC => match_javac_decl(trimmed, depth),
     }
 }
 
@@ -553,61 +554,6 @@ fn match_go_decl(s: &str, depth: i32) -> Option<(String, String)> {
                 "type"
             };
             return Some((kind.to_string(), name));
-        }
-    }
-    None
-}
-
-fn match_javac_decl(s: &str, depth: i32) -> Option<(String, String)> {
-    let mut rest = s;
-    for kw in [
-        "public ",
-        "private ",
-        "protected ",
-        "internal ",
-        "static ",
-        "final ",
-        "abstract ",
-        "virtual ",
-        "override ",
-        "synchronized ",
-        "inline ",
-        "constexpr ",
-    ] {
-        while let Some(r) = rest.strip_prefix(kw) {
-            rest = r.trim_start();
-        }
-    }
-    for (kw, kind) in [
-        ("class ", "class"),
-        ("struct ", "struct"),
-        ("interface ", "interface"),
-        ("enum ", "enum"),
-        ("record ", "record"),
-        ("namespace ", "namespace"),
-    ] {
-        if let Some(r) = rest.strip_prefix(kw) {
-            let name = take_ident(r);
-            if !name.is_empty() {
-                return Some((kind.to_string(), name));
-            }
-        }
-    }
-    if depth <= 1 && rest.contains('(') && rest.contains('{') {
-        let before_paren = rest.split('(').next().unwrap_or("").trim();
-        let last_tok = before_paren.split_whitespace().last().unwrap_or("");
-        let clean_name = last_tok.trim_start_matches(['*', '&']);
-        let name = take_ident(clean_name);
-        if !name.is_empty()
-            && !matches!(
-                name.as_str(),
-                "if" | "for" | "while" | "switch" | "catch" | "synchronized"
-            )
-        {
-            return Some((
-                if depth == 0 { "function" } else { "method" }.to_string(),
-                name,
-            ));
         }
     }
     None
@@ -853,5 +799,74 @@ func (d *Dispatcher) Handle(path string) error {
         assert_eq!(updated.symbols.len(), 1);
         assert_eq!(updated.symbols[0].name, "betaTwo_");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cfamily_extracts_chromium_style_multiline_namespaces_export_macros_ctors_and_methods() {
+        let cpp_src = r#"
+#include "third_party/blink/renderer/platform/fonts/font_cache.h"
+
+namespace blink {
+
+BASE_FEATURE(kFontDataService, "FontDataService", base::FEATURE_DISABLED_BY_DEFAULT);
+
+namespace {
+bool ShouldBypassSystemFallback(
+    const FontDescription& description,
+    bool strict_mode) {
+  if (strict_mode) {
+    return true;
+  }
+  return false;
+}
+}  // namespace
+
+class PLATFORM_EXPORT FontCache final {
+ public:
+  void Invalidate();
+  int GetGeneration() const { return generation_; }
+};
+
+FontCache::FontCache(
+    int initial_gen)
+    : generation_(initial_gen),
+      ready_(true) {
+  DCHECK(ready_);
+}
+
+FontCache::~FontCache() {
+  Invalidate();
+}
+
+scoped_refptr<SimpleFontData> FontCache::GetFontData(
+    const FontDescription& font_description,
+    const AtomicString& family,
+    bool checking_alternate) {
+  if (ShouldBypassSystemFallback(font_description, true)) {
+    return nullptr;
+  }
+  return nullptr;
+}
+
+}  // namespace blink
+"#;
+        let res = extract_outline_from_str(cpp_src, "c-family", 50);
+        let names: Vec<(&str, &str)> = res
+            .symbols
+            .iter()
+            .map(|s| (s.kind.as_str(), s.name.as_str()))
+            .collect();
+        assert!(names.contains(&("namespace", "blink")));
+        assert!(names.contains(&("namespace", "(anonymous)")));
+        assert!(names.contains(&("function", "ShouldBypassSystemFallback")));
+        assert!(names.contains(&("class", "FontCache")));
+        assert!(names.contains(&("method", "FontCache::Invalidate")));
+        assert!(names.contains(&("method", "FontCache::GetGeneration")));
+        assert!(names.contains(&("method", "FontCache::FontCache")));
+        assert!(names.contains(&("method", "FontCache::~FontCache")));
+        assert!(names.contains(&("method", "FontCache::GetFontData")));
+        // Macro invocations ending in `;` or calls inside bodies (`BASE_FEATURE`, `DCHECK`, `if`) must NOT leak
+        assert!(!res.symbols.iter().any(|s| s.name.contains("BASE_FEATURE")));
+        assert!(!res.symbols.iter().any(|s| s.name.contains("DCHECK")));
     }
 }

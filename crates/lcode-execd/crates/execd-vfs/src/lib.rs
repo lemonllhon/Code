@@ -3,11 +3,11 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use encoding_rs::Encoding;
 use execd_protocol::OutlineSymbol;
-use ignore::WalkBuilder;
+use ignore::{WalkBuilder, WalkState};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use parking_lot::Mutex;
 
@@ -17,6 +17,9 @@ pub const LOW_RAM_MAX_CACHE_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_SINGLE_CACHED_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const HIGH_RAM_THRESHOLD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 const MID_RAM_THRESHOLD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+const MAX_WATCHED_TREE_FILES: usize = 50_000;
+const MAX_CACHED_TREE_RECORDS: usize = 250_000;
+const UNWATCHED_LARGE_TREE_TTL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VfsBudgetConfig {
@@ -211,6 +214,8 @@ struct CachedTreeEntry {
     files: Arc<[PathBuf]>,
     records: Arc<[TreeFileRecord]>,
     generation: u64,
+    watched: bool,
+    cached_at: Instant,
 }
 
 struct CacheStore {
@@ -593,6 +598,29 @@ impl WorkspaceCache {
         Ok(entry.records)
     }
 
+    pub fn has_fresh_cached_tree(
+        &self,
+        root: &Path,
+        include_hidden: bool,
+        respect_ignore: bool,
+    ) -> bool {
+        if !self.enabled || !root.is_dir() {
+            return false;
+        }
+        let clean_root = normalize_key_path(root);
+        let key = TreeCacheKey {
+            root: clean_root,
+            include_hidden,
+            respect_ignore,
+        };
+        let epoch_now = self.tree_epoch.load(Ordering::Acquire);
+        let store = self.store.lock();
+        store.trees.get(&key).is_some_and(|cached| {
+            cached.generation == epoch_now
+                && (cached.watched || cached.cached_at.elapsed() <= UNWATCHED_LARGE_TREE_TTL)
+        })
+    }
+
     fn walk_tree_entry(
         &self,
         root: &Path,
@@ -613,12 +641,12 @@ impl WorkspaceCache {
                     size: meta.len(),
                 }]),
                 generation: 0,
+                watched: false,
+                cached_at: Instant::now(),
             });
         }
 
         let clean_root = normalize_key_path(root);
-        self.ensure_watched(&clean_root);
-
         let key = TreeCacheKey {
             root: clean_root.clone(),
             include_hidden,
@@ -629,7 +657,9 @@ impl WorkspaceCache {
         if self.enabled {
             let store = self.store.lock();
             if let Some(cached) = store.trees.get(&key) {
-                if cached.generation == epoch_before {
+                let fresh = cached.generation == epoch_before
+                    && (cached.watched || cached.cached_at.elapsed() <= UNWATCHED_LARGE_TREE_TTL);
+                if fresh {
                     self.tree_hits.fetch_add(1, Ordering::Relaxed);
                     return Ok(cached.clone());
                 }
@@ -637,8 +667,12 @@ impl WorkspaceCache {
         }
         self.tree_misses.fetch_add(1, Ordering::Relaxed);
 
+        let walk_threads = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 8))
+            .unwrap_or(4);
         let mut builder = WalkBuilder::new(&clean_root);
         builder
+            .threads(walk_threads)
             .hidden(!include_hidden)
             .ignore(respect_ignore)
             .git_ignore(respect_ignore)
@@ -648,38 +682,70 @@ impl WorkspaceCache {
         if respect_ignore {
             builder.add_custom_ignore_filename(".lcodeignore");
         }
+        if include_hidden {
+            // 原因：开启 hidden 时若不在目录入口直接剪枝 .git/.jj 等 VCS 元数据目录，
+            // WalkBuilder 会递归遍历 .git/objects 下数十万松散对象文件，在 Chromium 等巨型仓库放大 10x 冷扫耗时。
+            builder.filter_entry(|entry| {
+                entry.depth() == 0 || !is_vcs_metadata_component(entry.file_name())
+            });
+        }
 
-        let mut records = Vec::new();
-        for entry in builder.build().flatten() {
-            let p = entry.path();
-            if include_hidden
-                && p.components()
-                    .any(|c| is_vcs_metadata_component(c.as_os_str()))
-            {
-                continue;
-            }
-            if entry.file_type().is_some_and(|ft| ft.is_file()) {
-                let (mtime_ns, size) = entry
-                    .metadata()
-                    .ok()
-                    .map(|m| (file_mtime_ns(&m), m.len()))
-                    .unwrap_or((0, 0));
-                records.push(TreeFileRecord {
-                    path: p.to_path_buf(),
-                    mtime_ns,
-                    size,
-                });
+        struct WorkerBatch<'a> {
+            local: Vec<TreeFileRecord>,
+            shared: &'a Mutex<Vec<TreeFileRecord>>,
+        }
+        impl Drop for WorkerBatch<'_> {
+            fn drop(&mut self) {
+                if !self.local.is_empty() {
+                    self.shared.lock().append(&mut self.local);
+                }
             }
         }
+
+        let shared_records: Mutex<Vec<TreeFileRecord>> = Mutex::new(Vec::new());
+        builder.build_parallel().run(|| {
+            let mut batch = WorkerBatch {
+                local: Vec::with_capacity(256),
+                shared: &shared_records,
+            };
+            Box::new(move |entry_res| {
+                if let Ok(entry) = entry_res {
+                    if entry.file_type().is_some_and(|ft| ft.is_file()) {
+                        let (mtime_ns, size) = entry
+                            .metadata()
+                            .ok()
+                            .map(|m| (file_mtime_ns(&m), m.len()))
+                            .unwrap_or((0, 0));
+                        batch.local.push(TreeFileRecord {
+                            path: entry.into_path(),
+                            mtime_ns,
+                            size,
+                        });
+                    }
+                }
+                WalkState::Continue
+            })
+        });
+
+        let mut records = shared_records.into_inner();
         records.sort_by(|a, b| a.path.cmp(&b.path));
+
+        let should_watch = self.enabled && records.len() <= MAX_WATCHED_TREE_FILES;
+        if should_watch {
+            self.ensure_watched(&clean_root);
+        }
+
+        let can_cache_tree = self.enabled && records.len() <= MAX_CACHED_TREE_RECORDS;
         let files_vec: Vec<PathBuf> = records.iter().map(|r| r.path.clone()).collect();
         let built = CachedTreeEntry {
             files: Arc::from(files_vec),
             records: Arc::from(records),
             generation: epoch_before,
+            watched: should_watch,
+            cached_at: Instant::now(),
         };
 
-        if self.enabled && self.tree_epoch.load(Ordering::Acquire) == epoch_before {
+        if can_cache_tree && self.tree_epoch.load(Ordering::Acquire) == epoch_before {
             let mut store = self.store.lock();
             if store.max_trees > 0 {
                 if store.trees.len() >= store.max_trees {

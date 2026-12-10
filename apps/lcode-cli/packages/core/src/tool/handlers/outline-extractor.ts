@@ -20,11 +20,21 @@ const EXT_TO_LANGUAGE: Readonly<Record<string, string>> = {
   ".py": "python",
   ".go": "go",
   ".java": "java",
+  ".kt": "kotlin",
+  ".kts": "kotlin",
   ".cs": "csharp",
   ".c": "c",
-  ".h": "c",
+  ".h": "cpp",
+  ".cc": "cpp",
   ".cpp": "cpp",
+  ".cxx": "cpp",
+  ".hh": "cpp",
   ".hpp": "cpp",
+  ".hxx": "cpp",
+  ".inl": "cpp",
+  ".ipp": "cpp",
+  ".mm": "cpp",
+  ".m": "c",
   ".md": "markdown",
   ".mdx": "markdown",
   ".json": "json",
@@ -61,6 +71,13 @@ export function extractOutlineFromText(
       language,
       totalLines,
       symbols: extractPythonSymbols(lines, maxSymbols),
+    };
+  }
+  if (language === "c" || language === "cpp") {
+    return {
+      language,
+      totalLines,
+      symbols: extractCFamilySymbols(lines, maxSymbols),
     };
   }
   return {
@@ -203,7 +220,94 @@ const CONTROL_KEYWORDS = new Set([
   "return",
   "match",
   "loop",
+  "sizeof",
+  "alignof",
+  "decltype",
+  "static_assert",
 ]);
+
+function extractCFamilySymbols(lines: readonly string[], cap: number): OutlineSymbolItem[] {
+  const out: OutlineSymbolItem[] = [];
+  let callableEndLine = 0;
+
+  for (let i = 0; i < lines.length && out.length < cap; i += 1) {
+    if (i + 1 <= callableEndLine) continue;
+    const trimmed = lines[i]!.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("/*") ||
+      trimmed.startsWith("*") ||
+      trimmed.startsWith("#") ||
+      trimmed.startsWith("using ") ||
+      trimmed.startsWith("typedef ") ||
+      trimmed.startsWith("friend ")
+    ) {
+      continue;
+    }
+
+    const nsMatch = /^(?:inline\s+)?namespace(?:\s+([A-Za-z_][A-Za-z0-9_:]*))?\s*\{/u.exec(trimmed);
+    if (nsMatch) {
+      out.push({
+        kind: "namespace",
+        name: nsMatch[1] ?? "(anonymous)",
+        signature: trimmed.replace(/\s*\{\s*$/u, "").slice(0, 140),
+        startLine: i + 1,
+        endLine: findBalancedEndLine(lines, i),
+      });
+      continue;
+    }
+
+    const typeMatch =
+      /^(?:template\s*<[^>]+>\s*)?(?:class|struct|enum(?:\s+class)?)\s+(?:[A-Z0-9_]+\s+)*([A-Za-z_][A-Za-z0-9_]*)\b[^;]*\{/u.exec(
+        trimmed,
+      );
+    if (typeMatch) {
+      out.push({
+        kind: trimmed.startsWith("enum") ? "enum" : trimmed.startsWith("struct") ? "struct" : "class",
+        name: typeMatch[1]!,
+        signature: trimmed.replace(/\s*\{\s*$/u, "").slice(0, 140),
+        startLine: i + 1,
+        endLine: findBalancedEndLine(lines, i),
+      });
+      continue;
+    }
+
+    if (!trimmed.includes("(")) continue;
+    let joined = "";
+    let headerEnd = i;
+    for (let j = i; j < Math.min(lines.length, i + 10); j += 1) {
+      const piece = lines[j]!.replace(/\/\/.*$/u, "").trim();
+      if (piece) joined = joined ? `${joined} ${piece}` : piece;
+      headerEnd = j;
+      if (piece.includes("{") || piece.includes(";")) break;
+    }
+    if (!joined.includes("{") || joined.indexOf(";") !== -1 && joined.indexOf(";") < joined.indexOf("{")) {
+      continue;
+    }
+    const beforeParen = joined.slice(0, joined.indexOf("(")).trim();
+    const fnMatch = /(?:([A-Za-z_][A-Za-z0-9_:]*::~?[A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*))$/u.exec(
+      beforeParen,
+    );
+    if (!fnMatch) continue;
+    const fnName = (fnMatch[1] ?? fnMatch[2] ?? "").trim();
+    const bare = fnName.split("::").pop() ?? fnName;
+    if (!fnName || CONTROL_KEYWORDS.has(bare)) continue;
+    if (!fnName.includes("::") && beforeParen === fnName) continue;
+
+    const endLine = findBalancedEndLine(lines, headerEnd);
+    out.push({
+      kind: fnName.includes("::") ? "method" : "function",
+      name: fnName,
+      signature: joined.slice(0, joined.indexOf("{")).trim().slice(0, 140),
+      startLine: i + 1,
+      endLine,
+    });
+    callableEndLine = endLine;
+    i = headerEnd;
+  }
+  return out;
+}
 
 function extractBraceLanguageSymbols(
   lines: readonly string[],

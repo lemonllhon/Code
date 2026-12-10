@@ -71,7 +71,7 @@ export async function executeOutlineSymbolSearch(
           query: queryTrimmed,
           kind: kindTrimmed,
           glob: parsed.glob,
-          workspaceRoot: context.workspaceRoot,
+          allowOutsideWorkspace: true,
           maxSymbols,
         },
         { signal: context.abortSignal },

@@ -20,7 +20,9 @@ export async function extractOutlineViaDaemon(
   const response = await client.outline(
     {
       path: request.path,
-      workspaceRoot: request.workspaceRoot ?? defaultWorkspaceRoot,
+      workspaceRoot: request.allowOutsideWorkspace
+        ? request.workspaceRoot
+        : (request.workspaceRoot ?? defaultWorkspaceRoot),
       maxSymbols: request.maxSymbols,
     },
     options?.signal,
@@ -52,7 +54,9 @@ export async function searchSymbolsViaDaemon(
       query: request.query,
       kind: request.kind,
       glob: request.glob,
-      workspaceRoot: request.workspaceRoot ?? defaultWorkspaceRoot,
+      workspaceRoot: request.allowOutsideWorkspace
+        ? request.workspaceRoot
+        : (request.workspaceRoot ?? defaultWorkspaceRoot),
       maxSymbols: request.maxSymbols,
     },
     options?.signal,

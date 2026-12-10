@@ -185,6 +185,91 @@ fn relative_posix(clean_root: &Path, requested_root: &Path, actual: &Path) -> St
         .replace('\\', "/")
 }
 
+/// When `requested_root` does not have a warm cached tree yet and EVERY positive glob pattern
+/// specifies an explicit path starting with static directory segments (e.g. `docs/**`,
+/// `packages/ui/src/**/*.tsx`, or `{chrome/app/*.cc, chrome/browser/*.cc}`), returns the longest
+/// shared static relative subpath (`docs`, `packages/ui/src`, `chrome`) so cold searches only
+/// walk that subtree instead of the entire repository.
+fn extract_common_static_subdir_prefix(patterns: &[String]) -> Option<PathBuf> {
+    let mut positive_prefixes: Vec<Vec<String>> = Vec::new();
+    for raw in patterns {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('!') {
+            continue;
+        }
+        let mut norm = trimmed.replace('\\', "/");
+        while let Some(s) = norm.strip_prefix("./") {
+            norm = s.to_string();
+        }
+        if let Some(s) = norm.strip_prefix('/') {
+            norm = s.to_string();
+        }
+        // Unanchored basename pattern without '/' matches at any depth (`**/foo`), so cannot narrow root!
+        if !norm.contains('/') {
+            return None;
+        }
+        let parts: Vec<&str> = norm.split('/').collect();
+        // Drop the final filename/glob segment; collect leading pure-literal directory segments.
+        let mut dir_segs: Vec<String> = Vec::new();
+        for seg in &parts[..parts.len().saturating_sub(1)] {
+            if seg.is_empty()
+                || *seg == "."
+                || *seg == ".."
+                || seg.contains(['*', '?', '[', ']', '{', '}'])
+            {
+                break;
+            }
+            dir_segs.push((*seg).to_string());
+        }
+        if dir_segs.is_empty() {
+            return None;
+        }
+        positive_prefixes.push(dir_segs);
+    }
+
+    let first = positive_prefixes.first()?;
+    let mut common_len = first.len();
+    for other in &positive_prefixes[1..] {
+        let shared = first
+            .iter()
+            .zip(other.iter())
+            .take_while(|(a, b)| a == b)
+            .count();
+        common_len = common_len.min(shared);
+        if common_len == 0 {
+            return None;
+        }
+    }
+
+    let mut sub = PathBuf::new();
+    for seg in &first[..common_len] {
+        sub.push(seg);
+    }
+    Some(sub)
+}
+
+fn resolve_walk_root_for_globs(
+    cache: &WorkspaceCache,
+    requested_root: &Path,
+    globs: &[String],
+) -> Option<PathBuf> {
+    if cache.has_fresh_cached_tree(requested_root, true, true) {
+        return Some(requested_root.to_path_buf());
+    }
+    if let Some(sub_prefix) = extract_common_static_subdir_prefix(globs) {
+        let candidate = requested_root.join(sub_prefix);
+        if !candidate.exists() {
+            return None;
+        }
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+        // If narrowed prefix resolved to a file (unlikely since last segment was excluded), walk parent
+        return Some(requested_root.to_path_buf());
+    }
+    Some(requested_root.to_path_buf())
+}
+
 pub fn execute_vfs_glob(
     cache: &WorkspaceCache,
     raw_path: &str,
@@ -239,7 +324,16 @@ pub fn execute_vfs_glob(
     };
 
     let clean_root = normalize_key_path(&requested_root);
-    let records = match cache.walk_file_records(&requested_root, true, true) {
+    let Some(walk_root) = resolve_walk_root_for_globs(cache, &requested_root, patterns) else {
+        return VfsGlobOutcome {
+            files: Vec::new(),
+            total_candidates: 0,
+            candidate_limited: false,
+            error_code: None,
+            error: None,
+        };
+    };
+    let records = match cache.walk_file_records(&walk_root, true, true) {
         Ok(r) => r,
         Err(msg) => {
             return VfsGlobOutcome {
@@ -384,7 +478,19 @@ pub fn execute_vfs_grep(
             size: meta.len(),
         }]
     } else {
-        match cache.walk_file_records(&requested_path, true, true) {
+        let Some(walk_root) =
+            resolve_walk_root_for_globs(cache, &requested_path, &params.globs)
+        else {
+            return VfsGrepOutcome {
+                files: Vec::new(),
+                entries: Vec::new(),
+                num_matches: 0,
+                candidate_limited: false,
+                error_code: None,
+                error: None,
+            };
+        };
+        match cache.walk_file_records(&walk_root, true, true) {
             Ok(arc) => arc.to_vec(),
             Err(msg) => return grep_err("io_error", &msg),
         }
@@ -776,4 +882,75 @@ fn scan_file_multiline(
     }
 
     hit_groups
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_common_static_subdir_prefix_narrows_scoped_globs_safely() {
+        assert_eq!(
+            extract_common_static_subdir_prefix(&["docs/**".to_string()]),
+            Some(PathBuf::from("docs"))
+        );
+        assert_eq!(
+            extract_common_static_subdir_prefix(&[
+                "chrome/app/*.cc".to_string(),
+                "chrome/browser/**/*.cc".to_string(),
+                "!**/*.test.cc".to_string(),
+            ]),
+            Some(PathBuf::from("chrome"))
+        );
+        // Unanchored basename pattern matches any depth -> must NOT narrow root
+        assert_eq!(
+            extract_common_static_subdir_prefix(&["features.cc".to_string()]),
+            None
+        );
+        assert_eq!(
+            extract_common_static_subdir_prefix(&["docs/**".to_string(), "*.md".to_string()]),
+            None
+        );
+    }
+
+    #[test]
+    fn vfs_glob_and_grep_narrow_cold_walk_to_static_subdir_without_scanning_sibling_trees() {
+        let dir = std::env::temp_dir().join(format!("execd_vfs_narrow_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("docs/guides")).unwrap();
+        fs::create_dir_all(dir.join("heavy_sibling")).unwrap();
+        fs::write(dir.join("docs/guides/font.md"), b"HanaMinB coverage\n").unwrap();
+        fs::write(dir.join("heavy_sibling/other.md"), b"HanaMinB sibling\n").unwrap();
+
+        let cache = WorkspaceCache::new(8 * 1024 * 1024, true);
+        let cancel = CancelToken::new();
+        let root_str = dir.to_string_lossy().into_owned();
+
+        let out = execute_vfs_grep(
+            &cache,
+            VfsGrepParams {
+                path: root_str.clone(),
+                pattern: "HanaMinB".to_string(),
+                globs: vec!["docs/**".to_string()],
+                type_globs: vec![],
+                output_mode: VfsGrepOutputMode::FilesWithMatches,
+                ignore_case: false,
+                multiline: false,
+                only_matching: false,
+                before_context: 0,
+                after_context: 0,
+                max_file_size_bytes: None,
+                max_candidates: Some(50),
+            },
+            &cancel,
+        );
+        assert!(out.error_code.is_none());
+        assert_eq!(out.files.len(), 1);
+        assert!(out.files[0].ends_with("font.md"));
+        // Root tree itself was NOT walked; only `docs` subtree was cached!
+        assert!(!cache.has_fresh_cached_tree(&dir, true, true));
+        assert!(cache.has_fresh_cached_tree(&dir.join("docs"), true, true));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

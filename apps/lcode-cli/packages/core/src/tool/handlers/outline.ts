@@ -76,12 +76,13 @@ const outlineHandler: ToolHandler = async (input, context) => {
   const filePath = targetPath;
 
   // Fast path: native zero-spawn outline extraction via lcode-execd VFS cache when available.
+  // resolveWorkspacePath above has already enforced read permission & path-policy for filePath.
   if (context.executionPort?.extractOutline) {
     try {
       const native = await context.executionPort.extractOutline(
         {
           path: filePath,
-          workspaceRoot: context.workspaceRoot,
+          allowOutsideWorkspace: true,
           maxSymbols: maxSymbols + 1,
         },
         { signal: context.abortSignal },

@@ -77,6 +77,8 @@ export interface ExecutionOutlineSymbol {
 export interface ExecutionOutlineRequest {
   path: string;
   workspaceRoot?: string;
+  /** True when caller (@lcode/core) has already authorized an out-of-workspace absolute path. */
+  allowOutsideWorkspace?: boolean;
   maxSymbols?: number;
 }
 
@@ -97,6 +99,8 @@ export interface ExecutionSymbolSearchRequest {
   kind?: string;
   glob?: string;
   workspaceRoot?: string;
+  /** True when caller (@lcode/core) has already authorized an out-of-workspace absolute path. */
+  allowOutsideWorkspace?: boolean;
   maxSymbols?: number;
 }
 
