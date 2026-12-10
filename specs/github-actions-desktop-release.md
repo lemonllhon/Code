@@ -46,6 +46,14 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.1.3 Computer Use Helper 独立分支解耦与六平台线上统一发行（2026-12-10）
+
+- 根 `package.json` 的桌面版本由 `6.1.2` 更新为 `6.1.3`。源码基线 `HEAD` 为 `1a2d3d0d`，相对上一版发行提交 `v6.1.2^{}` 包含 3 个已提交变更：`572c8d76 feat(ui): introduce theme-adaptive unified execution card and fix Chromium thin scrollbar fallback`、`e4eb5644 refactor(cua): clean dead code, modularize lcode-cua and bump helper to 1.0.6`、`1a2d3d0d refactor(cua): decouple Helper to cua-helper branch and unify 6-platform online release 1.0.7`。工作区仅保留无关并行改动 `apps/lcode-cli/packages/node-repl-host/dist-types/cua-broker.d.ts.map`，未纳入发行。
+- Computer Use Helper 已在独立 `cua-helper` 分支通过 `cua-helper-v1.0.7`（`dca75f42`）完成六平台（`darwin-arm64`、`darwin-x64`、`win32-x64`、`win32-arm64`、`linux-x64`、`linux-arm64`）构建、验签、冒烟并发布至 `lemonllhon/Code` GitHub Release（含 `cua-helper-release.json` `schemaVersion: 2` 收据）；桌面六平台构建统一经 `cua-helper-release-registry.mjs fetch` 拉取并校验线上归档原样嵌入，不再在桌面流水线重复编译 `build-cua-linux-addon` 或耦合主分支源码指纹。
+- 版本升级后重生成库存，相对 `1a2d3d0d` 仅根 manifest `package.json` 摘要随版本字段更新一行（`3109 inputs verified; 18 recorded material gaps retained`）。
+- 门禁验证：`pnpm typecheck` 通过、`pnpm lint` 0 warning/0 error、`pnpm architecture:check --changed` 0 violation（历史生产文件限额 414）、`pnpm test:release` 219 pass / 0 fail / 2 skipped、`pnpm test:remote-assets` 通过、`node scripts/licenses.mjs check` 通过、`pnpm verify:pre-push` 通过。
+- 发行输入以提交对象为准：提交前 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交与附注 tag `v6.1.3` 生成后用 `node scripts/verify-release-inputs.mjs --source=HEAD` 与 `node scripts/verify-release-state.mjs --tag=v6.1.3 --version=6.1.3` 复核，随后将附注 tag `v6.1.3` 推送至 `code` remote（`lemonllhon/Code`）。
+
 ### v6.1.2 折叠直播尾巴与打包路径修复发行（2026-12-10）
 
 - 根 `package.json` 的桌面版本由 `6.1.1` 更新为 `6.1.2`。源码基线 `HEAD` 为 `504cdece1cf061ca94d1d4023bb4e2d8cc8cbd06`，相对上一版发行提交 `v6.1.1^{}` 新增两个已提交的修复：`2473295e fix(packaging): align server-cli staging and koffi test fixture with plugins directory`、`504cdece fix(ui): remove folded live tail high-water lock and 3-line narration cap`。工作区仅保留一个无关并行改动 `apps/lcode-cli/packages/node-repl-host/dist-types/cua-broker.d.ts.map`，未纳入发行。
