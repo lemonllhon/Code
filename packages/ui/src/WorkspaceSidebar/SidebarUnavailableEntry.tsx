@@ -29,13 +29,7 @@ export function unavailableSidebarGroup(ref: SidebarEntryRef, label: string): Si
   };
 }
 
-export function SidebarUnavailableEntry({
-  entry,
-  label,
-}: {
-  entry: SidebarEntryRef;
-  label: string;
-}) {
+function SidebarUnavailableEntry({ entry, label }: { entry: SidebarEntryRef; label: string }) {
   const text = useSidebarText();
   const remote =
     entry.kind === "project"

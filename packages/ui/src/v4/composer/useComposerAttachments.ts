@@ -54,10 +54,7 @@ const COMPOSER_ATTACHMENT_COMPLETE_VISIBLE_MS = 300;
 const COMPOSER_ATTACHMENT_REBUILD_RETRY_LIMIT = 5;
 const EMPTY_COMPOSER_ATTACHMENTS: ComposerAttachmentUploadItem[] = [];
 const REMOTE_ATTACHMENT_NOT_STAGED_ERROR_CODE = "remoteAttachmentNotStaged";
-export type {
-  ComposerAttachmentUploadItem,
-  ComposerAttachmentUploadStatus,
-} from "@/store/composerAttachmentUploadStore.js";
+export type { ComposerAttachmentUploadItem } from "@/store/composerAttachmentUploadStore.js";
 
 interface UploadTarget {
   sessionId: string | null;

@@ -1,10 +1,12 @@
 import { PresentationIcon, Trash2Icon } from "lucide-react";
-import type { AttachmentHoverCardContentProps } from "@/components/ai-elements/attachments.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useRestorePromptEditorFocus } from "@/prompt-editor/editorFocus.js";
 import type { PptxElementReference } from "@/lib/pptxElementReference.js";
-import { ContextAttachmentPill } from "@/v4/composer/ContextAttachmentPill.js";
+import {
+  ContextAttachmentPill,
+  type ContextAttachmentPillAlign,
+} from "@/v4/composer/ContextAttachmentPill.js";
 
 function getReferenceText(reference: PptxElementReference) {
   return reference.selectedText || reference.text || reference.nodeName || reference.nodeType;
@@ -18,7 +20,7 @@ export function PptxElementReferenceChip({
   onRemoveAll,
 }: {
   references: readonly PptxElementReference[];
-  contentAlign?: AttachmentHoverCardContentProps["align"];
+  contentAlign?: ContextAttachmentPillAlign;
   onOpen?: (reference: PptxElementReference) => void;
   onRemove?: (id: string) => void;
   onRemoveAll?: () => void;

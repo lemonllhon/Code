@@ -14,8 +14,8 @@ import type { TimelinePill } from "./timeline-model.js";
  * 再出现一次。行由调用方渲染（各面自己的接线），这里只排两列、发入场延迟。
  */
 /** 行依次落地：每行 8 ms、封顶 400 ms（沿用格子的节奏；30 ms 的药丸节奏对一卷名单太慢）。 */
-export const ROW_STAGGER_MS = 8;
-export const ROW_STAGGER_CAP_MS = 400;
+const ROW_STAGGER_MS = 8;
+const ROW_STAGGER_CAP_MS = 400;
 
 const GROUP_TONE: Record<StepRunStatus, string> = {
   cancelled: "text-foreground-subtle",

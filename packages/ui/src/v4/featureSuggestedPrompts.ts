@@ -12,7 +12,7 @@ type FeatureRecommendedPrompt = DraftSuggestedPromptItem & {
 
 // 本期推荐按模式硬分池；全部图标随 UI 本地打包、插件引用均绑定 LCode 自有内置插件，
 // 不依赖外部 CDN 或已退役的 ZCode 插件目录。
-export const featureSuggestedPrompts: FeatureRecommendedPrompt[] = [
+const featureSuggestedPrompts: FeatureRecommendedPrompt[] = [
   {
     id: "feature-recvvsPdvcWQzF",
     mode: "office",

@@ -19,7 +19,7 @@ import { sidePaneTerminalSessionRegistry } from "@/terminal/sidePaneTerminalSess
 type DraftSidePanePromotionListener = (promotedTaskId: string) => void;
 const draftPromotionListeners = new Map<string, Set<DraftSidePanePromotionListener>>();
 
-export function subscribeDraftSidePanePromotion(
+function subscribeDraftSidePanePromotion(
   workspaceKey: string,
   listener: DraftSidePanePromotionListener,
 ): () => void {

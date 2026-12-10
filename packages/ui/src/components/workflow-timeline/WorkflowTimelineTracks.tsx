@@ -63,7 +63,7 @@ type RailShape = Pick<TimelineRailPiece, "d" | "end" | "start">;
  * 那几条穿过分叉点与汇合点，于是主线自然是一条直线。两端都在**不同的带**里的普通段只可能是
  * 相邻两带之间的那一段，画在主线上、从前一带的汇合点到后一带的分叉点。双线段不画在卡上。
  */
-export function timelineRailPieces(
+function timelineRailPieces(
   model: Pick<WorkflowTimelineModel, "bands" | "rails" | "stations">,
   layout: TimelineLayout,
 ): TimelineRailPiece[] {

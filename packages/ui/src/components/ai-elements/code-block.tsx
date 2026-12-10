@@ -7,7 +7,6 @@
 "use client";
 
 import { Button } from "../ui/button.js";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select.js";
 import { cn } from "../lib/utils.js";
 import { CheckIcon, CopyIcon, Maximize2Icon, WrapTextIcon } from "lucide-react";
 import type { ComponentProps, CSSProperties, HTMLAttributes } from "react";
@@ -138,7 +137,7 @@ const CodeBlockContext = createContext<CodeBlockContextType>({
   wrapLongLines: false,
 });
 
-export const CodeBlockContainer = ({
+const CodeBlockContainer = ({
   className,
   language,
   style,
@@ -216,11 +215,7 @@ export const CodeBlockTitle = ({
   </div>
 );
 
-export const CodeBlockFilename = ({
-  children,
-  className,
-  ...props
-}: HTMLAttributes<HTMLSpanElement>) => (
+const CodeBlockFilename = ({ children, className, ...props }: HTMLAttributes<HTMLSpanElement>) => (
   <span className={cn("font-mono text-chat-code-label", className)} {...props}>
     {children}
   </span>
@@ -405,7 +400,7 @@ export const CodeBlockWrapButton = ({
 
 export type CodeBlockMermaidPreviewButtonProps = ComponentProps<typeof Button>;
 
-export const CodeBlockMermaidPreviewButton = ({
+const CodeBlockMermaidPreviewButton = ({
   "aria-label": ariaLabel,
   children,
   className,
@@ -506,41 +501,3 @@ export const CodeBlockCopyButton = ({
     </ControlHintTooltip>
   );
 };
-
-export type CodeBlockLanguageSelectorProps = ComponentProps<typeof Select>;
-
-export const CodeBlockLanguageSelector = (props: CodeBlockLanguageSelectorProps) => (
-  <Select {...props} />
-);
-
-export type CodeBlockLanguageSelectorTriggerProps = ComponentProps<typeof SelectTrigger>;
-
-export const CodeBlockLanguageSelectorTrigger = ({
-  className,
-  ...props
-}: CodeBlockLanguageSelectorTriggerProps) => (
-  <SelectTrigger
-    className={cn("h-7 border-none bg-transparent px-2 text-ui-base shadow-none", className)}
-    size="sm"
-    {...props}
-  />
-);
-
-export type CodeBlockLanguageSelectorValueProps = ComponentProps<typeof SelectValue>;
-
-export const CodeBlockLanguageSelectorValue = (props: CodeBlockLanguageSelectorValueProps) => (
-  <SelectValue {...props} />
-);
-
-export type CodeBlockLanguageSelectorContentProps = ComponentProps<typeof SelectContent>;
-
-export const CodeBlockLanguageSelectorContent = ({
-  align = "end",
-  ...props
-}: CodeBlockLanguageSelectorContentProps) => <SelectContent align={align} {...props} />;
-
-export type CodeBlockLanguageSelectorItemProps = ComponentProps<typeof SelectItem>;
-
-export const CodeBlockLanguageSelectorItem = (props: CodeBlockLanguageSelectorItemProps) => (
-  <SelectItem {...props} />
-);

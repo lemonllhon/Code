@@ -1,7 +1,7 @@
 import { useForegroundNow } from "@/hooks/useForegroundNow.js";
 
 /** 倒计时的自然粒度：秒级文案再快一格文字也不会变。 */
-export const NOW_TICKER_INTERVAL_MS = 1_000;
+const NOW_TICKER_INTERVAL_MS = 1_000;
 
 /**
  * 一个只在 `active` 且窗口处于前台视觉活跃态时走的"现在"。

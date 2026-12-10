@@ -19,11 +19,7 @@ import {
 } from "@lcode/shared";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
 
-export {
-  formatCanonicalPluginName,
-  resolveLocalizedText,
-  resolvePluginDisplayName,
-} from "@lcode/shared";
+export { resolvePluginDisplayName } from "@lcode/shared";
 
 export { isTrustedImageUrl } from "@/lib/trustedImageUrl.js";
 export { isPublicStoreMarketplaceId };
@@ -162,7 +158,6 @@ export const KNOWN_CATEGORY_LABEL_IDS: Record<string, string> = {
 
 export {
   FALLBACK_PLUGIN_STORE_CATEGORY as FALLBACK_CATEGORY,
-  PLUGIN_STORE_CATEGORY_ORDER as KNOWN_CATEGORY_ORDER,
   resolvePluginStoreCategory as resolveStoreCategory,
 } from "@lcode/shared";
 

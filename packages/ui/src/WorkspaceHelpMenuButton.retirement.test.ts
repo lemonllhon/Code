@@ -19,12 +19,9 @@ test("workspace help menu omits feedback, product docs and community entries", a
   }
 });
 
-test("help menu action handlers keep only product docs and export logs", async () => {
-  const source = await readSource("./lib/helpMenuActions.ts");
-  assert.equal(source.includes("openIssueReport"), false);
-  assert.equal(source.includes("FeedbackSubmitDraft"), false);
-  assert.match(source, /openProductDocs/);
-  assert.match(source, /exportLogs/);
+test("retired help menu action helper modules are removed", async () => {
+  await assert.rejects(() => readSource("./lib/helpMenuActions.ts"), { code: "ENOENT" });
+  await assert.rejects(() => readSource("./lib/exportLogsAction.ts"), { code: "ENOENT" });
 });
 
 test("feature request dialog and its store state are gone, feedback center keeps submit path", async () => {

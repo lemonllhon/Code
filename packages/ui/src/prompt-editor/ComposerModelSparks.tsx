@@ -12,7 +12,7 @@ export interface ComposerModelEmphasisState {
   tier: ComposerThoughtTier;
 }
 
-export function normalizeComposerModelEmphasis(
+function normalizeComposerModelEmphasis(
   value: number | ComposerModelEmphasisState | undefined,
 ): ComposerModelEmphasisState {
   if (typeof value === "object" && value !== null) return value;

@@ -251,17 +251,3 @@ export function useSettings(servicesOverride?: IServiceAccessor) {
     refresh,
   };
 }
-
-/** 最近项目列表的便捷 hook */
-export function useRecentProjects() {
-  const { settings, loading, update } = useSettings();
-  return {
-    recentProjects: settings?.recentProjects ?? [],
-    loading,
-    addProject: async (path: string) => {
-      const current = settings?.recentProjects ?? [];
-      const updated = [path, ...current.filter((p) => p !== path)].slice(0, 10);
-      await update({ recentProjects: updated });
-    },
-  };
-}

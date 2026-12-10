@@ -1,10 +1,12 @@
 import { Globe2Icon, MousePointer2Icon, Trash2Icon } from "lucide-react";
-import type { AttachmentHoverCardContentProps } from "@/components/ai-elements/attachments.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useRestorePromptEditorFocus } from "@/prompt-editor/editorFocus.js";
 import type { WebElementContextComposerAttachment } from "@/lib/webElementContext.js";
-import { ContextAttachmentPill } from "@/v4/composer/ContextAttachmentPill.js";
+import {
+  ContextAttachmentPill,
+  type ContextAttachmentPillAlign,
+} from "@/v4/composer/ContextAttachmentPill.js";
 
 function getElementTitle(context: WebElementContextComposerAttachment) {
   return (
@@ -25,7 +27,7 @@ export function WebElementContextAttachmentChip({
   onRemoveAll,
 }: {
   contexts: readonly WebElementContextComposerAttachment[];
-  contentAlign?: AttachmentHoverCardContentProps["align"];
+  contentAlign?: ContextAttachmentPillAlign;
   onRemove?: (id: string) => void;
   onRemoveAll?: () => void;
 }) {

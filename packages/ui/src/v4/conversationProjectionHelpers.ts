@@ -32,7 +32,7 @@ export function isRuntimeRecycleError(error: unknown): boolean {
  * 准备期在 TurnStarted 之前失败或取消时，投影不会产出 userInput/queue 行，但权威控制态会携带
  * lastSettledInputCommandId / lastError.sourceCommandId；桌面实时流与手机快照恢复统一按此收口。
  */
-export function isCommandSettledByTerminalControl(
+function isCommandSettledByTerminalControl(
   snapshot: ConversationSnapshot | null,
   commandId: string,
 ): boolean {

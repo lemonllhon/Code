@@ -20,7 +20,7 @@ export interface TimelineCounts {
   steps: number;
 }
 
-export function timelineCounts(
+function timelineCounts(
   model: WorkflowTimelineModel,
   graph: WorkflowCausalityGraphData | undefined,
 ): TimelineCounts {
@@ -34,7 +34,7 @@ export function timelineCounts(
 }
 
 /** 循环上的站到过的最多轮次；没有循环或还没到过时 0。 */
-export function timelineRounds(model: WorkflowTimelineModel): number {
+function timelineRounds(model: WorkflowTimelineModel): number {
   let rounds = 0;
   for (const station of model.stations) {
     if (station.onLoop && station.rounds > rounds) rounds = station.rounds;
@@ -103,7 +103,7 @@ function agentsPart(
  * 「n 个工作中」（跑着）或总数（结束）。步数、token、轮次、产物数都不再上表头——它们留在
  * run 详情页的摘要行（`workflowSummaryParts`）。
  */
-export function workflowHeaderDetail(
+function workflowHeaderDetail(
   format: FormatMessage,
   model: WorkflowTimelineModel,
   graph: WorkflowCausalityGraphData | undefined,

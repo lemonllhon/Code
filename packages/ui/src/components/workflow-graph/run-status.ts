@@ -1,15 +1,6 @@
-import type {
-  WorkflowRunActor,
-  WorkflowRunNode,
-  WorkflowRunState,
-} from "@lcode/shared/lcode-protocol-v4";
+import type { WorkflowRunNode, WorkflowRunState } from "@lcode/shared/lcode-protocol-v4";
 import { phaseBinder } from "./instance-phases.js";
-import {
-  isSyntheticLaneId,
-  type StepRunStatus,
-  type StepStatusTable,
-  type WorkflowCausalityGraphData,
-} from "./types.js";
+import type { StepRunStatus, StepStatusTable, WorkflowCausalityGraphData } from "./types.js";
 
 /**
  * 实时叠加视图（live view v1）的纯选择器。
@@ -162,21 +153,4 @@ export function workflowRunOverlay(
   }
 
   return { statuses, animatedEdges: anyRunning };
-}
-
-/**
- * 车道 → 该车道上的 actor 实例（phase 5 的 transcript 下钻：单实例直接开，多实例弹选择器）。
- *
- * 车道 site id 是身份，显示名只是展示（沿用 causality-graph 的命名契约）。
- * `workspace` 与 `unknown` 是合成车道，上面没有会话，所以恒返回空——world-read step
- * 因此只有选中态、没有下钻。
- */
-export function workflowRunActorsForLane(
-  run: WorkflowRunState | undefined,
-  laneId: string,
-): WorkflowRunActor[] {
-  if (!run || isSyntheticLaneId(laneId)) return [];
-  return run.actors
-    .filter((actor) => actor.siteId === laneId)
-    .sort((left, right) => left.ordinal - right.ordinal);
 }

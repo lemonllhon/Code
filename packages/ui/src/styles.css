@@ -258,7 +258,6 @@ textarea:autofill:focus {
   /* iOS Safari 会缩放小于 16px 的聚焦输入；该平台下限不能跟随界面字号降低。 */
   --text-mobile-input-safe: 16px;
   --animated-gradient-text-strong: rgba(10, 10, 10, 1);
-  --animated-gradient-text-soft: rgba(10, 10, 10, 0.22);
   --color-background: var(--color-neutral-50);
   --color-background-alt: color-mix(in oklab, var(--color-neutral-100) 60%, transparent);
   --color-background-win-alt: var(--color-neutral-200);
@@ -430,7 +429,6 @@ textarea:autofill:focus {
 
 .dark {
   --animated-gradient-text-strong: rgba(255, 255, 255, 1);
-  --animated-gradient-text-soft: rgba(255, 255, 255, 0.2);
   --color-background: var(--color-neutral-900);
   --color-background-alt: color-mix(in oklab, var(--color-neutral-800) 60%, transparent);
   --color-background-win-alt: var(--color-neutral-800);
@@ -743,7 +741,6 @@ textarea:autofill:focus {
   --color-terminal-selection: color-mix(in oklab, #1e293b 28%, transparent);
   --color-terminal-selection-inactive: color-mix(in oklab, #1e293b 16%, transparent);
   --animated-gradient-text-strong: #1e293b;
-  --animated-gradient-text-soft: color-mix(in oklab, #1e293b 22%, transparent);
   /* 局部强制浅色也复用 .theme-zai-light 完整块，必须显式覆盖全部 --color-chat-* 防止深色根串色。 */
   --color-chat-heading: #24478f;
   --color-chat-strong: #0f5c4e;
@@ -908,7 +905,6 @@ textarea:autofill:focus {
   --color-terminal-selection: color-mix(in oklab, #8a99dd 28%, transparent);
   --color-terminal-selection-inactive: color-mix(in oklab, #8a99dd 16%, transparent);
   --animated-gradient-text-strong: #fafafa;
-  --animated-gradient-text-soft: color-mix(in oklab, #fafafa 22%, transparent);
   --color-chat-heading: #9db2ff;
   --color-chat-strong: #f6d08a;
   --color-chat-em: #d4b8f8;
@@ -1003,7 +999,6 @@ textarea:autofill:focus {
   --color-terminal-selection: color-mix(in oklab, #7a6349 28%, transparent);
   --color-terminal-selection-inactive: color-mix(in oklab, #7a6349 16%, transparent);
   --animated-gradient-text-strong: #44392c;
-  --animated-gradient-text-soft: color-mix(in oklab, #44392c 22%, transparent);
   --color-file-node: rgba(21, 84, 128, 0.1);
   --color-file-node-hover: rgba(21, 84, 128, 0.16);
   --color-file-node-foreground: #155480;
@@ -1114,7 +1109,6 @@ textarea:autofill:focus {
   --color-terminal-selection: color-mix(in oklab, #0c6098 28%, transparent);
   --color-terminal-selection-inactive: color-mix(in oklab, #0c6098 16%, transparent);
   --animated-gradient-text-strong: #102d44;
-  --animated-gradient-text-soft: color-mix(in oklab, #102d44 22%, transparent);
   --color-file-node: rgba(10, 82, 135, 0.1);
   --color-file-node-hover: rgba(10, 82, 135, 0.16);
   --color-file-node-foreground: #0a5287;
@@ -1225,7 +1219,6 @@ textarea:autofill:focus {
   --color-terminal-selection: color-mix(in oklab, #356e3b 28%, transparent);
   --color-terminal-selection-inactive: color-mix(in oklab, #356e3b 16%, transparent);
   --animated-gradient-text-strong: #1d3321;
-  --animated-gradient-text-soft: color-mix(in oklab, #1d3321 22%, transparent);
   --color-file-node: rgba(18, 86, 122, 0.1);
   --color-file-node-hover: rgba(18, 86, 122, 0.16);
   --color-file-node-foreground: #12567a;
@@ -1336,7 +1329,6 @@ textarea:autofill:focus {
   --color-terminal-selection: color-mix(in oklab, #b83a2f 28%, transparent);
   --color-terminal-selection-inactive: color-mix(in oklab, #b83a2f 16%, transparent);
   --animated-gradient-text-strong: #3e1f1a;
-  --animated-gradient-text-soft: color-mix(in oklab, #3e1f1a 22%, transparent);
   --color-file-node: rgba(23, 78, 130, 0.1);
   --color-file-node-hover: rgba(23, 78, 130, 0.16);
   --color-file-node-foreground: #174e82;
@@ -1447,7 +1439,6 @@ textarea:autofill:focus {
   --color-terminal-selection: color-mix(in oklab, #a78bfa 28%, transparent);
   --color-terminal-selection-inactive: color-mix(in oklab, #a78bfa 16%, transparent);
   --animated-gradient-text-strong: #f5effa;
-  --animated-gradient-text-soft: color-mix(in oklab, #f5effa 22%, transparent);
   --color-file-node: rgba(138, 213, 255, 0.16);
   --color-file-node-hover: rgba(138, 213, 255, 0.22);
   --color-file-node-foreground: #8ad5ff;
@@ -1558,7 +1549,6 @@ textarea:autofill:focus {
   --color-terminal-selection: color-mix(in oklab, #572f14 28%, transparent);
   --color-terminal-selection-inactive: color-mix(in oklab, #572f14 16%, transparent);
   --animated-gradient-text-strong: #21140a;
-  --animated-gradient-text-soft: color-mix(in oklab, #21140a 22%, transparent);
   --color-file-node: rgba(9, 43, 77, 0.08);
   --color-file-node-hover: rgba(9, 43, 77, 0.14);
   --color-file-node-foreground: #092b4d;
@@ -1737,15 +1727,6 @@ textarea:autofill:focus {
 }
 
 @layer utilities {
-  .button-gradient {
-    background-image: linear-gradient(to bottom right, #191a1d, #747689);
-  }
-
-  .dark .button-gradient {
-    background-image: none;
-    background-color: #484a58;
-  }
-
   /*
    * 原因：background-position 属于非合成属性，每帧触发主线程 Paint + 4 条 raster 线程光栅化
    * 与 GPU 纹理上传，运行期多处活跃状态文字叠加会把 Renderer/GPU CPU 长期推高至满载。
@@ -2023,21 +2004,6 @@ textarea:autofill:focus {
   opacity: 0;
   pointer-events: none;
   animation: lcode-reaction-particles 560ms cubic-bezier(0.16, 1, 0.3, 1) 60ms forwards;
-}
-
-.animate-lcode-alarm-ring {
-  animation: lcode-alarm-ring 600ms ease-in-out infinite;
-}
-
-@keyframes lcode-alarm-ring {
-  0%,
-  100% {
-    transform: rotate(-10deg);
-  }
-
-  50% {
-    transform: rotate(10deg);
-  }
 }
 
 @keyframes lcode-reaction-pop {
@@ -2370,27 +2336,6 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
   }
 }
 
-@keyframes task-search-result-highlight {
-  0% {
-    background-color: color-mix(in oklab, var(--color-brand) 20%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-brand) 28%, transparent);
-  }
-
-  45% {
-    background-color: color-mix(in oklab, var(--color-brand) 14%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-brand) 20%, transparent);
-  }
-
-  100% {
-    background-color: transparent;
-    box-shadow: inset 0 0 0 1px transparent;
-  }
-}
-
-.task-search-result-highlight {
-  animation: task-search-result-highlight 1.2s ease-out both;
-}
-
 @keyframes fork-highlight-pulse {
   0% {
     background-color: transparent;
@@ -2484,11 +2429,6 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
     box-shadow var(--wf-t-base) var(--wf-ease),
     transform var(--wf-t-fast) var(--wf-ease);
 }
-.wf-pill-avatar {
-  transition:
-    transform var(--wf-t-base) var(--wf-ease),
-    background-color var(--wf-t-base) var(--wf-ease);
-}
 .wf-pill-name {
   transition: color var(--wf-t-base) var(--wf-ease);
 }
@@ -2510,15 +2450,6 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
 .wf-agent-pill:hover {
   box-shadow: none;
 }
-.wf-pill-open:hover .wf-pill-avatar,
-.wf-pill-open:focus-visible .wf-pill-avatar {
-  transform: scale(1.08);
-  background-color: color-mix(
-    in oklab,
-    var(--wf-avatar, var(--color-border-hover)) 30%,
-    transparent
-  );
-}
 .wf-pill-open:hover .wf-pill-name,
 .wf-pill-open:focus-visible .wf-pill-name {
   color: var(--color-foreground);
@@ -2528,18 +2459,6 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
   opacity: 1;
   transform: none;
   color: var(--color-foreground-subtle);
-}
-/* 产物药丸的方形瓦片：墨灰，悬停时抬到 hover 色、字形转前景色；不像头像那样
- * 放大——形状说「什么」，不抢颜色说「谁」的戏。 */
-.wf-pill-tile {
-  transition:
-    background-color var(--wf-t-base) var(--wf-ease),
-    color var(--wf-t-base) var(--wf-ease);
-}
-.wf-pill-open:hover .wf-pill-tile,
-.wf-pill-open:focus-visible .wf-pill-tile {
-  background-color: var(--color-hover);
-  color: var(--color-foreground);
 }
 /* 尾槽里 ↗ 顶替状态标记：标记缩出、箭头缩入，同一格、同一拍。 */
 .wf-pill-open:hover .wf-mark,
@@ -2605,11 +2524,6 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
 .wf-tile:has(.wf-tile-open:hover) .wf-tile-frame,
 .wf-tile:has(.wf-tile-open:focus-visible) .wf-tile-frame {
   border-color: var(--color-border-hover);
-}
-.wf-tile-open:hover .wf-pill-tile,
-.wf-tile-open:focus-visible .wf-pill-tile {
-  background-color: var(--color-hover);
-  color: var(--color-foreground);
 }
 .wf-tile-open:hover .wf-pill-go,
 .wf-tile-open:focus-visible .wf-pill-go {
@@ -2905,7 +2819,6 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
   --wf-sprout-cool-rim: color-mix(in oklab, var(--color-neutral-600) 70%, var(--wf-sprout-blue));
   --wf-sprout-halo-color: color-mix(in oklab, var(--color-brand) 62%, var(--color-sky-600));
   --wf-sprout-duration: 2850ms;
-  --wf-sprout-angle: 20deg;
 }
 .wf-sprout-leaf {
   stroke: var(--wf-sprout-leaf-rim);
@@ -3043,15 +2956,12 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
 }
 .wf-agent-avatar[data-avatar-status="running"] {
   --wf-sprout-duration: 1650ms;
-  --wf-sprout-angle: 24deg;
 }
 .wf-agent-avatar[data-avatar-status="failed"] {
   --wf-sprout-duration: 4400ms;
-  --wf-sprout-angle: 16deg;
 }
 .wf-agent-avatar[data-avatar-status="done"] {
   --wf-sprout-duration: 3600ms;
-  --wf-sprout-angle: 26deg;
 }
 .wf-agent-avatar[data-avatar-status="cancelled"] .wf-sprout-hair {
   transform: rotate(-12deg);
@@ -3456,8 +3366,6 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
     stroke-dashoffset: 0;
   }
   .wf-pill,
-  .wf-pill-avatar,
-  .wf-pill-tile,
   .wf-pill-name,
   .wf-pill-go,
   .wf-mark,

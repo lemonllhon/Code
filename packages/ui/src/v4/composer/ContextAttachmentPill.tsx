@@ -4,9 +4,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 
+export type ContextAttachmentPillAlign = ComponentProps<typeof PopoverContent>["align"];
+
 interface ContextAttachmentPillProps {
   children: ReactNode;
-  contentAlign?: ComponentProps<typeof PopoverContent>["align"];
+  contentAlign?: ContextAttachmentPillAlign;
   icon: ReactNode;
   label: string;
   onRemoveAll?: () => void;

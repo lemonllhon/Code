@@ -78,7 +78,7 @@ export function classifyTaskRowDelta(
   return { kind: "live_activity", updatedAtOnly };
 }
 
-export function queryContainsWorkspace(
+function queryContainsWorkspace(
   query: LCodeTaskListQuery,
   address: WindowHostControllerTaskRow["address"],
 ): boolean {

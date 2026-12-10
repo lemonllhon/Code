@@ -22,11 +22,6 @@ import type {
   ModelProviderNavItem,
 } from "./model-provider-section/constants.js";
 import { createCustomProviderNodeKey } from "./model-provider-section/utils.js";
-export {
-  fuzzyMatch,
-  handleEndpointSuggestionPopoverOpenAutoFocus,
-  resolveEndpointSuggestionOpenRequest,
-} from "./model-provider-section/utils.js";
 export function ModelProviderSection({
   workspacePath = "",
   connectivityWorkspacePath,

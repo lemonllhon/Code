@@ -78,18 +78,6 @@
     "source": "node_modules/node-fetch/node_modules/data-uri-to-buffer/README.md"
   },
   {
-    "package": "@rive-app/react-webgl2@4.36.0",
-    "file": "third-party/upstream/cf81859d85e99ff2fad83d51d9dfd85ca5189b23c4442aacf1890c54665d92f4.txt",
-    "sha256": "cf81859d85e99ff2fad83d51d9dfd85ca5189b23c4442aacf1890c54665d92f4",
-    "source": "https://raw.githubusercontent.com/rive-app/rive-react/1c346e858a489608d99acf3137a0b90a274e095e/LICENSE"
-  },
-  {
-    "package": "@rive-app/webgl2@2.44.0",
-    "file": "third-party/upstream/8a1efa755d19446b51a18e1c15f6308728da0b36283c4d38050698ad6954b69a.txt",
-    "sha256": "8a1efa755d19446b51a18e1c15f6308728da0b36283c4d38050698ad6954b69a",
-    "source": "https://raw.githubusercontent.com/rive-app/rive-wasm/03586f0e2adb991ba00b79807b7c645d519b1a48/LICENSE"
-  },
-  {
     "package": "omggif@1.0.10",
     "file": "third-party/upstream/fc7d762e0ebf8720d0a03cf00058aaa3a198347e9651be2f50a25e3b3ec13985.txt",
     "sha256": "fc7d762e0ebf8720d0a03cf00058aaa3a198347e9651be2f50a25e3b3ec13985",
@@ -288,24 +276,6 @@
       "npmArchiveSha256": "810d5c86ac247ffbfab3dcdee3cef95fb830e1f5eea9674858e8dcd6de4accba",
       "sourceRevision": "8a6152c795d8705be97166bd5167e70ac6efc67c",
       "sourceTreeUrl": "https://api.github.com/repos/mswjs/is-node-process/git/trees/8a6152c795d8705be97166bd5167e70ac6efc67c?recursive=1",
-      "upstreamLicenseFiles": []
-    }
-  },
-  {
-    "package": "ansi-to-react@6.2.6",
-    "repo": "nteract/ansi-to-react",
-    "refs": ["145140971e9d83ccac32265f24b1c55dea437896"],
-    "file": "third-party/upstream/2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e.txt",
-    "sha256": "2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e",
-    "source": "https://registry.npmjs.org/ansi-to-react/6.2.6",
-    "evidenceKind": "publisher-license-identifier-and-standard-terms",
-    "license": "BSD-3-Clause",
-    "reviewEvidence": {
-      "checkedOn": "2026-09-21",
-      "result": "The versioned npm archive contains no standalone complete LICENSE; existing publisher declaration and original README license sections remain preserved. Upstream authorization/copyright material is still required to close this review.",
-      "npmArchiveSha256": "e06fc6be19323cf447f0058975cfcf41923d3422ea613cff2e67d8fd8ee1d655",
-      "sourceRevision": "145140971e9d83ccac32265f24b1c55dea437896",
-      "sourceTreeUrl": "https://api.github.com/repos/nteract/ansi-to-react/git/trees/145140971e9d83ccac32265f24b1c55dea437896?recursive=1",
       "upstreamLicenseFiles": []
     }
   },

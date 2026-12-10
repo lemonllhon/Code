@@ -1,12 +1,7 @@
 import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@lcode/shared/lcode-protocol-v4";
 import type { LCodePermissionOption } from "@lcode/shared";
 
-export {
-  getPermissionRequestPreview,
-  type PermissionRequestFileChange,
-  type PermissionRequestPreview,
-  type PermissionRequestScope,
-} from "@lcode/shared";
+export { getPermissionRequestPreview, type PermissionRequestScope } from "@lcode/shared";
 
 type PermissionOptionDisplayKind =
   | "allowOnce"

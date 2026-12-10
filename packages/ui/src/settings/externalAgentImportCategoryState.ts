@@ -21,9 +21,7 @@ interface ResourceSelectionKeyPayload {
   resourcePath: string;
 }
 
-export function readExternalAgentResourceSelectionKey(
-  key: string,
-): ResourceSelectionKeyPayload | null {
+function readExternalAgentResourceSelectionKey(key: string): ResourceSelectionKeyPayload | null {
   try {
     const payload = JSON.parse(key) as Partial<ResourceSelectionKeyPayload>;
     if (

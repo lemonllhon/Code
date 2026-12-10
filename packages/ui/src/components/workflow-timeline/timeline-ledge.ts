@@ -12,9 +12,9 @@ import { lampX, stationX, STATION_WIDTH } from "./timeline-geometry.js";
  */
 export const LEDGE_LAMP = 10;
 export const LEDGE_PITCH = 16;
-export const LEDGE_PAD = 8;
-export const LEDGE_FADE = 40;
-export const LEDGE_MAX_LAMPS = 3;
+const LEDGE_PAD = 8;
+const LEDGE_FADE = 40;
+const LEDGE_MAX_LAMPS = 3;
 /** `+n` 计数占的宽。 */
 const LEDGE_MORE = 26;
 /** 边檐到内容侧的短轨道段短于它就不画（画出来是一个点）。 */
@@ -32,7 +32,7 @@ export interface TimelineFold {
 export const NO_FOLD: TimelineFold = { left: [], right: [] };
 
 /** 一侧边檐占的宽（含两侧内边距；0 枚灯 = 没有边檐）。 */
-export function ledgeWidth(count: number): number {
+function ledgeWidth(count: number): number {
   if (count <= 0) return 0;
   const lamps = Math.min(count, LEDGE_MAX_LAMPS) * LEDGE_PITCH - (LEDGE_PITCH - LEDGE_LAMP);
   return LEDGE_PAD + lamps + (count > LEDGE_MAX_LAMPS ? LEDGE_MORE : 0) + LEDGE_PAD;

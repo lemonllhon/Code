@@ -41,12 +41,6 @@ if (shouldExposeE2EStoreBridge()) {
 // ────────────────────────────────────────────
 export * from "./lcodeSessionStoreTypes.js";
 export * from "./lcodeSessionStoreSelectors.js";
-// Re-export navigation types used externally:
-export type {
-  TaskNavigationHistory,
-  TaskNavEntry,
-  WorkspaceNavEntry,
-} from "@/lib/taskNavigationHistory.js";
 
 // 桶保留用户状态；单独报告保护集合，不能把它当成可驱逐缓存。
 uiMemoryDiagnosticsRegistry.register("sessionStore", () => ({

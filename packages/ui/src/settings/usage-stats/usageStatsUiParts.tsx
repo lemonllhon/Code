@@ -1,8 +1,6 @@
-import type { AppUsageRange } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
 
-export const RANGE_OPTIONS: AppUsageRange[] = ["7d", "30d"];
 export const USAGE_STATS_TABS_LIST_CLASS = "flex min-h-7 rounded-full bg-surface p-0.5";
 // 原因：统计页分段曾覆盖共享 Tabs 的选中颜色，导致选中与容器几乎无法区分。
 export const USAGE_STATS_TABS_TRIGGER_CLASS =

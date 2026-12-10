@@ -47,6 +47,8 @@ const config: KnipConfig = {
         "electron-builder.config.js",
         // HTML link 引入的启动页样式；JS 入口已由 Vite 插件识别。
         "src/renderer/src/startup/startup.css",
+        "src/renderer/src/cua-permission-panel.css",
+        "src/renderer/src/desktop-dialog.tsx",
         "src/renderer/cuaPermissionPanel.ts",
         "src/renderer/src/resource-manager.tsx",
         "src/shared/armsRumShared.ts",
@@ -103,13 +105,6 @@ const config: KnipConfig = {
     // Node 的 TSX 单测由 --import tsx 执行，不能按普通产品组件判定为孤立代码。
     "packages/ui": {
       entry: ["src/**/*.test.tsx", "src/hooks/useWorkspaceTaskLists.ts"],
-      // 现有 components ignore 不代表可删除它实际 import 的组件库依赖。
-      ignoreDependencies: [
-        "@rive-app/react-webgl2",
-        "@xyflow/react",
-        "ansi-to-react",
-        "use-stick-to-bottom",
-      ],
     },
     "packages/web": {
       entry: [...webEntries, "src/remote/rootRecoveryEntry.ts"],
@@ -159,7 +154,7 @@ const config: KnipConfig = {
     "apps/lcode-cli/packages/browser-use-plugin": { entry: ["src/browser-client.ts"] },
   },
   ignoreBinaries: ["volta", "plutil"],
-  ignore: [".agents/**", "packages/ui/src/components/**"],
+  ignore: [".agents/**", "packages/ui/src/components/ui/**"],
 };
 
 export default config;

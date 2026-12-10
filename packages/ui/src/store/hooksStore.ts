@@ -38,7 +38,7 @@ interface HooksStoreState {
 type StoreSet = (state: Partial<HooksStoreState>) => void;
 type StoreGet = () => HooksStoreState;
 
-export const HOOKS_USER_ONLY_WORKSPACE_KEY = "__user_only__";
+const HOOKS_USER_ONLY_WORKSPACE_KEY = "__user_only__";
 const inflightLoads = new Map<string, Promise<void>>();
 let hookMutationQueue: Promise<unknown> = Promise.resolve();
 

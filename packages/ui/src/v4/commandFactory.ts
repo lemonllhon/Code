@@ -9,7 +9,6 @@ import {
   type CommandType,
 } from "@lcode/shared/lcode-protocol-v4";
 import { uuidv7 } from "@lcode/shared";
-export { uuidv7 } from "@lcode/shared";
 
 const CLIENT_ID_STORAGE_KEY = "lcode-v4-client-id:v1";
 let cachedClientId: string | null = null;

@@ -229,7 +229,7 @@ function windowToBadge(
   return null;
 }
 
-export function summarizeOAuthAccountQuota(
+function summarizeOAuthAccountQuota(
   quota: ProviderAccountQuota,
   locale: string,
   modelId?: string,

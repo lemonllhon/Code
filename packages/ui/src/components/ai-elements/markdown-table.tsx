@@ -90,7 +90,7 @@ function escapeCsvCell(value: string): string {
   return `"${safeValue.replace(/"/g, '""')}"`;
 }
 
-export function buildMarkdownTableText(rows: MarkdownTableRows): string {
+function buildMarkdownTableText(rows: MarkdownTableRows): string {
   if (rows.length === 0) {
     return "";
   }
@@ -106,7 +106,7 @@ export function buildMarkdownTableText(rows: MarkdownTableRows): string {
   return [header, separator, ...body].map((row) => `| ${row.join(" | ")} |`).join("\n");
 }
 
-export function buildCsvTableText(rows: MarkdownTableRows): string {
+function buildCsvTableText(rows: MarkdownTableRows): string {
   const csv = rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(",")).join("\r\n");
   // Blob 的 charset 不会写入文件字节，Excel 会把无 BOM 的 UTF-8 CSV
   // 按本地代码页解析，导致中文乱码；显式添加 UTF-8 BOM 让表格软件可靠识别编码。
@@ -246,7 +246,7 @@ function resolveMarkdownTableVerticalViewport(
   return fallbackRoot;
 }
 
-export function resolveMarkdownTableStickyScrollbarMode({
+function resolveMarkdownTableStickyScrollbarMode({
   stickyScrollbarDisabled,
   viewportHeight,
   dockHeight,
@@ -267,7 +267,7 @@ export function resolveMarkdownTableStickyScrollbarMode({
   );
 }
 
-export function resolveMarkdownTableStickyScrollbarOffset({
+function resolveMarkdownTableStickyScrollbarOffset({
   frameTop,
   frameBottom,
   scrollbarHeight,
@@ -312,7 +312,7 @@ function shouldUseMarkdownTableStickyScrollbar({
   });
 }
 
-export function resolveMarkdownTableFrameDistances({
+function resolveMarkdownTableFrameDistances({
   frameWidth,
   frameLeft,
   frameRight,
@@ -343,7 +343,7 @@ export function resolveMarkdownTableFrameDistances({
   };
 }
 
-export function resolveMarkdownTableVirtualScrollbarMetrics({
+function resolveMarkdownTableVirtualScrollbarMetrics({
   scrollLeft,
   scrollMax,
   tableWidth,
@@ -384,7 +384,7 @@ export function resolveMarkdownTableVirtualScrollbarMetrics({
   };
 }
 
-export function resolveMarkdownTableVirtualScrollMax({
+function resolveMarkdownTableVirtualScrollMax({
   tableWidth,
   trackWidth,
 }: {

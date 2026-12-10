@@ -18,8 +18,8 @@ import { useEffect, useRef, useState } from "react";
  * 这个空转本身只烧 CPU，但它让 React 手里永远有一笔待处理的更新；投影帧一旦积压成几十次连续的
  * 同步提交，嵌套更新计数就过 50，React 抛 #185，整块聊天区被错误边界接管。
  */
-export const PEN_MS = 24;
-export const PEN_GAP_MS = 120;
+const PEN_MS = 24;
+const PEN_GAP_MS = 120;
 
 export interface TypewriterState {
   /** 已揭示的站数（笔到过的站）；后面的站还不在轨道上。 */

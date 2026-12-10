@@ -27,8 +27,6 @@ import { isImagePreviewPath } from "@/lib/codeViewer.js";
 import { resolveMarkdownFileLink } from "@/lib/markdownFileLink.js";
 import { logger } from "@/logger.js";
 
-export { clampImagePreviewOffset as clampMarkdownImagePreviewOffset } from "@/components/ai-elements/image-preview-dialog.js";
-
 export type MarkdownImageProps = ComponentProps<"img"> & {
   node?: unknown;
   revealArtifact?: boolean;

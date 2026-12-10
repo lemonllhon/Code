@@ -1,5 +1,4 @@
 import { QuoteIcon, Trash2Icon } from "lucide-react";
-import type { AttachmentHoverCardContentProps } from "@/components/ai-elements/attachments.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useRestorePromptEditorFocus } from "@/prompt-editor/editorFocus.js";
@@ -7,7 +6,10 @@ import {
   isConversationSelectionReference,
   type ConversationSelectionDisplayReference,
 } from "@/lib/conversationSelectionReference.js";
-import { ContextAttachmentPill } from "@/v4/composer/ContextAttachmentPill.js";
+import {
+  ContextAttachmentPill,
+  type ContextAttachmentPillAlign,
+} from "@/v4/composer/ContextAttachmentPill.js";
 
 export function ConversationSelectionReferenceChip({
   references,
@@ -16,7 +18,7 @@ export function ConversationSelectionReferenceChip({
   onRemoveAll,
 }: {
   references: readonly ConversationSelectionDisplayReference[];
-  contentAlign?: AttachmentHoverCardContentProps["align"];
+  contentAlign?: ContextAttachmentPillAlign;
   onRemove?: (id: string) => void;
   onRemoveAll?: () => void;
 }) {

@@ -6,7 +6,7 @@ import type {
   ComposerThoughtTier,
 } from "../../prompt-editor/ComposerModelSparks.js";
 
-export type { ComposerModelEmphasisState, ComposerThoughtTier };
+export type { ComposerModelEmphasisState };
 
 const OFF_EMPHASIS: ComposerModelEmphasisState = { strength: 0, tier: "off" };
 const LOW_EMPHASIS: ComposerModelEmphasisState = { strength: 0.28, tier: "low" };

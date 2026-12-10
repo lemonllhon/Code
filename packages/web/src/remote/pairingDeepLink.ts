@@ -14,7 +14,7 @@ export interface PairingDeepLinkRoute {
   capability: string | null;
 }
 
-export const MOBILE_PAIRING_PATH_PREFIX = "/p/";
+const MOBILE_PAIRING_PATH_PREFIX = "/p/";
 
 // roomId 与 Worker 路由校验同口径(cfworker-remote/src/index.ts:20 的 ROOM_ID_PATTERN
 // 8..64;桌面生成 base64url(16)=22 字符):前端放行的 roomId 才能走到 WS 升级拿到

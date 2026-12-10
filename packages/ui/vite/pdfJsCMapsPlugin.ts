@@ -7,16 +7,16 @@ const require = createRequire(import.meta.url);
 const PDFJS_CMAP_OUTPUT_DIRECTORY = "pdfjs/cmaps";
 const PDFJS_WORKER_IMPORT = "pdfjs-dist/build/pdf.worker.min.mjs";
 
-export interface PdfJsCMapAsset {
+interface PdfJsCMapAsset {
   fileName: string;
   source: Uint8Array;
 }
 
-export function resolvePdfJsCMapsDirectory(): string {
+function resolvePdfJsCMapsDirectory(): string {
   return join(dirname(require.resolve("pdfjs-dist/package.json")), "cmaps");
 }
 
-export async function listPdfJsCMapAssets(): Promise<PdfJsCMapAsset[]> {
+async function listPdfJsCMapAssets(): Promise<PdfJsCMapAsset[]> {
   const cMapsDirectory = resolvePdfJsCMapsDirectory();
   const entries = await readdir(cMapsDirectory, { withFileTypes: true });
   return Promise.all(

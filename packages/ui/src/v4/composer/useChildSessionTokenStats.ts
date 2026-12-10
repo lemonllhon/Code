@@ -17,7 +17,7 @@ import {
 /** 后台冷补齐历史已完结子会话用量的最大并发订阅数，避免单次切会话跨 SSH 扇出 10+ 并发冷订阅。 */
 const MAX_CONCURRENT_COLD_CHILD_SUBSCRIPTIONS = 4;
 
-export function useChildSessionTokenStats(
+function useChildSessionTokenStats(
   layer: SessionDataLayer,
   childSessionIds: readonly string[],
   activeChildSessionIds?: readonly string[],

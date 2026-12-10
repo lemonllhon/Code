@@ -23,7 +23,7 @@ import { stationLampClass } from "./WorkflowTimelineLedge.js";
  * 不可点的站头是 `span` 而不是禁用的 `button`：浏览器对禁用控件不派发
  * click，整块开关就收不到；span 没有语义，点击照常冒泡。
  */
-export function StationHead({
+function StationHead({
   caret,
   foldClass,
   name,

@@ -72,7 +72,7 @@ export function workflowRunSettingsCeiling(run: WorkflowRunState): number | unde
 }
 
 /** 规范串 → 表单模型；解析不动（坏串）按会话模型处理不成立，所以原样保留成一个查不到的具体模型。 */
-export function workflowRunSettingsModelOf(
+function workflowRunSettingsModelOf(
   canonical: string | undefined,
   selection?: ModelSelection,
 ): WorkflowRunSettingsModel {

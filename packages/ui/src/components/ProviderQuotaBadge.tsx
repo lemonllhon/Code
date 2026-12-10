@@ -34,7 +34,7 @@ export interface ModelSelectQuotaDecorators {
   renderItemBadge(group: ModelSelectQuotaGroupRef, item: ModelSelectQuotaItemRef): ReactNode;
 }
 
-export function ProviderQuotaPill({
+function ProviderQuotaPill({
   badge,
   className,
   testId,
@@ -86,11 +86,7 @@ export function PassiveProviderQuotaPill({
 }
 
 /** 二级模型子菜单顶部摘要条：仅在当前单个供应商展开时按需拉取（复用 Host 60s 缓存）。 */
-export function ModelSelectProviderQuotaHeader({
-  provider,
-}: {
-  provider: ModelSelectionProviderView;
-}) {
+function ModelSelectProviderQuotaHeader({ provider }: { provider: ModelSelectionProviderView }) {
   const { intl, locale } = useLCodeIntl();
   const state = useOnDemandProviderQuota(provider, { enabled: true });
   const badge = state.badge;
@@ -112,7 +108,7 @@ export function ModelSelectProviderQuotaHeader({
 }
 
 /** 模型行极简微标：仅对显式声明 modelId/includedModelIds 的模型级额度池展示。 */
-export function ModelSelectItemQuotaBadge({
+function ModelSelectItemQuotaBadge({
   provider,
   modelId,
 }: {

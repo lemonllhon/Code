@@ -12,7 +12,7 @@ import type { WorkflowCausalityGraphData } from "./types.js";
  */
 
 /** 这次 run 说过阶段的话吗：任一 actor / 节点带戳。旧 CLI、旧 run、无标记脚本都没有。 */
-export function runHasPhaseVocabulary(run: WorkflowRunState | undefined): boolean {
+function runHasPhaseVocabulary(run: WorkflowRunState | undefined): boolean {
   if (run === undefined) return false;
   return (
     run.actors.some((actor) => actor.phaseName !== undefined) ||

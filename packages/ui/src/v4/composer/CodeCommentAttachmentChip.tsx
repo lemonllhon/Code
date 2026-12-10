@@ -1,10 +1,12 @@
 import { Code2Icon, MessageSquareTextIcon, Trash2Icon } from "lucide-react";
-import type { AttachmentHoverCardContentProps } from "@/components/ai-elements/attachments.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useRestorePromptEditorFocus } from "@/prompt-editor/editorFocus.js";
 import type { CodeCommentComposerAttachment } from "@/lib/codeCommentContext.js";
-import { ContextAttachmentPill } from "@/v4/composer/ContextAttachmentPill.js";
+import {
+  ContextAttachmentPill,
+  type ContextAttachmentPillAlign,
+} from "@/v4/composer/ContextAttachmentPill.js";
 
 function getContextKey(comment: CodeCommentComposerAttachment) {
   return `${comment.workspaceIdentity?.trim() || comment.workspacePath}\0${comment.id}`;
@@ -17,7 +19,7 @@ export function CodeCommentAttachmentChip({
   onRemoveAll,
 }: {
   comments: readonly CodeCommentComposerAttachment[];
-  contentAlign?: AttachmentHoverCardContentProps["align"];
+  contentAlign?: ContextAttachmentPillAlign;
   onRemove?: (comment: CodeCommentComposerAttachment) => void;
   onRemoveAll?: () => void;
 }) {

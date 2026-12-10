@@ -10,8 +10,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @ai-sdk/gateway@3.0.121 — Apache-2.0
 
-- @ai-sdk/gateway@3.0.211 — Apache-2.0
-
 - @ai-sdk/openai-compatible@2.0.60 — Apache-2.0
 
 - @ai-sdk/openai@3.0.124 — Apache-2.0
@@ -598,10 +596,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @reduxjs/toolkit@2.13.0 — MIT
 
-- @rive-app/react-webgl2@4.36.0 — MIT
-
-- @rive-app/webgl2@2.44.0 — MIT
-
 - @rrweb/types@2.1.6 — MIT
 
 - @rrweb/utils@2.1.6 — MIT
@@ -659,14 +653,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - @tokenizer/inflate@0.4.1 — MIT
 
 - @tokenizer/token@0.3.0 — MIT
-
-- @tokenlens/core@1.3.0 — MIT
-
-- @tokenlens/fetch@1.3.0 — MIT
-
-- @tokenlens/helpers@1.3.1 — MIT
-
-- @tokenlens/models@1.3.0 — MIT
 
 - @ts-morph/common@0.27.0 — MIT
 
@@ -794,10 +780,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @xterm/xterm@5.5.0 — MIT
 
-- @xyflow/react@12.12.0 — MIT
-
-- @xyflow/system@0.0.83 — MIT
-
 - accepts@2.0.0 — MIT
 
 - agent-base@6.0.2 — MIT
@@ -808,15 +790,11 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - ai@6.0.193 — Apache-2.0
 
-- ai@6.0.302 — Apache-2.0
-
 - ajv-formats@2.1.1 — MIT
 
 - ajv-formats@3.0.1 — MIT
 
 - ajv@8.20.0 — MIT
-
-- anser@2.3.5 — MIT
 
 - ansi-colors@4.1.3 — MIT
 
@@ -825,8 +803,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - ansi-regex@6.4.0 — MIT
 
 - ansi-styles@4.3.0 — MIT
-
-- ansi-to-react@6.2.6 — BSD-3-Clause
 
 - any-base@1.1.0 — MIT
 
@@ -925,8 +901,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - character-reference-invalid@2.0.1 — MIT
 
 - class-variance-authority@0.7.1 — Apache-2.0
-
-- classcat@5.0.5 — MIT
 
 - cli-cursor@5.0.0 — MIT
 
@@ -1183,8 +1157,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - es-toolkit@1.52.0 — MIT
 
 - escalade@3.2.0 — MIT
-
-- escape-carriage@1.3.1 — MIT
 
 - escape-html@1.0.3 — MIT
 
@@ -1531,8 +1503,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - lie@3.3.0 — MIT
 
 - lines-and-columns@1.2.4 — MIT
-
-- linkify-it@5.0.2 — MIT
 
 - load-bmfont@1.4.2 — MIT
 
@@ -2202,8 +2172,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - token-types@6.1.2 — MIT
 
-- tokenlens@1.3.1 — MIT
-
 - topojson-client@3.1.0 — ISC
 
 - tough-cookie@6.0.2 — BSD-3-Clause
@@ -2235,8 +2203,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - typescript@5.9.3 — Apache-2.0
 
 - typescript@6.0.3 — Apache-2.0
-
-- uc.micro@2.1.0 — MIT
 
 - uint8array-extras@1.6.0 — MIT
 
@@ -2285,8 +2251,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - use-callback-ref@1.3.3 — MIT
 
 - use-sidecar@1.1.3 — MIT
-
-- use-stick-to-bottom@1.1.6 — MIT
 
 - use-sync-external-store@1.7.0 — MIT
 
@@ -2404,8 +2368,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - zrender@6.1.0 — BSD-3-Clause
 
-- zustand@4.5.7 — MIT
-
 - zustand@5.0.15 — MIT
 
 - zwitch@2.0.4 — MIT
@@ -2431,8 +2393,6 @@ Some publishers provide only a license identifier or a short README license sect
 - @open-draft/deferred-promise@2.2.0: https://registry.npmjs.org/@open-draft%2fdeferred-promise/2.2.0
 
 - is-node-process@1.2.0: https://registry.npmjs.org/is-node-process/1.2.0
-
-- ansi-to-react@6.2.6: https://registry.npmjs.org/ansi-to-react/6.2.6
 
 - @arms/rum-browser@0.1.8: https://registry.npmjs.org/%40arms%2frum-browser%400.1.8
 
@@ -2584,8 +2544,6 @@ Electron/Chromium target-specific notices are shipped separately under Resources
 
 - @ai-sdk/gateway@3.0.121: LICENSE
 
-- @ai-sdk/gateway@3.0.211: LICENSE
-
 - @ai-sdk/openai-compatible@2.0.60: LICENSE
 
 - @ai-sdk/openai@3.0.124: LICENSE
@@ -2609,8 +2567,6 @@ Electron/Chromium target-specific notices are shipped separately under Resources
 - @streamdown/mermaid@1.0.3: LICENSE
 
 - ai@6.0.193: LICENSE
-
-- ai@6.0.302: LICENSE
 
 - remend@1.4.0: LICENSE
 
@@ -6419,68 +6375,6 @@ SOFTWARE.
 
 ````
 
-### Notice cf81859d85e99ff2fad83d51d9dfd85ca5189b23c4442aacf1890c54665d92f4
-
-- @rive-app/react-webgl2@4.36.0: https://raw.githubusercontent.com/rive-app/rive-react/1c346e858a489608d99acf3137a0b90a274e095e/LICENSE
-
-
-
-````text
-MIT License
-
-Copyright (c) 2021 Rive
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
-### Notice 8a1efa755d19446b51a18e1c15f6308728da0b36283c4d38050698ad6954b69a
-
-- @rive-app/webgl2@2.44.0: https://raw.githubusercontent.com/rive-app/rive-wasm/03586f0e2adb991ba00b79807b7c645d519b1a48/LICENSE
-
-
-
-````text
-MIT License
-
-Copyright (c) 2020-2021 Rive
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
 ### Notice e49e62397b603438476e0d6b5ca3b6e6d4f23a80594e596aff29ac04fa3e1b1c
 
 - @rrweb/types@2.1.6: https://raw.githubusercontent.com/rrweb-io/rrweb/rrweb%402.1.6/LICENSE
@@ -6960,45 +6854,6 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-
-````
-
-### Notice cfdbc702905f76418731134393fcd447eaa53df7eea32f332071e9b4960a2783
-
-- @tokenlens/core@1.3.0: LICENSE
-
-- @tokenlens/fetch@1.3.0: LICENSE
-
-- @tokenlens/helpers@1.3.1: LICENSE
-
-- @tokenlens/models@1.3.0: LICENSE
-
-- tokenlens@1.3.1: LICENSE
-
-
-
-````text
-MIT License
-
-Copyright (c) [2025] [Nicklas Scharpff]
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ````
 
@@ -7590,52 +7445,6 @@ Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)
 
 ````
 
-### Notice 023119ac20fb1c8c9930abe0bcd196989a1960388529a96fc43cebf96f07c9ff
-
-- @xyflow/react@12.12.0: LICENSE
-
-- @xyflow/system@0.0.83: LICENSE
-
-
-
-````text
-MIT License
-
-Copyright (c) 2019-2025 webkid GmbH
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
-### Notice e3af1abd27a708d72b7737fb8d0095622b48cb2540c1c705c8fa838b107371bd
-
-- @xyflow/react@12.12.0: README.md (license section)
-
-
-
-````text
-## License
-
-React Flow is [MIT licensed](../../LICENSE).
-
-````
-
 ### Notice 71f83c4c0621102a56d9853812777b85751bce7e9726f686f5b056c1f8a4b0e6
 
 - accepts@2.0.0: LICENSE
@@ -7887,37 +7696,6 @@ SOFTWARE.
 
 ````
 
-### Notice 4643a4e712246eca7684de8ea540b7d3d5c557f7e05402d5c88003dacc6b04b2
-
-- anser@2.3.5: LICENSE
-
-
-
-````text
-The MIT License (MIT)
-
-Copyright (c) 2012-25 Ionică Bizău <bizauionica@gmail.com> (https://ionicabizau.net)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
 ### Notice 94e1923e52409cfd50e97988d9772c0de15f65700097e3227fec367a39e82b94
 
 - ansi-colors@4.1.3: LICENSE
@@ -8046,64 +7824,6 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-````
-
-### Notice defeece29c804130b5916fa4273671f06e05d9688510ebf0037045c1ef7ddcea
-
-- ansi-to-react@6.2.6: README.md (license section)
-
-
-
-````text
-## License
-
-[BSD-3-Clause](https://choosealicense.com/licenses/bsd-3-clause/)
-
-````
-
-### Notice 2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e
-
-- ansi-to-react@6.2.6: https://registry.npmjs.org/ansi-to-react/6.2.6
-
-
-
-````text
-ansi-to-react@6.2.6
-Publisher-declared license: BSD-3-Clause
-Evidence: https://registry.npmjs.org/ansi-to-react/6.2.6
-The published package/upstream snapshot did not supply a separate copyright notice.
-No copyright holder or year has been inferred from the npm author field.
-The following is the standard license text, not a claim that an upstream LICENSE file was published.
-
-BSD 3-Clause License
-
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice,
-   this list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its contributors
-   may be used to endorse or promote products derived from this software
-   without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
-LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.
 
 ````
 
@@ -10752,40 +10472,6 @@ SOFTWARE.
 
 ````
 
-### Notice f101c761d255d0dddc77dd8a9327733b03d381798ec54a1bb718367207b48a8e
-
-- classcat@5.0.5: LICENSE.md
-
-
-
-````text
-Copyright © Jorge Bucaran <<https://jorgebucaran.com>>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the 'Software'), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-````
-
-### Notice 1357154d40ea5bf0e89ccfd2bd99f0ac8def6dc5b07794b1ea2386b3e662a617
-
-- classcat@5.0.5: README.md (license section)
-
-- react-redux@9.3.0: README.md (license section)
-
-- redux@5.0.1: README.md (license section)
-
-
-
-````text
-## License
-
-[MIT](LICENSE.md)
-
-````
-
 ### Notice 31493c14dc0b4eb1e06fe5d4bab3ca4e3b40f8749433455c713863238600cf1a
 
 - cli-width@4.1.0: LICENSE
@@ -12090,8 +11776,6 @@ Released under the [MIT License](https://www.opensource.org/licenses/mit-license
 - emoji-regex@8.0.0: LICENSE-MIT.txt
 
 - jsesc@3.1.0: LICENSE-MIT.txt
-
-- uc.micro@2.1.0: LICENSE.txt
 
 
 
@@ -15177,37 +14861,6 @@ MIT © Viva Republica, Inc. See [LICENSE](./LICENSE) for details.
     <img alt="Toss" src="https://static.toss.im/logos/png/4x/logo-toss.png" width="100">
   </picture>
 </a>
-
-````
-
-### Notice 9a508cd4122f2dc1cc39f8ab0b6950efbc49fb087a581c7177a4b8c9d5d0d6a1
-
-- escape-carriage@1.3.1: LICENSE
-
-
-
-````text
-MIT License
-
-Copyright (c) 2016 Lukas Geiger
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ````
 
@@ -22848,51 +22501,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-````
-
-### Notice 95e3f7f0e81e9b4940cdfaa1956aaff5e4dfd2fb1565041e7c78eb9a606f23e3
-
-- linkify-it@5.0.2: LICENSE
-
-
-
-````text
-Copyright (c) 2015 Vitaly Puzrin.
-
-Permission is hereby granted, free of charge, to any person
-obtaining a copy of this software and associated documentation
-files (the "Software"), to deal in the Software without
-restriction, including without limitation the rights to use,
-copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the
-Software is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
-OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
-HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-OTHER DEALINGS IN THE SOFTWARE.
-
-````
-
-### Notice 66248fe82ba8e21f73a251762bb60b0f40b0b96d63b5ea4459b1c4d27bb5fab7
-
-- linkify-it@5.0.2: README.md (license section)
-
-
-
-````text
-## License
-
-[MIT](https://github.com/markdown-it/linkify-it/blob/master/LICENSE)
 
 ````
 
@@ -32414,6 +32022,21 @@ SOFTWARE.
 
 ````
 
+### Notice 1357154d40ea5bf0e89ccfd2bd99f0ac8def6dc5b07794b1ea2386b3e662a617
+
+- react-redux@9.3.0: README.md (license section)
+
+- redux@5.0.1: README.md (license section)
+
+
+
+````text
+## License
+
+[MIT](LICENSE.md)
+
+````
+
 ### Notice 8ee8354d5f5f12f11ba596bba67b060d43d3cd677075171404ab5a73703450e8
 
 - react-remove-scroll-bar@2.3.8: README.md (license section)
@@ -37619,37 +37242,6 @@ MIT
 
 ````
 
-### Notice dd5448ae7dc84cda27cc096fba9d540dd7f62bda8c5ea4ed736e51d74e451283
-
-- use-stick-to-bottom@1.1.6: LICENSE.txt
-
-
-
-````text
-MIT License
-
-Copyright (c) 2024 - present StackBlitz
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
 ### Notice c1fb8861eca211bf5aea574358aba7039396c0c1824c2a1477cc126d398efd89
 
 - utif@3.1.0: LICENSE
@@ -39654,8 +39246,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
 ### Notice c1e6e266563517467b1bf874817d23e426f3149252bd7d42758cd697514b8417
-
-- zustand@4.5.7: LICENSE
 
 - zustand@5.0.15: LICENSE
 

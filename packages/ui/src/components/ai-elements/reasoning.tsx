@@ -43,7 +43,7 @@ interface ReasoningContextValue {
 
 const ReasoningContext = createContext<ReasoningContextValue | null>(null);
 
-export const useReasoning = () => {
+const useReasoning = () => {
   const context = useContext(ReasoningContext);
   if (!context) {
     throw new Error("Reasoning components must be used within Reasoning");
@@ -64,7 +64,7 @@ const MS_IN_S = 1000;
 const REASONING_CONTENT_COLLAPSE_UNMOUNT_DELAY_MS = 300;
 const REASONING_BOTTOM_LOCK_DISTANCE_PX = 2;
 
-export function shouldAutoCollapseReasoning({
+function shouldAutoCollapseReasoning({
   autoCollapseKey,
   previousAutoCollapseKey,
   userInteracted,
@@ -76,15 +76,11 @@ export function shouldAutoCollapseReasoning({
   return autoCollapseKey != null && autoCollapseKey !== previousAutoCollapseKey && !userInteracted;
 }
 
-export function getReasoningBottomDistance({
-  clientHeight,
-  scrollHeight,
-  scrollTop,
-}: ScrollMetrics) {
+function getReasoningBottomDistance({ clientHeight, scrollHeight, scrollTop }: ScrollMetrics) {
   return Math.max(0, scrollHeight - clientHeight - scrollTop);
 }
 
-export function isReasoningScrollAtBottom(metrics: ScrollMetrics) {
+function isReasoningScrollAtBottom(metrics: ScrollMetrics) {
   return getReasoningBottomDistance(metrics) <= REASONING_BOTTOM_LOCK_DISTANCE_PX;
 }
 
@@ -236,20 +232,18 @@ export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & 
   streamingText?: string;
 };
 
-export function scrollReasoningSummaryToEnd(
-  viewport: Pick<HTMLElement, "scrollLeft" | "scrollWidth">,
-) {
+function scrollReasoningSummaryToEnd(viewport: Pick<HTMLElement, "scrollLeft" | "scrollWidth">) {
   viewport.scrollLeft = viewport.scrollWidth;
 }
 
-export function isReasoningSummaryOverflowing({
+function isReasoningSummaryOverflowing({
   clientWidth,
   scrollWidth,
 }: Pick<HTMLElement, "clientWidth" | "scrollWidth">) {
   return scrollWidth > clientWidth + 1;
 }
 
-export function resolveReasoningStreamingSummary(
+function resolveReasoningStreamingSummary(
   streamingText: string,
 ): { key: string; text: string } | null {
   const lines = streamingText.replace(/\r\n?/gu, "\n").split("\n");
@@ -265,7 +259,7 @@ export function resolveReasoningStreamingSummary(
 const REASONING_SUMMARY_MASK =
   "linear-gradient(to right, transparent 0, black 16px, black calc(100% - 16px), transparent 100%)";
 
-export function getReasoningSummaryMaskStyle(isOverflowing: boolean): CSSProperties | undefined {
+function getReasoningSummaryMaskStyle(isOverflowing: boolean): CSSProperties | undefined {
   if (!isOverflowing) {
     return undefined;
   }

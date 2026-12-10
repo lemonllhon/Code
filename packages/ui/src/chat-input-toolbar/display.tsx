@@ -44,11 +44,7 @@ import {
 import { LCODE_MODE_OPTION_DESCRIPTION_IDS, LCODE_MODE_OPTION_LABEL_IDS } from "./display-help.js";
 import { RollingToolbarLabel } from "@/chat-input-toolbar/RollingToolbarLabel.js";
 
-export {
-  ChatContextUsage,
-  getContextCompressionCommand,
-  getRenderableTaskUsage,
-} from "@/chat-input-toolbar/contextUsage.js";
+export { ChatContextUsage } from "@/chat-input-toolbar/contextUsage.js";
 
 type ConfigSelectTriggerSize = ComponentProps<typeof SelectTrigger>["size"];
 type ConfigSelectTriggerVariant = ComponentProps<typeof SelectTrigger>["variant"];

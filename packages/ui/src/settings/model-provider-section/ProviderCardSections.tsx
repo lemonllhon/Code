@@ -68,12 +68,6 @@ import { SyncModelsDialog } from "./SyncModelsDialog.js";
 import { RemoveInvalidModelsDialog } from "./RemoveInvalidModelsDialog.js";
 import { normalizeModelIds, probeAndSyncModel } from "./syncModelOperations.js";
 
-export { formatModelContextWindowLabel } from "@/lib/tokenNumberFormat.js";
-export {
-  resolveProviderConnectionApiFormatDisplayLabel,
-  resolveProviderConnectionApiFormatOptions,
-} from "@/settings/model-provider-section/ProviderApiFormatSelect.js";
-
 function shouldShowProviderApiFormat(
   _provider: Pick<ProviderSettingsFormProvider, "providerId">,
 ): boolean {

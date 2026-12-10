@@ -96,7 +96,7 @@ function isTurnLightBoundary(row: ConversationRow | undefined, turnId: string): 
  * 查找指定 turnId 在行序列中的权威起点索引（turnHeader 及紧邻同轮的前置 lightBoundary 标记）。
  * 未找到该轮 turnHeader 时返回 -1。
  */
-export function findTurnStartIndex(rows: readonly ConversationRow[], turnId: string): number {
+function findTurnStartIndex(rows: readonly ConversationRow[], turnId: string): number {
   const headerIndex = rows.findIndex((row) => row.turnId === turnId && row.kind === "turnHeader");
   if (headerIndex < 0) return -1;
   let start = headerIndex;

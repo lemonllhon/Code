@@ -262,7 +262,7 @@ function ShareContentInset({
   );
 }
 
-export function ConversationShareLandingPage({
+function ConversationShareLandingPage({
   shareCode,
   preview,
   locale,

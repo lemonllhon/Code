@@ -36,7 +36,7 @@ export function phaseDisplayName(phase: PhaseNaming, formatMessage: LaneNameForm
  * `CREATE_WORKFLOW_GRAPH_MAX_NAME_CHARS`），运行时的名字（进入记录、实例的出生戳）则带完整
  * 名字（reducer 自己截到同一上界）。
  */
-export const DISPLAY_PHASE_NAME_BOUND = 128;
+const DISPLAY_PHASE_NAME_BOUND = 128;
 
 /**
  * display 阶段名 ↔ 运行时阶段名的唯一关联规则是精确匹配，

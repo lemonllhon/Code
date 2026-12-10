@@ -14,9 +14,9 @@ export const ROSTER_PINS_CARD = 5;
 /** 侧板钉住的药丸数（拉满一列，有地方多说几个名字）。 */
 export const ROSTER_PINS_PANE = 5;
 /** 还在跑的不多于这么多时才具名（fan-out 早期它们只是琥珀格）。 */
-export const STRAGGLER_LIMIT = 3;
+const STRAGGLER_LIMIT = 3;
 /** 「还有 n 个」那一行上叠着的脸数。 */
-export const ROSTER_DECK = 3;
+const ROSTER_DECK = 3;
 
 export type RosterCounts = Record<StepRunStatus, number>;
 
@@ -31,7 +31,7 @@ export interface StationRoster {
 }
 
 /** 静态（无 run）与 pending 逐像素相同，计数上也归一类。 */
-export function pillStatusOf(pill: Pick<TimelinePill, "status">): StepRunStatus {
+function pillStatusOf(pill: Pick<TimelinePill, "status">): StepRunStatus {
   return pill.status ?? "pending";
 }
 
@@ -49,7 +49,7 @@ export function rosterCounts(pills: readonly TimelinePill[]): RosterCounts {
 }
 
 /** 注意力序：「还有 n 个」那一叠脸先露最要紧的；名单的组也按它排。 */
-export const ATTENTION_ORDER: readonly StepRunStatus[] = [
+const ATTENTION_ORDER: readonly StepRunStatus[] = [
   "failed",
   "running",
   "cancelled",

@@ -54,10 +54,6 @@ import {
   type WorkspaceProjectMenuTab,
 } from "@/workspaceProjectMenu.js";
 import { isWorkspaceReferenceForLocalProject } from "@/localProjectLifecycle.js";
-export {
-  getScratchWorkspaceLocationHint,
-  getScratchWorkspaceNameErrorKind,
-} from "@/ChatEmptyScratchWorkspaceDialog.js";
 
 // ---------------------------------------------------------------------------
 // Workspace 路径工具函数

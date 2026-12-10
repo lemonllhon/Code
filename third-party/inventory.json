@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "82d9c5f3e38c9fb05ab9dc5eb68b2c073cc57818733cc4ff2f1d145d762cb03f",
+  "noticesSha256": "3a77080c6cfbe2eec39c23fedc71a2fd7d8f35e62ba20758e1c0a5f33e4b8c9f",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -264,7 +264,7 @@
     "apps/lcode-cli/tools/typescript/package.json": "2f33883fe33cc9d878a3d6d78a0d262eb0db134fc02042ed7563c3dc50d797f7",
     "package.json": "8ed01108dad934933b7396f7eddebd1af9e11f9d7cfbf9e25441833e782ff390",
     "packages/client/package.json": "6cfcb57428c4728a98b7cf4504d29304cf6e9e547e136f0ab1edcef8f821b452",
-    "packages/desktop/package.json": "111ef522d645214c09ada4f336a3822064418a5a48b97ed72bb6b75f4973f081",
+    "packages/desktop/package.json": "f5d2ce6c5ee486503ffdf4cd658b7e700c77dae26828ea61f44356ad2697b638",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
     "packages/desktop/src/renderer/public/material-icons/abap.svg": "1335bd7eb9a0ed49deb622330d680c2e97731726a7a5eee8e4f46dc1e5db4de4",
     "packages/desktop/src/renderer/public/material-icons/abc.svg": "d1a68020e8f020ef29dca5f94dc8613b7ae8fb5b212d8b1cc23b0f975ac7acda",
@@ -1646,7 +1646,7 @@
     "packages/shared/src/privacy-rules.ts": "36b409046bdc9938852f6c6dd5f89fd073347c81c80d85610e7724287e708f3b",
     "packages/shared/src/privacy-secret-fields.ts": "64b51ef1556964ef3b44b9690fde4173ed8f7397de64b226af77abd15da307be",
     "packages/shared/src/privacy-wallet-rules.ts": "531cb630cb664dca40c0296888702440d50188bbc80d87d1fe6c641411e7cff4",
-    "packages/ui/package.json": "2d09f6df25fa717a219868f9ac2683958b1b6a210dcf08a0f980dcbec8fc38fa",
+    "packages/ui/package.json": "cf1785a93abd102f06b952a936152001dff0d796fc7e0f867a1add71feab5382",
     "packages/ui/src/assets/provider-icons/model-provider-antigravity.svg": "652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca",
     "packages/ui/src/assets/provider-icons/model-provider-aws.svg": "f73f2506defea5df3b064bcea998339e183c4f979b2bb4af4fcbf42c29ae151c",
     "packages/ui/src/assets/provider-icons/model-provider-baidu.svg": "1059750a2069aec6080ff48732931e87a99bd3d22db3e8471cebe255b6014b75",
@@ -1662,56 +1662,27 @@
     "packages/ui/src/assets/provider-icons/model-provider-trae.svg": "59ef6255dfce52d4b1e77aff4e1b4ee3cda71cda735b4fb45575e9874a1c11f6",
     "packages/ui/src/assets/provider-icons/model-provider-workbuddy.svg": "ade134028e69e03453bff956059a0e7f23c7341a0295f16994cecd8d03fc2fd4",
     "packages/ui/src/assets/provider-icons/model-provider-zed.svg": "f0529485410560c5be58f724330c4f61d84537c4ffc1a5099b3bd58062efd58c",
-    "packages/ui/src/components/ai-elements/agent.tsx": "76c6ca3e47de7ff7f727edc9e5bf9279ccf5d767819cc5371cf20b1d283125fd",
-    "packages/ui/src/components/ai-elements/artifact.tsx": "fefcf7d1a7756f3204a9289bc8effe0674d992df427364d0041d5d8cee2dabc3",
-    "packages/ui/src/components/ai-elements/attachments.tsx": "dcfa06920de3bdbf4c9051e1c63ed91e5754ffa4e8a778b2484a79e1cd01a086",
-    "packages/ui/src/components/ai-elements/canvas.tsx": "7bc92905e97c182c9a2f52b421a4d70414c8700a66039af9a4466587f74d2687",
+    "packages/ui/src/components/ai-elements/ai-types.ts": "731dceafa2917362d7eb2c93fa51657f4e03dfed98d246e3e4a60a124444725a",
+    "packages/ui/src/components/ai-elements/attachments.tsx": "f97f87f8b598fc56d8c1eb29d6a131b3c6048219c5df681cb84e35091df3dd73",
     "packages/ui/src/components/ai-elements/chat-loading.tsx": "f13fe9e29775b4e8cfc058f3021c66d6506123f0f53a02e843ca8ed23881a661",
-    "packages/ui/src/components/ai-elements/checkpoint.tsx": "ea31a16bdc6d7fedea3ffff99ff900aed84bda1dff211466fdef2bcccd2ad02f",
-    "packages/ui/src/components/ai-elements/code-block.tsx": "539c41765d3c5581b3284855cecca2cba42f05af295d824e8c25ef479bd01f46",
-    "packages/ui/src/components/ai-elements/commit.tsx": "57cc52241eea3920b3e63477e8a47d289de57628ee89d396f49428eaba57743a",
-    "packages/ui/src/components/ai-elements/confirmation.tsx": "4a1693a6c9bf09f354b7324aba576b8fb955033aa214344e42cfb05bc6386d79",
-    "packages/ui/src/components/ai-elements/connection.tsx": "e6729f466f42adaf231cd5f227f7af982baeede93784743178c46e86a4370450",
-    "packages/ui/src/components/ai-elements/context.tsx": "239ce15fb526e028697b62612d1a6c7de11a10a2a5d9f225683279b0143eed80",
-    "packages/ui/src/components/ai-elements/controls.tsx": "0b30ada54959b867c65f7de5e4952abdb0f1d8eba9fd3432d92467637435aaef",
-    "packages/ui/src/components/ai-elements/conversation.tsx": "b31e60c84ae740b6d3ecc9ea3537d30f6a223c033f9756e1a4cf463e03555c49",
+    "packages/ui/src/components/ai-elements/code-block.tsx": "03e0b14695334f28d2553ff6dd4682d695dca2293487816cc091407aa8cfe214",
+    "packages/ui/src/components/ai-elements/context.tsx": "45334bcb52b5e8ee9647061a3c6915fe0f4dbd8804f6869e24c43e3a08c8e0a7",
     "packages/ui/src/components/ai-elements/diagram-preview-dialog.tsx": "d07c5b8872fa3328b747a836eaf7de172fee7e3c7ecdb5193d24f8ab9e8ddc37",
-    "packages/ui/src/components/ai-elements/edge.tsx": "ae9887130a408ec2ef3e17248532b7a373fe7561160e0fff4a242630c3a4e57e",
     "packages/ui/src/components/ai-elements/generated-image-placeholder.tsx": "042cd5b2c398c8a8bc38ab79327ec9157a53a0d0f339c5b3b849ad6904a3f47c",
     "packages/ui/src/components/ai-elements/image-draft-attachment-context.ts": "e4ce4ab92175bc74e46c54a1e1dad9d67bf99763bbec9cf792f14d6b2be0b119",
     "packages/ui/src/components/ai-elements/image-markup.tsx": "37783249c94aa2739271dcb356d865f8f20c8932e12c3bcb5983455927c74e81",
     "packages/ui/src/components/ai-elements/image-preview-dialog.tsx": "c0ac4dc289235f2f9e16804b9b3361b9e6c5dad91b0fbfe706fa25faceb25eb3",
     "packages/ui/src/components/ai-elements/image-thumbnail-gallery.tsx": "185766c039c6c4852ae12360360f7cf29e844a1463358b8cc2c6de972dcdaf43",
-    "packages/ui/src/components/ai-elements/image.tsx": "2c9261c73aeb51b4c26388e0eefa0c39c997c9b5e359b09224dc17f8bfcf1101",
     "packages/ui/src/components/ai-elements/markdown-blockquote.tsx": "108da6693b901fb1a78fa6c37a87b75df3b9d041ffbee8be80c6ab39321fe61b",
-    "packages/ui/src/components/ai-elements/markdown-image.tsx": "b4d6b870163aa005b2dbd5eca956107d30e48fc8dc2f1a38d49d698f2b6d1884",
+    "packages/ui/src/components/ai-elements/markdown-image.tsx": "37f37e8394f7942ef338c1d5ee9291b8150ad0e0b996e61d68a62c18cb7b4062",
     "packages/ui/src/components/ai-elements/markdown-list.tsx": "0be9b0b21d0b3e4e3b313758ce611dd46a660dce4477bd7c91b7529b804a7797",
-    "packages/ui/src/components/ai-elements/markdown-table.tsx": "aef6f4ef264521b9a3830ad7c665fae17fac8555e9833dc9dd48295105ce6f61",
+    "packages/ui/src/components/ai-elements/markdown-table.tsx": "fe4550526db76ad11ad9eab4ba524d4e8e10b58054af60d6dda575a3cb077e29",
     "packages/ui/src/components/ai-elements/markdown-typography.ts": "676c431a2eb17ef4737e745ca1a0877673e776bf7ad05a42f922a0c0bd7e4b44",
     "packages/ui/src/components/ai-elements/mermaid-block.tsx": "7642a8ee837c3413db522251453b2b694cee7148a0b9dfa1788d81d3a44af49a",
-    "packages/ui/src/components/ai-elements/message.tsx": "1c57082589901954aa63de4c9a399cd5409bb989fcd9d9b5fb3dddb212ca296a",
-    "packages/ui/src/components/ai-elements/node.tsx": "0de310841f8ffa377bbaccfac9f9e2e46305b293999c0e0d6e325b8c61e8b706",
-    "packages/ui/src/components/ai-elements/panel.tsx": "da29f7977ea822a3bde967e0b6a53559ab5ab51c843fc58e7f91c7eccf55f30a",
-    "packages/ui/src/components/ai-elements/persona.tsx": "70ec83ba2e91b368eaad382e3ea82dc3d997f65f1e82be1c415a455eff42b17e",
-    "packages/ui/src/components/ai-elements/plan.tsx": "23c65532f2448958797872ed0f534cf5ce7b49d70a7a5251ead63b4411e32aa6",
-    "packages/ui/src/components/ai-elements/prompt-input-actions.tsx": "9cb2c03a0c45bef1cbf3132c76bf5f409f758f1ef94c62188c8e1367968be9e8",
-    "packages/ui/src/components/ai-elements/prompt-input-buttons.tsx": "d680725bb754c7826a26df794cd7124d71fc57eae2c921c5fdba2c766594e122",
-    "packages/ui/src/components/ai-elements/prompt-input-primitives.tsx": "74d60adeab48f7e198df801c035fb6f1d1afa88be4d89b8f9f7d3373e6203428",
-    "packages/ui/src/components/ai-elements/prompt-input-textarea.tsx": "cf67a2958add44c8cfa1e8a292997cc65d7ac25c9c64ad3c2a2ddc63bdf147f4",
-    "packages/ui/src/components/ai-elements/prompt-input.tsx": "bf1f9cc40a22ce48776578bad1022dab8abdcea834375377a1a607c987091360",
-    "packages/ui/src/components/ai-elements/queue.tsx": "f00af4e40e3a2bb5b905204192d4495c3f93da735775fd328576b7f97f21e869",
-    "packages/ui/src/components/ai-elements/reasoning.tsx": "c374dc15cdf0d537fedf205ae165408f7ff815b1277a05691080789e98fba783",
-    "packages/ui/src/components/ai-elements/sandbox.tsx": "d8eb3855fb4581cdd1e846ca7c158e7ad7248af4816a85d574c660ccdc5c6827",
-    "packages/ui/src/components/ai-elements/shimmer.tsx": "315bc7470299082083e98a976fab68e51e4df51d50410f8404a772835e211e62",
-    "packages/ui/src/components/ai-elements/snippet.tsx": "eb4bbbb6a75e5cc456ba5504c7e6aaccdf8b1676f1b8e11b49ffb027b3c85ca9",
-    "packages/ui/src/components/ai-elements/sources.tsx": "6548afab5ad3ef666da740023def6414dfccff3a777e2c8d6559be4f3c4041bb",
+    "packages/ui/src/components/ai-elements/message.tsx": "8362bce98006a749d3bc5048f557c4bed1aed6d3addcf9ad91238f30ffd51060",
+    "packages/ui/src/components/ai-elements/reasoning.tsx": "535b00e305cfd89497c75bda22c004c4ac3ba710593de2936413e440d5e28147",
     "packages/ui/src/components/ai-elements/streamdown-controls.ts": "13dc740d133c75a9d6eec6e23e673b29d0361a87ba4ee0e7d44a4b7ad047984a",
-    "packages/ui/src/components/ai-elements/suggestion.tsx": "1e88ef2a0067e3b8da844a22b10a40e9d2e8b7db232daab08e7fb000a7824d0f",
-    "packages/ui/src/components/ai-elements/task.tsx": "c34cb20cc0a7710987f11b34e350654249cf980c81d2179dedccf3c06600dfcb",
-    "packages/ui/src/components/ai-elements/terminal.tsx": "346411962d214f639bdc7892dcd64b57c802a4479f0586c1e467cf598a0359e6",
-    "packages/ui/src/components/ai-elements/test-results.tsx": "6c06b659ccbe6aa30676a1a6959250f49bda2ffd29382461104777e6f60e21d5",
-    "packages/ui/src/components/ai-elements/tool.tsx": "782519c519dee4a6cc5f3970061a5b6e5d06198678e81b4ade3189e909ef0081",
-    "packages/ui/src/components/ai-elements/toolbar.tsx": "aa52a585ca7fd4e26357a037f8109abc31b0579eae4c553bc05b5f6ed32731f2",
+    "packages/ui/src/components/ai-elements/tool.tsx": "da23efe4c8f47298452a750abfa2dc012f8c0183e726eceb495656a9d076175c",
     "packages/ui/src/components/ai-elements/workspace-image-thumbnail.test.ts": "dacc5f0061b44fa08465fbeaffbc2bec170db46f2137999cabd0a405e4a6fd01",
     "packages/ui/src/components/ai-elements/workspace-image-thumbnail.ts": "fd1a28d327d271b5ce9f94403edef79c998534515b8db64afbedcb1c9deb74bd",
     "packages/ui/src/components/ui/accordion.tsx": "4a72f846da91bdeac1dbba849572132b98c8b96f0b03e611f46d0f3e41791947",
@@ -1766,8 +1737,8 @@
     "packages/ui/src/components/ui/tooltip.tsx": "dc3f60154f39a35c8cc258314b8bbccb8b520b15cfb9cc46952938c82d8683e7",
     "packages/ui/src/components/ui/usePdfZoomOverlay.ts": "c8c91b003ce2fded32c7a2369dc6eac43aa4b9dc9c830a0f5ceccb21d366b610",
     "packages/ui/src/lib/builtinSkillI18n.ts": "bd463bb386c2ca9802de1cb3c2ec58e4e51448a9b9567a47996c5d17c813370e",
-    "packages/ui/src/styles.css": "d757d2e50e283c15c71bb82edca17fbbcb6952cddb6f557b453963fa865788e0",
-    "packages/web/package.json": "e26e6717bfd6f28eecf628b54e47191bd3c8c88b4c2bb54a1c863e9d506e977c",
+    "packages/ui/src/styles.css": "758c668ea55d25c062d9d8c7aa189fd616c16d754dc484d0ea5cd64c06272054",
+    "packages/web/package.json": "8e26f07db9e1ffa42581fe25544da399d3ca8b678ccd6a232b1ba0487410b295",
     "packages/web/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
     "packages/web/public/material-icons/abap.svg": "1335bd7eb9a0ed49deb622330d680c2e97731726a7a5eee8e4f46dc1e5db4de4",
     "packages/web/public/material-icons/abc.svg": "d1a68020e8f020ef29dca5f94dc8613b7ae8fb5b212d8b1cc23b0f975ac7acda",
@@ -2922,12 +2893,12 @@
     "patches/braces@3.0.3.patch": "86bfec1c34ab4b24710c0ca080d4b98d8c929990ae2c65ccb86192be43493a9b",
     "patches/node-forge@1.4.0.patch": "1ddd6eb75462781c8c67f8010e3c6fe3eb89972d1ac19b10ef54fa95639854fe",
     "patches/node-pty@1.1.0.patch": "43795a0952ae06fd69288025e3ee3a6a7644d1698ac048b00eaef51ccb18d81d",
-    "pnpm-lock.yaml": "c84f992c0e724e53cb3bc92d6dd6cac05f22b33a94d5ce92f0492b3d0372add8",
-    "pnpm-workspace.yaml": "572e76320cec1d92acba82cb0da66bd231f2ddff29a474395c3325e75468d5b7",
+    "pnpm-lock.yaml": "c9d0371822fcfe3d3a25ff15947b114edc773de7a5189aa968cb0a7e8729ee6a",
+    "pnpm-workspace.yaml": "41a06326601d908892960b0d9aab15030c6a654624f615130d6c5ec20d4aa9a5",
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
     "scripts/remote-native-search-tools-config.mjs": "95a525ddbaf4aeddb8ff03d841a86fad42af82c7a02a16afd6caba1171cd854a",
-    "third-party/copied-components.json": "2af4cbe68bf8e42550ae7c2ab727cb505934e80e1e590a45074afdde1154c168",
+    "third-party/copied-components.json": "32ceea544e2cc0c926830a0f87c355a54b7556b8548ed4fa74d39728b133397d",
     "third-party/embedded-components.json": "9586ccca15897f56d4ca1d703dffe9e02880fedd766c1dff93f7ac1f52ea891a",
     "third-party/mise/LICENSE.txt": "4d22d6f9222adef0a45ef895bfdd6f71d6394b1784b1001a4bebb4298b8ddc69",
     "third-party/mise/sources.json": "b3e76df4dc8fa47b7324745c7bf740ffe8808f1baba793dfb1518aad3d50b074",
@@ -3046,7 +3017,7 @@
     "third-party/native-search/licenses/f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af.txt": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
     "third-party/native-search/licenses/f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505.txt": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
     "third-party/native-search/sources.json": "3250f1e6fb771614c7702fe8018119f3527270853390251698bf22d8d66d0573",
-    "third-party/npm-overrides.json": "29ebd67af44018e7e066730a3c0eaafde240ca4cbf8a4edb8a3857fd131e12a7",
+    "third-party/npm-overrides.json": "e5f40fe92e92112f4615689b2cee45c61822d9970c08915ca14865823cdc8192",
     "third-party/runtime/node-22.16.0-LICENSE.txt": "1ae62e2015784ba438db7b04ebd33f3c4ff3efdb824c111c4ececd99945fd52d",
     "third-party/runtime/node-24.14.0-LICENSE.txt": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18",
     "third-party/runtime/node-24.21.0-LICENSE.txt": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
@@ -3063,7 +3034,6 @@
     "third-party/upstream/23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3.txt": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
     "third-party/upstream/268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5.txt": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
     "third-party/upstream/2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a.txt": "2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a",
-    "third-party/upstream/2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e.txt": "2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e",
     "third-party/upstream/2c976d327b293bd74c257cd53e9b4ecef97a06b1651baa3b24327c97192cb3de.txt": "2c976d327b293bd74c257cd53e9b4ecef97a06b1651baa3b24327c97192cb3de",
     "third-party/upstream/3007cd45c9afdf93812c0c8a7643ea32a7db0b24e495dc0f2312c8a43990b0dd.txt": "3007cd45c9afdf93812c0c8a7643ea32a7db0b24e495dc0f2312c8a43990b0dd",
     "third-party/upstream/31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87.txt": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
@@ -3097,7 +3067,6 @@
     "third-party/upstream/7cac6b18b43757c30aacf47bfae6ea4054f01f20668ad0c6c106fa0ddc502f1f.txt": "86d16867b2871b1e32ba634a5a5291c8d3e94ae8da208edda9e9ae6428726afc",
     "third-party/upstream/8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede.txt": "8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede",
     "third-party/upstream/8802fecf9da4367bc23bcf20b21cc143785fc6c92b152f3fa7fbe6ce08d344d6.txt": "8802fecf9da4367bc23bcf20b21cc143785fc6c92b152f3fa7fbe6ce08d344d6",
-    "third-party/upstream/8a1efa755d19446b51a18e1c15f6308728da0b36283c4d38050698ad6954b69a.txt": "8a1efa755d19446b51a18e1c15f6308728da0b36283c4d38050698ad6954b69a",
     "third-party/upstream/91915f8ae056a68a3c5bdf05d9f6f78bb6903e27a8ca3a8434c9e4ac87300575.txt": "91915f8ae056a68a3c5bdf05d9f6f78bb6903e27a8ca3a8434c9e4ac87300575",
     "third-party/upstream/9392da8d1d2ccb224d60025fee4d6223ae0b863469fcd8c6b9461145723cf1c4.txt": "9392da8d1d2ccb224d60025fee4d6223ae0b863469fcd8c6b9461145723cf1c4",
     "third-party/upstream/93f24a47f95aea2be1b0dad78de98dc6d3de01ce22c0b72dc73e453c7917b955.txt": "93f24a47f95aea2be1b0dad78de98dc6d3de01ce22c0b72dc73e453c7917b955",
@@ -3121,7 +3090,6 @@
     "third-party/upstream/cb992262f361a5359e6771c28740d33c7041e15332ae8537fae40538992591a9.txt": "cb992262f361a5359e6771c28740d33c7041e15332ae8537fae40538992591a9",
     "third-party/upstream/cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c.txt": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c",
     "third-party/upstream/cdab3014d4f69b49dde2b85e81792208c72de613aa6aed7f7a9b5c6609b89670.txt": "cdab3014d4f69b49dde2b85e81792208c72de613aa6aed7f7a9b5c6609b89670",
-    "third-party/upstream/cf81859d85e99ff2fad83d51d9dfd85ca5189b23c4442aacf1890c54665d92f4.txt": "cf81859d85e99ff2fad83d51d9dfd85ca5189b23c4442aacf1890c54665d92f4",
     "third-party/upstream/cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "third-party/upstream/d395cb43cd8659446e6e8c5b5c30fba411edb601289a6ec65d1e95db925ec847.txt": "dcd212f93626c6a67a013f9619ea5f5a4717aa21976a1c5f58a8756c1b5cf45a",
     "third-party/upstream/d5e3c7c62a84e80073201e2f6e5130e9e6804fa05f8ac4f8b26a13c7d3969697.txt": "d5e3c7c62a84e80073201e2f6e5130e9e6804fa05f8ac4f8b26a13c7d3969697",
@@ -3157,18 +3125,6 @@
     {
       "name": "@ai-sdk/gateway",
       "version": "3.0.121",
-      "license": "Apache-2.0",
-      "repository": "https://github.com/vercel/ai",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529"
-        }
-      ]
-    },
-    {
-      "name": "@ai-sdk/gateway",
-      "version": "3.0.211",
       "license": "Apache-2.0",
       "repository": "https://github.com/vercel/ai",
       "notices": [
@@ -6843,30 +6799,6 @@
       ]
     },
     {
-      "name": "@rive-app/react-webgl2",
-      "version": "4.36.0",
-      "license": "MIT",
-      "repository": "git+https://github.com/rive-app/rive-react.git",
-      "notices": [
-        {
-          "member": "https://raw.githubusercontent.com/rive-app/rive-react/1c346e858a489608d99acf3137a0b90a274e095e/LICENSE",
-          "sha256": "cf81859d85e99ff2fad83d51d9dfd85ca5189b23c4442aacf1890c54665d92f4"
-        }
-      ]
-    },
-    {
-      "name": "@rive-app/webgl2",
-      "version": "2.44.0",
-      "license": "MIT",
-      "repository": "https://github.com/rive-app/rive-wasm/tree/master/js",
-      "notices": [
-        {
-          "member": "https://raw.githubusercontent.com/rive-app/rive-wasm/03586f0e2adb991ba00b79807b7c645d519b1a48/LICENSE",
-          "sha256": "8a1efa755d19446b51a18e1c15f6308728da0b36283c4d38050698ad6954b69a"
-        }
-      ]
-    },
-    {
       "name": "@rrweb/types",
       "version": "2.1.6",
       "license": "MIT",
@@ -7267,54 +7199,6 @@
         {
           "member": "node_modules/@tokenizer/token/README.md",
           "sha256": "c5adaf9051f20a1bbeecfb39de415cac1fef591d4fcda2b55d66b31354fdba1e"
-        }
-      ]
-    },
-    {
-      "name": "@tokenlens/core",
-      "version": "1.3.0",
-      "license": "MIT",
-      "repository": "git+https://github.com/xn1cklas/tokenlens.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "cfdbc702905f76418731134393fcd447eaa53df7eea32f332071e9b4960a2783"
-        }
-      ]
-    },
-    {
-      "name": "@tokenlens/fetch",
-      "version": "1.3.0",
-      "license": "MIT",
-      "repository": "git+https://github.com/xn1cklas/tokenlens.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "cfdbc702905f76418731134393fcd447eaa53df7eea32f332071e9b4960a2783"
-        }
-      ]
-    },
-    {
-      "name": "@tokenlens/helpers",
-      "version": "1.3.1",
-      "license": "MIT",
-      "repository": "git+https://github.com/xn1cklas/tokenlens.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "cfdbc702905f76418731134393fcd447eaa53df7eea32f332071e9b4960a2783"
-        }
-      ]
-    },
-    {
-      "name": "@tokenlens/models",
-      "version": "1.3.0",
-      "license": "MIT",
-      "repository": "git+https://github.com/xn1cklas/tokenlens.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "cfdbc702905f76418731134393fcd447eaa53df7eea32f332071e9b4960a2783"
         }
       ]
     },
@@ -8083,34 +7967,6 @@
       ]
     },
     {
-      "name": "@xyflow/react",
-      "version": "12.12.0",
-      "license": "MIT",
-      "repository": "https://github.com/xyflow/xyflow.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "023119ac20fb1c8c9930abe0bcd196989a1960388529a96fc43cebf96f07c9ff"
-        },
-        {
-          "member": "README.md (license section)",
-          "sha256": "e3af1abd27a708d72b7737fb8d0095622b48cb2540c1c705c8fa838b107371bd"
-        }
-      ]
-    },
-    {
-      "name": "@xyflow/system",
-      "version": "0.0.83",
-      "license": "MIT",
-      "repository": "https://github.com/xyflow/xyflow.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "023119ac20fb1c8c9930abe0bcd196989a1960388529a96fc43cebf96f07c9ff"
-        }
-      ]
-    },
-    {
       "name": "accepts",
       "version": "2.0.0",
       "license": "MIT",
@@ -8179,18 +8035,6 @@
       ]
     },
     {
-      "name": "ai",
-      "version": "6.0.302",
-      "license": "Apache-2.0",
-      "repository": "https://github.com/vercel/ai",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529"
-        }
-      ]
-    },
-    {
       "name": "ajv-formats",
       "version": "2.1.1",
       "license": "MIT",
@@ -8235,18 +8079,6 @@
         {
           "member": "README.md (license section)",
           "sha256": "5664c680d8430d77e20c55742343ded09ac1f50d72f24eb5bd5e37ce95af1ae0"
-        }
-      ]
-    },
-    {
-      "name": "anser",
-      "version": "2.3.5",
-      "license": "MIT",
-      "repository": "git://github.com/IonicaBizau/anser.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "4643a4e712246eca7684de8ea540b7d3d5c557f7e05402d5c88003dacc6b04b2"
         }
       ]
     },
@@ -8299,22 +8131,6 @@
         {
           "member": "license",
           "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
-        }
-      ]
-    },
-    {
-      "name": "ansi-to-react",
-      "version": "6.2.6",
-      "license": "BSD-3-Clause",
-      "repository": "git+https://github.com/nteract/ansi-to-react.git",
-      "notices": [
-        {
-          "member": "README.md (license section)",
-          "sha256": "defeece29c804130b5916fa4273671f06e05d9688510ebf0037045c1ef7ddcea"
-        },
-        {
-          "member": "https://registry.npmjs.org/ansi-to-react/6.2.6",
-          "sha256": "2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e"
         }
       ]
     },
@@ -9011,22 +8827,6 @@
         {
           "member": "LICENSE",
           "sha256": "0ccbf956cffc8dcf515809433cb5242ee67c94513d46e48c261d68d0880de406"
-        }
-      ]
-    },
-    {
-      "name": "classcat",
-      "version": "5.0.5",
-      "license": "MIT",
-      "repository": "jorgebucaran/classcat",
-      "notices": [
-        {
-          "member": "LICENSE.md",
-          "sha256": "f101c761d255d0dddc77dd8a9327733b03d381798ec54a1bb718367207b48a8e"
-        },
-        {
-          "member": "README.md (license section)",
-          "sha256": "1357154d40ea5bf0e89ccfd2bd99f0ac8def6dc5b07794b1ea2386b3e662a617"
         }
       ]
     },
@@ -10771,18 +10571,6 @@
         {
           "member": "readme.md (license section)",
           "sha256": "64bfb35736af66c969cdc077ecf8f949e9532c584225f0d906c4847ce0cfe8c1"
-        }
-      ]
-    },
-    {
-      "name": "escape-carriage",
-      "version": "1.3.1",
-      "license": "MIT",
-      "repository": "git+https://github.com/lgeiger/escape-carriage.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "9a508cd4122f2dc1cc39f8ab0b6950efbc49fb087a581c7177a4b8c9d5d0d6a1"
         }
       ]
     },
@@ -13283,22 +13071,6 @@
         {
           "member": "README.md (license section)",
           "sha256": "daf005969aac8cb4283b3777361f0244f4cce898b9a983a60b7f0d9e96f559bf"
-        }
-      ]
-    },
-    {
-      "name": "linkify-it",
-      "version": "5.0.2",
-      "license": "MIT",
-      "repository": "markdown-it/linkify-it",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "95e3f7f0e81e9b4940cdfaa1956aaff5e4dfd2fb1565041e7c78eb9a606f23e3"
-        },
-        {
-          "member": "README.md (license section)",
-          "sha256": "66248fe82ba8e21f73a251762bb60b0f40b0b96d63b5ea4459b1c4d27bb5fab7"
         }
       ]
     },
@@ -18095,18 +17867,6 @@
       ]
     },
     {
-      "name": "tokenlens",
-      "version": "1.3.1",
-      "license": "MIT",
-      "repository": "git+https://github.com/xn1cklas/tokenlens.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "cfdbc702905f76418731134393fcd447eaa53df7eea32f332071e9b4960a2783"
-        }
-      ]
-    },
-    {
       "name": "topojson-client",
       "version": "3.1.0",
       "license": "ISC",
@@ -18319,18 +18079,6 @@
         {
           "member": "LICENSE.txt",
           "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47"
-        }
-      ]
-    },
-    {
-      "name": "uc.micro",
-      "version": "2.1.0",
-      "license": "MIT",
-      "repository": "markdown-it/uc.micro",
-      "notices": [
-        {
-          "member": "LICENSE.txt",
-          "sha256": "483acb265f182907d1caf6cff9c16c96f31325ed23792832cc5d8b12d5f88c8a"
         }
       ]
     },
@@ -18699,18 +18447,6 @@
         {
           "member": "README.md (license section)",
           "sha256": "cdf3ac6726d430176309c272f86fa1e735dc1fdd51d9fd07a547a76c6390d38d"
-        }
-      ]
-    },
-    {
-      "name": "use-stick-to-bottom",
-      "version": "1.1.6",
-      "license": "MIT",
-      "repository": "https://github.com/samdenty/use-stick-to-bottom.git",
-      "notices": [
-        {
-          "member": "LICENSE.txt",
-          "sha256": "dd5448ae7dc84cda27cc096fba9d540dd7f62bda8c5ea4ed736e51d74e451283"
         }
       ]
     },
@@ -19568,18 +19304,6 @@
     },
     {
       "name": "zustand",
-      "version": "4.5.7",
-      "license": "MIT",
-      "repository": "git+https://github.com/pmndrs/zustand.git",
-      "notices": [
-        {
-          "member": "LICENSE",
-          "sha256": "c1e6e266563517467b1bf874817d23e426f3149252bd7d42758cd697514b8417"
-        }
-      ]
-    },
-    {
-      "name": "zustand",
       "version": "5.0.15",
       "license": "MIT",
       "repository": "git+https://github.com/pmndrs/zustand.git",
@@ -19843,7 +19567,7 @@
         },
         {
           "file": "packages/ui/src/styles.css",
-          "sha256": "d757d2e50e283c15c71bb82edca17fbbcb6952cddb6f557b453963fa865788e0"
+          "sha256": "758c668ea55d25c062d9d8c7aa189fd616c16d754dc484d0ea5cd64c06272054"
         }
       ]
     },
@@ -19862,37 +19586,12 @@
       "scope": "Upstream-derived UI components, skill instructions, reference documentation and example scripts only; locally adapted for LCode imports, styling and agent workflow. Original import revision not recorded.",
       "license": "Apache-2.0",
       "modifiedFiles": [
-        "packages/ui/src/components/ai-elements/agent.tsx",
-        "packages/ui/src/components/ai-elements/artifact.tsx",
         "packages/ui/src/components/ai-elements/attachments.tsx",
-        "packages/ui/src/components/ai-elements/checkpoint.tsx",
         "packages/ui/src/components/ai-elements/code-block.tsx",
-        "packages/ui/src/components/ai-elements/commit.tsx",
-        "packages/ui/src/components/ai-elements/confirmation.tsx",
-        "packages/ui/src/components/ai-elements/connection.tsx",
         "packages/ui/src/components/ai-elements/context.tsx",
-        "packages/ui/src/components/ai-elements/controls.tsx",
-        "packages/ui/src/components/ai-elements/conversation.tsx",
-        "packages/ui/src/components/ai-elements/edge.tsx",
-        "packages/ui/src/components/ai-elements/image.tsx",
         "packages/ui/src/components/ai-elements/message.tsx",
-        "packages/ui/src/components/ai-elements/node.tsx",
-        "packages/ui/src/components/ai-elements/panel.tsx",
-        "packages/ui/src/components/ai-elements/persona.tsx",
-        "packages/ui/src/components/ai-elements/plan.tsx",
-        "packages/ui/src/components/ai-elements/prompt-input.tsx",
-        "packages/ui/src/components/ai-elements/queue.tsx",
         "packages/ui/src/components/ai-elements/reasoning.tsx",
-        "packages/ui/src/components/ai-elements/sandbox.tsx",
-        "packages/ui/src/components/ai-elements/shimmer.tsx",
-        "packages/ui/src/components/ai-elements/snippet.tsx",
-        "packages/ui/src/components/ai-elements/sources.tsx",
-        "packages/ui/src/components/ai-elements/suggestion.tsx",
-        "packages/ui/src/components/ai-elements/task.tsx",
-        "packages/ui/src/components/ai-elements/terminal.tsx",
-        "packages/ui/src/components/ai-elements/test-results.tsx",
         "packages/ui/src/components/ai-elements/tool.tsx",
-        "packages/ui/src/components/ai-elements/toolbar.tsx",
         ".agents/skills/ai-elements/SKILL.md",
         ".agents/skills/ai-elements/references/agent.md",
         ".agents/skills/ai-elements/references/artifact.md",
@@ -19996,72 +19695,32 @@
         ".agents/skills/ai-elements/scripts/tool.tsx",
         ".agents/skills/ai-elements/scripts/transcription.tsx",
         ".agents/skills/ai-elements/scripts/voice-selector.tsx",
-        ".agents/skills/ai-elements/scripts/web-preview.tsx",
-        "packages/ui/src/components/ai-elements/prompt-input-actions.tsx",
-        "packages/ui/src/components/ai-elements/prompt-input-buttons.tsx",
-        "packages/ui/src/components/ai-elements/prompt-input-primitives.tsx",
-        "packages/ui/src/components/ai-elements/prompt-input-textarea.tsx"
+        ".agents/skills/ai-elements/scripts/web-preview.tsx"
       ],
       "files": [
         {
-          "file": "packages/ui/src/components/ai-elements/agent.tsx",
-          "sha256": "76c6ca3e47de7ff7f727edc9e5bf9279ccf5d767819cc5371cf20b1d283125fd"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/artifact.tsx",
-          "sha256": "fefcf7d1a7756f3204a9289bc8effe0674d992df427364d0041d5d8cee2dabc3"
+          "file": "packages/ui/src/components/ai-elements/ai-types.ts",
+          "sha256": "731dceafa2917362d7eb2c93fa51657f4e03dfed98d246e3e4a60a124444725a"
         },
         {
           "file": "packages/ui/src/components/ai-elements/attachments.tsx",
-          "sha256": "dcfa06920de3bdbf4c9051e1c63ed91e5754ffa4e8a778b2484a79e1cd01a086"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/canvas.tsx",
-          "sha256": "7bc92905e97c182c9a2f52b421a4d70414c8700a66039af9a4466587f74d2687"
+          "sha256": "f97f87f8b598fc56d8c1eb29d6a131b3c6048219c5df681cb84e35091df3dd73"
         },
         {
           "file": "packages/ui/src/components/ai-elements/chat-loading.tsx",
           "sha256": "f13fe9e29775b4e8cfc058f3021c66d6506123f0f53a02e843ca8ed23881a661"
         },
         {
-          "file": "packages/ui/src/components/ai-elements/checkpoint.tsx",
-          "sha256": "ea31a16bdc6d7fedea3ffff99ff900aed84bda1dff211466fdef2bcccd2ad02f"
-        },
-        {
           "file": "packages/ui/src/components/ai-elements/code-block.tsx",
-          "sha256": "539c41765d3c5581b3284855cecca2cba42f05af295d824e8c25ef479bd01f46"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/commit.tsx",
-          "sha256": "57cc52241eea3920b3e63477e8a47d289de57628ee89d396f49428eaba57743a"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/confirmation.tsx",
-          "sha256": "4a1693a6c9bf09f354b7324aba576b8fb955033aa214344e42cfb05bc6386d79"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/connection.tsx",
-          "sha256": "e6729f466f42adaf231cd5f227f7af982baeede93784743178c46e86a4370450"
+          "sha256": "03e0b14695334f28d2553ff6dd4682d695dca2293487816cc091407aa8cfe214"
         },
         {
           "file": "packages/ui/src/components/ai-elements/context.tsx",
-          "sha256": "239ce15fb526e028697b62612d1a6c7de11a10a2a5d9f225683279b0143eed80"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/controls.tsx",
-          "sha256": "0b30ada54959b867c65f7de5e4952abdb0f1d8eba9fd3432d92467637435aaef"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/conversation.tsx",
-          "sha256": "b31e60c84ae740b6d3ecc9ea3537d30f6a223c033f9756e1a4cf463e03555c49"
+          "sha256": "45334bcb52b5e8ee9647061a3c6915fe0f4dbd8804f6869e24c43e3a08c8e0a7"
         },
         {
           "file": "packages/ui/src/components/ai-elements/diagram-preview-dialog.tsx",
           "sha256": "d07c5b8872fa3328b747a836eaf7de172fee7e3c7ecdb5193d24f8ab9e8ddc37"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/edge.tsx",
-          "sha256": "ae9887130a408ec2ef3e17248532b7a373fe7561160e0fff4a242630c3a4e57e"
         },
         {
           "file": "packages/ui/src/components/ai-elements/generated-image-placeholder.tsx",
@@ -20084,16 +19743,12 @@
           "sha256": "185766c039c6c4852ae12360360f7cf29e844a1463358b8cc2c6de972dcdaf43"
         },
         {
-          "file": "packages/ui/src/components/ai-elements/image.tsx",
-          "sha256": "2c9261c73aeb51b4c26388e0eefa0c39c997c9b5e359b09224dc17f8bfcf1101"
-        },
-        {
           "file": "packages/ui/src/components/ai-elements/markdown-blockquote.tsx",
           "sha256": "108da6693b901fb1a78fa6c37a87b75df3b9d041ffbee8be80c6ab39321fe61b"
         },
         {
           "file": "packages/ui/src/components/ai-elements/markdown-image.tsx",
-          "sha256": "b4d6b870163aa005b2dbd5eca956107d30e48fc8dc2f1a38d49d698f2b6d1884"
+          "sha256": "37f37e8394f7942ef338c1d5ee9291b8150ad0e0b996e61d68a62c18cb7b4062"
         },
         {
           "file": "packages/ui/src/components/ai-elements/markdown-list.tsx",
@@ -20101,7 +19756,7 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/markdown-table.tsx",
-          "sha256": "aef6f4ef264521b9a3830ad7c665fae17fac8555e9833dc9dd48295105ce6f61"
+          "sha256": "fe4550526db76ad11ad9eab4ba524d4e8e10b58054af60d6dda575a3cb077e29"
         },
         {
           "file": "packages/ui/src/components/ai-elements/markdown-typography.ts",
@@ -20113,95 +19768,19 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/message.tsx",
-          "sha256": "1c57082589901954aa63de4c9a399cd5409bb989fcd9d9b5fb3dddb212ca296a"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/node.tsx",
-          "sha256": "0de310841f8ffa377bbaccfac9f9e2e46305b293999c0e0d6e325b8c61e8b706"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/panel.tsx",
-          "sha256": "da29f7977ea822a3bde967e0b6a53559ab5ab51c843fc58e7f91c7eccf55f30a"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/persona.tsx",
-          "sha256": "70ec83ba2e91b368eaad382e3ea82dc3d997f65f1e82be1c415a455eff42b17e"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/plan.tsx",
-          "sha256": "23c65532f2448958797872ed0f534cf5ce7b49d70a7a5251ead63b4411e32aa6"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/prompt-input-actions.tsx",
-          "sha256": "9cb2c03a0c45bef1cbf3132c76bf5f409f758f1ef94c62188c8e1367968be9e8"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/prompt-input-buttons.tsx",
-          "sha256": "d680725bb754c7826a26df794cd7124d71fc57eae2c921c5fdba2c766594e122"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/prompt-input-primitives.tsx",
-          "sha256": "74d60adeab48f7e198df801c035fb6f1d1afa88be4d89b8f9f7d3373e6203428"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/prompt-input-textarea.tsx",
-          "sha256": "cf67a2958add44c8cfa1e8a292997cc65d7ac25c9c64ad3c2a2ddc63bdf147f4"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/prompt-input.tsx",
-          "sha256": "bf1f9cc40a22ce48776578bad1022dab8abdcea834375377a1a607c987091360"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/queue.tsx",
-          "sha256": "f00af4e40e3a2bb5b905204192d4495c3f93da735775fd328576b7f97f21e869"
+          "sha256": "8362bce98006a749d3bc5048f557c4bed1aed6d3addcf9ad91238f30ffd51060"
         },
         {
           "file": "packages/ui/src/components/ai-elements/reasoning.tsx",
-          "sha256": "c374dc15cdf0d537fedf205ae165408f7ff815b1277a05691080789e98fba783"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/sandbox.tsx",
-          "sha256": "d8eb3855fb4581cdd1e846ca7c158e7ad7248af4816a85d574c660ccdc5c6827"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/shimmer.tsx",
-          "sha256": "315bc7470299082083e98a976fab68e51e4df51d50410f8404a772835e211e62"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/snippet.tsx",
-          "sha256": "eb4bbbb6a75e5cc456ba5504c7e6aaccdf8b1676f1b8e11b49ffb027b3c85ca9"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/sources.tsx",
-          "sha256": "6548afab5ad3ef666da740023def6414dfccff3a777e2c8d6559be4f3c4041bb"
+          "sha256": "535b00e305cfd89497c75bda22c004c4ac3ba710593de2936413e440d5e28147"
         },
         {
           "file": "packages/ui/src/components/ai-elements/streamdown-controls.ts",
           "sha256": "13dc740d133c75a9d6eec6e23e673b29d0361a87ba4ee0e7d44a4b7ad047984a"
         },
         {
-          "file": "packages/ui/src/components/ai-elements/suggestion.tsx",
-          "sha256": "1e88ef2a0067e3b8da844a22b10a40e9d2e8b7db232daab08e7fb000a7824d0f"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/task.tsx",
-          "sha256": "c34cb20cc0a7710987f11b34e350654249cf980c81d2179dedccf3c06600dfcb"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/terminal.tsx",
-          "sha256": "346411962d214f639bdc7892dcd64b57c802a4479f0586c1e467cf598a0359e6"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/test-results.tsx",
-          "sha256": "6c06b659ccbe6aa30676a1a6959250f49bda2ffd29382461104777e6f60e21d5"
-        },
-        {
           "file": "packages/ui/src/components/ai-elements/tool.tsx",
-          "sha256": "782519c519dee4a6cc5f3970061a5b6e5d06198678e81b4ade3189e909ef0081"
-        },
-        {
-          "file": "packages/ui/src/components/ai-elements/toolbar.tsx",
-          "sha256": "aa52a585ca7fd4e26357a037f8109abc31b0579eae4c553bc05b5f6ed32731f2"
+          "sha256": "da23efe4c8f47298452a750abfa2dc012f8c0183e726eceb495656a9d076175c"
         },
         {
           "file": "packages/ui/src/components/ai-elements/workspace-image-thumbnail.test.ts",
@@ -33517,7 +33096,7 @@
     {
       "package": "@arms/rum-electron@0.0.3",
       "file": "patches/@arms__rum-electron@0.0.3.patch",
-      "sha256": "36855354851ea495bc47a03340b0484ff62836b739cad56904b8a69f18e2ae97"
+      "sha256": "dc88933f5ea4f4b902101d61f1ec3aa264962357ee456d70f597af8fea719e99"
     },
     {
       "package": "@jimp/core@0.22.12",
@@ -33721,26 +33300,6 @@
         "npmArchiveSha256": "810d5c86ac247ffbfab3dcdee3cef95fb830e1f5eea9674858e8dcd6de4accba",
         "sourceRevision": "8a6152c795d8705be97166bd5167e70ac6efc67c",
         "sourceTreeUrl": "https://api.github.com/repos/mswjs/is-node-process/git/trees/8a6152c795d8705be97166bd5167e70ac6efc67c?recursive=1",
-        "upstreamLicenseFiles": []
-      }
-    },
-    {
-      "package": "ansi-to-react@6.2.6",
-      "repo": "nteract/ansi-to-react",
-      "refs": [
-        "145140971e9d83ccac32265f24b1c55dea437896"
-      ],
-      "file": "third-party/upstream/2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e.txt",
-      "sha256": "2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e",
-      "source": "https://registry.npmjs.org/ansi-to-react/6.2.6",
-      "evidenceKind": "publisher-license-identifier-and-standard-terms",
-      "license": "BSD-3-Clause",
-      "reviewEvidence": {
-        "checkedOn": "2026-09-21",
-        "result": "The versioned npm archive contains no standalone complete LICENSE; existing publisher declaration and original README license sections remain preserved. Upstream authorization/copyright material is still required to close this review.",
-        "npmArchiveSha256": "e06fc6be19323cf447f0058975cfcf41923d3422ea613cff2e67d8fd8ee1d655",
-        "sourceRevision": "145140971e9d83ccac32265f24b1c55dea437896",
-        "sourceTreeUrl": "https://api.github.com/repos/nteract/ansi-to-react/git/trees/145140971e9d83ccac32265f24b1c55dea437896?recursive=1",
         "upstreamLicenseFiles": []
       }
     },
@@ -34158,10 +33717,6 @@
     },
     {
       "id": "is-node-process@1.2.0",
-      "reason": "Original version-specific publisher copyright/license material remains incomplete."
-    },
-    {
-      "id": "ansi-to-react@6.2.6",
       "reason": "Original version-specific publisher copyright/license material remains incomplete."
     },
     {

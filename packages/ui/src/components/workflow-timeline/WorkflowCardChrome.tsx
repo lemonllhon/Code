@@ -38,7 +38,7 @@ export const WORKFLOW_RUN_KIND_ID: Record<WorkflowRunState["status"], string> = 
 export const WORKFLOW_RUN_ENDED_KIND_ID = "chat.toolCall.workflow.card.ended";
 
 /** 被修订替代的 run 的种类词。 */
-export const WORKFLOW_RUN_SUPERSEDED_KIND_ID = "chat.toolCall.workflow.card.superseded";
+const WORKFLOW_RUN_SUPERSEDED_KIND_ID = "chat.toolCall.workflow.card.superseded";
 
 /**
  * 种类词的唯一入口：stopped ∧ superseded 说「已被替代」，其余按状态查表。三处消费（卡、轮尾摘要、

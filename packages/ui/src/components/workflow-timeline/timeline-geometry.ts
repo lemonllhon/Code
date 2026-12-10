@@ -10,7 +10,7 @@ export const STATION_WIDTH = 168;
 export const STATION_GAP = 24;
 export const STATION_PITCH = STATION_WIDTH + STATION_GAP;
 /** 灯心距站左缘的距离：外边距 12 + 半径 5。 */
-export const MARK_X = 17;
+const MARK_X = 17;
 
 /** 轨道行高。 */
 export const RAIL_ROW = 24;
@@ -23,7 +23,7 @@ export const ARC_LANE = 14;
  */
 export const ARC_BASE = 26;
 /** 同一枚灯上相邻两个弧端（起飞或落地）的间距。 */
-export const TERMINAL_PITCH = 10;
+const TERMINAL_PITCH = 10;
 export const PILL_HEIGHT = 32;
 export const PILL_GAP = 6;
 
@@ -36,9 +36,9 @@ export const PLATFORM_ROW = 24;
 /** 站台上名字的左缘：与灯的外边距同值，于是灯、名字、药丸头像连成一条竖脊。 */
 export const CAPTION_X = 12;
 /** 分叉点离首站左缘的距离；分支轨道每高一层再左移 8。 */
-export const FORK_BACK = 16;
+const FORK_BACK = 16;
 /** 汇合点离汇合站左缘的距离（负值 = 在它左边）。 */
-export const MERGE_BACK = 10;
+const MERGE_BACK = 10;
 /** 没有前驱时那截尾巴的长度，与没有汇合站时那截残段的长度。 */
 export const TAIL = 4;
 export const STUB = 6;

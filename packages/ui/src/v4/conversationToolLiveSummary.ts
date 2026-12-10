@@ -6,8 +6,8 @@ import type {
 } from "@lcode/shared/lcode-protocol-v4";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
 
-export const LONG_CONTEXT_WAIT_THRESHOLD_MS = 5_000;
-export const LONG_CONTEXT_TOKEN_THRESHOLD = 80_000;
+const LONG_CONTEXT_WAIT_THRESHOLD_MS = 5_000;
+const LONG_CONTEXT_TOKEN_THRESHOLD = 80_000;
 export const COMPACTING_PROGRESS_THRESHOLD_MS = 5_000;
 export const TOOL_RUNNING_ELAPSED_THRESHOLD_MS = 5_000;
 
