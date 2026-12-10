@@ -1,0 +1,255 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
+import test from "node:test";
+import yazl from "yazl";
+import {
+  createMacCuaBuildVersion,
+  importMacCuaReleaseArchive,
+  importNodeCuaReleaseArchive,
+  MAC_CUA_HELPER_APP_NAME,
+  MAC_CUA_HELPER_BUNDLE_ID,
+  MAC_CUA_SIGN_IGNORE,
+  verifyEmbeddedCuaRelease,
+} from "./cua-release-import.mjs";
+import { resolveCuaReleaseArchiveForPackaging } from "./cua-release-local-resolver.mjs";
+
+const workspaceRoot = resolve(import.meta.dirname, "../../..");
+
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function createWindowsPeFixture(arch) {
+  const bytes = Buffer.alloc(128);
+  bytes[0] = 0x4d;
+  bytes[1] = 0x5a;
+  bytes.writeUInt32LE(64, 0x3c);
+  bytes[64] = 0x50;
+  bytes[65] = 0x45;
+  bytes.writeUInt16LE(arch === "arm64" ? 0xaa64 : 0x8664, 68);
+  return bytes;
+}
+
+function createLinuxElfFixture(arch, glibc = "GLIBC_2.28") {
+  const header = Buffer.alloc(64);
+  header[0] = 0x7f;
+  header[1] = 0x45;
+  header[2] = 0x4c;
+  header[3] = 0x46;
+  header[4] = 2;
+  header[5] = 1;
+  header[16] = 3;
+  header.writeUInt16LE(arch === "arm64" ? 183 : 62, 18);
+  return Buffer.concat([header, Buffer.from(`\0${glibc}\0`, "latin1")]);
+}
+
+async function createNodeReleaseZipFixture(
+  root,
+  { platform, arch, version = "1.0.7", nativeBytes },
+) {
+  const srcDir = join(root, `src-${platform}-${arch}-${Math.random().toString(16).slice(2)}`);
+  const nativePkg =
+    platform === "win32"
+      ? `@crowecawcaw/xa11y-win32-${arch}-msvc`
+      : `@crowecawcaw/xa11y-linux-${arch}-gnu`;
+  const nativeBin =
+    platform === "win32" ? `xa11y.win32-${arch}-msvc.node` : `xa11y.linux-${arch}-gnu.node`;
+  const entries = new Map([
+    ["helper-entry.js", Buffer.from("export const ok = true;\n")],
+    ["package.json", Buffer.from('{"name":"@lcode/lcode-cua","version":"1.0.7"}\n')],
+    ["xa11y-native-loader.js", Buffer.from("export default async () => ({});\n")],
+    [
+      "node_modules/@crowecawcaw/xa11y/package.json",
+      Buffer.from('{"name":"@crowecawcaw/xa11y","version":"0.15.0","main":"index.js"}\n'),
+    ],
+    ["node_modules/@crowecawcaw/xa11y/index.js", Buffer.from("module.exports = {};\n")],
+    [
+      `node_modules/${nativePkg}/package.json`,
+      Buffer.from(JSON.stringify({ name: nativePkg, version: "0.15.0", main: nativeBin })),
+    ],
+    [
+      `node_modules/${nativePkg}/${nativeBin}`,
+      nativeBytes ??
+        (platform === "win32" ? createWindowsPeFixture(arch) : createLinuxElfFixture(arch)),
+    ],
+  ]);
+
+  const files = [...entries.entries()]
+    .map(([path, bytes]) => ({ path, sha256: sha256(bytes) }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const manifestBytes = Buffer.from(
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        packageName: "@lcode/lcode-cua",
+        packageVersion: version,
+        helperVersion: version,
+        sourceId: "c".repeat(64),
+        platform,
+        arch,
+        entry: "helper-entry.js",
+        addon: "xa11y-native-loader.js",
+        files,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  entries.set("runtime-manifest.json", manifestBytes);
+
+  const zipfile = new yazl.ZipFile();
+  for (const [relativePath, bytes] of [...entries.entries()].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    const diskPath = join(srcDir, ...relativePath.split("/"));
+    await mkdir(dirname(diskPath), { recursive: true });
+    await writeFile(diskPath, bytes);
+    zipfile.addFile(diskPath, relativePath);
+  }
+  zipfile.end();
+  const archivePath = join(srcDir, `LCode-Computer-Use-${version}-${platform}-${arch}.zip`);
+  await pipeline(zipfile.outputStream, createWriteStream(archivePath));
+  return {
+    archive: archivePath,
+    sha256: sha256(await readFile(archivePath)),
+  };
+}
+
+test("imports verified macOS Helper archive and detects post-import outer signing mutations", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-mac-import-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sourceId = "a".repeat(64);
+  const archive = join(root, "darwin.zip");
+  await writeFile(archive, "darwin-release");
+  const release = await importMacCuaReleaseArchive({
+    archive,
+    sha256: sha256("darwin-release"),
+    version: "1.0.7",
+    arch: "arm64",
+    resourcesDir: join(root, "Contents/Resources"),
+    verifySignature: async () => {},
+    extract: async (_zip, destination) => {
+      const app = join(destination, MAC_CUA_HELPER_APP_NAME);
+      await mkdir(join(app, "Contents/Resources"), { recursive: true });
+      await mkdir(join(app, "Contents/MacOS"), { recursive: true });
+      await writeFile(join(app, "Contents/Info.plist"), "plist");
+      await writeFile(join(app, "Contents/MacOS/LCode Computer Use"), "sea-binary");
+      await chmod(join(app, "Contents/MacOS/LCode Computer Use"), 0o755);
+      await writeFile(
+        join(app, "Contents/Resources/runtime-manifest.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          bundleId: MAC_CUA_HELPER_BUNDLE_ID,
+          platform: "darwin",
+          arch: "arm64",
+          appVersion: "1.0.7",
+          sourceId,
+          buildVersion: createMacCuaBuildVersion(sourceId),
+        }),
+      );
+    },
+  });
+  await verifyEmbeddedCuaRelease(release);
+  assert.ok(new RegExp(MAC_CUA_SIGN_IGNORE).test(release.appPath));
+  await writeFile(join(release.appPath, "Contents/MacOS/LCode Computer Use"), "mutated");
+  await assert.rejects(verifyEmbeddedCuaRelease(release), /changed/u);
+});
+
+test("imports verified Windows and Linux Helper archives and rejects ABI, hash or zip-slip violations", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-node-import-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const winZip = await createNodeReleaseZipFixture(root, { platform: "win32", arch: "x64" });
+  const winRelease = await importNodeCuaReleaseArchive({
+    ...winZip,
+    platform: "win32",
+    arch: "x64",
+    version: "1.0.7",
+    resourcesDir: join(root, "win-resources"),
+  });
+  await verifyEmbeddedCuaRelease(winRelease);
+  assert.ok((await readdir(winRelease.runtimePath)).includes("runtime-manifest.json"));
+
+  const linuxZip = await createNodeReleaseZipFixture(root, { platform: "linux", arch: "arm64" });
+  const linuxRelease = await importNodeCuaReleaseArchive({
+    ...linuxZip,
+    platform: "linux",
+    arch: "arm64",
+    version: "1.0.7",
+    resourcesDir: join(root, "linux-resources"),
+  });
+  await verifyEmbeddedCuaRelease(linuxRelease);
+  await writeFile(join(linuxRelease.runtimePath, "helper-entry.js"), "tampered\n");
+  await assert.rejects(verifyEmbeddedCuaRelease(linuxRelease), /changed/u);
+
+  const tooNewGlibc = await createNodeReleaseZipFixture(root, {
+    platform: "linux",
+    arch: "x64",
+    nativeBytes: createLinuxElfFixture("x64", "GLIBC_2.35"),
+  });
+  await assert.rejects(
+    importNodeCuaReleaseArchive({
+      ...tooNewGlibc,
+      platform: "linux",
+      arch: "x64",
+      version: "1.0.7",
+      resourcesDir: join(root, "bad-glibc"),
+    }),
+    /GLIBC_2\.28/u,
+  );
+
+  const wrongPeArch = await createNodeReleaseZipFixture(root, {
+    platform: "win32",
+    arch: "x64",
+    nativeBytes: createWindowsPeFixture("arm64"),
+  });
+  await assert.rejects(
+    importNodeCuaReleaseArchive({
+      ...wrongPeArch,
+      platform: "win32",
+      arch: "x64",
+      version: "1.0.7",
+      resourcesDir: join(root, "bad-pe"),
+    }),
+    /PE architecture/u,
+  );
+});
+
+test("packaging resolver fails closed in GitHub Actions CI and uses verified local cache offline", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-cua-resolver-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  await assert.rejects(
+    resolveCuaReleaseArchiveForPackaging({
+      workspaceRoot,
+      version: "1.0.7",
+      platform: "win32",
+      arch: "x64",
+      env: { GITHUB_ACTIONS: "true" },
+    }),
+    /Missing LCODE_CUA_HELPER_ARCHIVE/u,
+  );
+
+  const cacheDir = join(root, ".lcode", "cache", "cua-helper", "1.0.7", "win32-x64");
+  await mkdir(cacheDir, { recursive: true });
+  const cachedZip = join(cacheDir, "LCode-Computer-Use-1.0.7-win32-x64.zip");
+  await writeFile(cachedZip, "cached-zip-bytes");
+  const expectedSha = sha256("cached-zip-bytes");
+  await writeFile(`${cachedZip}.sha256`, `${expectedSha}\n`);
+
+  const resolved = await resolveCuaReleaseArchiveForPackaging({
+    workspaceRoot,
+    version: "1.0.7",
+    platform: "win32",
+    arch: "x64",
+    env: { LCODE_HOME: join(root, ".lcode"), GITHUB_ACTIONS: "false" },
+  });
+  assert.equal(resolved.origin, "cache");
+  assert.equal(resolved.archive, cachedZip);
+  assert.equal(resolved.sha256, expectedSha);
+});

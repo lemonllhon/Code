@@ -137,52 +137,7 @@ test("Actions builds every supported platform and publishes only completed tag b
     "utf8",
   );
   const workflow = YAML.parse(workflowSource);
-  const linuxAddonJob = workflow.jobs["build-cua-linux-addon"];
-  assert.equal(linuxAddonJob.container.image, "${{ matrix.container }}");
-  assert.equal(linuxAddonJob.permissions.contents, "read");
-  assert.deepEqual(
-    linuxAddonJob.strategy.matrix.include.map(
-      ({ runner, arch, target, container, package_dir, binary }) => ({
-        runner,
-        arch,
-        target,
-        container,
-        package_dir,
-        binary,
-      }),
-    ),
-    [
-      {
-        runner: "ubuntu-24.04",
-        arch: "x64",
-        target: "x86_64-unknown-linux-gnu",
-        container: "quay.io/pypa/manylinux_2_28_x86_64",
-        package_dir: "linux-x64-gnu",
-        binary: "xa11y.linux-x64-gnu.node",
-      },
-      {
-        runner: "ubuntu-24.04-arm",
-        arch: "arm64",
-        target: "aarch64-unknown-linux-gnu",
-        container: "quay.io/pypa/manylinux_2_28_aarch64",
-        package_dir: "linux-arm64-gnu",
-        binary: "xa11y.linux-arm64-gnu.node",
-      },
-    ],
-  );
-  const lockedCheckout = linuxAddonJob.steps.find(
-    (step) => step.name === "Check out locked xa11y source",
-  );
-  assert.equal(lockedCheckout.with.ref, "a3badccf5761615ea3412ee55c19ac3764e27913");
-  assert.equal(lockedCheckout.with.repository, "xa11y/xa11y");
-  assert.match(
-    linuxAddonJob.steps.find((step) => step.name === "Build xa11y N-API addon").run,
-    /napi build --platform --release --target \$\{\{ matrix\.target \}\}/u,
-  );
-  assert.match(
-    linuxAddonJob.steps.find((step) => step.name === "Assemble and load-test native package").run,
-    /require\(packageRoot\)/u,
-  );
+  assert.equal(workflow.jobs["build-cua-linux-addon"], undefined);
   const include = workflow.jobs.build.strategy.matrix.include;
   assert.deepEqual(
     new Set(include.map(({ os, arch }) => `${os}-${arch}`)),
@@ -195,18 +150,15 @@ test("Actions builds every supported platform and publishes only completed tag b
   assert.equal(include.find(({ os, arch }) => os === "mac" && arch === "arm64").runner, "macos-15");
   assert.deepEqual(workflow.on.push.tags, ["v*"]);
   assert.equal(workflow.on.push.branches, undefined);
-  assert.equal(workflow.jobs.build.needs, "build-cua-linux-addon");
-  assert.equal(
-    workflow.jobs.build.steps.find(
-      (step) => step.name === "Download Linux Computer Use xa11y addon",
-    ).with.name,
-    "cua-xa11y-linux-${{ matrix.arch }}-gnu",
+  assert.equal(workflow.jobs.build.needs, "verify-inputs");
+  const fetchHelperStep = workflow.jobs.build.steps.find(
+    (step) => step.name === "Fetch and verify released Computer Use Helper",
   );
+  assert.ok(fetchHelperStep);
+  assert.equal(fetchHelperStep.if, undefined);
   assert.match(
-    workflow.jobs.build.steps.find(
-      (step) => step.name === "Configure Linux Computer Use native package",
-    ).run,
-    /LCODE_CUA_LINUX_XA11Y_NATIVE_ROOT/u,
+    fetchHelperStep.run,
+    /cua-helper-release-registry\.mjs fetch \$\{\{ matrix\.os \}\} \$\{\{ matrix\.arch \}\}/u,
   );
   assert.deepEqual(workflow.jobs.release.needs, ["build", "remote-assets"]);
   assert.match(workflow.jobs.release.if, /github\.ref_type == 'tag'/u);

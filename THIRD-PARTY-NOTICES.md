@@ -104,20 +104,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @chevrotain/types@11.1.2 — Apache-2.0
 
-- @crowecawcaw/xa11y-darwin-arm64@0.15.0 — MIT
-
-- @crowecawcaw/xa11y-darwin-x64@0.15.0 — MIT
-
-- @crowecawcaw/xa11y-linux-arm64-gnu@0.15.0 — MIT
-
-- @crowecawcaw/xa11y-linux-x64-gnu@0.15.0 — MIT
-
-- @crowecawcaw/xa11y-win32-arm64-msvc@0.15.0 — MIT
-
-- @crowecawcaw/xa11y-win32-x64-msvc@0.15.0 — MIT
-
-- @crowecawcaw/xa11y@0.15.0 — MIT
-
 - @dnd-kit/accessibility@3.1.1 — MIT
 
 - @dnd-kit/core@6.3.1 — MIT
@@ -3283,62 +3269,6 @@ SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-
-````
-
-### Notice f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04
-
-- @crowecawcaw/xa11y-darwin-arm64@0.15.0: https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE
-
-- @crowecawcaw/xa11y-darwin-x64@0.15.0: https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE
-
-- @crowecawcaw/xa11y-linux-arm64-gnu@0.15.0: https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE
-
-- @crowecawcaw/xa11y-linux-x64-gnu@0.15.0: https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE
-
-- @crowecawcaw/xa11y-win32-arm64-msvc@0.15.0: https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE
-
-- @crowecawcaw/xa11y-win32-x64-msvc@0.15.0: https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE
-
-- @crowecawcaw/xa11y@0.15.0: https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE
-
-
-
-````text
-MIT License
-
-Copyright (c) 2025 Stephen Crowe
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
-### Notice 3091763334bc0221b5472937bf29c867a3640b9d76a406ffac5b2253d27062cf
-
-- @crowecawcaw/xa11y@0.15.0: README.md (license section)
-
-
-
-````text
-## License
-
-MIT — see [LICENSE](https://github.com/xa11y/xa11y/blob/main/LICENSE).
 
 ````
 
@@ -49086,6 +49016,35 @@ their own copyright notices and license terms:
 MIT License
 
 Copyright (c) 2025 Jeff Dickey
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
+## Computer Use Helper
+
+- @crowecawcaw/xa11y@0.15.0 — MIT; source: https://github.com/xa11y/xa11y/tree/a3badccf5761615ea3412ee55c19ac3764e27913; license: https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE
+
+````text
+MIT License
+
+Copyright (c) 2025 Stephen Crowe
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

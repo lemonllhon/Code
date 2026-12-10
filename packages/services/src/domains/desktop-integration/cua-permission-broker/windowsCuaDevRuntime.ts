@@ -3,17 +3,26 @@ import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import * as fs from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep, win32 as windowsPath } from "node:path";
+import {
+  checkRuntimeManifestCompatibility,
+  compareCanonicalPaths,
+  CUA_PACKAGE_JSON as PACKAGE_JSON,
+  EXPECTED_CUA_PACKAGE_NAME as EXPECTED_PACKAGE_NAME,
+  hasExactKeys,
+  isCanonicalRelativeArtifactPath,
+  isNonEmptyTrimmedString,
+  isPlainRecord,
+  MAX_RUNTIME_FILES,
+  PRODUCT_RUNTIME_MANIFEST,
+  type CuaNodePlatform,
+  type RuntimeManifest,
+  type RuntimeManifestFile,
+} from "./windowsCuaRuntimeManifest.js";
 
 const DEV_ROOT_ENV = "LCODE_CUA_DEV_ROOT";
-const EXPECTED_PACKAGE_NAME = "@lcode/lcode-cua";
-const PACKAGE_JSON = "package.json";
-const PRODUCT_RUNTIME_MANIFEST = "runtime-manifest.json";
 const PRODUCT_RUNTIME_SEGMENTS = ["tools", "cua-helper"] as const;
 const MAX_RUNTIME_MANIFEST_BYTES = 1024 * 1024;
-const MAX_RUNTIME_FILES = 4096;
 const SUPPORTED_NODE_PLATFORMS = ["linux", "win32"] as const;
-
-type CuaNodePlatform = (typeof SUPPORTED_NODE_PLATFORMS)[number];
 
 export interface WindowsCuaRuntime {
   platform: CuaNodePlatform;
@@ -179,23 +188,6 @@ async function resolveDevelopmentRuntime(
     command: process.execPath,
     commandEnv: { ELECTRON_RUN_AS_NODE: "1" },
   };
-}
-
-interface RuntimeManifest {
-  schemaVersion: 1;
-  packageName: typeof EXPECTED_PACKAGE_NAME;
-  packageVersion: string;
-  platform: CuaNodePlatform;
-  arch: NodeJS.Architecture;
-  electronVersion: string;
-  entry: string;
-  addon: string;
-  files: RuntimeManifestFile[];
-}
-
-interface RuntimeManifestFile {
-  path: string;
-  sha256: string;
 }
 
 async function resolvePackagedRuntime(
@@ -383,79 +375,8 @@ function validateRuntimeManifest(
     electronVersion?: string;
   },
 ): RuntimeManifestFile[] {
-  const hashPattern = /^[0-9a-f]{64}$/u;
-  const hasExactManifestKeys = hasExactKeys(manifest, [
-    "schemaVersion",
-    "packageName",
-    "packageVersion",
-    "platform",
-    "arch",
-    "electronVersion",
-    "entry",
-    "addon",
-    "files",
-  ]);
-  const compatible =
-    hasExactManifestKeys &&
-    manifest.schemaVersion === 1 &&
-    manifest.packageName === EXPECTED_PACKAGE_NAME &&
-    isNonEmptyTrimmedString(manifest.packageVersion) &&
-    manifest.platform === expected.platform &&
-    (manifest.arch === "x64" || manifest.arch === "arm64") &&
-    manifest.arch === expected.arch &&
-    typeof expected.electronVersion === "string" &&
-    expected.electronVersion.length > 0 &&
-    manifest.electronVersion === expected.electronVersion &&
-    isCanonicalRelativeArtifactPath(manifest.entry) &&
-    isCanonicalRelativeArtifactPath(manifest.addon) &&
-    manifest.entry !== manifest.addon &&
-    Array.isArray(manifest.files) &&
-    manifest.files.length > 0 &&
-    manifest.files.length <= MAX_RUNTIME_FILES;
-  if (compatible) {
-    const declaredPaths = new Set<string>();
-    const seenWindowsPaths = new Set<string>();
-    let previousPath = "";
-    let allFilesValid = true;
-    for (const file of manifest.files) {
-      const validFile =
-        isPlainRecord(file) &&
-        hasExactKeys(file, ["path", "sha256"]) &&
-        isCanonicalRelativeArtifactPath(file.path) &&
-        file.path !== PRODUCT_RUNTIME_MANIFEST &&
-        hashPattern.test(file.sha256) &&
-        (previousPath === "" || compareCanonicalPaths(previousPath, file.path) < 0) &&
-        !seenWindowsPaths.has(file.path.toLowerCase());
-      if (!validFile) {
-        allFilesValid = false;
-        break;
-      }
-      declaredPaths.add(file.path);
-      seenWindowsPaths.add(file.path.toLowerCase());
-      previousPath = file.path;
-    }
-    const expectedNativePackage =
-      manifest.platform === "win32"
-        ? `node_modules/@crowecawcaw/xa11y-win32-${manifest.arch}-msvc`
-        : `node_modules/@crowecawcaw/xa11y-linux-${manifest.arch}-gnu`;
-    const expectedNativeBinary =
-      manifest.platform === "win32"
-        ? `xa11y.win32-${manifest.arch}-msvc.node`
-        : `xa11y.linux-${manifest.arch}-gnu.node`;
-    const requiredFiles = [
-      PACKAGE_JSON,
-      manifest.entry,
-      manifest.addon,
-      "node_modules/@crowecawcaw/xa11y/package.json",
-      "node_modules/@crowecawcaw/xa11y/index.js",
-      "node_modules/@crowecawcaw/xa11y/native.js",
-      `${expectedNativePackage}/package.json`,
-      `${expectedNativePackage}/${expectedNativeBinary}`,
-    ];
-    if (allFilesValid && requiredFiles.every((path) => declaredPaths.has(path))) {
-      return manifest.files;
-    }
-  }
+  const files = checkRuntimeManifestCompatibility(manifest, expected);
+  if (files) return files;
   throw new WindowsCuaDevRuntimeResolutionError(
     "incompatible-runtime-manifest",
     `CUA Node packaged runtime ${PRODUCT_RUNTIME_MANIFEST} is incompatible with this runtime.`,
@@ -484,24 +405,6 @@ async function requireDevelopmentRuntimeRoot(
       `${DEV_ROOT_ENV} must reference an existing regular directory.`,
     );
   }
-}
-
-function isNonEmptyTrimmedString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.trim() === value;
-}
-
-function hasExactKeys(value: object, expectedKeys: readonly string[]): boolean {
-  const actualKeys = Object.keys(value).sort();
-  const sortedExpectedKeys = [...expectedKeys].sort();
-  return (
-    actualKeys.length === sortedExpectedKeys.length &&
-    actualKeys.every((key, index) => key === sortedExpectedKeys[index])
-  );
-}
-
-function compareCanonicalPaths(left: string, right: string): number {
-  if (left === right) return 0;
-  return left < right ? -1 : 1;
 }
 
 async function collectPackagedRuntimeFiles(
@@ -635,33 +538,6 @@ function resolveManifestArtifact(root: string, artifact: string, field: string):
     throwInvalidArtifactPath(field);
   }
   return artifactPath;
-}
-
-function isCanonicalRelativeArtifactPath(artifact: unknown): artifact is string {
-  if (
-    typeof artifact !== "string" ||
-    !artifact ||
-    artifact.length > 4096 ||
-    artifact.includes("\\") ||
-    isAbsolute(artifact) ||
-    windowsPath.isAbsolute(artifact) ||
-    windowsPath.normalize(artifact).replaceAll("\\", "/") !== artifact
-  ) {
-    return false;
-  }
-  return !artifact
-    .split("/")
-    .some(
-      (segment) =>
-        !segment ||
-        segment === "." ||
-        segment === ".." ||
-        segment.endsWith(".") ||
-        segment.endsWith(" ") ||
-        /^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(segment) ||
-        segment.includes(":") ||
-        segment.includes("\0"),
-    );
 }
 
 async function requireContainedRegularArtifact(
@@ -875,8 +751,4 @@ async function requireExpectedPackage(
     `CUA Node development root package.json must name ${EXPECTED_PACKAGE_NAME} and expose a valid lcodeCuaRuntime contract.`,
     PACKAGE_JSON,
   );
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

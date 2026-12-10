@@ -2,7 +2,7 @@
   "name": "@lcode/lcode-cua",
   "version": "0.1.1",
   "private": true,
-  "description": "LCode Computer Use runtime with a capability-authenticated Helper broker, xa11y application observation and input, official frame contracts, and fail-closed host integration.",
+  "description": "LCode Computer Use client and broker host contracts (Helper runtime decoupled to standalone cua-helper branch).",
   "license": "Apache-2.0",
   "author": "Lemon",
   "type": "module",
@@ -52,29 +52,12 @@
     "lint": "oxlint .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test",
-    "e2e:helper": "node ./scripts/e2e-helper.mjs",
     "e2e:packaged-node-repl": "node ./scripts/e2e-packaged-node-repl.mjs"
   },
   "dependencies": {
-    "@crowecawcaw/xa11y": "0.15.0",
     "koffi": "2.15.6"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.3.1"
-  },
-  "lcodeCuaRuntime": {
-    "schema": 1,
-    "windows": {
-      "entry": "helper-entry.js",
-      "nativeAddon": "xa11y-native-loader.js"
-    },
-    "linux": {
-      "entry": "helper-entry.js",
-      "nativeAddon": "xa11y-native-loader.js"
-    },
-    "macos": {
-      "entry": "helper-entry.js",
-      "nativeAddon": "xa11y-native-loader.js"
-    }
   }
 }

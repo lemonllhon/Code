@@ -11,7 +11,7 @@ import {
   createHelperBootstrapCredentials,
   parseHelperBootstrapRequest,
 } from "../broker.js";
-import { macSocketPeerPid, readBootstrapFrame } from "../../helper/macos-bootstrap-channel.js";
+import { macSocketPeerPid, readBootstrapFrame } from "./macos-bootstrap-peer.js";
 
 const exec = promisify(execFile);
 export function createCredentialFreeHelperEnv(env = process.env) {

@@ -180,17 +180,51 @@ test("development roots select the contract for the requested Node platform", as
   assert.equal(linuxRuntime.addonPath, resolve(root, "linux-addon.js"));
 });
 
-test("current lcode-cua source package is a valid Windows and Linux development root", async () => {
-  const root = resolve(import.meta.dirname, "../../../../../lcode-cua");
-  const [windowsRuntime, linuxRuntime] = await Promise.all([
-    resolveCuaNodeRuntime({ platform: "win32", env: { LCODE_CUA_DEV_ROOT: root } }),
-    resolveCuaNodeRuntime({ platform: "linux", env: { LCODE_CUA_DEV_ROOT: root } }),
-  ]);
+test("accepts an independent online Helper release manifest across Electron versions", async (t) => {
+  const fixture = await createPackagedFixture(t);
+  const independentManifest = {
+    schemaVersion: 1,
+    packageName: "@lcode/lcode-cua",
+    packageVersion: "1.0.7",
+    helperVersion: "1.0.7",
+    sourceId: "a".repeat(64),
+    platform: "win32",
+    arch: "x64",
+    entry: "helper-entry.js",
+    addon: "xa11y-native-loader.js",
+    files: fixture.manifest.files,
+  };
+  await writeFile(
+    resolve(fixture.runtimeRoot, "runtime-manifest.json"),
+    JSON.stringify(independentManifest),
+  );
 
-  assert.equal(windowsRuntime.entryPath, resolve(root, "helper-entry.js"));
-  assert.equal(linuxRuntime.entryPath, resolve(root, "helper-entry.js"));
-  assert.equal(windowsRuntime.addonPath, resolve(root, "xa11y-native-loader.js"));
-  assert.equal(linuxRuntime.addonPath, resolve(root, "xa11y-native-loader.js"));
+  const runtime = await resolveCuaNodeRuntime({
+    platform: "win32",
+    env: {},
+    resourcesPath: fixture.resourcesPath,
+    arch: "x64",
+    electronVersion: "99.0.0",
+  });
+  assert.equal(runtime.entryPath, resolve(fixture.runtimeRoot, "helper-entry.js"));
+  assert.equal(runtime.addonPath, resolve(fixture.runtimeRoot, "xa11y-native-loader.js"));
+
+  await writeFile(
+    resolve(fixture.runtimeRoot, "runtime-manifest.json"),
+    JSON.stringify({ ...independentManifest, sourceId: "not-a-sha256" }),
+  );
+  await assert.rejects(
+    resolveFixture(fixture.resourcesPath),
+    hasResolutionError("incompatible-runtime-manifest", "runtime-manifest.json"),
+  );
+});
+
+test("main-branch client-only lcode-cua package fails closed as a dev Helper root without helper-entry.js", async () => {
+  const root = resolve(import.meta.dirname, "../../../../../lcode-cua");
+  await assert.rejects(
+    resolveCuaNodeRuntime({ platform: "win32", env: { LCODE_CUA_DEV_ROOT: root } }),
+    hasResolutionError("invalid-package"),
+  );
 });
 
 test("rejects tampering in a non-entry xa11y JavaScript file", async (t) => {

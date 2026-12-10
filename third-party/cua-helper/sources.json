@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "scope": "LCode Computer Use Helper 6-platform release assets imported into desktop distributions from the standalone cua-helper branch.",
+  "component": {
+    "id": "@crowecawcaw/xa11y",
+    "version": "0.15.0",
+    "revision": "a3badccf5761615ea3412ee55c19ac3764e27913",
+    "license": "MIT",
+    "source": "https://github.com/xa11y/xa11y/tree/a3badccf5761615ea3412ee55c19ac3764e27913",
+    "licenseSource": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
+    "licenseFile": "third-party/upstream/f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04.txt",
+    "licenseSha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
+  }
+}

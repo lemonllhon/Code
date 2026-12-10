@@ -27,9 +27,9 @@ function assertSharedReleasePreflight(workflow) {
       run: "node scripts/verify-release-inputs.mjs --source=HEAD",
     },
   ]);
-  assert.equal(workflow.jobs["build-cua-linux-addon"].needs, "verify-inputs");
+  assert.equal(workflow.jobs["build-cua-linux-addon"], undefined);
   assert.equal(workflow.jobs["remote-assets"].needs, "verify-inputs");
-  assert.equal(workflow.jobs.build.needs, "build-cua-linux-addon");
+  assert.equal(workflow.jobs.build.needs, "verify-inputs");
   assert.deepEqual(workflow.jobs.release.needs, ["build", "remote-assets"]);
   function dependsOnPreflight(name, ancestors = new Set()) {
     if (name === "verify-inputs") return true;
@@ -67,9 +67,8 @@ test("release preflight contract rejects dependency bypasses and install-depende
   assertSharedReleasePreflight(original);
   const mutations = [
     (workflow) => delete workflow.jobs["verify-inputs"],
-    (workflow) => delete workflow.jobs["build-cua-linux-addon"].needs,
+    (workflow) => delete workflow.jobs.build.needs,
     (workflow) => delete workflow.jobs["remote-assets"].needs,
-    (workflow) => (workflow.jobs.build.needs = "verify-inputs"),
     (workflow) => (workflow.jobs.release.needs = ["build"]),
     (workflow) => (workflow.jobs["unprotected-build"] = { steps: [{ run: "npm install" }] }),
     (workflow) => (workflow.jobs["verify-inputs"].if = "always()"),

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "3c3a29a68cfea4f82eb26ebb707732fb4a589c83f8e9f5042672f32447db8f6d",
+  "noticesSha256": "0e0a8849770a3bc94c58652d313d06d01cdd1be1ac4b70d4930864fa0ccbee91",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -260,7 +260,7 @@
     "apps/lcode-cli/plugins/superpowers-plugin/LICENSE": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
     "apps/lcode-cli/tools/prompt-trajectory/package.json": "adda451b1c3981fa364530ad0ce303f7f428c3180b8b20c3f4be47d35116a1e9",
     "apps/lcode-cli/tools/typescript/package.json": "2f33883fe33cc9d878a3d6d78a0d262eb0db134fc02042ed7563c3dc50d797f7",
-    "package.json": "7114e2160db27b2d1aaa14aa73f8fc301ae6d3fe7116a4015a9f2d8345e21b47",
+    "package.json": "180d4ae2a3722c9142c5f941cad675afff6c691aa47fc53f75af01ccbe80a8ea",
     "packages/client/package.json": "6cfcb57428c4728a98b7cf4504d29304cf6e9e547e136f0ab1edcef8f821b452",
     "packages/desktop/package.json": "f5d2ce6c5ee486503ffdf4cd658b7e700c77dae26828ea61f44356ad2697b638",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
@@ -1410,7 +1410,7 @@
     "packages/desktop/src/renderer/public/material-icons/zig.svg": "37be0ce02cf471b18d86150b3c38e80caa7c16c49a15078e7db6f1f41788d101",
     "packages/desktop/src/renderer/public/material-icons/zip.svg": "dad79a45f756542d37abd422502ecfbea15720b92ea1c9d80ef0439ab6b9448a",
     "packages/formal-proof/package.json": "985a07a2002614e4d0e96811829325561e5483acadaf02b47a684345307d66d7",
-    "packages/lcode-cua/package.json": "b91af0a6284b26821e00914a92da475d1fc3e5950e06f59ad261aabd868d2709",
+    "packages/lcode-cua/package.json": "959c5ac1b930f887c72cb43daba0c0e64363709b75972d2a78e0aaea0cf338a5",
     "packages/lcode-server-cli/package.json": "9d824802017245a14e355315d5e659a572e7a94fcd540ca9437c189df8614b85",
     "packages/model-option-map/package.json": "a9f720efdb353f556d01ea866bb15ac0201c155fb305a4246e6a323384770aba",
     "packages/provider-node/package.json": "67c8cb08f00c5f6bf8ff09753cc5daea642b11ad2979790ecc872075cd970516",
@@ -2899,12 +2899,13 @@
     "patches/braces@3.0.3.patch": "86bfec1c34ab4b24710c0ca080d4b98d8c929990ae2c65ccb86192be43493a9b",
     "patches/node-forge@1.4.0.patch": "1ddd6eb75462781c8c67f8010e3c6fe3eb89972d1ac19b10ef54fa95639854fe",
     "patches/node-pty@1.1.0.patch": "43795a0952ae06fd69288025e3ee3a6a7644d1698ac048b00eaef51ccb18d81d",
-    "pnpm-lock.yaml": "b3752d2f9b7effd9622862d74a4b83f65c412eb908e91715e74b8a47ff4c962d",
+    "pnpm-lock.yaml": "69be0db19716ccbb9c41a99274b3f8eca04c2a5a670647e14babec099a536864",
     "pnpm-workspace.yaml": "eae4b484af295e09fa1af23d3cdb1d3ed118a78bec7fd86ff5c1f31411fc69ce",
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
     "scripts/remote-native-search-tools-config.mjs": "95a525ddbaf4aeddb8ff03d841a86fad42af82c7a02a16afd6caba1171cd854a",
     "third-party/copied-components.json": "7b4d42e77c974546afeb3a8394bda5f634887f38d661f871aaaef9509273d8f2",
+    "third-party/cua-helper/sources.json": "39860f10470759698924aab0ed9304d29e3e99a1e78ada2c8d100a7c6b905367",
     "third-party/embedded-components.json": "9586ccca15897f56d4ca1d703dffe9e02880fedd766c1dff93f7ac1f52ea891a",
     "third-party/mise/LICENSE.txt": "4d22d6f9222adef0a45ef895bfdd6f71d6394b1784b1001a4bebb4298b8ddc69",
     "third-party/mise/sources.json": "b3e76df4dc8fa47b7324745c7bf740ffe8808f1baba793dfb1518aad3d50b074",
@@ -3023,7 +3024,7 @@
     "third-party/native-search/licenses/f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af.txt": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
     "third-party/native-search/licenses/f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505.txt": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
     "third-party/native-search/sources.json": "3250f1e6fb771614c7702fe8018119f3527270853390251698bf22d8d66d0573",
-    "third-party/npm-overrides.json": "c985cb2ea85e500223f2569650159751c31d2f8cc4b2381d98a6b3791cf6ff2d",
+    "third-party/npm-overrides.json": "82de539abce5dc5b37214b8d360ac2699ee13b397d2e155c2879ba2567acc8de",
     "third-party/runtime/node-22.16.0-LICENSE.txt": "1ae62e2015784ba438db7b04ebd33f3c4ff3efdb824c111c4ececd99945fd52d",
     "third-party/runtime/node-24.14.0-LICENSE.txt": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18",
     "third-party/runtime/node-24.21.0-LICENSE.txt": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
@@ -3708,94 +3709,6 @@
         {
           "member": "LICENSE.txt",
           "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-        }
-      ]
-    },
-    {
-      "name": "@crowecawcaw/xa11y-darwin-arm64",
-      "version": "0.15.0",
-      "license": "MIT",
-      "repository": "https://github.com/xa11y/xa11y",
-      "notices": [
-        {
-          "member": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
-          "sha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
-        }
-      ]
-    },
-    {
-      "name": "@crowecawcaw/xa11y-darwin-x64",
-      "version": "0.15.0",
-      "license": "MIT",
-      "repository": "https://github.com/xa11y/xa11y",
-      "notices": [
-        {
-          "member": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
-          "sha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
-        }
-      ]
-    },
-    {
-      "name": "@crowecawcaw/xa11y-linux-arm64-gnu",
-      "version": "0.15.0",
-      "license": "MIT",
-      "repository": "https://github.com/xa11y/xa11y",
-      "notices": [
-        {
-          "member": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
-          "sha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
-        }
-      ]
-    },
-    {
-      "name": "@crowecawcaw/xa11y-linux-x64-gnu",
-      "version": "0.15.0",
-      "license": "MIT",
-      "repository": "https://github.com/xa11y/xa11y",
-      "notices": [
-        {
-          "member": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
-          "sha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
-        }
-      ]
-    },
-    {
-      "name": "@crowecawcaw/xa11y-win32-arm64-msvc",
-      "version": "0.15.0",
-      "license": "MIT",
-      "repository": "https://github.com/xa11y/xa11y",
-      "notices": [
-        {
-          "member": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
-          "sha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
-        }
-      ]
-    },
-    {
-      "name": "@crowecawcaw/xa11y-win32-x64-msvc",
-      "version": "0.15.0",
-      "license": "MIT",
-      "repository": "https://github.com/xa11y/xa11y",
-      "notices": [
-        {
-          "member": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
-          "sha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
-        }
-      ]
-    },
-    {
-      "name": "@crowecawcaw/xa11y",
-      "version": "0.15.0",
-      "license": "MIT",
-      "repository": "https://github.com/xa11y/xa11y",
-      "notices": [
-        {
-          "member": "README.md (license section)",
-          "sha256": "3091763334bc0221b5472937bf29c867a3640b9d76a406ffac5b2253d27062cf"
-        },
-        {
-          "member": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
-          "sha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
         }
       ]
     },
@@ -32536,6 +32449,20 @@
           "sha256": "32d89cc197a92016c7285c4fbdf067919b44097b7da65ff5722a3bc55b1cf793"
         }
       }
+    }
+  },
+  "cuaHelper": {
+    "schemaVersion": 1,
+    "scope": "LCode Computer Use Helper 6-platform release assets imported into desktop distributions from the standalone cua-helper branch.",
+    "component": {
+      "id": "@crowecawcaw/xa11y",
+      "version": "0.15.0",
+      "revision": "a3badccf5761615ea3412ee55c19ac3764e27913",
+      "license": "MIT",
+      "source": "https://github.com/xa11y/xa11y/tree/a3badccf5761615ea3412ee55c19ac3764e27913",
+      "licenseSource": "https://raw.githubusercontent.com/xa11y/xa11y/a3badccf5761615ea3412ee55c19ac3764e27913/LICENSE",
+      "licenseFile": "third-party/upstream/f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04.txt",
+      "licenseSha256": "f2d9c355bfd769a0eabfd81b4fa9b1db8d8f7a4ebaf93f0af63843c2fb9eed04"
     }
   },
   "reviewRequired": [

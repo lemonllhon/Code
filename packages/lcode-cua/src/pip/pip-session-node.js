@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createConnection } from "node:net";
 import { TextDecoder } from "node:util";
 
-import {
-  normalizePipSessionEvent,
-  normalizePipSessionSnapshot,
-} from "./pip-session-coordinator.js";
+import { normalizePipSessionEvent, normalizePipSessionSnapshot } from "./pip-session-validation.js";
 
 const PIP_SESSION_PROTOCOL_ID = "lcode.cua/pip-session";
 const PIP_SESSION_PROTOCOL_VERSION = 1;

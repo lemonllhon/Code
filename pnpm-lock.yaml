@@ -848,9 +848,6 @@ importers:
 
   packages/lcode-cua:
     dependencies:
-      '@crowecawcaw/xa11y':
-        specifier: 0.15.0
-        version: 0.15.0
       koffi:
         specifier: 2.15.6
         version: 2.15.6
@@ -1644,49 +1641,6 @@ packages:
         optional: true
       conventional-commits-parser:
         optional: true
-
-  '@crowecawcaw/xa11y-darwin-arm64@0.15.0':
-    resolution: {integrity: sha512-I6Y7e1JVCO132Elj++uHzj7oUY6/UeuMF6FkEijDykBabUU4DPhooCpJHoI+QKx5r4zu4GH3NyD+C3QE4Ja0eA==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@crowecawcaw/xa11y-darwin-x64@0.15.0':
-    resolution: {integrity: sha512-OTck3X0n9MTbOfNMN/JiQGVaSR7TPwqFJhZWl7vW0mJKUkzWzfvwnVcyNu/neKHcWxV6a2Ovb2XHdRFM9LzidQ==}
-    engines: {node: '>=18'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@crowecawcaw/xa11y-linux-arm64-gnu@0.15.0':
-    resolution: {integrity: sha512-InOvjaT2GyayNf8A287DEWMYG7F6jbhvIQ2uNPqHFhbVednpyCrafQSQs79tMuH7ROK/hyuVYRPjgTenaWR4mw==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  '@crowecawcaw/xa11y-linux-x64-gnu@0.15.0':
-    resolution: {integrity: sha512-aTLjvy3EVyBaLzYWwwSxZCQSwxqNwQJX+lqgJQR8vwzIBiuVCNZrqpYfnOMhVj9ZTzDQ+7f5Ic0VJE3XDK56UQ==}
-    engines: {node: '>=18'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
-  '@crowecawcaw/xa11y-win32-arm64-msvc@0.15.0':
-    resolution: {integrity: sha512-NAYTkouC3G1M4wl/gnwVbdsiGlndTyqI0Aw3TzirPvQfSSsV1KHYILhO2PEaE9Xy0FcNaQRKo6R7clDSV953RA==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [win32]
-
-  '@crowecawcaw/xa11y-win32-x64-msvc@0.15.0':
-    resolution: {integrity: sha512-KGyGuNOSSBO2FILzbkFP1jAkb54cUrsz5PwIb4B5pDU9dVBMQuox1h0nLPz71bKIToZyqYRBTGVJX64PO15L6Q==}
-    engines: {node: '>=18'}
-    cpu: [x64]
-    os: [win32]
-
-  '@crowecawcaw/xa11y@0.15.0':
-    resolution: {integrity: sha512-52k5f8c2ID3IYNrDI8eHtnqi+kxAeBtqqM2iUX8BFo4Zk3z1LmbW9gBQOikv3w9VBm5D0CNqF5zI+VJ0IFIA5A==}
-    engines: {node: '>=18'}
-    hasBin: true
 
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
@@ -10291,33 +10245,6 @@ snapshots:
     optionalDependencies:
       conventional-commits-filter: 5.0.0
       conventional-commits-parser: 6.4.0
-
-  '@crowecawcaw/xa11y-darwin-arm64@0.15.0':
-    optional: true
-
-  '@crowecawcaw/xa11y-darwin-x64@0.15.0':
-    optional: true
-
-  '@crowecawcaw/xa11y-linux-arm64-gnu@0.15.0':
-    optional: true
-
-  '@crowecawcaw/xa11y-linux-x64-gnu@0.15.0':
-    optional: true
-
-  '@crowecawcaw/xa11y-win32-arm64-msvc@0.15.0':
-    optional: true
-
-  '@crowecawcaw/xa11y-win32-x64-msvc@0.15.0':
-    optional: true
-
-  '@crowecawcaw/xa11y@0.15.0':
-    optionalDependencies:
-      '@crowecawcaw/xa11y-darwin-arm64': 0.15.0
-      '@crowecawcaw/xa11y-darwin-x64': 0.15.0
-      '@crowecawcaw/xa11y-linux-arm64-gnu': 0.15.0
-      '@crowecawcaw/xa11y-linux-x64-gnu': 0.15.0
-      '@crowecawcaw/xa11y-win32-arm64-msvc': 0.15.0
-      '@crowecawcaw/xa11y-win32-x64-msvc': 0.15.0
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:

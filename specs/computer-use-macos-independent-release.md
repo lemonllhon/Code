@@ -1,5 +1,7 @@
 # macOS 电脑控制组件独立发行
 
+> 说明：自 Helper `1.0.7` 起，独立发行已扩展至全六平台（`darwin` / `win32` / `linux` × `arm64` / `x64`），且 Helper 源码已解耦至独立分支 `cua-helper`。最新跨分支契约、收据 `schemaVersion: 2`（`cua-helper-release.json`）与本地回退规范以 [cua-helper-decoupled-branch-and-multiplatform-release.md](./cua-helper-decoupled-branch-and-multiplatform-release.md) 为准。
+
 用户仍下载一个 LCode 安装包。桌面应用版本和电脑控制 Helper 版本分别推进。Helper 发行产物的所有者是源码仓库，同一版本分别为 Apple Silicon 和 Intel 保存已完成签名的应用归档。首次独立版本为 1.0.0，维护者先发布组件标签 `cua-helper-v1.0.0`，随后可以多次发布引用它的桌面版本。
 
 ```text

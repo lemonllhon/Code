@@ -158,6 +158,21 @@ export async function readMiseNotices(root = repositoryRoot, { verify = false } 
   }
   return { inventory, bytes };
 }
+
+export async function readCuaHelperNotices(root = repositoryRoot, { verify = false } = {}) {
+  const inventoryPath = resolve(root, "third-party/cua-helper/sources.json");
+  const inventory = JSON.parse(await readFile(inventoryPath, "utf8"));
+  const component = inventory.component;
+  if (!component || component.id !== "@crowecawcaw/xa11y" || component.version !== "0.15.0") {
+    throw new Error("Invalid Computer Use Helper license inventory");
+  }
+  const licensePath = resolve(root, component.licenseFile);
+  const bytes = await readFile(licensePath);
+  if (verify && hash(bytes) !== component.licenseSha256) {
+    throw new Error(`Changed Computer Use Helper license: ${component.licenseFile}`);
+  }
+  return { inventory, bytes };
+}
 export async function readNativeSearchNotices(root = repositoryRoot, { verify = false } = {}) {
   const inventoryPath = resolve(root, "third-party/native-search/sources.json");
   const inventory = JSON.parse(await readFile(inventoryPath, "utf8"));

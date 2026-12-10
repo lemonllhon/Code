@@ -29,13 +29,10 @@ import {
   resolveDesktopProductIdentity,
 } from "./scripts/desktop-product-identity.mjs";
 import {
-  importMacCuaReleaseArchive,
+  importCuaReleaseForTarget,
   MAC_CUA_SIGN_IGNORE,
-  verifyEmbeddedMacCuaRelease,
-} from "./scripts/macos-cua-release-artifact.mjs";
-import { readMacCuaReleaseInputs } from "./scripts/macos-cua-release-inputs.mjs";
-import { resolveLinuxCuaNativePackageRoots } from "./scripts/linux-cua-native-package.mjs";
-import { stageCuaNodeRuntimeAssets } from "./scripts/windows-cua-runtime-assets.mjs";
+  verifyEmbeddedCuaRelease,
+} from "./scripts/cua-release-import.mjs";
 import {
   resolveMiseTarget,
   resolveMiseExtraResource,
@@ -109,7 +106,7 @@ const macSigningPolicy = resolveMacAppSigningPolicy(
   targetPlatform.os === "darwin" ? process.env : {},
 );
 const workspaceRoot = resolve(import.meta.dirname, "../..");
-const importedMacCuaReleases = new Map();
+const importedCuaReleases = new Map();
 const desktopPackageRoot = import.meta.dirname;
 const runtimeModuleLookupRoots = [
   desktopPackageRoot,
@@ -558,50 +555,33 @@ export default {
       arch: context.arch,
       configuredTargetPlatform: targetPlatform,
     });
+    const resourcesDir = resolvePackagedResourcesDir(context);
     await runTimedAsync("afterPack:verifyMacLocalNetworkUsage", () =>
       verifyMacLocalNetworkUsage({
         electronPlatformName: context.electronPlatformName,
-        resourcesDir: resolvePackagedResourcesDir(context),
+        resourcesDir,
       }),
     );
-    const cuaDependencyPackageRoots = resolveLinuxCuaNativePackageRoots({
-      targetPlatform: actualCuaTarget,
-      env: process.env,
-    });
     await runTimedAsync("afterPack:injectHoistedRuntimeModulesIntoAsar", () =>
       injectHoistedRuntimeModulesIntoAsar(context),
     );
     await runTimedAsync("afterPack:stripPackagedSourcemapReferences", () =>
       stripPackagedSourcemapReferences(context),
     );
-    await runTimedAsync("afterPack:stageCuaNodeRuntimeAssets", () =>
-      stageCuaNodeRuntimeAssets({
-        electronPlatformName: context.electronPlatformName,
-        appOutDir: context.appOutDir,
+    await runTimedAsync("afterPack:importCuaRelease", async () => {
+      const release = await importCuaReleaseForTarget({
+        workspaceRoot,
         targetPlatform: actualCuaTarget,
-        electronVersion: desktopElectronVersion,
-        lcodeCuaRoot: resolve(workspaceRoot, "packages/lcode-cua"),
-        dependencyPackageRoots: cuaDependencyPackageRoots,
-      }),
-    );
-    if (actualCuaTarget.os === "darwin") {
-      const resourcesDir = resolvePackagedResourcesDir(context);
-      await runTimedAsync("afterPack:importMacCuaRelease", async () => {
-        const { version, sourceId } = await readMacCuaReleaseInputs(workspaceRoot);
-        const release = await importMacCuaReleaseArchive({
-          archive: process.env.LCODE_CUA_MAC_HELPER_ARCHIVE,
-          sha256: process.env.LCODE_CUA_MAC_HELPER_SHA256,
-          resourcesDir,
-          version,
-          sourceId,
-          arch: actualCuaTarget.arch,
-          requireAdhoc: macSigningPolicy.requireAdhoc,
-        });
-        importedMacCuaReleases.set(resourcesDir, release);
+        resourcesDir,
+        requireAdhoc: macSigningPolicy.requireAdhoc,
+        env: process.env,
       });
+      importedCuaReleases.set(resourcesDir, release);
+    });
+    if (actualCuaTarget.os === "darwin") {
       await runTimedAsync("afterPack:signPackagedMise", () =>
         signPackagedMiseRuntimeAssets({
-          resourcesDir: resolvePackagedResourcesDir(context),
+          resourcesDir,
           target: miseTarget,
         }),
       );
@@ -644,20 +624,22 @@ export default {
     }
   },
   afterSign: async (context) => {
-    if (context.electronPlatformName !== "darwin") return;
     const resourcesDir = resolvePackagedResourcesDir(context);
-    await verifyEmbeddedMacCuaRelease(
-      importedMacCuaReleases.get(resourcesDir),
-      resolve(resourcesDir, "../.."),
-    );
-    importedMacCuaReleases.delete(resourcesDir);
+    if (importedCuaReleases.has(resourcesDir)) {
+      await verifyEmbeddedCuaRelease(
+        importedCuaReleases.get(resourcesDir),
+        context.electronPlatformName === "darwin" ? resolve(resourcesDir, "../..") : undefined,
+      );
+      importedCuaReleases.delete(resourcesDir);
+    }
+    if (context.electronPlatformName !== "darwin") return;
     await verifySignedMiseRuntimeAssets({
-      resourcesDir: resolvePackagedResourcesDir(context),
+      resourcesDir,
       target: miseTarget,
     });
     await verifyMacAppIdentity({
       electronPlatformName: context.electronPlatformName,
-      resourcesDir: resolvePackagedResourcesDir(context),
+      resourcesDir,
       identity: desktopProductIdentity,
       requireAdhoc: macSigningPolicy.requireAdhoc,
     });

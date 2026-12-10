@@ -121,11 +121,6 @@ const config: KnipConfig = {
     "packages/provider": {
       entry: ["src/rate-limit.example.ts", "src/routing/contract.example.ts"],
     },
-    "packages/lcode-cua": {
-      // Helper staging 动态复制的进程入口与原生加载边界；electron 版本由 @lcode/desktop 唯一锁定。
-      entry: ["helper-entry.js", "xa11y-native-loader.js"],
-      ignoreDependencies: ["electron"],
-    },
     "apps/lcode-cli": {
       entry: ["scripts/shadow-replay.mjs"],
       // 共享构建/检查命令、SEA 注入和保留 source map 的手动覆盖率入口。

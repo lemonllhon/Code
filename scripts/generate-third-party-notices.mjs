@@ -6,6 +6,7 @@ import YAML from "yaml";
 import { collectNpmNotices, hashBytes } from "./third-party-npm.mjs";
 import {
   noticesFileName,
+  readCuaHelperNotices,
   readMiseNotices,
   readNativeSearchNotices,
   repositoryRoot,
@@ -43,6 +44,9 @@ export async function generateThirdPartyNotices(root = repositoryRoot) {
   const mise = await readMiseNotices(root, { verify: true });
   await readInput("third-party/mise/sources.json");
   await readInput(mise.inventory.component.licenseFile);
+  const cuaHelper = await readCuaHelperNotices(root, { verify: true });
+  await readInput("third-party/cua-helper/sources.json");
+  await readInput(cuaHelper.inventory.component.licenseFile);
   const { packages, notInstalled, workspaceManifests } = await collectNpmNotices(root, overrides);
   // 修复：递归扫描会把 bundled-agents/mock-cdn 的可删除缓存当作源码输入，重建立即失效。
   // workspace 边界由 pnpm 解析，同一份项目集合用于依赖图和 manifest 新鲜度检查。
@@ -178,6 +182,11 @@ export async function generateThirdPartyNotices(root = repositoryRoot) {
     `- mise@${mise.inventory.component.version} — ${mise.inventory.component.license}; source: ${mise.inventory.component.source}; license: ${mise.inventory.component.licenseSource}`,
     "````text\n" + mise.bytes.toString("utf8") + "\n````",
   );
+  sections.push(
+    "## Computer Use Helper",
+    `- ${cuaHelper.inventory.component.id}@${cuaHelper.inventory.component.version} — ${cuaHelper.inventory.component.license}; source: ${cuaHelper.inventory.component.source}; license: ${cuaHelper.inventory.component.licenseSource}`,
+    "````text\n" + cuaHelper.bytes.toString("utf8") + "\n````",
+  );
   const bytes = Buffer.from(`${sections.join("\n\n")}\n`);
   const inventory = {
     schemaVersion: 1,
@@ -195,6 +204,7 @@ export async function generateThirdPartyNotices(root = repositoryRoot) {
     embedded,
     runtimes,
     mise: mise.inventory,
+    cuaHelper: cuaHelper.inventory,
     reviewRequired: [
       // 修复：复制源码的缺口此前只写在 README，重生成清单后严格门禁也无法阻断。
       ...copied
