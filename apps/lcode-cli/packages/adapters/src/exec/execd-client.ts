@@ -8,6 +8,7 @@ import type {
   ExecdRunParams,
   ExecdRunResponse,
   ExecdServerFrame,
+  ManagedExecdRun,
 } from "./execd-protocol.types.js";
 
 export type {
@@ -16,6 +17,7 @@ export type {
   ExecdOutlineResponse,
   ExecdRunParams,
   ExecdRunResponse,
+  ManagedExecdRun,
 };
 
 const MAX_CONSECUTIVE_BOOT_FAILURES = 3;
@@ -136,21 +138,43 @@ export class ExecdClient {
   }
 
   async run(params: ExecdRunParams): Promise<ExecdRunResponse | undefined> {
-    if (this.closed || this.isCircuitOpen()) return undefined;
-    const id = this.nextId("run");
-    return await new Promise<ExecdRunResponse | undefined>((resolve) => {
-      const onAbort = () => {
-        if (this.isRunning()) this.sendFrame({ op: "cancel", target_id: id });
-      };
-      const cleanup = () => params.signal?.removeEventListener("abort", onAbort);
+    return await this.startManagedRun(params).completion;
+  }
 
+  private settleRequest(id: string, cleanup: () => void): void {
+    this.pending.delete(id);
+    cleanup();
+  }
+
+  startManagedRun(params: ExecdRunParams): ManagedExecdRun {
+    if (this.closed || this.isCircuitOpen()) {
+      const noop = () => {};
+      return { id: "closed", completion: Promise.resolve(undefined), promoteBackground: noop, cancel: noop, detachAbort: noop };
+    }
+    const id = this.nextId("run");
+    let abortDetached = false;
+    const cancel = () => {
+      if (this.isRunning()) this.sendFrame({ op: "cancel", target_id: id });
+    };
+    const promoteBackground = () => {
+      if (this.isRunning()) this.sendFrame({ op: "promote_background", target_id: id });
+    };
+    const onAbort = () => {
+      if (!abortDetached) cancel();
+    };
+    const detachAbort = () => {
+      if (abortDetached) return;
+      abortDetached = true;
+      params.signal?.removeEventListener("abort", onAbort);
+    };
+
+    const completion = new Promise<ExecdRunResponse | undefined>((resolve) => {
       this.pending.set(id, {
-        cleanup,
+        cleanup: detachAbort,
         onDisconnect: () => resolve(undefined),
         onFrame: (frame) => {
-          if (frame.event === "started") {
-            params.onStarted?.(frame.pid);
-          } else if (frame.event === "progress") {
+          if (frame.event === "started") params.onStarted?.(frame.pid);
+          else if (frame.event === "progress") {
             params.onProgress?.({
               elapsedMs: frame.elapsed_ms,
               pid: frame.pid,
@@ -160,16 +184,13 @@ export class ExecdClient {
               stderrTail: frame.stderr_tail,
             });
           } else if (frame.event === "completed") {
-            this.pending.delete(id);
-            cleanup();
+            this.settleRequest(id, detachAbort);
             resolve({ kind: "completed", outcome: frame.outcome });
           } else if (frame.event === "fallback_external") {
-            this.pending.delete(id);
-            cleanup();
+            this.settleRequest(id, detachAbort);
             resolve({ kind: "fallback_external" });
           } else if (frame.event === "protocol_error") {
-            this.pending.delete(id);
-            cleanup();
+            this.settleRequest(id, detachAbort);
             resolve(undefined);
           }
         },
@@ -187,16 +208,20 @@ export class ExecdClient {
         ...(params.outputLimit ? { output_limit: params.outputLimit } : {}),
         ...(params.forceExternal ? { force_external: true } : {}),
         ...(params.builtinOnly ? { builtin_only: true } : {}),
+        ...(params.killDescendantsOnExit !== undefined
+          ? { kill_descendants_on_exit: params.killDescendantsOnExit }
+          : {}),
       });
       if (!sent) {
-        this.pending.delete(id);
-        cleanup();
+        this.settleRequest(id, detachAbort);
         resolve(undefined);
         return;
       }
       if (params.signal?.aborted) onAbort();
       else params.signal?.addEventListener("abort", onAbort, { once: true });
     });
+
+    return { id, completion, promoteBackground, cancel, detachAbort };
   }
 
   async batch(params: ExecdBatchParams): Promise<ExecdBatchResponse | undefined> {
@@ -213,12 +238,10 @@ export class ExecdClient {
         onDisconnect: () => resolve(undefined),
         onFrame: (frame) => {
           if (frame.event === "batch_completed") {
-            this.pending.delete(id);
-            cleanup();
+            this.settleRequest(id, cleanup);
             resolve({ durationMs: frame.duration_ms, results: frame.results });
           } else if (frame.event === "protocol_error") {
-            this.pending.delete(id);
-            cleanup();
+            this.settleRequest(id, cleanup);
             resolve(undefined);
           }
         },
@@ -238,10 +261,11 @@ export class ExecdClient {
           ? { max_total_inline_bytes: params.maxTotalInlineBytes }
           : {}),
         ...(params.failFast ? { fail_fast: true } : {}),
+        ...(params.shellProgram ? { shell_program: params.shellProgram } : {}),
+        ...(params.shellDialect ? { shell_dialect: params.shellDialect } : {}),
       });
       if (!sent) {
-        this.pending.delete(id);
-        cleanup();
+        this.settleRequest(id, cleanup);
         resolve(undefined);
         return;
       }
@@ -296,8 +320,7 @@ export class ExecdClient {
         onDisconnect: () => resolve(undefined),
         onFrame: (frame) => {
           if (frame.event === "outline_completed") {
-            this.pending.delete(id);
-            cleanup();
+            this.settleRequest(id, cleanup);
             resolve({
               durationMs: frame.duration_ms,
               language: frame.language,
@@ -306,8 +329,7 @@ export class ExecdClient {
               error: frame.error,
             });
           } else if (frame.event === "protocol_error") {
-            this.pending.delete(id);
-            cleanup();
+            this.settleRequest(id, cleanup);
             resolve(undefined);
           }
         },

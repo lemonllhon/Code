@@ -104,6 +104,8 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
             shell_program: None,
             shell_dialect: None,
             capture_cwd: false,
+            external_prelude: None,
+            login_shell: false,
         },
         cwd: Some(dir.to_string_lossy().into_owned()),
         workspace_root: Some(dir.to_string_lossy().into_owned()),
@@ -113,6 +115,7 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         output_limit: None,
         force_external: false,
         builtin_only: false,
+        kill_descendants_on_exit: None,
     });
     let r1_done =
         daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "r1"));
@@ -143,6 +146,8 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
             shell_program: None,
             shell_dialect: None,
             capture_cwd: false,
+            external_prelude: None,
+            login_shell: false,
         },
         cwd: Some(dir.to_string_lossy().into_owned()),
         workspace_root: Some(dir.to_string_lossy().into_owned()),
@@ -152,6 +157,7 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         output_limit: None,
         force_external: false,
         builtin_only: false,
+        kill_descendants_on_exit: None,
     });
     if let ServerFrame::Completed { outcome, .. } =
         daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "r2"))
@@ -220,6 +226,8 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         default_timeout_ms: Some(5_000),
         max_total_inline_bytes: Some(10_240),
         fail_fast: false,
+        shell_program: None,
+        shell_dialect: None,
     });
     if let ServerFrame::BatchCompleted { results, .. } =
         daemon.recv_until_id(|f| matches!(f, ServerFrame::BatchCompleted { id, .. } if id == "b1"))
@@ -256,6 +264,7 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         output_limit: None,
         force_external: true,
         builtin_only: false,
+        kill_descendants_on_exit: None,
     });
     let _ = daemon.recv_until_id(|f| matches!(f, ServerFrame::Started { id, .. } if id == "c1"));
     daemon.send(&ClientRequest::Cancel {
@@ -269,14 +278,17 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         assert!(cancel_t0.elapsed() < Duration::from_secs(3));
     }
 
-    // 5b. builtin_only == true returns FallbackExternal for external commands
+    // 5b. builtin_only == true returns FallbackExternal for external commands,
+    // while `sha256sum sample.ts | cut -d' ' -f1` executes completely in Tier-0 builtin!
     daemon.send(&ClientRequest::ExecRun {
-        id: "fb1".to_string(),
+        id: "sha1".to_string(),
         command: CommandSpec::Shell {
-            command: "git status -s".to_string(),
+            command: "sha256sum sample.ts | cut -d' ' -f1".to_string(),
             shell_program: None,
             shell_dialect: None,
             capture_cwd: false,
+            external_prelude: None,
+            login_shell: false,
         },
         cwd: Some(dir.to_string_lossy().into_owned()),
         workspace_root: Some(dir.to_string_lossy().into_owned()),
@@ -286,6 +298,35 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
         output_limit: None,
         force_external: false,
         builtin_only: true,
+        kill_descendants_on_exit: None,
+    });
+    if let ServerFrame::Completed { outcome, .. } =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "sha1"))
+    {
+        assert_eq!(outcome.engine, ExecEngineKind::Builtin);
+        assert_eq!(outcome.exit_code, Some(0));
+        assert_eq!(outcome.stdout.text.trim().len(), 64);
+    }
+
+    daemon.send(&ClientRequest::ExecRun {
+        id: "fb1".to_string(),
+        command: CommandSpec::Shell {
+            command: "git status -s".to_string(),
+            shell_program: None,
+            shell_dialect: None,
+            capture_cwd: false,
+            external_prelude: None,
+            login_shell: false,
+        },
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        env: None,
+        stdin_b64: None,
+        timeout_ms: Some(5_000),
+        output_limit: None,
+        force_external: false,
+        builtin_only: true,
+        kill_descendants_on_exit: None,
     });
     let _ =
         daemon.recv_until_id(|f| matches!(f, ServerFrame::FallbackExternal { id } if id == "fb1"));

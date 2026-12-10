@@ -13,10 +13,10 @@ Windows / macOS / Linux 跨平台 Agent 高频只读探查与工具链输出面�
 
 ## 2. 状态所有者与事件顺序
 
-- **`FileSystemPort`（`NodeFileSystemAdapter` + `NodeProjectMemory`）**：Agent 文件写入（`Write` / `Edit` / `ApplyPatch`）与受控工作区记忆落盘（`applyReview` / `undoChange` / `prepareStorage`）的唯一落盘入口，负责在写盘完成后通过 `onPathsMutated` 同步通知 `ExecutionPort.invalidatePaths`。
-- **`DaemonExecutionAdapter`（`@lcode/adapters/exec`）**：`ExecutionPort` 的本地默认实现，持有单会话 `ExecdClient` 生命周期与 3 次连续握手失败熔断器（`isCircuitOpen`），不可处理或被策略排除的请求无损回退 `NodeExecutionAdapter`。
+- **`FileSystemPort`（`NodeFileSystemAdapter` + `NodeProjectMemory`）**：Agent 文件写入（`Write` / `Edit` / `ApplyPatch`）与受控工作区记忆落盘（`applyReview` / `undoChange` / `prepareStorage`）的唯一落盘入口，负责在写盘完成后通过 `onPathsMutated` 同步通知 `ExecutionPort.invalidatePaths`；搜索入口（`Glob` / `Grep`）在未显式注入 `LCODE_RG_BINARY` 时自动从宿主安装哨兵目录（`<Resources>/tools/ripgrep`、`LCODE_SERVER_RUNTIME_ROOT/tools/ripgrep`、`bundled-tools`）解析原生 `rg` 二进制，仅在原生二进制缺失时回退受限 Worker。
+- **`DaemonExecutionAdapter`（`@lcode/adapters/exec`）**：`ExecutionPort` 的本地默认实现（覆盖主会话、工作流子运行时 `ScriptWorkflowChildRuntime` / `WorkflowFacade` 及多目录协作 `ProjectNativeServer`），唯一持有会话 `ExecdClient` 生命周期、3 次连续握手失败熔断器（`isCircuitOpen`）以及经由 `lcode-execd` 超时晋升后台的任务表（`DaemonBackgroundLifecycleManager`）；显式长驻后台服务（`mode: "explicit"`）、特殊非托管 Shell（`fish` / `nushell` / `custom` 或用户自定义配置路径）及熔断态无损回退 `NodeExecutionAdapter`。
 - **`WorkspaceCache`（`lcode-execd` 内 `execd-vfs`）**：唯一持有进程内有界文件树、`mtime + size` 校验文本缓存（`64 MiB` 上限）及 `(canonical_path, mtime_ns, size_bytes)` 校验的 AST `Outline` 符号缓存；同时接收写穿透 `invalidate` 帧、外部子进程退出 `invalidate_trees_only()` 与 OS `notify` 异步监听兜底。
-- **`PermissionService`（`@lcode/core`）**：唯一持有 `Bash` 与 `BashBatch` 的权限裁决权；`BashBatch` 继承项目级 `Bash` 规则与 `PreToolUse` / `PostToolUse` Hook 别名，并在 UI 权限预览中完整展示批内全部命令。
+- **`PermissionService`（`@lcode/core`）**：唯一持有 `Bash`、`BashBatch` 与 `Git` 的权限裁决权；`BashBatch` 继承项目级 `Bash` 规则与 `PreToolUse` / `PostToolUse` Hook 别名，并在 UI 权限预览中完整展示批内全部命令。
 
 ```mermaid
 sequenceDiagram
@@ -32,47 +32,66 @@ sequenceDiagram
     Execd-->>Adapter: {"event":"invalidate_ack","generation":N}
     FS-->>Core: write completed (0 ms stale window)
 
-    Core->>Adapter: Bash / BashBatch / Outline
-    alt Tier-0 Builtin / Native Batch / Outline
+    Core->>Adapter: Bash (auto_on_timeout) / Git (argv) / BashBatch / Outline
+    alt Tier-0 Builtin / Tier-1 Daemon Process / Batch / Outline
         Adapter->>Execd: exec_run | exec_batch | outline
-        Execd-->>Adapter: completed | batch_completed | outline_completed
-    else CompatibilityGate Unsupported / Background Service / Breaker Open
-        Adapter->>Fallback: NodeExecutionAdapter.run(...)
-        Fallback-->>Adapter: ExecutionResult
+        alt Finishes Within Foreground Deadline
+            Execd-->>Adapter: completed (engine: builtin | external)
+            Adapter-->>Core: foreground ExecutionResult
+        else Foreground Deadline Expires (auto_on_timeout)
+            Adapter->>Execd: {"op":"promote_background","target_id":id}
+            Note over Execd: Flush inline_buf to persisted output file & retain descendants
+            Adapter-->>Core: { kind: "backgrounded", task }
+            Execd-->>Adapter: completed (later settled in DaemonBackgroundLifecycleManager)
+        end
+    else Explicit Background Service / Exotic Shell / Breaker Open
+        Adapter->>Fallback: NodeExecutionAdapter
+        Fallback-->>Adapter: ExecutionResult / BackgroundTask
+        Adapter-->>Core: ExecutionResult / BackgroundTask
     end
-    Adapter-->>Core: ExecutionResult / ExecutionBatchResult
 ```
 
 ---
 
 ## 3. 核心契约与接口
 
-### 3.1 `ExecutionPort` 扩展（`@lcode/contracts`）
+### 3.1 `ExecutionPort` 扩展与全通道路由契约（`@lcode/contracts` / `@lcode/shared`）
 
 - `ExecutionRequest.workspaceRoot?: string`：在多目录协作项目（`projectMemberId`）中向 `DaemonExecutionAdapter` 透传当前工具目标成员目录的 `workspaceRoot`（与 `BashBatch`、`Outline` 对齐，回退值为适配器会话默认 `workspaceRoot`），使跨成员单条 `Bash` 命中目标成员目录边界与 VFS 加速。
-- `ExecutionRequest.fastForegroundEligible?: boolean`：标记经 POSIX AST 静态证明纯只读、非后台、无自定义 Shell 覆盖且不依赖 `find`/`grep` 嵌入式搜索 Shell 函数包装的单条前台 `Bash` 请求，允许 `DaemonExecutionAdapter` 直接通过 `lcode-execd`（`builtinOnly = false`）执行外部只读命令（如 `git status`、`git branch -vv`、`git log --grep=...`），跳过 `bash.exe` 包装脚本开销；判定基于 `analyzeBashCommand` AST 命令节点而非原始字符串正则，因此参数字面量中的 `--grep`/`find` 或目标规范化后等于当前 `workingDirectory` 的静态无副作用 `cd <same-cwd>`（含 Windows Git Bash `/e/...` 盘符路径映射）均保持 `readOnly: true`、`concurrentSafe: true` 与 `fastForegroundEligible: true`，而任何跨目录/动态 `cd`、`pushd`/`popd`、写命令或潜在长耗时命令仍走 `NodeExecutionAdapter` 保留 `cwd` 回传与 `auto_on_timeout` 自动后台化生命周期。
-- **`Git` 工具只读远端引用并发域（`@lcode/core`）**：在受信本地 Git 元数据目录（`!isGitRuntimeContextUnsafe`）下，`Git` 工具 `action: "ls-remote"` 声明 `readOnly: true`、`concurrentSafe: true`、`sideEffectScope: "network"`、`riskLevel: "low"` 且保留 `permission.needsApproval: true`。未预授权的 `ask` 模式仍保持全局审批屏障；Full Access 或项目 `allow` 规则命中时，`scheduleTools` 规则预检解除屏障并将其放入 `"network"` 资源域并发执行，使多远端 `Git ls-remote` 之间以及与 `"workspace"` 只读探查（`Read`/`Glob`/`Grep`/只读 `Bash`/`Git inspect`）并行运行，`fetch`/`push` 则继续保持独占写屏障。
+- `ExecutionRequest.fastForegroundEligible?: boolean`：标记经 POSIX AST 静态证明纯只读、非后台、无自定义 Shell 覆盖且无需注入目录搜索 Shell 函数包装的单条前台 `Bash` 请求，跳过 `shellInitSnapshot` 开销直通 `lcode-execd`（Tier-0 / Tier-1）：
+  - 基于 `analyzeBashCommand` AST 命令节点判定：参数字面量中的 `--grep`/`find`、Windows `git-bash` 下的 `find`（Windows 不包装 `bfs`）、位于管道下游（`|` / `|&`）仅过滤 stdin 且无文件位置参数的标准 POSIX `grep`，以及纯只读命令中的合规目录切换 `cd`（不含 `pushd`/`popd`，且当同条语句含 `git` 命令时仍受 `analysisContainsGitAndDirectoryChange` 约束仅放行指向当前 `workingDirectory` 的静态无副作用 `cd`，防止加载未受信目录 `.git/config`）均保持 `fastForegroundEligible: true`。
+- `ExecutionRequest.daemonLifecycleEligible?: boolean`：标记由 `@lcode/core` `Bash` 工具发起的常规非显式后台前台请求（宿主托管的 `posix` / `git-bash` / `sh` / `powershell` / `cmd` 方言，排除 `fish` / `nushell` / `custom` 与用户自定义 Shell 路径）。当 `daemonLifecycleEligible: true` 且未命中 `fastForegroundEligible` 时，`DaemonExecutionAdapter` 先以原始命令尝试 Tier-0 零进程内建；若返回 `FallbackExternal`，则仅在 Tier-1 外部进程侧注入 `external_prelude`（复用的 `shellInitSnapshot` + `embedded-search-startup`）并开启 `merge_stderr_into_stdout`、`kill_descendants_on_exit` 与 `auto_on_timeout` 原生后台晋升，使 `node`、`pnpm`、`git commit`、动态变量、循环与 heredoc 等常规前台 `Bash` 同样由 `lcode-execd` 直接承接，同时保持未设置这两项标志的裸请求遵循 `CompatibilityGate` → `fallbackPort` 契约。
+- **`Git` 工具直通与只读远端引用并发域（`@lcode/core`）**：
+  - `Git` 工具（`fetch` / `push` / `ls-remote`）以 `mode: "argv"` 与 `outputLimit.persistOutput: "on_truncate"` 调用 `ExecutionPort.run`，100% 直通 `lcode-execd` 零 Shell 执行，仅在输出超 `30 KB` 截断时惰性落盘日志文件。
+  - 在受信本地 Git 元数据目录（`!isGitRuntimeContextUnsafe`）下，`action: "ls-remote"` 声明 `readOnly: true`、`concurrentSafe: true`、`sideEffectScope: "network"`、`riskLevel: "low"` 且保留 `permission.needsApproval: true`。Full Access 或项目 `allow` 规则命中时进入 `"network"` 资源域并发执行，`fetch`/`push` 继续保持独占写屏障。
+- **多目录协作与子运行时统一接入（`@lcode/bootstrap` / `@lcode/shared`）**：
+  - `ScriptWorkflowChildRuntime`、`WorkflowFacade` 与 `ProjectNativeServer` 统一装配 `DaemonExecutionAdapter` 并绑定 `FileSystemPort.onPathsMutated -> ExecutionPort.invalidatePaths`。
+  - `projectNativeOperationSchema` 与 `ProjectNativeServer` 开放 `runBatch`、`extractOutline`、`invalidatePaths`（跨设备路由自动剥离源设备 `shellProgram` / `shellDialect`），未升级的远端节点由调用方 `try / catch` 自动无损降级。
+- **执行引擎遥测（`ExecutionEngineKind`）**：`ExecutionResult.engine?: "execd-builtin" | "execd-external" | "node"` 贯通至 `CommandExecutionTelemetrySchema`（`perf.detail.command.engine`），为本地诊断提供精确的 Tier-0 / Tier-1 / Tier-2 命中率可观测性。
 - `invalidatePaths?(paths: readonly string[]): Promise<void>`：同步写穿透失效通知。
-- `runBatch?(request: ExecutionBatchRequest, options?: { signal?: AbortSignal }): Promise<ExecutionBatchResult | undefined>`：单帧 DAG 批量执行；远端 `Proxy` 或自定义用户 Shell 返回 `undefined` / 抛错时，调用方自动回退逐波并发 `run()`。
+- `runBatch?(request: ExecutionBatchRequest, options?: { signal?: AbortSignal }): Promise<ExecutionBatchResult | undefined>`：单帧 DAG 批量执行，透传宿主解析的 `shellProgram` / `shellDialect`；远端旧节点不支持或自定义用户 Shell 时自动回退逐波并发 `run()`。
 - `extractOutline?(request: ExecutionOutlineRequest, options?: { signal?: AbortSignal }): Promise<ExecutionOutlineResult | undefined>`：零子进程符号骨架提取；不可用时回退 TS 轻量解析器。
 
 ### 3.2 `CompatibilityGate` 零静默丢参铁律（`execd-builtins`）
 
 - 词法/AST 层支持双引号、单引号、`&&`、`||`、`;`、`|`、输入/输出重定向、动态环境变量 `$VAR` / `${VAR}`、上一步退出码 `$?` 与 `cd -`（同步更新 `PWD` / `OLDPWD`）。
-- 仅当整条语句所有命令、参数、标志位均被内建引擎 100% 精确支持（`rg`/`grep`、`fd`/`find`、`cat`/`head`/`tail`/`slice`、`wc`、`ls`/`stat`、`jq`、`sed -i`（保留原文件 `CRLF`/`LF` 与末尾换行）、`diff`、`mkdir -p`、`rm`、`cp -r`、`mv`、`touch`、`iconv -o`、`echo`/`printf`/`pwd`/`cd`/`true`/`false`）时才走零进程内建执行。
-- 遇到任何未实现标志（如 `rg -P`、`cp -n`）、命令替换 `$(...)`、反引号、子 Shell `(...)`、通配符或动态命令名时，**必须立即返回 `Unsupported` / `fallback_external` 回退真实 Shell**，严禁静默忽略任何 flag；多步命令链或管道中只要包含任何写操作（`mkdir`、`touch`、`rm`、`cp`、`mv`、`tee`、`iconv -o`、`sed -i`、写类 `xargs` 或文件输出重定向），执行第 1 步前必须完成全链无副作用 `dry_run` 预检，任一步骤不支持或越界时整条链零副作用回退外部 Shell，杜绝前半段已落盘后半段中断或重复改写。
+- 仅当整条语句所有命令、参数、标志位均被内建引擎 100% 精确支持（`rg`/`grep`、`fd`/`find`、`cat`/`head`/`tail`/`slice`、`wc`、`ls`/`stat`、`jq`、`cut`、`tr`、`sort`、`uniq`、`sha256sum`/`shasum -a 256`、`sed -i`（保留原文件 `CRLF`/`LF` 与末尾换行）、`diff`、`mkdir -p`、`rm`、`cp -r`、`mv`、`touch`、`iconv -o`、`echo`/`printf`/`pwd`/`cd`/`true`/`false`）时才走零进程内建执行。
+- 遇到任何未实现标志（如 `rg -P`、`cp -n`、`sort -k`、`tr -c`、`sha256sum -c`）、命令替换 `$(...)`、反引号、子 Shell `(...)`、通配符或动态命令名时，**必须立即返回 `Unsupported` / `fallback_external` 回退真实 Shell**，严禁静默忽略任何 flag；多步命令链或管道中只要包含任何写操作（`mkdir`、`touch`、`rm`、`cp`、`mv`、`tee`、`iconv -o`、`sed -i`、写类 `xargs` 或文件输出重定向），执行第 1 步前必须完成全链无副作用 `dry_run` 预检，任一步骤不支持或越界时整条链零副作用回退外部 Shell，杜绝前半段已落盘后半段中断或重复改写。
 - **工作区边界与受控记忆目录回退契约**：Tier-0 内建引擎仅对 `workspace_root` 内的常规文件提供 VFS 内存加速，不替代 `PermissionService` 伪造权限报错。当命令 `cwd` 或任意参数/重定向路径超出 `workspace_root`（如默认 `profile` 记忆目录 `~/.lcode/cli/memories/...` 或已获授权的外部目录），或写类内建命令（`sed -i`、`rm`、`mv`、`cp`、`mkdir`、`touch`、`tee`、`iconv -o`、输出重定向）目标命中受控记忆目录（`.lcode/memory`、`.lcode/memories`、`.lcode/memory-state`）时，必须在产生任何磁盘副作用前立即返回 `Unsupported` / `fallback_external` 无损回退真实执行路径，严禁伪造 `exit_code = 1` 错误。
 
-### 3.3 OS 进程组/Job Object 与惰性流落盘（`execd-os`）
+### 3.3 OS 进程组/Job Object、惰性流落盘与原生 `auto_on_timeout` 晋升（`execd-os`）
 
-- Windows 绑定 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + 异步命名管道；Unix 使用 `setsid` 独立进程组与 `killpg`。孤儿孙进程在主进程退出后最多排空 `150 ms` 即关闭管道，杜绝句柄挂起。
-- `StreamCollector` 仅在输出字节严格超过 `max_inline_bytes`（默认 `30 KB`）时才惰性创建 `.stdout.log` / `.stderr.log`，常规短命令零磁盘文件创建。
+- Windows 绑定 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + 异步命名管道；Unix 使用 `setsid` 独立进程组与 `killpg`。常规前台 `Bash` 默认启用 `kill_descendants_on_exit` 清理逃逸子孙进程；孤儿孙进程在主进程退出后最多排空 `150 ms` 即关闭管道，杜绝句柄挂起。
+- **POSIX / Windows Git Bash `capture_cwd` 精确契约**：外部 Shell `capture_cwd` 仅在退出码 `$ec -eq 0` 时写入捕获文件；Windows Git Bash 优先使用内置 `pwd -P -W`（回退 `pwd -P`），确保 `/tmp` 等 MSYS 虚拟挂载目录同样被精确还原为真实宿主 Windows 路径。
+- **实时时序合并与 `promote_background` 按需热落盘**：
+  - `OutputLimitSpec.merge_stderr_into_stdout = true` 时，`stdout` 与 `stderr` 管道读取线程按到达时间序写入同一 `StreamCollector`，常规前台完成且未超 `max_inline_bytes`（默认 `30 KB`）时零磁盘文件创建。
+  - 当前台超时触发 `ClientRequest::PromoteBackground { target_id }` 时，`lcode-execd` 原子解除该任务的 `kill_descendants_on_exit` 退出清理，并调用 `StreamCollector::promote_to_persisted()` 将内存 `inline_buf` 立即刷入 `persisted_stdout_path`，切换为实时追加写盘模式，保证后台化的 `TaskOutput`、`readBackgroundBashOutput` 与 `Read(persistedOutputPath)` 立即可读，直至进程自然结束或收到 `Cancel` 终止整个 Job Object / 进程组。
 - **Windows 混合编码按行无损解码（`execd-os` + `outputEncoding.ts`）**：当同一 `stdout`/`stderr` 流内同时存在 Git Bash / Node 输出的 UTF-8 行与 `cmd.exe` / Win32 工具输出的本地代码页（如 `GB18030` / `CP936`）行时，缓冲解码与流式解码均以 `\n`（`0x0A`，在 UTF-8 及所有 CJK/OEM 多字节编码中均不可能作为尾字节）为安全行边界逐行判定：合法完整 UTF-8 行保持 UTF-8 解码，仅含非 UTF-8 字节的行回退本地代码页解码，严禁因单行传统代码页输出把整段流锁死为 `legacy` 模式导致前后 UTF-8 中文乱码。
 
 ### 3.4 工具层与输出蒸馏（`@lcode/core`）
 
 - **`BashBatch`**：支持 `cmds: string[]` 并行数组与 `jobs: [{ id, cmd, cwd?, after?, timeout? }]` 有向无环图（上游成功后注入 `$OUT_<id>` 与 `$FILE_<id>`，上游失败自动 `skipped` 下游），顶层支持可选 `timeout`（作为 `cmds` 与未显式指定 `job.timeout` 子任务的默认超时，并与 `max_output_bytes`、`fail_fast`、`jobs[i].timeout` 一同兼容模型传入的数字字符串/布尔字符串，同时通过 `resolveTimeoutBudgetMs` 同步外层执行器看门狗预算），共享总输出预算并按失败任务 `2:1` 权重分配（当子任务 `stdout + stderr` 未超出分配配额时严禁二次按比例裁剪 `stderr`；超配额截断时若 `stdout` 较小则将剩余配额让渡给 `stderr`）；当子任务无 `stderr` 报错且末尾独立/顺序执行的命令命中 `Bash` 语义非错误退出码 `1`（如 `rg`/`grep`/`git grep` 无匹配或 `diff`/`git diff` 有差异，且非 `&&` 短路产生）时，与单条 `Bash` 对齐判定为成功完成（渲染 `OK(exit=1)`）而非批次失败；纯只读批次免审批，含写操作批次继承 `Bash` 规则并在审批弹窗完整列出所有子命令。
-- **`Outline`**：在 `lcode-execd` 内对 TypeScript/TSX/JS/JSX、Rust、Python、Go 采用原生 `tree-sitter` 语法树提取跨行泛型签名、装饰器与 `Class.method` / `Type::method` 限定符号名及精确 `startLine–endLine`（C/C++/Java/Markdown 采用轻量扫描器兜底），结果缓存于 `execd-vfs` 的 `(path, mtime_ns, size)` 符号表中并随写穿透同步失效；同时向内置 `Explore` 子代理与自定义 Subagent 工具选择器开放 `Outline` 与 `BashBatch`。
+- **`Outline`**：在 `lcode-execd` 内对 TypeScript/TSX/JS/JSX、Rust、Python、Go 采用原生 `tree-sitter` 语法树提取跨行泛型签名、装饰器与 `Class.method` / `Type::method` 限定符号名及精确 `startLine–endLine`（C/C++/Java/Markdown 采用轻量扫描器兜底），结果缓存于 `execd-vfs` 的 `(path, mtime_ns, size)` 符号表中并随写穿透同步失效；同时在主代理与 `Explore` 子代理共用的 `FOCUSED_EXECUTION_PROMPT` 中明确引导阅读 `>250` 行陌生大源码文件前优先调用 `Outline`、同轮多条独立前台 Shell 检查优先调用 `BashBatch`。
 - **`OutputDistiller`**：剥离 ANSI 转义与 `\r` 进度条覆盖噪声，自动折叠大输出中的连续通过测试行、连续 Cargo/CMake/编译器构建进度行、包管理器下载进度行、零错误/零警告的 Turbo `<pkg>:<task>: cache hit, replaying logs` 缓存回放块，以及 `git diff` 中的锁文件/生成物（`pnpm-lock.yaml`、`Cargo.lock`、`*.min.js`、`*.map`、`*.snap` 等）hunk，100% 保留报错栈、`warning:`/`error`/`note:`/`help:` 诊断行与业务源码 diff，并在 UTF-8 截断时仅在文本实际含 Markdown 代码围栏且预算允许时预留闭合字节以自动闭合未闭合围栏。
 - **`WebFetch`**：默认 `map` 模式在超预算网页上零额外 LLM 调用生成标题目录与代码块预览，支持 `mode: "section"` 命中进程内 LRU 缓存（`15 min` TTL）按章节零网络钻取。
 
@@ -92,7 +111,7 @@ sequenceDiagram
 
 ## 4. 验收场景
 
-1. **内建精确度、`tree-sitter` Outline 与回退门禁**：`execd-builtins` 覆盖管道、动态 `$VAR` / `$?`、`cd -`、`CRLF` `sed -i`、`cp -r`、`iconv -o`、未支持 flag 自动回退，以及 TS/Rust/Python/Go 多行泛型签名、`Class.method` / `Type::method` 限定符号提取与 VFS 符号缓存写穿透失效（`cargo test --workspace`）。
-2. **写穿透零脏读、越界无损回退与单条只读 `Bash` 直通**：通过 `Write` / `NodeFileSystemAdapter` 或 `NodeProjectMemory`（`applyReview` / `undoChange`）修改文件后 0 ms 内通过 `DaemonExecutionAdapter` / `BashBatch` / `Outline` 读取立即返回新内容；超出 `workspace_root` 的路径（含 `profile` 记忆目录）或写向 `.lcode/memory*` 的 Tier-0 内建零副作用回退外部执行，不再伪造越界退出码；单条只读前台 `Bash`（`fastForegroundEligible`）直通 `lcode-execd` 执行（`daemon-execution-adapter.test.ts`、`project-memory-review.test.ts`、`native-execution-e2e.test.ts`）。
-3. **权限、Hook、构建/Turbo 蒸馏与 UI 契约一致性**：`BashBatch` 命中 `Bash` `deny` 规则即阻断、部分匹配 `allow` 规则不误放行、`hookMatcherToolNamesForTool("BashBatch")` 包含 `"Bash"`；`OutputDistiller` 折叠 Cargo/编译器进度与零错误 Turbo 缓存重放且 100% 保留诊断行；UI 工具卡片与实时状态条正确渲染 `BashBatch` / `Outline`（`native-execution-tools.test.ts`、`executeInput.test.ts`、`conversationToolLiveSummary.test.ts`）。
+1. **内建精确度、`tree-sitter` Outline 与回退门禁**：`execd-builtins` 覆盖管道、动态 `$VAR` / `$?`、`cd -`、`cut`、`tr`、`sort`、`uniq`、`sha256sum`、`CRLF` `sed -i`、`cp -r`、`iconv -o`、未支持 flag 自动回退，以及 TS/Rust/Python/Go 多行泛型签名、`Class.method` / `Type::method` 限定符号提取与 VFS 符号缓存写穿透失效（`cargo test --workspace`）。
+2. **写穿透零脏读、越界无损回退、全生命周期单条 `Bash` 与 `auto_on_timeout` 晋升**：通过 `Write` / `NodeFileSystemAdapter` 或 `NodeProjectMemory`（`applyReview` / `undoChange`）修改文件后 0 ms 内通过 `DaemonExecutionAdapter` / `BashBatch` / `Outline` 读取立即返回新内容；超出 `workspace_root` 的路径或写向 `.lcode/memory*` 的 Tier-0 内建零副作用回退；`fastForegroundEligible`（含管道 `| grep`、Windows `find`、合规目录切换 `cd` + `pwd -P -W`）与 `daemonLifecycleEligible`（含 `external_prelude`、`merge_stderr_into_stdout`、超时 `promote_background` 转后台、`readBackgroundBashOutput`、`cancelBackgroundTask`）全程由 `lcode-execd` 承接并写入 `engine` 遥测字段（`daemon-execution-adapter.test.ts`、`project-memory-review.test.ts`、`native-execution-e2e.test.ts`）。
+3. **全工具通道协同（`Git` / `Glob` / `Grep` / 工作流 / `ProjectNativeServer`）、权限蒸馏与 UI 契约**：`Git` 工具（`on_truncate`）直通 `lcode-execd` `argv` 执行；`Glob`/`Grep` 在未注入 `LCODE_RG_BINARY` 时自动命中宿主受信 `rg` 二进制；`ProjectNativeServer` 与工作流子运行时接入 `DaemonExecutionAdapter` 并支持跨成员 `runBatch` / `extractOutline`；`BashBatch` 权限/Hook、`OutputDistiller` 与 UI 渲染保持一致（`git.test.ts`、`native-execution-tools.test.ts`、`executeInput.test.ts`、`conversationToolLiveSummary.test.ts`）。
 4. **熔断、远端资产打包与优雅降级**：`ExecdClient` 连续 3 次启动握手失败自动开路降级；`linux-x64` / `linux-arm64` 远端 manifest 完整打包校验 `lcode-execd` 组件，且 `--doctor` 失败时清理坏二进制并无损回退（`daemon-execution-adapter.test.ts`、`remote-release-assets.test.mjs`、`remote-runtime-download.test.mjs`、`runtimeToolDeploy.test.ts`）。

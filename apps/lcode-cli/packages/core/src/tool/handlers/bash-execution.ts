@@ -30,7 +30,7 @@ import { assertGitNetworkResultVisible } from "./bash-git-result-policy.js";
 import { analyzeBashCommand } from "./bash-command-parser.js";
 import {
   analysisContainsEmbeddedSearchShellFunction,
-  analysisHasNonNoopDirectoryChange,
+  analysisContainsPushdOrPopd,
 } from "./bash-git-runtime-safety.js";
 import { isRuntimeReadOnlyBashCommand } from "./bash-semantics.js";
 import { supportsPosixCommandAnalysis } from "./shell-command-analysis.js";
@@ -230,6 +230,11 @@ function createExecutionRequest(
     workspaceIdentity: context.workspaceIdentity,
     workspaceRoot: context.workspaceRoot,
   });
+  const daemonLifecycleEligible = isDaemonLifecycleBashCommand({
+    runInBackground: input.run_in_background,
+    shellSelection,
+    workspaceIdentity: context.workspaceIdentity,
+  });
   return {
     command: {
       mode: "shell",
@@ -241,6 +246,7 @@ function createExecutionRequest(
     ...(context.workspaceRoot ? { workspaceRoot: context.workspaceRoot } : {}),
     ...(bashPrelude ? { bashPrelude } : {}),
     ...(fastForegroundEligible ? { fastForegroundEligible: true } : {}),
+    ...(daemonLifecycleEligible ? { daemonLifecycleEligible: true } : {}),
     captureCwdAfterSuccess: input.run_in_background ? undefined : true,
     timeoutMs: resolveBashTimeoutMs(input.timeout, timeoutPolicy),
     outputLimit: {
@@ -289,14 +295,29 @@ export function isFastForegroundBashCommand(input: {
     workingDirectory: input.cwd,
     workspaceRoot: input.workspaceRoot,
   };
-  if (analysisHasNonNoopDirectoryChange(analysis.commands, runtimeContext)) {
+  if (analysisContainsPushdOrPopd(analysis.commands)) {
     return false;
   }
   if (
     input.embeddedFindAndGrepActive !== false &&
-    analysisContainsEmbeddedSearchShellFunction(analysis.commands)
+    analysisContainsEmbeddedSearchShellFunction(analysis.commands, {
+      shellDialect: input.shellSelection?.dialect,
+    })
   ) {
     return false;
   }
   return isRuntimeReadOnlyBashCommand(input.command, runtimeContext);
+}
+
+export function isDaemonLifecycleBashCommand(input: {
+  runInBackground?: boolean;
+  shellSelection: ToolExecutionContext["bashShellSelection"];
+  workspaceIdentity?: string;
+}): boolean {
+  if (input.runInBackground) return false;
+  if (input.workspaceIdentity) return false;
+  if (input.shellSelection?.source === "user-config") return false;
+  const dialect = input.shellSelection?.dialect;
+  if (dialect === "fish" || dialect === "nushell" || dialect === "custom") return false;
+  return true;
 }

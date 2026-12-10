@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ToolCallId, TraceId } from "@lcode/contracts";
+import { decodeProjectNativeValue, encodeProjectNativeValue } from "@lcode/shared";
 import { createDaemonExecutionAdapter, createNodeExecutionAdapter } from "@lcode/adapters/exec";
 import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
 import { builtInTools, type ToolExecutionContext } from "@lcode/core";
+import { ProjectNativeServer } from "../lcode-protocol/project-native-server.js";
 
 test("Full-stack BashBatch + Outline + Write-through invalidation over real lcode-execd", async (t) => {
   const workspace = await mkdtemp(join(tmpdir(), "lcode-e2e-native-"));
@@ -112,4 +114,86 @@ test("Full-stack BashBatch + Outline + Write-through invalidation over real lcod
 
   // 5 warm daemon pipeline calls should complete well under 250ms even on loaded CI hosts
   assert.ok(daemon5Ms < 500, `expected 5 daemon pipeline calls < 500ms, got ${daemon5Ms.toFixed(1)}ms (stock 1x echo: ${stock1Ms.toFixed(1)}ms)`);
+
+  // 5. Full-stack Bash tool (Tier-0 + Tier-1 external) + Glob + Grep over real lcode-execd & native ripgrep
+  const bashTool = builtInTools.find((entry) => entry.metadata.name === "Bash");
+  const globTool = builtInTools.find((entry) => entry.metadata.name === "Glob");
+  const grepTool = builtInTools.find((entry) => entry.metadata.name === "Grep");
+  assert.ok(bashTool && globTool && grepTool);
+
+  const bashTier0Out = (await bashTool.handler(
+    { command: "sha256sum beta.json | cut -d' ' -f1", description: "hash beta.json" },
+    ctx,
+  )) as { stdout: string; perf?: { detail?: { kind: string; command?: { engine?: string } } } };
+  assert.equal(bashTier0Out.stdout.trim().length, 64);
+  assert.equal(bashTier0Out.perf?.detail?.command?.engine, "execd-builtin");
+
+  const nodePath = process.execPath.replaceAll("\\", "/");
+  const bashTier1Out = (await bashTool.handler(
+    { command: `"${nodePath}" -e "process.stdout.write('tier1_execd_ok')"`, description: "node probe" },
+    ctx,
+  )) as { stdout: string; perf?: { detail?: { kind: string; command?: { engine?: string } } } };
+  assert.equal(bashTier1Out.stdout, "tier1_execd_ok");
+  assert.equal(bashTier1Out.perf?.detail?.command?.engine, "execd-external");
+
+  const globOut = (await globTool.handler({ pattern: "*.ts", path: workspace }, ctx)) as {
+    filenames: string[];
+  };
+  assert.deepEqual(globOut.filenames, ["alpha.ts"]);
+
+  const grepOut = (await grepTool.handler(
+    { pattern: "computeTotal", path: workspace, output_mode: "files_with_matches" },
+    ctx,
+  )) as { filenames: string[] };
+  assert.deepEqual(grepOut.filenames, ["alpha.ts"]);
+});
+
+test("ProjectNativeServer routes extractOutline, runBatch, and write-through invalidation via DaemonExecutionAdapter", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-proj-native-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const targetFile = join(workspace, "mod.ts");
+  await writeFile(targetFile, "export class Alpha {\n  v(): number { return 1; }\n}\n", "utf8");
+
+  const server = new ProjectNativeServer();
+  t.after(() => server.close());
+
+  const callNative = async (port: "filesystem" | "execution", method: string, args: unknown[]) => {
+    const raw = await server.call({
+      workspace: { workspacePath: workspace, workspaceKey: workspace },
+      request: {
+        ownerId: "owner_1",
+        callId: crypto.randomUUID(),
+        routeToken: "tok_1",
+        operation: {
+          port,
+          method,
+          args: args.map(encodeProjectNativeValue),
+        },
+      },
+    });
+    return decodeProjectNativeValue(raw);
+  };
+
+  const outline1 = (await callNative("execution", "extractOutline", [
+    { path: targetFile, workspaceRoot: workspace },
+  ])) as { symbols: Array<{ name: string }> };
+  assert.ok(outline1.symbols.some((s) => s.name === "Alpha"));
+
+  await callNative("filesystem", "writeTextFile", [
+    { path: targetFile, content: "export class Beta {\n  v(): number { return 2; }\n}\n" },
+  ]);
+
+  const outline2 = (await callNative("execution", "extractOutline", [
+    { path: targetFile, workspaceRoot: workspace },
+  ])) as { symbols: Array<{ name: string }> };
+  assert.ok(outline2.symbols.some((s) => s.name === "Beta"));
+
+  const batch = (await callNative("execution", "runBatch", [
+    {
+      cwd: workspace,
+      workspaceRoot: workspace,
+      jobs: [{ id: "j1", command: "rg -c Beta mod.ts" }],
+    },
+  ])) as { results: Array<{ outcome?: unknown; result?: { stdout: { text: string } } }> };
+  assert.equal(batch.results[0]?.result?.stdout.text.trim(), "1");
 });

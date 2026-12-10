@@ -50,6 +50,8 @@ export interface ExecutionBatchRequest {
   defaultTimeoutMs?: number;
   maxTotalInlineBytes?: number;
   failFast?: boolean;
+  shellProgram?: string;
+  shellDialect?: string;
 }
 
 export interface ExecutionBatchJobOutcome {

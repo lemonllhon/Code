@@ -212,7 +212,8 @@ export function createGitToolEntry(
         };
       }
       if (!context.executionPort) throw new Error("Git execution port is unavailable");
-      // 中文依据：每个 Git 网络动作独立执行，避免管道 tail 和后续命令覆盖真实失败/退出码。
+      // 中文依据：每个 Git 网络动作独立执行，避免管道 tail 和后续命令覆盖真实失败/退出码；
+      // persistOutput 使用 on_truncate 与 formatModelContent 仅在截断时读取落盘路径一致，使请求直通 lcode-execd argv 执行。
       const result = await context.executionPort.run(
         {
           command: {
@@ -222,7 +223,11 @@ export function createGitToolEntry(
           },
           cwd,
           timeoutMs: parsed.timeout,
-          outputLimit: { persistOutput: "always", maxInlineBytes: 30000, maxBufferBytes: 30000 },
+          outputLimit: {
+            persistOutput: "on_truncate",
+            maxInlineBytes: 30000,
+            maxBufferBytes: 30000,
+          },
           trace: {
             traceId: context.traceId,
             spanId: context.spanId,

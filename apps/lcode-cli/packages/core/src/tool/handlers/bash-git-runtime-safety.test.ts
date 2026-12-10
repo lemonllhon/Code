@@ -4,9 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { windowsPathToGitBashPath } from "@lcode/contracts";
-import { isFastForegroundBashCommand } from "./bash-execution.js";
+import {
+  executeBashHandler,
+  isDaemonLifecycleBashCommand,
+  isFastForegroundBashCommand,
+} from "./bash-execution.js";
 import { isGitRuntimeContextUnsafe } from "./bash-git-runtime-safety.js";
 import { isRuntimeReadOnlyBashCommand } from "./bash-semantics.js";
+import { readToolExecutionTelemetry } from "./tool-perf.js";
 
 test("read-only Git classification requires a known cwd and valid repository metadata", async (t) => {
   assert.equal(isGitRuntimeContextUnsafe(undefined), true);
@@ -94,4 +99,115 @@ test("static same-cwd cd keeps trusted read-only Git commands concurrent and fas
     }),
     false,
   );
+
+  // Piped stdin-only POSIX grep (`git diff | grep -E ...`), non-Git subdir cd, and Windows Git Bash find remain fast-eligible.
+  for (const fastCmd of [
+    'git diff -- packages/a.ts | grep -E "^[-+].*(sha256|SKILL)" | head -20',
+    `cd "${shellSubdir}" && ls -la`,
+  ]) {
+    assert.equal(
+      isFastForegroundBashCommand({
+        command: fastCmd,
+        cwd,
+        embeddedFindAndGrepActive: true,
+        shellSelection,
+        workspaceRoot: cwd,
+      }),
+      true,
+      `expected fastForegroundEligible for piped grep / non-git cd: ${fastCmd}`,
+    );
+  }
+
+  assert.equal(
+    isFastForegroundBashCommand({
+      command: 'find . -maxdepth 1 -name "*.ts"',
+      cwd,
+      embeddedFindAndGrepActive: true,
+      shellSelection: { dialect: "git-bash", display: { name: "Git Bash" }, source: "auto-detected" },
+      workspaceRoot: cwd,
+    }),
+    true,
+  );
+  assert.equal(
+    isFastForegroundBashCommand({
+      command: 'find . -maxdepth 1 -name "*.ts"',
+      cwd,
+      embeddedFindAndGrepActive: true,
+      shellSelection: { dialect: "posix", display: { name: "bash" }, source: "auto-detected" },
+      workspaceRoot: cwd,
+    }),
+    false,
+  );
+});
+
+test("isDaemonLifecycleBashCommand enables daemon lifecycle for standard foreground shells and records engine telemetry", async () => {
+  assert.equal(
+    isDaemonLifecycleBashCommand({
+      runInBackground: false,
+      shellSelection: { dialect: "git-bash", display: { name: "Git Bash" }, source: "auto-detected" },
+    }),
+    true,
+  );
+  assert.equal(
+    isDaemonLifecycleBashCommand({
+      runInBackground: true,
+      shellSelection: { dialect: "git-bash", display: { name: "Git Bash" }, source: "auto-detected" },
+    }),
+    false,
+  );
+  assert.equal(
+    isDaemonLifecycleBashCommand({
+      runInBackground: false,
+      shellSelection: { dialect: "fish", display: { name: "fish" }, source: "auto-detected" },
+    }),
+    false,
+  );
+
+  const now = new Date();
+  const output = await executeBashHandler(
+    { command: "echo ok", description: "probe" },
+    {
+      abortSignal: new AbortController().signal,
+      sessionId: "sess_1" as never,
+      toolCallId: "tc_1" as never,
+      traceId: "tr_1" as never,
+      turnId: "turn_1" as never,
+      workingDirectory: process.cwd(),
+      workspaceRoot: process.cwd(),
+      bashShellSelection: {
+        dialect: "git-bash",
+        display: { name: "Git Bash" },
+        source: "auto-detected",
+      },
+      executionPort: {
+        run: async () => {
+          throw new Error("should use lifecycle");
+        },
+        runBashWithBackgroundLifecycle: async (req) => {
+          assert.equal(req.daemonLifecycleEligible, true);
+          return {
+            kind: "foreground",
+            result: {
+              status: "completed",
+              exitCode: 0,
+              stdout: { text: "ok\n", bytes: 3, truncated: false },
+              stderr: { text: "", bytes: 0, truncated: false },
+              durationMs: 2,
+              timedOut: false,
+              cancelled: false,
+              startedAt: now,
+              completedAt: now,
+              engine: "execd-builtin",
+            },
+          };
+        },
+      },
+    } as never,
+    { defaultTimeoutMs: 300_000, maxTimeoutMs: 600_000 },
+  );
+  const perf = readToolExecutionTelemetry(output);
+  assert.equal(perf?.detail?.kind, "command");
+  if (perf?.detail?.kind === "command") {
+    assert.equal(perf.detail.command.engine, "execd-builtin");
+  }
 });

@@ -11,7 +11,7 @@ use execd_builtins::outline::extract_outline_from_path;
 use execd_builtins::{try_execute_shell_builtin, BuiltinAttempt};
 use execd_os::{
     build_merged_env, make_spawn_error_outcome, run_external_process, CancelToken, OsSpawnRequest,
-    DEFAULT_MAX_INLINE_BYTES,
+    PromoteToken, DEFAULT_MAX_INLINE_BYTES,
 };
 use execd_protocol::{
     BatchJobResult, BatchJobSpec, ClientRequest, CommandSpec, EnvOverlay, ExecOutcome, ExecStatus,
@@ -45,37 +45,52 @@ impl FrameWriter {
     }
 }
 
+#[derive(Clone)]
+struct ActiveEntry {
+    cancel: CancelToken,
+    promote: PromoteToken,
+}
+
 struct ActiveRegistry {
-    tokens: Mutex<HashMap<String, CancelToken>>,
+    entries: Mutex<HashMap<String, ActiveEntry>>,
 }
 
 impl ActiveRegistry {
     fn new() -> Arc<Self> {
         Arc::new(Self {
-            tokens: Mutex::new(HashMap::new()),
+            entries: Mutex::new(HashMap::new()),
         })
     }
 
-    fn register(&self, id: &str) -> CancelToken {
-        let tok = CancelToken::new();
-        self.tokens.lock().insert(id.to_string(), tok.clone());
-        tok
+    fn register(&self, id: &str) -> (CancelToken, PromoteToken) {
+        let entry = ActiveEntry {
+            cancel: CancelToken::new(),
+            promote: PromoteToken::new(),
+        };
+        self.entries.lock().insert(id.to_string(), entry.clone());
+        (entry.cancel, entry.promote)
     }
 
     fn remove(&self, id: &str) {
-        self.tokens.lock().remove(id);
+        self.entries.lock().remove(id);
     }
 
     fn cancel(&self, id: &str) {
-        if let Some(tok) = self.tokens.lock().get(id).cloned() {
-            tok.cancel();
+        if let Some(entry) = self.entries.lock().get(id).cloned() {
+            entry.cancel.cancel();
+        }
+    }
+
+    fn promote(&self, id: &str) {
+        if let Some(entry) = self.entries.lock().get(id).cloned() {
+            entry.promote.promote();
         }
     }
 
     fn cancel_all(&self) {
-        let all: Vec<CancelToken> = self.tokens.lock().values().cloned().collect();
-        for tok in all {
-            tok.cancel();
+        let all: Vec<ActiveEntry> = self.entries.lock().values().cloned().collect();
+        for entry in all {
+            entry.cancel.cancel();
         }
     }
 }
@@ -150,6 +165,9 @@ async fn run_daemon_loop() {
             ClientRequest::Cancel { target_id } => {
                 registry.cancel(&target_id);
             }
+            ClientRequest::PromoteBackground { target_id } => {
+                registry.promote(&target_id);
+            }
             ClientRequest::Shutdown { id } => {
                 registry.cancel_all();
                 writer.send(&ServerFrame::ShutdownAck { id });
@@ -205,8 +223,9 @@ async fn run_daemon_loop() {
                 output_limit,
                 force_external,
                 builtin_only,
+                kill_descendants_on_exit,
             } => {
-                let cancel = registry.register(&id);
+                let (cancel, promote) = registry.register(&id);
                 let reg = Arc::clone(&registry);
                 let w = writer.clone();
                 tokio::task::spawn_blocking(move || {
@@ -221,7 +240,9 @@ async fn run_daemon_loop() {
                         output_limit.unwrap_or_default(),
                         force_external,
                         builtin_only,
+                        kill_descendants_on_exit.unwrap_or(false),
                         cancel,
+                        promote,
                         Some(&w),
                     );
                     reg.remove(&id);
@@ -240,8 +261,10 @@ async fn run_daemon_loop() {
                 default_timeout_ms,
                 max_total_inline_bytes,
                 fail_fast,
+                shell_program,
+                shell_dialect,
             } => {
-                let cancel = registry.register(&id);
+                let (cancel, _promote) = registry.register(&id);
                 let reg = Arc::clone(&registry);
                 let w = writer.clone();
                 tokio::spawn(async move {
@@ -254,6 +277,8 @@ async fn run_daemon_loop() {
                         default_timeout_ms,
                         max_total_inline_bytes.unwrap_or(10_240),
                         fail_fast,
+                        shell_program,
+                        shell_dialect,
                         cancel,
                     )
                     .await;
@@ -284,7 +309,9 @@ fn execute_single_request(
     output_limit: OutputLimitSpec,
     force_external: bool,
     builtin_only: bool,
+    kill_descendants_on_exit: bool,
     cancel: CancelToken,
+    promote: PromoteToken,
     stream_writer: Option<&FrameWriter>,
 ) -> Option<ExecOutcome> {
     let started = Instant::now();
@@ -390,8 +417,9 @@ fn execute_single_request(
         timeout: timeout_ms.map(Duration::from_millis),
         output_limit,
         orphan_drain_ms: DEFAULT_ORPHAN_DRAIN_MS,
-        kill_descendants_on_exit: false,
+        kill_descendants_on_exit,
         cancel,
+        promote,
         on_started,
         on_progress,
     };
@@ -411,6 +439,8 @@ async fn execute_dag_batch(
     default_timeout_ms: Option<u64>,
     max_total_inline_bytes: usize,
     fail_fast: bool,
+    shell_program: Option<String>,
+    shell_dialect: Option<String>,
     cancel: CancelToken,
 ) -> Vec<BatchJobResult> {
     if jobs.is_empty() {
@@ -520,6 +550,8 @@ async fn execute_dag_batch(
             }
             let timeout = spec.timeout_ms.or(default_timeout_ms);
             let cancel_tok = cancel.clone();
+            let sh_prog = shell_program.clone();
+            let sh_dialect = shell_dialect.clone();
             let limit = OutputLimitSpec {
                 max_inline_bytes: Some(per_job_inline_cap),
                 ..Default::default()
@@ -530,9 +562,11 @@ async fn execute_dag_batch(
                     &spec.id,
                     CommandSpec::Shell {
                         command: spec.command.clone(),
-                        shell_program: None,
-                        shell_dialect: None,
+                        shell_program: sh_prog,
+                        shell_dialect: sh_dialect,
                         capture_cwd: false,
+                        external_prelude: None,
+                        login_shell: false,
                     },
                     job_cwd,
                     ws_root,
@@ -542,7 +576,9 @@ async fn execute_dag_batch(
                     limit,
                     false,
                     false,
+                    true,
                     cancel_tok,
+                    PromoteToken::new(),
                     None,
                 )
                 .expect("builtin_only is false in batch");

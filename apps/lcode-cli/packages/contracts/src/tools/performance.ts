@@ -11,6 +11,12 @@ export const ToolCommandStatusSchema = z.enum([
 
 export type ToolCommandStatus = z.infer<typeof ToolCommandStatusSchema>;
 
+export const ExecutionEngineTelemetrySchema = z.enum([
+  "execd-builtin",
+  "execd-external",
+  "node",
+]);
+
 export const CommandExecutionTelemetrySchema = z
   .object({
     runMs: z.number().int().nonnegative().optional(),
@@ -19,6 +25,7 @@ export const CommandExecutionTelemetrySchema = z
     exitCode: z.number().int().optional(),
     timedOut: z.boolean().optional(),
     outputBytes: z.number().int().nonnegative().optional(),
+    engine: ExecutionEngineTelemetrySchema.optional(),
     category: z.string().max(64).optional(),
     /**
      * 只允许公开 Registry 中的可执行文件名或固定低基数桶；禁止放入原始命令或参数。

@@ -153,9 +153,15 @@ export interface ExecutionRequest {
   captureCwdAfterSuccess?: boolean;
   /**
    * Internal Bash fast-path hint: true when POSIX AST analysis proves a foreground command is
-   * strictly read-only, does not mutate cwd, and does not rely on embedded-search shell functions.
+   * strictly read-only and does not rely on directory-search shell functions.
    */
   fastForegroundEligible?: boolean;
+  /**
+   * Internal Bash daemon lifecycle hint: true for ordinary foreground Bash tool invocations
+   * on daemon-supported shells, allowing lcode-execd to run Tier-0 builtins and Tier-1 external
+   * processes with external_prelude, merged streams, and native auto_on_timeout promotion.
+   */
+  daemonLifecycleEligible?: boolean;
   env?: ExecutionEnvOverlay;
   stdin?: string | Uint8Array;
   timeoutMs?: number;
@@ -165,6 +171,8 @@ export interface ExecutionRequest {
 }
 
 export type ExecutionStatus = "completed" | "failed" | "timed_out" | "cancelled" | "spawn_error";
+
+export type ExecutionEngineKind = "execd-builtin" | "execd-external" | "node";
 
 export type ExecutionFailureType =
   | "spawn_error"
@@ -202,6 +210,8 @@ export interface ExecutionResult {
   completedAt: Date;
   pid?: number;
   error?: ExecutionFailure;
+  /** Execution backend that fulfilled this request, for deterministic local perf telemetry. */
+  engine?: ExecutionEngineKind;
   /** Internal runtime state captured after a successful command; never provider-visible output. */
   resolvedCwd?: string;
 }

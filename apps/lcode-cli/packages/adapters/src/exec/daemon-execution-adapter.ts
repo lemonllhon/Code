@@ -19,6 +19,7 @@ import type { NodeExecutionAdapterOptions } from "./execution-adapter-types.js";
 import { createNodeExecutionAdapter } from "./node-execution-adapter.js";
 import { resolveExecdBinaryPath } from "./execd-binary-resolver.js";
 import { ExecdClient } from "./execd-client.js";
+import { DaemonBackgroundLifecycleManager } from "./daemon-background-lifecycle.js";
 import {
   toExecdCommand,
   toExecdEnv,
@@ -36,6 +37,7 @@ export interface DaemonExecutionAdapterOptions extends NodeExecutionAdapterOptio
 export class DaemonExecutionAdapter implements ExecutionPort {
   private readonly fallback: ExecutionPort;
   private readonly client: ExecdClient | undefined;
+  private readonly lifecycleManager: DaemonBackgroundLifecycleManager | undefined;
   private readonly outputRootDir: string;
   private readonly platform: NodeJS.Platform;
   private readonly processEnv: NodeJS.ProcessEnv;
@@ -61,6 +63,14 @@ export class DaemonExecutionAdapter implements ExecutionPort {
         processEnv: this.processEnv,
       });
       this.client = new ExecdClient(binaryPath, daemonBaseEnv);
+      this.lifecycleManager = new DaemonBackgroundLifecycleManager(
+        this.client,
+        this.outputRootDir,
+        this.platform,
+        this.processEnv,
+        this.workspaceRoot,
+        options,
+      );
     }
   }
 
@@ -86,11 +96,14 @@ export class DaemonExecutionAdapter implements ExecutionPort {
       return await this.fallback.runBashWithBackgroundLifecycle(request, lifecycle, options);
     }
 
-    if (this.client && this.canAttemptDaemon(request)) {
-      const builtinOnly = !request.fastForegroundEligible;
-      const fastResult = await this.tryRunViaDaemon(request, options, builtinOnly);
-      if (fastResult) {
-        return { kind: "foreground", result: fastResult };
+    if (this.client && this.lifecycleManager && this.canAttemptDaemon(request)) {
+      const daemonLifecycleRes = await this.lifecycleManager.runAutoBackgroundLifecycle(
+        request,
+        options,
+        () => this.tryRunViaDaemon(request, options, true),
+      );
+      if (daemonLifecycleRes) {
+        return daemonLifecycleRes;
       }
     }
 
@@ -108,6 +121,9 @@ export class DaemonExecutionAdapter implements ExecutionPort {
   }
 
   async getBackgroundTask(taskId: string): Promise<BackgroundExecutionSnapshot | undefined> {
+    if (this.lifecycleManager?.hasTask(taskId)) {
+      return this.lifecycleManager.getBackgroundTask(taskId);
+    }
     return await this.fallback.getBackgroundTask?.(taskId);
   }
 
@@ -115,6 +131,9 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     taskId: string,
     options?: { signal?: AbortSignal },
   ): Promise<BackgroundExecutionSnapshot | undefined> {
+    if (this.lifecycleManager?.hasTask(taskId)) {
+      return await this.lifecycleManager.waitForBackgroundTask(taskId, options);
+    }
     return await this.fallback.waitForBackgroundTask?.(taskId, options);
   }
 
@@ -122,6 +141,10 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     taskId: string,
     sessionId: string,
   ): Promise<BackgroundBashOutputResult> {
+    if (this.lifecycleManager?.hasTask(taskId)) {
+      const res = await this.lifecycleManager.readBackgroundBashOutput(taskId, sessionId);
+      if (res) return res;
+    }
     if (!this.fallback.readBackgroundBashOutput) {
       return { kind: "unavailable", workId: taskId };
     }
@@ -129,6 +152,9 @@ export class DaemonExecutionAdapter implements ExecutionPort {
   }
 
   async cancelBackgroundTask(taskId: string): Promise<BackgroundExecutionSnapshot | undefined> {
+    if (this.lifecycleManager?.hasTask(taskId)) {
+      return this.lifecycleManager.cancelBackgroundTask(taskId);
+    }
     return await this.fallback.cancelBackgroundTask?.(taskId);
   }
 
@@ -172,6 +198,8 @@ export class DaemonExecutionAdapter implements ExecutionPort {
           : DEFAULT_TIMEOUT_MS,
       maxTotalInlineBytes: request.maxTotalInlineBytes,
       failFast: request.failFast,
+      shellProgram: request.shellProgram,
+      shellDialect: request.shellDialect,
       signal: options?.signal,
     });
     if (!response) return undefined;
@@ -223,7 +251,11 @@ export class DaemonExecutionAdapter implements ExecutionPort {
   }
 
   async close(): Promise<void> {
-    await Promise.allSettled([this.client?.close(), this.fallback.close?.()]);
+    await Promise.allSettled([
+      this.lifecycleManager?.close(),
+      this.client?.close(),
+      this.fallback.close?.(),
+    ]);
   }
 
   private canAttemptDaemon(request: ExecutionRequest): boolean {

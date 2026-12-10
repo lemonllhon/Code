@@ -40,6 +40,11 @@ test("Git tool forwards one argv operation and preserves the actual exit and ful
           file: "git",
           args: ["fetch", "--", "origin", "main"],
         });
+        assert.equal(
+          request.outputLimit?.persistOutput,
+          "on_truncate",
+          "Git tool must use on_truncate so DaemonExecutionAdapter routes argv directly to lcode-execd",
+        );
         return {
           status: "failed",
           exitCode: 128,

@@ -33,6 +33,10 @@ pub enum CommandSpec {
         shell_dialect: Option<String>,
         #[serde(default)]
         capture_cwd: bool,
+        #[serde(default)]
+        external_prelude: Option<String>,
+        #[serde(default)]
+        login_shell: bool,
     },
     Argv {
         file: String,
@@ -53,6 +57,8 @@ pub struct OutputLimitSpec {
     pub persisted_stderr_path: Option<String>,
     #[serde(default)]
     pub kill_on_persisted_limit: bool,
+    #[serde(default)]
+    pub merge_stderr_into_stdout: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,6 +98,8 @@ pub enum ClientRequest {
         force_external: bool,
         #[serde(default)]
         builtin_only: bool,
+        #[serde(default)]
+        kill_descendants_on_exit: Option<bool>,
     },
     ExecBatch {
         id: String,
@@ -108,6 +116,10 @@ pub enum ClientRequest {
         max_total_inline_bytes: Option<usize>,
         #[serde(default)]
         fail_fast: bool,
+        #[serde(default)]
+        shell_program: Option<String>,
+        #[serde(default)]
+        shell_dialect: Option<String>,
     },
     Outline {
         id: String,
@@ -122,6 +134,9 @@ pub enum ClientRequest {
         paths: Vec<String>,
     },
     Cancel {
+        target_id: String,
+    },
+    PromoteBackground {
         target_id: String,
     },
     Shutdown {

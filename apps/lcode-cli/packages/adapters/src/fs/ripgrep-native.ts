@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { isAbsolute } from "node:path";
-import { stat } from "node:fs/promises";
+import { resolveTrustedRipgrepBinaryPath } from "./ripgrep-binary-resolver.js";
 import {
   SEARCH_STDOUT_BYTES,
   SEARCH_STDERR_BYTES,
@@ -10,19 +9,14 @@ import {
   type SearchIncompleteReason,
 } from "./search-bounds.js";
 
-/** 只使用原 Host/SEA 注入的绝对资源路径；不经 Shell 或项目 PATH 解析。 */
+/** 只使用原 Host/SEA 注入或 LCode 自身受信安装目录内的绝对资源路径；不经 Shell 或项目 PATH 解析。 */
 export async function runNativeRipgrep(
   args: readonly string[],
   cwd: string,
   options: { signal?: AbortSignal; timeoutMs: number },
 ): Promise<SearchProcessResult | undefined> {
-  const binary = process.env.LCODE_RG_BINARY?.trim();
-  if (!binary || !isAbsolute(binary)) return undefined;
-  try {
-    if (!(await stat(binary)).isFile()) return undefined;
-  } catch {
-    return undefined;
-  }
+  const binary = resolveTrustedRipgrepBinaryPath();
+  if (!binary) return undefined;
   if (options.signal?.aborted) throw searchAbortError();
   return await new Promise((resolve, reject) => {
     const child = spawn(binary, ["--threads", "2", ...args], {

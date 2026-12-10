@@ -431,6 +431,12 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
     }
 
     let streams = SharedStreams::new(&req.output_limit);
+    {
+        let streams_promote = Arc::clone(&streams);
+        req.promote.on_promote(move || {
+            streams_promote.promote_to_persisted();
+        });
+    }
     let limit_exceeded_flag = Arc::new(AtomicBool::new(false));
     let kill_on_limit = req.output_limit.kill_on_persisted_limit;
 
@@ -455,7 +461,7 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
                 if ok == 0 || read_n == 0 {
                     break;
                 }
-                let exceeded = streams_out.stdout.lock().push(&buf[..read_n as usize]);
+                let exceeded = streams_out.push_stdout(&buf[..read_n as usize]);
                 if exceeded && kill_on_limit && !limit_flag.swap(true, Ordering::AcqRel) {
                     unsafe {
                         SetEvent(wake_limit.raw());
@@ -487,7 +493,7 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
                 if ok == 0 || read_n == 0 {
                     break;
                 }
-                let exceeded = streams_err.stderr.lock().push(&buf[..read_n as usize]);
+                let exceeded = streams_err.push_stderr(&buf[..read_n as usize]);
                 if exceeded && kill_on_limit && !limit_flag.swap(true, Ordering::AcqRel) {
                     unsafe {
                         SetEvent(wake_limit.raw());
@@ -554,13 +560,19 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
     }
 
     let cancelled = req.cancel.is_cancelled();
-    if req.kill_descendants_on_exit || timed_out || cancelled || output_killed {
+    let promoted = req.promote.is_promoted();
+    let should_kill_descendants = req.kill_descendants_on_exit && !promoted;
+    if should_kill_descendants || timed_out || cancelled || output_killed {
         unsafe {
             TerminateJobObject(job.0, 1);
         }
     }
 
-    let drain_budget = Duration::from_millis(req.orphan_drain_ms);
+    let drain_budget = if promoted && !cancelled && !timed_out && !output_killed {
+        Duration::from_secs(3600)
+    } else {
+        Duration::from_millis(req.orphan_drain_ms)
+    };
     let drained_cleanly = streams.wait_readers(drain_budget);
     if !drained_cleanly {
         // Orphaned background child inside the job still holds stdout/stderr open.

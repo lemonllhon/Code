@@ -262,6 +262,7 @@ export class NodeExecutionAdapterResults extends NodeExecutionAdapterBase {
       completedAt: args.completedAt,
       pid: args.pid,
       error: args.error,
+      engine: "node",
       resolvedCwd: args.resolvedCwd,
     };
   }

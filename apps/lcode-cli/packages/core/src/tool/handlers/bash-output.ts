@@ -118,6 +118,7 @@ function createBashPerformanceTelemetry(
         exitCode: result.exitCode,
         timedOut: result.timedOut,
         outputBytes,
+        ...(result.engine ? { engine: result.engine } : {}),
         category: classifyCommand(input.command),
         ...classifySafeCommandIdentity(input.command),
         status: resolveBashCommandStatus(result),

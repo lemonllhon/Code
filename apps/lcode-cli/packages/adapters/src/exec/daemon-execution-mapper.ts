@@ -7,13 +7,19 @@ import type {
   ExecutionStreamResult,
 } from "@lcode/contracts";
 import type { NetworkEgressEnvPolicy } from "../network/subprocess-env.js";
-import { buildExecutionEnv } from "./execution-command.js";
+import { applyBashSourcesToExecutionRequest } from "./bash-startup-script.js";
+import { buildExecutionEnv, resolveExecutionCommand } from "./execution-command.js";
 import {
   DEFAULT_INLINE_OUTPUT_BYTES,
   DEFAULT_MAX_PERSISTED_OUTPUT_BYTES,
   isBashMergedOutputRequest,
   sanitizePathSegment,
 } from "./execution-utils.js";
+import {
+  type ShellInitSnapshotManager,
+  revalidateShellInitSnapshotForExecution,
+  supportsShellInitSnapshot,
+} from "./shell-init-snapshot.js";
 import type {
   ExecdCommandSpec,
   ExecdEnvOverlay,
@@ -21,7 +27,66 @@ import type {
   ExecdOutputLimitSpec,
 } from "./execd-protocol.types.js";
 
-export function toExecdCommand(request: ExecutionRequest): ExecdCommandSpec {
+const PRELUDE_SENTINEL = "__LCODE_EXECD_PRELUDE_SENTINEL__";
+
+export async function prepareExecdExternalShellOptions(
+  request: ExecutionRequest,
+  context: {
+    network?: NetworkEgressEnvPolicy;
+    outputRootDir: string;
+    platform: NodeJS.Platform;
+    processEnv: NodeJS.ProcessEnv;
+    shellInitSnapshots: ShellInitSnapshotManager;
+  },
+): Promise<{ externalPrelude?: string; loginShell?: boolean } | undefined> {
+  if (request.command.mode !== "shell" || request.command.shellProfile !== "posix-bash") {
+    return undefined;
+  }
+  const env = buildExecutionEnv(request.env, {
+    network: context.network,
+    platform: context.platform,
+    processEnv: context.processEnv,
+  });
+  const resolved = resolveExecutionCommand(request.command, {
+    cwd: request.cwd,
+    env,
+    platform: context.platform,
+  });
+  const snapshotEnv = resolved.envOverlay ? { ...env, ...resolved.envOverlay } : env;
+  const useSnapshot = resolved.shell === false && supportsShellInitSnapshot(resolved.cwdDialect);
+  const snapshot = useSnapshot
+    ? await revalidateShellInitSnapshotForExecution(
+        await context.shellInitSnapshots.getOrCreate({
+          env: snapshotEnv,
+          rootDir: context.outputRootDir,
+          shellDialect: resolved.cwdDialect,
+          shellPath: resolved.file,
+        }),
+      )
+    : undefined;
+  const sessionId = sanitizePathSegment(String(request.trace?.sessionId ?? "unknown-session"));
+  const withSources = applyBashSourcesToExecutionRequest(
+    { ...request, command: { ...request.command, command: PRELUDE_SENTINEL } },
+    {
+      leadingSources: snapshot
+        ? [{ optional: true, path: snapshot.path, shellPath: snapshot.shellPath }]
+        : [],
+      rootDir: context.outputRootDir,
+      sessionId,
+      shellDialect: resolved.cwdDialect,
+    },
+  );
+  const wrapped = withSources.command.mode === "shell" ? withSources.command.command : "";
+  const sentinelIdx = wrapped.lastIndexOf(PRELUDE_SENTINEL);
+  const externalPrelude = sentinelIdx > 0 ? wrapped.slice(0, sentinelIdx).trimEnd() : undefined;
+  const loginShell = useSnapshot && !snapshot;
+  return externalPrelude || loginShell ? { externalPrelude, loginShell } : undefined;
+}
+
+export function toExecdCommand(
+  request: ExecutionRequest,
+  shellOptions?: { externalPrelude?: string; loginShell?: boolean },
+): ExecdCommandSpec {
   if (request.command.mode === "argv") {
     return {
       mode: "argv",
@@ -41,6 +106,8 @@ export function toExecdCommand(request: ExecutionRequest): ExecdCommandSpec {
       ? { shell_dialect: request.command.shellOverride.dialect }
       : {}),
     capture_cwd: request.captureCwdAfterSuccess === true,
+    ...(shellOptions?.externalPrelude ? { external_prelude: shellOptions.externalPrelude } : {}),
+    ...(shellOptions?.loginShell ? { login_shell: true } : {}),
   };
 }
 
@@ -71,22 +138,28 @@ export function toExecdEnv(
 export function toExecdOutputLimit(
   request: ExecutionRequest,
   outputRootDir: string,
+  options?: { forcePersistPaths?: boolean; idSegment?: string },
 ): ExecdOutputLimitSpec {
   const maxInline = request.outputLimit?.maxInlineBytes ?? DEFAULT_INLINE_OUTPUT_BYTES;
+  const mergeStderr = isBashMergedOutputRequest(request);
   const persistMode = request.outputLimit?.persistOutput ?? "none";
-  if (persistMode === "none") {
-    return { max_inline_bytes: maxInline };
+  if (persistMode === "none" && !options?.forcePersistPaths) {
+    return {
+      max_inline_bytes: maxInline,
+      ...(mergeStderr ? { merge_stderr_into_stdout: true } : {}),
+    };
   }
   const sessionSeg = sanitizePathSegment(String(request.trace?.sessionId ?? "default-session"));
-  const idSeg = crypto.randomUUID();
+  const idSeg = options?.idSegment ?? crypto.randomUUID();
   const baseDir = join(outputRootDir, sessionSeg);
   return {
     max_inline_bytes: maxInline,
     persisted_stdout_path: join(baseDir, `${idSeg}.stdout.log`),
-    persisted_stderr_path: join(baseDir, `${idSeg}.stderr.log`),
+    ...(mergeStderr ? {} : { persisted_stderr_path: join(baseDir, `${idSeg}.stderr.log`) }),
     max_persisted_bytes:
       request.outputLimit?.maxPersistedBytes ?? DEFAULT_MAX_PERSISTED_OUTPUT_BYTES,
     kill_on_persisted_limit: request.outputLimit?.killProcessOnPersistedLimit === true,
+    ...(mergeStderr ? { merge_stderr_into_stdout: true } : {}),
   };
 }
 
@@ -143,6 +216,7 @@ export function toExecutionResultFromExecd(
     startedAt,
     completedAt,
     pid: outcome.pid,
+    engine: outcome.engine === "builtin" ? "execd-builtin" : "execd-external",
     ...(error ? { error } : {}),
     ...(outcome.resolved_cwd ? { resolvedCwd: outcome.resolved_cwd } : {}),
   };

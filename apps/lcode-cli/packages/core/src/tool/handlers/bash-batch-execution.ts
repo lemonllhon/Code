@@ -62,7 +62,7 @@ export async function executeBashBatchHandler(
 
   const hasCustomUserShell =
     context.bashShellSelection?.source === "user-config" && Boolean(context.bashShellSelection.path);
-  if (!context.workspaceIdentity && !hasCustomUserShell && executionPort.runBatch) {
+  if (!hasCustomUserShell && executionPort.runBatch) {
     try {
       const nativeBatch = await executionPort.runBatch(
         {
@@ -86,6 +86,12 @@ export async function executeBashBatchHandler(
           defaultTimeoutMs: resolveBashTimeoutMs(parsed.timeout, timeoutPolicy),
           maxTotalInlineBytes: MAX_INLINE_OUTPUT_BYTES * jobs.length,
           failFast,
+          ...(context.bashShellSelection?.path
+            ? { shellProgram: context.bashShellSelection.path }
+            : {}),
+          ...(context.bashShellSelection?.dialect
+            ? { shellDialect: context.bashShellSelection.dialect }
+            : {}),
         },
         { signal: context.abortSignal },
       );

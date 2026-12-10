@@ -87,6 +87,47 @@ impl CancelToken {
     }
 }
 
+#[derive(Clone, Default)]
+pub struct PromoteToken {
+    inner: Arc<CancelInner>,
+}
+
+impl PromoteToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_promoted(&self) -> bool {
+        self.inner.cancelled.load(Ordering::Acquire)
+    }
+
+    pub fn promote(&self) {
+        if !self.inner.cancelled.swap(true, Ordering::AcqRel) {
+            let hooks: Vec<Box<dyn FnOnce() + Send>> = {
+                let mut guard = self.inner.hooks.lock();
+                std::mem::take(&mut *guard)
+            };
+            for hook in hooks {
+                hook();
+            }
+        }
+    }
+
+    pub fn on_promote<F: FnOnce() + Send + 'static>(&self, hook: F) {
+        if self.is_promoted() {
+            hook();
+            return;
+        }
+        let mut guard = self.inner.hooks.lock();
+        if self.is_promoted() {
+            drop(guard);
+            hook();
+        } else {
+            guard.push(Box::new(hook));
+        }
+    }
+}
+
 pub struct OsSpawnRequest {
     pub command: CommandSpec,
     pub cwd: PathBuf,
@@ -97,6 +138,7 @@ pub struct OsSpawnRequest {
     pub orphan_drain_ms: u64,
     pub kill_descendants_on_exit: bool,
     pub cancel: CancelToken,
+    pub promote: PromoteToken,
     pub on_started: Option<Box<dyn FnOnce(u32) + Send>>,
     pub on_progress: Option<ProgressCallback>,
 }
@@ -113,6 +155,7 @@ impl OsSpawnRequest {
             orphan_drain_ms: DEFAULT_ORPHAN_DRAIN_MS,
             kill_descendants_on_exit: false,
             cancel: CancelToken::new(),
+            promote: PromoteToken::new(),
             on_started: None,
             on_progress: None,
         }
@@ -125,6 +168,8 @@ pub struct StreamCollector {
     max_inline: usize,
     total_bytes: u64,
     truncated: bool,
+    always_persist: bool,
+    persisted_file_created: bool,
     persisted_file: Option<File>,
     persisted_file_failed: bool,
     persisted_path: Option<String>,
@@ -145,6 +190,8 @@ impl StreamCollector {
             max_inline,
             total_bytes: 0,
             truncated: false,
+            always_persist: false,
+            persisted_file_created: false,
             persisted_file: None,
             persisted_file_failed: false,
             persisted_path,
@@ -152,6 +199,33 @@ impl StreamCollector {
             max_persisted,
             limit_exceeded: false,
         }
+    }
+
+    fn ensure_persisted_file_open(&mut self) -> bool {
+        if self.persisted_file.is_some() {
+            return true;
+        }
+        if self.persisted_file_failed {
+            return false;
+        }
+        if let Some(p) = &self.persisted_path {
+            if let Some(parent) = Path::new(p).parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            match File::create(p) {
+                Ok(f) => {
+                    self.persisted_file = Some(f);
+                    self.persisted_file_created = true;
+                    return true;
+                }
+                Err(_) => {
+                    self.persisted_file_failed = true;
+                }
+            }
+        } else {
+            self.persisted_file_failed = true;
+        }
+        false
     }
 
     fn write_persisted_slice(&mut self, data: &[u8]) {
@@ -171,6 +245,26 @@ impl StreamCollector {
             };
             if allowed > 0 && file.write_all(&data[..allowed]).is_ok() {
                 self.persisted_bytes += allowed as u64;
+                if self.always_persist {
+                    let _ = file.flush();
+                }
+            }
+        }
+    }
+
+    /// 原因：前台 auto_on_timeout 命令超时晋升后台后，TaskOutput 与 readBackgroundBashOutput 需直接读取实时落盘文件；
+    /// 修复依据：仅在真正触发后台晋升时才创建日志文件并刷入已缓存的 inline_buf，常态前台短命令保持零磁盘 IO。
+    pub fn promote_to_persisted(&mut self) {
+        if self.always_persist {
+            return;
+        }
+        self.always_persist = true;
+        let was_open = self.persisted_file.is_some();
+        if !was_open && self.ensure_persisted_file_open() {
+            let initial = self.inline_buf.clone();
+            self.write_persisted_slice(&initial);
+            if let Some(file) = self.persisted_file.as_mut() {
+                let _ = file.flush();
             }
         }
     }
@@ -181,7 +275,7 @@ impl StreamCollector {
         }
         self.total_bytes += chunk.len() as u64;
 
-        let was_truncated = self.truncated;
+        let was_persisting = self.persisted_file.is_some();
         let mut overflow_slice: &[u8] = &[];
         if self.inline_buf.len() < self.max_inline {
             let rem = self.max_inline - self.inline_buf.len();
@@ -208,29 +302,12 @@ impl StreamCollector {
             self.tail_buf.extend_from_slice(chunk);
         }
 
-        // Lazy spill: only touch disk when output actually exceeds max_inline!
-        if self.truncated {
-            if self.persisted_file.is_none() && !self.persisted_file_failed {
-                if let Some(p) = &self.persisted_path {
-                    if let Some(parent) = Path::new(p).parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    match File::create(p) {
-                        Ok(f) => {
-                            self.persisted_file = Some(f);
-                        }
-                        Err(_) => {
-                            self.persisted_file_failed = true;
-                        }
-                    }
-                } else {
-                    self.persisted_file_failed = true;
-                }
-            }
-            if !was_truncated {
-                let initial = self.inline_buf.clone();
-                self.write_persisted_slice(&initial);
-            }
+        // Lazy spill: touch disk only when output exceeds max_inline OR task was promoted to background.
+        if was_persisting {
+            self.write_persisted_slice(chunk);
+        } else if (self.truncated || self.always_persist) && self.ensure_persisted_file_open() {
+            let initial = self.inline_buf.clone();
+            self.write_persisted_slice(&initial);
             self.write_persisted_slice(overflow_slice);
         }
 
@@ -256,7 +333,9 @@ impl StreamCollector {
             let _ = f.flush();
         }
         let text = decode_truncated_utf8_safe(&self.inline_buf, self.truncated);
-        let artifact_path = if self.truncated && self.persisted_bytes > 0 {
+        let expose_artifact = (self.truncated && self.persisted_bytes > 0)
+            || (self.always_persist && self.persisted_file_created);
+        let artifact_path = if expose_artifact {
             self.persisted_path.clone()
         } else {
             None
@@ -275,6 +354,7 @@ impl StreamCollector {
 pub struct SharedStreams {
     pub stdout: Mutex<StreamCollector>,
     pub stderr: Mutex<StreamCollector>,
+    merge_stderr: bool,
     done_lock: Mutex<u8>,
     done_cv: Condvar,
 }
@@ -282,6 +362,7 @@ pub struct SharedStreams {
 impl SharedStreams {
     pub fn new(limit: &OutputLimitSpec) -> Arc<Self> {
         let max_inline = limit.max_inline_bytes.unwrap_or(DEFAULT_MAX_INLINE_BYTES);
+        let merge_stderr = limit.merge_stderr_into_stdout;
         Arc::new(Self {
             stdout: Mutex::new(StreamCollector::new(
                 max_inline,
@@ -290,12 +371,36 @@ impl SharedStreams {
             )),
             stderr: Mutex::new(StreamCollector::new(
                 max_inline,
-                limit.persisted_stderr_path.clone(),
+                if merge_stderr {
+                    None
+                } else {
+                    limit.persisted_stderr_path.clone()
+                },
                 limit.max_persisted_bytes,
             )),
+            merge_stderr,
             done_lock: Mutex::new(0),
             done_cv: Condvar::new(),
         })
+    }
+
+    pub fn push_stdout(&self, chunk: &[u8]) -> bool {
+        self.stdout.lock().push(chunk)
+    }
+
+    pub fn push_stderr(&self, chunk: &[u8]) -> bool {
+        if self.merge_stderr {
+            self.stdout.lock().push(chunk)
+        } else {
+            self.stderr.lock().push(chunk)
+        }
+    }
+
+    pub fn promote_to_persisted(&self) {
+        self.stdout.lock().promote_to_persisted();
+        if !self.merge_stderr {
+            self.stderr.lock().promote_to_persisted();
+        }
     }
 
     pub fn mark_reader_done(&self) {
@@ -445,13 +550,23 @@ pub fn prepare_command_argv(spec: &CommandSpec, env: &HashMap<String, String>) -
             shell_program,
             shell_dialect,
             capture_cwd,
-        } => resolve_shell_invocation(
-            command,
-            shell_program.as_deref(),
-            shell_dialect.as_deref(),
-            *capture_cwd,
-            env,
-        ),
+            external_prelude,
+            login_shell,
+        } => {
+            let effective_command =
+                match external_prelude.as_deref().filter(|s| !s.trim().is_empty()) {
+                    Some(prelude) => format!("{}\n{}", prelude, command),
+                    None => command.clone(),
+                };
+            resolve_shell_invocation(
+                &effective_command,
+                shell_program.as_deref(),
+                shell_dialect.as_deref(),
+                *capture_cwd,
+                *login_shell,
+                env,
+            )
+        }
     }
 }
 
@@ -460,6 +575,7 @@ fn resolve_shell_invocation(
     explicit_shell: Option<&str>,
     dialect: Option<&str>,
     capture_cwd: bool,
+    login_shell: bool,
     env: &HashMap<String, String>,
 ) -> PreparedArgv {
     #[cfg(windows)]
@@ -468,7 +584,7 @@ fn resolve_shell_invocation(
             let low = sh.to_ascii_lowercase();
             let d = dialect.unwrap_or("");
             if low.contains("bash") || low.contains("sh.exe") || d == "git-bash" || d == "posix" {
-                return wrap_posix_shell(sh, command, capture_cwd, true);
+                return wrap_posix_shell(sh, command, capture_cwd, true, login_shell);
             }
             if low.contains("pwsh") || low.contains("powershell") || d == "powershell" {
                 return wrap_powershell(sh, command, capture_cwd);
@@ -480,7 +596,7 @@ fn resolve_shell_invocation(
             };
         }
         if let Some(git_bash) = find_windows_git_bash(env) {
-            return wrap_posix_shell(&git_bash, command, capture_cwd, true);
+            return wrap_posix_shell(&git_bash, command, capture_cwd, true, login_shell);
         }
         let pwsh = find_in_path("pwsh.exe", env).unwrap_or_else(|| "powershell.exe".to_string());
         wrap_powershell(&pwsh, command, capture_cwd)
@@ -503,7 +619,7 @@ fn resolve_shell_invocation(
                     "/bin/sh".to_string()
                 }
             });
-        wrap_posix_shell(&sh, command, capture_cwd, false)
+        wrap_posix_shell(&sh, command, capture_cwd, false, login_shell)
     }
 }
 
@@ -512,11 +628,19 @@ fn wrap_posix_shell(
     command: &str,
     capture_cwd: bool,
     is_windows_git_bash: bool,
+    login_shell: bool,
 ) -> PreparedArgv {
+    let make_args = |script: String| -> Vec<String> {
+        if login_shell {
+            vec!["-l".to_string(), "-c".to_string(), script]
+        } else {
+            vec!["-c".to_string(), script]
+        }
+    };
     if !capture_cwd {
         return PreparedArgv {
             program: shell_path.to_string(),
-            args: vec!["-c".to_string(), command.to_string()],
+            args: make_args(command.to_string()),
             cwd_capture_file: None,
         };
     }
@@ -527,13 +651,23 @@ fn wrap_posix_shell(
         tmp.to_string_lossy().into_owned()
     };
     let escaped = posix_tmp.replace('\'', "'\\''");
+    // 原因：旧实现未校验退出码 0 且在 Windows Git Bash 下使用 `pwd -P`，导致 cd /tmp 等 MSYS 虚拟挂载目录无法还原为真实 Windows 路径；
+    // 修复依据：仅在 `$ec -eq 0` 时写回 cwd，并在 Git Bash 下优先使用内置 `pwd -P -W` 输出真实宿主路径。
+    let pwd_expr = if is_windows_git_bash {
+        format!(
+            "pwd -P -W > '{0}' 2>/dev/null || pwd -P > '{0}' 2>/dev/null || true",
+            escaped
+        )
+    } else {
+        format!("pwd -P > '{}' 2>/dev/null || true", escaped)
+    };
     let wrapped = format!(
-        "__lcode_cwd_trap() {{ local ec=$?; pwd -P > '{}' 2>/dev/null || true; return $ec; }}; trap __lcode_cwd_trap EXIT;\n{}",
-        escaped, command
+        "__lcode_cwd_trap() {{ local ec=$?; if [ \"$ec\" -eq 0 ]; then {}; fi; return $ec; }}; trap __lcode_cwd_trap EXIT;\n{}",
+        pwd_expr, command
     );
     PreparedArgv {
         program: shell_path.to_string(),
-        args: vec!["-c".to_string(), wrapped],
+        args: make_args(wrapped),
         cwd_capture_file: Some(tmp),
     }
 }
@@ -716,6 +850,8 @@ mod tests {
                 shell_program: None,
                 shell_dialect: None,
                 capture_cwd: false,
+                external_prelude: None,
+                login_shell: false,
             },
             cwd,
         );
@@ -776,6 +912,8 @@ mod tests {
                 shell_program: None,
                 shell_dialect: None,
                 capture_cwd: false,
+                external_prelude: None,
+                login_shell: false,
             },
             std::env::temp_dir(),
         );
@@ -790,6 +928,28 @@ mod tests {
     fn stream_collector_does_not_touch_disk_unless_truncated() {
         let tmp_dir =
             std::env::temp_dir().join(format!("lcode-execd-lazy-io-{}", std::process::id()));
+        // 3. Promoted collector flushes pre-promotion inline bytes and appends post-promotion chunks without duplication
+        let promoted_log = tmp_dir.join("sub3/promoted.log");
+        let mut c3 = StreamCollector::new(
+            32,
+            Some(promoted_log.to_string_lossy().into_owned()),
+            Some(1024),
+        );
+        c3.push(b"HEAD_");
+        assert!(!promoted_log.exists());
+        c3.promote_to_persisted();
+        assert!(promoted_log.exists());
+        assert_eq!(fs::read(&promoted_log).unwrap(), b"HEAD_");
+        c3.push(b"MID_");
+        c3.push(b"012345678901234567890123456789_OVERFLOW");
+        let out3 = c3.finish();
+        assert!(out3.truncated);
+        assert_eq!(out3.artifact_path.as_deref(), promoted_log.to_str());
+        assert_eq!(
+            fs::read(&promoted_log).unwrap(),
+            b"HEAD_MID_012345678901234567890123456789_OVERFLOW"
+        );
+
         let _ = fs::remove_dir_all(&tmp_dir);
 
         // 1. Small output <= max_inline: parent dir and file MUST NOT be created on disk!
@@ -822,6 +982,28 @@ mod tests {
         assert_eq!(out2.text, "0123456789");
         assert!(large_log.exists());
         assert_eq!(fs::read(&large_log).unwrap(), b"0123456789ABCDEF_TAIL");
+
+        // 3. Promoted collector flushes pre-promotion inline bytes and appends post-promotion chunks without duplication
+        let promoted_log = tmp_dir.join("sub3/promoted.log");
+        let mut c3 = StreamCollector::new(
+            32,
+            Some(promoted_log.to_string_lossy().into_owned()),
+            Some(1024),
+        );
+        c3.push(b"HEAD_");
+        assert!(!promoted_log.exists());
+        c3.promote_to_persisted();
+        assert!(promoted_log.exists());
+        assert_eq!(fs::read(&promoted_log).unwrap(), b"HEAD_");
+        c3.push(b"MID_");
+        c3.push(b"012345678901234567890123456789_OVERFLOW");
+        let out3 = c3.finish();
+        assert!(out3.truncated);
+        assert_eq!(out3.artifact_path.as_deref(), promoted_log.to_str());
+        assert_eq!(
+            fs::read(&promoted_log).unwrap(),
+            b"HEAD_MID_012345678901234567890123456789_OVERFLOW"
+        );
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

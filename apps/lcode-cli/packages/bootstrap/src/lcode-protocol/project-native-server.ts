@@ -6,7 +6,7 @@ import {
   type GitCredentialRequest,
   type GitCredentialResult,
 } from "@lcode/shared";
-import { createNodeExecutionAdapter } from "@lcode/adapters/exec";
+import { createDaemonExecutionAdapter } from "@lcode/adapters/exec";
 import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
 import {
   projectNativeRequestSchema,
@@ -33,6 +33,9 @@ const fsMethods = new Set([
 const execMethods = new Set([
   "run",
   "runBashWithBackgroundLifecycle",
+  "runBatch",
+  "extractOutline",
+  "invalidatePaths",
   "start",
   "getBackgroundTask",
   "waitForBackgroundTask",
@@ -86,13 +89,18 @@ export class ProjectNativeServer {
     }
     if (owner?.closing) throw new Error("Project native resource owner is closing");
     if (!owner) {
+      const baseExec = createDaemonExecutionAdapter({
+        workspaceRoot: workspace.workspacePath,
+      });
       owner = {
-        fs: createNodeFileSystemAdapter(),
+        fs: createNodeFileSystemAdapter({
+          onPathsMutated: (paths) => baseExec.invalidatePaths?.(paths),
+        }),
         exec: this.resolveGitCredential
-          ? createGitCredentialExecutionPort(createNodeExecutionAdapter(), (credential) =>
+          ? createGitCredentialExecutionPort(baseExec, (credential) =>
               this.resolveGitCredential!(workspace, ownerId, credential),
             )
-          : createNodeExecutionAdapter(),
+          : baseExec,
         calls: new Map(),
       };
       this.owners.set(ownerId, owner);
@@ -115,6 +123,30 @@ export class ProjectNativeServer {
       (!payload || typeof payload !== "object" || !("command" in payload))
     )
       throw new Error("Invalid native execution request");
+    if (
+      operation.port === "execution" &&
+      operation.method === "runBatch" &&
+      (!payload ||
+        typeof payload !== "object" ||
+        !("jobs" in payload) ||
+        !Array.isArray((payload as { jobs?: unknown }).jobs))
+    )
+      throw new Error("Invalid native batch request");
+    if (
+      operation.port === "execution" &&
+      operation.method === "extractOutline" &&
+      (!payload ||
+        typeof payload !== "object" ||
+        !("path" in payload) ||
+        typeof (payload as { path?: unknown }).path !== "string")
+    )
+      throw new Error("Invalid native outline request");
+    if (
+      operation.port === "execution" &&
+      operation.method === "invalidatePaths" &&
+      !Array.isArray(payload)
+    )
+      throw new Error("Invalid native invalidatePaths request");
     const controller = new AbortController();
     if (owner.calls.has(callId)) throw new Error("Duplicate native call id");
     owner.calls.set(callId, controller);
@@ -134,7 +166,9 @@ export class ProjectNativeServer {
       if (operation.method === "runBashWithBackgroundLifecycle")
         args[2] = { signal: controller.signal };
       else if (
-        ["run", "start", "waitForBackgroundTask"].includes(operation.method) ||
+        ["run", "start", "runBatch", "extractOutline", "waitForBackgroundTask"].includes(
+          operation.method,
+        ) ||
         operation.port === "filesystem"
       )
         args[1] = { signal: controller.signal };

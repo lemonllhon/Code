@@ -16,6 +16,8 @@ export type ExecdCommandSpec =
       shell_program?: string;
       shell_dialect?: string;
       capture_cwd?: boolean;
+      external_prelude?: string;
+      login_shell?: boolean;
     };
 
 export interface ExecdOutputLimitSpec {
@@ -24,6 +26,7 @@ export interface ExecdOutputLimitSpec {
   persisted_stderr_path?: string;
   max_persisted_bytes?: number;
   kill_on_persisted_limit?: boolean;
+  merge_stderr_into_stdout?: boolean;
 }
 
 export interface ExecdBatchJobSpec {
@@ -48,6 +51,7 @@ export type ExecdClientRequest =
       output_limit?: ExecdOutputLimitSpec;
       force_external?: boolean;
       builtin_only?: boolean;
+      kill_descendants_on_exit?: boolean;
     }
   | {
       op: "exec_batch";
@@ -59,6 +63,8 @@ export type ExecdClientRequest =
       default_timeout_ms?: number;
       max_total_inline_bytes?: number;
       fail_fast?: boolean;
+      shell_program?: string;
+      shell_dialect?: string;
     }
   | {
       op: "outline";
@@ -74,6 +80,10 @@ export type ExecdClientRequest =
     }
   | {
       op: "cancel";
+      target_id: string;
+    }
+  | {
+      op: "promote_background";
       target_id: string;
     }
   | {
@@ -197,6 +207,7 @@ export interface ExecdRunParams {
   outputLimit?: ExecdOutputLimitSpec;
   forceExternal?: boolean;
   builtinOnly?: boolean;
+  killDescendantsOnExit?: boolean;
   signal?: AbortSignal;
   onStarted?: (pid?: number) => void;
   onProgress?: (progress: {
@@ -213,6 +224,14 @@ export type ExecdRunResponse =
   | { kind: "completed"; outcome: ExecdOutcome }
   | { kind: "fallback_external" };
 
+export interface ManagedExecdRun {
+  readonly id: string;
+  readonly completion: Promise<ExecdRunResponse | undefined>;
+  promoteBackground: () => void;
+  cancel: () => void;
+  detachAbort: () => void;
+}
+
 export interface ExecdBatchParams {
   jobs: ExecdBatchJobSpec[];
   cwd?: string;
@@ -221,6 +240,8 @@ export interface ExecdBatchParams {
   defaultTimeoutMs?: number;
   maxTotalInlineBytes?: number;
   failFast?: boolean;
+  shellProgram?: string;
+  shellDialect?: string;
   signal?: AbortSignal;
 }
 

@@ -105,6 +105,12 @@ pub fn run_unix_process(mut req: OsSpawnRequest) -> ExecOutcome {
     }
 
     let streams = SharedStreams::new(&req.output_limit);
+    {
+        let streams_promote = Arc::clone(&streams);
+        req.promote.on_promote(move || {
+            streams_promote.promote_to_persisted();
+        });
+    }
     let limit_exceeded_flag = Arc::new(AtomicBool::new(false));
     let kill_on_limit = req.output_limit.kill_on_persisted_limit;
 
@@ -118,7 +124,7 @@ pub fn run_unix_process(mut req: OsSpawnRequest) -> ExecOutcome {
                 match out_pipe.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        let exceeded = streams_out.stdout.lock().push(&buf[..n]);
+                        let exceeded = streams_out.push_stdout(&buf[..n]);
                         if exceeded && kill_on_limit && !limit_flag.swap(true, Ordering::AcqRel) {
                             let (lock, cv) = &*wake_limit;
                             *lock.lock() = true;
@@ -143,7 +149,7 @@ pub fn run_unix_process(mut req: OsSpawnRequest) -> ExecOutcome {
                 match err_pipe.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        let exceeded = streams_err.stderr.lock().push(&buf[..n]);
+                        let exceeded = streams_err.push_stderr(&buf[..n]);
                         if exceeded && kill_on_limit && !limit_flag.swap(true, Ordering::AcqRel) {
                             let (lock, cv) = &*wake_limit;
                             *lock.lock() = true;
@@ -211,14 +217,20 @@ pub fn run_unix_process(mut req: OsSpawnRequest) -> ExecOutcome {
     }
 
     let cancelled = req.cancel.is_cancelled();
-    if req.kill_descendants_on_exit || timed_out || cancelled || output_killed {
+    let promoted = req.promote.is_promoted();
+    let should_kill_descendants = req.kill_descendants_on_exit && !promoted;
+    if should_kill_descendants || timed_out || cancelled || output_killed {
         unsafe {
             libc::killpg(pgid, libc::SIGKILL);
         }
     }
 
-    // Wait at most `orphan_drain_ms` (150ms) for pipe EOF; never block on orphaned grandchildren.
-    let _ = streams.wait_readers(Duration::from_millis(req.orphan_drain_ms));
+    let drain_ms = if promoted && !cancelled && !timed_out && !output_killed {
+        3_600_000
+    } else {
+        req.orphan_drain_ms
+    };
+    let _ = streams.wait_readers(Duration::from_millis(drain_ms));
 
     let exit_code = exit_status.and_then(|s| s.code());
     let signal = exit_status

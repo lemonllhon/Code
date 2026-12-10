@@ -1,7 +1,7 @@
 import { constructChildRuntimeWithPorts } from "@lcode/core";
 import { join } from "node:path";
 import { createNodeContextSourceAdapter } from "@lcode/adapters/context";
-import { createNodeExecutionAdapter } from "@lcode/adapters/exec";
+import { createDaemonExecutionAdapter } from "@lcode/adapters/exec";
 import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
 import { createNodeWebFetchHttpClientAdapter } from "@lcode/adapters/http";
 import type { ConfigResult } from "@lcode/adapters/config";
@@ -289,8 +289,27 @@ function createWorkflowChildRuntime(
           ? {}
           : { parentTurnId: options.childTraceContext.turnId }),
       }),
-    construct: (clientPorts) =>
-      new AgentRuntime(
+    construct: (clientPorts) => {
+      const childExecutionPort =
+        deps.appOptions.executionPort ??
+        createDaemonExecutionAdapter({
+          onToolExecResource: deps.appOptions.onToolExecResource,
+          network: {
+            httpProxy: deps.configResult.config.network.httpProxy,
+            noProxy: deps.configResult.config.network.noProxy,
+            caCertFile: deps.configResult.config.network.caCertFile,
+          },
+          outputRootDir: join(deps.storageRoot, "cli", "exec"),
+          processEnv: deps.appOptions.env ?? process.env,
+          workspaceRoot: deps.workingDirectory,
+        });
+      const childFileSystemPort =
+        deps.fileSystemPort ??
+        deps.appOptions.fileSystemPort ??
+        createNodeFileSystemAdapter({
+          onPathsMutated: (paths) => childExecutionPort.invalidatePaths?.(paths),
+        });
+      return new AgentRuntime(
         options.childSessionId,
         {
           ...deps.runtimeConfig,
@@ -312,21 +331,9 @@ function createWorkflowChildRuntime(
           eventStore: createInMemorySessionEventStore(),
           sessionStore: deps.sessionStore,
           logger: deps.logger,
-          executionPort:
-            deps.appOptions.executionPort ??
-            createNodeExecutionAdapter({
-              onToolExecResource: deps.appOptions.onToolExecResource,
-              network: {
-                httpProxy: deps.configResult.config.network.httpProxy,
-                noProxy: deps.configResult.config.network.noProxy,
-                caCertFile: deps.configResult.config.network.caCertFile,
-              },
-              outputRootDir: join(deps.storageRoot, "cli", "exec"),
-              processEnv: deps.appOptions.env ?? process.env,
-            }),
+          executionPort: childExecutionPort,
           // 优先复用主装配已登记治理根的端口；旧 facade 调用方仍保留既有 fallback。
-          fileSystemPort:
-            deps.fileSystemPort ?? deps.appOptions.fileSystemPort ?? createNodeFileSystemAdapter(),
+          fileSystemPort: childFileSystemPort,
           httpClientPort:
             deps.appOptions.httpClientPort ??
             createNodeWebFetchHttpClientAdapter({
@@ -360,7 +367,8 @@ function createWorkflowChildRuntime(
           appVersion: deps.appVersion,
           traceContext: options.childTraceContext,
         },
-      ),
+      );
+    },
     trackCleanup: (work) => deps.runtime.trackResidencyBlockingWork(work),
     logger: deps.logger,
     traceContext: options.childTraceContext,

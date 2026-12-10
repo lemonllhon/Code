@@ -2,6 +2,7 @@ pub mod outline;
 mod outline_treesitter;
 mod parser;
 mod search;
+mod sha256;
 mod text;
 
 use std::collections::HashMap;
@@ -596,6 +597,8 @@ pub fn is_registered_builtin(name: &str) -> bool {
             | "realpath"
             | "which"
             | "env"
+            | "sha256sum"
+            | "shasum"
     )
 }
 
@@ -667,6 +670,7 @@ pub fn dispatch_single_builtin(
         "basename" | "dirname" | "realpath" | "which" | "env" => {
             text::builtin_path_helpers(prog, args, ctx)
         }
+        "sha256sum" | "shasum" => sha256::builtin_sha256(prog, args, stdin, ctx),
         _ => StepResult::Unsupported,
     }
 }
@@ -690,10 +694,21 @@ fn finish_builtin_outcome(
     out_col.push(stdout_bytes);
     let mut err_col = StreamCollector::new(
         max_inline,
-        output_limit.persisted_stderr_path.clone(),
+        if output_limit.merge_stderr_into_stdout {
+            None
+        } else {
+            output_limit.persisted_stderr_path.clone()
+        },
         output_limit.max_persisted_bytes,
     );
-    err_col.push(stderr_bytes);
+    if output_limit.merge_stderr_into_stdout {
+        if !stdout_bytes.is_empty() && !stdout_bytes.ends_with(b"\n") && !stderr_bytes.is_empty() {
+            out_col.push(b"\n");
+        }
+        out_col.push(stderr_bytes);
+    } else {
+        err_col.push(stderr_bytes);
+    }
 
     ExecOutcome {
         status: ExecStatus::Completed,

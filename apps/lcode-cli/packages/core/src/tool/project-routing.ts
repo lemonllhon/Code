@@ -146,6 +146,11 @@ export function createProjectToolRouting(options: {
             }
             delete request.bashPrelude;
             args[0] = request;
+          } else if (name === "runBatch" && args[0] && typeof args[0] === "object") {
+            const batchRequest = { ...(args[0] as Record<string, unknown>) };
+            delete batchRequest.shellProgram;
+            delete batchRequest.shellDialect;
+            args[0] = batchRequest;
           }
           if (args.length > optionIndex && name !== "readBackgroundBashOutput")
             args.splice(optionIndex);
