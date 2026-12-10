@@ -218,7 +218,7 @@ test(
     await workStatus
       .getByText(/node scripts\/verify-release\.mjs --tag/)
       .waitFor({ timeout: 60_000 });
-    await baselineNote.waitFor();
+    assert.equal(await baselineNote.count(), 0);
     assert.equal(await history.getAttribute("data-history-open"), "false");
 
     await history.click();

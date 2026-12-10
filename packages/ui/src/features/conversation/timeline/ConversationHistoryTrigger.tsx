@@ -1,11 +1,20 @@
-import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  ChevronRightIcon,
+  CircleStopIcon,
+  Clock3Icon,
+  Loader2Icon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button.js";
 import { CollapsibleTrigger } from "@/components/ui/collapsible.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { cn } from "@/shared/lib/utils.js";
 import { TID_CHAT_ASSISTANT_HISTORY_TRIGGER, testId as makeTestId } from "@lcode/shared";
+import type { ConversationExecutionCardSummary } from "./conversationExecutionCardModel.js";
 import type { ConversationTurnWorkSegment } from "./conversationTurnWorkSegments.js";
 import { formatConversationWorkDuration } from "./conversationWorkDuration.js";
 import {
@@ -18,19 +27,27 @@ export function ConversationHistoryTrigger({
   overview,
   open,
   running,
+  interrupted = false,
   hideToolAction = false,
   testId,
   shared,
   momentPicker,
+  variant = "inline",
+  summary,
+  durationLabel,
 }: {
   label: string;
   overview: ReturnType<typeof conversationWorkOverview>;
   open: boolean;
   running: boolean;
+  interrupted?: boolean;
   hideToolAction?: boolean;
   testId?: string;
   shared?: boolean;
   momentPicker?: ReactNode;
+  variant?: "inline" | "card";
+  summary?: ConversationExecutionCardSummary;
+  durationLabel?: string;
 }) {
   const { intl } = useLCodeIntl();
   const actionId =
@@ -67,6 +84,112 @@ export function ConversationHistoryTrigger({
       {failure && <span>{intl.formatMessage({ id: failureId }, { name: failure })}</span>}
     </>
   );
+
+  if (variant === "card") {
+    const stepsText =
+      summary && summary.totalSteps > 0
+        ? summary.completedSteps < summary.totalSteps
+          ? intl.formatMessage(
+              { id: "chat.history.card.stepsProgress" },
+              { completed: summary.completedSteps, total: summary.totalSteps },
+            )
+          : intl.formatMessage(
+              { id: "chat.history.card.stepsTotal" },
+              { total: summary.totalSteps },
+            )
+        : undefined;
+    const durationPillText = durationLabel
+      ? running
+        ? intl.formatMessage({ id: "chat.history.card.duration" }, { duration: durationLabel })
+        : durationLabel
+      : undefined;
+
+    return (
+      <div data-conversation-history-header className="flex w-full min-w-0 items-center gap-1.5">
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            data-testid={testId}
+            data-conversation-share-history-trigger={shared || undefined}
+            data-history-open={String(open)}
+            className="group/history-message flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 text-start text-ui-base text-chat-meta transition-colors hover:bg-surface-hover/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-input-border-focused @sm/work-card:px-3.5"
+          >
+            {running ? (
+              <Loader2Icon
+                aria-hidden
+                className="size-4 shrink-0 animate-spin text-chat-tool-kind"
+              />
+            ) : interrupted ? (
+              <CircleStopIcon aria-hidden className="size-4 shrink-0 text-warning" />
+            ) : (
+              <CheckCircle2Icon aria-hidden className="size-4 shrink-0 text-success" />
+            )}
+            <span className="shrink-0 font-medium text-chat-tool-target">{label}</span>
+            {stepsText && (
+              <span
+                data-testid="conversation-work-card-steps"
+                className="hidden shrink-0 items-center rounded-md border border-border/60 bg-surface/85 px-1.5 py-0.5 text-ui-xs tabular-nums text-chat-meta @sm/work-card:inline-flex"
+              >
+                {stepsText}
+              </span>
+            )}
+            {summary?.categories.map((category) => (
+              <span
+                key={category.key}
+                data-testid={`conversation-work-card-category-${category.key}`}
+                className="hidden shrink-0 items-center rounded-md border border-border/50 bg-surface/70 px-1.5 py-0.5 text-ui-xs tabular-nums text-chat-meta @md/work-card:inline-flex"
+              >
+                {intl.formatMessage(
+                  { id: `chat.history.card.category.${category.key}` },
+                  { count: category.count },
+                )}
+              </span>
+            ))}
+            {overview && !hideToolAction && (
+              <span className="min-w-0 truncate text-ui-caption text-chat-meta">
+                {currentFailed
+                  ? overview.action
+                  : intl.formatMessage({ id: actionId }, { name: overview.action })}
+              </span>
+            )}
+            {durationPillText && (
+              <span
+                data-testid="conversation-work-card-duration"
+                className={cn(
+                  "ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-ui-xs font-medium tabular-nums",
+                  running
+                    ? "border-chat-tool-kind/25 bg-chat-tool-kind/10 text-chat-tool-kind"
+                    : "border-border/60 bg-surface/80 text-chat-meta",
+                )}
+              >
+                <Clock3Icon aria-hidden className="size-3 shrink-0" />
+                <span>{durationPillText}</span>
+              </span>
+            )}
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(
+                "size-4 shrink-0 text-foreground-subtlest opacity-70 transition-transform",
+                !durationPillText && "ml-auto",
+                open && "rotate-90",
+              )}
+            />
+          </button>
+        </CollapsibleTrigger>
+        {(details || momentPicker) && (
+          <div className="flex shrink-0 items-center gap-1 pr-2.5">
+            {details && (
+              <HistoryWarning label={intl.formatMessage({ id: "chat.history.hasWarning" })}>
+                {details}
+              </HistoryWarning>
+            )}
+            {momentPicker}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       data-conversation-history-header
@@ -154,11 +277,15 @@ export function AssistantHistoryStatus({
   open,
   hideToolAction,
   momentPicker,
+  variant = "card",
+  summary,
 }: {
   segment: ConversationTurnWorkSegment;
   open: boolean;
   hideToolAction?: boolean;
   momentPicker: ReactNode;
+  variant?: "inline" | "card";
+  summary?: ConversationExecutionCardSummary;
 }) {
   const { intl, locale } = useLCodeIntl();
   const durationLabel = formatConversationWorkDuration(
@@ -166,14 +293,30 @@ export function AssistantHistoryStatus({
     intl,
     locale,
   );
+  const running = segment.workStatus?.state === "running";
+  const interrupted = segment.workStatus?.state === "interrupted";
+  const hasStructuredSteps = Boolean(
+    summary && (summary.totalSteps > 0 || summary.planSteps.length > 0),
+  );
+
   const label =
-    segment.workStatus?.state === "interrupted"
-      ? intl.formatMessage({ id: "chat.history.stopped" })
-      : segment.workStatus?.state === "running"
-        ? intl.formatMessage({ id: "chat.history.workingFor" }, { duration: durationLabel ?? "" })
-        : durationLabel
-          ? intl.formatMessage({ id: "chat.history.workedFor" }, { duration: durationLabel })
-          : intl.formatMessage({ id: "chat.history.worked" });
+    variant === "card"
+      ? interrupted
+        ? intl.formatMessage({ id: "chat.history.card.stoppedTitle" })
+        : running
+          ? hasStructuredSteps
+            ? intl.formatMessage({ id: "chat.history.card.runningTitle" })
+            : intl.formatMessage({ id: "chat.history.workingFor" }, { duration: "" }).trim()
+          : hasStructuredSteps
+            ? intl.formatMessage({ id: "chat.history.card.completedTitle" })
+            : intl.formatMessage({ id: "chat.history.worked" })
+      : interrupted
+        ? intl.formatMessage({ id: "chat.history.stopped" })
+        : running
+          ? intl.formatMessage({ id: "chat.history.workingFor" }, { duration: durationLabel ?? "" })
+          : durationLabel
+            ? intl.formatMessage({ id: "chat.history.workedFor" }, { duration: durationLabel })
+            : intl.formatMessage({ id: "chat.history.worked" });
 
   return (
     <ConversationHistoryTrigger
@@ -182,7 +325,11 @@ export function AssistantHistoryStatus({
       overview={segment.overview}
       hideToolAction={hideToolAction}
       momentPicker={momentPicker}
-      running={segment.workStatus?.state === "running"}
+      running={running}
+      interrupted={interrupted}
+      variant={variant}
+      summary={summary}
+      durationLabel={durationLabel ?? undefined}
       testId={makeTestId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
     />
   );

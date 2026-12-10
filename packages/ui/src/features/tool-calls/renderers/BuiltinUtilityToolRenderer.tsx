@@ -160,7 +160,7 @@ export function BuiltinUtilityToolCallBlock(context: ToolCallBlockRenderContext)
   const renderContent = useCallback(() => {
     if (failureText) {
       return (
-        <div className="mb-2 max-h-60 overflow-auto rounded-xl border border-destructive/20 bg-destructive/[0.06] px-3.5 py-2.5 whitespace-pre-wrap break-words text-ui-sm text-destructive [scrollbar-width:thin]">
+        <div className="mb-2 max-h-60 overflow-auto rounded-xl border border-destructive/20 bg-destructive/[0.06] px-3.5 py-2.5 whitespace-pre-wrap break-words text-ui-sm text-destructive">
           {failureText}
         </div>
       );
@@ -183,7 +183,7 @@ export function BuiltinUtilityToolCallBlock(context: ToolCallBlockRenderContext)
             appTheme={theme}
             renderMermaid={false}
             wrapLongLines
-            contentClassName="max-h-60 overflow-auto [scrollbar-width:thin]"
+            contentClassName="max-h-60 overflow-auto"
           >
             <CodeBlockHeader className="px-3.5 pt-2.5 pb-1">
               <span className="min-w-0 truncate text-ui-xs font-medium text-chat-meta">
@@ -201,7 +201,7 @@ export function BuiltinUtilityToolCallBlock(context: ToolCallBlockRenderContext)
       );
     }
     return (
-      <div className="mb-2 max-h-64 overflow-auto rounded-xl border border-border/80 bg-card/90 px-3.5 py-2.5 [scrollbar-width:thin]">
+      <div className="mb-2 max-h-64 overflow-auto rounded-xl border border-border/80 bg-card/90 px-3.5 py-2.5">
         <MessageResponse
           className="text-ui-sm leading-[1.65]"
           workspacePath={workspacePath}

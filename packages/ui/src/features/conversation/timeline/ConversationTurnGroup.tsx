@@ -53,6 +53,13 @@ import {
 import type { ConversationCuaGroupEvent } from "./conversationCuaGroups.js";
 import { ConversationWorkPhases } from "./ConversationWorkPhases.js";
 import { AssistantHistoryStatus } from "./ConversationHistoryTrigger.js";
+import { ConversationExecutionCard } from "./ConversationExecutionCard.js";
+import {
+  buildConversationExecutionCardModel,
+  formatSingleLineNarrationPreview,
+  isAssistantHistoryFlowItem,
+  partitionWorkSegmentFlowItems,
+} from "./conversationExecutionCardModel.js";
 import { ConversationMomentPicker } from "./ConversationMomentPicker.js";
 import { resolvePinnedMomentRows, type ConversationWorkMoment } from "./conversationWorkMoments.js";
 import {
@@ -413,7 +420,7 @@ function ConversationAssistantWorkItems({
       data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, historyContainer.chunkKey)}
       data-history-open={String(historyContainer.open)}
     >
-      <div className="border-b border-border/60 pt-3.5 pb-4">{content}</div>
+      <div className="border-t border-border/50 px-3 py-3 @sm/work-card:px-3.5">{content}</div>
     </CollapsibleContent>
   );
 }
@@ -588,7 +595,6 @@ function ConversationWorkSegmentFlow({
   const shouldShowHistoryStatus =
     segment.workStatus !== undefined &&
     (segment.assistantHistoryRows.length > 0 || segment.workStatus.state !== "completed");
-  const firstAssistantFlowItemIndex = segment.flowItems.findIndex((i) => i.kind !== "userInput");
   let historyChunkIndex = 0;
   const open = attention || reviewing || (historyOpen ?? segment.assistantHistoryDefaultOpen);
   const foldedText = resolveFoldedNarrationRow(segment, reviewing);
@@ -601,6 +607,10 @@ function ConversationWorkSegmentFlow({
       assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
     />
   ) : null;
+  const executionCardSummary = useMemo(
+    () => buildConversationExecutionCardModel(segment.assistantHistoryRows),
+    [segment.assistantHistoryRows],
+  );
   const { expandedLiveRow, liveRow, liveActivity, hideHeaderToolAction } =
     resolveWorkSegmentLiveFeedback({
       rows: segment.assistantWorkRows,
@@ -611,39 +621,132 @@ function ConversationWorkSegmentFlow({
       showLiveProcess,
       showMaintenanceLiveProcess,
     });
-  const historyHeader = shouldShowHistoryStatus && (
-    <Fragment>
-      <AssistantHistoryStatus
-        segment={segment}
-        open={open}
-        hideToolAction={hideHeaderToolAction}
-        momentPicker={
-          reading &&
-          !attention && (
-            <ConversationMomentPicker
-              flowItems={segment.flowItems}
-              startedAt={startedAt}
-              visibility={context}
-              selected={reviewing ? pin : null}
-              onSelect={selectMoment}
-            />
-          )
-        }
-      />
-      {reviewing && (
-        <div
-          data-testid="conversation-selected-moment"
-          className="ml-2 border-b border-l border-border/70 pb-4 pl-4"
-        >
-          <ConversationAssistantWorkItems
-            rows={reviewRows}
-            context={context}
-            assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-          />
+  const nextHistoryChunkKey = () => {
+    const chunkKey =
+      historyChunkIndex === 0 ? segment.key : `${segment.key}:chunk-${historyChunkIndex}`;
+    historyChunkIndex += 1;
+    return chunkKey;
+  };
+  const renderFlowItem = (item: ConversationTurnFlowItem, index: number): ReactNode => {
+    const stageTailIsRunning =
+      segment.workStatus?.state === "running" &&
+      index === segment.flowItems.length - 1 &&
+      (item.kind === "assistantHistory" || item.kind === "assistantWork");
+    const itemKey =
+      item.kind === "userInput" || item.kind === "assistantText"
+        ? `${item.kind}:${item.row.rowId}`
+        : `${item.kind}:${item.rows[0]?.rowId ?? index}`;
+
+    if (reviewing && isAssistantHistoryFlowItem(item)) return null;
+    if (item.kind === "userInput") {
+      const userRow = (
+        <ConversationTurnRow
+          row={item.row}
+          context={context}
+          onEdit={item.row.actions?.canEdit === true ? onEdit : undefined}
+          editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
+        />
+      );
+      return shareSelectionToggle && item.row.rowId === shareSelectionRowId ? (
+        <div key={itemKey} className="relative">
+          {shareSelectionToggle}
+          {userRow}
         </div>
-      )}
-    </Fragment>
-  );
+      ) : (
+        <Fragment key={itemKey}>{userRow}</Fragment>
+      );
+    }
+    if (item.kind === "cuaGroup") {
+      const group = <ConversationCuaGroupRow item={item} context={context} />;
+      if (item.flowKind !== "assistantHistory") return <Fragment key={itemKey}>{group}</Fragment>;
+      return (
+        <CollapsibleContent
+          key={itemKey}
+          data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, nextHistoryChunkKey())}
+          data-history-open={String(open)}
+        >
+          <div className="border-t border-border/50 px-3 py-3 @sm/work-card:px-3.5">{group}</div>
+        </CollapsibleContent>
+      );
+    }
+    if (item.kind === "assistantHistory") {
+      if (!open) return null;
+      const chunkKey = nextHistoryChunkKey();
+      return segment.overview && !segment.overview.requiresAttention ? (
+        <CollapsibleContent
+          key={itemKey}
+          data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, chunkKey)}
+          data-history-open={String(open)}
+        >
+          <div className="border-t border-border/50 px-3 py-3 @sm/work-card:px-3.5">
+            <ConversationWorkPhases
+              rows={item.rows}
+              visibility={context}
+              liveTextPreview={foldedText && { row: foldedText, content: foldedTextNode }}
+              livePreview={
+                expandedLiveRow && {
+                  row: expandedLiveRow,
+                  content: <ConversationLiveProcessRow row={expandedLiveRow} context={context} />,
+                }
+              }
+            >
+              {(rows, isLast) => (
+                <ConversationAssistantWorkItems
+                  rows={rows}
+                  context={context}
+                  stageTailIsRunning={stageTailIsRunning && isLast}
+                  assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+                />
+              )}
+            </ConversationWorkPhases>
+          </div>
+        </CollapsibleContent>
+      ) : (
+        <ConversationAssistantWorkItems
+          key={itemKey}
+          rows={item.rows}
+          context={context}
+          stageTailIsRunning={stageTailIsRunning}
+          assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+          historyContainer={{ chunkKey, open }}
+        />
+      );
+    }
+    if (item.kind === "assistantText") {
+      return (
+        <ConversationTurnRow
+          key={itemKey}
+          row={item.row}
+          context={context}
+          onFork={item.latest && canForkLatestAssistant ? onFork : undefined}
+          onRetry={item.latest && canRetryLatestAssistant ? onRetry : undefined}
+          hideAssistantActions={!item.latest}
+          deferAssistantActions={item.latest}
+          assistantCopyText={item.latest ? assistantCopyText : undefined}
+          assistantPreviewCards={item.latest ? assistantPreviewCards : undefined}
+          assistantPreviewCardsAutoOpenKey={
+            item.latest ? assistantPreviewCardsAutoOpenKey : undefined
+          }
+          assistantCodeCommentCards={item.latest ? assistantCodeCommentCards : undefined}
+          assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+        />
+      );
+    }
+    return (
+      <ConversationAssistantWorkItems
+        key={itemKey}
+        rows={item.rows}
+        context={context}
+        stageTailIsRunning={stageTailIsRunning}
+        assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+      />
+    );
+  };
+
+  const partitioned = partitionWorkSegmentFlowItems(segment.flowItems);
+  const expandedHistoryNodes = open
+    ? partitioned.history.map(({ item, index }) => renderFlowItem(item, index)).filter(Boolean)
+    : [];
 
   return (
     <Collapsible
@@ -655,152 +758,61 @@ function ConversationWorkSegmentFlow({
       // 普通兄弟用外边距保持盒模型，history 的间距放进动画层。
       className="history-message flex flex-col [&>*+*:not([data-slot='collapsible-content'])]:mt-5"
     >
-      {segment.flowItems.map((item, index) => {
-        const stageTailIsRunning =
-          segment.workStatus?.state === "running" &&
-          index === segment.flowItems.length - 1 &&
-          (item.kind === "assistantHistory" || item.kind === "assistantWork");
-        const showHistoryStatus = shouldShowHistoryStatus && index === firstAssistantFlowItemIndex;
-        const itemKey =
-          item.kind === "userInput" || item.kind === "assistantText"
-            ? `${item.kind}:${item.row.rowId}`
-            : `${item.kind}:${item.rows[0]?.rowId ?? index}`;
-        let content: React.ReactNode;
-
-        if (
-          reviewing &&
-          (item.kind === "assistantHistory" ||
-            (item.kind === "cuaGroup" && item.flowKind === "assistantHistory"))
-        ) {
-          content = null;
-        } else if (item.kind === "userInput") {
-          const userRow = (
-            <ConversationTurnRow
-              row={item.row}
-              context={context}
-              onEdit={item.row.actions?.canEdit === true ? onEdit : undefined}
-              editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
-            />
-          );
-          content =
-            shareSelectionToggle && item.row.rowId === shareSelectionRowId ? (
-              <div className="relative">
-                {shareSelectionToggle}
-                {userRow}
-              </div>
-            ) : (
-              userRow
-            );
-        } else if (item.kind === "cuaGroup") {
-          const group = <ConversationCuaGroupRow item={item} context={context} />;
-          if (item.flowKind === "assistantHistory") {
-            const chunkKey =
-              historyChunkIndex === 0 ? segment.key : `${segment.key}:chunk-${historyChunkIndex}`;
-            historyChunkIndex += 1;
-            content = (
-              <CollapsibleContent
-                data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, chunkKey)}
-                data-history-open={String(open)}
-              >
-                <div className="border-b border-border/60 pt-3.5 pb-4">{group}</div>
-              </CollapsibleContent>
-            );
-          } else {
-            content = group;
-          }
-        } else if (item.kind === "assistantHistory") {
-          if (!open) {
-            return (
-              <Fragment key={itemKey}>
-                {showHistoryStatus && historyHeader}
-                {foldedText && item.rows.includes(foldedText) ? foldedTextNode : null}
-              </Fragment>
-            );
-          }
-          const chunkKey =
-            historyChunkIndex === 0 ? segment.key : `${segment.key}:chunk-${historyChunkIndex}`;
-          historyChunkIndex += 1;
-          content =
-            segment.overview && !segment.overview.requiresAttention ? (
-              <CollapsibleContent
-                data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, chunkKey)}
-                data-history-open={String(open)}
-              >
-                <div className="border-b border-border/60 pt-3.5 pb-4">
-                  <ConversationWorkPhases
-                    rows={item.rows}
-                    visibility={context}
-                    liveTextPreview={foldedText && { row: foldedText, content: foldedTextNode }}
-                    livePreview={
-                      expandedLiveRow && {
-                        row: expandedLiveRow,
-                        content: (
-                          <ConversationLiveProcessRow row={expandedLiveRow} context={context} />
-                        ),
-                      }
-                    }
-                  >
-                    {(rows, isLast) => (
-                      <ConversationAssistantWorkItems
-                        rows={rows}
-                        context={context}
-                        stageTailIsRunning={stageTailIsRunning && isLast}
-                        assistantCodeCommentProjectionEnabled={
-                          assistantCodeCommentProjectionEnabled
-                        }
-                      />
-                    )}
-                  </ConversationWorkPhases>
-                </div>
-              </CollapsibleContent>
-            ) : (
-              <ConversationAssistantWorkItems
-                rows={item.rows}
-                context={context}
-                stageTailIsRunning={stageTailIsRunning}
-                assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-                historyContainer={{ chunkKey, open }}
+      {shouldShowHistoryStatus ? (
+        <>
+          {partitioned.leading.map(({ item, index }) => renderFlowItem(item, index))}
+          <ConversationExecutionCard
+            state={segment.workStatus!.state}
+            open={open}
+            reviewing={reviewing}
+            header={
+              <AssistantHistoryStatus
+                segment={segment}
+                open={open}
+                hideToolAction={hideHeaderToolAction}
+                summary={executionCardSummary}
+                momentPicker={
+                  reading &&
+                  !attention && (
+                    <ConversationMomentPicker
+                      flowItems={segment.flowItems}
+                      startedAt={startedAt}
+                      visibility={context}
+                      selected={reviewing ? pin : null}
+                      onSelect={selectMoment}
+                    />
+                  )
+                }
               />
-            );
-        } else if (item.kind === "assistantText") {
-          content = (
-            <ConversationTurnRow
-              row={item.row}
-              context={context}
-              onFork={item.latest && canForkLatestAssistant ? onFork : undefined}
-              onRetry={item.latest && canRetryLatestAssistant ? onRetry : undefined}
-              hideAssistantActions={!item.latest}
-              deferAssistantActions={item.latest}
-              assistantCopyText={item.latest ? assistantCopyText : undefined}
-              assistantPreviewCards={item.latest ? assistantPreviewCards : undefined}
-              assistantPreviewCardsAutoOpenKey={
-                item.latest ? assistantPreviewCardsAutoOpenKey : undefined
-              }
-              assistantCodeCommentCards={item.latest ? assistantCodeCommentCards : undefined}
-              assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-            />
-          );
-        } else {
-          content = (
-            <ConversationAssistantWorkItems
-              rows={item.rows}
-              context={context}
-              stageTailIsRunning={stageTailIsRunning}
-              assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-            />
-          );
-        }
-
-        return (
-          <Fragment key={itemKey}>
-            {showHistoryStatus && historyHeader}
-            {content}
-          </Fragment>
-        );
-      })}
-      {firstAssistantFlowItemIndex < 0 && historyHeader}
-      {liveRow && <ConversationLiveProcessRow row={liveRow} context={context} />}
-      {liveActivity && <ConversationSessionActivityRow activity={liveActivity} />}
+            }
+            reviewPanel={
+              reviewing ? (
+                <ConversationAssistantWorkItems
+                  rows={reviewRows}
+                  context={context}
+                  assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+                />
+              ) : undefined
+            }
+            liveRow={liveRow}
+            liveActivity={liveActivity}
+            context={context}
+            fallbackPhaseText={
+              executionCardSummary.activePhaseTitle ??
+              formatSingleLineNarrationPreview(foldedText?.text)
+            }
+            planSteps={executionCardSummary.planSteps}
+            expandedContent={expandedHistoryNodes.length > 0 ? expandedHistoryNodes : undefined}
+          />
+          {partitioned.trailing.map(({ item, index }) => renderFlowItem(item, index))}
+        </>
+      ) : (
+        <>
+          {segment.flowItems.map((item, index) => renderFlowItem(item, index))}
+          {liveRow && <ConversationLiveProcessRow row={liveRow} context={context} />}
+          {liveActivity && <ConversationSessionActivityRow activity={liveActivity} />}
+        </>
+      )}
     </Collapsible>
   );
 }

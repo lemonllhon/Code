@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 /*
  * Chromium 121+ 一旦在元素上声明非 auto 的 scrollbar-color / scrollbar-width，
@@ -59,4 +61,40 @@ test("全局滚动条样式隔离标准属性回退，并在 base 层启用 8px 
     /\.lcode-panel-scroll-card::-webkit-scrollbar-track\s*\{\s*margin-block:\s*10px;/,
   );
   assert.match(componentSection, /@media\s*\(hover:\s*none\)/);
+});
+
+async function collectUiComponentSources(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectUiComponentSources(fullPath)));
+    } else if (
+      (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) &&
+      !entry.name.includes(".test.")
+    ) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+test("组件源码禁止直接声明 [scrollbar-width:thin] 或 scrollbar-color，避免 Chromium 回退白底箭头滚动条", async () => {
+  const uiSrcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const files = await collectUiComponentSources(uiSrcDir);
+  const offenders: string[] = [];
+
+  for (const file of files) {
+    const content = await readFile(file, "utf8");
+    if (/\[scrollbar-width:thin\]|\bscrollbar-width\s*:\s*thin\b/i.test(content)) {
+      offenders.push(path.relative(uiSrcDir, file));
+    }
+  }
+
+  assert.deepEqual(
+    offenders,
+    [],
+    `组件中不得声明 scrollbar-width: thin（会禁用 ::-webkit-scrollbar）：${offenders.join(", ")}`,
+  );
 });

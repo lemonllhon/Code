@@ -32,7 +32,8 @@ export function ExecuteOutput({
       ref={scroll}
       data-testid="bash-output-scroll"
       data-following={following}
-      className="min-w-0 max-w-full max-h-56 flex-none overflow-auto leading-5 [scrollbar-width:thin]"
+      // 继承 @layer base 透明无箭头细滚动条；不声明标准 thin 属性，避免 Windows Chromium 回退白底箭头条。
+      className="min-w-0 max-w-full max-h-56 flex-none overflow-auto leading-5"
       tabIndex={0}
       onScroll={(event) => {
         const el = event.currentTarget;

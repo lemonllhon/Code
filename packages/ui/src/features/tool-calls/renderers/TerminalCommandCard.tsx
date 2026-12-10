@@ -111,7 +111,8 @@ export function TerminalCommandCard({
               </ControlHintTooltip>
             </div>
           </div>
-          <div className="max-h-48 overflow-auto px-3.5 pb-2.5 [scrollbar-width:thin]">
+          {/* 继承 @layer base 全局 ::-webkit-scrollbar 细透明无箭头滚动条，不声明标准 thin 属性以免 Windows Chromium 回退白底箭头条。 */}
+          <div className="max-h-48 overflow-auto px-3.5 pb-2.5">
             <pre
               className={cn(
                 "font-mono text-ui-sm leading-[1.6] text-foreground",

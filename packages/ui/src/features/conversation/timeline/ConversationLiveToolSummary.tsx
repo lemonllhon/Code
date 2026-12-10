@@ -126,30 +126,34 @@ export function ConversationLiveToolSummary({
   const secondaryText = resolveLiveToolSummarySecondaryText(summary, path, semanticTarget);
   const bashTailLine = !office && shell ? extractRunningBashTailLine(row) : undefined;
   return (
-    <div className="min-w-0">
-      <ToolLayout
-        toolId={row.toolCallId}
-        icon={<Icon className="size-4 shrink-0 text-chat-tool-kind" />}
-        canToggle={false}
-        isRunning={isToolRunning}
-        kindLabel={kindLabel}
-        summaryContentSeparator="·"
-        primaryText={
-          summary?.primaryText ?? (summary && row.status !== "running" ? undefined : status)
-        }
-        secondaryText={secondaryText}
-        statusLabel={runningElapsedNode ?? status}
-        showStatusLabel={Boolean(runningElapsedNode || (summary && row.status !== "running"))}
-        title={summary?.title ?? path ?? semanticTarget}
-      />
+    // 根因：bashTailLine 此前独占第二行渲染，导致命令有无实时输出时折叠态在 1 行与 2 行之间跳动。
+    // 修复依据：将 bashTailLine 与 ToolLayout 放在同一单行（min-h-6）内联截断，全程零高度变化。
+    <div className="flex min-h-6 min-w-0 items-center gap-2">
+      <div className={bashTailLine ? "min-w-0 max-w-[62%] shrink" : "min-w-0 flex-1"}>
+        <ToolLayout
+          toolId={row.toolCallId}
+          icon={<Icon className="size-4 shrink-0 text-chat-tool-kind" />}
+          canToggle={false}
+          isRunning={isToolRunning}
+          kindLabel={kindLabel}
+          summaryContentSeparator="·"
+          primaryText={
+            summary?.primaryText ?? (summary && row.status !== "running" ? undefined : status)
+          }
+          secondaryText={secondaryText}
+          statusLabel={runningElapsedNode ?? status}
+          showStatusLabel={Boolean(runningElapsedNode || (summary && row.status !== "running"))}
+          title={summary?.title ?? path ?? semanticTarget}
+        />
+      </div>
       {bashTailLine && (
-        <div
+        <span
           data-testid="conversation-live-bash-tail"
           title={bashTailLine}
-          className="mt-1 truncate ps-6 font-mono text-ui-xs text-chat-meta"
+          className="min-w-0 flex-1 truncate font-mono text-ui-xs text-chat-meta"
         >
           {bashTailLine}
-        </div>
+        </span>
       )}
     </div>
   );

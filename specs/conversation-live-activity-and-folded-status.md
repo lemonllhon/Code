@@ -384,3 +384,66 @@ sequenceDiagram
     - 6 行长过程旁白在折叠运行态下完整展开展示（第 1 行与第 6 行均完整渲染、单份 DOM 节点不重复），其祖先链在主时间线滚动容器内不存在 3 行 `max-height` 限制、不存在 `overflow-hidden` 裁切，也不存在 `conversation-folded-live-tail` / `conversation-folded-live-narration` / `translate3d` 滚屏包装；
     - 当 6 行长旁白被 1 行短旁白替换时，工作段高度立即自然收缩（不维持此前峰值高度占位）；
     - 展开工作头与整轮完结后展示正常，控制台零报错。
+
+## 2026-12-10（续八）：主题自适应统一执行卡片（折叠态稳高 + 展开态无上限）
+
+现场对齐确认：造成贴底跟随态下上方历史内容反复「输出多就往上顶、输出少就往下掉」的根因，是折叠态把长度剧烈波动、且新旧互相顶替的多行过程旁白（`foldedText`）与会撑高到 2 行的 `bashTailLine` 直接暴露在时间线末尾。按用户认可的统一执行卡片形态，将工作段折叠态与展开态收口为**主题自适应统一执行卡片**，无需高水位锁与 3 行滚屏裁切即可自然消除上下抽动。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Seg as ConversationTurnWorkSegment (UI 投影)
+  participant Model as buildConversationExecutionCardModel (纯函数)
+  participant Card as ConversationExecutionCard (统一执行卡片)
+  participant Live as ConversationLiveProcessRow / ActivityRow (单行槽位)
+  participant Phases as ConversationWorkPhases (展开态无上限)
+  Seg->>Model: 汇总主代理非 Todo 工具步数、分类计数（检索/命令/编辑/Git/子代理）与最新 TodoWrite 清单
+  Model-->>Card: ExecutionCardSummary（零副作用、Desktop 与 Mobile Web 共用）
+  alt 折叠态（!open && !reviewing）
+    Card->>Card: 固定 1 行顶栏（状态图标 + 标题 + 步数/分类胶囊 + 用时胶囊 + 展开箭头 + 时刻）
+    opt running === true
+      Card->>Live: 固定 1 行实时进展栏（min-h-9，始终挂载：工具含行内截断 bashTail / 思考 / 等待 / 阶段单行摘要）
+      opt planSteps.length > 0
+        Card->>Card: 稳定任务清单区（进行中旋转加粗 / 已完成勾选 / 待办圆圈，推进不增减行数）
+      end
+    end
+    Note over Card: 折叠态不渲染多行过程旁白，高度自然恒定（Δ=0px），上方历史消息纹丝不动
+  else 展开态（open === true）
+    Card->>Phases: 在卡片下半部按时间顺序展开完整工作阶段、无行数上限过程旁白、思考与工具卡片
+  end
+```
+
+- **纯投影模型所有者**（`packages/ui/src/features/conversation/timeline/conversationExecutionCardModel.ts`）：
+  - `buildConversationExecutionCardModel(rows)` 从 `segment.assistantHistoryRows` 纯函数派生：
+    - `totalSteps` / `completedSteps`：统计主代理非 `TodoWrite`/`TodoRead` 工具调用数（已完成包含 `success` / `error` / `cancelled` / `deferred`）；
+    - `categories`：复用 `resolveToolCallIdentity`（`@lcode/shared` 工具家族）归类并按固定顺序输出非零计数：
+      - `search`（`file-read`、`search`、`session-context`、`explore` → 检索）
+      - `command`（`shell` 含 `Bash`/`BashBatch`、`node-repl` → 命令，适配 `lcode-execd` 语义，不标「终端」）
+      - `edit`（`file-write` → 编辑）
+      - `git`（`git` → Git）
+      - `agent`（`agent` → 子代理）
+    - `planSteps`：提取最近一次成功/有效的 `TodoWrite` 主代理清单（复用 `extractPlanStepsFromToolInput` + `isMainAgentToolProjectionSource`）；
+    - `activePhaseTitle`：当前 `in_progress` 的计划步骤标题（如有）。
+  - `formatSingleLineNarrationPreview(text)`：将任意多行过程旁白折叠空白为单行预览文本，供折叠运行态在无 `liveRow`/`liveActivity` 时作为固定 1 行兜底文案使用，绝不撑高第二行。
+- **UI 卡片与单行进展所有者**（`ConversationExecutionCard.tsx`、`ConversationHistoryTrigger.tsx`、`ConversationTurnGroup.tsx`、`ConversationLiveToolSummary.tsx`、`packages/ui/src/shared/i18n/locales/conversationHistory.ts`）：
+  - **严格遵循 `DESIGN.md` 全 8 套主题自适应**：卡片表面、边框、分类胶囊、计时胶囊与任务清单全部使用语义 token（`bg-card`、`bg-surface`、`border-border`、`text-foreground`、`text-chat-tool-target`、`text-chat-tool-kind`、`text-chat-meta`、`text-success`、`text-warning`、`text-destructive`）和 `text-ui-*` 字号，禁止硬编码任何色值与 `text-xs`/`text-sm`。
+  - **顶栏兼容契约**：
+    - `ConversationHistoryTrigger` 保留既有 props 兼容（供只读分享页 `ConversationShareReadonlyTimeline` 与主题排版回归夹具消费），支持可选卡片模式（`variant="card"`）展示状态图标、标题（`button[data-history-open] > span` 保持首个 `<span>` 高对比度标题）、步数/分类胶囊（移动端 390px 经 `@container/work-card` 隐藏次级分类胶囊防折行溢出）、右侧计时胶囊（置于 `button[data-history-open]` 内确保失焦可见态 1Hz 文本推进与整行可点击）以及展开箭头 `>`、`HistoryWarning` 告警按钮和 `ConversationMomentPicker`。
+    - 卡片外框零水平内边距、顶栏按钮左对齐贴齐卡片左缘，保持与正文列左缘对齐且顶栏按钮与「时刻」按钮垂直居中对齐。
+  - **折叠态固定高度与单行 `bashTailLine`**：
+    - 折叠运行态下**不再**把多行过程旁白渲染在折叠区外；改为在卡片内常驻单行实时进展栏（`min-h-9`，始终存在不因流式旁白暂隐而消失），按 `liveRow → liveActivity → 单行阶段/旁白摘要` 优先级渲染，任何阶段切换纵向高度变化均为 `0px`。
+    - `ConversationLiveToolSummary` 中的 `bashTailLine`（`data-testid="conversation-live-bash-tail"`）改为与 `<ToolLayout>` 同行内联 `truncate` 展示（保持 `min-h-6` 单行），避免 Bash 输出出现/消失时把单行进展栏撑成两行。
+    - 仅当存在 `TodoWrite` 计划步骤时，折叠运行态在进展栏下方渲染稳定结构化任务清单（`data-testid="conversation-work-card-checklist"`）。
+  - **展开态无上限**：点击卡片顶栏 `>` 后，在卡片下半部展开 `ConversationWorkPhases` / `ConversationAssistantWorkItems`，完整呈现所有阶段、无行数上限的过程旁白（`liveTextPreview` 与阶段内正文）、思考与工具卡片。历史已完成轮次折叠时只显示紧凑 1 行顶栏。
+  - **不改协议与投影**：Desktop（`desktop-continuous`）与手机 Web（`web-remote-replayable`）完全共享同一纯函数模型与卡片组件。
+
+### 验收
+
+- **L13**：
+  - 单元单测（`conversationExecutionCardModel.test.ts` + `conversationToolLiveSummary.test.ts`）：验证工具步数（`completed/total`）、分类统计（`search`/`command`/`edit`/`git`/`agent`，忽略 `TodoWrite` 与子代理镜像工具）、最新 `TodoWrite` 清单提取、单行旁白压缩及中英文文案键完整。
+  - 浏览器 Playwright E2E 验证（桌面 `1280px` 与移动 `390px`，覆盖素笺褐/暗夜黑/草木灰等主题）：
+    - 折叠运行态渲染统一执行卡片（`conversation-work-card`），顶栏展示步数/分类胶囊（`检索`/`命令`）与实时计时胶囊；存在 `TodoWrite` 时展示稳定清单（`conversation-work-card-checklist`）；
+    - 从 6 段长旁白 + 运行中 Bash（含 `bashTailLine`）切换到 1 行短旁白、再切换到 `waitingForModel` 全程中，折叠卡片高度变化 ≤ 1px，上方用户消息 `y` 坐标位移 ≤ 1px（无上下跳动）；
+    - 点击顶栏展开后，在卡片内部可见完整无行数上限的过程旁白（第 1 行到第 6 行完整渲染无裁切），且命令卡/输出卡内部滚动条计算样式 `scrollbarWidth === "auto"`（无白色原生带箭头滚动条）；
+    - 整轮结束后卡片收口为紧凑单行顶栏，下方呈现正式回复，控制台零报错；既有 `conversation-live-progress-clocks`、`conversation-history-diagnostics`、`conversation-theme-typography`、`conversation-reading-preview`、`conversation-work-moment-folding` 全部通过。

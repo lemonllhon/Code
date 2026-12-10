@@ -132,7 +132,7 @@ function InlineCodeContent({
   }
 
   return (
-    <div className="max-h-60 overflow-auto rounded-xl border border-border/80 bg-card [scrollbar-width:thin]">
+    <div className="max-h-60 overflow-auto rounded-xl border border-border/80 bg-card">
       <CodeBlock code={preview.content} language={preview.language} appTheme={theme} />
     </div>
   );

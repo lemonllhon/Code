@@ -24,6 +24,10 @@
     - 外层 `rounded-2xl` 卡片轨道增加 `margin-block: 10px` 上下圆角安全内缩，避免滑块顶破卡片圆角。
 - **既有契约保持不变**：
   - 保留 `ConversationTimeline`、`WorkspaceShellLayout` 等处的 `[scrollbar-gutter:stable]` 防抖布局与 `MarkdownTable` 表格横向滚动条行为；不新增 React 状态或运行时监听。
+- **组件级禁止直接声明 `scrollbar-width: thin`（2026-12-10 补充）**：
+  - 现场截图确认：命令卡片与工具输出卡片（`TerminalCommandCard`、`ExecuteOutput`、`tool.tsx`、`ToolCallBody`、`BuiltinUtilityToolRenderer` 共 5 个文件 11 处）在容器上写了 Tailwind 类 `[scrollbar-width:thin]`，导致 Chromium 121+（Windows Electron）对这些容器禁用全局 `*::-webkit-scrollbar*` 规则并回退成白底 + 上下箭头原生滚动条，破坏素笺褐等全部主题一致性。
+  - 规则：`packages/ui/src/` 下任何组件/样式文件均不得在 `@supports not selector(::-webkit-scrollbar)` 之外声明 `[scrollbar-width:thin]`、`scrollbar-width: thin` 或 `scrollbar-color:`（仅允许在刻意隐藏滚动条时使用 `scrollbar-width: none` 并配 `::-webkit-scrollbar` 隐藏）。
+  - 守卫：[styles.scrollbar.test.ts](../packages/ui/src/styles/styles.scrollbar.test.ts) 增加递归源码扫描单测，防止任何组件回归；E2E 校验 `TerminalCommandCard` / `ExecuteOutput` 计算样式 `scrollbarWidth === "auto"`。
 
 ## 验收场景
 

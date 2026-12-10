@@ -264,9 +264,13 @@ test(
     await warning.focus();
     await hint.waitFor();
     await page.keyboard.press("Escape");
-    await page.getByText("Checking the baseline before the release.", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByText("Checking the baseline before the release.", { exact: true }).count(),
+      0,
+    );
     assert.equal(await history.getAttribute("data-history-open"), "false");
     await history.click();
+    await page.getByText("Checking the baseline before the release.", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Verify release baseline", exact: true }).click();
     await page.evaluate(() => window.__advanceReadingWork());
     const mirrorCommand = /node scripts\/verify-release\.mjs --mirror/;
