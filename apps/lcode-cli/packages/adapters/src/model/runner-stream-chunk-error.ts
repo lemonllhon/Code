@@ -44,7 +44,12 @@ export async function handleStreamErrorEvent(
         ),
       }
     : input.statusContext;
-  const classified = classifyModelFailure(error, input.input.request.abortSignal);
+  // 原因：consumeStreamAttempt 把 input.request 换成了单次 attemptRequest（其 abortSignal 归
+  // attemptAbortController 所有），而 publishRetryScheduledStatus 会在 settleAttempt 中主动 abort 旧
+  // attempt 以关闭旧流；若沿用 attempt 信号执行退避 sleep，所有流式可重试错误都会在 4ms 内误报 cancelled。
+  // 修复依据：外层调用方取消信号与单次 attempt 清理信号分离，重试资格与退避等待只监听调用方信号。
+  const requestAbortSignal = input.requestAbortSignal ?? input.input.request.abortSignal;
+  const classified = classifyModelFailure(error, requestAbortSignal);
   const speedFailure = speedFailureAttributionForAttempt(
     input.input.request,
     input.input.resolved,
@@ -55,14 +60,14 @@ export async function handleStreamErrorEvent(
     classified.statusCode,
     getResponseHeaders(unwrapRetryError(error)),
     input.emittedRetryBoundaryEvent,
-    input.input.request.abortSignal?.aborted,
+    requestAbortSignal?.aborted,
   );
   if (shouldReportRoutingFailure(classified.routing, input.emittedRetryBoundaryEvent))
     await input.input.resolved.observeRoutingFailure?.(
       classified.statusCode,
       getResponseHeaders(unwrapRetryError(error)),
       input.emittedRetryBoundaryEvent,
-      input.input.request.abortSignal?.aborted,
+      requestAbortSignal?.aborted,
     );
   const failure: ClassifiedModelFailure = classified;
   const responseHeaders = sanitizeModelNetworkHeaders(getResponseHeaders(unwrapRetryError(error)));
@@ -80,7 +85,7 @@ export async function handleStreamErrorEvent(
   const rotateApiKey = canRotateApiKey({
     apiKeyAttempt: input.apiKeyAttempt,
     error,
-    signal: input.input.request.abortSignal,
+    signal: requestAbortSignal,
     outputCommitted: input.emittedRetryBoundaryEvent,
     retryBudget: input.input.request.modelRetryBudget,
     attempt: input.retryBudgetAttempt,
@@ -195,9 +200,9 @@ export async function handleStreamErrorEvent(
   // Note: AI SDK can surface pre-output APICallError as an error chunk;
   // retry it here so protocol clients still receive the normal apiRetry status updates.
   try {
-    await sleep(delayMs, input.input.request.abortSignal);
+    await sleep(delayMs, requestAbortSignal);
   } catch (sleepError) {
-    const sleepFailure = classifyModelFailure(sleepError, input.input.request.abortSignal);
+    const sleepFailure = classifyModelFailure(sleepError, requestAbortSignal);
     // SSE error chunk 在 helper 内等待 retry；取消发生时 iterator 仍存在，
     // 外层仅按 iterator 判断会误记为 stream。先在真实等待边界写入 connect 事实。
     await publishModelStatus(
@@ -230,7 +235,7 @@ export async function handleStreamErrorEvent(
       consumedRetryAttempts: input.retryBudgetAttempt,
       failure,
       logger: input.input.logger,
-      request: input.input.request,
+      request: { ...input.input.request, abortSignal: requestAbortSignal },
       resolved: input.input.resolved,
     },
     toAdapterError(error, failure, statusContext, input.attempt, {

@@ -175,3 +175,26 @@ flowchart LR
 - `pnpm architecture:check --changed`：通过，新违规 0、baseline 0；根和 CLI 的本次文件格式检查通过，`git diff --check` 通过。
 - `node scripts/build-auth-plugin-worker.mjs`、`node scripts/licenses.mjs notices` 已执行；`readVerifiedNotices()` 校验当前清单通过。改动模块为 provider、provider-node、lcode-cli；源码和测试共 +1518/-332，净 +1186 行（不含生成 worker、许可清单和文档）。
 - 不更改 UI/Host 的业务所有权、owner/lease、手机恢复或数据库结构。模型选型 owner 为 Runtime，重试 owner 为 adapter；状态顺序见前述图。没有真实账号请求、线上客户端复测或真实 Git 网络操作。未经证实的 GPT 上游原因仍待现场原始终态证据。
+
+### 流式错误块重试中止信号隔离与 Responses 历史推理投影（2026-12-11）
+
+1. **流式 `error` chunk 重试与单次 attempt 中止信号隔离（单一所有者）**：
+   - `runStreamText` 中外层调用方取消信号（`input.request.abortSignal`）由逻辑请求/Turn 持有；`attemptAbortController.signal` 仅归单次物理尝试持有，用于空闲超时与重试前关闭旧流（`closeAttemptBeforeRetryYield`）。
+   - `consumeStreamAttempt` 向 `handleStreamChunk` / `handleStreamErrorEvent` 透传外层 `requestAbortSignal`；在 `publishRetryScheduledStatus` 结算并主动中止旧 `attemptAbortController` 后，退避 `sleep`、取消分类、API Key 轮换与 failover 判定必须只监听外层 `requestAbortSignal`，禁止监听已被本轮清理中止的 `attemptAbortController.signal`，避免所有流式可重试错误在调度重试后立即自杀为 `model_request_cancelled`。
+   - 外层调用方主动取消时，`requestAbortSignal` 仍立即中断退避并按 `Cancelled` 终态收口。
+
+```text
+attempt #1 error chunk (retryable 500/429)
+  → settleAttempt() aborts attemptAbortController (#1) & closes old stream
+  → publishRetryScheduledStatus (nextAttempt=2)
+  → sleep(delayMs, outer requestAbortSignal)   # 仅响应调用方取消，不受 #1 清理影响
+  → loop enters attempt #2 with fresh attemptAbortController (#2)
+```
+
+2. **OpenAI Responses 线缆投影边界过滤不可表达的非 OpenAI 历史推理块**：
+   - 会话规范历史（`SessionStore` / `Runtime`）继续完整保留供应商无关的历史 `reasoning` 块，便于切回 Anthropic / Chat Completions 等协议时复用。
+   - 在 `@lcode/adapters` 的 `openai-responses` 线缆投影边界（`toAiSdkMessages`），对于既无 `openai`/`azure` `itemId` 又无 `reasoningEncryptedContent` 的非 OpenAI 推理块，以及 `store === false` 且缺少 `reasoningEncryptedContent` 的推理块，直接跳过投影而不传入 `@ai-sdk/openai`，消除每次请求重复产生几十条 `Non-OpenAI reasoning parts are not supported` / `store is false` 的 `model.sdk.warning` 与冗余 `JSON.stringify` 开销；出站请求体与原有线缆语义完全一致。
+
+3. **验收**：
+   - 合成 SSE 在首事件前返回可重试 `error` chunk（如 HTTP 500 并发限流或 429），断言 attempt #1 清理中止旧流后能正常完成退避并进入 attempt #2 成功返回，不会误报 `model_request_cancelled`；外层 `abortSignal` 在退避前或退避中取消时仍立即终止为 `Cancelled`。
+   - 含非 OpenAI 纯文本推理块与 `store=false` 无密文推理块的历史经 `openai-responses` 投影后，既不丢失正文/工具调用，也不会触发 `@ai-sdk/openai` 的 `Non-OpenAI reasoning parts are not supported` 警告；`anthropic-messages` 与 `openai-chat-completions` 仍完整保留原有推理块。

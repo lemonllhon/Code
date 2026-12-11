@@ -27,6 +27,8 @@ export interface StreamChunkInput {
   };
   pendingRetrySafeEvents: ModelStreamEvent[];
   repairThinkingSignatureRejection: (error: unknown) => boolean;
+  /** 外层调用方取消信号；与单次 attemptAbortController 解耦，防止重试前清理旧流误杀退避等待。 */
+  requestAbortSignal?: AbortSignal;
   retryBudgetAttempt: number;
   requestHeaderCount: number;
   requestHeaders: Record<string, string>;

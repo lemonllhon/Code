@@ -131,3 +131,46 @@ test("C12: foreground preemption via cancelPending clears cooldown, while real f
   await afterCooldown;
   assert.equal(failed.state, "ready");
 });
+
+test("contention yield via cancelPending({ keepCooldown: true }) aborts pending work while keeping cooldown and preserving ready candidates", async () => {
+  const slot = new BackgroundCompactCandidate<string>();
+  let aborted = false;
+  const work = slot.start(
+    identity,
+    async (signal) =>
+      new Promise<string>((_resolve, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            aborted = true;
+            reject(new Error("aborted"));
+          },
+          { once: true },
+        );
+      }),
+    20_000,
+  );
+  assert.ok(work);
+  assert.equal(slot.cancelPending({ keepCooldown: true }), true);
+  await work;
+  assert.equal(aborted, true);
+  assert.equal(slot.state, "idle");
+  assert.equal(
+    slot.consumeDeferral(),
+    false,
+    "contention yield should not trigger immediate deferral",
+  );
+  assert.equal(slot.isCoolingDown(25_000), true, "contention yield must keep 5m cooldown");
+  assert.equal(
+    slot.start(identity, async () => "blocked-by-cooldown", 25_000),
+    undefined,
+  );
+
+  // Ready candidate is untouched by cancelPending
+  const readyWork = slot.start(identity, async () => "ready-summary", 20_000 + 5 * 60_000);
+  assert.ok(readyWork);
+  await readyWork;
+  assert.equal(slot.state, "ready");
+  assert.equal(slot.cancelPending({ keepCooldown: true }), false);
+  assert.equal(slot.state, "ready");
+});

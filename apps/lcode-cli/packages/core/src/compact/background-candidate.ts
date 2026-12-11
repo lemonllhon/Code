@@ -55,14 +55,19 @@ export class BackgroundCompactCandidate<T> {
       },
     );
   }
-  cancelPending(): void {
-    if (!this.pending || this.pending.ready) return;
+  cancelPending(options?: { keepCooldown?: boolean }): boolean {
+    if (!this.pending || this.pending.ready) return false;
     this.pending.controller.abort();
     this.pending = undefined;
+    if (options?.keepCooldown === true) {
+      // 原因：轮中并发/限流竞争触发的让路必须保留 5 分钟冷却期，防止下一步工具调用立刻重启后台压缩再次撞限流。
+      return true;
+    }
     // 根因：cancelPending 是前台开始/抢占时的主动让路而非失败或已消费完成；
     // 保留 lastStartedAt 会导致 5 分钟内的 mid_turn 后台预压缩被误判冷却并退化为前台同步阻塞。
     this.lastStartedAt = undefined;
     this.deferred = true;
+    return true;
   }
   consumeDeferral(): boolean {
     const result = this.deferred;

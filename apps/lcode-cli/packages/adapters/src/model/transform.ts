@@ -22,6 +22,11 @@ import {
   toolResultHasVideoMedia,
 } from "./tool-result-media-projection.js";
 import { dataUrlToDataContent, unsupportedInputMediaText } from "./media-transform-policy.js";
+import {
+  resolveOpenAiResponsesReasoningPolicy,
+  shouldSkipReasoningBlockForOpenAiResponses,
+  type OpenAiResponsesReasoningPolicy,
+} from "./openai-responses-reasoning-projection.js";
 import { normalizeOpenAiCompatibleSystemMessages } from "./system-message-compat.js";
 import { toAiSdkUserContent } from "./transform-user-content.js";
 
@@ -42,7 +47,7 @@ type AiSdkProviderOptions = NonNullable<
   Extract<AiSdkModelMessage, { role: "system" }>["providerOptions"]
 >;
 type AiSdkAssistantTransformOptions = AiSdkMessageTransformOptions & {
-  stripOpenAiResponsesStoredReasoning?: boolean;
+  openAiResponsesReasoningPolicy: OpenAiResponsesReasoningPolicy;
 };
 
 export function toAiSdkMessages(
@@ -53,8 +58,7 @@ export function toAiSdkMessages(
     options.providerKind === "openai-compatible" || options.mergeLeadingSystemMessages
       ? normalizeOpenAiCompatibleSystemMessages(messages)
       : messages;
-  const shouldStripOpenAiResponsesStoredReasoning =
-    shouldStripStoredReasoningForOpenAiResponsesStatelessReplay(options);
+  const openAiResponsesReasoningPolicy = resolveOpenAiResponsesReasoningPolicy(options);
 
   const transformedMessages: AiSdkModelMessage[] = [];
   let pendingToolMediaParts: Extract<AiSdkUserContent, unknown[]> = [];
@@ -92,7 +96,7 @@ export function toAiSdkMessages(
           role: "assistant",
           content: toAiSdkAssistantContent(message.content, message.toolCalls, {
             ...options,
-            stripOpenAiResponsesStoredReasoning: shouldStripOpenAiResponsesStoredReasoning,
+            openAiResponsesReasoningPolicy,
           }),
           ...providerOptionsForCacheControl(message.cacheControl),
         });
@@ -301,11 +305,11 @@ function contentBlockToAiSdkAssistantParts(
 
     case "reasoning": {
       if (
-        options.stripOpenAiResponsesStoredReasoning === true &&
-        hasOpenAiStoredReasoningItemId(block.providerOptions)
+        shouldSkipReasoningBlockForOpenAiResponses(
+          block.providerOptions,
+          options.openAiResponsesReasoningPolicy,
+        )
       ) {
-        // 部分 Responses 兼容端点不支持无 previousResponseId 时回放 store=true 的
-        // reasoning item_reference；只在 Responses 无状态回放边界丢弃该引用，避免工具结果续轮变成 5xx。
         return [];
       }
       // 没有正文和 provider 元数据的流式 reasoning 空壳会在历史回放时被
@@ -334,18 +338,6 @@ function contentBlockToAiSdkAssistantParts(
   }
 }
 
-function shouldStripStoredReasoningForOpenAiResponsesStatelessReplay(
-  options: AiSdkMessageTransformOptions,
-): boolean {
-  if (options.providerKind !== "openai") return false;
-  if (resolveApiFormat(options) !== "openai-responses") return false;
-  const openaiOptions = objectRecord(options.providerOptions?.openai);
-  if (typeof openaiOptions.previousResponseId === "string") return false;
-  if (typeof openaiOptions.conversation === "string") return false;
-  if (openaiOptions.store === false) return false;
-  return true;
-}
-
 function resolveApiFormat(options: AiSdkMessageTransformOptions): string | undefined {
   if (typeof options.apiFormat === "string") return options.apiFormat;
   const apiFormat = options.providerOptions?.apiFormat;
@@ -372,17 +364,6 @@ function projectToolNameForProvider(
   // OpenAI-compatible wire 不可靠接受空 function name，但历史中的原始
   // 名称仍需保留给 Anthropic 回放；占位值只在 provider 投影边界生成。
   return options.providerKind === "anthropic" ? toolName : "empty_tool_name";
-}
-
-function hasOpenAiStoredReasoningItemId(providerOptions: unknown): boolean {
-  const openaiOptions = objectRecord(objectRecord(providerOptions).openai);
-  return typeof openaiOptions.itemId === "string" && openaiOptions.itemId.length > 0;
-}
-
-function objectRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 function providerOptionsForCacheControl(

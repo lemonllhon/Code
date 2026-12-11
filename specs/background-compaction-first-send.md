@@ -79,3 +79,22 @@ sequenceDiagram
 基线远端新鲜度检查因 SSH 连接关闭未完成；以当前本地检出源码验证。外层 Node 24.21.0，CLI Turbo 内层仍有本机 pnpm 使用 Node 24.14.1 和既有 workspace lockfile 图警告，未改工具链配置。安装版体验由用户构建后验证；真实 API、真实手机、macOS/Linux 实机、取消后供应商准入释放和真实首发耗时未测。合成跨平台资源检查不能替代上述实机验收。
 
 提交检查发现现有 HEAD 的根 package.json 指纹已过期；使用仓库生成器同步根与 bootstrap manifest 的两条输入指纹。第三方声明正文和许可审核基线无差异。
+
+### 轮中后台压缩在前台并发/限流竞争时主动让路（2026-12-11）
+
+- **问题**：轮中软预算触发 `mid_turn` 后台压缩（`compact.background.started`）后，前台主回合（`main_turn`）与后台摘要并发发往同一供应商；在用户并发配额较低的上游端点上，主回合可能收到可重试的 `429` 或 `5xx`（如 `Concurrency limit exceeded for user`）。若后台压缩继续占槽，主回合后续重试仍会持续撞限流。
+- **规则（单一所有者 `Runtime.backgroundCompact`）**：
+  1. 主回合 `recordModelNetworkStatus` 在收到可重试的并发/限流/服务端失败事件（`model_request_failed` 且 `retryable === true`，`reason` 为 `rate_limited` / `server_error` 或状态码为 `429` / `>= 500`）时，若存在在途后台压缩（`backgroundCompact.state === "pending"`），立即同步取消该后台压缩（记录 `compact.background.cancelled`，`reason: "foreground_contention"`），在主回合重试退避结束前释放上游并发槽。
+  2. 该让路取消保留原 5 分钟冷却期（`cancelPending({ keepCooldown: true })`），确保后续轮中软预算步骤通过既有 `mid_turn_background_cooldown` 分支继续非阻塞放行、不再反复与主回合争抢并发；触达 `softSyncCeiling` 或硬容量上限时仍按原同步压缩兜底。
+  3. 仅取消在途未就绪（`pending`）候选；已就绪（`ready`）的摘要候选不受影响。不改变模型选项、不新增队列或第二份调度器。
+
+```text
+main_turn model_request_failed (retryable 429 / 5xx)
+  → Runtime.backgroundCompact (single owner, state === "pending")
+  → cancelPending({ keepCooldown: true }) + log compact.background.cancelled (foreground_contention)
+  → 后台摘要立即 abort 释放上游并发槽 → main_turn 退避后重试成功
+```
+
+- **验收**：
+  - `BackgroundCompactCandidate.cancelPending({ keepCooldown: true })` 中止在途候选且保持 `isCoolingDown() === true`；默认 `cancelPending()` 仍维持原有清冷却行为；对 `ready` 候选为 no-op。
+  - 主回合收到可重试 500/429 时立即取消在途后台压缩并记录 `foreground_contention`；收到不可重试错误（如 401）或非竞争取消时不误取消。

@@ -112,6 +112,7 @@ export async function* consumeStreamAttempt(
           resolved: state.resolved,
         },
         pendingRetrySafeEvents: state.pendingRetrySafeEvents,
+        requestAbortSignal: input.request.abortSignal,
         requestHeaderCount: state.requestHeaderCount,
         requestHeaders: state.requestHeaders,
         repairThinkingSignatureRejection,

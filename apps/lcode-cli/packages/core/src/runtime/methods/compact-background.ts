@@ -8,6 +8,7 @@ import {
   shouldAutoCompact,
   traceContextToLogContext,
   type Model,
+  type ModelNetworkStatusEvent,
   type SessionEvent,
   type TraceContext,
 } from "../deps.js";
@@ -340,6 +341,30 @@ export function maybeDeferMidTurnSoftBudgetCompact(
     module: "core.runtime",
     reason: pendingAlready ? "mid_turn_background_pending" : "mid_turn_background_started",
     softSyncCeiling,
+  });
+  return true;
+}
+
+export function yieldPendingBackgroundCompactOnForegroundContention(
+  runtime: AgentRuntimeInternal,
+  event: ModelNetworkStatusEvent,
+): boolean {
+  if (event.type !== "model_request_failed" || event.retryable !== true) return false;
+  const isContentionFailure =
+    event.reason === "rate_limited" ||
+    event.reason === "server_error" ||
+    event.statusCode === 429 ||
+    (event.statusCode !== undefined && event.statusCode >= 500);
+  if (!isContentionFailure || runtime.backgroundCompact?.state !== "pending") return false;
+  // 原因：轮中软预算后台摘要与主回合共享上游并发配额；主回合遭遇可重试 429/5xx 竞争时
+  // 立即中止在途后台摘要并保留冷却期，避免后续重试持续撞限流或在下一步立刻重起竞争。
+  if (!runtime.backgroundCompact.cancelPending({ keepCooldown: true })) return false;
+  runtime.logger?.info("Background compact cancelled", {
+    event: "compact.background.cancelled",
+    failureReason: event.reason,
+    module: "core.runtime",
+    reason: "foreground_contention",
+    statusCode: event.statusCode,
   });
   return true;
 }

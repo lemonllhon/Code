@@ -18,6 +18,7 @@ import { createStreamingToolCoordinator } from "./streaming-tool-coordinator.js"
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { querySourceForTask } from "./turn-model-step-usage.js";
 import { estimateCurrentModelInputTokens } from "./compact.js";
+import { yieldPendingBackgroundCompactOnForegroundContention } from "./compact-background.js";
 import {
   resolveModelStepMaxOutputTokens,
   resolveNormalRequestMaxOutputTokens,
@@ -233,6 +234,9 @@ async function runModelBackedTurnStepImpl(
     }
     if (event.type === "model_stream_stalled" || event.type === "model_request_failed") {
       latestFailedModelRequestId = event.requestId;
+      if (event.type === "model_request_failed") {
+        yieldPendingBackgroundCompactOnForegroundContention(this, event);
+      }
     }
   };
 
