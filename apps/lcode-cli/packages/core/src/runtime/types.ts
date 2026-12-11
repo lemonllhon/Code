@@ -1,5 +1,6 @@
 import type { RuntimeInputPresentation, ToolOperationAdmissionPort } from "@lcode/contracts";
 import type { ProjectNativeRequest, ProjectNativeResult } from "@lcode/shared";
+import type { ProjectPromptConfigPort } from "../tool/handlers/manage-prompt-config.js";
 /* eslint-disable max-lines -- Runtime 类型集中承载 core/runtime 对外结构，拆分需要单独迁移。 */
 import type {
   AgentExecutionTelemetryPort,
@@ -443,6 +444,7 @@ export interface AgentRuntimeDeps {
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   artifactStore?: ToolArtifactStorePort;
   automationPort?: AutomationPort;
+  projectPromptConfig?: ProjectPromptConfigPort;
   contextSourcePort?: ContextSourcePort;
   eventSink?: SessionEventSink;
   logger?: Logger;

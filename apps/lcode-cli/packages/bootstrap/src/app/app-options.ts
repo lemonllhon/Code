@@ -168,6 +168,7 @@ export interface LCodeAppOptions {
   uiLocale?: UiLocale;
   onWorkflowEvent?: (event: WorkflowEvent) => void | Promise<void>;
   automationPort?: AutomationPort;
+  projectPromptConfig?: AgentRuntimeDeps["projectPromptConfig"];
   /** 每次独立用户任务开始前解析当前 Host 选择，不缓存首次结果。 */
   resolveBashShellSelection?: (
     traceContext: TraceContext,

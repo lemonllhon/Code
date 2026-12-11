@@ -42,6 +42,10 @@ export const CAPABILITY_TOOL_GROUPS = {
     ],
     terms: /workflow|工作流|编排/iu,
   },
+  "prompt-config": {
+    names: ["ManagePromptConfig"],
+    terms: /\/learn\b|\bprompt[- ]config(?:uration)?\b|提示词配置/iu,
+  },
   automation: {
     names: ["CronCreate", "CronList", "CronUpdate", "CronDelete"],
     // 收紧词边界，避免 ToolScheduler / scheduleTools / system-reminder 误激活定时任务组。

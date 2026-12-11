@@ -13,11 +13,9 @@ export {
   registerServiceResourceDisposer,
   disposeResourceSteps,
 } from "#src/foundation/lifecycle/serviceResourceLifecycle.js";
-export {
-  installProjectNativeRoutingOwner,
-  prepareNativeProjectContext,
-  getProjectNativeRoutingOwner,
-} from "#src/domains/session/agent-host/projectNativeOwner.js";
+import { createProjectPromptResolver } from "#src/domains/session/agent-host/projectPromptHost.js";
+export { attachProjectPromptSettingsRelay, createProjectPromptSettingsRelay, PROJECT_PROMPT_SETTINGS_CHANNEL, type ProjectPromptSettingsRelay } from "#src/domains/session/agent-host/projectPromptHost.js";
+export { installProjectNativeRoutingOwner, prepareNativeProjectContext, getProjectNativeRoutingOwner } from "#src/domains/session/agent-host/projectNativeOwner.js";
 /* eslint-disable max-lines -- host process 服务注册和启动装配需要集中维护，拆散后会更难追踪依赖注入顺序 */
 // Node.js service implementations — NOT safe to import in browser code
 import { readFileSync } from "node:fs";
@@ -2246,7 +2244,11 @@ export function createLocalServices(options: {
         ?.sourceFolderPaths ?? [scope.workspacePath]
     );
   };
+  const fileService = createFileService({
+    workspaceFileSearchFilter: options?.workspaceFileSearchFilter,
+  });
   const lcodeAgentService = createLCodeAgentService({
+    resolveProjectPromptConfig: createProjectPromptResolver(fileService, settingService, isDesktopAttachedRemote ? () => services : undefined),
     resolveGitCredential: createHostGitCredentialResolver(gitManagementOwner, gitSourceDirectories),
     resolveGitContext: createHostGitContextProvider(gitManagementOwner, gitSourceDirectories),
     resolveGitAccount: createHostGitAccountOperator(gitManagementOwner, gitSourceDirectories),
@@ -2566,9 +2568,6 @@ export function createLocalServices(options: {
   // Desktop Host 曾从 Settings View 再扫描一次 Account Provider，既绕开
   // Registry 的 entitlement/executable 事实，也在多个套餐同时可见时无法唯一选择。
   // 闲时服务与 Host 派发必须共享同一个 Registry-backed 凭据解析闭包。
-  const fileService = createFileService({
-    workspaceFileSearchFilter: options?.workspaceFileSearchFilter,
-  });
   const mediaPreviewService = createMediaPreviewService({
     fileService,
     authorizeLocalMediaPreviewPath: options?.authorizeLocalMediaPreviewPath,

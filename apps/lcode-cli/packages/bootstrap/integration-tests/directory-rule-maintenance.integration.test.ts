@@ -101,7 +101,16 @@ for (const input of [
           assert.match(JSON.stringify(request.messages), /1\. Validate both manifests/);
           assert.match(JSON.stringify(request.messages), /保存第 1 条到项目根目录/);
         }
-        if (learn) assert.match(JSON.stringify(request.messages), /Requested rule or scope/);
+        const system = request.messages
+          .filter((m) => m.role === "system")
+          .map((m) => m.content)
+          .join("\n");
+        if (learn) {
+          assert.match(JSON.stringify(request.messages), /Requested rule or scope/);
+          assert.match(system, /\/learn[^\n]*ManagePromptConfig/);
+        } else {
+          assert.match(system, /ordinary conversation[^.]*\/combination-rule/i);
+        }
         yield {
           type: "tool_call",
           toolCall: { id: "save-rule", name: "Write", input: { file_path: path, content } },

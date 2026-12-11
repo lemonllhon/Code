@@ -46,6 +46,7 @@ import { createGitToolEntry } from "./git.js";
 import { globToolEntry } from "./glob.js";
 import { grepToolEntry } from "./grep.js";
 import { listModelsToolEntry } from "./list-models.js";
+import { createManagePromptConfigTool } from "./manage-prompt-config.js";
 import { listSavedWorkflowsToolEntry } from "./list-saved-workflows.js";
 import { listWorkflowRunsToolEntry } from "./list-workflow-runs.js";
 import { memoryHistoryToolEntry } from "./memory-history.js";
@@ -188,6 +189,7 @@ interface RegisterBuiltInToolsOptions {
   includeEscalate?: boolean;
   includeWorkflow?: boolean;
   includeAutomation?: boolean;
+  projectPromptConfig?: AgentRuntimeDeps["projectPromptConfig"];
   /**
    * 动态工作流灰度门。**只有显式 false
    * 才下架** DYNAMIC_WORKFLOW_TOOL_NAMES：缺席代表调用方不参与灰度（TUI、headless、
@@ -215,7 +217,10 @@ export function registerBuiltInTools(
   const allowedTools = options.allowedTools ? new Set(options.allowedTools) : undefined;
   const disallowedTools = createToolRuleNameSet(options.disallowedTools);
 
-  for (const entry of builtInTools) {
+  const entries = options.projectPromptConfig
+    ? [...builtInTools, createManagePromptConfigTool(options.projectPromptConfig)]
+    : builtInTools;
+  for (const entry of entries) {
     if (allowedTools && !allowedTools.has(entry.metadata.name)) {
       continue;
     }

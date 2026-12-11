@@ -1680,8 +1680,8 @@ export const lcodeSessionListResultSchema = z
     sessions: z.array(lcodeSessionInfoSchema),
   })
   .strict();
-
 export * from "./session-subagents.js";
+export * from "./project-prompt-config.js";
 export const lcodeSessionCreateParamsSchema = z
   .object({
     sessionId: nonEmptyString.optional(),
@@ -3780,6 +3780,7 @@ export const lcodeProtocolMethods = {
   sessionResume: "session/resume",
   sessionList: "session/list",
   sessionSubagents: "session/subagents",
+  projectPromptConfig: "session/projectPromptConfig",
   sessionRequestRuntimePreferences: "session/requestRuntimePreferences",
   sessionRead: "session/read",
   sessionMessages: "session/messages",

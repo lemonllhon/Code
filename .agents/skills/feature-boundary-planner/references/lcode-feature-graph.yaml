@@ -1314,7 +1314,7 @@ nodes:
   - id: capability.project-prompt-bindings
     kind: capability
     label: Shared prompt library and multi-project model bindings
-    aliases: [提示词管理, 模型与项目绑定, 跨项目提示词, prompt bindings]
+    aliases: [提示词管理, 模型与项目绑定, 跨项目提示词, prompt bindings, /learn, ManagePromptConfig]
     codeSeeds:
       - file: packages/ui/src/features/settings/prompts-memory/PromptManagementSection.tsx
         symbol: PromptManagementSection
@@ -1324,6 +1324,8 @@ nodes:
         symbol: createPromptFileOperations
       - file: packages/shared/src/domains/session/promptResolution.ts
         symbol: readProjectPromptPolicy
+      - file: packages/services/src/domains/session/agent-host/projectPromptConfig.ts
+        symbol: handleProjectPromptConfig
     invariants:
       - "Each execution environment owns its library. A multi-project save updates all selected project matches in one FileService revision."
       - "Resolution matches workspace identity, provider connection and model. Equivalent settings share a prompt body and retain project-specific runtime records."
@@ -1344,7 +1346,7 @@ nodes:
         symbol: onModelPromptRequest
     invariants:
       - "The target filesystem owns directory rules, checkout revisions and operation receipts. The session origin owns automatically collected, scoped correction evidence. The settings owner freezes combination-only guidance by project and required members."
-      - "Preview and runtime read existing sources. Logical projects use accepted member scope; physical rule files stay owned by their target environment."
+      - "Multi-member projects store collaboration rules in project metadata. Each member, including the primary, exposes its own independently editable rule file."
       - "First use resolves the actual routed directory. Parallel mutation calls wait for the next model request when their directory rules have not been published. Existing permissions remain authoritative."
       - "The runtime stores effective snapshots in private step-start parts; desktop and replayable clients observe metadata only. Retry reads the original source while the target is still addressable."
   - id: capability.project-session-defaults
@@ -1831,10 +1833,12 @@ nodes:
   - id: persistence.project-memory-files
     kind: persistence
     label: Workspace-scoped Project Memory Markdown files
-    aliases: [工作区记忆位置, 项目内记忆, memory storage location]
+    aliases: [工作区记忆位置, 项目内记忆, memory storage location, /memory]
     codeSeeds:
       - file: apps/lcode-cli/packages/core/src/memory/project-root.ts
         symbol: resolveProjectMemoryRoot
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/session-memory-command.ts
+        symbol: runSessionMemoryCommand
       - file: apps/lcode-cli/packages/core/src/runtime/helpers/project-memory-agent.ts
         symbol: createProjectMemoryAgentToolExecutor
       - file: packages/shared/src/domains/session/projectMemoryStorage.ts

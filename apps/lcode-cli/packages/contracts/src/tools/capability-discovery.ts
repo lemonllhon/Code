@@ -5,6 +5,7 @@ export const TOOL_SEARCH_NAME = "ToolSearch";
 export const CAPABILITY_GROUPS = [
   "workflow",
   "automation",
+  "prompt-config",
   "collaboration",
   "planning",
   "web",

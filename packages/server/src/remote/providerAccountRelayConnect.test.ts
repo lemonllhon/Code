@@ -11,6 +11,16 @@ import {
 } from "@lcode/rpc";
 import { PROVIDER_ACCOUNT_RELAY_CHANNEL, PROVIDER_ACCOUNT_RELAY_ENV } from "@lcode/shared";
 import type { ProviderAccountRelayService } from "@lcode/services";
+import {
+  createProjectPromptSettingsRelay,
+  PROJECT_PROMPT_SETTINGS_CHANNEL,
+  type ProjectPromptSettingsRelay,
+} from "@lcode/services/node";
+import {
+  buildRemoteWorkspaceIdentity,
+  type AppSettings,
+  type LCodeWorkspaceRef,
+} from "@lcode/shared";
 import type { IRemoteBackend } from "./backend.js";
 import { connectRemote } from "./connect.js";
 import { wrapStdioStream } from "./stdio-socket.js";
@@ -54,10 +64,21 @@ function fixture(t: test.TestContext, supportsRelay = true, supportsContinuation
           const source = ProxyChannel.toService<ProviderAccountRelayService>(
             peerClient.getChannel(PROVIDER_ACCOUNT_RELAY_CHANNEL),
           );
+          const settings = ProxyChannel.toService<ProjectPromptSettingsRelay>(
+            peerClient.getChannel(PROJECT_PROMPT_SETTINGS_CHANNEL),
+          );
           peerServer = new ChannelServer(protocol, "stdio");
           peerServer.registerChannel(
             "fixture",
-            ProxyChannel.fromService({ readCatalog: () => source.getView() }),
+            ProxyChannel.fromService({
+              readCatalog: () => source.getView(),
+              readRule: (workspace: LCodeWorkspaceRef) =>
+                settings.combination(workspace, {
+                  action: "inspect",
+                  sessionId: "session",
+                  target: "combinationRule",
+                }),
+            }),
           );
         });
       });
@@ -132,6 +153,51 @@ test(
     );
     connection.dispose();
     assert.equal(f.disposed(), 1);
+  },
+);
+
+test(
+  "desktop settings relay confines remote requests to the attached device",
+  { timeout: 5000 },
+  async (t) => {
+    const target = { kind: "wsl", distro: "fixture" } as const;
+    const identity = buildRemoteWorkspaceIdentity("/app", target);
+    const project = {
+      id: "base",
+      name: "project",
+      primaryFolderPath: "/app",
+      sourceFolderPaths: ["/app"],
+      workspaceIdentity: identity,
+    };
+    const localSettings = {
+      get: async () =>
+        ({ localProjects: [project], locale: "en-US", recentProjects: [] }) as AppSettings,
+      mutateProject: async () => assert.fail("unexpected write"),
+    };
+    const f = fixture(t);
+    const connection = await connectRemote(f.backend, {
+      skipDeploy: true,
+      projectPromptSettings: createProjectPromptSettingsRelay(
+        localSettings,
+        buildRemoteWorkspaceIdentity("/", target),
+      ),
+    });
+    const read = (workspaceIdentity?: string) =>
+      connection.client
+        .getChannel("fixture")
+        .call<{ snapshot: { content: string } }>("readRule", [
+          { workspacePath: "/app", workspaceKey: workspaceIdentity ?? "/app", workspaceIdentity },
+        ]);
+    try {
+      assert.equal((await read(identity)).snapshot.content, "");
+      await assert.rejects(read(), /device mismatch/);
+      await assert.rejects(
+        read(buildRemoteWorkspaceIdentity("/app", { kind: "wsl", distro: "other" })),
+        /device mismatch/,
+      );
+    } finally {
+      connection.dispose();
+    }
   },
 );
 

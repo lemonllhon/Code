@@ -68,26 +68,26 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
     },
     {
       details: [
-        "Give a lasting rule and its project or directory to save it. Use /learn or /learn --review [scope] to review numbered candidates from this chat before choosing which to save.",
+        "Inspect prompt content and model bindings, project fallback and auto-apply settings, and personal, collaboration and directory rules. Use /learn --review [scope] for a numbered review, or specify an exact change and target.",
       ],
       name: "learn",
-      summaryZh: "将长期适用的项目或目录规则写入 AGENTS.md。",
+      summaryZh: "查看项目提示词和规则，选择要保存的调整。",
       detailsZh: [
-        "输入明确的规则和适用目录可请求保存。输入 /learn、/learn 整理候选规则 或 /learn --review [范围] 可先查看本次对话中的候选，再按编号选择要保存的条目。",
+        "盘点提示词正文与模型绑定、项目回退提示词与自动应用设置，以及个人、组合和目录规则。用 /learn --review [范围] 查看编号建议，也可直接指定要调整的目标与内容。",
       ],
-      summary: "Save a lasting project or directory rule to AGENTS.md.",
-      usage: "/learn [rule | --review [scope]]",
+      summary: "Review project prompts and rules, then choose which changes to save.",
+      usage: "/learn [scope or change | --review [scope]]",
     },
     {
       name: "memory",
       usage: "/memory [topic]",
-      summary: "Organize project memory from the current chat.",
-      summaryZh: "根据当前会话整理项目记忆。",
+      summary: "Organize Project Memory files and update the MEMORY.md index.",
+      summaryZh: "整理项目记忆文件并更新 MEMORY.md 索引。",
       details: [
-        "Optionally specify a topic. Review the available conversation evidence and save verified project facts to enabled Project Memory.",
+        "Show the active storage location, session project, members and file inventories. Review active memory files with current-session evidence, then report verified changes and their paths.",
       ],
       detailsZh: [
-        "可输入主题，例如 /memory 发布流程。根据当前会话可读取的内容核验并保存项目经验，完成后显示整理结果。",
+        "先列出当前存储位置、会话项目、成员和记忆清单，再结合当前会话整理生效目录并逐项报告落盘路径。可指定主题，例如 /memory 发布流程。",
       ],
     },
     {

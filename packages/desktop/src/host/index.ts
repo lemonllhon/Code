@@ -107,7 +107,7 @@ import type {
   RemoteRuntimeNetworkOptions,
 } from "@lcode/server/remote";
 import { createRemoteConnectionProgressContext } from "@lcode/server/remote/remoteConnectionProgressContext.js";
-import { getProviderAccountRelaySource } from "@lcode/services/node";
+import { desktopConnectionRelays } from "./workspace-runtime/desktopConnectionRelays.js";
 import type { RemoteTarget } from "@lcode/shared";
 import { resolveAutomationSubmissionModelSelection } from "./automation-cron/automationModelSelection.js";
 import { createAttachmentResourceScope } from "./attachments/attachmentResourceScope.js";
@@ -2794,9 +2794,7 @@ async function setupRemoteConnection(
   const backend = await createRemoteBackend(target, { sshProxy });
   const connection = await connectRemote(backend, {
     remoteHostId,
-    providerAccountRelay: activeServices
-      ? getProviderAccountRelaySource(activeServices, target.kind === "ssh")
-      : undefined,
+    ...desktopConnectionRelays(activeServices, target),
     ...remoteAssets,
     remoteAssetNetwork,
     remoteRuntimeNetwork,

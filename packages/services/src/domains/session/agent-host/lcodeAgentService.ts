@@ -1,3 +1,4 @@
+import { dispatchProjectPromptRequest, type ResolveConfig } from "./projectPromptHost.js";
 import { ProjectNativeBridge } from "./projectNativeBridge.js";
 import { createHash } from "node:crypto";
 import { getProjectNativeRoutingOwner } from "./projectNativeOwner.js";
@@ -860,6 +861,7 @@ interface CreateLCodeAgentServiceOptions extends Omit<
   runtimeEnvironmentConsumers?: import("#src/domains/runtime-environment/environment/contract.js").RuntimeEnvironmentConsumerAuthority;
   accountProviderConfigSource?: ProviderSource<AccountProviderConfigSnapshot>;
   accountRequestAuthService?: IAccountRequestAuthService;
+  resolveProjectPromptConfig?: ResolveConfig;
   resolveGitCredential?: (
     workspace: LCodeWorkspaceRef,
     request: GitCredentialRequest,
@@ -2179,10 +2181,14 @@ export function createLCodeAgentService(
         }
       }),
       client.onRequest((request) => {
+        const isActive = () => lane === "chat" && !exitedWorktreeClients.has(client) && !client.isDisposed;
+        if (request.method === lcodeProtocolMethods.projectPromptConfig) {
+          void dispatchProjectPromptRequest(client, request, workspace, isActive, options).catch(() => logger.debug(undefined, "配置响应通道已关闭"));
+          return;
+        }
         if (request.method === lcodeProtocolMethods.gitAccount) {
           void handleGitAccountRequest(request.params, workspace, {
-            isActive: () =>
-              lane === "chat" && !exitedWorktreeClients.has(client) && !client.isDisposed,
+            isActive,
             resolve: options?.resolveGitAccount,
             worktrees: options?.worktreeService,
             executionSets: options?.projectExecutionSetService,
@@ -2193,8 +2199,7 @@ export function createLCodeAgentService(
         }
         if (request.method === lcodeProtocolMethods.gitContext) {
           void handleGitContextRequest(request.params, workspace, {
-            isActive: () =>
-              lane === "chat" && !exitedWorktreeClients.has(client) && !client.isDisposed,
+            isActive,
             resolve: options?.resolveGitContext,
             worktrees: options?.worktreeService,
             executionSets: options?.projectExecutionSetService,
@@ -2205,8 +2210,7 @@ export function createLCodeAgentService(
         }
         if (request.method === lcodeProtocolMethods.gitCredential) {
           void handleGitCredentialRequest(request.params, workspace, {
-            isActive: () =>
-              lane === "chat" && !exitedWorktreeClients.has(client) && !client.isDisposed,
+            isActive,
             resolve: options?.resolveGitCredential,
             worktrees: options?.worktreeService,
             executionSets: options?.projectExecutionSetService,

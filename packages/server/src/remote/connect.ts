@@ -1,6 +1,8 @@
-import { SocketProtocol, ChannelClient, ChannelServer, ProxyChannel } from "@lcode/rpc";
+import { SocketProtocol, ChannelClient } from "@lcode/rpc";
+import { createDesktopRelayServer } from "./desktopRelayServer.js";
 import type { IServiceAccessor, ProviderAccountRelayService } from "@lcode/services";
 import { RemoteServiceAccess } from "@lcode/client";
+import type { ProjectPromptSettingsRelay } from "@lcode/services/node";
 import {
   SERVICE_AUTHORITY_MODE_ENV,
   LCODE_APP_VERSION_ENV,
@@ -10,7 +12,6 @@ import {
   LCODE_REMOTE_HTTP_PROXY_ENV_KEY,
   LCODE_REMOTE_NO_PROXY_ENV_KEY,
   LCODE_REMOTE_RUNTIME_NETWORK_AUTHORITY_ENV_KEY,
-  PROVIDER_ACCOUNT_RELAY_CHANNEL,
   PROVIDER_ACCOUNT_RELAY_ENV,
 } from "@lcode/shared";
 import type { IRemoteBackend } from "./backend.js";
@@ -25,6 +26,7 @@ import { formatWslProxyForLog } from "./wslProxy.js";
 const BACKEND_DISCONNECT_EXIT_CODE = -1;
 
 export interface ConnectOptions extends DeployOptions {
+  projectPromptSettings?: ProjectPromptSettingsRelay;
   /** 当前物理连接私有的本机 OAuth owner 代理；释放连接时同步撤销其模型流。 */
   providerAccountRelay?: { service: ProviderAccountRelayService; dispose(): void };
   /** Stable Desktop identity; reconnect attaches to its existing remote service owner. */
@@ -230,17 +232,7 @@ async function connectRemoteUnchecked(
   const socket = wrapStdioStream(stream);
   const protocol = new SocketProtocol(socket);
   const client = new ChannelClient(protocol);
-  const relayServer = options?.providerAccountRelay
-    ? new ChannelServer(protocol, "trusted-remote", 1000, true)
-    : undefined;
-  if (relayServer && options?.providerAccountRelay) {
-    relayServer.registerChannel(
-      PROVIDER_ACCOUNT_RELAY_CHANNEL,
-      ProxyChannel.fromService(options.providerAccountRelay.service),
-    );
-    // 服务端先装配反向 client，再发 Initialize；此处不能提前 ready，否则反向握手会丢失。
-    client.onDidInitialize(() => relayServer.ready());
-  }
+  const relayServer = createDesktopRelayServer(protocol, client, options);
   const services = new RemoteServiceAccess(client);
   let hasReportedRemoteClose = false;
   let hasStreamClosed = false;

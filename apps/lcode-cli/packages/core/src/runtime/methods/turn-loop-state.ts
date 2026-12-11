@@ -288,6 +288,7 @@ export function buildTurnDisallowedTools(state: RegularTurnLoopState): Set<strin
     // 旧策略隐藏所有写工具，导致任务完成后无法删除自身。只隐藏创建/修改，
     // 删除在 handler 用本轮可信 automationId 做精确校验；不能推断或放宽目标。
     for (const toolName of AUTOMATION_MUTATION_TOOL_NAMES) tools.add(toolName);
+    tools.add("ManagePromptConfig");
   }
   return tools.size > 0 ? tools : null;
 }

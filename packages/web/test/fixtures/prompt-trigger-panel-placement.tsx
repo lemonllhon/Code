@@ -28,12 +28,12 @@ const SLASH_COMMANDS = [
   { name: "compact", description: "Compact the current conversation with optional instructions." },
   {
     name: "learn",
-    description: "Save a lasting project or directory rule to AGENTS.md.",
+    description: "Review project prompts and rules, then choose which changes to save.",
     source: "builtin" as const,
   },
   {
     name: "memory",
-    description: "Organize project memory from the current chat.",
+    description: "Organize Project Memory files and update the MEMORY.md index.",
     source: "builtin" as const,
   },
   { name: "help", description: "Custom help description", source: "custom" as const },

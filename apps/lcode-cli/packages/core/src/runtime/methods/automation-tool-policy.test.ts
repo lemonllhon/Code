@@ -62,7 +62,10 @@ test("draining another automation's guide cannot replace the current turn's dele
   assert.equal(isAutomationMutationRestrictedTurn(state), true);
   assert.equal(state.automationId, "automation-original");
   assert.equal(state.turnTraceContext.queryId, "automation-other:run");
-  assert.deepEqual([...buildTurnDisallowedTools(state)!], ["Bash", "CronCreate", "CronUpdate"]);
+  assert.deepEqual(
+    [...buildTurnDisallowedTools(state)!],
+    ["Bash", "CronCreate", "CronUpdate", "ManagePromptConfig"],
+  );
   const deleted: string[] = [];
   const context = {
     automationTurn: isAutomationMutationRestrictedTurn(state),
@@ -90,6 +93,6 @@ test("explicit deletion denial remains effective alongside automatic restriction
   } as unknown as RegularTurnLoopState;
   assert.deepEqual(
     [...buildTurnDisallowedTools(state)!],
-    ["CronDelete", "CronCreate", "CronUpdate"],
+    ["CronDelete", "CronCreate", "CronUpdate", "ManagePromptConfig"],
   );
 });

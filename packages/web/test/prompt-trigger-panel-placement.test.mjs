@@ -325,7 +325,7 @@ test(
     await page.getByTestId("fixture-main-input").click();
     await page.keyboard.type("/");
     const learn = page.locator('[data-option-id="slash:learn"]');
-    await learn.getByText("将长期适用的项目或目录规则写入 AGENTS.md。").waitFor();
+    await learn.getByText("查看项目提示词和规则，选择要保存的调整。").waitFor();
     await page
       .locator('[data-option-id="slash:compact"]')
       .getByText("压缩当前对话，可指定摘要要保留的内容。")
@@ -337,7 +337,7 @@ test(
     for (const [name, description] of [
       ["goal", "查看或设置当前会话目标。"],
       ["init", "创建或更新工作区的 AGENTS.md。"],
-      ["memory", "根据当前会话整理项目记忆。"],
+      ["memory", "整理项目记忆文件并更新 MEMORY.md 索引。"],
       ["plan", "切换到计划模式，可同时提交任务。"],
     ]) {
       await page.locator(`[data-option-id="slash:${name}"]`).getByText(description).waitFor();
@@ -345,8 +345,8 @@ test(
     await page.getByRole("button", { name: "Switch language" }).click();
     await page
       .locator('[data-option-id="slash:memory"]')
-      .getByText("Organize project memory from the current chat.")
+      .getByText("Organize Project Memory files and update the MEMORY.md index.")
       .waitFor();
-    await learn.getByText("Save a lasting project or directory rule to AGENTS.md.").waitFor();
+    await learn.getByText("Review project prompts and rules, then choose which changes to save.").waitFor();
   },
 );

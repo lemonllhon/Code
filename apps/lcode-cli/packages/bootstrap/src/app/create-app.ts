@@ -271,7 +271,6 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
       workflowConcurrencyGovernor,
       toolOperationAdmission: workspaceToolOperationAdmission,
     });
-    // dwf snippet service 瞬态无持久 journal，独立于 run 端口构造。
     const dynamicWorkflowSnippetPort = createDynamicWorkflowSnippetService({
       executionPort,
       fileSystemPort,
@@ -328,6 +327,7 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
       dynamicWorkflowSnippetPort,
       modelCatalogPort,
       automationPort: options.automationPort,
+      projectPromptConfig: options.projectPromptConfig,
       appVersion,
       traceContext,
     });

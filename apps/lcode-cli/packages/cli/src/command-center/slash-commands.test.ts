@@ -35,6 +35,9 @@ test("memory accepts an optional multiline focus and is discoverable in both loc
       args,
     });
   }
-  assert.match(formatSlashCommandHelp("memory", undefined, "zh-CN"), /当前会话/);
-  assert.match(formatSlashCommandHelp("memory", undefined, "en-US"), /current chat/);
+  assert.match(formatSlashCommandHelp("memory", undefined, "zh-CN"), /记忆文件.*MEMORY\.md 索引/);
+  assert.match(
+    formatSlashCommandHelp("memory", undefined, "en-US"),
+    /Memory files.*MEMORY\.md index/,
+  );
 });

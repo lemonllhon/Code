@@ -97,6 +97,7 @@ import {
   isTaskListSessionType,
 } from "../lcode-protocol-v4/task-list-session-membership.js";
 import { createProtocolAutomationPort } from "./automation-port.js";
+import { createProjectPromptConfigPort } from "./project-prompt-config.js";
 import { mapComputerUseOperationEvent } from "./computer-use-operation-event.js";
 import { createProtocolInteractionBroker } from "./interaction-broker.js";
 import {
@@ -3564,9 +3565,7 @@ async function createRecord(
         ? { workspaceBinding: workspace }
         : {}),
     },
-    // LCode Protocol app-server 以前没有注入可等待的交互 broker，
-    // core 遇到 permission / AskUserQuestion 只能走默认拒绝，UI 永远收不到阻塞请求。
-    // 这里把阻塞交互转换成 server-to-client JSON-RPC request，由 app 通过 response 释放 runtime。
+    // 将 permission / AskUserQuestion 转为反向请求，由客户端应答释放阻塞的 runtime。
     permissionBroker: createProtocolInteractionBroker(context),
     resolveGitCredential: (request) =>
       context.requestClient(
@@ -3602,6 +3601,7 @@ async function createRecord(
     ),
     resumeProjectContext: params.restoredProjectContext,
     automationPort: createProtocolAutomationPort(context, () => ownSessionRecord),
+    projectPromptConfig: createProjectPromptConfigPort(context, sessionId),
     // 只接入 Host 已开放的工具面；缺省不注入。复用现行异步工厂，
     // 不恢复旧 deferred ModelAdapter/Registry overlay，也不改变 Session Selection。
     resolveBashShellSelection: startupPreferences.resolveBashShellSelection,

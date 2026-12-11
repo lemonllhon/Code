@@ -17,6 +17,9 @@ import {
 } from "@lcode/services";
 import {
   attachProviderAccountRelay,
+  attachProjectPromptSettingsRelay,
+  PROJECT_PROMPT_SETTINGS_CHANNEL,
+  type ProjectPromptSettingsRelay,
   createPublicRuntimeEnvironmentService,
 } from "@lcode/services/node";
 import type { ProviderAccountRelayService } from "@lcode/services";
@@ -82,6 +85,12 @@ export function createStdioServer(services: ServiceCollection, socket: ISocket =
       relayClient.getChannel(PROVIDER_ACCOUNT_RELAY_CHANNEL),
     ),
   );
+  const detachSettings = attachProjectPromptSettingsRelay(
+    services,
+    ProxyChannel.toService<ProjectPromptSettingsRelay>(
+      relayClient.getChannel(PROJECT_PROMPT_SETTINGS_CHANNEL),
+    ),
+  );
   const channelServer = new ChannelServer(protocol, "stdio");
   const agentService = services.getOptional(ILCodeAgentService);
   const connectionScope = agentService
@@ -112,6 +121,7 @@ export function createStdioServer(services: ServiceCollection, socket: ISocket =
     // connection scope 的异步退订完成后再关闭底层 stdio。
     channelServer.dispose();
     detachRelay();
+    detachSettings();
     relayClient.dispose();
     stopPromise = (async () => {
       try {
