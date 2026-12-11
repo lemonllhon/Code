@@ -36,7 +36,7 @@ export const sessionConfigStateSchema = z.object({
   executionShell: executionShellStateSchema.optional(),
   /** Session 接受并持久化的稀疏选择意图；provider/model/thought 仅为 UI effective 投影。 */
   modelSelection: modelSelectionSchema.optional(),
-  /** 已排定降档的主会话重试，供 Composer 定向更新下一次发送的草稿。 */
+  /** 主会话中已成功完成的降档重试，供 Composer 定向更新下一次发送的草稿。 */
   speedFallback: sessionSpeedFallbackSchema.optional(),
   provider: z.string(),
   model: z.string(),

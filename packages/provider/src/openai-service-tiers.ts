@@ -20,9 +20,10 @@ export function readOpenAIServiceTiers(...fields: unknown[]): readonly string[] 
 export function createOpenAICatalogSpeedSpec(
   values: readonly string[],
   sendExplicitDefault: boolean,
-): SpeedOptionSpecConfigInput | undefined {
+): SpeedOptionSpecConfigInput {
   const tiers = readOpenAIServiceTiers(values);
-  if (!tiers.length) return undefined;
+  // 明确声明无额外档位时保留默认能力，防止兼容配置把快速档加回来。
+  if (!tiers.length) return { values: ["default"], defaultValue: "default", map: "{}" };
   return {
     values: ["default", ...tiers],
     defaultValue: "default",

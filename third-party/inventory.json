@@ -1495,7 +1495,7 @@
     "packages/provider-node/src/provider-auth/native/openai-refresh.test.ts": "d9179e7bf123881ba9c3b301f8668d655fb30ef6a9eecd89e5d67630bd084746",
     "packages/provider-node/src/provider-auth/native/openai-refresh.ts": "a0632669e9c18d2d065bed0d4e739bce2d9696499191f474c8c8b448de04c341",
     "packages/provider-node/src/provider-auth/native/openai-request.ts": "d1fcfc531caee44f1d359896f8873ab7474bf5537cb7a6474e9e3384e34d537a",
-    "packages/provider-node/src/provider-auth/native/openai.ts": "dc328f0c501b9c6fdaa3fe55bbf1bbf9f8ea3e185ef5274aa230e9b52f95301d",
+    "packages/provider-node/src/provider-auth/native/openai.ts": "6a8867077ad52f08b1b41fe6197a08e940c97b25c0dd5dceae60a3a0b28e07eb",
     "packages/provider-node/src/provider-auth/native/parity.test.ts": "93942baec9b0a954ea88a4e9ddd9b8eea9c4e4aef26b84d3ae78e01c35559ca2",
     "packages/provider-node/src/provider-auth/native/quota-http.test.ts": "6b42724e2845117d56faf9d31945e5706eeaac5089c680b4551e5a73debc2a8b",
     "packages/provider-node/src/provider-auth/native/README.md": "41ae81a8d7fa0cc59b9cd2fd5c80cdc66db6f10b9dd00d8cbe2fe7ec71a1bc6d",
@@ -29230,7 +29230,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/openai.ts",
-          "sha256": "dc328f0c501b9c6fdaa3fe55bbf1bbf9f8ea3e185ef5274aa230e9b52f95301d"
+          "sha256": "6a8867077ad52f08b1b41fe6197a08e940c97b25c0dd5dceae60a3a0b28e07eb"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/parity.test.ts",
@@ -30353,7 +30353,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/openai.ts",
-          "sha256": "dc328f0c501b9c6fdaa3fe55bbf1bbf9f8ea3e185ef5274aa230e9b52f95301d"
+          "sha256": "6a8867077ad52f08b1b41fe6197a08e940c97b25c0dd5dceae60a3a0b28e07eb"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-models.ts",
@@ -31722,7 +31722,7 @@
       "files": [
         {
           "file": "packages/provider-node/src/provider-auth/native/openai.ts",
-          "sha256": "dc328f0c501b9c6fdaa3fe55bbf1bbf9f8ea3e185ef5274aa230e9b52f95301d"
+          "sha256": "6a8867077ad52f08b1b41fe6197a08e940c97b25c0dd5dceae60a3a0b28e07eb"
         }
       ]
     },

@@ -277,6 +277,11 @@ export class OpenAIAuthDriver implements AuthDriver {
         const instructions =
           text(record(model.model_messages).instructions_template) || text(model.base_instructions);
         if (instructions) prompts[id] = instructions;
+        const speedFields = [
+          model.service_tiers,
+          model.additional_speed_tiers,
+          model.supported_service_tiers,
+        ];
         return [
           {
             id,
@@ -289,11 +294,9 @@ export class OpenAIAuthDriver implements AuthDriver {
               .map((item) => text(record(item).effort))
               .filter(Boolean),
             // Codex 与 ChatGPT API 目录有两种档位表达，旧解析只认对象 id 会丢掉字符串档位。
-            serviceTiers: readOpenAIServiceTiers(
-              model.service_tiers,
-              model.additional_speed_tiers,
-              model.supported_service_tiers,
-            ),
+            ...(speedFields.some(Array.isArray)
+              ? { serviceTiers: readOpenAIServiceTiers(...speedFields) }
+              : {}),
             inputModalities: list(model.input_modalities).filter(
               (value): value is "text" | "image" | "audio" | "video" | "pdf" =>
                 ["text", "image", "audio", "video", "pdf"].includes(String(value)),

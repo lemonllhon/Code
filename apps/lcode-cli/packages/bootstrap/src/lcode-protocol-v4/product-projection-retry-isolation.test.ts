@@ -91,14 +91,20 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       send(SessionEventType.ModelSelected, {
         modelSelection: { providerId: "relay", modelId: "model", options: { speed: "fast" } },
       });
-      send(SessionEventType.ModelNetworkStatus, retry, "stale");
-      send(SessionEventType.ModelNetworkStatus, { ...retry, querySource: "session_title" });
-      send(SessionEventType.ModelNetworkStatus, retry);
-      send(SessionEventType.ModelNetworkStatus, { ...retry, requestId: "repeat" });
-      send(SessionEventType.ModelNetworkStatus, {
+      const completion = {
+        ...retry,
         type: "model_request_completed",
-        requestId: "repeat",
+        requestId: "default-attempt",
         attempt: 2,
+      };
+      send(SessionEventType.ModelNetworkStatus, retry);
+      send(SessionEventType.ModelNetworkStatus, completion, "stale");
+      send(SessionEventType.ModelNetworkStatus, { ...completion, querySource: "session_title" });
+      send(SessionEventType.ModelNetworkStatus, {
+        ...completion,
+        type: "model_request_failed",
+        reason: "invalid_request",
+        retryable: false,
       });
       const subscribed = await gateway.subscribe({
         topic: "conversation/session",
@@ -110,15 +116,17 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
         if (frame.payload.kind !== "snapshot") throw new Error("Expected snapshot");
         return frame.payload.snapshot.config.speedFallback;
       };
+      assert.equal(read(subscribed.initialFrame), undefined);
+      send(SessionEventType.ModelNetworkStatus, completion);
+      send(SessionEventType.ModelNetworkStatus, { ...completion, requestId: "repeat" });
       const expected = {
-        eventId: "event-5",
+        eventId: "event-7",
         turnId: "current",
         providerId: "relay",
         modelId: "model",
         from: "fast",
         to: "standard",
       };
-      assert.deepEqual(read(subscribed.initialFrame), expected);
       const recovery = await gateway.resyncReserved({
         topic: "conversation/session",
         connectionId: "view",

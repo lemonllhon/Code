@@ -112,6 +112,8 @@ export interface ModelRequestCompletedStatusEvent extends ModelNetworkStatusBase
   streamMaxIdleMs?: number;
   streamStallCount?: number;
   streamOutputCommitted?: boolean;
+  /** 已成功完成的兼容降档，由会话投影消费。 */
+  speedFallback?: ModelSpeedFallback;
 }
 
 export interface ModelRequestFailedStatusEvent extends ModelNetworkStatusBase {

@@ -58,6 +58,10 @@ for (const type of ["openai-chat-completions", "openai-responses"] as const) {
     }));
     await f.registry.refresh("explicit-speed-disabled");
     assert.equal(f.registry.getModel(providerId, modelId)?.config.optionSpecs.speed, null);
+    await f.settings.setPersonalModelEnabled(providerId, modelId, true, []);
+    assert.deepEqual(f.registry.getModel(providerId, modelId)?.config.optionSpecs.speed?.values, [
+      "default",
+    ]);
     await f.settings.setPersonalModelEnabled(providerId, modelId, true, ["ultrafast"]);
     assert.deepEqual(f.registry.getModel(providerId, modelId)?.config.optionSpecs.speed?.values, [
       "default",

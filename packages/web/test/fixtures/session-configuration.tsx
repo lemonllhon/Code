@@ -49,12 +49,16 @@ const initial = () =>
     projectExecutionPreferences: { "/fixture/repo": { setupCommands: ["pnpm install"] } },
   });
 const standardSpeeds = { values: ["standard", "fast"], map: "{}" };
-const models = (id: string, speed: typeof standardSpeeds | null = standardSpeeds) => [
+const models = (
+  id: string,
+  speed: typeof standardSpeeds | null = standardSpeeds,
+  reasoning = ["low", "high"],
+) => [
   {
     modelId: id,
     config: {
       optionSpecs: {
-        reasoningLevel: { values: ["low", "high"], map: "{}" },
+        reasoningLevel: { values: reasoning, map: "{}" },
         ...(speed ? { speed } : {}),
       },
     },
@@ -70,6 +74,7 @@ let view = {
       config: { access: { type: "oauth-account" } },
       models: [
         ...models("oauth-model"),
+        ...models("oauth-default-only", { values: ["default"], map: "{}" }, ["default"]),
         ...models("oauth-compatibility-model", oauthCompatibilitySpeed),
       ],
     },

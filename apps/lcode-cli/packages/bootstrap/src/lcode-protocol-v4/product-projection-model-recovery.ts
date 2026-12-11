@@ -61,15 +61,12 @@ export function onModelNetworkStatus(
     case "model_retry_scheduled": {
       const attempt = positiveInteger(payload.attempt, 1);
       const maxAttempts = Math.max(positiveInteger(payload.maxAttempts, attempt + 1), attempt + 1);
-      const deltas = setApiRetry(host, {
+      return setApiRetry(host, {
         attempt,
         maxAttempts,
         nextRetryAt: ms(event) + nonNegativeInteger(payload.delayMs, 0),
         reasonCode: modelRetryReasonCode(payload.reason),
       });
-      const speedFallback = projectSpeedFallback(host, event, payload);
-      if (speedFallback) deltas.push(speedFallback);
-      return deltas;
     }
     case "model_request_started": {
       const activityPatch = waitingForModelActivityPatch(host, ms(event));
@@ -125,11 +122,15 @@ export function onModelNetworkStatus(
         },
       ];
     }
-    case "model_request_completed":
-      return clearApiRetryAndNonCompactActivity(host, {
+    case "model_request_completed": {
+      const deltas = clearApiRetryAndNonCompactActivity(host, {
         clearApiRetry: true,
         clearActivity: true,
       });
+      const speedFallback = projectSpeedFallback(host, event, payload);
+      if (speedFallback) deltas.push(speedFallback);
+      return deltas;
+    }
     case "model_request_failed":
       if (
         payload.reason === "cancelled" &&
@@ -179,7 +180,7 @@ export function onModelNetworkStatus(
 function projectSpeedFallback(
   host: Pick<ModelNetworkStatusHost, "snapshot" | "currentTurnId">,
   event: SessionEvent,
-  payload: Extract<ModelNetworkStatusPayload, { type: "model_retry_scheduled" }>,
+  payload: Extract<ModelNetworkStatusPayload, { type: "model_request_completed" }>,
 ): ConversationDelta | undefined {
   const config = host.snapshot.config;
   const previous = config.speedFallback;

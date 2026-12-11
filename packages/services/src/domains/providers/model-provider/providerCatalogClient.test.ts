@@ -207,6 +207,8 @@ for (const type of ["openai-chat-completions", "openai-responses"] as const) {
             ],
           },
           { id: "ordinary" },
+          { id: "only-default", supported_service_tiers: ["default"] },
+          { id: "no-extra-tiers", supported_service_tiers: [] },
         ],
       }),
     );
@@ -214,6 +216,8 @@ for (const type of ["openai-chat-completions", "openai-responses"] as const) {
     const catalog = await client.listModels({ ...config, api: { ...config.api, type } });
     assert.deepEqual(catalog.serviceTiers, {
       "example/future-model": ["fast", "ultrafast", "flex"],
+      "only-default": [],
+      "no-extra-tiers": [],
     });
   });
 }

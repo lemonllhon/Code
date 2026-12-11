@@ -276,13 +276,13 @@ function parseRemoteModelCatalog(
     if (!model) continue;
     if (apiType !== "anthropic-messages") {
       // 同步过去只保留 ID 和输出上限，导致兼容网关声明的速度菜单不可用。
-      const available = readOpenAIServiceTiers(
-        tiers.get(id),
+      const fields = [
         model.supported_service_tiers,
         model.service_tiers,
         model.additional_speed_tiers,
-      );
-      if (available.length) tiers.set(id, Object.freeze(available));
+      ];
+      if (fields.some(Array.isArray))
+        tiers.set(id, Object.freeze(readOpenAIServiceTiers(tiers.get(id), ...fields)));
     }
     const route = model.top_provider as Record<string, unknown> | undefined;
     const field =

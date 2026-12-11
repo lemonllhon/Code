@@ -31,7 +31,12 @@ export function summarizeProviderBusinessBody(
     const param = errorRecord.param;
     if (param != null)
       errorSummary.param =
-        param === "reasoning.effort" || param === "reasoning_effort" ? param : "other";
+        param === "reasoning.effort" ||
+        param === "reasoning_effort" ||
+        param === "service_tier" ||
+        param === "speed"
+          ? param
+          : "other";
     summary.error = errorSummary;
   }
 

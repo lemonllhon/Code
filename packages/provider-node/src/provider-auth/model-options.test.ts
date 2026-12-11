@@ -78,21 +78,19 @@ for (const [protocol, speedField, fast, outputField] of [
   ["anthropic-messages", "speed", "fast", "max_tokens"],
 ] as const) {
   test(`${protocol} OAuth with no additional published tier offers Default and opt-in Fast`, () => {
-    for (const serviceTiers of [undefined, [], ["default"]]) {
-      const specs = createAuthModelOptionSpecs({ ...base, protocol, serviceTiers });
-      assert.deepEqual(specs.reasoningLevel.values, ["default"]);
-      assert.deepEqual(specs.speed?.values, ["default", "fast"]);
-      const mapping = compileModelOptionMaps(specs);
-      const options = { reasoningLevel: "default", maxOutputTokens: 1024 };
-      assert.deepEqual(
-        structuredClone(mapping.apply({ [speedField]: fast }, { ...options, speed: "default" })),
-        { [outputField]: 1024 },
-      );
-      assert.deepEqual(structuredClone(mapping.apply({}, { ...options, speed: "fast" })), {
-        [outputField]: 1024,
-        [speedField]: fast,
-      });
-    }
+    const specs = createAuthModelOptionSpecs({ ...base, protocol });
+    assert.deepEqual(specs.reasoningLevel.values, ["default"]);
+    assert.deepEqual(specs.speed?.values, ["default", "fast"]);
+    const mapping = compileModelOptionMaps(specs);
+    const options = { reasoningLevel: "default", maxOutputTokens: 1024 };
+    assert.deepEqual(
+      structuredClone(mapping.apply({ [speedField]: fast }, { ...options, speed: "default" })),
+      { [outputField]: 1024 },
+    );
+    assert.deepEqual(structuredClone(mapping.apply({}, { ...options, speed: "fast" })), {
+      [outputField]: 1024,
+      [speedField]: fast,
+    });
   });
 }
 
@@ -152,6 +150,15 @@ test("OAuth fallback preference survives Registry resolution and active selectio
   assert.equal(resolveModelSelectionSpeed(registry, selection).options?.speed, "default");
   const manual = { ...selection, options: { reasoningLevel: "default", speed: "fast" } };
   assert.equal(resolveModelSelectionSpeed(registry, manual), manual);
+});
+
+test("OAuth speed metadata distinguishes default-only from unknown capability", () => {
+  const model = { ...base, protocol: "openai-responses" as const };
+  for (const serviceTiers of [[], ["default"]])
+    assert.deepEqual(createAuthModelOptionSpecs({ ...model, serviceTiers }).speed.values, [
+      "default",
+    ]);
+  assert.deepEqual(createAuthModelOptionSpecs(model).speed.values, ["default", "fast"]);
 });
 
 for (const tier of ["fast", "priority", "ultrafast"]) {
@@ -262,11 +269,13 @@ for (const channel of ["codex", "chatgpt-api"] as const) {
             additional_speed_tiers: ["fast", "ultrafast"],
             supported_service_tiers: ["flex", "invalid"],
           },
+          { slug: "default-only", visibility: "list", service_tiers: [] },
+          { slug: "undeclared", visibility: "list" },
         ],
       }),
     );
     t.after(() => driver.dispose());
-    const [model] = await driver.models({
+    const [model, defaultOnly, undeclared] = await driver.models({
       read: async () => ({
         type: "oauth",
         access: "fixture-token",
@@ -275,7 +284,9 @@ for (const channel of ["codex", "chatgpt-api"] as const) {
       }),
       write: async () => {},
     });
-    assert.ok(model);
+    assert.ok(model && defaultOnly && undeclared);
+    assert.deepEqual(createAuthModelOptionSpecs(defaultOnly).speed.values, ["default"]);
+    assert.deepEqual(createAuthModelOptionSpecs(undeclared).speed.values, ["default", "fast"]);
     const specs = createAuthModelOptionSpecs(model, true);
     assert.deepEqual(specs.speed.values, ["default", "priority", "ultrafast", "flex"]);
     assert.equal(specs.speed.defaultValue, "default");

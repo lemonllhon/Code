@@ -120,6 +120,7 @@ for (const apiType of apiTypes) {
       );
       assert.equal(new Set(fixture.accounted.map(({ id }) => id)).size, 3);
       assert.deepEqual(fixture.fallbacks, [{ from: "fast", to: "standard" }]);
+      assert.deepEqual(fixture.completedFallbacks, [{ from: "fast", to: "standard" }]);
     });
   }
 }
@@ -221,6 +222,15 @@ test("a tier error after stream output does not replay the request", async (t) =
   assert.equal(fixture.requests.length, 1);
 });
 
+test("structured upstream rejection of priority retries the default", async (t) => {
+  const fixture = await speedRejectionFixture(t, "openai-responses", {
+    errorMessage: "Unsupported value: 'priority'. Supported values are: 'default'.",
+    errorDetails: { code: "unsupported_value", param: "service_tier" },
+  });
+  assert.equal(await fixture.run(true), "pong");
+  assert.deepEqual(fixture.completedFallbacks, [{ from: "fast", to: "standard" }]);
+});
+
 test("a rejected default attempt ends the compatibility fallback", async (t) => {
   const fixture = await speedRejectionFixture(t, "openai-chat-completions", { rejections: 2 });
   await assert.rejects(fixture.run(true), rejectWithProviderMessage(/service_tier/u));
@@ -228,6 +238,7 @@ test("a rejected default attempt ends the compatibility fallback", async (t) => 
     fixture.accounted.map(({ speed }) => speed),
     ["fast", "standard"],
   );
+  assert.deepEqual(fixture.completedFallbacks, []);
 });
 
 function rejectWithProviderMessage(message: RegExp, status = 400) {
@@ -245,6 +256,7 @@ async function speedRejectionFixture(
   apiType: ApiType,
   options: {
     errorMessage?: string;
+    errorDetails?: { code: string; param: string };
     status?: number;
     firstReply?: Response;
     rejections?: number;
@@ -260,6 +272,7 @@ async function speedRejectionFixture(
     maxOutputTokens?: number;
   }> = [];
   const fallbacks: unknown[] = [];
+  const completedFallbacks: unknown[] = [];
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -273,6 +286,7 @@ async function speedRejectionFixture(
               type: "error",
               error: {
                 type: "invalid_request_error",
+                ...options.errorDetails,
                 message:
                   options.errorMessage ??
                   (apiType === "anthropic-messages"
@@ -306,6 +320,8 @@ async function speedRejectionFixture(
     publish(event) {
       if (event.type === "model_retry_scheduled" && event.speedFallback)
         fallbacks.push(event.speedFallback);
+      if (event.type === "model_request_completed" && event.speedFallback)
+        completedFallbacks.push(event.speedFallback);
     },
   });
   const config = rules.resolve({ providerId, modelId, apiType, baseUrl });
@@ -358,6 +374,7 @@ async function speedRejectionFixture(
     requests,
     accounted,
     fallbacks,
+    completedFallbacks,
     async run(streaming: boolean, onDelta?: (text: string) => void) {
       if (!streaming) return (await model.generateText(request)).text;
       let output = "";

@@ -1,4 +1,5 @@
 const LABEL_IDS: Record<string, string> = {
+  default: "chat.toolbar.thoughtLevel.value.default",
   disabled: "chat.toolbar.thoughtLevel.value.off",
   false: "chat.toolbar.thoughtLevel.value.off",
   no: "chat.toolbar.thoughtLevel.value.off",

@@ -63,6 +63,8 @@ function wireOptions(model: AuthModel, raw: Record<string, unknown>): Record<str
 
 function authModelSpeedSpec(model: AuthModel, preferDefaultSpeed: boolean) {
   const tiers = [...new Set((model.serviceTiers ?? []).filter((tier) => tier !== "default"))];
+  if (!tiers.length && model.serviceTiers !== undefined)
+    return { values: ["default"], defaultValue: "default", map: "{}" };
   if (!tiers.length) {
     // 账号目录缺少额外档位时保留手动尝试快速的入口。新草稿继续使用默认档，避免自动申请未确认的加速。
     const anthropic = model.protocol === "anthropic-messages";
