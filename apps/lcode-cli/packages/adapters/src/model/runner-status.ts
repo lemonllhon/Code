@@ -15,6 +15,7 @@ import {
   resolveModelApiCallObservation,
 } from "@lcode/contracts";
 import { UNBOUNDED_RETRY_MAX_ATTEMPTS } from "./retry-budget.js";
+import { UPSTREAM_HTTP2_STREAM_ERROR } from "./failure-provider-business-network.js";
 // 请求归因 header 一族住在 runner-attribution.ts（max-lines 拆分）；公开面仍从本文件导出，
 // 既有 importer 不必改路径。
 import { resolveModelRequestSessionType } from "./runner-attribution.js";
@@ -288,6 +289,7 @@ export function modelStatusContextToLogContext(
     querySource: statusContext.querySource,
     requestId: statusContext.requestId,
     sessionId: statusContext.sessionId,
+    toolCallId: statusContext.toolCallId,
     spanId: statusContext.spanId,
     traceId: statusContext.traceId,
     transport: statusContext.transport,
@@ -359,6 +361,11 @@ function logStatusEvent(event: ModelNetworkStatusEvent, logger?: Logger): void {
           durationMs: event.durationMs,
           event: cancelled ? "model.request.cancelled" : "model.request.failed",
           reason: event.reason,
+          // SSE 可能在 HTTP 200 后断流；仅附加已知诊断码和提交边界，避免记录任意供应商字段。
+          ...(event.providerErrorCode === UPSTREAM_HTTP2_STREAM_ERROR
+            ? { providerErrorCode: UPSTREAM_HTTP2_STREAM_ERROR }
+            : {}),
+          streamOutputCommitted: event.streamOutputCommitted,
           retryable: event.retryable,
           status: event.reason === ModelFailureReasonValue.Cancelled ? "cancelled" : "failed",
           statusCode: event.statusCode,

@@ -25,7 +25,7 @@ test("cancelled turn and network logs retain lifecycle facts without error sever
     debug: record("debug"),
     info: record("info"),
     warn: record("warn"),
-    error: (message, _error, context) => record("error")(message, context),
+    error: (message, error, context) => record("error")(message + (error?.message ?? ""), context),
   };
   const traceContext = { traceId: "trace-fixture", spanId: "span-fixture" } as TraceContext;
   const runtime = {
@@ -53,7 +53,13 @@ test("cancelled turn and network logs retain lifecycle facts without error sever
   assert.ok(!JSON.stringify(logs).includes("PRIVATE_ABORT_REASON"));
   await appendTurnOutcomeEvent(runtime, {
     ...params,
-    coreError: createTurnFailureError(new Error("failure"), undefined, "Turn failed"),
+    coreError: createTurnFailureError(
+      Object.assign(new Error("PRIVATE_FAILURE"), {
+        context: { reason: "network_error", providerCode: "upstream_http2_stream_error" },
+      }),
+      undefined,
+      "Turn failed",
+    ),
   });
   assert.equal(events[1]?.type, SessionEventType.TurnError);
   assert.equal(logs[1]?.level, "error");
@@ -65,7 +71,10 @@ test("cancelled turn and network logs retain lifecycle facts without error sever
         type: "model_request_failed",
         reason,
         retryable: false,
-        message: "Model request ended",
+        message: "PRIVATE_FAILURE",
+        baseURL: "https://private.invalid/PRIVATE_FAILURE",
+        providerErrorCode: "upstream_http2_stream_error",
+        streamOutputCommitted: true,
         attempt: 1,
         maxAttempts: 1,
         timestamp: "2026-01-01T00:00:00Z",
@@ -81,4 +90,7 @@ test("cancelled turn and network logs retain lifecycle facts without error sever
   assert.equal(logs[2]?.context?.event, "model.network.cancelled");
   assert.equal(logs[3]?.level, "warn");
   assert.equal(logs[3]?.context?.event, "model.network.failed");
+  assert.equal(logs[1]?.context?.reason, "network_error");
+  assert.equal(logs[3]?.context?.streamOutputCommitted, true);
+  assert.doesNotMatch(JSON.stringify(logs), /PRIVATE_FAILURE/);
 });

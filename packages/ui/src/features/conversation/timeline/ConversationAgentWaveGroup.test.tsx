@@ -5,6 +5,7 @@ import type { SubagentRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { buildAssistantWorkRenderItems } from "./conversationAssistantWorkItems.js";
+import { ConversationAgentToolCallRow } from "./ConversationAgentToolCallRow.js";
 import {
   ConversationAgentWaveGroup,
   resolveEffectiveWaveMemberStatus,
@@ -93,6 +94,86 @@ test("buildAssistantWorkRenderItems groups >=2 same-wave subagents and leaves so
     assert.equal(items[0]!.items.length, 2);
   }
   assert.equal(items[1]!.kind, "agentToolCall");
+});
+
+test("Agent failures show only localized reasons on solo, collapsed and expanded wave rows", () => {
+  const privateDetail = "Upstream HTTP/2 stream failed; traceId=private-trace";
+  const pair = makeAgentPair({
+    toolRowId: 1,
+    subagentRowId: 2,
+    toolCallId: "tc",
+    childSessionId: "child",
+    description: "",
+    status: "failed",
+    toolStatus: "error",
+    waveId: "parallel",
+  });
+  const [tool, child] = pair;
+  tool.error = { code: "tool_execution_failed", message: "Turn execution failed" };
+  tool.output = {
+    text: JSON.stringify({ code: "upstream_http2_stream_error", message: privateDetail }),
+  };
+  child.summaryText = privateDetail;
+  const second = makeAgentPair({
+    toolRowId: 3,
+    subagentRowId: 4,
+    toolCallId: "tc2",
+    childSessionId: "child2",
+    description: "Successful sibling",
+    status: "success",
+    waveId: "parallel",
+  });
+  const context = { sessionId: "parent", workspacePath: "/repo" } as ConversationRowRenderContext;
+  for (const [locale, expected, generic, stopped] of [
+    ["zh-CN", "模型连接中断", "执行失败", "已停止"],
+    ["en-US", "Model connection interrupted", "Failed", "Stopped"],
+  ] as const) {
+    const render = (rows: (SubagentRow | ToolCallRow)[], expanded = false) => {
+      const [item] = buildAssistantWorkRenderItems(rows, { messageStreamShowReasoning: false });
+      assert.ok(item?.kind === "agentToolCall" || item?.kind === "agentWaveGroup");
+      return renderToStaticMarkup(
+        <TooltipProvider>
+          <LCodeIntlProvider initialLocale={locale}>
+            {item.kind === "agentToolCall" ? (
+              <ConversationAgentToolCallRow item={item} context={context} />
+            ) : (
+              <ConversationAgentWaveGroup
+                item={item}
+                context={context}
+                defaultExpanded={expanded}
+              />
+            )}
+          </LCodeIntlProvider>
+        </TooltipProvider>,
+      );
+    };
+    for (const markup of [
+      render(pair),
+      render([...pair, ...second]),
+      render([...pair, ...second], true),
+    ]) {
+      assert.ok(markup.includes(`>${expected}<`), locale);
+      assert.doesNotMatch(markup, /private-trace|Upstream HTTP|upstream_http2_stream_error/);
+    }
+    for (const summaryText of ["network_error", "Upstream HTTP/2 stream failed"]) {
+      const historical = render([
+        { ...tool, status: "success", output: undefined },
+        { ...child, summaryText },
+      ]);
+      assert.ok(historical.includes(`>${expected}<`));
+      assert.doesNotMatch(historical, /Upstream HTTP|network_error/);
+    }
+    const unknown = render([
+      { ...tool, output: { text: JSON.stringify({ message: privateDetail + " unknown" }) } },
+      { ...child, summaryText: "Turn execution failed" },
+    ]);
+    assert.ok(unknown.includes(`>${generic}<`));
+    assert.doesNotMatch(unknown, /private-trace|Upstream HTTP/);
+    const cancelled = render([tool, { ...child, status: "cancelled" }]);
+    assert.ok(cancelled.includes(`>${stopped}<`));
+    assert.doesNotMatch(cancelled, /private-trace|Upstream HTTP/);
+    assert.ok(!cancelled.includes(`>${expected}<`));
+  }
 });
 
 test("ConversationAgentWaveGroup renders WorkflowAgentPill members with DESIGN.md typography tokens", () => {

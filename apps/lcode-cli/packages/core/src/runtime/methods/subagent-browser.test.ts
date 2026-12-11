@@ -145,8 +145,14 @@ test("ordinary Agent creation inherits browser tooling and skill policy, then cl
   assert.ok(childId);
   assert.deepEqual(closed, [childId]);
   assert.equal(active.size, 0);
+  const originalFailure = new Error("child execution failed");
+  const close = AgentRuntime.prototype.closeBrowserSession;
+  t.mock.method(AgentRuntime.prototype, "closeBrowserSession", async function (this: AgentRuntime) {
+    await close.call(this);
+    if (this !== parent) throw new Error("secondary cleanup failure");
+  });
   AgentRuntime.prototype.executeTurn = async function () {
-    throw new Error("child execution failed");
+    throw originalFailure;
   };
   await assert.rejects(
     (parent as unknown as AgentRuntimeInternal).subagentPort!.run({
@@ -159,7 +165,7 @@ test("ordinary Agent creation inherits browser tooling and skill policy, then cl
       workspaceRoot: directory,
       trace: createRootTraceContext({ sessionId: parentId }),
     }),
-    /subagent failed/i,
+    (failure: unknown) => failure instanceof Error && failure.cause === originalFailure,
   );
   assert.equal(closed.length, 2);
   assert.equal(active.size, 0);

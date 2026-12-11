@@ -534,6 +534,7 @@ services.settingService.update = async (patch) => {
 };
 services.settingService.get = async () =>
   ({
+    localProjects: [],
     desktopPetDisplayMode: petDisplayModeSchema.parse(
       localStorage.getItem("fixture-pet-display") ?? "all",
     ),
@@ -867,9 +868,11 @@ function WorkflowOwnerRecoveryFixture() {
           });
         }
         // 让浏览器直接消费真实 CLI 投影的快照和增量，测试端只补订阅信封。
-        const projected = Reflect.get(globalThis, "__initialProjectedSnapshot") as
-          | ConversationSnapshot
-          | undefined;
+        // 子会话可同时订阅；父会话的快照与增量入口只绑定自己的 topic。
+        const projected: ConversationSnapshot | undefined =
+          targetSessionId === sessionId
+            ? Reflect.get(globalThis, "__initialProjectedSnapshot")
+            : undefined;
         if (projected) {
           Reflect.set(
             globalThis,

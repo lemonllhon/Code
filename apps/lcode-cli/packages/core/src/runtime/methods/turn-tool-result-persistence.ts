@@ -115,6 +115,9 @@ export async function persistModelStepToolResults(
                   ...(result.error?.type === DIRECTORY_INSTRUCTIONS_DEFERRED
                     ? { errorType: DIRECTORY_INSTRUCTIONS_DEFERRED }
                     : {}),
+                  ...(result.error?.failureReason
+                    ? { failureReason: result.error.failureReason }
+                    : {}),
                   modelContent: content,
                   ...(result.readFileStateInvalidation
                     ? { readFileStateInvalidation: result.readFileStateInvalidation }

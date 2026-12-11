@@ -265,3 +265,152 @@ test(
     await page.close();
   },
 );
+
+test(
+  "parallel Agent failures show the same safe reason in live and recovered conversations",
+  { timeout: 120_000 },
+  async (t) => {
+    const { ProductProjection } = await tsImport(
+      new URL(
+        "../../../apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection.ts",
+        import.meta.url,
+      ).href,
+      import.meta.url,
+    );
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      await t.test(`${width}px`, async () => {
+        const sessionId = "owner-recovery-session";
+        const projection = new ProductProjection(sessionId, "observed");
+        const events = [];
+        const apply = (type, payload) => {
+          const fromSeq = events.length;
+          const event = {
+            eventId: `evt-${fromSeq + 1}`,
+            sequenceNumber: fromSeq + 1,
+            timestamp: new Date(100_000 + fromSeq * 1000),
+            sessionId,
+            turnId: "turn-1",
+            type,
+            payload,
+          };
+          events.push(event);
+          return { fromSeq, toSeq: events.length, deltas: projection.applyEvent(event) };
+        };
+        apply("turn_started", { turnNumber: 1, input: "Inspect both modules", messageId: "u1" });
+        for (const id of ["protocol", "renderer"]) {
+          const description = `Inspect ${id}`;
+          apply("tool_call_scheduled", {
+            toolName: "Agent",
+            toolCallId: id,
+            input: { description, subagent_type: "Explore" },
+          });
+          apply("subagent_spawned", {
+            agentId: id,
+            agentType: "Explore",
+            parentToolCallId: id,
+            childSessionId: `child-${id}`,
+            description,
+            waveId: "parallel",
+          });
+        }
+        const open = async (snapshot) => {
+          const page = await browser.newPage({ viewport: { width, height: 800 } });
+          await page.addInitScript((initial) => {
+            window.__initialProjectedSnapshot = initial;
+          }, snapshot);
+          await page.goto(
+            `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery`,
+          );
+          const work = page.getByTestId("conversation-work-card");
+          const toggle = work.locator("button[data-history-open]");
+          await toggle.waitFor();
+          if ((await toggle.getAttribute("data-history-open")) === "false") await toggle.click();
+          for (const button of await work.locator('[data-work-phase-open="false"] > button').all())
+            await button.click();
+          await page.getByTestId("agent-wave-pills-parallel").waitFor();
+          return page;
+        };
+        const check = async (page) => {
+          const pills = page.getByTestId("agent-wave-pills-parallel");
+          await pills
+            .locator('[data-agent-status="failed"]')
+            .getByText("模型连接中断", { exact: true })
+            .waitFor();
+          assert.doesNotMatch(
+            await pills.evaluate((el) => el.outerHTML),
+            /private-trace|Upstream HTTP|upstream_http2_stream_error/,
+          );
+          assert.match(
+            await pills.locator('[data-agent-status="done"]').innerText(),
+            /Inspect protocol/,
+          );
+          await page.getByTestId("agent-wave-toggle-parallel").click();
+          const details = page.getByTestId("agent-wave-details-parallel");
+          const reason = details.getByText("模型连接中断", { exact: true });
+          await reason.hover();
+          assert.doesNotMatch(
+            (await page.getByRole("tooltip").allTextContents()).join("\n"),
+            /private-trace|Upstream HTTP|upstream_http2_stream_error/,
+          );
+          assert.doesNotMatch(
+            await details.evaluate((el) => el.outerHTML),
+            /private-trace|Upstream HTTP|upstream_http2_stream_error/,
+          );
+          assert.deepEqual(
+            await page.evaluate(() => window.__ownerRecovery.commands.map((cmd) => cmd.type)),
+            [],
+          );
+        };
+        const page = await open(projection.getSnapshot());
+        if (width === 390) await page.close(); // 手机在终态前断开，回来时读取新的投影快照。
+        const raw = JSON.stringify({
+          code: "upstream_http2_stream_error",
+          message: "Upstream HTTP/2 stream failed; traceId=private-trace",
+        });
+        for (const id of ["protocol", "renderer"]) {
+          const ok = id === "protocol";
+          const steps = [
+            apply("subagent_stopped", {
+              agentId: id,
+              parentToolCallId: id,
+              agentType: "Explore",
+              status: ok ? "completed" : "failed",
+              summaryText: ok ? "Done" : "network_error",
+            }),
+            apply("tool_call_result", {
+              toolCallId: id,
+              duration: 1,
+              result: {
+                success: ok,
+                content: ok ? "Done" : raw,
+                ...(ok ? {} : { error: { type: "tool_execution_failed", message: raw } }),
+              },
+            }),
+          ];
+          if (width === 1280)
+            for (const step of steps)
+              await page.evaluate(
+                ({ fromSeq, toSeq, deltas }) =>
+                  window.__deliverProjectedDeltas(fromSeq, toSeq, deltas),
+                step,
+              );
+        }
+        if (width === 1280) {
+          await check(page);
+          await page.close();
+        }
+        const cold = new ProductProjection(sessionId, "observed");
+        cold.beginHydrationReplay();
+        for (const event of events) cold.applyHydrationEvent(event);
+        cold.completeHydrationReplay();
+        const restored = await open(cold.getSnapshot());
+        try {
+          await check(restored);
+        } finally {
+          await restored.close();
+        }
+      });
+    }
+  },
+);

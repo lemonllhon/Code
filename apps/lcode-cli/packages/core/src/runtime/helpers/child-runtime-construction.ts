@@ -1,5 +1,45 @@
 import type { Logger, SessionId, TraceContext } from "@lcode/contracts";
 import type { ClientFacingPorts } from "./child-client-ports.js";
+import type { AgentRuntime } from "../agent-runtime.js";
+
+/** 关闭每个已获取的子资源，保留子轮的原始故障及其 cause。 */
+export async function settleChildRuntime(
+  runtime: AgentRuntime,
+  traceContext: TraceContext,
+  cancelled: boolean,
+  executionFailed: boolean,
+  logger?: Logger,
+) {
+  const reason = cancelled ? "subagent_cancelled" : "subagent_terminal";
+  let failed = executionFailed;
+  const cleanup = async (phase: string, work: () => void | Promise<unknown>) => {
+    try {
+      await work();
+    } catch (error) {
+      logger?.warn("Child runtime cleanup failed", {
+        event: "subagent.cleanup.failed",
+        phase,
+        traceId: traceContext.traceId,
+        childSessionId: traceContext.sessionId,
+        parentToolCallId: traceContext.attributes?.parentToolCallId,
+      });
+      if (!failed) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  try {
+    await cleanup("background", async () => {
+      runtime.sealBackgroundTaskNotifications({ reason, traceContext });
+      if (reason === "subagent_cancelled") {
+        await runtime.cancelRunningRuntimeBackgroundTasks({ reason, traceContext });
+      }
+    });
+  } finally {
+    await cleanup("close", () => runtime.closeBrowserSession());
+  }
+}
 
 /** 构造前的 scope 由本事务持有，成功移交 runtime；失败清理由父 residency 和 broker 共同收尾。 */
 export function constructChildRuntimeWithPorts<T>(input: {

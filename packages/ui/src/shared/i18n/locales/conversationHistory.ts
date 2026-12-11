@@ -1,4 +1,7 @@
 export const conversationHistoryEnUS = {
+  "chat.toolCall.agent.failure.connection": "Model connection interrupted",
+  "chat.toolCall.agent.failure.rateLimited": "Model rate limit reached",
+  "chat.toolCall.agent.failure.auth": "Model authentication failed",
   "chat.history.hasWarning": "Work details include a warning",
   "chat.history.reportedExit": "Earlier step “{source}” reported exit code {code} for {name}",
   "chat.history.earlierToolFailed": "Earlier operation “{name}” failed",
@@ -46,6 +49,9 @@ export const conversationHistoryEnUS = {
 };
 
 export const conversationHistoryZhCN = {
+  "chat.toolCall.agent.failure.connection": "模型连接中断",
+  "chat.toolCall.agent.failure.rateLimited": "模型请求限流",
+  "chat.toolCall.agent.failure.auth": "模型鉴权失败",
   "chat.history.hasWarning": "工作记录有异常详情",
   "chat.history.reportedExit": "此前步骤「{source}」中，{name} 返回退出码 {code}",
   "chat.history.earlierToolFailed": "此前操作「{name}」执行失败",

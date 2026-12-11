@@ -3,7 +3,8 @@
 // TaskChatToolCall 形态；v4 row 自包含，字段一一映射即可，不需要看别的行。
 import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 import { buildLCodeStreamingToolInputPreview } from "@lcode/shared";
-import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import type { SubagentRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import { agentFailureMessageId } from "../model/agentFailureSummary.js";
 import type { TaskChatToolCallTreeNode } from "@/features/tool-calls/model/toolCallTree.js";
 import { normalizeWrappedErrorText } from "@/features/tool-calls/model/toolError.js";
 
@@ -82,7 +83,20 @@ function resolveV4ToolErrorText(row: ToolCallRow): string | undefined {
 }
 
 export function toolCallRowToLegacyNode(row: ToolCallRow): TaskChatToolCallTreeNode {
-  const legacyStatus = STATUS_MAP[toolCallPresentationStatus(row)];
+  return adaptToolCallRow(row);
+}
+
+export function adaptToolCallRow(row: ToolCallRow, child?: SubagentRow): TaskChatToolCallTreeNode {
+  // 后台启动成功后，父工具行仍是 success。子行一旦结算，以子终态展示失败或取消。
+  const legacyStatus =
+    child?.status === "failed"
+      ? "failed"
+      : child?.status === "cancelled"
+        ? "stopped"
+        : STATUS_MAP[toolCallPresentationStatus(row)];
+  const isAgent = row.toolName === "Agent" || row.toolName === "Task";
+  const failedAgent = isAgent && legacyStatus === "failed";
+  const terminalAgent = failedAgent || (isAgent && legacyStatus === "stopped");
   const errorText = resolveV4ToolErrorText(row);
   const inputPreview = resolveToolInputPreview(row);
   // CUA 等结构化展示事实位于 output.display；顶层 display 仅是旧 Node REPL 图片通道。
@@ -99,19 +113,25 @@ export function toolCallRowToLegacyNode(row: ToolCallRow): TaskChatToolCallTreeN
       kind: row.toolName,
       input: inputPreview.input,
       status: legacyStatus,
-      output: row.output?.text,
-      // V4 ToolCallRow 没有 legacy taskNotification raw；background Agent
-      // 的终态摘要只落在 output。Agent renderer 读取 content 展示活动结果，因此在
-      // Agent/Task 行显式桥接，避免失败详情虽已投影却仍只显示一张空卡。
-      ...((row.toolName === "Agent" || row.toolName === "Task") && row.output?.text
-        ? { content: row.output.text }
+      output: terminalAgent ? undefined : row.output?.text,
+      ...(failedAgent
+        ? {
+            agentFailureMessageId: agentFailureMessageId(
+              child?.status === "failed" ? child.summaryText : undefined,
+              row.error,
+              row.error?.message,
+              row.status === "error" ? row.output?.text : undefined,
+            ),
+          }
         : {}),
+      // 成功的后台 Agent 仍桥接活动正文；失败或取消只把概括传给卡片。
+      ...(isAgent && !terminalAgent && row.output?.text ? { content: row.output.text } : {}),
       // v4 row 是自包含投影，部分 provider 只把工具失败正文塞进 output，
       // 不补回 legacy error 会让 ToolOutput 看不到失败原因，只剩一张空的 failed 摘要。
-      error: errorText,
+      error: terminalAgent ? undefined : errorText,
       raw: {
-        error: row.error,
-        rawOutput: row.output?.text,
+        error: terminalAgent ? undefined : row.error,
+        rawOutput: terminalAgent ? undefined : row.output?.text,
         outputPreview: row.outputPreview,
         outputTruncated: row.output?.truncated,
         status: legacyStatus,

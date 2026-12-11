@@ -95,6 +95,9 @@ export function subagentInfoFromToolPart(
     parentToolCallId: part.callID,
     prompt: stringField(output, "prompt") ?? stringField(input, "prompt"),
     summaryText:
+      (part.state.status === "error"
+        ? (stringField(part.state.metadata, "failureReason") ?? part.state.error)
+        : undefined) ??
       contentBlocksToText(output?.content) ??
       stringField(output, "result") ??
       stringField(output, "summary") ??

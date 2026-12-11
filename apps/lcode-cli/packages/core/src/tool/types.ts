@@ -299,6 +299,7 @@ export interface ToolExecutionResult {
     type: string;
     message: string;
     reasonSource?: PermissionBrokerReasonSource;
+    failureReason?: string;
     stack?: string;
   };
   durationMs: number;

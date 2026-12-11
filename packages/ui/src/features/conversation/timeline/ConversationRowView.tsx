@@ -104,6 +104,7 @@ import {
   type ConversationRowRenderContext,
 } from "./conversationRowContext.js";
 import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
+import { subagentTerminalMessageId } from "../model/agentFailureSummary.js";
 import { CodeCommentAttachmentChip } from "@/features/composer/core/CodeCommentAttachmentChip.js";
 import {
   countComposerPromptContexts,
@@ -2025,17 +2026,14 @@ const ToolCallRowView = memo(function ToolCallRowView({
 });
 
 const SubagentRowView = memo(function SubagentRowView({ row }: { row: SubagentRow }) {
-  // subagent 行已经和 Agent/Task 工具行配对渲染；裸行只保留异常兜底摘要，
-  // 避免再生成一个“子会话”卡片或第二套下钻入口。
-  const summary = (
-    <>
-      {row.subagentType} · {row.status}
-      {row.summaryText ? ` — ${row.summaryText}` : ""}
-    </>
-  );
+  const { intl } = useLCodeIntl();
+  const terminalId = subagentTerminalMessageId(row);
   return (
     <RowShell rowId={row.rowId}>
-      <div className="text-ui-sm text-chat-meta">{summary}</div>
+      <div className="text-ui-sm text-chat-meta">
+        {row.subagentType} · {terminalId ? intl.formatMessage({ id: terminalId }) : row.status}
+        {!terminalId && row.summaryText ? ` — ${row.summaryText}` : ""}
+      </div>
     </RowShell>
   );
 });

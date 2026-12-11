@@ -165,6 +165,47 @@ test("active cancellation closes once and is logged as cancellation rather than 
   assert.match(JSON.stringify(logs), /tool.call.cancelled/);
 });
 
+test("foreground Agent failure keeps the detailed result and writes only stable log facts", async () => {
+  const logs: unknown[] = [];
+  const setup = executor(
+    {
+      metadata: {
+        ...readOnlyToolMetadata,
+        name: "Agent",
+        description: "Agent fixture",
+        maxOutputBytes: 4096,
+      },
+      handler: async () => {
+        throw Object.assign(new Error("private response"), {
+          context: { reason: "tls_error", providerCode: "private-code" },
+        });
+      },
+    },
+    {
+      logger: {
+        debug() {},
+        info() {},
+        warn() {},
+        child() {
+          return this;
+        },
+        error: (label, error, context) => logs.push([label, error?.message, context]),
+      },
+    },
+  );
+  const result = await setup.executor.execute({
+    id: "parent-tool",
+    name: "Agent",
+    input: { prompt: "private prompt" },
+  });
+  assert.equal(result.error?.message, "private response");
+  assert.equal(result.error?.failureReason, "tls_error");
+  const recorded = JSON.stringify(logs);
+  for (const value of ["tool.call.failed", "parent-tool", "tls_error"])
+    assert.ok(recorded.includes(value));
+  assert.doesNotMatch(recorded, /private/);
+});
+
 test("tool timeout remains a timeout and failure even though it also aborts the handler", async () => {
   const logs: unknown[] = [];
   const setup = executor(

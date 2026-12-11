@@ -13,6 +13,7 @@ import {
   projectExecutionErrorPayload,
   withErrorPayloadRole,
 } from "../../errors/error-payload.js";
+import { executionFailureLogFields } from "../../errors/execution-failure-log.js";
 import { isModelContextExceededError } from "./model-errors.js";
 
 export { projectExecutionErrorPayload } from "../../errors/error-payload.js";
@@ -162,6 +163,7 @@ export async function appendTurnOutcomeEvent(
   const cancelled = coreError.type === CoreErrorType.TurnCancelled;
   const externalFault = findExternalTurnFault(coreError);
 
+  const projection = projectExecutionErrorPayload(coreError, params.fallbackMessage);
   const outcomeEvent = cancelled
     ? runtime.createEvent(
         SessionEventType.TurnComplete,
@@ -191,7 +193,7 @@ export async function appendTurnOutcomeEvent(
             type: externalFault?.code ?? coreError.type,
             // coreError.message 常是泛化文案，真实 provider/network 原因藏在 cause 链里；
             // 写入可读 payload fields 让桌面端和恢复链路都能展示根因。
-            ...projectExecutionErrorPayload(coreError, params.fallbackMessage),
+            ...projection,
             stack: coreError.stack,
           },
           turnPhase,
@@ -217,8 +219,9 @@ export async function appendTurnOutcomeEvent(
     });
     return;
   }
-  runtime.logger?.error(`${params.logLabel} failed`, coreError, {
+  runtime.logger?.error(`${params.logLabel} failed`, undefined, {
     ...traceContextToLogContext(traceContext),
+    ...executionFailureLogFields(projection),
     event: params.logEvent,
     module: "core.runtime",
     status: cancelled ? "cancelled" : "failed",
