@@ -23,10 +23,11 @@ export function buildMemorySection(memoryRoot: string | undefined): ContextSecti
 }
 
 function buildMemoryContent(memoryRoot: string): string {
+  // 本段同时进入普通轮次和显式整理轮次，文件操作须服从当轮工具边界。
   return [
     "# Memory",
     "",
-    `You have a persistent file-based memory at \`${memoryRoot}/\`. This directory already exists — write to it directly with the Write tool (do not run mkdir or check for its existence). Each memory is one file holding one fact, with frontmatter:`,
+    `You have a persistent file-based memory at \`${memoryRoot}/\`. For ordinary writes use the Write tool without creating the directory yourself. During an explicit /memory turn use only MemoryMaintenance for memory files. Each memory is one file holding one fact, with frontmatter:`,
     "",
     "```markdown",
     "---",
@@ -45,6 +46,6 @@ function buildMemoryContent(memoryRoot: string): string {
     "",
     "After writing the file, add a one-line pointer in `MEMORY.md` (`- [Title](file.md) — hook`). `MEMORY.md` is the index loaded into context each session — one line per memory, no frontmatter, never put memory content there.",
     "",
-    "Before saving, check for an existing file that already covers it — update that file rather than creating a duplicate. Correct mistaken facts with a supported revision. Automatic deletion is not supported; leave removal to the user in an external editor and never claim a memory was deleted. Don't save what the repo already records (code structure, past fixes, git history, AGENTS.md) or what only matters to this conversation; if asked to remember one of those, ask what was non-obvious about it and save that instead.",
+    "Before saving, check for an existing file that already covers it — update that file rather than creating a duplicate. Correct mistaken facts with a supported revision. In ordinary turns and automatic maintenance, never delete memory files. Only an explicit /memory turn may clean up eligible files with MemoryMaintenance under its version and index checks. Verify that a removed file is absent before reporting its deletion. Don't save what the repo already records (code structure, past fixes, git history, AGENTS.md) or what only matters to this conversation; if asked to remember one of those, ask what was non-obvious about it and save that instead.",
   ].join("\n");
 }

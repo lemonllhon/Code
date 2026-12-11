@@ -201,7 +201,41 @@ export interface ProjectMemoryOperationOptions {
   trace?: TraceContext;
 }
 
+// 单独定义显式整理路径，避免放宽历史 journal 内只能存放 Markdown 的约束。
+export const MaintenanceFileNameSchema = z
+  .string()
+  .min(1)
+  .max(240)
+  .refine((value) =>
+    value
+      .split("/")
+      .every(
+        (part) =>
+          part.length > 0 &&
+          !part.startsWith(".") &&
+          !/[. ]$/u.test(part) &&
+          !/[\\:*?"<>|]/u.test(part) &&
+          !Array.from(part).some((char) => char.charCodeAt(0) < 32) &&
+          !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(part) &&
+          !/^agents\.md$/iu.test(part),
+      ),
+  );
+
+export type ProjectMemoryMaintenance = { rootDir: string; fileName: string } & (
+  | { action: "write"; content: string; expectedHash: string | null; links: string[] }
+  | ({ indexHash: string | null } & (
+      | { action: "delete_empty"; revision: string }
+      | { action: "retire_merged"; expectedHash: string; target: string; targetHash: string }
+      | { action: "retire_invalid"; expectedHash: string; reason: string }
+    ))
+);
+
 export interface ProjectMemoryPort {
+  /** 显式命令专用。注册根锁内校验文件和依赖版本，写入复用 journal。 */
+  maintain?(
+    input: ProjectMemoryMaintenance,
+    options?: ProjectMemoryOperationOptions,
+  ): Promise<void>;
   /** 完整消费才构成成功的全文读取；固定内存流，结束时校验完整 hash 和文件身份。 */
   iterateContentPages?(
     input: { rootDir: string; fileName: string; maxBytes: number },

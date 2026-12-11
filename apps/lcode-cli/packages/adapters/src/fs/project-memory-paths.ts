@@ -1,6 +1,6 @@
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize, parse, relative, resolve, sep } from "node:path";
-import { ProjectMemoryChangeSchema } from "@lcode/contracts";
+import { MaintenanceFileNameSchema, ProjectMemoryChangeSchema } from "@lcode/contracts";
 import { getNodeErrorCode } from "./file-system-common.js";
 import { memoryError } from "./project-memory-io.js";
 import { selectMemoryStateDirectory } from "./project-memory-relocation.js";
@@ -166,12 +166,15 @@ export async function checkMemoryTarget(
   root: MemoryRoot,
   fileName: string,
   createParents = false,
+  kind: "markdown" | "inventory-file" = "markdown",
 ): Promise<string> {
   const path = resolve(root.rootDir, fileName);
-  if (!ProjectMemoryChangeSchema.shape.fileName.safeParse(fileName).success) {
+  const schema =
+    kind === "markdown" ? ProjectMemoryChangeSchema.shape.fileName : MaintenanceFileNameSchema;
+  if (!schema.safeParse(fileName).success || !contained(root.rootDir, path)) {
     throw memoryError("invalid_path", fileName, "Invalid Project Memory relative path");
   }
-  memoryRelativePath(root, path);
+  if (kind === "markdown") memoryRelativePath(root, path);
   await assertMemoryRoot(root);
   // 目标的子目录只属于本次路径验证；删除旧记忆目录不应污染 root/state 的长期身份锚点。
   await directoryChain(dirname(path), new Map(root.pins), createParents);

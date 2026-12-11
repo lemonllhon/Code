@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { inventoryMemoryRoot, explicitSessionText } from "./explicit-context.js";
+import { createFileSystemError } from "@lcode/contracts";
 import { estimateTokens } from "../context/utils.js";
 import { REVIEW_REQUEST_TOKEN_RESERVE } from "./review-common.js";
 import { verifyMemoryReviewDraft } from "./review-verification.js";
@@ -25,6 +27,50 @@ function fixture() {
   h.context.sessionMemoryCommandId = command.info.id;
   return h;
 }
+
+test("explicit inventory distinguishes a missing root from an interrupted recursive scan", async () => {
+  const h = fixture();
+  const trace = { traceId: h.context.traceId };
+  const root = h.context.memoryRoot!;
+  const missing = () => {
+    throw createFileSystemError({ code: "not_found", message: "Missing path" });
+  };
+  const fs = {
+    ...h.fileSystem,
+    stat: async ({ path }: { path: string }) =>
+      path === root ? missing() : { path, kind: "directory" as const, symlinkChecked: true },
+  };
+  assert.equal((await inventoryMemoryRoot(fs, root, trace, h.controller.signal)).status, "missing");
+  const interrupted = {
+    ...fs,
+    stat: async ({ path }: { path: string }) => ({
+      path,
+      kind: "directory" as const,
+      symlinkChecked: true,
+    }),
+    listDirectory: missing,
+  };
+  assert.equal(
+    (await inventoryMemoryRoot(interrupted, root, trace, h.controller.signal)).status,
+    "unavailable",
+  );
+});
+
+test("explicit turn and legacy review share the retained originals after rewind", async () => {
+  const h = fixture();
+  const [kept, cut, command] = h.transcripts.get(REVIEW_CURRENT_SESSION)!;
+  h.sessions.get(REVIEW_CURRENT_SESSION)!.revert = {
+    messageID: kept!.info.id,
+    targetMessageID: cut!.info.id,
+    branchCutAfterMessageID: cut!.info.id,
+    keptMessageIDs: [kept!.info.id],
+    branchGeneration: 1,
+  };
+  const store = { ...h.store, messages: async () => h.transcripts.get(REVIEW_CURRENT_SESSION)! };
+  const text = await explicitSessionText(store, REVIEW_CURRENT_SESSION, command!.info.id);
+  assert.match(text, /shared release manifest/);
+  assert.doesNotMatch(text, /both manifests|future-only-text|command-only-text/);
+});
 
 test("command review rereads only prior turns of the issuing session at the same boundary", async () => {
   const h = fixture();

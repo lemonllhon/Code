@@ -10,6 +10,7 @@ import {
   capabilityExposureApplicable,
   capabilityDiscoveryApplicable,
 } from "../../tool/capability-exposure.js";
+import { MAINTENANCE_TOOL } from "../../memory/explicit-maintenance-tool.js";
 import { toolSearchToolEntry } from "../../tool/handlers/tool-search.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
@@ -25,6 +26,19 @@ export function projectTurnRequestTools(
   const eligible = state.automationCreateLimitReached
     ? []
     : runtime.getTools(state.model).filter((tool) => !disallowed?.has(tool.name));
+  if (state.memoryFocus !== undefined) {
+    const tools = eligible.filter((tool) => tool.name === MAINTENANCE_TOOL);
+    const entry = runtime.registry.get(MAINTENANCE_TOOL);
+    state.capabilityRequest = {
+      tools,
+      candidateCount: tools.length,
+      admit: (name) =>
+        name === MAINTENANCE_TOOL && tools.length && runtime.registry.get(name) === entry
+          ? undefined
+          : "not_exposed",
+    };
+    return tools;
+  }
   return projectTurnCapabilities(runtime, state, eligible);
 }
 

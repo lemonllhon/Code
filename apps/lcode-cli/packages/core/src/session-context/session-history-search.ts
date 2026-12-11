@@ -241,7 +241,7 @@ function roundScore(value: number): number {
   return Math.round(value * 1_000) / 1_000;
 }
 
-function searchableRole(message: MessageWithParts): "assistant" | "user" | undefined {
+export function searchableRole(message: MessageWithParts): "assistant" | "user" | undefined {
   const semantics = message.info.semantics;
   if (semantics?.transcriptVisibility === "hidden") return undefined;
 

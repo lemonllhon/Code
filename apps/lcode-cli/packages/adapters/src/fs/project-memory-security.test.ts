@@ -7,6 +7,7 @@ import {
   PROJECT_MEMORY_RECORD_LIMIT,
   PROJECT_MEMORY_RECORD_MAX_BYTES,
 } from "@lcode/contracts";
+import { nodeFileRevision } from "./file-system-common.js";
 import { NodeFileSystemAdapter } from "./index.js";
 import { MemoryRootRegistry, prepareMemoryRoot } from "./project-memory-paths.js";
 import { hasCode, memoryFixture, reviewDraft } from "./project-memory.test-support.js";
@@ -72,6 +73,65 @@ test("registered paths reject lexical escape and UNC root registration without c
       hasCode("invalid_path"),
     );
   }
+});
+
+test("explicit cleanup checks the current index, source and merge destination under the root lock", async (t) => {
+  const { rootDir, memory, base } = await memoryFixture(t);
+  const fileName = "release";
+  await writeFile(join(rootDir, fileName), "");
+  const revision = nodeFileRevision(await stat(join(rootDir, fileName))).id;
+  const cleanup = () =>
+    memory.maintain({ rootDir, action: "delete_empty", fileName, revision, indexHash: null });
+  await writeFile(join(rootDir, "MEMORY.md"), "[Release](release)");
+  await assert.rejects(cleanup, hasCode("stale_write"));
+  await rm(join(rootDir, "MEMORY.md"));
+  await writeFile(join(rootDir, fileName), "concurrent content");
+  await assert.rejects(cleanup, hasCode("stale_write"));
+  await mkdir(join(base, "outside"));
+  await writeFile(join(base, "outside", "release"), "");
+  await symlink(
+    join(base, "outside"),
+    join(rootDir, "alias"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  for (const unsafe of [
+    "alias/release",
+    "../outside/release",
+    "MEMORY.md",
+    ".private",
+    "AGENTS.md",
+  ]) {
+    await assert.rejects(
+      memory.maintain({
+        rootDir,
+        action: "delete_empty",
+        fileName: unsafe,
+        revision,
+        indexHash: null,
+      }),
+      hasCode("invalid_path"),
+    );
+  }
+  await writeFile(join(rootDir, "fragment.md"), "release instructions");
+  await writeFile(join(rootDir, "final.md"), "combined instructions");
+  const read = (name: string) =>
+    memory.readContentPage({ rootDir, fileName: name, maxBytes: 1024 });
+  const source = await read("fragment.md");
+  const target = await read("final.md");
+  const retire = () =>
+    memory.maintain({
+      rootDir,
+      fileName: "fragment.md",
+      action: "retire_merged",
+      expectedHash: source.hash,
+      target: "final.md",
+      targetHash: target.hash,
+      indexHash: null,
+    });
+  await writeFile(join(rootDir, "final.md"), "concurrent change");
+  await assert.rejects(retire, hasCode("stale_write"));
+  assert.equal(await readFile(join(rootDir, "fragment.md"), "utf8"), source.content);
+  assert.equal(await readFile(join(base, "outside", "release"), "utf8"), "");
 });
 
 test("local memory registration leaves external UNC routing untouched but rejects device aliases", async (t) => {

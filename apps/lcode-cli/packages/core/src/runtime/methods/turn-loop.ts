@@ -69,7 +69,16 @@ export async function runRegularTurnLoop(
 ): Promise<void> {
   this.backgroundCompact?.cancelPending();
   if (state.memoryFocus !== undefined)
-    return runSessionMemoryCommand(this, state, state.memoryFocus);
+    return runSessionMemoryCommand(this, state, state.memoryFocus, () =>
+      runModelLoop.call(this, state),
+    );
+  return runModelLoop.call(this, state);
+}
+
+async function runModelLoop(
+  this: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+): Promise<void> {
   let observeFirstPreparation = true;
   while (true) {
     throwIfTurnAborted(state.turnAbortSignal);

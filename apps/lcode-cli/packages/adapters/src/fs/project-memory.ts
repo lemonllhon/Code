@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { maintainLockedMemory } from "./project-memory-maintenance.js";
 import { join } from "node:path";
 import { previewProjectMemoryUndo } from "./project-memory-preview.js";
 import { withFileLock, prepareProjectMemoryStorage } from "@lcode/shared/node";
@@ -158,6 +159,16 @@ export class NodeProjectMemory implements ProjectMemoryPort {
     }
   }
 
+  readonly maintain: NonNullable<ProjectMemoryPort["maintain"]> = async (input, options) => {
+    const root = this.registry.get(input.rootDir);
+    await this.locked(
+      root,
+      ({ journal, changes }) => maintainLockedMemory(root, journal, changes, input, options),
+      options,
+    );
+    await this.notifyMutated(join(root.rootDir, input.fileName));
+  };
+
   async guardOrdinaryMutation(path: string, action: "remove" | "mkdir"): Promise<void> {
     return guardOrdinaryMemoryMutation(this.registry, path, action);
   }
@@ -217,9 +228,7 @@ export class NodeProjectMemory implements ProjectMemoryPort {
               ? { ...nodeFileRevision(publishedInfo), hash: change.afterHash }
               : {
                   id:
-                    mtimeMs === undefined
-                      ? change.afterHash
-                      : revisionId(mtimeMs, content.length),
+                    mtimeMs === undefined ? change.afterHash : revisionId(mtimeMs, content.length),
                   mtimeMs,
                   hash: change.afterHash,
                   sizeBytes: content.length,
