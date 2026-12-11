@@ -39,7 +39,7 @@ export const ProjectMemoryReviewSourceSchema = z
     reference: z.string().min(1).max(256),
     revision: z.string().min(1).max(256),
     boundaryMessageId: z.string().min(1).max(256).optional(),
-    projection: z.enum(["latest-turn", "completed-turn-v2"]).optional(),
+    projection: z.enum(["latest-turn", "completed-turn-v2", "before-command"]).optional(),
     segment: z
       .object({
         startMessageID: z.string().min(1).max(256),

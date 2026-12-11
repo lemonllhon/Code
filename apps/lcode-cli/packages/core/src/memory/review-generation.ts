@@ -100,8 +100,17 @@ export async function generateMemoryReviewDraft(input: {
     // 证据不可用不是模型明确判断无变化，禁止借空 draft 推进整轮 cursor。
     throw new MemoryReviewError("source_unavailable");
   }
+  if (context.sessionMemoryCommandId && sessions.materials.length === 0) {
+    return {
+      fingerprint: reviewHash({ query, sources: [], items: [] }),
+      sources: [],
+      items: [],
+      summary: "No prior session evidence.",
+      partial: sessions.partial,
+    };
+  }
   const retrievalQuery =
-    context.reviewMode === "incremental"
+    context.reviewMode === "incremental" || context.sessionMemoryCommandId
       ? `${query}\n${sessions.materials.map((entry) => entry.content).join("\n")}`
       : query;
   const memory = await collectReviewMemoryEvidence(retrievalQuery, context);
@@ -124,7 +133,7 @@ export async function generateMemoryReviewDraft(input: {
   const messages: ModelInputMessage[] = [
     {
       role: "system",
-      content: `${REVIEW_SYSTEM}\nThis request permits at most ${profile.itemLimit} items.`,
+      content: `${REVIEW_SYSTEM}${context.sessionMemoryCommandId ? "\nEach item must cite the current session. Use existing memory only for comparison." : ""}\nThis request permits at most ${profile.itemLimit} items.`,
     },
     { role: "user", content: evidence },
   ];
@@ -182,6 +191,11 @@ export async function generateMemoryReviewDraft(input: {
       !item.reason.trim() ||
       item.sourceIds.some((id) => !allowedSources.has(id)) ||
       new Set(item.sourceIds).size !== item.sourceIds.length
+    )
+      throw new MemoryReviewError("invalid_response");
+    if (
+      context.sessionMemoryCommandId &&
+      !sessions.materials.some((entry) => item.sourceIds.includes(entry.source.id))
     )
       throw new MemoryReviewError("invalid_response");
     assertSafeReviewFileName(item.fileName, context.memoryRoot!);

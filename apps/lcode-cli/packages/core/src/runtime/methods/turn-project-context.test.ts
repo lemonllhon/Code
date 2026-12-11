@@ -154,6 +154,11 @@ test("guide retains the active project scope and queues changes for the next tur
     runtime.activeTurn.pendingInputs[1]?.intent?.fallbackReasonCode,
     "guide.projectScopeChanged",
   );
+  await steerTurn.call(
+    runtime as never,
+    { input: "/memory release", delivery: "guide", intent: { projectContext } } as never,
+  );
+  assert.equal(runtime.activeTurn.pendingInputs[2]?.delivery, "queue");
 });
 
 test("unchanged project_scope stays pinned in-place across turns and revisions append without shifting prefix", async () => {

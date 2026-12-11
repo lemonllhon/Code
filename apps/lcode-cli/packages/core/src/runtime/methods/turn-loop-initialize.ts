@@ -1,3 +1,4 @@
+import { parseSessionMemoryCommand } from "../helpers/commands.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import type { MessageId, Model, SessionEvent, TraceContext, TraceId, TurnId } from "../deps.js";
 import { TurnMachineImpl } from "../deps.js";
@@ -71,6 +72,7 @@ export function createRegularTurnLoopState(
     anomalyWarningsInjected: 0,
     backgroundSubagentResultConsumed: options?.backgroundSubagentResultConsumed === true,
     workflowResultConsumed: options?.workflowResultConsumed === true,
+    memoryFocus: parseSessionMemoryCommand(input, options),
     currentUserMessageId: userMessageId,
     events,
     executionFailoverVisitedModels: new Set([executionModelSelectionIdentity(executionSelection)]),

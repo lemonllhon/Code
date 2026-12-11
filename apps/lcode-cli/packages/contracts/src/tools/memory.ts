@@ -132,6 +132,7 @@ export const MemorySearchOutputJsonSchema = toToolJsonSchema(MemorySearchOutputS
 export const MemoryReviewResultSchema = z
   .object({
     status: z.enum(["completed", "no-change"]),
+    partial: z.boolean().optional(),
     proposalId: id.optional(),
     appliedCount: z.number().int().nonnegative(),
     rejectedCount: z.number().int().nonnegative(),

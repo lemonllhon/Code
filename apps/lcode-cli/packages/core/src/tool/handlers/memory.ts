@@ -11,6 +11,7 @@ import {
   MemoryReviewOutputSchema,
 } from "@lcode/contracts";
 import { ProjectMemoryRecallIndex } from "../../memory/recall/index.js";
+import { createMemoryReviewModel } from "../../memory/review-model.js";
 import { runAutomaticMemoryReview } from "../../memory/automatic-review.js";
 import type { ToolEntry } from "../types.js";
 import {
@@ -109,6 +110,12 @@ export const memoryReviewToolEntry: ToolEntry = {
       };
     }
     assertInteractiveMemoryMutation(context);
-    return runAutomaticMemoryReview({ query: parsed.query!, context });
+    return runAutomaticMemoryReview({
+      query: parsed.query!,
+      context:
+        context.sessionMemoryCommandId && context.model
+          ? { ...context, model: createMemoryReviewModel(context.model) }
+          : context,
+    });
   },
 };

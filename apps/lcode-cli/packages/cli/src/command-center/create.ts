@@ -206,7 +206,7 @@ export function createCommandCenter(deps: CommandCenterDeps): TuiSubmitPrompt {
         return attachCurrentSessionMetadata(await app.submitPrompt(prompt, options), deps, app);
       }
 
-      if (command.name === "init" || command.name === "learn") {
+      if (command.name === "init" || command.name === "learn" || command.name === "memory") {
         const app = await deps.getApp();
         const prompt = promptInput.text;
         // TUI 已知 slash command 若没有显式分支，会落到文件末尾的

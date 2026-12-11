@@ -19,6 +19,8 @@ import type { ActiveTurnSteeringState } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { formatProjectContextSnapshot } from "@lcode/shared";
 
+import { parseSessionMemoryCommand } from "../helpers/commands.js";
+
 function hasSteerInput(request: Pick<TurnSteerInput, "attachments" | "input">): boolean {
   return request.input.trim().length > 0 || Boolean(request.attachments?.length);
 }
@@ -103,13 +105,16 @@ export async function steerTurn(
   const changedScope =
     (request.delivery ?? request.intent?.admittedDelivery) === "guide" &&
     currentScopeText !== nextScopeText;
-  const delivery = changedScope ? "queue" : request.delivery;
+  const delivery =
+    changedScope || parseSessionMemoryCommand(request.input) !== undefined
+      ? "queue"
+      : request.delivery;
   const toolDisallowlist = request.toolDisallowlist;
   const queuePosition = activeTurn.pendingInputs.length;
   const intent = request.intent
     ? {
         ...request.intent,
-        admittedDelivery: request.delivery ?? request.intent.admittedDelivery,
+        admittedDelivery: delivery ?? request.intent.admittedDelivery,
         ...(changedScope
           ? { admittedDelivery: "queue" as const, fallbackReasonCode: "guide.projectScopeChanged" }
           : {}),
@@ -221,7 +226,10 @@ export async function enqueueDeferredInput(
   const queryId = request.queryId ?? (request.inputId as QueryId | undefined) ?? createQueryId();
   const commandKind = request.commandKind;
   const source: TurnSteerSource | undefined = request.source;
-  const delivery = request.delivery ?? "queue";
+  const delivery =
+    parseSessionMemoryCommand(request.input) !== undefined
+      ? "queue"
+      : (request.delivery ?? "queue");
   const toolDisallowlist = request.toolDisallowlist;
   const pendingInputId =
     request.pendingInputId ??

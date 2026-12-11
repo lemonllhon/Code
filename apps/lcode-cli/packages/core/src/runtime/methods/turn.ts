@@ -7,18 +7,17 @@ import {
   runWithContextAsync,
   traceContextToLogContext,
   TurnMachineImpl,
-} from "../deps.js";
-import type {
-  HookRunResult,
-  MessageId,
-  QueryId,
-  SessionEvent,
-  SessionGoal,
-  TurnState,
+  type HookRunResult,
+  type MessageId,
+  type QueryId,
+  type SessionEvent,
+  type SessionGoal,
+  type TurnState,
 } from "../deps.js";
 import {
   parseCompactCommand,
   parseRewindCommand,
+  parseSessionMemoryCommand,
   createTurnAbortScope,
   throwIfTurnAborted,
   isTurnCancellationError,
@@ -183,7 +182,7 @@ export async function executeTurnCommand(
           turnId,
           turnTraceContext,
           "regular",
-          true,
+          parseSessionMemoryCommand(input, options) === undefined,
           options?.inputId === undefined ? {} : { inputId: options.inputId },
         );
         this.logger?.info("Turn started", {

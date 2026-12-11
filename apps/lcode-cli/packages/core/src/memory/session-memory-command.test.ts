@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { generateMemoryReviewDraft } from "./review-generation.js";
+import { validateMemoryReviewSources } from "./review-validation.js";
+import {
+  reviewHarness,
+  reviewMessage,
+  oneReviewItem,
+  REVIEW_CURRENT_SESSION,
+} from "./testing/review-test-fixtures.js";
+
+function fixture() {
+  const h = reviewHarness();
+  const command = reviewMessage(REVIEW_CURRENT_SESSION, "/memory command-only-text", "command");
+  h.transcripts.set(REVIEW_CURRENT_SESSION, [
+    reviewMessage(REVIEW_CURRENT_SESSION, "Use the shared release manifest.", "fact"),
+    reviewMessage(REVIEW_CURRENT_SESSION, "Review both manifests before publishing.", "second"),
+    command,
+    reviewMessage(REVIEW_CURRENT_SESSION, "future-only-text", "future"),
+  ]);
+  h.context.sessionMemoryCommandId = command.info.id;
+  return h;
+}
+
+test("command review rereads only prior turns of the issuing session at the same boundary", async () => {
+  const h = fixture();
+  h.state.reply = (request) => oneReviewItem(request);
+  const draft = await generateMemoryReviewDraft({ query: "release", context: h.context });
+  await validateMemoryReviewSources({ sources: draft.sources, context: h.context });
+  assert.deepEqual(h.lists, []);
+  assert.deepEqual(h.snapshots, []);
+  assert.deepEqual(
+    h.windows.map((w) => [w.sessionID, w.throughMessageID]),
+    [
+      [REVIEW_CURRENT_SESSION, "command"],
+      [REVIEW_CURRENT_SESSION, "command"],
+    ],
+  );
+  const request = JSON.stringify(h.requests[0]);
+  assert.match(request, /shared release manifest/);
+  assert.match(request, /both manifests/);
+  assert.doesNotMatch(request, /future-only-text|command-only-text|sess_review_past/);
+});
+
+test("a command alone has no facts and never calls the model", async () => {
+  const h = fixture();
+  h.transcripts.set(REVIEW_CURRENT_SESSION, [h.transcripts.get(REVIEW_CURRENT_SESSION)![2]!]);
+  const draft = await generateMemoryReviewDraft({ query: "release", context: h.context });
+  assert.equal(draft.items.length, 0);
+  assert.equal(h.requests.length, 0);
+});
+
+test("an unreadable command window is reported as an evidence failure", async () => {
+  const h = fixture();
+  h.transcripts.delete(REVIEW_CURRENT_SESSION);
+  await assert.rejects(generateMemoryReviewDraft({ query: "release", context: h.context }), {
+    code: "source_unavailable",
+  });
+  assert.equal(h.requests.length, 0);
+});

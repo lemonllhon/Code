@@ -2,6 +2,15 @@ import { RewindScope } from "../deps.js";
 import type { MessageId } from "../deps.js";
 import type { ParsedRewindCommand } from "../types.js";
 
+export function parseSessionMemoryCommand(
+  input: string,
+  options?: { inputSource?: string; inputVisibility?: string },
+): string | undefined {
+  if (options?.inputSource || options?.inputVisibility === "model-only") return undefined;
+  const match = /^\/memory(?:\s+([\s\S]*))?$/iu.exec(input.trim());
+  return match ? (match[1] ?? "") : undefined;
+}
+
 export function parseCompactCommand(input: string): string | undefined | null {
   const trimmed = input.trim();
   if (trimmed === "/compact") {

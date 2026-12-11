@@ -121,10 +121,13 @@ export async function completeRegularTurn(
   });
   if (!isAutomationMutationRestrictedTurn(loopState))
     scheduleIdleBackgroundCompact(this, turnTraceContext, loopState.model);
+  const foregroundReview =
+    loopState.memoryFocus !== undefined ||
+    containsForegroundMemoryReview(events, this.sessionId, turnId);
   if (
     options?.modelExecution?.memoryExtraction !== "skip" &&
     !isAutomationMutationRestrictedTurn(loopState) &&
-    !containsForegroundMemoryReview(events, this.sessionId, turnId)
+    !foregroundReview
   ) {
     scheduleProjectMemoryExtraction(this, {
       model: loopState.model,
@@ -138,7 +141,7 @@ export async function completeRegularTurn(
       turnTraceContext,
       options?.modelExecution?.memoryExtraction === "skip"
         ? "explicit-skip"
-        : containsForegroundMemoryReview(events, this.sessionId, turnId)
+        : foregroundReview
           ? "foreground-review"
           : "task-restricted",
       loopState.stableBoundaryAssistantMessageId,

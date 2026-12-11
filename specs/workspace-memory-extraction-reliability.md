@@ -108,3 +108,17 @@ Desktop continuous与手机replayable仍消费同一Host/Runtime。远程workspa
 - 根typecheck/lint、CLI typecheck（27任务）/lint（14任务）通过。Turbo仍提示已有lockfile工作区闭包缺失，命令退出码为0；不改无关lockfile。
 - 变更模块为`lcode-cli`，既有SessionStore/Runtime/ProjectMemory所有者不变；架构检查0 violations / baseline 0 / new 0。19个改动TypeScript文件与3个规格文件格式检查通过；22文件增加915行、删除31行，净增加884行（主要为回归测试与规格）。
 - 安装程序未替换；尚未验证真实付费模型、其他操作系统或手机实机。只在已有自动提取边界内修复，不对历史轮自动执行付费补提取。
+
+## 手动整理当前会话
+
+用户在 App、TUI 或 CLI 的当前会话输入 `/memory`，也可用 `/memory 发布流程` 限定主题。命令目录和帮助随中英文切换。`/learn` 维护 AGENTS.md，`/memory` 维护本会话工作区已启用的 Project Memory。
+
+```text
+用户提交命令 → CommandInbox 接受轮次 → Runtime 固定当前会话及命令消息 ID
+  → 前台 MemoryReview.create → SessionStore 读取命令之前的活动分支有界窗口
+  → 候选生成 → 独立核验 → ProjectMemory 版本检查写入 → 会话回报结果
+```
+
+- Runtime 直接调度一次 MemoryReview.create 并生成回执；执行器沿用项目的工具权限，忙碌时命令排队为独立轮次。运行时限定会话和结束边界，命令正文只作筛选条件。候选必须引用当前会话证据；已有项目记忆仅供比对。同目录其他会话、命令自身和之后的消息均不构成来源。超出窗口时报告部分覆盖。
+- 生成和核验使用本轮模型和所选推理档；供应商明确拒绝时沿用记忆提取的默认档重试。缺少窗口、来源变化、取消、记忆禁用或权限受限时报告原因。空会话或没有候选时允许零写入。
+- 用户可见结果依据工具返回的实际应用、拒绝和冲突计数。重复执行沿用已有内容核对及版本检查，前台审阅轮沿用自动提取跳过策略。桌面实时和手机恢复均消费同一 Host 的轮次。无需迁移存量记忆或调整后台游标。

@@ -1,17 +1,17 @@
 import type { Model } from "@lcode/contracts";
-import { withModelInvocationContext } from "../methods/runtime-model.js";
-import { isUnsupportedReasoningEffort } from "../methods/connectivity-reasoning.js";
+import { withModelInvocationContext } from "../model-invocation-context.js";
+import { isUnsupportedReasoningEffort } from "../runtime/methods/connectivity-reasoning.js";
 
-export function createExtractionReviewModel(
+export function createMemoryReviewModel(
   snapshot: Model,
-  onRequest: () => void,
-  onFallback: () => void,
+  onRequest?: () => void,
+  onFallback?: () => void,
 ): Model {
-  // 生成与核验共享完成轮冻结的 Model。兼容决定只属于本次提取，避免影响前台和下一轮。
+  // 生成与核验继承触发轮的模型和档位；兼容重试只作用于本次整理。
   const selected = snapshot.options.reasoningLevel;
   let useProviderDefault = false;
   const model = withModelInvocationContext(snapshot, () => {
-    onRequest();
+    onRequest?.();
     return useProviderDefault ? { omitReasoningOptionMap: true } : {};
   });
   return {
@@ -26,7 +26,7 @@ export function createExtractionReviewModel(
         if (useProviderDefault || !isUnsupportedReasoningEffort(error)) throw error;
         request.abortSignal?.throwIfAborted();
         useProviderDefault = true;
-        onFallback();
+        onFallback?.();
         return model.generateText(effective);
       }
     },

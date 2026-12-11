@@ -150,7 +150,9 @@ export function assertReviewCapabilities(context: ToolExecutionContext): void {
           context.sessionStore?.readMemoryReviewEvidence ||
           context.sessionStore?.readTranscriptWindow
         )
-      : !context.sessionStore?.readTranscriptSnapshot) ||
+      : context.sessionMemoryCommandId
+        ? !context.sessionStore?.readTranscriptWindow
+        : !context.sessionStore?.readTranscriptSnapshot) ||
     context.runtimeScope === "subagent" ||
     context.automationTurn ||
     (context.reviewMode === "incremental" &&
@@ -352,9 +354,7 @@ export function extractReviewJsonPayload(text: string): string {
     if (!/^```json$/iu.test(openLine)) {
       throw new MemoryReviewError("invalid_response");
     }
-    const commentary = [...lines.slice(0, openIdx), ...lines.slice(closeIdx + 1)]
-      .join("\n")
-      .trim();
+    const commentary = [...lines.slice(0, openIdx), ...lines.slice(closeIdx + 1)].join("\n").trim();
     if (
       commentary.length > MAX_SURROUNDING_FENCE_PROSE_CHARS ||
       commentary.includes("```") ||

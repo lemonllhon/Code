@@ -79,6 +79,18 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
       usage: "/learn [rule | --review [scope]]",
     },
     {
+      name: "memory",
+      usage: "/memory [topic]",
+      summary: "Organize project memory from the current chat.",
+      summaryZh: "根据当前会话整理项目记忆。",
+      details: [
+        "Optionally specify a topic. Review the available conversation evidence and save verified project facts to enabled Project Memory.",
+      ],
+      detailsZh: [
+        "可输入主题，例如 /memory 发布流程。根据当前会话可读取的内容核验并保存项目经验，完成后显示整理结果。",
+      ],
+    },
+    {
       details: [
         "Starts a durable expert workflow in yolo mode when called with a task.",
         "Use status, resume, or stop to manage the latest or a named workflow run.",

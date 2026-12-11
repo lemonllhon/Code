@@ -116,6 +116,37 @@ export function messagesAfterLastMemoryReviewTurn(
         );
 }
 
+/** 显式会话整理可重审先前用户轮，但旧复盘轮的草案、指令和回执不能成为新的证据。 */
+export function messagesOutsideMemoryReviewTurns(
+  messages: readonly MessageWithParts[],
+): MessageWithParts[] {
+  const kept: MessageWithParts[] = [];
+  let start = 0;
+  let skip = true;
+  for (const message of messages) {
+    if (isRealUserReviewBoundary(message)) {
+      start = kept.length;
+      skip = message.parts.some(
+        (part) =>
+          part.type === "text" &&
+          /^\/memory(?:\s|$)/iu.test(part.text.trim()) &&
+          !part.synthetic &&
+          !part.ignored,
+      );
+    }
+    if (
+      message.parts.some(
+        (part) => part.type === "tool" && isMemoryReviewOperation(part.tool, part.state.input),
+      )
+    ) {
+      kept.length = start;
+      skip = true;
+    }
+    if (!skip) kept.push(message);
+  }
+  return kept;
+}
+
 function isRealUserReviewBoundary(message: MessageWithParts): boolean {
   return (
     isNonMetaUserMessage(message) &&

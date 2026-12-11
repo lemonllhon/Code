@@ -188,6 +188,7 @@ export interface ToolExecutor {
 }
 
 export interface ToolExecuteOptions {
+  sessionMemoryCommandId?: import("@lcode/contracts").MessageId;
   readBudget?: { readCharacters: number };
   capabilityRequest?: import("../capability-exposure.js").CapabilityRequestSnapshot;
   maxConcurrency?: number;

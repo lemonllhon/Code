@@ -337,11 +337,16 @@ test(
     for (const [name, description] of [
       ["goal", "查看或设置当前会话目标。"],
       ["init", "创建或更新工作区的 AGENTS.md。"],
+      ["memory", "根据当前会话整理项目记忆。"],
       ["plan", "切换到计划模式，可同时提交任务。"],
     ]) {
       await page.locator(`[data-option-id="slash:${name}"]`).getByText(description).waitFor();
     }
     await page.getByRole("button", { name: "Switch language" }).click();
+    await page
+      .locator('[data-option-id="slash:memory"]')
+      .getByText("Organize project memory from the current chat.")
+      .waitFor();
     await learn.getByText("Save a lasting project or directory rule to AGENTS.md.").waitFor();
   },
 );

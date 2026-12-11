@@ -31,6 +31,11 @@ const SLASH_COMMANDS = [
     description: "Save a lasting project or directory rule to AGENTS.md.",
     source: "builtin" as const,
   },
+  {
+    name: "memory",
+    description: "Organize project memory from the current chat.",
+    source: "builtin" as const,
+  },
   { name: "help", description: "Custom help description", source: "custom" as const },
   {
     name: "goal",

@@ -31,7 +31,7 @@ export type SlashCommand =
     }
   | {
       args: string;
-      name: "init" | "learn";
+      name: "init" | "learn" | "memory";
       rawName: string;
       type: "known";
     }

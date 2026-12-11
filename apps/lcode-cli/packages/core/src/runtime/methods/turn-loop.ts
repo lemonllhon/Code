@@ -21,6 +21,7 @@ import {
   todoReminderRuntimeMetadata,
 } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { runSessionMemoryCommand } from "./session-memory-command.js";
 import { runModelBackedTurnStep } from "./turn-model-step.js";
 import {
   evaluateRapidRefill,
@@ -67,6 +68,8 @@ export async function runRegularTurnLoop(
   state: RegularTurnLoopState,
 ): Promise<void> {
   this.backgroundCompact?.cancelPending();
+  if (state.memoryFocus !== undefined)
+    return runSessionMemoryCommand(this, state, state.memoryFocus);
   let observeFirstPreparation = true;
   while (true) {
     throwIfTurnAborted(state.turnAbortSignal);

@@ -801,18 +801,10 @@ export interface PermissionDecisionResult {
   permissionUpdates?: PermissionUpdate[];
 }
 
-export interface ExecuteToolsOptions {
-  readBudget?: { readCharacters: number };
-  capabilityRequest?: import("../tool/capability-exposure.js").CapabilityRequestSnapshot;
-  automationTurn?: boolean;
-  automationId?: string;
-  signal?: AbortSignal;
-  traceContext?: TraceContext;
-  /** 仅透传给当前 turn 同步等待的 Agent child。 */
-  subagentModelOverride?: import("@lcode/contracts").SubagentRunOptions["modelOverride"];
-  model?: Model;
-  onToolStart?: (toolCallId: string) => Promise<void>;
-}
+export type ExecuteToolsOptions = Omit<
+  import("../tool/executor/types.js").ToolExecuteOptions,
+  "maxConcurrency" | "toolBatchWaveId"
+>;
 
 export interface ExecuteToolsResult {
   results: ToolExecutionResult[];

@@ -78,7 +78,7 @@ export function parseSlashCommand(input: string): SlashCommand | null {
     };
   }
 
-  if (rawName === "init" || rawName === "learn") {
+  if (rawName === "init" || rawName === "learn" || rawName === "memory") {
     return {
       args,
       name: rawName,

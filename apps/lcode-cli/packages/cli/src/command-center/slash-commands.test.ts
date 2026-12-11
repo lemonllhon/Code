@@ -25,3 +25,16 @@ test("every builtin has Chinese help and keeps its executable usage and aliases"
     args: "仅 CLI：\n发布前核对清单",
   });
 });
+
+test("memory accepts an optional multiline focus and is discoverable in both locales", () => {
+  for (const args of ["", "发布流程\n和验证步骤"]) {
+    assert.deepEqual(parseSlashCommand(`/memory ${args}`), {
+      type: "known",
+      name: "memory",
+      rawName: "memory",
+      args,
+    });
+  }
+  assert.match(formatSlashCommandHelp("memory", undefined, "zh-CN"), /当前会话/);
+  assert.match(formatSlashCommandHelp("memory", undefined, "en-US"), /current chat/);
+});

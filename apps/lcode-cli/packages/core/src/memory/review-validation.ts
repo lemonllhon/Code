@@ -50,6 +50,10 @@ export async function readValidatedMemoryReviewSources(input: {
       sessionCount += 1;
       if (
         characterLimit > profile.sessionCharacterLimit ||
+        (context.sessionMemoryCommandId &&
+          (source.reference !== context.sessionId ||
+            source.projection !== "before-command" ||
+            source.boundaryMessageId !== context.sessionMemoryCommandId)) ||
         (context.reviewMode === "incremental" &&
           (source.reference !== context.sessionId ||
             (source.projection !== "latest-turn" && source.projection !== "completed-turn-v2") ||
@@ -80,7 +84,7 @@ export async function readValidatedMemoryReviewSources(input: {
               characterLimit,
               context,
               source.boundaryMessageId,
-              source.projection === "latest-turn" ? "latest-turn" : undefined,
+              source.projection === "completed-turn-v2" ? undefined : source.projection,
             )
         : await readReviewMemoryEvidence(source.reference, context, source.memoryRange);
     if (

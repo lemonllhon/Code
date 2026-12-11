@@ -70,6 +70,7 @@ export interface BackgroundTaskControlPort {
 }
 
 export interface ToolExecutionContext {
+  sessionMemoryCommandId?: import("@lcode/contracts").MessageId;
   /** 原请求边界的数字预算快照，不包含历史或记忆正文。 */
   readBudget?: { readCharacters: number };
   /** 只借用原项目路由的现有读快照，不执行文件 IO 或授予子任务编辑权限。 */

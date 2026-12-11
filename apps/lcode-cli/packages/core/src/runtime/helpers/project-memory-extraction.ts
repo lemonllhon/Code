@@ -24,7 +24,7 @@ import {
 } from "./project-memory-agent.js";
 import { resolveEnabledProjectMemoryRoot } from "./project-memory.js";
 import { logMemoryExtractionSkipped } from "./project-memory-extraction-outcome.js";
-import { createExtractionReviewModel } from "./project-memory-extraction-model.js";
+import { createMemoryReviewModel } from "../../memory/review-model.js";
 import { memoryExtractionAdmission } from "./project-memory-extraction-admission.js";
 
 const EXTRACTION_DRAIN_TIMEOUT_MS = 60_000;
@@ -215,7 +215,7 @@ async function executeProjectMemoryExtraction(
   const startedAt = Date.now();
   let modelRequestCount = 0;
   let reviewPhase: "admission" | "generation" | "verification" | "commit" | "finish" = "admission";
-  const model = createExtractionReviewModel(
+  const model = createMemoryReviewModel(
     input.snapshot.model,
     () => {
       modelRequestCount++;

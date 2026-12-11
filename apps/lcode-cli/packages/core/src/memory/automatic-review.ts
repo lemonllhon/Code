@@ -23,6 +23,7 @@ import {
 export interface AutomaticMemoryReviewResult {
   status: "completed" | "no-change" | "skipped";
   proposalId?: string;
+  partial?: boolean;
   appliedCount: number;
   rejectedCount: number;
   conflictCount: number;
@@ -107,6 +108,7 @@ async function applyAutomaticMemoryReview(input: {
       appliedCount: 0,
       rejectedCount: 0,
       conflictCount: 0,
+      ...(context.sessionMemoryCommandId ? { partial: draft.partial } : {}),
       ...(context.reviewMode === "incremental" ? { modelRequestCount: 1 } : {}),
     };
   }
@@ -189,6 +191,7 @@ async function applyAutomaticMemoryReview(input: {
   return {
     status: "completed",
     proposalId: proposal.id,
+    ...(context.sessionMemoryCommandId ? { partial: draft.partial } : {}),
     appliedCount,
     rejectedCount: draft.items.length - accepted.size,
     conflictCount,

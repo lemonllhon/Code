@@ -100,6 +100,7 @@ export interface RegularTurnLoopState {
   /** 本轮是否已消费来源为 workflow（dynamic-workflow run）的后台通知。 */
   workflowResultConsumed: boolean;
   compactTracking?: CompactLoopTracking;
+  memoryFocus?: string;
   currentUserMessageId: MessageId;
   drainedSteerForNextRequest?: DrainedPendingInputDiagnostics;
   events: SessionEvent[];

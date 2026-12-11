@@ -43,6 +43,7 @@ export function createToolExecutionContext(input: {
   const workspaceKey = deps.workspaceIdentity?.trim() || workspaceRoot;
   return {
     readBudget: options?.readBudget,
+    sessionMemoryCommandId: options?.sessionMemoryCommandId,
     capabilityDiscovery: options?.capabilityRequest?.discovery,
     recordCapabilityDiscovery: input.recordCapabilityDiscovery,
     toolCallId: canonicalToolCall.id,

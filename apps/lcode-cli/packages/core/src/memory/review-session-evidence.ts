@@ -14,7 +14,10 @@ import {
 import type { ToolExecutionContext } from "../tool/types.js";
 import { isActiveCompactionBoundaryPart } from "../agent/compact-session.js";
 import { activeSessionMessagesForSession } from "../session-context/active-session-messages.js";
-import { messagesAfterLastMemoryReviewTurn } from "./extraction.js";
+import {
+  messagesAfterLastMemoryReviewTurn,
+  messagesOutsideMemoryReviewTurns,
+} from "./extraction.js";
 import { memoryReviewProfile } from "./review-profile.js";
 import { activeReviewWindowMessages, isDerivedSummary } from "./review-session-window.js";
 import { assertReviewTranscriptBudget } from "./review-transcript-budget.js";
@@ -77,6 +80,16 @@ export async function collectReviewSessionEvidence(context: ToolExecutionContext
     );
     return { materials: material ? [material] : [], partial: material?.partial ?? true };
   }
+  if (context.sessionMemoryCommandId) {
+    const material = await readReviewSessionEvidence(
+      current.id,
+      profile.sessionCharacterLimit,
+      context,
+      context.sessionMemoryCommandId,
+      "before-command",
+    );
+    return { materials: material ? [material] : [], partial: material?.partial ?? false };
+  }
   const workspaceID = context.workspaceIdentity?.trim();
   const listed = await reviewIO(context, () =>
     context.sessionStore!.listSessions({
@@ -127,7 +140,7 @@ export async function readReviewSessionEvidence(
   characterLimit: number,
   context: ToolExecutionContext,
   boundaryMessageId?: string,
-  projection?: "latest-turn",
+  projection?: "latest-turn" | "before-command",
 ): Promise<FrozenReviewSource | undefined> {
   const id = sessionId as SessionId;
   const before = await reviewIO(context, () => context.sessionStore!.getSession(id));
@@ -135,7 +148,7 @@ export async function readReviewSessionEvidence(
   const beforeVersion = selectionVersion(before);
   let window: SessionTranscriptWindow | undefined;
   let snapshot: SessionTranscriptSnapshot;
-  if (projection === "latest-turn") {
+  if (projection) {
     if (!context.sessionStore!.readTranscriptWindow || !boundaryMessageId)
       throw new MemoryReviewError("unavailable");
     window = await reviewIO(context, () =>
@@ -167,6 +180,8 @@ export async function readReviewSessionEvidence(
   assertSnapshotBudget(snapshot, id);
   // storage snapshot 是前缀，不是有效分支的完整窗口。尾部未知时可能漏掉 compact，
   // 所以不把旧前缀当事实；字符投影截断则安全，因为分支已经由完整有界快照决定。
+  if (snapshot.truncated && projection === "before-command")
+    throw new MemoryReviewError("budget_exceeded");
   if (snapshot.truncated) return undefined;
   let activeMessages: MessageWithParts[] | undefined;
   if (window)
@@ -175,6 +190,8 @@ export async function readReviewSessionEvidence(
     assertBranchSelectionAvailable(snapshot.messages, snapshot.session);
     activeMessages = activeSessionMessagesForSession(snapshot.messages, snapshot.session);
   }
+  if (!activeMessages && projection === "before-command")
+    throw new MemoryReviewError("source_unavailable");
   if (!activeMessages) return undefined;
   let boundedMessages = activeMessages;
   if (boundaryMessageId) {
@@ -182,7 +199,10 @@ export async function readReviewSessionEvidence(
       (message) => message.info.id === boundaryMessageId,
     );
     if (boundaryIndex < 0) throw new MemoryReviewError("stale_source");
-    boundedMessages = activeMessages.slice(0, boundaryIndex + 1);
+    boundedMessages = activeMessages.slice(
+      0,
+      projection === "before-command" ? boundaryIndex : boundaryIndex + 1,
+    );
   } else if (projection) throw new MemoryReviewError("stale_source");
   const projectionSession = { ...snapshot.session, revert: undefined };
   const isRealUser = (message: MessageWithParts) =>
@@ -213,7 +233,10 @@ export async function readReviewSessionEvidence(
         ),
       };
     });
-  let evidenceMessages = messagesAfterLastMemoryReviewTurn(trustedBoundaries);
+  let evidenceMessages =
+    projection === "before-command"
+      ? messagesOutsideMemoryReviewTurns(trustedBoundaries)
+      : messagesAfterLastMemoryReviewTurn(trustedBoundaries);
   if (projection === "latest-turn") {
     const lastUserIndex = evidenceMessages.findLastIndex(isRealUser);
     if (lastUserIndex < 0) return undefined;
@@ -225,6 +248,8 @@ export async function readReviewSessionEvidence(
     session: projectionSession,
     characterLimit: REAL_USER_PROBE_CHARACTER_LIMIT,
   });
+  if (!realUserText.searchText && window?.prefixTruncated && projection === "before-command")
+    throw new MemoryReviewError("source_unavailable");
   if (!realUserText.searchText) return undefined;
   const toolEvidence = projectReviewToolEvidence(evidenceMessages);
   const toolText = toolEvidence.text.length < characterLimit ? toolEvidence.text : "";
@@ -256,7 +281,10 @@ export async function readReviewSessionEvidence(
       toolEvidence.partial ||
       toolText !== toolEvidence.text ||
       window?.prefixTruncated === true ||
-      evidenceMessages.length !== activeMessages.length,
+      (projection === "before-command"
+        ? window?.messages.length !== activeMessages.length
+        : evidenceMessages.length !== boundedMessages.length) ||
+      (projection !== "before-command" && boundedMessages.length !== activeMessages.length),
   };
 }
 
