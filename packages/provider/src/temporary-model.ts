@@ -1,3 +1,4 @@
+import { resolveProviderModelConfig } from "./resolve-provider-model-config.js";
 import {
   ModelConfig,
   ModelConfigRules,
@@ -64,19 +65,14 @@ export function resolveTemporaryModel(
   ) {
     throw new Error(`Provider 鉴权资格不可用: ${providerId}`);
   }
-  const resolved = ModelConfigRules.composeEffective(
+  const rules = ModelConfigRules.composeEffective(
     new ModelConfigRules([
       ...snapshot.config.lcodeBuiltinModelRules.rules(),
       ...(snapshot.account.modelRules?.rules() ?? []),
     ]),
     snapshot.config.personalModels,
-  ).resolve({
-    providerId,
-    modelId,
-    templateId: provider.templateId,
-    apiType: provider.config.api?.type,
-    baseUrl: provider.config.api?.baseUrl,
-  });
+  );
+  const resolved = resolveProviderModelConfig(rules, provider, modelId);
   // enabled=false 是列表发布开关而不是网络能力。只覆盖本次不可变模型，不改变原规则。
   const modelConfig = createRegistryModelConfig(
     resolved.overlay(new ModelConfig({ enabled: true })),

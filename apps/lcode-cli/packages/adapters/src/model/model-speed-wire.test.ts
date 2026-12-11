@@ -6,6 +6,9 @@ import { generateText, streamText } from "ai";
 import { ModelRetryBudget, runWithModelInvocationContext } from "@lcode/contracts";
 import {
   ModelConfig,
+  ModelConfigRules,
+  ProviderConfigMap,
+  ProviderConfigResolver,
   createOpenAICatalogSpeedSpec,
   parseLCodeBuiltinModelConfigRules,
   parseProviderConfig,
@@ -139,6 +142,18 @@ for (const apiType of ["openai-chat-completions", "openai-responses"] as const) 
   });
 }
 
+for (const apiType of ["openai-chat-completions", "openai-responses"] as const) {
+  test(`${apiType}: speed-less installed rules still send selected priority and can fall back`, async (t) => {
+    const fixture = await speedRejectionFixture(t, apiType, { missingSpeedRules: true });
+    assert.equal(await fixture.run(true), "pong");
+    assert.deepEqual(
+      fixture.requests.map(({ body }) => body.service_tier),
+      ["priority", undefined],
+    );
+    assert.deepEqual(fixture.fallbacks, [{ from: "fast", to: "default" }]);
+  });
+}
+
 test("explicit output ceiling gives a single retry and respects single-attempt admission", async (t) => {
   for (const streaming of [true, false]) {
     for (const single of [true, false]) {
@@ -235,6 +250,7 @@ async function speedRejectionFixture(
     rejections?: number;
     serviceTiers?: readonly string[];
     selectedSpeed?: string;
+    missingSpeedRules?: boolean;
   } = {},
 ) {
   const requests: Array<{ body: Record<string, unknown>; beta: string }> = [];
@@ -293,18 +309,44 @@ async function speedRejectionFixture(
     },
   });
   const config = rules.resolve({ providerId, modelId, apiType, baseUrl });
+  const providerConfig = parseProviderConfig({
+    group: "standard-personal",
+    api: { type: apiType, baseUrl },
+    access: { type: "api-key", apiKey: "test-only" },
+    personalModelIds: [modelId],
+  });
   const speed = options.serviceTiers && createOpenAICatalogSpeedSpec(options.serviceTiers, true);
+  const modelConfig = speed
+    ? config.overlay(ModelConfig.fromData({ optionSpecs: { speed } }))
+    : config;
+  const activeConfig = modelConfig.toJSON();
+  const installedModel =
+    options.missingSpeedRules &&
+    new ProviderConfigResolver().resolve({
+      lcodeBuiltinProviders: ProviderConfigMap.empty(),
+      accountProviders: ProviderConfigMap.empty(),
+      personalProviders: new ProviderConfigMap([[providerId, providerConfig]]),
+      personalModels: ModelConfigRules.empty(),
+      lcodeBuiltinModelRules: new ModelConfigRules([
+        {
+          type: "model",
+          modelMatch: ".*",
+          config: ModelConfig.fromData({
+            ...activeConfig,
+            optionSpecs: {
+              reasoningLevel: activeConfig.optionSpecs?.reasoningLevel,
+              maxOutputTokens: activeConfig.optionSpecs?.maxOutputTokens,
+            },
+          }),
+        },
+      ]),
+    }).registryProviders[0]?.models[0];
+  if (options.missingSpeedRules) assert.ok(installedModel);
   const model = adapter.createModel({
     providerId,
     modelId,
-    providerConfig: parseProviderConfig({
-      group: "standard-personal",
-      api: { type: apiType, baseUrl },
-      access: { type: "api-key", apiKey: "test-only" },
-    }) as RegistryProviderConfig,
-    modelConfig: (speed
-      ? config.overlay(ModelConfig.fromData({ optionSpecs: { speed } }))
-      : config) as RegistryModelConfig,
+    providerConfig: providerConfig as RegistryProviderConfig,
+    modelConfig: (installedModel ? installedModel.config : modelConfig) as RegistryModelConfig,
     options: {
       reasoningLevel: "high",
       maxOutputTokens: 1024,

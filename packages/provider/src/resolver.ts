@@ -1,3 +1,4 @@
+import { resolveProviderModelConfig } from "./resolve-provider-model-config.js";
 /* oxlint-disable max-lines -- Resolver 同时产出 Settings 分层结果与唯一 Registry 完整类型证明。 */
 import type { z } from "zod";
 import type { completeModelConfigDataSchema } from "@lcode/shared/model-config";
@@ -330,20 +331,13 @@ export class ProviderConfigResolver {
       const providerExecutable =
         enabled && accessEntitled && accountCurrent && providerIssues.length === 0;
       const models = orderedModelIds.map((modelId): ResolvedProviderModel => {
-        const modelConfig = effectiveModelRules.resolve({
-          providerId,
-          templateId,
+        const provider = { providerId, templateId, config };
+        const modelConfig = resolveProviderModelConfig(effectiveModelRules, provider, modelId);
+        const effectiveBuiltinConfig = resolveProviderModelConfig(
+          recommendedModelRules,
+          provider,
           modelId,
-          apiType: config.api?.type,
-          baseUrl: config.api?.baseUrl,
-        });
-        const effectiveBuiltinConfig = recommendedModelRules.resolve({
-          providerId,
-          templateId,
-          modelId,
-          apiType: config.api?.type,
-          baseUrl: config.api?.baseUrl,
-        });
+        );
         const registryModelResult = createRegistryModelConfig(modelConfig, [
           ...providerPath,
           "models",

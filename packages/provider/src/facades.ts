@@ -1,3 +1,4 @@
+import { resolveProviderModelConfig } from "./resolve-provider-model-config.js";
 /* oxlint-disable max-lines -- Settings/Selection Facade 共享同一套 Registry 投影与写入边界。 */
 import type { ConfigValidationIssue } from "./config-overlay.js";
 import {
@@ -277,13 +278,7 @@ export class ProviderSettingsFacade {
         snapshot.config.lcodeBuiltinModelRules,
         snapshot.config.personalModels,
       );
-      const config = modelRules.resolve({
-        providerId: input.providerId,
-        templateId: provider.templateId,
-        modelId: input.modelId,
-        apiType: provider.config.api?.type,
-        baseUrl: provider.config.api?.baseUrl,
-      });
+      const config = resolveProviderModelConfig(modelRules, provider, input.modelId);
       return Object.freeze({
         inheritedConfig: config.toJSON(),
         effectiveConfig: config.toJSON(),
@@ -294,13 +289,11 @@ export class ProviderSettingsFacade {
     }
 
     const personalConfig = parseModelConfig(input.personalConfig);
-    const inheritedConfig = snapshot.config.lcodeBuiltinModelRules.resolve({
-      providerId: input.providerId,
-      templateId: provider.templateId,
-      modelId: input.modelId,
-      apiType: provider.config.api?.type,
-      baseUrl: provider.config.api?.baseUrl,
-    });
+    const inheritedConfig = resolveProviderModelConfig(
+      snapshot.config.lcodeBuiltinModelRules,
+      provider,
+      input.modelId,
+    );
     let personalRules = snapshot.config.personalModels;
     if (input.originalModelId !== input.modelId) {
       personalRules = personalRules.renameExactModel(
@@ -311,16 +304,11 @@ export class ProviderSettingsFacade {
     }
     // 此入口预览智能配置草稿；固定模式不请求推荐，重新开启时不能沿用旧固定标记。
     personalRules = personalRules.setExact(input.providerId, input.modelId, personalConfig, true);
-    const config = ModelConfigRules.composeEffective(
+    const rules = ModelConfigRules.composeEffective(
       snapshot.config.lcodeBuiltinModelRules,
       personalRules,
-    ).resolve({
-      providerId: input.providerId,
-      templateId: provider.templateId,
-      modelId: input.modelId,
-      apiType: provider.config.api?.type,
-      baseUrl: provider.config.api?.baseUrl,
-    });
+    );
+    const config = resolveProviderModelConfig(rules, provider, input.modelId);
     return Object.freeze({
       inheritedConfig: inheritedConfig.toJSON(),
       effectiveConfig: config.toJSON(),

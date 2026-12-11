@@ -43,6 +43,17 @@ OAuth 目录 → 账号目录 owner → Account Model Rules ──────�
 
 验收覆盖未知模型目录档位、已有模型同步、默认档和极速的实际出站字段、手动规则保留、缺少档位的旧目录，以及已存在会话的桌面和手机菜单。
 
+### 自定义 API 兼容档位（2026-12-11）
+
+安装包和 Active 内置配置独立更新。已配置的自定义 OpenAI API 可能同时缺少目录档位和内置速度规则（例如较新的 Active 配置完全省略 `speed`）。模型配置解析对未指定模板的个人 API Key 供应商，在 `openai-chat-completions` 或 `openai-responses` 且合并后 `speed` 缺失时提供「默认 / 快速」。缺省用「默认」，省略 `service_tier`；使用者主动选择「快速」才发送 `service_tier: "priority"`。该能力表示请求意图，明确拒绝时沿用 Runner 已有降档语义。显式关闭（`speed: null`）、站点限制、目录声明和个人规则优先。OAuth、其他协议及模板仍沿各自能力解析，不推断极速或弹性能力。
+
+```text
+Active Built-in + 个人规则 → Provider 模型解析 → 缺失时补协议兼容速度
+    → Registry / Settings 预览 / 临时探测 → 已有 Composer 选择 → 原 Runtime / Option Map
+```
+
+已有模型读取当前规则即可获得菜单。无迁移、写盘、目录请求或协议改动。桌面实时链路和手机重放由相同 Registry 能力投影驱动。验收模拟较新 Active 无速度规则、既有个人模型无 speed，覆盖新旧会话、原始 wire 请求、显式禁用和目录覆盖。
+
 ### 速度修复的单一路径（2026-10-26）
 
 ```mermaid
