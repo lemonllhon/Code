@@ -13,7 +13,6 @@ test("independent completed inputs propose a scoped rule with project memory dis
   t.after(() => rm(root, { recursive: true, force: true }));
   const scope = { directory: root };
   const suggestions = createDirectoryRuleSuggestions(join(root, "profile", "library.json"));
-  await suggestions.change(scope, { type: "enable", enabled: true });
   const { runtime } = createMockRuntime(
     { workingDirectory: root, memory: { enabled: false } },
     undefined,

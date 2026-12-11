@@ -1343,7 +1343,7 @@ nodes:
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection-model-usage.ts
         symbol: onModelPromptRequest
     invariants:
-      - "The target filesystem owns directory rules, checkout revisions and operation receipts. The session origin owns opt-in correction evidence. The settings owner freezes combination-only guidance by project and required members."
+      - "The target filesystem owns directory rules, checkout revisions and operation receipts. The session origin owns automatically collected, scoped correction evidence. The settings owner freezes combination-only guidance by project and required members."
       - "Preview and runtime read existing sources. Logical projects use accepted member scope; physical rule files stay owned by their target environment."
       - "First use resolves the actual routed directory. Parallel mutation calls wait for the next model request when their directory rules have not been published. Existing permissions remain authoritative."
       - "The runtime stores effective snapshots in private step-start parts; desktop and replayable clients observe metadata only. Retry reads the original source while the target is still addressable."

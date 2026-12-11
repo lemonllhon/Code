@@ -47,6 +47,8 @@ test(
     await section.locator("pre").getByText("Coordinate the member builds").waitFor();
     await page.getByRole("button", { name: "Rules file", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "AGENTS.md" });
+    await dialog.getByRole("button", { name: "Clear correction history" }).click();
+    assert.equal(await dialog.getByRole("switch").count(), 0);
     await dialog.getByRole("textbox", { name: /Subdirectory/ }).fill("child");
     await dialog.getByRole("button", { name: "View rules" }).click();
     await dialog.getByRole("button", { name: "Add rules in this directory" }).click();

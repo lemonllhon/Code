@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { IFileService } from "@lcode/services";
 import type { RuleSuggestionAction, RuleSuggestionScope, RuleSuggestionView } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
-import { Switch } from "@/components/ui/switch.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 export function RuleSuggestionList({
   service,
@@ -51,14 +50,7 @@ export function RuleSuggestionList({
     <>
       {state && (
         <section className="space-y-2 text-ui-sm">
-          <label className="flex items-center gap-2">
-            <Switch
-              checked={state.enabled}
-              disabled={busy}
-              onCheckedChange={(enabled) => void change({ type: "enable", enabled })}
-            />
-            {t("suggestRules")}
-          </label>
+          <h4 className="font-medium">{t("suggestRules")}</h4>
           {state.pending.map((item) => (
             <div key={item.id}>
               <p className="wrap-anywhere">
@@ -77,16 +69,14 @@ export function RuleSuggestionList({
               </Button>
             </div>
           ))}
-          {!state.enabled && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => void change({ type: "clear" })}
-            >
-              {t("clearRuleEvidence")}
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => void change({ type: "clear" })}
+          >
+            {t("clearRuleEvidence")}
+          </Button>
         </section>
       )}
       {error && (

@@ -29,10 +29,12 @@ const stateSchema = z.strictObject({
 type State = z.infer<typeof stateSchema>;
 async function load(path: string): Promise<State> {
   try {
-    return stateSchema.parse(JSON.parse(await readFile(path, "utf8")));
+    const state = stateSchema.parse(JSON.parse(await readFile(path, "utf8")));
+    // 旧记录可能保存了关闭值；保留已有证据，按当前全项目规则继续采集。
+    return { ...state, enabled: true };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return { enabled: false, items: [] };
+    return { enabled: true, items: [] };
   }
 }
 function view(state: State): RuleSuggestionView {
@@ -98,9 +100,10 @@ export function createDirectoryRuleSuggestions(libraryPath: string) {
     },
     async change(scope: RuleSuggestionScope, input: RuleSuggestionAction) {
       const action = ruleSuggestionActionSchema.parse(input);
+      // 旧客户端仍可能发送开关操作，只读取现状，避免清空历史或写入关闭值。
+      if (action.type === "enable") return view(await load(pathFor(scope)));
       return mutate(scope, (state) => {
-        if (action.type === "enable") state.enabled = action.enabled;
-        else if (action.type === "clear") state.items = [];
+        if (action.type === "clear") state.items = [];
         else {
           const item = state.items.find((i) => i.id === action.id);
           if (item) item.dismissed = true;
@@ -109,9 +112,8 @@ export function createDirectoryRuleSuggestions(libraryPath: string) {
     },
     async record(scope: RuleSuggestionScope, input: string, sessionId: string, commandId: string) {
       const text = directoryCorrection(input);
-      if (!text || !(await load(pathFor(scope))).enabled) return;
+      if (!text) return;
       await mutate(scope, (state) => {
-        if (!state.enabled) return;
         const id = hash(text);
         let item = state.items.find((i) => i.id === id);
         if (!item) {
