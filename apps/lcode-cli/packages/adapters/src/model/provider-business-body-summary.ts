@@ -33,6 +33,11 @@ export function summarizeProviderBusinessBody(
       errorSummary.param =
         param === "reasoning.effort" ||
         param === "reasoning_effort" ||
+        param === "reasoning" ||
+        param === "thinking" ||
+        param === "thinking.type" ||
+        param === "enable_thinking" ||
+        param === "output_config.effort" ||
         param === "service_tier" ||
         param === "speed"
           ? param

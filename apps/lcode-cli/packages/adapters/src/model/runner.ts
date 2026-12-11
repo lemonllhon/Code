@@ -198,7 +198,8 @@ export class AiSdkModelAdapter {
         refreshRuntimeHeadersBeforeAttempt: contextRefreshRuntimeHeadersBeforeAttempt,
         ...invocationContext
       } = context ?? {};
-      const shouldAttachReasoningTelemetry = request.options.reasoningLevel !== undefined;
+      const shouldAttachReasoningTelemetry =
+        request.options.reasoningLevel !== undefined && !context?.omitReasoningOptionMap;
       const selectedReasoningLevel = request.options.reasoningLevel;
       const requestAuthDependency = options.requestDependencies?.requestAuth;
       const requestAuthRequired = requestAuthDependency !== undefined;

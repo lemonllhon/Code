@@ -20,14 +20,18 @@ export function createModelRequestBodyFetch(input: {
   readonly outputTokenFields?: readonly NonNullable<OutputTokenProbeAttempt["field"]>[];
 }): ProviderFetch {
   return async (request, init) => {
-    const probe = getCurrentModelInvocationContext()?.outputTokenProbe;
+    const invocation = getCurrentModelInvocationContext();
+    const probe = invocation?.outputTokenProbe;
     const bodyText = await readRequestBody(request, init);
     if (bodyText === undefined) {
       if (probe) throw new Error("Output token probe requires a mapped request body");
       return input.fetch(request, init);
     }
     const body = parseJsonObject(bodyText);
-    const mapped = input.optionMap?.maps.apply(body, input.optionMap.values) ?? body;
+    const mapped =
+      input.optionMap?.maps.apply(body, input.optionMap.values, {
+        omitReasoning: invocation?.omitReasoningOptionMap,
+      }) ?? body;
     const outgoing = input.explicitResponsesMessageType ? addResponsesMessageTypes(mapped) : mapped;
     if (probe) {
       const fields = input.outputTokenFields?.filter((key) => Object.hasOwn(outgoing, key));

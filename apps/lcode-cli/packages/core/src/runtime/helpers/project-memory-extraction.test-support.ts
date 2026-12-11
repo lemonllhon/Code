@@ -103,7 +103,10 @@ export function harness(storageLocation: "profile" | "workspace" = "profile") {
       contextWindow: 200_000,
       inputFormat: { supportsImage: false, supportsPdf: false, supportsVideo: false },
     },
-    optionSpecs: { reasoningLevel: { values: ["low"] }, maxOutputTokens: { max: 8192 } },
+    optionSpecs: {
+      reasoningLevel: { values: ["disabled", "low", "high"] },
+      maxOutputTokens: { max: 8192 },
+    },
     generateText: async (request: ModelRequest) => {
       requests.push(request);
       assert.deepEqual(request.tools, [], "automatic review never exposes executable tools");
@@ -276,6 +279,7 @@ export function harness(storageLocation: "profile" | "workspace" = "profile") {
   } as unknown as AgentRuntimeInternal;
   return {
     runtime,
+    model,
     root,
     session,
     boundary,

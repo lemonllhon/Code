@@ -15,7 +15,11 @@ export interface ModelOptionValues {
 }
 
 export interface CompiledModelOptionMaps {
-  apply(body: JsonObject, values: ModelOptionValues): JsonObject;
+  apply(
+    body: JsonObject,
+    values: ModelOptionValues,
+    options?: { omitReasoning?: boolean },
+  ): JsonObject;
 }
 
 /** Model 创建时编译一次；每个请求只绑定本轮冻结的 Option value。 */
@@ -24,12 +28,18 @@ export function compileModelOptionMaps(specs: ModelOptionMapSpecs): CompiledMode
   const maxOutputTokens = compileModelOptionMap(specs.maxOutputTokens.map, "maxOutputTokens");
   const speed = specs.speed ? compileModelOptionMap(specs.speed.map, "speed") : undefined;
   return Object.freeze({
-    apply(body: JsonObject, values: ModelOptionValues): JsonObject {
+    apply(
+      body: JsonObject,
+      values: ModelOptionValues,
+      options?: { omitReasoning?: boolean },
+    ): JsonObject {
       const patches: NamedJsonMergePatch[] = [];
-      if (values.reasoningLevel === undefined) {
-        throw new ModelOptionMapError("reasoningLevel requires an effective value");
+      if (!options?.omitReasoning) {
+        if (values.reasoningLevel === undefined) {
+          throw new ModelOptionMapError("reasoningLevel requires an effective value");
+        }
+        patches.push(optionPatch("reasoningLevel", reasoningLevel, values.reasoningLevel));
       }
-      patches.push(optionPatch("reasoningLevel", reasoningLevel, values.reasoningLevel));
       patches.push(optionPatch("maxOutputTokens", maxOutputTokens, values.maxOutputTokens));
       if (speed) {
         if (values.speed === undefined) {

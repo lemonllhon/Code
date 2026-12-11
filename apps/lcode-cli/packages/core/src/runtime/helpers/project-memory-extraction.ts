@@ -24,7 +24,7 @@ import {
 } from "./project-memory-agent.js";
 import { resolveEnabledProjectMemoryRoot } from "./project-memory.js";
 import { logMemoryExtractionSkipped } from "./project-memory-extraction-outcome.js";
-import { withModelInvocationContext } from "../methods/runtime-model.js";
+import { createExtractionReviewModel } from "./project-memory-extraction-model.js";
 import { memoryExtractionAdmission } from "./project-memory-extraction-admission.js";
 
 const EXTRACTION_DRAIN_TIMEOUT_MS = 60_000;
@@ -215,10 +215,20 @@ async function executeProjectMemoryExtraction(
   const startedAt = Date.now();
   let modelRequestCount = 0;
   let reviewPhase: "admission" | "generation" | "verification" | "commit" | "finish" = "admission";
-  const model = withModelInvocationContext(input.snapshot.model, () => {
-    modelRequestCount++;
-    return {};
-  });
+  const model = createExtractionReviewModel(
+    input.snapshot.model,
+    () => {
+      modelRequestCount++;
+    },
+    () => {
+      runtime.logger?.warn("Project memory extraction retrying with provider reasoning default", {
+        ...traceContextToLogContext(input.snapshot.traceContext),
+        event: "memory.extraction.reasoning_fallback",
+        module: "core.runtime",
+        phase: reviewPhase,
+      });
+    },
+  );
   const abortSignal = runtime.sessionStore?.readMemoryReviewEvidence
     ? input.abortSignal
     : AbortSignal.any([input.abortSignal, AbortSignal.timeout(MEMORY_LEARNING_REQUEST_MS * 2)]);

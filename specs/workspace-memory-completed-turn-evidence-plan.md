@@ -1,5 +1,27 @@
 # 完成轮次自动记忆：代码调查与修改方案
 
+## 后台提取使用完成轮的推理档
+
+完成轮交给 scheduler 的 Model 已绑定该轮用户选择。自动提取的每一段生成、独立核验都使用该快照的推理档；显式恢复使用重新调度时绑定的 Model。速度与各阶段输出预算沿用后台策略。兼容旧快照没有显式档位时沿用已有模型默认策略。
+
+若供应商明确拒绝推理参数（HTTP 400/422），当前阶段在同一 deadline、证据、模型和租约下重发一次，跳过该请求的 reasoning option map，由供应商决定推理设置。输出上限、速度映射和鉴权仍然生效。此次提取的后续阶段和证据段复用该决定；下一轮重新读取其绑定选择。无关请求错误、取消及恢复请求失败均按原语义处理。只有来源验证和独立核验通过才能提交一次和推进消费边界。桌面和手机均复用 CLI 的同一任务，无新增协议或持久化字段。
+
+```mermaid
+sequenceDiagram
+    participant T as 完成轮
+    participant E as CLI 提取任务
+    participant M as 模型服务
+    participant P as 项目记忆存储
+    T->>E: 完成边界及已绑定的 Model
+    E->>M: 按所选推理档生成或核验
+    opt 服务端明确拒绝推理参数
+        M-->>E: 参数错误
+        E->>M: 同一阶段使用服务端默认推理设置
+    end
+    M-->>E: 阶段结果
+    E->>P: 完成独立核验与来源校验后提交
+```
+
 日期：2026-10-19。调查源码基线：`e34ea186`。状态：P0-A、P0-B、P1 已实施；最终验证见 [实施报告](workspace-memory-completed-turn-implementation.md)。
 
 实施契约：SQLite 提供 `readMemoryReviewEvidence`，以固定 start/end、选择版本、part 游标和文本偏移读取投影页；单页限制只控制工作集。Core 按 Model 能力决定页粒度，逐页生成、独立核验、重验与提交。每页 source revision 对应原 learning owner 的消费键，重试重放已消费页而不重复调用模型；只有遍历到 end 才允许整轮 cursor 前进。没有证据返回 deferred，不生成空成功。旧 adapter 保留原有有界窗口与 fail-closed 行为。

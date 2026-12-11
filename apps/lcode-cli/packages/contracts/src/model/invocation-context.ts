@@ -34,6 +34,8 @@ export interface ModelInvocationContext {
   /** 重试预算档位；runtime 按 taskType 决定，adapter 据此放宽瞬态失败的放弃条件。 */
   modelRetryBudget?: ModelRetryBudget;
   outputTokenProbe?: OutputTokenProbeAttempt;
+  /** 后台提取被拒绝推理参数后，仅在该调用内采用供应商默认推理设置。 */
+  omitReasoningOptionMap?: true;
   /** 准入端口；runtime 从 deps 带入，adapter 每次尝试先 acquire。 */
   modelRequestAdmission?: ModelRequestAdmission;
   /** 用户已请求安全切换时，让 Adapter 在下一次旧模型重试前把控制权交回 Core。 */
