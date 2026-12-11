@@ -65,7 +65,9 @@ test("configured model is probed before changing its enabled state and never re-
       ...input,
       probe: async () => {
         assert.deepEqual(writes, []);
-        return { success, error: { message: "unavailable" } };
+        return success
+          ? { success: true }
+          : { success: false, error: { code: "model-not-found", message: "unavailable" } };
       },
     });
     assert.equal(result.success, success);

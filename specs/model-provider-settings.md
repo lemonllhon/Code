@@ -222,11 +222,11 @@ flowchart LR
 
 同步使用推荐配置的最低档位。通用配置中的 `disabled` 可被 OpenAI 兼容映射转换为 `none`，而模型实际允许的最低档位可能是 `low`。兼容依据是供应商的结构化参数错误和本次已解析的可用档位，无需维护型号名单。
 
-旧规则或供应商规则仍可能声明不受上游支持的最低档位。临时连通性检测遇到 HTTP 400/422 且结构化错误码为 `unsupported_value`、参数为 `reasoning.effort` 或 `reasoning_effort` 时，如果本次实际选择了 `disabled` 或 `none`，且已解析档位包含 `low`，在收到正文或结束事件前可用 `low` 重试一次。重试复用同一个冻结 Model、并发槽位和取消/deadline；普通模型请求、输出上限实测、其他错误和档位照原路径处理。只有收到有效正文并正常结束，才沿原事务添加或启用模型。
+旧规则或供应商规则仍可能声明不受上游支持的最低档位。测试已配置模型与同步临时检测使用同一规则。如果选择了 `disabled` 或 `none`，且在正文或结束事件前收到 HTTP 400/422 的明确关闭档位拒绝，优先用本地已声明的 `low` 重试一次。仅声明 `disabled / enabled` 的旧规则用已声明的 `enabled` 和原参数映射重试。优先识别 `unsupported_value` 和 reasoning 参数。网关若省略参数名，可识别 `unsupported_value` 加明确拒绝 `none` 且列出支持 `low`、`high` 而无 `none` 的固定消息格式。重试复用同一个冻结 Model、并发槽位和取消/deadline。正式会话、输出上限实测和其他错误沿用原路径。只有收到有效正文并正常结束，才沿原事务添加或启用模型。
 
 ```text
 Provider Registry 冻结临时模型 → Runtime 绑定声明的最低档位
-    → Adapter 按 API 协议发送 ─┬─ 明确拒绝关闭档位 → 同一 Runtime 在原期限内绑定 low 再试一次
+    → Adapter 按 API 协议发送 ─┬─ 明确拒绝关闭档位 → 同一 Runtime 在原期限内绑定 low 或 enabled 再试一次
                               └─ 收到正文并正常完成 → 原同步写队列添加并启用
 ```
 

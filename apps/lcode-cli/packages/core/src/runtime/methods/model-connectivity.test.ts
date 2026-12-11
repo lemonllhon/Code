@@ -225,10 +225,18 @@ test("connectivity requires successful completion even after receiving text", as
   );
 });
 
-function unsupportedReasoning(param = "reasoning.effort", responseStatus = 400) {
-  return Object.assign(new Error("Fixture rejected request"), {
+const missingParamMessage =
+  "Unsupported value: 'none' is not supported with the 'fixture' model. Supported values are: 'low', 'high', and 'max'.";
+
+function unsupportedReasoning(
+  param: string | null = "reasoning.effort",
+  responseStatus = 400,
+  providerMessage = "Fixture rejected request",
+) {
+  return Object.assign(new Error(providerMessage), {
     isProviderBusinessError: true,
     providerCode: "unsupported_value",
+    providerMessage,
     responseStatus,
     responseBodySummary: { error: { param } },
   });
@@ -251,9 +259,51 @@ test("the compatibility retry is bounded and preserves the same request and dead
   assert.equal(h.requests[0], h.requests[1]);
 });
 
-test("unrelated errors, unsupported local low, and partial output do not retry", async () => {
+test("the same connectivity retry applies to a registered model with legacy reasoning options", async (t) => {
+  const error = unsupportedReasoning(null, 422, missingParamMessage);
+  const h = harness([{ type: "error", error }], ["disabled", "enabled"]);
+  t.mock.method(h.runtime, "modelFactory", () => h.model);
+  await assert.rejects(testModelConnectivity.call(h.runtime, probeSelection), /Unsupported value/);
+  assert.deepEqual(
+    h.bindings.map(({ reasoningLevel }) => reasoningLevel),
+    ["disabled", "enabled"],
+  );
+});
+
+test("an output limit measurement keeps the original reasoning binding", async () => {
+  const error = unsupportedReasoning();
+  const h = harness([{ type: "error", error }], ["disabled", "low"]);
+  await assert.rejects(
+    testModelConnectivity.call(h.runtime, probeSelection, {
+      rawModelFactory: () => h.model,
+      outputTokenProbe: { candidate: 512 },
+    }),
+    /Fixture rejected request/,
+  );
+  assert.equal(h.requests.length, 1);
+});
+
+test("unrelated errors, unavailable retry levels, and partial output do not retry", async () => {
   for (const [events, reasoningLevels] of [
     [[{ type: "error", error: unsupportedReasoning("max_output_tokens") }], ["disabled", "low"]],
+    [
+      [
+        {
+          type: "error",
+          error: unsupportedReasoning("max_output_tokens", 400, missingParamMessage),
+        },
+      ],
+      ["disabled", "enabled"],
+    ],
+    [
+      [
+        {
+          type: "error",
+          error: unsupportedReasoning(null, 400, missingParamMessage.replace("'max'", "'none'")),
+        },
+      ],
+      ["disabled", "enabled"],
+    ],
     [
       [{ type: "error", error: unsupportedReasoning("reasoning.effort", 401) }],
       ["disabled", "low"],
@@ -270,7 +320,7 @@ test("unrelated errors, unsupported local low, and partial output do not retry",
     const h = harness(events, reasoningLevels);
     await assert.rejects(
       testModelConnectivity.call(h.runtime, probeSelection, { rawModelFactory: () => h.model }),
-      /Fixture rejected request/,
+      /Fixture rejected request|Unsupported value/,
     );
     assert.equal(h.requests.length, 1);
   }

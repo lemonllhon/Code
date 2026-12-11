@@ -27,9 +27,11 @@ export function summarizeProviderBusinessBody(
     copyScalar(errorRecord, errorSummary, "request_id");
     copyScalar(errorRecord, errorSummary, "requestId");
     copyScalar(errorRecord, errorSummary, "type");
-    // 连通性检测只用这两个已知参数识别关闭推理档位被拒绝，避免记录任意上游字段。
-    if (errorRecord.param === "reasoning.effort" || errorRecord.param === "reasoning_effort")
-      errorSummary.param = errorRecord.param;
+    // 区分网关省略参数和明确指向其他参数，避免连通性检测误重试，同时不记录任意参数名。
+    const param = errorRecord.param;
+    if (param != null)
+      errorSummary.param =
+        param === "reasoning.effort" || param === "reasoning_effort" ? param : "other";
     summary.error = errorSummary;
   }
 
