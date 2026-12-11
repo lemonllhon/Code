@@ -19,6 +19,7 @@ import type { AgentRuntime } from "@lcode/core";
 for (const input of [
   "Remember this project rule for future releases: validate both manifests before publishing.",
   "/learn Validate both manifests before publishing.",
+  "保存第 1 条到项目根目录",
 ])
   test(`a rule is saved and delivered to an independent next chat: ${input}`, async (t) => {
     const root = await mkdtemp(join(tmpdir(), "rule-roundtrip-"));
@@ -44,6 +45,7 @@ for (const input of [
     const path = join(root, "AGENTS.md");
     const content = "- Validate both manifests before publishing.";
     const learn = input.startsWith("/learn");
+    const selection = input.startsWith("保存第");
     const app = createInputFacade({
       runtime: runtime as unknown as AgentRuntime,
       sessionId: runtime.sessionId,
@@ -61,7 +63,12 @@ for (const input of [
       customCommandPromptResolver: async (text) =>
         resolveLCodeBuiltinPromptCommand(text, { workingDirectory: root }),
     });
-    if (learn) {
+    const priorInputs: string[] = [];
+    if (selection) {
+      priorInputs.push("本仓库发布前都应核对两个清单。");
+      await app.submitPrompt(priorInputs[0]!);
+    }
+    if (learn || selection) {
       const catalog = await listProtocolSlashCommands({
         workingDirectory: root,
         homeDirectory: root,
@@ -73,10 +80,16 @@ for (const input of [
       );
       model.streamText = async function* (request) {
         assert.match(JSON.stringify(request.messages), /wait for the user to select/);
-        yield { type: "text_delta", text: "Which rule?" };
+        if (selection)
+          assert.match(JSON.stringify(request.messages), /本仓库发布前都应核对两个清单/);
+        yield {
+          type: "text_delta",
+          text: "1. Validate both manifests before publishing. Target: AGENTS.md",
+        };
         yield { type: "finish", finishReason: "stop", usage: {} };
       };
-      await app.submitPrompt("/learn");
+      priorInputs.push("/learn 整理候选规则");
+      await app.submitPrompt("/learn 整理候选规则");
       await assert.rejects(readFile(path), { code: "ENOENT" });
     }
     let asked = false;
@@ -84,6 +97,10 @@ for (const input of [
       if (!asked) {
         asked = true;
         assert.match(JSON.stringify(request), /maintain its AGENTS.md/);
+        if (selection) {
+          assert.match(JSON.stringify(request.messages), /1\. Validate both manifests/);
+          assert.match(JSON.stringify(request.messages), /保存第 1 条到项目根目录/);
+        }
         if (learn) assert.match(JSON.stringify(request.messages), /Requested rule or scope/);
         yield {
           type: "tool_call",
@@ -102,7 +119,7 @@ for (const input of [
       storedEvents
         .filter((event) => event.type === SessionEventType.TurnStarted)
         .map((event) => (event.payload as TurnStartedPayload).input),
-      learn ? ["/learn", input] : [input],
+      [...priorInputs, input],
     );
     assert.equal(await readFile(path, "utf8"), content);
     const next = createMockRuntime(config, undefined, undefined, deps);
@@ -117,3 +134,21 @@ for (const input of [
     await executeTurnCommand.call(next.runtime, "Review the project.");
     assert.ok(seen);
   });
+
+test("learn distinguishes a candidate review, its scope and literal rule text", () => {
+  for (const args of [
+    "",
+    "整理候选规则",
+    "请总结本次会话的规则。",
+    "review candidates",
+    "--review @远端 apps/cli",
+  ]) {
+    const prompt = resolveLCodeBuiltinPromptCommand(`/learn ${args}`)!;
+    assert.match(prompt, /wait for the user to select/);
+    assert.doesNotMatch(prompt, /Requested rule or scope/);
+    if (args.includes("@远端")) assert.match(prompt, /@远端 apps\/cli/);
+  }
+  const rule = "整理候选规则时，保留发布前的兼容性要求";
+  const prompt = resolveLCodeBuiltinPromptCommand(`/learn ${rule}`)!;
+  assert.ok(prompt.includes(`Requested rule or scope:\n${rule}`));
+});

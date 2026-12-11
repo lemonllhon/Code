@@ -68,15 +68,15 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
     },
     {
       details: [
-        "Give a lasting rule and its project or directory. With no arguments, review candidates from this chat before saving.",
+        "Give a lasting rule and its project or directory to save it. Use /learn or /learn --review [scope] to review numbered candidates from this chat before choosing which to save.",
       ],
       name: "learn",
       summaryZh: "将长期适用的项目或目录规则写入 AGENTS.md。",
       detailsZh: [
-        "输入规则和适用目录即可请求保存。单独输入 /learn 可先从当前对话提炼候选规则，再选择要保存的条目。",
+        "输入明确的规则和适用目录可请求保存。输入 /learn、/learn 整理候选规则 或 /learn --review [范围] 可先查看本次对话中的候选，再按编号选择要保存的条目。",
       ],
       summary: "Save a lasting project or directory rule to AGENTS.md.",
-      usage: "/learn [rule]",
+      usage: "/learn [rule | --review [scope]]",
     },
     {
       details: [
