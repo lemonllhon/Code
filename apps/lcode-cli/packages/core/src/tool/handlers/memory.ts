@@ -1,5 +1,6 @@
 import {
   MEMORY_REVIEW_TOOL_NAME,
+  InterruptedMemoryReviewSchema,
   MEMORY_SEARCH_TOOL_NAME,
   MemoryReviewInputJsonSchema,
   MemoryReviewInputSchema,
@@ -11,6 +12,7 @@ import {
   MemoryReviewOutputSchema,
 } from "@lcode/contracts";
 import { ProjectMemoryRecallIndex } from "../../memory/recall/index.js";
+import { MemoryReviewError } from "../../memory/review-common.js";
 import { createMemoryReviewModel } from "../../memory/review-model.js";
 import { runAutomaticMemoryReview } from "../../memory/automatic-review.js";
 import type { ToolEntry } from "../types.js";
@@ -76,6 +78,16 @@ export const memoryReviewToolEntry: ToolEntry = {
   runtimeInputSchema: MemoryReviewInputSchema,
   outputSchema: MemoryReviewOutputJsonSchema,
   runtimeOutputSchema: MemoryReviewOutputSchema,
+  outputError: (output) => {
+    const interrupted = InterruptedMemoryReviewSchema.safeParse(output);
+    if (!interrupted.success) return undefined;
+    const { phase, reason } = interrupted.data;
+    return {
+      type: "MemoryReviewError",
+      code: reason,
+      message: `Memory review stopped during ${phase} (${reason}). No changes were saved.`,
+    };
+  },
   handler: async (input, context) => {
     const parsed = MemoryReviewInputSchema.parse(input);
     const { rootDir, port } = requireMemory(context);
@@ -110,12 +122,27 @@ export const memoryReviewToolEntry: ToolEntry = {
       };
     }
     assertInteractiveMemoryMutation(context);
-    return runAutomaticMemoryReview({
-      query: parsed.query!,
-      context:
-        context.sessionMemoryCommandId && context.model
-          ? { ...context, model: createMemoryReviewModel(context.model) }
-          : context,
-    });
+    try {
+      return await runAutomaticMemoryReview({
+        query: parsed.query!,
+        context:
+          context.sessionMemoryCommandId && context.model
+            ? { ...context, model: createMemoryReviewModel(context.model) }
+            : context,
+      });
+    } catch (error) {
+      // 只把提交前已知的预算中断投影为命令回执；取消和写入错误保留原语义。
+      if (
+        context.sessionMemoryCommandId &&
+        error instanceof MemoryReviewError &&
+        (error.phase === "generation" || error.phase === "verification")
+      ) {
+        if (error.code === "output_truncated")
+          return { status: "interrupted", phase: error.phase, reason: error.code };
+        if (error.code === "budget_exceeded" && error.reason === "model-context")
+          return { status: "interrupted", phase: error.phase, reason: "context_exhausted" };
+      }
+      throw error;
+    }
   },
 };

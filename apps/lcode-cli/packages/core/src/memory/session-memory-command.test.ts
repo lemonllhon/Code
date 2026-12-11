@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { estimateTokens } from "../context/utils.js";
+import { REVIEW_REQUEST_TOKEN_RESERVE } from "./review-common.js";
+import { verifyMemoryReviewDraft } from "./review-verification.js";
 import { generateMemoryReviewDraft } from "./review-generation.js";
 import { validateMemoryReviewSources } from "./review-validation.js";
 import {
   reviewHarness,
   reviewMessage,
   oneReviewItem,
+  reviewDecisionResponse,
   REVIEW_CURRENT_SESSION,
 } from "./testing/review-test-fixtures.js";
 
@@ -57,4 +61,22 @@ test("an unreadable command window is reported as an evidence failure", async ()
     code: "source_unavailable",
   });
   assert.equal(h.requests.length, 0);
+});
+
+test("session command fits each phase's output to its encoded request and the context reserve", async () => {
+  const h = fixture();
+  const window = 6000;
+  Object.assign(h.model.properties, { contextWindow: window });
+  h.state.reply = oneReviewItem;
+  const draft = await generateMemoryReviewDraft({ query: "release", context: h.context });
+  h.state.reply = () => reviewDecisionResponse(draft);
+  await verifyMemoryReviewDraft({ draft, context: h.context });
+  assert.equal(h.requests.length, 2);
+  for (const request of h.requests) {
+    const remaining =
+      window - REVIEW_REQUEST_TOKEN_RESERVE - estimateTokens(JSON.stringify(request));
+    assert.ok(request.options!.maxOutputTokens! > 0);
+    assert.ok(Math.abs(request.options!.maxOutputTokens! - remaining) <= 1);
+    assert.ok(request.options!.maxOutputTokens! <= remaining);
+  }
 });

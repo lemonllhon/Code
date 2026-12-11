@@ -1,4 +1,5 @@
-import type { ModelRequest, ModelUsage } from "@lcode/contracts";
+import type { Model, ModelRequest, ModelUsage } from "@lcode/contracts";
+import { auxiliaryModelOptions } from "../model/auxiliary-model-options.js";
 import { estimateTokens } from "../context/utils.js";
 import type { ToolExecutionContext } from "../tool/types.js";
 import { MemoryReviewError, REVIEW_REQUEST_TOKEN_RESERVE } from "./review-common.js";
@@ -22,22 +23,39 @@ export function assertReviewBudget(
     throw new MemoryReviewError("budget_exceeded", phase, reason, { actual, limit });
 }
 
-export function assertReviewRequestBudget(
-  request: ModelRequest,
+export function createReviewRequest(
+  messages: ModelRequest["messages"],
+  model: Model,
   context: ToolExecutionContext,
   phase: ReviewPhase,
-): void {
+): ModelRequest {
   const profile = memoryReviewProfile(context);
+  const target =
+    phase === "generation"
+      ? profile.generationOutputTokenLimit
+      : profile.verificationOutputTokenLimit;
+  const maxOutputTokens = Math.min(target, Math.floor(model.optionSpecs.maxOutputTokens.max));
+  const options = { ...auxiliaryModelOptions(model), maxOutputTokens };
+  if (context.sessionMemoryCommandId && model.options?.reasoningLevel)
+    options.reasoningLevel = model.options.reasoningLevel;
+  const request: ModelRequest = { messages, options, tools: [], abortSignal: context.abortSignal };
   const encoded = JSON.stringify(request);
   const estimatedTokens = estimateTokens(encoded);
   assertReviewBudget(encoded.length, profile.requestCharacterLimit, phase, "request-characters");
   assertReviewBudget(estimatedTokens, profile.requestTokenLimit, phase, "request-tokens");
+  const window = Math.floor(model.properties.contextWindow);
+  if (context.sessionMemoryCommandId) {
+    // 按本阶段实际编码的请求估算剩余空间，避免较大的目标上限挤掉原本可用的正文预算。
+    const remaining = window - estimatedTokens - REVIEW_REQUEST_TOKEN_RESERVE;
+    options.maxOutputTokens = Math.min(maxOutputTokens, Math.max(1, remaining));
+  }
   assertReviewBudget(
-    estimatedTokens + request.options!.maxOutputTokens! + REVIEW_REQUEST_TOKEN_RESERVE,
-    context.model!.properties.contextWindow,
+    estimatedTokens + options.maxOutputTokens + REVIEW_REQUEST_TOKEN_RESERVE,
+    window,
     phase,
     "model-context",
   );
+  return request;
 }
 
 export function observeReviewOutputUsage(

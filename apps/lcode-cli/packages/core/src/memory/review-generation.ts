@@ -4,11 +4,9 @@ import {
   ProjectMemoryReviewItemSchema,
   runWithModelInvocationContext,
   type ModelInputMessage,
-  type ModelRequest,
   type ProjectMemoryReviewDraft,
   type ProjectMemoryReviewItem,
 } from "@lcode/contracts";
-import { auxiliaryModelOptions } from "../model/auxiliary-model-options.js";
 import {
   DURABLE_SOURCE_AUTHORITY,
   HISTORICAL_SOURCE_AUTHORITY,
@@ -30,7 +28,7 @@ import { collectReviewSessionEvidence } from "./review-session-evidence.js";
 import { memoryReviewProfile } from "./review-profile.js";
 import {
   assertReviewBudget,
-  assertReviewRequestBudget,
+  createReviewRequest,
   observeReviewOutputUsage,
 } from "./review-budget.js";
 
@@ -140,17 +138,7 @@ export async function generateMemoryReviewDraft(input: {
   // 模型只能看到冻结字符串；后续文件变化不能替换已经解释和被引用的材料。
   messages.forEach(Object.freeze);
   Object.freeze(messages);
-  const maxOutputTokens = Math.min(
-    profile.generationOutputTokenLimit,
-    Math.floor(model.optionSpecs.maxOutputTokens.max),
-  );
-  const request: ModelRequest = {
-    messages,
-    tools: [],
-    options: { ...auxiliaryModelOptions(model), maxOutputTokens },
-    abortSignal: context.abortSignal,
-  };
-  assertReviewRequestBudget(request, context, "generation");
+  const request = createReviewRequest(messages, model, context, "generation");
   const result = await reviewIO(
     context,
     () =>
@@ -179,7 +167,7 @@ export async function generateMemoryReviewDraft(input: {
   if (result.toolCalls?.length || result.toolResults?.length || result.finishReason !== "stop") {
     throw new MemoryReviewError("invalid_response");
   }
-  observeReviewOutputUsage(result.usage, maxOutputTokens, context, "generation");
+  observeReviewOutputUsage(result.usage, request.options!.maxOutputTokens!, context, "generation");
   const parsed = parseModelResponse(result.text);
   assertReviewBudget(parsed.items.length, profile.itemLimit, "generation", "item-count");
   const allowedSources = new Set(sources.map((source) => source.id));

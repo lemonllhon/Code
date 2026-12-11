@@ -142,7 +142,15 @@ export const MemoryReviewResultSchema = z
       .optional(),
   })
   .strict();
+export const InterruptedMemoryReviewSchema = z
+  .object({
+    status: z.literal("interrupted"),
+    phase: z.enum(["generation", "verification"]),
+    reason: z.enum(["output_truncated", "context_exhausted"]),
+  })
+  .strict();
 export const MemoryReviewOutputSchema = z.union([
+  InterruptedMemoryReviewSchema,
   MemoryReviewResultSchema,
   z.object({ status: z.literal("proposal"), proposal: ProjectMemoryReviewSchema }).strict(),
   z

@@ -1,6 +1,11 @@
-import { MEMORY_REVIEW_TOOL_NAME, MemoryReviewResultSchema } from "@lcode/contracts";
+import {
+  InterruptedMemoryReviewSchema,
+  MEMORY_REVIEW_TOOL_NAME,
+  MemoryReviewResultSchema,
+} from "@lcode/contracts";
 import { createRuntimeAssistantEntry } from "../../agent/message-history.js";
 import { SessionEventType, createMessageId, createPartId, createToolCallId } from "../deps.js";
+import type { ToolExecutionResult } from "../../tool/types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { throwIfTurnAborted } from "../helpers/turn-errors.js";
 import { persistAssistantContent } from "./assistant-content-persistence.js";
@@ -90,22 +95,7 @@ export async function runSessionMemoryCommand(
     );
     state.toolCallCount++;
     throwIfTurnAborted(state.turnAbortSignal);
-    const result = execution.results[0];
-    if (!result?.success) throw new Error(result?.error?.message ?? "Project Memory review failed");
-    const review = MemoryReviewResultSchema.parse(result.output);
-    const { appliedCount, rejectedCount, conflictCount, skippedReason, partial } = review;
-    let summary = english
-      ? `Saved ${appliedCount}, rejected ${rejectedCount}, conflicts ${conflictCount}.`
-      : `已保存 ${appliedCount} 条，核验未通过 ${rejectedCount} 条，版本冲突 ${conflictCount} 条。`;
-    if (skippedReason)
-      summary = english ? `Review skipped (${skippedReason}).` : `已跳过整理（${skippedReason}）。`;
-    else if (review.status === "no-change")
-      summary = english
-        ? "No new project memory to save."
-        : "当前会话没有需要新增或更新的项目记忆。";
-    state.modelResponse = partial
-      ? summary + (english ? " Coverage was partial." : " 本次仅覆盖了部分可用证据。")
-      : summary;
+    state.modelResponse = sessionMemoryReceipt(execution.results[0], english);
   }
   const receipt = createMessageId();
   const now = Date.now();
@@ -137,4 +127,30 @@ export async function runSessionMemoryCommand(
   state.stableProductStartMessageId = state.userMessageId;
   state.stableBoundaryAssistantMessageId = receipt;
   state.historyRoundCount = 1;
+}
+
+function sessionMemoryReceipt(result: ToolExecutionResult | undefined, english: boolean): string {
+  if (!result?.success) {
+    const failure = InterruptedMemoryReviewSchema.safeParse(result?.output);
+    if (!failure.success) throw new Error(result?.error?.message ?? "Project Memory review failed");
+    const { phase, reason } = failure.data;
+    if (english) {
+      const stage = phase === "generation" ? "Candidate generation" : "Independent verification";
+      return `${stage} stopped because ${reason === "output_truncated" ? "the model reached its output limit" : "the model context was full"}. No project memory was saved.`;
+    }
+    const stage = phase === "generation" ? "候选生成" : "独立核验";
+    return `${stage}阶段${reason === "output_truncated" ? "达到模型输出上限" : "的模型上下文空间不足"}，本次未保存项目记忆。`;
+  }
+  const review = MemoryReviewResultSchema.parse(result.output);
+  const { appliedCount, rejectedCount, conflictCount, skippedReason, partial } = review;
+  let summary = english
+    ? `Saved ${appliedCount}, rejected ${rejectedCount}, conflicts ${conflictCount}.`
+    : `已保存 ${appliedCount} 条，核验未通过 ${rejectedCount} 条，版本冲突 ${conflictCount} 条。`;
+  if (skippedReason)
+    summary = english ? `Review skipped (${skippedReason}).` : `已跳过整理（${skippedReason}）。`;
+  else if (review.status === "no-change")
+    summary = english ? "No new project memory to save." : "当前会话没有需要新增或更新的项目记忆。";
+  return partial
+    ? summary + (english ? " Coverage was partial." : " 本次仅覆盖了部分可用证据。")
+    : summary;
 }

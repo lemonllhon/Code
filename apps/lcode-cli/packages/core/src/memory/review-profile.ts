@@ -43,6 +43,13 @@ const FULL_REVIEW_PROFILE: Readonly<MemoryReviewProfile> = Object.freeze({
   verificationOutputTokenLimit: 2_048,
 });
 
+// 手动整理继承用户的推理档，原先的 4096/2048 可能全部用在推理上而没有正文。
+const SESSION_COMMAND_PROFILE: Readonly<MemoryReviewProfile> = Object.freeze({
+  ...FULL_REVIEW_PROFILE,
+  generationOutputTokenLimit: 16_384,
+  verificationOutputTokenLimit: 8_192,
+});
+
 const INCREMENTAL_REVIEW_PROFILE: Readonly<MemoryReviewProfile> = Object.freeze({
   sessionLimit: 1,
   sessionCharacterLimit: 6_000,
@@ -95,5 +102,6 @@ export function memoryReviewProfile(context: ToolExecutionContext): Readonly<Mem
       ),
     };
   }
-  return context.reviewMode === "incremental" ? INCREMENTAL_REVIEW_PROFILE : FULL_REVIEW_PROFILE;
+  if (context.reviewMode === "incremental") return INCREMENTAL_REVIEW_PROFILE;
+  return context.sessionMemoryCommandId ? SESSION_COMMAND_PROFILE : FULL_REVIEW_PROFILE;
 }

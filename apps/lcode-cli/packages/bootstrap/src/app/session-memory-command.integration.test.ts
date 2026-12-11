@@ -15,22 +15,36 @@ import {
 import { ProductProjection } from "../lcode-protocol-v4/product-projection.js";
 import { listProtocolSlashCommands } from "../lcode-protocol/slash-commands.js";
 
-for (const enabled of [true, false]) {
-  test(`a submitted /memory command returns a durable receipt (enabled=${enabled})`, async () => {
+for (const scenario of [
+  "success",
+  "fallback",
+  "disabled",
+  "generation",
+  "verification",
+  "context",
+] as const) {
+  const enabled = scenario !== "disabled";
+  test(`a submitted /memory command returns a durable receipt (${scenario})`, async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), "session-memory-command-"));
     const store = createSqliteSessionStore({ dbPath: join(root, "session.db") });
     const note = "Check both release manifests before publishing.";
     const sessionId = "sess_memory_command_fixture" as SessionId;
     let phase = "seed";
     const defaults: boolean[] = [];
+    const maxOutput = scenario === "generation" ? 4096 : 32768;
     const model = {
       providerId: "fixture",
       modelId: "review",
       displayName: "Fixture",
-      optionSpecs: { maxOutputTokens: { max: 8192 }, reasoningLevel: { values: ["low", "high"] } },
-      options: { reasoningLevel: "high", maxOutputTokens: 8192 },
+      optionSpecs: {
+        maxOutputTokens: { max: maxOutput },
+        reasoningLevel: { values: ["low", "high"] },
+      },
+      options: { reasoningLevel: "high", maxOutputTokens: maxOutput },
       properties: {
-        contextWindow: 100000,
+        get contextWindow() {
+          return phase === "review" && scenario === "context" ? 1024 : 100000;
+        },
         inputFormat: { supportsText: true },
         supportsMidConversationSystem: true,
       },
@@ -40,7 +54,7 @@ for (const enabled of [true, false]) {
         assert.deepEqual(req.tools, []);
         assert.equal(req.options?.reasoningLevel, "high");
         defaults.push(getCurrentModelInvocationContext()?.omitReasoningOptionMap === true);
-        if (defaults.length === 1)
+        if (scenario === "fallback" && defaults.length === 1)
           throw Object.assign(new Error("unsupported effort"), {
             statusCode: 400,
             data: { error: { param: "reasoning_effort", code: "unsupported_value" } },
@@ -53,6 +67,26 @@ for (const enabled of [true, false]) {
         assert.ok(
           data.sources.some((source: { content: string }) => source.content.includes(note)),
         );
+        // 重现辅助模型用完整个 4096 档预算推理、没有正文的响应。
+        if (req.options!.maxOutputTokens! <= 4096 || (data.items && scenario === "verification")) {
+          return {
+            text: data.items
+              ? JSON.stringify({
+                  decisions: data.items.map((item: { itemId: string }) => ({
+                    itemId: item.itemId,
+                    accept: true,
+                    reason: "Supported",
+                  })),
+                })
+              : "",
+            finishReason: "length",
+            usage: {
+              outputTokens: req.options!.maxOutputTokens!,
+              reasoningTokens: data.items ? 4096 : req.options!.maxOutputTokens!,
+            },
+          };
+        }
+        assert.equal(req.options!.maxOutputTokens, data.items ? 8192 : 16384);
         const response = data.items
           ? {
               decisions: data.items.map((item: { itemId: string }) => ({
@@ -72,7 +106,11 @@ for (const enabled of [true, false]) {
                 },
               ],
             };
-        return { text: JSON.stringify(response), finishReason: "stop", usage: {} };
+        return {
+          text: JSON.stringify(response),
+          finishReason: "stop",
+          usage: { outputTokens: 5000, reasoningTokens: 4096 },
+        };
       },
     } as unknown as Model;
     const runtime = new AgentRuntime(
@@ -131,13 +169,23 @@ for (const enabled of [true, false]) {
         "receipt appears in the live chat",
       );
       const memoryPath = join(root, ".lcode", "memory", "release-checks.md");
-      if (enabled) {
+      if (scenario === "generation" || scenario === "verification" || scenario === "context") {
+        assert.match(response, scenario === "verification" ? /独立核验/ : /候选生成/);
+        assert.match(response, scenario === "context" ? /上下文/ : /输出上限/);
+        assert.match(response, /未保存/);
+        assert.deepEqual(
+          defaults,
+          scenario === "verification" ? [false, false] : scenario === "generation" ? [false] : [],
+        );
+        await assert.rejects(readFile(memoryPath), { code: "ENOENT" });
+      } else if (enabled) {
         assert.match(response, /已保存 1 条/);
         assert.match(await readFile(memoryPath, "utf8"), /both release manifests/);
-        assert.deepEqual(defaults, [false, true, true]);
+        const expected = scenario === "fallback" ? [false, true, true] : [false, false];
+        assert.deepEqual(defaults, expected);
         const repeat = await runtime.executeTurn("/memory release-checks");
         assert.match(repeat.response, /没有需要新增或更新/);
-        assert.deepEqual(defaults, [false, true, true, false]);
+        assert.deepEqual(defaults, [...expected, false]);
       } else {
         assert.match(response, /无法整理项目记忆/);
         assert.deepEqual(defaults, []);

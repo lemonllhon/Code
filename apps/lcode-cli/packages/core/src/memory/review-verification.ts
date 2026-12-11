@@ -2,10 +2,8 @@ import {
   ProjectMemoryReviewDraftSchema,
   runWithModelInvocationContext,
   type ModelInputMessage,
-  type ModelRequest,
   type ProjectMemoryReviewDraft,
 } from "@lcode/contracts";
-import { auxiliaryModelOptions } from "../model/auxiliary-model-options.js";
 import {
   DURABLE_SOURCE_AUTHORITY,
   HISTORICAL_SOURCE_AUTHORITY,
@@ -30,7 +28,7 @@ import { memoryReviewProfile } from "./review-profile.js";
 import { parseMemoryDocument } from "./recall/document.js";
 import {
   assertReviewBudget,
-  assertReviewRequestBudget,
+  createReviewRequest,
   observeReviewOutputUsage,
 } from "./review-budget.js";
 const VERIFICATION_RESPONSE_CHARACTER_LIMIT = 24_000;
@@ -141,17 +139,7 @@ export async function verifyMemoryReviewDraft(input: {
   ];
   messages.forEach(Object.freeze);
   Object.freeze(messages);
-  const maxOutputTokens = Math.min(
-    profile.verificationOutputTokenLimit,
-    Math.floor(model.optionSpecs.maxOutputTokens.max),
-  );
-  const request: ModelRequest = {
-    messages,
-    tools: [],
-    options: { ...auxiliaryModelOptions(model), maxOutputTokens },
-    abortSignal: context.abortSignal,
-  };
-  assertReviewRequestBudget(request, context, "verification");
+  const request = createReviewRequest(messages, model, context, "verification");
   const result = await reviewIO(
     context,
     () =>
@@ -180,7 +168,12 @@ export async function verifyMemoryReviewDraft(input: {
   if (result.toolCalls?.length || result.toolResults?.length || result.finishReason !== "stop") {
     throw new MemoryReviewError("invalid_response");
   }
-  observeReviewOutputUsage(result.usage, maxOutputTokens, context, "verification");
+  observeReviewOutputUsage(
+    result.usage,
+    request.options!.maxOutputTokens!,
+    context,
+    "verification",
+  );
   return parseVerificationResponse(result.text, draft);
 }
 
