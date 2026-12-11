@@ -6,6 +6,7 @@ import {
   projectMemberWorktreeChoicesSchema,
   PROJECT_MEMBER_PURPOSE_MAX_LENGTH,
   orderProjectMembers,
+  supportsProjectCombinationRule,
   type ProjectDefinition,
   type ProjectMember,
 } from "./projectDefinitions.js";
@@ -139,7 +140,7 @@ export function projectContextForDefinition(
   const ordered = orderProjectMembers(members, project.memberOrder, primaryMemberId);
   const primary = ordered.find((member) => member.id === primaryMemberId);
   const enabled = ordered.filter((member) => member.enabled || member.id === primaryMemberId);
-  const rule = project.baseProjectId && project.combinationRule;
+  const rule = supportsProjectCombinationRule(project) && project.combinationRule;
   const applies =
     rule &&
     rule.members.every((required) =>

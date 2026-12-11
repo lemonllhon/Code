@@ -1,12 +1,15 @@
 import { FileText, FolderOpen } from "lucide-react";
-import { projectContextForDefinition, resolveWorkspaceKey } from "@lcode/shared";
+import {
+  projectContextForDefinition,
+  resolveWorkspaceKey,
+  supportsProjectCombinationRule,
+} from "@lcode/shared";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import type { SessionConfigurationProject } from "@/features/settings/prompts-memory/hooks/useSessionConfigurationProjects.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { getPathLeaf } from "@/shared/lib/path.js";
 import { CombinationRuleEditor } from "./CombinationRuleEditor.js";
 import { useRuleDirectoryService, type RuleDirectory } from "./hooks/useRuleDirectoryService.js";
-import { RuleBatchEditor } from "./RuleBatchEditor.js";
 import { ProjectRuleFile } from "./ProjectRuleFile.js";
 
 function getProjectSources(project: SessionConfigurationProject): RuleDirectory[] {
@@ -30,7 +33,9 @@ export function ProjectInstructionSources({
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
   const origin = useRuleDirectoryService(project);
   const suggestionService = origin.unavailable ? undefined : origin.service;
-  const [first, ...members] = getProjectSources(project);
+  const members = getProjectSources(project);
+  const first = members[0];
+  const collaboration = project.definition && supportsProjectCombinationRule(project.definition);
   const main: RuleDirectory =
     directory && directory !== project.workspacePath
       ? {
@@ -80,19 +85,15 @@ export function ProjectInstructionSources({
           shared={otherSources.has(resolveWorkspaceKey(main))}
           openGenerator={main.workspacePath === project.workspacePath ? openGenerator : undefined}
         />
-        {project.definition?.baseProjectId && (
+        {collaboration && project.definition && (
           <CombinationRuleEditor key={project.definition.id} project={project.definition} />
         )}
       </TabsContent>
-      <TabsContent value="members" className="min-w-0">
-        {members.length > 0 && project.definition && first && (
-          <RuleBatchEditor
-            key={project.definition.id}
-            projectId={project.definition.id}
-            origin={resolveWorkspaceKey(project)}
-            sources={[first, ...members]}
-          />
-        )}
+      <TabsContent value="members" className="min-w-0 space-y-2">
+        <p className="text-ui-sm text-foreground-subtle">
+          {t("memberRulesHint")}
+          {collaboration && <> {t("collaborationRulesLocation")}</>}
+        </p>
         {members.length ? (
           <ul
             aria-label={t("memberRules")}
@@ -113,6 +114,7 @@ export function ProjectInstructionSources({
                     suggestionService={suggestionService}
                     projectId={project.definition?.id}
                     source={source}
+                    primaryMember={source === first}
                     shared={otherSources.has(key)}
                   />
                 </li>

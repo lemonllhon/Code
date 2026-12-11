@@ -4,6 +4,7 @@ import { DialogTrigger } from "@/components/ui/dialog.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 export function ProjectRuleTrigger({
   primary,
+  primaryMember,
   label,
   device,
   path,
@@ -11,6 +12,7 @@ export function ProjectRuleTrigger({
   status,
 }: {
   primary: boolean;
+  primaryMember?: boolean;
   label: string;
   device: string;
   path: string;
@@ -54,8 +56,13 @@ export function ProjectRuleTrigger({
           <Folder aria-hidden className="size-4" />
         </span>
         <span className="min-w-0 flex-1 space-y-0.5">
-          <span className="block truncate text-ui-sm font-medium" title={label}>
-            {label}
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <span className="truncate text-ui-sm font-medium" title={label}>
+              {label}
+            </span>
+            {primaryMember && (
+              <span className="text-ui-xs text-foreground-subtle">{t("primaryRuleMember")}</span>
+            )}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-ui-xs text-foreground-subtle">
             <Monitor aria-hidden className="hidden size-3 shrink-0 sm:block" />

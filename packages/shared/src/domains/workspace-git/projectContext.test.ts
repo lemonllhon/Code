@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildProjectContextSnapshot, formatProjectContextSnapshot } from "./projectContext.js";
+import { projectDefinitionSchema, supportsProjectCombinationRule } from "./projectDefinitions.js";
 import { buildRemoteWorkspaceIdentity } from "../runtime-environment/remote-workspace-identity.js";
 test("primary execution member is frozen separately from the historical project anchor", () => {
   const project = {
@@ -185,6 +186,37 @@ test("model context names the logical project and explicit local and remote targ
   assert.equal(data.members[1].primary, false);
   assert.match(text, /either direction/);
   assert.doesNotMatch(text, /private-capability/);
+});
+
+test("direct and derived projects share rule eligibility, including legacy source folders", () => {
+  const direct = {
+    id: "base",
+    name: "Base",
+    primaryFolderPath: "/a",
+    sourceFolderPaths: ["/a", "/b"],
+  };
+  const rule = { content: "Direct coordination", members: [{ id: "legacy-1", key: "/b" }] };
+  const single = { ...direct, sourceFolderPaths: ["/a"] };
+  const derived = { ...single, id: "project-combination:only", baseProjectId: direct.id };
+  assert.ok(supportsProjectCombinationRule(direct));
+  assert.ok(supportsProjectCombinationRule(derived));
+  assert.equal(supportsProjectCombinationRule(single), false);
+  assert.ok(projectDefinitionSchema.safeParse({ ...derived, combinationRule: rule }).success);
+  assert.equal(
+    projectDefinitionSchema.safeParse({ ...single, combinationRule: rule }).success,
+    false,
+  );
+  const project = projectDefinitionSchema.parse({ ...direct, combinationRule: rule });
+  const context = buildProjectContextSnapshot(
+    { localProjects: [project] },
+    { workspacePath: "/a" },
+  )!;
+  assert.equal(context.combinationRule, rule.content);
+  assert.match(formatProjectContextSnapshot(context), /Direct coordination/);
+  assert.doesNotMatch(
+    formatProjectContextSnapshot({ ...context, members: context.members.slice(0, 1) }),
+    /Direct coordination/,
+  );
 });
 
 test("combination text requires the saved members at model delivery", () => {

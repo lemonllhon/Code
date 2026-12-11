@@ -24,6 +24,7 @@ const fileName = "AGENTS.md";
 export function ProjectRuleFile({
   source,
   primary = false,
+  primaryMember,
   shared,
   projectId,
   suggestionService,
@@ -31,6 +32,7 @@ export function ProjectRuleFile({
 }: {
   source: RuleDirectory;
   primary?: boolean;
+  primaryMember?: boolean;
   shared: boolean;
   projectId?: string;
   suggestionService?: IFileService;
@@ -122,6 +124,7 @@ export function ProjectRuleFile({
     <Dialog open={open} onOpenChange={changeOpen}>
       <ProjectRuleTrigger
         primary={primary}
+        primaryMember={primaryMember}
         label={label}
         device={device}
         path={source.workspacePath}

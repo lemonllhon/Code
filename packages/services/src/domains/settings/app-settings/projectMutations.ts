@@ -4,6 +4,7 @@ import {
   isSameLocalProjectPath,
   localProjectPathKey,
   projectDefinitionKey,
+  supportsProjectCombinationRule,
   projectMutationRequestSchema,
   projectMemberKey,
   projectMemberIsInOrigin,
@@ -32,9 +33,14 @@ export async function applyProjectMutation(
       throw new Error("Project operationId reused with different content");
     return { result: receipt.result };
   }
-  const projects =
+  const projects: ProjectDefinition[] =
     current.projectDefinitions?.projects ??
-    current.localProjects.map((project) => withMembers(project));
+    current.localProjects.map((project) =>
+      // 首次保存协同规则必须保留 UI 读到的 legacy-N，待选中成员映射完成再分配稳定 ID。
+      request.type === "setCombinationRule" && project.id === request.projectId
+        ? project
+        : withMembers(project),
+    );
   const index = projects.findIndex((project) => project.id === request.projectId);
   const previous = projects[index];
   const result = (status: ProjectMutationResult["status"], reason?: string) => ({
@@ -115,8 +121,10 @@ export async function applyProjectMutation(
     saved = { ...visible, revision: (previous.revision ?? 0) + 1 };
   }
   if (request.type === "setCombinationRule") {
-    if (!previous?.baseProjectId || previous.archivedAt)
-      return { result: result("validation_failed", "An active combination is required") };
+    if (!previous || previous.archivedAt || !supportsProjectCombinationRule(previous))
+      return {
+        result: result("validation_failed", "Project is not eligible for collaboration rules"),
+      };
     // 旧项目首次维护规则时分配稳定成员 ID；先用原列表映射选择，之后按已保存的身份校验。
     const normalized = withMembers(previous, previous);
     const selected = request.memberIds.map((id) =>
@@ -133,17 +141,13 @@ export async function applyProjectMutation(
         new Set(request.memberIds).size !== selected.length)
     )
       return { result: result("validation_failed", "Select participating members") };
-    const members = selected.flatMap((m) =>
-      m
-        ? [
-            {
-              id: m.id,
-              key: projectMemberKey(m, previous.workspaceIdentity),
-              ...(m.source?.kind === "remote" ? { deviceId: m.source.deviceId } : {}),
-            },
-          ]
-        : [],
-    );
+    const members = selected
+      .filter((member) => member !== undefined)
+      .map((member) => ({
+        id: member.id,
+        key: projectMemberKey(member, previous.workspaceIdentity),
+        ...(member.source?.kind === "remote" ? { deviceId: member.source.deviceId } : {}),
+      }));
     const { combinationRule: _old, ...fields } = normalized;
     saved = {
       ...fields,
@@ -153,6 +157,13 @@ export async function applyProjectMutation(
   }
   if (request.type === "save") {
     const candidate = request.project;
+    if (previous?.combinationRule && !supportsProjectCombinationRule(candidate))
+      return {
+        result: result(
+          "validation_failed",
+          "Clear the collaboration rule before removing the last additional member",
+        ),
+      };
     if (
       !candidate.members &&
       previous?.members?.some(
@@ -312,7 +323,14 @@ export async function applyProjectMutation(
     projectDefinitions: { version: 1, projects: nextProjects },
     localProjects: nextProjects
       .filter((project) => !project.workspaceIdentity && !project.baseProjectId)
-      .map(({ workspaceIdentity: _identity, baseProjectId: _base, ...project }) => project),
+      .map(
+        ({
+          workspaceIdentity: _identity,
+          baseProjectId: _base,
+          combinationRule: _rule,
+          ...project
+        }) => project,
+      ),
     projectMutationReceipts: [
       // 删除项目应移除旧 save/archive 收据中的完整定义；仅保留去重和复原校验所需的删除信息。
       ...(current.projectMutationReceipts ?? []).filter(

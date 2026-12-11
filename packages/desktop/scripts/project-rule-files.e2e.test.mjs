@@ -13,11 +13,11 @@ test(
     });
     await page.getByRole("tab", { name: "Project settings" }).click();
     const projects = page.getByRole("combobox", { name: "Project", exact: true });
-    await projects
-      .locator("option")
-      .filter({ hasText: "Project combination" })
-      .waitFor({ state: "attached" });
-    await projects.selectOption(combination);
+    async function chooseProject(name) {
+      await projects.click();
+      await page.getByRole("option", { name, exact: true }).click();
+    }
+    await chooseProject("Project combination");
     const autoApply = page.getByRole("switch", { name: "Automatically apply to running chats" });
     await autoApply.click();
     await page.waitForFunction(
@@ -25,11 +25,11 @@ test(
         (await window.promptFixture.readPromptLibrary()).autoApplyDisabledProjects.includes(key),
       combination,
     );
-    await projects.selectOption(project);
+    await chooseProject("project");
     assert.equal(await autoApply.getAttribute("aria-checked"), "true");
     const instructions = page.getByRole("tabpanel", { name: "Automatic rules" });
     await instructions.getByText(join(project, "AGENTS.md"), { exact: true }).waitFor();
-    await projects.selectOption(combination);
+    await chooseProject("Project combination");
     assert.equal(await autoApply.getAttribute("aria-checked"), "false");
     await instructions.getByText(join(project, "AGENTS.md"), { exact: true }).waitFor();
     assert.equal(await instructions.getByRole("textbox").count(), 0);
@@ -39,7 +39,8 @@ test(
     await instructions.waitFor({ state: "hidden" });
     assert.equal(await memberTab.evaluate((tab) => getComputedStyle(tab, "::after").opacity), "1");
     const members = page.getByRole("tabpanel", { name: "Project member rules" });
-    assert.equal(await members.getByRole("listitem").count(), 1);
+    await members.getByRole("button", { name: /Primary member/ }).waitFor();
+    assert.equal(await members.getByRole("listitem").count(), 2);
     const member = members.getByRole("button", { name: /other-project/ });
     await member.click();
     const ruleDialog = page.getByRole("dialog", { name: "AGENTS.md" });
@@ -62,8 +63,9 @@ test(
     await page.waitForFunction(() =>
       document.activeElement?.textContent?.includes("other-project"),
     );
-    await projects.selectOption(project);
+    await chooseProject("project");
     await memberTab.click();
-    await members.getByText("No participating directories", { exact: true }).waitFor();
+    await members.getByRole("button", { name: /Primary member/ }).waitFor();
+    assert.equal(await members.getByRole("listitem").count(), 1);
   },
 );

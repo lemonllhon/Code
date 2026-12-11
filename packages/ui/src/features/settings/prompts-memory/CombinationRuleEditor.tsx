@@ -51,6 +51,7 @@ export function CombinationRuleEditor({ project }: { project: ProjectDefinition 
       <h3 className="text-ui-sm font-semibold">
         {t("combinationRule")} · {project.name}
       </h3>
+      <p className="text-ui-sm text-foreground-subtle">{t("combinationRuleHint")}</p>
       {project.combinationRule && !context.combinationRule && (
         <p role="status" className="text-ui-xs">
           {t("ruleMembersChanged")}

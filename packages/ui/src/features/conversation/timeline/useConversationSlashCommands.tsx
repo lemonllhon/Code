@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   findProjectDefinition,
-  isProjectCombinationId,
+  supportsProjectCombinationRule,
   type LCodeSlashCommand,
 } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
@@ -42,7 +42,7 @@ export function useConversationSlashCommands({
   const [openKey, setOpenKey] = useState<string>();
   const scopeKey = JSON.stringify([sessionId, workspaceIdentity || workspacePath, projectId]);
   const project =
-    sessionId && !readOnly && !selectionSideChat && settings && isProjectCombinationId(projectId)
+    sessionId && !readOnly && !selectionSideChat && settings
       ? findProjectDefinition(
           settings.projectDefinitions?.projects ?? settings.localProjects,
           workspacePath,
@@ -50,7 +50,7 @@ export function useConversationSlashCommands({
           projectId,
         )
       : undefined;
-  const active = !!project?.baseProjectId && !project.archivedAt;
+  const active = !!project && !project.archivedAt && supportsProjectCombinationRule(project);
   const cli = useMemo(
     () =>
       new Set((slashCommands ?? []).map((c) => normalizeSlashCommandValue(c.name).toLowerCase())),

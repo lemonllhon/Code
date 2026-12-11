@@ -82,6 +82,18 @@ export const projectMetadataShape = {
     .optional(),
   memberOrder: z.array(z.string().min(1)).max(LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT).optional(),
 };
+// 派生关系只记录项目来源；直接创建的跨设备项目也可能只有一个本机来源目录。
+export function supportsProjectCombinationRule(project: {
+  baseProjectId?: string;
+  members?: readonly ProjectMember[];
+  sourceFolderPaths: readonly string[];
+}): boolean {
+  return (
+    Boolean(project.baseProjectId) ||
+    (project.members?.length ?? project.sourceFolderPaths.length) > 1
+  );
+}
+
 export const projectDefinitionSchema = z
   .strictObject({
     id: z.string().trim().min(1).max(200),
@@ -101,8 +113,11 @@ export const projectDefinitionSchema = z
         code: "custom",
         message: "Project combination must identify its main project",
       });
-    if (project.combinationRule && !project.baseProjectId)
-      context.addIssue({ code: "custom", message: "Rules require a project combination" });
+    if (project.combinationRule && !supportsProjectCombinationRule(project))
+      context.addIssue({
+        code: "custom",
+        message: "Collaboration rules require a derived or multi-member project",
+      });
     const keys = project.sourceFolderPaths.map(localProjectPathKey);
     if (
       !isSameLocalProjectPath(project.primaryFolderPath, project.sourceFolderPaths[0]!) ||

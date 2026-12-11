@@ -3,6 +3,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { launchPromptManagementFixture } from "./prompt-management-e2e-fixture.mjs";
+// test:renderer:ui 通过本入口注册三套项目规则场景。
+import "./project-rule-files.e2e.test.mjs";
+import "../../../tests/project-instruction-sources.e2e.test.mjs";
 
 async function choosePromptOption(page, trigger, name) {
   await trigger.click();
@@ -12,7 +15,7 @@ async function choosePromptOption(page, trigger, name) {
 }
 
 test(
-  "narrow project settings preserve inherited rules and recover a mixed-device batch after a lost receipt",
+  "narrow settings preserve inherited rules and recover a remote member edit after a lost receipt",
   { timeout: 120000 },
   async (t) => {
     const { page, project, otherProject, errors } = await launchPromptManagementFixture(t, {
@@ -38,7 +41,7 @@ test(
     );
     const section = page
       .locator("section")
-      .filter({ has: page.getByRole("heading", { name: /Rules for this combination only/ }) })
+      .filter({ has: page.getByRole("heading", { name: /Project collaboration rules/ }) })
       .last();
     await section.locator("pre").getByText("Chat-scoped joint policy").waitFor();
     await section.getByRole("button", { name: "Edit", exact: true }).click();
@@ -64,21 +67,13 @@ test(
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     await page.getByRole("tab", { name: "Project member rules" }).click();
-    const bulk = page
-      .locator("details")
-      .filter({ has: page.getByText("Write a rule to multiple folders", { exact: true }) })
-      .first();
-    await bulk.locator("summary").click();
-    const choices = bulk.getByRole("checkbox");
-    await choices.nth(1).waitFor();
-    assert.equal(await choices.count(), 2);
-    await choices.nth(0).check();
-    await choices.nth(1).check();
-    await bulk.getByRole("textbox").fill("Check both folders");
-    await bulk.getByRole("button", { name: "Preview targets and rule" }).click();
-    await bulk.getByRole("button", { name: "Save and verify results" }).click();
-    await bulk.getByRole("alert").filter({ hasText: "fixture receipt lost" }).waitFor();
-    const savedLocal = await readFile(join(project, "AGENTS.md"), "utf8");
+    const members = page.getByRole("list", { name: "Project member rules" });
+    const remote = members.getByRole("button", { name: /other-project/ });
+    await remote.click();
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+    await dialog.getByRole("textbox", { name: "AGENTS.md" }).fill("Check the remote folder");
+    await dialog.getByRole("button", { name: "Create instructions file" }).click();
+    await dialog.getByRole("alert").filter({ hasText: "fixture receipt lost" }).waitFor();
     await page.reload();
     await page.getByRole("tab", { name: "Project settings" }).click();
     await choosePromptOption(
@@ -87,14 +82,13 @@ test(
       "Project combination",
     );
     await page.getByRole("tab", { name: "Project member rules" }).click();
-    await bulk.locator("summary").click();
-    await bulk.getByRole("button", { name: "Save and verify results" }).click();
-    await bulk
-      .getByRole("button", { name: "Save and verify results" })
-      .waitFor({ state: "hidden" });
-    for (const folder of [project, otherProject])
-      assert.match(await readFile(join(folder, "AGENTS.md"), "utf8"), /Check both folders/);
-    assert.equal(await readFile(join(project, "AGENTS.md"), "utf8"), savedLocal);
+    await remote.click();
+    await dialog.locator("pre").getByText("Check the remote folder", { exact: true }).waitFor();
+    assert.equal(
+      await readFile(join(otherProject, "AGENTS.md"), "utf8"),
+      "Check the remote folder",
+    );
+    assert.equal(await readFile(join(project, "AGENTS.md"), "utf8"), "Parent requirement");
     assert.equal(await page.evaluate(() => window.remoteRuleFixture.saveCount()), 1);
     assert.deepEqual(errors, []);
   },
