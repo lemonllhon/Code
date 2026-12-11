@@ -24,6 +24,8 @@ export interface DistillCommandOutputOptions {
   minBytesToFoldPassingTests?: number;
   minContiguousPassingRun?: number;
   maxBytes?: number;
+  /** Preserve trailing error/stack context alongside head when truncating failed command output. */
+  preserveTail?: boolean;
 }
 
 export interface DistillCommandOutputResult {
@@ -100,7 +102,9 @@ export function distillCommandOutput(
   }
 
   if (options.maxBytes !== undefined) {
-    const sliced = truncateUtf8AndCloseCodeFences(working, options.maxBytes);
+    const sliced = truncateUtf8AndCloseCodeFences(working, options.maxBytes, {
+      preserveTail: options.preserveTail,
+    });
     return {
       text: sliced.text,
       distilled: distilled || sliced.truncated,

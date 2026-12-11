@@ -96,7 +96,8 @@ async function bounded<T>(promise: Promise<T>): Promise<T> {
     return await Promise.race([
       promise,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("remote lock process did not exit")), 2500);
+        // 原因：POSIX 锁超时以整秒 $(date +%s)+sleep 1 结算，在 Windows MSYS2 高并发下进程启动与子壳调度可达 3s+（实测曾达 3261ms），放宽到 10s 仍可拦截死循环同时消除负载抖动。
+        timer = setTimeout(() => reject(new Error("remote lock process did not exit")), 10_000);
       }),
     ]);
   } finally {

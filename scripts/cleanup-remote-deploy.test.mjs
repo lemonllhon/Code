@@ -60,7 +60,8 @@ async function fixture(t, remains) {
   const launcher = join(root, "run.sh");
   await writeFile(
     launcher,
-    `export HOME=${quote(posix(home))}\nexport PATH=${quote(posix(bin))}:"$PATH"\nbash ${quote(posix(script))}\n`,
+    // 原因：exec 替换外层测试包装 shell，避免并发门禁下多一层 Windows Git Bash 进程嵌套竞争。
+    `export HOME=${quote(posix(home))}\nexport PATH=${quote(posix(bin))}:"$PATH"\nexec bash ${quote(posix(script))}\n`,
   );
   const child = spawn("bash", [launcher], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";

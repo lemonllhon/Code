@@ -713,3 +713,59 @@ test("BashBatch treats trailing sequence rg/diff exitCode=1 without stderr as se
   assert.match(failRendered, /\[c2\] ERR\(exit=1\)/u);
   assert.match(failRendered, /\[c3\] ERR\(exit=1\)/u);
 });
+
+test("BashBatch preserves trailing failure summary when a failing job exceeds output budget", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-batch-preserve-tail-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+
+  const preamble = Array.from(
+    { length: 65 },
+    (_, i) => `[2026-12-11 08:50:44.${String(i).padStart(3, "0")}] [deploy] step-${i} 中文日志输出`,
+  ).join("\n");
+  const failureTail = [
+    "✖ failing tests:",
+    "test at scripts/cleanup-remote-deploy.test.mjs:80:1",
+    "AssertionError [ERR_ASSERTION]: expected failure reason preserved",
+    "  at scripts/cleanup-remote-deploy.test.mjs:83:10",
+  ].join("\n");
+  const verboseFailure = `${preamble}\n${failureTail}\n`;
+
+  const tailSlice = truncateUtf8AndCloseCodeFences(verboseFailure, 420, { preserveTail: true });
+  assert.equal(tailSlice.truncated, true);
+  assert.ok(!tailSlice.text.includes("\uFFFD"));
+  assert.ok(Buffer.byteLength(tailSlice.text, "utf8") <= 420);
+  assert.match(tailSlice.text, /step-0/u);
+  assert.match(tailSlice.text, /showing head \+ tail/u);
+  assert.match(tailSlice.text, /✖ failing tests:/u);
+  assert.match(tailSlice.text, /expected failure reason preserved/u);
+
+  const execPort: ExecutionPort = {
+    async run() {
+      return makeOkExecResult(verboseFailure, 1);
+    },
+    async runBatch(req) {
+      return {
+        durationMs: 12,
+        results: req.jobs.map((j) => ({
+          id: j.id,
+          command: j.command,
+          skipped: false,
+          result: makeOkExecResult(verboseFailure, 1),
+        })),
+      };
+    },
+  };
+
+  const out = (await bashBatchToolEntry.handler(
+    {
+      cmds: ["pnpm test:remote-assets"],
+      max_output_bytes: 1024,
+    },
+    makeToolContext({ workspace, executionPort: execPort }),
+  )) as { truncated: boolean; jobs: Array<{ stdout: string; truncated: boolean }> };
+  assert.equal(out.truncated, true);
+  assert.equal(out.jobs[0]?.truncated, true);
+  assert.match(out.jobs[0]?.stdout ?? "", /step-0/u);
+  assert.match(out.jobs[0]?.stdout ?? "", /✖ failing tests:/u);
+  assert.match(out.jobs[0]?.stdout ?? "", /expected failure reason preserved/u);
+});

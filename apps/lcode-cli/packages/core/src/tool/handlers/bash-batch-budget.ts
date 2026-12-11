@@ -96,11 +96,11 @@ export function finalizeBatchOutput(
       ? Math.min(errBytes, Math.max(Math.ceil(jobCap * 0.6), jobCap - outBytes))
       : errBytes;
     const errSliced = needsSlice
-      ? distillCommandOutput(entry.cleanErr, { maxBytes: errCap })
+      ? distillCommandOutput(entry.cleanErr, { maxBytes: errCap, preserveTail: entry.failed })
       : { text: entry.cleanErr, truncated: false };
     const outCap = Math.max(0, jobCap - Buffer.byteLength(errSliced.text, "utf8"));
     const outSliced = needsSlice
-      ? distillCommandOutput(entry.cleanOut, { maxBytes: outCap })
+      ? distillCommandOutput(entry.cleanOut, { maxBytes: outCap, preserveTail: entry.failed })
       : { text: entry.cleanOut, truncated: false };
 
     const jobTruncated =

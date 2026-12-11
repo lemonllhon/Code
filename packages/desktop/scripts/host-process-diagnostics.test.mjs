@@ -22,7 +22,8 @@ test("Agent/Host diagnostics and macOS helper regressions run in the release gat
     ],
     {
       cwd: resolve(desktopRoot, "../.."),
-      timeout: 15_000,
+      // 原因：并行执行 typecheck / test:release 时冷启动 tsx 编译 4 个测试文件可能略超 15s（实测曾达 15116ms），放宽至 45s 避免重负载假阴性。
+      timeout: 45_000,
       // 独立 runner 不能继承外层 Node 测试 worker 标记，否则 --test 会被跳过。
       env: { ...process.env, NODE_TEST_CONTEXT: undefined },
     },
