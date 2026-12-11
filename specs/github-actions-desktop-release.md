@@ -56,6 +56,12 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.1.9 模型同步与请求兼容性修复发行（2026-12-11）
+
+- 桌面版本由 `6.1.8` 更新为 `6.1.9`，源码基线为 `135e25d5`。本版包含模型同步与连通性测试的推理参数重试、网关输出上限与评审专用模型过滤、速度档位恢复，以及请求重试成功后应用速度回退结果的修复。
+- `pnpm release:prepare --version=6.1.9 --stage` 更新根 manifest 与发行库存，并核验暂存输入。发行提交应通过 `verify:release-state` 检查，生产 Web 产物以 `v6.1.9` 提交树为输入，连续两次构建逐文件一致，且不含 source map。
+- 验收时核对 `git.lemon.vin` 的 `main` 与 `lemonllhon/Code` 的 `v6.1.9` 解引用提交一致，远端附注标签对象与本地一致，`cfworker-remote` 的 `main` 指向已验证的产物提交。
+
 ### v6.1.8 并行 VFS 遍历与多行 C/C++ 外部大纲发行（2026-12-10）
 
 - 根 `package.json` 的桌面版本由 `6.1.7` 更新为 `6.1.8`。源码基线 `HEAD` 为 `b1631ce11388ed81b3be10cee31d4e119f87f2f6`，相对上一版发行提交 `v6.1.7^{}` 新增一个已提交变更 `b1631ce1 perf(execd,outline): parallel VFS tree walk, subpath narrowing, and multiline C/C++ external outlines`（12 文件，`+1275/-97`）：execd 并行 VFS 目录遍历、子路径收窄、多行 C/C++ 外部符号大纲（新增 `outline_cfamily.rs`），并更新 `specs/native-execution-daemon.md` 与 Rust/TS 配套测试。
