@@ -1,7 +1,7 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname, isAbsolute } from "node:path";
 import {
   createFileSystemError,
   isFileSystemPortError,
@@ -13,6 +13,8 @@ import {
   type FileSystemWriteTextResult,
 } from "@lcode/contracts";
 import { applyRequestedLineEndings, encodeTextContent } from "./text-metadata.js";
+import { LCODE_PROMPT_LIBRARY_FILE_ENV } from "@lcode/shared";
+import { createInstructionFileOperations } from "@lcode/shared/node";
 import { strictAtomicWrite } from "./project-memory-io.js";
 import { maybeThrowStorageFsFault } from "../storage/fs-fault-injection.js";
 import {
@@ -52,7 +54,46 @@ export async function writeTextFile(
       await mkdir(dirname(path), { recursive: true });
     }
 
-    if (request.expectedMissing) {
+    const library = process.env[LCODE_PROMPT_LIBRARY_FILE_ENV];
+    if (
+      basename(path) === "AGENTS.md" &&
+      library &&
+      isAbsolute(library) &&
+      encoding === "utf8" &&
+      content.length <= 131072 &&
+      (request.expectedRevision?.hash || request.expectedMissing)
+    ) {
+      // 会话 Edit/Write 与设置端共享目标锁、全文件版本与回执，跨进程竞态只准入一个写者。
+      const operations = createInstructionFileOperations(library, async (target, body, opts) => {
+        const mode = (
+          await lstat(target).catch((e: NodeJS.ErrnoException) => {
+            if (e.code !== "ENOENT") throw e;
+          })
+        )?.mode;
+        await strictAtomicWrite(target, Buffer.from(body), {
+          expectedMissing: opts.createOnly,
+          validate: opts.beforeRename,
+          mode: mode === undefined ? 0o666 & ~process.umask() : mode,
+          signal: options.signal ?? options.context?.abortSignal,
+        });
+      });
+      const scope = {
+        kind: "project",
+        workingDirectory: dirname(path),
+        memberRoot: dirname(path),
+        target: "directory",
+      } as const;
+      const expectedRevision = request.expectedMissing
+        ? null
+        : request.expectedRevision!.hash!.replace(/^sha256:/u, "");
+      await operations.saveInstructionFile({
+        scope,
+        expectedPath: path,
+        expectedRevision,
+        operationId: randomUUID(),
+        content: content.toString("utf8"),
+      });
+    } else if (request.expectedMissing) {
       // 新字段即使在根外也必须排他发布；旧调用保持原有 atomic/非 atomic 语义。
       await strictAtomicWrite(path, content, {
         expectedMissing: true,

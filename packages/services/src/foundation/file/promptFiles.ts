@@ -1,27 +1,22 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createRuleBatchStore } from "./ruleBatchStore.js";
+import { randomUUID } from "node:crypto";
 import { watch } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname } from "node:path";
 import { Emitter } from "@lcode/rpc";
 import {
   applyPromptLibraryChange,
   emptyPromptLibrary,
-  instructionFileSaveSchema,
-  instructionFileScopeSchema,
   promptLibraryChangeSchema,
   promptLibrarySchema,
-  type InstructionFile,
-  type InstructionFileSave,
-  type InstructionFileScope,
   type PromptLibraryChange,
 } from "@lcode/shared";
 import {
+  createInstructionFileOperations,
+  createDirectoryRuleSuggestions,
   acquireFileLock,
-  findInstructionProjectRoot,
-  findWorkspaceInstructionFile,
-  inspectDirectoryInstructions,
-  personalInstructionPath,
 } from "@lcode/shared/node";
+
 import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 
@@ -37,39 +32,6 @@ async function readOptional(path: string): Promise<Buffer | null> {
   }
 }
 
-async function readInstruction(scope: InstructionFileScope): Promise<InstructionFile> {
-  if (scope.kind === "project" && !isAbsolute(scope.workingDirectory)) {
-    throw new Error("Project instructions require an absolute working directory");
-  }
-  const workingDirectory = scope.kind === "project" ? resolve(scope.workingDirectory) : undefined;
-  const current = workingDirectory
-    ? await findWorkspaceInstructionFile(
-        workingDirectory,
-        await findInstructionProjectRoot(workingDirectory),
-        ["AGENTS.md"],
-      )
-    : undefined;
-  const path = workingDirectory
-    ? (current?.filePath ?? join(workingDirectory, "AGENTS.md"))
-    : personalInstructionPath();
-  const bytes = await readOptional(path);
-  let automatic;
-  if (workingDirectory) {
-    const { content: _content, ...source } = await inspectDirectoryInstructions(
-      workingDirectory,
-      workingDirectory,
-    );
-    automatic = { ...source, path: source.path ?? join(workingDirectory, "AGENTS.md") };
-  }
-  return {
-    path,
-    ...(workingDirectory ? { workingDirectory } : {}),
-    revision: bytes ? createHash("sha256").update(bytes).digest("hex") : null,
-    content: bytes?.toString("utf8") ?? "",
-    ...(automatic ? { automatic } : {}),
-  };
-}
-
 async function locked<T>(path: string, operation: () => Promise<T>): Promise<T> {
   await mkdir(dirname(path), { recursive: true });
   const release = await acquireFileLock(path, [25, 50, 100, 200], 100, 8000);
@@ -81,6 +43,7 @@ async function locked<T>(path: string, operation: () => Promise<T>): Promise<T> 
 }
 
 export function createPromptFileOperations(libraryPath: string) {
+  const suggestions = createDirectoryRuleSuggestions(libraryPath);
   const directory = dirname(libraryPath);
   const file = basename(libraryPath);
   let watcher: ReturnType<typeof watch> | undefined;
@@ -121,26 +84,12 @@ export function createPromptFileOperations(libraryPath: string) {
       : emptyPromptLibrary();
   };
   return {
-    readInstructionFile: (scope: InstructionFileScope) =>
-      readInstruction(instructionFileScopeSchema.parse(scope)),
-    async saveInstructionFile(input: InstructionFileSave) {
-      const request = instructionFileSaveSchema.parse(input);
-      const original = await readInstruction(request.scope);
-      if (original.path !== request.expectedPath)
-        throw new Error("Instruction file target changed");
-      return locked(original.path, async () => {
-        const current = await readInstruction(request.scope);
-        // 文件可能由 Git 或其他编辑器替换，比较实际路径与内容版本后才允许写入。
-        if (
-          current.path !== request.expectedPath ||
-          current.revision !== request.expectedRevision
-        ) {
-          throw new Error("Instruction file changed. Reload it before saving.");
-        }
-        await atomicWriteText(current.path, request.content, { useFileLock: false });
-        return readInstruction(request.scope);
-      });
-    },
+    ...createRuleBatchStore(libraryPath),
+    ...createInstructionFileOperations(libraryPath, (path, content, options) =>
+      atomicWriteText(path, content, { ...options, useFileLock: false }),
+    ),
+    readRuleSuggestions: suggestions.read,
+    changeRuleSuggestions: suggestions.change,
     onDidChangePromptLibrary: changes.event,
     async readPromptLibrary() {
       // 首次读取与订阅之间不能留下空隙，否则另一个窗口的保存可能落在监听开启之前。

@@ -595,3 +595,44 @@ test("independent combinations can share a base project and preserve its path fa
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("combination rules are frozen only for their saved members and mutation retries are idempotent", async () => {
+  const base = { id: "base", name: "A", primaryFolderPath: "/a", sourceFolderPaths: ["/a"] };
+  const combo = {
+    ...base,
+    id: projectCombinationId("ab"),
+    baseProjectId: base.id,
+    sourceFolderPaths: ["/a", "/b"],
+    members: [
+      { id: "a", path: "/a" },
+      { id: "b", path: "/b" },
+    ],
+  };
+  const current = appSettingsSchema.parse({
+    projectDefinitions: {
+      version: 1,
+      projects: [base, combo, { ...combo, id: projectCombinationId("ac") }],
+    },
+  });
+  const request = {
+    type: "setCombinationRule",
+    projectId: combo.id,
+    operationId: "rule-op",
+    expectedRevision: 0,
+    content: "Test B before A",
+    memberIds: ["a", "b"],
+  } as const;
+  const command = { ...request, memberIds: [...request.memberIds] };
+  const { next, result } = await applyProjectMutation(current, command);
+  assert.equal(result.status, "applied");
+  assert.deepEqual((await applyProjectMutation(next!, command)).result, result);
+  const snapshot = (id?: string) =>
+    buildProjectContextSnapshot(next!, { workspacePath: "/a", projectCombinationId: id });
+  assert.equal(snapshot(combo.id)?.combinationRule, request.content);
+  assert.equal(snapshot()?.combinationRule, undefined);
+  assert.equal(snapshot(projectCombinationId("ac"))?.combinationRule, undefined);
+  const historical = snapshot(combo.id);
+  next!.projectDefinitions!.projects.find((p) => p.id === combo.id)!.members![1]!.enabled = false;
+  assert.equal(snapshot(combo.id)?.combinationRule, undefined);
+  assert.equal(historical?.combinationRule, request.content);
+});

@@ -348,11 +348,7 @@ import {
   setSelectionSideChatBlocked,
   subscribeSelectionSideChatRuntime,
 } from "@/features/conversation/model/selectionSideChatRuntime.js";
-import {
-  normalizeSlashCommandValue,
-  shouldOfferSideSlashCommand,
-  type AppSlashCommand,
-} from "@/features/composer/slash-commands/slashCommandHelpers.js";
+import { useConversationSlashCommands } from "./useConversationSlashCommands.js";
 import {
   clearConversationSelectionReferenceScope,
   dispatchConversationSelectionAdd,
@@ -3099,56 +3095,20 @@ export function SessionPane({
     sessionId,
   ]);
 
-  const cliSlashCommandNames = useMemo(
-    () =>
-      new Set(
-        (slashCommands ?? []).map((command) =>
-          normalizeSlashCommandValue(command.name).toLowerCase(),
-        ),
-      ),
-    [slashCommands],
-  );
-  const availableSelectionSideSlashCommandNames = useMemo(
-    () => ["side", "btw"].filter((name) => !cliSlashCommandNames.has(name)),
-    [cliSlashCommandNames],
-  );
-
-  // `/side` App 层斜杠命令。命令目录仍以 CLI catalog 为权威，这里只在渲染层
-  // 按门禁注入"选中即打开辅助对话"的本地命令；草稿态（无父 session 可挂 child）、
-  // 辅助对话自身、只读与手机 viewport 均不提供。
-  const appSlashCommands = useMemo<AppSlashCommand[] | undefined>(() => {
-    if (
-      !sessionId ||
-      !onOpenSelectionSideChat ||
-      !shouldOfferSideSlashCommand({
-        isDraft: sessionId === null,
-        selectionSideChat,
-        readOnly,
-        isMobileViewport: false,
-      })
-    ) {
-      return undefined;
-    }
-    const openNewSelectionSideChat = () => {
-      void handleOpenSelectionSideConversation(undefined, true);
-    };
-    // 关键词固定同时包含中英文别名，任一 locale 下输入 side / btw / 辅助 都能搜到。
-    // `/btw` 是 `/side` 的等价别名，适配不同用户输入习惯，面板中各自独立展示。
-    const sharedKeywords = ["side", "btw", "side chat", "auxiliary", "辅助对话", "辅助", "侧边"];
-    const description = intl.formatMessage({ id: "chat.slash.app.side.description" });
-    return [
-      { value: "side", description, keywords: sharedKeywords, run: openNewSelectionSideChat },
-      { value: "btw", description, keywords: sharedKeywords, run: openNewSelectionSideChat },
-    ].filter((command) => !cliSlashCommandNames.has(command.value));
-  }, [
-    cliSlashCommandNames,
-    handleOpenSelectionSideConversation,
-    intl,
-    onOpenSelectionSideChat,
-    readOnly,
-    selectionSideChat,
-    sessionId,
-  ]);
+  const { appSlashCommands, availableSelectionSideSlashCommandNames, combinationDialog } =
+    useConversationSlashCommands({
+      sessionId,
+      slashCommands,
+      readOnly,
+      selectionSideChat,
+      canOpenSide: !!onOpenSelectionSideChat,
+      openSide: handleOpenSelectionSideConversation,
+      workspacePath: promptWorkspace?.executionSetRef?.origin.workspacePath ?? workspacePath,
+      workspaceIdentity: promptWorkspace?.executionSetRef
+        ? promptWorkspace.executionSetRef.origin.workspaceIdentity
+        : workspaceIdentity,
+      projectId: promptProjectId,
+    });
 
   const chatLoadingBlockedByInteraction = hasChatLoadingBlockingInteraction(
     snapshot?.pendingInteractions ?? [],
@@ -3631,6 +3591,18 @@ export function SessionPane({
         ...(options?.contextCapsuleRefs ?? []),
       ];
       const contextAttachmentCount = options?.contextAttachmentCount ?? 0;
+      if (
+        text.trim() === "/combination-rule" &&
+        !readyAttachments.length &&
+        !contextAttachmentCount &&
+        !inputContextRefs.length
+      ) {
+        const command = appSlashCommands?.find((item) => item.value === "combination-rule");
+        if (command) {
+          command.run();
+          return "sent" as const;
+        }
+      }
       let slashCommand = parseV4VisibleSlashCommand(text, readyAttachments, {
         contextAttachmentCount,
       });
@@ -3679,7 +3651,7 @@ export function SessionPane({
               .groupedDraftTask
           : null;
       const selectionSideSlashCommand =
-        sessionId && (appSlashCommands?.length ?? 0) > 0
+        sessionId && availableSelectionSideSlashCommandNames.length > 0
           ? parseSelectionSideSlashCommand(text, readyAttachments, {
               contextAttachmentCount,
               enabledCommandNames: availableSelectionSideSlashCommandNames,
@@ -6237,6 +6209,7 @@ export function SessionPane({
   return (
     <ImageDraftAttachmentContext value={readOnly ? null : imageDraftAttachmentTarget}>
       {content}
+      {combinationDialog}
     </ImageDraftAttachmentContext>
   );
 }

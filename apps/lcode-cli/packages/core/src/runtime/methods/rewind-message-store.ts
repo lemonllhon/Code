@@ -102,6 +102,17 @@ export async function rebuildConversationDerivedState(
     traceContext: TraceContext;
   },
 ): Promise<void> {
+  // 已撤回的输入不能继续支撑待采纳建议。只取本次被移出活动分支的人类输入。
+  const keptIds = new Set(options.keptMessageIds);
+  const removedCommands = options.persistedMessages.flatMap(({ info }) =>
+    !keptIds.has(info.id) && info.role === "user" && info.anchor?.sourceCommandId
+      ? [info.anchor.sourceCommandId]
+      : [],
+  );
+  await runtime.contextSourcePort
+    ?.withdrawDirectoryCorrections?.(runtime.sessionId, removedCommands)
+    .catch(() => runtime.logger?.warn("Could not withdraw directory correction evidence"));
+
   const branchOptions = {
     branchCutAfterMessageId: options.branchCutAfterMessageId,
     rewindKeptMessageIds: options.keptMessageIds,

@@ -9,7 +9,7 @@ import {
   type ProjectNativeOperation,
 } from "@lcode/shared";
 import { ProjectNativeServer } from "./project-native-server.js";
-import { NodeExecutionAdapter } from "@lcode/adapters/exec";
+import { DaemonExecutionAdapter } from "@lcode/adapters/exec";
 
 test(
   "native endpoint performs actual filesystem and process IO with real exit codes, binary, cancellation and lease cleanup",
@@ -49,7 +49,8 @@ test(
     const rules = await call("filesystem", "inspectInstructions", [{ path: root }]);
     assert.equal((rules as { content: string }).content, "Authorized remote directory rule");
     assert.deepEqual(await call("filesystem", "inspectInstructions", [{ path: tmpdir() }]), {
-      directory: tmpdir(), status: "unavailable",
+      directory: tmpdir(),
+      status: "unavailable",
     });
     const binary = await call("filesystem", "readBinaryFile", [{ path: file }]);
     assert.ok(Object.values(binary as object).some((value) => value instanceof Uint8Array));
@@ -103,7 +104,7 @@ test(
 
 test("failed native resource cleanup remains owned for exact-owner retry", async (t) => {
   let attempts = 0;
-  t.mock.method(NodeExecutionAdapter.prototype, "close", async () => {
+  t.mock.method(DaemonExecutionAdapter.prototype, "close", async () => {
     attempts++;
     if (attempts === 1) throw new Error("fixture-close-failed");
   });

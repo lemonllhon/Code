@@ -82,3 +82,7 @@ export {
   type NodeSelfResourceSampler,
   type NodeSelfResourceSamplerOptions,
 } from "./node/nodeSelfResourceTelemetry.js";
+
+export { createDirectoryRuleSuggestions } from "./node/ruleSuggestions.js";
+
+export { createInstructionFileOperations } from "./node/instructionFileOperations.js";

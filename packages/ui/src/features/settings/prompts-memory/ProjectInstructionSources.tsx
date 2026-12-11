@@ -4,7 +4,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.j
 import type { SessionConfigurationProject } from "@/features/settings/prompts-memory/hooks/useSessionConfigurationProjects.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { getPathLeaf } from "@/shared/lib/path.js";
-import { ProjectRuleFile, type RuleDirectory } from "./ProjectRuleFile.js";
+import { CombinationRuleEditor } from "./CombinationRuleEditor.js";
+import { useRuleDirectoryService, type RuleDirectory } from "./hooks/useRuleDirectoryService.js";
+import { RuleBatchEditor } from "./RuleBatchEditor.js";
+import { ProjectRuleFile } from "./ProjectRuleFile.js";
 
 function getProjectSources(project: SessionConfigurationProject): RuleDirectory[] {
   return project.definition
@@ -25,10 +28,17 @@ export function ProjectInstructionSources({
 }) {
   const { intl } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
+  const origin = useRuleDirectoryService(project);
+  const suggestionService = origin.unavailable ? undefined : origin.service;
   const [first, ...members] = getProjectSources(project);
-  const main =
+  const main: RuleDirectory =
     directory && directory !== project.workspacePath
-      ? { ...project, workspacePath: directory, label: getPathLeaf(directory) || directory }
+      ? {
+          ...project,
+          memberRoot: project.workspacePath,
+          workspacePath: directory,
+          label: getPathLeaf(directory) || directory,
+        }
       : (first ?? project);
   const otherSources = new Set(
     allProjects
@@ -57,13 +67,32 @@ export function ProjectInstructionSources({
       </div>
       <TabsContent value="automatic" className="min-w-0">
         <ProjectRuleFile
+          key={JSON.stringify([
+            project.definition?.id,
+            main.memberId,
+            resolveWorkspaceKey(main),
+            main.source?.kind === "remote" ? main.source.deviceId : undefined,
+          ])}
+          suggestionService={suggestionService}
+          projectId={project.definition?.id}
           source={main}
           primary
           shared={otherSources.has(resolveWorkspaceKey(main))}
           openGenerator={main.workspacePath === project.workspacePath ? openGenerator : undefined}
         />
+        {project.definition?.baseProjectId && (
+          <CombinationRuleEditor key={project.definition.id} project={project.definition} />
+        )}
       </TabsContent>
       <TabsContent value="members" className="min-w-0">
+        {members.length > 0 && project.definition && first && (
+          <RuleBatchEditor
+            key={project.definition.id}
+            projectId={project.definition.id}
+            origin={resolveWorkspaceKey(project)}
+            sources={[first, ...members]}
+          />
+        )}
         {members.length ? (
           <ul
             aria-label={t("memberRules")}
@@ -72,8 +101,20 @@ export function ProjectInstructionSources({
             {members.map((source) => {
               const key = resolveWorkspaceKey(source);
               return (
-                <li key={key}>
-                  <ProjectRuleFile source={source} shared={otherSources.has(key)} />
+                <li
+                  key={JSON.stringify([
+                    project.definition?.id,
+                    source.memberId,
+                    key,
+                    source.source?.kind === "remote" ? source.source.deviceId : undefined,
+                  ])}
+                >
+                  <ProjectRuleFile
+                    suggestionService={suggestionService}
+                    projectId={project.definition?.id}
+                    source={source}
+                    shared={otherSources.has(key)}
+                  />
                 </li>
               );
             })}

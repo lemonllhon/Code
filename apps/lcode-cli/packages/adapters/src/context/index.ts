@@ -8,9 +8,11 @@ import { basename, join, resolve } from "node:path";
 import {
   findInstructionProjectRoot as findProjectRoot,
   findWorkspaceInstructionFile as findInstructionFile,
+  createDirectoryRuleSuggestions,
   inspectDirectoryInstructions,
   personalInstructionPath,
 } from "@lcode/shared/node";
+import { LCODE_PROMPT_LIBRARY_FILE_ENV, type RuleSuggestionScope } from "@lcode/shared";
 import { formatLocalIsoDate } from "@lcode/contracts";
 import type {
   ContextSourceDiagnostic,
@@ -44,6 +46,21 @@ export class NodeContextSourceAdapter implements ContextSourcePort {
   constructor(options: NodeContextSourceAdapterOptions = {}) {
     this.env = options.env ?? process.env;
     this.includeGitSnapshot = options.includeGitSnapshot === true;
+  }
+
+  async recordDirectoryCorrection(
+    scope: RuleSuggestionScope,
+    text: string,
+    sessionId: string,
+    commandId: string,
+  ) {
+    const path = this.env[LCODE_PROMPT_LIBRARY_FILE_ENV];
+    if (path) await createDirectoryRuleSuggestions(path).record(scope, text, sessionId, commandId);
+  }
+
+  async withdrawDirectoryCorrections(sessionId: string, commandIds: readonly string[]) {
+    const path = this.env[LCODE_PROMPT_LIBRARY_FILE_ENV];
+    if (path) await createDirectoryRuleSuggestions(path).withdraw([sessionId], commandIds);
   }
 
   async readPersonalInstructions(

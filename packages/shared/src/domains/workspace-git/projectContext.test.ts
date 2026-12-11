@@ -186,3 +186,31 @@ test("model context names the logical project and explicit local and remote targ
   assert.match(text, /either direction/);
   assert.doesNotMatch(text, /private-capability/);
 });
+
+test("combination text requires the saved members at model delivery", () => {
+  const context = buildProjectContextSnapshot(
+    {
+      localProjects: [],
+      projectDefinitions: {
+        version: 1,
+        projects: [
+          {
+            id: "project-combination:test",
+            baseProjectId: "base",
+            name: "mixed",
+            primaryFolderPath: "/a",
+            sourceFolderPaths: ["/a", "/b"],
+            combinationRule: {
+              content: "Private joint policy",
+              members: [{ id: "legacy-1", key: "/b" }],
+            },
+          },
+        ],
+      },
+    },
+    { workspacePath: "/a", projectCombinationId: "project-combination:test" },
+  )!;
+  assert.match(formatProjectContextSnapshot(context), /Private joint policy/);
+  const subset = { ...context, members: context.members.slice(0, 1) };
+  assert.doesNotMatch(formatProjectContextSnapshot(subset), /Private joint policy/);
+});

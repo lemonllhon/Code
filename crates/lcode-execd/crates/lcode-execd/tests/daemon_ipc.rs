@@ -188,13 +188,16 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
     }
 
     // 4. ExecBatch DAG with $OUT_<id> and failure skipping
+    let job_dir = dir.join("member-child");
+    std::fs::create_dir(&job_dir).unwrap();
+    std::fs::write(job_dir.join("job-input.txt"), "dag_value").unwrap();
     daemon.send(&ClientRequest::ExecBatch {
         id: "b1".to_string(),
         jobs: vec![
             BatchJobSpec {
                 id: "step1".to_string(),
-                command: "echo dag_value".to_string(),
-                cwd: None,
+                command: "cat job-input.txt".to_string(),
+                cwd: Some(job_dir.to_string_lossy().into_owned()),
                 after: vec![],
                 timeout_ms: None,
             },

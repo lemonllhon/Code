@@ -47,7 +47,26 @@ export const projectMemberSchema = z.strictObject({
   worktreeChoices: projectMemberWorktreeChoicesSchema.optional(),
 });
 export type ProjectMember = z.infer<typeof projectMemberSchema>;
+const ruleMemberIds = z
+  .array(z.string().min(1).max(200))
+  .max(LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT);
+const ruleText = z.string().trim().max(8192);
 export const projectMetadataShape = {
+  combinationRule: z
+    .strictObject({
+      content: ruleText.min(1),
+      members: z
+        .array(
+          z.strictObject({
+            id: z.string().min(1).max(200),
+            key: z.string().min(1).max(65536),
+            deviceId: z.string().max(200).optional(),
+          }),
+        )
+        .min(1)
+        .max(LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT),
+    })
+    .optional(),
   /** 导航归档事实由设置 owner 持久化；不代表会话或 Git 工作树被归档。 */
   archivedAt: z.number().int().positive().optional(),
   /** 仅从侧栏隐藏，项目/会话/来源历史仍由原 owner 保留。 */
@@ -82,6 +101,8 @@ export const projectDefinitionSchema = z
         code: "custom",
         message: "Project combination must identify its main project",
       });
+    if (project.combinationRule && !project.baseProjectId)
+      context.addIssue({ code: "custom", message: "Rules require a project combination" });
     const keys = project.sourceFolderPaths.map(localProjectPathKey);
     if (
       !isSameLocalProjectPath(project.primaryFolderPath, project.sourceFolderPaths[0]!) ||
@@ -187,6 +208,12 @@ const commandBase = {
   expectedRevision: z.number().int().nonnegative().nullable(),
 };
 export const projectMutationRequestSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...commandBase,
+    type: z.literal("setCombinationRule"),
+    content: ruleText,
+    memberIds: ruleMemberIds,
+  }),
   z.strictObject({ ...commandBase, type: z.literal("save"), project: projectDefinitionSchema }),
   z.strictObject({
     ...commandBase,

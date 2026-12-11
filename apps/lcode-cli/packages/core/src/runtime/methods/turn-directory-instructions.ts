@@ -1,3 +1,4 @@
+import { toolInstructionDirectories } from "./tool-instruction-directories.js";
 import {
   DIRECTORY_INSTRUCTION_MAX_SOURCES,
   canDeferForDirectoryInstructions,
@@ -203,7 +204,7 @@ export class TurnDirectoryInstructions {
         source.status === "limited" && rule.status !== "limited"
           ? { ...targetLabel(source), status: "limited" }
           : targetLabel(source);
-      const full = `${JSON.stringify({ appliesTo: visible.map(toLabel), source: rule.path, status: rule.status })}\n${rule.content ?? ""}${hasLimited ? LIMITED_SUFFIX : ""}`;
+      const full = `${JSON.stringify({ appliesTo: visible.map(toLabel), source: rule.path, layers: rule.sources?.map((layer) => layer.path), status: rule.status })}\n${rule.content ?? ""}${hasLimited ? LIMITED_SUFFIX : ""}`;
       sections.push(full);
       if (!this.deliveredBodies.has(key)) {
         deltaSections.push(full);
@@ -221,7 +222,7 @@ export class TurnDirectoryInstructions {
       if (added.length > 0) {
         const addedLimited = added.some((source) => source.status === "limited");
         deltaSections.push(
-          `${JSON.stringify({ appliesTo: added.map(toLabel), source: rule.path, status: rule.status, reusedEarlierRuleContent: true })}${addedLimited ? LIMITED_SUFFIX : ""}`,
+          `${JSON.stringify({ appliesTo: added.map(toLabel), source: rule.path, layers: rule.sources?.map((layer) => layer.path), status: rule.status, reusedEarlierRuleContent: true })}${addedLimited ? LIMITED_SUFFIX : ""}`,
         );
         this.markDelivered(added);
       }
@@ -377,21 +378,18 @@ export async function prepareToolDirectoryInstructions(
   )
     return false;
   const data = input as Record<string, unknown> | undefined;
-  const api = projectPathApi(cwd);
-  const path = data?.file_path ?? data?.path ?? data?.cwd;
-  const absolute = typeof path === "string" ? api.resolve(cwd, path) : cwd;
-  const directory =
-    (tool === "Read" || tool === "Write" || tool === "Edit") && typeof path === "string"
-      ? api.dirname(absolute)
-      : absolute;
   const scope = target ?? {
     memberRoot: runtime.workspaceRoot,
     workspaceIdentity: runtime.config.workspaceIdentity,
   };
-  const source = await readTarget(runtime, scope, directory, trace, signal);
+  let defer = false;
+  for (const dir of toolInstructionDirectories(tool, data, cwd)) {
+    const source = await readTarget(runtime, scope, dir, trace, signal);
+    if (owner.hasUnpublishedRules(source)) defer = true;
+  }
   return (
     canDeferForDirectoryInstructions(tool) &&
     !(tool === "Git" && data?.action === "inspect") &&
-    owner.hasUnpublishedRules(source)
+    defer
   );
 }

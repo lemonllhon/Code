@@ -383,6 +383,7 @@ export * from "./domains/providers/privacy-rules.js";
 export * from "./domains/session/promptManagement.js";
 export * from "./domains/ui-platform/desktopDialog.js";
 export * from "./domains/extensions/instructionFileContract.js";
+export * from "./domains/extensions/ruleSuggestions.js";
 export {
   getProjectPromptFallback,
   listPromptGroups,
@@ -394,3 +395,5 @@ export {
   samePromptModel,
   type ProjectPromptPolicy,
 } from "./domains/session/promptResolution.js";
+
+export * from "./domains/extensions/ruleBatch.js";

@@ -3,7 +3,7 @@
 // ============================================================
 
 import type { ExecutionContext, TraceContext } from "../tracing/tracer.js";
-import type { DirectoryInstruction } from "@lcode/shared";
+import type { DirectoryInstruction, RuleSuggestionScope } from "@lcode/shared";
 
 export interface EnvInfo {
   cwd: string;
@@ -92,6 +92,13 @@ export interface ContextSourceResolveOptions {
 }
 
 export interface ContextSourcePort {
+  withdrawDirectoryCorrections?(sessionId: string, commandIds: readonly string[]): Promise<void>;
+  recordDirectoryCorrection?(
+    scope: RuleSuggestionScope,
+    text: string,
+    sessionId: string,
+    commandId: string,
+  ): Promise<void>;
   readPersonalInstructions?(
     options: UserInstructionsOptions,
     context?: ContextSourceResolveOptions,

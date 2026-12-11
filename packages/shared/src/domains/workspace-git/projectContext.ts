@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   findProjectDefinition,
+  projectMetadataShape,
   projectMemberRoleSchema,
   projectMemberWorktreeChoicesSchema,
   PROJECT_MEMBER_PURPOSE_MAX_LENGTH,
@@ -12,6 +13,7 @@ import type { AppSettings } from "../../protocol/ipc/protocol.js";
 import { replaceRemoteWorkspaceIdentityPath } from "../runtime-environment/remote-workspace-identity.js";
 import {
   projectMemberSourceSchema,
+  projectMemberKey,
   projectMemberWorkspaceIdentity,
   projectMemberIsInOrigin,
 } from "./projectMemberSources.js";
@@ -26,6 +28,8 @@ export const projectContextSnapshotSchema = z.strictObject({
   revision: z.number().int().nonnegative(),
   name: z.string().min(1).max(100),
   description: z.string().max(4000),
+  combinationRuleMembers: projectMetadataShape.combinationRule.unwrap().shape.members.optional(),
+  combinationRule: z.string().min(1).max(8192).optional(),
   origin: scope,
   execution: scope.extend({ source: projectMemberSourceSchema.optional() }),
   executionBindingId: z.string().min(1).optional(),
@@ -134,7 +138,21 @@ export function projectContextForDefinition(
     )?.id;
   const ordered = orderProjectMembers(members, project.memberOrder, primaryMemberId);
   const primary = ordered.find((member) => member.id === primaryMemberId);
+  const enabled = ordered.filter((member) => member.enabled || member.id === primaryMemberId);
+  const rule = project.baseProjectId && project.combinationRule;
+  const applies =
+    rule &&
+    rule.members.every((required) =>
+      enabled.some(
+        (member) =>
+          member.id === required.id &&
+          projectMemberKey(member, project.workspaceIdentity) === required.key &&
+          (member.source?.kind === "remote" ? member.source.deviceId : undefined) ===
+            required.deviceId,
+      ),
+    );
   return projectContextSnapshotSchema.parse({
+    ...(applies ? { combinationRule: rule.content, combinationRuleMembers: rule.members } : {}),
     version: 1,
     projectId: project.id,
     revision: project.revision ?? 0,
@@ -150,30 +168,43 @@ export function projectContextForDefinition(
           }
         : {}),
     },
-    members: ordered
-      .filter((member) => member.enabled || member.id === primaryMemberId)
-      .map((member) => ({
-        memberId: member.id,
-        label: member.label,
-        role: member.role,
-        description: member.description,
-        sourcePath: member.path,
-        workspacePath: member.path,
-        ...(member.source ? { source: member.source } : {}),
-        ...(member.worktreeChoices ? { worktreeChoices: member.worktreeChoices } : {}),
-        ...(projectMemberWorkspaceIdentity(member, origin.workspaceIdentity)
-          ? { workspaceIdentity: projectMemberWorkspaceIdentity(member, origin.workspaceIdentity) }
-          : {}),
-      })),
+    members: enabled.map((member) => ({
+      memberId: member.id,
+      label: member.label,
+      role: member.role,
+      description: member.description,
+      sourcePath: member.path,
+      workspacePath: member.path,
+      ...(member.source ? { source: member.source } : {}),
+      ...(member.worktreeChoices ? { worktreeChoices: member.worktreeChoices } : {}),
+      ...(projectMemberWorkspaceIdentity(member, origin.workspaceIdentity)
+        ? { workspaceIdentity: projectMemberWorkspaceIdentity(member, origin.workspaceIdentity) }
+        : {}),
+    })),
   });
 }
 export function formatProjectContextSnapshot(snapshot: ProjectContextSnapshot): string {
+  // 准入和工作树映射可能缩小已冻结的项目范围，发送给模型前按来源目录再次核对。
+  const { combinationRuleMembers, combinationRule, ...scope } = snapshot;
+  const applies = combinationRuleMembers?.every((required) =>
+    snapshot.members.some(
+      (member) =>
+        member.memberId === required.id &&
+        projectMemberKey(
+          { path: member.sourcePath, source: member.source },
+          snapshot.origin.workspaceIdentity,
+        ) === required.key &&
+        (member.source?.kind === "remote" ? member.source.deviceId : undefined) ===
+          required.deviceId,
+    ),
+  );
   return [
     "Project collaboration scope (frozen when this input was accepted):",
     "Use this revision's member list for the current input. Earlier conversation and summaries may describe an older project scope.",
     JSON.stringify(
       {
-        ...snapshot,
+        ...scope,
+        ...(applies && { combinationRule }),
         execution: { ...snapshot.execution, routeToken: undefined },
         members: snapshot.members.map(
           ({ routeToken: _capability, worktreeChoices: _choices, ...member }) => ({

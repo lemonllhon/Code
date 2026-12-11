@@ -34,7 +34,7 @@ import {
   prepareProtocolStartupStorage,
 } from "./lcode-protocol/storage-startup.js";
 import { closeSessionStore, getSessionDbPath } from "./app/session-store.js";
-import { getCliStorageRoot, getModelIoDir } from "./app/paths.js";
+import { deleteSessionDiagnostics } from "./app/delete-session-diagnostics.js";
 import { acquireProtocolProviderRegistryRuntime } from "./lcode-protocol/startup-provider-retry.js";
 import { StartupTimer, startupNow } from "./startup-logging.js";
 import { installLCodeProtocolAiSdkWarningLogger } from "./lcode-protocol/ai-sdk-warning-logger.js";
@@ -250,17 +250,7 @@ export async function runLCodeProtocolAgent(
       videoCacheRootDir: join(storageRoot, "cli", "video-cache"),
     });
     const server = (serverForCleanup = new LCodeProtocolAgentServer({
-      deleteSessionDiagnostics: async (ids) => {
-        // 按需加载模型诊断清理辅助，避免 app-server 冷启提前拉起 @lcode/adapters 根入口与 AI SDK。
-        const { deleteModelIODebugRecords, deleteSessionRuntimeArtifacts } =
-          await import("@lcode/adapters/model");
-        const cliRoot = getCliStorageRoot(storageRoot);
-        await deleteModelIODebugRecords(ids, [
-          getModelIoDir(cliRoot, false),
-          getModelIoDir(cliRoot, true),
-        ]);
-        await deleteSessionRuntimeArtifacts(ids, cliRoot);
-      },
+      deleteSessionDiagnostics: (ids) => deleteSessionDiagnostics(storageRoot, ids),
       putDraftAttachment: async (draftId, input) => {
         // 上传只需要存储端口；原先依赖 session app 会提前运行工作树 setup。
         const artifact = await workspaceArtifacts.writePromptAttachment({

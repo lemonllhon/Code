@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type {
-  DirectoryInstruction,
-  InstructionProjectFacts,
+import {
+  DIRECTORY_RULE_INHERIT_MARKER,
+  type DirectoryInstruction,
+  type InstructionProjectFacts,
 } from "../domains/extensions/instructionFileContract.js";
 
 export const MAX_DIRECTORY_INSTRUCTION_BYTES = 100 * 1024;
@@ -164,8 +165,10 @@ export async function inspectDirectoryInstructions(
     const actual = await realpath(current);
     if (!contains(memberRoot, actual)) return { directory, status: "unavailable" };
     const repo = await findInstructionProjectRoot(actual);
-    const lowerBound = repo ?? memberRoot;
+    const lowerBound = repo && contains(memberRoot, repo) ? repo : memberRoot;
     const directories: string[] = [];
+    const layers: { path: string; text: string; revision: string; truncated: boolean }[] = [];
+    let layerBytes = 0;
     for (let cursor = actual; contains(lowerBound, cursor); cursor = dirname(cursor)) {
       signal?.throwIfAborted();
       directories.push(cursor);
@@ -173,15 +176,49 @@ export async function inspectDirectoryInstructions(
       if (path) {
         const { bytes, truncated } = await readBounded(path);
         signal?.throwIfAborted();
-        return {
-          directory,
-          path,
-          status: truncated ? "limited" : "loaded",
+        const text = new TextDecoder().decode(bytes, { stream: truncated });
+        layers.push({
+          path: join(cursor, "AGENTS.md"),
+          text,
           revision: createHash("sha256").update(bytes).digest("hex"),
-          content: new TextDecoder().decode(bytes, { stream: truncated }),
-        };
+          truncated,
+        });
+        layerBytes += bytes.length;
+        // 只由首行标记启用继承；普通 Markdown 链接和旧文件继续遵循最近来源。
+        if (text.split(/\r?\n/u, 1)[0]?.trim() !== DIRECTORY_RULE_INHERIT_MARKER) break;
+        if (layerBytes >= MAX_DIRECTORY_INSTRUCTION_BYTES || layers.length >= 32) {
+          layers[layers.length - 1]!.truncated = true;
+          break;
+        }
       }
       if (cursor === lowerBound || cursor === dirname(cursor)) break;
+    }
+    if (layers.length) {
+      const nearest = layers[0]!.path;
+      const ordered = layers.reverse();
+      const encoded = Buffer.from(ordered.map((layer) => layer.text).join("\n\n"));
+      const limited =
+        encoded.length > MAX_DIRECTORY_INSTRUCTION_BYTES ||
+        ordered.some((layer) => layer.truncated);
+      const sources = ordered.map(({ path, revision, truncated }) => ({
+        path,
+        revision,
+        truncated,
+      }));
+      const revision =
+        sources.length === 1
+          ? sources[0]!.revision
+          : createHash("sha256").update(JSON.stringify(sources)).digest("hex");
+      return {
+        directory,
+        path: nearest,
+        ...(sources.length > 1 ? { sources } : {}),
+        status: limited ? "limited" : "loaded",
+        revision,
+        content: new TextDecoder().decode(encoded.subarray(0, MAX_DIRECTORY_INSTRUCTION_BYTES), {
+          stream: limited,
+        }),
+      };
     }
     for (const candidate of directories) {
       signal?.throwIfAborted();

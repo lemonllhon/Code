@@ -37,7 +37,7 @@ const promptRunRenderer = `
 
 export async function launchPromptManagementFixture(
   t,
-  { promptRun = false, includeCombination = false } = {},
+  { promptRun = false, includeCombination = false, remoteMember = false } = {},
 ) {
   const cache = join(desktopRoot, "node_modules/.cache");
   await mkdir(cache, { recursive: true });
@@ -90,7 +90,30 @@ export async function launchPromptManagementFixture(
       resolveDir: desktopRoot,
       contents: `
         import { ipcMain } from "electron";
-        import { createPromptFileOperations } from ${source("../services/src/file/promptFiles.ts")};
+        import { createPromptFileOperations } from ${source("../services/src/foundation/file/promptFiles.ts")};
+        import {applyProjectMutation} from ${source("../services/src/domains/settings/app-settings/projectMutations.ts")};
+        import {appSettingsSchema, buildRemoteWorkspaceIdentity} from "@lcode/shared";
+        const initial = ${JSON.stringify(projectSettings)};
+        const target = {kind:"ssh", host:"fixture.invalid", username:"fixture", port:22};
+        const otherPath = ${JSON.stringify(otherProject)};
+        if (${remoteMember}) {
+          const combo = initial.projectDefinitions.projects[1];
+          combo.sourceFolderPaths = [combo.primaryFolderPath];
+          combo.members = [{id:"local", path:combo.primaryFolderPath}, {id:"remote", path:otherPath, source:{kind:"remote",deviceId:"remote-device",workspaceIdentity:buildRemoteWorkspaceIdentity(otherPath,target)}}];
+        }
+        let settings=appSettingsSchema.parse(initial);
+        const remoteService = createPromptFileOperations(${JSON.stringify(join(directory, "remote-profile", "library.json"))});
+        let remoteSaves = 0;
+        for (const method of ["readInstructionFile", "saveInstructionFile", "queryInstructionOperation"]) {
+          ipcMain.handle("prompt-remote:" + method, async (_event, ...args) => {
+            const result = await remoteService[method](...args);
+            if (method === "saveInstructionFile" && ++remoteSaves === 1) throw new Error("fixture receipt lost");
+            return result;
+          });
+        }
+        ipcMain.handle("prompt-remote:saveCount", () => remoteSaves);
+        ipcMain.handle("prompt-fixture:getSettings",()=>settings);
+        ipcMain.handle("prompt-fixture:mutateProject",async (_event,input)=>{const {next,result}=await applyProjectMutation(settings,input); if(next) settings=next; return result;});
         const service = createPromptFileOperations(${JSON.stringify(libraryPath)});
         const readers = new Map();
         export function observePromptLibrary(contents) {
@@ -105,7 +128,7 @@ export async function launchPromptManagementFixture(
             readers.delete(id);
           });
         }
-        for (const method of ["readInstructionFile", "saveInstructionFile", "readPromptLibrary", "changePromptLibrary"]) {
+        for (const method of ["readInstructionFile", "saveInstructionFile", "undoInstructionFile", "queryInstructionOperation", "readRuleBatch", "changeRuleBatch", "readRuleSuggestions", "changeRuleSuggestions", "readPromptLibrary", "changePromptLibrary"]) {
           ipcMain.handle("prompt-fixture:" + method, (event, ...args) => {
             const owner = method === "readPromptLibrary" ? readers.get(event.sender.id) ?? service : service;
             return owner[method](...args);
@@ -145,6 +168,16 @@ export async function launchPromptManagementFixture(
           { providerId: "oauth-test", providerName: "OAuth models", config: { api: { type: "openai-chat-completions" }, access: { type: "oauth-account" } }, models: [demoModel] },
           { providerId: "api-test", providerName: "API models", config: { api: { type: "openai-chat-completions" } }, models: [demoModel] },
         ] };
+        import { registerRemoteWorkspaceSession } from ${source("../ui/src/features/remote-connection/store/remoteWorkspaceSessionStore.ts")};
+        if (${remoteMember}) {
+          const target = {kind:"ssh", host:"fixture.invalid", username:"fixture", port:22};
+          registerRemoteWorkspaceSession({sessionId:"remote-attachment",deviceId:"remote-device",target,services:{fileService:window.remoteRuleFixture}});
+        }
+        import { useConversationSlashCommands } from ${source("../ui/src/features/conversation/timeline/useConversationSlashCommands.tsx")};
+        function ConversationRulePicker() {
+          const {appSlashCommands,combinationDialog}=useConversationSlashCommands({sessionId:"fixture",readOnly:false,selectionSideChat:false,canOpenSide:false,openSide:()=>{},workspacePath:${JSON.stringify(project)},projectId:${JSON.stringify(combination)}});
+          return <>{appSlashCommands?.map(command=><button key={command.value} onClick={command.run}>/{command.value}</button>)}{combinationDialog}</>;
+        }
         function Picker({ workspaceKey }) {
           const { library } = usePromptLibrary(window.promptFixture);
           const modelGroups = buildRegistryModelSelectGroups("glm", modelView, {
@@ -160,7 +193,7 @@ export async function launchPromptManagementFixture(
         const pickerProject = new URLSearchParams(location.search).get("picker");
         const services = {
           fileService: window.promptFixture,
-          settingService: { get: async () => (${JSON.stringify(projectSettings)}) },
+          settingService: { get: window.promptFixture.getSettings, mutateProject: window.promptFixture.mutateProject },
           modelSelectionService: {
             onDidChange: () => ({ dispose() {} }),
             getView: async () => ({ revision: 1, providers: [
@@ -174,6 +207,7 @@ export async function launchPromptManagementFixture(
             <PlatformProvider platform={{}}><ServiceProvider services={services}><TabStoreProvider>
               <main className="mx-auto max-w-4xl p-4">
                 {pickerProject ? <Picker workspaceKey={pickerProject} /> : <>
+                  ${remoteMember ? "<ConversationRulePicker />" : ""}
                   <PromptManagementSection workspaceTabs={[]} />
                   <details><summary>Recorded prompt</summary><pre>Review the changes.</pre></details>
                 </>}
@@ -213,7 +247,8 @@ export async function launchPromptManagementFixture(
     join(directory, "preload.cjs"),
     `
     const { contextBridge, ipcRenderer } = require("electron");
-    const methods = ["readInstructionFile", "saveInstructionFile", "readPromptLibrary", "changePromptLibrary"];
+    const methods = ["getSettings", "mutateProject", "readInstructionFile", "saveInstructionFile", "undoInstructionFile", "queryInstructionOperation", "readRuleBatch", "changeRuleBatch", "readRuleSuggestions", "changeRuleSuggestions", "readPromptLibrary", "changePromptLibrary"];
+    contextBridge.exposeInMainWorld("remoteRuleFixture", Object.fromEntries(["readInstructionFile", "saveInstructionFile", "queryInstructionOperation", "saveCount"].map(method => [method, (...args) => ipcRenderer.invoke("prompt-remote:" + method,...args)])));
     contextBridge.exposeInMainWorld("promptFixture", {
       ...Object.fromEntries(methods.map((name) => [
         name, (...args) => ipcRenderer.invoke("prompt-fixture:" + name, ...args),

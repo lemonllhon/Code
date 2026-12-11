@@ -1,5 +1,11 @@
 import type { Event } from "@lcode/rpc";
 import type {
+  RuleBatch,
+  RuleBatchScope,
+  RuleBatchChange,
+  RuleSuggestionScope,
+  RuleSuggestionAction,
+  RuleSuggestionView,
   FileBinaryPreview,
   FileEntry,
   FileMediaPreview,
@@ -8,6 +14,7 @@ import type {
   FileTextSlice,
   InstructionFile,
   InstructionFileSave,
+  InstructionUndo,
   InstructionFileScope,
   PromptLibrary,
   PromptLibraryChange,
@@ -25,7 +32,18 @@ export interface WorkspaceFileSearchParams {
 }
 
 export interface IFileService {
+  readRuleBatch?(scope: RuleBatchScope): Promise<RuleBatch | null>;
+  changeRuleBatch?(scope: RuleBatchScope, action: RuleBatchChange): Promise<RuleBatch | null>;
+  readRuleSuggestions?(scope: RuleSuggestionScope): Promise<RuleSuggestionView>;
+  changeRuleSuggestions?(
+    scope: RuleSuggestionScope,
+    action: RuleSuggestionAction,
+  ): Promise<RuleSuggestionView>;
   readInstructionFile(scope: InstructionFileScope): Promise<InstructionFile>;
+  queryInstructionOperation?(
+    input: InstructionUndo,
+  ): Promise<"unsent" | "prepared" | "saved" | "undone">;
+  undoInstructionFile?(input: InstructionUndo): Promise<InstructionFile>;
   saveInstructionFile(input: InstructionFileSave): Promise<InstructionFile>;
   readPromptLibrary(): Promise<PromptLibrary>;
   /** 目录已失效，订阅方通过 readPromptLibrary 读取最新快照。 */

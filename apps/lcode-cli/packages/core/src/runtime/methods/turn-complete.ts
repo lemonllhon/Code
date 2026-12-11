@@ -1,3 +1,4 @@
+import { collectDirectoryCorrection } from "./turn-rule-correction.js";
 import type {
   ToolCallResultPayload,
   ToolCallScheduledPayload,
@@ -103,6 +104,11 @@ export async function completeRegularTurn(
   );
   await this.appendEvent(completeEvent, turnTraceContext);
   events.push(completeEvent);
+  if (!isAutomationMutationRestrictedTurn(loopState)) {
+    await collectDirectoryCorrection(this, options, displayInput).catch(() =>
+      this.logger?.warn("Directory rule suggestion evidence unavailable"),
+    );
+  }
   await recordMemoryEffectTurn(this, { state: loopState, events, status: "completed" });
   await recordTurnUsageFact(this, {
     completedAt: Date.now(),

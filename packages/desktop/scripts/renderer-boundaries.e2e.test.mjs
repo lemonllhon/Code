@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import "./direct-update.e2e.test.mjs";
 import "./prompt-management.e2e.test.mjs";
+import "./project-directory-rules.e2e.test.mjs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { execFile } from "node:child_process";

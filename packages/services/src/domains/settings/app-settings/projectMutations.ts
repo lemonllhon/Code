@@ -1,12 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { withMembers } from "./projectMutationMembers.js";
 import { stat } from "node:fs/promises";
 import {
   isSameLocalProjectPath,
   localProjectPathKey,
   projectDefinitionKey,
-  projectDefinitionSchema,
   projectMutationRequestSchema,
-  orderProjectMembers,
   projectMemberKey,
   projectMemberIsInOrigin,
   projectMemberWorkspaceIdentity,
@@ -18,63 +16,6 @@ import {
   type ProjectMutationRequest,
   type ProjectMutationResult,
 } from "@lcode/shared";
-
-function withMembers(project: ProjectDefinition, previous?: ProjectDefinition): ProjectDefinition {
-  const requestedMembers: ProjectMember[] =
-    project.members ??
-    project.sourceFolderPaths.map(
-      (path) =>
-        previous?.members?.find(
-          (member) =>
-            projectMemberIsInOrigin(member, project.workspaceIdentity) &&
-            isSameLocalProjectPath(member.path, path),
-        ) ?? {
-          id: randomUUID(),
-          path,
-          role: "",
-          label: "",
-          description: "",
-          enabled: true,
-        },
-    );
-  const members = requestedMembers.map((requested) => {
-    const existing = previous?.members?.find(
-      (member) =>
-        projectMemberKey(member, previous.workspaceIdentity) ===
-        projectMemberKey(requested, project.workspaceIdentity),
-    );
-    return {
-      ...requested,
-      id: existing?.id ?? requested.id,
-      role: requested?.role ?? "",
-      label: requested?.label ?? "",
-      description: requested?.description ?? "",
-      enabled: requested?.enabled ?? true,
-    };
-  });
-  const requestedOrder = project.memberOrder ?? requestedMembers.map((member) => member.id);
-  const remap = (id: string) =>
-    members[requestedMembers.findIndex((member) => member.id === id)]?.id;
-  const order = requestedOrder.flatMap((id) => remap(id) ?? []);
-  const primaryMemberId =
-    (project.primaryMemberId && remap(project.primaryMemberId)) ||
-    members.find(
-      (member) =>
-        projectMemberIsInOrigin(member, project.workspaceIdentity) &&
-        isSameLocalProjectPath(member.path, project.primaryFolderPath),
-    )?.id;
-  return projectDefinitionSchema.parse({
-    ...project,
-    members,
-    primaryMemberId,
-    // 中文依据：显式显示顺序可以将主要目录移到其它行；仅旧记录没有顺序时按主要目录置顶。
-    memberOrder: orderProjectMembers(
-      members,
-      order,
-      project.memberOrder ? undefined : primaryMemberId,
-    ).map((member) => member.id),
-  });
-}
 
 /** 只由 SettingService 在既有文件锁、队列内调用；没有第二个设置文件写入者。 */
 export async function applyProjectMutation(
@@ -172,6 +113,43 @@ export async function applyProjectMutation(
     if (!previous) return { result: result("conflict", "Project no longer exists") };
     const { sidebarHiddenAt: _sidebarHiddenAt, ...visible } = previous;
     saved = { ...visible, revision: (previous.revision ?? 0) + 1 };
+  }
+  if (request.type === "setCombinationRule") {
+    if (!previous?.baseProjectId || previous.archivedAt)
+      return { result: result("validation_failed", "An active combination is required") };
+    // 旧项目首次维护规则时分配稳定成员 ID；先用原列表映射选择，之后按已保存的身份校验。
+    const normalized = withMembers(previous, previous);
+    const selected = request.memberIds.map((id) =>
+      previous.members
+        ? normalized.members!.find((m) => m.id === id)
+        : normalized.members!.find(
+            (m) => id === `legacy-${previous.sourceFolderPaths.indexOf(m.path)}`,
+          ),
+    );
+    if (
+      request.content &&
+      (!selected.length ||
+        selected.some((m) => !m || (!m.enabled && m.id !== normalized.primaryMemberId)) ||
+        new Set(request.memberIds).size !== selected.length)
+    )
+      return { result: result("validation_failed", "Select participating members") };
+    const members = selected.flatMap((m) =>
+      m
+        ? [
+            {
+              id: m.id,
+              key: projectMemberKey(m, previous.workspaceIdentity),
+              ...(m.source?.kind === "remote" ? { deviceId: m.source.deviceId } : {}),
+            },
+          ]
+        : [],
+    );
+    const { combinationRule: _old, ...fields } = normalized;
+    saved = {
+      ...fields,
+      revision: (previous.revision ?? 0) + 1,
+      ...(request.content ? { combinationRule: { content: request.content, members } } : {}),
+    };
   }
   if (request.type === "save") {
     const candidate = request.project;
@@ -289,10 +267,16 @@ export async function applyProjectMutation(
       }
     }
     // 中文依据：旧编辑表单不能清除隐藏/归档事实，生命周期只由对应命令改变。
-    const { archivedAt: _archivedAt, sidebarHiddenAt: _sidebarHiddenAt, ...editable } = candidate;
+    const {
+      archivedAt: _archivedAt,
+      sidebarHiddenAt: _sidebarHiddenAt,
+      combinationRule: _combinationRule,
+      ...editable
+    } = candidate;
     saved = withMembers(
       {
         ...editable,
+        ...(previous?.combinationRule && { combinationRule: previous.combinationRule }),
         ...(previous?.archivedAt ? { archivedAt: previous.archivedAt } : {}),
         ...(previous?.sidebarHiddenAt ? { sidebarHiddenAt: previous.sidebarHiddenAt } : {}),
         revision: (previous?.revision ?? 0) + 1,

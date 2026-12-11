@@ -30,3 +30,25 @@ test("automatic rules use a member's nearest source and verified project facts",
   await symlink(primary, escaped, "junction");
   assert.equal((await inspectDirectoryInstructions(escaped, member)).status, "unavailable");
 });
+
+test("explicit supplements deliver ancestors in order and pin their revisions", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "rule-inheritance-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const child = join(root, "cli");
+  const leaf = join(child, "runtime");
+  await mkdir(leaf, { recursive: true });
+  await writeFile(join(root, "AGENTS.md"), "global guidance");
+  await writeFile(join(child, "AGENTS.md"), "<!-- lcode:inherit -->\npackage guidance");
+  await writeFile(join(leaf, "AGENTS.md"), "<!-- lcode:inherit -->\nlocal guidance");
+  await mkdir(join(root, ".git"));
+  assert.doesNotMatch(
+    (await inspectDirectoryInstructions(leaf, child)).content!,
+    /global guidance/,
+  );
+  const rules = await inspectDirectoryInstructions(leaf, root);
+  assert.match(rules.content!, /global guidance[\s\S]*package guidance[\s\S]*local guidance/);
+  await writeFile(join(root, "AGENTS.md"), "updated");
+  assert.notEqual((await inspectDirectoryInstructions(leaf, root)).revision, rules.revision);
+  await writeFile(join(child, "AGENTS.md"), "old style");
+  assert.doesNotMatch((await inspectDirectoryInstructions(leaf, root)).content!, /updated/);
+});

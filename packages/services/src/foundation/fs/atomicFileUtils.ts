@@ -1,4 +1,4 @@
-import { mkdir, writeFile, rename, rm, readdir, stat } from "node:fs/promises";
+import { link, mkdir, writeFile, rename, rm, readdir, stat } from "node:fs/promises";
 import { dirname, basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { acquireFileLock } from "@lcode/shared/node";
@@ -17,6 +17,7 @@ interface AtomicWriteTextOptions {
   lockMaxWaitMs?: number;
   tempFileStaleMs?: number;
   useFileLock?: boolean;
+  createOnly?: boolean;
   beforeRename?: () => void | Promise<void>;
   runRename?: (renameFile: () => Promise<void>) => Promise<void>;
 }
@@ -141,6 +142,12 @@ export async function atomicWriteText(
     // Windows Defender、索引服务或另一个窗口可能短暂占用目标 JSON，
     // 导致原子替换 rename 抛 EPERM/EBUSY/EACCES。这里只对这类临时锁做短暂重试，
     // 仍然把真实权限问题原样抛出，避免静默丢失会话快照。
+    // 链接已写完的临时文件原子占用新路径，外部编辑器抢先创建时返回 EEXIST。
+    if (options?.createOnly) {
+      await link(tempFile, filePath);
+      await rm(tempFile, { force: true });
+      return;
+    }
     const renameFile = () => renameWithRetry(tempFile, filePath, options?.renameRetryDelaysMs);
     if (options?.runRename) {
       await options.runRename(renameFile);

@@ -1,6 +1,7 @@
+import type { IFileService } from "@lcode/services";
 import { useState } from "react";
-import { ChevronRight, FileText, Folder, Monitor } from "lucide-react";
-import { replaceRemoteWorkspaceIdentityPath, type InstructionFile } from "@lcode/shared";
+import { ProjectRuleTrigger } from "./ProjectRuleTrigger.js";
+import { DIRECTORY_RULE_INHERIT_MARKER, type InstructionFile } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -10,69 +11,53 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog.js";
+import { Input } from "@/components/ui/input.js";
+import { RuleSuggestionList } from "./RuleSuggestionList.js";
 import { Textarea } from "@/components/ui/textarea.js";
-import {
-  useBaseWorkspaceServices,
-  useWorkspaceServicesResolution,
-} from "@/shared/hooks/useWorkspaceServices.js";
+import { useRuleDirectoryService, type RuleDirectory } from "./hooks/useRuleDirectoryService.js";
 import { usePromptRuleFile } from "@/features/settings/prompts-memory/hooks/usePromptRuleFile.js";
-import { useRemoteWorkspaceSessionStore } from "@/features/remote-connection/store/remoteWorkspaceSessionStore.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { getPathLeaf } from "@/shared/lib/path.js";
-import { formatRemoteWorkspaceTargetSubtitle } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
-
-export type RuleDirectory = { workspacePath: string; workspaceIdentity?: string; label: string };
+import { getPathLeaf, joinFilePath } from "@/shared/lib/path.js";
 
 const fileName = "AGENTS.md";
-const environment = (identity?: string) =>
-  identity ? (replaceRemoteWorkspaceIdentityPath(identity, "/") ?? identity) : undefined;
-
 export function ProjectRuleFile({
   source,
   primary = false,
   shared,
+  projectId,
+  suggestionService,
   openGenerator,
 }: {
   source: RuleDirectory;
   primary?: boolean;
   shared: boolean;
+  projectId?: string;
+  suggestionService?: IFileService;
   openGenerator?: () => boolean;
 }) {
   const { intl } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
-  const base = useBaseWorkspaceServices();
-  const remoteEnvironment = environment(source.workspaceIdentity);
-  const attachment = useRemoteWorkspaceSessionStore((state) =>
-    remoteEnvironment
-      ? Object.values(state.sessionsById).find(
-          (session) => environment(session.workspaceIdentity) === remoteEnvironment,
-        )
-      : undefined,
-  );
-  const resolution = useWorkspaceServicesResolution(
-    source.workspacePath,
-    attachment?.sessionId,
-    source.workspaceIdentity,
-    attachment?.target,
-  );
-  const unavailable = Boolean(remoteEnvironment && !resolution.rpcReady);
-  const service = remoteEnvironment ? resolution.services.fileService : base.fileService;
-  const device = attachment?.target
-    ? formatRemoteWorkspaceTargetSubtitle(attachment.target)
-    : (remoteEnvironment ?? t("localEnvironment"));
+  const { unavailable, service, device } = useRuleDirectoryService(source);
   const label = source.label || getPathLeaf(source.workspacePath) || source.workspacePath;
   const [open, setOpen] = useState(false);
+  const [subdir, setSubdir] = useState("");
+  const [viewDir, setViewDir] = useState(source.workspacePath);
+  const root = source.memberRoot ?? source.workspacePath;
   const [draft, setDraft] = useState<{
     content: string;
     base: InstructionFile;
+    operationId: string;
+    suggestionId?: string;
+    directoryTarget?: boolean;
     service: typeof service;
   }>();
+  const [reviewError, setReviewError] = useState("");
   const [generatorError, setGeneratorError] = useState(false);
-  const { file, error, loading, saving, save, reload } = usePromptRuleFile(
+  const { file, error, loading, saving, save, undo, reload } = usePromptRuleFile(
     !unavailable && (primary || open) ? service : undefined,
-    source.workspacePath,
+    viewDir,
+    root,
   );
   const status =
     unavailable || (error && !file)
@@ -84,81 +69,65 @@ export function ProjectRuleFile({
     (!file.automatic || (previewPath === file.path && status !== "unavailable"));
   const dirty = Boolean(draft && draft.content !== draft.base.content);
   const changedTarget = Boolean(
-    draft && (draft.service !== service || (file && draft.base.path !== file.path)),
+    draft &&
+    ((draft.base.targetId
+      ? draft.base.targetId !== (draft.directoryTarget ? file?.directoryTargetId : file?.targetId)
+      : draft.service !== service) ||
+      unavailable ||
+      (file && draft.base.path !== (draft.directoryTarget ? file.directoryTargetPath : file.path))),
   );
 
   function changeOpen(next: boolean) {
     if (!next && (saving || dirty)) return;
     setDraft(undefined);
     setGeneratorError(false);
+    setReviewError("");
     setOpen(next);
   }
 
+  const suggestionScope = {
+    directory: viewDir,
+    workspaceIdentity: source.workspaceIdentity,
+    projectId,
+    deviceId: source.source?.kind === "remote" ? source.source.deviceId : undefined,
+  };
   async function saveDraft() {
-    if (draft && !changedTarget && (await save(draft.content))) setDraft(undefined);
+    setReviewError("");
+    if (draft?.suggestionId) {
+      try {
+        const latest = await suggestionService?.readRuleSuggestions?.(suggestionScope);
+        if (!latest?.pending.some((item) => item.id === draft.suggestionId)) {
+          setReviewError(t("ruleEvidenceChanged"));
+          return;
+        }
+      } catch (error) {
+        setReviewError(String(error));
+        return;
+      }
+    }
+    if (
+      !draft ||
+      changedTarget ||
+      !(await save(draft.content, draft.base, draft.directoryTarget, draft.operationId))
+    )
+      return;
+    setDraft(undefined);
+    if (draft.suggestionId)
+      await suggestionService
+        ?.changeRuleSuggestions?.(suggestionScope, { type: "dismiss", id: draft.suggestionId })
+        .catch(() => undefined);
   }
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      {primary ? (
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-xl border border-card-border bg-card px-4 py-3">
-          <div className="flex min-w-0 flex-1 basis-48 items-center gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface text-foreground-subtle">
-              <FileText aria-hidden className="size-4" />
-            </span>
-            <div className="min-w-0 space-y-0.5">
-              <p className="truncate text-ui-sm font-semibold" title={label}>
-                {label}
-              </p>
-              <p className="wrap-anywhere font-mono text-ui-xs text-foreground-subtle">
-                {previewPath ?? source.workspacePath}
-              </p>
-              <p className="text-ui-xs text-foreground-subtle">
-                {device}
-                {status && <> · {t(`ruleStatus.${status}`)}</>}
-              </p>
-            </div>
-          </div>
-          <DialogTrigger asChild>
-            <Button size="sm" variant="outline" className="ms-auto shrink-0">
-              {t("rulesFile")}
-            </Button>
-          </DialogTrigger>
-        </div>
-      ) : (
-        <DialogTrigger asChild>
-          <button
-            type="button"
-            className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-start transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4"
-          >
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface text-foreground-subtle">
-              <Folder aria-hidden className="size-4" />
-            </span>
-            <span className="min-w-0 flex-1 space-y-0.5">
-              <span className="block truncate text-ui-sm font-medium" title={label}>
-                {label}
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-ui-xs text-foreground-subtle">
-                <Monitor aria-hidden className="hidden size-3 shrink-0 sm:block" />
-                <span className="max-w-24 truncate sm:max-w-36" title={device}>
-                  {device}
-                </span>
-                <span aria-hidden>·</span>
-                <span className="truncate font-mono" title={source.workspacePath}>
-                  {source.workspacePath}
-                </span>
-              </span>
-            </span>
-            <span className="sr-only sm:not-sr-only sm:text-ui-xs sm:text-foreground-subtle">
-              {t("rulesFile")}
-            </span>
-            <ChevronRight
-              aria-hidden
-              className="size-4 shrink-0 text-foreground-subtle rtl:rotate-180"
-            />
-          </button>
-        </DialogTrigger>
-      )}
+      <ProjectRuleTrigger
+        primary={primary}
+        label={label}
+        device={device}
+        path={source.workspacePath}
+        previewPath={previewPath}
+        status={status}
+      />
       <DialogContent
         showCloseButton={!dirty && !saving}
         className="flex min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
@@ -173,6 +142,25 @@ export function ProjectRuleFile({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 px-4 py-3 sm:px-5">
+          {!draft && (
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setViewDir(joinFilePath(root, subdir.trim()));
+              }}
+            >
+              <Input
+                aria-label={t("subdirectory")}
+                placeholder={t("subdirectory")}
+                value={subdir}
+                onChange={(e) => setSubdir(e.target.value)}
+              />
+              <Button size="sm" variant="outline" type="submit" disabled={saving || unavailable}>
+                {t("viewRules")}
+              </Button>
+            </form>
+          )}
           {loading && (
             <p role="status" className="text-ui-sm text-foreground-subtle">
               {t("loading")}
@@ -184,6 +172,15 @@ export function ProjectRuleFile({
           {shared && (
             <p className="text-ui-xs text-foreground-subtle">{t("sharedWorkspaceRules")}</p>
           )}
+          {file?.automatic?.sources && !draft && (
+            <ul className="space-y-1 text-ui-xs text-foreground-subtle">
+              {file.automatic.sources.map((layer) => (
+                <li key={layer.path} className="wrap-anywhere font-mono">
+                  {layer.path}
+                </li>
+              ))}
+            </ul>
+          )}
           {draft ? (
             <Textarea
               autoFocus
@@ -193,14 +190,64 @@ export function ProjectRuleFile({
               className="min-h-48 field-sizing-fixed resize-y font-mono"
               rows={12}
               disabled={saving}
-              onChange={(event) => setDraft({ ...draft, content: event.target.value })}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  operationId: crypto.randomUUID(),
+                  content: event.target.value,
+                })
+              }
             />
           ) : canSeeContent ? (
             <pre className="wrap-anywhere whitespace-pre-wrap rounded-xl border border-card-border bg-card p-3 font-mono text-ui-sm">
-              {file.content}
+              {file.effectiveContent ?? file.content}
             </pre>
           ) : (
             <ProjectRuleFacts file={file} />
+          )}
+          {file?.pendingOperationId && (
+            <p role="status" className="text-ui-sm">
+              {t("unknownRuleOutcome")}
+            </p>
+          )}
+          {open && suggestionService && file?.directoryTargetPath && !draft && !unavailable && (
+            <RuleSuggestionList
+              key={JSON.stringify([viewDir, source.workspaceIdentity, projectId])}
+              service={suggestionService}
+              scope={suggestionScope}
+              onReview={(item) => {
+                const exact = file.directoryTargetPath!;
+                const inherited = file.path !== exact;
+                const base = inherited
+                  ? {
+                      ...file,
+                      path: exact,
+                      targetId: file.directoryTargetId,
+                      revision: null,
+                      content: "",
+                    }
+                  : file;
+                const newline = base.content.includes("\r\n") ? "\r\n" : "\n";
+                const prefix = inherited ? DIRECTORY_RULE_INHERIT_MARKER : base.content;
+                const clause = `- ${item.text}`;
+                const content = prefix.split(/\r?\n/u).includes(clause)
+                  ? prefix
+                  : `${prefix}${prefix ? newline : ""}${clause}${newline}`;
+                setDraft({
+                  content,
+                  base,
+                  directoryTarget: true,
+                  service,
+                  operationId: crypto.randomUUID(),
+                  suggestionId: item.id,
+                });
+              }}
+            />
+          )}
+          {reviewError && (
+            <p role="alert" className="text-ui-sm text-destructive">
+              {reviewError}
+            </p>
           )}
           {changedTarget && (
             <p role="alert" className="text-ui-sm text-destructive">
@@ -237,20 +284,48 @@ export function ProjectRuleFile({
                 </Button>
                 <Button
                   size="sm"
-                  disabled={
-                    !file ||
-                    saving ||
-                    changedTarget ||
-                    (file.revision !== null && draft.content === file.content)
-                  }
+                  disabled={!file || saving || changedTarget || !dirty}
                   onClick={() => void saveDraft()}
                 >
-                  {file?.revision === null ? t("createRules") : t("saveRules")}
+                  {draft.base.revision === null ? t("createRules") : t("saveRules")}
                 </Button>
               </>
             ) : (
               file && (
                 <>
+                  {file.lastOperationId && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={saving || unavailable}
+                      onClick={() => void undo()}
+                    >
+                      {t("undoRule")}
+                    </Button>
+                  )}
+                  {file.directoryTargetPath && file.directoryTargetPath !== file.path && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setDraft({
+                          content: `${DIRECTORY_RULE_INHERIT_MARKER}\n\n`,
+                          base: {
+                            ...file,
+                            path: file.directoryTargetPath!,
+                            targetId: file.directoryTargetId,
+                            content: "",
+                            revision: null,
+                          },
+                          directoryTarget: true,
+                          operationId: crypto.randomUUID(),
+                          service,
+                        })
+                      }
+                    >
+                      {t("addDirectoryRule")}
+                    </Button>
+                  )}
                   {file.revision === null && openGenerator && (
                     <Button
                       size="sm"
@@ -266,7 +341,14 @@ export function ProjectRuleFile({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setDraft({ content: file.content, base: file, service })}
+                    onClick={() =>
+                      setDraft({
+                        content: file.content,
+                        base: file,
+                        service,
+                        operationId: crypto.randomUUID(),
+                      })
+                    }
                   >
                     {t("editRules")}
                   </Button>

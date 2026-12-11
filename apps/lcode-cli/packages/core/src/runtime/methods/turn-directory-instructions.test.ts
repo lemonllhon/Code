@@ -8,6 +8,7 @@ import {
   type DirectoryInstruction,
 } from "@lcode/shared";
 import { SessionEventType, type MessagePart, type TurnInputIntentMetadata } from "@lcode/contracts";
+import { toolInstructionDirectories } from "./tool-instruction-directories.js";
 import { TurnDirectoryInstructions } from "./turn-directory-instructions.js";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
 import { executeTurnCommand } from "./turn.js";
@@ -501,5 +502,18 @@ test("directory rules stay pinned in-place across unchanged tool steps and only 
   assert.doesNotMatch(
     JSON.stringify(modelRequestEvents),
     /Root workspace rule body|Nested override rule body/u,
+  );
+});
+
+test("batch jobs resolve and deduplicate relative directories on the target device", () => {
+  assert.deepEqual(
+    [
+      ...toolInstructionDirectories(
+        "BashBatch",
+        { cwd: "repo", jobs: [{ cwd: "cli" }, { cwd: "cli" }, { cwd: "../api" }, {}] },
+        "/remote",
+      ),
+    ],
+    ["/remote/repo", "/remote/repo/cli", "/remote/api"],
   );
 });
