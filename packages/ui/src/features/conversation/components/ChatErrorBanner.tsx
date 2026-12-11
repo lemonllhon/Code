@@ -5,16 +5,12 @@
  */
 import { useState } from "react";
 import {
-  MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE_ERROR_CODE,
-  MEDIA_BUDGET_CURRENT_IMAGE_TOO_LARGE_ERROR_CODE,
-  MEDIA_BUDGET_CURRENT_VIDEO_TOO_LARGE_ERROR_CODE,
   TID_CHAT_ERROR_DETAILS_BUTTON,
   TID_CHAT_ERROR_BANNER,
   TID_CHAT_ERROR_HOOK_ICON,
 } from "@lcode/shared";
 import { AnchorIcon, CopyIcon, InfoIcon, SettingsIcon, X } from "lucide-react";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import type { IntlInstance } from "@/shared/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import {
@@ -27,15 +23,11 @@ import {
 import { cn } from "@/shared/lib/utils.js";
 import { toast } from "@/components/ui/toast.js";
 import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
-import {
-  getProviderBusinessErrorMessageId,
-  resolveProviderBusinessErrorCode,
-} from "@/features/settings/providers/model/providerBusinessError.js";
+import { resolveProviderBusinessErrorCode } from "@/features/settings/providers/model/providerBusinessError.js";
 import {
   buildErrorCopyText,
   buildErrorFeedbackDescription,
 } from "@/features/feedback/model/errorFeedbackDraft.js";
-import { isSuspiciousEmptyModelResultMessage } from "@/features/settings/providers/model/providerBusinessError.js";
 import { parseSourceCheckoutChangedError } from "@/features/git/branch-switcher/sourceCheckoutError.js";
 import {
   SourceCheckoutRecoveryActions,
@@ -46,102 +38,20 @@ import {
   formatRoutingErrorMessage,
   routingErrorDetail,
 } from "@/features/conversation/model/chatRoutingError.js";
+import {
+  formatSpeedFailureErrorMessage,
+  formatSuggestedSpeedLabel,
+  resolveSuggestedDefaultSpeed,
+  speedFailureErrorDetail,
+} from "@/features/conversation/model/chatSpeedError.js";
+import {
+  isBooleanThinkingRequestError,
+  isModelConfigMissingError,
+  resolveChatErrorBannerDisplayMessage,
+  shouldSuppressChatErrorBanner,
+} from "@/features/conversation/model/chatErrorBannerMessage.js";
 
-const HISTORICAL_MODEL_UNAVAILABLE_MESSAGES = [
-  "历史任务使用的模型已不可用",
-  "The model used by this historical task is no longer available",
-];
-
-const LOCALIZED_ERROR_CODES = new Set([
-  "TASK_OWNED_BY_OTHER_HOST",
-  "STALE_TASK_OWNER_COMMAND",
-  "NO_ACTIVE_TASK_OWNER",
-  "OWNER_COMMAND_FAILED",
-  MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE_ERROR_CODE,
-  MEDIA_BUDGET_CURRENT_IMAGE_TOO_LARGE_ERROR_CODE,
-  MEDIA_BUDGET_CURRENT_VIDEO_TOO_LARGE_ERROR_CODE,
-  // 服务层错误 message 是跨进程兜底，不能作为最终 UI 语言来源。
-  // 历史任务模型不可用要按稳定 code 本地化，避免英文界面显示中文提示。
-  "LCODE_RUNTIME_MODEL_UNAVAILABLE",
-  "LCODE_BIGMODEL_TEAM_PLAN_MEMBER_REQUIRED",
-]);
-
-const MODEL_CONFIG_MISSING_CODES = new Set([
-  "model_config_missing",
-  "MODEL_CONFIG_MISSING",
-  "ModelConfigMissing",
-]);
-
-function isModelConfigMissingError(error: Pick<LCodeUiError, "code" | "message">): boolean {
-  // 桌面端发送前 registry 为空时，agent 会退回 CLI config 并抛 Model config is missing。
-  // 真实原因是“当前没有可用模型”，不能把 CLI 配置路径直接暴露给桌面用户。
-  // 这里只按结构化 code 识别，避免 UNKNOWN/SEND_FAILED 等包装错误的可读 message
-  // 碰巧包含同一段文本时被误判，并连带隐藏复制、反馈等诊断入口。
-  return Boolean(error.code && MODEL_CONFIG_MISSING_CODES.has(error.code));
-}
-
-function isBooleanThinkingRequestError(error: LCodeUiError): boolean {
-  const { attribution } = error;
-  // 同一个模型 ID 可以经过不同协议，只有明确的 Chat Completions 参数拒绝才提示这个映射。
-  return (
-    attribution?.statusCode === 400 &&
-    attribution.reason === "invalid_request" &&
-    attribution.providerKind === "openai-compatible" &&
-    [error.message, error.underlyingErrorMessage].some((message) =>
-      /^thinking must be boolean\.?$/iu.test(message?.trim() ?? ""),
-    )
-  );
-}
-
-export function resolveChatErrorBannerDisplayMessage(
-  error: LCodeUiError,
-  intl: IntlInstance,
-): string {
-  if (isModelConfigMissingError(error)) {
-    return intl.formatMessage({ id: "chat.error.noAvailableModel" });
-  }
-  const routingMessage = formatRoutingErrorMessage(error, intl);
-  if (routingMessage) return routingMessage;
-
-  if (isBooleanThinkingRequestError(error)) {
-    return intl.formatMessage({ id: "chat.error.booleanThinkingRequired" });
-  }
-
-  const providerBusinessCode = resolveProviderBusinessErrorCode(error);
-  const providerBusinessMessageId = getProviderBusinessErrorMessageId(providerBusinessCode);
-  if (providerBusinessMessageId) {
-    return intl.formatMessage({ id: providerBusinessMessageId });
-  }
-
-  if (isSuspiciousEmptyModelResultMessage(error.message)) {
-    return intl.formatMessage({ id: "lcode.error.modelSuspiciousEmpty" });
-  }
-
-  const checkoutMismatch =
-    parseSourceCheckoutChangedError(error.message) ??
-    parseSourceCheckoutChangedError(error.underlyingErrorMessage);
-  if (checkoutMismatch) {
-    return intl.formatMessage(
-      { id: "chat.error.sourceCheckoutChanged" },
-      { expected: checkoutMismatch.expected, current: checkoutMismatch.current },
-    );
-  }
-
-  return error.code && LOCALIZED_ERROR_CODES.has(error.code)
-    ? intl.formatMessage({ id: `lcode.error.${error.code}` })
-    : error.message;
-}
-
-export function shouldSuppressChatErrorBanner(
-  error: Pick<LCodeUiError, "code" | "message">,
-): boolean {
-  // 只有历史恢复残留的模型不可用提示才隐藏；当前发送/草稿报错需要展示，
-  // 否则 registry 移除模型后用户会看到“请求没返回”而没有任何可操作反馈。
-  return Boolean(
-    error.code === "LCODE_RUNTIME_MODEL_UNAVAILABLE" &&
-    HISTORICAL_MODEL_UNAVAILABLE_MESSAGES.some((message) => error.message.includes(message)),
-  );
-}
+export { resolveChatErrorBannerDisplayMessage, shouldSuppressChatErrorBanner };
 
 export function ChatErrorBanner({
   error,
@@ -150,6 +60,7 @@ export function ChatErrorBanner({
   retryDisabled,
   onDismiss,
   onOpenModelSettings,
+  onSwitchToDefaultSpeed,
   sourceCheckoutRecovery,
 }: {
   error: LCodeUiError;
@@ -158,27 +69,33 @@ export function ChatErrorBanner({
   retryDisabled?: boolean;
   onDismiss?: () => void;
   onOpenModelSettings?: () => void;
+  onSwitchToDefaultSpeed?: (speed: string) => void;
   sourceCheckoutRecovery?: SourceCheckoutRecoveryHandlers;
 }) {
   const { intl } = useLCodeIntl();
   const openFeedbackSubmit = useFeedbackStore((state) => state.openSubmit);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const actionButtonClassName = "shrink-0";
-  const iconButtonClassName = "shrink-0";
   const modelConfigMissing = isModelConfigMissingError(error);
   const booleanThinkingRejected = isBooleanThinkingRequestError(error);
   const walletRejected = resolveProviderBusinessErrorCode(error) === "wallet_request_not_supported";
   const checkoutMismatch =
     parseSourceCheckoutChangedError(error.message) ??
     parseSourceCheckoutChangedError(error.underlyingErrorMessage);
-  // 路由归因只是补充事实；不能覆盖明确的配置缺失错误，须与显示消息解析入口保持同一优先级。
   const routingMessage = modelConfigMissing ? undefined : formatRoutingErrorMessage(error, intl);
+  const speedFailureMessage =
+    modelConfigMissing || routingMessage ? undefined : formatSpeedFailureErrorMessage(error, intl);
+  const suggestedDefaultSpeed =
+    speedFailureMessage && onSwitchToDefaultSpeed ? resolveSuggestedDefaultSpeed(error) : undefined;
   const wrapMessage = Boolean(
-    routingMessage || walletRejected || booleanThinkingRejected || checkoutMismatch,
+    routingMessage ||
+    speedFailureMessage ||
+    walletRejected ||
+    booleanThinkingRejected ||
+    checkoutMismatch,
   );
   const localizedErrorMessage = routingMessage ?? resolveChatErrorBannerDisplayMessage(error, intl);
   const originalDetail = routingErrorDetail(error);
-  // 本地化后仍需保留现场固定标识和原响应，否则复制提示无法继续关联供应商诊断。
   const errorDetail = walletRejected
     ? [error.message, "provider_code=wallet_request_not_supported", originalDetail]
         .filter(Boolean)
@@ -187,9 +104,11 @@ export function ChatErrorBanner({
       ? [...new Set([error.message, error.underlyingErrorMessage, originalDetail])]
           .filter(Boolean)
           .join("\n\n")
-      : checkoutMismatch
-        ? [...new Set([error.message, originalDetail])].filter(Boolean).join("\n\n")
-        : originalDetail;
+      : speedFailureMessage
+        ? speedFailureErrorDetail(error, originalDetail)
+        : checkoutMismatch
+          ? [...new Set([error.message, originalDetail])].filter(Boolean).join("\n\n")
+          : originalDetail;
   const hookBlocked = error.code === "fault.runtime.hookBlocked";
   if (shouldSuppressChatErrorBanner(error)) {
     return null;
@@ -291,6 +210,22 @@ export function ChatErrorBanner({
           />
         ) : null}
 
+        {suggestedDefaultSpeed && onSwitchToDefaultSpeed ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="chat-error-switch-default-speed"
+            onClick={() => onSwitchToDefaultSpeed(suggestedDefaultSpeed)}
+            className={actionButtonClassName}
+          >
+            {intl.formatMessage(
+              { id: "chat.error.speed.switchToDefault" },
+              { speed: formatSuggestedSpeedLabel(suggestedDefaultSpeed, intl) },
+            )}
+          </Button>
+        ) : null}
+
         {modelConfigMissing ||
         ((walletRejected || booleanThinkingRejected) && onOpenModelSettings) ? (
           // 配置缺失与通道拒绝都复用原模型设置入口，不另建会话配置写入路径。
@@ -387,7 +322,7 @@ export function ChatErrorBanner({
             variant="outline"
             size="icon-sm"
             onClick={onDismiss}
-            className={cn(iconButtonClassName)}
+            className={actionButtonClassName}
             hint={intl.formatMessage({ id: "chat.error.dismiss" })}
             aria-label={intl.formatMessage({ id: "chat.error.dismiss" })}
           >

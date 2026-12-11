@@ -2656,6 +2656,21 @@ function ConversationComposerImpl({
             error={visibleError}
             onDismiss={onDismissError}
             onOpenModelSettings={onOpenModelSettings}
+            onSwitchToDefaultSpeed={
+              visibleError.attribution?.speedFailure &&
+              draftConfig?.provider &&
+              draftConfig?.model &&
+              draftConfig.modelSelection?.options?.speed ===
+                visibleError.attribution.speedFailure.requestedSpeed
+                ? (suggestedSpeed) => {
+                    onSelectSpeed(suggestedSpeed, {
+                      provider: draftConfig.provider!,
+                      model: draftConfig.model!,
+                    });
+                    onDismissError?.();
+                  }
+                : undefined
+            }
             sourceCheckoutRecovery={sourceCheckoutRecovery}
           />
         </div>

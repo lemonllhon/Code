@@ -1,5 +1,4 @@
 import { applyComposerPermissionGrant } from "./composerPermissionGrant.js";
-import { applyComposerSpeedFallback } from "./composerSpeedFallback.js";
 /* eslint-disable max-lines -- Composer 草稿 owner 同时收口选择、正文与提交生命周期，保持单一状态边界。 */
 import { useColdWorkspacePrewarmSettled } from "./coldWorkspacePrewarmGate.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -225,8 +224,6 @@ export function useDraftConfigControl(params: {
   if (sessionConfig) {
     draft = applyComposerPlanTransition(draft, sessionConfig.planTransition);
     draft = applyComposerPermissionGrant(draft, sessionConfig.permissionGrant, sessionConfig.mode);
-    if (sessionId !== null && draft.mode && !draft.initializeFromNewTask)
-      draft = applyComposerSpeedFallback(draft, sessionConfig.speedFallback);
   }
   if (draft !== currentState.draft) currentState = { ...currentState, draft };
   if (currentState !== storedState) setStoredState(currentState);

@@ -27,23 +27,15 @@ export interface ModelRunnerInput {
 export interface ModelRunnerRetryState {
   requestMessages: AiSdkModelTextRequest["messages"];
   signatureRepairAttempted: boolean;
-  fallbackSpeed?: string;
   fallbackOutputTokens?: number;
   emptyCompletionRetryCount: number;
   pendingRetryYield: DeferredRetryYieldGate | undefined;
 }
 
 export function compatibilityRetryCount(
-  state: Pick<
-    ModelRunnerRetryState,
-    "signatureRepairAttempted" | "fallbackSpeed" | "fallbackOutputTokens"
-  >,
+  state: Pick<ModelRunnerRetryState, "signatureRepairAttempted" | "fallbackOutputTokens">,
 ): number {
-  return (
-    Number(state.signatureRepairAttempted) +
-    Number(state.fallbackSpeed !== undefined) +
-    Number(state.fallbackOutputTokens !== undefined)
-  );
+  return Number(state.signatureRepairAttempted) + Number(state.fallbackOutputTokens !== undefined);
 }
 
 export function createLogicalAttemptRequest(
@@ -53,7 +45,6 @@ export function createLogicalAttemptRequest(
   return {
     ...request,
     messages: retry.requestMessages,
-    selectedSpeed: retry.fallbackSpeed ?? request.selectedSpeed,
     maxOutputTokens: retry.fallbackOutputTokens ?? request.maxOutputTokens,
   };
 }

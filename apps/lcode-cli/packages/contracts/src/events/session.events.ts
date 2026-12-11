@@ -2,15 +2,12 @@ import type { RoutingFailureInfo } from "@lcode/shared/provider-routing";
 import type { ExecutionOutputPreview } from "../interfaces/execution.port.js";
 import type { RuntimeInputPresentation } from "../interfaces/runtime-input-presentation.js";
 /* eslint-disable max-lines -- session event 契约集中在单文件导出，避免 app/agent 协议类型分散后漂移。 */
-// ============================================================
-// Session Events - All event types for the agent loop
-// ============================================================
-
 import type { LCodeBackgroundTaskResultConsumedPayload } from "@lcode/shared";
 import type {
   ExecutionFailoverChangeCause,
   ExecutionFailoverState,
   ExecutionFailoverTransition,
+  SpeedFailureAttribution,
 } from "@lcode/shared/lcode-protocol-v4";
 import type {
   CompactBoundaryPayload,
@@ -1155,6 +1152,7 @@ export interface ErrorPayload {
 /** 只承载可聚合的失败事实，不包含请求正文、凭据、URL 或监控策略。 */
 export interface ErrorAttribution {
   routing?: RoutingFailureInfo;
+  speedFailure?: SpeedFailureAttribution;
   retryDisposition?: "retryable" | "exhausted" | "terminal";
   retryBudgetExhausted?: boolean;
   source?: "provider" | "runtime" | "tool" | "network";

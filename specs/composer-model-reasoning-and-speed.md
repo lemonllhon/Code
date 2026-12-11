@@ -11,7 +11,7 @@
    - Groq 官方 Chat Completions 仅为 `openai/gpt-oss-120b`、`openai/gpt-oss-20b`、`llama-3.3-70b-versatile` 开放快速档，映射为 `service_tier: "performance"`，不能发送 OpenAI 的 `priority`。账号需开通 Enterprise Performance，未缓存上下文须小于 8192 tokens；不满足时保留服务端错误，不擅自改为 `auto`。OpenAI 官方微调模型（`ft:` 前缀）只开放标准档。
    - 标准档清除 SDK/调用者残留的速度字段；OpenAI 官方端点显式发送 `service_tier: "default"`，避免项目默认快速档覆盖会话选择。自定义中转仍省略字段以兼容既有端点。
    - Anthropic 官方端点只为当前支持 Fast mode 的 Opus 4.8、5、5.5（含日期后缀）开放快速档；其他模型只声明标准档。Z.ai、BigModel、Moonshot、MiniMax、DeepSeek、Qwen、MiMo 的内置官方端点未声明本项目可用的同模型快速请求参数，只声明标准档，不发送 Anthropic Fast mode beta。自定义中转保留原有可选档位，不根据展示名称或第三方域名猜测其权限。
-5. 目录已知不支持的速度在网络前使用正常默认。已经发送快速档时，若上游在输出前以 HTTP 400/422 明确拒绝 `service_tier` 或 Anthropic `speed`，Runner 使用目录已有的标准档或默认档重新映射一次，保留模型、推理和输出额度。鉴权、权益、限流、额度或成功回包后的降档继续按原语义处理。未知兼容接口的实际加速由上游回包确认。
+5. 目录已知不支持的速度在网络前使用正常默认。已经发送快速档时，**严禁主动降档重试或自动修改用户的会话/草稿速度选择**。若上游以 HTTP 400/422 明确拒绝 `service_tier` / Anthropic `speed`，或使用高速档位期间发生断流、超时、空完成、服务端错误等导致请求中断/终态失败，Runner 保留用户所选档位并输出结构化 `ErrorAttribution.speedFailure` 归因事实，由 UI 明确提示用户自行切换为默认/标准档位后重试。未知兼容接口的成功回包若服务端自行降档，仍继续按第 13 条仅记诊断日志、不自动改写选择。
 6. 新会话 Composer 初始化或主动选模时，推理使用该模型声明顺序的最后一项，速度按第 3 条选择。最近一次提交只决定新任务的模型身份，不继承上一任务的推理档位和速度；当前新任务草稿内用户明确改选的档位保持到提交，不被重渲染或恢复覆盖。切换模型后，旧模型不支持的推理或速度值不得泄漏到新模型。
 7. Composer 草稿是下一次提交选择的唯一 UI 所有者。提交时冻结完整 `ModelSelection`，其中 `reasoningLevel` 与 `speed` 一起进入命令、队列、运行时和会话持久化；滚动、重渲染和预热投影不得重置它们。
 8. 未来执行按模型注册表解析速度：有能力则保留支持的档位或同档别名；缺失 / 不支持时使用目标的标准、默认或目录首档；没有速度能力时移除速度字段，正常请求。思考档位、模型和账号继续按原严格规则校验。已有持久记录和已冻结执行不回写；下一次提交才采用当前能力解析结果。
@@ -24,7 +24,7 @@
 14. 速度诊断记录到现有请求完成日志，携带既有 request/trace/session 标识、选择档位、实际发送字段和回传档位；不记录正文、密钥或端点。Composer 菜单继续表示请求档位，不表示响应确认结果。本次不新增持久化字段或协议事件。
 15. Composer 思考入口使用离散滑块浮层，档位仍来自同一模型目录，交互、主题、状态边界及验收见 [Composer 思考档位滑块](composer-thought-slider.md)。快捷键继续按目录顺序循环；自动化、子代理及工作流配置保留既有选择控件。
 16. OAuth 账号模型目录提供有效的默认与速度参数映射。账号未声明额外服务档位时发布「默认 / 快速」，并让「默认」作为首次选中该模型时的初始档位。「默认」省略速度字段；主动选「快速」时，OpenAI Chat Completions 和 Responses 发送 `service_tier: "priority"`，Anthropic Messages 发送 `speed: "fast"`。账号声明其他档位时仍使用原始值及既有请求映射。Codex 传输保留 `fast`、`priority`、`ultrafast`。可选择的快速档表示请求意图，实际支持情况以网关响应为准。
-17. 新建和已有会话的输入框、设置的默认配置和项目配置共用目录与速度文案。无速度能力的历史目录仍兼容显示「默认」单项，提交省略 `speed`。已知官方仅支持标准时展示标准，自定义兼容接口保留标准与快速。主会话以默认档或标准档重试并成功完成后，Composer 同步当前会话的同模型、同来源档位草稿。下一次发送使用可见档位，用户仍可手动改选。已经接纳的队列、其他会话和后台请求保持各自的执行档位。
+17. 新建和已有会话的输入框、设置的默认配置和项目配置共用目录与速度文案。无速度能力的历史目录仍兼容显示「默认」单项，提交省略 `speed`。已知官方仅支持标准时展示标准，自定义兼容接口保留标准与快速。任何失败或重试均不得自动改写当前会话或草稿的速度档位；仅在用户主动点击切换按钮或手动调整速度菜单时才更新选择。已经接纳的队列、其他会话和后台请求保持各自的执行档位。
 18. 子智能体默认完整继承主会话；显式模板只指定模型 / 思考但未指定速度时，未来启动从主会话实际选择继承速度。`fast` / `priority`、`standard` / `default` 是同档别名；目标不支持该档时按第 8 条正常请求，不报速度错误、不改模型或账号。显式且受支持的速度在覆盖状态及 Markdown 中完整保存，编辑思考或提示词不得丢失；本次不新增子智能体速度配置控件，不写回历史执行。
 19. OAuth 目录新增速度后，旧会话恢复与远端默认配置校验都先解析速度，再严格检查模型与推理选项。运行时绑定解析后的选择，保留原会话的保存意图和远端配置记录。缺失推理档、模型失效等仍按原校验处理。
 
@@ -54,7 +54,29 @@ Active Built-in + 个人规则 → Provider 模型解析 → 缺失时补协议�
 
 已有模型读取当前规则即可获得菜单。无迁移、写盘、目录请求或协议改动。桌面实时链路和手机重放由相同 Registry 能力投影驱动。验收模拟较新 Active 无速度规则、既有个人模型无 speed，覆盖新旧会话、原始 wire 请求、显式禁用和目录覆盖。
 
-### 快速档拒绝与成功回退（2026-12-11）
+### 禁止主动降档与高速档位失败提示（2026-12-11）
+
+用户明确要求**绝不主动降档**：无论上游拒绝高速参数还是高速档位导致请求中断、超时、断流或终态失败，系统都不得静默切换到默认档重试，也不得自动覆盖 Composer 中的速度选择；仅在错误横幅明确提示用户更换默认/标准档位（并可由用户主动点击手动切换）。
+
+- **Adapter 唯一归因**：当物理请求实际发出了高速档位（`fast` / `priority` / `performance` / `ultrafast`）且该模型存在对应的默认/标准档位（`default` / `standard` / `on_demand`）时：
+  1. 收到 HTTP 400/422 明确拒绝 `service_tier` / `speed` 参数：不再触发默认档重发，直接以原错误终态失败，并在 `ErrorAttribution.speedFailure` 写入 `{ requestedSpeed, suggestedSpeed, cause: "rejected" }`。
+  2. 发生非取消、非凭据缺失、非余额不足的终态中断或请求失败（如断流、流空闲超时、连接超时、网络故障、空完成耗尽、5xx / 429 或流内错误）：常规网络重试严格沿用用户所选高速档位；若终态仍失败，写入 `{ requestedSpeed, suggestedSpeed, cause: "interrupted" }`。
+- **单一事实与双端一致**：`ErrorAttribution.speedFailure` 由 `errorAttributionSchema`（`z.strictObject` + 闭集枚举）严格校验，随 `TurnError` 经 `snapshot.control.lastError.attribution` 同时驱动桌面端 `desktop-continuous` 实时链路与手机端 `web-remote-replayable` 恢复快照及冷恢复水合，不新增独立业务队列或草稿自动覆写。协议层 `sessionConfigStateSchema.speedFallback` 仅保留可选反序列化兼容，Runtime 不再写入、Composer 不再自动应用。
+- **UI 提示与纯手动切换**：`ChatErrorBanner` 消费 `error.attribution?.speedFailure` 显示本地化提示（区分「不支持高速档」与「高速档期间中断/失败」），在详情/复制/反馈中完整保留原始上游错误与 `speedFailure.*` 事实；若当前草稿仍指向该高速档位且存在 `onSelectSpeed`，提供手动「切换为默认/标准档位」按钮，仅由用户显式点击触发既有 `onSelectSpeed` 单一路径。
+
+```text
+用户选择高速档位 → Runtime 冻结 ModelSelection → Adapter 按原高速档位发送（禁止降档重试）
+  ├─ 上游拒绝速度参数 (400/422) ──→ 直接终态失败 + attribution.speedFailure(cause="rejected")
+  └─ 高速期间中断/超时/耗尽重试 ──→ 终态失败 + attribution.speedFailure(cause="interrupted")
+        ↓
+  Core ErrorPayload → Bootstrap onTurnError → snapshot.control.lastError.attribution
+        ├── Desktop (desktop-continuous) ──┐
+        └── Mobile (web-remote-replayable) ┴→ ChatErrorBanner 提示更换默认档位（草稿保持原档，用户手动切换）
+```
+
+验收覆盖：三种协议拒绝快速参数仅发出 1 次请求、不降档且携带 `cause="rejected"`；高速档流中断/超时/5xx 终态携带 `cause="interrupted"` 且重试不降档；取消与鉴权错误不误标 `speedFailure`；协议严格拒绝非法枚举/多余字段；桌面连续与手机重放均保留 `lastError.attribution.speedFailure`；Composer 不消费旧 `speedFallback` 自动覆写；`ChatErrorBanner` 展示双语提示并在用户手动点击时切至默认档。
+
+### 快速档拒绝与成功回退（2026-12-11，已由上方“禁止主动降档”规则取代）
 
 明确声明没有额外服务档位的 OpenAI API 和 OpenAI OAuth 目录模型仅展示默认档。目录没有提供速度信息时，可沿用兼容配置的手动快速尝试。全局和项目配置使用同一模型目录显示档位，推理 `default` 使用本地化「默认」。
 

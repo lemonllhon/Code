@@ -17,6 +17,7 @@ export * from "./create-workflow-display.js";
 export * from "./workflow-orchestration-advice.js";
 export * from "./workflow-observation-display.js";
 export * from "./snapshot.js";
+export * from "./speed-failure-attribution.js";
 export * from "./session-activity.js";
 export * from "./cache-coverage.js";
 export * from "./context-trend.js";

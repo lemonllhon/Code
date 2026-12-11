@@ -57,7 +57,7 @@ for (const cold of [false, true])
     });
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const)
-  test(`the active turn's speed fallback survives ${clientMode} recovery`, async () => {
+  test(`fast-speed TurnError attribution survives ${clientMode} recovery without auto speedFallback`, async () => {
     const gateway = new ConversationV4Gateway(
       { sessionExists: () => true, emitWireFrame() {}, executeCommand: async () => undefined },
       { now: () => 1000, createLogEpoch: () => "epoch" },
@@ -75,36 +75,38 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
         payload,
       } as SessionEvent);
     };
-    const retry = {
-      type: "model_retry_scheduled",
-      querySource: "main_turn",
-      providerId: "relay",
-      modelId: "model",
-      attempt: 1,
-      maxAttempts: 2,
-      requestId: "failed",
-      delayMs: 0,
-      speedFallback: { from: "fast", to: "standard" },
+    const speedFailure = {
+      requestedSpeed: "fast" as const,
+      suggestedSpeed: "default" as const,
+      cause: "interrupted" as const,
     };
     try {
       send(SessionEventType.TurnStarted, { turnNumber: 1, input: "synthetic", messageId: "user" });
       send(SessionEventType.ModelSelected, {
         modelSelection: { providerId: "relay", modelId: "model", options: { speed: "fast" } },
       });
-      const completion = {
-        ...retry,
-        type: "model_request_completed",
-        requestId: "default-attempt",
-        attempt: 2,
-      };
-      send(SessionEventType.ModelNetworkStatus, retry);
-      send(SessionEventType.ModelNetworkStatus, completion, "stale");
-      send(SessionEventType.ModelNetworkStatus, { ...completion, querySource: "session_title" });
+      // 即使收到带旧 speedFallback 字段的完成事件，投影也不主动改写 config.speedFallback。
       send(SessionEventType.ModelNetworkStatus, {
-        ...completion,
-        type: "model_request_failed",
-        reason: "invalid_request",
-        retryable: false,
+        type: "model_request_completed",
+        querySource: "main_turn",
+        providerId: "relay",
+        modelId: "model",
+        attempt: 1,
+        requestId: "req-1",
+        speedFallback: { from: "fast", to: "standard" },
+      });
+      send(SessionEventType.TurnError, {
+        error: {
+          type: "ModelError",
+          code: "model_request_failed",
+          message: "Stream disconnected",
+          retryable: false,
+          attribution: {
+            source: "network",
+            reason: "stream_idle_timeout",
+            speedFailure,
+          },
+        },
       });
       const subscribed = await gateway.subscribe({
         topic: "conversation/session",
@@ -114,39 +116,22 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       const read = (wire: unknown) => {
         const frame = conversationTopicFrameSchema.parse(wire);
         if (frame.payload.kind !== "snapshot") throw new Error("Expected snapshot");
-        return frame.payload.snapshot.config.speedFallback;
+        return frame.payload.snapshot;
       };
-      assert.equal(read(subscribed.initialFrame), undefined);
-      send(SessionEventType.ModelNetworkStatus, completion);
-      send(SessionEventType.ModelNetworkStatus, { ...completion, requestId: "repeat" });
-      const expected = {
-        eventId: "event-7",
-        turnId: "current",
-        providerId: "relay",
-        modelId: "model",
-        from: "fast",
-        to: "standard",
-      };
+      const snap = read(subscribed.initialFrame);
+      assert.equal(snap.config.speedFallback, undefined);
+      assert.equal(snap.config.modelSelection?.options?.speed, "fast");
+      assert.deepEqual(snap.control.lastError?.attribution?.speedFailure, speedFailure);
       const recovery = await gateway.resyncReserved({
         topic: "conversation/session",
         connectionId: "view",
         subscriptionId: subscribed.ack.subscriptionId,
         base: null,
       });
-      assert.deepEqual(read(recovery.initialFrame), expected);
+      const recovered = read(recovery.initialFrame);
+      assert.equal(recovered.config.speedFallback, undefined);
+      assert.deepEqual(recovered.control.lastError?.attribution?.speedFailure, speedFailure);
       assert.equal(recovery.commit(), true);
-      send(
-        SessionEventType.TurnStarted,
-        { turnNumber: 2, input: "next", messageId: "next-user" },
-        "next",
-      );
-      const afterNext = await gateway.resyncReserved({
-        topic: "conversation/session",
-        connectionId: "view",
-        subscriptionId: subscribed.ack.subscriptionId,
-        base: null,
-      });
-      assert.equal(read(afterNext.initialFrame), undefined);
     } finally {
       gateway.dispose();
     }

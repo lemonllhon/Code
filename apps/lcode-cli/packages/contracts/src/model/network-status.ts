@@ -133,6 +133,7 @@ export interface ModelRequestFailedStatusEvent extends ModelNetworkStatusBase {
   streamOutputCommitted?: boolean;
 }
 
+export type { SpeedFailureAttribution } from "@lcode/shared/lcode-protocol-v4";
 export interface ModelSpeedFallback {
   from: string;
   to: string;

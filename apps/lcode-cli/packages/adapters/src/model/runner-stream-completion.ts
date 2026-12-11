@@ -18,7 +18,7 @@ import { publishModelStatus } from "./runner-status.js";
 import { providerRequestIdFromHeaders } from "./runner-telemetry.js";
 
 import { statusPublishOptions } from "./runner-attempt-status.js";
-import { completedSpeedFallback } from "./runner-speed-fallback.js";
+import { speedFailureAttributionForAttempt } from "./runner-speed-fallback.js";
 import { logModelSpeedObservation } from "./runner-speed-observation.js";
 import type { ModelRunnerRetryState } from "./runner-request-state.js";
 import { applyStreamEventsToRetryBoundary } from "./runner-stream-boundary.js";
@@ -60,10 +60,7 @@ type AttemptState = Pick<
   | "streamStallCount"
   | "streamOutputCommitted"
 >;
-type RetryState = Pick<
-  ModelRunnerRetryState,
-  "emptyCompletionRetryCount" | "pendingRetryYield" | "fallbackSpeed"
->;
+type RetryState = Pick<ModelRunnerRetryState, "emptyCompletionRetryCount" | "pendingRetryYield">;
 
 export async function* completeStreamAttempt(
   input: StreamRunnerInput,
@@ -116,6 +113,12 @@ export async function* completeStreamAttempt(
     });
     if (hiddenProviderBusinessError) {
       const failure = classifyModelFailure(hiddenProviderBusinessError, input.request.abortSignal);
+      const speedFailure = speedFailureAttributionForAttempt(
+        state.attemptRequest,
+        state.resolved,
+        hiddenProviderBusinessError,
+        failure,
+      );
       throw new TerminalStreamChunkError(
         toAdapterError(hiddenProviderBusinessError, failure, state.statusContext, state.attempt, {
           ...compactStreamFailureContext(
@@ -123,6 +126,7 @@ export async function* completeStreamAttempt(
             "response_body",
           ),
           errorPhase: "stream",
+          ...(speedFailure ? { speedFailure } : {}),
         }),
       );
     }
@@ -140,6 +144,12 @@ export async function* completeStreamAttempt(
           streamEndedWithoutOutputError,
           input.request.abortSignal,
         );
+        const speedFailure = speedFailureAttributionForAttempt(
+          state.attemptRequest,
+          state.resolved,
+          streamEndedWithoutOutputError,
+          failure,
+        );
         throw new TerminalStreamChunkError(
           toAdapterError(
             streamEndedWithoutOutputError,
@@ -152,6 +162,7 @@ export async function* completeStreamAttempt(
                 "response_body",
               ),
               errorPhase: "stream",
+              ...(speedFailure ? { speedFailure } : {}),
             },
           ),
         );
@@ -259,7 +270,6 @@ export async function* completeStreamAttempt(
         responseHeaders,
         providerRequestId: providerRequestIdFromHeaders(responseHeaders),
         finishReason: state.diagnostics.finishReason,
-        speedFallback: completedSpeedFallback(input, retryState, state.diagnostics.finishReason),
         usage: state.diagnostics.usage,
         timeToFirstProviderEventMs: state.timeToFirstProviderEventMs,
         timeToFirstContentMs: state.timeToFirstContentMs,

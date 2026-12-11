@@ -3,6 +3,7 @@
 // A 区更新语义 = 字段级整体替换（state.updated），绝不深合并——深合并是错乱之母。
 import { z } from "zod";
 import { cacheCoverageSchema } from "./cache-coverage.js";
+import { speedFailureAttributionSchema } from "./speed-failure-attribution.js";
 import { routingFailureInfoSchema } from "../domains/providers/provider-routing.js";
 import { contextTrendSchema } from "./context-trend.js";
 import { goalEvidenceSummarySchema } from "../domains/session/goal-evidence.js";
@@ -72,7 +73,6 @@ export const activeWorkSummarySchema = z.object({
 });
 export type ActiveWorkSummary = z.infer<typeof activeWorkSummarySchema>;
 
-// 错误码分为 fault.*、proto.* 与 guard.*。
 export const errorAttributionSchema = z
   .object({
     source: z.enum(["provider", "runtime", "tool", "network"]).optional(),
@@ -108,6 +108,7 @@ export const errorAttributionSchema = z
     providerErrorCode: z.string().min(1).max(160).optional(),
     retryable: z.boolean().optional(),
     routing: routingFailureInfoSchema.optional(),
+    speedFailure: speedFailureAttributionSchema.optional(),
     retryDisposition: z.enum(["retryable", "exhausted", "terminal"]).optional(),
     retryBudgetExhausted: z.boolean().optional(),
   })
@@ -128,7 +129,6 @@ export const sessionErrorInfoSchema = z.object({
   attribution: errorAttributionSchema.optional(),
 });
 export type SessionErrorInfo = z.infer<typeof sessionErrorInfoSchema>;
-
 export const apiRetryStateSchema = z.object({
   attempt: z.number(),
   maxAttempts: z.number(),

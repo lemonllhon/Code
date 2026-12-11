@@ -95,63 +95,74 @@ for (const apiType of apiTypes) {
 
 for (const apiType of apiTypes) {
   for (const streaming of [false, true]) {
-    test(`${apiType} ${streaming ? "stream" : "generate"}: rejected fast request uses default once`, async (t) => {
+    test(`${apiType} ${streaming ? "stream" : "generate"}: rejected fast request never auto-downgrades and emits speedFailure`, async (t) => {
       const fixture = await speedRejectionFixture(t, apiType);
-      assert.equal(await fixture.run(streaming), "pong");
-      assert.equal(await fixture.run(streaming), "pong");
       const field = apiType === "anthropic-messages" ? "speed" : "service_tier";
       const fast = apiType === "anthropic-messages" ? "fast" : "priority";
+      await assert.rejects(
+        fixture.run(streaming),
+        rejectWithSpeedFailure(/service_tier|speed/u, {
+          requestedSpeed: "fast",
+          suggestedSpeed: "standard",
+          cause: "rejected",
+        }),
+      );
       assert.deepEqual(
         fixture.requests.map(({ body }) => body[field]),
-        [fast, undefined, fast],
-      );
-      const [first, second] = fixture.requests;
-      assert.deepEqual(
-        second!.body,
-        Object.fromEntries(Object.entries(first!.body).filter(([key]) => key !== field)),
+        [fast],
       );
       if (apiType === "anthropic-messages") {
-        assert.match(first!.beta, /fast-mode-2026-02-01/u);
-        assert.doesNotMatch(second!.beta, /fast-mode-2026-02-01/u);
+        assert.match(fixture.requests[0]!.beta, /fast-mode-2026-02-01/u);
       }
       assert.deepEqual(
         fixture.accounted.map(({ speed }) => speed),
-        ["fast", "standard", "fast"],
+        ["fast"],
       );
-      assert.equal(new Set(fixture.accounted.map(({ id }) => id)).size, 3);
-      assert.deepEqual(fixture.fallbacks, [{ from: "fast", to: "standard" }]);
-      assert.deepEqual(fixture.completedFallbacks, [{ from: "fast", to: "standard" }]);
+      assert.deepEqual(fixture.fallbacks, []);
+      assert.deepEqual(fixture.completedFallbacks, []);
     });
   }
 }
 
 for (const apiType of ["openai-chat-completions", "openai-responses"] as const) {
-  test(`${apiType}: declared Ultra Fast and explicit Default reach the relay`, async (t) => {
+  test(`${apiType}: rejected Ultra Fast does not downgrade and suggests default`, async (t) => {
     const fixture = await speedRejectionFixture(t, apiType, {
       serviceTiers: ["fast", "ultrafast"],
       selectedSpeed: "ultrafast",
     });
-    assert.equal(await fixture.run(true), "pong");
+    await assert.rejects(
+      fixture.run(true),
+      rejectWithSpeedFailure(/service_tier/u, {
+        requestedSpeed: "ultrafast",
+        suggestedSpeed: "default",
+        cause: "rejected",
+      }),
+    );
     assert.deepEqual(
       fixture.requests.map(({ body }) => body.service_tier),
-      ["ultrafast", "default"],
+      ["ultrafast"],
     );
-    assert.deepEqual(fixture.fallbacks, [{ from: "ultrafast", to: "default" }]);
-    for (const { body } of fixture.requests) {
-      assert.equal((body.reasoning as { effort?: string })?.effort, "high");
-    }
+    assert.deepEqual(fixture.fallbacks, []);
+    assert.equal((fixture.requests[0]!.body.reasoning as { effort?: string })?.effort, "high");
   });
 }
 
 for (const apiType of ["openai-chat-completions", "openai-responses"] as const) {
-  test(`${apiType}: speed-less installed rules still send selected priority and can fall back`, async (t) => {
+  test(`${apiType}: speed-less installed rules send selected priority without auto-downgrade`, async (t) => {
     const fixture = await speedRejectionFixture(t, apiType, { missingSpeedRules: true });
-    assert.equal(await fixture.run(true), "pong");
+    await assert.rejects(
+      fixture.run(true),
+      rejectWithSpeedFailure(/service_tier/u, {
+        requestedSpeed: "fast",
+        suggestedSpeed: "default",
+        cause: "rejected",
+      }),
+    );
     assert.deepEqual(
       fixture.requests.map(({ body }) => body.service_tier),
-      ["priority", undefined],
+      ["priority"],
     );
-    assert.deepEqual(fixture.fallbacks, [{ from: "fast", to: "default" }]);
+    assert.deepEqual(fixture.fallbacks, []);
   });
 }
 
@@ -222,24 +233,74 @@ test("a tier error after stream output does not replay the request", async (t) =
   assert.equal(fixture.requests.length, 1);
 });
 
-test("structured upstream rejection of priority retries the default", async (t) => {
+test("structured upstream rejection of priority fails without auto-downgrade", async (t) => {
   const fixture = await speedRejectionFixture(t, "openai-responses", {
     errorMessage: "Unsupported value: 'priority'. Supported values are: 'default'.",
     errorDetails: { code: "unsupported_value", param: "service_tier" },
   });
-  assert.equal(await fixture.run(true), "pong");
-  assert.deepEqual(fixture.completedFallbacks, [{ from: "fast", to: "standard" }]);
-});
-
-test("a rejected default attempt ends the compatibility fallback", async (t) => {
-  const fixture = await speedRejectionFixture(t, "openai-chat-completions", { rejections: 2 });
-  await assert.rejects(fixture.run(true), rejectWithProviderMessage(/service_tier/u));
-  assert.deepEqual(
-    fixture.accounted.map(({ speed }) => speed),
-    ["fast", "standard"],
+  await assert.rejects(
+    fixture.run(true),
+    rejectWithSpeedFailure(/Unsupported value/u, {
+      requestedSpeed: "fast",
+      suggestedSpeed: "standard",
+      cause: "rejected",
+    }),
   );
+  assert.equal(fixture.requests.length, 1);
   assert.deepEqual(fixture.completedFallbacks, []);
 });
+
+test("fast-tier server interruption fails with interrupted speedFailure and never downgrades", async (t) => {
+  const fixture = await speedRejectionFixture(t, "openai-chat-completions", {
+    status: 503,
+    errorMessage: "priority upstream overloaded",
+  });
+  await assert.rejects(
+    fixture.run(true),
+    rejectWithSpeedFailure(
+      /priority upstream overloaded/u,
+      {
+        requestedSpeed: "fast",
+        suggestedSpeed: "standard",
+        cause: "interrupted",
+      },
+      503,
+    ),
+  );
+  assert.deepEqual(
+    fixture.accounted.map(({ speed }) => speed),
+    ["fast"],
+  );
+});
+
+test("auth failure on fast tier does not emit speedFailure", async (t) => {
+  const fixture = await speedRejectionFixture(t, "openai-chat-completions", {
+    status: 401,
+    errorMessage: "Invalid API key",
+  });
+  await assert.rejects(fixture.run(false), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    const context = (error as { context?: Record<string, unknown> }).context;
+    assert.equal(context?.speedFailure, undefined);
+    return true;
+  });
+});
+
+function rejectWithSpeedFailure(
+  message: RegExp,
+  expected: { requestedSpeed: string; suggestedSpeed: string; cause: "rejected" | "interrupted" },
+  status = 400,
+) {
+  return (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(getHttpResponseStatus(error), status);
+    assert.ok(error.cause instanceof Error);
+    assert.match(error.cause.message, message);
+    const context = (error as { context?: Record<string, unknown> }).context;
+    assert.deepEqual(context?.speedFailure, expected);
+    return true;
+  };
+}
 
 function rejectWithProviderMessage(message: RegExp, status = 400) {
   return (error: unknown) => {

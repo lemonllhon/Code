@@ -62,3 +62,42 @@ test("SR-06 old errors remain valid and untrusted recovery metadata cannot cross
       false,
     );
 });
+
+test("speedFailure attribution round-trips on continuous and replayable error schemas and rejects untrusted values", () => {
+  const speedFailure = {
+    requestedSpeed: "priority" as const,
+    suggestedSpeed: "default" as const,
+    cause: "rejected" as const,
+  };
+  const continuous = lcodeProtocolErrorDetailSchema.parse(
+    JSON.parse(
+      JSON.stringify({
+        type: "ModelError",
+        message: "service_tier unsupported",
+        attribution: { source: "provider", statusCode: 400, speedFailure },
+      }),
+    ),
+  );
+  const snapshot = sessionErrorInfoSchema.parse(
+    JSON.parse(
+      JSON.stringify({
+        code: "model_request_failed",
+        message: continuous.message,
+        recoverable: false,
+        source: "provider",
+        at: Date.parse("2026-01-01T00:00:00.000Z"),
+        attribution: continuous.attribution,
+      }),
+    ),
+  );
+  assert.deepEqual(continuous.attribution?.speedFailure, speedFailure);
+  assert.deepEqual(snapshot.attribution?.speedFailure, speedFailure);
+  assert.equal(
+    lcodeProtocolErrorDetailSchema.safeParse({
+      type: "ModelError",
+      message: "bad",
+      attribution: { speedFailure: { ...speedFailure, requestedSpeed: "arbitrary" } },
+    }).success,
+    false,
+  );
+});

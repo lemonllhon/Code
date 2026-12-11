@@ -127,15 +127,14 @@ export async function prepareStreamAttempt(
       type: "model_request_started",
     },
   });
-  // 探测和速度回退会处理参数拒绝；由 Runner 记录脱敏事实，避免 SDK 打印原始错误。
-  const canRetryAtDefaultSpeed =
-    input.request.defaultSpeed !== undefined &&
-    input.request.selectedSpeed !== input.request.defaultSpeed;
+  // 探测和高速档位参数拒绝由 Runner 统一归因与记录脱敏事实，避免 SDK 直接打印原始错误。
+  const suppressRawSdkErrorLog =
+    isOutputTokenProbe ||
+    (input.request.defaultSpeed !== undefined &&
+      input.request.selectedSpeed !== input.request.defaultSpeed);
   const streamResult = invokeObservedModel(state, () =>
     input.runtime.streamText(
-      isOutputTokenProbe || canRetryAtDefaultSpeed
-        ? { ...state.options!, onError: () => {} }
-        : state.options!,
+      suppressRawSdkErrorLog ? { ...state.options!, onError: () => {} } : state.options!,
     ),
   );
   state.result = streamResult;

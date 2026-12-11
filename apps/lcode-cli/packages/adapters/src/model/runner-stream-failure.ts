@@ -27,7 +27,7 @@ import {
 } from "./runner-retry.js";
 import { RuntimeHeadersRefreshError } from "./runner-runtime-headers.js";
 import { publishModelStatus } from "./runner-status.js";
-import { speedFallbackForAttempt } from "./runner-speed-fallback.js";
+import { speedFailureAttributionForAttempt } from "./runner-speed-fallback.js";
 import { modelFailureStatusFields, readModelFailureErrorPhase } from "./runner-telemetry.js";
 
 import { canRotateApiKey } from "./api-key-retry.js";
@@ -65,7 +65,7 @@ type AttemptState = Pick<
 >;
 type RetryState = Pick<
   ModelRunnerRetryState,
-  "pendingRetryYield" | "fallbackSpeed" | "fallbackOutputTokens" | "signatureRepairAttempted"
+  "pendingRetryYield" | "fallbackOutputTokens" | "signatureRepairAttempted"
 >;
 
 export async function handleStreamFailure(
@@ -114,11 +114,6 @@ export async function handleStreamFailure(
   }
 
   const completedAt = Date.now();
-  const fallbackSpeed =
-    !state.emittedRetryBoundaryEvent && !state.streamOutputCommitted
-      ? speedFallbackForAttempt(state.attemptRequest, state.resolved, error)
-      : undefined;
-  if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed.to;
   const fallbackTokens =
     retryState.fallbackOutputTokens === undefined &&
     !state.emittedRetryBoundaryEvent &&
@@ -127,11 +122,8 @@ export async function handleStreamFailure(
       : undefined;
   retryState.fallbackOutputTokens ??= fallbackTokens;
   const retryWithRepairedHistory =
-    !fallbackSpeed &&
-    !fallbackTokens &&
-    !state.emittedRetryBoundaryEvent &&
-    repairThinkingSignatureRejection(error);
-  if (retryWithRepairedHistory || fallbackSpeed || fallbackTokens) {
+    !fallbackTokens && !state.emittedRetryBoundaryEvent && repairThinkingSignatureRejection(error);
+  if (retryWithRepairedHistory || fallbackTokens) {
     state.statusContext = {
       ...state.statusContext,
       maxAttempts: retryBudgetMaxAttempts(
@@ -141,6 +133,12 @@ export async function handleStreamFailure(
     };
   }
   const classified = classifyModelFailure(error, input.request.abortSignal);
+  const speedFailure = speedFailureAttributionForAttempt(
+    state.attemptRequest,
+    state.resolved,
+    error,
+    classified,
+  );
   state.resolved.apiKeyAttempt?.observeFailure(
     classified.statusCode,
     getResponseHeaders(unwrapRetryError(error)),
@@ -193,7 +191,7 @@ export async function handleStreamFailure(
     maxAttempts: input.retry.maxAttempts,
   });
   if (rotateApiKey) failureDecision.canRetry = true;
-  if (retryWithRepairedHistory || fallbackSpeed || fallbackTokens) {
+  if (retryWithRepairedHistory || fallbackTokens) {
     failureDecision.canRetry = true;
   }
 
@@ -235,22 +233,19 @@ export async function handleStreamFailure(
   );
   state.terminalStatusPublished = true;
 
-  if (retryWithRepairedHistory || fallbackSpeed || fallbackTokens) {
+  if (retryWithRepairedHistory || fallbackTokens) {
     await publishRetryScheduledStatus(
       input,
       state.statusContext,
       state.attempt,
       0,
-      fallbackSpeed
-        ? { ...failure, message: "Retrying with the default model speed." }
-        : fallbackTokens
-          ? { ...failure, message: "Retrying with the provider output token limit." }
-          : { ...failure, retryReason: ModelRetryReason.ReasoningSignatureRepair },
+      fallbackTokens
+        ? { ...failure, message: "Retrying with the provider output token limit." }
+        : { ...failure, retryReason: ModelRetryReason.ReasoningSignatureRepair },
       state.requestHeaders,
       responseHeaders,
       admission,
       closeAttemptBeforeRetryYield,
-      fallbackSpeed,
     );
     return false;
   }
@@ -267,6 +262,7 @@ export async function handleStreamFailure(
     throw toAdapterError(error, failure, state.statusContext, state.attempt, {
       ...failureDecision.context,
       errorPhase,
+      ...(speedFailure ? { speedFailure } : {}),
     });
   }
 

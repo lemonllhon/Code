@@ -29,7 +29,7 @@ import { RuntimeHeadersRefreshError } from "./runner-runtime-headers.js";
 import { publishModelStatus } from "./runner-status.js";
 import { modelFailureStatusFields } from "./runner-telemetry.js";
 import { retryAllowedByFailurePolicy } from "./workflow-model-failure-policy.js";
-import { speedFallbackForAttempt } from "./runner-speed-fallback.js";
+import { speedFailureAttributionForAttempt } from "./runner-speed-fallback.js";
 
 import { publishRetryScheduledStatus, statusPublishOptions } from "./runner-attempt-status.js";
 import type { GenerateAttemptState } from "./runner-generate-state.js";
@@ -44,11 +44,7 @@ export async function handleGenerateFailure(
   input: ModelRunnerInput,
   retryState: Pick<
     ModelRunnerRetryState,
-    | "signatureRepairAttempted"
-    | "requestMessages"
-    | "pendingRetryYield"
-    | "fallbackSpeed"
-    | "fallbackOutputTokens"
+    "signatureRepairAttempted" | "requestMessages" | "pendingRetryYield" | "fallbackOutputTokens"
   >,
   attemptState: GenerateAttemptState,
   admission: AttemptAdmission,
@@ -84,19 +80,18 @@ export async function handleGenerateFailure(
   // 3102（兼容旧 3001）以稳定标记落败触发 desktop 侧续跑。
   const failure: ClassifiedModelFailure = classified;
   const responseHeaders = sanitizeModelNetworkHeaders(getResponseHeaders(unwrapRetryError(error)));
-  const fallbackSpeed = speedFallbackForAttempt(
+  const speedFailure = speedFailureAttributionForAttempt(
     attemptState.attemptRequest,
     attemptState.resolved,
     error,
+    failure,
   );
-  if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed.to;
   const fallbackTokens =
     retryState.fallbackOutputTokens === undefined
       ? outputTokenFallbackForAttempt(attemptState.attemptRequest, attemptState.resolved, error)
       : undefined;
   retryState.fallbackOutputTokens ??= fallbackTokens;
   const repairedMessages =
-    !fallbackSpeed &&
     !fallbackTokens &&
     !retryState.signatureRepairAttempted &&
     attemptState.resolved.providerKind === "anthropic"
@@ -110,7 +105,7 @@ export async function handleGenerateFailure(
     retryState.signatureRepairAttempted = true;
     retryState.requestMessages = repairedMessages;
   }
-  if (retryWithRepairedHistory || fallbackSpeed || fallbackTokens) {
+  if (retryWithRepairedHistory || fallbackTokens) {
     attemptState.statusContext = {
       ...attemptState.statusContext,
       maxAttempts: retryBudgetMaxAttempts(
@@ -136,7 +131,7 @@ export async function handleGenerateFailure(
     maxAttempts: input.retry.maxAttempts,
   });
   const canRetry =
-    Boolean(fallbackSpeed || fallbackTokens) ||
+    Boolean(fallbackTokens) ||
     retryWithRepairedHistory ||
     rotateApiKey ||
     canRetryWithFailurePolicy;
@@ -192,10 +187,11 @@ export async function handleGenerateFailure(
     });
     throw toAdapterError(error, failure, attemptState.statusContext, attemptState.attempt, {
       errorPhase: attemptState.requestInvocationCompleted ? "response" : "prepare",
+      ...(speedFailure ? { speedFailure } : {}),
     });
   }
 
-  if (fallbackSpeed || fallbackTokens) {
+  if (fallbackTokens) {
     await publishRetryScheduledStatus(
       input,
       attemptState.statusContext,
@@ -203,15 +199,12 @@ export async function handleGenerateFailure(
       0,
       {
         ...failure,
-        message: fallbackSpeed
-          ? "Retrying with the default model speed."
-          : "Retrying with the provider output token limit.",
+        message: "Retrying with the provider output token limit.",
       },
       attemptState.requestHeaders,
       responseHeaders,
       admission,
       () => attemptState.resolved.apiKeyAttempt?.release(),
-      fallbackSpeed,
     );
     return false;
   }

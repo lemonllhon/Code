@@ -32,3 +32,27 @@ test("SR-06 route state and retry exhaustion survive Core projection and strict 
     false,
   );
 });
+
+test("speedFailure attribution survives Core projection and strict protocol validation", () => {
+  const speedFailure = {
+    requestedSpeed: "fast",
+    suggestedSpeed: "default",
+    cause: "interrupted",
+  } as const;
+  const error = Object.assign(new Error("Stream interrupted"), {
+    context: {
+      source: "network",
+      reason: "stream_idle_timeout",
+      speedFailure,
+    },
+  });
+  const projected = projectExecutionErrorPayload(error);
+  const parsed = errorAttributionSchema.parse(projected.attribution);
+  assert.deepEqual(parsed.speedFailure, speedFailure);
+  assert.equal(
+    errorAttributionSchema.safeParse({
+      speedFailure: { ...speedFailure, extra: "untrusted" },
+    }).success,
+    false,
+  );
+});

@@ -21,17 +21,16 @@ import { publishRetryScheduledStatus, statusPublishOptions } from "./runner-atte
 import { streamChunkResult } from "./runner-stream-boundary.js";
 import type { StreamChunkInput, StreamChunkResult } from "./runner-stream-chunk-state.js";
 import { resolveStreamFailureDecision } from "./runner-stream-failure-policy.js";
-import { speedFallbackForAttempt } from "./runner-speed-fallback.js";
+import { speedFailureAttributionForAttempt } from "./runner-speed-fallback.js";
 
 export async function handleStreamErrorEvent(
   input: StreamChunkInput,
   error: unknown,
 ): Promise<StreamChunkResult> {
-  // SDK 把连接阶段的 HTTP 参数拒绝也包装成流式 error chunk。交给同一个 Runner 失败分支结算并换档。
+  // SDK 把连接阶段的 HTTP 输出上限拒绝也包装成流式 error chunk。交给同一个 Runner 失败分支结算。
   if (
     !input.emittedRetryBoundaryEvent &&
-    (speedFallbackForAttempt(input.input.request, input.input.resolved, error) ||
-      outputTokenFallbackForAttempt(input.input.request, input.input.resolved, error))
+    outputTokenFallbackForAttempt(input.input.request, input.input.resolved, error)
   )
     throw error;
   const retryWithRepairedHistory =
@@ -46,6 +45,12 @@ export async function handleStreamErrorEvent(
       }
     : input.statusContext;
   const classified = classifyModelFailure(error, input.input.request.abortSignal);
+  const speedFailure = speedFailureAttributionForAttempt(
+    input.input.request,
+    input.input.resolved,
+    error,
+    classified,
+  );
   input.apiKeyAttempt?.observeFailure(
     classified.statusCode,
     getResponseHeaders(unwrapRetryError(error)),
@@ -157,6 +162,7 @@ export async function handleStreamErrorEvent(
         toAdapterError(error, failure, statusContext, input.attempt, {
           ...failureDecision.context,
           errorPhase: "stream",
+          ...(speedFailure ? { speedFailure } : {}),
         }),
       ),
     });

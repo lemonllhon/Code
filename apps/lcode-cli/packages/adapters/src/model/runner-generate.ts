@@ -12,7 +12,6 @@ import {
   prepareEmptyCompletionRetry,
 } from "./empty-completion-retry.js";
 import { classifyModelFailure } from "./failure-classifier.js";
-import { completedSpeedFallback } from "./runner-speed-fallback.js";
 import { unwrapRetryError } from "./failure-inspection.js";
 import { admitAttempt, type AttemptAdmission } from "./request-admission.js";
 import {
@@ -353,7 +352,6 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
           attempt,
           durationMs: completedAt - attemptState.startedAt,
           finishReason: result.finishReason,
-          speedFallback: completedSpeedFallback(input, retryState, result.finishReason),
           requestHeaderCount: attemptState.requestHeaderCount,
           requestHeaders: attemptState.requestHeaders,
           responseHeaderCount: Object.keys(responseHeaders).length,

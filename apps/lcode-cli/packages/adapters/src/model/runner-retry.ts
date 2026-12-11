@@ -23,6 +23,7 @@ const RELIABLE_ATTRIBUTION_CONTEXT_KEYS = [
   "responseStatus",
   "retryable",
   "source",
+  "speedFailure",
   "statusCode",
 ] as const;
 

@@ -4,52 +4,56 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
-test("主会话速度回退同步真实草稿与下一次提交", { timeout: 90_000 }, async (t) => {
-  const { browser, port } = await startWorkflowProgressBrowser(t);
-  for (const [width, compatibility] of [
-    [1280, false],
-    [390, false],
-    [1280, true],
-    [390, true],
-  ]) {
-    await t.test(`${width}px ${compatibility ? "默认" : "标准"}`, async () => {
-      const page = await browser.newPage({ viewport: { width, height: 800 } });
-      try {
-        await page.goto(
-          `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?permissionSwitch&existing${compatibility ? "&oauthCompatibility" : ""}`,
-        );
-        const speed = page.getByTestId("chat-model-speed-trigger");
-        await speed.waitFor();
-        assert.match(await speed.getAttribute("aria-label"), /快速|Fast/);
-        await page.evaluate(() => __permissions.speedFallback("other-model", "other"));
-        assert.match(await speed.getAttribute("aria-label"), /快速|Fast/);
-        await page.evaluate(() => __permissions.speedFallback("fallback"));
-        await page
-          .getByRole("combobox", { name: compatibility ? /默认|Default/ : /标准|Standard/ })
-          .waitFor();
-        await page.getByTestId("v4-composer-input").fill("default speed");
-        await page.getByTestId("v4-composer-send").click();
-        await page.waitForFunction(() => __permissions.sends.length === 1);
-        assert.deepEqual(await page.evaluate(() => __permissions.sends[0].modelSelection.options), {
-          reasoningLevel: "high",
-          speed: compatibility ? "default" : "standard",
-        });
-        await speed.click();
-        await page.getByTestId("chat-model-speed-fast").click();
-        await page.evaluate(() => __permissions.speedFallback("fallback"));
-        await page.getByTestId("v4-composer-input").fill("manual speed");
-        await page.getByTestId("v4-composer-send").click();
-        await page.waitForFunction(() => __permissions.sends.length === 2);
-        assert.equal(
-          await page.evaluate(() => __permissions.sends[1].modelSelection.options.speed),
-          "fast",
-        );
-      } finally {
-        await page.close();
-      }
-    });
-  }
-});
+test(
+  "旧 speedFallback 快照不会自动降档，仅用户手动切换才改变下一次提交档位",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const [width, compatibility] of [
+      [1280, false],
+      [390, false],
+      [1280, true],
+      [390, true],
+    ]) {
+      await t.test(`${width}px ${compatibility ? "默认" : "标准"}`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 800 } });
+        try {
+          await page.goto(
+            `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?permissionSwitch&existing${compatibility ? "&oauthCompatibility" : ""}`,
+          );
+          const speed = page.getByTestId("chat-model-speed-trigger");
+          await speed.waitFor();
+          assert.match(await speed.getAttribute("aria-label"), /快速|Fast/);
+          await page.evaluate(() => __permissions.speedFallback("fallback"));
+          assert.match(await speed.getAttribute("aria-label"), /快速|Fast/);
+          await page.getByTestId("v4-composer-input").fill("keep fast speed");
+          await page.getByTestId("v4-composer-send").click();
+          await page.waitForFunction(() => __permissions.sends.length === 1);
+          assert.deepEqual(
+            await page.evaluate(() => __permissions.sends[0].modelSelection.options),
+            {
+              reasoningLevel: "high",
+              speed: "fast",
+            },
+          );
+          await speed.click();
+          await page
+            .getByTestId(compatibility ? "chat-model-speed-default" : "chat-model-speed-standard")
+            .click();
+          await page.getByTestId("v4-composer-input").fill("manual default speed");
+          await page.getByTestId("v4-composer-send").click();
+          await page.waitForFunction(() => __permissions.sends.length === 2);
+          assert.equal(
+            await page.evaluate(() => __permissions.sends[1].modelSelection.options.speed),
+            compatibility ? "default" : "standard",
+          );
+        } finally {
+          await page.close();
+        }
+      });
+    }
+  },
+);
 
 test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeout: 180_000 }, async (t) => {
   const { browser, port } = await startWorkflowProgressBrowser(t);

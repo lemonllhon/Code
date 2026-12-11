@@ -6,11 +6,7 @@ import type {
   StreamRecoveryRetryStartedPayload,
   StreamRecoveryStartedPayload,
 } from "@lcode/contracts";
-import {
-  sessionSpeedFallbackSchema,
-  type ApiRetryState,
-  type ConversationDelta,
-} from "@lcode/shared/lcode-protocol-v4";
+import { type ApiRetryState, type ConversationDelta } from "@lcode/shared/lcode-protocol-v4";
 import { isSessionModelQuerySource } from "./model-output-statistics.js";
 import {
   clearApiRetryAndNonCompactActivity,
@@ -122,15 +118,11 @@ export function onModelNetworkStatus(
         },
       ];
     }
-    case "model_request_completed": {
-      const deltas = clearApiRetryAndNonCompactActivity(host, {
+    case "model_request_completed":
+      return clearApiRetryAndNonCompactActivity(host, {
         clearApiRetry: true,
         clearActivity: true,
       });
-      const speedFallback = projectSpeedFallback(host, event, payload);
-      if (speedFallback) deltas.push(speedFallback);
-      return deltas;
-    }
     case "model_request_failed":
       if (
         payload.reason === "cancelled" &&
@@ -175,49 +167,6 @@ export function onModelNetworkStatus(
     case "model_request_admitted":
       return [];
   }
-}
-
-function projectSpeedFallback(
-  host: Pick<ModelNetworkStatusHost, "snapshot" | "currentTurnId">,
-  event: SessionEvent,
-  payload: Extract<ModelNetworkStatusPayload, { type: "model_request_completed" }>,
-): ConversationDelta | undefined {
-  const config = host.snapshot.config;
-  const previous = config.speedFallback;
-  const turnId = event.turnId;
-  const selection = config.modelSelection;
-  const fallback = payload.speedFallback;
-  // 只有当前主轮次实际发出的模型档位可调整草稿，侧路和旧轮次事件可能迟到。
-  if (
-    !fallback ||
-    !turnId ||
-    String(turnId) !== host.currentTurnId ||
-    payload.querySource !== "main_turn" ||
-    host.snapshot.control.stopState === "stopping" ||
-    selection?.providerId !== payload.providerId ||
-    selection?.modelId !== payload.modelId ||
-    selection?.options?.speed !== fallback.from ||
-    fallback.from === fallback.to
-  )
-    return undefined;
-  if (
-    previous?.turnId === String(turnId) &&
-    previous.providerId === payload.providerId &&
-    previous.modelId === payload.modelId &&
-    previous.from === fallback.from &&
-    previous.to === fallback.to
-  )
-    return undefined;
-  const speed = sessionSpeedFallbackSchema.safeParse({
-    eventId: String(event.id),
-    turnId: String(turnId),
-    providerId: payload.providerId,
-    modelId: payload.modelId,
-    from: fallback.from,
-    to: fallback.to,
-  });
-  if (!speed.success) return undefined;
-  return { op: "state.updated", patch: { config: { ...config, speedFallback: speed.data } } };
 }
 
 export function onStreamRecoveryStarted(
