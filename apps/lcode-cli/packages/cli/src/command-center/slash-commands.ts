@@ -78,10 +78,10 @@ export function parseSlashCommand(input: string): SlashCommand | null {
     };
   }
 
-  if (rawName === "init") {
+  if (rawName === "init" || rawName === "learn") {
     return {
       args,
-      name: "init",
+      name: rawName,
       rawName,
       type: "known",
     };
@@ -252,6 +252,7 @@ export function listSlashCommandSuggestions(
       ...(entry.aliases ? { aliases: entry.aliases } : {}),
       name: entry.name,
       summary: entry.summary,
+      summaryZh: entry.summaryZh,
       usage: entry.usage,
     })),
     ...listCustomCommandSuggestions(customCommands),
@@ -261,33 +262,39 @@ export function listSlashCommandSuggestions(
 export function formatSlashCommandHelp(
   args = "",
   customCommands?: CommandCenterCustomCommandListOutcome,
+  locale: "en-US" | "zh-CN" = "en-US",
 ): string {
+  const zh = locale === "zh-CN";
   const target = normalizeHelpTarget(args);
   if (target) {
     const entry = findSlashCommandHelpEntry(target);
-    if (entry) return formatSlashCommandHelpEntry(entry);
+    if (entry) return formatSlashCommandHelpEntry(entry, zh);
 
     const custom = findCustomCommandHelpEntry(target, customCommands);
-    if (custom) return formatCustomCommandHelpEntry(custom);
+    if (custom) return formatCustomCommandHelpEntry(custom, zh);
 
+    if (zh)
+      return `未知命令 /${target}。可用命令：${formatAvailableCommandNames(AVAILABLE_COMMANDS, customCommands)}`;
     return `Unknown slash command: /${target}. Available commands: ${formatAvailableCommandNames(AVAILABLE_COMMANDS, customCommands)}.`;
   }
 
   const lines = [
-    "Slash commands:",
-    ...SLASH_COMMAND_HELP_ENTRIES.map((entry) => `- ${entry.usage}: ${entry.summary}`),
+    zh ? "斜杠命令：" : "Slash commands:",
+    ...SLASH_COMMAND_HELP_ENTRIES.map(
+      (entry) => `- ${entry.usage}: ${zh ? entry.summaryZh : entry.summary}`,
+    ),
   ];
   if (customCommands && customCommands.commands.length > 0) {
     lines.push(
       "",
-      "Custom commands:",
+      zh ? "自定义命令：" : "Custom commands:",
       ...customCommands.commands.map(
         (command) =>
           `- /${command.name}${command.argumentHint ? ` ${command.argumentHint}` : ""}: ${command.description}`,
       ),
     );
   }
-  lines.push("", "Use /help <command> for details.");
+  lines.push("", zh ? "输入 /help <命令名> 查看详细用法。" : "Use /help <command> for details.");
   return lines.join("\n");
 }
 
@@ -303,12 +310,17 @@ function findSlashCommandHelpEntry(name: string): SlashCommandHelpEntry | undefi
   );
 }
 
-function formatSlashCommandHelpEntry(entry: SlashCommandHelpEntry): string {
+function formatSlashCommandHelpEntry(entry: SlashCommandHelpEntry, zh: boolean): string {
   const aliasLine =
     entry.aliases && entry.aliases.length > 0
-      ? [`Aliases: ${entry.aliases.map((alias) => `/${alias}`).join(", ")}`]
+      ? [`${zh ? "别名：" : "Aliases: "}${entry.aliases.map((alias) => `/${alias}`).join(", ")}`]
       : [];
-  return [entry.usage, entry.summary, ...aliasLine, ...entry.details].join("\n");
+  return [
+    entry.usage,
+    zh ? entry.summaryZh : entry.summary,
+    ...aliasLine,
+    ...(zh ? entry.detailsZh : entry.details),
+  ].join("\n");
 }
 
 function parseSkillCommandArgs(args: string): { skillName: string; task: string } | null {

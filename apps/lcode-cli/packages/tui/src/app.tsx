@@ -118,8 +118,8 @@ export function TuiApp({
     () => initialResult?.effortOptions ?? options.effortOptions ?? [],
   );
   const filteredSlashCommands = useMemo(
-    () => filterSlashCommands(draft, slashCommands),
-    [draft, slashCommands],
+    () => filterSlashCommands(draft, slashCommands, locale),
+    [draft, slashCommands, locale],
   );
   const effortCommand = useEffortCommandController(draft, effortOptions);
   const modelCommand = useModelCommandController(draft, options);

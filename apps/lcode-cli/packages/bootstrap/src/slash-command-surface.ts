@@ -1,15 +1,20 @@
-import { BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES, type LCodeSlashCommand } from "@lcode/shared";
+import {
+  BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES,
+  PLAN_SLASH_COMMAND_DESCRIPTION,
+  type LCodeSlashCommand,
+} from "@lcode/shared";
 
 export const APP_PROTOCOL_VISIBLE_BUILTIN_SLASH_COMMAND_NAMES = [
   "goal",
   "compact",
   "init",
+  "learn",
 ] as const;
 
 /** 仅供 App Composer 使用的命令，不扩展 CLI TUI/help surface。 */
 export const APP_PROTOCOL_APP_ONLY_BUILTIN_SLASH_COMMANDS = [
   {
-    description: "Switch to Plan mode and optionally send a task.",
+    description: PLAN_SLASH_COMMAND_DESCRIPTION["en-US"],
     inputHint: "/plan [task]",
     name: "plan",
     source: "builtin",

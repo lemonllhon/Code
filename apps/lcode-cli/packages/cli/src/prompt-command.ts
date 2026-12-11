@@ -3,7 +3,7 @@ import { createPhysicalRequestAccounting, goalAcceptanceSchema } from "@lcode/co
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
-  listCustomCommandsForPrompt,
+  formatPromptCommandHelp,
   routesToPromptCommandCenter,
   runPromptCommandCenterCommand,
 } from "./prompt-command-routing.js";
@@ -16,11 +16,7 @@ import { extname } from "node:path";
 import type { PresentationSurface } from "@lcode/core";
 import type { RunContext, GlobalOptions } from "./types/cli-runtime-types.js";
 import { loadBootstrapModule } from "./bootstrap-loader.js";
-import {
-  buildManualSkillPrompt,
-  formatSlashCommandHelp,
-  parseSlashCommand,
-} from "./command-center.js";
+import { buildManualSkillPrompt, parseSlashCommand } from "./command-center.js";
 import { loadCliDotenv } from "./env.js";
 import { createCliHeadlessBrowserRuntime } from "./headless-browser.js";
 import {
@@ -70,9 +66,7 @@ export const runPrompt = async (
 
   const slashCommand = parseSlashCommand(prompt);
   if (slashCommand?.type === "known" && slashCommand.name === "help") {
-    ctx.stdout.write(
-      `${formatSlashCommandHelp(slashCommand.args, await listCustomCommandsForPrompt(deps))}\n`,
-    );
+    ctx.stdout.write(`${await formatPromptCommandHelp(slashCommand.args, options, deps)}\n`);
     return 0;
   }
   if (slashCommand?.type === "known" && slashCommand.name === "skill" && !slashCommand.skillName) {

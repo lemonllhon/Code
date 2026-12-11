@@ -31,14 +31,21 @@ export {
 export function filterSlashCommands(
   draft: string,
   commands: readonly SlashCommand[],
+  locale = "en-US",
 ): readonly SlashCommand[] {
   if (!draft.startsWith("/") || /\s/.test(draft)) return [];
   const query = draft.slice(1).toLowerCase();
-  return commands.filter(
-    (command) =>
-      command.name.toLowerCase().includes(query) ||
-      command.aliases?.some((alias) => alias.toLowerCase().includes(query)),
-  );
+  return commands
+    .filter(
+      (command) =>
+        command.name.toLowerCase().includes(query) ||
+        command.aliases?.some((alias) => alias.toLowerCase().includes(query)),
+    )
+    .map((command) =>
+      locale === "zh-CN" && command.summaryZh
+        ? { ...command, summary: command.summaryZh }
+        : command,
+    );
 }
 
 export function reconcileSlashSelection(

@@ -54,12 +54,15 @@ export function findCustomCommandHelpEntry(
   return customCommands?.commands.find((command) => command.name === name);
 }
 
-export function formatCustomCommandHelpEntry(command: CommandCenterCustomCommand): string {
+export function formatCustomCommandHelpEntry(
+  command: CommandCenterCustomCommand,
+  zh = false,
+): string {
   return [
     `/${command.name}${command.argumentHint ? ` ${command.argumentHint}` : ""}`,
     command.description,
-    `Source: ${command.scope}/${command.source}`,
-    `Path: ${command.path}`,
+    `${zh ? "来源：" : "Source: "}${command.scope}/${command.source}`,
+    `${zh ? "路径：" : "Path: "}${command.path}`,
   ].join("\n");
 }
 

@@ -5,7 +5,7 @@ import type { IServiceAccessor } from "@lcode/services";
 import type { ConversationRow } from "@lcode/shared/lcode-protocol-v4";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
-import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { LCodeIntlProvider, useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { TabStoreProvider } from "@/features/app-shell/store/TabStoreProvider.js";
 import { useLCodeSessionStore } from "@/features/conversation/store/lcodeSessionStore.js";
@@ -25,8 +25,24 @@ const SLASH_COMMANDS = [
   { name: "review", description: "审查当前改动并指出潜在风险" },
   { name: "rename", description: "重命名当前会话标题" },
   { name: "reset", description: "重置当前会话上下文" },
-  { name: "compact", description: "压缩历史上下文" },
-  { name: "plan", description: "进入计划模式" },
+  { name: "compact", description: "Compact the current conversation with optional instructions." },
+  {
+    name: "learn",
+    description: "Save a lasting project or directory rule to AGENTS.md.",
+    source: "builtin" as const,
+  },
+  { name: "help", description: "Custom help description", source: "custom" as const },
+  {
+    name: "goal",
+    description: "Show or set the current session goal.",
+    source: "builtin" as const,
+  },
+  {
+    name: "init",
+    description: "Create or update workspace AGENTS.md instructions.",
+    source: "builtin" as const,
+  },
+  { name: "plan", description: "Switch to Plan mode and optionally send a task." },
 ];
 
 const SKILL_CATALOG = [
@@ -242,6 +258,7 @@ function buildFixtureRows(count: number): ConversationRow[] {
 }
 
 function Fixture() {
+  const { locale, setLocale } = useLCodeIntl();
   const [rows, setRows] = useState<ConversationRow[]>(() => buildFixtureRows(turnCount));
   const [composerText, setComposerText] = useState("");
   const rowContext = useMemo(
@@ -261,6 +278,12 @@ function Fixture() {
         className="flex h-12 shrink-0 items-center justify-between border-b border-border bg-background px-4"
       >
         <span className="font-medium">LCode Workspace Header</span>
+        <button
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setLocale(locale === "zh-CN" ? "en-US" : "zh-CN")}
+        >
+          Switch language
+        </button>
         <span data-testid="fixture-composer-draft">{composerText}</span>
       </header>
       <main className="@container/conversation relative flex min-h-0 flex-1 flex-col">

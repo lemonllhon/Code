@@ -1,6 +1,8 @@
 export type BuiltinLCodeSlashCommandHelpEntry = {
   aliases?: readonly string[];
   details: readonly string[];
+  detailsZh: readonly string[];
+  summaryZh: string;
   name: string;
   summary: string;
   usage: string;
@@ -14,6 +16,8 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Pass a command name with or without the leading slash for command-specific help.",
       ],
       name: "help",
+      summaryZh: "查看斜杠命令帮助。",
+      detailsZh: ["在本地显示帮助。输入命令名称可查看具体用法，名称可带斜杠。"],
       summary: "Show this slash command help.",
       usage: "/help [command]",
     },
@@ -24,6 +28,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Manual API key variants accept the API key as an argument.",
       ],
       name: "login",
+      summaryZh: "配置 Coding Plan 服务商。",
+      detailsZh: [
+        "单独输入可打开服务商选择器。Z.ai 和 BigModel 支持浏览器登录，授权后保存凭据并刷新模型。手动配置时可将 API 密钥作为参数。",
+      ],
       summary: "Set up a Coding Plan provider.",
       usage:
         "/login [zai-coding-plan|bigmodel-coding-plan|zai-coding-plan-api-key <api-key>|bigmodel-coding-plan-api-key <api-key>]",
@@ -31,12 +39,16 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
     {
       details: ["Deletes Z.ai OAuth credentials from the shared LCode credential store."],
       name: "logout",
+      summaryZh: "退出 Coding Plan 并移除本地登录凭据。",
+      detailsZh: ["从 LCode 共享凭据存储中删除 Z.ai 的 OAuth 登录凭据。"],
       summary: "Remove the shared Z.ai login credentials.",
       usage: "/logout",
     },
     {
       details: ["Runs the core manual compaction path and forwards optional summary instructions."],
       name: "compact",
+      summaryZh: "压缩当前对话，可指定摘要要保留的内容。",
+      detailsZh: ["手动压缩上下文时，会一并传入你提供的摘要要求。"],
       summary: "Compact the current conversation with optional instructions.",
       usage: "/compact [instructions]",
     },
@@ -47,8 +59,24 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "This command targets the workspace root, not the user default ~/.lcode/AGENTS.md.",
       ],
       name: "init",
+      summaryZh: "创建或更新工作区的 AGENTS.md。",
+      detailsZh: [
+        "检查当前工作区并在根目录创建说明文件。已有 AGENTS.md 时，仅编辑需要调整的内容。",
+      ],
       summary: "Create or update workspace AGENTS.md instructions.",
       usage: "/init [notes]",
+    },
+    {
+      details: [
+        "Give a lasting rule and its project or directory. With no arguments, review candidates from this chat before saving.",
+      ],
+      name: "learn",
+      summaryZh: "将长期适用的项目或目录规则写入 AGENTS.md。",
+      detailsZh: [
+        "输入规则和适用目录即可请求保存。单独输入 /learn 可先从当前对话提炼候选规则，再选择要保存的条目。",
+      ],
+      summary: "Save a lasting project or directory rule to AGENTS.md.",
+      usage: "/learn [rule]",
     },
     {
       details: [
@@ -56,6 +84,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use status, resume, or stop to manage the latest or a named workflow run.",
       ],
       name: "expert",
+      summaryZh: "运行或管理专家工作流。",
+      detailsZh: [
+        "提供任务时以 yolo 模式启动可持续运行的专家工作流。用 status、resume 或 stop 管理最近一次或指定的运行。",
+      ],
       summary: "Run or manage the expert workflow.",
       usage: "/expert [status|resume|stop|<task>]",
     },
@@ -67,6 +99,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use a listed level to switch the current session reasoning effort.",
       ],
       name: "effort",
+      summaryZh: "查看或切换当前会话的推理档位。",
+      detailsZh: [
+        "在输入框键入 /effort 或 /variant 可查看建议。单独提交或使用 list 可列出当前和可选档位，提供档位名称即可切换。",
+      ],
       summary: "Show or switch the current session reasoning effort.",
       usage: "/effort [list|<level>]",
     },
@@ -77,6 +113,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "resume asks the server; a run the server refuses reports the structured reason.",
       ],
       name: "dwf",
+      summaryZh: "查看、取消或恢复动态工作流。",
+      detailsZh: [
+        "列表显示服务端报告的状态。cancel 未指定 ID 时会取消唯一正在运行的任务，存在多项时列出候选。resume 按运行 ID 恢复，失败时显示原因。",
+      ],
       summary: "List, cancel, or resume dynamic workflow runs.",
       usage: "/dwf [list|cancel [runId]|resume <runId>]",
     },
@@ -86,6 +126,8 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use latest or a specific checkpoint id to bypass the picker.",
       ],
       name: "fork",
+      summaryZh: "从工作区检查点创建新会话。",
+      detailsZh: ["单独输入可打开检查点选择器，也可指定 latest 或检查点 ID。"],
       summary: "Fork a new session from a workspace checkpoint.",
       usage: "/fork [latest|checkpointId]",
     },
@@ -96,6 +138,8 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use auto, en-US, or zh-CN to switch and persist the UI locale.",
       ],
       name: "locale",
+      summaryZh: "查看或切换界面语言。",
+      detailsZh: ["单独输入可查看当前语言。使用 auto、en-US 或 zh-CN 切换并保存语言设置。"],
       summary: "Show or switch the UI locale.",
       usage: "/locale [auto|en-US|zh-CN]",
     },
@@ -105,6 +149,8 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use connect or disconnect with a configured server name to manage the session connection.",
       ],
       name: "mcp",
+      summaryZh: "查看或管理已配置的 MCP 服务。",
+      detailsZh: ["默认列出服务状态。使用 connect 或 disconnect 加服务名，可管理当前会话的连接。"],
       summary: "Show or manage configured MCP servers.",
       usage: "/mcp [list|status|connect <server>|disconnect <server>]",
     },
@@ -117,6 +163,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Plugin capability changes apply to new sessions.",
       ],
       name: "plugins",
+      summaryZh: "打开插件管理器。",
+      detailsZh: [
+        "列表用 ✓ 和 ○ 标记启用和停用的插件。使用 enable 或 disable 加插件 ID 保存设置，新会话会使用更新后的插件能力。",
+      ],
       summary: "Open the plugin manager.",
       usage: "/plugins [list|enable <plugin>|disable <plugin>]",
     },
@@ -128,6 +178,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Picker rows and explicit input submit /mode <mode> commands.",
       ],
       name: "mode",
+      summaryZh: "查看或切换当前权限模式。",
+      detailsZh: [
+        "终端输入框支持选择模式。单独提交可查看当前模式，输入 plan、build、edit 或 yolo 可切换。",
+      ],
       summary: "Show or switch the current permission mode.",
       usage: "/mode [plan|build|edit|yolo]",
     },
@@ -137,6 +191,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use a provider/model id to select a model with its default reasoning effort; use /effort to change the effort.",
       ],
       name: "model",
+      summaryZh: "查看或切换当前会话的模型。",
+      detailsZh: [
+        "单独输入或使用 list 查看模型。提供 provider/model 可按默认推理档位切换模型，随后可用 /effort 调整档位。",
+      ],
       summary: "Show or switch the current session model.",
       usage: "/model [list|provider/model]",
     },
@@ -144,6 +202,8 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
       aliases: ["clear"],
       details: ["Starts a fresh root session and resets the TUI session projection."],
       name: "new",
+      summaryZh: "在终端中新建会话。",
+      detailsZh: ["创建新的根会话并重置终端会话视图。"],
       summary: "Start a fresh session in the TUI.",
       usage: "/new",
     },
@@ -155,6 +215,8 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "/continue resumes the latest root session for the current directory.",
       ],
       name: "resume",
+      summaryZh: "恢复已保存的会话。",
+      detailsZh: ["单独输入可选择会话，也可提供会话 ID。/continue 会恢复当前目录最近的根会话。"],
       summary: "Resume a saved session.",
       usage: "/resume [sessionId]",
     },
@@ -164,6 +226,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use status to show the latest checkpoint, or latest/a checkpoint id to restore directly.",
       ],
       name: "rewind",
+      summaryZh: "查看或恢复工作区检查点。",
+      detailsZh: [
+        "单独输入可选择检查点，status 显示最新检查点。使用 latest 或检查点 ID 可直接恢复。",
+      ],
       summary: "Inspect or restore workspace checkpoints.",
       usage: "/rewind [latest|checkpointId]",
     },
@@ -173,6 +239,10 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "With a name, rewrites the next prompt so the Skill tool must load that skill first.",
       ],
       name: "skill",
+      summaryZh: "列出技能，或为下一次请求指定技能。",
+      detailsZh: [
+        "单独输入可列出当前工作目录的可用技能。提供技能名称后，Agent 会先加载该技能再处理任务。",
+      ],
       summary: "List skills, or force the next prompt to load one.",
       usage: "/skill [<skill-name> [task]]",
     },
@@ -184,18 +254,37 @@ export const BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinLCodeSlas
         "Use pause, resume, or clear to manage the current goal.",
       ],
       name: "goal",
+      summaryZh: "查看或设置当前会话目标。",
+      detailsZh: [
+        "单独输入可查看目标。输入新目标或使用 replace 可替换现有目标，pause、resume 和 clear 分别用于暂停、恢复和清除目标。",
+      ],
       summary: "Show or set the current session goal.",
       usage: "/goal [pause|resume|clear|replace <objective>|<objective>]",
     },
     {
       details: [
-        "Shows current Git auto-backup status and configuration.",
-        "Use configure to set up Alibaba Cloud OSS credentials interactively.",
-        "Use enable or disable to toggle automatic backups.",
-        "Use run to trigger an immediate backup of the current workspace.",
+        "Open Settings → Data & Statistics → Automatic Backup to check status, manage the schedule or back up now.",
       ],
       name: "backup",
-      summary: "Manage Git auto-backup to Alibaba Cloud OSS.",
+      summaryZh: "打开 Git 自动备份设置指引。",
+      detailsZh: ["在设置的「数据与统计 → 自动备份」中查看状态、管理计划或立即备份。"],
+      summary: "Find Git automatic backup settings.",
       usage: "/backup [status|configure|enable|disable|run]",
     },
   ] as const;
+
+export const PLAN_SLASH_COMMAND_DESCRIPTION = {
+  "en-US": "Switch to Plan mode and optionally send a task.",
+  "zh-CN": "切换到计划模式，可同时提交任务。",
+} as const;
+
+export function builtinSlashCommandDescription(
+  name: string,
+  locale: "en-US" | "zh-CN",
+): string | undefined {
+  if (name === "plan") return PLAN_SLASH_COMMAND_DESCRIPTION[locale];
+  const entry = BUILTIN_LCODE_SLASH_COMMAND_HELP_ENTRIES.find(
+    (item) => item.name === name || item.aliases?.includes(name),
+  );
+  return locale === "zh-CN" ? entry?.summaryZh : entry?.summary;
+}

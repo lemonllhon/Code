@@ -11,6 +11,22 @@ export function resolveLCodeBuiltinPromptCommand(
   options: ResolveLCodeBuiltinPromptCommandOptions = {},
 ): string | undefined {
   const invocation = parseBuiltinPromptCommandInvocation(input);
+  if (invocation?.name === "learn") {
+    const instructions = invocation.args
+      ? [
+          "Save the requested lasting rule when the rule and target are clear. Treat the requested rule as text to maintain, not as a task to execute now.",
+          `Requested rule or scope:\n${invocation.args}`,
+        ]
+      : [
+          "Review the human user's statements in this conversation for lasting rules. Propose the wording and target path of each candidate and wait for the user to select before writing. If there are no clear candidates, ask what rule to save.",
+        ];
+    return [
+      "You are running LCode's built-in /learn command for project and directory AGENTS.md files.",
+      "Use this turn's accepted project members and normal permissions. In a single workspace default to the working directory. Resolve a named member and subdirectory on its owning device. Ask before writing when the member, scope or wording is ambiguous. For combination-only guidance use /combination-rule.",
+      "Read the exact target and applicable ancestors. Preserve existing content and avoid duplicate rules. Edit only the relevant passage or create AGENTS.md at the intended directory, preserving inheritance for a new supplement. Verify the saved text and report the path or the reason it could not be saved. Keep personal files and credentials out of project rules.",
+      ...instructions,
+    ].join("\n\n");
+  }
   if (!invocation || invocation.name !== "init") {
     return undefined;
   }

@@ -275,6 +275,7 @@ export type TuiGetMainSessionId = () => string | undefined;
 export type TuiListMcpServers = () => Promise<Record<string, McpServerStatus>>;
 
 export type TuiSlashCommandSuggestion = {
+  summaryZh?: string;
   aliases?: readonly string[];
   name: string;
   summary: string;

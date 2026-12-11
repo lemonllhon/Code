@@ -2,6 +2,7 @@
  * slashCommandHelpers — 纯函数辅助工具，供 SlashCommandPlugin.tsx 使用
  */
 import { $getRoot, $getSelection, $isRangeSelection, $isTextNode } from "lexical";
+import { builtinSlashCommandDescription } from "@lcode/shared";
 import type { AgentSummary, Locale, SkillSummary, LCodeSlashCommand } from "@lcode/shared";
 import type { MentionItem } from "@/features/composer/mentions/mentionTypes.js";
 import { mapSubagentsToMentionItemsForTest } from "@/features/composer/mentions/providers/subagentsMentionProvider.js";
@@ -83,7 +84,10 @@ export function normalizeSlashCommandValue(name: string): string {
   return name.trim().replace(/^\/+/, "");
 }
 
-export function buildSlashSuggestions(commands: LCodeSlashCommand[]): PromptInputSuggestionItem[] {
+export function buildSlashSuggestions(
+  commands: LCodeSlashCommand[],
+  locale: Locale,
+): PromptInputSuggestionItem[] {
   return commands.flatMap((command) => {
     const value = normalizeSlashCommandValue(command.name);
     // UI 曾同时维护内建白名单、GLM `/goal` fallback 和 v4 追加目录，
@@ -92,14 +96,27 @@ export function buildSlashSuggestions(commands: LCodeSlashCommand[]): PromptInpu
     if (!value) {
       return [];
     }
+    // 旧端可能缺少 source。仅已知内置命令跟随界面语言，自定义说明归命令作者维护。
+    const description =
+      command.source === "custom"
+        ? command.description
+        : (builtinSlashCommandDescription(value.toLowerCase(), locale) ?? command.description);
     return [
       {
         id: `slash:${value}`,
         trigger: "/",
         value,
         label: command.inputHint?.trim() || `/${value}`,
-        description: command.description,
-        keywords: [...new Set([value, command.name, command.description, command.inputHint ?? ""])],
+        description,
+        keywords: [
+          ...new Set([
+            value,
+            command.name,
+            description,
+            command.description,
+            command.inputHint ?? "",
+          ]),
+        ],
       },
     ];
   });

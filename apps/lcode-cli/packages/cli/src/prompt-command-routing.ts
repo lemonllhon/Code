@@ -1,7 +1,13 @@
 import { formatJson } from "@lcode/core";
 import type { RunContext, GlobalOptions } from "./types/cli-runtime-types.js";
 import { loadBootstrapModule } from "./bootstrap-loader.js";
-import { createCommandCenter, type CommandCenterApp, type SlashCommand } from "./command-center.js";
+import { resolveTuiStartupLocale } from "./tui-startup-locale.js";
+import {
+  formatSlashCommandHelp,
+  createCommandCenter,
+  type CommandCenterApp,
+  type SlashCommand,
+} from "./command-center.js";
 import type { CliPermissionMode, ModeCapableApp, RunDependencies } from "./cli-types.js";
 import { wantsJsonSummary } from "./prompt-output.js";
 
@@ -116,7 +122,20 @@ export async function runPromptCommandCenterCommand(
   return 0;
 }
 
-export async function listCustomCommandsForPrompt(deps: RunDependencies) {
+export async function formatPromptCommandHelp(
+  args: string,
+  options: GlobalOptions,
+  deps: RunDependencies,
+) {
+  const locale = resolveTuiStartupLocale({
+    deps,
+    options,
+    workingDirectory: (deps.cwd ?? process.cwd)(),
+  });
+  return formatSlashCommandHelp(args, await listCustomCommandsForPrompt(deps), locale);
+}
+
+async function listCustomCommandsForPrompt(deps: RunDependencies) {
   const env = deps.env ?? process.env;
   const workingDirectory = (deps.cwd ?? process.cwd)();
   if (deps.listCustomCommands) {

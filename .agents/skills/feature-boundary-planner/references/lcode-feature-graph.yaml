@@ -1330,7 +1330,7 @@ nodes:
   - id: capability.automatic-directory-instructions
     kind: capability
     label: Automatic project and member directory instructions and maintenance
-    aliases: [AGENTS.md, 自动应用规则, 参与目录规则, /combination-rule, directory rules]
+    aliases: [AGENTS.md, 自动应用规则, 参与目录规则, /learn, /combination-rule, directory rules]
     codeSeeds:
       - file: packages/ui/src/features/settings/prompts-memory/ProjectInstructionSources.tsx
         symbol: ProjectInstructionSources
