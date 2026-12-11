@@ -9,6 +9,7 @@ export function activeReviewWindowMessages(
   window: SessionTranscriptWindow,
   session: SessionInfo,
   boundaryMessageId: string,
+  projection: "latest-turn" | "before-command" = "latest-turn",
 ): MessageWithParts[] | undefined {
   if (
     !window.boundaryFound ||
@@ -47,6 +48,14 @@ export function activeReviewWindowMessages(
         } else {
           if (window.branchCutBeforeWindow) return undefined;
           active = messages.slice(cut + 1);
+          // 手动整理需要回退明确保留的原文；cut 之前未被保留的消息仍属于废弃分支。
+          if (projection === "before-command" && revert.keptMessageIDs) {
+            const kept = new Set(revert.keptMessageIDs);
+            active = [
+              ...messages.slice(0, cut).filter((message) => kept.has(message.info.id)),
+              ...active,
+            ];
+          }
         }
       } else if (revert.createdMessageID) {
         const created = messages.findIndex(
@@ -65,6 +74,8 @@ export function activeReviewWindowMessages(
     }
   }
   if (active.at(-1)?.info.id !== boundaryMessageId) return undefined;
+  // 命令审阅原始会话，压缩标记留给轮次过滤器切断派生续写；后台仍只看最近活动后缀。
+  if (projection === "before-command") return active;
   const compactIndex = active.findLastIndex((message) =>
     message.parts.some(isActiveCompactionBoundaryPart),
   );
@@ -74,6 +85,7 @@ export function activeReviewWindowMessages(
 }
 
 export function isDerivedSummary(message: MessageWithParts): boolean {
+  if (message.info.semantics?.kind === "compact_summary") return true;
   if (message.parts.some((part) => part.type === "compaction")) return true;
   return message.info.role === "assistant"
     ? message.info.summary === true

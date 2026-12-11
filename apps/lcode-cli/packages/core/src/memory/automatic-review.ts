@@ -12,7 +12,7 @@ import {
 import type { ToolExecutionContext } from "../tool/types.js";
 import { generateMemoryReviewDraft } from "./review-generation.js";
 import { runAutomaticReviewSegments } from "./automatic-review-segments.js";
-import { MemoryReviewError, throwIfReviewAborted } from "./review-common.js";
+import { MemoryReviewError, runReviewModelPhase, throwIfReviewAborted } from "./review-common.js";
 import { readValidatedMemoryReviewSources } from "./review-validation.js";
 import { verifyMemoryReviewDraft } from "./review-verification.js";
 import {
@@ -100,7 +100,9 @@ async function applyAutomaticMemoryReview(input: {
         }
       : context;
   const draft = ProjectMemoryReviewDraftSchema.parse(
-    await generateMemoryReviewDraft({ ...input, context: phaseContext() }),
+    await runReviewModelPhase("generation", () =>
+      generateMemoryReviewDraft({ ...input, context: phaseContext() }),
+    ),
   );
   if (draft.items.length === 0) {
     return {
@@ -116,7 +118,9 @@ async function applyAutomaticMemoryReview(input: {
   // 第二次请求只有冻结候选和实际来源，不继承生成者的对话/推理；模型没有写端口。
   context.observeMemoryReviewPhase?.("verification");
   const verification = ProjectMemoryVerificationSchema.parse(
-    await verifyMemoryReviewDraft({ draft, context: phaseContext() }),
+    await runReviewModelPhase("verification", () =>
+      verifyMemoryReviewDraft({ draft, context: phaseContext() }),
+    ),
   );
   const ids = new Set(draft.items.map((item) => item.id));
   const accepted = new Set(verification.acceptedItemIds);

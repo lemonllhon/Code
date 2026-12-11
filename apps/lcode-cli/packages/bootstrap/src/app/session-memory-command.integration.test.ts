@@ -18,10 +18,13 @@ import { listProtocolSlashCommands } from "../lcode-protocol/slash-commands.js";
 for (const scenario of [
   "success",
   "fallback",
+  "rewind",
   "disabled",
   "generation",
   "verification",
   "context",
+  "source",
+  "verification-source",
 ] as const) {
   const enabled = scenario !== "disabled";
   test(`a submitted /memory command returns a durable receipt (${scenario})`, async () => {
@@ -67,6 +70,8 @@ for (const scenario of [
         assert.ok(
           data.sources.some((source: { content: string }) => source.content.includes(note)),
         );
+        if (scenario === "rewind")
+          assert.doesNotMatch(JSON.stringify(data.sources), /RETRACTED_NOTE/);
         // 重现辅助模型用完整个 4096 档预算推理、没有正文的响应。
         if (req.options!.maxOutputTokens! <= 4096 || (data.items && scenario === "verification")) {
           return {
@@ -155,7 +160,33 @@ for (const scenario of [
       await runtime.executeTurn(note, undefined, {
         modelExecution: { memoryExtraction: "skip", selectionScope: "execution" },
       });
+      if (scenario === "rewind") {
+        const kept = await store.messages({ sessionID: sessionId });
+        await runtime.executeTurn("RETRACTED_NOTE", undefined, {
+          modelExecution: { memoryExtraction: "skip", selectionScope: "execution" },
+        });
+        const history = await store.messages({ sessionID: sessionId });
+        await store.setRevert({
+          sessionID: sessionId,
+          revert: {
+            messageID: kept.at(-1)!.info.id,
+            keptMessageIDs: kept.map((message) => message.info.id),
+            targetMessageID: history[kept.length]!.info.id,
+            branchCutAfterMessageID: history.at(-1)!.info.id,
+            branchGeneration: 1,
+          },
+        });
+      }
       phase = "review";
+      if (scenario === "source" || scenario === "verification-source") {
+        const read = store.readTranscriptWindow.bind(store);
+        store.readTranscriptWindow = async (input) => {
+          const window = await read(input);
+          return scenario === "verification-source" && !defaults.length
+            ? window
+            : { ...window, boundaryFound: false };
+        };
+      }
       const live = new ProductProjection(sessionId, "memory-command-test");
       const off = runtime.subscribeEvents({
         onSessionEvent: async (event) => {
@@ -169,7 +200,17 @@ for (const scenario of [
         "receipt appears in the live chat",
       );
       const memoryPath = join(root, ".lcode", "memory", "release-checks.md");
-      if (scenario === "generation" || scenario === "verification" || scenario === "context") {
+      if (scenario === "source" || scenario === "verification-source") {
+        assert.match(response, scenario === "source" ? /候选生成/ : /独立核验/);
+        assert.match(response, /证据/);
+        assert.match(response, /未保存/);
+        assert.deepEqual(defaults, scenario === "source" ? [] : [false]);
+        await assert.rejects(readFile(memoryPath), { code: "ENOENT" });
+      } else if (
+        scenario === "generation" ||
+        scenario === "verification" ||
+        scenario === "context"
+      ) {
         assert.match(response, scenario === "verification" ? /独立核验/ : /候选生成/);
         assert.match(response, scenario === "context" ? /上下文/ : /输出上限/);
         assert.match(response, /未保存/);

@@ -80,3 +80,46 @@ test("session command fits each phase's output to its encoded request and the co
     assert.ok(request.options!.maxOutputTokens! <= remaining);
   }
 });
+
+test("manual review after rewind and compaction reads retained originals at every stage", async () => {
+  const h = fixture();
+  const [fact, discarded, command] = h.transcripts.get(REVIEW_CURRENT_SESSION)!;
+  const compact = reviewMessage(REVIEW_CURRENT_SESSION, "DERIVED_SUMMARY", "compact");
+  compact.parts.push({ ...compact.parts[0]!, type: "compaction", auto: true });
+  const continuation = reviewMessage(
+    REVIEW_CURRENT_SESSION,
+    "UNANCHORED_CONTINUATION",
+    "continuation",
+  );
+  const reply = {
+    ...continuation,
+    info: { ...continuation.info, role: "assistant" },
+  } as typeof continuation;
+  const cut = reviewMessage(REVIEW_CURRENT_SESSION, "DISCARDED_CUT", "cut");
+  h.transcripts.set(REVIEW_CURRENT_SESSION, [fact!, compact, reply, discarded!, cut, command!]);
+  h.sessions.get(REVIEW_CURRENT_SESSION)!.revert = {
+    messageID: reply.info.id,
+    targetMessageID: discarded!.info.id,
+    keptMessageIDs: [fact!.info.id, compact.info.id, reply.info.id],
+    branchCutAfterMessageID: cut.info.id,
+    branchGeneration: 1,
+  };
+  h.state.reply = oneReviewItem;
+  const draft = await generateMemoryReviewDraft({ query: "release", context: h.context });
+  assert.equal(draft.items.length, 1);
+  h.state.reply = () => reviewDecisionResponse(draft);
+  await verifyMemoryReviewDraft({ draft, context: h.context });
+  await validateMemoryReviewSources({ sources: draft.sources, context: h.context });
+  for (const request of h.requests) {
+    assert.match(JSON.stringify(request), /shared release manifest/);
+    assert.doesNotMatch(
+      JSON.stringify(request),
+      /Review both manifests|DISCARDED_CUT|DERIVED_SUMMARY|UNANCHORED_CONTINUATION|command-only-text/,
+    );
+  }
+  h.sessions.get(REVIEW_CURRENT_SESSION)!.revert!.branchGeneration = 2;
+  await assert.rejects(
+    validateMemoryReviewSources({ sources: draft.sources, context: h.context }),
+    { code: "stale_source" },
+  );
+});

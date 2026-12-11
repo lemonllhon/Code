@@ -136,9 +136,13 @@ function sessionMemoryReceipt(result: ToolExecutionResult | undefined, english: 
     const { phase, reason } = failure.data;
     if (english) {
       const stage = phase === "generation" ? "Candidate generation" : "Independent verification";
+      if (reason === "source_unavailable")
+        return `${stage} stopped because the review evidence could not be read or verified within the current scope. No project memory was saved.`;
       return `${stage} stopped because ${reason === "output_truncated" ? "the model reached its output limit" : "the model context was full"}. No project memory was saved.`;
     }
     const stage = phase === "generation" ? "候选生成" : "独立核验";
+    if (reason === "source_unavailable")
+      return `${stage}阶段无法读取或确认当前范围内的证据，本次未保存项目记忆。`;
     return `${stage}阶段${reason === "output_truncated" ? "达到模型输出上限" : "的模型上下文空间不足"}，本次未保存项目记忆。`;
   }
   const review = MemoryReviewResultSchema.parse(result.output);

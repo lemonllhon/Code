@@ -146,7 +146,7 @@ export const InterruptedMemoryReviewSchema = z
   .object({
     status: z.literal("interrupted"),
     phase: z.enum(["generation", "verification"]),
-    reason: z.enum(["output_truncated", "context_exhausted"]),
+    reason: z.enum(["output_truncated", "context_exhausted", "source_unavailable"]),
   })
   .strict();
 export const MemoryReviewOutputSchema = z.union([

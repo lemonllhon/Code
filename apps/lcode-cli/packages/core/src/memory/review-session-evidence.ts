@@ -185,7 +185,12 @@ export async function readReviewSessionEvidence(
   if (snapshot.truncated) return undefined;
   let activeMessages: MessageWithParts[] | undefined;
   if (window)
-    activeMessages = activeReviewWindowMessages(window, snapshot.session, boundaryMessageId!);
+    activeMessages = activeReviewWindowMessages(
+      window,
+      snapshot.session,
+      boundaryMessageId!,
+      projection,
+    );
   else {
     assertBranchSelectionAvailable(snapshot.messages, snapshot.session);
     activeMessages = activeSessionMessagesForSession(snapshot.messages, snapshot.session);
@@ -215,7 +220,12 @@ export async function readReviewSessionEvidence(
     }).searchText.length > 0;
   // 旧notice可能缺synthetic标志；先按统一可见性排除，不能让它重新开启未采用提案的assistant后缀。
   const trustedBoundaries = boundedMessages
-    .filter((message) => message.info.role !== "user" || isRealUser(message))
+    .filter(
+      (message) =>
+        message.info.role !== "user" ||
+        isRealUser(message) ||
+        (projection === "before-command" && isDerivedSummary(message)),
+    )
     .map((message) => {
       // 当前create尚未形成提案，不能把自己的running工具当旧复盘轮剔除真实用户请求。
       // 只豁免可信执行context的精确call；完成项、其他call和其他session仍保持隔离。

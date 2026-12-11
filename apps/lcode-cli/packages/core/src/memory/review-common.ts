@@ -69,6 +69,20 @@ export class MemoryReviewError extends Error {
   }
 }
 
+/** 只标注提交前的证据读取失败，不能把提交阶段的异常报告为零写入。 */
+export async function runReviewModelPhase<T>(
+  phase: "generation" | "verification",
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof MemoryReviewError && error.code === "source_unavailable" && !error.phase)
+      throw new MemoryReviewError(error.code, phase, error.reason, error.budget);
+    throw error;
+  }
+}
+
 export interface FrozenReviewSource {
   source: ProjectMemoryReviewSource;
   content: string;

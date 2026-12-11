@@ -11,6 +11,7 @@ import {
   type MessageWithParts,
   type ToolPart,
 } from "@lcode/contracts";
+import { isDerivedSummary } from "./review-session-window.js";
 import { resolveContainedMemoryFilePath } from "./memory-file-path.js";
 import { formatMemoryManifest } from "./recall/manifest.js";
 import type { MemoryManifestEntry } from "./recall/types.js";
@@ -124,6 +125,12 @@ export function messagesOutsideMemoryReviewTurns(
   let start = 0;
   let skip = true;
   for (const message of messages) {
+    // 摘要不作证据，其后的助手续写也不能借用压缩前的用户发言重新取得来源资格。
+    if (isDerivedSummary(message)) {
+      start = kept.length;
+      skip = true;
+      continue;
+    }
     if (isRealUserReviewBoundary(message)) {
       start = kept.length;
       skip = message.parts.some(

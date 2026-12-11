@@ -131,13 +131,13 @@ export const memoryReviewToolEntry: ToolEntry = {
             : context,
       });
     } catch (error) {
-      // 只把提交前已知的预算中断投影为命令回执；取消和写入错误保留原语义。
+      // 只把提交前已知的预算或证据中断投影为命令回执；取消和写入错误保留原语义。
       if (
         context.sessionMemoryCommandId &&
         error instanceof MemoryReviewError &&
         (error.phase === "generation" || error.phase === "verification")
       ) {
-        if (error.code === "output_truncated")
+        if (error.code === "output_truncated" || error.code === "source_unavailable")
           return { status: "interrupted", phase: error.phase, reason: error.code };
         if (error.code === "budget_exceeded" && error.reason === "model-context")
           return { status: "interrupted", phase: error.phase, reason: "context_exhausted" };
