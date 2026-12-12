@@ -192,6 +192,14 @@ export function ProviderUsageRequests({
                   {request.totalTokens === null
                     ? m("unknown")
                     : formatCompactNumber(locale, request.totalTokens)}
+                  {request.chargedCredits !== undefined && (
+                    <div className="text-foreground-subtle">
+                      {intl.formatMessage(
+                        { id: "settings.oauthUsage.chargedCredits" },
+                        { amount: String(request.chargedCredits) },
+                      )}
+                    </div>
+                  )}
                 </DataTableCell>
                 <DataTableCell className="whitespace-nowrap px-2 font-mono tabular-nums">
                   {request.durationMs === null

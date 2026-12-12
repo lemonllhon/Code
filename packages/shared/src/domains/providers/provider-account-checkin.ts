@@ -16,6 +16,14 @@ export const providerCheckinReplySchema = z
     credit: z.number().finite().nonnegative().optional(),
     streak: z.number().int().nonnegative().optional(),
     validUntil: z.string().datetime({ offset: true }).optional(),
+    vendorFailure: z
+      .object({
+        stage: z.enum(["status", "claim"]),
+        code: z.string().regex(/^\d{1,10}$/u),
+        source: z.enum(["http", "vendor"]),
+      })
+      .strict()
+      .optional(),
     effects: z
       .object({
         quotaChanged: z.boolean().optional(),

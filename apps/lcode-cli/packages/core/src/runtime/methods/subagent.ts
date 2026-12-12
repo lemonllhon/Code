@@ -1,4 +1,7 @@
-import { constructChildRuntimeWithPorts } from "../helpers/child-runtime-construction.js";
+import {
+  constructChildRuntimeWithPorts,
+  settleChildRuntime,
+} from "../helpers/child-runtime-construction.js";
 /* eslint-disable max-lines -- subagent runtime wiring 集中衔接 child runtime、tool pool、权限、MCP 与 activity watchdog，拆分需单独迁移。 */
 import {
   MEMORY_HISTORY_TOOL_NAME,
@@ -505,6 +508,7 @@ export function createDefaultSubagentPort(
         traceContext: request.traceContext,
       });
 
+      let executionFailed = false;
       try {
         const resumesExistingChild = request.resumeFromStore === true;
         if (resumesExistingChild) {
@@ -555,23 +559,17 @@ export function createDefaultSubagentPort(
           return { ...turnResult, observedFiles };
         }
         return turnResult;
+      } catch (error) {
+        executionFailed = true;
+        throw error;
       } finally {
-        const cancelled = options?.signal?.aborted === true;
-        childRuntime.sealBackgroundTaskNotifications({
-          reason: cancelled ? "subagent_cancelled" : "subagent_terminal",
-          traceContext: request.traceContext,
-        });
-        try {
-          if (cancelled) {
-            await childRuntime.cancelRunningRuntimeBackgroundTasks({
-              reason: "subagent_cancelled",
-              traceContext: request.traceContext,
-            });
-          }
-        } finally {
-          // 完成后 SendMessage 会创建新的 child runtime；旧 lease 先收口，借用的 MCP 不关闭。
-          await childRuntime.closeBrowserSession();
-        }
+        await settleChildRuntime(
+          childRuntime,
+          request.traceContext,
+          options?.signal?.aborted === true,
+          executionFailed,
+          this.logger,
+        );
       }
     },
   });

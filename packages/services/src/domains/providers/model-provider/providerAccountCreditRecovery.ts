@@ -23,6 +23,29 @@ const complete = (cached: Cached) =>
   !cached.value.partial &&
   cached.value.windows.every((w) => !w.quality || w.quality === "fresh");
 
+/** 只使用被拒账号在 1113 之后发起的完整 Coding Plan 读数，避免已在途的旧额度解除冷却。 */
+export function recoverZcodePlan(
+  owner: RoutingRecovery,
+  key: string,
+  cached: Cached,
+  now: number,
+): void {
+  const hint = owner.recoveryHint(key);
+  if (
+    !hint?.startsWith("zcode-plan:") ||
+    !complete(cached) ||
+    !cached?.readStartedAt ||
+    cached.readStartedAt <= Number(hint.slice("zcode-plan:".length))
+  )
+    return;
+  const limits = cached.value.windows.filter((w) => w.id.startsWith("zcode-coding-limit-"));
+  if (
+    limits.length &&
+    limits.every((w) => available(w) && (!w.resetAt || Date.parse(w.resetAt) > now))
+  )
+    owner.recover(key, hint);
+}
+
 /** 保存拒绝时的权威读数版本；新版本本身不证明恢复，必须存在真实的窗口/余额变化。 */
 export function codexCreditHint(cached: Cached): string | undefined {
   if (!complete(cached)) return undefined;
@@ -150,4 +173,37 @@ export async function codexCreditResponse(
     statusText: response.statusText,
     headers,
   });
+}
+
+export function recoverAccountCredit(
+  channel: string,
+  owner: RoutingRecovery,
+  key: string,
+  cached: Cached,
+  now: number,
+): void {
+  if (channel === "codex") recoverCodexCredit(owner, key, cached, now);
+  if (channel === "zai" || channel === "bigmodel") recoverZcodePlan(owner, key, cached, now);
+}
+
+export function observeZcodePlanRefusal(
+  channel: string,
+  response: Response,
+  owner: RoutingRecovery,
+  permit: Parameters<RoutingRecovery["fail"]>[0],
+  account: string,
+  now: number,
+): void {
+  if (
+    (channel === "zai" || channel === "bigmodel") &&
+    response.status === 429 &&
+    response.headers.get("x-lcode-zcode-plan-refusal") === "1113"
+  ) {
+    owner.fail(
+      permit,
+      [account],
+      now + readRateLimitHint(response.headers, now).delayMs,
+      `zcode-plan:${now}`,
+    );
+  }
 }

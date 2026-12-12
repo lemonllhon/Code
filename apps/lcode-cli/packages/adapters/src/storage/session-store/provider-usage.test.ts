@@ -309,3 +309,28 @@ test("provider management includes API contexts only when requested, preserving 
     store.close();
   }
 });
+
+test("Qoder request credits keep exact charges, including zero, across the stored request query", async () => {
+  const { store, base, query } = await fixture();
+  try {
+    for (const [id, authChannelId, charge] of [
+      ["one", "qoder", 0.375],
+      ["two", "qoder-team", 0],
+      ["three", "qoder-cn", undefined],
+      ["four", "bigmodel", 2],
+    ] as const) {
+      await store.recordModelUsage({
+        ...base,
+        id,
+        providerId: `oauth:${authChannelId}`,
+        authChannelId,
+        rawUsage: { chargedCredits: charge },
+      });
+    }
+    const result = await store.queryProviderUsage(query);
+    const byId = Object.fromEntries(result.requests.map((row) => [row.id, row.chargedCredits]));
+    assert.deepEqual(byId, { one: 0.375, two: 0, three: undefined, four: undefined });
+  } finally {
+    store.close();
+  }
+});

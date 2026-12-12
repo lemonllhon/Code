@@ -116,6 +116,50 @@ async function setup(
   };
 }
 
+for (const [version, command] of [
+  ["1.5.21", "-p"],
+  ["1.5.22", "usage"],
+] as const) {
+  test(`agy manual quota selects the installed ${version} command`, async (t) => {
+    const f = await setup(t);
+    await writeFile(join(f.root, "cli-version"), version);
+    const reply = await f.driver.quota!({ ...f.context, quotaPrintOnly: true });
+    assert.deepEqual(reply, { windows: [], error: "agy_verification_required", signIn: "kept" });
+    const lines = (await readFile(join(f.root, "usage-commands.jsonl"), "utf8")).trim().split("\n");
+    assert.equal(lines.length, 1);
+    assert.equal(JSON.parse(lines[0]!)[0], command);
+  });
+}
+
+for (const embedded of [true, false]) {
+  test(`agy Gemini PDF respects negotiated embeddedContext=${embedded}`, async (t) => {
+    const f = await setup(t);
+    if (embedded) await writeFile(join(f.root, "embedded-context"), "1");
+    const catalog = await f.driver.modelCatalog!(f.context);
+    const gemini = catalog.models.find((model) => model.id === "gemini-fixture");
+    assert.ok(gemini);
+    assert.equal(gemini.inputModalities?.includes("pdf") ?? false, embedded);
+    const data = Buffer.from("%PDF-1.4\nfixture").toString("base64");
+    const res = await f.driver.fetch(
+      f.request([
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "read attached document" },
+            { type: "document", source: { type: "base64", media_type: "application/pdf", data } },
+          ],
+        },
+      ]),
+      f.context,
+    );
+    const body = await res.text();
+    const prompts = (await f.calls()).filter((call) => call.method === "session/prompt");
+    assert.equal(res.status, embedded ? 200 : 400, body);
+    assert.equal(prompts.length, embedded ? 1 : 0);
+    if (embedded) assert.match(JSON.stringify(prompts[0]!.params.prompt), new RegExp(data));
+  });
+}
+
 for (const [prompt, status] of [
   ["fixture-disabled-new", 403],
   ["fixture-capacity-busy", 503],

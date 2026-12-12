@@ -1,4 +1,6 @@
-import type { AuthDriverContext } from "@lcode/provider-node";
+import type { ProviderAccountQuotaWindow } from "@lcode/shared";
+import type { StoredAccount } from "./providerAccountStoreSchema.js";
+import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 
 /** 取消一个读取等待者不会终止原 Host flight，真实 IO 仍由账号锁收尾。 */
 export function waitForQuotaRead<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -40,4 +42,18 @@ export function quotaReadContext(
         }
       : {}),
   };
+}
+
+export interface QuotaHost {
+  read(): Promise<StoredAccount[]>;
+  driver(account: StoredAccount): Promise<AuthDriver>;
+  context(account: StoredAccount, signal: AbortSignal): AuthDriverContext;
+  track(id: string): AbortController;
+  untrack(id: string, controller: AbortController): void;
+  withAccountLock<T>(account: StoredAccount, operation: () => Promise<T>): Promise<T>;
+  closed(): boolean;
+  observeUsage?(
+    account: StoredAccount,
+    signal: AbortSignal,
+  ): Promise<ProviderAccountQuotaWindow | undefined>;
 }

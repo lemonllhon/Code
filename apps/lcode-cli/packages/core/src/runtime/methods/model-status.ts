@@ -45,7 +45,7 @@ export function logModelNetworkStatus(
   const baseContext = {
     ...traceContextToLogContext(traceContext),
     attempt: statusEvent.attempt,
-    baseURL: statusEvent.baseURL,
+    toolCallId: statusEvent.toolCallId,
     maxAttempts: statusEvent.maxAttempts,
     modelId: statusEvent.modelId,
     providerId: statusEvent.providerId,
@@ -112,7 +112,8 @@ export function logModelNetworkStatus(
           retryable: statusEvent.retryable,
           status: statusEvent.reason === "cancelled" ? "cancelled" : "failed",
           statusCode: statusEvent.statusCode,
-          statusMessage: statusEvent.message,
+          streamOutputCommitted: statusEvent.streamOutputCommitted,
+          errorCode: statusEvent.errorCode,
         },
       );
       return;
@@ -128,7 +129,7 @@ export function logModelNetworkStatus(
         reason: statusEvent.reason,
         status: "waiting",
         statusCode: statusEvent.statusCode,
-        statusMessage: statusEvent.message,
+        errorCode: statusEvent.errorCode,
       });
       return;
 
@@ -139,7 +140,6 @@ export function logModelNetworkStatus(
         idleMs: statusEvent.idleMs,
         module: "core.runtime",
         status: "waiting",
-        statusMessage: statusEvent.message,
         timeoutMs: statusEvent.timeoutMs,
       });
   }

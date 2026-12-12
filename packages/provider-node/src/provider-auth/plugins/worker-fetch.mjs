@@ -146,8 +146,17 @@ export async function fetchPluginModel({
       "x-conversation-id",
       "x-conversation-request-id",
       "x-lcode-workbuddy-turn",
+      "x-lcode-workbuddy-session",
     ])
       headers.delete(name);
+    // 仅 Host 的稳定会话键可跨进程重用；客户端自带的内部头已清除。
+    if (requestSessionKey?.trim())
+      headers.set(
+        "x-lcode-workbuddy-session",
+        createHash("sha256")
+          .update(JSON.stringify([channel, requestSessionKey]))
+          .digest("hex"),
+      );
     if (requestSessionKey?.trim() && requestTurnKey?.trim())
       headers.set(
         "x-lcode-workbuddy-turn",

@@ -10,6 +10,21 @@ export function patchZenWorkspace(path, source) {
   );
   source = replacePinned(source, 'import { homedir, tmpdir } from "node:os";\n', "");
   source = replacePinned(source, 'import { dirname, join, resolve } from "node:path";\n', "");
+  // 同名声明无法唯一映射到运行时工具；在任何出站转换前拒绝这次请求。
+  source = replacePinnedRegion(
+    source,
+    "  const declared = new Set(body.tools.map(nameOf)",
+    "  // renamed first",
+    `  const declared = new Set();
+  const names = body.tools.map(nameOf);
+  if (protocol === "chat" && Array.isArray(body.functions)) names.push(...body.functions.map(tool => tool?.name));
+  for (const name of names) {
+    if (typeof name !== "string") continue;
+    if (declared.has(name)) throw new Error("Duplicate tool name: " + name);
+    declared.add(name);
+  }
+`,
+  );
   // 路径由 Host 传入；外部会话文本不能成为文件系统探测输入。
   source = replacePinnedRegion(
     source,

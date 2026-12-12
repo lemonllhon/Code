@@ -124,7 +124,7 @@ export function createProviderAccountsSource(
               outputFormat: { supportsText: true },
               supportsToolCall: model.toolCall ?? true,
               supportsJsonSchemaOutput: false,
-              supportsNativeWebSearch: false,
+              supportsNativeWebSearch: pool.channelId === "cursor",
               supportsMidConversationSystem: true,
             },
             optionSpecs: createAuthModelOptionSpecs(

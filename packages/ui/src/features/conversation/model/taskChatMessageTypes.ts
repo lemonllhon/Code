@@ -30,6 +30,7 @@ export interface TaskChatToolCall {
   thought?: string;
   output?: unknown;
   error?: string;
+  agentFailureMessageId?: string;
   raw?: unknown;
   /** 工具大字段被快照预算裁剪后的引用；用于按需回填该工具的完整 input/output/raw。 */
   snapshotRefs?: LCodeTaskSnapshotToolFieldRef[];

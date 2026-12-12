@@ -1,4 +1,5 @@
 import { CoreErrorType, createCoreError, isCoreError } from "@lcode/contracts";
+import { executionFailureLogFields } from "../../errors/execution-failure-log.js";
 import { projectExecutionErrorPayload } from "../../errors/error-payload.js";
 import type { ExecutableToolCall, ToolExecutionResult, ToolHandlerFailure } from "../types.js";
 import { getInitialInputValidationModelContent } from "./validation.js";
@@ -20,7 +21,8 @@ export function createErrorResult(
   // 根因：通用错误层按 tool name 拼接 provider 文案会反向依赖具体工具。
   // handler 只返回自己的 code/message；这里统一组装 envelope，并保留裸 message 给 UI 和日志。
   const inputValidationContent = getInitialInputValidationModelContent(error);
-  const handlerModelMessage = HANDLER_FAILURE_MODEL_MESSAGES.get(error) ?? handlerFailure?.modelMessage;
+  const handlerModelMessage =
+    HANDLER_FAILURE_MODEL_MESSAGES.get(error) ?? handlerFailure?.modelMessage;
   // 分离模型恢复通道与 UI/日志错误通道：modelMessage 仅进入 LLM tool_result，不污染 UI 与遥测。
   const modelContent =
     inputValidationContent ??
@@ -65,6 +67,9 @@ export function createErrorResult(
         : projectedError.code
           ? { code: projectedError.code }
           : {}),
+      ...(toolCall.name === "Agent"
+        ? { failureReason: executionFailureLogFields(projectedError).reason }
+        : {}),
       ...(projectedError.detail ? { detail: projectedError.detail } : {}),
       ...(reasonSource ? { reasonSource } : {}),
       stack: error.stack,

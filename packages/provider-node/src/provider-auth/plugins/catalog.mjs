@@ -73,3 +73,10 @@ export function assertGrantChannel(channel, grant) {
     );
   }
 }
+
+export function workerEnvironment(channel) {
+  const base = { directory: "", worktree: "" };
+  return channel === "cursor"
+    ? { ...base, magpie: { chatSearches: true, searchCards: true } }
+    : base;
+}

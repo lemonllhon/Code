@@ -10,27 +10,21 @@ import {
   type ProviderRoutingPolicy,
 } from "@lcode/provider";
 import { routingInvocationSchema, type RoutingInvocation, type RoutingUsage } from "@lcode/shared";
-import type { AuthModel } from "@lcode/provider-node";
-import { providerAccountRoutingWindows } from "./providerAccountRoutingWindows.js";
+import {
+  type RoutingAccount as Account,
+  type AccountModelRoute as Route,
+  providerAccountRoutingWindows,
+} from "./providerAccountRoutingWindows.js";
 import { ProviderRoutingFeedback } from "./providerRoutingFeedback.js";
 import { forgetAccountRoutingState } from "./providerAccountCleanup.js";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 import {
   codexCreditHint,
   codexCreditResponse,
-  recoverCodexCredit,
+  recoverAccountCredit,
+  observeZcodePlanRefusal,
 } from "./providerAccountCreditRecovery.js";
 
-interface Account {
-  connectionId: string;
-  generation: number;
-  routingEpoch?: number;
-  channelId: string;
-}
-interface Route<T extends Account> {
-  account: T;
-  model: AuthModel;
-}
 const WORK_QUANTUM = 4096;
 
 /** 唯一 ProviderAccounts 的调度状态；额度只读原 cache，既不发 quota 请求也不写额度事实。 */
@@ -149,7 +143,7 @@ export class ProviderAccountScheduler {
         account.routingEpoch ?? 0,
       ]);
       const all = [providerKey, accountKey, modelKey, ...shared];
-      if (channel === "codex") recoverCodexCredit(this.recovery, accountKey, cached, now);
+      recoverAccountCredit(channel, this.recovery, accountKey, cached, now);
       recoveryKeys.set(account.connectionId, {
         all,
         account: accountKey,
@@ -296,6 +290,14 @@ export class ProviderAccountScheduler {
       observeHeaders: (response: Response) => {
         // 在响应头阶段登记账号冷却；Agent 的额度恢复反馈与物理结束均不能重复延长同一次失败。
         if (response.status === 402) creditFailure(response);
+        observeZcodePlanRefusal(
+          channel,
+          response,
+          this.recovery,
+          permit,
+          resources.account,
+          this.now(),
+        );
         const cache = readRoutingCacheFacts(response.headers, this.now());
         if (cache) this.cacheFacts.set(cacheKey(lease.routeId), cache);
       },

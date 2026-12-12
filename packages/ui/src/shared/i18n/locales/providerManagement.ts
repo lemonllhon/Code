@@ -356,12 +356,24 @@ const statusBarQuotaEn: Record<string, string> = {
     "Percentages show remaining allowance; reuses the 60s Host cache and can be refreshed manually.",
 };
 export const providerManagementZhCN: Record<string, string> = {
+  "settings.oauth.checkin.stage.status": "查询签到状态",
+  "settings.oauth.checkin.stage.claim": "领取签到积分",
+  "settings.oauth.copy.qoderPaidCredits": "免费额度用尽后",
+  "settings.oauth.copy.qoderPaidStop": "停止请求",
+  "settings.oauth.copy.qoderPaidAllow": "允许此账号消耗 Qoder 积分",
+  "settings.oauthUsage.chargedCredits": "实扣 {amount} 积分",
   ...Object.fromEntries(
     Object.entries(zh).map(([k, v]) => [`settings.providerManagement.${k}`, v]),
   ),
   ...statusBarQuotaZh,
 };
 export const providerManagementEnUS: Record<string, string> = {
+  "settings.oauth.copy.qoderPaidCredits": "When the free allowance is used up",
+  "settings.oauth.copy.qoderPaidStop": "Stop",
+  "settings.oauth.copy.qoderPaidAllow": "Allow this account to spend Qoder credits",
+  "settings.oauth.checkin.stage.status": "Check-in status",
+  "settings.oauth.checkin.stage.claim": "Claim credits",
+  "settings.oauthUsage.chargedCredits": "{amount} credits charged",
   ...Object.fromEntries(
     Object.entries(en).map(([k, v]) => [`settings.providerManagement.${k}`, v]),
   ),

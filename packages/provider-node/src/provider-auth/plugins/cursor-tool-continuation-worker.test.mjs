@@ -16,7 +16,13 @@ for (const [name, finalCount] of [
   );
 }
 
-function continuationFixture(finalCount) {
+test(
+  "Cursor Worker authorizes one search within budget, rejects the next and emits only its completed source",
+  { timeout: 15000 },
+  continuationFixture(true, true),
+);
+
+function continuationFixture(finalCount, searchOnly = false) {
   return async (t) => {
     const { _internal: m } = await loadPatchedVendor("cursor/index.mjs");
     const frame = (data) => {
@@ -41,12 +47,91 @@ function continuationFixture(finalCount) {
       stream.respond({ ":status": 200, "content-type": "application/connect+proto" });
       let buffer = Buffer.alloc(0),
         first = true;
+      let searchStep = 0;
+      const query = (index) => {
+        const args = pb().str(1, "lookup").str(2, `search-${index}`);
+        stream.write(
+          frame(
+            pb()
+              .bytes(
+                1,
+                pb().bytes(
+                  7,
+                  pb()
+                    .str(1, `search-${index}`)
+                    .bytes(2, pb().bytes(18, pb().bytes(1, args))),
+                ),
+              )
+              .done(),
+          ),
+        );
+        stream.write(
+          frame(
+            pb()
+              .bytes(7, pb().varint(1, index).bytes(2, pb().bytes(1, args)))
+              .done(),
+          ),
+        );
+      };
       stream.on("data", (chunk) => {
         buffer = Buffer.concat([buffer, chunk]);
         while (buffer.length >= 5 && buffer.length >= 5 + buffer.readUInt32BE(1)) {
           const size = buffer.readUInt32BE(1),
             message = buffer.subarray(5, 5 + size);
           buffer = buffer.subarray(5 + size);
+          if (searchOnly) {
+            if (first) {
+              first = false;
+              query(1);
+              continue;
+            }
+            const reply = m.fields(message).find((f) => f.num === 6);
+            if (!reply) continue;
+            const value = m.fields(reply.data).find((f) => f.num === 2);
+            if (!value) continue;
+            searchStep++;
+            const allowed = m.fields(value.data).some((f) => f.num === 1);
+            assert.equal(allowed, searchStep === 1);
+            const hit = pb().str(1, "fixture source").str(2, "https://example.test/release");
+            const result = allowed
+              ? pb().bytes(1, pb().bytes(1, hit))
+              : pb().bytes(3, pb().str(1, "budget"));
+            const call = pb()
+              .bytes(1, pb().str(1, "lookup").str(2, `search-${searchStep}`))
+              .bytes(2, result);
+            stream.write(
+              frame(
+                pb()
+                  .bytes(
+                    1,
+                    pb().bytes(
+                      3,
+                      pb().str(1, `search-${searchStep}`).bytes(2, pb().bytes(18, call)),
+                    ),
+                  )
+                  .done(),
+              ),
+            );
+            if (searchStep === 1) {
+              query(2);
+              continue;
+            }
+            stream.write(
+              frame(
+                pb()
+                  .bytes(1, pb().bytes(1, pb().str(1, "done")))
+                  .done(),
+              ),
+            );
+            stream.end(
+              frame(
+                pb()
+                  .bytes(1, pb().bytes(14, pb().varint(1, 4).varint(2, 1)))
+                  .done(),
+              ),
+            );
+            continue;
+          }
           if (first) {
             first = false;
             stream.write(
@@ -188,13 +273,35 @@ function continuationFixture(finalCount) {
         new Request(model.baseURL + "/chat/completions", {
           method: "POST",
           headers: { "x-magpie-cursor-session": "forged" },
-          body: JSON.stringify({ model: model.id, stream: true, tools, messages }),
+          body: JSON.stringify({
+            model: model.id,
+            stream: true,
+            tools,
+            messages,
+            ...(searchOnly ? { web_search_options: { max_uses: 1 } } : {}),
+          }),
         }),
         requestContext,
       );
     const first = await ask([user]);
     assert.equal(first.status, 200);
     const chunks = sseData(await first.text());
+    if (searchOnly) {
+      assert.equal(runs, 1);
+      assert.deepEqual(
+        chunks.flatMap((chunk) => (chunk.magpie_search ? [chunk.magpie_search] : [])),
+        [
+          {
+            query: "lookup",
+            hits: [{ title: "fixture source", url: "https://example.test/release" }],
+          },
+        ],
+      );
+      assert.deepEqual(chunks.findLast((chunk) => chunk.usage)?.usage.server_tool_use, {
+        web_search_requests: 1,
+      });
+      return;
+    }
     const call = chunks
       .flatMap((x) => x.choices ?? [])
       .flatMap((x) => x.delta?.tool_calls ?? [])

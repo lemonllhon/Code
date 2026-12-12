@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadPatchedVendor as load } from "./vendor-test-support.ts";
+import { completeConnectReply, loadPatchedVendor as load } from "./vendor-test-support.ts";
 
 test("Cursor full catalog adds only runnable Anthropic families and strips undefined parameters", async () => {
   const { _internal: m } = await load("cursor/index.mjs");
@@ -223,11 +223,11 @@ test("Devin Messages emits its signed model's signature after the compatibility 
   globalThis.fetch = async () => {
     posts++;
     return new Response(
-      new Blob([
+      completeConnectReply(
         m.frame(new m.PB().str(9, "fixture-thought").done()),
         m.frame(new m.PB().str(10, "fixture-signature").str(21, "anthropic").done()),
         m.frame(new m.PB().str(3, "fixture-answer").varint(5, 1).done()),
-      ]),
+      ),
     );
   };
   const response = await m.completeMessages(

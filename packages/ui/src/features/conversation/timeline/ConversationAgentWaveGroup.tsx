@@ -11,7 +11,7 @@ import { getAgentPrimaryText } from "@/features/tool-calls/renderers/agentHelper
 import { ConversationAgentToolCallRow } from "./ConversationAgentToolCallRow.js";
 import type { ConversationAgentWaveGroupItem } from "./conversationAgentWaveGrouping.js";
 import type { ConversationRowRenderContext } from "./conversationRowContext.js";
-import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
+import { adaptToolCallRow } from "./toolCallRowAdapter.js";
 
 function mapSubagentStatusToPillStatus(status: SubagentRow["status"]): StepRunStatus {
   switch (status) {
@@ -165,21 +165,28 @@ export function ConversationAgentWaveGroup({
         data-testid={`agent-wave-pills-${item.waveId}`}
       >
         {item.items.map((member, index) => {
-          const legacyNode = toolCallRowToLegacyNode(member.row);
+          const legacyNode = adaptToolCallRow(member.row, member.subagentRow);
+          const effectiveStatus = resolveEffectiveWaveMemberStatus(member);
+          const failureLabel =
+            legacyNode.toolCall.agentFailureMessageId &&
+            intl.formatMessage({ id: legacyNode.toolCall.agentFailureMessageId });
           const title =
             getAgentPrimaryText(legacyNode.toolCall, "") ||
-            member.subagentRow.summaryText ||
+            ((effectiveStatus === "running" || effectiveStatus === "success") &&
+              member.subagentRow.summaryText) ||
             member.subagentRow.subagentType;
           const childSessionId = member.subagentRow.childSessionId;
           const subagentType = member.subagentRow.subagentType;
-          const effectiveStatus = resolveEffectiveWaveMemberStatus(member);
           const canOpen = Boolean(
             childSessionId && context.sessionId && context.onOpenSubagentSession,
           );
           const openAction =
             canOpen && childSessionId
               ? {
-                  label: intl.formatMessage({ id: "chat.subagentWave.openDetail" }, { title }),
+                  label: intl.formatMessage(
+                    { id: "chat.subagentWave.openDetail" },
+                    { title: failureLabel ? `${title} · ${failureLabel}` : title },
+                  ),
                   testId: testId(TID_V4_SUBAGENT_OPEN_SIDE_PANE, childSessionId),
                   onOpen: () => {
                     runUserAction({
@@ -219,7 +226,11 @@ export function ConversationAgentWaveGroup({
               size="row"
               status={mapSubagentStatusToPillStatus(effectiveStatus)}
               title={pillTitle}
-            />
+            >
+              {failureLabel ? (
+                <span className="shrink-0 text-ui-caption text-destructive">{failureLabel}</span>
+              ) : null}
+            </WorkflowAgentPill>
           );
         })}
       </div>

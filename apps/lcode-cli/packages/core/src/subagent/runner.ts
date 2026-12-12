@@ -49,11 +49,7 @@ import {
 import { EXPLORE_AGENT_ALLOWED_TOOLS } from "./explore-tools.js";
 import { formatLocalAgentTaskNotification } from "./completion-notification.js";
 import { filterSubagentChildToolNames } from "./tool-policy.js";
-import {
-  ErrorPayloadRole,
-  selectExecutionErrorMessage,
-  withErrorPayloadRole,
-} from "../errors/error-payload.js";
+import { foregroundAgentError, subagentFailure } from "./terminal-failure.js";
 import {
   InMemoryRuntimeTaskRegistry,
   isTerminalRuntimeTask,
@@ -441,7 +437,8 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
           taskAbort.dispose();
           borrowedForegroundAgentIds.delete(lifecycle.agentId);
           const totalDurationMs = Date.now() - lifecycle.startedAt;
-          const errorMessage = error instanceof Error ? error.message : String(error);
+          // 保留原始子错误供工具结果与任务记录使用，卡片只投影稳定分类。
+          const { errorMessage, failure } = subagentFailure(error);
           const current = registry.get(lifecycle.agentId);
           if (
             isRuntimeTaskExecutionCurrent(current, lifecycle) &&
@@ -470,6 +467,7 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
                   childSessionId: lifecycle.childSessionId,
                   parentToolCallId: request.parentToolCallId,
                   status: "failed",
+                  summaryText: failure.reason,
                   totalDurationMs,
                   error: errorMessage,
                 },
@@ -477,24 +475,10 @@ export function createExploreSubagentPort(inputOptions: ExploreSubagentPortOptio
             }
           }
 
-          if (isCoreError(error)) {
-            throw error;
-          }
-
-          throw createCoreError(CoreErrorType.ToolExecutionFailed, "Explore subagent failed", {
-            cause: error instanceof Error ? error : undefined,
-            // 这层只描述父 Agent toolcall 的生命周期失败；真实 provider/model
-            // 错误在 cause 链里，应作为 UI hover 与父模型 tool result 的主摘要。
-            context: withErrorPayloadRole(
-              {
-                code: AgentErrorCode.CHILD_RUNTIME_FAILED,
-                agentId: lifecycle.agentId,
-                agentType: request.agentType,
-                parentToolCallId: request.parentToolCallId,
-              },
-              ErrorPayloadRole.Wrapper,
-            ),
-            recoverable: true,
+          throw foregroundAgentError(error, {
+            agentId: lifecycle.agentId,
+            agentType: request.agentType,
+            parentToolCallId: request.parentToolCallId,
           });
         } finally {
           activityWatchdog.stop();
@@ -1448,7 +1432,7 @@ function trackBackgroundRunSettlement(
     // 也会让 resume 无法判断旧代次是否已经退出全部副作用路径。
     options.logger?.warn("Subagent background settlement failed", {
       ...traceContextToLogContext(lifecycle.runTraceContext),
-      errorMessage: error instanceof Error ? error.message : String(error),
+      ...subagentFailure(error).failure,
       event: "subagent.background.settlement_failed",
       module: "core.subagent",
       taskId: lifecycle.agentId,
@@ -1861,7 +1845,7 @@ async function finalizeBackgroundFailure(
   // background runner 收到的通常是 Turn failure wrapper，直接读 message
   // 会把 provider 的 429 原文替换成通用的 “Turn execution failed”；这里只选择
   // wrapper 下的根因 message，不压缩空白或截断 provider 原文。
-  const errorMessage = error instanceof Error ? selectExecutionErrorMessage(error) : String(error);
+  const { errorMessage, failure } = subagentFailure(error);
   const completedAt = new Date();
   const totalDurationMs = Date.now() - lifecycle.startedAt;
   await writeFailedAgentArtifacts(lifecycle, request, errorMessage);
@@ -1911,6 +1895,7 @@ async function finalizeBackgroundFailure(
       status: "failed",
       outputFile: lifecycle.outputFile,
       totalDurationMs,
+      summaryText: failure.reason,
       error: errorMessage,
     },
   );
@@ -1918,7 +1903,9 @@ async function finalizeBackgroundFailure(
   options.logger?.warn("Subagent background task failed", {
     ...traceContextToLogContext(lifecycle.runTraceContext),
     agentId: lifecycle.agentId,
-    errorMessage,
+    childSessionId: lifecycle.childSessionId,
+    parentToolCallId: request.parentToolCallId,
+    ...failure,
     event: "subagent.background.failed",
     module: "core.subagent",
     status: "failed",

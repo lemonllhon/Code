@@ -106,6 +106,8 @@ export function ProviderAccountCheckinStatus({ account }: { account: ProviderAcc
           {result.error
             ? ` · ${intl.formatMessage({ id: `settings.oauth.checkin.error.${result.error}` })}`
             : ""}
+          {result.vendorFailure &&
+            ` · ${intl.formatMessage({ id: `settings.oauth.checkin.stage.${result.vendorFailure.stage}` })} (${result.vendorFailure.source === "http" ? "HTTP " : ""}${result.vendorFailure.code})`}
           {` · ${new Date(result.at).toLocaleString(locale)}`}
           {result.validUntil
             ? ` · ${intl.formatMessage({ id: "settings.oauth.checkin.validUntil" }, { time: new Date(result.validUntil).toLocaleString(locale) })}`

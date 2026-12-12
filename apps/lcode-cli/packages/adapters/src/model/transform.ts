@@ -35,6 +35,7 @@ export interface AiSdkMessageTransformOptions {
   providerOptions?: Record<string, unknown>;
   providerKind?: "openai" | "anthropic" | "openai-compatible" | "gateway" | "custom";
   mergeLeadingSystemMessages?: boolean;
+  cursorToolImages?: boolean;
   stripMedia?: boolean;
   inputFormat?: ModelInputFormat;
 }
@@ -131,6 +132,30 @@ export function toAiSdkMessages(
                 toolName,
               })
             : [];
+        const output: AiSdkToolResultOutput = frameReferenceFailure
+          ? { type: "error-text", value: frameReferenceFailure }
+          : toAiSdkToolResultOutput(
+              message.content,
+              options,
+              message.isError === true,
+              messageTextifyToolResult,
+            );
+        // Cursor 的同一 Run 通过调用 ID 和数量认领纯图片结果。带独立帧凭据等混合内容继续完整投影。
+        const images = toolMediaParts.slice(1);
+        if (
+          options.cursorToolImages &&
+          output.type === "text" &&
+          images.length &&
+          images.every((part) => part.type === "image")
+        ) {
+          const note =
+            images.length === 1 ? "an image; it follows" : `${images.length} images; they follow`;
+          output.value += `\n\n[The tool returned ${note} in the next message.]`;
+          toolMediaParts[0] = {
+            type: "text",
+            text: `[From the result of tool call ${message.toolCallId}:]`,
+          };
+        }
         transformedMessages.push({
           role: "tool",
           content: [
@@ -138,14 +163,7 @@ export function toAiSdkMessages(
               type: "tool-result",
               toolCallId: message.toolCallId,
               toolName,
-              output: frameReferenceFailure
-                ? { type: "error-text", value: frameReferenceFailure }
-                : toAiSdkToolResultOutput(
-                    message.content,
-                    options,
-                    message.isError === true,
-                    messageTextifyToolResult,
-                  ),
+              output,
             },
           ],
           ...providerOptionsForCacheControl(message.cacheControl),

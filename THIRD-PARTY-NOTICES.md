@@ -2316,6 +2316,8 @@ The original import revisions of copied components are not recorded in the curre
 
 - Antigravity CLI explicit quota reads (MIT): packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-agy-read-patch.mjs. License reference: https://raw.githubusercontent.com/magpie-community/plugins/e4dce39f5dd2fd561b15d5af894b396a2f02611f/packages/agy-cli/LICENSE. Original import revision: e4dce39f5dd2fd561b15d5af894b396a2f02611f.
 
+- Magpie provider compatibility updates (2026-12-11) (MIT): packages/provider-node/src/provider-auth/vendor, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/b54c504c7c91edcf3bb3cc9b5f1a705118d169cf/LICENSE. Original import revision: not recorded.
+
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
 ## Embedded native and WASM components
@@ -37681,6 +37683,8 @@ SOFTWARE.
 - Trae CN plan catalog (0.2.61): https://raw.githubusercontent.com/magpie-community/plugins/f43ec7301aba6a075a8222170f3643f004717e91/LICENSE
 
 - WorkBuddy credit carryover: https://raw.githubusercontent.com/magpie-community/plugins/b57463969fe37d18f87f60d3c33a2c14bc13208f/LICENSE
+
+- Magpie provider compatibility updates (2026-12-11): https://raw.githubusercontent.com/magpie-community/plugins/b54c504c7c91edcf3bb3cc9b5f1a705118d169cf/LICENSE
 
 
 

@@ -79,6 +79,15 @@ function localizeField(field: ProviderAccountField, intl: IntlInstance): Provide
   // CPA 的文件路径说明还包含轮换约束，不能只翻译方法名而遗失导入后的使用边界。
   if (field.key === "path" && field.label.startsWith("Path to the CPA xAI account JSON."))
     return { ...field, label: copy(intl, "cpaPath") };
+  if (field.key === "qoderPaidCredits")
+    return {
+      ...field,
+      label: copy(intl, "qoderPaidCredits"),
+      options: field.options?.map((option) => ({
+        ...option,
+        label: copy(intl, option.value === "on" ? "qoderPaidAllow" : "qoderPaidStop"),
+      })),
+    };
   const labels: Readonly<Record<string, string>> = {
     key: "key",
     credentials: "credentials",

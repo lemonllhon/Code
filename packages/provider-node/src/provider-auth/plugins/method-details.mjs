@@ -65,6 +65,20 @@ export function methodDetails(channel, index, method) {
 
 /** Kiro 的函数条件无法跨 Worker；目录与授权校验共用显式的可序列化规则。 */
 export function methodPrompts(channel, method) {
+  if (["qoder", "qoder-cn"].includes(channel))
+    return [
+      ...(method.prompts ?? []),
+      {
+        type: "select",
+        key: "qoderPaidCredits",
+        message: "When the free allowance is used up",
+        default: "off",
+        options: [
+          { value: "off", label: "Stop" },
+          { value: "on", label: "Allow this account to spend Qoder credits" },
+        ],
+      },
+    ];
   return (method.prompts ?? []).map((prompt) =>
     channel === "kiro" && ["startUrl", "region"].includes(prompt.key)
       ? {

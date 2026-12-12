@@ -178,5 +178,11 @@ export function patchAgyUsage(path, source) {
       }
       return { windows: [], error: message, signIn: auth ? "expired" : "kept" }`,
   );
+  // 新版 CLI 提供独立额度子命令，避免手动查看时进入模型提示模式。
+  source = replacePinned(
+    source,
+    'const result = await run(agy, ["-p", "/usage",',
+    'const [major, minor, patch] = versionText.split(".").map(Number)\n    const usageCommand = printOnly && (major > 1 || major === 1 && (minor > 5 || minor === 5 && patch >= 22))\n    const result = await run(agy, usageCommand ? ["usage", "--output-format", "json"] : ["-p", "/usage",',
+  );
   return patchAgyPerf(path, source);
 }

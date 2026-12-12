@@ -4,6 +4,7 @@ import type { ProviderBusinessError } from "./model-execution.js";
 
 // 部分 OpenAI-compatible provider 会把可恢复的上游网络故障包装成业务码。
 const PROVIDER_NETWORK_BUSINESS_CODES = new Set(["1234"]);
+export const UPSTREAM_HTTP2_STREAM_ERROR = "upstream_http2_stream_error";
 const PROVIDER_INTERNAL_NETWORK_MESSAGES = new Set([
   "500 internal network error",
   "internal network error",
@@ -37,7 +38,8 @@ export function isRetryableProviderBusinessNetworkFailure(
   // 末端的瞬态 TLS 判定。仅在无状态码或 HTTP 200 SSE 边界时识别为可重试网络错误，排除 4xx 业务拒收。
   if (
     (effectiveStatusCode === undefined || effectiveStatusCode === 200) &&
-    isTransientTlsTransportFailure(error)
+    // 正常 SSE 包装掩盖了供应商报告的 HTTP/2 断流。文案不足以区分业务拒绝，只认完整结构化码。
+    (providerCode === UPSTREAM_HTTP2_STREAM_ERROR || isTransientTlsTransportFailure(error))
   ) {
     return true;
   }

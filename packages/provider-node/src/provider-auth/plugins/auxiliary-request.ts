@@ -15,6 +15,21 @@ export function isPluginAuxiliaryRequest(
   init: RequestInit = {},
 ): boolean {
   const url = new URL(input instanceof Request ? input.url : String(input));
+  if (channel === "bigmodel" || channel === "zai") {
+    const origins =
+      channel === "bigmodel"
+        ? ["https://bigmodel.cn", "https://open.bigmodel.cn"]
+        : ["https://api.z.ai", "https://z.ai"];
+    return (
+      origins.includes(url.origin) &&
+      !url.username &&
+      !url.password &&
+      (init.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase() === "POST" &&
+      /^\/api\/biz\/v1\/organization\/[^/]+\/projects\/[^/]+\/api_keys\/[^/]+\/access_tokens$/.test(
+        url.pathname,
+      )
+    );
+  }
   if (channel === "aws-quick") {
     if (
       url.protocol !== "https:" ||

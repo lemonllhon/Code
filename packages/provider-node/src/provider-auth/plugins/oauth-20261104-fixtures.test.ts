@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { account, fixture } from "./backport-test-support.js";
-import { loadPatchedVendor } from "./vendor-test-support.js";
+import { completeConnectReply, loadPatchedVendor } from "./vendor-test-support.js";
 
 for (const channel of ["qoder", "qoder-cn"])
   test(`${channel} actual Worker sends the chosen billing model and short implicit budget`, async (t) => {
@@ -81,11 +81,11 @@ for (const stream of [false, true])
       );
       return {
         headers: { "content-type": "application/connect+proto" },
-        bytes: Buffer.concat([
+        bytes: completeConnectReply(
           m.frame(new m.PB().str(9, "fixture-thought").done()),
           m.frame(new m.PB().str(10, "fixture-signature").str(21, "anthropic").done()),
           m.frame(new m.PB().str(3, "fixture-answer").varint(5, 1).done()),
-        ]),
+        ),
       };
     });
     const a = account({ type: "api", key: "fixture-key" });

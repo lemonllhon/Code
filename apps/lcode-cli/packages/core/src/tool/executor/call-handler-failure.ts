@@ -109,6 +109,7 @@ export async function finishHandlerFailure(input: {
     status: cancelled ? "cancelled" : "failed",
     toolCallId: canonicalToolCall.id,
     toolName: canonicalToolCall.name,
+    ...(result.error?.failureReason ? { reason: result.error.failureReason } : {}),
     ...(input.readFileStateInvalidation
       ? {
           readRecoveryReason: input.readFileStateInvalidation.reason,
@@ -122,7 +123,11 @@ export async function finishHandlerFailure(input: {
   else
     deps.logger?.error(
       "Tool call failed",
-      error instanceof Error ? error : new Error(String(error)),
+      canonicalToolCall.name === "Agent"
+        ? undefined
+        : error instanceof Error
+          ? error
+          : new Error(String(error)),
       logContext,
     );
 

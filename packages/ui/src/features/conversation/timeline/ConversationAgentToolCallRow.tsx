@@ -4,7 +4,7 @@ import { ToolCallBlock } from "@/features/tool-calls/ToolCallBlocks.js";
 import { getAgentPrimaryText } from "@/features/tool-calls/renderers/agentHelpers.js";
 import type { ConversationAssistantWorkRenderItem } from "./conversationAssistantWorkItems.js";
 import type { ConversationRowRenderContext } from "./conversationRowContext.js";
-import { toolCallRowToLegacyNode } from "./toolCallRowAdapter.js";
+import { adaptToolCallRow } from "./toolCallRowAdapter.js";
 import { runUserAction } from "@/shared/lib/userActionTelemetry.js";
 
 function openSubagentSessionFromSummary({
@@ -46,7 +46,10 @@ export function ConversationAgentToolCallRow({
   /** 嵌套在 ConversationAgentWaveGroup 展开区时由外层持有行锚点与药丸主入口 testId，避免 DOM 重复。 */
   nested?: boolean;
 }) {
-  const toolCallNode = useMemo(() => toolCallRowToLegacyNode(item.row), [item.row]);
+  const toolCallNode = useMemo(
+    () => adaptToolCallRow(item.row, item.subagentRow),
+    [item.row, item.subagentRow],
+  );
   const childSessionId = item.subagentRow.childSessionId;
   const subagentType = item.subagentRow.subagentType;
   // 与 Agent 摘要行复用同一 title resolver，保证右侧 tab 和用户点击的可见标题逐字一致。

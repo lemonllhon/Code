@@ -135,3 +135,76 @@ for (const protocol of [
     backup.finish(routes[1]!.account, new Response("ok"), true);
     owner.dispose();
   });
+
+test("ZCode 1113 recovers only when this key has a fresh, complete plan quota read begun after the rejection", async () => {
+  let now = 1000;
+  let started = 999;
+  let partial = false;
+  let windowId = "zcode-coding-limit-3-5";
+  const quotas = {
+    peek: () => ({
+      revision: 2,
+      readStartedAt: started,
+      value: {
+        status: "ready",
+        source: "upstream",
+        stale: false,
+        partial,
+        windows: [{ id: windowId, name: "5 hours", remaining: 8, limit: 10 }],
+      },
+    }),
+  } as unknown as ProviderAccountQuotas;
+  const owner = new ProviderAccountScheduler(
+    async () => ({ version: 1, strategy: "primary-backup" }),
+    quotas,
+    { now: () => now },
+  );
+  const routes = ["a", "b"].map((connectionId) => ({
+    account: { connectionId, channelId: "bigmodel", generation: 1 },
+    model: {
+      id: "glm-5",
+      name: "GLM",
+      protocol: "anthropic-messages" as const,
+      baseURL: "https://example.invalid",
+      routingPortability: "portable" as const,
+    },
+  }));
+  let attempt = 0;
+  const reserve = () =>
+    owner.reserve("bigmodel", routes, new Request("https://example.invalid"), {
+      capability: "single-attempt-routing-v1",
+      workspaceKey: "workspace",
+      sessionId: "session",
+      turnId: "turn",
+      attemptId: String(++attempt),
+    });
+  const failed = (await reserve())!;
+  failed.lease.dispatch();
+  const res = new Response(null, {
+    status: 429,
+    headers: {
+      "retry-after": "600",
+      "x-lcode-rate-limit-scope": "key",
+      "x-lcode-zcode-plan-refusal": "1113",
+    },
+  });
+  failed.observeHeaders(res);
+  failed.finish(routes[0]!.account, res, false);
+  const chosen = async () => {
+    const r = (await reserve())!;
+    const id = r.lease.routeId;
+    r.lease.cancel();
+    return id;
+  };
+  now = 2000;
+  assert.equal(await chosen(), "b");
+  started = 1500;
+  partial = true;
+  assert.equal(await chosen(), "b");
+  partial = false;
+  windowId = "gift";
+  assert.equal(await chosen(), "b");
+  windowId = "zcode-coding-limit-3-5";
+  assert.equal(await chosen(), "a");
+  owner.dispose();
+});

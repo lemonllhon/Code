@@ -1,6 +1,7 @@
 import { BotIcon } from "lucide-react";
 import { useCallback, useMemo, type ReactNode } from "react";
 import type { AgentColor } from "@lcode/shared";
+import { agentFailureMessageId } from "@/features/conversation/model/agentFailureSummary.js";
 import { MessageResponse } from "@/features/conversation/markdown-elements/message.js";
 import { cn } from "@/shared/lib/utils.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -263,17 +264,7 @@ export function AgentToolCallBlock(context: ToolCallBlockRenderContext) {
   const backgroundAgentInfo = readBackgroundAgentInfo(toolCall);
   const activityContent = getAgentActivityContent(toolCall);
   const activityThought = toolCall.thought?.trim();
-  // Agent 块和它内部的子工具都已经通过层级表达了来源，
-  // 继续显示子智能体来源 badge 会制造重复噪音。
-  const sourceLabel = undefined;
-  const collapsedPrimaryText = useMemo(
-    () => <span className="truncate">{primaryText}</span>,
-    [primaryText],
-  );
-  const expandedPrimaryText = useMemo(
-    () => <span className="truncate">{primaryText}</span>,
-    [primaryText],
-  );
+  const primaryLabel = <span className="truncate">{primaryText}</span>;
   const summaryAction = useMemo(
     () =>
       context.agentSummaryAction
@@ -381,12 +372,9 @@ export function AgentToolCallBlock(context: ToolCallBlockRenderContext) {
         expandedKindLabel={fallbackLabel}
         kindDetail={agentNameDetail}
         expandedKindDetail={agentNameDetail}
-        sourceLabel={sourceLabel}
         autoCollapseOnComplete
-        primaryText={
-          collapsedChildSummary ? collapsedChildSummary.primaryText : collapsedPrimaryText
-        }
-        expandedPrimaryText={expandedPrimaryText}
+        primaryText={collapsedChildSummary?.primaryText ?? primaryLabel}
+        expandedPrimaryText={primaryLabel}
         secondaryText={collapsedChildSummary?.secondaryText}
         expandedSecondaryText={null}
         summaryContentSeparator="·"
@@ -395,8 +383,16 @@ export function AgentToolCallBlock(context: ToolCallBlockRenderContext) {
         summaryContentKey={
           collapsedChildSummary?.animationKey ?? `agent:${toolCall.toolId}:${primaryText}`
         }
-        statusLabel={context.statusLabel}
-        statusTooltip={toolCall.status === "failed" ? context.errorText : undefined}
+        statusLabel={
+          toolCall.status === "failed"
+            ? intl.formatMessage({
+                id:
+                  toolCall.agentFailureMessageId ??
+                  agentFailureMessageId(context.errorText, toolCall.output),
+              })
+            : context.statusLabel
+        }
+        showStatusLabel={toolCall.status === "stopped"}
         showFailureStatus={toolCall.status === "failed"}
         isRunning={isAgentVisuallyRunning}
         title={collapsedChildSummary?.title ?? primaryText}

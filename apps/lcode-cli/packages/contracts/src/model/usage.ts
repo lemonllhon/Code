@@ -4,6 +4,8 @@ export interface ModelServerToolUsage {
 }
 
 export interface ModelUsage {
+  /** 供应商在该次响应确认的折后积分，保留小数；缺失表示未上报。 */
+  chargedCredits?: number;
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;

@@ -121,7 +121,10 @@ export function getAgentKindLabel(
   fallbackLabel: string,
   authoritativeAgentType?: string,
 ) {
-  const outputRecord = readRecordFromUnknown(toolCall.output);
+  const outputRecord =
+    toolCall.status === "failed" || toolCall.status === "stopped"
+      ? null
+      : readRecordFromUnknown(toolCall.output);
   const inputRecord = isPlainRecord(toolCall.input) ? toolCall.input : null;
   const rawRecord = isPlainRecord(toolCall.raw) ? toolCall.raw : null;
   const rawName =
@@ -145,7 +148,10 @@ export function getAgentKindLabel(
 }
 
 export function getAgentColor(toolCall: AgentToolCall) {
-  const outputRecord = readRecordFromUnknown(toolCall.output);
+  const outputRecord =
+    toolCall.status === "failed" || toolCall.status === "stopped"
+      ? null
+      : readRecordFromUnknown(toolCall.output);
   const inputRecord = isPlainRecord(toolCall.input) ? toolCall.input : null;
   const rawColor =
     readStringFromNestedRecord(toolCall.raw, ["_meta", "lcode", "color"]) ??
@@ -218,6 +224,8 @@ export function getAgentPrimaryText(toolCall: AgentToolCall, fallbackLabel: stri
     }
   }
 
+  // 失败输出的 message/summary 可能是供应商明文；任务标题只从输入恢复。
+  if (toolCall.status === "failed" || toolCall.status === "stopped") return fallbackLabel;
   const outputRecord = readRecordFromUnknown(toolCall.output);
   const outputDescription = readAgentPrimaryDescription(outputRecord);
   if (outputDescription) {

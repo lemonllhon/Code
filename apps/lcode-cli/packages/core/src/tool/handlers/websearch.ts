@@ -14,6 +14,7 @@ import {
   runWithModelInvocationContext,
   toWebSearchProviderNativeArgs,
   type ModelStreamEvent,
+  type ModelSource,
   type ModelTextResult,
   type ModelToolCall,
   type ModelUsage,
@@ -180,6 +181,7 @@ async function collectWebSearchStreamResult(input: {
   events: AsyncIterable<ModelStreamEvent>;
 }): Promise<ModelTextResult> {
   let text = "";
+  const sources: ModelSource[] = [];
   let finishReason = "unknown";
   let providerMetadata: Record<string, unknown> | undefined;
   let usage: ModelUsage = {};
@@ -187,6 +189,9 @@ async function collectWebSearchStreamResult(input: {
 
   for await (const event of input.events) {
     switch (event.type) {
+      case "source":
+        sources.push(event);
+        break;
       case "text_delta":
         text += event.text;
         break;
@@ -207,6 +212,7 @@ async function collectWebSearchStreamResult(input: {
     finishReason,
     providerMetadata,
     text,
+    sources,
     toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
     usage,
   };

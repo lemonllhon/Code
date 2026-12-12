@@ -84,7 +84,13 @@ export async function runModelTextRequest(
   // 任务预算；adapter 只做 provider 兼容映射，不再施加独立 global cap。
   const modelInvocationContext = {
     imageGenerationPrompt: options.imageGenerationPrompt,
-    metadata: traceContextToLogContext(projectedOptions.traceContext),
+    metadata: {
+      ...traceContextToLogContext(projectedOptions.traceContext),
+      // 子模型的物理重试沿同一父 Agent 工具调用归档，保留调用方既有 trace 字段。
+      ...(typeof projectedOptions.traceContext.attributes?.parentToolCallId === "string"
+        ? { toolCallId: projectedOptions.traceContext.attributes.parentToolCallId }
+        : {}),
+    },
     modelRequestSessionType: resolveModelRequestSessionTypeFromTaskType(this.config.taskType),
     // 重试预算与准入端口不在这里设：它们是 runtime 层字段，由 createRuntimeModel 绑在句柄上，turn step 与工具内部的模型调用同一来源。
     modelCall: {

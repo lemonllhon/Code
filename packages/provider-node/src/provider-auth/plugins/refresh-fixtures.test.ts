@@ -63,95 +63,108 @@ const cases: { channel: string; path: string; response: unknown; grant?: Partial
   },
 ];
 
-for (const entry of cases)
-  test(
-    `${entry.channel} ${entry.path}: real worker preserves an admitted rotation after caller cancellation`,
-    { timeout: 12_000 },
-    async () => {
-      const entered = Promise.withResolvers<void>(),
-        gate = Promise.withResolvers<void>();
-      const calls: string[] = [];
-      const server = createServer(async (req, res) => {
-        for await (const _chunk of req) {
-          /* drain fixture request */
+for (const entry of cases) {
+  const scenarios = ["cline", "factory"].includes(entry.channel)
+    ? ["cancel", "replace"]
+    : ["cancel"];
+  for (const scenario of scenarios)
+    test(
+      `${entry.channel} ${entry.path}: real worker fences an admitted rotation after ${scenario}`,
+      { timeout: 12_000 },
+      async () => {
+        const entered = Promise.withResolvers<void>(),
+          gate = Promise.withResolvers<void>();
+        const calls: string[] = [];
+        const server = createServer(async (req, res) => {
+          for await (const _chunk of req) {
+            /* drain fixture request */
+          }
+          calls.push(req.url!);
+          if (req.url === entry.path) {
+            entered.resolve();
+            await gate.promise;
+            res
+              .writeHead(200, { "content-type": "application/json" })
+              .end(JSON.stringify(entry.response));
+          } else res.writeHead(400, { "content-type": "application/json" }).end("{}");
+        });
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const driver = createPluginAuthFixtureDriver(
+          entry.channel,
+          `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        )!;
+        let grant: AuthGrant = {
+          type: "oauth",
+          access: "fixture-old",
+          refresh: "fixture-refresh",
+          expires: 1,
+          uid: "fixture-user",
+          accountId: "fixture-user",
+          ...entry.grant,
+        };
+        const caller = new AbortController(),
+          retained: Promise<unknown>[] = [];
+        let writes = 0;
+        const context: AuthDriverContext = {
+          connectionId: "fixture-connection",
+          signal: caller.signal,
+          read: async () => grant,
+          write: async () => {
+            assert.fail("cancelled caller used ordinary write");
+          },
+          captureRefreshCommit: () => {
+            const original = grant;
+            return async (next) => {
+              if (grant !== original) throw new Error("fixture credential generation changed");
+              writes++;
+              grant = next;
+            };
+          },
+          retainRefreshCompletion: (done) => {
+            retained.push(done);
+            void done.catch(() => {});
+          },
+        };
+        const running = driver.models(context);
+        const cancelled = assert.rejects(running, { name: "AbortError" });
+        try {
+          await Promise.race([
+            entered.promise,
+            running.then(() => {
+              throw new Error("refresh fixture was bypassed");
+            }),
+          ]);
+          const admittedCalls = calls.length;
+          assert.equal(retained.length, 1, "Host completion must be retained before the exchange");
+          caller.abort();
+          await cancelled;
+          assert.equal(writes, 0);
+          if (scenario === "replace")
+            grant = { type: "oauth", access: "new-account", refresh: "replacement" };
+          gate.resolve();
+          if (scenario === "replace") {
+            await assert.rejects(Promise.all(retained));
+            assert.equal(grant.refresh, "replacement");
+            assert.equal(writes, 0);
+          } else {
+            await Promise.all(retained);
+            assert.equal(grant.refresh, "fixture-rotated");
+            assert.equal(writes, 1);
+          }
+          await driver.dispose?.();
+          assert.equal(
+            calls.length,
+            admittedCalls,
+            "no model/quota/inference RPC after caller cancellation",
+          );
+        } finally {
+          caller.abort();
+          gate.resolve();
+          await Promise.allSettled([running, cancelled]);
+          await driver.dispose?.();
+          server.closeAllConnections();
+          await new Promise<void>((resolve) => server.close(() => resolve()));
         }
-        calls.push(req.url!);
-        if (req.url === entry.path) {
-          entered.resolve();
-          await gate.promise;
-          res
-            .writeHead(200, { "content-type": "application/json" })
-            .end(JSON.stringify(entry.response));
-        } else res.writeHead(400, { "content-type": "application/json" }).end("{}");
-      });
-      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-      const driver = createPluginAuthFixtureDriver(
-        entry.channel,
-        `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-      )!;
-      let grant: AuthGrant = {
-        type: "oauth",
-        access: "fixture-old",
-        refresh: "fixture-refresh",
-        expires: 1,
-        uid: "fixture-user",
-        accountId: "fixture-user",
-        ...entry.grant,
-      };
-      const caller = new AbortController(),
-        retained: Promise<unknown>[] = [];
-      let writes = 0;
-      const context: AuthDriverContext = {
-        connectionId: "fixture-connection",
-        signal: caller.signal,
-        read: async () => grant,
-        write: async () => {
-          assert.fail("cancelled caller used ordinary write");
-        },
-        captureRefreshCommit: () => {
-          const original = grant;
-          return async (next) => {
-            assert.equal(grant, original);
-            writes++;
-            grant = next;
-          };
-        },
-        retainRefreshCompletion: (done) => {
-          retained.push(done);
-          void done.catch(() => {});
-        },
-      };
-      const running = driver.models(context);
-      const cancelled = assert.rejects(running, { name: "AbortError" });
-      try {
-        await Promise.race([
-          entered.promise,
-          running.then(() => {
-            throw new Error("refresh fixture was bypassed");
-          }),
-        ]);
-        const admittedCalls = calls.length;
-        assert.equal(retained.length, 1, "Host completion must be retained before the exchange");
-        caller.abort();
-        await cancelled;
-        assert.equal(writes, 0);
-        gate.resolve();
-        await Promise.all(retained);
-        assert.equal(grant.refresh, "fixture-rotated");
-        assert.equal(writes, 1);
-        await driver.dispose?.();
-        assert.equal(
-          calls.length,
-          admittedCalls,
-          "no model/quota/inference RPC after caller cancellation",
-        );
-      } finally {
-        caller.abort();
-        gate.resolve();
-        await Promise.allSettled([running, cancelled]);
-        await driver.dispose?.();
-        server.closeAllConnections();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-      }
-    },
-  );
+      },
+    );
+}

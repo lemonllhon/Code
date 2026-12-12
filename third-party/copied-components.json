@@ -943,5 +943,19 @@
     "provenance": "Print-only quota mode, with cancellation and serialization owned by LCode.",
     "scope": "LCode OAuth provider integration.",
     "license": "MIT"
+  },
+  {
+    "id": "Magpie provider compatibility updates (2026-12-11)",
+    "referenceRevision": "b54c504c7c91edcf3bb3cc9b5f1a705118d169cf",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/b54c504c7c91edcf3bb3cc9b5f1a705118d169cf/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
+    "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor",
+      "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
+    ],
+    "provenance": "Original runtime module revisions and hashes are recorded in vendor/manifest.json, including selective module imports for Factory, CommandCode and Zen Free. Package-specific license and notice files accompany the retained sources.",
+    "scope": "LCode provider adapters and bundled OAuth Worker.",
+    "license": "MIT"
   }
 ]

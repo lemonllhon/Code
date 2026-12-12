@@ -234,6 +234,22 @@ export function mergeColdConversationEvents(input: MergeInput): ColdEventMergeRe
       supplements.push(event);
       return;
     }
+    if (
+      event.type === SessionEventType.SubagentStopped &&
+      stringField(event.payload, "status") === "failed"
+    ) {
+      // 失败事件能补回 child 身份；旧前台记录的外层通用错误不能覆盖 transcript 中的具体失败。
+      const payload = event.payload as Record<string, unknown>;
+      const resolvedTurnId = turnId ? (turnByRuntimeAnchor.get(turnId) ?? turnId) : undefined;
+      if (
+        resolvedTurnId &&
+        durableTurnIds.has(resolvedTurnId) &&
+        (payload.background === true || stringField(payload, "summaryText"))
+      ) {
+        supplements.push({ ...event, turnId: resolvedTurnId as TurnId });
+        return;
+      }
+    }
     if (resumedSubagentIndexes.has(index)) {
       // SendMessage tool transcript 不会合成它恢复的 child lifecycle；若按普通
       // transcript-derived Subagent* 去重，replayable 重连会丢失正在运行的 row 和 Stop 控制。

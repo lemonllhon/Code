@@ -44,6 +44,19 @@ export function patchOctoberProvider(path, source) {
   }
   if (path === "devin/index.mjs") {
     source = patchDevinFrames(source);
+    // 厂商新增的截断提示会伪造正文和成功终态；保留已到达的文本，把 EOF 交给 Runtime 恢复。
+    source = replacePinnedRegion(
+      source,
+      "      if (said && tools < 0 && stop !== 10) yield { error, cutShort:",
+      "      return\n",
+      "      yield { error }\n",
+    );
+    source = replacePinnedRegion(
+      source,
+      "    else if (e.cutShort) {",
+      " else if (e.error) {",
+      "   ",
+    );
     source = replacePinned(
       source,
       'import { gunzipSync, gzipSync } from "node:zlib"',

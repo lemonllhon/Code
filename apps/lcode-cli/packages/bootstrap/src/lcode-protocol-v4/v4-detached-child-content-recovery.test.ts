@@ -122,16 +122,127 @@ function fixture(detached = true, loadSettledEventRange?: V4GatewayHost["loadSet
       detached
         ? gateway.ingestDetachedLiveSession(child, event, parent)
         : gateway.ingest(child, event),
-    readSource: (seq: number, events: SessionEvent[], completed = false) => {
+    readSource: (
+      seq: number,
+      events: SessionEvent[],
+      completed = false,
+      transcript?: MessageWithParts[],
+    ) => {
       sourceEventSeq = seq;
       memoryEvents = events;
-      messages = completed ? [user, assistant] : [user];
+      messages = transcript ?? (completed ? [user, assistant] : [user]);
     },
   };
 }
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
   const params = { topic, connectionId: "observer", clientMode };
+  test(`${clientMode}: live and transcript-only failed Agent expose the same parent-linked reason`, async (t) => {
+    const f = fixture();
+    t.after(() => f.gateway.dispose());
+    const failed = fact(3, "subagent_stopped", {
+      agentId: "agent",
+      childSessionId: "subagent_agent",
+      parentToolCallId: "call-agent",
+      agentType: "Explore",
+      status: "failed",
+      summaryText: "network_error",
+    });
+    f.ingest(title);
+    f.ingest(started);
+    f.readSource(2, [title, started]);
+    const subscription = await f.gateway.subscribe(params);
+    if (clientMode === "web-remote-replayable") {
+      f.gateway.unsubscribe({
+        topic,
+        connectionId: params.connectionId,
+        subscriptionId: subscription.ack.subscriptionId,
+      });
+    }
+    f.ingest(failed);
+    if (clientMode === "web-remote-replayable") await f.gateway.subscribe(params);
+    const cold = fixture();
+    t.after(() => cold.gateway.dispose());
+    cold.ingest(title);
+    cold.readSource(3, [title], false, [
+      user,
+      {
+        ...assistant,
+        parts: [
+          {
+            id: "part",
+            type: "tool",
+            tool: "Agent",
+            callID: "call-agent",
+            state: {
+              status: "error",
+              error: "private upstream response",
+              input: { description: "private description" },
+              metadata: { failureReason: "network_error" },
+              time: { start: 2, end: 3 },
+            },
+          },
+        ],
+      } as unknown as MessageWithParts,
+    ]);
+    await cold.gateway.subscribe(params);
+    for (const source of [f, cold]) {
+      const { rows } = await source.gateway.rowsRange({ sessionId: child, limit: 100, clientMode });
+      const row = rows.find((item) => item.kind === "subagent");
+      assert.ok(row?.kind === "subagent");
+      assert.deepEqual(
+        [row.parentToolCallId, row.status, row.summaryText],
+        ["call-agent", "failed", "network_error"],
+      );
+    }
+  });
+
+  test(`${clientMode}: a detached background Agent failure supersedes its successful launch receipt on cold read`, async (t) => {
+    const cold = fixture();
+    t.after(() => cold.gateway.dispose());
+    cold.ingest(title);
+    const failed = fact(4, "subagent_stopped", {
+      agentId: "bg",
+      childSessionId: "subagent_bg",
+      background: true,
+      parentToolCallId: "launch",
+      status: "failed",
+      summaryText: "rate_limited",
+    });
+    cold.readSource(4, [title, started, terminal(3), failed], false, [
+      user,
+      {
+        ...assistant,
+        parts: [
+          {
+            id: "launch-part",
+            type: "tool",
+            tool: "Agent",
+            callID: "launch",
+            state: {
+              status: "completed",
+              input: {},
+              output: "agentId: bg",
+              time: { start: 2, end: 3 },
+            },
+          },
+        ],
+      } as unknown as MessageWithParts,
+    ]);
+    await cold.gateway.subscribe(params);
+    const { rows } = await cold.gateway.rowsRange({ sessionId: child, limit: 100, clientMode });
+    const children = rows.filter((row) => row.kind === "subagent");
+    assert.deepEqual(
+      children.map((row) => [
+        row.parentToolCallId,
+        row.childSessionId,
+        row.status,
+        row.summaryText,
+      ]),
+      [["launch", "subagent_bg", "failed", "rate_limited"]],
+    );
+  });
+
   test(`${clientMode}: actual tool starts retry a missing raw event once at the same cursor`, async (t) => {
     let rangeReads = 0;
     let readable = false;

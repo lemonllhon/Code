@@ -8,8 +8,11 @@ const log = new URL("./calls.jsonl", import.meta.url);
 if (args.includes("--help")) {
   process.stdout.write("--settings --include-default-customizations --disable-telemetry\n");
 } else if (args.includes("--version")) {
-  process.stdout.write("1.5.20");
-} else if (args.includes("/usage")) {
+  process.stdout.write(
+    await readFile(new URL("./cli-version", import.meta.url), "utf8").catch(() => "1.5.20"),
+  );
+} else if (args.includes("/usage") || args[0] === "usage") {
+  await appendFile(new URL("./usage-commands.jsonl", import.meta.url), JSON.stringify(args) + "\n");
   const disabled = await readFile(new URL("./usage-disabled", import.meta.url), "utf8").then(
     () => true,
     () => false,
@@ -108,7 +111,14 @@ if (args.includes("--help")) {
         result: {
           protocolVersion: 1,
           agentInfo: { name: "fixture-agy", version: "1.5.9" },
-          agentCapabilities: {},
+          agentCapabilities: {
+            promptCapabilities: {
+              embeddedContext: await readFile(new URL("./embedded-context", import.meta.url)).then(
+                () => true,
+                () => false,
+              ),
+            },
+          },
         },
       });
     if (method === "session/new") {
