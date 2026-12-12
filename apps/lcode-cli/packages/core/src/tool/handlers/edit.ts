@@ -22,6 +22,7 @@ import { editFailure, planEditReplacements } from "./edit-replacements.js";
 import { writeEditResult } from "./edit-commit.js";
 import { COMMITTED_FILE_READ_NOTICE } from "../file-freshness-guidance.js";
 import { recoverEditReadFailure } from "./edit-read-recovery.js";
+import { editModelPath, formatEditDiagnostics } from "./edit-diagnostics.js";
 const MAX_EDIT_FILE_SIZE_BYTES = 1024 * 1024 * 1024;
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -35,14 +36,15 @@ const EDIT_PROVIDER_DESCRIPTION = [
   "- Group known changes to this file in one call: put the first replacement in old_string/new_string and up to 31 more in additional_edits. Each later old_string must match the text after earlier replacements. Any failure rolls back the whole batch. The file is written once with its original version check.",
 ].join("\n");
 function formatEditModelContent(output: unknown): string {
-  const filePath =
-    isRecord(output) && typeof output.filePath === "string" ? output.filePath : "the file";
+  const filePath = isRecord(output) ? editModelPath(output) : "the file";
   const userModified = isRecord(output) && output.userModified === true;
   const replaceAll = isRecord(output) && output.replaceAll === true;
   const modifiedNote = userModified
     ? ".  The user modified your proposed changes before accepting them. "
     : "";
-  const freshnessSuffix = userModified ? "" : COMMITTED_FILE_READ_NOTICE;
+  const freshnessSuffix =
+    (userModified ? "" : COMMITTED_FILE_READ_NOTICE) +
+    formatEditDiagnostics(isRecord(output) ? output.diagnostics : undefined);
   if (isRecord(output) && typeof output.appliedEdits === "number") {
     return `The file ${filePath} has been updated successfully in one atomic edit (${output.appliedEdits} replacements).${freshnessSuffix}`;
   }
@@ -127,6 +129,13 @@ const editHandler: ToolHandler = async (input, context) => {
   const planned = planEditReplacements(content, replacements);
   if (!planned.result)
     return recoverEditReadFailure(planned, filePath, context, { content, replacements });
+  const patchMatchMs = elapsedMsSince(matchStartedAt);
+  await context.prepareEditDiagnostics?.(
+    filePath,
+    read?.content ?? null,
+    planned.newContent,
+    read?.lineEndings ?? "LF",
+  );
   context.abortSignal?.throwIfAborted();
   return writeEditResult({
     context,
@@ -137,7 +146,7 @@ const editHandler: ToolHandler = async (input, context) => {
     read,
     replaceAll: replace_all,
     fsReadMs,
-    patchMatchMs: elapsedMsSince(matchStartedAt),
+    patchMatchMs,
     ...(additional_edits ? { appliedEdits: replacements.length } : {}),
   });
 };

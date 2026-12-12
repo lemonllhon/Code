@@ -85,7 +85,36 @@ export const EditInputJsonSchema = toToolJsonSchema(EditInputSchema);
 // Output Types
 // -----------------------------------------------
 
+export const EDIT_DIAGNOSTIC_SAMPLE_LIMIT = 5;
+export const EDIT_DIAGNOSTIC_MESSAGE_LIMIT = 256;
+const diagnosticGroup = z.strictObject({
+  count: z.number().int().nonnegative(),
+  items: z
+    .array(
+      z.strictObject({
+        line: z.number().int().positive(),
+        character: z.number().int().positive(),
+        severity: z.number().int().min(1).max(4),
+        message: z.string().max(EDIT_DIAGNOSTIC_MESSAGE_LIMIT),
+        source: z.string().max(80).optional(),
+        code: z.string().max(80).optional(),
+      }),
+    )
+    .max(EDIT_DIAGNOSTIC_SAMPLE_LIMIT),
+});
+export const EditDiagnosticsSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("compared"),
+    added: diagnosticGroup,
+    existing: diagnosticGroup,
+    resolved: diagnosticGroup,
+  }),
+  z.strictObject({ status: z.literal("unavailable") }),
+]);
+export type EditDiagnostics = z.infer<typeof EditDiagnosticsSchema>;
+
 export interface EditOutput {
+  diagnostics?: EditDiagnostics;
   /** Present only for a single atomic batch; legacy results keep their original shape. */
   appliedEdits?: number;
   /**
@@ -175,6 +204,7 @@ export const EditGitDiffSchema = z
 
 export const EditOutputSchema = z
   .object({
+    diagnostics: EditDiagnosticsSchema.optional(),
     appliedEdits: z.number().int().min(2).max(EDIT_MAX_REPLACEMENTS).optional(),
     filePath: z.string(),
     oldString: z.string(),

@@ -28,6 +28,7 @@ import {
 import { createReadFileStateMetadataFromEntry } from "../read-file-state-metadata.js";
 import type { ReadFileStateEntry, ReadFileStateMap, ToolExecutionContext } from "../types.js";
 import { COMMITTED_FILE_READ_NOTICE } from "../file-freshness-guidance.js";
+import { editModelPath, formatEditDiagnostics } from "./edit-diagnostics.js";
 import {
   attachToolExecutionTelemetry,
   elapsedMsSince,
@@ -51,10 +52,11 @@ function formatWriteModelContent(output: unknown): string {
     return "The file has been written successfully.";
   }
 
-  const filePath = typeof output.filePath === "string" ? output.filePath : "the file";
+  const filePath = editModelPath(output);
   const userModified = output.userModified === true;
   const userModifiedNote = userModified ? WRITE_USER_MODIFIED_NOTE : "";
-  const storageSuffixNote = userModified ? "" : COMMITTED_FILE_READ_NOTICE;
+  const storageSuffixNote =
+    (userModified ? "" : COMMITTED_FILE_READ_NOTICE) + formatEditDiagnostics(output.diagnostics);
 
   if (output.type === "create") {
     return `File created successfully at: ${filePath}${userModifiedNote}${storageSuffixNote}`;
@@ -121,6 +123,13 @@ const writeHandler: ToolHandler = async (input, context) => {
     memoryRoot: context.memoryRoot,
     sessionId: context.sessionId,
   });
+  await context.prepareEditDiagnostics?.(
+    filePath,
+    originalFile,
+    contentToWrite,
+    originalLineEndings,
+  );
+  context.abortSignal?.throwIfAborted();
   const writeStartedAt = Date.now();
   const writeResult = await fileSystemPort.writeTextFile(
     {

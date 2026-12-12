@@ -117,6 +117,12 @@ export interface ToolExecutionContext {
   /** 官方 browser-use plugin docs 资产目录；只在 browser-use 启用时用于 agent.browsers.documentation()。 */
   browserDocumentationRoot?: string;
   lspPort?: import("@lcode/contracts").LspPort;
+  prepareEditDiagnostics?: (
+    path: string,
+    original: string | null,
+    next: string,
+    lineEndings?: "LF" | "CRLF",
+  ) => Promise<void>;
   fileSystemPort?: FileSystemPort;
   httpClientPort?: HttpClientPort;
   imageProcessorPort?: ImageProcessorPort;

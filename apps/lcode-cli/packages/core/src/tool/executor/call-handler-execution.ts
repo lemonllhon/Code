@@ -36,8 +36,10 @@ import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 import { validateOutput } from "./validation.js";
 import { errorCategoryForToolError, resolveModelOutputEntry } from "./call-result-policy.js";
 import { createToolExecutionContext } from "./call-execution-context.js";
+import { prepareEditFeedback } from "./edit-diagnostic-feedback.js";
 import {
   acquireAuthorizedToolResources,
+  toolResourceAcquisition,
   type ToolAuthorization,
 } from "./permission-execution-admission.js";
 
@@ -108,8 +110,12 @@ export async function executeAdmittedToolHandler(
 
   try {
     // 准入早于 started 事件；handler 超时返回后仍可能在清理，锁必须由真实 handler 的 finally 释放。
-    let executorWaitMs = 0,
-      operationWaitMs = 0;
+    const { acquire, waits } = toolResourceAcquisition(
+      deps,
+      entry,
+      executionAbortController.signal,
+      options?.maxConcurrency,
+    );
     const admission = await acquireAuthorizedToolResources({
       deps,
       initial: {
@@ -120,36 +126,7 @@ export async function executeAdmittedToolHandler(
       },
       authorize: input.authorize,
       signal: executionAbortController.signal,
-      acquire: async (toolInput) => {
-        const started = Date.now();
-        const executionRelease = await deps.executionPermits.acquire(
-          executionAbortController.signal,
-          options?.maxConcurrency,
-        );
-        executorWaitMs += Date.now() - started;
-        const operationStartedAt = Date.now();
-        try {
-          const operationRelease = await deps.toolOperationAdmission?.acquire({
-            toolName: canonicalToolCall.name,
-            toolInput,
-            ...resolveToolCallCapabilityFlags(deps, entry, toolInput),
-            workingDirectory: deps.getWorkingDirectory(),
-            workspaceRoot: deps.getWorkspaceRoot(),
-            signal: executionAbortController.signal,
-          });
-          operationWaitMs += Date.now() - operationStartedAt;
-          return () => {
-            try {
-              operationRelease?.();
-            } finally {
-              executionRelease();
-            }
-          };
-        } catch (error) {
-          executionRelease();
-          throw error;
-        }
-      },
+      acquire,
     });
     if (!admission.allowed) return admission.result;
     releaseExecution = admission.release;
@@ -180,8 +157,7 @@ export async function executeAdmittedToolHandler(
       status: "started",
       toolCallId: canonicalToolCall.id,
       toolName: canonicalToolCall.name,
-      executorWaitMs,
-      operationWaitMs,
+      ...waits,
     });
     // 权限或资源等待期间注册表可能更换；已经等待过审批也不能执行旧请求未绑定的新处理器。
     const exposureFailure = options?.capabilityRequest?.admit(canonicalToolCall.name);
@@ -223,6 +199,7 @@ export async function executeAdmittedToolHandler(
       context.onBashContentDelivery = (commit) => {
         (bashReadCandidates ??= []).push(commit);
       };
+    const feedback = prepareEditFeedback(deps, context, options, entry, executionInput);
     const output = await executeWithTimeout(
       async (input, context) => {
         handlerStarted = true;
@@ -245,6 +222,8 @@ export async function executeAdmittedToolHandler(
       // 继续复用原来的 failure hook、事件和日志，不引入第二套执行生命周期。
       throw createToolHandlerFailureError(canonicalToolCall, output);
     }
+    // 写后诊断必须在 handler 超时 / 取消裁决结束之后，否则取消查询会把已提交写入误报成失败。
+    if (feedback && fileMutation) await feedback(output, fileMutation.path);
     validateOutput(output, entry);
     const outputError = entry.outputError?.(output);
     // node_repl 同时承载 Browser Use 与 CUA，不能在注册时把整个 server 标成 official。

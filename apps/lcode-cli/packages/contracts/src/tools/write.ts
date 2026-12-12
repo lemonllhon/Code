@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { ToolCallId, TraceId } from "../interfaces/shared.js";
 import { toToolJsonSchema } from "./json-schema.js";
 import { ToolExecutionTelemetrySchema } from "./performance.js";
+import { EditDiagnosticsSchema, type EditDiagnostics } from "./edit.js";
 
 // -----------------------------------------------
 // Input Schema
@@ -34,6 +35,7 @@ export const WriteInputJsonSchema = toToolJsonSchema(WriteInputSchema);
 // -----------------------------------------------
 
 export interface WriteOutput {
+  diagnostics?: EditDiagnostics;
   /**
    * Whether a new file was created or an existing file was updated
    */
@@ -109,6 +111,7 @@ export const WriteGitDiffSchema = z
 
 export const WriteOutputSchema = z
   .object({
+    diagnostics: EditDiagnosticsSchema.optional(),
     type: z.enum(["create", "update"]),
     filePath: z.string(),
     content: z.string(),
