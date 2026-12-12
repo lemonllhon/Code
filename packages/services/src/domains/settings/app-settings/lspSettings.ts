@@ -3,7 +3,6 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
-  isLCodeFileLockTimeoutError,
   lspDisabledServersSchema,
   lspOptionalIdSchema,
   lspServerSchema,
@@ -11,10 +10,7 @@ import {
   lspSettingsTargetSchema,
   lspStatusSchema,
   type AppSettings,
-  type LspSettingsChange,
-  type LspSettingsFailure,
 } from "@lcode/shared";
-import { acquireFileLock, withFileLock } from "@lcode/shared/node";
 import {
   getUserCliConfigPath,
   resolveCliDataBaseDir,
@@ -24,7 +20,8 @@ import {
   updateConfigDocument,
 } from "#src/domains/extensions/remote-sync/configDocument.js";
 import type { ISettingService } from "./setting.js";
-import { cargoManifestPath, listCargoManifests, prepareCargo } from "./lspCargo.js";
+import { prepareCargo } from "./lspCargo.js";
+import { createLspDependencies } from "./lspDependencies.js";
 import { installLspPackage, managedPack, type PackageInstaller } from "./lspPackages.js";
 
 const userConfig = z.strictObject({
@@ -56,7 +53,9 @@ async function matchingRoots(roots: string[], root: string) {
   );
 }
 
-type SettingsMethods = Required<Pick<ISettingService, "getLspSettings" | "updateLspSettings">>;
+type SettingsMethods = Required<
+  Pick<ISettingService, "getLspSettings" | "updateLspSettings" | "notifyLspWorkspaceActivated">
+> & { dispose(): Promise<void> };
 
 function serverRevision(config: z.infer<typeof userConfig>) {
   return createHash("sha256")
@@ -68,57 +67,8 @@ function automaticRust(config: z.infer<typeof userConfig>) {
   return config.enabled && !config.servers && !config.disabledServers?.includes("rust-analyzer");
 }
 
-async function fetchCargo(
-  path: string,
-  { root, manifest }: Extract<LspSettingsChange, { kind: "fetchCargo" }>,
-  checkRoot: () => Promise<void>,
-  prepare: typeof prepareCargo,
-): Promise<void | LspSettingsFailure> {
-  async function allowed(current: Record<string, unknown>) {
-    const config = readLsp(current);
-    return automaticRust(config) && (await matchingRoots(config.trustedRoots, root)).includes(true);
-  }
-  async function verifiedFile(current: Record<string, unknown>) {
-    if (!(await allowed(current))) return;
-    try {
-      await checkRoot();
-    } catch {
-      return;
-    }
-    return cargoManifestPath(root, manifest);
-  }
-  let failure: LspSettingsFailure = "conflict";
-  try {
-    await checkRoot();
-    if (!(await allowed(await readConfigDocument(path)))) return "conflict";
-    const key = createHash("sha256").update(pathKey(root)).digest("hex");
-    const release = await acquireFileLock(`${path}.cargo-${key}`, [], 0, 0, {
-      reclaimDeadOwners: true,
-    });
-    try {
-      if (!(await listCargoManifests(root)).includes(manifest)) return "conflict";
-      const run = await prepare(root).catch(() => undefined);
-      if (!run) return "cargoFetchFailed";
-      // 只在配置锁内复核并启动，网络等待不持有配置锁，允许用户随时撤权。
-      const started = await withFileLock(path, async () => {
-        const file = await verifiedFile(await readConfigDocument(path));
-        if (!file) return;
-        return { completion: run(file).catch(() => false) };
-      });
-      if (!started) return "conflict";
-      if (!(await started.completion)) return "cargoFetchFailed";
-      failure = "reloadFailed";
-      const written = await updateConfigDocument(path, async (current) => {
-        if (!(await verifiedFile(current))) return;
-        return { ...current, lspReloadToken: randomUUID() };
-      });
-      if (!written) return "conflict";
-    } finally {
-      await release();
-    }
-  } catch (error) {
-    return failure !== "reloadFailed" && isLCodeFileLockTimeoutError(error) ? "busy" : failure;
-  }
+function autoFetch(document: Record<string, unknown>) {
+  return document.lspAutoFetchDependencies === true;
 }
 
 /** 只装配在本地桌面设置 attachment，不向通用 SettingService 或 Agent 工具注册。 */
@@ -128,6 +78,7 @@ export function createLspSettings(
   install: PackageInstaller = installLspPackage,
   prepare: typeof prepareCargo = prepareCargo,
 ): SettingsMethods {
+  const dependencies = createLspDependencies(prepare);
   async function localRoot(workspacePath: string) {
     if (!isAbsolute(workspacePath) || !isAbsolute(getUserCliConfigPath())) {
       throw new Error("Invalid LSP target");
@@ -148,7 +99,32 @@ export function createLspSettings(
     return root;
   }
 
+  function dependencyTarget(workspacePath: string, root: string, path: string) {
+    return {
+      path,
+      root,
+      async allowed(document: Record<string, unknown>) {
+        if (!autoFetch(document)) return false;
+        const config = readLsp(document);
+        if (
+          !automaticRust(config) ||
+          !config.trustedRoots.some((entry) => pathKey(entry) === pathKey(root))
+        )
+          return false;
+        return (await localRoot(workspacePath)) === root && getUserCliConfigPath() === path;
+      },
+    };
+  }
+
   return {
+    dispose: dependencies.dispose,
+    async notifyLspWorkspaceActivated(target) {
+      const { workspacePath } = lspSettingsTargetSchema.parse(target);
+      const path = getUserCliConfigPath();
+      if (!isAbsolute(path) || !autoFetch(await readConfigDocument(path))) return;
+      const root = await localRoot(workspacePath);
+      await dependencies.schedule(dependencyTarget(workspacePath, root, path));
+    },
     async getLspSettings(target) {
       const { workspacePath } = lspSettingsTargetSchema.parse(target);
       const root = await localRoot(workspacePath);
@@ -157,10 +133,11 @@ export function createLspSettings(
       const discovery = await inspect(root, resolveCliDataBaseDir())
         .then((result) => lspStatusSchema.parse(result))
         .catch(() => null);
-      // CLI 探测期间可能撤权或切换目标，不能用旧授权枚举工程文件。
+      // CLI 探测期间可能撤权或切换目标，不能把旧工作区的状态投影到当前页面。
       if ((await localRoot(workspacePath)) !== root || getUserCliConfigPath() !== path)
         throw new Error("Workspace changed");
-      const config = readLsp(await readConfigDocument(path));
+      const document = await readConfigDocument(path);
+      const config = readLsp(document);
       const matches = await matchingRoots(config.trustedRoots, root);
       const trusted = matches.includes(true);
       const source = config.servers === undefined ? "automatic" : "explicit";
@@ -182,11 +159,16 @@ export function createLspSettings(
               }),
             )
           : null;
-      const cargoManifests = trusted && automaticRust(config) ? await listCargoManifests(root) : [];
+      const autoFetchDependencies = autoFetch(document);
+      const dependencyStatus =
+        autoFetchDependencies && trusted && automaticRust(config)
+          ? dependencies.status(path, root)
+          : undefined;
       return {
         root,
         trusted,
-        ...(cargoManifests.length ? { cargoManifests } : {}),
+        autoFetchDependencies,
+        ...(dependencyStatus ? { dependencyStatus } : {}),
         enabled: config.enabled,
         source,
         ...(source === "explicit" ? { revision: serverRevision(config) } : {}),
@@ -194,23 +176,22 @@ export function createLspSettings(
       };
     },
     async updateLspSettings(request) {
-      const parsed = lspSettingsChangeSchema.safeParse(request);
-      if (!parsed.success) {
-        if (request?.kind === "fetchCargo") return "conflict";
-        throw parsed.error;
-      }
-      const change = parsed.data;
+      const change = lspSettingsChangeSchema.parse(request);
       const { workspacePath, root, kind } = change;
       const path = getUserCliConfigPath();
       if (!isAbsolute(path)) {
-        if (kind === "fetchCargo") return "conflict";
         throw new Error("Invalid user configuration directory");
       }
       const checkRoot = async () => {
         if ((await localRoot(workspacePath)) !== root || getUserCliConfigPath() !== path)
           throw new Error("Workspace changed");
       };
-      if (kind === "fetchCargo") return fetchCargo(path, change, checkRoot, prepare);
+      if (kind === "retryDependencies") {
+        await checkRoot();
+        if (!(await dependencies.schedule(dependencyTarget(workspacePath, root, path), true)))
+          return "conflict";
+        return;
+      }
       if (kind === "package") {
         if (change.action === "import" && !isAbsolute(change.directory))
           throw new Error("Invalid archive directory");
@@ -227,9 +208,13 @@ export function createLspSettings(
         });
       }
       let conflict = false;
-      await updateConfigDocument(path, async (current) => {
+      const written = await updateConfigDocument(path, async (current) => {
         const config = readLsp(current);
         await checkRoot();
+        if (kind === "autoFetchDependencies") {
+          if (autoFetch(current) === change.value) return;
+          return { ...current, lspAutoFetchDependencies: change.value };
+        }
         if (kind === "reload") return { ...current, lspReloadToken: randomUUID() };
         if (kind === "restore") {
           if (!config.servers || change.revision !== serverRevision(config)) {
@@ -269,6 +254,12 @@ export function createLspSettings(
         return { ...current, lsp };
       });
       if (conflict) return "conflict";
+      if (kind === "reload" || (kind === "server" && change.id !== "rust-analyzer")) return;
+      if (kind !== "restore" && !change.value) {
+        dependencies.cancel(path, kind === "trusted" ? root : undefined);
+      } else if (written) {
+        await dependencies.schedule(dependencyTarget(workspacePath, root, path));
+      }
     },
   };
 }

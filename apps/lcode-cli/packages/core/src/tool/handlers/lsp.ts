@@ -199,7 +199,7 @@ function formatLspResult(output: unknown): string {
   );
   if (!incomplete) return JSON.stringify(fitResults(value, modelBytes, 16000));
   const guidance =
-    "Rust workspace analysis is incomplete. Check the toolchain and Cargo dependencies. Use Grep and Read on the same project member to verify candidates before editing. Missing hits do not prove absence. Do not fetch dependencies without user approval.";
+    "Rust workspace analysis is incomplete. Use Grep and Read on the same project member to verify candidates before editing. Missing hits do not prove absence. Cargo dependency downloads are managed in settings. Do not fetch dependencies or ask for download approval in chat in response to this warning.";
   const reserve = JSON.stringify({ guidance }).length;
   return JSON.stringify({ ...fitResults(value, modelBytes - reserve, 16000 - reserve), guidance });
 }

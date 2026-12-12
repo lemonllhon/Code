@@ -50,12 +50,8 @@ if (lsp) {
   const directory = "/fixture/offline archives";
   platform.selectDirectory = async () => directory;
   let holdInstall = params.has("holdInstall");
-  let holdCargo = params.has("holdCargo");
-  let cargoFailure = params.get("cargoFailure");
-  // 故意保留已失效的清单，以验证页面不会只凭列表就允许操作。
-  let cargoManifests = params.has("noCargo")
-    ? undefined
-    : ["Cargo.toml", "rust $& project with spaces/Cargo.toml"];
+  let autoFetchDependencies = false;
+  let dependencyStates: LspSettingsSnapshot["dependencyStatus"][] = [];
   let failRecheck = params.has("failRecheck");
   let updates = 0;
   let reloaded = false;
@@ -70,7 +66,12 @@ if (lsp) {
         fail = false;
         throw new Error("fixture read error");
       }
-      const base = { enabled, trusted, root };
+      const base = { enabled, trusted, root, autoFetchDependencies };
+      if (params.has("legacyProbe")) {
+        // 模拟旧 Host 的实际响应：没有全局偏好，仍可能带清单。
+        Reflect.deleteProperty(base, "autoFetchDependencies");
+        Object.assign(base, { cargoManifests: ["Cargo.toml"] });
+      }
       if (explicit) {
         return {
           ...base,
@@ -99,7 +100,8 @@ if (lsp) {
       return {
         ...base,
         source: "automatic",
-        cargoManifests,
+        dependencyStatus:
+          dependencyStates.length > 1 ? dependencyStates.shift() : dependencyStates[0],
         servers: [
           ...builtIn.map((id) =>
             status(
@@ -136,21 +138,15 @@ if (lsp) {
       } else if (request.kind === "server") {
         if (request.value) switchedOff.delete(request.id);
         else switchedOff.add(request.id);
-      } else if (request.kind === "fetchCargo") {
-        document.body.dataset.lspCargo = JSON.stringify(request);
-        if (holdCargo) {
-          holdCargo = false;
-          await new Promise<void>((resolve) => {
-            window.addEventListener("release-cargo", () => resolve(), { once: true });
-          });
-          return "cargoFetchFailed";
-        }
-        if (cargoFailure) {
-          const failure = cargoFailure;
-          cargoFailure = null;
-          cargoManifests = ["Cargo.toml"];
-          return failure === "conflict" ? "conflict" : "reloadFailed";
-        }
+      } else if (request.kind === "autoFetchDependencies") {
+        document.body.dataset.lspDependency = JSON.stringify(request);
+        autoFetchDependencies = request.value;
+        dependencyStates = request.value ? ["checking", "fetching", "failed"] : [];
+      } else if (request.kind === "retryDependencies") {
+        document.body.dataset.lspDependency = JSON.stringify(request);
+        if (!autoFetchDependencies || dependencyStates[0] !== "failed")
+          throw new Error("bad retry");
+        dependencyStates = ["ready"];
       } else if (request.kind === "package") {
         const { id, action } = request;
         document.body.dataset.lspPackage = `${id}:${action}`;

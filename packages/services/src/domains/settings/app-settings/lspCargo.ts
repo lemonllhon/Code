@@ -1,13 +1,13 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, lstat, opendir, realpath, stat } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { LSP_CARGO_MANIFEST_LIMIT, lspCargoManifestSchema } from "@lcode/shared";
 import {
   shouldSpawnInDetachedProcessGroup,
   terminateProcessTreeAndWait,
 } from "#src/foundation/process/processTreeTerminator.js";
 
+const manifestLimit = 32;
 const skip = new Set([
   "target",
   "vendor",
@@ -24,13 +24,28 @@ const skip = new Set([
 ]);
 
 export async function cargoManifestPath(root: string, manifest: string) {
-  if (!lspCargoManifestSchema.safeParse(manifest).success) return;
+  if (typeof manifest !== "string" || manifest.length > 268) return;
+  if (manifest !== "Cargo.toml") {
+    const [name, file, ...extra] = manifest.split("/");
+    if (
+      !name ||
+      name.startsWith(".") ||
+      skip.has(name.toLowerCase()) ||
+      /[\u005c:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[. ]$/u.test(name) ||
+      file !== "Cargo.toml" ||
+      extra.length
+    )
+      return;
+  }
   const file = join(root, manifest);
   const parent = dirname(file);
   try {
     if (!(await lstat(parent)).isDirectory() || (await realpath(parent)) !== parent) return;
-    const info = await lstat(file);
-    if (info.isFile() && info.nlink === 1 && (await realpath(file)) === file) return file;
+    for (const path of [file, join(parent, "Cargo.lock")]) {
+      const info = await lstat(path);
+      if (!info.isFile() || info.nlink !== 1 || (await realpath(path)) !== path) return;
+    }
+    return file;
   } catch {
     // 不可访问或已消失的项不参与发现，也不能用于执行。
   }
@@ -44,13 +59,13 @@ export async function listCargoManifests(root: string) {
     if (await cargoManifestPath(root, "Cargo.toml")) result.push("Cargo.toml");
     for await (const entry of await opendir(root)) {
       if (++inspected > 256) break;
-      if (!entry.isDirectory() || skip.has(entry.name.toLowerCase())) continue;
+      if (!entry.isDirectory()) continue;
       const manifest = `${entry.name}/Cargo.toml`;
       if (await cargoManifestPath(root, manifest)) result.push(manifest);
-      if (result.length === LSP_CARGO_MANIFEST_LIMIT) break;
+      if (result.length === manifestLimit) break;
     }
   } catch {
-    // 目录无法枚举时，仍可显示已验证的根清单。
+    // 目录无法枚举时，仍保留已验证的清单。
   }
   return result;
 }
@@ -59,6 +74,8 @@ function outside(root: string, path: string) {
   const rel = relative(root, path);
   return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
 }
+
+type CargoResult = "ok" | "failed" | "aborted";
 
 export async function prepareCargo(
   root: string,
@@ -120,21 +137,36 @@ export async function prepareCargo(
     if (source[key]) env[key] = source[key];
   }
   const command = executable;
-  return (file: string) =>
-    new Promise<boolean>((finish) => {
+  return (file: string, offline: boolean, signal?: AbortSignal) =>
+    new Promise<CargoResult>((resolve) => {
+      if (signal?.aborted) return resolve("aborted");
       const detached = shouldSpawnInDetachedProcessGroup();
       const started = Date.now();
-      const child = spawn(command, ["fetch", "--locked", "--manifest-path", file], {
-        cwd: dirname(file),
-        shell: false,
-        windowsHide: true,
-        stdio: "ignore",
-        detached,
-        env,
-      });
+      const args = ["fetch", "--locked"];
+      if (offline) args.push("--offline");
+      args.push("--manifest-path", file);
+      let child: ChildProcess;
+      try {
+        child = spawn(command, args, {
+          cwd: dirname(file),
+          shell: false,
+          windowsHide: true,
+          stdio: "ignore",
+          detached,
+          env: offline ? { ...env, CARGO_NET_OFFLINE: "true" } : env,
+        });
+      } catch {
+        return resolve("aborted");
+      }
       let exited: number | undefined;
       let stopping = false;
-      const timer = setTimeout(async () => {
+      const finish = (result: CargoResult) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", stop);
+        resolve(result);
+      };
+      const stop = async () => {
+        if (stopping) return;
         stopping = true;
         await terminateProcessTreeAndWait(child, {
           ownedProcessGroupId: detached ? child.pid : undefined,
@@ -148,16 +180,17 @@ export async function prepareCargo(
           child.kill("SIGKILL");
           child.unref();
         }
-        finish(false);
-      }, timeoutMs);
+        finish("aborted");
+      };
+      const timer = setTimeout(stop, timeoutMs);
+      signal?.addEventListener("abort", stop, { once: true });
       child.once("error", () => {
-        clearTimeout(timer);
-        if (!stopping) finish(false);
+        if (!stopping) finish("aborted");
       });
       child.once("exit", (code) => {
         exited = Date.now();
-        clearTimeout(timer);
-        if (!stopping) finish(code === 0);
+        // 只有 Cargo 自行返回非零退出码才能触发上层联网复核，信号退出和回收都不行。
+        if (!stopping) finish(code === null ? "aborted" : code === 0 ? "ok" : "failed");
       });
     });
 }

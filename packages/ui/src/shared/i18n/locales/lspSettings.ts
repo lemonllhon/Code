@@ -27,14 +27,19 @@ export const lspZhCN = {
   "settings.lsp.missingSdk": "未检测到",
   "settings.lsp.missingDart":
     "未检测到 Dart SDK。安装独立的 Dart SDK 或含 Dart 的 Flutter SDK 后刷新。",
-  "settings.lsp.cargoManifest": "选择 Cargo 清单",
-  "settings.lsp.fetchCargo": "获取项目依赖",
-  "settings.lsp.fetchCargoTitle": "为此 Rust 项目获取依赖？",
-  "settings.lsp.fetchCargoWarning":
-    "工作区：{root}\n清单：{manifest}\n\n本次将按项目的 Cargo 配置联网获取依赖并写入本机缓存。项目必须已有有效的 Cargo.lock。此操作不会更新锁文件或构建项目。请仅对可信项目确认。",
-  "settings.lsp.fetchingCargo": "正在获取项目依赖…",
-  "settings.lsp.cargoFetched": "已获取项目依赖并请求热更新。",
-  "settings.lsp.cargoFetchFailed": "获取项目依赖失败。请检查 Cargo、Cargo.lock 和网络连接后重试。",
+  "settings.lsp.autoFetchDependencies": "自动获取项目依赖",
+  "settings.lsp.autoFetchScope":
+    "仅限本机已授权的 Rust 工作区。优先检查本机缓存，缺少依赖时可能联网。",
+  "settings.lsp.autoFetchUnsupported": "当前 Host 不支持此设置，请更新后刷新。",
+  "settings.lsp.autoFetchTitle": "开启自动获取项目依赖？",
+  "settings.lsp.autoFetchWarning":
+    "适用于本机上现在及以后授权的所有 Rust 工作区。打开或使用工作区时，LCode 会在后台对有 Cargo.lock 的项目进行离线检查。\n\n仅当检查未通过时，Cargo 才可能按项目的 Cargo 配置联网访问包仓库和 Git 源，将依赖写入本机缓存。\n\n不构建项目，不修改锁文件，后续不会在会话中再次询问。",
+  "settings.lsp.enableAutoFetch": "开启",
+  "settings.lsp.dependencies.checking": "正在离线检查依赖…",
+  "settings.lsp.dependencies.fetching": "正在获取项目依赖…",
+  "settings.lsp.dependencies.ready": "项目依赖已就绪。",
+  "settings.lsp.dependencies.failed": "获取项目依赖失败。请检查 Cargo、Cargo.lock 和网络连接。",
+  "settings.lsp.retryDependencies": "重试获取",
   "settings.lsp.install": "一键安装",
   "settings.lsp.dependency": "安装依赖",
   "settings.lsp.dependencySource":
@@ -103,15 +108,20 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.missingSdk": "Not detected",
   "settings.lsp.missingDart":
     "No Dart SDK detected. Install the standalone Dart SDK or a Flutter SDK that includes Dart, then refresh.",
-  "settings.lsp.cargoManifest": "Select a Cargo manifest",
-  "settings.lsp.fetchCargo": "Fetch dependencies",
-  "settings.lsp.fetchCargoTitle": "Fetch dependencies for this Rust project?",
-  "settings.lsp.fetchCargoWarning":
-    "Workspace: {root}\nManifest: {manifest}\n\nCargo will use the project’s Cargo configuration to access the network and write dependencies to the local cache. An existing, valid Cargo.lock is required. This will not update the lockfile or build the project. Confirm only for a project you trust.",
-  "settings.lsp.fetchingCargo": "Fetching dependencies…",
-  "settings.lsp.cargoFetched": "Dependencies fetched. Reload requested.",
-  "settings.lsp.cargoFetchFailed":
-    "Could not fetch dependencies. Check Cargo, Cargo.lock and your network connection before retrying.",
+  "settings.lsp.autoFetchDependencies": "Automatically fetch project dependencies",
+  "settings.lsp.autoFetchScope":
+    "Only for authorized Rust workspaces on this device. Missing dependencies may require network access.",
+  "settings.lsp.autoFetchUnsupported": "Update the local Host and refresh to use this setting.",
+  "settings.lsp.autoFetchTitle": "Automatically fetch project dependencies?",
+  "settings.lsp.autoFetchWarning":
+    "This applies to all Rust workspaces authorized on this device, now or in the future. When you open or use a workspace, LCode checks projects with a Cargo.lock file offline in the background.\n\nOnly if that check fails may Cargo use the project’s Cargo configuration to contact package registries and Git sources over the network and save dependencies to the local cache.\n\nLCode will not build the project, change the lockfile or ask again in chat.",
+  "settings.lsp.enableAutoFetch": "Enable",
+  "settings.lsp.dependencies.checking": "Checking dependencies offline…",
+  "settings.lsp.dependencies.fetching": "Fetching dependencies…",
+  "settings.lsp.dependencies.ready": "Dependencies ready.",
+  "settings.lsp.dependencies.failed":
+    "Could not fetch dependencies. Check Cargo, Cargo.lock and your network connection.",
+  "settings.lsp.retryDependencies": "Retry fetch",
   "settings.lsp.install": "Install package",
   "settings.lsp.dependency": "Install dependency",
   "settings.lsp.dependencySource":

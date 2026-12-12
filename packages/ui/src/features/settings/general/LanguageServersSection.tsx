@@ -7,7 +7,6 @@ import {
 } from "@lcode/shared";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Button } from "@/components/ui/button.js";
-import { OptionSelect } from "@/components/ui/option-select.js";
 import { Switch } from "@/components/ui/switch.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
@@ -72,6 +71,7 @@ function LocalLanguageServers({ workspacePath }: { workspacePath: string }) {
               />
             }
           />
+          <DependencySettings settings={settings} />
           <SettingsRow
             label={message("workspace")}
             description={
@@ -131,10 +131,10 @@ function LocalLanguageServers({ workspacePath }: { workspacePath: string }) {
           />
         </SettingsGroupCard>
       ) : null}
-      {result && !settings.operation && !settings.cargo?.active ? (
+      {result && !settings.operation ? (
         <p
           className="text-ui-sm text-foreground-subtle"
-          role={result === "reloaded" || result === "cargoFetched" ? "status" : "alert"}
+          role={result === "reloaded" ? "status" : "alert"}
         >
           {message(result)}
         </p>
@@ -217,8 +217,6 @@ function ServerGroups({ servers, settings }: { servers: Server[]; settings: Sett
                       </div>
                       {optional ? (
                         <PackageControls id={id} server={server} settings={settings} />
-                      ) : id === "rust-analyzer" ? (
-                        <CargoControls settings={settings} />
                       ) : null}
                     </li>
                   );
@@ -233,57 +231,56 @@ function ServerGroups({ servers, settings }: { servers: Server[]; settings: Sett
   );
 }
 
-function CargoControls({ settings }: { settings: Settings }) {
+function DependencySettings({ settings }: { settings: Settings }) {
   const { intl } = useLCodeIntl();
   const confirm = useConfirmDialog();
-  const { pending, result, cargo } = settings;
-  if (!cargo) return null;
-  const { root, manifest, manifests } = cargo;
+  const {
+    pending,
+    snapshot,
+    supportsAutoFetch,
+    dependencyStatus,
+    setAutoFetch,
+    retryDependencies,
+  } = settings;
   const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
-  const fetchCargo = () =>
-    cargo.fetch(() =>
-      confirm({
-        title: message("fetchCargoTitle"),
-        // 路径可能包含 $& 等替换模式，不能把它作为 replaceAll 的替换字符串。
-        description: message("fetchCargoWarning").replace(/\{(root|manifest)\}/gu, (_, key) =>
-          (key === "root" ? root : (manifest ?? "")).replace(/\S{28}(?=\S)/gu, "$&\u200b"),
-        ),
-        confirmLabel: message("fetchCargo"),
-        showKeyboardHints: false,
-      }),
-    );
-  const notice = pending ? "fetchingCargo" : result;
+  const failed = dependencyStatus === "failed";
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <OptionSelect
-        size="lg"
-        label={message("cargoManifest")}
-        placeholder={message("cargoManifest")}
-        className="w-full font-mono sm:flex-1 sm:basis-48"
-        options={manifests.map((value) => ({ value, label: value }))}
-        value={manifest ?? ""}
-        onChange={cargo.select}
-        disabled={pending}
-      />
-      <Button
-        size="sm"
-        variant="outline"
-        className="min-h-8 max-w-full rounded-lg whitespace-normal"
-        disabled={pending || !manifest}
-        onClick={fetchCargo}
-      >
-        <Download aria-hidden="true" />
-        {message("fetchCargo")}
-      </Button>
-      {cargo.active && notice ? (
-        <p
-          role={pending || result === "cargoFetched" ? "status" : "alert"}
-          className="w-full text-ui-sm text-foreground-subtle"
-        >
-          {message(notice)}
-        </p>
-      ) : null}
-    </div>
+    <SettingsRow
+      label={message("autoFetchDependencies")}
+      description={message(supportsAutoFetch ? "autoFetchScope" : "autoFetchUnsupported")}
+      control={
+        <Switch
+          aria-label={message("autoFetchDependencies")}
+          checked={snapshot?.autoFetchDependencies === true}
+          disabled={pending || !supportsAutoFetch}
+          onCheckedChange={(value) =>
+            setAutoFetch(value, () =>
+              confirm({
+                title: message("autoFetchTitle"),
+                description: message("autoFetchWarning"),
+                confirmLabel: message("enableAutoFetch"),
+                showKeyboardHints: false,
+              }),
+            )
+          }
+        />
+      }
+      detail={
+        dependencyStatus ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-ui-sm text-foreground-subtle">
+            <p role={failed ? "alert" : "status"}>
+              {message("workspace")} · {message(`dependencies.${dependencyStatus}`)}
+            </p>
+            {failed ? (
+              <Button variant="outline" size="sm" disabled={pending} onClick={retryDependencies}>
+                <RotateCw aria-hidden="true" />
+                {message("retryDependencies")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null
+      }
+    />
   );
 }
 

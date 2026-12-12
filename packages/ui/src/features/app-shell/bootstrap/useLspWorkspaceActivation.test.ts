@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { projectCombinationId } from "@lcode/shared";
+import { createTabStore } from "../store/tabStore.js";
+import {
+  resolveLspActivationTabId,
+  watchLspWorkspaceActivation,
+} from "./useLspWorkspaceActivation.js";
+
+const source = { isDesktop: true, isSettingsTabActive: false, workspaceShellPath: "/repo" };
+
+test("only the restored foreground project qualifies, including switches sharing a path", () => {
+  const store = createTabStore(null);
+  const current = () => resolveLspActivationTabId(store.getState(), source);
+  assert.equal(current(), null);
+  store.getState().restoreTabs(["/background", "/repo"], 1);
+  const project = store.getState().activeTabId;
+  assert.ok(project);
+  assert.equal(current(), project);
+  store.getState().ensureWorkspaceTab("/prewarm");
+  assert.equal(current(), project);
+  store.getState().openSettingsTab();
+  assert.equal(current(), null);
+  store.getState().returnFromSettings();
+  const combination = store
+    .getState()
+    .addTab("/repo", { localProjectId: projectCombinationId("other") });
+  assert.notEqual(combination, project);
+  assert.equal(current(), combination);
+  store.getState().activateTab(project);
+  assert.equal(current(), project);
+});
+
+test("rejects Web, settings, stale shell or tab, and remote routes even before attachment", () => {
+  const store = createTabStore(null);
+  store.getState().addTab("/repo");
+  const state = store.getState();
+  for (const change of [
+    { isDesktop: false },
+    { isSettingsTabActive: true },
+    { workspaceShellPath: "/previous" },
+    { workspaceIdentity: "remote" },
+    { workspaceRemoteSessionId: "resolved-session" },
+  ]) {
+    assert.equal(resolveLspActivationTabId(state, { ...source, ...change }), null);
+  }
+  for (const change of [
+    { activeTabId: "closed" },
+    { activeWorkspacePath: null },
+    { activeWorkspacePath: "/previous" },
+    { activeWorkspaceIdentity: "remote" },
+  ]) {
+    assert.equal(resolveLspActivationTabId({ ...state, ...change }, source), null);
+  }
+  const tab = state.tabs[0];
+  assert.ok(tab?.kind === "workspace");
+  for (const options of [
+    { workspaceIdentity: "remote" },
+    { remoteSessionId: "session" },
+    { remoteTarget: { kind: "wsl" } },
+    { remoteHistoryId: "history" },
+    { workspacePurpose: "conversation" },
+    { availability: "unavailable-local-directory" },
+  ] as const) {
+    assert.equal(
+      resolveLspActivationTabId({ ...state, tabs: [{ ...tab, ...options }] }, source),
+      null,
+    );
+  }
+});
+
+test("defer until visible and focused; do not replay on focus, reconnect or stale callbacks", () => {
+  const store = createTabStore(null);
+  const id = store.getState().addTab("/repo");
+  let focused = false;
+  const doc = Object.assign(new EventTarget(), { hidden: true, hasFocus: () => focused });
+  const win = new EventTarget();
+  const calls: unknown[] = [];
+  let service = {
+    notifyLspWorkspaceActivated: async (request: unknown) => {
+      calls.push(request);
+    },
+  };
+  const watch = () => watchLspWorkspaceActivation(store, id, "/repo", () => service, doc, win);
+  const dispose = watch();
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(calls.length, 0);
+  focused = true;
+  win.dispatchEvent(new Event("focus"));
+  assert.deepEqual(calls, [{ workspacePath: "/repo" }]);
+  const nextCalls: unknown[] = [];
+  service = {
+    notifyLspWorkspaceActivated: async (request: unknown) => {
+      nextCalls.push(request);
+    },
+  };
+  win.dispatchEvent(new Event("focus"));
+  dispose();
+  focused = false;
+  const cancel = watch();
+  cancel();
+  focused = true;
+  win.dispatchEvent(new Event("focus"));
+  focused = false;
+  const stale = watch();
+  store.getState().openSettingsTab();
+  focused = true;
+  win.dispatchEvent(new Event("focus"));
+  stale();
+  assert.deepEqual(calls, [{ workspacePath: "/repo" }]);
+  assert.equal(nextCalls.length, 0);
+  const nextId = store.getState().addTab("/next");
+  watchLspWorkspaceActivation(store, nextId, "/next", () => service, doc, win)();
+  assert.deepEqual(nextCalls, [{ workspacePath: "/next" }]);
+});
+
+test("foreground signal tolerates missing methods and synchronous or rejected old Host RPCs", async () => {
+  const store = createTabStore(null);
+  const id = store.getState().addTab("/repo");
+  const doc = Object.assign(new EventTarget(), { hidden: false, hasFocus: () => true });
+  const win = new EventTarget();
+  const fail = () => {
+    throw new Error("unknown method");
+  };
+  for (const service of [
+    {},
+    { notifyLspWorkspaceActivated: fail },
+    { notifyLspWorkspaceActivated: async () => fail() },
+  ]) {
+    watchLspWorkspaceActivation(store, id, "/repo", () => service, doc, win)();
+  }
+  await new Promise<void>((resolve) => setImmediate(resolve));
+});

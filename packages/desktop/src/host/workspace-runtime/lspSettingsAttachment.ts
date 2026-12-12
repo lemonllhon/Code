@@ -5,7 +5,13 @@ import {
   type ServiceCollection,
   type LCodeAgentV4ClientMode,
 } from "@lcode/services";
-import { createLspSettings, resolveDefaultLCodeAgentCommand } from "@lcode/services/node";
+import {
+  createLspSettings,
+  registerServiceResourceDisposer,
+  resolveDefaultLCodeAgentCommand,
+} from "@lcode/services/node";
+
+const byHost = new WeakMap<ServiceCollection, ReturnType<typeof createLspSettings>>();
 
 async function inspectLanguageServers(root: string, dataBaseDir: string) {
   const command = resolveDefaultLCodeAgentCommand({ workspacePath: root, workspaceKey: root });
@@ -34,8 +40,17 @@ export function attachLspSettings(
   if (kind !== "local" || mode !== "desktop-continuous") return;
   const settings = services.getOptional(ISettingService);
   if (!settings) return;
+  // 重连和临时 attachment 共用同一 Host 的检查记录，生命周期不跟随某个设置页。
+  let owner = byHost.get(services);
+  if (!owner) {
+    owner = createLspSettings(() => settings.get(), inspectLanguageServers);
+    byHost.set(services, owner);
+    registerServiceResourceDisposer(services, owner.dispose);
+  }
   overrides.set(ISettingService.channelName, {
     ...settings,
-    ...createLspSettings(() => settings.get(), inspectLanguageServers),
+    getLspSettings: owner.getLspSettings,
+    updateLspSettings: owner.updateLspSettings,
+    notifyLspWorkspaceActivated: owner.notifyLspWorkspaceActivated,
   });
 }

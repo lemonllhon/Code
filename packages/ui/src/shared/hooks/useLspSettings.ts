@@ -17,8 +17,8 @@ import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
 
 type PackageChange = Extract<LspSettingsChange, { kind: "package" }>;
 type Change = Exclude<LspSettingsChange, PackageChange> | Omit<PackageChange, "directory">;
-type Result = "reloaded" | "cargoFetched" | LspSettingsFailure;
-type Operation = Pick<PackageChange, "id" | "action"> | "fetchCargo";
+type Result = "reloaded" | LspSettingsFailure;
+type Operation = Pick<PackageChange, "id" | "action">;
 
 export function useLspSettingsTarget(isDesktop: boolean) {
   return useTabStore((state) => {
@@ -52,14 +52,13 @@ export function useLspSettings(workspacePath: string) {
     pending: boolean;
     result?: Result;
     operation?: Operation;
-    manifest?: string;
+    supportsAutoFetch?: boolean;
   }>({ owner: settingService, pending: true });
   const load = useCallback(
     async (change?: Change, confirm?: () => Promise<boolean>) => {
       const request = ++sequence.current;
-      const pack = change?.kind === "package" ? change : undefined;
-      const operation = change?.kind === "fetchCargo" ? change.kind : pack;
-      setState((previous) => ({ ...previous, pending: true, result: undefined, operation: pack }));
+      const operation = change?.kind === "package" ? change : undefined;
+      setState((previous) => ({ ...previous, pending: true, result: undefined, operation }));
       function finish(result?: LspSettingsFailure) {
         if (sequence.current === request)
           setState((previous) => ({
@@ -87,28 +86,22 @@ export function useLspSettings(workspacePath: string) {
           } else command = change;
           // 等待确认或系统目录选择时，原工作区可能已关闭或切换。
           if (sequence.current !== request) return;
-          if (operation === "fetchCargo") setState((previous) => ({ ...previous, operation }));
           const failure = await settingService.updateLspSettings(command);
           if (failure && failure !== "conflict" && failure !== "reloadFailed") {
             return finish(failure);
           }
           if (failure) result = failure;
           else if (change.kind === "reload") result = "reloaded";
-          else if (change.kind === "fetchCargo") result = "cargoFetched";
         }
         if (sequence.current !== request) return;
-        const snapshot = lspSettingsSnapshotSchema.parse(
-          await settingService.getLspSettings({ workspacePath }),
-        );
-        // 清单选择只对原快照有效。冲突或热更新失败后也必须重新选择、确认。
-        if (sequence.current === request)
-          setState({
-            owner: settingService,
-            snapshot,
-            pending: false,
-            result,
-            operation: operation === "fetchCargo" ? operation : undefined,
-          });
+        const response = await settingService.getLspSettings({ workspacePath });
+        if (sequence.current !== request) return;
+        // 旧 Host 可能只下发清单。仅兼容读取，不能把缺失字段当成可写的关闭状态。
+        const supportsAutoFetch = response.autoFetchDependencies !== undefined;
+        const input = supportsAutoFetch ? response : { ...response, autoFetchDependencies: false };
+        if (!supportsAutoFetch) Reflect.deleteProperty(input, "cargoManifests");
+        const snapshot = lspSettingsSnapshotSchema.parse(input);
+        setState({ owner: settingService, snapshot, supportsAutoFetch, pending: false, result });
       } catch {
         if (sequence.current !== request) return;
         // 写入结果不明或复查失败时只允许刷新，不能重放安装或沿用旧快照。
@@ -129,43 +122,28 @@ export function useLspSettings(workspacePath: string) {
   const snapshot = current ? state.snapshot : undefined;
   const pending = !current || state.pending;
   const target = snapshot && { workspacePath, root: snapshot.root };
-  const manifests =
-    snapshot?.enabled &&
-    snapshot.trusted &&
-    snapshot.source === "automatic" &&
-    snapshot.servers?.some(
-      (server) =>
-        server.id === "rust-analyzer" && !server.switchedOff && server.status === "available",
-    )
-      ? snapshot.cargoManifests
-      : undefined;
-  const manifest = state.manifest;
+  const supportsAutoFetch = current && state.supportsAutoFetch;
+  const dependencyStatus = snapshot?.autoFetchDependencies ? snapshot.dependencyStatus : undefined;
   return {
     pending,
     snapshot,
     result: current ? state.result : undefined,
-    operation: current && state.operation !== "fetchCargo" ? state.operation : undefined,
-    cargo:
-      target && manifests?.length
-        ? {
-            root: target.root,
-            manifests,
-            manifest,
-            active: state.operation === "fetchCargo",
-            select(value: string) {
-              if (!pending && manifests.includes(value))
-                setState((previous) =>
-                  previous.snapshot === snapshot && !previous.pending
-                    ? { ...previous, manifest: value, operation: undefined, result: undefined }
-                    : previous,
-                );
-            },
-            fetch(confirm: () => Promise<boolean>) {
-              if (!pending && manifest && manifests.includes(manifest))
-                void load({ ...target, kind: "fetchCargo", manifest, confirmed: true }, confirm);
-            },
-          }
-        : undefined,
+    operation: current ? state.operation : undefined,
+    supportsAutoFetch,
+    dependencyStatus,
+    setAutoFetch(value: boolean, confirm: () => Promise<boolean>) {
+      if (pending || !target || !supportsAutoFetch || value === snapshot?.autoFetchDependencies)
+        return;
+      if (value) {
+        void load({ ...target, kind: "autoFetchDependencies", value, confirmed: true }, confirm);
+      } else {
+        void load({ ...target, kind: "autoFetchDependencies", value });
+      }
+    },
+    retryDependencies() {
+      if (!pending && target && dependencyStatus === "failed")
+        void load({ ...target, kind: "retryDependencies" });
+    },
     refresh: () => {
       if (!pending) void load();
     },

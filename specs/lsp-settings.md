@@ -18,7 +18,7 @@
 
 ## 按语言管理和热更新
 
-设置只管理固定的七个内置服务和两个可选服务。按组紧凑显示语言、服务 ID、状态及单项开关；JDT LS 和 csharp-ls 单独显示语言包及 JDK 21+ / .NET 10 SDK 探测结果。`lsp.disabledServers` 只接受固定 ID，缺省为空。总开关、根授权和单项开关独立。切换单项不得改变其余项或阻止发现尚未安装的语言包。刷新只读；热更新使同一用户配置的 Agent 在下次查询或新轮重载，不下载、不授权、不启动服务。
+设置只管理固定的八个内置服务和两个可选服务。按组紧凑显示语言、服务 ID、状态及单项开关；JDT LS 和 csharp-ls 单独显示语言包及 JDK 21+ / .NET 10 SDK 探测结果。`lsp.disabledServers` 只接受固定 ID，缺省为空。总开关、根授权和单项开关独立。切换单项不得改变其余项或阻止发现尚未安装的语言包。刷新只读；热更新使同一用户配置的 Agent 在下次查询或新轮重载，不下载、不授权、不启动服务。
 
 移除自定义服务器编辑、读取命令和写列表接口。对于旧用户文件中的显式 `servers`（含空列表），保留 CLI 兼容语义，不静默扩大授权；设置不显示旧命令或提供管理按钮，仅显示兼容提示和经确认恢复自动发现的入口。恢复使用快照中的清单摘要在锁内比对，冲突须重新读取，不覆盖外部更新。
 
@@ -33,13 +33,17 @@
 ## Rust 项目依赖与 Dart SDK
 
 ```text
-本机桌面已授权根 → 设置快照 cargoManifests → 用户选择清单并确认一次联网
-  → updateLspSettings(fetchCargo) → Host 复核用户策略、规范根与清单 → 本机 cargo fetch --locked
-  → 成功后复核并仅更新 lspReloadToken → 下一次查询重新加载，失败不重放
+设置 → 开启时确认联网范围 → 本机 Host 在用户配置锁内提交 lspAutoFetchDependencies
+本机使用工作区或启用相关策略 → Host 后台复核授权、自动发现和 Rust 开关 → 发现有锁的 Cargo 工程
+  → cargo fetch --locked --offline → 缓存足够则结束；失败时再次复核 → cargo fetch --locked
+  → 获取成功后复核并更新 lspReloadToken → 后续查询重载；失败只在设置显示
 ```
 
-- 本机 Host 仅对启用、已授权、自动发现、Rust 单项未停用的目标提供根或其直接子目录的普通 `Cargo.toml`，排除链接、隐藏项、依赖和产物。`cargoManifests` 最多 32 个相对路径，使用 `/`，不存在时可省略。用户逐个选择并确认，`{kind:"fetchCargo",workspacePath,root,manifest,confirmed:true}` 只允许已重新验证的清单，不接受命令、参数、URL、外部目录。单次授权不保存。没有清单的更深目录应单独打开。确认框明示将按可信工程及其 Cargo 配置联网、写入依赖缓存、要求已有有效锁文件。不执行构建或更新锁文件；同根防重、有超时，错误仅返回固定码 `cargoFetchFailed` / `busy` / `conflict` / `reloadFailed`。仅设置服务执行，读取、远端、Web、模型工具、重放和语义查询均不发起获取。保留 Java/C# 的安装、安装依赖独立按钮。
-- 验收：确认前/取消无调用，精确目标成功后重载，失败提示、重复及切换目标、禁用、未授权、链接/越界、非法额外参数均不得触发错误目标。离线模拟 Cargo 验证固定命令与回收，真实网络下载单列。
+- 「自动获取项目依赖」是当前本机用户的一项全局偏好，默认关闭。开启时一次说明：当前仅支持 Rust，适用于现在及以后授权的本机工作区；离线检查不通过时可能按 Cargo 配置访问包仓库和 Git 源，写入本机缓存；不构建、不修改锁文件，不在会话中询问。取消不写入；关闭无需确认，不改变根授权。保留 Java/C# 独立安装操作。
+- 复用 `updateLspSettings`，仅接受 `{workspacePath,root,kind:"autoFetchDependencies",value:true,confirmed:true}`、关闭时 `value:false` 且无 `confirmed`；重试仅允许当前根 `kind:"retryDependencies"`，不传清单、URL 或命令。旧 `fetchCargo` 不再接受。快照只返回 `autoFetchDependencies` 和可选的当前根 `dependencyStatus`（`checking` / `fetching` / `ready` / `failed`），不下发清单。旧配置不隐式开启，不向 CLI 的严格 lsp 子对象加字段。
+- 只处理实际使用的本机工作区，不遍历历史项目。启用 LSP、精确授权、自动发现、Rust 单项未关闭且策略明确开启才允许执行。检查根和一级普通子目录，最多 32 个普通清单，同目录必须有普通 Cargo.lock；排除链接、隐藏项、依赖及产物。仅本机 Host 选择参数，使用现有非交互、限时、进程树回收和同根互斥；离线探测和联网前分别锁内复核。失败不循环重试、不阻塞会话，关闭或撤权后不得启动新命令或发布已失效结果。设置读取、刷新、远端、Web、模型工具、重放和语义查询均不发起获取。
+- 前台工作区就绪或切换后，桌面通过仅本机 attachment 的 `notifyLspWorkspaceActivated({workspacePath})` 发出使用信号。仅恢复后实际在前台的工作区可触发，后台标签、远端身份、无项目、预热和设置标签均不可触发。Host 复查已知本地路径和规范根；启用策略、开启 Rust 或新授权也检查当前根。不同 attachment 共用同一 Host 的任务状态，同一配置与规范根合并并发；同一批清单与锁文件未变时不重复获取。重试仅针对失败记录，状态不跨 Host 重放。关闭策略、总开关或 Rust 取消本机任务；撤权取消对应根。每个工程串行检查，某个工程失败不影响其他工程，成功项只触发一次重载。
+- 验收：默认关闭、开启确认与取消、关闭和切换工作区、无旧清单入口、多工程和缓存命中、单根并发去重、失效授权、失败与手动重试、自动重载；模拟 Cargo 验证离线优先、固定参数和超时回收，不下载真实依赖。
 - Dart 为固定 `dart` ID，复用已安装的独立 Dart SDK 或 Flutter 缓存中的 Dart SDK（标准 `DART_SDK`、`FLUTTER_ROOT` 与绝对 PATH），只用 SDK 的真实可执行文件运行 `language-server --protocol=lsp`，不运行 Flutter 包装器或 pub get，不下载、不捆绑。设置显示 Dart / Flutter 及缺 SDK 提示，沿用现有单项关闭、精确授权、显式配置兼容与热重载。验收覆盖无 SDK、独立 SDK、Flutter、路径空格、关闭、未授权与模拟协议，真实 SDK 可用时另验收。
 
 ## 验收

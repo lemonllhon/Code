@@ -27,14 +27,23 @@ export async function runLspSettingsCases(t) {
   const updates = (panel) =>
     panel.page().evaluate(() => Number(document.body.dataset.lspUpdates ?? 0));
   const lastPackage = (panel) => panel.page().evaluate(() => document.body.dataset.lspPackage);
-  const lastCargo = (panel) =>
-    panel.page().evaluate(() => JSON.parse(document.body.dataset.lspCargo ?? "null"));
-  const childManifest = "rust $& project with spaces/Cargo.toml";
-  async function chooseCargo(panel, manifest) {
-    const combo = row(panel, "rust-analyzer").getByRole("combobox");
-    await combo.click();
-    await panel.page().getByRole("option", { name: manifest, exact: true }).click();
-    assert.equal(await combo.innerText(), manifest);
+  const lastDependency = (panel) =>
+    panel.page().evaluate(() => JSON.parse(document.body.dataset.lspDependency ?? "null"));
+  const autoFetch = (panel, english = false) =>
+    panel.getByRole("switch", {
+      name: english ? "Automatically fetch project dependencies" : "自动获取项目依赖",
+      exact: true,
+    });
+  async function checkNoManifest(panel) {
+    assert.equal(await panel.getByRole("combobox").count(), 0);
+    assert.equal(
+      await panel.getByRole("button", { name: /^(获取项目依赖|Fetch dependencies)$/ }).count(),
+      0,
+    );
+    assert.doesNotMatch(
+      await panel.innerText(),
+      /Cargo\.toml|选择 Cargo 清单|Select a Cargo manifest/,
+    );
   }
   async function confirm(panel, name) {
     const dialog = panel.page().getByRole("dialog");
@@ -63,12 +72,7 @@ export async function runLspSettingsCases(t) {
     );
   }
   for (const english of [false, true]) {
-    const panel = await open(
-      english
-        ? "fail&holdInstall&cargoFailure=reload"
-        : "combination&holdInstall&cargoFailure=conflict",
-      english,
-    );
+    const panel = await open(english ? "fail&holdInstall" : "combination&holdInstall", english);
     const refresh = button(panel, english ? "Refresh" : "刷新");
     if (english) {
       await panel.getByRole("alert").waitFor();
@@ -82,13 +86,14 @@ export async function runLspSettingsCases(t) {
     const rust = row(panel, "rust-analyzer");
     const dart = row(panel, "dart");
     const dartSwitch = dart.getByRole("switch", { name: "Dart / Flutter" });
-    const fetchLabel = english ? "Fetch dependencies" : "获取项目依赖";
-    const fetch = button(rust, fetchLabel);
-    const manifests = rust.getByRole("combobox");
+    const auto = autoFetch(panel, english);
+    const retry = button(panel, english ? "Retry fetch" : "重试获取");
     await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
     assert.equal(await panel.getByRole("listitem").count(), 10);
-    assert.equal(await fetch.count(), 0);
-    assert.equal(await manifests.count(), 0);
+    assert.equal(await auto.isChecked(), false);
+    assert.equal(await auto.isEnabled(), true);
+    assert.equal(await retry.count(), 0);
+    await checkNoManifest(panel);
     assert.match(
       await dart.innerText(),
       english ? /No Dart SDK.*Flutter SDK/ : /未检测到 Dart SDK.*Flutter SDK/,
@@ -114,20 +119,20 @@ export async function runLspSettingsCases(t) {
     assert.equal(await ts.getByRole("switch").isChecked(), true);
     await toggle.click();
     await ts.getByText(english ? "Not authorized" : "未授权", { exact: true }).waitFor();
-    assert.equal(await fetch.count(), 0);
+    assert.equal(await auto.isChecked(), false);
     const grant = button(panel, english ? "Authorize" : "授权");
     await grant.click();
     await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await manifests.waitFor();
+    await checkNoManifest(panel);
     await rust.getByRole("switch").click();
-    await manifests.waitFor({ state: "detached" });
-    assert.equal(await fetch.count(), 0);
+    await rust.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
+    assert.equal(await auto.isChecked(), false);
     await rust.getByRole("switch").click();
-    await manifests.waitFor();
+    await rust.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
     await toggle.click();
-    await manifests.waitFor({ state: "detached" });
+    await ts.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
     await toggle.click();
-    await manifests.waitFor();
+    await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
     await refresh.click();
     await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
     await button(panel, english ? "Reload servers" : "热更新").click();
@@ -141,45 +146,80 @@ export async function runLspSettingsCases(t) {
     assert.equal(await dartSwitch.isChecked(), false);
     assert.equal(await dart.getByRole("button").count(), 0);
     const beforeFetch = await updates(panel);
-    assert.equal(await fetch.isDisabled(), true);
-    await chooseCargo(panel, childManifest);
+    const target = { workspacePath: "/fixture/file-project", root: "/fixture/canonical-workspace" };
     await checkWidth(panel);
-    await fetch.click();
+    if (!english) await panel.page().setViewportSize({ width: 390, height: 980 });
+    await auto.click();
     const dialog = panel.page().getByRole("dialog");
     const warning = await dialog.innerText();
-    assert.ok(warning.includes("/fixture/canonical-workspace"));
-    assert.ok(warning.includes(childManifest));
     assert.match(
       warning,
-      english ? /Cargo configuration.*network.*cache/ : /Cargo 配置.*联网.*缓存/,
+      english
+        ? /Rust workspaces.*this device.*now or in the future/
+        : /本机.*现在及以后授权.*Rust 工作区/,
     );
-    assert.match(warning, english ? /valid Cargo\.lock/ : /有效的 Cargo\.lock/);
+    assert.match(warning, english ? /Cargo\.lock.*offline/ : /Cargo\.lock.*离线检查/);
+    assert.match(
+      warning,
+      english
+        ? /Only if.*check fails.*Cargo configuration.*package registries.*Git.*network.*cache/
+        : /仅当检查未通过.*Cargo 配置.*联网.*包仓库.*Git.*缓存/,
+    );
+    assert.match(
+      warning,
+      english
+        ? /not build.*lockfile.*ask again in chat/
+        : /不构建.*不修改锁文件.*不会在会话中再次询问/,
+    );
+    assert.doesNotMatch(warning, /Cargo\.toml/);
     await checkWidth(dialog);
     assert.equal(await updates(panel), beforeFetch);
     await confirm(panel, english ? "Cancel" : "取消");
     assert.equal(await updates(panel), beforeFetch);
-    await fetch.click();
-    await confirm(panel, fetchLabel);
-    await panel
-      .getByRole("alert")
-      .filter({ hasText: english ? /reload request/ : /配置已在其他位置更改/ })
+    assert.equal(await auto.isChecked(), false);
+    await auto.click();
+    await confirm(panel, english ? "Enable" : "开启");
+    const status = panel.getByRole("status");
+    await status
+      .filter({ hasText: english ? /Checking dependencies offline/ : /正在离线检查依赖/ })
       .waitFor();
-    assert.deepEqual(await lastCargo(panel), {
-      kind: "fetchCargo",
-      workspacePath: "/fixture/file-project",
-      root: "/fixture/canonical-workspace",
-      manifest: childManifest,
+    assert.equal(await auto.isChecked(), true);
+    assert.equal(await retry.count(), 0);
+    assert.deepEqual(await lastDependency(panel), {
+      ...target,
+      kind: "autoFetchDependencies",
+      value: true,
       confirmed: true,
     });
+    await refresh.click();
+    await status
+      .filter({ hasText: english ? /Fetching dependencies/ : /正在获取项目依赖/ })
+      .waitFor();
+    assert.equal(await retry.count(), 0);
+    await refresh.click();
+    await panel
+      .getByRole("alert")
+      .filter({ hasText: english ? /Could not fetch dependencies/ : /获取项目依赖失败/ })
+      .waitFor();
     assert.equal(await updates(panel), beforeFetch + 1);
-    assert.equal(await fetch.isDisabled(), true);
-    await chooseCargo(panel, "Cargo.toml");
-    await fetch.click();
-    assert.ok(!(await dialog.innerText()).includes(childManifest));
-    await confirm(panel, fetchLabel);
-    await panel.getByText(english ? /Dependencies fetched/ : /已获取项目依赖/).waitFor();
-    assert.equal((await lastCargo(panel)).manifest, "Cargo.toml");
+    await checkWidth(panel);
+    await retry.click();
+    await status.filter({ hasText: english ? /Dependencies ready/ : /项目依赖已就绪/ }).waitFor();
+    assert.deepEqual(await lastDependency(panel), { ...target, kind: "retryDependencies" });
+    assert.equal(await auto.isChecked(), true);
+    assert.equal(await retry.count(), 0);
     assert.equal(await updates(panel), beforeFetch + 2);
+    await auto.click();
+    await status.waitFor({ state: "detached" });
+    assert.equal(await dialog.count(), 0);
+    assert.equal(await auto.isChecked(), false);
+    assert.equal(await toggle.isChecked(), true);
+    assert.equal(await updates(panel), beforeFetch + 3);
+    assert.deepEqual(await lastDependency(panel), {
+      ...target,
+      kind: "autoFetchDependencies",
+      value: false,
+    });
     const install = english ? "Install package" : "一键安装";
     const dependency = english ? "Install dependency" : "安装依赖";
     const uninstall = english ? "Uninstall" : "卸载";
@@ -192,10 +232,6 @@ export async function runLspSettingsCases(t) {
     assert.equal(await button(csharp, dependency).count(), 0);
     await button(java, dependency).waitFor();
     await checkWidth(panel);
-    if (!english) {
-      await panel.page().setViewportSize({ width: 390, height: 980 });
-      await checkWidth(panel);
-    }
     await button(java, install).click();
     await java.getByRole("status").waitFor();
     assert.equal(await refresh.isDisabled(), true);
@@ -225,7 +261,7 @@ export async function runLspSettingsCases(t) {
     assert.equal(await lastPackage(panel), "csharp-ls:import");
     await button(panel, english ? "Revoke" : "撤销授权").click();
     await grant.waitFor();
-    assert.equal(await fetch.count(), 0);
+    assert.equal(await auto.isChecked(), false);
     assert.equal(await toggle.isChecked(), true);
     await checkWidth(panel);
   }
@@ -250,46 +286,29 @@ export async function runLspSettingsCases(t) {
     await row(legacy, "typescript").waitFor();
     assert.equal(await button(legacy, restore).count(), 0);
   }
-  const cargo = await open("ready&holdCargo");
-  const rust = row(cargo, "rust-analyzer");
-  const fetch = button(rust, "获取项目依赖");
-  await chooseCargo(cargo, childManifest);
-  await fetch.click();
-  await confirm(cargo, "获取项目依赖");
-  await rust.getByRole("status").waitFor();
-  assert.equal(await fetch.isDisabled(), true);
-  assert.equal(await rust.getByRole("combobox").isDisabled(), true);
-  assert.equal(await button(cargo, "热更新").isDisabled(), true);
-  assert.equal(await button(cargo, "刷新").isDisabled(), true);
-  assert.equal(await updates(cargo), 1);
-  await cargo.page().evaluate(() => window.dispatchEvent(new Event("release-cargo")));
-  await cargo
-    .getByRole("alert")
-    .filter({ hasText: /获取项目依赖失败/ })
-    .waitFor();
-  await button(cargo, "刷新").click();
-  await cargo.getByRole("alert").waitFor({ state: "detached" });
-  assert.equal(await updates(cargo), 1);
-  await chooseCargo(cargo, "Cargo.toml");
-  await fetch.click();
-  await cargo.page().getByRole("dialog").waitFor();
-  await cargo.page().evaluate(() => window.dispatchEvent(new Event("switch-lsp-target")));
-  await rust.waitFor({ state: "detached" });
-  await confirm(cargo, "获取项目依赖");
-  await cargo.getByText(/Host/).waitFor();
-  assert.equal(await updates(cargo), 1);
+  const switched = await open("ready");
+  await autoFetch(switched).click();
+  await switched.page().getByRole("dialog").waitFor();
+  await switched.page().evaluate(() => window.dispatchEvent(new Event("switch-lsp-target")));
+  await row(switched, "rust-analyzer").waitFor({ state: "detached" });
+  await confirm(switched, "开启");
+  await switched.getByText(/Host/).waitFor();
+  assert.equal(await updates(switched), 0);
   const recheck = await open("ready&missingRust&failRecheck&unmanaged");
   await row(recheck, "rust-analyzer").waitFor();
-  assert.equal(await button(recheck, "获取项目依赖").count(), 0);
+  await checkNoManifest(recheck);
   await button(row(recheck, "csharp-ls"), "一键安装").click();
   await recheck.getByRole("alert").waitFor();
   await button(recheck, "刷新").click();
   await row(recheck, "csharp-ls").waitFor();
   assert.equal(await updates(recheck), 1);
   assert.equal(await row(recheck, "csharp-ls").getByRole("button").count(), 0);
-  const oldProbe = await open("ready&noCargo&legacyProbe");
+  const oldProbe = await open("ready&legacyProbe");
   await row(oldProbe, "jdtls").waitFor();
-  assert.equal(await button(oldProbe, "获取项目依赖").count(), 0);
+  await checkNoManifest(oldProbe);
+  assert.equal(await autoFetch(oldProbe).isChecked(), false);
+  assert.equal(await autoFetch(oldProbe).isDisabled(), true);
+  assert.equal(await updates(oldProbe), 0);
   assert.equal(await row(oldProbe, "jdtls").getByRole("button").count(), 0);
   for (const flag of ["remote", "samePath", "web", "empty"]) {
     const panel = await open(flag);

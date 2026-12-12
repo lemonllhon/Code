@@ -4,6 +4,7 @@ import { ScopedErrorBoundary } from "@/shared/components/ErrorBoundary.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { logger } from "@/shared/lib/logger.js";
 import { WorkspaceSettingsLayer } from "./WorkspaceSettingsLayer.js";
+import { useLspWorkspaceActivation } from "./useLspWorkspaceActivation.js";
 import type { AppProps } from "@/features/app-shell/layout/types.js";
 import type { RootProps } from "./types.js";
 import type { IFeedbackService, IServiceAccessor } from "@lcode/services";
@@ -105,6 +106,13 @@ export function RootWorkspaceContent({
   windowsWindowControlsRightPaddingPx,
 }: RootWorkspaceContentProps) {
   const workspaceKey = workspaceIdentity?.trim() || workspaceShellPath;
+  useLspWorkspaceActivation({
+    isDesktop,
+    isSettingsTabActive,
+    workspaceShellPath,
+    workspaceIdentity,
+    workspaceRemoteSessionId,
+  });
 
   useEffect(() => {
     logger.info("[RootWorkspaceContent] settings layer visibility changed", {

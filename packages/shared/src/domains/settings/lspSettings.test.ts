@@ -2,18 +2,29 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { lspSettingsChangeSchema, lspSettingsSnapshotSchema } from "./lspSettings.js";
 
-test("Cargo is a one-time confirmed action for a single local manifest, not an arbitrary command", () => {
+test("automatic dependency downloads require global opt-in, never a renderer-selected command or manifest", () => {
   const target = { workspacePath: "/repo", root: "/repo" };
-  const fetch = { ...target, kind: "fetchCargo", confirmed: true, manifest: "Cargo.toml" };
-  for (const manifest of ["Cargo.toml", "子 项目/Cargo.toml", "app-core/Cargo.toml"])
-    assert.ok(lspSettingsChangeSchema.safeParse({ ...fetch, manifest }).success);
-  for (const change of [
-    { confirmed: false },
-    { confirmed: undefined },
-    { args: [] },
-    { url: "https://example.invalid" },
+  const change = { ...target, kind: "autoFetchDependencies" };
+  const enable = { ...change, value: true, confirmed: true };
+  const retry = { ...target, kind: "retryDependencies" };
+  for (const request of [enable, { ...change, value: false }, retry]) {
+    assert.ok(lspSettingsChangeSchema.safeParse(request).success);
+    for (const extra of [
+      { manifest: "Cargo.toml" },
+      { command: "cargo" },
+      { args: [] },
+      { url: "https://example.invalid" },
+      { workspaceIdentity: "remote" },
+    ])
+      assert.ok(!lspSettingsChangeSchema.safeParse({ ...request, ...extra }).success);
+  }
+  for (const request of [
+    { ...change, value: true },
+    { ...enable, confirmed: false },
+    { ...enable, value: false },
+    { ...target, kind: "fetchCargo", confirmed: true, manifest: "Cargo.toml" },
   ])
-    assert.ok(!lspSettingsChangeSchema.safeParse({ ...fetch, ...change }).success);
+    assert.ok(!lspSettingsChangeSchema.safeParse(request).success);
   const snapshot = {
     root: target.root,
     trusted: true,
@@ -21,24 +32,22 @@ test("Cargo is a one-time confirmed action for a single local manifest, not an a
     source: "automatic",
     servers: [],
   };
-  assert.ok(
-    lspSettingsSnapshotSchema.safeParse({ ...snapshot, cargoManifests: [fetch.manifest] }).success,
-  );
-  for (const manifest of [
-    "/Cargo.toml",
-    "../Cargo.toml",
-    "a/b/Cargo.toml",
-    "a\\b/Cargo.toml",
-    "C:/Cargo.toml",
-    ".hidden/Cargo.toml",
-    "\n/Cargo.toml",
-    "Cargo.lock",
-  ]) {
-    assert.ok(!lspSettingsChangeSchema.safeParse({ ...fetch, manifest }).success);
+  assert.equal(lspSettingsSnapshotSchema.parse(snapshot).autoFetchDependencies, undefined);
+  for (const dependencyStatus of ["checking", "fetching", "ready", "failed"]) {
     assert.ok(
-      !lspSettingsSnapshotSchema.safeParse({ ...snapshot, cargoManifests: [manifest] }).success,
+      lspSettingsSnapshotSchema.safeParse({
+        ...snapshot,
+        autoFetchDependencies: true,
+        dependencyStatus,
+      }).success,
     );
   }
+  for (const extra of [
+    { dependencyStatus: "private error" },
+    { autoFetchDependencies: "yes" },
+    { cargoManifests: ["Cargo.toml"] },
+  ])
+    assert.ok(!lspSettingsSnapshotSchema.safeParse({ ...snapshot, ...extra }).success);
 });
 
 test("Dart has a managed switch but no install or executable override", () => {

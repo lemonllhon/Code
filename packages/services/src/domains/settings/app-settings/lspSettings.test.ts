@@ -224,194 +224,247 @@ test("package writes only publish a reload token on success and recheck the work
 async function rustFixture(t: TestContext) {
   const data = await fixture(t);
   const { target, settings, path } = data;
-  const manifest = "rust app/Cargo.toml";
-  const request = { ...target, manifest, kind: "fetchCargo", confirmed: true } as const;
-  const file = join(target.root, manifest);
-  await mkdir(dirname(file));
-  await writeFile(file, "[workspace]");
   const lsp = { enabled: true, trustedRoots: [target.root] };
   await updateConfigDocument(path, () => ({ keep: true, lsp, lspReloadToken: "before" }));
-  const calls: string[] = [];
-  const create = (run = async () => true, prepare = async () => {}) =>
-    createLspSettings(
-      async () => settings,
-      async () => null,
-      undefined,
-      async () => {
-        await prepare();
-        return async (selected) => {
-          calls.push(selected);
-          return run();
-        };
-      },
-    );
-  return { ...data, request, file, lsp, calls, create };
-}
-
-test("Cargo discovery and admission require the current local automatic Rust policy and confirmation", async (t) => {
-  const { request, lsp, path, alias, other, settings, calls, create } = await rustFixture(t);
-  const service = create();
-  const get = () => service.getLspSettings({ workspacePath: alias });
-  assert.deepEqual((await get()).cargoManifests, [request.manifest]);
-  for (const extra of [
-    { confirmed: false },
-    { confirmed: undefined },
-    { confirmed: "true" },
-    { args: [] },
-    { command: process.execPath },
-    { url: "https://example.invalid" },
-    { remoteSessionId: "remote" },
-    { workspaceIdentity: "remote" },
-    { workspacePath: other },
-    { root: other },
-    { manifest: "../Cargo.toml" },
-    { manifest: "missing/Cargo.toml" },
-    { manifest: String.raw`rust app\Cargo.toml` },
-  ]) {
-    assert.equal(await service.updateLspSettings({ ...request, ...extra } as never), "conflict");
-  }
-  for (const patch of [
-    { servers: [] },
-    { enabled: false },
-    { trustedRoots: [other] },
-    { disabledServers: ["rust-analyzer"] },
-  ]) {
-    await updateConfigDocument(path, () => ({ lsp: { ...lsp, ...patch } }));
-    assert.equal((await get()).cargoManifests, undefined);
-    assert.equal(await service.updateLspSettings(request), "conflict");
-  }
-  await updateConfigDocument(path, () => ({ lsp }));
-  settings.recentProjects = [];
-  assert.equal(await service.updateLspSettings(request), "conflict");
-  assert.deepEqual(calls, []);
-});
-
-test("Cargo discovery does not use stale permissions after slow CLI inspection", async (t) => {
-  const { target, path, settings, lsp } = await rustFixture(t);
+  const add = async (root: string, folder = "") => {
+    const dir = join(root, folder);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "Cargo.toml"), "[workspace]");
+    await writeFile(join(dir, "Cargo.lock"), "locked");
+    return join(dir, "Cargo.toml");
+  };
+  const file = await add(target.root, "rust app");
+  const calls: [string, boolean][] = [];
+  type Result = "ok" | "failed" | "aborted";
+  let run = async (_file: string, offline: boolean, _signal?: AbortSignal): Promise<Result> =>
+    offline ? "failed" : "ok";
   const service = createLspSettings(
     async () => settings,
-    async () => {
-      await updateConfigDocument(path, () => ({ lsp: { ...lsp, trustedRoots: [] } }));
-      return null;
+    async () => null,
+    undefined,
+    async () => async (file, offline, signal) => {
+      calls.push([file, offline]);
+      return run(file, offline, signal);
     },
   );
-  const snapshot = await service.getLspSettings({ workspacePath: target.workspacePath });
-  assert.equal(snapshot.cargoManifests, undefined);
-  assert.equal(snapshot.trusted, false);
-});
+  t.after(() => service.dispose());
+  const get = (workspacePath = target.workspacePath) => service.getLspSettings({ workspacePath });
+  const activate = (workspacePath = target.workspacePath) =>
+    service.notifyLspWorkspaceActivated({ workspacePath });
+  const wait = (status: string, workspacePath = target.workspacePath) =>
+    t.waitFor(async () => assert.equal((await get(workspacePath)).dependencyStatus, status), {
+      timeout: 5000,
+      interval: 10,
+    });
+  const enable = () =>
+    service.updateLspSettings({
+      ...target,
+      kind: "autoFetchDependencies",
+      value: true,
+      confirmed: true,
+    });
+  const retry = () => service.updateLspSettings({ ...target, kind: "retryDependencies" });
+  return {
+    ...data,
+    service,
+    lsp,
+    add,
+    file,
+    calls,
+    get,
+    activate,
+    wait,
+    enable,
+    retry,
+    setRun: (next: typeof run) => {
+      run = next;
+    },
+  };
+}
 
-test("Cargo rechecks policy, workspace aliases and child directories after preparing the local tool", async (t) => {
-  const { create, calls, request, path, lsp, alias, other, file } = await rustFixture(t);
-  const fetch = (prepare: () => Promise<void>) =>
-    create(undefined, prepare).updateLspSettings({ ...request, workspacePath: alias });
-  assert.equal(
-    await fetch(async () => {
-      await updateConfigDocument(path, () => ({ lsp: { ...lsp, trustedRoots: [] } }));
-    }),
-    "conflict",
-  );
-  await updateConfigDocument(path, () => ({ lsp }));
-  await writeFile(join(other, "Cargo.toml"), "[workspace]");
-  assert.equal(
-    await fetch(async () => {
-      await unlink(alias);
-      await symlink(other, alias, "junction");
-    }),
-    "conflict",
-  );
-  await unlink(alias);
-  await symlink(request.root, alias, "junction");
-  assert.equal(
-    await fetch(async () => {
-      await rm(dirname(file), { recursive: true });
-      await symlink(other, dirname(file), "junction");
-    }),
-    "conflict",
+test("global opt-in does not trust projects; only the active authorized local root is considered", async (t) => {
+  const {
+    service,
+    get,
+    enable,
+    activate,
+    target,
+    path,
+    other,
+    settings,
+    calls,
+    lsp,
+    read,
+    add,
+    wait,
+    file,
+  } = await rustFixture(t);
+  assert.equal((await get()).autoFetchDependencies, false);
+  await activate();
+  for (const change of [
+    { kind: "autoFetchDependencies", value: true },
+    { kind: "fetchCargo", manifest: "Cargo.toml", confirmed: true },
+  ])
+    await assert.rejects(service.updateLspSettings({ ...target, ...change } as never));
+  await assert.rejects(
+    service.notifyLspWorkspaceActivated({ ...target, workspaceIdentity: "remote" } as never),
   );
   assert.deepEqual(calls, []);
+  const second = await add(await realpath(other));
+  const otherRoot = await realpath(other);
+  settings.recentProjects.push(other);
+  await updateConfigDocument(path, (doc) => ({
+    ...doc,
+    lsp: { ...lsp, trustedRoots: [target.root, otherRoot] },
+  }));
+  await enable();
+  await wait("ready");
+  assert.deepEqual(calls, [
+    [file, true],
+    [file, false],
+  ]);
+  const saved = await read();
+  assert.equal(saved.lspAutoFetchDependencies, true);
+  assert.equal(saved.keep, true);
+  assert.deepEqual(saved.lsp.trustedRoots, [target.root, otherRoot]);
+  assert.notEqual(saved.lspReloadToken, "before");
+  assert.equal((await get(other)).autoFetchDependencies, true);
+  await activate(other);
+  await wait("ready", other);
+  assert.deepEqual(calls.slice(2), [
+    [second, true],
+    [second, false],
+  ]);
+});
+
+test("disabled, untrusted and explicit roots, reads and reloads never fetch", async (t) => {
+  const { service, target, get, activate, calls, lsp, other, path, wait } = await rustFixture(t);
+  for (const patch of [
+    { enabled: false },
+    { trustedRoots: [other] },
+    { servers: [] },
+    { disabledServers: ["rust-analyzer"] },
+  ]) {
+    await updateConfigDocument(path, () => ({
+      lspAutoFetchDependencies: true,
+      lsp: { ...lsp, ...patch },
+    }));
+    await activate();
+    assert.equal((await get()).dependencyStatus, undefined);
+    await service.updateLspSettings({ ...target, kind: "reload" });
+  }
+  assert.deepEqual(calls, []);
+  await service.updateLspSettings({ ...target, kind: "server", id: "rust-analyzer", value: true });
+  await wait("ready");
+  assert.equal(calls.length, 2);
+});
+
+test("cache hits stay offline and simultaneous activations merge across aliases", async (t) => {
+  const { get, read, calls, alias, file, enable, activate, wait, setRun, retry } =
+    await rustFixture(t);
+  const release = Promise.withResolvers<"ok">();
+  setRun(async () => release.promise);
+  await enable();
+  await t.waitFor(() => assert.equal(calls.length, 1));
+  await Promise.all([activate(), activate(alias)]);
+  assert.equal((await get()).dependencyStatus, "checking");
+  release.resolve("ok");
+  await wait("ready");
+  await activate();
+  await enable();
+  assert.equal(await retry(), "conflict");
+  assert.deepEqual(calls, [[file, true]]);
+  assert.equal((await read()).lspReloadToken, "before");
+});
+
+test("one failed crate does not block siblings, failure does not loop, retry is offline-first", async (t) => {
+  const { target, file, add, wait, calls, enable, setRun, activate, retry, read } =
+    await rustFixture(t);
+  const sibling = await add(target.root, "server");
+  setRun(async (path, offline) => (offline || path === file ? "failed" : "ok"));
+  await enable();
+  await wait("failed");
+  assert.notEqual((await read()).lspReloadToken, "before");
+  assert.deepEqual(
+    calls
+      .filter(([, offline]) => !offline)
+      .map(([p]) => p)
+      .sort(),
+    [file, sibling].sort(),
+  );
+  await activate();
+  assert.equal(calls.length, 4);
+  setRun(async () => "ok");
+  await retry();
+  await wait("ready");
+  assert.equal(calls.length, 6);
+  await writeFile(join(dirname(file), "Cargo.lock"), "changed lock");
+  await activate();
+  await t.waitFor(() => assert.ok(calls.length > 6));
+  await wait("ready");
 });
 
 test(
-  "Cargo waits for a pending revocation and never launches with stale policy",
-  { timeout: 5000 },
+  "revocation, shutdown and global opt-out cancel running work without publishing or going online",
+  { timeout: 10000 },
   async (t) => {
-    const { create, calls, path, request, lsp } = await rustFixture(t);
-    const locked = Promise.withResolvers<void>();
-    const prepared = Promise.withResolvers<void>();
-    const revoking = updateConfigDocument(path, async () => {
-      locked.resolve();
-      await prepared.promise;
-      return { lsp: { ...lsp, trustedRoots: [] } };
-    });
-    await locked.promise;
-    const service = create(undefined, async () => prepared.resolve());
-    const result = service.updateLspSettings(request);
-    await revoking;
-    assert.equal(await result, "conflict");
-    assert.deepEqual(calls, []);
+    for (const action of ["trusted", "autoFetchDependencies", "dispose"] as const)
+      await t.test(action, async (t) => {
+        const { target, read, service, calls, enable, setRun } = await rustFixture(t);
+        const stopped = Promise.withResolvers<void>();
+        setRun(
+          async (_file, _offline, signal) =>
+            new Promise((resolve) =>
+              signal!.addEventListener(
+                "abort",
+                () => {
+                  stopped.resolve();
+                  resolve("failed");
+                },
+                { once: true },
+              ),
+            ),
+        );
+        await enable();
+        await t.waitFor(() => assert.equal(calls.length, 1));
+        if (action === "dispose") await service.dispose();
+        else await service.updateLspSettings({ ...target, kind: action, value: false });
+        await stopped.promise;
+        assert.equal(calls.length, 1);
+        const config = await read();
+        assert.equal(config.lspReloadToken, "before");
+        if (action === "autoFetchDependencies")
+          assert.deepEqual(config.lsp.trustedRoots, [target.root]);
+      });
   },
 );
 
-async function startCargo({ create, request }: Awaited<ReturnType<typeof rustFixture>>) {
-  const started = Promise.withResolvers<void>();
-  const done = Promise.withResolvers<boolean>();
-  const service = create(async () => {
-    started.resolve();
-    return done.promise;
-  });
-  const result = service.updateLspSettings(request);
-  await Promise.race([started.promise, result]);
-  return { result, done };
-}
-
-test("Cargo deduplicates by canonical root without blocking settings or replaying on reload", async (t) => {
-  const data = await rustFixture(t);
-  const { create, calls, alias, request, file, read, lsp, path } = data;
-  const { result, done } = await startCargo(data);
-  assert.equal((await read()).lspReloadToken, "before");
-  assert.equal(await create().updateLspSettings({ ...request, workspacePath: alias }), "busy");
-  await updateConfigDocument(path, (current) => ({ ...current, other: 2 }));
-  done.resolve(true);
-  assert.equal(await result, undefined);
-  const saved = await read();
-  assert.equal(typeof saved.lspReloadToken, "string");
-  assert.notEqual(saved.lspReloadToken, "before");
-  assert.deepEqual(saved, { lsp, keep: true, other: 2, lspReloadToken: saved.lspReloadToken });
-  assert.deepEqual(calls, [file]);
-});
-
-test("Cargo failures and revocation during fetch do not publish or replay", async (t) => {
-  const data = await rustFixture(t);
-  const { create, calls, request, file, read, path, lsp } = data;
-  assert.equal(await create(async () => false).updateLspSettings(request), "cargoFetchFailed");
-  assert.equal((await read()).lspReloadToken, "before");
-  const { result, done } = await startCargo(data);
-  await updateConfigDocument(path, (current) => ({ ...current, lsp: { ...lsp, enabled: false } }));
-  done.resolve(true);
-  assert.equal(await result, "conflict");
-  assert.equal((await read()).lspReloadToken, "before");
-  assert.equal((await read()).lsp.enabled, false);
-  await updateConfigDocument(path, () => ({ lsp }));
-  const broken = create(async () => {
-    await writeFile(path, "{");
-    return true;
-  });
-  assert.equal(await broken.updateLspSettings(request), "reloadFailed");
-  assert.equal(await readFile(path, "utf8"), "{");
-  assert.deepEqual(calls, [file, file, file]);
-});
-
-test("a replaced Cargo manifest cannot trigger a reload", async (t) => {
-  const data = await rustFixture(t);
-  const { file, read, other } = data;
-  const { result, done } = await startCargo(data);
-  await unlink(file);
-  const outside = join(other, "Cargo.toml");
-  await writeFile(outside, "");
-  await link(outside, file);
-  done.resolve(true);
-  assert.equal(await result, "conflict");
-  assert.equal((await read()).lspReloadToken, "before");
+test("a replaced manifest, invalidated grant or aborted probe cannot start a download", async (t) => {
+  for (const reason of ["replaced", "policy", "aborted"])
+    await t.test(reason, async (t) => {
+      const { file, other, path, read, get, service, calls, enable, setRun, wait } =
+        await rustFixture(t);
+      const probe = Promise.withResolvers<"failed">();
+      setRun(async () => {
+        if (reason === "aborted") return "aborted";
+        if (reason === "policy") return probe.promise;
+        await unlink(file);
+        const outside = join(other, "Cargo.toml");
+        await writeFile(outside, "[workspace]");
+        await link(outside, file);
+        return "failed";
+      });
+      await enable();
+      if (reason === "policy") {
+        await t.waitFor(() => assert.equal(calls.length, 1));
+        await updateConfigDocument(path, (doc) => ({ ...doc, lspAutoFetchDependencies: false }));
+        probe.resolve("failed");
+        assert.equal((await get()).autoFetchDependencies, false);
+      } else await wait("failed");
+      await service.dispose();
+      assert.equal((await read()).lspReloadToken, "before");
+      assert.equal(calls.length, 1);
+    });
 });
 
 test("LSP discovery only accepts a bounded result for the same profile and canonical target", async (t) => {
@@ -438,7 +491,7 @@ test("LSP discovery only accepts a bounded result for the same profile and canon
     },
   );
   const read = () => live.getLspSettings({ workspacePath: alias });
-  assert.deepEqual(await read(), status);
+  assert.deepEqual(await read(), { ...status, autoFetchDependencies: false });
   for (const override of [
     { root: other },
     { enabled: false },
