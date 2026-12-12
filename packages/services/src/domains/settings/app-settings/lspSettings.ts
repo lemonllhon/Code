@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
+import { Emitter, type Event } from "@lcode/rpc";
 import {
   lspDisabledServersSchema,
   lspOptionalIdSchema,
@@ -9,6 +10,8 @@ import {
   lspSettingsChangeSchema,
   lspSettingsTargetSchema,
   lspStatusSchema,
+  lspWorkspaceStatusesRequestSchema,
+  projectMemberWorkspaceIdentity,
   type AppSettings,
 } from "@lcode/shared";
 import {
@@ -54,8 +57,41 @@ async function matchingRoots(roots: string[], root: string) {
 }
 
 type SettingsMethods = Required<
-  Pick<ISettingService, "getLspSettings" | "updateLspSettings" | "notifyLspWorkspaceActivated">
+  Pick<
+    ISettingService,
+    | "getLspSettings"
+    | "updateLspSettings"
+    | "notifyLspWorkspaceActivated"
+    | "getLspWorkspaceStatuses"
+    | "onDynamicLspWorkspaceStatusesChanged"
+  >
 > & { dispose(): Promise<void> };
+
+function localWorkspaceKeys(settings: AppSettings) {
+  const paths = new Set(settings.recentProjects.map(pathKey));
+  for (const entry of settings.lastWorkspaceSession ?? []) {
+    if (entry.kind === "local") paths.add(pathKey(entry.workspacePath));
+  }
+  // 组合的非主目录不一定有单独的标签；不能从来源目录数量推断远端或停用成员的资格。
+  const projects: readonly import("@lcode/shared").ProjectDefinition[] =
+    settings.projectDefinitions?.projects ?? settings.localProjects;
+  for (const project of projects) {
+    if (project.archivedAt) continue;
+    if (!project.members) {
+      if (!project.workspaceIdentity?.trim())
+        for (const path of project.sourceFolderPaths) paths.add(pathKey(path));
+      continue;
+    }
+    for (const member of project.members) {
+      if (
+        (member.enabled || member.id === project.primaryMemberId) &&
+        !projectMemberWorkspaceIdentity(member, project.workspaceIdentity)?.trim()
+      )
+        paths.add(pathKey(member.path));
+    }
+  }
+  return paths;
+}
 
 function serverRevision(config: z.infer<typeof userConfig>) {
   return createHash("sha256")
@@ -77,23 +113,17 @@ export function createLspSettings(
   inspect: (root: string, dataBaseDir: string) => Promise<unknown>,
   install: PackageInstaller = installLspPackage,
   prepare: typeof prepareCargo = prepareCargo,
+  connections?: { roots(): string[]; onDidChange: Event<void> },
 ): SettingsMethods {
   const dependencies = createLspDependencies(prepare);
-  async function localRoot(workspacePath: string) {
+  const changed = new Emitter<void>();
+  const subscription = connections?.onDidChange(() => changed.fire());
+  async function localRoot(workspacePath: string, known?: ReadonlySet<string>) {
     if (!isAbsolute(workspacePath) || !isAbsolute(getUserCliConfigPath())) {
       throw new Error("Invalid LSP target");
     }
-    const settings = await getSettings();
-    const matches = (path: string) => pathKey(path) === pathKey(workspacePath);
-    const known =
-      settings.lastWorkspaceSession?.some(
-        (entry) => entry.kind === "local" && matches(entry.workspacePath),
-      ) ||
-      settings.localProjects.some(
-        (project) => !project.archivedAt && matches(project.primaryFolderPath),
-      ) ||
-      settings.recentProjects.some(matches);
-    if (!known) throw new Error("Unknown local workspace");
+    if (!(known ?? localWorkspaceKeys(await getSettings())).has(pathKey(workspacePath)))
+      throw new Error("Unknown local workspace");
     const root = await realpath(workspacePath);
     if (!(await stat(root)).isDirectory()) throw new Error("Invalid workspace directory");
     return root;
@@ -117,7 +147,48 @@ export function createLspSettings(
   }
 
   return {
-    dispose: dependencies.dispose,
+    async dispose() {
+      subscription?.dispose();
+      changed.dispose();
+      await dependencies.dispose();
+    },
+    onDynamicLspWorkspaceStatusesChanged: () => changed.event,
+    async getLspWorkspaceStatuses(request) {
+      const { workspacePaths } = lspWorkspaceStatusesRequestSchema.parse(request);
+      const path = getUserCliConfigPath();
+      if (!isAbsolute(path)) throw new Error("Invalid user configuration directory");
+      const known = localWorkspaceKeys(await getSettings());
+      const roots = await Promise.all(
+        workspacePaths.map((workspacePath) =>
+          localRoot(workspacePath, known).catch(() => undefined),
+        ),
+      );
+      const config = readLsp(await readConfigDocument(path));
+      const trustedKeys = new Set(config.trustedRoots.map(pathKey));
+      if (roots.some((root) => root && !trustedKeys.has(pathKey(root)))) {
+        // 每批只解析一次授权别名，不能按项目数重复遍历整个授权表。
+        await Promise.all(
+          config.trustedRoots.map(async (entry) => {
+            const canonical = await realpath(entry).catch(() => undefined);
+            if (canonical) trustedKeys.add(pathKey(canonical));
+          }),
+        );
+      }
+      if (path !== getUserCliConfigPath()) throw new Error("Profile changed");
+      const live = new Set(connections?.roots().map(pathKey));
+      return workspacePaths.map((workspacePath, index) => {
+        const root = roots[index];
+        if (!root) return { workspacePath };
+        const trusted = trustedKeys.has(pathKey(root));
+        return {
+          workspacePath,
+          root,
+          trusted,
+          enabled: config.enabled,
+          running: config.enabled && trusted && live.has(pathKey(root)),
+        };
+      });
+    },
     async notifyLspWorkspaceActivated(target) {
       const { workspacePath } = lspSettingsTargetSchema.parse(target);
       const path = getUserCliConfigPath();
@@ -254,6 +325,7 @@ export function createLspSettings(
         return { ...current, lsp };
       });
       if (conflict) return "conflict";
+      if (written && (kind === "enabled" || kind === "trusted")) changed.fire();
       if (kind === "reload" || (kind === "server" && change.id !== "rust-analyzer")) return;
       if (kind !== "restore" && !change.value) {
         dependencies.cancel(path, kind === "trusted" ? root : undefined);

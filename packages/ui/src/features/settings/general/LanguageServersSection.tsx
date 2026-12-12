@@ -11,7 +11,9 @@ import { Switch } from "@/components/ui/switch.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { useLspSettings, useLspSettingsTarget } from "@/shared/hooks/useLspSettings.js";
+import { useLspProjectMembers } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { LspMemberSettings } from "./LspMemberSettings.js";
 
 type Settings = ReturnType<typeof useLspSettings>;
 type Server = NonNullable<LspSettingsSnapshot["servers"]>[number];
@@ -31,12 +33,18 @@ const languages: Record<LspManagedId, string> = {
 export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
   const { intl } = useLCodeIntl();
   const target = useLspSettingsTarget(isDesktop);
+  const local = target && target !== "remote" ? target : undefined;
+  const members = useLspProjectMembers(local);
+  const primary =
+    members.find((member) => !member.remote && member.workspacePath === local?.workspacePath) ??
+    members.find((member) => !member.remote);
   return (
     <div data-testid="lsp-settings" className="min-w-0 text-ui-base [overflow-wrap:anywhere]">
-      {target && target !== "remote" ? (
+      {local && primary ? (
         <LocalLanguageServers
-          key={JSON.stringify([target.id, target.workspacePath])}
-          workspacePath={target.workspacePath}
+          key={JSON.stringify([local.id, members])}
+          workspacePath={primary.workspacePath}
+          members={members}
         />
       ) : (
         <p className="text-foreground-subtle">
@@ -49,9 +57,20 @@ export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
   );
 }
 
-function LocalLanguageServers({ workspacePath }: { workspacePath: string }) {
+function LocalLanguageServers({
+  workspacePath,
+  members,
+}: {
+  workspacePath: string;
+  members: ReturnType<typeof useLspProjectMembers>;
+}) {
   const { intl } = useLCodeIntl();
-  const settings = useLspSettings(workspacePath);
+  const settings = useLspSettings(
+    workspacePath,
+    members
+      .filter((member) => !member.remote && member.workspacePath !== workspacePath)
+      .map((member) => member.workspacePath),
+  );
   const { snapshot, pending, change, refresh, result, reload, restore } = settings;
   const confirm = useConfirmDialog();
   const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
@@ -72,24 +91,7 @@ function LocalLanguageServers({ workspacePath }: { workspacePath: string }) {
             }
           />
           <DependencySettings settings={settings} />
-          <SettingsRow
-            label={message("workspace")}
-            description={
-              <>
-                <bdi className="block font-mono text-foreground">{snapshot.root}</bdi>
-                {message("warning")}
-              </>
-            }
-            control={
-              <Button
-                variant="outline"
-                disabled={pending}
-                onClick={() => change("trusted", !snapshot.trusted)}
-              >
-                {message(snapshot.trusted ? "revoke" : "authorize")}
-              </Button>
-            }
-          />
+          <LspMemberSettings {...{ members, workspacePath, settings }} />
           {snapshot.source === "explicit" ? (
             <SettingsRow
               label={message("explicit")}

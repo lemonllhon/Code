@@ -1,5 +1,11 @@
-import type { LspOperation, LspResult } from "@lcode/shared";
+import type { LCodeLspConnectionsChanged, LspOperation, LspResult } from "@lcode/shared";
 import type { TraceContext } from "../tracing/tracer.js";
+
+/** Register one initialized transport. Release only this instance on failure or close. */
+export type LspConnectionObserver = (
+  connection: LCodeLspConnectionsChanged["connections"][number],
+) => () => void;
+
 export interface LspQuery {
   operation: LspOperation;
   includeSourceHash?: true;

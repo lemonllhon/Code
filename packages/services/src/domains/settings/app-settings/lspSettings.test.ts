@@ -17,6 +17,7 @@ import test, { type TestContext } from "node:test";
 import type { AppSettings } from "@lcode/shared";
 import { updateConfigDocument } from "#src/domains/extensions/remote-sync/configDocument.js";
 import { createLspSettings } from "./lspSettings.js";
+import { Emitter } from "@lcode/rpc";
 
 async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "lcode-lsp-settings-"));
@@ -50,6 +51,95 @@ async function fixture(t: TestContext) {
   const read = async () => JSON.parse(await readFile(path, "utf8"));
   return { path, target, alias, other, service, read, settings };
 }
+
+test("sidebar snapshots follow live roots and revoke access without launching discovery", async (t) => {
+  const { settings, target, alias } = await fixture(t);
+  const changed = new Emitter<void>();
+  let roots: string[] = [];
+  let notifications = 0;
+  let probes = 0;
+  const owner = createLspSettings(
+    async () => settings,
+    async () => {
+      probes++;
+    },
+    undefined,
+    undefined,
+    { roots: () => roots, onDidChange: changed.event },
+  );
+  t.after(() => owner.dispose());
+  owner.onDynamicLspWorkspaceStatusesChanged()(() => notifications++);
+  const read = () =>
+    owner.getLspWorkspaceStatuses({ workspacePaths: [target.workspacePath, alias] });
+  await owner.updateLspSettings({ ...target, kind: "enabled", value: true });
+  await owner.updateLspSettings({ ...target, kind: "trusted", value: true });
+  assert.equal(notifications, 2);
+  assert.ok((await read()).every((item) => item.trusted && !item.running));
+  roots = [target.root];
+  changed.fire();
+  assert.equal(notifications, 3);
+  assert.ok((await read()).every((item) => item.running));
+  await owner.updateLspSettings({ ...target, kind: "trusted", value: false });
+  assert.equal(notifications, 4);
+  assert.ok((await read()).every((item) => !item.trusted && !item.running));
+  assert.equal(probes, 0);
+});
+
+test("member authorization follows active local project definitions without probing or granting", async (t) => {
+  const { settings, path, target, other, service } = await fixture(t);
+  const root = await realpath(other);
+  const member = {
+    id: "second",
+    path: other,
+    label: "SDK",
+    role: "",
+    description: "",
+    enabled: true,
+  };
+  const primary = { ...member, id: "first", path: target.workspacePath };
+  const project = {
+    id: "pair",
+    name: "Pair",
+    primaryFolderPath: target.workspacePath,
+    sourceFolderPaths: [target.workspacePath, other],
+    members: [primary, member],
+  };
+  settings.localProjects = [project];
+  const read = async () => (await service.getLspWorkspaceStatuses({ workspacePaths: [other] }))[0];
+  const grant = { workspacePath: other, root, kind: "trusted" as const, value: true };
+  assert.deepEqual(await read(), {
+    workspacePath: other,
+    root,
+    enabled: false,
+    trusted: false,
+    running: false,
+  });
+  await assert.rejects(access(path));
+  await service.updateLspSettings({ ...target, kind: "enabled", value: true });
+  await service.updateLspSettings(grant);
+  assert.deepEqual(await read(), {
+    workspacePath: other,
+    root,
+    enabled: true,
+    trusted: true,
+    running: false,
+  });
+  assert.equal(
+    (await service.getLspSettings({ workspacePath: target.workspacePath })).trusted,
+    false,
+  );
+  member.enabled = false;
+  assert.deepEqual(await read(), { workspacePath: other });
+  await assert.rejects(service.updateLspSettings(grant));
+  member.enabled = true;
+  Object.assign(member, {
+    source: { kind: "remote", deviceId: "remote", workspaceIdentity: "ssh://device/repo" },
+  });
+  assert.deepEqual(await read(), { workspacePath: other });
+  await assert.rejects(service.updateLspSettings(grant));
+  settings.localProjects = [{ ...project, members: undefined, archivedAt: 100 }];
+  assert.deepEqual(await read(), { workspacePath: other });
+});
 
 test("LSP settings ignore project trust and preserve explicit servers and concurrent writes", async (t) => {
   const { service, path, target, alias, other, read } = await fixture(t);

@@ -71,6 +71,14 @@ export async function runLspSettingsCases(t) {
       true,
     );
   }
+  const members = await open("combination&members&ready");
+  await members.getByText("/fixture/canonical-workspace").waitFor();
+  await members.getByText("/fixture/sdk").waitFor();
+  assert.equal(await updates(members), 0);
+  await button(members, "授权").click();
+  await button(members, "撤销授权").nth(1).waitFor();
+  assert.equal(await updates(members), 1);
+  assert.equal(await members.getByRole("combobox").count(), 0);
   for (const english of [false, true]) {
     const panel = await open(english ? "fail&holdInstall" : "combination&holdInstall", english);
     const refresh = button(panel, english ? "Refresh" : "刷新");

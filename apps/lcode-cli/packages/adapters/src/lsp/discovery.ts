@@ -3,7 +3,7 @@ import { access, readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { isSea } from "node:sea";
 import { z } from "zod";
-import type { LspManager } from "@lcode/contracts";
+import type { LspConnectionObserver, LspManager } from "@lcode/contracts";
 import {
   lspDisabledServersSchema,
   lspManagedIdSchema,
@@ -104,6 +104,7 @@ const key = (path: string) =>
 interface UserLspOptions {
   configPath?: string;
   env?: NodeJS.ProcessEnv;
+  onLspConnection?: LspConnectionObserver;
   warn?: (reason: string) => void;
 }
 
@@ -241,7 +242,12 @@ async function discover(
     if (!servers.length) return;
     const trusted = await canonicalRoots(config.trustedRoots);
     if (!trusted.size) return;
-    const manager = createLspManager(servers, (root) => trusted.get(key(root)));
+    const manager = createLspManager(
+      servers,
+      (root) => trusted.get(key(root)),
+      undefined,
+      options.onLspConnection,
+    );
     const extensions = servers.flatMap((server) => Object.keys(server.extensions));
     const availableFor = (root: string) => isAbsolute(root) && trusted.has(key(root));
     return {

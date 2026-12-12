@@ -1214,22 +1214,12 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     },
     [handleSelectTask, shellWorkbenchBinding, showChatMainView],
   );
-  const handleStartDraftInWorkspaceInChat = useCallback(
-    (
-      targetWorkspacePath: string,
-      targetWorkspaceIdentity?: string,
-      targetWorkspacePurpose?: import("@lcode/shared").WorkspacePurpose,
-      createSource?: import("@lcode/shared").SessionCreateSource,
-      localProjectId?: string,
-    ) => {
+  const handleStartDraftInWorkspaceInChat = useCallback<
+    WorkspaceShellLayoutProps["handleStartDraftInWorkspace"]
+  >(
+    (...args) => {
       showChatMainView();
-      handleStartDraftInWorkspace(
-        targetWorkspacePath,
-        targetWorkspaceIdentity,
-        targetWorkspacePurpose,
-        createSource,
-        localProjectId,
-      );
+      handleStartDraftInWorkspace(...args);
       closeNarrowSidebarAfterNavigation();
     },
     [closeNarrowSidebarAfterNavigation, handleStartDraftInWorkspace, showChatMainView],
@@ -1246,9 +1236,12 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     handleOpenPluginStore();
     closeNarrowSidebarAfterNavigation();
   }, [closeNarrowSidebarAfterNavigation, handleOpenPluginStore]);
-  const handleCreateProjectDraft = useCallback(
-    (path: string, identity?: string) =>
-      handleStartDraftInWorkspaceInChat(path, identity, undefined, "project"),
+  const handleCreateProjectDraft = useCallback<
+    WorkspaceShellLayoutProps["handleStartDraftInWorkspace"]
+  >(
+    // 同主目录组合不能丢掉侧栏选中的项目 ID，否则设置会跟随到默认项目。
+    (path, identity, purpose, _source, localProjectId) =>
+      handleStartDraftInWorkspaceInChat(path, identity, purpose, "project", localProjectId),
     [handleStartDraftInWorkspaceInChat],
   );
   const activeWorkspacePurpose = resolveWorkspacePurposeForTab(

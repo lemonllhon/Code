@@ -9,6 +9,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, ArrowLeft } from "lucide-react";
 import { SidebarBatchActions } from "./SidebarBatchActions.js";
 import { SidebarArchivePanel } from "./SidebarArchivePanel.js";
+import { SidebarLspProvider } from "./SidebarLspStatus.js";
 import { sidebarTaskSourceLabels } from "./sidebarFocusProjection.js";
 import { taskSidebarRef } from "@/features/sidebar/model/sidebarOrganization.js";
 import { sidebarEntryKey, type LCodeTaskMeta, type SidebarEntryRef } from "@lcode/shared";
@@ -62,19 +63,8 @@ export interface UnifiedSidebarTreeProps {
 export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
   const text = useSidebarText();
   const organization = useSidebarOrganization()!;
-  const {
-    projects,
-    archivedProjects,
-    visibility,
-    trees,
-    sets,
-    archiveSets,
-    bindings,
-    queryTabs,
-    archiveQueryTabs,
-    activateTab,
-    closeTab,
-  } = useUnifiedSidebarSources();
+  const sources = useUnifiedSidebarSources();
+  const { projects, visibility, trees, sets, bindings, queryTabs } = sources;
   const {
     isOpen,
     toggle: togglePreference,
@@ -203,8 +193,8 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
     setFocus,
     hasPinnedTasks,
     selectedTask,
-    activateTab,
-    closeTab,
+    activateTab: sources.activateTab,
+    closeTab: sources.closeTab,
   });
   const expansion = (value: boolean | null) => {
     const keys = [
@@ -287,10 +277,10 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
       ) : null}
       {archiveOpen ? (
         <SidebarArchivePanel
-          sets={archiveSets}
-          projects={archivedProjects}
+          sets={sources.archiveSets}
+          projects={sources.archivedProjects}
           props={props}
-          queryTabs={archiveQueryTabs}
+          queryTabs={sources.archiveQueryTabs}
           bindings={bindings}
           sortBy={sortBy}
         />
@@ -326,23 +316,30 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
                   onOpenFileTree={props.onOpenFileTree}
                 />
               ) : null}
-              <WorkspaceTimelineTasksSection
-                workspaceTabs={queryTabs}
-                activeWorkspacePath={props.workspacePath}
-                activeWorkspaceIdentity={props.workspaceIdentity}
-                activeTaskId={props.activeTaskId}
-                taskSortBy={sortBy}
-                onSelectTask={selectedTask}
-                taskRowVariant={focus === "chats" ? "timeline" : "default"}
-                taskSourceLabel={
-                  focus === "chats"
-                    ? (task) => sourceLabels.get(sidebarEntryKey(taskSidebarRef(task)))
-                    : undefined
-                }
-                emptyMessage={focus === "chats" && hasPinnedTasks ? "" : undefined}
-                buildGroups={buildGroups}
-                onItemsChange={setAllTasks}
-              />
+              <SidebarLspProvider
+                projects={projects}
+                definitions={sources.projectDefinitions}
+                visible={organization.isDesktop && (focus === "all" || focus === "projects")}
+                isOpen={(tab) => isOpen(organization.sectionFor(projectRef(tab)) ?? "projects")}
+              >
+                <WorkspaceTimelineTasksSection
+                  workspaceTabs={queryTabs}
+                  activeWorkspacePath={props.workspacePath}
+                  activeWorkspaceIdentity={props.workspaceIdentity}
+                  activeTaskId={props.activeTaskId}
+                  taskSortBy={sortBy}
+                  onSelectTask={selectedTask}
+                  taskRowVariant={focus === "chats" ? "timeline" : "default"}
+                  taskSourceLabel={
+                    focus === "chats"
+                      ? (task) => sourceLabels.get(sidebarEntryKey(taskSidebarRef(task)))
+                      : undefined
+                  }
+                  emptyMessage={focus === "chats" && hasPinnedTasks ? "" : undefined}
+                  buildGroups={buildGroups}
+                  onItemsChange={setAllTasks}
+                />
+              </SidebarLspProvider>
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent>

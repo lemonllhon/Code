@@ -451,12 +451,12 @@ export const lcodeProtocolMessageSchema = z.union([
   lcodeProtocolErrorSchema,
 ]);
 export type LCodeProtocolMessage = z.infer<typeof lcodeProtocolMessageSchema>;
-
 export const lcodeProtocolNotifications = {
   storageStartup: "startup/storageState",
   providerRuntimeHeadersCancelled: "interaction/providerRuntimeHeadersCancelled",
   mcpTelemetry: "process/mcpTelemetry",
   mcpResourceSamples: "process/mcpResourceSamples",
+  lspConnectionsChanged: "process/lspConnectionsChanged",
   toolExecResource: "process/toolExecResource",
   pluginOperationProgress: "plugins/operationProgress",
   processResourceSample: "process/resourceSample",

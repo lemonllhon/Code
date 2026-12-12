@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { lcodeProtocolMethods } from "@lcode/shared";
+import { lcodeProtocolMethods, lcodeProtocolNotifications } from "@lcode/shared";
 import { V4_METHODS } from "@lcode/shared/lcode-protocol-v4";
 import { runtimeMemoryBudget, RuntimeMemoryBudgetError } from "@lcode/shared/node";
 import {
@@ -15,6 +15,7 @@ import {
 } from "@lcode/provider";
 import { getConversationWorkspaceDir, setDataBaseDir } from "#src/foundation/paths.js";
 import { createLCodeAgentService } from "./lcodeAgentService.js";
+import { getLocalLspConnections } from "./lspConnections.js";
 
 function readyView(): ModelSelectionView {
   const model = createRegistryModelConfig(
@@ -123,6 +124,10 @@ test(
             if (method === ${JSON.stringify(lcodeProtocolMethods.processChildProcesses)}) {
               reply({ processes: [] }, () => process.exit(0));
             } else if ([${JSON.stringify(V4_METHODS.conversationSubscribe)}, ${JSON.stringify(V4_METHODS.conversationResync)}].includes(method)) {
+              console.log(JSON.stringify({
+                method: ${JSON.stringify(lcodeProtocolNotifications.lspConnectionsChanged)},
+                params: { sequence: 1, connections: [{ root: ${JSON.stringify(root)}, serverId: "typescript" }] }
+              }));
               reply({ ack: { subscriptionId: "fixture-sub", logEpoch: "fixture-epoch", mode: "snapshot" } });
             } else {
               throw new Error("unexpected fixture request");
@@ -143,7 +148,10 @@ test(
       if (state === "unavailable") retired.resolve();
     });
     const target = { workspacePath: root };
+    const connections = getLocalLspConnections(service)!;
+    assert.deepEqual(connections.roots(), []);
     const { ack } = await service.subscribeSessionsIndexV4(target);
+    assert.deepEqual(connections.roots(), [root]);
     const route = { ...target, subscriptionId: ack.subscriptionId, base: null };
     assert.equal(
       (await service.resyncSessionsIndexV4(route)).ack.subscriptionId,
@@ -151,6 +159,7 @@ test(
     );
     await service.collectLocalRuntimeChildProcesses();
     await retired.promise;
+    assert.deepEqual(connections.roots(), []);
     await assert.rejects(service.resyncSessionsIndexV4(route), /fault.subscription.notOwned/);
     await service.unsubscribeSessionsIndexV4(route);
     assert.equal(launches, 1);

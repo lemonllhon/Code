@@ -58,8 +58,39 @@ if (lsp) {
   let conflict = params.has("conflict");
   let fail = params.has("fail");
   const root = "/fixture/canonical-workspace";
+  const sdkPath = "/fixture/sdk";
+  let sdkTrusted = false;
+  const baseSettings = services.settingService;
   services.settingService = {
     ...services.settingService,
+    async get() {
+      const original = await baseSettings.get();
+      if (!params.has("combination")) return original;
+      return {
+        ...original,
+        localProjects: [
+          {
+            id: projectCombinationId("fixture"),
+            name: "Fixture",
+            primaryFolderPath: origin,
+            sourceFolderPaths: params.has("members") ? [origin, sdkPath] : [origin],
+          },
+        ],
+      };
+    },
+    async getLspWorkspaceStatuses({ workspacePaths }) {
+      return workspacePaths.map((workspacePath) => {
+        if (workspacePath !== sdkPath && workspacePath !== origin)
+          throw new Error("outside project");
+        return {
+          workspacePath,
+          root: workspacePath === origin ? root : sdkPath,
+          enabled,
+          trusted: workspacePath === origin ? trusted : sdkTrusted,
+          running: false,
+        };
+      });
+    },
     async getLspSettings({ workspacePath }) {
       if (workspacePath !== origin || params.has("remote")) throw new Error("unexpected target");
       if (fail) {
@@ -126,6 +157,14 @@ if (lsp) {
     },
     async updateLspSettings(request) {
       document.body.dataset.lspUpdates = String(++updates);
+      if (
+        request.kind === "trusted" &&
+        request.workspacePath === sdkPath &&
+        request.root === sdkPath
+      ) {
+        sdkTrusted = request.value;
+        return;
+      }
       if (request.root !== root || request.workspacePath !== origin) throw new Error("wrong root");
       if (request.kind === "restore") {
         if (!explicit || request.revision !== revision) throw new Error("wrong revision");

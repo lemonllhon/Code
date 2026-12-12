@@ -9,6 +9,7 @@ import {
   type SidebarEntryRef,
   type SidebarOrganization,
   type AppSettings,
+  type LspWorkspaceStatus,
 } from "@lcode/shared";
 import type { IServiceAccessor, WorktreeBinding, LCodeTaskListQuery } from "@lcode/services";
 import {
@@ -89,6 +90,9 @@ if (params.has("project-lifecycle")) {
   tasks = tasks.filter((task) => !task.executionBindingId);
 }
 const listeners = new Set<(state: SidebarOrganization) => void>();
+const lspListeners = new Set<() => void>();
+let lspStatuses: LspWorkspaceStatus[] = [];
+const lspReads: string[][] = [];
 const calls: Array<{ method: string; params: unknown }> = [];
 let rejectDeletion = false;
 const readFailures = new Map<string, string>();
@@ -253,6 +257,17 @@ const services = {
   },
   settingService: {
     ...defaults.settingService,
+    getLspWorkspaceStatuses: async ({ workspacePaths }: { workspacePaths: string[] }) => {
+      lspReads.push(workspacePaths);
+      return workspacePaths.map(
+        (workspacePath) =>
+          lspStatuses.find((item) => item.workspacePath === workspacePath) ?? { workspacePath },
+      );
+    },
+    onDynamicLspWorkspaceStatusesChanged: () => (listener: () => void) => {
+      lspListeners.add(listener);
+      return { dispose: () => lspListeners.delete(listener) };
+    },
     get: async () => ({ ...(await defaults.settingService.get()), ...settings }),
     update: historyFixture.update,
     mutateProject: historyFixture.mutateProject(projectCommands.mutateProject),
@@ -506,6 +521,11 @@ if (params.has("prepare-project"))
   useRemoteWorkspaceSessionStore.getState().unregisterSession("remote");
 Object.assign(globalThis, {
   __sidebarOrganization: {
+    lspReads,
+    setLspStatuses: (statuses: LspWorkspaceStatus[]) => {
+      lspStatuses = statuses;
+      lspListeners.forEach((listener) => listener());
+    },
     settingsTarget: () => useWorktreeSettingsNavigation.getState().target,
     projectTaskSnapshot: () => structuredClone(tasks),
     menuControl,

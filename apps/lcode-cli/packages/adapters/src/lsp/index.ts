@@ -1,6 +1,6 @@
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { freemem, totalmem } from "node:os";
-import type { LspManager, LspQuery } from "@lcode/contracts";
+import type { LspConnectionObserver, LspManager, LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 import { createHash } from "node:crypto";
 import type { InstalledLspServer } from "./server.js";
@@ -56,6 +56,7 @@ class ServerSlot {
     readonly trustedRoot: string | undefined,
     private readonly evict: () => void,
     private readonly underPressure: () => boolean,
+    private readonly onLspConnection?: LspConnectionObserver,
   ) {}
 
   get stoppedAccepting() {
@@ -192,6 +193,13 @@ class ServerSlot {
         }
         signal.throwIfAborted();
         if (generation !== this.generation) throw changed();
+        if (this.connection.failure) throw this.connection.failure;
+        this.connection.releaseRegistration ??= this.onLspConnection?.({
+          root: source.root,
+          serverId: this.server.id,
+          workspaceIdentity: request.workspaceIdentity?.trim() || undefined,
+          remoteSessionId: request.remoteSessionId,
+        });
         const output = await queryDocument(
           this.connection,
           this.capabilities,
@@ -265,6 +273,7 @@ export function createLspManager(
   servers: readonly InstalledLspServer[],
   trustedRootFor?: (workspaceRoot: string) => string | undefined,
   underPressure: () => boolean = lowMemory,
+  onLspConnection?: LspConnectionObserver,
 ): LspManager {
   const slots = new Map<string, ServerSlot>();
   const providers = new Map<string, InstalledLspServer>();
@@ -321,6 +330,7 @@ export function createLspManager(
             void remove(key, slot).catch(() => {});
           },
           underPressure,
+          onLspConnection,
         );
         slots.set(key, slot);
         return slot.query(request, options?.signal);

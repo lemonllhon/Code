@@ -109,6 +109,7 @@ export class LanguageConnection {
   private onRustStatus?: () => void;
   private readonly closed: Promise<void>;
   private stopping?: Promise<void>;
+  releaseRegistration?: () => void;
   failure?: LspError;
   readonly workspaceFolders;
 
@@ -353,6 +354,10 @@ export class LanguageConnection {
   }
 
   close(): Promise<void> {
+    // 空闲时崩溃也经 fail 进入此处，不能等下一次查询或子进程清理成功才注销。
+    const release = this.releaseRegistration;
+    this.releaseRegistration = undefined;
+    release?.();
     this.stopping ??= Promise.resolve()
       .then(() => this.teardown())
       .catch((error) => {

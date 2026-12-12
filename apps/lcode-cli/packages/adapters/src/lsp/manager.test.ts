@@ -68,9 +68,20 @@ async function setup(t: TestContext) {
   const entry = join(root, "fixture.cjs");
   const filePath = join(root, "示例 file.ts");
   await Promise.all([writeFile(entry, fixture), writeFile(filePath, "🌍x\r\n中文")]);
-  const manager = createLspManager([
-    { id: "fake", command: process.execPath, args: [entry], extensions: { ".ts": "typescript" } },
-  ]);
+  const changes: string[] = [];
+  const released = Promise.withResolvers<void>();
+  const manager = createLspManager(
+    [{ id: "fake", command: process.execPath, args: [entry], extensions: { ".ts": "typescript" } }],
+    undefined,
+    undefined,
+    () => {
+      changes.push("open");
+      return () => {
+        changes.push("close");
+        released.resolve();
+      };
+    },
+  );
   t.after(async () => {
     await manager.close();
     await rm(root, { recursive: true, force: true });
@@ -83,7 +94,7 @@ async function setup(t: TestContext) {
   };
   const events = async () =>
     (await readFile(join(root, "events"), "utf8").catch(() => "")).trim().split("\n");
-  return { manager, query, events };
+  return { manager, query, events, changes, released: released.promise };
 }
 
 test("LSP serializes open/query/close, normalizes locations and only exposes scoped results", async (t) => {
@@ -154,15 +165,27 @@ test("invalid coordinates and paths reject before launch, writes invalidate the 
   assert.equal((await events()).filter((x) => x === "initialize").length, 2);
 });
 
-test("read-only queries recover one dead transport and refuse malformed frames", async (t) => {
-  const { manager, query, events } = await setup(t);
-  await manager.query(query);
-  await writeFile(query.filePath, "crash");
-  assert.match((await manager.query(query)).hover!.text, /crash/);
-  await writeFile(query.filePath, "bad-frame");
-  await assert.rejects(manager.query(query), { code: "protocol_error" });
-  assert.equal((await events()).filter((x) => x === "initialize").length, 2);
-});
+test(
+  "idle crash, recovery and malformed frames release each transport once",
+  { timeout: 10000 },
+  async (t) => {
+    const { manager, query, events, changes, released } = await setup(t);
+    await manager.query(query);
+    await manager.query(query);
+    assert.deepEqual(changes, ["open"]);
+    const pid = Number((await events()).find((line) => line.startsWith("pid:"))!.slice(4));
+    process.kill(pid);
+    await released;
+    assert.deepEqual(changes, ["open", "close"]);
+    await manager.query(query);
+    await writeFile(query.filePath, "crash");
+    assert.match((await manager.query(query)).hover!.text, /crash/);
+    await writeFile(query.filePath, "bad-frame");
+    await assert.rejects(manager.query(query), { code: "protocol_error" });
+    assert.deepEqual(changes, ["open", "close", "open", "close", "open", "close"]);
+    assert.equal((await events()).filter((x) => x === "initialize").length, 3);
+  },
+);
 
 test(
   "active and queued cancellations never hang or disrupt later requests",
@@ -203,7 +226,7 @@ test(
   "closing during initialize rejects every waiter, releases the child and prevents resurrection",
   { timeout: 10000 },
   async (t) => {
-    const { manager, query, events } = await setup(t);
+    const { manager, query, events, changes } = await setup(t);
     await writeFile(join(query.workspaceRoot, "hold-init"), "");
     const waiting = Array.from({ length: 9 }, () =>
       assert.rejects(manager.query(query), { code: "unavailable" }),
@@ -211,6 +234,7 @@ test(
     await assert.rejects(manager.query(query), { code: "busy" });
     while (!(await events()).some((value) => value.startsWith("pid:"))) await delay(10);
     await Promise.all([manager.close(), manager.close(), ...waiting]);
+    assert.deepEqual(changes, []);
     const lines = await events();
     assert.equal(lines.filter((value) => value === "initialize").length, 1);
     assert.equal(lines.includes("textDocument/didOpen"), false);
@@ -236,7 +260,7 @@ test("workspace and remote session identities partition instances, evicting leas
 });
 
 test("idle timeout releases a server and a later query creates a fresh instance", async (t) => {
-  const { manager, query, events } = await setup(t);
+  const { manager, query, events, changes } = await setup(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   await manager.query(query);
   t.mock.timers.tick(299_999);
@@ -244,6 +268,7 @@ test("idle timeout releases a server and a later query creates a fresh instance"
   t.mock.timers.tick(1);
   t.mock.timers.reset();
   await manager.query(query);
+  assert.deepEqual(changes, ["open", "close", "open"]);
   await manager.close();
   const lines = await events();
   assert.equal(lines.filter((value) => value === "initialize").length, 2);

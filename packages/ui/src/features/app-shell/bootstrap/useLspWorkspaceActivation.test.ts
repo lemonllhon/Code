@@ -1,13 +1,70 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectCombinationId } from "@lcode/shared";
+import { buildRemoteWorkspaceIdentity, projectCombinationId } from "@lcode/shared";
 import { createTabStore } from "../store/tabStore.js";
+import { lspProjectMembers } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import {
   resolveLspActivationTabId,
   watchLspWorkspaceActivation,
 } from "./useLspWorkspaceActivation.js";
 
 const source = { isDesktop: true, isSettingsTabActive: false, workspaceShellPath: "/repo" };
+
+test("combination activation uses enabled members only, without crossing devices", () => {
+  const store = createTabStore(null);
+  const id = store.getState().addTab("/repo", { localProjectId: projectCombinationId("pair") });
+  const tab = store.getState().tabs[0];
+  assert.ok(tab?.kind === "workspace");
+  assert.deepEqual(lspProjectMembers(tab), []);
+  const base = { id: "a", label: "", description: "", role: "", path: "/repo", enabled: true };
+  const members = lspProjectMembers(tab, {
+    id: projectCombinationId("pair"),
+    primaryFolderPath: "/repo",
+    name: "Pair",
+    sourceFolderPaths: ["/repo", "/sdk"],
+    members: [
+      base,
+      { ...base, id: "b", path: "/sdk" },
+      { ...base, id: "c", path: "/off", enabled: false },
+      {
+        ...base,
+        id: "d",
+        source: {
+          kind: "remote",
+          deviceId: "device",
+          workspaceIdentity: buildRemoteWorkspaceIdentity("/repo", {
+            kind: "wsl",
+            distro: "Fixture",
+          }),
+        },
+      },
+    ],
+  });
+  assert.deepEqual(
+    members.map((m) => [m.workspacePath, m.remote]),
+    [
+      ["/repo", false],
+      ["/sdk", false],
+      ["/repo", true],
+    ],
+  );
+  const calls: string[] = [];
+  const doc = Object.assign(new EventTarget(), { hidden: false, hasFocus: () => true });
+  watchLspWorkspaceActivation(
+    store,
+    id,
+    "/repo",
+    () => ({
+      notifyLspWorkspaceActivated: async ({ workspacePath }) => {
+        calls.push(workspacePath);
+      },
+    }),
+    doc,
+    new EventTarget(),
+    ["/repo", "/sdk"],
+  )();
+  assert.deepEqual(calls, ["/repo", "/sdk"]);
+});
 
 test("only the restored foreground project qualifies, including switches sharing a path", () => {
   const store = createTabStore(null);

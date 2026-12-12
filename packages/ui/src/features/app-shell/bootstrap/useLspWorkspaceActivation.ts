@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent } from "react";
 import type { ISettingService } from "@lcode/services";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
+import { useLspProjectMembers } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useTabStore, useTabStoreApi } from "../store/TabStoreProvider.js";
 import type { TabStore, TabStoreState } from "../store/tabStore.js";
 
@@ -53,6 +54,7 @@ export function watchLspWorkspaceActivation(
   getService: (id: string) => ActivationService | undefined,
   doc: Pick<Document, "hidden" | "hasFocus" | "addEventListener" | "removeEventListener">,
   win: Pick<Window, "addEventListener" | "removeEventListener">,
+  paths: readonly string[] = [workspacePath],
 ) {
   function dispose() {
     doc.removeEventListener("visibilitychange", activate);
@@ -62,12 +64,14 @@ export function watchLspWorkspaceActivation(
     if (doc.hidden || !doc.hasFocus()) return;
     dispose();
     if (localTabId(store.getState(), workspacePath) !== tabId) return;
-    try {
-      void getService(tabId)
-        ?.notifyLspWorkspaceActivated?.({ workspacePath })
-        .catch(() => {});
-    } catch {
-      // 旧 Host 的动态 RPC 代理可能在取方法或调用时才报错。使用信号不阻塞激活，也不重试。
+    for (const path of paths) {
+      try {
+        void getService(tabId)
+          ?.notifyLspWorkspaceActivated?.({ workspacePath: path })
+          .catch(() => {});
+      } catch {
+        // 旧 Host 的动态 RPC 代理可能在取方法或调用时才报错。使用信号不阻塞激活，也不重试。
+      }
     }
   }
   // showInactive 窗口可见但未获得焦点，仅在等待首次前台期间监听。
@@ -80,12 +84,17 @@ export function watchLspWorkspaceActivation(
 export function useLspWorkspaceActivation(source: ActivationSource) {
   const store = useTabStoreApi();
   const tabId = useTabStore((state) => resolveLspActivationTabId(state, source));
+  const tab = useTabStore((state) => state.tabs.find((item) => item.id === tabId));
+  const members = useLspProjectMembers(tab?.kind === "workspace" ? tab : undefined);
+  const paths = JSON.stringify(
+    members.filter((member) => !member.remote).map((member) => member.workspacePath),
+  );
   const { settingService } = useBaseWorkspaceServices();
   const { workspaceShellPath } = source;
   // 重连只替换下一次使用的本机服务，不重放上一次激活。
   const getService = useEffectEvent((id: string) => (id === tabId ? settingService : undefined));
   useEffect(() => {
-    if (!tabId) return;
+    if (!tabId || paths === "[]") return;
     return watchLspWorkspaceActivation(
       store,
       tabId,
@@ -93,6 +102,7 @@ export function useLspWorkspaceActivation(source: ActivationSource) {
       getService,
       document,
       window,
+      JSON.parse(paths),
     );
-  }, [store, tabId, workspaceShellPath]);
+  }, [store, tabId, workspaceShellPath, paths]);
 }

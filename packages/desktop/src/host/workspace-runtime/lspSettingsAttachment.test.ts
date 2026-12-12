@@ -21,11 +21,13 @@ test("LSP writes are exclusive to desktop local attachments, not the shared Host
       const call = async (method: string) => channel.call("fixture", method, [{}]);
       if (kind === "local" && mode === "desktop-continuous") {
         await assert.rejects(call("getLspSettings"), /workspacePath/);
+        await assert.rejects(call("getLspWorkspaceStatuses"), /workspacePaths/);
         await assert.rejects(call("notifyLspWorkspaceActivated"), /workspacePath/);
         await assert.rejects(call("getLspServerConfig"), /Method not found/);
         await assert.rejects(call("updateLspSettings"), /workspacePath/);
       } else {
         await assert.rejects(call("getLspSettings"), /Method not found/);
+        await assert.rejects(call("getLspWorkspaceStatuses"), /Method not found/);
         await assert.rejects(call("notifyLspWorkspaceActivated"), /Method not found/);
         await assert.rejects(call("getLspServerConfig"), /Method not found/);
         await assert.rejects(call("updateLspSettings"), /Method not found/);

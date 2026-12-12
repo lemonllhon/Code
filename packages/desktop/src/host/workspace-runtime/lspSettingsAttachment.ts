@@ -2,11 +2,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   ISettingService,
+  ILCodeAgentService,
   type ServiceCollection,
   type LCodeAgentV4ClientMode,
 } from "@lcode/services";
 import {
   createLspSettings,
+  getLocalLspConnections,
   registerServiceResourceDisposer,
   resolveDefaultLCodeAgentCommand,
 } from "@lcode/services/node";
@@ -43,13 +45,21 @@ export function attachLspSettings(
   // 重连和临时 attachment 共用同一 Host 的检查记录，生命周期不跟随某个设置页。
   let owner = byHost.get(services);
   if (!owner) {
-    owner = createLspSettings(() => settings.get(), inspectLanguageServers);
+    owner = createLspSettings(
+      () => settings.get(),
+      inspectLanguageServers,
+      undefined,
+      undefined,
+      getLocalLspConnections(services.getOptional(ILCodeAgentService)),
+    );
     byHost.set(services, owner);
     registerServiceResourceDisposer(services, owner.dispose);
   }
   overrides.set(ISettingService.channelName, {
     ...settings,
     getLspSettings: owner.getLspSettings,
+    getLspWorkspaceStatuses: owner.getLspWorkspaceStatuses,
+    onDynamicLspWorkspaceStatusesChanged: owner.onDynamicLspWorkspaceStatusesChanged,
     updateLspSettings: owner.updateLspSettings,
     notifyLspWorkspaceActivated: owner.notifyLspWorkspaceActivated,
   });

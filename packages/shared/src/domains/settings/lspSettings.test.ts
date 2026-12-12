@@ -1,6 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { lspSettingsChangeSchema, lspSettingsSnapshotSchema } from "./lspSettings.js";
+import { lspWorkspaceStatusesRequestSchema, lspWorkspaceStatusSchema } from "./lspSettings.js";
+import { lcodeLspConnectionsChangedSchema } from "../../lcode-protocol/index.js";
+
+test("LSP connection telemetry carries no command or unvalidated authority", () => {
+  const connection = { root: "/repo", serverId: "typescript" };
+  const snapshot = { sequence: 1, connections: [connection] };
+  assert.ok(lcodeLspConnectionsChangedSchema.safeParse(snapshot).success);
+  for (const invalid of [
+    { sequence: 0 },
+    { connections: [{ ...connection, command: "private" }] },
+    { connections: [{ ...connection, root: "" }] },
+  ]) {
+    assert.ok(!lcodeLspConnectionsChangedSchema.safeParse({ ...snapshot, ...invalid }).success);
+  }
+  const target = { workspacePaths: ["/repo"] };
+  assert.ok(
+    !lspWorkspaceStatusesRequestSchema.safeParse({ ...target, workspaceIdentity: "remote" })
+      .success,
+  );
+  assert.ok(!lspWorkspaceStatusSchema.safeParse({ workspacePath: "/repo", running: true }).success);
+});
 
 test("automatic dependency downloads require global opt-in, never a renderer-selected command or manifest", () => {
   const target = { workspacePath: "/repo", root: "/repo" };

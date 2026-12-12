@@ -114,6 +114,7 @@ export async function createAppAdapters(
       : createLiveUserLsp({
           configPath: options.userConfigPath,
           env: options.env,
+          onLspConnection: options.onLspConnection,
           warn: (message) => logger.warn(message, { event: "lsp.config.invalid" }),
         });
   // 初始关闭也要保留同一端口，否则下一轮首次启用时执行器仍然没有查询入口。

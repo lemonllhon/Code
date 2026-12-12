@@ -14,6 +14,7 @@ import {
 } from "@/features/app-shell/store/tabStore.js";
 import { useSelectDirectory } from "./usePlatform.js";
 import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
+import { useLspWorkspaceStatuses } from "./useLspWorkspaceStatuses.js";
 
 type PackageChange = Extract<LspSettingsChange, { kind: "package" }>;
 type Change = Exclude<LspSettingsChange, PackageChange> | Omit<PackageChange, "directory">;
@@ -42,8 +43,9 @@ export function useLspSettingsTarget(isDesktop: boolean) {
   });
 }
 
-export function useLspSettings(workspacePath: string) {
+export function useLspSettings(workspacePath: string, otherPaths: readonly string[]) {
   const { settingService } = useBaseWorkspaceServices();
+  const { statuses, refresh: refreshMembers } = useLspWorkspaceStatuses(otherPaths);
   const selectDirectory = useSelectDirectory();
   const sequence = useRef(0);
   const [state, setState] = useState<{
@@ -94,6 +96,7 @@ export function useLspSettings(workspacePath: string) {
           else if (change.kind === "reload") result = "reloaded";
         }
         if (sequence.current !== request) return;
+        if (change?.kind === "trusted" || change?.kind === "enabled") refreshMembers();
         const response = await settingService.getLspSettings({ workspacePath });
         if (sequence.current !== request) return;
         // 旧 Host 可能只下发清单。仅兼容读取，不能把缺失字段当成可写的关闭状态。
@@ -108,7 +111,7 @@ export function useLspSettings(workspacePath: string) {
         setState({ owner: settingService, pending: false });
       }
     },
-    [settingService, workspacePath, selectDirectory],
+    [settingService, workspacePath, selectDirectory, refreshMembers],
   );
 
   useEffect(() => {
@@ -131,6 +134,17 @@ export function useLspSettings(workspacePath: string) {
     operation: current ? state.operation : undefined,
     supportsAutoFetch,
     dependencyStatus,
+    statuses,
+    toggleMember(path: string) {
+      const member = statuses.get(path);
+      if (!pending && member?.root && member.trusted !== undefined)
+        void load({
+          workspacePath: path,
+          root: member.root,
+          kind: "trusted",
+          value: !member.trusted,
+        });
+    },
     setAutoFetch(value: boolean, confirm: () => Promise<boolean>) {
       if (pending || !target || !supportsAutoFetch || value === snapshot?.autoFetchDependencies)
         return;
@@ -145,7 +159,9 @@ export function useLspSettings(workspacePath: string) {
         void load({ ...target, kind: "retryDependencies" });
     },
     refresh: () => {
-      if (!pending) void load();
+      if (pending) return;
+      refreshMembers();
+      void load();
     },
     change(kind: "enabled" | "trusted", value: boolean) {
       if (!pending && target) void load({ ...target, kind, value });

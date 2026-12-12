@@ -134,6 +134,7 @@ export function useUnifiedSidebarSources() {
   );
   return {
     projects: activeProjects,
+    projectDefinitions: settings?.projectDefinitions?.projects ?? settings?.localProjects,
     archivedProjects,
     visibility,
     trees,

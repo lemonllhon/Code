@@ -23,7 +23,7 @@ import {
   decodeProjectNativeValue,
 } from "@lcode/shared";
 import { inspectDirectoryInstructions } from "@lcode/shared/node";
-import type { ExecutionPort, FileSystemPort } from "@lcode/contracts";
+import type { ExecutionPort, FileSystemPort, LspConnectionObserver } from "@lcode/contracts";
 
 const fsMethods = new Set([
   "createDirectory",
@@ -60,6 +60,7 @@ export class ProjectNativeServer {
   static forProtocol(
     requestClient: LCodeProtocolAgentServerContext["requestClient"],
     env?: NodeJS.ProcessEnv,
+    onLspConnection?: LspConnectionObserver,
   ) {
     return new ProjectNativeServer(
       (workspace, sessionId, request) =>
@@ -68,7 +69,7 @@ export class ProjectNativeServer {
           { workspace, sessionId, ...request },
           gitCredentialResultSchema,
         ),
-      async () => createLiveUserLsp({ env }),
+      async () => createLiveUserLsp({ env, onLspConnection }),
     );
   }
 

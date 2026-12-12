@@ -513,6 +513,7 @@ nul
 
 # 分区、项目编辑与多仓库工作集的永久浏览器回归。
 !/packages/web/test/sidebar-project-editing.test.mjs
+!/packages/web/test/sidebar-lsp.test.mjs
 !/packages/web/test/sidebar-collaboration-completion.test.mjs
 !/packages/web/test/fixtures/sidebar-collaboration-bases.tsx
 !/packages/web/test/sidebar-execution-sets.test.mjs

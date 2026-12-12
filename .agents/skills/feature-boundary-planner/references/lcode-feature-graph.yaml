@@ -170,6 +170,8 @@ nodes:
         jdtls,
         csharp-ls,
         语言服务器热更新,
+        语言服务器自动跟随,
+        侧栏语言服务器授权状态,
         语义查询,
         编辑诊断,
         调用层级,
@@ -185,6 +187,14 @@ nodes:
     codeSeeds:
       - file: packages/ui/src/features/settings/general/LanguageServersSection.tsx
         symbol: LanguageServersSection
+      - file: packages/ui/src/features/sidebar/tree/SidebarLspStatus.tsx
+        symbol: SidebarLspStatus
+      - file: packages/ui/src/shared/hooks/useLspWorkspaceStatuses.ts
+        symbol: useLspWorkspaceStatuses
+      - file: packages/services/src/domains/session/agent-host/lspConnections.ts
+        symbol: createLspConnections
+      - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/lsp-connections.ts
+        symbol: createLspConnectionObserver
       - file: packages/services/src/domains/settings/app-settings/lspSettings.ts
         symbol: createLspSettings
       - file: packages/ui/src/features/app-shell/bootstrap/useLspWorkspaceActivation.ts
@@ -211,6 +221,7 @@ nodes:
       - "Only local desktop settings may manage fixed server IDs, install pinned packages and SDKs, restore discovery or request reload. Trust changes are scoped to the selected local root. Recheck authorization before publishing results. Compare only complete same-file diagnostics bound to the intended text."
       - "Only the selected target's user configuration can trust a root. Explicit servers replace discovery. LSP queries never install packages or establish edit read state."
       - "Automatic Cargo fetch requires desktop opt-in and an authorized local project. Only after an offline check fails may the Host fetch locked dependencies; never prompt in chat."
+      - "Follow participating project folders without granting trust. Highlight only initialized live connections; remote members never inherit a local path match."
   - id: capability.agent-execution-efficiency
     kind: capability
     label: Focused execution, atomic same-file edits and context source statistics

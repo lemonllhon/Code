@@ -147,13 +147,11 @@ export { createSystemService } from "#src/foundation/system/systemService.js";
 export { listSSHConfigAliasesFromLocalConfig } from "#src/foundation/system/sshConfigAlias.js";
 export { createTerminalService } from "#src/domains/terminal/terminalService.js";
 export { createLspSettings } from "#src/domains/settings/app-settings/lspSettings.js";
-export {
-  createSettingService,
-  createSettingServiceWithMigrations,
-} from "#src/domains/settings/app-settings/settingService.js";
+export { getLocalLspConnections } from "#src/domains/session/agent-host/lspConnections.js";
+export { createSettingService } from "#src/domains/settings/app-settings/settingService.js";
 export { createCredentialService } from "#src/domains/providers/credential/credentialService.js";
 export { createBroadcastService } from "#src/foundation/broadcast/broadcastService.js";
-export { createLCodeAgentService } from "#src/domains/session/agent-host/lcodeAgentService.js";
+export { createLCodeAgentService, createSettingServiceWithMigrations };
 export { createLCodeTaskServiceAdapter } from "#src/domains/session/agent-host/lcodeTaskServiceAdapter.js";
 export { createLCodeSessionService } from "#src/domains/session/session-rpc/lcodeSessionService.js";
 export {

@@ -20,6 +20,7 @@ import { useSidebarText } from "@/features/sidebar/tree/sidebarText.js";
 import { SidebarSourceReadError } from "@/features/sidebar/tree/SidebarSourceReadError.js";
 import { SidebarRemoteError } from "@/features/sidebar/tree/SidebarRemoteError.js";
 import { WorkspacePathDetails } from "@/features/sidebar/tree/WorkspacePathDetails.js";
+import { SidebarLspStatus } from "@/features/sidebar/tree/SidebarLspStatus.js";
 import { useFileContextActions } from "@/features/file-explorer/hooks/useFileContextActions.js";
 /* eslint-disable max-lines -- workspace 行同时承载折叠、远端状态和快捷操作，先保持同文件收口。 */
 import {
@@ -124,30 +125,12 @@ function isHomeWorkspacePath(path: string): boolean {
   return /^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\/Users\/[^/]+)$/.test(normalizedPath);
 }
 
-type SshRemoteTarget = Extract<NonNullable<WorkspaceTabState["remoteTarget"]>, { kind: "ssh" }>;
-
-interface SshWorkspaceTooltipDetails {
-  alias: string | null;
-  hostLabel: string;
-  workspacePath: string;
-}
-
-function formatSshRemoteHostLabel(target: SshRemoteTarget): string {
-  const username = target.username.trim();
-  const host = target.host.trim();
-  const port = target.port ?? 22;
-  return `${username}@${host}:${port}`;
-}
-
-function getSshWorkspaceTooltipDetails(tab: WorkspaceTabState): SshWorkspaceTooltipDetails | null {
-  if (tab.remoteTarget?.kind !== "ssh") {
-    return null;
-  }
-
+function getSshWorkspaceTooltipDetails({ remoteTarget: target, workspacePath }: WorkspaceTabState) {
+  if (target?.kind !== "ssh") return null;
   return {
-    alias: tab.remoteTarget.sshConfigAlias?.trim() || null,
-    hostLabel: formatSshRemoteHostLabel(tab.remoteTarget),
-    workspacePath: tab.workspacePath,
+    alias: target.sshConfigAlias?.trim(),
+    hostLabel: `${target.username.trim()}@${target.host.trim()}:${target.port ?? 22}`,
+    workspacePath,
   };
 }
 
@@ -738,7 +721,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   );
 
   const workspaceLabelContent = (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <ProjectSourceIcon
         kind={
           projectDefinition
@@ -758,6 +741,11 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       <div className="min-w-0 truncate text-ui-base text-foreground-subtle">
         {workspaceSidebarLabel}
       </div>
+    </div>
+  );
+
+  const workspaceIndicators = (
+    <>
       {projectDefinition && projectDefinition.sourceFolderPaths.length > 1 ? (
         <WorkspacePathDetails
           label={locale.startsWith("zh") ? "项目目录" : "Project folders"}
@@ -778,6 +766,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           }
         />
       ) : null}
+      {organization?.isDesktop ? <SidebarLspStatus tab={tab} project={projectDefinition} /> : null}
       {!isExpanded && taskListHasUnread ? (
         <span
           aria-hidden="true"
@@ -822,7 +811,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           onRefresh={onRefreshSource}
         />
       ) : null}
-    </div>
+    </>
   );
 
   const projectMenuItems = (
@@ -1029,58 +1018,61 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                       {...(sortableBindings?.attributes ?? {})}
                       {...(sortableBindings?.listeners ?? {})}
                     >
-                      {/* 错误详情优先，不能把它嵌进普通 SSH 提示而同时打开两层浮层。 */}
-                      {sshWorkspaceTooltipDetails && !sourceReadError ? (
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger asChild>{workspaceLabelContent}</TooltipTrigger>
-                            <TooltipContent
-                              side="right"
-                              align="start"
-                              sideOffset={6}
-                              className="max-w-80 flex-col items-start gap-2 p-2.5 text-left"
-                            >
-                              <span className="text-ui-sm font-medium text-tooltip-foreground">
-                                {intl.formatMessage({
-                                  id: "workspaceSidebar.sshConnectionTitle",
-                                })}
-                              </span>
-                              <dl className="grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-ui-sm/relaxed text-tooltip-foreground">
-                                {sshWorkspaceTooltipDetails.alias ? (
-                                  <>
-                                    <dt className="font-medium">
-                                      {intl.formatMessage({
-                                        id: "workspaceSidebar.sshConnectionAlias",
-                                      })}
-                                    </dt>
-                                    <dd className="min-w-0 break-all font-mono">
-                                      {sshWorkspaceTooltipDetails.alias}
-                                    </dd>
-                                  </>
-                                ) : null}
-                                <dt className="font-medium">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        {/* SSH 提示仅包裹名称，避免目录和状态提示同时触发两层浮层。 */}
+                        {sshWorkspaceTooltipDetails && !sourceReadError ? (
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>{workspaceLabelContent}</TooltipTrigger>
+                              <TooltipContent
+                                side="right"
+                                align="start"
+                                sideOffset={6}
+                                className="max-w-80 flex-col items-start gap-2 p-2.5 text-left"
+                              >
+                                <span className="text-ui-sm font-medium text-tooltip-foreground">
                                   {intl.formatMessage({
-                                    id: "workspaceSidebar.sshConnectionHost",
+                                    id: "workspaceSidebar.sshConnectionTitle",
                                   })}
-                                </dt>
-                                <dd className="min-w-0 break-all font-mono">
-                                  {sshWorkspaceTooltipDetails.hostLabel}
-                                </dd>
-                                <dt className="font-medium">
-                                  {intl.formatMessage({
-                                    id: "workspaceSidebar.sshConnectionPath",
-                                  })}
-                                </dt>
-                                <dd className="min-w-0 break-all font-mono">
-                                  {sshWorkspaceTooltipDetails.workspacePath}
-                                </dd>
-                              </dl>
-                            </TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
-                      ) : (
-                        workspaceLabelContent
-                      )}
+                                </span>
+                                <dl className="grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-ui-sm/relaxed text-tooltip-foreground">
+                                  {sshWorkspaceTooltipDetails.alias ? (
+                                    <>
+                                      <dt className="font-medium">
+                                        {intl.formatMessage({
+                                          id: "workspaceSidebar.sshConnectionAlias",
+                                        })}
+                                      </dt>
+                                      <dd className="min-w-0 break-all font-mono">
+                                        {sshWorkspaceTooltipDetails.alias}
+                                      </dd>
+                                    </>
+                                  ) : null}
+                                  <dt className="font-medium">
+                                    {intl.formatMessage({
+                                      id: "workspaceSidebar.sshConnectionHost",
+                                    })}
+                                  </dt>
+                                  <dd className="min-w-0 break-all font-mono">
+                                    {sshWorkspaceTooltipDetails.hostLabel}
+                                  </dd>
+                                  <dt className="font-medium">
+                                    {intl.formatMessage({
+                                      id: "workspaceSidebar.sshConnectionPath",
+                                    })}
+                                  </dt>
+                                  <dd className="min-w-0 break-all font-mono">
+                                    {sshWorkspaceTooltipDetails.workspacePath}
+                                  </dd>
+                                </dl>
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        ) : (
+                          workspaceLabelContent
+                        )}
+                        {workspaceIndicators}
+                      </div>
 
                       {isRemoteWorkspace ? (
                         <RemoteWorkspaceConnectionStatus

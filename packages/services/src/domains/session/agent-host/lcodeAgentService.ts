@@ -51,6 +51,8 @@ import {
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Emitter, CancellationToken } from "@lcode/rpc";
+import { createLspConnections, localLspConnections } from "./lspConnections.js";
+import { collectLocalRuntimeChildProcesses } from "./localRuntimeChildProcesses.js";
 import type { IDisposable } from "@lcode/rpc";
 import type {
   AccountProviderConfigSnapshot,
@@ -63,7 +65,6 @@ import {
   formatLogPrefix,
   resolveWorkspaceKey,
   type TraceId,
-  LCODE_AGENT_PROVIDER,
   LCODE_AGENT_PROVIDER_NOT_READY_CODE,
   LCODE_AGENT_PROVIDER_NOT_READY_REASON,
   LCODE_MODEL_REASONING_SEPARATOR,
@@ -79,8 +80,6 @@ import {
   lcodePluginsListResultSchema,
   lcodePluginsMarketplaceMutationResultSchema,
   lcodePluginsOverviewResultSchema,
-  lcodeProcessChildProcessesResultSchema,
-  type LCodeProcessChildProcess,
   lcodeSkillsReferenceCatalogResultSchema,
   lcodePluginsResolveSuggestedReferenceResultSchema,
   lcodePluginOperationProgressNotificationSchema,
@@ -361,8 +360,6 @@ const PLUGIN_LANE_IDLE_TIMEOUT_MS = 15 * 60_000;
 // 官方 Claude marketplace 首次接入需要 clone/copy GitHub 仓库，30s 默认协议超时会杀掉健康 agent。
 // 插件市场管理属于低频网络 I/O 操作，单独放宽超时，不影响普通会话消息的实时失败边界。
 const PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS = 5 * 60_000;
-/** 资源管理器每秒刷新；子进程映射是纯内存请求，超时就当本轮无映射，不能拖慢采样节拍。 */
-const CHILD_PROCESSES_REQUEST_TIMEOUT_MS = 800;
 const PLUGIN_OPERATION_CANCEL_REQUEST_TIMEOUT_MS = 5_000;
 const SESSION_COMPACT_REQUEST_TIMEOUT_MS = 5 * 60_000;
 
@@ -967,6 +964,7 @@ export const runtimeProcessOwnerRegistry = Symbol("runtimeProcessOwnerRegistry")
 export function createLCodeAgentService(
   options?: CreateLCodeAgentServiceOptions,
 ): ILCodeAgentService & {
+  [localLspConnections]: ReturnType<typeof createLspConnections>;
   disposeAllAndWait(): Promise<void>;
   [worktreeExecutionOwner](binding: WorktreeBinding): Promise<void>;
   [runtimeProcessOwnerRegistry](
@@ -1105,6 +1103,7 @@ export function createLCodeAgentService(
   const processResourceSampleEmitter = new Emitter<AgentLaneResourceSample>();
   const toolExecResourceEmitter = new Emitter<LCodeToolExecResource>();
   const mcpResourceSamplesEmitter = new Emitter<LCodeMcpResourceSample[]>();
+  const lspConnections = createLspConnections();
   const mcpTelemetryEmitter = new Emitter<LCodeMcpTelemetryEvent>();
   const pluginOperationProgressEmitters = new Map<
     string,
@@ -1209,6 +1208,7 @@ export function createLCodeAgentService(
   const resolveSessionRuntimePreferences = options?.resolveSessionRuntimePreferences;
 
   function invalidateWorkspaceClient(workspaceKey: string, client: LCodeProtocolClient): void {
+    lspConnections.remove(client);
     const nativeLeases = nativeLeasesByClient.get(client);
     if (nativeLeases) {
       nativeLeasesByClient.delete(client);
@@ -1931,6 +1931,11 @@ export function createLCodeAgentService(
     wiredClients.add(client);
     const disposables = [
       client.onNotification((message) => {
+        if (message.method === lcodeProtocolNotifications.lspConnectionsChanged) {
+          if (!client.isDisposed && !workspace.workspaceIdentity?.trim())
+            lspConnections.accept(client, message.params);
+          return;
+        }
         if (message.method === lcodeProtocolNotifications.providerRuntimeHeadersCancelled) {
           const parsed = lcodeProviderRuntimeHeadersCancelledSchema.safeParse(message.params);
           if (
@@ -3347,6 +3352,7 @@ export function createLCodeAgentService(
     mcpTelemetryEmitter.dispose();
     toolExecResourceEmitter.dispose();
     mcpResourceSamplesEmitter.dispose();
+    lspConnections.dispose();
     for (const emitter of pluginOperationProgressEmitters.values()) {
       emitter.dispose();
     }
@@ -3483,6 +3489,7 @@ export function createLCodeAgentService(
   }
 
   return {
+    [localLspConnections]: lspConnections,
     [runtimeProcessOwnerRegistry](owner) {
       return [processManager, pluginProcessManager, mcpStatusProcessManager].some((manager) =>
         manager.hasOwnedProcessOwner(owner),
@@ -4194,34 +4201,10 @@ export function createLCodeAgentService(
       return getPluginOperationProgressEmitter(operationId).event;
     },
 
-    async collectLocalRuntimeChildProcesses(signal?: AbortSignal) {
-      const managed = [processManager, pluginProcessManager, mcpStatusProcessManager]
-        .flatMap((manager) => manager.listManagedProcesses())
-        .filter(
-          (runtime) => !runtime.client.isDisposed && !runtime.client.storageStartup.isWaiting,
-        );
-      return Promise.all(
-        managed.map(async (runtime) => {
-          let children: LCodeProcessChildProcess[] = [];
-          try {
-            const result = await runtime.client.request(
-              lcodeProtocolMethods.processChildProcesses,
-              {},
-              lcodeProcessChildProcessesResultSchema,
-              { timeoutMs: CHILD_PROCESSES_REQUEST_TIMEOUT_MS, lifecycle: "observation", signal },
-            );
-            children = result.processes;
-          } catch {
-            // 旧 CLI 不认识该方法或 runtime 正忙：本轮该 Agent 的后代全部归 cli，不影响其它 runtime。
-          }
-          return {
-            pid: runtime.pid,
-            provider: LCODE_AGENT_PROVIDER,
-            workspacePath: runtime.workspacePath,
-            ...(runtime.lane ? { lane: runtime.lane } : {}),
-            children,
-          };
-        }),
+    collectLocalRuntimeChildProcesses(signal) {
+      return collectLocalRuntimeChildProcesses(
+        [processManager, pluginProcessManager, mcpStatusProcessManager],
+        signal,
       );
     },
 

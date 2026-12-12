@@ -86,3 +86,17 @@ export const lspSettingsSnapshotSchema = lspStatusSchema.extend({
 export type LspSettingsTarget = z.infer<typeof lspSettingsTargetSchema>;
 export type LspSettingsChange = z.infer<typeof lspSettingsChangeSchema>;
 export type LspSettingsSnapshot = z.infer<typeof lspSettingsSnapshotSchema>;
+
+export const lspWorkspaceStatusesRequestSchema = /* @__PURE__ */ (() =>
+  z.strictObject({ workspacePaths: z.array(path).max(512) }))();
+export const lspWorkspaceStatusSchema = /* @__PURE__ */ (() => {
+  const known = lspSettingsTargetSchema.extend({
+    root: path,
+    enabled: z.boolean(),
+    trusted: z.boolean(),
+    running: z.boolean(),
+  });
+  return z.union([known, lspSettingsTargetSchema]);
+})();
+export type LspWorkspaceStatus = z.infer<typeof lspSettingsTargetSchema> &
+  Partial<z.infer<(typeof lspWorkspaceStatusSchema.options)[0]>>;

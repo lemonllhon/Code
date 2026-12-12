@@ -5,6 +5,7 @@ import {
   PROJECT_NATIVE_METHOD,
 } from "@lcode/shared";
 import { ProjectNativeServer } from "./project-native-server.js";
+import { createLspConnectionObserver } from "./lsp-connections.js";
 import {
   cleanupClientRequest,
   rejectClientRequest,
@@ -123,7 +124,13 @@ export class LCodeProtocolAgentServer {
   >();
 
   constructor(deps: LCodeProtocolAgentDependencies) {
-    this.runtimeResources = new ProtocolRuntimeResources(deps.createLCodeApp);
+    this.logger = createProtocolLogger(deps);
+    const notify: LCodeProtocolAgentServerContext["notify"] = (message) =>
+      this.clientRequests.messageSink?.(message);
+    const onLspConnection = createLspConnectionObserver({ notify, logger: this.logger });
+    this.runtimeResources = new ProtocolRuntimeResources((options) =>
+      deps.createLCodeApp({ ...options, onLspConnection }),
+    );
     const resolvedDeps = {
       ...deps,
       createLCodeApp: this.runtimeResources.create,
@@ -133,7 +140,6 @@ export class LCodeProtocolAgentServer {
       workspaceHookPolicyProvider:
         deps.workspaceHookPolicyProvider ?? new InMemoryWorkspaceHookPolicyProvider(),
     };
-    this.logger = createProtocolLogger(resolvedDeps);
     const sessions = new Map<string, LCodeProtocolSessionRecord>();
     const request: LCodeProtocolAgentServerContext["requestClient"] = (
       method,
@@ -141,7 +147,7 @@ export class LCodeProtocolAgentServer {
       schema,
       options,
     ) => this.requestClient(method, params, schema, options);
-    this.projectNativeServer = ProjectNativeServer.forProtocol(request, deps.env);
+    this.projectNativeServer = ProjectNativeServer.forProtocol(request, deps.env, onLspConnection);
     // 原逐 record broker 与共享 node_repl 注册表分裂；先创建稳定宿主，再统一注入。
     this.browserControlPort = createProtocolBrowserControlBroker({
       sessions,
@@ -158,7 +164,7 @@ export class LCodeProtocolAgentServer {
         // 才开启。
         dynamicWorkflowEnabled: false,
       },
-      notify: (notification) => this.clientRequests.messageSink?.(notification),
+      notify,
       requestClient: request,
       sessions,
       browserControlPort: this.browserControlPort,

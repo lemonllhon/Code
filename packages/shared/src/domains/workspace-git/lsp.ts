@@ -137,3 +137,26 @@ export const lspToolResultSchema = lspResultSchema.safeExtend({
     .optional(),
 });
 export type LspToolResult = z.infer<typeof lspToolResultSchema>;
+
+// shared 也被 OAuth Worker 引用，未使用的进程协议不能引入顶层初始化副作用。
+export const lcodeLspConnectionsChangedSchema = /* @__PURE__ */ (() => {
+  const path = z
+    .string()
+    .min(1)
+    .max(32768)
+    .refine((value) => !value.includes("\0"));
+  return z.strictObject({
+    sequence: z.number().int().positive(),
+    connections: z
+      .array(
+        z.strictObject({
+          root: path,
+          serverId: z.string().min(1).max(128),
+          workspaceIdentity: path.optional(),
+          remoteSessionId: z.string().min(1).max(512).optional(),
+        }),
+      )
+      .max(4096),
+  });
+})();
+export type LCodeLspConnectionsChanged = z.infer<typeof lcodeLspConnectionsChangedSchema>;
