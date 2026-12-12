@@ -9,6 +9,8 @@ import type {
   ExecdWorkspaceSymbolHit,
 } from "./execd-protocol.types.js";
 
+import { isExecdOutcome } from "./execd-outcome.js";
+
 export interface ExecdPendingEntry {
   onFrame: (frame: ExecdServerFrame) => void;
   onDisconnect: (reason: Error) => void;
@@ -47,6 +49,7 @@ export interface ExecdVfsGrepResponse {
   files: string[];
   entries: ExecdVfsGrepEntry[];
   numMatches: number;
+  partialIo?: boolean;
   candidateLimited: boolean;
   errorCode?: string;
   error?: string;
@@ -57,15 +60,27 @@ export async function callExecdUnary<T>(
   prefix: string,
   buildRequest: (id: string) => ExecdClientRequest,
   matchFrame: (frame: ExecdServerFrame) => T | undefined,
-  options?: { signal?: AbortSignal; cancelOnAbort?: boolean },
+  options?: { signal?: AbortSignal; cancelOnAbort?: boolean; executionBatch?: boolean },
 ): Promise<T | undefined> {
   if (transport.isUnavailable() || options?.signal?.aborted) return undefined;
   const id = transport.nextId(prefix);
-  return await new Promise<T | undefined>((resolve) => {
+  return await new Promise<T | undefined>((resolve, reject) => {
+    const unknown = () => {
+      cleanup();
+      transport.deletePending(id);
+      reject(
+        Object.assign(
+          new Error(`outcome_unknown (${id}): Batch completion could not be confirmed.`),
+          { code: "outcome_unknown" },
+        ),
+      );
+    };
     const onAbort = () => {
       if (options?.cancelOnAbort && transport.isRunning()) {
         transport.sendFrame({ op: "cancel", target_id: id });
       }
+      // 批次的 cancel 只是信号；仍需等待执行端的终态。
+      if (options?.executionBatch) return;
       transport.deletePending(id);
       resolve(undefined);
     };
@@ -78,15 +93,18 @@ export async function callExecdUnary<T>(
 
     transport.registerPending(id, {
       cleanup,
-      onDisconnect: () => resolve(undefined),
+      onDisconnect: () => (options?.executionBatch ? unknown() : settle(undefined)),
       onFrame: (frame) => {
         if (frame.event === "protocol_error") {
-          settle(undefined);
+          if (options?.executionBatch) unknown();
+          else settle(undefined);
           return;
         }
         const matched = matchFrame(frame);
         if (matched !== undefined) {
           settle(matched);
+        } else if (options?.executionBatch) {
+          unknown();
         }
       },
     });
@@ -250,6 +268,7 @@ export function callExecdVfsGrep(
             files: frame.files,
             entries: frame.entries,
             numMatches: frame.num_matches,
+            partialIo: frame.partial_io,
             candidateLimited: frame.candidate_limited,
             errorCode: frame.error_code,
             error: frame.error,
@@ -297,10 +316,17 @@ export function callExecdBatch(
       ...(params.shellDialect ? { shell_dialect: params.shellDialect } : {}),
     }),
     (frame) =>
-      frame.event === "batch_completed"
+      frame.event === "batch_completed" &&
+      Array.isArray(frame.results) &&
+      frame.results.every(
+        (job) =>
+          job &&
+          typeof job.skipped === "boolean" &&
+          (job.skipped ? !job.outcome : isExecdOutcome(job.outcome)),
+      )
         ? { durationMs: frame.duration_ms, results: frame.results }
         : undefined,
-    { signal: params.signal, cancelOnAbort: true },
+    { signal: params.signal, cancelOnAbort: true, executionBatch: true },
   );
 }
 

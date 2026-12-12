@@ -44,3 +44,7 @@ sequenceDiagram
 - 根 typecheck、lint、fmt:check 通过；CLI typecheck 27 个任务、lint 14 个任务通过。CLI 保留原 registry spread 和 background compact 测试两条警告，以及 Turbo lockfile workspace 提示；本次没有新 lint 警告。
 - 修改的 CLI 文件按子仓库 oxfmt 配置检查通过；changed 架构检查 baseline 0 / new 0，verify:pre-push 通过（含 7 项构建输入回归）。发行检查保留 19 项既有物料缺口，不算本次修复。
 - 内存动态结算的产品规则和离线夹具结果见 [内存规格](adaptive-runtime-memory.md)。进程与文件系统实测位于 Windows；macOS/Linux 的内存/路径场景使用现有注入夹具，不冒充实机测试。未替换运行中的 Agent、安装包或远端制品，未修改原会话数据库。
+
+## 子路径 I/O 失败
+
+Grep 的 VFS 与 rg 路径按分页前的实际命中判断。部分路径不可读且已有命中时保留匹配，标记 `partial_io` 并隐藏全局总数。无命中且读取失败时返回错误。候选预算优先，合法过滤和完整零命中不作错误处理。见[决策表与缓存验收](upstream-absorption-2026-12-12-deepseek-execd.md)。

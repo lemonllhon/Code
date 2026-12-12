@@ -118,12 +118,13 @@ function isSemanticNonErrorInterpretation(message: string | undefined): boolean 
 }
 
 export function isBashProviderErrorStatus(output: {
+  failureType?: unknown;
   exitCode?: unknown;
   returnCodeInterpretation?: unknown;
   status?: unknown;
 }): boolean {
   // 原因：子进程启动失败（spawn_error，无 exitCode）属于执行失败，必须标记为 provider 错误并跳过 read-state 回填。
-  if (output.status === "spawn_error") return true;
+  if (output.status === "spawn_error" || output.failureType === "outcome_unknown") return true;
   if (output.status !== "failed") return false;
   if (typeof output.exitCode !== "number" || output.exitCode === 0) return false;
   return !isSemanticNonErrorInterpretation(
@@ -140,7 +141,10 @@ export function isBashProviderErrorStatus(output: {
  */
 export function isSemanticNonErrorBashBatchExit(
   command: string,
-  result: Pick<ExecutionResult, "cancelled" | "error" | "exitCode" | "signal" | "status" | "timedOut">,
+  result: Pick<
+    ExecutionResult,
+    "cancelled" | "error" | "exitCode" | "signal" | "status" | "timedOut"
+  >,
   stderrText: string,
 ): boolean {
   if (result.status !== "completed" && result.status !== "failed") return false;
@@ -151,10 +155,7 @@ export function isSemanticNonErrorBashBatchExit(
   if (analysis.hasParseErrors || analysis.hasUnsupportedSyntax) return false;
   const statusCommand = analysis.commands.at(-1);
   if (!statusCommand) return false;
-  if (
-    statusCommand.operatorBefore !== undefined &&
-    statusCommand.operatorBefore !== "sequence"
-  ) {
+  if (statusCommand.operatorBefore !== undefined && statusCommand.operatorBefore !== "sequence") {
     return false;
   }
 

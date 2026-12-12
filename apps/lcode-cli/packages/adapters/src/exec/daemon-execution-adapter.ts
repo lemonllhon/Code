@@ -1,3 +1,4 @@
+import { unknownExecutionResult } from "@lcode/contracts";
 import type {
   BackgroundExecutionSnapshot,
   BackgroundExecutionStartResult,
@@ -88,13 +89,18 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     }
   }
 
-  async run(request: ExecutionRequest, options: ExecutionRunOptions = {}): Promise<ExecutionResult> {
+  async run(
+    request: ExecutionRequest,
+    options: ExecutionRunOptions = {},
+  ): Promise<ExecutionResult> {
+    options.signal?.throwIfAborted();
     if (!this.client || !this.canAttemptDaemon(request)) {
       return await this.fallback.run(request, options);
     }
     const builtinOnly = Boolean(request.bashPrelude) && !request.fastForegroundEligible;
     const daemonResult = await this.tryRunViaDaemon(request, options, builtinOnly);
     if (daemonResult) return daemonResult;
+    options.signal?.throwIfAborted();
     return await this.fallback.run(request, options);
   }
 
@@ -103,6 +109,7 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     lifecycle: { mode: BashBackgroundLifecycleMode },
     options: ExecutionRunOptions = {},
   ): Promise<BashBackgroundLifecycleResult> {
+    options.signal?.throwIfAborted();
     if (lifecycle.mode === "explicit" || !this.fallback.runBashWithBackgroundLifecycle) {
       if (!this.fallback.runBashWithBackgroundLifecycle) {
         return { kind: "foreground", result: await this.run(request, options) };
@@ -121,6 +128,7 @@ export class DaemonExecutionAdapter implements ExecutionPort {
       }
     }
 
+    options.signal?.throwIfAborted();
     return await this.fallback.runBashWithBackgroundLifecycle(request, lifecycle, options);
   }
 
@@ -199,9 +207,7 @@ export class DaemonExecutionAdapter implements ExecutionPort {
         command: job.command,
         ...(job.cwd ? { cwd: job.cwd } : {}),
         ...(job.after && job.after.length > 0 ? { after: job.after } : {}),
-        ...(job.timeoutMs !== undefined && job.timeoutMs > 0
-          ? { timeout_ms: job.timeoutMs }
-          : {}),
+        ...(job.timeoutMs !== undefined && job.timeoutMs > 0 ? { timeout_ms: job.timeoutMs } : {}),
       })),
       cwd: request.cwd,
       workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
@@ -350,8 +356,14 @@ export class DaemonExecutionAdapter implements ExecutionPort {
       return undefined;
     }
 
-    const result = toExecutionResultFromExecd(request, response.outcome, startedAt);
-    if (result.status === "spawn_error" && result.error) {
+    const result =
+      response.kind === "outcome_unknown"
+        ? unknownExecutionResult(response.requestId, startedAt)
+        : toExecutionResultFromExecd(request, response.outcome, startedAt);
+    if (
+      result.error &&
+      (result.status === "spawn_error" || result.error.type === "outcome_unknown")
+    ) {
       void options.onEvent?.({
         type: "failed",
         error: result.error,

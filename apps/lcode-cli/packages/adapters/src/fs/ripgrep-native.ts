@@ -62,10 +62,14 @@ export async function runNativeRipgrep(
       if (cancelled) reject(searchAbortError());
       else resolve(undefined);
     });
-    child.once("close", (code) => {
+    child.once("close", (code, signal) => {
       cleanup();
       if (cancelled) {
         reject(searchAbortError());
+        return;
+      }
+      if (!incompleteReason && (signal || code === null)) {
+        reject(new Error("ripgrep terminated before reporting a search status"));
         return;
       }
       const buffer = Buffer.concat(output);

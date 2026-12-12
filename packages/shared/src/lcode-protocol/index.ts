@@ -3756,7 +3756,7 @@ export type LCodeAutomationDeleteProtocolResult = z.infer<typeof lcodeAutomation
 // 不暴露 serverTicketId（跨边界禁带）。
 // model 白名单预校失败复用 client_validation 分类 + errorCode "model_not_allowed"，不扩分类枚举。
 export const lcodeProtocolMethods = {
-  projectNative: "project/native",
+  projectNative: "project/native", // execution/supportsConfirmedBatch 通过此 RPC 预检目标。
   projectRouteNative: "project/routeNative",
   runtimeCapabilities: "runtime/capabilities",
   computerUseOperationEvent: "computer-use/operation-event",

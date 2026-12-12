@@ -52,9 +52,11 @@ export function formatPersistedBashModelContent(input: {
 function formatProviderErrorContent(result: BashOutput): string {
   // 原因：spawn_error 等启动失败没有 exitCode，使用语义解释或默认标题替代 "Exit code undefined"。
   const statusHeader =
-    typeof result.exitCode === "number"
-      ? `Exit code ${result.exitCode}`
-      : (result.returnCodeInterpretation?.trim() || "Command failed to start");
+    result.failureType === "outcome_unknown"
+      ? "Command outcome unknown"
+      : typeof result.exitCode === "number"
+        ? `Exit code ${result.exitCode}`
+        : result.returnCodeInterpretation?.trim() || "Command failed to start";
   return [
     statusHeader,
     formatStdoutContentForModel(result),

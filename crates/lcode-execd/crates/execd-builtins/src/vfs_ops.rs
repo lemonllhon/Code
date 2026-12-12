@@ -43,6 +43,7 @@ pub struct VfsGrepOutcome {
     pub files: Vec<String>,
     pub entries: Vec<VfsGrepEntry>,
     pub num_matches: usize,
+    pub partial_io: bool,
     pub candidate_limited: bool,
     pub error_code: Option<String>,
     pub error: Option<String>,
@@ -258,7 +259,7 @@ fn resolve_walk_root_for_globs(
     }
     if let Some(sub_prefix) = extract_common_static_subdir_prefix(globs) {
         let candidate = requested_root.join(sub_prefix);
-        if !candidate.exists() {
+        if matches!(candidate.try_exists(), Ok(false)) {
             return None;
         }
         if candidate.is_dir() {
@@ -464,6 +465,7 @@ pub fn execute_vfs_grep(
     };
     let clean_filter_root = normalize_key_path(&filter_root);
 
+    let mut partial_io = false;
     let records: Vec<TreeFileRecord> = if is_single_file {
         // Explicit file targets bypass `.ignore` / `.gitignore` rules just like `rg <pat> <file>`.
         let mtime_ns = meta
@@ -485,13 +487,17 @@ pub fn execute_vfs_grep(
                 files: Vec::new(),
                 entries: Vec::new(),
                 num_matches: 0,
+                partial_io: false,
                 candidate_limited: false,
                 error_code: None,
                 error: None,
             };
         };
-        match cache.walk_file_records(&walk_root, true, true) {
-            Ok(arc) => arc.to_vec(),
+        match cache.grep_file_records(&walk_root) {
+            Ok((records, incomplete)) => {
+                partial_io = incomplete;
+                records.to_vec()
+            }
             Err(msg) => return grep_err("io_error", &msg),
         }
     };
@@ -517,8 +523,15 @@ pub fn execute_vfs_grep(
             continue;
         }
 
-        let Ok(bytes) = cache.read_file_bytes(&rec.path) else {
-            continue;
+        let bytes = match cache.read_file_bytes_io(&rec.path) {
+            Ok(bytes) => bytes,
+            Err(error) if is_single_file => {
+                return grep_err(classify_io_error(&error), &error.to_string());
+            }
+            Err(_) => {
+                partial_io = true;
+                continue;
+            }
         };
         if is_probably_binary(&bytes) {
             continue;
@@ -585,6 +598,13 @@ pub fn execute_vfs_grep(
         }
     }
 
+    if partial_io && num_matches == 0 {
+        // 区分根目录自身不可读与遍历子项失败，保留操作系统的错误分类。
+        if let Err(error) = fs::read_dir(&requested_path) {
+            return grep_err(classify_io_error(&error), &error.to_string());
+        }
+        return grep_err("io_error", "Search could not read all selected paths");
+    }
     matched_files_with_mtime.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     let files: Vec<String> = matched_files_with_mtime
         .into_iter()
@@ -599,6 +619,7 @@ pub fn execute_vfs_grep(
             entries
         },
         num_matches,
+        partial_io,
         candidate_limited,
         error_code: None,
         error: None,
@@ -610,6 +631,7 @@ fn grep_err(code: &str, msg: &str) -> VfsGrepOutcome {
         files: Vec::new(),
         entries: Vec::new(),
         num_matches: 0,
+        partial_io: false,
         candidate_limited: false,
         error_code: Some(code.to_string()),
         error: Some(msg.to_string()),
@@ -911,6 +933,64 @@ mod tests {
             extract_common_static_subdir_prefix(&["docs/**".to_string(), "*.md".to_string()]),
             None
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn grep_reports_partial_io_for_a_locked_file_and_recovers_after_unlock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("execd_partial_io_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let locked = dir.join("locked.txt");
+        fs::write(&locked, "needle").unwrap();
+        fs::write(dir.join("visible.txt"), "needle").unwrap();
+        let cache = WorkspaceCache::new(8 * 1024 * 1024, true);
+        let search = |path: &Path, pattern: &str, mode| {
+            execute_vfs_grep(
+                &cache,
+                VfsGrepParams {
+                    path: path.to_string_lossy().into_owned(),
+                    pattern: pattern.into(),
+                    globs: vec![],
+                    type_globs: vec![],
+                    output_mode: mode,
+                    ignore_case: false,
+                    multiline: false,
+                    only_matching: false,
+                    before_context: 0,
+                    after_context: 0,
+                    max_file_size_bytes: None,
+                    max_candidates: None,
+                },
+                &CancelToken::new(),
+            )
+        };
+        let guard = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&locked)
+            .unwrap();
+        for mode in [
+            VfsGrepOutputMode::Content,
+            VfsGrepOutputMode::Count,
+            VfsGrepOutputMode::FilesWithMatches,
+        ] {
+            let partial = search(&dir, "needle", mode);
+            assert!(partial.partial_io);
+            assert_eq!(partial.num_matches, 1);
+            assert_eq!(partial.error_code, None);
+        }
+        for target in [&dir, &locked] {
+            assert_eq!(
+                search(target, "absent", VfsGrepOutputMode::Count).error_code.as_deref(),
+                Some("io_error"),
+            );
+        }
+        drop(guard);
+        let complete = search(&dir, "needle", VfsGrepOutputMode::Count);
+        assert!(!complete.partial_io);
+        assert_eq!(complete.num_matches, 2);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

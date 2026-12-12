@@ -159,6 +159,7 @@ export interface ExecutionVfsGrepRequest {
 }
 
 export interface ExecutionVfsGrepResult {
+  partialIo?: boolean;
   durationMs: number;
   files: string[];
   entries: ExecutionVfsGrepEntry[];

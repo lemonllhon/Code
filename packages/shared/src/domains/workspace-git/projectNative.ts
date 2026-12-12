@@ -22,6 +22,7 @@ export const projectNativeOperationSchema = z.strictObject({
     "run",
     "runBashWithBackgroundLifecycle",
     "runBatch",
+    "supportsConfirmedBatch",
     "extractOutline",
     "searchSymbols",
     "vfsGlob",

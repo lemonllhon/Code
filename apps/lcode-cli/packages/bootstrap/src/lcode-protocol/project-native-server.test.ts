@@ -38,6 +38,7 @@ test(
           },
         }),
       );
+    assert.equal(await call("execution", "supportsConfirmedBatch", []), true);
     const file = join(root, "test.txt");
     await call("filesystem", "writeTextFile", [
       { path: file, content: "hello\n", createParents: true },

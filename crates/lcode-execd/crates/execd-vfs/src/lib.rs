@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -211,6 +211,7 @@ struct TreeCacheKey {
 
 #[derive(Clone)]
 struct CachedTreeEntry {
+    partial_io: bool,
     files: Arc<[PathBuf]>,
     records: Arc<[TreeFileRecord]>,
     generation: u64,
@@ -453,13 +454,18 @@ impl WorkspaceCache {
     }
 
     pub fn read_file_bytes(&self, path: &Path) -> Result<Arc<[u8]>, String> {
-        let meta = fs::metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        self.read_file_bytes_io(path)
+            .map_err(|error| format!("{}: {}", path.display(), error))
+    }
+
+    pub fn read_file_bytes_io(&self, path: &Path) -> std::io::Result<Arc<[u8]>> {
+        let meta = fs::metadata(path)?;
         if !meta.is_file() {
-            return Err(format!("{}: not a regular file", path.display()));
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
         }
         let size = meta.len();
         if !self.enabled || size > MAX_SINGLE_CACHED_FILE_BYTES {
-            let data = fs::read(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+            let data = fs::read(path)?;
             return Ok(Arc::from(data));
         }
 
@@ -483,7 +489,7 @@ impl WorkspaceCache {
         }
         self.file_misses.fetch_add(1, Ordering::Relaxed);
 
-        let raw = fs::read(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        let raw = fs::read(path)?;
         let arc: Arc<[u8]> = Arc::from(raw);
 
         if arc.len() <= self.max_bytes() {
@@ -598,6 +604,11 @@ impl WorkspaceCache {
         Ok(entry.records)
     }
 
+    pub fn grep_file_records(&self, root: &Path) -> Result<(Arc<[TreeFileRecord]>, bool), String> {
+        let entry = self.walk_tree_entry(root, true, true)?;
+        Ok((entry.records, entry.partial_io))
+    }
+
     pub fn has_fresh_cached_tree(
         &self,
         root: &Path,
@@ -634,6 +645,7 @@ impl WorkspaceCache {
             let meta = fs::metadata(root).map_err(|e| format!("{}: {}", root.display(), e))?;
             let path = root.to_path_buf();
             return Ok(CachedTreeEntry {
+                partial_io: false,
                 files: Arc::from(vec![path.clone()]),
                 records: Arc::from(vec![TreeFileRecord {
                     path,
@@ -703,7 +715,9 @@ impl WorkspaceCache {
         }
 
         let shared_records: Mutex<Vec<TreeFileRecord>> = Mutex::new(Vec::new());
+        let partial_io = AtomicBool::new(false);
         builder.build_parallel().run(|| {
+            let partial_io = &partial_io;
             let mut batch = WorkerBatch {
                 local: Vec::with_capacity(256),
                 shared: &shared_records,
@@ -715,13 +729,18 @@ impl WorkspaceCache {
                             .metadata()
                             .ok()
                             .map(|m| (file_mtime_ns(&m), m.len()))
-                            .unwrap_or((0, 0));
+                            .unwrap_or_else(|| {
+                                partial_io.store(true, Ordering::Relaxed);
+                                (0, 0)
+                            });
                         batch.local.push(TreeFileRecord {
                             path: entry.into_path(),
                             mtime_ns,
                             size,
                         });
                     }
+                } else {
+                    partial_io.store(true, Ordering::Relaxed);
                 }
                 WalkState::Continue
             })
@@ -738,6 +757,7 @@ impl WorkspaceCache {
         let can_cache_tree = self.enabled && records.len() <= MAX_CACHED_TREE_RECORDS;
         let files_vec: Vec<PathBuf> = records.iter().map(|r| r.path.clone()).collect();
         let built = CachedTreeEntry {
+            partial_io: partial_io.into_inner(),
             files: Arc::from(files_vec),
             records: Arc::from(records),
             generation: epoch_before,
@@ -745,7 +765,11 @@ impl WorkspaceCache {
             cached_at: Instant::now(),
         };
 
-        if can_cache_tree && self.tree_epoch.load(Ordering::Acquire) == epoch_before {
+        // 原因：有遍历错误的树不能被后续查询当成完整快照。
+        if can_cache_tree
+            && !built.partial_io
+            && self.tree_epoch.load(Ordering::Acquire) == epoch_before
+        {
             let mut store = self.store.lock();
             if store.max_trees > 0 {
                 if store.trees.len() >= store.max_trees {

@@ -14,6 +14,7 @@ import {
   resolveDefaultOutputRootDir,
   sanitizePathSegment,
 } from "./execution-utils.js";
+import { backgroundTaskSnapshot } from "./execution-adapter-types.js";
 import type {
   ActiveExecutionRecord,
   BackgroundTaskRecord,
@@ -215,22 +216,7 @@ export class NodeExecutionAdapterBase {
   }
 
   protected snapshot(record: BackgroundTaskRecord): BackgroundExecutionSnapshot {
-    return {
-      taskId: record.taskId,
-      status: record.status,
-      startedAt: record.startedAt,
-      completedAt: record.completedAt,
-      pid: record.pid,
-      stderrBytes: record.stderrBytes,
-      stderrTail: record.stderrTail,
-      stdoutBytes: record.stdoutBytes,
-      stdoutTail: record.stdoutTail,
-      outputPath: record.outputPath,
-      stderrPersistedOutputPath: record.stderrPersistedOutputPath,
-      stdoutPersistedOutputPath: record.stdoutPersistedOutputPath,
-      result: record.result,
-      error: record.error,
-    };
+    return backgroundTaskSnapshot(record);
   }
 
   protected get platform(): NodeJS.Platform {

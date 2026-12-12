@@ -195,6 +195,7 @@ export type ExecutionStatus = "completed" | "failed" | "timed_out" | "cancelled"
 export type ExecutionEngineKind = "execd-builtin" | "execd-external" | "node";
 
 export type ExecutionFailureType =
+  | "outcome_unknown"
   | "spawn_error"
   | "timeout"
   | "cancelled"
@@ -206,6 +207,24 @@ export interface ExecutionFailure {
   type: ExecutionFailureType;
   message: string;
   cause?: unknown;
+}
+
+export function unknownExecutionResult(requestId: string, startedAt: Date): ExecutionResult {
+  const completedAt = new Date();
+  return {
+    status: "failed",
+    startedAt,
+    completedAt,
+    durationMs: Math.max(0, completedAt.getTime() - startedAt.getTime()),
+    stdout: { text: "", bytes: 0, truncated: false },
+    stderr: { text: "", bytes: 0, truncated: false },
+    timedOut: false,
+    cancelled: false,
+    error: {
+      type: "outcome_unknown",
+      message: `outcome_unknown (${requestId}): Execution may have taken effect. Inspect the target before retrying.`,
+    },
+  };
 }
 
 export interface ExecutionStreamResult {

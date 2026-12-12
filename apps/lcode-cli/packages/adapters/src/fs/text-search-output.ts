@@ -102,11 +102,23 @@ export function parseRipgrepCountOutput(
 
   for (const line of splitOutputLines(stdout)) {
     const separatorIndex = line.lastIndexOf(":");
-    if (separatorIndex <= 0) continue;
+    if (separatorIndex <= 0 || !/^\d+$/.test(line.slice(separatorIndex + 1))) {
+      throw createFileSystemError({
+        code: "io_error",
+        path: request.path,
+        message: "Invalid ripgrep count record",
+      });
+    }
 
     const rawPath = line.slice(0, separatorIndex);
-    const count = Number.parseInt(line.slice(separatorIndex + 1), 10);
-    if (!Number.isFinite(count) || count <= 0) continue;
+    const count = Number(line.slice(separatorIndex + 1));
+    if (!Number.isSafeInteger(count))
+      throw createFileSystemError({
+        code: "io_error",
+        path: request.path,
+        message: "Invalid ripgrep match count",
+      });
+    if (count === 0) continue;
 
     const path = resolveRipgrepOutputPath(outputRoot, rawPath);
     if (!shouldKeep(path)) continue;
@@ -217,11 +229,19 @@ function boundSingleSearchLine(line: string, firstMatchByteStart?: number): stri
     typeof firstMatchByteStart === "number" && firstMatchByteStart > leadContextBytes
       ? Math.min(firstMatchByteStart, buf.length) - leadContextBytes
       : 0;
-  while (startByte > 0 && startByte < buf.length && (buf[startByte]! & 0b1100_0000) === 0b1000_0000) {
+  while (
+    startByte > 0 &&
+    startByte < buf.length &&
+    (buf[startByte]! & 0b1100_0000) === 0b1000_0000
+  ) {
     startByte += 1;
   }
   let endByte = Math.min(buf.length, startByte + maxWindowBytes);
-  while (endByte > startByte && endByte < buf.length && (buf[endByte]! & 0b1100_0000) === 0b1000_0000) {
+  while (
+    endByte > startByte &&
+    endByte < buf.length &&
+    (buf[endByte]! & 0b1100_0000) === 0b1000_0000
+  ) {
     endByte -= 1;
   }
   const codepoints = Array.from(buf.subarray(startByte, endByte).toString("utf8"));

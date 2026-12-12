@@ -26,6 +26,8 @@ import {
   type ExecdVfsGrepResponse,
 } from "./execd-client-rpc.js";
 
+import { isExecdOutcome } from "./execd-outcome.js";
+
 export type {
   ExecdBatchParams,
   ExecdBatchResponse,
@@ -80,7 +82,8 @@ export class ExecdClient {
 
   private ensureProcess(): ChildProcessByStdio<Writable, Readable, null> | undefined {
     if (this.closed || this.isCircuitOpen()) return undefined;
-    if (this.isRunning()) return this.child;
+    // 旧进程 close 会结算其 pending；在它退出前不能让新的 child 接管同一张表。
+    if (this.child) return this.isRunning() ? this.child : undefined;
 
     try {
       const child = spawn(this.binaryPath, [], {
@@ -89,12 +92,21 @@ export class ExecdClient {
         windowsHide: true,
         stdio: ["pipe", "pipe", "ignore"],
       });
+      // spawn 失败时 Node 返回无 pid 的 ChildProcess，error 事件稍后才到达。
+      // 这里仍未发送请求，让每次启动失败恰好计入一次熔断。
+      if (!child.pid) {
+        child.once("error", () => {});
+        this.consecutiveBootFailures++;
+        return undefined;
+      }
       this.stdoutRemainder = "";
       this.currentChildHealthy = false;
       this.child = child;
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk: string) => this.handleStdoutChunk(chunk));
-      child.stdin.on("error", () => {});
+      child.stdin.on("error", () => {
+        if (child.pid && !child.killed) child.kill();
+      });
       let handledExit = false;
       const onExit = (err?: Error) => {
         if (handledExit) return;
@@ -139,23 +151,33 @@ export class ExecdClient {
     try {
       frame = JSON.parse(line) as ExecdServerFrame;
     } catch {
+      this.child?.kill();
+      return;
+    }
+    if (!frame || typeof frame !== "object" || typeof frame.event !== "string") {
+      this.child?.kill();
+      return;
+    }
+    if (!("id" in frame) || typeof frame.id !== "string") {
+      this.child?.kill();
       return;
     }
     this.currentChildHealthy = true;
     this.consecutiveBootFailures = 0;
-    const id = "id" in frame ? frame.id : undefined;
-    if (!id) return;
-    this.pending.get(id)?.onFrame(frame);
+    this.pending.get(frame.id)?.onFrame(frame);
   }
 
   private sendFrame(frame: ExecdClientRequest): boolean {
     const child = this.ensureProcess();
     if (!child || !child.stdin.writable) return false;
+    const line = `${JSON.stringify(frame)}\n`;
     try {
-      child.stdin.write(`${JSON.stringify(frame)}\n`);
+      child.stdin.write(line);
       return true;
     } catch {
-      return false;
+      // 已进入 write，无法证明接收端未取得数据；由连接关闭统一结算在途请求。
+      child.kill();
+      return true;
     }
   }
 
@@ -169,9 +191,15 @@ export class ExecdClient {
   }
 
   startManagedRun(params: ExecdRunParams): ManagedExecdRun {
-    if (this.closed || this.isCircuitOpen()) {
+    if (this.closed || this.isCircuitOpen() || params.signal?.aborted) {
       const noop = () => {};
-      return { id: "closed", completion: Promise.resolve(undefined), promoteBackground: noop, cancel: noop, detachAbort: noop };
+      return {
+        id: "closed",
+        completion: Promise.resolve(undefined),
+        promoteBackground: noop,
+        cancel: noop,
+        detachAbort: noop,
+      };
     }
     const id = this.nextId("run");
     let abortDetached = false;
@@ -193,7 +221,7 @@ export class ExecdClient {
     const completion = new Promise<ExecdRunResponse | undefined>((resolve) => {
       this.pending.set(id, {
         cleanup: detachAbort,
-        onDisconnect: () => resolve(undefined),
+        onDisconnect: () => resolve({ kind: "outcome_unknown", requestId: id }),
         onFrame: (frame) => {
           if (frame.event === "started") params.onStarted?.(frame.pid);
           else if (frame.event === "progress") {
@@ -205,15 +233,15 @@ export class ExecdClient {
               stdoutTail: frame.stdout_tail,
               stderrTail: frame.stderr_tail,
             });
-          } else if (frame.event === "completed") {
+          } else if (frame.event === "completed" && isExecdOutcome(frame.outcome)) {
             this.settleRequest(id, detachAbort);
             resolve({ kind: "completed", outcome: frame.outcome });
           } else if (frame.event === "fallback_external") {
             this.settleRequest(id, detachAbort);
             resolve({ kind: "fallback_external" });
-          } else if (frame.event === "protocol_error") {
+          } else {
             this.settleRequest(id, detachAbort);
-            resolve(undefined);
+            resolve({ kind: "outcome_unknown", requestId: id });
           }
         },
       });
@@ -311,7 +339,6 @@ export class ExecdClient {
     this.closed = true;
     const active = this.child;
     if (!active || !this.isRunning()) {
-      this.child = undefined;
       return;
     }
     const id = this.nextId("bye");
@@ -348,6 +375,5 @@ export class ExecdClient {
         resolve();
       }
     });
-    this.child = undefined;
   }
 }

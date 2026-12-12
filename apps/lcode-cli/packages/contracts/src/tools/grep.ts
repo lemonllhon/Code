@@ -121,7 +121,7 @@ export interface GrepOutput {
   truncated: boolean;
   appliedLimit?: number;
   appliedOffset?: number;
-  incompleteReason?: "timeout" | "output_limit" | "candidate_limit";
+  incompleteReason?: "timeout" | "output_limit" | "candidate_limit" | "partial_io";
   maxFileSizeBytes?: number;
 }
 
@@ -137,7 +137,9 @@ export const GrepOutputSchema = z
     truncated: z.boolean(),
     appliedLimit: z.number().int().nonnegative().optional(),
     appliedOffset: z.number().int().nonnegative().optional(),
-    incompleteReason: z.enum(["timeout", "output_limit", "candidate_limit"]).optional(),
+    incompleteReason: z
+      .enum(["timeout", "output_limit", "candidate_limit", "partial_io"])
+      .optional(),
     maxFileSizeBytes: z.number().int().positive().optional(),
   })
   .strict();

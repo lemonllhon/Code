@@ -17,13 +17,13 @@ import { resolveBashTimeoutMs, type BashTimeoutPolicy } from "../bash-timeout-po
 import { resolveToolWorkingDirectory } from "../path-policy.js";
 import type { ToolExecutionContext } from "../types.js";
 import { finalizeBatchOutput, type RawExecutedBatchJob } from "./bash-batch-budget.js";
-import {
-  normalizeAndValidateBatchJobs,
-  type NormalizedBatchJob,
-} from "./bash-batch-validate.js";
+import { normalizeAndValidateBatchJobs, type NormalizedBatchJob } from "./bash-batch-validate.js";
 import { assertGitNetworkResultVisible } from "./bash-git-result-policy.js";
 import { MAX_INLINE_OUTPUT_BYTES } from "./bash-execution.js";
-import { applyBashReadFileStateEffects } from "./bash-read-file-state.js";
+import {
+  applyBashReadFileStateEffects,
+  invalidateUnconfirmedExecution,
+} from "./bash-read-file-state.js";
 
 const MAX_WAVE_CONCURRENCY = 8;
 
@@ -61,50 +61,90 @@ export async function executeBashBatchHandler(
   const startedAtMs = Date.now();
 
   const hasCustomUserShell =
-    context.bashShellSelection?.source === "user-config" && Boolean(context.bashShellSelection.path);
+    context.bashShellSelection?.source === "user-config" &&
+    Boolean(context.bashShellSelection.path);
   if (!hasCustomUserShell && executionPort.runBatch) {
+    context.abortSignal?.throwIfAborted();
+    const batchRequest = {
+      jobs: jobs.map((spec) => ({
+        id: spec.id,
+        command: spec.cmd,
+        ...(spec.cwd
+          ? {
+              cwd: resolveToolWorkingDirectory(spec.cwd, {
+                operation: "execute",
+                workingDirectory: baseCwd,
+                workspaceRoot: context.workspaceRoot,
+              }),
+            }
+          : {}),
+        ...(spec.after.length > 0 ? { after: spec.after } : {}),
+        timeoutMs: resolveBashTimeoutMs(spec.timeout, timeoutPolicy),
+      })),
+      cwd: baseCwd,
+      workspaceRoot: context.workspaceRoot,
+      defaultTimeoutMs: resolveBashTimeoutMs(parsed.timeout, timeoutPolicy),
+      maxTotalInlineBytes: MAX_INLINE_OUTPUT_BYTES * jobs.length,
+      failFast,
+      ...(context.bashShellSelection?.path
+        ? { shellProgram: context.bashShellSelection.path }
+        : {}),
+      ...(context.bashShellSelection?.dialect
+        ? { shellDialect: context.bashShellSelection.dialect }
+        : {}),
+    };
+    let nativeBatch;
     try {
-      const nativeBatch = await executionPort.runBatch(
-        {
-          jobs: jobs.map((spec) => ({
-            id: spec.id,
-            command: spec.cmd,
-            ...(spec.cwd
-              ? {
-                  cwd: resolveToolWorkingDirectory(spec.cwd, {
-                    operation: "execute",
-                    workingDirectory: baseCwd,
-                    workspaceRoot: context.workspaceRoot,
-                  }),
-                }
-              : {}),
-            ...(spec.after.length > 0 ? { after: spec.after } : {}),
-            timeoutMs: resolveBashTimeoutMs(spec.timeout, timeoutPolicy),
-          })),
-          cwd: baseCwd,
-          workspaceRoot: context.workspaceRoot,
-          defaultTimeoutMs: resolveBashTimeoutMs(parsed.timeout, timeoutPolicy),
-          maxTotalInlineBytes: MAX_INLINE_OUTPUT_BYTES * jobs.length,
-          failFast,
-          ...(context.bashShellSelection?.path
-            ? { shellProgram: context.bashShellSelection.path }
-            : {}),
-          ...(context.bashShellSelection?.dialect
-            ? { shellDialect: context.bashShellSelection.dialect }
-            : {}),
-        },
-        { signal: context.abortSignal },
+      nativeBatch = await executionPort.runBatch(batchRequest, { signal: context.abortSignal });
+    } catch (cause) {
+      if (context.abortSignal?.aborted && cause === context.abortSignal.reason) throw cause;
+      if (cause instanceof Error && "code" in cause && cause.code === "batch_preflight_failed")
+        throw cause;
+      await invalidateUnconfirmedExecution(context);
+      // 原因：远端可能已写盘；普通代理异常不能作为重新派发整批的依据。
+      throw Object.assign(
+        new Error(
+          cause instanceof Error && "code" in cause && cause.code === "outcome_unknown"
+            ? cause.message
+            : "outcome_unknown: Batch execution may have taken effect. Inspect the target before retrying.",
+          { cause },
+        ),
+        { code: "outcome_unknown" },
       );
-      if (nativeBatch && nativeBatch.results.length === jobs.length) {
-        const resultMap = new Map(nativeBatch.results.map((r) => [r.id, r] as const));
-        const orderedRaw: RawExecutedBatchJob[] = [];
-        for (const spec of jobs) {
-          const entry = resultMap.get(spec.id);
-          if (!entry || entry.skipped || !entry.result) {
-            orderedRaw.push({ spec, skipped: true, combinedRawText: "", stderrText: "" });
-            continue;
-          }
-          const res = entry.result;
+    }
+    if (nativeBatch !== undefined) {
+      const ids = new Set(jobs.map((job) => job.id));
+      if (
+        !nativeBatch ||
+        !Array.isArray(nativeBatch.results) ||
+        nativeBatch.results.length !== jobs.length ||
+        !nativeBatch.results.every(
+          (job) =>
+            job &&
+            ids.delete(job.id) &&
+            typeof job.skipped === "boolean" &&
+            (job.skipped ? !job.result : !!job.result),
+        )
+      ) {
+        await invalidateUnconfirmedExecution(context);
+        throw Object.assign(
+          new Error(
+            "outcome_unknown: Invalid batch completion. Inspect the target before retrying.",
+          ),
+          { code: "outcome_unknown" },
+        );
+      }
+      const resultMap = new Map(nativeBatch.results.map((r) => [r.id, r] as const));
+      const orderedRaw: RawExecutedBatchJob[] = [];
+      for (const spec of jobs) {
+        const entry = resultMap.get(spec.id);
+        if (!entry || entry.skipped || !entry.result) {
+          orderedRaw.push({ spec, skipped: true, combinedRawText: "", stderrText: "" });
+          continue;
+        }
+        const res = entry.result;
+        let stderrText = res.stderr.text || res.error?.message || "";
+        try {
           await applyBashReadFileStateEffects({
             command: spec.cmd,
             context,
@@ -117,19 +157,27 @@ export async function executeBashBatchHandler(
             } as BashOutput,
             result: res,
           });
-          orderedRaw.push({
-            spec,
-            skipped: false,
-            result: res,
-            combinedRawText: res.stdout.text,
-            stderrText: res.stderr.text || res.error?.message || "",
-          });
+        } catch {
+          // 命令已经完成；读取状态同步失败只能附加提示，不能丢弃回执或重跑。
+          context.readFileState?.clear();
+          stderrText = [
+            stderrText,
+            "[LCode] Could not synchronize file read state. Read affected files again before editing.",
+          ]
+            .filter(Boolean)
+            .join("\n");
         }
-        return finalizeBatchOutput(orderedRaw, budgetBytes, Math.max(0, Date.now() - startedAtMs));
+        orderedRaw.push({
+          spec,
+          skipped: false,
+          result: res,
+          combinedRawText: res.stdout.text,
+          stderrText,
+        });
       }
-    } catch {
-      // Fall through to wave-by-wave executionPort.run() (e.g. remote proxy or daemon restart).
+      return finalizeBatchOutput(orderedRaw, budgetBytes, Math.max(0, Date.now() - startedAtMs));
     }
+    context.abortSignal?.throwIfAborted();
   }
 
   const jobMap = new Map(jobs.map((j) => [j.id, j] as const));

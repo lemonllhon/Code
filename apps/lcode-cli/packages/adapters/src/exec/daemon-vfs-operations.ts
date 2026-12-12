@@ -107,6 +107,7 @@ export async function vfsGrepViaDaemon(
     durationMs: response.durationMs,
     files: response.files,
     numMatches: response.numMatches,
+    partialIo: response.partialIo,
     candidateLimited: response.candidateLimited,
     ...(response.errorCode ? { errorCode: response.errorCode } : {}),
     ...(response.error ? { errorMessage: response.error } : {}),

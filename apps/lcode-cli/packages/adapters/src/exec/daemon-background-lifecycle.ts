@@ -1,8 +1,7 @@
+import { unknownExecutionResult } from "@lcode/contracts";
 import type {
   BackgroundExecutionSnapshot,
-  BackgroundExecutionStatus,
   BashBackgroundLifecycleResult,
-  ExecutionFailure,
   ExecutionRequest,
   ExecutionResult,
   ExecutionRunOptions,
@@ -18,7 +17,10 @@ import {
   toExecutionResultFromExecd,
 } from "./daemon-execution-mapper.js";
 import type { ExecdClient, ManagedExecdRun } from "./execd-client.js";
-import type { NodeExecutionAdapterOptions } from "./execution-adapter-types.js";
+import {
+  backgroundTaskSnapshot,
+  type NodeExecutionAdapterOptions,
+} from "./execution-adapter-types.js";
 import {
   BASH_RUNTIME_OUTPUT_LIMIT_BYTES,
   DEFAULT_TIMEOUT_MS,
@@ -27,26 +29,12 @@ import {
 import { resolveLegacyExecutionOutputEncoding } from "./outputEncoding.js";
 import { ShellInitSnapshotManager } from "./shell-init-snapshot.js";
 
-interface DaemonBackgroundTaskRecord {
-  readonly taskId: string;
+interface DaemonBackgroundTaskRecord extends BackgroundExecutionSnapshot {
   readonly sessionId: string | undefined;
   readonly isBash: boolean;
-  readonly startedAt: Date;
   readonly handle: ManagedExecdRun;
-  readonly outputPath: string | undefined;
-  readonly stdoutPersistedOutputPath: string | undefined;
-  readonly stderrPersistedOutputPath: string | undefined;
   readonly completion: Promise<BackgroundExecutionSnapshot>;
   resolveCompletion: (snapshot: BackgroundExecutionSnapshot) => void;
-  status: BackgroundExecutionStatus;
-  completedAt?: Date;
-  pid?: number;
-  stdoutBytes?: number;
-  stderrBytes?: number;
-  stdoutTail?: string;
-  stderrTail?: string;
-  result?: ExecutionResult;
-  error?: ExecutionFailure;
 }
 
 export class DaemonBackgroundLifecycleManager {
@@ -74,7 +62,7 @@ export class DaemonBackgroundLifecycleManager {
 
   getBackgroundTask(taskId: string): BackgroundExecutionSnapshot | undefined {
     const record = this.tasks.get(taskId);
-    return record ? this.toSnapshot(record) : undefined;
+    return record ? backgroundTaskSnapshot(record) : undefined;
   }
 
   async waitForBackgroundTask(
@@ -83,11 +71,11 @@ export class DaemonBackgroundLifecycleManager {
   ): Promise<BackgroundExecutionSnapshot | undefined> {
     const record = this.tasks.get(taskId);
     if (!record) return undefined;
-    if (record.result || options.signal?.aborted) return this.toSnapshot(record);
+    if (record.result || options.signal?.aborted) return backgroundTaskSnapshot(record);
     if (!options.signal) return await record.completion;
 
     return await new Promise<BackgroundExecutionSnapshot>((resolve) => {
-      const onAbort = () => resolve(this.toSnapshot(record));
+      const onAbort = () => resolve(backgroundTaskSnapshot(record));
       options.signal?.addEventListener("abort", onAbort, { once: true });
       void record.completion.then((snap) => {
         options.signal?.removeEventListener("abort", onAbort);
@@ -105,15 +93,34 @@ export class DaemonBackgroundLifecycleManager {
     if (record.sessionId !== sessionId || !record.isBash || !record.outputPath) {
       return { kind: "unavailable", workId };
     }
-    const snap = this.toSnapshot(record);
+    const snap = backgroundTaskSnapshot(record);
     const status = snap.result ? snap.status : "running";
     try {
-      const out = await readBashOutput(record.outputPath, BACKGROUND_BASH_OUTPUT_MAX_BYTES, true, this.legacyEncoding);
-      return { kind: "output", workId, status, output: out.text, truncated: out.truncated, outputPath: record.outputPath };
+      const out = await readBashOutput(
+        record.outputPath,
+        BACKGROUND_BASH_OUTPUT_MAX_BYTES,
+        true,
+        this.legacyEncoding,
+      );
+      return {
+        kind: "output",
+        workId,
+        status,
+        output: out.text,
+        truncated: out.truncated,
+        outputPath: record.outputPath,
+      };
     } catch (error) {
       const code = error instanceof Error && "code" in error ? String(error.code) : undefined;
-      if (code === "ENOENT" && status === "running") {
-        return { kind: "output", workId, status: "running", output: record.stdoutTail ?? "", truncated: false, outputPath: record.outputPath };
+      if (code === "ENOENT" && (status === "running" || record.error?.type === "outcome_unknown")) {
+        return {
+          kind: "output",
+          workId,
+          status,
+          output: record.stdoutTail ?? "",
+          truncated: (record.stdoutBytes ?? 0) > Buffer.byteLength(record.stdoutTail ?? ""),
+          outputPath: record.outputPath,
+        };
       }
       return { kind: "read_failed", workId, code };
     }
@@ -123,16 +130,14 @@ export class DaemonBackgroundLifecycleManager {
     const record = this.tasks.get(taskId);
     if (!record) return undefined;
     if (record.status === "running") {
-      record.status = "cancelled";
       record.handle.cancel();
     }
-    return this.toSnapshot(record);
+    return backgroundTaskSnapshot(record);
   }
 
   async close(): Promise<void> {
     for (const record of this.tasks.values()) {
       if (record.status === "running") {
-        record.status = "cancelled";
         record.handle.cancel();
       }
     }
@@ -318,7 +323,10 @@ export class DaemonBackgroundLifecycleManager {
             startedAt,
             completedAt: new Date(),
             engine: "execd-external",
-            error: { type: "spawn_error", message: "lcode-execd disconnected during background task" },
+            error: {
+              type: "spawn_error",
+              message: "lcode-execd disconnected during background task",
+            },
           };
           this.finalizeRecord(record, failedRes);
           return;
@@ -328,13 +336,29 @@ export class DaemonBackgroundLifecycleManager {
         return;
       }
 
-      const result = toExecutionResultFromExecd(request, response.outcome, startedAt);
+      const result =
+        response.kind === "outcome_unknown"
+          ? unknownExecutionResult(response.requestId, startedAt)
+          : toExecutionResultFromExecd(request, response.outcome, startedAt);
+      if (result.error?.type === "outcome_unknown") {
+        result.pid = record.pid;
+        result.stdout = {
+          text: record.stdoutTail ?? "",
+          bytes: record.stdoutBytes ?? 0,
+          truncated: Boolean(record.stdoutBytes),
+        };
+        result.stderr = {
+          text: record.stderrTail ?? "",
+          bytes: record.stderrBytes ?? 0,
+          truncated: Boolean(record.stderrBytes),
+        };
+      }
       resourceTelemetry?.finish(
         result.timedOut
           ? "timeout"
           : result.cancelled || result.signal
             ? "killed"
-            : result.status === "spawn_error"
+            : result.status === "spawn_error" || result.error?.type === "outcome_unknown"
               ? "error"
               : "completed",
       );
@@ -345,8 +369,15 @@ export class DaemonBackgroundLifecycleManager {
       }
       if (state === "terminal") return;
       state = "terminal";
-      if (result.status === "spawn_error" && result.error) {
-        void options.onEvent?.({ type: "failed", error: result.error, timestamp: result.completedAt });
+      if (
+        result.error &&
+        (result.status === "spawn_error" || result.error.type === "outcome_unknown")
+      ) {
+        void options.onEvent?.({
+          type: "failed",
+          error: result.error,
+          timestamp: result.completedAt,
+        });
       } else {
         void options.onEvent?.({ type: "completed", result, timestamp: result.completedAt });
       }
@@ -362,25 +393,6 @@ export class DaemonBackgroundLifecycleManager {
     record.pid = result.pid ?? record.pid;
     record.result = result;
     record.error = result.error;
-    record.resolveCompletion(this.toSnapshot(record));
-  }
-
-  private toSnapshot(record: DaemonBackgroundTaskRecord): BackgroundExecutionSnapshot {
-    return {
-      taskId: record.taskId,
-      status: record.status,
-      startedAt: record.startedAt,
-      completedAt: record.completedAt,
-      pid: record.pid,
-      stderrBytes: record.stderrBytes,
-      stderrTail: record.stderrTail,
-      stdoutBytes: record.stdoutBytes,
-      stdoutTail: record.stdoutTail,
-      outputPath: record.outputPath,
-      stderrPersistedOutputPath: record.stderrPersistedOutputPath,
-      stdoutPersistedOutputPath: record.stdoutPersistedOutputPath,
-      result: record.result,
-      error: record.error,
-    };
+    record.resolveCompletion(backgroundTaskSnapshot(record));
   }
 }

@@ -92,6 +92,8 @@ export class ProjectNativeServer {
       return null;
     }
     if (owner?.closing) throw new Error("Project native resource owner is closing");
+    if (operation.port === "execution" && operation.method === "supportsConfirmedBatch")
+      return true;
     if (!owner) {
       const baseExec = createDaemonExecutionAdapter({
         workspaceRoot: workspace.workspacePath,
@@ -158,20 +160,30 @@ export class ProjectNativeServer {
     try {
       if (operation.port === "filesystem" && operation.method === "inspectInstructions") {
         const { path } = directoryInstructionTargetSchema.parse(payload);
-        return encodeProjectNativeValue(await inspectDirectoryInstructions(
-          path, workspace.workspacePath, controller.signal,
-        ));
+        return encodeProjectNativeValue(
+          await inspectDirectoryInstructions(path, workspace.workspacePath, controller.signal),
+        );
       }
       const port = operation.port === "filesystem" ? owner.fs : owner.exec;
       const method = (port as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[
         operation.method
       ];
+      const confirmedBatch =
+        operation.method === "runBatch" &&
+        payload &&
+        typeof payload === "object" &&
+        "confirmDispatch" in payload &&
+        payload.confirmDispatch === true;
+      if (confirmedBatch) {
+        const { confirmDispatch: _wireOnly, ...batchRequest } = payload;
+        args[0] = batchRequest;
+      }
+      if (!method && confirmedBatch) return { batchNotDispatched: true };
       if (!method) throw new Error("Native operation unavailable on target Agent");
       // signal 属于目标执行资源；不能把源设备的 AbortSignal 作为 JSON 对象传给适配器。
       if (operation.method === "runBashWithBackgroundLifecycle")
         args[2] = { signal: controller.signal };
-      else if (operation.method === "getDaemonStats")
-        args[0] = { signal: controller.signal };
+      else if (operation.method === "getDaemonStats") args[0] = { signal: controller.signal };
       else if (
         [
           "run",
@@ -186,7 +198,9 @@ export class ProjectNativeServer {
         operation.port === "filesystem"
       )
         args[1] = { signal: controller.signal };
-      return encodeProjectNativeValue(await method.apply(port, args));
+      const value = await method.apply(port, args);
+      if (confirmedBatch && value === undefined) return { batchNotDispatched: true };
+      return encodeProjectNativeValue(value);
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
       return encodeProjectNativeValue({

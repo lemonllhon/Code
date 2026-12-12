@@ -105,7 +105,8 @@ test("OutputDistiller strips ANSI/spinner CR, folds large passing runs, preserve
   assert.match(distilled.text, /src\/broken\.test\.ts/u);
   assert.match(distilled.text, /AssertionError: expected 200 to deeply equal 401/u);
 
-  const fenced = "Header\n```ts\nconst x = '你好世界';\nconst y = '很长的一段中文测试文本用于截断边界验证';\n```";
+  const fenced =
+    "Header\n```ts\nconst x = '你好世界';\nconst y = '很长的一段中文测试文本用于截断边界验证';\n```";
   const cut = truncateUtf8AndCloseCodeFences(fenced, 80);
   assert.equal(cut.truncated, true);
   assert.ok(!cut.text.includes("\uFFFD"), "must not split UTF-8 multibyte character");
@@ -313,7 +314,7 @@ test("WebFetch supports zero-LLM structural map and section drill-down from cach
   assert.doesNotMatch(sectionRes.result, /\| Pro \| 500 \|/u);
 });
 
-test("BashBatch prefers single-frame runBatch RPC and falls back cleanly on Proxy throw", async (t) => {
+test("BashBatch prefers single-frame runBatch RPC and falls back only before dispatch", async (t) => {
   const workspace = await mkdtemp(join(tmpdir(), "lcode-batch-rpc-"));
   t.after(() => rm(workspace, { recursive: true, force: true }));
 
@@ -355,7 +356,7 @@ test("BashBatch prefers single-frame runBatch RPC and falls back cleanly on Prox
       return makeOkExecResult(`wave:${cmd}\n`);
     },
     async runBatch() {
-      throw new Error("Unsupported remote projectNative method: runBatch");
+      return undefined;
     },
   };
   const out2 = (await bashBatchToolEntry.handler(
@@ -425,7 +426,9 @@ test("BashBatch inherits Bash project permission rules, hook aliases, and full U
     matchesProjectRules(
       ruleset,
       "allow",
-      { toolName: "BashBatch", input: mixedAllowInput } as Parameters<typeof matchesProjectRules>[2],
+      { toolName: "BashBatch", input: mixedAllowInput } as Parameters<
+        typeof matchesProjectRules
+      >[2],
       capability,
       mixedPolicy,
     ),
@@ -439,7 +442,9 @@ test("BashBatch inherits Bash project permission rules, hook aliases, and full U
     matchesProjectRules(
       ruleset,
       "allow",
-      { toolName: "BashBatch", input: allAllowedInput } as Parameters<typeof matchesProjectRules>[2],
+      { toolName: "BashBatch", input: allAllowedInput } as Parameters<
+        typeof matchesProjectRules
+      >[2],
       capability,
       allAllowedPolicy,
     ),
@@ -470,7 +475,10 @@ test("OutputDistiller folds lockfile/minified git diffs while keeping source dif
   const distilled = distillCommandOutput(gitDiff, { minBytesToFoldPassingTests: 512 });
   assert.equal(distilled.distilled, true);
   assert.match(distilled.text, /\+ {2}if \(!token\) return false;/u);
-  assert.match(distilled.text, /distilled generated\/lockfile diff \(pnpm-lock\.yaml\): \+120\/-0 lines/u);
+  assert.match(
+    distilled.text,
+    /distilled generated\/lockfile diff \(pnpm-lock\.yaml\): \+120\/-0 lines/u,
+  );
   assert.doesNotMatch(distilled.text, /pkg-99: 1\.0\.99/u);
 
   const exploreProfile = createBuiltInExploreAgentProfile();
@@ -680,10 +688,7 @@ test("BashBatch treats trailing sequence rg/diff exitCode=1 without stderr as se
   // 1. `; rg ...` with 0 matches (exitCode=1, empty stderr) -> batch status "completed", rendered `OK(exit=1)`
   const okBatch = (await bashBatchToolEntry.handler(
     {
-      cmds: [
-        "sed -n '1,10p' a.ts; rg -n 'nonexistent' a.ts",
-        "git diff --quiet a.ts",
-      ],
+      cmds: ["sed -n '1,10p' a.ts; rg -n 'nonexistent' a.ts", "git diff --quiet a.ts"],
     },
     makeToolContext({ workspace, executionPort: execPort }),
   )) as { status: string; succeededJobs: number; failedJobs: number };
@@ -697,11 +702,7 @@ test("BashBatch treats trailing sequence rg/diff exitCode=1 without stderr as se
   // 2. `pnpm test && rg ...` (short-circuited `&&`), `node --test` exit=1, or `rg` with stderr MUST stay failed (`ERR(exit=1)`)
   const failBatch = (await bashBatchToolEntry.handler(
     {
-      cmds: [
-        "pnpm test && rg -n 'foo' a.ts",
-        "node --test a.test.mjs",
-        "rg -n 'foo' stderr_err",
-      ],
+      cmds: ["pnpm test && rg -n 'foo' a.ts", "node --test a.test.mjs", "rg -n 'foo' stderr_err"],
     },
     makeToolContext({ workspace, executionPort: execPort }),
   )) as { status: string; succeededJobs: number; failedJobs: number };
@@ -768,4 +769,91 @@ test("BashBatch preserves trailing failure summary when a failing job exceeds ou
   assert.match(out.jobs[0]?.stdout ?? "", /step-0/u);
   assert.match(out.jobs[0]?.stdout ?? "", /✖ failing tests:/u);
   assert.match(out.jobs[0]?.stdout ?? "", /expected failure reason preserved/u);
+});
+
+test("batch transport loss after a write never replays the command", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-batch-loss-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const marker = join(workspace, "marker");
+  let replay = 0;
+  const executionPort: ExecutionPort = {
+    async runBatch() {
+      await writeFile(marker, "once");
+      throw new Error("connection closed");
+    },
+    async run() {
+      replay++;
+      return makeOkExecResult("replayed");
+    },
+  };
+  await assert.rejects(
+    async () =>
+      bashBatchToolEntry.handler(
+        { cmds: ["echo marker"] },
+        makeToolContext({ workspace, executionPort }),
+      ),
+    /outcome_unknown/,
+  );
+  assert.equal(await readFile(marker, "utf8"), "once");
+  assert.equal(replay, 0);
+});
+
+test("batch invalid or repeated completion IDs never authorize wave fallback", async () => {
+  let replays = 0;
+  const executionPort: ExecutionPort = {
+    async run() {
+      replays++;
+      return makeOkExecResult("replayed");
+    },
+    async runBatch(req) {
+      return {
+        durationMs: 1,
+        results: req.jobs.map((job) => ({
+          ...job,
+          id: "c1",
+          skipped: false,
+          result: makeOkExecResult("done"),
+        })),
+      };
+    },
+  };
+  await assert.rejects(
+    async () =>
+      bashBatchToolEntry.handler(
+        { cmds: ["echo a", "echo b"] },
+        makeToolContext({ workspace: process.cwd(), executionPort }),
+      ),
+    /outcome_unknown/,
+  );
+  assert.equal(replays, 0);
+});
+
+test("confirmed batch survives read-state post-processing failure", async () => {
+  let replays = 0;
+  const port: ExecutionPort = {
+    async run() {
+      replays++;
+      return makeOkExecResult("replayed");
+    },
+    async runBatch({ jobs }) {
+      return {
+        durationMs: 1,
+        results: jobs.map((job) => ({ ...job, skipped: false, result: makeOkExecResult("done") })),
+      };
+    },
+  };
+  const context = makeToolContext({ workspace: process.cwd(), executionPort: port });
+  Object.defineProperty(context, "fileSystemPort", {
+    get() {
+      throw new Error("read state unavailable");
+    },
+  });
+  const output = (await bashBatchToolEntry.handler({ cmds: ["pnpm run format"] }, context)) as {
+    status: string;
+    jobs: Array<{ stdout: string; stderr: string }>;
+  };
+  assert.equal(output.status, "completed");
+  assert.match(output.jobs[0]!.stdout, /done/);
+  assert.match(output.jobs[0]!.stderr, /read state/i);
+  assert.equal(replays, 0);
 });

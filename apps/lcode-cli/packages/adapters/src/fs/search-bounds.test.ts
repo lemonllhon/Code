@@ -205,3 +205,41 @@ test("large explicit files reject with bounded Read guidance; candidate pages ne
   assert.equal(result.incompleteReason, "candidate_limit");
   assert.equal(result.truncated, true);
 });
+
+test("rg partial I/O retains matches before pagination", async (t) => {
+  const path = await mkdtemp(join(tmpdir(), "lcode-partial-search-"));
+  t.after(() => rm(path, { recursive: true, force: true }));
+  await writeFile(join(path, "found.txt"), "needle");
+  let stdout = "";
+  t.after(
+    setRipgrepWorkerFactoryForTests(() => {
+      const worker = new ControlledWorker();
+      queueMicrotask(() =>
+        worker.emit("message", { type: "result", result: { code: 2, stderr: "", stdout } }),
+      );
+      return worker;
+    }),
+  );
+  const adapter = createNodeFileSystemAdapter();
+  for (const outputMode of ["count", "files_with_matches", "content"] as const) {
+    stdout =
+      outputMode === "content"
+        ? JSON.stringify({
+            type: "match",
+            data: { path: { text: "./found.txt" }, lines: { text: "needle" }, line_number: 1 },
+          }) + "\n"
+        : "./found.txt:1\n";
+    for (const offset of [0, 1]) {
+      const result = await adapter.searchText({ path, pattern: "needle", outputMode, offset });
+      assert.equal(result.incompleteReason, "partial_io");
+      const page = outputMode === "files_with_matches" ? result.files : result.entries;
+      assert.equal(page.length, offset === 0 ? 1 : 0);
+    }
+  }
+  for (const invalidOutput of ["", "invalid count record"]) {
+    stdout = invalidOutput;
+    await assert.rejects(adapter.searchText({ path, pattern: "needle", outputMode: "count" }), {
+      code: "io_error",
+    });
+  }
+});

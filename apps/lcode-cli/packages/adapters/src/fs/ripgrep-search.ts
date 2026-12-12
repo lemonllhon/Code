@@ -74,17 +74,17 @@ export async function searchTextWithRipgrep(
   recordRuntimeMemoryCost("search", Buffer.byteLength(result.stdout));
   throwIfAborted(signal);
 
-  if (result.code === 2) {
-    if (/^(?:rg: )?(?:regex parse error|error parsing regex)\b/im.test(result.stderr)) {
-      throw createFileSystemError({
-        code: "invalid_pattern",
-        path,
-        message: `Invalid grep regular expression: ${pattern}`,
-      });
-    }
-    throw await toRipgrepScanError(result.stderr, path, signal);
+  if (
+    result.code === 2 &&
+    /^(?:rg: )?(?:regex parse error|error parsing regex)\b/im.test(result.stderr)
+  ) {
+    throw createFileSystemError({
+      code: "invalid_pattern",
+      path,
+      message: `Invalid grep regular expression: ${pattern}`,
+    });
   }
-  if (result.code !== 0 && result.code !== 1) {
+  if (result.code !== 0 && result.code !== 1 && result.code !== 2) {
     throw createFileSystemError({
       code: "io_error",
       path,
@@ -98,6 +98,9 @@ export async function searchTextWithRipgrep(
     mode === "content"
       ? parseRipgrepJsonOutput(result.stdout, plan.outputRoot, parseRequest)
       : parseRipgrepCountOutput(result.stdout, plan.outputRoot, parseRequest);
+  // rg 的退出码 2 也会携带已验证的命中；必须在分页之前判定覆盖范围。
+  if (result.code === 2 && parsed.numMatches === 0)
+    throw await toRipgrepScanError(result.stderr, path, signal);
   const candidateLimited =
     parsed.files.length > SEARCH_MAX_CANDIDATES || parsed.entries.length > SEARCH_MAX_CANDIDATES;
   const files = await sortPathsByMtime(parsed.files.slice(0, SEARCH_MAX_CANDIDATES), signal);
@@ -113,7 +116,8 @@ export async function searchTextWithRipgrep(
     numMatches: parsed.numMatches,
   });
   const incompleteReason =
-    result.incompleteReason ?? (candidateLimited ? "candidate_limit" : undefined);
+    result.incompleteReason ??
+    (candidateLimited ? "candidate_limit" : result.code === 2 ? "partial_io" : undefined);
   return {
     ...output,
     maxFileSizeBytes: SEARCH_MAX_FILE_BYTES,

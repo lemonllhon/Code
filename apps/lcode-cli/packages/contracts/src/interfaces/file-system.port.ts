@@ -286,7 +286,7 @@ export interface FileSystemSearchTextResult {
   truncated: boolean;
   appliedLimit?: number;
   appliedOffset?: number;
-  incompleteReason?: "timeout" | "output_limit" | "candidate_limit";
+  incompleteReason?: "timeout" | "output_limit" | "candidate_limit" | "partial_io";
   maxFileSizeBytes?: number;
 }
 

@@ -450,3 +450,48 @@ test("read evidence survives a route token rotation and isolates same paths on d
   assert.equal(get("A"), original);
   assert.notEqual(get("B"), original);
 });
+
+test("remote batch only runs on a target that confirms dispatch semantics", async () => {
+  for (const supported of [false, true]) {
+    const methods: string[] = [];
+    const snapshot = fixture();
+    const routing = createProjectToolRouting({
+      ownerId: "batch",
+      snapshot: () => snapshot,
+      call: async (request) => {
+        assert.equal(request.routeToken, "A");
+        methods.push(request.operation.method);
+        if (request.operation.method === "supportsConfirmedBatch") return supported;
+        return encodeProjectNativeValue(undefined);
+      },
+    });
+    const port = routing.resolve("BashBatch", { projectMemberId: "A" })!.executionPort!;
+    await assert.rejects(
+      port.runBatch!({ jobs: [{ id: "one", command: "echo one" }] }),
+      supported ? /outcome_unknown/ : /upgrade or reconnect/,
+    );
+    assert.deepEqual(
+      methods,
+      supported ? ["supportsConfirmedBatch", "runBatch"] : ["supportsConfirmedBatch"],
+    );
+  }
+});
+
+test("remote batch cancellation after dispatch needs a terminal reply", async () => {
+  const controller = new AbortController();
+  const routing = createProjectToolRouting({
+    ownerId: "batch",
+    snapshot: () => fixture(),
+    call: async ({ operation }) => {
+      if (operation.method === "supportsConfirmedBatch") return true;
+      if (operation.method === "cancelCall") return null;
+      controller.abort();
+      throw controller.signal.reason;
+    },
+  });
+  const port = routing.resolve("BashBatch", { projectMemberId: "A" })!.executionPort!;
+  await assert.rejects(
+    port.runBatch!({ jobs: [{ id: "a", command: "echo a" }] }, { signal: controller.signal }),
+    { code: "outcome_unknown" },
+  );
+});

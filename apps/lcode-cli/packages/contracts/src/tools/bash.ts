@@ -211,6 +211,7 @@ export interface BashOutput {
   /**
    * Semantic interpretation for non-error exit codes with special meaning
    */
+  failureType?: "outcome_unknown";
   returnCodeInterpretation?: string;
   /**
    * Whether the command is expected to produce no output on success
@@ -277,6 +278,7 @@ export const BashOutputSchema = z
     backgroundedOnTimeout: z.boolean().optional(),
     assistantAutoBackgrounded: z.boolean().optional(),
     dangerouslyDisableSandbox: z.boolean().optional(),
+    failureType: z.literal("outcome_unknown").optional(),
     returnCodeInterpretation: z.string().optional(),
     noOutputExpected: z.boolean().optional(),
     structuredContent: z.array(z.unknown()).optional(),

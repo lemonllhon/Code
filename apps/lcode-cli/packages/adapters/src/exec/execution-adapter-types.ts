@@ -27,6 +27,27 @@ export interface BackgroundTaskRecord extends BackgroundExecutionSnapshot {
   resolveCompletion: (snapshot: BackgroundExecutionSnapshot) => void;
 }
 
+export function backgroundTaskSnapshot(
+  record: BackgroundExecutionSnapshot,
+): BackgroundExecutionSnapshot {
+  return {
+    taskId: record.taskId,
+    status: record.status,
+    startedAt: record.startedAt,
+    completedAt: record.completedAt,
+    pid: record.pid,
+    stderrBytes: record.stderrBytes,
+    stderrTail: record.stderrTail,
+    stdoutBytes: record.stdoutBytes,
+    stdoutTail: record.stdoutTail,
+    outputPath: record.outputPath,
+    stderrPersistedOutputPath: record.stderrPersistedOutputPath,
+    stdoutPersistedOutputPath: record.stdoutPersistedOutputPath,
+    result: record.result,
+    error: record.error,
+  };
+}
+
 export interface ExecutionOutputPaths {
   outputPath?: string;
   stderrPersistedOutputPath?: string;

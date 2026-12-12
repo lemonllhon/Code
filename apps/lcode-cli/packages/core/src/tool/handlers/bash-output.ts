@@ -45,12 +45,15 @@ export async function toBashOutput(
       (stderrPersistedOutputPath ? result.stderr.bytes : 0)
     : undefined;
   const stderr = appendBashCwdStderrSuffix(
-    result.stderr.text || result.error?.message || "",
+    result.error?.type === "outcome_unknown"
+      ? [result.stderr.text, result.error.message].filter(Boolean).join("\n")
+      : result.stderr.text || result.error?.message || "",
     options.stderrSuffix,
   );
   const returnCodeInterpretation = interpretBashReturnCode(input.command, result);
   const providerError = isBashProviderErrorStatus({
     exitCode: result.exitCode,
+    failureType: result.error?.type,
     returnCodeInterpretation,
     status: result.status,
   });
@@ -78,6 +81,7 @@ export async function toBashOutput(
       isImage: imageOutput !== undefined,
       noOutputExpected: isSilentBashCommand(input.command),
       status: result.status,
+      ...(result.error?.type === "outcome_unknown" ? { failureType: result.error.type } : {}),
       exitCode: result.exitCode,
       signal: result.signal,
       timedOut: result.timedOut,

@@ -1,3 +1,4 @@
+import { invalidateUnconfirmedExecution } from "./bash-read-file-state.js";
 import { z } from "zod";
 import {
   BashInputSchema,
@@ -238,6 +239,7 @@ export function createGitToolEntry(
         },
         { signal: context.abortSignal },
       );
+      if (result.error?.type === "outcome_unknown") await invalidateUnconfirmedExecution(context);
       return toBashOutput(
         result,
         BashInputSchema.parse({

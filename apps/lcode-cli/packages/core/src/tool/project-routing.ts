@@ -8,7 +8,7 @@ import {
   type ProjectContextSnapshot,
   type ProjectNativeOperation,
 } from "@lcode/shared";
-import type { ExecutionPort, FileSystemPort } from "@lcode/contracts";
+import { unknownExecutionResult, type ExecutionPort, type FileSystemPort } from "@lcode/contracts";
 import type { AgentRuntimeDeps } from "../runtime/types.js";
 import { workspaceReadState } from "./read-file-state.js";
 import type { ReadFileStateMap } from "./types.js";
@@ -118,7 +118,29 @@ export function createProjectToolRouting(options: {
       };
       signal?.addEventListener("abort", abort, { once: true });
       try {
-        const value = decodeProjectNativeValue(await options.call(request));
+        const startedAt = new Date();
+        let value: unknown;
+        try {
+          value = decodeProjectNativeValue(await options.call(request));
+        } catch (cause) {
+          // 路由请求已经交给传输层，失联不能证明目标进程未执行。
+          if (port === "execution" && method === "runBatch") {
+            throw Object.assign(
+              new Error(
+                `outcome_unknown (${request.callId}): Remote batch completion could not be confirmed.`,
+                { cause },
+              ),
+              { code: "outcome_unknown" },
+            );
+          }
+          if (
+            port !== "execution" ||
+            (method !== "run" && method !== "runBashWithBackgroundLifecycle")
+          )
+            throw cause;
+          const result = unknownExecutionResult(request.callId, startedAt);
+          return method === "run" ? result : { kind: "foreground", result };
+        }
         if (value && typeof value === "object" && "$nativeFailure" in value)
           throw Object.assign(new Error(String((value as { message?: unknown }).message)), value);
         return value;
@@ -148,10 +170,22 @@ export function createProjectToolRouting(options: {
             delete request.bashPrelude;
             args[0] = request;
           } else if (name === "runBatch" && args[0] && typeof args[0] === "object") {
+            // 旧目标的 undefined 可能来自派发后断连。在同一目标先做只读探测，旧版本不会收到这次批次。
+            const supported = await invoke("execution", "supportsConfirmedBatch", [], signal).catch(
+              () => false,
+            );
+            signal?.throwIfAborted();
+            if (supported !== true)
+              throw Object.assign(
+                new Error(
+                  "Remote execution agent must support confirmed batch outcomes; upgrade or reconnect the target.",
+                ),
+                { code: "batch_preflight_failed" },
+              );
             const batchRequest = { ...(args[0] as Record<string, unknown>) };
             delete batchRequest.shellProgram;
             delete batchRequest.shellDialect;
-            args[0] = batchRequest;
+            args[0] = { ...batchRequest, confirmDispatch: true };
           }
           if (args.length > optionIndex && name !== "readBackgroundBashOutput")
             args.splice(optionIndex);
@@ -161,6 +195,17 @@ export function createProjectToolRouting(options: {
             args,
             signal,
           );
+          if (name === "runBatch" && (result === null || result === undefined)) {
+            throw new Error("outcome_unknown: Remote batch ended without a confirmed disposition.");
+          }
+          if (
+            name === "runBatch" &&
+            result &&
+            typeof result === "object" &&
+            "batchNotDispatched" in result &&
+            result.batchNotDispatched === true
+          )
+            return undefined;
           if (result && typeof result === "object") {
             const record = result as Record<string, unknown>;
             const id =

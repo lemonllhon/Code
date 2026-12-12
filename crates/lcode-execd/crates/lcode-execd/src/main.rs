@@ -418,6 +418,7 @@ async fn run_daemon_loop() {
                         files: out.files,
                         entries: out.entries,
                         num_matches: out.num_matches,
+                        partial_io: out.partial_io,
                         candidate_limited: out.candidate_limited,
                         error_code: out.error_code,
                         error: out.error,

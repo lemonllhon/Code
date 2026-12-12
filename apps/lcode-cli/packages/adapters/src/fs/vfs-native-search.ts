@@ -144,7 +144,8 @@ export async function trySearchTextViaNativeVfs(
     { signal },
   );
   throwIfAborted(signal);
-  if (!res) return undefined;
+  // 旧 daemon 未报告覆盖范围；用同一目标的只读 rg 查询核对结果。
+  if (!res || typeof res.partialIo !== "boolean") return undefined;
 
   if (res.errorCode) {
     throw createFileSystemError({
@@ -205,7 +206,9 @@ export async function trySearchTextViaNativeVfs(
   const incompleteReason =
     res.candidateLimited || entries.length > SEARCH_MAX_CANDIDATES
       ? ("candidate_limit" as const)
-      : undefined;
+      : res.partialIo
+        ? ("partial_io" as const)
+        : undefined;
   return {
     ...output,
     maxFileSizeBytes: SEARCH_MAX_FILE_BYTES,

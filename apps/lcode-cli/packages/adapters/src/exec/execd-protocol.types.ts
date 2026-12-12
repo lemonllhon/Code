@@ -292,6 +292,7 @@ export type ExecdServerFrame =
       files: string[];
       entries: ExecdVfsGrepEntry[];
       num_matches: number;
+      partial_io?: boolean;
       candidate_limited: boolean;
       error_code?: string;
       error?: string;
@@ -341,6 +342,7 @@ export interface ExecdRunParams {
 
 export type ExecdRunResponse =
   | { kind: "completed"; outcome: ExecdOutcome }
+  | { kind: "outcome_unknown"; requestId: string }
   | { kind: "fallback_external" };
 
 export interface ManagedExecdRun {

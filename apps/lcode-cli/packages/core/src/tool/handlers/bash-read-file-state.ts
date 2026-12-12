@@ -52,9 +52,20 @@ interface BashReadFileStateEffectsInput {
 export async function applyBashReadFileStateEffects(
   input: BashReadFileStateEffectsInput,
 ): Promise<void> {
+  if (input.result.error?.type === "outcome_unknown") {
+    await invalidateUnconfirmedExecution(input.context);
+    return;
+  }
   const staleHint = await createStaleReadFileStateHint(input);
   if (staleHint) input.output.staleReadFileStateHint = staleHint;
   await backfillReadFileStateFromBash(input);
+}
+
+export async function invalidateUnconfirmedExecution(context: ToolExecutionContext): Promise<void> {
+  // 失联前命令可能已修改任意文件；此处只作废当前 workspace 的读取依据。
+  context.readFileState?.clear();
+  const root = context.workspaceRoot ?? context.workingDirectory;
+  if (root) await context.executionPort?.invalidatePaths?.([root]).catch(() => undefined);
 }
 
 async function createStaleReadFileStateHint(

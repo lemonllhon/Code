@@ -199,6 +199,9 @@ function formatGrepModelContent(output: unknown): string {
   if (result.incompleteReason) {
     const retained =
       result.mode === "files_with_matches" ? result.filenames.join("\n") : result.content;
+    if (result.incompleteReason === "partial_io") {
+      return `[Search incomplete: some selected paths could not be read. Total matches are unknown.]\n\n${retained || "No retained matches on this page."}`;
+    }
     return `[Search incomplete: ${result.incompleteReason}. Total matches are unknown. Narrow path/glob and retry.]\n\n${retained || "No results available from the scanned portion."}`;
   }
   const text = formatGrepPageContent(result);

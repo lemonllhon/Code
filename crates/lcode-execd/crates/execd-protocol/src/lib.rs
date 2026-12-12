@@ -413,6 +413,8 @@ pub enum ServerFrame {
         files: Vec<String>,
         entries: Vec<VfsGrepEntry>,
         num_matches: usize,
+        #[serde(default)]
+        partial_io: bool,
         candidate_limited: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         error_code: Option<String>,
