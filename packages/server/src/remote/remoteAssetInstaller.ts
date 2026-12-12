@@ -46,6 +46,8 @@ import {
 } from "@lcode/server/remote/remoteAssetNetwork.js";
 import { requestRemoteManifest } from "./remoteManifestRequest.js";
 
+import { type DirectoryInstall, requiredFiles, makeExecutable } from "./remoteDirectoryInstall.js";
+
 export interface RemoteAssetInstaller {
   readonly mode: RemoteAssetInstallMode;
   resolveComponentVersion?(componentId: string): Promise<string | null>;
@@ -57,13 +59,7 @@ export interface RemoteAssetInstaller {
     executable?: boolean;
     forceRefresh?: boolean;
   }): Promise<void>;
-  installDirectory(params: {
-    componentId: string;
-    sourceRelativePath: string;
-    remoteDir: string;
-    requiredRelativePaths?: string[];
-    forceRefresh?: boolean;
-  }): Promise<void>;
+  installDirectory(params: DirectoryInstall): Promise<void>;
 }
 
 function throwIfRemoteAssetInstallAborted(signal: AbortSignal | undefined): void {
@@ -414,18 +410,12 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
     }
   }
 
-  async installDirectory(params: {
-    componentId: string;
-    sourceRelativePath: string;
-    remoteDir: string;
-    requiredRelativePaths?: string[];
-    forceRefresh?: boolean;
-  }): Promise<void> {
+  async installDirectory(params: DirectoryInstall): Promise<void> {
     throwIfRemoteAssetInstallAborted(this.options.signal);
     const localPath = await this.resolveLocalPath(
       [params.componentId],
       params.sourceRelativePath,
-      buildRequiredReleasePaths(params.sourceRelativePath, params.requiredRelativePaths),
+      buildRequiredReleasePaths(params.sourceRelativePath, requiredFiles(params)),
       Boolean(params.forceRefresh),
     );
     const localTarPath = join(
@@ -489,6 +479,7 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
           `mkdir -p ${quotePosixPathArg(remoteExtractDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
           `tar -xzf ${quotePosixPathArg(remoteTarPath)} -C ${quotePosixPathArg(remoteExtractDir)}`,
           `test -d ${quotePosixPathArg(extractedSourceDir)}`,
+          ...makeExecutable(extractedSourceDir, params),
           `rm -rf ${quotePosixPathArg(params.remoteDir)}`,
           buildRemoteMoveCommand(extractedSourceDir, params.remoteDir),
           "cleanup_staging",
@@ -662,19 +653,11 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     await waitForClose(stream);
   }
 
-  async installDirectory(params: {
-    componentId: string;
-    sourceRelativePath: string;
-    remoteDir: string;
-    requiredRelativePaths?: string[];
-    forceRefresh?: boolean;
-  }): Promise<void> {
+  async installDirectory(params: DirectoryInstall): Promise<void> {
     throwIfRemoteAssetInstallAborted(this.options.signal);
     const componentRef = await this.ensureComponent(
       params.componentId,
-      (params.requiredRelativePaths ?? []).map((path) =>
-        posix.join(params.sourceRelativePath, path),
-      ),
+      requiredFiles(params).map((path) => posix.join(params.sourceRelativePath, path)),
       Boolean(params.forceRefresh),
     );
     throwIfRemoteAssetInstallAborted(this.options.signal);
@@ -696,6 +679,7 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
         `rm -rf ${quotePosixPathArg(stagingDir)}`,
         `mkdir -p ${quotePosixPathArg(stagingDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
         `cp -R ${quotePosixPathArg(`${sourcePath}/.`)} ${quotePosixPathArg(stagingDir)}`,
+        ...makeExecutable(stagingDir, params),
         `rm -rf ${quotePosixPathArg(params.remoteDir)}`,
         buildRemoteMoveCommand(stagingDir, params.remoteDir),
         ...requiredPathChecks,

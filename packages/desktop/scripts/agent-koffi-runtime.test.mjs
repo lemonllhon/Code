@@ -8,7 +8,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { build } from "esbuild";
 import { stageKoffiIntoBundledAgents, verifyStagedKoffi } from "./koffi-package-assets.mjs";
-import { languageServerRequiredPaths } from "../../../scripts/language-server-assets.mjs";
+import { languageServerFilesFor } from "../../../scripts/language-server-assets.mjs";
 import { stageAgentBundle } from "./stage-agent-bundle.mjs";
 import {
   copyAgentProvenanceInputs,
@@ -110,8 +110,8 @@ for (const file of [...packageFiles, "build/koffi/win32_x64/koffi.node"]) {
   });
 }
 
-async function prepareRepoFixture(root) {
-  await copyAgentProvenanceInputs(root);
+async function prepareRepoFixture(root, platformKey) {
+  await copyAgentProvenanceInputs(root, platformKey);
   for (const plugin of [
     "lemon-workflow-plugin",
     "lemon-video-studio-plugin",
@@ -159,7 +159,7 @@ test(
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "lcode-agent-bash-package-"));
     t.after(() => rm(root, { recursive: true, force: true }));
-    const bundle = await prepareRepoFixture(root);
+    const bundle = await prepareRepoFixture(root, `${process.platform}-${process.arch}`);
     const adapterEntry = join(adapterRoot, "src/exec/node-execution-adapter.ts");
     await build({
       stdin: {
@@ -220,10 +220,10 @@ import { NodeExecutionAdapter } from ${JSON.stringify(adapterEntry)};
     );
     const packagedBundlePath = join(resourcesDir, "glm/lcode.cjs");
     assert.notEqual(packagedBundlePath, stagedBundlePath);
-    for (const file of languageServerRequiredPaths) {
+    for (const file of languageServerFilesFor(`${process.platform}-${process.arch}`)) {
       assert.equal(
         await readFile(join(resourcesDir, "glm", file), "utf8"),
-        "fixture language server asset",
+        await readFile(join(root, "apps/lcode-cli/packages/cli/dist", file), "utf8"),
       );
     }
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };

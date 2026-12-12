@@ -113,6 +113,20 @@ test("tag build toolchain matches mise, root package and CLI engines", async () 
   }
 });
 
+test("desktop and cross-target remote jobs pin Go before building native language servers", async () => {
+  const workflow = YAML.parse(
+    await readFile(joinRoot(".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  for (const name of ["build", "remote-assets"]) {
+    const { steps } = workflow.jobs[name];
+    const index = steps.findIndex((step) => step.uses?.startsWith("actions/setup-go@"));
+    assert.ok(
+      index >= 0 && index < steps.findIndex((step) => step.name === "Install dependencies"),
+    );
+    assert.equal(steps[index].with["go-version"], "1.27.4");
+  }
+});
+
 test("Actions uses Node 24 runtimes and prepares the isolated release job", async () => {
   const workflow = YAML.parse(
     await readFile(joinRoot(".github/workflows/desktop-release.yml"), "utf8"),

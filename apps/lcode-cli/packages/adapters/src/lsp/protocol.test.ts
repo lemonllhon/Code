@@ -63,6 +63,19 @@ test("navigation sorts before truncation, deduplicates, counts only readable res
   });
 });
 
+test("hover preserves signatures but never forwards source URIs from the target host", async () => {
+  const text =
+    "int Reader.read()\n\nSource: *[workspace_hash](file:///private/source/Reader.java#1)*\n[jar](jdt://contents/private/lib.jar)";
+  const result = await translateResult(
+    "hover",
+    { contents: { kind: "markdown", value: text } },
+    "",
+    signal,
+  );
+  assert.match(result.hover!.text, /Reader\.read/u);
+  assert.doesNotMatch(result.hover!.text, /file:|jdt:|private|workspace_hash/iu);
+});
+
 test("hover bounds Unicode and JSON expansion, empty and malformed responses remain distinct", async () => {
   for (const text of ["始" + "🌏".repeat(16000), "\u0001".repeat(30000)]) {
     const result = await translateResult(

@@ -26,7 +26,7 @@ test("new agent bundle and corrected authoring guidance survive actual staging",
   const bundleTarget = resolve(fixtureRoot, sourceBundle);
   await mkdir(dirname(bundleTarget), { recursive: true });
   await copyFile(resolve(repoRoot, sourceBundle), bundleTarget);
-  await copyAgentProvenanceInputs(fixtureRoot);
+  await copyAgentProvenanceInputs(fixtureRoot, `${process.platform}-${process.arch}`);
   for (const path of [
     lemon,
     "apps/lcode-cli/plugins/lemon-video-studio-plugin",

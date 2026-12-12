@@ -157,6 +157,19 @@ nodes:
       - "FileSystem owns bounded search execution: absolute native rg or self-contained Worker, never a main-thread scan fallback. Partial results require narrowing and carry no exact total or offset continuation."
       - "Handoff only borrows bounded prior read snapshots from the original target owner, without IO or child edit authorization."
       - "TurnStarted records adopted Shell facts; continuous deltas and replayable hydration drive the same optional projection. Supplier, reasoning and memory behavior remain unchanged."
+  - id: capability.lsp-navigation
+    kind: capability
+    label: Target-owned offline language server navigation
+    aliases: [LSP, 语言服务器, 语义查询, 离线语言包, Volar, clangd, gopls, rust-analyzer, PHPantom]
+    codeSeeds:
+      - file: apps/lcode-cli/packages/adapters/src/lsp/discovery.ts
+        symbol: loadUserLsp
+      - file: apps/lcode-cli/packages/adapters/src/lsp/index.ts
+        symbol: createLspManager
+      - file: scripts/language-server-assets.mjs
+        symbol: buildLanguageServers
+    invariants:
+      - "Only the selected target's user configuration can trust a root. Explicit servers replace discovery. LSP queries never install packages or establish edit read state."
   - id: capability.agent-execution-efficiency
     kind: capability
     label: Focused execution, atomic same-file edits and context source statistics
@@ -2518,6 +2531,10 @@ nodes:
       - "Menus append editable drafts through the scoped existing receiver; only an explicit send admits context."
       - "Capsule IDs are independent typed references and never share URLs; the target store validates source history again."
 edges:
+  - from: capability.lsp-navigation
+    to: capability.workspace-identity
+    type: isolates-server-slots-by-workspace-and-remote-session
+    rank: must-inspect
   - from: capability.remote-device-management
     to: boundary.remote-bootstrap-user-shell
     type: connects-through

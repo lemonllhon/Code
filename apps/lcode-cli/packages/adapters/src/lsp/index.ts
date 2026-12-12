@@ -1,12 +1,18 @@
 import { extname, isAbsolute, relative, resolve } from "node:path";
+import { freemem, totalmem } from "node:os";
 import type { LspManager, LspQuery } from "@lcode/contracts";
-import type { LspOperation, LspResult, LspServer } from "@lcode/shared";
+import type { LspOperation, LspResult } from "@lcode/shared";
+import type { InstalledLspServer } from "./server.js";
+export type { InstalledLspServer } from "./server.js";
 import { LanguageConnection } from "./connection.js";
 import { isRecord, LspError, malformed, readSource, translateResult } from "./documents.js";
 
 const MAX_SERVERS = 2;
 const MAX_WAITING = 8;
 const IDLE_MS = 300_000;
+const HEAVY_IDLE_MS = 120_000;
+const PRESSURE_CHECK_MS = 30_000;
+const lowMemory = () => freemem() < Math.min(512 * 1024 * 1024, totalmem() / 10);
 const INITIALIZE_MS = 15_000;
 const REQUEST_MS = 30_000;
 const TOOL_MS = 60_000;
@@ -28,12 +34,6 @@ const busy = () => new LspError("busy", "Language servers are busy. Try again la
 const changed = () =>
   new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
 
-export interface InstalledLspServer extends LspServer {
-  tsserverPath?: string;
-  reuse?: boolean;
-  basedpyright?: boolean;
-}
-
 async function initialize(
   connection: LanguageConnection,
   signal: AbortSignal,
@@ -48,6 +48,7 @@ async function initialize(
       workspaceFolders,
       capabilities: {
         general: { positionEncodings: ["utf-16"] },
+        ...(server.waitForRust ? { experimental: { serverStatusNotification: true } } : {}),
         workspace: { configuration: true, workspaceFolders: true },
         textDocument: {
           definition: { linkSupport: true },
@@ -55,7 +56,7 @@ async function initialize(
           hover: { contentFormat: ["plaintext", "markdown"] },
         },
       },
-      initializationOptions: {
+      initializationOptions: server.initializationOptions ?? {
         disableAutomaticTypingAcquisition: true,
         ...(server.tsserverPath
           ? { tsserver: { path: server.tsserverPath, useSyntaxServer: "never" } }
@@ -112,6 +113,7 @@ class ServerSlot {
   private readonly queue: Job[] = [];
   private active?: Promise<void>;
   private idleTimer?: NodeJS.Timeout;
+  private pressureTimer?: NodeJS.Timeout;
   private closing?: Promise<void>;
   lastUsed = performance.now();
   constructor(
@@ -119,6 +121,7 @@ class ServerSlot {
     readonly root: string,
     readonly trustedRoot: string | undefined,
     private readonly evict: () => void,
+    private readonly underPressure: () => boolean,
   ) {}
 
   get stoppedAccepting() {
@@ -139,6 +142,8 @@ class ServerSlot {
     const signal = AbortSignal.any(signals);
     signal.throwIfAborted();
     clearTimeout(this.idleTimer);
+    clearInterval(this.pressureTimer);
+    if (this.idle && this.connection && this.underPressure()) this.invalidate();
     return new Promise((resolve, reject) => {
       const job: Job = {
         request,
@@ -157,13 +162,21 @@ class ServerSlot {
     });
   }
 
+  private scheduleIdle(delay: number) {
+    // 逐段重设计时会累计事件循环延迟，压力检查不能推迟原来的空闲截止时间。
+    this.idleTimer = setTimeout(this.evict, delay).unref();
+    this.pressureTimer = setInterval(() => {
+      if (this.idle && this.underPressure()) this.evict();
+    }, PRESSURE_CHECK_MS).unref();
+  }
+
   private pump() {
     if (this.active || this.stopped.signal.aborted) return;
     const job = this.queue.shift();
     if (!job) {
       this.lastUsed = performance.now();
-      this.idleTimer = setTimeout(this.evict, IDLE_MS);
-      this.idleTimer.unref();
+      if (!this.connection || this.underPressure()) this.evict();
+      else this.scheduleIdle(this.server.heavy ? HEAVY_IDLE_MS : IDLE_MS);
       return;
     }
     job.signal.removeEventListener("abort", job.abort);
@@ -212,6 +225,7 @@ class ServerSlot {
         const basedpyright = this.server.basedpyright;
         let value: unknown;
         try {
+          if (this.server.waitForRust) await connection.waitForRust(deadline);
           // basedpyright 在后台枚举项目。过早查询只返回当前文件，等当前版本分析完成后再查跨文件结果。
           if (basedpyright && ["findReferences", "goToImplementation"].includes(request.operation))
             await connection.waitForAnalysis(uri, this.version, deadline);
@@ -287,6 +301,7 @@ class ServerSlot {
 
   close() {
     clearTimeout(this.idleTimer);
+    clearInterval(this.pressureTimer);
     this.stopped.abort(unavailable());
     this.closing ??= Promise.resolve(this.active)
       .then(() => this.disconnect())
@@ -301,6 +316,7 @@ class ServerSlot {
 export function createLspManager(
   servers: readonly InstalledLspServer[],
   trustedRootFor?: (workspaceRoot: string) => string | undefined,
+  underPressure: () => boolean = lowMemory,
 ): LspManager {
   const slots = new Map<string, ServerSlot>();
   const providers = new Map<string, InstalledLspServer>();
@@ -349,9 +365,15 @@ export function createLspManager(
           await remove(...victim);
           continue;
         }
-        const slot = new ServerSlot(server, root, trustedRoot, () => {
-          void remove(key, slot).catch(() => {});
-        });
+        const slot = new ServerSlot(
+          server,
+          root,
+          trustedRoot,
+          () => {
+            void remove(key, slot).catch(() => {});
+          },
+          underPressure,
+        );
         slots.set(key, slot);
         return slot.query(request, options?.signal);
       }

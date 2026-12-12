@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { IRemoteBackend } from "@lcode/server/remote/backend.js";
 import {
+  buildRemoteChmodExecutableCommand,
   buildRemoteMoveCommand,
   REMOTE_BASE,
   type DeployLoggers,
@@ -39,6 +40,10 @@ import {
   buildRemoteAgentOfficialPluginRequiredPaths,
 } from "@lcode/server/remote/lcodeAgentOfficialPluginAssets.js";
 import { repairLegacyRemoteOfficialPluginDirectoryPermissions } from "@lcode/server/remote/lcodeAgentOfficialPluginPermissionRepair.js";
+import {
+  type DevelopmentLanguageServers,
+  resolveDevelopmentLanguageServers,
+} from "./lcodeAgentDevLanguageServers.js";
 
 const DEV_AGENT_BUNDLE_RELATIVE_PATH = "apps/lcode-cli/packages/cli/dist/lcode.cjs";
 const DEV_AGENT_BUNDLE_ENV = "LCODE_REMOTE_DEV_AGENT_BUNDLE";
@@ -46,6 +51,7 @@ const REMOTE_DEV_AGENT_BUNDLE_NAME = REMOTE_AGENT_BUNDLE_NAME;
 const REMOTE_DEV_AGENT_VERSION_FILE_NAME = ".dev-version";
 
 interface DeployDevelopmentLCodeAgentRuntimeParams {
+  platformArch: string;
   runtimeVersion: string;
   runtimeResourceDir: string;
   remoteProviderDir: string;
@@ -97,12 +103,18 @@ function resolveDevelopmentAgentBundle(): {
   return found ? { repoRoot: found.rootDir, localBundlePath: found.path } : null;
 }
 
-// 同一份资源清单参与开发包哈希和实际上传，避免缓存命中残缺目录。
-async function* developmentPackageFiles(repoRoot: string): AsyncGenerator<[string, string]> {
-  const dist = join(repoRoot, dirname(DEV_AGENT_BUNDLE_RELATIVE_PATH));
-  const servers = join(dist, "packages", "language-servers");
-  await assertDevelopmentOfficialPluginRequiredAssets(servers, "language-servers");
-  yield [servers, "language-servers"];
+type PackageFile = [source: string, member: string];
+
+// 只选一次资源，避免哈希和上传之间生成的预构建改变本次部署的来源。
+async function developmentPackageFiles(
+  repoRoot: string,
+  servers: DevelopmentLanguageServers,
+): Promise<PackageFile[]> {
+  await assertDevelopmentOfficialPluginRequiredAssets(servers.root, "language-servers");
+  const files: PackageFile[] = servers.members.map((name) => [
+    join(servers.root, name),
+    `language-servers/${name}`,
+  ]);
   for (const packageName of REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES) {
     // 插件迁入 plugins 后，旧 packages 路径会阻断整个开发态 Agent 上传。
     const directory = packageName === "node-repl-host" ? "packages" : "plugins";
@@ -111,19 +123,20 @@ async function* developmentPackageFiles(repoRoot: string): AsyncGenerator<[strin
     const entries = new Set(await readdir(root));
     for (const member of REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS) {
       const source = join(root, member);
-      if (entries.has(member)) yield [source, `${packageName}/${member}`];
+      if (entries.has(member)) files.push([source, `${packageName}/${member}`]);
     }
   }
+  return files;
 }
 
-async function computeDevelopmentAgentAssetsSha256(params: {
-  localBundlePath: string;
-  repoRoot: string;
-}): Promise<string> {
+async function computeDevelopmentAgentAssetsSha256(
+  localBundlePath: string,
+  files: PackageFile[],
+): Promise<string> {
   const hash = createHash("sha256");
   hash.update("bundle:lcode.cjs\n");
-  hash.update(await readFile(params.localBundlePath));
-  for await (const [source, member] of developmentPackageFiles(params.repoRoot)) {
+  hash.update(await readFile(localBundlePath));
+  for (const [source, member] of files) {
     await hashLocalPath(hash, source, member);
   }
   return hash.digest("hex");
@@ -179,9 +192,13 @@ async function assertDevelopmentOfficialPluginRequiredAssets(
 async function findMissingRemoteOfficialPluginAssetPaths(params: {
   backend: IRemoteBackend;
   remoteProviderDir: string;
+  executables: string[];
 }): Promise<string[]> {
   const missingPaths: string[] = [];
-  for (const remotePath of buildRemoteAgentOfficialPluginRequiredPaths(params.remoteProviderDir)) {
+  const required = buildRemoteAgentOfficialPluginRequiredPaths(params.remoteProviderDir);
+  const packages = buildRemoteAgentOfficialPluginDir(params.remoteProviderDir);
+  for (const file of params.executables) required.push(`${packages}/language-servers/${file}`);
+  for (const remotePath of required) {
     if (!(await params.backend.exists(remotePath))) {
       missingPaths.push(remotePath);
     }
@@ -246,18 +263,10 @@ async function shouldSkipDevelopmentLCodeAgentDeploy(params: {
   return true;
 }
 
-async function stageDevelopmentOfficialPluginPackages(params: {
-  repoRoot: string;
-  packagesDir: string;
-}): Promise<void> {
-  for await (const [source, member] of developmentPackageFiles(params.repoRoot)) {
-    await cp(source, join(params.packagesDir, member), { recursive: true });
-  }
-}
-
 async function uploadDevelopmentOfficialPluginPackages(params: {
   backend: IRemoteBackend;
-  repoRoot: string;
+  files: PackageFile[];
+  executables: string[];
   remoteProviderDir: string;
   loggers: DeployLoggers;
 }): Promise<void> {
@@ -265,10 +274,9 @@ async function uploadDevelopmentOfficialPluginPackages(params: {
   const packagesDir = join(tempDir, REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME);
   const archivePath = join(tempDir, `${REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME}.tar.gz`);
   try {
-    await stageDevelopmentOfficialPluginPackages({
-      repoRoot: params.repoRoot,
-      packagesDir,
-    });
+    for (const [source, member] of params.files) {
+      await cp(source, join(packagesDir, member), { recursive: true });
+    }
     await createTarGzArchive(archivePath, [
       {
         sourcePath: packagesDir,
@@ -311,6 +319,10 @@ async function uploadDevelopmentOfficialPluginPackages(params: {
           `mkdir -p ${quotePosixPathArg(remoteExtractDir)} ${quotePosixPathArg(params.remoteProviderDir)}`,
           `tar -xzf ${quotePosixPathArg(remoteArchivePath)} -C ${quotePosixPathArg(remoteExtractDir)}`,
           `test -d ${quotePosixPathArg(extractedPackagesDir)}`,
+          // Windows 打出的 tar 不保留 POSIX 执行位，先修复本次解压的原生入口再替换旧目录。
+          ...params.executables.map((file) =>
+            buildRemoteChmodExecutableCommand(`${extractedPackagesDir}/language-servers/${file}`),
+          ),
           `rm -rf ${quotePosixPathArg(`${params.remoteProviderDir}/${REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME}`)}`,
           buildRemoteMoveCommand(
             extractedPackagesDir,
@@ -342,13 +354,20 @@ export async function deployDevelopmentLCodeAgentRuntime(
 
   const remoteBundlePath = `${params.remoteProviderDir}/${REMOTE_DEV_AGENT_BUNDLE_NAME}`;
   const remoteDevVersionFile = `${params.remoteProviderDir}/${REMOTE_DEV_AGENT_VERSION_FILE_NAME}`;
-  const devVersion = await computeDevelopmentAgentAssetsSha256({
-    localBundlePath: developmentBundle.localBundlePath,
-    repoRoot: developmentBundle.repoRoot,
+  const servers = await resolveDevelopmentLanguageServers({
+    ...developmentBundle,
+    runtimeResourceDir: params.runtimeResourceDir,
+    platformArch: params.platformArch,
   });
+  const files = await developmentPackageFiles(developmentBundle.repoRoot, servers);
+  const devVersion = await computeDevelopmentAgentAssetsSha256(
+    developmentBundle.localBundlePath,
+    files,
+  );
   const missingOfficialPluginAssetPaths = await findMissingRemoteOfficialPluginAssetPaths({
     backend,
     remoteProviderDir: params.remoteProviderDir,
+    executables: servers.executables,
   });
 
   if (
@@ -375,10 +394,7 @@ export async function deployDevelopmentLCodeAgentRuntime(
     return true;
   }
 
-  // 开发态 SSH 远端过去只会部署本地 lcode.cjs，不会携带 packages/*-plugin。
-  // builtin plugin seed 依赖 agent 包旁边的官方插件源资源，所以 dev 部署需要同步 bundle 与插件资源。
-  // 本地修改 apps/lcode-cli 后，远端测试仍运行滞后的发布包。这里改为上传 dev 启动时刚构建的
-  // dist/lcode.cjs，并用远端已部署的 node 包一层 wrapper 启动，保证 agent 仍运行在目标机器内。
+  // 远端调试使用刚构建的 lcode.cjs 和目标机器的 Node。插件 seed 与 LSP 都依赖 bundle 旁的 packages。
   loggers.log(
     `[lcode-agent-deploy] ${LCODE_AGENT_PROVIDER}: 开发态上传本地 lcode.cjs ${devVersion.slice(0, 12)}`,
   );
@@ -393,7 +409,8 @@ export async function deployDevelopmentLCodeAgentRuntime(
   await waitForClose(bundleStream);
   await uploadDevelopmentOfficialPluginPackages({
     backend,
-    repoRoot: developmentBundle.repoRoot,
+    files,
+    executables: servers.executables,
     remoteProviderDir: params.remoteProviderDir,
     loggers,
   });

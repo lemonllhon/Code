@@ -70,6 +70,9 @@ test(
     }
     const advertised = await call("lsp", "capabilities");
     assert.ok(advertised.extensions.includes(".ts") && advertised.extensions.includes(".py"));
+    for (const extension of [".php", ".cpp", ".vue"])
+      assert.ok(advertised.extensions.includes(extension), extension);
+    assert.ok(!advertised.extensions.includes(".cs") && !advertised.extensions.includes(".java"));
     const hover = (filePath, line, character) =>
       call("lsp", "query", { operation: "hover", filePath, position: { line, character } });
     assert.match((await hover("use.ts", 1, 6)).hover.text, /123/);

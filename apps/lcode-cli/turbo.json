@@ -27,6 +27,8 @@
         "$TURBO_ROOT$/../../config/provider/lcode-builtin.json",
         "$TURBO_ROOT$/../../scripts/builtin-provider-config.mjs",
         "$TURBO_ROOT$/../../scripts/language-server-assets.mjs",
+        "$TURBO_ROOT$/../../scripts/native-lsp/*.{json,mjs}",
+        "$TURBO_ROOT$/../../scripts/vue-lsp/*.{json,mjs,cjs}",
         "$TURBO_ROOT$/../../scripts/load-endpoint-env.mjs",
         "$TURBO_ROOT$/../../packages/provider/src/**",
         "$TURBO_ROOT$/../../packages/provider-node/src/**",

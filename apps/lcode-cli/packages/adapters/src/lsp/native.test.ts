@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { nativeServers } from "./native.js";
+
+test("native discovery is platform-specific and skips missing toolchains and incomplete clang resources", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-native-discovery-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const suffix = process.platform === "win32" ? ".exe" : "";
+  const file = async (path: string) => {
+    const target = join(root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, "not executable content", { mode: 0o755 });
+  };
+  for (const path of [
+    "phpantom/phpantom_lsp",
+    "rust-analyzer/rust-analyzer",
+    "gopls/gopls",
+    "clangd/bin/clangd",
+  ])
+    await file(path + suffix);
+  const manifest = (target: string) =>
+    writeFile(
+      join(root, "manifest.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        target,
+        servers: ["phpantom", "rust-analyzer", "gopls", "clangd"].map((id) => ({
+          id,
+          version: "1",
+          source: "test",
+          license: "MIT",
+          sha256: "a".repeat(64),
+        })),
+      }),
+    );
+  await manifest("wrong-target");
+  assert.deepEqual(await nativeServers(root, {}), []);
+  await manifest(`${process.platform}-${process.arch}`);
+  assert.deepEqual(
+    (await nativeServers(root, {})).map((s) => s.id),
+    ["phpantom"],
+  );
+  await file("clangd/lib/clang/23/include/stddef.h");
+  for (const tool of ["go", "cargo", "rustc"]) await file(tool + suffix);
+  const all = await nativeServers(root, { PATH: root });
+  assert.equal(all.length, 4);
+  assert.deepEqual(all.map((s) => s.id).sort(), ["clangd", "gopls", "phpantom", "rust-analyzer"]);
+  const verified = process.platform === "win32" && process.arch === "x64";
+  assert.deepEqual(
+    all
+      .filter((s) => s.reuse)
+      .map((s) => s.id)
+      .sort(),
+    verified ? ["clangd", "rust-analyzer"] : [],
+  );
+  assert.ok(all.filter((s) => !s.reuse).every((s) => s.reuse === false));
+  assert.equal(all.find((s) => s.id === "clangd")?.extensions[".hpp"], "cpp");
+  assert.deepEqual(all.find((s) => s.id === "rust-analyzer")?.initializationOptions?.procMacro, {
+    enable: false,
+  });
+  const rust = all.find((s) => s.id === "rust-analyzer")!;
+  assert.equal(rust.environment?.RUSTUP_AUTO_INSTALL, "0");
+  assert.ok(rust.initializationOptions);
+  assert.equal((rust.initializationOptions.cargo as { sysroot: unknown }).sysroot, null);
+  await mkdir(join(root, "library/core"), { recursive: true });
+  const local = await nativeServers(root, { PATH: root, RUST_SRC_PATH: join(root, "library") });
+  const selected = local.find((s) => s.id === "rust-analyzer")!;
+  const cargo = selected.initializationOptions?.cargo as Record<string, unknown>;
+  assert.equal(cargo.sysrootSrc, join(root, "library"));
+  assert.equal(cargo.sysroot, "discover");
+  assert.deepEqual(selected.settings?.["rust-analyzer"], selected.initializationOptions);
+});

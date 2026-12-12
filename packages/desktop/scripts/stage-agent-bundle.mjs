@@ -163,7 +163,7 @@ export async function stageAgentBundle({
   await rm(glmDir, { recursive: true, force: true });
   await mkdir(glmDir, { recursive: true });
   await copyFile(cliBundlePath, stagedBundlePath);
-  await copyLanguageServers(dirname(cliBundlePath), glmDir);
+  await copyLanguageServers(dirname(cliBundlePath), glmDir, platformKey);
   const copied = await verifyAgentBuildProvenance(repoRoot, await readFile(stagedBundlePath));
   if (copied.bundleSha256 !== provenance.bundleSha256)
     throw new Error("Agent bundle changed during staging; rebuild before packaging");

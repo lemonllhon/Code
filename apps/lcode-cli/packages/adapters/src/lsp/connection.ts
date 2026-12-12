@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { basename, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { LspServer } from "@lcode/shared";
+import { sectionSettings, type InstalledLspServer } from "./server.js";
 import { prepareBashProcessOwner, type BashProcessOwner } from "../exec/bash-process-owner.js";
 import { isRecord, LspError } from "./documents.js";
 
@@ -56,7 +56,7 @@ export class FrameReader {
   }
 }
 
-function childEnvironment(command: string) {
+function childEnvironment(server: InstalledLspServer) {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
     "PATH",
@@ -73,6 +73,8 @@ function childEnvironment(command: string) {
     "TMPDIR",
     "XDG_CACHE_HOME",
     "GOPATH",
+    "GOMODCACHE",
+    "GOCACHE",
     "GOROOT",
     "CARGO_HOME",
     "RUSTUP_HOME",
@@ -80,11 +82,15 @@ function childEnvironment(command: string) {
     if (process.env[key]) env[key] = process.env[key];
   }
   // 桌面 Agent 的 execPath 指向 Electron；缺少 Node 模式会让随包服务启动成桌面应用。
-  if (command === process.execPath && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+  if (server.command === process.execPath && process.versions.electron)
+    env.ELECTRON_RUN_AS_NODE = "1";
   // 离线查询不能触发 Go 工具链或 Cargo 拉取缺失依赖。
   return {
     ...env,
+    ...server.environment,
     GOPROXY: "off",
+    GONOPROXY: "none",
+    GOVCS: "*:off",
     GOSUMDB: "off",
     GOTOOLCHAIN: "local",
     CARGO_NET_OFFLINE: "true",
@@ -102,28 +108,40 @@ export class LanguageConnection {
     reject(reason: unknown): void;
   };
   private readonly pending = new Map<number, Pending>();
+  private rustStatus?: string;
+  private onRustStatus?: () => void;
   private readonly closed: Promise<void>;
   private stopping?: Promise<void>;
   failure?: LspError;
   readonly workspaceFolders;
 
-  static async start(server: LspServer, root: string, signal: AbortSignal) {
+  static async start(server: InstalledLspServer, root: string, signal: AbortSignal) {
     const owner = await prepareBashProcessOwner(process.platform);
+    let prepared: Awaited<ReturnType<NonNullable<InstalledLspServer["prepare"]>>> | undefined;
     try {
       signal.throwIfAborted();
-      const child = spawn(server.command, server.args, {
-        cwd: root,
-        env: childEnvironment(server.command),
+      prepared = await server.prepare?.(root);
+      signal.throwIfAborted();
+      const child = spawn(server.command, prepared?.args ?? server.args, {
+        cwd: prepared?.cwd ?? root,
+        env: { ...childEnvironment(server), ...prepared?.environment },
         shell: false,
         windowsHide: true,
         detached: process.platform !== "win32",
         stdio: "pipe",
       });
-      const connection = new LanguageConnection(child, owner, root);
+      const connection = new LanguageConnection(
+        child,
+        owner,
+        root,
+        server.settings,
+        prepared?.cleanup,
+      );
       owner.attach(child);
       return connection;
     } catch {
       await owner.settle();
+      await prepared?.cleanup();
       signal.throwIfAborted();
       throw new LspError("unavailable", "Could not start the configured language server.");
     }
@@ -133,6 +151,8 @@ export class LanguageConnection {
     private readonly child: ChildProcessWithoutNullStreams,
     private readonly owner: BashProcessOwner,
     root: string,
+    private readonly settings?: InstalledLspServer["settings"],
+    private readonly cleanup?: () => Promise<void>,
   ) {
     this.workspaceFolders = [{ name: basename(root), uri: pathToFileURL(root).href }];
     this.closed = new Promise((resolve) => child.once("close", () => resolve()));
@@ -158,6 +178,7 @@ export class LanguageConnection {
   private fail(error: LspError) {
     if (this.failure) return;
     this.failure = error;
+    this.onRustStatus?.();
     this.analysis?.reject(error);
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
@@ -179,9 +200,37 @@ export class LanguageConnection {
     }
   }
 
+  async waitForRust(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!this.rustStatus && !this.failure) {
+      const ready = Promise.withResolvers<void>();
+      this.onRustStatus = ready.resolve;
+      const abort = () => ready.reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        await ready.promise;
+      } finally {
+        this.onRustStatus = undefined;
+        signal.removeEventListener("abort", abort);
+      }
+    }
+    if (this.failure) throw this.failure;
+    if (this.rustStatus === "error")
+      throw new LspError(
+        "unavailable",
+        "Rust project loading failed. Check the local toolchain and offline dependencies.",
+      );
+  }
+
   private receive(value: unknown) {
     if (!isRecord(value) || value.jsonrpc !== "2.0") throw protocolError();
     const { method, id, params } = value;
+    if (method === "experimental/serverStatus" && id === undefined && isRecord(params)) {
+      this.rustStatus =
+        params.quiescent === true && typeof params.health === "string" ? params.health : undefined;
+      if (this.rustStatus) this.onRustStatus?.();
+      return;
+    }
     if (method === "textDocument/publishDiagnostics" && this.analysis && isRecord(params)) {
       if (
         params.version === this.analysis.version &&
@@ -202,7 +251,12 @@ export class LanguageConnection {
         isRecord(params) &&
         Array.isArray(params.items)
       )
-        reply = { id, result: params.items.map(() => null) };
+        reply = {
+          id,
+          result: params.items.map((item) =>
+            isRecord(item) ? sectionSettings(this.settings, item.section) : null,
+          ),
+        };
       else if (method === "workspace/applyEdit") reply = { id, result: { applied: false } };
       else reply = { id, error: { code: -32601, message: "Unsupported client request" } };
       this.write(reply);
@@ -308,5 +362,6 @@ export class LanguageConnection {
     if (this.child.exitCode === null && this.child.signalCode === null && this.child.pid)
       this.child.kill("SIGKILL");
     await this.closed;
+    await this.cleanup?.();
   }
 }

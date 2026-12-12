@@ -21,11 +21,16 @@ function handle({id,method,params,result,error}) {
   record(method || ('client-reply:'+(error?.code ?? result?.applied)));
   if(method==='initialize') {
     record('pid:'+process.pid);
+    record('options:'+JSON.stringify(params.initializationOptions));
+    record('offline:'+process.env.GOPROXY+':'+process.env.CARGO_NET_OFFLINE);
+    if(fs.existsSync('config')) send({id:17,method:'workspace/configuration',params:{items:[{section:'rust-analyzer'},{section:'unknown'}]}});
     if(fs.existsSync('hold-init')) return;
     send({id,result:{capabilities:{definitionProvider:true,implementationProvider:true,referencesProvider:true,hoverProvider:true,textDocumentSync:2}}});
-  } else if(method==='textDocument/didOpen') {
+  } else if(id===17 && !method) record('config:'+JSON.stringify(result));
+  else if(method==='textDocument/didOpen') {
     if (open) throw Error('interleaving');
     open=params.textDocument;
+    if(fs.existsSync('index-failed')) send({method:'experimental/serverStatus',params:{quiescent:true,health:'error'}});
   } else if(method==='textDocument/didClose') open=undefined;
   else if(method==='textDocument/hover') {
     if(open.text==='crash' && !fs.existsSync('crashed')) {fs.writeFileSync('crashed','');process.exit(3);}
@@ -233,4 +238,110 @@ test("canonical root is rechecked before opening the source or starting a server
   t.after(() => manager.close());
   await assert.rejects(manager.query(query), { code: "permission_denied" });
   assert.ok(!(await events()).includes("initialize"));
+});
+
+test("managed server settings survive configuration requests and cleanup follows process exit", async (t) => {
+  const { query, events } = await setup(t);
+  const root = query.workspaceRoot;
+  const settings = { procMacro: { enable: false } };
+  await writeFile(join(root, "config"), "");
+  let cleaned = 0;
+  const manager = createLspManager([
+    {
+      id: "fixture",
+      command: process.execPath,
+      args: [],
+      extensions: { ".ts": "typescript" },
+      initializationOptions: settings,
+      settings: { "rust-analyzer": settings },
+      reuse: false,
+      prepare: async (cwd) => ({
+        args: [join(cwd, "fixture.cjs")],
+        cleanup: async () => {
+          const pid = Number((await events()).find((x) => x.startsWith("pid:"))!.slice(4));
+          assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+          cleaned++;
+        },
+      }),
+    },
+  ]);
+  t.after(() => manager.close());
+  await manager.query(query);
+  assert.equal(cleaned, 1);
+  const lines = await events();
+  assert.ok(lines.includes(`options:${JSON.stringify(settings)}`));
+  assert.ok(lines.includes(`config:${JSON.stringify([settings, null])}`));
+  assert.ok(lines.includes("offline:off:true"));
+});
+
+test("pressure evicts only idle servers; queued work stays serialized", async (t) => {
+  const { query, events } = await setup(t);
+  let pressure = false;
+  const manager = createLspManager(
+    [
+      {
+        id: "fixture",
+        command: process.execPath,
+        args: [join(query.workspaceRoot, "fixture.cjs")],
+        extensions: { ".ts": "typescript" },
+      },
+    ],
+    undefined,
+    () => pressure,
+  );
+  t.after(() => manager.close());
+  await manager.query(query);
+  pressure = true;
+  await Promise.all([manager.query(query), manager.query(query)]);
+  await manager.close();
+  const lines = await events();
+  assert.equal(lines.filter((x) => x === "initialize").length, 2);
+  assert.equal(lines.filter((x) => x === "shutdown").length, 2);
+});
+
+test("heavy reusable server is reaped after two idle minutes", async (t) => {
+  const { query, events } = await setup(t);
+  const manager = createLspManager(
+    [
+      {
+        id: "heavy",
+        command: process.execPath,
+        args: [join(query.workspaceRoot, "fixture.cjs")],
+        extensions: { ".ts": "typescript" },
+        reuse: true,
+        heavy: true,
+      },
+    ],
+    undefined,
+    () => false,
+  );
+  t.after(() => manager.close());
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await manager.query(query);
+  t.mock.timers.tick(119_999);
+  assert.ok(!(await events()).includes("shutdown"));
+  t.mock.timers.tick(1);
+  t.mock.timers.reset();
+  await manager.query(query);
+  await manager.close();
+  assert.equal((await events()).filter((s) => s === "shutdown").length, 2);
+});
+
+test("failed project load is unavailable, not a successful empty Rust result", async (t) => {
+  const { query, events } = await setup(t);
+  await writeFile(join(query.workspaceRoot, "index-failed"), "");
+  const manager = createLspManager([
+    {
+      id: "rust-analyzer",
+      waitForRust: true,
+      command: process.execPath,
+      args: [join(query.workspaceRoot, "fixture.cjs")],
+      extensions: { ".ts": "rust" },
+    },
+  ]);
+  t.after(() => manager.close());
+  await assert.rejects(manager.query({ ...query, operation: "goToImplementation" }), {
+    code: "unavailable",
+  });
+  assert.ok(!(await events()).includes("textDocument/implementation"));
 });

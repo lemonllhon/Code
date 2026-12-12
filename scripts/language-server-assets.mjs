@@ -1,8 +1,24 @@
-import { cp, readFile, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { cp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
+import { nativeRequiredFiles, stageNativeServers } from "./native-lsp/index.mjs";
+import { stageVueServer, vueRequiredFiles } from "./vue-lsp/index.mjs";
 
 const directory = "packages/language-servers";
+const localTarget = `${process.platform}-${process.arch}`;
+const nativeEntries = {
+  phpantom: "phpantom/phpantom_lsp",
+  gopls: "gopls/gopls",
+  "rust-analyzer": "rust-analyzer/rust-analyzer",
+  clangd: "clangd/bin/clangd",
+};
+const portableEntries = {
+  typescript: "typescript-language-server/lib/cli.mjs",
+  basedpyright: "basedpyright/langserver.index.js",
+  vue: vueRequiredFiles[0],
+};
 const packageFiles = {
   "typescript-language-server": ["lib/cli.mjs", "LICENSE"],
   typescript: ["lib", "LICENSE.txt", "ThirdPartyNoticeText.txt"],
@@ -10,6 +26,8 @@ const packageFiles = {
 };
 
 export const languageServerRequiredPaths = [
+  "manifest.json",
+  ...vueRequiredFiles,
   "typescript-language-server/lib/cli.mjs",
   "typescript/lib/tsserver.js",
   "typescript/lib/_tsserver.js",
@@ -20,17 +38,75 @@ export const languageServerRequiredPaths = [
   "basedpyright/dist/typeshed-fallback/stdlib/builtins.pyi",
 ].map((file) => `${directory}/${file}`);
 
-async function verifyLanguageServers(dist) {
-  for (const file of languageServerRequiredPaths) {
+export function languageServerExecutables(target) {
+  return Object.values(nativeEntries).map(
+    (file) => `${directory}/${file}${target.startsWith("win32-") ? ".exe" : ""}`,
+  );
+}
+
+export function languageServerFilesFor(target) {
+  if (!/^(win32|linux|darwin)-(x64|arm64)$/u.test(target))
+    throw new Error(`Invalid language server target ${target}`);
+  return [
+    ...languageServerRequiredPaths,
+    ...nativeRequiredFiles(target).map((file) => `${directory}/${file}`),
+  ];
+}
+
+async function digest(path) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function verifyLanguageServers(dist, expected) {
+  const root = join(dist, directory);
+  const manifest = JSON.parse(await readFile(join(root, "manifest.json"), "utf8"));
+  const { target, servers } = manifest;
+  if (manifest.schemaVersion !== 1 || (expected && target !== expected) || !Array.isArray(servers))
+    throw new Error("Invalid language server manifest or target");
+  for (const file of languageServerFilesFor(target)) {
     if (!(await stat(join(dist, file))).isFile())
       throw new Error(`Missing language server file ${file}`);
   }
+  const entries = {
+    ...portableEntries,
+    ...Object.fromEntries(
+      Object.keys(nativeEntries).map((id, i) => [
+        id,
+        languageServerExecutables(target)[i].slice(directory.length + 1),
+      ]),
+    ),
+  };
+  if (servers.length !== Object.keys(entries).length)
+    throw new Error("Incomplete language server manifest");
+  for (const [id, file] of Object.entries(entries)) {
+    const server = servers.find((entry) => entry.id === id);
+    if (
+      !server?.version ||
+      !server.source ||
+      !server.license ||
+      server.sha256 !== (await digest(join(root, file)))
+    )
+      throw new Error(`Invalid language server asset ${id} for ${target}`);
+  }
+  return manifest;
+}
+
+async function writeManifest(dist, target, servers) {
+  await writeFile(
+    join(dist, directory, "manifest.json"),
+    JSON.stringify({ schemaVersion: 1, target, servers }, null, 2) + "\n",
+  );
+  await verifyLanguageServers(dist, target);
 }
 
 export async function buildLanguageServers(cliRoot, dist) {
   const manifest = join(cliRoot, "package.json");
   const require = createRequire(manifest);
   const { dependencies } = JSON.parse(await readFile(manifest, "utf8"));
+  const root = join(dist, directory);
+  const servers = [];
   await rm(join(dist, directory), { recursive: true, force: true });
   for (const [name, files] of Object.entries(packageFiles)) {
     // CLI 编译器由父工作区提供 5.x；使用独立别名锁定随包分析器的 SDK。
@@ -47,12 +123,41 @@ export async function buildLanguageServers(cliRoot, dist) {
         filter: (path) => basename(path) !== "node_modules" && !path.endsWith(".map"),
       });
     }
+    if (name !== "typescript") {
+      const id = name === "typescript-language-server" ? "typescript" : name;
+      servers.push({
+        id,
+        version,
+        source: `npm:${name}@${version}`,
+        license: metadata.license,
+        sha256: await digest(join(root, portableEntries[id])),
+      });
+    }
   }
-  await verifyLanguageServers(dist);
+  servers.push(await stageVueServer(root, cliRoot));
+  servers.push(...(await stageNativeServers(root, localTarget)));
+  await writeManifest(dist, localTarget, servers);
 }
 
-// CLI 是唯一构建入口。桌面、独立发行包与远端制品只接收已验证的相同资源。
-export async function copyLanguageServers(dist, target) {
-  await verifyLanguageServers(dist);
-  await cp(join(dist, directory), join(target, directory), { recursive: true });
+export async function copyLanguageServers(dist, target, platformKey = localTarget) {
+  languageServerFilesFor(platformKey);
+  const source = join(dist, directory);
+  const dest = join(target, directory);
+  const manifest = await verifyLanguageServers(dist);
+  const cross = manifest.target !== platformKey;
+  // 跨平台不能复制构建机原生目录，即使两个架构的文件名完全一致。
+  await cp(source, dest, {
+    recursive: true,
+    filter: (file) =>
+      !cross ||
+      ((basename(file) !== "manifest.json" || dirname(file) !== source) &&
+        !Object.hasOwn(nativeEntries, relative(source, file))),
+  });
+  if (cross) {
+    const portable = manifest.servers.filter((server) => Object.hasOwn(portableEntries, server.id));
+    await writeManifest(target, platformKey, [
+      ...portable,
+      ...(await stageNativeServers(dest, platformKey)),
+    ]);
+  } else await verifyLanguageServers(target, platformKey);
 }

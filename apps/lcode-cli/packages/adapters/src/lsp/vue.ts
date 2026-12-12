@@ -1,0 +1,28 @@
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import type { InstalledLspServer } from "./index.js";
+
+export async function vueServer(root: string): Promise<InstalledLspServer | undefined> {
+  const entry = join(root, "vue/lib/server.cjs");
+  const files = [
+    entry,
+    join(root, "vue/types/template-helpers.d.ts"),
+    join(root, "vue/types/props-fallback.d.ts"),
+    join(root, "vue/types/vue-3.4-shims.d.ts"),
+    join(root, "typescript/lib/typescript.js"),
+    join(root, "typescript/lib/lib.es5.d.ts"),
+  ];
+  try {
+    const stats = await Promise.all(files.map((file) => stat(file)));
+    if (!stats.every((file) => file.isFile() && file.size > 0)) return;
+  } catch {
+    return;
+  }
+  return {
+    id: "vue",
+    command: process.execPath,
+    args: [entry, "--stdio"],
+    extensions: { ".vue": "vue" },
+    reuse: false,
+  };
+}

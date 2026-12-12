@@ -27,6 +27,7 @@ import {
   buildRemoteAgentOfficialPluginRequiredPaths,
   buildRemoteAgentOfficialPluginSourceRelativePath,
   REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS,
+  REMOTE_LANGUAGE_SERVER_PROGRAMS,
 } from "@lcode/server/remote/lcodeAgentOfficialPluginAssets.js";
 import { repairLegacyRemoteOfficialPluginDirectoryPermissions } from "@lcode/server/remote/lcodeAgentOfficialPluginPermissionRepair.js";
 import {
@@ -202,6 +203,7 @@ export async function deployLCodeAgentRuntime(
       {
         runtimeVersion: runtime.version,
         runtimeResourceDir: runtime.bundledResourceDir,
+        platformArch: options.platformArch,
         remoteProviderDir,
         remoteVersionFile,
         remoteBinaryPath,
@@ -267,6 +269,9 @@ export async function deployLCodeAgentRuntime(
       }),
       remoteDir: remoteOfficialPluginDir,
       requiredRelativePaths: [...REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS],
+      executableRelativePaths: REMOTE_LANGUAGE_SERVER_PROGRAMS.map(
+        (file) => `language-servers/${file}`,
+      ),
       forceRefresh: forceRefreshRuntimeAsset,
     });
 

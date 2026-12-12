@@ -1,0 +1,264 @@
+import { constants } from "node:fs";
+import {
+  access,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
+import type { InstalledLspServer } from "./server.js";
+
+const exe = process.platform === "win32" ? ".exe" : "";
+const minJava = 21;
+const launcher = "org.eclipse.equinox.launcher_1.7.100.v20251111-0406.jar";
+
+async function file(path: string) {
+  const info = await stat(path);
+  if (!info.isFile() || !info.size) throw new Error("Incomplete language server or SDK");
+}
+
+function variable(env: NodeJS.ProcessEnv, key: string) {
+  const name =
+    process.platform === "win32" ? Object.keys(env).find((k) => k.toUpperCase() === key) : key;
+  return name ? env[name] : undefined;
+}
+
+// 发现阶段只看安装元数据；不能用 java -version 或 dotnet --info 预热子进程。
+async function runtime(
+  env: NodeJS.ProcessEnv,
+  name: "java" | "dotnet",
+  compatible: (home: string) => Promise<boolean>,
+) {
+  const java = name === "java";
+  const home = variable(env, java ? "JAVA_HOME" : "DOTNET_ROOT");
+  const dirs = (variable(env, "PATH") ?? "").split(delimiter);
+  if (home) dirs.unshift(java ? join(home, "bin") : home);
+  if (java && process.platform === "darwin" && dirs.includes("/usr/bin")) {
+    const jdks = "/Library/Java/JavaVirtualMachines";
+    for (const jdk of await readdir(jdks).catch(() => []))
+      dirs.push(join(jdks, jdk, "Contents", "Home", "bin"));
+  }
+  for (const dir of new Set(dirs.filter(isAbsolute))) {
+    try {
+      const command = await realpath(join(dir, name + exe));
+      const base = java ? dirname(dirname(command)) : dirname(command);
+      await file(command);
+      await access(command, constants.X_OK);
+      if (await compatible(base)) return { command, base };
+    } catch {
+      // 用户首选位置可能指向旧版或仅有 Runtime，继续检查其余绝对路径。
+    }
+  }
+  return undefined;
+}
+
+async function temporary(build: (dir: string) => Promise<string[]>) {
+  const cwd = await mkdtemp(join(tmpdir(), "lcode-lsp-"));
+  const cleanup = () => rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    return {
+      cwd,
+      args: await build(cwd),
+      environment: {
+        HOME: cwd,
+        USERPROFILE: cwd,
+        APPDATA: cwd,
+        LOCALAPPDATA: cwd,
+        XDG_CACHE_HOME: cwd,
+        DOTNET_CLI_HOME: cwd,
+        TMPDIR: cwd,
+        TEMP: cwd,
+        TMP: cwd,
+      },
+      cleanup,
+    };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+}
+
+async function javaServer(
+  dir: string,
+  env: NodeJS.ProcessEnv,
+): Promise<InstalledLspServer | undefined> {
+  const platform =
+    process.platform === "win32" ? "win" : process.platform === "darwin" ? "mac" : "linux";
+  const suffix = process.arch === "arm64" && platform !== "win" ? "_arm" : "";
+  const config = join(dir, `config_${platform}${suffix}`);
+  const plugins = join(dir, "plugins");
+  await file(join(plugins, launcher));
+  await file(join(plugins, "org.eclipse.jdt.ls.core_1.58.0.202604151538.jar"));
+  await file(join(plugins, "org.eclipse.osgi_3.24.200.v20260413-1500.jar"));
+  const ini = await readFile(join(config, "config.ini"), "utf8");
+  if (!ini.includes("eclipse.application=org.eclipse.jdt.ls.core.id1")) return;
+  const jdk = await runtime(env, "java", async (base) => {
+    await file(join(base, "bin", `javac${exe}`));
+    const release = await readFile(join(base, "release"), "utf8");
+    return Number(/^JAVA_VERSION="(\d+)(?:[.\-+"])/m.exec(release)?.[1]) >= minJava;
+  });
+  if (!jdk) return;
+  const settings = {
+    java: {
+      autobuild: { enabled: false },
+      import: {
+        gradle: { enabled: false, wrapper: { enabled: false }, offline: { enabled: true } },
+        maven: { enabled: false, offline: { enabled: true } },
+      },
+      maven: { downloadSources: false },
+      eclipse: { downloadSources: false },
+      telemetry: { enabled: false },
+      configuration: { updateBuildConfiguration: "disabled" },
+    },
+  };
+  return {
+    id: "jdtls",
+    command: jdk.command,
+    args: [],
+    extensions: { ".java": "java" },
+    heavy: true,
+    reuse: false,
+    settings,
+    environment: { JAVA_HOME: jdk.base },
+    initializationOptions: { settings },
+    prepare: () =>
+      temporary(async (cwd) => [
+        "-Declipse.application=org.eclipse.jdt.ls.core.id1",
+        "-Declipse.product=org.eclipse.jdt.ls.core.product",
+        "-Dosgi.bundles.defaultStartLevel=4",
+        `-Dosgi.sharedConfiguration.area=${config}`,
+        "-Dosgi.sharedConfiguration.area.readOnly=true",
+        "-Dosgi.configuration.cascaded=true",
+        `-Duser.home=${cwd}`,
+        `-Djava.io.tmpdir=${cwd}`,
+        "-Xmx768m",
+        "--add-modules=ALL-SYSTEM",
+        "--add-opens=java.base/java.util=ALL-UNNAMED",
+        "--add-opens=java.base/java.lang=ALL-UNNAMED",
+        "-jar",
+        join(plugins, launcher),
+        "-configuration",
+        join(cwd, "configuration"),
+        "-data",
+        join(cwd, "data"),
+      ]),
+  };
+}
+
+async function dotnet10(base: string) {
+  for (const [folder, files] of [
+    ["sdk", ["MSBuild.dll", "Sdks/Microsoft.NET.Sdk/Sdk/Sdk.props"]],
+    ["shared/Microsoft.NETCore.App", ["System.Private.CoreLib.dll"]],
+  ] as const) {
+    const dir = join(base, folder);
+    const versions = (await readdir(dir)).filter((name) => /^10\.0\.\d+$/.test(name));
+    const checks = await Promise.allSettled(
+      versions.map((version) => Promise.all(files.map((part) => file(join(dir, version, part))))),
+    );
+    if (!checks.some((check) => check.status === "fulfilled")) return false;
+  }
+  return true;
+}
+
+// csharp-ls 没有禁用项目求值的开关。只给它临时解决方案，不让它自动选择工作区内的工程。
+async function solution(dir: string, workspaceRoot: string) {
+  const root = workspaceRoot
+    .replaceAll("\\", "/")
+    .replace(/[%$@();*?'\x22]/g, (s) => `%${s.charCodeAt(0).toString(16)}`)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  const source = `<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+      <TargetFramework>net10.0</TargetFramework>
+      <EnableDefaultItems>false</EnableDefaultItems>
+      <EnableNETAnalyzers>false</EnableNETAnalyzers>
+      <RunAnalyzers>false</RunAnalyzers>
+      <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+      <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    </PropertyGroup>
+    <ItemGroup>
+      <Compile Include="${root}/**/*.cs" Exclude="${root}/**/obj/**;${root}/**/bin/**;${root}/**/node_modules/**;${root}/**/.git/**" />
+    </ItemGroup>
+  </Project>`;
+  const sln = join(dir, "Navigation.slnx");
+  await writeFile(join(dir, "Navigation.csproj"), source);
+  await writeFile(sln, '<Solution><Project Path="Navigation.csproj" /></Solution>');
+  await writeFile(
+    join(dir, "NuGet.Config"),
+    "<configuration><packageSources><clear /></packageSources></configuration>",
+  );
+  return sln;
+}
+
+async function csharpServer(
+  dir: string,
+  env: NodeJS.ProcessEnv,
+): Promise<InstalledLspServer | undefined> {
+  const entry = join(dir, "tools", "net10.0", "any", "CSharpLanguageServer");
+  await file(`${entry}.dll`);
+  await file(`${entry}.deps.json`);
+  await file(
+    join(
+      dirname(entry),
+      "BuildHost-netcore",
+      "Microsoft.CodeAnalysis.Workspaces.MSBuild.BuildHost.dll",
+    ),
+  );
+  const { runtimeOptions } = JSON.parse(await readFile(`${entry}.runtimeconfig.json`, "utf8"));
+  if (
+    runtimeOptions.tfm !== "net10.0" ||
+    runtimeOptions.framework.name !== "Microsoft.NETCore.App" ||
+    runtimeOptions.framework.version !== "10.0.0"
+  )
+    return;
+  const sdk = await runtime(env, "dotnet", dotnet10);
+  if (!sdk) return;
+  const settings = { csharp: { analyzersEnabled: false, razorSupport: false } };
+  return {
+    id: "csharp-ls",
+    command: sdk.command,
+    args: [],
+    extensions: { ".cs": "csharp" },
+    heavy: true,
+    reuse: false,
+    settings,
+    initializationOptions: settings,
+    environment: {
+      DOTNET_ROOT: sdk.base,
+      DOTNET_HOST_PATH: sdk.command,
+      PATH: [sdk.base, variable(env, "PATH")].filter(Boolean).join(delimiter),
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: "1",
+      DOTNET_NOLOGO: "1",
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: "false",
+      DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: "false",
+      MSBUILDDISABLENODEREUSE: "1",
+      MSBuildEnableWorkloadResolver: "false",
+      ImportDirectoryBuildProps: "false",
+      ImportDirectoryBuildTargets: "false",
+      RestoreDuringBuild: "false",
+      NuGetAudit: "false",
+    },
+    prepare: (workspaceRoot) =>
+      temporary(async (cwd) => [`${entry}.dll`, "--solution", await solution(cwd, workspaceRoot)]),
+  };
+}
+
+export async function optionalServers(
+  root: string,
+  env: NodeJS.ProcessEnv,
+): Promise<InstalledLspServer[]> {
+  if (!isAbsolute(root)) return [];
+  // 独立降级；单包缺失、残缺或权限异常不应使其他语言不可用。
+  const servers = await Promise.all([
+    javaServer(join(root, "java", "jdtls"), env).catch(() => undefined),
+    csharpServer(join(root, "csharp", "csharp-ls"), env).catch(() => undefined),
+  ]);
+  return servers.filter((server) => server !== undefined);
+}

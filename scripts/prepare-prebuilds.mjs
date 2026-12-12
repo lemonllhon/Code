@@ -39,7 +39,11 @@ import {
   computeDeterministicSourceSha256 as computeComponentSourceSha256,
   packSourceAsDeterministicTarGzip as packComponentSourceAsArchive,
 } from "./deterministic-tar-archive.mjs";
-import { copyLanguageServers, languageServerRequiredPaths } from "./language-server-assets.mjs";
+import {
+  copyLanguageServers,
+  languageServerFilesFor,
+  languageServerExecutables,
+} from "./language-server-assets.mjs";
 import { runCommand } from "./spawn-command.mjs";
 
 export { computeComponentSourceSha256, packComponentSourceAsArchive };
@@ -618,7 +622,7 @@ async function stageRemoteAgentBundles() {
     rmSync(glmDir, { recursive: true, force: true });
     mkdirSync(glmDir, { recursive: true });
     copyFileSync(cliBundlePath, join(glmDir, "lcode.cjs"));
-    await copyLanguageServers(dirname(cliBundlePath), glmDir);
+    await copyLanguageServers(dirname(cliBundlePath), glmDir, platformKey);
     stageRemoteOfficialPlugins(glmDir);
     console.log(`  [ok] mock-cdn glm/${platformKey}/lcode.cjs`);
   }
@@ -936,7 +940,13 @@ export function buildRemoteComponentRequiredPaths(componentId, platformKey) {
     case "glm":
       // GLM 现在是编译产物 lcode.cjs（跨平台同一份），远端用已部署的 node 执行它。
       // 复用时还要确认官方插件 seed 资源完整，否则旧 release 会继续产出 0 builtin plugin 的远端资源包。
-      return ["lcode.cjs", ...languageServerRequiredPaths, ...remoteOfficialPluginRequiredPaths];
+      return [
+        ...new Set([
+          "lcode.cjs",
+          ...languageServerFilesFor(platformKey),
+          ...remoteOfficialPluginRequiredPaths,
+        ]),
+      ];
     case "bfs":
       return ["bfs"];
     case "ripgrep":
@@ -1093,7 +1103,9 @@ export async function prepareRemoteComponentArtifact({
       ? { executablePaths: ["bin/mise"] }
       : component.id === "lcode-execd"
         ? { executablePaths: ["lcode-execd"] }
-        : undefined;
+        : component.id === "glm"
+          ? { executablePaths: languageServerExecutables(platformKey) }
+          : undefined;
   const sourceSha256 = computeComponentSourceSha256(component.sourcePath, archiveOptions);
   const previousComponent = previousComponents.get(component.id);
   const reusedComponent = tryReuseRemoteComponentArtifact({

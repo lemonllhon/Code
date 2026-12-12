@@ -1,0 +1,160 @@
+import { constants } from "node:fs";
+import { access, readFile, readdir, stat } from "node:fs/promises";
+import { delimiter, isAbsolute, join } from "node:path";
+import { z } from "zod";
+import type { InstalledLspServer } from "./server.js";
+
+const target = `${process.platform}-${process.arch}`;
+const suffix = process.platform === "win32" ? ".exe" : "";
+const manifestSchema = z.object({
+  schemaVersion: z.literal(1),
+  target: z.literal(target),
+  servers: z
+    .array(
+      z.object({
+        id: z.string(),
+        version: z.string(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+      }),
+    )
+    .max(16),
+});
+
+async function executable(file: string) {
+  try {
+    await access(file, constants.X_OK);
+    return (await stat(file)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function hasTool(env: NodeJS.ProcessEnv, name: string) {
+  for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
+    if (isAbsolute(dir) && (await executable(join(dir, name + suffix)))) return true;
+  }
+  return false;
+}
+
+async function clangHeaders(root: string) {
+  const lib = join(root, "clangd/lib/clang");
+  const versions = await readdir(lib).catch(() => []);
+  for (const version of versions) {
+    if (!/^\d+$/u.test(version)) continue;
+    const path = join(lib, version, "include/stddef.h");
+    if (
+      await stat(path).then(
+        (s) => s.isFile(),
+        () => false,
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
+async function rustSettings(env: NodeJS.ProcessEnv) {
+  // 上游 discover 在缺少标准库源码时会运行 rustup component add，Cargo 离线选项对此无效。
+  const src = env.RUST_SRC_PATH;
+  const hasSource =
+    src &&
+    isAbsolute(src) &&
+    (await stat(join(src, "core")).then(
+      (s) => s.isDirectory(),
+      () => false,
+    ));
+  return {
+    cargo: {
+      ...(hasSource ? { sysroot: "discover", sysrootSrc: src } : { sysroot: null }),
+      buildScripts: { enable: false },
+      extraEnv: { CARGO_NET_OFFLINE: "true" },
+    },
+    procMacro: { enable: false },
+    checkOnSave: false,
+    diagnostics: { enable: false },
+  };
+}
+const go = {
+  buildFlags: ["-mod=readonly"],
+  staticcheck: false,
+  vulncheck: "Off",
+  telemetryPrompt: false,
+};
+
+export async function nativeServers(
+  root: string,
+  env: NodeJS.ProcessEnv,
+): Promise<InstalledLspServer[]> {
+  const manifest = await readFile(join(root, "manifest.json"), "utf8")
+    .then((text) => manifestSchema.parse(JSON.parse(text)))
+    .catch(() => undefined);
+  if (!manifest) return [];
+  const ids = new Set(manifest.servers.map((entry) => entry.id));
+  const rust = await rustSettings(env);
+  const candidates: InstalledLspServer[] = [
+    {
+      id: "phpantom",
+      command: join(root, "phpantom", "phpantom_lsp" + suffix),
+      args: [],
+      extensions: { ".php": "php", ".phtml": "php" },
+    },
+    {
+      id: "gopls",
+      command: join(root, "gopls", "gopls" + suffix),
+      args: ["serve"],
+      extensions: { ".go": "go" },
+      heavy: true,
+      settings: { gopls: go },
+      initializationOptions: go,
+    },
+    {
+      id: "rust-analyzer",
+      command: join(root, "rust-analyzer", "rust-analyzer" + suffix),
+      args: [],
+      extensions: { ".rs": "rust" },
+      heavy: true,
+      waitForRust: true,
+      environment: { RUSTUP_AUTO_INSTALL: "0" },
+      settings: { "rust-analyzer": rust },
+      initializationOptions: rust,
+    },
+    {
+      id: "clangd",
+      command: join(root, "clangd", "bin", "clangd" + suffix),
+      // 关闭后台索引时头文件查询只会返回自身声明。保留编译数据库索引，限制并行度。
+      args: ["-j=2", "--background-index", "--enable-config=false", "--clang-tidy=false"],
+      heavy: true,
+      extensions: {
+        ".c": "c",
+        ".h": "c",
+        ".cc": "cpp",
+        ".cpp": "cpp",
+        ".cxx": "cpp",
+        ".hh": "cpp",
+        ".hpp": "cpp",
+        ".hxx": "cpp",
+        ".m": "objective-c",
+        ".mm": "objective-cpp",
+        ".cu": "cuda",
+        ".cuh": "cuda",
+      },
+    },
+  ];
+  const installed = await Promise.all(
+    candidates.map(async (server) => {
+      if (!ids.has(server.id) || !(await executable(server.command))) return false;
+      if (server.id === "rust-analyzer")
+        return (await hasTool(env, "cargo")) && hasTool(env, "rustc");
+      if (server.id === "gopls") return hasTool(env, "go");
+      if (server.id === "clangd") return clangHeaders(root);
+      return true;
+    }),
+  );
+  // PHPantom 复用时会返回旧类型，gopls 会返回旧行号；仅放行通过依赖变更回归的组合。
+  return candidates
+    .filter((_, index) => installed[index])
+    .map((server) => ({
+      ...server,
+      reuse: target === "win32-x64" && (server.id === "rust-analyzer" || server.id === "clangd"),
+    }));
+}

@@ -21,6 +21,34 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
   await buildLanguageServers(cliRoot, dist);
   await copyLanguageServers(dist, glm);
   const root = join(glm, "packages/language-servers");
+  const manifest = JSON.parse(await readFile(join(root, "manifest.json"), "utf8"));
+  assert.equal(manifest.target, `${process.platform}-${process.arch}`);
+  assert.equal(manifest.schemaVersion, 1);
+  assert.deepEqual(manifest.servers.map((s) => s.id).sort(), [
+    "basedpyright",
+    "clangd",
+    "gopls",
+    "phpantom",
+    "rust-analyzer",
+    "typescript",
+    "vue",
+  ]);
+  for (const item of manifest.servers) assert.match(item.sha256, /^[0-9a-f]{64}$/u);
+  for (const path of [
+    "phpantom/phpantom_lsp",
+    "rust-analyzer/rust-analyzer",
+    "gopls/gopls",
+    "clangd/bin/clangd",
+  ]) {
+    assert.ok(
+      (await stat(join(root, path + (process.platform === "win32" ? ".exe" : "")))).isFile(),
+    );
+    assert.ok(
+      buildRemoteComponentRequiredPaths("glm", "linux-arm64").includes(
+        `packages/language-servers/${path}`,
+      ),
+    );
+  }
   const { dependencies } = JSON.parse(await readFile(join(cliRoot, "package.json"), "utf8"));
   for (const name of ["typescript-language-server", "typescript", "basedpyright"]) {
     const metadata = JSON.parse(await readFile(join(root, name, "package.json"), "utf8"));
@@ -29,6 +57,8 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
   }
   const required = buildRemoteComponentRequiredPaths("glm", "linux-x64");
   for (const file of [
+    "manifest.json",
+    "vue/lib/server.cjs",
     "typescript-language-server/lib/cli.mjs",
     "typescript/lib/tsserver.js",
     "basedpyright/langserver.index.js",
@@ -44,6 +74,11 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
   );
   assert.ok((await stat(join(root, "typescript/lib/lib.es5.d.ts"))).isFile());
   await checkBundledDiscovery(cliRoot, glm, fixture);
+  await writeFile(join(glm, "packages/language-servers/vue/lib/server.cjs"), "damaged entry");
+  await assert.rejects(
+    copyLanguageServers(glm, join(fixture, "damaged")),
+    /Invalid language server asset vue/u,
+  );
   await rm(join(dist, "packages/language-servers/typescript/lib/tsserver.js"));
   await assert.rejects(copyLanguageServers(dist, glm), /tsserver\.js/u);
 });

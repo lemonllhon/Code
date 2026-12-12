@@ -8,6 +8,9 @@ import type { LspManager } from "@lcode/contracts";
 import { lspServerSchema } from "@lcode/shared";
 import { getDefaultConfigPath, resolvePath } from "../config/file-config.adapter.js";
 import { createLspManager, type InstalledLspServer } from "./index.js";
+import { nativeServers } from "./native.js";
+import { optionalServers } from "./optional.js";
+import { vueServer } from "./vue.js";
 
 const settingsSchema = z.strictObject({
   enabled: z.boolean(),
@@ -37,7 +40,7 @@ async function isInstalled(server: InstalledLspServer) {
   return !server.tsserverPath || (await isFile(server.tsserverPath));
 }
 
-async function bundledServers(): Promise<InstalledLspServer[]> {
+async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServer[]> {
   if (isSea()) return [];
   // CJS 发行包以入口所在目录为准，源码测试从固定的同级 CLI 构建目录取资源。
   const dist =
@@ -45,6 +48,7 @@ async function bundledServers(): Promise<InstalledLspServer[]> {
       ? __dirname
       : fileURLToPath(new URL("../../../cli/dist/", import.meta.url));
   const root = join(dist, "packages", "language-servers");
+  const [native, vue] = await Promise.all([nativeServers(root, env), vueServer(root)]);
   const candidates: InstalledLspServer[] = [
     {
       id: "typescript",
@@ -70,9 +74,17 @@ async function bundledServers(): Promise<InstalledLspServer[]> {
       args: [join(root, "basedpyright", "langserver.index.js"), "--stdio"],
       extensions: { ".py": "python", ".pyi": "python" },
     },
+    ...native,
+    ...(vue ? [vue] : []),
   ];
   const installed = await Promise.all(candidates.map(isInstalled));
   return candidates.filter((_, i) => installed[i]);
+}
+
+async function defaultServers(env: NodeJS.ProcessEnv) {
+  const packs = resolve(getDefaultConfigPath(env), "../..", "language-servers");
+  const [bundled, optional] = await Promise.all([bundledServers(env), optionalServers(packs, env)]);
+  return [...bundled, ...optional];
 }
 
 const key = (path: string) =>
@@ -89,7 +101,8 @@ export async function loadUserLsp(
     const config = settingsSchema.parse(user.lsp);
     if (!config.enabled || !config.trustedRoots.length) return;
     const servers =
-      config.servers?.map((server) => ({ ...server, reuse: false })) ?? (await bundledServers());
+      config.servers?.map((server) => ({ ...server, reuse: false })) ??
+      (await defaultServers(options.env ?? process.env));
     if (
       !servers.length ||
       (config.servers && !(await Promise.all(servers.map(isInstalled))).every(Boolean))

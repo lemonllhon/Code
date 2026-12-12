@@ -1,0 +1,10 @@
+{
+  "name": "lcode-vue-lsp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@volar/language-server": "2.4.33",
+    "@vue/typescript-plugin": "3.4.1"
+  }
+}

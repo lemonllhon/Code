@@ -2,6 +2,13 @@ import { posix } from "node:path";
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME = "packages";
 
+export const REMOTE_LANGUAGE_SERVER_PROGRAMS = [
+  "phpantom/phpantom_lsp",
+  "rust-analyzer/rust-analyzer",
+  "gopls/gopls",
+  "clangd/bin/clangd",
+];
+
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES = [
   "plugin-creator-plugin",
   "skill-creator-plugin",
@@ -37,6 +44,11 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
   "language-servers/typescript-language-server/lib/cli.mjs",
   "language-servers/typescript/lib/tsserver.js",
   "language-servers/basedpyright/langserver.index.js",
+  "language-servers/manifest.json",
+  "language-servers/vue/lib/server.cjs",
+  "language-servers/vue/types/props-fallback.d.ts",
+  "language-servers/vue/types/template-helpers.d.ts",
+  "language-servers/vue/types/vue-3.4-shims.d.ts",
   "plugin-creator-plugin/README.md",
   "plugin-creator-plugin/NOTICE.md",
   "plugin-creator-plugin/LICENSE",

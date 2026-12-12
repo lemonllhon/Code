@@ -1,5 +1,6 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { languageServerRequiredPaths } from "./language-server-assets.mjs";
+import { createHash } from "node:crypto";
+import { languageServerFilesFor } from "./language-server-assets.mjs";
 import { dirname, resolve } from "node:path";
 import {
   AGENT_CONTEXT_SOURCE_FILES,
@@ -8,12 +9,28 @@ import {
 } from "./agent-build-provenance.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
-export async function copyAgentProvenanceInputs(root) {
+export async function copyAgentProvenanceInputs(root, platformKey = "win32-x64") {
   if (resolve(root) === repoRoot) throw new Error("Build fixture must use an isolated directory");
-  for (const file of languageServerRequiredPaths) {
+  const payload = "fixture language server asset";
+  const sha256 = createHash("sha256").update(payload).digest("hex");
+  const servers = [
+    "typescript",
+    "basedpyright",
+    "vue",
+    "phpantom",
+    "rust-analyzer",
+    "gopls",
+    "clangd",
+  ].map((id) => ({ id, sha256, version: "1", license: "MIT", source: "fixture" }));
+  for (const file of languageServerFilesFor(platformKey)) {
     const target = resolve(root, "apps/lcode-cli/packages/cli/dist", file);
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, "fixture language server asset");
+    await writeFile(
+      target,
+      file === "packages/language-servers/manifest.json"
+        ? JSON.stringify({ schemaVersion: 1, target: platformKey, servers })
+        : payload,
+    );
   }
   for (const path of AGENT_CONTEXT_SOURCE_FILES) {
     const target = resolve(root, path);

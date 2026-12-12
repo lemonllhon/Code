@@ -147,9 +147,15 @@ function hoverText(value: unknown): string {
 function hoverResult(value: unknown): LspResult {
   if (value !== null && !isRecord(value)) return malformed();
   const contents = value?.contents;
-  const text = value
+  const raw = value
     ? (Array.isArray(contents) ? contents.map(hoverText).join("\n\n") : hoverText(contents)).trim()
     : "";
+  // JDT LS 在签名后附带目标机的工作区名和绝对源码链接，不能把这些信息带入会话。
+  const text = raw
+    .split("\n")
+    .filter((line) => !/\b(?:file|jdt|jar|vscode-remote):\//iu.test(line))
+    .join("\n")
+    .trim();
   const base = { operation: "hover" as const, omitted: 0 };
   if (!text) return { ...base, status: "empty", hover: null, truncated: false };
   let rendered = text.slice(0, MAX_HOVER_CHARS);
