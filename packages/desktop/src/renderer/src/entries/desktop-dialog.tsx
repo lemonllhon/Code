@@ -8,7 +8,7 @@ import {
   loadUiFontSizePx,
   subscribeToUiFontSizeStorageChanges,
 } from "@lcode/ui/ui-font-size";
-import "@lcode/ui/styles.css";
+import "../windows/dialog/desktop-dialog.css";
 import {
   DesktopAboutDialogView,
   DesktopEndpointPromptView,

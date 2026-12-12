@@ -303,6 +303,12 @@ sequenceDiagram
 | C17  | Electron 独立窗口（CUA 授权面板、关于窗口、Endpoint 输入、强制更新）打开、主题投影与关闭/提交                          | 均加载 `@lcode/ui` 样式与控件，通过 IPC 回传操作结果（无 `document.title` hack），保留 macOS 拖拽与 `no-drag`       | Desktop 单测 / Vite 多入口构建 / 隔离窗口验证                 |
 | C18  | `apps/lcode-cli/packages/debug` 切换 Project/Trace、过滤网络、展开 Payload 与上下文折叠                                | 通过 `@lcode/ui/controls` 渲染非原生下拉与折叠控件，不引入主应用运行时副作用                                        | `debug` typecheck / lint / test / build                       |
 
+### C17 补充：帮助 → 关于 LCode
+
+- Main 仍负责 256 × 312 的独立窗口和文案，`DesktopAboutDialogView` 负责排版；不改变窗口尺寸、设置或关闭协议。
+- 顶部品牌图标保持方形，不拉伸为通栏。底部「确定」按钮水平居中，与窗口底边留出 16px，和版权文字至少间隔 16px。放大字号或显示 Apple Silicon 说明时，正文可换行，空间不足时仅正文滚动，不挤压或遮挡按钮。
+- 用桌面入口实际编译的样式验证中英文、有无优化说明及大字号。按钮保留 `no-drag` 和键盘焦点，点击、Enter、Escape 沿用 `close` 动作。
+
 ---
 
 ## 2026-12-04 实施与验证结果

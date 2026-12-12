@@ -1,105 +1,143 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import test from "node:test";
+import tailwindcss from "@tailwindcss/vite";
 import { chromium } from "playwright-core";
+import { build } from "vite";
 import { desktopRoot } from "./main-runtime-test-fixture.mjs";
 
-const require = createRequire(import.meta.url);
-const { build } = createRequire(require.resolve("tsup"))("esbuild");
-const rendererSrcDir = resolve(desktopRoot, "src/renderer/src");
-const uiSrcDir = resolve(desktopRoot, "../ui/src");
+const rendererRoot = resolve(desktopRoot, "src/renderer");
 
 // 为独立 Electron 轻量弹窗（关于 / 端点输入 / 强制升级）提供真实 Chromium 交互契约测试。
 test("desktop lightweight dialogs render shared @lcode/ui controls and typed IPC actions", async (t) => {
-  const entrySource = `
-    import { createElement, useCallback, useEffect, useState } from "react";
-    import { createRoot } from "react-dom/client";
-    import { DesktopAboutDialogView, DesktopEndpointPromptView } from ${JSON.stringify(resolve(rendererSrcDir, "windows/dialog/DesktopDialogViews.tsx"))};
-    import { DesktopForceUpdateView } from ${JSON.stringify(resolve(rendererSrcDir, "windows/dialog/DesktopForceUpdateView.tsx"))};
-
-    function Harness() {
-      const [state, setState] = useState(window.__initialDialogState);
-      useEffect(() => {
-        window.__pushDialogState = (next) => setState(next);
-      }, []);
-      const onAction = useCallback((action) => window.__dialogActions.push(action), []);
-      const onSetHeight = useCallback((height) => window.__dialogHeights.push(height), []);
-      if (state.kind === "about") {
-        return createElement(DesktopAboutDialogView, { state, onAction });
-      }
-      if (state.kind === "endpoint-prompt") {
-        return createElement(DesktopEndpointPromptView, { state, onAction });
-      }
-      return createElement(DesktopForceUpdateView, { state, onAction, onSetHeight });
-    }
-    createRoot(document.getElementById("root")).render(createElement(Harness));
-  `;
-
-  const { outputFiles } = await build({
-    stdin: {
-      contents: entrySource,
-      resolveDir: desktopRoot,
-      loader: "tsx",
-    },
-    bundle: true,
-    write: false,
-    platform: "browser",
-    jsx: "automatic",
-    alias: {
-      "@": uiSrcDir,
-    },
-    loader: {
-      ".svg": "dataurl",
+  // 只挂载组件会漏掉独立入口未生成的 Tailwind 样式，按实际 HTML 入口编译并只替代 preload。
+  const { output } = await build({
+    configFile: false,
+    root: rendererRoot,
+    logLevel: "error",
+    plugins: [tailwindcss()],
+    build: {
+      write: false,
+      assetsInlineLimit: Infinity,
+      rollupOptions: { input: resolve(rendererRoot, "desktop-dialog.html") },
     },
   });
-
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.LCODE_TEST_BROWSER_PATH });
   t.after(() => browser.close());
 
-  async function mountDialog(initialState) {
-    const page = await browser.newPage({ viewport: { width: 520, height: 360 } });
+  async function mountDialog(initialState, fontSize = 14) {
+    const viewport =
+      initialState.kind === "about" ? { width: 256, height: 312 } : { width: 520, height: 360 };
+    const page = await browser.newPage({ viewport });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.setContent(
-      '<!doctype html><html><head><style>[data-slot="progress"]{height:6px;display:flex;width:100%;}[data-slot="progress-indicator"]{height:100%;}</style></head><body><div id="root"></div></body></html>',
+    await page.route("http://dialog.test/**", (route) => {
+      const name = new URL(route.request().url()).pathname.slice(1);
+      const file = output.find((item) => item.fileName === name);
+      if (!file) return route.abort();
+      if (file.type === "chunk")
+        return route.fulfill({ body: file.code, contentType: "text/javascript" });
+      return route.fulfill({
+        body: file.source,
+        contentType: name.endsWith(".css") ? "text/css" : "text/html; charset=utf-8",
+      });
+    });
+    await page.addInitScript(
+      ({ state, fontSize }) => {
+        localStorage.setItem("lcode-ui-font-size-px", String(fontSize));
+        window.__dialogActions = [];
+        window.__dialogHeights = [];
+        window.desktopDialog = {
+          getInitialState: async () => state,
+          onState: (listener) => {
+            window.__pushDialogState = listener;
+            return () => delete window.__pushDialogState;
+          },
+          dispatch: (action) => window.__dialogActions.push(action),
+          setHeight: (height) => window.__dialogHeights.push(height),
+        };
+      },
+      { state: initialState, fontSize },
     );
-    await page.evaluate((state) => {
-      window.__initialDialogState = state;
-      window.__dialogActions = [];
-      window.__dialogHeights = [];
-    }, initialState);
-    await page.addScriptTag({ content: outputFiles[0].text });
+    await page.goto("http://dialog.test/desktop-dialog.html");
     return { page, errors };
   }
 
-  await t.test("About dialog renders themed Button and closes on click and Escape", async () => {
-    const { page, errors } = await mountDialog({
-      kind: "about",
+  for (const copy of [
+    {
       locale: "zh-CN",
-      applicationName: "LCode Desktop App",
-      appVersion: "5.4.0",
       versionLabel: "版本",
       copyright: "版权所有 © 2026 LCode。",
-      optimizationLine: "已针对 Apple Silicon 优化。",
+      optimizationLine: "",
       okButtonLabel: "确定",
-    });
-    try {
-      const okButton = page.getByRole("button", { name: "确定" });
-      await okButton.waitFor();
-      assert.equal(await okButton.getAttribute("data-slot"), "button");
-      assert.match(await page.getByRole("heading").innerText(), /LCode Desktop App/);
-      await okButton.click();
-      await page.keyboard.press("Escape");
-      assert.deepEqual(await page.evaluate(() => window.__dialogActions), [
-        { type: "close" },
-        { type: "close" },
-      ]);
-      assert.deepEqual(errors, []);
-    } finally {
-      await page.close();
-    }
-  });
+      fontSize: 14,
+    },
+    {
+      locale: "en-US",
+      versionLabel: "version",
+      copyright: "Copyright © 2026 LCode.",
+      optimizationLine: "Optimized for Apple Silicon.",
+      okButtonLabel: "OK",
+      fontSize: 20,
+    },
+  ]) {
+    await t.test(
+      `About dialog keeps the logo square and the button below the text (${copy.locale})`,
+      async () => {
+        const { fontSize, ...labels } = copy;
+        const { page, errors } = await mountDialog(
+          {
+            kind: "about",
+            applicationName: "LCode Desktop App",
+            appVersion: "5.4.0",
+            ...labels,
+          },
+          fontSize,
+        );
+        try {
+          const okButton = page.getByRole("button", { name: labels.okButtonLabel });
+          await okButton.waitFor();
+          assert.equal(await okButton.getAttribute("data-slot"), "button");
+          assert.match(await page.getByRole("heading").innerText(), /LCode Desktop App/);
+          const logo = await page
+            .getByRole("dialog")
+            .locator("img")
+            .evaluate((img) => {
+              const { x, width, height } = img.parentElement.getBoundingClientRect();
+              return { x, width, height };
+            });
+          const button = await okButton.boundingBox();
+          const copyright = await page.getByText(labels.copyright).boundingBox();
+          const viewport = page.viewportSize();
+          assert.equal(
+            await okButton.evaluate((element) => element === document.activeElement),
+            true,
+          );
+          assert.equal(
+            await page
+              .getByRole("heading")
+              .evaluate((heading) => getComputedStyle(heading).fontSize),
+            `${fontSize}px`,
+          );
+          assert.equal(viewport.height - button.y - button.height, 16);
+          assert.equal(button.x + button.width / 2, viewport.width / 2);
+          assert.ok(button.y - copyright.y - copyright.height >= 16);
+          assert.equal(logo.x + logo.width / 2, viewport.width / 2);
+          assert.equal(logo.width, logo.height);
+          assert.equal(logo.width, 52);
+          await okButton.click();
+          await page.keyboard.press("Escape");
+          assert.deepEqual(await page.evaluate(() => window.__dialogActions), [
+            { type: "close" },
+            { type: "close" },
+          ]);
+          assert.deepEqual(errors, []);
+        } finally {
+          await page.close();
+        }
+      },
+    );
+  }
 
   await t.test(
     "Endpoint prompt uses shared Input/Label/Button and submits or cancels via IPC",

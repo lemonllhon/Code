@@ -27,27 +27,27 @@ export function DesktopAboutDialogView({
   return (
     <main
       aria-label={`${state.applicationName} About Window`}
-      className="flex h-full w-full select-none items-center justify-center bg-surface text-foreground"
+      className="h-full select-none bg-surface text-foreground"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="about-title"
-        className="flex h-[280px] w-full max-w-[256px] flex-col px-4 pt-5 pb-3.5 [-webkit-app-region:drag]"
+        className="flex h-full flex-col gap-4 p-4 [app-region:drag]"
       >
-        <div className="mx-auto min-h-0 w-full max-w-[222px] flex-1">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-center">
           <div
             aria-hidden="true"
-            className="flex size-[52px] items-center justify-center rounded-xl border border-white/10 bg-gradient-to-b from-black to-neutral-900 shadow-md"
+            className="mx-auto mt-auto flex size-13 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-gradient-to-b from-black to-neutral-900 shadow-md"
           >
             <LCodeAboutLogo className="size-8" />
           </div>
-          <h1 id="about-title" className="mt-5 text-ui-base font-bold leading-snug text-foreground">
+          <h1 id="about-title" className="mt-4 text-ui-base font-bold leading-snug text-foreground">
             {state.applicationName}
             <br />
             {state.versionLabel} {state.appVersion}
           </h1>
-          <div className="mt-6 flex flex-col gap-3.5 text-ui-sm leading-snug text-foreground-subtle">
+          <div className="mt-4 mb-auto flex flex-col gap-2 text-ui-sm leading-snug text-foreground-subtle">
             {state.optimizationLine ? <div>{state.optimizationLine}</div> : null}
             <div>{state.copyright}</div>
           </div>
@@ -55,7 +55,7 @@ export function DesktopAboutDialogView({
         <Button
           type="button"
           autoFocus
-          className="h-9 w-full rounded-full [-webkit-app-region:no-drag]"
+          className="min-h-9 w-full rounded-full [app-region:no-drag]"
           onClick={() => onAction({ type: "close" })}
         >
           {state.okButtonLabel}

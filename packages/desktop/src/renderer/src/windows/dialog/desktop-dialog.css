@@ -1,0 +1,4 @@
+@import "@lcode/ui/styles.css";
+
+/* 共享样式只扫描 UI 包，独立弹窗需显式纳入扫描，否则图标和布局尺寸会在构建时丢失。 */
+@source "./DesktopDialogViews.tsx";
