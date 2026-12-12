@@ -1,6 +1,7 @@
 import { readAntigravityAccountIssue } from "@lcode/shared";
 import type { ProviderAccount } from "@lcode/shared";
 import { useState } from "react";
+import { FolderInput } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Switch } from "@/components/ui/switch.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
@@ -9,6 +10,7 @@ import { useProviderAccounts } from "@/features/settings/providers/hooks/useProv
 import { getProviderAccountDependencyError } from "@/features/settings/providers/model/providerAccountErrors.js";
 import { ProviderAuthorizationForm } from "./ProviderAuthorizationForm.js";
 import { ProviderQuotaCard } from "@/features/settings/usage-stats/ProviderQuotaCard.js";
+import { OAuthPluginCard } from "./OAuthPluginCard.js";
 import { ProviderAccountAvatar } from "./ProviderAccountAvatar.js";
 import { providerPickerCardClassName } from "./providerPickerCard.js";
 import {
@@ -40,37 +42,69 @@ export function ProviderAccountsPanel({
     );
   return (
     <div className="min-w-0 space-y-5" data-testid="provider-accounts-panel">
-      <p className="text-ui-base text-foreground-subtle">{message("description")}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="min-w-0 flex-1 basis-72 text-ui-base text-foreground-subtle">
+          {message("description")}
+        </p>
+        {accounts.canManagePlugins ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={accounts.busy !== null}
+            onClick={() => void accounts.importPlugin()}
+          >
+            <FolderInput aria-hidden="true" />
+            {message(accounts.busy === "plugin-import" ? "plugin.importing" : "plugin.import")}
+          </Button>
+        ) : null}
+      </div>
+      {accounts.pluginError ? (
+        <p role="alert" className="text-ui-base text-destructive">
+          {message(`plugin.${accounts.pluginError}`)}
+        </p>
+      ) : null}
       <ProviderAccountsStatus accounts={accounts} />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" aria-label={message("channels")}>
-        {accounts.view?.channels.map((item) => {
-          const count = accounts.view!.accounts.filter(
-            (account) => account.channelId === item.id,
-          ).length;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              data-testid={`oauth-channel-${item.id}`}
-              aria-haspopup="dialog"
-              className={providerPickerCardClassName}
-              onClick={() => onManageChannel(item.id)}
-            >
-              <ProviderAccountAvatar channelId={item.id} name={item.name} />
-              <span className="min-w-0 flex-1 break-words">
-                <span className="block font-medium">{item.name}</span>
-                {channelDescriptions[item.id] ? (
-                  <span className="mt-1 block text-ui-sm text-foreground-subtle">
-                    {message(channelDescriptions[item.id]!)}
-                  </span>
-                ) : null}
-              </span>
-              <span className="shrink-0 text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "settings.oauth.accountCount" }, { count })}
-              </span>
-            </button>
-          );
-        })}
+        {accounts.view?.channels
+          .toSorted((a, b) => Number(Boolean(b.pluginVersion)) - Number(Boolean(a.pluginVersion)))
+          .map((item) => {
+            const count = accounts.view!.accounts.filter(
+              (account) => account.channelId === item.id,
+            ).length;
+            if (item.pluginVersion)
+              return (
+                <OAuthPluginCard
+                  key={item.id}
+                  channel={item}
+                  count={count}
+                  accounts={accounts}
+                  onManageChannel={onManageChannel}
+                />
+              );
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`oauth-channel-${item.id}`}
+                aria-haspopup="dialog"
+                className={providerPickerCardClassName}
+                onClick={() => onManageChannel(item.id)}
+              >
+                <ProviderAccountAvatar channelId={item.id} name={item.name} />
+                <span className="min-w-0 flex-1 break-words">
+                  <span className="block font-medium">{item.name}</span>
+                  {channelDescriptions[item.id] ? (
+                    <span className="mt-1 block text-ui-sm text-foreground-subtle">
+                      {message(channelDescriptions[item.id]!)}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="shrink-0 text-ui-sm text-foreground-subtle">
+                  {intl.formatMessage({ id: "settings.oauth.accountCount" }, { count })}
+                </span>
+              </button>
+            );
+          })}
       </div>
     </div>
   );

@@ -4,7 +4,7 @@ import {
 } from "./provider-authorization-diagnostic-fixture.js";
 import type { ProxyProfile } from "@lcode/shared";
 import { applyProxyFixtureView, createProxyFixtureMethods } from "./provider-proxy-fixture.js";
-import { fixtureAuthorizationChannels } from "./provider-authorization-catalog.js";
+import * as catalog from "./provider-authorization-catalog.js";
 import { createCheckinFixture } from "./provider-checkin-fixture.js";
 import type {
   ProviderAccount,
@@ -27,6 +27,7 @@ const settingsListeners = new Set<(view: ProviderSettingsView) => unknown>();
 export const navigationScenario = new URLSearchParams(location.search).has("navigation");
 export const scrollScenario = new URLSearchParams(location.search).has("scroll");
 export const fixture = {
+  ...catalog.oauthPluginFixture,
   accounts: [] as ProviderAccount[],
   opened: [] as string[],
   cancelled: [] as string[],
@@ -73,11 +74,7 @@ if (navigationScenario) {
   accountNumber = fixture.accounts.length;
 }
 const attempts = new Map<string, ProviderAuthorization>();
-const view = (): ProviderAccountView => ({
-  revision,
-  channels: fixtureAuthorizationChannels,
-  accounts: fixture.accounts,
-});
+const view = (): ProviderAccountView => ({ revision, ...catalog.fixtureChannelView(fixture) });
 function publish() {
   revision++;
   const next = view();
@@ -91,6 +88,7 @@ export const service: IProviderAccountService = {
     return { dispose: () => listeners.delete(listener) };
   },
   getView: async () => view(),
+  ...catalog.createPluginMethods(fixture, publish),
   ...createCheckinFixture(fixture, publish),
   getQuota: async (connectionId) => ({
     connectionId,

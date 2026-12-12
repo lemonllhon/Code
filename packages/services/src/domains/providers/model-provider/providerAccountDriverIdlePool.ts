@@ -135,18 +135,19 @@ export class ProviderAccountDriverIdlePool {
 export async function buildProviderAccountView(options: {
   revision: () => number;
   definitions: readonly { id: string; name: string }[];
-  channelsPromise?: Promise<readonly import("@lcode/shared").ProviderAccountChannel[]>;
+  channels?: readonly import("@lcode/shared").ProviderAccountChannel[];
+  canManageOAuthPlugins?: boolean;
   readStored: () => Promise<readonly StoredAccount[]>;
   isCheckinRunning: (connectionId: string) => boolean;
 }): Promise<ProviderAccountView> {
-  const channels = options.channelsPromise
-    ? await options.channelsPromise
-    : options.definitions.map((channel) => ({ ...channel, methods: [] }));
+  const channels =
+    options.channels ?? options.definitions.map((channel) => ({ ...channel, methods: [] }));
   // 读取前冻结版本，旧快照不能冒用渠道初始化期间产生的新版本覆盖新视图。
   const revision = options.revision();
   const stored = await options.readStored();
   return {
     revision,
+    ...(options.canManageOAuthPlugins ? { canManageOAuthPlugins: true } : {}),
     channels,
     accounts: stored.map((account) =>
       projectProviderAccount(account, options.isCheckinRunning(account.connectionId)),

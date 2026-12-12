@@ -1,8 +1,5 @@
-import {
-  PROVIDER_AUTH_CHANNELS,
-  loadProviderAuthChannels,
-  type StoredAccount,
-} from "./providerAccountStoreSchema.js";
+import { ProviderAccountChannels } from "./providerAccountChannels.js";
+import type { StoredAccount } from "./providerAccountStoreSchema.js";
 import { executeProviderAccountPool } from "./providerAccountPool.js";
 import {
   resolveProviderAccountRequestAuth,
@@ -27,17 +24,15 @@ import {
   ProviderAccountInflightTracker,
   buildProviderAccountView,
   collectDisposableAccountDrivers,
-  probeSingleChannelCheckinSupport,
 } from "./providerAccountDriverIdlePool.js";
 import { startProviderAccountAuthorization } from "./providerAccountAuthorizationStart.js";
 import type {
-  ProviderAccountChannel,
   ProviderAccountView,
   ProviderAuthorization,
   ProviderRoutingPolicy,
   StartProviderAuthorization,
 } from "@lcode/shared";
-import { createAuthDriver, type AuthDriver, type AuthDriverFactory } from "@lcode/provider-node";
+import type { AuthDriverNetworkOptions, AuthDriver, AuthDriverFactory } from "@lcode/provider-node";
 import {
   registerProviderAccountBackupPort,
   exportProviderBackupAccounts,
@@ -70,6 +65,8 @@ export interface ProviderAccountsOptions {
   lockPath: string;
   watchFile?: string;
   factory?: AuthDriverFactory;
+  oauthPluginRoot?: string;
+  network?: (channelId: string) => AuthDriverNetworkOptions;
   channels?: readonly { id: string; name: string }[];
   driverIdleTimeoutMs?: number;
 }
@@ -114,15 +111,26 @@ export class ProviderAccounts implements IProviderAccountService {
       if (ticket.routingInvocation) this.#routing.observeUsage(ticket.routingInvocation, usage);
     },
   );
-  #channels?: Promise<readonly ProviderAccountChannel[]>;
+  readonly #channels: ProviderAccountChannels;
   #revision = 0;
   #disposed = false;
   readonly #storage: ProviderAccountStorage;
-  readonly #factory: AuthDriverFactory;
   readonly #watcher: { ready: Promise<void>; dispose: () => void };
   #publishedSignature?: string;
   constructor(private readonly options: ProviderAccountsOptions) {
-    this.#factory = options.factory ?? createAuthDriver;
+    this.#channels = new ProviderAccountChannels(
+      options,
+      this.#driverCleanup,
+      async (removed) => {
+        this.#revision++;
+        for (const [driver, controller] of this.#starting) if (removed(driver)) controller.abort();
+        for (const [key, attempt] of this.#attempts)
+          if ("challenge" in attempt && removed(attempt.driver))
+            await this.cancelAuthorization(key);
+        for (const [id, driver] of this.#drivers) if (removed(driver)) await this.#retire(id);
+      },
+      () => this.#publish(true),
+    );
     this.#driverIdle = new ProviderAccountDriverIdlePool(this.#drivers, {
       timeoutMs: options.driverIdleTimeoutMs,
       isClosed: () => this.#disposed,
@@ -144,7 +152,7 @@ export class ProviderAccounts implements IProviderAccountService {
       publish: (silent) => this.#publish(silent),
       invalidateQuota: (id) => this.#quotas.invalidate(id),
       refreshCatalog: (id) => this.#catalogs.refreshAfterChange(id),
-      supportsCheckin: (id) => this.#supportsCheckin(id),
+      supportsCheckin: (id) => this.#channels.supportsCheckin(id),
       activityChanged: () => void this.#revision++,
     });
     this.#checkins.start();
@@ -177,37 +185,26 @@ export class ProviderAccounts implements IProviderAccountService {
   getRoutingDiagnostics = (channelId: string) =>
     readOAuthRoutingDiagnosticsSummary(this.#routing, this.options.readRouting, channelId);
 
-  #definitions = () => this.options.channels ?? PROVIDER_AUTH_CHANNELS;
   async #readView(loadChannels: boolean): Promise<ProviderAccountView> {
     await this.#watcher.ready;
-    const definitions = this.#definitions();
-    if (loadChannels && !this.#channels && !this.#disposed)
-      this.#channels = this.#driverCleanup.construct(() =>
-        loadProviderAuthChannels(definitions, this.#factory, (d) =>
-          this.#driverCleanup.retireInBackground(d, "channel-discovery"),
-        ),
-      );
+    const channels = await this.#channels.channels(loadChannels);
     return buildProviderAccountView({
       revision: () => this.#revision,
-      definitions,
-      channelsPromise: this.#channels,
+      definitions: this.#channels.definitions,
+      channels,
+      canManageOAuthPlugins: this.#channels.enabled,
       readStored: () => this.#storage.read(),
       isCheckinRunning: (id) => this.#checkins.isRunning(id),
     });
   }
   getView = () => this.#readView(true);
-  async #supportsCheckin(id: string): Promise<boolean> {
-    if (this.#channels)
-      return (await this.#channels).some((c) => c.id === id && c.checkinSupported);
-    if (this.#disposed) return false;
-    return this.#driverCleanup.construct(() =>
-      probeSingleChannelCheckinSupport({
-        channelId: id,
-        definitions: this.#definitions(),
-        factory: this.#factory,
-        retire: (d) => this.#driverCleanup.retireInBackground(d, "channel-discovery"),
-      }),
-    );
+  async importOAuthPlugin(ticket: string) {
+    await this.#channels.install(ticket);
+    return this.#publish();
+  }
+  async removeOAuthPlugin(id: string) {
+    await this.#channels.remove(id, () => removeStoredChannelAccounts(this.#removalDeps(), id));
+    return this.#publish();
   }
   async #publish(silent = false): Promise<ProviderAccountView> {
     const view = await this.#readView(!silent);
@@ -215,12 +212,13 @@ export class ProviderAccounts implements IProviderAccountService {
     return view;
   }
   async startAuthorization(input: StartProviderAuthorization): Promise<ProviderAuthorization> {
+    await this.#channels.refresh();
     return startProviderAccountAuthorization(
       {
         ready: this.#watcher.ready,
         closed: () => this.#disposed,
-        channels: this.options.channels ?? PROVIDER_AUTH_CHANNELS,
-        factory: this.#factory,
+        channels: this.#channels.definitions,
+        factory: this.#channels.factory,
         cleanup: this.#driverCleanup,
         hostId: () => this.#storage.hostId(),
         starting: this.#starting,
@@ -250,9 +248,8 @@ export class ProviderAccounts implements IProviderAccountService {
     await completeProviderAccountAuthorization(
       {
         closed: () => this.#disposed,
-        channel: (id) =>
-          (this.options.channels ?? PROVIDER_AUTH_CHANNELS).find((channel) => channel.id === id)!,
-        mutate: (update) => this.#mutate(update),
+        channel: (id) => this.#channels.definitions.find((channel) => channel.id === id)!,
+        mutate: (update) => this.#channels.commit(attempt.driver, () => this.#mutate(update)),
         rollback: async (update) => {
           this.#publishedSignature = await this.#storage.mutate(update);
         },
@@ -282,14 +279,14 @@ export class ProviderAccounts implements IProviderAccountService {
     attempt.controller.abort();
     attempt.challenge.cancel?.();
     attempt.view = { ...attempt.view, status: "cancelled" };
-    await attempt.driver.dispose?.();
+    await this.#driverCleanup.retire(attempt.driver);
     return { ...attempt.view };
   }
   async #driver(account: StoredAccount): Promise<AuthDriver> {
     let driver = this.#drivers.get(account.connectionId);
     if (!driver) {
       driver = await this.#driverCleanup.constructDriver({
-        create: () => this.#factory(account.channelId),
+        create: () => this.#channels.factory(account.channelId),
         closed: () => this.#disposed,
         validate: async () =>
           (await this.#storage.read()).some(
@@ -343,15 +340,14 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#quotas.invalidate(id);
     this.#inflight.abort(id);
   }
-  async #retireCommittedAccountDriver(id: string): Promise<void> {
+  readonly #retire = async (id: string): Promise<void> => {
     const driver = this.#driverIdle.replace(id);
     this.#abort(id);
     // 清理已删除账号的调度阻断/冷却与会话偏好缓存，防止诊断计数和路由内存泄漏。
     this.#routing.forgetAccount(id);
     forgetAccountPreferences(this.#operations.preferred, id);
     if (driver) await this.#driverCleanup.retireInBackground(driver, "account-change");
-  }
-  readonly #retire = (id: string) => this.#retireCommittedAccountDriver(id);
+  };
   #removalDeps = () => ({
     mutate: (u: (accounts: StoredAccount[]) => void) => this.#mutate(u),
     retireDriver: this.#retire,
@@ -367,15 +363,18 @@ export class ProviderAccounts implements IProviderAccountService {
   setAccountEnabled = async (id: string, enabled: boolean) => (
     await setStoredAccountEnabled(this.#removalDeps(), id, enabled), this.#publish()
   );
-  readonly readAccounts = () => this.#storage.readPublic();
-  readonly readAccountsSnapshot = () => this.#storage.readPublicSnapshot();
+  readonly readAccounts = async () => (await this.readAccountsSnapshot()).accounts;
+  readonly readAccountsSnapshot = async () => {
+    await this.#channels.refresh();
+    return this.#storage.readPublicSnapshot();
+  };
   async #replaceBackupAccounts(input: StoredAccount[]): Promise<void> {
     await replaceProviderBackupAccounts(input, (u) => this.#mutate(u), this.#retire);
   }
   publishBackupAccounts = () => this.#publish();
   channelName(id: string): string {
     id = normalizeProviderAuthChannelId(id);
-    return this.#definitions().find((channel) => channel.id === id)?.name ?? id;
+    return this.#channels.definitions.find((channel) => channel.id === id)?.name ?? id;
   }
   readonly resolveRequestAuth = (...args: ProviderAccountRequestAuthArgs) =>
     resolveProviderAccountRequestAuth(this.#storage, this.#routing, this.#transport, ...args);
@@ -387,6 +386,7 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#checkins.dispose();
     this.#catalogs.dispose();
     this.#watcher.dispose();
+    this.#channels.dispose();
     const drivers = collectDisposableAccountDrivers({
       drivers: this.#drivers.values(),
       starting: this.#starting,

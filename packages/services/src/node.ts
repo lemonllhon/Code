@@ -14,8 +14,17 @@ export {
   disposeResourceSteps,
 } from "#src/foundation/lifecycle/serviceResourceLifecycle.js";
 import { createProjectPromptResolver } from "#src/domains/session/agent-host/projectPromptHost.js";
-export { attachProjectPromptSettingsRelay, createProjectPromptSettingsRelay, PROJECT_PROMPT_SETTINGS_CHANNEL, type ProjectPromptSettingsRelay } from "#src/domains/session/agent-host/projectPromptHost.js";
-export { installProjectNativeRoutingOwner, prepareNativeProjectContext, getProjectNativeRoutingOwner } from "#src/domains/session/agent-host/projectNativeOwner.js";
+export {
+  attachProjectPromptSettingsRelay,
+  createProjectPromptSettingsRelay,
+  PROJECT_PROMPT_SETTINGS_CHANNEL,
+  type ProjectPromptSettingsRelay,
+} from "#src/domains/session/agent-host/projectPromptHost.js";
+export {
+  installProjectNativeRoutingOwner,
+  prepareNativeProjectContext,
+  getProjectNativeRoutingOwner,
+} from "#src/domains/session/agent-host/projectNativeOwner.js";
 /* eslint-disable max-lines -- host process 服务注册和启动装配需要集中维护，拆散后会更难追踪依赖注入顺序 */
 // Node.js service implementations — NOT safe to import in browser code
 import { readFileSync } from "node:fs";
@@ -1642,24 +1651,11 @@ export function createLocalServices(options: {
       credentials: credentialService,
       lockPath: join(resolveAppConfigDir(), "oauth-provider-accounts"),
       watchFile: join(resolveAppConfigDir(), "credentials.json"),
-      factory: (channelId) =>
-        createAuthDriver(channelId, {
-          resolveNetwork: async () => {
-            const [config, settings] = await Promise.all([
-              providerConfigRuntime.configService.read(),
-              settingService.get(),
-            ]);
-            return resolveProviderNetworkOptions(
-              config.personalProviders.get(oauthProviderId(channelId))?.network,
-              {
-                httpProxy: settings.httpProxy,
-                noProxy: settings.httpProxyNoProxy,
-                caCertPath: settings.httpProxyCaCertPath,
-              },
-              config.proxyProfiles,
-            );
-          },
-        }),
+      oauthPluginRoot:
+        options.serviceAuthorityMode === "desktop-local"
+          ? join(resolveAppConfigDir(), "oauth-plugins")
+          : undefined,
+      network: providerAccountNetwork(providerConfigRuntime.configService, settingService),
     });
   const combinedAccountProviderSource = createProviderAccountsSource(
     accountProviderConfigSource,
@@ -2249,7 +2245,11 @@ export function createLocalServices(options: {
     workspaceFileSearchFilter: options?.workspaceFileSearchFilter,
   });
   const lcodeAgentService = createLCodeAgentService({
-    resolveProjectPromptConfig: createProjectPromptResolver(fileService, settingService, isDesktopAttachedRemote ? () => services : undefined),
+    resolveProjectPromptConfig: createProjectPromptResolver(
+      fileService,
+      settingService,
+      isDesktopAttachedRemote ? () => services : undefined,
+    ),
     resolveGitCredential: createHostGitCredentialResolver(gitManagementOwner, gitSourceDirectories),
     resolveGitContext: createHostGitContextProvider(gitManagementOwner, gitSourceDirectories),
     resolveGitAccount: createHostGitAccountOperator(gitManagementOwner, gitSourceDirectories),
@@ -2938,7 +2938,7 @@ import {
   ProviderAccounts,
   getProviderAccountBackupPort,
 } from "#src/domains/providers/model-provider/providerAccounts.js";
-import { createAuthDriver, resolveProviderNetworkOptions } from "@lcode/provider-node";
+import { providerAccountNetwork } from "#src/domains/providers/model-provider/providerAccountNetwork.js";
 import { IProviderAccountService } from "#src/domains/providers/model-provider/providerAccountService.js";
 import {
   createProviderAccountsSource,

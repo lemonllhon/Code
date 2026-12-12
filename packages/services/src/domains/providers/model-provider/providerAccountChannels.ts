@@ -1,0 +1,224 @@
+import { randomUUID } from "node:crypto";
+import { readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import { atomicWritePrivateTextFile, withFileLock } from "@lcode/shared/node";
+import {
+  createAuthDriver,
+  createLocalOAuthDriver,
+  type AuthDriver,
+  type AuthDriverFactory,
+} from "@lcode/provider-node";
+import type { ProviderAccountChannel } from "@lcode/shared";
+import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
+import { consumeOAuthPlugin, oauthManifest, writeOAuthPlugin } from "./oauthPluginPackage.js";
+import { loadProviderAuthChannels, PROVIDER_AUTH_CHANNELS } from "./providerAccountStoreSchema.js";
+import { watchProviderAccountStorage } from "./providerAccountStorage.js";
+import type { ProviderAccountsOptions } from "./providerAccounts.js";
+import type { ProviderAccountDriverCleanup } from "./providerAccountDriverCleanup.js";
+import { probeSingleChannelCheckinSupport } from "./providerAccountDriverIdlePool.js";
+
+const installations = z.array(
+  z.strictObject({ generation: z.string().uuid(), manifest: oauthManifest }),
+);
+type Installation = z.infer<typeof installations>[number];
+const channelId = (item: Installation) => `plugin-${item.manifest.id}`;
+const unavailable = () => new Error("OAUTH_PLUGIN_UNAVAILABLE");
+const log = createServiceLogger("oauth-plugins");
+
+/** ProviderAccounts 的渠道发现缓存。只在本地 Host 装配可执行目录，任何 RPC 都不能指定代码路径。 */
+export class ProviderAccountChannels {
+  readonly #index?: string;
+  readonly #watcher;
+  readonly #owners = new WeakMap<AuthDriver, Installation>();
+  #installed: Installation[] = [];
+  #version = 0;
+  #reading: Promise<void> = Promise.resolve();
+  #builtins?: Promise<readonly ProviderAccountChannel[]>;
+  #plugins?: Promise<readonly ProviderAccountChannel[]>;
+  #closed = false;
+  constructor(
+    private readonly options: ProviderAccountsOptions,
+    private readonly cleanup: ProviderAccountDriverCleanup,
+    private readonly changed: (removed: (driver: AuthDriver) => boolean) => Promise<void>,
+    private readonly notify: () => Promise<unknown>,
+  ) {
+    if (options.oauthPluginRoot) this.#index = join(options.oauthPluginRoot, "installed.json");
+    this.#watcher = watchProviderAccountStorage(this.#index, async (signal) => {
+      if (!signal.aborted && (await this.refresh())) await this.notify();
+    });
+  }
+  get enabled() {
+    return Boolean(this.#index);
+  }
+  get builtins() {
+    return this.options.channels ?? PROVIDER_AUTH_CHANNELS;
+  }
+  get external() {
+    return this.#installed.map((item) => ({
+      id: channelId(item),
+      name: item.manifest.name,
+      pluginVersion: item.manifest.version,
+    }));
+  }
+  get definitions() {
+    return [...this.builtins, ...this.external];
+  }
+  async #read() {
+    try {
+      return installations.parse(JSON.parse(await readFile(this.#index!, "utf8")));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw unavailable();
+    }
+  }
+  async refresh() {
+    if (!this.#index || this.#closed) return;
+    await this.#watcher.ready;
+    let updated = false;
+    const run = async () => {
+      let next: Installation[];
+      try {
+        next = await this.#read();
+      } catch {
+        log.warn(undefined, "OAuth plugin index unavailable");
+        next = [];
+      }
+      if (this.#closed || JSON.stringify(next) === JSON.stringify(this.#installed)) return;
+      updated = true;
+      this.#installed = next;
+      this.#version++;
+      this.#plugins = undefined;
+      await this.changed((driver) => {
+        const owner = this.#owners.get(driver);
+        return !!owner && !next.some((item) => item.generation === owner.generation);
+      });
+    };
+    this.#reading = this.#reading.then(run, run);
+    await this.#reading;
+    return updated;
+  }
+  async #load(item: Installation) {
+    const path = join(this.options.oauthPluginRoot!, item.generation, item.manifest.entry);
+    const driver = await createLocalOAuthDriver(path, this.options.network?.(channelId(item)));
+    this.#owners.set(driver, item);
+    return driver;
+  }
+  readonly factory: AuthDriverFactory = async (id) => {
+    if (!id.startsWith("plugin-"))
+      return this.options.factory?.(id) ?? createAuthDriver(id, this.options.network?.(id));
+    await this.refresh();
+    const item = this.#installed.find((item) => channelId(item) === id);
+    if (!item) throw unavailable();
+    const driver = await this.#load(item);
+    if (
+      this.#closed ||
+      !this.#installed.some((current) => current.generation === item.generation)
+    ) {
+      await this.cleanup.retire(driver);
+      throw unavailable();
+    }
+    return driver;
+  };
+  #probe(definitions: readonly { id: string; name: string }[]) {
+    return this.cleanup.construct(() =>
+      loadProviderAuthChannels(definitions, this.factory, (d) =>
+        this.cleanup.retireInBackground(d, "channel-discovery"),
+      ),
+    );
+  }
+  async channels(load: boolean): Promise<readonly ProviderAccountChannel[] | undefined> {
+    await this.refresh();
+    if (!this.#builtins && (!load || this.#closed)) return;
+    this.#builtins ??= this.#probe(this.builtins);
+    const builtins = await this.#builtins;
+    while (!this.#closed && this.#installed.length) {
+      const version = this.#version;
+      const plugins = await (this.#plugins ??= this.#probe(this.external));
+      if (version === this.#version) return [...builtins, ...plugins];
+    }
+    return builtins;
+  }
+  async supportsCheckin(id: string) {
+    if (this.#builtins)
+      return (await this.channels(false))?.some((c) => c.id === id && c.checkinSupported) ?? false;
+    if (this.#closed) return false;
+    await this.refresh();
+    return this.cleanup.construct(() =>
+      probeSingleChannelCheckinSupport({
+        channelId: id,
+        definitions: this.definitions,
+        factory: this.factory,
+        retire: (d) => this.cleanup.retireInBackground(d, "channel-discovery"),
+      }),
+    );
+  }
+  /** 授权实际提交与卸载共用跨窗口锁，旧目录的 challenge 即使在重装后完成也不得写回。 */
+  async commit(driver: AuthDriver, write: () => Promise<void>) {
+    const owner = this.#owners.get(driver);
+    if (!owner) return write();
+    return withFileLock(this.#index!, async () => {
+      if (!(await this.#read()).some((item) => item.generation === owner.generation))
+        throw unavailable();
+      return write();
+    });
+  }
+  async install(ticket: string) {
+    const root = this.options.oauthPluginRoot,
+      index = this.#index;
+    if (!root || !index || this.#closed) throw unavailable();
+    await withFileLock(index, async () => {
+      const snapshot = await consumeOAuthPlugin(root, ticket);
+      const item = { generation: randomUUID(), manifest: snapshot.manifest };
+      const current = await this.#read();
+      const id = channelId(item);
+      if (
+        current.some((row) => channelId(row) === id) ||
+        this.builtins.some((row) => row.id === id)
+      )
+        throw new Error("OAUTH_PLUGIN_DUPLICATE");
+      const dir = join(root, item.generation);
+      try {
+        await writeOAuthPlugin(dir, snapshot);
+        await this.cleanup.construct(async () => {
+          const driver = await this.#load(item);
+          try {
+            if (!driver.routingSingleAttempt || !(await driver.methods()).length)
+              throw unavailable();
+          } finally {
+            await this.cleanup.retire(driver);
+          }
+        });
+        if (this.#closed) throw unavailable();
+        await atomicWritePrivateTextFile(index, JSON.stringify([...current, item]));
+      } catch {
+        await rm(dir, { recursive: true, force: true });
+        throw new Error("OAUTH_PLUGIN_INVALID");
+      }
+    });
+    await this.refresh();
+  }
+  async remove(id: string, clear: () => Promise<unknown>) {
+    const index = this.#index;
+    if (!index || this.#closed || typeof id !== "string") throw unavailable();
+    await withFileLock(index, async () => {
+      const current = await this.#read();
+      const item = current.find((row) => channelId(row) === id);
+      if (!item) throw unavailable();
+      await clear();
+      await atomicWritePrivateTextFile(
+        index,
+        JSON.stringify(current.filter((row) => row !== item)),
+      );
+      await rm(join(this.options.oauthPluginRoot!, item.generation), {
+        recursive: true,
+        force: true,
+      });
+    });
+    await this.refresh();
+  }
+  dispose() {
+    this.#closed = true;
+    this.#watcher.dispose();
+  }
+}

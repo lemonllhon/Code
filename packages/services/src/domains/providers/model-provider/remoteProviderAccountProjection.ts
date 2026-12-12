@@ -54,6 +54,7 @@ export function projectCanonicalAuthorization(view: ProviderAuthorization): Prov
 
 /** 仅投影 owner 已发布的公开事实；同一连接和渠道去重时以新名称条目为准。 */
 export function projectCanonicalView(view: ProviderAccountView): ProviderAccountView {
+  if (view.canManageOAuthPlugins) view = { ...view, canManageOAuthPlugins: false };
   if (
     !view.channels.some((channel) => channel.id === "agy-cli") &&
     !view.accounts.some((account) => account.channelId === "agy-cli")

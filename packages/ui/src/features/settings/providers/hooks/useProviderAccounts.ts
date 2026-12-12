@@ -31,6 +31,9 @@ export function useProviderAccounts() {
   const [authorization, setAuthorization] = useState<ProviderAuthorization | null>(null);
   const [loading, setLoading] = useState(Boolean(service));
   const [busy, setBusy] = useState<string | null>(null);
+  const [pluginError, setPluginError] = useState<
+    "duplicate" | "importError" | "removeError" | null
+  >(null);
   const [error, setError] = useState<
     "load" | "action" | ReturnType<typeof getProviderAccountDependencyError>
   >(null);
@@ -78,6 +81,7 @@ export function useProviderAccounts() {
     scopeRef.current = scope;
     setAuthorization(null);
     setBusy(null);
+    setPluginError(null);
     setError(null);
     const subscription = service?.onDidChange((view) => commit(scope, view));
     void refresh();
@@ -262,7 +266,8 @@ export function useProviderAccounts() {
       action: (
         target: IProviderAccountService,
         current: () => boolean,
-      ) => Promise<ProviderAccountView>,
+      ) => Promise<ProviderAccountView | null>,
+      onError?: (cause: unknown) => void,
     ) => {
       const scope = scopeRef.current;
       if (!scope?.service || !isCurrent(scope)) return;
@@ -273,11 +278,14 @@ export function useProviderAccounts() {
       setError(null);
       try {
         const next = await action(scope.service, () => isCurrent(scope));
-        if (!isCurrent(scope)) return;
+        if (!next || !isCurrent(scope)) return;
         commit(scope, next);
         return next;
       } catch (cause) {
-        if (isCurrent(scope)) setError(getProviderAccountDependencyError(cause) ?? "action");
+        if (isCurrent(scope)) {
+          if (onError) onError(cause);
+          else setError(getProviderAccountDependencyError(cause) ?? "action");
+        }
       } finally {
         scope.pendingMutations = Math.max(0, scope.pendingMutations - 1);
         const keyIndex = scope.activeBusyKeys.indexOf(connectionId);
@@ -289,9 +297,45 @@ export function useProviderAccounts() {
     },
     [commit, isCurrent],
   );
+  const view = owned.service === service ? owned.view : null;
+  const canManagePlugins = Boolean(view?.canManageOAuthPlugins && platform.selectOAuthPlugin);
   return {
     available: Boolean(service),
-    view: owned.service === service ? owned.view : null,
+    view,
+    canManagePlugins,
+    pluginError,
+    importPlugin: async () => {
+      if (!canManagePlugins || busy) return;
+      setPluginError(null);
+      return mutate(
+        "plugin-import",
+        async (target, current) => {
+          const ticket = await platform.selectOAuthPlugin?.();
+          // 原生确认期间可能已切换 Host 或离开添加页，旧票据不得交给新服务。
+          if (!ticket || !current()) return null;
+          if (!target.importOAuthPlugin) throw new Error("unsupported");
+          return target.importOAuthPlugin(ticket);
+        },
+        (cause) =>
+          setPluginError(
+            cause instanceof Error && cause.message === "OAUTH_PLUGIN_DUPLICATE"
+              ? "duplicate"
+              : "importError",
+          ),
+      );
+    },
+    removePlugin: async (channelId: string) => {
+      if (!canManagePlugins || busy) return;
+      setPluginError(null);
+      return mutate(
+        "plugin-remove",
+        async (target) => {
+          if (!target.removeOAuthPlugin) throw new Error("unsupported");
+          return target.removeOAuthPlugin(channelId);
+        },
+        () => setPluginError("removeError"),
+      );
+    },
     authorization,
     loading,
     busy,

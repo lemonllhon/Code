@@ -53,6 +53,7 @@ export function createDesktopPlatform(options: {
     },
     createLocalMediaPreviewUrl: buildLocalMediaPreviewUrl,
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
+    selectOAuthPlugin: window.lcode.selectOAuthPlugin,
     selectDirectory: () => window.lcode.selectDirectory(),
     selectDirectories: async () => {
       if (window.lcode.selectDirectories) return window.lcode.selectDirectories();

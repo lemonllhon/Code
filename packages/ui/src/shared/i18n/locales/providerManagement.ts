@@ -1,3 +1,5 @@
+import { oauthPluginsEnUS, oauthPluginsZhCN } from "./oauthPlugins.js";
+
 const zh = {
   privacyProtection: "全局脱敏",
   globalPrivacyHelp:
@@ -356,6 +358,7 @@ const statusBarQuotaEn: Record<string, string> = {
     "Percentages show remaining allowance; reuses the 60s Host cache and can be refreshed manually.",
 };
 export const providerManagementZhCN: Record<string, string> = {
+  ...oauthPluginsZhCN,
   "settings.oauth.checkin.stage.status": "查询签到状态",
   "settings.oauth.checkin.stage.claim": "领取签到积分",
   "settings.oauth.copy.qoderPaidCredits": "免费额度用尽后",
@@ -368,6 +371,7 @@ export const providerManagementZhCN: Record<string, string> = {
   ...statusBarQuotaZh,
 };
 export const providerManagementEnUS: Record<string, string> = {
+  ...oauthPluginsEnUS,
   "settings.oauth.copy.qoderPaidCredits": "When the free allowance is used up",
   "settings.oauth.copy.qoderPaidStop": "Stop",
   "settings.oauth.copy.qoderPaidAllow": "Allow this account to spend Qoder credits",

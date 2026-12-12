@@ -31,3 +31,4 @@ export async function createAuthDriver(
       tracker.authorize(() => owned.authorize(method, inputs, signal, observe), observe),
   };
 }
+export { createLocalOAuthDriver } from "./local-oauth.js";

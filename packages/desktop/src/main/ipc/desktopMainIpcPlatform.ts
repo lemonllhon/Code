@@ -37,6 +37,7 @@ import { registerCuaPipActiveSessionIpc } from "./desktopCuaPipIpc.js";
 import { registerDesktopAppSettingsSyncIpcHandler } from "../lifecycle/desktopImmediateAppSettings.js";
 import { captureWindowScreenshot, openPathInFileManager } from "./desktopMainIpcHelpers.js";
 import { registerDesktopPrintToPdfIpcHandler } from "./desktopPrintToPdf.js";
+import { registerOAuthPluginPicker } from "./oauthPluginPicker.js";
 import { registerDesktopSaveFileIpcHandler } from "./desktopSaveFile.js";
 import { syncWindowControlsOverlayForZoomLevel } from "../windows/desktopWindowButtonPosition.js";
 import {
@@ -114,10 +115,7 @@ export function registerPlatformIpcHandlers(options: {
     const result = await dialog.showOpenDialog({
       properties: ["openDirectory", "createDirectory"],
     });
-    if (result.canceled || result.filePaths.length === 0) {
-      return null;
-    }
-    return result.filePaths[0];
+    return result.canceled ? null : (result.filePaths[0] ?? null);
   });
 
   ipcMain.handle(PlatformChannels.SelectFile, async () => {
@@ -147,6 +145,7 @@ export function registerPlatformIpcHandlers(options: {
     return result.filePaths;
   });
 
+  registerOAuthPluginPicker(options.currentApplicationLocale);
   registerDesktopSaveFileIpcHandler(options.logger);
   registerWallpaperMarketIpc();
   registerPetMarketIpc({

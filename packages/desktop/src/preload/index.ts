@@ -319,7 +319,7 @@ contextBridge.exposeInMainWorld("lcode", {
   /** renderer 日志通过 IPC 传到 main 进程统一存储 */
   log: (level: "info" | "warn" | "error", args: unknown[]) =>
     ipcRenderer.send(PlatformChannels.Log, { level, args }),
-  /** 打开系统目录选择框，返回选中路径或 null */
+  selectOAuthPlugin: () => ipcRenderer.invoke(PlatformChannels.SelectOAuthPlugin),
   selectDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke(PlatformChannels.SelectDirectory),
   selectDirectories: (): Promise<string[]> =>

@@ -4,7 +4,7 @@ import type { HostApiNetworkTransport } from "../network-transport.js";
 /** 原工厂拥有 driver 与注入的网络；不能因一个关闭失败跳过另一个资源。 */
 export async function createOwnedAuthDriver(
   build: () => Promise<AuthDriver>,
-  network?: HostApiNetworkTransport,
+  network?: Pick<HostApiNetworkTransport, "disposeAndWait">,
 ): Promise<AuthDriver> {
   let driver: AuthDriver;
   try {

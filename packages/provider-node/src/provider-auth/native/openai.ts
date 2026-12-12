@@ -221,7 +221,7 @@ export class OpenAIAuthDriver implements AuthDriver {
       },
     });
   }
-  private fresh(context: AuthDriverContext, force = false): Promise<AuthGrant> {
+  fresh(context: AuthDriverContext, force = false): Promise<AuthGrant> {
     return this.refreshOwner.fresh(context, force);
   }
   private async headers(grant: AuthGrant): Promise<Headers> {

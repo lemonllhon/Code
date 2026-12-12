@@ -12,6 +12,8 @@ import { createServiceDescriptor } from "#src/di/descriptors.js";
 export interface IProviderAccountService {
   readonly onDidChange: Event<ProviderAccountView>;
   getView(): Promise<ProviderAccountView>;
+  importOAuthPlugin?(ticket: string): Promise<ProviderAccountView>;
+  removeOAuthPlugin?(channelId: string): Promise<ProviderAccountView>;
   checkinAccount(connectionId: string): Promise<ProviderAccountView>;
   checkinAll(channelId?: string): Promise<ProviderAccountView>;
   setAutomaticCheckin(connectionId: string, enabled: boolean): Promise<ProviderAccountView>;

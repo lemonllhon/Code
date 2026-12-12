@@ -157,6 +157,7 @@ function FixtureApp() {
     ...services,
     providerAccountService: {
       ...service,
+      getView: async () => ({ ...(await service.getView()), canManageOAuthPlugins: false }),
       startAuthorization: async (
         input: Parameters<IProviderAccountService["startAuthorization"]>[0],
       ) => {
@@ -169,6 +170,16 @@ function FixtureApp() {
     <PlatformProvider
       platform={
         {
+          ...(new URLSearchParams(location.search).has("plugins")
+            ? {
+                selectOAuthPlugin: async () =>
+                  fixture.pluginTicket === "defer"
+                    ? new Promise<string>((resolve) => {
+                        fixture.resolvePluginTicket = resolve;
+                      })
+                    : fixture.pluginTicket,
+              }
+            : {}),
           openExternal: (url: string) => {
             fixture.opened.push(url);
           },

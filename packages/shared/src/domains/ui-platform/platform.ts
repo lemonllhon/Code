@@ -590,14 +590,14 @@ export interface IPlatformService {
   /** 写入当前设备剪贴板；手机远控不转发到桌面 Host，能力缺失或权限拒绝必须报错。 */
   writeClipboardText?(text: string): Promise<void>;
 
-  /** 打开系统目录选择框，返回选中路径或 null */
+  /** 原生选择并确认 OAuth 插件，返回一次性安装票据。 */
+  selectOAuthPlugin?(): Promise<string | null>;
   selectDirectory(): Promise<string | null>;
   /** 系统多目录选择；取消返回空数组，旧平台可缺省此能力。 */
   selectDirectories?(): Promise<string[]>;
 
   /** 打开系统文件选择框，返回选中文件路径或 null */
   selectFile(): Promise<string | null>;
-
   /** 打开系统多文件选择框，返回选中的文件路径；取消时返回空数组 */
   selectFiles?(): Promise<string[]>;
 

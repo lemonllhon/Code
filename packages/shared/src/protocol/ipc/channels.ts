@@ -197,7 +197,7 @@ export const PlatformChannels = {
   QuickConversationWindowControl: "lcode:quick-conversation-window-control",
   CloseToolWindow: "lcode:close-tool-window",
   BrowserViewGuestAttached: "lcode:browser-view-guest-attached",
-  /** 打开系统目录选择框 */
+  SelectOAuthPlugin: "lcode:select-oauth-plugin",
   SelectDirectory: "lcode:select-directory",
   SelectDirectories: "lcode:select-directories",
   /** 打开系统文件选择框 */
@@ -700,10 +700,8 @@ export interface PlatformChannelMap {
     request: { webContentsId: number };
     response: void;
   };
-  [PlatformChannels.SelectDirectory]: {
-    request: void;
-    response: string | null;
-  };
+  [PlatformChannels.SelectOAuthPlugin]: { request: void; response: string | null };
+  [PlatformChannels.SelectDirectory]: { request: void; response: string | null };
   [PlatformChannels.SelectDirectories]: {
     request: void;
     response: string[];

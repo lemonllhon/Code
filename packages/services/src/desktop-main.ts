@@ -13,6 +13,7 @@ export {
 } from "#src/foundation/paths.js";
 export { maybeThrowInjectedFsFault } from "#src/foundation/fs/fsFaultInjection.js";
 export { listSSHConfigAliasesFromLocalConfig } from "#src/foundation/system/sshConfigAlias.js";
+export { stageOAuthPlugin } from "#src/domains/providers/model-provider/oauthPluginPackage.js";
 export { createSettingService } from "#src/domains/settings/app-settings/settingService.js";
 export { createCredentialService } from "#src/domains/providers/credential/credentialService.js";
 export {

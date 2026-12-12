@@ -71,6 +71,7 @@ export interface ProviderAccountMethod {
   description?: string;
 }
 export interface ProviderAccountChannel {
+  pluginVersion?: string;
   checkinSupported?: boolean;
   id: string;
   name: string;
@@ -90,6 +91,7 @@ export interface ProviderAccount {
   authorizationStatus?: "expired" | "kept" | "renewed";
 }
 export interface ProviderAccountView {
+  canManageOAuthPlugins?: boolean;
   revision: number;
   channels: readonly ProviderAccountChannel[];
   accounts: readonly ProviderAccount[];

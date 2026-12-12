@@ -375,6 +375,7 @@ nul
 !/apps/lcode-cli/packages/debug/server/
 !/apps/lcode-cli/packages/debug/server/**
 !/packages/web/test/provider-accounts.test.mjs
+!/packages/web/test/provider-oauth-plugins.test.mjs
 !/packages/web/test/provider-accounts-model-cases.mjs
 !/packages/web/test/model-provider-scroll.test.mjs
 !/packages/web/test/fixtures/provider-accounts.html
