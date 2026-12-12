@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { projectCombinationId, type LspServer } from "@lcode/shared";
 import { WorkspaceSidebarFooter } from "@/features/sidebar/WorkspaceSidebarFooter.js";
 import {
   LazySettingsPage,
@@ -30,6 +31,9 @@ const lsp = params.has("lsp");
 if (lsp) {
   let enabled = false;
   let trusted = false;
+  let servers: LspServer[] | null = null;
+  let reloaded = false;
+  let conflict = params.has("conflict");
   let fail = params.has("fail");
   const root = "/fixture/canonical-workspace";
   services.settingService = {
@@ -44,16 +48,28 @@ if (lsp) {
         enabled,
         trusted,
         root,
-        source: "automatic",
-        servers: [
+        source: servers ? "explicit" : "automatic",
+        servers: servers?.map(({ id }) => ({ id, status: "available" as const })) ?? [
           { id: "typescript", status: !enabled ? "disabled" : trusted ? "available" : "untrusted" },
-          { id: "gopls", status: "missing", detail: "go" },
+          { id: "gopls", status: reloaded ? "available" : "missing", detail: "go" },
         ],
       };
     },
+    async getLspServerConfig(target) {
+      if (target.root !== root || target.workspacePath !== origin) throw new Error("wrong target");
+      return { revision: "a".repeat(64), servers };
+    },
     async updateLspSettings(request) {
       if (request.root !== root || request.workspacePath !== origin) throw new Error("wrong root");
-      if (request.kind === "trusted") trusted = request.value;
+      if (request.kind === "servers") {
+        if (request.revision !== "a".repeat(64)) throw new Error("wrong revision");
+        if (conflict) {
+          conflict = false;
+          return "conflict";
+        }
+        servers = request.value;
+      } else if (request.kind === "reload") reloaded = true;
+      else if (request.kind === "trusted") trusted = request.value;
       else enabled = request.value;
     },
   };
@@ -95,6 +111,10 @@ function Fixture() {
           remoteSessionId: "remote",
           workspaceIdentity: "ssh://remote/fixture/file-project",
         });
+      }
+      if (lsp && params.has("combination")) {
+        tabStore.getState().addTab(origin, { localProjectId: projectCombinationId("fixture") });
+        if (tabStore.getState().tabs.length !== 2) throw new Error("missing base tab");
       }
     }
     setReady(true);

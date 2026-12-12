@@ -102,8 +102,15 @@ function warnInvalid(options: UserLspOptions) {
 async function readUserSettings(options: UserLspOptions) {
   const path = resolvePath(options.configPath ?? getDefaultConfigPath(options.env));
   try {
-    const user = JSON.parse(await readFile(path, "utf8")) as { lsp?: unknown };
-    if (user?.lsp !== undefined) return settingsSchema.parse(user.lsp);
+    const user = JSON.parse(await readFile(path, "utf8")) as {
+      lsp?: unknown;
+      lspReloadToken?: unknown;
+    };
+    if (user?.lsp !== undefined)
+      return {
+        config: settingsSchema.parse(user.lsp),
+        reloadToken: typeof user.lspReloadToken === "string" ? user.lspReloadToken : undefined,
+      };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
@@ -113,10 +120,13 @@ async function readUserSettings(options: UserLspOptions) {
 /** The project configuration merge intentionally never supplies executable definitions. */
 async function readUserPolicy(options: UserLspOptions) {
   try {
-    const config = await readUserSettings(options);
-    if (!config?.enabled || !config.trustedRoots.length) return;
+    const settings = await readUserSettings(options);
+    if (!settings) return;
+    const { config, reloadToken } = settings;
+    if (!config.enabled || !config.trustedRoots.length) return;
     return {
-      revision: JSON.stringify(config),
+      // 离线包或程序文件可单独替换，显式热更新必须让相同配置重新发现依赖。
+      revision: JSON.stringify([config, reloadToken]),
       load: () => discover(config, options),
     };
   } catch (error) {
@@ -160,7 +170,7 @@ export async function inspectUserLsp(workspacePath: string, env = process.env) {
   if (!isAbsolute(workspacePath)) throw new Error("Expected an absolute workspace root");
   const root = await realpath(workspacePath);
   if (!(await stat(root)).isDirectory()) throw new Error("Invalid workspace root");
-  const config = await readUserSettings({ env });
+  const config = (await readUserSettings({ env }))?.config;
   const enabled = config?.enabled ?? false;
   const trusted = (await canonicalRoots(config?.trustedRoots ?? [])).has(key(root));
   const explicit = config?.servers;

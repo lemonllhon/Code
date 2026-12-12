@@ -1,7 +1,9 @@
+import { createHash, randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
+  lspEditorTargetSchema,
   lspServerSchema,
   lspSettingsChangeSchema,
   lspSettingsTargetSchema,
@@ -46,7 +48,15 @@ async function matchingRoots(roots: string[], root: string) {
   );
 }
 
-type SettingsMethods = Required<Pick<ISettingService, "getLspSettings" | "updateLspSettings">>;
+type SettingsMethods = Required<
+  Pick<ISettingService, "getLspSettings" | "getLspServerConfig" | "updateLspSettings">
+>;
+
+function serverRevision(config: z.infer<typeof userConfig>) {
+  return createHash("sha256")
+    .update(JSON.stringify(config.servers ?? null))
+    .digest("hex");
+}
 
 /** 只装配在本地桌面设置 attachment，不向通用 SettingService 或 Agent 工具注册。 */
 export function createLspSettings(
@@ -100,13 +110,38 @@ export function createLspSettings(
         servers: current ? discovery.servers : null,
       };
     },
+    async getLspServerConfig(request) {
+      const { workspacePath, root } = lspEditorTargetSchema.parse(request);
+      if ((await localRoot(workspacePath)) !== root) throw new Error("Workspace changed");
+      const config = readLsp(await readConfigDocument(getUserCliConfigPath()));
+      return { revision: serverRevision(config), servers: config.servers ?? null };
+    },
     async updateLspSettings(request) {
-      const { workspacePath, root, kind, value } = lspSettingsChangeSchema.parse(request);
+      const change = lspSettingsChangeSchema.parse(request);
+      const { workspacePath, root, kind } = change;
       const path = getUserCliConfigPath();
       if (!isAbsolute(path)) throw new Error("Invalid user configuration directory");
-      await updateConfigDocument(path, async (current) => {
+      if (
+        kind === "servers" &&
+        change.value?.some(
+          ({ command }) =>
+            !isAbsolute(command) || (process.platform === "win32" && !/\.exe$/i.test(command)),
+        )
+      )
+        return "invalidPath";
+      const written = await updateConfigDocument(path, async (current) => {
         const config = readLsp(current);
         if ((await localRoot(workspacePath)) !== root) throw new Error("Workspace changed");
+        if (kind === "reload") return { ...current, lspReloadToken: randomUUID() };
+        if (kind === "servers") {
+          // 只比对弹窗打开时的服务器清单，不能覆盖其他窗口的编辑或回滚期间的授权变更。
+          if (change.revision !== serverRevision(config)) return;
+          const lsp = { ...config };
+          if (change.value === null) delete lsp.servers;
+          else lsp.servers = change.value;
+          return { ...current, lsp, lspReloadToken: randomUUID() };
+        }
+        const { value } = change;
         if (kind === "enabled") {
           if (config.enabled === value) return;
           return { ...current, lsp: { ...config, enabled: value } };
@@ -120,6 +155,7 @@ export function createLspSettings(
         userConfig.parse(lsp);
         return { ...current, lsp };
       });
+      if (!written && kind === "servers") return "conflict";
     },
   };
 }

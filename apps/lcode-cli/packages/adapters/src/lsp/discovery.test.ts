@@ -92,6 +92,38 @@ test("LSP reads only the specified user config, requires an exact trusted root a
   await manager.close();
 });
 
+test("explicit reload rechecks an unchanged server definition in the same live owner", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-reload-"));
+  const configPath = join(root, "config.json");
+  const entry = join(root, "server.js");
+  const servers = [
+    { id: "sample", command: process.execPath, args: [entry], extensions: { ".ts": "typescript" } },
+  ];
+  const lsp = { enabled: true, trustedRoots: [root], servers };
+  const live = createLiveUserLsp({ configPath });
+  t.after(async () => {
+    await live.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await writeFile(entry, 'throw Error("must not start during discovery")');
+  await writeFile(configPath, JSON.stringify({ lsp }));
+  await live.refresh();
+  assert.equal(live.availableFor(root), true);
+  await rm(entry);
+  await writeFile(configPath, JSON.stringify({ lsp, unrelated: 1 }));
+  await live.refresh();
+  assert.equal(live.availableFor(root), true);
+  await writeFile(
+    configPath,
+    JSON.stringify({ lsp, lspReloadToken: "bddfcf1d-0334-479b-b62a-a08d4ded2329" }),
+  );
+  await live.refresh();
+  assert.equal(live.availableFor(root), false);
+  await writeFile(entry, 'throw Error("still only discovering")');
+  await live.refresh();
+  assert.equal(live.availableFor(root), true);
+});
+
 test("live LSP reads the user file on every admission and recovers after revocation", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "lcode-lsp-refresh-"));
   const other = join(root, "other");

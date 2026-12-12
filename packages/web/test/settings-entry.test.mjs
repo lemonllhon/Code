@@ -30,7 +30,7 @@ test(
       return page.getByTestId("lsp-settings");
     }
     for (const english of [false, true]) {
-      const panel = await open(english ? "fail" : "", english);
+      const panel = await open(english ? "fail" : "combination", english);
       const refresh = panel.getByRole("button", {
         name: english ? "Refresh" : "刷新",
         exact: true,
@@ -52,6 +52,37 @@ test(
       await grant.click();
       await panel.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
       await refresh.click();
+      await panel.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
+      const button = (name) => panel.getByRole("button", { name, exact: true });
+      await button(english ? "Reload servers" : "热更新").click();
+      await panel.getByText(english ? /Reload requested/ : /已请求热更新/).waitFor();
+      assert.equal(await panel.getByText(english ? /Missing dependency/ : /缺少依赖/).count(), 0);
+      const editor = button(english ? "Configure servers" : "配置服务器");
+      await editor.click();
+      const dialog = panel.page().getByRole("dialog");
+      const action = (name) => dialog.getByRole("button", { name, exact: true });
+      const field = (name) => dialog.getByRole("textbox", { name, exact: true });
+      const save = action(english ? "Save and reload" : "保存并热更新");
+      await action(english ? "Add server" : "添加服务器").click();
+      await field(english ? "Server ID" : "服务器 ID").fill("custom-lsp");
+      await field(english ? "Executable path" : "程序绝对路径").fill("/fixture/custom-lsp");
+      await field(english ? "Extension" : "扩展名").fill(".ts");
+      await field(english ? "Language ID" : "语言 ID").fill("typescript");
+      await action(english ? "Add argument" : "添加参数").click();
+      await field(english ? "Argument" : "启动参数").fill("--stdio");
+      assert.equal(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+      await save.click();
+      await panel.getByText("custom-lsp", { exact: true }).waitFor();
+      await editor.click();
+      await field(english ? "Argument" : "启动参数").waitFor();
+      assert.equal(await field(english ? "Argument" : "启动参数").inputValue(), "--stdio");
+      await action(english ? "Remove server" : "删除服务器").click();
+      await action(english ? "Cancel" : "取消").click();
+      await editor.click();
+      await field(english ? "Server ID" : "服务器 ID").waitFor();
+      await action(english ? "Restore automatic discovery" : "恢复自动发现").click();
+      await save.click();
+      await panel.getByText("typescript", { exact: true }).waitFor();
       await panel
         .getByRole("button", { name: english ? "Revoke" : "撤销授权", exact: true })
         .click();
@@ -62,6 +93,23 @@ test(
         true,
       );
     }
+    const conflict = await open("conflict");
+    await conflict.getByRole("button", { name: "配置服务器" }).click();
+    const editor = conflict.page().getByRole("dialog");
+    await editor.getByRole("button", { name: "添加服务器" }).click();
+    await editor.getByRole("button", { name: "保存并热更新" }).click();
+    await editor.getByRole("alert").waitFor();
+    for (const [name, value] of [
+      ["服务器 ID", "draft"],
+      ["程序绝对路径", "/fixture/server"],
+      ["扩展名", ".ts"],
+      ["语言 ID", "typescript"],
+    ]) {
+      await editor.getByRole("textbox", { name, exact: true }).fill(value);
+    }
+    await editor.getByRole("button", { name: "保存并热更新" }).click();
+    await editor.getByText(/配置已在其他位置更改/).waitFor();
+    assert.equal(await editor.getByRole("textbox", { name: "服务器 ID" }).inputValue(), "draft");
     for (const flag of ["remote", "samePath", "web", "empty"]) {
       const panel = await open(flag);
       await panel.getByText(flag === "empty" ? /选择.*本地工作区/ : /Host/).waitFor();
