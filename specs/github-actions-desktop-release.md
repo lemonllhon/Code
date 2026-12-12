@@ -56,6 +56,12 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.2.5 供应商插件批次吸收（2026-12-12）
+
+- 桌面版本由 `6.2.4` 更新为 `6.2.5`，源码基线为 `7584070e`。本版合并两批上游供应商插件吸收，覆盖 Cursor、AGY、WorkBuddy、Trae、Qoder、Kiro、MiniMax 等供应商的兼容、配额与授权流程，并同步内置 OAuth Worker、第三方声明与库存。
+- 发行提交同步根 manifest 与库存，内嵌 Worker 与当前共享协议依赖一致，附注标签通过 `verify:release-state` 核验。手机 Web 从标签对应提交连续构建两次，逐文件比对 SHA-256 并检查无 source map。
+- 推送后回查 `git.lemon.vin` 的 `main`、`lemonllhon/Code` 的附注标签及其目标、`cfworker-remote` 的 `main`，逐项核对本地 Git 对象。
+
 ### v6.2.4 子智能体模型流恢复（2026-12-11）
 
 - 桌面版本由 `6.2.3` 更新为 `6.2.4`，源码基线为 `b41ce71e`。子智能体按既有重试预算和流恢复边界处理上游 HTTP/2 断流，最终失败时在会话卡片上显示简短原因。详见[子智能体模型流中断恢复方案](./subagent-model-stream-recovery.md)。
