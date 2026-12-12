@@ -109,7 +109,46 @@ Desktop continuous与手机replayable仍消费同一Host/Runtime。远程workspa
 - 变更模块为`lcode-cli`，既有SessionStore/Runtime/ProjectMemory所有者不变；架构检查0 violations / baseline 0 / new 0。19个改动TypeScript文件与3个规格文件格式检查通过；22文件增加915行、删除31行，净增加884行（主要为回归测试与规格）。
 - 安装程序未替换；尚未验证真实付费模型、其他操作系统或手机实机。只在已有自动提取边界内修复，不对历史轮自动执行付费补提取。
 
-## 手动整理当前会话
+## 2026-12-11：`/memory` 升级为感知完整记忆配置与项目上下文的主动整理轮次
+
+历史 `/memory` 被 `turn-loop.ts` 硬劫持为单次 `MemoryReview(action: "create")`，导致以下产品缺陷：
+1. 仅读取 12K 尾部会话窗口，且 `review-generation.ts` 禁止修改 `MEMORY.md` 索引，无法盘点/合并/去重/清理整个工作区记忆目录（例如 0 字节损坏文件、过期条目、碎片文件或索引不一致）。
+2. 完全忽略当前生效的记忆设置（`memoryEnabled`、`memoryUse`、`storageLocation: "workspace" | "profile"`、`activeMemoryRoot`、另一存储位置的残留路径 `alternateMemoryRoot`）以及当前会话所属项目与参与成员（`projectContext`）。
+3. 核验拒绝时仅输出不透明的「已保存 0 条，核验未通过 1 条」，不告知用户原因、生效目录和现有记忆状态。
+
+### 新的行为契约与状态所有者
+
+- **单一真源不变**：磁盘上当前生效 `activeMemoryRoot` 下的 Markdown 文件（`MEMORY.md` + 主题 `.md`）仍是唯一记忆真源；后台自动提取仍由既有 `Runtime` 轮后调度器 + `MemoryReview` + `ProjectMemory` CAS/journal 负责，不受本改动破坏。
+- **路由边界**：
+  - `/memory [主题或整理范围]` 通过 `resolveLCodeBuiltinPromptCommand` 展开为正常 Agent 整理轮次，由 `app-facade.ts` 注入实时权威上下文：
+    - `memoryEnabled`、`memoryUse`、`storageLocation`（`workspace` 或 `profile`）
+    - `activeMemoryRoot`（当前实际生效的记忆根目录）与 `alternateMemoryRoot`（另一存储模式对应的路径，仅作只读差异排查提示，严禁擅自删除或覆盖）
+    - `workingDirectory` 与当前会话绑定的 `projectContext`（项目名、项目 ID、主目录、参与成员列表）
+  - 取消 `turn-loop.ts` 对 `/memory` 的 `runSessionMemoryCommand` 硬拦截；保留 `turn.ts` 中对 `/memory` 轮次（按命令原文 / `displayInput` 识别）跳过轮后重复后台提取的保护。
+- **Agent 整理职责与安全边界**：
+  1. 先向用户如实汇报当前记忆配置（启用状态、使用开关、存储位置 `workspace`/`profile`、实际 `activeMemoryRoot`、当前项目及成员范围）；若 `memoryEnabled === false`，立即说明记忆已禁用并停止，不做任何写入。
+  2. 检查 `activeMemoryRoot` 全部文件（`MEMORY.md` 及所有主题文件、异常/空文件），结合当前会话上下文及可选主题筛选，完成全面整理：提炼本会话新的长期有效事实、合并重复/碎片笔记、更新过时信息、清理或标注空/损坏文件、重建并同步准确的 `MEMORY.md` 索引。
+  3. 仅读检查 `alternateMemoryRoot` 是否存在旧记忆文件；若有，在最终总结中明确提示存在双份/旧位置记忆及路径，供用户知晓，不自动删除或覆盖另一位置文件。
+  4. 严格边界：禁止修改项目源码、`AGENTS.md`、其他项目记忆，禁止保存凭据/Token/一次性版本号或临时状态；所有文件写入走正常工具权限链。
+  5. 最终输出结构化汇总：当前记忆配置与项目归属、另一存储位置差异提示（如有）、新增/更新/合并/清理的具体文件清单。
+
+```text
+用户输入 /memory [主题]
+  → app-facade 收集实时记忆配置 (enabled/use/storageLocation/activeMemoryRoot/alternateMemoryRoot) + projectContext
+  → builtin-prompt-command 展开为完整整理指令（聊天历史仍展示原始 /memory 输入）
+  → 正常 Agent 轮次（Glob/Read/Edit/Write 操作 activeMemoryRoot，含重建 MEMORY.md）
+  → turn.ts 识别为 /memory 轮次，跳过轮后重复后台提取
+  → 输出结构化配置、差异提示与文件变更清单
+```
+
+- **验收场景**：
+  - `/memory` 展开包含实时 `storageLocation`、`activeMemoryRoot`、`alternateMemoryRoot`、启用状态及当前项目/成员上下文。
+  - `memoryEnabled === false` 时明确提示禁用并要求零写入。
+  - 带主题参数 `/memory 发布流程` 时将主题作为重点整理范围注入提示词。
+  - 桌面 `desktop-continuous` 与手机 `web-remote-replayable` 沿用同一 Host/Runtime 正常轮次事件流，且不触发轮后重复后台提取。
+  - 既有后台自动提取与 `MemoryReview` 工具（`create`/`list`/`delete`）继续可用。
+
+## 手动整理当前会话（历史基线，已被上方 2026-12-11 规则替代）
 
 用户在 App、TUI 或 CLI 的当前会话输入 `/memory`，也可用 `/memory 发布流程` 限定主题。命令目录和帮助随中英文切换。`/learn` 维护 AGENTS.md，`/memory` 维护本会话工作区已启用的 Project Memory。
 

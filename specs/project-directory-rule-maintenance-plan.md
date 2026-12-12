@@ -14,7 +14,37 @@
 
 组合会话可用 `/combination-rule` 打开当前组合的规则编辑器，沿设置页的 revision 和成员校验保存。普通项目、只读会话和辅助对话没有该写入入口。
 
-### 主动提炼规则 `/learn`
+### 2026-12-11：多成员协同规则统一开放、移除无逻辑批量写入、`ManagePromptConfig` 与 `/learn` 全面重构
+
+1. **移除「写入多个目录的独立规则」批量编辑器（`RuleBatchEditor`）**：
+   - 「参与目录规则」标签页只负责展示与编辑各参与成员仓库各自的独立 `AGENTS.md`，明确说明跨仓协同约束不应盲目追加到各个独立仓库的 `AGENTS.md` 中，而应维护在「自动应用规则 → 项目协同规则」。
+   - 前端移除 `RuleBatchEditor.tsx` 及废弃的批量规则 i18n 文案；`IFileService` 上既有可选批量 RPC 接口保留向后兼容，不破坏跨端协议契约。
+2. **多成员项目统一支持「项目协同规则（`combinationRule`）」**：
+   - 新增共享判定函数 `supportsProjectCombinationRule(project)`：凡是 `Boolean(project.baseProjectId) || (project.members?.length ?? project.sourceFolderPaths.length) > 1` 的项目（不论是否由引用/派生创建，只要包含 2 个及以上成员或显式派生项目）均支持保存、编辑、输入冻结注入及 `/combination-rule` 快捷入口；单目录普通项目仍不允许保存 `combinationRule`。
+   - 状态唯一所有者不变：`combinationRule` 仍独占保存在 `setting.json` 的 `projectDefinitions` 中，由 Host `SettingService.mutateProject({ type: "setCombinationRule", ... })` 按 `projectId + expectedRevision + operationId` 校验与写入，绝不污染独立成员仓库的 `AGENTS.md`。
+3. **统一 `/learn` 能力与单所有者工具 `ManagePromptConfig`**：
+   - `/learn [范围或明确要求]` 升级为覆盖以下 4 个层面的统一整理与调整入口：
+     1. **提示词库（Prompt Library）**：提示词分组、条目、版本、当前项目的模型绑定方案（`plans`）。
+     2. **项目设置（Project Prompt Settings）**：当前项目模型未绑定时的兜底提示词（`projectFallbacks`）与自动应用开关（`autoApplyDisabledProjects`）。
+     3. **自动应用规则（Automatic Rules）**：主目录 `AGENTS.md`、多成员项目协同规则（`combinationRule`）以及个人全局规则（`~/.lcode/AGENTS.md`）。
+     4. **参与项目规则（Member Directory Rules）**：各参与成员仓库自身的 `AGENTS.md`（仅存放成员自身独立生效的约束；跨仓协同写回 `combinationRule`）。
+   - 在 CLI 新增受控内置工具 `ManagePromptConfig`（`inspect` / `apply_prompt_change` / `set_combination_rule`）：
+     - `inspect`（只读、`concurrentSafe: true`、免审批）：读取 `LCODE_PROMPT_LIBRARY_FILE_ENV`（`prompt-library.json`）、当前会话 `projectContextForTools` 及候选 `AGENTS.md` 路径，返回统一只读快照（含 `libraryRevision`、`projectKey`、`prompts`、`plans`、`projectSettings`、`projectCollaboration`、`ruleFiles`）。
+     - `apply_prompt_change`（需正常写审批）：使用 `promptLibraryChangeSchema` 严格校验变更，经 `acquireFileLock` + `expectedRevision` 核验 + `applyPromptLibraryChange` 原子写入 `prompt-library.json`（与 Host `promptFiles.ts` 共用同一份校验与锁机制，桌面/手机自动通过文件监听同步）。
+     - `set_combination_rule`（需正常写审批）：经 `lcode-protocol` 反向 RPC `session/mutateProjectCombinationRule` 交由 Host `SettingService.mutateProject` 校验会话项目边界与 revision 后保存；独立无 Host CLI 环境显式报错，绝不绕过所有者直写 `setting.json`。
+   - 对只读整理/审查型 `/learn`（无明确直接修改指令），Agent 必须先调用 `ManagePromptConfig(action: "inspect")` 并读取相关 `AGENTS.md`，分类给出编号调整清单待用户确认；对用户已明确指定目标和内容的 `/learn <要求>`，直接执行并复读核验结果。
+
+```text
+用户输入 /learn
+  → CLI builtin-prompt-command 展开（覆盖提示词 / 项目设置 / 自动应用规则 / 参与项目规则）
+  → Agent 正常会话轮次
+     ├─ ManagePromptConfig(inspect) + Read 各类 AGENTS.md → 全量盘点
+     ├─ ManagePromptConfig(apply_prompt_change) → acquireFileLock + prompt-library.json 原子写入 → Host watcher 同步桌面/手机
+     ├─ ManagePromptConfig(set_combination_rule) → lcode-protocol session/mutateProjectCombinationRule → Host SettingService.mutateProject
+     └─ Read / Edit / Write → 精确维护主目录 / 成员目录 / 个人 AGENTS.md
+```
+
+### 主动提炼规则 `/learn`（历史基线，已被上方 2026-12-11 规则扩展）
 
 `/learn [规则或范围说明]` 在 CLI 命令列表、`/help learn` 和 App 会话命令目录中提供。用户给出明确的长期规则时，Agent 在正常权限下读取目标 `AGENTS.md` 和适用的父规则，按最小差异新增或更新并复读验证。已有等价条目时只报告其位置。单独发送 `/learn`、`/learn 整理候选规则` 或 `/learn --review [范围]` 时，从本次对话中提出用户表达过的长期约定，列出候选正文及目标，等待用户选择；没有候选时说明本次对话缺少可归属的长期约定。范围说明只约束提炼范围。候选须区分新增、已有和冲突，用户可按编号选择保存；一次性任务、工具输出和助手猜测不能作为规则来源。
 
