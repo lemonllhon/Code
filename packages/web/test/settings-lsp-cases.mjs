@@ -152,26 +152,11 @@ export async function runLspSettingsCases(t) {
     await auto.click();
     const dialog = panel.page().getByRole("dialog");
     const warning = await dialog.innerText();
-    assert.match(
-      warning,
-      english
-        ? /Rust workspaces.*this device.*now or in the future/
-        : /本机.*现在及以后授权.*Rust 工作区/,
-    );
-    assert.match(warning, english ? /Cargo\.lock.*offline/ : /Cargo\.lock.*离线检查/);
-    assert.match(
-      warning,
-      english
-        ? /Only if.*check fails.*Cargo configuration.*package registries.*Git.*network.*cache/
-        : /仅当检查未通过.*Cargo 配置.*联网.*包仓库.*Git.*缓存/,
-    );
-    assert.match(
-      warning,
-      english
-        ? /not build.*lockfile.*ask again in chat/
-        : /不构建.*不修改锁文件.*不会在会话中再次询问/,
-    );
-    assert.doesNotMatch(warning, /Cargo\.toml/);
+    const notice = english
+      ? "Only for authorized projects on this device. If the offline check fails, dependencies may be downloaded without confirmation in chat."
+      : "仅限本机已授权项目。离线检查失败时可能联网下载依赖，无需在会话中确认。";
+    assert.equal(await dialog.getByText(notice, { exact: true }).count(), 1);
+    assert.doesNotMatch(warning, /Cargo\.(?:toml|lock)/);
     await checkWidth(dialog);
     assert.equal(await updates(panel), beforeFetch);
     await confirm(panel, english ? "Cancel" : "取消");

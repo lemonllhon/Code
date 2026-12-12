@@ -33,7 +33,7 @@ export const lspZhCN = {
   "settings.lsp.autoFetchUnsupported": "当前 Host 不支持此设置，请更新后刷新。",
   "settings.lsp.autoFetchTitle": "开启自动获取项目依赖？",
   "settings.lsp.autoFetchWarning":
-    "适用于本机上现在及以后授权的所有 Rust 工作区。打开或使用工作区时，LCode 会在后台对有 Cargo.lock 的项目进行离线检查。\n\n仅当检查未通过时，Cargo 才可能按项目的 Cargo 配置联网访问包仓库和 Git 源，将依赖写入本机缓存。\n\n不构建项目，不修改锁文件，后续不会在会话中再次询问。",
+    "仅限本机已授权项目。离线检查失败时可能联网下载依赖，无需在会话中确认。",
   "settings.lsp.enableAutoFetch": "开启",
   "settings.lsp.dependencies.checking": "正在离线检查依赖…",
   "settings.lsp.dependencies.fetching": "正在获取项目依赖…",
@@ -114,7 +114,7 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.autoFetchUnsupported": "Update the local Host and refresh to use this setting.",
   "settings.lsp.autoFetchTitle": "Automatically fetch project dependencies?",
   "settings.lsp.autoFetchWarning":
-    "This applies to all Rust workspaces authorized on this device, now or in the future. When you open or use a workspace, LCode checks projects with a Cargo.lock file offline in the background.\n\nOnly if that check fails may Cargo use the project’s Cargo configuration to contact package registries and Git sources over the network and save dependencies to the local cache.\n\nLCode will not build the project, change the lockfile or ask again in chat.",
+    "Only for authorized projects on this device. If the offline check fails, dependencies may be downloaded without confirmation in chat.",
   "settings.lsp.enableAutoFetch": "Enable",
   "settings.lsp.dependencies.checking": "Checking dependencies offline…",
   "settings.lsp.dependencies.fetching": "Fetching dependencies…",
