@@ -1,10 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { Emitter, type IDisposable } from "@lcode/rpc";
 import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import {
-  providerAccountRelayHeadSchema,
-  providerAccountRelayChunkSchema,
-  PROVIDER_API_RELAY_KEY_ID_HEADER,
   routingInvocationSchema,
   type ProviderApiRelayTarget,
   type ProviderAccountView,
@@ -16,10 +12,7 @@ import type { IProviderAccountService } from "./providerAccountService.js";
 import type { ProviderAccountRelayService } from "./providerAccountRelay.js";
 import { ProviderAccountTransport } from "./providerAccountTransport.js";
 import { resolveProviderAccountRoutes } from "./providerAccountRouting.js";
-import {
-  assertLocalRoutingInvocationFresh,
-  stripCrossHostRoutingClock,
-} from "./providerAccountRelayRouting.js";
+import { openRemoteProviderRequest, waitForTicketRelay } from "./remoteProviderRequest.js";
 import {
   defaultRemoteRoutingDiagnostics,
   projectCanonicalAuthorization,
@@ -45,95 +38,38 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     { relay: ProviderAccountRelayService; requestId: string }
   >();
   readonly #now: () => number;
+  readonly #monotonicNow: () => number;
+  readonly #capabilities = new WeakMap<ProviderAccountRelayService, Promise<readonly string[]>>();
   readonly #transport = new ProviderAccountTransport(
-    async (ticket, request) => {
-      // 在远端时钟域内先校验 attempt 时效，避免把远端墙钟 createdAt 跨机交给桌面时钟误判过期。
-      assertLocalRoutingInvocationFresh(ticket.routingInvocation, this.#now());
-      const relay = ticket.apiKeyRelay ? this.#relay : await this.#waitForRelay(request.signal);
+    async (ticket, request, assertTicketFresh, remainingMs) => {
+      const relay = ticket.apiKeyRelay
+        ? this.#relay
+        : await waitForTicketRelay(
+            () => this.#ready,
+            request.signal,
+            assertTicketFresh,
+            remainingMs,
+          );
+      const relayGeneration = this.#relayGeneration;
       if (
         !relay ||
         (ticket.apiKeyRelay && ticket.apiKeyRelay.generation !== this.#relayGeneration)
       ) {
         throw new Error("Desktop API model relay attachment changed");
       }
-      // 断连等待重连期间远端时钟可能已推进超过 5min，转发前用远端时钟二次核验。
-      assertLocalRoutingInvocationFresh(ticket.routingInvocation, this.#now());
-      const routingInvocation = stripCrossHostRoutingClock(ticket.routingInvocation);
-      const requestId = randomUUID();
-      const cancel = () => {
-        void relay.cancel(requestId).catch(() => {});
-      };
-      const cleanup = () => request.signal.removeEventListener("abort", cancel);
-      request.signal.throwIfAborted();
-      request.signal.addEventListener("abort", cancel, { once: true });
-      try {
-        const body = Buffer.from(await request.arrayBuffer()).toString("base64");
-        request.signal.throwIfAborted();
-        const headers: Record<string, string> = {};
-        for (const name of ["anthropic-version", "anthropic-beta", "accept"]) {
-          const value = request.headers.get(name);
-          if (value) headers[name] = value;
-        }
-        const wireChannelId = ticket.apiKeyRelay
-          ? ticket.channelId
-          : await this.#wireChannelId(relay, ticket.channelId);
-        // wire 名称查询新增异步边界；取消后不可继续向原 owner 提交一次真实模型请求。
-        request.signal.throwIfAborted();
-        const head = providerAccountRelayHeadSchema.parse(
-          await relay.open({
-            requestId,
-            channelId: wireChannelId,
-            modelId: ticket.modelId,
-            protocol: ticket.protocol,
-            ...(ticket.sessionId ? { sessionId: ticket.sessionId } : {}),
-            ...(routingInvocation ? { routingInvocation } : {}),
-            ...(ticket.apiKeyRelay
-              ? {
-                  apiKeyRelay: {
-                    endpointKey: ticket.apiKeyRelay.target.endpointKey,
-                    legacyProxyKey: ticket.apiKeyRelay.target.legacyProxyKey,
-                    keyId: request.headers.get(PROVIDER_API_RELAY_KEY_ID_HEADER) ?? undefined,
-                  },
-                }
-              : {}),
-            body,
-            headers,
-          }),
-        );
-        if (head.headers["x-zcode-routing-strategy"])
-          this.#routingRequests.set(ticket, { relay, requestId });
-        request.signal.throwIfAborted();
-        if ([204, 205, 304].includes(head.status)) {
-          cleanup();
-          await relay.cancel(requestId);
-          return new Response(null, head);
-        }
-        const stream = new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            try {
-              const chunk = providerAccountRelayChunkSchema.parse(await relay.read(requestId));
-              request.signal.throwIfAborted();
-              if (chunk.done) {
-                cleanup();
-                controller.close();
-              } else controller.enqueue(Buffer.from(chunk.data, "base64"));
-            } catch {
-              cleanup();
-              cancel();
-              controller.error(new Error("OAuth relay response unavailable"));
-            }
-          },
-          cancel() {
-            cleanup();
-            cancel();
-          },
-        });
-        return new Response(stream, head);
-      } catch {
-        cleanup();
-        cancel();
-        throw new Error("OAuth relay model request failed");
-      }
+      const result = await openRemoteProviderRequest({
+        ticket,
+        request,
+        relay,
+        assertTicketFresh,
+        remainingMs,
+        isCurrent: () => relayGeneration === this.#relayGeneration && relay === this.#relay,
+        wireChannelId: () => this.#wireChannelId(relay, ticket.channelId),
+        capabilities: () => this.#routingCapabilities(relay),
+      });
+      if (result.confirmUsage)
+        this.#routingRequests.set(ticket, { relay, requestId: result.requestId });
+      return result.response;
     },
     async (ticket, usage) => {
       const original = this.#routingRequests.get(ticket);
@@ -143,35 +79,33 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       await original.relay.observeRoutingUsage(original.requestId, usage);
     },
     () => this.#now(),
+    () => this.#monotonicNow(),
+    true,
   );
   constructor(
     options: {
       readRouting?: (channel: string) => Promise<ProviderRoutingPolicy | null | undefined>;
       now?: () => number;
+      monotonicNow?: () => number;
     } = {},
   ) {
     this.#now = options.now ?? Date.now;
+    this.#monotonicNow = options.monotonicNow ?? (() => performance.now());
     this.#resetReady();
   }
-  #waitForRelay(signal: AbortSignal): Promise<ProviderAccountRelayService> {
-    return new Promise((resolve, reject) => {
-      const abort = () => {
-        signal.removeEventListener("abort", abort);
-        reject(signal.reason);
-      };
-      signal.addEventListener("abort", abort, { once: true });
-      if (signal.aborted) abort();
-      void this.#ready.then(
-        (relay) => {
-          signal.removeEventListener("abort", abort);
-          resolve(relay);
-        },
-        (error: unknown) => {
-          signal.removeEventListener("abort", abort);
-          reject(error);
-        },
-      );
-    });
+  #routingCapabilities(relay: ProviderAccountRelayService): Promise<readonly string[]> {
+    let capabilities = this.#capabilities.get(relay);
+    if (!capabilities) {
+      const pending = Promise.resolve()
+        .then(() => relay.getRoutingCapabilities?.() ?? [])
+        .catch(() => {
+          if (this.#capabilities.get(relay) === pending) this.#capabilities.delete(relay);
+          return [];
+        });
+      this.#capabilities.set(relay, pending);
+      capabilities = pending;
+    }
+    return capabilities;
   }
   #resetReady(): void {
     this.#ready = new Promise((resolve, reject) => {
@@ -196,6 +130,7 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       attached = false;
       this.#attachments.get(service)?.dispose();
       this.#attachments.delete(service);
+      this.#capabilities.delete(service);
       if (this.#relay !== service || this.#disposed) return;
       const remaining = [...this.#attachments.keys()].at(-1);
       if (remaining) this.#useRelay(remaining);
@@ -359,9 +294,7 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     // 远端先按公开目录筛资格；旧渠道若直到本机 owner 才迁移，会在 ticket 签发前被误拒绝。
     channelId = normalizeProviderAuthChannelId(channelId);
     const service = await this.#ready;
-    const capabilities = await service
-      .getRoutingCapabilities?.()
-      .catch((): readonly string[] => []);
+    const capabilities = await this.#routingCapabilities(service);
     if (!routingInvocation || !capabilities?.includes("single-attempt-routing-v1"))
       throw new Error("routing-capability-required");
     const validatedInvocation = routingInvocationSchema.parse(routingInvocation);

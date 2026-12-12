@@ -29,6 +29,7 @@ export interface ModelRunnerRetryState {
   signatureRepairAttempted: boolean;
   fallbackOutputTokens?: number;
   emptyCompletionRetryCount: number;
+  oauthTicketReissued?: boolean;
   pendingRetryYield: DeferredRetryYieldGate | undefined;
 }
 

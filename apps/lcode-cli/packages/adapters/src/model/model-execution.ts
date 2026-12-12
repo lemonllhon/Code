@@ -30,6 +30,7 @@ import {
   type ProviderApiKey,
   type RegistryProviderConfig,
   type RoutingRequest,
+  type RoutingError,
 } from "@lcode/provider";
 import {
   PROVIDER_API_RELAY_FAILURE_HEADER,
@@ -38,6 +39,7 @@ import {
   routingFailureInfoSchema,
   withOpenRouterAttributionHeaders,
 } from "@lcode/shared";
+import { oauthTicketOrigin, readExpiredOAuthTicket } from "./oauth-ticket-retry.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import { createImagesTurnModel } from "./images-turn-model.js";
 import { createAnthropicCompatFetch } from "./anthropic-stream-compat.js";
@@ -82,6 +84,7 @@ interface AiSdkProviderConfig {
   apiKey?: string;
   apiKeys?: readonly ProviderApiKey[];
   baseURL: string;
+  oauthTicketOrigin?: string;
   headers?: Record<string, string>;
   requestHeaderOverrides?: Readonly<Record<string, string>>;
   providerOptions?: Record<string, unknown>;
@@ -168,6 +171,7 @@ type ProviderCode = string | number;
 export interface ProviderBusinessErrorFetchOptions {
   /** 仅由 OAuth Host 回环传输启用，普通供应商 JSON 不能声明本地路由权限。 */
   localRouting?: boolean;
+  oauthTicketOrigin?: string;
   streamRequested?: () => boolean;
   caCertFile?: string;
   env?: EnvRecord;
@@ -537,6 +541,7 @@ export class AiSdkModelExecution {
       createRequestByteBudgetFetch(
         createProviderBusinessErrorFetch({
           localRouting: providerConfig.access.type === "oauth-account",
+          oauthTicketOrigin: providerConfig.oauthTicketOrigin,
           streamRequested: () => rawRequestBodyCapture.body?.stream === true,
           fetch: withModelRequestHeaderOverrides(
             apiKeyTransport,
@@ -840,7 +845,9 @@ function applyModelRequestAuth(
   }
   return {
     ...providerConfig,
-    ...(oauth && requestAuth.baseURL ? { baseURL: requestAuth.baseURL } : {}),
+    ...(oauth && requestAuth.baseURL
+      ? { baseURL: requestAuth.baseURL, oauthTicketOrigin: oauthTicketOrigin(requestAuth) }
+      : {}),
     ...(oauth && requestAuth.protocol
       ? {
           kind:
@@ -940,7 +947,11 @@ export function createProviderBusinessErrorFetch(
     // Content-Type: application/json。若只在启发式命中时才读 body，fetch 会把 403 原样交给
     // AI SDK，流式请求可能以空 completion 结束，core 最终误报 suspicious empty。
     if (!response.ok) {
-      const nonOkBusinessError = await detectProviderBusinessError(response, options);
+      const nonOkBusinessError = await detectProviderBusinessError(
+        response,
+        options,
+        input instanceof Request ? input.url : String(input),
+      );
       if (nonOkBusinessError) {
         await consumeBusinessErrorResponseBodyBestEffort(response);
         throw nonOkBusinessError;
@@ -1009,7 +1020,8 @@ function createProviderProxyFetch(options: ProviderProxyFetchOptions): ProviderF
 async function detectProviderBusinessError(
   response: Response,
   options: ProviderBusinessErrorFetchOptions,
-): Promise<ProviderBusinessError | undefined> {
+  requestUrl = "",
+): Promise<ProviderBusinessError | RoutingError | undefined> {
   if (!responseMayContainBusinessJson(response)) {
     return undefined;
   }
@@ -1028,7 +1040,9 @@ async function detectProviderBusinessError(
   // Host 路由拒绝曾被摘要成 ProviderBusinessError，丢掉 routing 和 HTTP statusCode，
   // Runner 因而给未派发租约发送失败反馈。仅在受信回环链路且头/正文/schema 一致时
   // 保留原响应，让 SDK 的 APICallError 继续携带 routing、状态和 retry-after。
-  if (options.localRouting && isLocalRoutingErrorResponse(response, body)) return undefined;
+  const routing = options.localRouting ? readLocalRoutingErrorResponse(response, body) : undefined;
+  if (routing)
+    return readExpiredOAuthTicket(response, routing, options.oauthTicketOrigin, requestUrl);
 
   const failure = readProviderBusinessFailureFromBody(body);
   if (!failure) {
@@ -1053,20 +1067,22 @@ async function detectProviderBusinessError(
   });
 }
 
-function isLocalRoutingErrorResponse(response: Response, body: unknown): boolean {
+function readLocalRoutingErrorResponse(response: Response, body: unknown) {
   const error = asRecord(asRecord(body)?.error);
-  if (error?.type !== "routing_error") return false;
+  if (error?.type !== "routing_error") return undefined;
   const routing = routingFailureInfoSchema.safeParse(error.routing);
   if (
     !routing.success ||
     error.code !== routing.data.code ||
     response.headers.get("x-zcode-routing-reason") !== routing.data.code
   )
-    return false;
+    return undefined;
   const retryable = ["route-cooling", "concurrency-full", "policy-conflict"].includes(
     routing.data.code,
   );
-  return error.retryable === retryable && response.status === (retryable ? 503 : 409);
+  return error.retryable === retryable && response.status === (retryable ? 503 : 409)
+    ? routing.data
+    : undefined;
 }
 
 /** 从 HTTP JSON body 解析 zcode-plan 等业务错误（供 failure-classifier 在 APICallError 路径复用）。 */

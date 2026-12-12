@@ -24,6 +24,7 @@ test(
       () => {
         feedback++;
       },
+      undefined,
       () => now,
     );
     t.after(() => transport.dispose());

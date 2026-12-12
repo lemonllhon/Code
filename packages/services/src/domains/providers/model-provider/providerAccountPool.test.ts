@@ -78,7 +78,7 @@ function fixture(
         body: JSON.stringify({ model: modelId }),
         signal,
       }),
-      routing,
+      { routing },
     );
   }
   return { accounts, active, calls, request };

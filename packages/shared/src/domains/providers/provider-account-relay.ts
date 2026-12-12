@@ -6,6 +6,8 @@ export const PROVIDER_ACCOUNT_RELAY_CHANNEL = "host-provider-account-relay";
 export const PROVIDER_ACCOUNT_RELAY_ENV = "LCODE_REMOTE_PROVIDER_ACCOUNT_RELAY";
 export const PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES = 32 * 1024 * 1024;
 export const PROVIDER_ACCOUNT_RELAY_CHUNK_BYTES = 64 * 1024;
+export const PROVIDER_OAUTH_TICKET_EXPIRY_HEADER = "x-lcode-oauth-ticket-expired";
+export const PROVIDER_OAUTH_TICKET_EXPIRY_RELAY_CAPABILITY = "oauth-ticket-expiry-proof-v1";
 export const PROVIDER_API_RELAY_KEY_ID_HEADER = "x-lcode-api-relay-key-id";
 export const PROVIDER_API_RELAY_FAILURE_HEADER = "x-lcode-api-relay-unavailable";
 export const PROVIDER_API_RELAY_UNAVAILABLE = "desktop_api_relay_unavailable";
@@ -32,6 +34,7 @@ export const providerAccountRelayOpenSchema = z
     protocol,
     sessionId: z.string().max(4096).optional(),
     routingInvocation: routingInvocationSchema.optional(),
+    oauthTicketExpiryProof: z.literal(true).optional(),
     apiKeyRelay: z
       .object({
         endpointKey,
@@ -75,6 +78,7 @@ export const providerAccountRelayHeadSchema = z
         "x-zcode-connection-id": z.string().optional(),
         "x-zcode-routing-strategy": z.string().optional(),
         "x-zcode-routing-reason": z.string().optional(),
+        [PROVIDER_OAUTH_TICKET_EXPIRY_HEADER]: z.literal("1").optional(),
       })
       .strict(),
   })

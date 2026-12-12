@@ -95,6 +95,8 @@ const files = process.argv.includes("--ui")
         "apps/lcode-cli/packages/adapters/src/model/oauth-quota-recovery-runner.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-codex-credit-runner.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-routing-http-production.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/oauth-ticket-recovery.test.ts",
+        "scripts/provider-oauth-ticket-integration.test.mjs",
         "scripts/workbuddy-quota-routing.test.mjs",
         "scripts/provider-dumate-host.test.mjs",
         "scripts/provider-aws-quick-host.test.mjs",

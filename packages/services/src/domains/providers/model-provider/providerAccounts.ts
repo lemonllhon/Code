@@ -104,8 +104,12 @@ export class ProviderAccounts implements IProviderAccountService {
   readonly #checkins: ProviderAccountCheckins;
   readonly #catalogs: ProviderAccountCatalogs;
   readonly #transport = new ProviderAccountTransport(
-    (ticket, request) =>
-      executeProviderAccountPool(this.#operations, ticket, request, this.#routing, this.#quotas),
+    (ticket, request, assertTicketFresh) =>
+      executeProviderAccountPool(this.#operations, ticket, request, {
+        routing: this.#routing,
+        quotas: this.#quotas,
+        assertTicketFresh,
+      }),
     (ticket, usage) => {
       if (ticket.routingInvocation) this.#routing.observeUsage(ticket.routingInvocation, usage);
     },

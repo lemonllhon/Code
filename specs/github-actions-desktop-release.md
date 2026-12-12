@@ -56,6 +56,18 @@ sequenceDiagram
   Deploy-->>Fixture: 校验通过并写入成功 marker
 ```
 
+### v6.2.7 轮次中后台工作折叠（2026-12-12）
+
+- 桌面版本由 `6.2.6` 更新为 `6.2.7`。发行基线在 `v6.2.6` 已发布提交 `ef59574c` 上并入对话修复提交 `8b07b32c`（cherry-pick 为 `a019cc84`）：两个提交同源且文件范围互不重叠，前者承接已发布的版本与 Worker、库存状态，后者让轮次进行中的后台工作留在执行卡片内折叠，并新增通知折叠用例。两路源码合并后无文件冲突。
+- 本版不改共享协议和内置 OAuth Worker，附注标签通过 `verify:release-state` 核验。手机 Web 从标签对应提交连续构建两次，逐文件比对 SHA-256 并检查无 source map。
+- 推送后回查 `git.lemon.vin` 的 `main`、`lemonllhon/Code` 的附注标签及其目标、`cfworker-remote` 的 `main`，逐项核对本地 Git 对象。
+
+### v6.2.6 执行派发确认与部分搜索结果（2026-12-12）
+
+- 桌面版本由 `6.2.5` 更新为 `6.2.6`，源码基线为 `ce81e7f7`。本版阻止已派发命令在断连后自动重放，区分「确认可回退」与「结果未知」，并保留部分搜索命中、在覆盖不全时省略全局总数。详见[lcode-execd 执行结果确认与部分搜索结果方案](./upstream-absorption-2026-12-12-deepseek-execd.md)。
+- 共享协议新增 `supportsConfirmedBatch` 能力标记，内置 OAuth Worker 按此输入重建并同步库存。附注标签通过 `verify:release-state` 核验。手机 Web 从标签对应提交连续构建两次，逐文件比对 SHA-256 并检查无 source map。
+- 推送后回查 `git.lemon.vin` 的 `main`、`lemonllhon/Code` 的附注标签及其目标、`cfworker-remote` 的 `main`，逐项核对本地 Git 对象。
+
 ### v6.2.5 供应商插件批次吸收（2026-12-12）
 
 - 桌面版本由 `6.2.4` 更新为 `6.2.5`，源码基线为 `7584070e`。本版合并两批上游供应商插件吸收，覆盖 Cursor、AGY、WorkBuddy、Trae、Qoder、Kiro、MiniMax 等供应商的兼容、配额与授权流程，并同步内置 OAuth Worker、第三方声明与库存。

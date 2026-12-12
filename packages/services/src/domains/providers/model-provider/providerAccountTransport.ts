@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createServer, type Server, type ServerResponse } from "node:http";
+import { createServer, type Server } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { AuthWireProtocol } from "@lcode/provider-node";
@@ -9,61 +9,29 @@ import {
   PROVIDER_API_RELAY_KEY_ID_HEADER,
   PROVIDER_API_RELAY_FAILURE_HEADER,
   PROVIDER_API_RELAY_UNAVAILABLE,
+  PROVIDER_OAUTH_TICKET_EXPIRY_HEADER,
   routingUsageSchema,
   type ProviderApiRelayTarget,
   type RoutingInvocation,
   type RoutingUsage,
 } from "@lcode/shared";
-import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
-
-const logger = createServiceLogger("provider-account-transport");
-function rejectInvalidModelRequest(response: ServerResponse, status: 400 | 413, message: string) {
-  response.writeHead(status, { "content-type": "application/json" });
-  response.end(
-    JSON.stringify({
-      error: {
-        code: "invalid_model_request",
-        type: "invalid_request_error",
-        message,
-        retryable: false,
-      },
-    }),
-  );
-}
-
-function reportTransportFailure(
-  error: unknown,
-  phase: string,
-  channelId?: string,
-  responseStatus?: number,
-  apiKeyRelay?: boolean,
-) {
-  const name = (error as { name?: unknown } | null)?.name;
-  const errorKind =
-    [
-      "Error",
-      "TypeError",
-      "RangeError",
-      "AbortError",
-      "TimeoutError",
-      "ToolSchemaCompatibilityError",
-    ].find((value) => value === name) ?? "other";
-  const diagnostic = { phase, errorKind };
-  // 通用 catch 过去既无原因也无日志；仅记录固定类别，禁止输出原异常中的票据、Token 或路径。
-  logger.error(
-    undefined,
-    apiKeyRelay ? "Desktop API model transport failed" : "OAuth model transport failed",
-    {
-      channelId,
-      responseStatus,
-      ...diagnostic,
-    },
-  );
-  return diagnostic;
-}
+import {
+  logger,
+  rejectInvalidModelRequest,
+  reportTransportFailure,
+  reportTicketExpiry,
+  writeRoutingFailure,
+} from "./providerAccountTransportDiagnostics.js";
 
 const TICKET_CAPACITY = 4096,
   TICKET_TTL_MS = 5 * 60_000;
+
+class OAuthTicketExpired extends RoutingError {
+  constructor() {
+    super("attempt-expired", { phase: "admission", dispatch: "unsent" });
+  }
+}
+
 interface Ticket {
   channelId: string;
   modelId: string;
@@ -83,9 +51,16 @@ export class ProviderAccountTransport {
   readonly #controllers = new Set<AbortController>();
   #disposing = false;
   constructor(
-    private readonly execute: (ticket: Ticket, request: Request) => Promise<Response>,
+    private readonly execute: (
+      ticket: Ticket,
+      request: Request,
+      assertTicketFresh: (stage: string) => void,
+      remainingMs: () => number,
+    ) => Promise<Response>,
     private readonly feedback?: (ticket: Ticket, usage: RoutingUsage) => void | Promise<void>,
     private readonly now: () => number = Date.now,
+    private readonly monotonicNow: () => number = () => performance.now(),
+    private readonly forwardOAuthTicketExpiry = false,
   ) {}
   async issue(
     channelId: string,
@@ -96,11 +71,17 @@ export class ProviderAccountTransport {
     apiKeyRelay?: Ticket["apiKeyRelay"],
   ) {
     const baseURL = await (this.#ready ??= this.#start());
-    for (const [key, ticket] of this.#tickets)
-      if (!ticket.active && ticket.expires < this.now()) this.#tickets.delete(key);
+    const issuedAt = this.monotonicNow();
+    for (const [key, ticket] of this.#tickets) {
+      // 保留近期未派发的过期票据，允许 Host 对迟到请求返回有根据的 409。
+      const grace = ticket.routingInvocation && !ticket.used ? TICKET_TTL_MS : 0;
+      if (!ticket.active && ticket.expires + grace <= issuedAt) this.#tickets.delete(key);
+    }
     if (this.#tickets.size >= TICKET_CAPACITY) {
       const terminal = [...this.#tickets].find(
-        ([, ticket]) => ticket.used && !ticket.active && ticket.feedbackComplete,
+        ([, ticket]) =>
+          !ticket.active &&
+          (ticket.expires <= issuedAt || (ticket.used && ticket.feedbackComplete)),
       );
       if (terminal) this.#tickets.delete(terminal[0]);
       else throw new RoutingError("quota-owner-capacity", { phase: "admission" });
@@ -113,7 +94,7 @@ export class ProviderAccountTransport {
       sessionId,
       routingInvocation,
       apiKeyRelay,
-      expires: this.now() + TICKET_TTL_MS,
+      expires: issuedAt + TICKET_TTL_MS,
     });
     return { baseURL, apiKey };
   }
@@ -151,7 +132,9 @@ export class ProviderAccountTransport {
                   : "/v1/chat/completions";
             if (
               !ticket ||
-              (!ticket.active && ticket.expires < this.now()) ||
+              ((!ticket.routingInvocation || usageFeedback) &&
+                !ticket.active &&
+                ticket.expires <= this.monotonicNow()) ||
               (!usageFeedback && ticket.used) ||
               req.method !== "POST" ||
               (path !== expected && !usageFeedback)
@@ -159,6 +142,25 @@ export class ProviderAccountTransport {
               res.writeHead(403);
               res.end();
               return;
+            }
+            const { expires, channelId } = ticket;
+            const remainingMs = () => expires - this.monotonicNow();
+            const assertTicketFresh = (stage: string) => {
+              controller.signal.throwIfAborted();
+              const remaining = remainingMs();
+              if (remaining > 0) return;
+              const elapsedMs = TICKET_TTL_MS - remaining;
+              reportTicketExpiry(channelId, stage, elapsedMs, req.headers["x-request-id"]);
+              throw new OAuthTicketExpired();
+            };
+            if (
+              !usageFeedback &&
+              ticket.routingInvocation &&
+              ticket.expires <= this.monotonicNow()
+            ) {
+              // 未读取的正文仍需被排空，避免客户端把 409 当成连接错误。
+              req.resume();
+              assertTicketFresh("request-received");
             }
             const parts: Buffer[] = [];
             let size = 0;
@@ -221,12 +223,13 @@ export class ProviderAccountTransport {
             if (
               ticket.used ||
               this.#tickets.get(token) !== ticket ||
-              ticket.expires <= this.now()
+              (!ticket.routingInvocation && ticket.expires <= this.monotonicNow())
             ) {
               res.writeHead(403);
               res.end();
               return;
             }
+            if (ticket.routingInvocation) assertTicketFresh("request-accepted");
             ticket.used = true;
             ticket.active = true;
             if (ticket.apiKeyRelay) ticket.feedbackComplete = true;
@@ -240,6 +243,8 @@ export class ProviderAccountTransport {
                 body,
                 signal: controller.signal,
               }),
+              assertTicketFresh,
+              remainingMs,
             );
             phase = "response";
             responseStatus = response.status;
@@ -257,6 +262,16 @@ export class ProviderAccountTransport {
             ]) {
               const value = response.headers.get(name);
               if (value) responseHeaders[name] = value;
+            }
+            // 只有受信 SSH relay 可以转回另一 Host 的未派发确认。厂商驱动的输出没有该权限。
+            if (
+              this.forwardOAuthTicketExpiry &&
+              !ticket.apiKeyRelay &&
+              response.status === 409 &&
+              response.headers.get(PROVIDER_OAUTH_TICKET_EXPIRY_HEADER) === "1"
+            ) {
+              responseHeaders[PROVIDER_OAUTH_TICKET_EXPIRY_HEADER] = "1";
+              ticket.feedbackComplete = true;
             }
             res.writeHead(response.status, responseHeaders);
             // Worker 已返回真实 SSE，writeHead 仍会缓存 headers；立即发送才能避免首正文前被误判为无响应。
@@ -287,28 +302,9 @@ export class ProviderAccountTransport {
             }
             if (!res.headersSent) {
               if (error instanceof RoutingError) {
-                res.writeHead(error.retryable ? 503 : 409, {
-                  "content-type": "application/json",
-                  "x-zcode-routing-reason": error.code,
-                  ...(error.details.retryAt !== undefined
-                    ? {
-                        "retry-after": String(
-                          Math.max(0, Math.ceil((error.details.retryAt - this.now()) / 1000)),
-                        ),
-                      }
-                    : {}),
-                });
-                res.end(
-                  JSON.stringify({
-                    error: {
-                      code: error.code,
-                      type: "routing_error",
-                      message: error.code,
-                      retryable: error.retryable,
-                      routing: error.details,
-                    },
-                  }),
-                );
+                const expired = error instanceof OAuthTicketExpired;
+                if (expired && activeTicket) activeTicket.feedbackComplete = true;
+                writeRoutingFailure(res, error, this.now(), expired);
                 return;
               }
               // Worker 只传固定 schema 编译错误契约，跨线程后 prototype 已丢失，不能将终止错误降为可重试 502。
@@ -369,7 +365,7 @@ export class ProviderAccountTransport {
           } finally {
             if (activeTicket) {
               activeTicket.active = false;
-              activeTicket.expires = this.now() + TICKET_TTL_MS;
+              activeTicket.expires = this.monotonicNow() + TICKET_TTL_MS;
             }
             this.#controllers.delete(controller);
           }

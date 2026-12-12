@@ -17,6 +17,7 @@ import type { ClassifiedModelFailure } from "./failure-classifier.js";
 import { isRetryableFailure } from "./failure-classifier.js";
 import type { ModelRetryBudget } from "@lcode/contracts";
 import { isUnboundedRetryBudget } from "./retry-budget.js";
+import { routingFailureInfoSchema } from "@lcode/shared";
 
 /** `ProviderStop` 的判定键：通知文案表按它选句子（不是按 reason）。 */
 export type WorkflowProviderStopKind =
@@ -76,12 +77,23 @@ export type WorkflowModelFailurePolicy =
  * invalid_request）；其余按 reason / code；表外一切 = retry。
  */
 export function resolveWorkflowModelFailurePolicy(
-  failure: Pick<ClassifiedModelFailure, "code" | "reason" | "retryable" | "retryBudgetExhausted">,
+  failure: Pick<
+    ClassifiedModelFailure,
+    "code" | "reason" | "retryable" | "retryBudgetExhausted" | "routing"
+  >,
   providerCode: string | undefined,
 ): WorkflowModelFailurePolicy {
   if (failure.reason === ModelFailureReason.Cancelled) return { decision: "cancelled" };
   // 无上限只适用于瞬态故障；已耗尽的专用空响应预算不能被 workflow 再次放大。
   if (failure.retryBudgetExhausted) return { decision: "stop", kind: "other" };
+  // 续开整个 turn 也是重放；没有未派发证明的终态不能交给普通网络退避。
+  if (
+    failure.routing &&
+    ((!failure.retryable && failure.routing.code === "attempt-expired") ||
+      failure.routing.code === "attempt-already-dispatched" ||
+      failure.routing.dispatch === "uncertain")
+  )
+    return { decision: "stop", kind: "other" };
   if (providerCode !== undefined && WORKFLOW_QUOTA_PROVIDER_CODES.has(providerCode)) {
     return { decision: "stop", kind: "quota" };
   }
@@ -160,6 +172,7 @@ export function inspectWorkflowModelFailure(
       reason: reason as ClassifiedModelFailure["reason"],
       retryable: context.retryable === true,
       retryBudgetExhausted: context.retryBudgetExhausted === true,
+      routing: routingFailureInfoSchema.safeParse(context.routing).data,
     },
     providerCode,
   );
