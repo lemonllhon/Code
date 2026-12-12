@@ -413,3 +413,215 @@ test("explicit GPT Image turn sends only its prompt to Images and returns an ima
   await assert.rejects(generateImage, /Image generation could not be confirmed/);
   assert.equal(requests.length, 2);
 });
+
+test("OAuth Responses image capability is opt-in and passes only the explicit prompt through the SDK", async (t) => {
+  const { ModelConfig, OAuthAccountAccessConfig, serializeRegistryModelConfig } =
+    await import("@lcode/provider");
+  const requests: string[] = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += String(chunk);
+    requests.push(body);
+    const item = {
+      id: "ig_1",
+      type: "image_generation_call",
+      status: "completed",
+      result: fixturePng,
+    };
+    const events = [
+      {
+        type: "response.created",
+        response: { id: "resp_1", created_at: 1, model: "gpt-image-2", status: "in_progress" },
+      },
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { ...item, status: "in_progress", result: null },
+      },
+      { type: "response.output_item.done", output_index: 0, item },
+      {
+        type: "response.completed",
+        response: {
+          id: "resp_1",
+          created_at: 1,
+          model: "gpt-image-2",
+          status: "completed",
+          output: [item],
+          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+        },
+      },
+    ];
+    response.setHeader("content-type", "text/event-stream");
+    response.end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const adapter = new AiSdkModelAdapter({ retry: { maxAttempts: 1 } });
+  t.after(() => adapter.dispose());
+  const makeModel = (enabled: boolean) => {
+    const cfg = modelConfig("openai-responses", "gpt-image-2").overlay(
+      ModelConfig.fromData({ properties: { supportsResponsesImageGeneration: enabled } }),
+    ) as RegistryModelConfig;
+    assert.equal(
+      serializeRegistryModelConfig(cfg).properties.supportsResponsesImageGeneration,
+      enabled,
+    );
+    return adapter.createModel({
+      providerId: "oauth:synthetic",
+      modelId: "gpt-image-2",
+      modelConfig: cfg,
+      providerConfig: new ProviderConfig({
+        group: "standard-personal",
+        access: new OAuthAccountAccessConfig({ channelId: "synthetic" }),
+        api: new ProviderApiConfig({
+          type: "openai-responses",
+          baseUrl: "https://oauth.invalid/v1",
+        }),
+      }) as RegistryProviderConfig,
+      options: {
+        maxOutputTokens: 256,
+        reasoningLevel: cfg.optionSpecs.reasoningLevel.values[0],
+        speed: cfg.optionSpecs.speed?.values[0],
+      },
+    });
+  };
+  const run = (enabled: boolean, prompt?: string) =>
+    runWithModelInvocationContext(
+      {
+        imageGenerationPrompt: prompt,
+        refreshRuntimeHeadersBeforeAttempt: async () => ({
+          headersApplied: true,
+          requestAuth: {
+            baseURL: `http://127.0.0.1:${address.port}/v1`,
+            apiKey: "fixture",
+            protocol: "openai-responses",
+          },
+        }),
+      },
+      async () => {
+        const events: ModelStreamEvent[] = [];
+        for await (const event of makeModel(enabled).streamText({
+          messages: [{ role: "user", content: "private conversation history" }],
+        }))
+          events.push(event);
+        return events;
+      },
+    );
+  await assert.rejects(run(false, "Draw a puppy"), /requires the Images API/);
+  await assert.rejects(run(true), /requires the Images API/);
+  const events = await run(true, "Draw a puppy");
+  assert.equal(requests.length, 1);
+  assert.match(requests[0]!, /Draw a puppy/);
+  assert.doesNotMatch(requests[0]!, /private conversation history/);
+  assert.deepEqual(events.find((e) => e.type === "provider_image_result")?.output, {
+    result: fixturePng,
+  });
+});
+
+test("Responses streaming requests forward the requested JSON Schema", async (t) => {
+  const { OAuthAccountAccessConfig, ModelConfig } = await import("@lcode/provider");
+  const schema = {
+    type: "object",
+    properties: { ok: { type: "boolean" } },
+    required: ["ok"],
+    additionalProperties: false,
+  } as const;
+  const requests: string[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += String(chunk);
+    requests.push(body);
+    const message = {
+      type: "message",
+      id: "msg_1",
+      role: "assistant",
+      content: [],
+      status: "in_progress",
+    };
+    const events = [
+      {
+        type: "response.created",
+        response: { id: "resp_1", model: "fixture", created_at: 1, status: "in_progress" },
+      },
+      { type: "response.output_item.added", output_index: 0, item: message },
+      {
+        type: "response.output_text.delta",
+        item_id: "msg_1",
+        output_index: 0,
+        content_index: 0,
+        delta: '{"ok":true}',
+      },
+      {
+        type: "response.output_item.done",
+        output_index: 0,
+        item: {
+          ...message,
+          status: "completed",
+          content: [{ type: "output_text", text: '{"ok":true}', annotations: [] }],
+        },
+      },
+      {
+        type: "response.completed",
+        response: {
+          id: "resp_1",
+          model: "fixture",
+          created_at: 1,
+          status: "completed",
+          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+        },
+      },
+    ];
+    res.setHeader("content-type", "text/event-stream");
+    res.end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const adapter = new AiSdkModelAdapter({ retry: { maxAttempts: 1 } });
+  t.after(() => adapter.dispose());
+  const cfg = modelConfig("openai-responses", "fixture").overlay(
+    ModelConfig.fromData({ properties: { supportsJsonSchemaOutput: true } }),
+  ) as RegistryModelConfig;
+  const model = adapter.createModel({
+    providerId: "oauth:synthetic",
+    modelId: "fixture",
+    modelConfig: cfg,
+    providerConfig: new ProviderConfig({
+      group: "standard-personal",
+      access: new OAuthAccountAccessConfig({ channelId: "synthetic" }),
+      api: new ProviderApiConfig({ type: "openai-responses", baseUrl: "https://oauth.invalid/v1" }),
+    }) as RegistryProviderConfig,
+    options: {
+      maxOutputTokens: 256,
+      reasoningLevel: cfg.optionSpecs.reasoningLevel.values[0],
+      speed: cfg.optionSpecs.speed?.values[0],
+    },
+  });
+  await runWithModelInvocationContext(
+    {
+      refreshRuntimeHeadersBeforeAttempt: async () => ({
+        headersApplied: true,
+        requestAuth: {
+          baseURL: `http://127.0.0.1:${address.port}/v1`,
+          apiKey: "fixture",
+          protocol: "openai-responses",
+        },
+      }),
+    },
+    async () => {
+      const request = {
+        messages: [{ role: "user" as const, content: "check" }],
+        responseJsonSchema: { ...schema, required: ["ok"] },
+      };
+      const events = [];
+      for await (const event of model.streamText(request)) events.push(event);
+      assert.ok(events.some((event) => event.type === "text_delta"));
+      assert.equal((await model.generateText(request)).text, '{"ok":true}');
+    },
+  );
+  assert.equal(requests.length, 2);
+  for (const body of requests) assert.deepEqual(JSON.parse(body).text?.format?.schema, schema);
+});

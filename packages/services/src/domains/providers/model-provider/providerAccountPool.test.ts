@@ -189,7 +189,8 @@ test("account preferences stay within each session and skip disabled or incompat
 });
 
 test("manually added model IDs use an authorized fixed endpoint without widening known model account access", async () => {
-  const pool = fixture(async (id, request) => {
+  const pool = fixture(async (id, request, context) => {
+    assert.equal(context.requestModel, undefined);
     assert.equal(request.url, "https://fixture.invalid/v1/chat/completions");
     const body = (await request.json()) as { model: string };
     assert.equal(body.model, "new-model");
@@ -409,4 +410,16 @@ test("provider account pool isolates auxiliary lanes and subagent actors while f
       allowDetachedToolContinuation: true,
     },
   ]);
+});
+
+test("driver receives the selected account's persisted model on every route", async () => {
+  const limits: Array<number | undefined> = [];
+  const pool = fixture(async (id, _request, context) => {
+    limits.push(context.requestModel?.maxContextWindow);
+    return new Response(id, { status: id === "first" ? 429 : 200 });
+  });
+  Object.assign(pool.accounts[0]!.models[0]!, { maxContextWindow: 128000 });
+  Object.assign(pool.accounts[1]!.models[0]!, { maxContextWindow: 400000 });
+  assert.equal(await (await pool.request()).text(), "second");
+  assert.deepEqual(limits, [128000, 400000]);
 });

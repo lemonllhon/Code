@@ -5,6 +5,8 @@ import {
   type ModelOptions,
   type ModelRequestAuth,
 } from "@lcode/contracts";
+import { isApiKeyAccess, type RegistryProviderConfig } from "@lcode/provider";
+import type { ModelExecutionRequest } from "./model.js";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import type { AiSdkResolvedModel } from "./model-execution.js";
 import type { AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
@@ -30,6 +32,31 @@ export function assertTextModelEndpoint(
       },
     );
   }
+}
+
+// 专用 OAuth 图像模型仅在插件声明 Responses 转换能力时放行，和 Images 一样只传本轮提示。
+export function projectStreamRequest(
+  request: ModelExecutionRequest,
+  model: Parameters<typeof assertTextModelEndpoint>[0],
+  access: RegistryProviderConfig["access"],
+  supportsResponsesImageGeneration?: boolean,
+  prompt?: string,
+): ModelExecutionRequest {
+  if (
+    prompt &&
+    access.type === "oauth-account" &&
+    model.providerKind === "openai" &&
+    supportsResponsesImageGeneration &&
+    isGptImageModelId(model.modelId)
+  ) {
+    return {
+      messages: [{ role: "user", content: prompt }],
+      options: request.options,
+      abortSignal: request.abortSignal,
+    };
+  }
+  if (!isApiKeyAccess(access) || !prompt) assertTextModelEndpoint(model);
+  return request;
 }
 
 export function requireMaxOutputTokens(options: ModelOptions): number {

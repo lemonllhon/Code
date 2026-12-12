@@ -115,6 +115,11 @@ export function serializeRegistryModelConfig(
       outputFormat: { supportsText: config.properties.outputFormat.supportsText },
       supportsToolCall: config.properties.supportsToolCall,
       supportsJsonSchemaOutput: config.properties.supportsJsonSchemaOutput,
+      ...(config.properties.supportsResponsesImageGeneration === undefined
+        ? {}
+        : {
+            supportsResponsesImageGeneration: config.properties.supportsResponsesImageGeneration,
+          }),
       supportsNativeWebSearch: config.properties.supportsNativeWebSearch,
       supportsMidConversationSystem: config.properties.supportsMidConversationSystem,
       ...(config.properties.interactionProtocol === undefined

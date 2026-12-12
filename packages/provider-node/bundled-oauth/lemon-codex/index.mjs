@@ -27,6 +27,10 @@ import {
   DEFAULT_MODELS,
   DEFAULT_IMAGE_MODELS,
   isImageGenerationModel,
+  getMaxModelContextWindow,
+  normalizeServiceTier,
+  stripProviderPrefix,
+  VALID_EFFORTS,
 } from "./lib/constants.mjs";
 import {
   AeonChildSessionManager,
@@ -54,6 +58,42 @@ const failure = (status, message) =>
   Response.json({ error: { message, type: "invalid_request_error" } }, { status });
 const allowed = new Set(["browser", "device"]);
 
+const services = new Set(["orbit_cca", "orbit_cca_desktop", "orbit_cca_web", "codex_work_desktop"]);
+function windowLimit(id, maximum) {
+  const limit = getMaxModelContextWindow(id);
+  return maximum > 0 ? Math.min(limit, maximum) : limit;
+}
+
+// 冷恢复只接受最后一批可逐一核对的调用和结果，防止孤立工具输出被当成新提示。
+function completeToolBatch(protocol, input, received) {
+  const calls = [];
+  if (protocol === "responses") {
+    // 与转换器一致，跳过工具结果后的用户提醒，再仅匹配该批次紧邻的调用。
+    let i = input.findLastIndex(
+      (item) => item?.type === "function_call_output" || item?.type === "custom_tool_call_output",
+    );
+    i -= received.size;
+    for (; i >= 0; i--) {
+      const item = input[i];
+      if (item?.type === "reasoning" || item?.type === "item_reference") continue;
+      if (item?.type !== "function_call" && item?.type !== "custom_tool_call") break;
+      calls.push(item.call_id);
+    }
+  } else {
+    const assistant = input.findLast((item) => item?.role === "assistant");
+    if (protocol === "chat" && Array.isArray(assistant?.tool_calls)) {
+      for (const call of assistant.tool_calls) calls.push(call?.id);
+    } else if (Array.isArray(assistant?.content)) {
+      for (const block of assistant.content) if (block?.type === "tool_use") calls.push(block.id);
+    }
+  }
+  return (
+    calls.length === received.size &&
+    new Set(calls).size === received.size &&
+    calls.every((id) => received.has(id))
+  );
+}
+
 function toModel(row) {
   const image = row.imageOutput || isImageGenerationModel(row.id);
   return {
@@ -62,7 +102,7 @@ function toModel(row) {
     baseURL,
     // LCode 账号池按首个模型选择协议，图片也通过 Responses 交给对应转换器。
     protocol: "openai-responses",
-    contextWindow: row.context,
+    contextWindow: row.maxContext,
     maxContextWindow: row.maxContext,
     maxOutputTokens: row.output,
     images: row.image !== false,
@@ -71,6 +111,8 @@ function toModel(row) {
     reasoningEfforts: image ? [] : row.efforts,
     serviceTiers: image ? [] : row.serviceTiers.map((t) => (t === "fast" ? "priority" : t)),
     toolCall: !image,
+    supportsJsonSchemaOutput: !image,
+    ...(image ? { supportsResponsesImageGeneration: true } : {}),
     routingPortability: "provider-session-bound",
   };
 }
@@ -98,7 +140,7 @@ function toQuota(raw) {
 }
 
 // 以 Host 的连接和会话身份隔离预热、续写及并行工具回合。无会话归属时不隐式复用历史。
-function principal(grant, context) {
+function principal(grant, context, service) {
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -107,6 +149,7 @@ function principal(grant, context) {
         grant.accountId,
         context.requestWorkspaceKey,
         context.requestSessionKey,
+        service,
       ]),
     )
     .digest("hex");
@@ -116,6 +159,8 @@ export function createDriver({ fetch: transport, oauth }) {
   const lifetime = new AbortController();
   const sessions = new AeonChildSessionManager();
   const idleListeners = new Set();
+  // Host 在请求中传入所选账号模型，独立网关复用本驱动最近发现的目录。
+  const catalogs = new Map();
   let leaseTimer;
   sessions.pendingChanged = () => {
     clearTimeout(leaseTimer);
@@ -135,7 +180,7 @@ export function createDriver({ fetch: transport, oauth }) {
   const join = (...signals) => AbortSignal.any([lifetime.signal, ...signals.filter(Boolean)]);
   const fetchImpl = (url, init) =>
     transport(url, { ...init, signal: join(init.signal), redirect: "error" });
-  async function access(context, signal) {
+  async function access(context, signal, service) {
     signal.throwIfAborted();
     const grant = await oauth.codex.fresh({ ...context, signal });
     signal.throwIfAborted();
@@ -143,7 +188,8 @@ export function createDriver({ fetch: transport, oauth }) {
     return {
       accessToken: grant.access,
       accountId: grant.accountId,
-      principalKey: principal(grant, context),
+      principalKey: principal(grant, context, service),
+      catalogKey: JSON.stringify([context.connectionId, grant.identityKey, grant.accountId]),
       isFedramp: grant.isFedramp,
     };
   }
@@ -160,13 +206,20 @@ export function createDriver({ fetch: transport, oauth }) {
     }
     signal.throwIfAborted();
     // 厂商明确给出的空目录是账号事实，只有暂时不可用时才使用标记过的静态目录。
-    if (data?.length === 0) return { rows: [], fallback: false };
+    if (data?.length === 0) {
+      catalogs.delete(cred.catalogKey);
+      return { rows: [], fallback: false };
+    }
     const rows = data ?? DEFAULT_MODELS;
     const ids = new Set(rows.map((row) => row.id));
-    return {
-      rows: [...rows, ...DEFAULT_IMAGE_MODELS.filter((row) => !ids.has(row.id))],
-      fallback: data === undefined,
-    };
+    const models = [...rows, ...DEFAULT_IMAGE_MODELS.filter((row) => !ids.has(row.id))].map(
+      (row) => ({
+        ...row,
+        maxContext: windowLimit(row.id, row.maxContext ?? row.context),
+      }),
+    );
+    if (data) catalogs.set(cred.catalogKey, new Map(models.map((row) => [row.id, toModel(row)])));
+    return { rows: models, fallback: data === undefined };
   }
   async function modelCatalog(context) {
     const { rows, fallback } = await catalog(context);
@@ -209,14 +262,26 @@ export function createDriver({ fetch: transport, oauth }) {
         return failure(400, "Invalid Lemon Codex origin");
       const path = url.pathname.replace(/\/$/, "");
       if (request.method === "GET" && path === "/v1/models")
-        return Response.json(buildModelsListResponse((await catalog({ ...context, signal })).rows));
+        return Response.json(
+          buildModelsListResponse((await catalog({ ...context, signal })).rows, {
+            maxContextWindow: true,
+          }),
+        );
       const image = ["/v1/images/generations", "/v1/images/edits"].includes(path);
       const route = routes.get(path);
       if (request.method !== "POST" || (!image && !route))
         return failure(404, "Unsupported Lemon Codex endpoint");
       const [protocol, parse] = route || ["chat"];
       try {
-        const opts = { sessionManager: sessions, fetchImpl, signal };
+        const service = request.headers.get("x-codex-aeon-service") || "orbit_cca";
+        if (!services.has(service)) return failure(400, "Unsupported Lemon Codex service");
+        const opts = {
+          sessionManager: sessions,
+          fetchImpl,
+          signal,
+          imageRoute: request.headers.get("x-codex-image-route")?.trim().toLowerCase() || "auto",
+          backendModel: request.headers.get("x-codex-image-backend")?.trim(),
+        };
         const headerServiceTier = request.headers.get("x-codex-service-tier");
         if (image) {
           const data = await parseImageRequestPayload({
@@ -224,7 +289,10 @@ export function createDriver({ fetch: transport, oauth }) {
             rawBody: new Uint8Array(await request.arrayBuffer()),
             isEdit: path.endsWith("edits"),
           });
-          return await executeImageGenerationRequest(data, await access(context, signal), opts);
+          return await executeImageGenerationRequest(data, await access(context, signal, service), {
+            ...opts,
+            serviceTier: normalizeServiceTier(headerServiceTier),
+          });
         }
         let body;
         try {
@@ -242,39 +310,64 @@ export function createDriver({ fetch: transport, oauth }) {
           !(protocol === "responses" && typeof input === "string" && input.trim())
         )
           return failure(400, "Input is required");
+        const cred = await access(context, signal, service);
+        const modelId = stripProviderPrefix(body.model);
+        const row =
+          context.requestModel?.id === modelId
+            ? context.requestModel
+            : catalogs.get(cred.catalogKey)?.get(modelId);
+        const limit = windowLimit(modelId, row?.maxContextWindow ?? row?.contextWindow);
         const parsed = parse(body, {
-          defaultEffort: "medium",
+          defaultEffort:
+            VALID_EFFORTS.findLast(
+              (level) => !row?.reasoningEfforts || row.reasoningEfforts.includes(level),
+            ) ?? "medium",
           headerEffort: request.headers.get("x-codex-reasoning-effort"),
           headerServiceTier,
-          modelContextWindow: null,
-          headerContextWindow: request.headers.get("x-codex-context-window"),
+          modelContextWindow: limit,
+          // 小于协议可指定的最小窗口时，按目录裁剪历史，预热使用厂商默认值。
+          observedContextWindow: limit < 32000 ? Math.floor(limit * 0.95) : undefined,
+          // Headers.get 缺省返回 null，而协议把 null 解释成明确关闭大窗口。
+          headerContextWindow:
+            limit < 32000 ? null : (request.headers.get("x-codex-context-window") ?? undefined),
           reasoningSummary: true,
         });
-        const cred = await access(context, signal);
+        const first = parsed.filteredTurns.find((turn) => turn.text?.trim() || turn.images?.length);
+        if (!first) return failure(400, "A text or image input is required");
+        // 助手回复或工具记录只能证明存在上轮，无法替代重建线程所需的用户问题。
+        parsed.canReplayFullHistory &&= first.role === "user" || first.isCompaction === true;
         if (!context.requestSessionKey) parsed.conversationPrefixHash = null;
-        if (
-          parsed.previousResponseId &&
-          sessions.getChain(parsed.previousResponseId, cred)?.model !== parsed.model
-        )
+        const chain = sessions.getChain(parsed.previousResponseId, cred);
+        if (parsed.previousResponseId && chain?.requestedModel !== parsed.model)
           return failure(409, "Previous response expired or belongs to another session or model");
         if (parsed.toolResults?.length) {
           const pending = sessions.matchPendingToolResults(cred, parsed.toolResults);
-          const expected = pending && [...pending.calls.values()].filter((call) => !call.answered);
           const received = new Set(parsed.toolResults.map((result) => result.callId));
-          if (
-            pending
-              ? pending.model !== parsed.model ||
-                received.size !== expected.length ||
-                expected.some((call) => !received.has(call.callId))
-              : !context.allowDetachedToolContinuation || !parsed.canReplayFullHistory
-          )
-            return failure(409, "Tool results do not match the active turn");
+          if (received.has("") || received.size !== parsed.toolResults.length)
+            return failure(409, "Missing or duplicate tool result ID");
+          parsed.canReplayFullHistory =
+            parsed.canReplayFullHistory && completeToolBatch(protocol, input, received);
+          if (pending) {
+            if (
+              pending.requestedModel !== parsed.model ||
+              (chain && chain.threadId !== pending.threadId) ||
+              !sessions.acceptsToolResults(pending, parsed.toolResults)
+            )
+              return failure(409, "Tool results do not match the active turn");
+          } else if (
+            chain ||
+            !context.allowDetachedToolContinuation ||
+            !parsed.canReplayFullHistory
+          ) {
+            // 带响应 ID 的增量续写会丢掉历史调用名和参数，不能借用无关线程冷恢复。
+            return failure(409, "No matching tool turn or complete history");
+          }
         }
         return await executeProtocolRequest(parsed, cred, {
           ...opts,
-          warmPool: true,
-          aeonThreadSource: "aeon_child",
-          aeonServiceName: "",
+          warmPool: false,
+          aeonThreadSource: "aeon",
+          aeonServiceName: service,
         });
       } catch (error) {
         signal.throwIfAborted();
@@ -285,6 +378,7 @@ export function createDriver({ fetch: transport, oauth }) {
       lifetime.abort();
       clearTimeout(leaseTimer);
       idleListeners.clear();
+      catalogs.clear();
       sessions.pendingChanged = undefined;
       sessions.clear();
     },

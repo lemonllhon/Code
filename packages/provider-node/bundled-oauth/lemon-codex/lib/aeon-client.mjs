@@ -376,6 +376,13 @@ export async function callAsbUnary(
     });
   }
 
+  // 代理可能用 HTTP 200 返回 HTML。无法辨认的回执和断网一样属于结果未知，不能当作明确拒绝重试。
+  if (
+    method === RPC_METHODS.RESPOND_SERVER_REQUEST &&
+    (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+  ) {
+    throw new Error("Invalid tool acknowledgement");
+  }
   return parsed ?? {};
 }
 
@@ -902,6 +909,7 @@ export class AeonChildSessionManager {
     this.chains.set(String(responseId), {
       threadId,
       model,
+      requestedModel: meta?.requestedModel || model,
       principalKey: cred ? credPrincipalKey(cred) : "",
       lastDevHash: meta?.devHash ? String(meta.devHash) : "",
       lastUsage: meta?.usage || null,
@@ -920,6 +928,7 @@ export class AeonChildSessionManager {
     threadId,
     turnId,
     model,
+    requestedModel,
     appliedServiceTier,
     calls,
     answeredRequestIds,
@@ -932,6 +941,7 @@ export class AeonChildSessionManager {
       threadId,
       turnId: turnId || "",
       model: model || "",
+      requestedModel: requestedModel || model,
       appliedServiceTier: appliedServiceTier ?? null,
       credAccountId: sanitizeUpstreamAccountId(cred?.accountId),
       principalKey: cred ? credPrincipalKey(cred) : "",
@@ -944,6 +954,12 @@ export class AeonChildSessionManager {
     };
     pending.turnId = turnId || pending.turnId;
     pending.model = model || pending.model;
+    // 同一云端回合可能连续多轮调用工具。上一批只保留服务端请求 ID 用于过滤重放事件。
+    for (const cid of pending.calls.keys()) {
+      const key = this._pendingCallKey(pending.principalKey, cid);
+      if (this.pendingByCallId.get(key) === pending) this.pendingByCallId.delete(key);
+    }
+    pending.calls.clear();
     pending.appliedServiceTier = appliedServiceTier ?? pending.appliedServiceTier;
     if (cred) pending.principalKey = credPrincipalKey(cred);
     if (toolMetaMap && toolMetaMap.size > 0) pending.toolMetaMap = toolMetaMap;
@@ -978,14 +994,25 @@ export class AeonChildSessionManager {
       const cid = String(toolResults[i]?.callId || "");
       if (!cid) continue;
       const pending = this.pendingByCallId.get(this._pendingCallKey(reqPrincipal, cid));
-      if (!pending || pending.inFlight) continue;
+      if (!pending) continue;
       if (pending.principalKey && pending.principalKey !== reqPrincipal) continue;
-      const callEntry = pending.calls.get(cid);
-      if (callEntry && !callEntry.answered) {
-        return pending;
-      }
+      // 正在回传或部分确认仍然有归属，不能被当成无租约的完整历史另发推理。
+      if (pending.calls.has(cid)) return pending;
     }
     return null;
+  }
+
+  acceptsToolResults(pending, toolResults) {
+    if (pending.inFlight || pending.unconfirmed) return false;
+    const received = new Set();
+    for (const result of toolResults) {
+      const entry = pending.calls.get(result.callId);
+      if (!entry || received.has(result.callId)) return false;
+      received.add(result.callId);
+      if (entry.answered && entry.resultHash !== toolResultHash(result)) return false;
+    }
+    const remaining = [...pending.calls.values()].filter((entry) => !entry.answered);
+    return remaining.length > 0 && remaining.every((entry) => received.has(entry.callId));
   }
 
   clearPendingTurn(threadId) {
@@ -1075,12 +1102,11 @@ export class AeonChildSessionManager {
     const hasTools = Array.isArray(dynamicTools) && dynamicTools.length > 0;
     if (previousResponseId) {
       const existing = this.getChain(previousResponseId, cred);
-      if (!existing || existing.model !== model) {
+      if (!existing || existing.requestedModel !== model) {
         throw new AsbRpcError("Previous response expired or belongs to another session", {
           httpStatus: 409,
         });
       }
-      await resumeThread(cred, existing.threadId, { wait: true, fetchImpl, signal, grpcUrl });
       return {
         threadId: existing.threadId,
         reused: true,
@@ -1194,6 +1220,13 @@ export class AeonChildSessionManager {
 
 export const defaultSessionManager = new AeonChildSessionManager();
 
+function toolResultHash(result) {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify([Boolean(result.isError), result.content]))
+    .digest("hex");
+}
+
 /**
  * Full end-to-end streaming execution on an aeon_child thread:
  *   - Tool-call continuation path: Attach -> ThreadService/RespondServerRequest (resumes parked turn)
@@ -1221,6 +1254,7 @@ export async function* executeAeonChildStream(
     reasoningSummary = true,
     warmPool = true,
     previousResponseId,
+    canReplayFullHistory = false,
     threadId: explicitThreadId,
     estimatedPromptTokens = 0,
     estimatedDeltaTokens = 0,
@@ -1323,9 +1357,10 @@ export async function* executeAeonChildStream(
     allowReconnectOnEmptyEof = true,
     priorUsage = null,
     isResumedToolTurn = false,
+    priorModel,
   }) {
     let latestUsage = null;
-    let reroutedModel = null;
+    let reroutedModel = priorModel || null;
     let completed = false;
     let parkedForTools = false;
     let emittedFinalOutput = false;
@@ -1758,6 +1793,7 @@ export async function* executeAeonChildStream(
         threadId,
         turnId: turnIdRef.value,
         model: reroutedModel || model,
+        requestedModel: model,
         appliedServiceTier,
         calls: collectedToolCalls,
         answeredRequestIds,
@@ -1796,6 +1832,12 @@ export async function* executeAeonChildStream(
   // --- Path 1: Resume parked cloud turn by delivering client tool results via RespondServerRequest ---
   const matchedPending = sessionManager.matchPendingToolResults(cred, toolResults);
   if (matchedPending) {
+    if (
+      matchedPending.requestedModel !== model ||
+      !sessionManager.acceptsToolResults(matchedPending, toolResults)
+    ) {
+      throw new AsbRpcError("Tool results do not match the active turn", { httpStatus: 409 });
+    }
     matchedPending.inFlight = true;
     const attachCtl = new AbortController();
     const onParentAbort = () => attachCtl.abort();
@@ -1805,26 +1847,37 @@ export async function* executeAeonChildStream(
     }
 
     let parkedAgain = false;
+    let responsesComplete = false;
+    let attaching = true;
     const threadId = matchedPending.threadId;
     const turnIdRef = { value: matchedPending.turnId || null };
     try {
       const attachRes = await openAttach(threadId, attachCtl);
+      attaching = false;
       const byCallId = new Map(toolResults.map((r) => [String(r.callId), r]));
       const toAnswer = [...matchedPending.calls.values()].filter((c) => !c.answered);
       for (const entry of toAnswer) {
         const resItem = byCallId.get(entry.callId);
+        // 仅在服务端确认后记账。连接中断无法判定提交结果时，不允许再次发送该批次。
+        try {
+          await respondDynamicToolCall(cred, {
+            threadId,
+            requestId: entry.requestId,
+            content: resItem.content,
+            success: !resItem.isError,
+            fetchImpl,
+            signal: attachCtl.signal,
+            grpcUrl,
+          });
+        } catch (error) {
+          if (!(error instanceof AsbRpcError)) matchedPending.unconfirmed = true;
+          throw error;
+        }
         entry.answered = true;
+        entry.resultHash = toolResultHash(resItem);
         matchedPending.answeredRequestIds.add(entry.requestId);
-        await respondDynamicToolCall(cred, {
-          threadId,
-          requestId: entry.requestId,
-          content: resItem ? resItem.content : "Tool call was not executed by the client.",
-          success: resItem ? !resItem.isError : false,
-          fetchImpl,
-          signal: attachCtl.signal,
-          grpcUrl,
-        });
       }
+      responsesComplete = true;
 
       yield {
         type: "thread_ready",
@@ -1849,6 +1902,7 @@ export async function* executeAeonChildStream(
         activeToolMetaMap: effectiveToolMetaMap,
         priorUsage: matchedPending.lastUsage || null,
         isResumedToolTurn: true,
+        priorModel: matchedPending.model,
       });
       let pumpDone = false;
       try {
@@ -1865,8 +1919,30 @@ export async function* executeAeonChildStream(
         if (!pumpDone) await pump.return?.().catch?.(() => {});
       }
       return;
+    } catch (error) {
+      // 工具回合在 Attach 时已消失，且本批没有回传过任何结果，才允许用完整历史新建一次。
+      if (
+        !attaching ||
+        signal?.aborted ||
+        !canReplayFullHistory ||
+        !(error instanceof AsbRpcError) ||
+        ![404, 410].includes(error.httpStatus) ||
+        [...matchedPending.calls.values()].some((call) => call.answered)
+      )
+        throw error;
+      sessionManager.clearPendingTurn(threadId);
+      if (previousResponseId) sessionManager.deleteChain(previousResponseId);
+      previousResponseId = undefined;
     } finally {
-      if (!parkedAgain) sessionManager.clearPendingTurn(threadId);
+      if (
+        !responsesComplete &&
+        !signal?.aborted &&
+        sessionManager.pendingTurns.get(threadId) === matchedPending
+      ) {
+        matchedPending.inFlight = false;
+        sessionManager.pendingChanged?.();
+      } else if (!parkedAgain && sessionManager.pendingTurns.get(threadId) === matchedPending)
+        sessionManager.clearPendingTurn(threadId);
       if (signal) signal.removeEventListener("abort", onParentAbort);
       attachCtl.abort();
       if (signal?.aborted && !parkedAgain && threadId && turnIdRef.value) {
@@ -1876,37 +1952,40 @@ export async function* executeAeonChildStream(
   }
 
   // --- Path 2: Standard turn (reuse matched multi-turn thread if safe, else Prewarm -> Attach -> AddUserMessage) ---
-  let appliedServiceTier = requestedServiceTier;
-  let threadId = explicitThreadId;
-  let reused = false;
-  let checkedOutConvHash = null;
-  let checkedOutConvUsage = null;
-  let effectiveInputItems = inputItems;
-
-  if (
-    !threadId &&
-    !previousResponseId &&
-    conversationKey &&
-    Array.isArray(latestInputItems) &&
-    latestInputItems.length > 0
-  ) {
-    const conv = sessionManager.checkoutConversationThread(cred, conversationKey);
-    if (conv) {
-      checkedOutConvHash = conversationKey;
-      checkedOutConvUsage = conv.lastUsage || null;
-      threadId = conv.threadId;
-      reused = true;
-      appliedServiceTier = conv.appliedServiceTier;
-      effectiveInputItems = latestInputItems;
-    }
-  }
-
+  const cached =
+    !explicitThreadId && !previousResponseId && conversationKey && latestInputItems?.length
+      ? sessionManager.checkoutConversationThread(cred, conversationKey)
+      : null;
+  const acquire = (responseId, warmPool) =>
+    sessionManager.acquireThread(cred, {
+      model,
+      serviceTier: requestedServiceTier,
+      modelContextWindow: requestedContextWindow,
+      developerInstructions,
+      baseInstructions,
+      dynamicTools,
+      threadSource: routeThreadSource,
+      serviceName: routeServiceName,
+      warmPool,
+      previousResponseId: responseId,
+      fetchImpl,
+      signal,
+      grpcUrl,
+    });
+  const selected = cached
+    ? { ...cached, reused: true }
+    : explicitThreadId
+      ? { threadId: explicitThreadId, reused: true, appliedServiceTier: requestedServiceTier }
+      : await acquire(previousResponseId, effectiveWarmPool);
+  // Resume 和 Attach 还未提交用户消息。进入 AddUserMessage 后即使返回 404 也不能重放。
+  let dispatched = false;
   const runTurnOnThread = async function* ({
     tid,
     isReused,
     tierApplied,
     itemsToSend,
     sendDeveloperInstructions = false,
+    resume = false,
     priorUsage = null,
   }) {
     const attachCtl = new AbortController();
@@ -1919,6 +1998,8 @@ export async function* executeAeonChildStream(
     const turnIdRef = { value: null };
     let parkedForTools = false;
     try {
+      if (resume)
+        await resumeThread(cred, tid, { wait: true, fetchImpl, signal: attachCtl.signal, grpcUrl });
       const attachRes = await openAttach(tid, attachCtl);
       const clientUserMessageId = crypto.randomUUID();
       const addReq = {
@@ -1941,6 +2022,8 @@ export async function* executeAeonChildStream(
         addReq.outputSchema = outputSchema;
       }
 
+      attachCtl.signal.throwIfAborted();
+      dispatched = true;
       const addRes = await callAsbUnary(RPC_METHODS.ADD_USER_MESSAGE, addReq, cred, {
         fetchImpl,
         signal: attachCtl.signal,
@@ -2001,90 +2084,58 @@ export async function* executeAeonChildStream(
     }
   };
 
-  if (checkedOutConvHash && threadId) {
-    const convThreadId = threadId;
-    // A completed or failed branch must not leave an old conversation prefix checked out.
-    try {
-      await resumeThread(cred, convThreadId, { wait: true, fetchImpl, signal, grpcUrl });
-      yield* runTurnOnThread({
-        tid: convThreadId,
-        isReused: true,
-        tierApplied: appliedServiceTier,
-        itemsToSend: effectiveInputItems,
-        priorUsage: checkedOutConvUsage,
-      });
-      return;
-    } finally {
-      sessionManager.releaseConversationThread(checkedOutConvHash, {
-        drop: true,
-        cred,
-        threadId: convThreadId,
-      });
-    }
-  }
-
-  let chainedFromPrev = false;
-  let chainedLastDevHash = "";
-  let chainedLastUsage = null;
-  if (!threadId) {
-    const acquired = await sessionManager.acquireThread(cred, {
-      model,
-      serviceTier: requestedServiceTier,
-      modelContextWindow: requestedContextWindow,
-      developerInstructions,
-      baseInstructions,
-      dynamicTools,
-      threadSource: routeThreadSource,
-      serviceName: routeServiceName,
-      warmPool: effectiveWarmPool,
-      previousResponseId: previousResponseId,
-      fetchImpl,
-      signal,
-      grpcUrl,
-    });
-    threadId = acquired.threadId;
-    reused = acquired.reused;
-    chainedFromPrev = Boolean(acquired.chained);
-    chainedLastDevHash = acquired.lastDevHash || "";
-    chainedLastUsage = acquired.lastUsage || null;
-    if ("appliedServiceTier" in acquired) {
-      appliedServiceTier = acquired.appliedServiceTier;
-    }
-  } else {
-    await resumeThread(cred, threadId, { wait: true, fetchImpl, signal, grpcUrl }).catch(() => {});
-    reused = true;
-  }
-
   const currentDevHash =
     developerInstructionsHash ||
     (developerInstructions
       ? crypto.createHash("sha256").update(String(developerInstructions)).digest("hex").slice(0, 20)
       : "");
-  // Prewarm / standby / convThreads already carry developerInstructions; only pass on AddUserMessage for
-  // explicitly resumed threads or chained threads whose developerInstructions are unrecorded or changed.
   const sendDevOnAdd =
     Boolean(explicitThreadId) ||
-    (chainedFromPrev &&
-      Boolean(developerInstructions) &&
-      (!chainedLastDevHash || chainedLastDevHash !== currentDevHash));
-  const itemsForPrimary =
-    chainedFromPrev && Array.isArray(chainedInputItems) && chainedInputItems.length > 0
-      ? chainedInputItems
-      : effectiveInputItems;
-  const gen = runTurnOnThread({
-    tid: threadId,
-    isReused: reused,
-    tierApplied: appliedServiceTier,
-    itemsToSend: itemsForPrimary,
-    sendDeveloperInstructions: sendDevOnAdd,
-    priorUsage: chainedLastUsage,
-  });
+    (selected.chained && developerInstructions && selected.lastDevHash !== currentDevHash);
   try {
-    yield* gen;
+    yield* runTurnOnThread({
+      tid: selected.threadId,
+      isReused: selected.reused,
+      tierApplied: selected.appliedServiceTier,
+      itemsToSend: cached
+        ? latestInputItems
+        : selected.chained && chainedInputItems?.length
+          ? chainedInputItems
+          : inputItems,
+      sendDeveloperInstructions: sendDevOnAdd,
+      resume: Boolean(cached || selected.chained || explicitThreadId),
+      priorUsage: selected.lastUsage,
+    });
+    return;
   } catch (err) {
-    if (chainedFromPrev && previousResponseId) sessionManager.deleteChain(previousResponseId);
-    throw err;
+    const missing = err instanceof AsbRpcError && [404, 410].includes(err.httpStatus);
+    if (selected.chained && (missing || dispatched)) sessionManager.deleteChain(previousResponseId);
+    if (
+      signal?.aborted ||
+      dispatched ||
+      !selected.reused ||
+      explicitThreadId ||
+      !missing ||
+      !canReplayFullHistory ||
+      !inputItems?.length
+    )
+      throw err;
+  } finally {
+    if (cached)
+      sessionManager.releaseConversationThread(conversationKey, {
+        drop: true,
+        cred,
+        threadId: cached.threadId,
+      });
   }
+  // 缓存线程已失效，新线程必须携带完整输入，不能复用旧线程的增量或开发者指令摘要。
+  const fresh = await acquire(undefined, false);
+  yield* runTurnOnThread({
+    tid: fresh.threadId,
+    isReused: false,
+    tierApplied: fresh.appliedServiceTier,
+    itemsToSend: inputItems,
+  });
 }
 
 const DIRECT_IMAGE_BACKGROUNDS = new Set(["transparent", "opaque", "auto"]);

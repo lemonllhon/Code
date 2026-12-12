@@ -233,6 +233,7 @@ export class ModelPropertiesConfig extends ConfigOverlay<ModelPropertiesConfig> 
   readonly outputFormat?: ModelOutputFormatConfig | null;
   readonly supportsToolCall?: ModelPropertiesConfigInput["supportsToolCall"];
   readonly supportsJsonSchemaOutput?: ModelPropertiesConfigInput["supportsJsonSchemaOutput"];
+  readonly supportsResponsesImageGeneration?: ModelPropertiesConfigInput["supportsResponsesImageGeneration"];
   readonly supportsNativeWebSearch?: ModelPropertiesConfigInput["supportsNativeWebSearch"];
   readonly supportsMidConversationSystem?: ModelPropertiesConfigInput["supportsMidConversationSystem"];
   readonly interactionProtocol?: ModelPropertiesConfigInput["interactionProtocol"];
@@ -266,6 +267,10 @@ export class ModelPropertiesConfig extends ConfigOverlay<ModelPropertiesConfig> 
       supportsJsonSchemaOutput: this.overlayValue(
         this.supportsJsonSchemaOutput,
         next.supportsJsonSchemaOutput,
+      ),
+      supportsResponsesImageGeneration: this.overlayValue(
+        this.supportsResponsesImageGeneration,
+        next.supportsResponsesImageGeneration,
       ),
       supportsNativeWebSearch: this.overlayValue(
         this.supportsNativeWebSearch,
@@ -314,6 +319,7 @@ export class ModelPropertiesConfig extends ConfigOverlay<ModelPropertiesConfig> 
       outputFormat: this.outputFormat?.toJSON() ?? this.outputFormat,
       supportsToolCall: this.supportsToolCall,
       supportsJsonSchemaOutput: this.supportsJsonSchemaOutput,
+      supportsResponsesImageGeneration: this.supportsResponsesImageGeneration,
       supportsNativeWebSearch: this.supportsNativeWebSearch,
       supportsMidConversationSystem: this.supportsMidConversationSystem,
       interactionProtocol: this.interactionProtocol,

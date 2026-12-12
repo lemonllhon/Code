@@ -95,6 +95,7 @@ export const completeModelPropertiesDataSchema = z
     outputFormat: completeModelOutputFormatDataSchema,
     supportsToolCall: z.boolean(),
     supportsJsonSchemaOutput: z.boolean(),
+    supportsResponsesImageGeneration: z.boolean().optional(),
     supportsNativeWebSearch: z.boolean(),
     supportsMidConversationSystem: z.boolean(),
     // 可选字段保证旧配置无需迁移；消费方通过 resolveModelInteractionProtocol 读取缺省语义。

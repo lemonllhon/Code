@@ -168,6 +168,11 @@ export function createStreamTextOptions(input: {
     frequencyPenalty: input.request.frequencyPenalty,
     stopSequences: input.request.stopSequences,
     seed: input.request.seed,
+    // Responses 的流式入口此前只转发文本参数，导致同一份 JSON Schema 在 streamText 中丢失。
+    output:
+      input.request.responseJsonSchema && input.resolved.providerKind === "openai"
+        ? Output.object({ schema: jsonSchema(input.request.responseJsonSchema) })
+        : undefined,
     providerOptions: search
       ? {
           ...requestProviderOptions,

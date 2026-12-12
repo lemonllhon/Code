@@ -20,11 +20,7 @@ import {
   ModelRetryBudget,
   getCurrentModelInvocationContext,
 } from "@lcode/contracts";
-import {
-  isApiKeyAccess,
-  type RegistryModelConfig,
-  type RegistryProviderConfig,
-} from "@lcode/provider";
+import { type RegistryModelConfig, type RegistryProviderConfig } from "@lcode/provider";
 import {
   AiSdkModelExecution,
   type AiSdkModelExecutionConfig,
@@ -40,6 +36,7 @@ import {
   hasRequestAuth,
   assertSameBoundModel,
   assertTextModelEndpoint,
+  projectStreamRequest,
   projectRequestHistory,
 } from "./runner-model-request.js";
 import {
@@ -325,13 +322,15 @@ export class AiSdkModelAdapter {
             );
           },
           streamText: (request) => {
-            if (
-              !isApiKeyAccess(options.providerConfig.access) ||
-              !getCurrentModelInvocationContext()?.imageGenerationPrompt
-            ) {
-              assertTextModelEndpoint(resolved);
-            }
-            const legacyRequest = toLegacyRequest(request);
+            const legacyRequest = toLegacyRequest(
+              projectStreamRequest(
+                request,
+                resolved,
+                options.providerConfig.access,
+                properties.supportsResponsesImageGeneration,
+                getCurrentModelInvocationContext()?.imageGenerationPrompt,
+              ),
+            );
             return this.streamTextWithResolved(
               legacyRequest,
               resolved,

@@ -168,6 +168,10 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
           }),
           {
             ...host.context(account, signal),
+            // 驱动回收后内存目录可能为空。始终按所选账号传入模型，手动模型仅借用端点。
+            requestModel: account.models.find(
+              (candidate) => candidate.id === modelId && candidate.protocol === protocol,
+            ),
             requestTurnKey: invocation?.turnId,
             requestWorkspaceKey: invocation?.workspaceKey,
             // 复用已校验的路由身份；按子代理 actorId 与辅助请求 lane 隔离供应商会话态，

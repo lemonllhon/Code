@@ -1245,7 +1245,7 @@ export function formatConversationToInput(turns, opts = {}) {
   const maxChars = typeof opts === "object" && opts ? Number(opts.maxChars || 0) : 0;
   let filtered = turns.filter((t) => t.text || (t.images && t.images.length > 0));
   if (filtered.length === 0) {
-    return [{ text: { text: "Hello" } }];
+    return [];
   }
 
   if (maxChars > 0) {
@@ -1356,7 +1356,7 @@ function resolveRequestContextWindow(model, defaults = {}) {
   const defWin = normalizeModelContextWindow(defaults.modelContextWindow, null);
   const hdrWin = normalizeModelContextWindow(defaults.headerContextWindow, defWin);
   if (!hdrWin) return null;
-  return Math.min(hdrWin, getMaxModelContextWindow(model));
+  return Math.min(hdrWin, defWin ?? getMaxModelContextWindow(model));
 }
 
 function resolveRequestEffort(rawBodyEffort, defaults = {}) {
@@ -1451,12 +1451,17 @@ export function parseResponsesRequest(body, defaults = {}) {
         const compVal = item.summary ?? item.content ?? item.text;
         if (typeof compVal === "string" && compVal.trim()) {
           seenNonInstructionTurn = true;
-          turns.push({ role: "assistant", text: compVal.trim(), images: [] });
+          turns.push({ role: "assistant", text: compVal.trim(), images: [], isCompaction: true });
         } else if (Array.isArray(compVal)) {
           const nested = extractTextAndImages(compVal);
           if (nested.text.trim()) {
             seenNonInstructionTurn = true;
-            turns.push({ role: "assistant", text: nested.text.trim(), images: [] });
+            turns.push({
+              role: "assistant",
+              text: nested.text.trim(),
+              images: [],
+              isCompaction: true,
+            });
           }
         }
         continue;
@@ -2308,7 +2313,8 @@ async function executeImageModelAsProtocolRequest(
     sessionManager = defaultSessionManager,
     fetchImpl = fetch,
     signal,
-
+    imageRoute,
+    backendModel,
     onComplete,
   } = {},
 ) {
@@ -2342,7 +2348,8 @@ async function executeImageModelAsProtocolRequest(
       fetchImpl,
       signal: runSignal,
       serviceTier: parsed.serviceTier,
-
+      imageRoute,
+      backendModel,
       onComplete,
     });
     const imgJson = await imgRes.json().catch(() => ({}));
@@ -2758,7 +2765,7 @@ async function executeImageModelAsProtocolRequest(
 }
 
 /**
- * Executes a parsed protocol request against DotCloud (aeon_child) and returns a standard Web Response
+ * Executes a parsed protocol request on the selected service and returns a standard Web Response
  * (either text/event-stream SSE or application/json).
  */
 export async function executeProtocolRequest(
@@ -2773,6 +2780,8 @@ export async function executeProtocolRequest(
     onDebugEvent,
     explicitThreadId,
     preCommitTimeoutMs = 600,
+    imageRoute,
+    backendModel,
 
     aeonThreadSource = "aeon_child",
     aeonServiceName = "",
@@ -2793,7 +2802,8 @@ export async function executeProtocolRequest(
       sessionManager,
       fetchImpl,
       signal,
-
+      imageRoute,
+      backendModel,
       onComplete,
     });
   }
@@ -2845,6 +2855,7 @@ export async function executeProtocolRequest(
     if (!threadId) return;
     if (parsed.protocol === "responses") {
       sessionManager.saveChain(respId, threadId, effectiveModel, cred, {
+        requestedModel: parsed.model,
         devHash: parsed.developerInstructionsHash || "",
         usage,
       });
@@ -4304,11 +4315,114 @@ export async function parseImageRequestPayload({
   };
 }
 
-// Images use a single direct request. No automatic fallback on permission or policy errors.
+// 图片后端在派发前确定。自动改道会使权限错误或网络中断变成第二次计费请求。
+async function generateCloudImages(
+  req,
+  cred,
+  { sessionManager, fetchImpl, signal, backendModel, serviceTier, onComplete },
+) {
+  const model = stripProviderPrefix(
+    backendModel || (isImageGenerationModel(req.model) ? "gpt-6.2-sol" : req.model),
+  );
+  const constraints = ["size", "quality", "style", "background", "inputFidelity"]
+    .filter((key) => req[key] && req[key] !== "auto")
+    .map((key) => `${key}=${req[key]}`);
+  const inputs = [...req.inputImages];
+  if (req.maskImage) {
+    inputs.push(req.maskImage);
+    constraints.push("The last image is the edit mask. Preserve unmasked pixels.");
+  }
+  const inputItems = inputs.map((url) => ({ image: { image: { url } } }));
+  inputItems.push({ text: { text: [req.prompt, ...constraints].join("\n") } });
+  const data = [];
+  let usage, failure;
+  let text = "",
+    completedText = "",
+    effectiveModel = model;
+  for await (const event of executeAeonChildStream(cred, {
+    sessionManager,
+    fetchImpl,
+    signal,
+    model,
+    serviceTier,
+    effort: "low",
+    reasoningSummary: false,
+    developerInstructions: `Use the built-in image generation tool to ${req.isEdit ? "edit" : "generate"} ${req.n} image(s) following the user's prompt.`,
+    warmPool: false,
+    inputItems,
+  })) {
+    if (event.type === "image_generation_completed") {
+      const image = normalizeBase64ImageData(event.result);
+      if (image)
+        data.push({
+          b64_json: image,
+          ...(event.revisedPrompt ? { revised_prompt: event.revisedPrompt } : {}),
+        });
+      else if (event.failure)
+        failure =
+          typeof event.failure === "string"
+            ? event.failure
+            : event.failure.message || event.failure.code;
+    } else if (event.type === "text_delta") {
+      text += event.delta;
+    } else if (event.type === "agent_message_completed") {
+      completedText = event.text;
+    } else if (event.type === "token_usage") usage = event.usage;
+    else if (event.type === "turn_completed") {
+      if (event.error)
+        throw new AsbRpcError(event.error, {
+          httpStatus: event.errorHttpStatus,
+          errorType: event.errorType,
+          errorCode: event.errorCode,
+          codexErrorInfo: event.errorInfo,
+          param: event.errorParam,
+          contextWindowExceeded: event.contextWindowExceeded,
+        });
+      usage = event.usage ?? usage;
+      effectiveModel = event.effectiveModel || model;
+    }
+  }
+  // 云端拒绝可能只返回正文，不能把明确的内容拒绝归为可重试的空图片故障。
+  if (!data.length) {
+    const detail = String(failure || text || completedText || "").trim();
+    const refused =
+      /safety|policy|violat|cannot generate|can't generate|unable to generate|refus/i.test(detail);
+    throw new AsbRpcError(detail || "Image generation returned no image", {
+      httpStatus: refused ? 400 : 502,
+      errorCode: refused ? "content_policy_violation" : "image_generation_empty",
+    });
+  }
+  onComplete?.({
+    model: req.model,
+    backendModel: effectiveModel,
+    usage,
+    count: data.length,
+    route: "aeon_child",
+  });
+  return Response.json({
+    created: Math.floor(Date.now() / 1000),
+    model: req.model,
+    data: data.slice(0, req.n),
+    output_format: "png",
+    ...(req.size ? { size: req.size } : {}),
+    ...(req.quality ? { quality: req.quality } : {}),
+    ...(req.background ? { background: req.background } : {}),
+    ...(usage ? { usage: toResponsesUsage(usage) } : {}),
+  });
+}
+
 export async function executeImageGenerationRequest(
   reqData,
   cred,
-  { fetchImpl = fetch, signal, onComplete } = {},
+  {
+    fetchImpl = fetch,
+    signal,
+    onComplete,
+    sessionManager,
+    serviceTier,
+    backendModel,
+    imageRoute = "auto",
+  } = {},
 ) {
   if (!reqData?.prompt) {
     return Response.json(
@@ -4340,6 +4454,21 @@ export async function executeImageGenerationRequest(
   const targetCount = Math.max(1, Math.min(4, Number(reqData.n || 1)));
   const reportedModel = reqData.model || DEFAULT_IMAGE_MODEL_ID;
   try {
+    if (imageRoute === "aeon" || imageRoute === "dot") {
+      return await generateCloudImages(reqData, cred, {
+        sessionManager,
+        fetchImpl,
+        signal,
+        serviceTier,
+        backendModel,
+        onComplete,
+      });
+    }
+    if (imageRoute !== "auto" && imageRoute !== "direct")
+      return Response.json(
+        { error: { message: "Unsupported image route", type: "invalid_request_error" } },
+        { status: 400 },
+      );
     const direct = await callDirectCodexImages(cred, reqData, {
       fetchImpl,
       signal,

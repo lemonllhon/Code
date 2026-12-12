@@ -73,3 +73,52 @@ test("account metadata preserves friendly names and billing without leaking into
     ),
   );
 });
+
+test("OAuth model projection preserves opt-in JSON Schema and Responses image capabilities", async () => {
+  const base = createAccountProviderConfigSnapshot("builtin", ProviderConfigMap.empty());
+  const models = [true, false, undefined].map((supportsJsonSchemaOutput, index) =>
+    modelSchema.parse({
+      id: `model-${index}`,
+      name: `Model ${index}`,
+      protocol: "openai-responses",
+      baseURL: "https://fixture.invalid",
+      ...(supportsJsonSchemaOutput === undefined
+        ? {}
+        : {
+            supportsJsonSchemaOutput,
+            supportsResponsesImageGeneration: !supportsJsonSchemaOutput,
+          }),
+    }),
+  );
+  const source = createProviderAccountsSource(
+    { read: async () => base, onDidChange: () => () => {} },
+    {
+      readAccounts: async () => [
+        {
+          connectionId: "a",
+          channelId: "plugin-fixture",
+          displayName: "Fixture",
+          enabled: true,
+          models,
+        },
+      ],
+      channelName: () => "Fixture",
+      onDidChange: () => ({ dispose() {} }),
+    },
+  );
+  const snapshot = await source.read();
+  assert.deepEqual(
+    snapshot.modelRules?.rules().map((rule) => rule.config.properties?.supportsJsonSchemaOutput),
+    [true, false, false],
+  );
+  assert.deepEqual(
+    snapshot.modelRules
+      ?.rules()
+      .map((rule) => rule.config.properties?.supportsResponsesImageGeneration),
+    [false, true, undefined],
+  );
+  assert.throws(() => modelSchema.parse({ ...models[0], supportsJsonSchemaOutput: "true" }));
+  assert.throws(() =>
+    modelSchema.parse({ ...models[0], supportsResponsesImageGeneration: "true" }),
+  );
+});

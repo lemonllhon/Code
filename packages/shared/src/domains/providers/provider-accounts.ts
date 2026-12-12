@@ -45,6 +45,8 @@ export const providerAccountModelSchema = z
       .max(32)
       .optional(),
     toolCall: z.boolean().optional(),
+    supportsJsonSchemaOutput: z.boolean().optional(),
+    supportsResponsesImageGeneration: z.boolean().optional(),
     inputModalities: z
       .array(z.enum(["text", "image", "video", "audio", "pdf"]))
       .max(5)

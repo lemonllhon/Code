@@ -123,7 +123,9 @@ export function createProviderAccountsSource(
               },
               outputFormat: { supportsText: true },
               supportsToolCall: model.toolCall ?? true,
-              supportsJsonSchemaOutput: false,
+              // OAuth 插件可独立声明结构化输出。旧目录没有声明时仍沿用关闭语义。
+              supportsJsonSchemaOutput: model.supportsJsonSchemaOutput ?? false,
+              supportsResponsesImageGeneration: model.supportsResponsesImageGeneration,
               supportsNativeWebSearch: pool.channelId === "cursor",
               supportsMidConversationSystem: true,
             },

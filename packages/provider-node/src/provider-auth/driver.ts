@@ -48,6 +48,8 @@ export interface AuthModel {
   maxContextWindow?: number;
   reasoningVariants?: readonly { id: string; options: Record<string, unknown> }[];
   toolCall?: boolean;
+  supportsJsonSchemaOutput?: boolean;
+  supportsResponsesImageGeneration?: boolean;
   inputModalities?: readonly ("text" | "image" | "video" | "audio" | "pdf")[];
 }
 export interface AuthDriverContext {
@@ -56,6 +58,8 @@ export interface AuthDriverContext {
   /** Enhanced routing owns retries: at most one inference POST in this fetch. */
   readonly routingSingleAttempt?: true;
   readonly connectionId?: string;
+  /** 当前选中账号中已发现的模型能力，手动借用端点的未知模型不继承其他模型的目录。 */
+  readonly requestModel?: AuthModel;
   /** Opaque Host cache-affinity key including workspace, remote session and session facts.
    * @example { ...accountContext, requestSessionKey: JSON.stringify([workspaceKey, remoteSessionId, sessionId]) }
    */
