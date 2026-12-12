@@ -8,7 +8,7 @@
 
 - `bundle.mjs` 唯一协调本次打包准备：默认准备运行时资源一次，再调用 `build:no-runtime-assets`。单独执行 package 的 `build` 继续自行准备。`skipPrepare` 只读验证已有 mise 后构建，`skipBuild` 不编译；两者都跳过时仍验证已有 mise。任何准备/验证失败立即阻止后续构建。不添加持久缓存、环境开关或“已有文件就跳过”的新鲜度推断。
 - `scripts/spawn-command.mjs` 仍是 argv 编码的唯一所有者。生产构建和 electron-builder 异步入口统一使用 `spawnCommand`，保留 cwd/env、stdio、退出码、心跳、既有重试及信号语义；不再把 `resolveSpawnRuntimeOptions` 直接展开到 Node spawn。Windows batch 的参数、中文/空格路径与元字符必须作为数据传递，不能产生额外文件或命令。此范围不声称审计第三方 Shell 程序。
-- CLI 的 `search-worker-bundle.mjs` 拥有搜索 CJS 编译适配：仅在 `ripgrep-worker` 模块将开发态模块定位的 `import.meta.url` 映射到 CJS 的 `__filename`；其他模块的 ESM URL 语义保持不变。生产继续注入随包 Worker，开发态 ESM 定位与原生/WASM 资源预算不变，不全局改写 import.meta 或屏蔽构建警告。
+- CLI 的 `search-worker-bundle.mjs` 按模块适配 CJS 定位：`ripgrep-worker` 将 `import.meta.url` 映射到 `__filename`；[LSP 发现模块](lsp-navigation.md#离线语言包与目标端发现)移除开发态路径分支，使用 `__dirname`。生产继续注入随包 Worker，开发态 ESM 定位与原生/WASM 资源预算不变，不全局改写 import.meta 或屏蔽构建警告。
 - Vite 配置以自身 `import.meta.dirname` 定位目录，并给配置加载链中的本地 TS 导入使用实际扩展名。默认 bundle loader 与 Node 24 native loader 都能只加载配置；不切换启动入口、不隐藏 native 兼容提醒、不启动 server 或执行生产构建。
 
 ```mermaid

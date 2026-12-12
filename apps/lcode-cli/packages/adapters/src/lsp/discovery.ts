@@ -1,6 +1,5 @@
 import { constants } from "node:fs";
 import { access, readFile, realpath, stat } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { isSea } from "node:sea";
 import { z } from "zod";
@@ -42,11 +41,8 @@ async function isInstalled(server: InstalledLspServer) {
 
 async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServer[]> {
   if (isSea()) return [];
-  // CJS 发行包以入口所在目录为准，源码测试从固定的同级 CLI 构建目录取资源。
-  const dist =
-    typeof __dirname === "string"
-      ? __dirname
-      : fileURLToPath(new URL("../../../cli/dist/", import.meta.url));
+  // ESM 适配器与 CLI 分包，CJS 构建则直接从入口目录加载资源。
+  const dist = import.meta.dirname ? resolve(import.meta.dirname, "../../../cli/dist") : __dirname;
   const root = join(dist, "packages", "language-servers");
   const [native, vue] = await Promise.all([nativeServers(root, env), vueServer(root)]);
   const candidates: InstalledLspServer[] = [

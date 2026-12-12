@@ -6,6 +6,30 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
+import { build } from "esbuild";
+import { createCjsModuleLocationPlugin } from "./search-worker-bundle.mjs";
+
+for (const entry of ["src/lsp/discovery.ts", "dist/lsp/discovery.js"]) {
+  test(`LSP locates resources relative to the CJS bundle or ESM module: ${entry}`, async () => {
+    const compile = (format) =>
+      build({
+        entryPoints: [resolve(import.meta.dirname, "../../adapters", entry)],
+        format,
+        platform: "node",
+        target: "node24",
+        plugins: [createCjsModuleLocationPlugin()],
+        logLevel: "silent",
+        write: false,
+      });
+    const cjs = await compile("cjs");
+    assert.deepEqual(cjs.warnings, []);
+    assert.match(cjs.outputFiles[0].text, /\b__dirname\b/);
+    assert.doesNotMatch(cjs.outputFiles[0].text, /cli\/dist|import_meta/);
+    const esm = await compile("esm");
+    assert.match(esm.outputFiles[0].text, /import\.meta\./);
+    assert.match(esm.outputFiles[0].text, /cli\/dist/);
+  });
+}
 
 test(
   "built app-server loads offline language assets, invalidates writes and releases its owner",

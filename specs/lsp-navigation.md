@@ -32,6 +32,10 @@ sequenceDiagram
 
 ## 离线语言包与目标端发现
 
+`bundledServers` 负责定位随包资源。标准 CLI 和桌面 Agent 的 CJS 构建以 `lcode.cjs` 所在目录为根；开发态 ESM 从适配器模块相对定位同级 `cli/dist`。两者均不从工作区或当前工作目录查找服务。单文件 SEA 仍跳过随包发现。
+
+构建验收：用生产 esbuild 插件分别打包 `adapters/src/lsp/discovery.ts` 和 `adapters/dist/lsp/discovery.js`，CJS 不产生 `empty-import-meta` 或携带开发路径，ESM 保留模块相对定位。不全局改写模块 URL，也不关闭警告。在独立工作区运行实际 `lcode.cjs`，验证内置服务发现和语义查询。
+
 P0：标准 CLI 目录、桌面及远端沿用 `packages/language-servers`。构建期锁定版本、来源、许可和摘要，按目标 OS/CPU 选择原生程序（Windows、Linux、macOS 各 x64/arm64；远端仅后两种系统），保留可执行位与附属文件。禁止把构建机平台冒充目标。发行缺失或校验失败应中止并指出资源，单文件 SEA 不承诺自动内置。清单是构建输出，不允许把项目配置当作可执行命令。`lsp.servers` 存在时仍完全替换默认集合（包括空表）；否则随包服务和目标用户离线包合并，缺失或损坏的单包不影响其余服务。发现不启动服务，运行期间不下载或安装工具链。
 
 P1/P2：增加 PHPantom、gopls、rust-analyzer 和 clangd。Go/Rust 使用目标设备已有工具链和缓存，禁止自动补依赖，Rust 默认关闭构建脚本、过程宏与保存检查；clangd 随附版本匹配的内置头，限定线程和索引，完整语义仍取决于项目编译参数。工具链或索引未就绪不得冒充完整的空结果。离线选项不等价于系统网络沙箱。

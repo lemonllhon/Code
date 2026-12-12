@@ -10,7 +10,7 @@ import {
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { buildSearchWorkerSource, createSearchWorkerCjsPlugin } from "./search-worker-bundle.mjs";
+import { buildSearchWorkerSource, createCjsModuleLocationPlugin } from "./search-worker-bundle.mjs";
 import {
   BOUNDED_WORKER_BOOTSTRAP,
   BOUNDED_WORKER_COMMAND,
@@ -306,7 +306,7 @@ export const buildCli = async ({
     minify,
     metafile: true,
     plugins: [
-      createSearchWorkerCjsPlugin(),
+      createCjsModuleLocationPlugin(),
       createZodDedupePlugin({ expectedV4Version: await readZodBuildVersion() }),
     ],
     outfile,

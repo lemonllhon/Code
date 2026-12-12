@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
 import { resolveBuildExternal } from "./build.mjs";
-import { buildSearchWorkerSource, createSearchWorkerCjsPlugin } from "./search-worker-bundle.mjs";
+import { buildSearchWorkerSource, createCjsModuleLocationPlugin } from "./search-worker-bundle.mjs";
 
 const exec = promisify(execFile);
 const cliDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,7 +49,7 @@ test("standalone search uses packaged Worker and absolute native resources outsi
     // 真实 CLI 由运行时装载平台原生扩展。测试打包也需要应用相同规则。
     external: resolveBuildExternal(),
     define: { __LCODE_SEARCH_WORKER_SOURCE__: JSON.stringify(source) },
-    plugins: [createSearchWorkerCjsPlugin()],
+    plugins: [createCjsModuleLocationPlugin()],
   });
   assert.deepEqual(
     engineBuild.warnings,
@@ -204,18 +204,30 @@ test("standalone search uses packaged Worker and absolute native resources outsi
     });
 });
 
-test("search CJS adaptation does not rewrite unrelated ESM module URLs", async (t) => {
+test("CJS adaptation does not rewrite unrelated module locations or hide warnings", async (t) => {
   const temporary = await mkdtemp(join(tmpdir(), "lcode-search-url-"));
   t.after(() => rm(temporary, { recursive: true, force: true }));
   const entry = join(temporary, "unrelated.mjs");
-  await writeFile(entry, "export const moduleUrl = import.meta.url;");
-  const result = await build({
-    entryPoints: [entry],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "node",
-    plugins: [createSearchWorkerCjsPlugin()],
-  });
+  await writeFile(
+    entry,
+    "export const moduleUrl = import.meta.url; export const dir = import.meta.dirname;",
+  );
+  const compile = (format) =>
+    build({
+      entryPoints: [entry],
+      bundle: true,
+      write: false,
+      format,
+      platform: "node",
+      logLevel: "silent",
+      plugins: [createCjsModuleLocationPlugin()],
+    });
+  const result = await compile("esm");
   assert.match(result.outputFiles[0].text, /import\.meta\.url/);
+  assert.match(result.outputFiles[0].text, /import\.meta\.dirname/);
+  const cjs = await compile("cjs");
+  assert.deepEqual(
+    cjs.warnings.map(({ id }) => id),
+    ["empty-import-meta", "empty-import-meta"],
+  );
 });

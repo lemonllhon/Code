@@ -2,20 +2,17 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { build, transform } from "esbuild";
 
-/** 只适配搜索模块的 CJS 定位；ESM 开发入口和其他模块不受影响。 */
-export function createSearchWorkerCjsPlugin() {
+export function createCjsModuleLocationPlugin() {
   return {
-    name: "lcode-search-cjs-module-location",
+    name: "lcode-cjs-module-location",
     setup(api) {
       if (api.initialOptions.format !== "cjs") return;
-      api.onLoad(
-        { filter: /[/\\]adapters[/\\](?:src|dist)[/\\]fs[/\\]ripgrep-worker\.(?:ts|js)$/ },
-        async ({ path }) => {
-          // 根因：esbuild 会检查未消除的开发分支，CJS 中 import.meta.url 产生空对象警告。
-          // 该模块原本在 CJS 就选 __filename；限定模块转换，不能全局改写其他 ESM 资源基址。
+      // esbuild 也会检查未执行的 ESM 分支。只转换已知模块，避免改写其他资源的基址。
+      function adapt(filter, options) {
+        api.onLoad({ filter }, async ({ path }) => {
           const result = await transform(await readFile(path, "utf8"), {
             loader: extname(path) === ".ts" ? "ts" : "js",
-            define: { "import.meta.url": "__filename" },
+            ...options,
             sourcefile: path,
             sourcemap: "inline",
             target: "node24",
@@ -26,8 +23,15 @@ export function createSearchWorkerCjsPlugin() {
             resolveDir: dirname(path),
             warnings: result.warnings,
           };
-        },
-      );
+        });
+      }
+      adapt(/[/\\]adapters[/\\](?:src|dist)[/\\]fs[/\\]ripgrep-worker\.(?:ts|js)$/, {
+        define: { "import.meta.url": "__filename" },
+      });
+      adapt(/[/\\]adapters[/\\](?:src|dist)[/\\]lsp[/\\]discovery\.(?:ts|js)$/, {
+        define: { "import.meta.dirname": "undefined" },
+        minifySyntax: true,
+      });
     },
   };
 }
