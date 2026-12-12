@@ -22,7 +22,7 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
   await copyLanguageServers(dist, glm);
   const root = join(glm, "packages/language-servers");
   const { dependencies } = JSON.parse(await readFile(join(cliRoot, "package.json"), "utf8"));
-  for (const name of ["typescript-language-server", "typescript", "pyright"]) {
+  for (const name of ["typescript-language-server", "typescript", "basedpyright"]) {
     const metadata = JSON.parse(await readFile(join(root, name, "package.json"), "utf8"));
     assert.equal(metadata.version, name === "typescript" ? "6.0.3" : dependencies[name]);
     await assert.rejects(stat(join(root, name, "node_modules")), { code: "ENOENT" });
@@ -31,7 +31,7 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
   for (const file of [
     "typescript-language-server/lib/cli.mjs",
     "typescript/lib/tsserver.js",
-    "pyright/langserver.index.js",
+    "basedpyright/langserver.index.js",
   ]) {
     assert.ok((await stat(join(root, file))).isFile());
     assert.ok(required.includes(`packages/language-servers/${file}`));
@@ -40,7 +40,7 @@ test("CLI, desktop and remote bundles carry pinned offline language servers and 
     );
   }
   assert.ok(
-    (await stat(join(root, "pyright/dist/typeshed-fallback/stdlib/builtins.pyi"))).isFile(),
+    (await stat(join(root, "basedpyright/dist/typeshed-fallback/stdlib/builtins.pyi"))).isFile(),
   );
   assert.ok((await stat(join(root, "typescript/lib/lib.es5.d.ts"))).isFile());
   await checkBundledDiscovery(cliRoot, glm, fixture);

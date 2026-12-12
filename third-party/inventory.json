@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "ffbc6f68e79c4f99a34ce2dcc5f1783320c2224adc19f3bb8aede482c4b09898",
+  "noticesSha256": "df99dbfb7ab64751b637548bfa9396d519628f3336d3e7627a86b1bdf57d8309",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -228,7 +228,7 @@
     "apps/lcode-cli/packages/adapters/package.json": "22411ce459b78558d55000cff0dde37940140196a31c7d8580b7a3f422d16a3c",
     "apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts": "f9605281c00cffc6b6163495b40e8b157840ba3b8c218781b29a48ea79d55e83",
     "apps/lcode-cli/packages/bootstrap/package.json": "cfdcc6192fc47993ad3435316da8b44d4fe3d02f15e5e5724573211a0ba6818a",
-    "apps/lcode-cli/packages/cli/package.json": "1f6a2b916e8697eba8d8e9db22611ac773cb6dc1b48b1147ba03e213cb4fc4c6",
+    "apps/lcode-cli/packages/cli/package.json": "f91d0fa40276778a0fb29f19f52c8cf5a91d3e305da85f91bab7ea910fe5ca84",
     "apps/lcode-cli/packages/contracts/package.json": "ff9b6b9baf4737b68dbbd42e26658161736c8848f699668b0107d134e0b2bf81",
     "apps/lcode-cli/packages/core/package.json": "50794538d9d743d1204a5c7811b9544afc17d2e9f15277e3dcd2717306c419cc",
     "apps/lcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.ts": "60fa5acd9f5c357f4e51b1d1e944ee39da92680e4bc5e98dd708f1457fcf612b",
@@ -2902,7 +2902,7 @@
     "patches/braces@3.0.3.patch": "86bfec1c34ab4b24710c0ca080d4b98d8c929990ae2c65ccb86192be43493a9b",
     "patches/node-forge@1.4.0.patch": "1ddd6eb75462781c8c67f8010e3c6fe3eb89972d1ac19b10ef54fa95639854fe",
     "patches/node-pty@1.1.0.patch": "43795a0952ae06fd69288025e3ee3a6a7644d1698ac048b00eaef51ccb18d81d",
-    "pnpm-lock.yaml": "398d950e2455651ce1fd7f4ec1895bb13fbfdb911c64c2db3fdb55c6a804c7d6",
+    "pnpm-lock.yaml": "7dc6de663e720256e69920063c7478ccd06d016e5f18051168b1291d2ba2e472",
     "pnpm-workspace.yaml": "eae4b484af295e09fa1af23d3cdb1d3ed118a78bec7fd86ff5c1f31411fc69ce",
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
@@ -7802,6 +7802,22 @@
         {
           "member": "README.md (license section)",
           "sha256": "62235643db61d20e8e4c58d160e906fc168941207adbc96a80ba87b491570067"
+        }
+      ]
+    },
+    {
+      "name": "basedpyright",
+      "version": "1.40.2",
+      "license": "MIT",
+      "repository": "https://github.com/detachhead/basedpyright",
+      "notices": [
+        {
+          "member": "dist/typeshed-fallback/LICENSE",
+          "sha256": "295f8538c94ae5c3043301cf7cff1c852dab6a786a8ddee471e061b40d5ecabe"
+        },
+        {
+          "member": "LICENSE.txt",
+          "sha256": "f7c936bc43f132b08497ac952e9376cbc102e5eedb4bf6ec902ea8442bd9c68d"
         }
       ]
     },
@@ -14874,22 +14890,6 @@
         {
           "member": "LICENSE",
           "sha256": "f55828df4b8752c48e765a806465b76a103e3cb363379c569b15a1df2ba2d79e"
-        }
-      ]
-    },
-    {
-      "name": "pyright",
-      "version": "1.1.414",
-      "license": "MIT",
-      "repository": "https://github.com/Microsoft/pyright",
-      "notices": [
-        {
-          "member": "dist/typeshed-fallback/LICENSE",
-          "sha256": "295f8538c94ae5c3043301cf7cff1c852dab6a786a8ddee471e061b40d5ecabe"
-        },
-        {
-          "member": "LICENSE.txt",
-          "sha256": "f7c936bc43f132b08497ac952e9376cbc102e5eedb4bf6ec902ea8442bd9c68d"
         }
       ]
     },

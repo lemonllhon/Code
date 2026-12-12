@@ -84,20 +84,19 @@ test("real TypeScript resolves aliases, UTF-16 positions, JS/TSX consumers and i
   assert.match((await query("hover", "use.ts", 1, "value")).hover!.text, /123/);
 });
 
-test("real Pyright resolves Python definitions, references and inferred types", async (t) => {
-  const query = await project(
-    t,
-    {
-      id: "pyright",
-      command: process.execPath,
-      args: [require.resolve("pyright/langserver.index.js"), "--stdio"],
-      extensions: { ".py": "python" },
-    },
-    {
-      "service.py": "def load(value: int) -> int:\n    return value\n",
-      "use.py": "from service import load\nresult = load(123)\n",
-    },
-  );
+const pythonServer: InstalledLspServer = {
+  id: "basedpyright",
+  basedpyright: true,
+  command: process.execPath,
+  args: [require.resolve("basedpyright/langserver.index.js"), "--stdio"],
+  extensions: { ".py": "python" },
+  reuse: false,
+};
+test("real basedpyright resolves Python definitions, references and inferred types", async (t) => {
+  const query = await project(t, pythonServer, {
+    "service.py": "def load(value: int) -> int:\n    return value\n",
+    "use.py": "from service import load\nresult = load(123)\n",
+  });
   const definition = await query("goToDefinition", "use.py", 1, "load");
   assert.deepEqual(
     definition.locations?.map((item) => [item.file_path, item.range.start]),
@@ -108,7 +107,25 @@ test("real Pyright resolves Python definitions, references and inferred types", 
     refs.locations?.some((item) => item.file_path === "use.py" && item.range.start.line === 2),
   );
   assert.match((await query("hover", "use.py", 1, "result")).hover!.text, /int/);
-  await assert.rejects(query("goToImplementation", "service.py", 0, "load"), {
-    code: "unsupported_operation",
-  });
 });
+
+for (const base of ["ABC", "Protocol"]) {
+  test(`Python implementation finds explicit ${base} overrides across files and excludes unrelated methods`, async (t) => {
+    const query = await project(t, pythonServer, {
+      "contract.py": `from abc import ABC, abstractmethod\nfrom typing import Protocol\nclass Reader(${base}):\n    @abstractmethod\n    def read(self) -> str: ...\n`,
+      "local.py":
+        "from contract import Reader\nclass Local(Reader):\n    def read(self) -> str: return 'local'\n",
+      "remote.py":
+        "from contract import Reader as Base\nclass Remote(Base):\n    def read(self) -> str: return 'remote'\n",
+      "other.py": "class Other:\n    def read(self) -> int: return 1\n",
+    });
+    const result = await query("goToImplementation", "contract.py", 4, "read");
+    assert.deepEqual(
+      result.locations?.map(({ file_path, range }) => [file_path, range.start]),
+      [
+        ["local.py", { line: 3, character: 9 }],
+        ["remote.py", { line: 3, character: 9 }],
+      ],
+    );
+  });
+}

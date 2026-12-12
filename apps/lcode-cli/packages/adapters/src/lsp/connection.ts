@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { basename } from "node:path";
-import { pathToFileURL } from "node:url";
+import { basename, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LspServer } from "@lcode/shared";
 import { prepareBashProcessOwner, type BashProcessOwner } from "../exec/bash-process-owner.js";
 import { isRecord, LspError } from "./documents.js";
@@ -95,6 +95,12 @@ type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => 
 
 export class LanguageConnection {
   private nextId = 1;
+  private analysis?: {
+    uri: string;
+    version: number;
+    resolve(): void;
+    reject(reason: unknown): void;
+  };
   private readonly pending = new Map<number, Pending>();
   private readonly closed: Promise<void>;
   private stopping?: Promise<void>;
@@ -152,14 +158,40 @@ export class LanguageConnection {
   private fail(error: LspError) {
     if (this.failure) return;
     this.failure = error;
+    this.analysis?.reject(error);
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
     if (!this.stopping) void this.close().catch(() => {});
   }
 
+  async waitForAnalysis(uri: string, version: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (this.failure) throw this.failure;
+    const ready = Promise.withResolvers<void>();
+    this.analysis = { uri, version, resolve: ready.resolve, reject: ready.reject };
+    const abort = () => ready.reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      await ready.promise;
+    } finally {
+      this.analysis = undefined;
+      signal.removeEventListener("abort", abort);
+    }
+  }
+
   private receive(value: unknown) {
     if (!isRecord(value) || value.jsonrpc !== "2.0") throw protocolError();
     const { method, id, params } = value;
+    if (method === "textDocument/publishDiagnostics" && this.analysis && isRecord(params)) {
+      if (
+        params.version === this.analysis.version &&
+        typeof params.uri === "string" &&
+        !relative(fileURLToPath(params.uri), fileURLToPath(this.analysis.uri))
+      ) {
+        this.analysis.resolve();
+      }
+      return;
+    }
     if (typeof method === "string") {
       if (id === undefined) return;
       if (typeof id !== "number" && typeof id !== "string") throw protocolError();

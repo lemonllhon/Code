@@ -31,6 +31,7 @@ const changed = () =>
 export interface InstalledLspServer extends LspServer {
   tsserverPath?: string;
   reuse?: boolean;
+  basedpyright?: boolean;
 }
 
 async function initialize(
@@ -84,6 +85,22 @@ type Job = {
   reject: (error: unknown) => void;
   abort: () => void;
 };
+
+function excludeDeclarations(locations: unknown[], definition: unknown) {
+  const key = (location: unknown) => {
+    if (!isRecord(location)) return;
+    const range = location.targetSelectionRange ?? location.range;
+    if (!isRecord(range) || !isRecord(range.start)) return;
+    return JSON.stringify([
+      location.targetUri ?? location.uri,
+      range.start.line,
+      range.start.character,
+    ]);
+  };
+  const declarations = new Set((Array.isArray(definition) ? definition : [definition]).map(key));
+  declarations.delete(undefined);
+  return locations.filter((item) => !declarations.has(key(item)));
+}
 
 class ServerSlot {
   private connection?: LanguageConnection;
@@ -190,22 +207,37 @@ class ServerSlot {
           textDocument: { uri, text, languageId, version: ++this.version },
         });
         const connection = this.connection;
-        const value = await connection
-          .request(
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
+        const params = { textDocument: { uri }, position: request.position };
+        const basedpyright = this.server.basedpyright;
+        let value: unknown;
+        try {
+          // basedpyright 在后台枚举项目。过早查询只返回当前文件，等当前版本分析完成后再查跨文件结果。
+          if (basedpyright && ["findReferences", "goToImplementation"].includes(request.operation))
+            await connection.waitForAnalysis(uri, this.version, deadline);
+          value = await connection.request(
             method,
             {
-              textDocument: { uri },
-              position: request.position,
+              ...params,
               ...(request.operation === "findReferences"
                 ? { context: { includeDeclaration: true } }
                 : {}),
             },
-            AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
-          )
-          .finally(() => {
-            if (!connection.failure)
-              connection.notify("textDocument/didClose", { textDocument: { uri } });
-          });
+            deadline,
+          );
+          if (basedpyright && request.operation === "goToImplementation" && Array.isArray(value)) {
+            // 服务端将接口自身也视为可赋值类型，按语义定义位置排除声明，保留其他文件和同文件子类。
+            const definition = await connection.request(
+              "textDocument/definition",
+              params,
+              deadline,
+            );
+            value = excludeDeclarations(value, definition);
+          }
+        } finally {
+          if (!connection.failure)
+            connection.notify("textDocument/didClose", { textDocument: { uri } });
+        }
         const output = await translateResult(request.operation, value, source.root, signal);
         await this.validateSource(request, source, generation, signal);
         return output;

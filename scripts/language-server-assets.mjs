@@ -6,7 +6,7 @@ const directory = "packages/language-servers";
 const packageFiles = {
   "typescript-language-server": ["lib/cli.mjs", "LICENSE"],
   typescript: ["lib", "LICENSE.txt", "ThirdPartyNoticeText.txt"],
-  pyright: ["langserver.index.js", "dist", "LICENSE.txt"],
+  basedpyright: ["langserver.index.js", "dist", "LICENSE.txt"],
 };
 
 export const languageServerRequiredPaths = [
@@ -15,11 +15,9 @@ export const languageServerRequiredPaths = [
   "typescript/lib/_tsserver.js",
   "typescript/lib/typescript.js",
   "typescript/lib/lib.es5.d.ts",
-  "pyright/langserver.index.js",
-  "pyright/dist/pyright-langserver.js",
-  "pyright/dist/pyright-internal.js",
-  "pyright/dist/vendor.js",
-  "pyright/dist/typeshed-fallback/stdlib/builtins.pyi",
+  "basedpyright/langserver.index.js",
+  "basedpyright/dist/pyright-langserver.js",
+  "basedpyright/dist/typeshed-fallback/stdlib/builtins.pyi",
 ].map((file) => `${directory}/${file}`);
 
 async function verifyLanguageServers(dist) {

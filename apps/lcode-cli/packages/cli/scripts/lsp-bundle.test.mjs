@@ -85,6 +85,23 @@ test(
     const externalPy = await hover("use.py", 1, 0);
     assert.match(externalTs.hover.text, /789/);
     assert.match(externalPy.hover.text, /str/);
+    await writeFile(
+      join(root, "reader.py"),
+      "from typing import Protocol\nclass Reader(Protocol):\n    def read(self) -> str: ...\n",
+    );
+    await writeFile(
+      join(root, "concrete.py"),
+      "from reader import Reader\nclass Local(Reader):\n    def read(self) -> str: return 'local'\n",
+    );
+    const implementations = await call("lsp", "query", {
+      operation: "goToImplementation",
+      filePath: "reader.py",
+      position: { line: 2, character: 8 },
+    });
+    assert.deepEqual(
+      implementations.locations.map((item) => [item.file_path, item.range.start]),
+      [["concrete.py", { line: 3, character: 9 }]],
+    );
     await call("execution", "close");
     child.stdin.end();
     assert.equal((await exit)[0], 0);

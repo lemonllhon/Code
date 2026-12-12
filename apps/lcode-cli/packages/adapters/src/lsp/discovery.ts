@@ -63,10 +63,11 @@ async function bundledServers(): Promise<InstalledLspServer[]> {
       },
     },
     {
-      id: "pyright",
+      id: "basedpyright",
+      basedpyright: true,
       reuse: false,
       command: process.execPath,
-      args: [join(root, "pyright", "langserver.index.js"), "--stdio"],
+      args: [join(root, "basedpyright", "langserver.index.js"), "--stdio"],
       extensions: { ".py": "python", ".pyi": "python" },
     },
   ];
