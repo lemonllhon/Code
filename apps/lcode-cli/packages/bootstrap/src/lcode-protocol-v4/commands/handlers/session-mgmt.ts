@@ -107,6 +107,7 @@ async function createSession(
       });
       const started = await startPromptTurn(host, record, {
         content: payload.firstInput.text,
+        checkoutRecovery: "defer",
         inputId: envelope.commandId,
         intent,
         ...(attachments ? { attachments } : {}),

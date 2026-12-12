@@ -28,7 +28,10 @@ import {
   buildErrorCopyText,
   buildErrorFeedbackDescription,
 } from "@/features/feedback/model/errorFeedbackDraft.js";
-import { parseSourceCheckoutChangedError } from "@/features/git/branch-switcher/sourceCheckoutError.js";
+import {
+  resolveSourceCheckoutError,
+  sourceCheckoutErrorDetail,
+} from "@/features/git/branch-switcher/sourceCheckoutError.js";
 import {
   SourceCheckoutRecoveryActions,
   type SourceCheckoutRecoveryHandlers,
@@ -79,12 +82,13 @@ export function ChatErrorBanner({
   const modelConfigMissing = isModelConfigMissingError(error);
   const booleanThinkingRejected = isBooleanThinkingRequestError(error);
   const walletRejected = resolveProviderBusinessErrorCode(error) === "wallet_request_not_supported";
-  const checkoutMismatch =
-    parseSourceCheckoutChangedError(error.message) ??
-    parseSourceCheckoutChangedError(error.underlyingErrorMessage);
-  const routingMessage = modelConfigMissing ? undefined : formatRoutingErrorMessage(error, intl);
+  const checkout = modelConfigMissing ? null : resolveSourceCheckoutError(error);
+  const routingMessage =
+    modelConfigMissing || checkout ? undefined : formatRoutingErrorMessage(error, intl);
   const speedFailureMessage =
-    modelConfigMissing || routingMessage ? undefined : formatSpeedFailureErrorMessage(error, intl);
+    modelConfigMissing || checkout || routingMessage
+      ? undefined
+      : formatSpeedFailureErrorMessage(error, intl);
   const suggestedDefaultSpeed =
     speedFailureMessage && onSwitchToDefaultSpeed ? resolveSuggestedDefaultSpeed(error) : undefined;
   const wrapMessage = Boolean(
@@ -93,22 +97,23 @@ export function ChatErrorBanner({
     speedFailureMessage ||
     walletRejected ||
     booleanThinkingRejected ||
-    checkoutMismatch,
+    checkout,
   );
-  const localizedErrorMessage = routingMessage ?? resolveChatErrorBannerDisplayMessage(error, intl);
+  const localizedErrorMessage =
+    routingMessage ?? resolveChatErrorBannerDisplayMessage(error, intl, checkout);
   const originalDetail = routingErrorDetail(error);
-  const errorDetail = walletRejected
-    ? [error.message, "provider_code=wallet_request_not_supported", originalDetail]
-        .filter(Boolean)
-        .join("\n\n")
-    : booleanThinkingRejected || error.attribution?.reasoningFailure
-      ? [...new Set([error.message, error.underlyingErrorMessage, originalDetail])]
+  const errorDetail = checkout
+    ? sourceCheckoutErrorDetail(error)
+    : walletRejected
+      ? [error.message, "provider_code=wallet_request_not_supported", originalDetail]
           .filter(Boolean)
           .join("\n\n")
-      : speedFailureMessage
-        ? speedFailureErrorDetail(error, originalDetail)
-        : checkoutMismatch
-          ? [...new Set([error.message, originalDetail])].filter(Boolean).join("\n\n")
+      : booleanThinkingRejected || error.attribution?.reasoningFailure
+        ? [...new Set([error.message, error.underlyingErrorMessage, originalDetail])]
+            .filter(Boolean)
+            .join("\n\n")
+        : speedFailureMessage
+          ? speedFailureErrorDetail(error, originalDetail)
           : originalDetail;
   const hookBlocked = error.code === "fault.runtime.hookBlocked";
   if (shouldSuppressChatErrorBanner(error)) {
@@ -203,9 +208,9 @@ export function ChatErrorBanner({
           </div>
         </div>
 
-        {checkoutMismatch ? (
+        {checkout?.kind === "changed" ? (
           <SourceCheckoutRecoveryActions
-            mismatch={checkoutMismatch}
+            mismatch={checkout.mismatch}
             recovery={sourceCheckoutRecovery}
             buttonClassName={actionButtonClassName}
           />

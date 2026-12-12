@@ -251,6 +251,7 @@ async function sendQueuedNow(
         ...(preempted && !attachments?.length ? { inputPresentation: "user_steer" as const } : {}),
         intent,
         requireIdle: true,
+        checkoutRecovery: { reservationId },
         toolDisallowlist: queueItem.toolDisallowlist,
         ...(attachments ? { attachments } : {}),
       });
@@ -259,6 +260,9 @@ async function sendQueuedNow(
       if (started.admission.kind === "queued" || started.admission.kind === "rejected") {
         throw new V4QueuePromotionLeaseUnavailableError();
       }
+      // 普通输入的 reservation 随后台启动结果提交或释放；ACK 不等待模型或检出探测。
+      startAdmitted = true;
+      return undefined;
     }
     startAdmitted = true;
     const removed = await record.app.removeQueueItem(payload.queueItemId, {

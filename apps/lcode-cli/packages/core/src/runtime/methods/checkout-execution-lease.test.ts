@@ -148,3 +148,86 @@ test("cancelled waiters sharing an acquisition cannot execute or release another
   await lease?.release();
   assert.equal(released, 1);
 });
+
+test("a waiter uses its own signal after the host rejects the cancelled first acquisition", async () => {
+  const first = new AbortController();
+  const second = new AbortController();
+  const reply = Promise.withResolvers<void>();
+  const events: string[] = [];
+  const runtime = {
+    sessionId: "s" as SessionId,
+    runtimeTaskRegistry: new InMemoryRuntimeTaskRegistry(),
+    checkoutExecutionPort: {
+      acquire: async ({ turnId, signal }: { turnId: string; signal: AbortSignal }) => {
+        events.push(`acquire:${turnId}`);
+        assert.equal(signal, turnId === "first" ? first.signal : second.signal);
+        if (turnId === "first") await reply.promise;
+        return {
+          release: async () => {
+            events.push(`release:${turnId}`);
+          },
+        };
+      },
+    },
+  };
+  const cancelled = assert.rejects(acquireCheckoutExecutionLease(runtime, "first", first.signal), {
+    name: "AbortError",
+  });
+  const next = acquireCheckoutExecutionLease(runtime, "second", second.signal);
+  first.abort();
+  assert.deepEqual(events, ["acquire:first"]);
+  reply.reject(first.signal.reason);
+  const [, lease] = await Promise.all([cancelled, next]);
+  assert.ok(lease);
+  await lease.release();
+  assert.deepEqual(events, ["acquire:first", "acquire:second", "release:second"]);
+});
+
+test("a waiter waits for a late grant to the cancelled first caller to be released before acquiring", async () => {
+  const first = new AbortController();
+  const second = new AbortController();
+  const grant = Promise.withResolvers<void>();
+  const releasing = Promise.withResolvers<void>();
+  const finishRelease = Promise.withResolvers<void>();
+  const events: string[] = [];
+  const runtime = {
+    sessionId: "s" as SessionId,
+    runtimeTaskRegistry: new InMemoryRuntimeTaskRegistry(),
+    checkoutExecutionPort: {
+      acquire: async ({ turnId, signal }: { turnId: string; signal: AbortSignal }) => {
+        events.push(`acquire:${turnId}`);
+        assert.equal(signal, turnId === "first" ? first.signal : second.signal);
+        if (turnId === "first") await grant.promise;
+        return {
+          release: async () => {
+            events.push(`release:${turnId}`);
+            if (turnId === "first") {
+              releasing.resolve();
+              await finishRelease.promise;
+              events.push("released:first");
+            }
+          },
+        };
+      },
+    },
+  };
+  const cancelled = assert.rejects(acquireCheckoutExecutionLease(runtime, "first", first.signal), {
+    name: "AbortError",
+  });
+  const next = acquireCheckoutExecutionLease(runtime, "second", second.signal);
+  first.abort();
+  grant.resolve();
+  await releasing.promise;
+  assert.deepEqual(events, ["acquire:first", "release:first"]);
+  finishRelease.resolve();
+  const [, lease] = await Promise.all([cancelled, next]);
+  assert.ok(lease);
+  await lease.release();
+  assert.deepEqual(events, [
+    "acquire:first",
+    "release:first",
+    "released:first",
+    "acquire:second",
+    "release:second",
+  ]);
+});

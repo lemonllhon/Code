@@ -3,6 +3,63 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+async function verifyCheckoutErrors(page, locale) {
+  const zh = locale === "zh-CN";
+  const missing = zh
+    ? "未找到 Git 工作树。请检查项目目录后重试。"
+    : "Git working tree not found. Check the project directory and try again.";
+  const unavailable = zh
+    ? "暂时无法核实 Git 分支或提交。请检查 Git 和项目目录后重试。"
+    : "Unable to verify the Git branch or commit. Check Git and the project directory, then try again.";
+  const banner = page.locator("[data-error-code]");
+  const switchBack = banner.getByTestId("chat-error-switch-back-branch");
+  const adopt = banner.getByTestId("chat-error-adopt-source-checkout");
+  for (const [state, code, message] of [
+    ["missing", "SOURCE_CHECKOUT_MISSING", missing],
+    ["unavailable", "SOURCE_CHECKOUT_UNAVAILABLE", unavailable],
+    ["legacy", "UNKNOWN", unavailable],
+  ]) {
+    await page.getByTestId(`state-checkout-${state}`).click();
+    const summary = page.locator(`[data-error-code="${code}"]`).getByText(message, { exact: true });
+    await summary.waitFor();
+    assert.ok(await summary.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    assert.equal(await switchBack.count(), 0);
+    assert.equal(await adopt.count(), 0);
+    await banner.screenshot({ path: `.tmp/routing-recovery-ui/${locale}-checkout-${state}.png` });
+    await banner.getByRole("button", { name: zh ? "展开详情" : "Show details" }).click();
+    const dialog = page.getByRole("dialog");
+    const detail = await dialog.locator("pre").textContent();
+    assert.doesNotMatch(detail, /Turn execution failed/u);
+    if (state === "missing") assert.equal(detail, "Git worktree not found.\nexit=128");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await banner.getByRole("button", { name: zh ? "复制" : "Copy", exact: true }).click();
+    const copied = page.getByTestId("copied-error");
+    await copied.getByText(detail, { exact: false }).waitFor({ state: "attached" });
+    assert.doesNotMatch(await copied.textContent(), /Turn execution failed/u);
+  }
+
+  await page.getByTestId("state-checkout-changed").click();
+  await banner
+    .getByText(
+      zh
+        ? "当前目录的 Git 分支已从「main」切换为「feat/login」，本会话此前在「main」上执行。"
+        : "Git checkout changed from “main” to “feat/login”. This session was using “main”.",
+      { exact: true },
+    )
+    .waitFor();
+  await banner.screenshot({ path: `.tmp/routing-recovery-ui/${locale}-checkout-changed.png` });
+  await switchBack.click();
+  const recovery = page.getByTestId("checkout-recovery");
+  assert.equal(await recovery.textContent(), "switch:main");
+  await adopt.click();
+  assert.equal(await recovery.textContent(), "adopt");
+  await page.getByTestId("state-checkout-detached").click();
+  await banner.getByText(/detached HEAD 0123456789ab/u).waitFor();
+  assert.equal(await switchBack.count(), 0);
+  await adopt.waitFor();
+}
+
 for (const [width, locale, theme] of [
   [1280, "zh-CN", "dark"],
   [390, "en-US", "light"],
@@ -148,6 +205,7 @@ for (const [width, locale, theme] of [
         )
         .waitFor();
       assert.equal((await missingModel.textContent()).includes(phrases.cooling), false);
+      await verifyCheckoutErrors(page, locale);
       assert.deepEqual(errors, []);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     },

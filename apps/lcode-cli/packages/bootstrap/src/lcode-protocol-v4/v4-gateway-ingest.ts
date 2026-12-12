@@ -332,7 +332,12 @@ function ingestNormalizedEvent(
       gateway.inbox.releaseLiveInput({ sessionId, commandId: settledInputId });
     }
   }
-  if (event.type === SessionEventType.TurnSteerQueued) {
+  // 检出失败会先产生 TurnError，再将原 reservation 退回 queued；恢复原命令的去重保护。
+  if (
+    event.type === SessionEventType.TurnSteerQueued ||
+    (event.type === SessionEventType.TurnSteerDispatchChanged &&
+      (event.payload as { state: string }).state === "queued")
+  ) {
     const queueItemId = (event.payload as { pendingInputId?: string }).pendingInputId;
     const item = queueItemId
       ? publisher

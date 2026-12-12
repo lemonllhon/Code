@@ -277,6 +277,7 @@ async function sendText(
     });
     started = await startPromptTurn(host, record, {
       content: payload.text,
+      checkoutRecovery: "defer",
       ...(payload.browserAmbientContext
         ? { browserAmbientContext: payload.browserAmbientContext }
         : {}),
@@ -299,16 +300,9 @@ async function sendText(
   } finally {
     releaseForegroundPromotionLease();
   }
-  if (started.admission.kind === "queued") {
-    return {
-      type: "inputAccepted",
-      delivery: "queue",
-      inputId: envelope.commandId,
-    };
-  }
   return {
     type: "inputAccepted",
-    delivery: "startNow",
+    delivery: started.admission.kind === "queued" ? "queue" : "startNow",
     inputId: envelope.commandId,
   };
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CoreErrorType,
+  SessionEventType,
   createCoreError,
   type SessionId,
   type SessionStorePort,
@@ -9,6 +10,7 @@ import {
 import { queueItemIdForCommand } from "../command-inbox.js";
 import { loadPersistentCommandFacts } from "../persistent-command-facts.js";
 import { startPromptTurn } from "./prompt-turn.js";
+import type { SendInputOptions } from "../../app/types.js";
 import type { V4CommandLogger, V4SessionRecordView } from "./types.js";
 
 for (const cancelled of [true, false]) {
@@ -95,6 +97,89 @@ test("startPromptTurn settles unpromoted durable session input on background fai
       },
     ]);
     assert.deepEqual(mutationReasons, ["prompt_failed"]);
+  }
+});
+
+test("only an observed pre-start checkout failure returns a direct user input to the paused queue", async () => {
+  for (const scenario of ["hold", "cancel", "unrelated", "later", "automation", "otherInput"]) {
+    const actions: string[] = [];
+    const done = Promise.withResolvers<never>();
+    const intent = {
+      kind: "sendText",
+      queueItemId: "queue-original",
+      sourceCommandId: "original",
+      clientId: "client",
+      text: "first",
+      admissionSeq: 1,
+      admittedAt: 1,
+      requestedDelivery: "startNow",
+      admittedDelivery: "startNow",
+      modelSelection: { providerId: "provider", modelId: "model" },
+    } as const;
+    const record = {
+      persistence: "immediate",
+      app: {
+        sessionId: "original-session",
+        setQueueAutoDrain: async (value: boolean) => {
+          actions.push(`drain:${value}`);
+        },
+        runtime: {
+          enqueueDeferredInput: async (input: Record<string, unknown>) => {
+            assert.equal(input.inputId, "original");
+            assert.equal(input.pendingInputId, intent.queueItemId);
+            assert.equal(input.input, "first");
+            assert.deepEqual(input.intent, intent);
+            assert.deepEqual(input.toolDisallowlist, ["restricted"]);
+            actions.push("defer");
+            return { kind: "queued" };
+          },
+        },
+        sendInput: async (_input: unknown, options: SendInputOptions) => {
+          await options.onEvent?.({
+            type: SessionEventType.TurnError,
+            turnId: "turn",
+            payload: {
+              turnPhase: scenario === "later" ? "model" : "checkout_execution_lease",
+              inputId: scenario === "otherInput" ? "other" : "original",
+              error: { code: scenario === "unrelated" ? "unknown" : "SOURCE_CHECKOUT_MISSING" },
+            },
+          } as never);
+          return { kind: "started_turn", turnId: "turn", completion: done.promise };
+        },
+      },
+    } as unknown as V4SessionRecordView;
+    const result = await startPromptTurn(
+      {
+        getRecord: () => record,
+        cancelInputCommand: async () => {
+          actions.push("cancel");
+        },
+        afterLegacyStateMutation: async () => {
+          actions.push("settled");
+        },
+      },
+      record,
+      {
+        checkoutRecovery: "defer",
+        inputId: "original",
+        content: "first",
+        intent,
+        toolDisallowlist: ["restricted"],
+        ...(scenario === "automation" ? { automationId: "automatic" } : {}),
+      },
+    );
+    done.reject(
+      createCoreError(
+        scenario === "cancel" ? CoreErrorType.TurnCancelled : CoreErrorType.UnknownError,
+        "wrapped",
+      ),
+    );
+    await result.completion;
+    assert.deepEqual(
+      actions,
+      scenario === "hold" ? ["drain:false", "defer", "settled"] : ["cancel", "settled"],
+      scenario,
+    );
   }
 });
 

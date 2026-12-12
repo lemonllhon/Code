@@ -1,4 +1,13 @@
 export const worktreeFlexibilityZhCN: Record<string, string> = {
+  "chat.error.sourceCheckoutChanged":
+    "当前目录的 Git 分支已从「{expected}」切换为「{current}」，本会话此前在「{expected}」上执行。",
+  "chat.error.sourceCheckoutMissing": "未找到 Git 工作树。请检查项目目录后重试。",
+  "chat.error.sourceCheckoutUnavailable":
+    "暂时无法核实 Git 分支或提交。请检查 Git 和项目目录后重试。",
+  "chat.error.sourceCheckoutSwitchBack": "切回 {branch}",
+  "chat.error.sourceCheckoutAdoptCurrent": "在当前分支继续",
+  "chat.error.sourceCheckoutAdopted": "已将当前会话同步到最新分支，现在可以继续发送。",
+  "chat.error.sourceCheckoutAdoptFailed": "同步当前分支失败：{error}",
   "settings.worktrees.nameLanguage": "自动生成工作树名称",
   "settings.worktrees.nameLanguageDescription":
     "选择以后自动生成名称的语言；已有分支和手动名称保持不变。",
@@ -74,6 +83,17 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.health.unavailable": "工作树检查失败，请查看原因并重试。",
 };
 export const worktreeFlexibilityEnUS: Record<string, string> = {
+  "chat.error.sourceCheckoutChanged":
+    "Git checkout changed from “{expected}” to “{current}”. This session was using “{expected}”.",
+  "chat.error.sourceCheckoutMissing":
+    "Git working tree not found. Check the project directory and try again.",
+  "chat.error.sourceCheckoutUnavailable":
+    "Unable to verify the Git branch or commit. Check Git and the project directory, then try again.",
+  "chat.error.sourceCheckoutSwitchBack": "Switch back to {branch}",
+  "chat.error.sourceCheckoutAdoptCurrent": "Continue on current branch",
+  "chat.error.sourceCheckoutAdopted":
+    "Updated this session to the current branch. You can continue sending messages.",
+  "chat.error.sourceCheckoutAdoptFailed": "Failed to adopt current branch: {error}",
   "settings.worktrees.nameLanguage": "Generated worktree name language",
   "settings.worktrees.nameLanguageDescription":
     "Language for future generated names. Existing branches and manual names stay unchanged.",

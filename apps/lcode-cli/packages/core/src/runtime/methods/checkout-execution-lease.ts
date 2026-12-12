@@ -19,7 +19,7 @@ interface LeaseState {
   releasing?: Promise<void>;
 }
 const leases = new WeakMap<CheckoutRuntime, LeaseState>();
-const acquisitions = new WeakMap<CheckoutRuntime, Promise<LeaseState>>();
+const acquisitions = new WeakMap<CheckoutRuntime, Promise<void>>();
 
 export function acquireCheckoutWriterLease(
   this: AgentRuntimeInternal,
@@ -72,13 +72,6 @@ export async function acquireCheckoutExecutionLease(
     runtime.inheritedProjectContext,
 ): Promise<{ release(): Promise<void> } | undefined> {
   if (!runtime.checkoutExecutionPort) return undefined;
-  signal.throwIfAborted();
-  let state = leases.get(runtime);
-  if (state?.releasing) {
-    await state.releasing;
-    signal.throwIfAborted();
-    state = leases.get(runtime);
-  }
   const scope = JSON.stringify(
     projectContext
       ? [
@@ -97,43 +90,50 @@ export async function acquireCheckoutExecutionLease(
         ]
       : null,
   );
-  while (!state?.scopes.has(scope)) {
-    let pending = acquisitions.get(runtime);
-    if (!pending) {
-      pending = runtime.checkoutExecutionPort
-        .acquire({ sessionId: runtime.sessionId, turnId, signal, projectContext })
-        .then((lease) => {
-          // 项目成员变化不能借用后台任务持有的旧许可；补齐本轮许可，旧许可仍等写入者结束。
-          const acquired = leases.get(runtime) ?? {
-            held: [],
-            scopes: new Set<string>(),
-            active: 0,
-          };
-          acquired.held.push(lease);
-          acquired.scopes.add(scope);
-          leases.set(runtime, acquired);
-          return acquired;
-        })
-        .finally(() => {
-          acquisitions.delete(runtime);
-        });
-      acquisitions.set(runtime, pending);
+  let state: LeaseState | undefined;
+  for (;;) {
+    signal.throwIfAborted();
+    state = leases.get(runtime);
+    if (state?.releasing) {
+      await state.releasing;
+      continue;
     }
+    if (state?.scopes.has(scope)) break;
+
+    // 只共享申请结束的通知，避免等待者继承前一轮的取消或复用正在释放的许可。
+    const pending = acquisitions.get(runtime);
+    if (pending) {
+      await pending;
+      continue;
+    }
+    const settled = Promise.withResolvers<void>();
+    acquisitions.set(runtime, settled.promise);
     try {
-      state = await pending;
-    } catch (error) {
-      const retained = leases.get(runtime);
-      if (retained) await releaseWhenSettled(runtime, retained);
-      throw error;
+      const lease = await runtime.checkoutExecutionPort.acquire({
+        sessionId: runtime.sessionId,
+        turnId,
+        signal,
+        projectContext,
+      });
+      if (signal.aborted) {
+        // Host 可能在取消后才授予；归还完成前不能公布作用域或唤醒下一位申请者。
+        await lease.release();
+        signal.throwIfAborted();
+      }
+      // 项目成员变化不能借用后台任务持有的旧许可；补齐本轮许可，旧许可仍等写入者结束。
+      state ??= { held: [], scopes: new Set<string>(), active: 0 };
+      state.held.push(lease);
+      state.scopes.add(scope);
+      leases.set(runtime, state);
+      break;
+    } finally {
+      acquisitions.delete(runtime);
+      settled.resolve();
+      // 申请失败时，旧作用域的最后一个 writer 可能已在等待期间结束。
+      if (state && !state.scopes.has(scope)) await releaseWhenSettled(runtime, state);
     }
   }
   state.active += 1;
-  if (signal.aborted) {
-    // 同一 runtime 的工作流可复用在途申请；等待者取消不能借另一个请求的票据开始写入。
-    state.active -= 1;
-    await releaseWhenSettled(runtime, state);
-    signal.throwIfAborted();
-  }
   let released = false;
   return {
     release: async () => {

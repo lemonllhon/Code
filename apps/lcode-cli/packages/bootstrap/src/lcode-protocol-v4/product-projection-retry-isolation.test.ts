@@ -5,6 +5,79 @@ import { conversationTopicFrameSchema } from "@lcode/shared/lcode-protocol-v4";
 import { ProductProjection } from "./product-projection.js";
 import { ConversationV4Gateway } from "./v4-gateway.js";
 
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const)
+  test(`checkout hold retains the original live command and paused item for ${clientMode}`, async () => {
+    const gateway = new ConversationV4Gateway({
+      sessionExists: () => true,
+      emitWireFrame() {},
+      executeCommand: async () => assert.fail("unexpected execution"),
+    });
+    let sequenceNumber = 0;
+    const send = (type: SessionEvent["type"], payload: unknown) =>
+      gateway.ingest("session", {
+        id: `event-${++sequenceNumber}`,
+        sessionId: "session",
+        traceId: "trace",
+        turnId: "turn",
+        timestamp: new Date(sequenceNumber),
+        sequenceNumber,
+        type,
+        payload,
+      } as SessionEvent);
+    const pendingInputId = "queue-first";
+    const inputId = "first";
+    try {
+      send(SessionEventType.TurnSteerQueued, {
+        pendingInputId,
+        inputId,
+        input: "queued text",
+        queueLength: 1,
+        delivery: "queue",
+      });
+      send(SessionEventType.TurnSteerDispatchChanged, {
+        pendingInputId,
+        reservationId: "attempt",
+        state: "promoting",
+      });
+      assert.equal(gateway.hasWorkKeepingAgentResident(), true);
+      send(SessionEventType.TurnError, {
+        inputId,
+        turnPhase: "checkout_execution_lease",
+        error: {
+          type: "unknown_error",
+          code: "SOURCE_CHECKOUT_MISSING",
+          message: "Git worktree not found.",
+        },
+      });
+      send(SessionEventType.TurnSteerDispatchChanged, { pendingInputId, state: "queued" });
+      assert.equal(gateway.hasWorkKeepingAgentResident(), true);
+      const subscription = await gateway.subscribe({
+        topic: "conversation/session",
+        connectionId: "view",
+        clientMode,
+      });
+      const restored = await gateway.resyncReserved({
+        topic: "conversation/session",
+        connectionId: "view",
+        subscriptionId: subscription.ack.subscriptionId,
+        base: null,
+      });
+      for (const wire of [subscription.initialFrame, restored.initialFrame]) {
+        const frame = conversationTopicFrameSchema.parse(wire);
+        if (frame.payload.kind !== "snapshot") assert.fail("Expected snapshot");
+        const { queue, control } = frame.payload.snapshot;
+        assert.equal(control.lastError?.code, "SOURCE_CHECKOUT_MISSING");
+        assert.equal(queue.autoDrain, false);
+        assert.equal(queue.items.length, 1);
+        assert.equal(queue.items[0]?.sourceCommandId, inputId);
+        assert.equal(queue.items[0]?.dispatch.state, "queued");
+      }
+      assert.ok(restored.commit());
+    } finally {
+      gateway.dispose();
+    }
+  });
+
 for (const cold of [false, true])
   for (const source of ["other-session", "session_title", "project_memory_extract"])
     test(`SR-11 retry isolation: cold=${cold}, source=${source}`, () => {

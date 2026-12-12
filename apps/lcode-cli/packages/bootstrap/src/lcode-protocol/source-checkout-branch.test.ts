@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -53,8 +53,19 @@ async function createCheckoutFixture(t: TestContext) {
     version: "fixture",
   });
   const calls: string[] = [];
-  const acquire = (turnId: string, executionBindingId?: string) => {
+  const warnings: Record<string, unknown>[] = [];
+  const acquire = (
+    turnId: string,
+    executionBindingId?: string,
+    cancelOnWarning?: AbortController,
+  ) => {
     const context = {
+      logger: {
+        warn: (_message: string, data: Record<string, unknown>) => {
+          warnings.push(data);
+          cancelOnWarning?.abort();
+        },
+      },
       requestClient: async (method: string) => {
         calls.push(method);
         return method === lcodeProtocolMethods.checkoutAcquireWriter
@@ -67,11 +78,12 @@ async function createCheckoutFixture(t: TestContext) {
       workspacePath,
       workspaceKey: workspacePath,
       executionBindingId,
-    }).acquire({ sessionId, turnId, signal: new AbortController().signal });
+    }).acquire({ sessionId, turnId, signal: (cancelOnWarning ?? new AbortController()).signal });
   };
   return {
     git,
     calls,
+    warnings,
     acquire,
     workspacePath,
     sessionId,
@@ -131,6 +143,62 @@ test("source chat accepts new commits on the same branch and rejects an external
 
   await git("switch", "first");
   await (await acquire("restored-turn")).release();
+});
+
+test("a missing pinned worktree is not a branch switch and cannot replace the cold baseline", async (t) => {
+  const { git, acquire, reopen, calls, warnings, workspacePath } = await createCheckoutFixture(t);
+  await git("init", "-b", "first");
+  await (await acquire("pin")).release();
+  const dotGit = join(workspacePath, ".git");
+  const parked = join(workspacePath, "parked");
+  await rename(dotGit, parked);
+  reopen();
+  await assert.rejects(acquire("missing"), { code: "SOURCE_CHECKOUT_MISSING" });
+  assert.deepEqual(calls.slice(2), [
+    lcodeProtocolMethods.checkoutAcquireWriter,
+    lcodeProtocolMethods.checkoutReleaseWriter,
+  ]);
+  assert.deepEqual(
+    warnings.map((warning) => warning.attempt),
+    [1, 2, 3],
+  );
+  assert.equal(warnings[0]?.exitCode, 128);
+  assert.equal(warnings[0]?.stage, "worktree");
+  assert.equal(warnings[0]?.turnId, "missing");
+  assert.equal(typeof warnings[0]?.durationMs, "number");
+  assert.ok(!JSON.stringify(warnings).includes("lcode-source-checkout-"));
+  await rename(parked, dotGit);
+  await git("symbolic-ref", "HEAD", "refs/heads/other");
+  await assert.rejects(acquire("changed"), { code: "SOURCE_CHECKOUT_CHANGED" });
+  await git("symbolic-ref", "HEAD", "refs/heads/first");
+  await (await acquire("recovered")).release();
+});
+
+test("aborting the first inconclusive probe releases its permit before the next turn", async (t) => {
+  const { git, acquire, calls, warnings, workspacePath } = await createCheckoutFixture(t);
+  await git("init", "-b", "first");
+  await (await acquire("pin")).release();
+  const gitDir = join(workspacePath, ".git");
+  const parked = join(workspacePath, "parked");
+  await rename(gitDir, parked);
+  await assert.rejects(acquire("stop", undefined, new AbortController()), { name: "AbortError" });
+  assert.equal(warnings.length, 1);
+  await rename(parked, gitDir);
+  await (await acquire("next")).release();
+  assert.deepEqual(calls.slice(2), [
+    lcodeProtocolMethods.checkoutAcquireWriter,
+    lcodeProtocolMethods.checkoutReleaseWriter,
+    lcodeProtocolMethods.checkoutAcquireWriter,
+    lcodeProtocolMethods.checkoutReleaseWriter,
+  ]);
+});
+
+test("a missing cwd is not an unbound non-Git directory", async (t) => {
+  const { acquire, calls, workspacePath, warnings } = await createCheckoutFixture(t);
+  await rename(workspacePath, `${workspacePath}-parked`);
+  await assert.rejects(acquire("unavailable"), { code: "SOURCE_CHECKOUT_UNAVAILABLE" });
+  assert.equal(warnings[0]?.systemCode, "ENOENT");
+  assert.equal(calls.length, 2);
 });
 
 test("detached source checkout is pinned to its commit", async (t) => {

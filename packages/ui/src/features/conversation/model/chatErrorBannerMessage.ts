@@ -10,7 +10,7 @@ import {
   isSuspiciousEmptyModelResultMessage,
   resolveProviderBusinessErrorCode,
 } from "@/features/settings/providers/model/providerBusinessError.js";
-import { parseSourceCheckoutChangedError } from "@/features/git/branch-switcher/sourceCheckoutError.js";
+import { resolveSourceCheckoutError } from "@/features/git/branch-switcher/sourceCheckoutError.js";
 import { formatRoutingErrorMessage } from "./chatRoutingError.js";
 import { thoughtLevelLabelId } from "@/features/composer/toolbar/thoughtLevelLabels.js";
 import { formatSpeedFailureErrorMessage } from "./chatSpeedError.js";
@@ -57,9 +57,20 @@ export function isBooleanThinkingRequestError(error: LCodeUiError): boolean {
 export function resolveChatErrorBannerDisplayMessage(
   error: LCodeUiError,
   intl: IntlInstance,
+  checkout = resolveSourceCheckoutError(error),
 ): string {
   if (isModelConfigMissingError(error)) {
     return intl.formatMessage({ id: "chat.error.noAvailableModel" });
+  }
+  if (checkout?.kind === "missing") {
+    return intl.formatMessage({ id: "chat.error.sourceCheckoutMissing" });
+  }
+  if (checkout?.kind === "unavailable") {
+    return intl.formatMessage({ id: "chat.error.sourceCheckoutUnavailable" });
+  }
+  if (checkout?.kind === "changed") {
+    const { expected, current } = checkout.mismatch;
+    return intl.formatMessage({ id: "chat.error.sourceCheckoutChanged" }, { expected, current });
   }
   const routingMessage = formatRoutingErrorMessage(error, intl);
   if (routingMessage) return routingMessage;
@@ -92,16 +103,6 @@ export function resolveChatErrorBannerDisplayMessage(
 
   if (isSuspiciousEmptyModelResultMessage(error.message)) {
     return intl.formatMessage({ id: "lcode.error.modelSuspiciousEmpty" });
-  }
-
-  const checkoutMismatch =
-    parseSourceCheckoutChangedError(error.message) ??
-    parseSourceCheckoutChangedError(error.underlyingErrorMessage);
-  if (checkoutMismatch) {
-    return intl.formatMessage(
-      { id: "chat.error.sourceCheckoutChanged" },
-      { expected: checkoutMismatch.expected, current: checkoutMismatch.current },
-    );
   }
 
   return error.code && LOCALIZED_ERROR_CODES.has(error.code)

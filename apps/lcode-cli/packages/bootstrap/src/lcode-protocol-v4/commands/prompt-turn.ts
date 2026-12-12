@@ -14,6 +14,7 @@ import type { SendInputOptions, SendInputResult } from "../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../lcode-protocol/session-residency.js";
 import { SessionEventType } from "@lcode/core";
 import { queueItemIdForCommand } from "../command-inbox.js";
+import { observeCheckoutInput, type CheckoutInputRecovery } from "./checkout-input-recovery.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "./types.js";
 
 interface StartPromptTurnParamsBase {
@@ -32,6 +33,7 @@ interface StartPromptTurnParamsBase {
   toolDisallowlist?: readonly string[];
   /** sendQueuedNow 已持有 Core promotion lease，要求这次 admission 只能占用空闲位。 */
   requireIdle?: boolean;
+  checkoutRecovery?: CheckoutInputRecovery;
 }
 
 type StartPromptTurnParams = StartPromptTurnParamsBase & TurnBackgroundAttribution;
@@ -94,6 +96,12 @@ export async function startPromptTurn(
   const previousAutomationId = record.activeAutomationId;
   const activeAutomationId = resolveTurnAutomationId(params);
   const turnToolDisallowlist = buildTurnToolDisallowlist(params, activeAutomationId);
+  const recovery =
+    params.checkoutRecovery &&
+    params.intent?.kind === "sendText" &&
+    ((!activeAutomationId && !params.modelExecution) || params.checkoutRecovery !== "defer")
+      ? observeCheckoutInput(record, params.checkoutRecovery, params.intent, params)
+      : undefined;
   if (activeAutomationId) record.activeAutomationId = activeAutomationId;
   let admission: SendInputResult;
   try {
@@ -106,6 +114,7 @@ export async function startPromptTurn(
         // Bootstrap controller 曾经被当成 Core busy 真相，并由 projection watchdog
         // 清理它；现在 Core admission 自己持有 reservation，Stop 也直接调用 Core execution。
         delivery: "start_turn",
+        ...(recovery ? { onEvent: recovery.onEvent } : {}),
         ...(params.intent?.requestedDelivery === "guide"
           ? { queueDelivery: "guide" as const }
           : {}),
@@ -150,6 +159,7 @@ export async function startPromptTurn(
     let mutationReason = "prompt_completed";
     try {
       const turn = await admission.completion;
+      await recovery?.remove();
       await host.settlePreparationRepair?.(
         record.app.sessionId,
         turn.events.some(
@@ -163,6 +173,18 @@ export async function startPromptTurn(
       await host.settlePreparationRepair?.(record.app.sessionId, false);
       // 原因：Core 主动取消已按正常终态收尾，命令层不能再次把编辑/切模型抢占报为后台故障。
       const cancelled = isCoreError(error) && error.type === CoreErrorType.TurnCancelled;
+      const held = !cancelled && !activeAutomationId && (await recovery?.hold(admission.turnId));
+      if (held) {
+        host.logger?.warn?.("v4 input paused before checkout execution", {
+          event: "v4.prompt.checkout_held",
+          code: held,
+          inputId: params.inputId,
+          sessionId: record.app.sessionId,
+          turnId: admission.turnId,
+        });
+        return;
+      }
+      await recovery?.remove();
       // 原因：准备期在 TurnStarted/persistUserPrompt 之前失败或取消时，SQLite session_input 仍滞留
       // status='admitted'；重启会被误标为 inputDiscardedOnRestart 并弹出虚假重发横幅。
       // 修复依据：复用的 cancelInputCommand 受 WHERE status='admitted' 保护，已 promoted 的轮次为安全 no-op，

@@ -17,7 +17,7 @@ import {
 import { setTimeout as delay } from "node:timers/promises";
 
 export function createProtocolCheckoutExecutionPort(
-  context: Pick<LCodeProtocolAgentServerContext, "requestClient"> &
+  context: Pick<LCodeProtocolAgentServerContext, "requestClient" | "logger"> &
     Partial<Pick<LCodeProtocolAgentServerContext, "deps">>,
   workspace: LCodeWorkspaceRef,
   repair?: WorktreeRepairScope | WorktreePreparationRepairScope,
@@ -105,6 +105,13 @@ export function createProtocolCheckoutExecutionPort(
             sessionId as SessionId,
             workspace.workspacePath,
             signal,
+            (failure) =>
+              context.logger?.warn("Source checkout verification inconclusive", {
+                event: "checkout.source.probe_failed",
+                sessionId,
+                turnId,
+                ...failure,
+              }),
           );
         }
         signal.throwIfAborted();

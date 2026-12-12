@@ -166,7 +166,10 @@ test("checkout lease rejection emits a single TurnError without unhandled_reject
     logger,
     checkoutExecutionPort: {
       acquire: async () => {
-        throw new Error("Git checkout changed from main to feat/rebrand. This session uses main.");
+        throw Object.assign(
+          new Error("Git checkout changed from main to feat/rebrand. This session uses main."),
+          { code: "SOURCE_CHECKOUT_CHANGED" },
+        );
       },
     },
   });
@@ -186,6 +189,7 @@ test("checkout lease rejection emits a single TurnError without unhandled_reject
   const payload = turnErrors[0]!.payload as TurnErrorPayload;
   assert.equal(payload.inputId, "input-checkout-mismatch");
   assert.equal(payload.turnPhase, "checkout_execution_lease");
+  assert.equal(payload.error.code, "SOURCE_CHECKOUT_CHANGED");
   assert.match(payload.error.message, /Git checkout changed from main to feat\/rebrand/);
   assert.equal(
     logs.some((entry) => entry.context?.event === "turn.lifecycle.unhandled_rejection"),

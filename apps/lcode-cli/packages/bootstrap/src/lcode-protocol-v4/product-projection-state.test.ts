@@ -330,6 +330,7 @@ test("pre-TurnStarted TurnError and cancelled TurnComplete project inputId onto 
       turnPhase: "checkout_execution_lease",
       error: {
         type: "unknown_error",
+        code: "SOURCE_CHECKOUT_CHANGED",
         message: "Git checkout changed from main to feat/rebrand",
         retryable: true,
       },
@@ -339,6 +340,7 @@ test("pre-TurnStarted TurnError and cancelled TurnComplete project inputId onto 
   assert.equal(errorSnapshot.control.phase, "error");
   assert.equal(errorSnapshot.control.lastSettledInputCommandId, "cmd-checkout-mismatch");
   assert.equal(errorSnapshot.control.lastError?.sourceCommandId, "cmd-checkout-mismatch");
+  assert.equal(errorSnapshot.control.lastError?.code, "SOURCE_CHECKOUT_CHANGED");
 
   const cancelProjection = new ProductProjection("session-pre-cancel", "epoch-one");
   cancelProjection.applyEvent({
