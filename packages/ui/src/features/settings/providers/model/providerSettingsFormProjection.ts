@@ -30,6 +30,7 @@ function projectProviderSettingsProviders(
       modelId: model.modelId,
       builtin: model.builtin,
       inheritedConfig: model.effectiveBuiltinConfig,
+      reasoningSource: model.reasoningSource,
       personalConfig: model.personalExactConfig ?? {},
       useRecommendedConfig: model.useRecommendedConfig,
       config: model.effectiveConfig,

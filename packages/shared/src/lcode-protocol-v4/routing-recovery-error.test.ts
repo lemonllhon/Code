@@ -101,3 +101,30 @@ test("speedFailure attribution round-trips on continuous and replayable error sc
     false,
   );
 });
+
+test("reasoning rejection survives real-time and replay schemas with strict fields", () => {
+  const reasoningFailure = { requestedLevel: "xhigh", field: "reasoning.effort" };
+  const detail = lcodeProtocolErrorDetailSchema.parse({
+    type: "ModelError",
+    message: "rejected",
+    attribution: { reasoningFailure },
+  });
+  const replay = sessionErrorInfoSchema.parse({
+    code: "model_request_failed",
+    message: detail.message,
+    recoverable: false,
+    source: "provider",
+    at: 1,
+    attribution: detail.attribution,
+  });
+  assert.deepEqual(replay.attribution?.reasoningFailure, reasoningFailure);
+  for (const field of ["unknown", "apiKey"])
+    assert.equal(
+      lcodeProtocolErrorDetailSchema.safeParse({
+        type: "ModelError",
+        message: "bad",
+        attribution: { reasoningFailure: { ...reasoningFailure, field } },
+      }).success,
+      false,
+    );
+});

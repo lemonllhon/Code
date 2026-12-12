@@ -34,6 +34,18 @@ function Fixture() {
             ? `Documentation: ${code}`
             : "Provider rejected the model request.",
     detail: `provider_code=${code} status=400 request=fixture-request`,
+    ...(mode === "reasoning"
+      ? {
+          detail: "reasoning.effort rejected",
+          attribution: {
+            source: "provider",
+            modelId: "gpt-6.3-astra",
+            statusCode: 400,
+            reason: "invalid_request",
+            reasoningFailure: { field: "reasoning.effort", requestedLevel: "high" },
+          },
+        }
+      : {}),
     ...(mode === "structured" || mode === "readonly"
       ? {
           attribution: {
@@ -49,11 +61,13 @@ function Fixture() {
     <LCodeIntlProvider>
       <main className="p-4 space-y-4 text-ui-base">
         <div className="flex flex-wrap gap-2">
-          {["structured", "legacy", "bare", "code", "readonly", "unknown"].map((value) => (
-            <Button key={value} onClick={() => setMode(value)}>
-              {value}
-            </Button>
-          ))}
+          {["structured", "legacy", "bare", "code", "readonly", "unknown", "reasoning"].map(
+            (value) => (
+              <Button key={value} onClick={() => setMode(value)}>
+                {value}
+              </Button>
+            ),
+          )}
         </div>
         <ChatErrorBanner
           error={error}

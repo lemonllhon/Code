@@ -323,6 +323,8 @@ async function speedRejectionFixture(
     rejections?: number;
     serviceTiers?: readonly string[];
     selectedSpeed?: string;
+    maxAttempts?: number;
+    reasoningLevel?: string;
     missingSpeedRules?: boolean;
   } = {},
 ) {
@@ -368,7 +370,10 @@ async function speedRejectionFixture(
   const baseUrl = `http://127.0.0.1:${address.port}/v1`;
   const providerId = "test-relay";
   const modelId = "test-model";
-  const adapter = new AiSdkModelAdapter({ env: {}, retry: { maxAttempts: 1 } });
+  const adapter = new AiSdkModelAdapter({
+    env: {},
+    retry: { maxAttempts: options.maxAttempts ?? 1 },
+  });
   t.after(() => adapter.disposeAndWait());
   adapter.setPhysicalRequestAccounting({
     beforeRequest(attempt) {
@@ -425,7 +430,7 @@ async function speedRejectionFixture(
     providerConfig: providerConfig as RegistryProviderConfig,
     modelConfig: (installedModel ? installedModel.config : modelConfig) as RegistryModelConfig,
     options: {
-      reasoningLevel: "high",
+      reasoningLevel: options.reasoningLevel ?? "high",
       maxOutputTokens: 1024,
       speed: options.selectedSpeed ?? "fast",
     },
@@ -547,3 +552,73 @@ function sse(events: unknown[]): Response {
     headers: { "content-type": "text/event-stream" },
   });
 }
+
+for (const apiType of apiTypes) {
+  for (const streaming of [false, true]) {
+    test(`${apiType} streaming=${streaming}: explicit reasoning rejection is terminal`, async (t) => {
+      const field =
+        apiType === "anthropic-messages"
+          ? "output_config.effort"
+          : apiType === "openai-responses"
+            ? "reasoning.effort"
+            : "reasoning_effort";
+      const fixture = await speedRejectionFixture(t, apiType, {
+        status: streaming ? 422 : 400,
+        maxAttempts: 3,
+        errorDetails: { param: field, code: "unsupported_value" },
+        errorMessage: `Unsupported value for ${field}`,
+      });
+      await assert.rejects(fixture.run(streaming), (error: unknown) => {
+        const context = (error as { context: Record<string, unknown> }).context;
+        assert.deepEqual(context.reasoningFailure, { requestedLevel: "high", field });
+        assert.equal(context.speedFailure, undefined);
+        return true;
+      });
+      assert.equal(fixture.requests.length, 1);
+    });
+  }
+}
+
+test("Responses sends each advertised effort and preserves the requested level on rejection", async (t) => {
+  for (const level of ["disabled", "low", "medium", "high", "xhigh"]) {
+    const fixture = await speedRejectionFixture(t, "openai-responses", {
+      reasoningLevel: level,
+      errorMessage: `Unsupported value: 'reasoning.effort' does not support '${level}'`,
+    });
+    await assert.rejects(fixture.run(false), (error: unknown) => {
+      const context = (error as { context: Record<string, unknown> }).context;
+      assert.deepEqual(context.reasoningFailure, {
+        requestedLevel: level,
+        field: "reasoning.effort",
+      });
+      assert.equal(context.retryDisposition, "terminal");
+      return true;
+    });
+    assert.equal(fixture.requests.length, 1);
+    assert.equal(
+      (fixture.requests[0]!.body.reasoning as { effort: string }).effort,
+      level === "disabled" ? "none" : level,
+    );
+  }
+});
+
+test("unrelated parameters, unsent fields and auth failures do not imply a rejected level", async (t) => {
+  for (const [status, param] of [
+    [400, "temperature"],
+    [422, "output_config.effort"],
+    [401, "reasoning.effort"],
+  ] as const) {
+    const fixture = await speedRejectionFixture(t, "openai-responses", {
+      status,
+      errorMessage: "Unsupported value for reasoning.effort",
+      errorDetails: { param, code: "unsupported_value" },
+    });
+    await assert.rejects(fixture.run(false), (error: unknown) => {
+      assert.equal(
+        (error as { context: Record<string, unknown> }).context.reasoningFailure,
+        undefined,
+      );
+      return true;
+    });
+  }
+});

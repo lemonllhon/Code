@@ -710,6 +710,7 @@ export function ProviderModelsSection({
           draftErrorField={addDraftErrorField}
           showBooleanThinkingPreset={showBooleanThinkingPreset}
           inheritedConfig={editor.inheritedConfig}
+          reasoningSource={editor.reasoningSource}
           overrideFields={editor.overrides}
           onOpenChange={handleAddDialogOpenChange}
           onDraftChange={updateAddDraft}

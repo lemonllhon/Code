@@ -309,6 +309,7 @@ export function ModelRowInput({
           showBooleanThinkingPreset={showBooleanThinkingPreset}
           overrideFields={editor.overrides}
           inheritedConfig={editor.inheritedConfig}
+          reasoningSource={editor.reasoningSource}
           onOpenChange={handleMetadataDialogOpenChange}
           onDraftChange={updateDraft}
           onLookupOutputTokens={

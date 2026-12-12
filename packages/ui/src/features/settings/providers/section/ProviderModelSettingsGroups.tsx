@@ -1,5 +1,6 @@
+import { inspectReasoningMap } from "@lcode/shared/model-config";
 import type { ReactNode } from "react";
-import type { ModelConfigObject } from "@lcode/provider";
+import type { ModelConfigObject, ModelConfigResolution } from "@lcode/provider";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import type { ProviderModelDraftValues } from "./providerModelMetadata.js";
@@ -30,6 +31,7 @@ export function ProviderModelReasoningSettings({
   draft,
   personalConfig,
   inheritedConfig,
+  reasoningSource,
   overrideFields,
   onDraftChange,
   showBooleanThinkingPreset,
@@ -37,12 +39,30 @@ export function ProviderModelReasoningSettings({
   draft: ProviderModelDraftValues;
   personalConfig?: ModelConfigObject;
   inheritedConfig?: ModelConfigObject;
+  reasoningSource?: ModelConfigResolution["reasoningSource"];
   overrideFields?: ReadonlySet<string>;
   onDraftChange: (patch: Partial<ProviderModelDraftValues>) => void;
   showBooleanThinkingPreset?: boolean;
 }) {
   const { intl } = useLCodeIntl();
 
+  const customValues =
+    draft.useRecommendedConfigValue === false || overrideFields?.has("reasoningLevelValuesValue");
+  const customMap = draft.reasoningLevelMapValue.trim();
+  const source = customValues ? "personal" : reasoningSource;
+  const map =
+    draft.useRecommendedConfigValue === false
+      ? customMap
+      : customMap || inheritedConfig?.optionSpecs?.reasoningLevel?.map;
+  const patches = map ? inspectReasoningMap(map, draft.reasoningLevelValuesValue) : undefined;
+  const fields = new Set<string>();
+  for (const patch of patches?.values() ?? []) {
+    for (const [key, value] of Object.entries(patch)) {
+      if (value && typeof value === "object") {
+        for (const child of Object.keys(value)) fields.add(`${key}.${child}`);
+      } else if (value != null) fields.add(key);
+    }
+  }
   return (
     <ModelSettingsGroup group="reasoning">
       <div className="space-y-1">
@@ -50,6 +70,32 @@ export function ProviderModelReasoningSettings({
           {intl.formatMessage({ id: "settings.modelProvider.reasoningLevelsOrdered" })}
           <ModelConfigHelp field="reasoningLevelsOrdered" />
         </div>
+        {source ? (
+          <div
+            data-reasoning-source={source}
+            className="break-words text-ui-caption text-foreground-subtle"
+          >
+            {intl.formatMessage(
+              { id: "settings.modelProvider.reasoningSource" },
+              {
+                source: intl.formatMessage({
+                  id: `settings.modelProvider.reasoningSource.${source}`,
+                }),
+              },
+            )}
+            {customMap && !customValues
+              ? ` · ${intl.formatMessage({ id: "settings.modelProvider.personalReasoningMap" })}`
+              : null}
+            {fields.size ? (
+              <div className="break-all">
+                {intl.formatMessage(
+                  { id: "settings.modelProvider.reasoningFields" },
+                  { fields: [...fields].join(", ") },
+                )}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <ProviderModelReasoningLevelEditor
           values={draft.reasoningLevelValuesValue}
           overridden={
