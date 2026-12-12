@@ -104,8 +104,8 @@ export {
   type WorkflowNodeWait,
   type WorkflowNodeQueue,
 } from "../lcode-protocol-v4/workflow-activity.js";
-// continuous 与 replayable 共用归因 schema，包含安全路由状态及重试预算事实。
-import { errorAttributionSchema } from "../lcode-protocol-v4/snapshot.js";
+// continuous 与 replayable 共用路由、速度和推理拒绝的严格归因契约。
+import { errorAttributionSchema } from "../lcode-protocol-v4/error-attribution.js";
 import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 import {
   MAX_OUTPUT_TOKEN_PROBE_CANDIDATE,

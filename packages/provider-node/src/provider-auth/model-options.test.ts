@@ -10,6 +10,9 @@ import {
 import type { AuthModel } from "./driver.js";
 import { createAuthModelOptionSpecs } from "./model-options.js";
 import { prepareResponses } from "./native/openai-request.js";
+import { googleMetadata } from "./native/google-capabilities.js";
+import { geminiRequest } from "./native/google-wire.js";
+import { record } from "./native/common.js";
 import { OpenAIAuthDriver } from "./native/openai.js";
 
 const base: AuthModel = {
@@ -299,3 +302,25 @@ for (const channel of ["codex", "chatgpt-api"] as const) {
     }
   });
 }
+
+test("Google account catalog, option map and request bridge agree on levels and budgets", () => {
+  for (const [id, level, field, expected] of [
+    ["gemini-2.5-flash", "off", "thinkingBudget", 0],
+    ["gemini-2.5-pro", "medium", "thinkingBudget", 8192],
+    ["gemini-3-flash", "minimal", "thinkingLevel", "minimal"],
+    ["gemini-4-argon", "medium", "thinkingLevel", "medium"],
+  ] as const) {
+    const specs = createAuthModelOptionSpecs({ ...base, id, ...googleMetadata(id, {}) });
+    assert.ok(specs.reasoningLevel.values.includes(level));
+    const body = compileModelOptionMaps(specs).apply(
+      { model: id },
+      { reasoningLevel: level, maxOutputTokens: 32000, speed: "default" },
+    );
+    const thinking = record(record(geminiRequest(body).generationConfig).thinkingConfig);
+    assert.equal(thinking[field], expected);
+    assert.equal(
+      thinking[field === "thinkingBudget" ? "thinkingLevel" : "thinkingBudget"],
+      undefined,
+    );
+  }
+});

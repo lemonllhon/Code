@@ -22,6 +22,7 @@ import { publishRetryScheduledStatus, statusPublishOptions } from "./runner-atte
 import { streamChunkResult } from "./runner-stream-boundary.js";
 import type { StreamChunkInput, StreamChunkResult } from "./runner-stream-chunk-state.js";
 import { resolveStreamFailureDecision } from "./runner-stream-failure-policy.js";
+import { reasoningFailureForAttempt } from "./runner-reasoning-failure.js";
 import { speedFailureAttributionForAttempt } from "./runner-speed-fallback.js";
 
 export async function handleStreamErrorEvent(
@@ -30,14 +31,22 @@ export async function handleStreamErrorEvent(
 ): Promise<StreamChunkResult> {
   // SDK 会把 Host 的 HTTP 准入拒绝包装成 error chunk，交给外层 Runner 统一持有重领次数。
   if (isExpiredOAuthTicket(unwrapRetryError(error))) throw error;
+  const reasoningFailure = reasoningFailureForAttempt(
+    input.input.request,
+    input.input.resolved,
+    error,
+  );
   // SDK 把连接阶段的 HTTP 输出上限拒绝也包装成流式 error chunk。交给同一个 Runner 失败分支结算。
   if (
+    !reasoningFailure &&
     !input.emittedRetryBoundaryEvent &&
     outputTokenFallbackForAttempt(input.input.request, input.input.resolved, error)
   )
     throw error;
   const retryWithRepairedHistory =
-    !input.emittedRetryBoundaryEvent && input.repairThinkingSignatureRejection(error);
+    !reasoningFailure &&
+    !input.emittedRetryBoundaryEvent &&
+    input.repairThinkingSignatureRejection(error);
   const statusContext = retryWithRepairedHistory
     ? {
         ...input.statusContext,
@@ -85,15 +94,21 @@ export async function handleStreamErrorEvent(
     retryBudget: input.input.request.modelRetryBudget,
     streamErrorChunkObserved: true,
   });
-  const rotateApiKey = canRotateApiKey({
-    apiKeyAttempt: input.apiKeyAttempt,
-    error,
-    signal: requestAbortSignal,
-    outputCommitted: input.emittedRetryBoundaryEvent,
-    retryBudget: input.input.request.modelRetryBudget,
-    attempt: input.retryBudgetAttempt,
-    maxAttempts: input.input.retry.maxAttempts,
-  });
+  const rotateApiKey =
+    !reasoningFailure &&
+    canRotateApiKey({
+      apiKeyAttempt: input.apiKeyAttempt,
+      error,
+      signal: requestAbortSignal,
+      outputCommitted: input.emittedRetryBoundaryEvent,
+      retryBudget: input.input.request.modelRetryBudget,
+      attempt: input.retryBudgetAttempt,
+      maxAttempts: input.input.retry.maxAttempts,
+    });
+  if (reasoningFailure) {
+    failure.retryable = false;
+    failureDecision.canRetry = false;
+  }
   if (rotateApiKey) failureDecision.canRetry = true;
   if (retryWithRepairedHistory) {
     failureDecision.canRetry = true;
@@ -170,7 +185,7 @@ export async function handleStreamErrorEvent(
         toAdapterError(error, failure, statusContext, input.attempt, {
           ...failureDecision.context,
           errorPhase: "stream",
-          ...(speedFailure ? { speedFailure } : {}),
+          ...(reasoningFailure ? { reasoningFailure } : speedFailure ? { speedFailure } : {}),
         }),
       ),
     });

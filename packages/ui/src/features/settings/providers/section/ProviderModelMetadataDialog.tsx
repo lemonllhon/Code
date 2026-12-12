@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import type { ModelConfigObject } from "@lcode/provider";
+import type { ModelConfigObject, ModelConfigResolution } from "@lcode/provider";
 import type {
   ProviderModelDraftValues,
   ProviderModelDraftCommitResult,
@@ -55,6 +55,7 @@ export function ProviderModelMetadataDialog({
   personalConfig,
   overrideFields,
   inheritedConfig,
+  reasoningSource,
   onOpenChange,
   onDraftChange,
   onRestore,
@@ -77,6 +78,7 @@ export function ProviderModelMetadataDialog({
   personalConfig?: ModelConfigObject;
   overrideFields?: ReadonlySet<string>;
   inheritedConfig?: ModelConfigObject;
+  reasoningSource?: ModelConfigResolution["reasoningSource"];
   onOpenChange: (open: boolean) => void;
   onDraftChange: (patch: Partial<ProviderModelDraftValues>) => void;
   onRestore?: () => void;
@@ -107,9 +109,6 @@ export function ProviderModelMetadataDialog({
   });
   // 新增模型时模型 ID 为空，如果沿用编辑态的上下文窗口自动聚焦，会让用户先落到默认数值字段。
   // 编辑态仍保留上下文窗口自动聚焦和选中，方便直接修改已有模型配置。
-  const shouldFocusModelIdInput = mode === "add";
-  const shouldFocusContextWindowInput = mode === "edit";
-  const addModelConfigResolutionPending = smart && modelConfigResolutionPending;
   const compositionActiveRef = useRef(false);
   const handleTechnicalInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // 输入法候选确认也会发出 Enter。某些 Electron/macOS 版本的
@@ -188,7 +187,7 @@ export function ProviderModelMetadataDialog({
                 <Input
                   {...TECHNICAL_INPUT_ATTRIBUTES}
                   type="text"
-                  autoFocus={shouldFocusModelIdInput}
+                  autoFocus={mode === "add"}
                   size="lg"
                   className={cn("font-mono", modelEditorControlStyle(false))}
                   readOnly={modelIdReadOnly}
@@ -217,7 +216,7 @@ export function ProviderModelMetadataDialog({
                   {...TECHNICAL_INPUT_ATTRIBUTES}
                   id={contextWindowInputId}
                   type="text"
-                  autoFocus={shouldFocusContextWindowInput}
+                  autoFocus={mode === "edit"}
                   inputMode="numeric"
                   pattern="[0-9]*"
                   size="lg"
@@ -254,7 +253,7 @@ export function ProviderModelMetadataDialog({
               <div data-model-max-output="true">
                 <div className="mb-1 flex items-center gap-2 text-ui-base text-foreground-subtle">
                   <ModelConfigInputLabel field="maxOutputTokens" htmlFor={maxOutputInputId} />
-                  {addModelConfigResolutionPending ? (
+                  {smart && modelConfigResolutionPending ? (
                     <span
                       className="inline-flex shrink-0 items-center text-foreground-subtlest"
                       role="status"
@@ -286,7 +285,7 @@ export function ProviderModelMetadataDialog({
                   aria-label={intl.formatMessage({
                     id: "settings.modelProvider.maxOutputTokens",
                   })}
-                  aria-busy={addModelConfigResolutionPending}
+                  aria-busy={smart && modelConfigResolutionPending}
                   onChange={(event) => onDraftChange({ maxOutputTokensValue: event.target.value })}
                   onFocus={selectFocusedInputText}
                   onCompositionStart={handleCompositionStart}
@@ -376,6 +375,7 @@ export function ProviderModelMetadataDialog({
               personalConfig={personalConfig}
               overrideFields={activeOverrides}
               inheritedConfig={inheritedConfig}
+              reasoningSource={reasoningSource}
               onDraftChange={onDraftChange}
               showBooleanThinkingPreset={showBooleanThinkingPreset}
             />

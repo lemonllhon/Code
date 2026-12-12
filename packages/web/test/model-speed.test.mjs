@@ -195,7 +195,8 @@ test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeou
       });
       const page = await context.newPage();
       try {
-        const query = new URLSearchParams({ thoughtLevels: "default,low,medium,high,xhigh" });
+        const first = english ? "default" : "disabled";
+        const query = new URLSearchParams({ thoughtLevels: `${first},low,medium,high,xhigh` });
         if (english) query.set("english", "");
         await page.goto(`http://127.0.0.1:${port}/test/fixtures/conversation-send.html?${query}`);
         if (english) {
@@ -258,7 +259,7 @@ test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeou
         const bounds = await panel.boundingBox();
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width);
         await slider.press("Home");
-        await selected("default");
+        await selected(first);
         await slider.press("ArrowRight");
         await selected("low");
         await page.keyboard.press("Escape");

@@ -12,6 +12,7 @@ import {
 } from "@/features/settings/providers/model/providerBusinessError.js";
 import { parseSourceCheckoutChangedError } from "@/features/git/branch-switcher/sourceCheckoutError.js";
 import { formatRoutingErrorMessage } from "./chatRoutingError.js";
+import { thoughtLevelLabelId } from "@/features/composer/toolbar/thoughtLevelLabels.js";
 import { formatSpeedFailureErrorMessage } from "./chatSpeedError.js";
 
 const HISTORICAL_MODEL_UNAVAILABLE_MESSAGES = [
@@ -63,6 +64,19 @@ export function resolveChatErrorBannerDisplayMessage(
   const routingMessage = formatRoutingErrorMessage(error, intl);
   if (routingMessage) return routingMessage;
 
+  const reasoningFailure = error.attribution?.reasoningFailure;
+  if (reasoningFailure) {
+    const label = thoughtLevelLabelId(reasoningFailure.requestedLevel);
+    return intl.formatMessage(
+      { id: "chat.error.reasoning.rejected" },
+      {
+        model:
+          error.attribution?.modelId ??
+          intl.formatMessage({ id: "chat.error.reasoning.currentModel" }),
+        level: label ? intl.formatMessage({ id: label }) : reasoningFailure.requestedLevel,
+      },
+    );
+  }
   const speedFailureMessage = formatSpeedFailureErrorMessage(error, intl);
   if (speedFailureMessage) return speedFailureMessage;
 

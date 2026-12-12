@@ -30,6 +30,7 @@ import { RuntimeHeadersRefreshError } from "./runner-runtime-headers.js";
 import { publishModelStatus } from "./runner-status.js";
 import { modelFailureStatusFields } from "./runner-telemetry.js";
 import { retryAllowedByFailurePolicy } from "./workflow-model-failure-policy.js";
+import { reasoningFailureForAttempt } from "./runner-reasoning-failure.js";
 import { speedFailureAttributionForAttempt } from "./runner-speed-fallback.js";
 
 import { publishRetryScheduledStatus, statusPublishOptions } from "./runner-attempt-status.js";
@@ -91,6 +92,11 @@ export async function handleGenerateFailure(
   // 3102（兼容旧 3001）以稳定标记落败触发 desktop 侧续跑。
   const failure: ClassifiedModelFailure = classified;
   const responseHeaders = sanitizeModelNetworkHeaders(getResponseHeaders(unwrapRetryError(error)));
+  const reasoningFailure = reasoningFailureForAttempt(
+    attemptState.attemptRequest,
+    attemptState.resolved,
+    error,
+  );
   const speedFailure = speedFailureAttributionForAttempt(
     attemptState.attemptRequest,
     attemptState.resolved,
@@ -98,11 +104,12 @@ export async function handleGenerateFailure(
     failure,
   );
   const fallbackTokens =
-    retryState.fallbackOutputTokens === undefined
+    !reasoningFailure && retryState.fallbackOutputTokens === undefined
       ? outputTokenFallbackForAttempt(attemptState.attemptRequest, attemptState.resolved, error)
       : undefined;
   retryState.fallbackOutputTokens ??= fallbackTokens;
   const repairedMessages =
+    !reasoningFailure &&
     !fallbackTokens &&
     !retryState.signatureRepairAttempted &&
     attemptState.resolved.providerKind === "anthropic"
@@ -133,19 +140,23 @@ export async function handleGenerateFailure(
       retryBudget,
       inspectProviderFailure(error).providerErrorCode,
     );
-  const rotateApiKey = canRotateApiKey({
-    apiKeyAttempt: attemptState.resolved.apiKeyAttempt,
-    error,
-    signal: input.request.abortSignal,
-    retryBudget,
-    attempt: attemptState.retryBudgetAttempt,
-    maxAttempts: input.retry.maxAttempts,
-  });
+  const rotateApiKey =
+    !reasoningFailure &&
+    canRotateApiKey({
+      apiKeyAttempt: attemptState.resolved.apiKeyAttempt,
+      error,
+      signal: input.request.abortSignal,
+      retryBudget,
+      attempt: attemptState.retryBudgetAttempt,
+      maxAttempts: input.retry.maxAttempts,
+    });
+  if (reasoningFailure) failure.retryable = false;
   const canRetry =
-    Boolean(fallbackTokens) ||
-    retryWithRepairedHistory ||
-    rotateApiKey ||
-    canRetryWithFailurePolicy;
+    !reasoningFailure &&
+    (Boolean(fallbackTokens) ||
+      retryWithRepairedHistory ||
+      rotateApiKey ||
+      canRetryWithFailurePolicy);
 
   if (attemptState.options) {
     await recordGenerateTextDebug({
@@ -198,7 +209,7 @@ export async function handleGenerateFailure(
     });
     throw toAdapterError(error, failure, attemptState.statusContext, attemptState.attempt, {
       errorPhase: attemptState.requestInvocationCompleted ? "response" : "prepare",
-      ...(speedFailure ? { speedFailure } : {}),
+      ...(reasoningFailure ? { reasoningFailure } : speedFailure ? { speedFailure } : {}),
     });
   }
 

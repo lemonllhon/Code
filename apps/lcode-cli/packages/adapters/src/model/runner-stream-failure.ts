@@ -28,6 +28,7 @@ import {
 } from "./runner-retry.js";
 import { RuntimeHeadersRefreshError } from "./runner-runtime-headers.js";
 import { publishModelStatus } from "./runner-status.js";
+import { reasoningFailureForAttempt } from "./runner-reasoning-failure.js";
 import { speedFailureAttributionForAttempt } from "./runner-speed-fallback.js";
 import { modelFailureStatusFields, readModelFailureErrorPhase } from "./runner-telemetry.js";
 
@@ -115,7 +116,9 @@ export async function handleStreamFailure(
   }
 
   const completedAt = Date.now();
+  const reasoningFailure = reasoningFailureForAttempt(state.attemptRequest, state.resolved, error);
   const fallbackTokens =
+    !reasoningFailure &&
     retryState.fallbackOutputTokens === undefined &&
     !state.emittedRetryBoundaryEvent &&
     !state.streamOutputCommitted
@@ -123,7 +126,10 @@ export async function handleStreamFailure(
       : undefined;
   retryState.fallbackOutputTokens ??= fallbackTokens;
   const retryWithRepairedHistory =
-    !fallbackTokens && !state.emittedRetryBoundaryEvent && repairThinkingSignatureRejection(error);
+    !reasoningFailure &&
+    !fallbackTokens &&
+    !state.emittedRetryBoundaryEvent &&
+    repairThinkingSignatureRejection(error);
   if (retryWithRepairedHistory || fallbackTokens) {
     state.statusContext = {
       ...state.statusContext,
@@ -189,15 +195,21 @@ export async function handleStreamFailure(
       state.diagnostics.lastErrorChunk || state.diagnostics.lastFinishChunk,
     ),
   });
-  const rotateApiKey = canRotateApiKey({
-    apiKeyAttempt: state.resolved.apiKeyAttempt,
-    error,
-    signal: input.request.abortSignal,
-    outputCommitted: state.emittedRetryBoundaryEvent || state.streamOutputCommitted,
-    retryBudget,
-    attempt: state.retryBudgetAttempt,
-    maxAttempts: input.retry.maxAttempts,
-  });
+  const rotateApiKey =
+    !reasoningFailure &&
+    canRotateApiKey({
+      apiKeyAttempt: state.resolved.apiKeyAttempt,
+      error,
+      signal: input.request.abortSignal,
+      outputCommitted: state.emittedRetryBoundaryEvent || state.streamOutputCommitted,
+      retryBudget,
+      attempt: state.retryBudgetAttempt,
+      maxAttempts: input.retry.maxAttempts,
+    });
+  if (reasoningFailure) {
+    failure.retryable = false;
+    failureDecision.canRetry = false;
+  }
   if (rotateApiKey) failureDecision.canRetry = true;
   if (retryWithRepairedHistory || fallbackTokens) {
     failureDecision.canRetry = true;
@@ -270,7 +282,7 @@ export async function handleStreamFailure(
     throw toAdapterError(error, failure, state.statusContext, state.attempt, {
       ...failureDecision.context,
       errorPhase,
-      ...(speedFailure ? { speedFailure } : {}),
+      ...(reasoningFailure ? { reasoningFailure } : speedFailure ? { speedFailure } : {}),
     });
   }
 

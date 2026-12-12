@@ -1,4 +1,4 @@
-import { resolveProviderModelConfig } from "./resolve-provider-model-config.js";
+import { resolveProviderModel, type ReasoningSource } from "./resolve-provider-model-config.js";
 /* oxlint-disable max-lines -- Resolver 同时产出 Settings 分层结果与唯一 Registry 完整类型证明。 */
 import type { z } from "zod";
 import type { completeModelConfigDataSchema } from "@lcode/shared/model-config";
@@ -172,6 +172,8 @@ export interface ResolvedProviderModelCandidate {
   readonly source: "builtin" | "personal";
   readonly config: ModelConfig;
   readonly effectiveBuiltinConfig: ModelConfig;
+  readonly reasoningSource?: ReasoningSource;
+  readonly legacyEnabledAsHigh?: true;
   readonly issues: readonly ConfigValidationIssue[];
   readonly enabled: boolean;
   readonly executable: boolean;
@@ -191,6 +193,7 @@ export interface ResolvedProvider extends Pick<ProviderConfigRule, "templateId" 
 }
 
 export interface ProviderModel {
+  readonly legacyEnabledAsHigh?: true;
   readonly modelId: ModelId;
   readonly config: RegistryModelConfig;
 }
@@ -311,16 +314,13 @@ export class ProviderConfigResolver {
       issues.push(...providerIssues);
       const builtinModelIds = config.builtinModelIds ?? [];
       const personalModelIds = config.personalModelIds ?? [];
-      const builtinIdsInOrder = uniqueInOrder(builtinModelIds);
-      const builtinIds = new Set(builtinIdsInOrder);
-      const personalIdsInOrder = uniqueInOrder(personalModelIds).filter(
-        (modelId) => !builtinIds.has(modelId),
-      );
+      // resolveOwnedOrder 已按来源去重，成员归属只需保留内置集合。
+      const builtinIds = new Set(builtinModelIds);
       const excludedIds = new Set(config.excludedModelIds ?? []);
       // 删除只过滤投影，不改写继承身份；刷新模板及重新添加仍需同一份原始成员事实。
       const orderedModelIds = resolveOwnedOrder(
-        builtinIdsInOrder,
-        personalIdsInOrder,
+        builtinModelIds,
+        personalModelIds,
         config.modelOrder ?? [],
       ).filter((modelId) => !excludedIds.has(modelId));
       const accessEntitled =
@@ -332,8 +332,12 @@ export class ProviderConfigResolver {
         enabled && accessEntitled && accountCurrent && providerIssues.length === 0;
       const models = orderedModelIds.map((modelId): ResolvedProviderModel => {
         const provider = { providerId, templateId, config };
-        const modelConfig = resolveProviderModelConfig(effectiveModelRules, provider, modelId);
-        const effectiveBuiltinConfig = resolveProviderModelConfig(
+        const { config: modelConfig, legacyEnabledAsHigh } = resolveProviderModel(
+          effectiveModelRules,
+          provider,
+          modelId,
+        );
+        const { config: effectiveBuiltinConfig, reasoningSource } = resolveProviderModel(
           recommendedModelRules,
           provider,
           modelId,
@@ -354,6 +358,8 @@ export class ProviderConfigResolver {
           source: builtinIds.has(modelId) ? "builtin" : "personal",
           config: modelConfig,
           effectiveBuiltinConfig,
+          reasoningSource,
+          ...(legacyEnabledAsHigh ? { legacyEnabledAsHigh } : {}),
           issues: Object.freeze(modelIssues),
           enabled: modelEnabled,
           executable,
@@ -381,7 +387,7 @@ export class ProviderConfigResolver {
       }
       const validModels = models
         .filter((model) => model.executable)
-        .map(({ modelId, config: modelConfig }) => {
+        .map(({ modelId, config: modelConfig, legacyEnabledAsHigh }) => {
           const result = createRegistryModelConfig(modelConfig, [
             ...providerPath,
             "models",
@@ -389,7 +395,11 @@ export class ProviderConfigResolver {
           ]);
           if (!result.ok)
             throw new Error(`Registry Model 完整性结果不一致: ${providerId}/${modelId}`);
-          return Object.freeze({ modelId, config: result.config });
+          return Object.freeze({
+            modelId,
+            config: result.config,
+            ...(legacyEnabledAsHigh ? { legacyEnabledAsHigh } : {}),
+          });
         });
       if (validModels.length === 0) continue;
       registryProviders.push(
@@ -411,15 +421,6 @@ export class ProviderConfigResolver {
       issues: Object.freeze(issues),
     });
   }
-}
-
-function uniqueInOrder(modelIds: readonly ModelId[]): readonly ModelId[] {
-  const seen = new Set<ModelId>();
-  return modelIds.filter((modelId) => {
-    if (seen.has(modelId)) return false;
-    seen.add(modelId);
-    return true;
-  });
 }
 
 function resolveProviderOrder(

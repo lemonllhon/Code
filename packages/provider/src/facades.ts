@@ -1,4 +1,8 @@
-import { resolveProviderModelConfig } from "./resolve-provider-model-config.js";
+import {
+  resolveProviderModelConfig,
+  resolveProviderModel,
+  type ReasoningSource,
+} from "./resolve-provider-model-config.js";
 /* oxlint-disable max-lines -- Settings/Selection Facade 共享同一套 Registry 投影与写入边界。 */
 import type { ConfigValidationIssue } from "./config-overlay.js";
 import {
@@ -132,6 +136,7 @@ export interface ProviderSettingsMutationTarget {
 }
 
 export interface ProviderSettingsModelCandidateView {
+  readonly reasoningSource?: ReasoningSource;
   readonly kind: "candidate";
   readonly modelId: ModelId;
   readonly builtin: boolean;
@@ -148,6 +153,7 @@ export interface ProviderSettingsModelCandidateView {
 export type ProviderSettingsModelView = ProviderSettingsModelCandidateView;
 
 export interface ModelConfigResolution {
+  readonly reasoningSource?: ReasoningSource;
   readonly inheritedConfig: ModelConfigObject;
   readonly effectiveConfig: ModelConfigObject;
   readonly issues: readonly ConfigValidationIssue[];
@@ -213,6 +219,7 @@ export interface ProviderSettingsCreationResult {
 }
 
 export interface ModelSelectionModelView {
+  readonly legacyEnabledAsHigh?: true;
   readonly catalog?: AccountModelCatalog[string][string];
   readonly modelId: ModelId;
   readonly config: RegistryModelConfigObject;
@@ -273,13 +280,19 @@ export class ProviderSettingsFacade {
   resolveModelConfig(input: ResolveModelConfigInput): ModelConfigResolution {
     const snapshot = requireSnapshot(this.#source);
     const provider = requireEffectiveProvider(snapshot, input.providerId);
+    // 推荐预览也要包含当前账号的能力，否则恢复推荐时会丢失 Gemini 等模型的专属档位。
+    const recommended = new ModelConfigRules([
+      ...snapshot.config.lcodeBuiltinModelRules.rules(),
+      ...(snapshot.account.modelRules?.rules() ?? []),
+    ]);
     if (!("personalConfig" in input)) {
       const modelRules = ModelConfigRules.composeEffective(
-        snapshot.config.lcodeBuiltinModelRules,
+        recommended,
         snapshot.config.personalModels,
       );
-      const config = resolveProviderModelConfig(modelRules, provider, input.modelId);
+      const { config, reasoningSource } = resolveProviderModel(modelRules, provider, input.modelId);
       return Object.freeze({
+        reasoningSource,
         inheritedConfig: config.toJSON(),
         effectiveConfig: config.toJSON(),
         issues: Object.freeze([
@@ -289,8 +302,8 @@ export class ProviderSettingsFacade {
     }
 
     const personalConfig = parseModelConfig(input.personalConfig);
-    const inheritedConfig = resolveProviderModelConfig(
-      snapshot.config.lcodeBuiltinModelRules,
+    const { config: inheritedConfig, reasoningSource } = resolveProviderModel(
+      recommended,
       provider,
       input.modelId,
     );
@@ -304,12 +317,10 @@ export class ProviderSettingsFacade {
     }
     // 此入口预览智能配置草稿；固定模式不请求推荐，重新开启时不能沿用旧固定标记。
     personalRules = personalRules.setExact(input.providerId, input.modelId, personalConfig, true);
-    const rules = ModelConfigRules.composeEffective(
-      snapshot.config.lcodeBuiltinModelRules,
-      personalRules,
-    );
+    const rules = ModelConfigRules.composeEffective(recommended, personalRules);
     const config = resolveProviderModelConfig(rules, provider, input.modelId);
     return Object.freeze({
+      reasoningSource,
       inheritedConfig: inheritedConfig.toJSON(),
       effectiveConfig: config.toJSON(),
       issues: Object.freeze([
@@ -738,6 +749,7 @@ function createProviderSettingsView(input: {
             kind: model.kind,
             modelId: model.modelId,
             builtin: model.source === "builtin",
+            reasoningSource: model.reasoningSource,
             effectiveBuiltinConfig: model.effectiveBuiltinConfig.toJSON(),
             ...(personalModelConfig ? { personalExactConfig: personalModelConfig.toJSON() } : {}),
             ...(personalModelRule

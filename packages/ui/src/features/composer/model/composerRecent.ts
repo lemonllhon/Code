@@ -1,7 +1,7 @@
 import { modelSelectionSchema, type ModelSelection } from "@lcode/shared/model-selection";
 import { submissionModeSchema, type SubmissionMode } from "@lcode/shared/lcode-protocol-v4";
 import type { ModelSelectionView } from "@lcode/services";
-import { completeNewModelSelection } from "@lcode/provider";
+import { completeNewModelSelection, resolveModelSelectionSpeed } from "@lcode/provider";
 import { logger } from "@/shared/lib/logger.js";
 
 // 沿用旧 key，读取时兼容只保存 ModelSelection 的历史记录。
@@ -112,7 +112,7 @@ export function resolveDraftInitialModelSelection(
     const completed = completeNewModelSelection(view, configuredDefault, { speed: "highest" });
     if (model && completed) {
       // 默认配置是偏好而非执行事实：保留仍支持的档位，只对已失效能力用现有补全规则。
-      const reasoning = configuredDefault.options?.reasoningLevel;
+      const reasoning = resolveModelSelectionSpeed(view, configuredDefault).options?.reasoningLevel;
       const speed = configuredDefault.options?.speed;
       const effectiveSpeed =
         speed && model.config.optionSpecs.speed?.values.includes(speed)

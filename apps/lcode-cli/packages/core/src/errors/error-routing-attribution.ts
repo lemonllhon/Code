@@ -1,4 +1,5 @@
 import type { ErrorAttribution, SpeedFailureAttribution } from "@lcode/contracts";
+import { reasoningFailureAttributionSchema } from "@lcode/shared/lcode-protocol-v4";
 import { routingFailureInfoSchema } from "@lcode/shared/provider-routing";
 
 const FAST_SPEED_VALUES = new Set<SpeedFailureAttribution["requestedSpeed"]>([
@@ -39,15 +40,19 @@ export function projectRoutingAttribution(
   contexts: readonly Record<string, unknown>[],
 ): Pick<
   ErrorAttribution,
-  "routing" | "speedFailure" | "retryDisposition" | "retryBudgetExhausted"
+  "routing" | "speedFailure" | "reasoningFailure" | "retryDisposition" | "retryBudgetExhausted"
 > {
   const result: Pick<
     ErrorAttribution,
-    "routing" | "speedFailure" | "retryDisposition" | "retryBudgetExhausted"
+    "routing" | "speedFailure" | "reasoningFailure" | "retryDisposition" | "retryBudgetExhausted"
   > = {};
   for (const context of contexts) {
     const routing = routingFailureInfoSchema.safeParse(context.routing);
     if (!result.routing && routing.success) result.routing = routing.data;
+    if (!result.reasoningFailure && context.reasoningFailure) {
+      const fact = reasoningFailureAttributionSchema.safeParse(context.reasoningFailure);
+      if (fact.success) result.reasoningFailure = fact.data;
+    }
     if (!result.speedFailure) {
       const speedFailure = parseSpeedFailureAttribution(context.speedFailure);
       if (speedFailure) result.speedFailure = speedFailure;

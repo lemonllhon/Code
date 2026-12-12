@@ -3,8 +3,8 @@
 // A 区更新语义 = 字段级整体替换（state.updated），绝不深合并——深合并是错乱之母。
 import { z } from "zod";
 import { cacheCoverageSchema } from "./cache-coverage.js";
-import { speedFailureAttributionSchema } from "./speed-failure-attribution.js";
-import { routingFailureInfoSchema } from "../domains/providers/provider-routing.js";
+import { errorAttributionSchema } from "./error-attribution.js";
+export { errorAttributionSchema, type ErrorAttribution } from "./error-attribution.js";
 import { contextTrendSchema } from "./context-trend.js";
 import { goalEvidenceSummarySchema } from "../domains/session/goal-evidence.js";
 import { sharedContextImportStateSchema } from "./shared-context-import.js";
@@ -72,48 +72,6 @@ export const activeWorkSummarySchema = z.object({
   startedAt: timestampSchema,
 });
 export type ActiveWorkSummary = z.infer<typeof activeWorkSummarySchema>;
-
-export const errorAttributionSchema = z
-  .object({
-    source: z.enum(["provider", "runtime", "tool", "network"]).optional(),
-    reason: z.string().min(1).max(160).optional(),
-    errorPhase: z
-      .enum([
-        "prepare",
-        "configuration",
-        "connect",
-        "response",
-        "stream",
-        "parse",
-        "validation",
-        "unhandled",
-      ])
-      .optional(),
-    exceptionKind: z
-      .enum([
-        "api_call",
-        "generic",
-        "protocol",
-        "provider_business",
-        "transport",
-        "type_error",
-        "validation",
-      ])
-      .optional(),
-    providerId: z.string().min(1).max(160).optional(),
-    modelId: z.string().min(1).max(160).optional(),
-    providerKind: z.string().min(1).max(160).optional(),
-    transport: z.enum(["http", "sse", "websocket"]).optional(),
-    statusCode: z.number().int().min(100).max(599).optional(),
-    providerErrorCode: z.string().min(1).max(160).optional(),
-    retryable: z.boolean().optional(),
-    routing: routingFailureInfoSchema.optional(),
-    speedFailure: speedFailureAttributionSchema.optional(),
-    retryDisposition: z.enum(["retryable", "exhausted", "terminal"]).optional(),
-    retryBudgetExhausted: z.boolean().optional(),
-  })
-  .strict();
-export type ErrorAttribution = z.infer<typeof errorAttributionSchema>;
 
 export const sessionErrorInfoSchema = z.object({
   code: z.string(),

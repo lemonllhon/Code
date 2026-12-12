@@ -158,3 +158,13 @@ export function resolveModelInteractionProtocol(
 ): ModelInteractionProtocol {
   return properties.interactionProtocol ?? DEFAULT_MODEL_INTERACTION_PROTOCOL;
 }
+
+/** 与正式请求使用同一个受限映射解释器。编辑中的无效表达式交由原表单校验。 */
+export function inspectReasoningMap(map: string, levels: readonly string[]) {
+  try {
+    const program = compileModelOptionMap(map, "reasoningLevel");
+    return new Map(levels.map((level) => [level, program.evaluate(level)]));
+  } catch {
+    return undefined;
+  }
+}

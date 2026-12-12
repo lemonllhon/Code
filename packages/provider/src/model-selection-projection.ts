@@ -18,6 +18,7 @@ export function projectModelSelectionProviderView(
       provider.models.map((model) =>
         Object.freeze({
           modelId: model.modelId,
+          ...(model.legacyEnabledAsHigh ? { legacyEnabledAsHigh: true as const } : {}),
           ...(catalog?.[provider.providerId]?.[model.modelId]
             ? { catalog: catalog[provider.providerId]![model.modelId] }
             : {}),

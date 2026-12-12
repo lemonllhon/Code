@@ -89,6 +89,7 @@ export function ChatErrorBanner({
     speedFailureMessage && onSwitchToDefaultSpeed ? resolveSuggestedDefaultSpeed(error) : undefined;
   const wrapMessage = Boolean(
     routingMessage ||
+    error.attribution?.reasoningFailure ||
     speedFailureMessage ||
     walletRejected ||
     booleanThinkingRejected ||
@@ -100,7 +101,7 @@ export function ChatErrorBanner({
     ? [error.message, "provider_code=wallet_request_not_supported", originalDetail]
         .filter(Boolean)
         .join("\n\n")
-    : booleanThinkingRejected
+    : booleanThinkingRejected || error.attribution?.reasoningFailure
       ? [...new Set([error.message, error.underlyingErrorMessage, originalDetail])]
           .filter(Boolean)
           .join("\n\n")

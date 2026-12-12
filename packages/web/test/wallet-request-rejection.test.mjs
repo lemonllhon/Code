@@ -78,6 +78,10 @@ test(
         await banner.getByRole("button", { name: settingsLabel, exact: true }).count(),
         0,
       );
+      await page.getByRole("button", { name: "reasoning", exact: true }).click();
+      await banner
+        .getByText(locale === "zh-CN" ? /gpt-6\.3-astra.*「高」/ : /gpt-6\.3-astra.*High/)
+        .waitFor();
       assert.deepEqual(errors, []);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.close();

@@ -8,6 +8,7 @@ import type {
   ExecutionFailoverState,
   ExecutionFailoverTransition,
   SpeedFailureAttribution,
+  ReasoningFailureAttribution,
 } from "@lcode/shared/lcode-protocol-v4";
 import type {
   CompactBoundaryPayload,
@@ -1153,6 +1154,7 @@ export interface ErrorPayload {
 export interface ErrorAttribution {
   routing?: RoutingFailureInfo;
   speedFailure?: SpeedFailureAttribution;
+  reasoningFailure?: ReasoningFailureAttribution;
   retryDisposition?: "retryable" | "exhausted" | "terminal";
   retryBudgetExhausted?: boolean;
   source?: "provider" | "runtime" | "tool" | "network";

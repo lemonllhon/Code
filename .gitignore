@@ -351,6 +351,7 @@ nul
 !/packages/provider/test/
 /packages/provider/test/*
 !/packages/provider/test/model-inherited-speed.test.ts
+!/packages/provider/test/model-reasoning-capabilities.test.ts
 !/packages/provider/test/model-membership.test.ts
 !/packages/provider/test/model-membership-schema.test.ts
 !/packages/provider/test/model-membership.fixture.ts

@@ -20,6 +20,15 @@ import {
   type modelConfigDataSchema,
 } from "@lcode/shared/model-config";
 import { validateConfigSchema } from "./schema-validation.js";
+import {
+  type ExactModelConfigRule,
+  isExactModelRule,
+  matchesModelConfigRule,
+  normalizeBaseURLForRuleMatch,
+  reasoningPriority,
+  reasoningSource,
+  type ReasoningRuleSource,
+} from "./model-rule-match.js";
 import { clearManualModelConfig } from "./manual-model-config.js";
 import {
   providerModelConfigRuleSchema,
@@ -423,11 +432,6 @@ export type ModelConfigRule =
   | (ModelMatchConfigRule & { readonly type: "model" })
   | (ModelApiMatchConfigRule & { readonly type: "model-api" })
   | (ProviderSiteMatchConfigRule & { readonly type: "provider-site" });
-type ExactModelConfigRule = Extract<
-  ModelConfigRule,
-  { type: "provider-model" | "manual-provider-model" }
->;
-
 export interface ModelConfigRuleResolutionInput {
   readonly providerId: string;
   readonly templateId?: string | null;
@@ -458,41 +462,52 @@ export class ModelConfigRules {
   }
 
   resolve(input: ModelConfigRuleResolutionInput): ModelConfig {
+    return this.resolveWithReasoning(input).config;
+  }
+
+  resolveWithReasoning(input: ModelConfigRuleResolutionInput) {
     let result = ModelConfig.empty();
+    let valuesSource: ReasoningRuleSource | undefined;
+    let mapSource: ReasoningRuleSource | undefined;
     const baseUrl = input.baseUrl == null ? undefined : normalizeBaseURLForRuleMatch(input.baseUrl);
     for (const rule of this.#rules) {
-      if (isExactModelRule(rule)) {
-        if (rule.providerId !== input.providerId || rule.modelId !== input.modelId) continue;
-        // 手动规则要求所有可编辑叶子齐全，因此可直接覆盖；系统叶子继续来自当前身份的规则。
-        // 清空整份基线会既丢失系统映射，也迫使 UI 把旧模型的隐藏配置复制进个人规则。
-        result = (
-          rule.type === "manual-provider-model"
-            ? ModelConfig.fromData(clearManualModelConfig(result.toJSON()))
-            : result
-        ).overlay(rule.config);
-        continue;
+      if (!matchesModelConfigRule(rule, input, baseUrl)) continue;
+      if (rule.type === "manual-provider-model") {
+        // 手动规则只替换用户可编辑的叶子，系统映射仍由当前身份决定。
+        result = ModelConfig.fromData(clearManualModelConfig(result.toJSON()));
       }
-      if (rule.type === "template-model") {
-        if (rule.templateId === input.templateId && rule.modelId === input.modelId)
-          result = result.overlay(rule.config);
-        continue;
-      }
-      // 只放宽推荐规则匹配，不改真实请求里的模型 ID。
-      if (!matchesRule(rule.modelMatch, input.modelId, true)) continue;
-      if (
-        (rule.type === "model-api" || rule.type === "provider-site") &&
-        rule.apiTypeMatch !== undefined
-      ) {
-        if (input.apiType == null || !matchesRule(rule.apiTypeMatch, input.apiType)) continue;
-      }
-      if (
-        rule.type === "provider-site" &&
-        (baseUrl === undefined || !matchesRule(rule.baseUrlMatch, baseUrl))
-      )
-        continue;
+      const previous = result.optionSpecs?.reasoningLevel;
       result = result.overlay(rule.config);
+      const specs = rule.config.optionSpecs;
+      const reasoning = specs?.reasoningLevel;
+      if (specs !== null && reasoning === undefined) continue;
+      const source = reasoningSource(rule);
+      // 目录按规则组依次叠加。协议层常常只写 map，不能据此抹掉模型专属的档位来源。
+      const writesMap = reasoning == null || reasoning.map !== undefined;
+      const writesValues = reasoning == null || reasoning.values !== undefined;
+      const keepMap =
+        writesMap && mapSource && reasoningPriority[source] < reasoningPriority[mapSource];
+      const keepValues =
+        writesValues && valuesSource && reasoningPriority[source] < reasoningPriority[valuesSource];
+      if (writesMap && !keepMap) mapSource = source;
+      if (writesValues && !keepValues) valuesSource = source;
+      if (keepMap || keepValues) {
+        result = result.overlay(
+          ModelConfig.fromData({
+            optionSpecs: {
+              reasoningLevel:
+                previous == null
+                  ? null
+                  : {
+                      ...(keepMap ? { map: previous.map } : {}),
+                      ...(keepValues ? { values: previous.values } : {}),
+                    },
+            },
+          }),
+        );
+      }
     }
-    return result;
+    return { config: result, valuesSource, mapSource };
   }
 
   setExact(
@@ -607,27 +622,6 @@ export class ModelConfigRules {
     return this.#rules
       .filter((rule): rule is Extract<ModelConfigRule, { type: T }> => rule.type === type)
       .map(({ type: _type, config, ...identity }) => ({ ...identity, config: config.toJSON() }));
-  }
-}
-
-function isExactModelRule(rule: ModelConfigRule): rule is ExactModelConfigRule {
-  return rule.type === "provider-model" || rule.type === "manual-provider-model";
-}
-
-function matchesRule(pattern: string, value: string, ignoreCase = false): boolean {
-  return new RegExp(`^(?:${pattern})$`, ignoreCase ? "i" : undefined).test(value);
-}
-
-function normalizeBaseURLForRuleMatch(value: string): string | undefined {
-  try {
-    // Host 大小写、默认端口和尾部斜杠不应改变配置命中；URL parser 会保留 path/query 大小写。
-    const parsed = new URL(value);
-    const suffix = `${parsed.search}${parsed.hash}`;
-    const serialized = parsed.toString();
-    const endpoint = suffix.length === 0 ? serialized : serialized.slice(0, -suffix.length);
-    return `${endpoint.replace(/\/+$/, "")}${suffix}`;
-  } catch {
-    return undefined;
   }
 }
 

@@ -193,3 +193,20 @@ Built-in/API-type rules
 - 根目录 `pnpm typecheck`、`pnpm lint` 与 CLI `pnpm --dir apps/lcode-cli typecheck`、`pnpm --dir apps/lcode-cli lint` 均曾通过；最终 Adapter 包级 typecheck 与本次文件定向 lint 通过。后续包级 lint 受到并行出现的非本次修改阻挡：`src/storage/session-store/sqlite-session-store.ts` 超过 400 行（当次报 412 行），未修改或提交该文件。架构检查：0 violations / 0 baseline / 0 new；本次 13 个可格式化文件检查通过。涉及模块为 lcode-cli 与 Web 测试夹具，Provider 规则只修改数据，不引入跨模块依赖。
 - 验证环境为 Windows、Node 24.14.1、pnpm 10.34.6；Node 与 `mise.toml` 的 24.21.0 不同，CLI 工具报告 engine 警告及已有 workspace lockfile 解析警告。未验证真实供应商权益、加速幅度、macOS/Linux 或手机远控断线恢复。
 - 生产诊断检索 `model.speed.observed`：`requestedSpeed` 是会话意图，`sentServiceTier` / `sentSpeed` 是实际发出的档位字段，`responseTier` 是回包档位，`speedResult=unconfirmed` 表示中转未提供可识别的确认。升级/重启加载 Built-in revision 33 后规则生效。
+
+## 2026-12-12 推理档位、来源与拒绝归因
+
+Provider Registry 负责推理能力。推荐解析只在同一次规则匹配中跟踪档位和映射各自的来源。个人显式配置、账号/供应商及站点、模板和精确模型、模型家族、协议、全局默认依次决定档位，同层后写优先。只设置 enabled 或速度的规则不改变推理来源。显式清空、单档、二档和自定义映射按声明校验。配置文件与历史会话保留原值。
+
+- 对个人 API Key，只有通用规则提供开关或缺省档位，且映射能表达不同强度时才补充协议能力。Responses 使用 disabled、low、medium、high、xhigh。Chat Completions 对 GPT 5/6 系列适用，其他家族沿目录规则。Anthropic 的自适应 Claude 4.6 及后续已知型号按适用范围使用 disabled、low、medium、high，其他模型按已有目录的 effort、budget 或开关规则。未知协议保留目录默认。已声明的 minimal、max、ultra 等扩展档位严格按目录显示。
+- Google 原生账号继续用账号目录的模型变体，经 Anthropic 桥生成 thinkingLevel 或 thinkingBudget。OAuth 目录与个人覆盖参与推荐预览、恢复、临时检测和正式执行。管理模型的高级设置显示当前档位来源和请求字段，个人修改即时反映，来源字段只读且不写入配置。
+- 只有兼容档位明确把 enabled 和 high 映射成相同请求时，旧选择的下一次提交才转换为 high。新草稿按目录末档初始化。模型限制、历史记录和已冻结队列保持原有校验边界。
+- Runner 根据实际请求体与 HTTP 400/422 的明确参数拒绝生成可选 reasoningFailure。未发送该参数、无关错误、取消和鉴权失败均不生成。Core 和 V4 对归因严格校验。错误横幅提示改选后重试，保留原始详情。拒绝终止本次调用，禁止自动降档、换 Key 或重发。
+
+```text
+Active 内置 + 账号目录 + 个人覆盖 → Provider Registry → 设置来源 / Composer 草稿
+  → 提交冻结 ModelSelection → Runner 映射请求 → 拒绝事实 → Core 错误投影
+  → desktop-continuous 实时帧 / web-remote-replayable 快照 → 同一错误横幅
+```
+
+验收覆盖第 52 版全局二档规则下四个 GPT 模型、精确和站点限制、固定及稀疏个人配置、历史 enabled、未知模型、各协议映射与 Gemini 预算、流式与非流式单次拒绝、两种错误投影和桌面/手机宽度的选择与设置。

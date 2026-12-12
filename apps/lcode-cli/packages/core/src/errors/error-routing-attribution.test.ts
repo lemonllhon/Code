@@ -56,3 +56,16 @@ test("speedFailure attribution survives Core projection and strict protocol vali
     false,
   );
 });
+
+test("only validated reasoning failure facts survive Core projection", () => {
+  const fact = { requestedLevel: "high", field: "output_config.effort" };
+  for (const reasoningFailure of [fact, { ...fact, raw: "invalid" }]) {
+    const error = Object.assign(new Error("rejected"), {
+      context: { source: "provider", reason: "invalid_request", reasoningFailure },
+    });
+    assert.deepEqual(
+      projectExecutionErrorPayload(error).attribution?.reasoningFailure,
+      reasoningFailure === fact ? fact : undefined,
+    );
+  }
+});

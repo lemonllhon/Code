@@ -24,8 +24,14 @@ test(
     const readModels = async () =>
       JSON.parse(await page.getByTestId("fixture-configuration").textContent()).models;
     await openEditor();
+    const source = editor.locator("[data-reasoning-source]");
+    await source.filter({ hasText: "全局默认" }).waitFor();
+    assert.match(await source.innerText(), /全局默认/);
     const before = await readModels();
     await preset.click();
+    await source.filter({ hasText: "个人配置" }).waitFor();
+    assert.match(await source.innerText(), /个人配置/);
+    assert.match(await source.innerText(), /reasoning_effort/);
     const map = await textarea.inputValue();
     assert.match(map, /"thinking": false/);
     assert.match(map, /"thinking": true, "reasoning_effort": reasoningLevel/);

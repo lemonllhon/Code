@@ -17,6 +17,7 @@ interface ModelSelectionCompletionView {
     readonly providerId: string;
     readonly models: readonly {
       readonly modelId: string;
+      readonly legacyEnabledAsHigh?: true;
       readonly config: {
         readonly optionSpecs: {
           readonly reasoningLevel: { readonly values: readonly string[] };
@@ -96,6 +97,15 @@ export function resolveModelSelectionSpeed(
     .find((provider) => provider.providerId === providerId)
     ?.models.find((model) => model.modelId === selection.modelId);
   if (!model) return selection;
+  // 旧二档的 enabled 实际发送 high。只对 Registry 验证为同一请求的兼容档位恢复，保留历史原值。
+  if (
+    model.legacyEnabledAsHigh &&
+    selection.options?.reasoningLevel === "enabled" &&
+    !model.config.optionSpecs.reasoningLevel.values.includes("enabled") &&
+    model.config.optionSpecs.reasoningLevel.values.includes("high")
+  ) {
+    selection = { ...selection, options: { ...selection.options, reasoningLevel: "high" } };
+  }
   const values = model.config.optionSpecs.speed?.values;
   const requested = selection.options?.speed ?? parent?.options?.speed;
   // OAuth/API 使用不同名称；目录明确不支持的档位走正常默认，不把速度当成必选配置阻断任务。
@@ -132,9 +142,10 @@ export function normalizeModelSelection(
     ?.models.find((candidate) => candidate.modelId === selection.modelId);
   if (!model) return undefined;
   const values = model.config.optionSpecs.reasoningLevel.values;
-  const reasoningLevel = selection.options?.reasoningLevel;
+  const resolved = resolveModelSelectionSpeed(registry, selection);
+  const reasoningLevel = resolved.options?.reasoningLevel;
   const reasoningValid = reasoningLevel !== undefined && values.includes(reasoningLevel);
-  if (reasoningValid) return resolveModelSelectionSpeed(registry, selection);
+  if (reasoningValid) return resolved;
   return {
     providerId,
     modelId: selection.modelId,
