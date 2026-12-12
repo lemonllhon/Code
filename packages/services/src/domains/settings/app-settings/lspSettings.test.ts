@@ -130,80 +130,94 @@ test("LSP settings reject stale, unknown, malformed and remote targets before wr
   assert.equal(await readFile(path, "utf8"), "{}");
 });
 
-test("explicit LSP editor checks revisions and preserves authorization across reload and restore", async (t) => {
+test("LSP fixed switches merge independently; legacy restore checks the rendered revision", async (t) => {
   const { service, path, target, other, read } = await fixture(t);
-  const editor = () => service.getLspServerConfig(target);
-  const initial = await editor();
-  assert.equal(initial.servers, null);
-  await assert.rejects(access(path));
-  const server = {
-    id: "custom",
-    command: process.execPath,
-    args: ["private argument"],
-    extensions: { ".ts": "typescript" },
-  };
-  const save = { ...target, kind: "servers" as const, revision: initial.revision, value: [server] };
+  const toggle = { ...target, kind: "server" as const, id: "jdtls" as const, value: false };
+  await service.updateLspSettings(toggle);
+  const stored = await read();
+  assert.deepEqual(stored.lsp, { enabled: false, trustedRoots: [], disabledServers: ["jdtls"] });
+  assert.equal(typeof stored.lspReloadToken, "string");
+  await service.updateLspSettings(toggle);
+  assert.deepEqual(await read(), stored);
+  await service.updateLspSettings({ ...toggle, id: "typescript" });
+  await service.updateLspSettings({ ...toggle, value: true });
+  assert.deepEqual((await read()).lsp.disabledServers, ["typescript"]);
+  await service.updateLspSettings({ ...target, kind: "reload" });
+  assert.notEqual((await read()).lspReloadToken, stored.lspReloadToken);
   await updateConfigDocument(path, () => ({
     keep: true,
-    lsp: { enabled: false, trustedRoots: [other] },
+    lsp: { enabled: true, trustedRoots: [other], servers: [] },
   }));
-  await service.updateLspSettings(save);
-  const stored = await read();
-  assert.deepEqual(stored.lsp, { enabled: false, trustedRoots: [other], servers: [server] });
-  assert.equal(stored.keep, true);
-  assert.equal(typeof stored.lspReloadToken, "string");
-  assert.doesNotMatch(
-    JSON.stringify(await service.getLspSettings({ workspacePath: target.workspacePath })),
-    /private argument/,
-  );
-  const edited = await editor();
-  assert.deepEqual(edited.servers, [server]);
-  assert.notEqual(initial.revision, edited.revision);
-  assert.equal(await service.updateLspSettings({ ...save, value: null }), "conflict");
-  assert.deepEqual(await read(), stored);
-  await service.updateLspSettings({ ...target, kind: "reload" });
-  const reloaded = await read();
-  assert.notEqual(reloaded.lspReloadToken, stored.lspReloadToken);
-  assert.deepEqual(reloaded, { ...stored, lspReloadToken: reloaded.lspReloadToken });
-  await service.updateLspSettings({ ...save, revision: edited.revision, value: [] });
-  const empty = await editor();
-  assert.deepEqual(empty.servers, []);
-  await service.updateLspSettings({ ...save, revision: empty.revision, value: null });
-  assert.deepEqual((await read()).lsp, { enabled: false, trustedRoots: [other] });
-  assert.equal((await editor()).servers, null);
+  const get = () => service.getLspSettings({ workspacePath: target.workspacePath });
+  const restore = { ...target, kind: "restore" as const, revision: (await get()).revision! };
+  assert.equal(await service.updateLspSettings(toggle), "conflict");
+  await updateConfigDocument(path, () => ({
+    keep: true,
+    lsp: {
+      enabled: true,
+      trustedRoots: [other],
+      servers: [
+        { id: "old", command: process.execPath, args: ["private"], extensions: { ".ts": "ts" } },
+      ],
+    },
+  }));
+  assert.equal(await service.updateLspSettings(restore), "conflict");
+  const current = await get();
+  assert.doesNotMatch(JSON.stringify(current), /private/);
+  await service.updateLspSettings({ ...restore, revision: current.revision! });
+  const next = await read();
+  assert.equal(next.keep, true);
+  assert.deepEqual(next.lsp, { enabled: true, trustedRoots: [other] });
+  assert.equal(typeof next.lspReloadToken, "string");
 });
 
-test("LSP editor rejects cross-target reads, duplicate providers and malformed mutations", async (t) => {
-  const { service, path, target, other } = await fixture(t);
-  const { revision } = await service.getLspServerConfig(target);
-  const server = {
-    id: "custom",
-    command: process.execPath,
-    args: [],
-    extensions: { ".ts": "typescript" },
-  };
-  const save = { ...target, revision, kind: "servers" as const, value: [server] };
-  for (const extra of [{ root: other }, { workspacePath: other }, { remoteSessionId: "remote" }]) {
-    await assert.rejects(service.getLspServerConfig({ ...target, ...extra }));
-    await assert.rejects(service.updateLspSettings({ ...save, ...extra }));
-    await assert.rejects(service.updateLspSettings({ ...target, kind: "reload", ...extra }));
-  }
-  for (const value of [
-    [server, { ...server, id: "other" }],
-    [server, { ...server, extensions: { ".js": "js" } }],
-    [{ ...server, extensions: {} }],
-    [{ ...server, args: ["bad\0arg"] }],
-  ]) {
-    await assert.rejects(service.updateLspSettings({ ...save, value }));
-  }
-  assert.equal(
-    await service.updateLspSettings({ ...save, value: [{ ...server, command: "relative" }] }),
-    "invalidPath",
-  );
-  await assert.rejects(
-    service.updateLspSettings({ ...target, kind: "reload", value: true } as never),
-  );
+test("LSP fixed actions reject arbitrary commands, URLs and stale or remote targets before IO", async (t) => {
+  const { service, target, other, path } = await fixture(t);
+  const install = { ...target, kind: "package", id: "jdtls", action: "install" };
+  for (const request of [
+    { ...target, kind: "servers", revision: "0".repeat(64), value: [] },
+    { ...target, kind: "server", id: "external", value: true },
+    { ...install, root: other },
+    { ...install, workspacePath: other },
+    { ...install, remoteSessionId: "remote" },
+    { ...install, url: "https://example.invalid" },
+    { ...install, id: "typescript" },
+    { ...install, command: process.execPath },
+    { ...install, directory: other },
+    { ...install, action: "import", directory: "." },
+    { ...target, kind: "reload", value: true },
+  ])
+    await assert.rejects(service.updateLspSettings(request as never));
   await assert.rejects(access(path));
+});
+
+test("package writes only publish a reload token on success and recheck the workspace", async (t) => {
+  const { settings, target, read, path } = await fixture(t);
+  let stage = 0;
+  const service = createLspSettings(
+    async () => settings,
+    async () => null,
+    async (_base, _request, publish) => {
+      if (stage === 0) return "checksum";
+      if (stage === 2) settings.recentProjects = [];
+      return publish(async () => {});
+    },
+  );
+  const install = {
+    ...target,
+    kind: "package" as const,
+    id: "jdtls" as const,
+    action: "install" as const,
+  };
+  assert.equal(await service.updateLspSettings(install), "checksum");
+  await assert.rejects(access(path));
+  stage = 1;
+  await service.updateLspSettings(install);
+  const saved = await read();
+  assert.deepEqual(Object.keys(saved), ["lspReloadToken"]);
+  stage = 2;
+  await assert.rejects(service.updateLspSettings(install));
+  assert.deepEqual(await read(), saved);
 });
 
 test("LSP discovery only accepts a bounded result for the same profile and canonical target", async (t) => {

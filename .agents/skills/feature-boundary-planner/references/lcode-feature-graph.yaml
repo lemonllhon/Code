@@ -164,7 +164,10 @@ nodes:
       [
         LSP,
         语言服务器,
-        配置服务器,
+        一键安装语言服务器,
+        安装依赖,
+        jdtls,
+        csharp-ls,
         语言服务器热更新,
         语义查询,
         编辑诊断,
@@ -200,7 +203,7 @@ nodes:
       - file: scripts/language-server-assets.mjs
         symbol: buildLanguageServers
     invariants:
-      - "Only the local desktop may edit the user server list or request rediscovery. Trust changes are scoped to the selected local root. Recheck authorization before publishing results. Compare only complete same-file diagnostics bound to the intended text."
+      - "Only local desktop settings may manage fixed server IDs, install pinned packages and SDKs, restore discovery or request reload. Trust changes are scoped to the selected local root. Recheck authorization before publishing results. Compare only complete same-file diagnostics bound to the intended text."
       - "Only the selected target's user configuration can trust a root. Explicit servers replace discovery. LSP queries never install packages or establish edit read state."
   - id: capability.agent-execution-efficiency
     kind: capability

@@ -3,7 +3,8 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
-  lspEditorTargetSchema,
+  lspDisabledServersSchema,
+  lspOptionalIdSchema,
   lspServerSchema,
   lspSettingsChangeSchema,
   lspSettingsTargetSchema,
@@ -19,10 +20,12 @@ import {
   updateConfigDocument,
 } from "#src/domains/extensions/remote-sync/configDocument.js";
 import type { ISettingService } from "./setting.js";
+import { installLspPackage, managedPack, type PackageInstaller } from "./lspPackages.js";
 
 const userConfig = z.strictObject({
   enabled: z.boolean(),
   trustedRoots: z.array(z.string().refine(isAbsolute)).max(512),
+  disabledServers: lspDisabledServersSchema.optional(),
   servers: z.array(lspServerSchema).max(64).optional(),
 });
 
@@ -48,9 +51,7 @@ async function matchingRoots(roots: string[], root: string) {
   );
 }
 
-type SettingsMethods = Required<
-  Pick<ISettingService, "getLspSettings" | "getLspServerConfig" | "updateLspSettings">
->;
+type SettingsMethods = Required<Pick<ISettingService, "getLspSettings" | "updateLspSettings">>;
 
 function serverRevision(config: z.infer<typeof userConfig>) {
   return createHash("sha256")
@@ -62,6 +63,7 @@ function serverRevision(config: z.infer<typeof userConfig>) {
 export function createLspSettings(
   getSettings: () => Promise<AppSettings>,
   inspect: (root: string, dataBaseDir: string) => Promise<unknown>,
+  install: PackageInstaller = installLspPackage,
 ): SettingsMethods {
   async function localRoot(workspacePath: string) {
     if (!isAbsolute(workspacePath) || !isAbsolute(getUserCliConfigPath())) {
@@ -102,43 +104,76 @@ export function createLspSettings(
         discovery.trusted === trusted &&
         discovery.enabled === config.enabled &&
         discovery.source === source;
+      const servers =
+        current && source === "automatic"
+          ? await Promise.all(
+              discovery.servers.map(async (server) => {
+                const id = lspOptionalIdSchema.safeParse(server.id);
+                if (!id.success) return server;
+                const base = resolve(getUserCliConfigPath(), "../..", "language-servers");
+                return { ...server, managed: await managedPack(base, id.data) };
+              }),
+            )
+          : null;
       return {
         root,
         trusted,
         enabled: config.enabled,
         source,
-        servers: current ? discovery.servers : null,
+        ...(source === "explicit" ? { revision: serverRevision(config) } : {}),
+        servers,
       };
-    },
-    async getLspServerConfig(request) {
-      const { workspacePath, root } = lspEditorTargetSchema.parse(request);
-      if ((await localRoot(workspacePath)) !== root) throw new Error("Workspace changed");
-      const config = readLsp(await readConfigDocument(getUserCliConfigPath()));
-      return { revision: serverRevision(config), servers: config.servers ?? null };
     },
     async updateLspSettings(request) {
       const change = lspSettingsChangeSchema.parse(request);
       const { workspacePath, root, kind } = change;
       const path = getUserCliConfigPath();
       if (!isAbsolute(path)) throw new Error("Invalid user configuration directory");
-      if (
-        kind === "servers" &&
-        change.value?.some(
-          ({ command }) =>
-            !isAbsolute(command) || (process.platform === "win32" && !/\.exe$/i.test(command)),
-        )
-      )
-        return "invalidPath";
-      const written = await updateConfigDocument(path, async (current) => {
+      const checkRoot = async () => {
+        if ((await localRoot(workspacePath)) !== root || getUserCliConfigPath() !== path)
+          throw new Error("Workspace changed");
+      };
+      if (kind === "package") {
+        if (change.action === "import" && !isAbsolute(change.directory))
+          throw new Error("Invalid archive directory");
+        await checkRoot();
+        if (readLsp(await readConfigDocument(path)).servers) return "conflict";
+        return install(resolve(path, "../..", "language-servers"), change, async (apply) => {
+          const written = await updateConfigDocument(path, async (current) => {
+            await checkRoot();
+            if (readLsp(current).servers) return;
+            await apply();
+            return { ...current, lspReloadToken: randomUUID() };
+          });
+          if (!written) return "conflict";
+        });
+      }
+      let conflict = false;
+      await updateConfigDocument(path, async (current) => {
         const config = readLsp(current);
-        if ((await localRoot(workspacePath)) !== root) throw new Error("Workspace changed");
+        await checkRoot();
         if (kind === "reload") return { ...current, lspReloadToken: randomUUID() };
-        if (kind === "servers") {
-          // 只比对弹窗打开时的服务器清单，不能覆盖其他窗口的编辑或回滚期间的授权变更。
-          if (change.revision !== serverRevision(config)) return;
+        if (kind === "restore") {
+          if (!config.servers || change.revision !== serverRevision(config)) {
+            conflict = true;
+            return;
+          }
           const lsp = { ...config };
-          if (change.value === null) delete lsp.servers;
-          else lsp.servers = change.value;
+          delete lsp.servers;
+          return { ...current, lsp, lspReloadToken: randomUUID() };
+        }
+        if (kind === "server") {
+          if (config.servers) {
+            conflict = true;
+            return;
+          }
+          const disabled = new Set(config.disabledServers);
+          if (disabled.has(change.id) !== change.value) return;
+          if (change.value) disabled.delete(change.id);
+          else disabled.add(change.id);
+          const lsp = { ...config };
+          if (disabled.size) lsp.disabledServers = [...disabled];
+          else delete lsp.disabledServers;
           return { ...current, lsp, lspReloadToken: randomUUID() };
         }
         const { value } = change;
@@ -155,7 +190,7 @@ export function createLspSettings(
         userConfig.parse(lsp);
         return { ...current, lsp };
       });
-      if (!written && kind === "servers") return "conflict";
+      if (conflict) return "conflict";
     },
   };
 }

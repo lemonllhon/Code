@@ -1,40 +1,65 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  lspServerConfigSchema,
   lspSettingsSnapshotSchema,
-  type LspServerConfig,
+  type LspManagedId,
   type LspSettingsChange,
+  type LspSettingsFailure,
   type LspSettingsSnapshot,
 } from "@lcode/shared";
+import { useSelectDirectory } from "./usePlatform.js";
 import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
+
+type PackageChange = Extract<LspSettingsChange, { kind: "package" }>;
+type Change = Exclude<LspSettingsChange, PackageChange> | Omit<PackageChange, "directory">;
 
 export function useLspSettings(workspacePath: string) {
   const { settingService } = useBaseWorkspaceServices();
+  const selectDirectory = useSelectDirectory();
   const sequence = useRef(0);
   const [state, setState] = useState<{
     owner: typeof settingService;
     snapshot?: LspSettingsSnapshot;
     pending: boolean;
-    result?: "saved" | "reloaded" | "reloadFailed" | "editorFailed";
+    result?: "reloaded" | LspSettingsFailure;
+    operation?: Pick<PackageChange, "id" | "action">;
   }>({ owner: settingService, pending: true });
   const load = useCallback(
-    async (change?: LspSettingsChange) => {
+    async (change?: Change, confirm?: () => Promise<boolean>) => {
       const request = ++sequence.current;
-      setState((previous) => ({ ...previous, pending: true, result: undefined }));
-      let result: "saved" | "reloaded" | undefined;
+      const operation = change?.kind === "package" ? change : undefined;
+      setState((previous) => ({ ...previous, pending: true, result: undefined, operation }));
+      function finish(result?: LspSettingsFailure) {
+        if (sequence.current === request)
+          setState((previous) => ({
+            ...previous,
+            pending: false,
+            result,
+            operation: result ? operation : undefined,
+          }));
+      }
       try {
         if (!settingService.getLspSettings || !settingService.updateLspSettings) {
           throw new Error("LSP settings unavailable");
         }
+        let result: "reloaded" | LspSettingsFailure | undefined;
         if (change) {
-          const failure = await settingService.updateLspSettings(change);
-          if (failure) {
-            if (sequence.current === request)
-              setState((previous) => ({ ...previous, pending: false }));
-            return failure;
+          if (confirm && !(await confirm())) return finish();
+          let command: LspSettingsChange;
+          if (change.kind === "package") {
+            const { action } = change;
+            if (action === "import") {
+              const directory = await selectDirectory().catch(() => undefined);
+              if (!directory) return finish(directory === null ? undefined : "invalidArchive");
+              command = { ...change, action, directory };
+            } else command = { ...change, action };
+          } else command = change;
+          // 等待确认或系统目录选择时，原工作区可能已关闭或切换。
+          if (sequence.current !== request) return;
+          const failure = await settingService.updateLspSettings(command);
+          if (failure && failure !== "conflict" && failure !== "reloadFailed") {
+            return finish(failure);
           }
-          if (change.kind === "reload") result = "reloaded";
-          if (change.kind === "servers") result = "saved";
+          result = failure || (change.kind === "reload" ? "reloaded" : undefined);
         }
         if (sequence.current !== request) return;
         const snapshot = lspSettingsSnapshotSchema.parse(
@@ -44,19 +69,11 @@ export function useLspSettings(workspacePath: string) {
           setState({ owner: settingService, snapshot, pending: false, result });
       } catch {
         if (sequence.current !== request) return;
-        if (!result && (change?.kind === "servers" || change?.kind === "reload")) {
-          setState((previous) => ({
-            ...previous,
-            pending: false,
-            result: change.kind === "reload" ? "reloadFailed" : undefined,
-          }));
-          return "saveFailed" as const;
-        }
-        // 写入已成功时不能因复查失败而重放写入。
-        setState({ owner: settingService, pending: false, result });
+        // 写入结果不明或复查失败时只允许刷新，不能重放安装或沿用旧快照。
+        setState({ owner: settingService, pending: false });
       }
     },
-    [settingService, workspacePath],
+    [settingService, workspacePath, selectDirectory],
   );
 
   useEffect(() => {
@@ -66,39 +83,39 @@ export function useLspSettings(workspacePath: string) {
     };
   }, [load]);
 
-  const snapshot = state.owner === settingService ? state.snapshot : undefined;
-  const pending = state.owner !== settingService || state.pending;
+  const current = state.owner === settingService;
+  const snapshot = current ? state.snapshot : undefined;
+  const pending = !current || state.pending;
   const target = snapshot && { workspacePath, root: snapshot.root };
   return {
     pending,
     snapshot,
-    result: state.owner === settingService ? state.result : undefined,
-    refresh: () => void load(),
+    result: current ? state.result : undefined,
+    operation: current ? state.operation : undefined,
+    refresh: () => {
+      if (!pending) void load();
+    },
     change(kind: "enabled" | "trusted", value: boolean) {
       if (!pending && target) void load({ ...target, kind, value });
     },
     reload() {
       if (!pending && target) void load({ ...target, kind: "reload" });
     },
-    async readServers() {
-      if (pending || !target) return;
-      const request = ++sequence.current;
-      setState((previous) => ({ ...previous, pending: true, result: undefined }));
-      try {
-        const config = lspServerConfigSchema.parse(
-          await settingService.getLspServerConfig?.(target),
-        );
-        if (sequence.current !== request) return;
-        setState((previous) => ({ ...previous, pending: false }));
-        return config;
-      } catch {
-        if (sequence.current === request)
-          setState((previous) => ({ ...previous, pending: false, result: "editorFailed" }));
-      }
+    restore(confirm: () => Promise<boolean>) {
+      if (!pending && target && snapshot?.source === "explicit" && snapshot.revision)
+        void load({ ...target, kind: "restore", revision: snapshot.revision }, confirm);
     },
-    async saveServers({ revision, servers }: LspServerConfig) {
-      if (pending || !target) return "saveFailed" as const;
-      return load({ ...target, kind: "servers", revision, value: servers });
+    setServer(id: LspManagedId, value: boolean) {
+      if (!pending && target && snapshot?.source === "automatic")
+        void load({ ...target, kind: "server", id, value });
+    },
+    manage(
+      id: PackageChange["id"],
+      action: PackageChange["action"],
+      confirm?: () => Promise<boolean>,
+    ) {
+      if (!pending && target && snapshot?.source === "automatic")
+        void load({ ...target, kind: "package", id, action }, confirm);
     },
   };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { projectCombinationId, type LspServer } from "@lcode/shared";
+import { projectCombinationId, type LspOptionalId, type LspSettingsSnapshot } from "@lcode/shared";
 import { WorkspaceSidebarFooter } from "@/features/sidebar/WorkspaceSidebarFooter.js";
 import {
   LazySettingsPage,
@@ -31,7 +31,26 @@ const lsp = params.has("lsp");
 if (lsp) {
   let enabled = false;
   let trusted = false;
-  let servers: LspServer[] | null = null;
+  let explicit = params.has("explicit");
+  let revision = "a".repeat(64);
+  const switchedOff = new Set<string>();
+  const installed = new Set<LspOptionalId>();
+  const sdk = new Map<LspOptionalId, string>([["csharp-ls", "10.0.405"]]);
+  const builtIn = [
+    "typescript",
+    "vue",
+    "basedpyright",
+    "phpantom",
+    "gopls",
+    "rust-analyzer",
+    "clangd",
+  ];
+  const optional: LspOptionalId[] = ["jdtls", "csharp-ls"];
+  const directory = "/fixture/offline archives";
+  platform.selectDirectory = async () => directory;
+  let holdInstall = params.has("holdInstall");
+  let failRecheck = params.has("failRecheck");
+  let updates = 0;
   let reloaded = false;
   let conflict = params.has("conflict");
   let fail = params.has("fail");
@@ -44,30 +63,83 @@ if (lsp) {
         fail = false;
         throw new Error("fixture read error");
       }
+      const base = { enabled, trusted, root };
+      if (explicit) {
+        return {
+          ...base,
+          source: "explicit",
+          revision,
+          servers: params.has("emptyList") ? [] : [{ id: "legacy-private", status: "available" }],
+        };
+      }
+      function status(
+        id: string,
+        missing: boolean,
+      ): NonNullable<LspSettingsSnapshot["servers"]>[number] {
+        const off = switchedOff.has(id);
+        return {
+          id,
+          switchedOff: off,
+          status: missing
+            ? "missing"
+            : !enabled || off
+              ? "disabled"
+              : trusted
+                ? "available"
+                : "untrusted",
+        };
+      }
       return {
-        enabled,
-        trusted,
-        root,
-        source: servers ? "explicit" : "automatic",
-        servers: servers?.map(({ id }) => ({ id, status: "available" as const })) ?? [
-          { id: "typescript", status: !enabled ? "disabled" : trusted ? "available" : "untrusted" },
-          { id: "gopls", status: reloaded ? "available" : "missing", detail: "go" },
+        ...base,
+        source: "automatic",
+        servers: [
+          ...builtIn.map((id) => status(id, id === "gopls" && !reloaded)),
+          ...optional.map((id) => ({
+            ...status(id, !installed.has(id) || !sdk.has(id)),
+            ...(params.has("legacyProbe")
+              ? {}
+              : {
+                  packInstalled: installed.has(id),
+                  managed: installed.has(id) && !params.has("unmanaged"),
+                  sdkVersion: sdk.get(id),
+                }),
+          })),
+          status("unknown-id", false),
         ],
       };
     },
-    async getLspServerConfig(target) {
-      if (target.root !== root || target.workspacePath !== origin) throw new Error("wrong target");
-      return { revision: "a".repeat(64), servers };
-    },
     async updateLspSettings(request) {
       if (request.root !== root || request.workspacePath !== origin) throw new Error("wrong root");
-      if (request.kind === "servers") {
-        if (request.revision !== "a".repeat(64)) throw new Error("wrong revision");
+      document.body.dataset.lspUpdates = String(++updates);
+      if (request.kind === "restore") {
+        if (!explicit || request.revision !== revision) throw new Error("wrong revision");
         if (conflict) {
           conflict = false;
+          revision = "b".repeat(64);
           return "conflict";
         }
-        servers = request.value;
+        explicit = false;
+      } else if (request.kind === "server") {
+        if (request.value) switchedOff.delete(request.id);
+        else switchedOff.add(request.id);
+      } else if (request.kind === "package") {
+        const { id, action } = request;
+        document.body.dataset.lspPackage = `${id}:${action}`;
+        if (action === "install" && holdInstall) {
+          holdInstall = false;
+          await new Promise<void>((resolve) => {
+            window.addEventListener("release-install", () => resolve(), { once: true });
+          });
+          return "network";
+        }
+        if (action === "import" && request.directory !== directory) return "invalidArchive";
+        if (action === "uninstall") installed.delete(id);
+        else if (action === "dependency") sdk.set(id, "21.0.13");
+        else installed.add(id);
+        if (failRecheck) {
+          failRecheck = false;
+          fail = true;
+        }
       } else if (request.kind === "reload") reloaded = true;
       else if (request.kind === "trusted") trusted = request.value;
       else enabled = request.value;
@@ -165,7 +237,7 @@ createRoot(document.getElementById("root")!).render(
           <LCodeIntlProvider initialLocale={locale}>
             <TooltipProvider>
               <Fixture />
-              {projectManagement && <ConfirmDialogHost />}
+              {(projectManagement || lsp) && <ConfirmDialogHost />}
             </TooltipProvider>
           </LCodeIntlProvider>
         </TabStoreProvider>

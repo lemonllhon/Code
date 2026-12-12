@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { optionalServers } from "./optional.js";
-import { loadUserLsp } from "./public.js";
+import { createLiveUserLsp, inspectUserLsp, loadUserLsp } from "./public.js";
 
 const exe = process.platform === "win32" ? ".exe" : "";
 const platform =
@@ -114,6 +114,116 @@ test("user pack discovery respects the target profile and an explicit list repla
   assert.deepEqual(manager.extensionsFor(root), []);
   await file(options.configPath, JSON.stringify({ lsp: { ...lsp, servers: [] } }));
   assert.equal(await loadUserLsp(options), undefined);
+});
+
+test("status separates pack integrity from SDK versions and live switches only filter automatic discovery", async (t) => {
+  const { root, env, java, csharp, project, jdk, dotnet } = await fixture(t);
+  const profile = { ...env, LCODE_DATA_BASE_DIR: root };
+  const packs = join(root, ".lcode", "language-servers");
+  const configPath = join(root, ".lcode", "cli", "config.json");
+  const live = createLiveUserLsp({ env: profile });
+  t.after(() => live.close());
+  const save = async (disabledServers: string[], enabled = true) => {
+    const lsp = { enabled, trustedRoots: [project], disabledServers };
+    await file(configPath, JSON.stringify({ lsp }));
+    await live.refresh();
+  };
+  const status = async () => {
+    const { servers } = await inspectUserLsp(project, profile);
+    assert.doesNotMatch(JSON.stringify(servers), /command|args|lcode optional|JAVA_HOME|DOTNET/);
+    return servers.filter(({ id }) => id === "jdtls" || id === "csharp-ls");
+  };
+  assert.deepEqual(
+    (await status()).map((s) => s.packInstalled),
+    [false, false],
+  );
+  await Promise.all([java(), csharp()]);
+  await file(join(jdk, "release"), 'JAVA_VERSION="21.0.7+6-LTS"');
+  await file(join(dotnet, "sdk", "10.0.500", "MSBuild.dll"));
+  await file(join(dotnet, "sdk", "10.0.99", "MSBuild.dll"));
+  await file(join(dotnet, "sdk", "10.0.99", "Sdks", "Microsoft.NET.Sdk", "Sdk", "Sdk.props"));
+  await save(["jdtls"]);
+  const absent = await status();
+  assert.deepEqual(
+    absent.map((s) => s.sdkVersion),
+    ["21.0.7", "10.0.405"],
+  );
+  assert.ok(absent.every((s) => !s.packInstalled && s.status === "missing"));
+  assert.equal(absent[0]?.switchedOff, true);
+  await mkdir(packs, { recursive: true });
+  for (const id of ["java", "csharp"]) await rename(join(root, id), join(packs, id));
+  await save(["csharp-ls"]);
+  const installed = await status();
+  assert.ok(installed.every((s) => s.packInstalled));
+  assert.deepEqual(
+    installed.map((s) => s.status),
+    ["available", "disabled"],
+  );
+  assert.ok(live.extensionsFor(project).includes(".java"));
+  assert.ok(!live.extensionsFor(project).includes(".cs"));
+  await save(["jdtls"]);
+  assert.ok(!live.extensionsFor(project).includes(".java"));
+  assert.ok(live.extensionsFor(project).includes(".cs"));
+  await save([], false);
+  assert.ok((await status()).every((s) => !s.switchedOff && s.status === "disabled"));
+  await file(join(jdk, "release"), 'JAVA_VERSION="17.0.2"');
+  await rm(join(dotnet, "shared"), { recursive: true });
+  await save([]);
+  const unsupported = await status();
+  assert.ok(unsupported.every((s) => s.packInstalled && s.status === "missing"));
+  assert.ok(unsupported.every((s) => !("sdkVersion" in s)));
+  await save(["jdtls"]);
+  assert.equal((await status())[0]?.status, "disabled");
+  await rm(join(packs, "java", "jdtls", config, "config.ini"));
+  const damaged = await status();
+  assert.deepEqual(
+    damaged.map((s) => s.packInstalled),
+    [false, true],
+  );
+  assert.equal(damaged[0]?.status, "missing");
+});
+
+test("malformed SDK versions cannot break the status of other languages", async (t) => {
+  const { root, env, project, java, csharp, jdk, dotnet } = await fixture(t);
+  await Promise.all([java(), csharp()]);
+  const invalid = "9".repeat(65);
+  await file(join(jdk, "release"), `JAVA_VERSION="21.${invalid}"`);
+  await file(join(dotnet, "sdk", `10.0.${invalid}`, "MSBuild.dll"));
+  await file(
+    join(dotnet, "sdk", `10.0.${invalid}`, "Sdks", "Microsoft.NET.Sdk", "Sdk", "Sdk.props"),
+  );
+  const { servers } = await inspectUserLsp(project, { ...env, LCODE_DATA_BASE_DIR: root });
+  assert.equal(servers.find((s) => s.id === "jdtls")?.sdkVersion, undefined);
+  assert.equal(servers.find((s) => s.id === "csharp-ls")?.sdkVersion, "10.0.405");
+});
+
+test("profile runtimes are fallback only, with macOS bundle and flat JDK layouts", async (t) => {
+  const { root, env, jdk, dotnet, java, csharp } = await fixture(t);
+  await Promise.all([java(), csharp()]);
+  const runtimes = join(root, "runtimes");
+  const privateJdk = join(runtimes, "jdk");
+  const privateDotnet = join(runtimes, "dotnet");
+  await mkdir(runtimes);
+  await rename(jdk, privateJdk);
+  await rename(dotnet, privateDotnet);
+  const homes = async (vars = env) =>
+    (await optionalServers(root, vars)).map(
+      (s) => s.environment?.JAVA_HOME ?? s.environment?.DOTNET_ROOT,
+    );
+  assert.deepEqual(await homes(), [privateJdk, privateDotnet]);
+  await Promise.all([java(), csharp()]);
+  assert.deepEqual(await homes(), [jdk, dotnet]);
+  const path = [join(jdk, "bin"), dotnet].join(delimiter);
+  assert.deepEqual(await homes({ JAVA_HOME: root, DOTNET_ROOT: root, PATH: path }), [jdk, dotnet]);
+  await file(join(jdk, "release"), 'JAVA_VERSION="17"');
+  await rm(join(dotnet, "sdk"), { recursive: true });
+  assert.deepEqual(await homes(), [privateJdk, privateDotnet]);
+  if (process.platform === "darwin") {
+    const bundle = join(privateJdk, "Contents", "Home");
+    await mkdir(bundle, { recursive: true });
+    for (const part of ["bin", "release"]) await rename(join(privateJdk, part), join(bundle, part));
+    assert.deepEqual(await homes(), [bundle, privateDotnet]);
+  }
 });
 
 test("reject old Java, relative PATH, missing runtime, and runtime without an SDK", async (t) => {

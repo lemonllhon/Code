@@ -4,17 +4,23 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { isSea } from "node:sea";
 import { z } from "zod";
 import type { LspManager } from "@lcode/contracts";
-import { lspServerSchema, lspStatusSchema } from "@lcode/shared";
+import {
+  lspDisabledServersSchema,
+  lspManagedIdSchema,
+  lspServerSchema,
+  lspStatusSchema,
+} from "@lcode/shared";
 import { getDefaultConfigPath, resolvePath } from "../config/file-config.adapter.js";
 import { createLspManager, type InstalledLspServer } from "./index.js";
 import { createLiveLsp, type LiveUserLsp } from "./live.js";
 import { nativeServers } from "./native.js";
-import { optionalServers } from "./optional.js";
+import { probeOptionalServers } from "./optional.js";
 import { vueServer } from "./vue.js";
 
 const settingsSchema = z.strictObject({
   enabled: z.boolean(),
   trustedRoots: z.array(z.string().refine(isAbsolute)).max(512),
+  disabledServers: lspDisabledServersSchema.optional(),
   servers: z.array(lspServerSchema).max(64).optional(),
 });
 export interface UserLspManager extends LspManager {
@@ -78,10 +84,13 @@ async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServe
   return candidates.filter((_, i) => installed[i]);
 }
 
-async function defaultServers(env: NodeJS.ProcessEnv) {
+async function defaultServers(env: NodeJS.ProcessEnv, mode: "load" | "status") {
   const packs = resolve(getDefaultConfigPath(env), "../..", "language-servers");
-  const [bundled, optional] = await Promise.all([bundledServers(env), optionalServers(packs, env)]);
-  return [...bundled, ...optional];
+  const [bundled, optional] = await Promise.all([
+    bundledServers(env),
+    probeOptionalServers(packs, env, mode),
+  ]);
+  return { servers: [...bundled, ...optional.servers], optional: optional.status };
 }
 
 const key = (path: string) =>
@@ -95,7 +104,7 @@ interface UserLspOptions {
 
 function warnInvalid(options: UserLspOptions) {
   options.warn?.(
-    "Invalid user LSP settings. Check lsp.trustedRoots, lsp.servers and extension conflicts.",
+    "Invalid user LSP settings. Check lsp.trustedRoots, lsp.disabledServers, lsp.servers and extension conflicts.",
   );
 }
 
@@ -147,17 +156,6 @@ async function canonicalRoots(roots: string[]) {
   return trusted;
 }
 
-const knownServers = [
-  "typescript",
-  "basedpyright",
-  "vue",
-  "phpantom",
-  "gopls",
-  "rust-analyzer",
-  "clangd",
-  "jdtls",
-  "csharp-ls",
-];
 const requirements = new Map([
   ["gopls", "gopls + Go"],
   ["rust-analyzer", "rust-analyzer + Cargo / rustc"],
@@ -173,12 +171,31 @@ export async function inspectUserLsp(workspacePath: string, env = process.env) {
   const config = (await readUserSettings({ env }))?.config;
   const enabled = config?.enabled ?? false;
   const trusted = (await canonicalRoots(config?.trustedRoots ?? [])).has(key(root));
+  const status = !enabled ? "disabled" : !trusted ? "untrusted" : "available";
   const explicit = config?.servers;
-  const servers = explicit ?? (await defaultServers(env));
-  const ids = new Set(servers.map((s) => s.id));
-  const installed = explicit ? await Promise.all(explicit.map(isInstalled)) : [];
+  if (!explicit) {
+    const { servers, optional } = await defaultServers(env, "status");
+    const available = new Set(servers.map((s) => s.id));
+    return lspStatusSchema.parse({
+      root,
+      enabled,
+      trusted,
+      source: "automatic",
+      servers: lspManagedIdSchema.options.map((id) => {
+        const pack = optional.find((item) => item.id === id);
+        const switchedOff = config?.disabledServers?.includes(id) ?? false;
+        const item = { id, ...pack, switchedOff };
+        if (switchedOff && (pack?.packInstalled ?? available.has(id)))
+          return { ...item, status: "disabled" };
+        if (!available.has(id)) return { ...item, status: "missing", detail: requirements.get(id) };
+        return { ...item, status };
+      }),
+    });
+  }
+  const ids = new Set(explicit.map((s) => s.id));
+  const installed = await Promise.all(explicit.map(isInstalled));
   let invalid = installed.includes(false);
-  if (!invalid && explicit?.length) {
+  if (!invalid && explicit.length) {
     // 与真实管理器共用扩展名和服务器冲突检查；查询前不会分配连接。
     try {
       await createLspManager(explicit).close();
@@ -190,11 +207,10 @@ export async function inspectUserLsp(workspacePath: string, env = process.env) {
     root,
     enabled,
     trusted,
-    source: explicit ? "explicit" : "automatic",
-    servers: (explicit ? [...ids] : knownServers).map((id, i) => {
-      if (!ids.has(id)) return { id, status: "missing", detail: requirements.get(id) };
+    source: "explicit",
+    servers: [...ids].map((id, i) => {
       if (invalid) return { id, status: installed[i] === false ? "missing" : "invalid" };
-      return { id, status: !enabled ? "disabled" : !trusted ? "untrusted" : "available" };
+      return { id, status };
     }),
   });
 }
@@ -204,16 +220,19 @@ async function discover(
   options: UserLspOptions,
 ): Promise<UserLspManager | undefined> {
   try {
-    const servers =
+    const candidates =
       config.servers?.map((server) => ({ ...server, reuse: false })) ??
-      (await defaultServers(options.env ?? process.env));
+      (await defaultServers(options.env ?? process.env, "load")).servers;
     if (
-      !servers.length ||
-      (config.servers && !(await Promise.all(servers.map(isInstalled))).every(Boolean))
+      !candidates.length ||
+      (config.servers && !(await Promise.all(candidates.map(isInstalled))).every(Boolean))
     ) {
       options.warn?.("lsp.servers: no usable language server or invalid executable");
       return;
     }
+    const disabled = new Set<string>(config.disabledServers);
+    const servers = config.servers ? candidates : candidates.filter((s) => !disabled.has(s.id));
+    if (!servers.length) return;
     const trusted = await canonicalRoots(config.trustedRoots);
     if (!trusted.size) return;
     const manager = createLspManager(servers, (root) => trusted.get(key(root)));

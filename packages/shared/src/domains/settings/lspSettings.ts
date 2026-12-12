@@ -1,45 +1,49 @@
 import { z } from "zod";
-import { lspServerSchema } from "../workspace-git/lsp.js";
 
-const path = z.string().min(1).max(32768);
+const path = z
+  .string()
+  .min(1)
+  .max(32768)
+  .refine((value) => !value.includes("\0"));
 export const lspSettingsTargetSchema = z.strictObject({ workspacePath: path });
-export const lspEditorTargetSchema = lspSettingsTargetSchema.extend({ root: path });
+const target = lspSettingsTargetSchema.extend({ root: path });
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
-const servers = z.array(lspServerSchema).max(64);
-export const lspServerConfigSchema = z.strictObject({
-  revision,
-  servers: servers.nullable(),
-});
-
-export const lspServerListSchema = servers.refine((entries) => {
-  const ids = new Set<string>();
-  const extensions = new Set<string>();
-  for (const server of entries) {
-    if (ids.has(server.id) || !Object.keys(server.extensions).length) return false;
-    ids.add(server.id);
-    if (
-      [server.id, server.command, ...server.args, ...Object.values(server.extensions)].some(
-        (text) => text.includes("\0") || text.length > 32768,
-      )
-    )
-      return false;
-    for (const extension of Object.keys(server.extensions)) {
-      if (extensions.has(extension)) return false;
-      extensions.add(extension);
-    }
-  }
-  return extensions.size <= 256;
-});
-
-export const lspSettingsChangeSchema = z.union([
-  lspEditorTargetSchema.extend({ kind: z.enum(["enabled", "trusted"]), value: z.boolean() }),
-  lspEditorTargetSchema.extend({ kind: z.literal("reload") }),
-  lspEditorTargetSchema.extend({
-    kind: z.literal("servers"),
-    revision,
-    value: lspServerListSchema.nullable(),
-  }),
+export const lspOptionalIdSchema = z.enum(["jdtls", "csharp-ls"]);
+export const lspManagedIdSchema = z.enum([
+  "typescript",
+  "basedpyright",
+  "vue",
+  "phpantom",
+  "gopls",
+  "rust-analyzer",
+  "clangd",
+  ...lspOptionalIdSchema.options,
 ]);
+export const lspDisabledServersSchema = z
+  .array(lspManagedIdSchema)
+  .max(lspManagedIdSchema.options.length)
+  .refine((ids) => new Set(ids).size === ids.length);
+export type LspManagedId = z.infer<typeof lspManagedIdSchema>;
+export type LspOptionalId = z.infer<typeof lspOptionalIdSchema>;
+const packageTarget = target.extend({ kind: z.literal("package"), id: lspOptionalIdSchema });
+export const lspSettingsChangeSchema = z.union([
+  target.extend({ kind: z.enum(["enabled", "trusted"]), value: z.boolean() }),
+  target.extend({ kind: z.literal("reload") }),
+  target.extend({ kind: z.literal("restore"), revision }),
+  target.extend({ kind: z.literal("server"), id: lspManagedIdSchema, value: z.boolean() }),
+  packageTarget.extend({ action: z.enum(["install", "dependency", "update", "uninstall"]) }),
+  packageTarget.extend({ action: z.literal("import"), directory: path }),
+]);
+export type LspSettingsFailure =
+  | "conflict"
+  | "busy"
+  | "network"
+  | "checksum"
+  | "unsupported"
+  | "unmanaged"
+  | "installFailed"
+  | "reloadFailed"
+  | "invalidArchive";
 
 /** CLI discovery only. Never transport executable definitions or the user's other roots. */
 export const lspStatusSchema = z.strictObject({
@@ -53,16 +57,22 @@ export const lspStatusSchema = z.strictObject({
         id: z.string().min(1).max(128),
         status: z.enum(["available", "missing", "disabled", "untrusted", "invalid"]),
         detail: z.string().min(1).max(128).optional(),
+        switchedOff: z.boolean().optional(),
+        packInstalled: z.boolean().optional(),
+        sdkVersion: z
+          .string()
+          .regex(/^[0-9][0-9a-zA-Z.+_-]{0,63}$/)
+          .optional(),
+        managed: z.boolean().optional(),
       }),
     )
     .max(64),
 });
 
 export const lspSettingsSnapshotSchema = lspStatusSchema.extend({
+  revision: revision.optional(),
   servers: lspStatusSchema.shape.servers.nullable(),
 });
 export type LspSettingsTarget = z.infer<typeof lspSettingsTargetSchema>;
-export type LspEditorTarget = z.infer<typeof lspEditorTargetSchema>;
-export type LspServerConfig = z.infer<typeof lspServerConfigSchema>;
 export type LspSettingsChange = z.infer<typeof lspSettingsChangeSchema>;
 export type LspSettingsSnapshot = z.infer<typeof lspSettingsSnapshotSchema>;

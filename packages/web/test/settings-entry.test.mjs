@@ -6,7 +6,7 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 const settingsModuleRequest = /\/SettingsPage\.tsx(?:\?.*)?$/;
 
 test(
-  "语言服务器设置：开关和信任独立、可刷新、远程和空目标不可写",
+  "语言服务器设置：固定服务、可选包、旧列表恢复及本地授权边界",
   { timeout: 180_000 },
   async (t) => {
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
@@ -29,92 +29,165 @@ test(
       assert.equal(await entry.getAttribute("aria-current"), "page");
       return page.getByTestId("lsp-settings");
     }
+    const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+    const row = (panel, id) => panel.getByTestId(`lsp-server-${id}`);
+    const updates = (panel) =>
+      panel.page().evaluate(() => Number(document.body.dataset.lspUpdates ?? 0));
+    const lastPackage = (panel) => panel.page().evaluate(() => document.body.dataset.lspPackage);
+    async function confirm(panel, name) {
+      const dialog = panel.page().getByRole("dialog");
+      await button(dialog, name).click();
+      await dialog.waitFor({ state: "hidden" });
+    }
+    async function checkWidth(panel) {
+      assert.equal(
+        await panel.evaluate((element) => {
+          const { left, right } = element.getBoundingClientRect();
+          return (
+            element.scrollWidth <= element.clientWidth &&
+            right <= innerWidth &&
+            [...element.querySelectorAll("button, li")].every((node) => {
+              const rect = node.getBoundingClientRect();
+              // Switch 的绝对定位伪元素扩展了点击区，不属于按钮文案溢出。
+              return (
+                rect.left >= left &&
+                rect.right <= right &&
+                (node.matches('[role="switch"]') || node.scrollWidth <= node.clientWidth + 1)
+              );
+            })
+          );
+        }),
+        true,
+      );
+    }
     for (const english of [false, true]) {
-      const panel = await open(english ? "fail" : "combination", english);
-      const refresh = panel.getByRole("button", {
-        name: english ? "Refresh" : "刷新",
-        exact: true,
-      });
+      const panel = await open(english ? "fail&holdInstall" : "combination&holdInstall", english);
+      const refresh = button(panel, english ? "Refresh" : "刷新");
       if (english) {
         await panel.getByRole("alert").waitFor();
         await refresh.click();
       }
       await panel.getByText("/fixture/canonical-workspace").waitFor();
-      await panel.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
-      const toggle = panel.getByRole("switch");
-      assert.equal(await toggle.isChecked(), false);
-      await toggle.click();
-      await panel.getByText(english ? "Not authorized" : "未授权", { exact: true }).waitFor();
-      const grant = panel.getByRole("button", {
-        name: english ? "Authorize" : "授权",
+      const ts = row(panel, "typescript");
+      const go = row(panel, "gopls");
+      const java = row(panel, "jdtls");
+      const csharp = row(panel, "csharp-ls");
+      await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
+      assert.equal(await panel.getByRole("listitem").count(), 9);
+      assert.doesNotMatch(
+        await panel.innerText(),
+        /unknown-id|配置服务器|添加服务器|Configure servers|Add server/,
+      );
+      assert.equal(await panel.getByRole("textbox").count(), 0);
+      assert.equal(await updates(panel), 0);
+      const toggle = panel.getByRole("switch", {
+        name: english ? "Enable language servers" : "启用语言服务器",
         exact: true,
       });
+      assert.equal(await toggle.isChecked(), false);
+      const goToggle = go.getByRole("switch");
+      assert.equal(await goToggle.isChecked(), true);
+      await goToggle.click();
+      await go.locator('[role="switch"][aria-checked="false"]').waitFor();
+      assert.equal(await toggle.isChecked(), false);
+      assert.equal(await ts.getByRole("switch").isChecked(), true);
+      await toggle.click();
+      await ts.getByText(english ? "Not authorized" : "未授权", { exact: true }).waitFor();
+      const grant = button(panel, english ? "Authorize" : "授权");
       await grant.click();
-      await panel.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+      await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
       await refresh.click();
-      await panel.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
-      const button = (name) => panel.getByRole("button", { name, exact: true });
-      await button(english ? "Reload servers" : "热更新").click();
+      await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
+      await button(panel, english ? "Reload servers" : "热更新").click();
       await panel.getByText(english ? /Reload requested/ : /已请求热更新/).waitFor();
-      assert.equal(await panel.getByText(english ? /Missing dependency/ : /缺少依赖/).count(), 0);
-      const editor = button(english ? "Configure servers" : "配置服务器");
-      await editor.click();
-      const dialog = panel.page().getByRole("dialog");
-      const action = (name) => dialog.getByRole("button", { name, exact: true });
-      const field = (name) => dialog.getByRole("textbox", { name, exact: true });
-      const save = action(english ? "Save and reload" : "保存并热更新");
-      await action(english ? "Add server" : "添加服务器").click();
-      await field(english ? "Server ID" : "服务器 ID").fill("custom-lsp");
-      await field(english ? "Executable path" : "程序绝对路径").fill("/fixture/custom-lsp");
-      await field(english ? "Extension" : "扩展名").fill(".ts");
-      await field(english ? "Language ID" : "语言 ID").fill("typescript");
-      await action(english ? "Add argument" : "添加参数").click();
-      await field(english ? "Argument" : "启动参数").fill("--stdio");
-      assert.equal(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
-      await save.click();
-      await panel.getByText("custom-lsp", { exact: true }).waitFor();
-      await editor.click();
-      await field(english ? "Argument" : "启动参数").waitFor();
-      assert.equal(await field(english ? "Argument" : "启动参数").inputValue(), "--stdio");
-      await action(english ? "Remove server" : "删除服务器").click();
-      await action(english ? "Cancel" : "取消").click();
-      await editor.click();
-      await field(english ? "Server ID" : "服务器 ID").waitFor();
-      await action(english ? "Restore automatic discovery" : "恢复自动发现").click();
-      await save.click();
-      await panel.getByText("typescript", { exact: true }).waitFor();
-      await panel
-        .getByRole("button", { name: english ? "Revoke" : "撤销授权", exact: true })
-        .click();
+      assert.equal(await goToggle.isChecked(), false);
+      await goToggle.click();
+      await go.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+      const install = english ? "Install package" : "一键安装";
+      const dependency = english ? "Install dependency" : "安装依赖";
+      const uninstall = english ? "Uninstall" : "卸载";
+      assert.match(await java.innerText(), /JDT LS 1\.58\.0/);
+      assert.match(await csharp.innerText(), /csharp-ls 0\.28\.0/);
+      assert.match(await csharp.innerText(), /10\.0\.405/);
+      assert.doesNotMatch(await csharp.innerText(), /Missing dependency|缺少依赖/);
+      await csharp.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
+      assert.doesNotMatch(await csharp.innerText(), /\.nupkg/);
+      assert.equal(await button(csharp, dependency).count(), 0);
+      await button(java, dependency).waitFor();
+      await checkWidth(panel);
+      if (!english) {
+        await panel.page().setViewportSize({ width: 390, height: 980 });
+        await checkWidth(panel);
+      }
+      await button(java, install).click();
+      await java.getByRole("status").waitFor();
+      assert.equal(await refresh.isDisabled(), true);
+      assert.equal(await goToggle.isDisabled(), true);
+      assert.equal(await button(java, dependency).isDisabled(), true);
+      await panel.page().evaluate(() => window.dispatchEvent(new Event("release-install")));
+      await java.getByRole("alert").waitFor();
+      assert.match(await java.innerText(), english ? /network/i : /网络/);
+      await button(java, english ? "Retry" : "重试").click();
+      await button(java, uninstall).waitFor();
+      assert.equal(await button(java, install).count(), 0);
+      await java.getByText(english ? "Missing dependency" : "缺少依赖", { exact: true }).waitFor();
+      await button(java, dependency).click();
+      await java.getByText(/21\.0\.13/).waitFor();
+      assert.equal(await button(java, dependency).count(), 0);
+      await button(java, english ? "Update" : "更新").click();
+      assert.equal(await lastPackage(panel), "jdtls:update");
+      await button(java, uninstall).click();
+      await confirm(panel, english ? "Cancel" : "取消");
+      assert.equal(await lastPackage(panel), "jdtls:update");
+      await button(java, uninstall).click();
+      await confirm(panel, uninstall);
+      await button(java, install).waitFor();
+      assert.match(await java.innerText(), /21\.0\.13/);
+      await button(csharp, english ? "Offline import" : "离线导入").click();
+      await button(csharp, uninstall).waitFor();
+      assert.equal(await lastPackage(panel), "csharp-ls:import");
+      await button(panel, english ? "Revoke" : "撤销授权").click();
       await grant.waitFor();
       assert.equal(await toggle.isChecked(), true);
-      assert.equal(
-        await panel.evaluate((element) => element.scrollWidth <= element.clientWidth),
-        true,
-      );
+      await checkWidth(panel);
     }
-    const conflict = await open("conflict");
-    await conflict.getByRole("button", { name: "配置服务器" }).click();
-    const editor = conflict.page().getByRole("dialog");
-    await editor.getByRole("button", { name: "添加服务器" }).click();
-    await editor.getByRole("button", { name: "保存并热更新" }).click();
-    await editor.getByRole("alert").waitFor();
-    for (const [name, value] of [
-      ["服务器 ID", "draft"],
-      ["程序绝对路径", "/fixture/server"],
-      ["扩展名", ".ts"],
-      ["语言 ID", "typescript"],
-    ]) {
-      await editor.getByRole("textbox", { name, exact: true }).fill(value);
+    for (const english of [false, true]) {
+      const legacy = await open(english ? "explicit&emptyList" : "explicit&conflict", english);
+      const restore = english ? "Restore automatic discovery" : "恢复自动发现";
+      await button(legacy, restore).waitFor();
+      assert.doesNotMatch(await legacy.innerText(), /legacy-private|配置服务器|Configure servers/);
+      assert.equal(await legacy.getByRole("listitem").count(), 0);
+      await checkWidth(legacy);
+      await button(legacy, restore).click();
+      await confirm(legacy, english ? "Cancel" : "取消");
+      assert.equal(await updates(legacy), 0);
+      await button(legacy, restore).click();
+      await confirm(legacy, restore);
+      if (!english) {
+        await legacy.getByText(/配置已在其他位置更改/).waitFor();
+        assert.equal(await updates(legacy), 1);
+        await button(legacy, restore).click();
+        await confirm(legacy, restore);
+      }
+      await row(legacy, "typescript").waitFor();
+      assert.equal(await button(legacy, restore).count(), 0);
     }
-    await editor.getByRole("button", { name: "保存并热更新" }).click();
-    await editor.getByText(/配置已在其他位置更改/).waitFor();
-    assert.equal(await editor.getByRole("textbox", { name: "服务器 ID" }).inputValue(), "draft");
+    const recheck = await open("failRecheck&unmanaged");
+    await button(row(recheck, "csharp-ls"), "一键安装").click();
+    await recheck.getByRole("alert").waitFor();
+    await button(recheck, "刷新").click();
+    await row(recheck, "csharp-ls").waitFor();
+    assert.equal(await updates(recheck), 1);
+    assert.equal(await row(recheck, "csharp-ls").getByRole("button").count(), 0);
+    const oldProbe = await open("legacyProbe");
+    await row(oldProbe, "jdtls").waitFor();
+    assert.equal(await row(oldProbe, "jdtls").getByRole("button").count(), 0);
     for (const flag of ["remote", "samePath", "web", "empty"]) {
       const panel = await open(flag);
       await panel.getByText(flag === "empty" ? /选择.*本地工作区/ : /Host/).waitFor();
       assert.equal(await panel.getByRole("switch").count(), 0);
       assert.equal(await panel.getByRole("button").count(), 0);
+      assert.equal(await updates(panel), 0);
     }
     assert.deepEqual(errors, [], diagnostics());
   },

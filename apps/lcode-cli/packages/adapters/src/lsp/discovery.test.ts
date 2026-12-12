@@ -39,11 +39,54 @@ test("status distinguishes explicit, disabled, conflicting and missing services 
     "missing",
   );
   assert.deepEqual(await save({ servers: [] }), []);
+  const legacy = { ...server, id: "typescript" };
+  assert.deepEqual(await save({ servers: [legacy], disabledServers: [legacy.id] }), [
+    { id: legacy.id, status: "available" },
+  ]);
+  const manager = await loadUserLsp({ env });
+  assert.ok(manager);
+  assert.deepEqual(manager.extensionsFor(root), [".ts"]);
+  await manager.close();
   const automatic = await save({ servers: undefined });
   assert.equal(automatic.length, 9);
   for (const id of ["jdtls", "csharp-ls", "gopls"])
     assert.equal(automatic.find((item) => item.id === id)?.status, "missing");
   await assert.rejects(inspectUserLsp(".", env));
+});
+
+test("automatic switches are strict, profile-scoped and independent of trust and enablement", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-switches-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const env = { LCODE_DATA_BASE_DIR: join(root, "profile") };
+  const dir = join(env.LCODE_DATA_BASE_DIR, ".lcode", "cli");
+  const status = () => inspectUserLsp(root, env);
+  const ids = (await status()).servers.map((server) => server.id);
+  const lsp = { enabled: true, trustedRoots: [root], disabledServers: ids };
+  await mkdir(join(root, ".lcode", "cli"), { recursive: true });
+  await writeFile(join(root, ".lcode", "cli", "config.json"), JSON.stringify({ lsp }));
+  assert.equal(await loadUserLsp({ env }), undefined);
+  const initial = await status();
+  assert.equal(initial.enabled, false);
+  assert.ok(initial.servers.every((server) => !server.switchedOff));
+  await mkdir(dir, { recursive: true });
+  const set = (disabledServers: unknown) =>
+    writeFile(join(dir, "config.json"), JSON.stringify({ lsp: { ...lsp, disabledServers } }));
+  await set(ids);
+  const disabled = await status();
+  assert.equal(disabled.enabled, true);
+  assert.equal(disabled.trusted, true);
+  assert.deepEqual(
+    disabled.servers.map((server) => server.id),
+    ids,
+  );
+  assert.ok(disabled.servers.every((server) => server.switchedOff));
+  assert.equal(disabled.servers.find((server) => server.id === "jdtls")?.status, "missing");
+  assert.equal(await loadUserLsp({ env }), undefined);
+  for (const invalid of [["unknown"], ["vue", "vue"], [...ids, "vue"], "vue", null]) {
+    await set(invalid);
+    await assert.rejects(status());
+    assert.equal(await loadUserLsp({ env }), undefined);
+  }
 });
 
 test("LSP reads only the specified user config, requires an exact trusted root and rejects ambiguous providers", async (t) => {

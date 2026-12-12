@@ -11,11 +11,20 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
+import type { LspOptionalId } from "@lcode/shared";
 import type { InstalledLspServer } from "./server.js";
 
 const exe = process.platform === "win32" ? ".exe" : "";
 const minJava = 21;
+// 在候选筛选时排除超长版本号，避免一份损坏的元数据使整个状态快照校验失败。
+const maxSdkVersionLength = 64;
 const launcher = "org.eclipse.equinox.launcher_1.7.100.v20251111-0406.jar";
+
+interface Runtime {
+  command: string;
+  base: string;
+  version: string;
+}
 
 async function file(path: string) {
   const info = await stat(path);
@@ -30,10 +39,11 @@ function variable(env: NodeJS.ProcessEnv, key: string) {
 
 // 发现阶段只看安装元数据；不能用 java -version 或 dotnet --info 预热子进程。
 async function runtime(
+  root: string,
   env: NodeJS.ProcessEnv,
   name: "java" | "dotnet",
-  compatible: (home: string) => Promise<boolean>,
-) {
+  sdkVersion: (home: string) => Promise<string | undefined>,
+): Promise<Runtime | undefined> {
   const java = name === "java";
   const home = variable(env, java ? "JAVA_HOME" : "DOTNET_ROOT");
   const dirs = (variable(env, "PATH") ?? "").split(delimiter);
@@ -43,13 +53,17 @@ async function runtime(
     for (const jdk of await readdir(jdks).catch(() => []))
       dirs.push(join(jdks, jdk, "Contents", "Home", "bin"));
   }
+  const fallback = join(root, "runtimes", java ? "jdk" : "dotnet");
+  if (java && process.platform === "darwin") dirs.push(join(fallback, "Contents", "Home", "bin"));
+  dirs.push(java ? join(fallback, "bin") : fallback);
   for (const dir of new Set(dirs.filter(isAbsolute))) {
     try {
       const command = await realpath(join(dir, name + exe));
       const base = java ? dirname(dirname(command)) : dirname(command);
       await file(command);
       await access(command, constants.X_OK);
-      if (await compatible(base)) return { command, base };
+      const version = await sdkVersion(base);
+      if (version) return { command, base, version };
     } catch {
       // 用户首选位置可能指向旧版或仅有 Runtime，继续检查其余绝对路径。
     }
@@ -83,10 +97,16 @@ async function temporary(build: (dir: string) => Promise<string[]>) {
   }
 }
 
-async function javaServer(
-  dir: string,
-  env: NodeJS.ProcessEnv,
-): Promise<InstalledLspServer | undefined> {
+async function javaVersion(base: string) {
+  await file(join(base, "bin", `javac${exe}`));
+  const release = await readFile(join(base, "release"), "utf8");
+  const version = /^JAVA_VERSION="(\d+(?:\.\d+){0,3})(?:[-+][^"\r\n]+)?"/m.exec(release)?.[1];
+  if (version && version.length <= maxSdkVersionLength && Number(version.split(".")[0]) >= minJava)
+    return version;
+  return undefined;
+}
+
+async function javaPack(dir: string) {
   const platform =
     process.platform === "win32" ? "win" : process.platform === "darwin" ? "mac" : "linux";
   const suffix = process.arch === "arm64" && platform !== "win" ? "_arm" : "";
@@ -97,12 +117,10 @@ async function javaServer(
   await file(join(plugins, "org.eclipse.osgi_3.24.200.v20260413-1500.jar"));
   const ini = await readFile(join(config, "config.ini"), "utf8");
   if (!ini.includes("eclipse.application=org.eclipse.jdt.ls.core.id1")) return;
-  const jdk = await runtime(env, "java", async (base) => {
-    await file(join(base, "bin", `javac${exe}`));
-    const release = await readFile(join(base, "release"), "utf8");
-    return Number(/^JAVA_VERSION="(\d+)(?:[.\-+"])/m.exec(release)?.[1]) >= minJava;
-  });
-  if (!jdk) return;
+  return (jdk: Runtime) => javaServer(jdk, config, plugins);
+}
+
+function javaServer(jdk: Runtime, config: string, plugins: string): InstalledLspServer {
   const settings = {
     java: {
       autobuild: { enabled: false },
@@ -151,18 +169,23 @@ async function javaServer(
 }
 
 async function dotnet10(base: string) {
+  let sdkVersion: string | undefined;
   for (const [folder, files] of [
     ["sdk", ["MSBuild.dll", "Sdks/Microsoft.NET.Sdk/Sdk/Sdk.props"]],
     ["shared/Microsoft.NETCore.App", ["System.Private.CoreLib.dll"]],
   ] as const) {
     const dir = join(base, folder);
-    const versions = (await readdir(dir)).filter((name) => /^10\.0\.\d+$/.test(name));
+    const versions = (await readdir(dir))
+      .filter((name) => name.length <= maxSdkVersionLength && /^10\.0\.\d+$/.test(name))
+      .sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
     const checks = await Promise.allSettled(
       versions.map((version) => Promise.all(files.map((part) => file(join(dir, version, part))))),
     );
-    if (!checks.some((check) => check.status === "fulfilled")) return false;
+    const version = versions[checks.findIndex((check) => check.status === "fulfilled")];
+    if (!version) return;
+    if (folder === "sdk") sdkVersion = version;
   }
-  return true;
+  return sdkVersion;
 }
 
 // csharp-ls 没有禁用项目求值的开关。只给它临时解决方案，不让它自动选择工作区内的工程。
@@ -196,10 +219,7 @@ async function solution(dir: string, workspaceRoot: string) {
   return sln;
 }
 
-async function csharpServer(
-  dir: string,
-  env: NodeJS.ProcessEnv,
-): Promise<InstalledLspServer | undefined> {
+async function csharpPack(dir: string, env: NodeJS.ProcessEnv) {
   const entry = join(dir, "tools", "net10.0", "any", "CSharpLanguageServer");
   await file(`${entry}.dll`);
   await file(`${entry}.deps.json`);
@@ -217,8 +237,10 @@ async function csharpServer(
     runtimeOptions.framework.version !== "10.0.0"
   )
     return;
-  const sdk = await runtime(env, "dotnet", dotnet10);
-  if (!sdk) return;
+  return (sdk: Runtime) => csharpServer(sdk, entry, env);
+}
+
+function csharpServer(sdk: Runtime, entry: string, env: NodeJS.ProcessEnv): InstalledLspServer {
   const settings = { csharp: { analyzersEnabled: false, razorSupport: false } };
   return {
     id: "csharp-ls",
@@ -250,15 +272,35 @@ async function csharpServer(
   };
 }
 
-export async function optionalServers(
+export async function probeOptionalServers(
   root: string,
   env: NodeJS.ProcessEnv,
-): Promise<InstalledLspServer[]> {
-  if (!isAbsolute(root)) return [];
-  // 独立降级；单包缺失、残缺或权限异常不应使其他语言不可用。
-  const servers = await Promise.all([
-    javaServer(join(root, "java", "jdtls"), env).catch(() => undefined),
-    csharpServer(join(root, "csharp", "csharp-ls"), env).catch(() => undefined),
-  ]);
-  return servers.filter((server) => server !== undefined);
+  mode: "status" | "load",
+) {
+  async function probe(id: LspOptionalId) {
+    const java = id === "jdtls";
+    const pack = await (
+      java
+        ? javaPack(join(root, "java", "jdtls"))
+        : csharpPack(join(root, "csharp", "csharp-ls"), env)
+    ).catch(() => undefined);
+    // 状态页在缺包时也要独立报告 SDK；运行时则不为缺失的语言包遍历 PATH。
+    const sdk =
+      pack || mode === "status"
+        ? await runtime(root, env, java ? "java" : "dotnet", java ? javaVersion : dotnet10)
+        : undefined;
+    return {
+      status: { id, packInstalled: !!pack, ...(sdk && { sdkVersion: sdk.version }) },
+      server: pack && sdk ? pack(sdk) : undefined,
+    };
+  }
+  const results = isAbsolute(root) ? await Promise.all([probe("jdtls"), probe("csharp-ls")]) : [];
+  return {
+    status: results.map(({ status }) => status),
+    servers: results.flatMap(({ server }) => (server ? [server] : [])),
+  };
+}
+
+export async function optionalServers(root: string, env: NodeJS.ProcessEnv) {
+  return (await probeOptionalServers(root, env, "load")).servers;
 }

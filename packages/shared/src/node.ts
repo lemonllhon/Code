@@ -9,6 +9,7 @@ export {
   type PreparedWindowsJobObject,
   type WindowsJobObjectController,
 } from "./node/windowsJobObject.js";
+export { lspPacks } from "./node/lspPacks.js";
 export { acquireFileLock } from "./node/atomicFileLock.js";
 export {
   allowsLocalRpcRequest,

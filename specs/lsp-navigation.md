@@ -63,7 +63,7 @@ Rust 的 `cargo.sysroot` 不能在缺源码时保持默认 `discover`：上游�
 
 P3：Volar 与固定版本的 Vue TypeScript 插件复用随包 SDK，关联进程属于同一工作区槽位，桥接仅允许 Vue 语义协议；不得转发任意服务端命令或编辑。打开、查询、取消、异常或关闭须释放关联资源。纯 TS 查询不启动 Volar。
 
-P4：目标用户在 `~/.lcode/language-servers` 下离线放置 Java/JDT LS 和 C#/csharp-ls，使用兼容的本地 Java 和 .NET SDK，不修改系统设置。不默认分发或下载这两套运行时。缓存、项目导入和索引不能跨工作区、远端会话混用。
+P4：目标用户在 `~/.lcode/language-servers` 下离线放置 Java/JDT LS 和 C#/csharp-ls，或通过[本机设置](lsp-settings.md)明确安装语言包和私有 SDK。不修改系统设置，不默认分发或下载这两套运行时。自动发现时 `lsp.disabledServers` 排除指定服务，保留状态探测。缓存、项目导入和索引不能跨工作区、远端会话混用。
 
 P5：沿用两个槽位、同槽串行、空闲淘汰、过期代次丢弃，内存压力只回收空闲连接。Windows x64 上通过未打开依赖的位置、类型更改与还原测试后，rust-analyzer、clangd 可复用两分钟；其余未验证的新增组合及 PHPantom、gopls 均逐次释放。TS 仍按五分钟回收。无后台预热。控制新增 Windows x64 压缩体积约 100 MB，记录实测口径，不把归档体积当成安装包增量。
 
