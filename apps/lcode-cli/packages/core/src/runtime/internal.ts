@@ -152,6 +152,12 @@ export interface AgentRuntimeInternal
   inheritedProjectContext?: import("@lcode/shared").ProjectContextSnapshot;
   resumeProjectContext?: import("@lcode/shared").ProjectContextSnapshot;
   resolveProjectToolScope?: import("../tool/executor/types.js").ToolExecutorOptions["resolveProjectToolScope"];
+  lspPort?: AgentRuntimeDeps["lspPort"];
+  projectLspAvailable?: boolean;
+  probeProjectLsp?: (
+    snapshot: import("@lcode/shared").ProjectContextSnapshot,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   projectContextForTools?: import("@lcode/shared").ProjectContextSnapshot;
   turnDirectoryInstructions?: import("./methods/turn-directory-instructions.js").TurnDirectoryInstructions;
   imageProcessorPort?: ImageProcessorPort;

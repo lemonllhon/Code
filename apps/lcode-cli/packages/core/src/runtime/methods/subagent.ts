@@ -109,6 +109,7 @@ export function createDefaultSubagentPort(
     },
     getAllowedTools: () => {
       return buildExploreAllowedTools({
+        includeLsp: this.registry.has("LSP"),
         embeddedSearchEnabled: resolveSubagentEmbeddedSearchEnabled(),
       });
     },
@@ -197,16 +198,14 @@ export function createDefaultSubagentPort(
       const childProjectMemoryAvailable = Boolean(
         childMemoryRoot && childFileSystemPort?.projectMemory,
       );
-      const childToolDisallowlist = childProjectMemoryAvailable
-        ? this.config.toolDisallowlist
-        : [
-            ...new Set([
-              ...(this.config.toolDisallowlist ?? []),
-              MEMORY_SEARCH_TOOL_NAME,
-              MEMORY_HISTORY_TOOL_NAME,
-              MEMORY_REVIEW_TOOL_NAME,
-            ]),
-          ];
+      // 自定义 profile 能显式列出 LSP，远端还可单独探测能力，必须把父会话的限制传到子任务。
+      const childToolDisallowlist = [
+        ...(this.config.toolDisallowlist ?? []),
+        ...(this.registry.has("LSP") ? [] : ["LSP"]),
+        ...(childProjectMemoryAvailable
+          ? []
+          : [MEMORY_SEARCH_TOOL_NAME, MEMORY_HISTORY_TOOL_NAME, MEMORY_REVIEW_TOOL_NAME]),
+      ];
       const childMcpAccess = await resolveSubagentMcpAccess.call(
         this,
         request,
@@ -454,6 +453,7 @@ export function createDefaultSubagentPort(
                 : undefined,
               resolveGitContext: this.resolveGitContext,
               resolveGitAccount: this.resolveGitAccount,
+              lspPort: this.registry.has("LSP") ? deps.lspPort : undefined,
               fileSystemPort: childFileSystemPort,
               // Explore 子运行时会暴露 WebFetch，但之前没有继承主 runtime 的
               // HTTP client port，导致工具在真正发请求前抛出配置错误，而不是网络请求失败。

@@ -7,6 +7,7 @@ export const EXPLORE_AGENT_ALLOWED_TOOLS = [
   "Glob",
   "Grep",
   "Outline",
+  "LSP",
   "Read",
   "WebFetch",
   "WebSearch",
@@ -21,6 +22,7 @@ export const EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS = [
   "Glob",
   "Grep",
   "Outline",
+  "LSP",
   "Read",
   "WebFetch",
   "WebSearch",
@@ -31,6 +33,7 @@ const EXPLORE_AGENT_DESCRIPTION_TOOL_PRIORITY = [
   "Glob",
   "Grep",
   "Outline",
+  "LSP",
   "Read",
   "Bash",
   "BashBatch",
@@ -44,16 +47,19 @@ const EXPLORE_AGENT_DESCRIPTION_TOOL_PRIORITY_SET = new Set<ExploreAgentAllowedT
 
 export function buildExploreAllowedTools(
   options: {
+    includeLsp?: boolean;
     embeddedSearchEnabled?: boolean;
   } = {},
 ): readonly ExploreAgentAllowedTool[] {
-  return options.embeddedSearchEnabled
+  const tools = options.embeddedSearchEnabled
     ? EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS
     : EXPLORE_AGENT_ALLOWED_TOOLS;
+  return options.includeLsp ? tools : tools.filter((tool) => tool !== "LSP");
 }
 
 export function formatExploreAllowedToolsForAgentDescription(
   options: {
+    includeLsp?: boolean;
     embeddedSearchEnabled?: boolean;
   } = {},
 ): string {

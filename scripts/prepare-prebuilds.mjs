@@ -39,6 +39,7 @@ import {
   computeDeterministicSourceSha256 as computeComponentSourceSha256,
   packSourceAsDeterministicTarGzip as packComponentSourceAsArchive,
 } from "./deterministic-tar-archive.mjs";
+import { copyLanguageServers, languageServerRequiredPaths } from "./language-server-assets.mjs";
 import { runCommand } from "./spawn-command.mjs";
 
 export { computeComponentSourceSha256, packComponentSourceAsArchive };
@@ -595,7 +596,7 @@ function stageRemoteOfficialPlugins(glmDir) {
 // 远端部署时已经有一份独立 node（跑 lcode-server.cjs），agent 复用它执行 lcode.cjs 即可，
 // 不必再为每个平台准备一份内嵌 node 的 SEA 二进制。lcode.cjs 跨平台同一份，逐平台只是放进各自的
 // glm/<platform> 组件目录，保持现有 manifest 组件结构不变。
-function stageRemoteAgentBundles() {
+async function stageRemoteAgentBundles() {
   console.log("==> Building lcode-cli bundle for remote agents");
   // 复用桌面同款构建脚本（turbo build:desktop-agent --filter=@lcode/cli），命中缓存时几乎瞬时。
   runCommand(process.execPath, [join(rootDir, "scripts/build-desktop-agent-cli.mjs")], {
@@ -617,6 +618,7 @@ function stageRemoteAgentBundles() {
     rmSync(glmDir, { recursive: true, force: true });
     mkdirSync(glmDir, { recursive: true });
     copyFileSync(cliBundlePath, join(glmDir, "lcode.cjs"));
+    await copyLanguageServers(dirname(cliBundlePath), glmDir);
     stageRemoteOfficialPlugins(glmDir);
     console.log(`  [ok] mock-cdn glm/${platformKey}/lcode.cjs`);
   }
@@ -934,7 +936,7 @@ export function buildRemoteComponentRequiredPaths(componentId, platformKey) {
     case "glm":
       // GLM 现在是编译产物 lcode.cjs（跨平台同一份），远端用已部署的 node 执行它。
       // 复用时还要确认官方插件 seed 资源完整，否则旧 release 会继续产出 0 builtin plugin 的远端资源包。
-      return ["lcode.cjs", ...remoteOfficialPluginRequiredPaths];
+      return ["lcode.cjs", ...languageServerRequiredPaths, ...remoteOfficialPluginRequiredPaths];
     case "bfs":
       return ["bfs"];
     case "ripgrep":
@@ -1208,7 +1210,7 @@ async function main() {
   buildServerBundle();
   copyServerBundle();
   copyNodePtyPrebuilds();
-  stageRemoteAgentBundles();
+  await stageRemoteAgentBundles();
   await prepareRemoteNativeSearchTools();
   await prepareRemoteExecdTools();
   for (const platformKey of remotePlatforms) {

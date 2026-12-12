@@ -144,7 +144,10 @@ export function resolveAppRuntimeConfig(input: {
     // 回落：那个键的既有语义是“免审批清单”，把它投影到注册面会让老配置里
     // 只写了几个 allowedTools 的用户突然丢失其余全部工具。
     toolAllowlist: options.runtimeConfig?.toolAllowlist,
-    toolDisallowlist: options.runtimeConfig?.toolDisallowlist,
+    // Explore 使用独立权限服务，用户对 LSP 的显式禁用需要在远端探测和子任务派发前生效。
+    toolDisallowlist: configResult.config.permission.disallowedTools.includes("LSP")
+      ? [...new Set([...(options.runtimeConfig?.toolDisallowlist ?? []), "LSP"])]
+      : options.runtimeConfig?.toolDisallowlist,
     embeddedSearchBackend:
       options.runtimeConfig?.embeddedSearchBackend ??
       resolveDefaultEmbeddedSearchBackend({

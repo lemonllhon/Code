@@ -32,6 +32,11 @@ function makeTool(
   };
 }
 
+test("LSP is counted as one semantic search in the main conversation", () => {
+  const model = buildConversationExecutionCardModel([makeTool(1, "LSP", "success")]);
+  assert.deepEqual(model.categories, [{ key: "search", count: 1 }]);
+});
+
 test("L13: buildConversationExecutionCardModel aggregates step counts, tool categories, and latest TodoWrite plan", () => {
   const rows = [
     makeTool(1, "TodoWrite", "success", {

@@ -82,9 +82,9 @@ import {
   runtimeEnvironmentGarbageCollectionResultSchema,
 } from "../domains/runtime-environment/runtimeEnvironment.js";
 export * from "../domains/workspace-git/worktreeExecution.js";
+export * from "../domains/workspace-git/lsp.js";
 export * from "../domains/workspace-git/worktreeCreation.js";
-// 新会话命名沿 executionIntentSchema / executionSetPrepareExecutionParamsSchema 严格校验，
-// baseRef(s) 始终是起点，branchName(s) 只指定待创建分支；旧端缺省继续自动命名。
+// 新会话严格校验 executionIntentSchema 和 executionSetPrepareExecutionParamsSchema，baseRef(s) 只表达起点。
 export * from "../domains/workspace-git/worktreeIntegration.js";
 // 审核编辑状态由 Host Git RPC 所有；共享严格校验，不进入 Agent 会话队列。
 export * from "../domains/workspace-git/gitReviewWorkspace.js";
@@ -3756,7 +3756,7 @@ export type LCodeAutomationDeleteProtocolResult = z.infer<typeof lcodeAutomation
 // 不暴露 serverTicketId（跨边界禁带）。
 // model 白名单预校失败复用 client_validation 分类 + errorCode "model_not_allowed"，不扩分类枚举。
 export const lcodeProtocolMethods = {
-  projectNative: "project/native", // execution/supportsConfirmedBatch 通过此 RPC 预检目标。
+  projectNative: "project/native", // 目标端批次预检、LSP 能力查询和只读导航。
   projectRouteNative: "project/routeNative",
   runtimeCapabilities: "runtime/capabilities",
   computerUseOperationEvent: "computer-use/operation-event",

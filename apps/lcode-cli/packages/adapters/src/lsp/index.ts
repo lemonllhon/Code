@@ -1,0 +1,342 @@
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import type { LspManager, LspQuery } from "@lcode/contracts";
+import type { LspOperation, LspResult, LspServer } from "@lcode/shared";
+import { LanguageConnection } from "./connection.js";
+import { isRecord, LspError, malformed, readSource, translateResult } from "./documents.js";
+
+const MAX_SERVERS = 2;
+const MAX_WAITING = 8;
+const IDLE_MS = 300_000;
+const INITIALIZE_MS = 15_000;
+const REQUEST_MS = 30_000;
+const TOOL_MS = 60_000;
+const operations: Record<LspOperation, { method: string; capability: string }> = {
+  goToDefinition: { method: "textDocument/definition", capability: "definitionProvider" },
+  goToImplementation: {
+    method: "textDocument/implementation",
+    capability: "implementationProvider",
+  },
+  findReferences: { method: "textDocument/references", capability: "referencesProvider" },
+  hover: { method: "textDocument/hover", capability: "hoverProvider" },
+};
+const unavailable = () =>
+  new LspError(
+    "unavailable",
+    "No language server is available for this file. Use Outline, Grep or Read on the same target.",
+  );
+const busy = () => new LspError("busy", "Language servers are busy. Try again later.");
+const changed = () =>
+  new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
+
+export interface InstalledLspServer extends LspServer {
+  tsserverPath?: string;
+  reuse?: boolean;
+}
+
+async function initialize(
+  connection: LanguageConnection,
+  signal: AbortSignal,
+  server: InstalledLspServer,
+) {
+  const { workspaceFolders } = connection;
+  const response = await connection.request(
+    "initialize",
+    {
+      processId: process.pid,
+      rootUri: workspaceFolders[0]!.uri,
+      workspaceFolders,
+      capabilities: {
+        general: { positionEncodings: ["utf-16"] },
+        workspace: { configuration: true, workspaceFolders: true },
+        textDocument: {
+          definition: { linkSupport: true },
+          implementation: { linkSupport: true },
+          hover: { contentFormat: ["plaintext", "markdown"] },
+        },
+      },
+      initializationOptions: {
+        disableAutomaticTypingAcquisition: true,
+        ...(server.tsserverPath
+          ? { tsserver: { path: server.tsserverPath, useSyntaxServer: "never" } }
+          : {}),
+      },
+    },
+    AbortSignal.any([signal, AbortSignal.timeout(INITIALIZE_MS)]),
+  );
+  if (!isRecord(response) || !isRecord(response.capabilities)) return malformed();
+  const caps = response.capabilities;
+  if (caps.positionEncoding !== undefined && caps.positionEncoding !== "utf-16")
+    throw new LspError("unsupported_encoding", "The server must support UTF-16 coordinates.");
+  const sync = caps.textDocumentSync;
+  if (sync !== 1 && sync !== 2 && !(isRecord(sync) && sync.openClose === true))
+    throw new LspError(
+      "unsupported_operation",
+      "The server must support opening and closing documents.",
+    );
+  connection.notify("initialized", {});
+  return caps;
+}
+
+type Job = {
+  request: LspQuery;
+  signal: AbortSignal;
+  resolve: (value: LspResult) => void;
+  reject: (error: unknown) => void;
+  abort: () => void;
+};
+
+class ServerSlot {
+  private connection?: LanguageConnection;
+  private capabilities: Record<string, unknown> = {};
+  private version = 0;
+  private generation = 0;
+  private loadedGeneration = -1;
+  private readonly stopped = new AbortController();
+  private readonly queue: Job[] = [];
+  private active?: Promise<void>;
+  private idleTimer?: NodeJS.Timeout;
+  private closing?: Promise<void>;
+  lastUsed = performance.now();
+  constructor(
+    readonly server: InstalledLspServer,
+    readonly root: string,
+    readonly trustedRoot: string | undefined,
+    private readonly evict: () => void,
+  ) {}
+
+  get stoppedAccepting() {
+    return this.stopped.signal.aborted;
+  }
+
+  get idle() {
+    return !this.active && !this.closing;
+  }
+  invalidate() {
+    this.generation++;
+  }
+
+  query(request: LspQuery, external?: AbortSignal): Promise<LspResult> {
+    if (this.queue.length >= MAX_WAITING) return Promise.reject(busy());
+    const signals = [this.stopped.signal, AbortSignal.timeout(TOOL_MS)];
+    if (external) signals.push(external);
+    const signal = AbortSignal.any(signals);
+    signal.throwIfAborted();
+    clearTimeout(this.idleTimer);
+    return new Promise((resolve, reject) => {
+      const job: Job = {
+        request,
+        signal,
+        resolve,
+        reject,
+        abort: () => {
+          const at = this.queue.indexOf(job);
+          if (at !== -1) this.queue.splice(at, 1);
+          reject(signal.reason);
+        },
+      };
+      signal.addEventListener("abort", job.abort, { once: true });
+      this.queue.push(job);
+      this.pump();
+    });
+  }
+
+  private pump() {
+    if (this.active || this.stopped.signal.aborted) return;
+    const job = this.queue.shift();
+    if (!job) {
+      this.lastUsed = performance.now();
+      this.idleTimer = setTimeout(this.evict, IDLE_MS);
+      this.idleTimer.unref();
+      return;
+    }
+    job.signal.removeEventListener("abort", job.abort);
+    // Pyright 在外部修改依赖后仍会返回旧类型。未验证文件监视的服务每次查询后释放。
+    this.active = this.run(job)
+      .finally(async () => {
+        if (this.server.reuse === false) await this.disconnect();
+      })
+      .finally(() => {
+        this.active = undefined;
+        this.pump();
+      })
+      .then(job.resolve, job.reject);
+  }
+
+  private async run({ request, signal }: Job): Promise<LspResult> {
+    const generation = this.generation;
+    const source = await readSource(request, signal, this.trustedRoot);
+    if (this.loadedGeneration !== generation || this.connection?.failure) await this.disconnect();
+    const reused = Boolean(this.connection);
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      if (generation !== this.generation) throw changed();
+      try {
+        if (!this.connection) {
+          this.connection = await LanguageConnection.start(this.server, source.root, signal);
+          this.capabilities = await initialize(this.connection, signal, this.server);
+          this.loadedGeneration = generation;
+        }
+        signal.throwIfAborted();
+        if (generation !== this.generation) throw changed();
+        const { method, capability } = operations[request.operation];
+        if (this.capabilities[capability] !== true && !isRecord(this.capabilities[capability]))
+          throw new LspError(
+            "unsupported_operation",
+            "The selected language server does not support this operation.",
+          );
+        const { uri, text } = source;
+        const languageId = this.server.extensions[extname(request.filePath).toLowerCase()];
+        this.connection.notify("textDocument/didOpen", {
+          textDocument: { uri, text, languageId, version: ++this.version },
+        });
+        const connection = this.connection;
+        const value = await connection
+          .request(
+            method,
+            {
+              textDocument: { uri },
+              position: request.position,
+              ...(request.operation === "findReferences"
+                ? { context: { includeDeclaration: true } }
+                : {}),
+            },
+            AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
+          )
+          .finally(() => {
+            if (!connection.failure)
+              connection.notify("textDocument/didClose", { textDocument: { uri } });
+          });
+        const output = await translateResult(request.operation, value, source.root, signal);
+        await this.validateSource(request, source, generation, signal);
+        return output;
+      } catch (error) {
+        if (
+          error instanceof LspError &&
+          error.code === "unsupported_operation" &&
+          this.loadedGeneration === generation
+        )
+          throw error;
+        await this.disconnect();
+        signal.throwIfAborted();
+        if (error instanceof Error && error.name === "TimeoutError")
+          throw new LspError("timeout", "Language server request timed out.");
+        if (
+          !reused ||
+          attempt !== 0 ||
+          !(error instanceof LspError && error.code === "server_exited")
+        )
+          throw error;
+        // 只读恢复也必须绑定原文件版本与实例代次，不能沿用切换后的目标。
+        await this.validateSource(request, source, generation, signal);
+      }
+    }
+  }
+
+  private async validateSource(
+    request: LspQuery,
+    source: Awaited<ReturnType<typeof readSource>>,
+    generation: number,
+    signal: AbortSignal,
+  ) {
+    const latest = await readSource(request, signal, this.trustedRoot).catch(() => {
+      signal.throwIfAborted();
+      throw changed();
+    });
+    signal.throwIfAborted();
+    if (generation !== this.generation || latest.uri !== source.uri || latest.text !== source.text)
+      throw changed();
+  }
+
+  private async disconnect() {
+    this.loadedGeneration = -1;
+    await this.connection?.close();
+    this.connection = undefined;
+  }
+
+  close() {
+    clearTimeout(this.idleTimer);
+    this.stopped.abort(unavailable());
+    this.closing ??= Promise.resolve(this.active)
+      .then(() => this.disconnect())
+      .catch((error) => {
+        this.closing = undefined;
+        throw error;
+      });
+    return this.closing;
+  }
+}
+
+export function createLspManager(
+  servers: readonly InstalledLspServer[],
+  trustedRootFor?: (workspaceRoot: string) => string | undefined,
+): LspManager {
+  const slots = new Map<string, ServerSlot>();
+  const providers = new Map<string, InstalledLspServer>();
+  const ids = new Set<string>();
+  for (const server of servers) {
+    if (!isAbsolute(server.command) || ids.has(server.id)) throw unavailable();
+    ids.add(server.id);
+    for (const extension of Object.keys(server.extensions)) {
+      if (providers.has(extension)) throw unavailable();
+      providers.set(extension, server);
+    }
+  }
+  let closed = false;
+  async function remove(key: string, slot: ServerSlot) {
+    await slot.close();
+    if (slots.get(key) === slot) slots.delete(key);
+  }
+  return {
+    async query(request, options) {
+      const root = resolve(request.workspaceRoot);
+      const server = providers.get(extname(request.filePath).toLowerCase());
+      const trustedRoot = trustedRootFor?.(root);
+      if (trustedRootFor && !trustedRoot)
+        throw new LspError("permission_denied", "The workspace root is not trusted.");
+      if (!server || !isAbsolute(request.workspaceRoot)) throw unavailable();
+      const key = JSON.stringify([
+        request.workspaceIdentity?.trim() || root,
+        root,
+        request.remoteSessionId,
+        server.id,
+      ]);
+      for (;;) {
+        options?.signal?.throwIfAborted();
+        if (closed) throw unavailable();
+        const current = slots.get(key);
+        if (current?.stoppedAccepting) {
+          await remove(key, current);
+          continue;
+        }
+        if (current) return current.query(request, options?.signal);
+        if (slots.size >= MAX_SERVERS) {
+          const victim = [...slots]
+            .filter(([, slot]) => slot.idle)
+            .sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
+          if (!victim) throw busy();
+          await remove(...victim);
+          continue;
+        }
+        const slot = new ServerSlot(server, root, trustedRoot, () => {
+          void remove(key, slot).catch(() => {});
+        });
+        slots.set(key, slot);
+        return slot.query(request, options?.signal);
+      }
+    },
+    invalidate(workspaceRoot) {
+      const root = workspaceRoot && resolve(workspaceRoot);
+      const canonical = root && trustedRootFor?.(root);
+      for (const slot of slots.values()) {
+        if (!root || !relative(slot.root, root) || (canonical && canonical === slot.trustedRoot))
+          slot.invalidate();
+      }
+    },
+    async close() {
+      closed = true;
+      const results = await Promise.allSettled([...slots].map(([key, slot]) => remove(key, slot)));
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) throw failure.reason;
+    },
+  };
+}

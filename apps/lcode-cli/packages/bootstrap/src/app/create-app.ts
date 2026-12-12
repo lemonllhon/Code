@@ -10,7 +10,7 @@ import { isRemoteWorkspaceIdentity } from "@lcode/shared";
 import { scheduleStartupLogRetentionCleanup } from "../log-retention.js";
 import { createRuntimeAiSdkModelExecutionConfig } from "../model-config.js";
 import { createModelAdapter } from "../model-factory.js";
-import { createAppAdapters } from "./app-adapters.js";
+import { createAppAdapters, type AppAdapters } from "./app-adapters.js";
 import { prepareAppConfiguration } from "./app-configuration.js";
 import { createAppDynamicWorkflowPort } from "./app-dynamic-workflow.js";
 import { createAppFacade } from "./app-facade.js";
@@ -59,8 +59,7 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
   let ownedModelAdapter: ReturnType<typeof createModelAdapter> | undefined;
   let workflowExecutionOwner: WorkflowJournalOwnerLease | undefined;
   let closeOwnedStartupStore: (() => void) | undefined;
-  let closeOwnedStartupExecution: (() => void | Promise<void>) | undefined;
-  let closeOwnedStartupMcp: (() => void | Promise<void>) | undefined;
+  let owned: AppAdapters | undefined;
   let constructedRuntime: AgentRuntime | undefined;
   try {
     const configuration = await prepareAppConfiguration(startup);
@@ -123,14 +122,12 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
       runtimeConfig,
       getRuntime,
     });
-    const adapters = createAppAdapters(startup, {
+    const adapters = await createAppAdapters(startup, {
       ...configuration,
       configuredMcpServers,
       runtimeConfig,
     });
-    if (adapters.ownsExecutionPort)
-      closeOwnedStartupExecution = () => adapters.executionPort.close?.();
-    if (adapters.ownsMcpPort) closeOwnedStartupMcp = () => adapters.mcpPort?.close();
+    owned = adapters;
     const nativeLeases = new Map<string, import("@lcode/shared").ProjectNativeRequest>();
     const projectNativeCall: typeof options.projectNativeCall = options.projectNativeCall
       ? async (request) => {
@@ -290,6 +287,7 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
       sessionMailboxPort,
       logger,
       executionPort,
+      lspPort: adapters.lspPort,
       workspaceHookAdmission: workspaceHookRuntimeSecurity?.admission,
       workspaceHookSnapshot: workspaceHookRuntimeSecurity?.snapshot,
       browserControlPort,
@@ -384,8 +382,9 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
         () => providerModelRuntime?.dispose(),
         () => modelTelemetry.shutdown(),
         ownedNodeReplBrowserBroker ? () => ownedNodeReplBrowserBroker!.close() : undefined,
-        closeOwnedStartupExecution,
-        closeOwnedStartupMcp,
+        owned?.closeOwnedLsp,
+        owned?.ownsExecutionPort ? () => owned?.executionPort.close?.() : undefined,
+        owned?.ownsMcpPort ? () => owned?.mcpPort?.close() : undefined,
         constructedRuntime
           ? async () => {
               constructedRuntime!.beginShutdown();

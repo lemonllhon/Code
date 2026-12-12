@@ -2,7 +2,7 @@
 import { LCODE_AGENT_PROVIDER, resolveLCodeRuntimeEnv } from "@lcode/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm } from "node:fs/promises";
+import { cp, lstat, mkdtemp, readdir, readFile, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { IRemoteBackend } from "@lcode/server/remote/backend.js";
@@ -97,6 +97,25 @@ function resolveDevelopmentAgentBundle(): {
   return found ? { repoRoot: found.rootDir, localBundlePath: found.path } : null;
 }
 
+// 同一份资源清单参与开发包哈希和实际上传，避免缓存命中残缺目录。
+async function* developmentPackageFiles(repoRoot: string): AsyncGenerator<[string, string]> {
+  const dist = join(repoRoot, dirname(DEV_AGENT_BUNDLE_RELATIVE_PATH));
+  const servers = join(dist, "packages", "language-servers");
+  await assertDevelopmentOfficialPluginRequiredAssets(servers, "language-servers");
+  yield [servers, "language-servers"];
+  for (const packageName of REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES) {
+    // 插件迁入 plugins 后，旧 packages 路径会阻断整个开发态 Agent 上传。
+    const directory = packageName === "node-repl-host" ? "packages" : "plugins";
+    const root = join(repoRoot, "apps", "lcode-cli", directory, packageName);
+    await assertDevelopmentOfficialPluginRequiredAssets(root, packageName);
+    const entries = new Set(await readdir(root));
+    for (const member of REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS) {
+      const source = join(root, member);
+      if (entries.has(member)) yield [source, `${packageName}/${member}`];
+    }
+  }
+}
+
 async function computeDevelopmentAgentAssetsSha256(params: {
   localBundlePath: string;
   repoRoot: string;
@@ -104,31 +123,10 @@ async function computeDevelopmentAgentAssetsSha256(params: {
   const hash = createHash("sha256");
   hash.update("bundle:lcode.cjs\n");
   hash.update(await readFile(params.localBundlePath));
-  for (const packageName of REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES) {
-    const packageRoot = join(params.repoRoot, "apps", "lcode-cli", "packages", packageName);
-    hash.update(`plugin:${packageName}\n`);
-    await hashDevelopmentOfficialPluginPackage(hash, packageRoot, packageName);
+  for await (const [source, member] of developmentPackageFiles(params.repoRoot)) {
+    await hashLocalPath(hash, source, member);
   }
   return hash.digest("hex");
-}
-
-async function hashDevelopmentOfficialPluginPackage(
-  hash: ReturnType<typeof createHash>,
-  packageRoot: string,
-  packageName: string,
-): Promise<void> {
-  const manifestPath = join(packageRoot, ".lcode-plugin", "plugin.json");
-  if (!existsSync(manifestPath)) {
-    throw new Error(`[lcode-agent-deploy] missing official plugin manifest: ${manifestPath}`);
-  }
-  assertDevelopmentOfficialPluginRequiredAssets(packageRoot, packageName);
-
-  for (const topLevelPath of REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS) {
-    const sourcePath = join(packageRoot, topLevelPath);
-    if (existsSync(sourcePath)) {
-      await hashLocalPath(hash, sourcePath, `${packageName}/${topLevelPath}`);
-    }
-  }
 }
 
 async function hashLocalPath(
@@ -161,16 +159,16 @@ async function hashLocalPath(
   hash.update(await readFile(filePath));
 }
 
-function assertDevelopmentOfficialPluginRequiredAssets(
+async function assertDevelopmentOfficialPluginRequiredAssets(
   packageRoot: string,
   packageName: string,
-): void {
+): Promise<void> {
   const packagePrefix = `${packageName}/`;
   for (const requiredRelativePath of REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS) {
     if (!requiredRelativePath.startsWith(packagePrefix)) continue;
     const localRelativePath = requiredRelativePath.slice(packagePrefix.length);
     const requiredPath = join(packageRoot, ...localRelativePath.split("/"));
-    if (!existsSync(requiredPath)) {
+    if (!(await lstat(requiredPath).catch(() => undefined))?.isFile()) {
       throw new Error(
         `[lcode-agent-deploy] missing official plugin required asset: ${requiredPath}`,
       );
@@ -252,25 +250,8 @@ async function stageDevelopmentOfficialPluginPackages(params: {
   repoRoot: string;
   packagesDir: string;
 }): Promise<void> {
-  await mkdir(params.packagesDir, { recursive: true });
-  for (const packageName of REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES) {
-    const sourceRoot = join(params.repoRoot, "apps", "lcode-cli", "packages", packageName);
-    const manifestPath = join(sourceRoot, ".lcode-plugin", "plugin.json");
-    if (!existsSync(manifestPath)) {
-      throw new Error(`[lcode-agent-deploy] missing official plugin manifest: ${manifestPath}`);
-    }
-    assertDevelopmentOfficialPluginRequiredAssets(sourceRoot, packageName);
-
-    const targetRoot = join(params.packagesDir, packageName);
-    await mkdir(targetRoot, { recursive: true });
-    for (const topLevelPath of REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS) {
-      const sourcePath = join(sourceRoot, topLevelPath);
-      if (existsSync(sourcePath)) {
-        await cp(sourcePath, join(targetRoot, topLevelPath), {
-          recursive: true,
-        });
-      }
-    }
+  for await (const [source, member] of developmentPackageFiles(params.repoRoot)) {
+    await cp(source, join(params.packagesDir, member), { recursive: true });
   }
 }
 

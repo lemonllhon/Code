@@ -1,3 +1,5 @@
+import { loadUserLsp, type UserLspManager } from "@lcode/adapters/lsp";
+import { withLspInvalidation } from "../app/lsp-execution.js";
 import { z } from "zod";
 import { createGitCredentialExecutionPort } from "../app/git-credential-execution.js";
 import {
@@ -10,6 +12,9 @@ import { createDaemonExecutionAdapter } from "@lcode/adapters/exec";
 import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
 import {
   projectNativeRequestSchema,
+  lspQuerySchema,
+  lspResultSchema,
+  lspCapabilitiesSchema,
   directoryInstructionTargetSchema,
   encodeProjectNativeValue,
   decodeProjectNativeValue,
@@ -50,13 +55,16 @@ const execMethods = new Set([
 /** 目标 Agent 的资源端口；不创建会话、模型、输入队列或第二个 runtime。 */
 export class ProjectNativeServer {
   private closed = false;
+  private readonly retiredOwners = new Set<string>();
   private readonly owners = new Map<
     string,
     {
+      lsp?: Promise<UserLspManager | undefined>;
+      manager?: UserLspManager;
+      cleanup?: Promise<void>;
       fs: FileSystemPort;
       exec: ExecutionPort;
       calls: Map<string, AbortController>;
-      closing?: boolean;
     }
   >();
   constructor(
@@ -65,6 +73,7 @@ export class ProjectNativeServer {
       ownerId: string,
       request: Omit<GitCredentialRequest, "workspace" | "sessionId">,
     ) => Promise<GitCredentialResult>,
+    private readonly loadLsp: () => Promise<UserLspManager | undefined> = loadUserLsp,
   ) {}
   async call(input: unknown) {
     const envelope = z
@@ -83,21 +92,19 @@ export class ProjectNativeServer {
       return null;
     }
     if (operation.method === "close") {
-      if (owner) {
-        owner.closing = true;
-        for (const controller of owner.calls.values()) controller.abort();
-        await owner.exec.close?.();
-        if (this.owners.get(ownerId) === owner) this.owners.delete(ownerId);
-      }
+      // 同一 owner 的关闭可能早于迟到的查询到达。只保留 ID，防止它重新分配端口。
+      this.retiredOwners.add(ownerId);
+      await this.closeOwner(ownerId);
       return null;
     }
-    if (owner?.closing) throw new Error("Project native resource owner is closing");
+    if (this.retiredOwners.has(ownerId)) throw new Error("Project native resource owner is closed");
     if (operation.port === "execution" && operation.method === "supportsConfirmedBatch")
       return true;
     if (!owner) {
-      const baseExec = createDaemonExecutionAdapter({
+      const execution = createDaemonExecutionAdapter({
         workspaceRoot: workspace.workspacePath,
       });
+      const baseExec = withLspInvalidation(execution, () => owner?.manager?.invalidate());
       owner = {
         fs: createNodeFileSystemAdapter({
           onPathsMutated: (paths) => baseExec.invalidatePaths?.(paths),
@@ -113,7 +120,8 @@ export class ProjectNativeServer {
       this.owners.set(ownerId, owner);
     }
     const allowed = operation.port === "filesystem" ? fsMethods : execMethods;
-    if (!allowed.has(operation.method)) throw new Error("Unsupported project native operation");
+    if (operation.port !== "lsp" && !allowed.has(operation.method))
+      throw new Error("Unsupported project native operation");
     const args = operation.args.map(decodeProjectNativeValue);
     const payload = args[0];
     if (
@@ -158,6 +166,32 @@ export class ProjectNativeServer {
     if (owner.calls.has(callId)) throw new Error("Duplicate native call id");
     owner.calls.set(callId, controller);
     try {
+      if (operation.port === "lsp") {
+        const manager = await (owner.lsp ??= this.loadLsp());
+        controller.signal.throwIfAborted();
+        owner.manager = manager;
+        if (operation.method === "capabilities")
+          return encodeProjectNativeValue(
+            lspCapabilitiesSchema.parse({
+              version: 1,
+              extensions: manager?.extensionsFor(workspace.workspacePath) ?? [],
+            }),
+          );
+        if (!manager)
+          throw Object.assign(new Error("LSP unavailable on target"), { code: "unavailable" });
+        const query = lspQuerySchema.parse(payload);
+        const result = await manager.query(
+          {
+            ...query,
+            workspaceRoot: workspace.workspacePath,
+            workspaceIdentity: workspace.workspaceIdentity,
+            remoteSessionId: workspace.remoteSessionId,
+          },
+          { signal: controller.signal },
+        );
+        controller.signal.throwIfAborted();
+        return encodeProjectNativeValue(lspResultSchema.parse(result));
+      }
       if (operation.port === "filesystem" && operation.method === "inspectInstructions") {
         const { path } = directoryInstructionTargetSchema.parse(payload);
         return encodeProjectNativeValue(
@@ -203,6 +237,15 @@ export class ProjectNativeServer {
       return encodeProjectNativeValue(value);
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
+      if (operation.port === "lsp") {
+        const code =
+          "code" in failure &&
+          typeof failure.code === "string" &&
+          /^[a-z_]{1,48}$/.test(failure.code)
+            ? failure.code
+            : "protocol_error";
+        return { $nativeFailure: true, code, message: "Target LSP " + code };
+      }
       return encodeProjectNativeValue({
         $nativeFailure: true,
         name: failure.name,
@@ -213,16 +256,30 @@ export class ProjectNativeServer {
       owner.calls.delete(callId);
     }
   }
+  private closeOwner(id: string) {
+    const owner = this.owners.get(id);
+    if (!owner) return;
+    if (owner.cleanup) return owner.cleanup;
+    for (const controller of owner.calls.values()) controller.abort();
+    // 同一目标上的多个成员会并发释放相同 owner，所有调用共享一次清理并保留失败重试。
+    owner.cleanup = Promise.allSettled([
+      Promise.resolve().then(() => owner.exec.close?.()),
+      owner.lsp?.then((manager) => manager?.close()),
+    ]).then((results) => {
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) {
+        owner.cleanup = undefined;
+        throw failure.reason;
+      }
+      this.owners.delete(id);
+    });
+    return owner.cleanup;
+  }
+
   async close(): Promise<void> {
     this.closed = true;
-    const owners = [...this.owners.entries()];
     const outcomes = await Promise.allSettled(
-      owners.map(async ([id, owner]) => {
-        owner.closing = true;
-        for (const controller of owner.calls.values()) controller.abort();
-        await owner.exec.close?.();
-        if (this.owners.get(id) === owner) this.owners.delete(id);
-      }),
+      [...this.owners.keys()].map((id) => this.closeOwner(id)),
     );
     // 失败的资源仍由原 owner 持有，shutdown 重试不能因为提前清空 Map 而漏掉它。
     const failures = outcomes.filter((outcome) => outcome.status === "rejected");

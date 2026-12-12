@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import test from "node:test";
+
+test(
+  "built app-server loads offline language assets, invalidates writes and releases its owner",
+  { timeout: 60000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "lcode-lsp-bundle-"));
+    const config = join(root, ".lcode", "cli");
+    await mkdir(config, { recursive: true });
+    await writeFile(
+      join(config, "config.json"),
+      JSON.stringify({ lsp: { enabled: true, trustedRoots: [root] } }),
+    );
+    await writeFile(
+      join(root, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { strict: true } }),
+    );
+    await writeFile(join(root, "lib.ts"), "export const value = 123;");
+    await writeFile(join(root, "use.ts"), "import {value} from './lib';\nconst item = value;");
+    await writeFile(join(root, "lib.py"), "def source() -> int: return 123");
+    await writeFile(join(root, "use.py"), "from lib import source\nitem = source()");
+    const child = spawn(
+      process.execPath,
+      [resolve(import.meta.dirname, "../dist/lcode.cjs"), "app-server", "--stdio"],
+      { cwd: root, windowsHide: true, env: { ...process.env, LCODE_DATA_BASE_DIR: root } },
+    );
+    const exit = once(child, "exit");
+    t.after(async () => {
+      child.stdin.end();
+      if (child.exitCode === null) child.kill();
+      await exit;
+      await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    });
+    child.stderr.resume();
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const ownerId = "offline-bundle";
+    async function call(port, method, ...args) {
+      const id = crypto.randomUUID();
+      child.stdin.write(
+        JSON.stringify({
+          id,
+          method: "project/native",
+          params: {
+            workspace: { workspacePath: root, workspaceKey: root },
+            request: {
+              routeToken: "fixture",
+              callId: id,
+              ownerId,
+              operation: { port, method, args },
+            },
+          },
+        }) + "\n",
+      );
+      for (;;) {
+        const line = await lines.next();
+        assert.ok(!line.done, "Agent exited before replying");
+        const message = JSON.parse(line.value);
+        if (message.id !== id) continue;
+        assert.equal(message.error, undefined, JSON.stringify(message.error));
+        assert.ok(!message.result?.$nativeFailure, JSON.stringify(message.result));
+        return message.result;
+      }
+    }
+    const advertised = await call("lsp", "capabilities");
+    assert.ok(advertised.extensions.includes(".ts") && advertised.extensions.includes(".py"));
+    const hover = (filePath, line, character) =>
+      call("lsp", "query", { operation: "hover", filePath, position: { line, character } });
+    assert.match((await hover("use.ts", 1, 6)).hover.text, /123/);
+    await call("filesystem", "writeTextFile", {
+      path: join(root, "lib.ts"),
+      content: "export const value = 456;",
+    });
+    assert.match((await hover("use.ts", 1, 6)).hover.text, /456/);
+    await writeFile(join(root, "lib.ts"), "export const value = 789;");
+    const externalTs = await hover("use.ts", 1, 6);
+    assert.match((await hover("use.py", 1, 0)).hover.text, /int/);
+    await writeFile(join(root, "lib.py"), "def source() -> str: return 'new'");
+    const externalPy = await hover("use.py", 1, 0);
+    assert.match(externalTs.hover.text, /789/);
+    assert.match(externalPy.hover.text, /str/);
+    await call("execution", "close");
+    child.stdin.end();
+    assert.equal((await exit)[0], 0);
+  },
+);

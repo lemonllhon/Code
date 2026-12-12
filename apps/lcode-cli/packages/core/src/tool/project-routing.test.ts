@@ -495,3 +495,54 @@ test("remote batch cancellation after dispatch needs a terminal reply", async ()
     { code: "outcome_unknown" },
   );
 });
+
+test("LSP uses only the selected target and rejects stale replies", async () => {
+  let snapshot = fixture();
+  const routing = createProjectToolRouting({
+    ownerId: "lsp",
+    snapshot: () => snapshot,
+    call: async (request) => {
+      assert.equal(request.routeToken, "A");
+      assert.equal(request.operation.port, "lsp");
+      assert.equal(request.operation.method, "query");
+      assert.deepEqual(request.operation.args, [
+        { operation: "hover", filePath: "/app/a.ts", position: { line: 0, character: 0 } },
+      ]);
+      snapshot = structuredClone(snapshot);
+      return { operation: "hover", status: "empty", hover: null, omitted: 0, truncated: false };
+    },
+  });
+  const port = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  await assert.rejects(
+    port.query({
+      workspaceRoot: "/app",
+      filePath: "/app/a.ts",
+      position: { line: 0, character: 0 },
+      operation: "hover",
+    }),
+    /stale/i,
+  );
+});
+
+test("LSP cancellation interrupts a stalled target and uses the same call ID", async () => {
+  const snapshot = fixture();
+  const calls: ProjectNativeRequest[] = [];
+  const routing = createProjectToolRouting({
+    ownerId: "chat",
+    snapshot: () => snapshot,
+    call: async (request) => {
+      calls.push(request);
+      if (request.operation.method === "cancelCall") return null;
+      return new Promise<never>(() => {});
+    },
+  });
+  const abort = new AbortController();
+  const probe = routing.probeLsp(snapshot, abort.signal);
+  abort.abort();
+  await assert.rejects(probe, { name: "AbortError" });
+  for (const member of snapshot.members) {
+    const pair = calls.filter((call) => call.routeToken === member.routeToken);
+    assert.equal(pair.length, 2);
+    assert.equal(pair[0]!.callId, pair[1]!.callId);
+  }
+});

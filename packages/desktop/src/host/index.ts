@@ -1518,11 +1518,10 @@ const projectNativeOwner = createWindowProjectNativeRouter({
         )
       : undefined;
     try {
-      const value = await services.get(ILCodeAgentService).executeProjectNative({
-        workspacePath: endpoint.workspacePath,
-        workspaceIdentity: endpoint.workspaceIdentity,
-        request,
-      });
+      const { workspacePath, workspaceIdentity, remoteSessionId } = endpoint;
+      const value = await services
+        .get(ILCodeAgentService)
+        .executeProjectNative({ workspacePath, workspaceIdentity, remoteSessionId, request });
       // 同一次异步操作也要在返回时验证代次，旧连接的迟到结果不能成为新范围的事实。
       if (endpoint.remoteSessionId)
         windowRemoteConnectionRegistry.resolveDeviceServices(

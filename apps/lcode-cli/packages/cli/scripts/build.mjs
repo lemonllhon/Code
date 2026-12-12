@@ -15,6 +15,7 @@ import {
   BOUNDED_WORKER_BOOTSTRAP,
   BOUNDED_WORKER_COMMAND,
 } from "@lcode/shared/bounded-worker-bootstrap";
+import { buildLanguageServers } from "../../../../../scripts/language-server-assets.mjs";
 import { stageBuiltinProviderConfig } from "../../../../../scripts/builtin-provider-config.mjs";
 
 const cliRoot = resolve(import.meta.dirname, "..");
@@ -326,6 +327,7 @@ export const buildCli = async ({
     await rm(sourcemapFile, { force: true });
   }
 
+  await buildLanguageServers(cliDirectory, dirname(outfile));
   await chmod(outfile, executableFileMode);
   await stageThirdPartyNotices(resolve(cliDirectory, "dist"), resolve(rootDirectory, "../.."));
 };

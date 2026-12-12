@@ -579,11 +579,9 @@ export interface LCodeAgentStorageStartupSnapshot {
 }
 
 export interface ILCodeAgentService {
-  executeProjectNative(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    request: ProjectNativeRequest;
-  }): Promise<ProjectNativeResult>;
+  executeProjectNative(
+    params: LCodeAgentWorkspaceTarget & { request: ProjectNativeRequest },
+  ): Promise<ProjectNativeResult>;
   onDynamicProjectNativeRequest(): Event<ProjectNativeBridgeRequest>;
   respondProjectNative(params: {
     requestId: string;

@@ -3,7 +3,8 @@ import { loadEndpointEnv } from "./load-endpoint-env.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { copyLanguageServers } from "./language-server-assets.mjs";
+import { dirname, resolve } from "node:path";
 
 import {
   copyRuntimeNodeModules,
@@ -184,6 +185,7 @@ async function stageLCodePackage({ packageRoot, version }) {
     recursive: true,
   });
   await cp(agentBundle, resolve(packageRoot, "agent", "lcode.cjs"));
+  await copyLanguageServers(dirname(agentBundle), resolve(packageRoot, "agent"));
   // TUI 入口通过真正的 CLI 路径定位伴随配置；只复制 JS 会在仓库外启动失败。
   await cp(agentProvider, resolve(packageRoot, "agent/provider"), { recursive: true });
   await cp(

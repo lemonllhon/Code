@@ -21,6 +21,16 @@ export function resolveRuntimeEmbeddedSearchEnabled(runtime: AgentRuntimeInterna
   return decision.useEmbeddedSearchBranch;
 }
 
+export function resolveRuntimeLspEnabled(runtime: AgentRuntimeInternal): boolean {
+  const local = (root: string) =>
+    Boolean(runtime.lspPort && (runtime.lspPort.availableFor?.(root) ?? true));
+  const scope = runtime.projectContextForTools;
+  if (!scope) return local(runtime.workspaceRoot);
+  if (scope.members.some((member) => member.routeToken))
+    return runtime.projectLspAvailable === true;
+  return scope.members.some((member) => local(member.workspacePath));
+}
+
 export function refreshBranchAwareBuiltInTools(runtime: AgentRuntimeInternal): void {
   const embeddedSearchEnabled = resolveRuntimeEmbeddedSearchEnabled(runtime);
   // 搜索封装不代表 Shell 支持 POSIX 通配符；必须保留原生范围搜索入口。
@@ -28,6 +38,7 @@ export function refreshBranchAwareBuiltInTools(runtime: AgentRuntimeInternal): v
   registerBuiltInTools(runtime.registry, {
     resolveGitAccount: runtime.resolveGitAccount,
     bashTimeoutPolicy: runtime.config.bashTimeoutPolicy,
+    includeLsp: resolveRuntimeLspEnabled(runtime),
     includeSkill: Boolean(runtime.skillPort),
     includeToolSearch:
       runtime.config.capabilityExposure === "grouped" &&

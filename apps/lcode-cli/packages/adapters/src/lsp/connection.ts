@@ -1,0 +1,280 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { basename } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { LspServer } from "@lcode/shared";
+import { prepareBashProcessOwner, type BashProcessOwner } from "../exec/bash-process-owner.js";
+import { isRecord, LspError } from "./documents.js";
+
+const MAX_HEADER_BYTES = 8192;
+const MAX_MESSAGE_BYTES = 16_000_000;
+const SHUTDOWN_MS = 2000;
+const protocolError = () =>
+  new LspError("protocol_error", "Invalid language server protocol frame.");
+const exited = () => new LspError("server_exited", "The language server stopped responding.");
+
+// 字节边界可能落在 UTF-8 序列中间。只在完整帧到达后解码，限制头和正文各自的分配。
+export class FrameReader {
+  private header = Buffer.alloc(0);
+  private body?: Buffer;
+  private used = 0;
+
+  push(chunk: Buffer, dispatch: (value: unknown) => void) {
+    while (chunk.length) {
+      if (!this.body) {
+        const next = chunk.subarray(0, MAX_HEADER_BYTES - this.header.length);
+        const buffer = Buffer.concat([this.header, next]);
+        const at = buffer.indexOf("\r\n\r\n");
+        if (at < 0) {
+          if (buffer.length >= MAX_HEADER_BYTES) throw protocolError();
+          this.header = buffer;
+          return;
+        }
+        const lines = buffer.subarray(0, at).toString("latin1").split("\r\n");
+        const fields = lines.filter((line) => /^content-length\s*:/i.test(line));
+        const size = Number(/^content-length:\s*(\d+)\s*$/i.exec(fields[0] ?? "")?.[1]);
+        if (
+          fields.length !== 1 ||
+          !Number.isSafeInteger(size) ||
+          size <= 0 ||
+          size > MAX_MESSAGE_BYTES
+        )
+          throw protocolError();
+        chunk = chunk.subarray(at + 4 - this.header.length);
+        this.header = Buffer.alloc(0);
+        this.body = Buffer.allocUnsafe(size);
+        this.used = 0;
+      }
+      const taken = chunk.copy(this.body, this.used);
+      this.used += taken;
+      chunk = chunk.subarray(taken);
+      if (this.used === this.body.length) {
+        const body = this.body;
+        this.body = undefined;
+        dispatch(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)));
+      }
+    }
+  }
+}
+
+function childEnvironment(command: string) {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of [
+    "PATH",
+    "SystemRoot",
+    "WINDIR",
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "LANG",
+    "LC_ALL",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "XDG_CACHE_HOME",
+    "GOPATH",
+    "GOROOT",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+  ]) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  // 桌面 Agent 的 execPath 指向 Electron；缺少 Node 模式会让随包服务启动成桌面应用。
+  if (command === process.execPath && process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+  // 离线查询不能触发 Go 工具链或 Cargo 拉取缺失依赖。
+  return {
+    ...env,
+    GOPROXY: "off",
+    GOSUMDB: "off",
+    GOTOOLCHAIN: "local",
+    CARGO_NET_OFFLINE: "true",
+  };
+}
+
+type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => void };
+
+export class LanguageConnection {
+  private nextId = 1;
+  private readonly pending = new Map<number, Pending>();
+  private readonly closed: Promise<void>;
+  private stopping?: Promise<void>;
+  failure?: LspError;
+  readonly workspaceFolders;
+
+  static async start(server: LspServer, root: string, signal: AbortSignal) {
+    const owner = await prepareBashProcessOwner(process.platform);
+    try {
+      signal.throwIfAborted();
+      const child = spawn(server.command, server.args, {
+        cwd: root,
+        env: childEnvironment(server.command),
+        shell: false,
+        windowsHide: true,
+        detached: process.platform !== "win32",
+        stdio: "pipe",
+      });
+      const connection = new LanguageConnection(child, owner, root);
+      owner.attach(child);
+      return connection;
+    } catch {
+      await owner.settle();
+      signal.throwIfAborted();
+      throw new LspError("unavailable", "Could not start the configured language server.");
+    }
+  }
+
+  private constructor(
+    private readonly child: ChildProcessWithoutNullStreams,
+    private readonly owner: BashProcessOwner,
+    root: string,
+  ) {
+    this.workspaceFolders = [{ name: basename(root), uri: pathToFileURL(root).href }];
+    this.closed = new Promise((resolve) => child.once("close", () => resolve()));
+    const reader = new FrameReader();
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (this.failure) return;
+      try {
+        reader.push(chunk, (message) => this.receive(message));
+      } catch {
+        this.fail(protocolError());
+      }
+    });
+    child.stderr.resume();
+    child.once("error", () =>
+      this.fail(new LspError("unavailable", "Could not start the configured language server.")),
+    );
+    child.once("exit", () => this.fail(exited()));
+    child.stdout.once("end", () => this.fail(exited()));
+    for (const pipe of [child.stdin, child.stdout, child.stderr])
+      pipe.on("error", () => this.fail(exited()));
+  }
+
+  private fail(error: LspError) {
+    if (this.failure) return;
+    this.failure = error;
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+    if (!this.stopping) void this.close().catch(() => {});
+  }
+
+  private receive(value: unknown) {
+    if (!isRecord(value) || value.jsonrpc !== "2.0") throw protocolError();
+    const { method, id, params } = value;
+    if (typeof method === "string") {
+      if (id === undefined) return;
+      if (typeof id !== "number" && typeof id !== "string") throw protocolError();
+      let reply: unknown;
+      if (method === "workspace/workspaceFolders") reply = { id, result: this.workspaceFolders };
+      else if (
+        method === "workspace/configuration" &&
+        isRecord(params) &&
+        Array.isArray(params.items)
+      )
+        reply = { id, result: params.items.map(() => null) };
+      else if (method === "workspace/applyEdit") reply = { id, result: { applied: false } };
+      else reply = { id, error: { code: -32601, message: "Unsupported client request" } };
+      this.write(reply);
+      return;
+    }
+    const hasResult = "result" in value;
+    const hasError = "error" in value;
+    if (
+      typeof id !== "number" ||
+      !Number.isSafeInteger(id) ||
+      hasResult === hasError ||
+      (hasError &&
+        (!isRecord(value.error) ||
+          !Number.isSafeInteger(value.error.code) ||
+          typeof value.error.message !== "string"))
+    )
+      throw protocolError();
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    this.pending.delete(id);
+    if ("error" in value)
+      pending.reject(new LspError("server_error", "The language server rejected the request."));
+    else pending.resolve(value.result);
+  }
+
+  private write(payload: unknown) {
+    if (this.failure) throw this.failure;
+    const body = JSON.stringify({ jsonrpc: "2.0", ...(payload as object) });
+    const size = Buffer.byteLength(body);
+    if (size > MAX_MESSAGE_BYTES || this.child.stdin.writableLength > MAX_MESSAGE_BYTES)
+      throw protocolError();
+    try {
+      this.child.stdin.write(`Content-Length: ${size}\r\n\r\n${body}`, (error) => {
+        if (error) this.fail(exited());
+      });
+    } catch {
+      this.fail(exited());
+      throw this.failure;
+    }
+  }
+
+  notify(method: string, params?: unknown) {
+    this.write({ method, params });
+  }
+
+  async request(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
+    signal.throwIfAborted();
+    const id = this.nextId++;
+    const onAbort = () => {
+      const entry = this.pending.get(id);
+      if (!entry) return;
+      this.pending.delete(id);
+      entry.reject(signal.reason);
+      if (!this.failure) {
+        try {
+          this.notify("$/cancelRequest", { id });
+        } catch {
+          this.fail(exited());
+        }
+      }
+    };
+    try {
+      return await new Promise((resolve, reject) => {
+        this.pending.set(id, { resolve, reject });
+        signal.addEventListener("abort", onAbort, { once: true });
+        this.write({ method, id, params });
+      });
+    } finally {
+      this.pending.delete(id);
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  close(): Promise<void> {
+    this.stopping ??= Promise.resolve()
+      .then(() => this.teardown())
+      .catch((error) => {
+        this.stopping = undefined;
+        throw error;
+      });
+    return this.stopping;
+  }
+
+  private async teardown() {
+    if (!this.failure) {
+      const signal = AbortSignal.timeout(SHUTDOWN_MS);
+      try {
+        await this.request("shutdown", undefined, signal);
+        this.notify("exit");
+        this.child.stdin.end();
+        await Promise.race([
+          this.closed,
+          new Promise<void>((resolve) => {
+            if (signal.aborted) resolve();
+            else signal.addEventListener("abort", () => resolve(), { once: true });
+          }),
+        ]);
+      } catch {
+        /* 强制回收由同一 OS owner 兜底。 */
+      }
+    }
+    await this.owner.settle();
+    if (this.child.exitCode === null && this.child.signalCode === null && this.child.pid)
+      this.child.kill("SIGKILL");
+    await this.closed;
+  }
+}

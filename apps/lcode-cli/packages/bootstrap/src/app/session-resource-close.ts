@@ -11,6 +11,7 @@ type SessionCloseDeps = Pick<
   | "closeDynamicWorkflowRuns"
   | "ownsSessionStore"
   | "sessionStore"
+  | "closeOwnedLsp"
   | "ownsExecutionPort"
   | "executionPort"
   | "ownsMcpPort"
@@ -92,6 +93,7 @@ async function closeResources(
     Math.trunc(deps.sessionResourceCloseTimeoutMs ?? DEFAULT_SESSION_RESOURCE_CLOSE_TIMEOUT_MS),
   );
   const candidates: Array<[string, (() => void | Promise<void>) | undefined]> = [
+    ["lsp", deps.closeOwnedLsp],
     ["browser_session", () => deps.runtime.closeBrowserSession()],
     [
       "execution",
@@ -158,5 +160,8 @@ async function withinDeadline(
           : {}),
       },
     );
+  // LSP 仍可能持有进程树。超时保留原 work，重试时必须等待它结束才能释放 owner。
+  if (name === "lsp" && outcome.type === "pending")
+    return { type: "failed", error: new Error("LSP shutdown is still pending") };
   return outcome;
 }

@@ -33,6 +33,10 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS = [
 ] as const;
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
+  // 远端 Agent 的 packages 目录随制品整体替换，缺失任一入口须重新部署。
+  "language-servers/typescript-language-server/lib/cli.mjs",
+  "language-servers/typescript/lib/tsserver.js",
+  "language-servers/pyright/langserver.index.js",
   "plugin-creator-plugin/README.md",
   "plugin-creator-plugin/NOTICE.md",
   "plugin-creator-plugin/LICENSE",

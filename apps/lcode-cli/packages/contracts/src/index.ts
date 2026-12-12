@@ -26,6 +26,7 @@ export * from "./interfaces/session-store/context-capsule.js";
 export * from "./interfaces/session.port.js";
 export * from "./interfaces/shared.js";
 export * from "./interfaces/subagent.port.js";
+export * from "./interfaces/lsp.port.js";
 export * from "./interfaces/tool-artifact-store.port.js";
 export * from "./interfaces/tool-artifact-uri.js";
 export * from "./interfaces/tool-operation-admission.port.js";

@@ -1,5 +1,7 @@
 import { posix, win32 } from "node:path";
 import {
+  lspCapabilitiesSchema,
+  lspResultSchema,
   gitAccountOperationResultSchema,
   decodeProjectNativeValue,
   directoryInstructionSchema,
@@ -17,6 +19,7 @@ import type { ToolExecutorDeps } from "./executor/types.js";
 export const PROJECT_NATIVE_TOOLS = new Set([
   "Read",
   "Outline",
+  "LSP",
   "Write",
   "Edit",
   "Glob",
@@ -80,6 +83,8 @@ export function createProjectToolRouting(options: {
   const targets = new Map<
     string,
     {
+      lsp: NonNullable<ToolExecutorDeps["lspPort"]>;
+      probeLsp(signal: AbortSignal): Promise<boolean>;
       filesystem: FileSystemPort;
       execution: ExecutionPort;
       cwd: string;
@@ -111,7 +116,9 @@ export function createProjectToolRouting(options: {
         callId: crypto.randomUUID(),
         operation: { port, method, args: args.map(encodeProjectNativeValue) },
       };
+      const cancellation = port === "lsp" && signal ? Promise.withResolvers<never>() : undefined;
       const abort = () => {
+        cancellation?.reject(signal?.reason);
         void options
           .call({ ...request, operation: { port: "execution", method: "cancelCall", args: [] } })
           .catch(() => undefined);
@@ -121,7 +128,10 @@ export function createProjectToolRouting(options: {
         const startedAt = new Date();
         let value: unknown;
         try {
-          value = decodeProjectNativeValue(await options.call(request));
+          const response = options.call(request);
+          value = decodeProjectNativeValue(
+            await (cancellation ? Promise.race([response, cancellation.promise]) : response),
+          );
         } catch (cause) {
           // 路由请求已经交给传输层，失联不能证明目标进程未执行。
           if (port === "execution" && method === "runBatch") {
@@ -218,7 +228,31 @@ export function createProjectToolRouting(options: {
           return result;
         },
     });
+    let lspAvailable: boolean | undefined;
     existing = {
+      lsp: {
+        async query({ operation, filePath, position }, opts) {
+          const value = await invoke(
+            "lsp",
+            "query",
+            [{ operation, filePath, position }],
+            opts?.signal,
+          );
+          opts?.signal?.throwIfAborted();
+          const parsed = lspResultSchema.safeParse(value);
+          if (!parsed.success)
+            throw Object.assign(new Error("Target language service unavailable"), {
+              code: "unavailable",
+            });
+          return parsed.data;
+        },
+      },
+      async probeLsp(signal) {
+        if (lspAvailable !== undefined) return lspAvailable;
+        const result = lspCapabilitiesSchema.parse(await invoke("lsp", "capabilities", [], signal));
+        lspAvailable = result.extensions.length > 0;
+        return lspAvailable;
+      },
       filesystem,
       execution,
       cwd: member.workspacePath,
@@ -252,6 +286,15 @@ export function createProjectToolRouting(options: {
   });
   return {
     backgroundExecution,
+    async probeLsp(snapshot: ProjectContextSnapshot, signal: AbortSignal) {
+      const budget = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+      const probes = snapshot.members
+        .filter((member) => member.routeToken)
+        .map(async (member) => target(member).probeLsp(budget));
+      const results = await Promise.allSettled(probes);
+      signal.throwIfAborted();
+      return results.some((result) => result.status === "fulfilled" && result.value);
+    },
     resolve(
       toolName: string,
       input: Record<string, unknown>,
@@ -284,9 +327,12 @@ export function createProjectToolRouting(options: {
           1
         )
           throw new Error("Mixed device routing capability unavailable");
+        if (toolName === "LSP" && snapshot.members.some((candidate) => candidate.routeToken))
+          throw new Error("Missing target LSP routing capability");
         const primary = member.workspacePath === snapshot.execution.workspacePath;
         return primary
           ? {
+              ...(toolName === "LSP" ? { getWorkspaceRoot: () => member.workspacePath } : {}),
               directoryInstructionTarget,
               readFileState,
               workspaceIdentity: member.workspaceIdentity,
@@ -306,6 +352,13 @@ export function createProjectToolRouting(options: {
         directoryInstructionTarget: {
           ...directoryInstructionTarget,
           inspect: ports.inspectInstructions,
+        },
+        lspPort: {
+          async query(request, opts) {
+            const value = await ports.lsp.query(request, opts);
+            if (options.snapshot() !== snapshot) throw new Error("Stale project LSP reply");
+            return value;
+          },
         },
         fileSystemPort: ports.filesystem,
         executionPort: ports.execution,

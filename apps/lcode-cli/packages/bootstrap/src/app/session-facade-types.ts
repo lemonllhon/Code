@@ -77,6 +77,7 @@ export interface CreateSessionFacadeDeps {
   logger: Logger;
   loggerFactory: LoggerFactory;
   mcpPort?: McpPort;
+  closeOwnedLsp?: () => Promise<void>;
   ownsExecutionPort: boolean;
   ownsMcpPort: boolean;
   ownsSessionStore: boolean;

@@ -109,12 +109,14 @@ const AGENT_TOOL_OUTPUT_SCHEMA = {
  */
 function buildAgentProviderDescription(
   options: {
+    includeLsp?: boolean;
     embeddedSearchEnabled?: boolean;
     profiles?: readonly AgentProfile[];
     dynamicWorkflowEnabled?: boolean;
   } = {},
 ): string {
   const agentList = formatAgentProfilesForPrompt(options.profiles ?? [], {
+    includeLsp: options.includeLsp,
     embeddedSearchEnabled: options.embeddedSearchEnabled,
   });
 
@@ -348,6 +350,7 @@ function createTaskToolEntryFromAgent(entry: ToolEntry): ToolEntry {
 
 export function createAgentToolEntry(
   _options: {
+    includeLsp?: boolean;
     embeddedSearchEnabled?: boolean;
     profiles?: readonly AgentProfile[];
     /** 见 buildAgentProviderDescription：缺省 true，只有灰度显式关闭时才去掉工作流那一行。 */
@@ -365,6 +368,7 @@ export function createAgentToolEntry(
 
 export function createTaskToolEntry(
   options: {
+    includeLsp?: boolean;
     embeddedSearchEnabled?: boolean;
     profiles?: readonly AgentProfile[];
     /** Task 是 Agent 的兼容别名，描述整段内嵌 Agent 的，因此同一道门一起传下去。 */

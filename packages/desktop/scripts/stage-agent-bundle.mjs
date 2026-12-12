@@ -10,7 +10,8 @@
 // 误判成「代码没起作用」。两边共用这一份，dev 与打包不可能再各自漂移。
 import { copyFile, cp, mkdir, rm, stat, writeFile, readFile } from "node:fs/promises";
 import { verifyAgentBuildProvenance } from "../../../scripts/agent-build-provenance.mjs";
-import { resolve, relative, isAbsolute } from "node:path";
+import { copyLanguageServers } from "../../../scripts/language-server-assets.mjs";
+import { dirname, resolve, relative, isAbsolute } from "node:path";
 import { stageKoffiIntoBundledAgents } from "./koffi-package-assets.mjs";
 
 const AGENT_BUNDLE_SOURCE_RELATIVE = "apps/lcode-cli/packages/cli/dist/lcode.cjs";
@@ -162,6 +163,7 @@ export async function stageAgentBundle({
   await rm(glmDir, { recursive: true, force: true });
   await mkdir(glmDir, { recursive: true });
   await copyFile(cliBundlePath, stagedBundlePath);
+  await copyLanguageServers(dirname(cliBundlePath), glmDir);
   const copied = await verifyAgentBuildProvenance(repoRoot, await readFile(stagedBundlePath));
   if (copied.bundleSha256 !== provenance.bundleSha256)
     throw new Error("Agent bundle changed during staging; rebuild before packaging");

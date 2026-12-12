@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import type { LspQuery } from "@lcode/contracts";
+import { createLspManager } from "./index.js";
+
+// Standalone fixture uses byte-framed stdio with multiple responses and incoming server requests.
+const fixture = String.raw`
+const fs = require('node:fs');
+let pending = Buffer.alloc(0), open;
+function record(value) { fs.appendFileSync('events',value+'\n'); }
+function send(message) {
+  const frame = Buffer.from(JSON.stringify({jsonrpc:'2.0', ...message}));
+  process.stdout.write('Content-Length: ' + frame.length + '\r\n\r\n');
+  process.stdout.write(frame);
+}
+function handle({id,method,params,result,error}) {
+  record(method || ('client-reply:'+(error?.code ?? result?.applied)));
+  if(method==='initialize') {
+    record('pid:'+process.pid);
+    if(fs.existsSync('hold-init')) return;
+    send({id,result:{capabilities:{definitionProvider:true,implementationProvider:true,referencesProvider:true,hoverProvider:true,textDocumentSync:2}}});
+  } else if(method==='textDocument/didOpen') {
+    if (open) throw Error('interleaving');
+    open=params.textDocument;
+  } else if(method==='textDocument/didClose') open=undefined;
+  else if(method==='textDocument/hover') {
+    if(open.text==='crash' && !fs.existsSync('crashed')) {fs.writeFileSync('crashed','');process.exit(3);}
+    if(open.text==='stall') return;
+    if(open.text==='mutate') fs.writeFileSync(require('node:url').fileURLToPath(open.uri),'new');
+    if(open.text==='bad-frame') return process.stdout.write('Content-Length: 5\r\nContent-Length: 2\r\n\r\n{}');
+    send({id:99,method:'workspace/applyEdit',params:{}});
+    send({id,result:{contents:[{language:'typescript',value:open.text},'😀']}});
+  } else if(method==='textDocument/references') {
+    if (!params.context.includeDeclaration) throw Error('missing declaration');
+    const range={start:{line:0,character:0},end:{line:0,character:1}};
+    const item = {uri:open.uri,range};
+    send({id,result:[item,item,{uri:'https://example.invalid',range},{uri:new URL('../hidden.ts',open.uri).href,range}]});
+  } else if(method==='textDocument/implementation') send({id,result:null});
+  else if(method==='textDocument/definition') send({id,result:[{targetUri:open.uri,targetSelectionRange:{start:params.position,end:params.position}}]});
+  else if(method==='shutdown') send({id,result:null});
+  else if(method==='exit') process.exit(0);
+}
+process.stdin.on('data',chunk=>{
+  pending=Buffer.concat([pending,chunk]);
+  for (;;) {
+    const separator=pending.indexOf('\r\n\r\n');
+    if (separator<0) return;
+    const size=Number(pending.subarray(0,separator).toString().split(':')[1]);
+    const end=separator+4+size;
+    if(pending.length<end) return;
+    handle(JSON.parse(pending.subarray(separator+4,end)));
+    pending=pending.subarray(end);
+  }
+});
+`;
+
+async function setup(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-"));
+  const entry = join(root, "fixture.cjs");
+  const filePath = join(root, "示例 file.ts");
+  await Promise.all([writeFile(entry, fixture), writeFile(filePath, "🌍x\r\n中文")]);
+  const manager = createLspManager([
+    { id: "fake", command: process.execPath, args: [entry], extensions: { ".ts": "typescript" } },
+  ]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const query: LspQuery = {
+    filePath,
+    workspaceRoot: root,
+    operation: "hover",
+    position: { line: 0, character: 0 },
+  };
+  const events = async () =>
+    (await readFile(join(root, "events"), "utf8").catch(() => "")).trim().split("\n");
+  return { manager, query, events };
+}
+
+test("LSP serializes open/query/close, normalizes locations and only exposes scoped results", async (t) => {
+  const { manager, query, events } = await setup(t);
+  const result = await Promise.all([
+    manager.query(query),
+    manager.query({ ...query, operation: "findReferences" }),
+    manager.query({ ...query, operation: "goToDefinition", position: { line: 1, character: 1 } }),
+    manager.query({ ...query, operation: "goToImplementation" }),
+  ]);
+  assert.match(result[0]!.hover!.text, /🌍x/);
+  assert.equal(result[1]!.status, "partial");
+  assert.equal(result[1]!.locations?.length, 1);
+  assert.equal(result[1]!.locations![0]!.file_path, "示例 file.ts");
+  assert.deepEqual(result[2]!.locations![0]!.range.start, { line: 2, character: 2 });
+  assert.equal(result[3]!.status, "empty");
+  await Promise.all([manager.close(), manager.close()]);
+  const lines = await events();
+  assert.equal(lines.filter((x) => x === "initialize").length, 1);
+  assert.equal(lines.filter((x) => x === "textDocument/didClose").length, 4);
+  assert.ok(lines.includes("shutdown"));
+  assert.ok(lines.includes("client-reply:false") || lines.includes("client-reply:-32601"));
+  await assert.rejects(manager.query(query));
+});
+
+test("invalid coordinates and paths reject before launch, writes invalidate the pool", async (t) => {
+  const { manager, query, events } = await setup(t);
+  await assert.rejects(manager.query({ ...query, position: { line: 0, character: 1 } }), {
+    code: "invalid_position",
+  });
+  await assert.rejects(
+    manager.query({ ...query, filePath: join(query.workspaceRoot, "..", "outside.ts") }),
+    { code: "permission_denied" },
+  );
+  assert.equal((await events()).includes("initialize"), false);
+  await manager.query(query);
+  manager.invalidate(query.workspaceRoot);
+  await writeFile(query.filePath, "new");
+  assert.match((await manager.query(query)).hover!.text, /new/);
+  assert.equal((await events()).filter((x) => x === "initialize").length, 2);
+});
+
+test("read-only queries recover one dead transport and refuse malformed frames", async (t) => {
+  const { manager, query, events } = await setup(t);
+  await manager.query(query);
+  await writeFile(query.filePath, "crash");
+  assert.match((await manager.query(query)).hover!.text, /crash/);
+  await writeFile(query.filePath, "bad-frame");
+  await assert.rejects(manager.query(query), { code: "protocol_error" });
+  assert.equal((await events()).filter((x) => x === "initialize").length, 2);
+});
+
+test(
+  "active and queued cancellations never hang or disrupt later requests",
+  { timeout: 12_000 },
+  async (t) => {
+    const { manager, query, events } = await setup(t);
+    await writeFile(query.filePath, "stall");
+    const active = new AbortController();
+    const pending = assert.rejects(manager.query(query, { signal: active.signal }), {
+      name: "AbortError",
+    });
+    while (!(await events()).includes("textDocument/hover")) await delay(10);
+    const queued = new AbortController();
+    const other = manager.query(query, { signal: queued.signal });
+    queued.abort();
+    await assert.rejects(other, { name: "AbortError" });
+    active.abort();
+    await pending;
+    await writeFile(query.filePath, "ready");
+    assert.match((await manager.query(query)).hover!.text, /ready/);
+  },
+);
+
+test("source changes in flight reject stale replies, binary, UTF-8 and size limits fail before re-opening", async (t) => {
+  const { manager, query, events } = await setup(t);
+  await writeFile(query.filePath, "mutate");
+  await assert.rejects(manager.query(query), { code: "source_changed" });
+  for (const input of [Buffer.from([0xff]), Buffer.from([97, 0, 98]), Buffer.alloc(4_000_001)]) {
+    await writeFile(query.filePath, input);
+    await assert.rejects(manager.query(query), {
+      code: input.length > 4_000_000 ? "document_too_large" : "invalid_document",
+    });
+  }
+  assert.equal((await events()).filter((value) => value === "textDocument/didOpen").length, 1);
+});
+
+test(
+  "closing during initialize rejects every waiter, releases the child and prevents resurrection",
+  { timeout: 10000 },
+  async (t) => {
+    const { manager, query, events } = await setup(t);
+    await writeFile(join(query.workspaceRoot, "hold-init"), "");
+    const waiting = Array.from({ length: 9 }, () =>
+      assert.rejects(manager.query(query), { code: "unavailable" }),
+    );
+    await assert.rejects(manager.query(query), { code: "busy" });
+    while (!(await events()).some((value) => value.startsWith("pid:"))) await delay(10);
+    await Promise.all([manager.close(), manager.close(), ...waiting]);
+    const lines = await events();
+    assert.equal(lines.filter((value) => value === "initialize").length, 1);
+    assert.equal(lines.includes("textDocument/didOpen"), false);
+    assert.ok(lines.includes("$/cancelRequest"));
+    const pid = Number(lines.find((value) => value.startsWith("pid:"))!.slice(4));
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  },
+);
+
+test("workspace and remote session identities partition instances, evicting least-recently used servers", async (t) => {
+  const { manager, query, events } = await setup(t);
+  const a = { ...query, workspaceIdentity: "alpha", remoteSessionId: "one" };
+  const b = { ...a, remoteSessionId: "two" };
+  const c = { ...a, workspaceIdentity: "beta" };
+  await Promise.all([manager.query(a), manager.query(b)]);
+  await manager.query(a);
+  await manager.query(c);
+  await manager.query(b);
+  await manager.close();
+  const lines = await events();
+  assert.equal(lines.filter((value) => value === "initialize").length, 4);
+  assert.equal(lines.filter((value) => value === "shutdown").length, 4);
+});
+
+test("idle timeout releases a server and a later query creates a fresh instance", async (t) => {
+  const { manager, query, events } = await setup(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await manager.query(query);
+  t.mock.timers.tick(299_999);
+  assert.ok(!(await events()).includes("shutdown"));
+  t.mock.timers.tick(1);
+  t.mock.timers.reset();
+  await manager.query(query);
+  await manager.close();
+  const lines = await events();
+  assert.equal(lines.filter((value) => value === "initialize").length, 2);
+  assert.equal(lines.filter((value) => value === "shutdown").length, 2);
+});
+
+test("canonical root is rechecked before opening the source or starting a server", async (t) => {
+  const { query, events } = await setup(t);
+  const manager = createLspManager(
+    [
+      {
+        id: "fake",
+        command: process.execPath,
+        args: [join(query.workspaceRoot, "fixture.cjs")],
+        extensions: { ".ts": "typescript" },
+      },
+    ],
+    () => join(query.workspaceRoot, "other"),
+  );
+  t.after(() => manager.close());
+  await assert.rejects(manager.query(query), { code: "permission_denied" });
+  assert.ok(!(await events()).includes("initialize"));
+});

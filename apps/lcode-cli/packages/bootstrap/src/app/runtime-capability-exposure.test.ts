@@ -20,3 +20,17 @@ test("bootstrap injects capability strategy independently from supplier and perm
     assert.deepEqual(config, before);
   }
 });
+
+test("explicit LSP denial survives remote discovery and Explore mode", () => {
+  const config = structuredClone(DefaultRuntimeConfig);
+  const result = resolveAppRuntimeConfig({
+    cliStorageRoot: "fixture-storage",
+    configResult: {
+      config: { ...config, permission: { ...config.permission, disallowedTools: ["LSP"] } },
+    } as ConfigResult,
+    options: { runtimeConfig: { toolDisallowlist: ["Bash"] } } as unknown as LCodeAppOptions,
+    subagentOutputRootDir: "fixture-agents",
+    workingDirectory: "fixture-workspace",
+  });
+  assert.deepEqual(result.runtimeConfig.toolDisallowlist, ["Bash", "LSP"]);
+});

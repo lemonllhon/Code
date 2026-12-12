@@ -1,5 +1,6 @@
 import { decodeProjectNativeValue, gitAgentContextSchema } from "@lcode/shared";
 import { shouldSuppressSealedSubagentBashNotification } from "../../runtime-task/notification-policy.js";
+import { isToolNameDisallowed } from "../../tool/tool-visibility.js";
 import { createProjectToolRouting } from "../../tool/project-routing.js";
 import { prepareToolDirectoryInstructions } from "../methods/turn-directory-instructions.js";
 import type { HookRunner, SessionId, ToolExecutor, TraceContext } from "../deps.js";
@@ -19,7 +20,10 @@ import type { AgentRuntimeDeps } from "../types.js";
 import { resolveEnabledProjectMemoryRoot } from "./project-memory.js";
 import { capabilityDiscoveryApplicable } from "../../tool/capability-exposure.js";
 import { registerBuiltInTools } from "../deps.js";
-import { resolveRuntimeEmbeddedSearchEnabled } from "../methods/embedded-search-branch.js";
+import {
+  resolveRuntimeEmbeddedSearchEnabled,
+  resolveRuntimeLspEnabled,
+} from "../methods/embedded-search-branch.js";
 import { buildWorkflowSeedEvidence } from "../methods/child-evidence-bridge.js";
 import {
   resolveBuiltInToolAllowlist,
@@ -40,6 +44,7 @@ export function initializeRuntimeTooling(
   deps: AgentRuntimeDeps,
   sessionId: SessionId,
 ): { executor: ToolExecutor; hookRunner?: HookRunner } {
+  runtime.lspPort = deps.lspPort;
   registerRuntimeBuiltInTools(runtime, deps);
   const hookRunner = createRuntimeHookRunner(runtime, deps, sessionId);
   return {
@@ -54,6 +59,7 @@ function registerRuntimeBuiltInTools(runtime: AgentRuntimeInternal, deps: AgentR
   registerBuiltInTools(runtime.registry, {
     resolveGitAccount: runtime.resolveGitAccount,
     bashTimeoutPolicy: runtime.config.bashTimeoutPolicy,
+    includeLsp: resolveRuntimeLspEnabled(runtime),
     includeSkill: Boolean(runtime.skillPort),
     includeToolSearch:
       runtime.config.capabilityExposure === "grouped" &&
@@ -197,6 +203,12 @@ function createRuntimeToolExecutor(
       return result;
     };
   }
+  // 远端能力探测会创建目标资源，必须在派发前应用与注册相同的工具策略。
+  const allowed = resolveBuiltInToolAllowlist(runtime.config);
+  const mayProbeLsp =
+    (allowed === undefined || allowed.includes("LSP")) &&
+    !isToolNameDisallowed("LSP", resolveRuntimeDisallowedTools(runtime.config));
+  runtime.probeProjectLsp = mayProbeLsp ? projectRouting?.probeLsp : undefined;
   runtime.resolveProjectToolScope = projectRouting?.resolve;
   return createToolExecutor({
     prepareDirectoryInstructions: (...args) => prepareToolDirectoryInstructions(runtime, ...args),
@@ -224,6 +236,7 @@ function createRuntimeToolExecutor(
     browserDocumentationRoot: browserUseEnabled
       ? runtime.config.runtimeFeatures?.browserDocumentationRoot
       : undefined,
+    lspPort: deps.lspPort,
     fileSystemPort: deps.fileSystemPort,
     httpClientPort: deps.httpClientPort,
     imageProcessorPort: deps.imageProcessorPort,

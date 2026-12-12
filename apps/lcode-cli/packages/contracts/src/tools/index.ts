@@ -17,6 +17,7 @@ export * from "./grep.js";
 export * from "./json-schema.js";
 export * from "./memory.js";
 export * from "./node-repl.js";
+export * from "./lsp.js";
 export * from "./outline.js";
 export * from "./plan-mode.js";
 export * from "./read-session-context.js";

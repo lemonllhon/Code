@@ -42,6 +42,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       executionPort: options.executionPort,
       browserControlPort: options.browserControlPort,
       browserDocumentationRoot: options.browserDocumentationRoot,
+      lspPort: options.lspPort,
       fileSystemPort: options.fileSystemPort,
       httpClientPort: options.httpClientPort,
       imageProcessorPort: options.imageProcessorPort,

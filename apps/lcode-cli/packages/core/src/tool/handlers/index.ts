@@ -52,6 +52,7 @@ import { listWorkflowRunsToolEntry } from "./list-workflow-runs.js";
 import { memoryHistoryToolEntry } from "./memory-history.js";
 import { memoryReviewToolEntry, memorySearchToolEntry } from "./memory.js";
 import { createJsToolEntry, jsToolEntry } from "./node-repl.js";
+import { lspToolEntry } from "./lsp.js";
 import { outlineToolEntry } from "./outline.js";
 import {
   createEnterPlanModeToolEntry,
@@ -84,6 +85,7 @@ import { createToolRuleNameSet } from "../tool-visibility.js";
 export const builtInTools: ToolEntry[] = [
   readToolEntry,
   outlineToolEntry,
+  lspToolEntry,
   videoInspectToolEntry,
   writeToolEntry,
   editToolEntry,
@@ -197,6 +199,7 @@ interface RegisterBuiltInToolsOptions {
    * appRuntimePreferences，不在这一层。
    */
   includeDynamicWorkflow?: boolean;
+  includeLsp?: boolean;
   /** node_repl（js）默认关闭，由官方 browser-use 插件启用。 */
   includeNodeRepl?: boolean;
   /** browser-use 说明和 agent.browsers 注入由官方 browser-use 插件 + 宿主 browser bridge 共同启用。 */
@@ -210,6 +213,7 @@ interface RegisterBuiltInToolsOptions {
 
 export function registerBuiltInTools(
   registry: {
+    unregister?(name: string): void;
     register(entry: ToolEntry, options?: { silentDuplicateWarning?: boolean }): void;
   },
   options: RegisterBuiltInToolsOptions = {},
@@ -217,10 +221,16 @@ export function registerBuiltInTools(
   const allowedTools = options.allowedTools ? new Set(options.allowedTools) : undefined;
   const disallowedTools = createToolRuleNameSet(options.disallowedTools);
 
+  const includeLsp =
+    options.includeLsp === true &&
+    (!allowedTools || allowedTools.has("LSP")) &&
+    !disallowedTools?.has("LSP");
+  if (!includeLsp) registry.unregister?.("LSP");
   const entries = options.projectPromptConfig
     ? [...builtInTools, createManagePromptConfigTool(options.projectPromptConfig)]
     : builtInTools;
   for (const entry of entries) {
+    if (entry === lspToolEntry && !includeLsp) continue;
     if (allowedTools && !allowedTools.has(entry.metadata.name)) {
       continue;
     }
@@ -270,7 +280,7 @@ export function registerBuiltInTools(
     if (entry.metadata.name === "js" && options.includeNodeRepl !== true) {
       continue;
     }
-    registry.register(resolveBuiltInToolEntryForBranch(entry, options), {
+    registry.register(resolveBuiltInToolEntryForBranch(entry, { ...options, includeLsp }), {
       silentDuplicateWarning: options.silentDuplicateWarnings,
     });
   }
@@ -301,6 +311,7 @@ function resolveBuiltInToolEntryForBranch(
   if (entry.metadata.name === "Agent") {
     return createAgentToolEntry({
       embeddedSearchEnabled: options.embeddedSearchEnabled,
+      includeLsp: options.includeLsp,
       profiles: options.agentProfiles,
       dynamicWorkflowEnabled: options.includeDynamicWorkflow !== false,
     });
@@ -308,6 +319,7 @@ function resolveBuiltInToolEntryForBranch(
   if (entry.metadata.name === "Task") {
     return createTaskToolEntry({
       embeddedSearchEnabled: options.embeddedSearchEnabled,
+      includeLsp: options.includeLsp,
       profiles: options.agentProfiles,
       dynamicWorkflowEnabled: options.includeDynamicWorkflow !== false,
     });

@@ -222,3 +222,64 @@ test("cancellation during the final directory probe cannot publish a late projec
     0,
   );
 });
+
+test("target-only LSP discovery updates cached tools and an old target leaves Read available", async () => {
+  const accepted = scope();
+  for (const member of accepted.members) member.routeToken = "target-" + member.memberId;
+  let enabled = true;
+  const f = createMockRuntime(
+    { toolAllowlist: ["Read", "LSP"], modelStreaming: "off" },
+    undefined,
+    undefined,
+    {
+      fileSystemPort: { stat: async () => ({ kind: "directory" }) } as never,
+      projectNativeCall: async (request) => {
+        assert.equal(request.operation.method, "capabilities");
+        if (!enabled) throw new Error("old target");
+        return { version: 1, extensions: [".ts"] };
+      },
+    },
+  );
+  const names = () => f.runtime.getTools(f.model).map((tool) => tool.name);
+  assert.ok(!names().includes("LSP"));
+  await prepareTurnProjectContext(
+    f.runtime,
+    { projectContext: accepted } as never,
+    new AbortController().signal,
+  );
+  assert.equal(names().filter((name) => name === "LSP").length, 1);
+  enabled = false;
+  for (const member of accepted.members) member.routeToken = "new-" + member.memberId;
+  await prepareTurnProjectContext(
+    f.runtime,
+    { projectContext: accepted } as never,
+    new AbortController().signal,
+  );
+  assert.ok(!names().includes("LSP"));
+  assert.ok(names().includes("Read"));
+});
+
+test("restricted tool policies skip remote LSP discovery before dispatch", async () => {
+  const accepted = scope();
+  for (const member of accepted.members) member.routeToken = "target-" + member.memberId;
+  for (const policy of [
+    { toolAllowlist: ["Read"] },
+    { toolAllowlist: ["Read", "LSP"], toolDisallowlist: ["LSP"] },
+  ]) {
+    let probes = 0;
+    const f = createMockRuntime(policy, undefined, undefined, {
+      fileSystemPort: {} as never,
+      projectNativeCall: async () => {
+        probes++;
+        return { version: 1, extensions: [".ts"] };
+      },
+    });
+    await prepareTurnProjectContext(
+      f.runtime,
+      { projectContext: accepted } as never,
+      new AbortController().signal,
+    );
+    assert.equal(probes, 0);
+    assert.equal(f.runtime.registry.has("LSP"), false);
+  }
+});

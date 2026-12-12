@@ -74,6 +74,21 @@ function makeCompactMarker(
   };
 }
 
+test("LSP summaries preserve one-based positions and omit unconfirmed fields", () => {
+  const row = makeTool(1, "LSP", {
+    operation: "findReferences",
+    file_path: "src\\中文文件.ts",
+    line: 12,
+    character: 19,
+  });
+  assert.equal(formatToolOperationTarget(row), "中文文件.ts:12:19");
+  assert.equal(
+    formatToolOperationTarget(makeTool(2, "LSP", { file_path: "src/a.ts", line: 2 })),
+    "a.ts",
+  );
+  assert.equal(formatToolOperationTarget(makeTool(3, "LSP", {})), undefined);
+});
+
 test("L02: latestFoldedConversationProcessRow prioritizes running compact and goalVerify markers in assistantHistory", () => {
   const previousTool = makeTool(1, "Read", { file_path: "src/app.ts" }, { status: "success" });
   const runningCompact = makeCompactMarker(2, "running");

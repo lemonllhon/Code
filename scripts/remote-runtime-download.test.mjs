@@ -10,6 +10,7 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import { createRemoteReleaseFixture } from "./remote-release-assets.fixture.mjs";
 import { stageRemoteReleaseAssets } from "./stage-remote-release-assets.mjs";
+import { languageServerRequiredPaths } from "./language-server-assets.mjs";
 import { buildRemoteComponentRequiredPaths } from "./prepare-prebuilds.mjs";
 import { packSourceAsDeterministicTarGzip } from "./deterministic-tar-archive.mjs";
 
@@ -232,6 +233,9 @@ test("bundled source survives startup validation and deploys to a fixture SSH ho
   assert.ok(backend.uploads.length > 0);
   assert.ok(await backend.exists("~/.lcode/server/lcode-server.cjs"));
   assert.ok(await backend.exists("~/.lcode/server/agents/glm/lcode.cjs"));
+  for (const file of languageServerRequiredPaths) {
+    assert.ok(await backend.exists(`~/.lcode/server/agents/glm/${file}`), file);
+  }
   assert.ok(await backend.exists("~/.lcode/server/tools/mise/bin/mise"));
   assert.ok(await backend.exists("~/.lcode/server/tools/lcode-execd/lcode-execd"));
   assert.ok(!backend.commands.some((command) => /curl|wget/u.test(command)));

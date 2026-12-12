@@ -5,6 +5,7 @@ import type {
   ToolCallRow,
 } from "@lcode/shared/lcode-protocol-v4";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
+import { getLspSourceTarget } from "@/features/tool-calls/model/lspPresentation.js";
 
 const LONG_CONTEXT_WAIT_THRESHOLD_MS = 5_000;
 const LONG_CONTEXT_TOKEN_THRESHOLD = 80_000;
@@ -76,6 +77,7 @@ export function formatToolOperationTarget(row: ToolCallRow): string | undefined 
   const input = asRecord(row.input);
   if (!input) return undefined;
   const normalized = row.toolName.toLowerCase();
+  if (normalized === "lsp") return getLspSourceTarget(input);
   if (
     normalized === "read" ||
     normalized === "readfile" ||

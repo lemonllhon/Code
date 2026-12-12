@@ -8,6 +8,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { build } from "esbuild";
 import { stageKoffiIntoBundledAgents, verifyStagedKoffi } from "./koffi-package-assets.mjs";
+import { languageServerRequiredPaths } from "../../../scripts/language-server-assets.mjs";
 import { stageAgentBundle } from "./stage-agent-bundle.mjs";
 import {
   copyAgentProvenanceInputs,
@@ -219,6 +220,12 @@ import { NodeExecutionAdapter } from ${JSON.stringify(adapterEntry)};
     );
     const packagedBundlePath = join(resourcesDir, "glm/lcode.cjs");
     assert.notEqual(packagedBundlePath, stagedBundlePath);
+    for (const file of languageServerRequiredPaths) {
+      assert.equal(
+        await readFile(join(resourcesDir, "glm", file), "utf8"),
+        "fixture language server asset",
+      );
+    }
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
     delete env.NODE_PATH;
     const electron = createRequire(new URL("../package.json", import.meta.url))("electron");

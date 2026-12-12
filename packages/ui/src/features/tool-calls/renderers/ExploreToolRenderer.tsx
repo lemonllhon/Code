@@ -7,6 +7,10 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { getExecuteSecondaryText } from "./ExecuteToolRenderer.js";
 import { buildReadSummary, ReadFileChip } from "./ReadToolRenderer.js";
 import { getSearchPrimaryText } from "./SearchToolRenderer.js";
+import {
+  getLspOperationLabel,
+  getLspSourceTarget,
+} from "@/features/tool-calls/model/lspPresentation.js";
 import { renderFilePath } from "@/features/tool-calls/core/shared.js";
 import { resolveToolCallIdentity } from "@/features/tool-calls/model/toolIdentity.js";
 import { ToolLayout } from "@/features/tool-calls/core/ToolLayout.js";
@@ -124,31 +128,8 @@ function collectCommandStrings(input: unknown): string[] {
 type ExploreBucket = "search" | "list" | "file";
 
 function getBucketLabel(intl: IntlLike, bucket: ExploreBucket, count: number) {
-  switch (bucket) {
-    case "search":
-      return intl.formatMessage({
-        id:
-          count === 1
-            ? "chat.toolCall.explore.bucket.search.one"
-            : "chat.toolCall.explore.bucket.search.other",
-      });
-    case "list":
-      return intl.formatMessage({
-        id:
-          count === 1
-            ? "chat.toolCall.explore.bucket.list.one"
-            : "chat.toolCall.explore.bucket.list.other",
-      });
-    case "file":
-      return intl.formatMessage({
-        id:
-          count === 1
-            ? "chat.toolCall.explore.bucket.file.one"
-            : "chat.toolCall.explore.bucket.file.other",
-      });
-    default:
-      return intl.formatMessage({ id: "chat.toolCall.explore.bucket.items" });
-  }
+  const quantity = count === 1 ? "one" : "other";
+  return intl.formatMessage({ id: `chat.toolCall.explore.bucket.${bucket}.${quantity}` });
 }
 
 function classifyExploreToolCall({
@@ -164,7 +145,7 @@ function classifyExploreToolCall({
   const command = collectCommandStrings(input).join(" ; ").toLowerCase();
 
   if (
-    /(\bgrep\b|\bsearch\b|\bfetch\b|\bweb.?search\b|\bweb.?fetch\b)/i.test(fingerprint) ||
+    /(\blsp\b|\bgrep\b|\bsearch\b|\bfetch\b|\bweb.?search\b|\bweb.?fetch\b)/i.test(fingerprint) ||
     /(^|\s)(rg|grep|ripgrep|git\s+grep)(\s|$)/i.test(command)
   ) {
     return "search";
@@ -327,6 +308,18 @@ export function getLatestExploreChildSummary(
       ),
       secondaryText: renderFilePath(readSummary.filePath),
       title: readSummary.path,
+    };
+  }
+
+  if (childIdentity.toolName === "LSP") {
+    const operation = getLspOperationLabel(intl, childToolCall.input);
+    const target = getLspSourceTarget(childToolCall.input);
+    const title = [operation, target].filter(Boolean).join(" · ");
+    return {
+      animationKey: `lsp:${childToolCall.toolId}:${title}`,
+      primaryText: operation,
+      secondaryText: target,
+      title,
     };
   }
 

@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import type { LspOperation } from "@lcode/shared";
+import { createLspManager, type InstalledLspServer } from "./index.js";
+
+const require = createRequire(new URL("../../../cli/package.json", import.meta.url));
+
+async function project(t: TestContext, server: InstalledLspServer, files: Record<string, string>) {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "lcode-real-lsp-"));
+  const manager = createLspManager([server]);
+  t.after(async () => {
+    await manager.close();
+    await rm(workspaceRoot, { recursive: true, force: true });
+  });
+  await Promise.all(
+    Object.entries(files).map(([name, text]) => writeFile(join(workspaceRoot, name), text)),
+  );
+  return async (operation: LspOperation, filePath: string, line: number, token: string) => {
+    const character = files[filePath]!.split("\n")[line]!.indexOf(token);
+    assert.ok(character >= 0);
+    const start = performance.now();
+    const result = await manager.query({
+      operation,
+      workspaceRoot,
+      filePath,
+      position: { line, character },
+    });
+    t.diagnostic(`${operation} ${Math.round(performance.now() - start)} ms`);
+    return result;
+  };
+}
+
+test("real TypeScript resolves aliases, UTF-16 positions, JS/TSX consumers and interface implementations", async (t) => {
+  const query = await project(
+    t,
+    {
+      id: "typescript",
+      command: process.execPath,
+      args: [require.resolve("typescript-language-server/lib/cli.mjs"), "--stdio"],
+      tsserverPath: require.resolve("lcode-typescript-sdk/lib/tsserver.js"),
+      extensions: { ".ts": "typescript", ".tsx": "typescriptreact", ".js": "javascript" },
+    },
+    {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          allowJs: true,
+          checkJs: true,
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          jsx: "preserve",
+          paths: { "@api": ["./service.ts"] },
+        },
+      }),
+      "contract.ts": "export interface UserReader { getUser(id: number): string; }",
+      "local.ts": `import type { UserReader } from './contract';\nexport class Local implements UserReader { getUser(id:number) {return String(id);} }`,
+      "remote.ts": `import type { UserReader } from './contract';\nexport class Remote implements UserReader { getUser(id:number) {return String(id);} }`,
+      "unrelated.ts": `export class Unrelated { getUser() { return 'load'; } } // getUser`,
+      "service.ts": "export function load<T>(value: T): T { return value; }",
+      "use.ts": `import {load as fetchUser} from '@api';\r\nconst value = /* 🌍 */ fetchUser(123);\r\nfetchUser('ok');`,
+      "consumer.tsx": `import {load} from './service';\nexport const item = load(1);`,
+      "caller.js": `import {load} from './service';\nexport const item = load(2);`,
+    },
+  );
+  const definition = await query("goToDefinition", "use.ts", 1, "fetchUser");
+  assert.deepEqual(
+    definition.locations?.map((item) => [item.file_path, item.range.start]),
+    [["service.ts", { line: 1, character: 17 }]],
+  );
+  const refs = await query("findReferences", "service.ts", 0, "load");
+  const actual = refs.locations!.map((item) => `${item.file_path}:${item.range.start.line}`);
+  for (const key of ["service.ts:1", "use.ts:2", "use.ts:3", "consumer.tsx:2", "caller.js:2"])
+    assert.ok(actual.includes(key), actual.join(", "));
+  assert.ok(!actual.includes("unrelated.ts:1"));
+  const impl = await query("goToImplementation", "contract.ts", 0, "getUser");
+  assert.deepEqual(
+    impl.locations?.map((item) => item.file_path),
+    ["local.ts", "remote.ts"],
+  );
+  assert.match((await query("hover", "use.ts", 1, "value")).hover!.text, /123/);
+});
+
+test("real Pyright resolves Python definitions, references and inferred types", async (t) => {
+  const query = await project(
+    t,
+    {
+      id: "pyright",
+      command: process.execPath,
+      args: [require.resolve("pyright/langserver.index.js"), "--stdio"],
+      extensions: { ".py": "python" },
+    },
+    {
+      "service.py": "def load(value: int) -> int:\n    return value\n",
+      "use.py": "from service import load\nresult = load(123)\n",
+    },
+  );
+  const definition = await query("goToDefinition", "use.py", 1, "load");
+  assert.deepEqual(
+    definition.locations?.map((item) => [item.file_path, item.range.start]),
+    [["service.py", { line: 1, character: 5 }]],
+  );
+  const refs = await query("findReferences", "service.py", 0, "load");
+  assert.ok(
+    refs.locations?.some((item) => item.file_path === "use.py" && item.range.start.line === 2),
+  );
+  assert.match((await query("hover", "use.py", 1, "result")).hover!.text, /int/);
+  await assert.rejects(query("goToImplementation", "service.py", 0, "load"), {
+    code: "unsupported_operation",
+  });
+});

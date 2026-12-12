@@ -174,6 +174,7 @@ export function createAppFacade(input: AppFacadeDeps): LCodeApp {
     mcpPort,
     ownsExecutionPort,
     ownsMcpPort,
+    closeOwnedLsp: input.adapters.closeOwnedLsp,
     closeNodeReplBrowserBroker: input.closeNodeReplBrowserBroker,
     closeModelAdapter: input.closeModelAdapter,
     ownsSessionStore,

@@ -1,5 +1,5 @@
 import { dispatchProjectPromptRequest, type ResolveConfig } from "./projectPromptHost.js";
-import { ProjectNativeBridge } from "./projectNativeBridge.js";
+import { isReadOnlyNativeOperation, ProjectNativeBridge } from "./projectNativeBridge.js";
 import { createHash } from "node:crypto";
 import { getProjectNativeRoutingOwner } from "./projectNativeOwner.js";
 import {
@@ -5015,17 +5015,7 @@ export function createLCodeAgentService(
         ? await tryGetExistingReadOnlyClient(params, (target) =>
             getReadOnlyClient(target, "existing-only"),
           )
-        : request.operation.port === "filesystem" &&
-            [
-              "stat",
-              "readTextFile",
-              "readBinaryFile",
-              "readTextFileRange",
-              "inspectInstructions",
-              "listDirectory",
-              "searchFiles",
-              "searchText",
-            ].includes(request.operation.method)
+        : isReadOnlyNativeOperation(request.operation)
           ? await getReadOnlyClient(params)
           : await getClient(params);
       if (!client) return encodeProjectNativeValue(undefined);
@@ -5035,6 +5025,7 @@ export function createLCodeAgentService(
           request,
           workspace: {
             workspacePath: params.workspacePath,
+            remoteSessionId: params.remoteSessionId,
             workspaceIdentity: params.workspaceIdentity,
             workspaceKey: resolveWorkspaceKey(params),
           },

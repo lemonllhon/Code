@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { LspOperation } from "@lcode/shared";
+import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { toolCallRowToLegacyNode } from "@/features/conversation/timeline/toolCallRowAdapter.js";
+import type { ToolCallBlockRenderContext } from "@/features/tool-calls/core/shared.js";
+import { LspToolCallBlock } from "./LspToolRenderer.js";
+
+const location = {
+  file_path: "src/服务.ts",
+  range: { start: { line: 8, character: 3 }, end: { line: 8, character: 10 } },
+};
+
+function render(
+  options: {
+    operation?: LspOperation;
+    result?: Record<string, unknown>;
+    text?: string;
+    locale?: "en-US" | "zh-CN";
+    status?: ToolCallRow["status"];
+    expanded?: boolean;
+    error?: string;
+  } = {},
+) {
+  const operation = options.operation ?? "findReferences";
+  const status = options.status ?? "success";
+  const input = { operation, file_path: "src/use.ts", line: 12, character: 19 };
+  const result = { operation, status: "ok", omitted: 0, truncated: false, ...options.result };
+  const row: ToolCallRow = {
+    kind: "toolCall",
+    rowId: 1,
+    createdAt: 1,
+    createdAtSeq: 1,
+    turnId: "turn-lsp",
+    toolCallId: "lsp-1",
+    toolName: "LSP",
+    inputText: JSON.stringify(input),
+    status,
+    output: { text: options.text ?? JSON.stringify(result) },
+    ...(options.error ? { error: { code: "tool_execution_failed", message: options.error } } : {}),
+  };
+  const toolCallNode = toolCallRowToLegacyNode(row);
+  const context: ToolCallBlockRenderContext = {
+    toolCallNode,
+    workspacePath: "/workspace",
+    viewerSource: null,
+    rawFileSummaries: [],
+    displayModel: {
+      inlinePreview: { type: "none" },
+      planResult: null,
+      viewerSource: null,
+      viewerLabelId: "codeViewer.viewCode",
+      showSummaryFileLink: false,
+      showInput: false,
+      showOutput: false,
+      showKind: false,
+    },
+    isRunning: status === "running",
+    statusLabel: status,
+    errorText: options.error,
+    childToolList: null,
+    forceOpen: options.expanded ?? true,
+  };
+  return renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale={options.locale ?? "zh-CN"}>
+      <TooltipProvider>
+        <LspToolCallBlock {...context} />
+      </TooltipProvider>
+    </LCodeIntlProvider>,
+  );
+}
+
+test("LSP restored tool rows show the requested operation and one-based location", () => {
+  for (const [operation, zh, en] of [
+    ["goToDefinition", "查找定义", "Go to definition"],
+    ["findReferences", "查找引用", "Find references"],
+    ["goToImplementation", "查找实现", "Go to implementation"],
+  ] as const) {
+    for (const locale of ["zh-CN", "en-US"] as const) {
+      const html = render({ operation, result: { locations: [location] }, locale });
+      assert.ok(html.includes(locale === "zh-CN" ? zh : en));
+      assert.match(html, /use\.ts:12:19/);
+      assert.match(html, /src\/服务\.ts:8:3/);
+    }
+  }
+});
+
+test("LSP hover is inert plain text and never creates links or loads resources", () => {
+  const hover = { text: 'User<T> <img src="https://example.test"> [run](command:test)' };
+  const html = render({ operation: "hover", result: { hover } });
+  assert.match(html, /悬停信息/);
+  assert.match(html, /User&lt;T&gt;/);
+  assert.doesNotMatch(html, /<img|<a\s/);
+});
+
+test("LSP distinguishes no match, filtering, clipping, and invalid replay payloads", () => {
+  assert.match(render({ result: { locations: [], status: "empty" } }), /未找到匹配结果/);
+  const filtered = render({
+    result: { locations: [], status: "partial", reasons: ["scope_filtered"] },
+  });
+  assert.match(filtered, /已过滤/);
+  assert.doesNotMatch(filtered, /未找到匹配结果/);
+  for (const expanded of [true, false]) {
+    const clipped = render({
+      result: { locations: [location], status: "partial", truncated: true, omitted: 4 },
+      expanded,
+    });
+    assert.match(clipped, /已省略 4 个位置/);
+    assert.equal(clipped.includes("src/服务.ts:8:3"), expanded);
+  }
+  for (const text of ["{", '{"locations":[]}', "not a result"]) {
+    const html = render({ text });
+    assert.doesNotMatch(html, /未找到匹配结果|not a result/);
+    assert.match(html, /无法显示查询结果/);
+  }
+});
+
+test("LSP error, cancellation and streaming input take precedence over stale output", () => {
+  for (const status of ["error", "cancelled", "running"] as const) {
+    const html = render({
+      status,
+      result: { locations: [location] },
+      error: status === "error" ? "timeout" : undefined,
+    });
+    assert.doesNotMatch(html, /未找到匹配结果|src\/服务\.ts/);
+    if (status === "error") assert.match(html, /timeout|超时/);
+    if (status === "cancelled") assert.match(html, /cancelled/);
+  }
+});
+
+test("LSP replay rejects mismatched operations and out-of-scope result paths", () => {
+  for (const file_path of [
+    "/outside/private.ts",
+    "../private.ts",
+    "C:\\private.ts",
+    "file:///private.ts",
+  ]) {
+    const html = render({ result: { locations: [{ ...location, file_path }] } });
+    assert.doesNotMatch(html, /private\.ts/);
+    assert.match(html, /无法显示查询结果/);
+  }
+  const mismatch = render({ result: { operation: "hover", hover: { text: "inconsistent" } } });
+  assert.doesNotMatch(mismatch, /inconsistent/);
+  assert.match(mismatch, /无法显示查询结果/);
+});
+
+test("LSP failure codes remain distinct from successful empty results", () => {
+  for (const [code, label] of [
+    ["timeout", "语言服务器响应超时"],
+    ["permission_denied", "无权查询目标文件"],
+    ["unavailable", "此工作区没有可用的语言服务器"],
+    ["unsupported_operation", "语言服务器不支持此操作"],
+  ] as const) {
+    const html = render({ status: "error", error: `LSP ${code}.` });
+    assert.ok(html.includes(label));
+    assert.doesNotMatch(html, /未找到匹配结果/);
+  }
+});

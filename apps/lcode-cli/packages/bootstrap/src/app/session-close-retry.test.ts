@@ -296,3 +296,31 @@ test("late resource rejection during critical drain remains a failure and can re
   assert.equal(executions, 2);
   assert.equal(stores, 1);
 });
+
+test("owned LSP cleanup retries failures and closes just once after success", async () => {
+  let calls = 0;
+  const session = facade(runtimeFixture(), {
+    closeOwnedLsp: async () => {
+      if (++calls === 1) throw new Error("lsp-close");
+    },
+  });
+  await assert.rejects(session.close!(), /lsp-close/);
+  await Promise.all([session.close!(), session.close!()]);
+  assert.equal(calls, 2);
+});
+
+test("timed out LSP teardown keeps its original work for the next close", async () => {
+  const held = Promise.withResolvers<void>();
+  let calls = 0;
+  const session = facade(runtimeFixture(), {
+    sessionResourceCloseTimeoutMs: 5,
+    closeOwnedLsp: async () => {
+      calls++;
+      await held.promise;
+    },
+  });
+  await assert.rejects(session.close!(), /LSP.*pending/i);
+  held.resolve();
+  await session.close!();
+  assert.equal(calls, 1);
+});

@@ -39,6 +39,7 @@ export async function prepareTurnProjectContext(
   );
   const previousRouting = Boolean(runtime.projectContextForTools);
   runtime.projectContextForTools = undefined;
+  runtime.projectLspAvailable = undefined;
   if (previousRouting && runtime.registry) refreshBranchAwareBuiltInTools(runtime);
   const inherited = intent?.projectContext ?? runtime.inheritedProjectContext;
   if (!inherited) {
@@ -74,6 +75,9 @@ export async function prepareTurnProjectContext(
     }
     if (traceContext && !snapshot.members.some((member) => member.routeToken))
       await prepareProjectFilesystemMcp(runtime, snapshot, traceContext);
+    if (snapshot.members.some((member) => member.routeToken)) {
+      runtime.projectLspAvailable = await runtime.probeProjectLsp?.(snapshot, signal);
+    }
     // 最后一次 stat/MCP await 可能在取消后才完成，发布范围与 cwd 前必须再验证本轮仍有效。
     signal.throwIfAborted();
   } catch (error) {
@@ -82,7 +86,7 @@ export async function prepareTurnProjectContext(
     throw error;
   }
   runtime.projectContextForTools = snapshot;
-  if (snapshot.members.some((member) => member.routeToken) && runtime.registry)
+  if (runtime.registry && (runtime.lspPort || snapshot.members.some((member) => member.routeToken)))
     refreshBranchAwareBuiltInTools(runtime);
   // 主要目录曾仅改变标记，Bash 仍使用历史主路径；在原串行 turn 边界应用已准入的 cwd，不能读取新草稿。
   runtime.setWorkingDirectory(snapshot.execution.workspacePath);

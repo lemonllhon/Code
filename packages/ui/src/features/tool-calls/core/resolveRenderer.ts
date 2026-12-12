@@ -16,6 +16,7 @@ import { ExecuteToolCallBlock } from "@/features/tool-calls/renderers/ExecuteToo
 import { ExecuteGroupToolCallBlock } from "@/features/tool-calls/renderers/ExecuteGroupToolRenderer.js";
 import { FallbackToolCallBlock } from "@/features/tool-calls/renderers/FallbackToolRenderer.js";
 import { GitToolCallBlock } from "@/features/tool-calls/renderers/GitToolRenderer.js";
+import { LspToolCallBlock } from "@/features/tool-calls/renderers/LspToolRenderer.js";
 import {
   BuiltinUtilityToolCallBlock,
   isBuiltinUtilityToolCall,
@@ -178,7 +179,7 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
     case "switch-mode":
       return SwitchModeToolCallBlock;
     case "search":
-      return SearchToolCallBlock;
+      return identity.toolName === "LSP" ? LspToolCallBlock : SearchToolCallBlock;
     case "shell":
       return ExecuteToolCallBlock;
     case "git":

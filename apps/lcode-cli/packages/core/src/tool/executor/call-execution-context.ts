@@ -61,6 +61,7 @@ export function createToolExecutionContext(input: {
     executionPort: deps.executionPort,
     browserControlPort: deps.browserControlPort,
     browserDocumentationRoot: deps.browserDocumentationRoot,
+    lspPort: deps.lspPort,
     fileSystemPort: deps.fileSystemPort,
     httpClientPort: deps.httpClientPort,
     imageProcessorPort: deps.imageProcessorPort,

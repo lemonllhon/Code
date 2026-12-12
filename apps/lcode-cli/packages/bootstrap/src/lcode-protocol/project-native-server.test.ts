@@ -125,3 +125,101 @@ test("failed native resource cleanup remains owned for exact-owner retry", async
   await server.close();
   assert.equal(attempts, 2);
 });
+
+test("LSP wire denies unknown fields and never trusts caller-provided roots", async () => {
+  const server = new ProjectNativeServer();
+  const request = {
+    ownerId: "owner",
+    callId: "call",
+    routeToken: "bound",
+    operation: {
+      port: "lsp",
+      method: "query",
+      args: [
+        {
+          operation: "hover",
+          filePath: "a.ts",
+          position: { line: 0, character: 1 },
+          workspaceRoot: "/other",
+        },
+      ],
+    },
+  };
+  await assert.rejects(
+    server.call({
+      workspace: { workspacePath: process.cwd(), workspaceKey: process.cwd() },
+      request,
+    }),
+  );
+  const capabilities = await server.call({
+    workspace: { workspacePath: process.cwd(), workspaceKey: process.cwd() },
+    request: { ...request, operation: { port: "lsp", method: "capabilities", args: [] } },
+  });
+  assert.deepEqual((capabilities as { version: number }).version, 1);
+  await server.close();
+});
+
+test("LSP uses target identity, coalesces capability loading and drops cancelled completions", async () => {
+  let loads = 0,
+    closes = 0;
+  const running = Promise.withResolvers<void>();
+  const server = new ProjectNativeServer(undefined, async () => {
+    loads++;
+    return {
+      extensionsFor: () => [".ts"],
+      invalidate() {},
+      async close() {
+        closes++;
+      },
+      async query(request, options) {
+        assert.equal(request.remoteSessionId, "target-session");
+        assert.equal(request.workspaceIdentity, "target-identity");
+        assert.equal(request.workspaceRoot, process.cwd());
+        running.resolve();
+        await new Promise<void>((resolve) =>
+          options!.signal!.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        return {
+          operation: "hover",
+          status: "ok",
+          hover: { text: "stale" },
+          truncated: false,
+          omitted: 0,
+        };
+      },
+    };
+  });
+  const call = (method: string, callId: string, args: unknown[] = []) =>
+    server.call({
+      workspace: {
+        workspacePath: process.cwd(),
+        workspaceKey: "target-identity",
+        workspaceIdentity: "target-identity",
+        remoteSessionId: "target-session",
+      },
+      request: {
+        ownerId: "owner",
+        callId,
+        routeToken: "verified",
+        operation: {
+          port: method === "cancelCall" || method === "close" ? "execution" : "lsp",
+          method,
+          args,
+        },
+      },
+    });
+  await Promise.all([call("capabilities", "one"), call("capabilities", "two")]);
+  assert.equal(loads, 1);
+  const query = call("query", "active", [
+    { operation: "hover", filePath: "a.ts", position: { line: 0, character: 0 } },
+  ]);
+  await running.promise;
+  await call("cancelCall", "active");
+  assert.doesNotMatch(JSON.stringify(await query), /stale/);
+  await Promise.all([call("close", "end"), call("close", "sibling")]);
+  await assert.rejects(call("capabilities", "late"), /clos/);
+  await call("close", "again");
+  assert.equal(loads, 1);
+  await server.close();
+  assert.equal(closes, 1);
+});

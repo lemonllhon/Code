@@ -13,6 +13,8 @@ export const AGENT_CONTEXT_SOURCE_FILES = [
   "apps/lcode-cli/packages/node-repl-host/src/server.ts",
   "apps/lcode-cli/packages/adapters/src/fs/text-range-reader.ts",
   "apps/lcode-cli/packages/cli/scripts/build.mjs",
+  "apps/lcode-cli/packages/cli/package.json",
+  "scripts/language-server-assets.mjs",
   "apps/lcode-cli/packages/cli/scripts/search-worker-bundle.mjs",
   "apps/lcode-cli/packages/adapters/src/fs/index.ts",
   "apps/lcode-cli/packages/adapters/src/fs/file-system-common.ts",

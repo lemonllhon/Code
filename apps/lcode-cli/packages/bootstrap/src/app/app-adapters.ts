@@ -1,3 +1,5 @@
+import { loadUserLsp } from "@lcode/adapters/lsp";
+import { withLspInvalidation } from "./lsp-execution.js";
 import { join } from "node:path";
 import { createNodeToolArtifactStore } from "@lcode/adapters/storage";
 import { resolvePath } from "@lcode/adapters/config";
@@ -26,7 +28,7 @@ import {
 import type { AppStartupContext } from "./app-startup-context.js";
 import type { PreparedAppConfiguration } from "./app-configuration.js";
 
-export function createAppAdapters(
+export async function createAppAdapters(
   startup: AppStartupContext,
   configuration: PreparedAppConfiguration,
 ) {
@@ -106,7 +108,15 @@ export function createAppAdapters(
             options.projectEnvironmentRef ?? runtimeConfig.workspaceBinding?.environmentRef,
         })
       : rawMcpPort;
-  const nodeExecutionPort =
+  const ownedLsp =
+    options.lspPort || options.skipUserConfig
+      ? undefined
+      : await loadUserLsp({
+          configPath: options.userConfigPath,
+          env: options.env,
+          warn: (message) => logger.warn(message, { event: "lsp.config.invalid" }),
+        });
+  const baseExecutionPort =
     options.executionPort ??
     createDaemonExecutionAdapter({
       onToolExecResource: options.onToolExecResource,
@@ -119,6 +129,9 @@ export function createAppAdapters(
       processEnv: options.env ?? process.env,
       workspaceRoot: workingDirectory,
     });
+  const nodeExecutionPort = ownedLsp
+    ? withLspInvalidation(baseExecutionPort, () => ownedLsp.invalidate())
+    : baseExecutionPort;
   const rawExecutionPort =
     options.resolveGitCredential && ownsExecutionPort
       ? createGitCredentialExecutionPort(
@@ -173,6 +186,8 @@ export function createAppAdapters(
     ownsMcpPort,
     executionPort,
     ownsExecutionPort,
+    lspPort: options.lspPort ?? ownedLsp,
+    closeOwnedLsp: ownedLsp ? () => ownedLsp.close() : undefined,
     pdfDocumentPort,
     videoProcessorPort,
     fileSystemPort,
@@ -180,4 +195,4 @@ export function createAppAdapters(
   };
 }
 
-export type AppAdapters = ReturnType<typeof createAppAdapters>;
+export type AppAdapters = Awaited<ReturnType<typeof createAppAdapters>>;

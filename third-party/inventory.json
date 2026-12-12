@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "4beac8e242da092de97ee9857fd32e9140d4793e85846ea2a2b64d2a4dacfdd3",
+  "noticesSha256": "ffbc6f68e79c4f99a34ce2dcc5f1783320c2224adc19f3bb8aede482c4b09898",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -225,10 +225,10 @@
     ".agents/skills/react-best-practices/rules/server-serialization.md": "4d025c42043c56e6355196a2e885d168cdb15248d0797146c9db838a57b34946",
     ".agents/skills/react-best-practices/SKILL.md": "b7d246acb440bee224ab33614979a5b8debe5fdb13d0304967aa19358eb69d9f",
     "apps/lcode-cli/package.json": "d6cca0e28c1c2fcfb1a20114cb60887224eb445d03446c6b2a0969352c3f98a9",
-    "apps/lcode-cli/packages/adapters/package.json": "87852c849036d699f4ab842dfe7f67cf7aae53179ce2ef71173442d0be070adf",
+    "apps/lcode-cli/packages/adapters/package.json": "22411ce459b78558d55000cff0dde37940140196a31c7d8580b7a3f422d16a3c",
     "apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts": "f9605281c00cffc6b6163495b40e8b157840ba3b8c218781b29a48ea79d55e83",
     "apps/lcode-cli/packages/bootstrap/package.json": "cfdcc6192fc47993ad3435316da8b44d4fe3d02f15e5e5724573211a0ba6818a",
-    "apps/lcode-cli/packages/cli/package.json": "8083748f0c343133f40feaae35ec69a56134bdff533f10662db3b6e0239c6654",
+    "apps/lcode-cli/packages/cli/package.json": "1f6a2b916e8697eba8d8e9db22611ac773cb6dc1b48b1147ba03e213cb4fc4c6",
     "apps/lcode-cli/packages/contracts/package.json": "ff9b6b9baf4737b68dbbd42e26658161736c8848f699668b0107d134e0b2bf81",
     "apps/lcode-cli/packages/core/package.json": "50794538d9d743d1204a5c7811b9544afc17d2e9f15277e3dcd2717306c419cc",
     "apps/lcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.ts": "60fa5acd9f5c357f4e51b1d1e944ee39da92680e4bc5e98dd708f1457fcf612b",
@@ -2902,7 +2902,7 @@
     "patches/braces@3.0.3.patch": "86bfec1c34ab4b24710c0ca080d4b98d8c929990ae2c65ccb86192be43493a9b",
     "patches/node-forge@1.4.0.patch": "1ddd6eb75462781c8c67f8010e3c6fe3eb89972d1ac19b10ef54fa95639854fe",
     "patches/node-pty@1.1.0.patch": "43795a0952ae06fd69288025e3ee3a6a7644d1698ac048b00eaef51ccb18d81d",
-    "pnpm-lock.yaml": "69be0db19716ccbb9c41a99274b3f8eca04c2a5a670647e14babec099a536864",
+    "pnpm-lock.yaml": "398d950e2455651ce1fd7f4ec1895bb13fbfdb911c64c2db3fdb55c6a804c7d6",
     "pnpm-workspace.yaml": "eae4b484af295e09fa1af23d3cdb1d3ed118a78bec7fd86ff5c1f31411fc69ce",
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
@@ -10494,6 +10494,22 @@
       ]
     },
     {
+      "name": "fsevents",
+      "version": "2.3.3",
+      "license": "MIT",
+      "repository": "https://github.com/fsevents/fsevents.git",
+      "notices": [
+        {
+          "member": "LICENSE",
+          "sha256": "2a8a5d6197bb97a018b8a190dd3ed853d750ca87c8e80c17aad41d6c6ff448e1"
+        },
+        {
+          "member": "README.md (license section)",
+          "sha256": "582024c04f844e8508b52403b29ea437f58aa7948d05ff2684b6a415941d46de"
+        }
+      ]
+    },
+    {
       "name": "function-bind",
       "version": "1.1.2",
       "license": "MIT",
@@ -14862,6 +14878,22 @@
       ]
     },
     {
+      "name": "pyright",
+      "version": "1.1.414",
+      "license": "MIT",
+      "repository": "https://github.com/Microsoft/pyright",
+      "notices": [
+        {
+          "member": "dist/typeshed-fallback/LICENSE",
+          "sha256": "295f8538c94ae5c3043301cf7cff1c852dab6a786a8ddee471e061b40d5ecabe"
+        },
+        {
+          "member": "LICENSE.txt",
+          "sha256": "f7c936bc43f132b08497ac952e9376cbc102e5eedb4bf6ec902ea8442bd9c68d"
+        }
+      ]
+    },
+    {
       "name": "qrcode",
       "version": "1.5.4",
       "license": "MIT",
@@ -16878,6 +16910,18 @@
       ]
     },
     {
+      "name": "typescript-language-server",
+      "version": "5.3.0",
+      "license": "Apache-2.0",
+      "repository": "git+https://github.com/typescript-language-server/typescript-language-server.git",
+      "notices": [
+        {
+          "member": "LICENSE",
+          "sha256": "899d21038f87dd6243dd33b7ee82a078e639d4325a427c01e64d8116315b9680"
+        }
+      ]
+    },
+    {
       "name": "typescript",
       "version": "5.9.3",
       "license": "Apache-2.0",
@@ -17550,6 +17594,70 @@
         {
           "member": "LICENSE-MIT",
           "sha256": "b88d2c1898485a909bfd92d1a2a676c266db5384d7153f3bdb80caebb7038351"
+        }
+      ]
+    },
+    {
+      "name": "vscode-jsonrpc",
+      "version": "10.0.2",
+      "license": "MIT",
+      "repository": "https://github.com/Microsoft/vscode-languageserver-node.git",
+      "notices": [
+        {
+          "member": "License.txt",
+          "sha256": "ec9ee83580841e8eb687aca9867f221503809ba6426c7f876ede17d91b9fcfd0"
+        },
+        {
+          "member": "README.md (license section)",
+          "sha256": "4180043f94d308c28ae10a9810c22a4d5d9a94372f7c84c2140e878ba2e3ad2e"
+        }
+      ]
+    },
+    {
+      "name": "vscode-jsonrpc",
+      "version": "5.0.1",
+      "license": "MIT",
+      "repository": "https://github.com/Microsoft/vscode-languageserver-node.git",
+      "notices": [
+        {
+          "member": "License.txt",
+          "sha256": "941d7e8c8757e6e9c090411ba8ad770cce20324d5df69743159b08d06dbcd07e"
+        },
+        {
+          "member": "README.md (license section)",
+          "sha256": "3c26e097bf2a0d9855b69d88fd18de443bb27da52cedc0aacb699303ab9faa77"
+        }
+      ]
+    },
+    {
+      "name": "vscode-languageserver-protocol",
+      "version": "3.18.7",
+      "license": "MIT",
+      "repository": "https://github.com/Microsoft/vscode-languageserver-node.git",
+      "notices": [
+        {
+          "member": "License.txt",
+          "sha256": "ec9ee83580841e8eb687aca9867f221503809ba6426c7f876ede17d91b9fcfd0"
+        },
+        {
+          "member": "README.md (license section)",
+          "sha256": "4180043f94d308c28ae10a9810c22a4d5d9a94372f7c84c2140e878ba2e3ad2e"
+        }
+      ]
+    },
+    {
+      "name": "vscode-languageserver-types",
+      "version": "3.18.6",
+      "license": "MIT",
+      "repository": "https://github.com/Microsoft/vscode-languageserver-node.git",
+      "notices": [
+        {
+          "member": "License.txt",
+          "sha256": "ec9ee83580841e8eb687aca9867f221503809ba6426c7f876ede17d91b9fcfd0"
+        },
+        {
+          "member": "README.md (license section)",
+          "sha256": "4180043f94d308c28ae10a9810c22a4d5d9a94372f7c84c2140e878ba2e3ad2e"
         }
       ]
     },

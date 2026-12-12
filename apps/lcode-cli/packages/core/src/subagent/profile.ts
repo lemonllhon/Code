@@ -81,6 +81,7 @@ export function createBuiltInExploreAgentProfile(
       "Glob",
       "Grep",
       "Outline",
+      "LSP",
       "Read",
       "WebFetch",
       "WebSearch",
@@ -141,7 +142,7 @@ export function createBuiltInGeneralPurposeAgentProfile(
 
 export function formatAgentProfilesForPrompt(
   profiles: readonly AgentProfile[],
-  options: { embeddedSearchEnabled?: boolean } = {},
+  options: { embeddedSearchEnabled?: boolean; includeLsp?: boolean } = {},
 ): string | null {
   const active = normalizeAgentProfiles(profiles);
   if (active.length === 0) return null;
@@ -152,7 +153,9 @@ export function formatAgentProfilesForPrompt(
       const tools = isBuiltInExploreAgentProfile(profile)
         ? formatExploreAllowedToolsForAgentDescription(options)
         : profile.tools
-          ? filterSubagentChildToolNames(profile.tools, profile.disallowedTools)
+          ? filterSubagentChildToolNames(profile.tools, profile.disallowedTools).filter(
+              (name) => name !== "LSP" || options.includeLsp,
+            )
           : undefined;
       const toolText = typeof tools === "string" ? tools : tools?.join(", ");
       const suffix = toolText ? ` (Tools: ${toolText})` : "";

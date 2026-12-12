@@ -1,45 +1,55 @@
 import { z } from "zod";
+import { lspQuerySchema } from "./lsp.js";
+export * from "./lsp.js";
 
 export const PROJECT_NATIVE_METHOD = "project/native";
 export const PROJECT_NATIVE_ROUTE_METHOD = "project/routeNative";
 // 部署能力契约：方法存在不代表请求能越过等待 admission 的会话命令。
 export const PROJECT_NATIVE_INDEPENDENT_SCHEDULING_MARKER =
   "lcode_protocol.project_native.independent";
-export const projectNativeOperationSchema = z.strictObject({
-  port: z.enum(["filesystem", "execution", "gitAccount", "gitContext"]),
-  method: z.enum([
-    "createDirectory",
-    "stat",
-    "readTextFile",
-    "readBinaryFile",
-    "readTextFileRange",
-    "inspectInstructions",
-    "writeTextFile",
-    "removeFile",
-    "listDirectory",
-    "searchFiles",
-    "searchText",
-    "run",
-    "runBashWithBackgroundLifecycle",
-    "runBatch",
-    "supportsConfirmedBatch",
-    "extractOutline",
-    "searchSymbols",
-    "vfsGlob",
-    "vfsGrep",
-    "getDaemonStats",
-    "invalidatePaths",
-    "start",
-    "getBackgroundTask",
-    "waitForBackgroundTask",
-    "readBackgroundBashOutput",
-    "cancelBackgroundTask",
-    "close",
-    "cancelCall",
-    "resolve",
-  ]),
-  args: z.array(z.json()).max(3),
-});
+export const projectNativeOperationSchema = z
+  .strictObject({
+    port: z.enum(["filesystem", "execution", "gitAccount", "gitContext", "lsp"]),
+    method: z.enum([
+      "capabilities",
+      "query",
+      "createDirectory",
+      "stat",
+      "readTextFile",
+      "readBinaryFile",
+      "readTextFileRange",
+      "inspectInstructions",
+      "writeTextFile",
+      "removeFile",
+      "listDirectory",
+      "searchFiles",
+      "searchText",
+      "run",
+      "runBashWithBackgroundLifecycle",
+      "runBatch",
+      "supportsConfirmedBatch",
+      "extractOutline",
+      "searchSymbols",
+      "vfsGlob",
+      "vfsGrep",
+      "getDaemonStats",
+      "invalidatePaths",
+      "start",
+      "getBackgroundTask",
+      "waitForBackgroundTask",
+      "readBackgroundBashOutput",
+      "cancelBackgroundTask",
+      "close",
+      "cancelCall",
+      "resolve",
+    ]),
+    args: z.array(z.json()).max(3),
+  })
+  .refine(({ port, method, args }) => {
+    if (port !== "lsp") return method !== "query" && method !== "capabilities";
+    if (method === "capabilities") return args.length === 0;
+    return method === "query" && args.length === 1 && lspQuerySchema.safeParse(args[0]).success;
+  }, "Invalid project native LSP operation");
 export const projectNativeRequestSchema = z.strictObject({
   ownerId: z.string().min(1).max(200),
   callId: z.string().min(1).max(200),

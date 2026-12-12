@@ -22,6 +22,10 @@
       "types": "./dist/context/index.d.ts",
       "import": "./dist/context/index.js"
     },
+    "./lsp": {
+      "types": "./dist/lsp/public.d.ts",
+      "import": "./dist/lsp/public.js"
+    },
     "./exec": {
       "types": "./dist/exec/index.d.ts",
       "import": "./dist/exec/index.js"
