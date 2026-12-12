@@ -141,6 +141,22 @@ test("semantic diagnostics and adjacent symbols survive replay as inert text", (
   );
 });
 
+test("Rust partials retain positions and never imply a clean or empty workspace", () => {
+  const partial = { status: "partial", reasons: ["rust_workspace_incomplete"] };
+  for (const locale of ["zh-CN", "en-US"] as const) {
+    const html = render({ locale, result: { ...partial, locations: [location] } });
+    assert.match(html, /Cargo/);
+    assert.match(html, /src\/服务\.ts:8:3/);
+    const empty = render({
+      locale,
+      operation: "diagnostics",
+      result: { ...partial, diagnostics: [], version: 1 },
+    });
+    assert.match(empty, /Cargo/);
+    assert.doesNotMatch(empty, /未报告诊断问题|未找到匹配结果|No matches found/);
+  }
+});
+
 test("LSP hover is inert plain text and never creates links or loads resources", () => {
   const hover = { text: 'User<T> <img src="https://example.test"> [run](command:test)' };
   const html = render({ operation: "hover", result: { hover } });

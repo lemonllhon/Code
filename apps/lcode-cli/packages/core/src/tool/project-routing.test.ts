@@ -524,7 +524,42 @@ test("LSP uses only the selected target and rejects stale replies", async () => 
   );
 });
 
-test("LSP requests source identity only for revision-bound navigation", async () => {
+test("Rust navigation opts into typed coverage on the selected target", async () => {
+  const snapshot = fixture();
+  const routing = createProjectToolRouting({
+    ownerId: "rust",
+    snapshot: () => snapshot,
+    call: async ({ operation, routeToken }) => {
+      assert.equal(routeToken, "A");
+      assert.deepEqual(operation.args, [
+        {
+          operation: "findReferences",
+          filePath: "lib.rs",
+          position: { line: 0, character: 0 },
+          includeSourceHash: true,
+        },
+      ]);
+      return {
+        operation: "findReferences",
+        status: "partial",
+        locations: [],
+        truncated: false,
+        omitted: 0,
+        reasons: ["rust_workspace_incomplete"],
+      };
+    },
+  });
+  const port = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  const result = await port.query({
+    operation: "findReferences",
+    workspaceRoot: "/app",
+    filePath: "lib.rs",
+    position: { line: 0, character: 0 },
+  });
+  assert.deepEqual(result.reasons, ["rust_workspace_incomplete"]);
+});
+
+test("LSP requests source identity for revision-bound navigation", async () => {
   const snapshot = fixture();
   const routing = createProjectToolRouting({
     ownerId: "lsp-batch",

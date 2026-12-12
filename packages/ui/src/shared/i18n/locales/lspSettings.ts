@@ -25,6 +25,16 @@ export const lspZhCN = {
   "settings.lsp.managed": "已安装（托管）",
   "settings.lsp.external": "已安装（非托管）",
   "settings.lsp.missingSdk": "未检测到",
+  "settings.lsp.missingDart":
+    "未检测到 Dart SDK。安装独立的 Dart SDK 或含 Dart 的 Flutter SDK 后刷新。",
+  "settings.lsp.cargoManifest": "选择 Cargo 清单",
+  "settings.lsp.fetchCargo": "获取项目依赖",
+  "settings.lsp.fetchCargoTitle": "为此 Rust 项目获取依赖？",
+  "settings.lsp.fetchCargoWarning":
+    "工作区：{root}\n清单：{manifest}\n\n本次将按项目的 Cargo 配置联网获取依赖并写入本机缓存。项目必须已有有效的 Cargo.lock。此操作不会更新锁文件或构建项目。请仅对可信项目确认。",
+  "settings.lsp.fetchingCargo": "正在获取项目依赖…",
+  "settings.lsp.cargoFetched": "已获取项目依赖并请求热更新。",
+  "settings.lsp.cargoFetchFailed": "获取项目依赖失败。请检查 Cargo、Cargo.lock 和网络连接后重试。",
   "settings.lsp.install": "一键安装",
   "settings.lsp.dependency": "安装依赖",
   "settings.lsp.dependencySource":
@@ -37,7 +47,7 @@ export const lspZhCN = {
   "settings.lsp.offlineFiles": "离线导入请选择含原始归档 {archive} 和许可文件 {license} 的文件夹。",
   "settings.lsp.working": "正在处理，请稍候…",
   "settings.lsp.conflict": "配置已在其他位置更改。已刷新，请核对后再操作。",
-  "settings.lsp.busy": "另一项安装操作尚未完成，请稍后重试。",
+  "settings.lsp.busy": "另一项操作尚未完成，请稍后重试。",
   "settings.lsp.network": "下载失败，请检查网络连接后重试。",
   "settings.lsp.checksum": "文件校验失败，请重新下载官方文件。",
   "settings.lsp.unsupported": "当前系统或处理器不支持此安装。",
@@ -91,6 +101,17 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.managed": "Installed (managed)",
   "settings.lsp.external": "Installed (unmanaged)",
   "settings.lsp.missingSdk": "Not detected",
+  "settings.lsp.missingDart":
+    "No Dart SDK detected. Install the standalone Dart SDK or a Flutter SDK that includes Dart, then refresh.",
+  "settings.lsp.cargoManifest": "Select a Cargo manifest",
+  "settings.lsp.fetchCargo": "Fetch dependencies",
+  "settings.lsp.fetchCargoTitle": "Fetch dependencies for this Rust project?",
+  "settings.lsp.fetchCargoWarning":
+    "Workspace: {root}\nManifest: {manifest}\n\nCargo will use the project’s Cargo configuration to access the network and write dependencies to the local cache. An existing, valid Cargo.lock is required. This will not update the lockfile or build the project. Confirm only for a project you trust.",
+  "settings.lsp.fetchingCargo": "Fetching dependencies…",
+  "settings.lsp.cargoFetched": "Dependencies fetched. Reload requested.",
+  "settings.lsp.cargoFetchFailed":
+    "Could not fetch dependencies. Check Cargo, Cargo.lock and your network connection before retrying.",
   "settings.lsp.install": "Install package",
   "settings.lsp.dependency": "Install dependency",
   "settings.lsp.dependencySource":
@@ -106,7 +127,7 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.working": "Working on this package. Please wait…",
   "settings.lsp.conflict":
     "The configuration changed elsewhere. Review the refreshed settings before trying again.",
-  "settings.lsp.busy": "Another installation is in progress. Try again later.",
+  "settings.lsp.busy": "Another operation is in progress. Try again later.",
   "settings.lsp.network": "Download failed. Check your network connection and retry.",
   "settings.lsp.checksum": "File verification failed. Download the official files again.",
   "settings.lsp.unsupported": "Installation is not supported on this system or processor.",

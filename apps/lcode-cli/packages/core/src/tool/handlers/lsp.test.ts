@@ -69,6 +69,32 @@ test("LSP batches only within one approved path, reuses duplicate positions and 
   assert.ok(await lspToolEntry.handler({ ...query, file_path: "a.ts" }, legacy));
 });
 
+test("Rust partials advise same-member verification even when only a batch item is incomplete", () => {
+  const partial = {
+    operation: "impact",
+    locations: [],
+    status: "partial",
+    reasons: ["rust_workspace_incomplete"],
+    truncated: false,
+    omitted: 0,
+  };
+  const primary = {
+    operation: "hover",
+    hover: null,
+    status: "empty",
+    truncated: false,
+    omitted: 0,
+  };
+  for (const value of [partial, { ...primary, additionalResults: [partial] }]) {
+    const output = String(lspToolEntry.formatModelContent!(value));
+    const result = JSON.parse(output);
+    assert.match(result.guidance, /Cargo/);
+    assert.match(result.guidance, /Grep.*Read.*same (?:project )?member/);
+    assert.ok(output.length <= 16000 && Buffer.byteLength(output) <= 20480);
+  }
+  assert.deepEqual(JSON.parse(String(lspToolEntry.formatModelContent!(primary))), primary);
+});
+
 test("diagnostics need no cursor, preserve the model budget and reject mismatched versions", async () => {
   const point = { line: 1, character: 1 };
   const diagnostics = Array.from({ length: 30 }, () => ({

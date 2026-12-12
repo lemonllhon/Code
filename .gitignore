@@ -339,6 +339,7 @@ nul
 !/packages/web/test/sidebar-file-tree.test.mjs
 !/packages/web/test/sidebar-hover-hints.test.mjs
 !/packages/web/test/settings-entry.test.mjs
+!/packages/web/test/settings-lsp-cases.mjs
 !/packages/web/test/settings-project-management.test.mjs
 !/packages/web/test/fixtures/settings-entry.html
 !/packages/web/test/fixtures/settings-entry.tsx

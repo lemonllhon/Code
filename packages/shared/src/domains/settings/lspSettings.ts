@@ -17,6 +17,7 @@ export const lspManagedIdSchema = z.enum([
   "gopls",
   "rust-analyzer",
   "clangd",
+  "dart",
   ...lspOptionalIdSchema.options,
 ]);
 export const lspDisabledServersSchema = z
@@ -26,9 +27,31 @@ export const lspDisabledServersSchema = z
 export type LspManagedId = z.infer<typeof lspManagedIdSchema>;
 export type LspOptionalId = z.infer<typeof lspOptionalIdSchema>;
 const packageTarget = target.extend({ kind: z.literal("package"), id: lspOptionalIdSchema });
+export const lspCargoManifestSchema = z
+  .string()
+  .max(268)
+  .refine((value) => {
+    if (value === "Cargo.toml") return true;
+    const [name, file, ...extra] = value.split("/");
+    return Boolean(
+      name &&
+      !name.startsWith(".") &&
+      !name.includes("\\") &&
+      !/[:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) &&
+      !/[. ]$/u.test(name) &&
+      file === "Cargo.toml" &&
+      !extra.length,
+    );
+  });
+export const LSP_CARGO_MANIFEST_LIMIT = 32;
 export const lspSettingsChangeSchema = z.union([
   target.extend({ kind: z.enum(["enabled", "trusted"]), value: z.boolean() }),
   target.extend({ kind: z.literal("reload") }),
+  target.extend({
+    kind: z.literal("fetchCargo"),
+    manifest: lspCargoManifestSchema,
+    confirmed: z.literal(true),
+  }),
   target.extend({ kind: z.literal("restore"), revision }),
   target.extend({ kind: z.literal("server"), id: lspManagedIdSchema, value: z.boolean() }),
   packageTarget.extend({ action: z.enum(["install", "dependency", "update", "uninstall"]) }),
@@ -42,6 +65,7 @@ export type LspSettingsFailure =
   | "unsupported"
   | "unmanaged"
   | "installFailed"
+  | "cargoFetchFailed"
   | "reloadFailed"
   | "invalidArchive";
 
@@ -70,6 +94,7 @@ export const lspStatusSchema = z.strictObject({
 });
 
 export const lspSettingsSnapshotSchema = lspStatusSchema.extend({
+  cargoManifests: z.array(lspCargoManifestSchema).max(LSP_CARGO_MANIFEST_LIMIT).optional(),
   revision: revision.optional(),
   servers: lspStatusSchema.shape.servers.nullable(),
 });

@@ -23,6 +23,9 @@ function resultNotice(intl: Intl, result: LspResult | undefined) {
         result.operation === "diagnostics" ? "chat.toolCall.lsp.clean" : "chat.toolCall.lsp.empty",
     });
   const messages: string[] = [];
+  if (result.reasons?.includes("rust_workspace_incomplete")) {
+    messages.push(intl.formatMessage({ id: "chat.toolCall.lsp.rustIncomplete" }));
+  }
   if (result.reasons?.includes("scope_filtered")) {
     messages.push(intl.formatMessage({ id: "chat.toolCall.lsp.filtered" }));
   }

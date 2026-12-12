@@ -173,7 +173,7 @@ test("legacy navigation preserves the v1 response shape and bounded reasons", as
         sourceHash: "a".repeat(64),
         truncated: true,
         omitted: 0,
-        reasons: ["request_limit"],
+        reasons: ["request_limit", "rust_workspace_incomplete"],
       };
     },
   }));
@@ -206,10 +206,10 @@ test("legacy navigation preserves the v1 response shape and bounded reasons", as
       omitted: 0,
       truncated: true,
     };
-    assert.deepEqual(await call({}), { ...base, reasons: ["location_limit"] });
+    assert.deepEqual(await call({}), { ...base, reasons: ["location_limit", "scope_filtered"] });
     assert.deepEqual(await call({ includeSourceHash: true }), {
       ...base,
-      reasons: ["request_limit"],
+      reasons: ["request_limit", "rust_workspace_incomplete"],
       sourceHash: "a".repeat(64),
     });
     await assert.rejects(call({ includeSourceHash: "yes" }));

@@ -7,16 +7,11 @@ import {
 } from "@lcode/shared";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Button } from "@/components/ui/button.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { Switch } from "@/components/ui/switch.js";
-import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
-import {
-  getCurrentWorkspaceTab,
-  isSettingsTab,
-  isWorkspaceTab,
-} from "@/features/app-shell/store/tabStore.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
-import { useLspSettings } from "@/shared/hooks/useLspSettings.js";
+import { useLspSettings, useLspSettingsTarget } from "@/shared/hooks/useLspSettings.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 
 type Settings = ReturnType<typeof useLspSettings>;
@@ -29,31 +24,14 @@ const languages: Record<LspManagedId, string> = {
   gopls: "Go",
   "rust-analyzer": "Rust",
   clangd: "C / C++",
+  dart: "Dart / Flutter",
   jdtls: "Java",
   "csharp-ls": "C#",
 };
 
 export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
   const { intl } = useLCodeIntl();
-  const target = useTabStore((state) => {
-    const path = state.activeWorkspacePath;
-    const tab = getCurrentWorkspaceTab(state);
-    if (!isDesktop || state.activeWorkspaceIdentity?.trim() || tab?.workspaceIdentity?.trim()) {
-      return "remote";
-    }
-    if (!path || tab?.workspacePath !== path) return null;
-    // 组合与普通项目可共用主目录，优先核对来源标签；来源失效时不能授权同名回退目标。
-    const active = state.tabs.find((item) => item.id === state.activeTabId);
-    const source = active && isSettingsTab(active) ? active.returnWorkspaceTabId : undefined;
-    if (
-      source
-        ? source !== tab.id
-        : state.tabs.filter((item) => isWorkspaceTab(item) && item.workspacePath === path)
-            .length !== 1
-    )
-      return null;
-    return tab.remoteSessionId || tab.remoteTarget || tab.remoteHistoryId ? "remote" : tab;
-  });
+  const target = useLspSettingsTarget(isDesktop);
   return (
     <div data-testid="lsp-settings" className="min-w-0 text-ui-base [overflow-wrap:anywhere]">
       {target && target !== "remote" ? (
@@ -153,10 +131,10 @@ function LocalLanguageServers({ workspacePath }: { workspacePath: string }) {
           />
         </SettingsGroupCard>
       ) : null}
-      {result && !settings.operation ? (
+      {result && !settings.operation && !settings.cargo?.active ? (
         <p
           className="text-ui-sm text-foreground-subtle"
-          role={result === "reloaded" ? "status" : "alert"}
+          role={result === "reloaded" || result === "cargoFetched" ? "status" : "alert"}
         >
           {message(result)}
         </p>
@@ -223,7 +201,11 @@ function ServerGroups({ servers, settings }: { servers: Server[]; settings: Sett
                           <bdi className="font-mono text-ui-sm text-foreground-subtle">{id}</bdi>
                           <span className="text-ui-sm text-foreground-subtle md:ml-auto">
                             {message(missingPack ? "notInstalled" : status)}
-                            {!optional && detail ? ` · ${detail}` : null}
+                            {id === "dart" && status === "missing"
+                              ? ` · ${message("missingDart")}`
+                              : !optional && detail
+                                ? ` · ${detail}`
+                                : null}
                           </span>
                         </div>
                         <Switch
@@ -235,6 +217,8 @@ function ServerGroups({ servers, settings }: { servers: Server[]; settings: Sett
                       </div>
                       {optional ? (
                         <PackageControls id={id} server={server} settings={settings} />
+                      ) : id === "rust-analyzer" ? (
+                        <CargoControls settings={settings} />
                       ) : null}
                     </li>
                   );
@@ -246,6 +230,60 @@ function ServerGroups({ servers, settings }: { servers: Server[]; settings: Sett
       })}
       <p className="text-ui-sm text-foreground-subtle">{message("summary")}</p>
     </>
+  );
+}
+
+function CargoControls({ settings }: { settings: Settings }) {
+  const { intl } = useLCodeIntl();
+  const confirm = useConfirmDialog();
+  const { pending, result, cargo } = settings;
+  if (!cargo) return null;
+  const { root, manifest, manifests } = cargo;
+  const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
+  const fetchCargo = () =>
+    cargo.fetch(() =>
+      confirm({
+        title: message("fetchCargoTitle"),
+        // 路径可能包含 $& 等替换模式，不能把它作为 replaceAll 的替换字符串。
+        description: message("fetchCargoWarning").replace(/\{(root|manifest)\}/gu, (_, key) =>
+          (key === "root" ? root : (manifest ?? "")).replace(/\S{28}(?=\S)/gu, "$&\u200b"),
+        ),
+        confirmLabel: message("fetchCargo"),
+        showKeyboardHints: false,
+      }),
+    );
+  const notice = pending ? "fetchingCargo" : result;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <OptionSelect
+        size="lg"
+        label={message("cargoManifest")}
+        placeholder={message("cargoManifest")}
+        className="w-full font-mono sm:flex-1 sm:basis-48"
+        options={manifests.map((value) => ({ value, label: value }))}
+        value={manifest ?? ""}
+        onChange={cargo.select}
+        disabled={pending}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        className="min-h-8 max-w-full rounded-lg whitespace-normal"
+        disabled={pending || !manifest}
+        onClick={fetchCargo}
+      >
+        <Download aria-hidden="true" />
+        {message("fetchCargo")}
+      </Button>
+      {cargo.active && notice ? (
+        <p
+          role={pending || result === "cargoFetched" ? "status" : "alert"}
+          className="w-full text-ui-sm text-foreground-subtle"
+        >
+          {message(notice)}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

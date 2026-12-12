@@ -231,19 +231,15 @@ export function createProjectToolRouting(options: {
     existing = {
       lsp: {
         async query({ operation, filePath, position, includeSourceHash }, opts) {
-          const value = await invoke(
-            "lsp",
-            "query",
-            [
-              {
-                operation,
-                filePath,
-                position,
-                ...(includeSourceHash ? { includeSourceHash } : {}),
-              },
-            ],
-            opts?.signal,
-          );
+          // 无版本的旧导航响应只能表达过滤，Rust 单查也需要保留工程加载告警。
+          const revisioned = includeSourceHash || filePath.toLowerCase().endsWith(".rs");
+          const query = {
+            operation,
+            filePath,
+            position,
+            ...(revisioned ? { includeSourceHash: true } : {}),
+          };
+          const value = await invoke("lsp", "query", [query], opts?.signal);
           opts?.signal?.throwIfAborted();
           const parsed = lspResultSchema.safeParse(value);
           if (!parsed.success)

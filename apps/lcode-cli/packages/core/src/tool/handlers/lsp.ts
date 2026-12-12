@@ -193,7 +193,15 @@ function fitResults(
 function formatLspResult(output: unknown): string {
   const parsed = lspToolResultSchema.safeParse(output);
   if (!parsed.success) return typeof output === "string" ? output : "Invalid LSP result";
-  return JSON.stringify(fitResults(parsed.data, modelBytes, 16000));
+  const value = parsed.data;
+  const incomplete = [value, ...(value.additionalResults ?? [])].some(
+    (item) => !("error" in item) && item.reasons?.includes("rust_workspace_incomplete"),
+  );
+  if (!incomplete) return JSON.stringify(fitResults(value, modelBytes, 16000));
+  const guidance =
+    "Rust workspace analysis is incomplete. Check the toolchain and Cargo dependencies. Use Grep and Read on the same project member to verify candidates before editing. Missing hits do not prove absence. Do not fetch dependencies without user approval.";
+  const reserve = JSON.stringify({ guidance }).length;
+  return JSON.stringify({ ...fitResults(value, modelBytes - reserve, 16000 - reserve), guidance });
 }
 
 export const lspToolEntry: ToolEntry = {

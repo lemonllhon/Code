@@ -5,6 +5,20 @@ import { lspQuerySchema, lspResultSchema } from "./lsp.js";
 const point = { line: 1, character: 1 };
 const range = { start: point, end: point };
 const base = { status: "ok", omitted: 0, truncated: false };
+test("Rust coverage is a fixed partial reason, never a raw analyzer message", () => {
+  const result = {
+    ...base,
+    operation: "impact",
+    status: "partial",
+    locations: [],
+    reasons: ["rust_workspace_incomplete"],
+  };
+  assert.ok(lspResultSchema.safeParse(result).success);
+  assert.ok(!lspResultSchema.safeParse({ ...result, status: "empty" }).success);
+  assert.ok(!lspResultSchema.safeParse({ ...result, message: "private" }).success);
+  assert.ok(!lspResultSchema.safeParse({ ...result, reasons: ["warning"] }).success);
+});
+
 test("diagnostics are bounded, distinct from navigation and versioned", () => {
   const item = { range, severity: 1, message: "type mismatch" };
   const result = { ...base, operation: "diagnostics", version: 2, diagnostics: [item] };

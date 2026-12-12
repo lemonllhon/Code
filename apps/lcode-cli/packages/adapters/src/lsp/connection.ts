@@ -104,7 +104,8 @@ export class LanguageConnection {
   private nextId = 1;
   private analysis?: DocumentAnalysis;
   private readonly pending = new Map<number, Pending>();
-  private rustStatus?: string;
+  private rustStatus?: "ok" | "warning" | "error";
+  private rustRevision = 0;
   private onRustStatus?: () => void;
   private readonly closed: Promise<void>;
   private stopping?: Promise<void>;
@@ -131,6 +132,7 @@ export class LanguageConnection {
         owner,
         root,
         Boolean(server.tsserverPath),
+        Boolean(server.waitForRust),
         server.settings,
         prepared?.cleanup,
       );
@@ -149,6 +151,7 @@ export class LanguageConnection {
     private readonly owner: BashProcessOwner,
     root: string,
     readonly bundledTypeScript: boolean,
+    private readonly rustStatusEnabled: boolean,
     private readonly settings?: InstalledLspServer["settings"],
     private readonly cleanup?: () => Promise<void>,
   ) {
@@ -191,8 +194,8 @@ export class LanguageConnection {
   }
 
   async waitForRust(signal: AbortSignal) {
-    signal.throwIfAborted();
-    if (!this.rustStatus && !this.failure) {
+    while (!this.rustStatus && !this.failure) {
+      signal.throwIfAborted();
       const ready = Promise.withResolvers<void>();
       this.onRustStatus = ready.resolve;
       const abort = () => ready.reject(signal.reason);
@@ -204,6 +207,17 @@ export class LanguageConnection {
         signal.removeEventListener("abort", abort);
       }
     }
+    signal.throwIfAborted();
+    this.checkRust();
+    // quiescent 只表示本轮加载结束。即使查询中途重载后恢复 ok，旧项目的结果也不能当作完整。
+    const revision = this.rustRevision;
+    return () => {
+      this.checkRust();
+      return this.rustStatus === "ok" && revision === this.rustRevision;
+    };
+  }
+
+  private checkRust() {
     if (this.failure) throw this.failure;
     if (this.rustStatus === "error")
       throw new LspError(
@@ -216,8 +230,12 @@ export class LanguageConnection {
     if (!isRecord(value) || value.jsonrpc !== "2.0") throw protocolError();
     const { method, id, params } = value;
     if (method === "experimental/serverStatus" && id === undefined && isRecord(params)) {
-      this.rustStatus =
-        params.quiescent === true && typeof params.health === "string" ? params.health : undefined;
+      if (!this.rustStatusEnabled) return;
+      const health = params.health;
+      if (health !== "ok" && health !== "warning" && health !== "error") throw protocolError();
+      const next = params.quiescent === true ? health : undefined;
+      if (this.rustStatus !== next) this.rustRevision++;
+      this.rustStatus = next;
       if (this.rustStatus) this.onRustStatus?.();
       return;
     }

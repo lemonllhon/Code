@@ -11,6 +11,7 @@ import {
   lspStatusSchema,
 } from "@lcode/shared";
 import { getDefaultConfigPath, resolvePath } from "../config/file-config.adapter.js";
+import { dartServer } from "./dart.js";
 import { createLspManager, type InstalledLspServer } from "./index.js";
 import { createLiveLsp, type LiveUserLsp } from "./live.js";
 import { nativeServers } from "./native.js";
@@ -86,11 +87,15 @@ async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServe
 
 async function defaultServers(env: NodeJS.ProcessEnv, mode: "load" | "status") {
   const packs = resolve(getDefaultConfigPath(env), "../..", "language-servers");
-  const [bundled, optional] = await Promise.all([
+  const [bundled, optional, dart] = await Promise.all([
     bundledServers(env),
     probeOptionalServers(packs, env, mode),
+    dartServer(env),
   ]);
-  return { servers: [...bundled, ...optional.servers], optional: optional.status };
+  return {
+    servers: [...bundled, ...(dart ? [dart] : []), ...optional.servers],
+    optional: optional.status,
+  };
 }
 
 const key = (path: string) =>
@@ -160,6 +165,7 @@ const requirements = new Map([
   ["gopls", "gopls + Go"],
   ["rust-analyzer", "rust-analyzer + Cargo / rustc"],
   ["clangd", "clangd + headers"],
+  ["dart", "Dart SDK / Flutter"],
   ["jdtls", "JDT LS + JDK 21+"],
   ["csharp-ls", "csharp-ls + .NET 10 SDK"],
 ]);

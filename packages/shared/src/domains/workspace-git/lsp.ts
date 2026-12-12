@@ -86,11 +86,12 @@ export const lspResultSchema = z
           "output_limit",
           "location_limit",
           "scope_filtered",
+          "rust_workspace_incomplete",
           "request_limit",
           "unsupported",
         ]),
       )
-      .max(5)
+      .max(6)
       .optional(),
   })
   .refine(({ status, locations, diagnostics, hover, truncated, omitted, reasons }) => {

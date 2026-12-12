@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   access,
+  link,
   mkdir,
   mkdtemp,
   readFile,
@@ -218,6 +219,199 @@ test("package writes only publish a reload token on success and recheck the work
   stage = 2;
   await assert.rejects(service.updateLspSettings(install));
   assert.deepEqual(await read(), saved);
+});
+
+async function rustFixture(t: TestContext) {
+  const data = await fixture(t);
+  const { target, settings, path } = data;
+  const manifest = "rust app/Cargo.toml";
+  const request = { ...target, manifest, kind: "fetchCargo", confirmed: true } as const;
+  const file = join(target.root, manifest);
+  await mkdir(dirname(file));
+  await writeFile(file, "[workspace]");
+  const lsp = { enabled: true, trustedRoots: [target.root] };
+  await updateConfigDocument(path, () => ({ keep: true, lsp, lspReloadToken: "before" }));
+  const calls: string[] = [];
+  const create = (run = async () => true, prepare = async () => {}) =>
+    createLspSettings(
+      async () => settings,
+      async () => null,
+      undefined,
+      async () => {
+        await prepare();
+        return async (selected) => {
+          calls.push(selected);
+          return run();
+        };
+      },
+    );
+  return { ...data, request, file, lsp, calls, create };
+}
+
+test("Cargo discovery and admission require the current local automatic Rust policy and confirmation", async (t) => {
+  const { request, lsp, path, alias, other, settings, calls, create } = await rustFixture(t);
+  const service = create();
+  const get = () => service.getLspSettings({ workspacePath: alias });
+  assert.deepEqual((await get()).cargoManifests, [request.manifest]);
+  for (const extra of [
+    { confirmed: false },
+    { confirmed: undefined },
+    { confirmed: "true" },
+    { args: [] },
+    { command: process.execPath },
+    { url: "https://example.invalid" },
+    { remoteSessionId: "remote" },
+    { workspaceIdentity: "remote" },
+    { workspacePath: other },
+    { root: other },
+    { manifest: "../Cargo.toml" },
+    { manifest: "missing/Cargo.toml" },
+    { manifest: String.raw`rust app\Cargo.toml` },
+  ]) {
+    assert.equal(await service.updateLspSettings({ ...request, ...extra } as never), "conflict");
+  }
+  for (const patch of [
+    { servers: [] },
+    { enabled: false },
+    { trustedRoots: [other] },
+    { disabledServers: ["rust-analyzer"] },
+  ]) {
+    await updateConfigDocument(path, () => ({ lsp: { ...lsp, ...patch } }));
+    assert.equal((await get()).cargoManifests, undefined);
+    assert.equal(await service.updateLspSettings(request), "conflict");
+  }
+  await updateConfigDocument(path, () => ({ lsp }));
+  settings.recentProjects = [];
+  assert.equal(await service.updateLspSettings(request), "conflict");
+  assert.deepEqual(calls, []);
+});
+
+test("Cargo discovery does not use stale permissions after slow CLI inspection", async (t) => {
+  const { target, path, settings, lsp } = await rustFixture(t);
+  const service = createLspSettings(
+    async () => settings,
+    async () => {
+      await updateConfigDocument(path, () => ({ lsp: { ...lsp, trustedRoots: [] } }));
+      return null;
+    },
+  );
+  const snapshot = await service.getLspSettings({ workspacePath: target.workspacePath });
+  assert.equal(snapshot.cargoManifests, undefined);
+  assert.equal(snapshot.trusted, false);
+});
+
+test("Cargo rechecks policy, workspace aliases and child directories after preparing the local tool", async (t) => {
+  const { create, calls, request, path, lsp, alias, other, file } = await rustFixture(t);
+  const fetch = (prepare: () => Promise<void>) =>
+    create(undefined, prepare).updateLspSettings({ ...request, workspacePath: alias });
+  assert.equal(
+    await fetch(async () => {
+      await updateConfigDocument(path, () => ({ lsp: { ...lsp, trustedRoots: [] } }));
+    }),
+    "conflict",
+  );
+  await updateConfigDocument(path, () => ({ lsp }));
+  await writeFile(join(other, "Cargo.toml"), "[workspace]");
+  assert.equal(
+    await fetch(async () => {
+      await unlink(alias);
+      await symlink(other, alias, "junction");
+    }),
+    "conflict",
+  );
+  await unlink(alias);
+  await symlink(request.root, alias, "junction");
+  assert.equal(
+    await fetch(async () => {
+      await rm(dirname(file), { recursive: true });
+      await symlink(other, dirname(file), "junction");
+    }),
+    "conflict",
+  );
+  assert.deepEqual(calls, []);
+});
+
+test(
+  "Cargo waits for a pending revocation and never launches with stale policy",
+  { timeout: 5000 },
+  async (t) => {
+    const { create, calls, path, request, lsp } = await rustFixture(t);
+    const locked = Promise.withResolvers<void>();
+    const prepared = Promise.withResolvers<void>();
+    const revoking = updateConfigDocument(path, async () => {
+      locked.resolve();
+      await prepared.promise;
+      return { lsp: { ...lsp, trustedRoots: [] } };
+    });
+    await locked.promise;
+    const service = create(undefined, async () => prepared.resolve());
+    const result = service.updateLspSettings(request);
+    await revoking;
+    assert.equal(await result, "conflict");
+    assert.deepEqual(calls, []);
+  },
+);
+
+async function startCargo({ create, request }: Awaited<ReturnType<typeof rustFixture>>) {
+  const started = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<boolean>();
+  const service = create(async () => {
+    started.resolve();
+    return done.promise;
+  });
+  const result = service.updateLspSettings(request);
+  await Promise.race([started.promise, result]);
+  return { result, done };
+}
+
+test("Cargo deduplicates by canonical root without blocking settings or replaying on reload", async (t) => {
+  const data = await rustFixture(t);
+  const { create, calls, alias, request, file, read, lsp, path } = data;
+  const { result, done } = await startCargo(data);
+  assert.equal((await read()).lspReloadToken, "before");
+  assert.equal(await create().updateLspSettings({ ...request, workspacePath: alias }), "busy");
+  await updateConfigDocument(path, (current) => ({ ...current, other: 2 }));
+  done.resolve(true);
+  assert.equal(await result, undefined);
+  const saved = await read();
+  assert.equal(typeof saved.lspReloadToken, "string");
+  assert.notEqual(saved.lspReloadToken, "before");
+  assert.deepEqual(saved, { lsp, keep: true, other: 2, lspReloadToken: saved.lspReloadToken });
+  assert.deepEqual(calls, [file]);
+});
+
+test("Cargo failures and revocation during fetch do not publish or replay", async (t) => {
+  const data = await rustFixture(t);
+  const { create, calls, request, file, read, path, lsp } = data;
+  assert.equal(await create(async () => false).updateLspSettings(request), "cargoFetchFailed");
+  assert.equal((await read()).lspReloadToken, "before");
+  const { result, done } = await startCargo(data);
+  await updateConfigDocument(path, (current) => ({ ...current, lsp: { ...lsp, enabled: false } }));
+  done.resolve(true);
+  assert.equal(await result, "conflict");
+  assert.equal((await read()).lspReloadToken, "before");
+  assert.equal((await read()).lsp.enabled, false);
+  await updateConfigDocument(path, () => ({ lsp }));
+  const broken = create(async () => {
+    await writeFile(path, "{");
+    return true;
+  });
+  assert.equal(await broken.updateLspSettings(request), "reloadFailed");
+  assert.equal(await readFile(path, "utf8"), "{");
+  assert.deepEqual(calls, [file, file, file]);
+});
+
+test("a replaced Cargo manifest cannot trigger a reload", async (t) => {
+  const data = await rustFixture(t);
+  const { file, read, other } = data;
+  const { result, done } = await startCargo(data);
+  await unlink(file);
+  const outside = join(other, "Cargo.toml");
+  await writeFile(outside, "");
+  await link(outside, file);
+  done.resolve(true);
+  assert.equal(await result, "conflict");
+  assert.equal((await read()).lspReloadToken, "before");
 });
 
 test("LSP discovery only accepts a bounded result for the same profile and canonical target", async (t) => {

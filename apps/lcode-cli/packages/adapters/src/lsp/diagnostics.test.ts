@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { LanguageConnection } from "./connection.js";
 import { queryDiagnostics } from "./diagnostics.js";
+import { queryDocument } from "./query-document.js";
 
 const uri = pathToFileURL(join(tmpdir(), "文件 name.ts")).href;
 const item = {
@@ -161,17 +162,32 @@ process.stdin.on("data", chunk => {
     if (method === "exit" || method === "stop") process.exit(0);
     if (method === "publish") for (const report of params)
       send({method:"textDocument/publishDiagnostics", params:report});
+    if (method === "health") send({method:"experimental/serverStatus",params});
+    if (method === "textDocument/hover") {
+      if (params.position.character === 1) send({method:"experimental/serverStatus",params:{quiescent:true,health:"warning"}});
+      if (params.position.character === 2) send({method:"experimental/serverStatus",params:{quiescent:false,health:"ok"}});
+    }
+    if (method === "textDocument/diagnostic") {
+      send({id, result:{kind:"full",items:[]}});
+      continue;
+    }
+    if (method === "textDocument/references") {
+      const range={start:{line:0,character:0},end:{line:0,character:1}};
+      send({id,result:[{uri:params.textDocument.uri,range},{uri:"file:///outside/filtered.rs",range}]});
+      continue;
+    }
     if (id !== undefined) send({id, result:null});
   }
 });`;
 
-async function fixture(t: TestContext, bundledTypeScript = false) {
+async function fixture(t: TestContext, bundledTypeScript = false, waitForRust = false) {
   const deadline = AbortSignal.timeout(6000);
   const connection = await LanguageConnection.start(
     {
       id: "fixture",
       command: process.execPath,
       args: ["-e", server],
+      waitForRust,
       ...(bundledTypeScript ? { tsserverPath: "fixture" } : {}),
       extensions: { ".ts": "typescript" },
     },
@@ -188,6 +204,64 @@ async function fixture(t: TestContext, bundledTypeScript = false) {
   const publish = (...params: unknown[]) => connection.request("publish", params, deadline);
   return { connection, deadline, open, close, publish };
 }
+
+test("non-Rust connections ignore unrelated experimental status payloads", async (t) => {
+  const { connection, deadline } = await fixture(t);
+  await connection.request("health", { quiescent: true, health: "custom" }, deadline);
+  assert.equal(connection.failure, undefined);
+});
+
+test("Rust warnings preserve usable results, do not leak details and recover on the same connection", async (t) => {
+  const { connection, deadline } = await fixture(t, false, true);
+  const health = (health: string) =>
+    connection.request(
+      "health",
+      { quiescent: true, health, message: "private workspace URL" },
+      deadline,
+    );
+  const filePath = import.meta.filename;
+  const root = import.meta.dirname;
+  let version = 0;
+  const run = (operation: "diagnostics" | "impact" | "hover", character = 0) =>
+    queryDocument(
+      connection,
+      { referencesProvider: true, diagnosticProvider: true, hoverProvider: true },
+      {
+        id: "rust-analyzer",
+        command: "fixture",
+        args: [],
+        extensions: { ".ts": "rust" },
+        waitForRust: true,
+      },
+      { operation, position: { line: 0, character }, filePath, workspaceRoot: root },
+      { root, uri: pathToFileURL(filePath).href, text: "fn run() {}" },
+      ++version,
+      deadline,
+    );
+  await health("warning");
+  const diagnostics = await run("diagnostics");
+  assert.equal(diagnostics.status, "partial");
+  assert.deepEqual(diagnostics.diagnostics, []);
+  assert.deepEqual(diagnostics.reasons, ["rust_workspace_incomplete"]);
+  assert.equal(diagnostics.truncated, false);
+  assert.equal(diagnostics.omitted, 0);
+  assert.doesNotMatch(JSON.stringify(diagnostics), /private workspace/);
+  const result = await run("impact");
+  assert.equal(result.locations?.length, 1);
+  assert.deepEqual(
+    new Set(result.reasons),
+    new Set(["unsupported", "scope_filtered", "rust_workspace_incomplete"]),
+  );
+  await health("ok");
+  assert.equal((await run("hover")).status, "empty");
+  assert.equal((await run("hover", 1)).status, "partial");
+  await health("ok");
+  assert.equal((await run("hover", 2)).status, "partial");
+  await health("ok");
+  assert.equal((await run("diagnostics")).status, "empty");
+  await health("error");
+  await assert.rejects(run("hover"), { code: "unavailable" });
+});
 
 test("inferred project documents never replace or close the primary diagnostic subscription", async (t) => {
   const { connection, open, close, publish, deadline } = await fixture(t, true);

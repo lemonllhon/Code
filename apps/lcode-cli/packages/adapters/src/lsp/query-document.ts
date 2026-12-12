@@ -108,9 +108,15 @@ export async function queryDocument(
   connection.notify("textDocument/didOpen", { textDocument: { uri, text, languageId, version } });
   const opened = [uri];
   try {
-    if (server.waitForRust) await connection.waitForRust(deadline);
+    const rustComplete = server.waitForRust ? await connection.waitForRust(deadline) : undefined;
+    const finish = (result: LspResult): LspResult => {
+      if (!rustComplete || rustComplete()) return result;
+      const reasons = new Set(result.reasons);
+      reasons.add("rust_workspace_incomplete");
+      return { ...result, status: "partial", reasons: [...reasons] };
+    };
     if (operation === "diagnostics")
-      return await queryDiagnostics(connection, caps, uri, version, deadline);
+      return finish(await queryDiagnostics(connection, caps, uri, version, deadline));
     if (server.basedpyright && operation !== "hover" && operation !== "goToDefinition")
       await connection.waitForAnalysis(uri, version, deadline);
     const coverage =
@@ -122,9 +128,11 @@ export async function queryDocument(
           })
         : undefined;
     if (!(operation in operations))
-      return withCoverage(
-        await queryHierarchy(connection, caps, request, uri, root, deadline),
-        coverage,
+      return finish(
+        withCoverage(
+          await queryHierarchy(connection, caps, request, uri, root, deadline),
+          coverage,
+        ),
       );
     const { method, capability } = operations[operation as keyof typeof operations];
     if (caps[capability] !== true && !isRecord(caps[capability]))
@@ -151,7 +159,7 @@ export async function queryDocument(
       await results.navigation(value, false, undefined, isDeclaration(declarations));
       return results.finish(operation);
     }
-    return withCoverage(await translateResult(operation, value, root, deadline), coverage);
+    return finish(withCoverage(await translateResult(operation, value, root, deadline), coverage));
   } finally {
     if (!connection.failure)
       for (const documentUri of opened.reverse())

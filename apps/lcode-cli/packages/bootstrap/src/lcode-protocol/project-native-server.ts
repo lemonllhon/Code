@@ -222,12 +222,14 @@ export class ProjectNativeServer {
           )
         ) {
           delete response.sourceHash;
-          if (response.reasons?.includes("request_limit")) {
+          if (response.reasons) {
             response.reasons = [
               ...new Set(
-                response.reasons.map((reason) =>
-                  reason === "request_limit" ? "location_limit" : reason,
-                ),
+                response.reasons.map((reason) => {
+                  if (reason === "request_limit") return "location_limit";
+                  if (reason === "rust_workspace_incomplete") return "scope_filtered";
+                  return reason;
+                }),
               ),
             ];
           }

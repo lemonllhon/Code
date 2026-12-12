@@ -29,8 +29,8 @@ const services = {
 };
 const lsp = params.has("lsp");
 if (lsp) {
-  let enabled = false;
-  let trusted = false;
+  let enabled = params.has("ready");
+  let trusted = params.has("ready");
   let explicit = params.has("explicit");
   let revision = "a".repeat(64);
   const switchedOff = new Set<string>();
@@ -44,11 +44,18 @@ if (lsp) {
     "gopls",
     "rust-analyzer",
     "clangd",
+    "dart",
   ];
   const optional: LspOptionalId[] = ["jdtls", "csharp-ls"];
   const directory = "/fixture/offline archives";
   platform.selectDirectory = async () => directory;
   let holdInstall = params.has("holdInstall");
+  let holdCargo = params.has("holdCargo");
+  let cargoFailure = params.get("cargoFailure");
+  // 故意保留已失效的清单，以验证页面不会只凭列表就允许操作。
+  let cargoManifests = params.has("noCargo")
+    ? undefined
+    : ["Cargo.toml", "rust $& project with spaces/Cargo.toml"];
   let failRecheck = params.has("failRecheck");
   let updates = 0;
   let reloaded = false;
@@ -92,8 +99,15 @@ if (lsp) {
       return {
         ...base,
         source: "automatic",
+        cargoManifests,
         servers: [
-          ...builtIn.map((id) => status(id, id === "gopls" && !reloaded)),
+          ...builtIn.map((id) =>
+            status(
+              id,
+              ((id === "gopls" || id === "dart") && !reloaded) ||
+                (id === "rust-analyzer" && params.has("missingRust")),
+            ),
+          ),
           ...optional.map((id) => ({
             ...status(id, !installed.has(id) || !sdk.has(id)),
             ...(params.has("legacyProbe")
@@ -109,8 +123,8 @@ if (lsp) {
       };
     },
     async updateLspSettings(request) {
-      if (request.root !== root || request.workspacePath !== origin) throw new Error("wrong root");
       document.body.dataset.lspUpdates = String(++updates);
+      if (request.root !== root || request.workspacePath !== origin) throw new Error("wrong root");
       if (request.kind === "restore") {
         if (!explicit || request.revision !== revision) throw new Error("wrong revision");
         if (conflict) {
@@ -122,6 +136,21 @@ if (lsp) {
       } else if (request.kind === "server") {
         if (request.value) switchedOff.delete(request.id);
         else switchedOff.add(request.id);
+      } else if (request.kind === "fetchCargo") {
+        document.body.dataset.lspCargo = JSON.stringify(request);
+        if (holdCargo) {
+          holdCargo = false;
+          await new Promise<void>((resolve) => {
+            window.addEventListener("release-cargo", () => resolve(), { once: true });
+          });
+          return "cargoFetchFailed";
+        }
+        if (cargoFailure) {
+          const failure = cargoFailure;
+          cargoFailure = null;
+          cargoManifests = ["Cargo.toml"];
+          return failure === "conflict" ? "conflict" : "reloadFailed";
+        }
       } else if (request.kind === "package") {
         const { id, action } = request;
         document.body.dataset.lspPackage = `${id}:${action}`;
@@ -190,6 +219,15 @@ function Fixture() {
       }
     }
     setReady(true);
+  }, [tabStore]);
+  useEffect(() => {
+    if (!lsp) return;
+    const switchTarget = () => {
+      tabStore.getState().addTab("/fixture/other", { remoteSessionId: "other" });
+      tabStore.getState().openSettingsTab();
+    };
+    window.addEventListener("switch-lsp-target", switchTarget);
+    return () => window.removeEventListener("switch-lsp-target", switchTarget);
   }, [tabStore]);
   const settingsOpen = activeKind === "settings";
   return (

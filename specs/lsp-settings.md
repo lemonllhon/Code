@@ -30,6 +30,18 @@
 
 「一键安装」只安装选定语言服务包，「安装依赖」只安装缺少的私有 SDK，不改系统环境。按[可选包规则](lsp-optional-packs.md)固定来源、版本和摘要；更新、卸载只针对托管语言包。安装中显示忙碌、阻止重复操作，失败可重试，重新打开页面以 Host/磁盘为准。每次成功更改均触发热更新，复查失败不能重放安装。页面不能传下载地址、可执行定义或安装目标。
 
+## Rust 项目依赖与 Dart SDK
+
+```text
+本机桌面已授权根 → 设置快照 cargoManifests → 用户选择清单并确认一次联网
+  → updateLspSettings(fetchCargo) → Host 复核用户策略、规范根与清单 → 本机 cargo fetch --locked
+  → 成功后复核并仅更新 lspReloadToken → 下一次查询重新加载，失败不重放
+```
+
+- 本机 Host 仅对启用、已授权、自动发现、Rust 单项未停用的目标提供根或其直接子目录的普通 `Cargo.toml`，排除链接、隐藏项、依赖和产物。`cargoManifests` 最多 32 个相对路径，使用 `/`，不存在时可省略。用户逐个选择并确认，`{kind:"fetchCargo",workspacePath,root,manifest,confirmed:true}` 只允许已重新验证的清单，不接受命令、参数、URL、外部目录。单次授权不保存。没有清单的更深目录应单独打开。确认框明示将按可信工程及其 Cargo 配置联网、写入依赖缓存、要求已有有效锁文件。不执行构建或更新锁文件；同根防重、有超时，错误仅返回固定码 `cargoFetchFailed` / `busy` / `conflict` / `reloadFailed`。仅设置服务执行，读取、远端、Web、模型工具、重放和语义查询均不发起获取。保留 Java/C# 的安装、安装依赖独立按钮。
+- 验收：确认前/取消无调用，精确目标成功后重载，失败提示、重复及切换目标、禁用、未授权、链接/越界、非法额外参数均不得触发错误目标。离线模拟 Cargo 验证固定命令与回收，真实网络下载单列。
+- Dart 为固定 `dart` ID，复用已安装的独立 Dart SDK 或 Flutter 缓存中的 Dart SDK（标准 `DART_SDK`、`FLUTTER_ROOT` 与绝对 PATH），只用 SDK 的真实可执行文件运行 `language-server --protocol=lsp`，不运行 Flutter 包装器或 pub get，不下载、不捆绑。设置显示 Dart / Flutter 及缺 SDK 提示，沿用现有单项关闭、精确授权、显式配置兼容与热重载。验收覆盖无 SDK、独立 SDK、Flutter、路径空格、关闭、未授权与模拟协议，真实 SDK 可用时另验收。
+
 ## 验收
 
 1. 隔离资料目录：项目伪造授权无效，初始读取不写文件；开启、授权、重复授权、撤销、关闭逐次核对用户文件。已有根、显式服务器、其他设置及并发写得到保留。
