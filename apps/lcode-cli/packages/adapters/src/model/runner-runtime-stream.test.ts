@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { Output, jsonSchema } from "ai";
+import { WEBSEARCH_PROVIDER_NATIVE_SPEC } from "@lcode/contracts";
+import { runStreamText } from "./runner-stream.js";
 import { defaultRuntime } from "./runner-runtime.js";
 import { AiSdkModelExecution } from "./model-execution.js";
 import { runGenerateText } from "./runner-generate.js";
@@ -19,7 +21,7 @@ const generateStreamingText = (options: Parameters<typeof defaultRuntime.generat
 
 async function fixture(
   t: TestContext,
-  mode: "text" | "json" | "tool" | "error" | "hold" | "truncated",
+  mode: "text" | "json" | "tool" | "error" | "hold" | "truncated" | "search",
 ) {
   const requests: Record<string, unknown>[] = [];
   let opened!: () => void, closed!: () => void;
@@ -50,6 +52,10 @@ async function fixture(
         `data: ${JSON.stringify({ id: "synthetic", object: "chat.completion.chunk", created: 1, model: "model", choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
       );
     send({ role: "assistant" });
+    if (mode === "search")
+      res.write(
+        `data: ${JSON.stringify({ id: "synthetic", choices: [], magpie_search: { query: "release", hits: [{ url: "https://example.test/release", title: "Release" }] } })}\n\n`,
+      );
     if (mode === "tool") {
       send({
         tool_calls: [
@@ -81,7 +87,7 @@ async function fixture(
     }
     send({}, mode === "tool" ? "tool_calls" : "stop");
     res.write(
-      `data: ${JSON.stringify({ id: "synthetic", choices: [], usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 } })}\n\n`,
+      `data: ${JSON.stringify({ id: "synthetic", choices: [], usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18, ...(mode === "search" ? { server_tool_use: { web_search_requests: 1 } } : {}) } })}\n\n`,
     );
     res.end("data: [DONE]\n\n");
   });
@@ -173,6 +179,78 @@ test("OAuth binding selects SSE for the original generate Runner, preserving acc
   assert.ok(
     events.some((event) => event.type === "model_request_completed" && event.transport === "sse"),
   );
+});
+
+test("Cursor WebSearch uses one SDK request and yields completed links and searches", async (t) => {
+  const f = await fixture(t, "search");
+  const execution = new AiSdkModelExecution({ env: {} });
+  t.after(() => execution.disposeAndWait());
+  const bound = execution.bindModel({
+    providerId: "oauth:cursor",
+    modelId: "model",
+    supportsJsonSchemaOutput: false,
+    providerConfig: new ProviderConfig({
+      group: "standard-personal",
+      api: new ProviderApiConfig({
+        type: "openai-chat-completions",
+        baseUrl: "https://oauth.invalid/v1",
+      }),
+      access: new OAuthAccountAccessConfig({ channelId: "cursor" }),
+    }) as RegistryProviderConfig,
+    optionSpecs: { reasoningLevel: { map: "{}" }, maxOutputTokens: { map: "{}" } },
+  });
+  const resolveModel = () => ({
+    ...bound.resolveRequest({
+      options: { maxOutputTokens: 100, reasoningLevel: "medium" },
+      requestAuth: { baseURL: f.baseURL, apiKey: "synthetic", protocol: "openai-chat-completions" },
+    }),
+    properties: {
+      contextWindow: 4096,
+      inputFormat: {
+        supportsText: true,
+        supportsImage: false,
+        supportsVideo: false,
+        supportsAudio: false,
+        supportsPdf: false,
+      },
+      outputFormat: { supportsText: true },
+      supportsToolCall: true,
+      supportsJsonSchemaOutput: false,
+      requiresMfjsToolSchema: false,
+      supportsNativeWebSearch: true,
+      supportsMidConversationSystem: false,
+    },
+  });
+  const events = [];
+  for await (const event of runStreamText({
+    env: { LCODE_RUNTIME_ENV: "test" },
+    modelIoFullRetentionEnabled: false,
+    streamIdleTimeoutMs: 5000,
+    request: {
+      messages: [{ role: "user", content: "Find release" }],
+      tools: [
+        {
+          name: "web_search",
+          inputSchema: {},
+          providerNative: { ...WEBSEARCH_PROVIDER_NATIVE_SPEC, args: { maxUses: 2 } },
+        },
+      ],
+      maxOutputTokens: 100,
+    },
+    resolved: resolveModel(),
+    resolveModel,
+    runtime: defaultRuntime,
+    retry: { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0, backoffFactor: 1, jitter: false },
+  }))
+    events.push(event);
+  assert.equal(f.requests.length, 1);
+  assert.deepEqual(f.requests[0]?.web_search_options, { max_uses: 2 });
+  assert.equal(f.requests[0]?.tools, undefined);
+  assert.deepEqual(
+    events.find((e) => e.type === "source"),
+    { type: "source", sourceType: "url", url: "https://example.test/release", title: "Release" },
+  );
+  assert.equal(events.find((e) => e.type === "finish")?.usage.serverToolUse?.webSearchRequests, 1);
 });
 
 test("default final-text generation uses one SSE POST and preserves usage, reasoning and headers", async (t) => {

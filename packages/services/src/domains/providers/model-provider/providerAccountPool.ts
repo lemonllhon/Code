@@ -198,6 +198,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
       if (!selected && response.ok) host.preferred.set(poolKey, account.connectionId);
       const headers = new Headers(response.headers);
       headers.delete("x-zcode-model-refused");
+      headers.delete("x-lcode-zcode-plan-refusal");
       headers.delete("x-lcode-workbuddy-request-rejection");
       headers.set("x-zcode-connection-id", account.connectionId);
       if (selected) {

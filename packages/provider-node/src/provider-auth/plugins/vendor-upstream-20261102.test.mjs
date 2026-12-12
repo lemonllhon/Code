@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadPatchedVendor as load } from "./vendor-test-support.ts";
+import { completeConnectReply, loadPatchedVendor as load } from "./vendor-test-support.ts";
 
 test("WorkBuddy keeps renewable plan credits apart from spent gifts", async () => {
   const { _internal: m } = await load("workbuddy/index.mjs");
@@ -123,7 +123,11 @@ test("Devin single-attempt permit overrides an explicitly enabled cache keepaliv
     if (!String(url).endsWith("/GetChatMessage")) return new Response("", { status: 404 });
     posts++;
     const usage = new m.PB().varint(2, 10).varint(3, 1).varint(4, 200).varint(5, 9000);
-    return new Response(m.frame(new m.PB().str(3, "fixture").varint(5, 1).bytes(7, usage).done()));
+    return new Response(
+      completeConnectReply(
+        m.frame(new m.PB().str(3, "fixture").varint(5, 1).bytes(7, usage).done()),
+      ),
+    );
   };
   const hook = await DevinAuthPlugin({}, { cacheKeepalive: true });
   const loader = await hook.auth.loader(async () => ({ type: "api", key: "fixture" }));

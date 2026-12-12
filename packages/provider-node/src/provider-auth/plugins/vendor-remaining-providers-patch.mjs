@@ -38,7 +38,25 @@ async function readIDE() {`,
       "kiroTokenEndpoint(t.tokenEndpoint)",
     );
   }
+  // Gemini 只接受带可终止分支的递归 schema，仅在供应商出站请求投影中移除无终止条件的边。
+  if (path === "commandcode/index.mjs") {
+    return (
+      'import { breakRefLoops } from "./ref-loops.mjs";\n' +
+      replacePinned(
+        source,
+        "return walk(schema, [], 0)",
+        "return breakRefLoops(walk(schema, [], 0)).schema",
+      )
+    );
+  }
   if (path === "factory/index.mjs") {
+    source =
+      'import { breakToolRefLoops } from "./ref-loops.mjs";\n' +
+      replacePinned(
+        source,
+        "  m.systemInstruction = si",
+        "  m.systemInstruction = si\n  m = breakToolRefLoops(m).body",
+      );
     // 目录来自 Droid 1.21.1，保留默认首选项及现有协议路由。
     source = replacePinned(
       source,

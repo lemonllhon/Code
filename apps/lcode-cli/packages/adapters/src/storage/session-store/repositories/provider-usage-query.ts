@@ -252,10 +252,16 @@ export async function queryProviderUsage(
       } catch {
         /* 旧账本无合法 JSON 时保留未知，不回填当前策略。 */
       }
+      // 积分只属于确认该语义的渠道。旧记录缺失及其他渠道的同名字段不能变成实际扣分。
+      const charged = metadata.chargedCredits;
+      const qoder = ["qoder", "qoder-cn", "qoder-team"].includes(String(row.authChannelId));
       const contextPolicy = contextPolicyObservationSchema.safeParse(metadata.contextPolicy);
       const privacy = executionPolicyObservationSchema.safeParse(metadata.privacy);
       return {
         ...row,
+        ...(qoder && typeof charged === "number" && Number.isFinite(charged) && charged >= 0
+          ? { chargedCredits: charged }
+          : {}),
         ...(contextPolicy.success ? { contextPolicy: contextPolicy.data } : {}),
         ...(privacy.success ? { privacy: privacy.data } : {}),
         authChannelId: channel(row),

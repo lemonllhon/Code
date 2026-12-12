@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { loadPatchedVendor as load, sseData } from "./vendor-test-support.ts";
+import { completeConnectReply, loadPatchedVendor as load, sseData } from "./vendor-test-support.ts";
 
 const model = { key: "fixture", config: { key: "fixture" }, context: 1000000 };
 const call = (id, name = "Read") => ({
@@ -236,7 +236,7 @@ for (const streaming of [false, true])
     for (const fixture of inputs) {
       globalThis.fetch = async () => {
         posts++;
-        return new Response(m.frame(fixture.data));
+        return new Response(completeConnectReply(m.frame(fixture.data)));
       };
       const response = await m.complete(
         { key: "fixture", server: "https://fixture.invalid", families: m.familiesOf(m.SNAPSHOT) },

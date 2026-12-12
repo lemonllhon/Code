@@ -81,3 +81,14 @@ export function providerAccountRoutingWindows(
       };
     });
 }
+
+export interface RoutingAccount {
+  connectionId: string;
+  generation: number;
+  routingEpoch?: number;
+  channelId: string;
+}
+export interface AccountModelRoute<T extends RoutingAccount> {
+  account: T;
+  model: AuthModel;
+}

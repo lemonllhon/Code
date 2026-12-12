@@ -1,3 +1,4 @@
+import { cursorSearchSources } from "./cursor-native-search.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
 import { logIgnoredStreamChunk, recordStreamChunkDiagnostic } from "./runner-diagnostics.js";
 import { toModelStreamEvent } from "./runner-normalization.js";
@@ -30,6 +31,15 @@ export async function handleStreamChunk(input: StreamChunkInput): Promise<Stream
       { ...input, emittedRetryBoundaryEvent },
       providerBusinessFinishError,
     );
+  }
+  if (input.chunk.type === "raw" && input.input.resolved.providerId === "oauth:cursor") {
+    const sources = cursorSearchSources(input.chunk.rawValue);
+    if (sources.length)
+      return applyStreamEventsToRetryBoundary({
+        emittedRetryBoundaryEvent: input.emittedRetryBoundaryEvent,
+        pendingRetrySafeEvents: input.pendingRetrySafeEvents,
+        events: sources,
+      });
   }
   const event = toModelStreamEvent(input.chunk);
   if (event?.type === "finish" && input.diagnostics.usage) event.usage = input.diagnostics.usage;

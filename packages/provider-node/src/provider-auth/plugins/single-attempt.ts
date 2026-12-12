@@ -24,11 +24,30 @@ export class PluginSingleAttempt {
   }
   preserve(response: Response): Response {
     // 仅放行固定 Qoder 对 10605 的 busy 归一化；其他渠道仍保留首个物理失败，避免 Cursor 丢状态/Retry-After。
+    if (
+      (this.channel === "zai" || this.channel === "bigmodel") &&
+      !this.violated &&
+      response.status === 429 &&
+      response.headers.get("x-lcode-zcode-plan-refusal") === "1113"
+    ) {
+      return response;
+    }
     const qoderBusy =
       ["qoder", "qoder-cn", "qoder-team"].includes(this.channel ?? "") &&
       !this.violated &&
       response.status === 503 &&
       response.headers.has("retry-after");
+    // 已确认的每日额度被厂商以 401/403 表达；恢复时保留这个具体事实，不能把账号移出池。
+    if (
+      ["qoder", "qoder-cn", "qoder-team"].includes(this.channel ?? "") &&
+      !this.violated &&
+      response.status === 429 &&
+      response.headers.get("x-lcode-qoder-allowance") === "exhausted"
+    ) {
+      const headers = new Headers(response.headers);
+      headers.delete("x-lcode-qoder-allowance");
+      return new Response(response.body, { status: 429, headers });
+    }
     if (qoderBusy || !this.firstFailure || response.status < 400) return response;
     const headers = new Headers(response.headers);
     for (const key of ["retry-after", "x-ratelimit-scope", "ratelimit-scope"]) {

@@ -59,6 +59,7 @@ export const providerUsageGroupSchema = providerUsageMetricsSchema
 export type ProviderUsageGroup = z.infer<typeof providerUsageGroupSchema>;
 export const providerUsageRequestRecordSchema = z
   .object({
+    chargedCredits: z.number().finite().nonnegative().optional(),
     contextUsedTokens: count.nullable().optional(),
     contextWindowTokens: count.nullable().optional(),
     contextPolicy: contextPolicyObservationSchema.optional(),

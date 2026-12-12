@@ -9,22 +9,23 @@ import { fileURLToPath } from "node:url";
 const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
 const latestReviewedRevision = "89df5a62c5ab27b426e585eaa852a52f1316162d";
 const november29Revision = "01b3ce7edf921c2eecd414c30975f2ed57f1da26";
+const december11Revision = "b54c504c7c91edcf3bb3cc9b5f1a705118d169cf";
 const overrides = {
   "agy-cli": { revision: "c18d87f7439cb9a62bbd93e338e7d06c428c1ade", version: "0.1.95" },
-  cline: { revision: november29Revision, version: "0.1.16" },
+  cline: { revision: december11Revision, version: "0.1.18" },
   commandcode: { revision: november29Revision, version: "0.1.26" },
-  cursor: { revision: "3eb4d46c21eb57b682470abec1205880a66297de", version: "0.2.62" },
-  devin: { revision: "aeac2b32ea7bf2105f1c97aecd4a94c63b867522", version: "0.1.50" },
+  cursor: { revision: december11Revision, version: "0.2.82" },
+  devin: { revision: december11Revision, version: "0.1.53" },
   factory: { revision: "ec1c675f72f885f99248e64fc731be52c420146a", version: "0.1.49" },
-  grok: { revision: "aeac2b32ea7bf2105f1c97aecd4a94c63b867522", version: "0.2.13" },
-  kiro: { revision: "aeac2b32ea7bf2105f1c97aecd4a94c63b867522", version: "0.1.49" },
-  minimax: { revision: november29Revision, version: "0.2.11" },
-  mimo: { revision: november29Revision, version: "0.1.11" },
+  grok: { revision: december11Revision, version: "0.2.16" },
+  kiro: { revision: december11Revision, version: "0.1.55" },
+  minimax: { revision: december11Revision, version: "0.2.20" },
+  mimo: { revision: december11Revision, version: "0.1.13" },
   qoder: { revision: latestReviewedRevision, version: "0.2.71" },
-  trae: { revision: "f43ec7301aba6a075a8222170f3643f004717e91", version: "0.2.61" },
+  trae: { revision: "ca8c41bda452512c38c97a2e3fe99649b45a15c5", version: "0.2.66" },
   workbuddy: { revision: "a34ab4b72dd20fa9a447f733e45cbf13852da5e2", version: "0.2.38" },
   zcode: { revision: "34e9057c3c6c0ab44152b289364ca2e123c584f9", version: "0.1.71" },
-  zed: { revision: november29Revision, version: "0.1.20" },
+  zed: { revision: december11Revision, version: "0.1.21" },
   "zen-free": { revision: "64540ee8cff6614cc12a3dae655f117654af98b2", version: "0.1.31" },
 };
 const names = [
@@ -98,9 +99,18 @@ for (const name of names) {
     ))
       files.add(match[1]);
   }
+  // 两个旧包保留现有调度契约，单独取同一包上游已经发布的 Gemini schema 投影。
+  const backport = ["factory", "commandcode"].includes(name) ? "ref-loops.mjs" : undefined;
+  if (backport) files.add(backport);
   const copied = [];
   for (const file of files) {
-    const bytes = await read(file);
+    let sourceRevision = file === backport ? december11Revision : undefined;
+    // Zen 仅吸收维护后的模型目录；模型请求继续使用既有版本。
+    if (name === "zen-free" && file === "models.mjs")
+      sourceRevision = "64608ca0ec4699ed41906fd2cb6ce08875bd02ec";
+    const bytes = sourceRevision
+      ? await snapshot(sourceRevision, `${folder}/${file}`)
+      : await read(file);
     const target = join(destination, name, file + ".source");
     await mkdir(dirname(target), { recursive: true });
     // .source keeps immutable third-party code out of TypeScript/lint. The build script
@@ -108,6 +118,7 @@ for (const name of names) {
     await writeSnapshot(target, bytes);
     copied.push({
       file: file + ".source",
+      ...(sourceRevision ? { revision: sourceRevision } : {}),
       sha256: createHash("sha256").update(bytes).digest("hex"),
     });
   }

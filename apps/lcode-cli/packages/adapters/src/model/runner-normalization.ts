@@ -38,6 +38,11 @@ export function normalizeUsage(usage?: Partial<LanguageModelUsage>, raw?: unknow
   const write = cacheField(usage?.inputTokenDetails?.cacheWriteTokens, writeEvidence);
 
   return {
+    ...(typeof rawUsage?.credit === "number" &&
+    Number.isFinite(rawUsage.credit) &&
+    rawUsage.credit >= 0
+      ? { chargedCredits: rawUsage.credit }
+      : {}),
     inputTokens: usage?.inputTokens,
     outputTokens: usage?.outputTokens,
     totalTokens: usage?.totalTokens,

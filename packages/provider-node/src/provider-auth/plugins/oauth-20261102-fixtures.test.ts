@@ -3,7 +3,7 @@ import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import type { AuthGrant } from "../driver.js";
 import { account, fixture } from "./backport-test-support.js";
-import { loadPatchedVendor } from "./vendor-test-support.js";
+import { completeConnectReply, loadPatchedVendor } from "./vendor-test-support.js";
 
 const qoder: AuthGrant = {
   type: "oauth",
@@ -134,7 +134,10 @@ for (const stream of [false, true])
     const reply = m.frame(new m.PB().str(3, "fixture-answer").varint(5, 1).bytes(7, usage).done());
     const f = await fixture(t, "devin", ({ path }) =>
       path.includes("GetChatMessage")
-        ? { headers: { "content-type": "application/connect+proto" }, bytes: reply }
+        ? {
+            headers: { "content-type": "application/connect+proto" },
+            bytes: completeConnectReply(reply),
+          }
         : { status: 500 },
     );
     const a = account({ type: "api", key: "fixture-key" });

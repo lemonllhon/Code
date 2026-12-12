@@ -86,6 +86,14 @@ export function installWorkerNetwork({ scopes, check, workerData, refresh }) {
           headers.delete("x-lcode-workbuddy-request-rejection");
           res = new Response(res.body, { status: res.status, statusText: res.statusText, headers });
         }
+        if (
+          (workerData.channel === "zai" || workerData.channel === "bigmodel") &&
+          res.headers.has("x-lcode-zcode-plan-refusal")
+        ) {
+          const headers = new Headers(res.headers);
+          headers.delete("x-lcode-zcode-plan-refusal");
+          res = new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+        }
         res = await normalizePluginContentRefusal(workerData.channel, res);
         if (scope?.operation === "checkin")
           res = boundCheckinResponse(res, scope.controller.signal);

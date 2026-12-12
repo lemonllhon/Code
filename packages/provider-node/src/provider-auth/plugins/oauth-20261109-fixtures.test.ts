@@ -83,3 +83,26 @@ for (const status of [200, 429])
     assert.equal(f.calls.filter((c) => c.path === "/generateAssistantResponse").length, 0);
     assert.equal(a.writes.length, 0);
   });
+
+test("Kiro's bundled account catalog marks unreadable records as fallback", async (t) => {
+  let empty = false;
+  const f = await fixture(t, "kiro", () =>
+    empty
+      ? { json: {} }
+      : { json: { models: [{ modelId: "verified-model", modelName: "Verified" }] } },
+  );
+  const a = account({
+    type: "oauth",
+    access: "fixture",
+    refresh: "fixture-r",
+    expires: Date.now() + 3600000,
+    method: "social",
+    profileArn: profile,
+  });
+  const first = await f.driver.modelCatalog!(a.context);
+  assert.ok(first.models.some((m) => m.id === "verified-model"));
+  assert.ok(!first.fallback);
+  empty = true;
+  const next = await f.driver.modelCatalog!(a.context);
+  assert.equal(next.fallback, true);
+});

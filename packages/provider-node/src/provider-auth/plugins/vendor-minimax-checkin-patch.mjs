@@ -2,6 +2,41 @@ import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 
 /** 新 pin 已包含原生签名/轮换；仅保留有界读取、明确零奖励和 Host 身份反馈。 */
 export function patchMiniMaxCheckin(source) {
+  // 厂商错误常同时给状态码及含用户数据的说明；签到只传阶段及数字码，不用正文推测原因。
+  source = replacePinned(
+    source,
+    'throw new Error(`${what}: ${str(si, "message") ?? str(si, "msg") ?? "status " + si.code}`)',
+    'throw new Error(`${what}: ${what.startsWith("check-in ") ? "status " + si.code : str(si, "message") ?? str(si, "msg") ?? "status " + si.code}`)',
+  );
+  source = replacePinned(
+    source,
+    'throw new Error(`${what}: ${str(br, "status_msg") ?? "status " + br.status_code}`)',
+    'throw new Error(`${what}: ${what.startsWith("check-in ") ? "status " + br.status_code : str(br, "status_msg") ?? "status " + br.status_code}`)',
+  );
+  // 付费积分可能与签到赠额混在同一积分池；只展示可证实的剩余赠额，路由继续服从套餐上限。
+  source = replacePinned(
+    source,
+    "let total = 0, left = 0, soonest, free = false",
+    "let total = 0, left = 0, soonest, free = false, giftRemaining = 0",
+  );
+  source = replacePinned(
+    source,
+    "if (b.credit_type === 2 && Math.min(rest, granted) > 0) free = true",
+    "if (b.credit_type === 2 && Math.min(rest, granted) > 0) { free = true; giftRemaining += Math.min(rest, granted) }",
+  );
+  source = replacePinned(
+    source,
+    "...(free ? { free: true } : {})",
+    "...(free ? { free: true, giftRemaining } : {})",
+  );
+  source = replacePinned(
+    source,
+    "if (cw) windows = onCredits(windows, cw, m.hasTokenPlan)",
+    `if (cw) {
+                windows = [...windows, { ...cw, ...(m.hasTokenPlan ? { kind: "informational" } : {}) }]
+                if (cw.giftRemaining > 0) windows.push({ id: "minimax-checkin-credits", name: "Check-in credits", remaining: cw.giftRemaining, unit: "credits", kind: "informational" })
+              }`,
+  );
   // 未收到 HTTP 不证明领取未执行，不能把副作用重放到备用域名。
   source = replacePinned(
     source,
@@ -80,8 +115,8 @@ async function accountText(res) {
   );
   source = replacePinned(
     source,
-    "env = obj(JSON.parse(await res.text()))",
-    "env = obj(JSON.parse(await accountText(res)))",
+    "return { text: await res.text() }",
+    "return { text: await accountText(res) }",
   );
   source = replacePinned(
     source,
@@ -92,11 +127,6 @@ async function accountText(res) {
     source,
     "throw new AccountRefused(`${what}: the sign-in was refused (HTTP ${res.status})`, res.status)",
     "throw new AccountRefused(`${what}: the sign-in was refused (HTTP ${res.status})`, res.status) }",
-  );
-  source = replacePinned(
-    source,
-    "if (!res.ok) throw Object.assign(new Error(`${what}: HTTP ${res.status}`), { status: res.status })",
-    "if (!res.ok) { await res.body?.cancel().catch(() => {}); throw Object.assign(new Error(`${what}: HTTP ${res.status}`), { status: res.status }) }",
   );
   source = replacePinned(
     source,

@@ -627,3 +627,34 @@ test("WorkBuddy cannot replace windows of different model scopes with the total"
   assert.notEqual(base.kind, "informational");
   assert.equal(base.remaining, 0);
 });
+
+for (const channel of ["minimax-code", "minimax-code-global"]) {
+  test(`${channel} shows check-in credits and reset cards while the spent plan remains a routing limit`, () => {
+    const result = normalizeProviderAccountQuota(
+      channel,
+      {
+        windows: [
+          { name: "Plan", used: 100, amount: 10, limit: 10 },
+          {
+            id: "minimax-checkin-credits",
+            name: "Check-in credits",
+            remaining: 4,
+            unit: "credits",
+            kind: "informational",
+          },
+        ],
+        resets: { count: 2, until: "2026-12-20T00:00:00.000Z" },
+      },
+      now,
+    );
+    assert.deepEqual(
+      result.windows.map((w) => [w.name, w.remaining, w.kind]),
+      [
+        ["Plan", 0, undefined],
+        ["Check-in credits", 4, "informational"],
+        ["Reset cards", 2, "informational"],
+      ],
+    );
+    assert.equal(result.windows[2]!.expiresAt, "2026-12-20T00:00:00.000Z");
+  });
+}

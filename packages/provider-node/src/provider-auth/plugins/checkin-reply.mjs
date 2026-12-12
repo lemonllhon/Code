@@ -16,6 +16,18 @@ export function normalizePluginCheckinReply(value, channel) {
     reply.outcome = "failed";
     reply.error = "dependency_required";
   }
+  // MiniMax 原始异常可含账号信息。只允许已知状态/领取阶段和厂商 HTTP/业务数字码离开 Worker。
+  if (["minimax-code", "minimax-code-global"].includes(channel) && reply.outcome === "failed") {
+    const detail = /^check-in (status|claim): (?:HTTP (\d{3})|status (\d{1,10}))\b/.exec(
+      value?.message ?? "",
+    );
+    if (detail)
+      reply.vendorFailure = {
+        stage: detail[1],
+        code: String(detail[2] ?? detail[3]),
+        source: detail[2] ? "http" : "vendor",
+      };
+  }
   if (reply.outcome === "failed" && reply.error === undefined)
     reply.error = value?.signIn === "expired" ? "sign_in_required" : "request_failed";
   if (value?.until !== undefined && reply.validUntil === undefined) {

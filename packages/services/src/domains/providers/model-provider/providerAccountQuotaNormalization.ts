@@ -90,7 +90,28 @@ export function normalizeProviderAccountQuota(
 ): QuotaReading {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return { status: "error", windows: [], error: "invalid_response" };
-  const raw = record(value);
+  const raw = { ...record(value) };
+  // 供应商重置卡只能显式消费，卡数作为信息行，绝不参与路由容量。
+  if (channel === "minimax-code" || channel === "minimax-code-global") {
+    const resets = record(raw.resets);
+    if (
+      typeof resets.count === "number" &&
+      Number.isSafeInteger(resets.count) &&
+      resets.count > 0
+    ) {
+      raw.windows = [
+        ...list(raw.windows),
+        {
+          id: "minimax-reset-cards",
+          name: "Reset cards",
+          kind: "informational",
+          remaining: resets.count,
+          unit: "cards",
+          expiresAt: resets.until,
+        },
+      ];
+    }
+  }
   if (raw.status === "unsupported" || raw.supported === false)
     return { status: "unsupported", windows: [] };
   const result =

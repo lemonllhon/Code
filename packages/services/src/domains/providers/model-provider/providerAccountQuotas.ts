@@ -3,29 +3,20 @@ import {
   type ProviderAccountQuota,
   type ProviderAccountQuotaWindow,
 } from "@lcode/shared";
-import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
 import {
   normalizeProviderAccountQuota,
   lastSuccessfulReading,
 } from "./providerAccountQuotaNormalization.js";
-import { quotaReadContext, waitForQuotaRead as abortable } from "./providerAccountQuotaContext.js";
+import {
+  type QuotaHost,
+  quotaReadContext,
+  waitForQuotaRead as abortable,
+} from "./providerAccountQuotaContext.js";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 
-interface QuotaHost {
-  read(): Promise<StoredAccount[]>;
-  driver(account: StoredAccount): Promise<AuthDriver>;
-  context(account: StoredAccount, signal: AbortSignal): AuthDriverContext;
-  track(id: string): AbortController;
-  untrack(id: string, controller: AbortController): void;
-  withAccountLock<T>(account: StoredAccount, operation: () => Promise<T>): Promise<T>;
-  closed(): boolean;
-  observeUsage?(
-    account: StoredAccount,
-    signal: AbortSignal,
-  ): Promise<ProviderAccountQuotaWindow | undefined>;
-}
 interface CachedQuota {
+  readStartedAt: number;
   routingEpoch: number;
   revision: number;
   generation: number;
@@ -138,7 +129,7 @@ export class ProviderAccountQuotas {
     connectionId: string,
     generation: number,
     routingEpoch?: number,
-  ): { revision: number; value: ProviderAccountQuota } | undefined {
+  ): { revision: number; readStartedAt?: number; value: ProviderAccountQuota } | undefined {
     const cached = this.#cache.get(connectionId);
     // token 轮换不是新额度；只有授权身份代次相同才允许调度投影继续使用旧读数。
     if (
@@ -150,6 +141,7 @@ export class ProviderAccountQuotas {
       return undefined;
     return {
       revision: cached.revision,
+      readStartedAt: cached.readStartedAt,
       value: { ...cached.value, stale: cached.value.stale || cached.expiresAt <= this.now() },
     };
   }
@@ -296,6 +288,7 @@ export class ProviderAccountQuotas {
   ): Promise<ProviderAccountQuota> {
     const { connectionId, channelId } = account,
       { controller } = flight;
+    const readStartedAt = this.now();
     const timer = setTimeout(() => controller.abort(), TIMEOUT);
     let generation = account.generation;
     let reading: ReturnType<typeof normalizeProviderAccountQuota>;
@@ -386,6 +379,7 @@ export class ProviderAccountQuotas {
       ? this.now() + Math.min(ROUTING_RETRY_BASE * 2 ** (routingFailures - 1), ROUTING_RETRY_MAX)
       : undefined;
     this.#cache.set(connectionId, {
+      readStartedAt,
       routingEpoch: latest.routingEpoch ?? 0,
       revision: ++this.#revision,
       generation,

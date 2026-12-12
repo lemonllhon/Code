@@ -34,6 +34,7 @@ export interface ModelTextResult {
 }
 
 export type ModelStreamEvent =
+  | ModelSource
   | {
       type: "start";
     }

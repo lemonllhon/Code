@@ -2,6 +2,7 @@ import { Output, jsonSchema } from "ai";
 import type { ModelToolChoice } from "@lcode/contracts";
 import type { EnvRecord } from "./model-execution.js";
 import { toAiSdkMessages } from "./transform.js";
+import { cursorSearchRequest } from "./cursor-native-search.js";
 import { toAiSdkTools } from "./tool-transform.js";
 import type {
   AiSdkGenerateTextOptions,
@@ -42,6 +43,7 @@ function projectModelMessages(
     apiFormat: resolveProviderApiFormat(providerOptions),
     providerOptions,
     providerKind: resolved.providerKind,
+    cursorToolImages: resolved.providerId === "oauth:cursor",
     mergeLeadingSystemMessages: resolved.mergeLeadingSystemMessages,
     inputFormat: resolved.properties?.inputFormat,
   });
@@ -55,6 +57,9 @@ export function createGenerateTextOptions(input: {
   resolved: ResolvedAiSdkModel;
   statusContext: ModelStatusContext;
 }): AiSdkGenerateTextOptions {
+  const search = input.resolved.properties.supportsNativeWebSearch
+    ? cursorSearchRequest(input.resolved.providerId, input.request.tools)
+    : undefined;
   const providerOptions = mergeProviderOptions(
     input.resolved.providerOptions,
     input.request.providerOptions,
@@ -72,12 +77,17 @@ export function createGenerateTextOptions(input: {
   return removeUndefined({
     model: input.resolved.model,
     messages: projectModelMessages(input.request, input.resolved, providerOptions),
-    tools: toAiSdkTools(input.request.tools, {
-      providerKind: input.resolved.providerKind,
-      modelId: input.resolved.modelId,
-      requiresMfjsToolSchema: input.resolved.properties.requiresMfjsToolSchema,
-      supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
-    }),
+    tools: toAiSdkTools(
+      search
+        ? input.request.tools?.filter((tool) => tool.providerNative?.logicalName !== "WebSearch")
+        : input.request.tools,
+      {
+        providerKind: input.resolved.providerKind,
+        modelId: input.resolved.modelId,
+        requiresMfjsToolSchema: input.resolved.properties.requiresMfjsToolSchema,
+        supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
+      },
+    ),
     toolChoice: toAiSdkToolChoice(input.request.toolChoice),
     temperature: input.request.temperature,
     topP: input.request.topP,
@@ -89,7 +99,15 @@ export function createGenerateTextOptions(input: {
     output: input.request.responseJsonSchema
       ? Output.object({ schema: jsonSchema(input.request.responseJsonSchema) })
       : undefined,
-    providerOptions: requestProviderOptions,
+    providerOptions: search
+      ? {
+          ...requestProviderOptions,
+          [input.resolved.providerId]: {
+            ...asPlainRecord(requestProviderOptions?.[input.resolved.providerId]),
+            web_search_options: search,
+          },
+        }
+      : requestProviderOptions,
     abortSignal: input.request.abortSignal,
     headers: mergeRequestHeaders(
       input.resolved.headers,
@@ -116,6 +134,9 @@ export function createStreamTextOptions(input: {
   resolved: ResolvedAiSdkModel;
   statusContext: ModelStatusContext;
 }): AiSdkStreamTextOptions {
+  const search = input.resolved.properties.supportsNativeWebSearch
+    ? cursorSearchRequest(input.resolved.providerId, input.request.tools)
+    : undefined;
   const providerOptions = mergeProviderOptions(
     input.resolved.providerOptions,
     input.request.providerOptions,
@@ -128,12 +149,17 @@ export function createStreamTextOptions(input: {
   return removeUndefined({
     model: input.resolved.model,
     messages: projectModelMessages(input.request, input.resolved, providerOptions),
-    tools: toAiSdkTools(input.request.tools, {
-      providerKind: input.resolved.providerKind,
-      modelId: input.resolved.modelId,
-      requiresMfjsToolSchema: input.resolved.properties.requiresMfjsToolSchema,
-      supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
-    }),
+    tools: toAiSdkTools(
+      search
+        ? input.request.tools?.filter((tool) => tool.providerNative?.logicalName !== "WebSearch")
+        : input.request.tools,
+      {
+        providerKind: input.resolved.providerKind,
+        modelId: input.resolved.modelId,
+        requiresMfjsToolSchema: input.resolved.properties.requiresMfjsToolSchema,
+        supportsNativeWebSearch: input.resolved.properties.supportsNativeWebSearch,
+      },
+    ),
     toolChoice: toAiSdkToolChoice(input.request.toolChoice),
     temperature: input.request.temperature,
     topP: input.request.topP,
@@ -142,7 +168,15 @@ export function createStreamTextOptions(input: {
     frequencyPenalty: input.request.frequencyPenalty,
     stopSequences: input.request.stopSequences,
     seed: input.request.seed,
-    providerOptions: requestProviderOptions,
+    providerOptions: search
+      ? {
+          ...requestProviderOptions,
+          [input.resolved.providerId]: {
+            ...asPlainRecord(requestProviderOptions?.[input.resolved.providerId]),
+            web_search_options: search,
+          },
+        }
+      : requestProviderOptions,
     abortSignal: input.request.abortSignal,
     headers: mergeRequestHeaders(
       input.resolved.headers,
@@ -154,7 +188,7 @@ export function createStreamTextOptions(input: {
     maxRetries: 0,
     // AI SDK 会吞掉 Anthropic message_start 等 metadata 事件；compact 需要
     // 在 adapter 内观察 raw event 才能精确结束 SSE retry，raw chunk 不会上送 Core/UI。
-    includeRawChunks: input.request.preserveProviderStreamBoundaries ? true : undefined,
+    includeRawChunks: input.request.preserveProviderStreamBoundaries || search ? true : undefined,
     // zcode-plan 的业务码可能只在流式响应尾部 body 里，需保留 responseBody 供错误分类读取。
     experimental_include: createStreamExperimentalInclude(input),
   }) as AiSdkStreamTextOptions;

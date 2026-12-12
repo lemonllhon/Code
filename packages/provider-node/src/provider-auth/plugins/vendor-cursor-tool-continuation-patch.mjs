@@ -13,6 +13,27 @@ export function patchCursorToolContinuation(path, source) {
       "export async function CursorAuthPlugin(input) {",
       "export async function CursorAuthPlugin(input) {\n  lcodeSetToolContinuationReporter(input?.reportToolContinuation)",
     );
+    source = source.replaceAll(
+      "magpie_searches: searches",
+      "server_tool_use: { web_search_requests: searches }",
+    );
+    // 搜索预算随此次 Run 传入；请求、权限应答及完成事件计量分别由各自的 owner 处理。
+    source = replacePinned(
+      source,
+      "const search = chatSearches && chatRequestsSearch(chat)",
+      "let remaining = chat.web_search_options?.max_uses ?? 8\n  const search = chatSearches && chatRequestsSearch(chat) && (() => Number.isSafeInteger(remaining) && remaining-- > 0)",
+    );
+    source = replacePinned(
+      source,
+      "search: search ? () => quiet.trace?.searchAsked() : null",
+      "search: search ? (q) => { quiet.trace?.searchAsked(); if (q.args && !search()) q.args = false } : null",
+    );
+    source = replacePinned(
+      source,
+      "            if (q.field === 2 && !q.args)",
+      "            search(q)\n            if (q.field === 2 && !q.args)",
+    );
+    source = replacePinned(source, "            search()\n", "");
     return replacePinned(
       source,
       "  const prepared = nativeSessions.prepare(tok, chat, convID, tools)",
@@ -22,6 +43,17 @@ export function patchCursorToolContinuation(path, source) {
     );
   }
   if (path !== "cursor/native-session.mjs") return source;
+  source = replacePinned(source, "this.search = !!search", "this.search = search");
+  source = replacePinned(
+    source,
+    'if (!q) invalid("unsupported native interaction query", 502)',
+    'if (!q) invalid("unsupported native interaction query", 502)\n              if (q.args && !this.search()) q.args = false',
+  );
+  // SDK 从原始 usage 读取标准服务端搜索计数，只计已完成事件。
+  source = source.replaceAll(
+    "magpie_searches: searches",
+    "server_tool_use: { web_search_requests: searches }",
+  );
   // 已完成的检查点也须绑定 Host 会话。相同账号在两个工作区提交相同历史时仍应隔离。
   source = replacePinned(
     source,

@@ -303,6 +303,31 @@ for (const [width, locale] of [
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "detached" });
       }
+      await page.getByTestId("oauth-channel-qoder").click();
+      dialog = page.getByRole("dialog");
+      const preference = dialog.getByRole("combobox").last();
+      assert.equal(await preference.innerText(), locale === "zh-CN" ? "停止请求" : "Stop");
+      await preference.click();
+      await page
+        .getByRole("option", {
+          name:
+            locale === "zh-CN"
+              ? "允许此账号消耗 Qoder 积分"
+              : "Allow this account to spend Qoder credits",
+        })
+        .click();
+      await dialog.getByRole("button", { name: startLabel, exact: true }).click();
+      await dialog.getByTestId("oauth-authorization-pending").waitFor();
+      const qoderStart = await page.evaluate(() => window.__providerAccounts.starts.at(-1));
+      assert.equal(qoderStart.inputs.qoderPaidCredits, "on");
+      await dialog
+        .getByRole("button", {
+          name: locale === "zh-CN" ? "取消授权" : "Cancel authorization",
+          exact: true,
+        })
+        .click();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
       for (const id of ["gemini", "grok", "bigmodel", "zai", "qoder", "qoder-cn"]) {
         await page.getByTestId("oauth-channel-" + id).click();
         dialog = page.getByRole("dialog");

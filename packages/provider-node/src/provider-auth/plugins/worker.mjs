@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { readPluginQuota } from "./quota-facts.mjs";
 import { trackWorkerResources } from "./worker-resources.mjs";
 
-import { plugins, assertGrantChannel } from "./catalog.mjs";
+import { plugins, assertGrantChannel, workerEnvironment } from "./catalog.mjs";
 import { checkinWithLoader } from "./checkin.mjs";
 import { discoverCatalog } from "./catalog-operation.mjs";
 import { authorize, grantFrom, methodsFor } from "./compatibility.mjs";
@@ -86,10 +86,9 @@ const hooksPromise = (async () => {
   };
   return create({
     client,
-    directory: "",
-    worktree: "",
     serverUrl: new URL("http://127.0.0.1"),
     operationSignal: () => scopes.getStore()?.controller.signal,
+    ...workerEnvironment(workerData.channel),
     ...awsQuickWorkerInput(scopes, childCleanup, workerData, localFixture),
     // 工具 owner 可在 HTTP scope 结束后超时/退出；释放不能依赖已经删除的 operation id。
     reportToolContinuation: (report) => {

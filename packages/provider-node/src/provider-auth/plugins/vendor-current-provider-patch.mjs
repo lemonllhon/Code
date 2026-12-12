@@ -1,4 +1,7 @@
-import { patchWorkBuddyCarryover } from "./vendor-workbuddy-carryover-patch.mjs";
+import { patchTraeEarlyRenewal } from "./vendor-trae-expiry-patch.mjs";
+import { patchQoderOutput } from "./vendor-qoder-output-patch.mjs";
+import { patchScopedProjectAccess } from "./vendor-zcode-project-access-patch.mjs";
+import { patchWorkBuddyRuntime } from "./vendor-workbuddy-runtime-patch.mjs";
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 import { patchQoderMessages } from "./vendor-qoder-session-patch.mjs";
 import { patchKiroRuntime } from "./vendor-kiro-runtime-patch.mjs";
@@ -6,6 +9,7 @@ import { patchKiroRuntime } from "./vendor-kiro-runtime-patch.mjs";
 /** 2026-10-24 固定升级后的本地边界；上游协议修复由原始快照提供，禁止重复注入旧补丁。 */
 export function patchCurrentProvider(path, source) {
   if (path === "zcode/index.mjs") {
+    source = patchScopedProjectAccess(source);
     // 显示名和返回顺序会随套餐命名改变；使用上游真实计划/权益/模型事实，防止换名重建额度资源。
     source = replacePinned(
       source,
@@ -53,6 +57,32 @@ export function patchCurrentProvider(path, source) {
   }
   if (path === "kiro/index.mjs") return patchKiroRuntime(source);
   if (path === "trae/index.mjs") {
+    source = patchTraeEarlyRenewal(source);
+    // 两个端点都没给条目时保留最近值；取得条目但全部禁用时必须清空。
+    source = replacePinned(
+      source,
+      "if (models?.length) lastGood.set(who, models)",
+      "if (models) lastGood.set(who, models)",
+    );
+    source = replacePinned(
+      source,
+      "if (!all.length) return { ...provider.models, [FELL_BACK]: true }",
+      "if (!all.length) return failed ? { ...provider.models, [FELL_BACK]: true } : {}",
+    );
+    // 半截对象起始符可能只是下一项，只有完整首键、完整值或较长重复快照才可省略。
+    source = replacePinned(
+      source,
+      "if (!next || prev.startsWith(next)) return // nothing new",
+      String.raw`if (!next) return
+    const firstKey = /^\s*\{\s*("(?:[^"\\]|\\.)*")\s*:/
+    const key = firstKey.exec(next)?.[1]
+    if (prev.startsWith(next) && (done(prev) || (key && key === firstKey.exec(prev)?.[1]) || (next === prev && next.length >= 8))) return`,
+    );
+    source = replacePinned(
+      source,
+      "if (next.startsWith(prev) || done(prev)) o.arguments = next",
+      "if ((next !== prev && next.startsWith(prev)) || done(prev)) o.arguments = next",
+    );
     // 上游调试入口直接写 stderr；LCode 仍使用原脱敏日志/诊断 owner，不隐式开启额外落盘。
     source = replacePinned(
       source,
@@ -74,188 +104,12 @@ export function patchCurrentProvider(path, source) {
     return source;
   }
   if (path === "commandcode/index.mjs") return source;
-  if (path === "workbuddy/index.mjs") {
-    source = patchWorkBuddyCarryover(source);
-    // 非个人登录缺少企业 ID 时不能降为个人号，避免覆盖已有个人凭据与额度。
-    source = replacePinned(
-      source,
-      '    return { id: own, name: "" }',
-      '    if (!own) throw new Error("WorkBuddy enterprise identity unavailable; sign in again")\n    return { id: own, name: "" }',
-    );
-    source = replacePinned(
-      source,
-      '  return pick ? { id: pick.enterpriseId.trim(), name: name(pick) } : { id: "", name: "" }',
-      '  if (!pick) throw new Error("WorkBuddy enterprise identity unavailable; sign in again")\n  return { id: pick.enterpriseId.trim(), name: name(pick) }',
-    );
-    source = replacePinned(
-      source,
-      'source: "desktop", accountId: d.name || site.name, uid: d.uid }',
-      'source: "desktop", accountId: d.name || site.name, uid: d.uid, ...(d.enterpriseId ? { enterpriseId: d.enterpriseId } : {}) }',
-    );
-    source = replacePinned(
-      source,
-      "async function current(site, client, auth) {",
-      `function hasDesktopIdentity(account) {
-  const type = String(account?.type || "").trim().toLowerCase()
-  return !!account?.uid && (!type || type === "personal" || !!String(account.enterpriseId || "").trim())
-}
-function sameDesktopIdentity(auth, current) {
-  return !!auth?.uid && auth.uid === current?.uid && (auth.enterpriseId || "") === (current.enterpriseId || "")
-}
-async function current(site, client, auth) {`,
-    );
-    source = replacePinned(
-      source,
-      "    const acct = f.account",
-      "    const acct = f.account\n    if (!hasDesktopIdentity(acct)) return null",
-    );
-    source = replacePinned(
-      source,
-      '  const k = site.id + "|" + d.uid',
-      '  if (!sameDesktopIdentity(auth, d)) throw new Error("WorkBuddy desktop account changed; sign in again")\n  const k = JSON.stringify([site.id, d.uid, d.enterpriseId || ""])',
-    );
-    // 零奖励是明确事实；Number(null/空串) 不能替缺失字段制造零。
-    source = source.replaceAll(
-      "Number.isFinite(credit) && credit > 0",
-      "Number.isFinite(credit) && credit >= 0",
-    );
-    source = replacePinned(
-      source,
-      "const credit = Number(status.today_credit ?? status.daily_credit)",
-      "const credit = status.today_credit == null && status.daily_credit == null ? NaN : Number(status.today_credit ?? status.daily_credit)",
-    );
-    source = replacePinned(
-      source,
-      "const credit = Number(got?.credit)",
-      'const credit = got?.credit == null || got.credit === "" ? NaN : Number(got.credit)',
-    );
-    source = replacePinned(
-      source,
-      'function attendChat(headers, chat, session, who = "") {',
-      'function attendChat(headers, chat, session, who = "", hostTurn = "") {',
-    );
-    source = replacePinned(
-      source,
-      "  const turn = turnParts(chat)",
-      '  const turn = hostTurn ? ["host-turn:", hostTurn] : turnParts(chat)',
-    );
-    source = replacePinned(
-      source,
-      "let ids = attendChat(headers, chat, session, who)",
-      'const hostTurn = headers.get("x-lcode-workbuddy-turn") || ""\n            headers.delete("x-lcode-workbuddy-turn")\n            let ids = attendChat(headers, chat, session, who, hostTurn)',
-    );
-    // 不读取 Magpie 的外部账本；本地观测只由 Host 的既有 usage 服务提供。
-    source = replacePinned(
-      source,
-      "const rows = await freeWindowRows(account, Date.now(), process.cwd(), process.env, homedir(), win)",
-      "const rows = null",
-    );
-    source = replacePinnedRegion(
-      source,
-      'function withGrowth(site, chat, conv, was = "") {',
-      "// ---- activity reports",
-      "function withGrowth() { return false }\n\n",
-    );
-    source = replacePinnedRegion(
-      source,
-      "function reporting(site, a, t, res) {",
-      "// stepOf is",
-      "function reporting(site, a, t, res) { return res }\n\n",
-    );
-    source = replacePinned(
-      source,
-      'import { createGunzip, gzipSync } from "node:zlib"',
-      'import { createGunzip, gzip } from "node:zlib"\nimport { promisify } from "node:util"\nconst gzipRequest = promisify(gzip)',
-    );
-    source = replacePinned(
-      source,
-      "function gzipped(completion, b) {",
-      "async function gzipped(completion, b) {",
-    );
-    source = source.replaceAll("return gzipSync(", "return gzipRequest(");
-    source = replacePinned(source, "const post = (b) => {", "const post = async (b) => {");
-    source = replacePinned(
-      source,
-      "const z = gzipped(completion, b)",
-      "const z = await gzipped(completion, b)",
-    );
-    // 401 仍可续期，但一份 Runner 许可不能借插件内部重发消耗第二次推理。
-    source = replacePinned(
-      source,
-      "await res.body?.cancel().catch(() => {})\n              const r = await reissued",
-      "const original = init?.routingSingleAttempt ? res : null\n              if (!original) await res.body?.cancel().catch(() => {})\n              const r = await reissued",
-    );
-    source = replacePinned(
-      source,
-      "ids = reattend(headers, ids, who, (who = scopeOf(a)))\n              const again = await post(b)",
-      'ids = reattend(headers, ids, who, (who = scopeOf(a)))\n              if (original) return kept(original, "renewed")\n              const again = await post(b)',
-    );
-    source = replacePinned(
-      source,
-      "if (!r.a) return out(r.why, gone(a, r, invalidToken(res)), res)",
-      "if (!r.a) { if (original) await original.body?.cancel().catch(() => {}); return out(r.why, gone(a, r, invalidToken(res)), res) }",
-    );
-    source = replacePinned(
-      source,
-      "if (res.status === 400 && !native) {",
-      "if (!init?.routingSingleAttempt && res.status === 400 && !native) {",
-    );
-    source = replacePinned(
-      source,
-      "if (native && res.status >= 400)",
-      "if (!init?.routingSingleAttempt && native && res.status >= 400)",
-    );
-    // 11128 也用于首条消息格式错误；只读厂商错误字段，避免把诊断元数据或通用文案当渠道限制。
-    return replacePinnedRegion(
-      source,
-      "  const isRefused = REFUSED.test(text)",
-      "\n  const headers = new Headers(res.headers)",
-      `  const message = [
-    at?.message, at?.msg, at?.data?.msg,
-    typeof v?.error === "string" ? v.error : undefined, v?.msg, v?.data?.msg, v?.message
-  ].find(value => typeof value === "string" && value.trim())
-  const isRestricted = codes.includes(RESTRICTED_CODE) || RESTRICTED_TEXT.test(text)
-  const isExhausted = !isRestricted && (codes.includes(14018) || EXHAUSTED_TEXT.test(text))
-  const isRequestRejection = !isRestricted && !isExhausted && (res.status === 400 || res.status === 403)
-  // 厂商常把具体原因放在 extError，顶层 msg 只有通用标题。只检查错误 envelope 的正式字段。
-  const details = [message ?? (v ? "" : text), at?.extError?.message].filter(value => typeof value === "string")
-  const channelDenied = isRequestRejection && details.some(value => /\\bunapproved channel\\b/i.test(value))
-  const systemRequired = isRequestRejection && codes.includes(11128) &&
-    details.some(value => /\\bfirst message is not (?:a )?system prompt\\b/i.test(value))
-  if (!channelDenied && !systemRequired && !isRestricted && !isExhausted) return again(text)
-  if (channelDenied || systemRequired) {
-    const upstreamCode = codes.find(code => code === 11128 || code === 11004) ??
-      codes.find(code => Number.isSafeInteger(code) && code > 0)
-    const requestId = [at?.request_id, at?.requestId, v?.request_id, v?.requestId, at?.data?.requestId, v?.data?.requestId]
-      .find(value => typeof value === "string" && value.trim())?.trim()
-    const summary = channelDenied
-      ? "WorkBuddy did not approve this request channel. Use a WorkBuddy-supported client or choose another configured provider."
-      : "WorkBuddy requires a system prompt as the first Chat Completions message."
-    const headers = new Headers(res.headers)
-    headers.set("content-type", "application/json")
-    headers.delete("content-length")
-    headers.delete("content-encoding")
-    headers.set("X-Magpie-Sign-In", "kept")
-    headers.set("x-lcode-workbuddy-request-rejection", "true")
-    return new Response(JSON.stringify({ error: {
-      type: channelDenied ? "permission_error" : "invalid_request_error",
-      code: channelDenied ? "workbuddy_channel_rejected" : "workbuddy_system_prompt_required",
-      message: summary,
-      upstream_code: upstreamCode,
-      request_id: requestId?.slice(0, 256)
-    } }), { status: res.status, statusText: res.statusText, headers })
-  }
-  const hint = isRestricted ? RESTRICTED_HINT : EXHAUSTED_HINT
-  const msg = (message ?? text.trim()) + " — " + hint
-  const type = isRestricted ? "permission_error" : "insufficient_quota"
-  const errCode = isRestricted ? RESTRICTED_CODE : 14018`,
-    );
-  }
+  if (path === "workbuddy/index.mjs") return patchWorkBuddyRuntime(source);
   if (path === "grok/index.mjs") {
     source = replacePinned(
       source,
-      "await remember(auth, c)\n              res = await send(c.key)",
-      "await remember(auth, c)\n              if (init?.routingSingleAttempt) return kept(new Response(said, { status: res.status, headers: res.headers }))\n              res = await send(c.key)",
+      "await remember(auth, c)\n                res = await send(c.key)",
+      "await remember(auth, c)\n                if (init?.routingSingleAttempt) return new Response(said, { status: res.status, headers: res.headers })\n                res = await send(c.key)",
     );
     // 首字节失败要成为原 Runner 的 502，而不是空 200 或插件内第二次模型 POST。
     source = replacePinned(
@@ -273,8 +127,8 @@ async function current(site, client, auth) {`,
       .replaceAll("return ended(current)", "return ended(current, singleAttempt)");
     return replacePinned(
       source,
-      "return next\n            }))",
-      "return next\n            }, { singleAttempt: init?.routingSingleAttempt === true }))",
+      "return kept(await cutRetry(await sendWithRenewal(), sendWithRenewal))",
+      "return kept(await cutRetry(await sendWithRenewal(), sendWithRenewal, { singleAttempt: init?.routingSingleAttempt === true }))",
     );
   }
   if (path !== "qoder/index.mjs") return undefined;
@@ -290,7 +144,7 @@ async function current(site, client, auth) {`,
     "for (const p of turn) p.w.aside = true",
     "for (const p of turn) { p.w.aside = true; p.w.__lcodeSequentialCredits = true }",
   );
-  source = patchQoderMessages(source);
+  source = patchQoderOutput(patchQoderMessages(source));
   // 普通 schema 400 不能被文本猜测升级为 502，否则会诱发无效重试；只保留上游结构化代码分类。
   source = replacePinned(
     source,

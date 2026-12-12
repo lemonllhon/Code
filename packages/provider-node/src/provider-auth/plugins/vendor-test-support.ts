@@ -23,3 +23,8 @@ export function sseData(wire: string) {
     .filter((line) => line.startsWith("data: {"))
     .map((line) => JSON.parse(line.slice(6)));
 }
+
+// 成功的 Connect 响应以 EndStreamResponse 标志和 JSON 尾帧结束。测试正文仍由各协议夹具生成。
+export function completeConnectReply(...data: Uint8Array[]): Buffer {
+  return Buffer.concat([...data, Buffer.from([2, 0, 0, 0, 2, 123, 125])]);
+}

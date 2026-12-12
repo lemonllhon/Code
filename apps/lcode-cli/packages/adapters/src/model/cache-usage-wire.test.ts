@@ -240,3 +240,12 @@ for (const streaming of [false, true]) {
       assert.equal(usage.totalTokens, 105);
     });
 }
+
+for (const streaming of [false, true]) {
+  test(`Qoder ${streaming ? "stream" : "generate"} preserves actual fractional and zero charges through the configured SDK`, async () => {
+    for (const credit of [0.375, 0, undefined]) {
+      const usage = await run("openai-chat-completions", streaming, undefined, { credit });
+      assert.equal(usage.chargedCredits, credit);
+    }
+  });
+}

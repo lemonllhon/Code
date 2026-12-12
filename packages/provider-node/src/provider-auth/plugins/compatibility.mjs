@@ -67,8 +67,19 @@ export async function authorize(hooks, channel, methodId, supplied) {
   }
   if (method.authorize) {
     const result = await method.authorize(inputs);
-    if (result?.type === "success") return { method: "auto", callback: async () => result };
-    return result;
+    const challenge =
+      result?.type === "success" ? { method: "auto", callback: async () => result } : result;
+    if (!["qoder", "qoder-cn"].includes(channel) || !challenge?.callback) return challenge;
+    // 用户按账号授权积分；缺省和重新登录时关闭均显式写入，旧凭据不能遗留同意状态。
+    return {
+      ...challenge,
+      callback: async (...args) => {
+        const grant = await challenge.callback(...args);
+        return grant?.type === "success"
+          ? { ...grant, qoderPaidCredits: inputs.qoderPaidCredits === "on" }
+          : grant;
+      },
+    };
   }
   const key = string(inputs.key);
   if (method.type !== "api" || !key) throw new Error("API key is required");
