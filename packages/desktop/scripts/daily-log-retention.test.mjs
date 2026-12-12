@@ -81,7 +81,77 @@ test("crash bootstrap restores only today's stable dumps before ARMS while keepi
         "export const readCrashDumpAnnotationsFromFile=()=>({});export const summarizeCrashDumpAnnotations=()=>null;",
     },
   );
-  const paths = initializeCrashCapture({ info() {}, warn() {}, error() {} }, true);
+  const paths = initializeCrashCapture({ info() {}, warn() {}, error() {} });
   assert.deepEqual((await readdir(paths.archiveDir)).sort(), ["today.dmp", "today.dmp.json"]);
   assert.deepEqual((await readdir(live)).sort(), ["today.dmp", "yesterday.dmp"]);
 });
+
+for (const [scenario, ready, starts] of [
+  ["disabled", false, ["local"]],
+  ["empty", false, ["local"]],
+  ["remote", true, ["sdk"]],
+  ["skipped", true, ["local"]],
+  ["early-error", false, ["local"]],
+  ["late-error", false, ["sdk"]],
+  ["local-error", false, ["local"]],
+]) {
+  test(`crash capture bootstraps a single reporter (${scenario})`, async (t) => {
+    const directory = await fixture(t, "crash-bootstrap-");
+    const { testElectron, armsInitPromise, isArmsReady } = await loadSource(
+      t,
+      "src/main/telemetry/appARMSBootstrap.ts",
+      {
+        electron: `
+        export const events = [];
+        export const scenario = ${JSON.stringify(scenario)};
+        export const app = { name: 'LCode', setPath(key) {events.push(key)} };
+        export function start(options) {
+          events.push(options.ignoreSystemCrashHandler ? 'sdk' : 'local');
+          if (options.uploadToServer !== false) events.push('unexpected-upload');
+          if (scenario === 'local-error') throw new Error('local start failed');
+        }
+        export const crashReporter = {start};
+      `,
+        "@lcode/services/desktop-main": `export const getAppConfigDir=()=>${JSON.stringify(directory)};`,
+        "./crashDumpAnnotations.js":
+          "export const readCrashDumpAnnotationsFromFile=()=>({});export const summarizeCrashDumpAnnotations=()=>null;",
+        "@lcode/shared": `
+        import {scenario} from 'electron';
+        export const LCODE_TELEMETRY_ENABLED = scenario !== 'disabled';
+        export const LCODE_ARMS_RUM_ENDPOINT = scenario === 'empty' ? '  ' : scenario === 'local-error' ? '' : 'https://fixture.invalid';
+        export const LCODE_VERSION = 'test', mapLCodeEnvToArmsRumEnv = () => 'test';
+      `,
+        "@lcode/shared/process-diagnostic":
+          "export const LCODE_AGENT_LIFECYCLE_LOG_MARKER='fixture';",
+        "@arms/rum-electron": `
+        import {crashReporter, events, scenario} from 'electron';
+        export default {
+          client: { useReporter() {} },
+          init() {
+            events.push('init');
+            if (scenario === 'early-error') throw new Error('early failure');
+            if (scenario !== 'skipped') crashReporter.start({uploadToServer:false, ignoreSystemCrashHandler:true});
+            if (scenario === 'late-error') return Promise.reject(new Error('late failure'));
+            return Promise.resolve();
+          }
+        };
+      `,
+        "../../shared/armsRumShared.js":
+          "export const ARMS_BROWSER_COLLECTORS={},parseArmsViewName=()=>'';",
+        "./startupTelemetryDelivery.js":
+          "export const wrapStartupReporterRequest=request=>request;",
+        "./armsEventRedaction.js": "export const redactArmsEventBatch=()=>{};",
+        "./desktopDeviceMid.js": "export const ensureDesktopDeviceMidSync=()=> 'device';",
+        "./desktopNetworkTelemetry.js": "export const ingestArmsApiEventsFromBatch=()=>{};",
+        "../lifecycle/desktopRuntimeEnv.js":
+          "export const desktopRuntimeEnv='test', runtimeApplicationName='fixture';",
+        "./longTaskAttributionSummary.js": "export const summarizeLongTaskAttribution=()=>null;",
+      },
+    );
+    assert.equal(await armsInitPromise, ready);
+    assert.equal(isArmsReady(), ready);
+    const init = ["disabled", "empty", "local-error"].includes(scenario) ? [] : ["init"];
+    assert.deepEqual(testElectron.events, ["crashDumps", ...init, ...starts]);
+    assert.equal(testElectron.crashReporter.start, testElectron.start);
+  });
+}

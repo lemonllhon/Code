@@ -2,7 +2,12 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { webContents, type WebFrameMain } from "electron";
+import { webContents } from "electron";
+import {
+  toControlledView,
+  type GuestWebContents,
+  type GuestDownloadItem,
+} from "./browserGuestControlledView.js";
 import {
   BROWSER_VIEWPORT_LIMITS,
   DEFAULT_AGENT_BROWSER_VIEWPORT,
@@ -47,67 +52,6 @@ import type {
   BrowserTabRecoveryStore,
   BrowserTabShellRecord,
 } from "./browserTabRecoveryStore.js";
-
-interface GuestWebContents {
-  readonly id: number;
-  readonly hostWebContents?: { getZoomFactor(): number } | null;
-  readonly mainFrame: WebFrameMain;
-  getType(): string;
-  getZoomFactor(): number;
-  setZoomFactor(factor: number): void;
-  isDestroyed(): boolean;
-  loadURL(url: string): Promise<void>;
-  getURL(): string;
-  getTitle(): string;
-  reload(): void;
-  stop(): void;
-  capturePage(): Promise<{ toPNG(): Buffer }>;
-  executeJavaScript(script: string, userGesture?: boolean): Promise<unknown>;
-  navigationHistory: {
-    canGoBack(): boolean;
-    canGoForward(): boolean;
-    goBack(): void;
-    goForward(): void;
-    getAllEntries(): Array<{ url: string; title?: string; pageState?: string }>;
-    getActiveIndex(): number;
-    restore(options: {
-      entries: Array<{ url: string; title?: string; pageState?: string }>;
-      index: number;
-    }): Promise<void>;
-  };
-  close(options?: { waitForBeforeUnload?: boolean }): void;
-  isCurrentlyAudible?(): boolean;
-  isBeingCaptured?(): boolean;
-  on?(event: string, listener: (...args: unknown[]) => void): void;
-  removeListener?(event: string, listener: (...args: unknown[]) => void): void;
-  debugger: {
-    isAttached(): boolean;
-    attach(protocolVersion?: string): void;
-    detach(): void;
-    sendCommand(method: string, params?: unknown, sessionId?: string): Promise<unknown>;
-    on(event: "message", listener: (event: unknown, method: string, params: unknown) => void): void;
-    removeListener(
-      event: "message",
-      listener: (event: unknown, method: string, params: unknown) => void,
-    ): void;
-  };
-  once(event: "destroyed", listener: () => void): void;
-  session?: {
-    on(
-      event: "will-download",
-      listener: (event: unknown, item: GuestDownloadItem, contents: GuestWebContents) => void,
-    ): void;
-    removeListener(
-      event: "will-download",
-      listener: (event: unknown, item: GuestDownloadItem, contents: GuestWebContents) => void,
-    ): void;
-  };
-}
-
-interface GuestDownloadItem {
-  getSavePath(): string;
-  once(event: "done", listener: (event: unknown, state: string) => void): void;
-}
 
 export interface BrowserGuestExecutionContext {
   requestId: string;
@@ -167,6 +111,7 @@ interface ManagedTab {
   active: boolean;
   /** Agent/UI 设置的单 tab CSS viewport；undefined 表示跟随宿主自然尺寸。 */
   viewportOverride?: BrowserViewportSize;
+  recordingViewport?: { temporary: BrowserViewportSize; previous?: BrowserViewportSize };
   /** Desktop page zoom 放大时专用于校正 guest native raster；不改变 CSS viewport。 */
   desktopZoomFactor?: number;
   /** 已成功下发给 Chromium 的倍率；输入不得使用尚在 viewport 队列中的目标倍率。 */
@@ -209,6 +154,7 @@ interface RunningRequest {
   controller: AbortController;
   dispatched: boolean;
   tabId?: string;
+  guestGeneration?: number;
 }
 
 interface InFlightScreenshot {
@@ -459,7 +405,10 @@ export class BrowserGuestManager {
    */
   private readonly inFlightScreenshots = new Map<string, InFlightScreenshot>();
   /** 见 MAX_ABANDONED_SCREENSHOT_CAPTURES；key 为 tabId。 */
-  private readonly abandonedScreenshotCaptures = new Map<string, number>();
+  private readonly abandonedScreenshotCaptures = new Map<
+    string,
+    Set<Promise<BrowserCommandResult>>
+  >();
   private readonly recordings = new Map<string, BrowserRecordingEntry>();
   private readonly downloads = new Map<string, DownloadRecord>();
   private readonly queuedDownloads = new Map<string, string[]>();
@@ -631,6 +580,14 @@ export class BrowserGuestManager {
       return this.rejectGuestAttach(tab, guest, "remote-session-mismatch");
     }
 
+    const isSameGuest = tab.guest === guest;
+    // 迟到的 dom-ready 不能把正在解绑的页面重新标成可收命令。
+    if (
+      (isSameGuest && tab.guestLifecycle === "detaching") ||
+      safeBool(() => Boolean(guest.isCrashed?.()), true)
+    ) {
+      return { ok: false, reason: "destroyed", recoveryRequested: false };
+    }
     const residency = this.residencyCoordinator.get(tabId);
     const rejectsNewGuest =
       tab.guest !== guest &&
@@ -666,7 +623,6 @@ export class BrowserGuestManager {
         recoveryRequested: false,
       };
     }
-    const isSameGuest = tab.guest === guest;
     if (residency?.residency === "restoring") {
       // 恢复态 src 使用不会提交 document 的延迟 protocol；scope/generation 校验通过后
       // 终止 provisional request，确保 restoreGuestState 创建唯一首次有效导航。
@@ -692,22 +648,34 @@ export class BrowserGuestManager {
       tab.cachedUrl !== "about:blank";
 
     if (shouldRestoreAfterRebind) guest.stop();
-    let cdpAttached = false;
-    try {
-      if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
-      cdpAttached = guest.debugger.isAttached();
-    } catch {
-      cdpAttached = safeBool(() => guest.debugger.isAttached(), false);
+    // 重复挂接只更新展示状态。空闲释放后的连接必须经下一条命令完整重放会话。
+    if (!isSameGuest) {
+      tab.guest = guest;
+      tab.guestLifecycle = "attached";
+      tab.guestTeardownFlight = undefined;
+      tab.guestGeneration += 1;
+      tab.hasAttachedGuest = true;
+      this.setupCdpCrashGuard(tab, guest);
+      guest.once("destroyed", () => {
+        const current = this.tabs.get(tabId);
+        if (current?.guest === guest) {
+          this.detachGuest(current);
+          this.requestGuestRebind(current, "guest-destroyed");
+        }
+      });
+      try {
+        if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
+      } catch (error) {
+        this.warn(
+          `browser guest attach failed tabId=${tabId} generation=${tab.guestGeneration}`,
+          error,
+        );
+      }
+      tab.cdpAttached = safeBool(() => guest.debugger.isAttached(), false);
+      if (tab.cdpAttached) this.scheduleGuestCdpIdleRelease(tab);
     }
-    tab.guest = guest;
-    tab.cdpAttached = cdpAttached;
-    tab.guestLifecycle = "attached";
-    tab.guestTeardownFlight = undefined;
-    if (!isSameGuest) tab.guestGeneration += 1;
-    tab.hasAttachedGuest = true;
     tab.attachFailure = undefined;
     tab.rebindRequested = false;
-    if (cdpAttached) this.scheduleGuestCdpIdleRelease(tab);
     // 恢复期新 guest 的初始 URL 是 about:blank。若在 pageState/restoreUrl 消费前
     // 覆盖 logical cache，损坏快照会错误降级到空白页，三类事实全缺失的 orphan 也无法识别。
     if (residency?.residency !== "restoring" && !shouldRestoreAfterRebind) {
@@ -729,23 +697,15 @@ export class BrowserGuestManager {
       }
     }
     this.log?.(
-      `[browser-use] attachGuest tabId=${tabId} windowId=${tab.owner.windowId} cdp=${cdpAttached}`,
+      `[browser-use] attachGuest tabId=${tabId} windowId=${tab.owner.windowId} cdp=${tab.cdpAttached}`,
     );
 
-    guest.once("destroyed", () => {
-      const current = this.tabs.get(tabId);
-      if (current?.guest === guest) {
-        this.detachGuest(current);
-        this.requestGuestRebind(current, "guest-destroyed");
-      }
-    });
-    // 放在其余接线之前：后面几个 setup 在 guest 已销毁时可能同步抛错并跳过剩余接线，
-    // 而这是唯一能关闭 UAF 窗口的监听，不该被别的接线牵连。
-    if (!isSameGuest) this.setupCdpCrashGuard(tab, guest);
-    if (!isSameGuest) this.setupDialogTracking(tab, guest);
-    if (!isSameGuest) this.setupDownloadTracking(tab, guest);
-    if (!isSameGuest) this.setupActivityTracking(tab, guest);
-    if (!isSameGuest) this.applyViewportOverride(tab);
+    if (!isSameGuest) {
+      this.setupDialogTracking(tab, guest);
+      this.setupDownloadTracking(tab, guest);
+      this.setupActivityTracking(tab, guest);
+      this.applyViewportOverride(tab);
+    }
     if (tab.viewportOverride) {
       // Agent 可能在 renderer 完成自动打开前就发出 viewport 事件；guest attach 后重放一次，
       // 保证刚挂载的自由尺寸 UI 不会漏掉 main → renderer 的一次性同步。
@@ -793,7 +753,7 @@ export class BrowserGuestManager {
     if (viewport) {
       assertViewportOverride(viewport);
       tab.desktopZoomFactor = normalizeDesktopZoomMetricsScale(desktopZoomFactor);
-      await this.setTabViewport(tab, viewport);
+      await this.setTabViewport(tab, { ...viewport });
       return;
     }
     await this.resetTabViewport(tab);
@@ -1433,7 +1393,14 @@ export class BrowserGuestManager {
 
     const guest = await this.ensureGuest(tab, running.controller.signal);
     if (!guest) return this.cancelledOrUnavailable(context, running, startedAt, tab);
-    if (safeBool(() => guest.isDestroyed(), false)) {
+    if (
+      tab.guest !== guest ||
+      tab.guestLifecycle !== "attached" ||
+      running.controller.signal.aborted
+    ) {
+      return this.cancelledOrUnavailable(context, running, startedAt, tab);
+    }
+    if (safeBool(() => guest.isDestroyed(), true)) {
       this.detachGuest(tab);
       return this.withMeta(
         {
@@ -1450,19 +1417,8 @@ export class BrowserGuestManager {
     }
     if ((tab.viewportOverride || tab.backgroundViewportFallback) && guest.getZoomFactor() !== 1)
       guest.setZoomFactor(1);
-    const guestGeneration = tab.guestGeneration;
-    const assertCurrentGuest = (): void => {
-      if (tab.guestLifecycle === "detaching") {
-        throw new Error("browser guest is detaching");
-      }
-      if (
-        tab.guest !== guest ||
-        tab.guestGeneration !== guestGeneration ||
-        safeBool(() => guest.isDestroyed(), true)
-      ) {
-        throw new Error("browser guest changed before command dispatch");
-      }
-    };
+    running.guestGeneration = tab.guestGeneration;
+    const assertCurrentGuest = this.guestDispatchGuard(tab, guest, running.controller.signal);
     const sendCdpCommand = (method: string, params?: unknown, sessionId?: string) =>
       this.sendGuestCdpCommand(tab, guest, method, params, sessionId, assertCurrentGuest);
 
@@ -1574,7 +1530,7 @@ export class BrowserGuestManager {
       );
     }
     const abandonedCaptures = screenshotCommand
-      ? (this.abandonedScreenshotCaptures.get(tab.tabId) ?? 0)
+      ? (this.abandonedScreenshotCaptures.get(tab.tabId)?.size ?? 0)
       : 0;
     if (screenshotCommand && abandonedCaptures >= MAX_ABANDONED_SCREENSHOT_CAPTURES) {
       // 未结算的底层 capture 已达硬上限：不再叠加新的 pending CDP command，快速失败
@@ -1620,12 +1576,13 @@ export class BrowserGuestManager {
           sendCdpCommand,
         )
       : executeBrowserCommandOnView(
-          this.toControlledView(
+          toControlledView(
             guest,
             Boolean(tab.viewportOverride || tab.backgroundViewportFallback),
             undefined,
             assertCurrentGuest,
             sendCdpCommand,
+            this.resizeScreenshotToCssPixels,
           ),
           command,
           { signal: running.controller.signal },
@@ -1688,6 +1645,7 @@ export class BrowserGuestManager {
       // owner + guest 会在队列外背靠背 capture，最长烧满 35s。surface 准备必须在轮到本次
       // viewport 临界区之后才开始，确保 activity 只覆盖真实 prepare + raster 生命周期。
       await this.enqueueViewportMutation(tab, async () => {
+        assertCurrentGuest();
         lease = await screenshotSurfaceCoordinator.prepare({
           requestId: context.requestId,
           windowId: context.windowId,
@@ -1704,12 +1662,8 @@ export class BrowserGuestManager {
             tab.viewportOverride || tab.backgroundViewportFallback ? "emulated" : "natural",
           signal: running.controller.signal,
         });
-        if (
-          running.controller.signal.aborted ||
-          tab.guest !== guest ||
-          guest.isDestroyed() ||
-          lease.webContentsId !== guest.id
-        ) {
+        assertCurrentGuest();
+        if (lease.webContentsId !== guest.id) {
           throw new Error("browser guest changed while preparing screenshot surface");
         }
         const invalidationError = readScreenshotSurfaceInvalidation(lease.invalidated);
@@ -1723,9 +1677,7 @@ export class BrowserGuestManager {
             tab.guestCdpRestoreFlight ||
             (tab.appliedViewportScale ?? 1) !== normalizeDesktopZoomMetricsScale(desktopZoom)
           ) {
-            await this.sendGuestCdpCommand(
-              tab,
-              guest,
+            await sendCdpCommand(
               "Emulation.setDeviceMetricsOverride",
               buildViewportMetricsOverride(tab.backgroundViewportFallback, desktopZoom),
             );
@@ -1745,7 +1697,9 @@ export class BrowserGuestManager {
                 if (!this.resizeScreenshotToCssPixels) {
                   throw new Error("browser screenshot CSS pixel normalizer is unavailable");
                 }
+                assertCurrentGuest();
                 const surface = await guest.capturePage();
+                assertCurrentGuest();
                 const surfacePng = surface.toPNG();
                 if (surfacePng.byteLength === 0) return undefined;
                 return this.resizeScreenshotToCssPixels(surfacePng.toString("base64"), viewport);
@@ -1774,16 +1728,21 @@ export class BrowserGuestManager {
             throw new Error("browser screenshot capture cancelled during presentation grace");
           }
           // native capture 不经过 sendCdpCommand，也必须等待 idle detach 后的 metrics 恢复。
+          assertCurrentGuest();
           if (!guest.debugger.isAttached() || tab.guestCdpRestoreFlight) {
             await this.ensureGuestCdpAttached(tab, guest);
+            assertCurrentGuest();
           }
+          const invalidated = readScreenshotSurfaceInvalidation(lease.invalidated);
+          if (invalidated) throw invalidated;
           const captureExecution = executeBrowserCommandOnView(
-            this.toControlledView(
+            toControlledView(
               guest,
               normalizedScreenshot,
               captureViewportScreenshot,
               assertCurrentGuest,
               sendCdpCommand,
+              this.resizeScreenshotToCssPixels,
             ),
             command,
             { signal: running.controller.signal },
@@ -1799,6 +1758,7 @@ export class BrowserGuestManager {
         } finally {
           capturePresentation?.release();
         }
+        assertCurrentGuest();
         const lateInvalidationError = readScreenshotSurfaceInvalidation(lease.invalidated);
         if (lateInvalidationError) throw lateInvalidationError;
       });
@@ -1925,21 +1885,18 @@ export class BrowserGuestManager {
 
   /** 记一笔“已放弃等待但底层仍在执行”的 capture；真实落定后名额自动回收。 */
   private abandonBackendCapture(tabId: string, execution: Promise<BrowserCommandResult>): void {
-    this.abandonedScreenshotCaptures.set(
-      tabId,
-      (this.abandonedScreenshotCaptures.get(tabId) ?? 0) + 1,
-    );
-    execution.then(
-      () => this.releaseAbandonedBackendCapture(tabId),
-      () => this.releaseAbandonedBackendCapture(tabId),
-    );
-  }
-
-  private releaseAbandonedBackendCapture(tabId: string): void {
-    const count = this.abandonedScreenshotCaptures.get(tabId);
-    if (count === undefined) return;
-    if (count <= 1) this.abandonedScreenshotCaptures.delete(tabId);
-    else this.abandonedScreenshotCaptures.set(tabId, count - 1);
+    // 旧网页的截图可能在换代后才结束。仅回收它当时占用的名额。
+    const captures =
+      this.abandonedScreenshotCaptures.get(tabId) ?? new Set<Promise<BrowserCommandResult>>();
+    captures.add(execution);
+    this.abandonedScreenshotCaptures.set(tabId, captures);
+    const release = () => {
+      captures.delete(execution);
+      if (!captures.size && this.abandonedScreenshotCaptures.get(tabId) === captures) {
+        this.abandonedScreenshotCaptures.delete(tabId);
+      }
+    };
+    void execution.then(release, release);
   }
 
   private recordingNow(): number {
@@ -2047,11 +2004,16 @@ export class BrowserGuestManager {
     const guest = await this.ensureGuest(tab, signal);
     if (!guest || guest.isDestroyed()) throw new Error("browser guest unavailable for recording");
     // 录制会临时改写 tab viewport override 去换取 100% surface；先记下录制前的值。
-    const previousViewport = tab.viewportOverride ? { ...tab.viewportOverride } : undefined;
+    const assertCurrentGuest = this.guestDispatchGuard(tab, guest, signal);
+    assertCurrentGuest();
+    const previousViewport = tab.viewportOverride;
+    const recordingViewport = { ...viewport };
+    tab.recordingViewport = { temporary: recordingViewport, previous: previousViewport };
     let lease: BrowserScreenshotSurfaceLease | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      await this.setTabViewport(tab, viewport);
+      await this.setTabViewport(tab, recordingViewport);
+      assertCurrentGuest();
       // 只改 CDP metrics 不会同步 renderer 中承载 WebView 的自由尺寸 frame；自定义录制
       // viewport 会继续使用旧 DOM bounds，最终要么 prepare 超时，要么从缩小表面放大而变模糊。
       this.onViewportChanged?.(viewport, tab.owner, tab.tabId);
@@ -2089,26 +2051,15 @@ export class BrowserGuestManager {
           entry.controller.abort(new DOMException("browser recording timed out", "TimeoutError")),
         maxDurationMs,
       );
-      const guestGeneration = tab.guestGeneration;
-      const assertCurrentGuest = (): void => {
-        if (tab.guestLifecycle === "detaching") {
-          throw new Error("browser guest is detaching");
-        }
-        if (
-          tab.guest !== guest ||
-          tab.guestGeneration !== guestGeneration ||
-          safeBool(() => guest.isDestroyed(), true)
-        ) {
-          throw new Error("browser guest changed before recording dispatch");
-        }
-      };
-      const view = this.toControlledView(
+      assertCurrentGuest();
+      const view = toControlledView(
         guest,
         true,
         undefined,
         assertCurrentGuest,
         (method, params, sessionId) =>
           this.sendGuestCdpCommand(tab, guest, method, params, sessionId, assertCurrentGuest),
+        this.resizeScreenshotToCssPixels,
       );
       if (options.showCursor !== false) await this.installRecordingCursorOverlay(guest);
       const createRecorder = this.residencyOptions.recording?.createRecorder;
@@ -2141,7 +2092,13 @@ export class BrowserGuestManager {
       if (options.showCursor !== false) await this.removeRecordingCursorOverlay(guest);
       // lease.release() 只收回瞬时 surface 比例，tab 自己的 viewport override 会
       // 留在录制尺寸上，之后的预览与截图都按录制 viewport 走。录制是临时借用，必须还原。
-      await this.restoreRecordingViewport(tab, previousViewport).catch(() => undefined);
+      // 录制收尾可能晚于用户调整视口或替换 guest，只能归还自己借用的视口。
+      if (tab.recordingViewport?.temporary === recordingViewport) {
+        tab.recordingViewport = undefined;
+        if (tab.viewportOverride === recordingViewport) {
+          await this.restoreRecordingViewport(tab, previousViewport).catch(() => undefined);
+        }
+      }
       lease?.release();
     }
   }
@@ -2152,13 +2109,10 @@ export class BrowserGuestManager {
     previous: BrowserViewportSize | undefined,
   ): Promise<void> {
     if (tab.lifecycle === "closed") return;
-    if (previous) {
-      await this.setTabViewport(tab, previous);
-      this.onViewportChanged?.(previous, tab.owner, tab.tabId);
-      return;
-    }
-    await this.resetTabViewport(tab);
-    this.onViewportChanged?.(null, tab.owner, tab.tabId);
+    if (previous) await this.setTabViewport(tab, previous);
+    else await this.resetTabViewport(tab);
+    if (tab.viewportOverride === previous)
+      this.onViewportChanged?.(previous ?? null, tab.owner, tab.tabId);
   }
 
   private async executeRecordingActions(
@@ -2980,6 +2934,7 @@ export class BrowserGuestManager {
   private releaseGuestCdpAfterIdle(tab: ManagedTab, reason: string): void {
     const guest = tab.guest;
     if (!guest || tab.guestLifecycle !== "attached") return;
+    const generation = tab.guestGeneration;
     void (async () => {
       // 在途 CDP 命令（playwright cdp.send / viewport override / dialog 处理）结束后再断开，
       // 避免中途拆掉正在使用的管线；超时兜底与 runGuestTeardown 共用同一预算。
@@ -2992,8 +2947,8 @@ export class BrowserGuestManager {
       }
       // 等待期间 tab 可能已换代/关闭/再次进入命令期，此时放弃本轮释放。
       if (this.tabs.get(tab.tabId) !== tab || tab.guest !== guest) return;
-      if (tab.guestLifecycle !== "attached") return;
-      if (tab.pendingCdpCommands > 0) return;
+      if (tab.guestLifecycle !== "attached" || tab.guestGeneration !== generation) return;
+      if (tab.pendingCdpCommands > 0 || tab.guestCdpRestoreFlight) return;
       if (safeBool(() => guest.isDestroyed(), true)) return;
       try {
         if (!guest.debugger.isAttached()) {
@@ -3147,23 +3102,23 @@ export class BrowserGuestManager {
       const guestId = safeStr(() => String(guest.id), "?");
       // 不校验 tab.guest === guest：断开一个已换代 guest 的 CDP 同样正确且必要，
       // 而漏掉它就等于把 UAF 窗口留着。
+      const current = this.tabs.get(tabId)?.guest === guest;
+      if (current) tab.guestLifecycle = "detaching";
+      // 先在 WebContents 仍然存活时断开原生调试器，再通知异步消费者取消操作。
       try {
-        if (this.tabs.get(tabId)?.guest === guest) tab.guestLifecycle = "detaching";
-        if (!guest.debugger.isAttached()) return;
-        guest.debugger.detach();
-        this.log?.(
-          `[browser-use] cdp detached on render-process-gone tabId=${tabId} ` +
-            `guestId=${guestId} reason=${reason}`,
-        );
+        if (guest.debugger.isAttached()) guest.debugger.detach();
+        if (current) tab.cdpAttached = false;
       } catch (error) {
-        // 这里失败意味着 UAF 窗口没能关上，必须留痕以便与后续崩溃关联。
         this.warn(
-          `browser guest cdp detach on render-process-gone failed tabId=${tabId} ` +
-            `guestId=${guestId} reason=${reason}`,
+          `browser guest cdp detach on render-process-gone failed tabId=${tabId} guestId=${guestId}`,
           error,
         );
-      } finally {
-        if (this.tabs.get(tabId)?.guest === guest) tab.cdpAttached = false;
+      }
+      if (current) {
+        this.abortGuestOperations(tab, "render-process-gone");
+        this.warn(
+          `browser guest render-process-gone tabId=${tabId} guestId=${guestId} generation=${tab.guestGeneration} reason=${reason}`,
+        );
       }
     };
     guest.on("render-process-gone", onRenderProcessGone);
@@ -3217,7 +3172,7 @@ export class BrowserGuestManager {
     assertViewportOverride(viewport);
     if (tab.lifecycle === "closed") return;
     tab.backgroundViewportFallback = undefined;
-    tab.viewportOverride = { ...viewport };
+    tab.viewportOverride = viewport;
     if (!tab.guest) return;
     const guest = tab.guest;
     await this.enqueueViewportMutation(tab, async () => {
@@ -3331,16 +3286,19 @@ export class BrowserGuestManager {
   }
 
   private enqueueViewportMutation(tab: ManagedTab, mutation: () => Promise<void>): Promise<void> {
+    const generation = tab.guestGeneration;
     const previous = tab.viewportMutation ?? Promise.resolve();
     const current = previous
       .catch(() => undefined)
       .then(async () => {
         // CDP 恢复据此在当前临界区直接重放，避免二次入队后等待自己。
+        if (tab.guestGeneration !== generation)
+          throw new Error("browser guest changed during viewport mutation");
         tab.insideViewportMutation = true;
         try {
           await mutation();
         } finally {
-          tab.insideViewportMutation = false;
+          if (tab.guestGeneration === generation) tab.insideViewportMutation = false;
         }
       });
     tab.viewportMutation = current;
@@ -3426,6 +3384,38 @@ export class BrowserGuestManager {
     waiter.resolve(downloadId);
   }
 
+  // 每个调用只绑定取得的那一代网页。异步恢复完成后，旧调用不能借新页面继续执行。
+  private guestDispatchGuard(
+    tab: ManagedTab,
+    guest: GuestWebContents,
+    signal?: AbortSignal,
+  ): (method?: string) => void {
+    const generation = tab.guestGeneration;
+    return (method) => {
+      if (
+        tab.guest !== guest ||
+        tab.guestGeneration !== generation ||
+        tab.guestLifecycle !== "attached" ||
+        tab.lifecycle === "closed" ||
+        safeBool(() => guest.isDestroyed() || Boolean(guest.isCrashed?.()), true)
+      ) {
+        this.warn(
+          `browser guest dispatch rejected tabId=${tab.tabId} generation=${generation} current=${tab.guestGeneration} state=${tab.guestLifecycle}`,
+        );
+        throw new Error("browser guest changed or is detaching");
+      }
+      // 取消后仍需终止当前脚本并释放调试句柄，清理不能触发重连或跨代执行。
+      if (signal?.aborted) {
+        const cleanup =
+          method === "Runtime.terminateExecution" ||
+          method === "Runtime.releaseObject" ||
+          method === "Target.detachFromTarget";
+        if (!cleanup || tab.guestCdpRestoreFlight || !guest.debugger.isAttached())
+          signal.throwIfAborted();
+      }
+    };
+  }
+
   /**
    * CDP session 态恢复式 attach：idle/turn 结束释放后再次进入命令期时调用，
    * 返回可等待的 flight——Page.enable 与 viewport override 重放完成后业务命令才允许派发。
@@ -3449,6 +3439,9 @@ export class BrowserGuestManager {
   }
 
   private async runGuestCdpSessionRestore(tab: ManagedTab, guest: GuestWebContents): Promise<void> {
+    const generation = tab.guestGeneration;
+    const assertCurrentGuest = this.guestDispatchGuard(tab, guest);
+    assertCurrentGuest();
     if (!safeBool(() => guest.debugger.isAttached(), false)) {
       guest.debugger.attach("1.3");
       tab.cdpAttached = safeBool(() => guest.debugger.isAttached(), false);
@@ -3463,16 +3456,17 @@ export class BrowserGuestManager {
     // 恢复 flight（否则 attached=true 会让 lazy attach 跳过恢复，失败被永久固化）。
     try {
       await this.sendGuestCdpCommandRaw(tab, guest, "Page.enable");
+      assertCurrentGuest();
     } catch (error) {
       this.warn(`browser guest Page.enable replay failed tabId=${tab.tabId}`, error);
-      this.rollbackGuestCdpRestore(tab, guest);
+      this.rollbackGuestCdpRestore(tab, guest, generation);
       throw error;
     }
     const viewport = tab.viewportOverride ?? tab.backgroundViewportFallback;
     if (viewport) {
       try {
         const replayViewport = async () => {
-          if (tab.guest !== guest || tab.lifecycle === "closed") return;
+          assertCurrentGuest();
           await this.sendGuestCdpCommandRaw(
             tab,
             guest,
@@ -3490,7 +3484,7 @@ export class BrowserGuestManager {
         else await this.enqueueViewportMutation(tab, replayViewport);
       } catch (error) {
         this.warn(`browser guest viewport replay failed tabId=${tab.tabId}`, error);
-        this.rollbackGuestCdpRestore(tab, guest);
+        this.rollbackGuestCdpRestore(tab, guest, generation);
         throw error;
       }
     }
@@ -3498,7 +3492,13 @@ export class BrowserGuestManager {
   }
 
   /** 恢复失败时把半途 session 还原为释放态；rollback 自身的失败不得掩盖原始错误。 */
-  private rollbackGuestCdpRestore(tab: ManagedTab, guest: GuestWebContents): void {
+  private rollbackGuestCdpRestore(
+    tab: ManagedTab,
+    guest: GuestWebContents,
+    generation: number,
+  ): void {
+    // 旧调试会话可能在新 guest 已经连接后才拒绝，不能把新连接标记成断开。
+    if (tab.guest !== guest || tab.guestGeneration !== generation) return;
     try {
       if (guest.debugger.isAttached()) guest.debugger.detach();
     } catch {
@@ -3515,10 +3515,14 @@ export class BrowserGuestManager {
     params?: unknown,
     sessionId?: string,
   ): Promise<unknown> {
+    const generation = tab.guestGeneration;
+    const assertCurrentGuest = this.guestDispatchGuard(tab, guest);
+    assertCurrentGuest();
     tab.pendingCdpCommands += 1;
     try {
       const result = await guest.debugger.sendCommand(method, params, sessionId);
-      if (!sessionId && tab.guest === guest) {
+      assertCurrentGuest();
+      if (!sessionId) {
         if (method === "Emulation.setDeviceMetricsOverride") {
           tab.appliedViewportScale = normalizeDesktopZoomMetricsScale(
             (params as { scale?: number }).scale,
@@ -3532,8 +3536,10 @@ export class BrowserGuestManager {
       }
       return result;
     } finally {
-      tab.pendingCdpCommands = Math.max(0, tab.pendingCdpCommands - 1);
-      this.scheduleGuestCdpIdleRelease(tab);
+      if (tab.guest === guest && tab.guestGeneration === generation) {
+        tab.pendingCdpCommands -= 1;
+        if (tab.guestLifecycle === "attached") this.scheduleGuestCdpIdleRelease(tab);
+      }
     }
   }
 
@@ -3543,17 +3549,17 @@ export class BrowserGuestManager {
     method: string,
     params?: unknown,
     sessionId?: string,
-    assertCurrentGuest?: () => void,
+    assertCurrentGuest?: (method?: string) => void,
   ): Promise<unknown> {
-    assertCurrentGuest?.();
-    if (tab.guest !== guest || tab.guestLifecycle !== "attached") {
-      throw new Error("browser guest is detaching");
-    }
+    const check = assertCurrentGuest ?? this.guestDispatchGuard(tab, guest);
+    check(method);
     // turnEnded/closeSession/命令空闲后 CDP 已主动释放（防 guest
     // 销毁时的主进程 UAF），命令路径在此恢复式 re-attach 并 await 会话态重放完成（显式
     // 串行屏障：Page.enable / viewport override 先于本命令被 Chromium 处理）。
     if (!safeBool(() => guest.debugger.isAttached(), false) || tab.guestCdpRestoreFlight) {
       await this.ensureGuestCdpAttached(tab, guest);
+      // 同一次恢复可以有多个等待者，仅拒绝已经取消或失效的调用。
+      check(method);
     }
     // native raster 的 metrics scale 同时影响 CDP 鼠标输入。工具、locator
     // 和截图仍以 CSS px 表达，在唯一 guest 发送边界补偿位置和滚轮距离，避免各 API 重复换算。
@@ -3566,71 +3572,6 @@ export class BrowserGuestManager {
       params = event;
     }
     return this.sendGuestCdpCommandRaw(tab, guest, method, params, sessionId);
-  }
-
-  private toControlledView(
-    guest: GuestWebContents,
-    normalizeScreenshotToCssPixels = false,
-    captureViewportScreenshot: ControlledView["captureViewportScreenshot"] | undefined,
-    assertCurrentGuest: () => void,
-    sendCdpCommand: ControlledView["cdp"]["send"],
-  ): ControlledView {
-    const assertCurrent = () => assertCurrentGuest();
-    return {
-      webContents: {
-        loadURL: (url) => {
-          assertCurrent();
-          return guest.loadURL(url);
-        },
-        getURL: () => {
-          assertCurrent();
-          return guest.getURL();
-        },
-        getTitle: () => {
-          assertCurrent();
-          return guest.getTitle();
-        },
-        canGoBack: () => {
-          assertCurrent();
-          return guest.navigationHistory.canGoBack();
-        },
-        canGoForward: () => {
-          assertCurrent();
-          return guest.navigationHistory.canGoForward();
-        },
-        goBack: () => {
-          assertCurrent();
-          return guest.navigationHistory.goBack();
-        },
-        goForward: () => {
-          assertCurrent();
-          return guest.navigationHistory.goForward();
-        },
-        reload: () => {
-          assertCurrent();
-          return guest.reload();
-        },
-        executeJavaScript: (script) => {
-          assertCurrent();
-          return guest.executeJavaScript(script, true);
-        },
-      },
-      cdp: {
-        send: (method, params, sessionId) => {
-          try {
-            assertCurrent();
-            return sendCdpCommand(method, params, sessionId);
-          } catch (error) {
-            // CDP consumer 会在 abort/terminate 路径上直接调用 .catch；生命周期守卫必须
-            // 返回 rejected Promise，不能同步 throw 破坏该清理链路。
-            return Promise.reject(error);
-          }
-        },
-      },
-      captureViewportScreenshot,
-      normalizeScreenshotToCssPixels,
-      resizeScreenshotToCssPixels: this.resizeScreenshotToCssPixels,
-    };
   }
 
   private registerTabResidency(
@@ -4165,6 +4106,15 @@ export class BrowserGuestManager {
     return flight;
   }
 
+  private abortGuestOperations(tab: ManagedTab, reason: string, generation?: number): void {
+    for (const request of this.runningRequests.values()) {
+      if (request.tabId !== tab.tabId) continue;
+      if (generation !== undefined && request.guestGeneration !== generation) continue;
+      request.controller.abort(new DOMException(`browser guest ${reason}`, "AbortError"));
+    }
+    this.abortRecordings((entry) => entry.tabId === tab.tabId, `browser guest ${reason}`);
+  }
+
   private async runGuestTeardown(
     tab: ManagedTab,
     guest: GuestWebContents,
@@ -4176,12 +4126,9 @@ export class BrowserGuestManager {
 
     // 先停止新的 request/recording 进入 CDP；已经下发的请求仍由 pendingCdpCommands
     // 计数保护，直到真实 Promise settle。这样外层取消不会把 native command 误判成已结束。
-    for (const request of this.runningRequests.values()) {
-      if (request.tabId !== tab.tabId) continue;
-      request.controller.abort(new DOMException(`browser guest ${reason}`, "AbortError"));
-    }
-    this.abortRecordings((entry) => entry.tabId === tab.tabId, `browser guest ${reason}`);
+    this.abortGuestOperations(tab, reason);
 
+    const generation = tab.guestGeneration;
     const pendingAtStart = tab.pendingCdpCommands;
     const settled = await this.waitForGuestCdpIdle(tab, DEFAULT_GUEST_CDP_TEARDOWN_TIMEOUT_MS);
     if (!settled) {
@@ -4193,6 +4140,7 @@ export class BrowserGuestManager {
 
     // destroyed 事件可能在等待期间先到达；此时 detachGuest 已经完成了 JS 侧收口，但 native
     // detach 只有在 cdpAttached=false 时才可认为安全。
+    if (tab.guestGeneration !== generation) return false;
     if (tab.guest !== guest) return !tab.cdpAttached;
     if (safeBool(() => guest.isDestroyed(), true)) {
       if (tab.cdpAttached) {
@@ -4209,7 +4157,8 @@ export class BrowserGuestManager {
     if (preservePageState) {
       // 拖出/放回会重建 webview，安全断开之前保存现有历史，避免放回后只剩初始 URL。
       await this.persistRecoverySnapshot(tab, guest);
-      if (tab.guest !== guest || tab.lifecycle === "closed") return false;
+      if (tab.guest !== guest || tab.guestGeneration !== generation || tab.lifecycle === "closed")
+        return false;
     }
     try {
       if (guest.debugger.isAttached()) guest.debugger.detach();
@@ -4245,8 +4194,13 @@ export class BrowserGuestManager {
   }
 
   private async waitForGuestCdpIdle(tab: ManagedTab, timeoutMs: number): Promise<boolean> {
+    const generation = tab.guestGeneration;
     const deadline = Date.now() + timeoutMs;
-    while (tab.pendingCdpCommands > 0 && Date.now() < deadline) {
+    while (
+      tab.guestGeneration === generation &&
+      tab.pendingCdpCommands > 0 &&
+      Date.now() < deadline
+    ) {
       await new Promise<void>((resolve) =>
         setTimeout(resolve, Math.min(10, deadline - Date.now())),
       );
@@ -4262,6 +4216,19 @@ export class BrowserGuestManager {
   private detachGuest(tab: ManagedTab): void {
     const guest = tab.guest;
     const guestDestroyed = guest ? safeBool(() => guest.isDestroyed(), true) : true;
+    if (guest) {
+      tab.guestLifecycle = "detaching";
+      this.abortGuestOperations(tab, "detached", tab.guestGeneration);
+    }
+    this.abandonedScreenshotCaptures.delete(tab.tabId);
+    // 新页面挂接时会立即重放视口，不能等旧录制的异步 finally 才归还。
+    const recording = tab.recordingViewport;
+    tab.recordingViewport = undefined;
+    if (recording && tab.viewportOverride === recording.temporary) {
+      tab.viewportOverride = recording.previous;
+      if (tab.lifecycle !== "closed")
+        this.onViewportChanged?.(recording.previous ?? null, tab.owner, tab.tabId);
+    }
     if (guest && !this.guestRecoveryFlights.has(tab.tabId)) {
       tab.cachedUrl = safeStr(() => guest.getURL(), tab.cachedUrl);
       tab.cachedTitle = safeStr(() => guest.getTitle(), tab.cachedTitle);
@@ -4323,9 +4290,9 @@ export class BrowserGuestManager {
         // vptr=0）正落在「CDP 未经主动 detach 就走隐式析构」之后，所以这条路径必须留痕 ——
         // 否则日志里完全看不到它发生过，无法把崩溃与具体 tab 生命周期对上。
         if (cdpWasAttached) {
-          this.log?.(
+          this.warn(
             `[browser-use] detachGuest cdp still attached on destroyed guest ` +
-              `tabId=${tab.tabId} guestId=${guestId}`,
+              `tabId=${tab.tabId} guestId=${guestId} generation=${tab.guestGeneration}`,
           );
         }
       } else {
@@ -4346,6 +4313,10 @@ export class BrowserGuestManager {
     // 倍率属于旧 guest 的 CDP session，换代后的自然 viewport 不会重放 metrics。
     tab.appliedViewportScale = undefined;
     tab.viewportMutation = undefined;
+    tab.insideViewportMutation = false;
+    // 新 guest 有独立的恢复屏障和计数，旧命令的 finally 只能收口原绑定。
+    tab.guestCdpRestoreFlight = undefined;
+    tab.pendingCdpCommands = 0;
     this.residencyCoordinator.markDetached(tab.tabId);
     this.refreshRuntimeProtection(tab.tabId);
   }

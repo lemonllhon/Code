@@ -1,5 +1,5 @@
 import { getAppConfigDir } from "@lcode/services/desktop-main";
-import { app, crashReporter, type BrowserWindow, type WebContents } from "electron";
+import { app, type BrowserWindow, type WebContents } from "electron";
 import {
   copyFileSync,
   existsSync,
@@ -17,7 +17,6 @@ import {
   type CrashDumpV8OomSummary,
 } from "./crashDumpAnnotations.js";
 
-const LOCAL_ONLY_CRASH_SUBMIT_URL = "https://lcode.invalid/local-crash-only";
 const CRASH_DUMP_STABLE_AFTER_MS = 1_000;
 const CRASH_ARCHIVE_RETRY_DELAYS_MS = [1_500, 5_000] as const;
 const CRASH_ARCHIVE_MAX_FILES = 5;
@@ -297,7 +296,6 @@ function archiveCrashDumps(
   };
 }
 
-let hasStartedLocalCrashReporter = false;
 let registeredCrashEventMonitor = false;
 
 function logCrashArchiveCleanup(
@@ -358,10 +356,7 @@ function scheduleCrashArchive(
   }
 }
 
-export function initializeCrashCapture(
-  logger: CrashCaptureLogger,
-  remoteCrashReporterEnabled: boolean,
-): CrashCapturePaths {
+export function initializeCrashCapture(logger: CrashCaptureLogger): CrashCapturePaths {
   const paths = resolveCrashCapturePaths();
   mkdirSync(paths.rootDir, { recursive: true });
   mkdirSync(paths.stagingDir, { recursive: true });
@@ -377,20 +372,8 @@ export function initializeCrashCapture(
   }
   logArchivedCrashDumpSummaries(logger, startupArchiveResult, "startup");
 
-  if (!remoteCrashReporterEnabled && !hasStartedLocalCrashReporter) {
-    hasStartedLocalCrashReporter = true;
-    crashReporter.start({
-      companyName: "",
-      productName: app.name || app.getName(),
-      submitURL: LOCAL_ONLY_CRASH_SUBMIT_URL,
-      uploadToServer: false,
-      compress: true,
-    });
-    logger.info("[crash-capture] local crashReporter started without remote upload");
-  }
-
   logger.info(
-    `[crash-capture] configured remoteCrashReporterEnabled=${String(remoteCrashReporterEnabled)} stagingDir=${paths.stagingDir} archiveDir=${paths.archiveDir}`,
+    `[crash-capture] configured stagingDir=${paths.stagingDir} archiveDir=${paths.archiveDir}`,
   );
   return paths;
 }

@@ -35,7 +35,8 @@ test(
     await writeFile(join(directory, "two.html"), "<title>Two</title><input>");
     await writeFile(
       join(directory, "index.html"),
-      `<webview style="width:600px;height:400px" src="about:blank"></webview>`,
+      // 首次导航由 webview 自己完成，避免 about:blank 的迟到加载打断 one.html。
+      `<webview style="width:600px;height:400px" src="${one}"></webview>`,
     );
     await writeFile(
       join(directory, "preload.cjs"),
@@ -61,7 +62,9 @@ test(
       installBrowserRestoreBootstrapProtocol(session.defaultSession.protocol);
       ipcMain.handle("fixture:attach",(_,id)=>globalThis.manager.attachGuest("fixture-browser",id,{windowId:globalThis.owner.id,active:true,workspaceKey:"remote:fixture",remoteSessionId:"attachment-fixture",sessionId:"task-fixture"}));
       const win=new BrowserWindow({show:false,webPreferences:{webviewTag:true,preload:${JSON.stringify(join(directory, "preload.cjs"))}}});globalThis.owner=win;
-      win.webContents.on("did-attach-webview",(_,guest)=>win.webContents.send("fixture:attached",guest.id));
+      const forward = host => host.on("did-attach-webview",(_,guest)=>win.webContents.send("fixture:attached",guest.id));
+      forward(win.webContents);
+      win.webContents.on("did-create-window", child => forward(child.webContents));
       win.webContents.setWindowOpenHandler(()=>({action:'allow',overrideBrowserWindowOptions:{show:false,webPreferences:{webviewTag:true}}}));
       await win.loadFile(${JSON.stringify(join(directory, "index.html"))});
     });app.on('before-quit',()=>globalThis.manager.disposeAll());app.on('window-all-closed',()=>app.quit());
@@ -114,7 +117,8 @@ test(
 
     await page.waitForFunction(() => {
       try {
-        return document.querySelector("webview").getWebContentsId() > 0;
+        const view = document.querySelector("webview");
+        return view.getTitle() === "One" && !view.isLoading();
       } catch {
         return false;
       }
@@ -139,12 +143,6 @@ test(
         { guestId, scope },
       ),
       false,
-    );
-    await electron.evaluate(
-      async ({ webContents }, { guestId, one }) => {
-        await webContents.fromId(guestId).loadURL(one);
-      },
-      { guestId, one },
     );
     await electron.evaluate(
       async ({ webContents }, { guestId, two }) => {
@@ -205,16 +203,26 @@ test(
               window.toolChild.addEventListener("load", done, { once: true }),
             );
           await new Promise((done, reject) => {
+            // 页面换窗时 did-start-loading 可以早于新节点获得 guest id。
+            const currentId = () => {
+              try {
+                return view.getWebContentsId();
+              } catch {
+                return undefined;
+              }
+            };
             const attach = (id) => {
-              if (id === previous || view.getWebContentsId() !== id) return;
+              if (!id || id === previous || currentId() !== id) return;
               unsubscribe();
               view.removeEventListener("did-start-loading", loading);
+              view.removeEventListener("did-attach", loading);
               view.removeAttribute("src");
               window.testBridge.attach(id).then(done, reject);
             };
-            const loading = () => attach(view.getWebContentsId());
+            const loading = () => attach(currentId());
             const unsubscribe = window.testBridge.onAttached(attach);
             view.addEventListener("did-start-loading", loading);
+            view.addEventListener("did-attach", loading);
             view.remove();
             view.setAttribute("src", "lcode-browser-restore://pending");
             (outward ? window.toolChild.document.body : document.body).append(view);

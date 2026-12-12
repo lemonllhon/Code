@@ -29,10 +29,8 @@ import {
   DEFAULT_LOCALE,
   desktopMenuMessageIds,
   HostMessageTypes,
-  LCODE_ARMS_RUM_ENDPOINT,
   LCODE_ENV,
   LCODE_PRODUCT_FLAVOR,
-  LCODE_TELEMETRY_ENABLED,
   LCODE_VERSION,
   mapLCodeEnvToArmsRumEnv,
   PlatformChannels,
@@ -61,8 +59,8 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { resolveWindowsAppUserModelIdForFlavor } from "../../scripts/desktop-product-identity.mjs";
-import { armsInitPromise } from "./telemetry/appARMSBootstrap.js";
 import { crashCapturePaths } from "./telemetry/appCrashCaptureBootstrap.js";
+import { armsInitPromise, isArmsReady } from "./telemetry/appARMSBootstrap.js";
 import { createAppLaunchCoordinator } from "./lifecycle/appLaunchCoordinator.js";
 import { createAppLaunchGate } from "./lifecycle/appLaunchGate.js";
 import {
@@ -788,7 +786,7 @@ function syncAppTelemetryInteractiveState(): void {
     ),
   );
   // 登出/切号发生在 host 子进程，主进程无即时信号；窗口聚焦时兜底刷新 ARMS user.name
-  void armsUserIdentitySync.refresh();
+  if (isArmsReady()) armsUserIdentitySync.refresh();
 }
 
 app.on("browser-window-focus", (_event, win) => {
@@ -873,11 +871,7 @@ const rendererActionTraceBroker = createRendererActionTraceBroker({
 let disposeRendererActionTraceIpc: (() => void) | undefined;
 const armsUserIdentitySync = createArmsUserIdentitySync({
   deviceMid,
-  // 采集停用时 SDK 未初始化，setConfig 会抛错。
-  setUser:
-    LCODE_TELEMETRY_ENABLED && LCODE_ARMS_RUM_ENDPOINT
-      ? (user) => armsRum.setConfig("user", user)
-      : () => {},
+  setUser: (user) => armsRum.setConfig("user", user),
 });
 
 function extractOpenWorkspacePathFromDeepLinkUrl(url: string): string | null {
@@ -2133,7 +2127,7 @@ app.whenReady().then(async () => {
     logger,
     appTelemetryRuntime,
     onOAuthCallbackHandledSideEffect: () => {
-      void armsUserIdentitySync.refresh();
+      if (isArmsReady()) armsUserIdentitySync.refresh();
     },
     appTelemetryCore,
     reportRemoteUsageEvent: reportRemoteUsageEventForRenderer,
@@ -2168,13 +2162,9 @@ app.whenReady().then(async () => {
   });
 
   // 等待 ARMS 完成 init（含渲染进程注入监听），避免首窗 dom-ready 早于 SDK 注册导致无上报
-  await armsInitPromise;
-
-  // ARMS init 完成后首次写入 user.name（落 device_mid）
-  void armsUserIdentitySync.refresh();
-
-  // 未配置 ARMS 端点时不初始化上报 context，避免把空转误当成已启用。
-  if (LCODE_TELEMETRY_ENABLED && LCODE_ARMS_RUM_ENDPOINT) {
+  // 初始化可能失败。只在 SDK 就绪后写入身份，避免提前消耗首次同步的去重标记。
+  if (await armsInitPromise) {
+    armsUserIdentitySync.refresh();
     configureDesktopStabilityTelemetry({
       deviceMid,
       platform: process.platform,

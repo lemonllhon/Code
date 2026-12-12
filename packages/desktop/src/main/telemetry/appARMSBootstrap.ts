@@ -1,14 +1,10 @@
+import { initializeCrashReporting } from "./appCrashCaptureBootstrap.js";
 import { wrapStartupReporterRequest } from "./startupTelemetryDelivery.js";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import armsRum from "@arms/rum-electron";
 import { LCODE_AGENT_LIFECYCLE_LOG_MARKER } from "@lcode/shared/process-diagnostic";
-import {
-  LCODE_ARMS_RUM_ENDPOINT,
-  LCODE_VERSION,
-  LCODE_TELEMETRY_ENABLED,
-  mapLCodeEnvToArmsRumEnv,
-} from "@lcode/shared";
+import { LCODE_ARMS_RUM_ENDPOINT, LCODE_VERSION, mapLCodeEnvToArmsRumEnv } from "@lcode/shared";
 import { ARMS_BROWSER_COLLECTORS, parseArmsViewName } from "../../shared/armsRumShared.js";
 import { redactArmsEventBatch } from "./armsEventRedaction.js";
 import { ensureDesktopDeviceMidSync } from "./desktopDeviceMid.js";
@@ -256,13 +252,15 @@ function startArmsRum(): Promise<void> {
     })
     .then(() => {
       logger.info(`[arms] electron initialized env=${armsRumEnv} version=${LCODE_VERSION}`);
-    })
-    .catch((error) => {
-      logger.error("[arms] electron init failed:", error);
-      throw error;
     });
 }
 
-// 总开关关闭或端点未配置时不初始化 SDK。
-export const armsInitPromise: Promise<void> =
-  LCODE_TELEMETRY_ENABLED && LCODE_ARMS_RUM_ENDPOINT ? startArmsRum() : Promise.resolve();
+let armsReady = false;
+export const armsInitPromise = initializeCrashReporting(startArmsRum).then((ready) => {
+  armsReady = ready;
+  return ready;
+});
+
+export function isArmsReady(): boolean {
+  return armsReady;
+}

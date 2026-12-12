@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import test from "node:test";
 import { EventEmitter } from "node:events";
+import "./browser-guest-generation.test.mjs";
 import "./host-process-diagnostics.test.mjs";
 import "./daily-log-retention.test.mjs";
 import "./direct-update.test.mjs";
@@ -223,56 +224,6 @@ test("invalid save payloads are rejected before opening a dialog", async (t) => 
       error: "invalid_file_payload",
     });
   }
-});
-
-test("a tab closed while awaiting its viewport cannot leak into public summaries", async (t) => {
-  const { BrowserGuestManager } = await loadSource(
-    t,
-    "src/main/browser-view/browserGuestManager.ts",
-  );
-  const manager = new BrowserGuestManager();
-  const tab = {
-    tabId: "test-tab",
-    lifecycle: "active",
-    cachedUrl: "https://example.test",
-    cachedTitle: "Test",
-    owner: {},
-  };
-  manager.readTabViewport = async () => {
-    tab.lifecycle = "closed";
-    return { width: 800, height: 600 };
-  };
-  await assert.rejects(manager.summary(tab), { name: "AbortError" });
-});
-
-test("guest recovery rechecks closed state after its asynchronous restore", async (t) => {
-  const { BrowserGuestManager } = await loadSource(
-    t,
-    "src/main/browser-view/browserGuestManager.ts",
-  );
-  const manager = new BrowserGuestManager();
-  const guest = {};
-  const tab = { lifecycle: "active", guest };
-  manager.restoreGuestState = async () => {
-    tab.lifecycle = "closed";
-    return true;
-  };
-  assert.equal(await manager.restoreReboundGuest(tab, guest), null);
-});
-
-test("guest closed during recovery persistence cannot be returned as ready", async (t) => {
-  const { BrowserGuestManager } = await loadSource(
-    t,
-    "src/main/browser-view/browserGuestManager.ts",
-  );
-  const manager = new BrowserGuestManager();
-  const guest = {};
-  const tab = { lifecycle: "active", guest };
-  manager.restoreGuestState = async () => true;
-  manager.persistShell = async () => {
-    tab.lifecycle = "closed";
-  };
-  assert.equal(await manager.restoreReboundGuest(tab, guest), null);
 });
 
 test("relay batching preserves text order and leaves opaque non-text payloads untouched", async (t) => {

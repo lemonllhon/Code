@@ -75,3 +75,28 @@ sequenceDiagram
   本次真实 guest E2E 已实际执行。macOS 安装包未现场复测。
 - 基线 fetch 受 SSH 连接失败限制，`check-workspace-freshness.mjs --no-fetch` 对已缓存
   origin/main 的检查通过；未更新远端或推送。
+
+## 内置浏览器换代与崩溃隔离
+
+- BrowserGuestManager 以现有 tab、WebContents 和 guestGeneration 确定一次绑定。恢复 CDP、重放视口、统计在途命令和空闲释放均属于该绑定。相同绑定共享恢复结果，旧绑定完成、失败或被取消时不能覆盖新绑定的连接状态和计数。
+- 恢复、排队或等待截图呈现结束后，发送前重新检查绑定、可用性和取消信号。正在解绑、已崩溃或被换代的网页停止接收输入及截图，旧命令返回失败，不在新页面自动重试。已经送达的原生命令按真实结算时间收口。
+- guest 进程退出时立即阻断派发并断开调试器，保留现有换代 ACK。生产日志记录异常退出、旧请求被拒和带连接销毁，包含标签页和代次，不记录页面内容。桌面和手机共用原有 owner 与租约检查，沿用已有错误响应和恢复协议。
+
+```mermaid
+sequenceDiagram
+  participant C as 原调用方
+  participant M as BrowserGuestManager
+  participant G as 原 guest
+  C->>M: 请求操作，绑定当前代次
+  M->>G: 恢复调试连接和视口
+  alt 绑定仍有效且请求未取消
+    M->>G: 发送命令
+    G-->>M: 结算本代命令
+    M-->>C: 返回结果
+  else 解绑、换代、崩溃或取消
+    M-->>C: 结束旧请求
+    M->>M: 旧回调只清理原绑定
+  end
+```
+
+验收覆盖恢复中解绑、换代、取消、旧恢复失败和正常并发恢复。独立 Electron 临时配置目录中验证网页进程退出后主窗口及其他网页仍可用，替换网页可重新执行命令。组合项目设置页使用独立 Chromium 验证。
