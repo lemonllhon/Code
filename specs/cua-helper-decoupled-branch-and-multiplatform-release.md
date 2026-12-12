@@ -91,6 +91,12 @@ packages/desktop/resources/cua-helper-release.json ({ "version": "1.0.7" })
      - 字段集合：`schemaVersion: 1`, `packageName: "@lcode/lcode-cua"`, `packageVersion`, `helperVersion`, `sourceId`, `platform`, `arch`, `entry`, `addon`, `files`（每个文件的精确 `path` 与 `sha256`）。
      - 因 `@crowecawcaw/xa11y` 基于 ABI 稳定的 Node-API（N-API），独立线上归档不再写入与主程序强耦合的 `electronVersion`，从而保证归档解压进 `resources/tools/cua-helper/` 时**零文件改写、跨桌面版本字节恒定**。
    - 桌面包 `afterPack` 原样解压到 `resources/tools/cua-helper/` 并逐文件校验 SHA-256 与 Linux ELF `GLIBC <= 2.28`；`afterSign` 再次校验整个 `resources/tools/cua-helper/` 文件集合与哈希未被打包器改写。
+   - `importNodeCuaReleaseArchive` 独占本次临时目录。Windows 构建机上，已校验目录内的文件被短时占用时，仅对最终 `rename` 的 `EPERM`、`EBUSY`、`EACCES` 依次等待 50、100、200、400、800 ms 后重试。重试使用同一对路径，不再次删除目标，不改为逐文件复制；耗尽后抛出最后一次错误。其他错误和非 Windows 构建机立即报错。
+
+```text
+afterPack → 解压与校验 → 清理旧目标一次 → rename 成功 → 登记摘要 → afterSign 复核
+                                         └─ Windows 短时占用 → 仅重试 rename，超限终止打包
+```
 
 ### 3.3 主分支客户端契约与运行时校验演进
 
@@ -114,5 +120,6 @@ packages/desktop/resources/cua-helper-release.json ({ "version": "1.0.7" })
 2. **主分支零耦合验证**：修改主分支任意业务代码、`packages/lcode-cua` 客户端代码或桌面打包配置，不会改变 `cua-helper-v1.0.7` 收据校验结果；`cua-helper-release-registry.mjs fetch` 仅核对锁定的 `version: "1.0.7"`、远端标签提交、`cua-helper-release.json` 收据与各平台归档 SHA-256。
 3. **Windows / Linux / macOS 归档导入与防篡改验证**：单测覆盖六平台归档导入、摘要失配拒绝、错误平台/架构拒绝、路径穿越（Zip-Slip）拒绝、Linux `GLIBC > 2.28` 拒绝、`afterSign` 字节变动拒绝，以及 `windowsCuaDevRuntime.ts` 对独立发行 `runtime-manifest.json` 的启动校验。
 4. **本地无感构建与全仓门禁验证**：
+   - 用已校验归档验证短时占用后成功导入、持续占用有界失败、目标冲突和非 Windows 宿主不重试。不覆盖重试期间新建的目标。每次导入都清理本轮暂存目录；若清理也因占用失败，单独警告并保留原始导入异常。仅清理失败时仍须阻止打包，避免将临时文件纳入产物。
    - 未设置 `LCODE_CUA_HELPER_ARCHIVE` 且远端尚未发布 `cua-helper-v1.0.7` 时，本地解析器能通过本地缓存或本地 `cua-helper` 分支自动准备归档，不阻塞本地打包；而在 CI 严格模式下缺线上 Release 立即报错中止。
    - 主分支 `pnpm test:release`、`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、`node scripts/licenses.mjs check` 与 `pnpm verify:pre-push` 全部通过。

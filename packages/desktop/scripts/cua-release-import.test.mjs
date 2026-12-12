@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -224,6 +224,121 @@ test("imports verified Windows and Linux Helper archives and rejects ABI, hash o
     /PE architecture/u,
   );
 });
+
+async function windowsImportFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "lcode-cua-rename-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = { platform: "win32", arch: "x64", version: "1.0.7" };
+  const zip = await createNodeReleaseZipFixture(root, target);
+  return { ...zip, ...target, resourcesDir: join(root, "resources") };
+}
+
+test("Windows retries the same verified Helper directory after transient locks", async (t) => {
+  const input = await windowsImportFixture(t);
+  const moves = [];
+  const delays = [];
+  const errors = ["EPERM", "EBUSY", "EACCES"];
+  const release = await importNodeCuaReleaseArchive({
+    ...input,
+    hostPlatform: "win32",
+    wait: async (ms) => delays.push(ms),
+    renameDirectory: async (from, to) => {
+      moves.push([from, to]);
+      const code = errors.shift();
+      if (code) throw Object.assign(new Error(code), { code });
+      await rename(from, to);
+    },
+  });
+  assert.deepEqual(delays, [50, 100, 200]);
+  assert.deepEqual(moves, Array(4).fill([moves[0][0], release.runtimePath]));
+  await verifyEmbeddedCuaRelease(release);
+  assert.deepEqual(await readdir(join(input.resourcesDir, "tools")), ["cua-helper"]);
+});
+
+test("Helper rename retries are bounded and limited to Windows host lock errors", async (t) => {
+  const input = await windowsImportFixture(t);
+  for (const [hostPlatform, code, expected] of [
+    ["win32", "EPERM", [50, 100, 200, 400, 800]],
+    ["win32", "EEXIST", []],
+    ["win32", "ENOENT", []],
+    ["linux", "EPERM", []],
+  ]) {
+    let lastError;
+    let attempts = 0;
+    const delays = [];
+    await assert.rejects(
+      importNodeCuaReleaseArchive({
+        ...input,
+        hostPlatform,
+        wait: async (ms) => delays.push(ms),
+        renameDirectory: async () => {
+          attempts++;
+          lastError = Object.assign(new Error(code), { code });
+          throw lastError;
+        },
+      }),
+      (error) => error === lastError,
+    );
+    assert.equal(attempts, expected.length + 1);
+    assert.deepEqual(delays, expected);
+    assert.deepEqual(await readdir(join(input.resourcesDir, "tools")), []);
+  }
+});
+
+test("a new Helper destination appearing during backoff is not removed", async (t) => {
+  const input = await windowsImportFixture(t);
+  const target = join(input.resourcesDir, "tools", "cua-helper");
+  const marker = join(target, "other-build");
+  let attempts = 0;
+  await assert.rejects(
+    importNodeCuaReleaseArchive({
+      ...input,
+      hostPlatform: "win32",
+      wait: async () => {
+        await mkdir(target);
+        await writeFile(marker, "intact");
+      },
+      renameDirectory: async (from, to) => {
+        if (++attempts === 1) throw Object.assign(new Error("locked"), { code: "EPERM" });
+        await rename(from, to);
+      },
+    }),
+    { code: "EPERM" },
+  );
+  assert.equal(attempts, 1);
+  assert.equal(await readFile(marker, "utf8"), "intact");
+});
+
+test(
+  "Windows cleanup errors only fail the import when there is no earlier error",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const input = await windowsImportFixture(t);
+    const warn = t.mock.method(console, "warn", () => {});
+    const originalCwd = process.cwd();
+    const locked = Object.assign(new Error("rename failed"), { code: "EPERM" });
+    for (const failRename of [true, false]) {
+      try {
+        await assert.rejects(
+          importNodeCuaReleaseArchive({
+            ...input,
+            wait: async () => {},
+            renameDirectory: async (from, to) => {
+              // Windows 不允许删除进程当前目录，但不妨碍移出其子目录。
+              process.chdir(dirname(from));
+              if (failRename) throw locked;
+              await rename(from, to);
+            },
+          }),
+          (error) => (failRename ? error === locked : error.syscall === "rmdir"),
+        );
+      } finally {
+        process.chdir(originalCwd);
+      }
+    }
+    assert.equal(warn.mock.callCount(), 1);
+  },
+);
 
 test("packaging resolver fails closed in GitHub Actions CI and uses verified local cache offline", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "lcode-cua-resolver-"));

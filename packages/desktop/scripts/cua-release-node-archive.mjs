@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { setTimeout } from "node:timers/promises";
 import yauzl from "yauzl";
 import {
   compareCanonicalPaths,
@@ -27,6 +28,8 @@ const ELF_TYPE_SHARED_OBJECT = 3;
 const MAX_LINUX_GLIBC_VERSION = [2, 28, 0];
 const LINUX_ELF_MACHINE = { arm64: 183, x64: 62 };
 const WINDOWS_PE_MACHINE = { arm64: 0xaa64, x64: 0x8664 };
+const WINDOWS_RENAME_ERRORS = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_DELAYS_MS = [50, 100, 200, 400, 800];
 const XA11Y_NATIVE_PACKAGES = {
   linux: {
     arm64: "@crowecawcaw/xa11y-linux-arm64-gnu",
@@ -224,6 +227,30 @@ async function extractNodeCuaZip(archivePath, destinationDir) {
   });
 }
 
+async function moveVerifiedRuntime(source, target, { hostPlatform, renameDirectory, wait }) {
+  // Windows 下短暂打开 .node 文件就能阻止父目录改名。仅重试同一次移动，不能再次删除目标。
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await renameDirectory(source, target);
+      return;
+    } catch (error) {
+      if (
+        hostPlatform !== "win32" ||
+        !WINDOWS_RENAME_ERRORS.has(error.code) ||
+        attempt === RENAME_DELAYS_MS.length
+      ) {
+        throw error;
+      }
+      await wait(RENAME_DELAYS_MS[attempt]);
+      const targetAbsent = await lstat(target).then(
+        () => false,
+        (statError) => statError.code === "ENOENT",
+      );
+      if (!targetAbsent) throw error;
+    }
+  }
+}
+
 export async function importNodeCuaReleaseArchive({
   archive,
   sha256,
@@ -233,6 +260,9 @@ export async function importNodeCuaReleaseArchive({
   sourceId,
   resourcesDir,
   verifyWindowsPe = true,
+  hostPlatform = process.platform,
+  renameDirectory = rename,
+  wait = setTimeout,
 }) {
   if (!["win32", "linux"].includes(platform) || !["x64", "arm64"].includes(arch)) {
     throw new Error(`Unsupported CUA Node Helper target: ${String(platform)}-${String(arch)}`);
@@ -252,6 +282,8 @@ export async function importNodeCuaReleaseArchive({
   const toolsDir = join(resourcesDir, "tools");
   await mkdir(toolsDir, { recursive: true });
   const scratch = await mkdtemp(join(toolsDir, ".import-cua-"));
+  const cleanup = () => rm(scratch, { recursive: true, force: true });
+  let release;
   try {
     const zipCopy = join(scratch, "release.zip");
     await copyFile(archive, zipCopy);
@@ -319,16 +351,22 @@ export async function importNodeCuaReleaseArchive({
     const digest = await hashNodeRuntimeTree(rootRealPath);
     const targetPath = join(toolsDir, "cua-helper");
     await rm(targetPath, { recursive: true, force: true });
-    await rename(expanded, targetPath);
-    return {
+    await moveVerifiedRuntime(expanded, targetPath, { hostPlatform, renameDirectory, wait });
+    release = {
       platform,
       runtimePath: targetPath,
       digest,
       sourceId: manifest.sourceId,
     };
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
+  } catch (error) {
+    // 同一文件占用也可能阻止清理，清理失败不能掩盖最初的导入错误。
+    await cleanup().catch((cleanupError) => {
+      console.warn("[cua-release-import] failed to remove temporary directory:", cleanupError);
+    });
+    throw error;
   }
+  await cleanup();
+  return release;
 }
 
 export async function verifyEmbeddedNodeCuaRelease(release) {
