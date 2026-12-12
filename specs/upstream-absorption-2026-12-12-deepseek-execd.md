@@ -144,12 +144,12 @@ flowchart LR
 
 设计提交 `8083c1a7`。A、B 复用现有执行端口、Project Native 路由、文件系统适配器及工具输出；未增加运行时依赖。第 7 节候选保留原启动条件。
 
-| 范围 | 已观察到的结果 |
-| --- | --- |
+| 范围           | 已观察到的结果                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 本地命令与批次 | 测试代理在真实 daemon 返回完成帧后关闭管道。分别调用 Bash 和 BashBatch 追加标记，两次工具调用均返回 `outcome_unknown`，各自目标文件只有一行。批次重复 ID、传输异常、已确认回执后的读取状态同步失败均不会触发整批重放。详见[工具入口断连测试](../apps/lcode-cli/packages/bootstrap/src/app/execd-disconnect.test.ts)和[批次回归](../apps/lcode-cli/packages/core/src/tool/handlers/native-execution-tools.test.ts)。 |
-| 后台与跨 Host | 验证了前台晋升、取消和路由归属。远端批次先探测目标能力，探测失败时提示升级或重连；批次发出后丢失回复（包括取消引发的传输中断）按结果未知处理。仅收到目标明确的未派发回执才允许原目标逐项执行。见[路由用例](../apps/lcode-cli/packages/core/src/tool/project-routing.test.ts)。 |
-| Grep | Windows 真实独占文件锁下，VFS 和原生 rg 的 content、count、files_with_matches 均报告 `partial_io`，保留可读文件的命中。VFS 解锁重查可恢复完整计数。Worker 回包夹具覆盖三种模式、空页、空诊断、损坏计数记录。见[VFS 用例](../crates/lcode-execd/crates/execd-builtins/src/vfs_ops.rs)和[搜索边界](../apps/lcode-cli/packages/adapters/src/fs/search-bounds.test.ts)。 |
-| 两种会话交付 | 工具执行器、事件投影和快照恢复测试分别覆盖 continuous 和 replayable。增量与恢复快照均只有一条结果未知的工具记录，派发计数保持为一。见[协议用例](../apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/execd-result-delivery.test.ts)。 |
+| 后台与跨 Host  | 验证了前台晋升、取消和路由归属。远端批次先探测目标能力，探测失败时提示升级或重连；批次发出后丢失回复（包括取消引发的传输中断）按结果未知处理。仅收到目标明确的未派发回执才允许原目标逐项执行。见[路由用例](../apps/lcode-cli/packages/core/src/tool/project-routing.test.ts)。                                                                                                                                      |
+| Grep           | Windows 真实独占文件锁下，VFS 和原生 rg 的 content、count、files_with_matches 均报告 `partial_io`，保留可读文件的命中。VFS 解锁重查可恢复完整计数。Worker 回包夹具覆盖三种模式、空页、空诊断、损坏计数记录。见[VFS 用例](../crates/lcode-execd/crates/execd-builtins/src/vfs_ops.rs)和[搜索边界](../apps/lcode-cli/packages/adapters/src/fs/search-bounds.test.ts)。                                                |
+| 两种会话交付   | 工具执行器、事件投影和快照恢复测试分别覆盖 continuous 和 replayable。增量与恢复快照均只有一条结果未知的工具记录，派发计数保持为一。见[协议用例](../apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/execd-result-delivery.test.ts)。                                                                                                                                                                         |
 
 Windows 验证通过 Rust workspace 测试、release 构建和 10 个 CLI 测试文件（63/63）。全仓类型、lint 和变更架构检查通过，架构报告 baseline 0、new 0。项目记忆测试需要解析宿主临时目录，在允许访问该目录的环境上复跑通过。
 

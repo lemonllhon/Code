@@ -273,10 +273,7 @@ export function WorkspaceHeaderTitleSection({
     overrides?: Partial<LCodeTaskMeta>,
   ): LCodeTaskMeta => {
     if (activeTaskMeta) {
-      return {
-        ...activeTaskMeta,
-        ...overrides,
-      };
+      return { ...activeTaskMeta, ...overrides };
     }
 
     return {
@@ -328,7 +325,11 @@ export function WorkspaceHeaderTitleSection({
   };
 
   const handleDeleteTask = usePermanentTaskDeletion({
-    task: activeTaskMeta ?? (resolvedTaskActionTaskId ? { taskId: resolvedTaskActionTaskId, workspacePath: workspaceAbsPath, workspaceIdentity } : null),
+    task:
+      activeTaskMeta ??
+      (resolvedTaskActionTaskId
+        ? { taskId: resolvedTaskActionTaskId, workspacePath: workspaceAbsPath, workspaceIdentity }
+        : null),
     remoteSessionId,
     fallbackTitle: activeTaskTitle,
     isRunning: activeTaskMeta?.status === "running",

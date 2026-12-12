@@ -967,7 +967,8 @@ export function TaskListItemContextMenuContent({
   const organization = useSidebarOrganization();
   const handleDeleteTask = usePermanentTaskDeletion({ task, remoteSessionId });
   const workspaceActionsDisabled = useOptionalTabStore(
-    (state) => disableTaskActions || isWorkspaceReadOnly(state, task.workspacePath, task.workspaceIdentity),
+    (state) =>
+      disableTaskActions || isWorkspaceReadOnly(state, task.workspacePath, task.workspaceIdentity),
   );
   const workspaceActionsDisabledReason = workspaceActionsDisabled
     ? (disabledReason ?? intl.formatMessage({ id: "workspaceSidebar.unavailableLocalDirectory" }))

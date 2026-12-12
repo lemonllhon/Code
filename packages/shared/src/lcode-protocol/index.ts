@@ -2004,11 +2004,7 @@ export const lcodeSessionGoalResultSchema = z
   .strict();
 export type LCodeSessionGoalResult = z.infer<typeof lcodeSessionGoalResultSchema>;
 
-export const lcodeSessionStopParamsSchema = z
-  .object({
-    sessionId: nonEmptyString,
-  })
-  .strict();
+export const lcodeSessionStopParamsSchema = z.object({ sessionId: nonEmptyString }).strict();
 const lcodeBackgroundTaskInfoStatusSchema = z.enum([
   "running",
   "completed",
@@ -2143,7 +2139,9 @@ export const lcodeSessionWorkspaceCleanupParamsSchema = z.strictObject({
   projectCombinationId: nonEmptyString.max(200).refine(isProjectCombinationId).optional(),
   sessionIds: z.array(nonEmptyString).optional(),
 });
-export type LCodeSessionWorkspaceCleanupParams = z.infer<typeof lcodeSessionWorkspaceCleanupParamsSchema>;
+export type LCodeSessionWorkspaceCleanupParams = z.infer<
+  typeof lcodeSessionWorkspaceCleanupParamsSchema
+>;
 /** 单任务永久物理删除维护；无 sessionIds 时查询该顶层任务及内部隐藏子会话集合，提交时携带冻结集合事务删除。 */
 export const lcodeSessionTaskCleanupParamsSchema = z.strictObject({
   workspacePath: nonEmptyString,
@@ -2152,7 +2150,9 @@ export const lcodeSessionTaskCleanupParamsSchema = z.strictObject({
   sessionIds: z.array(nonEmptyString).optional(),
 });
 export type LCodeSessionTaskCleanupParams = z.infer<typeof lcodeSessionTaskCleanupParamsSchema>;
-export const lcodeSessionWorktreeCleanupResultSchema = z.object({ sessionIds: z.array(nonEmptyString) }).strict();
+export const lcodeSessionWorktreeCleanupResultSchema = z
+  .object({ sessionIds: z.array(nonEmptyString) })
+  .strict();
 /** 受信 Host restore 维护；不 hydrate，不接受 routing 或调用者指定的 session 子集。 */
 export const lcodeSessionWorktreeRebindParamsSchema = z
   .object({

@@ -62,8 +62,16 @@ test("unscoped worktree navigation skips project combinations and prefers base p
     workspacePath: "E:\\Biancheng\\Ai\\plugins",
     localProjectId: "project-combination:plugins",
     members: [
-      { ...tab, workspacePath: "E:\\Biancheng\\Ai\\plugins", localProjectId: "project-combination:plugins" },
-      { ...tab, workspacePath: "E:\\Biancheng\\Ai\\zcode-full", localProjectId: "project-combination:plugins" },
+      {
+        ...tab,
+        workspacePath: "E:\\Biancheng\\Ai\\plugins",
+        localProjectId: "project-combination:plugins",
+      },
+      {
+        ...tab,
+        workspacePath: "E:\\Biancheng\\Ai\\zcode-full",
+        localProjectId: "project-combination:plugins",
+      },
     ],
   };
   const multiBase = {
@@ -81,7 +89,9 @@ test("unscoped worktree navigation skips project combinations and prefers base p
     id: "lcode",
     workspacePath: "E:\\Biancheng\\Ai\\zcode-full",
     localProjectId: "base-lcode",
-    members: [{ ...tab, workspacePath: "E:\\Biancheng\\Ai\\zcode-full", localProjectId: "base-lcode" }],
+    members: [
+      { ...tab, workspacePath: "E:\\Biancheng\\Ai\\zcode-full", localProjectId: "base-lcode" },
+    ],
   };
   const projects = [combination, multiBase, lcodeBase];
   assert.equal(

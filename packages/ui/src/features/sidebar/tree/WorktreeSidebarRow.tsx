@@ -342,7 +342,9 @@ export function WorktreeSidebarRow({
         </div>
       </ContextMenuTrigger>
       {/* 右键点击点两侧的可用空间小于视口；复用共享菜单的宽度约束，避免窄屏长文案被裁掉。 */}
-      <ContextMenuContent>{renderMenuBody(ContextMenuItem, ContextMenuSeparator)}</ContextMenuContent>
+      <ContextMenuContent>
+        {renderMenuBody(ContextMenuItem, ContextMenuSeparator)}
+      </ContextMenuContent>
     </ContextMenu>
   );
 
@@ -358,7 +360,12 @@ export function WorktreeSidebarRow({
           </MenuItem>
         ) : null}
         {items.slice(0, -1).map((item) => (
-          <MenuItem key={item.id} disabled={item.disabled} title={item.title} onSelect={item.action}>
+          <MenuItem
+            key={item.id}
+            disabled={item.disabled}
+            title={item.title}
+            onSelect={item.action}
+          >
             <item.icon className="size-3.5" />
             <span className="min-w-0 whitespace-normal">
               {"label" in item && item.label ? item.label : text(item.id)}

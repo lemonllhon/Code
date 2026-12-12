@@ -497,11 +497,7 @@ function getMcpServerNames(params: { mcpServers?: readonly { name: string }[] })
 }
 
 function parseInvalidParamsIssues(error: unknown): unknown[] {
-  const errorLike = error as {
-    code?: unknown;
-    data?: unknown;
-    message?: unknown;
-  };
+  const errorLike = error as { code?: unknown; data?: unknown; message?: unknown };
   const message = errorLike.message;
   if (
     errorLike.code !== -32602 ||
@@ -535,11 +531,7 @@ function getUnrecognizedTopLevelKeys(error: unknown): string[] {
     if (!issue || typeof issue !== "object") {
       continue;
     }
-    const issueLike = issue as {
-      code?: unknown;
-      keys?: unknown;
-      path?: unknown;
-    };
+    const issueLike = issue as { code?: unknown; keys?: unknown; path?: unknown };
     if (
       issueLike.code !== "unrecognized_keys" ||
       (Array.isArray(issueLike.path) && issueLike.path.length > 0) ||
@@ -617,9 +609,7 @@ function assertV4AttachmentNdjsonEnvelope(method: string, params: unknown): void
 }
 
 function buildSessionCreateParams(
-  params: LCodeAgentCreateSessionParams & {
-    dynamicWorkflowEnabled?: boolean;
-  },
+  params: LCodeAgentCreateSessionParams & { dynamicWorkflowEnabled?: boolean },
   omittedFields: ReadonlySet<SessionCreateCompatField> = new Set(),
 ) {
   return {
@@ -663,9 +653,7 @@ function buildSessionCreateParams(
 }
 
 function buildSessionResumeParams(
-  params: LCodeAgentResumeSessionParams & {
-    dynamicWorkflowEnabled?: boolean;
-  },
+  params: LCodeAgentResumeSessionParams & { dynamicWorkflowEnabled?: boolean },
   omittedFields: ReadonlySet<SessionResumeCompatField> = new Set(),
 ) {
   return {
@@ -2181,9 +2169,12 @@ export function createLCodeAgentService(
         }
       }),
       client.onRequest((request) => {
-        const isActive = () => lane === "chat" && !exitedWorktreeClients.has(client) && !client.isDisposed;
+        const isActive = () =>
+          lane === "chat" && !exitedWorktreeClients.has(client) && !client.isDisposed;
         if (request.method === lcodeProtocolMethods.projectPromptConfig) {
-          void dispatchProjectPromptRequest(client, request, workspace, isActive, options).catch(() => logger.debug(undefined, "配置响应通道已关闭"));
+          void dispatchProjectPromptRequest(client, request, workspace, isActive, options).catch(
+            () => logger.debug(undefined, "配置响应通道已关闭"),
+          );
           return;
         }
         if (request.method === lcodeProtocolMethods.gitAccount) {
@@ -4866,7 +4857,11 @@ export function createLCodeAgentService(
 
     async cleanupWorktreeSessions(params) {
       return processManager.withMaintenanceClient(params, (client) =>
-        client.request(lcodeProtocolMethods.sessionWorktreeCleanup, params.cleanup, lcodeSessionWorktreeCleanupResultSchema),
+        client.request(
+          lcodeProtocolMethods.sessionWorktreeCleanup,
+          params.cleanup,
+          lcodeSessionWorktreeCleanupResultSchema,
+        ),
       );
     },
     async rebindWorktreeSessions(params) {
@@ -4875,10 +4870,16 @@ export function createLCodeAgentService(
         !sameRuntimeWorkspacePath(params.workspacePath, rebind.originWorkspacePath) ||
         (params.workspaceIdentity?.trim() || "") !== (rebind.originWorkspaceIdentity?.trim() || "")
       )
-        throw new Error("scope-mismatch: runtime rebind must use the origin workspace maintenance lane");
+        throw new Error(
+          "scope-mismatch: runtime rebind must use the origin workspace maintenance lane",
+        );
       // 原因与修复依据：工作树环境重绑只维护既有持久会话，改走临时维护租约避免在冷源工作区残留无租约进程。
       return processManager.withMaintenanceClient(params, (client) =>
-        client.request(lcodeProtocolMethods.sessionWorktreeRebind, rebind, lcodeSessionWorktreeRebindResultSchema),
+        client.request(
+          lcodeProtocolMethods.sessionWorktreeRebind,
+          rebind,
+          lcodeSessionWorktreeRebindResultSchema,
+        ),
       );
     },
     async cleanupWorkspaceSessions(params) {
@@ -4887,10 +4888,16 @@ export function createLCodeAgentService(
         !sameRuntimeWorkspacePath(params.workspacePath, cleanup.workspacePath) ||
         (params.workspaceIdentity?.trim() || "") !== (cleanup.workspaceIdentity?.trim() || "")
       )
-        throw new Error("scope-mismatch: project cleanup must use its own workspace maintenance lane");
+        throw new Error(
+          "scope-mismatch: project cleanup must use its own workspace maintenance lane",
+        );
       // 原因与修复依据：冷态删除/组合清理走只读入口会残留无租约进程；改用维护租约在无消费者时立即回收。
       return processManager.withMaintenanceClient(params, (client) =>
-        client.request(lcodeProtocolMethods.sessionWorkspaceCleanup, cleanup, lcodeSessionWorktreeCleanupResultSchema),
+        client.request(
+          lcodeProtocolMethods.sessionWorkspaceCleanup,
+          cleanup,
+          lcodeSessionWorktreeCleanupResultSchema,
+        ),
       );
     },
     async cleanupTaskSessions(params) {
@@ -4901,7 +4908,11 @@ export function createLCodeAgentService(
       )
         throw new Error("scope-mismatch: task cleanup must use its own workspace maintenance lane");
       return processManager.withMaintenanceClient(params, (client) =>
-        client.request(lcodeProtocolMethods.sessionTaskCleanup, cleanup, lcodeSessionWorktreeCleanupResultSchema),
+        client.request(
+          lcodeProtocolMethods.sessionTaskCleanup,
+          cleanup,
+          lcodeSessionWorktreeCleanupResultSchema,
+        ),
       );
     },
 

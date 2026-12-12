@@ -85,7 +85,10 @@ test("singleTaskPermanentCleanup purges CLI sessions, scrubs tasks-index tombsto
     });
     assert.equal(skippedActive, false);
     assert.equal(cliCalls.length, 0);
-    assert.equal((await repo.getTaskMeta({ workspacePath: "/repo", taskId: "active-2" }))?.title, "secret-active-2");
+    assert.equal(
+      (await repo.getTaskMeta({ workspacePath: "/repo", taskId: "active-2" }))?.title,
+      "secret-active-2",
+    );
 
     const batch = await executeArchivedTasksBatchDelete({
       agentService,

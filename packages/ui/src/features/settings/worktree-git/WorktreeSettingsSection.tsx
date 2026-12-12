@@ -78,7 +78,10 @@ export function WorktreeSettingsSection({
   const source =
     findWorktreeManagementProject(
       sources,
-      resolvedTarget ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
+      resolvedTarget ?? {
+        workspacePath: activeWorkspacePath,
+        workspaceIdentity: activeWorkspaceIdentity,
+      },
     ) ?? (resolvedTarget ? undefined : sources[0]);
   const projectScopes = useMemo(
     () =>
@@ -169,7 +172,10 @@ export function WorktreeSettingsSection({
   const group =
     findWorktreeManagementProject(
       projects,
-      resolvedGroupTarget ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
+      resolvedGroupTarget ?? {
+        workspacePath: activeWorkspacePath,
+        workspaceIdentity: activeWorkspaceIdentity,
+      },
     ) ?? (resolvedGroupTarget ? undefined : projects[0]);
   const project =
     group?.members.find((member) => worktreeManagementScopeKey(member) === requestedKey) ??

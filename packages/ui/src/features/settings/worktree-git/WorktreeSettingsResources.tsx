@@ -79,7 +79,8 @@ export function WorktreeSettingsResources(props: {
             openSettings({
               workspacePath: binding.originalWorkspacePath,
               workspaceIdentity: binding.originalWorkspaceIdentity,
-              localProjectId: binding.projectId ?? (!hostScope ? project?.localProjectId : undefined),
+              localProjectId:
+                binding.projectId ?? (!hostScope ? project?.localProjectId : undefined),
               bindingId: binding.id,
               action: "delete",
             });

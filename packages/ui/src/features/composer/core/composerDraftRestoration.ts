@@ -34,9 +34,7 @@ export function shouldOptimisticallyClearComposerOnSubmit(params: {
   heldQueueDisposition?: "clearQueueAndSend" | "keepQueueAndSend";
 }): boolean {
   const requiresPausedQueueChoice =
-    !params.draftMode &&
-    params.inputRoutingMode === "choice" &&
-    !params.heldQueueDisposition;
+    !params.draftMode && params.inputRoutingMode === "choice" && !params.heldQueueDisposition;
   return !requiresPausedQueueChoice;
 }
 

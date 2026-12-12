@@ -278,12 +278,7 @@ const rawConsole = {
 const writeHostConsoleLog = createHostLogWriter(
   parentPort
     ? (level, message) =>
-        parentPort.postMessage({
-          type: HostResponseTypes.Log,
-          level,
-          source: "host",
-          message,
-        })
+        parentPort.postMessage({ type: HostResponseTypes.Log, level, source: "host", message })
     : undefined,
   (level, args) => rawConsole[level === "info" ? "log" : level](...args),
 );
@@ -1649,9 +1644,14 @@ function createControllerRoutedTaskService(
       }
       if (property === "archiveTask" || property === "unarchiveTask") {
         return async (
-          params: Parameters<ILCodeTaskService["archiveTask"]>[0] | Parameters<ILCodeTaskService["unarchiveTask"]>[0],
+          params:
+            | Parameters<ILCodeTaskService["archiveTask"]>[0]
+            | Parameters<ILCodeTaskService["unarchiveTask"]>[0],
         ) => {
-          const meta = await route(params, { kind: "archive", archived: property === "archiveTask" });
+          const meta = await route(params, {
+            kind: "archive",
+            archived: property === "archiveTask",
+          });
           if (!meta) throw new Error("archive mutation 后 task 投影缺失");
           return meta;
         };
@@ -1672,7 +1672,8 @@ function createControllerRoutedTaskService(
       }
       if (property === "deleteArchivedTasks") {
         return async (params: Parameters<ILCodeTaskService["deleteArchivedTasks"]>[0]) => {
-          if (params.taskIds.length === 0) return { deletedTaskIds: [], skippedTaskIds: [], failedTaskIds: [] };
+          if (params.taskIds.length === 0)
+            return { deletedTaskIds: [], skippedTaskIds: [], failedTaskIds: [] };
           return windowHostControllerRuntime.service.deleteArchivedTasks({
             address: await windowHostControllerRuntime.resolveTaskAddress({
               workspacePath: params.workspacePath,

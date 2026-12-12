@@ -313,7 +313,10 @@ const labels = {
     "任务正在运行或等待操作，请先停止任务后再彻底删除。",
     "Stop the running or pending task before permanently deleting it.",
   ],
-  deleteTaskFailed: ["彻底删除任务失败，请稍后重试。", "Failed to permanently delete task. Try again."],
+  deleteTaskFailed: [
+    "彻底删除任务失败，请稍后重试。",
+    "Failed to permanently delete task. Try again.",
+  ],
   resumeWorktreePreparation: ["继续准备", "Continue preparation"],
   resumeWorktreeFailed: [
     "继续准备工作树失败，请在工作树管理中查看详情。",

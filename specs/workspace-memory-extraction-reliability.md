@@ -112,6 +112,7 @@ Desktop continuous与手机replayable仍消费同一Host/Runtime。远程workspa
 ## 2026-12-11：`/memory` 升级为感知完整记忆配置与项目上下文的主动整理轮次
 
 历史 `/memory` 被 `turn-loop.ts` 硬劫持为单次 `MemoryReview(action: "create")`，导致以下产品缺陷：
+
 1. 仅读取 12K 尾部会话窗口，且 `review-generation.ts` 禁止修改 `MEMORY.md` 索引，无法盘点/合并/去重/清理整个工作区记忆目录（例如 0 字节损坏文件、过期条目、碎片文件或索引不一致）。
 2. 完全忽略当前生效的记忆设置（`memoryEnabled`、`memoryUse`、`storageLocation: "workspace" | "profile"`、`activeMemoryRoot`、另一存储位置的残留路径 `alternateMemoryRoot`）以及当前会话所属项目与参与成员（`projectContext`）。
 3. 核验拒绝时仅输出不透明的「已保存 0 条，核验未通过 1 条」，不告知用户原因、生效目录和现有记忆状态。

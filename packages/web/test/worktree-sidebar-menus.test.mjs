@@ -359,7 +359,9 @@ test(
 
         // 3. Left-clicking an empty ready worktree opens a blank draft targeting that worktree
         await treeB.getByRole("button", { name: "worktree/task-b", exact: true }).click();
-        const createReq = JSON.parse((await page.getByTestId("create-request").textContent()) ?? "null");
+        const createReq = JSON.parse(
+          (await page.getByTestId("create-request").textContent()) ?? "null",
+        );
         assert.equal(createReq?.targetWorkspace?.workspacePath, "/fixture/repo");
         assert.equal(createReq?.worktree?.bindingId, "tree-b");
       } finally {

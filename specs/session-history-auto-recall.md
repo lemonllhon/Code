@@ -178,33 +178,33 @@ passing the engineering gate. The reproducible corpus is defined in
 
 ## Acceptance cases
 
-| ID     | Setup / action                                                     | Assertions                                                                                         |
-| ------ | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| SAR-1  | Setting absent or `false`                                          | No session-store read and no attachment                                                            |
-| SAR-2  | Setting `true`, Project Memory disabled                            | Session recall still runs; the two switches are independent                                        |
-| SAR-3  | Real user query has a same-workspace positive match                | One `session_recall` overlay, bounded and labelled untrusted                                       |
-| SAR-4  | Remote A and same-path remote B                                    | Only exact A is read; current session and B are excluded                                           |
-| SAR-5  | No positive match or search unavailable                            | No overlay; main turn continues                                                                    |
-| SAR-6  | Tool step / provider failover after first request                  | Search is not repeated; the same overlay remains available                                         |
-| SAR-7  | Compact before or during the turn                                  | Recall overlays are excluded from summary/persistence and restored afterward                       |
-| SAR-8  | Model-only, resume, automation, off-peak, or child runtime         | No automatic search                                                                                |
-| SAR-9  | Adversarial title/preview contains reminder markup                 | Markup is sanitized and attachment stays within 3,200 characters                                   |
-| SAR-10 | Multilingual offline ranking fixture                               | Precision/false-positive thresholds are computed deterministically                                 |
-| SAR-11 | SQLite bounded snapshot capability                                 | Automatic path sends the stricter row/byte limits and propagates truncation                        |
-| SAR-12 | Reproducible production-SQLite benchmark                           | Quality and latency gates are recorded without reading a user database                             |
-| SAR-13 | App setting absent or an old Host omits the protocol field         | UI and protocol both resolve to disabled                                                           |
-| SAR-14 | User enables the Memory-page switch, then creates a session        | Setting persists; the new runtime receives `sessionRecall.enabled = true`                          |
-| SAR-15 | User toggles the setting while a session is already running        | Active runtime is unchanged; the next materialized session uses the new value                      |
-| SAR-16 | Pointer hovers or keyboard focuses the `?` trigger                 | Localized help text explains purpose, scope, read-only behavior, and timing                        |
-| SAR-17 | Onboarding preferences page opened with recall enabled in Settings | The checkbox shows checked; saving without touching it writes no `sessionRecallEnabled`            |
-| SAR-18 | User checks the onboarding checkbox, then completes onboarding     | Settings → Memory reads back enabled; skipping that page writes nothing and leaves the prior value |
-| SAR-19 | Short ack/filler turn ("好的", "继续", "全部优化") or bare `sess_...` | Auto-recall skips storage scan (`low_signal_query` / `explicit_reference_only`); no overlay      |
-| SAR-20 | Prompt cites `sess_A` or session already read `ReadSessionContext` | `sess_A` is excluded from auto-recall candidates without keeping a second runtime set              |
-| SAR-21 | Non-compact tool step after Step 0 recall injection                | `withTurnRecallOverlaysDetached` preserves in-place overlay position; prompt prefix stays cached   |
-| SAR-22 | Workspace with large `tool`/`reasoning` blobs                      | `part_session_text_idx` & `partFilter: "searchable_text"` skip non-text blobs; text fits in 96 KB  |
-| SAR-23 | Multi-token Chinese query with single casual bigram overlap        | Auto-recall quality gate suppresses single-bigram noise while keeping genuine multi-token matches  |
-| SAR-24 | Project Memory and Session History both enabled on Turn Step 0     | Both run concurrently with separate `local_ttft` spans and deterministic `memory`→`session` order  |
-| SAR-25 | Rewound workspace session has keyword hits in discarded branch     | `discoverSessionHistory` skips discarded branch; active branch matches with `failedSessionCount=0` |
+| ID     | Setup / action                                                        | Assertions                                                                                         |
+| ------ | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| SAR-1  | Setting absent or `false`                                             | No session-store read and no attachment                                                            |
+| SAR-2  | Setting `true`, Project Memory disabled                               | Session recall still runs; the two switches are independent                                        |
+| SAR-3  | Real user query has a same-workspace positive match                   | One `session_recall` overlay, bounded and labelled untrusted                                       |
+| SAR-4  | Remote A and same-path remote B                                       | Only exact A is read; current session and B are excluded                                           |
+| SAR-5  | No positive match or search unavailable                               | No overlay; main turn continues                                                                    |
+| SAR-6  | Tool step / provider failover after first request                     | Search is not repeated; the same overlay remains available                                         |
+| SAR-7  | Compact before or during the turn                                     | Recall overlays are excluded from summary/persistence and restored afterward                       |
+| SAR-8  | Model-only, resume, automation, off-peak, or child runtime            | No automatic search                                                                                |
+| SAR-9  | Adversarial title/preview contains reminder markup                    | Markup is sanitized and attachment stays within 3,200 characters                                   |
+| SAR-10 | Multilingual offline ranking fixture                                  | Precision/false-positive thresholds are computed deterministically                                 |
+| SAR-11 | SQLite bounded snapshot capability                                    | Automatic path sends the stricter row/byte limits and propagates truncation                        |
+| SAR-12 | Reproducible production-SQLite benchmark                              | Quality and latency gates are recorded without reading a user database                             |
+| SAR-13 | App setting absent or an old Host omits the protocol field            | UI and protocol both resolve to disabled                                                           |
+| SAR-14 | User enables the Memory-page switch, then creates a session           | Setting persists; the new runtime receives `sessionRecall.enabled = true`                          |
+| SAR-15 | User toggles the setting while a session is already running           | Active runtime is unchanged; the next materialized session uses the new value                      |
+| SAR-16 | Pointer hovers or keyboard focuses the `?` trigger                    | Localized help text explains purpose, scope, read-only behavior, and timing                        |
+| SAR-17 | Onboarding preferences page opened with recall enabled in Settings    | The checkbox shows checked; saving without touching it writes no `sessionRecallEnabled`            |
+| SAR-18 | User checks the onboarding checkbox, then completes onboarding        | Settings → Memory reads back enabled; skipping that page writes nothing and leaves the prior value |
+| SAR-19 | Short ack/filler turn ("好的", "继续", "全部优化") or bare `sess_...` | Auto-recall skips storage scan (`low_signal_query` / `explicit_reference_only`); no overlay        |
+| SAR-20 | Prompt cites `sess_A` or session already read `ReadSessionContext`    | `sess_A` is excluded from auto-recall candidates without keeping a second runtime set              |
+| SAR-21 | Non-compact tool step after Step 0 recall injection                   | `withTurnRecallOverlaysDetached` preserves in-place overlay position; prompt prefix stays cached   |
+| SAR-22 | Workspace with large `tool`/`reasoning` blobs                         | `part_session_text_idx` & `partFilter: "searchable_text"` skip non-text blobs; text fits in 96 KB  |
+| SAR-23 | Multi-token Chinese query with single casual bigram overlap           | Auto-recall quality gate suppresses single-bigram noise while keeping genuine multi-token matches  |
+| SAR-24 | Project Memory and Session History both enabled on Turn Step 0        | Both run concurrently with separate `local_ttft` spans and deterministic `memory`→`session` order  |
+| SAR-25 | Rewound workspace session has keyword hits in discarded branch        | `discoverSessionHistory` skips discarded branch; active branch matches with `failedSessionCount=0` |
 
 ### UI interaction scenario
 

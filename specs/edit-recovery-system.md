@@ -3,6 +3,7 @@
 ## Background
 
 Analysis of real sessions (`db.sqlite`) showed that `Edit` failures with `old_string_not_found` frequently occur on single-line edits (e.g. wrong version number, trailing punctuation mismatch) and in multi-edit sequences. Previously:
+
 1. `old_string_not_found` evicted all `readFileState` entries for the file, causing an immediate corrected `Edit` to fail a second time with `FILE_NOT_READ` even though the file had not changed on disk.
 2. Single-line `old_string` mismatches skipped anchor localization completely, forcing extra `Search` + `Read` turns.
 3. Batch `additional_edits` stopped at the first failing item, hiding later mismatches until subsequent turns.

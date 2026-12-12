@@ -18,11 +18,7 @@ import { reserveTaskBranch } from "./branchNaming.js";
 import { worktreeCapability, mappedSourcePath, canonicalSourcePath } from "./capability.js";
 import { bindingKey, createWorktreeBindingLookup } from "./bindingLookup.js";
 import { resolveBindingRuntime, cancelBindingRuntime } from "./runtimeEnvironment.js";
-
-export function createWorktreeLifecycle(
-  context: WorktreeContext,
-  coordinator: CheckoutCoordinator,
-) {
+export function createWorktreeLifecycle(context: WorktreeContext, checkout: CheckoutCoordinator) {
   const { git, store } = context;
   const capability = (params: WorktreeScope & { sourceFolderPaths?: string[] }) =>
     worktreeCapability(git, params);
@@ -98,13 +94,20 @@ export function createWorktreeLifecycle(
       let binding = await store.readBinding(id);
       if (binding && ["deleting", "deleted"].includes(binding.status))
         throw new Error("Worktree has been deleted; create a new task");
-      if (await store.readAlias(id)) throw new Error("Forked session already uses its parent worktree");
+      if (await store.readAlias(id))
+        throw new Error("Forked session already uses its parent worktree");
       if (binding && !params.resumeBindingId && binding.creationFingerprint !== creationFingerprint)
-        throw new Error("Worktree creation scope or base changed; use the original immutable binding");
-      const isCancelled = Boolean(binding) && (binding!.status === "cancelled" || (await store.isPreparationCancelled(id)));
+        throw new Error(
+          "Worktree creation scope or base changed; use the original immutable binding",
+        );
+      const isCancelled =
+        Boolean(binding) &&
+        (binding!.status === "cancelled" || (await store.isPreparationCancelled(id)));
       const canResumeCancelled =
         Boolean(params.resumeBindingId) ||
-        (Boolean(params.retrySetup) && binding?.ownerRef?.kind === "worktree" && Boolean(binding.creationRequest));
+        (Boolean(params.retrySetup) &&
+          binding?.ownerRef?.kind === "worktree" &&
+          Boolean(binding.creationRequest));
       if (isCancelled && !canResumeCancelled)
         throw new Error("Worktree preparation cancelled; submit a new request");
       const policy = binding
@@ -156,18 +159,14 @@ export function createWorktreeLifecycle(
           { ...params },
         );
         const baseRef = params.baseRef?.trim() || "HEAD";
-        if (
-          baseRef.startsWith("-") ||
-          [...baseRef].some((character) => character.charCodeAt(0) <= 32)
-        )
+        if (baseRef.startsWith("-") || [...baseRef].some((char) => char.charCodeAt(0) <= 32))
           throw new Error("Invalid worktree base ref");
         const baseCommit = await git.command(info.root, [
           "rev-parse",
           "--verify",
           `${baseRef}^{commit}`,
         ]);
-        // 修复依据：远端仓库位于软链接祖先目录下时，先规范化源路径再映射工作树相对路径；
-        // originalWorkspacePath 仍保留调用方原值以维持 CLI origin 一致性校验。
+        // 先规范化软链接下的源路径再映射工作树；originalWorkspacePath 保留原值供 CLI 校验 origin。
         const canonicalWorkspacePath = await canonicalSourcePath(git, params.workspacePath);
         const canonicalSourceFolders = await Promise.all(
           (params.sourceFolderPaths ?? []).map((path) => canonicalSourcePath(git, path)),
@@ -267,7 +266,7 @@ export function createWorktreeLifecycle(
       try {
         await assertPreparationActive(context, binding);
         if (params.forkSource && !binding.forkSnapshot) {
-          binding = await captureForkSource(context, coordinator, binding, params.forkSource);
+          binding = await captureForkSource(context, checkout, binding, params.forkSource);
           await store.saveBinding(binding);
         }
         await store.assertManagedPath(binding.checkoutPath);
@@ -306,7 +305,7 @@ export function createWorktreeLifecycle(
           await context.fault("prepare.after-add");
         }
         // fork 文件、工具和 setup 共用唯一独占许可；可信环境 port 复用该 writer，避免二次获取锁。
-        setupLease = await coordinator.acquire({
+        setupLease = await checkout.acquire({
           workspacePath: binding.checkoutPath,
           ownerId: `setup:${binding.id}`,
         });
@@ -379,13 +378,20 @@ export function createWorktreeLifecycle(
         if (await store.isPreparationCancelled(id)) await assertPreparationActive(context, latest);
         if (latest.status !== "cancelled") {
           const message = error instanceof Error ? error.message : String(error);
-          const failed = latest.recovery ? preparationIssue(latest, error) : { ...latest, status: "failed" as const, error: message };
-          const result = await preparationProgress(context, failed, "failed", `Preparation failed: ${message}\n`);
+          const failed = latest.recovery
+            ? preparationIssue(latest, error)
+            : { ...latest, status: "failed" as const, error: message };
+          const result = await preparationProgress(
+            context,
+            failed,
+            "failed",
+            `Preparation failed: ${message}\n`,
+          );
           if (result.recovery) return result;
         }
         throw error;
       } finally {
-        if (setupLease) await coordinator.release(setupLease);
+        if (setupLease) await checkout.release(setupLease);
       }
     });
   }

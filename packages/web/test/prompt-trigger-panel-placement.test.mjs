@@ -347,6 +347,8 @@ test(
       .locator('[data-option-id="slash:memory"]')
       .getByText("Organize Project Memory files and update the MEMORY.md index.")
       .waitFor();
-    await learn.getByText("Review project prompts and rules, then choose which changes to save.").waitFor();
+    await learn
+      .getByText("Review project prompts and rules, then choose which changes to save.")
+      .waitFor();
   },
 );

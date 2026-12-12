@@ -69,13 +69,13 @@ flowchart TB
 
 ### 唯一状态所有者约束
 
-| 状态 | 唯一所有者 | 约束 |
-| ---- | ---------- | ---- |
-| 编辑新鲜度（`readFileState`） | 各 `AgentRuntime` 实例自有 | 子代理与工作流 `observedFiles`、`seedEvidence` **绝不**写入目标 `readFileState`，不能绕过 Edit/Write 新鲜度校验。 |
-| 跨执行体只读观察索引（`subagentEvidenceIndex`） | 父 `AgentRuntime` | 有界 LRU（最多 64 条），按 `workspaceIdentity` 隔离，普通子代理与工作流结算共同写入。 |
-| 工作区文件读写互斥与写域守卫 | 会话级 `workspaceToolOperationAdmission` | 普通子代理与工作流 actor 共享同一实例；`writablePaths` 在外层叠加 `wrapToolOperationAdmissionWithWriteScope`，越界写入在入锁前被拒。 |
-| 工作流运行事实与 Actor 身份 | `@lcode/dynamic-workflow` Engine + SQLite Journal (`dwf_actor.persona_json`) | 新增 `PersonaSpec` 字段全部随 JSON 持久化，**零 SQL 迁移**；`canonicalJson(spec)` 变化自动使旧 actor 导入缓存失效。 |
-| 多子代理波次身份（`waveId`） | 后端 `ToolExecutor` / `SubagentRunner` 铸造，V4 `ProductProjection` 投影 | Renderer 只按 `SubagentRow.waveId`（兼容回退连续同 `assistantResponseId`）分组展示，仅维护局部展开/折叠 UI 状态。 |
+| 状态                                            | 唯一所有者                                                                   | 约束                                                                                                                                 |
+| ----------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 编辑新鲜度（`readFileState`）                   | 各 `AgentRuntime` 实例自有                                                   | 子代理与工作流 `observedFiles`、`seedEvidence` **绝不**写入目标 `readFileState`，不能绕过 Edit/Write 新鲜度校验。                    |
+| 跨执行体只读观察索引（`subagentEvidenceIndex`） | 父 `AgentRuntime`                                                            | 有界 LRU（最多 64 条），按 `workspaceIdentity` 隔离，普通子代理与工作流结算共同写入。                                                |
+| 工作区文件读写互斥与写域守卫                    | 会话级 `workspaceToolOperationAdmission`                                     | 普通子代理与工作流 actor 共享同一实例；`writablePaths` 在外层叠加 `wrapToolOperationAdmissionWithWriteScope`，越界写入在入锁前被拒。 |
+| 工作流运行事实与 Actor 身份                     | `@lcode/dynamic-workflow` Engine + SQLite Journal (`dwf_actor.persona_json`) | 新增 `PersonaSpec` 字段全部随 JSON 持久化，**零 SQL 迁移**；`canonicalJson(spec)` 变化自动使旧 actor 导入缓存失效。                  |
+| 多子代理波次身份（`waveId`）                    | 后端 `ToolExecutor` / `SubagentRunner` 铸造，V4 `ProductProjection` 投影     | Renderer 只按 `SubagentRow.waveId`（兼容回退连续同 `assistantResponseId`）分组展示，仅维护局部展开/折叠 UI 状态。                    |
 
 ---
 
@@ -88,12 +88,7 @@ flowchart TB
 扩展 `AgentPersona`（`facade/dts.ts`）与 `PersonaSpec`（`engine/actor-model-provenance.ts`），100% 向后兼容旧脚本：
 
 ```ts
-export type WorkflowActorRole =
-  | "implement"
-  | "review"
-  | "investigate"
-  | "plan"
-  | "summarize";
+export type WorkflowActorRole = "implement" | "review" | "investigate" | "plan" | "summarize";
 
 export interface PersonaSpec {
   name?: string;
@@ -226,15 +221,15 @@ sequenceDiagram
 
 ## 4. 验收矩阵
 
-| 编号 | 场景 | 预期结果 |
-| ---- | ---- | -------- |
-| U01 | `dynamic-workflow` 编译与归一化 `agent("rev", { profile: "Explore", readOnly: true, writablePaths: ["src/a.ts"], role: "review" })` | 0 编译诊断；`normalizePersona` 归一化稳定；修改任意新字段触发 `matchImportedActor` 缓存失效。 |
-| U02 | 工作流 actor 声明 `readOnly: true` 或 `profile: "Explore"` | 运行时硬剔除 `Edit`/`Write`/`NotebookEdit`；`WorkflowActorIdentitySection` 明确声明只读工具面；强制 `ACTOR_DISALLOWED_TOOLS` 仍全部禁用。 |
-| U03 | 工作流 actor 声明 `writablePaths: ["src/allowed.ts"]` | 修改 `src/allowed.ts` 允许通过；修改 `src/other.ts` 在共享 `toolOperationAdmission` 入锁前以 `WRITE_SCOPE_CONFLICT` 阻断。 |
-| U04 | 工作流 actor 声明 `role`（`implement` / `review` / `investigate` / `plan` / `summarize`） | 确定性注入对应角色策略；`summarize` 不污染其他内部角色的证据完整性要求。 |
-| U05 | `CreateWorkflow` 传入 `investigation_seed` | 仅从父 `readFileState` + `subagentEvidenceIndex` 构造有界只读种子，不触盘、不赋予子 actor 编辑新鲜度；经 `run-launched` 持久化并注入 actor 上下文。 |
-| U06 | 工作流执行结束（`completed` / `errored` / `stopped`） | 聚合 actor `observedFiles` 回流至父 `subagentEvidenceIndex`（父 `readFileState` 保持 `0` 污染），终态 `<task-notification>` 附带 `<subagent_observed_files>`。 |
-| U07 | `/lemon` 3 个内置 `.dwf.ts` 模板 | 全部通过 `parseSavedWorkflow` + `validateWorkflowArgs` + `@lcode/dynamic-workflow` 静态编译（0 诊断）；可经 `ListSavedWorkflows` 发现并通过 `CreateWorkflow({ path, args })` 归一化；`saved_workflow_list` display 载荷双向携带 `templates`，UI 卡片正确展示内置模板徽标与计数而不误报空态。 |
-| U08 | 并发普通 `Agent` 批处理波次 | `SubagentSpawned` 携带相同 `waveId`；V4 `ProductProjection` 在 `desktop-continuous` 与 `web-remote-replayable`（冷恢复）下产出一致 `SubagentRow.waveId`。 |
-| U09 | UI `agentWaveGroup` 归并与交互 | 同波次 ≥2 子代理归并为 `ConversationAgentWaveGroup` 且携带 `.wf-motion` 与 `data-conversation-selectable="true"`；展开态无重复 `data-row-id` / `TID_V4_ROW` / `TID_V4_SUBAGENT_OPEN_SIDE_PANE`；父工具报错/取消时不再滞留运行态；非连续同波次键不冲突；单子代理维持原 `ConversationAgentToolCallRow`。 |
-| U10 | 全仓工程门禁 | `pnpm typecheck`、`pnpm architecture:check --changed`、新增及回归测试全通过；改动文件 `oxlint` 与 `oxfmt --check` 0 警告 0 错误。 |
+| 编号 | 场景                                                                                                                                | 预期结果                                                                                                                                                                                                                                                                                               |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| U01  | `dynamic-workflow` 编译与归一化 `agent("rev", { profile: "Explore", readOnly: true, writablePaths: ["src/a.ts"], role: "review" })` | 0 编译诊断；`normalizePersona` 归一化稳定；修改任意新字段触发 `matchImportedActor` 缓存失效。                                                                                                                                                                                                          |
+| U02  | 工作流 actor 声明 `readOnly: true` 或 `profile: "Explore"`                                                                          | 运行时硬剔除 `Edit`/`Write`/`NotebookEdit`；`WorkflowActorIdentitySection` 明确声明只读工具面；强制 `ACTOR_DISALLOWED_TOOLS` 仍全部禁用。                                                                                                                                                              |
+| U03  | 工作流 actor 声明 `writablePaths: ["src/allowed.ts"]`                                                                               | 修改 `src/allowed.ts` 允许通过；修改 `src/other.ts` 在共享 `toolOperationAdmission` 入锁前以 `WRITE_SCOPE_CONFLICT` 阻断。                                                                                                                                                                             |
+| U04  | 工作流 actor 声明 `role`（`implement` / `review` / `investigate` / `plan` / `summarize`）                                           | 确定性注入对应角色策略；`summarize` 不污染其他内部角色的证据完整性要求。                                                                                                                                                                                                                               |
+| U05  | `CreateWorkflow` 传入 `investigation_seed`                                                                                          | 仅从父 `readFileState` + `subagentEvidenceIndex` 构造有界只读种子，不触盘、不赋予子 actor 编辑新鲜度；经 `run-launched` 持久化并注入 actor 上下文。                                                                                                                                                    |
+| U06  | 工作流执行结束（`completed` / `errored` / `stopped`）                                                                               | 聚合 actor `observedFiles` 回流至父 `subagentEvidenceIndex`（父 `readFileState` 保持 `0` 污染），终态 `<task-notification>` 附带 `<subagent_observed_files>`。                                                                                                                                         |
+| U07  | `/lemon` 3 个内置 `.dwf.ts` 模板                                                                                                    | 全部通过 `parseSavedWorkflow` + `validateWorkflowArgs` + `@lcode/dynamic-workflow` 静态编译（0 诊断）；可经 `ListSavedWorkflows` 发现并通过 `CreateWorkflow({ path, args })` 归一化；`saved_workflow_list` display 载荷双向携带 `templates`，UI 卡片正确展示内置模板徽标与计数而不误报空态。           |
+| U08  | 并发普通 `Agent` 批处理波次                                                                                                         | `SubagentSpawned` 携带相同 `waveId`；V4 `ProductProjection` 在 `desktop-continuous` 与 `web-remote-replayable`（冷恢复）下产出一致 `SubagentRow.waveId`。                                                                                                                                              |
+| U09  | UI `agentWaveGroup` 归并与交互                                                                                                      | 同波次 ≥2 子代理归并为 `ConversationAgentWaveGroup` 且携带 `.wf-motion` 与 `data-conversation-selectable="true"`；展开态无重复 `data-row-id` / `TID_V4_ROW` / `TID_V4_SUBAGENT_OPEN_SIDE_PANE`；父工具报错/取消时不再滞留运行态；非连续同波次键不冲突；单子代理维持原 `ConversationAgentToolCallRow`。 |
+| U10  | 全仓工程门禁                                                                                                                        | `pnpm typecheck`、`pnpm architecture:check --changed`、新增及回归测试全通过；改动文件 `oxlint` 与 `oxfmt --check` 0 警告 0 错误。                                                                                                                                                                      |

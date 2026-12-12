@@ -52,7 +52,10 @@ export function WorktreeCreationRecovery({
 
   const handleResumeOrRetry = async () => {
     if (pending || disabled) return;
-    if (request && (current.status === "failed" || typeof worktreeService?.resumePreparation !== "function")) {
+    if (
+      request &&
+      (current.status === "failed" || typeof worktreeService?.resumePreparation !== "function")
+    ) {
       await creation.submit(request, true);
       onSettled?.();
       return;

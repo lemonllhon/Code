@@ -262,11 +262,18 @@ export function createWorktreeStore(
     async isPreparationCancelled(id) {
       const raw = await read("cancellations", id);
       if (raw === true) return true;
-      return Boolean(raw && typeof raw === "object" && "cancelled" in raw && raw.cancelled === true);
+      return Boolean(
+        raw && typeof raw === "object" && "cancelled" in raw && raw.cancelled === true,
+      );
     },
     async getPreparationCancellationGeneration(id) {
       const raw = await read("cancellations", id);
-      if (raw && typeof raw === "object" && "generation" in raw && typeof raw.generation === "number")
+      if (
+        raw &&
+        typeof raw === "object" &&
+        "generation" in raw &&
+        typeof raw.generation === "number"
+      )
         return raw.generation;
       return 0;
     },

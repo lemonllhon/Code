@@ -5,6 +5,7 @@
 LCode 作为独立产品独立维护自身内置插件与个人市场生态，不再从 ZCode 同步任何官方插件、市场目录或 CDN 资产。
 
 此前代码库同时保留了两套标识：
+
 - 物理缓存目录已改为 `plugins/cache/lcode-plugins-official/`；
 - 但逻辑市场 ID、市场目录（`plugins/marketplaces/zcode-plugins-official/`）、SEA 资产键、数据目录（`resolveLCodePluginStorageId`）与多处配置别名仍沿用 `zcode-plugins-official`；
 - 同时 `official-plugin-definitions.ts`、`DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS`、`pluginIconSource.ts` 与 `featureSuggestedPrompts.ts` 中仍残留从未随 LCode 分发的 ZCode 插件（`documents`、`pdf`、`presentations`、`spreadsheets`、`image-search`、`android-emulator`、`ios-simulator`、`restore-legacy-sessions`、`wind`、`hexin`、`tianyancha`、`lark-cli`）及 `https://cdn-zcode.z.ai/...` 图标 URL。
@@ -14,6 +15,7 @@ LCode 作为独立产品独立维护自身内置插件与个人市场生态，�
 ## 产品规则与架构边界
 
 ### 1. 单一官方市场与插件身份（唯一事实源）
+
 - `@lcode/contracts`：`LCODE_OFFICIAL_PLUGIN_MARKETPLACE = "lcode-plugins-official"`；`isOfficialMarketplaceId(id)` 仅认 `"lcode-plugins-official"`。
 - `@lcode/shared`：`LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID = "lcode-plugins-official"`；取消逻辑 ID 与缓存 ID 拆分（移除 `LCODE_OFFICIAL_PLUGIN_CACHE_MARKETPLACE_ID`、`resolveLCodePluginCacheMarketplaceId`、`resolveLCodePluginStorageId`、`lcodePluginIdAliases` 及 `LCODE_*_LEGACY_PLUGIN_IDS`）。
 - 官方内置插件统一且唯一归属 `lcode-plugins-official`，仅保留仓库真实拥有的 8 个 LCode/Lemon 内置插件：
@@ -33,6 +35,7 @@ LCode 作为独立产品独立维护自身内置插件与个人市场生态，�
   - SEA 资产键：`lcode-official-plugins/lcode-plugins-official/<name>/<version>/...`
 
 ### 2. 退役边界与存量自动清理（防回流、不留幽灵）
+
 - 常量 `RETIRED_ZCODE_PLUGIN_MARKETPLACE_ID = "zcode-plugins-official"` 与 `isRetiredOfficialPluginMarketplaceId` / `isRetiredZCodePluginId` / `isRetiredOfficialPluginMarketplaceSource` **仅用于封禁与清理**，绝不作为运行时身份、回退别名或同步来源。
 - **配置层（`config.json`）**：
   - `loadFileConfig` 与 `normalizePluginConfig` 自动剔除 `plugins.enabledPlugins`、`plugins.options`、`plugins.suppressedBuiltins` 中的 `*@zcode-plugins-official` 键，以及 `plugins.extraKnownMarketplaces` 中的 `zcode-plugins-official` 或 `cdn-zcode.z.ai` 来源；无文件锁争用时原子落盘清理结果，避免升级后在设置页投影出 `packageStatus: "missing"` 的幽灵插件。
@@ -49,6 +52,7 @@ LCode 作为独立产品独立维护自身内置插件与个人市场生态，�
   - 严禁触碰当前 `lcode-plugins-official` 资产与用户的个人市场/个人插件安装。
 
 ### 3. UI、图标与推荐提示词去 ZCode / 去 CDN 化
+
 - 移除 `official-plugin-definitions.ts` 与 `featureSuggestedPrompts.ts` 中的 `https://cdn-zcode.z.ai/...` 外部资源链接。
 - `pluginIconSource.ts` 仅维护 LCode 7 个可见内置插件的本地打包图标（全部 keyed by `@lcode-plugins-official`）；移除无对应插件的 ZCode 遗留 PNG 资源引用与文件。
 - `featureSuggestedPrompts.ts` 移除绑定已停用 ZCode 插件（`documents`/`pdf`/`presentations`/`spreadsheets`/`lark-cli`/`wind`/`hexin`/`tianyancha`）的失效推荐项，保留并全部使用本地打包图标（`browser-use.svg`、`computer-use.svg`、`terminal.png`、`finder.png`）渲染 LCode 自身推荐项。

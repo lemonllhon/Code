@@ -1,6 +1,10 @@
 import { Emitter } from "@lcode/rpc";
 import { randomUUID } from "node:crypto";
-import type { ProjectNativeRequest, ProjectNativeResult, ProjectNativeOperation } from "@lcode/shared";
+import type {
+  ProjectNativeRequest,
+  ProjectNativeResult,
+  ProjectNativeOperation,
+} from "@lcode/shared";
 
 const readOnlyFilesystemMethods = new Set([
   "stat",

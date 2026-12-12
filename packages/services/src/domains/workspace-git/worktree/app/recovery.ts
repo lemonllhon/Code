@@ -212,7 +212,11 @@ export function createCancelledWorktreeResumer(
     if (binding.ownerRef?.kind === "executionSet") {
       throw new Error("Execution set members must be resumed through their execution set");
     }
-    if (["deleting", "deleted", "archiving", "archived", "restoring", "updating"].includes(binding.status)) {
+    if (
+      ["deleting", "deleted", "archiving", "archived", "restoring", "updating"].includes(
+        binding.status,
+      )
+    ) {
       throw new Error("Worktree has a pending lifecycle operation; finish it before continuing");
     }
     if (binding.status === "ready") return binding;
