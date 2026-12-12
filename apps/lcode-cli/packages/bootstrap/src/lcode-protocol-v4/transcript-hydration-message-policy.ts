@@ -98,8 +98,7 @@ export function isForkTimelineMessage(message: MessageWithParts): boolean {
 /**
  * 轮边界判定：真实 user starter（guide steer 除外——内联当前轮）或 model-only
  * 唤醒触发（background wake / goal continuation 各开一轮）。
- * 注：live 的「合流」场景（active loop 未结束时通知并入当前轮）冷路径无法从持久
- * 事实区分，统一按边界处理——内容不丢、无气泡，仅轮归属与 live 合流场景有已知差异。
+ * 轮中通知由 shared 按持久化的 inputPresentation 排除，后续输出继续归当前轮。
  */
 export function isTurnBoundaryStarter(message: MessageWithParts): boolean {
   if (isRealUserTurnStarter(message)) {

@@ -174,6 +174,14 @@ export function getConversationModelOnlyTurnTriggerSource(
   if (getConversationMessageProjectionPolicy(message) !== "providerContextOnly") {
     return null;
   }
+  // 轮中通知和独立唤醒共用 source。按持久化的交付标记区分，否则恢复会在通知处
+  // 提前结束父轮，后续工具会落到执行卡和轮尾文件摘要的下方。
+  const presentation =
+    metadataRecord(message.info.metadata)?.inputPresentation ??
+    metadataRecord(message.parts?.find((part) => part.type === "text")?.metadata)
+      ?.inputPresentation;
+  if (presentation === "task_notification_steer" || presentation === "subagent_reply_steer")
+    return null;
   const source = messageSource(message.info, message.parts ?? []);
   if (source && MODEL_ONLY_TURN_TRIGGER_SOURCES.has(source)) return source;
   // legacy 数据无 source 标记：通知文本前缀仍按既有 background wake 语义恢复。
