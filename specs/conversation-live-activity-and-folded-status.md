@@ -447,3 +447,20 @@ sequenceDiagram
     - 从 6 段长旁白 + 运行中 Bash（含 `bashTailLine`）切换到 1 行短旁白、再切换到 `waitingForModel` 全程中，折叠卡片高度变化 ≤ 1px，上方用户消息 `y` 坐标位移 ≤ 1px（无上下跳动）；
     - 点击顶栏展开后，在卡片内部可见完整无行数上限的过程旁白（第 1 行到第 6 行完整渲染无裁切），且命令卡/输出卡内部滚动条计算样式 `scrollbarWidth === "auto"`（无白色原生带箭头滚动条）；
     - 整轮结束后卡片收口为紧凑单行顶栏，下方呈现正式回复，控制台零报错；既有 `conversation-live-progress-clocks`、`conversation-history-diagnostics`、`conversation-theme-typography`、`conversation-reading-preview`、`conversation-work-moment-folding` 全部通过。
+
+## 轮中后台通知与文件产物的位置
+
+运行时持久化的 `inputPresentation` 描述通知的交付方式。`task_notification_steer` 和 `subagent_reply_steer` 是在当前轮消费的模型上下文。历史恢复通过 shared 的 `getConversationModelOnlyTurnTriggerSource` 识别它们，保持当前轮及工作段的身份。真正独立启动的通知仍按原规则开轮。没有交付标记的旧记录沿用原有来源和文本兼容规则。
+
+```mermaid
+sequenceDiagram
+  participant R as Runtime
+  participant P as ProductProjection
+  participant V as 会话时间线
+  R->>P: 用户开轮、确认基线、执行后台工具
+  R->>R: 持久化轮中通知，继续同轮执行
+  R->>P: 后续工具、最终答复、轮尾文件变更摘要
+  P->>V: 同一轮的工作记录与文件摘要
+```
+
+桌面连续事件和手机重连或重新打开历史后，确认基线及后续建立工作树的操作均归入同一执行卡。折叠时隐藏过程明细，展开时在卡内按序查看。最终答复按既有布局展示；文件变更摘要作为本轮产物只出现一次，在两种状态下均位于卡片下方。恢复只读取既有记录，无需迁移。

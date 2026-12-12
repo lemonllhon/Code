@@ -259,6 +259,7 @@ nul
 !/packages/web/test/conversation-reading-preview.test.mjs
 !/packages/web/test/conversation-history-diagnostics.test.mjs
 !/packages/web/test/conversation-moment-picker.test.mjs
+!/packages/web/test/conversation-mid-turn-notification-folding.test.mjs
 !/packages/web/test/conversation-work-moment-folding.test.mjs
 !/packages/web/test/conversation-folded-live-tail-stability.test.mjs
 !/packages/web/test/conversation-session-switch-isolation.test.mjs

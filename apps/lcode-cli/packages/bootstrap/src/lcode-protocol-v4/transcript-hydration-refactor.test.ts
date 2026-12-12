@@ -303,3 +303,37 @@ test("absent target authority differs from persisted null and materialization sn
     false,
   );
 });
+
+test("cold history keeps active-loop notices inline and preserves independent background wakes", () => {
+  for (const [source, steer, wake] of [
+    ["background_task", "task_notification_steer", "task_notification"],
+    ["subagent_message", "subagent_reply_steer", "subagent_reply"],
+  ] as const) {
+    const [user, assistant] = transcript();
+    const notice = (id: string, inputPresentation?: string) =>
+      ({
+        info: {
+          id,
+          role: "user",
+          source,
+          visibility: "model-only",
+          time: { created: 115 },
+          metadata: { inputPresentation },
+        },
+        parts: [{ type: "text", text: "<task-notification>done</task-notification>" }],
+      }) as unknown as MessageWithParts;
+    const events = synthesizeEventsFromMessages(
+      [user!, notice("inline", steer), assistant!, notice("wake", wake), notice("legacy")],
+      { sessionId: "session-1" },
+    );
+    const starts = events.filter((e) => e.type === SessionEventType.TurnStarted);
+    assert.deepEqual(
+      starts.map((e) => (e.payload as { messageId: string }).messageId),
+      ["user-1", "wake", "legacy"],
+    );
+    assert.equal(
+      events.find((e) => e.type === SessionEventType.ModelStreaming)?.turnId,
+      starts[0]?.turnId,
+    );
+  }
+});
