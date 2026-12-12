@@ -12,6 +12,7 @@ import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
 import { repairReasoningHistoryAfterSignatureRejection } from "./reasoning-history-normalization.js";
 import { type AttemptAdmission } from "./request-admission.js";
 import { retryBudgetAllows, retryBudgetMaxAttempts } from "./retry-budget.js";
+import { prepareOAuthTicketRetry } from "./oauth-ticket-retry.js";
 import { shouldReportRoutingFailure } from "./routing-feedback.js";
 import { recordGenerateTextDebug } from "./runner-debug.js";
 import {
@@ -44,7 +45,11 @@ export async function handleGenerateFailure(
   input: ModelRunnerInput,
   retryState: Pick<
     ModelRunnerRetryState,
-    "signatureRepairAttempted" | "requestMessages" | "pendingRetryYield" | "fallbackOutputTokens"
+    | "signatureRepairAttempted"
+    | "requestMessages"
+    | "pendingRetryYield"
+    | "fallbackOutputTokens"
+    | "oauthTicketReissued"
   >,
   attemptState: GenerateAttemptState,
   admission: AttemptAdmission,
@@ -77,6 +82,12 @@ export async function handleGenerateFailure(
     classified.message = error.message;
     classified.retryable = false;
   }
+  prepareOAuthTicketRetry({
+    error: unwrapRetryError(error),
+    failure: classified,
+    request: input.request,
+    retryState,
+  });
   // 3102（兼容旧 3001）以稳定标记落败触发 desktop 侧续跑。
   const failure: ClassifiedModelFailure = classified;
   const responseHeaders = sanitizeModelNetworkHeaders(getResponseHeaders(unwrapRetryError(error)));

@@ -1,6 +1,8 @@
 import {
   PROVIDER_ACCOUNT_RELAY_CHUNK_BYTES,
   PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES,
+  PROVIDER_OAUTH_TICKET_EXPIRY_HEADER,
+  PROVIDER_OAUTH_TICKET_EXPIRY_RELAY_CAPABILITY,
   providerAccountRelayOpenSchema,
   providerAccountRelayHeadSchema,
   providerAccountRelayRequestIdSchema,
@@ -48,10 +50,11 @@ export function createProviderAccountRelaySource(
     await current.reader?.cancel().catch(() => {});
   };
   const service: ProviderAccountRelayService = {
-    getRoutingCapabilities: async () =>
-      apiKeyRelay
-        ? ["single-attempt-routing-v1", "desktop-api-egress-v1"]
-        : ["single-attempt-routing-v1"],
+    getRoutingCapabilities: async () => [
+      "single-attempt-routing-v1",
+      PROVIDER_OAUTH_TICKET_EXPIRY_RELAY_CAPABILITY,
+      ...(apiKeyRelay ? ["desktop-api-egress-v1"] : []),
+    ],
     async canRouteApiKey(input) {
       return (
         !disposed &&
@@ -131,6 +134,15 @@ export function createProviderAccountRelaySource(
           );
           if (parsed.success && parsed.data !== undefined) headers[key] = parsed.data;
         }
+        // 旧版远端严格校验 relay head，仅在对端声明支持时传回 Host 的未派发证明。
+        if (
+          request.oauthTicketExpiryProof &&
+          !request.apiKeyRelay &&
+          response.status === 409 &&
+          headers["x-zcode-routing-reason"] === "attempt-expired" &&
+          response.headers.get(PROVIDER_OAUTH_TICKET_EXPIRY_HEADER) === "1"
+        )
+          headers[PROVIDER_OAUTH_TICKET_EXPIRY_HEADER] = "1";
         return { status: response.status, headers };
       } catch {
         await cancel(request.requestId);

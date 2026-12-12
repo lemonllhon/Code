@@ -75,8 +75,15 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
   host: PoolHost<T>,
   scope: PoolRequestScope,
   request: Request,
-  routing?: ProviderAccountScheduler,
-  quotas?: Pick<ProviderAccountQuotas, "prepareRouting" | "routingRetryAt">,
+  {
+    routing,
+    quotas,
+    assertTicketFresh,
+  }: {
+    routing?: ProviderAccountScheduler;
+    quotas?: Pick<ProviderAccountQuotas, "prepareRouting" | "routingRetryAt">;
+    assertTicketFresh?: (stage: string) => void;
+  } = {},
 ): Promise<Response> {
   const {
     channelId,
@@ -97,21 +104,24 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
     // 额度读取可能已 CAS 轮换凭据或退休账号；准入必须使用读取后的当前候选。
     routes = resolveProviderAccountRoutes(await host.read(), channelId, modelId, protocol);
   }
-  const selected = await routing?.reserve(channelId, routes, request, invocation).catch((error) => {
-    const retryAt = quotas?.routingRetryAt(routes.map(({ account }) => account.connectionId));
-    if (error instanceof RoutingError && error.code === "reserve-unverifiable" && retryAt) {
-      // 临时额度读取失败有确定恢复时机，不能当作永久拒绝；交回原 Runner 等待，Host 不重放 POST。
-      throw new RoutingError("route-cooling", {
-        cause: error,
-        scope: "account",
-        phase: "admission",
-        dispatch: "unsent",
-        recoveryState: "cooling",
-        retryAt,
-      });
-    }
-    throw error;
-  });
+  assertTicketFresh?.("before-reservation");
+  const selected = await routing
+    ?.reserve(channelId, routes, request, invocation, Boolean(assertTicketFresh))
+    .catch((error) => {
+      const retryAt = quotas?.routingRetryAt(routes.map(({ account }) => account.connectionId));
+      if (error instanceof RoutingError && error.code === "reserve-unverifiable" && retryAt) {
+        // 临时额度读取失败有确定恢复时机，不能当作永久拒绝；交回原 Runner 等待，Host 不重放 POST。
+        throw new RoutingError("route-cooling", {
+          cause: error,
+          scope: "account",
+          phase: "admission",
+          dispatch: "unsent",
+          recoveryState: "cooling",
+          retryAt,
+        });
+      }
+      throw error;
+    });
   if (selected)
     routes = routes.filter((route) => route.account.connectionId === selected.lease.routeId);
   // 会话工具轮次沿用自己的成功账号，其他会话的切换不能改变当前CLI工具归属。
@@ -143,6 +153,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
         const body = await request.clone().arrayBuffer();
         await selected?.validate();
         signal.throwIfAborted();
+        assertTicketFresh?.("before-dispatch");
         if (selected && !selected.lease.dispatch())
           throw new RoutingError("attempt-already-dispatched");
         dispatched = true;

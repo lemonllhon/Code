@@ -25,6 +25,7 @@ import { PROVIDER_AUTH_CHANNELS } from "./providerAccountStoreSchema.js";
 import { createProviderAccountsSource } from "./providerAccountsSource.js";
 import { createProviderAccountRelaySource } from "./providerAccountRelaySource.js";
 import { RemoteProviderAccounts } from "./remoteProviderAccounts.js";
+import { waitForTicketRelay } from "./remoteProviderRequest.js";
 import type { ProviderAccountRelayService } from "./providerAccountRelay.js";
 import type { DesktopApiKeyRelay } from "./desktopApiKeyRelay.js";
 import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
@@ -133,7 +134,7 @@ async function fixture(
   quota?: AuthDriver["quota"],
   readUsage?: ProviderAccountsOptions["readUsage"],
   apiKeyRelay?: DesktopApiKeyRelay,
-  remoteNow?: () => number,
+  remoteClock?: { now: () => number; monotonicNow: () => number },
 ) {
   const directory = await mkdtemp(join(tmpdir(), "remote-oauth-relay-"));
   const saved = new Map<string, string>();
@@ -198,7 +199,7 @@ async function fixture(
     },
   });
   const source = createProviderAccountRelaySource(local, apiKeyRelay);
-  const remote = new RemoteProviderAccounts(remoteNow ? { now: remoteNow } : undefined);
+  const remote = new RemoteProviderAccounts(remoteClock);
   const toLocal = new Emitter<VSBuffer>();
   const toRemote = new Emitter<VSBuffer>();
   const frames: VSBuffer[] = [];
@@ -850,7 +851,9 @@ test("remote account changes use the original local owner and removed accounts r
     headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
     body: JSON.stringify({ model: "fixture-model" }),
   });
-  assert.equal(response.status, 502);
+  assert.equal(response.status, 409);
+  assert.equal(response.headers.get("x-zcode-routing-reason"), "dispatch-uncertain");
+  assert.equal(response.headers.get("x-lcode-oauth-ticket-expired"), null);
   assert.equal(f.calls.length, 0);
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.ok(changes.includes(1));
@@ -1300,7 +1303,7 @@ test("remote clock skew ahead or behind desktop does not trigger attempt-expired
     undefined,
     undefined,
     undefined,
-    () => Date.now() + remoteOffsetMs,
+    { now: () => Date.now() + remoteOffsetMs, monotonicNow: () => performance.now() },
   );
   const login = await f.local.startAuthorization({ channelId: "workbuddy-ai", methodId: "login" });
   await f.local.completeAuthorization(login.attemptId, "fixture");
@@ -1410,10 +1413,11 @@ test("desktop relay source strips skewed createdAt from legacy remote servers an
 });
 
 test(
-  "remote clock domain enforces attempt-expired for future skew, stale attempts, and offline wait expiry",
+  "remote OAuth tolerates wall clock jumps and expires a ticket waiting for reconnect",
   { timeout: 10_000 },
   async (t) => {
-    let remoteTime = Date.now() + 120_000;
+    let wall = Date.now() + 120_000;
+    let elapsed = 0;
     const f = await fixture(
       t,
       undefined,
@@ -1421,7 +1425,7 @@ test(
       undefined,
       undefined,
       undefined,
-      () => remoteTime,
+      { now: () => wall, monotonicNow: () => elapsed },
     );
     const login = await f.local.startAuthorization({
       channelId: "workbuddy-ai",
@@ -1430,60 +1434,177 @@ test(
     await f.local.completeAuthorization(login.attemptId, "fixture");
     const index = PROVIDER_AUTH_CHANNELS.findIndex((channel) => channel.id === "workbuddy-ai");
     const path = paths[index % 3]!;
-    const assertExpired = async (response: Response) => {
-      assert.equal(response.status, 409);
-      assert.equal(response.headers.get("x-zcode-routing-reason"), "attempt-expired");
-      const payload = (await response.json()) as {
-        error: {
-          code: string;
-          type: string;
-          retryable: boolean;
-          routing: { code: string };
-        };
-      };
-      assert.equal(payload.error.code, "attempt-expired");
-      assert.equal(payload.error.type, "routing_error");
-      assert.equal(payload.error.retryable, false);
-      assert.equal(payload.error.routing.code, "attempt-expired");
-    };
-    for (const createdAt of [remoteTime + 6_000, remoteTime - 300_000]) {
-      const auth = await resolveAuth(
+    const authorize = () =>
+      resolveAuth(
         f.remote,
         "workbuddy-ai",
         "fixture-model",
         undefined,
         '["ssh-workspace","remote-session"]',
-        { ...routingContext(), createdAt },
+        { ...routingContext(), createdAt: wall },
       );
-      const response = await fetch(`${auth.baseURL}${path}`, {
+    const send = (auth: Awaited<ReturnType<typeof authorize>>) =>
+      fetch(`${auth.baseURL}${path}`, {
         method: "POST",
         headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
         body: JSON.stringify({ model: "fixture-model", stream: true }),
       });
-      await assertExpired(response);
+
+    for (const jump of [-10_000, 310_000]) {
+      const auth = await authorize();
+      wall += jump;
+      elapsed += 10_000;
+      const response = await send(auth);
+      assert.equal(response.status, 200);
+      await response.text();
     }
-    const offlineAuth = await resolveAuth(
-      f.remote,
-      "workbuddy-ai",
-      "fixture-model",
-      undefined,
-      '["ssh-workspace","remote-session"]',
-      { ...routingContext(), createdAt: remoteTime },
-    );
+    assert.equal(f.calls.length, 2);
+    const offlineAuth = await authorize();
     f.detachProxy();
-    const pending = fetch(`${offlineAuth.baseURL}${path}`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${offlineAuth.apiKey}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ model: "fixture-model", stream: true }),
-    });
+    const pending = send(offlineAuth);
     await new Promise<void>((resolve) => setTimeout(resolve, 25));
-    assert.equal(f.calls.length, 0);
-    remoteTime += 300_000;
+    assert.equal(f.calls.length, 2);
+    elapsed += 300_000;
     f.remote.attach(f.source.service);
-    await assertExpired(await pending);
-    assert.equal(f.calls.length, 0);
+    const response = await pending;
+    assert.equal(response.status, 409);
+    assert.equal(response.headers.get("x-zcode-routing-reason"), "attempt-expired");
+    assert.equal(response.headers.get("x-lcode-oauth-ticket-expired"), "1");
+    const payload = (await response.json()) as { error: { type: string; routing: object } };
+    assert.equal(payload.error.type, "routing_error");
+    assert.deepEqual(payload.error.routing, {
+      code: "attempt-expired",
+      phase: "admission",
+      dispatch: "unsent",
+    });
+    assert.equal(f.calls.length, 2);
   },
 );
+
+test("a lost OAuth relay open acknowledgement is terminal and cannot become an expiry proof", async (t) => {
+  const f = await fixture(t);
+  await loginCodex(f.local);
+  let attempts = 0;
+  const close = f.remote.attach({
+    ...f.source.service,
+    async open() {
+      attempts++;
+      throw new Error("fixture lost acknowledgement");
+    },
+  });
+  t.after(close);
+  const ticket = await resolveAuth(f.remote, "codex", "fixture-model");
+  const send = () =>
+    fetch(`${ticket.baseURL}/messages`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${ticket.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fixture-model" }),
+    });
+  const response = await send();
+  assert.equal(response.status, 409);
+  assert.equal(response.headers.get("x-lcode-oauth-ticket-expired"), null);
+  const body = (await response.json()) as { error: { routing: object } };
+  assert.deepEqual(body.error.routing, {
+    code: "dispatch-uncertain",
+    phase: "dispatch",
+    dispatch: "uncertain",
+  });
+  assert.equal((await send()).status, 403);
+  assert.equal(attempts, 1);
+});
+
+test("relay forwards Desktop Host expiry proof only to a peer that requests the extension", async (t) => {
+  const f = await fixture(t);
+  await loginCodex(f.local);
+  const listening = Promise.withResolvers<void>();
+  const original = f.local.resolveRequestAuth.bind(f.local);
+  const { createServer } = await import("node:http");
+  const http = createServer((_, res) => {
+    res.writeHead(409, {
+      "content-type": "application/json",
+      "x-zcode-routing-reason": "attempt-expired",
+      "x-lcode-oauth-ticket-expired": "1",
+    });
+    res.end(
+      JSON.stringify({
+        error: {
+          code: "attempt-expired",
+          routing: {
+            code: "attempt-expired",
+            phase: "admission",
+            dispatch: "unsent",
+          },
+        },
+      }),
+    );
+  });
+  http.listen(0, "127.0.0.1", () => listening.resolve());
+  await listening.promise;
+  t.after(() => http.close());
+  const address = http.address();
+  assert.ok(address && typeof address === "object");
+  const proofURL = `http://127.0.0.1:${address.port}`;
+  t.mock.method(f.local, "resolveRequestAuth", async (...args: Parameters<typeof original>) => ({
+    ...(await original(...args)),
+    baseURL: proofURL,
+  }));
+
+  for (const proof of [false, true]) {
+    const input = request();
+    const head = await f.proxy.open({
+      ...input,
+      ...(proof ? { oauthTicketExpiryProof: true } : {}),
+    });
+    assert.equal(head.status, 409);
+    assert.equal(head.headers["x-zcode-routing-reason"], "attempt-expired");
+    assert.equal(head.headers["x-lcode-oauth-ticket-expired"], proof ? "1" : undefined);
+    while (!(await f.proxy.read(input.requestId)).done) {
+      /* drain response */
+    }
+  }
+  const send = async () => {
+    const relayed = await resolveAuth(f.remote, "codex", "fixture-model");
+    const response = await fetch(`${relayed.baseURL}/messages`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${relayed.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fixture-model" }),
+    });
+    assert.equal(response.status, 409);
+    const proof = response.headers.get("x-lcode-oauth-ticket-expired");
+    await response.json();
+    return proof;
+  };
+  assert.equal(await send(), "1");
+
+  const closeLegacy = f.remote.attach({
+    ...f.source.service,
+    getRoutingCapabilities: async () => ["single-attempt-routing-v1"],
+    open(input) {
+      assert.equal(input.oauthTicketExpiryProof, undefined);
+      return f.source.service.open(input);
+    },
+  });
+  t.after(closeLegacy);
+  assert.equal(await send(), null);
+  assert.equal(f.calls.length, 0);
+});
+
+test("offline ticket wait stops at its remaining deadline even when no relay attaches", async () => {
+  const started = performance.now();
+  const remainingMs = () => 5 - (performance.now() - started);
+  const wait = waitForTicketRelay(
+    () => new Promise<never>(() => {}),
+    new AbortController().signal,
+    (stage) => {
+      assert.equal(stage, "relay-wait");
+      if (remainingMs() <= 0) throw new Error("fixture expired");
+    },
+    remainingMs,
+  );
+  const keepAlive = setTimeout(() => {}, 500);
+  try {
+    await assert.rejects(wait, /fixture expired/);
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});

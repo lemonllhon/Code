@@ -25,8 +25,6 @@ import {
   observeZcodePlanRefusal,
 } from "./providerAccountCreditRecovery.js";
 
-const WORK_QUANTUM = 4096;
-
 /** 唯一 ProviderAccounts 的调度状态；额度只读原 cache，既不发 quota 请求也不写额度事实。 */
 export class ProviderAccountScheduler {
   private readonly schedulers = new Map<string, { signature: string; owner: RoutingScheduler }>();
@@ -58,6 +56,7 @@ export class ProviderAccountScheduler {
     routes: readonly Route<T>[],
     request: Request,
     invocation?: RoutingInvocation,
+    hasHostTicket = false,
   ) {
     const stored = await this.readPolicy(channel);
     const policy: ProviderRoutingPolicy = {
@@ -175,11 +174,12 @@ export class ProviderAccountScheduler {
     ]);
     const input = {
       attemptId: context.attemptId,
-      createdAt: context.createdAt,
+      // 已验证票据由签发 Host 用单调时间复核，CLI 墙钟不参与本次准入。
+      createdAt: hasHostTicket ? undefined : context.createdAt,
       scopeKey,
       turnId: context.turnId,
       modelKey: JSON.stringify([routes[0]?.model.protocol, routes[0]?.model.id, "completion"]),
-      workUnits: context.tokens?.total ?? WORK_QUANTUM,
+      workUnits: context.tokens?.total ?? 4096,
       tokens: context.tokens,
       demands,
       signal: request.signal,

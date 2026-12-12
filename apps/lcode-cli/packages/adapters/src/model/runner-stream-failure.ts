@@ -10,6 +10,7 @@ import { classifyModelFailure, type ClassifiedModelFailure } from "./failure-cla
 import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
 import { type AttemptAdmission } from "./request-admission.js";
 import { retryBudgetMaxAttempts } from "./retry-budget.js";
+import { prepareOAuthTicketRetry } from "./oauth-ticket-retry.js";
 import { shouldReportRoutingFailure } from "./routing-feedback.js";
 import { recordStreamTextDebug } from "./runner-debug.js";
 import { logStreamFailureDiagnostics } from "./runner-diagnostics.js";
@@ -65,7 +66,7 @@ type AttemptState = Pick<
 >;
 type RetryState = Pick<
   ModelRunnerRetryState,
-  "pendingRetryYield" | "fallbackOutputTokens" | "signatureRepairAttempted"
+  "pendingRetryYield" | "fallbackOutputTokens" | "signatureRepairAttempted" | "oauthTicketReissued"
 >;
 
 export async function handleStreamFailure(
@@ -161,6 +162,13 @@ export async function handleStreamFailure(
     classified.message = error.message;
     classified.retryable = false;
   }
+  prepareOAuthTicketRetry({
+    error: unwrapRetryError(error),
+    failure: classified,
+    request: input.request,
+    retryState,
+    outputCommitted: state.streamOutputCommitted || state.emittedRetryBoundaryEvent,
+  });
   const failure: ClassifiedModelFailure = classified;
   const errorPhase =
     readModelFailureErrorPhase(error) ??

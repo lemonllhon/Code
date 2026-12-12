@@ -3,6 +3,7 @@ import { ModelRetryReason } from "@lcode/contracts";
 import { classifyModelFailure, type ClassifiedModelFailure } from "./failure-classifier.js";
 import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
 import { retryBudgetMaxAttempts } from "./retry-budget.js";
+import { isExpiredOAuthTicket } from "./oauth-ticket-retry.js";
 import { shouldReportRoutingFailure } from "./routing-feedback.js";
 import { createDeferredRetryYieldGate } from "./runner-failover-yield.js";
 import { sanitizeModelNetworkHeaders } from "./runner-network-headers.js";
@@ -27,6 +28,8 @@ export async function handleStreamErrorEvent(
   input: StreamChunkInput,
   error: unknown,
 ): Promise<StreamChunkResult> {
+  // SDK 会把 Host 的 HTTP 准入拒绝包装成 error chunk，交给外层 Runner 统一持有重领次数。
+  if (isExpiredOAuthTicket(unwrapRetryError(error))) throw error;
   // SDK 把连接阶段的 HTTP 输出上限拒绝也包装成流式 error chunk。交给同一个 Runner 失败分支结算。
   if (
     !input.emittedRetryBoundaryEvent &&
