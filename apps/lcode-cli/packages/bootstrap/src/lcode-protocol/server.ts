@@ -1,5 +1,4 @@
 import {
-  gitCredentialResultSchema,
   lcodeProtocolMethods,
   lcodeProtocolNotifications,
   lcodeWorkspaceReadIdleStateResultSchema,
@@ -110,6 +109,7 @@ export class LCodeProtocolAgentServer {
     return this.context;
   }
   private readonly context: LCodeProtocolAgentServerContext;
+  private readonly projectNativeServer: ProjectNativeServer;
   private readonly logger;
   private readonly pluginOperationControllers = new Map<string, AbortController>();
   private readonly workspaceGenerateTextControllers = new Map<string, AbortController>();
@@ -141,6 +141,7 @@ export class LCodeProtocolAgentServer {
       schema,
       options,
     ) => this.requestClient(method, params, schema, options);
+    this.projectNativeServer = ProjectNativeServer.forProtocol(request, deps.env);
     // 原逐 record broker 与共享 node_repl 注册表分裂；先创建稳定宿主，再统一注入。
     this.browserControlPort = createProtocolBrowserControlBroker({
       sessions,
@@ -407,14 +408,6 @@ export class LCodeProtocolAgentServer {
       this.notifyWorkspaceIdleIfReady();
     }
   }
-
-  private readonly projectNativeServer = new ProjectNativeServer((workspace, sessionId, request) =>
-    this.context.requestClient(
-      lcodeProtocolMethods.gitCredential,
-      { workspace, sessionId, ...request },
-      gitCredentialResultSchema,
-    ),
-  );
 
   private dispatchRequest(request: LCodeProtocolRequest, signal?: AbortSignal) {
     if (request.method === PROJECT_NATIVE_METHOD)

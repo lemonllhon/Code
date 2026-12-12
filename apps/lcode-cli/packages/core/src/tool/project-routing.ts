@@ -228,7 +228,6 @@ export function createProjectToolRouting(options: {
           return result;
         },
     });
-    let lspAvailable: boolean | undefined;
     existing = {
       lsp: {
         async query({ operation, filePath, position }, opts) {
@@ -248,10 +247,9 @@ export function createProjectToolRouting(options: {
         },
       },
       async probeLsp(signal) {
-        if (lspAvailable !== undefined) return lspAvailable;
+        // 同一路由可跨轮复用，但目标设备的授权可在轮次间撤销。
         const result = lspCapabilitiesSchema.parse(await invoke("lsp", "capabilities", [], signal));
-        lspAvailable = result.extensions.length > 0;
-        return lspAvailable;
+        return result.extensions.length > 0;
       },
       filesystem,
       execution,

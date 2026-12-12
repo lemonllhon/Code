@@ -524,6 +524,22 @@ test("LSP uses only the selected target and rejects stale replies", async () => 
   );
 });
 
+test("same project route observes target LSP grants and revocations on the next probe", async () => {
+  const snapshot = fixture();
+  let enabled = false;
+  const routing = createProjectToolRouting({
+    ownerId: "lsp-live",
+    snapshot: () => snapshot,
+    call: async ({ operation }) => {
+      assert.equal(operation.method, "capabilities");
+      return { version: 1, extensions: enabled ? [".ts"] : [] };
+    },
+  });
+  for (enabled of [false, true, false]) {
+    assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), enabled);
+  }
+});
+
 test("LSP cancellation interrupts a stalled target and uses the same call ID", async () => {
   const snapshot = fixture();
   const calls: ProjectNativeRequest[] = [];

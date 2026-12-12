@@ -93,6 +93,7 @@ import {
 import { resolveResourceTelemetryEnvironmentKey } from "./telemetry/hostResourceTelemetryEnvironment.js";
 import { createHostResourceUsageResponder } from "./telemetry/hostResourceUsage.js";
 import { registerHostServiceResourceTelemetry } from "./telemetry/hostServiceResourceTelemetry.js";
+import { attachLspSettings } from "./workspace-runtime/lspSettingsAttachment.js";
 import { reportHostSessionCreate } from "./telemetry/hostSessionCreateTelemetry.js";
 import { removePhysicalWorktreeDirectory } from "./workspace-runtime/physicalWorktreeRemoval.js";
 import { resolveSshSettingsProxy } from "./workspace-runtime/sshSettingsProxy.js";
@@ -1740,6 +1741,7 @@ function createAttachmentServiceChannels(
   const overrides = new Map<string, unknown>([
     [IWindowControllerService.channelName, controllerAttachment],
   ]);
+  attachLspSettings(overrides, services, clientMode, attachmentScope.kind);
   if (resourceScope.terminalService)
     overrides.set(ITerminalService.channelName, resourceScope.terminalService);
   if (resourceScope.fileWatcherService)

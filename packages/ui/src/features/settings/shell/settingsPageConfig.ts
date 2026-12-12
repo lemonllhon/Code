@@ -24,6 +24,7 @@ import {
   Server,
   GitBranch,
   FolderKanban,
+  CodeXml,
   Boxes,
 } from "lucide-react";
 import {
@@ -75,6 +76,12 @@ const BASE_SETTINGS_SECTION_GROUPS: Array<{
 ];
 
 const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
+  {
+    id: "languageServers",
+    icon: CodeXml,
+    titleId: "settings.lsp.title",
+    groupId: "coding",
+  },
   {
     id: "gitManagement",
     icon: GitBranch,

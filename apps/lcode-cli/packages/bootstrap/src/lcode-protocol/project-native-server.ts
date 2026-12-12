@@ -1,8 +1,11 @@
-import { loadUserLsp, type UserLspManager } from "@lcode/adapters/lsp";
+import { createLiveUserLsp, type UserLspManager } from "@lcode/adapters/lsp";
 import { withLspInvalidation } from "../app/lsp-execution.js";
 import { z } from "zod";
 import { createGitCredentialExecutionPort } from "../app/git-credential-execution.js";
+import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import {
+  gitCredentialResultSchema,
+  lcodeProtocolMethods,
   lcodeWorkspaceRefSchema,
   type LCodeWorkspaceRef,
   type GitCredentialRequest,
@@ -54,6 +57,21 @@ const execMethods = new Set([
 
 /** 目标 Agent 的资源端口；不创建会话、模型、输入队列或第二个 runtime。 */
 export class ProjectNativeServer {
+  static forProtocol(
+    requestClient: LCodeProtocolAgentServerContext["requestClient"],
+    env?: NodeJS.ProcessEnv,
+  ) {
+    return new ProjectNativeServer(
+      (workspace, sessionId, request) =>
+        requestClient(
+          lcodeProtocolMethods.gitCredential,
+          { workspace, sessionId, ...request },
+          gitCredentialResultSchema,
+        ),
+      async () => createLiveUserLsp({ env }),
+    );
+  }
+
   private closed = false;
   private readonly retiredOwners = new Set<string>();
   private readonly owners = new Map<
@@ -73,7 +91,8 @@ export class ProjectNativeServer {
       ownerId: string,
       request: Omit<GitCredentialRequest, "workspace" | "sessionId">,
     ) => Promise<GitCredentialResult>,
-    private readonly loadLsp: () => Promise<UserLspManager | undefined> = loadUserLsp,
+    private readonly loadLsp: () => Promise<UserLspManager | undefined> = async () =>
+      createLiveUserLsp(),
   ) {}
   async call(input: unknown) {
     const envelope = z
@@ -170,13 +189,17 @@ export class ProjectNativeServer {
         const manager = await (owner.lsp ??= this.loadLsp());
         controller.signal.throwIfAborted();
         owner.manager = manager;
-        if (operation.method === "capabilities")
+        if (operation.method === "capabilities") {
+          // 同一 owner 的首个探测可能发生在启用前，不能把当时的空结果当作永久授权快照。
+          await manager?.refresh?.();
+          controller.signal.throwIfAborted();
           return encodeProjectNativeValue(
             lspCapabilitiesSchema.parse({
               version: 1,
               extensions: manager?.extensionsFor(workspace.workspacePath) ?? [],
             }),
           );
+        }
         if (!manager)
           throw Object.assign(new Error("LSP unavailable on target"), { code: "unavailable" });
         const query = lspQuerySchema.parse(payload);

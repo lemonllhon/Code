@@ -2,7 +2,7 @@ import { modelSpeedZhCN } from "./modelSpeed.js";
 import { startupSceneZhCN } from "./startupScene.js";
 import { providerManagementZhCN } from "./providerManagement.js";
 import { worktreeFlexibilityZhCN } from "./worktreeFlexibility.js";
-/** 中文翻译 */
+import { lspZhCN } from "./lspSettings.js";
 import { backupZhCN } from "./backup.js";
 import { quickConversationZhCN } from "./quickConversation.js";
 import { petMarketZhCN } from "./petMarket.js";
@@ -12,6 +12,7 @@ import { conversationHistoryZhCN } from "./conversationHistory.js";
 import { themeModesZhCN } from "./themeModes.js";
 import { mcpApprovalZhCN } from "./mcpApproval.js";
 const zhCN: Record<string, string> = {
+  ...lspZhCN,
   ...modelSpeedZhCN,
   ...providerManagementZhCN,
   ...worktreeFlexibilityZhCN,

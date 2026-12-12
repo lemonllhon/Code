@@ -9,6 +9,8 @@ export interface LspQuery {
   remoteSessionId?: string;
 }
 export interface LspPort {
+  /** Refresh the user policy snapshot before tool selection. Queries enforce their own admission. */
+  refresh?(): Promise<void>;
   /** No process is started while selecting tools for an accepted workspace. */
   availableFor?(workspaceRoot: string): boolean;
   query(

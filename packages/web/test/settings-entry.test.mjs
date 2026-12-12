@@ -6,6 +6,73 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 const settingsModuleRequest = /\/SettingsPage\.tsx(?:\?.*)?$/;
 
 test(
+  "语言服务器设置：开关和信任独立、可刷新、远程和空目标不可写",
+  { timeout: 180_000 },
+  async (t) => {
+    const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
+    const errors = [];
+    async function open(flags, english = false) {
+      const page = await browser.newPage({
+        viewport: { width: english ? 390 : 1280, height: 980 },
+      });
+      t.after(() => page.close());
+      page.on("pageerror", (error) => errors.push(error.message));
+      page.setDefaultTimeout(15_000);
+      const query = `lsp&lang=${english ? "en" : "zh"}&theme=${english ? "zai-light" : "zai-dark"}&${flags}`;
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/settings-entry.html?${query}`);
+      await page.getByTestId("task-settings-button").click();
+      const entry = page.getByRole("button", {
+        name: english ? "Language servers" : "语言服务器",
+        exact: true,
+      });
+      await entry.click();
+      assert.equal(await entry.getAttribute("aria-current"), "page");
+      return page.getByTestId("lsp-settings");
+    }
+    for (const english of [false, true]) {
+      const panel = await open(english ? "fail" : "", english);
+      const refresh = panel.getByRole("button", {
+        name: english ? "Refresh" : "刷新",
+        exact: true,
+      });
+      if (english) {
+        await panel.getByRole("alert").waitFor();
+        await refresh.click();
+      }
+      await panel.getByText("/fixture/canonical-workspace").waitFor();
+      await panel.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
+      const toggle = panel.getByRole("switch");
+      assert.equal(await toggle.isChecked(), false);
+      await toggle.click();
+      await panel.getByText(english ? "Not authorized" : "未授权", { exact: true }).waitFor();
+      const grant = panel.getByRole("button", {
+        name: english ? "Authorize" : "授权",
+        exact: true,
+      });
+      await grant.click();
+      await panel.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+      await refresh.click();
+      await panel
+        .getByRole("button", { name: english ? "Revoke" : "撤销授权", exact: true })
+        .click();
+      await grant.waitFor();
+      assert.equal(await toggle.isChecked(), true);
+      assert.equal(
+        await panel.evaluate((element) => element.scrollWidth <= element.clientWidth),
+        true,
+      );
+    }
+    for (const flag of ["remote", "samePath", "web", "empty"]) {
+      const panel = await open(flag);
+      await panel.getByText(flag === "empty" ? /选择.*本地工作区/ : /Host/).waitFor();
+      assert.equal(await panel.getByRole("switch").count(), 0);
+      assert.equal(await panel.getByRole("button").count(), 0);
+    }
+    assert.deepEqual(errors, [], diagnostics());
+  },
+);
+
+test(
   "settings entry keeps lazy loading opaque and preloads only on settings intent",
   { timeout: 240_000 },
   async (t) => {

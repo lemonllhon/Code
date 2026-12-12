@@ -23,7 +23,41 @@ import "@/styles/index.css";
 
 const params = new URLSearchParams(location.search);
 const projectManagement = params.has("projectManagement");
-const services = projectManagement ? createSettingsProjectManagementFixture() : defaultServices;
+const services = {
+  ...(projectManagement ? createSettingsProjectManagementFixture() : defaultServices),
+};
+const lsp = params.has("lsp");
+if (lsp) {
+  let enabled = false;
+  let trusted = false;
+  let fail = params.has("fail");
+  const root = "/fixture/canonical-workspace";
+  services.settingService = {
+    ...services.settingService,
+    async getLspSettings({ workspacePath }) {
+      if (workspacePath !== origin || params.has("remote")) throw new Error("unexpected target");
+      if (fail) {
+        fail = false;
+        throw new Error("fixture read error");
+      }
+      return {
+        enabled,
+        trusted,
+        root,
+        source: "automatic",
+        servers: [
+          { id: "typescript", status: !enabled ? "disabled" : trusted ? "available" : "untrusted" },
+          { id: "gopls", status: "missing", detail: "go" },
+        ],
+      };
+    },
+    async updateLspSettings(request) {
+      if (request.root !== root || request.workspacePath !== origin) throw new Error("wrong root");
+      if (request.kind === "trusted") trusted = request.value;
+      else enabled = request.value;
+    },
+  };
+}
 const locale = params.get("lang") === "en" ? "en-US" : "zh-CN";
 localStorage.setItem("lcode-theme", params.get("theme") ?? "zai-dark");
 const noop = () => {};
@@ -52,7 +86,17 @@ function Fixture() {
   const theme = useLCodeStore((state) => state.theme);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!params.has("empty")) tabStore.getState().addTab(origin);
+    if (!params.has("empty")) {
+      tabStore
+        .getState()
+        .addTab(origin, lsp && params.has("remote") ? { remoteSessionId: "fixture" } : undefined);
+      if (lsp && params.has("samePath")) {
+        tabStore.getState().addTab(origin, {
+          remoteSessionId: "remote",
+          workspaceIdentity: "ssh://remote/fixture/file-project",
+        });
+      }
+    }
     setReady(true);
   }, [tabStore]);
   const settingsOpen = activeKind === "settings";
@@ -80,7 +124,7 @@ function Fixture() {
       {settingsOpen ? (
         <div className="absolute inset-0 z-10">
           <LazySettingsPage
-            isDesktop={false}
+            isDesktop={lsp && !params.has("web")}
             onCreateProject={openCreateProject}
             onBack={() => {
               const state = tabStore.getState();

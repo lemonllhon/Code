@@ -4,6 +4,19 @@ import zhCN from "@/shared/i18n/locales/zh-CN.js";
 import enUS from "@/shared/i18n/locales/en-US.js";
 import { createSettingsPageConfig } from "./settingsPageConfig.js";
 
+test("语言服务器入口在桌面和 Web 的编码分组中使用双语标题", () => {
+  for (const isDesktop of [true, false]) {
+    const coding = createSettingsPageConfig({ isDesktop }).settingsSectionGroups.find(
+      (group) => group.id === "coding",
+    );
+    const entries = coding?.sections.filter((section) => section.id === "languageServers");
+    assert.equal(entries?.length, 1);
+    const id = entries![0]!.titleId;
+    assert.equal(zhCN[id], "语言服务器");
+    assert.equal(enUS[id], "Language servers");
+  }
+});
+
 test("项目管理在桌面和 Web 的编码分组中共用同一个导航入口", () => {
   for (const isDesktop of [false, true]) {
     const config = createSettingsPageConfig({ isDesktop });

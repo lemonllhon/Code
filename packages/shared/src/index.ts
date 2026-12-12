@@ -351,6 +351,7 @@ export * from "./domains/session/localTtft.js";
 export * from "./domains/extensions/pluginStoreOrder.js";
 export * from "./domains/extensions/plugin-icon.js";
 export * from "./domains/settings/clientConfig.js";
+export * from "./domains/settings/lspSettings.js";
 export * from "./domains/extensions/pluginStoreOrdering.js";
 export * from "./domains/session/session-debug.js";
 export { redactFeedbackText } from "./domains/ui-platform/feedbackPrivacy.js";

@@ -3,7 +3,48 @@ import { mkdtemp, writeFile, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { loadUserLsp } from "./public.js";
+import { createLiveUserLsp, inspectUserLsp, loadUserLsp } from "./public.js";
+
+test("status distinguishes explicit, disabled, conflicting and missing services without disclosing commands", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-inspect-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const env = { LCODE_DATA_BASE_DIR: root };
+  const config = join(root, ".lcode", "cli");
+  const status = () => inspectUserLsp(root, env);
+  assert.equal((await status()).enabled, false);
+  await mkdir(config, { recursive: true });
+  const entry = join(root, "private.js");
+  await writeFile(entry, "throw Error()");
+  const server = {
+    id: "test",
+    command: process.execPath,
+    args: [entry],
+    extensions: { ".ts": "typescript" },
+  };
+  const save = async (override = {}) => {
+    await writeFile(
+      join(config, "config.json"),
+      JSON.stringify({
+        lsp: { enabled: true, trustedRoots: [root], servers: [server], ...override },
+      }),
+    );
+    return (await status()).servers;
+  };
+  assert.deepEqual(await save(), [{ id: "test", status: "available" }]);
+  assert.equal((await save({ enabled: false }))[0]?.status, "disabled");
+  assert.equal((await save({ trustedRoots: [] }))[0]?.status, "untrusted");
+  assert.equal((await save({ servers: [server, server] }))[0]?.status, "invalid");
+  assert.equal(
+    (await save({ servers: [{ ...server, args: [join(root, "absent.js")] }] }))[0]?.status,
+    "missing",
+  );
+  assert.deepEqual(await save({ servers: [] }), []);
+  const automatic = await save({ servers: undefined });
+  assert.equal(automatic.length, 9);
+  for (const id of ["jdtls", "csharp-ls", "gopls"])
+    assert.equal(automatic.find((item) => item.id === id)?.status, "missing");
+  await assert.rejects(inspectUserLsp(".", env));
+});
 
 test("LSP reads only the specified user config, requires an exact trusted root and rejects ambiguous providers", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "lcode-lsp-user-"));
@@ -49,4 +90,63 @@ test("LSP reads only the specified user config, requires an exact trusted root a
     { code: "permission_denied" },
   );
   await manager.close();
+});
+
+test("live LSP reads the user file on every admission and recovers after revocation", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-refresh-"));
+  const other = join(root, "other");
+  await mkdir(other);
+  const configPath = join(root, "user.json");
+  const entry = join(root, "server.js");
+  await writeFile(entry, 'throw Error("discovery cannot start a server")');
+  const server = {
+    id: "test",
+    command: process.execPath,
+    args: [entry],
+    extensions: { ".ts": "typescript" },
+  };
+  const lsp = { enabled: true, trustedRoots: [root], servers: [server] };
+  const save = (changes = {}) =>
+    writeFile(configPath, JSON.stringify({ lsp: { ...lsp, ...changes } }));
+  const live = createLiveUserLsp({ configPath });
+  t.after(async () => {
+    await live.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await live.refresh();
+  assert.deepEqual(live.extensionsFor(root), []);
+  await save();
+  await live.refresh();
+  assert.deepEqual(live.extensionsFor(root), [".ts"]);
+  assert.deepEqual(live.extensionsFor(other), []);
+  const query = () =>
+    live.query({
+      operation: "hover",
+      workspaceRoot: root,
+      filePath: "test.ts",
+      position: { line: 0, character: 0 },
+    });
+  await save({ trustedRoots: [other] });
+  await assert.rejects(query(), { code: "permission_denied" });
+  assert.deepEqual(live.extensionsFor(other), [".ts"]);
+  await save({ servers: [{ ...server, extensions: { ".js": "javascript" } }] });
+  await assert.rejects(query(), { code: "unavailable" });
+  assert.deepEqual(live.extensionsFor(root), [".js"]);
+  for (const revoke of [
+    () => save({ enabled: false }),
+    () => save({ trustedRoots: [] }),
+    () => save({ trustedRoots: ["relative"] }),
+    () => save({ servers: [] }),
+    () => save({ servers: [server, server] }),
+    () => save({ unknown: true }),
+    () => writeFile(configPath, "{"),
+    () => rm(configPath),
+  ]) {
+    await save();
+    await live.refresh();
+    assert.deepEqual(live.extensionsFor(root), [".ts"]);
+    await revoke();
+    await assert.rejects(query(), { code: "unavailable" });
+    assert.equal(live.availableFor?.(root), false);
+  }
 });

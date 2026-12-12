@@ -1,4 +1,4 @@
-import { loadUserLsp } from "@lcode/adapters/lsp";
+import { createLiveUserLsp } from "@lcode/adapters/lsp";
 import { withLspInvalidation } from "./lsp-execution.js";
 import { join } from "node:path";
 import { createNodeToolArtifactStore } from "@lcode/adapters/storage";
@@ -111,11 +111,13 @@ export async function createAppAdapters(
   const ownedLsp =
     options.lspPort || options.skipUserConfig
       ? undefined
-      : await loadUserLsp({
+      : createLiveUserLsp({
           configPath: options.userConfigPath,
           env: options.env,
           warn: (message) => logger.warn(message, { event: "lsp.config.invalid" }),
         });
+  // 初始关闭也要保留同一端口，否则下一轮首次启用时执行器仍然没有查询入口。
+  await ownedLsp?.refresh();
   const baseExecutionPort =
     options.executionPort ??
     createDaemonExecutionAdapter({

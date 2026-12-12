@@ -1,4 +1,5 @@
 import { LCODE_GIT_CREDENTIAL_HELPER_COMMAND } from "@lcode/shared";
+import { isAbsolute } from "node:path";
 import { installRuntimeMemoryTelemetry } from "@lcode/shared/node";
 import { interceptTuiStderr, isTuiInvocation } from "./tui-stderr.js";
 import { interceptKnownRuntimeWarnings } from "./runtime-warnings.js";
@@ -32,6 +33,22 @@ async function main(): Promise<void> {
   // 真实 lcode CLI 进程里仍可能有少量路径直接读取 process.env。
   // 入口先清洗用户 shell 注入的 NODE_ENV、代理和证书变量；网络变量只封存给后续 Bash/tool 子进程恢复。
   applyCliRuntimeEnvSanitization(process.env);
+  if (argv[0] === "--lsp-status") {
+    const root = argv[1];
+    if (argv.length !== 2 || !root || !isAbsolute(root)) {
+      process.stderr.write("Expected --lsp-status <absolute workspace root>\n");
+      process.exitCode = 1;
+      return;
+    }
+    try {
+      const { inspectUserLsp } = await import("@lcode/adapters/lsp");
+      process.stdout.write(JSON.stringify(await inspectUserLsp(root)) + "\n");
+    } catch {
+      process.stderr.write("Unable to inspect language servers for this workspace.\n");
+      process.exitCode = 1;
+    }
+    return;
+  }
   const isProtocol = isProtocolServerInvocation(argv);
   const isTui = isTuiInvocation(argv);
   if (isProtocol) installProtocolStderrBoundary(process.stderr);

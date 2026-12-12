@@ -137,6 +137,7 @@ export { createGitCheckpointService } from "#src/domains/workspace-git/git/gitCh
 export { createSystemService } from "#src/foundation/system/systemService.js";
 export { listSSHConfigAliasesFromLocalConfig } from "#src/foundation/system/sshConfigAlias.js";
 export { createTerminalService } from "#src/domains/terminal/terminalService.js";
+export { createLspSettings } from "#src/domains/settings/app-settings/lspSettings.js";
 export {
   createSettingService,
   createSettingServiceWithMigrations,

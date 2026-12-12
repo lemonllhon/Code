@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,6 +31,39 @@ for (const entry of ["src/lsp/discovery.ts", "dist/lsp/discovery.js"]) {
     assert.match(esm.outputFiles[0].text, /cli\/dist/);
   });
 }
+
+test("status command reads only target LSP settings without disclosing server commands", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-status-"));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const dir = join(root, ".lcode", "cli");
+  await mkdir(dir, { recursive: true });
+  const check = (path) =>
+    promisify(execFile)(
+      process.execPath,
+      [resolve(import.meta.dirname, "../dist/lcode.cjs"), "--lsp-status", path],
+      { cwd: root, timeout: 12000, env: { ...process.env, LCODE_DATA_BASE_DIR: root } },
+    );
+  await assert.rejects(check("."));
+  const lsp = { enabled: true, trustedRoots: [root] };
+  await writeFile(join(dir, "config.json"), JSON.stringify({ lsp }));
+  const status = JSON.parse((await check(root)).stdout);
+  assert.equal(status.enabled, true);
+  assert.equal(status.trusted, true);
+  assert.equal(status.source, "automatic");
+  assert.ok(status.servers.some((item) => item.id === "typescript" && item.status === "available"));
+  const servers = [
+    {
+      id: "fake",
+      command: process.execPath,
+      args: ["not-for-ui"],
+      extensions: { ".ts": "typescript" },
+    },
+  ];
+  await writeFile(join(dir, "config.json"), JSON.stringify({ lsp: { ...lsp, servers } }));
+  const { stdout } = await check(root);
+  assert.equal(JSON.parse(stdout).source, "explicit");
+  assert.doesNotMatch(stdout, /not-for-ui|"command"/);
+});
 
 test(
   "built app-server loads offline language assets, invalidates writes and releases its owner",

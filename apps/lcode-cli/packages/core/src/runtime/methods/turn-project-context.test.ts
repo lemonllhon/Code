@@ -2,8 +2,71 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { projectContextForDefinition } from "@lcode/shared";
 import { MessageHistoryImpl } from "../../agent/message-history.js";
+import { createMockRuntime } from "./lint-runtime-fixture.js";
 import { prepareTurnProjectContext } from "./turn-project-context.js";
 import { steerTurn } from "./steering-admission.js";
+
+test("standalone user turns refresh LSP registration without expanding policy or background scope", async () => {
+  for (const policy of [
+    { toolAllowlist: ["Read", "LSP"] },
+    { toolAllowlist: ["Read"] },
+    { toolAllowlist: ["Read", "LSP"], toolDisallowlist: ["LSP"] },
+  ]) {
+    let enabled = false;
+    let available = false;
+    const { runtime, model } = createMockRuntime(policy, undefined, undefined, {
+      lspPort: {
+        async refresh() {
+          available = enabled;
+        },
+        availableFor: () => available,
+        query: async () => assert.fail("registration must not start a query"),
+      },
+    });
+    const visible = () => runtime.getTools(model).filter((tool) => tool.name === "LSP").length;
+    const turn = (background = false) =>
+      prepareTurnProjectContext(runtime, undefined, new AbortController().signal, undefined, {
+        preserveCurrentScope: background,
+      });
+    assert.equal(visible(), 0);
+    enabled = true;
+    await turn(true);
+    assert.equal(visible(), 0);
+    await turn();
+    await turn();
+    assert.equal(
+      visible(),
+      Number(policy.toolAllowlist.includes("LSP") && !policy.toolDisallowlist),
+    );
+    enabled = false;
+    await turn();
+    assert.equal(visible(), 0);
+  }
+});
+
+test("same project route token is re-probed on each accepted user turn", async () => {
+  const projectContext = projectContextForDefinition(
+    { id: "p", name: "Project", primaryFolderPath: "/web", sourceFolderPaths: ["/web", "/api"] },
+    { workspacePath: "/web" },
+  );
+  for (const member of projectContext.members) member.routeToken = `target-${member.memberId}`;
+  let enabled = false;
+  const { runtime } = createMockRuntime({ toolAllowlist: ["Read", "LSP"] }, undefined, undefined, {
+    fileSystemPort: {} as never,
+    projectNativeCall: async ({ operation }) => {
+      assert.equal(operation.method, "capabilities");
+      return { version: 1, extensions: enabled ? [".ts"] : [] };
+    },
+  });
+  for (enabled of [false, true, false]) {
+    await prepareTurnProjectContext(
+      runtime,
+      { projectContext } as never,
+      new AbortController().signal,
+    );
+    assert.equal(runtime.registry.has("LSP"), enabled);
+  }
+});
 
 test("accepted scope selects the primary command cwd while preserving the runtime project anchor", async () => {
   const project = {

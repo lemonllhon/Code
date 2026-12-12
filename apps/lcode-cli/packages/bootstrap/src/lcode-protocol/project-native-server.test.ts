@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   encodeProjectNativeValue,
   decodeProjectNativeValue,
@@ -10,6 +10,7 @@ import {
 } from "@lcode/shared";
 import { ProjectNativeServer } from "./project-native-server.js";
 import { DaemonExecutionAdapter } from "@lcode/adapters/exec";
+import { getDefaultConfigPath } from "@lcode/adapters/config";
 
 test(
   "native endpoint performs actual filesystem and process IO with real exit codes, binary, cancellation and lease cleanup",
@@ -222,4 +223,51 @@ test("LSP uses target identity, coalesces capability loading and drops cancelled
   assert.equal(loads, 1);
   await server.close();
   assert.equal(closes, 1);
+});
+
+test("one native owner rechecks the selected root for every capability and query", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-native-lsp-"));
+  const env = { LCODE_DATA_BASE_DIR: root };
+  const configPath = getDefaultConfigPath(env);
+  await mkdir(dirname(configPath), { recursive: true });
+  const server = ProjectNativeServer.forProtocol(async () => assert.fail(), env);
+  t.after(async () => {
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const call = (workspacePath: string, method = "capabilities") =>
+    server.call({
+      workspace: { workspacePath, workspaceKey: workspacePath, remoteSessionId: "target-session" },
+      request: {
+        ownerId: "owner",
+        callId: crypto.randomUUID(),
+        routeToken: "verified",
+        operation: {
+          port: "lsp",
+          method,
+          args:
+            method === "query"
+              ? [{ operation: "hover", filePath: "file.ts", position: { line: 0, character: 0 } }]
+              : [],
+        },
+      },
+    });
+  const capabilities = async (path: string) =>
+    ((await call(path)) as { extensions: string[] }).extensions;
+  assert.deepEqual(await capabilities(root), []);
+  const entry = join(root, "server.js");
+  await writeFile(entry, 'throw Error("unexpected launch")');
+  const lsp = {
+    enabled: true,
+    trustedRoots: [root],
+    servers: [
+      { id: "ts", command: process.execPath, args: [entry], extensions: { ".ts": "typescript" } },
+    ],
+  };
+  await writeFile(configPath, JSON.stringify({ lsp }));
+  assert.deepEqual(await capabilities(root), [".ts"]);
+  assert.deepEqual(await capabilities(tmpdir()), []);
+  await writeFile(configPath, JSON.stringify({ lsp: { ...lsp, enabled: false } }));
+  assert.equal(((await call(root, "query")) as { code: string }).code, "unavailable");
+  assert.deepEqual(await capabilities(root), []);
 });

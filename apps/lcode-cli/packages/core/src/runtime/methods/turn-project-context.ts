@@ -1,4 +1,7 @@
-import { refreshBranchAwareBuiltInTools } from "./embedded-search-branch.js";
+import {
+  refreshBranchAwareBuiltInTools,
+  resolveRuntimeLspEnabled,
+} from "./embedded-search-branch.js";
 import { formatProjectContextSnapshot, projectContextSnapshotSchema } from "@lcode/shared";
 import type { TurnInputIntentMetadata } from "@lcode/contracts";
 import type { TraceContext } from "@lcode/contracts";
@@ -34,14 +37,27 @@ export async function prepareTurnProjectContext(
   // 只保留当前 Runtime 已接受的范围，冷恢复历史和通知文本均不能授予新能力。
   if (options?.preserveCurrentScope && !intent?.projectContext && runtime.projectContextForTools)
     return;
+  const localLsp = options?.preserveCurrentScope ? undefined : runtime.lspPort;
+  if (localLsp?.refresh) {
+    await localLsp.refresh();
+    signal.throwIfAborted();
+  }
   const previousScopeText = latestProjectScopeText(
     runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
   );
   const previousRouting = Boolean(runtime.projectContextForTools);
   runtime.projectContextForTools = undefined;
   runtime.projectLspAvailable = undefined;
-  if (previousRouting && runtime.registry) refreshBranchAwareBuiltInTools(runtime);
   const inherited = intent?.projectContext ?? runtime.inheritedProjectContext;
+  // 普通会话没有项目快照，也必须刷新已缓存的工具；查询可能先于这一轮更新过端口。
+  if (
+    runtime.registry &&
+    (previousRouting ||
+      (localLsp?.refresh &&
+        !inherited &&
+        runtime.registry.has("LSP") !== resolveRuntimeLspEnabled(runtime)))
+  )
+    refreshBranchAwareBuiltInTools(runtime);
   if (!inherited) {
     if (clearProjectScopeEntries(runtime) && traceContext)
       await prepareProjectFilesystemMcp(runtime, undefined, traceContext);

@@ -4,9 +4,10 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { isSea } from "node:sea";
 import { z } from "zod";
 import type { LspManager } from "@lcode/contracts";
-import { lspServerSchema } from "@lcode/shared";
+import { lspServerSchema, lspStatusSchema } from "@lcode/shared";
 import { getDefaultConfigPath, resolvePath } from "../config/file-config.adapter.js";
 import { createLspManager, type InstalledLspServer } from "./index.js";
+import { createLiveLsp, type LiveUserLsp } from "./live.js";
 import { nativeServers } from "./native.js";
 import { optionalServers } from "./optional.js";
 import { vueServer } from "./vue.js";
@@ -86,16 +87,113 @@ async function defaultServers(env: NodeJS.ProcessEnv) {
 const key = (path: string) =>
   process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path);
 
+interface UserLspOptions {
+  configPath?: string;
+  env?: NodeJS.ProcessEnv;
+  warn?: (reason: string) => void;
+}
+
+function warnInvalid(options: UserLspOptions) {
+  options.warn?.(
+    "Invalid user LSP settings. Check lsp.trustedRoots, lsp.servers and extension conflicts.",
+  );
+}
+
+async function readUserSettings(options: UserLspOptions) {
+  const path = resolvePath(options.configPath ?? getDefaultConfigPath(options.env));
+  try {
+    const user = JSON.parse(await readFile(path, "utf8")) as { lsp?: unknown };
+    if (user?.lsp !== undefined) return settingsSchema.parse(user.lsp);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  return undefined;
+}
+
 /** The project configuration merge intentionally never supplies executable definitions. */
-export async function loadUserLsp(
-  options: { configPath?: string; env?: NodeJS.ProcessEnv; warn?: (reason: string) => void } = {},
+async function readUserPolicy(options: UserLspOptions) {
+  try {
+    const config = await readUserSettings(options);
+    if (!config?.enabled || !config.trustedRoots.length) return;
+    return {
+      revision: JSON.stringify(config),
+      load: () => discover(config, options),
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") warnInvalid(options);
+    return;
+  }
+}
+
+async function canonicalRoots(roots: string[]) {
+  const trusted = new Map<string, string>();
+  for (const root of roots) {
+    const canonical = await realpath(root).catch(() => undefined);
+    if (canonical) {
+      trusted.set(key(root), key(canonical));
+      trusted.set(key(canonical), key(canonical));
+    }
+  }
+  return trusted;
+}
+
+const knownServers = [
+  "typescript",
+  "basedpyright",
+  "vue",
+  "phpantom",
+  "gopls",
+  "rust-analyzer",
+  "clangd",
+  "jdtls",
+  "csharp-ls",
+];
+const requirements = new Map([
+  ["gopls", "gopls + Go"],
+  ["rust-analyzer", "rust-analyzer + Cargo / rustc"],
+  ["clangd", "clangd + headers"],
+  ["jdtls", "JDT LS + JDK 21+"],
+  ["csharp-ls", "csharp-ls + .NET 10 SDK"],
+]);
+
+export async function inspectUserLsp(workspacePath: string, env = process.env) {
+  if (!isAbsolute(workspacePath)) throw new Error("Expected an absolute workspace root");
+  const root = await realpath(workspacePath);
+  if (!(await stat(root)).isDirectory()) throw new Error("Invalid workspace root");
+  const config = await readUserSettings({ env });
+  const enabled = config?.enabled ?? false;
+  const trusted = (await canonicalRoots(config?.trustedRoots ?? [])).has(key(root));
+  const explicit = config?.servers;
+  const servers = explicit ?? (await defaultServers(env));
+  const ids = new Set(servers.map((s) => s.id));
+  const installed = explicit ? await Promise.all(explicit.map(isInstalled)) : [];
+  let invalid = installed.includes(false);
+  if (!invalid && explicit?.length) {
+    // 与真实管理器共用扩展名和服务器冲突检查；查询前不会分配连接。
+    try {
+      await createLspManager(explicit).close();
+    } catch {
+      invalid = true;
+    }
+  }
+  return lspStatusSchema.parse({
+    root,
+    enabled,
+    trusted,
+    source: explicit ? "explicit" : "automatic",
+    servers: (explicit ? [...ids] : knownServers).map((id, i) => {
+      if (!ids.has(id)) return { id, status: "missing", detail: requirements.get(id) };
+      if (invalid) return { id, status: installed[i] === false ? "missing" : "invalid" };
+      return { id, status: !enabled ? "disabled" : !trusted ? "untrusted" : "available" };
+    }),
+  });
+}
+
+async function discover(
+  config: z.infer<typeof settingsSchema>,
+  options: UserLspOptions,
 ): Promise<UserLspManager | undefined> {
   try {
-    const path = resolvePath(options.configPath ?? getDefaultConfigPath(options.env));
-    const user = JSON.parse(await readFile(path, "utf8")) as { lsp?: unknown };
-    if (!user?.lsp) return;
-    const config = settingsSchema.parse(user.lsp);
-    if (!config.enabled || !config.trustedRoots.length) return;
     const servers =
       config.servers?.map((server) => ({ ...server, reuse: false })) ??
       (await defaultServers(options.env ?? process.env));
@@ -106,14 +204,7 @@ export async function loadUserLsp(
       options.warn?.("lsp.servers: no usable language server or invalid executable");
       return;
     }
-    const trusted = new Map<string, string>();
-    for (const root of config.trustedRoots) {
-      const canonical = await realpath(root).catch(() => undefined);
-      if (canonical) {
-        trusted.set(key(root), key(canonical));
-        trusted.set(key(canonical), key(canonical));
-      }
-    }
+    const trusted = await canonicalRoots(config.trustedRoots);
     if (!trusted.size) return;
     const manager = createLspManager(servers, (root) => trusted.get(key(root)));
     const extensions = servers.flatMap((server) => Object.keys(server.extensions));
@@ -123,11 +214,18 @@ export async function loadUserLsp(
       extensionsFor: (root) => (availableFor(root) ? extensions : []),
       ...manager,
     };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-      options.warn?.(
-        "Invalid user LSP settings. Check lsp.trustedRoots, lsp.servers and extension conflicts.",
-      );
+  } catch {
+    warnInvalid(options);
     return;
   }
+}
+
+export async function loadUserLsp(
+  options: UserLspOptions = {},
+): Promise<UserLspManager | undefined> {
+  return (await readUserPolicy(options))?.load();
+}
+
+export function createLiveUserLsp(options: UserLspOptions = {}): LiveUserLsp {
+  return createLiveLsp(() => readUserPolicy(options));
 }

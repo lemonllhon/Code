@@ -54,6 +54,7 @@ import { AutomationsSection } from "@/features/settings/automations/AutomationsS
 import { PluginsSection } from "@/features/settings/plugins-mcp/PluginsSection.js";
 import { HooksSection } from "@/features/settings/plugins-mcp/HooksSection.js";
 import { WorkspaceFileSearchSection } from "@/features/settings/general/WorkspaceFileSearchSection.js";
+import { LanguageServersSection } from "@/features/settings/general/LanguageServersSection.js";
 import { MemorySettingsSectionController } from "@/features/settings/prompts-memory/MemorySettingsSectionController.js";
 import { BrowserSettingsSection } from "@/features/settings/general/BrowserSettingsSection.js";
 import { ComputerUseSection } from "@/features/settings/general/ComputerUseSection.js";
@@ -79,7 +80,6 @@ import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
 import { isWorkspaceTab } from "@/features/app-shell/store/tabStore.js";
 import { isThemeValue } from "@/styles/useTheme.js";
 import { WindowsTopLeftLogo } from "@/features/app-shell/window-chrome/WindowsTopLeftLogo.js";
-
 import { DesktopWindowControls } from "@/features/app-shell/window-chrome/DesktopWindowControls.js";
 import { WorkspaceHelpMenuButton } from "@/features/app-shell/header/WorkspaceHelpMenuButton.js";
 import { WorkspaceSidebarFooter } from "@/features/sidebar/WorkspaceSidebarFooter.js";
@@ -217,11 +217,8 @@ export function SettingsPage({
   const usesInlineWindowControls = Boolean(isWindowsDesktop || isLinuxDesktop);
   const platform = usePlatform();
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(() => {
-    const initialSection = consumeInitialSettingsSection("general");
-    const visibleInitialSection = resolveSettingsSectionForPlatform(
-      initialSection,
-      settingsSections,
-    );
+    const initial = consumeInitialSettingsSection("general");
+    const visibleInitialSection = resolveSettingsSectionForPlatform(initial, settingsSections);
     // 设置页首次挂载时也要写入当前落点。否则用户直接打开再退出，
     // 下一次仍可能因为没有偏好记录而回到旧默认入口。
     writeLastSettingsSectionPreference(visibleInitialSection);
@@ -1517,6 +1514,8 @@ export function SettingsPage({
                           </ServiceProvider>
                         ) : activeSection === "projectManagement" ? (
                           <ProjectManagementSection onCreateProject={onCreateProject} />
+                        ) : activeSection === "languageServers" ? (
+                          <LanguageServersSection isDesktop={Boolean(isDesktop)} />
                         ) : activeSection === "worktrees" || activeSection === "environments" ? (
                           <WorktreeSettingsSection
                             section={activeSection}

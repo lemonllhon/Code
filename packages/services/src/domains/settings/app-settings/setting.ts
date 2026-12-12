@@ -1,5 +1,8 @@
 import type {
   AppSettings,
+  LspSettingsChange,
+  LspSettingsSnapshot,
+  LspSettingsTarget,
   ProjectMutationRequest,
   ProjectMutationResult,
   StartupAnimationUpdate,
@@ -9,6 +12,9 @@ import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "#src/di/descriptors.js";
 
 export interface ISettingService {
+  /** 仅由桌面本地 attachment 提供。不能通过 AppSettings.update 提交。 */
+  getLspSettings?(target: LspSettingsTarget): Promise<LspSettingsSnapshot>;
+  updateLspSettings?(request: LspSettingsChange): Promise<void>;
   /** 新设备配置由 profile 设置 owner 原子提交；旧 Host 缺失时调用方明确提示升级。 */
   mutateRemoteDevice?(
     request: import("@lcode/shared").RemoteDeviceMutationRequest,

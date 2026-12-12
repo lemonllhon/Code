@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- 设置导航意图集中管理 sessionStorage、事件桥接和解析校验，拆分会让一次性意图消费顺序更难保证。 */
 import { logger } from "@/shared/lib/logger.js";
-
 const SETTINGS_SECTION_IDS = [
+  "languageServers",
   "gitManagement",
   "tokenUsageStatusBar",
   "proxy",
