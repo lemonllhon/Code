@@ -165,13 +165,14 @@ process.stdin.on("data", chunk => {
   }
 });`;
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, bundledTypeScript = false) {
   const deadline = AbortSignal.timeout(6000);
   const connection = await LanguageConnection.start(
     {
       id: "fixture",
       command: process.execPath,
       args: ["-e", server],
+      ...(bundledTypeScript ? { tsserverPath: "fixture" } : {}),
       extensions: { ".ts": "typescript" },
     },
     tmpdir(),
@@ -187,6 +188,38 @@ async function fixture(t: TestContext) {
   const publish = (...params: unknown[]) => connection.request("publish", params, deadline);
   return { connection, deadline, open, close, publish };
 }
+
+test("inferred project documents never replace or close the primary diagnostic subscription", async (t) => {
+  const { connection, open, close, publish, deadline } = await fixture(t, true);
+  open(1);
+  const other = { uri: uri + ".js", version: 1, text: "", languageId: "javascript" };
+  connection.notify("textDocument/didOpen", { textDocument: other });
+  await publish(
+    { uri, version: 1, diagnostics: [item] },
+    { uri: other.uri, version: 1, diagnostics: [] },
+  );
+  connection.notify("textDocument/didClose", { textDocument: { uri: other.uri } });
+  const result = await queryDiagnostics(connection, {}, uri, 1, deadline);
+  assert.equal(result.diagnostics?.[0]?.code, "2322");
+  close();
+});
+
+test("an oversized auxiliary frame invalidates the connection and its pending analysis", async (t) => {
+  const { connection, open, deadline } = await fixture(t, true);
+  open(1);
+  const pending = connection.waitForAnalysis(uri, 1, deadline);
+  const other = {
+    uri: uri + ".js",
+    version: 1,
+    text: " ".repeat(16_000_000),
+    languageId: "javascript",
+  };
+  assert.throws(() => connection.notify("textDocument/didOpen", { textDocument: other }), {
+    code: "protocol_error",
+  });
+  assert.equal(connection.failure?.code, "protocol_error");
+  await assert.rejects(pending, { code: "protocol_error" });
+});
 
 test("push matches only the open file and version, even with early, replaced and late notifications", async (t) => {
   const { connection, open, close, publish, deadline } = await fixture(t);

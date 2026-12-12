@@ -13,6 +13,7 @@ import {
 } from "./documents.js";
 import { queryDiagnostics } from "./diagnostics.js";
 import { queryHierarchy } from "./hierarchy.js";
+import { openInferredProject, withCoverage } from "./inferred-project.js";
 
 const INITIALIZE_MS = 15_000;
 const REQUEST_MS = 30_000;
@@ -105,14 +106,26 @@ export async function queryDocument(
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
   const { operation, position } = request;
   connection.notify("textDocument/didOpen", { textDocument: { uri, text, languageId, version } });
+  const opened = [uri];
   try {
     if (server.waitForRust) await connection.waitForRust(deadline);
     if (operation === "diagnostics")
       return await queryDiagnostics(connection, caps, uri, version, deadline);
     if (server.basedpyright && operation !== "hover" && operation !== "goToDefinition")
       await connection.waitForAnalysis(uri, version, deadline);
+    const coverage =
+      server.tsserverPath &&
+      (operation === "findReferences" || operation === "impact" || operation === "incomingCalls")
+        ? await openInferredProject(server, source, deadline, (document) => {
+            connection.notify("textDocument/didOpen", { textDocument: { ...document, version } });
+            opened.push(document.uri);
+          })
+        : undefined;
     if (!(operation in operations))
-      return await queryHierarchy(connection, caps, request, uri, root, deadline);
+      return withCoverage(
+        await queryHierarchy(connection, caps, request, uri, root, deadline),
+        coverage,
+      );
     const { method, capability } = operations[operation as keyof typeof operations];
     if (caps[capability] !== true && !isRecord(caps[capability]))
       throw new LspError(
@@ -138,8 +151,10 @@ export async function queryDocument(
       await results.navigation(value, false, undefined, isDeclaration(declarations));
       return results.finish(operation);
     }
-    return await translateResult(operation, value, root, deadline);
+    return withCoverage(await translateResult(operation, value, root, deadline), coverage);
   } finally {
-    if (!connection.failure) connection.notify("textDocument/didClose", { textDocument: { uri } });
+    if (!connection.failure)
+      for (const documentUri of opened.reverse())
+        connection.notify("textDocument/didClose", { textDocument: { uri: documentUri } });
   }
 }

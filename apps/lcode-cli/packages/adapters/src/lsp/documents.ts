@@ -57,7 +57,12 @@ function checkPosition(text: string, { line, character }: LspQuery["position"]) 
   }
 }
 
-export async function readSource(request: LspQuery, signal: AbortSignal, trustedRoot?: string) {
+export async function readSource(
+  request: Pick<LspQuery, "workspaceRoot" | "filePath" | "position">,
+  signal: AbortSignal,
+  trustedRoot?: string,
+  contextBudget?: { remainingBytes: number },
+) {
   signal.throwIfAborted();
   const path = resolve(request.workspaceRoot, request.filePath);
   const denied = new LspError(
@@ -69,14 +74,19 @@ export async function readSource(request: LspQuery, signal: AbortSignal, trusted
     const [root, file] = await Promise.all([realpath(request.workspaceRoot), realpath(path)]);
     // 请求排队期间根目录链接可能被替换，读取正文前对照用户授权时记录的规范路径。
     if ((trustedRoot && relative(trustedRoot, root)) || !within(root, file)) throw denied;
+    if (contextBudget && relative(path, file)) throw denied;
     // 先拒绝管道和设备，再对打开的文件重新核验类型与大小，避免读取发生在检查之前。
     if (!(await stat(file)).isFile()) throw denied;
     const handle = await open(file, "r");
     try {
       const info = await handle.stat();
       if (!info.isFile()) throw denied;
-      if (info.size > MAX_SOURCE_BYTES)
+      if (
+        info.size > MAX_SOURCE_BYTES ||
+        (contextBudget && info.size > contextBudget.remainingBytes)
+      )
         throw new LspError("document_too_large", "Source exceeds the LSP document limit.");
+      if (contextBudget) contextBudget.remainingBytes -= info.size;
       const buffer = Buffer.allocUnsafe(info.size + 1);
       let used = 0;
       while (used < buffer.length) {

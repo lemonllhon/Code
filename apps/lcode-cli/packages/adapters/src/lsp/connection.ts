@@ -270,8 +270,12 @@ export class LanguageConnection {
     if (this.failure) throw this.failure;
     const body = JSON.stringify({ jsonrpc: "2.0", ...(payload as object) });
     const size = Buffer.byteLength(body);
-    if (size > MAX_MESSAGE_BYTES || this.child.stdin.writableLength > MAX_MESSAGE_BYTES)
-      throw protocolError();
+    if (size > MAX_MESSAGE_BYTES || this.child.stdin.writableLength > MAX_MESSAGE_BYTES) {
+      // 写入超限时无法保证后续 didClose 送达，必须同时终止诊断等待和连接复用。
+      const error = protocolError();
+      this.fail(error);
+      throw error;
+    }
     try {
       this.child.stdin.write(`Content-Length: ${size}\r\n\r\n${body}`, (error) => {
         if (error) this.fail(exited());
@@ -286,17 +290,18 @@ export class LanguageConnection {
     // Rust 就绪前可能已推送诊断。只在 didOpen 与 didClose 之间保留本版本的最新通知。
     if (method === "textDocument/didOpen") {
       const doc = isRecord(params) && params.textDocument;
-      if (
-        this.analysis ||
-        !isRecord(doc) ||
-        typeof doc.uri !== "string" ||
-        typeof doc.version !== "number"
-      )
+      if (!isRecord(doc) || typeof doc.uri !== "string" || typeof doc.version !== "number")
         throw protocolError();
-      this.analysis = new DocumentAnalysis(doc.uri, doc.version);
+      // 推断项目的辅助文档只参与语义计算，不能替换或关闭主文档的诊断订阅。
+      if (!this.analysis) this.analysis = new DocumentAnalysis(doc.uri, doc.version);
+      else if (!this.bundledTypeScript || this.analysis.uri === doc.uri) throw protocolError();
     } else if (method === "textDocument/didClose") {
-      this.analysis?.close(protocolError());
-      this.analysis = undefined;
+      const doc = isRecord(params) && params.textDocument;
+      if (!isRecord(doc) || typeof doc.uri !== "string") throw protocolError();
+      if (this.analysis?.uri === doc.uri) {
+        this.analysis.close(protocolError());
+        this.analysis = undefined;
+      }
     }
     this.write({ method, params });
   }
