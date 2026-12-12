@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "lemon-codex",
+  "name": "Lemon Codex",
+  "version": "1.0.0",
+  "entry": "index.mjs",
+  "files": ["index.mjs", "lib/constants.mjs", "lib/aeon-client.mjs", "lib/translator.mjs"]
+}

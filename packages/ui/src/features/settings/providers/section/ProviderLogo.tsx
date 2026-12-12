@@ -81,6 +81,7 @@ const oauthLogoKeys: Readonly<Record<string, string>> = {
   bigmodel: "bigmodel",
   zai: "zai",
   codex: "openai",
+  "plugin-lemon-codex": "openai",
   "chatgpt-api": "openai",
   claude: "anthropic",
   grok: "xai",

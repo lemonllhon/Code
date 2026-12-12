@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { PROVIDER_AUTH_CHANNELS } from "./providerAccountStoreSchema.js";
 import { ProviderAccounts } from "./providerAccounts.js";
 import { stageOAuthPlugin } from "./oauthPluginPackage.js";
 
@@ -50,11 +51,11 @@ async function setup(t: TestContext) {
       assert.ok(ticket);
       return ticket;
     });
-  const host = () => {
+  const host = (channels: readonly { id: string; name: string }[] = []) => {
     const service = new ProviderAccounts({
       lockPath: join(dir, "accounts"),
       oauthPluginRoot: root,
-      channels: [],
+      channels,
       credentials: {
         load: async (key) => saved.get(key) ?? null,
         save: async (k, v) => {
@@ -180,3 +181,39 @@ test(
     await assert.rejects(limited.removeOAuthPlugin(channelId), /OAUTH_PLUGIN_UNAVAILABLE/u);
   },
 );
+
+test("built-in Lemon Codex needs no import and takes precedence without deleting an earlier install", async (t) => {
+  const { host, stage, writeManifest, root } = await setup(t);
+  const id = "plugin-lemon-codex";
+  const builtin = PROVIDER_AUTH_CHANNELS.filter((channel) => channel.id === id);
+  assert.deepEqual(builtin, [{ id, name: "Lemon Codex" }]);
+  const checkBuiltin = async (service: ProviderAccounts) => {
+    const { channels } = await service.getView();
+    assert.equal(channels.length, 1);
+    assert.equal(channels[0]?.name, "Lemon Codex");
+    assert.equal(channels[0]?.pluginVersion, undefined);
+    assert.deepEqual(
+      channels[0]?.methods.map((method) => method.id),
+      ["browser", "device"],
+    );
+  };
+  const fresh = host(builtin);
+  await checkBuiltin(fresh);
+  await fresh.dispose();
+  await writeManifest({ ...manifest, id: "lemon-codex" });
+  const old = host();
+  await old.importOAuthPlugin(await stage());
+  const attempt = await old.startAuthorization({ channelId: id, methodId: "login" });
+  const account = await old.completeAuthorization(attempt.attemptId, "fixture");
+  assert.ok(account.connectionId);
+  await old.dispose();
+  const before = await readFile(join(root, "installed.json"), "utf8");
+  const upgraded = host(builtin);
+  await checkBuiltin(upgraded);
+  await assert.rejects(upgraded.importOAuthPlugin(await stage()), /OAUTH_PLUGIN_DUPLICATE/);
+  await assert.rejects(upgraded.removeOAuthPlugin(id), /OAUTH_PLUGIN_UNAVAILABLE/);
+  assert.equal((await upgraded.getView()).accounts[0]?.connectionId, account.connectionId);
+  assert.equal(await readFile(join(root, "installed.json"), "utf8"), before);
+  const restored = host();
+  assert.equal((await restored.getView()).channels[0]?.methods[0]?.label, "Demo");
+});

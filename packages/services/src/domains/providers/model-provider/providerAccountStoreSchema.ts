@@ -55,6 +55,7 @@ export const PROVIDER_AUTH_CHANNELS = [
   ["bigmodel", "BigModel Coding Plan"],
   ["zai", "Z.AI Coding Plan"],
   ["codex", "OpenAI Codex"],
+  ["plugin-lemon-codex", "Lemon Codex"],
   ["chatgpt-api", "ChatGPT API"],
   ["copilot", "GitHub Copilot"],
   ["gemini", "Google Gemini CLI"],

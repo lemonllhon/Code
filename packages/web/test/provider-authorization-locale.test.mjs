@@ -23,6 +23,46 @@ const { browser, port } = await startWorkflowProgressBrowser({ after });
 const artifacts = fileURLToPath(new URL("../../../.artifacts/oauth-settings", import.meta.url));
 
 test(
+  "built-in Lemon Codex uses its own channel and keeps removal exclusive to imported plugins",
+  { timeout: 90_000 },
+  async (t) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    t.after(() => page.close());
+    await page.addInitScript((catalog) => {
+      window.__providerAuthorizationChannels = catalog;
+    }, channels);
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?plugins&installed`,
+    );
+    const card = page.getByTestId("oauth-channel-plugin-lemon-codex");
+    await card.waitFor();
+    assert.equal(await card.locator('[data-provider-logo="openai"]').count(), 1);
+    assert.doesNotMatch(await card.innerText(), /已导入/u);
+    const remove = page.getByRole("button", { name: /删除 OAuth 插件/u });
+    assert.equal(await remove.count(), 1);
+    assert.equal(await remove.getAttribute("aria-label"), "删除 OAuth 插件 Fixture Extension");
+    await card.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Lemon Codex", exact: true });
+    await dialog.getByLabel("授权方式", { exact: true }).click();
+    const options = page.getByRole("option");
+    await options.first().waitFor();
+    assert.deepEqual(await options.allTextContents(), [
+      "通过 ChatGPT 浏览器授权",
+      "通过 ChatGPT 设备码授权",
+    ]);
+    await options.last().click();
+    await page.evaluate(() => {
+      window.__providerAccounts.authorizationInstructions = "Enter code: ABCD-1234";
+    });
+    await dialog.getByRole("button", { name: "开始授权", exact: true }).click();
+    await dialog.getByText(/在 ChatGPT 授权页面输入并确认验证码：ABCD-1234/u).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__providerAccounts.starts), [
+      { channelId: "plugin-lemon-codex", methodId: "device", inputs: {} },
+    ]);
+  },
+);
+
+test(
   "Antigravity code entry keeps complete and cancel aligned on desktop and mobile",
   { timeout: 90_000 },
   async () => {

@@ -1,5 +1,6 @@
 import type { AuthDriver, AuthDriverNetworkOptions } from "./driver.js";
 import { createHostApiNetworkTransport } from "../provider-network.js";
+import { createOAuthPluginDriver } from "./local-oauth.js";
 import { createOwnedAuthDriver } from "./owned-driver.js";
 import { AuthAuthorizationTracker } from "./authorization-tracker.js";
 export * from "./driver.js";
@@ -11,6 +12,10 @@ export async function createAuthDriver(
   channelId: string,
   options?: AuthDriverNetworkOptions,
 ): Promise<AuthDriver> {
+  if (channelId === "plugin-lemon-codex") {
+    const { createDriver } = await import("../../bundled-oauth/lemon-codex/index.mjs");
+    return createOAuthPluginDriver(createDriver, options);
+  }
   const network = options ? createHostApiNetworkTransport(options.resolveNetwork) : undefined;
   const tracker = new AuthAuthorizationTracker();
   const owned = await createOwnedAuthDriver(async () => {

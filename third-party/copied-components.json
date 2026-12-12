@@ -957,5 +957,20 @@
     "provenance": "Original runtime module revisions and hashes are recorded in vendor/manifest.json, including selective module imports for Factory, CommandCode and Zen Free. Package-specific license and notice files accompany the retained sources.",
     "scope": "LCode provider adapters and bundled OAuth Worker.",
     "license": "MIT"
+  },
+  {
+    "id": "lemon-codex",
+    "referenceRevision": "magpie-codex-aeon@0.1.0",
+    "source": "User-provided magpie-codex-aeon 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0",
+    "file": "packages/provider-node/bundled-oauth/lemon-codex/LICENSE",
+    "sha256": "030f8953abfe82511b7a2c0dd0c7251327741ea229144ec15a00b952a4f3c5c2",
+    "importRevision": "Lemon Codex 1.0.0",
+    "provenance": "The supplied package declares MIT and contains no separate license file or copyright line. The adapted runtime includes the MIT text and attribution. No independent gateway or console is bundled.",
+    "roots": [
+      "packages/provider-node/bundled-oauth/lemon-codex/index.mjs",
+      "packages/provider-node/bundled-oauth/lemon-codex/lib",
+      "packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json"
+    ],
+    "license": "MIT"
   }
 ]

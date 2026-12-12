@@ -2332,6 +2332,8 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie provider compatibility updates (2026-12-11) (MIT): packages/provider-node/src/provider-auth/vendor, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/b54c504c7c91edcf3bb3cc9b5f1a705118d169cf/LICENSE. Original import revision: not recorded.
 
+- lemon-codex (MIT): packages/provider-node/bundled-oauth/lemon-codex/index.mjs, packages/provider-node/bundled-oauth/lemon-codex/lib, packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json. License reference: User-provided magpie-codex-aeon 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0. Original import revision: Lemon Codex 1.0.0.
+
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
 ## Embedded native and WASM components
@@ -38609,6 +38611,37 @@ SOFTWARE.
 The MIT License (MIT)
 
 Copyright (c) 2013-2016 Pavol Rusnak
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
+### Notice 030f8953abfe82511b7a2c0dd0c7251327741ea229144ec15a00b952a4f3c5c2
+
+- lemon-codex: User-provided magpie-codex-aeon 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0
+
+
+
+````text
+Portions of the protocol adapter are derived from the user-provided magpie-codex-aeon 0.1.0 package, declared MIT in its package.json. The source package did not include a separate copyright notice or license file.
+
+MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

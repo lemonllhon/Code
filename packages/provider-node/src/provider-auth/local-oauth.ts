@@ -46,6 +46,23 @@ export async function createLocalOAuthDriver(
   options?: AuthDriverNetworkOptions,
 ): Promise<AuthDriver> {
   const { createDriver } = await import(/* @vite-ignore */ pathToFileURL(entryPath).href);
+  return createOAuthPluginDriver(createDriver, options);
+}
+
+type CodexOAuth = Pick<
+  import("./native/openai.js").OpenAIAuthDriver,
+  "methods" | "authorize" | "fresh"
+>;
+export type OAuthPluginFactory = (context: {
+  fetch: typeof fetch;
+  oauth: { codex: CodexOAuth };
+}) => AuthDriver | Promise<AuthDriver>;
+
+/** 随包模块与用户导入模块共用校验、网络、交互授权和资源回收。 */
+export async function createOAuthPluginDriver(
+  createDriver: OAuthPluginFactory,
+  options?: AuthDriverNetworkOptions,
+): Promise<AuthDriver> {
   if (typeof createDriver !== "function") throw new Error("OAUTH_PLUGIN_INVALID");
   const { OpenAIAuthDriver } = await import("./native/openai.js");
   const network = options ? createHostApiNetworkTransport(options.resolveNetwork) : undefined;

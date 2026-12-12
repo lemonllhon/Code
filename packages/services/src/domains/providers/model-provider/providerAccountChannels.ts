@@ -54,6 +54,9 @@ export class ProviderAccountChannels {
   get builtins() {
     return this.options.channels ?? PROVIDER_AUTH_CHANNELS;
   }
+  #isBuiltin(id: string) {
+    return this.builtins.some((row) => row.id === id);
+  }
   get external() {
     return this.#installed.map((item) => ({
       id: channelId(item),
@@ -79,7 +82,8 @@ export class ProviderAccountChannels {
     const run = async () => {
       let next: Installation[];
       try {
-        next = await this.#read();
+        // 保留同 ID 的旧安装记录供撤销内置后继续使用，当前 Host 只发现随包实现。
+        next = (await this.#read()).filter((item) => !this.#isBuiltin(channelId(item)));
       } catch {
         log.warn(undefined, "OAuth plugin index unavailable");
         next = [];
@@ -105,7 +109,7 @@ export class ProviderAccountChannels {
     return driver;
   }
   readonly factory: AuthDriverFactory = async (id) => {
-    if (!id.startsWith("plugin-"))
+    if (!id.startsWith("plugin-") || this.#isBuiltin(id))
       return this.options.factory?.(id) ?? createAuthDriver(id, this.options.network?.(id));
     await this.refresh();
     const item = this.#installed.find((item) => channelId(item) === id);
@@ -172,10 +176,7 @@ export class ProviderAccountChannels {
       const item = { generation: randomUUID(), manifest: snapshot.manifest };
       const current = await this.#read();
       const id = channelId(item);
-      if (
-        current.some((row) => channelId(row) === id) ||
-        this.builtins.some((row) => row.id === id)
-      )
+      if (current.some((row) => channelId(row) === id) || this.#isBuiltin(id))
         throw new Error("OAUTH_PLUGIN_DUPLICATE");
       const dir = join(root, item.generation);
       try {
@@ -200,7 +201,8 @@ export class ProviderAccountChannels {
   }
   async remove(id: string, clear: () => Promise<unknown>) {
     const index = this.#index;
-    if (!index || this.#closed || typeof id !== "string") throw unavailable();
+    if (!index || this.#closed || typeof id !== "string" || this.#isBuiltin(id))
+      throw unavailable();
     await withFileLock(index, async () => {
       const current = await this.#read();
       const item = current.find((row) => channelId(row) === id);

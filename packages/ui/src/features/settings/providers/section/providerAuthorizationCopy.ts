@@ -6,6 +6,9 @@ import type {
 } from "@lcode/shared";
 import type { IntlInstance } from "@/shared/i18n/IntlProvider.js";
 
+// 授权文案共用 Codex 模板，提交仍使用各自的渠道 ID。
+const copyChannel = (id: string) => (id === "plugin-lemon-codex" ? "codex" : id);
+
 const providers: Readonly<Record<string, string>> = {
   "aws-quick": "Amazon Quick",
   bigmodel: "BigModel",
@@ -116,7 +119,8 @@ export function localizeAuthorizationChannel(
   locale: Locale,
   intl: IntlInstance,
 ): ProviderAccountChannel {
-  const provider = providers[channel.id];
+  const copyId = copyChannel(channel.id);
+  const provider = providers[copyId];
   if (locale !== "zh-CN" || !provider) return channel;
   return {
     ...channel,
@@ -200,7 +204,7 @@ export function localizeAuthorizationChannel(
                   : channel.id === "qoder-cn" && has("dedicated")
                     ? "dedicatedBrowser"
                     : ["factory", "grok", "copilot"].includes(channel.id) ||
-                        (channel.id === "codex" && method.id === "device")
+                        (copyId === "codex" && method.id === "device")
                       ? "deviceBrowser"
                       : "browser";
         label = copy(intl, key, {
@@ -231,7 +235,8 @@ export function localizeAuthorizationInstructions(
   locale: Locale,
   intl: IntlInstance,
 ): string | undefined {
-  const provider = providers[channelId];
+  const copyId = copyChannel(channelId);
+  const provider = providers[copyId];
   if (locale !== "zh-CN" || !provider || !instructions) return instructions;
   if (channelId === "aws-quick") return copy(intl, `awsQuick.${method?.id ?? "0"}.instructions`);
   if (channelId === "dumate")
@@ -269,7 +274,7 @@ export function localizeAuthorizationInstructions(
     "minimax-code-global":
       /^Sign in to MiniMax Code \(Global\) in the browser and confirm the code (.+); this finishes by itself\.$/u,
   };
-  const code = codePatterns[channelId]?.exec(instructions)?.[1];
+  const code = codePatterns[copyId]?.exec(instructions)?.[1];
   if (code) return copy(intl, "instructions.device", { provider, code });
   if (instructions === "Approve the sign-in in the browser.")
     return copy(intl, "instructions.browser", { provider });

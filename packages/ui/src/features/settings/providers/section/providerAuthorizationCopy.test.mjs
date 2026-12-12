@@ -122,7 +122,7 @@ test("Codex device method has distinct Chinese copy and preserves the displayed 
 });
 
 test("all registered methods have Chinese copy without changing submission contracts", async () => {
-  assert.equal(PROVIDER_AUTH_CHANNELS.length, 28);
+  assert.equal(PROVIDER_AUTH_CHANNELS.length, 29);
   assert.equal(
     PROVIDER_AUTH_CHANNELS.some((channel) => channel.id === "antigravity"),
     false,
@@ -145,6 +145,13 @@ test("all registered methods have Chinese copy without changing submission contr
           assert.match(field.label, chinese);
           const { label: _label, placeholder: _placeholder, ...contract } = field;
           const { label: _rawLabel, placeholder: _rawPlaceholder, ...rawContract } = raw;
+          // Qoder 的积分选项也有本地化文案，逐项核对中文标签及原有提交值。
+          if (field.key === "qoderPaidCredits") {
+            rawContract.options = raw.options.map((option) => ({
+              ...option,
+              label: option.value === "on" ? "允许此账号消耗 Qoder 积分" : "停止请求",
+            }));
+          }
           assert.deepEqual(contract, rawContract);
         }
       }
@@ -175,6 +182,7 @@ test("WorkBuddy descriptions distinguish browser storage from the external clien
 
 test("device instructions preserve codes and unknown instruction formats", () => {
   const rows = [
+    ["plugin-lemon-codex", "Enter code: ABCD-1234"],
     ["copilot", "Enter code: ABCD-1234"],
     ["factory", "Confirm the code ABCD-1234 on Factory's page"],
     ["cline", "Approve the sign-in in the browser — the code is ABCD-1234."],

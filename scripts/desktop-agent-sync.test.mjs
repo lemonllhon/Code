@@ -170,6 +170,11 @@ test("CLI Turbo caches track the OAuth implementation and embedded notices", asy
     assert.ok(
       turbo.tasks[task].inputs.includes("$TURBO_ROOT$/../../packages/provider-node/src/**"),
     );
+    assert.ok(
+      turbo.tasks[task].inputs.includes(
+        "$TURBO_ROOT$/../../packages/provider-node/bundled-oauth/**",
+      ),
+    );
     assert.ok(turbo.tasks[task].inputs.includes("$TURBO_ROOT$/../../THIRD-PARTY-NOTICES.md"));
   }
 });
