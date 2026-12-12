@@ -23,6 +23,7 @@ import {
   verifyPackagedProductIdentity,
 } from "./packaged-product-identity.mjs";
 import { verifyMacAppIdentity } from "./macos-app-identity.mjs";
+import { isDmgBuildFailure, withDmgDiagnostics } from "./macos-dmg-recovery.mjs";
 import { resolveMacAppSigningPolicy } from "./macos-code-signing.mjs";
 import {
   findDesktopNativePackageViolations,
@@ -498,6 +499,7 @@ export function resolveElectronRuntimeFallbackMirror(output, mirror) {
 }
 
 export function shouldRetryElectronBuilderFailure(output) {
+  if (isDmgBuildFailure(output)) return false;
   const normalizedOutput = output.toLowerCase();
   const transientSignals = [
     "github.com/electron-userland/electron-builder-binaries/releases/download",
@@ -601,6 +603,8 @@ async function runElectronBuilderWithRetry(args, envPatch) {
       .filter(Boolean)
       .join("\n");
 
+    // DMG 已在制盘阶段处理，不能再因混合日志中的下载提示重跑签名和 ZIP。
+    if (isDmgBuildFailure(failureOutput)) throw new Error("DMG creation or verification failed");
     const currentElectronBuilderMirror = retryEnvPatch.ELECTRON_BUILDER_BINARIES_MIRROR ?? "";
     const fallbackElectronBuilderMirror = resolveElectronBuilderBinariesFallbackMirror(
       failureOutput,
@@ -870,7 +874,7 @@ async function main() {
   }
 
   await runTimedAsync("bundle:electron-builder", () =>
-    runElectronBuilderWithRetry(buildArgs, buildEnv),
+    withDmgDiagnostics(buildEnv, (env) => runElectronBuilderWithRetry(buildArgs, env)),
   );
 
   runTimedSync("bundle:verify-runtime-dependencies", () =>

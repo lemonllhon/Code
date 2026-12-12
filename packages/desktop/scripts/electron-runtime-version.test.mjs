@@ -6,6 +6,7 @@ import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import "./macos-dmg-recovery.test.mjs";
 
 test("两个 Mac 构建任务在打包前执行原生身份回归，不能只依赖 Linux 上的跳过结果", async () => {
   const { parse } = createRequire(import.meta.url)("yaml");
