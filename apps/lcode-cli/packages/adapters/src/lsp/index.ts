@@ -33,6 +33,8 @@ type Job = {
   abort: () => void;
 };
 
+type Flight = { controller: AbortController; promise: Promise<LspResult>; waiters: number };
+
 class ServerSlot {
   private connection?: LanguageConnection;
   private capabilities: Record<string, unknown> = {};
@@ -41,6 +43,8 @@ class ServerSlot {
   private loadedGeneration = -1;
   private readonly stopped = new AbortController();
   private readonly queue: Job[] = [];
+  private readonly flights = new Map<string, Flight>();
+  private waiterCount = 0;
   private active?: Promise<void>;
   private idleTimer?: NodeJS.Timeout;
   private pressureTimer?: NodeJS.Timeout;
@@ -63,9 +67,59 @@ class ServerSlot {
   }
   invalidate() {
     this.generation++;
+    this.flights.clear();
   }
 
   query(request: LspQuery, external?: AbortSignal): Promise<LspResult> {
+    external?.throwIfAborted();
+    if (this.waiterCount >= MAX_WAITING + 1) return Promise.reject(busy());
+    const key = JSON.stringify([
+      request.filePath,
+      request.operation,
+      request.position.line,
+      request.position.character,
+    ]);
+    let flight = this.flights.get(key);
+    if (!flight) {
+      const controller = new AbortController();
+      const promise = this.enqueue(request, controller.signal);
+      flight = { controller, promise, waiters: 0 };
+      this.flights.set(key, flight);
+    }
+    const active = flight;
+    active.waiters++;
+    this.waiterCount++;
+    const generation = this.generation;
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const finish = () => {
+        if (done) return false;
+        done = true;
+        external?.removeEventListener("abort", abort);
+        this.waiterCount--;
+        if (--active.waiters === 0 && this.flights.get(key) === active) this.flights.delete(key);
+        return true;
+      };
+      const abort = () => {
+        if (!finish()) return;
+        if (!active.waiters) active.controller.abort(external?.reason);
+        reject(external?.reason);
+      };
+      external?.addEventListener("abort", abort, { once: true });
+      active.promise.then(
+        (output) => {
+          if (!finish()) return;
+          if (generation !== this.generation) reject(changed());
+          else resolve(structuredClone(output));
+        },
+        (error) => {
+          if (finish()) reject(error);
+        },
+      );
+    });
+  }
+
+  private enqueue(request: LspQuery, external: AbortSignal): Promise<LspResult> {
     if (this.queue.length >= MAX_WAITING) return Promise.reject(busy());
     const signals = [this.stopped.signal, AbortSignal.timeout(TOOL_MS)];
     if (external) signals.push(external);

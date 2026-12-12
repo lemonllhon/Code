@@ -159,16 +159,46 @@ nodes:
       - "TurnStarted records adopted Shell facts; continuous deltas and replayable hydration drive the same optional projection. Supplier, reasoning and memory behavior remain unchanged."
   - id: capability.lsp-navigation
     kind: capability
-    label: Target-owned offline language server navigation
-    aliases: [LSP, 语言服务器, 语义查询, 离线语言包, Volar, clangd, gopls, rust-analyzer, PHPantom]
+    label: Target-owned language server settings, navigation and edit diagnostics
+    aliases:
+      [
+        LSP,
+        语言服务器,
+        语义查询,
+        编辑诊断,
+        调用层级,
+        类型层级,
+        影响分析,
+        离线语言包,
+        Volar,
+        clangd,
+        gopls,
+        rust-analyzer,
+        PHPantom,
+      ]
     codeSeeds:
+      - file: packages/ui/src/features/settings/general/LanguageServersSection.tsx
+        symbol: LanguageServersSection
+      - file: packages/services/src/domains/settings/app-settings/lspSettings.ts
+        symbol: createLspSettings
+      - file: apps/lcode-cli/packages/adapters/src/lsp/live.ts
+        symbol: createLiveLsp
       - file: apps/lcode-cli/packages/adapters/src/lsp/discovery.ts
-        symbol: loadUserLsp
+        symbol: inspectUserLsp
       - file: apps/lcode-cli/packages/adapters/src/lsp/index.ts
         symbol: createLspManager
+      - file: apps/lcode-cli/packages/adapters/src/lsp/diagnostics.ts
+        symbol: queryDiagnostics
+      - file: apps/lcode-cli/packages/adapters/src/lsp/hierarchy.ts
+        symbol: queryHierarchy
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/lsp.ts
+        symbol: lspToolEntry
+      - file: apps/lcode-cli/packages/core/src/tool/executor/edit-diagnostic-feedback.ts
+        symbol: prepareEditFeedback
       - file: scripts/language-server-assets.mjs
         symbol: buildLanguageServers
     invariants:
+      - "The local desktop changes only the active root or the global switch. Recheck authorization before publishing query results. Compare only complete same-file diagnostics bound to the intended text."
       - "Only the selected target's user configuration can trust a root. Explicit servers replace discovery. LSP queries never install packages or establish edit read state."
   - id: capability.agent-execution-efficiency
     kind: capability

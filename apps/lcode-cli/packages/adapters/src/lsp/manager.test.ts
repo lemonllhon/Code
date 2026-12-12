@@ -109,6 +109,34 @@ test("LSP serializes open/query/close, normalizes locations and only exposes sco
   await assert.rejects(manager.query(query));
 });
 
+test("identical active requests share work, not caller cancellation or a future disk result", async (t) => {
+  const { manager, query, events } = await setup(t);
+  const caller = new AbortController();
+  const first = manager.query(query, { signal: caller.signal });
+  const second = manager.query(query);
+  const third = manager.query(query);
+  caller.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  const [a, b] = await Promise.all([second, third]);
+  assert.match(a.sourceHash!, /^[a-f0-9]{64}$/);
+  assert.deepEqual(a, b);
+  assert.notEqual(a, b);
+  assert.equal((await events()).filter((x) => x === "textDocument/hover").length, 1);
+  await writeFile(query.filePath, "fresh");
+  const latest = await manager.query(query);
+  assert.notEqual(a.sourceHash, latest.sourceHash);
+  assert.match(latest.hover!.text, /fresh/);
+});
+
+test("invalidating a slot discards the old in-flight generation, never new callers", async (t) => {
+  const { manager, query } = await setup(t);
+  const old = manager.query(query);
+  manager.invalidate(query.workspaceRoot);
+  const fresh = manager.query(query);
+  await assert.rejects(old, { code: "source_changed" });
+  assert.equal((await fresh).status, "ok");
+});
+
 test("invalid coordinates and paths reject before launch, writes invalidate the pool", async (t) => {
   const { manager, query, events } = await setup(t);
   await assert.rejects(manager.query({ ...query, position: { line: 0, character: 1 } }), {
