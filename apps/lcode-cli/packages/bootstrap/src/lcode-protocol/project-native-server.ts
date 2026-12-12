@@ -213,7 +213,26 @@ export class ProjectNativeServer {
           { signal: controller.signal },
         );
         controller.signal.throwIfAborted();
-        return encodeProjectNativeValue(lspResultSchema.parse(result));
+        const response = lspResultSchema.parse(result);
+        // v1 的四个导航操作严格校验字段和原因枚举，只有新调用方才请求文档摘要。
+        if (
+          !query.includeSourceHash &&
+          ["hover", "findReferences", "goToDefinition", "goToImplementation"].includes(
+            query.operation,
+          )
+        ) {
+          delete response.sourceHash;
+          if (response.reasons?.includes("request_limit")) {
+            response.reasons = [
+              ...new Set(
+                response.reasons.map((reason) =>
+                  reason === "request_limit" ? "location_limit" : reason,
+                ),
+              ),
+            ];
+          }
+        }
+        return encodeProjectNativeValue(response);
       }
       if (operation.port === "filesystem" && operation.method === "inspectInstructions") {
         const { path } = directoryInstructionTargetSchema.parse(payload);

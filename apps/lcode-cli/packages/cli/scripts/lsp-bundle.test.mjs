@@ -133,12 +133,52 @@ test(
     assert.ok(!advertised.extensions.includes(".cs") && !advertised.extensions.includes(".java"));
     const hover = (filePath, line, character) =>
       call("lsp", "query", { operation: "hover", filePath, position: { line, character } });
-    assert.match((await hover("use.ts", 1, 6)).hover.text, /123/);
+    const legacy = await hover("use.ts", 1, 6);
+    assert.match(legacy.hover.text, /123/);
+    assert.ok(!("sourceHash" in legacy));
+    const revisioned = await call("lsp", "query", {
+      operation: "hover",
+      filePath: "use.ts",
+      position: { line: 1, character: 6 },
+      includeSourceHash: true,
+    });
+    assert.match(revisioned.sourceHash, /^[a-f0-9]{64}$/);
+    const saveEnabled = (enabled) =>
+      writeFile(
+        join(config, "config.json"),
+        JSON.stringify({ lsp: { enabled, trustedRoots: [root] } }),
+      );
+    await saveEnabled(false);
+    assert.deepEqual((await call("lsp", "capabilities")).extensions, []);
+    await saveEnabled(true);
+    assert.ok((await call("lsp", "capabilities")).extensions.includes(".ts"));
+    const impact = await call("lsp", "query", {
+      operation: "impact",
+      filePath: "lib.ts",
+      position: { line: 0, character: 14 },
+    });
+    assert.ok(impact.locations.some((item) => item.file_path === "use.ts"));
+    const inspect = () =>
+      call("lsp", "query", {
+        operation: "diagnostics",
+        filePath: "lib.ts",
+        position: { line: 0, character: 0 },
+      });
+    await call("filesystem", "writeTextFile", {
+      path: join(root, "lib.ts"),
+      content: "export const value: string = 123;",
+    });
+    const broken = await inspect();
+    assert.ok(broken.diagnostics.some((item) => item.code === "2322"));
     await call("filesystem", "writeTextFile", {
       path: join(root, "lib.ts"),
       content: "export const value = 456;",
     });
     assert.match((await hover("use.ts", 1, 6)).hover.text, /456/);
+    const clean = await inspect();
+    assert.deepEqual(clean.diagnostics, []);
+    assert.equal(clean.status, "empty");
+    assert.notEqual(broken.sourceHash, clean.sourceHash);
     await writeFile(join(root, "lib.ts"), "export const value = 789;");
     const externalTs = await hover("use.ts", 1, 6);
     assert.match((await hover("use.py", 1, 0)).hover.text, /int/);

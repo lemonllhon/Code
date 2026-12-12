@@ -1,4 +1,9 @@
-import { isRelativeLspPath, lspOperationSchema, lspResultSchema, type LspResult } from "@lcode/shared";
+import {
+  isRelativeLspPath,
+  lspOperationSchema,
+  lspToolResultSchema,
+  type LspToolResult,
+} from "@lcode/shared";
 
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
@@ -41,7 +46,7 @@ export function getLspOperationLabel(
   return intl.formatMessage({ id: `chat.toolCall.lsp.${operation ?? "query"}` });
 }
 
-export function readLspResult(input: unknown, output: unknown): LspResult | undefined {
+export function readLspResult(input: unknown, output: unknown): LspToolResult | undefined {
   if (typeof output !== "string" || output.length > 65536) return;
   let parsed: unknown;
   try {
@@ -49,7 +54,19 @@ export function readLspResult(input: unknown, output: unknown): LspResult | unde
   } catch {
     return;
   }
-  const result = lspResultSchema.safeParse(parsed).data;
+  const result = lspToolResultSchema.safeParse(parsed).data;
   if (!result || result.operation !== readOperation(input)) return;
+  if (result.additionalResults) {
+    const queries =
+      input && typeof input === "object" && "additional_queries" in input
+        ? input.additional_queries
+        : undefined;
+    if (
+      !Array.isArray(queries) ||
+      queries.length !== result.additionalResults.length ||
+      result.additionalResults.some((item, i) => item.operation !== readOperation(queries[i]))
+    )
+      return;
+  }
   return result;
 }

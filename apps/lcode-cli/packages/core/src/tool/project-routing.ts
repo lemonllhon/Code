@@ -230,11 +230,18 @@ export function createProjectToolRouting(options: {
     });
     existing = {
       lsp: {
-        async query({ operation, filePath, position }, opts) {
+        async query({ operation, filePath, position, includeSourceHash }, opts) {
           const value = await invoke(
             "lsp",
             "query",
-            [{ operation, filePath, position }],
+            [
+              {
+                operation,
+                filePath,
+                position,
+                ...(includeSourceHash ? { includeSourceHash } : {}),
+              },
+            ],
             opts?.signal,
           );
           opts?.signal?.throwIfAborted();

@@ -1,11 +1,13 @@
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { freemem, totalmem } from "node:os";
 import type { LspManager, LspQuery } from "@lcode/contracts";
-import type { LspOperation, LspResult } from "@lcode/shared";
+import type { LspResult } from "@lcode/shared";
+import { createHash } from "node:crypto";
 import type { InstalledLspServer } from "./server.js";
 export type { InstalledLspServer } from "./server.js";
 import { LanguageConnection } from "./connection.js";
-import { isRecord, LspError, malformed, readSource, translateResult } from "./documents.js";
+import { LspError, readSource } from "./documents.js";
+import { initialize, queryDocument } from "./query-document.js";
 
 const MAX_SERVERS = 2;
 const MAX_WAITING = 8;
@@ -13,18 +15,7 @@ const IDLE_MS = 300_000;
 const HEAVY_IDLE_MS = 120_000;
 const PRESSURE_CHECK_MS = 30_000;
 const lowMemory = () => freemem() < Math.min(512 * 1024 * 1024, totalmem() / 10);
-const INITIALIZE_MS = 15_000;
-const REQUEST_MS = 30_000;
 const TOOL_MS = 60_000;
-const operations: Record<LspOperation, { method: string; capability: string }> = {
-  goToDefinition: { method: "textDocument/definition", capability: "definitionProvider" },
-  goToImplementation: {
-    method: "textDocument/implementation",
-    capability: "implementationProvider",
-  },
-  findReferences: { method: "textDocument/references", capability: "referencesProvider" },
-  hover: { method: "textDocument/hover", capability: "hoverProvider" },
-};
 const unavailable = () =>
   new LspError(
     "unavailable",
@@ -34,51 +25,6 @@ const busy = () => new LspError("busy", "Language servers are busy. Try again la
 const changed = () =>
   new LspError("source_changed", "The workspace changed during navigation. Read the file again.");
 
-async function initialize(
-  connection: LanguageConnection,
-  signal: AbortSignal,
-  server: InstalledLspServer,
-) {
-  const { workspaceFolders } = connection;
-  const response = await connection.request(
-    "initialize",
-    {
-      processId: process.pid,
-      rootUri: workspaceFolders[0]!.uri,
-      workspaceFolders,
-      capabilities: {
-        general: { positionEncodings: ["utf-16"] },
-        ...(server.waitForRust ? { experimental: { serverStatusNotification: true } } : {}),
-        workspace: { configuration: true, workspaceFolders: true },
-        textDocument: {
-          definition: { linkSupport: true },
-          implementation: { linkSupport: true },
-          hover: { contentFormat: ["plaintext", "markdown"] },
-        },
-      },
-      initializationOptions: server.initializationOptions ?? {
-        disableAutomaticTypingAcquisition: true,
-        ...(server.tsserverPath
-          ? { tsserver: { path: server.tsserverPath, useSyntaxServer: "never" } }
-          : {}),
-      },
-    },
-    AbortSignal.any([signal, AbortSignal.timeout(INITIALIZE_MS)]),
-  );
-  if (!isRecord(response) || !isRecord(response.capabilities)) return malformed();
-  const caps = response.capabilities;
-  if (caps.positionEncoding !== undefined && caps.positionEncoding !== "utf-16")
-    throw new LspError("unsupported_encoding", "The server must support UTF-16 coordinates.");
-  const sync = caps.textDocumentSync;
-  if (sync !== 1 && sync !== 2 && !(isRecord(sync) && sync.openClose === true))
-    throw new LspError(
-      "unsupported_operation",
-      "The server must support opening and closing documents.",
-    );
-  connection.notify("initialized", {});
-  return caps;
-}
-
 type Job = {
   request: LspQuery;
   signal: AbortSignal;
@@ -86,22 +32,6 @@ type Job = {
   reject: (error: unknown) => void;
   abort: () => void;
 };
-
-function excludeDeclarations(locations: unknown[], definition: unknown) {
-  const key = (location: unknown) => {
-    if (!isRecord(location)) return;
-    const range = location.targetSelectionRange ?? location.range;
-    if (!isRecord(range) || !isRecord(range.start)) return;
-    return JSON.stringify([
-      location.targetUri ?? location.uri,
-      range.start.line,
-      range.start.character,
-    ]);
-  };
-  const declarations = new Set((Array.isArray(definition) ? definition : [definition]).map(key));
-  declarations.delete(undefined);
-  return locations.filter((item) => !declarations.has(key(item)));
-}
 
 class ServerSlot {
   private connection?: LanguageConnection;
@@ -208,53 +138,17 @@ class ServerSlot {
         }
         signal.throwIfAborted();
         if (generation !== this.generation) throw changed();
-        const { method, capability } = operations[request.operation];
-        if (this.capabilities[capability] !== true && !isRecord(this.capabilities[capability]))
-          throw new LspError(
-            "unsupported_operation",
-            "The selected language server does not support this operation.",
-          );
-        const { uri, text } = source;
-        const languageId = this.server.extensions[extname(request.filePath).toLowerCase()];
-        this.connection.notify("textDocument/didOpen", {
-          textDocument: { uri, text, languageId, version: ++this.version },
-        });
-        const connection = this.connection;
-        const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
-        const params = { textDocument: { uri }, position: request.position };
-        const basedpyright = this.server.basedpyright;
-        let value: unknown;
-        try {
-          if (this.server.waitForRust) await connection.waitForRust(deadline);
-          // basedpyright 在后台枚举项目。过早查询只返回当前文件，等当前版本分析完成后再查跨文件结果。
-          if (basedpyright && ["findReferences", "goToImplementation"].includes(request.operation))
-            await connection.waitForAnalysis(uri, this.version, deadline);
-          value = await connection.request(
-            method,
-            {
-              ...params,
-              ...(request.operation === "findReferences"
-                ? { context: { includeDeclaration: true } }
-                : {}),
-            },
-            deadline,
-          );
-          if (basedpyright && request.operation === "goToImplementation" && Array.isArray(value)) {
-            // 服务端将接口自身也视为可赋值类型，按语义定义位置排除声明，保留其他文件和同文件子类。
-            const definition = await connection.request(
-              "textDocument/definition",
-              params,
-              deadline,
-            );
-            value = excludeDeclarations(value, definition);
-          }
-        } finally {
-          if (!connection.failure)
-            connection.notify("textDocument/didClose", { textDocument: { uri } });
-        }
-        const output = await translateResult(request.operation, value, source.root, signal);
+        const output = await queryDocument(
+          this.connection,
+          this.capabilities,
+          this.server,
+          request,
+          source,
+          ++this.version,
+          signal,
+        );
         await this.validateSource(request, source, generation, signal);
-        return output;
+        return { ...output, sourceHash: createHash("sha256").update(source.text).digest("hex") };
       } catch (error) {
         if (
           error instanceof LspError &&

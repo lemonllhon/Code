@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { basename, relative } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { basename } from "node:path";
+import { pathToFileURL } from "node:url";
+import { DocumentAnalysis } from "./diagnostics.js";
 import { sectionSettings, type InstalledLspServer } from "./server.js";
 import { prepareBashProcessOwner, type BashProcessOwner } from "../exec/bash-process-owner.js";
 import { isRecord, LspError } from "./documents.js";
@@ -101,12 +102,7 @@ type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => 
 
 export class LanguageConnection {
   private nextId = 1;
-  private analysis?: {
-    uri: string;
-    version: number;
-    resolve(): void;
-    reject(reason: unknown): void;
-  };
+  private analysis?: DocumentAnalysis;
   private readonly pending = new Map<number, Pending>();
   private rustStatus?: string;
   private onRustStatus?: () => void;
@@ -134,6 +130,7 @@ export class LanguageConnection {
         child,
         owner,
         root,
+        Boolean(server.tsserverPath),
         server.settings,
         prepared?.cleanup,
       );
@@ -151,6 +148,7 @@ export class LanguageConnection {
     private readonly child: ChildProcessWithoutNullStreams,
     private readonly owner: BashProcessOwner,
     root: string,
+    readonly bundledTypeScript: boolean,
     private readonly settings?: InstalledLspServer["settings"],
     private readonly cleanup?: () => Promise<void>,
   ) {
@@ -179,25 +177,17 @@ export class LanguageConnection {
     if (this.failure) return;
     this.failure = error;
     this.onRustStatus?.();
-    this.analysis?.reject(error);
+    this.analysis?.close(error);
+    this.analysis = undefined;
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
     if (!this.stopping) void this.close().catch(() => {});
   }
 
   async waitForAnalysis(uri: string, version: number, signal: AbortSignal) {
-    signal.throwIfAborted();
     if (this.failure) throw this.failure;
-    const ready = Promise.withResolvers<void>();
-    this.analysis = { uri, version, resolve: ready.resolve, reject: ready.reject };
-    const abort = () => ready.reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    try {
-      await ready.promise;
-    } finally {
-      this.analysis = undefined;
-      signal.removeEventListener("abort", abort);
-    }
+    if (this.analysis?.uri !== uri || this.analysis.version !== version) throw protocolError();
+    return this.analysis.wait(signal);
   }
 
   async waitForRust(signal: AbortSignal) {
@@ -231,14 +221,8 @@ export class LanguageConnection {
       if (this.rustStatus) this.onRustStatus?.();
       return;
     }
-    if (method === "textDocument/publishDiagnostics" && this.analysis && isRecord(params)) {
-      if (
-        params.version === this.analysis.version &&
-        typeof params.uri === "string" &&
-        !relative(fileURLToPath(params.uri), fileURLToPath(this.analysis.uri))
-      ) {
-        this.analysis.resolve();
-      }
+    if (method === "textDocument/publishDiagnostics" && id === undefined) {
+      this.analysis?.publish(params);
       return;
     }
     if (typeof method === "string") {
@@ -299,6 +283,21 @@ export class LanguageConnection {
   }
 
   notify(method: string, params?: unknown) {
+    // Rust 就绪前可能已推送诊断。只在 didOpen 与 didClose 之间保留本版本的最新通知。
+    if (method === "textDocument/didOpen") {
+      const doc = isRecord(params) && params.textDocument;
+      if (
+        this.analysis ||
+        !isRecord(doc) ||
+        typeof doc.uri !== "string" ||
+        typeof doc.version !== "number"
+      )
+        throw protocolError();
+      this.analysis = new DocumentAnalysis(doc.uri, doc.version);
+    } else if (method === "textDocument/didClose") {
+      this.analysis?.close(protocolError());
+      this.analysis = undefined;
+    }
     this.write({ method, params });
   }
 

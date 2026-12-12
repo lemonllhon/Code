@@ -4,7 +4,12 @@ import {
   LspInputJsonSchema,
   LspInputSchema,
 } from "@lcode/contracts";
-import { lspResultSchema, type LspResult } from "@lcode/shared";
+import {
+  lspResultSchema,
+  lspToolResultSchema,
+  type LspResult,
+  type LspToolResult,
+} from "@lcode/shared";
 import { resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 
@@ -19,7 +24,8 @@ const suggestions: Record<string, string> = {
 };
 
 const lspHandler: ToolHandler = async (input, context) => {
-  const { operation, file_path, line, character } = LspInputSchema.parse(input);
+  const params = LspInputSchema.parse(input);
+  const { operation, file_path, additional_queries = [], compact } = params;
   const {
     workingDirectory,
     workspaceRoot,
@@ -36,26 +42,75 @@ const lspHandler: ToolHandler = async (input, context) => {
   try {
     signal.throwIfAborted();
     if (!context.lspPort) throw Object.assign(new Error(), { code: "unavailable" });
-    const response = await context.lspPort.query(
-      {
-        operation,
-        filePath,
-        workspaceRoot,
-        workspaceIdentity,
-        remoteSessionId,
-        position: { line: line - 1, character: character - 1 },
-      },
-      { signal, trace: context.traceContext },
+    const port = context.lspPort;
+    const seen = new Map<string, LspResult>();
+    let sourceHash: string | undefined;
+    const query = async ({
+      operation,
+      line = 1,
+      character = 1,
+    }: Pick<typeof params, "operation" | "line" | "character">) => {
+      signal.throwIfAborted();
+      const key = [operation, line, character].join(":");
+      const cached = seen.get(key);
+      if (cached) return cached;
+      const response = await port.query(
+        {
+          operation,
+          filePath,
+          ...(additional_queries.length ? { includeSourceHash: true as const } : {}),
+          workspaceRoot,
+          workspaceIdentity,
+          remoteSessionId,
+          position:
+            operation === "diagnostics"
+              ? { line: 0, character: 0 }
+              : { line: line - 1, character: character - 1 },
+        },
+        { signal, trace: context.traceContext },
+      );
+      signal.throwIfAborted();
+      const result = lspResultSchema.safeParse(response);
+      if (
+        !result.success ||
+        result.data.operation !== operation ||
+        Buffer.byteLength(JSON.stringify(result.data)) > resultBytes
+      )
+        throw Object.assign(new Error(), { code: "malformed_response" });
+      // 旧目标没有摘要，仍可独立查询，但不能把多份未知版本组合成一个快照。
+      if (additional_queries.length && !result.data.sourceHash)
+        throw Object.assign(new Error(), { code: "unavailable" });
+      if (sourceHash && result.data.sourceHash !== sourceHash)
+        throw Object.assign(new Error(), { code: "source_changed" });
+      sourceHash = result.data.sourceHash;
+      delete result.data.sourceHash;
+      seen.set(key, result.data);
+      return result.data;
+    };
+    const first = await query(params);
+    const extra: NonNullable<LspToolResult["additionalResults"]> = [];
+    for (const next of additional_queries) {
+      try {
+        extra.push(await query(next));
+      } catch (error) {
+        signal.throwIfAborted();
+        const code = (error as { code?: unknown })?.code;
+        if (
+          code !== "unsupported_operation" &&
+          code !== "invalid_position" &&
+          code !== "busy" &&
+          code !== "timeout"
+        )
+          throw error;
+        extra.push({ operation: next.operation, error: code });
+      }
+    }
+    return fitResults(
+      { ...first, ...(extra.length ? { additionalResults: extra } : {}) },
+      resultBytes,
+      resultBytes,
+      compact,
     );
-    signal.throwIfAborted();
-    const result = lspResultSchema.safeParse(response);
-    if (
-      !result.success ||
-      result.data.operation !== operation ||
-      Buffer.byteLength(JSON.stringify(result.data)) > resultBytes
-    )
-      throw Object.assign(new Error(), { code: "malformed_response" });
-    return result.data;
   } catch (error) {
     const failure = error as { code?: unknown };
     const cancelled = signal.aborted || failure?.code === "cancelled";
@@ -78,34 +133,37 @@ const lspHandler: ToolHandler = async (input, context) => {
   }
 };
 
-function formatLspResult(output: unknown): string {
-  const parsed = lspResultSchema.safeParse(output);
-  if (!parsed.success) return typeof output === "string" ? output : "Invalid LSP result";
-  const result: LspResult = parsed.data;
-  // 会话投影复用模型文本。按完整位置或码点裁剪，保证回放时仍能解析同一份 JSON。
-  const fits = (text: string) => text.length <= 16000 && Buffer.byteLength(text) <= modelBytes;
-  const full = JSON.stringify(result);
-  if (fits(full)) return full;
-  result.status = "partial";
-  result.truncated = true;
-  if (!result.reasons?.includes("output_limit"))
-    result.reasons = [...(result.reasons ?? []), "output_limit"];
-  const text = result.hover ? Array.from(result.hover.text) : [];
-  const locations = result.locations ?? [];
-  const render = (length: number) => {
-    if (result.hover)
-      return JSON.stringify({
-        ...result,
-        hover: { ...result.hover, text: text.slice(0, length).join("") },
-      });
-    return JSON.stringify({
-      ...result,
-      locations: locations.slice(0, length),
-      omitted: result.omitted + locations.length - length,
-    });
+const compactRows = 12;
+const compactChars = 1024;
+function fitOne(result: LspResult, bytes: number, chars: number, compact: boolean): LspResult {
+  const fits = (item: LspResult) => {
+    const text = JSON.stringify(item);
+    return text.length <= chars && Buffer.byteLength(text) <= bytes;
   };
+  const count = result.diagnostics?.length ?? result.locations?.length ?? 0;
+  if (
+    (!compact || (count <= compactRows && (result.hover?.text.length ?? 0) <= compactChars)) &&
+    fits(result)
+  )
+    return result;
+  const text = result.hover ? Array.from(result.hover.text) : [];
+  const reasons = new Set(result.reasons);
+  reasons.add("output_limit");
+  const render = (length: number): LspResult => ({
+    ...result,
+    status: "partial",
+    truncated: true,
+    reasons: [...reasons],
+    omitted: result.omitted + (result.hover ? 0 : count - length),
+    ...(result.hover
+      ? { hover: { ...result.hover, text: text.slice(0, length).join("") } }
+      : result.diagnostics
+        ? { diagnostics: result.diagnostics.slice(0, length) }
+        : { locations: result.locations?.slice(0, length) }),
+  });
   let lo = 0,
-    hi = result.hover ? text.length : locations.length;
+    hi = result.hover ? text.length : count;
+  if (compact) hi = Math.min(hi, result.hover ? compactChars : compactRows);
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     if (fits(render(mid))) lo = mid;
@@ -114,13 +172,37 @@ function formatLspResult(output: unknown): string {
   return render(lo);
 }
 
+function fitResults(
+  { additionalResults, ...first }: LspToolResult,
+  bytes: number,
+  chars: number,
+  compact = false,
+): LspToolResult {
+  if (!additionalResults) return fitOne(first, bytes, chars, compact);
+  // 为每项保留独立预算，避免首个长悬停挤掉后续结果及其错误。
+  const count = additionalResults.length + 1;
+  const envelope = 64;
+  const fit = (item: LspResult) =>
+    fitOne(item, (bytes - envelope) / count, (chars - envelope) / count, compact);
+  return {
+    ...fit(first),
+    additionalResults: additionalResults.map((item) => ("error" in item ? item : fit(item))),
+  };
+}
+
+function formatLspResult(output: unknown): string {
+  const parsed = lspToolResultSchema.safeParse(output);
+  if (!parsed.success) return typeof output === "string" ? output : "Invalid LSP result";
+  return JSON.stringify(fitResults(parsed.data, modelBytes, 16000));
+}
+
 export const lspToolEntry: ToolEntry = {
   capability:
-    "Resolve definitions, references, implementations and inferred types at a source position",
+    "Find definitions, references, implementations, callers, type hierarchy, change impact and current diagnostics",
   metadata: {
     name: "LSP",
     description:
-      "Use a target workspace language server to resolve aliases, distinguish same-named symbols, locate implementations or inspect types. Use Read to locate a 1-based UTF-16 cursor. References include the declaration. Results reflect the server's project scope. Use Read before Edit. If unavailable, use Outline, Grep and Read on the same member.",
+      "Use diagnostics for current file errors without a cursor. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition to disambiguate aliases. References include the declaration. Use Read for 1-based UTF-16 positions and before Edit. Batch related symbols in the same file with additional_queries; compact limits output. Partial results are not exhaustive. If unsupported, use Outline, Grep and Read on the same member.",
     readOnly: true,
     destructive: false,
     concurrentSafe: true,
@@ -134,8 +216,8 @@ export const lspToolEntry: ToolEntry = {
   formatModelContent: formatLspResult,
   inputSchema: LspInputJsonSchema,
   runtimeInputSchema: LspInputSchema,
-  outputSchema: lspResultSchema.toJSONSchema(),
-  runtimeOutputSchema: lspResultSchema,
+  outputSchema: lspToolResultSchema.toJSONSchema(),
+  runtimeOutputSchema: lspToolResultSchema,
   permission: {
     permission: "read",
     reason: "Query symbols in a trusted workspace",

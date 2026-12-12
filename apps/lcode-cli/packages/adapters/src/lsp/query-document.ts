@@ -1,0 +1,145 @@
+import { extname } from "node:path";
+import type { LspQuery } from "@lcode/contracts";
+import type { LspResult } from "@lcode/shared";
+import type { LanguageConnection } from "./connection.js";
+import type { InstalledLspServer } from "./server.js";
+import {
+  isRecord,
+  LocationResults,
+  LspError,
+  malformed,
+  translateResult,
+  type readSource,
+} from "./documents.js";
+import { queryDiagnostics } from "./diagnostics.js";
+import { queryHierarchy } from "./hierarchy.js";
+
+const INITIALIZE_MS = 15_000;
+const REQUEST_MS = 30_000;
+const operations = {
+  goToDefinition: { method: "textDocument/definition", capability: "definitionProvider" },
+  goToImplementation: {
+    method: "textDocument/implementation",
+    capability: "implementationProvider",
+  },
+  findReferences: { method: "textDocument/references", capability: "referencesProvider" },
+  hover: { method: "textDocument/hover", capability: "hoverProvider" },
+};
+
+export async function initialize(
+  connection: LanguageConnection,
+  signal: AbortSignal,
+  server: InstalledLspServer,
+) {
+  const { workspaceFolders } = connection;
+  const response = await connection.request(
+    "initialize",
+    {
+      processId: process.pid,
+      rootUri: workspaceFolders[0]!.uri,
+      workspaceFolders,
+      capabilities: {
+        general: { positionEncodings: ["utf-16"] },
+        ...(server.waitForRust ? { experimental: { serverStatusNotification: true } } : {}),
+        workspace: { configuration: true, workspaceFolders: true },
+        textDocument: {
+          diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false },
+          publishDiagnostics: { versionSupport: true },
+          callHierarchy: { dynamicRegistration: false },
+          typeHierarchy: { dynamicRegistration: false },
+          definition: { linkSupport: true },
+          implementation: { linkSupport: true },
+          hover: { contentFormat: ["plaintext", "markdown"] },
+        },
+      },
+      initializationOptions: server.initializationOptions ?? {
+        disableAutomaticTypingAcquisition: true,
+        ...(server.tsserverPath
+          ? { tsserver: { path: server.tsserverPath, useSyntaxServer: "never" } }
+          : {}),
+      },
+    },
+    AbortSignal.any([signal, AbortSignal.timeout(INITIALIZE_MS)]),
+  );
+  if (!isRecord(response) || !isRecord(response.capabilities)) return malformed();
+  const caps = response.capabilities;
+  if (caps.positionEncoding !== undefined && caps.positionEncoding !== "utf-16")
+    throw new LspError("unsupported_encoding", "The server must support UTF-16 coordinates.");
+  const sync = caps.textDocumentSync;
+  if (sync !== 1 && sync !== 2 && !(isRecord(sync) && sync.openClose === true))
+    throw new LspError(
+      "unsupported_operation",
+      "The server must support opening and closing documents.",
+    );
+  connection.notify("initialized", {});
+  return caps;
+}
+
+function isDeclaration(definitions: unknown[]) {
+  const key = (location: unknown) => {
+    if (!isRecord(location)) return;
+    const range = location.targetSelectionRange ?? location.range;
+    if (!isRecord(range) || !isRecord(range.start)) return;
+    return JSON.stringify([
+      location.targetUri ?? location.uri,
+      range.start.line,
+      range.start.character,
+    ]);
+  };
+  const declarations = new Set(definitions.map(key));
+  declarations.delete(undefined);
+  return (item: unknown) => declarations.has(key(item));
+}
+
+export async function queryDocument(
+  connection: LanguageConnection,
+  caps: Record<string, unknown>,
+  server: InstalledLspServer,
+  request: LspQuery,
+  source: Awaited<ReturnType<typeof readSource>>,
+  version: number,
+  signal: AbortSignal,
+): Promise<LspResult> {
+  const { uri, text, root } = source;
+  const languageId = server.extensions[extname(request.filePath).toLowerCase()];
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
+  const { operation, position } = request;
+  connection.notify("textDocument/didOpen", { textDocument: { uri, text, languageId, version } });
+  try {
+    if (server.waitForRust) await connection.waitForRust(deadline);
+    if (operation === "diagnostics")
+      return await queryDiagnostics(connection, caps, uri, version, deadline);
+    if (server.basedpyright && operation !== "hover" && operation !== "goToDefinition")
+      await connection.waitForAnalysis(uri, version, deadline);
+    if (!(operation in operations))
+      return await queryHierarchy(connection, caps, request, uri, root, deadline);
+    const { method, capability } = operations[operation as keyof typeof operations];
+    if (caps[capability] !== true && !isRecord(caps[capability]))
+      throw new LspError(
+        "unsupported_operation",
+        "The selected language server does not support this operation.",
+      );
+    const params = { textDocument: { uri }, position };
+    const value = await connection.request(
+      method,
+      {
+        ...params,
+        ...(operation === "findReferences" ? { context: { includeDeclaration: true } } : {}),
+      },
+      deadline,
+    );
+    if (server.basedpyright && operation === "goToImplementation" && Array.isArray(value)) {
+      // basedpyright 将接口本身也视为可赋值类型，按定义位置排除声明。
+      const definition = await connection.request("textDocument/definition", params, deadline);
+      const results = new LocationResults(root, deadline);
+      const declarations = results.scan(Array.isArray(definition) ? definition : [definition]);
+      if (!results.canRequest() || results.reasons.has("request_limit"))
+        return results.finish(operation);
+      await results.navigation(value, false, undefined, isDeclaration(declarations));
+      return results.finish(operation);
+    }
+    return await translateResult(operation, value, root, deadline);
+  } finally {
+    if (!connection.failure) connection.notify("textDocument/didClose", { textDocument: { uri } });
+  }
+}

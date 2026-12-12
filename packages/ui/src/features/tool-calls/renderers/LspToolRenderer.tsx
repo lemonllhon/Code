@@ -17,7 +17,11 @@ type Intl = ReturnType<typeof useLCodeIntl>["intl"];
 
 function resultNotice(intl: Intl, result: LspResult | undefined) {
   if (!result) return intl.formatMessage({ id: "chat.toolCall.lsp.unreadable" });
-  if (result.status === "empty") return intl.formatMessage({ id: "chat.toolCall.lsp.empty" });
+  if (result.status === "empty")
+    return intl.formatMessage({
+      id:
+        result.operation === "diagnostics" ? "chat.toolCall.lsp.clean" : "chat.toolCall.lsp.empty",
+    });
   const messages: string[] = [];
   if (result.reasons?.includes("scope_filtered")) {
     messages.push(intl.formatMessage({ id: "chat.toolCall.lsp.filtered" }));
@@ -51,6 +55,63 @@ function failureLabel(intl: Intl, error: string | undefined) {
     default:
       return error;
   }
+}
+
+function ResultDetails({ result, intl }: { result: LspResult; intl: Intl }) {
+  const notice = resultNotice(intl, result);
+  const locations = result.locations;
+  return (
+    <>
+      {notice && <p>{notice}</p>}
+      {result.hover && (
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono">
+          {result.hover.text}
+        </pre>
+      )}
+      {result.diagnostics?.length ? (
+        <ul className="max-h-80 space-y-1 overflow-auto">
+          {result.diagnostics.map(({ range, severity, code, source, message }, i) => (
+            <li key={i}>
+              <span className="font-mono">
+                {range.start.line}:{range.start.character}
+              </span>{" "}
+              <span className={severity === 1 ? "text-destructive" : "text-foreground"}>
+                {intl.formatMessage({ id: "chat.toolCall.lsp.severity." + severity })}
+              </span>{" "}
+              {[source, code, message].filter(Boolean).join(" · ")}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {locations?.length ? (
+        <>
+          {result.operation === "impact" && (
+            <p>
+              {intl.formatMessage(
+                { id: "chat.toolCall.lsp.files" },
+                { count: new Set(locations.map((item) => item.file_path)).size },
+              )}
+            </p>
+          )}
+          <ul className="max-h-80 overflow-auto font-mono">
+            {locations.map(({ file_path, range, name, relation }) => {
+              const position = [file_path, range.start.line, range.start.character].join(":");
+              const kind =
+                relation === "implementation" || relation === "reference"
+                  ? intl.formatMessage({ id: "chat.toolCall.lsp." + relation })
+                  : undefined;
+              // 历史行没有可验证的成员身份，不把相对位置链接到当前设备。
+              return (
+                <li key={[position, range.end.line, range.end.character, relation].join(":")}>
+                  {[name, position, kind].filter(Boolean).join(" · ")}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
+    </>
+  );
 }
 
 export function LspToolCallBlock(context: ToolCallBlockRenderContext) {
@@ -90,23 +151,19 @@ export function LspToolCallBlock(context: ToolCallBlockRenderContext) {
           <div className="min-w-0 space-y-1 text-ui-sm text-foreground-subtle [overflow-wrap:anywhere]">
             {source && <div className="font-mono text-foreground-subtlest">{source}</div>}
             {failure && <p>{failure}</p>}
-            {notice && <p>{notice}</p>}
-            {result?.hover && (
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono">
-                {result.hover.text}
-              </pre>
-            )}
-            {result?.locations?.length ? (
-              <ul className="max-h-80 overflow-auto font-mono">
-                {result.locations.map(({ file_path, range }) => {
-                  const position = `${file_path}:${range.start.line}:${range.start.character}`;
-                  // 会话工具行缺少可核对成员归属的 workspaceIdentity，不能按相对路径跳到当前设备。
-                  return (
-                    <li key={`${position}:${range.end.line}:${range.end.character}`}>{position}</li>
-                  );
-                })}
-              </ul>
-            ) : null}
+            {result ? <ResultDetails result={result} intl={intl} /> : notice && <p>{notice}</p>}
+            {result?.additionalResults?.map((item, i) => (
+              <div key={i} className="space-y-1 pt-1">
+                <div className="font-medium text-foreground">
+                  {getLspOperationLabel(intl, item)}
+                </div>
+                {"error" in item ? (
+                  <p>{failureLabel(intl, item.error)}</p>
+                ) : (
+                  <ResultDetails result={item} intl={intl} />
+                )}
+              </div>
+            ))}
           </div>
         )}
       />

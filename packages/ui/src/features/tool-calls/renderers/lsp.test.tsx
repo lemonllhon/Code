@@ -22,12 +22,23 @@ function render(
     locale?: "en-US" | "zh-CN";
     status?: ToolCallRow["status"];
     expanded?: boolean;
+    additional?: LspOperation[];
     error?: string;
   } = {},
 ) {
   const operation = options.operation ?? "findReferences";
   const status = options.status ?? "success";
-  const input = { operation, file_path: "src/use.ts", line: 12, character: 19 };
+  const input = {
+    operation,
+    file_path: "src/use.ts",
+    line: 12,
+    character: 19,
+    additional_queries: options.additional?.map((operation) => ({
+      operation,
+      line: 12,
+      character: 19,
+    })),
+  };
   const result = { operation, status: "ok", omitted: 0, truncated: false, ...options.result };
   const row: ToolCallRow = {
     kind: "toolCall",
@@ -86,6 +97,48 @@ test("LSP restored tool rows show the requested operation and one-based location
       assert.match(html, /src\/服务\.ts:8:3/);
     }
   }
+});
+
+test("batch replay preserves per-operation failures and rejects unmatched results", () => {
+  const result = {
+    locations: [location],
+    additionalResults: [
+      {
+        operation: "diagnostics",
+        version: 1,
+        diagnostics: [],
+        status: "empty",
+        omitted: 0,
+        truncated: false,
+      },
+      { operation: "subtypes", error: "unsupported_operation" },
+    ],
+  };
+  const html = render({ additional: ["diagnostics", "subtypes"], result });
+  assert.match(html, /未报告诊断问题/);
+  assert.match(html, /语言服务器不支持此操作/);
+  assert.doesNotMatch(render({ additional: ["hover", "subtypes"], result }), /未报告诊断问题/);
+});
+
+test("semantic diagnostics and adjacent symbols survive replay as inert text", () => {
+  const diagnostics = [
+    { range: location.range, severity: 1, code: "TS2322", message: "Bad <img>" },
+  ];
+  const html = render({ operation: "diagnostics", result: { diagnostics, version: 3 } });
+  assert.match(html, /诊断/);
+  assert.match(html, /TS2322/);
+  assert.match(html, /Bad &lt;img&gt;/);
+  assert.match(
+    render({
+      operation: "incomingCalls",
+      result: { locations: [{ ...location, name: "runTask", relation: "caller" }] },
+    }),
+    /runTask/,
+  );
+  assert.match(
+    render({ operation: "impact", locale: "en-US", result: { locations: [location] } }),
+    /Impact/,
+  );
 });
 
 test("LSP hover is inert plain text and never creates links or loads resources", () => {

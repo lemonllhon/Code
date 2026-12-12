@@ -6,6 +6,7 @@ import type { LspQuery } from "@lcode/contracts";
 import type { LspResult } from "@lcode/shared";
 
 const MAX_SOURCE_BYTES = 4_000_000;
+const MAX_SCAN_ITEMS = 2_048;
 const MAX_LOCATIONS = 100;
 const MAX_RESULT_BYTES = 64 * 1024;
 const METADATA_RESERVE = 1024;
@@ -124,7 +125,7 @@ function position(value: unknown) {
   return { line: line + 1, character: character + 1 };
 }
 
-function range(value: unknown) {
+export function range(value: unknown) {
   if (!isRecord(value)) return malformed();
   const start = position(value.start),
     end = position(value.end);
@@ -147,8 +148,12 @@ function hoverText(value: unknown): string {
 function hoverResult(value: unknown): LspResult {
   if (value !== null && !isRecord(value)) return malformed();
   const contents = value?.contents;
+  const scanLimit = Array.isArray(contents) && contents.length > MAX_SCAN_ITEMS;
   const raw = value
-    ? (Array.isArray(contents) ? contents.map(hoverText).join("\n\n") : hoverText(contents)).trim()
+    ? (Array.isArray(contents)
+        ? contents.slice(0, MAX_SCAN_ITEMS).map(hoverText).join("\n\n")
+        : hoverText(contents)
+      ).trim()
     : "";
   // JDT LS 在签名后附带目标机的工作区名和绝对源码链接，不能把这些信息带入会话。
   const text = raw
@@ -157,12 +162,17 @@ function hoverResult(value: unknown): LspResult {
     .join("\n")
     .trim();
   const base = { operation: "hover" as const, omitted: 0 };
-  if (!text) return { ...base, status: "empty", hover: null, truncated: false };
+  if (!text && !scanLimit) return { ...base, status: "empty", hover: null, truncated: false };
   let rendered = text.slice(0, MAX_HOVER_CHARS);
   while (Buffer.byteLength(JSON.stringify(rendered)) > MAX_RESULT_BYTES - METADATA_RESERVE)
     rendered = rendered.slice(0, Math.floor(rendered.length * 0.8));
-  const truncated = rendered.length < text.length;
-  if (truncated) rendered = rendered.replace(/[\uD800-\uDBFF]$/u, "");
+  const reasons: NonNullable<LspResult["reasons"]> = [];
+  if (scanLimit) reasons.push("request_limit");
+  if (rendered.length < text.length) {
+    reasons.push("output_limit");
+    rendered = rendered.replace(/[\uD800-\uDBFF]$/u, "");
+  }
+  const truncated = reasons.length > 0;
   const hover = {
     text: rendered,
     ...(value?.range !== undefined ? { range: range(value.range) } : {}),
@@ -170,9 +180,9 @@ function hoverResult(value: unknown): LspResult {
   return {
     ...base,
     status: truncated ? "partial" : "ok",
-    hover,
+    hover: text ? hover : null,
     truncated,
-    ...(truncated ? { reasons: ["output_limit"] } : {}),
+    ...(truncated ? { reasons } : {}),
   };
 }
 
@@ -197,58 +207,118 @@ export async function translateResult(
   root: string,
   signal: AbortSignal,
 ): Promise<LspResult> {
+  signal.throwIfAborted();
   if (operation === "hover") return hoverResult(value);
-  if (operation === "findReferences" && value !== null && !Array.isArray(value)) return malformed();
-  const raw = value === null ? [] : Array.isArray(value) ? value : [value];
-  const paths = new Map<string, string | undefined>();
-  const unique = new Map<string, NonNullable<LspResult["locations"]>[number]>();
-  const reasons = new Set<NonNullable<LspResult["reasons"]>[number]>();
-  for (const item of raw) {
-    signal.throwIfAborted();
-    if (!isRecord(item)) return malformed();
-    const link = "targetUri" in item;
-    if (link && (operation === "findReferences" || !Array.isArray(value))) return malformed();
-    const uri = link ? item.targetUri : item.uri;
+  const results = new LocationResults(root, signal);
+  await results.navigation(value, operation === "findReferences");
+  return results.finish(operation);
+}
+
+type Location = NonNullable<LspResult["locations"]>[number];
+
+/** 单次查询的所有响应共用预算；只限制最终位置数仍会无界处理重复项和根外项。 */
+export class LocationResults {
+  readonly reasons = new Set<NonNullable<LspResult["reasons"]>[number]>();
+  private readonly paths = new Map<string, string | undefined>();
+  private readonly unique = new Map<string, Location>();
+  private remaining = MAX_SCAN_ITEMS;
+
+  constructor(
+    private readonly root: string,
+    private readonly signal: AbortSignal,
+  ) {}
+
+  canRequest() {
+    this.signal.throwIfAborted();
+    if (this.remaining > 0) return true;
+    this.reasons.add("request_limit");
+    return false;
+  }
+
+  scan(items: unknown[]) {
+    this.signal.throwIfAborted();
+    if (items.length > this.remaining) this.reasons.add("request_limit");
+    const batch = items.slice(0, this.remaining);
+    this.remaining -= batch.length;
+    return batch;
+  }
+
+  async resolve(uri: unknown, rawRange: unknown) {
+    this.signal.throwIfAborted();
     if (typeof uri !== "string") return malformed();
-    const span = range(link ? item.targetSelectionRange : item.range);
-    if (!paths.has(uri)) paths.set(uri, await locationPath(root, uri));
-    const file_path = paths.get(uri);
+    const span = range(rawRange);
+    if (!this.paths.has(uri)) {
+      this.paths.set(uri, await locationPath(this.root, uri));
+      this.signal.throwIfAborted();
+    }
+    const file_path = this.paths.get(uri);
     if (!file_path) {
-      reasons.add("scope_filtered");
-      continue;
+      this.reasons.add("scope_filtered");
+      return;
     }
-    const entry = { file_path, range: span };
-    unique.set(JSON.stringify(entry), entry);
+    return { file_path, range: span };
   }
-  const ordered = [...unique.values()].sort(
-    (a, b) =>
-      a.file_path.localeCompare(b.file_path) ||
-      a.range.start.line - b.range.start.line ||
-      a.range.start.character - b.range.start.character ||
-      a.range.end.line - b.range.end.line ||
-      a.range.end.character - b.range.end.character,
-  );
-  const locations: typeof ordered = [];
-  let bytes = METADATA_RESERVE;
-  for (const location of ordered) {
-    if (locations.length >= MAX_LOCATIONS) {
-      reasons.add("location_limit");
-      break;
-    }
-    bytes += Buffer.byteLength(JSON.stringify(location)) + 1;
-    if (bytes > MAX_RESULT_BYTES) {
-      reasons.add("output_limit");
-      break;
-    }
-    locations.push(location);
+
+  add(location: Location) {
+    const { file_path, range, relation } = location;
+    // 层级与影响范围按符号起点合并；后查的实现取代普通引用。原导航仍按完整区间去重。
+    const key = JSON.stringify([file_path, relation ? range.start : range]);
+    this.unique.set(key, location);
   }
-  const omitted = ordered.length - locations.length;
-  return {
-    operation,
-    status: reasons.size ? "partial" : locations.length ? "ok" : "empty",
-    locations,
-    truncated: omitted > 0,
-    omitted,
-    ...(reasons.size ? { reasons: [...reasons] } : {}),
-  };
+
+  async navigation(
+    value: unknown,
+    references: boolean,
+    relation?: "reference" | "implementation",
+    exclude?: (item: unknown) => boolean,
+  ) {
+    if (references && value !== null && !Array.isArray(value)) return malformed();
+    const raw = value === null ? [] : Array.isArray(value) ? value : [value];
+    for (const item of this.scan(raw)) {
+      if (!isRecord(item)) return malformed();
+      if (exclude?.(item)) continue;
+      const link = "targetUri" in item;
+      if (link && (references || !Array.isArray(value))) return malformed();
+      const location = link
+        ? await this.resolve(item.targetUri, item.targetSelectionRange)
+        : await this.resolve(item.uri, item.range);
+      if (location) this.add(relation ? { ...location, relation } : location);
+    }
+  }
+
+  finish(operation: LspQuery["operation"]): LspResult {
+    this.signal.throwIfAborted();
+    const { unique, reasons } = this;
+    const ordered = [...unique.values()].sort(
+      (a, b) =>
+        a.file_path.localeCompare(b.file_path) ||
+        a.range.start.line - b.range.start.line ||
+        a.range.start.character - b.range.start.character ||
+        a.range.end.line - b.range.end.line ||
+        a.range.end.character - b.range.end.character,
+    );
+    const locations: typeof ordered = [];
+    let bytes = METADATA_RESERVE;
+    for (const location of ordered) {
+      if (locations.length >= MAX_LOCATIONS) {
+        reasons.add("location_limit");
+        break;
+      }
+      bytes += Buffer.byteLength(JSON.stringify(location)) + 1;
+      if (bytes > MAX_RESULT_BYTES) {
+        reasons.add("output_limit");
+        break;
+      }
+      locations.push(location);
+    }
+    const omitted = ordered.length - locations.length;
+    return {
+      operation,
+      status: reasons.size ? "partial" : locations.length ? "ok" : "empty",
+      locations,
+      truncated: omitted > 0 || reasons.has("request_limit"),
+      omitted,
+      ...(reasons.size ? { reasons: [...reasons] } : {}),
+    };
+  }
 }

@@ -524,6 +524,41 @@ test("LSP uses only the selected target and rejects stale replies", async () => 
   );
 });
 
+test("LSP requests source identity only for revision-bound navigation", async () => {
+  const snapshot = fixture();
+  const routing = createProjectToolRouting({
+    ownerId: "lsp-batch",
+    snapshot: () => snapshot,
+    call: async ({ operation }) => {
+      assert.deepEqual(operation.args, [
+        {
+          operation: "hover",
+          filePath: "a.ts",
+          position: { line: 0, character: 0 },
+          includeSourceHash: true,
+        },
+      ]);
+      return {
+        operation: "hover",
+        hover: null,
+        status: "empty",
+        omitted: 0,
+        truncated: false,
+        sourceHash: "a".repeat(64),
+      };
+    },
+  });
+  const port = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  const output = await port.query({
+    operation: "hover",
+    filePath: "a.ts",
+    position: { line: 0, character: 0 },
+    workspaceRoot: "/app",
+    includeSourceHash: true,
+  });
+  assert.equal(output.sourceHash, "a".repeat(64));
+});
+
 test("same project route observes target LSP grants and revocations on the next probe", async () => {
   const snapshot = fixture();
   let enabled = false;

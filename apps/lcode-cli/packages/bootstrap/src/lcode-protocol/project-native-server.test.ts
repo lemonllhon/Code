@@ -160,6 +160,64 @@ test("LSP wire denies unknown fields and never trusts caller-provided roots", as
   await server.close();
 });
 
+test("legacy navigation preserves the v1 response shape and bounded reasons", async () => {
+  const server = new ProjectNativeServer(undefined, async () => ({
+    extensionsFor: () => [".ts"],
+    invalidate() {},
+    async close() {},
+    async query() {
+      return {
+        operation: "findReferences",
+        status: "partial",
+        locations: [],
+        sourceHash: "a".repeat(64),
+        truncated: true,
+        omitted: 0,
+        reasons: ["request_limit"],
+      };
+    },
+  }));
+  const call = (extra: Record<string, unknown>) =>
+    server.call({
+      workspace: { workspacePath: process.cwd(), workspaceKey: process.cwd() },
+      request: {
+        ownerId: "old",
+        routeToken: "a",
+        callId: crypto.randomUUID(),
+        operation: {
+          port: "lsp",
+          method: "query",
+          args: [
+            {
+              operation: "findReferences",
+              filePath: "a.ts",
+              position: { line: 0, character: 0 },
+              ...extra,
+            },
+          ],
+        },
+      },
+    });
+  try {
+    const base = {
+      operation: "findReferences",
+      status: "partial",
+      locations: [],
+      omitted: 0,
+      truncated: true,
+    };
+    assert.deepEqual(await call({}), { ...base, reasons: ["location_limit"] });
+    assert.deepEqual(await call({ includeSourceHash: true }), {
+      ...base,
+      reasons: ["request_limit"],
+      sourceHash: "a".repeat(64),
+    });
+    await assert.rejects(call({ includeSourceHash: "yes" }));
+  } finally {
+    await server.close();
+  }
+});
+
 test("LSP uses target identity, coalesces capability loading and drops cancelled completions", async () => {
   let loads = 0,
     closes = 0;

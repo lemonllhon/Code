@@ -5,6 +5,12 @@ export const lspOperations = [
   "findReferences",
   "goToImplementation",
   "hover",
+  "diagnostics",
+  "incomingCalls",
+  "outgoingCalls",
+  "supertypes",
+  "subtypes",
+  "impact",
 ] as const;
 export const lspOperationSchema = z.enum(lspOperations);
 export type LspOperation = z.infer<typeof lspOperationSchema>;
@@ -17,6 +23,7 @@ export const lspServerSchema = z.strictObject({
 export type LspServer = z.infer<typeof lspServerSchema>;
 export const lspQuerySchema = z.strictObject({
   operation: lspOperationSchema,
+  includeSourceHash: z.literal(true).optional(),
   filePath: z.string().min(1).max(32768),
   position: z.strictObject({ line: z.int().nonnegative(), character: z.int().nonnegative() }),
 });
@@ -35,14 +42,33 @@ export function isRelativeLspPath(path: string) {
   return !/^(?:[a-z][a-z\d+.-]*:|[/\\])/iu.test(path) && !path.split(/[/\\]/u).includes("..");
 }
 
+const diagnostic = z.strictObject({
+  range,
+  severity: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  message: z.string().max(1024),
+  source: z.string().max(80).optional(),
+  code: z.string().max(80).optional(),
+});
+export type LspDiagnostic = z.infer<typeof diagnostic>;
+
 export const lspResultSchema = z
   .strictObject({
     operation: lspOperationSchema,
+    sourceHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    version: z.int().positive().optional(),
+    diagnostics: z.array(diagnostic).max(50).optional(),
     status: z.enum(["ok", "empty", "partial"]),
     locations: z
       .array(
         z.strictObject({
           file_path: z.string().min(1).max(32768).refine(isRelativeLspPath),
+          name: z.string().max(256).optional(),
+          relation: z
+            .enum(["caller", "callee", "supertype", "subtype", "reference", "implementation"])
+            .optional(),
           range,
         }),
       )
@@ -55,18 +81,58 @@ export const lspResultSchema = z
     truncated: z.boolean(),
     omitted: z.int().nonnegative(),
     reasons: z
-      .array(z.enum(["output_limit", "location_limit", "scope_filtered"]))
-      .max(3)
+      .array(
+        z.enum([
+          "output_limit",
+          "location_limit",
+          "scope_filtered",
+          "request_limit",
+          "unsupported",
+        ]),
+      )
+      .max(5)
       .optional(),
   })
-  .refine(({ status, locations, hover, truncated, omitted, reasons }) => {
+  .refine(({ status, locations, diagnostics, hover, truncated, omitted, reasons }) => {
     if (status === "partial") return true;
-    const found = Boolean(locations?.length || hover?.text);
+    const found = Boolean(locations?.length || hover?.text || diagnostics?.length);
     return !truncated && omitted === 0 && !reasons?.length && (status === "ok") === found;
   })
-  .refine((value) =>
-    value.operation === "hover"
+  .refine((value) => {
+    if (value.operation === "diagnostics")
+      return (
+        value.version !== undefined &&
+        value.diagnostics !== undefined &&
+        value.locations === undefined &&
+        value.hover === undefined
+      );
+    if (value.diagnostics !== undefined || value.version !== undefined) return false;
+    return value.operation === "hover"
       ? value.hover !== undefined && value.locations === undefined
-      : value.locations !== undefined && value.hover === undefined,
-  );
+      : value.locations !== undefined && value.hover === undefined;
+  });
 export type LspResult = z.infer<typeof lspResultSchema>;
+
+// 批量组合仅存在于工具响应中，原生端口不接受嵌套查询结果。
+export const lspToolResultSchema = lspResultSchema.safeExtend({
+  additionalResults: z
+    .array(
+      z.union([
+        lspResultSchema,
+        z.strictObject({
+          operation: lspOperationSchema,
+          error: z.enum([
+            "unsupported_operation",
+            "invalid_position",
+            "unavailable",
+            "timeout",
+            "busy",
+          ]),
+        }),
+      ]),
+    )
+    .min(1)
+    .max(7)
+    .optional(),
+});
+export type LspToolResult = z.infer<typeof lspToolResultSchema>;

@@ -8,6 +8,129 @@ import { createToolRegistry } from "../registry.js";
 import { registerBuiltInTools } from "./index.js";
 import type { ToolExecutionContext } from "../types.js";
 
+test("LSP batches only within one approved path, reuses duplicate positions and reports unsupported items", async () => {
+  const calls: string[] = [];
+  const context = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    abortSignal: new AbortController().signal,
+    lspPort: {
+      async query({ operation, filePath }: { operation: string; filePath: string }) {
+        assert.ok(filePath.endsWith("a.ts"));
+        calls.push(operation);
+        if (operation === "incomingCalls")
+          throw Object.assign(new Error(), { code: "unsupported_operation" });
+        return {
+          status: "ok",
+          operation,
+          sourceHash: "a".repeat(64),
+          hover: { text: "abc".repeat(2000) },
+          omitted: 0,
+          truncated: false,
+        };
+      },
+    },
+  } as unknown as ToolExecutionContext;
+  const query = { operation: "hover", line: 1, character: 1 };
+  const input = {
+    ...query,
+    file_path: "a.ts",
+    compact: true,
+    additional_queries: [query, { ...query, operation: "incomingCalls" }],
+  };
+  const result = await lspToolEntry.handler(input, context);
+  assert.deepEqual(calls, ["hover", "incomingCalls"]);
+  const rendered = lspToolEntry.formatModelContent!(result);
+  assert.equal(typeof rendered, "string");
+  const output = JSON.parse(String(rendered));
+  assert.ok(output.hover.text.length <= 1024 && output.truncated);
+  assert.equal(output.additionalResults[0].hover.text, output.hover.text);
+  assert.equal(output.additionalResults[1].error, "unsupported_operation");
+  for (const invalid of [[{ ...query, file_path: "b.ts" }], Array(8).fill(query)])
+    await assert.rejects(async () =>
+      lspToolEntry.handler({ ...input, additional_queries: invalid }, context),
+    );
+  assert.equal(calls.length, 2);
+  const legacy = {
+    ...context,
+    lspPort: {
+      async query() {
+        return {
+          operation: "hover" as const,
+          status: "ok" as const,
+          hover: { text: "legacy" },
+          omitted: 0,
+          truncated: false,
+        };
+      },
+    },
+  };
+  await assert.rejects(async () => lspToolEntry.handler(input, legacy), /unavailable/);
+  assert.ok(await lspToolEntry.handler({ ...query, file_path: "a.ts" }, legacy));
+});
+
+test("diagnostics need no cursor, preserve the model budget and reject mismatched versions", async () => {
+  const point = { line: 1, character: 1 };
+  const diagnostics = Array.from({ length: 30 }, () => ({
+    range: { start: point, end: point },
+    severity: 1,
+    message: "中文".repeat(250),
+  }));
+  const context = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    abortSignal: new AbortController().signal,
+    lspPort: {
+      async query({ position }: { position: unknown }) {
+        assert.deepEqual(position, { line: 0, character: 0 });
+        return {
+          operation: "diagnostics",
+          status: "ok",
+          version: 1,
+          sourceHash: "a".repeat(64),
+          diagnostics,
+          truncated: false,
+          omitted: 0,
+        };
+      },
+    },
+  } as unknown as ToolExecutionContext;
+  const result = await lspToolEntry.handler(
+    { operation: "diagnostics", file_path: "a.ts" },
+    context,
+  );
+  const text = String(lspToolEntry.formatModelContent!(result));
+  assert.ok(Buffer.byteLength(text) <= 20480);
+  const out = JSON.parse(text);
+  assert.equal(out.status, "partial");
+  assert.equal(out.diagnostics.length + out.omitted, 30);
+  assert.ok(out.diagnostics.length > 0);
+  let index = 0;
+  const query = { operation: "hover", line: 1, character: 1 };
+  await assert.rejects(
+    async () =>
+      lspToolEntry.handler(
+        { ...query, file_path: "a.ts", additional_queries: [{ ...query, line: 2 }] },
+        {
+          ...context,
+          lspPort: {
+            async query() {
+              return {
+                operation: "hover",
+                status: "ok",
+                hover: { text: "x" },
+                sourceHash: String(++index).repeat(64),
+                truncated: false,
+                omitted: 0,
+              };
+            },
+          },
+        },
+      ),
+    /source_changed/,
+  );
+});
+
 test("LSP registration follows the runtime capability and tool policy", () => {
   const registry = createToolRegistry();
   registerBuiltInTools(registry);

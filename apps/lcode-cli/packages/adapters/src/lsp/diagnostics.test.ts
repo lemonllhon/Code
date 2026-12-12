@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
+import { LanguageConnection } from "./connection.js";
+import { queryDiagnostics } from "./diagnostics.js";
+
+const uri = pathToFileURL(join(tmpdir(), "文件 name.ts")).href;
+const item = {
+  range: { start: { line: 1, character: 2 }, end: { line: 1, character: 7 } },
+  message: "Type mismatch",
+  code: 2322,
+  source: "ts",
+};
+const pull = { diagnosticProvider: { identifier: "fixture" } };
+const tsCaps = { executeCommandProvider: { commands: ["typescript.tsserverRequest"] } };
+const signal = new AbortController().signal;
+
+function report(value: unknown, caps: Record<string, unknown> = pull) {
+  const connection = {
+    async request(method: string, params: unknown, current: AbortSignal) {
+      assert.equal(method, "textDocument/diagnostic");
+      assert.deepEqual(params, { textDocument: { uri }, identifier: "fixture" });
+      assert.equal(current, signal);
+      return value;
+    },
+    bundledTypeScript: true,
+  } as LanguageConnection;
+  return queryDiagnostics(connection, caps, uri, 7, signal);
+}
+
+test("full document pull wins over extensions and excludes related documents and opaque data", async () => {
+  const result = await report(
+    {
+      kind: "full",
+      items: [{ ...item, data: "private", relatedInformation: [{ uri }] }],
+      relatedDocuments: { [uri]: { kind: "full", items: [item] } },
+    },
+    { ...pull, ...tsCaps },
+  );
+  assert.deepEqual(result, {
+    operation: "diagnostics",
+    version: 7,
+    status: "ok",
+    omitted: 0,
+    truncated: false,
+    diagnostics: [
+      {
+        range: { start: { line: 2, character: 3 }, end: { line: 2, character: 8 } },
+        severity: 1,
+        message: item.message,
+        code: "2322",
+        source: "ts",
+      },
+    ],
+  });
+  assert.equal((await report({ kind: "full", items: [] })).status, "empty");
+});
+
+test("missing reports, unchanged without a previous result and malformed diagnostics never mean clean", async () => {
+  for (const bad of [null, {}, { kind: "unchanged", resultId: "old", items: [] }, { kind: "full" }])
+    await assert.rejects(report(bad), { code: "malformed_response" });
+  for (const bad of [
+    { severity: 0 },
+    { severity: 1.5 },
+    { severity: 5 },
+    { message: "" },
+    { source: 1 },
+    { message: {} },
+    { code: [] },
+    { range: { start: item.range.end, end: item.range.start } },
+    { range: { start: { line: -1, character: 0 }, end: item.range.end } },
+  ])
+    await assert.rejects(report({ kind: "full", items: [{ ...item, ...bad }] }), {
+      code: "malformed_response",
+    });
+});
+
+test("absolute paths in message, code and source never leave the target host", async () => {
+  const result = await report({
+    kind: "full",
+    items: [
+      {
+        ...item,
+        message: "See file:///private/f.ts",
+        source: String.raw`C:\private folder\a`,
+        code: "/home/private",
+      },
+      { ...item, message: String.raw`Invalid: \\host\private\item.ts` },
+      { ...item, message: "Cannot import from /private/project name/f.ts" },
+    ],
+  });
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.reasons, ["scope_filtered"]);
+  assert.equal(result.truncated, false);
+  assert.doesNotMatch(JSON.stringify(result), /private|file:|host|folder|project name/u);
+});
+
+test("diagnostics bound fields, count and serialized bytes including JSON escaping", async () => {
+  const count = await report({ kind: "full", items: Array(52).fill(item) });
+  assert.equal(count.diagnostics?.length, 50);
+  assert.equal(count.omitted, 2);
+  assert.deepEqual(count.reasons, ["location_limit"]);
+  const long = "x" + "\u{1F30F}".repeat(600);
+  const result = await report({
+    kind: "full",
+    items: [
+      { ...item, severity: 4, message: long, code: long, source: long },
+      ...Array(49).fill({ ...item, message: '中文"'.repeat(340) }),
+    ],
+  });
+  const first = result.diagnostics![0]!;
+  assert.equal(first.severity, 4);
+  assert.equal(first.message.length, 1023);
+  assert.equal(first.code?.length, 79);
+  assert.equal(first.source?.length, 79);
+  assert.equal(result.status, "partial");
+  assert.equal(result.truncated, true);
+  assert.deepEqual(result.reasons, ["output_limit"]);
+  assert.ok(result.omitted > 0);
+  assert.equal(result.diagnostics!.length + result.omitted, 50);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 64 * 1024);
+});
+
+test("the bundled TypeScript extension cannot turn a failed phase into a clean report", async () => {
+  const phases: string[] = [];
+  const connection = {
+    bundledTypeScript: true,
+    async request(method: string, params: { command: string; arguments: [string] }) {
+      assert.equal(method, "workspace/executeCommand");
+      assert.equal(params.command, "typescript.tsserverRequest");
+      const [command] = params.arguments;
+      phases.push(command);
+      return { command, type: "response", success: phases.length === 1, body: [] };
+    },
+  } as unknown as LanguageConnection;
+  await assert.rejects(queryDiagnostics(connection, tsCaps, uri, 3, signal), {
+    code: "server_error",
+  });
+  assert.deepEqual(phases, ["syntacticDiagnosticsSync", "semanticDiagnosticsSync"]);
+});
+
+// 每次请求先发指定的通知，再回同 ID 作为屏障，不靠 sleep 猜测处理顺序。
+const server = String.raw`
+let bytes = Buffer.alloc(0);
+function send(message) {
+  const body = JSON.stringify({jsonrpc:"2.0", ...message});
+  process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\r\n\r\n" + body);
+}
+process.stdin.on("data", chunk => {
+  bytes = Buffer.concat([bytes, chunk]);
+  for (;;) {
+    const start = bytes.indexOf("\r\n\r\n") + 4;
+    if (start < 4) return;
+    const size = Number(/Content-Length: (\d+)/.exec(bytes.toString("ascii", 0, start))[1]);
+    if (bytes.length < start + size) return;
+    const {id, method, params} = JSON.parse(bytes.toString("utf8", start, start + size));
+    bytes = bytes.subarray(start + size);
+    if (method === "exit" || method === "stop") process.exit(0);
+    if (method === "publish") for (const report of params)
+      send({method:"textDocument/publishDiagnostics", params:report});
+    if (id !== undefined) send({id, result:null});
+  }
+});`;
+
+async function fixture(t: TestContext) {
+  const deadline = AbortSignal.timeout(6000);
+  const connection = await LanguageConnection.start(
+    {
+      id: "fixture",
+      command: process.execPath,
+      args: ["-e", server],
+      extensions: { ".ts": "typescript" },
+    },
+    tmpdir(),
+    deadline,
+  );
+  t.after(() => connection.close());
+  function open(version: number) {
+    connection.notify("textDocument/didOpen", {
+      textDocument: { uri, version, text: "", languageId: "typescript" },
+    });
+  }
+  const close = () => connection.notify("textDocument/didClose", { textDocument: { uri } });
+  const publish = (...params: unknown[]) => connection.request("publish", params, deadline);
+  return { connection, deadline, open, close, publish };
+}
+
+test("push matches only the open file and version, even with early, replaced and late notifications", async (t) => {
+  const { connection, open, close, publish, deadline } = await fixture(t);
+  open(1);
+  await publish({ uri, version: 1, diagnostics: [item] }, { uri, version: 1, diagnostics: [] });
+  assert.equal((await queryDiagnostics(connection, {}, uri, 1, deadline)).status, "empty");
+  close();
+  await publish({ uri, version: 2, diagnostics: [] });
+  open(2);
+  const result = queryDiagnostics(connection, tsCaps, uri, 2, deadline);
+  await publish(
+    { uri, version: 1, diagnostics: [] },
+    { uri, version: 3, diagnostics: [] },
+    { uri, diagnostics: [] },
+    { uri: uri + ".other", version: 2, diagnostics: [] },
+    { uri: uri + "#fragment", version: 2, diagnostics: [] },
+    { uri: "untitled:invalid", version: 2, diagnostics: [] },
+  );
+  await publish({ uri: uri.replace("%20", " "), version: 2, diagnostics: [item] });
+  assert.equal((await result).diagnostics?.[0]?.code, "2322");
+  close();
+  open(3);
+  await publish({ uri, version: 3 });
+  await assert.rejects(queryDiagnostics(connection, {}, uri, 3, deadline), {
+    code: "malformed_response",
+  });
+});
+
+test("unversioned or absent pushes cannot settle a query; abort and exit release waiters", async (t) => {
+  const { connection, open, close, publish, deadline } = await fixture(t);
+  open(1);
+  const controller = new AbortController();
+  const pending = queryDiagnostics(connection, {}, uri, 1, controller.signal);
+  await publish({ uri, diagnostics: [] });
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+  close();
+  open(2);
+  const exited = queryDiagnostics(connection, {}, uri, 2, deadline);
+  connection.notify("stop");
+  await assert.rejects(exited, { code: "server_exited" });
+  assert.equal(getEventListeners(deadline, "abort").length, 0);
+});
+
+test("a silent push server times out and didClose rejects an outstanding waiter", async (t) => {
+  const { connection, open, close, deadline } = await fixture(t);
+  open(1);
+  const timeout = AbortSignal.timeout(10);
+  await assert.rejects(queryDiagnostics(connection, {}, uri, 1, timeout), { name: "TimeoutError" });
+  assert.equal(getEventListeners(timeout, "abort").length, 0);
+  close();
+  open(2);
+  const pending = queryDiagnostics(connection, {}, uri, 2, deadline);
+  close();
+  await assert.rejects(pending, { code: "protocol_error" });
+  assert.equal(getEventListeners(deadline, "abort").length, 0);
+});

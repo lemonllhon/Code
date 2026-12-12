@@ -2,6 +2,7 @@ import type { LspOperation, LspResult } from "@lcode/shared";
 import type { TraceContext } from "../tracing/tracer.js";
 export interface LspQuery {
   operation: LspOperation;
+  includeSourceHash?: true;
   filePath: string;
   position: { line: number; character: number };
   workspaceRoot: string;

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { FrameReader } from "./connection.js";
 import { translateResult } from "./documents.js";
+import { queryDocument } from "./query-document.js";
 
 const signal = new AbortController().signal;
 const span = (line: number) => ({ start: { line, character: 0 }, end: { line, character: 1 } });
@@ -61,6 +62,65 @@ test("navigation sorts before truncation, deduplicates, counts only readable res
   await assert.rejects(translateResult("findReferences", items[0], root, signal), {
     code: "malformed_response",
   });
+});
+
+test("normalization stops at the raw scan limit even for duplicates and filtered entries", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-scan-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "service.ts");
+  await writeFile(file, "x");
+  const location = { uri: pathToFileURL(file).href, range: span(0) };
+  const items = Array(2048).fill(location);
+  const exact = await translateResult("findReferences", items, root, signal);
+  assert.equal(exact.status, "ok");
+  items[0] = { uri: "https://example.invalid/hidden", range: span(0) };
+  Object.defineProperty(items, 2048, { get: () => assert.fail("scanned the tail") });
+  const result = await translateResult("findReferences", items, root, signal);
+  assert.equal(result.status, "partial");
+  assert.equal(result.truncated, true);
+  assert.equal(result.locations?.length, 1);
+  assert.equal(result.omitted, 0);
+  assert.deepEqual(new Set(result.reasons), new Set(["request_limit", "scope_filtered"]));
+  const contents = Array(2048).fill("");
+  Object.defineProperty(contents, 2048, { get: () => assert.fail("scanned hover tail") });
+  const hover = await translateResult("hover", { contents }, root, signal);
+  assert.equal(hover.status, "partial");
+  assert.equal(hover.truncated, true);
+  assert.deepEqual(hover.reasons, ["request_limit"]);
+});
+
+test("Python declaration filtering never materializes an oversized tail", async () => {
+  const locations = Array(2048).fill({ uri: "file:///not-in-scope", range: span(0) });
+  Object.defineProperty(locations, 2048, { get: () => assert.fail("unbounded Python scan") });
+  const connection = {
+    notify() {},
+    async waitForAnalysis() {},
+    async request(method: string) {
+      return method === "textDocument/implementation" ? locations : [];
+    },
+  };
+  const result = await queryDocument(
+    connection as never,
+    { implementationProvider: true },
+    {
+      id: "python",
+      basedpyright: true,
+      command: "test",
+      args: [],
+      extensions: { ".py": "python" },
+    },
+    {
+      workspaceRoot: process.cwd(),
+      operation: "goToImplementation",
+      filePath: "a.py",
+      position: { line: 0, character: 0 },
+    },
+    { root: process.cwd(), uri: "a.py", text: "" } as never,
+    1,
+    signal,
+  );
+  assert.equal(result.status, "partial");
+  assert.ok(result.reasons?.includes("request_limit"));
 });
 
 test("hover preserves signatures but never forwards source URIs from the target host", async () => {

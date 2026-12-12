@@ -1,0 +1,218 @@
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { LspResult } from "@lcode/shared";
+import type { LanguageConnection } from "./connection.js";
+import { isRecord, LspError, malformed, range } from "./documents.js";
+
+const MAX_DIAGNOSTICS = 50;
+const MAX_MESSAGE = 1024;
+const MAX_LABEL = 80;
+const MAX_RESULT_BYTES = 64 * 1024;
+const METADATA_RESERVE = 1024;
+const TS_REQUEST = "typescript.tsserverRequest";
+const TS_PHASES = [
+  "syntacticDiagnosticsSync",
+  "semanticDiagnosticsSync",
+  "suggestionDiagnosticsSync",
+];
+type Diagnostic = NonNullable<LspResult["diagnostics"]>[number];
+type Reason = NonNullable<LspResult["reasons"]>[number];
+
+function sameDocument(uri: unknown, expected: string) {
+  if (typeof uri !== "string") return false;
+  if (uri === expected) return true;
+  try {
+    const url = new URL(uri);
+    return !url.search && !url.hash && !relative(fileURLToPath(url), fileURLToPath(expected));
+  } catch {
+    // 其他文档可能使用非文件 URI，不能因此终止当前连接。
+    return false;
+  }
+}
+
+// 属于单次 didOpen，既允许项目就绪检查之前的推送，也允许等待期间的推送。
+export class DocumentAnalysis {
+  private report?: Record<string, unknown>;
+  private waiter?: PromiseWithResolvers<void>;
+  private failure?: LspError;
+
+  constructor(
+    readonly uri: string,
+    readonly version: number,
+  ) {}
+
+  publish(params: unknown) {
+    if (!isRecord(params) || params.version !== this.version || !sameDocument(params.uri, this.uri))
+      return;
+    this.report = params;
+    this.waiter?.resolve();
+  }
+
+  close(error: LspError) {
+    this.failure = error;
+    this.report = undefined;
+    this.waiter?.reject(error);
+  }
+
+  async wait(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!this.report) {
+      const ready = Promise.withResolvers<void>();
+      this.waiter = ready;
+      const abort = () => ready.reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        await ready.promise;
+      } finally {
+        this.waiter = undefined;
+        signal.removeEventListener("abort", abort);
+      }
+    }
+    signal.throwIfAborted();
+    if (this.failure) throw this.failure;
+    return this.report?.diagnostics;
+  }
+}
+
+function tsPosition(value: unknown) {
+  if (!isRecord(value) || typeof value.line !== "number" || typeof value.offset !== "number")
+    return malformed();
+  return { line: value.line - 1, character: value.offset - 1 };
+}
+
+function fromTypeScript(value: Record<string, unknown>) {
+  const category = value.category;
+  const severity =
+    category === "error"
+      ? 1
+      : category === "warning"
+        ? 2
+        : category === "message"
+          ? 3
+          : category === "suggestion"
+            ? 4
+            : malformed();
+  return {
+    range: { start: tsPosition(value.startLocation), end: tsPosition(value.endLocation) },
+    code: value.code,
+    source: "ts",
+    message: value.message,
+    severity,
+  };
+}
+
+class Report {
+  private readonly diagnostics: Diagnostic[] = [];
+  private readonly reasons = new Set<Reason>();
+  private bytes = METADATA_RESERVE;
+  private count = 0;
+
+  private text(value: unknown, limit: number) {
+    if (typeof value !== "string") return malformed();
+    // 绝对路径可能含空格和引号，不能只替换到第一个分隔符。
+    if (/[a-z]:[/\x5c]|:\/\/|(?:^|[^\p{L}\p{N}_.-])[/\x5c]\S/iu.test(value)) {
+      this.reasons.add("scope_filtered");
+      return "[path redacted]";
+    }
+    if (value.length <= limit) return value;
+    this.reasons.add("output_limit");
+    return value.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "");
+  }
+
+  add(items: unknown, ts = false) {
+    if (!Array.isArray(items)) return malformed();
+    this.count += items.length;
+    for (const raw of items) {
+      if (this.diagnostics.length === MAX_DIAGNOSTICS) {
+        this.reasons.add("location_limit");
+        break;
+      }
+      if (!isRecord(raw)) return malformed();
+      const { range: span, message, severity = 1, source, code } = ts ? fromTypeScript(raw) : raw;
+      if (severity !== 1 && severity !== 2 && severity !== 3 && severity !== 4) return malformed();
+      if (!message) return malformed();
+      const item: Diagnostic = {
+        range: range(span),
+        severity,
+        message: this.text(message, MAX_MESSAGE),
+        ...(source !== undefined ? { source: this.text(source, MAX_LABEL) } : {}),
+        ...(code !== undefined
+          ? { code: this.text(Number.isSafeInteger(code) ? String(code) : code, MAX_LABEL) }
+          : {}),
+      };
+      this.bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+      if (this.bytes > MAX_RESULT_BYTES) {
+        this.reasons.add("output_limit");
+        break;
+      }
+      this.diagnostics.push(item);
+    }
+  }
+
+  finish(version: number): LspResult {
+    const { diagnostics, reasons } = this;
+    const omitted = this.count - diagnostics.length;
+    return {
+      operation: "diagnostics",
+      version,
+      diagnostics,
+      status: reasons.size ? "partial" : diagnostics.length ? "ok" : "empty",
+      truncated: omitted > 0 || reasons.has("output_limit"),
+      omitted,
+      ...(reasons.size ? { reasons: [...reasons] } : {}),
+    };
+  }
+}
+
+export async function queryDiagnostics(
+  connection: LanguageConnection,
+  caps: Record<string, unknown>,
+  uri: string,
+  version: number,
+  signal: AbortSignal,
+): Promise<LspResult> {
+  signal.throwIfAborted();
+  const report = new Report();
+  const { diagnosticProvider: provider, executeCommandProvider: commands } = caps;
+  if (isRecord(provider) || provider === true) {
+    const identifier = isRecord(provider) ? provider.identifier : undefined;
+    if (identifier !== undefined && typeof identifier !== "string") return malformed();
+    const value = await connection.request(
+      "textDocument/diagnostic",
+      {
+        textDocument: { uri },
+        ...(identifier !== undefined ? { identifier } : {}),
+      },
+      signal,
+    );
+    if (!isRecord(value) || value.kind !== "full") return malformed();
+    report.add(value.items);
+  } else if (
+    connection.bundledTypeScript &&
+    isRecord(commands) &&
+    Array.isArray(commands.commands) &&
+    commands.commands.includes(TS_REQUEST)
+  ) {
+    // TS 5.3.0 的推送和 didClose 清空通知都无版本。串行请求固定的只读快照，不消费这些通知。
+    const file = fileURLToPath(uri);
+    for (const phase of TS_PHASES) {
+      const value = await connection.request(
+        "workspace/executeCommand",
+        {
+          command: TS_REQUEST,
+          arguments: [phase, { file, includeLinePosition: true }, { expectsResult: true }],
+        },
+        signal,
+      );
+      if (!isRecord(value) || value.type !== "response" || value.command !== phase)
+        return malformed();
+      if (value.success !== true)
+        throw new LspError("server_error", "TypeScript diagnostics failed.");
+      report.add(value.body, true);
+    }
+  } else {
+    report.add(await connection.waitForAnalysis(uri, version, signal));
+  }
+  signal.throwIfAborted();
+  return report.finish(version);
+}
