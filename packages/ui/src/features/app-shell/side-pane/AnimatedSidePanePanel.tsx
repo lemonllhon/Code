@@ -143,6 +143,14 @@ function isTabInActiveSession(tab: WorkspaceSidePaneTab, activeTaskId: string | 
   return tab.ownerTaskId === undefined || tab.ownerTaskId === activeTaskId;
 }
 
+type TabSurfaceElement = ReactElement<React.ComponentProps<typeof SidePaneTabSurface>>;
+interface CachedTabSurface {
+  element: TabSurfaceElement;
+  owner: SidePaneToolWindowOwner;
+  detached: boolean;
+  render: (tab: WorkspaceSidePaneTab, detached: boolean) => TabSurfaceElement;
+}
+
 function canShowTabWithoutExecutionWorkspace(tab: WorkspaceSidePaneTab) {
   return tab.type === "plan-detail" || tab.type === "selection-side-chat-pending";
 }
@@ -532,20 +540,7 @@ export function AnimatedSidePanePanel({
     openWorkspaceKeys,
   });
   const [dockSlot, setDockSlot] = useState<HTMLDivElement | null>(null);
-  const surfaceCache = useRef(
-    new Map<
-      string,
-      {
-        element: ReactElement<React.ComponentProps<typeof SidePaneTabSurface>>;
-        owner: SidePaneToolWindowOwner;
-        detached: boolean;
-        render: (
-          tab: WorkspaceSidePaneTab,
-          detached: boolean,
-        ) => ReactElement<React.ComponentProps<typeof SidePaneTabSurface>>;
-      }
-    >(),
-  );
+  const surfaceCache = useRef(new Map<string, CachedTabSurface>());
   const windowKey = (id: string) => sidePaneToolWindowKey(workspaceKey, id);
   const currentScopeKey = JSON.stringify([workspaceKey, activeTaskId]);
   const scopedTabs = useMemo(
@@ -582,6 +577,7 @@ export function AnimatedSidePanePanel({
   const visibleActiveTabId = visibleActiveTab?.id ?? "";
   const keepTabsWhileExecutionUnavailable =
     executionState && visibleTabs.some(canShowTabWithoutExecutionWorkspace);
+  const showExecutionStatusOnly = Boolean(executionState && !keepTabsWhileExecutionUnavailable);
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
   // 标签条可能晚于外层 effect 通过 portal 挂载；普通 ref 不会触发监听器重新绑定。
   // 以真实 DOM 节点驱动同一尺寸 effect，替换/重新展开时自动清理旧监听并观察新视口。
@@ -1071,23 +1067,15 @@ export function AnimatedSidePanePanel({
     ? (visibleTabs.find((tab) => tab.id === draggingTabId) ?? null)
     : null;
 
-  const nextSurfaces = new Map<
-    string,
-    {
-      element: ReactElement<React.ComponentProps<typeof SidePaneTabSurface>>;
-      owner: SidePaneToolWindowOwner;
-      detached: boolean;
-      render: (
-        tab: WorkspaceSidePaneTab,
-        detached: boolean,
-      ) => ReactElement<React.ComponentProps<typeof SidePaneTabSurface>>;
-    }
-  >();
+  const nextSurfaces = new Map<string, CachedTabSurface>();
   (hasRenderedSidePane || shouldMountContent ? tabs : EMPTY_SIDE_PANE_TABS)
     .filter((tab) => !tab.workspaceKey || tab.workspaceKey === workspaceKey)
     .forEach((tab) => {
       const resourceKey = windowKey(tab.id);
       const detached = toolWindows.isDetached(resourceKey);
+      // Electron 在已连接的 webview 换父节点时会销毁 guest。首次直接挂到真实插槽，
+      // 避免先接入隐藏 anchor，再因 dock ref 就绪而重建。独立窗口继续持有原节点。
+      if (!detached && !dockSlot && (tab.type === "browser" || tab.type === "browser-use")) return;
       const cached = surfaceCache.current.get(resourceKey);
       const sessionFile =
         tab.type === "code-viewer" && tab.source.type === "file" && tab.source.sessionFileLink;
@@ -1571,7 +1559,7 @@ export function AnimatedSidePanePanel({
         className="h-full"
       >
         {/* 计划正文已由会话卡片提供。保留标签栏，让目录失败时仍可切回可读的计划。 */}
-        {executionState && !keepTabsWhileExecutionUnavailable ? (
+        {showExecutionStatusOnly ? (
           <div className="flex h-full min-h-0 flex-col">
             <div
               className={cn(
@@ -1583,9 +1571,11 @@ export function AnimatedSidePanePanel({
             </div>
             {executionStatus}
           </div>
-        ) : hasRenderedSidePane && sidePaneState ? (
+        ) : null}
+        {/* 等待执行目录时仍保留隐藏插槽，让原项目浏览器继续接收后台命令。 */}
+        {hasRenderedSidePane && sidePaneState ? (
           <>
-            {visibleTabs.length === 0 ? openTabLauncher : null}
+            {!showExecutionStatusOnly && visibleTabs.length === 0 ? openTabLauncher : null}
             {/* sidePaneState 是 workspace 级 registry，fork/切换任务后可能只剩其他
                 任务的 session-scoped tab。此时 registry 非空但 visibleTabs 为空，渲染
                 value="" 的空 Tabs 会白屏。这里隐藏但保留 TabsContent 挂载，切回父任务时
@@ -1593,7 +1583,9 @@ export function AnimatedSidePanePanel({
             <div
               className={cn(
                 "h-full min-h-0",
-                visibleTabs.length === 0 && !screenshotSurfaceRequest && "hidden",
+                (showExecutionStatusOnly || visibleTabs.length === 0) &&
+                  !screenshotSurfaceRequest &&
+                  "hidden",
               )}
             >
               <Tabs
@@ -1746,7 +1738,7 @@ export function AnimatedSidePanePanel({
               </Tabs>
             </div>
           </>
-        ) : hasRenderedSidePane ? (
+        ) : hasRenderedSidePane && !showExecutionStatusOnly ? (
           openTabLauncher
         ) : null}
       </ScopedErrorBoundary>

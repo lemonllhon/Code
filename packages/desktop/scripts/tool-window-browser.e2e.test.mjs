@@ -114,6 +114,49 @@ test(
     });
 
     const page = await electron.firstWindow();
+    const renderer = await build({
+      entryPoints: [
+        resolve(desktopRoot, "../ui/src/features/browser-use/watchBrowserGuestAttachment.ts"),
+      ],
+      alias: {
+        "@lcode/shared": resolve(desktopRoot, "../shared/src/index.ts"),
+        "@lcode/model-option-map": resolve(desktopRoot, "../model-option-map/src/index.ts"),
+      },
+      bundle: true,
+      globalName: "guestAttachment",
+      write: false,
+      format: "iife",
+      platform: "browser",
+    });
+    await page.addScriptTag({ content: renderer.outputFiles[0].text });
+    // 销毁和卸载都必须取消待确认的身份检查，且其他标签的通知不能接管本节点。
+    const staleReports = await page.evaluate(async () => {
+      const reports = [];
+      for (const action of ["destroy", "unmount"]) {
+        const node = document.body.appendChild(document.createElement("div"));
+        let id = 0;
+        node.getWebContentsId = () => id;
+        const stop = window.guestAttachment.watchBrowserGuestAttachment(node, {
+          subscribe: (notify) => {
+            id = 17;
+            notify(18);
+            id = 0;
+            return () => {};
+          },
+          getPreviousId: () => 16,
+          isRestoring: () => true,
+          onAttached: (current) => reports.push(current),
+        });
+        if (action === "destroy") node.dispatchEvent(new Event("destroyed"));
+        else stop();
+        id = 17;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        stop();
+        node.remove();
+      }
+      return reports;
+    });
+    assert.deepEqual(staleReports, []);
 
     await page.waitForFunction(() => {
       try {
@@ -202,30 +245,41 @@ test(
             await new Promise((done) =>
               window.toolChild.addEventListener("load", done, { once: true }),
             );
+          let stop;
           await new Promise((done, reject) => {
-            // 页面换窗时 did-start-loading 可以早于新节点获得 guest id。
-            const currentId = () => {
-              try {
-                return view.getWebContentsId();
-              } catch {
-                return undefined;
-              }
+            // 放回时让所有挂接事件先于 ID 可读，之后不再补发通知。
+            const originalId = view.getWebContentsId;
+            let readable = outward;
+            let notified = false;
+            view.getWebContentsId = () => {
+              if (!readable) throw new Error("The WebView must be attached to the DOM");
+              return originalId.call(view);
             };
-            const attach = (id) => {
-              if (!id || id === previous || currentId() !== id) return;
-              unsubscribe();
-              view.removeEventListener("did-start-loading", loading);
-              view.removeEventListener("did-attach", loading);
-              view.removeAttribute("src");
-              window.testBridge.attach(id).then(done, reject);
-            };
-            const loading = () => attach(currentId());
-            const unsubscribe = window.testBridge.onAttached(attach);
-            view.addEventListener("did-start-loading", loading);
-            view.addEventListener("did-attach", loading);
             view.remove();
             view.setAttribute("src", "lcode-browser-restore://pending");
             (outward ? window.toolChild.document.body : document.body).append(view);
+            stop = window.guestAttachment.watchBrowserGuestAttachment(view, {
+              subscribe: (listener) =>
+                window.testBridge.onAttached((id) => {
+                  notified = true;
+                  listener(id);
+                  if (!outward)
+                    setTimeout(() => {
+                      readable = true;
+                    }, 0);
+                }),
+              getPreviousId: () => previous,
+              isRestoring: () => true,
+              onAttached: (id) => {
+                view.getWebContentsId = originalId;
+                if (!outward && !notified)
+                  return reject(new Error("Missing native guest notification"));
+                done(id);
+              },
+            });
+          }).then(async (id) => {
+            stop();
+            await window.testBridge.attach(id);
           });
           return view.getWebContentsId();
         },
@@ -248,6 +302,15 @@ test(
         ),
         two,
       );
+      const restoredHistory = await electron.evaluate(
+        ({ webContents }, id) =>
+          webContents
+            .fromId(id)
+            .navigationHistory.getAllEntries()
+            .map((entry) => entry.url),
+        guestId,
+      );
+      assert.deepEqual(restoredHistory, [one, two]);
       const owner = await electron.evaluate(() =>
         globalThis.manager.getTabOwner("fixture-browser"),
       );

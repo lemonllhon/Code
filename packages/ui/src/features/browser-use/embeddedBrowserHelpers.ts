@@ -21,12 +21,14 @@ export function isRecoverableBrowserGuestExitReason(reason: string): boolean {
 }
 
 // Electron <webview> 标签的同步方法（getURL/canGoBack/loadURL/executeJavaScript 等）在
-// guest 尚未 attach（dom-ready 之前）或 guest frame 已销毁/重附过程中会同步抛出这两类错误。
+// guest 尚未 attach（dom-ready 之前）或 guest frame 已销毁/重附过程中会同步抛出生命周期错误。
 // 这些是 webview 生命周期里的预期竞态，不是真正的业务异常。若任由它们经由
 // window.onerror 全局兜底上报，单一来源即会占用海量异常量，必须在调用边界收敛。
 const WEBVIEW_DETACHED_ERROR_FRAGMENTS = [
   "must be attached to the DOM",
   "Render frame was disposed",
+  // Electron 可能在旧 guest 销毁后才派发它的导航、就绪或停止加载事件。
+  "Invalid guestInstanceId:",
 ] as const;
 
 function isWebviewDetachedError(error: unknown): boolean {
@@ -58,6 +60,23 @@ export function safeWebviewCall<T>(
     }
     throw error;
   }
+}
+
+// 旧 guest 的迟到事件可能在任一同步读取中失效，整份快照成功后才能更新地址、历史和就绪状态。
+export function readBrowserSnapshot(
+  target: ElectronWebviewTag,
+  onDetached: (error: unknown) => void,
+) {
+  return safeWebviewCall(
+    () => ({
+      currentUrl: target.getURL() || DEFAULT_BROWSER_URL,
+      canGoBack: target.canGoBack(),
+      canGoForward: target.canGoForward(),
+      title: target.getTitle(),
+    }),
+    null,
+    onDetached,
+  );
 }
 
 const ALLOWED_BROWSER_PROTOCOLS = new Set(["about:", "data:", "file:", "http:", "https:"]);

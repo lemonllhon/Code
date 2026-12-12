@@ -34,6 +34,9 @@
 - 浏览器跨 document 时 Electron 会重建 webview guest。迁移前必须经过现有 Main CDP teardown ACK，并保存已有 recovery page-state；新 guest 沿既有 tab owner、generation 和恢复流程接管。浏览器允许重载网页以恢复历史，不保证网页内存中的脚本状态。
 - 迁移沿用已有 restore bootstrap 协议，在新 guest 首次导航提交前 attach、停止 provisional request、恢复 page-state；浏览器操作、录制或下载进行中时拒绝迁移，原操作继续执行。
 - Electron 的真实 guest attachment 由 Main `did-attach-webview` 转发到 owner Renderer（`onBrowserViewGuestAttached`）；Renderer 比对当前 webview id 后沿既有 attach 接口上报 scope。不依赖本版本未实际派发的 webview DOM `did-attach` 来完成握手。
+- 侧栏回归入口串行运行会启动独立 Vite、Chrome 或 Electron 的测试文件，避免多个开发服务器同时冷编译影响首屏导航。沿用原有导航时限和断言。
+- 首次挂载时当前项目的浏览器等待实际 dock 就绪，避免临时连接隐藏容器后再移动引发原生 guest 换代。折叠及非活动会话仍能在隐藏的 dock 中完成挂接。
+- 恢复过程中，Main 通知和 DOM 事件都可能先于 Electron 写入新 guest id。`UnifiedBrowserView` 在原节点仍连接且仍处于恢复阶段时复核身份，排除旧 id 后才撤销 bootstrap 并沿现有去重路径上报。节点销毁、卸载或挂接完成时结束等待。验收覆盖通知早到、拆出和放回后恢复当前页与历史、失效节点退出等待。
 - 独立浏览器直接按原 workspace/session/remoteSessionId/tab/guest 响应截图 surface prepare/release，不依赖主窗口当前 workspace 的 tab 列表；ready 观察所属 document 的帧和可见性。scope、guest、request 和 generation 防护保持不变，手机恢复链路不改变。
 - 截图/录制 coordinator 的 prepare 输入、去重 key、ready 校验及 release 贯穿 remoteSessionId；本地调用保持字段缺省兼容，旧 attachment 的 ready 不得完成新 attachment 的请求。
 - 每次迁移串行执行；失败保留原位置；窗口创建失败给出可见提示。跨窗口拖回用本 Renderer 随机 token 验证，禁止其他窗口/工作区接管。
@@ -50,6 +53,8 @@ sequenceDiagram
   UI->>Main: 浏览器保存恢复状态、等待 CDP detach ACK
   Main-->>UI: 允许迁移（失败则留在原处）
   UI->>UI: 移动稳定 portal 容器
+  Main-->>UI: 新 guest 挂接通知（可能早于节点 id 可读）
+  UI->>UI: 核对仍连接的原节点和新 id，撤销 bootstrap
   UI->>UI: 独立审核插槽保留原 scope 的唯一 GitActionMenu
   UI->>Main: 新 browser guest 按原 owner/generation attach
   Main->>Main: 恢复既有 tab 历史

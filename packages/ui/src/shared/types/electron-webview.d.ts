@@ -7,6 +7,7 @@ declare module "react" {
 }
 
 type ElectronWebviewSimpleEventName =
+  | "destroyed"
   | "did-attach"
   | "dom-ready"
   | "did-start-loading"

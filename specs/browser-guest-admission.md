@@ -17,6 +17,8 @@
   Broker 已确定的原项目身份。没有新增协议字段，也不迁移已有 tab 或持久化数据。
 - 面板首次打开、折叠、非活动会话以及设置覆盖层不能阻断挂接；只有来源 scope 匹配当前
   workspace/session 时才展开或激活面板。失败不留下 provisional tab，不复活已关闭 tab。
+- 首次打开侧栏时，`SidePaneTabSurface` 把当前项目的网页直接接入最终插槽。一个逻辑标签只创建一个原生 guest，折叠、后台创建另一标签和重复 Ready 均保留已有 guest。
+- `UnifiedBrowserView` 只提交完整的地址、历史和标题快照。网页脱离、frame 销毁或 Electron 报 `Invalid guestInstanceId` 时丢弃本次读取，保留上次可用状态；其他异常继续抛出。旧挂接请求的迟到响应不能重置新绑定。
 - 不延长 attach timeout，不增加 Renderer 命令队列或以轮询重复创建 guest。保留 Main 的
   window/workspace/remoteSessionId/session/generation 校验和关闭 tombstone。
 - Desktop continuous 与手机 replayable 仍经原 Host attachment 路由到同一个桌面 guest；
@@ -40,7 +42,7 @@ sequenceDiagram
   participant G as Electron guest
   H->>M: newTab（原项目 key，执行目录上下文）
   M->>P: BrowserViewReady(tabId, scope)
-  P->>V: 挂载空白 webview
+  P->>V: 侧栏插槽就绪，首次连接空白 webview
   V->>G: DOM 连接，创建 guest
   G-->>V: attach / dom-ready 或订阅后读取已存在 guest
   V->>M: browserViewAttachGuest(tabId, guestId, scope)

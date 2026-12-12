@@ -73,7 +73,20 @@ test(
         ipcMain.handle('fixture:attach',(_e,p)=>globalThis.manager.attachGuest(p.key,p.webContentsId,{...p,windowId:globalThis.owner.id}));
         ipcMain.handle('fixture:detach',(_e,p)=>globalThis.manager.detachGuestBeforeReplacement(p.key,p.webContentsId,globalThis.owner.id));
         ipcMain.handle('fixture:close',(_e,p)=>globalThis.manager.closeTabFromRenderer({...p,windowId:globalThis.owner.id}));
-        app.whenReady().then(async()=>{const win=new BrowserWindow({show:false,width:1280,height:820,webPreferences:{preload:${JSON.stringify(join(directory, "preload.cjs"))},webviewTag:true,contextIsolation:true,nodeIntegration:false}});globalThis.owner=win;win.webContents.on('did-attach-webview',(_,g)=>{globalThis.events.push({name:'native-attached',id:g.id});win.webContents.send('GuestAttached',{webContentsId:g.id})});await win.loadURL('http://127.0.0.1:${port}/test/fixtures/side-pane-recovery.html?browser-guest&worktree');});
+        app.whenReady().then(async () => {
+          const win = new BrowserWindow({
+            show: false, width: 1280, height: 820,
+            webPreferences: { preload: ${JSON.stringify(join(directory, "preload.cjs"))}, webviewTag: true, contextIsolation: true, nodeIntegration: false },
+          });
+          globalThis.owner = win;
+          win.webContents.on('did-attach-webview', (_, guest) => {
+            const id = guest.id;
+            globalThis.events.push({ name: 'native-attached', id });
+            guest.once('destroyed', () => globalThis.events.push({ name: 'native-destroyed', id }));
+            win.webContents.send('GuestAttached', { webContentsId: id });
+          });
+          await win.loadURL('http://127.0.0.1:${port}/test/fixtures/side-pane-recovery.html?browser-guest&worktree');
+        });
         app.on('before-quit',()=>globalThis.manager.disposeAll());app.on('window-all-closed',()=>app.quit());
       `,
       },
@@ -127,8 +140,6 @@ test(
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.waitForFunction(() => window.__sideRecovery?.metrics().subscribeAttempts === 1);
-    await page.evaluate(() => window.__sideRecovery.ready());
-    await page.waitForFunction(() => window.__sideRecovery.metrics().path);
     const result = await electron.evaluate(() =>
       globalThis.browserCommand("parent", { method: "newTab" }),
     );
@@ -141,6 +152,20 @@ test(
     };
     assert.equal(result.ok, true, JSON.stringify(diagnostic));
     assert.equal(await page.locator("webview").count(), 1);
+    const nativeLifecycle = () =>
+      electron.evaluate(() =>
+        globalThis.events.filter((event) => event.name?.startsWith("native-")),
+      );
+    const firstGuest = await page.locator("webview").evaluate((view) => view.getWebContentsId());
+    assert.deepEqual(await nativeLifecycle(), [{ name: "native-attached", id: firstGuest }]);
+    // 冷恢复期间先完成原项目的挂接，执行目录就绪后必须沿用同一节点。
+    assert.equal(await page.evaluate(() => window.__sideRecovery.metrics().pending), true);
+    await page.evaluate(() => window.__sideRecovery.ready());
+    await page.waitForFunction(() => window.__sideRecovery.metrics().path);
+    assert.equal(
+      await page.locator("webview").evaluate((view) => view.getWebContentsId()),
+      firstGuest,
+    );
     const tabId = result.tab.tabId;
     const navigation = await electron.evaluate(
       (_, { id, url }) =>
@@ -167,9 +192,34 @@ test(
     assert.equal(evaluation.ok, true, JSON.stringify(evaluation));
     assert.equal(evaluation.value, "#guest-admission");
     await page.waitForFunction(() => window.__sideRecovery.metrics().open);
+    const address = page.getByTestId("browser-address-input");
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[data-testid="browser-address-input"]')
+        ?.value.includes("#guest-admission"),
+    );
+    const committedAddress = await address.inputValue();
+    // 模拟同步读取到一半时旧 guest 已被销毁，不能用半份快照覆盖地址栏。
+    await page.locator("webview").evaluate((view) => {
+      const originalURL = view.getURL;
+      const originalTitle = view.getTitle;
+      try {
+        view.getURL = () => "about:blank";
+        view.getTitle = () => {
+          throw new Error("Invalid guestInstanceId: " + view.getWebContentsId());
+        };
+        for (const event of ["did-navigate", "dom-ready", "did-stop-loading"]) {
+          view.dispatchEvent(new Event(event));
+        }
+      } finally {
+        view.getURL = originalURL;
+        view.getTitle = originalTitle;
+      }
+    });
     const activeTab = await page.evaluate(() => window.__sideRecovery.metrics().activeTab);
     await page.evaluate(() => window.__sideRecovery.collapse());
     await page.waitForFunction(() => !window.__sideRecovery.metrics().open);
+    assert.equal(await address.inputValue(), committedAddress);
     const background = await electron.evaluate(() =>
       globalThis.browserCommand("background", { method: "newTab" }),
     );
@@ -198,6 +248,14 @@ test(
     });
     await page.waitForFunction(() => window.__sideRecovery.metrics().tabs.length === 2);
     assert.equal(await page.locator("webview").count(), 2);
+    const guestIds = await page
+      .locator("webview")
+      .evaluateAll((views) => views.map((view) => view.getWebContentsId()));
+    assert.ok(guestIds.includes(firstGuest));
+    assert.deepEqual(await nativeLifecycle(), [
+      { name: "native-attached", id: firstGuest },
+      { name: "native-attached", id: guestIds.find((id) => id !== firstGuest) },
+    ]);
     assert.deepEqual(errors, []);
   },
 );

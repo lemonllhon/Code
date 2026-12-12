@@ -13,6 +13,7 @@ import { useOwnerDocument } from "@/components/ui/owner-document.js";
 import { useWebElementPicker } from "@/features/browser-use/hooks/useWebElementPicker.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { logger } from "@/shared/lib/logger.js";
+import { watchBrowserGuestAttachment } from "./watchBrowserGuestAttachment.js";
 import { BrowserToolbar } from "./EmbeddedBrowserPaneParts.js";
 import { BrowserViewportSurface } from "./BrowserViewportSurface.js";
 import { BrowserViewportToolbar } from "./BrowserViewportToolbar.js";
@@ -29,6 +30,7 @@ import {
   isDefaultBrowserOpenableUrl,
   isRecoverableBrowserGuestExitReason,
   normalizeBrowserUrl,
+  readBrowserSnapshot,
   safeWebviewCall,
   type BrowserState,
 } from "./embeddedBrowserHelpers.js";
@@ -316,10 +318,10 @@ export function UnifiedBrowserView({
   );
 
   const reportBrowserGuest = useCallback(
-    (active: boolean) => {
-      if (!webview) return;
+    (active: boolean, attachedId?: number) => {
+      if (!webview?.isConnected || toolWindowRestorePendingRef.current !== null) return;
       if (typeof webview.getWebContentsId !== "function") return;
-      const webContentsId = safeWebviewCall(() => webview.getWebContentsId(), 0);
+      const webContentsId = attachedId ?? safeWebviewCall(() => webview.getWebContentsId(), 0);
       if (webContentsId <= 0) return;
       const effectiveWorkspaceKey = workspaceKey ?? (workspaceIdentity?.trim() || workspacePath);
       const scopeFingerprint = JSON.stringify({
@@ -334,7 +336,8 @@ export function UnifiedBrowserView({
       if (lastReported?.scopeFingerprint === scopeFingerprint) {
         return;
       }
-      lastReportedGuestRef.current = { active, webContentsId, scopeFingerprint };
+      const report = { active, webContentsId, scopeFingerprint };
+      lastReportedGuestRef.current = report;
       const attachRequest = platform.browserViewAttachGuest?.({
         key: browserKey,
         webContentsId,
@@ -347,6 +350,13 @@ export function UnifiedBrowserView({
       if (!attachRequest) return;
       void attachRequest
         .then((result) => {
+          // 迁移前的回执可能晚于新 guest 挂接，不能清除新绑定或重放旧视口。
+          if (
+            lastReportedGuestRef.current !== report ||
+            toolWindowRestorePendingRef.current !== null ||
+            !webview.isConnected
+          )
+            return;
           // 旧 preload 仍可能只返回 undefined；成功 attach 的兼容语义保持不变。
           if (!result || result.ok) {
             synchronizeInitialHumanViewport();
@@ -447,64 +457,51 @@ export function UnifiedBrowserView({
 
   // ---- 从 webview 同步 chrome 状态（url/前进后退/标题）----
   const syncBrowserState = useCallback((target: ElectronWebviewTag) => {
-    // guest 在 dom-ready 前 / 导航 churn / 重附过程中未 attach，同步方法会抛
-    // "must be attached to the DOM"，统一走 safeWebviewCall 兜底，避免冒泡到 window.onerror。
-    const onDetached = (error: unknown) => {
+    if (!target.isConnected || toolWindowRestorePendingRef.current !== null) return false;
+    const snapshot = readBrowserSnapshot(target, (error) => {
       logger.debug("[browser-use] 跳过未就绪 webview 的状态同步", {
         error: error instanceof Error ? error.message : String(error),
       });
-    };
-    const currentUrl =
-      safeWebviewCall(() => target.getURL(), "", onDetached) || DEFAULT_BROWSER_URL;
-    const canGoBack = safeWebviewCall(() => target.canGoBack(), false, onDetached);
-    const canGoForward = safeWebviewCall(() => target.canGoForward(), false, onDetached);
-    const title = safeWebviewCall(() => target.getTitle(), "", onDetached);
+    });
+    if (!snapshot) return false;
+    const { currentUrl, title } = snapshot;
     if (currentUrl !== DEFAULT_BROWSER_URL) {
       lastRestorableUrlRef.current = currentUrl;
     }
     setAddressValue(displayBrowserUrl(currentUrl));
     setBrowserState((prev) => ({
       ...prev,
-      canGoBack,
-      canGoForward,
-      currentUrl,
+      ...snapshot,
       isReady: true,
-      title,
     }));
     onPageMetadataChangeRef.current?.({ title: title || undefined });
     // 页面 url 不可信：仅用于展示与 tab 持久化，不参与任何执行路径。
     if (currentUrl !== DEFAULT_BROWSER_URL) {
       onUrlChangeRef.current?.(currentUrl);
     }
+    return true;
   }, []);
 
   // ---- webview 事件接线 + did-attach 上报 guestId ----
   useEffect(() => {
     if (!webview) return;
 
-    const handleDidAttach = () => {
-      // 改 bootstrap src 时旧 guest 也会发 loading；只允许迁移后的新 guest 重新 attach。
-      if (
-        toolWindowRestorePendingRef.current !== null &&
-        safeWebviewCall(() => webview.getWebContentsId(), 0) === toolWindowRestorePendingRef.current
-      )
-        return;
-      // navigationHistory.restore 只能用于从未加载过页面的新 guest。若等到
-      // dom-ready 才上报，默认 about:blank 已提交，只能退化为 URL 重载；attach 后立即上报，
-      // 让 main 有机会在首次导航提交前恢复完整 Chromium pageState。
-      if (isResidencyRestore || toolWindowRestorePendingRef.current !== null) {
-        // `<webview>` 必须先有 src 才会创建 guest，但保留属性会在 attach 后再次提交
-        // about:blank 并中断 main 的 history restore。guest 已存在后立刻撤销 bootstrap src。
-        webview.removeAttribute("src");
+    const stopWatchingAttachment = watchBrowserGuestAttachment(webview, {
+      subscribe: (listener) =>
+        platform.onBrowserViewGuestAttached?.(({ webContentsId }) => listener(webContentsId)) ??
+        (() => {}),
+      getPreviousId: () => toolWindowRestorePendingRef.current,
+      isRestoring: () => isResidencyRestore || toolWindowRestorePendingRef.current !== null,
+      onAttached: (id) => {
         toolWindowRestorePendingRef.current = null;
-      }
-      reportBrowserGuest(isSelected);
-    };
-    const unsubscribeGuestAttached = platform.onBrowserViewGuestAttached?.(({ webContentsId }) => {
-      if (safeWebviewCall(() => webview.getWebContentsId(), 0) === webContentsId) handleDidAttach();
+        reportBrowserGuest(isSelected, id);
+      },
     });
 
     const handleDomReady = () => {
+      // 旧节点迟到的 dom-ready 不能消耗新 guest 的待导航 URL 或提前回执。
+      if (!webview.isConnected || toolWindowRestorePendingRef.current !== null) return;
+      if (pendingUrlRef.current && safeWebviewCall(() => webview.getURL(), null) === null) return;
       // Electron/Chromium 会把主窗口页面 zoom 继续传播到 guest；仅补偿外层
       // transform 时，guest innerWidth/DPR 仍会变化。自由尺寸必须把 guest zoom 固定为 1，
       // 普通模式仍交给 Electron 自然传播，避免主动改写网页 zoom。
@@ -538,12 +535,10 @@ export function UnifiedBrowserView({
         })();
         return;
       }
-      guestRecoveryInProgressRef.current = false;
-      syncBrowserState(webview);
+      if (syncBrowserState(webview)) guestRecoveryInProgressRef.current = false;
     };
 
     const handleDidStartLoading = () => {
-      if (isResidencyRestore || toolWindowRestorePendingRef.current !== null) handleDidAttach();
       void cancelWebElementPicking();
       setBrowserState((prev) => ({
         ...prev,
@@ -554,9 +549,9 @@ export function UnifiedBrowserView({
     };
 
     const handleDidStopLoading = () => {
+      if (!syncBrowserState(webview)) return;
       guestRecoveryInProgressRef.current = false;
       setBrowserState((prev) => ({ ...prev, isLoading: false }));
-      syncBrowserState(webview);
     };
 
     const handleNavigation = () => {
@@ -564,6 +559,7 @@ export function UnifiedBrowserView({
     };
 
     const handleTitleUpdated = (event: ElectronWebviewTitleEvent) => {
+      if (!webview.isConnected || toolWindowRestorePendingRef.current !== null) return;
       setBrowserState((prev) => ({ ...prev, title: event.title }));
       onPageMetadataChangeRef.current?.({ title: event.title || undefined });
     };
@@ -571,6 +567,7 @@ export function UnifiedBrowserView({
     const handleDidFailLoad = (event: ElectronWebviewDidFailLoadEvent) => {
       // 忽略子帧失败与 -3(ERR_ABORTED，被后续导航打断)。
       if (!event.isMainFrame || event.errorCode === -3) return;
+      if (!webview.isConnected || toolWindowRestorePendingRef.current !== null) return;
       logger.warn("[browser-use] 页面加载失败", {
         errorCode: event.errorCode,
         errorDescription: event.errorDescription,
@@ -670,7 +667,6 @@ export function UnifiedBrowserView({
       })();
     };
 
-    webview.addEventListener("did-attach", handleDidAttach);
     webview.addEventListener("dom-ready", handleDomReady);
     webview.addEventListener("did-start-loading", handleDidStartLoading);
     webview.addEventListener("did-stop-loading", handleDidStopLoading);
@@ -681,8 +677,7 @@ export function UnifiedBrowserView({
     webview.addEventListener("render-process-gone", handleRenderProcessGone);
 
     return () => {
-      unsubscribeGuestAttached?.();
-      webview.removeEventListener("did-attach", handleDidAttach);
+      stopWatchingAttachment();
       webview.removeEventListener("dom-ready", handleDomReady);
       webview.removeEventListener("did-start-loading", handleDidStartLoading);
       webview.removeEventListener("did-stop-loading", handleDidStopLoading);
