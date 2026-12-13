@@ -239,3 +239,43 @@ sequenceDiagram
 ```
 
 验收以自由文本与结构化提交、FIFO 与催交、故障后重试、二次修订、轻量计数为主。两轮 70 和 11 token 合计 81；一次续写的正文汇合不新增模型请求。用已提交的消息及 part 校验恢复结果。
+
+## 11. 多模态历史媒体滑窗卸载与切小窗口模型前预摘要
+
+### 11.1 多模态历史媒体滑窗卸载（仅请求投影层，持久化零损）
+
+- **唯一所有者**：`core/src/runtime/helpers/media-budget.ts` 与 `media-sliding-window.ts`（在 `runModelTextRequest` 与 `projectMessagesForModelMediaPolicy` 统一请求出口生效），**绝不改写 `SessionStore` 持久化 part 或 `MessageHistory` 原始条目**，确保桌面端与手机重放查看历史截图/PDF 缩略图 100% 无损。
+- **活跃视觉窗口规则**：
+  - 最新真实用户消息（`latestRealUserMessageIndex`）携带的附件始终受保护（仅受单次请求总媒体硬上限 `40 MiB` 约束）。
+  - 历史工具结果与旧用户消息中的内联媒体（`image` / `video` / 二进制 `file`）按“含媒体的工具调用批次或消息组”从新到旧滑窗保留：默认仅原样发送最近 **`3` 个含媒体组**、累计不超过 **`12` 个历史媒体块**且不超过 **`15 MiB` 历史内联媒体字节**。
+  - 滑出活跃窗口（或因被动降载进一步淘汰）的历史媒体块，在发送给模型的投影副本中替换为可重读确定性占位符：
+    `[Historical media offloaded (mediaType=<mime>, source=<path|uri|id>); call Read on source if visual re-inspection is required]`
+    （其中 `source` 依次从 `block.source.path`、`block.source.uri`、配对 `assistant.toolCalls` 的 `file_path`/`path` 参数及同消息来源文本提取；官方 CUA 成对帧保持既有 `officialCuaRasterUnavailableBlock` 契约）。
+- **报错自适应被动降载（最多 1 次受控重试）**：
+  - 当目标模型路由因图片数量超限、`413 Payload Too Large` 或 `media_too_large` 拒绝请求，且当前步骤无未闭合流式副作用（`failoverSafe`）、实际发送媒体数 `> 0` 且本轮尚未执行过媒体降载重试时，将当前步骤保留的历史媒体上限折半卸载最老一批媒体块并自动重试 **至多 1 次**（审计事件 `model.request.media_offload.reactive_retry`）。
+
+### 11.2 切换小窗口模型前使用原大窗口模型预摘要（Pre-Step Model-Switch Compaction）
+
+- **唯一所有者**：`AgentRuntime.lastMainModelSelection` + `core/src/runtime/methods/compact-model-switch.ts`（在 `autoCompactIfNeeded` 的 `CompactPhase.PreRequest` 阶段统一裁决）。
+- **执行时序与优雅回退**：
+  - 当会话从较大上下文窗口的原模型 $M_{\text{prev}}$（来自 `lastMainModelSelection` 或冷恢复 `messageHistory` 最近一条已提交 `assistant` 的 `{ providerId, modelId }`）切换至较小窗口的目标模型 $M_{\text{dest}}$，且当前上下文 token 数超过 $M_{\text{dest}}$ 的 `capacityThreshold`（`getAutoCompactThreshold(destConfig)`）时：
+  - 在 `PreRequest` 阶段**优先使用仍能完整容纳历史上下文的 $M_{\text{prev}}$ 执行便携文本摘要**（强制 `forcePortableSummary: true`，禁止产出绑定 $M_{\text{prev}}$ 的不透明 `nativeWindow`），生成摘要后再将本轮用户请求派发给 $M_{\text{dest}}$。
+  - 若 $M_{\text{prev}}$ 凭据已失效、路由不可用或摘要请求失败（非用户取消），自动记录诊断日志并无损回退至 $M_{\text{dest}}$ 既有本地裁剪 + 目标模型摘要路径。
+
+```mermaid
+sequenceDiagram
+    participant U as 用户 (切换 200K -> 64K 模型)
+    participant R as AgentRuntime (PreRequest)
+    participant Prev as 原大模型 (200K)
+    participant Dest as 目标小模型 (64K)
+
+    U->>R: 提交新轮次 (当前历史 90K tokens > 64K 阈值)
+    R->>Prev: 优先用 200K 模型对完整历史生成便携文本摘要 (forcePortableSummary=true)
+    alt 原大模型可用
+        Prev-->>R: 便携摘要 (~3K tokens)
+    else 原大模型凭据/网络不可用
+        R->>Dest: 回退本地选段裁剪 + 目标模型摘要
+        Dest-->>R: 便携摘要
+    end
+    R->>Dest: 携带压缩后上下文 + 多模态滑窗投影派发本轮请求
+```

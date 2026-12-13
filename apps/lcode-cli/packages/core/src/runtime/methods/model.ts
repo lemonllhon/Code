@@ -65,6 +65,9 @@ export async function runModelTextRequest(
   });
   const mediaProjection = projectMessagesForMediaBudget(capabilityProjection.messages, {
     latestRealUserMessageIndex: options.latestRealUserMessageIndex,
+    ...(options.maxRetainedHistoricalMedia !== undefined
+      ? { maxRetainedHistoricalMedia: options.maxRetainedHistoricalMedia }
+      : {}),
   });
   options.onProviderMediaCount?.(mediaProjection.retainedMediaCount);
   logMediaBudgetProjection(this.logger, options.traceContext, mediaProjection, {
@@ -158,6 +161,7 @@ export async function runModelTextRequest(
   this.latestMainRequestTools = {
     modelKey: scopeKey,
     tools: [...(projectedOptions.tools ?? [])],
+    selection: executionModelSelection,
     ...(existingPromptInstruction !== undefined
       ? { promptInstruction: existingPromptInstruction }
       : {}),

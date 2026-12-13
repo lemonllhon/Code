@@ -2,7 +2,6 @@ import {
   CoreErrorType,
   MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE_ERROR_CODE,
   createCoreError,
-  modelMessageContentToText,
   traceContextToLogContext,
 } from "../deps.js";
 import type {
@@ -22,17 +21,19 @@ import {
   projectMessagesForInputFormat,
   type MediaCapabilityProjection,
 } from "./media-capability.js";
+import {
+  DEFAULT_ACTIVE_MEDIA_GROUP_WINDOW,
+  DEFAULT_MAX_HISTORICAL_MEDIA_BYTES,
+  DEFAULT_MAX_RETAINED_HISTORICAL_MEDIA_BLOCKS,
+  formatHistoricalMediaOffloadBlock,
+  mediaBlockKey,
+  mediaRequestBytes,
+  planSlidingWindowMediaRetention,
+} from "./media-sliding-window.js";
 
 // 独立的视频预算无法约束请求总量；所有媒体统一按编码后的体积计入 40MiB，
 // 为正文等非媒体内容预留空间。单文件原始字节限制由附件输入/Read 层负责。
 const DEFAULT_MODEL_REQUEST_MEDIA_BUDGET_BYTES = 40 * 1024 * 1024;
-
-interface MediaBlockRef {
-  blockIndex: number;
-  requestBytes: number;
-  messageIndex: number;
-  protected: boolean;
-}
 
 export interface MediaBudgetProjection {
   messages: ModelInputMessage[];
@@ -51,13 +52,19 @@ interface ModelMediaPolicyProjection {
 export function projectMessagesForModelMediaPolicy(
   messages: ModelInputMessage[],
   inputFormat: ModelInputFormat,
-  options: { latestRealUserMessageIndex?: number } = {},
+  options: {
+    latestRealUserMessageIndex?: number;
+    maxRecentMediaGroups?: number;
+    maxRetainedHistoricalMedia?: number;
+  } = {},
 ): ModelMediaPolicyProjection {
   // 直接调用 Model 的辅助链路曾只补 capability、漏掉聚合预算；两阶段必须
   // 在同一个请求策略边界串联，避免新增消费者继续手工拼装而遗漏其中一半。
   const capabilityProjection = projectMessagesForInputFormat(messages, inputFormat);
   const mediaBudgetProjection = projectMessagesForMediaBudget(capabilityProjection.messages, {
     latestRealUserMessageIndex: options.latestRealUserMessageIndex,
+    maxRecentMediaGroups: options.maxRecentMediaGroups,
+    maxRetainedHistoricalMedia: options.maxRetainedHistoricalMedia,
   });
   return {
     capabilityProjection,
@@ -66,9 +73,12 @@ export function projectMessagesForModelMediaPolicy(
   };
 }
 
-interface MediaBudgetProjectionOptions {
+export interface MediaBudgetProjectionOptions {
   latestRealUserMessageIndex?: number;
+  maxHistoricalMediaBytes?: number;
   maxMediaBytes?: number;
+  maxRecentMediaGroups?: number;
+  maxRetainedHistoricalMedia?: number;
   preserveLatestUserMedia?: boolean;
 }
 
@@ -87,28 +97,27 @@ export function projectMessagesForMediaBudget(
     options.preserveLatestUserMedia === false
       ? -1
       : resolveLatestRealUserMessageIndex(messages, options.latestRealUserMessageIndex);
-  const mediaBlocks = collectMediaBlocks(messages, latestUserIndex);
-  const totalMediaBytes = sumMediaBytes(mediaBlocks);
+  const explicitTotalCap = options.maxMediaBytes !== undefined;
+  const preliminaryPlan = planSlidingWindowMediaRetention(messages, {
+    latestUserIndex,
+    maxHistoricalMediaBytes: maxMediaBytes,
+    maxRecentMediaGroups: options.maxRecentMediaGroups ?? DEFAULT_ACTIVE_MEDIA_GROUP_WINDOW,
+    maxRetainedHistoricalMedia:
+      options.maxRetainedHistoricalMedia ?? DEFAULT_MAX_RETAINED_HISTORICAL_MEDIA_BLOCKS,
+  });
 
-  if (totalMediaBytes <= maxMediaBytes) {
-    return {
-      messages,
-      omittedMediaCount: 0,
-      projectedMediaBytes: totalMediaBytes,
-      retainedMediaCount: mediaBlocks.length,
-      totalMediaBytes,
-    };
-  }
-
-  const protectedMedia = mediaBlocks.filter((block) => block.protected);
-  const protectedMediaBytes = sumMediaBytes(protectedMedia);
-  if (protectedMediaBytes > maxMediaBytes) {
+  if (preliminaryPlan.protectedMediaBytes > maxMediaBytes) {
     const errorCode = MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE_ERROR_CODE;
     const error = createCoreError(
       CoreErrorType.InvalidInput,
       "Current attachments are too large to send. Remove or compress attachments and try again.",
       {
-        context: { code: errorCode, maxMediaBytes, protectedMediaBytes, totalMediaBytes },
+        context: {
+          code: errorCode,
+          maxMediaBytes,
+          protectedMediaBytes: preliminaryPlan.protectedMediaBytes,
+          totalMediaBytes: preliminaryPlan.totalMediaBytes,
+        },
         recoverable: true,
       },
     );
@@ -118,35 +127,55 @@ export function projectMessagesForMediaBudget(
     throw error;
   }
 
-  const retainedKeys = new Set(protectedMedia.map(mediaKey));
-  let remainingBytes = maxMediaBytes - protectedMediaBytes;
-  const historicalMedia = mediaBlocks
-    .filter((block) => !block.protected)
-    .sort(
-      (left, right) => right.messageIndex - left.messageIndex || right.blockIndex - left.blockIndex,
-    );
-  for (const media of historicalMedia) {
-    if (media.requestBytes > remainingBytes) continue;
-    retainedKeys.add(mediaKey(media));
-    remainingBytes -= media.requestBytes;
+  const remainingTotalBytes = Math.max(0, maxMediaBytes - preliminaryPlan.protectedMediaBytes);
+  const effectiveHistoricalBytes = Math.min(
+    remainingTotalBytes,
+    options.maxHistoricalMediaBytes ??
+      (explicitTotalCap ? remainingTotalBytes : DEFAULT_MAX_HISTORICAL_MEDIA_BYTES),
+  );
+  const plan =
+    effectiveHistoricalBytes === maxMediaBytes
+      ? preliminaryPlan
+      : planSlidingWindowMediaRetention(messages, {
+          latestUserIndex,
+          maxHistoricalMediaBytes: effectiveHistoricalBytes,
+          maxRecentMediaGroups: options.maxRecentMediaGroups ?? DEFAULT_ACTIVE_MEDIA_GROUP_WINDOW,
+          maxRetainedHistoricalMedia:
+            options.maxRetainedHistoricalMedia ?? DEFAULT_MAX_RETAINED_HISTORICAL_MEDIA_BLOCKS,
+        });
+
+  const omittedMediaCount = plan.mediaBlocks.length - plan.retainedKeys.size;
+  if (omittedMediaCount === 0) {
+    return {
+      messages,
+      omittedMediaCount: 0,
+      projectedMediaBytes: plan.totalMediaBytes,
+      retainedMediaCount: plan.mediaBlocks.length,
+      totalMediaBytes: plan.totalMediaBytes,
+    };
   }
 
   const messagesWithBudget = messages.map((message, messageIndex) => ({
     ...message,
-    content: projectContent(message.content, messageIndex, retainedKeys),
+    content: projectContent(
+      message,
+      messageIndex,
+      plan.retainedKeys,
+      plan.toolCallSourceById,
+    ),
     toolCalls: message.toolCalls?.map((toolCall) => ({ ...toolCall })),
     cacheControl: message.cacheControl ? { ...message.cacheControl } : undefined,
   }));
-  const retainedMediaCount = retainedKeys.size;
+  const retainedMediaCount = plan.retainedKeys.size;
 
   return {
     messages: messagesWithBudget,
-    omittedMediaCount: mediaBlocks.length - retainedMediaCount,
-    projectedMediaBytes: mediaBlocks
-      .filter((block) => retainedKeys.has(mediaKey(block)))
+    omittedMediaCount,
+    projectedMediaBytes: plan.mediaBlocks
+      .filter((block) => plan.retainedKeys.has(mediaBlockKey(block)))
       .reduce((total, block) => total + block.requestBytes, 0),
     retainedMediaCount,
-    totalMediaBytes,
+    totalMediaBytes: plan.totalMediaBytes,
   };
 }
 
@@ -186,38 +215,19 @@ export function logMediaBudgetProjection(
   });
 }
 
-function collectMediaBlocks(
-  messages: ModelInputMessage[],
-  latestUserIndex: number,
-): MediaBlockRef[] {
-  const mediaBlocks: MediaBlockRef[] = [];
-  messages.forEach((message, messageIndex) => {
-    if (!Array.isArray(message.content)) return;
-    message.content.forEach((block, blockIndex) => {
-      const requestBytes = mediaRequestBytes(block);
-      if (requestBytes === 0) return;
-      mediaBlocks.push({
-        blockIndex,
-        requestBytes,
-        messageIndex,
-        protected: messageIndex === latestUserIndex,
-      });
-    });
-  });
-  return mediaBlocks;
-}
-
 function projectContent(
-  content: ModelMessageContent,
+  message: ModelInputMessage,
   messageIndex: number,
   retainedKeys: Set<string>,
+  toolCallSourceById: ReadonlyMap<string, string>,
 ): ModelMessageContent {
+  const content = message.content;
   if (!Array.isArray(content)) return content;
 
   const omittedBlockIndexes = new Set<number>();
   content.forEach((block, blockIndex) => {
     if (mediaRequestBytes(block) === 0) return;
-    if (!retainedKeys.has(mediaKey({ blockIndex, messageIndex }))) {
+    if (!retainedKeys.has(mediaBlockKey({ blockIndex, messageIndex }))) {
       omittedBlockIndexes.add(blockIndex);
     }
   });
@@ -232,30 +242,12 @@ function projectContent(
       return { type: "text", text: "" };
     }
     if (mediaRequestBytes(block) === 0) return cloneContentBlock(block);
-    const key = mediaKey({ blockIndex, messageIndex });
+    const key = mediaBlockKey({ blockIndex, messageIndex });
     if (retainedKeys.has(key)) return cloneContentBlock(block);
     return pairedTextIndexes.has(blockIndex + 1)
       ? officialCuaRasterUnavailableBlock()
-      : mediaOmittedTextBlock(block);
+      : formatHistoricalMediaOffloadBlock(block, message, toolCallSourceById);
   });
-}
-
-function mediaRequestBytes(block: ModelMessageContentBlock): number {
-  if (block.type === "image" || block.type === "video") {
-    return Buffer.byteLength(block.dataUrl, "utf8");
-  }
-  if (block.type === "file" && block.dataUrl && !block.text) {
-    return Buffer.byteLength(block.dataUrl, "utf8");
-  }
-  return 0;
-}
-
-function mediaOmittedTextBlock(block: ModelMessageContentBlock): ModelMessageContentBlock {
-  const placeholder = modelMessageContentToText([block]) || "[Attached media]";
-  return {
-    type: "text",
-    text: `${placeholder}\n[Media omitted from provider request to keep the request body under the configured media budget.]`,
-  };
 }
 
 function cloneContentBlock(block: ModelMessageContentBlock): ModelMessageContentBlock {
@@ -269,12 +261,4 @@ function cloneContentBlock(block: ModelMessageContentBlock): ModelMessageContent
     case "resource_link":
       return { ...block };
   }
-}
-
-function sumMediaBytes(mediaBlocks: MediaBlockRef[]): number {
-  return mediaBlocks.reduce((total, block) => total + block.requestBytes, 0);
-}
-
-function mediaKey(input: Pick<MediaBlockRef, "blockIndex" | "messageIndex">): string {
-  return `${input.messageIndex}:${input.blockIndex}`;
 }

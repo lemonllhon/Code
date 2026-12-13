@@ -203,6 +203,8 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
       sourceCommandId?: string;
       trigger?: CompactTrigger;
       model?: Model;
+      forcePortableSummary?: boolean;
+      singleAttempt?: boolean;
       activeEntries?: readonly RuntimeMessageEntry[];
       backgroundCandidate?: boolean;
       preservedTailHeadMessageId?: MessageId;

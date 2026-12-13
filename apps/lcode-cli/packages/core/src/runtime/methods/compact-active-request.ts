@@ -123,6 +123,7 @@ export async function requestCompactConversationSummary(
       this.sessionStore &&
       compactModel.compact &&
       !customInstructions &&
+      !options.forcePortableSummary &&
       !this.nativeCompactFallbackRequired &&
       compactModel.nativeCompactionCapability?.status === "supported" &&
       (compactModel.nativeCompactionCapability.protocol !== "anthropic-messages" || previousTools),
@@ -235,7 +236,8 @@ export async function requestCompactConversationSummary(
       // compact 的首个真实 provider event 结束 SSE retry 资格；隐藏 partial 在
       // content block 提交前仍可丢弃并 HTTP fallback，block end 后则禁止任何重放。
       preserveProviderStreamBoundaries: true,
-      allowNonStreamingFallback: options.backgroundCandidate !== true,
+      allowNonStreamingFallback:
+        options.backgroundCandidate !== true && options.singleAttempt !== true,
       traceContext: modelTraceContext,
       tools: compactTools,
       refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {

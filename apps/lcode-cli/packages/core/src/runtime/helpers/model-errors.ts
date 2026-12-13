@@ -214,6 +214,12 @@ const MODEL_MEDIA_TOO_LARGE_MARKERS = new Set<string>([
   "media_payload_too_large",
   "image_too_large",
   "document_too_large",
+  "too_many_images",
+  "image_limit_exceeded",
+  "image_count_exceeded",
+  "image_offload_required",
+  "payload_too_large",
+  "request_entity_too_large",
 ]);
 
 export function isModelContextExceededError(error: unknown): boolean {
@@ -272,6 +278,9 @@ export function isModelMediaTooLargeError(error: unknown): boolean {
     seen.add(current);
 
     const record = current as Record<string, unknown>;
+    if (record.statusCode === 413 || record.status === 413) {
+      return true;
+    }
     if (
       isModelMediaTooLargeMarker(stringProperty(record, "type")) ||
       isModelMediaTooLargeMarker(stringProperty(record, "code")) ||
@@ -314,8 +323,14 @@ function isModelContextExceededMessage(value: string | undefined): boolean {
 function isModelMediaTooLargeMessage(value: string | undefined): boolean {
   const message = value?.trim().toLowerCase();
   if (!message) return false;
+  if (message.includes("payload too large") || message.includes("request entity too large")) {
+    return true;
+  }
   return (
     (message.includes("media") || message.includes("image") || message.includes("document")) &&
-    (message.includes("too large") || message.includes("exceed"))
+    (message.includes("too large") ||
+      message.includes("exceed") ||
+      message.includes("too many") ||
+      message.includes("maximum"))
   );
 }

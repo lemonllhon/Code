@@ -57,6 +57,8 @@ export async function compactActiveConversation(
     sourceCommandId?: string;
     trigger?: CompactTrigger;
     model?: Model;
+    forcePortableSummary?: boolean;
+    singleAttempt?: boolean;
     activeEntries?: readonly RuntimeMessageEntry[];
     preservedTailHeadMessageId?: import("../deps.js").MessageId;
     backgroundCandidate?: boolean;
@@ -127,6 +129,8 @@ async function compactActiveConversationImpl(
     sourceCommandId?: string;
     trigger?: CompactTrigger;
     model?: Model;
+    forcePortableSummary?: boolean;
+    singleAttempt?: boolean;
     activeEntries?: readonly RuntimeMessageEntry[];
     preservedTailHeadMessageId?: import("../deps.js").MessageId;
     backgroundCandidate?: boolean;
@@ -173,7 +177,12 @@ async function compactActiveConversationImpl(
   const preCompactTokenCount = estimateRuntimeEntryTokens(activeEntries, {
     useMidConversationSystem,
   });
-  const maxAttempts = trigger === CompactTrigger.Auto ? AUTO_COMPACT_MAX_ATTEMPTS : 1;
+  const maxAttempts =
+    options.singleAttempt === true
+      ? 1
+      : trigger === CompactTrigger.Auto
+        ? AUTO_COMPACT_MAX_ATTEMPTS
+        : 1;
   let attempt = 1;
   const compactTimeline: CompactTimelineContext = {
     operationId: `cmp_${crypto.randomUUID()}`,

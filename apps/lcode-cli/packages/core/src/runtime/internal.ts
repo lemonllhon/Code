@@ -149,6 +149,7 @@ export interface AgentRuntimeInternal
     modelKey: string;
     tools: ModelToolContract[];
     promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
+    selection?: ModelSelection;
   };
   artifactStore?: ToolArtifactStorePort;
   executionPort?: ExecutionPort;

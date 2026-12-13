@@ -35,6 +35,7 @@ import {
   retainRetryYieldContinuation,
 } from "./turn-model-step-failover.js";
 import { recoverModelStepAfterContextExceeded } from "./turn-model-step-compact.js";
+import { tryReactiveMediaOffloadRecovery } from "./reactive-media-offload-recovery.js";
 import { tryWalletMediaRecovery } from "./wallet-media-recovery.js";
 
 export async function recoverFailedModelStep(
@@ -244,6 +245,16 @@ export async function recoverFailedModelStep(
       model,
       modelTraceContext,
     });
+    return "continue";
+  }
+  if (
+    await tryReactiveMediaOffloadRecovery(this, state, options, execution, {
+      error: finalError,
+      partialText: latestStreamSnapshot.text,
+      safe: streamRecovery.failoverSafe,
+      failedRequestId,
+    })
+  ) {
     return "continue";
   }
   if (isModelContextExceededError(finalError)) {

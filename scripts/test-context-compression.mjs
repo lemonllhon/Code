@@ -45,6 +45,7 @@ export const CONTEXT_COMPRESSION_TESTS = Object.freeze([
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-cold-retry.integration.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-native-background.integration.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-failure-policy.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/media-offload-and-model-switch-compact.test.ts",
   "apps/lcode-cli/packages/adapters/src/model/background-retry-budget.test.ts",
   "apps/lcode-cli/packages/adapters/src/model/native-compaction.test.ts",
   "apps/lcode-cli/packages/adapters/src/model/native-compaction-context.test.ts",

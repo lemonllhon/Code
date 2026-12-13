@@ -39,6 +39,10 @@ import type {
   ReactiveCompactLoopContext,
 } from "./turn-loop-state.js";
 import { findLatestCommittedAssistantUsage } from "./turn-model-step-usage.js";
+import {
+  resolveModelSwitchTokenOverrideFallback,
+  runModelSwitchAwareAutoCompact,
+} from "./compact-model-switch.js";
 import { MIN_COMPACT_RECLAIMABLE_TOKENS } from "../../compact/working-budget.js";
 import { structuralSize } from "../../context/structural-size.js";
 export { executeManualCompact } from "./compact-manual.js";
@@ -78,7 +82,11 @@ export async function autoCompactIfNeeded(
     model: context.model,
   });
   const { messages: activeMessages, sourceEntries } = activeProjection;
-  const tokenOverride = buildProviderUsageTokenOverride(activeMessages, sourceEntries);
+  const tokenOverride =
+    buildProviderUsageTokenOverride(activeMessages, sourceEntries) ??
+    (context.phase === CompactPhase.PreRequest
+      ? resolveModelSwitchTokenOverrideFallback(this, context.model, activeEntries, activeMessages)
+      : undefined);
   let decision = shouldAutoCompact({
     messages: activeMessages,
     config,
@@ -186,26 +194,14 @@ export async function autoCompactIfNeeded(
   });
 
   try {
-    const compactResult = await this.compactActiveConversation(
-      undefined,
+    const compactResult = await runModelSwitchAwareAutoCompact(
+      this,
       turnTraceContext,
       events,
-      {
-        abortSignal,
-        archiveReadAvailable: context.archiveReadAvailable,
-        compactContextTelemetry: {
-          inputTokens: decision.tokenCount,
-          policyContextWindowTokens: decision.contextWindow,
-          thresholdTokens: decision.threshold,
-          tokenSource: decision.tokenSource,
-        },
-        autoCompactThreshold: decision.threshold,
-        compactReason: context.compactReason,
-        phase: context.phase,
-        trigger: CompactTrigger.Auto,
-        activeEntries,
-        ...(context.model ? { model: context.model } : {}),
-      },
+      abortSignal,
+      context,
+      decision,
+      activeEntries,
     );
     if (compactResult.outcome === "skipped") return "skipped";
     context.turnRequestState.entries = compactResult.entries;

@@ -272,6 +272,9 @@ async function runModelBackedTurnStepImpl(
       events: state.events,
       isTurnEntryStep: modelStepIndex === 0,
       maxOutputTokens: requestMaxOutputTokens,
+      ...(state.maxRetainedHistoricalMedia !== undefined
+        ? { maxRetainedHistoricalMedia: state.maxRetainedHistoricalMedia }
+        : {}),
       latestRealUserMessageIndex: options.latestRealUserMessageIndex,
       messages: options.messages,
       sourceEntries: options.sourceEntries,

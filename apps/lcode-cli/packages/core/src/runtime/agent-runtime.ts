@@ -207,6 +207,7 @@ export class AgentRuntime {
     modelKey: string;
     tools: ModelToolContract[];
     promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
+    selection?: ModelSelection;
   };
   private artifactStore?: ToolArtifactStorePort;
   private executionPort?: ExecutionPort;
