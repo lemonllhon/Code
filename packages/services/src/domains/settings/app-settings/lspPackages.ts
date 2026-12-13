@@ -69,6 +69,15 @@ export async function managedPack(base: string, id: LspOptionalId) {
   }
 }
 
+export async function managedRuntimeSdk(base: string, id: Exclude<LspOptionalId, "dart">) {
+  try {
+    const name = id === "jdtls" ? "jdk" : "dotnet";
+    return (await checkDirectory(base)) && (await owned(join(base, "runtimes", name), name));
+  } catch {
+    return false;
+  }
+}
+
 async function extract(archive: string, folder: string, zip: boolean) {
   await mkdir(folder);
   const win = process.platform === "win32";
@@ -197,25 +206,26 @@ async function changePackage(
   publish: Parameters<PackageInstaller>[2],
 ): Result {
   const { id, action } = request;
-  const sdk = action === "dependency" && id !== "dart";
+  if (action === "uninstallDependency" && id === "dart") return "unsupported";
+  const sdk = (action === "dependency" || action === "uninstallDependency") && id !== "dart";
+  const removing = action === "uninstall" || action === "uninstallDependency";
   const name = sdk ? (id === "jdtls" ? "jdk" : "dotnet") : id;
   const target = sdk ? join(base, "runtimes", name) : packPath(base, id);
   const parent = dirname(target);
   await checkDirectory(parent);
   const exists = await checkDirectory(target);
   if (exists && !(await owned(target, name))) return "unmanaged";
-  if ((action === "uninstall" || action === "update") && !exists) return "conflict";
+  if ((removing || action === "update") && !exists) return "conflict";
   const stage = await mkdtemp(join(base, ".stage-"));
   const backup = join(base, ".previous-" + randomUUID());
   let moved = false;
   let replaced = false;
   try {
-    const files =
-      action === "uninstall"
-        ? undefined
-        : sdk
-          ? await stageSdk(stage, id)
-          : await stagePack(stage, request);
+    const files = removing
+      ? undefined
+      : sdk
+        ? await stageSdk(stage, id)
+        : await stagePack(stage, request);
     if (files)
       await writeFile(join(files, marker), JSON.stringify({ owner: "lcode", name }), {
         flag: "wx",

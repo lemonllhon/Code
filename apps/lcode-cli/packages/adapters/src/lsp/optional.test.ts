@@ -226,6 +226,50 @@ test("profile runtimes are fallback only, with macOS bundle and flat JDK layouts
   }
 });
 
+test("auto-discovers user-profile .jdks and .dotnet before managed runtimes and reports sdkSource", async (t) => {
+  const { root, project, java, csharp, jdk, dotnet } = await fixture(t);
+  await Promise.all([java(), csharp()]);
+  const packs = join(root, ".lcode", "language-servers");
+  const runtimes = join(packs, "runtimes");
+  await mkdir(runtimes, { recursive: true });
+  for (const id of ["java", "csharp"]) await rename(join(root, id), join(packs, id));
+  await rename(jdk, join(runtimes, "jdk"));
+  await rename(dotnet, join(runtimes, "dotnet"));
+
+  const home = join(root, "user-home");
+  const check = async () => {
+    const { servers } = await inspectUserLsp(project, {
+      LCODE_DATA_BASE_DIR: root,
+      USERPROFILE: home,
+      HOME: home,
+      PATH: "",
+    });
+    return servers
+      .filter((s) => s.id === "jdtls" || s.id === "csharp-ls")
+      .map((s) => [s.id, s.sdkVersion, s.sdkSource]);
+  };
+  assert.deepEqual(await check(), [
+    ["jdtls", "21.0.7", "managed"],
+    ["csharp-ls", "10.0.405", "managed"],
+  ]);
+
+  const userJdk = join(home, ".jdks", "temurin-25.0.5");
+  await file(join(userJdk, "bin", `java${exe}`));
+  await file(join(userJdk, "bin", `javac${exe}`));
+  await file(join(userJdk, "release"), 'JAVA_VERSION="25.0.5"\n');
+  const userDotnet = join(home, ".dotnet");
+  await file(join(userDotnet, `dotnet${exe}`));
+  await file(join(userDotnet, "sdk", "10.0.499", "MSBuild.dll"));
+  await file(join(userDotnet, "sdk", "10.0.499", "Sdks", "Microsoft.NET.Sdk", "Sdk", "Sdk.props"));
+  await file(
+    join(userDotnet, "shared", "Microsoft.NETCore.App", "10.0.16", "System.Private.CoreLib.dll"),
+  );
+  assert.deepEqual(await check(), [
+    ["jdtls", "25.0.5", "system"],
+    ["csharp-ls", "10.0.499", "system"],
+  ]);
+});
+
 test("reject old Java, relative PATH, missing runtime, and runtime without an SDK", async (t) => {
   const { root, env, java, csharp, jdk, dotnet } = await fixture(t);
   await Promise.all([java(), csharp()]);

@@ -25,7 +25,12 @@ import {
 import type { ISettingService } from "./setting.js";
 import { prepareCargo } from "./lspCargo.js";
 import { createLspDependencies } from "./lspDependencies.js";
-import { installLspPackage, managedPack, type PackageInstaller } from "./lspPackages.js";
+import {
+  installLspPackage,
+  managedPack,
+  managedRuntimeSdk,
+  type PackageInstaller,
+} from "./lspPackages.js";
 
 const userConfig = z.strictObject({
   enabled: z.boolean(),
@@ -252,7 +257,9 @@ export function createLspSettings(
                 const id = lspOptionalIdSchema.safeParse(server.id);
                 if (!id.success) return server;
                 const base = resolve(path, "../..", "language-servers");
-                return { ...server, managed: await managedPack(base, id.data) };
+                const managed = await managedPack(base, id.data);
+                if (id.data === "dart") return { ...server, managed };
+                return { ...server, managed, managedSdk: await managedRuntimeSdk(base, id.data) };
               }),
             )
           : null;

@@ -36,16 +36,10 @@ if (lsp) {
   const switchedOff = new Set<string>();
   const installed = new Set<LspOptionalId>();
   const sdk = new Map<LspOptionalId, string>([["csharp-ls", "10.0.405"]]);
-  const builtIn = [
-    "typescript",
-    "react",
-    "vue",
-    "basedpyright",
-    "phpantom",
-    "gopls",
-    "rust-analyzer",
-    "clangd",
-  ];
+  const managedSdks = new Set<LspOptionalId>();
+  const builtIn = "typescript,react,vue,basedpyright,phpantom,gopls,rust-analyzer,clangd".split(
+    ",",
+  );
   const optional: LspOptionalId[] = ["jdtls", "csharp-ls", "dart"];
   const directory = "/fixture/offline archives";
   platform.selectDirectory = async () => directory;
@@ -197,7 +191,14 @@ if (lsp) {
               : {
                   packInstalled: installed.has(id),
                   managed: installed.has(id) && !params.has("unmanaged"),
+                  managedSdk: id !== "dart" ? managedSdks.has(id) : undefined,
                   sdkVersion: sdk.get(id),
+                  sdkSource:
+                    id !== "dart" && sdk.has(id)
+                      ? managedSdks.has(id)
+                        ? "managed"
+                        : "system"
+                      : undefined,
                 }),
           })),
           status("unknown-id", false),
@@ -264,8 +265,13 @@ if (lsp) {
         if (action === "uninstall") {
           installed.delete(id);
           if (id === "dart") sdk.delete(id);
-        } else if (action === "dependency") sdk.set(id, "21.0.13");
-        else {
+        } else if (action === "uninstallDependency") {
+          managedSdks.delete(id);
+          sdk.delete(id);
+        } else if (action === "dependency") {
+          sdk.set(id, "21.0.13");
+          managedSdks.add(id);
+        } else {
           installed.add(id);
           if (id === "dart") sdk.set(id, "3.14.3");
         }

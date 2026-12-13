@@ -39,7 +39,9 @@ export const lspSettingsChangeSchema = z.union([
   target.extend({ kind: z.literal("retryDependencies") }),
   target.extend({ kind: z.literal("restore"), revision }),
   target.extend({ kind: z.literal("server"), id: lspManagedIdSchema, value: z.boolean() }),
-  packageTarget.extend({ action: z.enum(["install", "dependency", "update", "uninstall"]) }),
+  packageTarget.extend({
+    action: z.enum(["install", "dependency", "uninstallDependency", "update", "uninstall"]),
+  }),
   packageTarget.extend({ action: z.literal("import"), directory: path }),
 ]);
 export type LspSettingsFailure =
@@ -71,7 +73,9 @@ export const lspStatusSchema = z.strictObject({
           .string()
           .regex(/^[0-9][0-9a-zA-Z.+_-]{0,63}$/)
           .optional(),
+        sdkSource: z.enum(["system", "managed"]).optional(),
         managed: z.boolean().optional(),
+        managedSdk: z.boolean().optional(),
       }),
     )
     .max(64),

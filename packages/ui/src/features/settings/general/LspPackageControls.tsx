@@ -38,6 +38,7 @@ const icons = {
   dependency: PackagePlus,
   update: RefreshCw,
   uninstall: Trash2,
+  uninstallDependency: Trash2,
   import: FolderOpen,
 };
 
@@ -53,17 +54,21 @@ export function LspPackageControls({
   const { intl } = useLCodeIntl();
   const confirm = useConfirmDialog();
   const { pending, manage, result, operation } = settings;
-  const { packInstalled, managed, sdkVersion } = server;
+  const { packInstalled, managed, managedSdk, sdkVersion, sdkSource } = server;
   const { pack, sdk, source, archive, license } = packages[id];
   const message = (key: string) =>
-    intl.formatMessage({ id: `settings.lsp.${key}` }, { pack, source, archive, license });
+    intl.formatMessage({ id: `settings.lsp.${key}` }, { pack, sdk, source, archive, license });
   if (packInstalled === undefined)
     return <p className="text-ui-sm text-foreground-subtle">{message("unknownPackage")}</p>;
   const singleSdkPack = id === "dart";
+  const reusingSystemSdk = singleSdkPack
+    ? Boolean(packInstalled && !managed)
+    : Boolean(sdkVersion && (sdkSource ? sdkSource === "system" : !managedSdk));
   const actions: (keyof typeof icons)[] = [];
   if (!packInstalled && !managed) actions.push("install");
   if (!sdkVersion && !singleSdkPack) actions.push("dependency");
   if (managed) actions.push("update", "uninstall");
+  if (managedSdk && !singleSdkPack) actions.push("uninstallDependency");
   if (!packInstalled || managed) actions.push("import");
   function run(action: keyof typeof icons) {
     manage(
@@ -78,7 +83,16 @@ export function LspPackageControls({
               confirmVariant: "destructive",
               showKeyboardHints: false,
             })
-        : undefined,
+        : action === "uninstallDependency"
+          ? () =>
+              confirm({
+                title: message("uninstallDependencyTitle"),
+                description: message("uninstallDependencyWarning"),
+                confirmLabel: message("uninstallDependency"),
+                confirmVariant: "destructive",
+                showKeyboardHints: false,
+              })
+          : undefined,
     );
   }
   return (
@@ -86,16 +100,25 @@ export function LspPackageControls({
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <span>
           {pack}
-          {packInstalled ? ` · ${message(managed ? "managed" : "external")}` : null}
+          {packInstalled
+            ? ` · ${message(managed ? "managed" : singleSdkPack ? "systemSdk" : "external")}`
+            : null}
         </span>
         <span>
           {sdk} ·{" "}
           {sdkVersion ||
             (singleSdkPack && packInstalled ? message("available") : message("missingSdk"))}
+          {!singleSdkPack && sdkVersion
+            ? ` · ${message(reusingSystemSdk ? "systemSdk" : "managedSdkLabel")}`
+            : singleSdkPack && packInstalled && managed
+              ? ` · ${message("managedSdkLabel")}`
+              : null}
         </span>
       </div>
       {!sdkVersion && !(singleSdkPack && packInstalled) ? (
         <p>{message("dependencySource")}</p>
+      ) : !singleSdkPack && reusingSystemSdk && managedSdk ? (
+        <p>{message("redundantManagedSdkHint")}</p>
       ) : null}
       {actions.length ? (
         <div className="flex flex-wrap gap-2">

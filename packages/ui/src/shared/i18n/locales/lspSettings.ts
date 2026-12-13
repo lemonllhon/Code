@@ -56,6 +56,10 @@ export const lspZhCN = {
   "settings.lsp.notInstalled": "未安装",
   "settings.lsp.managed": "已安装（托管）",
   "settings.lsp.external": "已安装（非托管）",
+  "settings.lsp.systemSdk": "已复用系统环境",
+  "settings.lsp.managedSdkLabel": "用户目录托管",
+  "settings.lsp.redundantManagedSdkHint":
+    "当前已自动切换为复用系统 {sdk}，可移除用户目录中的冗余托管依赖以释放磁盘空间。",
   "settings.lsp.missingSdk": "未检测到",
   "settings.lsp.autoFetchDependencies": "自动获取项目依赖",
   "settings.lsp.autoFetchScope":
@@ -73,11 +77,15 @@ export const lspZhCN = {
   "settings.lsp.install": "一键安装",
   "settings.lsp.dependency": "安装依赖",
   "settings.lsp.dependencySource":
-    "依赖来源：{source}。仅安装到当前用户目录供语言服务使用，不修改系统环境。",
+    "优先自动复用系统环境；未检测到兼容版本时，可从 {source} 安装至当前用户目录供语言服务使用（不修改系统环境）。",
   "settings.lsp.update": "更新",
   "settings.lsp.uninstall": "卸载",
   "settings.lsp.uninstallTitle": "卸载 {pack}？",
   "settings.lsp.uninstallWarning": "将移除当前用户的语言包，保留 SDK 和工作区授权。",
+  "settings.lsp.uninstallDependency": "移除托管依赖",
+  "settings.lsp.uninstallDependencyTitle": "移除托管 {sdk}？",
+  "settings.lsp.uninstallDependencyWarning":
+    "将从当前用户目录移除由 LCode 托管的 {source}，不影响系统环境、语言包和工作区授权。",
   "settings.lsp.import": "离线导入",
   "settings.lsp.offlineFiles": "离线导入请选择含原始归档 {archive} 和许可文件 {license} 的文件夹。",
   "settings.lsp.offlineArchiveOnly":
@@ -172,6 +180,10 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.notInstalled": "Not installed",
   "settings.lsp.managed": "Installed (managed)",
   "settings.lsp.external": "Installed (unmanaged)",
+  "settings.lsp.systemSdk": "Reusing system SDK",
+  "settings.lsp.managedSdkLabel": "Managed in user folder",
+  "settings.lsp.redundantManagedSdkHint":
+    "Now reusing your system {sdk}. You can remove the redundant managed SDK in your user folder to free disk space.",
   "settings.lsp.missingSdk": "Not detected",
   "settings.lsp.autoFetchDependencies": "Automatically fetch project dependencies",
   "settings.lsp.autoFetchScope":
@@ -190,12 +202,16 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.install": "Install package",
   "settings.lsp.dependency": "Install dependency",
   "settings.lsp.dependencySource":
-    "Source: {source}. Installed in your user directory for language servers only. No system environment changes.",
+    "Automatically reuses a compatible system SDK first. When none is detected, LCode can install {source} into your user directory without modifying your system environment.",
   "settings.lsp.update": "Update",
   "settings.lsp.uninstall": "Uninstall",
   "settings.lsp.uninstallTitle": "Uninstall {pack}?",
   "settings.lsp.uninstallWarning":
     "This removes the package for your user account. Your SDK and workspace authorizations will be kept.",
+  "settings.lsp.uninstallDependency": "Remove managed SDK",
+  "settings.lsp.uninstallDependencyTitle": "Remove managed {sdk}?",
+  "settings.lsp.uninstallDependencyWarning":
+    "This removes the LCode-managed {source} from your user folder. Your system SDK, language package and workspace authorizations will not be affected.",
   "settings.lsp.import": "Offline import",
   "settings.lsp.offlineFiles":
     "For offline import, select a folder containing the original archive {archive} and the license file {license}.",

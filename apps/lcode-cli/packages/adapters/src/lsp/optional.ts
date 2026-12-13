@@ -1,75 +1,15 @@
-import { constants } from "node:fs";
-import {
-  access,
-  mkdtemp,
-  readFile,
-  readdir,
-  realpath,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import type { LspOptionalId } from "@lcode/shared";
 import { probeDartServer } from "./dart.js";
+import {
+  envVariable,
+  probeRuntimeSdk,
+  requireNonEmptyFile,
+  type Runtime,
+} from "./optional-runtime.js";
 import type { InstalledLspServer } from "./server.js";
-
-const exe = process.platform === "win32" ? ".exe" : "";
-const minJava = 21;
-// 在候选筛选时排除超长版本号，避免一份损坏的元数据使整个状态快照校验失败。
-const maxSdkVersionLength = 64;
-
-interface Runtime {
-  command: string;
-  base: string;
-  version: string;
-}
-
-async function file(path: string) {
-  const info = await stat(path);
-  if (!info.isFile() || !info.size) throw new Error("Incomplete language server or SDK");
-}
-
-function variable(env: NodeJS.ProcessEnv, key: string) {
-  const name =
-    process.platform === "win32" ? Object.keys(env).find((k) => k.toUpperCase() === key) : key;
-  return name ? env[name] : undefined;
-}
-
-// 发现阶段只看安装元数据；不能用 java -version 或 dotnet --info 预热子进程。
-async function runtime(
-  root: string,
-  env: NodeJS.ProcessEnv,
-  name: "java" | "dotnet",
-  sdkVersion: (home: string) => Promise<string | undefined>,
-): Promise<Runtime | undefined> {
-  const java = name === "java";
-  const home = variable(env, java ? "JAVA_HOME" : "DOTNET_ROOT");
-  const dirs = (variable(env, "PATH") ?? "").split(delimiter);
-  if (home) dirs.unshift(java ? join(home, "bin") : home);
-  if (java && process.platform === "darwin" && dirs.includes("/usr/bin")) {
-    const jdks = "/Library/Java/JavaVirtualMachines";
-    for (const jdk of await readdir(jdks).catch(() => []))
-      dirs.push(join(jdks, jdk, "Contents", "Home", "bin"));
-  }
-  const fallback = join(root, "runtimes", java ? "jdk" : "dotnet");
-  if (java && process.platform === "darwin") dirs.push(join(fallback, "Contents", "Home", "bin"));
-  dirs.push(java ? join(fallback, "bin") : fallback);
-  for (const dir of new Set(dirs.filter(isAbsolute))) {
-    try {
-      const command = await realpath(join(dir, name + exe));
-      const base = java ? dirname(dirname(command)) : dirname(command);
-      await file(command);
-      await access(command, constants.X_OK);
-      const version = await sdkVersion(base);
-      if (version) return { command, base, version };
-    } catch {
-      // 用户首选位置可能指向旧版或仅有 Runtime，继续检查其余绝对路径。
-    }
-  }
-  return undefined;
-}
 
 async function temporary(build: (dir: string) => Promise<string[]>) {
   const cwd = await mkdtemp(join(tmpdir(), "lcode-lsp-"));
@@ -97,15 +37,6 @@ async function temporary(build: (dir: string) => Promise<string[]>) {
   }
 }
 
-async function javaVersion(base: string) {
-  await file(join(base, "bin", `javac${exe}`));
-  const release = await readFile(join(base, "release"), "utf8");
-  const version = /^JAVA_VERSION="(\d+(?:\.\d+){0,3})(?:[-+][^"\r\n]+)?"/m.exec(release)?.[1];
-  if (version && version.length <= maxSdkVersionLength && Number(version.split(".")[0]) >= minJava)
-    return version;
-  return undefined;
-}
-
 async function findPluginJar(plugins: string, entries: readonly string[], prefix: string) {
   const candidates = entries
     .filter((name) => name.startsWith(prefix) && name.endsWith(".jar"))
@@ -113,7 +44,7 @@ async function findPluginJar(plugins: string, entries: readonly string[], prefix
     .reverse();
   for (const name of candidates) {
     try {
-      await file(join(plugins, name));
+      await requireNonEmptyFile(join(plugins, name));
       return name;
     } catch {
       continue;
@@ -192,26 +123,6 @@ function javaServer(
   };
 }
 
-async function dotnet10(base: string) {
-  let sdkVersion: string | undefined;
-  for (const [folder, files] of [
-    ["sdk", ["MSBuild.dll", "Sdks/Microsoft.NET.Sdk/Sdk/Sdk.props"]],
-    ["shared/Microsoft.NETCore.App", ["System.Private.CoreLib.dll"]],
-  ] as const) {
-    const dir = join(base, folder);
-    const versions = (await readdir(dir))
-      .filter((name) => name.length <= maxSdkVersionLength && /^10\.0\.\d+$/.test(name))
-      .sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
-    const checks = await Promise.allSettled(
-      versions.map((version) => Promise.all(files.map((part) => file(join(dir, version, part))))),
-    );
-    const version = versions[checks.findIndex((check) => check.status === "fulfilled")];
-    if (!version) return;
-    if (folder === "sdk") sdkVersion = version;
-  }
-  return sdkVersion;
-}
-
 async function inferCSharpTfm(sdkBase: string, workspaceRoot: string) {
   const installedRefMajors = new Set(
     (await readdir(join(sdkBase, "packs", "Microsoft.NETCore.App.Ref")).catch(() => []))
@@ -274,9 +185,9 @@ async function solution(dir: string, workspaceRoot: string, sdkBase: string) {
 
 async function csharpPack(dir: string, env: NodeJS.ProcessEnv) {
   const entry = join(dir, "tools", "net10.0", "any", "CSharpLanguageServer");
-  await file(`${entry}.dll`);
-  await file(`${entry}.deps.json`);
-  await file(
+  await requireNonEmptyFile(`${entry}.dll`);
+  await requireNonEmptyFile(`${entry}.deps.json`);
+  await requireNonEmptyFile(
     join(
       dirname(entry),
       "BuildHost-netcore",
@@ -307,7 +218,7 @@ function csharpServer(sdk: Runtime, entry: string, env: NodeJS.ProcessEnv): Inst
     environment: {
       DOTNET_ROOT: sdk.base,
       DOTNET_HOST_PATH: sdk.command,
-      PATH: [sdk.base, variable(env, "PATH")].filter(Boolean).join(delimiter),
+      PATH: [sdk.base, envVariable(env, "PATH")].filter(Boolean).join(delimiter),
       DOTNET_CLI_TELEMETRY_OPTOUT: "1",
       DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: "1",
       DOTNET_NOLOGO: "1",
@@ -344,10 +255,14 @@ export async function probeOptionalServers(
     // 状态页在缺包时也要独立报告 SDK；运行时则不为缺失的语言包遍历 PATH。
     const sdk =
       pack || mode === "status"
-        ? await runtime(root, env, java ? "java" : "dotnet", java ? javaVersion : dotnet10)
+        ? await probeRuntimeSdk(root, env, java ? "java" : "dotnet")
         : undefined;
     return {
-      status: { id, packInstalled: !!pack, ...(sdk && { sdkVersion: sdk.version }) },
+      status: {
+        id,
+        packInstalled: !!pack,
+        ...(sdk && { sdkVersion: sdk.version, sdkSource: sdk.source }),
+      },
       server: pack && sdk ? pack(sdk) : undefined,
     };
   }

@@ -81,8 +81,6 @@ export async function runLspSettingsCases(t) {
   await button(members, "撤销授权").nth(1).waitFor();
   assert.equal(await updates(members), 1);
   assert.equal(await members.getByRole("combobox").count(), 0);
-
-  // Multi-project overview: collapsible cards, batch toggle while collapsed, and cross-project built-in availability
   const multi = await open("combination&multiProjects&ready");
   await row(multi, "typescript").getByText("可用", { exact: true }).waitFor();
   await tab(multi, "projects").click();
@@ -93,15 +91,12 @@ export async function runLspSettingsCases(t) {
   const pluginsToggle = overview.getByTestId("lsp-project-toggle-project-combination:plugins");
   const chromiumCard = overview.getByTestId("lsp-project-card-proj-chromium");
   const chromiumToggle = overview.getByTestId("lsp-project-toggle-proj-chromium");
-  assert.equal(await lcodeToggle.getAttribute("aria-expanded"), "false");
-  assert.equal(await pluginsToggle.getAttribute("aria-expanded"), "false");
-  assert.equal(await chromiumToggle.getAttribute("aria-expanded"), "false");
-  assert.equal(
-    await pluginsCard
-      .getByTestId("lsp-project-member-project-combination:plugins-m-plugins")
-      .count(),
-    0,
+  for (const toggleBtn of [lcodeToggle, pluginsToggle, chromiumToggle])
+    assert.equal(await toggleBtn.getAttribute("aria-expanded"), "false");
+  const pluginsMember = pluginsCard.getByTestId(
+    "lsp-project-member-project-combination:plugins-m-plugins",
   );
+  assert.equal(await pluginsMember.count(), 0);
   await pluginsCard.getByText(/部分开启 \(1\/3\)/).waitFor();
   await chromiumCard.getByText(/0\/1 已开启/).waitFor();
   await chromiumCard.getByTestId("lsp-project-batch-proj-chromium").click();
@@ -110,14 +105,13 @@ export async function runLspSettingsCases(t) {
   assert.equal(await pluginsToggle.getAttribute("aria-expanded"), "true");
   assert.equal(await chromiumToggle.getAttribute("aria-expanded"), "false");
   await pluginsCard.getByText("多项目共用").waitFor();
-  await pluginsCard.getByTestId("lsp-project-member-project-combination:plugins-m-plugins").click();
+  await pluginsMember.click();
   await pluginsCard.getByText(/部分开启 \(2\/3\)/).waitFor();
   await multi.getByTestId("lsp-projects-toggle-all").click();
   assert.equal(await lcodeToggle.getAttribute("aria-expanded"), "true");
   assert.equal(await chromiumToggle.getAttribute("aria-expanded"), "true");
   await multi.getByTestId("lsp-projects-toggle-all").click();
   assert.equal(await pluginsToggle.getAttribute("aria-expanded"), "false");
-  // Turn off current project (Lcode -> 0/2) while other projects stay authorized: built-in stays Available!
   const lcodeCard = overview.getByTestId("lsp-project-card-project-combination:fixture");
   await overview.getByTestId("lsp-project-batch-project-combination:fixture").click();
   await lcodeCard.getByText(/2\/2 已开启/).waitFor();
@@ -128,10 +122,9 @@ export async function runLspSettingsCases(t) {
   await row(multi, "typescript").getByText("可用", { exact: true }).waitFor();
   await row(multi, "react").getByText("可用", { exact: true }).waitFor();
   assert.equal(await multi.getByTestId("lsp-goto-projects").count(), 0);
-  // Turn off all remaining authorized folders across Plugins and CompileChromium: built-in transitions to Not authorized!
   await tab(multi, "projects").click();
   await pluginsToggle.click();
-  await pluginsCard.getByTestId("lsp-project-member-project-combination:plugins-m-plugins").click();
+  await pluginsMember.click();
   await pluginsCard.getByText(/0\/3 已开启/).waitFor();
   await chromiumCard.getByTestId("lsp-project-batch-proj-chromium").click();
   await chromiumCard.getByText(/0\/1 已开启/).waitFor();
@@ -148,13 +141,12 @@ export async function runLspSettingsCases(t) {
       await panel.getByRole("alert").waitFor();
       await refresh.click();
     }
-    const ts = row(panel, "typescript");
-    const react = row(panel, "react");
-    const go = row(panel, "gopls");
-    const java = row(panel, "jdtls");
-    const csharp = row(panel, "csharp-ls");
-    const rust = row(panel, "rust-analyzer");
-    const dart = row(panel, "dart");
+    const [ts, react, go, java, csharp, rust, dart] =
+      "typescript,react,gopls,jdtls,csharp-ls,rust-analyzer,dart"
+        .split(",")
+        .map((id) => row(panel, id));
+    const availableLabel = english ? "Available" : "可用";
+    const disabledLabel = english ? "Disabled" : "已关闭";
     const dartSwitch = dart.getByRole("switch", { name: "Dart / Flutter" });
     const reactSwitch = react.getByRole("switch", { name: "React (JSX / TSX)" });
     const auto = autoFetch(panel, english);
@@ -187,21 +179,18 @@ export async function runLspSettingsCases(t) {
     await grant.click();
     await button(panel, english ? "Revoke" : "撤销授权").waitFor();
     await tab(panel, "builtIn").click();
-    await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await react.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await reactSwitch.click();
-    await react.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
-    await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await reactSwitch.click();
-    await react.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await rust.getByRole("switch").click();
-    await rust.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
-    await rust.getByRole("switch").click();
-    await rust.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await toggle.click();
-    await ts.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
-    await toggle.click();
-    await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+    for (const item of [ts, react]) await item.getByText(availableLabel, { exact: true }).waitFor();
+    for (const [sw, targetRow] of [
+      [reactSwitch, react],
+      [rust.getByRole("switch"), rust],
+      [toggle, ts],
+    ]) {
+      await sw.click();
+      await targetRow.getByText(disabledLabel, { exact: true }).waitFor();
+      if (targetRow === react) await ts.getByText(availableLabel, { exact: true }).waitFor();
+      await sw.click();
+      await targetRow.getByText(availableLabel, { exact: true }).waitFor();
+    }
     await refresh.click();
     await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
     await tab(panel, "runtime").click();
@@ -289,12 +278,15 @@ export async function runLspSettingsCases(t) {
     const install = english ? "Install package" : "一键安装";
     const dependency = english ? "Install dependency" : "安装依赖";
     const uninstall = english ? "Uninstall" : "卸载";
+    const removeSdk = english ? "Remove managed SDK" : "移除托管依赖";
     assert.match(await java.innerText(), /JDT LS 1\.58\.0/);
     assert.match(await csharp.innerText(), /csharp-ls 0\.28\.0/);
-    assert.match(await csharp.innerText(), /10\.0\.405/);
-    assert.doesNotMatch(await csharp.innerText(), /Missing dependency|缺少依赖/);
+    assert.match(
+      await csharp.innerText(),
+      english ? /10\.0\.405 · Reusing system SDK/ : /10\.0\.405 · 已复用系统环境/,
+    );
+    assert.doesNotMatch(await csharp.innerText(), /Missing dependency|缺少依赖|\.nupkg/);
     await csharp.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
-    assert.doesNotMatch(await csharp.innerText(), /\.nupkg/);
     assert.equal(await button(csharp, dependency).count(), 0);
     await button(java, dependency).waitFor();
     await checkWidth(panel);
@@ -311,8 +303,11 @@ export async function runLspSettingsCases(t) {
     assert.equal(await button(java, install).count(), 0);
     await java.getByText(english ? "Missing dependency" : "缺少依赖", { exact: true }).waitFor();
     await button(java, dependency).click();
-    await java.getByText(/21\.0\.13/).waitFor();
+    await java
+      .getByText(english ? /21\.0\.13 · Managed in user folder/ : /21\.0\.13 · 用户目录托管/)
+      .waitFor();
     assert.equal(await button(java, dependency).count(), 0);
+    await button(java, removeSdk).waitFor();
     await button(java, english ? "Update" : "更新").click();
     assert.equal(await lastPackage(panel), "jdtls:update");
     await button(java, uninstall).click();
@@ -322,6 +317,10 @@ export async function runLspSettingsCases(t) {
     await confirm(panel, uninstall);
     await button(java, install).waitFor();
     assert.match(await java.innerText(), /21\.0\.13/);
+    await button(java, removeSdk).click();
+    await confirm(panel, removeSdk);
+    await button(java, dependency).waitFor();
+    assert.equal(await lastPackage(panel), "jdtls:uninstallDependency");
     await button(csharp, english ? "Offline import" : "离线导入").click();
     await button(csharp, uninstall).waitFor();
     assert.equal(await lastPackage(panel), "csharp-ls:import");

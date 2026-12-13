@@ -6,7 +6,7 @@
 
 仅[本机设置](lsp-settings.md)接受明确点击，不从状态查询、CLI 导航、项目或远程自动安装。Host 按固定平台/架构下载官方归档，核对内置摘要后才解压。离线导入只接收相同的原始归档并校验；保留源和许可。优先使用兼容的系统工具链，否则查找 `~/.lcode/language-servers/runtimes/jdk`（macOS 为其下 `Contents/Home`）、`runtimes/dotnet` 或 `~/.lcode/language-servers/dart/dart`。由 LCode 安装的 SDK 仅供语言服务使用，不要求管理员权限，不运行安装脚本，不修改 PATH、环境变量或项目文件。
 
-安装以当前用户语言包目录为互斥范围；同一时间只接收一次变更。下载与暂存不持有配置文件锁；发布时拒绝目录链接、未知来源的既有目录和不兼容配置。更新固定到本版指定的包，替换失败恢复旧包；卸载需确认，保留系统及私有工具链。验证网络失败、摘要错误、重入、目录冲突、临时文件清理和平台选择。只读探测分别报告包是否完整、SDK 版本及是否为托管安装，不暴露程序路径。
+安装以当前用户语言包目录为互斥范围；同一时间只接收一次变更。下载与暂存不持有配置文件锁；发布时拒绝目录链接、未知来源的既有目录和不兼容配置。更新固定到本版指定的包，替换失败恢复旧包；卸载语言包需确认并保留系统及私有工具链；托管在 `runtimes/jdk` 或 `runtimes/dotnet` 下的私有 SDK 可单独确认移除以释放空间（尤其在系统已安装兼容 JDK / .NET SDK 后自动切换复用系统工具链时）。验证网络失败、摘要错误、重入、目录冲突、临时文件清理和平台选择。只读探测分别报告包是否完整、SDK 版本、SDK 来源（`system` 系统环境复用 / `managed` 用户目录托管）及是否存在托管包或托管运行时，不暴露程序路径。
 
 ## 制备与安装
 
@@ -34,7 +34,7 @@ node scripts/optional-lsp/prepare.mjs all ./downloads ./language-servers
 完成、取消、失效或异常 → 连接所有者停止进程 → 幂等 cleanup；过期响应按原有代次丢弃
 ```
 
-- 优先检查目标用户的 `JAVA_HOME` 和 `DOTNET_ROOT`，再检查 `PATH` 中的绝对目录，解析真实路径。发现不调用 `java` 或 `dotnet`，不创建索引；缺包、关键文件不完整或工具链不兼容只隐藏相应语言。制备时校验完整归档，运行时结构检查不代替可信分发或运行时健康检查。
+- 优先检查目标用户的 `JAVA_HOME` 和 `DOTNET_ROOT`，再检查 `PATH` 中的绝对目录，以及基于环境变量推导的本机常见系统/用户级工具链目录（如 SDKMAN `~/.sdkman`、JetBrains `~/.jdks`、Scoop、Windows `Program Files` 下各主流 JDK 发行版与 `dotnet`、macOS `/Library/Java/JavaVirtualMachines` 与 `~/Library/Java/JavaVirtualMachines` 及 Homebrew、Linux `/usr/lib/jvm` 与 `~/.dotnet` / `/usr/share/dotnet`，多版本按高版本优先筛选），最后才回退 `~/.lcode/language-servers/runtimes/`，解析真实路径。发现不调用 `java` 或 `dotnet`，不创建索引；缺包、关键文件不完整或工具链不兼容只隐藏相应语言。制备时校验完整归档，运行时结构检查不代替可信分发或运行时健康检查。
 - 两种服务均逐次释放，临时配置、缓存和索引不跨 owner、工作区或远端会话共享。没有单独的状态库、设备协议或界面投递路径。启动和查询失败沿用 `LspManager` 的错误，不在后台修复、恢复依赖或切换目标。
 - Java 探测 `plugins/` 下满足前缀匹配且非空的 `org.eclipse.equinox.launcher_*.jar`、`org.eclipse.jdt.ls.core_*.jar`、`org.eclipse.osgi_*.jar`（不硬编码构建时间戳文件名），使用独立 Eclipse 配置和数据目录，禁用自动构建、Gradle/Maven 导入、包装器和源码下载。C# 用独立的临时解决方案和 SDK 工程引用工作区源码，避免加载项目提供的 MSBuild 脚本、分析器和生成器，不执行还原或编译；启动前仅通过只读文本扫描工作区 `.csproj` 推断安全白名单内的 `<TargetFramework>`（如 `net8.0`/`net9.0`/`net10.0`，缺省回退 `net10.0`）。只适合源码级导航；外部依赖、生成代码、条件编译和多工程边界可能导致缺失或不准确的结果。离线设置不是操作系统级网络隔离，仅在可信根使用。
 

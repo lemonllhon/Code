@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { acquireFileLock } from "@lcode/shared/node";
-import { installLspPackage, managedPack } from "./lspPackages.js";
+import { installLspPackage, managedPack, managedRuntimeSdk } from "./lspPackages.js";
 import { sdkArchive } from "./lspDownloads.js";
 
 async function fixture(t: TestContext) {
@@ -128,4 +128,25 @@ test("uninstall rolls back a failed configuration write and keeps other packages
   assert.equal(await managedPack(base, "dart"), true);
   assert.equal(await installLspPackage(base, { ...request, id: "dart" }, commit), undefined);
   assert.equal(await managedPack(base, "dart"), false);
+
+  const managedJdk = join(base, "runtimes", "jdk");
+  await mkdir(managedJdk, { recursive: true });
+  await writeFile(
+    join(managedJdk, ".lcode-install.json"),
+    JSON.stringify({ owner: "lcode", name: "jdk" }),
+  );
+  assert.equal(await managedRuntimeSdk(base, "jdtls"), true);
+  assert.equal(
+    await installLspPackage(base, { ...request, action: "uninstallDependency" }, commit),
+    undefined,
+  );
+  assert.equal(await managedRuntimeSdk(base, "jdtls"), false);
+  assert.equal(
+    await installLspPackage(
+      base,
+      { ...request, id: "dart", action: "uninstallDependency" },
+      commit,
+    ),
+    "unsupported",
+  );
 });
