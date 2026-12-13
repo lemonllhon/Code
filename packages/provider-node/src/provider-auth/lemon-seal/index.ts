@@ -36,6 +36,7 @@ export async function createLemonSealedAuthDriver(
   const owned = await createOwnedAuthDriver(
     async () => ({
       routingSingleAttempt: true as const,
+      concurrentAccountRequests: true as const,
       hasActiveToolContinuation: () => coordinator.hasActiveToolContinuation,
       onToolContinuationIdle: (listener: () => void) =>
         coordinator.onToolContinuationIdle(listener),

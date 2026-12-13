@@ -50,6 +50,8 @@ export const MAX_MODEL_CONTEXT_WINDOW = 872000;
 // Conservative head+tail cap for a single tool output (~20K tokens) to prevent one giant output
 // from exhausting the thread context window on its own.
 export const MAX_TOOL_OUTPUT_CHARS = 80000;
+// 单次 unary AddUserMessage（冷重放完整历史）的 UTF-8 JSON 安全字节预算，为上游 4 MiB gRPC 单帧上限预留指令与 Schema 余量。
+export const MAX_UNARY_HISTORY_UTF8_BYTES = 2800000;
 
 // Built-in Codex Cloud aeon_child tool and namespace names verified live on 2026-12-09.
 // Client tools sharing these names are shadowed by the cloud sandbox (which fails with

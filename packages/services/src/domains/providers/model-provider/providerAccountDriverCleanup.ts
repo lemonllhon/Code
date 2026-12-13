@@ -25,26 +25,51 @@ export class ProviderAccountDriverCleanup {
   private readonly pending = new Map<AuthDriver, Promise<void>>();
   private readonly failed = new Map<AuthDriver, unknown>();
   private readonly constructing = new Set<Promise<unknown>>();
+  private readonly keyed = new Map<string, { epoch: number; promise: Promise<unknown> }>();
+  private readonly keyEpochs = new Map<string, number>();
+
+  invalidateKey(key: string): void {
+    this.keyEpochs.set(key, (this.keyEpochs.get(key) ?? 0) + 1);
+    this.keyed.delete(key);
+  }
 
   constructDriver<T>(options: {
+    key?: string;
     create(): Promise<AuthDriver>;
     closed(): boolean;
     validate?(): Promise<boolean>;
     publish(driver: AuthDriver): T;
   }): Promise<T> {
-    return this.construct(async () => {
+    const key = options.key;
+    const epoch = key !== undefined ? (this.keyEpochs.get(key) ?? 0) : 0;
+    if (key !== undefined) {
+      const inflight = this.keyed.get(key);
+      if (inflight && inflight.epoch === epoch) return inflight.promise as Promise<T>;
+    }
+    const promise = this.construct(async () => {
       if (options.closed()) throw new Error("Provider account service closed");
       const driver = await options.create();
       try {
         const valid = options.validate ? await options.validate() : true;
-        // 必须先完成异步校验再读 owner 状态，防止跨 await 发布退休后的资源。
-        if (options.closed() || !valid) throw new Error("Provider account service closed");
+        // 必须先完成异步校验再读 owner 状态，防止跨 await 发布退休后的资源或并发冷启动重复拉起子进程。
+        const invalidated = key !== undefined && (this.keyEpochs.get(key) ?? 0) !== epoch;
+        if (options.closed() || !valid || invalidated)
+          throw new Error("Provider account service closed");
         return options.publish(driver);
       } catch (error) {
         await this.retire(driver);
         throw error;
       }
     });
+    if (key !== undefined) {
+      const entry = { epoch, promise };
+      this.keyed.set(key, entry);
+      const clear = () => {
+        if (this.keyed.get(key) === entry) this.keyed.delete(key);
+      };
+      void promise.then(clear, clear);
+    }
+    return promise;
   }
 
   construct<T>(operation: () => Promise<T>): Promise<T> {
@@ -108,4 +133,32 @@ export class ProviderAccountDriverCleanup {
     const errors = [...this.failed.values()];
     if (errors.length) throw new AggregateError(errors, "Provider account resource cleanup failed");
   }
+}
+
+export async function ensureAccountDriver(options: {
+  id: string;
+  drivers: Map<string, AuthDriver>;
+  idle: { watch(id: string, driver: AuthDriver): void; schedule(id: string): void };
+  cleanup: ProviderAccountDriverCleanup;
+  create(): Promise<AuthDriver>;
+  closed(): boolean;
+  validate(): Promise<boolean>;
+}): Promise<AuthDriver> {
+  const { id, drivers, idle, cleanup, create, closed, validate } = options;
+  let driver = drivers.get(id);
+  if (!driver) {
+    driver = await cleanup.constructDriver({
+      key: id,
+      create,
+      closed,
+      validate,
+      publish: (created) => {
+        drivers.set(id, created);
+        idle.watch(id, created);
+        return created;
+      },
+    });
+  }
+  idle.schedule(id);
+  return driver;
 }

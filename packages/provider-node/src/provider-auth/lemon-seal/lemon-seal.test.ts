@@ -366,3 +366,56 @@ test("sealed runtime expands ASB headers, services, concurrent tool continuation
     await driver.dispose?.();
   }
 });
+
+test("sealed driver completes sibling session concurrently while another session stalls or fails with request-scoped 502", async () => {
+  const sessionAPrewarmEntered = Promise.withResolvers<void>();
+  const releaseSessionAFailure = Promise.withResolvers<void>();
+  let prewarmIndex = 0;
+
+  const { oauth, mockFetch } = createSealedFixture(async (op) => {
+    if (op === "Prewarm") {
+      prewarmIndex += 1;
+      if (prewarmIndex === 1) {
+        sessionAPrewarmEntered.resolve();
+        await releaseSessionAFailure.promise;
+        return Response.json({ message: "upstream session-local fault" }, { status: 502 });
+      }
+      return Response.json({ thread: { id: "th-fast-b" } });
+    }
+    return undefined;
+  });
+
+  const driver = await createLemonSealedAuthDriver(undefined, { fetch: mockFetch, oauth });
+  assert.equal(driver.concurrentAccountRequests, true);
+  try {
+    const reqA = driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "gpt-6.2-sol", stream: true, input: "slow session A" }),
+      }),
+      createTestContext({ requestSessionKey: "sess-slow-a" }),
+    );
+    await sessionAPrewarmEntered.promise;
+
+    // 会话 A 仍阻塞在 Prewarm 阶段时，会话 B 必须能立即并发完成整个建链与流式推理
+    const resB = await driver.fetch(
+      new Request(`${VIRTUAL_BASE}/responses`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "gpt-6.2-sol", stream: true, input: "fast session B" }),
+      }),
+      createTestContext({ requestSessionKey: "sess-fast-b" }),
+    );
+    assert.equal(resB.status, 200);
+    assert.match(await resB.text(), /sealed-hello/u);
+
+    releaseSessionAFailure.resolve();
+    const resA = await reqA;
+    assert.equal(resA.status, 502);
+    assert.equal(resA.headers.get("x-lcode-rate-limit-scope"), "request");
+  } finally {
+    releaseSessionAFailure.resolve();
+    await driver.dispose?.();
+  }
+});

@@ -31,6 +31,7 @@ export async function createOwnedAuthDriver(
   };
   return {
     routingSingleAttempt: driver.routingSingleAttempt,
+    ...(driver.concurrentAccountRequests ? { concurrentAccountRequests: true as const } : {}),
     ...(driver.hasActiveToolContinuation
       ? { hasActiveToolContinuation: () => !closed && driver.hasActiveToolContinuation!() }
       : {}),

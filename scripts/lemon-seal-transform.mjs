@@ -67,6 +67,7 @@ export const VALID_SERVICE_TIERS = ["fast", "flex", "ultrafast"];
 export const AEON_CLOUD_BASELINE_TOKENS = 12000;
 export const MAX_MODEL_CONTEXT_WINDOW = 872000;
 export const MAX_TOOL_OUTPUT_CHARS = 80000;
+export const MAX_UNARY_HISTORY_UTF8_BYTES = 2800000;
 export const LOCAL_TOOL_ALIAS_PREFIX = "local__";
 export const CLOUD_BUILTIN_TOOL_NAMES = new Set(boot().builtinTools);
 export const CLOUD_BUILTIN_NAMESPACES = new Set(boot().builtinNs);

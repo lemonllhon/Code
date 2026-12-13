@@ -292,7 +292,7 @@ export function buildAsbHeaders(cred, accept = "application/json") {
 
 function mapGrpcCodeToHttpStatus(grpcCode) {
   if (typeof grpcCode === "number") {
-    if (grpcCode === 3) return 400;
+    if (grpcCode === 3 || grpcCode === 9 || grpcCode === 11) return 400;
     if (grpcCode === 5) return 404;
     if (grpcCode === 7) return 403;
     if (grpcCode === 8) return 429;
@@ -301,7 +301,7 @@ function mapGrpcCodeToHttpStatus(grpcCode) {
     return 502;
   }
   const s = String(grpcCode || "").toUpperCase();
-  if (s === "INVALID_ARGUMENT") return 400;
+  if (s === "INVALID_ARGUMENT" || s === "FAILED_PRECONDITION" || s === "OUT_OF_RANGE") return 400;
   if (s === "NOT_FOUND") return 404;
   if (s === "PERMISSION_DENIED") return 403;
   if (s === "RESOURCE_EXHAUSTED") return 429;
@@ -1396,339 +1396,360 @@ export async function* executeAeonChildStream(
     let reattachedOnce = false;
     try {
       while (true) {
-        for await (const env of iterNdjsonEnvelopes(currentAttachRes.body, {
-          signal: attachCtl.signal,
-        })) {
-          if (onDebugEvent) {
-            try {
-              onDebugEvent(env);
-            } catch {}
-          }
+        try {
+          for await (const env of iterNdjsonEnvelopes(currentAttachRes.body, {
+            signal: attachCtl.signal,
+          })) {
+            if (onDebugEvent) {
+              try {
+                onDebugEvent(env);
+              } catch {}
+            }
 
-          if (env && typeof env === "object" && env.error) {
-            const msg = env.error?.message || "ASB stream error";
-            const codexErrorInfo = extractCodexErrorInfo(env.error);
-            const mappedStatus = env.error?.code
-              ? mapGrpcCodeToHttpStatus(env.error.code)
-              : undefined;
-            throw new AsbRpcError(msg, {
-              code: env.error?.code,
-              httpStatus: mappedStatus,
-              body: env.error,
-              codexErrorInfo,
-            });
-          }
+            if (env && typeof env === "object" && env.error) {
+              const msg = env.error?.message || "ASB stream error";
+              const codexErrorInfo = extractCodexErrorInfo(env.error);
+              const mappedStatus = env.error?.code
+                ? mapGrpcCodeToHttpStatus(env.error.code)
+                : undefined;
+              throw new AsbRpcError(msg, {
+                code: env.error?.code,
+                httpStatus: mappedStatus,
+                body: env.error,
+                codexErrorInfo,
+              });
+            }
 
-          // Native ServerRequest handling (dynamicTools -> itemToolCall)
-          const sr = env?.result?.serverRequest;
-          if (sr && typeof sr === "object") {
-            if (sr.itemToolCall) {
-              const tc = sr.itemToolCall;
-              const reqId = extractServerRequestId(tc.id);
-              if (reqId && (answeredRequestIds.has(reqId) || seenNewReqIds.has(reqId))) {
+            // Native ServerRequest handling (dynamicTools -> itemToolCall)
+            const sr = env?.result?.serverRequest;
+            if (sr && typeof sr === "object") {
+              if (sr.itemToolCall) {
+                const tc = sr.itemToolCall;
+                const reqId = extractServerRequestId(tc.id);
+                if (reqId && (answeredRequestIds.has(reqId) || seenNewReqIds.has(reqId))) {
+                  continue;
+                }
+                const p = tc.params || {};
+                if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
+                if (reqId) seenNewReqIds.add(reqId);
+                if (p.turnId && !turnIdRef.value) turnIdRef.value = p.turnId;
+                const callId = sanitizeToolCallId(p.callId || reqId);
+                const name = String(p.tool || "");
+                const rawArgs = p.arguments;
+                let argumentsObj = {};
+                let argumentsJson = "{}";
+                if (typeof rawArgs === "string") {
+                  argumentsJson = rawArgs;
+                  try {
+                    const parsed = JSON.parse(rawArgs);
+                    argumentsObj = parsed && typeof parsed === "object" ? parsed : {};
+                  } catch {
+                    argumentsObj = {};
+                  }
+                } else if (rawArgs && typeof rawArgs === "object") {
+                  argumentsObj = rawArgs;
+                  argumentsJson = JSON.stringify(rawArgs);
+                }
+                const toolCallEv = {
+                  type: "tool_call",
+                  index: collectedToolCalls.length,
+                  callId,
+                  requestId: reqId,
+                  name,
+                  namespace: p.namespace || "",
+                  argumentsObj,
+                  argumentsJson,
+                  toolMetaMap: activeToolMetaMap || null,
+                  threadId,
+                  turnId: p.turnId || turnIdRef.value || "",
+                };
+                emittedFinalOutput = true;
+                sawStepProgress = true;
+                emittedOutputChars += name.length + argumentsJson.length + 16;
+                collectedToolCalls.push(toolCallEv);
+                yield toolCallEv;
+                schedulePark();
                 continue;
               }
-              const p = tc.params || {};
-              if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
-              if (reqId) seenNewReqIds.add(reqId);
-              if (p.turnId && !turnIdRef.value) turnIdRef.value = p.turnId;
-              const callId = sanitizeToolCallId(p.callId || reqId);
-              const name = String(p.tool || "");
-              const rawArgs = p.arguments;
-              let argumentsObj = {};
-              let argumentsJson = "{}";
-              if (typeof rawArgs === "string") {
-                argumentsJson = rawArgs;
-                try {
-                  const parsed = JSON.parse(rawArgs);
-                  argumentsObj = parsed && typeof parsed === "object" ? parsed : {};
-                } catch {
-                  argumentsObj = {};
-                }
-              } else if (rawArgs && typeof rawArgs === "object") {
-                argumentsObj = rawArgs;
-                argumentsJson = JSON.stringify(rawArgs);
+
+              // Reject unexpected non-dynamic-tool approval requests so the cloud turn never hangs.
+              const otherKey = Object.keys(sr)[0];
+              const otherReqId = extractServerRequestId(sr[otherKey]?.id);
+              if (otherReqId && !answeredRequestIds.has(otherReqId)) {
+                answeredRequestIds.add(otherReqId);
+                rejectServerRequest(cred, {
+                  threadId,
+                  requestId: otherReqId,
+                  message:
+                    "Use the provided client dynamic tools instead of built-in cloud sandbox tools.",
+                  fetchImpl,
+                  grpcUrl,
+                }).catch(() => {});
               }
-              const toolCallEv = {
-                type: "tool_call",
-                index: collectedToolCalls.length,
-                callId,
-                requestId: reqId,
-                name,
-                namespace: p.namespace || "",
-                argumentsObj,
-                argumentsJson,
-                toolMetaMap: activeToolMetaMap || null,
-                threadId,
-                turnId: p.turnId || turnIdRef.value || "",
-              };
-              emittedFinalOutput = true;
-              sawStepProgress = true;
-              emittedOutputChars += name.length + argumentsJson.length + 16;
-              collectedToolCalls.push(toolCallEv);
-              yield toolCallEv;
-              schedulePark();
               continue;
             }
 
-            // Reject unexpected non-dynamic-tool approval requests so the cloud turn never hangs.
-            const otherKey = Object.keys(sr)[0];
-            const otherReqId = extractServerRequestId(sr[otherKey]?.id);
-            if (otherReqId && !answeredRequestIds.has(otherReqId)) {
-              answeredRequestIds.add(otherReqId);
-              rejectServerRequest(cred, {
-                threadId,
-                requestId: otherReqId,
-                message:
-                  "Use the provided client dynamic tools instead of built-in cloud sandbox tools.",
-                fetchImpl,
-                grpcUrl,
-              }).catch(() => {});
-            }
-            continue;
-          }
+            const notif = env?.result?.notification;
+            if (!notif || typeof notif !== "object") continue;
 
-          const notif = env?.result?.notification;
-          if (!notif || typeof notif !== "object") continue;
-
-          if (notif.error?.params) {
-            const ep = notif.error.params;
-            if (turnIdRef.value && ep.turnId && ep.turnId !== turnIdRef.value) continue;
-            const rawErrMsg = ep.error?.message || ep.message || "Cloud turn error";
-            const embedded = parseEmbeddedUpstreamError(rawErrMsg);
-            const msg = embedded?.message || rawErrMsg;
-            const codexErrorInfo = extractCodexErrorInfo(ep.error || ep);
-            const contextWindowExceeded = isContextWindowExceededError(
-              { message: msg, httpStatus: embedded?.httpStatus, body: ep, codexErrorInfo },
-              codexErrorInfo,
-            );
-            yield {
-              type: "error",
-              message: msg,
-              errorInfo: codexErrorInfo || null,
-              errorHttpStatus: embedded?.httpStatus,
-              errorType: embedded?.type || null,
-              errorCode: embedded?.code || null,
-              errorParam: embedded?.param || null,
-              contextWindowExceeded,
-              raw: ep,
-            };
-            if (!ep.willRetry) {
-              throw new AsbRpcError(msg, {
-                httpStatus: embedded?.httpStatus,
-                errorType: embedded?.type,
-                errorCode: embedded?.code,
-                param: embedded?.param,
-                body: ep,
+            if (notif.error?.params) {
+              const ep = notif.error.params;
+              if (turnIdRef.value && ep.turnId && ep.turnId !== turnIdRef.value) continue;
+              const rawErrMsg = ep.error?.message || ep.message || "Cloud turn error";
+              const embedded = parseEmbeddedUpstreamError(rawErrMsg);
+              const msg = embedded?.message || rawErrMsg;
+              const codexErrorInfo = extractCodexErrorInfo(ep.error || ep);
+              const contextWindowExceeded = isContextWindowExceededError(
+                { message: msg, httpStatus: embedded?.httpStatus, body: ep, codexErrorInfo },
                 codexErrorInfo,
-                contextWindowExceeded,
-              });
-            }
-            continue;
-          }
-
-          if (notif.turnStarted?.params) {
-            const p = notif.turnStarted.params;
-            const tid = p.turn?.id || turnIdRef.value;
-            if (!turnIdRef.value && tid) turnIdRef.value = tid;
-            if (turnIdRef.value && tid && tid !== turnIdRef.value) continue;
-            yield { type: "turn_started", threadId, turnId: turnIdRef.value, turn: p.turn };
-            continue;
-          }
-
-          if (notif.modelRerouted?.params) {
-            const p = notif.modelRerouted.params;
-            if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
-            reroutedModel = p.toModel || reroutedModel;
-            yield {
-              type: "model_rerouted",
-              fromModel: p.fromModel || model,
-              toModel: p.toModel || "",
-              reason: p.reason || "",
-            };
-            continue;
-          }
-
-          if (notif.itemReasoningSummaryPartAdded?.params) {
-            const p = notif.itemReasoningSummaryPartAdded.params;
-            if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
-            yield {
-              type: "reasoning_summary_part_added",
-              itemId: p.itemId || "",
-              summaryIndex: Number(p.summaryIndex || 0),
-            };
-            continue;
-          }
-
-          if (notif.itemReasoningSummaryTextDelta?.params) {
-            const p = notif.itemReasoningSummaryTextDelta.params;
-            if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
-            if (typeof p.delta === "string" && p.delta.length > 0) {
-              emittedReasoning = true;
-              sawStepProgress = true;
-              emittedOutputChars += p.delta.length;
+              );
               yield {
-                type: "reasoning_summary_delta",
-                delta: p.delta,
+                type: "error",
+                message: msg,
+                errorInfo: codexErrorInfo || null,
+                errorHttpStatus: embedded?.httpStatus,
+                errorType: embedded?.type || null,
+                errorCode: embedded?.code || null,
+                errorParam: embedded?.param || null,
+                contextWindowExceeded,
+                raw: ep,
+              };
+              if (!ep.willRetry) {
+                throw new AsbRpcError(msg, {
+                  httpStatus: embedded?.httpStatus,
+                  errorType: embedded?.type,
+                  errorCode: embedded?.code,
+                  param: embedded?.param,
+                  body: ep,
+                  codexErrorInfo,
+                  contextWindowExceeded,
+                });
+              }
+              continue;
+            }
+
+            if (notif.turnStarted?.params) {
+              const p = notif.turnStarted.params;
+              const tid = p.turn?.id || turnIdRef.value;
+              if (!turnIdRef.value && tid) turnIdRef.value = tid;
+              if (turnIdRef.value && tid && tid !== turnIdRef.value) continue;
+              yield { type: "turn_started", threadId, turnId: turnIdRef.value, turn: p.turn };
+              continue;
+            }
+
+            if (notif.modelRerouted?.params) {
+              const p = notif.modelRerouted.params;
+              if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
+              reroutedModel = p.toModel || reroutedModel;
+              yield {
+                type: "model_rerouted",
+                fromModel: p.fromModel || model,
+                toModel: p.toModel || "",
+                reason: p.reason || "",
+              };
+              continue;
+            }
+
+            if (notif.itemReasoningSummaryPartAdded?.params) {
+              const p = notif.itemReasoningSummaryPartAdded.params;
+              if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
+              yield {
+                type: "reasoning_summary_part_added",
                 itemId: p.itemId || "",
                 summaryIndex: Number(p.summaryIndex || 0),
               };
+              continue;
             }
-            continue;
-          }
 
-          // 仅公开 reasoning summary，私有推理片段不可合并进用户可见摘要。
-          if (notif.itemAgentMessageDelta?.params) {
-            const p = notif.itemAgentMessageDelta.params;
-            if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
-            if (typeof p.delta === "string" && p.delta.length > 0) {
-              emittedFinalOutput = true;
-              sawStepProgress = true;
-              emittedOutputChars += p.delta.length;
-              yield {
-                type: "text_delta",
-                delta: p.delta,
-                itemId: p.itemId || "",
-              };
+            if (notif.itemReasoningSummaryTextDelta?.params) {
+              const p = notif.itemReasoningSummaryTextDelta.params;
+              if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
+              if (typeof p.delta === "string" && p.delta.length > 0) {
+                emittedReasoning = true;
+                sawStepProgress = true;
+                emittedOutputChars += p.delta.length;
+                yield {
+                  type: "reasoning_summary_delta",
+                  delta: p.delta,
+                  itemId: p.itemId || "",
+                  summaryIndex: Number(p.summaryIndex || 0),
+                };
+              }
+              continue;
             }
-            continue;
-          }
 
-          if (notif.itemStarted?.params) {
-            const p = notif.itemStarted.params;
-            if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
-            if (p.item?.imageGeneration) {
-              const ig = p.item.imageGeneration;
-              sawStepProgress = true;
-              yield {
-                type: "image_generation_started",
-                itemId: ig.id || "",
-                status: ig.status || "in_progress",
-              };
-            }
-            continue;
-          }
-
-          if (notif.itemCompleted?.params) {
-            const p = notif.itemCompleted.params;
-            if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
-            if (p.item?.agentMessage) {
-              if (p.item.agentMessage.text) {
+            // 仅公开 reasoning summary，私有推理片段不可合并进用户可见摘要。
+            if (notif.itemAgentMessageDelta?.params) {
+              const p = notif.itemAgentMessageDelta.params;
+              if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
+              if (typeof p.delta === "string" && p.delta.length > 0) {
                 emittedFinalOutput = true;
                 sawStepProgress = true;
+                emittedOutputChars += p.delta.length;
+                yield {
+                  type: "text_delta",
+                  delta: p.delta,
+                  itemId: p.itemId || "",
+                };
               }
-              yield {
-                type: "agent_message_completed",
-                itemId: p.item.agentMessage.id || "",
-                text: p.item.agentMessage.text || "",
-                phase: p.item.agentMessage.phase || null,
-              };
-            } else if (p.item?.imageGeneration) {
-              const ig = p.item.imageGeneration;
-              const result = typeof ig.result === "string" ? ig.result : "";
-              const revisedPrompt = String(ig.revisedPrompt || ig.revised_prompt || "");
-              if (result) emittedFinalOutput = true;
+              continue;
+            }
+
+            if (notif.itemStarted?.params) {
+              const p = notif.itemStarted.params;
+              if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
+              if (p.item?.imageGeneration) {
+                const ig = p.item.imageGeneration;
+                sawStepProgress = true;
+                yield {
+                  type: "image_generation_started",
+                  itemId: ig.id || "",
+                  status: ig.status || "in_progress",
+                };
+              }
+              continue;
+            }
+
+            if (notif.itemCompleted?.params) {
+              const p = notif.itemCompleted.params;
+              if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
+              if (p.item?.agentMessage) {
+                if (p.item.agentMessage.text) {
+                  emittedFinalOutput = true;
+                  sawStepProgress = true;
+                }
+                yield {
+                  type: "agent_message_completed",
+                  itemId: p.item.agentMessage.id || "",
+                  text: p.item.agentMessage.text || "",
+                  phase: p.item.agentMessage.phase || null,
+                };
+              } else if (p.item?.imageGeneration) {
+                const ig = p.item.imageGeneration;
+                const result = typeof ig.result === "string" ? ig.result : "";
+                const revisedPrompt = String(ig.revisedPrompt || ig.revised_prompt || "");
+                if (result) emittedFinalOutput = true;
+                sawStepProgress = true;
+                yield {
+                  type: "image_generation_completed",
+                  itemId: ig.id || "",
+                  status: ig.status || (result ? "completed" : "failed"),
+                  result,
+                  revisedPrompt,
+                  failure: ig.failure || null,
+                };
+              }
+              continue;
+            }
+
+            if (notif.threadTokenUsageUpdated?.params) {
+              const p = notif.threadTokenUsageUpdated.params;
+              if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
+              const mcw = Number(p.tokenUsage?.modelContextWindow || 0);
+              if (mcw > 0) {
+                sessionManager.recordModelContextWindow(reroutedModel || model, mcw);
+              }
+              const last = p.tokenUsage?.last;
+              if (last) {
+                const candidate = {
+                  inputTokens: Number(last.inputTokens || 0),
+                  cachedInputTokens: Number(last.cachedInputTokens || 0),
+                  cacheWriteInputTokens: Number(last.cacheWriteInputTokens || 0),
+                  outputTokens: Number(last.outputTokens || 0),
+                  reasoningOutputTokens: Number(last.reasoningOutputTokens || 0),
+                  totalTokens:
+                    Number(last.totalTokens || 0) ||
+                    Number(last.inputTokens || 0) + Number(last.outputTokens || 0),
+                };
+                // On Path 1 Attach, ASB replays the previous step's identical threadTokenUsageUpdated
+                // snapshot before new step output starts; skip the stale duplicate so clients don't get 1-step-lagged usage.
+                const isStaleReplay =
+                  isResumedToolTurn &&
+                  !sawStepProgress &&
+                  priorUsage &&
+                  !priorUsage.estimated &&
+                  candidate.inputTokens === priorUsage.inputTokens &&
+                  candidate.outputTokens === priorUsage.outputTokens &&
+                  candidate.cachedInputTokens === priorUsage.cachedInputTokens &&
+                  candidate.reasoningOutputTokens === priorUsage.reasoningOutputTokens;
+                if (!isStaleReplay) {
+                  latestUsage = candidate;
+                  yield { type: "token_usage", usage: latestUsage };
+                }
+              }
+              continue;
+            }
+
+            if (notif.turnCompleted?.params) {
+              const p = notif.turnCompleted.params;
+              const tid = p.turn?.id;
+              if (turnIdRef.value && tid && tid !== turnIdRef.value) continue;
+              completed = true;
               sawStepProgress = true;
+              clearSettle();
+              const turnErrorInfo = extractCodexErrorInfo(p.turn?.error);
+              const rawTurnError =
+                p.turn?.error?.message ||
+                (p.turn?.status === "TURN_STATUS_FAILED"
+                  ? turnErrorInfo || "Cloud turn failed"
+                  : null);
+              const embeddedTurnError = rawTurnError
+                ? parseEmbeddedUpstreamError(rawTurnError)
+                : null;
+              const turnError = embeddedTurnError?.message || rawTurnError;
+              const contextWindowExceeded = Boolean(
+                (turnError || turnErrorInfo || p.turn?.error) &&
+                isContextWindowExceededError(
+                  {
+                    message: turnError || "",
+                    httpStatus: embeddedTurnError?.httpStatus,
+                    body: p.turn?.error,
+                    codexErrorInfo: turnErrorInfo,
+                  },
+                  turnErrorInfo,
+                ),
+              );
               yield {
-                type: "image_generation_completed",
-                itemId: ig.id || "",
-                status: ig.status || (result ? "completed" : "failed"),
-                result,
-                revisedPrompt,
-                failure: ig.failure || null,
+                type: "turn_completed",
+                threadId,
+                turnId: tid || turnIdRef.value,
+                status: p.turn?.status || "TURN_STATUS_COMPLETED",
+                stopReason: collectedToolCalls.length > 0 ? "tool_calls" : "stop",
+                toolCalls: collectedToolCalls,
+                durationMs: Number(p.turn?.durationMs || Date.now() - startedAt),
+                error: turnError,
+                errorInfo: turnErrorInfo || null,
+                errorHttpStatus: embeddedTurnError?.httpStatus,
+                errorType: embeddedTurnError?.type || null,
+                errorCode: embeddedTurnError?.code || null,
+                errorParam: embeddedTurnError?.param || null,
+                contextWindowExceeded,
+                usage: latestUsage,
+                effectiveModel: reroutedModel || model,
+                serviceTier: appliedServiceTier,
               };
+              break;
             }
+          }
+        } catch (streamErr) {
+          // 根因：Path 1 工具续接在 RespondServerRequest 成功后若底层 NDJSON 传输闪断（非 AsbRpcError 且尚未输出任何增量），
+          // 直接抛错会在 finally 中清空 pendingTurns 并迫使后续重试跌落全量冷重放。
+          // 修复依据：在零输出且未取消时，与空 EOF 一致仅做一次只读 openAttach 重挂观察既有云端回合，不重发任何推理请求。
+          if (
+            !(streamErr instanceof AsbRpcError) &&
+            !completed &&
+            !parkedForTools &&
+            !emittedFinalOutput &&
+            !emittedReasoning &&
+            !attachCtl.signal.aborted &&
+            allowReconnectOnEmptyEof &&
+            !reattachedOnce
+          ) {
+            reattachedOnce = true;
+            currentAttachRes = await openAttach(threadId, attachCtl);
             continue;
           }
-
-          if (notif.threadTokenUsageUpdated?.params) {
-            const p = notif.threadTokenUsageUpdated.params;
-            if (turnIdRef.value && p.turnId && p.turnId !== turnIdRef.value) continue;
-            const mcw = Number(p.tokenUsage?.modelContextWindow || 0);
-            if (mcw > 0) {
-              sessionManager.recordModelContextWindow(reroutedModel || model, mcw);
-            }
-            const last = p.tokenUsage?.last;
-            if (last) {
-              const candidate = {
-                inputTokens: Number(last.inputTokens || 0),
-                cachedInputTokens: Number(last.cachedInputTokens || 0),
-                cacheWriteInputTokens: Number(last.cacheWriteInputTokens || 0),
-                outputTokens: Number(last.outputTokens || 0),
-                reasoningOutputTokens: Number(last.reasoningOutputTokens || 0),
-                totalTokens:
-                  Number(last.totalTokens || 0) ||
-                  Number(last.inputTokens || 0) + Number(last.outputTokens || 0),
-              };
-              // On Path 1 Attach, ASB replays the previous step's identical threadTokenUsageUpdated
-              // snapshot before new step output starts; skip the stale duplicate so clients don't get 1-step-lagged usage.
-              const isStaleReplay =
-                isResumedToolTurn &&
-                !sawStepProgress &&
-                priorUsage &&
-                !priorUsage.estimated &&
-                candidate.inputTokens === priorUsage.inputTokens &&
-                candidate.outputTokens === priorUsage.outputTokens &&
-                candidate.cachedInputTokens === priorUsage.cachedInputTokens &&
-                candidate.reasoningOutputTokens === priorUsage.reasoningOutputTokens;
-              if (!isStaleReplay) {
-                latestUsage = candidate;
-                yield { type: "token_usage", usage: latestUsage };
-              }
-            }
-            continue;
-          }
-
-          if (notif.turnCompleted?.params) {
-            const p = notif.turnCompleted.params;
-            const tid = p.turn?.id;
-            if (turnIdRef.value && tid && tid !== turnIdRef.value) continue;
-            completed = true;
-            sawStepProgress = true;
-            clearSettle();
-            const turnErrorInfo = extractCodexErrorInfo(p.turn?.error);
-            const rawTurnError =
-              p.turn?.error?.message ||
-              (p.turn?.status === "TURN_STATUS_FAILED"
-                ? turnErrorInfo || "Cloud turn failed"
-                : null);
-            const embeddedTurnError = rawTurnError
-              ? parseEmbeddedUpstreamError(rawTurnError)
-              : null;
-            const turnError = embeddedTurnError?.message || rawTurnError;
-            const contextWindowExceeded = Boolean(
-              (turnError || turnErrorInfo || p.turn?.error) &&
-              isContextWindowExceededError(
-                {
-                  message: turnError || "",
-                  httpStatus: embeddedTurnError?.httpStatus,
-                  body: p.turn?.error,
-                  codexErrorInfo: turnErrorInfo,
-                },
-                turnErrorInfo,
-              ),
-            );
-            yield {
-              type: "turn_completed",
-              threadId,
-              turnId: tid || turnIdRef.value,
-              status: p.turn?.status || "TURN_STATUS_COMPLETED",
-              stopReason: collectedToolCalls.length > 0 ? "tool_calls" : "stop",
-              toolCalls: collectedToolCalls,
-              durationMs: Number(p.turn?.durationMs || Date.now() - startedAt),
-              error: turnError,
-              errorInfo: turnErrorInfo || null,
-              errorHttpStatus: embeddedTurnError?.httpStatus,
-              errorType: embeddedTurnError?.type || null,
-              errorCode: embeddedTurnError?.code || null,
-              errorParam: embeddedTurnError?.param || null,
-              contextWindowExceeded,
-              usage: latestUsage,
-              effectiveModel: reroutedModel || model,
-              serviceTier: appliedServiceTier,
-            };
-            break;
-          }
+          throw streamErr;
         }
 
         // If the NDJSON stream ended prematurely before any output or turnCompleted (e.g. upstream idle timeout during reasoning),

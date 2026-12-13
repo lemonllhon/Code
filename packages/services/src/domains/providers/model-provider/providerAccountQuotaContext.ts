@@ -50,12 +50,41 @@ export interface QuotaHost {
   context(account: StoredAccount, signal: AbortSignal): AuthDriverContext;
   track(id: string): AbortController;
   untrack(id: string, controller: AbortController): void;
-  withAccountLock<T>(account: StoredAccount, operation: () => Promise<T>): Promise<T>;
+  withAccountLock<T>(
+    account: StoredAccount,
+    operation: () => Promise<T>,
+    shared?: boolean,
+  ): Promise<T>;
   closed(): boolean;
   observeUsage?(
     account: StoredAccount,
     signal: AbortSignal,
   ): Promise<ProviderAccountQuotaWindow | undefined>;
+}
+
+export async function executeLockedDriverQuotaRead(options: {
+  host: QuotaHost;
+  account: StoredAccount;
+  signal: AbortSignal;
+  printOnly: boolean;
+  assertCurrent: () => Promise<StoredAccount>;
+  advanced: () => void;
+}): Promise<unknown> {
+  const { host, account, signal, printOnly, assertCurrent, advanced } = options;
+  const initialDriver = await host.driver(account);
+  return host.withAccountLock(
+    account,
+    async () => {
+      const latest = await assertCurrent();
+      const driver = await host.driver(latest);
+      if (!driver.quota) return { status: "unsupported" };
+      const context = host.context(latest, signal);
+      return driver.quota(
+        quotaReadContext({ ...context, quotaPrintOnly: printOnly }, assertCurrent, advanced),
+      );
+    },
+    initialDriver.concurrentAccountRequests === true,
+  );
 }
 
 /**

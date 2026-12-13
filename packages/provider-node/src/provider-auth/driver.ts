@@ -111,6 +111,10 @@ export interface AuthDriverToolContinuationDiagnostic {
 export interface AuthDriver {
   /** Audited support for AuthDriverContext.routingSingleAttempt; absent means legacy only. */
   readonly routingSingleAttempt?: true;
+  /**
+   * 凭据刷新已由驱动内部单飞（如 NativeAccountRefresh）保护；允许同 Host 多会话推理与额度查询共享跨进程文件锁并发执行。
+   */
+  readonly concurrentAccountRequests?: true;
   /** Worker 是否仍持有未消费的 CLI/ACP 工具续接租约（HTTP EOF 后不可按空闲回收）。 */
   hasActiveToolContinuation?(): boolean;
   /** 所有活跃工具续接租约归零时触发，供空闲池重新排程回收。 */

@@ -139,7 +139,7 @@ export const sharedFeedbackSchema = z
     statusCode: z.number().int().min(400).max(599).optional(),
     retryAfterMs: amount.max(MAX_MONTHLY_QUOTA_DELAY_MS).optional(),
     quotaResetAt: amount.optional(),
-    rateLimitScope: z.enum(["key", "model", "pool", "provider", "shared"]).optional(),
+    rateLimitScope: z.enum(["key", "model", "pool", "provider", "request", "shared"]).optional(),
   })
   .superRefine((feedback, ctx) => {
     if ((feedback.retryAfterMs ?? 0) <= MAX_RATE_LIMIT_DELAY_MS) return;

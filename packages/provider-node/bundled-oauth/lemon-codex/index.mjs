@@ -54,8 +54,15 @@ const routes = new Map([
   ["/v1/chat/completions", ["chat", parseChatRequest]],
   ["/v1/messages", ["anthropic", parseAnthropicRequest]],
 ]);
-const failure = (status, message) =>
-  Response.json({ error: { message, type: "invalid_request_error" } }, { status });
+const failure = (
+  status,
+  message,
+  code = status === 409 ? "continuation_conflict" : "invalid_request_error",
+) =>
+  Response.json(
+    { error: { message, type: "invalid_request_error" } },
+    { status, headers: { "x-lcode-driver-error-code": code } },
+  );
 const allowed = new Set(["browser", "device"]);
 
 const services = new Set(["orbit_cca", "orbit_cca_desktop", "orbit_cca_web", "codex_work_desktop"]);
@@ -227,6 +234,7 @@ export function createDriver({ fetch: transport, oauth }) {
   }
   return {
     routingSingleAttempt: true,
+    concurrentAccountRequests: true,
     async methods() {
       lifetime.signal.throwIfAborted();
       return (await oauth.codex.methods()).filter((method) => allowed.has(method.id));

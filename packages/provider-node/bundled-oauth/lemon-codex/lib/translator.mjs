@@ -9,6 +9,7 @@ import {
   LOCAL_TOOL_ALIAS_PREFIX,
   MAX_MODEL_CONTEXT_WINDOW,
   MAX_TOOL_OUTPUT_CHARS,
+  MAX_UNARY_HISTORY_UTF8_BYTES,
   clampEffortForModel,
   getMaxModelContextWindow,
   getModelContextWindow,
@@ -184,6 +185,19 @@ export function buildProtocolErrorResponse(protocol, err) {
   const info = classifyProtocolError(protocol, err);
   const headers = {};
   if (info.retryAfter) headers["Retry-After"] = info.retryAfter;
+  const safeCode = String(info.code || info.type || "server_error")
+    .replace(/[^a-zA-Z0-9_.:-]/g, "_")
+    .slice(0, 64);
+  if (safeCode) headers["x-lcode-driver-error-code"] = safeCode;
+  // 根因：单会话线程/流异常默认兜底为 502 时，Host 调度器会把共享账号模型打入全局 cooling/probing，阻塞其他并发会话；
+  // 账号级 429 未标 key 也会误冷却整个渠道。修复依据：429 标 key（支持多账号切换），503 过载标 model，其余单请求 5xx 标 request。
+  if (info.httpStatus === 429) {
+    headers["x-lcode-rate-limit-scope"] = "key";
+  } else if (info.httpStatus === 503) {
+    headers["x-lcode-rate-limit-scope"] = "model";
+  } else if (info.httpStatus >= 500) {
+    headers["x-lcode-rate-limit-scope"] = "request";
+  }
   if (protocol === "anthropic") {
     return Response.json(
       { type: "error", error: { type: info.type, message: info.message } },
@@ -1294,50 +1308,115 @@ function extractTextAndImages(content) {
   return { text: texts.join("\n"), images };
 }
 
+function measureJsonUtf8Bytes(text) {
+  if (!text) return 0;
+  return Buffer.byteLength(JSON.stringify(String(text)), "utf8");
+}
+
+function truncateTextToBudgets(text, maxChars, maxBytes) {
+  let cur =
+    maxChars > 0 && text.length > maxChars ? truncateTextHeadTail(text, maxChars) : String(text);
+  if (maxBytes > 0) {
+    let bytes = measureJsonUtf8Bytes(cur);
+    let guard = 0;
+    while (bytes > maxBytes && cur.length > 64 && guard++ < 6) {
+      const scaled = Math.floor(cur.length * (maxBytes / bytes) * 0.92);
+      const nextChars = Math.max(64, scaled < cur.length ? scaled : cur.length - 64);
+      cur = truncateTextHeadTail(text, nextChars);
+      bytes = measureJsonUtf8Bytes(cur);
+    }
+  }
+  return cur;
+}
+
 export function formatConversationToInput(turns, opts = {}) {
   const maxChars = typeof opts === "object" && opts ? Number(opts.maxChars || 0) : 0;
+  const maxUtf8Bytes =
+    typeof opts === "object" && opts && opts.maxUtf8Bytes !== undefined
+      ? Number(opts.maxUtf8Bytes || 0)
+      : MAX_UNARY_HISTORY_UTF8_BYTES;
   let filtered = turns.filter((t) => t.text || (t.images && t.images.length > 0));
   if (filtered.length === 0) {
     return [];
   }
 
-  if (maxChars > 0) {
+  // 根因：中文与高转义 JSON 工具输出的 UTF-8 字节体积可达 JS 字符长度的 2.5~3.5 倍；按 872K 窗口放行 ~2.8M 字符时，
+  // Path 2 冷重放单条 unary AddUserMessage 请求体易突破上游 4 MiB gRPC 单帧限制并陷入 10 次 502 重试死循环。
+  // 修复依据：同时约束窗口字符预算与单次 unary 请求的 UTF-8 JSON 字节预算（2.8 MB），超限时复用三阶段裁剪自愈。
+  if (maxChars > 0 || maxUtf8Bytes > 0) {
     const sumChars = (arr) => arr.reduce((acc, t) => acc + (t.text ? t.text.length : 0), 0);
-    if (sumChars(filtered) > maxChars) {
+    const sumBytes = (arr) =>
+      arr.reduce((acc, t) => acc + (t.text ? measureJsonUtf8Bytes(t.text) + 24 : 0), 0);
+    const overBudget = (arr) =>
+      (maxChars > 0 && sumChars(arr) > maxChars) ||
+      (maxUtf8Bytes > 0 && sumBytes(arr) > maxUtf8Bytes);
+
+    if (overBudget(filtered)) {
       const working = filtered.map((t) => ({ ...t }));
       // Pass 1: compact older tool outputs (outside the last 6 turns) before dropping any turns.
       const protectedStart = Math.max(0, working.length - 6);
       for (let i = 0; i < protectedStart; i++) {
-        if (working[i].role === "tool" && working[i].text && working[i].text.length > 2000) {
-          working[i].text = truncateTextHeadTail(working[i].text, 1500);
+        if (
+          working[i].role === "tool" &&
+          working[i].text &&
+          (working[i].text.length > 2000 || measureJsonUtf8Bytes(working[i].text) > 4000)
+        ) {
+          working[i].text = truncateTextToBudgets(working[i].text, 1500, 3500);
         }
       }
 
-      if (sumChars(working) <= maxChars) {
+      if (!overBudget(working)) {
         filtered = working;
       } else if (working.length > 2) {
         // Pass 2: preserve Turn 0 + most recent turns within budget, with an explicit omission marker.
         const first = { ...working[0] };
-        const firstCap = Math.max(2000, Math.floor(maxChars * 0.25));
-        if (first.text && first.text.length > firstCap) {
-          first.text = truncateTextHeadTail(first.text, firstCap);
+        const firstCharCap = maxChars > 0 ? Math.max(2000, Math.floor(maxChars * 0.25)) : 0;
+        const firstByteCap = maxUtf8Bytes > 0 ? Math.max(4000, Math.floor(maxUtf8Bytes * 0.25)) : 0;
+        if (
+          first.text &&
+          ((firstCharCap > 0 && first.text.length > firstCharCap) ||
+            (firstByteCap > 0 && measureJsonUtf8Bytes(first.text) > firstByteCap))
+        ) {
+          first.text = truncateTextToBudgets(first.text, firstCharCap, firstByteCap);
         }
-        const markerReserve = 120;
-        let remaining = Math.max(1000, maxChars - (first.text?.length || 0) - markerReserve);
+        const markerReserve = 160;
+        let remChars =
+          maxChars > 0
+            ? Math.max(1000, maxChars - (first.text?.length || 0) - markerReserve)
+            : Number.POSITIVE_INFINITY;
+        let remBytes =
+          maxUtf8Bytes > 0
+            ? Math.max(
+                2000,
+                maxUtf8Bytes -
+                  (first.text ? measureJsonUtf8Bytes(first.text) + 24 : 0) -
+                  markerReserve,
+              )
+            : Number.POSITIVE_INFINITY;
         const keptTail = [];
         for (let i = working.length - 1; i >= 1; i--) {
           const item = { ...working[i] };
           const len = item.text?.length || 0;
+          const bytes = item.text ? measureJsonUtf8Bytes(item.text) + 24 : 0;
           if (keptTail.length === 0) {
-            if (len > remaining) {
-              item.text = truncateTextHeadTail(item.text, remaining);
+            if (len > remChars || bytes > remBytes) {
+              item.text = truncateTextToBudgets(
+                item.text || "",
+                Number.isFinite(remChars) ? remChars : 0,
+                Number.isFinite(remBytes) ? Math.max(512, remBytes - 24) : 0,
+              );
             }
-            remaining = Math.max(0, remaining - (item.text?.length || 0));
+            remChars = Math.max(0, remChars - (item.text?.length || 0));
+            remBytes = Math.max(
+              0,
+              remBytes - (item.text ? measureJsonUtf8Bytes(item.text) + 24 : 0),
+            );
             keptTail.unshift(item);
             continue;
           }
-          if (len <= remaining) {
-            remaining -= len;
+          if (len <= remChars && bytes <= remBytes) {
+            remChars -= len;
+            remBytes -= bytes;
             keptTail.unshift(item);
           } else {
             break;
@@ -1357,11 +1436,18 @@ export function formatConversationToInput(turns, opts = {}) {
               ]
             : [first, ...keptTail];
       } else {
-        // Pass 3: 1-2 turns still exceed maxChars — cap oversized turn texts proportionally.
-        const perTurnCap = Math.max(2000, Math.floor(maxChars / working.length));
+        // Pass 3: 1-2 turns still exceed budget — cap oversized turn texts proportionally.
+        const perTurnCharCap =
+          maxChars > 0 ? Math.max(2000, Math.floor(maxChars / working.length)) : 0;
+        const perTurnByteCap =
+          maxUtf8Bytes > 0 ? Math.max(4000, Math.floor(maxUtf8Bytes / working.length)) : 0;
         for (const t of working) {
-          if (t.text && t.text.length > perTurnCap) {
-            t.text = truncateTextHeadTail(t.text, perTurnCap);
+          if (
+            t.text &&
+            ((perTurnCharCap > 0 && t.text.length > perTurnCharCap) ||
+              (perTurnByteCap > 0 && measureJsonUtf8Bytes(t.text) > perTurnByteCap))
+          ) {
+            t.text = truncateTextToBudgets(t.text, perTurnCharCap, perTurnByteCap);
           }
         }
         filtered = working;

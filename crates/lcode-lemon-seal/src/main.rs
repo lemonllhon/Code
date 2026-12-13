@@ -8,17 +8,16 @@ mod vm;
 
 use std::collections::HashMap;
 use std::io::{self, BufReader};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crypto::{generate_nonce32, wipe_bytes, wipe_vec};
 use frame::{
-    BufBuilder, BufCursor, EncryptedReader, EncryptedWriter, OP_REQ_ABORT, OP_REQ_BOOT,
-    OP_REQ_META, OP_REQ_UPSTREAM, OP_RES_BOOT, OP_RES_META, OP_TUNNEL_REQ, OP_UP_ERR,
-    derive_session_keys, read_raw_packet, write_raw_packet,
+    derive_session_keys, read_raw_packet, write_raw_packet, BufBuilder, BufCursor, EncryptedReader,
+    EncryptedWriter, OP_REQ_ABORT, OP_REQ_BOOT, OP_REQ_META, OP_REQ_UPSTREAM, OP_RES_BOOT,
+    OP_RES_META, OP_TUNNEL_REQ, OP_UP_ERR,
 };
-use net::{AgentPool, execute_native_upstream};
+use net::{execute_native_upstream, AgentPool, RequestAbortHandle};
 use vault::{
     check_origin_and_service, derive_master_from_proof, derive_transport_ikm,
     expand_upstream_request, unseal_boot_bundle,
@@ -57,7 +56,7 @@ fn run_daemon() -> Result<(), u8> {
     )));
 
     let pool = Arc::new(AgentPool::new());
-    let active_aborts: Arc<Mutex<HashMap<u32, Arc<AtomicBool>>>> =
+    let active_aborts: Arc<Mutex<HashMap<u32, Arc<RequestAbortHandle>>>> =
         Arc::new(Mutex::new(HashMap::new()));
 
     while let Some((op, payload)) = enc_reader.read_frame().map_err(|_| 0xc3u8)? {
@@ -135,9 +134,9 @@ fn run_daemon() -> Result<(), u8> {
                 }
 
                 // 生产模式：独立线程并发执行原生 rustls 请求，确保长连接 Attach 流不阻塞并发 AddUserMessage / 工具回传
-                let abort_flag = Arc::new(AtomicBool::new(false));
+                let abort_handle = Arc::new(RequestAbortHandle::new());
                 if let Ok(mut map) = active_aborts.lock() {
-                    map.insert(req_id, Arc::clone(&abort_flag));
+                    map.insert(req_id, Arc::clone(&abort_handle));
                 }
                 let pool_ref = Arc::clone(&pool);
                 let writer_ref = Arc::clone(&enc_writer);
@@ -151,7 +150,7 @@ fn run_daemon() -> Result<(), u8> {
                         expanded,
                         &proxy_url,
                         &ca_pem,
-                        &abort_flag,
+                        &abort_handle,
                     );
                     if let Ok(mut map) = aborts_ref.lock() {
                         map.remove(&req_id);
@@ -160,10 +159,12 @@ fn run_daemon() -> Result<(), u8> {
             }
             OP_REQ_ABORT => {
                 let req_id = cur.get_u32()?;
-                if let Ok(map) = active_aborts.lock() {
-                    if let Some(flag) = map.get(&req_id) {
-                        flag.store(true, Ordering::Release);
-                    }
+                let handle = active_aborts
+                    .lock()
+                    .ok()
+                    .and_then(|map| map.get(&req_id).cloned());
+                if let Some(h) = handle {
+                    h.abort();
                 }
             }
             _ => return Err(0xc7u8),

@@ -298,15 +298,17 @@ export class ApiKeyPool {
           rateObserved = true;
           const hint = readRateLimitHint(headers);
           const affected =
-            !readRateLimitScope(headers) && status !== 429
-              ? resources.model
-              : hint.scope === "key"
-                ? resources.key
-                : hint.scope === "model"
-                  ? resources.model
-                  : hint.scope === "shared" || hint.scope === "pool"
-                    ? resources.shared
-                    : "provider";
+            hint.scope === "request"
+              ? undefined
+              : !readRateLimitScope(headers) && status !== 429
+                ? resources.model
+                : hint.scope === "key"
+                  ? resources.key
+                  : hint.scope === "model"
+                    ? resources.model
+                    : hint.scope === "shared" || hint.scope === "pool"
+                      ? resources.shared
+                      : "provider";
           if (affected && !reservation?.sharedQuotaInput)
             this.recovery.fail(permit, [affected], this.recoveryNow() + hint.delayMs);
           rejected = status === 429 && (hint.scope === "key" || hint.scope === "model");

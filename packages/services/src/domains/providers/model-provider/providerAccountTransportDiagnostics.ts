@@ -72,6 +72,50 @@ export function reportTicketExpiry(
   });
 }
 
+const FORWARDED_RESPONSE_HEADERS = [
+  "content-type",
+  "retry-after",
+  "retry-after-ms",
+  "x-lcode-rate-limit-scope",
+  "x-lcode-credit-exhausted",
+  "x-lcode-quota-reset-at",
+  "x-zcode-connection-id",
+  "x-zcode-routing-strategy",
+  "x-zcode-routing-reason",
+] as const;
+
+export function pickForwardedTransportHeaders(
+  headers: Pick<Headers, "get">,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of FORWARDED_RESPONSE_HEADERS) {
+    const value = headers.get(name);
+    if (value) out[name] = value;
+  }
+  return out;
+}
+
+export function reportDriverErrorResponse(
+  channelId: string,
+  response: Pick<Response, "status" | "headers">,
+  apiKeyRelay?: boolean,
+  detachedContinuation?: boolean,
+) {
+  if (apiKeyRelay || response.status < 400) return;
+  const rawCode = response.headers.get("x-lcode-driver-error-code")?.trim();
+  const rawScope = response.headers.get("x-lcode-rate-limit-scope")?.trim();
+  const driverErrorCode = rawCode && /^[a-z0-9_.:-]{1,64}$/iu.test(rawCode) ? rawCode : undefined;
+  const rateLimitScope = rawScope && /^[a-z_]{1,24}$/iu.test(rawScope) ? rawScope : undefined;
+  // 驱动把异常封装为 HTTP 错误响应时不会触发 transport catch；仅记录脱敏状态码与枚举错误码，严禁写入正文或凭据。
+  logger.warn(undefined, "OAuth model driver returned error response", {
+    channelId,
+    responseStatus: response.status,
+    ...(driverErrorCode ? { driverErrorCode } : {}),
+    ...(rateLimitScope ? { rateLimitScope } : {}),
+    ...(detachedContinuation ? { detachedContinuation: true } : {}),
+  });
+}
+
 export function writeRoutingFailure(
   response: ServerResponse,
   error: RoutingError,

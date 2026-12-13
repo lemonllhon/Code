@@ -193,7 +193,7 @@ export const routingUsageSchema = z
     replaySafeFailure: z.boolean().optional(),
     statusCode: z.number().int().min(400).max(599).optional(),
     retryAfterMs: z.number().finite().nonnegative().max(86400000).optional(),
-    rateLimitScope: z.enum(["key", "model", "pool", "provider", "shared"]).optional(),
+    rateLimitScope: z.enum(["key", "model", "pool", "provider", "request", "shared"]).optional(),
     workUnits: z.number().finite().nonnegative().optional(),
     inputTokens: z.number().finite().nonnegative().optional(),
     outputTokens: z.number().finite().nonnegative().optional(),
@@ -272,7 +272,7 @@ export interface RoutingRequest {
 export interface RoutingFinish {
   statusCode?: number;
   retryAfterMs?: number;
-  rateLimitScope?: "key" | "model" | "pool" | "provider" | "shared";
+  rateLimitScope?: "key" | "model" | "pool" | "provider" | "request" | "shared";
   tokens?: RoutingTokens;
   replaySafeFailure?: boolean;
   actualDemands?: Readonly<Record<string, number>>;

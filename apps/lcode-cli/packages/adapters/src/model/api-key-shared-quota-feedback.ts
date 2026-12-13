@@ -19,8 +19,9 @@ export function applySharedRecoveryFeedback(
         now + 1000,
       );
     if (
-      observed.statusCode === 429 ||
-      (observed.statusCode !== undefined && observed.statusCode >= 500)
+      observed.rateLimitScope !== "request" &&
+      (observed.statusCode === 429 ||
+        (observed.statusCode !== undefined && observed.statusCode >= 500))
     ) {
       const prefix =
         observed.rateLimitScope === "provider" ||

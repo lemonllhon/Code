@@ -42,6 +42,7 @@ const AUTH = "https://auth.openai.com";
 
 export class OpenAIAuthDriver implements AuthDriver {
   readonly routingSingleAttempt = true;
+  readonly concurrentAccountRequests = true;
   private catalogVersion?: Promise<string>;
   private readonly lifetime = new AbortController();
   private readonly refreshOwner: OpenAIRefresh;

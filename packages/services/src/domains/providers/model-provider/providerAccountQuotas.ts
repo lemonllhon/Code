@@ -11,7 +11,7 @@ import {
 import {
   type QuotaHost,
   createQuotaProbeLimiter,
-  quotaReadContext,
+  executeLockedDriverQuotaRead,
   waitForQuotaRead as abortable,
 } from "./providerAccountQuotaContext.js";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
@@ -304,21 +304,16 @@ export class ProviderAccountQuotas {
     };
     try {
       const operation = this.#runProbe(controller.signal, () =>
-        this.host.withAccountLock(account, async () => {
-          const latest = await assertCurrent();
-          const driver = await this.host.driver(latest);
-          if (!driver.quota) return { status: "unsupported" };
-          const context = this.host.context(latest, controller.signal);
-          return driver.quota(
-            quotaReadContext(
-              { ...context, quotaPrintOnly: flight.printOnly },
-              assertCurrent,
-              () => {
-                generation++;
-                flight.generation = generation;
-              },
-            ),
-          );
+        executeLockedDriverQuotaRead({
+          host: this.host,
+          account,
+          signal: controller.signal,
+          printOnly: flight.printOnly,
+          assertCurrent,
+          advanced: () => {
+            generation++;
+            flight.generation = generation;
+          },
         }),
       );
       const raw = await abortable(operation, controller.signal);

@@ -68,7 +68,7 @@ export const providerAccountRelayHeadSchema = z
         "retry-after": z.string().optional(),
         "retry-after-ms": z.string().optional(),
         "x-lcode-rate-limit-scope": z
-          .enum(["key", "model", "pool", "provider", "shared"])
+          .enum(["key", "model", "pool", "provider", "request", "shared"])
           .optional(),
         "x-lcode-credit-exhausted": z.literal("codex").optional(),
         "x-lcode-quota-reset-at": z

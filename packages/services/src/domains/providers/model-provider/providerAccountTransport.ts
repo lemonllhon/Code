@@ -17,7 +17,9 @@ import {
 } from "@lcode/shared";
 import {
   logger,
+  pickForwardedTransportHeaders,
   rejectInvalidModelRequest,
+  reportDriverErrorResponse,
   reportTransportFailure,
   reportTicketExpiry,
   writeRoutingFailure,
@@ -248,21 +250,13 @@ export class ProviderAccountTransport {
             );
             phase = "response";
             responseStatus = response.status;
-            const responseHeaders: Record<string, string> = {};
-            for (const name of [
-              "content-type",
-              "retry-after",
-              "retry-after-ms",
-              "x-lcode-rate-limit-scope",
-              "x-lcode-credit-exhausted",
-              "x-lcode-quota-reset-at",
-              "x-zcode-connection-id",
-              "x-zcode-routing-strategy",
-              "x-zcode-routing-reason",
-            ]) {
-              const value = response.headers.get(name);
-              if (value) responseHeaders[name] = value;
-            }
+            reportDriverErrorResponse(
+              ticket.channelId,
+              response,
+              Boolean(ticket.apiKeyRelay),
+              ticket.routingInvocation?.allowDetachedToolContinuation,
+            );
+            const responseHeaders = pickForwardedTransportHeaders(response.headers);
             // 只有受信 SSH relay 可以转回另一 Host 的未派发确认。厂商驱动的输出没有该权限。
             if (
               this.forwardOAuthTicketExpiry &&

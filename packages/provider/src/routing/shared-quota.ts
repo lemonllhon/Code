@@ -65,7 +65,7 @@ export interface SharedQuotaFeedback {
   retryAfterMs?: number;
   /** 已归一化月度额度的绝对截止事实；缺省仍受普通限流上限约束。 */
   quotaResetAt?: number;
-  rateLimitScope?: "key" | "model" | "pool" | "provider" | "shared";
+  rateLimitScope?: "key" | "model" | "pool" | "provider" | "request" | "shared";
 }
 export interface SharedQuotaCoordinator {
   reserve(input: SharedQuotaInput): Promise<SharedQuotaHandle>;

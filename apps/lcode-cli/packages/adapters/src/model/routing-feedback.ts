@@ -32,7 +32,8 @@ export function routingFailure(
     scope === "shared" ||
     scope === "pool" ||
     scope === "model" ||
-    scope === "provider"
+    scope === "provider" ||
+    scope === "request"
       ? { rateLimitScope: scope }
       : {}),
   };

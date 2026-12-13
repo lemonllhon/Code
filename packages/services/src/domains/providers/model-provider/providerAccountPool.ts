@@ -25,7 +25,7 @@ interface PoolHost<T extends PoolAccount> {
   track(id: string): AbortController;
   untrack(id: string, controller: AbortController): void;
   preferred: Map<string, string>;
-  withAccountLock<R>(account: T, operation: () => Promise<R>): Promise<R>;
+  withAccountLock<R>(account: T, operation: () => Promise<R>, shared?: boolean): Promise<R>;
 }
 interface PoolRequestScope {
   channelId: string;
@@ -145,45 +145,50 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
             ? "/responses"
             : "/chat/completions";
       const upstream = model.baseURL.replace(/\/+$/u, "") + suffix;
-      let response = await host.withAccountLock(account, async () => {
-        signal.throwIfAborted();
-        const driver = await host.driver(account);
-        if (selected && !driver.routingSingleAttempt)
-          throw new RoutingError("routing-capability-required");
-        const body = await request.clone().arrayBuffer();
-        await selected?.validate();
-        signal.throwIfAborted();
-        assertTicketFresh?.("before-dispatch");
-        if (selected && !selected.lease.dispatch())
-          throw new RoutingError("attempt-already-dispatched");
-        dispatched = true;
-        const headers = new Headers(request.headers);
-        headers.delete("x-lcode-session-id");
-        return driver.fetch(
-          new Request(upstream, {
-            method: "POST",
-            headers,
-            body,
-            signal,
-          }),
-          {
-            ...host.context(account, signal),
-            // 驱动回收后内存目录可能为空。始终按所选账号传入模型，手动模型仅借用端点。
-            requestModel: account.models.find(
-              (candidate) => candidate.id === modelId && candidate.protocol === protocol,
-            ),
-            requestTurnKey: invocation?.turnId,
-            requestWorkspaceKey: invocation?.workspaceKey,
-            // 复用已校验的路由身份；按子代理 actorId 与辅助请求 lane 隔离供应商会话态，
-            // 避免 compact/sidecar/子代理覆盖主对话正在等待续接的 CLI/ACP 会话。
-            requestSessionKey: resolveDriverRequestSessionKey(invocation, ticketSessionKey),
-            ...(invocation?.allowDetachedToolContinuation
-              ? { allowDetachedToolContinuation: true }
-              : {}),
-            ...(selected ? { routingSingleAttempt: true } : {}),
-          },
-        );
-      });
+      const initialDriver = await host.driver(account);
+      let response = await host.withAccountLock(
+        account,
+        async () => {
+          signal.throwIfAborted();
+          const driver = await host.driver(account);
+          if (selected && !driver.routingSingleAttempt)
+            throw new RoutingError("routing-capability-required");
+          const body = await request.clone().arrayBuffer();
+          await selected?.validate();
+          signal.throwIfAborted();
+          assertTicketFresh?.("before-dispatch");
+          if (selected && !selected.lease.dispatch())
+            throw new RoutingError("attempt-already-dispatched");
+          dispatched = true;
+          const headers = new Headers(request.headers);
+          headers.delete("x-lcode-session-id");
+          return driver.fetch(
+            new Request(upstream, {
+              method: "POST",
+              headers,
+              body,
+              signal,
+            }),
+            {
+              ...host.context(account, signal),
+              // 驱动回收后内存目录可能为空。始终按所选账号传入模型，手动模型仅借用端点。
+              requestModel: account.models.find(
+                (candidate) => candidate.id === modelId && candidate.protocol === protocol,
+              ),
+              requestTurnKey: invocation?.turnId,
+              requestWorkspaceKey: invocation?.workspaceKey,
+              // 复用已校验的路由身份；按子代理 actorId 与辅助请求 lane 隔离供应商会话态，
+              // 避免 compact/sidecar/子代理覆盖主对话正在等待续接的 CLI/ACP 会话。
+              requestSessionKey: resolveDriverRequestSessionKey(invocation, ticketSessionKey),
+              ...(invocation?.allowDetachedToolContinuation
+                ? { allowDetachedToolContinuation: true }
+                : {}),
+              ...(selected ? { routingSingleAttempt: true } : {}),
+            },
+          );
+        },
+        initialDriver.concurrentAccountRequests === true,
+      );
       // 原生与插件驱动共享错误事实；内容拒绝不能先被 Host 标成鉴权失效或切换账号。
       response = await normalizeContentRefusalResponse(response, channelId);
       response = selected

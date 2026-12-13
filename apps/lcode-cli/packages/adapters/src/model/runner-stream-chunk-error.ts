@@ -58,9 +58,11 @@ export async function handleStreamErrorEvent(
     : input.statusContext;
   // 原因：consumeStreamAttempt 把 input.request 换成了单次 attemptRequest（其 abortSignal 归
   // attemptAbortController 所有），而 publishRetryScheduledStatus 会在 settleAttempt 中主动 abort 旧
-  // attempt 以关闭旧流；若沿用 attempt 信号执行退避 sleep，所有流式可重试错误都会在 4ms 内误报 cancelled。
-  // 修复依据：外层调用方取消信号与单次 attempt 清理信号分离，重试资格与退避等待只监听调用方信号。
-  const requestAbortSignal = input.requestAbortSignal ?? input.input.request.abortSignal;
+  // attempt 以关闭旧流；若调用方未显式传入 abortSignal（值为 undefined）时用 ?? 回退到 attempt 信号，
+  // 所有无外部 signal 的流式可重试错误仍会在退避前误报 cancelled。
+  // 修复依据：显式区分字段是否存在，外层调用方取消信号与单次 attempt 清理信号严格分离。
+  const requestAbortSignal =
+    "requestAbortSignal" in input ? input.requestAbortSignal : input.input.request.abortSignal;
   const classified = classifyModelFailure(error, requestAbortSignal);
   const speedFailure = speedFailureAttributionForAttempt(
     input.input.request,

@@ -14,6 +14,7 @@ import {
   type RoutingAccount as Account,
   type AccountModelRoute as Route,
   providerAccountRoutingWindows,
+  resolveAffectedRecoveryResources,
 } from "./providerAccountRoutingWindows.js";
 import { ProviderRoutingFeedback } from "./providerRoutingFeedback.js";
 import { forgetAccountRoutingState } from "./providerAccountCleanup.js";
@@ -188,15 +189,7 @@ export class ProviderAccountScheduler {
     const original = entry.owner.reserve(candidates, input, plan.revision);
     const resources = recoveryKeys.get(original.routeId)!;
     const affected = (scope: string | undefined, status: number) =>
-      scope === "key"
-        ? [resources.account]
-        : scope === "model"
-          ? [resources.model]
-          : scope === "shared" || scope === "pool"
-            ? resources.shared
-            : scope === "provider" || status === 429
-              ? [resources.provider]
-              : [resources.model];
+      resolveAffectedRecoveryResources(resources, scope, status);
     const permit = this.recovery.reserve(
       resources.all,
       JSON.stringify([channel, original.sequence]),

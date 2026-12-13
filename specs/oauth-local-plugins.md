@@ -137,3 +137,17 @@ sequenceDiagram
 图片请求在派发前选择后端。`auto` 和 `direct` 使用图片端点，`aeon` 或 `dot` 使用原包的云端图片工具。生成和编辑沿用尺寸、画质、背景与遮罩语义，Images 响应保留所请求的尺寸、画质和背景。云端明确拒绝生成时返回 400 与 `content_policy_violation`，正常结束但没有图片时返回 502 与 `image_generation_empty`。不因失败切换后端或因张数不足追加计费请求。
 
 重建历史必须从可识别的用户输入或非空压缩摘要开始，仅有助手回复、工具调用与结果不足以恢复原问题。携带响应 ID 的工具结果必须匹配该线程的活动工具回合，不能把冲突的 ID 当作无状态冷恢复。工具回传收到非空且无法解析为确认对象的成功响应时，状态记为未知，不确认也不自动重发。
+
+### 同账号多会话并发、流断连与冷重放稳定性契约
+
+1. **同 Host 并发准入与跨进程刷新锁共享（`ProviderAccounts` / `ProviderAccountRefreshOwner`）**：
+   - `ProviderAccounts` 按 `connectionId` 对驱动冷启动构造做单飞去重，防止多会话并发首包重复拉起 `lcode-lemon-seal` 或重复实例化驱动。
+   - 对凭据轮换已由 `NativeAccountRefresh` 内存单飞保护的驱动（`createLemonSealedAuthDriver`、`OpenAIAuthDriver`、`GoogleAuthDriver` 及显式声明 `concurrentAccountRequests: true` 的插件驱动），`ProviderAccountRefreshOwner` 在同一 Host 内复用同一跨进程文件锁租约（`${lockPath}.${connectionId}.request`）：多会话并发推理建链（`Prewarm` / `Attach` / `AddUserMessage` / `RespondServerRequest`）与后台 `quota()` 读取并行执行、互不排队；跨 Host 进程间仍通过系统文件锁互斥，且在所有活跃共享调用与 `retainRefreshCompletion` 登记的脱离刷新写回全部 settle 前不得释放系统文件锁。未声明该能力的驱动以及签到、目录强制刷新继续走独占锁。
+2. **`lcode-lemon-seal` 流取消即时断连（`OP_REQ_ABORT`）**：
+   - 短生命周期 unary `/grpc` 请求继续复用 `AgentPool` keep-alive 连接池；长连接流（`Accept: application/x-ndjson` 的 `ThreadService/Attach`）及慢速直连图片生成请求基于缓存 `Config`（共享 `TlsConfig`，无重复证书解析开销）创建独立可关闭 `Agent` 并登记取消句柄。
+   - 收到 `OP_REQ_ABORT`（含工具调用 `schedulePark` 250ms 挂起与客户端取消）时，原生层除置位 `aborted` 外立即调用该流专属 `Agent::shutdown()` 触发底层 socket `Shutdown::Both`，毫秒级唤醒阻塞 `reader.read()` 并关闭上游 `Attach` 连接与工作线程，避免挂起流累积阻塞同线程后续重挂或占满并发连接。
+3. **单请求故障作用域隔离、只读重挂与冷重放 UTF-8 字节上限**：
+   - `x-lcode-rate-limit-scope` 支持 `"request"` 作用域（单请求/单会话线程级故障）：Lemon Codex 对账号配额限流（`429`）标注 `key`（仅冷却当前账号，允许切换其他已登录账号），对模型过载（`503`）标注 `model`，对其余单线程/单流 `5xx`（如 `502`）标注 `request`——由发起该请求的 CLI Runner 按退避预算自行决定是否重试，不把共享账号模型打入 `RoutingRecovery` 的全局 `cooling` / 单许可 `probing`，避免挤压同账号其他并发会话。gRPC `FAILED_PRECONDITION (9)` 与 `OUT_OF_RANGE (11)` 映射为 `400` 非重试错误。
+   - `pumpAttachStream` 在尚未向调用方输出任何正文或推理增量且未被取消时，若底层 NDJSON 读取抛出非 `AsbRpcError` 的传输中断，与空 EOF 保持一致仅执行一次只读 `openAttach(threadId)` 重挂（零重复推理派发），降低瞬态流闪断清空 `pendingTurns` 的概率。
+   - `formatConversationToInput` 同时受模型上下文窗口字符预算与单次 unary `AddUserMessage` UTF-8 JSON 安全字节预算（`MAX_UNARY_HISTORY_UTF8_BYTES = 2_800_000`，为 `4 MiB` gRPC 单帧上限预留指令、Schema 与信封余量）约束；多字节中文或高转义工具输出超出字节上限时复用既有三阶段历史裁剪（先压缩非最近 6 轮旧工具输出，再保留首轮用户问题与最近上下文并插入省略标记），防止跌落 `Path 2` 冷重放后因单次请求超限陷入连续 10 次 `502` 死循环。
+   - `ProviderAccountTransport` 对 OAuth 驱动返回的 HTTP `>= 400` 响应输出脱敏 `warn` 诊断（仅记录 `channelId`、`responseStatus`、受限 ASCII 错误码与限流作用域，并在写回客户端前剥离内部错误码响应头）。

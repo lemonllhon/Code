@@ -306,3 +306,73 @@ test("build-lcode-lemon-seal never injects MSVC /d1trimfile into CFLAGS for clan
   assert.ok(encodedParts.includes("--remap-path-prefix=D:\\a\\Code Build\\Code=/r"));
   assert.ok(encodedParts.includes("target-feature=+crt-static"));
 });
+
+test("native mode-0 OP_REQ_ABORT immediately closes silent upstream socket without blocking worker thread", async () => {
+  const socketConnected = Promise.withResolvers<void>();
+  const socketClosed = Promise.withResolvers<void>();
+  const heldSockets = new Set<import("node:stream").Duplex>();
+  const proxyServer = createServer((_req, res) => {
+    res.writeHead(502);
+    res.end();
+  });
+  proxyServer.on("connect", (_req, clientSocket) => {
+    heldSockets.add(clientSocket);
+    const markClosed = () => {
+      heldSockets.delete(clientSocket);
+      clientSocket.destroy();
+      socketClosed.resolve();
+    };
+    clientSocket.once("end", markClosed);
+    clientSocket.once("close", markClosed);
+    clientSocket.once("error", () => {});
+    // Node http 'connect' 交出的 socket 默认处于 paused，必须 resume() 才会消费对端 shutdown FIN/EOF
+    clientSocket.resume();
+    // 故意保持代理隧道静默不回包，模拟云端流挂起无字节可读场景
+    socketConnected.resolve();
+  });
+  await new Promise<void>((resolveListen) => proxyServer.listen(0, "127.0.0.1", resolveListen));
+  const port = (proxyServer.address() as AddressInfo).port;
+
+  const { oauth } = createSealedFixture();
+  const driver = await createLemonSealedAuthDriver(
+    {
+      resolveNetwork: async () => ({
+        httpProxy: `http://127.0.0.1:${port}`,
+        forceDirect: true,
+      }),
+    },
+    { oauth },
+  );
+  assert.equal(driver.concurrentAccountRequests, true);
+
+  const ctl = new AbortController();
+  try {
+    const pending = driver.fetch(
+      new Request("https://lemon.lcode.invalid/v1/images/generations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "gpt-image-2", prompt: "test" }),
+        signal: ctl.signal,
+      }),
+      createTestContext({ signal: ctl.signal }),
+    );
+    await socketConnected.promise;
+    const abortStart = Date.now();
+    ctl.abort();
+    await assert.rejects(pending, (err: unknown) => {
+      return err instanceof Error && err.name === "AbortError";
+    });
+    await socketClosed.promise;
+    const elapsedMs = Date.now() - abortStart;
+    assert.ok(
+      elapsedMs < 2_000,
+      `expected native socket shutdown within 2s after OP_REQ_ABORT, took ${elapsedMs}ms`,
+    );
+  } finally {
+    ctl.abort();
+    for (const sock of heldSockets) sock.destroy();
+    await driver.dispose?.();
+    proxyServer.closeAllConnections();
+    await new Promise<void>((resolveClose) => proxyServer.close(() => resolveClose()));
+  }
+});

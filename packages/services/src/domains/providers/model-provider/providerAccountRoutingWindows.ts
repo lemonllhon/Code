@@ -92,3 +92,17 @@ export interface AccountModelRoute<T extends RoutingAccount> {
   account: T;
   model: AuthModel;
 }
+
+export function resolveAffectedRecoveryResources(
+  resources: { account: string; provider: string; model: string; shared: string[] },
+  scope: string | undefined,
+  status: number,
+): string[] {
+  // request 作用域表示单会话/单线程局部请求错误，不把共享账号模型打入全局 cooling/probing，避免挤压并发会话。
+  if (scope === "request") return [];
+  if (scope === "key") return [resources.account];
+  if (scope === "model") return [resources.model];
+  if (scope === "shared" || scope === "pool") return resources.shared;
+  if (scope === "provider" || status === 429) return [resources.provider];
+  return [resources.model];
+}

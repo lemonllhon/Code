@@ -449,3 +449,50 @@ test("OAuth requests-unit expiring-balance windows settle actualDemands=1 and ac
     scheduler.dispose();
   }
 });
+
+test("request-scoped 502 failure does not put shared account model into cooling or block sibling sessions", async () => {
+  const scheduler = owner(() => []);
+  const singleAccount = routes.slice(0, 1);
+  try {
+    const sessionA = (await scheduler.reserve(
+      "fixture",
+      singleAccount,
+      request(),
+      invocation("sess-a"),
+    ))!;
+    sessionA.lease.dispatch();
+    sessionA.finish(
+      singleAccount[0]!.account,
+      new Response("thread replay error", {
+        status: 502,
+        headers: { "x-lcode-rate-limit-scope": "request" },
+      }),
+    );
+    scheduler.observeUsage(invocation("sess-a"), {
+      outcome: "failed",
+      statusCode: 502,
+      rateLimitScope: "request",
+      retryAfterMs: 2000,
+    });
+
+    // 同账号并发会话 B 与 C 可同时获得许可并派发，不会被单许可 probing 挡在门外
+    const sessionB = (await scheduler.reserve(
+      "fixture",
+      singleAccount,
+      request(),
+      invocation("sess-b"),
+    ))!;
+    const sessionC = (await scheduler.reserve(
+      "fixture",
+      singleAccount,
+      request(),
+      invocation("sess-c"),
+    ))!;
+    assert.equal(sessionB.lease.dispatch(), true);
+    assert.equal(sessionC.lease.dispatch(), true);
+    sessionB.finish(singleAccount[0]!.account, new Response("ok"), true);
+    sessionC.finish(singleAccount[0]!.account, new Response("ok"), true);
+  } finally {
+    scheduler.dispose();
+  }
+});

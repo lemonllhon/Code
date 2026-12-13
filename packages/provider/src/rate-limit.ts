@@ -2,7 +2,7 @@ import type { RoutingWindow } from "@lcode/shared/provider-routing";
 import { MAX_MONTHLY_QUOTA_DELAY_MS } from "./quota-reset.js";
 
 export interface RateLimitHint {
-  readonly scope: "key" | "model" | "pool" | "provider" | "shared";
+  readonly scope: "key" | "model" | "pool" | "provider" | "request" | "shared";
   readonly delayMs: number;
   readonly resetAt?: number;
 }
@@ -16,6 +16,7 @@ export function readRateLimitScope(
     raw === "model" ||
     raw === "pool" ||
     raw === "provider" ||
+    raw === "request" ||
     raw === "shared"
     ? raw
     : undefined;

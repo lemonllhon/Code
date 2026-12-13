@@ -18,7 +18,10 @@ import {
 } from "./providerAccountUsageObservation.js";
 import { Emitter } from "@lcode/rpc";
 import { ProviderAccountRefreshOwner } from "./providerAccountRefreshOwner.js";
-import { ProviderAccountDriverCleanup } from "./providerAccountDriverCleanup.js";
+import {
+  ProviderAccountDriverCleanup,
+  ensureAccountDriver,
+} from "./providerAccountDriverCleanup.js";
 import {
   ProviderAccountDriverIdlePool,
   ProviderAccountInflightTracker,
@@ -86,8 +89,8 @@ export class ProviderAccounts implements IProviderAccountService {
     context: (account: StoredAccount, signal: AbortSignal) => this.#context(account, signal),
     track: (id: string) => this.#track(id),
     untrack: (id: string, controller: AbortController) => this.#untrack(id, controller),
-    withAccountLock: <T>(account: StoredAccount, operation: () => Promise<T>) =>
-      this.#refreshOwner.run(account.connectionId, operation),
+    withAccountLock: <T>(account: StoredAccount, operation: () => Promise<T>, shared?: boolean) =>
+      this.#refreshOwner.run(account.connectionId, operation, shared),
     preferred: new Map<string, string>(),
     closed: () => this.#disposed,
     observeUsage: (account: StoredAccount, signal: AbortSignal) =>
@@ -254,6 +257,7 @@ export class ProviderAccounts implements IProviderAccountService {
           this.#publishedSignature = await this.#storage.mutate(update);
         },
         adoptDriver: (id, driver) => {
+          this.#driverCleanup.invalidateKey(id);
           this.#abort(id);
           const old = this.#driverIdle.replace(id, driver);
           return old ? this.#driverCleanup.retire(old) : Promise.resolve();
@@ -282,25 +286,19 @@ export class ProviderAccounts implements IProviderAccountService {
     await this.#driverCleanup.retire(attempt.driver);
     return { ...attempt.view };
   }
-  async #driver(account: StoredAccount): Promise<AuthDriver> {
-    let driver = this.#drivers.get(account.connectionId);
-    if (!driver) {
-      driver = await this.#driverCleanup.constructDriver({
-        create: () => this.#channels.factory(account.channelId),
-        closed: () => this.#disposed,
-        validate: async () =>
-          (await this.#storage.read()).some(
-            (item) => item.connectionId === account.connectionId && item.enabled,
-          ),
-        publish: (created) => {
-          this.#drivers.set(account.connectionId, created);
-          this.#driverIdle.watch(account.connectionId, created);
-          return created;
-        },
-      });
-    }
-    this.#driverIdle.schedule(account.connectionId);
-    return driver;
+  #driver(account: StoredAccount): Promise<AuthDriver> {
+    return ensureAccountDriver({
+      id: account.connectionId,
+      drivers: this.#drivers,
+      idle: this.#driverIdle,
+      cleanup: this.#driverCleanup,
+      create: () => this.#channels.factory(account.channelId),
+      closed: () => this.#disposed,
+      validate: async () =>
+        (await this.#storage.read()).some(
+          (item) => item.connectionId === account.connectionId && item.enabled,
+        ),
+    });
   }
   #context(account: StoredAccount, signal?: AbortSignal) {
     return {
@@ -341,9 +339,9 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#inflight.abort(id);
   }
   readonly #retire = async (id: string): Promise<void> => {
+    this.#driverCleanup.invalidateKey(id);
     const driver = this.#driverIdle.replace(id);
     this.#abort(id);
-    // 清理已删除账号的调度阻断/冷却与会话偏好缓存，防止诊断计数和路由内存泄漏。
     this.#routing.forgetAccount(id);
     forgetAccountPreferences(this.#operations.preferred, id);
     if (driver) await this.#driverCleanup.retireInBackground(driver, "account-change");
