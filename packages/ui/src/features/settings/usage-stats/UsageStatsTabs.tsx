@@ -13,7 +13,7 @@ export function UsageStatsTabs({
   const { intl } = useLCodeIntl();
   return (
     <div
-      className="flex flex-wrap items-center gap-1.5"
+      className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border bg-surface p-0.5"
       aria-label={intl.formatMessage({ id: "settings.usage.connectionType" })}
     >
       {(["app", "oauth"] as const).map((tab) => (

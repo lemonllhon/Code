@@ -4,6 +4,38 @@
 
 ## 产品范围
 
+### 使用统计重构、共享抽取与多主题视觉统一（2026-12-13）
+
+- 针对「设置 → 数据与统计 → 使用统计」中 API 用量与 OAuth 用量界面风格割裂、图表（原热力图窄屏压缩、折线/面积/饼图缺少图例与坐标修饰）、统计（13 项指标平铺形成孤立尾项且缺层次）及请求与额度（25 行请求表把实时额度压在最底、额度卡片多窗口无分隔、状态缺少语义徽标）布局混乱的问题，对 API 用量与 OAuth 用量进行共享组件抽取与重构。
+- 抽取共享展示原语，统一 API 用量与 OAuth 用量的视觉语言、卡片层次与信息密度（遵循 `DESIGN.md`：`text-ui-*` 字号刻度、`rounded-xl` → `rounded-lg` → `rounded-md` 容器圆角层级、仅消费语义色彩 token）：
+  - **统一头部与卡片壳层**（`UsageDashboardPrimitives.tsx`）：提供共享的 `UsagePanelHeader`（主标题、来源/统计范围说明、右上角刷新与操作区）、`UsageSurfaceCard`（统一 `bg-card border-card-border` 卡片结构与页脚说明区）与 `UsageStatusBadge`（语义色彩 + 可读文案，不单靠颜色传意）。API 用量与 OAuth 用量统一在顶部提供刷新入口与范围说明；模型统计别名折叠器（`UsageModelAliasesEditor`）收敛至统计主体下方作为辅助配置，不再打断首屏指标与图表阅读流。
+  - **共享累计 KPI 摘要卡**（`UsageLifetimeSummaryCard`）：API 用量与 OAuth 用量共用同一 5 项累计指标条（累计 Token、峰值 Token、最长聊天时长、当前连续天数、最长连续天数），桌面 5 列分隔展示，移动端采用「首项跨两列 + 2×2」网格避免 5 项单列拉长页面。
+  - **共享 Token 活动热力图**（`UsageTokenActivityCard`）：API 用量（`UsageHeatmap`）与 OAuth 用量（`ProviderTokenActivity`）复用同一 52 周热力图框架、响应式紧凑网格间距（`gap-x-px sm:gap-x-0.5` 修复 OAuth 手机端 52 列格子被 `gap-1` 挤成细点的问题）、统一底置月份标签、强度图例（较少→较多），以及 OAuth 专用的每日明细折叠插槽与范围尾注。热力图网格区保留 `bg-surface` 凹槽容器，保证零用量格子在全部 8 套主题下与底色清晰区分。
+  - **共享趋势图与模型分布图**（`UsageModelDistributionCard`、`UsageTrendChartCard`）：API 用量与 OAuth 用量共享带中心总量读数、切片描边分离与占比进度条图例的环形图卡片；OAuth「图表」页的「每日已知 Token 走势」「模型 Token 走势」「模型用量」均以整宽卡片呈现，去除生硬默认 SVG 坐标轴线与刻度短线、为模型面积图补充清晰颜色图例并统一格式化 Tooltip（`bg-popover` + `border-popover-border`）。
+  - **OAuth「统计」页结构化重构**：`ProviderUsageSummary` 保留全部 13 项指标与原有 `<dt>`/`<dd>` 语义结构（仍不含已移除的缓存写入），但按业务语义拆分为「请求概览（4 项）」「Token 构成（5 项）」「延迟与效率（4 项）」三组均衡分区，消除 4 列网格下的第 13 项孤立尾卡；「供应商统计 / 账号统计 / 模型统计」三张整行表格统一卡片头部、行计数、供应商图标（`ProviderLogo`）、右对齐等宽数值列与错误数语义高亮。
+  - **OAuth「请求与额度」页与 `ProviderQuotaCard` 重构**：将「当前账号额度」前置至该页签顶部，用户无需滚过 25 行请求记录即可直达实时额度；「最近请求」紧随其下，增加供应商图标、等宽模型名、语义状态徽标与右对齐数值列。`ProviderQuotaCard`（同时服务使用统计、OAuth 账号管理与供应商详情页）统一升级为带供应商图标、状态徽标、套餐/余额摘要条、独立 `rounded-lg` 窗口子卡片、按剩余比例区分健康度的 8px 进度条（`success` / `warning` / `destructive`）、结构化数值网格与刷新时间页脚的紧凑卡片，保留全部既有金额/数量/池/模型/部分失败/过期事实且在 390px 移动端零横向溢出。
+- **多主题配色校准（8 套静态主题 + `system`）**：在 `packages/ui/src/styles/themes.css` 为全部 8 套静态主题（`zai-dark`、`zai-light`、`sepia-light`、`midnight-blue`、`forest-dark`、`cinnabar`、`inkpurple`、`kraft`）逐一校准既有规范变量 `--color-usage-chart-1..6` 与 `--color-usage-heatmap-0..4`，确保图表色系与热力图色阶融入各自主题基调、零用量格与容器清晰区分且文字/状态在 8 套主题下均满足对比度要求，不新增单主题私有变量名。
+- **唯一所有者与边界不变**：本次为纯展示层抽离与多主题配色校准。外层页签仍由 `SettingsPage` 持有，API 范围仍由 `AppUsagePanel` 持有，OAuth 子视图/筛选/分页/额度刷新代次仍由 `ProviderUsagePanel` 持有；底层 `useAppUsageStats` / `useProviderUsageStats` / `useProviderAccountQuota`、Host 服务、账本与协议均不新增第二状态源或改动读写边界。
+
+```text
+SettingsPage（外层 API / OAuth 选中态）
+  ├─ AppUsagePanel（API 范围唯一 owner → useAppUsageStats）
+  │    └─ 共享展示原语（Header / LifetimeSummary / TokenActivity / Trend / ModelDistribution）
+  └─ ProviderUsagePanel（OAuth 视图 + 筛选 + 分页 + 额度刷新代次唯一 owner）
+       ├─ useProviderUsageStats / useProviderAccounts → 共享展示原语 + 分组统计/请求明细
+       └─ ProviderQuotaCard（复用同一 useProviderAccountQuota）
+  + UsageModelAliasesEditor（共享辅助配置，统一收置于底部，仍走既有 useSettings owner）
+```
+
+验收：
+1. 既有 `provider-usage-tabs.test.mjs`、`usage-analytics.test.mjs`、`cache-write-usage.test.mjs`、`usage-model-aliases.test.mjs`、`provider-retired-history.test.mjs`、`selection-theme.test.mjs` 全部通过（保留原有 `data-testid`、无障碍名称、13 项 `<dt>`/`<dd>` 结构、表格列数与零横向溢出契约）。
+2. 新增多主题浏览器回归测试，遍历全部 8 套主题（桌面 1280px 与手机 390px、中英文、14px/20px 字号），验证 API 用量与 OAuth 用量（图表 / 统计 / 请求与额度）的图表色板与热力图色阶随主题切换生效、零用量格与底色区分、关键文字与状态对比度达标、移动端热力图格子可见且无页面横向溢出，并人工审查多主题截图。
+3. 根目录 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 全部通过，无新增违规或超 400 行文件。
+
+本阶段验证（2026-12-13）：
+- 静态与架构：`pnpm typecheck`（CLI 24/24 任务 + 根项目 `tsc -b`）、`pnpm lint`（0 warning / 0 error）、`pnpm architecture:check --changed`（基线 0、新增 0）全部通过。
+- 浏览器回归（本机 Chrome，`LCODE_TEST_BROWSER_PATH`）：`usage-stats-theme-layout.test.mjs` 1/1、`provider-usage-tabs.test.mjs` 3/3、`cache-write-usage.test.mjs` 2/2、`usage-model-aliases.test.mjs` 3/3、`provider-retired-history.test.mjs` 1/1、`provider-management.test.mjs` 3/3 全部通过；`usage-analytics.test.mjs` 使用统计/额度/切换 6/6 通过（`context history` 1 项为改前既有失败：`SessionContextTrend` 圆点计数 `5 !== 2`）。`selection-theme.test.mjs` 中 `selection-usage` 全部 8 主题断言通过（同文件内 `ElicitationDialog` 与 `GitGraphPane` 为无关既有失败）。已人工逐一检查 8 主题桌面与手机 20px 字号截图；未重新打包 Electron 安装包或调用真实厂商在线接口。
+
 ### OAuth 用量视图拆分（2026-10-14）
 
 - OAuth 用量内部新增三个可用键盘切换的标签页，默认选中“图表”：图表页展示 Token 活动、范围内每日走势和模型图；统计页展示累计指标、范围摘要及供应商/账号/模型统计；请求与额度页展示最近请求、分页及当前账号额度。外层 API/OAuth 入口保持原有含义。

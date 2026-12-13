@@ -1,4 +1,5 @@
 import { type ComponentProps, useCallback, useMemo } from "react";
+import { TrendingUp } from "lucide-react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import type { AppUsageSnapshot } from "@lcode/shared";
 import {
@@ -8,8 +9,11 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { UsageChartLegend, UsageSurfaceCard } from "./UsageDashboardPrimitives.js";
 import {
+  USAGE_CHART_TOOLTIP_CLASS,
   UsageEmptyState,
+  formatCompactNumber,
   formatCompactTokenUsage,
   formatDay,
   resolveModelLabel,
@@ -17,11 +21,11 @@ import {
 import { getAppUsageModelChartColor } from "./appUsageChartPalette.js";
 
 // XAxis 首尾刻度以绘图区边界为中心向两侧延伸，原 8px margin 小于日期文本半宽，
-// SVG 会裁掉首尾文字；左右保留 24px 安全区，让桌面端与手机 Web 端都能完整显示短日期。
+// SVG 会裁掉首尾文字；右侧保留安全区，让桌面端与手机 Web 端都能完整显示短日期。
 export const APP_USAGE_TREND_CHART_MARGIN = {
   top: 8,
-  right: 24,
-  left: 24,
+  right: 16,
+  left: 0,
 } as const;
 
 type DailyModelChartRow = {
@@ -182,12 +186,18 @@ function DailyModelChartTooltipContent(props: ChartTooltipContentProps) {
     return null;
   }
 
-  return <ChartTooltipContent {...props} payload={filteredPayload} />;
+  return (
+    <ChartTooltipContent
+      {...props}
+      className={USAGE_CHART_TOOLTIP_CLASS}
+      payload={filteredPayload}
+    />
+  );
 }
 
 export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageSnapshot }) {
   const { intl, locale } = useLCodeIntl();
-  const { topModels, modelKeys, chartConfig, chartData, maxTokens } = useMemo(
+  const { modelKeys, chartConfig, chartData, maxTokens } = useMemo(
     // Recharts 3.8 会把 data / legend / graphical item props 写入内部 store。
     // 这里稳定派生数组和配置对象，避免父组件重渲染时因引用变化反复触发内部 dispatch。
     () => buildAppUsageDailyModelChartViewModel({ intl, locale, snapshot }),
@@ -202,7 +212,7 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
     (_: unknown, payload: readonly { payload?: unknown }[]) => {
       const row = payload[0]?.payload as DailyModelChartRow | undefined;
       const total = typeof row?.total === "number" ? row.total : 0;
-      return `${row?.tooltipLabel ?? ""} - ${formatCompactTokenUsage(locale, total)} ${intl.formatMessage(
+      return `${row?.tooltipLabel ?? ""} · ${formatCompactTokenUsage(locale, total)} ${intl.formatMessage(
         {
           id: "settings.usage.tokenUnit",
         },
@@ -249,10 +259,10 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
   );
 
   return (
-    <section className="space-y-3 rounded-xl bg-surface p-4">
-      <h3 className="text-ui-base font-medium text-foreground">
-        {intl.formatMessage({ id: "settings.usage.dailyChartTitle" })}
-      </h3>
+    <UsageSurfaceCard
+      icon={<TrendingUp />}
+      title={intl.formatMessage({ id: "settings.usage.dailyChartTitle" })}
+    >
       {maxTokens <= 0 ? (
         <UsageEmptyState
           title={intl.formatMessage({ id: "settings.usage.emptyTitle" })}
@@ -261,29 +271,11 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
           })}
         />
       ) : (
-        <div className="px-3 py-3">
-          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2" role="list">
-            {topModels.map((model, index) => (
-              <div
-                key={model.modelId ?? "__unknown__"}
-                className="flex min-w-0 items-center gap-2 text-ui-sm"
-                role="listitem"
-              >
-                <span
-                  className="size-2.5 shrink-0 rounded-sm"
-                  style={{
-                    backgroundColor: getAppUsageModelChartColor(index),
-                  }}
-                />
-                <span className="truncate text-foreground-subtle">
-                  {resolveModelLabel(intl, model.modelId)}
-                </span>
-              </div>
-            ))}
-          </div>
+        <div>
+          <UsageChartLegend items={modelKeys} />
           <ChartContainer config={chartConfig} className="h-60 w-full">
             <LineChart accessibilityLayer data={chartData} margin={APP_USAGE_TREND_CHART_MARGIN}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" />
+              <CartesianGrid vertical={false} stroke="var(--color-border)" strokeDasharray="3 3" />
               <XAxis
                 dataKey="label"
                 tickLine={false}
@@ -293,7 +285,13 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
                 tickMargin={8}
                 tickFormatter={shouldShowAxisLabel}
               />
-              <YAxis hide domain={[0, maxTokens]} />
+              <YAxis
+                width={48}
+                axisLine={false}
+                tickLine={false}
+                domain={[0, maxTokens]}
+                tickFormatter={(value) => formatCompactNumber(locale, Number(value))}
+              />
               <ChartTooltip cursor={false} content={tooltipContent} />
               {modelKeys.map((model) => (
                 <Line
@@ -302,14 +300,15 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
                   type="monotone"
                   stroke={`var(--color-${model.key})`}
                   strokeWidth={2}
-                  dot={false}
+                  dot={chartData.length < 8 ? { r: 3, strokeWidth: 0 } : false}
                   activeDot={{ r: 4 }}
+                  isAnimationActive={false}
                 />
               ))}
             </LineChart>
           </ChartContainer>
         </div>
       )}
-    </section>
+    </UsageSurfaceCard>
   );
 }

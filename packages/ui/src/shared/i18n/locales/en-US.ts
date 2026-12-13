@@ -11,6 +11,7 @@ import { promptManagementEnUS } from "./promptManagement.js";
 import { conversationHistoryEnUS } from "./conversationHistory.js";
 import { themeModesEnUS } from "./themeModes.js";
 import { mcpApprovalEnUS } from "./mcpApproval.js";
+import { usageStatsEnUS } from "./usageStats.js";
 const enUS: Record<string, string> = {
   ...lspEnUS,
   ...modelSpeedEnUS,
@@ -23,6 +24,7 @@ const enUS: Record<string, string> = {
   ...promptManagementEnUS,
   ...themeModesEnUS,
   ...mcpApprovalEnUS,
+  ...usageStatsEnUS,
   "git.workspace.error.ssh-key-unavailable":
     "The SSH private key path is unavailable. Check Git management settings.",
   "settings.gitManagement.title": "Git management",

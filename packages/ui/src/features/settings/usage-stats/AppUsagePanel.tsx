@@ -1,5 +1,14 @@
-import { RefreshCcw } from "lucide-react";
-import { Fragment, lazy, useState } from "react";
+import {
+  Award,
+  CalendarCheck,
+  CalendarRange,
+  Clock,
+  Coins,
+  Flame,
+  KeyRound,
+  RefreshCcw,
+} from "lucide-react";
+import { lazy, useState } from "react";
 import { APP_USAGE_RANGES } from "@lcode/shared";
 import type { AppUsageRange, AppUsageSnapshot } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
@@ -7,14 +16,20 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { useAppUsageStats } from "@/features/settings/usage-stats/hooks/useUsageStats.js";
 import { UsageChartLoadBoundary } from "./UsageChartLoadBoundary.js";
+import {
+  UsageLifetimeSummaryCard,
+  UsagePanelHeader,
+  type UsageLifetimeSummaryItem,
+} from "./UsageDashboardPrimitives.js";
 import { UsageHeatmap } from "./UsageHeatmap.js";
 import { UsageStatsErrorNotice } from "./UsageStatsErrorNotice.js";
 import {
   USAGE_STATS_TABS_LIST_CLASS,
   USAGE_STATS_TABS_TRIGGER_CLASS,
   UsageEmptyState,
-  formatCompactNumber,
   formatSummaryCompactTokenUsage,
+  formatUsageDays,
+  formatUsageDuration,
 } from "./UsageStatsUiParts.js";
 
 // Recharts 会在模块初始化阶段触发 decimal.js-light 的 LN10 校验，
@@ -31,178 +46,137 @@ const AppUsageModelUsagePieChart = lazy(() =>
   })),
 );
 
+export { formatUsageDuration as formatAppUsageDuration };
+
 export function AppUsagePanel() {
   const { intl, locale } = useLCodeIntl();
   const [range, setRange] = useState<AppUsageRange>("7d");
-  const { snapshot: lifetimeSnapshot, refresh: refreshLifetime } = useAppUsageStats("all");
+  const {
+    snapshot: lifetimeSnapshot,
+    loading: lifetimeLoading,
+    refresh: refreshLifetime,
+  } = useAppUsageStats("all");
   const { snapshot, loading, error, refresh } = useAppUsageStats(range);
+  const isRefreshing = loading || lifetimeLoading;
 
-  if (loading && !snapshot) {
-    return (
-      <div className="space-y-5">
-        <AppUsageLifetimeSummaryStrip snapshot={lifetimeSnapshot} />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-ui-base font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.usage.appUsageRangeTitle" })}
-          </div>
-          <AppUsageRangeTabs range={range} onRangeChange={setRange} />
+  // 单一渲染树保持累计热力图与时间范围分段条在 7d/30d 切换期间稳定挂载，避免焦点丢失与布局抖动。
+  return (
+    <div className="min-w-0 space-y-5">
+      <UsagePanelHeader
+        icon={<KeyRound />}
+        title={intl.formatMessage({ id: "settings.usage.tab.appUsage" })}
+        description={intl.formatMessage({ id: "settings.usage.apiScopeNote" })}
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isRefreshing}
+            onClick={() => {
+              void Promise.all([refresh(), refreshLifetime()]);
+            }}
+          >
+            <RefreshCcw className={isRefreshing ? "size-3.5 animate-spin" : "size-3.5"} />
+            {intl.formatMessage({ id: "settings.usage.refresh" })}
+          </Button>
+        }
+      />
+
+      <AppUsageLifetimeSummaryStrip snapshot={lifetimeSnapshot} />
+
+      {lifetimeSnapshot?.heatmap.weeks.length ? (
+        <UsageHeatmap locale={locale} intl={intl} weeks={lifetimeSnapshot.heatmap.weeks} />
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-card-border bg-card px-4 py-2.5">
+        <div className="flex items-center gap-2 text-ui-base font-medium text-foreground">
+          <CalendarRange className="size-4 text-foreground-subtle" aria-hidden="true" />
+          <span>{intl.formatMessage({ id: "settings.usage.appUsageRangeTitle" })}</span>
         </div>
-        {/* App Usage 只聚合本地 session 历史，不能复用 Coding Plan 的 monitor API 加载说明。*/}
+        <AppUsageRangeTabs range={range} onRangeChange={setRange} />
+      </div>
+
+      {error ? <UsageStatsErrorNotice error={error} /> : null}
+
+      {loading && !snapshot ? (
+        /* App Usage 只聚合本地 session 历史，不能复用 Coding Plan 的 monitor API 加载说明。*/
         <UsageEmptyState
           title={intl.formatMessage({ id: "settings.usage.loadingTitle" })}
           description={intl.formatMessage({
             id: "settings.usage.appUsageLoadingDescription",
           })}
         />
-      </div>
-    );
-  }
-
-  if (!snapshot) {
-    return (
-      <div className="space-y-5">
-        <AppUsageLifetimeSummaryStrip snapshot={lifetimeSnapshot} />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-ui-base font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.usage.appUsageRangeTitle" })}
-          </div>
-          <AppUsageRangeTabs range={range} onRangeChange={setRange} />
-        </div>
-        {error ? <UsageStatsErrorNotice error={error} /> : null}
+      ) : !snapshot ? (
         <UsageEmptyState
           title={intl.formatMessage({ id: "settings.usage.emptyTitle" })}
           description={intl.formatMessage({
             id: "settings.usage.emptyDescription",
           })}
         />
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-5">
-      <AppUsageLifetimeSummaryStrip snapshot={lifetimeSnapshot} />
-      {lifetimeSnapshot?.heatmap.weeks.length ? (
-        <UsageHeatmap locale={locale} intl={intl} weeks={lifetimeSnapshot.heatmap.weeks} />
-      ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-ui-base font-medium text-foreground">
-          {intl.formatMessage({ id: "settings.usage.appUsageRangeTitle" })}
-        </div>
-        <AppUsageRangeTabs range={range} onRangeChange={setRange} />
-      </div>
-      {error ? <UsageStatsErrorNotice error={error} /> : null}
-
-      <UsageChartLoadBoundary
-        scope="settings.usage.app-daily-model-chart"
-        resetKeys={[snapshot.range, snapshot.generatedAt]}
-        loadingDescription={intl.formatMessage({
-          id: "settings.usage.appUsageLoadingDescription",
-        })}
-      >
-        <AppUsageDailyModelTrendChart snapshot={snapshot} />
-      </UsageChartLoadBoundary>
-      <UsageChartLoadBoundary
-        scope="settings.usage.app-model-pie-chart"
-        resetKeys={[snapshot.range, snapshot.generatedAt, "model-pie"]}
-        loadingDescription={intl.formatMessage({
-          id: "settings.usage.appUsageLoadingDescription",
-        })}
-      >
-        <AppUsageModelUsagePieChart snapshot={snapshot} />
-      </UsageChartLoadBoundary>
-
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-8 rounded-md bg-background"
-          onClick={() => {
-            void Promise.all([refresh(), refreshLifetime()]);
-          }}
-        >
-          <RefreshCcw className="size-3.5" />
-          {intl.formatMessage({ id: "settings.usage.refresh" })}
-        </Button>
-      </div>
+      ) : (
+        <>
+          <UsageChartLoadBoundary
+            scope="settings.usage.app-daily-model-chart"
+            resetKeys={[snapshot.range, snapshot.generatedAt]}
+            loadingDescription={intl.formatMessage({
+              id: "settings.usage.appUsageLoadingDescription",
+            })}
+          >
+            <AppUsageDailyModelTrendChart snapshot={snapshot} />
+          </UsageChartLoadBoundary>
+          <UsageChartLoadBoundary
+            scope="settings.usage.app-model-pie-chart"
+            resetKeys={[snapshot.range, snapshot.generatedAt, "model-pie"]}
+            loadingDescription={intl.formatMessage({
+              id: "settings.usage.appUsageLoadingDescription",
+            })}
+          >
+            <AppUsageModelUsagePieChart snapshot={snapshot} />
+          </UsageChartLoadBoundary>
+        </>
+      )}
     </div>
   );
 }
 
 function AppUsageLifetimeSummaryStrip({ snapshot }: { snapshot: AppUsageSnapshot | null }) {
   const { intl, locale } = useLCodeIntl();
-  const items = [
+  const items: UsageLifetimeSummaryItem[] = [
     {
+      id: "totalTokens",
+      icon: <Coins />,
       label: intl.formatMessage({ id: "settings.usage.lifetimeTotalTokens" }),
       value: snapshot ? formatSummaryCompactTokenUsage(locale, snapshot.summary.totalTokens) : "--",
     },
     {
+      id: "peakTokens",
+      icon: <Flame />,
       label: intl.formatMessage({ id: "settings.usage.lifetimePeakTokens" }),
       value: snapshot
         ? formatSummaryCompactTokenUsage(locale, snapshot.summary.peakDayTokens)
         : "--",
     },
     {
+      id: "longestSession",
+      icon: <Clock />,
       label: intl.formatMessage({ id: "settings.usage.longestSession" }),
-      value: snapshot ? formatAppUsageDuration(snapshot.summary.longestSessionMs, intl) : "--",
+      value: snapshot ? formatUsageDuration(snapshot.summary.longestSessionMs, intl) : "--",
     },
     {
+      id: "currentStreak",
+      icon: <CalendarCheck />,
       label: intl.formatMessage({ id: "settings.usage.currentStreak" }),
-      value: snapshot ? formatAppUsageDays(snapshot.summary.currentStreakDays, intl, locale) : "--",
+      value: snapshot ? formatUsageDays(snapshot.summary.currentStreakDays, intl, locale) : "--",
     },
     {
+      id: "longestStreak",
+      icon: <Award />,
       label: intl.formatMessage({ id: "settings.usage.longestStreak" }),
-      value: snapshot ? formatAppUsageDays(snapshot.summary.longestStreakDays, intl, locale) : "--",
+      value: snapshot ? formatUsageDays(snapshot.summary.longestStreakDays, intl, locale) : "--",
     },
   ];
 
-  return (
-    <section className="flex flex-col overflow-hidden rounded-xl bg-surface sm:flex-row sm:items-center">
-      {items.map((item, index) => (
-        <Fragment key={item.label}>
-          {index > 0 ? (
-            <div aria-hidden="true" className="hidden h-7 w-px bg-border sm:block" />
-          ) : null}
-          <div className="min-w-0 flex-1 px-4 py-3 text-center">
-            <div className="truncate text-ui-lg font-medium text-foreground">{item.value}</div>
-            <div className="mt-1 truncate text-ui-base text-foreground-subtle">{item.label}</div>
-          </div>
-        </Fragment>
-      ))}
-    </section>
-  );
-}
-
-function formatAppUsageDays(
-  days: number,
-  intl: ReturnType<typeof useLCodeIntl>["intl"],
-  locale: string,
-): string {
-  return `${formatCompactNumber(locale, days)} ${intl.formatMessage({
-    id: "settings.usage.duration.day",
-  })}`;
-}
-
-export function formatAppUsageDuration(
-  durationMs: number,
-  intl: ReturnType<typeof useLCodeIntl>["intl"],
-): string {
-  const totalMinutes = Math.max(0, Math.floor(durationMs / 60_000));
-  const days = Math.floor(totalMinutes / (24 * 60));
-  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
-  const minutes = totalMinutes % 60;
-  const parts: string[] = [];
-  if (days > 0) {
-    parts.push(`${days} ${intl.formatMessage({ id: "settings.usage.duration.day" })}`);
-  }
-  if (hours > 0) {
-    parts.push(`${hours} ${intl.formatMessage({ id: "settings.usage.duration.hour" })}`);
-  }
-  if (minutes > 0 || parts.length === 0) {
-    parts.push(`${minutes} ${intl.formatMessage({ id: "settings.usage.duration.minute" })}`);
-  }
-  return parts.join(" ");
+  return <UsageLifetimeSummaryCard items={items} />;
 }
 
 function AppUsageRangeTabs({

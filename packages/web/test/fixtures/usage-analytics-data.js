@@ -283,3 +283,130 @@ export function snapshotWithRetiredProvider(request) {
     totalRequests: 0,
   };
 }
+
+export function appUsageSnapshot(request) {
+  const days = request.range === "30d" ? 30 : 7;
+  const models = [
+    ["claude-sonnet-4-5", 520000, 340000, 180000, 90000, 84, 0.45],
+    ["gpt-5.2-codex", 380000, 250000, 130000, 60000, 62, 0.33],
+    ["gemini-2.5-pro", 180000, 120000, 60000, 30000, 31, 0.16],
+    ["deepseek-r1", 70000, 45000, 25000, 10000, 15, 0.06],
+  ].map(
+    ([modelId, totalTokens, inputTokens, outputTokens, cachedInputTokens, turnCount, share]) => ({
+      modelId,
+      totalTokens,
+      inputTokens,
+      outputTokens,
+      cachedInputTokens,
+      uncachedInputTokens: inputTokens - cachedInputTokens,
+      turnCount,
+      share,
+    }),
+  );
+  const dailyModelUsage = Array.from({ length: days }, (_, i) => ({
+    date: new Date(now - (days - 1 - i) * 86400000).toISOString().slice(0, 10),
+    totalTokens: 95000 + i * 11500,
+    models: [
+      ["claude-sonnet-4-5", 46000 + i * 5200],
+      ["gpt-5.2-codex", 32000 + i * 3900],
+      ["gemini-2.5-pro", 17000 + i * 2400],
+    ].map(([modelId, totalTokens]) => ({
+      modelId,
+      totalTokens,
+      inputTokens: Math.round(totalTokens * 0.65),
+      outputTokens: Math.round(totalTokens * 0.35),
+    })),
+  }));
+  const heatmapDays = Array.from({ length: 56 }, (_, i) => {
+    const active = i % 5 !== 0;
+    return {
+      date: new Date(now - (55 - i) * 86400000).toISOString().slice(0, 10),
+      level: active ? (i % 4) + 1 : 0,
+      totalTokens: active ? 24000 + ((i * 17300) % 140000) : 0,
+      turnCount: active ? 4 + (i % 11) : 0,
+      toolCallCount: active ? 8 + (i % 19) : 0,
+    };
+  });
+  return {
+    source: "agent-db",
+    range: request.range,
+    generatedAt: now,
+    timeZone: request.timeZone ?? "UTC",
+    summary: {
+      totalTokens: 1150000,
+      peakDayTokens: 168000,
+      longestSessionMs: 5400000,
+      currentStreakDays: 6,
+      longestStreakDays: 14,
+      totalSessions: 48,
+      totalTurns: 192,
+      totalToolCalls: 420,
+      activeDays: 22,
+      favoriteModel: "claude-sonnet-4-5",
+      favoriteModelShare: 0.45,
+      cacheHitRate: 0.25,
+      peakHour: 15,
+      peakHourTokens: 210000,
+      totalDurationMs: 42000000,
+    },
+    heatmap: {
+      startDate: heatmapDays[0].date,
+      endDate: heatmapDays[heatmapDays.length - 1].date,
+      maxTokens: 168000,
+      weeks: Array.from({ length: 8 }, (_, w) => ({
+        weekIndex: w,
+        days: heatmapDays.slice(w * 7, w * 7 + 7),
+      })),
+    },
+    dailyModelUsage,
+    models,
+    tools: [],
+  };
+}
+
+export function quotaRichSnapshot(id, retries) {
+  return {
+    connectionId: id,
+    source: "upstream",
+    status: retries === 1 ? "error" : "ready",
+    stale: retries === 1,
+    partial: retries < 2,
+    plan: "Pro plan",
+    balance: "$12.50 USD",
+    renewal: "auto",
+    planExpiresAt: new Date(now + 86400000).toISOString(),
+    checkedAt: new Date(now).toISOString(),
+    windows: [
+      {
+        id: "credits",
+        name: "Daily quota",
+        remainingPercent: 75,
+        usedPercent: 25,
+        used: 10,
+        remaining: 30,
+        carryoverAmount: 8,
+        limit: 40,
+        unit: "USD",
+        display: "$30.00 remaining of $40.00",
+        pool: "shared-pool",
+        modelId: "long-model-name-for-mobile-window-readability",
+        resetAt: new Date(now + 86400000).toISOString(),
+      },
+      {
+        id: "tokens",
+        name: "Daily quota",
+        remaining: 0,
+        unit: "tokens",
+        pool: "model-pool",
+        modelId: "model-b",
+      },
+      {
+        id: "count",
+        name: "Request count",
+        used: 0,
+        unit: "requests",
+        expiresAt: new Date(now + 3600000).toISOString(),
+      },
+    ],
+  };
+}

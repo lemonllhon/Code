@@ -1,16 +1,9 @@
-/* oxlint-disable max-lines -- 热力图在同一文件内维护每日、每周、累计三种展示计算，拆分会割裂共享列模型。 */
 import { useState } from "react";
 import type { AppUsageHeatmapCell, AppUsageHeatmapWeek } from "@lcode/shared";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import type { HeatmapDisplayColumn, TokenActivityMode } from "./UsageHeatmapCells.js";
+import { type HeatmapMonthLabel, UsageTokenActivityCard } from "./UsageTokenActivityCard.js";
 import {
-  HeatmapColumn,
-  type HeatmapDisplayColumn,
-  type TokenActivityMode,
-} from "./UsageHeatmapCells.js";
-import {
-  USAGE_STATS_TABS_LIST_CLASS,
-  USAGE_STATS_TABS_TRIGGER_CLASS,
   formatCompactNumber,
   formatCompactTokenUsage,
   formatFullDay,
@@ -21,18 +14,6 @@ const HEATMAP_DISPLAY_WEEK_COUNT = 52;
 const HEATMAP_DAYS_PER_WEEK = 7;
 const DAY_MS = 86_400_000;
 const HEATMAP_VISIBLE_MONTH_LABEL_COUNT = 12;
-const TOKEN_ACTIVITY_MODES = ["daily", "weekly", "cumulative"] as const;
-const HEATMAP_GRID_STYLE = {
-  // 固定 14px 最小列宽加 4px 间隔会让 52 周网格超过容器，违背一次性完整展示的产品语义。
-  // 列宽改回可收缩的 1fr，桌面、Web 和手机端都由同一容器宽度等分，不再产生第二个横向滚动区。
-  gridTemplateColumns: `repeat(${HEATMAP_DISPLAY_WEEK_COUNT}, minmax(0, 1fr))`,
-};
-
-interface HeatmapMonthLabel {
-  key: string;
-  label: string;
-  span: number;
-}
 
 type HeatmapCountMetric = "turns" | "tools";
 
@@ -337,54 +318,11 @@ export function UsageHeatmap({
   const monthLabels = buildHeatmapMonthLabels(locale, displayColumns);
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-xl bg-surface px-3 py-3">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h3 className="min-w-0 truncate text-ui-base font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.usage.heatmapTitle" })}
-          </h3>
-          <Tabs
-            value={mode}
-            onValueChange={(value) => setMode(value as TokenActivityMode)}
-            className="shrink-0"
-          >
-            <TabsList className={USAGE_STATS_TABS_LIST_CLASS}>
-              {TOKEN_ACTIVITY_MODES.map((option) => (
-                <TabsTrigger
-                  key={option}
-                  value={option}
-                  onClick={() => setMode(option)}
-                  className={USAGE_STATS_TABS_TRIGGER_CLASS}
-                >
-                  {intl.formatMessage({
-                    id: `settings.usage.heatmap.range.${option}`,
-                  })}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        </div>
-
-        <div>
-          <div className="grid w-full gap-x-0.5" style={HEATMAP_GRID_STYLE}>
-            {displayColumns.map((column) => (
-              <HeatmapColumn key={column.key} column={column} mode={mode} />
-            ))}
-          </div>
-          <div className="mt-3 grid w-full gap-x-0.5" style={HEATMAP_GRID_STYLE}>
-            {monthLabels.map((label) => (
-              <div
-                key={label.key}
-                data-usage-heatmap-month-label
-                className="min-w-0 truncate text-ui-sm text-foreground-subtle"
-                style={{ gridColumn: `span ${label.span}` }}
-              >
-                {label.label}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
+    <UsageTokenActivityCard
+      mode={mode}
+      onModeChange={setMode}
+      columns={displayColumns}
+      months={monthLabels}
+    />
   );
 }

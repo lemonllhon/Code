@@ -1,7 +1,15 @@
+import { Award, CalendarCheck, Clock, Coins, Flame } from "lucide-react";
 import type { ProviderUsageSnapshot } from "@lcode/shared";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { formatAppUsageDuration } from "./AppUsagePanel.js";
-import { formatCompactNumber, formatSummaryCompactTokenUsage } from "./UsageStatsUiParts.js";
+import {
+  UsageLifetimeSummaryCard,
+  type UsageLifetimeSummaryItem,
+} from "./UsageDashboardPrimitives.js";
+import {
+  formatSummaryCompactTokenUsage,
+  formatUsageDays,
+  formatUsageDuration,
+} from "./UsageStatsUiParts.js";
 
 export function ProviderUsageOverview({ snapshot }: { snapshot: ProviderUsageSnapshot | null }) {
   const { intl, locale } = useLCodeIntl();
@@ -14,38 +22,51 @@ export function ProviderUsageOverview({ snapshot }: { snapshot: ProviderUsageSna
         ? unknown
         : formatSummaryCompactTokenUsage(locale, value);
   const days = (value: number | undefined) =>
-    value === undefined
-      ? "--"
-      : `${formatCompactNumber(locale, value)} ${intl.formatMessage({ id: "settings.usage.duration.day" })}`;
-  const items: [string, string][] = [
-    ["settings.oauthUsage.lifetimeTokens", token(snapshot?.summary.totalTokens)],
-    ["settings.usage.lifetimePeakTokens", token(activity?.peakDayTokens)],
-    [
-      "settings.usage.longestSession",
-      activity === undefined
-        ? "--"
-        : activity.longestSessionMs === null
-          ? unknown
-          : formatAppUsageDuration(activity.longestSessionMs, intl),
-    ],
-    ["settings.usage.currentStreak", days(activity?.currentStreakDays)],
-    ["settings.usage.longestStreak", days(activity?.longestStreakDays)],
+    value === undefined ? "--" : formatUsageDays(value, intl, locale);
+
+  const items: UsageLifetimeSummaryItem[] = [
+    {
+      id: "lifetimeTokens",
+      icon: <Coins />,
+      label: intl.formatMessage({ id: "settings.oauthUsage.lifetimeTokens" }),
+      value: token(snapshot?.summary.totalTokens),
+    },
+    {
+      id: "lifetimePeakTokens",
+      icon: <Flame />,
+      label: intl.formatMessage({ id: "settings.usage.lifetimePeakTokens" }),
+      value: token(activity?.peakDayTokens),
+    },
+    {
+      id: "longestSession",
+      icon: <Clock />,
+      label: intl.formatMessage({ id: "settings.usage.longestSession" }),
+      value:
+        activity === undefined
+          ? "--"
+          : activity.longestSessionMs === null
+            ? unknown
+            : formatUsageDuration(activity.longestSessionMs, intl),
+    },
+    {
+      id: "currentStreak",
+      icon: <CalendarCheck />,
+      label: intl.formatMessage({ id: "settings.usage.currentStreak" }),
+      value: days(activity?.currentStreakDays),
+    },
+    {
+      id: "longestStreak",
+      icon: <Award />,
+      label: intl.formatMessage({ id: "settings.usage.longestStreak" }),
+      value: days(activity?.longestStreakDays),
+    },
   ];
+
   return (
-    <section className="space-y-3" data-testid="oauth-lifetime-summary">
-      <dl className="grid overflow-hidden rounded-xl bg-surface sm:grid-cols-5">
-        {items.map(([id, value]) => (
-          <div key={id} className="flex min-w-0 flex-col px-3 py-3 text-center">
-            <dt className="order-2 mt-1 text-ui-base text-foreground-subtle">
-              {intl.formatMessage({ id })}
-            </dt>
-            <dd className="order-1 break-words text-ui-lg font-medium tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="text-ui-sm text-foreground-subtle">
-        {intl.formatMessage({ id: "settings.oauthUsage.lifetimeScope" })}
-      </p>
-    </section>
+    <UsageLifetimeSummaryCard
+      testId="oauth-lifetime-summary"
+      items={items}
+      footnote={intl.formatMessage({ id: "settings.oauthUsage.lifetimeScope" })}
+    />
   );
 }

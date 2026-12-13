@@ -30,7 +30,7 @@ import {
   type V4ConversationContextValue,
 } from "@/features/conversation/timeline/V4ConversationContext.js";
 import { LiveOutputRateRegistry } from "@/features/composer/core/liveOutputRateRegistry.js";
-import { applyTheme } from "@/styles/useTheme.js";
+import { applyTheme, THEME_OPTIONS, type Theme } from "@/styles/useTheme.js";
 import { DeveloperToolsPane } from "@/features/preview/DeveloperToolsPane.js";
 import {
   first,
@@ -39,13 +39,19 @@ import {
   view,
   snapshot as defaultSnapshot,
   snapshotWithRetiredProvider,
+  appUsageSnapshot,
+  quotaRichSnapshot,
 } from "./usage-analytics-data.js";
 import "@/styles/index.css";
 
 const query = new URLSearchParams(location.search);
 const snapshot =
   query.get("scenario") === "retired-provider" ? snapshotWithRetiredProvider : defaultSnapshot;
-applyTheme(query.get("theme") === "light" ? "zai-light" : "zai-dark");
+const requestedTheme = query.get("theme");
+const resolvedTheme: Theme =
+  THEME_OPTIONS.find((option) => option.id === requestedTheme)?.id ??
+  (requestedTheme === "light" ? "zai-light" : "zai-dark");
+applyTheme(resolvedTheme);
 if (query.get("scenario") === "long-labels")
   view.accounts[0].displayName = `${"long-account-name".repeat(8)}@example.test`;
 const fixture = {
@@ -67,6 +73,7 @@ const fixture = {
   aliasSavePending: false,
   releaseAliasSave: () => {},
   aliasWrites: [] as { host: string; patch: Partial<AppSettings> }[],
+  setTheme: (theme: Theme) => applyTheme(theme),
 };
 const accountListeners = new Set<(view: ProviderAccountView) => void>();
 fixture.touchAccounts = () => {
@@ -166,7 +173,7 @@ const services = {
           error: "agy_verification_required",
         };
       if (query.get("scenario") === "quota-rich") {
-        if (id === second)
+        if (id === second) {
           return {
             connectionId: id,
             source: "upstream",
@@ -177,51 +184,9 @@ const services = {
             renewal: "off",
             planExpiresAt: new Date(now + 86400000).toISOString(),
           };
+        }
         const retries = fixture.quotaCalls.filter((call) => call.id === id && call.force).length;
-        return {
-          connectionId: id,
-          source: "upstream",
-          status: retries === 1 ? "error" : "ready",
-          stale: retries === 1,
-          partial: retries < 2,
-          plan: "Pro plan",
-          balance: "$12.50 USD",
-          renewal: "auto",
-          planExpiresAt: new Date(now + 86400000).toISOString(),
-          checkedAt: new Date(now).toISOString(),
-          windows: [
-            {
-              id: "credits",
-              name: "Daily quota",
-              remainingPercent: 75,
-              usedPercent: 25,
-              used: 10,
-              remaining: 30,
-              carryoverAmount: 8,
-              limit: 40,
-              unit: "USD",
-              display: "$30.00 remaining of $40.00",
-              pool: "shared-pool",
-              modelId: "long-model-name-for-mobile-window-readability",
-              resetAt: new Date(now + 86400000).toISOString(),
-            },
-            {
-              id: "tokens",
-              name: "Daily quota",
-              remaining: 0,
-              unit: "tokens",
-              pool: "model-pool",
-              modelId: "model-b",
-            },
-            {
-              id: "count",
-              name: "Request count",
-              used: 0,
-              unit: "requests",
-              expiresAt: new Date(now + 3600000).toISOString(),
-            },
-          ],
-        };
+        return quotaRichSnapshot(id, retries) as ProviderAccountQuota;
       }
       return {
         connectionId: id,
@@ -280,6 +245,9 @@ const services = {
     },
     getAppUsageSnapshot: async (request: AppUsageRequest) => {
       fixture.apiCalls.push(request);
+      if (query.has("api-data")) {
+        return appUsageSnapshot(request);
+      }
       throw new Error("fixture-app-empty");
     },
   },

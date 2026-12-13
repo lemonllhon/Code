@@ -681,3 +681,6 @@ nul
 !/packages/web/test/fixtures/component-migration-controls.html
 !/packages/web/test/fixtures/component-migration-controls.tsx
 !/packages/desktop/scripts/desktop-dialog.e2e.test.mjs
+
+# 使用统计共享抽取重构与 8 主题多视口回归。
+!/packages/web/test/usage-stats-theme-layout.test.mjs

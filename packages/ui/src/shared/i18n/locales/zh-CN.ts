@@ -11,6 +11,7 @@ import { promptManagementZhCN } from "./promptManagement.js";
 import { conversationHistoryZhCN } from "./conversationHistory.js";
 import { themeModesZhCN } from "./themeModes.js";
 import { mcpApprovalZhCN } from "./mcpApproval.js";
+import { usageStatsZhCN } from "./usageStats.js";
 const zhCN: Record<string, string> = {
   ...lspZhCN,
   ...modelSpeedZhCN,
@@ -23,6 +24,7 @@ const zhCN: Record<string, string> = {
   ...promptManagementZhCN,
   ...themeModesZhCN,
   ...mcpApprovalZhCN,
+  ...usageStatsZhCN,
   "git.workspace.error.ssh-key-unavailable": "SSH 私钥路径不存在或不可用，请在 Git 管理中检查。",
   "settings.gitManagement.title": "Git 管理",
   "settings.gitManagement.configuration": "Git 配置",

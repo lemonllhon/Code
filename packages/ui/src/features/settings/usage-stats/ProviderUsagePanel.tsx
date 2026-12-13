@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ProviderUsageRequest } from "@lcode/shared";
 import { usageModelName } from "@lcode/shared";
-import { RefreshCcw } from "lucide-react";
+import { Info, RefreshCcw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import {
   Select,
@@ -14,7 +14,9 @@ import { useProviderUsageStats } from "@/features/settings/usage-stats/hooks/use
 import { useProviderAccounts } from "@/features/settings/providers/hooks/useProviderAccounts.js";
 import { useUsageModelAliases } from "@/features/settings/usage-stats/hooks/useUsageModelAliases.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { UsagePanelHeader } from "./UsageDashboardPrimitives.js";
 import { ProviderUsageViews, type ProviderUsageView } from "./ProviderUsageViews.js";
+
 export function ProviderUsagePanel() {
   const { intl } = useLCodeIntl();
   const aliases = useUsageModelAliases();
@@ -102,130 +104,145 @@ export function ProviderUsagePanel() {
   );
   return (
     <div className="min-w-0 space-y-5" data-testid="oauth-usage-panel">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-ui-lg font-medium">{m("title")}</h2>
-          <p className="mt-1 text-ui-sm text-foreground-subtle">{m("source")}</p>
+      <UsagePanelHeader
+        icon={<ShieldCheck />}
+        title={m("title")}
+        description={m("source")}
+        actions={
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              refresh();
+              catalog.refresh();
+              filteredLifetime.refresh();
+              void refreshAccounts();
+              setQuotaRefreshEpoch((epoch) => epoch + 1);
+            }}
+          >
+            <RefreshCcw className={loading ? "size-3.5 animate-spin" : "size-3.5"} />
+            {m("refresh")}
+          </Button>
+        }
+      />
+
+      <section className="min-w-0 rounded-xl border border-card-border bg-card p-3.5">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <label className="min-w-0 space-y-1 text-ui-xs font-medium text-foreground-subtle">
+            <span>{m("range")}</span>
+            <Select
+              value={filters.range}
+              onValueChange={(value) =>
+                setFilters({
+                  ...filters,
+                  range: value as ProviderUsageRequest["range"],
+                  offset: 0,
+                })
+              }
+            >
+              <SelectTrigger className="w-full" aria-label={m("range")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {["24h", "7d", "30d"].map((range) => (
+                  <SelectItem key={range} value={range}>
+                    {m(`range.${range}`)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="min-w-0 space-y-1 text-ui-xs font-medium text-foreground-subtle">
+            <span>{m("provider")}</span>
+            <Select
+              value={filters.provider}
+              onValueChange={(value) =>
+                setFilters({
+                  ...filters,
+                  provider: value,
+                  account: "all",
+                  model: null,
+                  offset: 0,
+                })
+              }
+            >
+              <SelectTrigger className="w-full" aria-label={m("provider")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{m("allProviders")}</SelectItem>
+                {providerIds.map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {providerLabel(id)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="min-w-0 space-y-1 text-ui-xs font-medium text-foreground-subtle">
+            <span>{m("account")}</span>
+            <Select
+              value={filters.account}
+              onValueChange={(value) => setFilters({ ...filters, account: value, offset: 0 })}
+            >
+              <SelectTrigger className="w-full" aria-label={m("account")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{m("allAccounts")}</SelectItem>
+                <SelectItem value="unknown">{m("unattributed")}</SelectItem>
+                {accountIds.map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {accountLabel(id)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="min-w-0 space-y-1 text-ui-xs font-medium text-foreground-subtle">
+            <span>{m("model")}</span>
+            <Select
+              value={
+                filters.model === null ? "all" : `model:${usageModelName(filters.model, aliases)}`
+              }
+              onValueChange={(value) =>
+                setFilters({
+                  ...filters,
+                  model: value === "all" ? null : value.slice(6),
+                  offset: 0,
+                })
+              }
+            >
+              <SelectTrigger className="w-full" aria-label={m("model")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{m("allModels")}</SelectItem>
+                {modelIds.map((id) => (
+                  <SelectItem key={id} value={`model:${id}`}>
+                    {id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            refresh();
-            catalog.refresh();
-            filteredLifetime.refresh();
-            void refreshAccounts();
-            setQuotaRefreshEpoch((epoch) => epoch + 1);
-          }}
-        >
-          <RefreshCcw />
-          {m("refresh")}
-        </Button>
-      </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <label className="min-w-0 space-y-1 text-ui-sm">
-          {m("range")}
-          <Select
-            value={filters.range}
-            onValueChange={(value) =>
-              setFilters({
-                ...filters,
-                range: value as ProviderUsageRequest["range"],
-                offset: 0,
-              })
-            }
-          >
-            <SelectTrigger className="w-full" aria-label={m("range")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {["24h", "7d", "30d"].map((range) => (
-                <SelectItem key={range} value={range}>
-                  {m(`range.${range}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-        <label className="min-w-0 space-y-1 text-ui-sm">
-          {m("provider")}
-          <Select
-            value={filters.provider}
-            onValueChange={(value) =>
-              setFilters({
-                ...filters,
-                provider: value,
-                account: "all",
-                model: null,
-                offset: 0,
-              })
-            }
-          >
-            <SelectTrigger className="w-full" aria-label={m("provider")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{m("allProviders")}</SelectItem>
-              {providerIds.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {providerLabel(id)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-        <label className="min-w-0 space-y-1 text-ui-sm">
-          {m("account")}
-          <Select
-            value={filters.account}
-            onValueChange={(value) => setFilters({ ...filters, account: value, offset: 0 })}
-          >
-            <SelectTrigger className="w-full" aria-label={m("account")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{m("allAccounts")}</SelectItem>
-              <SelectItem value="unknown">{m("unattributed")}</SelectItem>
-              {accountIds.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {accountLabel(id)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-        <label className="min-w-0 space-y-1 text-ui-sm">
-          {m("model")}
-          <Select
-            value={
-              filters.model === null ? "all" : `model:${usageModelName(filters.model, aliases)}`
-            }
-            onValueChange={(value) =>
-              setFilters({ ...filters, model: value === "all" ? null : value.slice(6), offset: 0 })
-            }
-          >
-            <SelectTrigger className="w-full" aria-label={m("model")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{m("allModels")}</SelectItem>
-              {modelIds.map((id) => (
-                <SelectItem key={id} value={`model:${id}`}>
-                  {id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-      </div>
-      <p className="text-ui-sm text-foreground-subtle">{m("retention")}</p>
+        <p className="mt-3 flex items-start gap-1.5 border-t border-border/60 pt-2.5 text-ui-xs text-foreground-subtle">
+          <Info className="mt-0.5 size-3.5 shrink-0 text-foreground-subtlest" aria-hidden="true" />
+          <span className="min-w-0">{m("retention")}</span>
+        </p>
+      </section>
+
       {loading ? (
         <p role="status" className="text-ui-sm text-foreground-subtle">
           {m("loading")}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="rounded-xl border border-border p-4 text-ui-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-ui-sm text-destructive"
+        >
           {m(error === "workspace" ? "workspaceUnavailable" : "unavailable")}
         </p>
       ) : null}

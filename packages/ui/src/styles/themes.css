@@ -25,12 +25,12 @@
   --color-terminal-bright-magenta: #9e77ed;
   --color-terminal-bright-cyan: #0aa7a7;
   --color-terminal-bright-white: #0d0d0d;
-  --color-usage-chart-1: #0b7fff;
-  --color-usage-chart-2: #1e8a3e;
-  --color-usage-chart-3: #9e77ed;
-  --color-usage-chart-4: #e03131;
-  --color-usage-chart-5: #e07b00;
-  --color-usage-chart-6: #0aa7a7;
+  --color-usage-chart-1: #1d6fd6;
+  --color-usage-chart-2: #17825e;
+  --color-usage-chart-3: #7c55d6;
+  --color-usage-chart-4: #d44d3e;
+  --color-usage-chart-5: #c77014;
+  --color-usage-chart-6: #0e858c;
   --color-context-breakdown-1: #0b7fff;
   --color-context-breakdown-2: #338fff;
   --color-context-breakdown-3: #5ca7ff;
@@ -39,10 +39,10 @@
   --color-context-breakdown-6: #c8ddff;
   --color-context-breakdown-7: #e0ecff;
   --color-usage-heatmap-0: var(--color-hover);
-  --color-usage-heatmap-1: color-mix(in oklab, #0b7fff 18%, var(--color-surface));
-  --color-usage-heatmap-2: color-mix(in oklab, #0b7fff 36%, var(--color-surface));
-  --color-usage-heatmap-3: color-mix(in oklab, #0b7fff 58%, var(--color-surface));
-  --color-usage-heatmap-4: color-mix(in oklab, #0066dd 82%, var(--color-surface));
+  --color-usage-heatmap-1: color-mix(in oklab, #1d6fd6 20%, var(--color-surface));
+  --color-usage-heatmap-2: color-mix(in oklab, #1d6fd6 40%, var(--color-surface));
+  --color-usage-heatmap-3: color-mix(in oklab, #1d6fd6 64%, var(--color-surface));
+  --color-usage-heatmap-4: color-mix(in oklab, #1453a8 86%, var(--color-surface));
   --color-git-none: var(--color-foreground);
   --color-git-modified: #e07b00;
   --color-git-added: #1e8a3e;
@@ -188,12 +188,12 @@
   --color-terminal-bright-magenta: #a888f2;
   --color-terminal-bright-cyan: #8ee5e5;
   --color-terminal-bright-white: #f8f8f8;
-  --color-usage-chart-1: #4099ff;
-  --color-usage-chart-2: #46bf72;
-  --color-usage-chart-3: #7b5ce5;
-  --color-usage-chart-4: #ff5c5c;
-  --color-usage-chart-5: #ff8a30;
-  --color-usage-chart-6: #42c8c8;
+  --color-usage-chart-1: #6fa8ff;
+  --color-usage-chart-2: #49c48a;
+  --color-usage-chart-3: #a584ff;
+  --color-usage-chart-4: #f87171;
+  --color-usage-chart-5: #f5a142;
+  --color-usage-chart-6: #48c9c9;
   --color-context-breakdown-1: #4099ff;
   --color-context-breakdown-2: #66adff;
   --color-context-breakdown-3: #80beff;
@@ -202,10 +202,10 @@
   --color-context-breakdown-6: #d0e8ff;
   --color-context-breakdown-7: #e4f1ff;
   --color-usage-heatmap-0: var(--color-hover);
-  --color-usage-heatmap-1: color-mix(in oklab, #4099ff 24%, var(--color-surface));
-  --color-usage-heatmap-2: color-mix(in oklab, #4099ff 42%, var(--color-surface));
-  --color-usage-heatmap-3: color-mix(in oklab, #4099ff 62%, var(--color-surface));
-  --color-usage-heatmap-4: color-mix(in oklab, #80beff 78%, var(--color-surface));
+  --color-usage-heatmap-1: color-mix(in oklab, #6fa8ff 24%, var(--color-surface));
+  --color-usage-heatmap-2: color-mix(in oklab, #6fa8ff 44%, var(--color-surface));
+  --color-usage-heatmap-3: color-mix(in oklab, #6fa8ff 66%, var(--color-surface));
+  --color-usage-heatmap-4: color-mix(in oklab, #9bc4ff 86%, var(--color-surface));
   /* Zai Dark 曾把 destructive 前景设为黑色，与红色危险按钮的固定白字设计冲突。 */
   --color-git-none: var(--color-foreground);
   --color-git-modified: #ff8a30;
@@ -436,6 +436,17 @@
   --color-chat-marker: #7a5230;
   --color-chat-user-fg: #33271a;
   --color-chat-meta: #70604d;
+  --color-usage-chart-1: #9e5525;
+  --color-usage-chart-2: #2a7562;
+  --color-usage-chart-3: #6b4c8f;
+  --color-usage-chart-4: #b84038;
+  --color-usage-chart-5: #b07614;
+  --color-usage-chart-6: #2d6c8f;
+  --color-usage-heatmap-0: var(--color-hover);
+  --color-usage-heatmap-1: color-mix(in oklab, #9e5525 22%, var(--color-surface));
+  --color-usage-heatmap-2: color-mix(in oklab, #9e5525 44%, var(--color-surface));
+  --color-usage-heatmap-3: color-mix(in oklab, #8a4419 68%, var(--color-surface));
+  --color-usage-heatmap-4: color-mix(in oklab, #6e320d 88%, var(--color-surface));
 }
 
 .theme-midnight-blue {
@@ -546,6 +557,17 @@
   --color-chat-marker: #22608a;
   --color-chat-user-fg: #0b2236;
   --color-chat-meta: #3e637d;
+  --color-usage-chart-1: #0c6aa8;
+  --color-usage-chart-2: #167c6a;
+  --color-usage-chart-3: #6247a8;
+  --color-usage-chart-4: #c44943;
+  --color-usage-chart-5: #b86c14;
+  --color-usage-chart-6: #1f7a99;
+  --color-usage-heatmap-0: var(--color-hover);
+  --color-usage-heatmap-1: color-mix(in oklab, #0c6aa8 22%, var(--color-surface));
+  --color-usage-heatmap-2: color-mix(in oklab, #0c6aa8 44%, var(--color-surface));
+  --color-usage-heatmap-3: color-mix(in oklab, #09578c 68%, var(--color-surface));
+  --color-usage-heatmap-4: color-mix(in oklab, #07436e 88%, var(--color-surface));
 }
 
 .theme-forest-dark {
@@ -656,6 +678,17 @@
   --color-chat-marker: #3a6646;
   --color-chat-user-fg: #122616;
   --color-chat-meta: #4a644b;
+  --color-usage-chart-1: #2b7338;
+  --color-usage-chart-2: #1a6f82;
+  --color-usage-chart-3: #6b4999;
+  --color-usage-chart-4: #b84839;
+  --color-usage-chart-5: #ad6e13;
+  --color-usage-chart-6: #4d7822;
+  --color-usage-heatmap-0: var(--color-hover);
+  --color-usage-heatmap-1: color-mix(in oklab, #2b7338 22%, var(--color-surface));
+  --color-usage-heatmap-2: color-mix(in oklab, #2b7338 44%, var(--color-surface));
+  --color-usage-heatmap-3: color-mix(in oklab, #225e2e 68%, var(--color-surface));
+  --color-usage-heatmap-4: color-mix(in oklab, #184722 88%, var(--color-surface));
 }
 
 .theme-cinnabar {
@@ -766,6 +799,17 @@
   --color-chat-marker: #8a4439;
   --color-chat-user-fg: #2e1410;
   --color-chat-meta: #754940;
+  --color-usage-chart-1: #b83a2f;
+  --color-usage-chart-2: #1d6f63;
+  --color-usage-chart-3: #265c96;
+  --color-usage-chart-4: #6e4494;
+  --color-usage-chart-5: #b36a14;
+  --color-usage-chart-6: #8f3b5c;
+  --color-usage-heatmap-0: var(--color-hover);
+  --color-usage-heatmap-1: color-mix(in oklab, #b83a2f 22%, var(--color-surface));
+  --color-usage-heatmap-2: color-mix(in oklab, #b83a2f 44%, var(--color-surface));
+  --color-usage-heatmap-3: color-mix(in oklab, #9e2d24 68%, var(--color-surface));
+  --color-usage-heatmap-4: color-mix(in oklab, #7d1f18 88%, var(--color-surface));
 }
 
 .theme-inkpurple {
@@ -876,6 +920,17 @@
   --color-chat-marker: #93c5fd;
   --color-chat-user-fg: #fbf8ff;
   --color-chat-meta: #b0a0c4;
+  --color-usage-chart-1: #b794ff;
+  --color-usage-chart-2: #5fd4b3;
+  --color-usage-chart-3: #7ab8ff;
+  --color-usage-chart-4: #f5849c;
+  --color-usage-chart-5: #f2bd63;
+  --color-usage-chart-6: #7ad9e8;
+  --color-usage-heatmap-0: var(--color-hover);
+  --color-usage-heatmap-1: color-mix(in oklab, #a78bfa 24%, var(--color-surface));
+  --color-usage-heatmap-2: color-mix(in oklab, #a78bfa 46%, var(--color-surface));
+  --color-usage-heatmap-3: color-mix(in oklab, #b794ff 68%, var(--color-surface));
+  --color-usage-heatmap-4: color-mix(in oklab, #d4beff 88%, var(--color-surface));
 }
 
 .theme-kraft {
@@ -986,4 +1041,15 @@
   --color-chat-marker: #462057;
   --color-chat-user-fg: #1a0f06;
   --color-chat-meta: #422f1e;
+  --color-usage-chart-1: #572f14;
+  --color-usage-chart-2: #134f44;
+  --color-usage-chart-3: #1d4370;
+  --color-usage-chart-4: #872621;
+  --color-usage-chart-5: #4d2d73;
+  --color-usage-chart-6: #6e4e0d;
+  --color-usage-heatmap-0: var(--color-hover);
+  --color-usage-heatmap-1: color-mix(in oklab, #6e3a16 24%, var(--color-surface));
+  --color-usage-heatmap-2: color-mix(in oklab, #6e3a16 46%, var(--color-surface));
+  --color-usage-heatmap-3: color-mix(in oklab, #572f14 70%, var(--color-surface));
+  --color-usage-heatmap-4: color-mix(in oklab, #3d1e0a 90%, var(--color-surface));
 }

@@ -10,27 +10,17 @@ import {
   DataTableRow,
 } from "@/components/controls/DataTable.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
-import {
-  HeatmapColumn,
-  type HeatmapDisplayColumn,
-  type TokenActivityMode,
-} from "./UsageHeatmapCells.js";
-import {
-  USAGE_STATS_TABS_LIST_CLASS,
-  USAGE_STATS_TABS_TRIGGER_CLASS,
-  formatCompactNumber,
-  formatFullDay,
-  formatMonth,
-} from "./UsageStatsUiParts.js";
+import type { HeatmapDisplayColumn, TokenActivityMode } from "./UsageHeatmapCells.js";
+import { type HeatmapMonthLabel, UsageTokenActivityCard } from "./UsageTokenActivityCard.js";
+import { formatCompactNumber, formatFullDay, formatMonth } from "./UsageStatsUiParts.js";
 
 const WEEK_DAYS = 7;
 const MAX_WEEKS = 54;
 const DISPLAY_WEEKS = 52;
 const DAY_MS = 86_400_000;
-const modes = ["daily", "weekly", "cumulative"] as const;
 type Day = ProviderUsageSnapshot["daily"][number];
 type Value = { tokens: number; requests: number; known: number };
+
 const value = (days: readonly Day[]): Value =>
   days.reduce(
     (sum, day) => ({
@@ -40,6 +30,7 @@ const value = (days: readonly Day[]): Value =>
     }),
     { tokens: 0, requests: 0, known: 0 },
   );
+
 const dayIndex = (date: string) => Math.floor(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
 
 export function ProviderTokenActivity({ snapshot }: { snapshot: ProviderUsageSnapshot }) {
@@ -48,6 +39,7 @@ export function ProviderTokenActivity({ snapshot }: { snapshot: ProviderUsageSna
   const { daily } = snapshot;
   const first = daily[0];
   if (!first) return null;
+
   const firstIndex = dayIndex(first.date);
   const firstWeek = firstIndex - new Date(firstIndex * DAY_MS).getUTCDay();
   const lastIndex = dayIndex(daily.at(-1)!.date);
@@ -82,6 +74,7 @@ export function ProviderTokenActivity({ snapshot }: { snapshot: ProviderUsageSna
       4,
       entry.tokens > 0 && max > 0 ? Math.max(1, Math.ceil((entry.tokens / max) * 4)) : 0,
     ) as 0 | 1 | 2 | 3 | 4;
+
   const columns: HeatmapDisplayColumn[] = weeks.map((week, i) => ({
     key: String(i),
     monthDate: week[0]?.date ?? first.date,
@@ -99,7 +92,8 @@ export function ProviderTokenActivity({ snapshot }: { snapshot: ProviderUsageSna
       };
     }),
   }));
-  // 与API保持紧凑周网格；保留区之外只是无日期/无提示的空位，不能冒充零消耗记录。
+
+  // 与 API 保持紧凑周网格；保留区之外只是无日期/无提示的空位，不能冒充零消耗记录。
   const displayColumns: HeatmapDisplayColumn[] = [
     ...Array.from({ length: Math.max(0, DISPLAY_WEEKS - columns.length) }, (_, week) => ({
       key: `empty-${week}`,
@@ -114,89 +108,78 @@ export function ProviderTokenActivity({ snapshot }: { snapshot: ProviderUsageSna
     })),
     ...columns,
   ];
-  const months: { date: string; span: number }[] = [];
+
+  const months: HeatmapMonthLabel[] = [];
   for (const column of displayColumns) {
+    const monthKey = column.monthDate ? column.monthDate.slice(0, 7) : "__empty__";
     const last = months.at(-1);
-    if (last && last.date.slice(0, 7) === column.monthDate.slice(0, 7)) last.span++;
-    else months.push({ date: column.monthDate, span: 1 });
+    if (last && last.key === monthKey) {
+      last.span++;
+    } else {
+      months.push({
+        key: monthKey === "__empty__" ? `empty-${months.length}` : monthKey,
+        label: column.monthDate ? formatMonth(locale, column.monthDate) : "",
+        span: 1,
+      });
+    }
   }
-  const gridStyle = { gridTemplateColumns: `repeat(${displayColumns.length}, minmax(0, 1fr))` };
+
   return (
-    <section
-      className="min-w-0 space-y-3 rounded-xl border border-border p-4"
-      data-testid="oauth-token-activity"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-ui-base font-medium">
-          {intl.formatMessage({ id: "settings.usage.heatmapTitle" })}
-        </h3>
-        <Tabs value={mode} onValueChange={(next) => setMode(next as TokenActivityMode)}>
-          <TabsList className={USAGE_STATS_TABS_LIST_CLASS}>
-            {modes.map((entry) => (
-              <TabsTrigger key={entry} value={entry} className={USAGE_STATS_TABS_TRIGGER_CLASS}>
-                {intl.formatMessage({ id: `settings.usage.heatmap.range.${entry}` })}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      </div>
-      <div className="grid gap-1 text-ui-xs text-foreground-subtle" style={gridStyle}>
-        {months.map((month, i) => (
-          <div key={i} className="truncate" style={{ gridColumn: `span ${month.span}` }}>
-            {month.date ? formatMonth(locale, month.date) : ""}
-          </div>
-        ))}
-      </div>
-      <div className="grid gap-1" style={gridStyle} data-testid={`oauth-activity-${mode}`}>
-        {displayColumns.map((column) => (
-          <div key={column.key} className="min-w-0">
-            <HeatmapColumn column={column} mode={mode} />
-          </div>
-        ))}
-      </div>
-      <Disclosure label={intl.formatMessage({ id: "settings.oauthUsage.activityDetails" })}>
-        <div
-          role="region"
-          aria-label={intl.formatMessage({ id: "settings.oauthUsage.activityDetails" })}
-          tabIndex={0}
-          className="mt-2 max-h-52 overflow-auto px-2 text-ui-sm"
-        >
-          <DataTable>
-            <DataTableHeader className="bg-background">
-              <DataTableRow className="hover:bg-transparent">
-                {["time", "tokens", "requests", "coverageTitle"].map((key) => (
-                  <DataTableHead key={key} className="px-0 py-2 pr-3 text-ui-sm font-normal">
-                    {intl.formatMessage({ id: `settings.oauthUsage.${key}` })}
-                  </DataTableHead>
-                ))}
-              </DataTableRow>
-            </DataTableHeader>
-            <DataTableBody>
-              {daily.map((day) => (
-                <DataTableRow key={day.date}>
-                  <DataTableCell className="whitespace-nowrap px-0 py-1 pr-3">
-                    {formatFullDay(locale, day.date)}
-                  </DataTableCell>
-                  <DataTableCell className="px-0 py-1 pr-3 font-mono tabular-nums">
-                    {tokens(value([day]))}
-                  </DataTableCell>
-                  <DataTableCell className="px-0 py-1 pr-3 font-mono tabular-nums">
-                    {day.requestCount}
-                  </DataTableCell>
-                  <DataTableCell className="px-0 py-1 font-mono tabular-nums">
-                    {day.knownUsageRequests} / {day.requestCount}
-                  </DataTableCell>
+    <UsageTokenActivityCard
+      cardTestId="oauth-token-activity"
+      gridTestId={`oauth-activity-${mode}`}
+      mode={mode}
+      onModeChange={setMode}
+      columns={displayColumns}
+      months={months}
+      details={
+        <Disclosure label={intl.formatMessage({ id: "settings.oauthUsage.activityDetails" })}>
+          <div
+            role="region"
+            aria-label={intl.formatMessage({ id: "settings.oauthUsage.activityDetails" })}
+            tabIndex={0}
+            className="mt-2 max-h-52 overflow-auto rounded-lg border border-border/70 bg-background text-ui-sm"
+          >
+            <DataTable>
+              <DataTableHeader>
+                <DataTableRow className="hover:bg-transparent">
+                  {["time", "tokens", "requests", "coverageTitle"].map((key, index) => (
+                    <DataTableHead key={key} className={index === 0 ? "text-left" : "text-right"}>
+                      {intl.formatMessage({ id: `settings.oauthUsage.${key}` })}
+                    </DataTableHead>
+                  ))}
                 </DataTableRow>
-              ))}
-            </DataTableBody>
-          </DataTable>
+              </DataTableHeader>
+              <DataTableBody>
+                {daily.map((day) => (
+                  <DataTableRow key={day.date}>
+                    <DataTableCell className="whitespace-nowrap">
+                      {formatFullDay(locale, day.date)}
+                    </DataTableCell>
+                    <DataTableCell className="text-right font-mono tabular-nums">
+                      {tokens(value([day]))}
+                    </DataTableCell>
+                    <DataTableCell className="text-right font-mono tabular-nums">
+                      {day.requestCount}
+                    </DataTableCell>
+                    <DataTableCell className="text-right font-mono tabular-nums">
+                      {day.knownUsageRequests} / {day.requestCount}
+                    </DataTableCell>
+                  </DataTableRow>
+                ))}
+              </DataTableBody>
+            </DataTable>
+          </div>
+        </Disclosure>
+      }
+      footer={
+        <div className="space-y-1">
+          <p>{intl.formatMessage({ id: "settings.oauthUsage.activityScope" })}</p>
+          {snapshot.activity?.dailyTruncated ? (
+            <p>{intl.formatMessage({ id: "settings.oauthUsage.activityTruncated" })}</p>
+          ) : null}
         </div>
-      </Disclosure>
-      {snapshot.activity?.dailyTruncated && (
-        <p className="text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.oauthUsage.activityTruncated" })}
-        </p>
-      )}
-    </section>
+      }
+    />
   );
 }

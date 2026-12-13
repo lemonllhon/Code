@@ -1,10 +1,23 @@
-import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from "recharts";
+import { useCallback, useMemo } from "react";
+import { Layers } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import type { ProviderUsageSnapshot } from "@lcode/shared";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { formatCompactNumber, formatDay } from "./UsageStatsUiParts.js";
+import { getAppUsageModelChartColor } from "./appUsageChartPalette.js";
+import { UsageChartLegend, UsageSurfaceCard } from "./UsageDashboardPrimitives.js";
+import {
+  UsageModelDistributionCard,
+  type UsageModelDistributionSlice,
+} from "./UsageModelDistributionCard.js";
+import {
+  USAGE_CHART_TOOLTIP_CLASS,
+  formatCompactNumber,
+  formatCompactTokenUsage,
+  formatDay,
+  formatFullDay,
+} from "./UsageStatsUiParts.js";
 
-const COLORS = Array.from({ length: 5 }, (_, i) => `var(--color-usage-chart-${i + 1})`);
 const identity = (provider: string, model: string | null) => JSON.stringify([provider, model]);
 
 export function ProviderModelUsageChart({
@@ -15,122 +28,166 @@ export function ProviderModelUsageChart({
   providerLabel: (id: string) => string;
 }) {
   const { intl, locale } = useLCodeIntl();
-  const m = (key: string) => intl.formatMessage({ id: `settings.oauthUsage.${key}` });
-  const models = snapshot.models.map((group, index) => ({
-    ...group,
-    key: `model-${index}`,
-    identity: identity(group.providerId, group.modelId),
-    label: `${providerLabel(group.providerId)} · ${group.modelId ?? m("unknown")}`,
-    color: COLORS[index % COLORS.length]!,
-  }));
-  const config = Object.fromEntries(
-    models.map((model) => [model.key, { label: model.label, color: model.color }]),
+  const m = useCallback(
+    (key: string) => intl.formatMessage({ id: `settings.oauthUsage.${key}` }),
+    [intl],
   );
-  const byDay = new Map(
-    snapshot.dailyModels?.map((day) => [
-      `${day.date}:${identity(day.providerId, day.modelId)}`,
-      day,
-    ]),
+  const tokenUnit = intl.formatMessage({ id: "settings.usage.tokenUnit" });
+
+  const { models, config, days, pieSlices, totalPieTokens } = useMemo(() => {
+    const resolvedModels = snapshot.models.map((group, index) => ({
+      ...group,
+      key: `model-${index}`,
+      identity: identity(group.providerId, group.modelId),
+      label: `${providerLabel(group.providerId)} · ${group.modelId ?? m("unknown")}`,
+      color: getAppUsageModelChartColor(index),
+    }));
+    const chartConfig = Object.fromEntries(
+      resolvedModels.map((model) => [model.key, { label: model.label, color: model.color }]),
+    );
+    const byDay = new Map(
+      snapshot.dailyModels?.map((day) => [
+        `${day.date}:${identity(day.providerId, day.modelId)}`,
+        day,
+      ]),
+    );
+    const dailyRows = snapshot.daily.map((day) => ({
+      date: day.date,
+      ...Object.fromEntries(
+        resolvedModels.map((model) => {
+          const entry = byDay.get(`${day.date}:${model.identity}`);
+          return [
+            model.key,
+            entry && entry.requestCount > 0 && entry.knownUsageRequests === 0
+              ? null
+              : (entry?.totalTokens ?? 0),
+          ];
+        }),
+      ),
+    }));
+    const positiveModels = resolvedModels.filter(
+      (model) => model.knownUsageRequests > 0 && model.totalTokens > 0,
+    );
+    const total = positiveModels.reduce((sum, model) => sum + model.totalTokens, 0);
+    const slices: UsageModelDistributionSlice[] = positiveModels.map((model) => ({
+      key: model.key,
+      label: model.label,
+      color: model.color,
+      totalTokens: model.totalTokens,
+      share: total > 0 ? model.totalTokens / total : 0,
+    }));
+    return {
+      models: resolvedModels,
+      config: chartConfig,
+      days: dailyRows,
+      pieSlices: slices,
+      totalPieTokens: total,
+    };
+  }, [m, providerLabel, snapshot.daily, snapshot.dailyModels, snapshot.models]);
+
+  const formatTooltipLabel = useCallback(
+    (_: unknown, payload: readonly { payload?: unknown }[]) => {
+      const row = payload[0]?.payload as { date?: string } | undefined;
+      return row?.date ? formatFullDay(locale, row.date) : "";
+    },
+    [locale],
   );
-  const days = snapshot.daily.map((day) => ({
-    date: day.date,
-    ...Object.fromEntries(
-      models.map((model) => {
-        const entry = byDay.get(`${day.date}:${model.identity}`);
-        return [
-          model.key,
-          entry && entry.requestCount > 0 && entry.knownUsageRequests === 0
-            ? null
-            : (entry?.totalTokens ?? 0),
-        ];
-      }),
-    ),
-  }));
-  const pie = models.filter((model) => model.knownUsageRequests > 0 && model.totalTokens > 0);
+  const formatTooltipItem = useCallback(
+    (value: unknown, name: unknown, item: { color?: string }) => {
+      const itemName = String(name);
+      const label = config[itemName]?.label ?? itemName;
+      const color = item.color ?? config[itemName]?.color ?? "var(--color-usage-chart-1)";
+      const numeric = typeof value === "number" ? value : Number(value);
+      return (
+        <>
+          <span
+            className="size-2 shrink-0 self-center rounded-full"
+            style={{ backgroundColor: color }}
+          />
+          <div className="flex flex-1 items-center justify-between gap-3">
+            <span className="text-foreground-subtle">{label}</span>
+            <span className="flex items-baseline gap-1 text-foreground">
+              <span className="font-mono font-medium tabular-nums">
+                {Number.isFinite(numeric) ? formatCompactTokenUsage(locale, numeric) : "--"}
+              </span>
+              <span className="text-foreground-subtle">{tokenUnit}</span>
+            </span>
+          </div>
+        </>
+      );
+    },
+    [config, locale, tokenUnit],
+  );
+
   return (
-    <div className="grid min-w-0 gap-4 xl:grid-cols-2" data-testid="oauth-model-usage">
-      <section className="min-w-0 rounded-xl border border-border p-4">
-        <h3 className="mb-4 text-ui-base font-medium">{m("modelTrend")}</h3>
+    <div className="min-w-0 space-y-5" data-testid="oauth-model-usage">
+      <UsageSurfaceCard icon={<Layers />} title={m("modelTrend")}>
         {snapshot.dailyModels === undefined ? (
           <p className="text-ui-sm text-foreground-subtle">{m("overviewUnavailable")}</p>
         ) : (
-          <ChartContainer config={config} className="h-56 w-full">
-            <AreaChart
-              accessibilityLayer
-              data={days}
-              margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
-            >
-              <CartesianGrid vertical={false} />
-              <XAxis
-                dataKey="date"
-                tickFormatter={(date) => formatDay(locale, String(date))}
-                minTickGap={30}
-              />
-              <YAxis
-                width={48}
-                tickFormatter={(tokens) => formatCompactNumber(locale, Number(tokens))}
-              />
-              <ChartTooltip content={<ChartTooltipContent />} />
-              {models.map((model) => (
-                <Area
-                  key={model.key}
-                  type="linear"
-                  dataKey={model.key}
-                  stackId="tokens"
-                  stroke={model.color}
-                  fill={model.color}
-                  fillOpacity={0.3}
-                  isAnimationActive={false}
-                />
-              ))}
-            </AreaChart>
-          </ChartContainer>
-        )}
-      </section>
-      <section className="min-w-0 rounded-xl border border-border p-4">
-        <h3 className="text-ui-base font-medium">{m("modelDistribution")}</h3>
-        <p className="mt-1 text-ui-sm text-foreground-subtle">{m("modelKnownOnly")}</p>
-        {pie.length ? (
-          <>
+          <div>
+            <UsageChartLegend items={models} />
             <ChartContainer config={config} className="h-56 w-full">
-              <PieChart accessibilityLayer>
-                <ChartTooltip content={<ChartTooltipContent nameKey="label" />} />
-                <Pie
-                  data={pie}
-                  dataKey="totalTokens"
-                  nameKey="label"
-                  innerRadius={45}
-                  outerRadius={80}
-                  isAnimationActive={false}
-                >
-                  {pie.map((model) => (
-                    <Cell key={model.key} fill={model.color} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ChartContainer>
-            <ul className="space-y-1 text-ui-sm">
-              {pie.map((model) => (
-                <li key={model.key} className="flex min-w-0 items-start gap-2">
-                  <span
-                    aria-hidden
-                    className="mt-1 size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: model.color }}
+              <AreaChart
+                accessibilityLayer
+                data={days}
+                margin={{ top: 8, right: 16, bottom: 0, left: 0 }}
+              >
+                <CartesianGrid
+                  vertical={false}
+                  stroke="var(--color-border)"
+                  strokeDasharray="3 3"
+                />
+                <XAxis
+                  dataKey="date"
+                  axisLine={false}
+                  tickLine={false}
+                  tickMargin={8}
+                  tickFormatter={(date) => formatDay(locale, String(date))}
+                  minTickGap={30}
+                />
+                <YAxis
+                  width={48}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={(tokens) => formatCompactNumber(locale, Number(tokens))}
+                />
+                <ChartTooltip
+                  cursor={false}
+                  content={
+                    <ChartTooltipContent
+                      className={USAGE_CHART_TOOLTIP_CLASS}
+                      labelFormatter={formatTooltipLabel}
+                      formatter={formatTooltipItem}
+                    />
+                  }
+                />
+                {models.map((model) => (
+                  <Area
+                    key={model.key}
+                    type="monotone"
+                    dataKey={model.key}
+                    stackId="tokens"
+                    stroke={model.color}
+                    fill={model.color}
+                    fillOpacity={0.24}
+                    strokeWidth={1.75}
+                    isAnimationActive={false}
                   />
-                  <span className="min-w-0 flex-1 break-words">{model.label}</span>
-                  <span className="shrink-0 tabular-nums">
-                    {formatCompactNumber(locale, model.totalTokens)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="py-10 text-center text-ui-sm text-foreground-subtle">
-            {m("noKnownModelUsage")}
-          </p>
+                ))}
+              </AreaChart>
+            </ChartContainer>
+          </div>
         )}
-      </section>
+      </UsageSurfaceCard>
+
+      <UsageModelDistributionCard
+        title={m("modelDistribution")}
+        description={m("modelKnownOnly")}
+        slices={pieSlices}
+        totalTokens={totalPieTokens}
+        emptyDescription={m("noKnownModelUsage")}
+      />
     </div>
   );
 }

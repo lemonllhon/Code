@@ -132,6 +132,11 @@ flowchart LR
 - 局部强制浅色（`.theme-zai-light`）包含完整 `--color-chat-*` 定义，确保文档预览等局部浅色容器不受深色根主题串色。
 - 浏览器回归测试 `packages/web/test/conversation-theme-typography.test.mjs` 需在全部 8 套主题与 `system` 明暗模式下，针对桌面（1280px）和手机（390px）、14px/20px 字号、中英文，断言各会话元素（标题、加粗、斜体、引用、行内代码、链接、列表标记、表头、代码块标题、用户气泡与 6 类提及、推理、工具动作/目标、工作历史、时间线分隔线、时间戳、轮次导航）实际 `getComputedStyle` 色彩满足层级区分（不退化为与正文同色），且全部文本元素对比度 ≥ 4.5:1，无横向溢出，并产出主题截图人工核查。
 
+## 使用统计多主题图表与热力图配色（2026-12-13）
+
+- 全部 8 套静态主题（`zai-dark`、`zai-light`、`sepia-light`、`midnight-blue`、`forest-dark`、`cinnabar`、`inkpurple`、`kraft`）均在 `packages/ui/src/styles/themes.css` 中显式校准既有规范变量 `--color-usage-chart-1..6` 与 `--color-usage-heatmap-0..4`，不再让 6 套扩展主题回退至默认冷蓝色阶；不引入单主题私有变量名。
+- 各主题 `--color-usage-heatmap-0` 继续保持与 `--color-surface` 可区分，1–4 级色阶贴合对应主题主色调；`--color-usage-chart-1..6` 在对应主题的 `bg-card` 表面上保持高辨识度与清晰类间区隔。详见 `specs/oauth-usage-context-trends.md`。
+
 ## 验收
 
 ### 选中、悬停与询问输入（2026-10-12）

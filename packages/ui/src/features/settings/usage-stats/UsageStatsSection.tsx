@@ -1,28 +1,24 @@
 import { AppUsagePanel } from "./AppUsagePanel.js";
 import { ProviderUsagePanel } from "./ProviderUsagePanel.js";
-import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { UsageModelAliasesEditor } from "./UsageModelAliasesEditor.js";
 
 export type UsageStatsSectionTab = "app" | "oauth";
 
 export function UsageStatsSection({ activeTab }: { activeTab: UsageStatsSectionTab }) {
-  const { intl } = useLCodeIntl();
+  // 模型统计别名属于辅助配置，收置于主统计视图下方，避免打断首屏指标、图表与额度浏览。
   const editor = <UsageModelAliasesEditor />;
   if (activeTab === "app") {
     return (
-      <section data-testid="api-usage-panel" className="space-y-4">
-        {editor}
-        <p className="text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.usage.apiScopeNote" })}
-        </p>
+      <section data-testid="api-usage-panel" className="min-w-0 space-y-5">
         <AppUsagePanel />
+        {editor}
       </section>
     );
   }
   return (
-    <div className="space-y-4">
-      {editor}
+    <div className="min-w-0 space-y-5">
       <ProviderUsagePanel />
+      {editor}
     </div>
   );
 }
