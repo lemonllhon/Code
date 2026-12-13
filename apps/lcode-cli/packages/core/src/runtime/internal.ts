@@ -145,7 +145,11 @@ export interface AgentRuntimeInternal
   backgroundCompact?: import("./methods/compact-background.js").RuntimeBackgroundCompact;
   backgroundCompactIdle?: import("./methods/compact-background-idle.js").BackgroundCompactIdle;
   nativeCompactFallbackRequired?: boolean;
-  latestMainRequestTools?: { modelKey: string; tools: ModelToolContract[] };
+  latestMainRequestTools?: {
+    modelKey: string;
+    tools: ModelToolContract[];
+    promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
+  };
   artifactStore?: ToolArtifactStorePort;
   executionPort?: ExecutionPort;
   fileSystemPort?: FileSystemPort;

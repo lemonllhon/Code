@@ -132,7 +132,7 @@ function buildAgentProviderDescription(
     "Use this for multi-file exploration (>3 search/read steps), parallel independent workstreams, context-heavy analysis, or tasks matching a specialized agent type. Handle a known file, exact symbol, or small local change directly. Supply bounded investigation facts, prior read references, and excluded paths via `investigation` so a fresh child can reuse evidence. Once delegated, do not also investigate that scope yourself. Continue the existing agent via SendMessage for follow-up on the same question when possible.",
     "",
     "- The agent's final message is returned to you as the tool result; it is not shown to the user — relay what matters.",
-    "- A new Agent call starts fresh, so the prompt must be self-contained.",
+    "- A new Agent call starts fresh by default, so the prompt must be self-contained. When prior completed turns in this session already hold substantial codebase context needed by the child, pass `fork_context: true` to reuse the warm KV-cache prefix on the same model.",
     "- `run_in_background: true` runs the agent asynchronously; you'll be notified when it completes. Do not wait for it or poll it with TaskOutput. Finish independent work, then end your turn to receive the notification.",
     "- When you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently. For concurrent writable agents, pass disjoint `writable_paths` so each agent holds an exclusive write scope.",
     // 只保留「用户点名工作流」这一种情形：工作流一律由用户显式请求触发，与系统提示词其余
@@ -226,6 +226,7 @@ const agentHandler: ToolHandler = async (input, context) => {
     callerCanReadOutputFile: canReadBackgroundOutputFile(context.providerVisibleToolNames),
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,
+    ...(parsed.fork_context === true ? { forkContext: true } : {}),
     ...(parsed.writable_paths?.length ? { writablePaths: parsed.writable_paths } : {}),
     ...(context.toolBatchWaveId
       ? { waveId: context.toolBatchWaveId }

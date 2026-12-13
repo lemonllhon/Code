@@ -12,6 +12,7 @@ import {
   filterOutputTokenContinuationEntries,
 } from "./turn-output-token-continuation.js";
 import { prepareReadBudget } from "./turn-read-budget.js";
+import { nativeModelScope } from "./compact-native-context.js";
 import {
   isRuntimeAttachmentEntry,
   systemReminderAttachmentEntry,
@@ -119,8 +120,22 @@ export function beginTurnModelRequest(
     (!override.instruction || promptInstructionMatchesModel(override.instruction, state.model))
       ? override.instruction
       : state.promptInstruction;
-  const promptInstruction =
-    candidate && !promptInstructionMatchesModel(candidate, state.model) ? null : candidate;
+  const promptInstruction = runtime.config.forkedParentContext
+    ? (runtime.config.forkedParentContext.promptInstruction ?? null)
+    : candidate && !promptInstructionMatchesModel(candidate, state.model)
+      ? null
+      : candidate;
+  if (!runtime.config.forkedParentContext && runtime.config.taskType !== "subagent_child") {
+    const scopeKey = nativeModelScope(state.model);
+    runtime.latestMainRequestTools = {
+      modelKey: scopeKey,
+      tools:
+        runtime.latestMainRequestTools?.modelKey === scopeKey
+          ? runtime.latestMainRequestTools.tools
+          : [],
+      promptInstruction: promptInstruction ?? null,
+    };
+  }
   let requestEntries = originalEntries;
   if (promptInstruction) {
     // 常规 prompt_attachment 会被投影到对话中段。项目提示词在每次请求中单独作为系统前缀，

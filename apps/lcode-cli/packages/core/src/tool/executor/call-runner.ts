@@ -108,6 +108,15 @@ async function executeToolCallImpl(
   }
 
   if (!entry) {
+    const disallowedError = emptyToolName
+      ? undefined
+      : deps.resolveDisallowedToolCallError?.(toolCall.name);
+    if (disallowedError) {
+      const result = createErrorResult(toolCall, disallowedError);
+      await emitToolCallError(deps, toolCall.id, traceContext, turnId, result.error);
+      telemetry?.finishFailed("lookup", "permission", result.error);
+      return result;
+    }
     const result = createErrorResult(
       toolCall,
       createCoreError(

@@ -22,8 +22,6 @@ import {
 } from "../deps.js";
 import type {
   ExploreSubagentRuntimeRequest,
-  McpConnectionSnapshot,
-  McpPort,
   Model,
   ModelSelection,
   SubagentPort,
@@ -34,12 +32,11 @@ import { cloneModelSelection } from "../model-selection.js";
 import { resolveSubagentSelection } from "../helpers/subagent-selection.js";
 import type { AgentRuntimeConfig, AgentRuntimeDeps } from "../types.js";
 import { toMcpToolName } from "../../mcp/index.js";
-import { createBorrowedSubagentMcpAccess } from "../../subagent/borrowed-mcp-port.js";
-import { createSubagentMessageSink } from "../../subagent/message-steering.js";
 import {
-  extractRequiredMcpServerNames,
-  matchesRequiredMcpServer,
-} from "../../subagent/mcp-config.js";
+  resolveSubagentMcpAccess,
+  validateSubagentMcpRequirements,
+} from "../../subagent/subagent-mcp-access.js";
+import { createSubagentMessageSink } from "../../subagent/message-steering.js";
 import { mirrorSubagentToolEvent } from "../../subagent/tool-event-mirror.js";
 import { isBuiltInExploreAgentProfile } from "../../subagent/profile.js";
 import {
@@ -63,6 +60,11 @@ import {
   formatWritableScopePromptSection,
   wrapToolOperationAdmissionWithWriteScope,
 } from "../../subagent/write-scope.js";
+import {
+  buildForkedSubagentDelegationPrompt,
+  captureForkedParentContextSnapshot,
+  wrapToolOperationAdmissionForForkedChild,
+} from "../../subagent/fork-context.js";
 import { computeOfficialCuaServerNames } from "./mcp.js";
 import { recordExternalObservedFiles } from "./child-evidence-bridge.js";
 import { retainSessionStoreDependentCloseWork } from "./session-store-dependent-close-work.js";
@@ -130,9 +132,9 @@ export function createDefaultSubagentPort(
         resolveSelection: deps.resolveEffectiveModelSelection,
       });
       const modelOverride = options?.modelOverride;
-      const inheritedModel = !modelOverride && !hasConcreteModel ? options?.model : undefined;
+      let inheritedModel = !modelOverride && !hasConcreteModel ? options?.model : undefined;
       // Core Server override 优先于持久化 profile 与父模型继承，但仍只是标准 Selection。
-      const childSelection = inheritedModel
+      let childSelection = inheritedModel
         ? modelSelectionFromActiveModel(inheritedModel)
         : profileChildSelection;
       const embeddedSearchEnabled = resolveSubagentEmbeddedSearchEnabled();
@@ -206,7 +208,7 @@ export function createDefaultSubagentPort(
           ? []
           : [MEMORY_SEARCH_TOOL_NAME, MEMORY_HISTORY_TOOL_NAME, MEMORY_REVIEW_TOOL_NAME]),
       ];
-      const childMcpAccess = await resolveSubagentMcpAccess.call(
+      const childMcpAccess = await resolveSubagentMcpAccess(
         this,
         request,
         officialCuaServerNames,
@@ -223,6 +225,43 @@ export function createDefaultSubagentPort(
         request.permissionMode,
         builtInExplore,
       );
+      const forkRequested = request.forkContext === true && request.resumeFromStore !== true;
+      const parentSelectionForFork = options?.model
+        ? modelSelectionFromActiveModel(options.model)
+        : this.getSessionModelSelection();
+      const parentModelForFork = forkRequested
+        ? (options?.model ??
+          (parentSelectionForFork && this.modelFactory
+            ? this.modelFactory({ selection: parentSelectionForFork })
+            : undefined))
+        : undefined;
+      const forkSnapshot = parentModelForFork
+        ? captureForkedParentContextSnapshot({
+            entries: this.messageHistory.borrowReadOnlyRuntimeEntries(),
+            parentModel: parentModelForFork,
+            latestMainRequestTools: this.latestMainRequestTools,
+            fallbackTools: this.getTools(parentModelForFork),
+            contextBuildResult: this.latestContextBuildResult,
+            contextSourceSnapshot: this.contextSourceSnapshot,
+            effectiveReadOnly: builtInExplore || childMode === "plan",
+            childToolAllowlist,
+          })
+        : undefined;
+      if (forkSnapshot && parentModelForFork) {
+        // fork_context 必须强制继承父会话当前生效模型与路由（忽略 Explore 异构小模型覆盖），才能命中同一份 KV-Cache。
+        inheritedModel = parentModelForFork;
+        childSelection = modelSelectionFromActiveModel(parentModelForFork);
+      } else if (forkRequested) {
+        this.logger?.debug(
+          "Forked subagent fell back to fresh context builder because parent has no completed turns",
+          {
+            agentId: request.agentId,
+            agentType: request.agentType,
+            event: "subagent.fork_context.fallback_no_completed_turns",
+            module: "core.runtime",
+          },
+        );
+      }
       const childCuaPolicy = createOfficialCuaPolicy(
         officialCuaServerNames,
         childMcpAccess.parentSnapshot?.tools ?? childMcpAccess.snapshot?.tools ?? [],
@@ -352,10 +391,14 @@ export function createDefaultSubagentPort(
               bashShellSelection,
               // child 只复用父 runtime 已解析的 instructions snapshot；Project Context 仍不继承。
               currentDate: this.contextSourceSnapshot?.currentDate ?? this.config.currentDate,
-              subagentContext: {
-                agentPrompt: agentPrompt ?? "",
-                ...(agentsMdInstructions ? { userInstructions: agentsMdInstructions } : {}),
-              },
+              ...(forkSnapshot
+                ? { forkedParentContext: forkSnapshot }
+                : {
+                    subagentContext: {
+                      agentPrompt: agentPrompt ?? "",
+                      ...(agentsMdInstructions ? { userInstructions: agentsMdInstructions } : {}),
+                    },
+                  }),
               agentName: `lcode-${request.agentType}`,
               // 根因：过去回退值硬编码为 4，导致多文件探索与修改-验证循环过早截断；
               // 修复：保留 profile/config 显式覆盖优先级，按角色区分内置默认轮数（Explore=10，通用=16）。
@@ -402,8 +445,14 @@ export function createDefaultSubagentPort(
               // 修复：优先使用主会话下发的受控子代理准入端口，缺席时回退继承父准入端口保持兼容。
               modelRequestAdmission:
                 this.subagentModelRequestAdmission ?? this.modelRequestAdmission,
-              toolOperationAdmission:
-                request.writablePaths && request.writablePaths.length > 0
+              toolOperationAdmission: forkSnapshot
+                ? wrapToolOperationAdmissionForForkedChild(this.toolOperationAdmission, {
+                    agentId: request.agentId,
+                    snapshot: forkSnapshot,
+                    writablePaths: request.writablePaths,
+                    workspaceRoot: request.workspaceRoot,
+                  })
+                : request.writablePaths && request.writablePaths.length > 0
                   ? wrapToolOperationAdmissionWithWriteScope(this.toolOperationAdmission, {
                       agentId: request.agentId,
                       writablePaths: request.writablePaths,
@@ -538,8 +587,21 @@ export function createDefaultSubagentPort(
           });
         }
         request.registerMessageSink?.(createSubagentMessageSink(childRuntime, request));
-        const turnResult = await childRuntime.executeTurn(request.prompt, undefined, {
+        const forkGuidance = [request.systemPrompt?.trim(), persistentMemory?.prompt]
+          .filter((part): part is string => typeof part === "string" && part.length > 0)
+          .join("\n\n");
+        const childTurnInput = forkSnapshot
+          ? buildForkedSubagentDelegationPrompt({
+              agentType: request.agentType,
+              prompt: request.prompt,
+              effectiveReadOnly: forkSnapshot.effectiveReadOnly,
+              writablePaths: request.writablePaths,
+              ...(forkGuidance ? { agentGuidance: forkGuidance } : {}),
+            })
+          : request.prompt;
+        const turnResult = await childRuntime.executeTurn(childTurnInput, undefined, {
           abortSignal: options?.signal,
+          displayInput: request.prompt,
           // 子 Runtime 的首轮输入来自父 Agent，而不是真实用户直接输入；保留源事实，避免
           // Subagent Turn 在 Trace 和成功率报表里被误归类为 user。
           inputSource: "subagent",
@@ -715,10 +777,6 @@ function filterMcpToolNamesByParentAllowlist(
   return toolNames.filter((toolName) => allowed.has(toolName));
 }
 
-function isModelVisibleMcpToolName(toolName: string): boolean {
-  return toolName.startsWith("mcp__");
-}
-
 function appendCoordinatorResponseTool(toolNames: readonly string[]): readonly string[] {
   if (toolNames.includes(RESPOND_TO_COORDINATOR_TOOL_NAME)) {
     return toolNames;
@@ -726,165 +784,6 @@ function appendCoordinatorResponseTool(toolNames: readonly string[]): readonly s
 
   // child 控制通道不受 profile 工具列表约束；全局 toolDisallowlist 仍在 runtime 注册边界生效。
   return [...toolNames, RESPOND_TO_COORDINATOR_TOOL_NAME];
-}
-
-interface ResolvedSubagentMcpAccess {
-  config: { enabled?: boolean } | undefined;
-  port: McpPort | undefined;
-  parentSnapshot: McpConnectionSnapshot | undefined;
-  snapshot: McpConnectionSnapshot | undefined;
-}
-
-async function resolveSubagentMcpAccess(
-  this: AgentRuntimeInternal,
-  request: ExploreSubagentRuntimeRequest,
-  officialCuaServerNames: ReadonlySet<string>,
-): Promise<ResolvedSubagentMcpAccess> {
-  if (!shouldBorrowParentMcp(request)) {
-    return { config: undefined, parentSnapshot: undefined, port: undefined, snapshot: undefined };
-  }
-
-  const scopedServerNames = request.profile.mcpServers?.length
-    ? request.profile.mcpServers
-    : undefined;
-  if (!this.mcpPort || this.config.mcp?.enabled === false) {
-    if (scopedServerNames) {
-      throw createSubagentMcpUnavailableError(request);
-    }
-    return {
-      config: this.config.mcp?.enabled === false ? { enabled: false } : undefined,
-      parentSnapshot: undefined,
-      port: undefined,
-      snapshot: undefined,
-    };
-  }
-
-  // child 不拥有连接生命周期，只能复用 parent constructor 已创建的启动快照。
-  const parentStartupSnapshot = await this.mcpStartupPromise;
-  if (!parentStartupSnapshot) {
-    if (scopedServerNames) {
-      throw createSubagentMcpUnavailableError(request);
-    }
-    return { config: undefined, parentSnapshot: undefined, port: undefined, snapshot: undefined };
-  }
-
-  const unavailableScopedServerNames = (scopedServerNames ?? []).filter(
-    (serverName) => parentStartupSnapshot.statuses[serverName]?.status !== "connected",
-  );
-  if (unavailableScopedServerNames.length > 0) {
-    throw createCoreError(
-      CoreErrorType.ConfigurationError,
-      `Required MCP server is not connected: ${unavailableScopedServerNames.join(", ")}`,
-      {
-        context: {
-          agentType: request.agentType,
-          missingMcpServers: unavailableScopedServerNames,
-        },
-        recoverable: true,
-      },
-    );
-  }
-
-  const borrowed = createBorrowedSubagentMcpAccess(
-    this.mcpPort,
-    parentStartupSnapshot,
-    scopedServerNames,
-    officialCuaServerNames,
-  );
-  return {
-    config: { enabled: true },
-    parentSnapshot: parentStartupSnapshot,
-    port: borrowed.port,
-    snapshot: borrowed.snapshot,
-  };
-}
-
-function shouldBorrowParentMcp(request: ExploreSubagentRuntimeRequest): boolean {
-  if ((request.profile.mcpServers?.length ?? 0) > 0) return true;
-  if (request.allowedTools.length === 0 || request.allowedTools.includes("*")) return true;
-  return request.allowedTools.some((toolName) => {
-    const normalized = toolName.trim();
-    return isConcreteMcpToolName(normalized) || isMcpServerSelector(normalized);
-  });
-}
-
-function validateSubagentMcpRequirements(
-  request: ExploreSubagentRuntimeRequest,
-  effectiveAllowedTools: readonly string[],
-  access: ResolvedSubagentMcpAccess,
-): void {
-  const inheritsAvailableTools =
-    request.allowedTools.length === 0 || request.allowedTools.includes("*");
-  if (inheritsAvailableTools) return;
-
-  const normalizedAllowedTools = effectiveAllowedTools.map((toolName) => toolName.trim());
-  const requiredToolNames = normalizedAllowedTools.filter(isConcreteMcpToolName);
-  const requiredServerNames = extractRequiredMcpServerNames(
-    normalizedAllowedTools.filter(isMcpServerSelector),
-  );
-  if (requiredToolNames.length === 0 && requiredServerNames.length === 0) return;
-  if (!access.port || !access.snapshot) {
-    throw createSubagentMcpUnavailableError(request, requiredToolNames);
-  }
-  const snapshot = access.snapshot;
-
-  const unavailableServerNames = requiredServerNames.filter(
-    (serverName) => !matchesRequiredMcpServer(serverName, snapshot.statuses),
-  );
-  if (unavailableServerNames.length > 0) {
-    throw createCoreError(
-      CoreErrorType.ConfigurationError,
-      `Required MCP server is not connected: ${unavailableServerNames.join(", ")}`,
-      {
-        context: {
-          agentType: request.agentType,
-          missingMcpServers: unavailableServerNames,
-        },
-        recoverable: true,
-      },
-    );
-  }
-
-  const visibleToolNames = new Set(snapshot.tools.map((descriptor) => toMcpToolName(descriptor)));
-  const missingToolNames = requiredToolNames.filter((toolName) => !visibleToolNames.has(toolName));
-  if (missingToolNames.length === 0) return;
-
-  throw createCoreError(
-    CoreErrorType.ConfigurationError,
-    `Required MCP tool is not available in the parent startup snapshot: ${missingToolNames.join(", ")}`,
-    {
-      context: {
-        agentType: request.agentType,
-        missingMcpTools: missingToolNames,
-      },
-      recoverable: true,
-    },
-  );
-}
-
-function isConcreteMcpToolName(toolName: string): boolean {
-  return isModelVisibleMcpToolName(toolName) && !isMcpServerSelector(toolName);
-}
-
-function isMcpServerSelector(toolName: string): boolean {
-  return toolName === "mcp" || (toolName.startsWith("mcp__") && toolName.endsWith("__*"));
-}
-
-function createSubagentMcpUnavailableError(
-  request: ExploreSubagentRuntimeRequest,
-  requiredToolNames: readonly string[] = [],
-) {
-  return createCoreError(
-    CoreErrorType.ConfigurationError,
-    "Subagent MCP is unavailable because the parent startup snapshot is unavailable",
-    {
-      context: {
-        agentType: request.agentType,
-        requiredMcpTools: requiredToolNames,
-      },
-      recoverable: true,
-    },
-  );
 }
 
 function traceStringAttribute(

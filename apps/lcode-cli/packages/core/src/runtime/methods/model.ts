@@ -150,9 +150,17 @@ export async function runModelTextRequest(
       : {}),
   };
   // 原生签名依赖实际暴露的定义；只借用同一主请求的 schema，不从全工具目录猜测。
+  const scopeKey = nativeModelScope(model);
+  const existingPromptInstruction =
+    this.latestMainRequestTools?.modelKey === scopeKey
+      ? this.latestMainRequestTools.promptInstruction
+      : undefined;
   this.latestMainRequestTools = {
-    modelKey: nativeModelScope(model),
+    modelKey: scopeKey,
     tools: [...(projectedOptions.tools ?? [])],
+    ...(existingPromptInstruction !== undefined
+      ? { promptInstruction: existingPromptInstruction }
+      : {}),
   };
 
   this.logger?.debug(

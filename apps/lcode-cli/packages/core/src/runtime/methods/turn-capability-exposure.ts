@@ -22,6 +22,14 @@ export function projectTurnRequestTools(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
 ): ModelToolContract[] {
+  if (runtime.config.forkedParentContext) {
+    // fork_context 子代理在 wire 请求层逐字节复用父会话已暴露的 tools Schema，
+    // 禁用工具与写范围由 ToolExecutor 准入层拦截，确保前缀哈希在第 0 个 Token 处不失效。
+    state.capabilityRequest = undefined;
+    return state.automationCreateLimitReached
+      ? []
+      : [...runtime.config.forkedParentContext.tools];
+  }
   const disallowed = buildTurnDisallowedTools(state);
   const eligible = state.automationCreateLimitReached
     ? []

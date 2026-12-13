@@ -12,6 +12,7 @@
 | 后台通知入队、持久账本与出队       | 父 `AgentRuntime.runtimeCommandQueue`                                         | 波次汇聚只在出队前暂缓同波次已完成的 `task-notification`，不新建第二条通知队列；`sessionStore` 账本与 `hasActiveOrQueuedTurnWork` 仍以单队列为准    |
 | 子代理只读观察索引                 | 父 `AgentRuntime.subagentEvidenceIndex`                                       | 与 `readFileState` 严格隔离，仅作只读观察摘要与后续调查参考，绝不满足 `Edit`/`Write` 新鲜度校验                                                     |
 | 并发子代理权限/交互排队            | 根 `PermissionBrokerPort` 处的 `createSubagentInteractionBroker`              | 仅在最外层非包装 broker 按 `(broker, parentSessionId)` 做 FIFO 串行化，取消时立即出队，嵌套不重复加锁                                               |
+| `fork_context` 父前缀快照与准入守卫 | `core/src/subagent/fork-context.ts`（由父 `AgentRuntime` 铸造不可变快照）     | 子代理锁定父本轮生效模型、已暴露 `ModelToolContract[]` 与截至上一闭合轮次末尾的 `RuntimeMessageEntry[]`；只读/`writable_paths`/禁递归下沉至执行准入层 |
 
 ## 总体时序与边界
 
@@ -93,6 +94,41 @@ sequenceDiagram
   - `subagent_child` 构造时按 `persistentMemory?.rootDir ?? resolveEnabledProjectMemoryRoot(this.config, this.workspaceRoot)` 解析有效记忆根并注入 `deps.memoryRoot`（不向子会话注入 `MEMORY.md` 系统提示词，也不开启子会话自动记忆抽取）。
   - `subagent_child` 与 `workflow_child` 统一在 `resolveRuntimeDisallowedTools`（含 `refreshBranchAwareBuiltInTools` 分支刷新）中结构性禁用写维护工具 `MemoryReview`；当 `subagent_child` 无有效记忆根或缺少 `fileSystemPort.projectMemory` 时，构建期直接下架 `MemorySearch` / `MemoryHistory` / `MemoryReview`，杜绝暴露不可用工具引发运行期配置错误。
 
+### 6. `Agent(fork_context: true)` 父会话前缀 KV-Cache 100% 复用子代理
+
+- **动机与物理约束**：LLM 供应商的 KV-Cache 前缀匹配覆盖 `[tools JSON Schema 数组顺序与字节] + [system 消息块] + [历史 messages 前缀]`。常规子代理若改写系统提示词、切换异构小模型或在 wire `tools` 数组中删减 `Edit`/`Write`/`Agent`，会在第 0 个 Token 处使父缓存失效。
+- **输入与自动回退契约**：
+  - `AgentInputSchema` 增加可选布尔字段 `fork_context?: boolean`，经 `SubagentRunRequest.forkContext` 与 `ExploreSubagentRuntimeRequest.forkContext` 透传（`SendMessage` 恢复既有持久化子会话 `resumeFromStore === true` 时不重复截取父前缀）。
+  - 若父会话尚无任何已完成闭合轮次（`findLastCompletedTurnEndIndex(entries) < countContextPrefixMessages(entries)`），自动无损退回常规 `SubagentContextBuilder` 与标准模型选择路径。
+- **四项前缀锁定条件**：
+  1. **同模型同路由**：强制继承父会话当前步骤实际持有的 `Model` 与 `ModelSelection`（忽略 `Explore` 等 profile 的异构小模型覆盖）。
+  2. **字节级复用父 `tools` 与系统前缀**：直接复用父会话最近一次主请求锁定的 `latestMainRequestTools.tools`（及可选 `latestMainPromptInstruction`），不在 wire `tools` Schema 层增删工具，也不在 `childRuntime` 中重建或覆写系统提示词前缀。
+  3. **截至上一闭合轮次末尾的历史切片**：从父 `messageHistory` 截取 `[0 .. lastCompletedAssistantIndex]`（即最后一个无未闭合 `toolCalls` 的 `assistant` 消息末尾，自动剔除父会话当前正在执行且包含 `Agent` `tool_use` 的未闭合消息），确保同一批并发派生的多个 `fork_context: true` 兄弟子代理共享逐字节一致的合法闭合前缀；随后仅追加 1 条包含执行边界与任务正文的 `<forked_subagent_task>` 用户委派消息（UI `displayInput` 保持原始干净 `prompt`）。
+  4. **执行准入层强制隔离**：
+     - 禁递归与禁越权：在子代理 `ToolExecutor` 准入层拦截因复用 wire Schema 而保留声明但被子代理禁用的工具（如 `Agent` / `Task` / `SendMessage` / `CreateWorkflow` / `MemoryReview` 以及 profile `disallowedTools`），返回清晰可恢复的 `PermissionDenied` 错误。
+     - 只读硬守卫：当 `subagent_type: "Explore"`（或 `plan` 只读模式）开启 `fork_context: true` 时，准入层拒绝全部文件修改工具（`Edit`/`Write`/`NotebookEdit`/`ApplyPatch`），并对 `Bash` / `BashBatch` 逐条校验 `isRuntimeReadOnlyBashCommand`，拦截一切非纯只读 Shell 命令。
+     - 可写范围守卫：可写子代理声明 `writable_paths` 时继续叠加 `wrapToolOperationAdmissionWithWriteScope`，阻断越界写入；子会话内部禁止对父继承前缀执行 `microcompact` 归档，防止污染跨会话归档索引与热缓存前缀。
+
+```mermaid
+sequenceDiagram
+    participant P as 父 AgentRuntime (已完成 Turn 1..N)
+    participant F as captureForkedParentContextSnapshot
+    participant C1 as Fork 子代理 1
+    participant C2 as Fork 子代理 2
+    participant E as 子 ToolExecutor 准入层
+    participant M as 同一模型路由 (KV-Cache)
+
+    P->>F: 并发调用 Agent(fork_context: true) x2
+    F-->>C1: 冻结 [父 tools Schema + system + Turn 1..N 闭合消息前缀]
+    F-->>C2: 冻结同一份前缀快照
+    par 并发模型请求
+        C1->>M: 前缀 + <forked_subagent_task>任务 1</forked_subagent_task> (~100% 命中父前缀)
+        C2->>M: 前缀 + <forked_subagent_task>任务 2</forked_subagent_task> (~100% 命中同一前缀)
+    end
+    C1->>E: 工具调用经过只读/writable_paths/禁递归准入拦截
+    C1-->>P: AgentOutput + observedFiles（不反向污染父 messageHistory 或 readFileState）
+```
+
 ## 验收场景
 
 | 编号 | 场景                               | 断言                                                                                                                           |
@@ -107,3 +143,4 @@ sequenceDiagram
 | S08  | 只读证据回流隔离                   | 子代理读取/修改文件回流到 `observedFiles`、模型输出与父 `subagentEvidenceIndex`，且不污染父 `readFileState`                    |
 | S09  | 并发子代理交互串行                 | 两路并发权限请求严格按 FIFO 顺序进入根 broker；取消排队者立即退出且不阻塞后续者；嵌套不死锁                                    |
 | S10  | 质量与架构门禁                     | 针对性与扩展回归全部通过，`pnpm typecheck` 0 错误，CLI lint 0 新增告警，`architecture:check --changed` 0 违规                  |
+| S11  | `fork_context` 父前缀 KV-Cache 复用 | 并发 2 个 `fork_context: true` 子代理与父会话共享逐字节一致的 `[tools + system + Turn 1..N]` 前缀与同模型路由；`Explore` 只读拦截写工具与写 Bash、`writable_paths` 拦截越界写、禁止嵌套派生；0 已完成父轮次时无损退回常规子代理 |

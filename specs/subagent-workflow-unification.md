@@ -239,3 +239,4 @@ sequenceDiagram
 ## 5. 后续演进关联
 
 - 工作流职责角色全局默认模型映射、Profile/Role 模型 Provenance 隔离、静态 `persona` 审批窗投影、运行期单 Actor 覆盖清除及已保存工作流启动选型，详见 [工作流角色体系、模型路由与交互透明度设计规范](workflow-role-and-model-routing.md)。
+- 普通子代理 `Agent(fork_context: true)` 父会话前缀 KV-Cache 100% 复用与执行准入层隔离（复用 `READ_ONLY_MUTATING_TOOLS`、`isRuntimeReadOnlyBashCommand` 与 `wrapToolOperationAdmissionWithWriteScope`），详见 [并发子智能体与主会话协作架构增强 §6](concurrent-subagent-architecture.md)。

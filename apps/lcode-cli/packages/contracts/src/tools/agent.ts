@@ -79,6 +79,12 @@ export const AgentInputSchema = z.object({
     .describe(
       "Set to true to run this agent in the background. End your turn when independent work is done; a completion notification will deliver its result. Do not poll it with TaskOutput.",
     ),
+  fork_context: z
+    .boolean()
+    .optional()
+    .describe(
+      "Set to true when prior completed turns in this session already hold substantial codebase context that the subagent needs. Reuses the parent's model route, tool schemas, and completed-turn message prefix for KV-cache sharing while enforcing read-only or writable_paths isolation at execution time.",
+    ),
   writable_paths: z
     .array(z.string().min(1).max(1000))
     .max(16)

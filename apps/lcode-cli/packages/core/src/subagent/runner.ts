@@ -82,6 +82,7 @@ export interface ExploreSubagentRuntimeRequest {
   systemPrompt?: string;
   workingDirectory: string;
   workspaceRoot: string;
+  forkContext?: boolean;
   writablePaths?: readonly string[];
   traceContext: TraceContext;
 }
@@ -1247,6 +1248,7 @@ async function runAgentToCompletion(
       systemPrompt: lifecycle.profile.systemPrompt,
       workingDirectory: request.workingDirectory,
       workspaceRoot: request.workspaceRoot,
+      ...(request.forkContext === true ? { forkContext: true } : {}),
       ...(request.writablePaths ? { writablePaths: request.writablePaths } : {}),
       traceContext: lifecycle.childTraceContext,
     },

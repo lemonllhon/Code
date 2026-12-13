@@ -181,7 +181,18 @@ export async function prepareTurnExecutionModel(
     });
   }
   let phaseStartedAt = startTurnPhase("context_initialization");
-  if (this.contextInitialized) {
+  if (this.config.forkedParentContext) {
+    // fork_context 子代理直接锁定父会话截至上一闭合轮次的不可变前缀，禁止重建或刷新系统块以免破坏 KV-Cache 前缀。
+    if (!this.contextInitialized) {
+      const forked = this.config.forkedParentContext;
+      this.contextSourceSnapshot =
+        forked.contextSourceSnapshot ??
+        this.createConfigOnlyContextSnapshot(this.workingDirectory);
+      this.latestContextBuildResult = forked.contextBuildResult;
+      this.messageHistory.init([...forked.prefixEntries]);
+      this.contextInitialized = true;
+    }
+  } else if (this.contextInitialized) {
     // 每个后续 model step 都按该步骤实际持有的 Model 重新投影 Context；
     // Session Selection 只决定未来创建哪个 Model，不能充当执行事实。
     if (

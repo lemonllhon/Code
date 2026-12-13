@@ -25,6 +25,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       resolveProjectToolScope: options.resolveProjectToolScope,
       prepareDirectoryInstructions: options.prepareDirectoryInstructions,
       resolveProjectGitAccount: options.resolveProjectGitAccount,
+      resolveDisallowedToolCallError: options.resolveDisallowedToolCallError,
       executionPermits: new ToolExecutionPermits(options.maxConcurrency ?? 10),
       toolOperationAdmission: options.toolOperationAdmission,
       agentTelemetry: options.agentTelemetry,

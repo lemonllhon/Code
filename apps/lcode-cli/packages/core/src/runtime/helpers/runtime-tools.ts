@@ -25,6 +25,7 @@ import {
   resolveRuntimeLspEnabled,
 } from "../methods/embedded-search-branch.js";
 import { buildWorkflowSeedEvidence } from "../methods/child-evidence-bridge.js";
+import { resolveForkedChildBlockedToolError } from "../../subagent/fork-context.js";
 import {
   resolveBuiltInToolAllowlist,
   resolveRuntimeDisallowedTools,
@@ -213,6 +214,16 @@ function createRuntimeToolExecutor(
   return createToolExecutor({
     prepareDirectoryInstructions: (...args) => prepareToolDirectoryInstructions(runtime, ...args),
     resolveProjectToolScope: projectRouting?.resolve,
+    ...(runtime.config.forkedParentContext
+      ? {
+          resolveDisallowedToolCallError: (toolName: string) =>
+            resolveForkedChildBlockedToolError(
+              toolName,
+              runtime.config.forkedParentContext!,
+              String(runtime.sessionId),
+            ),
+        }
+      : {}),
     agentTelemetry: runtime.agentTelemetry.port,
     agentTelemetryActorKind: runtime.agentTelemetry.actorKind,
     registry: runtime.registry,

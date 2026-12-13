@@ -254,6 +254,8 @@ export interface AgentRuntimeConfig {
     agentPrompt: string;
     userInstructions?: ResolvedUserInstructions;
   };
+  /** `Agent(fork_context: true)` 继承自父会话的不可变前缀快照，直接复用以命中 KV-Cache。 */
+  forkedParentContext?: import("../subagent/fork-context.js").ForkedParentContextSnapshot;
   language?: string;
   outputStyle?: OutputStylePromptConfig;
   agentName?: string; // Default: "lcode-agent"

@@ -39,6 +39,7 @@ export async function microcompactIfNeeded(
     archiveReadAvailable?: boolean;
   },
 ): Promise<void> {
+  if (this.config.forkedParentContext) return;
   if (resolveModelCompactConfig(this.config.compact, context.model).enabled === false) return;
   // 没有持久化原文所有者时不能默认清理，避免不可恢复的纯占位符。
   if (

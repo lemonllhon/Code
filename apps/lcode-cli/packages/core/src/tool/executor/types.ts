@@ -90,6 +90,7 @@ export interface ToolExecutorOptions {
     input: Record<string, unknown>,
   ) => Partial<ToolExecutorDeps> | undefined;
   resolveProjectGitAccount?: import("../../runtime/types.js").AgentRuntimeDeps["resolveGitAccount"];
+  resolveDisallowedToolCallError?: (toolName: string) => import("@lcode/contracts").CoreError | undefined;
   toolOperationAdmission?: ToolOperationAdmissionPort;
   agentTelemetry?: AgentExecutionTelemetryPort;
   agentTelemetryActorKind?: AgentTelemetryActorKind;
@@ -215,6 +216,7 @@ export interface ToolExecutorDeps {
   prepareDirectoryInstructions?: ToolExecutorOptions["prepareDirectoryInstructions"];
   resolveProjectToolScope?: ToolExecutorOptions["resolveProjectToolScope"];
   resolveProjectGitAccount?: ToolExecutorOptions["resolveProjectGitAccount"];
+  resolveDisallowedToolCallError?: ToolExecutorOptions["resolveDisallowedToolCallError"];
   executionPermits: ToolExecutionPermits;
   toolOperationAdmission?: ToolOperationAdmissionPort;
   agentTelemetry?: AgentExecutionTelemetryPort;
