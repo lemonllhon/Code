@@ -86,6 +86,8 @@ function toToolPerformanceFact(
       ? perf.detail.filesystem
       : undefined;
   const patch = perf.detail?.kind === "patch" ? perf.detail.patch : undefined;
+  const batch = perf.detail?.kind === "batch" ? perf.detail.batch : undefined;
+  const lsp = perf.detail?.kind === "lsp" ? perf.detail.lsp : undefined;
   const fact: ToolPerformanceFact = {
     ...(perf.totalMs !== undefined ? { totalMs: perf.totalMs } : {}),
     ...(perf.permissionWaitMs !== undefined ? { permissionWaitMs: perf.permissionWaitMs } : {}),
@@ -110,6 +112,26 @@ function toToolPerformanceFact(
     ...(patch?.matchMs !== undefined ? { patchMatchMs: patch.matchMs } : {}),
     ...(patch?.hunkCount !== undefined ? { hunkCount: patch.hunkCount } : {}),
     ...(patch?.matchAttempts !== undefined ? { matchAttempts: patch.matchAttempts } : {}),
+    ...(batch
+      ? {
+          batchJobCount: batch.jobCount,
+          batchBuiltinCount: batch.builtinCount,
+          batchExternalCount: batch.externalCount,
+          batchNodeCount: batch.nodeCount,
+          batchSkippedCount: batch.skippedCount,
+          batchFailedCount: batch.failedCount,
+        }
+      : {}),
+    ...(lsp
+      ? {
+          lspOperation: lsp.operation,
+          lspQueryCount: lsp.queryCount,
+          ...(lsp.serverId !== undefined ? { lspServerId: lsp.serverId } : {}),
+          ...(lsp.reused !== undefined ? { lspReused: lsp.reused } : {}),
+          ...(lsp.status !== undefined ? { lspStatus: lsp.status } : {}),
+          ...(lsp.batchMode !== undefined ? { lspBatchMode: lsp.batchMode } : {}),
+        }
+      : {}),
   };
   return Object.keys(fact).length > 0 ? fact : undefined;
 }

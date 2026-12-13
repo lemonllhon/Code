@@ -153,7 +153,7 @@ export class ExecdClient implements ExecdClientTransport {
         if (this.currentGen === exitedGen) {
           this.currentGen = undefined;
           this.tier = "cold";
-          this.lastKnownVfsBytes = 0;
+          this.resetCachedStats();
         }
       },
     });
@@ -185,9 +185,18 @@ export class ExecdClient implements ExecdClientTransport {
     else if (frame.event === "stats_completed") this.observeStats(frame.stats);
     else if (frame.event === "trim_cache_completed") {
       this.lastKnownVfsBytes = frame.remaining_file_bytes;
+      if (typeof frame.remaining_files === "number")
+        this.lastKnownCachedFiles = frame.remaining_files;
       this.lastKnownCachedTrees = frame.remaining_trees;
       this.lastKnownCachedOutlines = frame.remaining_outlines;
     }
+  }
+
+  private resetCachedStats(): void {
+    this.lastKnownVfsBytes = 0;
+    this.lastKnownCachedFiles = 0;
+    this.lastKnownCachedTrees = 0;
+    this.lastKnownCachedOutlines = 0;
   }
 
   private observeStats(stats: ExecdStatsSnapshot): void {
@@ -358,7 +367,7 @@ export class ExecdClient implements ExecdClientTransport {
         if (this.currentGen === parkedGen) this.currentGen = undefined;
         this.tier = "cold";
         this.lastParkedAtMonoMs = performance.now();
-        this.lastKnownVfsBytes = 0;
+        this.resetCachedStats();
       },
       onLifecycleEvent: this.options.onLifecycleEvent,
       expected,

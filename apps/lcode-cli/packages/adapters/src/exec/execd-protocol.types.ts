@@ -331,6 +331,7 @@ export type ExecdServerFrame =
       id: string;
       freed_file_bytes: number;
       remaining_file_bytes: number;
+      remaining_files?: number;
       remaining_trees: number;
       remaining_outlines: number;
       active_watchers: number;

@@ -58,6 +58,9 @@ export function callExecdTrimCache(
         ? {
             freedFileBytes: frame.freed_file_bytes,
             remainingFileBytes: frame.remaining_file_bytes,
+            ...(typeof frame.remaining_files === "number"
+              ? { remainingFiles: frame.remaining_files }
+              : {}),
             remainingTrees: frame.remaining_trees,
             remainingOutlines: frame.remaining_outlines,
             activeWatchers: frame.active_watchers,

@@ -24,7 +24,7 @@ import {
   applyBashReadFileStateEffects,
   invalidateUnconfirmedExecution,
 } from "./bash-read-file-state.js";
-import { attachToolExecutionTelemetry } from "./tool-perf.js";
+import { attachToolExecutionTelemetry, buildBatchExecutionTelemetry } from "./tool-perf.js";
 
 const MAX_WAVE_CONCURRENCY = 8;
 
@@ -178,7 +178,7 @@ export async function executeBashBatchHandler(
       }
       return attachToolExecutionTelemetry(
         finalizeBatchOutput(orderedRaw, budgetBytes, Math.max(0, Date.now() - startedAtMs)),
-        { backend: "execd-native" },
+        buildBatchExecutionTelemetry(orderedRaw, "execd-native"),
       );
     }
     context.abortSignal?.throwIfAborted();
@@ -314,7 +314,7 @@ export async function executeBashBatchHandler(
   const orderedRaw = jobs.map((j) => completed.get(j.id)!);
   return attachToolExecutionTelemetry(
     finalizeBatchOutput(orderedRaw, budgetBytes, Math.max(0, Date.now() - startedAtMs)),
-    { backend: "node" },
+    buildBatchExecutionTelemetry(orderedRaw, "node"),
   );
 }
 

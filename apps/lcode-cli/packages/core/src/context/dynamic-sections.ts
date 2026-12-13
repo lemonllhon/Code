@@ -68,6 +68,14 @@ export function buildSessionGuidanceSection(
     );
   }
 
+  if (tools.has("LSP")) {
+    // 根因：此前系统提示词完全未提及 LSP，且把调用点检索全部导向 Grep，导致模型在 TS 等仓库中几乎不主动调用 LSP。
+    // 修复：仅在会话暴露 LSP 时补充简洁跨工具分工，保持 KV-Cache 稳定且不重复 LSP 参数说明。
+    lines.push(
+      "- Use LSP instead of Grep for semantic symbol references, implementations, callers, inferred types, change impact, and single-file diagnostics; keep Outline for fast file skeletons and directory definition lookup.",
+    );
+  }
+
   if (tools.has("Skill") && hasSkills) {
     lines.push(
       "- When the user explicitly references a skill using `/<skill-name>`, `$<skill-name>` or a skill link, invoke it via Skill. Manual-only skills may be explicitly invoked even when omitted from the default catalog. Otherwise only use listed skills; never guess names.",
@@ -128,7 +136,7 @@ export function buildContextManagementSection(): ContextSection {
 }
 
 function getDirectSearchGuidance(tools: ReadonlySet<string>): string | null {
-  const available = ["Read", "Grep", "Glob"].filter((name) => tools.has(name));
+  const available = ["Read", "LSP", "Grep", "Glob"].filter((name) => tools.has(name));
   if (available.length === 0) return null;
   if (available.length === 1) return available[0]!;
   if (available.length === 2) return `${available[0]} and ${available[1]}`;

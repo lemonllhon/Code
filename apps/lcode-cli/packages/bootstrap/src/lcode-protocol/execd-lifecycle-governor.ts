@@ -44,6 +44,8 @@ export interface ExecdGovernorTickSummary {
   rejectedCount: number;
 }
 
+const STATS_REFRESH_TIMEOUT_MS = 250;
+
 function emptyTickSummary(skipped: boolean, inResumeGrace: boolean): ExecdGovernorTickSummary {
   return {
     skipped,
@@ -72,6 +74,9 @@ export class ExecdLifecycleGovernor {
   private readonly logger?: Logger;
   private readonly standaloneHandles = new Map<string, ManagedExecdHandle>();
   private readonly rejectCooldownTicks = new Map<string, number>();
+  // 根因：ExecdClient 仅在 pong/stats/trim_cache 帧更新 lastKnownVfsBytes，活跃期不拉取 stats 会导致压力判定与缓存热度长期为 0。
+  // 修复依据：记录每桶已同步的 (generation, activitySeq)，仅对发生过新活动的运行态句柄以有界超时轻量刷新 stats，绝不唤醒冷态进程。
+  private readonly lastStatsRefreshedKey = new Map<string, string>();
   private evaluating = false;
   private lastTickWallMs: number | undefined;
   private resumeGraceUntilMonoMs = 0;
@@ -100,6 +105,7 @@ export class ExecdLifecycleGovernor {
       if (this.standaloneHandles.get(handle.handleId) === handle) {
         this.standaloneHandles.delete(handle.handleId);
         this.rejectCooldownTicks.delete(handle.handleId);
+        this.lastStatsRefreshedKey.delete(handle.handleId);
       }
     };
   }
@@ -193,12 +199,36 @@ export class ExecdLifecycleGovernor {
       for (const id of this.rejectCooldownTicks.keys()) {
         if (!activeIds.has(id)) this.rejectCooldownTicks.delete(id);
       }
-      const liveItems = handles
+      for (const id of this.lastStatsRefreshedKey.keys()) {
+        if (!activeIds.has(id)) this.lastStatsRefreshedKey.delete(id);
+      }
+      const isLiveSnap = (snap: ReturnType<ManagedExecdHandle["inspectSnapshot"]>) =>
+        snap.running && !snap.closing && !snap.closed && !snap.exitUnconfirmed;
+      let liveItems = handles
         .map((handle) => ({ handle, snap: handle.inspectSnapshot() }))
-        .filter(
-          ({ snap }) => snap.running && !snap.closing && !snap.closed && !snap.exitUnconfirmed,
-        );
+        .filter(({ snap }) => isLiveSnap(snap));
       if (liveItems.length === 0) return emptyTickSummary(false, inResumeGrace);
+
+      const toRefresh = liveItems.filter(({ handle, snap }) => {
+        if (!handle.refreshStats || snap.parking) return false;
+        const key = `${snap.generation}:${snap.activitySeq}`;
+        return this.lastStatsRefreshedKey.get(handle.handleId) !== key;
+      });
+      if (toRefresh.length > 0) {
+        await Promise.allSettled(
+          toRefresh.map(async ({ handle, snap }) => {
+            const key = `${snap.generation}:${snap.activitySeq}`;
+            await handle.refreshStats?.(AbortSignal.timeout(STATS_REFRESH_TIMEOUT_MS));
+            if (isLiveSnap(handle.inspectSnapshot())) {
+              this.lastStatsRefreshedKey.set(handle.handleId, key);
+            }
+          }),
+        );
+        liveItems = liveItems
+          .map(({ handle }) => ({ handle, snap: handle.inspectSnapshot() }))
+          .filter(({ snap }) => isLiveSnap(snap));
+        if (liveItems.length === 0) return emptyTickSummary(false, inResumeGrace);
+      }
 
       const totalVfsBytes = liveItems.reduce((sum, item) => sum + item.snap.lastKnownVfsBytes, 0);
       const memory = await this.readMemorySnapshot().catch(() => undefined);

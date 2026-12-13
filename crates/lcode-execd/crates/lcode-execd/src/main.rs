@@ -287,6 +287,7 @@ async fn run_daemon_loop() {
                     id,
                     freed_file_bytes: summary.freed_file_bytes,
                     remaining_file_bytes: summary.remaining_file_bytes,
+                    remaining_files: summary.remaining_files,
                     remaining_trees: summary.remaining_trees,
                     remaining_outlines: summary.remaining_outlines,
                     active_watchers: summary.active_watchers,

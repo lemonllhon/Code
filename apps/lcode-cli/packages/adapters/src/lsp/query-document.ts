@@ -17,7 +17,7 @@ import { openInferredProject, withCoverage } from "./inferred-project.js";
 import { queryDocumentSymbols, queryWorkspaceSymbols } from "./symbols.js";
 
 const INITIALIZE_MS = 15_000;
-const REQUEST_MS = 30_000;
+export const REQUEST_MS = 30_000;
 const operations = {
   goToDefinition: { method: "textDocument/definition", capability: "definitionProvider" },
   goToTypeDefinition: {
@@ -106,85 +106,151 @@ function isDeclaration(definitions: unknown[]) {
   return (item: unknown) => declarations.has(key(item));
 }
 
+export type OpenedSource = Omit<Awaited<ReturnType<typeof readSource>>, "position"> & {
+  position?: LspQuery["position"];
+};
+
+export interface OpenedDocumentSession {
+  readonly connection: LanguageConnection;
+  readonly caps: Record<string, unknown>;
+  readonly server: InstalledLspServer;
+  readonly uri: string;
+  readonly root: string;
+  readonly version: number;
+  readonly opened: string[];
+  rustComplete?: () => boolean;
+  rustWaited: boolean;
+  basedpyrightWaited: boolean;
+  inferredChecked: boolean;
+  inferredCoverage?: Awaited<ReturnType<typeof openInferredProject>>;
+}
+
+export function createOpenedDocumentSession(
+  connection: LanguageConnection,
+  caps: Record<string, unknown>,
+  server: InstalledLspServer,
+  source: Pick<OpenedSource, "uri" | "root">,
+  version: number,
+  opened: string[],
+): OpenedDocumentSession {
+  return {
+    connection,
+    caps,
+    server,
+    uri: source.uri,
+    root: source.root,
+    version,
+    opened,
+    rustWaited: false,
+    basedpyrightWaited: false,
+    inferredChecked: false,
+  };
+}
+
+export async function executeOpenedQuery(
+  session: OpenedDocumentSession,
+  request: LspQuery,
+  source: OpenedSource,
+  deadline: AbortSignal,
+): Promise<LspResult> {
+  const { connection, caps, server, uri, root, version, opened } = session;
+  const { operation } = request;
+  const position = source.position ?? request.position;
+  if (server.waitForRust && !session.rustWaited) {
+    session.rustComplete = await connection.waitForRust(deadline);
+    session.rustWaited = true;
+  }
+  const finish = (result: LspResult): LspResult => {
+    if (!session.rustComplete || session.rustComplete()) return result;
+    const reasons = new Set(result.reasons);
+    reasons.add("rust_workspace_incomplete");
+    return { ...result, status: "partial", reasons: [...reasons] };
+  };
+  if (operation === "diagnostics")
+    return finish(await queryDiagnostics(connection, caps, uri, version, deadline));
+  if (operation === "documentSymbol")
+    return finish(await queryDocumentSymbols(connection, caps, uri, root, deadline));
+  if (operation === "workspaceSymbol") {
+    if (!request.query)
+      throw new LspError("invalid_position", "workspaceSymbol requires a non-empty query.");
+    if (server.basedpyright && !session.basedpyrightWaited) {
+      await connection.waitForAnalysis(uri, version, deadline);
+      session.basedpyrightWaited = true;
+    }
+    return finish(await queryWorkspaceSymbols(connection, caps, request.query, root, deadline));
+  }
+  if (
+    server.basedpyright &&
+    !session.basedpyrightWaited &&
+    operation !== "hover" &&
+    operation !== "goToDefinition"
+  ) {
+    await connection.waitForAnalysis(uri, version, deadline);
+    session.basedpyrightWaited = true;
+  }
+  const needsInferred =
+    Boolean(server.tsserverPath) &&
+    (operation === "findReferences" || operation === "impact" || operation === "incomingCalls");
+  if (needsInferred && !session.inferredChecked) {
+    session.inferredCoverage = await openInferredProject(server, source, deadline, (document) => {
+      connection.notify("textDocument/didOpen", { textDocument: { ...document, version } });
+      opened.push(document.uri);
+    });
+    session.inferredChecked = true;
+  }
+  const coverage = needsInferred ? session.inferredCoverage : undefined;
+  if (!(operation in operations))
+    return finish(
+      withCoverage(
+        await queryHierarchy(connection, caps, { ...request, position }, uri, root, deadline),
+        coverage,
+      ),
+    );
+  const { method, capability } = operations[operation as keyof typeof operations];
+  if (caps[capability] !== true && !isRecord(caps[capability]))
+    throw new LspError(
+      "unsupported_operation",
+      "The selected language server does not support this operation.",
+    );
+  const params = { textDocument: { uri }, position };
+  const value = await connection.request(
+    method,
+    {
+      ...params,
+      ...(operation === "findReferences" ? { context: { includeDeclaration: true } } : {}),
+    },
+    deadline,
+  );
+  if (server.basedpyright && operation === "goToImplementation" && Array.isArray(value)) {
+    // basedpyright 将接口本身也视为可赋值类型，按定义位置排除声明。
+    const definition = await connection.request("textDocument/definition", params, deadline);
+    const results = new LocationResults(root, deadline);
+    const declarations = results.scan(Array.isArray(definition) ? definition : [definition]);
+    if (!results.canRequest() || results.reasons.has("request_limit"))
+      return results.finish(operation);
+    await results.navigation(value, false, undefined, isDeclaration(declarations));
+    return results.finish(operation);
+  }
+  return finish(withCoverage(await translateResult(operation, value, root, deadline), coverage));
+}
+
 export async function queryDocument(
   connection: LanguageConnection,
   caps: Record<string, unknown>,
   server: InstalledLspServer,
   request: LspQuery,
-  source: Omit<Awaited<ReturnType<typeof readSource>>, "position"> & {
-    position?: LspQuery["position"];
-  },
+  source: OpenedSource,
   version: number,
   signal: AbortSignal,
 ): Promise<LspResult> {
-  const { uri, text, root } = source;
+  const { uri, text } = source;
   const languageId = server.extensions[extname(request.filePath).toLowerCase()];
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
-  const { operation } = request;
-  const position = source.position ?? request.position;
   connection.notify("textDocument/didOpen", { textDocument: { uri, text, languageId, version } });
   const opened = [uri];
+  const session = createOpenedDocumentSession(connection, caps, server, source, version, opened);
   try {
-    const rustComplete = server.waitForRust ? await connection.waitForRust(deadline) : undefined;
-    const finish = (result: LspResult): LspResult => {
-      if (!rustComplete || rustComplete()) return result;
-      const reasons = new Set(result.reasons);
-      reasons.add("rust_workspace_incomplete");
-      return { ...result, status: "partial", reasons: [...reasons] };
-    };
-    if (operation === "diagnostics")
-      return finish(await queryDiagnostics(connection, caps, uri, version, deadline));
-    if (operation === "documentSymbol")
-      return finish(await queryDocumentSymbols(connection, caps, uri, root, deadline));
-    if (operation === "workspaceSymbol") {
-      if (!request.query)
-        throw new LspError("invalid_position", "workspaceSymbol requires a non-empty query.");
-      if (server.basedpyright) await connection.waitForAnalysis(uri, version, deadline);
-      return finish(await queryWorkspaceSymbols(connection, caps, request.query, root, deadline));
-    }
-    if (server.basedpyright && operation !== "hover" && operation !== "goToDefinition")
-      await connection.waitForAnalysis(uri, version, deadline);
-    const coverage =
-      server.tsserverPath &&
-      (operation === "findReferences" || operation === "impact" || operation === "incomingCalls")
-        ? await openInferredProject(server, source, deadline, (document) => {
-            connection.notify("textDocument/didOpen", { textDocument: { ...document, version } });
-            opened.push(document.uri);
-          })
-        : undefined;
-    if (!(operation in operations))
-      return finish(
-        withCoverage(
-          await queryHierarchy(connection, caps, { ...request, position }, uri, root, deadline),
-          coverage,
-        ),
-      );
-    const { method, capability } = operations[operation as keyof typeof operations];
-    if (caps[capability] !== true && !isRecord(caps[capability]))
-      throw new LspError(
-        "unsupported_operation",
-        "The selected language server does not support this operation.",
-      );
-    const params = { textDocument: { uri }, position };
-    const value = await connection.request(
-      method,
-      {
-        ...params,
-        ...(operation === "findReferences" ? { context: { includeDeclaration: true } } : {}),
-      },
-      deadline,
-    );
-    if (server.basedpyright && operation === "goToImplementation" && Array.isArray(value)) {
-      // basedpyright 将接口本身也视为可赋值类型，按定义位置排除声明。
-      const definition = await connection.request("textDocument/definition", params, deadline);
-      const results = new LocationResults(root, deadline);
-      const declarations = results.scan(Array.isArray(definition) ? definition : [definition]);
-      if (!results.canRequest() || results.reasons.has("request_limit"))
-        return results.finish(operation);
-      await results.navigation(value, false, undefined, isDeclaration(declarations));
-      return results.finish(operation);
-    }
-    return finish(withCoverage(await translateResult(operation, value, root, deadline), coverage));
+    return await executeOpenedQuery(session, request, source, deadline);
   } finally {
     if (!connection.failure)
       for (const documentUri of opened.reverse())

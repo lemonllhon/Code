@@ -549,6 +549,7 @@ fn daemon_ipc_trim_cache_and_atomic_try_park_rejects_active_work_then_exits_when
     if let ServerFrame::TrimCacheCompleted {
         freed_file_bytes,
         remaining_file_bytes,
+        remaining_files,
         remaining_trees,
         remaining_outlines,
         ..
@@ -557,6 +558,7 @@ fn daemon_ipc_trim_cache_and_atomic_try_park_rejects_active_work_then_exits_when
     ) {
         assert!(freed_file_bytes > 0);
         assert_eq!(remaining_file_bytes, 0);
+        assert_eq!(remaining_files, 0);
         assert_eq!(remaining_trees, 1);
         assert_eq!(remaining_outlines, 1);
     }

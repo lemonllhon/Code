@@ -463,6 +463,8 @@ pub enum ServerFrame {
         id: String,
         freed_file_bytes: usize,
         remaining_file_bytes: usize,
+        #[serde(default)]
+        remaining_files: usize,
         remaining_trees: usize,
         remaining_outlines: usize,
         active_watchers: usize,

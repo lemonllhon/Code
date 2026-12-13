@@ -63,6 +63,7 @@ pub struct TreeFileRecord {
 pub struct TrimCacheSummary {
     pub freed_file_bytes: usize,
     pub remaining_file_bytes: usize,
+    pub remaining_files: usize,
     pub remaining_trees: usize,
     pub remaining_outlines: usize,
     pub active_watchers: usize,
@@ -530,6 +531,7 @@ impl WorkspaceCache {
             TrimCacheSummary {
                 freed_file_bytes,
                 remaining_file_bytes: store.total_bytes,
+                remaining_files: store.files.len(),
                 remaining_trees: store.trees.len(),
                 remaining_outlines: store.outlines.len(),
                 active_watchers: store.watched_roots.len(),
@@ -1541,6 +1543,7 @@ mod tests {
         let l1 = cache.trim_cache(4096, false, false, false);
         assert_eq!(l1.freed_file_bytes, 4096);
         assert_eq!(l1.remaining_file_bytes, 4096);
+        assert_eq!(l1.remaining_files, 1);
         assert_eq!(l1.remaining_trees, 1);
         assert_eq!(l1.remaining_outlines, 1);
         assert!(cache.has_fresh_cached_tree(&dir, true, true));
@@ -1550,6 +1553,7 @@ mod tests {
         let l2 = cache.trim_cache(0, true, false, true);
         assert_eq!(l2.freed_file_bytes, 4096);
         assert_eq!(l2.remaining_file_bytes, 0);
+        assert_eq!(l2.remaining_files, 0);
         assert_eq!(l2.remaining_trees, 0);
         assert_eq!(l2.active_watchers, 0);
         assert_eq!(l2.remaining_outlines, 1);

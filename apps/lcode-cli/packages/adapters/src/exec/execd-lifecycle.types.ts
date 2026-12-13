@@ -99,6 +99,7 @@ export interface ExecdTrimCacheParams {
 export interface ExecdTrimCacheResponse {
   freedFileBytes: number;
   remainingFileBytes: number;
+  remainingFiles?: number;
   remainingTrees: number;
   remainingOutlines: number;
   activeWatchers: number;
@@ -268,6 +269,7 @@ export interface ManagedExecdHandle {
   readonly isProtected: () => boolean;
   readonly hasUnsettledWork: () => boolean;
   readonly inspectSnapshot: () => ExecdClientSnapshot;
+  readonly refreshStats?: (signal?: AbortSignal) => Promise<void>;
   readonly trimCache: (
     params: ExecdTrimCacheParams,
     signal?: AbortSignal,

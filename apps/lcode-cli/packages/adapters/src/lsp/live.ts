@@ -80,6 +80,24 @@ export function createLiveLsp(readPolicy: () => Promise<UserPolicy | undefined>)
       if (active() !== generation) throw unavailable();
       return result;
     },
+    async queryBatch(request, options) {
+      options?.signal?.throwIfAborted();
+      await refresh();
+      options?.signal?.throwIfAborted();
+      const generation = active();
+      if (!generation) throw unavailable();
+      const revoked = generation.controller.signal;
+      const signal = options?.signal ? AbortSignal.any([options.signal, revoked]) : revoked;
+      const runBatch = generation.manager.queryBatch;
+      if (!runBatch) throw unavailable();
+      const result = await runBatch(request, { ...options, signal });
+      // 与单查保持同一撤销一致性：批量执行期间授权变化时绝不交付已撤销结果。
+      signal.throwIfAborted();
+      await refresh();
+      signal.throwIfAborted();
+      if (active() !== generation) throw unavailable();
+      return result;
+    },
     close() {
       closed = true;
       current?.controller.abort(unavailable());

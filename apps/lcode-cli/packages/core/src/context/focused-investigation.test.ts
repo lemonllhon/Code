@@ -61,6 +61,16 @@ test("session guidance emits balanced Agent delegation rules only when Agent is 
   assert.ok(skillOnly);
   assert.doesNotMatch(skillOnly.content, /Agent tool/u);
   assert.match(skillOnly.content, /invoke it via Skill/u);
+  assert.doesNotMatch(skillOnly.content, /\bLSP\b/u);
+
+  const withLsp = buildSessionGuidanceSection(["Read", "LSP", "Grep", "Glob", "Agent"], false);
+  assert.ok(withLsp);
+  assert.match(withLsp.content, /Read, LSP, Grep, and Glob directly/u);
+  assert.match(withLsp.content, /Use LSP instead of Grep for semantic symbol references/u);
+
+  const focused = buildContextManagementSection().content;
+  assert.match(focused, /LSP \(when available\) over Grep/u);
+  assert.match(focused, /Read, Outline, LSP, Grep, Glob/u);
 });
 
 test("ContextBuilder injects Agent guidance for interactive sessions and suppresses it for workflow actors or disallowed Agent", () => {

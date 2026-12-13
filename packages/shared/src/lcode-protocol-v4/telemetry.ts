@@ -54,6 +54,7 @@ const toolPerformanceFactSchema = z
         "ripgrep",
         "worker",
         "ts-fallback",
+        "lsp",
       ])
       .optional(),
     commandHash: z
@@ -69,6 +70,18 @@ const toolPerformanceFactSchema = z
     hunkCount: z.number().int().nonnegative().optional(),
     matchAttempts: z.number().int().nonnegative().optional(),
     workspaceKind: z.enum(["local", "remote", "unknown"]).optional(),
+    batchJobCount: z.number().int().nonnegative().optional(),
+    batchBuiltinCount: z.number().int().nonnegative().optional(),
+    batchExternalCount: z.number().int().nonnegative().optional(),
+    batchNodeCount: z.number().int().nonnegative().optional(),
+    batchSkippedCount: z.number().int().nonnegative().optional(),
+    batchFailedCount: z.number().int().nonnegative().optional(),
+    lspOperation: z.string().min(1).max(48).optional(),
+    lspQueryCount: z.number().int().positive().optional(),
+    lspServerId: z.string().min(1).max(64).optional(),
+    lspReused: z.boolean().optional(),
+    lspStatus: z.enum(["ok", "empty", "partial"]).optional(),
+    lspBatchMode: z.enum(["single", "shared-open", "sequential"]).optional(),
   })
   .strict();
 

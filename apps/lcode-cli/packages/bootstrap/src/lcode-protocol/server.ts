@@ -152,6 +152,7 @@ export class LCodeProtocolAgentServer {
     this.projectNativeServer = ProjectNativeServer.forProtocol(request, deps.env, onLspConnection, {
       execdLeasePool: this.execdLeasePool,
       onIdleOwnerEvicted: () => this.notifyWorkspaceIdleIfReady(),
+      logger: this.logger,
     });
     // 原逐 record broker 与共享 node_repl 注册表分裂；先创建稳定宿主，再统一注入。
     this.browserControlPort = createProtocolBrowserControlBroker({

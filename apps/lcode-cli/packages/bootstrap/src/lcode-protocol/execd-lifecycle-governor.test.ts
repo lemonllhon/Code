@@ -381,3 +381,134 @@ test("R10, R11 & R14: LCodeProtocolAgentServer shares ExecdLeasePool with Projec
   );
   assert.equal(server.collectMemoryDiagnostics()["execd.live"], 0);
 });
+
+test("ExecdLifecycleGovernor refreshes active VFS stats without waking cold buckets and triggers elevated VFS pressure", async (t) => {
+  let monoMs = 10_000;
+  let wallMs = 1_700_000_000_000;
+  let activeSeq = 1;
+  let vfsBytes = 0;
+  let cachedFiles = 0;
+  let activeRefreshes = 0;
+  let coldRefreshes = 0;
+
+  const governor = new ExecdLifecycleGovernor({
+    mode: "observe",
+    nowMono: () => monoMs,
+    nowWall: () => wallMs,
+    readMemorySnapshot: async () => makeMemory(8_192),
+  });
+
+  const activeHandle: ManagedExecdHandle = {
+    handleId: "active_bucket",
+    workspaceKey: "/ws/active",
+    ownerKind: "session",
+    ownerId: "sess_active",
+    leaseCount: () => 1,
+    isProtected: () => false,
+    hasUnsettledWork: () => false,
+    inspectSnapshot: () => ({
+      running: true,
+      parking: false,
+      closing: false,
+      closed: false,
+      circuitOpen: false,
+      exitUnconfirmed: false,
+      tier: "active",
+      generation: 1,
+      pid: 41_000,
+      inFlightRequests: 0,
+      activitySeq: activeSeq,
+      lastDemandStartMonoMs: 5_000,
+      lastDemandEndMonoMs: 5_000,
+      fastRewakeCount: 0,
+      lastKnownVfsBytes: vfsBytes,
+      lastKnownCachedFiles: cachedFiles,
+      lastKnownCachedTrees: 1,
+      lastKnownCachedOutlines: 0,
+    }),
+    refreshStats: async () => {
+      activeRefreshes += 1;
+      vfsBytes = 200 * MIB;
+      cachedFiles = 600;
+    },
+    trimCache: async () => "unsupported",
+    tryPark: async () => ({ status: "unsupported" }),
+  };
+
+  const coldHandle: ManagedExecdHandle = {
+    ...activeHandle,
+    handleId: "cold_bucket",
+    inspectSnapshot: () => ({
+      ...activeHandle.inspectSnapshot(),
+      running: false,
+      tier: "cold",
+      pid: undefined,
+      lastKnownVfsBytes: 0,
+      lastKnownCachedFiles: 0,
+    }),
+    refreshStats: async () => {
+      coldRefreshes += 1;
+    },
+  };
+
+  governor.registerHandle(activeHandle);
+  governor.registerHandle(coldHandle);
+
+  const tick1 = await governor.evaluateTick();
+  assert.equal(activeRefreshes, 1, "active handle must refresh stats on first changed tick");
+  assert.equal(coldRefreshes, 0, "cold handle must never invoke refreshStats (R01)");
+  assert.equal(
+    tick1.pressureLevel,
+    "elevated",
+    "refreshed >192MiB VFS must trigger elevated pressure",
+  );
+  assert.equal(governor.collectMemoryDiagnostics()["execd.lastKnownVfsBytes"], 200 * MIB);
+
+  // Unchanged activitySeq -> skip redundant stats IPC
+  monoMs += 60_000;
+  wallMs += 60_000;
+  await governor.evaluateTick();
+  assert.equal(activeRefreshes, 1, "unchanged (generation, activitySeq) should not re-poll stats");
+
+  // New activity -> refresh stats again
+  activeSeq += 1;
+  monoMs += 60_000;
+  wallMs += 60_000;
+  await governor.evaluateTick();
+  assert.equal(activeRefreshes, 2, "incremented activitySeq must trigger fresh stats sync");
+
+  // Real lcode-execd daemon integration: vfsGrep populates VFS bytes visible after governor tick
+  const binaryPath = resolveExecdBinaryPath({ allowDevRepoFallback: true });
+  if (!binaryPath) return;
+  const workspace = await mkdtemp(join(tmpdir(), "lcode-gov-vfs-stats-"));
+  const pool = createExecdLeasePool();
+  const realGov = new ExecdLifecycleGovernor({
+    mode: "observe",
+    leasePool: pool,
+    readMemorySnapshot: async () => makeMemory(8_192),
+  });
+  const adapter = createDaemonExecutionAdapter({
+    workspaceRoot: workspace,
+    execdBinaryPath: binaryPath,
+    execdLeasePool: pool,
+    ownerKind: "session",
+    ownerId: "sess_real_stats",
+  });
+  t.after(async () => {
+    await adapter.close?.();
+    await pool.close();
+    await rm(workspace, { recursive: true, force: true });
+  });
+  await writeFile(
+    join(workspace, "sample.ts"),
+    `export const MARK = "${"x".repeat(4096)}";\n`,
+    "utf8",
+  );
+  const grepRes = await adapter.vfsGrep?.({ path: workspace, pattern: "MARK" });
+  assert.ok(grepRes && grepRes.numMatches >= 1);
+  await realGov.evaluateTick();
+  assert.ok(
+    (realGov.collectMemoryDiagnostics()["execd.lastKnownVfsBytes"] ?? 0) >= 4096,
+    "real lcode-execd VFS bytes must be reflected in memory diagnostics after governor tick",
+  );
+});

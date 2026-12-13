@@ -4,6 +4,7 @@ import { CapabilityExposure } from "../capability-exposure.js";
 import { PermissionService } from "../../permission/service.js";
 import { createToolExecutor } from "../executor/impl.js";
 import { lspToolEntry } from "./lsp.js";
+import { readToolExecutionTelemetry, toolExecutionLogFields } from "./tool-perf.js";
 import { createToolRegistry } from "../registry.js";
 import { registerBuiltInTools } from "./index.js";
 import type { ToolExecutionContext } from "../types.js";
@@ -271,4 +272,84 @@ test("both Explore branches describe only admitted LSP tools and grouped exposur
       assert.equal(description.includes("LSP"), includeLsp);
     }
   }
+});
+
+test("LSP prefers queryBatch for additional_queries, deduplicates items, and attaches structured telemetry", async () => {
+  let singleCalls = 0;
+  let batchItemsCount = 0;
+  const context = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    abortSignal: new AbortController().signal,
+    lspPort: {
+      async query() {
+        singleCalls += 1;
+        throw new Error("should use queryBatch");
+      },
+      async queryBatch(
+        request: { items: readonly { operation: string }[] },
+        options?: {
+          onMeta?: (meta: { serverId: string; reused: boolean; batchMode?: "shared-open" }) => void;
+        },
+      ) {
+        batchItemsCount = request.items.length;
+        options?.onMeta?.({ serverId: "typescript", reused: false, batchMode: "shared-open" });
+        return request.items.map((item) =>
+          item.operation === "incomingCalls"
+            ? { ok: false as const, code: "unsupported_operation" }
+            : {
+                ok: true as const,
+                result: {
+                  operation: item.operation,
+                  status: "ok" as const,
+                  sourceHash: "b".repeat(64),
+                  hover: { text: "const x: number" },
+                  omitted: 0,
+                  truncated: false,
+                },
+              },
+        );
+      },
+    },
+  } as unknown as ToolExecutionContext;
+
+  const primary = { operation: "hover", line: 1, character: 1 };
+  const result = await lspToolEntry.handler(
+    {
+      ...primary,
+      file_path: "a.ts",
+      additional_queries: [primary, { ...primary, operation: "incomingCalls" }],
+    },
+    context,
+  );
+  assert.equal(singleCalls, 0);
+  assert.equal(batchItemsCount, 2, "duplicate query must be deduplicated before queryBatch");
+  const perf = readToolExecutionTelemetry(result);
+  assert.equal(perf?.backend, "lsp");
+  assert.equal(perf?.detail?.kind, "lsp");
+  if (perf?.detail?.kind === "lsp") {
+    assert.deepEqual(perf.detail.lsp, {
+      operation: "hover",
+      queryCount: 3,
+      serverId: "typescript",
+      reused: false,
+      status: "ok",
+      batchMode: "shared-open",
+    });
+  }
+  assert.deepEqual(toolExecutionLogFields(perf), {
+    toolBackend: "lsp",
+    lspOperation: "hover",
+    lspQueryCount: 3,
+    lspServerId: "typescript",
+    lspReused: false,
+    lspStatus: "ok",
+    lspBatchMode: "shared-open",
+  });
+  // Telemetry property is non-enumerable and never leaks into JSON or model output
+  assert.equal("perf" in JSON.parse(JSON.stringify(result)), false);
+  const rendered = JSON.parse(String(lspToolEntry.formatModelContent!(result)));
+  assert.equal(rendered.additionalResults.length, 2);
+  assert.equal(rendered.additionalResults[0].hover.text, "const x: number");
+  assert.equal(rendered.additionalResults[1].error, "unsupported_operation");
 });

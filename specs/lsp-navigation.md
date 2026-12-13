@@ -15,7 +15,7 @@ LSP 单文件请求 → 权限和成员路由 → 管理器有界队列 → 文�
 - P0：工具在已准入轮次内不扩大授权；下一轮重新探测，项目路由令牌不能缓存上次可用性。状态命令只接受一个绝对目录，不创建会话、不输出命令、参数和配置正文。CLI 状态是发现结果，不代表后台进程正在运行。
 - P1：`diagnostics` 使用当前文件，不必传光标。结果携带文档版本、源码摘要、最多 50 条有界诊断；未获得当前分析不能返回成功空列表。只对已授权的源文件比较前后诊断；写入结果独立于诊断成败。测试错误、修复、旧通知、取消与截断。
 - P2：`incomingCalls`、`outgoingCalls`、`supertypes`、`subtypes` 查一层相邻符号；`impact` 合并引用及可用实现，统计已显示的影响文件，不能将其等同于全部运行时影响；新增 `goToTypeDefinition`（变量/表达式跳转到类型定义）、`documentSymbol`（单文件语义符号列表与精确 1 基 UTF-16 选择区间，无需光标）与 `workspaceSymbol`（按 1..128 字符查询词在工作区内语义检索符号，无需光标，结果严格限制在可信根内）。过滤根外结果与服务端私有数据。能力缺失、越界、重复、过量各自验收。
-- P3：单次输入兼容原格式；定位类查询支持可选 `symbol_name`（1..256 字符）在指定 1 基行内自动吸附到符号起始列（优先匹配完整标识符，提供 `character` 时取距该列最近的匹配，未传 `character` 时可仅凭 `line` + `symbol_name` 定位）；可用 `additional_queries` 提交同一文件的最多 7 个附加操作，共享一份成员、文件授权和取消期限。相同操作与坐标去重；按输入顺序展示，部分失败可见，权限失效、文件变化及取消整体终止。`compact` 仅返回紧凑位置、类型摘要及有限诊断，不授予已读证据。总输出 64 KiB，模型 20 KiB/16000 字符，移动回放与桌面使用同一份可验证 JSON，不新增事件流。
+- P3：单次输入兼容原格式；定位类查询支持可选 `symbol_name`（1..256 字符）在指定 1 基行内自动吸附到符号起始列（优先匹配完整标识符，提供 `character` 时取距该列最近的匹配，未传 `character` 时可仅凭 `line` + `symbol_name` 定位）；可用 `additional_queries` 提交同一文件的最多 7 个附加操作，共享一份成员、文件授权和取消期限。相同操作与坐标去重；按输入顺序展示，部分失败可见，权限失效、文件变化及取消整体终止。当目标 `LspPort` 支持 `queryBatch` 时，同文件批量查询在目标 `ServerSlot` 内复用**单次磁盘读取、单次 `didOpen`/`didClose`、单次文档版本与单次无配置推断项目打开**（对 `reuse: false` 的语言服务也仅启动并释放一次进程），末尾执行单次源文本与代次校验；远端/旧端缺失 `queryBatch` 时透明回退为逐项 `query()` 路径。`compact` 仅返回紧凑位置、类型摘要及有限诊断，不授予已读证据。总输出 64 KiB，模型 20 KiB/16000 字符，移动回放与桌面使用同一份可验证 JSON，不新增事件流。
 - P4：缓存只在可证明一致的范围内生效。复用进程不等于复用旧语义结果，写入、配置代次、源码变化、进程退出、内存压力使已有状态失效。短期合并相同查询，按工作区身份、根、远端会话、服务分区，取消不能误伤其他等待者。大型项目限制位置处理及源文件开销，不无条件预热或扫描全仓。用大量文件及重复请求验证进程、尾部引用、失效、耗时，不以微型项目延迟代替大项目数据。
 
 ## 规则和归属
@@ -87,7 +87,9 @@ P1/P2：增加 PHPantom、gopls、rust-analyzer 和 clangd。Go/Rust 使用目�
 
 Monorepo 子工程根定位：对 Rust（`Cargo.toml`，优先含 `[workspace]` 的最高层清单）、Go（优先 `go.work`，其次最近 `go.mod`）和 C/C++（`compile_commands.json`、`build/compile_commands.json` 或 `compile_flags.txt`），启动语言服务前从目标文件所在目录向上扫描至规范工作区根（不越出可信根，不跨越符号链接），将命中的子工程目录作为服务的 `cwd`/`rootUri` 与槽位键的一部分；返回给调用方的相对路径仍统一相对工作区根归一化，连接状态事件仍汇报工作区根。
 
-连接诊断可观测性：`LanguageConnection` 保留最近至多 4 KiB 的有界 stderr 环形缓冲，仅在进程异常退出、启动或初始化失败时写入本地受控诊断回调，绝不透传至模型内容或会话记录。
+连接诊断可观测性：`LanguageConnection` 保留最近至多 4 KiB 的有界 stderr 环形缓冲，仅在进程异常退出、启动或初始化失败时写入本地受控诊断回调，绝不透传至模型内容或会话记录。`LspManager` 通过受控 `onLifecycleEvent` 发出无路径、无命令正文、低基数的结构化事件（`lsp.server.started` 含 `serverId`/`initDurationMs`/`reuse`、`lsp.server.evicted` 含 `serverId`/`reason`、`lsp.server.stderr` 含 `serverId`/`code`/截断 stderr 摘要），由本地 `AppAdapters` 与跨项目 `ProjectNativeServer` 统一接入，避免把进程 stderr 误标为 `lsp.config.invalid`。`LSP` 工具完成时附加 `ToolExecutionTelemetry`（`backend: "lsp"` 与 `detail.kind: "lsp"`，记录 `operation`、`queryCount`、`serverId`、`reused`、`status`、`batchMode`），不修改 `LspResult` 线协议与模型 JSON 输出。
+
+提示词分工契约：共享执行引导（`FOCUSED_EXECUTION_PROMPT`）与会话指导（`buildSessionGuidanceSection`）在保持 KV-Cache 前缀稳定且不重复 `LSP` 参数说明的前提下，明确区分 `Outline`（快速单文件骨架与目录定义搜索）、`LSP`（可用时优先替代 `Grep` 执行语义引用、影响范围、实现、调用层级、悬停类型与单文件诊断，并纳入只读并行批处理）与 `Grep`（字面量/正则/配置/文档或降级路径）。
 
 Rust 的 `cargo.sysroot` 不能在缺源码时保持默认 `discover`：上游会自行运行 `rustup component add rust-src`。禁用 rustup 工具链自动安装；目标用户显式指定的本地 `RUST_SRC_PATH` 存在 `core` 时将其作为 `sysrootSrc`，否则关闭标准库加载，保留项目内符号分析。缺源码的回归必须验证不会新增 rustup 组件。
 

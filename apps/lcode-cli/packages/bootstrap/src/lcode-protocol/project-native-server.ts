@@ -1,4 +1,5 @@
 import { createLiveUserLsp, type UserLspManager } from "@lcode/adapters/lsp";
+import { createLspLifecycleLogger } from "../app/lsp-logging.js";
 import { withLspInvalidation } from "../app/lsp-execution.js";
 import { z } from "zod";
 import { createGitCredentialExecutionPort } from "../app/git-credential-execution.js";
@@ -64,8 +65,13 @@ export class ProjectNativeServer {
     options?: {
       execdLeasePool?: ExecdLeasePool;
       onIdleOwnerEvicted?: () => void;
+      logger?: LCodeProtocolAgentServerContext["logger"];
     },
   ) {
+    const onLifecycleEvent = createLspLifecycleLogger(options?.logger);
+    const warn = options?.logger
+      ? (message: string) => options.logger?.warn(message, { event: "lsp.config.invalid" })
+      : undefined;
     return new ProjectNativeServer(
       (workspace, sessionId, request) =>
         requestClient(
@@ -73,7 +79,7 @@ export class ProjectNativeServer {
           { workspace, sessionId, ...request },
           gitCredentialResultSchema,
         ),
-      async () => createLiveUserLsp({ env, onLspConnection }),
+      async () => createLiveUserLsp({ env, onLspConnection, onLifecycleEvent, warn }),
       options,
     );
   }

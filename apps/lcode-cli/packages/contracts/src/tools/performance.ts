@@ -22,6 +22,7 @@ export const ToolBackendTelemetrySchema = z.enum([
   "ripgrep",
   "worker",
   "ts-fallback",
+  "lsp",
 ]);
 
 export type ToolBackendTelemetry = z.infer<typeof ToolBackendTelemetrySchema>;
@@ -77,6 +78,32 @@ export const PatchExecutionTelemetrySchema = z
 
 export type PatchExecutionTelemetry = z.infer<typeof PatchExecutionTelemetrySchema>;
 
+export const BatchExecutionTelemetrySchema = z
+  .object({
+    jobCount: z.number().int().nonnegative(),
+    builtinCount: z.number().int().nonnegative(),
+    externalCount: z.number().int().nonnegative(),
+    nodeCount: z.number().int().nonnegative(),
+    skippedCount: z.number().int().nonnegative(),
+    failedCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type BatchExecutionTelemetry = z.infer<typeof BatchExecutionTelemetrySchema>;
+
+export const LspExecutionTelemetrySchema = z
+  .object({
+    operation: z.string().min(1).max(48),
+    queryCount: z.number().int().positive(),
+    serverId: z.string().min(1).max(64).optional(),
+    reused: z.boolean().optional(),
+    status: z.enum(["ok", "empty", "partial"]).optional(),
+    batchMode: z.enum(["single", "shared-open", "sequential"]).optional(),
+  })
+  .strict();
+
+export type LspExecutionTelemetry = z.infer<typeof LspExecutionTelemetrySchema>;
+
 export const ToolExecutionTelemetryDetailSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -95,6 +122,18 @@ export const ToolExecutionTelemetryDetailSchema = z.discriminatedUnion("kind", [
       kind: z.literal("patch"),
       filesystem: FileSystemExecutionTelemetrySchema,
       patch: PatchExecutionTelemetrySchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("batch"),
+      batch: BatchExecutionTelemetrySchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("lsp"),
+      lsp: LspExecutionTelemetrySchema,
     })
     .strict(),
 ]);

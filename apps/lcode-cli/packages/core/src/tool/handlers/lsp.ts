@@ -3,6 +3,8 @@ import {
   createCoreError,
   LspInputJsonSchema,
   LspInputSchema,
+  type LspBatchQueryItem,
+  type LspQueryExecutionMeta,
 } from "@lcode/contracts";
 import {
   lspResultSchema,
@@ -12,6 +14,7 @@ import {
 } from "@lcode/shared";
 import { resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
+import { attachToolExecutionTelemetry } from "./tool-perf.js";
 
 const modelBytes = 20 * 1024;
 const resultBytes = 64 * 1024;
@@ -43,81 +46,197 @@ const lspHandler: ToolHandler = async (input, context) => {
     signal.throwIfAborted();
     if (!context.lspPort) throw Object.assign(new Error(), { code: "unavailable" });
     const port = context.lspPort;
-    const seen = new Map<string, LspResult>();
-    let sourceHash: string | undefined;
-    const query = async ({
-      operation,
-      line = 1,
-      character = 1,
-      symbol_name,
-      query: symbolQuery,
-    }: Pick<typeof params, "operation" | "line" | "character" | "symbol_name" | "query">) => {
-      signal.throwIfAborted();
-      const cursorFree =
-        operation === "diagnostics" ||
-        operation === "documentSymbol" ||
-        operation === "workspaceSymbol";
-      const key = JSON.stringify([operation, line, character, symbol_name ?? "", symbolQuery ?? ""]);
-      const cached = seen.get(key);
-      if (cached) return cached;
-      const response = await port.query(
-        {
-          operation,
-          filePath,
-          ...(additional_queries.length ? { includeSourceHash: true as const } : {}),
-          ...(symbolQuery ? { query: symbolQuery } : {}),
-          ...(symbol_name ? { symbolName: symbol_name } : {}),
-          workspaceRoot,
-          workspaceIdentity,
-          remoteSessionId,
-          position: cursorFree
-            ? { line: 0, character: 0 }
-            : { line: line - 1, character: character - 1 },
-        },
-        { signal, trace: context.traceContext },
-      );
-      signal.throwIfAborted();
+    let executionMeta: LspQueryExecutionMeta | undefined;
+    const onMeta = (meta: LspQueryExecutionMeta) => {
+      executionMeta ??= meta;
+    };
+    const isCursorFree = (op: typeof params.operation) =>
+      op === "diagnostics" || op === "documentSymbol" || op === "workspaceSymbol";
+    const validateOne = (
+      response: unknown,
+      expectedOperation: typeof params.operation,
+      requireHash: boolean,
+      currentHash: string | undefined,
+    ): { data: LspResult; nextHash: string | undefined } => {
       const result = lspResultSchema.safeParse(response);
       if (
         !result.success ||
-        result.data.operation !== operation ||
+        result.data.operation !== expectedOperation ||
         Buffer.byteLength(JSON.stringify(result.data)) > resultBytes
       )
         throw Object.assign(new Error(), { code: "malformed_response" });
       // 旧目标没有摘要，仍可独立查询，但不能把多份未知版本组合成一个快照。
-      if (additional_queries.length && !result.data.sourceHash)
+      if (requireHash && !result.data.sourceHash)
         throw Object.assign(new Error(), { code: "unavailable" });
-      if (sourceHash && result.data.sourceHash !== sourceHash)
+      if (currentHash && result.data.sourceHash !== currentHash)
         throw Object.assign(new Error(), { code: "source_changed" });
-      sourceHash = result.data.sourceHash;
+      const nextHash = result.data.sourceHash ?? currentHash;
       delete result.data.sourceHash;
-      seen.set(key, result.data);
-      return result.data;
+      return { data: result.data, nextHash };
     };
-    const first = await query(params);
-    const extra: NonNullable<LspToolResult["additionalResults"]> = [];
-    for (const next of additional_queries) {
-      try {
-        extra.push(await query(next));
-      } catch (error) {
+
+    let first: LspResult;
+    let extra: NonNullable<LspToolResult["additionalResults"]> = [];
+    let batchMode: "single" | "shared-open" | "sequential" = "single";
+
+    if (additional_queries.length > 0 && port.queryBatch) {
+      batchMode = "shared-open";
+      const allRequests = [params, ...additional_queries];
+      const uniqueItems: LspBatchQueryItem[] = [];
+      const indexByKey = new Map<string, number>();
+      const requestIndices: number[] = [];
+      for (const item of allRequests) {
+        const line = item.line ?? 1;
+        const character = item.character ?? 1;
+        const key = JSON.stringify([
+          item.operation,
+          line,
+          character,
+          item.symbol_name ?? "",
+          item.query ?? "",
+        ]);
+        let idx = indexByKey.get(key);
+        if (idx === undefined) {
+          idx = uniqueItems.length;
+          indexByKey.set(key, idx);
+          uniqueItems.push({
+            operation: item.operation,
+            position: isCursorFree(item.operation)
+              ? { line: 0, character: 0 }
+              : { line: line - 1, character: character - 1 },
+            ...(item.query ? { query: item.query } : {}),
+            ...(item.symbol_name ? { symbolName: item.symbol_name } : {}),
+          });
+        }
+        requestIndices.push(idx);
+      }
+      const outcomes = await port.queryBatch(
+        {
+          filePath,
+          includeSourceHash: true,
+          workspaceRoot,
+          workspaceIdentity,
+          remoteSessionId,
+          items: uniqueItems,
+        },
+        { signal, trace: context.traceContext, onMeta },
+      );
+      signal.throwIfAborted();
+      if (!Array.isArray(outcomes) || outcomes.length !== uniqueItems.length)
+        throw Object.assign(new Error(), { code: "malformed_response" });
+      let sourceHash: string | undefined;
+      const resolved: Array<NonNullable<LspToolResult["additionalResults"]>[number]> = [];
+      for (let i = 0; i < outcomes.length; i++) {
+        const outcome = outcomes[i]!;
+        const op = uniqueItems[i]!.operation;
+        if (outcome.ok) {
+          const validated = validateOne(outcome.result, op, true, sourceHash);
+          sourceHash = validated.nextHash;
+          resolved.push(validated.data);
+        } else {
+          const code = outcome.code;
+          if (
+            i === 0 ||
+            (code !== "unsupported_operation" &&
+              code !== "invalid_position" &&
+              code !== "busy" &&
+              code !== "timeout")
+          )
+            throw Object.assign(new Error(), { code });
+          resolved.push({ operation: op, error: code });
+        }
+      }
+      const primaryResolved = resolved[requestIndices[0]!]!;
+      if ("error" in primaryResolved)
+        throw Object.assign(new Error(), { code: primaryResolved.error });
+      first = primaryResolved;
+      extra = requestIndices.slice(1).map((idx) => resolved[idx]!);
+    } else {
+      batchMode = additional_queries.length > 0 ? "sequential" : "single";
+      const seen = new Map<string, LspResult>();
+      let sourceHash: string | undefined;
+      const query = async ({
+        operation,
+        line = 1,
+        character = 1,
+        symbol_name,
+        query: symbolQuery,
+      }: Pick<typeof params, "operation" | "line" | "character" | "symbol_name" | "query">) => {
         signal.throwIfAborted();
-        const code = (error as { code?: unknown })?.code;
-        if (
-          code !== "unsupported_operation" &&
-          code !== "invalid_position" &&
-          code !== "busy" &&
-          code !== "timeout"
-        )
-          throw error;
-        extra.push({ operation: next.operation, error: code });
+        const key = JSON.stringify([
+          operation,
+          line,
+          character,
+          symbol_name ?? "",
+          symbolQuery ?? "",
+        ]);
+        const cached = seen.get(key);
+        if (cached) return cached;
+        const response = await port.query(
+          {
+            operation,
+            filePath,
+            ...(additional_queries.length ? { includeSourceHash: true as const } : {}),
+            ...(symbolQuery ? { query: symbolQuery } : {}),
+            ...(symbol_name ? { symbolName: symbol_name } : {}),
+            workspaceRoot,
+            workspaceIdentity,
+            remoteSessionId,
+            position: isCursorFree(operation)
+              ? { line: 0, character: 0 }
+              : { line: line - 1, character: character - 1 },
+          },
+          { signal, trace: context.traceContext, onMeta },
+        );
+        signal.throwIfAborted();
+        const validated = validateOne(
+          response,
+          operation,
+          additional_queries.length > 0,
+          sourceHash,
+        );
+        sourceHash = validated.nextHash;
+        seen.set(key, validated.data);
+        return validated.data;
+      };
+      first = await query(params);
+      for (const next of additional_queries) {
+        try {
+          extra.push(await query(next));
+        } catch (error) {
+          signal.throwIfAborted();
+          const code = (error as { code?: unknown })?.code;
+          if (
+            code !== "unsupported_operation" &&
+            code !== "invalid_position" &&
+            code !== "busy" &&
+            code !== "timeout"
+          )
+            throw error;
+          extra.push({ operation: next.operation, error: code });
+        }
       }
     }
-    return fitResults(
+    const fitted = fitResults(
       { ...first, ...(extra.length ? { additionalResults: extra } : {}) },
       resultBytes,
       resultBytes,
       compact,
     );
+    return attachToolExecutionTelemetry(fitted, {
+      backend: "lsp",
+      detail: {
+        kind: "lsp",
+        lsp: {
+          operation,
+          queryCount: 1 + additional_queries.length,
+          ...(executionMeta?.serverId ? { serverId: executionMeta.serverId } : {}),
+          ...(executionMeta?.reused !== undefined ? { reused: executionMeta.reused } : {}),
+          status: fitted.status,
+          batchMode,
+        },
+      },
+    });
   } catch (error) {
     const failure = error as { code?: unknown };
     const cancelled = signal.aborted || failure?.code === "cancelled";

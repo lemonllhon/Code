@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import type { CommandExecutionTelemetry, ToolExecutionTelemetry } from "@lcode/contracts";
+import type {
+  CommandExecutionTelemetry,
+  ExecutionEngineKind,
+  ToolBackendTelemetry,
+  ToolExecutionTelemetry,
+} from "@lcode/contracts";
 import type { ToolExecutionContext } from "../types.js";
 import { analyzeBashCommand } from "./bash-command-parser.js";
 import { BASH_COMMAND_REGISTRY } from "./generated/bash-command-registry.js";
@@ -130,14 +135,99 @@ export function attachToolExecutionTelemetry<T extends object>(
   return output;
 }
 
+export function buildBatchExecutionTelemetry(
+  orderedRaw: readonly {
+    skipped: boolean;
+    result?: { engine?: ExecutionEngineKind; status: string; exitCode?: number };
+  }[],
+  backend: ToolBackendTelemetry,
+): ToolExecutionTelemetry {
+  let builtinCount = 0;
+  let externalCount = 0;
+  let nodeCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+  for (const entry of orderedRaw) {
+    if (entry.skipped || !entry.result) {
+      skippedCount += 1;
+      continue;
+    }
+    const engine = entry.result.engine ?? (backend === "node" ? "node" : "execd-external");
+    if (engine === "execd-builtin") builtinCount += 1;
+    else if (engine === "execd-external") externalCount += 1;
+    else nodeCount += 1;
+    if (
+      entry.result.status !== "completed" ||
+      (entry.result.exitCode !== undefined && entry.result.exitCode !== 0)
+    ) {
+      failedCount += 1;
+    }
+  }
+  return {
+    backend,
+    detail: {
+      kind: "batch",
+      batch: {
+        jobCount: orderedRaw.length,
+        builtinCount,
+        externalCount,
+        nodeCount,
+        skippedCount,
+        failedCount,
+      },
+    },
+  };
+}
+
+function summarizeBatchExecutionEngine(batch: {
+  builtinCount: number;
+  externalCount: number;
+  nodeCount: number;
+}): string | undefined {
+  const { builtinCount, externalCount, nodeCount } = batch;
+  if (builtinCount > 0 && externalCount === 0 && nodeCount === 0) return "execd-builtin";
+  if (externalCount > 0 && builtinCount === 0 && nodeCount === 0) return "execd-external";
+  if (builtinCount > 0 && externalCount > 0 && nodeCount === 0) return "execd-mixed";
+  if (nodeCount > 0 && builtinCount === 0 && externalCount === 0) return "node";
+  if (nodeCount > 0) return "mixed";
+  return undefined;
+}
+
 export function toolExecutionLogFields(
   perf: ToolExecutionTelemetry | undefined,
-): Record<string, string> {
+): Record<string, string | number | boolean> {
   if (!perf) return {};
-  const executionEngine = perf.detail?.kind === "command" ? perf.detail.command.engine : undefined;
+  const executionEngine =
+    perf.detail?.kind === "command"
+      ? perf.detail.command.engine
+      : perf.detail?.kind === "batch"
+        ? summarizeBatchExecutionEngine(perf.detail.batch)
+        : undefined;
+  const batch = perf.detail?.kind === "batch" ? perf.detail.batch : undefined;
+  const lsp = perf.detail?.kind === "lsp" ? perf.detail.lsp : undefined;
   return {
     ...(executionEngine ? { executionEngine } : {}),
     ...(perf.backend ? { toolBackend: perf.backend } : {}),
+    ...(batch
+      ? {
+          batchJobCount: batch.jobCount,
+          batchBuiltinCount: batch.builtinCount,
+          batchExternalCount: batch.externalCount,
+          batchNodeCount: batch.nodeCount,
+          batchSkippedCount: batch.skippedCount,
+          batchFailedCount: batch.failedCount,
+        }
+      : {}),
+    ...(lsp
+      ? {
+          lspOperation: lsp.operation,
+          lspQueryCount: lsp.queryCount,
+          ...(lsp.serverId !== undefined ? { lspServerId: lsp.serverId } : {}),
+          ...(lsp.reused !== undefined ? { lspReused: lsp.reused } : {}),
+          ...(lsp.status !== undefined ? { lspStatus: lsp.status } : {}),
+          ...(lsp.batchMode !== undefined ? { lspBatchMode: lsp.batchMode } : {}),
+        }
+      : {}),
   };
 }
 

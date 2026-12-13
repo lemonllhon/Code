@@ -100,6 +100,7 @@ stateDiagram-v2
    - 新增可选字段 `capabilities: Vec<String>`（包含 `"trim_cache"`、`"try_park"`）、`active_works: u32`、`lingering_pipe_readers: u32`。旧版二进制缺失该字段时，TS 自动跳过瘦身与休眠帧。
 2. **`ClientRequest::TrimCache` 与 `ServerFrame::TrimCacheCompleted`**：
    - 参数：`{ id, target_file_bytes, drop_trees, drop_outlines, stop_watchers }`。
+   - 响应向后兼容附带可选字段 `remaining_files`（剩余缓存文件条数），供 `ExecdClient` 同步维护 `lastKnownCachedFiles`；旧二进制省略该字段时保留原值不报错。
    - 语义：按 `last_access_tick` 淘汰最旧缓存文件字节至 `<= target_file_bytes`，大幅缩容时执行 `HashMap::shrink_to_fit()` 并在支持的平台触发分配器内存归还（如 Linux glibc `malloc_trim(0)`）；当 `stop_watchers: true` 时卸载全部 `notify` 递归监听路径并同步清空 `trees`（递增 `tree_epoch`，杜绝脱离监听的陈旧目录树）。
 3. **`ClientRequest::TryPark` 与 `ServerFrame::ParkResult`**：
    - 参数：`{ id, allow_lingering_pipes?: boolean }`。
@@ -121,6 +122,7 @@ stateDiagram-v2
 
 - **采样驱动与睡眠漂移保护**：
   - 协议模式复用 `resource-sampler.ts` 60s 节拍（在 `rebalanceResidentSessions()` 之后运行）；独立非协议模式仅在存在存活 `execd` 时挂载单个 `unref()` 60s 定时器，全冷后自动卸载。
+  - **活跃桶轻量 VFS 统计同步**：治理器每拍评估前，仅针对已处于运行态且自上次同步后 `(generation, activitySeq)` 发生变化的非 `parking` 句柄，以有界超时（`250 ms`）并发调用 `refreshStats()`（底层 `ExecdClient.stats()` 严格守卫 `!isRunning() || parking || closing`，绝不唤醒冷态/休眠进程，且不递增 `activitySeq`、不重置空闲计时），使 `lastKnownVfsBytes`、`lastKnownCachedFiles`、`lastKnownCachedTrees`、`lastKnownCachedOutlines` 在活跃期实时反映真实缓存水位，从而让 `totalVfsBytes > 192 MiB` 压力档位与 `warmthFactor` 缓存热度加权切实生效；进程退出时统一将四项缓存快照归零。
   - 当相邻两拍墙上时钟跨度 `> 180_000 ms` 时判定为系统休眠/挂起恢复，激活 **3 分钟 `Resume Grace`**（期间暂停常规空闲 L2/L3 回收，仅在 `Critical` 内存压力下允许 L1 软瘦身）。
 - **三档压力水位（复用 `readRuntimeMemorySnapshot` 含 Linux cgroup v1/v2）**：
   - `Normal`（内存充裕且活跃 `execd <= 3`、聚合 VFS `<= 192 MiB`）：MRU 保温 `T1=8m / T2=20m / T3=35m`，非 MRU `T1=4m / T2=10m / T3=18m`。

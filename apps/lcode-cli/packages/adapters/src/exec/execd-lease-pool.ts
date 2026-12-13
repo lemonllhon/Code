@@ -171,6 +171,9 @@ export function createExecdLeasePool(options: ExecdLeasePoolOptions = {}): Execd
         return false;
       },
       inspectSnapshot: () => client.inspectSnapshot(),
+      refreshStats: async (signal) => {
+        await client.stats(signal);
+      },
       trimCache: (params, signal) => client.trimCache(params, signal),
       tryPark: (expected) =>
         client.tryPark({

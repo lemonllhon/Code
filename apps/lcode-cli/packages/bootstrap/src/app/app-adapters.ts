@@ -1,4 +1,5 @@
 import { createLiveUserLsp } from "@lcode/adapters/lsp";
+import { createLspLifecycleLogger } from "./lsp-logging.js";
 import { withLspInvalidation } from "./lsp-execution.js";
 import { join } from "node:path";
 import { createNodeToolArtifactStore } from "@lcode/adapters/storage";
@@ -115,6 +116,7 @@ export async function createAppAdapters(
           configPath: options.userConfigPath,
           env: options.env,
           onLspConnection: options.onLspConnection,
+          onLifecycleEvent: createLspLifecycleLogger(logger),
           warn: (message) => logger.warn(message, { event: "lsp.config.invalid" }),
         });
   // 初始关闭也要保留同一端口，否则下一轮首次启用时执行器仍然没有查询入口。

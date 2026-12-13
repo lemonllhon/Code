@@ -31,7 +31,7 @@ function within(root: string, path: string): boolean {
   return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
 }
 
-function resolveCursorPosition(
+export function resolveCursorPosition(
   text: string,
   { line, character }: LspQuery["position"],
   symbolName?: string,
@@ -56,7 +56,11 @@ function resolveCursorPosition(
   if (symbolName) {
     const exact: number[] = [];
     const loose: number[] = [];
-    for (let at = current.indexOf(symbolName); at !== -1; at = current.indexOf(symbolName, at + 1)) {
+    for (
+      let at = current.indexOf(symbolName);
+      at !== -1;
+      at = current.indexOf(symbolName, at + 1)
+    ) {
       loose.push(at);
       const before = at > 0 ? current[at - 1]! : "";
       const after = at + symbolName.length < current.length ? current[at + symbolName.length]! : "";

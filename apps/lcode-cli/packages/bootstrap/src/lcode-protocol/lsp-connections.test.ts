@@ -11,7 +11,11 @@ import {
   type LCodeLspConnectionsChanged,
 } from "@lcode/shared";
 import { createAppAdapters, type AppAdapters } from "../app/app-adapters.js";
+import { createLspLifecycleLogger } from "../app/lsp-logging.js";
 import type { LCodeApp } from "../app/types.js";
+import { SessionEventType, type SessionEvent } from "@lcode/contracts";
+import { BoundedValueMap } from "../lcode-protocol-v4/conversation-telemetry-state.js";
+import { normalizeToolFact } from "../lcode-protocol-v4/conversation-telemetry-tool-facts.js";
 import { LCodeProtocolAgentServer } from "./server.js";
 import { createLspConnectionObserver } from "./lsp-connections.js";
 
@@ -181,3 +185,108 @@ test(
     assert.deepEqual(snapshots.at(-1)?.connections, []);
   },
 );
+
+test("createLspLifecycleLogger and V4 telemetry normalizer preserve structured LSP and BashBatch facts", () => {
+  const logs: Array<{ level: string; msg: string; ctx: Record<string, unknown> }> = [];
+  const onLifecycle = createLspLifecycleLogger({
+    debug() {},
+    info(msg: string, ctx?: Record<string, unknown>) {
+      logs.push({ level: "info", msg, ctx: ctx ?? {} });
+    },
+    warn(msg: string, ctx?: Record<string, unknown>) {
+      logs.push({ level: "warn", msg, ctx: ctx ?? {} });
+    },
+    error() {},
+  } as never);
+  assert.ok(onLifecycle);
+  onLifecycle({ type: "started", serverId: "typescript", initDurationMs: 420, reuse: true });
+  onLifecycle({ type: "evicted", serverId: "typescript", reason: "idle" });
+  onLifecycle({ type: "stderr", serverId: "typescript", code: "server_exited", stderr: "boom" });
+  assert.deepEqual(
+    logs.map((l) => [l.level, l.ctx.event, l.ctx.serverId]),
+    [
+      ["info", "lsp.server.started", "typescript"],
+      ["info", "lsp.server.evicted", "typescript"],
+      ["warn", "lsp.server.stderr", "typescript"],
+    ],
+  );
+
+  const state = { toolNameByCall: new BoundedValueMap<string>() };
+  const baseContext = {
+    sessionId: "sess_test",
+    turnId: "turn_1",
+    turnKey: "turn_1",
+    sourceCommandId: undefined,
+    base: {
+      version: 1 as const,
+      eventId: "ev_1",
+      eventSeq: 1,
+      occurredAt: 1_765_670_400_000,
+      sessionId: "sess_test",
+      turnId: "turn_1",
+    },
+  };
+  const lspFact = normalizeToolFact(state, baseContext, {
+    type: SessionEventType.ToolCallResult,
+    payload: {
+      toolCallId: "call_lsp",
+      toolName: "LSP",
+      duration: 120,
+      result: {
+        success: true,
+        content: "{}",
+        perf: {
+          totalMs: 125,
+          backend: "lsp",
+          detail: {
+            kind: "lsp",
+            lsp: {
+              operation: "findReferences",
+              queryCount: 2,
+              serverId: "typescript",
+              reused: true,
+              status: "ok",
+              batchMode: "shared-open",
+            },
+          },
+        },
+      },
+    },
+  } as unknown as SessionEvent);
+  assert.ok(lspFact && lspFact.kind === "tool.lifecycle");
+  assert.equal(lspFact.performance?.toolBackend, "lsp");
+  assert.equal(lspFact.performance?.lspServerId, "typescript");
+  assert.equal(lspFact.performance?.lspBatchMode, "shared-open");
+
+  const batchFact = normalizeToolFact(state, baseContext, {
+    type: SessionEventType.ToolCallResult,
+    payload: {
+      toolCallId: "call_batch",
+      toolName: "BashBatch",
+      duration: 80,
+      result: {
+        success: true,
+        content: "ok",
+        perf: {
+          totalMs: 82,
+          backend: "execd-native",
+          detail: {
+            kind: "batch",
+            batch: {
+              jobCount: 3,
+              builtinCount: 2,
+              externalCount: 1,
+              nodeCount: 0,
+              skippedCount: 0,
+              failedCount: 0,
+            },
+          },
+        },
+      },
+    },
+  } as unknown as SessionEvent);
+  assert.ok(batchFact && batchFact.kind === "tool.lifecycle");
+  assert.equal(batchFact.performance?.toolBackend, "execd-native");
+  assert.equal(batchFact.performance?.batchBuiltinCount, 2);
+  assert.equal(batchFact.performance?.batchExternalCount, 1);
+});

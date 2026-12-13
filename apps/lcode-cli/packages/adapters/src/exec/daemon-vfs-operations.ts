@@ -40,6 +40,9 @@ export function createStandaloneExecdHandle(params: {
     hasUnsettledWork: () =>
       params.client.inspectSnapshot().inFlightRequests > 0 || params.hasUnsettledBackgroundTasks(),
     inspectSnapshot: () => params.client.inspectSnapshot(),
+    refreshStats: async (signal) => {
+      await params.client.stats(signal);
+    },
     trimCache: (trimParams, signal) => params.client.trimCache(trimParams, signal),
     tryPark: (expected) =>
       params.client.tryPark({
