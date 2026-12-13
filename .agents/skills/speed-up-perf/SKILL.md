@@ -10,6 +10,7 @@ Turn "make it faster / lighter" requests into reproducible user-path measurement
 ## 1. Record a Measurement Card Before Coding
 
 Never optimize by intuition alone. Define upfront:
+
 - **User-visible endpoint:** Exact operation and completion boundary (separate CLI/Host fold speed from IPC transport, first browser paint, live-stream responsiveness, and mobile reconnect).
 - **Synthetic workload:** Deterministic, reproducible inputs exercising both typical and tail dimensions (e.g., 240+ streaming turns, 4 MB minified lines, 50K-file trees). Never embed private user prompts, paths, or credentials in fixtures.
 - **Shipped entry path:** Measure built artifacts (`dist/`, release `lcode-execd`, bundled Desktop/Web assets) under plain Node/Chromium—dev loaders like `tsx` distort startup and CPU profiles.

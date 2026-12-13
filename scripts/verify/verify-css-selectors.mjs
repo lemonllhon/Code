@@ -252,8 +252,7 @@ export function findCostlyCssSelectorsInSource(file, cssText) {
       continue;
     }
     const exempted =
-      lastCommentText.startsWith(EXCEPTION_MARKER) &&
-      lastCommentEndLine >= headerStartLine - 1;
+      lastCommentText.startsWith(EXCEPTION_MARKER) && lastCommentEndLine >= headerStartLine - 1;
 
     if (exempted) continue;
 
@@ -307,7 +306,8 @@ export function findCostlyCssSelectorsInSource(file, cssText) {
 
 export const cssSelectorsGate = {
   baselinePath: "scripts/verify/css-selectors.baseline.json",
-  describe: (finding) => `${finding.file}:${finding.line} [${finding.defect}] \`${finding.selector}\``,
+  describe: (finding) =>
+    `${finding.file}:${finding.line} [${finding.defect}] \`${finding.selector}\``,
   name: "verify-css-selectors",
   rejection:
     "costly CSS selectors (`:has()` outside rightmost subject, or unkeyed `:has()`/`:not()`/`:empty` universal rules) cause multi-second Blink main-thread restyle stalls in long chat sessions. Key the rightmost subject with a class/tag or document `/* css-selector-gate: <reason> */`.",

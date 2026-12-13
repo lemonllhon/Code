@@ -4,14 +4,14 @@
 
 ## 设计原则与唯一所有者
 
-| 职责                               | 唯一所有者                                                                    | 约束                                                                                                                                                |
-| ---------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 进程级模型并发配额与 429 AIMD 退避 | `workflowConcurrencyGovernor`（`bootstrap`）                                  | 主代理继续走 `observer()` 永不被阻塞；普通子代理走 `admitting("subagent:<sessionId>")` 与 `dynamic-workflow` 共用同一 `${providerId}/${modelId}` 桶 |
-| 同工作区文件读写互斥               | 会话级 `ToolOperationAdmissionPort`（`createWorkflowToolOperationAdmission`） | 主代理、普通子代理与 `dynamic-workflow` actor 共用同一实例；读并发、写串行                                                                          |
-| 活跃子代理写范围租约与波次成员事实 | 父 `AgentRuntime.runtimeTaskRegistry`（`RuntimeTaskRegistry`）                | `writablePaths` 与 `waveId` 存于 `RuntimeTaskSnapshot`，终态自动释放，不另建第二份注册表                                                            |
-| 后台通知入队、持久账本与出队       | 父 `AgentRuntime.runtimeCommandQueue`                                         | 波次汇聚只在出队前暂缓同波次已完成的 `task-notification`，不新建第二条通知队列；`sessionStore` 账本与 `hasActiveOrQueuedTurnWork` 仍以单队列为准    |
-| 子代理只读观察索引                 | 父 `AgentRuntime.subagentEvidenceIndex`                                       | 与 `readFileState` 严格隔离，仅作只读观察摘要与后续调查参考，绝不满足 `Edit`/`Write` 新鲜度校验                                                     |
-| 并发子代理权限/交互排队            | 根 `PermissionBrokerPort` 处的 `createSubagentInteractionBroker`              | 仅在最外层非包装 broker 按 `(broker, parentSessionId)` 做 FIFO 串行化，取消时立即出队，嵌套不重复加锁                                               |
+| 职责                                | 唯一所有者                                                                    | 约束                                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 进程级模型并发配额与 429 AIMD 退避  | `workflowConcurrencyGovernor`（`bootstrap`）                                  | 主代理继续走 `observer()` 永不被阻塞；普通子代理走 `admitting("subagent:<sessionId>")` 与 `dynamic-workflow` 共用同一 `${providerId}/${modelId}` 桶   |
+| 同工作区文件读写互斥                | 会话级 `ToolOperationAdmissionPort`（`createWorkflowToolOperationAdmission`） | 主代理、普通子代理与 `dynamic-workflow` actor 共用同一实例；读并发、写串行                                                                            |
+| 活跃子代理写范围租约与波次成员事实  | 父 `AgentRuntime.runtimeTaskRegistry`（`RuntimeTaskRegistry`）                | `writablePaths` 与 `waveId` 存于 `RuntimeTaskSnapshot`，终态自动释放，不另建第二份注册表                                                              |
+| 后台通知入队、持久账本与出队        | 父 `AgentRuntime.runtimeCommandQueue`                                         | 波次汇聚只在出队前暂缓同波次已完成的 `task-notification`，不新建第二条通知队列；`sessionStore` 账本与 `hasActiveOrQueuedTurnWork` 仍以单队列为准      |
+| 子代理只读观察索引                  | 父 `AgentRuntime.subagentEvidenceIndex`                                       | 与 `readFileState` 严格隔离，仅作只读观察摘要与后续调查参考，绝不满足 `Edit`/`Write` 新鲜度校验                                                       |
+| 并发子代理权限/交互排队             | 根 `PermissionBrokerPort` 处的 `createSubagentInteractionBroker`              | 仅在最外层非包装 broker 按 `(broker, parentSessionId)` 做 FIFO 串行化，取消时立即出队，嵌套不重复加锁                                                 |
 | `fork_context` 父前缀快照与准入守卫 | `core/src/subagent/fork-context.ts`（由父 `AgentRuntime` 铸造不可变快照）     | 子代理锁定父本轮生效模型、已暴露 `ModelToolContract[]` 与截至上一闭合轮次末尾的 `RuntimeMessageEntry[]`；只读/`writable_paths`/禁递归下沉至执行准入层 |
 
 ## 总体时序与边界
@@ -131,16 +131,16 @@ sequenceDiagram
 
 ## 验收场景
 
-| 编号 | 场景                               | 断言                                                                                                                           |
-| ---- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| S01  | 并发子代理模型准入                 | `admitting(runId)` 共享进程级 AIMD 桶：限流减半与冷却排队对子代理生效，主代理 `observer()` 仍立即放行，abort 正确出队          |
-| S02  | 分级默认 `maxTurns`                | 未显式配置时 `Explore` 默认 10、`general-purpose` 默认 16；profile 与 config 覆盖优先级不变                                    |
-| S03  | 共享工作区 RW 锁                   | 主会话与并发子代理共用同一 `ToolOperationAdmissionPort`；同文件写串行、不同文件与并发读并行                                    |
-| S04  | `writable_paths` 冲突与守卫        | 重叠写范围并发启动被 `WRITE_SCOPE_CONFLICT` 拒绝；终态释放后可重申请；越界 `Edit`/`Write` 被拒、`Read` 放行                    |
-| S05  | 单后台子代理零延迟                 | 无运行中兄弟时立即唤醒父会话，不等待汇聚窗口                                                                                   |
-| S06  | 多后台子代理波次汇聚               | 同 turn 多个后台子代理先后完成时合并为 1 次 `runTaskNotificationBatch`（覆盖 `desktop-continuous` 与 `web-remote-replayable`） |
-| S07  | 失败立即唤醒、用户不阻塞、长尾释放 | 兄弟失败立即唤醒整波次；用户 `prompt` 不被暂缓波次阻塞；超长尾在窗口到期后释放；关闭/回滚无定时器泄漏                          |
-| S08  | 只读证据回流隔离                   | 子代理读取/修改文件回流到 `observedFiles`、模型输出与父 `subagentEvidenceIndex`，且不污染父 `readFileState`                    |
-| S09  | 并发子代理交互串行                 | 两路并发权限请求严格按 FIFO 顺序进入根 broker；取消排队者立即退出且不阻塞后续者；嵌套不死锁                                    |
-| S10  | 质量与架构门禁                     | 针对性与扩展回归全部通过，`pnpm typecheck` 0 错误，CLI lint 0 新增告警，`architecture:check --changed` 0 违规                  |
+| 编号 | 场景                                | 断言                                                                                                                                                                                                                            |
+| ---- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S01  | 并发子代理模型准入                  | `admitting(runId)` 共享进程级 AIMD 桶：限流减半与冷却排队对子代理生效，主代理 `observer()` 仍立即放行，abort 正确出队                                                                                                           |
+| S02  | 分级默认 `maxTurns`                 | 未显式配置时 `Explore` 默认 10、`general-purpose` 默认 16；profile 与 config 覆盖优先级不变                                                                                                                                     |
+| S03  | 共享工作区 RW 锁                    | 主会话与并发子代理共用同一 `ToolOperationAdmissionPort`；同文件写串行、不同文件与并发读并行                                                                                                                                     |
+| S04  | `writable_paths` 冲突与守卫         | 重叠写范围并发启动被 `WRITE_SCOPE_CONFLICT` 拒绝；终态释放后可重申请；越界 `Edit`/`Write` 被拒、`Read` 放行                                                                                                                     |
+| S05  | 单后台子代理零延迟                  | 无运行中兄弟时立即唤醒父会话，不等待汇聚窗口                                                                                                                                                                                    |
+| S06  | 多后台子代理波次汇聚                | 同 turn 多个后台子代理先后完成时合并为 1 次 `runTaskNotificationBatch`（覆盖 `desktop-continuous` 与 `web-remote-replayable`）                                                                                                  |
+| S07  | 失败立即唤醒、用户不阻塞、长尾释放  | 兄弟失败立即唤醒整波次；用户 `prompt` 不被暂缓波次阻塞；超长尾在窗口到期后释放；关闭/回滚无定时器泄漏                                                                                                                           |
+| S08  | 只读证据回流隔离                    | 子代理读取/修改文件回流到 `observedFiles`、模型输出与父 `subagentEvidenceIndex`，且不污染父 `readFileState`                                                                                                                     |
+| S09  | 并发子代理交互串行                  | 两路并发权限请求严格按 FIFO 顺序进入根 broker；取消排队者立即退出且不阻塞后续者；嵌套不死锁                                                                                                                                     |
+| S10  | 质量与架构门禁                      | 针对性与扩展回归全部通过，`pnpm typecheck` 0 错误，CLI lint 0 新增告警，`architecture:check --changed` 0 违规                                                                                                                   |
 | S11  | `fork_context` 父前缀 KV-Cache 复用 | 并发 2 个 `fork_context: true` 子代理与父会话共享逐字节一致的 `[tools + system + Turn 1..N]` 前缀与同模型路由；`Explore` 只读拦截写工具与写 Bash、`writable_paths` 拦截越界写、禁止嵌套派生；0 已完成父轮次时无损退回常规子代理 |

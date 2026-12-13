@@ -10,6 +10,7 @@ Run this check before committing or publishing changes across LCode's repositori
 ## 1. Zero Unintended Disclosure
 
 Audit diffs, test fixtures, snapshots, comments, and commit messages for:
+
 - **Credentials & real user data:** Zero API keys, OAuth tokens, cookies, real account emails, phone numbers, or session transcripts from real user directories.
 - **Internal endpoints & machine paths:** Never commit internal intranet URLs, private proxy addresses, developer local absolute paths (`C:\Users\<realname>`, `/Users/<realname>`), or build-machine symbols in binaries/bundles.
 - **Reserved synthetic test identifiers:** Use RFC 2606 / RFC 5737 reserved domains and IPs in tests and examples (`example.com`, `.test`, `.invalid`, `192.0.2.0/24`, `user@example.com`, `/workspace/app`) and synthetic model IDs (`test-model`, `fixture-model`).

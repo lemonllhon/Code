@@ -21,6 +21,7 @@ Define failures, their authoritative state owners, and what remains safe after f
 ## 3. Strict Empty-`catch` Contract (`verify-empty-catch`)
 
 Enforced by `node scripts/verify/verify-empty-catch.mjs` in `pnpm verify:gates`:
+
 1. **Single-statement `try`:** An empty `catch` may wrap **at most one syntactic statement** in its `try` block. Wrapping multiple statements hides `TypeError`s and silently skips later statements when an early statement throws.
 2. **Named binding:** Name the expected discarded failure (`catch (_cleanupIgnored)`), never `catch {}` or `catch (_)`.
 3. **Explicit rationale comment:** State inside the `catch` block why discarding that failure leaves owner state valid (e.g., `// Temp directory already removed during concurrent shutdown.`).

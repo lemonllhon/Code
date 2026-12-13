@@ -10,6 +10,7 @@ Build tests that remain deterministic across Windows, macOS, and Linux under par
 ## 1. Model Overlapping Execution
 
 Assume multiple `node --test` files, worker threads, `lcode-execd` daemons, or Desktop/Web E2E processes can run concurrently on the same host:
+
 - Bind loopback servers with `listen(0)` and read the assigned port only after the `"listening"` event fires. Never scan for a free port and bind it later.
 - Allocate isolated temporary directories via `mkdtemp(join(tmpdir(), "lcode-<topic>-"))`; never share predictable paths, SQLite databases, or named pipes/sockets across tests.
 - When exercising Electron or the built-in browser, always launch an independent process with a temporary `userData` directory and clean up only resources created by the test.
@@ -17,6 +18,7 @@ Assume multiple `node --test` files, worker threads, `lcode-execd` daemons, or D
 ## 2. Synchronize on Observable State (Never Sleep)
 
 Per root `AGENTS.md`, **never use timeouts or fixed `sleep` delays to mask synchronization**:
+
 - Await explicit readiness handshakes, state transitions, deferred barrier promises, or committed session events.
 - Use barriers/latches to place concurrency races at exact overlap points; running a test 20 times in a loop does not prove race safety.
 - Keep outer test timeouts substantially larger than internal product deadlines under test so load never turns an expected product timeout into a test runner timeout.
@@ -24,6 +26,7 @@ Per root `AGENTS.md`, **never use timeouts or fixed `sleep` delays to mask synch
 ## 3. Contain Process-Global State
 
 Treat `process.env`, `process.cwd()`, fake timers, `TZ`/locale, and global `fetch` hooks as exclusive mutable state:
+
 - Capture whether an env key was **absent (`undefined`) or present**, and restore that exact state (`delete process.env[k]` when originally absent) inside `try/finally` or `t.after(...)`.
 - Remember Windows matches `process.env` keys **case-insensitively** (`HTTP_PROXY` and `http_proxy` share one slot on Win32).
 

@@ -10,6 +10,7 @@ Prioritize one substantiated correctness, lifecycle, security, or boundary block
 ## 1. Read Owning Specs Before Reading the Diff
 
 Never judge a diff from memory alone. Map changed paths to:
+
 - Root `AGENTS.md`, `DESIGN.md` (for UI), `CONTEXT.md` (for plugin store), and `architecture-policy.yaml` (`pnpm architecture:context <module-id>`).
 - Owning behavior specs in `specs/*.md`.
 

@@ -158,8 +158,7 @@ export const clientUiI18nGate = {
       findUiI18nFindingsInSource(file, readFileSync(resolve(root, file), "utf8")),
     ),
   scriptPath: "scripts/verify/verify-client-ui-i18n.mjs",
-  success: (count) =>
-    `verify-client-ui-i18n: OK (0 new hardcoded UI strings; ${count} baselined).`,
+  success: (count) => `verify-client-ui-i18n: OK (0 new hardcoded UI strings; ${count} baselined).`,
 };
 
 export function verifyClientUiI18n(root = repoRoot, options = {}) {

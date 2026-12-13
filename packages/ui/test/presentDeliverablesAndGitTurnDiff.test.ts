@@ -31,10 +31,7 @@ test("Present tool display schema validates in V4 protocol and resolves tool ide
   };
 
   assert.deepEqual(toolCallDisplaySchema.parse(display), display);
-  assert.deepEqual(
-    toolOutputSchema.parse({ text: "Presented 2 files", display }).display,
-    display,
-  );
+  assert.deepEqual(toolOutputSchema.parse({ text: "Presented 2 files", display }).display, display);
   const identity = resolveToolCallIdentity({ toolName: "Present" });
   assert.equal(identity.toolName, "Present");
   assert.notEqual(identity.family, "unknown");
@@ -83,15 +80,10 @@ test("buildAssistantPreviewCardsFromReferences prioritizes Present deliverables 
   const assistantText = "压测已经全部完成，详见 docs/report.md。";
   const references = extractAssistantFileReferences(assistantText, workspacePath);
 
-  const cards = buildAssistantPreviewCardsFromReferences(
-    assistantText,
-    workspacePath,
-    references,
-    {
-      changedFilePaths: [],
-      presentedDeliverables,
-    },
-  );
+  const cards = buildAssistantPreviewCardsFromReferences(assistantText, workspacePath, references, {
+    changedFilePaths: [],
+    presentedDeliverables,
+  });
 
   assert.equal(cards.length, 3);
   assert.deepEqual(
