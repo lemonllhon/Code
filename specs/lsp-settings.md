@@ -19,7 +19,7 @@
 
 ## 按语言管理和热更新
 
-设置只管理固定的八个内置服务和两个可选服务。按组紧凑显示语言、服务 ID、状态及单项开关；JDT LS 和 csharp-ls 单独显示语言包及 JDK 21+ / .NET 10 SDK 探测结果。`lsp.disabledServers` 只接受固定 ID，缺省为空。总开关、根授权和单项开关独立。切换单项不得改变其余项或阻止发现尚未安装的语言包。刷新只读；热更新使同一用户配置的 Agent 在下次查询或新轮重载，不下载、不授权、不启动服务。
+设置只管理固定的八个内置服务（`typescript`、`react`、`basedpyright`、`vue`、`phpantom`、`gopls`、`rust-analyzer`、`clangd`）和三个可选服务（`jdtls`、`csharp-ls`、`dart`）。其中内置 `react`（`React (JSX / TSX)`）负责 `.tsx` / `.jsx` 语义导航，与负责 `.ts` / `.mts` / `.cts` / `.js` / `.mjs` / `.cjs` 的 `typescript` 拥有各自独立的单项开关（`lsp.disabledServers`），同时在同根同时启用时复用同一个 `typescript-language-server` / `tsserver` 实例槽以避免双倍内存占用，并保持零配置推断工程下 `.tsx` ↔ `.ts` 与 `.jsx` ↔ `.js` 的跨文件符号解析。按组紧凑显示语言、服务 ID、状态及单项开关；`jdtls`、`csharp-ls` 和 `dart` 在「可选服务」分组中展示语言包/SDK 探测结果与托管安装入口（分别对应 JDK 21+、.NET 10 SDK 与 Dart / Flutter SDK）。`lsp.disabledServers` 只接受固定 ID，缺省为空。总开关、根授权和单项开关独立。切换单项不得改变其余项或阻止发现尚未安装的语言包。刷新只读；热更新使同一用户配置的 Agent 在下次查询或新轮重载，不下载、不授权、不启动服务。
 
 移除自定义服务器编辑、读取命令和写列表接口。对于旧用户文件中的显式 `servers`（含空列表），保留 CLI 兼容语义，不静默扩大授权；设置不显示旧命令或提供管理按钮，仅显示兼容提示和经确认恢复自动发现的入口。恢复使用快照中的清单摘要在锁内比对，冲突须重新读取，不覆盖外部更新。
 
@@ -46,7 +46,7 @@
 - 只处理实际使用的本机工作区，不遍历历史项目。启用 LSP、精确授权、自动发现、Rust 单项未关闭且策略明确开启才允许执行。检查根及最多三级普通子目录（覆盖 `crates/<pkg>/Cargo.toml`、`apps/<app>/src-tauri/Cargo.toml` 等 monorepo 布局），最多 32 个普通清单，同目录必须有普通 Cargo.lock；排除链接、隐藏项、依赖及产物。仅本机 Host 选择参数，使用现有非交互、限时、进程树回收和同根互斥；离线探测和联网前分别锁内复核。失败不循环重试、不阻塞会话，关闭或撤权后不得启动新命令或发布已失效结果。设置读取、刷新、远端、Web、模型工具、重放和语义查询均不发起获取。
 - 前台工作区就绪或切换后，桌面通过仅本机 attachment 的 `notifyLspWorkspaceActivated({workspacePath})` 发出使用信号。仅恢复后实际在前台的工作区可触发，后台标签、远端身份、无项目、预热和设置标签均不可触发。Host 复查已知本地路径和规范根；启用策略、开启 Rust 或新授权也检查当前根。不同 attachment 共用同一 Host 的任务状态，同一配置与规范根合并并发；同一批清单与锁文件未变时不重复获取。重试仅针对失败记录，状态不跨 Host 重放。关闭策略、总开关或 Rust 取消本机任务；撤权取消对应根。每个工程串行检查，某个工程失败不影响其他工程，成功项只触发一次重载。
 - 验收：默认关闭、开启确认与取消、关闭和切换工作区、无旧清单入口、多工程和缓存命中、单根并发去重、失效授权、失败与手动重试、自动重载；模拟 Cargo 验证离线优先、固定参数和超时回收，不下载真实依赖。
-- Dart 为固定 `dart` ID，复用已安装的独立 Dart SDK 或 Flutter 缓存中的 Dart SDK（标准 `DART_SDK`、`FLUTTER_ROOT` 与绝对 PATH），只用 SDK 的真实可执行文件运行 `language-server --protocol=lsp`，不运行 Flutter 包装器或 pub get，不下载、不捆绑。设置显示 Dart / Flutter 及缺 SDK 提示，沿用现有单项关闭、精确授权、显式配置兼容与热重载。验收覆盖无 SDK、独立 SDK、Flutter、路径空格、关闭、未授权与模拟协议，真实 SDK 可用时另验收。
+- Dart 为固定 `dart` ID，归入「可选服务」分组，不进入默认内置安装包。探测阶段优先复用本机已安装的独立 Dart SDK 或 Flutter 缓存中的 Dart SDK（覆盖标准 `DART_SDK`、`FLUTTER_ROOT`、绝对 `PATH`，以及基于用户环境变量推导的 FVM、Scoop、`LOCALAPPDATA/Flutter`、`~/flutter`、`~/development/flutter`、`~/snap/flutter`、Homebrew / Linux 系统包路径），未检测到外部工具链时回退检查 LCode 用户托管目录 `~/.lcode/language-servers/dart/dart`；只用 SDK 的真实原生可执行文件运行 `language-server --protocol=lsp` 并通过 SDK `version` 文件只读提取版本号，不运行 Flutter 包装器或 `pub get`。无外部 SDK 时在「可选服务」显示「未安装」，支持按固定官方版本（Google Dart SDK `3.14.3`）与内置 SHA-256 摘要一键安装、更新、离线导入或卸载到当前用户目录，不修改系统 `PATH` 或环境变量。沿用现有单项关闭、精确授权、显式配置兼容与热重载。验收覆盖无 SDK、独立 SDK、Flutter、用户目录管理安装、路径空格、关闭、未授权与模拟协议。
 
 ## 工作区自动跟随与侧栏状态
 

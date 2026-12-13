@@ -38,15 +38,15 @@ if (lsp) {
   const sdk = new Map<LspOptionalId, string>([["csharp-ls", "10.0.405"]]);
   const builtIn = [
     "typescript",
+    "react",
     "vue",
     "basedpyright",
     "phpantom",
     "gopls",
     "rust-analyzer",
     "clangd",
-    "dart",
   ];
-  const optional: LspOptionalId[] = ["jdtls", "csharp-ls"];
+  const optional: LspOptionalId[] = ["jdtls", "csharp-ls", "dart"];
   const directory = "/fixture/offline archives";
   platform.selectDirectory = async () => directory;
   let holdInstall = params.has("holdInstall");
@@ -71,6 +71,14 @@ if (lsp) {
     async get() {
       const original = await baseSettings.get();
       if (params.has("multiProjects")) {
+        const member = (id: string, path: string, label: string) => ({
+          id,
+          path,
+          enabled: true,
+          label,
+          role: "",
+          description: "",
+        });
         const projects = [
           {
             id: projectCombinationId("fixture"),
@@ -86,30 +94,9 @@ if (lsp) {
             primaryFolderPath: "/fixture/lcodeplugins",
             sourceFolderPaths: ["/fixture/lcodeplugins", origin, "/fixture/magpie"],
             members: [
-              {
-                id: "m-plugins",
-                path: "/fixture/lcodeplugins",
-                enabled: true,
-                label: "lcodeplugins",
-                role: "",
-                description: "",
-              },
-              {
-                id: "m-zcode",
-                path: origin,
-                enabled: true,
-                label: "zcode-full",
-                role: "",
-                description: "",
-              },
-              {
-                id: "m-magpie",
-                path: "/fixture/magpie",
-                enabled: true,
-                label: "magpie",
-                role: "",
-                description: "",
-              },
+              member("m-plugins", "/fixture/lcodeplugins", "lcodeplugins"),
+              member("m-zcode", origin, "zcode-full"),
+              member("m-magpie", "/fixture/magpie", "magpie"),
             ],
           },
           {
@@ -120,10 +107,7 @@ if (lsp) {
             sourceFolderPaths: ["/fixture/chromium"],
           },
         ];
-        return {
-          ...original,
-          projectDefinitions: { version: 1, projects },
-        };
+        return { ...original, projectDefinitions: { version: 1, projects } };
       }
       if (!params.has("combination")) return original;
       return {
@@ -202,7 +186,7 @@ if (lsp) {
           ...builtIn.map((id) =>
             status(
               id,
-              ((id === "gopls" || id === "dart") && !reloaded) ||
+              (id === "gopls" && !reloaded) ||
                 (id === "rust-analyzer" && params.has("missingRust")),
             ),
           ),
@@ -277,9 +261,14 @@ if (lsp) {
           return "network";
         }
         if (action === "import" && request.directory !== directory) return "invalidArchive";
-        if (action === "uninstall") installed.delete(id);
-        else if (action === "dependency") sdk.set(id, "21.0.13");
-        else installed.add(id);
+        if (action === "uninstall") {
+          installed.delete(id);
+          if (id === "dart") sdk.delete(id);
+        } else if (action === "dependency") sdk.set(id, "21.0.13");
+        else {
+          installed.add(id);
+          if (id === "dart") sdk.set(id, "3.14.3");
+        }
         if (failRecheck) {
           failRecheck = false;
           fail = true;

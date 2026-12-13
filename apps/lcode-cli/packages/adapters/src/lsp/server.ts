@@ -1,6 +1,8 @@
 import type { LspServer } from "@lcode/shared";
 
 export interface InstalledLspServer extends LspServer {
+  slotId?: string;
+  inferredExtensions?: Record<string, string>;
   tsserverPath?: string;
   reuse?: boolean;
   basedpyright?: boolean;

@@ -70,7 +70,7 @@ export class LanguageConnection {
   private readonly closed: Promise<void>;
   private readonly stderr = new StderrBuffer();
   private stopping?: Promise<void>;
-  releaseRegistration?: () => void;
+  private readonly registrations = new Map<string, () => void>();
   failure?: LspError;
   readonly workspaceFolders;
 
@@ -327,11 +327,17 @@ export class LanguageConnection {
     }
   }
 
+  registerServer(key: string, create: () => (() => void) | undefined) {
+    if (this.registrations.has(key)) return;
+    const release = create();
+    if (release) this.registrations.set(key, release);
+  }
+
   close(): Promise<void> {
     // 空闲时崩溃也经 fail 进入此处，不能等下一次查询或子进程清理成功才注销。
-    const release = this.releaseRegistration;
-    this.releaseRegistration = undefined;
-    release?.();
+    const releases = [...this.registrations.values()];
+    this.registrations.clear();
+    for (const release of releases) release();
     this.stopping ??= Promise.resolve()
       .then(() => this.teardown())
       .catch((error) => {

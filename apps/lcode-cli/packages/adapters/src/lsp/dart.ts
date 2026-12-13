@@ -1,33 +1,68 @@
 import { constants } from "node:fs";
-import { access, open, realpath, stat } from "node:fs/promises";
+import { access, open, readFile, realpath, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import type { InstalledLspServer } from "./server.js";
 
 const windows = process.platform === "win32";
 const executable = windows ? "dart.exe" : "dart";
 const snapshots = ["analysis_server.dart.snapshot", "analysis_server_aot.dart.snapshot"];
+const maxSdkVersionLength = 64;
 
 function localPath(path: string) {
   // Windows also treats drive-relative roots and network shares as absolute.
   return isAbsolute(path) && (!windows || /^[a-z]:/i.test(path));
 }
 
-function candidates(env: NodeJS.ProcessEnv) {
+function candidates(env: NodeJS.ProcessEnv, packsRoot?: string) {
   const variable = (key: string) => {
     const name = windows ? Object.keys(env).find((k) => k.toUpperCase() === key) : key;
     return name ? env[name] : undefined;
   };
   const dirs = new Set<string>();
+  const add = (dir: string | undefined) => {
+    if (dir && localPath(dir)) dirs.add(dir);
+  };
+  const cached = (bin: string) => join(bin, "cache", "dart-sdk", "bin");
   const sdk = variable("DART_SDK");
   const flutter = variable("FLUTTER_ROOT");
-  const cached = (bin: string) => join(bin, "cache", "dart-sdk", "bin");
-  if (sdk && localPath(sdk)) dirs.add(join(sdk, "bin"));
-  if (flutter && localPath(flutter)) dirs.add(cached(join(flutter, "bin")));
-  for (const dir of (variable("PATH") ?? "").split(delimiter)) {
-    if (!localPath(dir)) continue;
-    dirs.add(dir);
-    dirs.add(cached(dir));
+  if (sdk && localPath(sdk)) add(join(sdk, "bin"));
+  if (flutter && localPath(flutter)) add(cached(join(flutter, "bin")));
+  const pathEntries = (variable("PATH") ?? "").split(delimiter).filter(localPath);
+  for (const dir of pathEntries) {
+    add(dir);
+    add(cached(dir));
   }
+  const fvm = variable("FVM_HOME");
+  if (fvm && localPath(fvm)) add(cached(join(fvm, "default", "bin")));
+  const scoop = variable("SCOOP");
+  if (scoop && localPath(scoop)) {
+    add(join(scoop, "apps", "dart", "current", "bin"));
+    add(cached(join(scoop, "apps", "flutter", "current", "bin")));
+  }
+  const localAppData = variable("LOCALAPPDATA");
+  if (localAppData && localPath(localAppData)) {
+    add(cached(join(localAppData, "Flutter", "bin")));
+    add(cached(join(localAppData, "Programs", "Flutter", "bin")));
+  }
+  for (const home of [variable("USERPROFILE"), variable("HOME")]) {
+    if (!home || !localPath(home)) continue;
+    add(cached(join(home, "fvm", "default", "bin")));
+    add(join(home, "scoop", "apps", "dart", "current", "bin"));
+    add(cached(join(home, "scoop", "apps", "flutter", "current", "bin")));
+    add(cached(join(home, "flutter", "bin")));
+    add(cached(join(home, "development", "flutter", "bin")));
+    add(cached(join(home, "snap", "flutter", "common", "flutter", "bin")));
+  }
+  if (process.platform === "darwin") {
+    if (pathEntries.includes("/opt/homebrew/bin")) {
+      add("/opt/homebrew/opt/dart/libexec/bin");
+      add(cached("/opt/homebrew/Caskroom/flutter/latest/flutter/bin"));
+    }
+    if (pathEntries.includes("/usr/local/bin")) add("/usr/local/opt/dart/libexec/bin");
+  } else if (process.platform === "linux" && pathEntries.includes("/usr/bin")) {
+    add("/usr/lib/dart/bin");
+  }
+  if (packsRoot && localPath(packsRoot)) add(join(packsRoot, "dart", "dart", "bin"));
   return dirs;
 }
 
@@ -58,19 +93,68 @@ async function sdkCommand(dir: string) {
   }
 }
 
-export async function dartServer(env: NodeJS.ProcessEnv): Promise<InstalledLspServer | undefined> {
-  for (const dir of candidates(env)) {
+async function dartSdkVersion(command: string) {
+  try {
+    const raw = await readFile(join(dirname(dirname(command)), "version"), "utf8");
+    const version = raw.split(/\r?\n/, 1)[0]?.trim();
+    if (
+      version &&
+      version.length <= maxSdkVersionLength &&
+      /^[0-9][0-9a-zA-Z.+_-]{0,63}$/.test(version)
+    )
+      return version;
+  } catch {
+    // 最小测试夹具可能未附带 version 文件，不阻塞已确认完整的原生二进制与快照。
+  }
+  return undefined;
+}
+
+function createDartServer(command: string): InstalledLspServer {
+  return {
+    id: "dart",
+    command,
+    args: ["language-server", "--protocol=lsp"],
+    extensions: { ".dart": "dart" },
+    reuse: false,
+    environment: { DART_SUPPRESS_ANALYTICS: "true", FLUTTER_SUPPRESS_ANALYTICS: "true" },
+    initializationOptions: { onlyAnalyzeProjectsWithOpenFiles: true },
+    settings: { dart: {} },
+  };
+}
+
+export async function probeDartServer(
+  packsRoot: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{
+  status: { id: "dart"; packInstalled: boolean; sdkVersion?: string };
+  server: InstalledLspServer | undefined;
+}> {
+  for (const dir of candidates(env, packsRoot)) {
     const command = await sdkCommand(dir).catch(() => undefined);
     if (!command) continue;
+    const sdkVersion = await dartSdkVersion(command);
     return {
-      id: "dart",
-      command,
-      args: ["language-server", "--protocol=lsp"],
-      extensions: { ".dart": "dart" },
-      reuse: false,
-      environment: { DART_SUPPRESS_ANALYTICS: "true", FLUTTER_SUPPRESS_ANALYTICS: "true" },
-      initializationOptions: { onlyAnalyzeProjectsWithOpenFiles: true },
-      settings: { dart: {} },
+      status: {
+        id: "dart" as const,
+        packInstalled: true,
+        ...(sdkVersion ? { sdkVersion } : {}),
+      },
+      server: createDartServer(command),
     };
   }
+  return {
+    status: { id: "dart" as const, packInstalled: false },
+    server: undefined,
+  };
+}
+
+export async function dartServer(
+  env: NodeJS.ProcessEnv,
+  packsRoot?: string,
+): Promise<InstalledLspServer | undefined> {
+  for (const dir of candidates(env, packsRoot)) {
+    const command = await sdkCommand(dir).catch(() => undefined);
+    if (command) return createDartServer(command);
+  }
+  return undefined;
 }

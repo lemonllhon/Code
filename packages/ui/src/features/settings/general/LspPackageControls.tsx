@@ -24,6 +24,13 @@ const packages = {
     archive: "csharp-ls.0.28.0.nupkg",
     license: "LICENSE",
   },
+  dart: {
+    pack: "Dart Language Server",
+    sdk: "Dart / Flutter SDK",
+    source: "Google Dart SDK 3.14.3",
+    archive: "dartsdk-<platform>-<arch>-release.zip",
+    license: "LICENSE",
+  },
 } satisfies Record<LspOptionalId, Record<string, string>>;
 
 const icons = {
@@ -52,9 +59,10 @@ export function LspPackageControls({
     intl.formatMessage({ id: `settings.lsp.${key}` }, { pack, source, archive, license });
   if (packInstalled === undefined)
     return <p className="text-ui-sm text-foreground-subtle">{message("unknownPackage")}</p>;
+  const singleSdkPack = id === "dart";
   const actions: (keyof typeof icons)[] = [];
   if (!packInstalled && !managed) actions.push("install");
-  if (!sdkVersion) actions.push("dependency");
+  if (!sdkVersion && !singleSdkPack) actions.push("dependency");
   if (managed) actions.push("update", "uninstall");
   if (!packInstalled || managed) actions.push("import");
   function run(action: keyof typeof icons) {
@@ -81,10 +89,14 @@ export function LspPackageControls({
           {packInstalled ? ` · ${message(managed ? "managed" : "external")}` : null}
         </span>
         <span>
-          {sdk} · {sdkVersion || message("missingSdk")}
+          {sdk} ·{" "}
+          {sdkVersion ||
+            (singleSdkPack && packInstalled ? message("available") : message("missingSdk"))}
         </span>
       </div>
-      {!sdkVersion ? <p>{message("dependencySource")}</p> : null}
+      {!sdkVersion && !(singleSdkPack && packInstalled) ? (
+        <p>{message("dependencySource")}</p>
+      ) : null}
       {actions.length ? (
         <div className="flex flex-wrap gap-2">
           {actions.map((action) => {
@@ -93,7 +105,11 @@ export function LspPackageControls({
             return (
               <TooltipButton
                 key={action}
-                hint={action === "import" ? message("offlineFiles") : undefined}
+                hint={
+                  action === "import"
+                    ? message(singleSdkPack ? "offlineArchiveOnly" : "offlineFiles")
+                    : undefined
+                }
                 size="sm"
                 variant="outline"
                 className="min-h-8 min-w-0 max-w-full rounded-lg whitespace-normal text-foreground"

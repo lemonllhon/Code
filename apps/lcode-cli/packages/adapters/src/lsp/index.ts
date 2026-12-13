@@ -28,6 +28,7 @@ const changed = () =>
 
 type Job = {
   request: LspQuery;
+  serverId: string;
   signal: AbortSignal;
   resolve: (value: LspResult) => void;
   reject: (error: unknown) => void;
@@ -74,7 +75,7 @@ class ServerSlot {
     this.flights.clear();
   }
 
-  query(request: LspQuery, external?: AbortSignal): Promise<LspResult> {
+  query(request: LspQuery, external?: AbortSignal, serverId = this.server.id): Promise<LspResult> {
     external?.throwIfAborted();
     if (this.waiterCount >= MAX_WAITING + 1) return Promise.reject(busy());
     const key = JSON.stringify([
@@ -88,7 +89,7 @@ class ServerSlot {
     let flight = this.flights.get(key);
     if (!flight) {
       const controller = new AbortController();
-      const promise = this.enqueue(request, controller.signal);
+      const promise = this.enqueue(request, controller.signal, serverId);
       flight = { controller, promise, waiters: 0 };
       this.flights.set(key, flight);
     }
@@ -125,7 +126,7 @@ class ServerSlot {
     });
   }
 
-  private enqueue(request: LspQuery, external: AbortSignal): Promise<LspResult> {
+  private enqueue(request: LspQuery, external: AbortSignal, serverId: string): Promise<LspResult> {
     if (this.queue.length >= MAX_WAITING) return Promise.reject(busy());
     const signals = [this.stopped.signal, AbortSignal.timeout(TOOL_MS)];
     if (external) signals.push(external);
@@ -137,6 +138,7 @@ class ServerSlot {
     return new Promise((resolve, reject) => {
       const job: Job = {
         request,
+        serverId,
         signal,
         resolve,
         reject,
@@ -182,7 +184,7 @@ class ServerSlot {
       .then(job.resolve, job.reject);
   }
 
-  private async run({ request, signal }: Job): Promise<LspResult> {
+  private async run({ request, serverId, signal }: Job): Promise<LspResult> {
     const generation = this.generation;
     const source = await readSource(request, signal, this.trustedRoot);
     if (this.loadedGeneration !== generation || this.connection?.failure) await this.disconnect();
@@ -205,12 +207,16 @@ class ServerSlot {
         signal.throwIfAborted();
         if (generation !== this.generation) throw changed();
         if (this.connection.failure) throw this.connection.failure;
-        this.connection.releaseRegistration ??= this.onLspConnection?.({
-          root: source.root,
-          serverId: this.server.id,
-          workspaceIdentity: request.workspaceIdentity?.trim() || undefined,
-          remoteSessionId: request.remoteSessionId,
-        });
+        const workspaceIdentity = request.workspaceIdentity?.trim() || undefined;
+        const regKey = JSON.stringify([serverId, workspaceIdentity, request.remoteSessionId]);
+        this.connection.registerServer(regKey, () =>
+          this.onLspConnection?.({
+            root: source.root,
+            serverId,
+            workspaceIdentity,
+            remoteSessionId: request.remoteSessionId,
+          }),
+        );
         const output = await queryDocument(
           this.connection,
           this.capabilities,
@@ -289,14 +295,24 @@ export function createLspManager(
 ): LspManager {
   const slots = new Map<string, ServerSlot>();
   const providers = new Map<string, InstalledLspServer>();
+  const slotServers = new Map<string, InstalledLspServer>();
   const ids = new Set<string>();
   for (const server of servers) {
     if (!isAbsolute(server.command) || ids.has(server.id)) throw unavailable();
     ids.add(server.id);
-    for (const extension of Object.keys(server.extensions)) {
+    const slotKey = server.slotId ?? server.id;
+    const existing = slotServers.get(slotKey);
+    const merged = existing ? { ...existing.extensions } : {};
+    for (const [extension, languageId] of Object.entries(server.extensions)) {
       if (providers.has(extension)) throw unavailable();
       providers.set(extension, server);
+      merged[extension] = languageId;
     }
+    slotServers.set(slotKey, {
+      ...(existing ?? server),
+      extensions: merged,
+      inferredExtensions: server.inferredExtensions ?? merged,
+    });
   }
   let closed = false;
   let invalidationCount = 0;
@@ -312,9 +328,11 @@ export function createLspManager(
       if (trustedRootFor && !trustedRoot)
         throw new LspError("permission_denied", "The workspace root is not trusted.");
       if (!server || !isAbsolute(request.workspaceRoot)) throw unavailable();
+      const slotKey = server.slotId ?? server.id;
+      const slotServer = slotServers.get(slotKey)!;
       const beforeResolve = invalidationCount;
-      const serverRoot = server.projectRootMode
-        ? await resolveServerProjectRoot(root, request.filePath, server)
+      const serverRoot = slotServer.projectRootMode
+        ? await resolveServerProjectRoot(root, request.filePath, slotServer)
         : root;
       if (beforeResolve !== invalidationCount) throw changed();
       const key = JSON.stringify([
@@ -322,7 +340,7 @@ export function createLspManager(
         root,
         serverRoot,
         request.remoteSessionId,
-        server.id,
+        slotKey,
       ]);
       for (;;) {
         options?.signal?.throwIfAborted();
@@ -332,7 +350,7 @@ export function createLspManager(
           await remove(key, current);
           continue;
         }
-        if (current) return current.query(request, options?.signal);
+        if (current) return current.query(request, options?.signal, server.id);
         if (slots.size >= MAX_SERVERS) {
           const victim = [...slots]
             .filter(([, slot]) => slot.idle)
@@ -342,7 +360,7 @@ export function createLspManager(
           continue;
         }
         const slot = new ServerSlot(
-          server,
+          slotServer,
           root,
           serverRoot,
           trustedRoot,
@@ -354,7 +372,7 @@ export function createLspManager(
           onStderr,
         );
         slots.set(key, slot);
-        return slot.query(request, options?.signal);
+        return slot.query(request, options?.signal, server.id);
       }
     },
     invalidate(workspaceRoot) {

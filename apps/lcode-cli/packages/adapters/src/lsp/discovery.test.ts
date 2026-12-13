@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { createLspManager } from "./index.js";
 import { createLiveUserLsp, inspectUserLsp, loadUserLsp } from "./public.js";
 
 test("status distinguishes explicit, disabled, conflicting and missing services without disclosing commands", async (t) => {
@@ -48,10 +49,106 @@ test("status distinguishes explicit, disabled, conflicting and missing services 
   assert.deepEqual(manager.extensionsFor(root), [".ts"]);
   await manager.close();
   const automatic = await save({ servers: undefined });
-  assert.equal(automatic.length, 10);
+  assert.equal(automatic.length, 11);
+  assert.ok(automatic.some((item) => item.id === "react"));
   for (const id of ["jdtls", "csharp-ls", "gopls", "dart"])
     assert.equal(automatic.find((item) => item.id === id)?.status, "missing");
   await assert.rejects(inspectUserLsp(".", env));
+});
+
+test("built-in react and typescript toggle independently while sharing one tsserver slot", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-react-slot-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const env = { LCODE_DATA_BASE_DIR: root };
+  const configDir = join(root, ".lcode", "cli");
+  await mkdir(configDir, { recursive: true });
+  const saveDisabled = async (disabledServers: string[]) => {
+    await writeFile(
+      join(configDir, "config.json"),
+      JSON.stringify({ lsp: { enabled: true, trustedRoots: [root], disabledServers } }),
+    );
+    return loadUserLsp({ env });
+  };
+  const onlyTs = await saveDisabled(["react"]);
+  assert.ok(onlyTs);
+  assert.ok(onlyTs.extensionsFor(root).includes(".ts"));
+  assert.ok(!onlyTs.extensionsFor(root).includes(".tsx"));
+  assert.ok(!onlyTs.extensionsFor(root).includes(".jsx"));
+  await onlyTs.close();
+
+  const onlyReact = await saveDisabled(["typescript"]);
+  assert.ok(onlyReact);
+  assert.ok(onlyReact.extensionsFor(root).includes(".tsx"));
+  assert.ok(onlyReact.extensionsFor(root).includes(".jsx"));
+  assert.ok(!onlyReact.extensionsFor(root).includes(".ts"));
+  await onlyReact.close();
+
+  const counterPath = join(root, "spawns.txt");
+  const mockServer = join(root, "mock-tsserver.js");
+  await writeFile(
+    mockServer,
+    `
+const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(counterPath)}, "1");
+let buf = Buffer.alloc(0);
+function send(msg) {
+  const body = JSON.stringify({ jsonrpc: "2.0", ...msg });
+  process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
+}
+process.stdin.on("data", (chunk) => {
+  buf = Buffer.concat([buf, chunk]);
+  for (;;) {
+    const at = buf.indexOf("\\r\\n\\r\\n");
+    if (at < 0) return;
+    const len = Number(buf.subarray(0, at).toString().split(":")[1]);
+    if (buf.length < at + 4 + len) return;
+    const msg = JSON.parse(buf.subarray(at + 4, at + 4 + len));
+    buf = buf.subarray(at + 4 + len);
+    if (msg.method === "initialize") send({ id: msg.id, result: { capabilities: { textDocumentSync: 1, hoverProvider: true } } });
+    else if (msg.method === "textDocument/hover") send({ id: msg.id, result: { contents: "ok" } });
+    else if (msg.method === "shutdown") send({ id: msg.id, result: null });
+    else if (msg.method === "exit") process.exit(0);
+  }
+});
+`,
+  );
+  await writeFile(join(root, "App.tsx"), "export const App = () => <div />;");
+  await writeFile(join(root, "util.ts"), "export const x = 1;");
+  const active = new Set<string>();
+  const shared = {
+    slotId: "tsserver",
+    command: process.execPath,
+    args: [mockServer],
+  };
+  const manager = createLspManager(
+    [
+      { id: "typescript", ...shared, extensions: { ".ts": "typescript" } },
+      { id: "react", ...shared, extensions: { ".tsx": "typescriptreact" } },
+    ],
+    undefined,
+    () => false,
+    ({ serverId }) => {
+      active.add(serverId);
+      return () => active.delete(serverId);
+    },
+  );
+  await manager.query({
+    workspaceRoot: root,
+    filePath: join(root, "App.tsx"),
+    operation: "hover",
+    position: { line: 0, character: 13 },
+  });
+  assert.deepEqual([...active], ["react"]);
+  await manager.query({
+    workspaceRoot: root,
+    filePath: join(root, "util.ts"),
+    operation: "hover",
+    position: { line: 0, character: 13 },
+  });
+  assert.deepEqual([...active].sort(), ["react", "typescript"]);
+  assert.equal((await import("node:fs/promises").then((f) => f.readFile(counterPath, "utf8"))).length, 1);
+  await manager.close();
+  assert.equal(active.size, 0);
 });
 
 test("automatic switches are strict, profile-scoped and independent of trust and enablement", async (t) => {

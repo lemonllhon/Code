@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import type { LspOptionalId } from "@lcode/shared";
+import { probeDartServer } from "./dart.js";
 import type { InstalledLspServer } from "./server.js";
 
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -333,7 +334,7 @@ export async function probeOptionalServers(
   env: NodeJS.ProcessEnv,
   mode: "status" | "load",
 ) {
-  async function probe(id: LspOptionalId) {
+  async function probe(id: Exclude<LspOptionalId, "dart">) {
     const java = id === "jdtls";
     const pack = await (
       java
@@ -350,7 +351,9 @@ export async function probeOptionalServers(
       server: pack && sdk ? pack(sdk) : undefined,
     };
   }
-  const results = isAbsolute(root) ? await Promise.all([probe("jdtls"), probe("csharp-ls")]) : [];
+  const results = isAbsolute(root)
+    ? await Promise.all([probe("jdtls"), probe("csharp-ls"), probeDartServer(root, env)])
+    : [];
   return {
     status: results.map(({ status }) => status),
     servers: results.flatMap(({ server }) => (server ? [server] : [])),

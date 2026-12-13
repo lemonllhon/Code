@@ -30,18 +30,25 @@ test("SDK pins cover both CPU architectures and supported desktop systems", () =
     for (const arch of ["x64", "arm64"] as const) {
       const java = sdkArchive("jdtls", platform, arch, false)!;
       const cs = sdkArchive("csharp-ls", platform, arch, false)!;
+      const dart = sdkArchive("dart", platform, arch, false)!;
       assert.equal(new URL(java.url).hostname, "cdn.azul.com");
       assert.match(java.hash, /^[a-f0-9]{64}$/);
       assert.equal(new URL(cs.url).hostname, "builds.dotnet.microsoft.com");
       assert.match(cs.hash, /^[a-f0-9]{128}$/);
+      assert.equal(new URL(dart.url).hostname, "storage.googleapis.com");
+      assert.match(dart.hash, /^[a-f0-9]{64}$/);
+      assert.equal(dart.url.endsWith("-release.zip"), true);
       assert.equal(java.url.endsWith(".zip"), platform === "win32");
       assert.equal(cs.url.endsWith(".zip"), platform === "win32");
-      if (platform === "linux")
+      if (platform === "linux") {
         for (const id of ["jdtls", "csharp-ls"] as const)
           assert.match(sdkArchive(id, platform, arch, true)!.url, /musl/);
+        assert.equal(sdkArchive("dart", platform, arch, true), undefined);
+      }
     }
   assert.equal(sdkArchive("jdtls", "freebsd", "x64", false), undefined);
   assert.equal(sdkArchive("csharp-ls", "linux", "ia32", false), undefined);
+  assert.equal(sdkArchive("dart", "freebsd", "x64", false), undefined);
 });
 
 test("reject damaged inputs before publishing; hold the per-profile lease only while installing", async (t) => {
@@ -111,4 +118,14 @@ test("uninstall rolls back a failed configuration write and keeps other packages
   assert.equal(await installLspPackage(base, request, commit), undefined);
   assert.equal(await managedPack(base, request.id), false);
   assert.deepEqual((await readdir(base)).sort(), ["csharp", "java", "runtimes"]);
+
+  const dartTarget = join(base, "dart", "dart");
+  await mkdir(dartTarget, { recursive: true });
+  await writeFile(
+    join(dartTarget, ".lcode-install.json"),
+    JSON.stringify({ owner: "lcode", name: "dart" }),
+  );
+  assert.equal(await managedPack(base, "dart"), true);
+  assert.equal(await installLspPackage(base, { ...request, id: "dart" }, commit), undefined);
+  assert.equal(await managedPack(base, "dart"), false);
 });

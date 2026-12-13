@@ -1,10 +1,10 @@
-# JDT LS 和 csharp-ls 离线包
+# JDT LS、csharp-ls 与 Dart SDK 可选语言包
 
 沿用[语义导航](lsp-navigation.md)的信任与生命周期。可选包和 SDK 不进入默认安装包。每台实际执行查询的设备都要单独准备；本机安装不能替代远端。用户显式配置 `lsp.servers` 时不发现任何可选包。
 
 ## 桌面安装
 
-仅[本机设置](lsp-settings.md)接受明确点击，不从状态查询、CLI 导航、项目或远程自动安装。Host 按固定平台/架构下载官方归档，核对内置摘要后才解压。离线导入只接收相同的原始归档并校验；保留源和许可。优先使用兼容的系统工具链，否则查找 `~/.lcode/language-servers/runtimes/jdk`（macOS 为其下 `Contents/Home`）或 `runtimes/dotnet`。由 LCode 安装的 SDK 仅供语言服务使用，不要求管理员权限，不运行安装脚本，不修改 PATH、环境变量或项目文件。
+仅[本机设置](lsp-settings.md)接受明确点击，不从状态查询、CLI 导航、项目或远程自动安装。Host 按固定平台/架构下载官方归档，核对内置摘要后才解压。离线导入只接收相同的原始归档并校验；保留源和许可。优先使用兼容的系统工具链，否则查找 `~/.lcode/language-servers/runtimes/jdk`（macOS 为其下 `Contents/Home`）、`runtimes/dotnet` 或 `~/.lcode/language-servers/dart/dart`。由 LCode 安装的 SDK 仅供语言服务使用，不要求管理员权限，不运行安装脚本，不修改 PATH、环境变量或项目文件。
 
 安装以当前用户语言包目录为互斥范围；同一时间只接收一次变更。下载与暂存不持有配置文件锁；发布时拒绝目录链接、未知来源的既有目录和不兼容配置。更新固定到本版指定的包，替换失败恢复旧包；卸载需确认，保留系统及私有工具链。验证网络失败、摘要错误、重入、目录冲突、临时文件清理和平台选择。只读探测分别报告包是否完整、SDK 版本及是否为托管安装，不暴露程序路径。
 
@@ -12,12 +12,13 @@
 
 在制备机下载下列原始文件到同一输入目录，只需要所选语言的文件。桌面「离线导入」选择此目录，依赖仍单独安装。制备脚本不联网，使用 Node 24、`tar` 和（非 Windows 制备 C# 时）`unzip`；Windows 使用系统 `tar.exe`。归档、版本、许可证和 SHA-256 固定在 `packages/shared/src/node/lspPacks.ts`，校验不符或制备输出已存在时失败，不覆盖现有安装。
 
-依赖版本固定为 [Azul Zulu OpenJDK 21.54.201 CA](https://api.azul.com/metadata/v1/zulu/packages/?distro_version=21.54.201&java_package_type=jdk&include_fields=sha256_hash,size) 和 [Microsoft .NET SDK 10.0.405](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json)，分别使用 SHA-256、SHA-512。按 Windows、macOS、Linux（含 musl）的 x64/arm64 选择；其他目标不自动安装。仅用户点击时下载，保留归档自带许可。下载上限 512 MiB/文件、15 分钟/文件，解压上限 4 分钟。离线手工放入的非托管目录不允许从页面替换或卸载。
+依赖版本固定为 [Azul Zulu OpenJDK 21.54.201 CA](https://api.azul.com/metadata/v1/zulu/packages/?distro_version=21.54.201&java_package_type=jdk&include_fields=sha256_hash,size)、[Microsoft .NET SDK 10.0.405](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json) 和 [Google Dart SDK 3.14.3](https://dart.dev/get-dart/archive)，分别使用 SHA-256、SHA-512 和 SHA-256。Java 与 C# 按 Windows、macOS、Linux（含 musl）的 x64/arm64 选择；Dart 按官方发布的 Windows、macOS、Linux（glibc）的 x64/arm64 选择（Linux musl 无官方二进制，明确返回 `unsupported`）；其他目标不自动安装。仅用户点击时下载，保留归档自带许可。下载上限 512 MiB/文件、15 分钟/文件，解压上限 4 分钟。离线手工放入的非托管目录不允许从页面替换或卸载。
 
-| 语言 | 官方输入（保留文件名）                                                                                                                                                                                                                       | 目标已有工具链                                                            |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Java | [JDT LS 1.58.0](https://download.eclipse.org/jdtls/milestones/1.58.0/jdt-language-server-1.58.0-202604151538.tar.gz)，[EPL-2.0 许可](https://raw.githubusercontent.com/eclipse-jdtls/eclipse.jdt.ls/v1.58.0/LICENSE)（另存为 `JDT-LICENSE`） | JDK 21 或更高版本                                                         |
-| C#   | [csharp-ls 0.28.0](https://api.nuget.org/v3-flatcontainer/csharp-ls/0.28.0/csharp-ls.0.28.0.nupkg)，[MIT LICENSE](https://raw.githubusercontent.com/razzmatazz/csharp-language-server/72671fc7fa810c158864e72485db68e8b9b25c3d/LICENSE)      | 同一安装中的 .NET 10 SDK 和 Microsoft.NETCore.App 10.0，只有 Runtime 不够 |
+| 语言           | 官方输入（保留文件名）                                                                                                                                                                                                                       | 目标已有工具链                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Java           | [JDT LS 1.58.0](https://download.eclipse.org/jdtls/milestones/1.58.0/jdt-language-server-1.58.0-202604151538.tar.gz)，[EPL-2.0 许可](https://raw.githubusercontent.com/eclipse-jdtls/eclipse.jdt.ls/v1.58.0/LICENSE)（另存为 `JDT-LICENSE`） | JDK 21 或更高版本                                                         |
+| C#             | [csharp-ls 0.28.0](https://api.nuget.org/v3-flatcontainer/csharp-ls/0.28.0/csharp-ls.0.28.0.nupkg)，[MIT LICENSE](https://raw.githubusercontent.com/razzmatazz/csharp-language-server/72671fc7fa810c158864e72485db68e8b9b25c3d/LICENSE)      | 同一安装中的 .NET 10 SDK 和 Microsoft.NETCore.App 10.0，只有 Runtime 不够 |
+| Dart / Flutter | `dartsdk-<windows\|macos\|linux>-<x64\|arm64>-release.zip`（Google Dart SDK 3.14.3，归档内置 `dart-sdk/LICENSE` 与 `language-server` 快照）                                                                                                  | 独立 Dart SDK 或含缓存 Dart SDK 的 Flutter SDK（缺省可由一键安装托管）    |
 
 ```sh
 node scripts/optional-lsp/prepare.mjs all ./downloads ./language-servers

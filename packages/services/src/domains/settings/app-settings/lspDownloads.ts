@@ -41,6 +41,16 @@ const sdkHashes = {
   ],
 } as const;
 
+// Google Dart Stable SDK 3.14.3 (SHA-256); Linux musl 无官方二进制。
+const dartHashes = {
+  "windows-x64": "a8928d3f81fe5cb6eb5ef6769a9576b944f5ae0d5a25245d31c1e53dde58c12a",
+  "windows-arm64": "57a47beca98433d1714624ccf0734738d1ed2bba38f26c4d1694bcae790eed23",
+  "macos-x64": "13bc4393aa43429b98ba55aad0733bd4d71f2229d3e5db4b9c00988d312e62f5",
+  "macos-arm64": "882db27e5f76ab2f7a40dee36884543bd6a5a26bf85d355387ff25ab74ee7844",
+  "linux-x64": "648ebde962aab334099dcb5f9bbbce7c58e7b89a343ae8b28290c9723bfabe02",
+  "linux-arm64": "d461797668f5445d28ef31f2d500ad851498ddef75a180cb3deca5e7a2df6e9a",
+} as const;
+
 export function sdkArchive(
   id: LspOptionalId,
   platform: NodeJS.Platform,
@@ -48,6 +58,23 @@ export function sdkArchive(
   musl: boolean,
 ) {
   if (arch !== "x64" && arch !== "arm64") return;
+  if (id === "dart") {
+    if (musl) return;
+    const dartOs =
+      platform === "win32"
+        ? "windows"
+        : platform === "darwin"
+          ? "macos"
+          : platform === "linux"
+            ? "linux"
+            : undefined;
+    if (!dartOs) return;
+    const target = `${dartOs}-${arch}` as const;
+    return {
+      url: `https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.3/sdk/dartsdk-${target}-release.zip`,
+      hash: dartHashes[target],
+    };
+  }
   const os =
     platform === "win32"
       ? "win"

@@ -1,5 +1,11 @@
 import { RefreshCw, RotateCw } from "lucide-react";
-import { lspManagedIdSchema, type LspManagedId, type LspSettingsSnapshot } from "@lcode/shared";
+import {
+  lspManagedIdSchema,
+  lspOptionalIdSchema,
+  type LspManagedId,
+  type LspOptionalId,
+  type LspSettingsSnapshot,
+} from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Switch } from "@/components/ui/switch.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
@@ -24,6 +30,7 @@ type Settings = ReturnType<typeof useLspSettings>;
 type Server = NonNullable<LspSettingsSnapshot["servers"]>[number];
 const languages: Record<LspManagedId, string> = {
   typescript: "TypeScript / JavaScript",
+  react: "React (JSX / TSX)",
   basedpyright: "Python",
   vue: "Vue",
   phpantom: "PHP",
@@ -34,6 +41,8 @@ const languages: Record<LspManagedId, string> = {
   jdtls: "Java",
   "csharp-ls": "C#",
 };
+const isOptionalServer = (id: LspManagedId): id is LspOptionalId =>
+  (lspOptionalIdSchema.options as readonly string[]).includes(id);
 
 export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
   const { intl } = useLCodeIntl();
@@ -210,9 +219,7 @@ function ServerGroups({ servers, settings }: { servers: Server[]; settings: Sett
   return (
     <>
       {(["builtIn", "optional"] as const).map((group) => {
-        const entries = known.filter(
-          ({ id }) => (id === "jdtls" || id === "csharp-ls") === (group === "optional"),
-        );
+        const entries = known.filter(({ id }) => isOptionalServer(id) === (group === "optional"));
         if (!entries.length) return null;
         return (
           <section key={group} className="space-y-2.5">
@@ -226,7 +233,7 @@ function ServerGroups({ servers, settings }: { servers: Server[]; settings: Sett
               <ul className="divide-y divide-border/70" aria-label={message(group)}>
                 {entries.map((server) => {
                   const { id, status, detail } = server;
-                  const optional = id === "jdtls" || id === "csharp-ls";
+                  const optional = isOptionalServer(id);
                   // CLI 的 missing 也包含仅缺语言包的情况，不能把已检测到的 SDK 显示为缺失。
                   const missingPack =
                     optional && server.packInstalled === false && status === "missing";
@@ -250,11 +257,7 @@ function ServerGroups({ servers, settings }: { servers: Server[]; settings: Sett
                             <StatusDot tone={tone} />
                             <span>
                               {message(missingPack ? "notInstalled" : status)}
-                              {id === "dart" && status === "missing"
-                                ? ` · ${message("missingDart")}`
-                                : !optional && detail
-                                  ? ` · ${detail}`
-                                  : null}
+                              {!optional && detail ? ` · ${detail}` : null}
                             </span>
                           </span>
                         </div>

@@ -119,11 +119,12 @@ export async function openInferredProject(
 ) {
   const reasons: Coverage = new Set();
   const budget = { remainingBytes: MAX_BYTES };
+  const extensions = server.inferredExtensions ?? server.extensions;
   let attempted = 0;
   for await (const filePath of candidates(
     root,
     fileURLToPath(uri),
-    server.extensions,
+    extensions,
     reasons,
     signal,
   )) {
@@ -149,7 +150,7 @@ export async function openInferredProject(
     signal.throwIfAborted();
     open({
       uri: document.uri,
-      languageId: server.extensions[extname(filePath).toLowerCase()]!,
+      languageId: extensions[extname(filePath).toLowerCase()]!,
       text: document.text,
     });
   }

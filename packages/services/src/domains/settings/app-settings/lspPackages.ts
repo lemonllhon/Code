@@ -30,8 +30,12 @@ async function cleanup(path: string) {
     log.warn(undefined, "Could not remove temporary language server files");
   }
 }
-const packFor = (id: LspOptionalId) => (id === "jdtls" ? "java" : "csharp");
+const packFor = (id: LspOptionalId) =>
+  id === "jdtls" ? "java" : id === "csharp-ls" ? "csharp" : "dart";
 const packPath = (base: string, id: LspOptionalId) => join(base, packFor(id), id);
+const isMusl = () =>
+  process.platform === "linux" &&
+  !("glibcVersionRuntime" in (process.report.getReport() as { header: object }).header);
 const statIfPresent = (path: string) =>
   lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
@@ -79,8 +83,51 @@ async function extract(archive: string, folder: string, zip: boolean) {
   await promisify(execFile)(command, args, { windowsHide: true, timeout: 240_000, cwd: folder });
 }
 
+async function stageDart(stage: string, request: Request) {
+  const source = sdkArchive("dart", process.platform, process.arch, isMusl());
+  if (!source) throw new LspInstallError("unsupported");
+  const archiveName = source.url.slice(source.url.lastIndexOf("/") + 1);
+  const local =
+    request.action === "import" ? { name: archiveName, directory: request.directory } : undefined;
+  const archive = join(stage, archiveName);
+  const files = join(stage, "payload");
+  await verifiedFile(archive, source, local);
+  await extract(archive, files, true);
+  const exe = process.platform === "win32" ? ".exe" : "";
+  for (const folder of [join(files, "dart-sdk"), files]) {
+    if (!(await checkDirectory(folder))) continue;
+    const hasBin = (await statIfPresent(join(folder, "bin", "dart" + exe)))?.isFile();
+    const snapshots = join(folder, "bin", "snapshots");
+    const hasSnapshot =
+      (await statIfPresent(join(snapshots, "analysis_server.dart.snapshot")))?.isFile() ||
+      (await statIfPresent(join(snapshots, "analysis_server_aot.dart.snapshot")))?.isFile();
+    const hasLicense = (await statIfPresent(join(folder, "LICENSE")))?.isFile();
+    if (hasBin && hasSnapshot && hasLicense) {
+      await writeFile(
+        join(folder, "source.json"),
+        JSON.stringify(
+          {
+            name: "dart",
+            version: "3.14.3",
+            archive: archiveName,
+            url: source.url,
+            sha256: source.hash,
+            license: "BSD-3-Clause",
+            licenseFile: "LICENSE",
+          },
+          null,
+          2,
+        ) + "\n",
+      );
+      return folder;
+    }
+  }
+  throw new LspInstallError("invalidArchive");
+}
+
 async function stagePack(stage: string, request: Request) {
-  const pack = lspPacks[packFor(request.id)];
+  if (request.id === "dart") return stageDart(stage, request);
+  const pack = lspPacks[request.id === "jdtls" ? "java" : "csharp"];
   const archive = join(stage, pack.archive);
   const local = (name: string) =>
     request.action === "import" ? { name, directory: request.directory } : undefined;
@@ -105,10 +152,7 @@ async function stagePack(stage: string, request: Request) {
 }
 
 async function stageSdk(stage: string, id: LspOptionalId) {
-  const musl =
-    process.platform === "linux" &&
-    !("glibcVersionRuntime" in (process.report.getReport() as { header: object }).header);
-  const source = sdkArchive(id, process.platform, process.arch, musl);
+  const source = sdkArchive(id, process.platform, process.arch, isMusl());
   if (!source) throw new LspInstallError("unsupported");
   const zip = source.url.endsWith(".zip");
   const archive = join(stage, zip ? "sdk.zip" : "sdk.tar.gz");
@@ -153,7 +197,7 @@ async function changePackage(
   publish: Parameters<PackageInstaller>[2],
 ): Result {
   const { id, action } = request;
-  const sdk = action === "dependency";
+  const sdk = action === "dependency" && id !== "dart";
   const name = sdk ? (id === "jdtls" ? "jdk" : "dotnet") : id;
   const target = sdk ? join(base, "runtimes", name) : packPath(base, id);
   const parent = dirname(target);

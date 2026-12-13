@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, parse, relative } from "node:path";
 import { test, type TestContext } from "node:test";
-import { dartServer } from "./dart.js";
+import { dartServer, probeDartServer } from "./dart.js";
 import { createLspManager } from "./index.js";
 import { createLiveUserLsp, inspectUserLsp, loadUserLsp } from "./public.js";
 
@@ -107,11 +107,17 @@ test("Dart follows exact user trust, automatic switches, reload and explicit rep
   await save();
   const absent = await status();
   assert.equal(absent?.status, "missing");
+  assert.equal(absent?.packInstalled, false);
   assert.match(absent?.detail ?? "", /Dart SDK/);
   assert.ok(!live.extensionsFor(project).includes(".dart"));
   await fakeSdk(sdk);
   await save({}, "sdk-added");
-  assert.deepEqual(await status(), { id: "dart", switchedOff: false, status: "available" });
+  assert.deepEqual(await status(), {
+    id: "dart",
+    packInstalled: true,
+    switchedOff: false,
+    status: "available",
+  });
   assert.ok(live.extensionsFor(project).includes(".dart"));
   const nested = join(project, "lib");
   assert.equal((await status(nested))?.status, "untrusted");
@@ -126,7 +132,12 @@ test("Dart follows exact user trust, automatic switches, reload and explicit rep
     { code: "permission_denied" },
   );
   await save({ disabledServers: ["dart"] });
-  assert.deepEqual(await status(), { id: "dart", switchedOff: true, status: "disabled" });
+  assert.deepEqual(await status(), {
+    id: "dart",
+    packInstalled: true,
+    switchedOff: true,
+    status: "disabled",
+  });
   assert.ok(!live.extensionsFor(project).includes(".dart"));
   await save({ enabled: false });
   assert.equal((await status())?.status, "disabled");
@@ -134,6 +145,40 @@ test("Dart follows exact user trust, automatic switches, reload and explicit rep
   await save({ servers: [] });
   assert.equal(await status(), undefined);
   assert.equal(await loadUserLsp({ env }), undefined);
+});
+
+test("Dart probes FVM, Scoop and managed LCode SDK fallback and extracts valid SDK version", async (t) => {
+  const { root, sdk } = await fixture(t);
+  const home = join(root, "home");
+  const packs = join(root, ".lcode", "language-servers");
+  const managedSdk = join(packs, "dart", "dart");
+  const fvmSdk = join(home, "fvm", "default", "bin", "cache", "dart-sdk");
+  const managedCmd = await fakeSdk(managedSdk);
+  await file(join(managedSdk, "version"), "3.14.3\n");
+
+  const fromManaged = await probeDartServer(packs, {});
+  assert.equal(fromManaged.server?.command, managedCmd);
+  assert.deepEqual(fromManaged.status, {
+    id: "dart",
+    packInstalled: true,
+    sdkVersion: "3.14.3",
+  });
+
+  const fvmCmd = await fakeSdk(fvmSdk);
+  await file(join(fvmSdk, "version"), "9".repeat(70));
+  const fromFvm = await probeDartServer(packs, { USERPROFILE: home, HOME: home });
+  assert.equal(fromFvm.server?.command, fvmCmd);
+  assert.deepEqual(fromFvm.status, { id: "dart", packInstalled: true });
+
+  const explicitCmd = await fakeSdk(sdk);
+  await file(join(sdk, "version"), "3.15.0-stable");
+  const fromExplicit = await probeDartServer(packs, {
+    DART_SDK: sdk,
+    USERPROFILE: home,
+    HOME: home,
+  });
+  assert.equal(fromExplicit.server?.command, explicitCmd);
+  assert.equal(fromExplicit.status.sdkVersion, "3.15.0-stable");
 });
 
 const analyzer = String.raw`

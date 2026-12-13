@@ -48,8 +48,6 @@ export const lspZhCN = {
   "settings.lsp.managed": "已安装（托管）",
   "settings.lsp.external": "已安装（非托管）",
   "settings.lsp.missingSdk": "未检测到",
-  "settings.lsp.missingDart":
-    "未检测到 Dart SDK。安装独立的 Dart SDK 或含 Dart 的 Flutter SDK 后刷新。",
   "settings.lsp.autoFetchDependencies": "自动获取项目依赖",
   "settings.lsp.autoFetchScope":
     "仅限本机已授权的 Rust 工作区。优先检查本机缓存，缺少依赖时可能联网。",
@@ -73,6 +71,8 @@ export const lspZhCN = {
   "settings.lsp.uninstallWarning": "将移除当前用户的语言包，保留 SDK 和工作区授权。",
   "settings.lsp.import": "离线导入",
   "settings.lsp.offlineFiles": "离线导入请选择含原始归档 {archive} 和许可文件 {license} 的文件夹。",
+  "settings.lsp.offlineArchiveOnly":
+    "离线导入请选择含官方归档 {archive}（内置 {license}）的文件夹。",
   "settings.lsp.working": "正在处理，请稍候…",
   "settings.lsp.conflict": "配置已在其他位置更改。已刷新，请核对后再操作。",
   "settings.lsp.busy": "另一项操作尚未完成，请稍后重试。",
@@ -154,8 +154,6 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.managed": "Installed (managed)",
   "settings.lsp.external": "Installed (unmanaged)",
   "settings.lsp.missingSdk": "Not detected",
-  "settings.lsp.missingDart":
-    "No Dart SDK detected. Install the standalone Dart SDK or a Flutter SDK that includes Dart, then refresh.",
   "settings.lsp.autoFetchDependencies": "Automatically fetch project dependencies",
   "settings.lsp.autoFetchScope":
     "Only for authorized Rust workspaces on this device. Missing dependencies may require network access.",
@@ -182,6 +180,8 @@ export const lspEnUS: Record<keyof typeof lspZhCN, string> = {
   "settings.lsp.import": "Offline import",
   "settings.lsp.offlineFiles":
     "For offline import, select a folder containing the original archive {archive} and the license file {license}.",
+  "settings.lsp.offlineArchiveOnly":
+    "For offline import, select a folder containing the official archive {archive} (includes {license}).",
   "settings.lsp.working": "Working on this package. Please wait…",
   "settings.lsp.conflict":
     "The configuration changed elsewhere. Review the refreshed settings before trying again.",

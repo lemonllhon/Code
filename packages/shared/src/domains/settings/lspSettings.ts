@@ -8,16 +8,16 @@ const path = z
 export const lspSettingsTargetSchema = z.strictObject({ workspacePath: path });
 const target = lspSettingsTargetSchema.extend({ root: path });
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
-export const lspOptionalIdSchema = z.enum(["jdtls", "csharp-ls"]);
-export const lspManagedIdSchema = z.enum([
+export const lspOptionalIdSchema = /* @__PURE__ */ z.enum(["jdtls", "csharp-ls", "dart"]);
+export const lspManagedIdSchema = /* @__PURE__ */ z.enum([
   "typescript",
+  "react",
   "basedpyright",
   "vue",
   "phpantom",
   "gopls",
   "rust-analyzer",
   "clangd",
-  "dart",
   ...lspOptionalIdSchema.options,
 ]);
 export const lspDisabledServersSchema = z

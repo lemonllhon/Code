@@ -51,6 +51,8 @@ test("status command reads only target LSP settings without disclosing server co
   assert.equal(status.trusted, true);
   assert.equal(status.source, "automatic");
   assert.ok(status.servers.some((item) => item.id === "typescript" && item.status === "available"));
+  assert.ok(status.servers.some((item) => item.id === "react" && item.status === "available"));
+  assert.ok(status.servers.some((item) => item.id === "dart" && item.packInstalled !== undefined));
   const servers = [
     {
       id: "fake",
@@ -127,7 +129,12 @@ test(
       }
     }
     const advertised = await call("lsp", "capabilities");
-    assert.ok(advertised.extensions.includes(".ts") && advertised.extensions.includes(".py"));
+    assert.ok(
+      advertised.extensions.includes(".ts") &&
+        advertised.extensions.includes(".tsx") &&
+        advertised.extensions.includes(".jsx") &&
+        advertised.extensions.includes(".py"),
+    );
     for (const extension of [".php", ".cpp", ".vue"])
       assert.ok(advertised.extensions.includes(extension), extension);
     assert.ok(!advertised.extensions.includes(".cs") && !advertised.extensions.includes(".java"));

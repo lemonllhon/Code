@@ -105,26 +105,27 @@ export async function runLspSettingsCases(t) {
     }
     await panel.getByText("/fixture/canonical-workspace").waitFor();
     const ts = row(panel, "typescript");
+    const react = row(panel, "react");
     const go = row(panel, "gopls");
     const java = row(panel, "jdtls");
     const csharp = row(panel, "csharp-ls");
     const rust = row(panel, "rust-analyzer");
     const dart = row(panel, "dart");
     const dartSwitch = dart.getByRole("switch", { name: "Dart / Flutter" });
+    const reactSwitch = react.getByRole("switch", { name: "React (JSX / TSX)" });
     const auto = autoFetch(panel, english);
     const retry = button(panel, english ? "Retry fetch" : "重试获取");
     await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
-    assert.equal(await panel.getByRole("listitem").count(), 10);
+    assert.equal(await panel.getByRole("listitem").count(), 11);
     assert.equal(await auto.isChecked(), false);
     assert.equal(await auto.isEnabled(), true);
     assert.equal(await retry.count(), 0);
     await checkNoManifest(panel);
-    assert.match(
-      await dart.innerText(),
-      english ? /No Dart SDK.*Flutter SDK/ : /未检测到 Dart SDK.*Flutter SDK/,
-    );
-    assert.equal(await dart.getByRole("button").count(), 0);
+    await dart.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
+    assert.match(await dart.innerText(), /Google Dart SDK 3\.14\.3/);
+    assert.equal(await dart.getByRole("button").count(), 2);
     assert.equal(await dartSwitch.isChecked(), true);
+    assert.equal(await reactSwitch.isChecked(), true);
     assert.doesNotMatch(
       await panel.innerText(),
       /unknown-id|配置服务器|添加服务器|Configure servers|Add server/,
@@ -148,6 +149,12 @@ export async function runLspSettingsCases(t) {
     const grant = button(panel, english ? "Authorize" : "授权");
     await grant.click();
     await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+    await react.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+    await reactSwitch.click();
+    await react.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
+    await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+    await reactSwitch.click();
+    await react.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
     await checkNoManifest(panel);
     await rust.getByRole("switch").click();
     await rust.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
@@ -165,11 +172,11 @@ export async function runLspSettingsCases(t) {
     assert.equal(await goToggle.isChecked(), false);
     await goToggle.click();
     await go.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await dart.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+    await dart.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
     await dartSwitch.click();
-    await dart.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
     assert.equal(await dartSwitch.isChecked(), false);
-    assert.equal(await dart.getByRole("button").count(), 0);
+    await dartSwitch.click();
+    assert.equal(await dartSwitch.isChecked(), true);
     const beforeFetch = await updates(panel);
     const target = { workspacePath: "/fixture/file-project", root: "/fixture/canonical-workspace" };
     await checkWidth(panel);
@@ -269,6 +276,15 @@ export async function runLspSettingsCases(t) {
     await button(csharp, english ? "Offline import" : "离线导入").click();
     await button(csharp, uninstall).waitFor();
     assert.equal(await lastPackage(panel), "csharp-ls:import");
+    assert.equal(await button(dart, dependency).count(), 0);
+    await button(dart, install).click();
+    await dart.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
+    await dart.getByText(/3\.14\.3/).waitFor();
+    assert.equal(await lastPackage(panel), "dart:install");
+    await button(dart, uninstall).click();
+    await confirm(panel, uninstall);
+    await dart.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
+    assert.equal(await lastPackage(panel), "dart:uninstall");
     await button(panel, english ? "Revoke" : "撤销授权").click();
     await grant.waitFor();
     assert.equal(await auto.isChecked(), false);

@@ -11,7 +11,6 @@ import {
   lspStatusSchema,
 } from "@lcode/shared";
 import { getDefaultConfigPath, resolvePath } from "../config/file-config.adapter.js";
-import { dartServer } from "./dart.js";
 import { createLspManager, type InstalledLspServer } from "./index.js";
 import { createLiveLsp, type LiveUserLsp } from "./live.js";
 import { nativeServers } from "./native.js";
@@ -53,22 +52,36 @@ async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServe
   const dist = import.meta.dirname ? resolve(import.meta.dirname, "../../../cli/dist") : __dirname;
   const root = join(dist, "packages", "language-servers");
   const [native, vue] = await Promise.all([nativeServers(root, env), vueServer(root)]);
+  const tsExtensions = {
+    ".ts": "typescript",
+    ".mts": "typescript",
+    ".cts": "typescript",
+    ".js": "javascript",
+    ".mjs": "javascript",
+    ".cjs": "javascript",
+  };
+  const reactExtensions = {
+    ".tsx": "typescriptreact",
+    ".jsx": "javascriptreact",
+  };
+  // React 与 TypeScript / JavaScript 保持独立开关，同时共用同一 tsserver 实例槽与零配置推断范围。
+  const tsServerBase = {
+    slotId: "tsserver",
+    command: process.execPath,
+    args: [join(root, "typescript-language-server", "lib", "cli.mjs"), "--stdio"],
+    tsserverPath: join(root, "typescript", "lib", "tsserver.js"),
+    inferredExtensions: { ...tsExtensions, ...reactExtensions },
+  };
   const candidates: InstalledLspServer[] = [
     {
       id: "typescript",
-      command: process.execPath,
-      args: [join(root, "typescript-language-server", "lib", "cli.mjs"), "--stdio"],
-      tsserverPath: join(root, "typescript", "lib", "tsserver.js"),
-      extensions: {
-        ".ts": "typescript",
-        ".tsx": "typescriptreact",
-        ".mts": "typescript",
-        ".cts": "typescript",
-        ".js": "javascript",
-        ".jsx": "javascriptreact",
-        ".mjs": "javascript",
-        ".cjs": "javascript",
-      },
+      ...tsServerBase,
+      extensions: tsExtensions,
+    },
+    {
+      id: "react",
+      ...tsServerBase,
+      extensions: reactExtensions,
     },
     {
       id: "basedpyright",
@@ -87,13 +100,12 @@ async function bundledServers(env: NodeJS.ProcessEnv): Promise<InstalledLspServe
 
 async function defaultServers(env: NodeJS.ProcessEnv, mode: "load" | "status") {
   const packs = resolve(getDefaultConfigPath(env), "../..", "language-servers");
-  const [bundled, optional, dart] = await Promise.all([
+  const [bundled, optional] = await Promise.all([
     bundledServers(env),
     probeOptionalServers(packs, env, mode),
-    dartServer(env),
   ]);
   return {
-    servers: [...bundled, ...(dart ? [dart] : []), ...optional.servers],
+    servers: [...bundled, ...optional.servers],
     optional: optional.status,
   };
 }
