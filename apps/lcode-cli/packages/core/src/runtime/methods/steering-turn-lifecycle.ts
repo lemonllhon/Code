@@ -30,6 +30,7 @@ export function beginActiveTurn(
   };
   this.activeTurnStartReservation = undefined;
   this.activeTurn = activeTurn;
+  this.executor?.resetRepeatCallTracker?.();
   return activeTurn;
 }
 

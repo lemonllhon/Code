@@ -165,6 +165,7 @@ export interface ToolExecutorOptions {
 
 export interface ToolExecutor {
   execute(toolCall: ExecutableToolCall, options?: ToolExecuteOptions): Promise<ToolExecutionResult>;
+  resetRepeatCallTracker?(): void;
   executeBatch(
     toolCalls: ExecutableToolCall[],
     options?: ToolBatchExecuteOptions,

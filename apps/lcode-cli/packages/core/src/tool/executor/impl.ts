@@ -6,6 +6,7 @@ import { BackgroundTaskTracker } from "./background-tasks.js";
 import { executeToolBatch, executeToolSchedule } from "./batch-runner.js";
 import { executeToolCall } from "./call-runner.js";
 import { ToolExecutionPermits } from "./execution-permits.js";
+import { RepeatToolCallTracker } from "./repeat-tool-reminder.js";
 import type {
   ToolBatchExecuteOptions,
   ToolExecuteOptions,
@@ -17,6 +18,7 @@ import type {
 export class ToolExecutorImpl implements ToolExecutor {
   private readonly deps: ToolExecutorDeps;
   private readonly backgroundTasks: BackgroundTaskTracker;
+  private readonly repeatTracker = new RepeatToolCallTracker();
 
   constructor(options: ToolExecutorOptions) {
     this.deps = {
@@ -97,11 +99,16 @@ export class ToolExecutorImpl implements ToolExecutor {
     this.backgroundTasks = new BackgroundTaskTracker(this.deps);
   }
 
-  execute(
+  async execute(
     toolCall: ExecutableToolCall,
     options?: ToolExecuteOptions,
   ): Promise<ToolExecutionResult> {
-    return executeToolCall(this.deps, this.backgroundTasks, toolCall, options);
+    const result = await executeToolCall(this.deps, this.backgroundTasks, toolCall, options);
+    return this.repeatTracker.observeAndEnrich(toolCall, result);
+  }
+
+  resetRepeatCallTracker(): void {
+    this.repeatTracker.reset();
   }
 
   trackExternalBackgroundTask(

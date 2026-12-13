@@ -1,5 +1,12 @@
 # 工具取消、参数与 MCP 失败恢复
 
+## 重复工具调用死循环提醒（2026-12-13）
+
+- **唯一所有者**：`ToolExecutorImpl` 按执行器实例持有内存级 `RepeatToolCallTracker`（主会话与各子代理各自独立，不跨会话共享）。
+- **指纹与全结局覆盖**：对每次非用户取消（排除 `ToolCancelled`）的工具执行结果，按规范工具名与深度按键名排序后的参数 JSON 计算 `(canonicalName, sortedJsonInput)` 指纹；覆盖正常返回、业务失败、参数校验拒绝、`ToolNotFound`、目录规则暂缓与权限拒绝（`PermissionDenied`），在连续第 `[3, 5, 8]` 次命中同一指纹时向 `result.modelContent` 附加建议性 `<system-reminder>`（第 3 次温和提醒，第 5、8 次附带截断至 `500` 字符的参数摘要），绝不阻断工具调用，也不写入 UI `display` 或实时卡片摘要。
+- **防洗白与合法等待重置**：`TodoWrite`、`TodoRead` 属于透明记账工具，既不递增也不重置计数（防止 `Grep(x) → TodoWrite → Grep(x)` 洗白死循环）；`AskUserQuestion` 成功返回，或 `TaskOutput` 成功且任务已结束/读取到新增字节（`nextCursor > cursorStart`）时重置连续链，空轮询无新增输出的 `TaskOutput` 仍正常计入提醒。
+- **用户轮次与内联引导重置**：`AgentRuntime.beginActiveTurn` 启动新轮次以及 `drainPendingInput` 消费当前轮用户内联引导（guide/steer）时调用 `toolExecutor.resetRepeatCallTracker()` 清零计数。
+
 ## 已确认原因与范围
 
 本地会话诊断确认三类独立事实：主动停止导致 WebFetch 取消；模型提交非法 JSON 后执行器拒绝、后续模型请求继续；HTTP MCP 在 TLS 建连前断开，以及远端命令实际运行后返回退出码 1。此次不修改供应商限流、模型配置或历史会话，不重放用户命令。

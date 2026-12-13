@@ -217,6 +217,10 @@ async function drainPendingInputUnlocked(
   }
 
   const pendingInputIds = pendingInputs.map((pendingInput) => pendingInput.id);
+  // 用户内联引导消息改变了当前会话上下文，重置连续同参调用死循环计数。
+  if (pendingInputIds.length > 0) {
+    this.executor?.resetRepeatCallTracker?.();
+  }
   const toolDisallowlist = [
     ...new Set(pendingInputs.flatMap((pendingInput) => pendingInput.toolDisallowlist ?? [])),
   ];
