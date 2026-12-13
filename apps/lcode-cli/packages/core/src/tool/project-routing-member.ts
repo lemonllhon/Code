@@ -3,6 +3,7 @@ import {
   replaceRemoteWorkspaceIdentityPath,
   type ProjectContextSnapshot,
 } from "@lcode/shared";
+import { extractApplyPatchPaths } from "./handlers/apply-patch-parser.js";
 
 export const PROJECT_NATIVE_TOOLS = new Set([
   "Read",
@@ -11,6 +12,7 @@ export const PROJECT_NATIVE_TOOLS = new Set([
   "LSP",
   "Write",
   "Edit",
+  "ApplyPatch",
   "Glob",
   "Grep",
   "Bash",
@@ -41,9 +43,15 @@ export function selectProjectToolMember(
     if (!member) throw new Error("Target folder is outside the accepted project scope");
     return member;
   }
-  const path = [input.file_path, input.path, input.cwd, firstFile?.file_path].find(
-    (value) => typeof value === "string",
-  ) as string | undefined;
+  const firstPatchPath =
+    typeof input.patch === "string" ? extractApplyPatchPaths(input.patch)[0] : undefined;
+  const path = [
+    input.file_path,
+    input.path,
+    input.cwd,
+    firstFile?.file_path,
+    firstPatchPath,
+  ].find((value) => typeof value === "string") as string | undefined;
   if (path && projectPathApi(path).isAbsolute(path)) {
     const matches = snapshot.members.filter((member) => {
       const api = projectPathApi(member.workspacePath);

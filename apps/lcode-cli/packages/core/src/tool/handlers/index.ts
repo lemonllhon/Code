@@ -28,6 +28,7 @@ import {
   taskToolEntry,
 } from "./agent.js";
 import { amendWorkflowToolEntry } from "./amend-workflow.js";
+import { applyPatchToolEntry } from "./apply-patch.js";
 import { askUserQuestionToolEntry } from "./ask-user-question.js";
 import { bashBatchToolEntry, createBashBatchToolEntry } from "./bash-batch.js";
 import { bashToolEntry, createBashToolEntry } from "./bash.js";
@@ -91,7 +92,7 @@ export const builtInTools: ToolEntry[] = [
   videoInspectToolEntry,
   writeToolEntry,
   editToolEntry,
-  // applyPatchToolEntry,
+  applyPatchToolEntry,
   bashToolEntry,
   bashBatchToolEntry,
   createGitToolEntry(),

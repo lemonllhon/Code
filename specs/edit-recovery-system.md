@@ -64,3 +64,22 @@ Edit failure
 4. **Ambiguous / distant / repeated lines**: Repeated or non-unique lines do not emit a false anchor or snippet; `AMBIGUOUS_REPLACE` reports matching line numbers.
 5. **Batch dry-run diagnostics**: A 3-item `additional_edits` batch where items 2 and 3 both fail reports both failures in one turn while writing nothing to disk.
 6. **Channel separation & session hydration**: `result.error.message` is concise (`String to replace not found in file.`), `result.modelContent` contains full recovery guidance, and both `desktop-continuous` and `web-remote-replayable` cold resume preserve `needsContentReplay` and `modelContent`.
+
+---
+
+## 5. Multi-File Atomic Patch Tool (`ApplyPatch`) & Rewind Checkpoints
+
+### Ownership & Boundaries
+
+| Responsibility | Single Owner | Contract / Invariant |
+| :--- | :--- | :--- |
+| `ApplyPatch` schema & multi-file checkpoint contract | `apps/lcode-cli/packages/contracts/src/tools/apply-patch.ts` & `contracts/src/rewind/index.ts` | `APPLY_PATCH_TOOL_NAME = "ApplyPatch"`, `afterContent: string \| null` supports deleted/moved-from entries |
+| Patch parser & 4-pass hunk matcher | `apps/lcode-cli/packages/core/src/tool/handlers/apply-patch-parser.ts` | Supports `*** Begin Patch` / `*** End Patch`, `*** Add File:`, `*** Update File:` (+ `*** Move to:`), `*** Delete File:`, and 4-pass matching (exact → trailing whitespace → leading+trailing indentation elastic → Unicode quotes/dashes/spaces) |
+| Whole-patch in-memory atomic preflight & commit | `apps/lcode-cli/packages/core/src/tool/handlers/apply-patch.ts` | Validates all paths, `readFileState` full-read freshness on every updated/moved/deleted/overwritten file, and in-memory hunk simulation before any disk write; **any single failure writes zero bytes to disk** |
+| Subagent `writable_paths` & read-only admission | `core/src/subagent/write-scope.ts` & `core/src/subagent/child-runtime-kernel.ts` | `ApplyPatch` is blocked in read-only subagents and every source/destination path in `patch` is checked against `writable_paths` before acquiring the workspace write lock |
+| Multi-file `WorkspaceCheckpointArtifact` & rewind | `core/src/runtime/helpers/rewind.ts`, `core/src/runtime/methods/tools.ts`, `file-rewind-plan.ts` | Single `CheckpointCreated` (`provenance: "builtin_file_tool"`, `fileCount: N`) captures all added (`beforeContent: null`), updated, moved (source deleted + destination written), and deleted (`afterContent: null`) files for one-click multi-file UI Diff & Rewind |
+
+### Acceptance Scenarios (`ApplyPatch`)
+
+1. **Multi-file atomic success + one-click rewind**: A single `ApplyPatch` call simultaneously adds `src/new.ts`, updates `src/edit.ts` (including trailing-whitespace / Unicode-quote hunk matching), moves+updates `src/old.ts` → `src/moved.ts`, and deletes `src/obsolete.ts`. All 5 affected file paths are recorded in one `WorkspaceCheckpointArtifact` (`provenance: "builtin_file_tool"`), `readFileState` and `onPathsMutated` are updated, and `buildWorkspaceFileRewindPlan` + `restoreWorkspaceCheckpointArtifact` cleanly restores `src/edit.ts`, `src/old.ts`, and `src/obsolete.ts` while deleting `src/new.ts` and `src/moved.ts`.
+2. **Whole-patch atomic preflight rollback**: If file 1 (`Add File`) and file 2 (`Update File`) are valid, but file 3 (`Update File` or `Delete File`) was never `Read`, changed externally (`STALE_FILE`), fails hunk matching, or violates subagent `writable_paths`, the entire `ApplyPatch` call fails during preflight with **zero files created, modified, moved, or deleted on disk**.

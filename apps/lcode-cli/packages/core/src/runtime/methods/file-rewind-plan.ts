@@ -285,7 +285,7 @@ function resolveCheckpointAfterContent(
   file: WorkspaceCheckpointArtifact["files"][number],
 ): string | null | undefined {
   const afterContent = (file as { afterContent?: unknown }).afterContent;
-  if (typeof afterContent === "string") {
+  if (afterContent === null || typeof afterContent === "string") {
     return afterContent;
   }
 

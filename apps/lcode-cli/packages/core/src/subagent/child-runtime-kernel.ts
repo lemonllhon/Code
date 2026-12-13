@@ -39,7 +39,7 @@ import type { SubagentEvidenceIndex } from "./evidence-summary.js";
 import { isWorkflowActorRole, type WorkflowActorRole } from "./policy-mixins.js";
 
 /** 硬只读模式下必须在工具池层剔除的文件修改工具。 */
-export const READ_ONLY_MUTATING_TOOLS = ["Edit", "Write", "NotebookEdit"] as const;
+export const READ_ONLY_MUTATING_TOOLS = ["Edit", "Write", "ApplyPatch", "NotebookEdit"] as const;
 
 export interface WorkflowActorPersonaInput {
   name?: string;

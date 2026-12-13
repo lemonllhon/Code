@@ -22,12 +22,17 @@ import { sanitizeSystemReminderBody } from "../../system-reminder/source.js";
 
 export const WORKSPACE_CHECKPOINT_CONTENT_TYPE = "application/vnd.lcode.workspace-checkpoint+json";
 
-interface FileMutationCheckpointCandidate {
-  content?: string;
+interface FileMutationCheckpointFileEntry {
+  content?: string | null;
   filePath: string;
   originalFile: string | null;
   structuredPatch: DiffHunk[];
   type?: string;
+}
+
+interface FileMutationCheckpointCandidate {
+  filePath: string;
+  files: FileMutationCheckpointFileEntry[];
 }
 
 interface RewindEvaluationItem {
@@ -35,23 +40,46 @@ interface RewindEvaluationItem {
   id: string;
 }
 
+function parseSingleCheckpointFileEntry(
+  value: unknown,
+): FileMutationCheckpointFileEntry | undefined {
+  if (!isPlainRecord(value)) return undefined;
+  if (typeof value.filePath !== "string" || value.filePath.length === 0) return undefined;
+  if (!Array.isArray(value.structuredPatch)) return undefined;
+  if (value.originalFile !== null && typeof value.originalFile !== "string") return undefined;
+
+  const structuredPatch = value.structuredPatch.filter(isRuntimeDiffHunk);
+  if (structuredPatch.length !== value.structuredPatch.length) return undefined;
+
+  return {
+    content:
+      value.content === null || typeof value.content === "string" ? value.content : undefined,
+    filePath: value.filePath,
+    originalFile: value.originalFile,
+    structuredPatch,
+    type: typeof value.type === "string" ? value.type : undefined,
+  };
+}
+
 export function getFileMutationCheckpointCandidate(
   output: unknown,
 ): FileMutationCheckpointCandidate | undefined {
   if (!isPlainRecord(output)) return undefined;
-  if (typeof output.filePath !== "string" || output.filePath.length === 0) return undefined;
-  if (!Array.isArray(output.structuredPatch)) return undefined;
-  if (output.originalFile !== null && typeof output.originalFile !== "string") return undefined;
-
-  const structuredPatch = output.structuredPatch.filter(isRuntimeDiffHunk);
-  if (structuredPatch.length !== output.structuredPatch.length) return undefined;
-
+  if (Array.isArray(output.files) && output.files.length > 0) {
+    const parsedFiles = output.files
+      .map(parseSingleCheckpointFileEntry)
+      .filter((item): item is FileMutationCheckpointFileEntry => item !== undefined);
+    if (parsedFiles.length !== output.files.length || parsedFiles.length === 0) return undefined;
+    return {
+      filePath: parsedFiles[0]!.filePath,
+      files: parsedFiles,
+    };
+  }
+  const single = parseSingleCheckpointFileEntry(output);
+  if (!single) return undefined;
   return {
-    content: typeof output.content === "string" ? output.content : undefined,
-    filePath: output.filePath,
-    originalFile: output.originalFile,
-    structuredPatch,
-    type: typeof output.type === "string" ? output.type : undefined,
+    filePath: single.filePath,
+    files: [single],
   };
 }
 
@@ -61,19 +89,19 @@ export function stringifyWorkspaceCheckpointArtifact(
 ): string {
   const artifact: WorkspaceCheckpointArtifact = {
     createdAt: new Date().toISOString(),
-    files: [
-      {
-        ...(candidate.content !== undefined ? { afterContent: candidate.content } : {}),
-        afterContentLength: candidate.content?.length,
-        beforeContent: candidate.originalFile,
-        existedBefore: candidate.originalFile !== null,
-        path: candidate.filePath,
-        structuredPatch: candidate.structuredPatch,
-      },
-    ],
+    files: candidate.files.map((item) => ({
+      ...(item.content !== undefined ? { afterContent: item.content } : {}),
+      ...(typeof item.content === "string" ? { afterContentLength: item.content.length } : {}),
+      beforeContent: item.originalFile,
+      existedBefore: item.originalFile !== null,
+      path: item.filePath,
+      structuredPatch: item.structuredPatch,
+    })),
     kind: "workspace_file_before_change",
     // 新记录明确来源；旧 checkpoint 继续可回退，但不能据此猜测会话提交归属。
-    ...(result.toolName === "Write" || result.toolName === "Edit"
+    ...(result.toolName === "Write" ||
+    result.toolName === "Edit" ||
+    result.toolName === "ApplyPatch"
       ? { provenance: "builtin_file_tool" as const }
       : {}),
     toolCallId: result.toolCallId,

@@ -7,6 +7,7 @@ import {
 } from "@lcode/contracts";
 import { isTerminalRuntimeTask, type RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import { resolveWorkspacePath } from "../tool/path-policy.js";
+import { extractApplyPatchPaths } from "../tool/handlers/apply-patch-parser.js";
 import { projectPathApi } from "../tool/project-routing.js";
 
 export interface WritableScopeConflict {
@@ -16,7 +17,7 @@ export interface WritableScopeConflict {
   heldPath: string;
 }
 
-const FILE_TARGET_WRITE_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
+const FILE_TARGET_WRITE_TOOLS = new Set(["Edit", "Write", "ApplyPatch", "NotebookEdit"]);
 
 /** 将子代理声明的 writable_paths 规范为去重绝对路径，保持平台大小写语义。 */
 export function normalizeSubagentWritablePaths(
@@ -118,8 +119,7 @@ export function wrapToolOperationAdmissionWithWriteScope(
   return {
     async acquire(input) {
       if (isWorkspaceMutatingToolCall(input) && FILE_TARGET_WRITE_TOOLS.has(input.toolName)) {
-        const rawTarget = extractMutatedFilePath(input.toolInput);
-        if (rawTarget) {
+        for (const rawTarget of extractMutatedFilePaths(input.toolName, input.toolInput)) {
           const resolvedTarget = resolveWorkspacePath({
             inputPath: rawTarget,
             operation: "write",
@@ -164,16 +164,19 @@ export function formatWritableScopePromptSection(
   ].join("\n");
 }
 
-function extractMutatedFilePath(toolInput: unknown): string | undefined {
-  if (typeof toolInput !== "object" || toolInput === null) return undefined;
+function extractMutatedFilePaths(toolName: string, toolInput: unknown): string[] {
+  if (typeof toolInput !== "object" || toolInput === null) return [];
   const record = toolInput as Record<string, unknown>;
+  if (toolName === "ApplyPatch" && typeof record.patch === "string") {
+    return extractApplyPatchPaths(record.patch);
+  }
   if (typeof record.file_path === "string" && record.file_path.trim().length > 0) {
-    return record.file_path;
+    return [record.file_path];
   }
   if (typeof record.notebook_path === "string" && record.notebook_path.trim().length > 0) {
-    return record.notebook_path;
+    return [record.notebook_path];
   }
-  return undefined;
+  return [];
 }
 
 function isSameOrInside(candidate: string, ancestor: string, sep: "/" | "\\"): boolean {

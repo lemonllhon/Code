@@ -4,6 +4,7 @@ import { applyPatch, type StructuredPatch } from "diff";
 export function resolveWorkspaceCheckpointAfterContent(
   file: WorkspaceCheckpointArtifact["files"][number],
 ): string | undefined {
+  if (file.afterContent === null) return "";
   if (typeof file.afterContent === "string") return file.afterContent;
   if (!file.existedBefore && file.beforeContent === null && file.structuredPatch.length === 0)
     return undefined;

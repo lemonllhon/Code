@@ -240,8 +240,7 @@ export async function emitToolScheduledEvents(
         dependencies: item.dependencies,
         parallelGroupIndex: findParallelGroupIndex(schedule, item.toolCallId),
         canRunParallel: item.canRunParallel,
-        // MCP 名称来自 registry discovery，而不是合成的 provider tool name。
-        // 在 scheduled 阶段携带，保证 pending/permission/running/stop 全生命周期可展示。
+        // MCP 名称来自 registry discovery，在 scheduled 阶段携带以覆盖全生命周期展示。
         display: createMcpToolDisplay(this.registry.getMetadata(toolCall.name)?.mcpPresentation),
         schedule: {
           parallelGroups: schedule.parallelGroups,
@@ -300,24 +299,26 @@ export async function emitFileMutationCheckpoint(
         scope: RewindScope.Workspace,
         snapshotRef: artifact.uri,
         diffRef: artifact.uri,
-        fileCount: 1,
+        fileCount: candidate.files.length,
       },
       options.traceContext,
     );
     await this.appendEvent(event, options.traceContext);
     options.events.push(event);
-    recordTurnFileChange(this.currentTurnFileChanges, {
-      afterContent: candidate.content,
-      beforeContent: candidate.originalFile,
-      path: candidate.filePath,
-      structuredPatch: candidate.structuredPatch,
-      toolName: options.result.toolName,
-    });
+    for (const file of candidate.files) {
+      recordTurnFileChange(this.currentTurnFileChanges, {
+        afterContent: file.content === null ? "" : file.content,
+        beforeContent: file.originalFile,
+        path: file.filePath,
+        structuredPatch: file.structuredPatch,
+        toolName: options.result.toolName,
+      });
+    }
 
     this.logger?.debug("Workspace checkpoint created", {
       ...traceContextToLogContext(options.traceContext),
       event: "checkpoint.created",
-      fileCount: 1,
+      fileCount: candidate.files.length,
       module: "core.runtime",
       status: "completed",
       toolCallId: options.result.toolCallId,

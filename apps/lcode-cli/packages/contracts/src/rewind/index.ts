@@ -112,7 +112,7 @@ export const workspaceCheckpointArtifactSchema = z
             path: z.string().min(1),
             existedBefore: z.boolean(),
             beforeContent: z.string().nullable(),
-            afterContent: z.string().optional(),
+            afterContent: z.string().nullable().optional(),
             afterContentLength: z.number().int().nonnegative().optional(),
             structuredPatch: z.array(diffHunkSchema),
           })

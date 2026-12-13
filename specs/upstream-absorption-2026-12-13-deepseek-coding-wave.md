@@ -40,6 +40,20 @@
 | `Slice 2.3` `Present` 与 Git 临时索引轮次统计 | [turn-deliverables-and-git-changes.md](turn-deliverables-and-git-changes.md) | `Present` 工具 + `assistantPreviewCards.ts` | 私有 `GIT_INDEX_FILE` + `GIT_OBJECT_DIRECTORY`；标记 `git_turn_diff` | 严格隔离 `builtin_file_tool`，不污染文件回滚账本；保留正文正则卡片兼容 |
 | `Slice 2.4` 多文件 `ApplyPatch` | [edit-recovery-system.md](edit-recovery-system.md) | `ApplyPatch` 工具 + `PROJECT_NATIVE_TOOLS` | 全补丁内存预演通过才落盘；写入 `builtin_file_tool` 检查点并穿透失效 VFS/LSP | 任一文件未 `Read` 或 Hunk 失配时整批零写入 |
 
+## 提交与验证收口记录
+
+| 切片 | Commit | 核心验证与门禁证据 |
+| :--- | :--- | :--- |
+| `Slice 1.1` | `ecdcdd6e` | `task-output*.test.ts` + `execd-result-delivery.test.ts`（12/12 通过），UTF-8 跨块安全与 Steer 提前唤醒通过 |
+| `Slice 1.2` | `a37c2ef8` | `crates/lcode-execd` `cargo test`（16/16 通过）+ `unpin-string` `--expose_gc` `WeakRef` 回收与 `search-bounds`（13/13 通过） |
+| `Slice 1.3` | `e7084401` | `core/src/tool/executor/*.test.ts`（132/132 通过），`[3, 5, 8]` 提醒升级与 `TodoWrite` 透明防绕过通过 |
+| `Slice 1.4` | `5115b847` | `.oxlintrc.json` 14 项正确性规则 + 4 项 AST/CSS SHA-256 指纹单调递减门禁（`static-gates.test.mjs` 通过并接入 `verify:pre-push`） |
+| `Slice 1.5` | `67897547` | 8 项 `.agents/skills/*`（`SKILL.md` + `agents/openai.yaml`）目录与元数据门禁通过 |
+| `Slice 2.1` | `f6b8e343` | `fork-context-kv-cache.test.ts` 等 6 套子代理回归（22/22 通过），并发子代理 `[tools + system + Turn 1..N]` 字节级一致且写范围硬阻断 |
+| `Slice 2.2` | `52062c41` | `media-offload-and-model-switch-compact.test.ts` + `wallet-media-recovery.test.ts` + 压缩全套件（40/40 通过） |
+| `Slice 2.3` | `49ce2826` | `present.test.ts` + `git-turn-shadow-diff.test.ts` + `present-and-git-turn-diff.test.ts` + UI 预览卡片测试（28/28 通过），真实 `.git/index` 零字节改动 |
+| `Slice 2.4` | 本轮末次提交 | `apply-patch.test.ts` + `project-routing.test.ts` + 编辑/子代理/文件回退全套件（81/81 通过），全补丁原子预演与一键多文件回滚通过 |
+
 ## 延续到下一轮
 
 | 未吸收候选 | 原因/依赖 | 下次重审或落地条件 | 优先级变化 |
