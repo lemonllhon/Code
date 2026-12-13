@@ -1,8 +1,10 @@
 import { createRoot } from "react-dom/client";
+import type { ProviderConfigObject } from "@lcode/provider";
 import type { ProviderSettingsView, IServiceAccessor } from "@lcode/services";
 import type { ProviderRoutingPolicy } from "@lcode/shared";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
+import { ProviderConnectionControlsRow } from "@/features/settings/providers/ProviderConnectionControlsRow.js";
 import { ProviderRoutingEditor } from "@/features/settings/providers/ProviderRoutingEditor.js";
 import { applyTheme } from "@/styles/useTheme.js";
 import "@/styles/index.css";
@@ -22,6 +24,8 @@ const fixture = {
         reserveRules: [{ resourceId: "fixture-window", mode: "hard", minRemainingPercent: 15 }],
       }
     : undefined) as ProviderRoutingPolicy | null | undefined,
+  network: { mode: "direct" } as NonNullable<ProviderConfigObject["network"]>,
+  networkSaves: 0,
   keyMetadata: {
     quotaPoolId: "existing-pool",
     cacheGroupId: "existing-cache",
@@ -50,6 +54,7 @@ const view = (): ProviderSettingsView => ({
       enabled: true,
       executable: true,
       effectiveConfig: {
+        network: fixture.network,
         routing: fixture.policy,
         access: {
           type: "api-key",
@@ -84,6 +89,17 @@ const services = {
       listeners.add(listener);
       return { dispose: () => listeners.delete(listener) };
     },
+    setProviderNetwork: async (
+      _providerId: string,
+      network: NonNullable<ProviderConfigObject["network"]>,
+    ) => {
+      fixture.network = network;
+      fixture.networkSaves++;
+      revision++;
+      const next = view();
+      for (const listener of listeners) listener(next);
+      return next;
+    },
     setProviderRouting: async (input: {
       expectedRevision: number;
       routing: ProviderRoutingPolicy | null;
@@ -99,12 +115,19 @@ const services = {
     },
   },
 } as unknown as IServiceAccessor;
+const isRowLayout = params.get("layout") === "row";
 createRoot(document.getElementById("root")!).render(
   <ServiceProvider services={services}>
     <LCodeIntlProvider>
-      <main className="m-4 max-w-xl">
-        <ProviderRoutingEditor providerId="fixture" />
-      </main>
+      {isRowLayout ? (
+        <main className="m-4 max-w-4xl">
+          <ProviderConnectionControlsRow providerId="fixture" />
+        </main>
+      ) : (
+        <main className="m-4 max-w-xl">
+          <ProviderRoutingEditor providerId="fixture" />
+        </main>
+      )}
     </LCodeIntlProvider>
   </ServiceProvider>,
 );

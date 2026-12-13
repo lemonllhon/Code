@@ -4,8 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.j
 import { useProviderAccounts } from "@/features/settings/providers/hooks/useProviderAccounts.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { ProviderAccountManager, ProviderLoginAuthorization } from "./ProviderAccountsPanel.js";
-import { ProviderProxyEditor } from "@/features/settings/providers/ProviderProxyEditor.js";
-import { ProviderRoutingEditor } from "@/features/settings/providers/ProviderRoutingEditor.js";
+import { ProviderConnectionControlsRow } from "@/features/settings/providers/ProviderConnectionControlsRow.js";
 
 type ModelEditor = (listModels: () => Promise<readonly string[]>) => ReactNode;
 type RenderSections = (sections: { connection: ReactNode; models: ReactNode }) => ReactNode;
@@ -80,8 +79,7 @@ export function ProviderAccountsContent({
     return renderSections({
       connection: (
         <div className="space-y-4">
-          <ProviderProxyEditor channelId={channelId} />
-          <ProviderRoutingEditor channelId={channelId} />
+          <ProviderConnectionControlsRow channelId={channelId} />
           <Tabs
             value={tab === "models" ? "accounts" : tab}
             onValueChange={setTab}
@@ -132,8 +130,7 @@ export function ProviderAccountsContent({
     });
   return (
     <div className="min-w-0 space-y-4">
-      <ProviderProxyEditor channelId={channelId} />
-      <ProviderRoutingEditor channelId={channelId} />
+      <ProviderConnectionControlsRow channelId={channelId} />
       <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
         {/* 通用页签的 flex-1 会拉满整行；这里限制总宽，小屏等分并允许长标签换行。 */}
         <TabsList

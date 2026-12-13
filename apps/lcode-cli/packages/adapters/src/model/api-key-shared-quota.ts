@@ -7,7 +7,11 @@ import {
 import { ApiKeyProviderGate } from "./api-key-provider-gate.js";
 import { ApiKeySharedRecoveryOwner } from "./api-key-shared-recovery-owner.js";
 import { sharedQuotaView, withProviderRecovery } from "./api-key-shared-diagnostics.js";
-import { assertSharedWindow } from "./api-key-shared-quota-admission.js";
+import {
+  assertMissingHardReserveRules,
+  assertSharedWindow,
+  reserveSharedRecovery,
+} from "./api-key-shared-quota-admission.js";
 import { compactSharedQuota } from "./api-key-shared-quota-compaction.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
@@ -150,6 +154,8 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
           if (Object.keys(state.resources).length > DEFAULT_CAPACITY)
             throw new RoutingError("quota-owner-capacity");
           const demands: Record<string, number> = {};
+          const explicitPool = !parsed.poolId.startsWith("key:");
+          const quotaScope = explicitPool ? ("pool" as const) : ("key" as const);
           // 完整约束由文件 owner 提供；新进程的空快照不能漏掉已确认长窗。
           for (const window of Object.values(state.current).map(
             (key) => state.resources[key]!.window,
@@ -172,6 +178,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
               now: this.now(),
               quality: tokens?.quality,
               rules: parsed.reserveRules,
+              scope: quotaScope,
               probe: claimSharedProbe(
                 state,
                 current,
@@ -185,25 +192,22 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
             else if (sharedNeedsProbe(current, this.now()) && current.remaining !== undefined)
               demands[key] = current.remaining;
           }
-          if (
-            parsed.reserveRules?.some(
-              (rule) =>
-                rule.mode === "hard" &&
-                !Object.values(state.current).some(
-                  (key) => state.resources[key]!.window.resourceId === rule.resourceId,
-                ),
-            )
-          )
-            throw new RoutingError("reserve-unverifiable");
+          assertMissingHardReserveRules(parsed.reserveRules, state, quotaScope);
           // 跨进程也按真实租约动态记账；不能让旧 maxInFlight 再次把本地并发转换为模型重试。
           const keys = [
             "pool",
             `key:${keyIdentity}`,
             `model:${hash([keyIdentity, parsed.request.modelKey])}`,
-          ];
+          ] as const;
           const recovery = sharedRecovery(state);
           await this.owner.retireExited(recovery, state.recovery, state.leases, keys);
-          const recoveryPermit = recovery.reserve(keys, leaseId, this.now());
+          const recoveryPermit = reserveSharedRecovery(
+            recovery,
+            keys,
+            leaseId,
+            this.now(),
+            explicitPool,
+          );
           if (Object.keys(state.recovery).length > DEFAULT_CAPACITY)
             throw new RoutingError("quota-owner-capacity");
           const sequence = ++state.sequence,

@@ -1,5 +1,8 @@
 import type { RoutingError } from "@lcode/provider";
-import { PROVIDER_OAUTH_TICKET_EXPIRY_HEADER } from "@lcode/shared";
+import {
+  PROVIDER_OAUTH_TICKET_EXPIRY_HEADER,
+  PROVIDER_ROUTING_FAILOVER_HEADER,
+} from "@lcode/shared";
 import type { ServerResponse } from "node:http";
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 
@@ -79,16 +82,25 @@ const FORWARDED_RESPONSE_HEADERS = [
   "x-lcode-rate-limit-scope",
   "x-lcode-credit-exhausted",
   "x-lcode-quota-reset-at",
+  PROVIDER_ROUTING_FAILOVER_HEADER,
   "x-zcode-connection-id",
   "x-zcode-routing-strategy",
   "x-zcode-routing-reason",
 ] as const;
 
+const OAUTH_ONLY_ROUTING_HEADERS = new Set<string>([
+  "x-lcode-credit-exhausted",
+  PROVIDER_ROUTING_FAILOVER_HEADER,
+]);
+
 export function pickForwardedTransportHeaders(
   headers: Pick<Headers, "get">,
+  options?: { apiKeyRelay?: boolean },
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of FORWARDED_RESPONSE_HEADERS) {
+    // 外部 API Key 供应商通过桌面 relay 返回时，禁止透传仅属本机 OAuth Host 的内部路由/信用标记。
+    if (options?.apiKeyRelay && OAUTH_ONLY_ROUTING_HEADERS.has(name)) continue;
     const value = headers.get(name);
     if (value) out[name] = value;
   }

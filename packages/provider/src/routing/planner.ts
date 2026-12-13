@@ -94,7 +94,7 @@ export function planRouting(
       if (left !== undefined) available[window.resourceId] = left;
       const exhausted =
         left === 0 ||
-        window.usedPercent === 100 ||
+        (window.usedPercent !== undefined && window.usedPercent >= 100) ||
         (demand !== undefined && left !== undefined && demand > left);
       if (fresh(window) && exhausted) why ??= "quota-exhausted";
 
@@ -277,7 +277,10 @@ export function planRouting(
   const explorationQuality = (candidate: RoutingCandidate) =>
     policy.strategy === "reliable-first" && ready(candidate) ? 0 : quality(candidate);
   if (
-    (policy.strategy === "headroom-balance" || policy.strategy === "reliable-first") &&
+    // 规格 5.4：可靠优选、余量均衡与到期优先共用每 32 次有界未知探索，且不可绕过硬绑定与软保留分层。
+    (policy.strategy === "headroom-balance" ||
+      policy.strategy === "reliable-first" ||
+      policy.strategy === "expiry-first") &&
     reason !== "turn-binding" &&
     reason !== "session-binding" &&
     ((state.selections ?? 0) + 1) % 32 === 0 &&

@@ -39,6 +39,11 @@ export async function normalizeGoogleQuotaResponse(response: Response): Promise<
     const headers = new Headers(response.headers);
     headers.delete("content-length");
     headers.delete("content-encoding");
+    // 个人额度耗尽只影响当前 Google 账号，标成 key 作用域以便多账号自动切换，避免误锁全渠道。
+    headers.set("x-lcode-rate-limit-scope", "key");
+    if (!headers.has("retry-after") && !headers.has("retry-after-ms")) {
+      headers.set("retry-after", "300");
+    }
     void response.body?.cancel().catch(() => {});
     return Response.json(
       {

@@ -194,6 +194,11 @@ export abstract class RoutingReservationOwner {
       if (this.closed) return;
       if (retired) throw new RoutingError("attempt-expired", { phase: "feedback" });
       validateUsage(result);
+      // 物理结束在 outcome="unknown" 阶段就可能携带 HTTP 状态码（如 400），必须提前保存，
+      // 防止随后迟到的 outcome="failed"（未附带 statusCode）把 4xx 误判为线路故障。
+      if (result.statusCode !== undefined && usage.statusCode === undefined) {
+        usage = { ...usage, statusCode: result.statusCode };
+      }
       let outcomeChanged = false;
       if (!outcomeObserved && result.outcome !== undefined && result.outcome !== "unknown") {
         outcomeChanged = true;
@@ -202,7 +207,9 @@ export abstract class RoutingReservationOwner {
         this.retainTerminal(key, state);
         outcome = result.outcome;
         if (this.lastDecision?.sequence === sequence) this.lastDecision.outcome = outcome;
-        usage = { ...usage, statusCode: result.statusCode };
+        if (result.statusCode !== undefined) {
+          usage = { ...usage, statusCode: result.statusCode };
+        }
         replaySafeFailure = Boolean(result.replaySafeFailure);
         if (sample) {
           sample.failed = outcome === "failed";

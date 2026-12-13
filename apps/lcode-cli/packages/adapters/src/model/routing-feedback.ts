@@ -1,6 +1,10 @@
 import type { Logger } from "@lcode/contracts";
 import { readRateLimitHint } from "@lcode/provider";
-import type { RoutingUsage, RoutingFailureInfo } from "@lcode/shared";
+import {
+  PROVIDER_ROUTING_FAILOVER_HEADER,
+  type RoutingFailureInfo,
+  type RoutingUsage,
+} from "@lcode/shared";
 
 /** 准入明确未派发时没有可归一化的租约；未知消费或已提交输出仍由原 owner 保守结算。 */
 export function shouldReportRoutingFailure(
@@ -20,12 +24,18 @@ export function routingFailure(
   const values = new Headers(headers);
   const scope = values.get("x-lcode-rate-limit-scope")?.trim().toLowerCase();
   const codexCredit = statusCode === 402 && values.get("x-lcode-credit-exhausted") === "codex";
+  const accountFailover = values.get(PROVIDER_ROUTING_FAILOVER_HEADER) === "account";
   return {
     outcome: cancelled ? "cancelled" : "failed",
     replaySafeFailure:
-      !cancelled && !outputCommitted && (codexCredit || [400, 401, 403, 429].includes(statusCode ?? 0)),
+      !cancelled &&
+      !outputCommitted &&
+      (codexCredit || accountFailover || [400, 401, 403, 429].includes(statusCode ?? 0)),
     ...(statusCode !== undefined && statusCode >= 400 && statusCode <= 599 ? { statusCode } : {}),
-    ...(codexCredit || statusCode === 429 || (statusCode !== undefined && statusCode >= 500)
+    ...(codexCredit ||
+    (statusCode === 402 && accountFailover) ||
+    statusCode === 429 ||
+    (statusCode !== undefined && statusCode >= 500)
       ? { retryAfterMs: Math.min(86400000, readRateLimitHint(values).delayMs) }
       : {}),
     ...(scope === "key" ||

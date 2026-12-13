@@ -44,8 +44,7 @@ import { runProviderDeleteWithDraftCleanupGuard } from "./modelProviderActions.j
 import { useProviderDetailFeedback } from "./ProviderDetailFeedback.js";
 import { useIdleTrigger } from "./useIdleTrigger.js";
 import { useOptimisticReorder } from "./useOptimisticReorder.js";
-import { ProviderProxyEditor } from "@/features/settings/providers/ProviderProxyEditor.js";
-import { ProviderRoutingEditor } from "@/features/settings/providers/ProviderRoutingEditor.js";
+import { ProviderConnectionControlsRow } from "@/features/settings/providers/ProviderConnectionControlsRow.js";
 
 type ProviderNameEditKeyAction = "commit" | "cancel";
 type ProviderDraftCleanupAction = "commit" | "skip-delete";
@@ -855,10 +854,7 @@ export function InlineEditableProviderCard({
 
       <div className="space-y-3">
         {!hideConnectionSettings && provider.config.access?.type !== "oauth-account" ? (
-          <>
-            <ProviderProxyEditor providerId={provider.providerId} />
-            <ProviderRoutingEditor providerId={provider.providerId} />
-          </>
+          <ProviderConnectionControlsRow providerId={provider.providerId} />
         ) : null}
         {isAccountProvider || hideConnectionSettings ? null : (
           <ProviderConnectionSection

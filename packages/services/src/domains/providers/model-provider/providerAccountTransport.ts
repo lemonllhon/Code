@@ -256,7 +256,9 @@ export class ProviderAccountTransport {
               Boolean(ticket.apiKeyRelay),
               ticket.routingInvocation?.allowDetachedToolContinuation,
             );
-            const responseHeaders = pickForwardedTransportHeaders(response.headers);
+            const responseHeaders = pickForwardedTransportHeaders(response.headers, {
+              apiKeyRelay: Boolean(ticket.apiKeyRelay),
+            });
             // 只有受信 SSH relay 可以转回另一 Host 的未派发确认。厂商驱动的输出没有该权限。
             if (
               this.forwardOAuthTicketExpiry &&

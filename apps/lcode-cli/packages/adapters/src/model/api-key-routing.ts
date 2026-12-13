@@ -13,8 +13,9 @@ import {
 } from "@lcode/provider";
 import { apiKeyQuotaSnapshotSchema, type ApiKeyQuotaSnapshot } from "@lcode/shared";
 
-import { apiKeyRoutingPolicy } from "./api-key-routing-policy.js";
+import { apiKeyRoutingPolicy, buildApiKeyActualDemands } from "./api-key-routing-policy.js";
 import { prepareApiKeyIndex } from "./api-key-index-preparation.js";
+import type { ApiKeyAcquireExclusions } from "./api-key-acquisition.js";
 const WORK_QUANTUM = 4096;
 /** 原池内的投影；共享资源身份由配置明确声明，不从显示名称或 URL 猜测。 */
 export class ApiKeyRouting {
@@ -36,6 +37,8 @@ export class ApiKeyRouting {
   private unavailable: (id: string, modelKey?: string) => boolean = () => false;
   private context?: RoutingRequest;
   private availableAt: (id: string, modelKey?: string) => number | undefined = () => undefined;
+  private excludedKeys?: ReadonlySet<string>;
+  private excludedPools?: ReadonlySet<string>;
   get enabled(): boolean {
     return Boolean(this.policyInput && this.scheduler);
   }
@@ -137,6 +140,7 @@ export class ApiKeyRouting {
     unavailable: (id: string, modelKey?: string) => boolean,
     request?: RoutingRequest,
     availableAt: (id: string, modelKey?: string) => number | undefined = () => undefined,
+    exclusions?: ApiKeyAcquireExclusions,
   ) {
     if (!this.enabled || !this.scheduler) return undefined;
     this.bindIndex(ids, unavailable, availableAt);
@@ -146,7 +150,46 @@ export class ApiKeyRouting {
       workUnits: WORK_QUANTUM,
     };
     this.context = context;
-    const lease = this.scheduler.reserveIndexed(context);
+    let lease: ReturnType<RoutingScheduler["reserveIndexed"]>;
+    if (!exclusions || (exclusions.keys.size === 0 && exclusions.pools.size === 0)) {
+      lease = this.scheduler.reserveIndexed(context);
+    } else {
+      const localContext: RoutingRequest = {
+        ...context,
+        attemptId: `${context.attemptId}#${exclusions.attemptIndex}`,
+      };
+      const touched: string[] = [...exclusions.keys];
+      if (exclusions.pools.size > 0) {
+        for (const id of ids) {
+          const poolId = this.byId.get(id)?.routing?.quotaPoolId;
+          if (poolId && exclusions.pools.has(poolId) && !exclusions.keys.has(id)) touched.push(id);
+        }
+      }
+      this.excludedKeys = exclusions.keys;
+      this.excludedPools = exclusions.pools;
+      try {
+        if (touched.length <= 256) {
+          for (const id of touched) this.scheduler.touchDirectory(id);
+          lease = this.scheduler.reserveIndexed(localContext);
+        } else {
+          const candidates = ids
+            .filter(
+              (id) =>
+                !exclusions.keys.has(id) &&
+                !(
+                  this.byId.get(id)?.routing?.quotaPoolId &&
+                  exclusions.pools.has(this.byId.get(id)!.routing!.quotaPoolId!)
+                ),
+            )
+            .map((id) => this.candidate(id, localContext.modelKey));
+          lease = this.scheduler.reserve(candidates, localContext);
+        }
+      } finally {
+        this.excludedKeys = undefined;
+        this.excludedPools = undefined;
+        if (touched.length <= 256) for (const id of touched) this.scheduler.touchDirectory(id);
+      }
+    }
     const chosen = this.candidate(lease.routeId, context.modelKey);
     const selectedKey = this.byId.get(lease.routeId)!;
     return {
@@ -184,30 +227,7 @@ export class ApiKeyRouting {
             : {}),
         }),
       observeUsage: (result: RoutingFinish) => {
-        const actualDemands: Record<string, number> = { ...result.actualDemands };
-        const usage = result.tokens;
-        const total =
-          usage?.total ??
-          (usage?.input !== undefined && usage.output !== undefined
-            ? usage.input + usage.output
-            : undefined);
-        for (const window of chosen.windows) {
-          if (actualDemands[window.resourceId] !== undefined) continue;
-          // 修复：按次限流/额度窗口在真实请求结束时补记 requests=1，确保对账与历史速率生效。
-          const amount =
-            window.unit === "requests"
-              ? result.outcome === "cancelled"
-                ? undefined
-                : 1
-              : window.unit === "tokens"
-                ? total
-                : window.unit === "input_tokens"
-                  ? usage?.input
-                  : window.unit === "output_tokens"
-                    ? usage?.output
-                    : undefined;
-          if (amount !== undefined) actualDemands[window.resourceId] = amount;
-        }
+        const actualDemands = buildApiKeyActualDemands(chosen.windows, result);
         lease.observeUsage({
           ...result,
           ...(Object.keys(actualDemands).length ? { actualDemands } : {}),
@@ -285,7 +305,9 @@ export class ApiKeyRouting {
         : privateWindows,
       ...(key.enabled === false
         ? { unavailable: "key-disabled" }
-        : this.unavailable(id, modelKey)
+        : this.excludedKeys?.has(id) ||
+            (key.routing?.quotaPoolId && this.excludedPools?.has(key.routing.quotaPoolId)) ||
+            this.unavailable(id, modelKey)
           ? { unavailable: "route-cooling" }
           : {}),
     };

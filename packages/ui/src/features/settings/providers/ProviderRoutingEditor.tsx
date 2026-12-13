@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ChevronDown, ChevronRight, CircleHelp } from "lucide-react";
 import type { ProviderRoutingPolicy, RoutingStrategy } from "@lcode/shared";
 import { useOptionalServices } from "@/shared/hooks/useServices.js";
@@ -74,10 +74,20 @@ function RoutingFields({
   const message = (key: string, values?: Record<string, string>) =>
     intl.formatMessage({ id: `settings.routing.${key}` }, values);
   const id = useId();
-  const [strategy, setStrategy] = useState<Selection>(policy?.strategy ?? "reliable-first");
+  const savedStrategy: Selection = policy?.strategy ?? "reliable-first";
+  const [strategy, setStrategy] = useState<Selection>(savedStrategy);
   const [baseRevision, setBaseRevision] = useState(revision);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  useEffect(() => {
+    // 原因：同页保存供应商代理等相邻配置会推进 view.revision，但 routing 对象未变时组件不会重建，
+    // 导致 baseRevision 停留在旧版本并在保存连接调度时误报冲突。
+    // 修复依据：仅在调度草稿未修改且未提交时同步最新 revision；已有未保存改动时保留旧基线以维持外部冲突保护（SRS-05）。
+    if (!busy && strategy === savedStrategy) {
+      setBaseRevision(revision);
+      setError(false);
+    }
+  }, [busy, revision, savedStrategy, strategy]);
   const save = async () => {
     setBusy(true);
     setError(false);
@@ -100,7 +110,7 @@ function RoutingFields({
       className="min-w-0 space-y-2.5 rounded-xl border border-border/85 bg-surface/25 px-3.5 py-3 text-ui-base"
       aria-labelledby={`${id}-title`}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2">
         <h3 id={`${id}-title`} className="shrink-0 text-ui-sm font-medium">
           <Button
             type="button"
@@ -124,7 +134,7 @@ function RoutingFields({
         </h3>
         <div
           id={`${id}-controls`}
-          className={expanded ? "flex min-w-0 flex-wrap items-center gap-2" : "hidden"}
+          className={expanded ? "flex min-w-0 flex-wrap items-center gap-1.5" : "hidden"}
         >
           {expanded && (
             <>
@@ -139,7 +149,7 @@ function RoutingFields({
                 <SelectTrigger
                   id={`${id}-strategy`}
                   data-testid="routing-strategy"
-                  className="w-44 shrink-0 sm:w-48"
+                  className="w-40 shrink-0 sm:w-44"
                 >
                   <SelectValue />
                 </SelectTrigger>

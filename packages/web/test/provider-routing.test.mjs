@@ -182,3 +182,83 @@ for (const [width, locale, theme] of [
     },
   );
 }
+
+for (const [width, locale, theme] of [
+  [1280, "zh-CN", "dark"],
+  [390, "en-US", "light"],
+]) {
+  test(
+    `proxy and connection routing share one row on wide screens, stack on mobile, and sync clean revision (${width}, ${locale})`,
+    { timeout: 90_000 },
+    async (t) => {
+      const { browser, port } = await startWorkflowProgressBrowser(t);
+      const page = await browser.newPage({
+        viewport: { width, height: 900 },
+        isMobile: width < 640,
+        hasTouch: width < 640,
+      });
+      page.setDefaultTimeout(10_000);
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/provider-routing.html?locale=${locale}&theme=${theme}&seed=default&layout=row`,
+      );
+      const proxyForm = page.locator('[data-provider-proxy="fixture"]');
+      const routingEditor = page.getByTestId("provider-routing-editor");
+      await proxyForm.waitFor();
+      await routingEditor.waitFor();
+      const [proxyBox, routingBox] = await Promise.all([
+        proxyForm.boundingBox(),
+        routingEditor.boundingBox(),
+      ]);
+      assert.ok(proxyBox && routingBox);
+      if (width >= 1024) {
+        assert.ok(
+          Math.abs(proxyBox.y - routingBox.y) <= 2,
+          `Expected same row on desktop: proxy.y=${proxyBox.y}, routing.y=${routingBox.y}`,
+        );
+        assert.ok(
+          proxyBox.x + proxyBox.width <= routingBox.x + 1,
+          `Expected no overlap: proxy right=${proxyBox.x + proxyBox.width}, routing left=${routingBox.x}`,
+        );
+      } else {
+        assert.ok(
+          proxyBox.y + proxyBox.height <= routingBox.y + 1,
+          `Expected vertical stack on mobile: proxy bottom=${proxyBox.y + proxyBox.height}, routing top=${routingBox.y}`,
+        );
+      }
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
+
+      // 先保存供应商代理推进 view.revision，再紧接着修改并保存连接调度：
+      // 未脏的调度草稿应同步最新 revision，不能误报版本冲突。
+      await proxyForm.getByRole("combobox").click();
+      await page
+        .getByRole("option", { name: locale === "zh-CN" ? "默认代理" : "Default proxy" })
+        .click();
+      await proxyForm.locator('button[type="submit"]').click();
+      await page.waitForFunction(() => window.__routingFixture.networkSaves === 1);
+
+      await routingEditor.getByTestId("routing-strategy").click();
+      await page.getByTestId("routing-option-primary-backup").click();
+      await routingEditor.getByTestId("routing-save").click();
+      await page.waitForFunction(
+        () =>
+          window.__routingFixture.saves === 1 &&
+          window.__routingFixture.policy?.strategy === "primary-backup",
+      );
+      assert.equal(await routingEditor.getByRole("alert").count(), 0);
+
+      // 脏草稿遇到外部 revision 推进仍必须触发冲突保护（SRS-05）。
+      await routingEditor.getByTestId("routing-strategy").click();
+      await page.getByTestId("routing-option-expiry-first").click();
+      await page.evaluate(() => window.__routingFixture.bumpRevision());
+      await routingEditor.getByTestId("routing-save").click();
+      await routingEditor.getByRole("alert").waitFor();
+      assert.equal(await page.evaluate(() => window.__routingFixture.saves), 1);
+      assert.deepEqual(errors, []);
+    },
+  );
+}

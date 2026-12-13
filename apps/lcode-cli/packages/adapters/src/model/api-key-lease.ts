@@ -4,6 +4,9 @@ import type {
   SharedQuotaInput,
   RoutingWindow,
 } from "@lcode/provider";
+export interface ApiKeyObserveOptions {
+  readonly quotaExhausted?: boolean;
+}
 export interface ApiKeyLease {
   readonly key: ProviderApiKey;
   readonly canRotate: boolean;
@@ -12,7 +15,7 @@ export interface ApiKeyLease {
   admit?(): Promise<boolean>;
   rollbackDispatch?(): Promise<void>;
   flushRouting?(): Promise<void>;
-  observe(status: number, headers?: Headers): void;
+  observe(status: number, headers?: Headers, options?: ApiKeyObserveOptions): void;
   release(): void;
   begin?(): boolean;
   end?(success: boolean): void;

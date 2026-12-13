@@ -193,7 +193,7 @@ export function observeZcodePlanRefusal(
   permit: Parameters<RoutingRecovery["fail"]>[0],
   account: string,
   now: number,
-): void {
+): boolean {
   if (
     (channel === "zai" || channel === "bigmodel") &&
     response.status === 429 &&
@@ -205,5 +205,7 @@ export function observeZcodePlanRefusal(
       now + readRateLimitHint(response.headers, now).delayMs,
       `zcode-plan:${now}`,
     );
+    return true;
   }
+  return false;
 }

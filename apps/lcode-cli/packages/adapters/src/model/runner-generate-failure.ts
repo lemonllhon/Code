@@ -5,7 +5,7 @@ import {
   ModelRetryReason,
   type ModelRetryBudget,
 } from "@lcode/contracts";
-import { canRotateApiKey } from "./api-key-retry.js";
+import { canFailoverOAuthAccount, canRotateApiKey } from "./api-key-retry.js";
 import type { ClassifiedModelFailure } from "./failure-classifier.js";
 import { classifyModelFailure, inspectProviderFailure } from "./failure-classifier.js";
 import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
@@ -66,16 +66,19 @@ export async function handleGenerateFailure(
     throw error;
   const completedAt = Date.now();
   const classified = classifyModelFailure(error, input.request.abortSignal);
+  const rawResponseHeaders = getResponseHeaders(unwrapRetryError(error));
+  const providerErrorCode = inspectProviderFailure(error).providerErrorCode;
   attemptState.resolved.apiKeyAttempt?.observeFailure(
     classified.statusCode,
-    getResponseHeaders(unwrapRetryError(error)),
+    rawResponseHeaders,
     false,
     input.request.abortSignal?.aborted,
+    providerErrorCode,
   );
   if (shouldReportRoutingFailure(classified.routing))
     await attemptState.resolved.observeRoutingFailure?.(
       classified.statusCode,
-      getResponseHeaders(unwrapRetryError(error)),
+      rawResponseHeaders,
       false,
       input.request.abortSignal?.aborted,
     );
@@ -140,22 +143,30 @@ export async function handleGenerateFailure(
       retryBudget,
       inspectProviderFailure(error).providerErrorCode,
     );
-  const rotateApiKey =
+  const rotateRoute =
     !reasoningFailure &&
-    canRotateApiKey({
+    (canRotateApiKey({
       apiKeyAttempt: attemptState.resolved.apiKeyAttempt,
       error,
       signal: input.request.abortSignal,
       retryBudget,
       attempt: attemptState.retryBudgetAttempt,
       maxAttempts: input.retry.maxAttempts,
-    });
+    }) ||
+      canFailoverOAuthAccount({
+        responseHeaders: rawResponseHeaders,
+        error,
+        signal: input.request.abortSignal,
+        retryBudget,
+        attempt: attemptState.retryBudgetAttempt,
+        maxAttempts: input.retry.maxAttempts,
+      }));
   if (reasoningFailure) failure.retryable = false;
   const canRetry =
     !reasoningFailure &&
     (Boolean(fallbackTokens) ||
       retryWithRepairedHistory ||
-      rotateApiKey ||
+      rotateRoute ||
       canRetryWithFailurePolicy);
 
   if (attemptState.options) {
@@ -256,7 +267,7 @@ export async function handleGenerateFailure(
     return false;
   }
 
-  const delayMs = rotateApiKey
+  const delayMs = rotateRoute
     ? 0
     : calculateRetryDelay(input.retry, attemptState.retryBudgetAttempt, failure.retryAfterMs);
   logRetryDelayDecision({

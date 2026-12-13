@@ -355,3 +355,54 @@ SDK 的 HTTP 200 错误可能包裹 HTTP/2 对端断连。Adapter 从异常 caus
 ```
 
 Runner 继续受现有单次请求预算和提交边界约束。Core 负责恢复已接纳的工具结果及持久化锚点，恢复不得重复执行已提交的工具。桌面实时流与手机重放继续消费同一会话事件。验收覆盖 HTTP 200 断连、纯文案过载、取消、无明确断连信号以及提交前后的重试决策。
+
+## 2026-12-14：多账号与多 Key 额度耗尽接管、共享 owner 换选与策略/诊断补全
+
+### 规则与唯一所有者
+
+1. **核心调度引擎（`packages/provider/src/routing/`）**：
+   - 多候选全部不可承接且无硬绑定阻断时，若任一候选仅处于可恢复临时拒绝（`route-cooling` / `concurrency-full`），聚合拒绝原因必须优先返回可恢复原因及最早 `retryAt`，不能因排列在前的另一候选为 `quota-exhausted` 或 `key-disabled` 而提前永久终止。
+   - 所有候选均因 `quota-exhausted` 被排除且存在可验证未来 `resetAt` 时，附加各耗尽候选恢复时间的最早值作为只读 `retryAt`（`quota-exhausted` 仍保持 `retryable: false`）。
+   - `expiry-first` 与 `reliable-first`、`headroom-balance` 一致支持每 32 次实际新分配的受控未知探索，数组模式与索引模式严格等价；`routingQuotaKnown` 排除 `informational` 窗口，胜者树 `routingExpiryUsable` 校验本请求 `routingExpiryBenefit > 0`，`usedPercent >= 100` 一律判为耗尽。
+   - `RoutingReservationOwner.observeUsage` 中缺失的 `statusCode`（`undefined`）不得覆盖已记录的 HTTP 状态码，防止 400 等客户端错误被误记为线路失败样本。
+2. **API Key 额度耗尽与共享文件协调切换（`ApiKeyPool` / `ApiKeySharedQuotaClient` / `FileSharedQuotaCoordinator`）**：
+   - 共享文件 owner 继续作为跨进程恢复与额度的唯一权威，不在本地复制第二份权威共享熔断状态。`FileSharedQuotaCoordinator.reserve` 返回 `route-cooling` / `quota-exhausted` / `reserve-unverifiable` 时明确携带 `scope`（`provider` / `pool` / `key` / `model`）。
+   - `acquireApiKeyLease` 在当次准入内收到非 `provider` 作用域的候选或池拒绝（`route-cooling` / `quota-exhausted` / `reserve-unverifiable`）时，释放当前未派发本地预留，在本次调用局部排除该 Key（或同 `quotaPoolId` 池）并有界重选下一可用候选；`provider` 级冷却、IO 不可用和不确定派发绝不绕过。
+   - API Key 收到 HTTP `402` 或明确余额/额度耗尽业务码（`insufficient_quota`、`credit_balance_exhausted`、`exceeded_current_quota_error`、`1113`、`1308`、`1310`、`2056`、`1008`、`20097`）时，若响应未显式声明更广 `x-lcode-rate-limit-scope`，仅隔离当前 Key（或显式共享池），默认冷却 5 分钟（存在明确 `retry-after` / `x-lcode-quota-reset-at` 时优先采用）；普通未声明作用域的速率 `429` 仍保守走 `provider` 冷却不变。
+   - `canRotate` 仅在池中确实存在至少一把其他可用且非同冷却池的候选 Key 时返回 `true`；单 Key 或全部不可用时直接返回原终止错误，不浪费重试预算。
+3. **OAuth 多账号额度耗尽、鉴权隔离与只读诊断（`ProviderAccountScheduler` / `ProviderAccountPool` / `ProviderAccountTransport` / `Runner`）**：
+   - 非 Codex OAuth 渠道的 HTTP `402` 也由 `ProviderAccountScheduler` 登记账号级冷却（优先采用响应头/正文 `reset_at` / `retry-after`，缺省 5 分钟）；Gemini 明确个人配额耗尽响应标记 `x-lcode-rate-limit-scope: key`（无 `retry-after` 时默认 300 秒）；Copilot `modelRefused`（`400` + `x-zcode-model-refused`）写入 `(connectionId, protocol, modelId)` 模型级阻断；明确账号级额度耗尽 `429` 仅冷却对应账号而非全渠道。
+   - Host 在 `observeHeaders` 完成账号冷却/阻断登记后，复用同一 `RoutingScheduler.plan` 只读核查同一渠道同模型是否仍有其他合法可承接候选（天然尊重不可移植硬绑定与多窗口额度）；**仅当存在其他合法候选且未提交输出时**，在受信 OAuth 回环与远端 Relay 响应头上签发 `x-lcode-routing-failover: account`（任何外部上游自带同名头在进/出边界一律剥离，非 `localRouting` 响应完全忽略）。
+   - CLI Runner 收到受信 `x-lcode-routing-failover: account` 后，在既有 `maxAttempts` 预算内以 `0ms` 延迟重新规划（`replaySafeFailure: true` 释放未提交临时轮次绑定），并适用于 `stream`、`generate`、主对话与 workflow；预算耗尽或无备用账号时保留原始错误归因不变。
+   - OAuth 诊断投影 `projectOAuthRoutingDiagnostics` 以最新配置策略为准（策略变更后不沿用旧策略的过时 `effectiveStrategy` / `fallbackReason`），`coolingCount` 统计全部非 `healthy` 恢复条目（`cooling` / `probing` / `probe-eligible` / `uncertain`）。
+
+```mermaid
+sequenceDiagram
+  participant R as CLI Runner (原预算)
+  participant H as Host OAuth Pool / API Acquire
+  participant O as 唯一 Scheduler / File Shared Owner
+  participant U as 上游 A / B
+  R->>H: attempt 1
+  H->>O: reserve 候选 A
+  O-->>H: 租约 A
+  H->>U: 单次 POST 到 A
+  U-->>H: 402 / 账号额度耗尽 / 401 / 403 / modelRefused
+  H->>O: 登记 A 冷却或阻断（不连坐 B）
+  H->>O: 只读 plan 检查是否仍有可用候选 B
+  alt 存在可用候选 B（且非硬绑定）
+    H-->>R: 原状态 + 受信切换信号（API canRotate / OAuth failover 头）
+    R->>H: attempt 2（0ms，同预算）
+    H->>O: reserve 候选 B
+    H->>U: 单次 POST 到 B
+    U-->>R: 200 成功
+  else 无可用候选或硬绑定
+    H-->>R: 原始终止错误（零多余重试）
+  end
+```
+
+### 验收场景
+
+- **Core**：`quota-exhausted` + `route-cooling` 混合排除优先返回 `route-cooling` 及最早 `retryAt`；`informational` 窗口不误判 `routingQuotaKnown`；`expiry-first` 每 32 次触发受控未知探索且数组/索引差分一致；迟到 `observeUsage` 不清除 `statusCode`。
+- **API Key**：共享目录模式下 `primary-backup` / `reliable-first` 在 Key A 冷却或池耗尽时自动切换到 Key B，`provider` 级 429 仍全渠道阻断；多 Key 场景 Key A 返回 `402` / `insufficient_quota` / `1113` 自动隔离 Key A 并 0ms 切换 Key B；单 Key 返回 `402` / `insufficient_quota` 不重试直接终止。
+- **OAuth**：多账号池下非 Codex `402`、Gemini 配额 `429`、ZCode `1113`、`401/403`、Copilot `modelRefused` 均隔离失败账号并经受信 `x-lcode-routing-failover: account` 在原预算内切换到健康账号 B；单账号或不可移植硬绑定时不签发切换头直接保留原错误；非 `localRouting` 外部伪造头被剥离忽略；OAuth 诊断卡正确反映 `probing`/`uncertain` 冷却数与新保存策略。
+- **UI**：1280px 桌面下“供应商代理”与“连接调度”水平并排在同一行，390px 手机端垂直堆叠零横向溢出；同页先保存“供应商代理”推进 `revision` 后直接修改保存“连接调度”不再触发冲突告警，`SRS-05` 外部冲突保护继续通过。

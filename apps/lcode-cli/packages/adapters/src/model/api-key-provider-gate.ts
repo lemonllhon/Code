@@ -104,7 +104,9 @@ export class ApiKeyProviderGate {
       );
     } catch (e) {
       if (e instanceof RoutingError) {
-        if (e.code === "route-cooling")
+        // 仅给 providerGate 自身抛出的无 scope route-cooling 补齐 provider 作用域；
+        // 严禁覆盖内层 pool/key 事务传出的 scope="key"/"pool"/"model"，否则 acquire 无法换选其他健康 Key。
+        if (e.code === "route-cooling" && !e.details.scope)
           throw new RoutingError(e.code, { ...e.details, scope: "provider" });
         throw e;
       }

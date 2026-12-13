@@ -1,7 +1,6 @@
 import { RoutingReservationOwner, type RoutingReservation } from "./reservation-owner.js";
 import {
   providerRoutingPolicySchema,
-  routingFailureCodeSchema,
   type ProviderRoutingPolicy,
   type RoutingCandidate,
   type RoutingPlan,
@@ -9,6 +8,7 @@ import {
   type RoutingWindow,
 } from "@lcode/shared/provider-routing";
 import { planRouting } from "./planner.js";
+import { resolveRoutingRejection } from "./rejection.js";
 import { routingWeight } from "./values.js";
 import { RoutingError } from "./error.js";
 import { RoutingDirectory } from "./directory.js";
@@ -170,36 +170,19 @@ export class RoutingScheduler extends RoutingReservationOwner {
     const { plan, credits, round } = this.decision(candidates, request, directory, now);
     const chosen = candidates.find((candidate) => candidate.id === plan.routes[0]);
     if (!chosen) {
-      const plannedFailure = routingFailureCodeSchema.safeParse(plan.reason);
-      const binding = this.bindings.get(request.scopeKey, request.turnId);
-      const hardBound =
-        binding &&
-        (binding.portability === "provider-session-bound" ||
-          (request.turnId !== undefined &&
-            binding.turnId === request.turnId &&
-            binding.portability !== "portable"));
-      // 多候选恢复是“任一可用”关系；原 max 会让最后耗尽账号遮住先前暂时失败的短冷却。
-      const retryAt = Math.min(
-        ...candidates
-          .filter(
-            (candidate) =>
-              plan.excluded[candidate.id] === "route-cooling" &&
-              (!hardBound ||
-                (candidate.id === binding.routeId && candidate.generation === binding.generation)),
-          )
-          .map((candidate) => candidate.availableAt)
-          .filter((at): at is number => at !== undefined && Number.isFinite(at) && at > now),
-      );
-      throw new RoutingError(
-        plannedFailure.success
-          ? plannedFailure.data
-          : (Object.values(plan.excluded)[0] ?? "no-compatible-route"),
-        {
-          phase: "admission",
-          dispatch: "unsent",
-          ...(Number.isFinite(retryAt) ? { retryAt } : {}),
-        },
-      );
+      const rejection = resolveRoutingRejection({
+        candidates,
+        request,
+        plan,
+        binding: this.bindings.get(request.scopeKey, request.turnId),
+        ledger: this.ledger,
+        now,
+      });
+      throw new RoutingError(rejection.code, {
+        phase: "admission",
+        dispatch: "unsent",
+        ...(rejection.retryAt !== undefined ? { retryAt: rejection.retryAt } : {}),
+      });
     }
     const present = new Set(directory ? [] : candidates.map((candidate) => candidate.id));
     const leading = directory ? [] : (this.policy.order?.filter((id) => present.has(id)) ?? []);

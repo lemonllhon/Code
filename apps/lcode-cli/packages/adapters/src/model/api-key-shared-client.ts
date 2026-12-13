@@ -6,6 +6,7 @@ import {
   type SharedQuotaCoordinator,
 } from "@lcode/provider";
 import type { ApiKeyLease } from "./api-key-lease.js";
+import { resolveApiKeyQuotaCooldown } from "./api-key-quota-exhaustion.js";
 
 const MAX_IO_ATTEMPTS = 3,
   MAX_FAILED_LEASES = 256,
@@ -42,6 +43,7 @@ export class ApiKeySharedQuotaClient {
       dispatched = false,
       released = false,
       outcomeReported = false,
+      observedQuotaScope: "key" | "pool" | "shared" | "model" | "provider" | "request" | undefined,
       failure: unknown;
     const operations: Array<() => Promise<void>> = [];
     let tail = Promise.resolve();
@@ -98,6 +100,10 @@ export class ApiKeySharedQuotaClient {
     };
     return {
       ...lease,
+      // 必须透传动态 getter：对象展开会在 prepare 时固化 canRotate=false，导致共享模式下 401/403/402/单 Key 429 无法切换下一把 Key。
+      get canRotate() {
+        return lease.canRotate;
+      },
       admit: async () => {
         if (requested) return false;
         requested = true;
@@ -118,24 +124,37 @@ export class ApiKeySharedQuotaClient {
         return dispatched;
       },
       rollbackDispatch: () => this.coordinator.rollbackDispatch(handle),
-      observe: (status, headers) => {
-        lease.observe(status, headers);
+      observe: (status, headers, options) => {
+        lease.observe(status, headers, options);
         // 入队时冻结事实；不能等 IO 执行时再读取已切换 pool 的新投影。
         if (headers) {
           const windows = (lease.sharedQuotaWindows?.() ?? input.windows).map((window) => ({
             ...window,
           }));
           enqueue(() => this.coordinator.observe(providerId, input.poolId, windows));
-          if (status >= 400) {
+          if (status >= 400 || options?.quotaExhausted === true) {
+            const isQuotaExhausted = status === 402 || options?.quotaExhausted === true;
+            const effectiveStatus = isQuotaExhausted && status < 400 ? 402 : status;
+            const explicitScope = readRateLimitScope(headers);
             const hint = readRateLimitHint(headers);
+            const quotaCooldown = isQuotaExhausted
+              ? resolveApiKeyQuotaCooldown(headers, effectiveStatus)
+              : undefined;
+            const rateLimitScope = isQuotaExhausted
+              ? (explicitScope ?? (input.poolId.startsWith("key:") ? "key" : "pool"))
+              : effectiveStatus === 429
+                ? hint.scope
+                : explicitScope;
+            if (isQuotaExhausted && rateLimitScope) observedQuotaScope = rateLimitScope;
+            const resetAt = quotaCooldown ? quotaCooldown.resetAt : hint.resetAt;
             const feedback = {
               // 响应头只证明 HTTP 状态，Runner 尚未提交最终结果。提前 failed 会让
               // 超过 TTL 的租约在 end 后退休，随后 observeUsage 错报 owner-stale。
               outcome: "unknown" as const,
-              statusCode: status,
-              retryAfterMs: hint.delayMs,
-              ...(hint.resetAt === undefined ? {} : { quotaResetAt: hint.resetAt }),
-              rateLimitScope: status === 429 ? hint.scope : readRateLimitScope(headers),
+              statusCode: effectiveStatus,
+              retryAfterMs: quotaCooldown ? quotaCooldown.delayMs : hint.delayMs,
+              ...(resetAt === undefined ? {} : { quotaResetAt: resetAt }),
+              rateLimitScope,
             };
             enqueue(() => this.coordinator.usage(handle, {}, undefined, feedback));
           }
@@ -157,7 +176,9 @@ export class ApiKeySharedQuotaClient {
           outcome: usage.outcome,
           statusCode: usage.statusCode,
           retryAfterMs: usage.retryAfterMs,
-          rateLimitScope: usage.rateLimitScope,
+          // 物理响应已识别为单 Key/单池余额耗尽时，后续 Runner 结算若未带 scope，
+          // 沿用已识别作用域，防止 providerGate 将 429 insufficient_quota/1113 误锁为全供应商冷却。
+          rateLimitScope: usage.rateLimitScope ?? observedQuotaScope,
         };
         enqueue(() => this.coordinator.usage(handle, actual, tokens, feedback));
       },

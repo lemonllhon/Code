@@ -106,3 +106,35 @@ export function resolveAffectedRecoveryResources(
   if (scope === "provider" || status === 429) return [resources.provider];
   return [resources.model];
 }
+
+export function buildAccountActualDemands(
+  windows: readonly RoutingWindow[],
+  usage: { outcome?: string; workUnits?: number; inputTokens?: number; outputTokens?: number },
+): Record<string, number> {
+  const actualDemands: Record<string, number> = {};
+  for (const window of windows) {
+    // 修复：按次额度窗口在非取消结算时补齐 requests=1 实际消耗，使账本核销与到期预测可用。
+    if (window.unit === "requests" && usage.outcome !== "cancelled")
+      actualDemands[window.resourceId] = 1;
+    if (window.unit === "tokens" && usage.workUnits !== undefined)
+      actualDemands[window.resourceId] = usage.workUnits;
+    if (window.unit === "input_tokens" && usage.inputTokens !== undefined)
+      actualDemands[window.resourceId] = usage.inputTokens;
+    if (window.unit === "output_tokens" && usage.outputTokens !== undefined)
+      actualDemands[window.resourceId] = usage.outputTokens;
+  }
+  return actualDemands;
+}
+
+export function isChannelRecoveryResource(channel: string, id: string): boolean {
+  try {
+    const resource = JSON.parse(id);
+    return (
+      resource[0] === channel ||
+      ((resource[0] === "provider" || resource[0] === "account") && resource[1] === channel) ||
+      (resource[0] === "pool" && JSON.parse(resource[1])[0] === channel)
+    );
+  } catch {
+    return false;
+  }
+}

@@ -3,6 +3,8 @@ import {
   PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES,
   PROVIDER_OAUTH_TICKET_EXPIRY_HEADER,
   PROVIDER_OAUTH_TICKET_EXPIRY_RELAY_CAPABILITY,
+  PROVIDER_ROUTING_FAILOVER_HEADER,
+  PROVIDER_ROUTING_FAILOVER_RELAY_CAPABILITY,
   providerAccountRelayOpenSchema,
   providerAccountRelayHeadSchema,
   providerAccountRelayRequestIdSchema,
@@ -53,6 +55,7 @@ export function createProviderAccountRelaySource(
     getRoutingCapabilities: async () => [
       "single-attempt-routing-v1",
       PROVIDER_OAUTH_TICKET_EXPIRY_RELAY_CAPABILITY,
+      PROVIDER_ROUTING_FAILOVER_RELAY_CAPABILITY,
       ...(apiKeyRelay ? ["desktop-api-egress-v1"] : []),
     ],
     async canRouteApiKey(input) {
@@ -143,6 +146,13 @@ export function createProviderAccountRelaySource(
           response.headers.get(PROVIDER_OAUTH_TICKET_EXPIRY_HEADER) === "1"
         )
           headers[PROVIDER_OAUTH_TICKET_EXPIRY_HEADER] = "1";
+        // 兼容旧版远端严格校验：仅在对端声明支持且非 API Key relay 时转发 Host 验证的账号切换提示。
+        if (
+          request.routingFailoverHint &&
+          !request.apiKeyRelay &&
+          response.headers.get(PROVIDER_ROUTING_FAILOVER_HEADER) === "account"
+        )
+          headers[PROVIDER_ROUTING_FAILOVER_HEADER] = "account";
         return { status: response.status, headers };
       } catch {
         await cancel(request.requestId);

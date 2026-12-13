@@ -22,8 +22,17 @@ test("known individual quota exhaustion becomes terminal without changing HTTP s
     assert.equal(response.status, 429);
     assert.equal(response.headers.get("x-request-id"), "fixture");
     assert.equal(response.headers.get("retry-after"), "3600");
+    assert.equal(response.headers.get("x-lcode-rate-limit-scope"), "key");
     assert.equal(record(record(await response.json()).error).code, "exceeded_current_quota_error");
   }
+  const defaultCooldown = await normalizeGoogleQuotaResponse(
+    Response.json(
+      { error: { code: 429, message: "Individual quota reached. Resets in 2h" } },
+      { status: 429 },
+    ),
+  );
+  assert.equal(defaultCooldown.headers.get("x-lcode-rate-limit-scope"), "key");
+  assert.equal(defaultCooldown.headers.get("retry-after"), "300");
 });
 test("unknown 429 and temporary limits retain their existing classification and body", async () => {
   for (const error of [

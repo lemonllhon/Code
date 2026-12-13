@@ -3,7 +3,6 @@ import {
   RoutingRecovery,
   RateLimitWindow,
   readRateLimitHint,
-  readRateLimitScope,
   type ProviderApiKey,
   type ProviderRoutingPolicy,
   type RoutingRequest,
@@ -15,11 +14,16 @@ import {
 } from "./api-key-routing-diagnostics.js";
 import { ApiKeyCooldownQueue } from "./api-key-cooldown-queue.js";
 import { ApiKeyRouting } from "./api-key-routing.js";
-import { acquireApiKeyLease } from "./api-key-acquisition.js";
+import { acquireApiKeyLease, type ApiKeyAcquireExclusions } from "./api-key-acquisition.js";
 import { apiKeyRecoveryError } from "./api-key-recovery-error.js";
+import {
+  hasAlternateApiKey,
+  resolveApiKeyObservePolicy,
+  resolveApiKeyQuotaCooldown,
+} from "./api-key-quota-exhaustion.js";
 import type { ApiKeyQuotaSnapshot } from "@lcode/shared";
 import type { ApiKeySharedQuotaClient } from "./api-key-shared-client.js";
-import type { ApiKeyLease } from "./api-key-lease.js";
+import type { ApiKeyLease, ApiKeyObserveOptions } from "./api-key-lease.js";
 export interface ApiKeyFailoverState {
   readonly failedKeyIds: Set<string>;
   nextIndex: number;
@@ -92,6 +96,8 @@ export class ApiKeyPool {
       wait(),
     context?: RoutingRequest,
   ): Promise<ApiKeyLease> {
+    const unavailable = (id: string, model?: string) => this.routingUnavailable(id, model);
+    const retryAt = (id: string, model?: string) => this.routeRetryAt(id, model);
     return acquireApiKeyLease(
       {
         signal: AbortSignal.any([
@@ -102,22 +108,10 @@ export class ApiKeyPool {
         waitMs: () => this.waitMs(),
         indexReady: () => this.routing.indexReady(context),
         prepareInline: (bounded) =>
-          this.routing.prepareInline(
-            this.ids,
-            (id, model) => this.routingUnavailable(id, model),
-            context,
-            (id, model) => this.recovery.retryAt(this.routing.recoveryResources(id, model).all),
-            bounded,
-          ),
+          this.routing.prepareInline(this.ids, unavailable, context, retryAt, bounded),
         prepareIndex: (bounded) =>
-          this.routing.prepareIndex(
-            this.ids,
-            (id, model) => this.routingUnavailable(id, model),
-            context,
-            (id, model) => this.recovery.retryAt(this.routing.recoveryResources(id, model).all),
-            bounded,
-          ),
-        reserve: () => this.reserve(context),
+          this.routing.prepareIndex(this.ids, unavailable, context, retryAt, bounded),
+        reserve: (exclusions) => this.reserve(context, exclusions),
         ...(this.quota
           ? {
               prepareShared: (lease: ApiKeyLease, bounded: AbortSignal) =>
@@ -127,6 +121,9 @@ export class ApiKeyPool {
       },
       outsideTicket,
     );
+  }
+  private routeRetryAt(id: string, modelKey?: string): number | undefined {
+    return this.recovery.retryAt(this.routing.recoveryResources(id, modelKey).all);
   }
   private routingUnavailable(id: string, modelKey?: string): boolean {
     return (
@@ -175,7 +172,7 @@ export class ApiKeyPool {
     );
   }
 
-  reserve(context?: RoutingRequest): ApiKeyLease {
+  reserve(context?: RoutingRequest, exclusions?: ApiKeyAcquireExclusions): ApiKeyLease {
     if (this.disposed) throw new Error("API key pool has been disposed");
     if (this.waitMs() > 0)
       throw new Error("API keys are cooling; acquire must wait before sending");
@@ -188,7 +185,8 @@ export class ApiKeyPool {
         this.ids,
         (id, modelKey) => this.routingUnavailable(id, modelKey),
         context,
-        (id, modelKey) => this.recovery.retryAt(this.routing.recoveryResources(id, modelKey).all),
+        (id, modelKey) => this.routeRetryAt(id, modelKey),
+        exclusions,
       );
     } catch (error) {
       throw apiKeyRecoveryError(
@@ -215,16 +213,30 @@ export class ApiKeyPool {
     this.leases++;
     let statusCode: number | undefined;
     let rejected = false;
+    let rejectedPoolId: string | undefined;
     let released = false;
     let rateObserved = false;
     let started = false,
       ended = false;
+    const endOutcome = (success: boolean) =>
+      context?.signal?.aborted || this.closing.signal.aborted
+        ? "cancelled"
+        : success
+          ? "unknown"
+          : "failed";
     const canRotate = () =>
       rejected &&
       !probe &&
       !this.disposed &&
-      this.availableCount > 0 &&
-      this.shared.remainingMs() === 0;
+      this.shared.remainingMs() === 0 &&
+      (reservation
+        ? hasAlternateApiKey({
+            keys: this.keys,
+            failedKeyId: key.id,
+            failedPoolId: rejectedPoolId,
+            isUnavailable: (id) => this.routingUnavailable(id, context?.modelKey),
+          })
+        : this.availableCount > 0);
     return {
       key,
       ...(reservation?.sharedQuotaInput
@@ -253,77 +265,60 @@ export class ApiKeyPool {
             end: (success: boolean) => {
               if (ended) return;
               ended = true;
+              const outcome = endOutcome(success);
               if (
                 permit &&
                 started &&
                 !success &&
                 statusCode === undefined &&
-                !context?.signal?.aborted &&
-                !this.closing.signal.aborted &&
+                outcome !== "cancelled" &&
                 !reservation.sharedQuotaInput
               )
                 this.recovery.fail(permit, [resources.model], this.recoveryNow() + 1000);
-              if (permit)
-                this.recovery.finish(
-                  permit,
-                  context?.signal?.aborted || this.closing.signal.aborted
-                    ? "cancelled"
-                    : success
-                      ? "unknown"
-                      : "failed",
-                  this.recoveryNow(),
-                );
-              reservation.finish({
-                statusCode,
-                outcome:
-                  context?.signal?.aborted || this.closing.signal.aborted
-                    ? "cancelled"
-                    : success
-                      ? "unknown"
-                      : "failed",
-              });
+              if (permit) this.recovery.finish(permit, outcome, this.recoveryNow());
+              reservation.finish({ statusCode, outcome });
             },
           }
         : {}),
       get canRotate() {
         return canRotate();
       },
-      observe: (status, headers = new Headers()) => {
+      observe: (status, headers = new Headers(), options?: ApiKeyObserveOptions) => {
         if (released || this.disposed) return;
         statusCode = status;
         if (reservation) reservation.observeHeaders(headers);
         else this.routing.observe(key.id, headers);
-        if (permit && (status === 429 || (status >= 500 && status <= 599))) {
+        const quotaExhausted = status === 402 || options?.quotaExhausted === true;
+        if (permit && (quotaExhausted || status === 429 || (status >= 500 && status <= 599))) {
           if (rateObserved) return;
           rateObserved = true;
-          const hint = readRateLimitHint(headers);
-          const affected =
-            hint.scope === "request"
-              ? undefined
-              : !readRateLimitScope(headers) && status !== 429
-                ? resources.model
-                : hint.scope === "key"
-                  ? resources.key
-                  : hint.scope === "model"
-                    ? resources.model
-                    : hint.scope === "shared" || hint.scope === "pool"
-                      ? resources.shared
-                      : "provider";
-          if (affected && !reservation?.sharedQuotaInput)
-            this.recovery.fail(permit, [affected], this.recoveryNow() + hint.delayMs);
-          rejected = status === 429 && (hint.scope === "key" || hint.scope === "model");
+          const decision = resolveApiKeyObservePolicy({
+            status,
+            headers,
+            options,
+            quotaPoolId: key.routing?.quotaPoolId,
+            resources,
+            now: this.recoveryNow(),
+          });
+          if (decision.affected && !reservation?.sharedQuotaInput)
+            this.recovery.fail(permit, [decision.affected], this.recoveryNow() + decision.delayMs);
+          if (decision.rejectedPoolId) rejectedPoolId = decision.rejectedPoolId;
+          rejected = decision.rejected;
           this.routing.touch(key.id);
           return;
         }
-        if (status === 429 && !rateObserved) {
+        if ((quotaExhausted || status === 429) && !rateObserved) {
           rateObserved = true;
-          const hint = readRateLimitHint(headers);
-          if (hint.scope !== "key") {
-            this.shared.extend(hint.delayMs, hint.resetAt);
+          const hint = readRateLimitHint(headers, this.recoveryNow());
+          const delayMs = quotaExhausted
+            ? resolveApiKeyQuotaCooldown(headers, status, this.recoveryNow()).delayMs
+            : hint.delayMs;
+          if (!quotaExhausted && hint.scope !== "key") {
+            this.shared.extend(delayMs, hint.resetAt);
             return;
           }
           rejected = true;
-          this.cooling.extend(index, this.shared.now() + hint.delayMs);
+          this.cooling.extend(index, this.shared.now() + delayMs);
           this.remove(key.id);
           return;
         }

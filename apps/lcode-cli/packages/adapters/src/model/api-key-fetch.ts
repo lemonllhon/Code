@@ -1,5 +1,6 @@
 import type { ProviderApiKey } from "@lcode/provider";
 import { ApiKeyPool, type ApiKeyFailoverState, type ApiKeyLease } from "./api-key-pool.js";
+import { detectApiKeyQuotaExhaustion } from "./api-key-quota-exhaustion.js";
 import { observeApiKeyResponse } from "./api-key-response.js";
 import { normalizeContentRefusalResponse } from "@lcode/provider-node";
 
@@ -34,7 +35,20 @@ export function withApiKeyLease(
       lease.end?.(false);
       throw error;
     }
-    if (!request.signal.aborted) lease.observe(response.status, response.headers);
+    if (!request.signal.aborted) {
+      // 仅对明确可能承载余额/额度耗尽的非 2xx 状态异步探测，避免给 200 流式响应引入额外微任务。
+      const quotaExhausted =
+        response.status === 402
+          ? true
+          : response.status === 429 || response.status === 403 || response.status === 400
+            ? await detectApiKeyQuotaExhaustion(response)
+            : false;
+      lease.observe(
+        response.status,
+        response.headers,
+        quotaExhausted ? { quotaExhausted: true } : undefined,
+      );
+    }
     // 响应头与 abort 同拍时 cancel 可能因 source 已 errored 而拒绝。必须先交给同一
     // body owner 观察真实 read 终态，再抛取消；独立 cancel-only 分支会漏掉槽位收尾。
     const observed =

@@ -18,10 +18,20 @@ export function applySharedRecoveryFeedback(
         Object.keys(lease.recoveryPermit.versions).filter((key) => key.startsWith("model:")),
         now + 1000,
       );
+    // 402 与带显式 key/pool/shared 作用域的余额耗尽响应必须写入共享恢复表，
+    // 防止跨进程和其他策略继续把请求打向已耗尽的 Key/池。
+    const isScopedQuotaExhaustion =
+      observed.statusCode === 402 ||
+      (observed.statusCode !== undefined &&
+        observed.statusCode >= 400 &&
+        (observed.rateLimitScope === "key" ||
+          observed.rateLimitScope === "pool" ||
+          observed.rateLimitScope === "shared"));
     if (
       observed.rateLimitScope !== "request" &&
       (observed.statusCode === 429 ||
-        (observed.statusCode !== undefined && observed.statusCode >= 500))
+        (observed.statusCode !== undefined && observed.statusCode >= 500) ||
+        isScopedQuotaExhaustion)
     ) {
       const prefix =
         observed.rateLimitScope === "provider" ||
@@ -29,7 +39,7 @@ export function applySharedRecoveryFeedback(
           ? "provider"
           : observed.rateLimitScope === "shared" || observed.rateLimitScope === "pool"
             ? "pool"
-            : observed.rateLimitScope === "key"
+            : observed.rateLimitScope === "key" || observed.statusCode === 402
               ? "key:"
               : "model:";
       recovery.fail(

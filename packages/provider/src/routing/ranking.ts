@@ -10,18 +10,25 @@ export const routingReady = (candidate: RoutingCandidate) =>
 export const routingQuotaKnown = (candidate: RoutingCandidate, now: number) =>
   candidate.windows.some(
     (window) =>
+      // 展示用 informational 窗口不参与额度压力计算，必须与 routingQuotaScore 保持一致。
+      window.kind !== "informational" &&
       window.quality === "fresh" &&
       !(window.resetAt !== undefined && window.resetAt <= now) &&
       !(window.expiresAt !== undefined && window.expiresAt <= now) &&
       ((window.remaining !== undefined && window.limit !== undefined && window.limit > 0) ||
         window.usedPercent !== undefined),
   );
-export const routingExpiryUsable = (candidate: RoutingCandidate, now: number) =>
+export const routingExpiryUsable = (
+  candidate: RoutingCandidate,
+  now: number,
+  request?: RoutingRequest,
+) =>
   Boolean(
     candidate.expiry &&
     candidate.expiry.predictedWaste > 0 &&
     candidate.expiry.expiresAt > now &&
-    candidate.expiry.expiresAt - now <= 3_600_000,
+    candidate.expiry.expiresAt - now <= 3_600_000 &&
+    (!request || routingExpiryBenefit(candidate, request, now) > 0),
   );
 export interface RoutingRank {
   candidate: RoutingCandidate;

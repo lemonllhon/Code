@@ -111,7 +111,7 @@ function ProviderProxyFields({
   return (
     <form
       data-provider-proxy={provider.providerId}
-      className="min-w-0 space-y-2.5 rounded-xl border border-border/85 bg-surface/25 p-3.5"
+      className="@container/proxy-editor min-w-0 space-y-2.5 rounded-xl border border-border/85 bg-surface/25 px-3.5 py-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (!dirty || !valid || busy) return;
@@ -122,8 +122,8 @@ function ProviderProxyFields({
           .finally(() => setBusy(false));
       }}
     >
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Label htmlFor={`${id}-mode`} className="text-ui-sm font-medium text-foreground">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <Label htmlFor={`${id}-mode`} className="shrink-0 text-ui-sm font-medium text-foreground">
           {message("connection")}
         </Label>
         <Select
@@ -136,7 +136,7 @@ function ProviderProxyFields({
           }}
           disabled={busy}
         >
-          <SelectTrigger id={`${id}-mode`} className="w-full sm:w-56">
+          <SelectTrigger id={`${id}-mode`} className="w-full sm:w-44">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -173,8 +173,8 @@ function ProviderProxyFields({
         {message("hotUpdateHint")}
       </p>
       {mode === "custom" ? (
-        <div className="grid min-w-0 gap-3 border-t border-border/60 pt-3 lg:grid-cols-2">
-          <div className="min-w-0 lg:col-span-2">
+        <div className="grid min-w-0 grid-cols-1 gap-3 border-t border-border/60 pt-3 @min-[28rem]/proxy-editor:grid-cols-2">
+          <div className="min-w-0 @min-[28rem]/proxy-editor:col-span-2">
             <ProxyAddressInput value={httpProxy} onChange={setHttpProxy} disabled={busy} />
           </div>
           {[
@@ -193,7 +193,7 @@ function ProviderProxyFields({
             </label>
           ))}
           {!valid && httpProxy ? (
-            <div className="lg:col-span-2">
+            <div className="@min-[28rem]/proxy-editor:col-span-2">
               <SettingsNotice tone="destructive" surface="inset" role="alert">
                 {message("invalid")}
               </SettingsNotice>

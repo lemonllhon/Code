@@ -7,10 +7,10 @@ import type {
 import { resolveProviderAccountRoutes } from "./providerAccountRouting.js";
 import type { ProviderAccountScheduler } from "./providerAccountScheduler.js";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
-import type { RoutingInvocation } from "@lcode/shared";
+import { PROVIDER_ROUTING_FAILOVER_HEADER, type RoutingInvocation } from "@lcode/shared";
 import { RoutingError } from "@lcode/provider";
 import { normalizeContentRefusalResponse } from "@lcode/provider-node";
-import { codexCreditResponse } from "./providerAccountCreditRecovery.js";
+import { normalizeAccountQuotaResponse } from "./providerAccountFailover.js";
 interface PoolAccount {
   connectionId: string;
   channelId: string;
@@ -193,8 +193,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
       response = await normalizeContentRefusalResponse(response, channelId);
       response = selected
         ? await selected.normalizeResponse(response)
-        : await codexCreditResponse(response, channelId, undefined, Date.now());
-      selected?.observeHeaders(response);
+        : await normalizeAccountQuotaResponse(response, channelId, undefined, Date.now());
       // WorkBuddy 的渠道拒绝可以是 403。保留原状态，只在账号调度时区分这次请求与凭据失败。
       const workBuddyRequestRejected =
         (channelId === "workbuddy" || channelId === "workbuddy-ai") &&
@@ -204,10 +203,12 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
         channelId === "copilot" &&
         response.status === 400 &&
         response.headers.get("x-zcode-model-refused") === "true";
+      selected?.observeHeaders(response, {
+        requestRejected: workBuddyRequestRejected,
+        modelRefused,
+      });
       if (
-        ([401, 403, 429, 500, 502, 503, 504].includes(response.status) ||
-          (channelId === "codex" && response.status === 402) ||
-          modelRefused) &&
+        ([401, 402, 403, 429, 500, 502, 503, 504].includes(response.status) || modelRefused) &&
         !workBuddyRequestRejected &&
         !selected &&
         index < routes.length - 1
@@ -220,10 +221,19 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
       headers.delete("x-zcode-model-refused");
       headers.delete("x-lcode-zcode-plan-refusal");
       headers.delete("x-lcode-workbuddy-request-rejection");
+      headers.delete(PROVIDER_ROUTING_FAILOVER_HEADER);
       headers.set("x-zcode-connection-id", account.connectionId);
       if (selected) {
         headers.set("x-zcode-routing-strategy", selected.plan.effectiveStrategy);
         headers.set("x-zcode-routing-reason", selected.plan.fallbackReason ?? selected.plan.reason);
+        if (
+          selected.canFailover(response, {
+            requestRejected: workBuddyRequestRejected,
+            modelRefused,
+          })
+        ) {
+          headers.set(PROVIDER_ROUTING_FAILOVER_HEADER, "account");
+        }
       }
       const original = response.body;
       const reader = original?.getReader();
@@ -233,7 +243,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
         if (finished) return;
         finished = true;
         signal.removeEventListener("abort", abort);
-        selected?.finish(account, response, success, workBuddyRequestRejected);
+        selected?.finish(account, response, success, workBuddyRequestRejected, modelRefused);
         host.untrack(account.connectionId, controller);
       };
       // pending read 变成 done 早于底层 cancel 完成，不能据此提前返还并发容量。

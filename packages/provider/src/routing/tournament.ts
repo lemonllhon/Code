@@ -25,6 +25,8 @@ export class RoutingTournament {
   private readonly scores: Float64Array[][];
   private readonly widths: Uint16Array[];
   private readonly tiers: Uint8Array;
+  private readonly cooling: Int32Array;
+  private readonly availableAt: Float64Array;
   private readonly units: (string | undefined)[][] = [[], [], []];
   private readonly deadlines = new RoutingDeadlineIndex();
   private work = 0;
@@ -42,6 +44,8 @@ export class RoutingTournament {
     this.scores = Array.from({ length: STRATEGIES.length }, () => []);
     this.widths = STRATEGIES.map(() => new Uint16Array(ids.length));
     this.tiers = new Uint8Array(ids.length);
+    this.cooling = integers();
+    this.availableAt = new Float64Array(ids.length).fill(Infinity);
   }
   seed(entry: RoutingRank): void {
     this.leaf(entry);
@@ -69,7 +73,8 @@ export class RoutingTournament {
     this.deadlines.set(entry.candidate.id, entry.expires);
     const node = this.base + entry.index;
     const ready = routingReady(entry.candidate),
-      known = routingQuotaKnown(entry.candidate, entry.now);
+      // 索引模式必须复用与 planner 相同的 ledger 投影结论，避免与数组规划发生差分偏差。
+      known = entry.quota ? entry.quota.quality < 2 : routingQuotaKnown(entry.candidate, entry.now);
     for (let variant = 0; variant < STRATEGIES.length; variant++) {
       this.winners[variant]![node] = entry.eligible ? entry.index : -1;
       const score = routingScore(STRATEGIES[variant]!, entry.candidate, this.request, {
@@ -97,7 +102,7 @@ export class RoutingTournament {
       false,
       Boolean(candidate.expiry),
       false,
-      routingExpiryUsable(candidate, entry.now),
+      routingExpiryUsable(candidate, entry.now, this.request),
       entry.quota?.quality === 0,
       false,
     ];
@@ -114,6 +119,13 @@ export class RoutingTournament {
       entry.eligible && entry.quota?.quality === 1 && candidate.health !== "degraded"
         ? 1 << entry.tier
         : 0;
+    const isCooling =
+      !entry.eligible && (candidate.unavailable === "route-cooling" || candidate.health === "open");
+    this.cooling[node] = isCooling ? entry.index : -1;
+    this.availableAt[entry.index] =
+      isCooling && candidate.availableAt !== undefined && candidate.availableAt > entry.now
+        ? candidate.availableAt
+        : Infinity;
   }
   private merge(node: number): void {
     const left = node * 2,
@@ -146,6 +158,10 @@ export class RoutingTournament {
       this.round[tier]![node] = Math.min(this.round[tier]![left]!, this.round[tier]![right]!);
     }
     for (const unknown of this.unknown) unknown[node] = unknown[left]! | unknown[right]!;
+    const ca = this.cooling[left]!,
+      cb = this.cooling[right]!;
+    this.cooling[node] =
+      ca < 0 ? cb : cb < 0 ? ca : this.availableAt[ca]! <= this.availableAt[cb]! ? ca : cb;
   }
   update(entry: RoutingRank): void {
     this.leaf(entry);
@@ -174,7 +190,10 @@ export class RoutingTournament {
     for (const variants of [this.winners, this.evidence])
       for (const values of variants) indices.add(values[1]!);
     const best = this.winners[0]![1]!;
-    if (best < 0 && this.ids.length) indices.add(0);
+    if (best < 0 && this.ids.length) {
+      indices.add(0);
+      if (this.cooling[1]! >= 0) indices.add(this.cooling[1]!);
+    }
     if (best >= 0) {
       const tier = this.tiers[best]!;
       const eligible = Math.max(round, this.round[tier]![1]!);

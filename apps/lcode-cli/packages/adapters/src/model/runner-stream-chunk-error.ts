@@ -1,6 +1,10 @@
 import { outputTokenFallbackForAttempt } from "./output-token-rejection.js";
 import { ModelRetryReason } from "@lcode/contracts";
-import { classifyModelFailure, type ClassifiedModelFailure } from "./failure-classifier.js";
+import {
+  classifyModelFailure,
+  inspectProviderFailure,
+  type ClassifiedModelFailure,
+} from "./failure-classifier.js";
 import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
 import { retryBudgetMaxAttempts } from "./retry-budget.js";
 import { isExpiredOAuthTicket } from "./oauth-ticket-retry.js";
@@ -17,7 +21,7 @@ import {
 import { publishModelStatus } from "./runner-status.js";
 import { modelFailureStatusFields } from "./runner-telemetry.js";
 
-import { canRotateApiKey } from "./api-key-retry.js";
+import { canFailoverOAuthAccount, canRotateApiKey } from "./api-key-retry.js";
 import { publishRetryScheduledStatus, statusPublishOptions } from "./runner-attempt-status.js";
 import { streamChunkResult } from "./runner-stream-boundary.js";
 import type { StreamChunkInput, StreamChunkResult } from "./runner-stream-chunk-state.js";
@@ -70,21 +74,24 @@ export async function handleStreamErrorEvent(
     error,
     classified,
   );
+  const rawResponseHeaders = getResponseHeaders(unwrapRetryError(error));
+  const providerErrorCode = inspectProviderFailure(error).providerErrorCode;
   input.apiKeyAttempt?.observeFailure(
     classified.statusCode,
-    getResponseHeaders(unwrapRetryError(error)),
+    rawResponseHeaders,
     input.emittedRetryBoundaryEvent,
     requestAbortSignal?.aborted,
+    providerErrorCode,
   );
   if (shouldReportRoutingFailure(classified.routing, input.emittedRetryBoundaryEvent))
     await input.input.resolved.observeRoutingFailure?.(
       classified.statusCode,
-      getResponseHeaders(unwrapRetryError(error)),
+      rawResponseHeaders,
       input.emittedRetryBoundaryEvent,
       requestAbortSignal?.aborted,
     );
   const failure: ClassifiedModelFailure = classified;
-  const responseHeaders = sanitizeModelNetworkHeaders(getResponseHeaders(unwrapRetryError(error)));
+  const responseHeaders = sanitizeModelNetworkHeaders(rawResponseHeaders);
   const failureDecision = resolveStreamFailureDecision({
     attempt: input.retryBudgetAttempt,
     emittedRetryBoundaryEvent: input.emittedRetryBoundaryEvent,
@@ -96,9 +103,9 @@ export async function handleStreamErrorEvent(
     retryBudget: input.input.request.modelRetryBudget,
     streamErrorChunkObserved: true,
   });
-  const rotateApiKey =
+  const rotateRoute =
     !reasoningFailure &&
-    canRotateApiKey({
+    (canRotateApiKey({
       apiKeyAttempt: input.apiKeyAttempt,
       error,
       signal: requestAbortSignal,
@@ -106,12 +113,21 @@ export async function handleStreamErrorEvent(
       retryBudget: input.input.request.modelRetryBudget,
       attempt: input.retryBudgetAttempt,
       maxAttempts: input.input.retry.maxAttempts,
-    });
+    }) ||
+      canFailoverOAuthAccount({
+        responseHeaders: rawResponseHeaders,
+        error,
+        signal: requestAbortSignal,
+        outputCommitted: input.emittedRetryBoundaryEvent,
+        retryBudget: input.input.request.modelRetryBudget,
+        attempt: input.retryBudgetAttempt,
+        maxAttempts: input.input.retry.maxAttempts,
+      }));
   if (reasoningFailure) {
     failure.retryable = false;
     failureDecision.canRetry = false;
   }
-  if (rotateApiKey) failureDecision.canRetry = true;
+  if (rotateRoute) failureDecision.canRetry = true;
   if (retryWithRepairedHistory) {
     failureDecision.canRetry = true;
   }
@@ -193,7 +209,7 @@ export async function handleStreamErrorEvent(
     });
   }
 
-  const delayMs = rotateApiKey
+  const delayMs = rotateRoute
     ? 0
     : calculateRetryDelay(input.input.retry, input.retryBudgetAttempt, failure.retryAfterMs);
   logRetryDelayDecision({

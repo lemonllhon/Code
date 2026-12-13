@@ -6,6 +6,8 @@ import {
   PROVIDER_API_RELAY_KEY_ID_HEADER,
   PROVIDER_OAUTH_TICKET_EXPIRY_HEADER,
   PROVIDER_OAUTH_TICKET_EXPIRY_RELAY_CAPABILITY,
+  PROVIDER_ROUTING_FAILOVER_HEADER,
+  PROVIDER_ROUTING_FAILOVER_RELAY_CAPABILITY,
 } from "@lcode/shared";
 import type { ProviderAccountRelayService } from "./providerAccountRelay.js";
 import type { ProviderAccountTransport } from "./providerAccountTransport.js";
@@ -74,14 +76,16 @@ export async function openRemoteProviderRequest(input: {
       const value = request.headers.get(name);
       if (value) headers[name] = value;
     }
-    const wireChannel = async () => ({
-      channelId: await input.wireChannelId(),
-      sendsExpiryProof: (await input.capabilities()).includes(
-        PROVIDER_OAUTH_TICKET_EXPIRY_RELAY_CAPABILITY,
-      ),
-    });
-    const { channelId, sendsExpiryProof } = ticket.apiKeyRelay
-      ? { channelId: ticket.channelId, sendsExpiryProof: false }
+    const wireChannel = async () => {
+      const capabilities = await input.capabilities();
+      return {
+        channelId: await input.wireChannelId(),
+        sendsExpiryProof: capabilities.includes(PROVIDER_OAUTH_TICKET_EXPIRY_RELAY_CAPABILITY),
+        sendsRoutingFailover: capabilities.includes(PROVIDER_ROUTING_FAILOVER_RELAY_CAPABILITY),
+      };
+    };
+    const { channelId, sendsExpiryProof, sendsRoutingFailover } = ticket.apiKeyRelay
+      ? { channelId: ticket.channelId, sendsExpiryProof: false, sendsRoutingFailover: false }
       : await waitForTicketRelay(
           wireChannel,
           request.signal,
@@ -103,6 +107,7 @@ export async function openRemoteProviderRequest(input: {
         ...(ticket.sessionId ? { sessionId: ticket.sessionId } : {}),
         ...(routingInvocation ? { routingInvocation } : {}),
         ...(sendsExpiryProof ? { oauthTicketExpiryProof: true } : {}),
+        ...(sendsRoutingFailover ? { routingFailoverHint: true } : {}),
         ...(ticket.apiKeyRelay
           ? {
               apiKeyRelay: {
@@ -117,6 +122,7 @@ export async function openRemoteProviderRequest(input: {
       }),
     );
     if (!sendsExpiryProof) delete head.headers[PROVIDER_OAUTH_TICKET_EXPIRY_HEADER];
+    if (!sendsRoutingFailover) delete head.headers[PROVIDER_ROUTING_FAILOVER_HEADER];
     const confirmUsage = Boolean(head.headers["x-zcode-routing-strategy"]);
     request.signal.throwIfAborted();
     if ([204, 205, 304].includes(head.status)) {

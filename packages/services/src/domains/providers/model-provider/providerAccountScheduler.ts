@@ -4,8 +4,6 @@ import {
   RoutingError,
   readRoutingCacheFacts,
   type RoutingCacheFacts,
-  readRateLimitHint,
-  readRateLimitScope,
   type RoutingCandidate,
   type ProviderRoutingPolicy,
 } from "@lcode/provider";
@@ -13,18 +11,22 @@ import { routingInvocationSchema, type RoutingInvocation, type RoutingUsage } fr
 import {
   type RoutingAccount as Account,
   type AccountModelRoute as Route,
+  buildAccountActualDemands,
+  isChannelRecoveryResource,
   providerAccountRoutingWindows,
   resolveAffectedRecoveryResources,
 } from "./providerAccountRoutingWindows.js";
 import { ProviderRoutingFeedback } from "./providerRoutingFeedback.js";
 import { forgetAccountRoutingState } from "./providerAccountCleanup.js";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
+import { codexCreditHint, recoverAccountCredit } from "./providerAccountCreditRecovery.js";
 import {
-  codexCreditHint,
-  codexCreditResponse,
-  recoverAccountCredit,
-  observeZcodePlanRefusal,
-} from "./providerAccountCreditRecovery.js";
+  canFailoverOAuthRoute,
+  isAccountRouteBlocked,
+  normalizeAccountQuotaResponse,
+  recordAccountRejection,
+  resolveCreditFailureDelayMs,
+} from "./providerAccountFailover.js";
 
 /** 唯一 ProviderAccounts 的调度状态；额度只读原 cache，既不发 quota 请求也不写额度事实。 */
 export class ProviderAccountScheduler {
@@ -97,6 +99,8 @@ export class ProviderAccountScheduler {
         routes[0]?.model.protocol,
         routes[0]?.model.id,
       ]);
+    const isBlocked = (account: T, model: Route<T>["model"], at: number) =>
+      isAccountRouteBlocked(this.blocked, account, model, at);
     const candidates: RoutingCandidate[] = routes.map(({ account, model }) => {
       const storedCache = this.cacheFacts.get(cacheKey(account.connectionId));
       const cache = storedCache && storedCache.validUntil > now ? storedCache : undefined;
@@ -113,18 +117,7 @@ export class ProviderAccountScheduler {
         demands,
         now,
       );
-      // 鉴权故障随原凭据退休；两层阻断都检查，避免失效鉴权项遮住有效的模型冷却。
-      const blocked = [
-        this.blocked.get(account.connectionId),
-        this.blocked.get(JSON.stringify([account.connectionId, model.protocol, model.id])),
-      ].some(
-        (block) =>
-          block &&
-          block.generation === (account.routingEpoch ?? 0) &&
-          (block.credentialGeneration === undefined ||
-            block.credentialGeneration === account.generation) &&
-          block.until > now,
-      );
+      const blocked = isBlocked(account, model, now);
       const modelKey = JSON.stringify([
         channel,
         account.connectionId,
@@ -223,9 +216,8 @@ export class ProviderAccountScheduler {
       },
     };
     const selected = candidates.find((candidate) => candidate.id === lease.routeId)!;
-    const selectedAccount = routes.find(
-      (route) => route.account.connectionId === lease.routeId,
-    )!.account;
+    const selectedRoute = routes.find((route) => route.account.connectionId === lease.routeId)!;
+    const selectedAccount = selectedRoute.account;
     const quota = () =>
       this.quotas.peek(
         selectedAccount.connectionId,
@@ -233,29 +225,36 @@ export class ProviderAccountScheduler {
         selectedAccount.routingEpoch,
       );
     const creditFailure = (response?: Response) => {
-      if (channel !== "codex") return;
+      const at = this.now();
       this.recovery.fail(
         permit,
         [resources.account],
-        this.now() +
-          (response ? readRateLimitHint(response.headers, this.now()).delayMs : 5 * 3600000),
-        codexCreditHint(quota()),
+        at + resolveCreditFailureDelayMs(channel, response, at),
+        channel === "codex" ? codexCreditHint(quota()) : undefined,
       );
     };
+    const recordRejection = (
+      account: T,
+      response: Response,
+      flags?: { requestRejected?: boolean; modelRefused?: boolean },
+    ) =>
+      recordAccountRejection({
+        channel,
+        account,
+        model: selectedRoute.model,
+        response,
+        recovery: this.recovery,
+        permit,
+        blocked: this.blocked,
+        resources,
+        affected,
+        quota,
+        now: this.now(),
+        flags,
+      });
     try {
       feedbackHandle = this.feedback.retain(JSON.stringify(context), (usage) => {
-        const actualDemands: Record<string, number> = {};
-        for (const window of selected.windows) {
-          // 修复：按次额度窗口在非取消结算时补齐 requests=1 实际消耗，使账本核销与到期预测可用。
-          if (window.unit === "requests" && usage.outcome !== "cancelled")
-            actualDemands[window.resourceId] = 1;
-          if (window.unit === "tokens" && usage.workUnits !== undefined)
-            actualDemands[window.resourceId] = usage.workUnits;
-          if (window.unit === "input_tokens" && usage.inputTokens !== undefined)
-            actualDemands[window.resourceId] = usage.inputTokens;
-          if (window.unit === "output_tokens" && usage.outputTokens !== undefined)
-            actualDemands[window.resourceId] = usage.outputTokens;
-        }
+        const actualDemands = buildAccountActualDemands(selected.windows, usage);
         if (usage.statusCode === 429 || (usage.statusCode !== undefined && usage.statusCode >= 500))
           this.recovery.fail(
             permit,
@@ -279,20 +278,41 @@ export class ProviderAccountScheduler {
       lease,
       plan,
       normalizeResponse: (response: Response) =>
-        codexCreditResponse(response, channel, quota(), this.now()),
-      observeHeaders: (response: Response) => {
-        // 在响应头阶段登记账号冷却；Agent 的额度恢复反馈与物理结束均不能重复延长同一次失败。
-        if (response.status === 402) creditFailure(response);
-        observeZcodePlanRefusal(
-          channel,
-          response,
-          this.recovery,
-          permit,
-          resources.account,
-          this.now(),
-        );
+        normalizeAccountQuotaResponse(response, channel, quota(), this.now()),
+      observeHeaders: (
+        response: Response,
+        flags?: { requestRejected?: boolean; modelRefused?: boolean },
+      ) => {
+        // 在响应头阶段登记账号/模型冷却与阻断；Agent 反馈与物理结束按 permit 幂等，不会重复延长。
+        recordRejection(selectedAccount, response, flags);
         const cache = readRoutingCacheFacts(response.headers, this.now());
         if (cache) this.cacheFacts.set(cacheKey(lease.routeId), cache);
+      },
+      canFailover: (
+        response: Response,
+        flags?: { requestRejected?: boolean; modelRefused?: boolean },
+      ) => {
+        const at = this.now();
+        return canFailoverOAuthRoute({
+          owner: entry.owner,
+          candidates,
+          selectedRouteId: lease.routeId,
+          request: input,
+          response,
+          resources,
+          flags,
+          providerAvailable: this.recovery.available([providerRecoveryKey], at),
+          isUnavailable: (id) => {
+            const route = routes.find((item) => item.account.connectionId === id);
+            const keys = recoveryKeys.get(id);
+            return Boolean(
+              !route ||
+              !keys ||
+              !this.recovery.available(keys.all, at) ||
+              isBlocked(route.account, route.model, at),
+            );
+          },
+        });
       },
       validate: async () => {
         if (
@@ -305,20 +325,14 @@ export class ProviderAccountScheduler {
           throw new RoutingError("policy-conflict");
         }
       },
-      finish: (account: T, response?: Response, success = false, requestRejected = false) => {
-        if (response?.status === 401 || (response?.status === 403 && !requestRejected))
-          this.blocked.set(account.connectionId, {
-            channel,
-            generation: account.routingEpoch ?? 0,
-            credentialGeneration: account.generation,
-            until: Infinity,
-          });
-        if (response && (response.status === 429 || response.status >= 500))
-          this.recovery.fail(
-            permit,
-            affected(readRateLimitScope(response.headers), response.status),
-            this.now() + readRateLimitHint(response.headers).delayMs,
-          );
+      finish: (
+        account: T,
+        response?: Response,
+        success = false,
+        requestRejected = false,
+        modelRefused = false,
+      ) => {
+        if (response) recordRejection(account, response, { requestRejected, modelRefused });
         // 已进入物理调用后无响应的失败仍需冷却；保留未知消费，不能靠下一请求直接重试失效连接。
         if (!response && !request.signal.aborted)
           this.recovery.fail(permit, [resources.model], this.now() + 1000);
@@ -330,11 +344,8 @@ export class ProviderAccountScheduler {
             ? {
                 cacheUntil:
                   this.cacheFacts.get(cacheKey(lease.routeId))?.validUntil ??
-                  (routes.find((route) => route.account.connectionId === account.connectionId)
-                    ?.model.routingCacheTtlMs
-                    ? this.now() +
-                      routes.find((route) => route.account.connectionId === account.connectionId)!
-                        .model.routingCacheTtlMs!
+                  (selectedRoute.model.routingCacheTtlMs
+                    ? this.now() + selectedRoute.model.routingCacheTtlMs
                     : 0),
               }
             : {}),
@@ -350,18 +361,7 @@ export class ProviderAccountScheduler {
   readDiagnostics(channel: string) {
     const owner = this.schedulers.get(channel)?.owner;
     if (!owner) return null;
-    const filter = (id: string) => {
-      try {
-        const resource = JSON.parse(id);
-        return (
-          resource[0] === channel ||
-          ((resource[0] === "provider" || resource[0] === "account") && resource[1] === channel) ||
-          (resource[0] === "pool" && JSON.parse(resource[1])[0] === channel)
-        );
-      } catch {
-        return false;
-      }
-    };
+    const filter = (id: string) => isChannelRecoveryResource(channel, id);
     const now = this.now();
     let blockedCount = 0;
     // 修复：按渠道统计未过期鉴权阻断，避免跨渠道串扰或已删除账号长期污染 blockedCount。

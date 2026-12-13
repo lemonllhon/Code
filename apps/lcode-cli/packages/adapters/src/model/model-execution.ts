@@ -36,6 +36,7 @@ import {
   PROVIDER_API_RELAY_FAILURE_HEADER,
   PROVIDER_API_RELAY_KEY_ID_HEADER,
   PROVIDER_API_RELAY_UNAVAILABLE,
+  PROVIDER_ROUTING_FAILOVER_HEADER,
   routingFailureInfoSchema,
   withOpenRouterAttributionHeaders,
 } from "@lcode/shared";
@@ -66,6 +67,7 @@ import { routingUsage } from "./routing-usage.js";
 import { createRoutingFeedback, routingFailure } from "./routing-feedback.js";
 import { sniffModelSseResponse } from "./model-sse-sniff.js";
 import { createApiKeyFailoverFetch, withApiKeyLease } from "./api-key-fetch.js";
+import { isApiKeyQuotaExhaustionCode } from "./api-key-quota-exhaustion.js";
 import { readWalletRequestRejection } from "./provider-request-rejection.js";
 import { summarizeProviderBusinessBody } from "./provider-business-body-summary.js";
 export { createApiKeyFailoverFetch } from "./api-key-fetch.js";
@@ -153,6 +155,7 @@ export interface ApiKeyBoundAttempt {
     headers: Record<string, string> | undefined,
     outputCommitted?: boolean,
     cancelled?: boolean,
+    providerCode?: string | number,
   ): void;
 }
 
@@ -459,10 +462,14 @@ export class AiSdkModelExecution {
                     lease.release();
                     return lease.flushRouting?.();
                   },
-                  observeFailure: (status, headers, outputCommitted, cancelled) => {
+                  observeFailure: (status, headers, outputCommitted, cancelled, providerCode) => {
                     // 物理请求可能已结束。长请求的逻辑终态会使共享票据可退休，
-                    // Runner 补交的 429 冷却必须在这笔终态之前入队。
-                    if (status === 429) lease.observe(429, new Headers(headers));
+                    // Runner 补交的 429 或 HTTP 200 JSON/SSE 余额耗尽业务码冷却必须在这笔终态之前入队。
+                    const quotaExhausted =
+                      status === 402 || isApiKeyQuotaExhaustionCode(providerCode);
+                    if (quotaExhausted)
+                      lease.observe(status ?? 402, new Headers(headers), { quotaExhausted: true });
+                    else if (status === 429) lease.observe(429, new Headers(headers));
                     lease.observeUsage?.(
                       routingFailure(status, headers, outputCommitted, cancelled),
                     );
@@ -956,6 +963,21 @@ export function createProviderBusinessErrorFetch(
         await consumeBusinessErrorResponseBodyBestEffort(response);
         throw nonOkBusinessError;
       }
+      // 非本机 OAuth 路由响应在落入 AI SDK APICallError 之前必须剥离内部路由/信用切换头，防止外部服务端伪造。
+      if (
+        !options.localRouting &&
+        (response.headers.has(PROVIDER_ROUTING_FAILOVER_HEADER) ||
+          response.headers.has("x-lcode-credit-exhausted"))
+      ) {
+        const sanitized = new Headers(response.headers);
+        sanitized.delete(PROVIDER_ROUTING_FAILOVER_HEADER);
+        sanitized.delete("x-lcode-credit-exhausted");
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: sanitized,
+        });
+      }
     }
 
     if (responseMayContainSseBusinessError(response)) {
@@ -1052,6 +1074,10 @@ async function detectProviderBusinessError(
   const responseHeaders = responseHeadersToRecord(response.headers);
   // 未通过本地路由校验的正文与保留头不能替供应商声明 unsent 或本地恢复权限。
   delete responseHeaders["x-zcode-routing-reason"];
+  if (!options.localRouting) {
+    delete responseHeaders[PROVIDER_ROUTING_FAILOVER_HEADER];
+    delete responseHeaders["x-lcode-credit-exhausted"];
+  }
   return new ProviderBusinessError({
     providerCode: failure.providerCode,
     providerId: options.providerId,
@@ -1235,6 +1261,10 @@ function createProviderBusinessErrorSseResponse(
   headers.delete("content-length");
   headers.delete("content-encoding");
   const responseHeaders = responseHeadersToRecord(response.headers);
+  if (!options.localRouting) {
+    delete responseHeaders[PROVIDER_ROUTING_FAILOVER_HEADER];
+    delete responseHeaders["x-lcode-credit-exhausted"];
+  }
 
   return new Response(
     body.pipeThrough(

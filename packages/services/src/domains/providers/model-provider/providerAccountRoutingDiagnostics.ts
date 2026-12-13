@@ -41,13 +41,20 @@ export function projectOAuthRoutingDiagnostics(
     });
   }
   const last = raw.owner.lastDecision;
-  const coolingCount = raw.recovery.filter(
-    (item) => item.phase === "cooling" || item.phase === "half-open",
-  ).length;
+  // 修复：RoutingRecovery.inspect 的非健康态是 cooling / probing / probe-eligible / uncertain，
+  // 此前误过滤不存在的 "half-open" 导致 probing/uncertain 漏计。
+  const coolingCount = raw.recovery.filter((item) => item.phase !== "healthy").length;
+  // 修复：策略在设置页切换后未发新请求前，requestedStrategy 必须立即反映当前配置，
+  // 且仅当最近一次决策与当前配置策略一致时沿用其 effectiveStrategy 与 fallbackReason。
+  const lastMatchesConfigured = last?.requestedStrategy === configuredStrategy;
   return providerRoutingStatusSummarySchema.parse({
-    requestedStrategy: last?.requestedStrategy ?? configuredStrategy,
-    effectiveStrategy: last?.effectiveStrategy ?? configuredStrategy,
-    ...(last?.fallbackReason ? { fallbackReason: last.fallbackReason } : {}),
+    requestedStrategy: configuredStrategy,
+    effectiveStrategy: lastMatchesConfigured
+      ? (last?.effectiveStrategy ?? configuredStrategy)
+      : configuredStrategy,
+    ...(lastMatchesConfigured && last?.fallbackReason
+      ? { fallbackReason: last.fallbackReason }
+      : {}),
     activeReservations: raw.owner.reservations,
     coolingCount,
     blockedCount: raw.blockedCount,
