@@ -44,8 +44,12 @@ export async function assembleMobileWeb({ distDir, outputDir, buildSite = buildW
       "site/assets/site.js",
       "site/assets/remote-entry.js",
       "site/assets/logo.png",
+      "site/assets/logo-v2.png",
       "site/assets/logo.svg",
+      "site/assets/logo-v2.svg",
       "site/assets/apple-touch-icon.png",
+      "site/assets/apple-touch-icon-v2.png",
+      "site/assets/favicon-v2.ico",
       "site/assets/providers/sources.json",
       "site/assets/providers/NOTICE.txt",
     ];

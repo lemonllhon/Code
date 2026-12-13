@@ -103,7 +103,11 @@ for (const worker of workers) {
   const manifest = JSON.parse(await readFile(resolve(worker, "package.json"), "utf8"));
   if (manifest.name !== "cfworker-remote") throw new Error(`不是 cfworker-remote：${worker}`);
   await save(resolve(worker, "site/assets/logo.svg"), svg);
+  await save(resolve(worker, "site/assets/logo-v2.svg"), svg);
   await save(resolve(worker, "site/assets/logo.png"), pngs.get(1024));
+  await save(resolve(worker, "site/assets/logo-v2.png"), pngs.get(1024));
   await save(resolve(worker, "site/assets/apple-touch-icon.png"), pngs.get(180));
+  await save(resolve(worker, "site/assets/apple-touch-icon-v2.png"), pngs.get(180));
+  await save(resolve(worker, "site/assets/favicon-v2.ico"), favicon);
 }
 console.info(`[brand] 已导出狐狸图标，官网源码同步至 ${workers.size} 个 Worker checkout。`);

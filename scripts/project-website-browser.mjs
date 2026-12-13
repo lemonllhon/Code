@@ -106,6 +106,7 @@ export async function startWebsite(t) {
           ".css": "text/css",
           ".png": "image/png",
           ".svg": "image/svg+xml",
+          ".ico": "image/x-icon",
         }[extname(file)];
         response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
         response.end(data);

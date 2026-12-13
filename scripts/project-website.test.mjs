@@ -46,6 +46,39 @@ test("官网与下载：真实页面、手机布局、目录降级和根入口�
             );
           });
         assert.equal(await page.locator("html[data-lcode-site]").count(), 1);
+        assert.equal(await page.locator('link[rel="icon"][href$=".ico"][sizes="any"]').count(), 0);
+        assert.equal(
+          await page
+            .locator('link[rel="icon"][href="/site/assets/favicon-v2.ico"][sizes="48x48"]')
+            .count(),
+          1,
+        );
+        assert.equal(
+          await page
+            .locator(
+              'link[rel="icon"][type="image/svg+xml"][sizes="any"][href="/site/assets/logo-v2.svg"]',
+            )
+            .count(),
+          1,
+        );
+        assert.equal(
+          await page
+            .locator(
+              'meta[property="og:image"][content="https://code.lemon.vin/site/assets/logo-v2.png"]',
+            )
+            .count(),
+          1,
+        );
+        for (const assetPath of [
+          "/site/assets/favicon-v2.ico",
+          "/site/assets/logo-v2.svg",
+          "/site/assets/logo-v2.png",
+          "/site/assets/apple-touch-icon-v2.png",
+        ]) {
+          const assetResp = await fetch(`${origin}${assetPath}`);
+          assert.equal(assetResp.status, 200);
+          assert.equal((assetResp.headers.get("content-type") ?? "").includes("text/html"), false);
+        }
         assert.equal(worker.dataCalls, 0);
         assert.equal(worker.pairCalls, 0);
         const strip = page.locator(".provider-marquee");
