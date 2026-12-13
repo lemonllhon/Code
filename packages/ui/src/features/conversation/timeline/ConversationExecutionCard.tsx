@@ -64,6 +64,9 @@ export function ConversationExecutionCard({
       data-testid="conversation-work-card"
       data-work-card-state={state}
       data-work-card-open={String(open)}
+      // 根因：窗口失焦（blurred）全局暂停 .animate-spin / .animated-gradient-text 会冻结可见执行卡图标，造成“任务卡死”错觉。
+      // 修复依据：仅运行态挂载活跃执行作用域豁免失焦暂停；完结/中断态移除，最小化隐藏（hidden）仍统一暂停。
+      data-lcode-live-execution={running ? "true" : undefined}
       className={cn(
         "@container/work-card min-w-0 overflow-hidden rounded-xl border transition-colors",
         running

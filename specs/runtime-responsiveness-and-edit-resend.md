@@ -327,9 +327,12 @@ windowVisualActivity.ts [唯一浏览器视觉活跃度所有者]
   ├──▶ RootWorkspaceContent：唯一写 html[data-lcode-visibility] 与 html[data-lcode-window-focus]
   │      └──▶ styles.css：
   │             · hidden / inert：全部动画 animation-play-state: paused !important
-  │             · blurred（排除 desktop-pet 独立窗）：暂停全部 19 类装饰动画 + 无限 animate-spin/pulse/bounce/ping
-  │               （绝不暂停 animate-in/animate-out 一次性弹层过渡）+ 主窗内嵌桌宠巡逻/精灵/引导扫光
-  │             · hidden / inert / blurred：同步将装饰性合成层 will-change 降为 auto !important 释放后台显存
+  │             · blurred（排除 desktop-pet 独立窗与 [data-lcode-live-execution="true"] 活跃会话任务执行区）：
+  │               暂停全部装饰动画 + 非活跃执行区的无限 animate-spin/pulse/bounce/ping
+  │               （绝不暂停 animate-in/animate-out 一次性弹层过渡，也不冻结可见运行中任务卡片进度动效）+
+  │               主窗内嵌桌宠巡逻/精灵/引导扫光
+  │             · hidden / inert / blurred（失焦态同样排除活跃任务执行区合成动效）：
+  │               同步将已暂停装饰性合成层 will-change 降为 auto !important 释放后台显存
   ├──▶ WorkspaceWallpaper & desktop aemeathWallpaper.ts：
   │      对齐同一 visibilitychange 焦点语义，失焦遮挡恢复不再误重启壁纸播放
   ├──▶ PetSprite（非 desktop-pet 表面）：随 !active 暂停离散帧定时器；desktop-pet 独立窗保持仅按 hidden 暂停

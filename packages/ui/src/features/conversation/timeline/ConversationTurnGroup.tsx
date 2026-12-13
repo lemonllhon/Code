@@ -1397,6 +1397,8 @@ function ConversationTurnGroupImpl({
     <section
       data-turn-id={unit.turnId}
       data-turn-key={unit.key}
+      // 运行中轮次豁免窗口失焦（可见态）进度动效暂停，覆盖首轮等待、单工具与执行卡片；终态立即卸载该标记。
+      data-lcode-live-execution={unit.isRunning ? "true" : undefined}
       className={cn(
         "relative mx-auto flex w-full flex-col gap-5 px-4 @md/conversation:px-6 pb-5",
         startsWithWorkflowNotificationCard ? "pt-0" : "pt-14",

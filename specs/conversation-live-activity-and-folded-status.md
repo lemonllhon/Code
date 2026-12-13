@@ -464,3 +464,44 @@ sequenceDiagram
 ```
 
 桌面连续事件和手机重连或重新打开历史后，确认基线及后续建立工作树的操作均归入同一执行卡。折叠时隐藏过程明细，展开时在卡内按序查看。最终答复按既有布局展示；文件变更摘要作为本轮产物只出现一次，在两种状态下均位于卡片下方。恢复只读取既有记录，无需迁移。
+
+## 2026-12-13（续九）：失焦可见态活跃任务执行区动效豁免（保留工作区装饰 GPU 休眠）
+
+用户现场截图确认：当窗口失去焦点但仍停留在屏幕上可见（如分屏、副屏旁观或切到其他窗口操作）时，`html[data-lcode-window-focus="blurred"]` 全局暂停 `.animate-spin` 与 `.animated-gradient-text` 会把「正在执行任务」卡片顶栏旋转图标、任务清单进行中图标、等待模型旋转图标以及运行中工具/思考呼吸状态一并冻结在静止角度，极易让用户误判任务已卡死；同时用户明确希望保留工作区其余装饰动效在失焦时减少 GPU 开销的省电机制。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant Win as windowVisualActivity (唯一活跃度源)
+  participant Root as RootWorkspaceContent (html 数据属性)
+  participant Turn as ConversationTurnGroup / ExecutionCard (运行态作用域)
+  participant CSS as base.css (失焦/隐藏动画与合成层裁决)
+  Win-->>Root: blur 且 !document.hidden -> data-lcode-window-focus="blurred", data-lcode-visibility="visible"
+  Turn->>Turn: unit.isRunning / state==="running" 挂载 data-lcode-live-execution="true"（终态立即移除）
+  Root-->>CSS: 触发失焦选择器匹配
+  CSS->>CSS: 非活跃执行区装饰与常驻无限动效（输入框粒子/侧栏光环/桌宠/非运行区 spinner）-> paused & will-change: auto
+  CSS->>CSS: [data-lcode-live-execution="true"] 内活跃执行动效 -> 豁免失焦暂停，保持 GPU 合成线程流畅运行
+  Win-->>Root: 最小化/隐藏 (hidden) 或设置页遮挡 (inert)
+  CSS->>CSS: 全部动画（含活跃任务执行区）统一 paused & 释放 will-change，不可见态零空耗
+```
+
+- **运行态 DOM 作用域所有者**（`packages/ui/src/features/conversation/timeline/ConversationExecutionCard.tsx`、`ConversationTurnGroup.tsx`）：
+  - `ConversationExecutionCard` 仅在 `state === "running"` 时在卡片根节点声明 `data-lcode-live-execution="true"`（`completed` / `interrupted` 终态不挂载）。
+  - `ConversationTurnGroup` 仅在 `unit.isRunning === true` 时在当前轮根节点声明 `data-lcode-live-execution="true"`，覆盖尚未形成卡片的首轮等待（`preparing` / `waitingForModel`）、单工具运行、`TurnChatLoadingSlot` 及运行中卡片（含折叠态与展开态）。会话空闲（无运行轮次）时整个 DOM 零节点携带该属性。
+  - 桌面 `desktop-continuous` 与手机 Web `web-remote-replayable` 共用同一渲染投影，不新增协议字段或平行状态。
+- **CSS 失焦暂停与 GPU 合成层边界所有者**（`packages/ui/src/styles/base.css`）：
+  - **保留工作区装饰 GPU 休眠**：窗口失焦（`html[data-lcode-window-focus="blurred"]`）时，输入框粒子/极光/扫光（`.composer-model-spark`、`.composer-thought-aurora`、`.composer-thought-sheen`）、侧栏品牌光环（`.lcode-brand-avatar-halo::before`）、思考档位装饰、用量状态栏波浪、主窗内嵌桌宠与引导扫光以及 `[data-lcode-live-execution="true"]` 之外的通用无限动画继续暂停并释放 `will-change: auto !important`。
+  - **豁免活跃任务执行区**：`[data-lcode-live-execution="true"]` 及其后代内的进度旋转与状态呼吸指示（`.animate-spin` / `.animate-pulse` / `.animate-bounce` / `.animate-ping`、`.animated-gradient-text`、`.cua-group-gradient-text`、`.wf-agent-avatar *`、`.wf-ws-shine`、`.wf-lamp-running`、`.browser-use-operation-breathe`、`.generated-image-cell`、`.markdown-image-loading-shimmer`）通过 `:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)` 排除在失焦暂停与失焦 `will-change` 降级之外，保持纯合成器线程动画（不强制注入 `animation-play-state: running !important`，天然兼容 `prefers-reduced-motion: reduce`）。
+  - **不可见态硬暂停不变**：`html[data-lcode-visibility="hidden"]`（最小化/后台标签页）与 `[data-root-workspace-surface="inert"]`（设置页遮挡）继续无条件暂停包括活跃执行区在内的全部动画并释放 `will-change`。
+- **会话状态栏运行态秒表对齐**（`packages/ui/src/shared/hooks/useForegroundNow.ts`、`ConversationStatusPanel.tsx`）：
+  - `useForegroundNow(enabled, intervalMs, options?: { pauseOnBlur?: boolean })` 默认保持 `pauseOnBlur: true` 向后兼容；`ConversationStatusPanel` 中活跃后台命令/工作流/子智能体耗时传入 `{ pauseOnBlur: false }`，与上方执行卡片「用时」胶囊在失焦可见态保持一致按秒推进，无运行项或窗口隐藏时零定时器。
+
+### 验收
+
+- **L14**：
+  - 单元单测（`rendererAnimationPerformance.test.ts` + 执行卡片渲染单测）：验证工作区装饰动画失焦暂停契约不退化、`[data-lcode-live-execution="true"]` 在 `base.css` 中被排除于 `blurred` 暂停与失焦 `will-change` 释放之外、仅 `running` 状态挂载 `data-lcode-live-execution="true"`，且 `hidden` / `inert` 硬暂停契约完整保留。
+  - 浏览器 Playwright E2E 验证（桌面 `1280px` 与移动 `390px`）：
+    - 窗口触发 `blur`（`html[data-lcode-window-focus="blurred"]` 且 `document.hidden === false`）时，输入框粒子 `.composer-model-spark` 与非活跃执行区独立 spinner 仍为 `animationPlayState === "paused"`；
+    - 同一失焦可见态下，运行中统一执行卡片（`conversation-work-card`）顶栏旋转图标、任务清单进行中旋转图标、运行工具 `.animated-gradient-text` 及等待模型旋转图标均保持 `animationPlayState === "running"`，整轮结束后 `data-lcode-live-execution` 立即移除；
+    - 页面进入 `document.hidden === true`（最小化/隐藏）时，上述活跃执行区动画同样进入 `animationPlayState === "paused"`，恢复可见后立即恢复 `running`。

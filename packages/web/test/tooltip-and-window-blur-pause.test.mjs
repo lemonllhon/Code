@@ -106,12 +106,39 @@ test(
             page.evaluate(() => {
               const spark = document.querySelector(".composer-model-spark");
               const spinner = document.querySelector('[data-testid="pause-spinner"] .animate-spin');
+              const cardHeaderSpinner = document.querySelector(
+                '[data-testid="live-work-card-probe"] [data-conversation-history-header] .animate-spin',
+              );
+              const cardStepSpinner = document.querySelector(
+                '[data-testid="live-work-card-probe"] [data-testid="conversation-work-card-checklist"] .animate-spin',
+              );
+              const cardActivitySpinner = document.querySelector(
+                '[data-testid="live-work-card-probe"] [data-testid="conversation-live-activity-status"] .animate-spin',
+              );
+              const cardLiveText = document.querySelector(
+                '[data-testid="live-work-card-probe"] .animated-gradient-text',
+              );
               return {
                 focus: document.documentElement.dataset.lcodeWindowFocus,
                 visibility: document.documentElement.dataset.lcodeVisibility,
                 sparkPlayState: spark ? getComputedStyle(spark).animationPlayState : null,
                 sparkWillChange: spark ? getComputedStyle(spark).willChange : null,
                 spinnerPlayState: spinner ? getComputedStyle(spinner).animationPlayState : null,
+                cardHeaderSpinnerPlayState: cardHeaderSpinner
+                  ? getComputedStyle(cardHeaderSpinner).animationPlayState
+                  : null,
+                cardStepSpinnerPlayState: cardStepSpinner
+                  ? getComputedStyle(cardStepSpinner).animationPlayState
+                  : null,
+                cardActivitySpinnerPlayState: cardActivitySpinner
+                  ? getComputedStyle(cardActivitySpinner).animationPlayState
+                  : null,
+                cardLiveTextPlayState: cardLiveText
+                  ? getComputedStyle(cardLiveText).animationPlayState
+                  : null,
+                cardLiveTextWillChange: cardLiveText
+                  ? getComputedStyle(cardLiveText).willChange
+                  : null,
               };
             });
 
@@ -120,7 +147,12 @@ test(
           assert.equal(initial.visibility, "visible");
           assert.equal(initial.sparkPlayState, "running");
           assert.equal(initial.spinnerPlayState, "running");
+          assert.equal(initial.cardHeaderSpinnerPlayState, "running");
+          assert.equal(initial.cardStepSpinnerPlayState, "running");
+          assert.equal(initial.cardActivitySpinnerPlayState, "running");
+          assert.equal(initial.cardLiveTextPlayState, "running");
           assert.match(initial.sparkWillChange ?? "", /transform/u);
+          assert.equal(initial.cardLiveTextWillChange, "opacity");
 
           // 等待前景时钟实际推进
           const rendersBeforeTick = Number(await clock.getAttribute("data-renders"));
@@ -134,7 +166,7 @@ test(
             rendersBeforeTick,
           );
 
-          // 切换到别的软件（blur，未最小化）
+          // 切换到别的软件（blur，未最小化）：装饰粒子与非活跃区 spinner 暂停，但运行中执行卡片保持动画不卡住
           await page.evaluate(() => {
             document.hasFocus = () => false;
             window.dispatchEvent(new Event("blur"));
@@ -147,6 +179,11 @@ test(
           assert.equal(blurred.sparkPlayState, "paused");
           assert.equal(blurred.spinnerPlayState, "paused");
           assert.equal(blurred.sparkWillChange, "auto");
+          assert.equal(blurred.cardHeaderSpinnerPlayState, "running");
+          assert.equal(blurred.cardStepSpinnerPlayState, "running");
+          assert.equal(blurred.cardActivitySpinnerPlayState, "running");
+          assert.equal(blurred.cardLiveTextPlayState, "running");
+          assert.equal(blurred.cardLiveTextWillChange, "opacity");
 
           // 失焦后等待 350ms（> 3 个 100ms 周期），确认前景时钟不再触发任何 React 重渲染
           await page.waitForTimeout(30);
@@ -158,11 +195,20 @@ test(
             "失焦期间前景时钟不应继续触发重渲染",
           );
 
-          // 模拟失焦期间锁屏/遮挡再恢复可见但焦点仍在其他软件：必须保持 blurred 暂停，不能误唤醒
+          // 模拟窗口最小化/隐藏（hidden）：此时不可见，连同活跃执行卡片也一并暂停并释放合成层
           await page.evaluate(() => {
             Object.defineProperty(document, "hidden", { configurable: true, value: true });
             document.dispatchEvent(new Event("visibilitychange"));
           });
+          const hiddenState = await readAnimationState();
+          assert.equal(hiddenState.visibility, "hidden");
+          assert.equal(hiddenState.cardHeaderSpinnerPlayState, "paused");
+          assert.equal(hiddenState.cardStepSpinnerPlayState, "paused");
+          assert.equal(hiddenState.cardActivitySpinnerPlayState, "paused");
+          assert.equal(hiddenState.cardLiveTextPlayState, "paused");
+          assert.equal(hiddenState.cardLiveTextWillChange, "auto");
+
+          // 恢复可见但焦点仍在其他软件：装饰项保持 blurred 暂停，运行中执行卡片恢复动画
           await page.evaluate(() => {
             delete document.hidden;
             document.dispatchEvent(new Event("visibilitychange"));
@@ -171,6 +217,10 @@ test(
           assert.equal(afterOccludedRestore.focus, "blurred");
           assert.equal(afterOccludedRestore.sparkPlayState, "paused");
           assert.equal(afterOccludedRestore.spinnerPlayState, "paused");
+          assert.equal(afterOccludedRestore.cardHeaderSpinnerPlayState, "running");
+          assert.equal(afterOccludedRestore.cardStepSpinnerPlayState, "running");
+          assert.equal(afterOccludedRestore.cardActivitySpinnerPlayState, "running");
+          assert.equal(afterOccludedRestore.cardLiveTextPlayState, "running");
           await page.waitForTimeout(250);
           assert.equal(
             Number(await clock.getAttribute("data-renders")),

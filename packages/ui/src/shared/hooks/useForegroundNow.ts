@@ -53,11 +53,16 @@ export function useWindowVisualActive(options?: {
 }
 
 /**
- * 唯一前景展示时钟 Hook：仅在 enabled 且窗口处于前台活跃态时按 intervalMs 推进时间戳；
- * 窗口最小化或切到其他应用时彻底停掉定时器，重新激活的瞬间立即同步 Date.now() 保证耗时无误差。
+ * 唯一前景展示时钟 Hook：仅在 enabled 且窗口处于视觉活跃态时按 intervalMs 推进时间戳；
+ * 默认窗口最小化或切到其他应用时停掉定时器，活跃会话执行耗时可显式传 pauseOnBlur: false 在失焦可见态保持推进；
+ * 重新激活的瞬间立即同步 Date.now() 保证耗时无误差。
  */
-export function useForegroundNow(enabled: boolean, intervalMs = 1000): number {
-  const isWindowActive = useWindowVisualActive();
+export function useForegroundNow(
+  enabled: boolean,
+  intervalMs = 1000,
+  options?: { pauseOnBlur?: boolean },
+): number {
+  const isWindowActive = useWindowVisualActive(options);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {

@@ -157,23 +157,47 @@ test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动
     assert.doesNotMatch(match[1]!, /var\(--/u, `@keyframes ${name} 不应引用 CSS 变量`);
   }
 
+  const normalizedCss = stylesCss
+    .replace(/\s+/gu, " ")
+    .replace(/\(\s+/gu, "(")
+    .replace(/\s+\)/gu, ")");
+  // 装饰性与常驻非会话动画在窗口失焦时无条件暂停，保持高刷屏后台 GPU 省电
   for (const selector of [
     'html[data-lcode-window-focus="blurred"] .composer-model-spark',
     'html[data-lcode-window-focus="blurred"] .composer-thought-aurora',
     'html[data-lcode-window-focus="blurred"] .composer-thought-sheen',
     'html[data-lcode-window-focus="blurred"] .lcode-brand-avatar-halo::before',
-    'html[data-lcode-window-focus="blurred"] .wf-agent-avatar *',
     'html[data-lcode-window-focus="blurred"] .token-usage-wave',
-    'html[data-lcode-window-focus="blurred"] .animate-spin',
-    'html[data-lcode-window-focus="blurred"] .animate-pulse',
-    'html[data-lcode-window-focus="blurred"] .animate-bounce',
-    'html[data-lcode-window-focus="blurred"] .animate-ping',
-    'html[data-lcode-window-focus="blurred"] [class*="animate-spin"]',
-    'html[data-lcode-window-focus="blurred"] [class*="animate-pulse"]',
     'html[data-lcode-window-focus="blurred"] .onboarding-logo-sweep > div',
   ]) {
-    assert.ok(stylesCss.includes(selector), `窗口失焦规则应覆盖 ${selector}`);
+    assert.ok(
+      normalizedCss.includes(`${selector},`) || normalizedCss.includes(`${selector} {`),
+      `窗口失焦规则应无条件覆盖装饰项 ${selector}`,
+    );
   }
+  // 通用进度指示（spin/pulse/bounce/ping、流光文字、子智能体状态灯）失焦默认暂停，
+  // 但必须通过 :not(...[data-lcode-live-execution="true"]...) 豁免活跃会话任务执行区
+  for (const selector of [
+    'html[data-lcode-window-focus="blurred"] .wf-agent-avatar *:not([data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] .animated-gradient-text:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] .cua-group-gradient-text:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] .animate-spin:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] .animate-pulse:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] .animate-bounce:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] .animate-ping:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] [class*="animate-spin"]:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] [class*="animate-pulse"]:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
+  ]) {
+    assert.ok(
+      normalizedCss.includes(selector),
+      `窗口失焦规则应在非活跃执行区暂停并豁免活跃任务执行区：${selector}`,
+    );
+  }
+  assert.doesNotMatch(
+    stylesCss,
+    /animation-play-state:\s*running\s*!important/u,
+    "活跃执行区豁免不得注入 running !important，确保最小化隐藏（hidden）/设置页遮挡（inert）/reduced-motion 自然生效",
+  );
   assert.match(
     stylesCss,
     /html\[data-lcode-window-focus="blurred"\]:not\(\[data-lcode-surface="desktop-pet"\]\)\s+\.pet-companion-runner/u,

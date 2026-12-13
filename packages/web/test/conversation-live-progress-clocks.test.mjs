@@ -174,10 +174,32 @@ test(
               "Checking packages/ui/src/features/conversation/timeline/ConversationLiveProcessRow.tsx",
             );
 
-            // 3. 失焦但页面仍可见（document.hidden === false）时，运行中轮次与单工具 1Hz 计时器必须继续推进而非冻结
+            // 3. 失焦但页面仍可见（document.hidden === false）时，运行中轮次与单工具 1Hz 计时器及执行卡片进度动画必须继续运行而非冻结
             await page.evaluate(() => {
+              document.documentElement.dataset.lcodeVisibility = "visible";
+              document.documentElement.dataset.lcodeWindowFocus = "blurred";
               window.dispatchEvent(new Event("blur"));
             });
+            const blurredCardAnim = await page.evaluate(() => {
+              const cards = document.querySelectorAll('[data-testid="conversation-work-card"]');
+              const card = cards[cards.length - 1] ?? null;
+              const headerSpinner = card?.querySelector(
+                "[data-conversation-history-header] .animate-spin",
+              );
+              const liveShimmer = card?.querySelector(".animated-gradient-text");
+              return {
+                liveExecutionAttr: card?.getAttribute("data-lcode-live-execution") ?? null,
+                headerSpinnerPlayState: headerSpinner
+                  ? getComputedStyle(headerSpinner).animationPlayState
+                  : null,
+                liveShimmerPlayState: liveShimmer
+                  ? getComputedStyle(liveShimmer).animationPlayState
+                  : null,
+              };
+            });
+            assert.equal(blurredCardAnim.liveExecutionAttr, "true");
+            assert.equal(blurredCardAnim.headerSpinnerPlayState, "running");
+            assert.equal(blurredCardAnim.liveShimmerPlayState, "running");
             const beforeBlurTick = await page.evaluate(() => ({
               now: Date.now(),
               hidden: document.hidden,
@@ -244,6 +266,10 @@ test(
             );
             const activityRow = page.getByTestId("conversation-live-activity-status");
             await activityRow.waitFor({ timeout: 10_000 });
+            const activitySpinnerState = await activityRow
+              .locator(".animate-spin")
+              .evaluate((el) => getComputedStyle(el).animationPlayState);
+            assert.equal(activitySpinnerState, "running");
             const waitTextBefore = (await activityRow.textContent())?.trim() ?? "";
             assert.match(
               waitTextBefore,
@@ -257,6 +283,20 @@ test(
               waitTextBefore,
               `expected waitingForModel elapsed to advance while visible-blurred: ${JSON.stringify({ waitTextBefore, waitTextAfter })}`,
             );
+
+            // 5. 整轮结束后 data-lcode-live-execution 必须立即从轮次与执行卡片卸载
+            await deliver(
+              apply(
+                "turn_complete",
+                { resultType: "success", duration: 18_000 },
+                "turn-2",
+                Date.now(),
+              ),
+            );
+            const liveExecutionRemaining = await page.evaluate(
+              () => document.querySelectorAll('[data-lcode-live-execution="true"]').length,
+            );
+            assert.equal(liveExecutionRemaining, 0);
 
             assert.deepEqual(errors, []);
           } finally {

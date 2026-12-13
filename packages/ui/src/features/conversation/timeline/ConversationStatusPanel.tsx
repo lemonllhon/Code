@@ -1093,7 +1093,7 @@ function BackgroundWorkStatusSection({
   works: readonly BackgroundWorkSummary[];
 }) {
   const { intl } = useLCodeIntl();
-  const now = useForegroundNow(works.length > 0, 1000);
+  const now = useForegroundNow(works.length > 0, 1000, { pauseOnBlur: false });
   const orderedRunningWorks = useMemo(
     () => [...works].sort((left, right) => left.startedAt - right.startedAt),
     [works],
@@ -1188,9 +1188,9 @@ function WorkflowStatusSection({
   title: string;
 }) {
   const { intl } = useLCodeIntl();
-  // 只有带 startedAt 的行需要秒级刷新；一行都没有或窗口后台失焦时不触发面板每秒重渲染。
+  // 只有带 startedAt 的行需要秒级刷新；一行都没有或窗口最小化隐藏时不触发重渲染，失焦可见态与执行卡对齐继续读秒。
   const tickingRunCount = runs.filter((run) => run.startedAt !== undefined).length;
-  const now = useForegroundNow(tickingRunCount > 0, 1000);
+  const now = useForegroundNow(tickingRunCount > 0, 1000, { pauseOnBlur: false });
 
   // 活动行与已结束计数**都**为零才收起整个分区：只按活动数开门的那一版，重启后一个 run
   // 都不在跑，于是入口连带目录页一起消失——而重启后回看被打断的 run 正是它的主要用途。
@@ -1389,7 +1389,7 @@ function SubagentStatusSection({
   subagents: readonly ConversationStatusPanelRunningSubagent[];
 }) {
   const { intl } = useLCodeIntl();
-  const now = useForegroundNow(subagents.length > 0, 1000);
+  const now = useForegroundNow(subagents.length > 0, 1000, { pauseOnBlur: false });
   const ordered = useMemo(
     () => [...subagents].sort((left, right) => (left.startedAt ?? 0) - (right.startedAt ?? 0)),
     [subagents],
