@@ -76,3 +76,7 @@ CLI 查询 → 完成语言协议握手 / 连接结束 → process/lspConnection
 3. 浏览器挂载真实设置入口，覆盖中英文、桌面和窄屏、全局开关不自动授权、根授权和撤销、刷新、失败重试、远程禁用。界面测试替身不作为真实 CLI 探测证据。
 4. 验证同主目录组合、无自定义入口、旧列表恢复与冲突、单项开关及手动热更新；隔离配置验证安装/撤销后重新发现，状态接口不透露命令或参数。
 5. 覆盖缺包、缺 SDK、共缺、安装中与失败、确认卸载、不可写目标、拒绝未知 ID 和任意 URL。只有语言包缺失时显示「未安装」，不误报缺少 SDK；离线文件名在导入按钮的提示中展示。临时目录验证完整性校验失败不损坏旧安装；真实下载验证与 UI 替身分开报告。
+6. **Worker 线程探测验证（Windows 点击设置不转圈）**：
+   - `node --import tsx --test packages/desktop/src/host/workspace-runtime/lspSettingsAttachment.test.ts`：**2/2 通过**（覆盖 `runLspStatusInWorker` 正常 JSON 解析、超时强制终止与 128 KiB stdout 上限防护）。
+   - 使用真实构建产物 `apps/lcode-cli/packages/cli/dist/lcode.cjs` 通过 `runLspStatusInWorker` 冒烟实测 `--lsp-status`：返回 `source: automatic`、`servers: 10`，且不调用 `CreateProcessW` 派发 GUI 子系统 `electron.exe` / `LCode.exe` 子进程，也不修改宿主 `process.title`。
+   - 桌面端变更需重启桌面开发进程或重新构建安装版后在正式版生效；未修改或替换用户已安装的正式版。

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import type { IServerChannel } from "@lcode/rpc";
 import { ISettingService, ServiceCollection } from "@lcode/services";
 import { createSettingService } from "@lcode/services/node";
-import { attachLspSettings } from "./lspSettingsAttachment.js";
+import { attachLspSettings, runLspStatusInWorker } from "./lspSettingsAttachment.js";
 
 test("LSP writes are exclusive to desktop local attachments, not the shared Host service", async () => {
   const settings = createSettingService();
@@ -36,4 +39,33 @@ test("LSP writes are exclusive to desktop local attachments, not the shared Host
       assert.equal(services.get(ISettingService).notifyLspWorkspaceActivated, undefined);
     }
   }
+});
+
+test("runLspStatusInWorker executes --lsp-status in an isolated worker with timeout and buffer limits", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-lsp-worker-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const okScript = join(dir, "ok.cjs");
+  await writeFile(
+    okScript,
+    `process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), base: process.env.LCODE_DATA_BASE_DIR }) + "\\n");`,
+    "utf8",
+  );
+  const parsed = (await runLspStatusInWorker(okScript, "/tmp/root", {
+    LCODE_DATA_BASE_DIR: "/tmp/data",
+  })) as { argv: string[]; base: string };
+  assert.deepEqual(parsed, { argv: ["--lsp-status", "/tmp/root"], base: "/tmp/data" });
+
+  const slowScript = join(dir, "slow.cjs");
+  await writeFile(slowScript, `setTimeout(() => {}, 10_000);`, "utf8");
+  await assert.rejects(
+    runLspStatusInWorker(slowScript, "/tmp/root", {}, { timeoutMs: 80 }),
+    /timed out/,
+  );
+
+  const loudScript = join(dir, "loud.cjs");
+  await writeFile(loudScript, `process.stdout.write("x".repeat(4096));`, "utf8");
+  await assert.rejects(
+    runLspStatusInWorker(loudScript, "/tmp/root", {}, { maxBufferBytes: 256 }),
+    /buffer limit/,
+  );
 });
