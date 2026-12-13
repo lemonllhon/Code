@@ -5,7 +5,9 @@ import {
   getProviderFormLabel,
   type ProviderSettingsFormProvider,
 } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
+import { Package } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { SettingsEmptyState } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import type { ModelProviderNavItem } from "./constants.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
@@ -73,17 +75,21 @@ export function ModelProviderSectionDetail({
   const { dismissFeedback, showFeedback } = useProviderDetailFeedback();
   if (!selectedNavItem?.provider)
     return (
-      <div className="flex flex-col items-center gap-3 p-4">
-        <p>
-          {intl.formatMessage({
+      <div className="p-4">
+        <SettingsEmptyState
+          surface="inset"
+          icon={<Package />}
+          description={intl.formatMessage({
             id: presetLoading ? "common.loading" : "settings.modelProvider.empty",
           })}
-        </p>
-        {!presetLoading && onAddProvider ? (
-          <Button variant="outline" onClick={onAddProvider}>
-            {intl.formatMessage({ id: "settings.modelProvider.addProviderAction" })}
-          </Button>
-        ) : null}
+          action={
+            !presetLoading && onAddProvider ? (
+              <Button size="sm" variant="outline" onClick={onAddProvider}>
+                {intl.formatMessage({ id: "settings.modelProvider.addProviderAction" })}
+              </Button>
+            ) : undefined
+          }
+        />
       </div>
     );
   const modelEditingProps = {

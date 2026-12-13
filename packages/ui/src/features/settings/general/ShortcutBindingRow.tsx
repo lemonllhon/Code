@@ -150,7 +150,7 @@ export function ShortcutBindingRow({
 
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_80px_72px] items-center border-t border-border px-4 py-3 text-ui-base"
+      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_88px_72px] items-center border-t border-border/70 px-4 py-3 text-ui-base transition-colors first:border-t-0 hover:bg-hover/40"
       data-testid={`settings-shortcut-row-${entry.id}`}
     >
       <span className="flex min-w-0 items-center">

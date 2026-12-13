@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import {
   STARTUP_ANIMATION_CHOICES,
@@ -17,6 +18,7 @@ import {
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { useStartupAnimationSettings } from "@/features/settings/appearance/hooks/useStartupAnimationSettings.js";
 import { AppearanceGroup } from "./AppearanceGroup.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { StartupSceneEditor } from "./StartupSceneEditor.js";
 
 export function StartupAnimationSettingsSection() {
@@ -29,13 +31,14 @@ export function StartupAnimationSettingsSection() {
   const hasVideoAudio = value.mode === "cinematic" && !getStartupScene(value);
   return (
     <AppearanceGroup
+      icon={<Sparkles />}
       title={text("title")}
       description={text("description")}
       testId="startup-animation-settings"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-2">
-          <span className="text-ui-caption text-foreground-subtle">{text("selection")}</span>
+          <span className="text-ui-sm text-foreground-subtle">{text("selection")}</span>
           <Select
             value={getStartupAnimationChoice(value)}
             disabled={busy}
@@ -43,7 +46,7 @@ export function StartupAnimationSettingsSection() {
               void save({ type: "preferences", ...startupAnimationChoicePatch(choice) })
             }
           >
-            <SelectTrigger aria-label={text("selection")}>
+            <SelectTrigger size="lg" aria-label={text("selection")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -63,13 +66,13 @@ export function StartupAnimationSettingsSection() {
         </div>
         {hasVideoAudio ? (
           <div className="flex items-center gap-2">
-            <span className="text-ui-caption text-foreground-subtle">{text("volume")}</span>
+            <span className="text-ui-sm text-foreground-subtle">{text("volume")}</span>
             <Select
               value={String(value.volume)}
               disabled={busy}
               onValueChange={(volume) => void save({ type: "preferences", volume: Number(volume) })}
             >
-              <SelectTrigger aria-label={text("volume")}>
+              <SelectTrigger size="lg" aria-label={text("volume")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -102,9 +105,9 @@ export function StartupAnimationSettingsSection() {
         <StartupSceneEditor key={value.preset} value={value} save={save} />
       ) : null}
       {failed ? (
-        <p role="alert" className="text-ui-caption text-destructive">
+        <SettingsNotice tone="destructive" surface="inset" role="alert">
           {text("saveFailed")}
-        </p>
+        </SettingsNotice>
       ) : null}
     </AppearanceGroup>
   );

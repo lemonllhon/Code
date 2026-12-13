@@ -1,3 +1,4 @@
+import { PawPrint } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { PetMarketLauncher } from "@/features/pet-market/PetMarketDialog.js";
@@ -13,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { AppearanceGroup } from "@/features/settings/appearance/AppearanceGroup.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 
 export function PetSettingsSection() {
   const { intl } = useLCodeIntl();
@@ -23,6 +25,7 @@ export function PetSettingsSection() {
   const activePet = market.library.items.find((item) => item.id === market.library.activeId);
   return (
     <AppearanceGroup
+      icon={<PawPrint />}
       title={text("settings")}
       description={text("description")}
       testId="pet-settings"
@@ -35,13 +38,17 @@ export function PetSettingsSection() {
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-2">
-          <span className="text-ui-caption text-foreground-subtle">{text("displayMode")}</span>
+          <span className="text-ui-sm text-foreground-subtle">{text("displayMode")}</span>
           <Select
             value={display.mode}
             disabled={display.busy}
             onValueChange={(value) => void display.save(value)}
           >
-            <SelectTrigger data-testid="pet-display-mode" aria-label={text("displayMode")}>
+            <SelectTrigger
+              size="lg"
+              data-testid="pet-display-mode"
+              aria-label={text("displayMode")}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -90,9 +97,9 @@ export function PetSettingsSection() {
         ) : null}
       </div>
       {display.failed ? (
-        <p role="alert" className="text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" surface="inset" role="alert">
           {text("displaySaveFailed")}
-        </p>
+        </SettingsNotice>
       ) : null}
     </AppearanceGroup>
   );

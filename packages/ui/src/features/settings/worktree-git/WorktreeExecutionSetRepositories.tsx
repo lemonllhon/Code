@@ -16,11 +16,14 @@ export function WorktreeExecutionSetRepositories({
   const { intl } = useLCodeIntl();
   const plans = executionSetResourcePlans(snapshot);
   return (
-    <ul className="space-y-2 text-ui-sm" data-testid="worktree-settings-set-repositories">
+    <ul
+      className="space-y-2 rounded-lg border border-border/70 bg-surface/40 p-2.5 text-ui-sm"
+      data-testid="worktree-settings-set-repositories"
+    >
       {views.map((view) => (
         <li key={view.repositoryId} className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-            <span className="min-w-0 flex-1 break-all">
+            <span className="min-w-0 flex-1 break-all font-mono">
               {view.binding?.originalWorkspacePath ??
                 plans.find((plan) => plan.id === view.repositoryId)?.repositoryRoot}
             </span>

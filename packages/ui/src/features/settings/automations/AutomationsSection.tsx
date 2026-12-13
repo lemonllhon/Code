@@ -1121,10 +1121,10 @@ export function AutomationsSection({
                               }
                             }}
                             className={cn(
-                              // 任务卡与模板卡曾分别使用 surface/border，跨主题下描边深浅不一致。
-                              "group relative flex h-full min-h-0 cursor-pointer gap-3 overflow-hidden rounded-xl border border-card-border bg-background p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+                              // 任务卡与模板卡统一使用 bg-card 与 card-border，跨主题保持一致卡片层级。
+                              "group relative flex h-full min-h-0 cursor-pointer gap-3 overflow-hidden rounded-xl border border-card-border bg-card p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
                               // 已完成任务保持静态弱化，不在 hover 时恢复透明度或改变背景。
-                              status === "completed" ? "opacity-60" : "hover:bg-hover",
+                              status === "completed" ? "opacity-60" : "hover:bg-hover/60",
                             )}
                           >
                             <div className="flex h-full min-w-0 flex-1 flex-col gap-3">
@@ -1244,7 +1244,7 @@ export function AutomationsSection({
                 /* 空状态按钮组整体较卡片中心下移 8px。 */
                 <div
                   data-automations-empty-state
-                  className="flex h-[226px] w-full items-center justify-center rounded-2xl border border-card-border bg-background px-4"
+                  className="flex h-[226px] w-full items-center justify-center rounded-xl border border-dashed border-card-border bg-card px-4"
                 >
                   <div className="flex translate-y-2 flex-col items-center gap-5">
                     <p className="text-ui-base font-medium leading-5 text-foreground-subtlest">
@@ -1297,7 +1297,7 @@ export function AutomationsSection({
               ) : automationTemplates.scheduled.length === 0 ? (
                 <div
                   data-automation-template-empty-state
-                  className="flex min-h-[114px] w-full items-center justify-center rounded-xl border border-card-border bg-background p-3 text-center text-ui-base font-normal text-foreground-subtlest"
+                  className="flex min-h-[114px] w-full items-center justify-center rounded-xl border border-dashed border-card-border bg-card p-3 text-center text-ui-sm font-normal text-foreground-subtlest"
                 >
                   {intl.formatMessage({ id: "automations.templates.unavailable" })}
                 </div>

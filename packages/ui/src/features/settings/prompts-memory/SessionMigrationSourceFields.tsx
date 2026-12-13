@@ -23,7 +23,7 @@ export function SessionMigrationSourceFields({
   return (
     <div className="w-full min-w-0 space-y-3">
       <div className="space-y-2">
-        <Label htmlFor={`${id}-source`} className="text-ui-base font-medium text-foreground">
+        <Label htmlFor={`${id}-source`} className="text-ui-sm font-medium text-foreground">
           {intl.formatMessage({ id: "settings.migration.source" })}
         </Label>
         <Select
@@ -35,6 +35,7 @@ export function SessionMigrationSourceFields({
         >
           <SelectTrigger
             id={`${id}-source`}
+            size="lg"
             data-testid="session-migration-source"
             className="w-full justify-between"
           >
@@ -50,14 +51,14 @@ export function SessionMigrationSourceFields({
         </Select>
       </div>
       {migration.provider === "codex" ? (
-        <label className="flex items-center gap-2 text-ui-base text-foreground">
+        <Label className="flex items-center gap-2 text-ui-sm font-normal text-foreground">
           <Checkbox
             checked={migration.includeArchived}
             disabled={disabled}
             onCheckedChange={(checked) => migration.setIncludeArchived(checked === true)}
           />
           {intl.formatMessage({ id: "settings.migration.includeArchived" })}
-        </label>
+        </Label>
       ) : null}
     </div>
   );

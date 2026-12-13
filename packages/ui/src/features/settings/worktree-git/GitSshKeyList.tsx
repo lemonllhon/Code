@@ -26,7 +26,9 @@ function SshKeyItem({ item }: { item: GitDetectedSshKey }) {
               {item.keyType ?? t("keyTypeUnavailable")}
             </span>
           </div>
-          <p className="break-all text-ui-sm text-foreground-subtle">{item.privateKeyPath}</p>
+          <p className="break-all font-mono text-ui-sm text-foreground-subtle">
+            {item.privateKeyPath}
+          </p>
         </div>
         <TooltipButton
           size="icon-sm"
@@ -55,7 +57,7 @@ function SshKeyItem({ item }: { item: GitDetectedSshKey }) {
             ].map(([title, value]) => (
               <div key={title} className="min-w-0">
                 <dt className="text-foreground-subtle">{title}</dt>
-                <dd className="break-all select-text">{value}</dd>
+                <dd className="break-all font-mono select-text">{value}</dd>
               </div>
             ))}
           </dl>
@@ -86,7 +88,7 @@ export function GitSshKeyList({ paths, keys }: { paths: string[]; keys: GitDetec
       <h4 className="text-ui-base font-medium">{t("sshKeys")}</h4>
       <p className="text-ui-sm text-foreground-subtle">{t("sshKeyExplanation")}</p>
       {paths.length ? (
-        <ul className="min-w-0 divide-y divide-border rounded-lg border border-border">
+        <ul className="min-w-0 divide-y divide-border/70 rounded-lg border border-border/80 bg-surface/40">
           {paths.map((path) => (
             <SshKeyItem
               key={path}

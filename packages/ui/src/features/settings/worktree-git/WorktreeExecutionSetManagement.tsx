@@ -15,6 +15,10 @@ import { Input } from "@/components/ui/input.js";
 import { ExecutionSetPreparationDetails } from "@/features/worktree/ExecutionSetPreparationDetails.js";
 import { executionSetManagementSessions } from "@/features/worktree/model/executionSetManagement.js";
 import { Badge } from "@/components/ui/badge.js";
+import {
+  SettingsNotice,
+  SettingsStatusBadge,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 import { WorktreeExecutionSetRepositories } from "./WorktreeExecutionSetRepositories.js";
 
 /** 协作树只把生命周期交给原工作集 owner，不能逐棵归档或恢复。 */
@@ -82,34 +86,56 @@ export function WorktreeExecutionSetManagement({
   };
   return (
     <section
-      className="min-w-0 space-y-3 rounded-xl border border-border p-3"
+      className="min-w-0 space-y-4 rounded-xl border border-card-border bg-card p-4 sm:p-5"
       data-testid="worktree-settings-execution-set"
     >
-      <p className="text-ui-base font-medium">
-        <Badge variant="secondary" className="mr-2">
-          {text("worksetLabel")}
-        </Badge>
-        {snapshot.name} ·{" "}
-        {
-          (snapshot.deletion
-            ? executionSetResourcePlans(snapshot)
-            : executionSetRepositoryPlans(snapshot)
-          ).length
-        }{" "}
-        {text("repositories")}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-ui-base font-medium text-foreground">
+          <Badge variant="secondary" className="mr-2">
+            {text("worksetLabel")}
+          </Badge>
+          {snapshot.name} ·{" "}
+          {
+            (snapshot.deletion
+              ? executionSetResourcePlans(snapshot)
+              : executionSetRepositoryPlans(snapshot)
+            ).length
+          }{" "}
+          {text("repositories")}
+        </p>
+        <span role="status">
+          <SettingsStatusBadge
+            tone={
+              snapshot.deletion
+                ? snapshot.error
+                  ? "destructive"
+                  : "warning"
+                : snapshot.status === "ready"
+                  ? "success"
+                  : snapshot.status === "failed"
+                    ? "destructive"
+                    : "neutral"
+            }
+            showDot
+          >
+            {snapshot.deletion
+              ? text(snapshot.error ? "deletionIncomplete" : "executionSetDeleting")
+              : text(`executionSetStatus_${snapshot.status}`)}
+          </SettingsStatusBadge>
+        </span>
+      </div>
       <p className="text-ui-sm text-foreground-subtle">
         {intl.formatMessage({ id: "settings.worktrees.executionSetHint" })}
       </p>
       <section className="space-y-2 text-ui-sm" data-testid="worktree-settings-set-sessions">
-        <h3 className="font-medium">
+        <h3 className="font-medium text-foreground">
           {text("associatedChats")} ·{" "}
           {intl.formatMessage({ id: "worktree.set.chatCount" }, { count: sessions.length })}
         </h3>
-        <ul className="max-h-60 space-y-1 overflow-y-auto">
+        <ul className="max-h-60 space-y-1.5 overflow-y-auto rounded-lg border border-border/70 bg-surface/40 p-2.5">
           {sessions.map((session) => (
             <li key={session.sessionId} className="flex min-w-0 items-start gap-2">
-              <span className="min-w-0 flex-1 break-all">{session.sessionId}</span>
+              <span className="min-w-0 flex-1 break-all font-mono">{session.sessionId}</span>
               <span className="shrink-0 text-foreground-subtle">
                 {text(`chat_${session.status}`)}
               </span>
@@ -118,7 +144,7 @@ export function WorktreeExecutionSetManagement({
         </ul>
       </section>
       <WorktreeExecutionSetRepositories snapshot={snapshot} views={details.views} />
-      <label className="block space-y-1 text-ui-sm">
+      <label className="block space-y-1.5 text-ui-sm font-medium text-foreground">
         <span>{text("renameExecutionSet")}</span>
         <Input
           value={name}
@@ -127,23 +153,7 @@ export function WorktreeExecutionSetManagement({
           onChange={(event) => setName(event.target.value)}
         />
       </label>
-      <div className="flex flex-wrap gap-2">
-        {deletion.available(entry) ? (
-          <Button
-            variant="destructive"
-            disabled={details.pending || deletion.pending}
-            onClick={() => void deletion.run([entry])}
-          >
-            {text(snapshot.deletion ? "retryDeleteExecutionSet" : "deleteExecutionSet")}
-          </Button>
-        ) : null}
-        <Button
-          variant="outline"
-          disabled={unavailable || !name.trim() || name.trim() === snapshot.name}
-          onClick={() => void details.run("rename", name.trim())}
-        >
-          {intl.formatMessage({ id: "common.save" })}
-        </Button>
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           disabled={unavailable || snapshot.status !== "ready"}
           onClick={() =>
@@ -155,6 +165,13 @@ export function WorktreeExecutionSetManagement({
           }
         >
           {text("newChat")}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={unavailable || !name.trim() || name.trim() === snapshot.name}
+          onClick={() => void details.run("rename", name.trim())}
+        >
+          {intl.formatMessage({ id: "common.save" })}
         </Button>
         {snapshot.projectUpdate ||
         ["preflighting", "preparing", "failed"].includes(snapshot.status) ? (
@@ -179,37 +196,48 @@ export function WorktreeExecutionSetManagement({
             {text("archiveExecutionSet")}
           </Button>
         )}
+        {deletion.available(entry) ? (
+          <Button
+            variant="destructive"
+            className="sm:ml-auto"
+            disabled={details.pending || deletion.pending}
+            onClick={() => void deletion.run([entry])}
+          >
+            {text(snapshot.deletion ? "retryDeleteExecutionSet" : "deleteExecutionSet")}
+          </Button>
+        ) : null}
         {emptyArchived && details.canDeleteEmpty ? (
           <Button variant="destructive" disabled={unavailable} onClick={() => void deleteEmpty()}>
             {intl.formatMessage({ id: "settings.worktrees.deleteEmptySet" })}
           </Button>
         ) : null}
       </div>
-      <p className="text-ui-sm" role="status">
-        {snapshot.deletion
-          ? text(snapshot.error ? "deletionIncomplete" : "executionSetDeleting")
-          : text(`executionSetStatus_${snapshot.status}`)}
-      </p>
       {details.error || snapshot.error ? (
-        <p role="alert" className="break-words text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" surface="inset" role="alert">
           {details.error || snapshot.error}
-        </p>
+        </SettingsNotice>
       ) : null}
       {deletion.error ? (
-        <p role="alert" className="whitespace-pre-line break-words text-ui-sm text-destructive">
+        <SettingsNotice
+          tone="destructive"
+          surface="inset"
+          role="alert"
+          className="whitespace-pre-line"
+        >
           {deletion.error}
-        </p>
+        </SettingsNotice>
       ) : null}
       {(
         snapshot.preflightFailures ?? (snapshot.preflightFailure ? [snapshot.preflightFailure] : [])
       ).map((failure) => (
-        <p
+        <SettingsNotice
           key={`${failure.memberId}:${failure.sourcePath}`}
+          tone="destructive"
+          surface="inset"
           role="alert"
-          className="break-words text-ui-sm text-destructive"
         >
-          {failure.sourcePath}: {failure.error}
-        </p>
+          <span className="font-mono">{failure.sourcePath}</span>: {failure.error}
+        </SettingsNotice>
       ))}
       <ExecutionSetPreparationDetails snapshot={snapshot} />
     </section>

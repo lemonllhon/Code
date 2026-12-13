@@ -38,12 +38,12 @@ export function CommandCard({
       {isPluginCommand(command) && pluginIconItem ? (
         <PluginStoreAvatar
           item={pluginIconItem}
-          className="size-9 bg-background"
+          className="size-9 rounded-lg border border-border/60 bg-surface"
           fallbackIcon={<Terminal className="size-4" />}
         />
       ) : (
         <div
-          className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background text-foreground-subtle"
+          className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-surface text-foreground-subtle"
           aria-hidden="true"
         >
           <Terminal className="size-4" />
@@ -54,7 +54,9 @@ export function CommandCard({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate text-ui-base font-medium text-foreground">{command.name}</span>
           {command.argumentHint ? (
-            <span className="text-ui-base text-foreground-subtlest">{command.argumentHint}</span>
+            <span className="font-mono text-ui-sm text-foreground-subtlest">
+              {command.argumentHint}
+            </span>
           ) : null}
         </div>
         <p className="mt-0.5 line-clamp-2 text-ui-sm text-foreground-subtle">

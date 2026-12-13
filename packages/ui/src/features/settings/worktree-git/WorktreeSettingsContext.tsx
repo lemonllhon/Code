@@ -35,12 +35,17 @@ export function WorktreeSettingsContext({
   const text = (key: string) => intl.formatMessage({ id: key });
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center gap-2 text-ui-sm"
+      className="flex min-w-0 flex-wrap items-center gap-2.5 rounded-xl border border-card-border bg-card px-4 py-3 text-ui-sm"
       data-testid="coding-project-context"
     >
-      <span className="shrink-0 text-foreground-subtle">{text("settings.worktrees.project")}</span>
+      <span className="shrink-0 font-medium text-foreground-subtle">
+        {text("settings.worktrees.project")}
+      </span>
       {projects.length === 1 ? (
-        <span className="min-w-0 max-w-48 truncate font-medium" title={project?.workspacePath}>
+        <span
+          className="min-w-0 max-w-56 truncate font-medium text-foreground"
+          title={project?.workspacePath}
+        >
           {group?.label}
         </span>
       ) : (
@@ -52,9 +57,8 @@ export function WorktreeSettingsContext({
           }}
         >
           <SelectTrigger
-            variant="ghost"
             size="sm"
-            className="w-auto max-w-48 text-ui-sm"
+            className="w-auto max-w-56 text-ui-sm"
             aria-label={text("settings.worktrees.project")}
           >
             <SelectValue />

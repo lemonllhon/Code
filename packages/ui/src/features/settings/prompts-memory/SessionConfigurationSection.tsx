@@ -10,6 +10,7 @@ import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { formatRemoteWorkspaceTargetSubtitle } from "@/features/remote-connection/model/remoteWorkspaceHistory.js";
 import { SessionConfigurationForm } from "./SessionConfigurationForm.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import {
   Select,
   SelectContent,
@@ -34,9 +35,9 @@ function ProjectConfiguration({ project }: { project: Project }) {
     setOwner({ services: target.services, revision: owner.revision + 1 });
   if (!target.rpcReady)
     return (
-      <p role="status" className="text-ui-sm text-foreground-subtle">
+      <SettingsNotice tone="warning" role="status">
         {intl.formatMessage({ id: "settings.configuration.remoteDisconnected" })}
-      </p>
+      </SettingsNotice>
     );
   return (
     <ServiceProvider services={target.services}>
@@ -79,9 +80,9 @@ export function SessionConfigurationSection({
   const options = selected && !fromSources ? [...projects, selected] : projects;
   const value = selected ? selection.key : DEFAULT_SCOPE;
   return (
-    <div className="min-w-0 space-y-4" data-testid="settings-configuration-section">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="text-ui-base text-foreground-subtle">
+    <div className="min-w-0 space-y-5" data-testid="settings-configuration-section">
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5 rounded-xl border border-card-border bg-card px-4 py-3">
+        <span className="text-ui-sm font-medium text-foreground-subtle">
           {intl.formatMessage({ id: "settings.worktrees.project" })}
         </span>
         <Select
@@ -91,7 +92,8 @@ export function SessionConfigurationSection({
           }
         >
           <SelectTrigger
-            className="w-full sm:w-auto sm:max-w-80"
+            size="lg"
+            className="w-full sm:w-auto sm:min-w-56 sm:max-w-80"
             aria-label={intl.formatMessage({ id: "settings.worktrees.project" })}
             data-testid="configuration-project"
           >

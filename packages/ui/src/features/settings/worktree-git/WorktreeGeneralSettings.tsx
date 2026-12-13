@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { WorktreeManagementSettings } from "@lcode/shared";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { useSelectDirectory } from "@/shared/hooks/usePlatform.js";
-import { SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { Button } from "@/components/ui/button.js";
 import { NumberInput } from "@/components/controls/NumberInput.js";
 import { Input } from "@/components/ui/input.js";
@@ -39,17 +40,18 @@ export function WorktreeGeneralSettings({
       className="min-w-0 space-y-3"
       data-testid="worktree-general-settings"
     >
-      <div className="overflow-hidden rounded-xl border border-border">
+      <SettingsGroupCard>
         <SettingsRow
           label={text("nameLanguage")}
           description={text("nameLanguageDescription")}
+          controlLayout="wide"
           control={
             <Select
               value={settings.nameLanguage ?? "zh"}
               disabled={pending}
               onValueChange={(value) => void save({ nameLanguage: value as "zh" | "en" })}
             >
-              <SelectTrigger aria-label={text("nameLanguage")}>
+              <SelectTrigger size="lg" className="w-full" aria-label={text("nameLanguage")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -109,7 +111,7 @@ export function WorktreeGeneralSettings({
                 })
               }
             >
-              <SelectTrigger className="w-full" aria-label={text("rootDirectory")}>
+              <SelectTrigger size="lg" className="w-full" aria-label={text("rootDirectory")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -123,9 +125,9 @@ export function WorktreeGeneralSettings({
           }
         />
         {settings.rootLocation === "custom" ? (
-          <div className="flex min-w-0 flex-wrap gap-2 border-t border-border px-4 py-3">
+          <div className="flex min-w-0 flex-wrap gap-2 border-t border-border/70 bg-surface/30 px-4 py-3">
             <Input
-              className="min-w-0 flex-1 basis-48"
+              className="min-w-0 flex-1 basis-48 font-mono"
               aria-label={text("customRoot")}
               placeholder={text("rootPlaceholder")}
               value={root}
@@ -156,11 +158,11 @@ export function WorktreeGeneralSettings({
             </Button>
           </div>
         ) : null}
-      </div>
+      </SettingsGroupCard>
       {pickerError ? (
-        <p role="alert" className="text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {pickerError}
-        </p>
+        </SettingsNotice>
       ) : null}
     </section>
   );

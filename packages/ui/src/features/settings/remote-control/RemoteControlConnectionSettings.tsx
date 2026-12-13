@@ -4,7 +4,7 @@
 // 接入 Key 明文只允许停留在输入框里直到保存动作结束，成功/失败都立即清空，
 // 界面只回显 Main 给出的 hasAccessKey（契约 PROTOCOL.md §6.3：永不回明文）。
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { Link2, LoaderCircle } from "lucide-react";
 import {
   DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL,
   isDefaultRemoteControlWorkerBaseUrl,
@@ -19,6 +19,7 @@ import { logger } from "@/shared/lib/logger.js";
 import { startUserAction } from "@/shared/lib/userActionTelemetry.js";
 import { commitRemoteControlConfig } from "./remoteControlSettingsShared.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import type {
   RemoteControlConfig,
   RemoteControlConfigPatch,
@@ -190,7 +191,10 @@ export function RemoteControlConnectionSettings({
   }, [testConnection]);
 
   return (
-    <SettingsGroupCard>
+    <SettingsGroupCard
+      icon={<Link2 />}
+      title={intl.formatMessage({ id: "settings.remoteControl.group.connection" })}
+    >
       <SettingsRow
         label={intl.formatMessage({ id: "settings.remoteControl.enable.title" })}
         description={intl.formatMessage({ id: "settings.remoteControl.enable.description" })}
@@ -232,7 +236,7 @@ export function RemoteControlConnectionSettings({
                 void handleSaveWorkerBaseUrl();
               }
             }}
-            className="max-w-[520px] font-mono"
+            className="max-w-lg font-mono"
           />
         }
       />
@@ -250,7 +254,7 @@ export function RemoteControlConnectionSettings({
           </Button>
         }
         detail={
-          <div className="flex max-w-[520px] flex-col gap-1">
+          <div className="flex max-w-lg flex-col gap-1.5">
             <Input
               size="lg"
               type="password"
@@ -269,7 +273,7 @@ export function RemoteControlConnectionSettings({
               className="font-mono"
             />
             <div
-              className="text-ui-xs text-foreground-subtle"
+              className="text-ui-sm text-foreground-subtle"
               data-testid="remote-control-access-key-state"
             >
               {intl.formatMessage({
@@ -305,8 +309,10 @@ export function RemoteControlConnectionSettings({
         }
         detail={
           testResult ? (
-            <div
-              className={`text-ui-base ${testResult.success ? "text-foreground-subtle" : "text-destructive"}`}
+            <SettingsNotice
+              tone={testResult.success ? "success" : "destructive"}
+              surface="inset"
+              role={testResult.success ? "status" : "alert"}
             >
               {testResult.success
                 ? intl.formatMessage(
@@ -317,7 +323,7 @@ export function RemoteControlConnectionSettings({
                     { id: "settings.remoteControl.testConnection.failed" },
                     { error: testResult.error ?? "" },
                   )}
-            </div>
+            </SettingsNotice>
           ) : undefined
         }
       />

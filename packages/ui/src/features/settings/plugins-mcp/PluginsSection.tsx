@@ -528,12 +528,12 @@ function PluginList({
   }, [initialize, pluginManagementService, configScope, target, targetServiceResolution.rpcReady]);
 
   const renderPluginRows = (items: LCodePluginInfo[]) => (
-    <div className="overflow-hidden rounded-xl bg-surface">
+    <div className="overflow-hidden rounded-xl border border-card-border bg-card">
       {items.map((plugin, index) => (
         <Fragment key={plugin.id}>
-          {index > 0 ? <div className="h-px bg-border/50" aria-hidden="true" /> : null}
+          {index > 0 ? <div className="h-px bg-border/70" aria-hidden="true" /> : null}
           <div
-            className="group/plugin-row flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-hover"
+            className="group/plugin-row flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-hover/50"
             data-testid="plugin-settings-plugin-row"
             data-plugin-id={plugin.id}
           >
@@ -544,7 +544,7 @@ function PluginList({
             >
               <PluginStoreAvatar
                 item={storeItemById.get(plugin.id) ?? { name: plugin.name }}
-                className="size-9 bg-background"
+                className="size-9 rounded-lg border border-border/60 bg-surface"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -595,7 +595,7 @@ function PluginList({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={intl.formatMessage({ id: "common.more" })}
-                    className="text-foreground-subtle opacity-0 group-hover/plugin-row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                    className="text-foreground-subtle opacity-100 sm:opacity-0 sm:group-hover/plugin-row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
                   >
                     <MoreHorizontal className="size-4" aria-hidden="true" />
                   </Button>
@@ -713,9 +713,9 @@ function PluginList({
   );
 
   const renderUnavailableComputerUse = () => (
-    <div className="overflow-hidden rounded-xl bg-surface">
+    <div className="overflow-hidden rounded-xl border border-card-border bg-card">
       <div className="flex min-w-0 items-center gap-3 px-4 py-3 text-foreground-subtle">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background text-foreground-subtle">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-surface text-foreground-subtle">
           <Monitor className="size-4" aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
@@ -726,7 +726,7 @@ function PluginList({
             {intl.formatMessage({ id: "settings.computerUse.unsupported.remoteDescription" })}
           </div>
         </div>
-        <span className="shrink-0 rounded-md bg-background px-2 py-1 text-ui-xs font-medium text-foreground-subtle">
+        <span className="shrink-0 rounded-md border border-border bg-surface px-2 py-0.5 text-ui-xs font-medium text-foreground-subtle">
           {intl.formatMessage({ id: "settings.computerUse.unsupported.badge" })}
         </span>
       </div>
@@ -848,10 +848,10 @@ function PluginList({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3
             id="plugin-installed-title"
-            className="flex h-7 items-center gap-1.5 text-ui-base font-medium text-foreground"
+            className="flex min-h-7 items-center gap-2 text-ui-base font-medium text-foreground"
           >
-            {intl.formatMessage({ id: "settings.plugin.plugins.installed" })}
-            <span className="text-ui-sm font-normal text-foreground-subtle">
+            <span>{intl.formatMessage({ id: "settings.plugin.plugins.installed" })}</span>
+            <span className="inline-flex shrink-0 items-center rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-ui-xs font-normal tabular-nums text-foreground-subtle">
               {visibleInstalledPlugins.length}
             </span>
           </h3>
@@ -946,9 +946,9 @@ function PluginList({
       </div>
       {!hasEmptySearchResult && visibleBuiltInPlugins.length > 0 ? (
         <div className="space-y-4">
-          <h3 className="flex h-7 items-center gap-1.5 text-ui-base font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.plugin.plugins.builtIn" })}
-            <span className="text-ui-sm font-normal text-foreground-subtle">
+          <h3 className="flex min-h-7 items-center gap-2 text-ui-base font-medium text-foreground">
+            <span>{intl.formatMessage({ id: "settings.plugin.plugins.builtIn" })}</span>
+            <span className="inline-flex shrink-0 items-center rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-ui-xs font-normal tabular-nums text-foreground-subtle">
               {visibleBuiltInPlugins.length}
             </span>
           </h3>

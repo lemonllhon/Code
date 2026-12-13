@@ -8,9 +8,10 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { GitAccountEditor } from "./GitAccountEditor.js";
-import { GitSshKeyList } from "./GitSshKeyList.js";
+import { GitDetectedAccountsPanel } from "./GitDetectedAccountsPanel.js";
 import { GitDetectedAccountList } from "./GitDetectedAccountList.js";
 import { GitBinaryPathControl } from "./GitBinaryPathControl.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 
 export function GitManagementSection() {
   const management = useGitManagement({ autoDetect: true }),
@@ -115,16 +116,16 @@ export function GitManagementSection() {
     ) ?? [];
   const candidates = detectedAccounts.filter((candidate) => candidate.provider === provider);
   if (!management.available)
-    return <p className="text-ui-base text-foreground-subtle">{t("unavailable")}</p>;
+    return <SettingsNotice tone="neutral">{t("unavailable")}</SettingsNotice>;
   return (
     <div
-      className="mx-auto w-full max-w-4xl space-y-6"
+      className="w-full space-y-6"
       data-testid="git-management-section"
       aria-busy={management.pending}
     >
-      <section className="@container/git-configuration space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
-        <h3 className="flex items-center gap-2 text-ui-lg font-medium">
-          <GitBranch className="size-4" />
+      <section className="@container/git-configuration space-y-4 rounded-xl border border-card-border bg-card p-4 sm:p-5">
+        <h3 className="flex items-center gap-2 text-ui-base font-medium text-foreground">
+          <GitBranch className="size-4 text-foreground-subtle" />
           {t("configuration")}
         </h3>
         <GitBinaryPathControl
@@ -171,7 +172,10 @@ export function GitManagementSection() {
       </section>
       <section className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-ui-lg font-medium">{t("accounts")}</h3>
+          <h3 className="flex items-center gap-2 text-ui-base font-medium text-foreground">
+            <KeyRound className="size-4 text-foreground-subtle" />
+            {t("accounts")}
+          </h3>
           <Button
             size="sm"
             variant="outline"
@@ -192,7 +196,7 @@ export function GitManagementSection() {
           <TabsList
             variant="line"
             aria-label={t("accounts")}
-            className="flex min-h-0 w-full flex-wrap justify-start gap-1 rounded-none border-b border-border bg-transparent p-0 pb-2"
+            className="inline-flex h-auto min-h-8 w-fit max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border border-border bg-surface p-0.5"
           >
             {(["github", "gitlab", "gitea", "server"] as const).map((key) => {
               const count =
@@ -204,11 +208,13 @@ export function GitManagementSection() {
                   value={key}
                   aria-label={t(key)}
                   disabled={Boolean(draft) || management.pending}
-                  className="min-h-6 flex-none gap-1.5 rounded-md border-0 px-2 py-0.5 text-ui-base/relaxed text-foreground-subtle after:hidden hover:bg-hover hover:text-foreground data-active:bg-selected data-active:text-foreground"
+                  className="min-h-7 flex-none gap-1.5 rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle after:hidden hover:text-foreground data-active:border-border/70 data-active:bg-selected data-active:text-foreground"
                 >
                   {t(key)}
                   {count > 0 ? (
-                    <span className="text-ui-sm tabular-nums text-foreground-subtle">{count}</span>
+                    <span className="rounded-sm bg-background/70 px-1.5 py-0.5 text-ui-xs font-normal tabular-nums text-foreground-subtle">
+                      {count}
+                    </span>
                   ) : null}
                 </TabsTrigger>
               );
@@ -216,7 +222,7 @@ export function GitManagementSection() {
           </TabsList>
         </Tabs>
         <p className="text-ui-sm text-foreground-subtle">{t(provider + "Description")}</p>
-        <div className="divide-y divide-border rounded-lg border border-border">
+        <div className="overflow-hidden divide-y divide-border/70 rounded-xl border border-card-border bg-card">
           {snapshot?.accounts
             .filter((a) => a.provider === provider)
             .map((account) => (
@@ -338,59 +344,33 @@ export function GitManagementSection() {
           />
         ) : null}
       </section>
-      <section className="space-y-3 border-t border-border pt-4">
-        <h3 className="text-ui-base font-medium">{t("detectedAccounts")}</h3>
-        <p className="text-ui-sm text-foreground-subtle">{t("detectionHint")}</p>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={management.detecting}
-          onClick={() => void management.detect()}
-        >
-          {t("detectAccounts")}
-        </Button>
-        {management.detection ? (
-          <>
-            <p className="break-all text-ui-sm text-foreground-subtle">
-              {management.detection.sshDirectory}
-            </p>
-            <GitSshKeyList
-              paths={management.detection.privateKeyPaths}
-              keys={management.detection.sshKeys}
-            />
-            {management.detection.systemCredentialSources.map((source) => (
-              <p
-                key={source.source}
-                className="text-ui-sm text-foreground-subtle"
-                data-testid="git-system-credential-source"
-              >
-                {t(`source.${source.source}`)} · {t(`sourceStatus.${source.status}`)} ·{" "}
-                {source.accountCount}
-              </p>
-            ))}
-            {management.detection.warnings.length ? (
-              <p className="text-ui-sm text-warning">{t("detectionPartial")}</p>
-            ) : null}
-          </>
-        ) : null}
-      </section>
+      <GitDetectedAccountsPanel
+        detection={management.detection}
+        detecting={management.detecting}
+        onDetect={() => void management.detect()}
+      />
       {management.detectionError ? (
-        <p role="alert" className="text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {t(management.detectionError)}
-        </p>
+        </SettingsNotice>
       ) : null}
       {management.error ? (
-        <div role="alert" className="space-y-2 text-ui-sm text-destructive">
-          <p>{t(management.error)}</p>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={management.pending}
-            onClick={() => void management.reload()}
-          >
-            {t("reload")}
-          </Button>
-        </div>
+        <SettingsNotice
+          tone="destructive"
+          role="alert"
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={management.pending}
+              onClick={() => void management.reload()}
+            >
+              {t("reload")}
+            </Button>
+          }
+        >
+          {t(management.error)}
+        </SettingsNotice>
       ) : null}
     </div>
   );

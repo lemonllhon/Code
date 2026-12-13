@@ -168,7 +168,7 @@ export function ExecutionPriorityControl({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="gap-2 bg-menu p-2"
+        className="gap-2 bg-popover p-2"
         align="end"
         collisionPadding={12}
         data-testid="execution-preference-popover"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FolderOpen, RotateCcw, Save, Undo2 } from "lucide-react";
+import { FileSearch, FolderOpen, RotateCcw, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { TooltipButton } from "@/components/controls/TooltipButton.js";
 import { Textarea } from "@/components/ui/textarea.js";
@@ -8,6 +8,11 @@ import { usePlatform } from "@/shared/hooks/usePlatform.js";
 import { useWorkspaceServicesResolution } from "@/shared/hooks/useWorkspaceServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { SettingsGroupCard } from "@/features/settings/shell/SettingsPageParts.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+  SettingsStatusBadge,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 import { logger } from "@/shared/lib/logger.js";
 
 interface WorkspaceFileSearchSectionProps {
@@ -47,9 +52,10 @@ export function WorkspaceFileSearchSection({
 function NoWorkspaceFileSearchHint() {
   const { intl } = useLCodeIntl();
   return (
-    <p className="text-ui-base leading-6 text-foreground-subtle">
-      {intl.formatMessage({ id: "settings.workspaceFileSearch.noWorkspace" })}
-    </p>
+    <SettingsEmptyState
+      icon={<FileSearch />}
+      description={intl.formatMessage({ id: "settings.workspaceFileSearch.noWorkspace" })}
+    />
   );
 }
 
@@ -189,18 +195,26 @@ function ActiveWorkspaceFileSearchEditor({
   }, [intl, platform, workspacePath]);
 
   return (
-    // 排版对齐设置页统一规范：导语 + SettingsGroupCard 卡片，
-    // 文字统一 text-ui-base；textarea 因内容是规则文本保留等宽字体。
-    <div className="space-y-3">
-      <div className="text-ui-base font-medium text-foreground-subtle">
+    <div className="space-y-4">
+      <p className="text-ui-sm leading-5 text-foreground-subtle">
         {intl.formatMessage({ id: "settings.workspaceFileSearch.description" })}
-      </div>
-      <SettingsGroupCard>
-        <div className="space-y-3 px-4 py-3">
+      </p>
+      <SettingsGroupCard
+        icon={<FileSearch />}
+        title=".lcodeignore"
+        badge={
+          dirty ? (
+            <SettingsStatusBadge tone="warning">
+              {intl.formatMessage({ id: "settings.workspaceFileSearch.unsaved" })}
+            </SettingsStatusBadge>
+          ) : undefined
+        }
+      >
+        <div className="space-y-3 p-4">
           {loaded?.source === "template" ? (
-            <div className="text-ui-base leading-6 text-foreground-subtle">
+            <SettingsNotice tone="info" surface="inset">
               {intl.formatMessage({ id: "settings.workspaceFileSearch.templateHint" })}
-            </div>
+            </SettingsNotice>
           ) : null}
           <Textarea
             value={draft}
@@ -217,11 +231,11 @@ function ActiveWorkspaceFileSearchEditor({
             }}
             spellCheck={false}
             disabled={loading || saving}
-            className="min-h-64 w-full font-mono text-ui-base"
+            className="min-h-64 w-full font-mono text-ui-sm leading-6"
             aria-label={intl.formatMessage({ id: "settings.workspaceFileSearch.editorLabel" })}
             data-testid="workspace-file-search-ignore-editor"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="default"
               size="sm"
@@ -268,11 +282,6 @@ function ActiveWorkspaceFileSearchEditor({
                 <FolderOpen className="size-4" />
                 {intl.formatMessage({ id: "settings.workspaceFileSearch.reveal" })}
               </TooltipButton>
-            ) : null}
-            {dirty ? (
-              <span className="text-ui-base text-foreground-subtle">
-                {intl.formatMessage({ id: "settings.workspaceFileSearch.unsaved" })}
-              </span>
             ) : null}
           </div>
         </div>

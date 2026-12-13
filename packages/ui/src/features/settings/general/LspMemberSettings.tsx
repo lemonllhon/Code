@@ -19,9 +19,9 @@ export function LspMemberSettings({
     <SettingsRow
       label={message("following")}
       description={message("warning")}
-      controlLayout="wide"
-      control={
-        <div className="min-w-0 w-full divide-y divide-border">
+      control={null}
+      detail={
+        <div className="min-w-0 w-full divide-y divide-border/70 rounded-lg border border-border/80 bg-surface/40 px-3">
           {members.map((member) => {
             const primary = !member.remote && member.workspacePath === workspacePath;
             const status = member.remote
@@ -40,16 +40,22 @@ export function LspMemberSettings({
                   ? "authorized"
                   : "untrusted";
             return (
-              <div key={member.id} className="flex min-w-0 items-center gap-3 py-2">
-                <div className="min-w-0 flex-1 text-ui-caption text-foreground-subtle">
-                  {member.label && <bdi>{member.label}</bdi>}
-                  <bdi className="block font-mono text-foreground">
+              <div key={member.id} className="flex min-w-0 flex-wrap items-center gap-3 py-2.5">
+                <div className="min-w-0 flex-1 space-y-0.5 text-ui-sm text-foreground-subtle">
+                  {member.label && (
+                    <bdi className="font-medium text-foreground">{member.label}</bdi>
+                  )}
+                  <bdi className="block break-all font-mono text-ui-sm text-foreground">
                     {status?.root ?? member.workspacePath}
                   </bdi>
                   <div>{message(member.remote ? "remoteMember" : trust)}</div>
                   {memberDepStatus ? (
                     <div
-                      className="mt-1 flex flex-wrap items-center gap-2 text-ui-sm"
+                      className={
+                        memberDepStatus === "failed"
+                          ? "mt-1 flex flex-wrap items-center gap-2 text-ui-sm text-destructive"
+                          : "mt-1 flex flex-wrap items-center gap-2 text-ui-sm text-foreground-subtle"
+                      }
                       role={memberDepStatus === "failed" ? "alert" : "status"}
                     >
                       <span>{message(`dependencies.${memberDepStatus}`)}</span>
@@ -68,6 +74,7 @@ export function LspMemberSettings({
                 </div>
                 {status?.root && (
                   <Button
+                    size="sm"
                     variant="outline"
                     disabled={settings.pending}
                     onClick={() =>

@@ -116,8 +116,8 @@ export function SettingsHeaderBreadcrumb({
                 <span
                   aria-current={current ? "page" : undefined}
                   className={cn(
-                    "truncate",
-                    current ? "px-2 text-foreground" : "text-foreground-subtle",
+                    "inline-flex min-h-7 items-center truncate px-2",
+                    current ? "font-medium text-foreground" : "text-foreground-subtle",
                   )}
                 >
                   {item.label}

@@ -29,6 +29,9 @@ export function AutomaticBackupSettingsView(props: Props) {
   return <BackupSettingsController key={props.route.controllerKey} {...props} />;
 }
 
+const BACKUP_TAB_TRIGGER_CLASS =
+  "min-h-7 flex-none rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle data-active:border-border/70 data-active:bg-selected data-active:text-foreground data-active:shadow-none";
+
 function BackupSettingsController({ route, providerService }: Props) {
   const controller = useBackupSettings(route, providerService);
   const { intl } = useLCodeIntl();
@@ -36,11 +39,20 @@ function BackupSettingsController({ route, providerService }: Props) {
   const [managementHost, setManagementHost] = useState("local");
   const text = (id: string) => intl.formatMessage({ id: `settings.backup.${id}` });
   return (
-    <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-3">
-      <TabsList aria-label={text("types")} className="w-full justify-start sm:w-fit">
-        <TabsTrigger value="git">{text("git")}</TabsTrigger>
-        <TabsTrigger value="providers">{text("providers")}</TabsTrigger>
-        <TabsTrigger value="management">{text("management")}</TabsTrigger>
+    <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
+      <TabsList
+        aria-label={text("types")}
+        className="inline-flex h-auto min-h-8 w-fit max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border border-border bg-surface p-0.5"
+      >
+        <TabsTrigger value="git" className={BACKUP_TAB_TRIGGER_CLASS}>
+          {text("git")}
+        </TabsTrigger>
+        <TabsTrigger value="providers" className={BACKUP_TAB_TRIGGER_CLASS}>
+          {text("providers")}
+        </TabsTrigger>
+        <TabsTrigger value="management" className={BACKUP_TAB_TRIGGER_CLASS}>
+          {text("management")}
+        </TabsTrigger>
       </TabsList>
       {(["git", "providers"] as const).map((kind) => (
         <TabsContent

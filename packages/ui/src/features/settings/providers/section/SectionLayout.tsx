@@ -88,7 +88,7 @@ export function ModelProviderSectionLayout({
   return (
     <div className="@container/provider-settings min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="min-w-0 text-ui-caption text-foreground-subtle">{description}</p>
+        <p className="min-w-0 text-ui-sm leading-5 text-foreground-subtle">{description}</p>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <ProviderPrivacyControl />
           <Button variant="outline" size="sm" onClick={() => setGlobalOpen(true)}>
@@ -117,7 +117,7 @@ export function ModelProviderSectionLayout({
         />
       ) : null}
 
-      <div className="overflow-clip rounded-xl border border-border bg-card">
+      <div className="overflow-clip rounded-xl border border-card-border bg-card">
         <div
           // 原 36rem 上限浪费大屏高度；按视口伸缩并保留独立滚动，长内容不会撑高整页。
           ref={panelRef}

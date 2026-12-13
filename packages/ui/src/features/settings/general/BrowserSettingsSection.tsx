@@ -1,6 +1,6 @@
 /* oxlint-disable max-lines -- Browser Plugin、Chrome 数据导入与清理共享同一平台状态机，拆分会扩大 pending/失败回收边界。 */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
+import { Database, Globe2, LoaderCircle, ShieldCheck } from "lucide-react";
 import type { ChromeBrowserDataImportResult } from "@lcode/shared";
 import { LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID as OFFICIAL_BROWSER_USE_PLUGIN_ID } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
@@ -24,6 +24,7 @@ import { invalidateDeferredDraftSessionForSkillChange } from "@/features/setting
 import { logger } from "@/shared/lib/logger.js";
 import { startUserAction } from "@/shared/lib/userActionTelemetry.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { usePluginManagementStore } from "@/features/settings/plugins-mcp/store/pluginManagementStore.js";
 import { useSkillStore } from "@/features/settings/plugins-mcp/store/skillStore.js";
 import { formatImportSummary } from "./browserImportSummary.js";
@@ -253,100 +254,97 @@ export function BrowserSettingsSection({
 
   return (
     <div className="space-y-5">
-      <section className="space-y-3">
-        <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<Globe2 />}
+        title={intl.formatMessage({ id: "settings.browser.group.control" })}
+      >
+        <SettingsRow
+          label={intl.formatMessage({ id: "settings.browser.control.title" })}
+          description={intl.formatMessage({ id: "settings.browser.control.description" })}
+          control={
+            <Switch
+              aria-label={intl.formatMessage({ id: "settings.browser.control.title" })}
+              checked={browserUsePlugin?.enabled === true}
+              disabled={pluginUnavailable || pluginTogglePending}
+              onCheckedChange={(checked) => void handleBrowserEnabledChange(checked)}
+            />
+          }
+          detail={
+            pluginError ? (
+              <SettingsNotice tone="destructive" surface="inset" role="alert">
+                {pluginError}
+              </SettingsNotice>
+            ) : undefined
+          }
+        />
+        {/* 导入登录状态是“开启内置浏览器控制”之后的配套动作，与开关同卡片表达先后关系；
+            清除类破坏性操作仍留在“浏览器数据”分组。
+            Windows App-Bound 导入链路暂未开放，先隐藏入口但保留底层实现和清理能力。*/}
+        {!isWindowsDesktop ? (
           <SettingsRow
-            label={intl.formatMessage({ id: "settings.browser.control.title" })}
+            label={intl.formatMessage({ id: "settings.browser.import.title" })}
             description={intl.formatMessage({
-              id: "settings.browser.control.description",
+              id: "settings.browser.import.description",
+            })}
+            control={
+              <BrowserOperationButton
+                operation="import"
+                pendingOperation={pendingOperation}
+                disabled={operationDisabled}
+                onClick={() => void handleImport()}
+              >
+                {intl.formatMessage({ id: "settings.browser.import.action" })}
+              </BrowserOperationButton>
+            }
+            detail={
+              lastImportResult ? (
+                <SettingsNotice tone="neutral" surface="inset" role="status">
+                  {formatImportSummary(lastImportResult, intl.formatMessage)}
+                </SettingsNotice>
+              ) : undefined
+            }
+          />
+        ) : null}
+      </SettingsGroupCard>
+
+      {/* 证书策略只在桌面端有内置浏览器时可配；改动由 main 在启动时装到 Session，需重启生效。 */}
+      {isDesktop ? (
+        <SettingsGroupCard
+          icon={<ShieldCheck />}
+          title={intl.formatMessage({ id: "settings.browser.security.section" })}
+        >
+          <SettingsRow
+            label={intl.formatMessage({
+              id: "settings.embeddedBrowserAllowInsecureCertificates",
+            })}
+            description={intl.formatMessage({
+              id: "settings.embeddedBrowserAllowInsecureCertificatesDescription",
             })}
             control={
               <Switch
                 aria-label={intl.formatMessage({
-                  id: "settings.browser.control.title",
+                  id: "settings.embeddedBrowserAllowInsecureCertificates",
                 })}
-                checked={browserUsePlugin?.enabled === true}
-                disabled={pluginUnavailable || pluginTogglePending}
-                onCheckedChange={(checked) => void handleBrowserEnabledChange(checked)}
+                checked={embeddedBrowserAllowInsecureCertificates}
+                onCheckedChange={(checked) => {
+                  void onEmbeddedBrowserAllowInsecureCertificatesChange(checked);
+                }}
               />
             }
-            detail={
-              pluginError ? (
-                <div className="text-ui-base text-destructive">{pluginError}</div>
-              ) : undefined
-            }
           />
-          {/* 导入登录状态是“开启内置浏览器控制”之后的配套动作，与开关同卡片表达先后关系；
-              清除类破坏性操作仍留在“浏览器数据”分组。
-              Windows App-Bound 导入链路暂未开放，先隐藏入口但保留底层实现和清理能力。*/}
-          {!isWindowsDesktop ? (
-            <SettingsRow
-              label={intl.formatMessage({ id: "settings.browser.import.title" })}
-              description={intl.formatMessage({
-                id: "settings.browser.import.description",
-              })}
-              control={
-                <BrowserOperationButton
-                  operation="import"
-                  pendingOperation={pendingOperation}
-                  disabled={operationDisabled}
-                  onClick={() => void handleImport()}
-                >
-                  {intl.formatMessage({ id: "settings.browser.import.action" })}
-                </BrowserOperationButton>
-              }
-              detail={
-                lastImportResult ? (
-                  <div className="text-ui-base text-foreground-subtle">
-                    {formatImportSummary(lastImportResult, intl.formatMessage)}
-                  </div>
-                ) : undefined
-              }
-            />
-          ) : null}
         </SettingsGroupCard>
-      </section>
-
-      {/* 证书策略只在桌面端有内置浏览器时可配；改动由 main 在启动时装到 Session，需重启生效。 */}
-      {isDesktop ? (
-        <section className="space-y-3">
-          <div className="text-ui-base font-medium text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.browser.security.section" })}
-          </div>
-          <SettingsGroupCard>
-            <SettingsRow
-              label={intl.formatMessage({
-                id: "settings.embeddedBrowserAllowInsecureCertificates",
-              })}
-              description={intl.formatMessage({
-                id: "settings.embeddedBrowserAllowInsecureCertificatesDescription",
-              })}
-              control={
-                <Switch
-                  aria-label={intl.formatMessage({
-                    id: "settings.embeddedBrowserAllowInsecureCertificates",
-                  })}
-                  checked={embeddedBrowserAllowInsecureCertificates}
-                  onCheckedChange={(checked) => {
-                    void onEmbeddedBrowserAllowInsecureCertificatesChange(checked);
-                  }}
-                />
-              }
-            />
-          </SettingsGroupCard>
-        </section>
       ) : null}
 
-      <section className="space-y-3">
-        <div className="text-ui-base font-medium text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.browser.data.section" })}
-        </div>
+      <div className="space-y-3">
         {!nativeActionsAvailable ? (
-          <div className="rounded-lg border border-border bg-surface px-4 py-3 text-ui-base text-foreground-subtle">
+          <SettingsNotice tone="neutral" role="note">
             {intl.formatMessage({ id: "settings.browser.desktopOnly" })}
-          </div>
+          </SettingsNotice>
         ) : null}
-        <SettingsGroupCard>
+        <SettingsGroupCard
+          icon={<Database />}
+          title={intl.formatMessage({ id: "settings.browser.data.section" })}
+        >
           <SettingsRow
             label={intl.formatMessage({
               id: "settings.browser.clearCache.title",
@@ -387,7 +385,7 @@ export function BrowserSettingsSection({
             }
           />
         </SettingsGroupCard>
-      </section>
+      </div>
 
       <AlertDialog open={confirmClearAll} onOpenChange={setConfirmClearAll}>
         <AlertDialogContent>

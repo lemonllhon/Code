@@ -166,7 +166,7 @@ export function HookForm({
         </p>
       </div>
 
-      <div className="space-y-3 rounded-xl border border-border p-4">
+      <div className="space-y-3 rounded-xl border border-card-border bg-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="grid w-full min-w-0 gap-3 sm:grid-cols-2 md:w-auto">
             <Field label={intl.formatMessage({ id: "settings.hooks.event" })} htmlFor="hook-event">
@@ -222,7 +222,7 @@ export function HookForm({
                 id: "settings.hooks.matcherPlaceholder",
               })}
             />
-            <p className="text-ui-base text-foreground-subtlest">
+            <p className="text-ui-sm text-foreground-subtlest">
               {intl.formatMessage({ id: "settings.hooks.matcherHint" })}
             </p>
           </Field>
@@ -253,12 +253,12 @@ export function HookForm({
               rows={4}
               className="resize-y font-mono"
             />
-            <p className="text-ui-base text-foreground-subtlest">
+            <p className="text-ui-sm text-foreground-subtlest">
               {intl.formatMessage({ id: "settings.hooks.argsHint" })}
             </p>
           </Field>
         ) : (
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label={intl.formatMessage({ id: "settings.hooks.shell" })} htmlFor="hook-shell">
               <Input
                 id="hook-shell"

@@ -20,6 +20,7 @@ import { usePluginManagementStore } from "@/features/settings/plugins-mcp/store/
 import { HookForm } from "./HookForm.js";
 import { SettingsBreadcrumbReporter } from "@/features/settings/shell/SettingsHeaderBreadcrumb.js";
 import { SettingsSearchInput } from "@/features/settings/shell/SettingsSearchInput.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { SettingsResourceHeaderActions } from "@/features/settings/shell/SettingsResourceHeaderActions.js";
 import { HooksList, type HookScope } from "./HooksList.js";
 import { useWorkspaceHookInlineTrust } from "./useWorkspaceHookInlineTrust.js";
@@ -441,24 +442,22 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
       </div>
 
       {hooksState.trustStoreCorrupt && targetServiceResolution.rpcReady ? (
-        <div
+        <SettingsNotice
+          tone="destructive"
           role="alert"
-          data-testid="workspace-hook-trust-corrupt-notice"
-          className="flex w-full items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-ui-base text-destructive"
+          testId="workspace-hook-trust-corrupt-notice"
+          icon={<CircleAlert className="size-4" aria-hidden="true" />}
         >
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <p className="min-w-0">
-            {intl.formatMessage({ id: "settings.hooks.trustStoreCorrupt" })}
-          </p>
-        </div>
+          {intl.formatMessage({ id: "settings.hooks.trustStoreCorrupt" })}
+        </SettingsNotice>
       ) : null}
 
       {showWorkspaceHookTrustNotice ? <WorkspaceHookTrustNotice hooks={editableHooks} /> : null}
 
       {targetServiceResolution.rpcReady && error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {error}
-        </div>
+        </SettingsNotice>
       ) : null}
 
       {!targetServiceResolution.rpcReady ? (

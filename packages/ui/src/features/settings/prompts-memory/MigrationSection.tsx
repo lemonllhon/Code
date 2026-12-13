@@ -1,15 +1,7 @@
-import { useMemo } from "react";
-import { Loader2, RefreshCcw, TriangleAlert } from "lucide-react";
+import { useId, useMemo } from "react";
+import { Filter, Loader2, RefreshCcw } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card.js";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert.js";
+import { Label } from "@/components/ui/label.js";
 import { NumberInput } from "@/components/controls/NumberInput.js";
 import {
   Select,
@@ -18,6 +10,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.js";
+import {
+  SettingsNotice,
+  SettingsSurfaceCard,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 import { useSessionMigration } from "@/features/settings/prompts-memory/hooks/useSessionMigration.js";
 import { SessionMigrationSourceFields } from "./SessionMigrationSourceFields.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -36,6 +32,7 @@ export function MigrationSection({
   isDesktop?: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
+  const id = useId();
   const migration = useSessionMigration({ workspacePath, workspaceIdentity, isDesktop });
   const {
     supportState,
@@ -77,132 +74,136 @@ export function MigrationSection({
       : null;
 
   return (
-    <div className="space-y-6">
-      <Card className="border border-border bg-card py-0 shadow-none">
-        <CardHeader className="border-b border-border">
-          <CardAction>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!migration.canScan || migration.isBusy}
-              onClick={() => {
-                void scan();
-              }}
+    <div className="space-y-5">
+      <SettingsSurfaceCard
+        icon={<Filter />}
+        title={intl.formatMessage({ id: "settings.migration.filtersTitle" })}
+        description={intl.formatMessage({ id: "settings.migration.filtersDescription" })}
+        action={
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!migration.canScan || migration.isBusy}
+            onClick={() => {
+              void scan();
+            }}
+          >
+            {isScanning ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <RefreshCcw className="size-3.5" />
+            )}
+            {intl.formatMessage({ id: "settings.migration.scan" })}
+          </Button>
+        }
+        contentClassName="space-y-4"
+      >
+        {!supportState.supported ? (
+          <SettingsNotice
+            tone="warning"
+            surface="inset"
+            role="status"
+            title={intl.formatMessage({ id: "settings.migration.unsupported.title" })}
+          >
+            {unsupportedDescription}
+          </SettingsNotice>
+        ) : null}
+
+        <SessionMigrationSourceFields migration={migration} />
+        <div className="grid gap-4 xl:grid-cols-3">
+          <div className="space-y-2">
+            <Label
+              htmlFor={`${id}-workspace-filter`}
+              className="text-ui-sm font-medium text-foreground"
             >
-              {isScanning ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <RefreshCcw className="size-3.5" />
-              )}
-              {intl.formatMessage({ id: "settings.migration.scan" })}
-            </Button>
-          </CardAction>
-          <div className="space-y-1">
-            <CardTitle>{intl.formatMessage({ id: "settings.migration.filtersTitle" })}</CardTitle>
-            <CardDescription>
-              {intl.formatMessage({ id: "settings.migration.filtersDescription" })}
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4 px-4 py-4">
-          {!supportState.supported ? (
-            <Alert>
-              <TriangleAlert className="size-4" />
-              <AlertTitle>
-                {intl.formatMessage({ id: "settings.migration.unsupported.title" })}
-              </AlertTitle>
-              <AlertDescription>{unsupportedDescription}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          <SessionMigrationSourceFields migration={migration} />
-          <div className="grid gap-4 xl:grid-cols-3">
-            <div className="space-y-2">
-              <div className="text-ui-base font-medium text-foreground">
-                {intl.formatMessage({ id: "settings.migration.workspaceFilterLabel" })}
-              </div>
-              <Select
-                value={workspaceFilterMode}
-                disabled={!supportState.supported || isScanning || isImporting}
-                onValueChange={(value) =>
-                  setWorkspaceFilterMode(value as (typeof WORKSPACE_FILTER_OPTIONS)[number])
-                }
+              {intl.formatMessage({ id: "settings.migration.workspaceFilterLabel" })}
+            </Label>
+            <Select
+              value={workspaceFilterMode}
+              disabled={!supportState.supported || isScanning || isImporting}
+              onValueChange={(value) =>
+                setWorkspaceFilterMode(value as (typeof WORKSPACE_FILTER_OPTIONS)[number])
+              }
+            >
+              <SelectTrigger
+                id={`${id}-workspace-filter`}
+                size="lg"
+                className="w-full justify-between"
               >
-                <SelectTrigger size="lg" className="w-full justify-between">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">
-                    {intl.formatMessage({ id: "settings.migration.workspaceFilter.all" })}
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">
+                  {intl.formatMessage({ id: "settings.migration.workspaceFilter.all" })}
+                </SelectItem>
+                {hasCurrentWorkspaceFilter ? (
+                  <SelectItem value="current">
+                    {intl.formatMessage({ id: "settings.migration.workspaceFilter.current" })}
                   </SelectItem>
-                  {hasCurrentWorkspaceFilter ? (
-                    <SelectItem value="current">
-                      {intl.formatMessage({ id: "settings.migration.workspaceFilter.current" })}
-                    </SelectItem>
-                  ) : null}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-ui-base font-medium text-foreground">
-                {intl.formatMessage({ id: "settings.migration.rangeLabel" })}
-              </div>
-              <Select
-                value={range}
-                disabled={!supportState.supported || isScanning || isImporting}
-                onValueChange={(value) => setRange(value as (typeof RANGE_OPTIONS)[number])}
-              >
-                <SelectTrigger size="lg" className="w-full justify-between">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {RANGE_OPTIONS.map((option) => (
-                    <SelectItem key={option} value={option}>
-                      {intl.formatMessage({ id: `settings.migration.range.${option}` })}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-ui-base font-medium text-foreground">
-                {intl.formatMessage({ id: "settings.migration.limitLabel" })}
-              </div>
-              <NumberInput
-                min={1}
-                max={500}
-                value={limitInput}
-                disabled={!supportState.supported || isScanning || isImporting}
-                onChange={(event) => setLimitInput(event.target.value)}
-              />
-              <div className="text-ui-base text-foreground-subtle">
-                {intl.formatMessage(
-                  { id: "settings.migration.limitHint" },
-                  { max: String(scanLimit) },
-                )}
-              </div>
-            </div>
+                ) : null}
+              </SelectContent>
+            </Select>
           </div>
 
-          {scanError ? (
-            <Alert>
-              <TriangleAlert className="size-4" />
-              <AlertTitle>
-                {intl.formatMessage({ id: "settings.migration.scanFailedTitle" })}
-              </AlertTitle>
-              <AlertDescription>
-                {intl.formatMessage(
-                  { id: "settings.migration.scanFailedDescription" },
-                  { error: scanError },
-                )}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-        </CardContent>
-      </Card>
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-range`} className="text-ui-sm font-medium text-foreground">
+              {intl.formatMessage({ id: "settings.migration.rangeLabel" })}
+            </Label>
+            <Select
+              value={range}
+              disabled={!supportState.supported || isScanning || isImporting}
+              onValueChange={(value) => setRange(value as (typeof RANGE_OPTIONS)[number])}
+            >
+              <SelectTrigger id={`${id}-range`} size="lg" className="w-full justify-between">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {RANGE_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {intl.formatMessage({ id: `settings.migration.range.${option}` })}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-limit`} className="text-ui-sm font-medium text-foreground">
+              {intl.formatMessage({ id: "settings.migration.limitLabel" })}
+            </Label>
+            <NumberInput
+              id={`${id}-limit`}
+              min={1}
+              max={500}
+              className="h-8"
+              value={limitInput}
+              disabled={!supportState.supported || isScanning || isImporting}
+              onChange={(event) => setLimitInput(event.target.value)}
+            />
+            <div className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage(
+                { id: "settings.migration.limitHint" },
+                { max: String(scanLimit) },
+              )}
+            </div>
+          </div>
+        </div>
+
+        {scanError ? (
+          <SettingsNotice
+            tone="destructive"
+            surface="inset"
+            role="alert"
+            title={intl.formatMessage({ id: "settings.migration.scanFailedTitle" })}
+          >
+            {intl.formatMessage(
+              { id: "settings.migration.scanFailedDescription" },
+              { error: scanError },
+            )}
+          </SettingsNotice>
+        ) : null}
+      </SettingsSurfaceCard>
 
       <MigrationCandidatesCard
         supportState={supportState}

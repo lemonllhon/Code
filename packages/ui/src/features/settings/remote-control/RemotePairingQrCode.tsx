@@ -64,7 +64,10 @@ export function RemotePairingQrCode({ url, size = 208 }: RemotePairingQrCodeProp
           className="block"
         />
       ) : (
-        <div className="animate-pulse rounded bg-surface" style={{ width: size, height: size }} />
+        <div
+          className="animate-pulse rounded-md bg-surface"
+          style={{ width: size, height: size }}
+        />
       )}
     </div>
   );

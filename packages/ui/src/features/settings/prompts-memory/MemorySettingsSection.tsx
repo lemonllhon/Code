@@ -17,6 +17,7 @@ import {
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { MemorySettingsViewer, type MemoryViewerLoadingState } from "./MemorySettingsViewer.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsEmptyState } from "@/features/settings/shell/SettingsPrimitives.js";
 import { MemoryStorageLocationControl } from "./MemoryStorageLocationControl.js";
 import type {
   MemoryStorageChangeResult,
@@ -283,9 +284,9 @@ export function MemorySettingsSection({
       </SettingsGroupCard>
 
       {!projectMemoryViewerAvailable ? (
-        <div className="rounded-xl border border-dashed border-border bg-transparent px-4 py-8 text-center text-ui-base text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.memory.viewer.localOnly" })}
-        </div>
+        <SettingsEmptyState
+          description={intl.formatMessage({ id: "settings.memory.viewer.localOnly" })}
+        />
       ) : !memoryEnabled ? null : (
         <MemorySettingsViewer
           catalogError={catalogError}

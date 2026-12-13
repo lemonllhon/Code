@@ -2,7 +2,7 @@
 // 隐私说明与已授权设备列表（吊销）。设备列表事实源在 Desktop Main
 // （PROTOCOL.md §6.3 lcode:remote-devices-refresh），Renderer 只读快照 + 显式刷新。
 import { useCallback, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -92,7 +92,15 @@ export function RemoteControlSecuritySettings({
 
   return (
     <>
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<ShieldCheck />}
+        title={intl.formatMessage({ id: "settings.remoteControl.security.section" })}
+        footer={
+          /* v1 不做端到端加密：Worker 以 TLS 终止并可看到帧内容（PROTOCOL.md §8），
+             按方案要求在设置页如实标注。 */
+          intl.formatMessage({ id: "settings.remoteControl.privacy.note" })
+        }
+      >
         <SettingsRow
           label={intl.formatMessage({ id: "settings.remoteControl.allowNewDevices.title" })}
           description={intl.formatMessage({
@@ -137,7 +145,7 @@ export function RemoteControlSecuritySettings({
                 });
               }}
             >
-              <SelectTrigger size="lg" className="w-48 min-w-0 justify-between">
+              <SelectTrigger size="lg" className="w-full min-w-0 justify-between">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -170,7 +178,7 @@ export function RemoteControlSecuritySettings({
                 });
               }}
             >
-              <SelectTrigger size="lg" className="w-48 min-w-0 justify-between">
+              <SelectTrigger size="lg" className="w-full min-w-0 justify-between">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -187,57 +195,12 @@ export function RemoteControlSecuritySettings({
             </Select>
           }
         />
-        <div className="border-t border-border px-4 py-3">
-          {/* v1 不做端到端加密：Worker 以 TLS 终止并可看到帧内容（PROTOCOL.md §8），
-              按方案要求在设置页如实标注。 */}
-          <p className="text-ui-base text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.remoteControl.privacy.note" })}
-          </p>
-        </div>
       </SettingsGroupCard>
 
-      <section className="space-y-3">
-        <div className="text-ui-base font-medium text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.remoteControl.devices.section" })}
-        </div>
-        <SettingsGroupCard>
-          {devicesLoading ? (
-            <div className="px-4 py-3 text-ui-base text-foreground-subtle">
-              {intl.formatMessage({ id: "settings.remoteControl.devices.loading" })}
-            </div>
-          ) : devices.length === 0 ? (
-            <div className="px-4 py-3 text-ui-base text-foreground-subtle">
-              {intl.formatMessage({ id: "settings.remoteControl.devices.empty" })}
-            </div>
-          ) : (
-            devices.map((device) => (
-              <SettingsRow
-                key={device.deviceId}
-                label={device.deviceName?.trim() || device.deviceId}
-                description={`${intl.formatMessage({ id: "settings.remoteControl.devices.grantedAt" }, { time: formatDateTime(device.grantedAt) })} · ${intl.formatMessage({ id: "settings.remoteControl.devices.lastSeenAt" }, { time: formatDateTime(device.lastSeenAt) })}`}
-                control={
-                  <Button
-                    type="button"
-                    size="lg"
-                    variant="destructive"
-                    disabled={deviceActionPendingId === device.deviceId}
-                    data-testid={`remote-control-device-revoke-${device.deviceId}`}
-                    onClick={() => setDevicePendingRevoke(device)}
-                  >
-                    {deviceActionPendingId === device.deviceId ? (
-                      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                    ) : null}
-                    {intl.formatMessage({ id: "settings.remoteControl.devices.revoke" })}
-                  </Button>
-                }
-              />
-            ))
-          )}
-        </SettingsGroupCard>
-        <div className="flex items-center justify-between px-1">
-          <span className="text-ui-xs text-foreground-subtlest">
-            {intl.formatMessage({ id: "settings.remoteControl.devices.refreshHint" })}
-          </span>
+      <SettingsGroupCard
+        icon={<Smartphone />}
+        title={intl.formatMessage({ id: "settings.remoteControl.devices.section" })}
+        action={
           <Button
             type="button"
             size="sm"
@@ -245,10 +208,45 @@ export function RemoteControlSecuritySettings({
             disabled={devicesLoading}
             onClick={() => void refreshDevices()}
           >
+            <RefreshCw className="size-3.5" aria-hidden="true" />
             {intl.formatMessage({ id: "settings.remoteControl.devices.refresh" })}
           </Button>
-        </div>
-      </section>
+        }
+        footer={intl.formatMessage({ id: "settings.remoteControl.devices.refreshHint" })}
+      >
+        {devicesLoading ? (
+          <div className="px-4 py-6 text-center text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.remoteControl.devices.loading" })}
+          </div>
+        ) : devices.length === 0 ? (
+          <div className="px-4 py-6 text-center text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.remoteControl.devices.empty" })}
+          </div>
+        ) : (
+          devices.map((device) => (
+            <SettingsRow
+              key={device.deviceId}
+              label={device.deviceName?.trim() || device.deviceId}
+              description={`${intl.formatMessage({ id: "settings.remoteControl.devices.grantedAt" }, { time: formatDateTime(device.grantedAt) })} · ${intl.formatMessage({ id: "settings.remoteControl.devices.lastSeenAt" }, { time: formatDateTime(device.lastSeenAt) })}`}
+              control={
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="destructive"
+                  disabled={deviceActionPendingId === device.deviceId}
+                  data-testid={`remote-control-device-revoke-${device.deviceId}`}
+                  onClick={() => setDevicePendingRevoke(device)}
+                >
+                  {deviceActionPendingId === device.deviceId ? (
+                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                  ) : null}
+                  {intl.formatMessage({ id: "settings.remoteControl.devices.revoke" })}
+                </Button>
+              }
+            />
+          ))
+        )}
+      </SettingsGroupCard>
 
       <AlertDialog
         open={devicePendingRevoke !== null}

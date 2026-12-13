@@ -10,6 +10,7 @@ export function SettingsSearchInput({
   clearTestId,
   containerClassName,
   onClear,
+  type = "search",
   ...props
 }: ComponentProps<typeof Input> & {
   clearLabel?: string;
@@ -20,14 +21,14 @@ export function SettingsSearchInput({
   const canClear = Boolean(onClear && props.value && !props.disabled);
 
   return (
-    <div className={cn("relative", containerClassName)}>
+    <div className={cn("relative min-w-0", containerClassName)}>
       <Search
         className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle"
         aria-hidden="true"
       />
       <Input
         {...props}
-        type="search"
+        type={type}
         size="lg"
         className={cn(
           "h-9 rounded-xl pl-9 [&::-webkit-search-cancel-button]:appearance-none",

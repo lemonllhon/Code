@@ -7,6 +7,7 @@ import { useRemoteControl } from "@/features/settings/remote-control/hooks/useRe
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { RemoteControlConnectionSettings } from "./RemoteControlConnectionSettings.js";
 import { RemoteControlSecuritySettings } from "./RemoteControlSecuritySettings.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 
 export function RemoteControlSettingsSection() {
   const { intl } = useLCodeIntl();
@@ -30,42 +31,35 @@ export function RemoteControlSettingsSection() {
     // 分区只在桌面注册；走到这里说明当前桌面的 preload 版本还早于远程控制能力，
     // 按既有设置段的 desktopOnly 形态提示，而不是渲染一组点了没反应的控件。
     return (
-      <div className="rounded-lg border border-border bg-surface px-4 py-3 text-ui-base text-foreground-subtle">
+      <SettingsNotice tone="neutral" role="note">
         {intl.formatMessage({ id: "settings.remoteControl.unavailable" })}
-      </div>
+      </SettingsNotice>
     );
   }
 
   return (
     <div className="space-y-5">
-      <section className="space-y-3">
-        <RemoteControlConnectionSettings
-          config={config}
-          configLoading={configLoading}
-          configSaving={configSaving}
-          saveConfig={saveConfig}
-          testConnection={testConnection}
-          testingConnection={testingConnection}
-          testSupported={bridge.testRemoteControlConnection !== undefined}
-        />
-      </section>
+      <RemoteControlConnectionSettings
+        config={config}
+        configLoading={configLoading}
+        configSaving={configSaving}
+        saveConfig={saveConfig}
+        testConnection={testConnection}
+        testingConnection={testingConnection}
+        testSupported={bridge.testRemoteControlConnection !== undefined}
+      />
 
-      <section className="space-y-3">
-        <div className="text-ui-base font-medium text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.remoteControl.security.section" })}
-        </div>
-        <RemoteControlSecuritySettings
-          config={config}
-          configLoading={configLoading}
-          configSaving={configSaving}
-          saveConfig={saveConfig}
-          devices={devices}
-          devicesLoading={devicesLoading}
-          deviceActionPendingId={deviceActionPendingId}
-          refreshDevices={refreshDevices}
-          revokeDevice={revokeDevice}
-        />
-      </section>
+      <RemoteControlSecuritySettings
+        config={config}
+        configLoading={configLoading}
+        configSaving={configSaving}
+        saveConfig={saveConfig}
+        devices={devices}
+        devicesLoading={devicesLoading}
+        deviceActionPendingId={deviceActionPendingId}
+        refreshDevices={refreshDevices}
+        revokeDevice={revokeDevice}
+      />
     </div>
   );
 }

@@ -12,7 +12,8 @@ import {
   SelectItem,
   SelectValue,
 } from "@/components/ui/select.js";
-import { SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 export function WorktreeNameEditor({
   binding,
   pending,
@@ -57,7 +58,7 @@ export function EnvironmentPolicySettings({ project }: { project: WorkspaceTabSt
   const [error, setError] = useState<string>();
   return (
     <section className="space-y-3" data-testid="environment-policy-settings">
-      <div className="rounded-xl border border-border">
+      <SettingsGroupCard>
         <SettingsRow
           label={intl.formatMessage({ id: "runtimeEnvironment.policy" })}
           description={intl.formatMessage({ id: "runtimeEnvironment.policyHint" })}
@@ -81,6 +82,7 @@ export function EnvironmentPolicySettings({ project }: { project: WorkspaceTabSt
               }}
             >
               <SelectTrigger
+                size="lg"
                 className="w-full"
                 aria-label={intl.formatMessage({ id: "runtimeEnvironment.policy" })}
               >
@@ -96,11 +98,11 @@ export function EnvironmentPolicySettings({ project }: { project: WorkspaceTabSt
             </Select>
           }
         />
-      </div>
+      </SettingsGroupCard>
       {error ? (
-        <p role="alert" className="text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {error}
-        </p>
+        </SettingsNotice>
       ) : null}
     </section>
   );

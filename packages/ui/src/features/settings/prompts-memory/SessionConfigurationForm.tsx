@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ShieldCheck, SlidersHorizontal } from "lucide-react";
 import {
   gitCommitReviewModeSchema,
   resolveProjectExecutionPolicy,
@@ -25,6 +26,7 @@ import { resolveDraftInitialModelSelection } from "@/features/composer/model/com
 import { GlobalExecutionPolicySettings } from "@/features/worktree/ExecutionPolicySettings.js";
 import { ExecutionPriorityControl } from "@/features/worktree/ExecutionPriorityControl.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import {
   Select,
   SelectContent,
@@ -192,11 +194,14 @@ export function SessionConfigurationForm({
   const execution = resolveSessionExecutionPreference(settings ?? {}, project);
   const loadError = readError ?? (catalog.state.status === "error" ? catalog.state.error : null);
   return (
-    <div className="min-w-0 space-y-4" data-testid="session-configuration-form">
-      <p className="text-ui-base text-foreground-subtle">
+    <div className="min-w-0 space-y-5" data-testid="session-configuration-form">
+      <p className="text-ui-sm leading-5 text-foreground-subtle">
         {text(project ? "projectDescription" : "description")}
       </p>
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<SlidersHorizontal />}
+        title={intl.formatMessage({ id: "settings.configuration.group.defaults" })}
+      >
         <ConfigurationSelect
           id="provider"
           label={text("provider")}
@@ -263,7 +268,10 @@ export function SessionConfigurationForm({
           }}
         />
       </SettingsGroupCard>
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<ShieldCheck />}
+        title={intl.formatMessage({ id: "settings.configuration.group.executionAndReview" })}
+      >
         {project ? (
           <>
             <SettingsRow
@@ -303,9 +311,9 @@ export function SessionConfigurationForm({
         )}
       </SettingsGroupCard>
       {error || loadError ? (
-        <p role="alert" className="break-words text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {error ?? getErrorMessage(loadError)}
-        </p>
+        </SettingsNotice>
       ) : null}
     </div>
   );

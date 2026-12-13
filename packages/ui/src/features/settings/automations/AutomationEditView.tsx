@@ -706,7 +706,7 @@ function CustomRepeatDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-h-[calc(100vh-2rem)] w-[400px] gap-0 overflow-y-auto border-border bg-card p-0 shadow-[0_20px_25px_-5px_rgba(0,0,0,0.1),0_8px_10px_-6px_rgba(0,0,0,0.1)]"
+        className="max-h-[calc(100vh-2rem)] w-[400px] max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto border-border bg-card p-0 shadow-lg"
         aria-describedby={undefined}
         showCloseButton={false}
       >
@@ -966,44 +966,36 @@ function CustomRepeatDialog({
               {intl.formatMessage({ id: "automations.customRepeat.ends" })}
             </span>
             <div className="flex flex-wrap items-center gap-4">
-              <button
-                type="button"
-                onClick={() => setEnds(false)}
-                className="flex h-9 items-center gap-2 rounded-[8px] px-2 text-ui-base leading-5 tracking-[-0.18px] transition-colors hover:bg-surface-hover"
-              >
-                <span className="flex size-5 items-center justify-center">
-                  <span
-                    className={cn(
-                      "flex size-4 items-center justify-center rounded-full border-[1.33px]",
-                      !ends ? "border-[#4099FF] bg-[#4099FF]" : "border-border",
-                    )}
+              {(
+                [
+                  [false, "automations.customRepeat.neverEnds"],
+                  [true, "automations.customRepeat.endsOption"],
+                ] as const
+              ).map(([optionEnds, labelId]) => {
+                const selected = ends === optionEnds;
+                return (
+                  <button
+                    key={labelId}
+                    type="button"
+                    onClick={() => setEnds(optionEnds)}
+                    className="flex h-9 items-center gap-2 rounded-lg px-2 text-ui-base leading-5 transition-colors hover:bg-surface-hover"
                   >
-                    {!ends ? <span className="size-1.5 rounded-full bg-white" /> : null}
-                  </span>
-                </span>
-                {intl.formatMessage({
-                  id: "automations.customRepeat.neverEnds",
-                })}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEnds(true)}
-                className="flex h-9 items-center gap-2 rounded-[8px] px-2 text-ui-base leading-5 tracking-[-0.18px] transition-colors hover:bg-surface-hover"
-              >
-                <span className="flex size-5 items-center justify-center">
-                  <span
-                    className={cn(
-                      "flex size-4 items-center justify-center rounded-full border-[1.33px]",
-                      ends ? "border-[#4099FF] bg-[#4099FF]" : "border-border",
-                    )}
-                  >
-                    {ends ? <span className="size-1.5 rounded-full bg-white" /> : null}
-                  </span>
-                </span>
-                {intl.formatMessage({
-                  id: "automations.customRepeat.endsOption",
-                })}
-              </button>
+                    <span className="flex size-5 items-center justify-center">
+                      <span
+                        className={cn(
+                          "flex size-4 items-center justify-center rounded-full border",
+                          selected ? "border-primary bg-primary" : "border-input-border",
+                        )}
+                      >
+                        {selected ? (
+                          <span className="size-1.5 rounded-full bg-primary-foreground" />
+                        ) : null}
+                      </span>
+                    </span>
+                    {intl.formatMessage({ id: labelId })}
+                  </button>
+                );
+              })}
             </div>
             {/* 原生 date input 会在暗色主题中弹出不可控的系统白色月历。*/}
             <EndDatePicker
@@ -1021,14 +1013,14 @@ function CustomRepeatDialog({
             <Button
               type="button"
               variant="outline"
-              className="h-9 rounded-[8px] px-4 text-ui-base font-medium leading-5 tracking-[-0.18px] hover:border-border-hover hover:bg-input/50"
+              className="h-9 rounded-lg px-4 text-ui-base font-medium leading-5 hover:border-border-hover hover:bg-input/50"
             >
               {intl.formatMessage({ id: "common.cancel" })}
             </Button>
           </DialogClose>
           <Button
             type="button"
-            className="h-9 rounded-[8px] px-4 text-ui-base font-medium leading-5 tracking-[-0.18px] hover:bg-primary/80"
+            className="h-9 rounded-lg px-4 text-ui-base font-medium leading-5 hover:bg-primary/80"
             data-testid={TID_AUTOMATION_CUSTOM_CONFIRM}
             disabled={!isIntervalValid || (ends && !localDateEndTimestamp(endDate))}
             onClick={() => {

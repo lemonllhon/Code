@@ -10,6 +10,7 @@ import type { AppSettings, GitCommitReviewMode } from "@lcode/shared";
 import { useSettings } from "@/shared/hooks/useSettingService.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import {
   Select,
   SelectContent,
@@ -94,9 +95,11 @@ export function GlobalExecutionPolicySettings() {
         }
       />
       {error ? (
-        <p role="alert" className="text-ui-sm text-destructive">
-          {error}
-        </p>
+        <div className="border-t border-border/70 px-4 py-3">
+          <SettingsNotice tone="destructive" surface="inset" role="alert">
+            {error}
+          </SettingsNotice>
+        </div>
       ) : null}
     </>
   );
@@ -266,9 +269,9 @@ export function ProjectExecutionPolicySettings({
         </>
       ) : null}
       {error ? (
-        <p role="alert" className="text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" surface="inset" role="alert">
           {error}
-        </p>
+        </SettingsNotice>
       ) : null}
     </div>
   );

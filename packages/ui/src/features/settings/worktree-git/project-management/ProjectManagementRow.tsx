@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { WorkspacePathDetails } from "@/features/sidebar/tree/WorkspacePathDetails.js";
 import { ProjectSourceIcon } from "@/features/sidebar/ProjectSourceIcon.js";
+import { SettingsStatusBadge } from "@/features/settings/shell/SettingsPrimitives.js";
 import type { useProjectManagementInventory } from "./useProjectManagementInventory.js";
 import { useProjectManagementText } from "./projectManagementText.js";
 
@@ -56,7 +57,7 @@ export function ProjectManagementRow({
       data-project-id={row.target.localProjectId}
       data-project-state={row.state}
       data-project-kind={row.kind}
-      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 px-3 py-3 sm:grid-cols-[auto_minmax(0,1fr)_minmax(5rem,auto)_auto] sm:items-center"
+      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-3.5 py-3 transition-colors hover:bg-hover/40 sm:grid-cols-[auto_minmax(0,1fr)_minmax(5rem,auto)_auto] sm:items-center"
     >
       <Checkbox
         checked={selected}
@@ -67,11 +68,21 @@ export function ProjectManagementRow({
         onCheckedChange={(value) => onSelect(value === true)}
       />
       <div className="min-w-0">
-        <div className="flex items-start gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ProjectSourceIcon kind={row.kind} />
-          <span className="min-w-0 wrap-anywhere text-ui-base font-medium">{row.name}</span>
+          <span className="min-w-0 wrap-anywhere text-ui-base font-medium text-foreground">
+            {row.name}
+          </span>
+          {row.state !== "active" ? (
+            <SettingsStatusBadge tone={row.state === "archived" ? "neutral" : "warning"}>
+              {text(row.state)}
+            </SettingsStatusBadge>
+          ) : null}
+          {row.offline ? (
+            <SettingsStatusBadge tone="destructive">{text("offline")}</SettingsStatusBadge>
+          ) : null}
         </div>
-        <div className="mt-1 text-ui-xs text-foreground-subtle">{metadata.join(" · ")}</div>
+        <div className="mt-0.5 text-ui-sm text-foreground-subtle">{metadata.join(" · ")}</div>
         {row.paths.length > 0 && (
           <WorkspacePathDetails
             label={text("folders")}
@@ -80,17 +91,17 @@ export function ProjectManagementRow({
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-auto min-h-6 max-w-full justify-start gap-1 px-0 text-start font-mono text-ui-xs text-foreground-subtle hover:bg-transparent hover:text-foreground"
+                className="h-auto min-h-6 max-w-full justify-start gap-1 px-0 text-start font-mono text-ui-sm text-foreground-subtle hover:bg-transparent hover:text-foreground"
                 aria-label={text("folders") + " · " + row.name}
               >
-                <Folder aria-hidden className="size-3 shrink-0" />
+                <Folder aria-hidden className="size-3.5 shrink-0" />
                 <span className="min-w-0 truncate">{row.paths[0]}</span>
                 {row.paths.length > 1 && <span className="shrink-0">+{row.paths.length - 1}</span>}
               </Button>
             }
           />
         )}
-        {row.review && <p className="text-ui-xs text-warning">{text(row.review)}</p>}
+        {row.review && <p className="mt-0.5 text-ui-sm text-warning">{text(row.review)}</p>}
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -131,7 +142,7 @@ export function ProjectManagementRow({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <div className="col-start-2 row-start-2 space-y-0.5 text-ui-xs text-foreground-subtle sm:col-start-3 sm:row-start-1 sm:text-end">
+      <div className="col-start-2 row-start-2 space-y-0.5 text-ui-sm text-foreground-subtle sm:col-start-3 sm:row-start-1 sm:text-end">
         <div data-testid="project-management-sessions">
           {text("sessions")} · {row.sessions ?? "—"}
         </div>

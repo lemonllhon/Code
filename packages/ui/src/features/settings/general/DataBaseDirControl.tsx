@@ -76,9 +76,9 @@ export function DataBaseDirControl({
   }, [defaultHomeDir, localDataBaseDir, onDataBaseDirChange]);
 
   return (
-    <div className="flex w-[320px] min-w-0 flex-col gap-2">
+    <div className="flex w-full min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2">
-        <FolderOpen className="size-4 shrink-0 text-foreground-subtle" />
+        <FolderOpen className="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
         <Input
           size="lg"
           data-testid={TID_SETTINGS_DATA_BASE_DIR_INPUT}
@@ -86,10 +86,10 @@ export function DataBaseDirControl({
           readOnly
           disabled={isSaving || isPickingDataBaseDir}
           placeholder={intl.formatMessage({ id: "settings.dataBaseDirPlaceholder" })}
-          className="flex-1 font-mono"
+          className="min-w-0 flex-1 font-mono"
         />
       </div>
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           type="button"
           variant="outline"
@@ -108,7 +108,7 @@ export function DataBaseDirControl({
           onClick={() => void handleSave()}
         >
           {isSaving ? (
-            <Loader2 className="size-4 animate-spin" />
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
           ) : (
             intl.formatMessage({ id: "settings.dataBaseDirSave" })
           )}
@@ -118,7 +118,7 @@ export function DataBaseDirControl({
         <p
           data-testid={TID_SETTINGS_DATA_BASE_DIR_STATUS}
           data-state="saving"
-          className="text-ui-base text-foreground-subtle"
+          className="text-ui-sm leading-5 text-foreground-subtle"
         >
           {intl.formatMessage({ id: "settings.dataBaseDirCopying" })}
         </p>
@@ -126,7 +126,7 @@ export function DataBaseDirControl({
         <p
           data-testid={TID_SETTINGS_DATA_BASE_DIR_STATUS}
           data-state="saved"
-          className="text-ui-base text-amber-600 dark:text-amber-400"
+          className="text-ui-sm leading-5 text-warning"
         >
           {intl.formatMessage({ id: "settings.dataBaseDirRestartRequired" })}
         </p>
@@ -134,7 +134,7 @@ export function DataBaseDirControl({
         <p
           data-testid={TID_SETTINGS_DATA_BASE_DIR_STATUS}
           data-state="error"
-          className="text-ui-base text-destructive"
+          className="text-ui-sm leading-5 text-destructive"
         >
           {intl.formatMessage({ id: errorMessageId })}
         </p>

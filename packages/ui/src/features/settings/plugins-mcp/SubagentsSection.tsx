@@ -510,11 +510,11 @@ function AgentListRow({
         {pluginIconItem ? (
           <PluginStoreAvatar
             item={pluginIconItem}
-            className="size-9 bg-background"
+            className="size-9 rounded-lg border border-border/60 bg-surface"
             fallbackIcon={<Bot className="size-4" />}
           />
         ) : (
-          <div className="flex size-9 items-center justify-center rounded-xl bg-background text-foreground-subtle">
+          <div className="flex size-9 items-center justify-center rounded-lg border border-border/60 bg-surface text-foreground-subtle">
             <Bot className="size-4" />
           </div>
         )}
@@ -1024,7 +1024,10 @@ function SubagentForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-border p-4">
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-3 rounded-xl border border-card-border bg-card p-4"
+    >
       <div className="flex justify-end">
         <label className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <span className="shrink-0 text-ui-base text-foreground-subtle">
@@ -1049,9 +1052,7 @@ function SubagentForm({
             size="lg"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder={intl.formatMessage({
-              id: "settings.subagents.form.name.placeholder",
-            })}
+            placeholder={intl.formatMessage({ id: "settings.subagents.form.name.placeholder" })}
           />
           {nameError ? <p className="text-ui-base text-destructive">{nameError}</p> : null}
         </div>
@@ -1063,7 +1064,7 @@ function SubagentForm({
             aria-label={intl.formatMessage({ id: "settings.subagents.form.color.label" })}
             value={color}
             onValueChange={(next) => setColor(next as AgentColor)}
-            className="relative inline-grid w-56 grid-cols-8 gap-0 rounded-lg border border-input-border bg-input p-1"
+            className="relative inline-grid w-full max-w-56 grid-cols-8 gap-0 rounded-lg border border-input-border bg-input p-1"
           >
             <span
               className="pointer-events-none absolute top-1 size-6 rounded-full border border-border-hover bg-surface shadow-xs transition-[left]"
@@ -1076,9 +1077,7 @@ function SubagentForm({
               <RadioGroupItem
                 key={option}
                 value={option}
-                aria-label={intl.formatMessage({
-                  id: `settings.subagents.color.${option}`,
-                })}
+                aria-label={intl.formatMessage({ id: `settings.subagents.color.${option}` })}
                 className="relative z-10 flex size-6 items-center justify-center rounded-full hover:bg-hover"
               >
                 <span className={cn("size-3.5 rounded-full", COLOR_DOT_CLASS[option])} />
@@ -1673,10 +1672,10 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   }
 
   const renderAgentList = (items: AgentSummary[]) => (
-    <div className="overflow-hidden rounded-xl bg-surface">
+    <div className="overflow-hidden rounded-xl border border-card-border bg-card">
       {items.map((agent, index) => (
         <div key={agent.id}>
-          {index > 0 ? <div className="h-px bg-border/50" aria-hidden="true" /> : null}
+          {index > 0 ? <div className="h-px bg-border/70" aria-hidden="true" /> : null}
           <AgentListRow
             agent={agent}
             pluginIconItem={

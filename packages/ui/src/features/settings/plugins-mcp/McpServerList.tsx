@@ -14,9 +14,14 @@ import { settingsResourceRowInteraction } from "@/features/settings/shell/settin
 import { SettingsScopeBadge } from "@/features/settings/shell/SettingsScopeBadge.js";
 import { McpFailurePresentation, resolveMcpFailureMessageId } from "./McpFailurePresentation.js";
 import { SettingsResourceList } from "@/features/settings/shell/SettingsResourceGroup.js";
+import {
+  SettingsEmptyState,
+  SettingsStatusBadge,
+} from "@/features/settings/shell/SettingsPrimitives.js";
+import { StatusDot, type StatusDotTone } from "@/features/settings/shell/StatusDot.js";
 import { McpServerGearButton } from "./McpServerGearButton.js";
 import { runUserAction } from "@/shared/lib/userActionTelemetry.js";
-import { CircleIcon, Cable, Loader2Icon, ExternalLink, Plus } from "lucide-react";
+import { Cable, ExternalLink, Plus } from "lucide-react";
 
 export function McpStatusDot({
   status,
@@ -29,28 +34,23 @@ export function McpStatusDot({
   disabled?: boolean;
   reason: string;
 }) {
-  const color = disabled
-    ? "text-foreground-subtlest"
+  const tone: StatusDotTone = disabled
+    ? "muted"
     : status === "connected"
-      ? "text-green-500"
+      ? "green"
       : status === "connecting"
-        ? "text-yellow-500"
+        ? "amber"
         : status === "error"
-          ? "text-red-500"
+          ? "red"
           : attention
-            ? "text-yellow-500"
-            : "text-foreground-subtlest";
-
-  const icon =
-    !disabled && status === "connecting" ? (
-      <Loader2Icon className={`size-3 shrink-0 animate-spin ${color}`} aria-hidden="true" />
-    ) : (
-      <CircleIcon className={`size-2.5 shrink-0 fill-current ${color}`} aria-hidden="true" />
-    );
+            ? "amber"
+            : "muted";
 
   return (
     <ControlHintTooltip title={reason} className="max-w-64">
-      <span className="inline-flex cursor-help items-center">{icon}</span>
+      <span className="inline-flex cursor-help items-center">
+        <StatusDot tone={tone} spinning={!disabled && status === "connecting"} />
+      </span>
     </ControlHintTooltip>
   );
 }
@@ -110,11 +110,11 @@ function McpServerItem({
       data-testid={testId(TID_MCP_SERVER_ROW, server.name)}
     >
       <div
-        className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-background text-foreground-subtle"
+        className="relative flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-surface text-foreground-subtle"
         data-mcp-status-dot-placement="icon-corner"
       >
         <Cable className="size-4" aria-hidden="true" />
-        <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-background">
+        <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full border border-card-border bg-card">
           <McpStatusDot status={server.status} reason={statusReason} />
         </span>
       </div>
@@ -123,12 +123,12 @@ function McpServerItem({
           <span className="truncate text-ui-base font-medium text-foreground">{server.name}</span>
           {!hideMetadata ? <ScopeBadge scope={server.scope} /> : null}
           {!hideMetadata && typeof server.toolCount === "number" && (
-            <span className="inline-flex rounded-md bg-surface px-1.5 py-0.5 text-ui-sm text-foreground-subtle ring-1 ring-border">
+            <SettingsStatusBadge tone="neutral">
               {intl.formatMessage(
                 { id: "settings.mcp.status.toolCount" },
                 { count: String(server.toolCount) },
               )}
-            </span>
+            </SettingsStatusBadge>
           )}
         </div>
         <div className="mt-1 truncate text-ui-sm text-foreground-subtle">{description}</div>
@@ -161,7 +161,7 @@ function McpServerItem({
           <TooltipButton
             variant="link"
             size="sm"
-            className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
+            className="text-brand hover:text-brand/80"
             aria-label={openAuthorizationLabel}
             data-testid={testId(TID_MCP_OPEN_AUTHORIZATION_BUTTON, server.name)}
             hint={openAuthorizationLabel}
@@ -208,18 +208,17 @@ export function McpServerList({
 
   if (servers.length === 0) {
     return (
-      <div className="overflow-hidden rounded-xl border border-dashed border-border">
-        <div className="flex flex-col items-center justify-center gap-3 px-4 py-10 text-center">
-          <div className="space-y-1">
-            <div className="text-ui-base font-medium text-foreground">{emptyTitle}</div>
-            <div className="text-ui-base text-foreground-subtle">{emptyDescription}</div>
-          </div>
+      <SettingsEmptyState
+        icon={<Cable />}
+        title={emptyTitle}
+        description={emptyDescription}
+        action={
           <Button variant="outline" size="sm" onClick={onCreate}>
             <Plus className="size-4" />
             <span>{intl.formatMessage({ id: "settings.mcp.create.open" })}</span>
           </Button>
-        </div>
-      </div>
+        }
+      />
     );
   }
 

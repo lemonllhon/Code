@@ -233,45 +233,49 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
         }
       />
 
-      <div className="overflow-hidden rounded-xl border border-border">
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_80px_72px] bg-surface px-4 py-3 text-ui-sm text-foreground-subtle">
-          <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderCommand" })}</span>
-          <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderBinding" })}</span>
-          <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderScope" })}</span>
-          <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderActions" })}</span>
+      <div className="overflow-hidden rounded-xl border border-card-border bg-card">
+        <div className="overflow-x-auto">
+          <div className="min-w-[520px]">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_88px_72px] border-b border-border/70 bg-surface/60 px-4 py-2.5 text-ui-xs font-medium text-foreground-subtle">
+              <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderCommand" })}</span>
+              <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderBinding" })}</span>
+              <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderScope" })}</span>
+              <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderActions" })}</span>
+            </div>
+            {visibleCommands.map((entry) => (
+              <ShortcutBindingRow
+                key={entry.id}
+                entry={entry}
+                commandLabel={commandLabel(entry.id)}
+                bindings={effective[entry.id] ?? []}
+                isOverridden={overrides?.[entry.id] !== undefined}
+                isRecording={recordingCommandId === entry.id}
+                recording={recording}
+                menuChannelUnavailable={entry.channel === "menu" && !isDesktop}
+                onRecord={(bindingIndex) => {
+                  // 行内录制与按键搜索武装态互斥：两套 window capture 监听并存会互相吞键
+                  keySearch.disarm();
+                  setRecording({
+                    commandId: entry.id,
+                    mode: "replace",
+                    bindingIndex,
+                    preview: null,
+                    error: null,
+                    conflictBinding: null,
+                  });
+                }}
+                onSteal={(binding) => {
+                  stealBinding(entry.id, binding);
+                  setRecording(null);
+                }}
+                onClearAll={() => clearAllBindings(entry.id)}
+              />
+            ))}
+          </div>
         </div>
-        {visibleCommands.map((entry) => (
-          <ShortcutBindingRow
-            key={entry.id}
-            entry={entry}
-            commandLabel={commandLabel(entry.id)}
-            bindings={effective[entry.id] ?? []}
-            isOverridden={overrides?.[entry.id] !== undefined}
-            isRecording={recordingCommandId === entry.id}
-            recording={recording}
-            menuChannelUnavailable={entry.channel === "menu" && !isDesktop}
-            onRecord={(bindingIndex) => {
-              // 行内录制与按键搜索武装态互斥：两套 window capture 监听并存会互相吞键
-              keySearch.disarm();
-              setRecording({
-                commandId: entry.id,
-                mode: "replace",
-                bindingIndex,
-                preview: null,
-                error: null,
-                conflictBinding: null,
-              });
-            }}
-            onSteal={(binding) => {
-              stealBinding(entry.id, binding);
-              setRecording(null);
-            }}
-            onClearAll={() => clearAllBindings(entry.id)}
-          />
-        ))}
         {visibleCommands.length === 0 ? (
           <div
-            className="border-t border-border px-4 py-8 text-center text-ui-sm text-foreground-subtle"
+            className="border-t border-border/70 px-4 py-10 text-center text-ui-sm text-foreground-subtle"
             data-testid="settings-shortcut-search-empty"
           >
             {keySearch.binding !== null

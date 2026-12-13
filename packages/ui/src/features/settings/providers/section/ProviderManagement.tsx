@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
+import { SettingsStatusBadge } from "@/features/settings/shell/SettingsPrimitives.js";
 import type { ProviderSettingsFormProvider } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
 import { useProviderUsageStats } from "@/features/settings/usage-stats/hooks/useProviderUsageStats.js";
 import { useProviderAccounts } from "@/features/settings/providers/hooks/useProviderAccounts.js";
@@ -72,6 +73,7 @@ export function ProviderManagement({
       ? m("available")
       : m("issues")
     : m("disabled");
+  const statusTone = provider.enabled ? (provider.executable ? "success" : "warning") : "neutral";
   return (
     <section
       className="@container min-w-0 space-y-3"
@@ -94,7 +96,9 @@ export function ProviderManagement({
               {provider.providerName ?? provider.providerId}
             </h2>
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              <span className="text-ui-caption text-foreground-subtle">{status}</span>
+              <SettingsStatusBadge tone={statusTone} showDot>
+                {status}
+              </SettingsStatusBadge>
               {onDelete ? (
                 <Button
                   type="button"
@@ -117,9 +121,12 @@ export function ProviderManagement({
           </div>
           {/* overflow-x-auto 会隐式开启纵向滚动，标签的绝对定位指示器可撑出几像素溢出。 */}
           <div className="min-w-0 overflow-x-auto overflow-y-hidden">
-            <TabsList className="min-w-max" aria-label={m("provider")}>
+            <TabsList
+              className="min-w-max border border-border bg-surface p-0.5"
+              aria-label={m("provider")}
+            >
               {["overview", "connection", "models", "policy", "diagnostics"].map((v) => (
-                <TabsTrigger key={v} value={v} className="px-2 text-ui-caption">
+                <TabsTrigger key={v} value={v} className="px-2.5 text-ui-sm">
                   {m(v)}
                 </TabsTrigger>
               ))}
@@ -154,7 +161,11 @@ export function ProviderManagement({
               ["tokens", summary?.knownUsageRequests ? summary.totalTokens : undefined],
               ["failures", summary?.errorCount],
             ].map(([label, value]) => (
-              <Card key={label} size="sm" className="min-w-0">
+              <Card
+                key={label}
+                size="sm"
+                className="min-w-0 rounded-lg border-border/80 bg-surface/45 shadow-none"
+              >
                 <CardContent className="space-y-1">
                   <p className="text-ui-xs text-foreground-subtle">{m(String(label))}</p>
                   <p className="break-all font-mono text-ui-lg tabular-nums">
@@ -193,27 +204,27 @@ export function ProviderManagement({
           {policy}
         </TabsContent>
         <TabsContent value="diagnostics" className="min-w-0 space-y-3">
-          <Card size="sm">
+          <Card size="sm" className="rounded-lg border-border/80 bg-surface/45 shadow-none">
             <CardContent className="space-y-2">
               <h3 className="text-ui-base font-medium">
                 {m("state")}: {status}
               </h3>
-              <p className="break-all text-ui-caption text-foreground-subtle">
+              <p className="break-all font-mono text-ui-sm text-foreground-subtle">
                 {provider.providerId} · {provider.config.api?.type ?? m("unknown")}
               </p>
               {provider.issues?.length ? (
                 provider.issues.map((issue, index) => (
-                  <p key={index} className="break-words text-ui-caption">
+                  <p key={index} className="break-words text-ui-sm text-warning">
                     {issue.path.join(".")} · {issue.code}
                   </p>
                 ))
               ) : (
-                <p className="text-ui-caption text-foreground-subtle">{m("noIssues")}</p>
+                <p className="text-ui-sm text-foreground-subtle">{m("noIssues")}</p>
               )}
             </CardContent>
           </Card>
           <ProviderRoutingDiagnosticsCard provider={provider} />
-          <Card size="sm">
+          <Card size="sm" className="rounded-lg border-border/80 bg-surface/45 shadow-none">
             <CardContent className="space-y-2">
               <h3 className="text-ui-base font-medium">{m("lastObservation")}</h3>
               {observed ? (

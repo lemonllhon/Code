@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Cable } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
@@ -73,18 +74,27 @@ export function ProxySettingsSection({
     <Tabs value={display} onValueChange={(value) => setDisplay(value as "list" | "single")}>
       {/* 切换只控制展示，保留草稿与列表检测的生命周期，不触发任何设置写入。 */}
       <TabsList
-        className="max-w-full"
+        className="inline-flex h-auto min-h-8 w-fit max-w-full flex-wrap items-center gap-0.5 rounded-xl border border-border bg-surface p-0.5"
         aria-label={intl.formatMessage({ id: "settings.proxy.display" })}
       >
-        <TabsTrigger value="list">
+        <TabsTrigger
+          value="list"
+          className="min-h-7 flex-none rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle data-active:border-border/70 data-active:bg-selected data-active:text-foreground data-active:shadow-none"
+        >
           {intl.formatMessage({ id: "settings.proxy.library" })}
         </TabsTrigger>
-        <TabsTrigger value="single">
+        <TabsTrigger
+          value="single"
+          className="min-h-7 flex-none rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle data-active:border-border/70 data-active:bg-selected data-active:text-foreground data-active:shadow-none"
+        >
           {intl.formatMessage({ id: "settings.proxy.single" })}
         </TabsTrigger>
       </TabsList>
-      <TabsContent value="single" forceMount hidden={display !== "single"} className="pt-6">
-        <SettingsGroupCard>
+      <TabsContent value="single" forceMount hidden={display !== "single"} className="pt-4">
+        <SettingsGroupCard
+          icon={<Cable />}
+          title={intl.formatMessage({ id: "settings.proxy.single" })}
+        >
           <SettingsRow
             label={intl.formatMessage({ id: "settings.httpProxy" })}
             description={intl.formatMessage({ id: "settings.httpProxyDescription" })}
@@ -139,7 +149,7 @@ export function ProxySettingsSection({
                     void handleHttpProxyNoProxySave();
                   }
                 }}
-                className="max-w-[520px] font-mono"
+                className="max-w-lg font-mono"
               />
             }
           />
@@ -174,13 +184,13 @@ export function ProxySettingsSection({
                     void handleHttpProxyCaCertPathSave();
                   }
                 }}
-                className="max-w-[520px] font-mono"
+                className="max-w-lg font-mono"
               />
             }
           />
         </SettingsGroupCard>
       </TabsContent>
-      <TabsContent value="list" forceMount hidden={display !== "list"} className="pt-6">
+      <TabsContent value="list" forceMount hidden={display !== "list"} className="pt-4">
         <ProxyLibrary />
       </TabsContent>
     </Tabs>

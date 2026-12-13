@@ -15,6 +15,7 @@ import {
   type WallpaperSource,
 } from "@/features/app-shell/wallpaper/store/wallpaperStorage.js";
 import { AppearanceGroup } from "./AppearanceGroup.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { WallpaperMarketDialog } from "./WallpaperMarketDialog.js";
 import { WallpaperAppearanceControls } from "./WallpaperAppearanceControls.js";
 import { WallpaperSlideshowControls } from "./WallpaperSlideshowControls.js";
@@ -27,18 +28,19 @@ export function WallpaperSettingsSection() {
   if (!supported) return null;
   return (
     <AppearanceGroup
+      icon={<Images />}
       title={text("title")}
       description={text("description")}
       testId="wallpaper-settings"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="text-ui-caption text-foreground-subtle">{text("source")}</span>
+        <span className="text-ui-sm text-foreground-subtle">{text("source")}</span>
         <Select
           value={record.source}
           disabled={busy}
           onValueChange={(value: WallpaperSource) => void select(value)}
         >
-          <SelectTrigger aria-label={text("source")}>
+          <SelectTrigger size="lg" aria-label={text("source")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -81,9 +83,9 @@ export function WallpaperSettingsSection() {
         <p className="text-ui-caption text-foreground-subtle">{text("unavailable")}</p>
       ) : null}
       {failed ? (
-        <p role="alert" className="text-ui-caption text-destructive">
+        <SettingsNotice tone="destructive" surface="inset" role="alert">
           {text("failed")}
-        </p>
+        </SettingsNotice>
       ) : null}
     </AppearanceGroup>
   );

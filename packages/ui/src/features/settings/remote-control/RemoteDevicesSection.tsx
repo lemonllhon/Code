@@ -12,7 +12,12 @@ import {
 import { getErrorMessage } from "@/shared/lib/errorMessage.js";
 import { Button } from "@/components/ui/button.js";
 import { Disclosure } from "@/components/ui/disclosure.js";
-import { Input } from "@/components/ui/input.js";
+import { SettingsSearchInput } from "@/features/settings/shell/SettingsSearchInput.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+  SettingsStatusBadge,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 
 export function RemoteDevicesSection({ management }: { management?: RemoteDeviceManagement }) {
   const { intl } = useLCodeIntl();
@@ -61,27 +66,33 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
   return (
     <div data-testid="remote-devices-settings" className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-prose text-ui-base text-foreground-subtle">{text("description")}</p>
+        <p className="max-w-prose text-ui-sm leading-5 text-foreground-subtle">
+          {text("description")}
+        </p>
         <Button onClick={() => management?.onNew()} disabled={!management} className="shrink-0">
           <Plus className="size-4" />
           {text("new")}
         </Button>
       </div>
-      <Input
-        aria-label={text("search")}
-        placeholder={text("search")}
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        className="max-w-md"
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SettingsSearchInput
+          type="text"
+          aria-label={text("search")}
+          placeholder={text("search")}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          onClear={() => setSearch("")}
+          containerClassName="w-full max-w-md"
+        />
+        <span className="text-ui-sm tabular-nums text-foreground-subtle">
+          {text("count", { count: devices.length })}
+        </span>
+      </div>
       {error ? (
-        <p role="alert" className="break-words text-ui-base text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {error}
-        </p>
+        </SettingsNotice>
       ) : null}
-      <p className="text-ui-sm text-foreground-subtle">
-        {text("count", { count: devices.length })}
-      </p>
       {devices.length ? (
         <div className="space-y-3">
           {devices.map((device) => {
@@ -119,29 +130,43 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
               <article
                 key={device.key}
                 data-testid="remote-device-card"
-                className="overflow-hidden rounded-xl border border-border bg-surface"
+                className="overflow-hidden rounded-xl border border-card-border bg-card"
               >
                 <div className="space-y-4 p-4 sm:p-5">
                   <div className="flex flex-wrap items-start gap-3">
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-background-alt text-foreground-subtle">
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-surface text-foreground-subtle">
                       <Icon className="size-5" />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="break-all text-ui-base font-medium">{name}</h3>
-                        <span
-                          data-device-state={state}
-                          className={`inline-flex items-center gap-1 rounded-md border border-current px-2 py-0.5 text-ui-xs ${device.connected ? "text-success" : failed ? "text-destructive" : "text-foreground-subtle"}`}
-                        >
-                          {connecting ? (
-                            <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />
-                          ) : (
-                            <span className="size-1.5 rounded-full bg-current" />
-                          )}
-                          {text(state)}
+                        <h3 className="break-all text-ui-base font-medium text-foreground">
+                          {name}
+                        </h3>
+                        <span data-device-state={state}>
+                          <SettingsStatusBadge
+                            tone={
+                              device.connected
+                                ? "success"
+                                : failed
+                                  ? "destructive"
+                                  : connecting
+                                    ? "brand"
+                                    : "neutral"
+                            }
+                            showDot={!connecting}
+                          >
+                            {connecting ? (
+                              <span className="inline-flex items-center gap-1">
+                                <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />
+                                {text(state)}
+                              </span>
+                            ) : (
+                              text(state)
+                            )}
+                          </SettingsStatusBadge>
                         </span>
                       </div>
-                      <p className="break-all text-ui-sm text-foreground-subtle">
+                      <p className="break-all font-mono text-ui-sm text-foreground-subtle">
                         {formatRemoteWorkspaceTargetSubtitle(device.target)}
                       </p>
                     </div>
@@ -202,16 +227,16 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
                     </div>
                   </Disclosure>
                   {failed ? (
-                    <p className="break-words text-ui-sm text-destructive">
+                    <SettingsNotice tone="destructive" surface="inset">
                       {
                         device.projects.find((project) => project.lastConnectionError)
                           ?.lastConnectionError
                       }
-                    </p>
+                    </SettingsNotice>
                   ) : null}
                 </div>
                 <Disclosure
-                  className="border-t border-border px-4 py-3 sm:px-5"
+                  className="border-t border-border/70 bg-surface/35 px-4 py-3 sm:px-5"
                   label={text("logs", { count: logs.length })}
                 >
                   <div
@@ -236,10 +261,11 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
           })}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center text-ui-base text-foreground-subtle">
-          <Server className="mx-auto mb-3 size-7" />
-          <p>{text(search ? "noMatches" : "empty")}</p>
-        </div>
+        <SettingsEmptyState
+          icon={<Server />}
+          description={text(search ? "noMatches" : "empty")}
+          className="py-10"
+        />
       )}
       <p className="text-ui-sm text-foreground-subtlest">{text("manualReconnect")}</p>
     </div>

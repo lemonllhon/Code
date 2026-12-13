@@ -211,7 +211,7 @@ export function RemotePairingPanel({
               </p>
               {/* 只展示截断的链接用于人工核对域名；完整链接走复制，避免在页面上被截取。 */}
               <code
-                className="max-w-full truncate rounded bg-surface px-2 py-1 text-ui-xs font-mono text-foreground-subtle"
+                className="max-w-full truncate rounded-md bg-surface px-2 py-1 font-mono text-ui-xs text-foreground-subtle"
                 data-testid="remote-control-pairing-url"
               >
                 {pairingUrl}

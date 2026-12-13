@@ -19,6 +19,7 @@ import { WorktreeSettingsContext } from "./WorktreeSettingsContext.js";
 import { useSidebarExecutionSets } from "@/features/sidebar/hooks/useSidebarExecutionSets.js";
 import { useWorktreeSettingsNavigation } from "@/features/worktree/store/worktreeSidebarStore.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 
 export function WorktreeSettingsSection({
   section,
@@ -230,26 +231,26 @@ export function WorktreeSettingsSection({
         />
       ) : null}
       {settingsError ? (
-        <p role="alert" className="break-words text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {String(settingsError)}
-        </p>
+        </SettingsNotice>
       ) : null}
       {Object.entries(executionSets.failures).map(([scope, error]) => (
-        <p key={scope} role="alert" className="break-all text-ui-sm text-destructive">
+        <SettingsNotice key={scope} tone="destructive" role="alert">
           {scope}: {error}
-        </p>
+        </SettingsNotice>
       ))}
       {scopes.flatMap((member) => {
         const error = trees.failures[member.workspaceIdentity?.trim() || member.workspacePath];
         return error
           ? [
-              <p
+              <SettingsNotice
                 key={member.workspaceIdentity?.trim() || member.workspacePath}
+                tone="destructive"
                 role="alert"
-                className="break-all text-ui-sm text-destructive"
               >
                 {member.label}: {error}
-              </p>,
+              </SettingsNotice>,
             ]
           : [];
       })}
@@ -261,21 +262,21 @@ export function WorktreeSettingsSection({
             ) && !trees.failures[member.workspaceIdentity?.trim() || member.workspacePath],
         )
         .map((member) => (
-          <p
+          <SettingsNotice
             key={member.workspaceIdentity?.trim() || member.workspacePath}
+            tone="warning"
             role="status"
-            className="break-all text-ui-sm text-foreground-subtle"
           >
             {member.label}: {intl.formatMessage({ id: "worktree.sidebarDisconnected" })}
-          </p>
+          </SettingsNotice>
         ))}
       {(!group && target ? [intl.formatMessage({ id: "worktree.sidebarDisconnected" })] : []).map(
         (error) => (
-          <p key={error} role="alert" className="break-words text-ui-sm text-destructive">
+          <SettingsNotice key={error} tone="destructive" role="alert">
             {error === "remote-workspace-disconnected"
               ? intl.formatMessage({ id: "worktree.sidebarDisconnected" })
               : error}
-          </p>
+          </SettingsNotice>
         ),
       )}
       {services ? (
@@ -358,9 +359,9 @@ export function WorktreeSettingsSection({
           />
         </ServiceProvider>
       ) : (
-        <p role="status" className="text-ui-sm text-foreground-subtle">
+        <SettingsNotice tone="warning" role="status">
           {intl.formatMessage({ id: "worktree.sidebarDisconnected" })}
-        </p>
+        </SettingsNotice>
       )}
     </div>
   );

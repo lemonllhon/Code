@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BarChart3, SlidersHorizontal } from "lucide-react";
 import { DEFAULT_TOKEN_USAGE_STATUS_BAR, type TokenUsageStatusBarSettings } from "@lcode/shared";
 import { Switch } from "@/components/ui/switch.js";
 import {
@@ -13,6 +14,11 @@ import { useTokenUsageStatusBarSettings } from "@/features/settings/usage-stats/
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { logger } from "@/shared/lib/logger.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
+
+const METRIC_FIELDS = Object.keys(DEFAULT_TOKEN_USAGE_STATUS_BAR).filter(
+  (key): key is Exclude<keyof TokenUsageStatusBarSettings, "position" | "enabled"> =>
+    key !== "position" && key !== "enabled",
+);
 
 export function TokenUsageStatusBarSection() {
   const { intl } = useLCodeIntl();
@@ -29,13 +35,34 @@ export function TokenUsageStatusBarSection() {
       setSaving(false);
     }
   };
+  const enabledLabel = intl.formatMessage({ id: "settings.tokenUsageStatusBar.enabled" });
+
   return (
-    <section className="space-y-4" data-testid="token-usage-statusbar-settings">
-      <p className="text-ui-base text-foreground-subtle">
+    <section className="space-y-5" data-testid="token-usage-statusbar-settings">
+      <p className="text-ui-sm leading-5 text-foreground-subtle">
         {intl.formatMessage({ id: "settings.tokenUsageStatusBar.description" })}
       </p>
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<SlidersHorizontal />}
+        title={intl.formatMessage({ id: "settings.tokenUsageStatusBar.group.display" })}
+      >
         <SettingsRow
+          label={enabledLabel}
+          description={intl.formatMessage({
+            id: "settings.tokenUsageStatusBar.enabledDescription",
+          })}
+          control={
+            <Switch
+              checked={value.enabled}
+              disabled={!settings || saving}
+              aria-label={enabledLabel}
+              data-testid="token-usage-statusbar-toggle-enabled"
+              onCheckedChange={(checked) => void change({ enabled: checked })}
+            />
+          }
+        />
+        <SettingsRow
+          controlLayout="wide"
           label={intl.formatMessage({ id: "settings.tokenUsageStatusBar.position" })}
           description={intl.formatMessage({
             id: "settings.tokenUsageStatusBar.positionDescription",
@@ -49,7 +76,8 @@ export function TokenUsageStatusBarSection() {
               }
             >
               <SelectTrigger
-                className="w-full"
+                size="lg"
+                className="w-full min-w-0 justify-between"
                 data-testid="token-usage-statusbar-position"
                 aria-label={intl.formatMessage({ id: "settings.tokenUsageStatusBar.position" })}
               >
@@ -69,30 +97,33 @@ export function TokenUsageStatusBarSection() {
             </Select>
           }
         />
-        {Object.keys(DEFAULT_TOKEN_USAGE_STATUS_BAR)
-          .filter((key) => key !== "position")
-          .map((field) => {
-            const key = field as Exclude<keyof TokenUsageStatusBarSettings, "position">;
-            const label = intl.formatMessage({ id: `settings.tokenUsageStatusBar.${key}` });
-            return (
-              <SettingsRow
-                key={key}
-                label={label}
-                description={intl.formatMessage({
-                  id: `settings.tokenUsageStatusBar.${key}Description`,
-                })}
-                control={
-                  <Switch
-                    checked={value[key]}
-                    disabled={!settings || saving || (key !== "enabled" && !value.enabled)}
-                    aria-label={label}
-                    data-testid={`token-usage-statusbar-toggle-${key}`}
-                    onCheckedChange={(checked) => void change({ [key]: checked })}
-                  />
-                }
-              />
-            );
-          })}
+      </SettingsGroupCard>
+
+      <SettingsGroupCard
+        icon={<BarChart3 />}
+        title={intl.formatMessage({ id: "settings.tokenUsageStatusBar.group.metrics" })}
+      >
+        {METRIC_FIELDS.map((key) => {
+          const label = intl.formatMessage({ id: `settings.tokenUsageStatusBar.${key}` });
+          return (
+            <SettingsRow
+              key={key}
+              label={label}
+              description={intl.formatMessage({
+                id: `settings.tokenUsageStatusBar.${key}Description`,
+              })}
+              control={
+                <Switch
+                  checked={value[key]}
+                  disabled={!settings || saving || !value.enabled}
+                  aria-label={label}
+                  data-testid={`token-usage-statusbar-toggle-${key}`}
+                  onCheckedChange={(checked) => void change({ [key]: checked })}
+                />
+              }
+            />
+          );
+        })}
       </SettingsGroupCard>
     </section>
   );

@@ -3,6 +3,10 @@ import { FileText } from "lucide-react";
 import type { IFileService } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
 import { Textarea } from "@/components/ui/textarea.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 import { usePromptRuleFile } from "@/features/settings/prompts-memory/hooks/usePromptRuleFile.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 
@@ -53,20 +57,20 @@ export function PromptRuleEditor({ service }: { service: IFileService }) {
             </div>
           </>
         )}
-        {loading && (
-          <p role="status" className="text-ui-sm">
-            {t("loading")}
-          </p>
-        )}
+        {loading && <SettingsEmptyState surface="inset" role="status" description={t("loading")} />}
         {error && (
-          <>
-            <p role="alert" className="break-words text-ui-sm text-destructive">
-              {error}
-            </p>
-            <Button size="sm" variant="outline" onClick={reload}>
-              {t("reload")}
-            </Button>
-          </>
+          <SettingsNotice
+            tone="destructive"
+            surface="inset"
+            role="alert"
+            action={
+              <Button size="sm" variant="outline" onClick={reload}>
+                {t("reload")}
+              </Button>
+            }
+          >
+            {error}
+          </SettingsNotice>
         )}
       </div>
     </section>

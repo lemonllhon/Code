@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ProviderSettingsFormProvider } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@/features/settings/providers/hooks/useModelProviders.js";
 import { usePlatform } from "@/shared/hooks/usePlatform.js";
@@ -228,12 +229,17 @@ export function ModelProviderSection({
 
   if (loadError)
     return (
-      <div role="alert">
-        <p>{loadError.message}</p>
-        <Button variant="outline" onClick={reload}>
-          {intl.formatMessage({ id: "common.retry" })}
-        </Button>
-      </div>
+      <SettingsNotice
+        tone="destructive"
+        role="alert"
+        action={
+          <Button size="sm" variant="outline" onClick={reload}>
+            {intl.formatMessage({ id: "common.retry" })}
+          </Button>
+        }
+      >
+        {loadError.message}
+      </SettingsNotice>
     );
   return (
     <ModelProviderSectionLayout
@@ -258,9 +264,9 @@ export function ModelProviderSection({
       reorderableProviderIds={reorderableProviderIds}
     >
       {invalidProviderTarget && !templatePickerOpen ? (
-        <p role="alert" className="text-destructive">
+        <SettingsNotice tone="destructive" surface="inset" role="alert" className="mb-3">
           {intl.formatMessage({ id: "settings.modelProvider.navigationUnavailable" })}
-        </p>
+        </SettingsNotice>
       ) : null}
       {templatePickerOpen ? (
         <ProviderTemplatePicker

@@ -181,9 +181,9 @@ function PluginMcpServerList({
                   name: item.pluginName,
                   listing: pluginListingById.get(item.pluginId),
                 }}
-                className="size-9 bg-background"
+                className="size-9 rounded-lg border border-border/60 bg-surface"
               />
-              <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-background">
+              <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full border border-card-border bg-card">
                 <McpStatusDot
                   status={item.status}
                   attention={Boolean(item.authorization?.authorizationUrl)}
@@ -207,7 +207,7 @@ function PluginMcpServerList({
                 <TooltipButton
                   variant="link"
                   size="sm"
-                  className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
+                  className="text-brand hover:text-brand/80"
                   aria-label={openAuthorizationLabel}
                   data-testid={testId(TID_MCP_OPEN_AUTHORIZATION_BUTTON, item.runtimeServerName)}
                   hint={openAuthorizationLabel}

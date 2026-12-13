@@ -10,6 +10,7 @@ import { PluginInstallEmptyState } from "./PluginInstallEmptyState.js";
 import { PluginStoreAvatar } from "./PluginStoreAvatar.js";
 import type { StorePluginItem } from "./pluginStoreListing.js";
 import { settingsResourceRowInteraction } from "@/features/settings/shell/settingsResourceRowInteraction.js";
+import { SettingsResourceGroupHeader } from "@/features/settings/shell/SettingsResourceGroup.js";
 import { requiresWorkspaceHookTrust } from "./WorkspaceHookTrustNotice.js";
 
 export type HookScope = "user" | "project";
@@ -118,20 +119,20 @@ export function HooksList({
           key={`${section.kind}:${section.kind === "plugin" ? section.pluginId : section.title}`}
           className="space-y-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="flex h-7 items-center gap-1.5 text-ui-base font-medium text-foreground">
-              {section.kind === "plugin"
+          <SettingsResourceGroupHeader
+            title={
+              section.kind === "plugin"
                 ? formatPluginName(section.title, section.pluginId)
                 : intl.formatMessage({
                     id:
                       section.kind === "installed"
                         ? "settings.hooks.group.installed"
                         : "settings.hooks.group.legacy",
-                  })}
-              <span className="text-ui-sm font-normal text-foreground-subtle">{section.count}</span>
-            </h3>
-            {section.kind === "installed" ? installedAction : null}
-          </div>
+                  })
+            }
+            count={section.count}
+            actions={section.kind === "installed" ? installedAction : undefined}
+          />
           {section.kind === "installed" && section.hooks.length === 0 ? (
             <PluginInstallEmptyState
               title={installedEmptyTitle ?? ""}
@@ -139,17 +140,17 @@ export function HooksList({
               actions={installedEmptyActions}
             />
           ) : (
-            <div className="overflow-hidden rounded-xl bg-surface">
+            <div className="overflow-hidden rounded-xl border border-card-border bg-card">
               {section.kind === "plugin"
                 ? section.hooks.map((hook, index) => (
                     <div key={`${hook.pluginId}-${hook.detail.sourcePath}-${index}`}>
-                      {index > 0 ? <div className="h-px bg-border/50" aria-hidden="true" /> : null}
+                      {index > 0 ? <div className="h-px bg-border/70" aria-hidden="true" /> : null}
                       <PluginHookItem hook={hook} />
                     </div>
                   ))
                 : section.hooks.map((hook, index) => (
                     <div key={hook.id}>
-                      {index > 0 ? <div className="h-px bg-border/50" aria-hidden="true" /> : null}
+                      {index > 0 ? <div className="h-px bg-border/70" aria-hidden="true" /> : null}
                       {section.kind === "installed" ? (
                         <ConfiguredHookRow
                           hook={hook}
@@ -201,13 +202,13 @@ function HookItemFrame({
       {pluginIconItem ? (
         <PluginStoreAvatar
           item={pluginIconItem}
-          className="size-9 bg-background"
+          className="size-9 rounded-lg border border-border/60 bg-surface"
           iconClassName="size-4"
           fallbackIcon={<Anchor className="size-4" />}
         />
       ) : (
         <div
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background text-foreground-subtle"
+          className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-surface text-foreground-subtle"
           aria-hidden="true"
         >
           <Anchor className="size-4" />
@@ -297,6 +298,7 @@ function ConfiguredHookRow({
               只读行（上游 lcode.json）的 Switch 始终禁用：信任后展示真实配置状态，
               但启用/禁用必须去源文件改，Settings 不提供写入口。 */}
           <Switch
+            aria-label={hook.event}
             checked={requiresTrust ? false : hook.enabled}
             onCheckedChange={(value) => void onToggle(hook, value)}
             onClick={(event) => event.stopPropagation()}

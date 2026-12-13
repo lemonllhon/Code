@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Cable } from "lucide-react";
 import {
   isNetworkProxyUrl,
   parseNetworkProxyLines,
@@ -11,6 +12,13 @@ import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
+import { SettingsSearchInput } from "@/features/settings/shell/SettingsSearchInput.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+  SettingsStatusBadge,
+  SettingsSurfaceCard,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 import { ProxyAddressInput } from "./ProxyAddressInput.js";
 
 const PAGE_SIZE = 25;
@@ -93,97 +101,127 @@ export function ProxyLibrary() {
   );
   const pageIndex = Math.min(page, Math.max(0, Math.ceil(visible.length / PAGE_SIZE) - 1));
   return (
-    <section className="min-w-0 space-y-4" data-testid="proxy-library">
-      <h3 className="text-ui-lg font-medium">
-        {message("library")} · {profiles.length}
-      </h3>
-      <p className="text-ui-base text-foreground-subtle">{message("importDescription")}</p>
-      <label className="block space-y-2 text-ui-base">
-        <span>{message("bulkInput")}</span>
-        <Textarea
-          aria-label={message("bulkInput")}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          rows={5}
-          className="font-mono"
-          disabled={busy}
-          placeholder={
-            "http://user:password@proxy.example:8080\nhttps://proxy.example:8443\nsocks5://user:password@proxy.example:1080"
-          }
-        />
-      </label>
-      {parsed.invalidLines.length ? (
-        <p role="alert" className="text-ui-sm text-destructive">
-          {intl.formatMessage(
-            { id: "settings.proxy.invalidLines" },
-            { lines: parsed.invalidLines.join(", ") },
-          )}
-        </p>
-      ) : null}
-      {oversized ? (
-        <p role="alert" className="text-ui-sm text-destructive">
-          {message("importLimit")}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={busy || oversized || !parsed.urls.length || Boolean(parsed.invalidLines.length)}
-          onClick={() =>
-            void perform(async () => {
-              await source.importProxies(parsed.urls.join("\n"));
-              setText("");
-            })
-          }
-        >
-          {message("import")}
-        </Button>
-        <Button variant="outline" disabled={busy || !profiles.length} onClick={() => void test()}>
-          {busy ? message("working") : message("testAll")}
-        </Button>
-        {busy && activeTest.current ? (
-          <Button
-            variant="outline"
-            onClick={() => void source.cancelTest(activeTest.current!).catch(() => setError(true))}
-          >
-            {message("cancelTest")}
-          </Button>
+    <section className="min-w-0 space-y-5" data-testid="proxy-library">
+      <SettingsSurfaceCard
+        icon={<Cable />}
+        title={
+          <span>
+            {message("library")} · {profiles.length}
+          </span>
+        }
+        description={message("importDescription")}
+        contentClassName="space-y-4"
+        footer={message("testDescription")}
+      >
+        <label className="block space-y-2 text-ui-sm font-medium text-foreground">
+          <span>{message("bulkInput")}</span>
+          <Textarea
+            aria-label={message("bulkInput")}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            rows={5}
+            className="font-mono text-ui-sm"
+            disabled={busy}
+            placeholder={
+              "http://user:password@proxy.example:8080\nhttps://proxy.example:8443\nsocks5://user:password@proxy.example:1080"
+            }
+          />
+        </label>
+        {parsed.invalidLines.length ? (
+          <SettingsNotice tone="destructive" surface="inset" role="alert">
+            {intl.formatMessage(
+              { id: "settings.proxy.invalidLines" },
+              { lines: parsed.invalidLines.join(", ") },
+            )}
+          </SettingsNotice>
         ) : null}
-      </div>
-      <p className="text-ui-sm text-foreground-subtle">{message("testDescription")}</p>
+        {oversized ? (
+          <SettingsNotice tone="destructive" surface="inset" role="alert">
+            {message("importLimit")}
+          </SettingsNotice>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={
+              busy || oversized || !parsed.urls.length || Boolean(parsed.invalidLines.length)
+            }
+            onClick={() =>
+              void perform(async () => {
+                await source.importProxies(parsed.urls.join("\n"));
+                setText("");
+              })
+            }
+          >
+            {message("import")}
+          </Button>
+          <Button variant="outline" disabled={busy || !profiles.length} onClick={() => void test()}>
+            {busy ? message("working") : message("testAll")}
+          </Button>
+          {busy && activeTest.current ? (
+            <Button
+              variant="outline"
+              onClick={() =>
+                void source.cancelTest(activeTest.current!).catch(() => setError(true))
+              }
+            >
+              {message("cancelTest")}
+            </Button>
+          ) : null}
+        </div>
+      </SettingsSurfaceCard>
       {error ? (
-        <p role="alert" className="text-ui-base text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {message("actionError")}
-        </p>
+        </SettingsNotice>
       ) : null}
       {profiles.length ? (
-        <Input
+        <SettingsSearchInput
+          type="text"
           aria-label={message("search")}
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
             setPage(0);
           }}
+          onClear={() => {
+            setSearch("");
+            setPage(0);
+          }}
           placeholder={message("search")}
+          containerClassName="max-w-md"
         />
       ) : null}
-      <div className="space-y-2">
-        {visible.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE).map((profile) => (
-          <ProxyLibraryItem
-            key={`${profile.id}:${profile.httpProxy}:${profile.name}`}
-            profile={profile}
-            busy={busy}
-            used={providers.some(
-              (provider) =>
-                provider.effectiveConfig.network?.mode === "profile" &&
-                provider.effectiveConfig.network.profileId === profile.id,
-            )}
-            result={results.find((result) => result.profileId === profile.id)}
-            onTest={() => void test([profile.id])}
-            onSave={(next) => perform(() => source.saveProxy(next))}
-            onDelete={() => void perform(() => source.deleteProxy(profile.id))}
-          />
-        ))}
-      </div>
+      {profiles.length === 0 ? (
+        <SettingsEmptyState
+          icon={<Cable />}
+          title={intl.formatMessage({ id: "settings.proxy.library.emptyTitle" })}
+          description={intl.formatMessage({ id: "settings.proxy.library.emptyDescription" })}
+        />
+      ) : visible.length === 0 ? (
+        <SettingsEmptyState
+          icon={<Cable />}
+          description={intl.formatMessage({ id: "settings.proxy.library.searchEmpty" })}
+        />
+      ) : (
+        <div className="space-y-3">
+          {visible.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE).map((profile) => (
+            <ProxyLibraryItem
+              key={`${profile.id}:${profile.httpProxy}:${profile.name}`}
+              profile={profile}
+              busy={busy}
+              used={providers.some(
+                (provider) =>
+                  provider.effectiveConfig.network?.mode === "profile" &&
+                  provider.effectiveConfig.network.profileId === profile.id,
+              )}
+              result={results.find((result) => result.profileId === profile.id)}
+              onTest={() => void test([profile.id])}
+              onSave={(next) => perform(() => source.saveProxy(next))}
+              onDelete={() => void perform(() => source.deleteProxy(profile.id))}
+            />
+          ))}
+        </div>
+      )}
       {visible.length > PAGE_SIZE ? (
         <div className="flex items-center justify-between gap-2">
           <Button
@@ -235,12 +273,12 @@ function ProxyLibraryItem({
   return (
     <article
       data-proxy-profile={profile.id}
-      className="min-w-0 space-y-3 rounded-lg border border-border p-3"
+      className="min-w-0 space-y-3 rounded-xl border border-card-border bg-card p-4"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
-          className="-mx-2 min-w-0 flex-1 rounded-md px-2 py-1 text-left text-ui-base font-medium hover:bg-hover focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:pointer-events-none disabled:opacity-50"
+          className="-mx-2 min-w-0 flex-1 rounded-md px-2 py-1 text-left text-ui-base font-medium transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:pointer-events-none disabled:opacity-50"
           aria-expanded={open}
           disabled={busy}
           onClick={() => setOpen((value) => !value)}
@@ -251,11 +289,13 @@ function ProxyLibraryItem({
           </span>
         </button>
         {result ? (
-          <span
-            role="status"
-            className={`text-ui-sm ${result.status === "reachable" ? "text-success" : "text-destructive"}`}
-          >
-            {message(result.status)} · {result.latencyMs} ms
+          <span role="status">
+            <SettingsStatusBadge
+              tone={result.status === "reachable" ? "success" : "destructive"}
+              showDot
+            >
+              {message(result.status)} · {result.latencyMs} ms
+            </SettingsStatusBadge>
           </span>
         ) : null}
         <Button size="sm" variant="outline" disabled={busy} onClick={onTest}>

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Code2, Palette } from "lucide-react";
 import { resolveTheme, THEME_OPTIONS, type Theme } from "@/styles/useTheme.js";
 import { Button } from "@/components/ui/button.js";
 import { Label } from "@/components/ui/label.js";
@@ -51,18 +51,17 @@ export function AppearanceSectionContent({
   const text = (key: string) => intl.formatMessage({ id: `settings.${key}` });
   const activeMode = resolveTheme(theme);
   return (
-    <div className="min-w-0 space-y-3" data-testid="appearance-settings">
+    <div className="min-w-0 space-y-5" data-testid="appearance-settings">
       <AppearanceGroup
+        icon={<Palette />}
         title={text("appearance.interfaceTitle")}
         description={text("appearance.interfaceDescription")}
       >
         <div className="grid min-w-0 gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="shrink-0 text-ui-caption text-foreground-subtle">
-              {text("themeMode")}
-            </span>
+            <span className="shrink-0 text-ui-sm text-foreground-subtle">{text("themeMode")}</span>
             <Select value={theme} onValueChange={(value) => setTheme(value as Theme)}>
-              <SelectTrigger aria-label={text("themeMode")} className="min-w-0 flex-1">
+              <SelectTrigger size="lg" aria-label={text("themeMode")} className="min-w-0 flex-1">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -81,7 +80,7 @@ export function AppearanceSectionContent({
             </Select>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-ui-caption text-foreground-subtle">{text("uiFontSize")}</span>
+            <span className="text-ui-sm text-foreground-subtle">{text("uiFontSize")}</span>
             <AppearanceFontSizeInput
               key={uiFontSizePx}
               min={MIN_UI_FONT_SIZE_PX}
@@ -96,13 +95,14 @@ export function AppearanceSectionContent({
       {desktopSections}
       <Collapsible>
         <AppearanceGroup
+          icon={<Code2 />}
           title={text("appearance.codeTitle")}
           description={text("appearance.codeDescription")}
           actions={
             <CollapsibleTrigger asChild>
-              <Button size="sm" variant="ghost">
+              <Button size="sm" variant="ghost" className="group">
                 {text("previewSectionTitle")}
-                <ChevronDown className="size-3.5" />
+                <ChevronDown className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
               </Button>
             </CollapsibleTrigger>
           }
@@ -110,7 +110,7 @@ export function AppearanceSectionContent({
           <div className="grid min-w-0 gap-x-6 gap-y-3 sm:grid-cols-2">
             {(["light", "dark"] as const).map((mode) => (
               <div key={mode} className="flex min-w-0 items-center gap-3">
-                <span className="shrink-0 text-ui-caption text-foreground-subtle">
+                <span className="shrink-0 text-ui-sm text-foreground-subtle">
                   {text(`${mode}Theme`)}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -133,7 +133,7 @@ export function AppearanceSectionContent({
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <div className="flex items-center gap-3">
-              <span className="text-ui-caption text-foreground-subtle">{text("fontSize")}</span>
+              <span className="text-ui-sm text-foreground-subtle">{text("fontSize")}</span>
               <AppearanceFontSizeInput
                 key={codePreviewSettings.fontSizePx}
                 min={12}

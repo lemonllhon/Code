@@ -1,9 +1,13 @@
 import { useMemo, useRef, useState } from "react";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
-import { Input } from "@/components/ui/input.js";
 import { OptionSelect } from "@/components/ui/option-select.js";
+import { SettingsSearchInput } from "@/features/settings/shell/SettingsSearchInput.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { useProjectDeletionCommand } from "@/features/sidebar/hooks/useProjectDeletion.js";
 import { useProjectNavigationActions } from "@/features/sidebar/hooks/useProjectNavigationActions.js";
@@ -183,25 +187,23 @@ export function ProjectManagementPanel({
           {text("review")} · {reviewCount}
         </Button>
       )}
-      <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="relative min-w-0">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle"
-          />
-          <Input
-            value={query}
-            ref={search}
-            data-testid="project-management-search"
-            aria-label={text("search")}
-            placeholder={text("search")}
-            className="w-full ps-9"
-            onChange={(event) => {
-              setQuery(event.target.value);
-              resetSelection();
-            }}
-          />
-        </div>
+      <div className="grid min-w-0 gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
+        <SettingsSearchInput
+          type="text"
+          value={query}
+          ref={search}
+          data-testid="project-management-search"
+          aria-label={text("search")}
+          placeholder={text("search")}
+          onClear={() => {
+            setQuery("");
+            resetSelection();
+          }}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            resetSelection();
+          }}
+        />
         <div className="flex min-w-0 flex-wrap gap-2">
           <OptionSelect
             label={text("filter")}
@@ -240,36 +242,34 @@ export function ProjectManagementPanel({
         </div>
       </div>
       {visibilityError && (
-        <p role="alert" className="text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {text("hideFailed")} · {visibilityError}
-        </p>
+        </SettingsNotice>
       )}
       {offlineRemovals > 0 && (
-        <p role="status" className="text-ui-sm text-foreground-subtle">
+        <SettingsNotice tone="neutral" role="status">
           {text("offlineRemoved")} · {offlineRemovals}
-        </p>
+        </SettingsNotice>
       )}
       {loading ? (
-        <p role="status" className="py-6 text-ui-sm text-foreground-subtle">
-          {text("loading")}
-        </p>
+        <SettingsEmptyState role="status" description={text("loading")} />
       ) : error && !rows.length ? (
-        <div
+        <SettingsNotice
+          tone="destructive"
           role="alert"
-          className="flex flex-wrap items-center gap-2 py-4 text-ui-sm text-foreground-subtle"
+          action={
+            <Button size="sm" variant="outline" onClick={() => void refresh()}>
+              {text("retry")}
+            </Button>
+          }
         >
           {text("loadFailed")}
-          <Button size="sm" variant="outline" onClick={() => void refresh()}>
-            {text("retry")}
-          </Button>
-        </div>
+        </SettingsNotice>
       ) : !visible.length ? (
-        <p className="rounded-xl border border-border px-4 py-8 text-center text-ui-sm text-foreground-subtle">
-          {text("empty")}
-        </p>
+        <SettingsEmptyState icon={<FolderKanban />} description={text("empty")} />
       ) : (
-        <div className="min-w-0 rounded-xl border border-border">
-          <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 rounded-t-xl bg-surface px-3 py-2">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-card-border bg-card">
+          <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/70 bg-surface/60 px-3.5 py-2">
             <Checkbox
               checked={
                 chosen.length === visible.length ? true : chosen.length ? "indeterminate" : false
@@ -322,7 +322,7 @@ export function ProjectManagementPanel({
               </Button>
             )}
           </div>
-          <ul className="divide-y divide-border border-t border-border">
+          <ul className="divide-y divide-border/70">
             {visible.map((row) => (
               <ProjectManagementRow
                 key={row.key}

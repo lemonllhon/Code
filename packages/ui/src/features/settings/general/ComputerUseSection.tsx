@@ -43,13 +43,14 @@ import {
   SettingsGroupCard,
   SettingsRow,
 } from "@/features/settings/shell/SettingsPageParts.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { StatusDot, type StatusDotTone } from "@/features/settings/shell/StatusDot.js";
 import { supportsLocalMacCuaPermissionOnboarding } from "@/features/cua-permission/model/cuaPlatform.js";
 import { runAfterSuccessfulPluginEnabledChange } from "@/features/settings/plugins-mcp/pluginEnabledChange.js";
 import { createCuaPermissionOnboardingOperationId } from "@/features/cua-permission/model/cuaPermissionOnboardingOperation.js";
 import { waitForAccessibilityNotStale } from "./cuaPermissionRestartVerify.js";
 import { requiredCuaPermissionsForFreshStatus } from "./cuaPermissionPreparation.js";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Monitor, ShieldCheck } from "lucide-react";
 import { resolveComputerUseAvailability } from "./computerUseAvailability.js";
 import { ComputerUseWindowTest } from "./ComputerUseWindowTest.js";
 
@@ -540,7 +541,7 @@ export function ComputerUseSection({
         type="button"
         variant="link"
         size="sm"
-        className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
+        className="text-brand hover:text-brand/80"
         aria-label={intl.formatMessage({ id: labelId })}
         title={intl.formatMessage({ id: labelId })}
         disabled={!settled}
@@ -683,7 +684,7 @@ export function ComputerUseSection({
     return (
       <button
         type="button"
-        className="cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={view.text}
         onClick={() => void openPermissionSettings(kind)}
       >
@@ -696,21 +697,22 @@ export function ComputerUseSection({
     // 远端环境若直接 return null，设置页只剩标题，会让用户误以为页面加载失败。
     // 保留入口并明确能力边界，且不渲染任何会触发本地 CUA 写操作的控件。
     return (
-      <div className="rounded-lg border border-warning/40 bg-warning/10 p-4 text-ui-base text-warning">
-        <p className="font-medium">
-          {intl.formatMessage({ id: "settings.computerUse.unsupported.title" })}
-        </p>
-        <p className="mt-1 text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.computerUse.unsupported.remoteDescription" })}
-        </p>
-      </div>
+      <SettingsNotice
+        tone="warning"
+        title={intl.formatMessage({ id: "settings.computerUse.unsupported.title" })}
+      >
+        {intl.formatMessage({ id: "settings.computerUse.unsupported.remoteDescription" })}
+      </SettingsNotice>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* 总开关：开/关 lcode-cua 插件（同步其 MCP + skill） */}
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<Monitor />}
+        title={intl.formatMessage({ id: "settings.computerUse.group.general" })}
+      >
         <SettingsRow
           label={intl.formatMessage({ id: "settings.computerUse.toggleLabel" })}
           description={intl.formatMessage({
@@ -720,19 +722,15 @@ export function ComputerUseSection({
           })}
           control={
             <Switch
-              aria-label={intl.formatMessage({
-                id: "settings.computerUse.toggleLabel",
-              })}
+              aria-label={intl.formatMessage({ id: "settings.computerUse.toggleLabel" })}
               checked={cuaEnabled}
               disabled={cuaToggling || workspaceSessionBusy || !workspacePath}
               onCheckedChange={(checked) => void onTogglePlugin(checked)}
             />
           }
         />
-        {/* 输入框常驻入口的显隐开关：关闭是持久化 hidden 标记，
-            重启与版本更新都不会自愈。只管按钮渲不渲染，不影响插件启用态与进行中任务。
-            电脑控制关闭时按钮无论如何都不渲染（cuaComposerEntryState 的插件门），
-            此时把开关置灰并改文案说明前置条件——留一个可点却看不到效果的开关会被当成坏了。 */}
+        {/* 输入框常驻入口的显隐开关：关闭是持久化 hidden 标记，重启与版本更新都不会自愈；
+            电脑控制关闭时按钮不渲染，此时置灰开关并说明前置条件。 */}
         <SettingsRow
           label={intl.formatMessage({ id: "settings.computerUse.composerEntry.label" })}
           description={intl.formatMessage({
@@ -742,9 +740,7 @@ export function ComputerUseSection({
           })}
           control={
             <Switch
-              aria-label={intl.formatMessage({
-                id: "settings.computerUse.composerEntry.label",
-              })}
+              aria-label={intl.formatMessage({ id: "settings.computerUse.composerEntry.label" })}
               checked={composerEntryVisible}
               disabled={composerEntrySaving || !cuaEnabled}
               onCheckedChange={(checked) => void onToggleComposerEntry(checked)}
@@ -768,22 +764,25 @@ export function ComputerUseSection({
           {/* macOS 版本低于 CUA Helper 承诺地板时，授权在低版本系统上无法完成
               （Helper 被 LaunchServices -10825 拒启），整卡替换为升级提示。 */}
           {macOsBelowCuaFloor ? (
-            <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-ui-base text-warning">
-              <p className="font-medium">
-                {intl.formatMessage(
-                  { id: "cuaPermission.osFloorTitle" },
-                  {
-                    minimum: osSupport?.minimumMacOs ?? "12.0",
-                    current: osSupport?.currentMacOs ?? "12 以下",
-                  },
-                )}
-              </p>
-              <p>{intl.formatMessage({ id: "cuaPermission.osFloorDescription" })}</p>
-            </div>
+            <SettingsNotice
+              tone="warning"
+              title={intl.formatMessage(
+                { id: "cuaPermission.osFloorTitle" },
+                {
+                  minimum: osSupport?.minimumMacOs ?? "12.0",
+                  current: osSupport?.currentMacOs ?? "12 以下",
+                },
+              )}
+            >
+              {intl.formatMessage({ id: "cuaPermission.osFloorDescription" })}
+            </SettingsNotice>
           ) : null}
           {/* macOS 权限引导只保留在 Settings 内，CUA 操作与工具审批流不再自动弹权限 modal。 */}
           {!macOsBelowCuaFloor ? (
-            <SettingsGroupCard>
+            <SettingsGroupCard
+              icon={<ShieldCheck />}
+              title={intl.formatMessage({ id: "settings.computerUse.group.permissions" })}
+            >
               <SettingsRow
                 controlLayout="wide"
                 label={intl.formatMessage({

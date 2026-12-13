@@ -684,3 +684,6 @@ nul
 
 # 使用统计共享抽取重构与 8 主题多视口回归。
 !/packages/web/test/usage-stats-theme-layout.test.mjs
+
+# 全设置页布局、排版、样式与 8 主题多视口重构回归。
+!/packages/web/test/settings-pages-theme-layout.test.mjs

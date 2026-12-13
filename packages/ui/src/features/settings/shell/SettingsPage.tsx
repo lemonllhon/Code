@@ -67,6 +67,7 @@ import { WorktreeSettingsSection } from "@/features/settings/worktree-git/Worktr
 import { SessionConfigurationSection } from "@/features/settings/prompts-memory/SessionConfigurationSection.js";
 import { PromptManagementSection } from "@/features/settings/prompts-memory/PromptManagementSection.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "./SettingsPageParts.js";
+import { SettingsPageTitleHeader, SettingsStatusBadge } from "./SettingsPrimitives.js";
 import { ProjectManagementSection } from "@/features/settings/worktree-git/ProjectManagementSection.js";
 import { RemoteDevicesSection } from "@/features/settings/remote-control/RemoteDevicesSection.js";
 import type { RemoteDeviceManagement } from "@/features/settings/remote-control/hooks/useRemoteDeviceManagement.js";
@@ -1002,6 +1003,13 @@ export function SettingsPage({
   const showActiveSectionTitle =
     !hasVisibleSettingsBreadcrumb ||
     (activeSection === "plugin" && pluginNavigationOrigin === "plugin-store");
+  const ActiveSectionIcon = activeSectionMeta.icon;
+  const showSectionBadge = Boolean(!hasVisibleSettingsBreadcrumb && activeSectionMeta.titleBadgeId);
+  const showSectionHeader =
+    showActiveSectionTitle ||
+    showSectionBadge ||
+    activeSection === "usage" ||
+    activeSection === "general";
 
   return (
     <>
@@ -1077,12 +1085,6 @@ export function SettingsPage({
                     </Button>
                   </ControlHintTooltip>
                 ) : null}
-
-                {/* <div className={onBack ? "mt-5" : "pt-2"}>
-                    <h1 className="flex items-center gap-2 px-2.5 text-ui-lg font-medium text-foreground-subtle">
-                      {intl.formatMessage({ id: "settings.title" })}
-                    </h1>
-                  </div> */}
               </div>
 
               <nav
@@ -1167,7 +1169,7 @@ export function SettingsPage({
                     });
                   }}
                 >
-                  <span className="text-ui-base text-foreground">
+                  <span className="truncate text-ui-base text-foreground">
                     {intl.formatMessage({ id: "settings.onboarding" })}
                   </span>
                 </SettingsSidebarButton>
@@ -1265,42 +1267,36 @@ export function SettingsPage({
                     <div
                       className={cn(
                         SETTINGS_FRAME_CONTENT_CLASSNAME,
-                        "flex flex-col",
-                        activeSection === "appearance" ? "gap-3" : "gap-8",
+                        "flex flex-col gap-6",
                         // 供应商分栏自行预留底部空间，叠加通用 padding 会撑出第二条滚动条。
                         activeSection === "modelProvider" && "max-w-none pb-0 lg:pb-0",
                         isMacDesktop && "pt-0",
-                        // isWindowsDesktop && "pt-12",
                       )}
                     >
-                      <div>
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex min-w-0 flex-wrap items-center gap-3">
-                            {showActiveSectionTitle ? (
-                              <h2 className="text-ui-xl font-semibold tracking-tight text-foreground">
-                                {activeSectionLabel}
-                              </h2>
-                            ) : null}
-                            {!hasVisibleSettingsBreadcrumb && activeSectionMeta.titleBadgeId ? (
-                              <span className="inline-flex h-6 items-center rounded-full border border-sky-500 px-2 text-ui-xs font-semibold tracking-normal text-sky-500 dark:border-sky-400 dark:text-sky-400">
-                                {intl.formatMessage({
-                                  id: activeSectionMeta.titleBadgeId,
-                                })}
-                              </span>
-                            ) : null}
-                            {activeSection === "usage" ? (
+                      {showSectionHeader ? (
+                        <SettingsPageTitleHeader
+                          icon={showActiveSectionTitle ? <ActiveSectionIcon /> : undefined}
+                          title={showActiveSectionTitle ? activeSectionLabel : undefined}
+                          badge={
+                            showSectionBadge && activeSectionMeta.titleBadgeId ? (
+                              <SettingsStatusBadge tone="brand" shape="pill">
+                                {intl.formatMessage({ id: activeSectionMeta.titleBadgeId })}
+                              </SettingsStatusBadge>
+                            ) : undefined
+                          }
+                          extra={
+                            activeSection === "general" ? (
+                              <GeneralSectionHeader localePreference={localePreference} />
+                            ) : activeSection === "usage" ? (
                               <UsageStatsTabs
                                 activeTab={usageActiveTab}
                                 onTabChange={handleUsageTabSelect}
                               />
-                            ) : null}
-                          </div>
-                        </div>
-                        {activeSection === "general" ? (
-                          <GeneralSectionHeader localePreference={localePreference} />
-                        ) : null}
-                      </div>
-                      <div className="space-y-8">
+                            ) : undefined
+                          }
+                        />
+                      ) : null}
+                      <div className="space-y-6">
                         {activeSection === "tokenUsageStatusBar" ? (
                           <TokenUsageStatusBarSection />
                         ) : null}

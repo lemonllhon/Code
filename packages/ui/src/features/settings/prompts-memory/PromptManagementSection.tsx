@@ -30,6 +30,10 @@ import { ProjectInstructionSources } from "./ProjectInstructionSources.js";
 import { PromptSelect } from "./PromptSelect.js";
 import { PromptLibraryManager } from "./PromptLibraryManager.js";
 import { PromptProjectSettings } from "./PromptProjectSettings.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 
 const HOST_RULES = "host-rules";
 const MODEL_PROMPTS = "model-prompts";
@@ -103,22 +107,23 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
     usePromptSettingsTarget.setState({ target: { project, promptId, workingDirectory } });
   const save = (update: PromptLibraryChange) => change(library!.revision, update);
   const libraryStatus = !enabled ? (
-    <p role="status" className="text-ui-sm">
+    <SettingsNotice tone="warning" role="status">
       {t("offline")}
-    </p>
+    </SettingsNotice>
   ) : error ? (
-    <div className="space-y-2">
-      <p role="alert" className="break-words text-ui-sm text-destructive">
-        {error}
-      </p>
-      <Button size="sm" variant="outline" onClick={refresh}>
-        {t("reload")}
-      </Button>
-    </div>
+    <SettingsNotice
+      tone="destructive"
+      role="alert"
+      action={
+        <Button size="sm" variant="outline" onClick={refresh}>
+          {t("reload")}
+        </Button>
+      }
+    >
+      {error}
+    </SettingsNotice>
   ) : (
-    <p role="status" className="text-ui-sm">
-      {t("loading")}
-    </p>
+    <SettingsEmptyState role="status" description={t("loading")} />
   );
 
   function openGenerator() {
@@ -158,18 +163,30 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
         }
         className="min-w-0 gap-4"
       >
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-          <TabsList aria-label={t("title")} className="max-w-full flex-wrap justify-start gap-1">
-            <TabsTrigger value={MODEL_PROMPTS} className="flex-none px-3 py-1.5">
-              <Library aria-hidden />
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <TabsList
+            aria-label={t("title")}
+            className="inline-flex h-auto min-h-8 w-fit max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border border-border bg-surface p-0.5"
+          >
+            <TabsTrigger
+              value={MODEL_PROMPTS}
+              className="min-h-7 flex-none gap-1.5 rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle data-active:border-border/70 data-active:bg-selected data-active:text-foreground data-active:shadow-none"
+            >
+              <Library className="size-3.5" aria-hidden />
               {t("modelPrompts")}
             </TabsTrigger>
-            <TabsTrigger value={PROMPT_RULES_TARGET} className="flex-none px-3 py-1.5">
-              <FileText aria-hidden />
+            <TabsTrigger
+              value={PROMPT_RULES_TARGET}
+              className="min-h-7 flex-none gap-1.5 rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle data-active:border-border/70 data-active:bg-selected data-active:text-foreground data-active:shadow-none"
+            >
+              <FileText className="size-3.5" aria-hidden />
               {t("projectSettings")}
             </TabsTrigger>
-            <TabsTrigger value={HOST_RULES} className="flex-none px-3 py-1.5">
-              <ShieldCheck aria-hidden />
+            <TabsTrigger
+              value={HOST_RULES}
+              className="min-h-7 flex-none gap-1.5 rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle data-active:border-border/70 data-active:bg-selected data-active:text-foreground data-active:shadow-none"
+            >
+              <ShieldCheck className="size-3.5" aria-hidden />
               {t("personalRules")}
             </TabsTrigger>
           </TabsList>
@@ -243,9 +260,7 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
               />
             </>
           ) : (
-            <p role="status" className="text-ui-sm">
-              {t("noProjects")}
-            </p>
+            <SettingsEmptyState icon={<FileText />} role="status" description={t("noProjects")} />
           )}
         </TabsContent>
         <TabsContent value={HOST_RULES} className="min-w-0">

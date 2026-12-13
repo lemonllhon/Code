@@ -1,5 +1,6 @@
 import type { useGitBackup } from "@/features/settings/backup/hooks/useGitBackup.js";
 import type { useAutomaticBackup } from "@/features/settings/backup/hooks/useAutomaticBackup.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 
 export function BackupConnectionFeedback({ backup }: { backup: ReturnType<typeof useGitBackup> }) {
@@ -8,21 +9,21 @@ export function BackupConnectionFeedback({ backup }: { backup: ReturnType<typeof
   return (
     <>
       {backup.unavailable || backup.loading ? (
-        <p role="status" className="text-ui-caption text-foreground-subtle">
+        <SettingsNotice tone="neutral" role="status">
           {text(
             backup.unavailable ? "settings.gitBackup.unavailable" : "settings.gitBackup.loading",
           )}
-        </p>
+        </SettingsNotice>
       ) : null}
       {backup.error ? (
-        <p role="alert" className="break-words text-ui-caption text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {text(backup.error.id, backup.error.detail)}
-        </p>
+        </SettingsNotice>
       ) : null}
       {backup.notice ? (
-        <p role="status" className="break-words text-ui-caption text-foreground-subtle">
+        <SettingsNotice tone="info" role="status">
           {text(backup.notice.id, backup.notice.detail)}
-        </p>
+        </SettingsNotice>
       ) : null}
     </>
   );
@@ -37,14 +38,14 @@ export function BackupLifecycleFeedback({
   return (
     <>
       {backup.error || backup.state?.error ? (
-        <p role="alert" className="break-words text-ui-caption text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {backup.error ?? backup.state?.error}
-        </p>
+        </SettingsNotice>
       ) : null}
       {backup.notice ? (
-        <p role="status" className="text-ui-caption text-foreground-subtle">
+        <SettingsNotice tone="info" role="status">
           {intl.formatMessage({ id: backup.notice })}
-        </p>
+        </SettingsNotice>
       ) : null}
     </>
   );

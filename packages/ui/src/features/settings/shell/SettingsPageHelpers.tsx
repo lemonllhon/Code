@@ -26,6 +26,7 @@ import {
 import { Switch } from "@/components/ui/switch.js";
 import { Input } from "@/components/ui/input.js";
 import { Button } from "@/components/ui/button.js";
+import { Archive, Bell, Globe2, HardDrive, MessageSquare, Terminal } from "lucide-react";
 import { SettingsBadge, SettingsGroupCard, SettingsRow } from "./SettingsPageParts.js";
 import { DataBaseDirControl } from "@/features/settings/general/DataBaseDirControl.js";
 import { IntegratedTerminalShellControl } from "@/features/settings/general/IntegratedTerminalShellControl.js";
@@ -169,6 +170,7 @@ export function GeneralSectionContent({
   onOpenOnboardingDialog: () => void;
 }) {
   const { intl } = useLCodeIntl();
+  const t = (id: string) => intl.formatMessage({ id });
   const hasServices = Boolean(useOptionalServices());
   // 部分 SSR 单测会用精简 props 直接渲染本组件，新增终端设置项后旧 helper 未必同步传值。
   // 这里把运行时缺省值兜到“继承系统 profile”，避免 undefined.trim() 把无关测试打断。
@@ -186,8 +188,11 @@ export function GeneralSectionContent({
   }, [normalizedTerminalFontFamily, onTerminalFontFamilyChange]);
 
   return (
-    <div className="space-y-4">
-      <SettingsGroupCard>
+    <div className="space-y-5">
+      <SettingsGroupCard
+        icon={<Globe2 />}
+        title={intl.formatMessage({ id: "settings.general.group.languageAndWorkspace" })}
+      >
         <SettingsRow
           controlLayout="wide"
           label={intl.formatMessage({ id: "settings.locale" })}
@@ -227,9 +232,6 @@ export function GeneralSectionContent({
             </Select>
           }
         />
-      </SettingsGroupCard>
-
-      <SettingsGroupCard>
         <SettingsRow
           controlLayout="wide"
           label={intl.formatMessage({ id: "settings.interfaceMode" })}
@@ -260,7 +262,10 @@ export function GeneralSectionContent({
         {hasServices ? <ProactiveSuggestionsSetting /> : null}
       </SettingsGroupCard>
 
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<Terminal />}
+        title={intl.formatMessage({ id: "settings.general.group.terminalAndSearch" })}
+      >
         <SettingsRow
           label={intl.formatMessage({ id: "settings.terminalProfile" })}
           description={intl.formatMessage({ id: "settings.terminalProfileDescription" })}
@@ -301,7 +306,7 @@ export function GeneralSectionContent({
                   void handleTerminalFontFamilySave();
                 }
               }}
-              className="max-w-[520px] font-mono"
+              className="max-w-lg font-mono"
             />
           }
         />
@@ -348,21 +353,15 @@ export function GeneralSectionContent({
         />
       </SettingsGroupCard>
 
-      <SettingsGroupCard>
+      <SettingsGroupCard icon={<Bell />} title={t("settings.general.group.appAndNotifications")}>
         {isDesktop ? (
           <>
             <SettingsRow
-              label={intl.formatMessage({
-                id: "settings.desktopChromiumHardwareAcceleration",
-              })}
-              description={intl.formatMessage({
-                id: "settings.desktopChromiumHardwareAccelerationDescription",
-              })}
+              label={t("settings.desktopChromiumHardwareAcceleration")}
+              description={t("settings.desktopChromiumHardwareAccelerationDescription")}
               control={
                 <Switch
-                  aria-label={intl.formatMessage({
-                    id: "settings.desktopChromiumHardwareAcceleration",
-                  })}
+                  aria-label={t("settings.desktopChromiumHardwareAcceleration")}
                   checked={desktopChromiumHardwareAccelerationEnabled}
                   onCheckedChange={(checked) => {
                     void onDesktopChromiumHardwareAccelerationChange(checked);
@@ -371,13 +370,11 @@ export function GeneralSectionContent({
               }
             />
             <SettingsRow
-              label={intl.formatMessage({ id: "settings.receivePreviewUpdates" })}
-              description={intl.formatMessage({
-                id: "settings.receivePreviewUpdatesDescription",
-              })}
+              label={t("settings.receivePreviewUpdates")}
+              description={t("settings.receivePreviewUpdatesDescription")}
               control={
                 <Switch
-                  aria-label={intl.formatMessage({ id: "settings.receivePreviewUpdates" })}
+                  aria-label={t("settings.receivePreviewUpdates")}
                   checked={receivePreviewUpdates}
                   onCheckedChange={(checked) => {
                     void onReceivePreviewUpdatesChange(checked);
@@ -386,17 +383,11 @@ export function GeneralSectionContent({
               }
             />
             <SettingsRow
-              label={intl.formatMessage({
-                id: "settings.autoDownloadAndInstallUpdates",
-              })}
-              description={intl.formatMessage({
-                id: "settings.autoDownloadAndInstallUpdatesDescription",
-              })}
+              label={t("settings.autoDownloadAndInstallUpdates")}
+              description={t("settings.autoDownloadAndInstallUpdatesDescription")}
               control={
                 <Switch
-                  aria-label={intl.formatMessage({
-                    id: "settings.autoDownloadAndInstallUpdates",
-                  })}
+                  aria-label={t("settings.autoDownloadAndInstallUpdates")}
                   checked={autoDownloadAndInstallUpdates}
                   onCheckedChange={(checked) => {
                     void onAutoDownloadAndInstallUpdatesChange(checked);
@@ -465,7 +456,10 @@ export function GeneralSectionContent({
         ) : null}
       </SettingsGroupCard>
 
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<MessageSquare />}
+        title={intl.formatMessage({ id: "settings.general.group.conversationDisplay" })}
+      >
         <SettingsRow
           controlLayout="wide"
           label={intl.formatMessage({ id: "settings.lcodeInteractionBehavior" })}
@@ -606,7 +600,10 @@ export function GeneralSectionContent({
         />
       </SettingsGroupCard>
 
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<Archive />}
+        title={intl.formatMessage({ id: "settings.general.group.taskArchiving" })}
+      >
         <SettingsRow
           label={intl.formatMessage({ id: "settings.taskAutoArchive" })}
           description={intl.formatMessage({
@@ -652,8 +649,12 @@ export function GeneralSectionContent({
         />
       </SettingsGroupCard>
 
-      <SettingsGroupCard>
+      <SettingsGroupCard
+        icon={<HardDrive />}
+        title={intl.formatMessage({ id: "settings.general.group.storageAndOnboarding" })}
+      >
         <SettingsRow
+          controlLayout="wide"
           label={intl.formatMessage({ id: "settings.dataBaseDir" })}
           description={intl.formatMessage({
             id: "settings.dataBaseDirDescription",
@@ -667,9 +668,6 @@ export function GeneralSectionContent({
             />
           }
         />
-      </SettingsGroupCard>
-
-      <SettingsGroupCard>
         <SettingsRow
           label={intl.formatMessage({ id: "settings.onboarding" })}
           description={intl.formatMessage({
@@ -690,10 +688,8 @@ export function GeneralSectionHeader({ localePreference }: { localePreference: L
   const { intl } = useLCodeIntl();
 
   return (
-    <div className="mt-4 flex flex-wrap gap-2">
-      <SettingsBadge>
-        {intl.formatMessage({ id: `settings.locale.${localePreference}` })}
-      </SettingsBadge>
-    </div>
+    <SettingsBadge>
+      {intl.formatMessage({ id: `settings.locale.${localePreference}` })}
+    </SettingsBadge>
   );
 }

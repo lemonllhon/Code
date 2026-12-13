@@ -12,6 +12,7 @@ import { WorktreeSettingsList } from "./WorktreeSettingsList.js";
 import type { useWorktreeManagement } from "@/features/worktree/hooks/useWorktreeManagement.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 
 /** 列表操作通过原生命周期 owner 执行，成员工作树的删除统一转交整个工作集。 */
 export function WorktreeSettingsResources(props: {
@@ -46,14 +47,14 @@ export function WorktreeSettingsResources(props: {
   return (
     <>
       {deletion.result ? (
-        <p role="status" className="text-ui-sm text-foreground-subtle">
+        <SettingsNotice tone="neutral" role="status">
           {deletion.result}
-        </p>
+        </SettingsNotice>
       ) : null}
       {deletion.error ? (
-        <p role="alert" className="whitespace-pre-line break-words text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" role="alert" className="whitespace-pre-line">
           {deletion.error}
-        </p>
+        </SettingsNotice>
       ) : null}
       <WorktreeSettingsList
         {...props}
@@ -105,15 +106,16 @@ export function WorktreeCleanupPreview({
   if (!plan) return null;
   return (
     <section
-      className="space-y-2 rounded-xl border border-border p-3 text-ui-sm"
+      className="space-y-2.5 rounded-xl border border-card-border bg-card p-4 text-ui-sm"
       data-testid="worktree-cleanup-preview"
     >
-      <p className="font-medium">{flex("cleanupPreview")}</p>
-      <p>{flex(hostScope ? "scope.host" : "scope.project")}</p>
-      <ul>
+      <p className="font-medium text-foreground">{flex("cleanupPreview")}</p>
+      <p className="text-foreground-subtle">{flex(hostScope ? "scope.host" : "scope.project")}</p>
+      <ul className="space-y-1 rounded-lg border border-border/70 bg-surface/40 p-2.5">
         {plan.candidates.map((item) => (
           <li key={item.id} className="break-all">
-            {item.displayName} · {item.workspacePath}
+            <span className="font-medium text-foreground">{item.displayName}</span> ·{" "}
+            <span className="font-mono text-foreground-subtle">{item.workspacePath}</span>
           </li>
         ))}
       </ul>

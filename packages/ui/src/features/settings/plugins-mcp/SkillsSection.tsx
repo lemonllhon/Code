@@ -564,10 +564,13 @@ export function SkillsSection({
         className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 transition-colors hover:bg-hover"
       >
         {skill.scope === "plugin" && pluginIconItem ? (
-          <PluginStoreAvatar item={pluginIconItem} className="size-9 bg-background" />
+          <PluginStoreAvatar
+            item={pluginIconItem}
+            className="size-9 rounded-lg border border-border/60 bg-surface"
+          />
         ) : (
           <div
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background text-foreground-subtle"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-surface text-foreground-subtle"
             aria-hidden="true"
           >
             <WandSparkles className="size-4" />
@@ -691,32 +694,28 @@ export function SkillsSection({
       ) : null}
 
       {targetServiceResolution.rpcReady && diagnostics.length > 0 ? (
-        <div className="overflow-hidden rounded-lg border border-amber-500/40 bg-amber-500/10 text-ui-base text-foreground">
+        <div className="overflow-hidden rounded-xl border border-warning/35 bg-warning/10 text-ui-sm text-foreground">
           <button
             type="button"
-            className="flex w-full items-center gap-2 px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+            className="flex w-full items-center gap-2 px-4 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
             onClick={() => setDiagnosticsOpen((prev) => !prev)}
             aria-expanded={diagnosticsOpen}
-            aria-label={
-              diagnosticsOpen
-                ? intl.formatMessage({
-                    id: "settings.skills.diagnostics.collapse",
-                  })
-                : intl.formatMessage({
-                    id: "settings.skills.diagnostics.expand",
-                  })
-            }
+            aria-label={intl.formatMessage({
+              id: diagnosticsOpen
+                ? "settings.skills.diagnostics.collapse"
+                : "settings.skills.diagnostics.expand",
+            })}
           >
             {diagnosticsOpen ? (
               <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
             )}
-            <AlertTriangle className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+            <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
             <span className="flex-1 truncate font-medium">{diagnosticsSummary}</span>
           </button>
           {diagnosticsOpen ? (
-            <ul className="space-y-1 border-t border-amber-500/30 px-3 py-2">
+            <ul className="space-y-1.5 border-t border-warning/25 px-4 py-2.5">
               {diagnostics.map((diagnostic, index) => (
                 <li
                   key={`${diagnostic.code}-${diagnostic.path ?? "no-path"}-${index}`}
@@ -727,7 +726,7 @@ export function SkillsSection({
                       className={
                         diagnostic.severity === "error"
                           ? "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-destructive"
-                          : "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-amber-500"
+                          : "shrink-0 text-ui-xs font-semibold uppercase tracking-wide text-warning"
                       }
                     >
                       {diagnostic.severity}
@@ -875,7 +874,7 @@ export function SkillsSection({
                       })}
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+                <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                   <SkillDetailField
                     label={intl.formatMessage({
                       id: "settings.skills.detail.scope",

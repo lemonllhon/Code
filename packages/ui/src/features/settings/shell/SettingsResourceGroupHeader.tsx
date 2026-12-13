@@ -1,4 +1,5 @@
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { SettingsResourceGroupHeader as CanonicalSettingsResourceGroupHeader } from "./SettingsResourceGroup.js";
 
 interface SettingsResourceGroupHeaderProps {
   count: number;
@@ -6,6 +7,7 @@ interface SettingsResourceGroupHeaderProps {
   title: string;
 }
 
+/** 兼容入口：统一委托至规范的 SettingsResourceGroupHeader 视觉语言，避免分组标题分裂。 */
 export function SettingsResourceGroupHeader({
   count,
   hint,
@@ -20,12 +22,10 @@ export function SettingsResourceGroupHeader({
   );
 
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-1">
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate text-ui-base font-medium text-foreground">{title}</span>
-        <span className="shrink-0 text-ui-base text-foreground-subtlest">{itemCountLabel}</span>
-      </div>
-      {hint ? <div className="min-w-0 text-ui-base text-foreground-subtle">{hint}</div> : null}
-    </div>
+    <CanonicalSettingsResourceGroupHeader
+      title={title}
+      count={count}
+      hint={hint ? `${itemCountLabel} · ${hint}` : undefined}
+    />
   );
 }

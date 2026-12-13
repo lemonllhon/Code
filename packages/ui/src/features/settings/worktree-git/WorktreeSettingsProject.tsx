@@ -25,6 +25,10 @@ import type { SidebarExecutionSetsResult } from "@/features/sidebar/hooks/useSid
 import { WorktreeExecutionSetManagement } from "./WorktreeExecutionSetManagement.js";
 import { executionSetResourcePlans } from "@lcode/shared";
 import { useSidebarText } from "@/features/sidebar/tree/sidebarText.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
+
+const WORKTREE_TAB_TRIGGER_CLASS =
+  "min-h-7 flex-none rounded-lg border border-transparent bg-transparent px-3 py-1 text-ui-sm font-medium text-foreground-subtle data-active:border-border/70 data-active:bg-selected data-active:text-foreground data-active:shadow-none";
 
 export function WorktreeSettingsProject({
   section,
@@ -136,11 +140,22 @@ export function WorktreeSettingsProject({
       className="min-w-0 gap-4"
     >
       {section === "worktrees" ? (
-        <TabsList aria-label={text("title")} className="sticky top-0 z-10 shrink-0">
-          <TabsTrigger value="general">{text("general")}</TabsTrigger>
-          <TabsTrigger value="worktrees">{text("list")}</TabsTrigger>
-          <TabsTrigger value="executionSets">{sidebarText("worksets")}</TabsTrigger>
-        </TabsList>
+        <div className="sticky top-0 z-10 -mx-1 bg-background/95 px-1 py-1 backdrop-blur-xs">
+          <TabsList
+            aria-label={text("title")}
+            className="inline-flex h-auto min-h-8 w-fit max-w-full flex-wrap items-center gap-0.5 rounded-xl border border-border bg-surface p-0.5"
+          >
+            <TabsTrigger value="general" className={WORKTREE_TAB_TRIGGER_CLASS}>
+              {text("general")}
+            </TabsTrigger>
+            <TabsTrigger value="worktrees" className={WORKTREE_TAB_TRIGGER_CLASS}>
+              {text("list")}
+            </TabsTrigger>
+            <TabsTrigger value="executionSets" className={WORKTREE_TAB_TRIGGER_CLASS}>
+              {sidebarText("worksets")}
+            </TabsTrigger>
+          </TabsList>
+        </div>
       ) : null}
       {!selected && !selectedSet && section === "worktrees" ? (
         <TabsContent
@@ -176,13 +191,13 @@ export function WorktreeSettingsProject({
         <EnvironmentPolicySettings project={project} />
       ) : null}
       {management.error ? (
-        <p role="alert" className="break-words text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" role="alert">
           {management.error}
-        </p>
+        </SettingsNotice>
       ) : null}
       {management.cleanupResult ? (
-        <div role="status" className="space-y-1 text-ui-sm">
-          <p>
+        <SettingsNotice tone="info" role="status">
+          <p className="font-medium text-foreground">
             {intl.formatMessage(
               { id: "settings.worktrees.cleanupResult" },
               {
@@ -199,7 +214,7 @@ export function WorktreeSettingsProject({
               : {item.reason}
             </p>
           ))}
-        </div>
+        </SettingsNotice>
       ) : null}
       <TabsContent
         value="worktrees"

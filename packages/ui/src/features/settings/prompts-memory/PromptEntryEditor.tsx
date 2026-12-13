@@ -112,7 +112,7 @@ export function PromptEntryEditor({
               }
             }}
           >
-            <div className="grid gap-3 min-[360px]:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1.5 text-ui-sm font-medium">
                 {t("titleLabel")}
                 <Input
