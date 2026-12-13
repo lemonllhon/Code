@@ -14,12 +14,34 @@ export function LspMemberSettings({
   settings: ReturnType<typeof useLspSettings>;
 }) {
   const { intl } = useLCodeIntl();
-  const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
+  const message = (key: string, values?: Record<string, string | number>) =>
+    intl.formatMessage({ id: `settings.lsp.${key}` }, values);
+  const toggleTargets = members.flatMap((member) => {
+    if (member.remote) return [];
+    const primary = member.workspacePath === workspacePath;
+    const status = primary ? settings.snapshot : settings.statuses.get(member.workspacePath);
+    return status?.root && status.trusted !== undefined
+      ? [{ workspacePath: member.workspacePath, root: status.root, trusted: status.trusted }]
+      : [];
+  });
+  const trustedCount = toggleTargets.filter((item) => item.trusted).length;
+  const allTrusted = toggleTargets.length > 0 && trustedCount === toggleTargets.length;
   return (
     <SettingsRow
       label={message("following")}
       description={message("warning")}
-      control={null}
+      control={
+        toggleTargets.length > 1 ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={settings.pending}
+            onClick={() => settings.setGroupTrusted(toggleTargets, !allTrusted)}
+          >
+            {message(allTrusted ? "revokeAll" : "authorizeAll")}
+          </Button>
+        ) : null
+      }
       detail={
         <div className="min-w-0 w-full divide-y divide-border/70 rounded-lg border border-border/80 bg-surface/40 px-3">
           {members.map((member) => {

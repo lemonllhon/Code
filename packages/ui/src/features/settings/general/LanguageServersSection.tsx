@@ -10,10 +10,15 @@ import {
 import { StatusDot, type StatusDotTone } from "@/features/settings/shell/StatusDot.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { useLspSettings, useLspSettingsTarget } from "@/shared/hooks/useLspSettings.js";
-import { useLspProjectMembers } from "@/shared/hooks/useLspWorkspaceStatuses.js";
+import {
+  useAllLocalLspProjects,
+  useLspProjectMembers,
+  type LocalLspProjectGroup,
+} from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { LspMemberSettings } from "./LspMemberSettings.js";
 import { LspPackageControls } from "./LspPackageControls.js";
+import { LspProjectsOverview } from "./LspProjectsOverview.js";
 
 type Settings = ReturnType<typeof useLspSettings>;
 type Server = NonNullable<LspSettingsSnapshot["servers"]>[number];
@@ -35,6 +40,7 @@ export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
   const target = useLspSettingsTarget(isDesktop);
   const local = target && target !== "remote" ? target : undefined;
   const members = useLspProjectMembers(local);
+  const projectGroups = useAllLocalLspProjects(local);
   const primary =
     members.find((member) => !member.remote && member.workspacePath === local?.workspacePath) ??
     members.find((member) => !member.remote);
@@ -45,6 +51,7 @@ export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
           key={JSON.stringify([local.id, members])}
           workspacePath={primary.workspacePath}
           members={members}
+          projectGroups={projectGroups}
         />
       ) : (
         <SettingsEmptyState
@@ -60,17 +67,28 @@ export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
 function LocalLanguageServers({
   workspacePath,
   members,
+  projectGroups,
 }: {
   workspacePath: string;
   members: ReturnType<typeof useLspProjectMembers>;
+  projectGroups: readonly LocalLspProjectGroup[];
 }) {
   const { intl } = useLCodeIntl();
-  const settings = useLspSettings(
-    workspacePath,
-    members
-      .filter((member) => !member.remote && member.workspacePath !== workspacePath)
-      .map((member) => member.workspacePath),
-  );
+  const extraPaths = [
+    ...new Set([
+      ...members
+        .filter((m) => !m.remote && m.workspacePath !== workspacePath)
+        .map((m) => m.workspacePath),
+      ...(projectGroups.length > 1
+        ? projectGroups.flatMap((group) =>
+            group.members
+              .filter((m) => !m.remote && m.workspacePath !== workspacePath)
+              .map((m) => m.workspacePath),
+          )
+        : []),
+    ]),
+  ];
+  const settings = useLspSettings(workspacePath, extraPaths);
   const { snapshot, pending, change, refresh, result, reload, restore } = settings;
   const confirm = useConfirmDialog();
   const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
@@ -92,6 +110,11 @@ function LocalLanguageServers({
           />
           <DependencySettings settings={settings} />
           <LspMemberSettings {...{ members, workspacePath, settings }} />
+          <LspProjectsOverview
+            projectGroups={projectGroups}
+            primaryWorkspacePath={workspacePath}
+            settings={settings}
+          />
           {snapshot.source === "explicit" ? (
             <SettingsRow
               label={message("explicit")}

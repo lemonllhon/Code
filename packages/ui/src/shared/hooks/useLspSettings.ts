@@ -57,9 +57,11 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
     supportsAutoFetch?: boolean;
   }>({ owner: settingService, pending: true });
   const load = useCallback(
-    async (change?: Change, confirm?: () => Promise<boolean>) => {
+    async (input?: Change | readonly Change[], confirm?: () => Promise<boolean>) => {
+      const changes: readonly Change[] = !input ? [] : Array.isArray(input) ? input : [input];
+      const firstChange = changes[0];
       const request = ++sequence.current;
-      const operation = change?.kind === "package" ? change : undefined;
+      const operation = firstChange?.kind === "package" ? firstChange : undefined;
       setState((previous) => ({ ...previous, pending: true, result: undefined, operation }));
       function finish(result?: LspSettingsFailure) {
         if (sequence.current === request)
@@ -75,32 +77,37 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
           throw new Error("LSP settings unavailable");
         }
         let result: Result | undefined;
-        if (change) {
+        if (changes.length > 0) {
           if (confirm && !(await confirm())) return finish();
-          let command: LspSettingsChange;
-          if (change.kind === "package") {
-            const { action } = change;
-            if (action === "import") {
-              const directory = await selectDirectory().catch(() => undefined);
-              if (!directory) return finish(directory === null ? undefined : "invalidArchive");
-              command = { ...change, action, directory };
-            } else command = { ...change, action };
-          } else command = change;
-          // 等待确认或系统目录选择时，原工作区可能已关闭或切换。
-          if (sequence.current !== request) return;
-          const failure = await settingService.updateLspSettings(command);
-          if (failure && failure !== "conflict" && failure !== "reloadFailed") {
-            return finish(failure);
+          for (const change of changes) {
+            let command: LspSettingsChange;
+            if (change.kind === "package") {
+              const { action } = change;
+              if (action === "import") {
+                const directory = await selectDirectory().catch(() => undefined);
+                if (!directory) return finish(directory === null ? undefined : "invalidArchive");
+                command = { ...change, action, directory };
+              } else command = { ...change, action };
+            } else command = change;
+            // 等待确认或系统目录选择时，原工作区可能已关闭或切换。
+            if (sequence.current !== request) return;
+            const failure = await settingService.updateLspSettings(command);
+            if (failure && failure !== "conflict" && failure !== "reloadFailed") {
+              return finish(failure);
+            }
+            if (failure) result = failure;
+            else if (change.kind === "reload") result = "reloaded";
           }
-          if (failure) result = failure;
-          else if (change.kind === "reload") result = "reloaded";
         }
         if (sequence.current !== request) return;
         if (
-          change?.kind === "trusted" ||
-          change?.kind === "enabled" ||
-          change?.kind === "autoFetchDependencies" ||
-          change?.kind === "retryDependencies"
+          changes.some(
+            (change) =>
+              change.kind === "trusted" ||
+              change.kind === "enabled" ||
+              change.kind === "autoFetchDependencies" ||
+              change.kind === "retryDependencies",
+          )
         )
           refreshMembers();
         const response = await settingService.getLspSettings({ workspacePath });
@@ -150,6 +157,34 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
           kind: "trusted",
           value: !member.trusted,
         });
+    },
+    setGroupTrusted(
+      targets: ReadonlyArray<{ workspacePath: string; root: string; trusted: boolean }>,
+      nextTrusted: boolean,
+      options?: { enableGlobalIfOff?: boolean },
+    ) {
+      if (pending || !targets.length) return;
+      const commands: Change[] = [];
+      if (nextTrusted && options?.enableGlobalIfOff && snapshot?.enabled === false) {
+        const first = targets[0]!;
+        commands.push({
+          workspacePath: first.workspacePath,
+          root: first.root,
+          kind: "enabled",
+          value: true,
+        });
+      }
+      for (const item of targets) {
+        if (item.trusted !== nextTrusted) {
+          commands.push({
+            workspacePath: item.workspacePath,
+            root: item.root,
+            kind: "trusted",
+            value: nextTrusted,
+          });
+        }
+      }
+      if (commands.length > 0) void load(commands);
     },
     setAutoFetch(value: boolean, confirm: () => Promise<boolean>) {
       if (pending || !target || !supportsAutoFetch || value === snapshot?.autoFetchDependencies)

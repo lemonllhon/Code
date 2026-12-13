@@ -1,16 +1,11 @@
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { Settings2, Wrench } from "lucide-react";
+import { CodeXml } from "lucide-react";
 import {
   findProjectDefinition,
   type LspWorkspaceStatus,
   type ProjectDefinition,
 } from "@lcode/shared";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip.js";
+import { Tooltip, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip.js";
 import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
 import { useOptionalTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
 import { setPendingSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
@@ -20,10 +15,12 @@ import {
 } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useBaseWorkspaceServices } from "@/shared/hooks/useWorkspaceServices.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { getPathLeaf } from "@/shared/lib/path.js";
 import { cn } from "@/shared/lib/utils.js";
+import { isToggleableMemberRow, SidebarLspHoverCard } from "./SidebarLspHoverCard.js";
 
 const SidebarLspContext = createContext<ReturnType<typeof useLspWorkspaceStatuses> | null>(null);
+
+export type SidebarLspVisualState = "running" | "authorized" | "partial" | "inactive";
 
 export function SidebarLspProvider({
   projects,
@@ -59,25 +56,6 @@ export function SidebarLspProvider({
   return <SidebarLspContext.Provider value={value}>{children}</SidebarLspContext.Provider>;
 }
 
-function runtimeLabel(status?: LspWorkspaceStatus) {
-  if (status?.running === true) return "settings.lsp.running";
-  if (status?.running !== false) return "settings.lsp.unknown";
-  if (status.enabled === false) return "settings.lsp.disabled";
-  return status.enabled && status.trusted ? "settings.lsp.standby" : "settings.lsp.notRunning";
-}
-
-type ToggleableMemberRow = {
-  member: ReturnType<typeof lspProjectMembers>[number];
-  status: LspWorkspaceStatus & { root: string; trusted: boolean };
-};
-
-function isToggleableMemberRow(row: {
-  member: ReturnType<typeof lspProjectMembers>[number];
-  status: LspWorkspaceStatus | undefined;
-}): row is ToggleableMemberRow {
-  return Boolean(!row.member.remote && row.status?.root && row.status.trusted !== undefined);
-}
-
 export function SidebarLspStatus({
   tab,
   project,
@@ -92,8 +70,6 @@ export function SidebarLspStatus({
   const { intl } = useLCodeIntl();
   const [open, setOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
-  // 原因：Radix Tooltip 默认在点击 Trigger 时立即收起浮层；
-  // 修复依据：单击侧栏语言服务器图标用于原地切换授权，抑制点击触发的瞬时收起以便用户实时看到状态翻转。
   const suppressTriggerCloseRef = useRef(false);
   const members = useMemo(() => lspProjectMembers(tab, project), [tab, project]);
   if (!context || !members.length) return null;
@@ -111,25 +87,31 @@ export function SidebarLspStatus({
   const anyActiveAuthorized = activeAuthorizedCount > 0;
   const allActiveAuthorized = hasLocalMember && activeAuthorizedCount === localRows.length;
   const toggleableRows = localRows.filter(isToggleableMemberRow);
-  const canToggle = Boolean(
-    hasLocalMember && settingService.updateLspSettings && toggleableRows.length > 0,
-  );
+  const canWriteSettings = Boolean(settingService.updateLspSettings);
+  const canToggle = Boolean(hasLocalMember && canWriteSettings && toggleableRows.length > 0);
   const currentlyAuthorized =
     toggleableRows.length > 0 &&
     toggleableRows.every(({ status }) => status.enabled === true && status.trusted === true);
 
-  const visualState: "running" | "authorized" | "inactive" = running
+  const visualState: SidebarLspVisualState = running
     ? "running"
-    : anyActiveAuthorized
+    : allActiveAuthorized
       ? "authorized"
-      : "inactive";
+      : anyActiveAuthorized
+        ? "partial"
+        : "inactive";
 
   const title = intl.formatMessage({ id: "settings.lsp.title" });
   const ariaLabel = running
     ? `${title} · ${intl.formatMessage({ id: "settings.lsp.running" })}`
-    : anyActiveAuthorized
-      ? `${title} · ${intl.formatMessage({ id: "settings.lsp.authorized" })}`
-      : title;
+    : visualState === "partial"
+      ? `${title} · ${intl.formatMessage(
+          { id: "settings.lsp.partialAuthorized" },
+          { active: activeAuthorizedCount, total: localRows.length },
+        )}`
+      : visualState === "authorized"
+        ? `${title} · ${intl.formatMessage({ id: "settings.lsp.authorized" })}`
+        : title;
 
   const openLspSettings = () => {
     if (!hasLocalMember) return;
@@ -187,37 +169,81 @@ export function SidebarLspStatus({
     }
   };
 
+  const toggleSingleMember = async (
+    workspacePath: string,
+    status: LspWorkspaceStatus & { root: string; trusted: boolean },
+    nextEnabled: boolean,
+  ) => {
+    const updateLspSettings = settingService.updateLspSettings;
+    if (!updateLspSettings || toggling) return;
+    setToggling(true);
+    try {
+      if (nextEnabled) {
+        if (status.enabled === false) {
+          await updateLspSettings({
+            workspacePath,
+            root: status.root,
+            kind: "enabled",
+            value: true,
+          });
+        }
+        if (!status.trusted) {
+          await updateLspSettings({
+            workspacePath,
+            root: status.root,
+            kind: "trusted",
+            value: true,
+          });
+        }
+      } else if (status.trusted) {
+        await updateLspSettings({
+          workspacePath,
+          root: status.root,
+          kind: "trusted",
+          value: false,
+        });
+      }
+    } finally {
+      setToggling(false);
+      context.refresh();
+    }
+  };
+
   const iconGraphic = (
     <>
-      <Wrench aria-hidden className="size-4">
-        <path d="M9 9 5 5H4L2 2l3 1 1 2m8 10 1-1a2 2 0 0 1 3 0l3.5 3.5a2.8 2.8 0 0 1-4 4L14 18a2 2 0 0 1 0-3Z" />
-      </Wrench>
-      {running ? (
+      <CodeXml aria-hidden className="size-3.5" strokeWidth={2} />
+      {visualState === "running" ? (
         <span
           aria-hidden
           className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full bg-success"
         />
-      ) : anyActiveAuthorized ? (
+      ) : visualState === "authorized" ? (
         <span
           aria-hidden
-          className={cn(
-            "absolute right-0.5 bottom-0.5 size-1.5 rounded-full",
-            allActiveAuthorized ? "bg-icon-blue" : "border border-icon-blue bg-sidebar",
-          )}
+          className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full bg-brand"
+        />
+      ) : visualState === "partial" ? (
+        <span
+          aria-hidden
+          className="absolute right-0.5 bottom-0.5 size-1.5 rounded-full border border-warning bg-sidebar"
         />
       ) : null}
     </>
   );
 
+  // 原因：固定 --color-icon-blue 亮蓝在素笺褐/落晖黄等暖色主题中严重违和，且两态着色无法体现多目录项目仅部分开启；
+  // 修复依据：全部采用随 8 套主题联动变化的语义色 token（running=success，authorized=brand+selected，partial=warning 虚线框，inactive=弱化前景色）。
   const triggerClassName = cn(
-    "relative -mx-1 flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+    "relative -mx-0.5 flex size-6 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
     !hasLocalMember && "cursor-help",
     toggling && "cursor-wait opacity-70",
     visualState === "running"
-      ? "bg-selected/70 text-success"
+      ? "bg-selected text-success ring-1 ring-inset ring-success/40 hover:bg-hover"
       : visualState === "authorized"
-        ? "bg-selected/60 text-icon-blue"
-        : "text-foreground-subtlest",
+        ? "bg-selected text-brand ring-1 ring-inset ring-border hover:bg-hover"
+        : visualState === "partial"
+          ? "border border-dashed border-warning/70 bg-surface/65 text-warning hover:bg-hover"
+          : "text-foreground-subtlest opacity-80 hover:bg-hover hover:text-foreground-subtle hover:opacity-100",
   );
 
   const markTriggerInteraction = () => {
@@ -227,7 +253,6 @@ export function SidebarLspStatus({
     }, 0);
   };
 
-  // 快速跨行时，上一行可滚动提示的指针过渡区不能拦住新一行的首次悬停。
   return (
     <TooltipProvider>
       <Tooltip
@@ -248,7 +273,6 @@ export function SidebarLspStatus({
               aria-busy={toggling || undefined}
               className={triggerClassName}
               onMouseDown={(event) => {
-                // 鼠标点击侧栏状态图标不应夺走聊天输入框焦点；键盘 Tab 仍正常聚焦。
                 event.preventDefault();
                 event.stopPropagation();
               }}
@@ -287,75 +311,22 @@ export function SidebarLspStatus({
             </span>
           )}
         </TooltipTrigger>
-        <TooltipContent
-          side="right"
-          align="start"
-          sideOffset={6}
-          collisionPadding={8}
-          className="max-h-[var(--radix-tooltip-content-available-height)] flex-col items-start gap-2 overflow-y-auto p-2.5 text-left"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => event.stopPropagation()}
-          onDoubleClick={(event) => event.stopPropagation()}
-        >
-          <div className="flex w-full items-center justify-between gap-3">
-            <span className="font-medium">{title}</span>
-            {hasLocalMember ? (
-              <button
-                type="button"
-                data-testid="sidebar-lsp-open-settings"
-                aria-label={intl.formatMessage({ id: "settings.lsp.openSettingsAria" })}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/80 bg-tooltip-tag px-2 py-0.5 text-ui-xs font-medium text-tooltip-foreground transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openLspSettings();
-                }}
-              >
-                <Settings2 aria-hidden className="size-3" />
-                <span>{intl.formatMessage({ id: "settings.lsp.openSettings" })}</span>
-              </button>
-            ) : null}
-          </div>
-          {rows.map(({ member, status }) => (
-            <div key={member.id} className="w-full min-w-0">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <span className="font-medium">
-                  {member.label || getPathLeaf(member.workspacePath)}
-                </span>
-                {member.remote ? (
-                  intl.formatMessage({ id: "settings.lsp.remoteMember" })
-                ) : (
-                  <span>
-                    {intl.formatMessage({
-                      id:
-                        status?.trusted === undefined
-                          ? "settings.lsp.unknownTrust"
-                          : status.trusted
-                            ? "settings.lsp.authorized"
-                            : "settings.lsp.untrusted",
-                    })}
-                    {" · "}
-                    {intl.formatMessage({ id: runtimeLabel(status) })}
-                    {status?.running && status.activeServers?.length ? (
-                      <span className="font-mono text-foreground-subtlest">
-                        {` (${status.activeServers.join(", ")})`}
-                      </span>
-                    ) : null}
-                  </span>
-                )}
-              </div>
-              <div className="font-mono">{status?.root ?? member.workspacePath}</div>
-            </div>
-          ))}
-          {canToggle ? (
-            <div className="w-full border-t border-border/60 pt-1.5 text-ui-xs text-tooltip-tag-foreground">
-              {intl.formatMessage({
-                id: currentlyAuthorized
-                  ? "settings.lsp.quickToggleDisableHint"
-                  : "settings.lsp.quickToggleEnableHint",
-              })}
-            </div>
-          ) : null}
-        </TooltipContent>
+        <SidebarLspHoverCard
+          title={title}
+          rows={rows}
+          localCount={localRows.length}
+          activeAuthorizedCount={activeAuthorizedCount}
+          hasLocalMember={hasLocalMember}
+          canToggle={canToggle}
+          canWriteSettings={canWriteSettings}
+          currentlyAuthorized={currentlyAuthorized}
+          toggling={toggling}
+          onToggleAll={() => void toggleProjectAuthorization()}
+          onToggleSingleMember={(workspacePath, status, nextEnabled) =>
+            void toggleSingleMember(workspacePath, status, nextEnabled)
+          }
+          onOpenSettings={openLspSettings}
+        />
       </Tooltip>
     </TooltipProvider>
   );

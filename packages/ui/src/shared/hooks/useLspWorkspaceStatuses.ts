@@ -51,6 +51,47 @@ export function useLspProjectMembers(tab?: WorkspaceTabState) {
   return lspProjectMembers(tab, project);
 }
 
+export interface LocalLspProjectGroup {
+  id: string;
+  name: string;
+  isCurrent: boolean;
+  members: ReturnType<typeof lspProjectMembers>;
+}
+
+export function useAllLocalLspProjects(currentTab?: WorkspaceTabState): LocalLspProjectGroup[] {
+  const base = useBaseWorkspaceServices();
+  const { settings } = useSettings(base);
+  if (!currentTab || !settings) return [];
+  const definitions: readonly ProjectDefinition[] =
+    settings.projectDefinitions?.projects ?? settings.localProjects ?? [];
+  const currentDefinition = findProjectDefinition(
+    definitions,
+    currentTab.workspacePath,
+    currentTab.workspaceIdentity,
+    currentTab.localProjectId,
+  );
+  const groups: LocalLspProjectGroup[] = [];
+  for (const project of definitions) {
+    if (project.archivedAt || project.workspaceIdentity?.trim()) continue;
+    const syntheticTab: WorkspaceTabState = {
+      id: `lsp-project:${project.id}`,
+      kind: "workspace",
+      workspacePath: project.primaryFolderPath,
+      label: project.name,
+      localProjectId: project.id,
+    };
+    const members = lspProjectMembers(syntheticTab, project);
+    if (!members.some((member) => !member.remote)) continue;
+    groups.push({
+      id: project.id,
+      name: project.name,
+      isCurrent: currentDefinition?.id === project.id,
+      members,
+    });
+  }
+  return groups.sort((left, right) => Number(right.isCurrent) - Number(left.isCurrent));
+}
+
 const empty: ReadonlyMap<string, LspWorkspaceStatus> = new Map();
 
 export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {

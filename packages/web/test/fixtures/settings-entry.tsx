@@ -60,11 +60,71 @@ if (lsp) {
   const root = "/fixture/canonical-workspace";
   const sdkPath = "/fixture/sdk";
   let sdkTrusted = false;
+  const extraPaths = new Map<string, boolean>([
+    ["/fixture/lcodeplugins", false],
+    ["/fixture/magpie", false],
+    ["/fixture/chromium", false],
+  ]);
   const baseSettings = services.settingService;
   services.settingService = {
     ...services.settingService,
     async get() {
       const original = await baseSettings.get();
+      if (params.has("multiProjects")) {
+        const projects = [
+          {
+            id: projectCombinationId("fixture"),
+            name: "Lcode",
+            revision: 1,
+            primaryFolderPath: origin,
+            sourceFolderPaths: [origin, sdkPath],
+          },
+          {
+            id: projectCombinationId("plugins"),
+            name: "插件",
+            revision: 1,
+            primaryFolderPath: "/fixture/lcodeplugins",
+            sourceFolderPaths: ["/fixture/lcodeplugins", origin, "/fixture/magpie"],
+            members: [
+              {
+                id: "m-plugins",
+                path: "/fixture/lcodeplugins",
+                enabled: true,
+                label: "lcodeplugins",
+                role: "",
+                description: "",
+              },
+              {
+                id: "m-zcode",
+                path: origin,
+                enabled: true,
+                label: "zcode-full",
+                role: "",
+                description: "",
+              },
+              {
+                id: "m-magpie",
+                path: "/fixture/magpie",
+                enabled: true,
+                label: "magpie",
+                role: "",
+                description: "",
+              },
+            ],
+          },
+          {
+            id: "proj-chromium",
+            name: "CompileChromium",
+            revision: 1,
+            primaryFolderPath: "/fixture/chromium",
+            sourceFolderPaths: ["/fixture/chromium"],
+          },
+        ];
+        return {
+          ...original,
+          projectDefinitions: { version: 1, projects },
+        };
+      }
       if (!params.has("combination")) return original;
       return {
         ...original,
@@ -80,13 +140,18 @@ if (lsp) {
     },
     async getLspWorkspaceStatuses({ workspacePaths }) {
       return workspacePaths.map((workspacePath) => {
-        if (workspacePath !== sdkPath && workspacePath !== origin)
+        if (workspacePath !== sdkPath && workspacePath !== origin && !extraPaths.has(workspacePath))
           throw new Error("outside project");
         return {
           workspacePath,
-          root: workspacePath === origin ? root : sdkPath,
+          root: workspacePath === origin ? root : workspacePath,
           enabled,
-          trusted: workspacePath === origin ? trusted : sdkTrusted,
+          trusted:
+            workspacePath === origin
+              ? trusted
+              : workspacePath === sdkPath
+                ? sdkTrusted
+                : Boolean(extraPaths.get(workspacePath)),
           running: false,
         };
       });
@@ -163,6 +228,21 @@ if (lsp) {
         request.root === sdkPath
       ) {
         sdkTrusted = request.value;
+        return;
+      }
+      if (
+        request.kind === "trusted" &&
+        extraPaths.has(request.workspacePath) &&
+        request.root === request.workspacePath
+      ) {
+        extraPaths.set(request.workspacePath, request.value);
+        return;
+      }
+      if (
+        request.kind === "enabled" &&
+        (request.workspacePath === sdkPath || extraPaths.has(request.workspacePath))
+      ) {
+        enabled = request.value;
         return;
       }
       if (request.root !== root || request.workspacePath !== origin) throw new Error("wrong root");

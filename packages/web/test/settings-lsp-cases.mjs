@@ -79,6 +79,23 @@ export async function runLspSettingsCases(t) {
   await button(members, "撤销授权").nth(1).waitFor();
   assert.equal(await updates(members), 1);
   assert.equal(await members.getByRole("combobox").count(), 0);
+
+  // Multi-project overview: shared directory badge, partial count (1/3), per-folder switch & whole-project batch toggle
+  const multi = await open("combination&multiProjects&ready");
+  const overview = multi.getByTestId("lsp-projects-overview");
+  await overview.waitFor();
+  const pluginsCard = overview.getByTestId("lsp-project-card-project-combination:plugins");
+  const chromiumCard = overview.getByTestId("lsp-project-card-proj-chromium");
+  await pluginsCard.getByText(/部分开启 \(1\/3\)/).waitFor();
+  await pluginsCard.getByText("多项目共用").waitFor();
+  await chromiumCard.getByText(/0\/1 已开启/).waitFor();
+  await pluginsCard.getByTestId("lsp-project-member-project-combination:plugins-m-plugins").click();
+  await pluginsCard.getByText(/部分开启 \(2\/3\)/).waitFor();
+  await chromiumCard.getByTestId("lsp-project-batch-proj-chromium").click();
+  await chromiumCard.getByText(/1\/1 已开启/).waitFor();
+  await chromiumCard.getByTestId("lsp-project-batch-proj-chromium").click();
+  await chromiumCard.getByText(/0\/1 已开启/).waitFor();
+  await checkWidth(multi);
   for (const english of [false, true]) {
     const panel = await open(english ? "fail&holdInstall" : "combination&holdInstall", english);
     const refresh = button(panel, english ? "Refresh" : "刷新");

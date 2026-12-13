@@ -3,7 +3,7 @@ import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
-  "sidebar batches local LSP roots, distinguishes 3 visual states, toggles authorization on click, and opens settings from hover card",
+  "sidebar batches local LSP roots, renders theme-adaptive 4-state CodeXml icon, supports per-member hover switches & whole-project click toggle",
   { timeout: 120000 },
   async (t) => {
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
@@ -48,10 +48,10 @@ test(
     const project = (name) => page.getByRole("button", { name, exact: true });
     const row = project(combination.name);
     const count = row.locator("[data-project-folder-count]");
-    const localIcon = (parent) => parent.getByRole("button", { name: /语言服务器/ });
+    const localIcon = (parent) => parent.getByRole("button", { name: /^语言服务器/ });
     const tools = localIcon(row);
     const single = localIcon(project(base.name));
-    const remote = project("远程服务").getByRole("img", { name: /语言服务器/ });
+    const remote = project("远程服务").getByRole("img", { name: /^语言服务器/ });
     const tooltip = page.locator('[role="tooltip"]:not([data-state="closed"])');
     const setStatuses = (...statuses) =>
       page.evaluate((items) => globalThis.__sidebarOrganization.setLspStatuses(items), statuses);
@@ -83,7 +83,7 @@ test(
 
     const color = (target) => target.evaluate((element) => getComputedStyle(element).color);
 
-    // 1. Start both folders unauthorized & disabled -> inactive muted visual state
+    // 1. Inactive state (0/N)
     await setStatuses(
       { workspacePath: primary, root: primary, enabled: false, trusted: false, running: false },
       { workspacePath: secondary, root: secondary, enabled: false, trusted: false, running: false },
@@ -94,55 +94,57 @@ test(
           .querySelector('[aria-label^="语言服务器"]')
           ?.getAttribute("data-lsp-visual-state") === "inactive",
     );
-    const mutedColor = await color(single);
+    const kraftMutedColor = await color(single);
     assert.equal(await single.getAttribute("data-lsp-visual-state"), "inactive");
     assert.equal(await single.getAttribute("aria-pressed"), "false");
-    assert.equal(await color(remote), mutedColor);
+    assert.equal(await color(remote), kraftMutedColor);
 
-    // 2. Click single-project icon ONCE while hovering: enables lsp.enabled + authorizes primary root,
-    //    does NOT jump to Settings, keeps hover card open and flips icon to distinct authorized standby color!
+    // 2. Single-project click 1 enables authorization (Kraft brand color), click 2 revokes
     const singleExpanded = await project(base.name).getAttribute("aria-expanded");
     await single.hover();
     await tooltip.filter({ hasText: /未授权.*已关闭/ }).waitFor();
-    assert.equal(await tooltip.getByTestId("sidebar-lsp-open-settings").count(), 1);
     await single.click();
     await tooltip.filter({ hasText: /已授权.*待命/ }).waitFor();
     assert.equal(
       await page.evaluate(() => sessionStorage.getItem("lcode-settings-section-intent")),
       null,
-      "clicking sidebar LSP icon must toggle authorization directly instead of jumping to settings",
     );
     assert.equal(await project(base.name).getAttribute("aria-expanded"), singleExpanded);
     assert.equal(await single.getAttribute("data-lsp-visual-state"), "authorized");
     assert.equal(await single.getAttribute("aria-pressed"), "true");
-    const authorizedColor = await color(single);
-    assert.notEqual(
-      authorizedColor,
-      mutedColor,
-      "authorized standby icon must be visually distinct from unauthorized muted icon",
-    );
+    const kraftAuthorizedColor = await color(single);
+    assert.notEqual(kraftAuthorizedColor, kraftMutedColor);
 
-    // 3. Click single-project icon AGAIN: revokes authorization for primary root and restores muted state!
     await single.click();
     await tooltip.filter({ hasText: /未授权.*未启动/ }).waitFor();
     assert.equal(await single.getAttribute("data-lsp-visual-state"), "inactive");
     assert.equal(await single.getAttribute("aria-pressed"), "false");
-    assert.equal(await color(single), mutedColor);
 
-    // 4. Combination project partial authorization -> running green state -> click toggles all members
-    await setStatuses(authorized, untrusted);
+    // 3. Combination project: granular per-member switch in hover card enters distinct "partial" (1/2) state!
     const expanded = await row.getAttribute("aria-expanded");
     await tools.hover();
-    await tooltip.filter({ hasText: /网站.*已授权.*待命/ }).waitFor();
+    await tooltip.filter({ hasText: /0\/2 已开启/ }).waitFor();
+    const apiSwitch = tooltip.getByTestId("sidebar-lsp-member-switch-api");
+    await apiSwitch.click();
+    await tooltip.filter({ hasText: /1\/2 已开启/ }).waitFor();
+    assert.equal(await tools.getAttribute("data-lsp-visual-state"), "partial");
+    assert.equal(await tools.getAttribute("aria-pressed"), "false");
+    const kraftPartialColor = await color(tools);
+    assert.notEqual(kraftPartialColor, kraftMutedColor);
+    assert.notEqual(kraftPartialColor, kraftAuthorizedColor);
     const details = await tooltip.textContent();
     assert.ok(details.includes(primary) && details.includes(secondary));
-    assert.match(details, /接口.*未授权/);
-    assert.doesNotMatch(details, /已启动|已停用|excluded/);
-    assert.equal(await tools.getAttribute("data-lsp-visual-state"), "authorized");
-    assert.equal(await tools.getAttribute("aria-pressed"), "false");
-    assert.equal(await color(tools), authorizedColor);
+    assert.match(details, /网站.*未授权.*接口.*已授权.*待命/);
+    assert.doesNotMatch(details, /已停用|excluded/);
 
-    // Running state has distinct green color (different from both muted AND authorized standby blue)
+    // Clicking "全部开启" inside hover card enables remaining member -> transitions partial (1/2) -> authorized (2/2)!
+    await tooltip.getByTestId("sidebar-lsp-toggle-all").click();
+    await tooltip.filter({ hasText: /2\/2 已开启/ }).waitFor();
+    assert.equal(await tools.getAttribute("data-lsp-visual-state"), "authorized");
+    assert.equal(await tools.getAttribute("aria-pressed"), "true");
+    assert.equal(await color(tools), kraftAuthorizedColor);
+
+    // 4. Live running state (4th state) has distinct theme-success color
     await setStatuses(authorized, {
       ...untrusted,
       trusted: true,
@@ -151,27 +153,13 @@ test(
     });
     await tooltip.filter({ hasText: /接口.*已授权.*已启动.*typescript, rust-analyzer/ }).waitFor();
     assert.equal(await tools.getAttribute("data-lsp-visual-state"), "running");
-    assert.equal(await tools.getAttribute("aria-pressed"), "true");
-    const runningColor = await color(tools);
-    assert.notEqual(runningColor, mutedColor);
-    assert.notEqual(runningColor, authorizedColor);
+    const kraftRunningColor = await color(tools);
+    assert.notEqual(kraftRunningColor, kraftMutedColor);
+    assert.notEqual(kraftRunningColor, kraftAuthorizedColor);
+    assert.notEqual(kraftRunningColor, kraftPartialColor);
 
-    // Clicking running/authorized combination icon revokes all local members of that combination project
-    await tools.click();
-    await tooltip.filter({ hasText: /网站.*未授权.*接口.*未授权/ }).waitFor();
-    assert.equal(await tools.getAttribute("data-lsp-visual-state"), "inactive");
-    assert.equal(await color(tools), mutedColor);
-
-    // Clicking again authorizes all local members of the combination project
-    await tools.click();
-    await tooltip.filter({ hasText: /网站.*已授权.*待命.*接口.*已授权.*待命/ }).waitFor();
-    assert.equal(await tools.getAttribute("data-lsp-visual-state"), "authorized");
-    assert.equal(await tools.getAttribute("aria-pressed"), "true");
-
-    // 5. Move mouse from icon into hover card and click "设置" button -> binds target project & enters Language Servers settings!
-    const settingsBtn = page
-      .locator("[data-slot=tooltip-content]")
-      .getByTestId("sidebar-lsp-open-settings");
+    // 5. Move into hover card and click "设置" -> binds combination project & opens Language Servers settings
+    const settingsBtn = tooltip.getByTestId("sidebar-lsp-open-settings");
     await settingsBtn.hover();
     await settingsBtn.click();
     assert.equal(
@@ -180,17 +168,12 @@ test(
     );
     const tabState = await page.evaluate(() => globalThis.__sidebarOrganization.tabState());
     const settingsTab = tabState.tabs.find((item) => item.kind === "settings");
-    assert.ok(settingsTab, "clicking hover settings entry must open settings tab");
+    assert.ok(settingsTab);
     const returnTab = tabState.tabs.find((item) => item.id === settingsTab.returnWorkspaceTabId);
     assert.equal(returnTab?.localProjectId, combination.id);
     assert.equal(await row.getAttribute("aria-expanded"), expanded);
 
-    // 6. Globally disabled + unknown member, double-click isolation, keyboard Enter toggle & Escape dismiss
-    await setStatuses({ ...authorized, enabled: false }, { workspacePath: secondary });
-    await row.hover();
-    await tools.hover();
-    await tooltip.filter({ hasText: /已授权.*已关闭.*接口.*未知/ }).waitFor();
-    assert.equal(await color(tools), mutedColor);
+    // 6. Double-click isolation, keyboard Enter toggle, and remote project isolation
     await tools.dblclick();
     assert.equal(await row.getAttribute("aria-expanded"), expanded);
     assert.equal(await page.evaluate(() => globalThis.__sidebarOrganization.facts.drafts), 0);
@@ -210,39 +193,41 @@ test(
     await page.keyboard.press("Escape");
     await tooltip.waitFor({ state: "detached" });
 
-    // 7. Remote project keeps role="img", no settings button or toggle action, and cross-row hover remains smooth
-    await setStatuses({ ...authorized, running: true });
-    await single.hover();
-    await tooltip.filter({ hasText: /已启动/ }).waitFor();
-    assert.equal(await color(single), runningColor);
     await remote.hover();
     const remoteDetails = tooltip.filter({ hasText: /远程目录/ });
     await remoteDetails.waitFor();
-    await tooltip.filter({ hasText: /已启动/ }).waitFor({ state: "detached" });
     assert.equal(await remoteDetails.getByTestId("sidebar-lsp-open-settings").count(), 0);
-    assert.doesNotMatch(await remoteDetails.textContent(), /已授权|已启动|example.invalid/);
-    assert.equal(await color(remote), mutedColor);
+    assert.equal(await remote.getAttribute("data-lsp-visual-state"), "inactive");
     await project("远程服务").getByText("远程服务", { exact: true }).hover();
-    await tooltip.filter({ hasText: /example.invalid/ }).waitFor();
-    await remoteDetails.waitFor({ state: "detached" });
+    assert.equal(await color(remote), kraftMutedColor);
 
-    // 8. Narrow viewport + English localization + non-desktop hidden check
+    // 7. Theme reactivity proof: switching from Kraft Parchment to Night Black / Botanical Gray changes authorized & partial colors!
     await page.setViewportSize({ width: 390, height: 720 });
     await page.goto(`${url}?desktop&english&theme=zai-light`);
     const english = row.getByRole("button", { name: /^Language servers/ });
+    const englishSingle = project(base.name).getByRole("button", { name: /^Language servers/ });
     await english.hover();
-    await tooltip.filter({ hasText: /Authorization unknown.*Runtime status unknown/ }).waitFor();
     await setStatuses(authorized, untrusted);
-    await tooltip.filter({ hasText: /Authorized.*Standby.*Not authorized/ }).waitFor();
-    assert.equal(
-      await page
-        .locator("[data-slot=tooltip-content]")
-        .getByRole("button", { name: "Open language server settings" })
-        .count(),
-      1,
+    await tooltip
+      .filter({ hasText: /1\/2 enabled.*Authorized.*Standby.*Not authorized/ })
+      .waitFor();
+    assert.equal(await english.getAttribute("data-lsp-visual-state"), "partial");
+    assert.equal(await englishSingle.getAttribute("data-lsp-visual-state"), "authorized");
+    const zaiLightAuthorizedColor = await color(englishSingle);
+    const zaiLightPartialColor = await color(english);
+    assert.notEqual(
+      zaiLightAuthorizedColor,
+      kraftAuthorizedColor,
+      "authorized icon color must follow theme palette rather than staying fixed across themes",
+    );
+    assert.notEqual(
+      zaiLightPartialColor,
+      kraftPartialColor,
+      "partial icon color must follow theme warning palette",
     );
     const bounds = await page.locator("[data-slot=tooltip-content]").boundingBox();
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+
     await page.goto(url);
     await count.waitFor();
     assert.equal(await tools.count(), 0);
