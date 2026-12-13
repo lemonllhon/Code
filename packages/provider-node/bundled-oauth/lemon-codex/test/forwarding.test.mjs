@@ -262,3 +262,92 @@ test("service switches cannot reuse another service's response", async (t) => {
   );
   assert.equal(requests("AddUserMessage").length, 1);
 });
+
+test("unaliased LCode host tools always receive post-permissions writable developerInstructions without cloud sandbox flags", async (t) => {
+  const hostTools = [
+    { type: "function", name: "Read", description: "Read file", parameters: { type: "object" } },
+    { type: "function", name: "Edit", description: "Edit file", parameters: { type: "object" } },
+    { type: "function", name: "Write", description: "Write file", parameters: { type: "object" } },
+    { type: "function", name: "Bash", description: "Run command", parameters: { type: "object" } },
+    {
+      type: "function",
+      name: "BashBatch",
+      description: "Run batch commands",
+      parameters: { type: "object" },
+    },
+  ];
+
+  for (const [label, body] of [
+    [
+      "system instructions",
+      {
+        instructions: "You are LCode host agent.",
+        tools: hostTools,
+        input: [{ role: "user", content: "update src/index.ts" }],
+      },
+    ],
+    [
+      "developer-role primary prompt (@ai-sdk/openai reasoning mode)",
+      {
+        tools: hostTools,
+        input: [
+          { role: "developer", content: "You are LCode host agent." },
+          { role: "user", content: "update src/index.ts" },
+        ],
+      },
+    ],
+    [
+      "minimal tool request without system or developer prompt",
+      {
+        tools: hostTools,
+        input: "update src/index.ts",
+      },
+    ],
+  ]) {
+    const { send, requests } = fixture(t);
+    const res = await send(body);
+    assert.equal(res.status, 200, label);
+    const prewarm = requests("Prewarm").at(-1);
+    assert.ok(prewarm, label);
+    assert.equal(prewarm.sandbox, undefined, label);
+    assert.equal(prewarm.approvalPolicy, undefined, label);
+    assert.ok(
+      typeof prewarm.baseInstructions === "string" && prewarm.baseInstructions.length > 0,
+      label,
+    );
+    assert.ok(
+      typeof prewarm.developerInstructions === "string" && prewarm.developerInstructions.length > 0,
+      `${label}: developerInstructions must remain populated after cloud permissions header`,
+    );
+    assert.equal(
+      prewarm.baseInstructions.includes("CRITICAL CLIENT HOST DYNAMIC TOOLS"),
+      false,
+      `${label}: host routing override must not be duplicated into baseInstructions`,
+    );
+    assert.match(prewarm.developerInstructions, /`Edit`, `Write`, `Bash`, `BashBatch`/);
+    assert.match(prewarm.developerInstructions, /sandbox_mode: read-only/);
+    assert.match(prewarm.developerInstructions, /Plan mode is active/);
+
+    const registered = prewarm.dynamicTools.values.map((entry) => entry.function);
+    const readTool = registered.find((fn) => fn.name === "Read");
+    assert.equal(readTool.description, "Read file");
+    for (const writableName of ["Edit", "Write", "Bash", "BashBatch"]) {
+      const fn = registered.find((entry) => entry.name === writableName);
+      assert.ok(fn, `${label}: expected ${writableName}`);
+      assert.match(fn.description, /^\[HOST-GOVERNED LOCAL TOOL - writable\/executable/);
+    }
+  }
+
+  // Pure read-only subagent toolset (e.g. Explore without Edit/Write/Bash) must not advertise absent tools.
+  const { send: sendReadOnly, requests: roRequests } = fixture(t);
+  const roRes = await sendReadOnly({
+    tools: [
+      { type: "function", name: "Read", description: "Read", parameters: { type: "object" } },
+    ],
+    input: "inspect files",
+  });
+  assert.equal(roRes.status, 200);
+  const roPrewarm = roRequests("Prewarm").at(-1);
+  assert.ok(roPrewarm.developerInstructions);
+  assert.doesNotMatch(roPrewarm.developerInstructions, /`Edit`|`Write`|`Bash`/);
+});

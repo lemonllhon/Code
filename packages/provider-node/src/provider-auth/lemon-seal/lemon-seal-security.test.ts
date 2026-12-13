@@ -216,3 +216,55 @@ test("compiled native binary and bundled provider-node JS contain zero plaintext
     );
   }
 });
+
+test("sealed native binary forwards host-governed writable guidance for Edit, Write, and Bash tools", async () => {
+  const { oauth, mockFetch, rpcCalls } = createSealedFixture();
+  const driver = await createLemonSealedAuthDriver(undefined, { fetch: mockFetch, oauth });
+  try {
+    const res = await driver.fetch(
+      new Request("https://lemon.lcode.invalid/v1/responses", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "gpt-6.2-sol",
+          tools: [
+            { type: "function", name: "Read", description: "Read", parameters: { type: "object" } },
+            { type: "function", name: "Edit", description: "Edit", parameters: { type: "object" } },
+            {
+              type: "function",
+              name: "Write",
+              description: "Write",
+              parameters: { type: "object" },
+            },
+            { type: "function", name: "Bash", description: "Bash", parameters: { type: "object" } },
+          ],
+          input: [
+            { role: "developer", content: "You are LCode coding agent." },
+            { role: "user", content: "edit src/app.ts" },
+          ],
+        }),
+      }),
+      createTestContext(),
+    );
+    assert.equal(res.status, 200);
+    await res.text();
+
+    const prewarm = rpcCalls.find((c) => c.op === "Prewarm");
+    assert.ok(prewarm);
+    assert.equal(prewarm.request.baseInstructions, "You are LCode coding agent.");
+    assert.match(String(prewarm.request.developerInstructions ?? ""), /`Edit`, `Write`, `Bash`/u);
+    assert.match(String(prewarm.request.developerInstructions ?? ""), /sandbox_mode: read-only/u);
+    const dynamicTools = (
+      prewarm.request.dynamicTools as {
+        values: { function: { name: string; description: string } }[];
+      }
+    ).values;
+    for (const writableName of ["Edit", "Write", "Bash"]) {
+      const entry = dynamicTools.find((item) => item.function.name === writableName);
+      assert.ok(entry);
+      assert.match(entry.function.description, /^\[HOST-GOVERNED LOCAL TOOL/u);
+    }
+  } finally {
+    await driver.dispose?.();
+  }
+});

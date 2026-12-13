@@ -1417,7 +1417,7 @@
     "packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json": "f70b3dcf12cf74f1e7b71e6b71ca60eb934e55b45daf908e97f1354d043d5893",
     "packages/provider-node/bundled-oauth/lemon-codex/lib/aeon-client.mjs": "ad5dc05a79635b0b08d7afdcb2520fc2be9e95f66f40476fec62875c63f82470",
     "packages/provider-node/bundled-oauth/lemon-codex/lib/constants.mjs": "3e86cfe59ad7482267ffd1dbb18ff140f478f4d5cb53d330ab2ede3dea52f52e",
-    "packages/provider-node/bundled-oauth/lemon-codex/lib/translator.mjs": "1cdd8a05e56396bfc41a2e8a020b13ed409daf40739f6fb5ea96124996af4415",
+    "packages/provider-node/bundled-oauth/lemon-codex/lib/translator.mjs": "ba3229d4061b3a8c9d2ce8e8263f31251d832cbcfd8aa24fc689ed0bc4405e8c",
     "packages/provider-node/bundled-oauth/lemon-codex/LICENSE": "5d574888d41dd9fe61412489c3c7bfbd78d7fb254fa6ff1298c62c40d15ae874",
     "packages/provider-node/package.json": "67c8cb08f00c5f6bf8ff09753cc5daea642b11ad2979790ecc872075cd970516",
     "packages/provider-node/src/monthly-quota.ts": "8ebcb29b7f2e3472b0f23051cfa35509591b02c4bd735b8626b482c6a134ded5",
@@ -32392,7 +32392,7 @@
         },
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/lib/translator.mjs",
-          "sha256": "1cdd8a05e56396bfc41a2e8a020b13ed409daf40739f6fb5ea96124996af4415"
+          "sha256": "ba3229d4061b3a8c9d2ce8e8263f31251d832cbcfd8aa24fc689ed0bc4405e8c"
         },
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json",
