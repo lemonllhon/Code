@@ -244,6 +244,7 @@ export interface FileSystemSearchFilesResult {
   numFiles: number;
   truncated: boolean;
   incompleteReason?: "timeout" | "output_limit" | "candidate_limit";
+  backend?: "execd-vfs" | "ripgrep" | "worker";
 }
 
 export type FileSystemTextSearchOutputMode = "content" | "files_with_matches" | "count";
@@ -288,6 +289,7 @@ export interface FileSystemSearchTextResult {
   appliedOffset?: number;
   incompleteReason?: "timeout" | "output_limit" | "candidate_limit" | "partial_io";
   maxFileSizeBytes?: number;
+  backend?: "execd-vfs" | "ripgrep" | "worker";
 }
 
 export interface FileSystemOperationOptions {

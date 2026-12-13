@@ -17,6 +17,7 @@ import {
 import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { rethrowSearchTargetError } from "./file-target-recovery.js";
+import { attachToolExecutionTelemetry } from "./tool-perf.js";
 
 const DEFAULT_GLOB_RESULTS = 30;
 const MAX_GLOB_MODEL_BYTES = 100_000;
@@ -82,7 +83,7 @@ const globHandler: ToolHandler = async (input, context) => {
     toDisplayPath(filePath, context.workingDirectory),
   );
 
-  return {
+  const output = {
     appliedLimit: limit,
     appliedOffset: offset,
     durationMs: result.durationMs,
@@ -91,6 +92,10 @@ const globHandler: ToolHandler = async (input, context) => {
     truncated: result.truncated,
     ...(result.incompleteReason ? { incompleteReason: result.incompleteReason } : {}),
   } satisfies GlobOutput;
+  return attachToolExecutionTelemetry(
+    output,
+    result.backend ? { backend: result.backend } : undefined,
+  );
 };
 
 export const globToolEntry: ToolEntry = {

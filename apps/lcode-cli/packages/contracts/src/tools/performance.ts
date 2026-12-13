@@ -11,11 +11,20 @@ export const ToolCommandStatusSchema = z.enum([
 
 export type ToolCommandStatus = z.infer<typeof ToolCommandStatusSchema>;
 
-export const ExecutionEngineTelemetrySchema = z.enum([
+export const ExecutionEngineTelemetrySchema = z.enum(["execd-builtin", "execd-external", "node"]);
+
+export const ToolBackendTelemetrySchema = z.enum([
+  "execd-vfs",
+  "execd-native",
   "execd-builtin",
   "execd-external",
   "node",
+  "ripgrep",
+  "worker",
+  "ts-fallback",
 ]);
+
+export type ToolBackendTelemetry = z.infer<typeof ToolBackendTelemetrySchema>;
 
 export const CommandExecutionTelemetrySchema = z
   .object({
@@ -100,6 +109,7 @@ export const ToolExecutionTelemetrySchema = z
   .object({
     totalMs: z.number().int().nonnegative().optional(),
     permissionWaitMs: z.number().int().nonnegative().optional(),
+    backend: ToolBackendTelemetrySchema.optional(),
     detail: ToolExecutionTelemetryDetailSchema.optional(),
   })
   .strict();

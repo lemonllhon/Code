@@ -19,6 +19,7 @@ import {
 import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { rethrowSearchTargetError } from "./file-target-recovery.js";
+import { attachToolExecutionTelemetry } from "./tool-perf.js";
 
 const MAX_GREP_MODEL_BYTES = 20_000;
 const DEFAULT_GREP_TIMEOUT_MS = 30_000;
@@ -130,7 +131,10 @@ const grepHandler: ToolHandler = async (input, context) => {
     if (!result.incompleteReason) output.numMatches = result.numMatches;
   }
 
-  return output;
+  return attachToolExecutionTelemetry(
+    output,
+    result.backend ? { backend: result.backend } : undefined,
+  );
 };
 
 export const grepToolEntry: ToolEntry = {

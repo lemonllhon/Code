@@ -99,6 +99,8 @@ function toToolPerformanceFact(
     ...(command?.name !== undefined ? { commandName: command.name } : {}),
     ...(command?.count !== undefined ? { commandCount: command.count } : {}),
     ...(command?.status !== undefined ? { commandStatus: command.status } : {}),
+    ...(command?.engine !== undefined ? { commandEngine: command.engine } : {}),
+    ...(perf.backend !== undefined ? { toolBackend: perf.backend } : {}),
     ...(filesystem?.readMs !== undefined ? { fsReadMs: filesystem.readMs } : {}),
     ...(filesystem?.writeMs !== undefined ? { fsWriteMs: filesystem.writeMs } : {}),
     ...(filesystem?.fileCount !== undefined ? { fileCount: filesystem.fileCount } : {}),

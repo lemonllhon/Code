@@ -159,7 +159,8 @@ export class NodeFileSystemAdapter implements FileSystemPort {
       const native = await trySearchFilesViaNativeVfs(this.options.nativeSearch, request, options);
       if (native) return native;
     }
-    return searchFiles(request, options);
+    const fallback = await searchFiles(request, options);
+    return { ...fallback, backend: fallback.backend ?? "ripgrep" };
   }
 
   async listDirectory(
@@ -216,7 +217,8 @@ export class NodeFileSystemAdapter implements FileSystemPort {
         );
         if (native) return native;
       }
-      return await searchTextWithRipgrep(normalizedRequest, options?.signal);
+      const fallback = await searchTextWithRipgrep(normalizedRequest, options?.signal);
+      return { ...fallback, backend: fallback.backend ?? "ripgrep" };
     } catch (error) {
       throw toFileSystemError(error, path);
     }

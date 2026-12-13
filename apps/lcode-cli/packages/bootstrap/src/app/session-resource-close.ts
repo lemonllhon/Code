@@ -3,6 +3,7 @@ import { isClosableSessionStore } from "./session-store.js";
 import type { CreateSessionFacadeDeps } from "./session-facade-types.js";
 
 const DEFAULT_SESSION_RESOURCE_CLOSE_TIMEOUT_MS = 6_000;
+const EXECD_STATS_CLOSE_TIMEOUT_MS = 150;
 const MEMORY_EXTRACTION_DRAIN_MS = 60_000;
 const SESSION_STORE_RESOURCE = "session_store";
 type SessionCloseDeps = Pick<
@@ -98,7 +99,12 @@ async function closeResources(
     [
       "execution",
       deps.ownsExecutionPort && deps.executionPort.close
-        ? () => deps.executionPort.close?.()
+        ? async () => {
+            if (deps.executionPort.getDaemonStats) {
+              await logExecdSessionStats(deps.executionPort, deps.logger);
+            }
+            await deps.executionPort.close?.();
+          }
         : undefined,
     ],
     ["mcp", deps.ownsMcpPort && deps.mcpPort ? () => deps.mcpPort?.close() : undefined],
@@ -164,4 +170,46 @@ async function withinDeadline(
   if (name === "lsp" && outcome.type === "pending")
     return { type: "failed", error: new Error("LSP shutdown is still pending") };
   return outcome;
+}
+
+async function logExecdSessionStats(
+  executionPort: SessionCloseDeps["executionPort"],
+  logger: Logger,
+): Promise<void> {
+  const getDaemonStats = executionPort.getDaemonStats;
+  if (!getDaemonStats) return;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const stats = await Promise.race([
+      Promise.resolve()
+        .then(() => getDaemonStats.call(executionPort, { signal: controller.signal }))
+        .catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(undefined);
+        }, EXECD_STATS_CLOSE_TIMEOUT_MS);
+        timer.unref?.();
+      }),
+    ]);
+    if (!stats) return;
+    const totalRuns =
+      stats.builtinRuns +
+      stats.hybridPrefixRuns +
+      stats.externalRuns +
+      stats.batchRuns +
+      stats.outlineRuns +
+      stats.symbolSearchRuns +
+      stats.vfsGlobRuns +
+      stats.vfsGrepRuns;
+    if (totalRuns === 0) return;
+    logger.info("lcode-execd session stats", {
+      event: "execd.session.stats",
+      module: "bootstrap.app",
+      ...stats,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

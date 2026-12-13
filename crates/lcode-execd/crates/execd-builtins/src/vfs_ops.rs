@@ -1,12 +1,12 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use execd_os::CancelToken;
 use execd_protocol::{VfsGrepEntry, VfsGrepOutputMode, VfsGrepSubmatch};
 use execd_vfs::{
-    decode_bytes_with_encoding, is_probably_binary, normalize_key_path, TreeFileRecord,
-    WorkspaceCache,
+    decode_bytes_cow, is_probably_binary, normalize_key_path, TreeFileRecord, WorkspaceCache,
 };
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::{Regex, RegexBuilder};
@@ -506,95 +506,343 @@ pub fn execute_vfs_grep(
         .max_candidates
         .unwrap_or(DEFAULT_MAX_CANDIDATES)
         .max(1);
+
+    let allow_whole_file_precheck = !params.multiline
+        && !trimmed_pattern.contains(r"\A")
+        && !trimmed_pattern.contains(r"\z")
+        && !trimmed_pattern.contains(r"\Z")
+        && !trimmed_pattern.contains("-m");
+    let precheck_lf = if allow_whole_file_precheck {
+        RegexBuilder::new(trimmed_pattern)
+            .case_insensitive(params.ignore_case)
+            .multi_line(true)
+            .dot_matches_new_line(false)
+            .size_limit(REGEX_SIZE_LIMIT_BYTES)
+            .dfa_size_limit(REGEX_DFA_SIZE_LIMIT_BYTES)
+            .build()
+            .ok()
+    } else {
+        None
+    };
+    let precheck_crlf = if allow_whole_file_precheck {
+        RegexBuilder::new(trimmed_pattern)
+            .case_insensitive(params.ignore_case)
+            .multi_line(true)
+            .crlf(true)
+            .dot_matches_new_line(false)
+            .size_limit(REGEX_SIZE_LIMIT_BYTES)
+            .dfa_size_limit(REGEX_DFA_SIZE_LIMIT_BYTES)
+            .build()
+            .ok()
+    } else {
+        None
+    };
+    let precheck = LinePrecheck {
+        lf: precheck_lf.as_ref(),
+        crlf: precheck_crlf.as_ref(),
+    };
+
     let mut matched_files_with_mtime: Vec<(u128, String)> = Vec::new();
     let mut entries: Vec<VfsGrepEntry> = Vec::new();
     let mut num_matches = 0usize;
     let mut candidate_limited = false;
 
-    for (idx, rec) in records.iter().enumerate() {
-        if (idx & 127) == 0 && cancel.is_cancelled() {
-            return grep_err("cancelled", "Grep search cancelled");
-        }
-        if !is_single_file && rec.size > max_file_size {
-            continue;
-        }
-        let rel = relative_posix(&clean_filter_root, &filter_root, &rec.path);
-        if !type_filter.is_match(&rel) || !glob_filter.is_match(&rel) {
-            continue;
-        }
-
+    if is_single_file {
+        let rec = &records[0];
         let bytes = match cache.read_file_bytes_io(&rec.path) {
             Ok(bytes) => bytes,
-            Err(error) if is_single_file => {
+            Err(error) => {
                 return grep_err(classify_io_error(&error), &error.to_string());
             }
-            Err(_) => {
-                partial_io = true;
-                continue;
-            }
         };
-        if is_probably_binary(&bytes) {
-            continue;
-        }
-        let Ok(text) = decode_bytes_with_encoding(&bytes, None) else {
-            continue;
-        };
-
-        let display_path = if is_single_file {
-            requested_path.to_string_lossy().into_owned()
-        } else {
-            reconstruct_caller_path(&requested_path, &clean_filter_root, &rec.path)
-                .to_string_lossy()
-                .into_owned()
-        };
-
-        let file_hit = if params.multiline {
-            scan_file_multiline(
-                &text,
-                &regex,
-                &display_path,
-                &params,
-                max_candidates,
-                &mut entries,
-                &mut candidate_limited,
-            )
-        } else {
-            scan_file_lines(
-                &text,
-                &regex,
-                &display_path,
-                &params,
-                max_candidates,
-                &mut entries,
-                &mut candidate_limited,
-            )
-        };
-
-        if file_hit > 0 {
-            num_matches += file_hit;
-            if matched_files_with_mtime.len() < max_candidates {
-                matched_files_with_mtime.push((rec.mtime_ns, display_path.clone()));
-            } else {
-                candidate_limited = true;
-            }
-            if params.output_mode == VfsGrepOutputMode::Count {
-                if entries.len() < max_candidates {
-                    entries.push(VfsGrepEntry {
-                        path: display_path,
-                        line_number: None,
-                        text: None,
-                        matched: None,
-                        count: Some(file_hit),
-                        submatches: Vec::new(),
-                    });
+        if !is_probably_binary(&bytes) {
+            if let Ok(text) = decode_bytes_cow(&bytes, None) {
+                let display_path = requested_path.to_string_lossy().into_owned();
+                let file_hit = if params.multiline {
+                    scan_file_multiline(
+                        text.as_ref(),
+                        &regex,
+                        &display_path,
+                        &params,
+                        max_candidates,
+                        &mut entries,
+                        &mut candidate_limited,
+                    )
                 } else {
-                    candidate_limited = true;
+                    scan_file_lines(
+                        text.as_ref(),
+                        &regex,
+                        precheck,
+                        &display_path,
+                        &params,
+                        max_candidates,
+                        &mut entries,
+                        &mut candidate_limited,
+                    )
+                };
+                if file_hit > 0 {
+                    num_matches += file_hit;
+                    matched_files_with_mtime.push((rec.mtime_ns, display_path.clone()));
+                    if params.output_mode == VfsGrepOutputMode::Count {
+                        entries.push(VfsGrepEntry {
+                            path: display_path,
+                            line_number: None,
+                            text: None,
+                            matched: None,
+                            count: Some(file_hit),
+                            submatches: Vec::new(),
+                        });
+                    }
                 }
             }
         }
+    } else {
+        // 先在内存过滤 size/type/glob 候选下标，再在多文件场景下用受限线程池并行读缓存与正则匹配。
+        let filtered_indices: Vec<usize> = records
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, rec)| {
+                if rec.size > max_file_size {
+                    return None;
+                }
+                let rel = relative_posix(&clean_filter_root, &filter_root, &rec.path);
+                if !type_filter.is_match(&rel) || !glob_filter.is_match(&rel) {
+                    return None;
+                }
+                Some(idx)
+            })
+            .collect();
 
-        if candidate_limited {
-            break;
+        if filtered_indices.len() < 32 {
+            for (pos, &rec_idx) in filtered_indices.iter().enumerate() {
+                if (pos & 63) == 0 && cancel.is_cancelled() {
+                    return grep_err("cancelled", "Grep search cancelled");
+                }
+                let rec = &records[rec_idx];
+                let bytes = match cache.read_file_bytes_io(&rec.path) {
+                    Ok(bytes) => bytes,
+                    Err(_) => {
+                        partial_io = true;
+                        continue;
+                    }
+                };
+                if is_probably_binary(&bytes) {
+                    continue;
+                }
+                let Ok(text) = decode_bytes_cow(&bytes, None) else {
+                    continue;
+                };
+                let display_path =
+                    reconstruct_caller_path(&requested_path, &clean_filter_root, &rec.path)
+                        .to_string_lossy()
+                        .into_owned();
+                let file_hit = if params.multiline {
+                    scan_file_multiline(
+                        text.as_ref(),
+                        &regex,
+                        &display_path,
+                        &params,
+                        max_candidates,
+                        &mut entries,
+                        &mut candidate_limited,
+                    )
+                } else {
+                    scan_file_lines(
+                        text.as_ref(),
+                        &regex,
+                        precheck,
+                        &display_path,
+                        &params,
+                        max_candidates,
+                        &mut entries,
+                        &mut candidate_limited,
+                    )
+                };
+                if file_hit > 0 {
+                    num_matches += file_hit;
+                    if matched_files_with_mtime.len() < max_candidates {
+                        matched_files_with_mtime.push((rec.mtime_ns, display_path.clone()));
+                    } else {
+                        candidate_limited = true;
+                    }
+                    if params.output_mode == VfsGrepOutputMode::Count {
+                        if entries.len() < max_candidates {
+                            entries.push(VfsGrepEntry {
+                                path: display_path,
+                                line_number: None,
+                                text: None,
+                                matched: None,
+                                count: Some(file_hit),
+                                submatches: Vec::new(),
+                            });
+                        } else {
+                            candidate_limited = true;
+                        }
+                    }
+                }
+                if candidate_limited {
+                    break;
+                }
+            }
+        } else {
+            struct ParallelFileHit {
+                rec_idx: usize,
+                mtime_ns: u128,
+                display_path: String,
+                file_hit: usize,
+                file_entries: Vec<VfsGrepEntry>,
+                file_limited: bool,
+            }
+
+            let worker_count = std::thread::available_parallelism()
+                .map(|n| n.get().clamp(2, 8))
+                .unwrap_or(4)
+                .min((filtered_indices.len() / 16).max(1));
+            let cursor = AtomicUsize::new(0);
+            let cancelled_flag = AtomicBool::new(false);
+            let partial_io_flag = AtomicBool::new(false);
+
+            let mut worker_hits: Vec<Vec<ParallelFileHit>> = std::thread::scope(|s| {
+                let mut handles = Vec::with_capacity(worker_count);
+                for _ in 0..worker_count {
+                    handles.push(s.spawn(|| {
+                        let mut local_hits = Vec::new();
+                        let total = filtered_indices.len();
+                        loop {
+                            if cancel.is_cancelled() {
+                                cancelled_flag.store(true, Ordering::Relaxed);
+                                break;
+                            }
+                            let start = cursor.fetch_add(16, Ordering::Relaxed);
+                            if start >= total {
+                                break;
+                            }
+                            let end = (start + 16).min(total);
+                            for &rec_idx in &filtered_indices[start..end] {
+                                if cancel.is_cancelled() {
+                                    cancelled_flag.store(true, Ordering::Relaxed);
+                                    return local_hits;
+                                }
+                                let rec = &records[rec_idx];
+                                let bytes = match cache.read_file_bytes_io(&rec.path) {
+                                    Ok(bytes) => bytes,
+                                    Err(_) => {
+                                        partial_io_flag.store(true, Ordering::Relaxed);
+                                        continue;
+                                    }
+                                };
+                                if is_probably_binary(&bytes) {
+                                    continue;
+                                }
+                                let Ok(text) = decode_bytes_cow(&bytes, None) else {
+                                    continue;
+                                };
+                                let display_path = reconstruct_caller_path(
+                                    &requested_path,
+                                    &clean_filter_root,
+                                    &rec.path,
+                                )
+                                .to_string_lossy()
+                                .into_owned();
+                                let mut file_entries = Vec::new();
+                                let mut file_limited = false;
+                                let file_hit = if params.multiline {
+                                    scan_file_multiline(
+                                        text.as_ref(),
+                                        &regex,
+                                        &display_path,
+                                        &params,
+                                        max_candidates,
+                                        &mut file_entries,
+                                        &mut file_limited,
+                                    )
+                                } else {
+                                    scan_file_lines(
+                                        text.as_ref(),
+                                        &regex,
+                                        precheck,
+                                        &display_path,
+                                        &params,
+                                        max_candidates,
+                                        &mut file_entries,
+                                        &mut file_limited,
+                                    )
+                                };
+                                if file_hit > 0 {
+                                    local_hits.push(ParallelFileHit {
+                                        rec_idx,
+                                        mtime_ns: rec.mtime_ns,
+                                        display_path,
+                                        file_hit,
+                                        file_entries,
+                                        file_limited,
+                                    });
+                                }
+                            }
+                        }
+                        local_hits
+                    }));
+                }
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_default())
+                    .collect()
+            });
+
+            if cancelled_flag.load(Ordering::Relaxed) || cancel.is_cancelled() {
+                return grep_err("cancelled", "Grep search cancelled");
+            }
+            if partial_io_flag.load(Ordering::Relaxed) {
+                partial_io = true;
+            }
+
+            let mut all_hits: Vec<ParallelFileHit> = Vec::new();
+            for chunk in worker_hits.drain(..) {
+                all_hits.extend(chunk);
+            }
+            // 按原始遍历顺序确定性归并，确保 max_candidates 截断边界与串行语义完全一致。
+            all_hits.sort_by_key(|h| h.rec_idx);
+
+            for hit in all_hits {
+                if candidate_limited {
+                    break;
+                }
+                num_matches += hit.file_hit;
+                if matched_files_with_mtime.len() < max_candidates {
+                    matched_files_with_mtime.push((hit.mtime_ns, hit.display_path.clone()));
+                } else {
+                    candidate_limited = true;
+                }
+                match params.output_mode {
+                    VfsGrepOutputMode::Content => {
+                        let remaining = max_candidates.saturating_sub(entries.len());
+                        if hit.file_entries.len() > remaining {
+                            entries.extend(hit.file_entries.into_iter().take(remaining));
+                            candidate_limited = true;
+                        } else {
+                            entries.extend(hit.file_entries);
+                            if hit.file_limited {
+                                candidate_limited = true;
+                            }
+                        }
+                    }
+                    VfsGrepOutputMode::Count => {
+                        if entries.len() < max_candidates {
+                            entries.push(VfsGrepEntry {
+                                path: hit.display_path,
+                                line_number: None,
+                                text: None,
+                                matched: None,
+                                count: Some(hit.file_hit),
+                                submatches: Vec::new(),
+                            });
+                        } else {
+                            candidate_limited = true;
+                        }
+                    }
+                    VfsGrepOutputMode::FilesWithMatches => {}
+                }
+            }
         }
     }
 
@@ -651,15 +899,52 @@ fn split_clean_lines(text: &str) -> Vec<&str> {
     lines
 }
 
+#[derive(Clone, Copy)]
+struct LinePrecheck<'a> {
+    lf: Option<&'a Regex>,
+    crlf: Option<&'a Regex>,
+}
+
+impl LinePrecheck<'_> {
+    #[inline]
+    fn may_match(self, text: &str) -> bool {
+        let bytes = text.as_bytes();
+        if memchr::memchr(b'\r', bytes).is_none() {
+            return self.lf.is_none_or(|re| re.is_match(text));
+        }
+        if !has_lone_cr(bytes) {
+            return self.crlf.is_none_or(|re| re.is_match(text));
+        }
+        true
+    }
+}
+
+fn has_lone_cr(bytes: &[u8]) -> bool {
+    let mut pos = 0usize;
+    while let Some(rel) = memchr::memchr(b'\r', &bytes[pos..]) {
+        let idx = pos + rel;
+        if bytes.get(idx + 1) != Some(&b'\n') {
+            return true;
+        }
+        pos = idx + 2;
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
 fn scan_file_lines(
     text: &str,
     regex: &Regex,
+    precheck: LinePrecheck<'_>,
     display_path: &str,
     params: &VfsGrepParams,
     max_candidates: usize,
     entries: &mut Vec<VfsGrepEntry>,
     candidate_limited: &mut bool,
 ) -> usize {
+    if text.is_empty() || !precheck.may_match(text) {
+        return 0;
+    }
     let lines = split_clean_lines(text);
     if lines.is_empty() {
         return 0;
@@ -1030,6 +1315,81 @@ mod tests {
         // Root tree itself was NOT walked; only `docs` subtree was cached!
         assert!(!cache.has_fresh_cached_tree(&dir, true, true));
         assert!(cache.has_fresh_cached_tree(&dir.join("docs"), true, true));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parallel_vfs_grep_preserves_lf_crlf_anchors_and_deterministic_truncation() {
+        let dir = std::env::temp_dir().join(format!("execd_vfs_par_grep_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Create 48 files (> 32 parallel threshold), mixing LF and CRLF line endings
+        for i in 0..48usize {
+            let content = if i % 2 == 0 {
+                format!("header\nexport const ITEM_{:02} = {};\nfooter\n", i, i)
+            } else {
+                format!(
+                    "header\r\nexport const ITEM_{:02} = {};\r\nfooter\r\n",
+                    i, i
+                )
+            };
+            fs::write(dir.join(format!("f_{:02}.ts", i)), content.as_bytes()).unwrap();
+        }
+
+        let cache = WorkspaceCache::new(8 * 1024 * 1024, true);
+        let cancel = CancelToken::new();
+        let root_str = dir.to_string_lossy().into_owned();
+
+        // Anchored ^...$ pattern must match BOTH LF and CRLF files accurately across parallel workers
+        let out = execute_vfs_grep(
+            &cache,
+            VfsGrepParams {
+                path: root_str.clone(),
+                pattern: r"^export const ITEM_\d+ = \d+;$".to_string(),
+                globs: vec!["*.ts".to_string()],
+                type_globs: vec![],
+                output_mode: VfsGrepOutputMode::Content,
+                ignore_case: false,
+                multiline: false,
+                only_matching: false,
+                before_context: 0,
+                after_context: 0,
+                max_file_size_bytes: None,
+                max_candidates: Some(100),
+            },
+            &cancel,
+        );
+        assert!(out.error_code.is_none());
+        assert_eq!(out.files.len(), 48);
+        assert_eq!(out.num_matches, 48);
+        assert_eq!(out.entries.len(), 48);
+        assert!(!out.candidate_limited);
+
+        // Deterministic truncation at max_candidates = 10
+        let limited = execute_vfs_grep(
+            &cache,
+            VfsGrepParams {
+                path: root_str,
+                pattern: r"^export const ITEM_\d+ = \d+;$".to_string(),
+                globs: vec!["*.ts".to_string()],
+                type_globs: vec![],
+                output_mode: VfsGrepOutputMode::Content,
+                ignore_case: false,
+                multiline: false,
+                only_matching: false,
+                before_context: 0,
+                after_context: 0,
+                max_file_size_bytes: None,
+                max_candidates: Some(10),
+            },
+            &cancel,
+        );
+        assert!(limited.error_code.is_none());
+        assert_eq!(limited.entries.len(), 10);
+        assert!(limited.candidate_limited);
+        assert_eq!(limited.entries[0].text.as_deref(), Some("export const ITEM_00 = 0;"));
+        assert_eq!(limited.entries[9].text.as_deref(), Some("export const ITEM_09 = 9;"));
 
         let _ = fs::remove_dir_all(&dir);
     }

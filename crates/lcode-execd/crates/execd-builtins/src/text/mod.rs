@@ -3,7 +3,9 @@ mod path_env;
 mod stream_lines;
 mod structured_data;
 
-use execd_vfs::{resolve_scoped_path, PathAccess, WorkspaceCache};
+use std::fs;
+use std::sync::Arc;
+use execd_vfs::{resolve_read_path_with_extra_roots, ScopedReadPath, WorkspaceCache};
 
 use crate::{BuiltinCtx, StepResult};
 
@@ -16,6 +18,31 @@ pub use stream_lines::{
 pub use structured_data::{
     builtin_awk, builtin_diff, builtin_iconv, builtin_jq, builtin_sed, builtin_tee, builtin_xargs,
 };
+
+pub(super) fn read_scoped_file_bytes(
+    raw: &str,
+    ctx: &BuiltinCtx,
+    cmd_name: &str,
+) -> Result<Arc<[u8]>, StepResult> {
+    let scoped = resolve_read_path_with_extra_roots(
+        raw,
+        &ctx.cwd,
+        ctx.workspace_root.as_deref(),
+        &ctx.extra_read_roots,
+    )
+    .map_err(|_| StepResult::Unsupported)?;
+    if ctx.dry_run {
+        return Ok(Arc::from([]));
+    }
+    match scoped {
+        ScopedReadPath::InWorkspace(p) => WorkspaceCache::global()
+            .read_file_bytes(&p)
+            .map_err(|e| StepResult::err(1, format!("{}: {}\n", cmd_name, e))),
+        ScopedReadPath::ExtraReadRootFile(p) => fs::read(&p)
+            .map(Arc::from)
+            .map_err(|e| StepResult::err(1, format!("{}: {}: {}\n", cmd_name, p.display(), e))),
+    }
+}
 
 pub(super) fn read_inputs_as_string(
     files: &[&str],
@@ -32,9 +59,14 @@ pub(super) fn read_inputs_as_string(
             resolved_paths.push(None);
             continue;
         }
-        let p = resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
-            .map_err(|_| StepResult::Unsupported)?;
-        resolved_paths.push(Some((*f, p)));
+        let scoped = resolve_read_path_with_extra_roots(
+            f,
+            &ctx.cwd,
+            ctx.workspace_root.as_deref(),
+            &ctx.extra_read_roots,
+        )
+        .map_err(|_| StepResult::Unsupported)?;
+        resolved_paths.push(Some((*f, scoped)));
     }
     if ctx.dry_run {
         return Ok(String::new());
@@ -43,10 +75,16 @@ pub(super) fn read_inputs_as_string(
     for entry in resolved_paths {
         match entry {
             None => raw.extend_from_slice(stdin),
-            Some((_f, p)) => {
+            Some((_f, ScopedReadPath::InWorkspace(p))) => {
                 let b = WorkspaceCache::global()
                     .read_file_bytes(&p)
                     .map_err(|e| StepResult::err(1, format!("{}: {}\n", cmd_name, e)))?;
+                raw.extend_from_slice(&b);
+            }
+            Some((_f, ScopedReadPath::ExtraReadRootFile(p))) => {
+                let b = fs::read(&p).map_err(|e| {
+                    StepResult::err(1, format!("{}: {}: {}\n", cmd_name, p.display(), e))
+                })?;
                 raw.extend_from_slice(&b);
             }
         }

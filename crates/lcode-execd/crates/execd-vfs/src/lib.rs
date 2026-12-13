@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -9,7 +10,7 @@ use encoding_rs::Encoding;
 use execd_protocol::OutlineSymbol;
 use ignore::{WalkBuilder, WalkState};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 
 pub const HIGH_RAM_MAX_CACHE_BYTES: usize = 128 * 1024 * 1024;
 pub const DEFAULT_MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
@@ -180,12 +181,11 @@ pub struct CachedOutlineSnapshot {
     pub symbols: Arc<[OutlineSymbol]>,
 }
 
-#[derive(Clone)]
 struct CachedOutlineEntry {
     snapshot: CachedOutlineSnapshot,
     mtime_ns: u128,
     size: u64,
-    last_access_tick: u64,
+    last_access_tick: AtomicU64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,12 +194,11 @@ pub enum PathAccess {
     Write,
 }
 
-#[derive(Clone)]
 struct CachedFileEntry {
     bytes: Arc<[u8]>,
     mtime_ns: u128,
     size: u64,
-    last_access_tick: u64,
+    last_access_tick: AtomicU64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -228,12 +227,12 @@ struct CacheStore {
     max_bytes: usize,
     max_outlines: usize,
     max_trees: usize,
-    access_clock: u64,
 }
 
 pub struct WorkspaceCache {
     generation: AtomicU64,
     tree_epoch: AtomicU64,
+    access_clock: AtomicU64,
     file_hits: AtomicU64,
     file_misses: AtomicU64,
     tree_hits: AtomicU64,
@@ -242,7 +241,8 @@ pub struct WorkspaceCache {
     outline_misses: AtomicU64,
     invalidations: AtomicU64,
     host_memory_bytes: u64,
-    store: Mutex<CacheStore>,
+    // 原因：并行子代理与多线程 vfs_grep/rg 高频并发读缓存；改用 RwLock + 原子 LRU 时钟消除只读热路径写锁争抢。
+    store: RwLock<CacheStore>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     enabled: bool,
 }
@@ -275,6 +275,7 @@ impl WorkspaceCache {
         let cache = Arc::new(Self {
             generation: AtomicU64::new(1),
             tree_epoch: AtomicU64::new(1),
+            access_clock: AtomicU64::new(0),
             file_hits: AtomicU64::new(0),
             file_misses: AtomicU64::new(0),
             tree_hits: AtomicU64::new(0),
@@ -283,7 +284,7 @@ impl WorkspaceCache {
             outline_misses: AtomicU64::new(0),
             invalidations: AtomicU64::new(0),
             host_memory_bytes: budget.host_memory_bytes,
-            store: Mutex::new(CacheStore {
+            store: RwLock::new(CacheStore {
                 files: HashMap::new(),
                 trees: HashMap::new(),
                 outlines: HashMap::new(),
@@ -292,7 +293,6 @@ impl WorkspaceCache {
                 max_bytes: budget.max_bytes,
                 max_outlines: budget.max_outlines,
                 max_trees: budget.max_trees,
-                access_clock: 0,
             }),
             watcher: Mutex::new(None),
             enabled: budget.enabled,
@@ -326,15 +326,15 @@ impl WorkspaceCache {
     }
 
     pub fn total_bytes(&self) -> usize {
-        self.store.lock().total_bytes
+        self.store.read().total_bytes
     }
 
     pub fn max_bytes(&self) -> usize {
-        self.store.lock().max_bytes
+        self.store.read().max_bytes
     }
 
     pub fn stats_snapshot(&self) -> VfsStatsSnapshot {
-        let store = self.store.lock();
+        let store = self.store.read();
         VfsStatsSnapshot {
             host_memory_bytes: self.host_memory_bytes,
             enabled: self.enabled,
@@ -362,7 +362,7 @@ impl WorkspaceCache {
         }
         let canonical = canonicalize_clean(root).unwrap_or_else(|_| root.to_path_buf());
         {
-            let store = self.store.lock();
+            let store = self.store.read();
             if store.watched_roots.contains(&canonical) {
                 return;
             }
@@ -370,14 +370,14 @@ impl WorkspaceCache {
         let mut watcher_guard = self.watcher.lock();
         if let Some(w) = watcher_guard.as_mut() {
             if w.watch(&canonical, RecursiveMode::Recursive).is_ok() {
-                self.store.lock().watched_roots.insert(canonical);
+                self.store.write().watched_roots.insert(canonical);
             }
         }
     }
 
     fn handle_fs_event(&self, event: &Event) {
         let is_structural = event.kind.is_create() || event.kind.is_remove();
-        let mut store = self.store.lock();
+        let mut store = self.store.write();
         for p in &event.paths {
             let clean = normalize_key_path(p);
             if let Some(removed) = store.files.remove(&clean) {
@@ -410,7 +410,7 @@ impl WorkspaceCache {
     /// Write-through synchronous invalidation invoked when LCode mutates files via Edit/Write/builtins.
     pub fn invalidate_paths(&self, paths: &[PathBuf]) -> u64 {
         self.invalidations.fetch_add(1, Ordering::Relaxed);
-        let mut store = self.store.lock();
+        let mut store = self.store.write();
         if paths.is_empty() {
             store.files.clear();
             store.trees.clear();
@@ -448,7 +448,7 @@ impl WorkspaceCache {
     /// Invalidates cached directory file-lists after an external subprocess completes while
     /// preserving the 64 MB mtime/size-verified file content cache.
     pub fn invalidate_trees_only(&self) -> u64 {
-        let mut store = self.store.lock();
+        let mut store = self.store.write();
         store.trees.clear();
         self.tree_epoch.fetch_add(1, Ordering::AcqRel) + 1
     }
@@ -461,7 +461,10 @@ impl WorkspaceCache {
     pub fn read_file_bytes_io(&self, path: &Path) -> std::io::Result<Arc<[u8]>> {
         let meta = fs::metadata(path)?;
         if !meta.is_file() {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "not a regular file",
+            ));
         }
         let size = meta.len();
         if !self.enabled || size > MAX_SINGLE_CACHED_FILE_BYTES {
@@ -470,21 +473,50 @@ impl WorkspaceCache {
         }
 
         let mtime_ns = file_mtime_ns(&meta);
-        let key = normalize_key_path(path);
-
+        // 原因：Windows 上对万级文件逐个调用 fs::canonicalize（CreateFileW + GetFinalPathNameByHandleW）
+        // 导致热缓存命中仍耗时 >1s；来自已规范化文件树的路径优先以纯内存词法键在共享读锁下直查，未命中再 canonicalize。
+        let lex_key = lexical_normalize(path);
+        let mut stale_key: Option<PathBuf> = None;
         {
-            let mut store = self.store.lock();
-            store.access_clock += 1;
-            let tick = store.access_clock;
-            if let Some(entry) = store.files.get_mut(&key) {
+            let store = self.store.read();
+            if let Some(entry) = store.files.get(&lex_key) {
                 if entry.size == size && entry.mtime_ns == mtime_ns {
-                    entry.last_access_tick = tick;
+                    let tick = self.access_clock.fetch_add(1, Ordering::Relaxed) + 1;
+                    entry.last_access_tick.store(tick, Ordering::Relaxed);
                     self.file_hits.fetch_add(1, Ordering::Relaxed);
                     return Ok(Arc::clone(&entry.bytes));
                 }
-                let old_len = entry.bytes.len();
-                store.files.remove(&key);
-                store.total_bytes = store.total_bytes.saturating_sub(old_len);
+                stale_key = Some(lex_key.clone());
+            }
+        }
+
+        let key = if stale_key.is_some() {
+            lex_key
+        } else {
+            let canonical_key = normalize_key_path(path);
+            if canonical_key != lex_key {
+                let store = self.store.read();
+                if let Some(entry) = store.files.get(&canonical_key) {
+                    if entry.size == size && entry.mtime_ns == mtime_ns {
+                        let tick = self.access_clock.fetch_add(1, Ordering::Relaxed) + 1;
+                        entry.last_access_tick.store(tick, Ordering::Relaxed);
+                        self.file_hits.fetch_add(1, Ordering::Relaxed);
+                        return Ok(Arc::clone(&entry.bytes));
+                    }
+                    stale_key = Some(canonical_key.clone());
+                }
+            }
+            canonical_key
+        };
+
+        if let Some(stale) = stale_key {
+            let mut store = self.store.write();
+            if let Some(entry) = store.files.get(&stale) {
+                if entry.size != size || entry.mtime_ns != mtime_ns {
+                    let old_len = entry.bytes.len();
+                    store.files.remove(&stale);
+                    store.total_bytes = store.total_bytes.saturating_sub(old_len);
+                }
             }
         }
         self.file_misses.fetch_add(1, Ordering::Relaxed);
@@ -493,9 +525,8 @@ impl WorkspaceCache {
         let arc: Arc<[u8]> = Arc::from(raw);
 
         if arc.len() <= self.max_bytes() {
-            let mut store = self.store.lock();
-            store.access_clock += 1;
-            let tick = store.access_clock;
+            let mut store = self.store.write();
+            let tick = self.access_clock.fetch_add(1, Ordering::Relaxed) + 1;
             evict_until_fits(&mut store, arc.len());
             if let Some(prev) = store.files.insert(
                 key,
@@ -503,7 +534,7 @@ impl WorkspaceCache {
                     bytes: Arc::clone(&arc),
                     mtime_ns,
                     size,
-                    last_access_tick: tick,
+                    last_access_tick: AtomicU64::new(tick),
                 },
             ) {
                 store.total_bytes = store.total_bytes.saturating_sub(prev.bytes.len());
@@ -531,16 +562,28 @@ impl WorkspaceCache {
         if !self.enabled || size > MAX_SINGLE_CACHED_FILE_BYTES {
             return None;
         }
-        let mut store = self.store.lock();
-        store.access_clock += 1;
-        let tick = store.access_clock;
-        if let Some(entry) = store.outlines.get_mut(key) {
-            if entry.size == size && entry.mtime_ns == mtime_ns {
-                entry.last_access_tick = tick;
-                self.outline_hits.fetch_add(1, Ordering::Relaxed);
-                return Some(entry.snapshot.clone());
+        let mut needs_remove = false;
+        {
+            let store = self.store.read();
+            if let Some(entry) = store.outlines.get(key) {
+                if entry.size == size && entry.mtime_ns == mtime_ns {
+                    let tick = self.access_clock.fetch_add(1, Ordering::Relaxed) + 1;
+                    entry.last_access_tick.store(tick, Ordering::Relaxed);
+                    self.outline_hits.fetch_add(1, Ordering::Relaxed);
+                    return Some(entry.snapshot.clone());
+                }
+                needs_remove = true;
             }
-            store.outlines.remove(key);
+        }
+        if needs_remove {
+            let mut store = self.store.write();
+            if store
+                .outlines
+                .get(key)
+                .is_some_and(|e| e.size != size || e.mtime_ns != mtime_ns)
+            {
+                store.outlines.remove(key);
+            }
         }
         self.outline_misses.fetch_add(1, Ordering::Relaxed);
         None
@@ -556,7 +599,7 @@ impl WorkspaceCache {
         if !self.enabled || size > MAX_SINGLE_CACHED_FILE_BYTES {
             return;
         }
-        let mut store = self.store.lock();
+        let mut store = self.store.write();
         let max_outlines = store.max_outlines;
         if max_outlines == 0 {
             return;
@@ -565,21 +608,20 @@ impl WorkspaceCache {
             if let Some(oldest_key) = store
                 .outlines
                 .iter()
-                .min_by_key(|(_, entry)| entry.last_access_tick)
+                .min_by_key(|(_, entry)| entry.last_access_tick.load(Ordering::Relaxed))
                 .map(|(k, _)| k.clone())
             {
                 store.outlines.remove(&oldest_key);
             }
         }
-        store.access_clock += 1;
-        let tick = store.access_clock;
+        let tick = self.access_clock.fetch_add(1, Ordering::Relaxed) + 1;
         store.outlines.insert(
             key,
             CachedOutlineEntry {
                 snapshot,
                 mtime_ns,
                 size,
-                last_access_tick: tick,
+                last_access_tick: AtomicU64::new(tick),
             },
         );
     }
@@ -625,7 +667,7 @@ impl WorkspaceCache {
             respect_ignore,
         };
         let epoch_now = self.tree_epoch.load(Ordering::Acquire);
-        let store = self.store.lock();
+        let store = self.store.read();
         store.trees.get(&key).is_some_and(|cached| {
             cached.generation == epoch_now
                 && (cached.watched || cached.cached_at.elapsed() <= UNWATCHED_LARGE_TREE_TTL)
@@ -667,7 +709,7 @@ impl WorkspaceCache {
         let epoch_before = self.tree_epoch.load(Ordering::Acquire);
 
         if self.enabled {
-            let store = self.store.lock();
+            let store = self.store.read();
             if let Some(cached) = store.trees.get(&key) {
                 let fresh = cached.generation == epoch_before
                     && (cached.watched || cached.cached_at.elapsed() <= UNWATCHED_LARGE_TREE_TTL);
@@ -770,7 +812,7 @@ impl WorkspaceCache {
             && !built.partial_io
             && self.tree_epoch.load(Ordering::Acquire) == epoch_before
         {
-            let mut store = self.store.lock();
+            let mut store = self.store.write();
             if store.max_trees > 0 {
                 if store.trees.len() >= store.max_trees {
                     store.trees.clear();
@@ -788,7 +830,7 @@ fn evict_until_fits(store: &mut CacheStore, needed: usize) {
         let oldest_key = store
             .files
             .iter()
-            .min_by_key(|(_, v)| v.last_access_tick)
+            .min_by_key(|(_, v)| v.last_access_tick.load(Ordering::Relaxed))
             .map(|(k, _)| k.clone());
         if let Some(k) = oldest_key {
             if let Some(removed) = store.files.remove(&k) {
@@ -1037,35 +1079,76 @@ pub fn is_probably_binary(bytes: &[u8]) -> bool {
     memchr::memchr(0, &bytes[..check_len]).is_some()
 }
 
-pub fn decode_bytes_with_encoding(
-    bytes: &[u8],
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScopedReadPath {
+    InWorkspace(PathBuf),
+    ExtraReadRootFile(PathBuf),
+}
+
+/// Resolves a read-only path against `workspace_root` first; when outside `workspace_root`,
+/// permits direct uncached regular-file reads strictly inside explicit `extra_read_roots`
+/// (e.g. LCode's own persisted `cli/exec` output directory) without allowing directory walks or writes.
+pub fn resolve_read_path_with_extra_roots(
+    raw: &str,
+    cwd: &Path,
+    workspace_root: Option<&Path>,
+    extra_read_roots: &[PathBuf],
+) -> Result<ScopedReadPath, ScopeError> {
+    match resolve_scoped_path(raw, cwd, workspace_root, PathAccess::Read) {
+        Ok(p) => Ok(ScopedReadPath::InWorkspace(p)),
+        Err(ScopeError::OutsideWorkspace(msg)) if !extra_read_roots.is_empty() => {
+            let resolved = resolve_unscoped_path(raw, cwd);
+            if !is_protected_memory_path(&resolved)
+                && resolved.is_file()
+                && extra_read_roots.iter().any(|root| {
+                    let canonical_root = resolve_with_existing_ancestors(root);
+                    is_path_within(&resolved, &canonical_root)
+                })
+            {
+                return Ok(ScopedReadPath::ExtraReadRootFile(resolved));
+            }
+            Err(ScopeError::OutsideWorkspace(msg))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+pub fn decode_bytes_cow<'a>(
+    bytes: &'a [u8],
     explicit_encoding: Option<&str>,
-) -> Result<String, String> {
+) -> Result<Cow<'a, str>, String> {
     if let Some(enc_name) = explicit_encoding {
         let label = enc_name.trim();
         let enc = Encoding::for_label(label.as_bytes())
             .ok_or_else(|| format!("Unsupported encoding '{}'", label))?;
         let (cow, _, _) = enc.decode(bytes);
-        return Ok(cow.into_owned());
+        return Ok(cow);
     }
 
     let stripped = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     if let Ok(s) = std::str::from_utf8(stripped) {
-        return Ok(s.to_string());
+        return Ok(Cow::Borrowed(s));
     }
     if bytes.starts_with(&[0xFF, 0xFE]) {
         let (cow, _, _) = encoding_rs::UTF_16LE.decode(&bytes[2..]);
-        return Ok(cow.into_owned());
+        return Ok(cow);
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
         let (cow, _, _) = encoding_rs::UTF_16BE.decode(&bytes[2..]);
-        return Ok(cow.into_owned());
+        return Ok(cow);
     }
     let (cow, _, had_err) = encoding_rs::GB18030.decode(bytes);
     if !had_err {
-        return Ok(cow.into_owned());
+        return Ok(cow);
     }
-    Ok(String::from_utf8_lossy(bytes).into_owned())
+    Ok(String::from_utf8_lossy(bytes))
+}
+
+pub fn decode_bytes_with_encoding(
+    bytes: &[u8],
+    explicit_encoding: Option<&str>,
+) -> Result<String, String> {
+    decode_bytes_cow(bytes, explicit_encoding).map(Cow::into_owned)
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -1200,5 +1283,57 @@ mod tests {
         assert_eq!(snap.file_misses, 1);
         assert_eq!(snap.file_hits, 1);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extra_read_roots_allows_existing_regular_files_only() {
+        let base = std::env::temp_dir().join(format!("execd_extra_roots_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let ws = base.join("ws");
+        let exec_logs = base.join("exec_logs");
+        let other = base.join("other");
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(&exec_logs).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let log_file = exec_logs.join("call_1-stdout.log");
+        let other_file = other.join("secret.txt");
+        fs::write(&log_file, b"ok\n").unwrap();
+        fs::write(&other_file, b"nope\n").unwrap();
+
+        let extra = vec![exec_logs.clone()];
+        let allowed = resolve_read_path_with_extra_roots(
+            &log_file.to_string_lossy(),
+            &ws,
+            Some(&ws),
+            &extra,
+        );
+        assert!(matches!(allowed, Ok(ScopedReadPath::ExtraReadRootFile(_))));
+
+        // Directories or missing files inside extra_read_roots still fall back
+        let dir_req = resolve_read_path_with_extra_roots(
+            &exec_logs.to_string_lossy(),
+            &ws,
+            Some(&ws),
+            &extra,
+        );
+        assert!(matches!(dir_req, Err(ScopeError::OutsideWorkspace(_))));
+        let missing = resolve_read_path_with_extra_roots(
+            &exec_logs.join("missing.log").to_string_lossy(),
+            &ws,
+            Some(&ws),
+            &extra,
+        );
+        assert!(matches!(missing, Err(ScopeError::OutsideWorkspace(_))));
+
+        // Unrelated external paths stay blocked
+        let blocked = resolve_read_path_with_extra_roots(
+            &other_file.to_string_lossy(),
+            &ws,
+            Some(&ws),
+            &extra,
+        );
+        assert!(matches!(blocked, Err(ScopeError::OutsideWorkspace(_))));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

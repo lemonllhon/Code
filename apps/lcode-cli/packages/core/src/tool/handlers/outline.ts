@@ -15,6 +15,7 @@ import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-polic
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { extractOutlineFromText } from "./outline-extractor.js";
 import { executeOutlineSymbolSearch } from "./outline-symbol-search.js";
+import { attachToolExecutionTelemetry } from "./tool-perf.js";
 
 const OUTLINE_MAX_OUTPUT_BYTES = 24_000;
 
@@ -56,7 +57,10 @@ const outlineHandler: ToolHandler = async (input, context) => {
   const maxSymbols = parsed.max_symbols ?? OUTLINE_DEFAULT_MAX_SYMBOLS;
 
   const isExplicitSymbolSearch =
-    Boolean(parsed.query?.trim()) || Boolean(parsed.kind?.trim()) || Boolean(parsed.glob?.trim()) || !parsed.file_path;
+    Boolean(parsed.query?.trim()) ||
+    Boolean(parsed.kind?.trim()) ||
+    Boolean(parsed.glob?.trim()) ||
+    !parsed.file_path;
   if (isExplicitSymbolSearch) {
     return await executeOutlineSymbolSearch(targetPath, parsed, maxSymbols, context);
   }
@@ -90,14 +94,17 @@ const outlineHandler: ToolHandler = async (input, context) => {
       if (native) {
         const truncated = native.symbols.length > maxSymbols;
         const symbols = truncated ? native.symbols.slice(0, maxSymbols) : native.symbols;
-        return {
-          filePath,
-          language: native.language,
-          totalLines: native.totalLines,
-          symbolCount: symbols.length,
-          truncated,
-          symbols,
-        } satisfies OutlineOutput;
+        return attachToolExecutionTelemetry(
+          {
+            filePath,
+            language: native.language,
+            totalLines: native.totalLines,
+            symbolCount: symbols.length,
+            truncated,
+            symbols,
+          } satisfies OutlineOutput,
+          { backend: "execd-vfs" },
+        );
       }
     } catch {
       // Remote proxy or unsupported ExecutionPort -> seamlessly fall back to FileSystemPort.
@@ -120,14 +127,17 @@ const outlineHandler: ToolHandler = async (input, context) => {
   const truncated = extracted.symbols.length > maxSymbols;
   const symbols = truncated ? extracted.symbols.slice(0, maxSymbols) : extracted.symbols;
 
-  return {
-    filePath,
-    language: extracted.language,
-    totalLines: extracted.totalLines,
-    symbolCount: symbols.length,
-    truncated,
-    symbols,
-  } satisfies OutlineOutput;
+  return attachToolExecutionTelemetry(
+    {
+      filePath,
+      language: extracted.language,
+      totalLines: extracted.totalLines,
+      symbolCount: symbols.length,
+      truncated,
+      symbols,
+    } satisfies OutlineOutput,
+    { backend: "ts-fallback" },
+  );
 };
 
 export function formatOutlineModelContent(output: unknown): ModelMessageContent {
@@ -143,9 +153,7 @@ export function formatOutlineModelContent(output: unknown): ModelMessageContent 
     }
     const rows = data.symbols.map((sym) => {
       const span =
-        sym.startLine === sym.endLine
-          ? `L${sym.startLine}`
-          : `L${sym.startLine}-L${sym.endLine}`;
+        sym.startLine === sym.endLine ? `L${sym.startLine}` : `L${sym.startLine}-L${sym.endLine}`;
       const loc = sym.filePath ? `${sym.filePath}:${span}` : span;
       return `  ${loc} [${sym.kind}] ${sym.name} — ${sym.signature}`;
     });
@@ -162,9 +170,7 @@ export function formatOutlineModelContent(output: unknown): ModelMessageContent 
   }
   const rows = data.symbols.map((sym) => {
     const span =
-      sym.startLine === sym.endLine
-        ? `L${sym.startLine}`
-        : `L${sym.startLine}-L${sym.endLine}`;
+      sym.startLine === sym.endLine ? `L${sym.startLine}` : `L${sym.startLine}-L${sym.endLine}`;
     return `  ${span.padEnd(11, " ")} [${sym.kind}] ${sym.name} — ${sym.signature}`;
   });
   return [

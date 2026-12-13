@@ -84,6 +84,7 @@ export async function trySearchFilesViaNativeVfs(
       files,
       numFiles: files.length,
       truncated: Boolean(incompleteReason) || res.files.length > offset + limit,
+      backend: "execd-vfs",
       ...(incompleteReason ? { incompleteReason } : {}),
     };
   } catch (error) {
@@ -212,6 +213,7 @@ export async function trySearchTextViaNativeVfs(
   return {
     ...output,
     maxFileSizeBytes: SEARCH_MAX_FILE_BYTES,
+    backend: "execd-vfs",
     ...(incompleteReason ? { truncated: true, incompleteReason } : {}),
   };
 }

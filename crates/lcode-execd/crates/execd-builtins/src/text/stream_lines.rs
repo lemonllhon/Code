@@ -3,7 +3,10 @@ use execd_vfs::{decode_bytes_with_encoding, resolve_scoped_path, PathAccess, Wor
 use crate::outline::extract_outline_from_path;
 use crate::search::display_rel_path;
 use crate::{BuiltinCtx, StepResult};
-use super::{bytecount_newlines, read_inputs_as_string, split_lines_keep_ending, unescape_c_string};
+use super::{
+    bytecount_newlines, read_inputs_as_string, read_scoped_file_bytes, split_lines_keep_ending,
+    unescape_c_string,
+};
 
 pub fn builtin_echo(args: &[String]) -> StepResult {
     let mut no_newline = false;
@@ -133,14 +136,9 @@ pub fn builtin_cat(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResul
                 raw.extend_from_slice(stdin);
                 continue;
             }
-            let Ok(p) =
-                resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
-            else {
-                return StepResult::Unsupported;
-            };
-            match WorkspaceCache::global().read_file_bytes(&p) {
+            match read_scoped_file_bytes(f, ctx, "cat") {
                 Ok(b) => raw.extend_from_slice(&b),
-                Err(e) => return StepResult::err(1, format!("cat: {}\n", e)),
+                Err(step) => return step,
             }
         }
     }
@@ -240,19 +238,10 @@ pub fn builtin_head_tail(
                 ));
                 continue;
             }
-            let Ok(p) =
-                resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
-            else {
-                return StepResult::Unsupported;
-            };
-            match WorkspaceCache::global().read_file_bytes(&p) {
+            let cmd = if is_head { "head" } else { "tail" };
+            match read_scoped_file_bytes(f, ctx, cmd) {
                 Ok(b) => inputs.push((if show_hdr { Some(f) } else { None }, b.to_vec())),
-                Err(e) => {
-                    return StepResult::err(
-                        1,
-                        format!("{}: {}\n", if is_head { "head" } else { "tail" }, e),
-                    )
-                }
+                Err(step) => return step,
             }
         }
     }
@@ -372,12 +361,7 @@ pub fn builtin_wc(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResult
     let mut exit_code = 0;
 
     for f in &files {
-        let Ok(p) =
-            resolve_scoped_path(f, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
-        else {
-            return StepResult::Unsupported;
-        };
-        match WorkspaceCache::global().read_file_bytes(&p) {
+        match read_scoped_file_bytes(f, ctx, "wc") {
             Ok(b) => {
                 let st = count_buf(&b);
                 tot.0 += st.0;
@@ -386,9 +370,11 @@ pub fn builtin_wc(args: &[String], stdin: &[u8], ctx: &BuiltinCtx) -> StepResult
                 tot.3 += st.3;
                 out.push_str(&format_row(st, Some(f)));
             }
-            Err(e) => {
+            Err(StepResult::Unsupported) => return StepResult::Unsupported,
+            Err(StepResult::Cancelled) => return StepResult::Cancelled,
+            Err(StepResult::Done { stderr, .. }) => {
                 exit_code = 1;
-                err.push_str(&format!("wc: {}\n", e));
+                err.push_str(&String::from_utf8_lossy(&stderr));
             }
         }
     }

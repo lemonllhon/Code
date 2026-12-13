@@ -79,10 +79,9 @@ test("Full-stack BashBatch + Outline + Write-through invalidation over real lcod
     },
     ctx,
   );
-  const afterWriteRes = (await bashBatch.handler(
-    { cmds: ["jq -r .version beta.json"] },
-    ctx,
-  )) as { jobs: Array<{ stdout: string }> };
+  const afterWriteRes = (await bashBatch.handler({ cmds: ["jq -r .version beta.json"] }, ctx)) as {
+    jobs: Array<{ stdout: string }>;
+  };
   assert.equal(afterWriteRes.jobs[0]?.stdout.trim(), "2.5.0");
 
   // 3. Outline single-file skeleton + cross-directory symbol definition search (native VFS + TS fallback)
@@ -173,7 +172,10 @@ test("Full-stack BashBatch + Outline + Write-through invalidation over real lcod
   const stock1Ms = performance.now() - tStock0;
 
   // 5 warm daemon pipeline calls should complete well under 250ms even on loaded CI hosts
-  assert.ok(daemon5Ms < 500, `expected 5 daemon pipeline calls < 500ms, got ${daemon5Ms.toFixed(1)}ms (stock 1x echo: ${stock1Ms.toFixed(1)}ms)`);
+  assert.ok(
+    daemon5Ms < 500,
+    `expected 5 daemon pipeline calls < 500ms, got ${daemon5Ms.toFixed(1)}ms (stock 1x echo: ${stock1Ms.toFixed(1)}ms)`,
+  );
 
   // 5. Full-stack Bash tool (Tier-0 + Tier-1 external) + Glob + Grep over real lcode-execd & native ripgrep
   const bashTool = builtInTools.find((entry) => entry.metadata.name === "Bash");
@@ -184,28 +186,47 @@ test("Full-stack BashBatch + Outline + Write-through invalidation over real lcod
   const bashTier0Out = (await bashTool.handler(
     { command: "sha256sum beta.json | cut -d' ' -f1", description: "hash beta.json" },
     ctx,
-  )) as { stdout: string; perf?: { detail?: { kind: string; command?: { engine?: string } } } };
+  )) as {
+    stdout: string;
+    perf?: { backend?: string; detail?: { kind: string; command?: { engine?: string } } };
+  };
   assert.equal(bashTier0Out.stdout.trim().length, 64);
   assert.equal(bashTier0Out.perf?.detail?.command?.engine, "execd-builtin");
+  assert.equal(bashTier0Out.perf?.backend, "execd-builtin");
 
   const nodePath = process.execPath.replaceAll("\\", "/");
   const bashTier1Out = (await bashTool.handler(
-    { command: `"${nodePath}" -e "process.stdout.write('tier1_execd_ok')"`, description: "node probe" },
+    {
+      command: `"${nodePath}" -e "process.stdout.write('tier1_execd_ok')"`,
+      description: "node probe",
+    },
     ctx,
-  )) as { stdout: string; perf?: { detail?: { kind: string; command?: { engine?: string } } } };
+  )) as {
+    stdout: string;
+    perf?: { backend?: string; detail?: { kind: string; command?: { engine?: string } } };
+  };
   assert.equal(bashTier1Out.stdout, "tier1_execd_ok");
   assert.equal(bashTier1Out.perf?.detail?.command?.engine, "execd-external");
+  assert.equal(bashTier1Out.perf?.backend, "execd-external");
+
+  assert.equal((batchRes as { perf?: { backend?: string } }).perf?.backend, "execd-native");
+  assert.equal((outlineRes as { perf?: { backend?: string } }).perf?.backend, "execd-vfs");
+  assert.equal((symSearchNative as { perf?: { backend?: string } }).perf?.backend, "execd-vfs");
+  assert.equal((symSearchFallback as { perf?: { backend?: string } }).perf?.backend, "ts-fallback");
 
   const globOut = (await globTool.handler({ pattern: "*.ts", path: workspace }, ctx)) as {
     filenames: string[];
+    perf?: { backend?: string };
   };
   assert.deepEqual(globOut.filenames, ["alpha.ts"]);
+  assert.equal(globOut.perf?.backend, "execd-vfs");
 
   const grepOut = (await grepTool.handler(
     { pattern: "computeTotal", path: workspace, output_mode: "files_with_matches" },
     ctx,
-  )) as { filenames: string[] };
+  )) as { filenames: string[]; perf?: { backend?: string } };
   assert.deepEqual(grepOut.filenames, ["alpha.ts"]);
+  assert.equal(grepOut.perf?.backend, "execd-vfs");
 });
 
 test("ProjectNativeServer routes extractOutline, runBatch, and write-through invalidation via DaemonExecutionAdapter", async (t) => {

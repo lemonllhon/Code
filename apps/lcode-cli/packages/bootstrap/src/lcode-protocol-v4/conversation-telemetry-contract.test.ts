@@ -176,3 +176,72 @@ test("tool terminal fact keeps mirrored identity and only whitelisted performanc
   assert.equal(fact.skillQualifiedName, "fixture:skill");
   assert.deepEqual(fact.performance, { totalMs: 12, commandRunMs: 10, exitCode: 0 });
 });
+
+test("tool terminal fact maps commandEngine and toolBackend while excluding raw command hash", () => {
+  const normalizer = new ConversationTelemetryFactNormalizer();
+  normalizer.normalize(
+    "session-one",
+    event(SessionEventType.ToolCallScheduled, {
+      toolCallId: "tool-bash",
+      toolName: "Bash",
+    }),
+  );
+  const bashFact = normalizer.normalize(
+    "session-one",
+    event(SessionEventType.ToolCallResult, {
+      toolCallId: "tool-bash",
+      duration: 4,
+      result: {
+        success: true,
+        perf: {
+          totalMs: 4,
+          backend: "execd-builtin",
+          detail: {
+            kind: "command",
+            command: {
+              runMs: 3,
+              exitCode: 0,
+              engine: "execd-builtin",
+              hash: "fedcba9876543210",
+            },
+          },
+        },
+      },
+    }),
+  );
+  assert.ok(bashFact?.kind === "tool.lifecycle");
+  assert.deepEqual(bashFact.performance, {
+    totalMs: 4,
+    commandRunMs: 3,
+    exitCode: 0,
+    commandEngine: "execd-builtin",
+    toolBackend: "execd-builtin",
+  });
+
+  normalizer.normalize(
+    "session-one",
+    event(SessionEventType.ToolCallScheduled, {
+      toolCallId: "tool-grep",
+      toolName: "Grep",
+    }),
+  );
+  const grepFact = normalizer.normalize(
+    "session-one",
+    event(SessionEventType.ToolCallResult, {
+      toolCallId: "tool-grep",
+      duration: 6,
+      result: {
+        success: true,
+        perf: {
+          totalMs: 6,
+          backend: "execd-vfs",
+        },
+      },
+    }),
+  );
+  assert.ok(grepFact?.kind === "tool.lifecycle");
+  assert.deepEqual(grepFact.performance, {
+    totalMs: 6,
+    toolBackend: "execd-vfs",
+  });
+});

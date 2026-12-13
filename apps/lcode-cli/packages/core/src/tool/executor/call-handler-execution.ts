@@ -30,7 +30,11 @@ import {
   resolveTimeoutMs,
 } from "./timeout.js";
 import { withTerminalToolTurnStop } from "./turn-control.js";
-import { mergeToolExecutionTelemetry, readToolExecutionTelemetry } from "../handlers/tool-perf.js";
+import {
+  mergeToolExecutionTelemetry,
+  readToolExecutionTelemetry,
+  toolExecutionLogFields,
+} from "../handlers/tool-perf.js";
 import { bashCommandOutcomeForLog } from "../handlers/bash-model-content.js";
 import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 import { validateOutput } from "./validation.js";
@@ -42,7 +46,6 @@ import {
   toolResourceAcquisition,
   type ToolAuthorization,
 } from "./permission-execution-admission.js";
-
 import { finishHandlerFailure } from "./call-handler-failure.js";
 
 export interface ToolHandlerExecutionInput {
@@ -348,6 +351,7 @@ export async function executeAdmittedToolHandler(
         toolName: canonicalToolCall.name,
         // 正常返回结果只代表工具交付完成，命令退出码可能非零；两种状态需要同时记录。
         ...(canonicalToolCall.name === "Bash" ? bashCommandOutcomeForLog(output) : {}),
+        ...toolExecutionLogFields(perf),
       },
     );
 

@@ -11,7 +11,7 @@ use execd_builtins::outline::extract_outline_from_path;
 use execd_builtins::vfs_ops::{execute_vfs_glob, execute_vfs_grep, VfsGrepParams};
 use execd_builtins::vfs_symbol_search::{execute_symbol_search, SymbolSearchParams};
 use execd_builtins::{
-    try_execute_shell_builtin, try_execute_shell_builtin_or_hybrid, HybridAttempt,
+    try_execute_shell_builtin, try_execute_shell_builtin_or_hybrid_with_extra_roots, HybridAttempt,
 };
 use execd_os::{
     build_merged_env, make_spawn_error_outcome, run_external_process, CancelToken, OsSpawnRequest,
@@ -430,6 +430,7 @@ async fn run_daemon_loop() {
                 command,
                 cwd,
                 workspace_root,
+                extra_read_roots,
                 env,
                 stdin_b64,
                 timeout_ms,
@@ -447,6 +448,7 @@ async fn run_daemon_loop() {
                         command,
                         cwd,
                         workspace_root,
+                        extra_read_roots,
                         env,
                         stdin_b64,
                         timeout_ms,
@@ -470,6 +472,7 @@ async fn run_daemon_loop() {
                 jobs,
                 cwd,
                 workspace_root,
+                extra_read_roots,
                 env,
                 default_timeout_ms,
                 max_total_inline_bytes,
@@ -487,6 +490,7 @@ async fn run_daemon_loop() {
                         jobs,
                         cwd,
                         workspace_root,
+                        extra_read_roots,
                         env,
                         default_timeout_ms,
                         max_total_inline_bytes.unwrap_or(10_240),
@@ -517,6 +521,7 @@ fn execute_single_request(
     command: CommandSpec,
     cwd_opt: Option<String>,
     workspace_root_opt: Option<String>,
+    extra_read_roots_raw: Vec<String>,
     env_overlay: Option<EnvOverlay>,
     stdin_b64: Option<String>,
     timeout_ms: Option<u64>,
@@ -531,6 +536,11 @@ fn execute_single_request(
     let started = Instant::now();
     let fallback_cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let workspace_root = workspace_root_opt.as_ref().map(PathBuf::from);
+    let extra_read_roots: Vec<PathBuf> = extra_read_roots_raw
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .collect();
     let resolved_cwd = match &cwd_opt {
         Some(raw) if !raw.trim().is_empty() => resolve_unscoped_path(raw, &fallback_cwd),
         _ => workspace_root.clone().unwrap_or(fallback_cwd),
@@ -573,10 +583,11 @@ fn execute_single_request(
         } = command
         {
             let merged_env = build_merged_env(env_overlay.as_ref());
-            match try_execute_shell_builtin_or_hybrid(
+            match try_execute_shell_builtin_or_hybrid_with_extra_roots(
                 script,
                 resolved_cwd.clone(),
                 workspace_root.clone(),
+                extra_read_roots,
                 merged_env,
                 stdin_bytes.as_deref(),
                 &output_limit,
@@ -690,6 +701,7 @@ async fn execute_dag_batch(
     jobs: Vec<BatchJobSpec>,
     base_cwd: Option<String>,
     workspace_root: Option<String>,
+    extra_read_roots: Vec<String>,
     base_env: Option<EnvOverlay>,
     default_timeout_ms: Option<u64>,
     max_total_inline_bytes: usize,
@@ -799,6 +811,7 @@ async fn execute_dag_batch(
             pending.remove(&spec.id);
             let job_cwd = spec.cwd.clone().or_else(|| base_cwd.clone());
             let ws_root = workspace_root.clone();
+            let job_extra_roots = extra_read_roots.clone();
             let mut env_ov = base_env.clone().unwrap_or_default();
             for (k, v) in &out_env_vars {
                 env_ov.set.insert(k.clone(), v.clone());
@@ -826,6 +839,7 @@ async fn execute_dag_batch(
                     },
                     job_cwd,
                     ws_root,
+                    job_extra_roots,
                     Some(env_ov),
                     None,
                     timeout,

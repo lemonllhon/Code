@@ -252,6 +252,9 @@ export class ExecdClient {
         command: params.command,
         ...(params.cwd ? { cwd: params.cwd } : {}),
         ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
+        ...(params.extraReadRoots && params.extraReadRoots.length > 0
+          ? { extra_read_roots: [...params.extraReadRoots] }
+          : {}),
         ...(params.env ? { env: params.env } : {}),
         ...(params.stdinB64 ? { stdin_b64: params.stdinB64 } : {}),
         ...(params.timeoutMs !== undefined ? { timeout_ms: params.timeoutMs } : {}),

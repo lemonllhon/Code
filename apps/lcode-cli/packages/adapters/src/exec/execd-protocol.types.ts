@@ -46,6 +46,7 @@ export type ExecdClientRequest =
       command: ExecdCommandSpec;
       cwd?: string;
       workspace_root?: string;
+      extra_read_roots?: string[];
       env?: ExecdEnvOverlay;
       stdin_b64?: string;
       timeout_ms?: number;
@@ -60,6 +61,7 @@ export type ExecdClientRequest =
       jobs: ExecdBatchJobSpec[];
       cwd?: string;
       workspace_root?: string;
+      extra_read_roots?: string[];
       env?: ExecdEnvOverlay;
       default_timeout_ms?: number;
       max_total_inline_bytes?: number;
@@ -321,6 +323,7 @@ export interface ExecdRunParams {
   command: ExecdCommandSpec;
   cwd?: string;
   workspaceRoot?: string;
+  extraReadRoots?: readonly string[];
   env?: ExecdEnvOverlay;
   stdinB64?: string;
   timeoutMs?: number;
@@ -357,6 +360,7 @@ export interface ExecdBatchParams {
   jobs: ExecdBatchJobSpec[];
   cwd?: string;
   workspaceRoot?: string;
+  extraReadRoots?: readonly string[];
   env?: ExecdEnvOverlay;
   defaultTimeoutMs?: number;
   maxTotalInlineBytes?: number;

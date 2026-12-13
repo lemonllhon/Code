@@ -222,6 +222,7 @@ export class DaemonBackgroundLifecycleManager {
       command: toExecdCommand(request, shellOptions),
       cwd: request.cwd,
       workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
+      extraReadRoots: [this.outputRootDir],
       env: toExecdEnv(request, {
         network: this.options.network,
         platform: this.platform,

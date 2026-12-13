@@ -43,6 +43,19 @@ const toolPerformanceFactSchema = z
     commandStatus: z
       .enum(["completed", "failed", "timed_out", "cancelled", "spawn_error", "backgrounded"])
       .optional(),
+    commandEngine: z.enum(["execd-builtin", "execd-external", "node"]).optional(),
+    toolBackend: z
+      .enum([
+        "execd-vfs",
+        "execd-native",
+        "execd-builtin",
+        "execd-external",
+        "node",
+        "ripgrep",
+        "worker",
+        "ts-fallback",
+      ])
+      .optional(),
     commandHash: z
       .string()
       .regex(/^[a-f0-9]{16}$/u)

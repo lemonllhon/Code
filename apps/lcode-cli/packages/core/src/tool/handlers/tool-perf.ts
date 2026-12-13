@@ -104,6 +104,7 @@ export function compactToolExecutionTelemetry(
   const compact: ToolExecutionTelemetry = {
     ...(perf.totalMs !== undefined ? { totalMs: perf.totalMs } : {}),
     ...(perf.permissionWaitMs !== undefined ? { permissionWaitMs: perf.permissionWaitMs } : {}),
+    ...(perf.backend !== undefined ? { backend: perf.backend } : {}),
     ...(perf.detail ? { detail: perf.detail } : {}),
   };
   return Object.keys(compact).length > 0 ? compact : undefined;
@@ -127,6 +128,17 @@ export function attachToolExecutionTelemetry<T extends object>(
     writable: true,
   });
   return output;
+}
+
+export function toolExecutionLogFields(
+  perf: ToolExecutionTelemetry | undefined,
+): Record<string, string> {
+  if (!perf) return {};
+  const executionEngine = perf.detail?.kind === "command" ? perf.detail.command.engine : undefined;
+  return {
+    ...(executionEngine ? { executionEngine } : {}),
+    ...(perf.backend ? { toolBackend: perf.backend } : {}),
+  };
 }
 
 function basename(value: string): string {

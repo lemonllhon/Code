@@ -10,6 +10,7 @@ import { projectPathApi } from "../project-routing.js";
 import type { ToolExecutionContext } from "../types.js";
 import { rethrowSearchTargetError } from "./file-target-recovery.js";
 import { extractOutlineFromText } from "./outline-extractor.js";
+import { attachToolExecutionTelemetry } from "./tool-perf.js";
 
 const DEFAULT_FALLBACK_GLOB =
   "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,rs,py,pyi,go,java,kt,c,h,cc,cpp,hpp,cs,md,mdx}";
@@ -28,9 +29,7 @@ function symbolKindMatches(actual: string, wantedLower: string): boolean {
   const actualLow = actual.toLowerCase();
   if (actualLow === wantedLower) return true;
   if (wantedLower === "fn" || wantedLower === "func" || wantedLower === "function") {
-    return (
-      actualLow === "function" || actualLow === "async_function" || actualLow === "const_fn"
-    );
+    return actualLow === "function" || actualLow === "async_function" || actualLow === "const_fn";
   }
   if (wantedLower === "heading" || wantedLower === "header") {
     return actualLow.startsWith("h") && actualLow.length === 2;
@@ -41,9 +40,7 @@ function symbolKindMatches(actual: string, wantedLower: string): boolean {
 function scoreSymbolMatch(symName: string, queryExact: string, queryLower: string): number | null {
   const sepIdx = Math.max(symName.lastIndexOf("::"), symName.lastIndexOf("."));
   const unqualified =
-    sepIdx >= 0
-      ? symName.slice(symName[sepIdx] === ":" ? sepIdx + 2 : sepIdx + 1)
-      : symName;
+    sepIdx >= 0 ? symName.slice(symName[sepIdx] === ":" ? sepIdx + 2 : sepIdx + 1) : symName;
   if (symName === queryExact || unqualified === queryExact) return 0;
   const symLow = symName.toLowerCase();
   const unqLow = unqualified.toLowerCase();
@@ -103,16 +100,19 @@ export async function executeOutlineSymbolSearch(
           startLine: sym.startLine,
           endLine: sym.endLine,
         }));
-        return {
-          filePath: targetPath,
-          language: "workspace",
-          totalLines: 0,
-          scannedFiles: native.scannedFiles,
-          ...(queryTrimmed ? { query: queryTrimmed } : {}),
-          symbolCount: symbols.length,
-          truncated: native.truncated,
-          symbols,
-        };
+        return attachToolExecutionTelemetry(
+          {
+            filePath: targetPath,
+            language: "workspace",
+            totalLines: 0,
+            scannedFiles: native.scannedFiles,
+            ...(queryTrimmed ? { query: queryTrimmed } : {}),
+            symbolCount: symbols.length,
+            truncated: native.truncated,
+            symbols,
+          },
+          { backend: "execd-vfs" },
+        );
       }
     } catch (err) {
       if (err && typeof err === "object" && "type" in err) throw err;
@@ -201,14 +201,17 @@ export async function executeOutlineSymbolSearch(
 
   const truncated = searchTruncated || ranked.length > maxSymbols;
   const symbols = ranked.slice(0, maxSymbols).map((r) => r.item);
-  return {
-    filePath: targetPath,
-    language: statInfo.kind === "file" ? "file" : "workspace",
-    totalLines: 0,
-    scannedFiles,
-    ...(queryTrimmed ? { query: queryTrimmed } : {}),
-    symbolCount: symbols.length,
-    truncated,
-    symbols,
-  };
+  return attachToolExecutionTelemetry(
+    {
+      filePath: targetPath,
+      language: statInfo.kind === "file" ? "file" : "workspace",
+      totalLines: 0,
+      scannedFiles,
+      ...(queryTrimmed ? { query: queryTrimmed } : {}),
+      symbolCount: symbols.length,
+      truncated,
+      symbols,
+    },
+    { backend: "ts-fallback" },
+  );
 }

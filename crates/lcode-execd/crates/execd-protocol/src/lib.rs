@@ -98,6 +98,8 @@ pub enum ClientRequest {
         #[serde(default)]
         workspace_root: Option<String>,
         #[serde(default)]
+        extra_read_roots: Vec<String>,
+        #[serde(default)]
         env: Option<EnvOverlay>,
         #[serde(default)]
         stdin_b64: Option<String>,
@@ -119,6 +121,8 @@ pub enum ClientRequest {
         cwd: Option<String>,
         #[serde(default)]
         workspace_root: Option<String>,
+        #[serde(default)]
+        extra_read_roots: Vec<String>,
         #[serde(default)]
         env: Option<EnvOverlay>,
         #[serde(default)]

@@ -282,6 +282,8 @@ export function callExecdStats(
   transport: ExecdUnaryTransport,
   signal?: AbortSignal,
 ): Promise<ExecdStatsSnapshot | undefined> {
+  // 未拉起守护进程时直接返回 undefined，避免会话关闭或健康观测反向冷启动新子进程。
+  if (!transport.isRunning()) return Promise.resolve(undefined);
   return callExecdUnary<ExecdStatsSnapshot>(
     transport,
     "stats",
@@ -304,6 +306,9 @@ export function callExecdBatch(
       jobs: params.jobs,
       ...(params.cwd ? { cwd: params.cwd } : {}),
       ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
+      ...(params.extraReadRoots && params.extraReadRoots.length > 0
+        ? { extra_read_roots: [...params.extraReadRoots] }
+        : {}),
       ...(params.env ? { env: params.env } : {}),
       ...(params.defaultTimeoutMs !== undefined
         ? { default_timeout_ms: params.defaultTimeoutMs }

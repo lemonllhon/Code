@@ -10,6 +10,7 @@ pub enum ChainOp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WordPart {
     Literal(String),
+    Unquoted(String),
     Var(String),
     LastStatus,
     Pid,
@@ -19,22 +20,23 @@ pub enum WordPart {
 pub struct WordExpr {
     pub parts: Vec<WordPart>,
     pub quoted: bool,
+    pub has_unquoted_glob: bool,
 }
 
 impl WordExpr {
     pub fn has_dynamic_var(&self) -> bool {
         self.parts
             .iter()
-            .any(|p| !matches!(p, WordPart::Literal(_)))
+            .any(|p| matches!(p, WordPart::Var(_) | WordPart::LastStatus | WordPart::Pid))
     }
 
     pub fn static_literal(&self) -> Option<&str> {
-        if self.has_dynamic_var() {
+        if self.has_dynamic_var() || self.has_unquoted_glob {
             return None;
         }
         match self.parts.as_slice() {
             [] => Some(""),
-            [WordPart::Literal(s)] => Some(s.as_str()),
+            [WordPart::Literal(s)] | [WordPart::Unquoted(s)] => Some(s.as_str()),
             _ => None,
         }
     }
@@ -43,7 +45,7 @@ impl WordExpr {
         let mut out = String::new();
         for part in &self.parts {
             match part {
-                WordPart::Literal(s) => out.push_str(s),
+                WordPart::Literal(s) | WordPart::Unquoted(s) => out.push_str(s),
                 WordPart::Var(name) => out.push_str(&lookup_env(env, name)),
                 WordPart::LastStatus => out.push_str(&last_status.to_string()),
                 WordPart::Pid => out.push_str(&std::process::id().to_string()),
@@ -211,9 +213,178 @@ enum Token {
     Word {
         expr: WordExpr,
         has_unquoted_glob: bool,
+        has_unquoted_brace: bool,
         has_unquoted_assign_eq: bool,
     },
     Op(OpTok),
+}
+
+const MAX_BRACE_EXPANSIONS: usize = 64;
+
+fn word_has_unquoted_glob(parts: &[WordPart]) -> bool {
+    parts.iter().any(|p| match p {
+        WordPart::Unquoted(s) => s.contains(['*', '?', '[']),
+        _ => false,
+    })
+}
+
+/// 静态 POSIX 花括号展开（仅展开未加引号的 `{a,b}` 逗号集合；遇到 `{1..5}` 序列范围、
+/// 未闭合括号、含动态变量或展开超过 64 项时返回 Err(()) 回退外部 Shell）。
+fn expand_static_braces(expr: &WordExpr) -> Result<Vec<WordExpr>, ()> {
+    #[derive(Clone)]
+    enum Seg {
+        Lit(String),
+        Unq(String),
+    }
+
+    if expr.has_dynamic_var() {
+        return Err(());
+    }
+    let mut segs: Vec<Seg> = Vec::with_capacity(expr.parts.len());
+    for part in &expr.parts {
+        match part {
+            WordPart::Literal(s) => segs.push(Seg::Lit(s.clone())),
+            WordPart::Unquoted(s) => segs.push(Seg::Unq(s.clone())),
+            _ => return Err(()),
+        }
+    }
+
+    // Flatten into tagged chars so braces spanning across mixed quoted/unquoted prefixes
+    // like `'E:/dir/'{a,b}.ts` expand cleanly without touching quoted braces.
+    let mut tagged: Vec<(bool, char)> = Vec::new();
+    for seg in &segs {
+        match seg {
+            Seg::Lit(s) => {
+                for ch in s.chars() {
+                    tagged.push((true, ch));
+                }
+            }
+            Seg::Unq(s) => {
+                for ch in s.chars() {
+                    tagged.push((false, ch));
+                }
+            }
+        }
+    }
+
+    fn expand_slice(slice: &[(bool, char)], depth: usize) -> Result<Vec<Vec<(bool, char)>>, ()> {
+        if depth > 6 {
+            return Err(());
+        }
+        let mut open_idx = None;
+        for (i, &(quoted, ch)) in slice.iter().enumerate() {
+            if !quoted && ch == '{' {
+                open_idx = Some(i);
+                break;
+            }
+        }
+        let Some(open) = open_idx else {
+            return Ok(vec![slice.to_vec()]);
+        };
+
+        let mut brace_depth = 0usize;
+        let mut close_idx = None;
+        let mut comma_indices = Vec::new();
+        for (i, &(quoted, ch)) in slice.iter().enumerate().skip(open) {
+            if quoted {
+                continue;
+            }
+            match ch {
+                '{' => brace_depth += 1,
+                '}' => {
+                    if brace_depth == 0 {
+                        return Err(());
+                    }
+                    brace_depth -= 1;
+                    if brace_depth == 0 {
+                        close_idx = Some(i);
+                        break;
+                    }
+                }
+                ',' if brace_depth == 1 => comma_indices.push(i),
+                _ => {}
+            }
+        }
+
+        let Some(close) = close_idx else {
+            // Unmatched `{` without `,` could be literal text, but unbalanced brace with `,` falls back.
+            return Err(());
+        };
+
+        let inner = &slice[open + 1..close];
+        if comma_indices.is_empty() {
+            // Check for sequence expression `{a..b}` -> fallback to Bash
+            let has_dotdot = inner
+                .windows(2)
+                .any(|w| !w[0].0 && !w[1].0 && w[0].1 == '.' && w[1].1 == '.');
+            if has_dotdot {
+                return Err(());
+            }
+            // Literal `{foo}` without comma: keep `{` and `}` literal and scan suffix
+            let suffix_expanded = expand_slice(&slice[close + 1..], depth + 1)?;
+            let mut out = Vec::with_capacity(suffix_expanded.len());
+            for suf in suffix_expanded {
+                let mut combined = Vec::with_capacity(close + 1 + suf.len());
+                combined.extend_from_slice(&slice[..=close]);
+                combined.extend(suf);
+                out.push(combined);
+            }
+            return Ok(out);
+        }
+
+        let prefix = &slice[..open];
+        let suffix_expanded = expand_slice(&slice[close + 1..], depth + 1)?;
+        let mut alt_slices: Vec<&[(bool, char)]> = Vec::with_capacity(comma_indices.len() + 1);
+        let mut prev = open + 1;
+        for c_idx in comma_indices {
+            alt_slices.push(&slice[prev..c_idx]);
+            prev = c_idx + 1;
+        }
+        alt_slices.push(&slice[prev..close]);
+
+        let mut results: Vec<Vec<(bool, char)>> = Vec::new();
+        for alt in alt_slices {
+            let alt_expanded = expand_slice(alt, depth + 1)?;
+            for mid in &alt_expanded {
+                for suf in &suffix_expanded {
+                    if results.len() >= MAX_BRACE_EXPANSIONS {
+                        return Err(());
+                    }
+                    let mut combined = Vec::with_capacity(prefix.len() + mid.len() + suf.len());
+                    combined.extend_from_slice(prefix);
+                    combined.extend_from_slice(mid);
+                    combined.extend_from_slice(suf);
+                    results.push(combined);
+                }
+            }
+        }
+        Ok(results)
+    }
+
+    let expanded = expand_slice(&tagged, 0)?;
+    let mut words = Vec::with_capacity(expanded.len());
+    for item in expanded {
+        let mut parts: Vec<WordPart> = Vec::new();
+        let mut any_quoted = false;
+        for (quoted, ch) in item {
+            if quoted {
+                any_quoted = true;
+                push_literal_char(&mut parts, ch);
+            } else {
+                push_unquoted_char(&mut parts, ch);
+            }
+        }
+        if parts.is_empty() {
+            parts.push(WordPart::Unquoted(String::new()));
+        }
+        let has_glob = word_has_unquoted_glob(&parts);
+        words.push(WordExpr {
+            parts,
+            quoted: any_quoted,
+            has_unquoted_glob: has_glob,
+        });
+    }
+    Ok(words)
 }
 
 fn parse_simple_cmd(tokens: &[Token], idx: &mut usize) -> Result<SimpleCmd, ()> {
@@ -238,12 +409,13 @@ fn parse_simple_cmd(tokens: &[Token], idx: &mut usize) -> Result<SimpleCmd, ()> 
                         let Some(Token::Word {
                             expr,
                             has_unquoted_glob,
+                            has_unquoted_brace,
                             ..
                         }) = tokens.get(*idx)
                         else {
                             return Err(());
                         };
-                        if *has_unquoted_glob {
+                        if *has_unquoted_glob || *has_unquoted_brace {
                             return Err(());
                         }
                         *idx += 1;
@@ -263,19 +435,28 @@ fn parse_simple_cmd(tokens: &[Token], idx: &mut usize) -> Result<SimpleCmd, ()> 
             Token::Word {
                 expr,
                 has_unquoted_glob,
+                has_unquoted_brace,
                 has_unquoted_assign_eq,
             } => {
-                if *has_unquoted_glob {
-                    return Err(());
-                }
                 if argv.is_empty() && *has_unquoted_assign_eq {
+                    if *has_unquoted_glob || *has_unquoted_brace {
+                        return Err(());
+                    }
                     if let Some((k, val_expr)) = split_valid_env_assign_expr(expr) {
                         env_assigns.push((k, val_expr));
                         *idx += 1;
                         continue;
                     }
                 }
-                argv.push(expr.clone());
+                if argv.is_empty() && (*has_unquoted_glob || *has_unquoted_brace) {
+                    return Err(());
+                }
+                if *has_unquoted_brace {
+                    let expanded = expand_static_braces(expr)?;
+                    argv.extend(expanded);
+                } else {
+                    argv.push(expr.clone());
+                }
                 *idx += 1;
             }
         }
@@ -289,8 +470,9 @@ fn parse_simple_cmd(tokens: &[Token], idx: &mut usize) -> Result<SimpleCmd, ()> 
 }
 
 fn split_valid_env_assign_expr(expr: &WordExpr) -> Option<(String, WordExpr)> {
-    let WordPart::Literal(first_lit) = expr.parts.first()? else {
-        return None;
+    let first_lit = match expr.parts.first()? {
+        WordPart::Unquoted(s) | WordPart::Literal(s) => s,
+        _ => return None,
     };
     let eq = first_lit.find('=')?;
     if eq == 0 {
@@ -316,6 +498,7 @@ fn split_valid_env_assign_expr(expr: &WordExpr) -> Option<(String, WordExpr)> {
         WordExpr {
             parts: rhs_parts,
             quoted: expr.quoted,
+            has_unquoted_glob: false,
         },
     ))
 }
@@ -328,10 +511,18 @@ fn push_literal_char(parts: &mut Vec<WordPart>, ch: char) {
     }
 }
 
+fn push_unquoted_char(parts: &mut Vec<WordPart>, ch: char) {
+    if let Some(WordPart::Unquoted(last)) = parts.last_mut() {
+        last.push(ch);
+    } else {
+        parts.push(WordPart::Unquoted(ch.to_string()));
+    }
+}
+
 fn single_unquoted_fd(parts: &[WordPart]) -> Option<u8> {
     match parts {
-        [WordPart::Literal(s)] if s == "1" => Some(1),
-        [WordPart::Literal(s)] if s == "2" => Some(2),
+        [WordPart::Unquoted(s)] if s == "1" => Some(1),
+        [WordPart::Unquoted(s)] if s == "2" => Some(2),
         _ => None,
     }
 }
@@ -346,6 +537,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
     let mut in_word = false;
     let mut word_quoted = false;
     let mut word_unquoted_glob = false;
+    let mut word_unquoted_brace = false;
     let mut word_unquoted_assign_eq = false;
 
     let flush_word = |tokens: &mut Vec<Token>,
@@ -353,6 +545,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
                       in_word: &mut bool,
                       word_quoted: &mut bool,
                       word_unquoted_glob: &mut bool,
+                      word_unquoted_brace: &mut bool,
                       word_unquoted_assign_eq: &mut bool| {
         if *in_word {
             if cur_parts.is_empty() {
@@ -362,13 +555,16 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
                 expr: WordExpr {
                     parts: std::mem::take(cur_parts),
                     quoted: *word_quoted,
+                    has_unquoted_glob: *word_unquoted_glob,
                 },
                 has_unquoted_glob: *word_unquoted_glob,
+                has_unquoted_brace: *word_unquoted_brace,
                 has_unquoted_assign_eq: *word_unquoted_assign_eq,
             });
             *in_word = false;
             *word_quoted = false;
             *word_unquoted_glob = false;
+            *word_unquoted_brace = false;
             *word_unquoted_assign_eq = false;
         }
     };
@@ -383,6 +579,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
                 &mut in_word,
                 &mut word_quoted,
                 &mut word_unquoted_glob,
+                &mut word_unquoted_brace,
                 &mut word_unquoted_assign_eq,
             );
             i += 1;
@@ -396,6 +593,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
                 &mut in_word,
                 &mut word_quoted,
                 &mut word_unquoted_glob,
+                &mut word_unquoted_brace,
                 &mut word_unquoted_assign_eq,
             );
             if i + 1 < len && ch == ';' && chars[i + 1] == ';' {
@@ -424,6 +622,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
                 &mut in_word,
                 &mut word_quoted,
                 &mut word_unquoted_glob,
+                &mut word_unquoted_brace,
                 &mut word_unquoted_assign_eq,
             );
             if i + 1 < len && chars[i + 1] == '|' {
@@ -445,6 +644,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
                 &mut in_word,
                 &mut word_quoted,
                 &mut word_unquoted_glob,
+                &mut word_unquoted_brace,
                 &mut word_unquoted_assign_eq,
             );
             if i + 1 < len && chars[i + 1] == '&' {
@@ -464,6 +664,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
                 in_word = false;
                 word_quoted = false;
                 word_unquoted_glob = false;
+                word_unquoted_brace = false;
                 word_unquoted_assign_eq = false;
                 n
             } else {
@@ -509,6 +710,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
                 &mut in_word,
                 &mut word_quoted,
                 &mut word_unquoted_glob,
+                &mut word_unquoted_brace,
                 &mut word_unquoted_assign_eq,
             );
             continue;
@@ -595,10 +797,13 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
         if ch == '=' && !word_quoted && cur_parts.len() == 1 {
             word_unquoted_assign_eq = true;
         }
-        if matches!(ch, '*' | '?' | '[') || (ch == '{' && chars[i..].contains(&',')) {
+        if matches!(ch, '*' | '?' | '[') {
             word_unquoted_glob = true;
         }
-        push_literal_char(&mut cur_parts, ch);
+        if ch == '{' {
+            word_unquoted_brace = true;
+        }
+        push_unquoted_char(&mut cur_parts, ch);
         i += 1;
     }
 
@@ -608,6 +813,7 @@ fn tokenize_posix(input: &str) -> Result<Vec<Token>, ()> {
         &mut in_word,
         &mut word_quoted,
         &mut word_unquoted_glob,
+        &mut word_unquoted_brace,
         &mut word_unquoted_assign_eq,
     );
 

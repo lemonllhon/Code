@@ -230,3 +230,85 @@ test("session close drains work retained by timed-out browser and execution clos
   await closing;
   assert.equal(storeClosed, true);
 });
+
+test("session close logs execd.session.stats before closing executionPort when daemon was used", async () => {
+  const order: string[] = [];
+  const infoEvents: Array<{ msg: string; ctx?: Record<string, unknown> }> = [];
+  const runtime = {
+    beginShutdown: () => undefined,
+    closeBrowserSession: async () => undefined,
+    drainMemoryExtractions: async () => undefined,
+    drainSessionStoreDependentCloseWork: async () => undefined,
+    retainSessionStoreDependentCloseWork: () => undefined,
+  } as unknown as AgentRuntime;
+  const logger = {
+    debug: () => undefined,
+    error: () => undefined,
+    info: (msg: string, ctx?: Record<string, unknown>) => {
+      infoEvents.push({ msg, ctx });
+    },
+    warn: () => undefined,
+  } as unknown as Logger;
+  const facade = createSessionFacade({
+    configResult: { config: { ui: { locale: "en-US", theme: "system" } } } as never,
+    configuredMcpServers: {},
+    executionPort: {
+      getDaemonStats: async () => {
+        order.push("stats");
+        return {
+          hostMemoryBytes: 16 * 1024 ** 3,
+          vfsEnabled: true,
+          vfsMaxBytes: 64 * 1024 * 1024,
+          vfsTotalBytes: 4096,
+          vfsCachedFiles: 3,
+          vfsCachedTrees: 1,
+          vfsMaxTrees: 64,
+          vfsCachedOutlines: 1,
+          vfsMaxOutlines: 512,
+          vfsGeneration: 2,
+          fileHits: 10,
+          fileMisses: 2,
+          treeHits: 4,
+          treeMisses: 1,
+          outlineHits: 1,
+          outlineMisses: 1,
+          invalidations: 0,
+          builtinRuns: 5,
+          hybridPrefixRuns: 0,
+          externalRuns: 1,
+          batchRuns: 0,
+          outlineRuns: 2,
+          symbolSearchRuns: 0,
+          vfsGlobRuns: 3,
+          vfsGrepRuns: 4,
+        };
+      },
+      close: async () => {
+        order.push("close");
+      },
+    } as never,
+    logger,
+    loggerFactory: {} as never,
+    ownsExecutionPort: true,
+    ownsMcpPort: false,
+    ownsSessionStore: false,
+    prepareResume: async () => undefined,
+    prepareUserExecutionBoundary: async () => undefined,
+    projectID: "project-close-execd-stats" as ProjectId,
+    providerRegistry: {} as never,
+    resolveUiLocale: () => "en-US",
+    runtime,
+    sessionId: "session-close-execd-stats" as SessionId,
+    sessionStore: {} as SessionStorePort,
+    traceContext: {} as TraceContext,
+    untrustedProjectMcpServers: new Set(),
+    workingDirectory: ".",
+  });
+
+  await facade.close!();
+  assert.deepEqual(order, ["stats", "close"]);
+  const statsLog = infoEvents.find((entry) => entry.ctx?.event === "execd.session.stats");
+  assert.ok(statsLog, "expected execd.session.stats log event");
+  assert.equal(statsLog.ctx?.builtinRuns, 5);
+  assert.equal(statsLog.ctx?.vfsGrepRuns, 4);
+});

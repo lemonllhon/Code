@@ -1,6 +1,11 @@
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
-use execd_vfs::{decode_bytes_with_encoding, is_probably_binary, resolve_scoped_path, PathAccess, WorkspaceCache};
+use execd_vfs::{
+    decode_bytes_cow, is_probably_binary, resolve_read_path_with_extra_roots, resolve_scoped_path,
+    PathAccess, ScopedReadPath, WorkspaceCache,
+};
 use regex::{Regex, RegexBuilder};
 use crate::{BuiltinCtx, StepResult};
 use super::{compile_glob_set, display_rel_path, map_file_type, matches_filters, push_glob};
@@ -30,6 +35,7 @@ pub fn builtin_rg(
     let mut treat_binary_as_text = false;
     let mut list_files_only = false;
     let mut max_count: Option<usize> = None;
+    let mut max_depth: Option<usize> = None;
     let mut before_ctx: usize = 0;
     let mut after_ctx: usize = 0;
     let mut encoding: Option<String> = None;
@@ -131,6 +137,13 @@ pub fn builtin_rg(
                     .and_then(|v| v.parse::<usize>().ok())
                 {
                     Some(n) => max_count = Some(n),
+                    None => return StepResult::Unsupported,
+                },
+                "max-depth" | "maxdepth" if !is_grep => match take_val(&mut i, inline_val)
+                    .ok()
+                    .and_then(|v| v.parse::<usize>().ok())
+                {
+                    Some(n) => max_depth = Some(n),
                     None => return StepResult::Unsupported,
                 },
                 "after-context" => match take_val(&mut i, inline_val)
@@ -280,6 +293,21 @@ pub fn builtin_rg(
                     }
                     break;
                 }
+                'd' if !is_grep => {
+                    let val = if let Some(v) = rest_inline {
+                        v
+                    } else if i + 1 < args.len() {
+                        i += 1;
+                        args[i].clone()
+                    } else {
+                        return StepResult::Unsupported;
+                    };
+                    let Ok(n) = val.parse::<usize>() else {
+                        return StepResult::Unsupported;
+                    };
+                    max_depth = Some(n);
+                    break;
+                }
                 _ => return StepResult::Unsupported,
             }
             s_idx += 1;
@@ -330,6 +358,9 @@ pub fn builtin_rg(
                 Err(e) => return StepResult::err(2, format!("rg: {}\n", e)),
             };
             for f in files.iter() {
+                if !within_max_depth(&p, f, max_depth) {
+                    continue;
+                }
                 if !matches_filters(f, &ctx.cwd, inc_set.as_ref(), exc_set.as_ref(), &type_exts) {
                     continue;
                 }
@@ -362,13 +393,13 @@ pub fn builtin_rg(
     if (positionals.is_empty() && ctx.has_piped_stdin)
         || (positionals.len() == 1 && positionals[0] == "-")
     {
-        let text = match decode_bytes_with_encoding(stdin, encoding.as_deref()) {
+        let text = match decode_bytes_cow(stdin, encoding.as_deref()) {
             Ok(t) => t,
             Err(e) => return StepResult::err(2, format!("rg: {}\n", e)),
         };
         let mut out = Vec::new();
         let matched = search_single_text(
-            &text,
+            text.as_ref(),
             None,
             &matcher,
             &SearchOpts {
@@ -420,7 +451,9 @@ pub fn builtin_rg(
         positionals
     };
 
-    let mut candidate_files: Vec<(PathBuf, String)> = Vec::new();
+    // (resolved_path, display_label, use_vfs_cache)
+    let mut candidate_files: Vec<(PathBuf, String, bool)> = Vec::new();
+    let mut any_dir_target = false;
     let mut had_io_error = false;
     let mut err_buf = String::new();
 
@@ -428,41 +461,57 @@ pub fn builtin_rg(
         if ctx.cancel.is_cancelled() {
             return StepResult::Cancelled;
         }
-        let Ok(resolved) =
-            resolve_scoped_path(t, &ctx.cwd, ctx.workspace_root.as_deref(), PathAccess::Read)
-        else {
+        let Ok(scoped) = resolve_read_path_with_extra_roots(
+            t,
+            &ctx.cwd,
+            ctx.workspace_root.as_deref(),
+            &ctx.extra_read_roots,
+        ) else {
             return StepResult::Unsupported;
         };
         if ctx.dry_run {
             continue;
         }
-        if resolved.is_file() {
-            let disp = display_rel_path(&resolved, &ctx.cwd, t);
-            candidate_files.push((resolved, disp));
-        } else if resolved.is_dir() {
-            match WorkspaceCache::global().walk_files(&resolved, include_hidden, !no_ignore) {
-                Ok(walked) => {
-                    for f in walked.iter() {
-                        if matches_filters(
-                            f,
-                            &ctx.cwd,
-                            inc_set.as_ref(),
-                            exc_set.as_ref(),
-                            &type_exts,
-                        ) {
-                            let disp = display_rel_path(f, &ctx.cwd, t);
-                            candidate_files.push((f.clone(), disp));
+        match scoped {
+            ScopedReadPath::ExtraReadRootFile(resolved) => {
+                // 受信任持久输出日志直接只读扫描，不进入工作区 VFS 缓存。
+                let disp = display_rel_path(&resolved, &ctx.cwd, t);
+                candidate_files.push((resolved, disp, false));
+            }
+            ScopedReadPath::InWorkspace(resolved) => {
+                if resolved.is_file() {
+                    let disp = display_rel_path(&resolved, &ctx.cwd, t);
+                    candidate_files.push((resolved, disp, true));
+                } else if resolved.is_dir() {
+                    any_dir_target = true;
+                    match WorkspaceCache::global().walk_files(&resolved, include_hidden, !no_ignore) {
+                        Ok(walked) => {
+                            for f in walked.iter() {
+                                if !within_max_depth(&resolved, f, max_depth) {
+                                    continue;
+                                }
+                                if matches_filters(
+                                    f,
+                                    &ctx.cwd,
+                                    inc_set.as_ref(),
+                                    exc_set.as_ref(),
+                                    &type_exts,
+                                ) {
+                                    let disp = display_rel_path(f, &ctx.cwd, t);
+                                    candidate_files.push((f.clone(), disp, true));
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            had_io_error = true;
+                            err_buf.push_str(&format!("rg: {}\n", e));
                         }
                     }
-                }
-                Err(e) => {
+                } else {
                     had_io_error = true;
-                    err_buf.push_str(&format!("rg: {}\n", e));
+                    err_buf.push_str(&format!("rg: {}: No such file or directory\n", t));
                 }
             }
-        } else {
-            had_io_error = true;
-            err_buf.push_str(&format!("rg: {}: No such file or directory\n", t));
         }
     }
 
@@ -470,7 +519,7 @@ pub fn builtin_rg(
         return StepResult::ok(Vec::new());
     }
     let multi_file =
-        candidate_files.len() > 1 || targets.iter().any(|t| t == "." || Path::new(t).is_dir());
+        candidate_files.len() > 1 || any_dir_target || targets.iter().any(|t| t == ".");
     let show_filename = with_filename.unwrap_or(multi_file);
     let show_line_num = line_number.unwrap_or(!is_grep);
 
@@ -492,39 +541,176 @@ pub fn builtin_rg(
     let mut any_match = false;
     let cache = WorkspaceCache::global();
 
-    for (path, disp) in &candidate_files {
-        if ctx.cancel.is_cancelled() {
+    if candidate_files.len() < 32 {
+        for (path, disp, use_vfs) in &candidate_files {
+            if ctx.cancel.is_cancelled() {
+                return StepResult::Cancelled;
+            }
+            let bytes = match read_rg_candidate(cache, path, *use_vfs) {
+                Ok(b) => b,
+                Err(e) => {
+                    had_io_error = true;
+                    err_buf.push_str(&format!("rg: {}\n", e));
+                    continue;
+                }
+            };
+            if !treat_binary_as_text && encoding.is_none() && is_probably_binary(&bytes) {
+                continue;
+            }
+            let text = match decode_bytes_cow(&bytes, encoding.as_deref()) {
+                Ok(t) => t,
+                Err(e) => {
+                    had_io_error = true;
+                    err_buf.push_str(&format!("rg: {}: {}\n", disp, e));
+                    continue;
+                }
+            };
+
+            let label = if show_filename || files_with_matches || files_without_match {
+                Some(disp.as_str())
+            } else {
+                None
+            };
+            if search_single_text(text.as_ref(), label, &matcher, &opts, &mut out) {
+                any_match = true;
+                if quiet {
+                    return StepResult::ok(Vec::new());
+                }
+            }
+        }
+    } else {
+        struct RgFileOutcome {
+            idx: usize,
+            matched: bool,
+            out: Vec<u8>,
+            err: Option<String>,
+        }
+
+        let worker_count = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 8))
+            .unwrap_or(4)
+            .min((candidate_files.len() / 16).max(1));
+        let cursor = AtomicUsize::new(0);
+        let cancelled_flag = AtomicBool::new(false);
+        let quiet_hit = AtomicBool::new(false);
+        let enc_ref = encoding.as_deref();
+
+        let worker_results: Vec<Vec<RgFileOutcome>> = std::thread::scope(|s| {
+            let mut handles = Vec::with_capacity(worker_count);
+            for _ in 0..worker_count {
+                handles.push(s.spawn(|| {
+                    let mut local = Vec::new();
+                    let total = candidate_files.len();
+                    loop {
+                        if ctx.cancel.is_cancelled() {
+                            cancelled_flag.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                        if quiet && quiet_hit.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let start = cursor.fetch_add(16, Ordering::Relaxed);
+                        if start >= total {
+                            break;
+                        }
+                        let end = (start + 16).min(total);
+                        for idx in start..end {
+                            if ctx.cancel.is_cancelled() {
+                                cancelled_flag.store(true, Ordering::Relaxed);
+                                return local;
+                            }
+                            if quiet && quiet_hit.load(Ordering::Relaxed) {
+                                return local;
+                            }
+                            let (path, disp, use_vfs) = &candidate_files[idx];
+                            let bytes = match read_rg_candidate(cache, path, *use_vfs) {
+                                Ok(b) => b,
+                                Err(e) => {
+                                    local.push(RgFileOutcome {
+                                        idx,
+                                        matched: false,
+                                        out: Vec::new(),
+                                        err: Some(format!("rg: {}\n", e)),
+                                    });
+                                    continue;
+                                }
+                            };
+                            if !treat_binary_as_text
+                                && enc_ref.is_none()
+                                && is_probably_binary(&bytes)
+                            {
+                                continue;
+                            }
+                            let text = match decode_bytes_cow(&bytes, enc_ref) {
+                                Ok(t) => t,
+                                Err(e) => {
+                                    local.push(RgFileOutcome {
+                                        idx,
+                                        matched: false,
+                                        out: Vec::new(),
+                                        err: Some(format!("rg: {}: {}\n", disp, e)),
+                                    });
+                                    continue;
+                                }
+                            };
+                            let label =
+                                if show_filename || files_with_matches || files_without_match {
+                                    Some(disp.as_str())
+                                } else {
+                                    None
+                                };
+                            let mut file_out = Vec::new();
+                            let matched = search_single_text(
+                                text.as_ref(),
+                                label,
+                                &matcher,
+                                &opts,
+                                &mut file_out,
+                            );
+                            if matched && quiet {
+                                quiet_hit.store(true, Ordering::Relaxed);
+                            }
+                            if matched || !file_out.is_empty() {
+                                local.push(RgFileOutcome {
+                                    idx,
+                                    matched,
+                                    out: file_out,
+                                    err: None,
+                                });
+                            }
+                        }
+                    }
+                    local
+                }));
+            }
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_default())
+                .collect()
+        });
+
+        if cancelled_flag.load(Ordering::Relaxed) || ctx.cancel.is_cancelled() {
             return StepResult::Cancelled;
         }
-        let bytes = match cache.read_file_bytes(path) {
-            Ok(b) => b,
-            Err(e) => {
-                had_io_error = true;
-                err_buf.push_str(&format!("rg: {}\n", e));
-                continue;
-            }
-        };
-        if !treat_binary_as_text && encoding.is_none() && is_probably_binary(&bytes) {
-            continue;
+        if quiet && quiet_hit.load(Ordering::Relaxed) {
+            return StepResult::ok(Vec::new());
         }
-        let text = match decode_bytes_with_encoding(&bytes, encoding.as_deref()) {
-            Ok(t) => t,
-            Err(e) => {
-                had_io_error = true;
-                err_buf.push_str(&format!("rg: {}: {}\n", disp, e));
-                continue;
-            }
-        };
 
-        let label = if show_filename || files_with_matches || files_without_match {
-            Some(disp.as_str())
-        } else {
-            None
-        };
-        if search_single_text(&text, label, &matcher, &opts, &mut out) {
-            any_match = true;
-            if quiet {
-                return StepResult::ok(Vec::new());
+        let mut all_outcomes: Vec<RgFileOutcome> = Vec::new();
+        for chunk in worker_results {
+            all_outcomes.extend(chunk);
+        }
+        all_outcomes.sort_by_key(|r| r.idx);
+        for item in all_outcomes {
+            if let Some(e) = item.err {
+                had_io_error = true;
+                err_buf.push_str(&e);
+            }
+            if item.matched {
+                any_match = true;
+            }
+            if !item.out.is_empty() {
+                out.extend_from_slice(&item.out);
             }
         }
     }
@@ -539,6 +725,42 @@ pub fn builtin_rg(
     StepResult::full(code, out, err_buf.into_bytes())
 }
 
+
+fn within_max_depth(root: &Path, candidate: &Path, max_depth: Option<usize>) -> bool {
+    let Some(limit) = max_depth else {
+        return true;
+    };
+    let Ok(rel) = candidate.strip_prefix(root) else {
+        return true;
+    };
+    rel.components().count() <= limit
+}
+
+fn read_rg_candidate(
+    cache: &WorkspaceCache,
+    path: &Path,
+    use_vfs: bool,
+) -> Result<std::sync::Arc<[u8]>, String> {
+    if use_vfs {
+        cache.read_file_bytes(path)
+    } else {
+        fs::read(path)
+            .map(std::sync::Arc::from)
+            .map_err(|e| format!("{}: {}", path.display(), e))
+    }
+}
+
+fn has_lone_cr(bytes: &[u8]) -> bool {
+    let mut pos = 0usize;
+    while let Some(rel) = memchr::memchr(b'\r', &bytes[pos..]) {
+        let idx = pos + rel;
+        if bytes.get(idx + 1) != Some(&b'\n') {
+            return true;
+        }
+        pos = idx + 2;
+    }
+    false
+}
 
 struct SearchOpts {
     invert: bool,
@@ -555,8 +777,15 @@ struct SearchOpts {
 }
 
 enum CompiledMatcher {
-    Literal { ac: AhoCorasick, word_regexp: bool },
-    Regex(Regex),
+    Literal {
+        ac: AhoCorasick,
+        word_regexp: bool,
+    },
+    Regex {
+        line_re: Regex,
+        precheck_lf: Option<Regex>,
+        precheck_crlf: Option<Regex>,
+    },
 }
 
 impl CompiledMatcher {
@@ -606,11 +835,61 @@ impl CompiledMatcher {
         } else {
             joined
         };
-        let re = RegexBuilder::new(&expr)
+        let line_re = RegexBuilder::new(&expr)
             .case_insensitive(ignore_case)
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self::Regex(re))
+        let allow_precheck = !expr.contains(r"\A")
+            && !expr.contains(r"\z")
+            && !expr.contains(r"\Z")
+            && !expr.contains("-m");
+        let precheck_lf = if allow_precheck {
+            RegexBuilder::new(&expr)
+                .case_insensitive(ignore_case)
+                .multi_line(true)
+                .dot_matches_new_line(false)
+                .build()
+                .ok()
+        } else {
+            None
+        };
+        let precheck_crlf = if allow_precheck {
+            RegexBuilder::new(&expr)
+                .case_insensitive(ignore_case)
+                .multi_line(true)
+                .crlf(true)
+                .dot_matches_new_line(false)
+                .build()
+                .ok()
+        } else {
+            None
+        };
+        Ok(Self::Regex {
+            line_re,
+            precheck_lf,
+            precheck_crlf,
+        })
+    }
+
+    #[inline]
+    fn may_match_whole(&self, text: &str) -> bool {
+        match self {
+            Self::Literal { ac, .. } => ac.is_match(text),
+            Self::Regex {
+                precheck_lf,
+                precheck_crlf,
+                ..
+            } => {
+                let bytes = text.as_bytes();
+                if memchr::memchr(b'\r', bytes).is_none() {
+                    return precheck_lf.as_ref().is_none_or(|re| re.is_match(text));
+                }
+                if !has_lone_cr(bytes) {
+                    return precheck_crlf.as_ref().is_none_or(|re| re.is_match(text));
+                }
+                true
+            }
+        }
     }
 
     fn is_match(&self, line: &str) -> bool {
@@ -623,7 +902,7 @@ impl CompiledMatcher {
                         .any(|m| is_word_boundary(line, m.start(), m.end()))
                 }
             }
-            Self::Regex(re) => re.is_match(line),
+            Self::Regex { line_re, .. } => line_re.is_match(line),
         }
     }
 
@@ -637,8 +916,8 @@ impl CompiledMatcher {
                     }
                 }
             }
-            Self::Regex(re) => {
-                for m in re.find_iter(line) {
+            Self::Regex { line_re, .. } => {
+                for m in line_re.find_iter(line) {
                     spans.push((m.start(), m.end()));
                 }
             }
@@ -665,6 +944,9 @@ fn search_single_text(
     opts: &SearchOpts,
     out: &mut Vec<u8>,
 ) -> bool {
+    if !opts.invert && !opts.files_without_match && !matcher.may_match_whole(text) {
+        return false;
+    }
     let lines: Vec<&str> = text.split('\n').collect();
     let line_count = if lines.last() == Some(&"") && text.ends_with('\n') {
         lines.len() - 1

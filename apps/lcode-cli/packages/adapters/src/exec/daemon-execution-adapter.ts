@@ -211,6 +211,7 @@ export class DaemonExecutionAdapter implements ExecutionPort {
       })),
       cwd: request.cwd,
       workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
+      extraReadRoots: [this.outputRootDir],
       env,
       defaultTimeoutMs:
         request.defaultTimeoutMs !== undefined && request.defaultTimeoutMs > 0
@@ -329,6 +330,7 @@ export class DaemonExecutionAdapter implements ExecutionPort {
       // 原因：多目录协作项目（projectMemberId）中单条 Bash 的 context.workspaceRoot 已切到目标成员目录；
       // 与 runBatch / extractOutline 对齐优先使用 request.workspaceRoot，使跨成员命令直接命中目标成员 VFS 边界。
       workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
+      extraReadRoots: [this.outputRootDir],
       env,
       stdinB64,
       timeoutMs,

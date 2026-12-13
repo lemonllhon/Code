@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use execd_os::{CancelToken, StreamCollector, DEFAULT_MAX_INLINE_BYTES};
 use execd_protocol::{ExecEngineKind, ExecOutcome, ExecStatus, OutputLimitSpec};
 use execd_vfs::{resolve_scoped_path, PathAccess, WorkspaceCache};
+use globset::GlobBuilder;
 
 use crate::parser::{
     parse_posix_script, split_top_level_chain_segments, ChainItem, ChainOp, Pipeline, RedirSpec,
@@ -91,6 +92,7 @@ impl StepResult {
 pub struct BuiltinCtx {
     pub cwd: PathBuf,
     pub workspace_root: Option<PathBuf>,
+    pub extra_read_roots: Vec<PathBuf>,
     pub env: HashMap<String, String>,
     pub cancel: CancelToken,
     pub has_piped_stdin: bool,
@@ -102,6 +104,7 @@ impl BuiltinCtx {
         Self {
             cwd: self.cwd.clone(),
             workspace_root: self.workspace_root.clone(),
+            extra_read_roots: self.extra_read_roots.clone(),
             env: self.env.clone(),
             cancel: self.cancel.clone(),
             has_piped_stdin: false,
@@ -118,6 +121,31 @@ pub fn try_execute_shell_builtin(
     script: &str,
     initial_cwd: PathBuf,
     workspace_root: Option<PathBuf>,
+    env: HashMap<String, String>,
+    stdin_data: Option<&[u8]>,
+    output_limit: &OutputLimitSpec,
+    capture_cwd: bool,
+    cancel: CancelToken,
+) -> BuiltinAttempt {
+    try_execute_shell_builtin_with_extra_roots(
+        script,
+        initial_cwd,
+        workspace_root,
+        Vec::new(),
+        env,
+        stdin_data,
+        output_limit,
+        capture_cwd,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn try_execute_shell_builtin_with_extra_roots(
+    script: &str,
+    initial_cwd: PathBuf,
+    workspace_root: Option<PathBuf>,
+    extra_read_roots: Vec<PathBuf>,
     env: HashMap<String, String>,
     stdin_data: Option<&[u8]>,
     output_limit: &OutputLimitSpec,
@@ -190,6 +218,7 @@ pub fn try_execute_shell_builtin(
         let mut dry_ctx = BuiltinCtx {
             cwd: initial_cwd.clone(),
             workspace_root: workspace_root.clone(),
+            extra_read_roots: extra_read_roots.clone(),
             env: env.clone(),
             cancel: cancel.clone(),
             has_piped_stdin: stdin_data.is_some(),
@@ -212,6 +241,7 @@ pub fn try_execute_shell_builtin(
     let mut ctx = BuiltinCtx {
         cwd: initial_cwd,
         workspace_root,
+        extra_read_roots,
         env,
         cancel,
         has_piped_stdin: stdin_data.is_some(),
@@ -306,10 +336,38 @@ pub fn try_execute_shell_builtin_or_hybrid(
     allow_hybrid_prefix: bool,
     cancel: CancelToken,
 ) -> HybridAttempt {
-    match try_execute_shell_builtin(
+    try_execute_shell_builtin_or_hybrid_with_extra_roots(
+        script,
+        initial_cwd,
+        workspace_root,
+        Vec::new(),
+        env,
+        stdin_data,
+        output_limit,
+        capture_cwd,
+        allow_hybrid_prefix,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn try_execute_shell_builtin_or_hybrid_with_extra_roots(
+    script: &str,
+    initial_cwd: PathBuf,
+    workspace_root: Option<PathBuf>,
+    extra_read_roots: Vec<PathBuf>,
+    env: HashMap<String, String>,
+    stdin_data: Option<&[u8]>,
+    output_limit: &OutputLimitSpec,
+    capture_cwd: bool,
+    allow_hybrid_prefix: bool,
+    cancel: CancelToken,
+) -> HybridAttempt {
+    match try_execute_shell_builtin_with_extra_roots(
         script,
         initial_cwd.clone(),
         workspace_root.clone(),
+        extra_read_roots.clone(),
         env.clone(),
         stdin_data,
         output_limit,
@@ -385,6 +443,7 @@ pub fn try_execute_shell_builtin_or_hybrid(
         let mut dry_ctx = BuiltinCtx {
             cwd: initial_cwd.clone(),
             workspace_root: workspace_root.clone(),
+            extra_read_roots: extra_read_roots.clone(),
             env: base_env.clone(),
             cancel: cancel.clone(),
             has_piped_stdin: false,
@@ -416,6 +475,7 @@ pub fn try_execute_shell_builtin_or_hybrid(
     let mut ctx = BuiltinCtx {
         cwd: initial_cwd,
         workspace_root,
+        extra_read_roots,
         env: base_env,
         cancel,
         has_piped_stdin: false,
@@ -591,6 +651,7 @@ fn execute_pipeline(
         let mut stage_ctx = BuiltinCtx {
             cwd: ctx.cwd.clone(),
             workspace_root: ctx.workspace_root.clone(),
+            extra_read_roots: ctx.extra_read_roots.clone(),
             env: ctx.env.clone(),
             cancel: ctx.cancel.clone(),
             has_piped_stdin: idx > 0 || ctx.has_piped_stdin,
@@ -677,11 +738,9 @@ fn execute_simple_cmd(
         }
     }
 
-    let expanded_argv: Vec<String> = cmd
-        .argv
-        .iter()
-        .map(|w| w.expand(&ctx.env, prior_status))
-        .collect();
+    let Some(expanded_argv) = expand_argv_with_globs(&cmd.argv, ctx, prior_status) else {
+        return StepResult::Unsupported;
+    };
 
     let saved_env = if !cmd.env_assigns.is_empty() {
         let snap = ctx.env.clone();
@@ -785,6 +844,108 @@ fn write_redir_file(
         fs::write(&p, bytes).map_err(|e| format!("{}: {}", target, e))?;
     }
     Ok(p)
+}
+
+const MAX_GLOB_EXPANSION_MATCHES: usize = 256;
+
+/// 仅对工作区内的只读内建命令展开单段无引号路径通配符（如 `specs/lsp*.md`、`run*.test.ts`）。
+/// 遇到写命令、`find`/`fd`、`**`、字符类 `[...]`、波浪线 `~`、越界目录、零匹配或超 256 项时返回 None 回退真实 Shell。
+fn expand_argv_with_globs(
+    argv: &[crate::parser::WordExpr],
+    ctx: &BuiltinCtx,
+    prior_status: i32,
+) -> Option<Vec<String>> {
+    if argv.is_empty() {
+        return Some(Vec::new());
+    }
+    let has_any_glob = argv.iter().skip(1).any(|w| w.has_unquoted_glob);
+    if !has_any_glob {
+        return Some(argv.iter().map(|w| w.expand(&ctx.env, prior_status)).collect());
+    }
+
+    let prog = argv[0].expand(&ctx.env, prior_status);
+    let raw_args: Vec<String> = argv
+        .iter()
+        .skip(1)
+        .map(|w| w.expand(&ctx.env, prior_status))
+        .collect();
+    if argv_mutates_fs(&prog, &raw_args) || matches!(prog.as_str(), "find" | "fd" | "xargs") {
+        return None;
+    }
+
+    let mut out = Vec::with_capacity(argv.len());
+    out.push(prog);
+    for (expr, raw) in argv.iter().skip(1).zip(raw_args.into_iter()) {
+        if !expr.has_unquoted_glob {
+            out.push(raw);
+            continue;
+        }
+        if raw.contains("**") || raw.contains('[') || raw.contains(']') || raw.starts_with('~') {
+            return None;
+        }
+        let (dir_prefix, sep_char, file_glob) = match raw.rfind(['/', '\\']) {
+            Some(pos) => (
+                &raw[..pos],
+                Some(raw.as_bytes()[pos] as char),
+                &raw[pos + 1..],
+            ),
+            None => ("", None, raw.as_str()),
+        };
+        if dir_prefix.contains(['*', '?', '[']) || file_glob.is_empty() {
+            return None;
+        }
+        let lookup_dir = if dir_prefix.is_empty() {
+            if sep_char.is_some() {
+                return None;
+            }
+            "."
+        } else {
+            dir_prefix
+        };
+        let resolved_dir = resolve_scoped_path(
+            lookup_dir,
+            &ctx.cwd,
+            ctx.workspace_root.as_deref(),
+            PathAccess::Read,
+        )
+        .ok()?;
+        if !resolved_dir.is_dir() {
+            return None;
+        }
+        let matcher = GlobBuilder::new(file_glob)
+            .literal_separator(true)
+            .build()
+            .ok()?
+            .compile_matcher();
+        let match_hidden = file_glob.starts_with('.');
+        let read_dir = fs::read_dir(&resolved_dir).ok()?;
+        let mut matches: Vec<String> = Vec::new();
+        for entry_res in read_dir {
+            let Ok(entry) = entry_res else { continue };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !match_hidden && name.starts_with('.') {
+                continue;
+            }
+            if matcher.is_match(&name) {
+                matches.push(name);
+                if matches.len() > MAX_GLOB_EXPANSION_MATCHES {
+                    return None;
+                }
+            }
+        }
+        if matches.is_empty() {
+            return None;
+        }
+        matches.sort();
+        for name in matches {
+            if let Some(sep) = sep_char {
+                out.push(format!("{}{}{}", dir_prefix, sep, name));
+            } else {
+                out.push(name);
+            }
+        }
+    }
+    Some(out)
 }
 
 fn is_null_device(s: &str) -> bool {
@@ -1402,5 +1563,105 @@ mod tests {
         assert!(dir.join("seed.txt").exists());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn brace_expansion_path_glob_rg_max_depth_and_extra_read_roots() {
+        let base =
+            std::env::temp_dir().join(format!("lcode-execd-brace-glob-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let dir = base.join("ws");
+        let exec_logs = base.join("exec_logs");
+        fs::create_dir_all(dir.join("pkg/a")).unwrap();
+        fs::create_dir_all(dir.join("pkg/b/deep")).unwrap();
+        fs::create_dir_all(&exec_logs).unwrap();
+        fs::write(dir.join("pkg/a/alpha.ts"), "export const alpha = 1;\n").unwrap();
+        fs::write(dir.join("pkg/a/beta.ts"), "export const beta = 2;\n").unwrap();
+        fs::write(dir.join("pkg/b/top.ts"), "export const top = 3;\n").unwrap();
+        fs::write(dir.join("pkg/b/deep/nested.ts"), "export const nested = 4;\n").unwrap();
+        let log_file = exec_logs.join("call_abc-stdout.log");
+        fs::write(&log_file, "line1\nerror TS2304: boom\nline3\n").unwrap();
+        WorkspaceCache::global().invalidate_paths(&[]);
+
+        // 1. Static brace expansion on rg + wc (including quoted prefix + braces)
+        let BuiltinAttempt::Executed(br_rg) =
+            run_in_dir("rg -n 'export const' pkg/{a/alpha,b/top}.ts", &dir)
+        else {
+            panic!("expected brace-expanded rg builtin");
+        };
+        assert_eq!(br_rg.exit_code, Some(0));
+        assert!(br_rg.stdout.text.contains("alpha = 1"));
+        assert!(br_rg.stdout.text.contains("top = 3"));
+        assert!(!br_rg.stdout.text.contains("beta = 2"));
+
+        let quoted_prefix = format!(
+            "wc -l '{}/'{{alpha,beta}}.ts",
+            dir.join("pkg/a").to_string_lossy().replace('\\', "/")
+        );
+        let BuiltinAttempt::Executed(br_wc) = run_in_dir(&quoted_prefix, &dir) else {
+            panic!("expected quoted-prefix brace wc builtin");
+        };
+        assert_eq!(br_wc.exit_code, Some(0));
+        assert!(br_wc.stdout.text.contains("2 total"));
+
+        // Sequence brace `{1..3}` must fall back to real shell
+        assert!(matches!(
+            run_in_dir("echo {1..3}", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+
+        // 2. Single-segment unquoted path glob for read-only rg / wc, rejected for mutating rm
+        let BuiltinAttempt::Executed(gl_rg) = run_in_dir("rg -n 'export' pkg/a/*.ts", &dir) else {
+            panic!("expected path-glob rg builtin");
+        };
+        assert_eq!(gl_rg.exit_code, Some(0));
+        assert!(gl_rg.stdout.text.contains("alpha.ts"));
+        assert!(gl_rg.stdout.text.contains("beta.ts"));
+
+        assert!(matches!(
+            run_in_dir("rm pkg/a/*.ts", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+        assert!(matches!(
+            run_in_dir("rg -n 'export' pkg/a/missing*.ts", &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+
+        // 3. rg --max-depth / -d restricts depth accurately
+        let BuiltinAttempt::Executed(md_res) =
+            run_in_dir("rg -n --max-depth 1 'export' pkg/b", &dir)
+        else {
+            panic!("expected rg --max-depth builtin");
+        };
+        assert_eq!(md_res.exit_code, Some(0));
+        assert!(md_res.stdout.text.contains("top.ts"));
+        assert!(!md_res.stdout.text.contains("nested.ts"));
+
+        // 4. extra_read_roots permits direct read-only rg/tail/wc on LCode persisted logs
+        let log_arg = log_file.to_string_lossy().replace('\\', "/");
+        let cmd = format!("rg -n 'error TS' '{}'", log_arg);
+        let BuiltinAttempt::Executed(log_rg) = try_execute_shell_builtin_with_extra_roots(
+            &cmd,
+            dir.clone(),
+            Some(dir.clone()),
+            vec![exec_logs.clone()],
+            HashMap::new(),
+            None,
+            &OutputLimitSpec::default(),
+            false,
+            CancelToken::new(),
+        ) else {
+            panic!("expected extra_read_roots rg builtin");
+        };
+        assert_eq!(log_rg.exit_code, Some(0));
+        assert!(log_rg.stdout.text.contains("error TS2304"));
+
+        // Without extra_read_roots the same command still falls back
+        assert!(matches!(
+            run_in_dir(&cmd, &dir),
+            BuiltinAttempt::FallbackExternal
+        ));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

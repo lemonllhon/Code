@@ -113,6 +113,7 @@ function createBashPerformanceTelemetry(
   const outputBytes = result.stdout.bytes + result.stderr.bytes;
   const firstOutputMs = progressTiming?.firstOutputMs;
   return compactToolExecutionTelemetry({
+    ...(result.engine ? { backend: result.engine } : {}),
     detail: {
       kind: "command",
       command: {

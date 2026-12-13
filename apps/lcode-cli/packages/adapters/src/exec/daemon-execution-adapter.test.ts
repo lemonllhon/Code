@@ -223,7 +223,9 @@ test("ExecdClient trips startup circuit breaker after 3 consecutive boot failure
   const brokenBin = join(dir, process.platform === "win32" ? "broken.cmd" : "broken.sh");
   await writeFile(
     brokenBin,
-    process.platform === "win32" ? "@echo invalid_frame\r\n@exit /b 1\r\n" : "#!/bin/sh\necho invalid\nexit 1\n",
+    process.platform === "win32"
+      ? "@echo invalid_frame\r\n@exit /b 1\r\n"
+      : "#!/bin/sh\necho invalid\nexit 1\n",
     { mode: 0o755 },
   );
 
@@ -451,4 +453,66 @@ test("DaemonExecutionAdapter honors per-request workspaceRoot for multi-member c
   assert.equal(secondaryRead.result.exitCode, 0);
   assert.equal(secondaryRead.result.stdout.text, "export const PORT = 14326;\n");
   assert.equal(fallback.getLifecycleCalls(), 0);
+});
+
+test("DaemonExecutionAdapter allows Tier-0 reads under outputRootDir and skips cold stats spawn", async (t) => {
+  const outer = await mkdtemp(join(tmpdir(), "lcode-daemon-extra-root-"));
+  t.after(() => rm(outer, { recursive: true, force: true }));
+  const workspace = join(outer, "workspace");
+  const outputRoot = join(outer, "exec-logs");
+  await mkdir(workspace, { recursive: true });
+  await mkdir(outputRoot, { recursive: true });
+  const persistedLog = join(outputRoot, "run-123.log");
+  await writeFile(persistedLog, "line1 ok\nERROR: boom_marker\nline3 done\n", "utf8");
+
+  const fallback = createCountingFallbackPort();
+  const adapter = createDaemonExecutionAdapter({
+    fallbackPort: fallback.port,
+    workspaceRoot: workspace,
+    outputRootDir: outputRoot,
+    processEnv: {},
+  });
+  t.after(() => adapter.close?.());
+
+  // 1. Cold adapter must NOT spawn lcode-execd just to inspect stats
+  assert.equal(await adapter.getDaemonStats!(), undefined);
+
+  // 2. Tier-0 rg & cat can read persisted execution log under outputRootDir without falling back
+  const normalizedLog = persistedLog.replaceAll("\\", "/");
+  const rgRes = await adapter.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: `rg -n boom_marker "${normalizedLog}"`,
+        shellProfile: "posix-bash",
+      },
+      cwd: workspace,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(rgRes.kind, "foreground");
+  assert.equal(rgRes.result.exitCode, 0);
+  assert.equal(rgRes.result.engine, "execd-builtin");
+  assert.match(rgRes.result.stdout.text, /2:ERROR: boom_marker/u);
+  assert.equal(fallback.getLifecycleCalls(), 0);
+
+  // 3. Directory scan under outputRootDir is NOT allowed by extraReadRoots and falls back
+  const dirRes = await adapter.runBashWithBackgroundLifecycle!(
+    {
+      command: {
+        mode: "shell",
+        command: `rg boom_marker "${outputRoot.replaceAll("\\", "/")}"`,
+        shellProfile: "posix-bash",
+      },
+      cwd: workspace,
+    },
+    { mode: "auto_on_timeout" },
+  );
+  assert.equal(dirRes.kind, "foreground");
+  assert.equal(dirRes.result.stdout.text, "from-fallback-lifecycle");
+  assert.equal(fallback.getLifecycleCalls(), 1);
+
+  // 4. Once daemon is warm, getDaemonStats returns live counters
+  const stats = await adapter.getDaemonStats!();
+  assert.ok(stats && stats.builtinRuns >= 1);
 });
