@@ -73,10 +73,15 @@ function createHardenedBuildEnv(baseEnv, repoRoot, workspaceDir, isWindowsTarget
     `--remap-path-prefix=${home}=/h`,
     ...(isWindowsTarget ? ["-C", "target-feature=+crt-static"] : []),
   ];
-  const existing = baseEnv.RUSTFLAGS?.trim();
+  const existingRustFlags = baseEnv.RUSTFLAGS?.trim();
+  const cTrimFlags = isWindowsTarget
+    ? `/d1trimfile:${cargoHome}\\ /d1trimfile:${home}\\ /d1trimfile:${repoRoot}\\`
+    : `-ffile-prefix-map=${cargoHome}=/c -ffile-prefix-map=${home}=/h -ffile-prefix-map=${repoRoot}=/r`;
+  const existingCFlags = baseEnv.CFLAGS?.trim();
   return {
     ...baseEnv,
-    RUSTFLAGS: [existing, ...remapFlags].filter(Boolean).join(" "),
+    RUSTFLAGS: [existingRustFlags, ...remapFlags].filter(Boolean).join(" "),
+    CFLAGS: [existingCFlags, cTrimFlags].filter(Boolean).join(" "),
   };
 }
 

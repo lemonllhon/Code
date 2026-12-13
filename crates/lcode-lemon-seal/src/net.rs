@@ -30,7 +30,11 @@ impl AgentPool {
             }
         }
 
-        let mut tls_builder = TlsConfig::builder();
+        // 显式锁定 ring 后端，避免 aws-lc-sys 引入 C __FILE__ 编译机路径残留及额外 PE 导出符号
+        #[allow(deprecated)]
+        let ring_provider = Arc::new(rustls::crypto::ring::default_provider());
+        let mut tls_builder =
+            TlsConfig::builder().unversioned_rustls_crypto_provider(ring_provider);
         if !ca_pem.is_empty() {
             let mut certs: Vec<Certificate<'static>> = Vec::new();
             for item in parse_pem(ca_pem) {

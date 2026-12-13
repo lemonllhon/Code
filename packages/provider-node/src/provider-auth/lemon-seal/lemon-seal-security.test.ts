@@ -3,7 +3,8 @@ import { build } from "esbuild";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveLemonSealBinaryPath } from "./binary-resolver.js";
@@ -118,12 +119,28 @@ test("compiled native binary and bundled provider-node JS contain zero plaintext
     );
   }
 
-  for (const pathLeak of ["zcode-full", "bundled-oauth", "lcode-lemon-seal\\src"]) {
+  const hostUserDir = `Users\\${basename(homedir())}`;
+  for (const pathLeak of [
+    "zcode-full",
+    "bundled-oauth",
+    "lcode-lemon-seal\\src",
+    "magpie-codex",
+    "CARGO~1",
+    hostUserDir,
+  ]) {
     assert.equal(
       latin1View.includes(pathLeak.toLowerCase()),
       false,
       `Build path marker "${pathLeak}" must be remapped out of release binary`,
     );
+  }
+
+  if (process.platform === "win32" && binaryBytes.subarray(0, 2).toString("ascii") === "MZ") {
+    const peOff = binaryBytes.readUInt32LE(0x3c);
+    const optOff = peOff + 24;
+    const is64 = binaryBytes.readUInt16LE(optOff) === 0x20b;
+    const exportDirRva = binaryBytes.readUInt32LE(optOff + (is64 ? 112 : 96));
+    assert.equal(exportDirRva, 0, "PE binary must not expose any exported C/Rust functions");
   }
 
   const sealBridgeBundle = await build({

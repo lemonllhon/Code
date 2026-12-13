@@ -1,5 +1,5 @@
 /*
-Portions of the protocol adapter are derived from the user-provided magpie-codex-aeon 0.1.0 package, declared MIT in its package.json. The source package did not include a separate copyright notice or license file.
+Portions of the protocol adapter are derived from the user-provided lemon-codex-x 0.1.0 package, declared MIT in its package.json. The source package did not include a separate copyright notice or license file.
 
 MIT License
 

@@ -1,4 +1,4 @@
-// Adapted from the supplied magpie-codex-aeon 0.1.0 (MIT) for Lemon Codex.
+// Adapted from the supplied lemon-codex-x 0.1.0 (MIT) for Lemon Codex.
 // Verified against local OpenAI.Codex build 26.1201.5006.0 (Release 26.1201.41126)
 // and live probes against https://codex-cloud-backend.chatgpt.com/grpc on 2026-12-09.
 

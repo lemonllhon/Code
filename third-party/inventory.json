@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "21c9c3ca7d990fa34fa92e8b4fd7dc8164dd043d0b836551dade9bc07754b2bc",
+  "noticesSha256": "e909a56a026af1b9214a01e64ef268bff21c078a95274cd68780f212b3d60a1b",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -1413,12 +1413,12 @@
     "packages/lcode-cua/package.json": "959c5ac1b930f887c72cb43daba0c0e64363709b75972d2a78e0aaea0cf338a5",
     "packages/lcode-server-cli/package.json": "9d824802017245a14e355315d5e659a572e7a94fcd540ca9437c189df8614b85",
     "packages/model-option-map/package.json": "a9f720efdb353f556d01ea866bb15ac0201c155fb305a4246e6a323384770aba",
-    "packages/provider-node/bundled-oauth/lemon-codex/index.mjs": "dc439ed6acd2c1f2d60afdb5a3d47c004b65d82abdb36031aee21e7518f03b79",
+    "packages/provider-node/bundled-oauth/lemon-codex/index.mjs": "c7f6fc61ea2a906c47529439382f2501d7f4e5af2931ae0abccc0dccf42e2331",
     "packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json": "f70b3dcf12cf74f1e7b71e6b71ca60eb934e55b45daf908e97f1354d043d5893",
-    "packages/provider-node/bundled-oauth/lemon-codex/lib/aeon-client.mjs": "6e498964ac26d392bf367fdb5ca3633b52d68e5a3dfa8f79999ae68f55452dff",
-    "packages/provider-node/bundled-oauth/lemon-codex/lib/constants.mjs": "f41f22c9e40c2dced6791e147c694e8cc26e8afaa349cb9a92646ec428271bf4",
-    "packages/provider-node/bundled-oauth/lemon-codex/lib/translator.mjs": "afdc02b183d47d5ddb31ce4e5f93dfd1a08b37a844403f74c10dae95c8f27261",
-    "packages/provider-node/bundled-oauth/lemon-codex/LICENSE": "33f8dcb5357f192d3335eebb1018d2c3854ece350f34a30b38524cd03013b2d7",
+    "packages/provider-node/bundled-oauth/lemon-codex/lib/aeon-client.mjs": "ad5dc05a79635b0b08d7afdcb2520fc2be9e95f66f40476fec62875c63f82470",
+    "packages/provider-node/bundled-oauth/lemon-codex/lib/constants.mjs": "3e86cfe59ad7482267ffd1dbb18ff140f478f4d5cb53d330ab2ede3dea52f52e",
+    "packages/provider-node/bundled-oauth/lemon-codex/lib/translator.mjs": "1cdd8a05e56396bfc41a2e8a020b13ed409daf40739f6fb5ea96124996af4415",
+    "packages/provider-node/bundled-oauth/lemon-codex/LICENSE": "5d574888d41dd9fe61412489c3c7bfbd78d7fb254fa6ff1298c62c40d15ae874",
     "packages/provider-node/package.json": "67c8cb08f00c5f6bf8ff09753cc5daea642b11ad2979790ecc872075cd970516",
     "packages/provider-node/src/monthly-quota.ts": "8ebcb29b7f2e3472b0f23051cfa35509591b02c4bd735b8626b482c6a134ded5",
     "packages/provider-node/src/provider-auth/native.ts": "c579fbcb6964e9ede2640604dd178c135f2f134f3a6921c2d244d29337d5c02b",
@@ -2913,7 +2913,7 @@
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
     "scripts/remote-native-search-tools-config.mjs": "95a525ddbaf4aeddb8ff03d841a86fad42af82c7a02a16afd6caba1171cd854a",
-    "third-party/copied-components.json": "eda3d395f26527cab43476f90a020c25096696b5a4a65030a34745e6fac34535",
+    "third-party/copied-components.json": "b781df5288b0445c81ec7a0c33bd72302e56c7ab86ffbb34554a47aaf3507165",
     "third-party/cua-helper/sources.json": "39860f10470759698924aab0ed9304d29e3e99a1e78ada2c8d100a7c6b905367",
     "third-party/embedded-components.json": "9586ccca15897f56d4ca1d703dffe9e02880fedd766c1dff93f7ac1f52ea891a",
     "third-party/mise/LICENSE.txt": "4d22d6f9222adef0a45ef895bfdd6f71d6394b1784b1001a4bebb4298b8ddc69",
@@ -32365,10 +32365,10 @@
     },
     {
       "id": "lemon-codex",
-      "referenceRevision": "magpie-codex-aeon@0.1.0",
-      "source": "User-provided magpie-codex-aeon 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0",
+      "referenceRevision": "lemon-codex-x@0.1.0",
+      "source": "User-provided lemon-codex-x 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0",
       "file": "packages/provider-node/bundled-oauth/lemon-codex/LICENSE",
-      "sha256": "030f8953abfe82511b7a2c0dd0c7251327741ea229144ec15a00b952a4f3c5c2",
+      "sha256": "5d574888d41dd9fe61412489c3c7bfbd78d7fb254fa6ff1298c62c40d15ae874",
       "importRevision": "Lemon Codex 1.0.0",
       "provenance": "The supplied package declares MIT and contains no separate license file or copyright line. The adapted runtime includes the MIT text and attribution. No independent gateway or console is bundled.",
       "roots": [
@@ -32380,19 +32380,19 @@
       "files": [
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/index.mjs",
-          "sha256": "dc439ed6acd2c1f2d60afdb5a3d47c004b65d82abdb36031aee21e7518f03b79"
+          "sha256": "c7f6fc61ea2a906c47529439382f2501d7f4e5af2931ae0abccc0dccf42e2331"
         },
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/lib/aeon-client.mjs",
-          "sha256": "6e498964ac26d392bf367fdb5ca3633b52d68e5a3dfa8f79999ae68f55452dff"
+          "sha256": "ad5dc05a79635b0b08d7afdcb2520fc2be9e95f66f40476fec62875c63f82470"
         },
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/lib/constants.mjs",
-          "sha256": "f41f22c9e40c2dced6791e147c694e8cc26e8afaa349cb9a92646ec428271bf4"
+          "sha256": "3e86cfe59ad7482267ffd1dbb18ff140f478f4d5cb53d330ab2ede3dea52f52e"
         },
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/lib/translator.mjs",
-          "sha256": "afdc02b183d47d5ddb31ce4e5f93dfd1a08b37a844403f74c10dae95c8f27261"
+          "sha256": "1cdd8a05e56396bfc41a2e8a020b13ed409daf40739f6fb5ea96124996af4415"
         },
         {
           "file": "packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json",

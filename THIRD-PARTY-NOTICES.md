@@ -2332,7 +2332,7 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie provider compatibility updates (2026-12-11) (MIT): packages/provider-node/src/provider-auth/vendor, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/b54c504c7c91edcf3bb3cc9b5f1a705118d169cf/LICENSE. Original import revision: not recorded.
 
-- lemon-codex (MIT): packages/provider-node/bundled-oauth/lemon-codex/index.mjs, packages/provider-node/bundled-oauth/lemon-codex/lib, packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json. License reference: User-provided magpie-codex-aeon 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0. Original import revision: Lemon Codex 1.0.0.
+- lemon-codex (MIT): packages/provider-node/bundled-oauth/lemon-codex/index.mjs, packages/provider-node/bundled-oauth/lemon-codex/lib, packages/provider-node/bundled-oauth/lemon-codex/lcode-oauth.json. License reference: User-provided lemon-codex-x 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0. Original import revision: Lemon Codex 1.0.0.
 
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
@@ -38632,14 +38632,14 @@ SOFTWARE.
 
 ````
 
-### Notice 030f8953abfe82511b7a2c0dd0c7251327741ea229144ec15a00b952a4f3c5c2
+### Notice 5d574888d41dd9fe61412489c3c7bfbd78d7fb254fa6ff1298c62c40d15ae874
 
-- lemon-codex: User-provided magpie-codex-aeon 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0
+- lemon-codex: User-provided lemon-codex-x 0.1.0 package.json (MIT), adapted in Lemon Codex 1.0.0
 
 
 
 ````text
-Portions of the protocol adapter are derived from the user-provided magpie-codex-aeon 0.1.0 package, declared MIT in its package.json. The source package did not include a separate copyright notice or license file.
+Portions of the protocol adapter are derived from the user-provided lemon-codex-x 0.1.0 package, declared MIT in its package.json. The source package did not include a separate copyright notice or license file.
 
 MIT License
 

@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- 保留外部插件的协议文件边界，便于与独立目录逐文件核对。 */
-// Adapted from the supplied magpie-codex-aeon 0.1.0 (MIT) for Lemon Codex.
+// Adapted from the supplied lemon-codex-x 0.1.0 (MIT) for Lemon Codex.
 import crypto from "node:crypto";
 import {
   AEON_CLOUD_BASELINE_TOKENS,
