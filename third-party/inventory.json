@@ -260,7 +260,7 @@
     "apps/lcode-cli/plugins/superpowers-plugin/LICENSE": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
     "apps/lcode-cli/tools/prompt-trajectory/package.json": "adda451b1c3981fa364530ad0ce303f7f428c3180b8b20c3f4be47d35116a1e9",
     "apps/lcode-cli/tools/typescript/package.json": "2f33883fe33cc9d878a3d6d78a0d262eb0db134fc02042ed7563c3dc50d797f7",
-    "package.json": "536ab15cf6e9b02bf813db263cdf2134e6cc815ef3b9427692d731741c477e83",
+    "package.json": "0d4d23bf71dc516cbbde00cd74c5fbc8b490ab0911ec6ad12b23fbbfc02708f3",
     "packages/client/package.json": "6cfcb57428c4728a98b7cf4504d29304cf6e9e547e136f0ab1edcef8f821b452",
     "packages/desktop/package.json": "a5a9af855420fbaa354c89908af466af0966d55540fda1cdcf912a097c525b38",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
@@ -1741,7 +1741,7 @@
     "packages/ui/src/shared/assets/provider-icons/model-provider-trae.svg": "59ef6255dfce52d4b1e77aff4e1b4ee3cda71cda735b4fb45575e9874a1c11f6",
     "packages/ui/src/shared/assets/provider-icons/model-provider-workbuddy.svg": "ade134028e69e03453bff956059a0e7f23c7341a0295f16994cecd8d03fc2fd4",
     "packages/ui/src/shared/assets/provider-icons/model-provider-zed.svg": "f0529485410560c5be58f724330c4f61d84537c4ffc1a5099b3bd58062efd58c",
-    "packages/ui/src/styles/base.css": "9c4d23964a1b80ff0930a996bb6fc31e78b0a1b3a4843190b219935717021d1d",
+    "packages/ui/src/styles/base.css": "3cd63df60374b11856dfac5b815e6f435e86566d9570fab3c6ac09e63a443655",
     "packages/ui/src/styles/controls.css": "6e13aa0771c45696ee2d11a334a48488729c089ed99ceabf2062eb43ae52e45d",
     "packages/ui/src/styles/index.css": "3820d9b4e4404a16e138e175f70db40606550946e1ca13f62896b1220474304c",
     "packages/ui/src/styles/styles.cursor.test.ts": "517b4dc20b51c0defc37fd91def66feba8b0d77838fb962145f992061082cc86",
@@ -18428,7 +18428,7 @@
         },
         {
           "file": "packages/ui/src/styles/base.css",
-          "sha256": "9c4d23964a1b80ff0930a996bb6fc31e78b0a1b3a4843190b219935717021d1d"
+          "sha256": "3cd63df60374b11856dfac5b815e6f435e86566d9570fab3c6ac09e63a443655"
         },
         {
           "file": "packages/ui/src/styles/controls.css",
