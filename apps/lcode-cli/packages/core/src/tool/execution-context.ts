@@ -158,6 +158,8 @@ export interface ToolExecutionContext {
   /** 模型目录端口；缺席则 ListModels 报能力缺席，CreateWorkflow 的 subagent_model 被拒。 */
   modelCatalogPort?: ModelCatalogPort;
   runtimeTaskRegistry?: RuntimeTaskRegistry;
+  /** 检测当前轮是否已有可内联消费的用户引导消息（steer），供阻塞等待类工具提前让出。 */
+  hasPendingSteer?: () => boolean;
   readFileState?: ReadFileStateMap;
   onBashContentDelivery?: (commit: (text: string) => void) => void;
   recordReadFileStateMetadata?: (metadata: PersistedReadFileStateMetadata) => void;

@@ -1,5 +1,36 @@
 # 会话临时预览服务生命周期
 
+## 2026-12-13：TaskOutput 增量字节游标与 Steer 提前唤醒
+
+已确认根因：`task-output-bash.ts` 在后台 `local_bash` 任务处于 `running` 状态时固定从偏移 `0` 读取头部 `30,000` 字节；当长构建、测试或开发服务输出超过 30KB 后，后续每次 `TaskOutput(block: false)` 都重复返回同一段冻结的头部内容，直到进程退出才跳到尾部快照。同时 `TaskOutput(block: true)` 在等待期间遇到用户发送当前轮引导消息（inline guide / steer）时仍会阻塞至 `timeout` 或进程结束。
+
+### 产品与接口规则
+
+- **单调模型消费游标（唯一 Owner：`RuntimeTaskRegistry`）**：按 `(sessionId, taskId)` 绑定当前任务 `lifecycleId` 记录模型已消费的 UTF-8 字节偏移（主输出流与独立 stderr 流分别记录）。任务更换 `lifecycleId` 或移除时自动复位，UI 实时流（`desktop-continuous`）与手机快照恢复（`web-remote-replayable`）只做非消费读取，绝不推进或依赖模型游标。
+- **可选 `cursor` 输入与增量元数据**：`TaskOutputInputSchema` 增加可选 `cursor?: number`（0 基 UTF-8 字节偏移，provider JSON schema 保持可选）；传入 `cursor: 0` 可显式从头重读。`TaskOutputTaskSchema` 增加可选 `cursorStart`、`nextCursor`、`totalBytes`、`lossyGapBytes`、`hasMore`、`interruptedBySteer`；`retrieval_status` 保持既有 `"success" | "not_ready" | "timeout"` 三值枚举以确保跨端与协议 V4 零破坏兼容。
+- **增量窗口、滞后跳跃与 UTF-8 码点边界**：
+  - 单次增量窗口默认 `32,000` 字节。若自动游标滞后当前文件末尾超过 `512,000` 字节且调用方未显式指定 `cursor`，自动跳至末尾前一个窗口（向后对齐合法 UTF-8 起始字节）并通过 `lossyGapBytes` 明确告知跳过的字节数；`512,000` 字节以内的输出按序逐块无损读取并置 `hasMore: true`。
+  - 尚未到达 EOF 时，若窗口末尾截断了多字节 UTF-8 字符（如 3 字节中文或 4 字节 Emoji），回退 `1~3` 字节至最后一个完整字符边界，`nextCursor` 精确停在该未完成字符首字节，确保跨次拼接零 `U+FFFD` 乱码。
+  - 无新增输出时（`cursorStart === nextCursor`）向模型明确展示 `(no new output since byte <cursor>)`，仅在未 `abort` 时提交游标推进。
+  - 从未在运行期增量读取且未传 `cursor` 的已结束任务，继续保持既有尾部快照读取语义，并记录 `nextCursor = totalBytes`。
+- **用户 Steer 提前唤醒**：`TaskOutput(block: true)` 等待非后台 Agent 任务期间，若 `ToolExecutionContext.hasPendingSteer()` 检测到当前轮已有可内联消费的用户 guide 输入，立即结束等待（不终止后台进程），返回当前增量输出、`retrieval_status: "not_ready"` 与 `interruptedBySteer: true`，提示模型优先响应用户新指令。
+
+```mermaid
+sequenceDiagram
+    participant M as 模型
+    participant TO as TaskOutput
+    participant Reg as RuntimeTaskRegistry
+    participant File as 后台输出文件
+    M->>TO: TaskOutput(task_id, block, cursor?)
+    TO->>Reg: 读取 (sessionId, taskId, lifecycleId) 游标
+    opt block=true 且任务运行中
+        TO->>TO: 等待进程终态 / timeout / hasPendingSteer()
+    end
+    TO->>File: 按游标读取有界块并对齐 UTF-8 码点边界
+    TO->>Reg: 未 abort 时原子更新 nextCursor
+    TO-->>M: 增量文本 + cursor 元数据 (+ interruptedBySteer)
+```
+
 ## 2026-11-22：显式服务启动与自动转后台反馈
 
 启动常驻进程时，普通 Bash 可能在前台耗尽等待预算后自动转成有限任务。若模型没有主动停止这条命令，轮次结束时就会持续等待进程退出，即使模型已完成单独的就绪验证。

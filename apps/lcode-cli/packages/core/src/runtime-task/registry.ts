@@ -87,10 +87,18 @@ export type RuntimeTaskSettledListener = (
   taskId: string,
 ) => void;
 
+export interface TaskOutputReadCursorState {
+  lifecycleId?: string;
+  stderrOffset: number;
+  stdoutOffset: number;
+}
+
 export interface RuntimeTaskRegistry {
   all(): Record<string, RuntimeTaskSnapshot>;
   get(id: string): RuntimeTaskSnapshot | undefined;
   getActiveBranchGeneration?(): number;
+  getTaskReadCursor?(sessionId: string, taskId: string): TaskOutputReadCursorState | undefined;
+  setTaskReadCursor?(sessionId: string, taskId: string, cursor: TaskOutputReadCursorState): void;
   drainMessages(id: string): RuntimeTaskPendingMessage[];
   queueMessage(id: string, message: RuntimeTaskPendingMessage): RuntimeTaskSnapshot | undefined;
   register(task: RuntimeTaskSnapshot): void;
@@ -134,6 +142,25 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
   private readonly settledListeners = new Set<RuntimeTaskSettledListener>();
   private readonly tasks = new Map<string, RuntimeTaskSnapshot>();
   private readonly terminalWaiters = new Map<string, Set<RuntimeTaskWaiter>>();
+  private readonly readCursors = new Map<string, TaskOutputReadCursorState>();
+
+  getTaskReadCursor(sessionId: string, taskId: string): TaskOutputReadCursorState | undefined {
+    const key = `${sessionId}\u0000${taskId}`;
+    const saved = this.readCursors.get(key);
+    if (!saved) return undefined;
+    const current = this.tasks.get(taskId);
+    // 任务重新执行更换 lifecycleId 后，旧生命周期的消费偏移已失效，必须复位。
+    if (current?.lifecycleId && saved.lifecycleId && current.lifecycleId !== saved.lifecycleId) {
+      this.readCursors.delete(key);
+      return undefined;
+    }
+    return saved;
+  }
+
+  setTaskReadCursor(sessionId: string, taskId: string, cursor: TaskOutputReadCursorState): void {
+    const key = `${sessionId}\u0000${taskId}`;
+    this.readCursors.set(key, cursor);
+  }
 
   register(task: RuntimeTaskSnapshot): void {
     const stamped = {
@@ -185,6 +212,12 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
 
   remove(id: string): void {
     const existed = this.tasks.delete(id);
+    const suffix = `\u0000${id}`;
+    for (const key of this.readCursors.keys()) {
+      if (key.endsWith(suffix)) {
+        this.readCursors.delete(key);
+      }
+    }
     this.resolveTerminalWaiters(id, undefined);
     this.resolveBackgroundWaiters(id, undefined);
     if (existed) {

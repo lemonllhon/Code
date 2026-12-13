@@ -66,10 +66,14 @@ const taskOutputHandler: ToolHandler = async (input, context) => {
   }
 
   if (!parsed.block) {
+    const projectionOptions = { requestedCursor: parsed.cursor };
     if (isTaskActive(initialTask.status)) {
-      return taskOutputResult("not_ready", await projectTask(initialTask, context));
+      return taskOutputResult(
+        "not_ready",
+        await projectTask(initialTask, context, projectionOptions),
+      );
     }
-    const projectedTask = await projectTask(initialTask, context);
+    const projectedTask = await projectTask(initialTask, context, projectionOptions);
     // notified 是完成结果已成功交付的 claim；投影前写入会在读取失败或
     // abort 时吞掉后续 completion notification。异步投影不会被外层取消竞态强制
     // 停止，因此 await 返回后必须再次检查 signal，再提交 claim。
@@ -79,14 +83,23 @@ const taskOutputHandler: ToolHandler = async (input, context) => {
   }
 
   await emitWaitingProgress(context);
-  const task = await waitForTask(parsed.task_id, parsed.timeout, context);
+  const waitOutcome = await waitForTask(parsed.task_id, parsed.timeout, context);
+  const task = waitOutcome.task;
   if (!task) {
     return taskOutputResult("timeout", null);
   }
+  const projectionOptions = { requestedCursor: parsed.cursor };
   if (isTaskActive(task.status)) {
-    return taskOutputResult("timeout", await projectTask(task, context));
+    const projectedActive = await projectTask(task, context, projectionOptions);
+    if (waitOutcome.interruptedBySteer) {
+      return taskOutputResult("not_ready", {
+        ...projectedActive,
+        interruptedBySteer: true,
+      });
+    }
+    return taskOutputResult("timeout", projectedActive);
   }
-  const projectedTask = await projectTask(task, context);
+  const projectedTask = await projectTask(task, context, projectionOptions);
   throwIfAborted(context.abortSignal);
   markTaskNotified(task, context);
   return taskOutputResult("success", projectedTask);
@@ -194,18 +207,44 @@ function formatTaskOutputModelContent(output: unknown): string {
     if (task.exitCode !== undefined && task.exitCode !== null) {
       blocks.push(`<exit_code>${task.exitCode}</exit_code>`);
     }
+    if (task.interruptedBySteer) {
+      blocks.push("<interrupted_by_steer>true</interrupted_by_steer>");
+    }
+    if (task.nextCursor !== undefined) {
+      const gapAttr =
+        task.lossyGapBytes && task.lossyGapBytes > 0
+          ? ` lossy_gap_bytes="${task.lossyGapBytes}"`
+          : "";
+      blocks.push(
+        `<cursor start="${task.cursorStart ?? 0}" next="${task.nextCursor}" total="${task.totalBytes ?? task.nextCursor}" has_more="${Boolean(task.hasMore)}"${gapAttr} />`,
+      );
+    }
     if (task.output.trim()) {
       // 没有真实完整文件时，task_id 不是可读取路径，不能把它伪装成
       // “Full output”；此时保留原文，由外层的大结果 artifact 机制继续处理。
+      const rawBody =
+        task.lossyGapBytes && task.lossyGapBytes > 0
+          ? `[${Math.max(1, Math.round(task.lossyGapBytes / 1024))}KB of earlier output skipped to catch up; pass explicit cursor to inspect earlier bytes]\n${task.output}`
+          : task.output;
       const content = (
-        task.outputFile ? truncateTaskOutput(task.output, task.outputFile) : task.output
+        task.outputFile ? truncateTaskOutput(rawBody, task.outputFile) : rawBody
       ).trimEnd();
       blocks.push(`<output>\n${content}\n</output>`);
+    } else if (
+      task.cursorStart !== undefined &&
+      task.nextCursor !== undefined &&
+      task.cursorStart === task.nextCursor
+    ) {
+      blocks.push(`<output>\n(no new output since byte ${task.cursorStart})\n</output>`);
     }
     if (task.error) {
       blocks.push(`<error>${task.error}</error>`);
     }
-    if (task.task_type === "local_agent" && parsed.retrieval_status === "not_ready") {
+    if (task.interruptedBySteer) {
+      blocks.push(
+        "<next_action>User sent a new steering message while waiting; address the user's message first while the background task continues running.</next_action>",
+      );
+    } else if (task.task_type === "local_agent" && parsed.retrieval_status === "not_ready") {
       blocks.push(
         "<next_action>Do not call TaskOutput again for this background agent. End your turn; its result will arrive in an automatic task notification.</next_action>",
       );
@@ -250,16 +289,23 @@ async function waitForTask(
   taskId: string,
   timeoutMs: number,
   context: ToolExecutionContext,
-): Promise<RuntimeTaskSnapshot | undefined> {
+): Promise<{ interruptedBySteer: boolean; task: RuntimeTaskSnapshot | undefined }> {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
     throwIfAborted(context.abortSignal);
     const task = context.runtimeTaskRegistry?.get(taskId);
-    if (!task) return undefined;
-    if (!isTaskActive(task.status)) return task;
+    if (!task) return { interruptedBySteer: false, task: undefined };
+    if (!isTaskActive(task.status)) return { interruptedBySteer: false, task };
+    // 用户在等待期间发送当前轮内联引导消息（steer）时立即让出控制权，后台任务继续运行。
+    if (context.hasPendingSteer?.() === true) {
+      return { interruptedBySteer: true, task };
+    }
     await delay(TASK_OUTPUT_POLL_INTERVAL_MS);
   }
-  return context.runtimeTaskRegistry?.get(taskId);
+  return {
+    interruptedBySteer: false,
+    task: context.runtimeTaskRegistry?.get(taskId),
+  };
 }
 
 function delay(milliseconds: number): Promise<void> {

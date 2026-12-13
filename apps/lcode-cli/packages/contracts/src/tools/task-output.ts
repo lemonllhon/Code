@@ -16,13 +16,21 @@ export const TASK_OUTPUT_PROVIDER_DESCRIPTION = `DEPRECATED: Background tasks re
 
 - Takes an exact task_id from a tool result or the /tasks command; do not reconstruct or guess IDs.
 - Returns output and status for supported tasks. block=true waits for non-agent tasks; a running background local_agent always returns not_ready immediately.
-- Use block=false for a non-blocking status check. A local_agent terminal snapshot does not replace its completion notification.`;
+- Use block=false for a non-blocking incremental status/output check (advances a per-session UTF-8 byte cursor; pass cursor=0 to re-read from the beginning). A local_agent terminal snapshot does not replace its completion notification.`;
 
 export const TaskOutputInputSchema = z
   .object({
     task_id: z.string().describe("The task ID to get output from"),
     block: semanticBoolean(z.boolean().default(true)).describe("Whether to wait for completion"),
     timeout: z.number().min(0).max(600_000).default(30_000).describe("Max wait time in ms"),
+    cursor: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        "Optional 0-based UTF-8 byte offset to read from; omit to continue from the last consumed offset, or pass 0 to rewind to the start",
+      ),
   })
   .strict();
 
@@ -47,6 +55,12 @@ export const TaskOutputTaskSchema = z
     prompt: z.string().optional(),
     result: z.string().optional(),
     outputFile: z.string().optional(),
+    cursorStart: z.number().int().min(0).optional(),
+    nextCursor: z.number().int().min(0).optional(),
+    totalBytes: z.number().int().min(0).optional(),
+    lossyGapBytes: z.number().int().min(0).optional(),
+    hasMore: z.boolean().optional(),
+    interruptedBySteer: z.boolean().optional(),
   })
   .strict();
 

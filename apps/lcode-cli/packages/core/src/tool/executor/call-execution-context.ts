@@ -95,6 +95,7 @@ export function createToolExecutionContext(input: {
     dynamicWorkflowSnippetPort: deps.dynamicWorkflowSnippetPort,
     modelCatalogPort: deps.modelCatalogPort,
     runtimeTaskRegistry: deps.runtimeTaskRegistry,
+    hasPendingSteer: deps.hasPendingSteer,
     readFileState: deps.readFileState,
     resolveInvestigationReadScope: (reference) => {
       if (reference.projectMemberId && !deps.resolveProjectToolScope)

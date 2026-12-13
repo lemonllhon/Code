@@ -261,6 +261,8 @@ function createRuntimeToolExecutor(
     dynamicWorkflowSnippetPort: deps.dynamicWorkflowSnippetPort,
     modelCatalogPort: deps.modelCatalogPort,
     runtimeTaskRegistry: runtime.runtimeTaskRegistry,
+    hasPendingSteer: () =>
+      Boolean(runtime.activeTurn && runtime.hasInlineGuidePendingInput(runtime.activeTurn)),
     readFileState: runtime.readFileState,
     subagentBackgroundBashMaxMs:
       runtime.config.taskType === "subagent_child"

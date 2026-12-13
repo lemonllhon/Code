@@ -5,10 +5,10 @@ import { open } from "node:fs/promises";
 import type { TaskOutputTask } from "@lcode/contracts";
 import type { RuntimeTaskSnapshot } from "../../runtime-task/registry.js";
 import type { ToolExecutionContext } from "../types.js";
+import { TASK_OUTPUT_INCREMENTAL_CHUNK_BYTES } from "./task-output-cursor.js";
 import { projectBashTask } from "./task-output-bash.js";
 
 const TASK_OUTPUT_FILE_TAIL_BYTES = 8 * 1024 * 1024;
-const TASK_OUTPUT_RUNNING_BASH_PREFIX_BYTES = 30_000;
 
 export function formatCompactFileSize(size: number): string {
   const kilobytes = size / 1024;
@@ -26,11 +26,13 @@ function trimSingleDecimal(value: number): string {
 export async function projectTask(
   task: RuntimeTaskSnapshot,
   context: ToolExecutionContext,
+  options?: { requestedCursor?: number },
 ): Promise<TaskOutputTask> {
   if (task.type === "local_bash") {
     return projectBashTask(task, context, {
       readOutputFile: (outputFile) => readTaskOutputFileSnapshot(outputFile, context),
-      runningOutputPrefixBytes: TASK_OUTPUT_RUNNING_BASH_PREFIX_BYTES,
+      requestedCursor: options?.requestedCursor,
+      runningOutputChunkBytes: TASK_OUTPUT_INCREMENTAL_CHUNK_BYTES,
     });
   }
   if (task.type === "local_agent") {
