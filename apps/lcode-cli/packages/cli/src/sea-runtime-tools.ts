@@ -5,12 +5,14 @@ import { basename, dirname, join } from "node:path";
 import {
   EXECD_RUNTIME_TOOL,
   EXECD_TOOL_ID,
+  LEMON_SEAL_RUNTIME_TOOL,
+  LEMON_SEAL_TOOL_ID,
   getRuntimeToolRuntime,
   type RuntimeToolId,
   type RuntimeToolRuntimeDescriptor,
 } from "@lcode/shared/runtime-tool-runtime";
 
-type SeaBundledToolId = RuntimeToolId | typeof EXECD_TOOL_ID;
+type SeaBundledToolId = RuntimeToolId | typeof EXECD_TOOL_ID | typeof LEMON_SEAL_TOOL_ID;
 
 type CliEnv = Record<string, string | undefined>;
 
@@ -55,10 +57,18 @@ interface EnsureSeaRuntimeToolsOptions {
 const assetPrefix = "lcode-runtime-tools/";
 const manifestAssetKey = `${assetPrefix}manifest.json`;
 const markerFileName = ".lcode-runtime-tool.json";
-const runtimeToolIds = new Set<SeaBundledToolId>(["bfs", "ripgrep", "ugrep", EXECD_TOOL_ID]);
+const runtimeToolIds = new Set<SeaBundledToolId>([
+  "bfs",
+  "ripgrep",
+  "ugrep",
+  EXECD_TOOL_ID,
+  LEMON_SEAL_TOOL_ID,
+]);
 
 function resolveSeaToolDescriptor(toolId: SeaBundledToolId): RuntimeToolRuntimeDescriptor {
-  return toolId === EXECD_TOOL_ID ? EXECD_RUNTIME_TOOL : getRuntimeToolRuntime(toolId);
+  if (toolId === EXECD_TOOL_ID) return EXECD_RUNTIME_TOOL;
+  if (toolId === LEMON_SEAL_TOOL_ID) return LEMON_SEAL_RUNTIME_TOOL;
+  return getRuntimeToolRuntime(toolId);
 }
 
 export async function ensureSeaRuntimeTools(

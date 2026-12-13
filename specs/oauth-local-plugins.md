@@ -58,7 +58,55 @@ flowchart LR
 
 同 ID 的旧导入记录及其文件留在原处，内置期间不加载该副本。重复导入和调用卸载接口均拒绝，保留已有连接、设置和其他插件。撤销内置注册后，曾手动安装的副本仍可通过插件列表管理。没有旧副本时不自动安装或恢复代码。内置模块不可用时沿用渠道加载失败提示，不回退执行同 ID 外部代码。验收覆盖新装发现、授权方式与中英文文案、同名冷启动、禁止误删及其他插件正常导入卸载。
 
-独立运行目录 `packages/provider-node/bundled-oauth/lemon-codex/` 随静态导入打入 Host。CLI 和桌面 Agent 构建缓存跟踪 `bundled-oauth` 下的变更，防止二次构建沿用旧实现。协议来源与许可按仓库复制材料清单核验。
+独立运行目录 `packages/provider-node/bundled-oauth/lemon-codex/` 仅作为构建期密封输入保留，不再通过静态或动态 JS 导入打入 `out/host`、`out/main`、`out/scheduler`、`lcode.cjs`、`entry-http.js` 或 SEA JS bundle。生产与本地运行统一经由独立可拔插的原生密封组件 `lcode-lemon-seal` 执行；CLI、桌面 Agent 与密封产物缓存同步跟踪 `bundled-oauth` 与 `crates/lcode-lemon-seal` 的变更。协议来源与许可按仓库复制材料清单核验。
+
+### Lemon Codex 原生密封与防逆向边界（过渡期可拔插）
+
+针对过渡期内置的 `plugin-lemon-codex`，构建产物不得暴露上游端点、gRPC 服务路径、私有请求头、服务名、内置模型表或协议转换源码，同时保持开箱可用、零杀软误报，并可在退场时整目录无痕移除。
+
+```mermaid
+sequenceDiagram
+  participant PA as ProviderAccounts (唯一状态所有者)
+  participant Stub as lemon-seal AuthDriver 薄壳
+  participant Worker as 隔离内存协调线程 (无私有常量)
+  participant Seal as lcode-lemon-seal (Rust 原生进程)
+  participant Up as 上游云端 / 宿主网络通道
+
+  PA->>Stub: methods() / authorize()
+  Note over Stub: 零原生子进程启动，直接委托 oauth.codex 交互登录
+  PA->>Stub: models() / quota() / fetch()
+  Stub->>Seal: 按需惰性拉起并发送二进制握手挑战帧
+  Note over Seal: SealVm (随机置换指令集微型 VM) 执行海绵派生<br/>密钥纠缠产出会话流密钥与分片密钥，无布尔 CHECK_FN 分支
+  Seal-->>Stub: 加密流返回去常量化的协调载荷分片
+  Stub->>Worker: 内存启动隔离协调器 (不落盘)
+  Worker->>Seal: ChaCha20+HMAC 二进制帧 (数值 opcode + 短期 token)
+  Note over Seal: 栈上瞬时解密 URL / gRPC 路径 / ASB 头并立即 zeroize
+  alt 直连或 HTTP/HTTPS 代理 + 自定义/系统 CA
+    Seal->>Up: 原生静态 rustls 并发发起单次/NDJSON 流请求 (URL 不进 JS)
+  else SOCKS5 代理或确定性单测注入 fetch
+    Seal->>Stub: 加密二进制隧道回调宿主 HostApiNetworkTransport
+    Stub->>Up: 沿用宿主 SOCKS5 / 单测 fixture 发送
+  end
+  Seal-->>Worker: 加密二进制流分块回传响应
+  Worker-->>PA: 标准 AuthModel (虚拟 baseURL) / SSE Response / 工具续接信号
+  PA->>Stub: 空闲超时或账号关闭 dispose()
+  Stub->>Seal: 终止协调线程并回收原生子进程
+```
+
+1. **所有权与生命周期不变**：
+   - `ProviderAccounts` 仍唯一持有授权挑战、加密凭据库 CAS 轮换、模型目录缓存、额度、请求路由与 `ProviderAccountDriverIdlePool` 空闲回收。
+   - `methods()` 与 `authorize()` 不拉起 `lcode-lemon-seal`；首次执行 `models()`、`modelCatalog()`、`quota()` 或 `fetch()` 时惰性启动，并在 `dispose()` 或空闲池到期（无活跃工具续接租约）时确定性终止子进程与线程，不留孤儿进程。
+   - 公开给宿主与磁盘缓存的 `AuthModel.baseURL` 统一虚拟化为 `https://lemon.lcode.invalid/v1`，防止真实上游域名写入本地配置或投影到 UI；原生层同时兼容旧账号已缓存的历史 origin，升级后无需重新登录。
+2. **编译期密封与二进制硬化不变量（无加壳、无 RWX 内存）**：
+   - **构建产物零明文**：构建期脚本从 `bundled-oauth/lemon-codex/` 剥离全部私有 URL、12 条 gRPC 方法路径、ASB 头部、有效服务名与默认模型表至原生层 Vault A（替换为数值 opcode），并将去常量压缩混淆后的协议协调层切分为 64 个乱序加密分片与诱饵分片（Vault B）封入 `crates/lcode-lemon-seal`。所有 JS 构建产物中不得出现私有端点、服务名、gRPC 路径或内置模型特征串。
+   - **密钥纠缠与微型 VM（消除 `CHECK_FN` 单点分支）**：`lcode-lemon-seal` 内置每次构建按源码摘要置换 opcode 的纯数据内存寄存器/海绵微型虚拟机 `SealVm`；握手证明直接参与派生分片解密密钥与 stdio 会话流密钥，不设布尔校验跳转分支。
+   - **栈上瞬时解密与符号/导入表最小化**：Rust 原生二进制启用 `strip = "symbols"`、`lto = "fat"`、`codegen-units = 1`、`panic = "abort"`、Windows `+crt-static` 及 `--remap-path-prefix`；内部敏感字节仅在栈缓冲瞬时还原后 `zeroize` 清零；macOS 打包纳入 `afterPack` Hardened Runtime 代码签名；Desktop、CLI/SEA 与本地开发资产准备链路同步随包分发 `tools/lcode-lemon-seal`。
+3. **无痕退场边界**：
+   - 原生与桥接代码封闭在 `crates/lcode-lemon-seal/`、`scripts/build-lcode-lemon-seal.mjs`、`scripts/seal-lemon-codex.mjs` 与 `packages/provider-node/src/provider-auth/lemon-seal/`；后续删除该过渡插件时，连同 `bundled-oauth/lemon-codex/` 与 `index.ts` 单一路由分支一并移除即可，不影响其他 OAuth 供应商。
+4. **验收场景**：
+   - 通过原有 `driver`、`forwarding`、`image-route`、`recovery` 全套协议行为验收（含并发 `Attach` NDJSON 流与 `AddUserMessage` / `RespondServerRequest` 工具回传、取消中断、冷恢复、生图及额度查询）；
+   - 惰性启动校验（仅查询 `methods()` / `authorize()` 不启动原生进程，`dispose()` 后子进程完全退出）；
+   - 构建产物逆向特征扫描：对打包后的 JS bundle 与 Release `lcode-lemon-seal` 二进制做全字节（UTF-8 / UTF-16LE）扫描，断言私有 URL、`/oaiproto.*`、`orbit_cca`、私有头与内置模型名零明文命中，且二进制无调试路径残留。
 
 ## Lemon Codex 请求转发与恢复
 

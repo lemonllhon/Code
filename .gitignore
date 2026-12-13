@@ -16,6 +16,7 @@ packages/desktop/bundled-tools/
 packages/desktop/mock-cdn/
 crates/*/target/
 !/crates/lcode-execd/Cargo.lock
+!/crates/lcode-lemon-seal/Cargo.lock
 *.tsbuildinfo
 .DS_Store
 coverage/

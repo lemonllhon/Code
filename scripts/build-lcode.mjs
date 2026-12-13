@@ -198,6 +198,20 @@ async function stageLCodePackage({ packageRoot, version }) {
   await copyRuntimeNodeModules(packageRoot);
   await patchNodePtyPrebuilds(packageRoot);
 
+  const hostPlatformKey = `${process.platform}-${process.arch}`;
+  const lemonSealStagedDir = resolve(
+    root,
+    "packages/desktop/bundled-tools",
+    hostPlatformKey,
+    "lcode-lemon-seal",
+  );
+  if ((await stat(lemonSealStagedDir).catch(() => null))?.isDirectory()) {
+    await mkdir(resolve(packageRoot, "tools"), { recursive: true });
+    await cp(lemonSealStagedDir, resolve(packageRoot, "tools", "lcode-lemon-seal"), {
+      recursive: true,
+    });
+  }
+
   await mkdir(resolve(packageRoot, "bin"), {
     recursive: true,
   });

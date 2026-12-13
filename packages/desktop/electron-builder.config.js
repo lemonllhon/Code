@@ -594,6 +594,20 @@ export default {
           }),
         );
       }
+      const packagedLemonSealPath = resolve(
+        resourcesDir,
+        "tools",
+        "lcode-lemon-seal",
+        "lcode-lemon-seal",
+      );
+      if (existsSync(packagedLemonSealPath)) {
+        await runTimedAsync("afterPack:signPackagedLemonSeal", () =>
+          signMacExecutable(packagedLemonSealPath, {
+            identity: macSigningPolicy.identity,
+            hardenedRuntime: macSigningPolicy.hardenedRuntime,
+          }),
+        );
+      }
     }
     await runTimedAsync("afterPack:validatePackagedMise", () =>
       validatePackagedMiseRuntimeAssets({
@@ -741,6 +755,17 @@ export default {
           {
             from: `bundled-tools/${targetPlatform.key}/lcode-execd`,
             to: "tools/lcode-execd",
+            filter: ["**/*"],
+          },
+        ]
+      : []),
+    ...(existsSync(
+      resolve(desktopPackageRoot, `bundled-tools/${targetPlatform.key}/lcode-lemon-seal`),
+    )
+      ? [
+          {
+            from: `bundled-tools/${targetPlatform.key}/lcode-lemon-seal`,
+            to: "tools/lcode-lemon-seal",
             filter: ["**/*"],
           },
         ]

@@ -114,6 +114,18 @@ const REQUIRED_LOCAL_RUNTIME_ASSETS = [
         ),
       ),
   },
+  {
+    label: "lcode-lemon-seal runtime",
+    script: "prepare:lemon-seal",
+    isReady: () =>
+      existsSync(
+        join(
+          bundledToolsRoot,
+          "lcode-lemon-seal",
+          target.os === "win32" ? "lcode-lemon-seal.exe" : "lcode-lemon-seal",
+        ),
+      ),
+  },
   ...(shouldRequireWindowsBrowserImportHelper
     ? [
         {

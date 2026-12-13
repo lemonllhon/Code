@@ -82,6 +82,15 @@ export const EXECD_RUNTIME_TOOL: RuntimeToolRuntimeDescriptor = {
   resolveEntrySegments: (platform) => [resolvePlatformBinaryName("lcode-execd", platform)],
 };
 
+export const LEMON_SEAL_TOOL_ID = "lcode-lemon-seal" as const;
+export const LEMON_SEAL_BINARY_ENV_VAR = "LCODE_LEMON_SEAL_BINARY" as const;
+
+export const LEMON_SEAL_RUNTIME_TOOL: RuntimeToolRuntimeDescriptor = {
+  binaryEnvVar: LEMON_SEAL_BINARY_ENV_VAR,
+  bundledResourceDir: LEMON_SEAL_TOOL_ID,
+  resolveEntrySegments: (platform) => [resolvePlatformBinaryName("lcode-lemon-seal", platform)],
+};
+
 export function getRuntimeToolRuntime(toolId: RuntimeToolId): RuntimeToolRuntimeDescriptor {
   return RUNTIME_TOOL_RUNTIME[toolId];
 }

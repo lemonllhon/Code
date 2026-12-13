@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { EXECD_VERSION } from "../../../../../scripts/build-lcode-execd.mjs";
+import { LEMON_SEAL_VERSION } from "../../../../../scripts/build-lcode-lemon-seal.mjs";
 import {
   NATIVE_SEARCH_TOOL_VERSIONS,
   resolveNativeSearchReleasePlan,
@@ -84,6 +85,33 @@ export const collectSeaRuntimeToolAssets = async ({ root, stagingDirectory, targ
         sha256: execdSha256,
         size: execdStat.size,
         version: EXECD_VERSION,
+      });
+    }
+  }
+
+  const lemonSealBinaryName = `lcode-lemon-seal${releasePlan.platform === "win32" ? ".exe" : ""}`;
+  const lemonSealSourcePath = resolve(
+    root,
+    "packages",
+    "desktop",
+    "bundled-tools",
+    releasePlan.platformKey,
+    "lcode-lemon-seal",
+    lemonSealBinaryName,
+  );
+  if (existsSync(lemonSealSourcePath)) {
+    const sealStat = await stat(lemonSealSourcePath);
+    if (sealStat.isFile()) {
+      const sealBytes = await readFile(lemonSealSourcePath);
+      const sealSha256 = createHash("sha256").update(sealBytes).digest("hex");
+      const sealAssetKey = `${seaRuntimeToolAssetPrefix}lcode-lemon-seal/${sealSha256}/${lemonSealBinaryName}`;
+      assets[sealAssetKey] = lemonSealSourcePath;
+      tools.push({
+        binaryName: lemonSealBinaryName,
+        id: "lcode-lemon-seal",
+        sha256: sealSha256,
+        size: sealStat.size,
+        version: LEMON_SEAL_VERSION,
       });
     }
   }
