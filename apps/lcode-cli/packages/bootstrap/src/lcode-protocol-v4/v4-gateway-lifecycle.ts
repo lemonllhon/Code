@@ -240,12 +240,15 @@ export function cleanupSessionRuntime(
     const siblings = gateway.detachedChildrenByParent.get(parentId);
     siblings?.delete(sessionId);
     if (siblings && siblings.size === 0) gateway.detachedChildrenByParent.delete(parentId);
+    // 根因：detached child 的非瞬态事件共享写入父会话 InMemorySessionEventStore，此前释放 publisher 时未同步删除，导致 eventRows 单调累积。
+    gateway.host.releaseDetachedSessionEvents?.(parentId, sessionId);
   }
   const children = gateway.detachedChildrenByParent.get(sessionId);
   if (children) {
     gateway.detachedChildrenByParent.delete(sessionId);
     for (const childId of children) {
       gateway.detachedChildParent.delete(childId);
+      gateway.host.releaseDetachedSessionEvents?.(sessionId, childId);
       if (gateway.host.sessionExists(childId)) continue;
       releaseDetachedChild(gateway, childId);
     }

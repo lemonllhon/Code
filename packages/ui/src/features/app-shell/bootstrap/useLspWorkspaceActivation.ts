@@ -47,6 +47,10 @@ export function resolveLspActivationTabId(state: TabStoreState, source: Activati
 
 type ActivationService = Pick<ISettingService, "notifyLspWorkspaceActivated">;
 
+// 根因：打开/关闭设置标签页会让 tabId 在 `tab.id <-> null` 间往返，触发 effect 重跑并每次并发重发全部成员目录激活 RPC。
+// 修复依据：按当前 Host 服务实例记忆已通知的本地目录，关闭设置或切回已激活标签不重放，Host 重连换实例后自动随 WeakMap 重新激活。
+const notifiedPathsByService = new WeakMap<ActivationService, Set<string>>();
+
 export function watchLspWorkspaceActivation(
   store: TabStore,
   tabId: string,
@@ -64,11 +68,18 @@ export function watchLspWorkspaceActivation(
     if (doc.hidden || !doc.hasFocus()) return;
     dispose();
     if (localTabId(store.getState(), workspacePath) !== tabId) return;
+    const service = getService(tabId);
+    if (!service) return;
+    let notified = notifiedPathsByService.get(service);
+    if (!notified) {
+      notified = new Set();
+      notifiedPathsByService.set(service, notified);
+    }
     for (const path of paths) {
+      if (notified.has(path)) continue;
+      notified.add(path);
       try {
-        void getService(tabId)
-          ?.notifyLspWorkspaceActivated?.({ workspacePath: path })
-          .catch(() => {});
+        void service.notifyLspWorkspaceActivated?.({ workspacePath: path }).catch(() => {});
       } catch {
         // 旧 Host 的动态 RPC 代理可能在取方法或调用时才报错。使用信号不阻塞激活，也不重试。
       }

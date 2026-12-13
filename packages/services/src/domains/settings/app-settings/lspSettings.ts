@@ -160,6 +160,22 @@ export function createLspSettings(
     };
   }
 
+  const inspectFlights = new Map<string, Promise<unknown>>();
+  // 根因：设置页重挂载或并发读取时每次都冷启动独立 Worker 跑 `--lsp-status`（约 300ms）。
+  // 修复依据：同 `(root, dataBaseDir)` 的在途只读探测共享单次飞行，探测结束后自动释放，不缓存陈旧配置。
+  function inspectSingleFlight(root: string, dataBaseDir: string): Promise<unknown> {
+    const key = `${pathKey(root)}\0${pathKey(dataBaseDir)}`;
+    const existing = inspectFlights.get(key);
+    if (existing) return existing;
+    const flight = Promise.resolve()
+      .then(() => inspect(root, dataBaseDir))
+      .finally(() => {
+        if (inspectFlights.get(key) === flight) inspectFlights.delete(key);
+      });
+    inspectFlights.set(key, flight);
+    return flight;
+  }
+
   return {
     async dispose() {
       subscription?.dispose();
@@ -232,7 +248,7 @@ export function createLspSettings(
       const root = await localRoot(workspacePath);
       const path = getUserCliConfigPath();
       const initial = readLsp(await readConfigDocument(path));
-      const discovery = await inspect(root, resolveCliDataBaseDir())
+      const discovery = await inspectSingleFlight(root, resolveCliDataBaseDir())
         .then((result) => lspStatusSchema.parse(result))
         .catch(() => null);
       // CLI 探测期间可能撤权或切换目标，不能把旧工作区的状态投影到当前页面。

@@ -36,7 +36,18 @@ export async function cleanupTurnBackgroundBash(
           return;
         }
         // stopBackgroundTask 返回的是取消已请求；底层进程退出事实由 ExecutionPort 等待。
-        const settled = await runtime.executionPort?.waitForBackgroundTask?.(task.taskId);
+        // 根因：Windows 上外部进程树句柄异常滞留时无界等待会卡住 failRegularTurn，导致 Stop 后 5s 无法释放 foregroundIdle。
+        // 修复依据：对回合收尾的进程结算等待施加 3s 有界窗口，超时记 unconfirmed 诊断并放行回合终态。
+        let settleTimer: ReturnType<typeof setTimeout> | undefined;
+        const settled = await Promise.race([
+          Promise.resolve(runtime.executionPort?.waitForBackgroundTask?.(task.taskId)),
+          new Promise<undefined>((resolve) => {
+            settleTimer = setTimeout(() => resolve(undefined), 3_000);
+            settleTimer.unref?.();
+          }),
+        ]).finally(() => {
+          if (settleTimer !== undefined) clearTimeout(settleTimer);
+        });
         if (!settled?.result) {
           runtime.logger?.warn("Turn-bound Bash process settlement unavailable", {
             ...traceContextToLogContext(traceContext),

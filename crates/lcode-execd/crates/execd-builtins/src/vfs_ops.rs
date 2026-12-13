@@ -143,13 +143,13 @@ fn classify_io_error(err: &std::io::Error) -> &'static str {
         ErrorKind::NotFound => "not_found",
         ErrorKind::PermissionDenied => "permission_denied",
         _ => {
-            // NotADirectory (POSIX ENOTDIR = 20, Windows ERROR_DIRECTORY = 267 or ERROR_PATH_NOT_FOUND = 3)
+            // NotADirectory / InvalidName (POSIX ENOTDIR = 20, Windows ERROR_PATH_NOT_FOUND = 3, ERROR_INVALID_NAME = 123, ERROR_DIRECTORY = 267)
             #[cfg(unix)]
             if err.raw_os_error() == Some(libc_enotdir()) {
                 return "not_found";
             }
             #[cfg(windows)]
-            if matches!(err.raw_os_error(), Some(3 | 267)) {
+            if matches!(err.raw_os_error(), Some(3 | 123 | 267)) {
                 return "not_found";
             }
             if err.to_string().contains("Not a directory")

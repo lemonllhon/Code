@@ -22,7 +22,18 @@ import { boundRipgrepLineText, finishTextSearchResult } from "./text-search-outp
 
 export type NativeVfsSearchDelegate = Pick<ExecutionPort, "vfsGlob" | "vfsGrep">;
 
-function mapVfsErrorCode(rawCode: string): FileSystemErrorCode {
+function mapVfsErrorCode(rawCode: string, errorMessage?: string): FileSystemErrorCode {
+  // 根因：Windows 上 Grep/Glob path 传入通配符或非法卷标语法时底层触发 Win32 os error 123，
+  // 兼容尚未重编的预编译 lcode-execd 二进制在 TS 侧同步归一为 not_found，以进入 rethrowSearchTargetError 可恢复模型引导。
+  if (
+    rawCode === "io_error" &&
+    errorMessage &&
+    /(?:\(os error 123\)|filename, directory name, or volume label syntax is incorrect|文件名、目录名或卷标语法不正确)/iu.test(
+      errorMessage,
+    )
+  ) {
+    return "not_found";
+  }
   switch (rawCode) {
     case "not_found":
     case "not_file":
@@ -68,7 +79,7 @@ export async function trySearchFilesViaNativeVfs(
     if (!res) return undefined;
     if (res.errorCode) {
       throw createFileSystemError({
-        code: mapVfsErrorCode(res.errorCode),
+        code: mapVfsErrorCode(res.errorCode, res.errorMessage),
         path,
         message: res.errorMessage ?? "Glob search failed",
       });
@@ -150,7 +161,7 @@ export async function trySearchTextViaNativeVfs(
 
   if (res.errorCode) {
     throw createFileSystemError({
-      code: mapVfsErrorCode(res.errorCode),
+      code: mapVfsErrorCode(res.errorCode, res.errorMessage),
       path,
       message: res.errorMessage ?? "Grep search failed",
     });

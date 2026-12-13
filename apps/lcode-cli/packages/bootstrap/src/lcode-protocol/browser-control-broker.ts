@@ -214,8 +214,9 @@ export function createProtocolBrowserControlBroker(
           return port.execute(input);
         },
         async turnEnded(input) {
-          assertOwn(input.sessionId);
-          return port.turnEnded!(input);
+          if (input.sessionId !== sessionId)
+            throw new Error(`Browser scope cannot access session: ${input.sessionId}`);
+          return scopes.get(sessionId) === scope ? port.turnEnded!(input) : { phase: "completed" };
         },
         async closeSession(input) {
           if (input.sessionId !== sessionId)
@@ -277,9 +278,21 @@ export function createProtocolBrowserControlBroker(
       });
     },
     async turnEnded(input) {
-      const { scope, record } = resolveRoute(input.sessionId);
       const turnId = input.turnId ?? input.traceContext?.turnId;
-      const alreadyEnded = turnId && endedTurns.get(record)?.get(input.sessionId)?.has(turnId);
+      const scope = scopes.get(input.sessionId);
+      // 根因：从未使用浏览器的回合或已被 closeSession 撤销的会话在 finally 清理时不应懒建幽灵 scope 或抛 scope_inactive。
+      if (!scope) {
+        retireTurn(context.sessions.get(input.sessionId), input.sessionId, turnId);
+        return { phase: "completed" };
+      }
+      if (scope.phase !== "active") {
+        const closed = scope.closePromise ? await scope.closePromise : undefined;
+        return closed?.phase === "cleanup_pending" || scope.phase === "cleanup_pending"
+          ? { phase: "cleanup_pending", reason: "ack_timeout" }
+          : { phase: "completed" };
+      }
+      const record = scope.rootRecord.deref() ?? context.sessions.get(scope.rootSessionId);
+      const alreadyEnded = turnId && record && endedTurns.get(record)?.get(input.sessionId)?.has(turnId);
       retireTurn(record, input.sessionId, turnId);
       cancelPending(scope, turnId);
       const jobs = alreadyEnded

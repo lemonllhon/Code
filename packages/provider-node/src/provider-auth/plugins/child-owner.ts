@@ -28,6 +28,32 @@ export class PluginChildOwner {
     // 同一 Promise 留在账本，关闭时报告真实失败；避免 exit 回调产生 unhandled rejection。
     void result.catch(() => {});
   }
+  get hasActive(): boolean {
+    return this.active.size > 0 || this.ending.size > 0;
+  }
+  async closeWithinDeadline(
+    deadlineAt?: number,
+  ): Promise<{ closing: Promise<void>; settled: boolean }> {
+    const closing = this.close();
+    void closing.catch(() => {});
+    if (!this.hasActive) return { closing, settled: true };
+    if (deadlineAt === undefined || !Number.isFinite(deadlineAt)) {
+      await Promise.allSettled([closing]);
+      return { closing, settled: true };
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const settled = await Promise.race([
+        Promise.allSettled([closing]).then(() => true),
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => resolve(false), Math.max(0, deadlineAt - Date.now()));
+        }),
+      ]);
+      return { closing, settled };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
   async close(): Promise<void> {
     this.closed = true;
     for (const pid of this.active) this.end(pid);

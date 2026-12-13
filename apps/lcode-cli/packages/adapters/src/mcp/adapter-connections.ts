@@ -147,13 +147,6 @@ export async function connectServer(
   const generation = this.nextConnectionGeneration(name);
   this.lastOfficialAuthKind.delete(name);
   this.connectionDiagnosticByServer.delete(name);
-  this.logger?.info("MCP server connection started", {
-    event: "mcp.server.connect.started",
-    mcpServerName: name,
-    status: "started",
-    timeoutMs,
-    transport: config.type,
-  });
   const closing = this.closeRecord(name);
 
   if (config.enabled === false) {
@@ -162,7 +155,8 @@ export async function connectServer(
       return this.records.get(name)?.status ?? this.createStatus(config, "disabled");
     const status = this.createStatus(config, "disabled");
     this.records.set(name, { config, status, tools: [] });
-    this.logger?.info("MCP server connection skipped", {
+    // 根因：已禁用服务在跳过前先打 info 级 connect.started，每次创建会话都会产生误导性的建连日志。
+    this.logger?.debug("MCP server connection skipped", {
       durationMs: Date.now() - startedAt,
       event: "mcp.server.connect.skipped",
       mcpServerName: name,
@@ -171,6 +165,14 @@ export async function connectServer(
     });
     return status;
   }
+
+  this.logger?.info("MCP server connection started", {
+    event: "mcp.server.connect.started",
+    mcpServerName: name,
+    status: "started",
+    timeoutMs,
+    transport: config.type,
+  });
 
   const abortController = new AbortController();
   const abortExternal = () => {

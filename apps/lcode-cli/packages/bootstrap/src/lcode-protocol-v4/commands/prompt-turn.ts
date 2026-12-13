@@ -79,6 +79,7 @@ export async function startPromptTurn(
     // 仍无可用模型/宿主不支持 → 维持拒绝。
     if (host.hasUsableRuntimeModelTarget?.(record) === true) {
       host.logger?.info?.("v4 restoreWarning cleared by model catalog recovery", {
+        event: "v4.prompt.restore_warning_cleared",
         sessionId: record.app.sessionId,
         warningType: record.restoreWarning.type,
       });
@@ -201,6 +202,7 @@ export async function startPromptTurn(
       } catch (cancelError) {
         host.logger?.warn?.("v4 background turn failed to settle unpromoted session input", {
           cancelError: cancelError instanceof Error ? cancelError.message : String(cancelError),
+          event: "v4.prompt.unpromoted_input_settle_failed",
           inputId: params.inputId,
           queueItemId,
           sessionId: record.app.sessionId,
@@ -213,6 +215,8 @@ export async function startPromptTurn(
             ? { event: "v4.prompt.cancelled", status: "cancelled" }
             : {
                 error: error instanceof Error ? error.message : String(error),
+                event: "v4.prompt.failed",
+                status: "failed",
               }),
           inputId: params.inputId,
           sessionId: record.app.sessionId,
@@ -226,6 +230,7 @@ export async function startPromptTurn(
   void completion.catch(() => undefined);
   host.logger?.info?.("v4 prompt admitted", {
     attachmentCount: params.attachments?.length ?? 0,
+    event: "v4.prompt.admitted",
     inputId: params.inputId,
     sessionId: record.app.sessionId,
     textLength: params.content.length,

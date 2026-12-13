@@ -549,6 +549,9 @@ export function createDefaultSubagentPort(
                 },
               },
               logger: this.logger,
+              onExecutionWaitHeartbeat: () => {
+                request.reportActivity?.();
+              },
               traceContext: request.traceContext,
             },
           ),

@@ -219,6 +219,12 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
   ) {}
 
   async resolveComponentVersion(componentId: string): Promise<string | null> {
+    // 根因：直接调用 resolveManifestComponent 会触发 resolveReleaseDir 从 CDN 下载解压整个组件归档（如 43.5MB node-runtime），
+    // 仅为了读取 manifest 里的 version，随后却发现远端版本已匹配而跳过上传。优先走轻量 manifest 回调避免无效拉包。
+    const resolvedVersion = await this.options.resolveComponentVersion?.(componentId);
+    if (resolvedVersion) {
+      return resolvedVersion;
+    }
     return (await this.resolveManifestComponent(componentId))?.version ?? null;
   }
 

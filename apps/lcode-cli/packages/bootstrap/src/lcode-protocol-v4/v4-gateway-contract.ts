@@ -361,6 +361,8 @@ export interface V4GatewayHost {
     workspace: LCodeWorkspaceRef,
     requireStoredScope?: boolean,
   ): Promise<void>;
+  /** 释放已回收 detached child 在父会话内存 eventStore 中的事件留存，避免长会话内存单调膨胀。 */
+  releaseDetachedSessionEvents?(parentSessionId: string, childSessionId: string): void;
   /** 仅用于低频生命周期和恢复裁决；高频 event/stream trace 禁止走生产日志。 */
   onDebug?(message: string): void;
   onContentRepairResult?(result: V4ContentRepairResult): void;

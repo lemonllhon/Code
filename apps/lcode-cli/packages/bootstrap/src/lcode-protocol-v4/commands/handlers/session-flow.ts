@@ -351,6 +351,7 @@ async function stop(
       } catch (error) {
         host.logger?.warn?.("v4 stop failed to hold following queue", {
           error: error instanceof Error ? error.message : String(error),
+          event: "v4.stop.hold_queue_failed",
           sessionId: record.app.sessionId,
         });
       }
@@ -392,6 +393,7 @@ async function pauseActiveGoal(
   } catch (error) {
     host.logger?.warn?.("v4 stop failed to pause active goal", {
       error: error instanceof Error ? error.message : String(error),
+      event: "v4.stop.pause_goal_failed",
       sessionId: record.app.sessionId,
     });
     return false;

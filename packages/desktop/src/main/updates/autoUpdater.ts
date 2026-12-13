@@ -19,7 +19,10 @@ import { app, BrowserWindow, ipcMain, Menu, net } from "electron";
 import pkg, { CancellationToken } from "electron-updater";
 import semver from "semver";
 import { logger } from "../telemetry/logger.js";
-import { configureAutoUpdaterRuntimeDefaults } from "./autoUpdaterRuntimeDefaults.js";
+import {
+  configureAutoUpdaterRuntimeDefaults,
+  createAutoUpdateCheckDiagnosticTracker,
+} from "./autoUpdaterRuntimeDefaults.js";
 import { getElectronReleasePlatform, ManifestUpdateProvider } from "./manifestUpdateProvider.js";
 import { openMacUpdateDmgAfterExit } from "./macUpdateInstall.js";
 import { cleanupStartupUpdateCaches } from "./updateCacheCleanup.js";
@@ -74,9 +77,8 @@ const acknowledgedPostUpdateReleaseNotesVersions = new Set<string>();
 const cancelledDownloadTokens = new WeakSet<CancellationToken>();
 let pendingCancelledDownloadErrorCount = 0;
 let autoUpdaterSettingService: SettingServiceLike | undefined;
-// initAutoUpdater({ enabled: false }) 只清轮询并 return，electron-updater 实例保持未配置
-// （占位 feed、autoDownload 默认值）。任何漏改成按身份判断的入口若仍调用手动检查，
-// 都会对占位 feed 发真实请求。这里记住“本 flavor 已禁用”，让手动检查在模块内部 fail-closed。
+const checkDiagnostics = createAutoUpdateCheckDiagnosticTracker();
+// initAutoUpdater({ enabled: false }) 只清轮询并 return，electron-updater 实例保持未配置；记住本 flavor 已禁用以便手动检查 fail-closed。
 let autoUpdaterDisabledForProductFlavor = false;
 
 type SettingServiceLike = Pick<ISettingService, "get" | "update">;
@@ -540,9 +542,7 @@ async function quitAndInstallUpdate(rejectUnavailable = false) {
       return;
     }
 
-    // 3.3.0 的 Windows 自定义 PowerShell delayed launcher 在 detached/hidden
-    // 模式下可能只创建 powershell.exe，却没有稳定执行到安装器启动，用户看到应用关闭但版本不变。
-    // 这里恢复 electron-updater 原生安装入口，避免把“launcher 进程创建成功”误当成更新已接管。
+    // 恢复 electron-updater 原生安装入口，避免 launcher 进程创建成功但未稳定启动安装器。
     autoUpdater.quitAndInstall();
   } catch (error) {
     if (process.platform === "darwin" && readyMacDmgPath && readyUpdateVersion) {
@@ -1031,19 +1031,12 @@ function clearPersistedPostUpdateReleaseNotesForVersion(version: string, reason:
     pendingPostUpdateReleaseNotes = null;
     deliveredPostUpdateReleaseNotesWebContentsId = null;
   }
-
   const settingService = autoUpdaterSettingService;
-  if (!settingService) {
-    return;
-  }
-
+  if (!settingService) return;
   void (async () => {
     try {
       const settings = await settingService.get();
-      if (settings.pendingPostUpdateReleaseNotes?.version !== version) {
-        return;
-      }
-
+      if (settings.pendingPostUpdateReleaseNotes?.version !== version) return;
       await settingService.update({ pendingPostUpdateReleaseNotes: undefined });
       logger.info(`[auto-update] cleared post-update release notes (${reason}) version=${version}`);
     } catch (error) {
@@ -1069,10 +1062,7 @@ function markCancelledDownload(cancellationToken: CancellationToken, expectUpdat
 }
 
 function shouldIgnoreCancelledDownloadError(error: unknown): boolean {
-  if (pendingCancelledDownloadErrorCount <= 0 || !isDownloadCancellationError(error)) {
-    return false;
-  }
-
+  if (pendingCancelledDownloadErrorCount <= 0 || !isDownloadCancellationError(error)) return false;
   pendingCancelledDownloadErrorCount -= 1;
   return true;
 }
@@ -1114,7 +1104,12 @@ function handleAutoUpdateFailure(error: unknown, source: string) {
     return;
   }
 
-  logger.error(`[auto-update] ${source}:`, error);
+  checkDiagnostics.logFailure(logger, source, error, {
+    checkId: activeAutoUpdateCheckId,
+    isInteractiveOrDownloading: Boolean(
+      failedDownload || manualCheckWebContentsId != null || activeForceAutoUpdateListener,
+    ),
+  });
   if (menuState.kind === "update-downloaded" && readyUpdateVersion) {
     const failedReadyVersion = readyUpdateVersion;
     // macOS Squirrel 可能在 update-downloaded 后才发现包无法 stage。
@@ -1799,6 +1794,7 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
     }
 
     const checkId = beginAutoUpdateCheck();
+    checkDiagnostics.begin(checkId, reason);
     const checkForUpdatesPromise = options.settingService
       ? (async () => {
           await syncAutoUpdateCheckChannelFromSettings(checkId, options.settingService, reason);
@@ -1808,9 +1804,9 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
 
     checkForUpdatesPromise
       .catch((err) => {
-        // 强更弹窗可能复用启动期后台检查；如果 checkForUpdates 直接 reject 且没有后续 error 事件，
-        // 只写日志会让弹窗停在 checking。这里复用失败收敛逻辑，把状态恢复并反馈给强更监听。
-        handleAutoUpdateFailure(err, `${reason} check failed`);
+        // 若 on("error") 已处理本次 checkId 则不重复记日志，仅在未发 error 事件的直接 reject 时兜底收敛状态。
+        if (checkDiagnostics.claimFailure(checkId))
+          handleAutoUpdateFailure(err, `${reason} check failed`);
       })
       .finally(() => {
         finishAutoUpdateCheck(reason, checkId);
@@ -1959,8 +1955,9 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
       return;
     }
 
+    const checkId = activeAutoUpdateCheckId;
     void settleAutoUpdateCheckResult("error", () => {
-      handleAutoUpdateFailure(err, "error");
+      if (checkDiagnostics.claimFailure(checkId)) handleAutoUpdateFailure(err, "error");
     });
   });
 

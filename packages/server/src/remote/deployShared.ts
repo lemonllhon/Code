@@ -14,6 +14,7 @@ export interface RemoteAssetDeployOptions {
     componentIds?: string[],
     options?: { forceRefresh?: boolean },
   ) => Promise<string | null>;
+  resolveComponentVersion?: (componentId: string) => Promise<string | null>;
   resolveComponentSha256?: (componentId: string) => Promise<string | null>;
   remoteCdnBaseUrl?: string;
   remoteCdnBaseUrls?: string[];

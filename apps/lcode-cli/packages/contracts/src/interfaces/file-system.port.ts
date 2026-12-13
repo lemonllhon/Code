@@ -243,7 +243,7 @@ export interface FileSystemSearchFilesResult {
   files: string[];
   numFiles: number;
   truncated: boolean;
-  incompleteReason?: "timeout" | "output_limit" | "candidate_limit";
+  incompleteReason?: "timeout" | "output_limit" | "candidate_limit" | "partial_io";
   backend?: "execd-vfs" | "ripgrep" | "worker";
 }
 

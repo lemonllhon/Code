@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Logger } from "@lcode/contracts";
 import {
@@ -43,12 +43,29 @@ import {
 } from "./bundled-plugin-cache.js";
 import { OFFICIAL_PLUGIN_MARKETPLACE } from "./bundled-plugin-types.js";
 
+const verifiedOfficialPluginSeeds = new Set<string>();
+
 function seedBundledOfficialPlugins(input: {
   logger?: Logger;
   storageRoot: string;
 }): OfficialPluginDefinition[] {
   const source = resolveSeedSource();
   if (!source) return [];
+
+  // 根因：buildSessionSnapshot 每次调用 listProtocolSlashCommands 都会同步执行官方插件 seeding，
+  // 在 Windows 上反复创建/删除 6 个 .seed-lock 目录并重写市场清单，导致 2 条消息快照耗时 >1.1s。
+  // 修复依据：同进程按 (storageRoot, 插件版本与内容哈希签名) 记忆已就绪状态，命中且全部 marker 仍在磁盘时跳过重复锁与写盘。
+  const seedKey = `${input.storageRoot}\0${source.kind}\0${source.plugins.map((p) => `${p.definition.name}@${p.definition.version}:${p.hash}`).join(",")}`;
+  if (
+    verifiedOfficialPluginSeeds.has(seedKey) &&
+    source.plugins.every(
+      (plugin) =>
+        plugin.missingSeedPaths.length === 0 &&
+        existsSync(join(officialPluginCacheRoot(input.storageRoot, plugin.definition), SEED_MARKER_FILE)),
+    )
+  ) {
+    return [];
+  }
 
   // Catalog/cache 是内置插件的不可变产品资产；Runtime 是否加载由 discovery 的抑制态决定，
   // 不能在 seed 阶段删除或过滤，否则卸载后详情页无法读取组件，也无法恢复。
@@ -161,6 +178,9 @@ function seedBundledOfficialPlugins(input: {
       }
       throw error;
     }
+  }
+  if (failedSeeds.length === 0) {
+    verifiedOfficialPluginSeeds.add(seedKey);
   }
   return failedSeeds;
 }

@@ -28,7 +28,9 @@ import {
 import {
   buildSSHConnectConfig,
   createKeyboardInteractiveResponder,
+  logSSHFailureDiagnostic,
   normalizeSSHConnectError,
+  normalizeSSHSessionError,
 } from "@lcode/server/remote/sshAuth.js";
 import {
   createSSHUploadProgressReporter,
@@ -108,20 +110,20 @@ export class SSHBackend implements IRemoteBackend {
   private proxySocket: Socket | undefined;
   private connectionStage = "transport";
   private connectionStartedAt = 0;
+  private sessionReadyAt = 0;
   private readonly disconnectEmitter = new Emitter<RemoteDisconnectEvent>();
   readonly onDidDisconnect = this.disconnectEmitter.event;
 
   private readonly onClientError = (error: unknown): void => {
     if (this.disposed) {
-      // ssh2 在 ready timeout 后销毁 socket 时，close/end 阶段可能再次发出 error。
-      // dispose 期间保留监听器只为吸收这类迟到事件，不能再向上层重复报告或触发未捕获异常。
+      // dispose 期间吸收迟到 error，避免重复报告或触发未捕获异常。
       return;
     }
-    const normalizedError = normalizeSSHConnectError(error);
-    // ready 之后如果底层连接抖动，ssh2 仍会发出 "error" 事件。
-    // 若没有常驻监听，Node 会把它当成未捕获异常直接抛出，可能导致 host 进程崩溃。
-    // 这里先记录错误详情再上报断连；上层收到断连后会退出 host，反过来会丢掉真实 error 文案。
-    if (this.hasEverConnected) this.logConnectionFailure(error);
+    const normalizedError = this.hasEverConnected
+      ? normalizeSSHSessionError(error)
+      : normalizeSSHConnectError(error);
+    // ready 后的连接抖动通过常驻监听收敛为断线事件，防止未捕获异常冲垮 host。
+    if (this.hasEverConnected) this.logConnectionFailure(error, true);
     this.reportDisconnect("error", normalizedError);
   };
 
@@ -203,18 +205,13 @@ export class SSHBackend implements IRemoteBackend {
     return this.connectionInFlight;
   }
 
-  private logConnectionFailure(error: unknown): void {
-    const details = error as {
-      code?: unknown;
-      level?: unknown;
-      cause?: { code?: unknown; level?: unknown };
-    } | null;
-    const safe = (value: unknown) =>
-      typeof value === "string" && /^[\w-]{1,64}$/.test(value) ? value : "unknown";
-    // ssh2 的原始错误不足以区分代理、握手与认证；生产仅记录阶段/code，不输出目标、凭据或协议数据。
-    console.error(
-      `[ssh] connection failed stage=${this.connectionStage} code=${safe(details?.code ?? details?.cause?.code)} level=${safe(details?.level ?? details?.cause?.level)} elapsedMs=${Date.now() - this.connectionStartedAt}`,
-    );
+  private logConnectionFailure(error: unknown, postReady = false): void {
+    logSSHFailureDiagnostic(error, {
+      postReady,
+      stage: this.connectionStage,
+      startedAt: this.connectionStartedAt,
+      readyAt: this.sessionReadyAt,
+    });
   }
 
   private async connectOnce(): Promise<void> {
@@ -252,8 +249,7 @@ export class SSHBackend implements IRemoteBackend {
       const handleReady = () => {
         cleanup();
         if (this.disposed) {
-          // dispose 与 ssh2 ready 可能交错；迟到的 ready 若重新标记 connected，
-          // 后续 detect 会继续使用已取消连接的旧凭据。再次关闭 socket，并让原调用失败。
+          // dispose 与 ready 交错时再次关闭 socket，防止迟到 ready 恢复旧凭据连接。
           this.client.end();
           reject(new Error("SSH backend 已释放，无法重新建立连接"));
           return;
@@ -262,7 +258,10 @@ export class SSHBackend implements IRemoteBackend {
         this.hasEverConnected = true;
         this.disconnectReported = false;
         this.connectionStage = "ready";
-        console.log(`[ssh] stage=ready elapsedMs=${Date.now() - this.connectionStartedAt}`);
+        this.sessionReadyAt = Date.now();
+        console.log(
+          `[ssh] stage=ready elapsedMs=${this.sessionReadyAt - this.connectionStartedAt}`,
+        );
         resolve();
       };
       const handleConnectError = (error: unknown) => {

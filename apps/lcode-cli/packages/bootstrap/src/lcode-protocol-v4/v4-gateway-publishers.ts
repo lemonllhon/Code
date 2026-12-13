@@ -58,6 +58,18 @@ export function recordDetachedTurnLifecycle(
   publisher: ConversationTopicPublisher,
   event: SessionEvent,
 ): void {
+  // 根因：子代理在进入首轮 TurnComplete/TurnError 前提前中止失败时，父会话只收到 SubagentStopped，
+  // child publisher 因从未写入 detachedTerminalAt 而永久驻留 detachedLiveSessions 直至父会话关闭。
+  if (event.type === SessionEventType.SubagentStopped) {
+    const childSessionId = (event.payload as { childSessionId?: unknown } | null)?.childSessionId;
+    if (
+      typeof childSessionId === "string" &&
+      gateway.detachedLiveSessions.has(childSessionId) &&
+      !gateway.detachedTerminalAt.has(childSessionId)
+    ) {
+      gateway.detachedTerminalAt.set(childSessionId, gateway.now());
+    }
+  }
   if (!gateway.detachedLiveSessions.has(sessionId)) return;
   if (event.type === SessionEventType.TurnStarted) {
     gateway.detachedTerminalAt.delete(sessionId);

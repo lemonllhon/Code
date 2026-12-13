@@ -1736,45 +1736,50 @@ export function createLocalServices(options: {
     });
     if (!helper) return undefined;
 
-    // 历史默认装配启动 10 秒周期 watchdog；空闲期一次 broker_info 超时就会在后台
-    // 调用 resolver.restart()。Helper 不是 Agent runtime owner，且无需在没有 CUA 需求时自愈；
     // 健康检查保留在 spawn env / resolver request boundary，避免后台 timer 干扰其他模块。
     return {
       helper,
       ...(context ? { seedContext: context } : {}),
     };
   };
+  let cuaHelperAcquireInFlightCount = 0;
   const getOrCreateDefaultCuaProductHelper = async (
     context?: CuaProductMcpServerResolverContext,
   ): Promise<DefaultCuaProductHelper | undefined> => {
-    const managed = await defaultCuaProductHelperLifecycle.acquire({
-      isAdmitted: () =>
-        shouldCreateDefaultCuaProductHelper({
-          serviceAuthorityMode: options?.serviceAuthorityMode,
-          // 本地工作区也可带隔离身份；仅远程 identity 应阻止本地 Helper。
-          hasRemoteWorkspaceIdentity: isRemoteWorkspaceIdentity(
-            context?.workspaceIdentity?.trim() ?? "",
-          ),
-          hasInjectedResolver: Boolean(options?.cuaProductMcpServerResolver),
-          hasBuiltInCuaPlugin: isCuaEnabledForContext(context),
-        }),
-      shouldRetainCurrent: shouldRetainDefaultCuaProductHelper,
-      create: () => createManagedDefaultCuaProductHelper(context),
-    });
-    return managed?.helper;
+    cuaHelperAcquireInFlightCount += 1;
+    try {
+      const managed = await defaultCuaProductHelperLifecycle.acquire({
+        isAdmitted: () =>
+          shouldCreateDefaultCuaProductHelper({
+            serviceAuthorityMode: options?.serviceAuthorityMode,
+            // 本地工作区也可带隔离身份；仅远程 identity 应阻止本地 Helper。
+            hasRemoteWorkspaceIdentity: isRemoteWorkspaceIdentity(
+              context?.workspaceIdentity?.trim() ?? "",
+            ),
+            hasInjectedResolver: Boolean(options?.cuaProductMcpServerResolver),
+            hasBuiltInCuaPlugin: isCuaEnabledForContext(context),
+          }),
+        shouldRetainCurrent: shouldRetainDefaultCuaProductHelper,
+        create: () => createManagedDefaultCuaProductHelper(context),
+      });
+      return managed?.helper;
+    } finally {
+      cuaHelperAcquireInFlightCount = Math.max(0, cuaHelperAcquireInFlightCount - 1);
+    }
   };
   const isDefaultCuaProductHelperCurrent = (helper: DefaultCuaProductHelper): boolean =>
     defaultCuaProductHelperLifecycle.peek()?.helper === helper;
 
-  // enabled 与 onCuaPipSessionLifecycle 是否挂上，都由 serviceAuthorityMode 单点决定；
-  // 提出来命名，避免下面的启动期诊断与真实取值漂移。
   const cuaPipSessionEnabled =
     process.platform === "darwin" && options?.serviceAuthorityMode === "desktop-local";
   const cuaPipSessionService = createCuaPipSessionService({
     enabled: cuaPipSessionEnabled,
     resolveCredentials: async () => {
       const helper = defaultCuaProductHelperLifecycle.peek()?.helper;
-      if (!helper || !isDefaultCuaProductHelperCurrent(helper)) return undefined;
+      // 根因：未开启 CUA 时无活跃 Helper 也无在途 acquire，旧返回 undefined 会让每次 >=30s 普通对话轮询 120 次并误报超时。
+      if (!helper || !isDefaultCuaProductHelperCurrent(helper)) {
+        return cuaHelperAcquireInFlightCount > 0 ? undefined : null;
+      }
       const host = helper.host;
       // 只有启动所有者已登记失败且没有在途启动时结束 PiP 等待，调用方超时仍可能恢复。
       if (
@@ -1809,11 +1814,7 @@ export function createLocalServices(options: {
       };
     },
   });
-  // 启动期就把 PiP 投递链的接线状态写出来。dev 实测 PiP 事件一条都没投，而
-  // 「enabled=false」与「lifecycle 回调没挂（tracker 整体 undefined、accept 全程 no-op）」
-  // 这两种成因在运行期都不产生任何日志，只能靠这行在启动时分辨——重启即可判定，
-  // 不必先跑一轮 CUA。scope 沿用 cua-pip-session：已验证该 logger 的 info 会进宿主日志。
-  createServiceLogger("cua-pip-session").info(undefined, "[cua-pip-session] wiring resolved", {
+  createServiceLogger("cua-pip-session").info(undefined, "wiring resolved", {
     enabled: cuaPipSessionEnabled,
     platform: process.platform,
     serviceAuthorityMode: options?.serviceAuthorityMode ?? null,

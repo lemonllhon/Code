@@ -16,6 +16,7 @@ type AttemptState = Pick<
   | "streamIterator"
   | "streamReachedNaturalEnd"
   | "attemptFailed"
+  | "primaryFailureError"
   | "awaitIteratorClose"
   | "terminalStatusPublished"
   | "result"
@@ -39,8 +40,10 @@ export async function closeAttemptBeforeRetryYield(
       );
     }
     await closeStreamIteratorBestEffort(state.streamIterator, {
+      abortReason: state.attemptAbortController.signal.reason,
       attempt: state.attempt,
       logger: input.logger,
+      primaryError: state.primaryFailureError,
       result: state.result,
       statusContext: state.statusContext,
     });
@@ -55,8 +58,10 @@ export async function cleanupStreamAttempt(
   admission: AttemptAdmission,
 ): Promise<void> {
   const cleanupOptions = {
+    abortReason: state.attemptAbortController.signal.reason,
     attempt: state.attempt,
     logger: input.logger,
+    primaryError: state.primaryFailureError,
     statusContext: state.statusContext,
   };
   try {
@@ -99,14 +104,21 @@ export async function cleanupStreamAttempt(
       if (state.attemptFailed && state.awaitIteratorClose) {
         await closeStreamIteratorBestEffort(state.streamIterator, {
           ...cleanupOptions,
+          abortReason: state.attemptAbortController.signal.reason,
           result: state.result,
         });
       } else {
-        void closeStreamIteratorBestEffort(state.streamIterator, cleanupOptions);
+        void closeStreamIteratorBestEffort(state.streamIterator, {
+          ...cleanupOptions,
+          abortReason: state.attemptAbortController.signal.reason,
+        });
       }
     } else if (state.attemptAbortController.signal.aborted) {
       // 普通 main 保留既有生命周期：只有 caller/idle 已经 abort 时才 best-effort 关闭 iterator。
-      void closeStreamIteratorBestEffort(state.streamIterator, cleanupOptions);
+      void closeStreamIteratorBestEffort(state.streamIterator, {
+        ...cleanupOptions,
+        abortReason: state.attemptAbortController.signal.reason,
+      });
     }
   } finally {
     state.attemptAbortController.cleanup();

@@ -111,7 +111,13 @@ export async function rebuildConversationDerivedState(
   );
   await runtime.contextSourcePort
     ?.withdrawDirectoryCorrections?.(runtime.sessionId, removedCommands)
-    .catch(() => runtime.logger?.warn("Could not withdraw directory correction evidence"));
+    .catch(() =>
+      runtime.logger?.warn("Could not withdraw directory correction evidence", {
+        event: "runtime.rewind.withdraw_directory_corrections_failed",
+        module: "core.runtime",
+        sessionId: runtime.sessionId,
+      }),
+    );
 
   const branchOptions = {
     branchCutAfterMessageId: options.branchCutAfterMessageId,

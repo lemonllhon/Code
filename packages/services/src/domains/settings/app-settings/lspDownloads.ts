@@ -111,16 +111,37 @@ export class LspInstallError extends Error {
 
 const maxDownloadBytes = 512 * 1024 * 1024;
 const timeoutMs = 15 * 60_000;
+const defaultStallTimeoutMs = 30_000;
 
 export async function verifiedFile(
   target: string,
   source: { url: string; hash: string },
   local?: { directory: string; name: string },
+  options?: { stallTimeoutMs?: number },
 ) {
   const hash = createHash(source.hash.length === 128 ? "sha512" : "sha256");
   let bytes = 0;
+  // 根因：仅配置 15 分钟总超时时，CDN 半开连接或丢包黑洞会让 setting.updateLspSettings 静默挂起 900s。
+  // 修复依据：保留大归档持续传输的 15 分钟总预算，同时对响应头建立与相邻数据块施加 30s 空闲停滞超时。
+  const stallTimeoutMs = Math.max(1, options?.stallTimeoutMs ?? defaultStallTimeoutMs);
+  const stallController = new AbortController();
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  const resetStallTimer = () => {
+    if (stallTimer !== undefined) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      stallController.abort(new LspInstallError("network"));
+    }, stallTimeoutMs);
+    stallTimer.unref?.();
+  };
+  const clearStallTimer = () => {
+    if (stallTimer !== undefined) {
+      clearTimeout(stallTimer);
+      stallTimer = undefined;
+    }
+  };
   async function* checked(input: AsyncIterable<Uint8Array>) {
     for await (const chunk of input) {
+      if (!local) resetStallTimer();
       bytes += chunk.byteLength;
       if (bytes > maxDownloadBytes) throw new LspInstallError("checksum");
       hash.update(chunk);
@@ -134,10 +155,12 @@ export async function verifiedFile(
       yield* createReadStream(path);
       return;
     }
+    resetStallTimer();
     const response = await fetch(source.url, {
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), stallController.signal]),
       redirect: "error",
     });
+    resetStallTimer();
     if (response.status !== 200 || !response.body) {
       await response.body?.cancel();
       throw new LspInstallError("network");
@@ -152,6 +175,8 @@ export async function verifiedFile(
     if (code === "ENOSPC" || code === "EPERM" || code === "EACCES")
       throw new LspInstallError("installFailed");
     throw new LspInstallError(local ? "invalidArchive" : "network");
+  } finally {
+    clearStallTimer();
   }
   if (hash.digest("hex") !== source.hash) throw new LspInstallError("checksum");
 }

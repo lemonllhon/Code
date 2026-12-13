@@ -44,6 +44,7 @@ export function createV4QueueAutoDrain(
         // goal verification 的持久终态尚未可证时普通 queue 偷跑。
         context.logger?.warn("v4 auto-drain held because target state could not be read", {
           error: error instanceof Error ? error.message : String(error),
+          event: "v4.queue.auto_drain_target_read_failed",
           queueItemId: head.queueItemId,
           sessionId: record.app.sessionId,
         });
@@ -86,6 +87,7 @@ export function createV4QueueAutoDrain(
       await record.app.setQueueAutoDrain(false);
       context.logger?.warn("v4 auto-drain failed and queue was paused", {
         error: error instanceof Error ? error.message : String(error),
+        event: "v4.queue.auto_drain_paused_on_failure",
         queueItemId: head.queueItemId,
         sessionId: record.app.sessionId,
       });
@@ -101,6 +103,7 @@ export function createV4QueueAutoDrain(
       void autoDrainV4QueueIfReady(record).catch((error: unknown) => {
         context.logger?.warn("v4 auto-drain idle reevaluation failed", {
           error: error instanceof Error ? error.message : String(error),
+          event: "v4.queue.auto_drain_idle_reeval_failed",
           sessionId,
         });
       });

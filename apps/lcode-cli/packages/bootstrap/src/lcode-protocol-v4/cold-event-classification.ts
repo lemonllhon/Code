@@ -34,16 +34,30 @@ export const MEMORY_ONLY_EVENT_TYPES = new Set<string>([
   SessionEventType.RewindTriggered,
   // 冷 transcript 不会合成文件 checkpoint，活跃轮次的文件摘要仍使用原事件。
   SessionEventType.CheckpointCreated,
+  // Workspace Hook 审批与准入门禁不写入 message/part transcript，仅存于内存事件流并参与 ProductProjection 归约。
+  SessionEventType.WorkspaceHookReviewRequested,
+  SessionEventType.WorkspaceHookReviewSettled,
+  SessionEventType.WorkspaceHookReviewSuperseded,
+  SessionEventType.WorkspaceHookAdmissionUpdated,
+  // MicrocompactBoundary 驱动 usage.contextTrend，不从冷 transcript 合成。
+  SessionEventType.MicrocompactBoundary,
 ]);
 
 export const TRANSCRIPT_DERIVED_EVENT_TYPES = new Set<string>([
   SessionEventType.SessionCreated,
   SessionEventType.TurnStarted,
+  SessionEventType.ModelRequest,
   SessionEventType.ModelSelected,
   SessionEventType.ModelStreaming,
+  SessionEventType.ModelNetworkStatus,
   SessionEventType.ModelComplete,
+  SessionEventType.AssistantFeedbackUpdated,
+  SessionEventType.StreamRecoveryStarted,
+  SessionEventType.StreamRecoveryTailDiscarded,
+  SessionEventType.StreamRecoveryRetryStarted,
   SessionEventType.ToolCallScheduled,
   SessionEventType.ToolCallStarted,
+  SessionEventType.ToolCallProgress,
   SessionEventType.ToolCallResult,
   SessionEventType.ToolCallError,
   SessionEventType.TurnComplete,
@@ -56,6 +70,34 @@ export const TRANSCRIPT_DERIVED_EVENT_TYPES = new Set<string>([
   SessionEventType.SubagentSpawned,
   SessionEventType.SubagentMessage,
   SessionEventType.SubagentStopped,
+]);
+
+/**
+ * 根因：core 运行时落入 eventStore 的内部账本/批次边界事件不参与已完成轮次的 ProductProjection 归约，
+ * 此前未建表导致每次三源冷合并将其追加到 trailingEvents 并刷出 unclassified_event_preserved 告警。
+ * 修复依据：对已知非产品投影内部事件与历史保留枚举走 non_product_event_suppressed（debug 级），仅对真正未知的新事件保留 warn 兜底。
+ */
+export const NON_PRODUCT_EVENT_TYPES = new Set<string>([
+  SessionEventType.ToolBatchComplete,
+  SessionEventType.StreamingToolLedgerUpdated,
+  SessionEventType.StreamRecoveryAnchorCreated,
+  SessionEventType.StreamRecoveryAnchorSelected,
+  SessionEventType.StreamRecoveryBlocked,
+  SessionEventType.CompactBoundary,
+  SessionEventType.ModelAnomalyWarning,
+  SessionEventType.NetworkRequestStatus,
+  SessionEventType.TurnSteerRejected,
+  SessionEventType.SessionCompacted,
+  SessionEventType.SessionEnded,
+  SessionEventType.TurnInputReceived,
+  SessionEventType.UserMessage,
+  SessionEventType.AssistantMessage,
+  SessionEventType.SystemMessage,
+  SessionEventType.ModelError,
+  SessionEventType.Interrupt,
+  SessionEventType.Cancel,
+  SessionEventType.Resume,
+  SessionEventType.Error,
 ]);
 
 export const HOOK_LIFECYCLE_EVENT_TYPES = new Set<string>([

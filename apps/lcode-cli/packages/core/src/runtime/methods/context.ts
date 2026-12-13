@@ -223,6 +223,7 @@ export async function discoverSkillsForContext(
     this.logger?.warn("Skill discovery failed", {
       ...traceContextToLogContext(traceContext),
       error: error instanceof Error ? error.message : String(error),
+      event: "runtime.context.skill_discovery_failed",
       module: "core.runtime",
     });
     return {

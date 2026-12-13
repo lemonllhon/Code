@@ -18,6 +18,7 @@ import {
   stringField,
   HOOK_LIFECYCLE_EVENT_TYPES,
   MEMORY_ONLY_EVENT_TYPES,
+  NON_PRODUCT_EVENT_TYPES,
   TRANSCRIPT_DERIVED_EVENT_TYPES,
   resequence,
 } from "./cold-event-classification.js";
@@ -258,6 +259,10 @@ export function mergeColdConversationEvents(input: MergeInput): ColdEventMergeRe
     }
     if (TRANSCRIPT_DERIVED_EVENT_TYPES.has(event.type)) {
       recordDiagnostic(diagnostics, "cold_merge.durable_event_suppressed", event);
+      return;
+    }
+    if (NON_PRODUCT_EVENT_TYPES.has(event.type)) {
+      recordDiagnostic(diagnostics, "cold_merge.non_product_event_suppressed", event);
       return;
     }
     // ProductProjection 当前可能忽略这类事件，但读取层不能把未知老事实静默删掉；

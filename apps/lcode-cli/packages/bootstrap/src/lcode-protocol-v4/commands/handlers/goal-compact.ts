@@ -67,6 +67,7 @@ async function compact(
   ) {
     host.logger?.info?.("v4 compact already running or queued, rejected", {
       commandId: envelope.commandId,
+      event: "v4.compact.rejected_busy",
       sessionId: record.app.sessionId,
       workspacePath: record.workspace.workspacePath,
     });
@@ -124,25 +125,17 @@ export async function startManualCompact(
   inputId: string,
   foregroundPromotionLeaseId?: string,
 ): Promise<void> {
-  if (record.restoreWarning) {
+  if (record.restoreWarning)
     throw new V4GoalCompactRejectedError("restoreWarning", record.restoreWarning.message);
-  }
-  // 冷恢复后用户可能直接触发 /compact（不先经 sendText），compact 的后台模型请求
-  // 同样需要模型就绪检查——钩子（见 types.ts）。
   await host.ensureModelReady?.(record);
   const abortController = new AbortController();
-  // compact 的真实模型请求在后台执行，但 Stop 仍通过
-  // record.activeAbortController 中断。不登记 controller，压缩中的请求会跑到自然结束。
+  // compact 真实请求在后台执行，登记 activeAbortController 以便 Stop 中断。
   record.activeAbortController = abortController;
   manualCompactControllers.add(abortController);
   void runWithSessionResidencyFinalization(record, () =>
-    runCompactTurnInBackground(host, record, {
-      abortController,
-      foregroundPromotionLeaseId,
-      inputId,
-    }),
+    runCompactTurnInBackground(host, record, { abortController, foregroundPromotionLeaseId, inputId }),
   ).catch(() => {
-    // 后台 compact 的错误经事件流（CompactStarted/终态 marker）降级上报；兜底防 unhandled rejection。
+    // 后台 compact 的错误经事件流降级上报；兜底防 unhandled rejection。
   });
 }
 
@@ -159,6 +152,7 @@ async function runCompactTurnInBackground(
   let mutationReason = "session_compacted";
   let lifecycleStatus: "success" | "failed" | "cancelled" = "success";
   host.logger?.info?.("v4 background compact started", {
+    event: "v4.compact.started",
     inputId: params.inputId,
     sessionId: record.app.sessionId,
     workspacePath: record.workspace.workspacePath,
@@ -180,6 +174,7 @@ async function runCompactTurnInBackground(
       } catch (holdError) {
         host.logger?.warn?.("v4 compact failed to hold following queue", {
           error: holdError instanceof Error ? holdError.message : String(holdError),
+          event: "v4.compact.hold_queue_failed",
           inputId: params.inputId,
           sessionId: record.app.sessionId,
         });
@@ -188,6 +183,7 @@ async function runCompactTurnInBackground(
     host.logger?.warn?.("v4 background compact failed", {
       durationMs: Date.now() - startedAt,
       error: error instanceof Error ? error.message : String(error),
+      event: "v4.compact.failed",
       inputId: params.inputId,
       sessionId: record.app.sessionId,
       workspacePath: record.workspace.workspacePath,
@@ -203,9 +199,8 @@ async function runCompactTurnInBackground(
       record.activeAbortController = undefined;
     }
   }
+  // compact 没有 user message，无论成功/失败/取消都记录 timeline command fact 防止重启误提示重放。
   try {
-    // compact 没有 user message，不能依赖 SessionInputPromoted 解 pin；无论 lifecycle
-    // 成功/失败/取消，都用 timeline command fact 阻止重启后把已执行命令再次提示重放。
     await host.recordPersistentCommandFact?.(
       record.app.sessionId,
       "timeline",
@@ -221,6 +216,7 @@ async function runCompactTurnInBackground(
     host.logger?.warn?.("v4 compact persistent command fact failed", {
       commandId: params.inputId,
       error: error instanceof Error ? error.message : String(error),
+      event: "v4.compact.command_fact_failed",
       sessionId: record.app.sessionId,
     });
   }
@@ -429,6 +425,7 @@ async function resumeGoal(
   if (!target) {
     host.logger?.info?.("v4 resumeGoal without target, noop", {
       commandId: envelope.commandId,
+      event: "v4.goal.resume_noop",
       sessionId: record.app.sessionId,
     });
     return undefined;

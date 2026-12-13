@@ -10,7 +10,7 @@ use encoding_rs::Encoding;
 use execd_protocol::OutlineSymbol;
 use ignore::{WalkBuilder, WalkState};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, RwLock};
 
 pub const HIGH_RAM_MAX_CACHE_BYTES: usize = 128 * 1024 * 1024;
 pub const DEFAULT_MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
@@ -253,8 +253,14 @@ pub struct WorkspaceCache {
     host_memory_bytes: u64,
     // 原因：并行子代理与多线程 vfs_grep/rg 高频并发读缓存；改用 RwLock + 原子 LRU 时钟消除只读热路径写锁争抢。
     store: RwLock<CacheStore>,
+    in_flight_trees: Mutex<HashMap<TreeCacheKey, Arc<TreeWalkFlight>>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     enabled: bool,
+}
+
+struct TreeWalkFlight {
+    result: Mutex<Option<Result<CachedTreeEntry, String>>>,
+    ready: Condvar,
 }
 
 static GLOBAL_CACHE: OnceLock<Arc<WorkspaceCache>> = OnceLock::new();
@@ -304,6 +310,7 @@ impl WorkspaceCache {
                 max_outlines: budget.max_outlines,
                 max_trees: budget.max_trees,
             }),
+            in_flight_trees: Mutex::new(HashMap::new()),
             watcher: Mutex::new(None),
             enabled: budget.enabled,
         });
@@ -821,6 +828,47 @@ impl WorkspaceCache {
                 }
             }
         }
+        // 根因：子代理并行发起多条冷 Glob 时同一 TreeCacheKey 并发穿透，同时启动多组 8 线程并行遍历争抢 NTFS 元数据锁导致 30s 超时。
+        // 修复依据：对相同 TreeCacheKey 的在途冷扫做 single-flight 合并，后续并发请求复用首个遍历结果，异常/panic 由 Drop 守卫保底唤醒。
+        let owned_flight = {
+            let mut flights = self.in_flight_trees.lock();
+            if let Some(existing) = flights.get(&key).cloned() {
+                drop(flights);
+                let mut slot = existing.result.lock();
+                while slot.is_none() {
+                    existing.ready.wait(&mut slot);
+                }
+                return slot
+                    .clone()
+                    .unwrap_or_else(|| Err("concurrent tree walk aborted".to_string()));
+            }
+            let created = Arc::new(TreeWalkFlight {
+                result: Mutex::new(None),
+                ready: Condvar::new(),
+            });
+            flights.insert(key.clone(), created.clone());
+            created
+        };
+        struct FlightDropGuard<'a> {
+            flights: &'a Mutex<HashMap<TreeCacheKey, Arc<TreeWalkFlight>>>,
+            key: TreeCacheKey,
+            flight: Arc<TreeWalkFlight>,
+        }
+        impl Drop for FlightDropGuard<'_> {
+            fn drop(&mut self) {
+                self.flights.lock().remove(&self.key);
+                let mut slot = self.flight.result.lock();
+                if slot.is_none() {
+                    *slot = Some(Err("tree walk panicked".to_string()));
+                }
+                self.flight.ready.notify_all();
+            }
+        }
+        let flight_guard = FlightDropGuard {
+            flights: &self.in_flight_trees,
+            key: key.clone(),
+            flight: owned_flight,
+        };
         self.tree_misses.fetch_add(1, Ordering::Relaxed);
 
         let walk_threads = std::thread::available_parallelism()
@@ -923,6 +971,8 @@ impl WorkspaceCache {
             }
         }
 
+        *flight_guard.flight.result.lock() = Some(Ok(built.clone()));
+        drop(flight_guard);
         Ok(built)
     }
 }
@@ -1505,6 +1555,36 @@ mod tests {
         assert_eq!(l2.remaining_outlines, 1);
         assert!(!cache.has_fresh_cached_tree(&dir, true, true));
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_cold_tree_walks_coalesce_via_singleflight() {
+        let dir = std::env::temp_dir().join(format!("execd_vfs_singleflight_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        for idx in 0..32 {
+            fs::write(dir.join("sub").join(format!("f_{idx}.ts")), b"export const x = 1;\n").unwrap();
+        }
+
+        let cache = WorkspaceCache::new(8 * 1024 * 1024, true);
+        let barrier = Arc::new(std::sync::Barrier::new(4));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let c = cache.clone();
+            let d = dir.clone();
+            let b = barrier.clone();
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                c.walk_file_records(&d, true, true).unwrap()
+            }));
+        }
+        for h in handles {
+            let records = h.join().unwrap();
+            assert_eq!(records.len(), 32);
+        }
+        // 4 concurrent callers share at most 1 cold walk miss once coalesced (or cache hit).
+        assert_eq!(cache.stats_snapshot().tree_misses, 1);
         let _ = fs::remove_dir_all(&dir);
     }
 }

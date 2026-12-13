@@ -166,11 +166,33 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
         windowsHide: true,
       });
       const completion = new Promise<void>((resolve) => {
+        // 根因：Windows 并发取消多条后台 Bash 时 taskkill /T /F 枚举全机进程表可能挂起 20s~60s，阻塞后续 Job Object 结算与前台空闲释放。
+        // 修复依据：给 taskkill 设 3s 上限，超时即结束 taskkill 并发送 SIGKILL，交由紧随其后的 settleOwnedBash Job Object 内核终止收口。
+        const timer = setTimeout(() => {
+          try {
+            killer.kill("SIGKILL");
+          } catch (killerExitError) {
+            // taskkill 已并发退出，忽略重复信号错误。
+            void killerExitError;
+          }
+          try {
+            child.kill("SIGKILL");
+          } catch (childExitError) {
+            // 目标根进程已并发退出，忽略重复信号错误。
+            void childExitError;
+          }
+          resolve();
+        }, 3_000);
+        timer.unref?.();
+        const finish = () => {
+          clearTimeout(timer);
+          resolve();
+        };
         killer.once("error", () => {
           child.kill("SIGKILL");
-          resolve();
+          finish();
         });
-        killer.once("close", () => resolve());
+        killer.once("close", finish);
       });
       if (useBashProcessTreeStop) {
         // 直写后不再等待 pipe EOF，shutdown 必须显式等待 taskkill 收尾，避免提前释放资源。

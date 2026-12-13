@@ -52,6 +52,8 @@ async function releaseWhenSettled(runtime: CheckoutRuntime, state: LeaseState): 
           state.drain = undefined;
           runtime.logger?.warn("Checkout writer settlement failed; retaining execution permit", {
             error: error instanceof Error ? error.message : String(error),
+            event: "runtime.checkout.writer_settlement_failed",
+            module: "core.runtime",
             sessionId: runtime.sessionId,
           });
         });

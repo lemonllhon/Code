@@ -63,7 +63,11 @@ export async function refreshRunningPromptInstruction(
     // 首次读取失败后恢复的是运行中的请求，不能再把新版本当作排队前基线。
     if (policy.settingsKey === undefined)
       state.promptPolicy = { ...policy, initialReadFailed: true };
-    runtime.logger?.warn("Unable to read the current project prompt policy");
+    runtime.logger?.warn("Unable to read the current project prompt policy", {
+      event: "runtime.turn.project_prompt_policy_read_failed",
+      module: "core.runtime",
+      sessionId: runtime.sessionId,
+    });
   }
 }
 

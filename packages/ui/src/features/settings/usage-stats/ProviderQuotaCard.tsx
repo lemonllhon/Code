@@ -45,7 +45,7 @@ function resolveRemainingTone(remaining: number): { text: string; bar: string } 
 export function ProviderQuotaCard({
   account,
   providerName,
-  revision,
+  revision: _revision,
   refreshEpoch,
 }: {
   account: ProviderAccount;
@@ -54,9 +54,11 @@ export function ProviderQuotaCard({
   refreshEpoch: number;
 }) {
   const { intl, locale } = useLCodeIntl();
+  // 根因：其他账号签到/刷新回写 kept 会递增全局 view.revision；按本账号自身可用态隔离订阅键可阻断全表连坐重拉。
+  const accountScopeKey = `${account.channelId}\0${account.enabled}\0${account.authorizationStatus === "expired" ? "expired" : "active"}`;
   const { quota, loading, error, refresh } = useProviderAccountQuota(
     account.connectionId,
-    revision,
+    accountScopeKey,
     refreshEpoch,
   );
   const issue =

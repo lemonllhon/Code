@@ -189,6 +189,19 @@ function accountsForChannel(
   );
 }
 
+/** 仅读取当前服务实例的单账号 OAuth 额度 60s 内存缓存，不发起任何网络或 RPC 请求。 */
+export function readCachedOAuthAccountQuota(
+  service: IProviderAccountService | undefined,
+  connectionId: string,
+  ttlMs = DEFAULT_CACHE_TTL_MS,
+  now = Date.now(),
+): ProviderAccountQuota | null {
+  if (!service) return null;
+  const cached = oauthStores.get(service)?.quotas.get(connectionId);
+  if (!cached || now - cached.fetchedAt >= ttlMs) return null;
+  return cached.quota;
+}
+
 /** 仅读取当前服务实例的内存缓存，不发起任何网络或 RPC 请求。 */
 export function readCachedOAuthChannelEntries(
   service: IProviderAccountService | undefined,

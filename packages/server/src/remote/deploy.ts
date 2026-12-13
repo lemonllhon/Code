@@ -204,6 +204,13 @@ export async function deployServer(
     );
     return releaseDir;
   };
+  const getComponentVersionFromManifest = async (componentId: string): Promise<string | null> => {
+    const manifestRef = await getManifestRefForComponents([componentId]);
+    return manifestRef
+      ? (selectRemoteAssetManifestComponents(manifestRef.manifest, [componentId])[0]?.version ??
+          null)
+      : null;
+  };
   const getComponentSha256 = async (componentId: string): Promise<string | null> => {
     const manifestRef = await getManifestRefForComponents([componentId]);
     return manifestRef
@@ -214,6 +221,7 @@ export async function deployServer(
   const assetDeployOptions = {
     signal: options?.signal,
     resolveReleaseDir: getReleaseDir,
+    resolveComponentVersion: getComponentVersionFromManifest,
     resolveComponentSha256: getComponentSha256,
     remoteCdnBaseUrl: options?.remoteCdnBaseUrl,
     remoteCdnBaseUrls: options?.remoteCdnBaseUrls,
@@ -434,25 +442,14 @@ export async function deployServer(
     return deployWithDecision(decision, expectedServerBundleSha256);
   };
 
-  // 窗口内 single-flight 只约束一个 Host，旧 SSH 绕过分支让跨窗口部署并发改写正式目录。
-  // 所有 transport 共用远端 install-root lock，临时 staging 唯一性不能替代发布事务互斥。
-  const preLockDecision = options?.force
-    ? { shouldDeploy: true as const, reason: "force deploy requested" }
-    : await checkServerDeployDecision(backend, {
-        platformArch,
-        expectedSha256: null,
-      });
-  if (preLockDecision.shouldDeploy) {
-    log(`waiting for install-root lock: ${preLockDecision.reason}`);
-  }
+  // 根因：原先在获锁前先执行一次 checkServerDeployDecision，获锁后又无条件重跑一次，每次连接重复发起 4 次 SSH 探测。
+  // 修复依据：直接进入远端 install-root lock，在互斥边界内单次读取远端当前状态决策部署。
   return withRemoteDeployLock(
     backend,
     {
       acquireTimeoutMs: options?.deployLockAcquireTimeoutMs,
     },
     async () => {
-      // 进程内 WSL single-flight 无法覆盖不同 Desktop/build/backend。
-      // 获得远端 install-root lock 后必须重新检查，等待者不能按过期判断重复覆盖部署目录。
       return deployUsingCurrentRemoteState();
     },
   );

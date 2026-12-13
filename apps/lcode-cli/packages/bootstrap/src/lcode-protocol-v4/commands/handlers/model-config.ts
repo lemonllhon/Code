@@ -161,65 +161,101 @@ async function switchCollaborationMode(
  * 部分失败语义：会话已创建成功，config 应用失败不应连坐 createSession（record 泄漏
  * 换一个 failed ACK 不值当）——调用方捕获后降级为 warn，会话保持 runtime 缺省。
  */
+export function isUnsupportedModelSpeedError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /^Model speed ".+" is not supported by /u.test(error.message)
+  );
+}
+
+export function stripModelSelectionSpeed<T extends { providerId: string; modelId: string; options?: Record<string, unknown> }>(
+  selection: T,
+): T {
+  if (!selection.options || selection.options.speed === undefined) return selection;
+  const { speed: _speed, ...rest } = selection.options;
+  return (Object.keys(rest).length > 0
+    ? { ...selection, options: rest }
+    : { providerId: selection.providerId, modelId: selection.modelId }) as T;
+}
+
 export async function applyRequestedSessionConfig(
   host: V4CommandCoreHost,
   record: V4SessionRecordView,
   config: NonNullable<CommandPayloadMap["createSession"]["config"]>,
 ): Promise<void> {
-  await runSessionModelConfigMutation(record.app, async () => {
-    const previousSelection = record.app.runtime.getSessionModelSelection();
-    const previousModelSelection = previousSelection;
-    const previousThought = readActualThought(record, previousSelection);
-    const requestedSelection = config.modelSelection;
-    const targetProvider =
-      requestedSelection?.providerId ?? config.provider?.trim() ?? previousSelection?.providerId;
-    const targetModel =
-      requestedSelection?.modelId ?? config.model?.trim() ?? previousSelection?.modelId;
-    const targetThought =
-      requestedSelection?.options?.reasoningLevel ?? config.thought?.trim() ?? "";
-    const modelIdentityChanged =
-      targetProvider !== previousSelection?.providerId ||
-      targetModel !== previousSelection?.modelId;
-    const thoughtChanged =
-      Boolean(targetThought) &&
-      targetThought !==
-        (requestedSelection ? previousSelection?.options?.reasoningLevel : previousThought);
-    const speedChanged =
-      requestedSelection?.options?.speed !== undefined &&
-      requestedSelection.options.speed !== previousSelection?.options?.speed;
-    if (targetProvider && targetModel && (modelIdentityChanged || thoughtChanged || speedChanged)) {
-      // 首发 Provider 不在 Registry 时抛 provider.notInRegistry，createSession 处捕获降级为
-      // warn（会话保持 runtime 缺省，不连坐创建），语义与既有 config 应用失败一致。
-      await ensureProviderClientReady(host, record.app.sessionId, targetProvider);
-      let actualThought = previousThought;
-      if (modelIdentityChanged || speedChanged) {
-        // 结构化预热必须原样校验选项，旧 flat config 才按主动选模型补默认档位。
-        const result = await record.app.setModel(
-          requestedSelection ?? `${targetProvider}/${targetModel}`,
-        );
-        actualThought = result.thoughtLevel ?? readActualThought(record);
+  let modelApplyError: unknown;
+  try {
+    await runSessionModelConfigMutation(record.app, async () => {
+      const previousSelection = record.app.runtime.getSessionModelSelection();
+      const previousModelSelection = previousSelection;
+      const previousThought = readActualThought(record, previousSelection);
+      let requestedSelection = config.modelSelection;
+      const targetProvider =
+        requestedSelection?.providerId ?? config.provider?.trim() ?? previousSelection?.providerId;
+      const targetModel =
+        requestedSelection?.modelId ?? config.model?.trim() ?? previousSelection?.modelId;
+      const targetThought =
+        requestedSelection?.options?.reasoningLevel ?? config.thought?.trim() ?? "";
+      const modelIdentityChanged =
+        targetProvider !== previousSelection?.providerId ||
+        targetModel !== previousSelection?.modelId;
+      const thoughtChanged =
+        Boolean(targetThought) &&
+        targetThought !==
+          (requestedSelection ? previousSelection?.options?.reasoningLevel : previousThought);
+      let speedChanged =
+        requestedSelection?.options?.speed !== undefined &&
+        requestedSelection.options.speed !== previousSelection?.options?.speed;
+      if (targetProvider && targetModel && (modelIdentityChanged || thoughtChanged || speedChanged)) {
+        await ensureProviderClientReady(host, record.app.sessionId, targetProvider);
+        let actualThought = previousThought;
+        if (modelIdentityChanged || speedChanged) {
+          // 根因：草稿态切换到不支持 fast 速度的模型时仍可能残留 options.speed="fast"，直接抛错会导致目标模型、推理档位与协作模式全部丢失。
+          // 修复依据：仅在 createSession 预热遇到 speed-not-supported 时剥离 speed 并保留目标模型选择；显式 switchModelConfig 仍维持严格校验。
+          try {
+            const result = await record.app.setModel(
+              requestedSelection ?? `${targetProvider}/${targetModel}`,
+            );
+            actualThought = result.thoughtLevel ?? readActualThought(record);
+          } catch (error) {
+            if (!requestedSelection?.options?.speed || !isUnsupportedModelSpeedError(error)) {
+              throw error;
+            }
+            requestedSelection = stripModelSelectionSpeed(requestedSelection);
+            speedChanged = false;
+            host.logger?.info?.("v4 createSession stripped unsupported model speed option", {
+              event: "v4.session.create.speed_stripped",
+              modelId: targetModel,
+              providerId: targetProvider,
+              sessionId: record.app.sessionId,
+            });
+            const result = await record.app.setModel(requestedSelection);
+            actualThought = result.thoughtLevel ?? readActualThought(record);
+          }
+        }
+        if (targetThought && record.app.listThoughtLevels().includes(targetThought)) {
+          const result = await record.app.setThoughtLevel(targetThought);
+          actualThought = result.thoughtLevel;
+        } else if (requestedSelection?.options?.reasoningLevel) {
+          // 正式结构化 Selection 的显式 option 必须 fail-closed；只有旧 flat config
+          // 保留“目标不支持则使用默认值”的已发布兼容行为。
+          await record.app.setThoughtLevel(targetThought);
+        }
+        if (modelIdentityChanged || actualThought !== previousThought || speedChanged) {
+          await record.app.runtime.emitModelSelected({
+            modelSelection: record.app.runtime.getSessionModelSelection()!,
+            ...(actualThought ? { effectiveReasoningLevel: actualThought } : {}),
+            previousModelSelection,
+            supportedThoughtLevels: record.app.listThoughtLevels(),
+            traceContext: record.traceContext,
+          });
+        }
       }
-      if (targetThought && record.app.listThoughtLevels().includes(targetThought)) {
-        const result = await record.app.setThoughtLevel(targetThought);
-        actualThought = result.thoughtLevel;
-      } else if (requestedSelection?.options?.reasoningLevel) {
-        // 正式结构化 Selection 的显式 option 必须 fail-closed；只有旧 flat config
-        // 保留“目标不支持则使用默认值”的已发布兼容行为。
-        await record.app.setThoughtLevel(targetThought);
-      }
-      if (modelIdentityChanged || actualThought !== previousThought || speedChanged) {
-        // 草稿预热 config 可能携带上一模型的 thought。目标模型不支持时保留
-        // setModel 已解析出的兼容档位，仍发布目标模型事件，避免创建出 runtime/投影分裂的 session。
-        await record.app.runtime.emitModelSelected({
-          modelSelection: record.app.runtime.getSessionModelSelection()!,
-          ...(actualThought ? { effectiveReasoningLevel: actualThought } : {}),
-          previousModelSelection,
-          supportedThoughtLevels: record.app.listThoughtLevels(),
-          traceContext: record.traceContext,
-        });
-      }
-    }
-  });
+    });
+  } catch (error) {
+    // 模型预热异常不能连坐跳过后续 mode / planEnabled / followupMode 的初始化。
+    modelApplyError = error;
+  }
 
   // mode：payload.config.mode 是宽 string（schema default 兼容），值域在此收口。
   const mode = config.mode;
@@ -233,11 +269,10 @@ export async function applyRequestedSessionConfig(
     );
   }
 
-  // followupMode：runtime 缺省即 queue（投影初值同），仅非缺省值需要显式写——
-  // runtime.setFollowupMode 无同值守卫（无条件追加事件），显式传 "queue" 会产空转 delta。
   if (config.followupMode && config.followupMode !== "queue") {
     await record.app.setFollowupMode(config.followupMode);
   }
+  if (modelApplyError !== undefined) throw modelApplyError;
 }
 
 export const modelConfigHandlers = { switchModelConfig, switchCollaborationMode };

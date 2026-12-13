@@ -12,7 +12,10 @@ import { inputIntentMetadata } from "../input-intent.js";
 import { startPromptTurn } from "../prompt-turn.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost } from "../types.js";
-import { applyRequestedSessionConfig } from "./model-config.js";
+import {
+  applyRequestedSessionConfig,
+  stripModelSelectionSpeed,
+} from "./model-config.js";
 import {
   hasPromptInput,
   resolveSubmittedExecutionState,
@@ -77,6 +80,7 @@ async function createSession(
     } catch (error) {
       host.logger?.warn?.("v4 createSession config apply failed; session keeps runtime defaults", {
         error: error instanceof Error ? error.message : String(error),
+        event: "v4.session.create.config_apply_failed",
         sessionId,
       });
     }
@@ -99,11 +103,23 @@ async function createSession(
         record.app,
         payload.firstInput.attachments,
       );
+      const activeSelection = record.app.runtime?.getSessionModelSelection?.();
+      const firstInputPayload =
+        payload.firstInput.modelSelection?.options?.speed !== undefined &&
+        activeSelection &&
+        activeSelection.providerId === payload.firstInput.modelSelection.providerId &&
+        activeSelection.modelId === payload.firstInput.modelSelection.modelId &&
+        activeSelection.options?.speed === undefined
+          ? {
+              ...payload.firstInput,
+              modelSelection: stripModelSelectionSpeed(payload.firstInput.modelSelection),
+            }
+          : payload.firstInput;
       const intent = inputIntentMetadata(envelope, {
         text: payload.firstInput.text,
         requestedDelivery: "startNow",
         attachmentRefs: payload.firstInput.attachments,
-        ...resolveSubmittedExecutionState(record, payload.firstInput),
+        ...resolveSubmittedExecutionState(record, firstInputPayload),
       });
       const started = await startPromptTurn(host, record, {
         content: payload.firstInput.text,
@@ -130,6 +146,7 @@ async function createSession(
           // 而 admission 仍可在重启查询时按 discarded 收口，不会被误判为成功。
           host.logger?.warn?.("v4 createSession first input cancellation failed", {
             cancelError: cancelError instanceof Error ? cancelError.message : String(cancelError),
+            event: "v4.session.create.first_input_cancel_failed",
             inputError: error instanceof Error ? error.message : String(error),
             queueItemId: admission.queueItemId,
             sessionId,

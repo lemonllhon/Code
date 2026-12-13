@@ -119,9 +119,7 @@ import type {
   ExecutionFailoverScopeLifetime,
 } from "./methods/model-failover-policy.js";
 
-// -----------------------------------------------
 // Agent Runtime
-// -----------------------------------------------
 
 export interface AgentRuntimeConfig {
   /** shared-host CUA request routing metadata; desktop is the safe default. */
@@ -341,6 +339,8 @@ export interface MemoryRuntimeConfig {
 }
 
 export interface AgentRuntimeDeps {
+  /** 子运行时等待自身派生后台任务完成时的周期性保活心跳。 */
+  onExecutionWaitHeartbeat?: () => void;
   onProjectExecutionPortReady?: (port: ExecutionPort) => void;
   /** 派生 actor 只继承父轮已固定的范围，不读取项目最新定义。 */
   inheritedProjectContext?: import("@lcode/shared").ProjectContextSnapshot;

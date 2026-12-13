@@ -3,6 +3,22 @@ import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 
 const log = createServiceLogger("provider-accounts");
 
+// 根因：PluginWorkerConnection 在强制 worker.terminate() 且子树/网络均已物理回收后仍会抛此固定错误，
+// 且 dispose() 永久缓存同一拒绝 Promise；若后台空闲淘汰把它留进 failed，应用退出升级时 Host 重试必败并以 exitCode=1 异常退出。
+// 修复依据：仅当全部叶子错误均为“Worker 已完成强制终止”（不含凭据挂起、上传挂起、子树残留或网络释放失败）时视为物理已回收。
+function isCompletedForcedWorkerTerminationError(error: unknown): boolean {
+  if (error instanceof AggregateError) {
+    return (
+      error.errors.length > 0 &&
+      error.errors.every((entry) => isCompletedForcedWorkerTerminationError(entry))
+    );
+  }
+  return (
+    error instanceof Error &&
+    error.message === "Provider worker cleanup required forced termination"
+  );
+}
+
 /** 原账号服务的关闭进度；成功的 driver 不重复关闭，失败的原句柄继续保留。 */
 export class ProviderAccountDriverCleanup {
   private readonly completed = new WeakSet<AuthDriver>();
@@ -53,6 +69,12 @@ export class ProviderAccountDriverCleanup {
             this.failed.delete(driver);
           },
           (error: unknown) => {
+            if (isCompletedForcedWorkerTerminationError(error)) {
+              this.completed.add(driver);
+              this.failed.delete(driver);
+              log.warn(undefined, "Provider driver retired via forced worker termination");
+              return;
+            }
             this.failed.set(driver, error);
             throw error;
           },

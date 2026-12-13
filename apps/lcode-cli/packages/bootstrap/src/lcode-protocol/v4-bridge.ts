@@ -185,17 +185,19 @@ export function createConversationV4Gateway(
         await resolveConversationReadWorkspace(context, sessionId, stored, workspace);
     },
     onDebug: (message) => log?.debug(message),
+    releaseDetachedSessionEvents: (parentSessionId, childSessionId) => {
+      const parentRecord = context.sessions.get(parentSessionId);
+      parentRecord?.eventStore.deleteSession?.(childSessionId as SessionId);
+    },
     onTargetCompleted: (sessionId) => {
       const record = context.sessions.get(sessionId);
       if (!record) return;
-      // background task-notification 的 goal verifier 不经过 v4 prompt 的
-      // finally/afterLegacyStateMutation；TargetChanged(complete) 虽已提交，future queue
-      // 因而没有下一次 mutation 来重评。这里只 detached 触发既有 gate，不能阻塞投影。
       void Promise.resolve()
         .then(() => autoDrainV4QueueIfReady(record))
         .catch((error: unknown) => {
           context.logger?.warn("v4 auto-drain reevaluation after target completion failed", {
             error: error instanceof Error ? error.message : String(error),
+            event: "v4.queue.auto_drain_target_reeval_failed",
             sessionId,
           });
         });

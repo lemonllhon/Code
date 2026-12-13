@@ -54,7 +54,7 @@ export interface GlobOutput {
   numFiles: number;
   filenames: string[];
   truncated: boolean;
-  incompleteReason?: "timeout" | "output_limit" | "candidate_limit";
+  incompleteReason?: "timeout" | "output_limit" | "candidate_limit" | "partial_io";
 }
 
 export const GlobOutputSchema = z
@@ -65,7 +65,9 @@ export const GlobOutputSchema = z
     numFiles: z.number().int().nonnegative(),
     filenames: z.array(z.string()),
     truncated: z.boolean(),
-    incompleteReason: z.enum(["timeout", "output_limit", "candidate_limit"]).optional(),
+    incompleteReason: z
+      .enum(["timeout", "output_limit", "candidate_limit", "partial_io"])
+      .optional(),
   })
   .strict();
 

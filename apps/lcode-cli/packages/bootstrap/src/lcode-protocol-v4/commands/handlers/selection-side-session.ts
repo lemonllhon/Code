@@ -69,6 +69,7 @@ async function createSelectionSideSession(
       } catch (cancelError) {
         host.logger?.warn?.("v4 selection side first input cancellation failed", {
           cancelError: cancelError instanceof Error ? cancelError.message : String(cancelError),
+          event: "v4.selection_side.first_input_cancel_failed",
           inputError: error instanceof Error ? error.message : String(error),
           queueItemId: admission.queueItemId,
           sessionId: childSessionId,

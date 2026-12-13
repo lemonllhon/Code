@@ -1,5 +1,22 @@
 import type { McpServerConfig, McpServerStatus } from "@lcode/contracts";
 
+export function populateDisabledMcpStatuses(
+  servers: ReadonlyMap<string, McpServerConfig>,
+  statuses: Record<string, McpServerStatus>,
+): void {
+  const updatedAt = new Date().toISOString();
+  for (const [serverName, config] of servers) {
+    if (config.enabled === false) {
+      statuses[serverName] = {
+        status: "disabled",
+        transport: config.type,
+        toolCount: 0,
+        updatedAt,
+      };
+    }
+  }
+}
+
 /** 工具已注册但尚未使用不是启动失败；统计只能派生自原 pool/adapter owner 的状态。 */
 export function summarizeMcpPoolStartup(
   servers: ReadonlyMap<string, McpServerConfig>,

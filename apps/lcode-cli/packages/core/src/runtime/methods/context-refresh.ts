@@ -129,6 +129,10 @@ export async function refreshPersonalInstructions(
     runtime.contextSourceSnapshot = { ...previous, userInstructions };
   } catch {
     signal.throwIfAborted();
-    runtime.logger?.warn("Unable to refresh personal instructions");
+    runtime.logger?.warn("Unable to refresh personal instructions", {
+      event: "runtime.context.personal_instructions_refresh_failed",
+      module: "core.runtime",
+      sessionId: runtime.sessionId,
+    });
   }
 }

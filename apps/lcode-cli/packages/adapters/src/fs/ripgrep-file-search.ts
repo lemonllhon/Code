@@ -9,7 +9,11 @@ import {
   toFileSystemError,
 } from "./file-system-common.js";
 import { expandNestedBraceGlobs, VCS_DIRECTORIES_TO_EXCLUDE } from "./file-search.js";
-import { statRipgrepSearchTarget, toRipgrepScanError } from "./ripgrep-search-target.js";
+import {
+  isRipgrepOnlyVanishedChildEntries,
+  statRipgrepSearchTarget,
+  toRipgrepScanError,
+} from "./ripgrep-search-target.js";
 import { resolveRipgrepOutputPath, sortPathsByMtime } from "./text-search-output.js";
 import { runBundledRipgrep } from "./ripgrep-worker.js";
 import { SEARCH_MAX_CANDIDATES } from "./search-bounds.js";
@@ -38,10 +42,16 @@ export async function searchFilesWithRipgrep(
     args.push("--", ".");
     const result = await runBundledRipgrep(args, { ".": path }, options);
     throwIfAborted(options?.signal);
-    if (result.code === 2) throw await toRipgrepScanError(result.stderr, path, options?.signal);
-    if (result.code !== 0 && result.code !== 1)
+    if (result.code !== 0 && result.code !== 1 && result.code !== 2)
       throw new Error(result.stderr || "Glob search failed");
     const names = result.stdout.split(/\r?\n/u).filter(Boolean);
+    if (
+      result.code === 2 &&
+      names.length === 0 &&
+      !(await isRipgrepOnlyVanishedChildEntries(result.stderr, path, options?.signal))
+    ) {
+      throw await toRipgrepScanError(result.stderr, path, options?.signal);
+    }
     const candidates = names
       .slice(0, SEARCH_MAX_CANDIDATES)
       .map((name) => resolveRipgrepOutputPath(path, name));
@@ -51,7 +61,11 @@ export async function searchFilesWithRipgrep(
     const files = sorted.slice(offset, offset + limit);
     const incompleteReason =
       result.incompleteReason ??
-      (names.length > SEARCH_MAX_CANDIDATES ? "candidate_limit" : undefined);
+      (names.length > SEARCH_MAX_CANDIDATES
+        ? "candidate_limit"
+        : result.code === 2
+          ? "partial_io"
+          : undefined);
     return {
       path,
       pattern: request.pattern.trim(),

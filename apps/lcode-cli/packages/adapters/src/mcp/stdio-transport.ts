@@ -146,7 +146,15 @@ export class ProcessTreeStdioClientTransport extends StdioClientTransport {
   }
 
   override close(): Promise<void> {
-    if (!this.projectEnvironment) return super.close();
+    if (!this.projectEnvironment) {
+      // 根因：普通用户 stdio MCP 启动时同样挂载了 WindowsJobObject，但旧分支直接走 super.close() 泄漏句柄并退回慢速 taskkill。
+      this.stopping ??= (async () => {
+        this.closing = true;
+        await this.terminateWindowsJobObject();
+        await super.close();
+      })();
+      return this.stopping;
+    }
     this.stopping ??= this.closeManaged();
     return this.stopping;
   }
@@ -171,7 +179,7 @@ export class ProcessTreeStdioClientTransport extends StdioClientTransport {
     await Promise.allSettled(this.starting ? [this.starting] : []);
     try {
       await this.terminateWindowsJobObject();
-      if (this.pid != null) await terminateMcpStdioProcessTree(this.pid);
+      if (this.pid != null && this.processAlive) await terminateMcpStdioProcessTree(this.pid);
       if (sdkDispose) await sdkDispose.call(this);
       else await this.close();
       if (this.projectEnvironment) await this.waitForProcessExit();

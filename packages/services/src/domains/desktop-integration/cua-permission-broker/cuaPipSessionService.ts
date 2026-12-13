@@ -166,7 +166,8 @@ export function createCuaPipSessionService(options: {
   const recoveryExpired = (): boolean => {
     if (reconnectDeadline === 0 || Date.now() < reconnectDeadline) return false;
     if (!reconnectExpired)
-      logger.warn(undefined, "[cua-pip-session] reconnect snapshot expired before transport", {
+      // 根因：createServiceLogger("cua-pip-session") 已输出作用域前缀，消息文本再拼同名标签会产生双层 `[cua-pip-session]`。
+      logger.warn(undefined, "reconnect snapshot expired before transport", {
         activeTurnCount: activeTurnBySession.size,
       });
     reconnectExpired = true;
@@ -228,7 +229,7 @@ export function createCuaPipSessionService(options: {
       getSnapshot,
       onDiagnostic: (diagnostic) => {
         const safeMessage = redactCapability(diagnostic.message ?? "", credentials.capability);
-        const message = `[cua-pip-session] ${diagnostic.code}: ${safeMessage}`;
+        const message = `${diagnostic.code}: ${safeMessage}`;
         if (diagnostic.code === "version_mismatch") logger.warn(undefined, message);
         else logger.debug(undefined, message);
       },
@@ -310,7 +311,7 @@ export function createCuaPipSessionService(options: {
             resolution.skipReason === "service-disposed"
               ? "dropped"
               : "skipped";
-          logger.debug(undefined, `[cua-pip-session] event delivery ${level}`, {
+          logger.debug(undefined, `event delivery ${level}`, {
             ...eventLogContext(event),
             skipReason: resolution.skipReason,
           });
@@ -320,7 +321,7 @@ export function createCuaPipSessionService(options: {
         const result = await resolution.client.send(event);
         if (disposed) return;
         finishReconnectEpisode();
-        logger.info(undefined, "[cua-pip-session] event delivery acknowledged", {
+        logger.info(undefined, "event delivery acknowledged", {
           ...eventLogContext(event),
           applied: result.applied,
           reason: result.reason,
@@ -334,7 +335,7 @@ export function createCuaPipSessionService(options: {
           current = null;
         }
         if ((error as { code?: unknown }).code !== "version_mismatch") scheduleReconnectRetry();
-        logger.warn(undefined, "[cua-pip-session] event delivery failed", {
+        logger.warn(undefined, "event delivery failed", {
           ...eventLogContext(event),
           errorMessage: redactCapability(
             error,

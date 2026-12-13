@@ -36,6 +36,7 @@ export interface StreamAttemptState {
   streamIterator: AsyncIterator<TextStreamPart<ToolSet>> | undefined;
   streamReachedNaturalEnd: boolean;
   attemptFailed: boolean;
+  primaryFailureError?: unknown;
   awaitIteratorClose: boolean;
   terminalStatusPublished: boolean;
   options: AiSdkStreamTextOptions | undefined;

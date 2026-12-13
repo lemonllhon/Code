@@ -37,6 +37,7 @@ export interface SingleFeatureRolloutLogger {
 
 const SINGLE_FEATURE_REQUEST_TIMEOUT_MS = 3_000;
 const SINGLE_FEATURE_CACHE_TTL_MS = 60 * 60 * 1_000;
+const SINGLE_FEATURE_FAILURE_BACKOFF_MS = 5 * 60 * 1_000;
 
 interface CreateSingleFeatureRolloutOptions<T extends SingleFeatureRolloutConfig> {
   /** 解析 /api/v1/client/configs 响应体；null 表示响应无效（按失败处理，沿用旧快照）。 */
@@ -49,6 +50,7 @@ interface CreateSingleFeatureRolloutOptions<T extends SingleFeatureRolloutConfig
   logger: SingleFeatureRolloutLogger;
   timeoutMs?: number;
   cacheTtlMs?: number;
+  failureBackoffMs?: number;
 }
 
 export function createSingleFeatureRollout<T extends SingleFeatureRolloutConfig>(
@@ -56,9 +58,14 @@ export function createSingleFeatureRollout<T extends SingleFeatureRolloutConfig>
 ): SingleFeatureRollout<T> {
   let snapshot: T = options.defaultValue;
   let snapshotExpiresAt = 0;
+  let consecutiveFailures = 0;
   let inFlight: Promise<T> | undefined;
   const timeoutMs = Math.max(options.timeoutMs ?? SINGLE_FEATURE_REQUEST_TIMEOUT_MS, 1);
   const cacheTtlMs = Math.max(options.cacheTtlMs ?? SINGLE_FEATURE_CACHE_TTL_MS, 1);
+  const failureBackoffMs = Math.min(
+    cacheTtlMs,
+    Math.max(options.failureBackoffMs ?? SINGLE_FEATURE_FAILURE_BACKOFF_MS, 0),
+  );
 
   const refresh = (): Promise<T> => {
     if (Date.now() < snapshotExpiresAt) {
@@ -87,6 +94,7 @@ export function createSingleFeatureRollout<T extends SingleFeatureRolloutConfig>
           throw new Error(`${options.logTag} config is invalid`);
         }
         snapshot = next;
+        consecutiveFailures = 0;
         snapshotExpiresAt = Date.now() + cacheTtlMs;
         options.logger.info?.(`[${options.logTag}] config refreshed`, {
           enabled: next.enabled,
@@ -94,11 +102,18 @@ export function createSingleFeatureRollout<T extends SingleFeatureRolloutConfig>
         });
         return snapshot;
       } catch (error) {
-        // 灰度配置是旁路能力：服务端异常或超时不能阻塞客户端；有成功结果时沿用，首次失败回退默认。
-        options.logger.warn(`[${options.logTag}] config unavailable, using cached decision`, {
-          error,
-          enabled: snapshot.enabled,
-        });
+        // 根因：断网或休眠期间 snapshotExpiresAt 保持 0，导致 60s 定时器每次都请求超时并重复刷出 60+ 条 warn。
+        // 修复依据：失败后写入有界负缓存退避窗口，且同一连续离线周期仅首次输出 warn，恢复后由 config refreshed 对账。
+        consecutiveFailures += 1;
+        if (failureBackoffMs > 0) {
+          snapshotExpiresAt = Date.now() + failureBackoffMs;
+        }
+        if (consecutiveFailures === 1) {
+          options.logger.warn(`[${options.logTag}] config unavailable, using cached decision`, {
+            error,
+            enabled: snapshot.enabled,
+          });
+        }
         return snapshot;
       } finally {
         if (timeout !== undefined) {

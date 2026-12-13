@@ -1338,7 +1338,8 @@ function createSubagentActivityWatchdog(options: {
           retryable: true,
         },
       );
-      options.logger?.warn("Explore subagent activity watchdog fired", {
+      // 根因：所有前台子代理类型共用此看门狗，原日志固定写 "Explore subagent..." 导致 general-purpose 等排障误判。
+      options.logger?.warn("Subagent activity watchdog fired", {
         ...traceContextToLogContext(options.lifecycle.runTraceContext),
         agentId: options.lifecycle.agentId,
         agentType: options.request.agentType,

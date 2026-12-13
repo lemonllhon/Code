@@ -10,6 +10,7 @@ import {
 } from "./providerAccountQuotaNormalization.js";
 import {
   type QuotaHost,
+  createQuotaProbeLimiter,
   quotaReadContext,
   waitForQuotaRead as abortable,
 } from "./providerAccountQuotaContext.js";
@@ -114,17 +115,16 @@ function retainPartialWindows(
   }
   return { ...reading, ...(partial ? { partial: true } : {}), windows };
 }
-
 /** Host-owned transient cache. Credentials and last-success readings never leave their account. */
 export class ProviderAccountQuotas {
   #revision = 0;
   readonly #cache = new Map<string, CachedQuota>();
   readonly #flights = new Map<string, Flight>();
+  readonly #runProbe = createQuotaProbeLimiter(4);
   constructor(
     private readonly host: QuotaHost,
     private readonly now = Date.now,
   ) {}
-
   peek(
     connectionId: string,
     generation: number,
@@ -145,7 +145,6 @@ export class ProviderAccountQuotas {
       value: { ...cached.value, stale: cached.value.stale || cached.expiresAt <= this.now() },
     };
   }
-
   invalidate(connectionId: string): void {
     this.#flights.get(connectionId)?.controller.abort();
     this.#flights.delete(connectionId);
@@ -185,8 +184,7 @@ export class ProviderAccountQuotas {
         throw new DOMException("Provider account service closed", "AbortError");
     };
     check();
-    // 原路由只 peek 陈旧读数，探测后没有新修订便会一直拒绝；复用 get 的 TTL/flight，
-    // 在预留和推理账号锁之前补齐读取。取消仅撤销本等待者，不终止 Host 共有读取。
+    // 路由复用 get 的 TTL/flight 补齐读取；取消仅撤销本等待者，不终止 Host 共有读取。
     await Promise.all(
       Array.from({ length: Math.min(4, ids.length) }, async () => {
         while (next < ids.length) {
@@ -305,18 +303,24 @@ export class ProviderAccountQuotas {
       return latest;
     };
     try {
-      const operation = this.host.withAccountLock(account, async () => {
-        const latest = await assertCurrent();
-        const driver = await this.host.driver(latest);
-        if (!driver.quota) return { status: "unsupported" };
-        const context = this.host.context(latest, controller.signal);
-        return driver.quota(
-          quotaReadContext({ ...context, quotaPrintOnly: flight.printOnly }, assertCurrent, () => {
-            generation++;
-            flight.generation = generation;
-          }),
-        );
-      });
+      const operation = this.#runProbe(controller.signal, () =>
+        this.host.withAccountLock(account, async () => {
+          const latest = await assertCurrent();
+          const driver = await this.host.driver(latest);
+          if (!driver.quota) return { status: "unsupported" };
+          const context = this.host.context(latest, controller.signal);
+          return driver.quota(
+            quotaReadContext(
+              { ...context, quotaPrintOnly: flight.printOnly },
+              assertCurrent,
+              () => {
+                generation++;
+                flight.generation = generation;
+              },
+            ),
+          );
+        }),
+      );
       const raw = await abortable(operation, controller.signal);
       await assertCurrent();
       reading = normalizeProviderAccountQuota(channelId, raw, this.now());

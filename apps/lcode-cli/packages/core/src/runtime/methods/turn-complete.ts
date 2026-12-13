@@ -106,7 +106,11 @@ export async function completeRegularTurn(
   events.push(completeEvent);
   if (!isAutomationMutationRestrictedTurn(loopState)) {
     await collectDirectoryCorrection(this, options, displayInput).catch(() =>
-      this.logger?.warn("Directory rule suggestion evidence unavailable"),
+      this.logger?.warn("Directory rule suggestion evidence unavailable", {
+        ...traceContextToLogContext(turnTraceContext),
+        event: "runtime.turn.directory_rule_evidence_unavailable",
+        module: "core.runtime",
+      }),
     );
   }
   await recordMemoryEffectTurn(this, { state: loopState, events, status: "completed" });

@@ -60,9 +60,10 @@ const INCREMENTAL_REVIEW_PROFILE: Readonly<MemoryReviewProfile> = Object.freeze(
   requestCharacterLimit: 20_000,
   requestTokenLimit: 6_000,
   itemLimit: 3,
-  // 原因：最低公开档位仍可能消耗 4096 推理 tokens、正文为空；给正文留空间且不增加请求次数。
-  generationOutputTokenLimit: 8_192,
-  verificationOutputTokenLimit: 4_096,
+  // 根因：增量记忆提取在 createMemoryReviewModel 中继承触发轮的高推理档位（high/xhigh），8192/4096 上限会被思考 token 耗尽而导致 output_truncated。
+  // 修复依据：对齐 SESSION_COMMAND_PROFILE 的 16384/8192 输出上限（仍受模型 maxOutputTokens 与 contextWindow/8 封顶）。
+  generationOutputTokenLimit: 16_384,
+  verificationOutputTokenLimit: 8_192,
 });
 
 /** 档位只来自可信runtime上下文，不读取query、候选或模型响应中的预算覆盖。 */

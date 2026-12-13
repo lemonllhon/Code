@@ -18,7 +18,7 @@ import type {
 } from "@lcode/contracts";
 import { revalidateMcpPoolEntry, type RevalidatableMcpPoolEntry } from "./pool-revalidation.js";
 import type { McpTelemetryTracker } from "./telemetry.js";
-import { summarizeMcpPoolStartup } from "./pool-startup.js";
+import { populateDisabledMcpStatuses, summarizeMcpPoolStartup } from "./pool-startup.js";
 import { callMcpPoolTool, createMcpStartupCatalog, startupCatalogKey } from "./pool-catalog.js";
 import { closeMcpPoolEntry, scheduleMcpPoolEntryClose } from "./pool-close.js";
 
@@ -284,6 +284,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     ): Promise<McpConnectionSnapshot> => {
       const statuses: Record<string, McpServerStatus> = {};
       const tools: McpToolDescriptor[] = [];
+      populateDisabledMcpStatuses(configuredServers, statuses);
       for (const [serverName, key] of leased) {
         const entry = entries.get(key);
         if (!entry) continue;
@@ -339,21 +340,22 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         }
         const configuredNames = new Set(Object.keys(servers));
         for (const serverName of Array.from(leased.keys())) {
-          if (!configuredNames.has(serverName)) await release(serverName);
+          if (!configuredNames.has(serverName) || servers[serverName]?.enabled === false)
+            await release(serverName);
         }
         const startupCatalogs = new Map<string, McpToolDescriptor[]>();
+        // 根因：已禁用服务不应分配按会话隔离的连接池项与租约，否则每次 session/create 都刷出池创建与租约日志。
         await Promise.all(
-          Object.entries(servers).map(([serverName, config]) =>
-            acquire(
-              serverName,
-              config,
-              {
-                ...connectOptions,
-                deferOnDemand: connectOptions.deferOnDemand ?? !connectOptions.revalidate,
-              },
-              startupCatalogs,
+          Object.entries(servers)
+            .filter(([, config]) => config.enabled !== false)
+            .map(([serverName, config]) =>
+              acquire(
+                serverName,
+                config,
+                { ...connectOptions, deferOnDemand: connectOptions.deferOnDemand ?? !connectOptions.revalidate },
+                startupCatalogs,
+              ),
             ),
-          ),
         );
         return await snapshot(startupCatalogs);
       },
@@ -399,15 +401,11 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     async close(): Promise<void> {
       closed = true;
       catalogs.clear();
-      const pending = [...entries.values()];
-      await Promise.all(pending.map(closeEntry));
+      await Promise.all([...entries.values()].map(closeEntry));
     },
-    stats() {
-      return {
-        activeConnections: entries.size,
-        pendingCloseConnections: [...entries.values()].filter((entry) => entry.refs.size === 0)
-          .length,
-      };
-    },
+    stats: () => ({
+      activeConnections: entries.size,
+      pendingCloseConnections: [...entries.values()].filter((entry) => entry.refs.size === 0).length,
+    }),
   };
 }

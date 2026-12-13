@@ -5,11 +5,38 @@ import type { ModelStatusContext } from "./runner-status.js";
 
 const STREAM_ATTEMPT_CLEANUP_TIMEOUT_MS = 1_000;
 
+// 根因：WHATWG ReadableStreamAsyncIterator 在底层流已报错或被 attemptAbortController 中止后，
+// 调用 iterator.return() 会直接复抛原流错误或中止原因，旧逻辑一律记为二次清理失败 warn。
+// 修复依据：与已上报主错误或本次 abort 原因同源的回声拒绝不再误报，仅独立二次清理故障继续发 warn。
+function isEchoedPrimaryOrAbortError(
+  reason: unknown,
+  primaryError: unknown,
+  abortReason: unknown,
+): boolean {
+  if (reason !== undefined && (reason === primaryError || reason === abortReason)) return true;
+  const reasonMessage = reason instanceof Error ? reason.message : undefined;
+  if (!reasonMessage) return false;
+  if (primaryError instanceof Error && primaryError.message === reasonMessage) return true;
+  if (abortReason instanceof Error && abortReason.message === reasonMessage) return true;
+  if (
+    abortReason !== undefined &&
+    reason instanceof Error &&
+    (reason.name === "AbortError" ||
+      reasonMessage === "Model stream attempt ended before natural EOF." ||
+      reasonMessage === "Model stream attempt yielded before its retry.")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function closeStreamIteratorBestEffort(
   streamIterator: AsyncIterator<TextStreamPart<ToolSet>> | undefined,
   options: {
+    abortReason?: unknown;
     attempt: number;
     logger?: Logger;
+    primaryError?: unknown;
     result?: AiSdkStreamTextResult;
     statusContext?: Pick<
       ModelStatusContext,
@@ -61,7 +88,8 @@ export async function closeStreamIteratorBestEffort(
   }
 
   const failures = outcome.results.flatMap((result, index) =>
-    result.status === "rejected"
+    result.status === "rejected" &&
+    !isEchoedPrimaryOrAbortError(result.reason, options.primaryError, options.abortReason)
       ? [
           {
             errorMessage:

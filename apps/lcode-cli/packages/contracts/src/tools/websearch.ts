@@ -87,6 +87,10 @@ const WebSearchModelUsageSchema = z
     totalTokens: z.number().optional(),
     cacheReadTokens: z.number().optional(),
     cacheWriteTokens: z.number().optional(),
+    // 根因：normalizeUsage 已统一附加缓存上报布尔标记与可选计费额度，strict schema 漏声明会导致 WebSearch 返回用量时校验失败。
+    cacheReadTokensReported: z.boolean().optional(),
+    cacheWriteTokensReported: z.boolean().optional(),
+    chargedCredits: z.number().optional(),
     reasoningTokens: z.number().optional(),
     serverToolUse: z
       .object({

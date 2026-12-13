@@ -84,6 +84,13 @@ export function normalizeSSHConnectError(error: unknown): Error {
     "level" in error &&
     (error as { level?: string }).level === "client-timeout"
   ) {
+    // 根因：ssh2 在握手超时与就绪后的 keepalive 探测无响应时都会抛出 level="client-timeout"。
+    // 修复依据：若错误消息已明确指向 keepalive，不能误报为 60 秒建连握手超时。
+    if (error instanceof Error && /keepalive/i.test(error.message)) {
+      return new Error("SSH 保活探测超时：远端连接已中断，请检查网络稳定性或服务器负载", {
+        cause: error,
+      });
+    }
     return new Error(
       `SSH 连接握手超时：未能在 ${SSH_READY_TIMEOUT_MS / 1000} 秒内建立 SSH 会话，请检查网络、服务器 SSH 服务或终端 SSH 配置差异`,
       { cause: error },
@@ -115,4 +122,49 @@ export function normalizeSSHConnectError(error: unknown): Error {
   }
 
   return new Error("SSH 连接失败");
+}
+
+export function normalizeSSHSessionError(error: unknown): Error {
+  // 根因：SSH 会话进入 ready 后发生的 client-timeout 来自 keepalive 探测超时，而非初始 60s 建连握手失败。
+  // 修复依据：已建连会话按运行期保活断连归一化，避免误报“未能在 60 秒内建立 SSH 会话”。
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "level" in error &&
+    (error as { level?: string }).level === "client-timeout"
+  ) {
+    return new Error("SSH 保活探测超时：远端连接已中断，请检查网络稳定性或服务器负载", {
+      cause: error,
+    });
+  }
+  return normalizeSSHConnectError(error);
+}
+
+export function formatSSHFailureDiagnostic(
+  error: unknown,
+  options: { postReady: boolean; stage: string; startedAt: number; readyAt: number },
+): string {
+  const details = error as {
+    code?: unknown;
+    level?: unknown;
+    cause?: { code?: unknown; level?: unknown };
+  } | null;
+  const safe = (value: unknown) =>
+    typeof value === "string" && /^[\w-]{1,64}$/.test(value) ? value : "unknown";
+  const code = safe(details?.code ?? details?.cause?.code);
+  const level = safe(details?.level ?? details?.cause?.level);
+  if (options.postReady) {
+    const baseAt = options.readyAt > 0 ? options.readyAt : options.startedAt;
+    return `[ssh] session disconnected code=${code} level=${level} sessionElapsedMs=${Math.max(0, Date.now() - baseAt)}`;
+  }
+  return `[ssh] connection failed stage=${options.stage} code=${code} level=${level} elapsedMs=${Math.max(0, Date.now() - options.startedAt)}`;
+}
+
+export function logSSHFailureDiagnostic(
+  error: unknown,
+  options: { postReady: boolean; stage: string; startedAt: number; readyAt: number },
+): void {
+  const line = formatSSHFailureDiagnostic(error, options);
+  if (options.postReady) console.warn(line);
+  else console.error(line);
 }

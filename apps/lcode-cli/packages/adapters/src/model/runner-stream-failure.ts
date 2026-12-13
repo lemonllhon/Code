@@ -56,6 +56,7 @@ type AttemptState = Pick<
   | "toolCallAssembler"
   | "streamIterator"
   | "attemptFailed"
+  | "primaryFailureError"
   | "awaitIteratorClose"
   | "terminalStatusPublished"
   | "options"
@@ -228,6 +229,7 @@ export async function handleStreamFailure(
     logger: input.logger,
     statusContext: state.statusContext,
   });
+  state.primaryFailureError = error;
   await publishModelStatus(
     {
       ...state.statusContext,

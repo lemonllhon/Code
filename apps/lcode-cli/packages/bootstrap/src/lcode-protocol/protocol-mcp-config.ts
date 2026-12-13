@@ -8,7 +8,9 @@ import {
 export function protocolMcpServersToRuntimeMcpConfig(
   servers: LCodeProtocolMcpServer[] | undefined,
 ): { enabled: true; servers: Record<string, McpServerConfig> } | undefined {
-  if (!servers || servers.length === 0) {
+  // 根因：UI 禁用全部 MCP 服务并传空数组 `[]` 时，旧逻辑返回 undefined 会令 runtime-config 回退加载磁盘 `~/.lcode` 配置。
+  // 修复依据：仅 undefined 代表未提供覆盖；显式空数组保留为空字典覆盖。
+  if (!servers) {
     return undefined;
   }
 

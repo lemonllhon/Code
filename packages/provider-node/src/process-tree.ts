@@ -107,7 +107,13 @@ async function collectChildPids(pid: number, options: NodeProcessTreeOptions): P
     },
     options,
   );
-  if (!pgrepResult.error && pgrepResult.status === 0 && pgrepResult.stdout) {
+  // 根因：pgrep -P 在目标进程无子进程时返回退出码 1（无 stderr），旧判断要求 status===0 且 stdout 非空，
+  // 导致每个叶节点清理都回退启动 `ps -axo` 扫描全机进程表并拉长关闭耗时。
+  // 修复依据：pgrep 无执行错误且返回 0 或无 stderr 的 1 时即代表权威结果，仅在命令不可用或语法/致命错误时回退 ps。
+  if (
+    !pgrepResult.error &&
+    (pgrepResult.status === 0 || (pgrepResult.status === 1 && !pgrepResult.stderr.trim()))
+  ) {
     return parsePidList(String(pgrepResult.stdout));
   }
 

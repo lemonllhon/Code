@@ -81,6 +81,7 @@ export interface AgentRuntimeInternal
   rootTraceContext: TraceContext;
   appVersion: string;
   logger?: Logger;
+  onExecutionWaitHeartbeat?: () => void;
   eventSinks: Set<SessionEventSink>;
   now: () => Date;
   isRemoteWorkspace: () => boolean;

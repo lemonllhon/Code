@@ -77,7 +77,15 @@ export async function closeClientAndTransport(
     await client?.close();
     return;
   }
-  await this.terminateStdioProcessTree(name, transport);
+  // 根因：非托管 Windows stdio transport 已挂载 Job Object，先走内核级 Job Object 终止可避免外部 taskkill 超时（status=unknown）。
+  if (transport instanceof ProcessTreeStdioClientTransport) {
+    await transport.terminateWindowsJobObject();
+    if (transport.processAlive) {
+      await this.terminateStdioProcessTree(name, transport);
+    }
+  } else {
+    await this.terminateStdioProcessTree(name, transport);
+  }
 
   try {
     await client?.close();

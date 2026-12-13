@@ -168,6 +168,7 @@ export class PluginWorkerConnection {
     if (this.disposing) return this.disposing;
     this.lifetime.abort(abortedError());
     // 先从父端关闭子树，不能让 worker 先杀根进程后丢失 Windows 的祖先关系。
+    const hadActiveChildren = this.children.hasActive;
     const childrenClosing = this.children.close();
     void childrenClosing.catch(() => {});
     if (!this.closed) {
@@ -179,29 +180,24 @@ export class PluginWorkerConnection {
     this.disposing = (async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
+        // 根因：worker.mjs 需等子进程 close 后才 exit(0)，而父端 POSIX/Windows 杀树（1.25s~2s）超过 1s 预算会被误判为 Worker 卡死。
+        if (hadActiveChildren) await this.children.closeWithinDeadline(options?.deadlineAt);
+        const exitOk = this.exit.then((code) => {
+          if (code !== 0) throw new Error(`Provider worker cleanup failed (exit ${code})`);
+        });
         const outcome = await Promise.race([
-          Promise.allSettled([
-            this.refreshes.drain(),
-            childrenClosing,
-            this.exit.then((code) => {
-              if (code !== 0) throw new Error(`Provider worker cleanup failed (exit ${code})`);
-            }),
-          ]).then((results) => {
-            const failures = results
-              .filter((result) => result.status === "rejected")
-              .map((result) => result.reason);
+          Promise.allSettled([this.refreshes.drain(), childrenClosing, exitOk]).then((results) => {
+            const failures = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
             if (failures.length)
               throw new AggregateError(failures, "Provider worker resource cleanup failed");
             return "exited" as const;
           }),
           new Promise<"pending">((resolve) => {
-            timer = setTimeout(
-              () => resolve("pending"),
-              Math.max(
-                0,
-                Math.min(WORKER_CLOSE_BUDGET_MS, (options?.deadlineAt ?? Infinity) - Date.now()),
-              ),
+            const waitMs = Math.min(
+              WORKER_CLOSE_BUDGET_MS,
+              (options?.deadlineAt ?? Infinity) - Date.now(),
             );
+            timer = setTimeout(() => resolve("pending"), Math.max(0, waitMs));
           }),
         ]);
         if (outcome === "pending") {

@@ -45,11 +45,18 @@ export async function continueAfterBackgroundBash(
     });
     const waitController = new AbortController();
     const signal = AbortSignal.any([state.turnAbortSignal, waitController.signal]);
+    // 根因：后台 Bash 长时间无新输出时 BackgroundTaskTracker 去重不发新事件，子代理 10 分钟活动看门狗会早于 1 小时 Bash 上限误杀运行中的构建。
+    // 修复依据：仅在确有 running 态本地 Bash 任务受等待期间定时续期父看门狗心跳，退出等待立即清除。
+    const heartbeat = runtime.onExecutionWaitHeartbeat
+      ? setInterval(() => runtime.onExecutionWaitHeartbeat?.(), 60_000)
+      : undefined;
+    heartbeat?.unref?.();
     try {
       await Promise.race(
         running.map((task) => runtime.runtimeTaskRegistry.waitForTerminal(task.taskId, { signal })),
       );
     } finally {
+      if (heartbeat !== undefined) clearInterval(heartbeat);
       // Promise.race 不撤销其它 waiter；必须解除它们，避免多任务续跑累积等待者。
       waitController.abort();
     }

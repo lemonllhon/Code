@@ -189,3 +189,46 @@ test("foreground signal tolerates missing methods and synchronous or rejected ol
   }
   await new Promise<void>((resolve) => setImmediate(resolve));
 });
+
+test("closing settings and returning to the same tab and Host service does not re-fire duplicate member RPCs", () => {
+  const store = createTabStore(null);
+  const id = store.getState().addTab("/repo");
+  const doc = Object.assign(new EventTarget(), { hidden: false, hasFocus: () => true });
+  const win = new EventTarget();
+  const calls: string[] = [];
+  const stableService = {
+    notifyLspWorkspaceActivated: async ({ workspacePath }: { workspacePath: string }) => {
+      calls.push(workspacePath);
+    },
+  };
+
+  watchLspWorkspaceActivation(store, id, "/repo", () => stableService, doc, win, [
+    "/repo",
+    "/pkg-a",
+    "/pkg-b",
+  ])();
+  assert.deepEqual(calls, ["/repo", "/pkg-a", "/pkg-b"]);
+
+  // Simulate opening and closing Settings (hook re-mounts with same Host service instance).
+  store.getState().openSettingsTab();
+  store.getState().returnFromSettings();
+  watchLspWorkspaceActivation(store, id, "/repo", () => stableService, doc, win, [
+    "/repo",
+    "/pkg-a",
+    "/pkg-b",
+  ])();
+  assert.deepEqual(calls, ["/repo", "/pkg-a", "/pkg-b"]);
+
+  // Reconnected Host provides a new service instance -> re-notifies cleanly.
+  const reconnectedCalls: string[] = [];
+  const reconnectedService = {
+    notifyLspWorkspaceActivated: async ({ workspacePath }: { workspacePath: string }) => {
+      reconnectedCalls.push(workspacePath);
+    },
+  };
+  watchLspWorkspaceActivation(store, id, "/repo", () => reconnectedService, doc, win, [
+    "/repo",
+    "/pkg-a",
+  ])();
+  assert.deepEqual(reconnectedCalls, ["/repo", "/pkg-a"]);
+});

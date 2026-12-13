@@ -46,6 +46,7 @@ export function initializeRuntimeTooling(
   sessionId: SessionId,
 ): { executor: ToolExecutor; hookRunner?: HookRunner } {
   runtime.lspPort = deps.lspPort;
+  runtime.onExecutionWaitHeartbeat = deps.onExecutionWaitHeartbeat;
   registerRuntimeBuiltInTools(runtime, deps);
   const hookRunner = createRuntimeHookRunner(runtime, deps, sessionId);
   return {

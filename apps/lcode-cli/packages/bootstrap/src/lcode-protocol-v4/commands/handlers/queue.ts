@@ -78,6 +78,7 @@ async function deleteQueueItem(
   const removed = await record.app.removeQueueItem(payload.queueItemId);
   if (!removed) {
     host.logger?.warn?.("v4 deleteQueueItem missed", {
+      event: "v4.queue.delete_missed",
       queueItemId: payload.queueItemId,
       sessionId: record.app.sessionId,
     });
@@ -104,6 +105,7 @@ async function editQueueItem(
   const edited = await record.app.editQueueItem(payload.queueItemId, payload.newText);
   if (!edited) {
     host.logger?.warn?.("v4 editQueueItem missed", {
+      event: "v4.queue.edit_missed",
       queueItemId: payload.queueItemId,
       sessionId: record.app.sessionId,
     });
@@ -121,6 +123,7 @@ async function reorderQueueItem(
   const moved = await record.app.reorderQueueItem(payload.queueItemId, payload.beforeQueueItemId);
   if (!moved) {
     host.logger?.warn?.("v4 reorderQueueItem missed", {
+      event: "v4.queue.reorder_missed",
       queueItemId: payload.queueItemId,
       sessionId: record.app.sessionId,
     });

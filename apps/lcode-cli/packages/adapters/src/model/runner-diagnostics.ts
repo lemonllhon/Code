@@ -282,7 +282,7 @@ export function logStreamFailureDiagnostics(input: {
   logger?: Logger;
   statusContext: ModelStatusContext;
 }): void {
-  // 原因：用户主动取消是正常终态，不得误报 SDK 故障或记录原始 abort 文本。
+  // 原因：用户主动取消记 info；未吐出流事件且可自动重试的派发前冷却（如 route_cooling）降为 warn，终态不可恢复才记 error。
   const cancelled = input.failure.reason === ModelFailureReasonValue.Cancelled;
   const context: LogContext = {
     ...modelStatusContextToLogContext(input.statusContext, input.attempt),
@@ -309,6 +309,7 @@ export function logStreamFailureDiagnostics(input: {
     usage: summarizeModelUsage(input.diagnostics.usage),
   };
   if (cancelled) input.logger?.info("AI SDK stream cancelled", context);
+  else if (input.canRetry && !input.emittedEvent) input.logger?.warn("AI SDK stream failed", context);
   else input.logger?.error("AI SDK stream failed", toLogError(input.error), context);
 }
 

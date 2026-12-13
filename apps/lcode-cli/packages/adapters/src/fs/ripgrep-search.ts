@@ -13,7 +13,11 @@ import {
   fileTypeGlobPatterns,
   VCS_DIRECTORIES_TO_EXCLUDE,
 } from "./file-search.js";
-import { statRipgrepSearchTarget, toRipgrepScanError } from "./ripgrep-search-target.js";
+import {
+  isRipgrepOnlyVanishedChildEntries,
+  statRipgrepSearchTarget,
+  toRipgrepScanError,
+} from "./ripgrep-search-target.js";
 import { runBundledRipgrep } from "./ripgrep-worker.js";
 import {
   SEARCH_MAX_CANDIDATES,
@@ -98,8 +102,12 @@ export async function searchTextWithRipgrep(
     mode === "content"
       ? parseRipgrepJsonOutput(result.stdout, plan.outputRoot, parseRequest)
       : parseRipgrepCountOutput(result.stdout, plan.outputRoot, parseRequest);
-  // rg 的退出码 2 也会携带已验证的命中；必须在分页之前判定覆盖范围。
-  if (result.code === 2 && parsed.numMatches === 0)
+  // rg 的退出码 2 也会携带已验证的命中；若 0 命中但仅因子项瞬态消失（如 .lock 删除）则按 partial_io 空结果返回。
+  if (
+    result.code === 2 &&
+    parsed.numMatches === 0 &&
+    !(await isRipgrepOnlyVanishedChildEntries(result.stderr, path, signal))
+  )
     throw await toRipgrepScanError(result.stderr, path, signal);
   const candidateLimited =
     parsed.files.length > SEARCH_MAX_CANDIDATES || parsed.entries.length > SEARCH_MAX_CANDIDATES;

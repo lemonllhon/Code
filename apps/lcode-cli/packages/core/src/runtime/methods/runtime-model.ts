@@ -70,8 +70,13 @@ function withRuntimeInvocationLayer(runtime: AgentRuntimeInternal, model: Model)
     const current = getCurrentModelInvocationContext();
     if (current?.outputTokenProbe)
       return { ...layer, modelRetryBudget: ModelRetryBudget.SingleAttempt };
-    return current?.modelCall?.operation === "context_compaction" &&
-      current.modelCall.attributes?.backgroundCandidate === true
+    // 根因：后台 project_memory_extract 此前继承默认 11 次重试预算，遇 429 时连续退避 120s 直至触发 request_timeout 并加剧前台限流争用。
+    // 修复依据：与后台自动压缩一致，后台记忆提取绑定 SingleAttempt 与空闲准入，遇限流立即让路，保留证据游标供后续空闲轮次重试。
+    const isBackgroundSidecar =
+      (current?.modelCall?.operation === "context_compaction" &&
+        current.modelCall.attributes?.backgroundCandidate === true) ||
+      current?.modelCall?.operation === "project_memory_extract";
+    return isBackgroundSidecar
       ? {
           ...layer,
           modelRetryBudget: ModelRetryBudget.SingleAttempt,
