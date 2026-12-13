@@ -1,0 +1,4 @@
+interface:
+  display_name: UI Design and Responsive
+  short_description: Build theme-safe, touch-isolated, i18n-compliant Desktop and mobile Web UI in LCode
+  default_prompt: Use $ui-design-and-responsive alongside DESIGN.md when building or reviewing LCode UI components, mobile remote layouts, overlays, or stylesheets.

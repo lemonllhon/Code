@@ -1,0 +1,4 @@
+interface:
+  display_name: Session Projection
+  short_description: Keep LCode session reducers pure, reference-stable, memory-bounded, and replay-equivalent
+  default_prompt: Use $session-projection when modifying LCode session event reducers, timeline projections, cold hydration, or mobile gap-repair snapshots.

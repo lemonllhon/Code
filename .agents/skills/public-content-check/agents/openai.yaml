@@ -1,0 +1,4 @@
+interface:
+  display_name: Public Content Check
+  short_description: Audit diffs, fixtures, and commits for claim accuracy, zero secret/path disclosure, and license hygiene
+  default_prompt: Use $public-content-check before committing or releasing LCode changes to verify claim accuracy, synthetic RFC-reserved test fixtures, and zero credential or internal-address leakage.

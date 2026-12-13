@@ -1,0 +1,4 @@
+interface:
+  display_name: Agent Experience
+  short_description: Design KV-cache-friendly tool schemas, bounded outputs, and progressive skill discovery
+  default_prompt: Use $agent-experience before adding or editing model-facing tools, system prompt sections, distillers, or skills in apps/lcode-cli.

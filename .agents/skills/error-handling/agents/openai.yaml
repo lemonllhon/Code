@@ -1,0 +1,4 @@
+interface:
+  display_name: Error Handling
+  short_description: Enforce typed cross-boundary error codes, outcome_unknown safety, and single-statement empty catches
+  default_prompt: Use $error-handling when designing or reviewing failure paths, tool errors, retries, or cleanup blocks across LCode's CLI, Host, execd, and UI layers.

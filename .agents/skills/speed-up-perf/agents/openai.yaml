@@ -1,0 +1,4 @@
+interface:
+  display_name: Speed Up Performance
+  short_description: Profile and optimize LCode latency, IPC, UI restyle, and memory with negative-control benchmarks
+  default_prompt: Use $speed-up-perf when diagnosing or optimizing LCode CLI, lcode-execd, session memory, or Desktop/Web UI performance.

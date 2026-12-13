@@ -1,0 +1,4 @@
+interface:
+  display_name: Test Reliability
+  short_description: Prevent flaky multi-process, cross-platform, and async tests in LCode
+  default_prompt: Use $test-reliability when authoring or debugging LCode tests to enforce atomic resource allocation, state-based synchronization without sleep, Windows handle/env safety, and quiescent teardown.

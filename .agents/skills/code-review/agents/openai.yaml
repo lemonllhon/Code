@@ -1,0 +1,4 @@
+interface:
+  display_name: Code Review
+  short_description: Audit LCode diffs for state ownership, lifecycle leaks, workspaceIdentity, and dual-delivery parity
+  default_prompt: Use $code-review to audit LCode changes against owning specs, module boundaries, lease fencing, quiescent teardown, and desktop/mobile delivery parity.
