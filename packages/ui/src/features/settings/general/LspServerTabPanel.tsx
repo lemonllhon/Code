@@ -1,0 +1,128 @@
+import {
+  lspOptionalIdSchema,
+  type LspManagedId,
+  type LspOptionalId,
+  type LspSettingsSnapshot,
+} from "@lcode/shared";
+import { Switch } from "@/components/ui/switch.js";
+import { SettingsGroupCard } from "@/features/settings/shell/SettingsPageParts.js";
+import {
+  SettingsEmptyState,
+  SettingsNotice,
+} from "@/features/settings/shell/SettingsPrimitives.js";
+import { StatusDot, type StatusDotTone } from "@/features/settings/shell/StatusDot.js";
+import type { useLspSettings } from "@/shared/hooks/useLspSettings.js";
+import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
+import { LspPackageControls } from "./LspPackageControls.js";
+
+type Settings = ReturnType<typeof useLspSettings>;
+type Server = NonNullable<LspSettingsSnapshot["servers"]>[number];
+export type KnownLspServer = Omit<Server, "id"> & { id: LspManagedId };
+
+const languages: Record<LspManagedId, string> = {
+  typescript: "TypeScript / JavaScript",
+  react: "React (JSX / TSX)",
+  basedpyright: "Python",
+  vue: "Vue",
+  phpantom: "PHP",
+  gopls: "Go",
+  "rust-analyzer": "Rust",
+  clangd: "C / C++",
+  dart: "Dart / Flutter",
+  jdtls: "Java",
+  "csharp-ls": "C#",
+};
+
+export const isOptionalLspServer = (id: LspManagedId): id is LspOptionalId =>
+  (lspOptionalIdSchema.options as readonly string[]).includes(id);
+
+export function LspServerTabPanel({
+  group,
+  servers,
+  entries,
+  knownCount,
+  enabled,
+  hasAuthorizedWorkspace,
+  settings,
+}: {
+  group: "builtIn" | "optional";
+  servers: LspSettingsSnapshot["servers"];
+  entries: readonly KnownLspServer[];
+  knownCount: number;
+  enabled: boolean;
+  hasAuthorizedWorkspace: boolean;
+  settings: Settings;
+}) {
+  const { intl } = useLCodeIntl();
+  const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
+  if (!servers) {
+    return (
+      <SettingsNotice tone="destructive" role="alert">
+        {message("unavailable")}
+      </SettingsNotice>
+    );
+  }
+  if (servers.length === 0) return <SettingsEmptyState description={message("empty")} />;
+  if (knownCount === 0) {
+    return (
+      <SettingsNotice tone="destructive" role="alert">
+        {message("unavailable")}
+      </SettingsNotice>
+    );
+  }
+  if (!entries.length) return <SettingsEmptyState description={message("empty")} />;
+  return (
+    <>
+      <SettingsGroupCard>
+        <ul className="divide-y divide-border/70" aria-label={message(group)}>
+          {entries.map((server) => {
+            const { id, detail } = server;
+            const optional = isOptionalLspServer(id);
+            const status =
+              server.status === "untrusted" &&
+              enabled &&
+              !server.switchedOff &&
+              hasAuthorizedWorkspace
+                ? "available"
+                : server.status;
+            // CLI 的 missing 也包含仅缺语言包的情况，不能把已检测到的 SDK 显示为缺失。
+            const missingPack = optional && server.packInstalled === false && status === "missing";
+            const tone: StatusDotTone =
+              status === "available"
+                ? "green"
+                : status === "missing" || missingPack
+                  ? "amber"
+                  : "muted";
+            return (
+              <li key={id} data-testid={`lsp-server-${id}`} className="min-w-0 space-y-2 px-4 py-3">
+                <div className="flex min-w-0 items-center gap-4">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-medium text-foreground">{languages[id]}</span>
+                    <bdi className="font-mono text-ui-sm text-foreground-subtle">{id}</bdi>
+                    <span className="inline-flex items-center gap-1.5 text-ui-sm text-foreground-subtle md:ml-auto">
+                      <StatusDot tone={tone} />
+                      <span>
+                        {message(missingPack ? "notInstalled" : status)}
+                        {!optional && detail ? ` · ${detail}` : null}
+                      </span>
+                    </span>
+                  </div>
+                  <Switch
+                    aria-label={languages[id]}
+                    checked={!server.switchedOff}
+                    disabled={settings.pending}
+                    onCheckedChange={(value) => settings.setServer(id, value)}
+                  />
+                </div>
+                {optional ? (
+                  <LspPackageControls id={id} server={server} settings={settings} />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      </SettingsGroupCard>
+      <p className="text-ui-sm text-foreground-subtle">{message("summary")}</p>
+    </>
+  );
+}

@@ -1,19 +1,19 @@
+import { useState } from "react";
 import { RefreshCw, RotateCw } from "lucide-react";
-import {
-  lspManagedIdSchema,
-  lspOptionalIdSchema,
-  type LspManagedId,
-  type LspOptionalId,
-  type LspSettingsSnapshot,
-} from "@lcode/shared";
+import { lspManagedIdSchema } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Switch } from "@/components/ui/switch.js";
+import { TabsContent } from "@/components/ui/tabs.js";
 import { SettingsGroupCard, SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
 import {
   SettingsEmptyState,
   SettingsNotice,
 } from "@/features/settings/shell/SettingsPrimitives.js";
-import { StatusDot, type StatusDotTone } from "@/features/settings/shell/StatusDot.js";
+import {
+  SettingsSegmentedTabs,
+  type SettingsSegmentedTabItem,
+} from "@/features/settings/shell/SettingsSegmentedTabs.js";
+import { StatusDot } from "@/features/settings/shell/StatusDot.js";
 import { useConfirmDialog } from "@/shared/hooks/useConfirmDialog.js";
 import { useLspSettings, useLspSettingsTarget } from "@/shared/hooks/useLspSettings.js";
 import {
@@ -23,26 +23,15 @@ import {
 } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { LspMemberSettings } from "./LspMemberSettings.js";
-import { LspPackageControls } from "./LspPackageControls.js";
 import { LspProjectsOverview } from "./LspProjectsOverview.js";
+import {
+  isOptionalLspServer,
+  LspServerTabPanel,
+  type KnownLspServer,
+} from "./LspServerTabPanel.js";
 
 type Settings = ReturnType<typeof useLspSettings>;
-type Server = NonNullable<LspSettingsSnapshot["servers"]>[number];
-const languages: Record<LspManagedId, string> = {
-  typescript: "TypeScript / JavaScript",
-  react: "React (JSX / TSX)",
-  basedpyright: "Python",
-  vue: "Vue",
-  phpantom: "PHP",
-  gopls: "Go",
-  "rust-analyzer": "Rust",
-  clangd: "C / C++",
-  dart: "Dart / Flutter",
-  jdtls: "Java",
-  "csharp-ls": "C#",
-};
-const isOptionalServer = (id: LspManagedId): id is LspOptionalId =>
-  (lspOptionalIdSchema.options as readonly string[]).includes(id);
+type LspSettingsTab = "builtIn" | "optional" | "projects" | "runtime";
 
 export function LanguageServersSection({ isDesktop }: { isDesktop: boolean }) {
   const { intl } = useLCodeIntl();
@@ -83,24 +72,79 @@ function LocalLanguageServers({
   projectGroups: readonly LocalLspProjectGroup[];
 }) {
   const { intl } = useLCodeIntl();
+  const [activeTab, setActiveTab] = useState<LspSettingsTab>("builtIn");
   const extraPaths = [
     ...new Set([
       ...members
         .filter((m) => !m.remote && m.workspacePath !== workspacePath)
         .map((m) => m.workspacePath),
-      ...(projectGroups.length > 1
-        ? projectGroups.flatMap((group) =>
-            group.members
-              .filter((m) => !m.remote && m.workspacePath !== workspacePath)
-              .map((m) => m.workspacePath),
-          )
-        : []),
+      ...projectGroups.flatMap((group) =>
+        group.members
+          .filter((m) => !m.remote && m.workspacePath !== workspacePath)
+          .map((m) => m.workspacePath),
+      ),
     ]),
   ];
   const settings = useLspSettings(workspacePath, extraPaths);
   const { snapshot, pending, change, refresh, result, reload, restore } = settings;
   const confirm = useConfirmDialog();
   const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
+  // 修复：内置与可选服务属于本机全局能力；只要本机任一已登记项目目录已授权，
+  // 关闭当前项目或其中某个子目录不应把仍对其他已授权目录生效的全局语言服务误标为「未授权」。
+  const hasAuthorizedWorkspace = Boolean(
+    snapshot &&
+    (snapshot.trusted || [...settings.statuses.values()].some((entry) => entry.trusted === true)),
+  );
+  const knownServers: KnownLspServer[] = (snapshot?.servers ?? []).flatMap((server) => {
+    const parsed = lspManagedIdSchema.safeParse(server.id);
+    return parsed.success ? [{ ...server, id: parsed.data }] : [];
+  });
+  const builtInEntries = knownServers.filter(({ id }) => !isOptionalLspServer(id));
+  const optionalEntries = knownServers.filter(({ id }) => isOptionalLspServer(id));
+  const projectCount =
+    projectGroups.length > 0 ? projectGroups.length : members.some((m) => !m.remote) ? 1 : 0;
+  const automatic = snapshot?.source === "automatic";
+  const effectiveTab: LspSettingsTab =
+    snapshot?.source === "explicit" && (activeTab === "builtIn" || activeTab === "optional")
+      ? "projects"
+      : activeTab;
+  const tabItems: SettingsSegmentedTabItem<LspSettingsTab>[] = [
+    ...(automatic
+      ? ([
+          {
+            value: "builtIn",
+            label: message("tab.builtIn"),
+            count: builtInEntries.length || undefined,
+            testId: "lsp-tab-builtIn",
+          },
+          {
+            value: "optional",
+            label: message("tab.optional"),
+            count: optionalEntries.length || undefined,
+            testId: "lsp-tab-optional",
+          },
+        ] satisfies SettingsSegmentedTabItem<LspSettingsTab>[])
+      : []),
+    {
+      value: "projects",
+      label: message("tab.projects"),
+      count: projectCount || undefined,
+      testId: "lsp-tab-projects",
+    },
+    {
+      value: "runtime",
+      label:
+        settings.dependencyStatus === "failed" ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span>{message("tab.runtime")}</span>
+            <StatusDot tone="amber" />
+          </span>
+        ) : (
+          message("tab.runtime")
+        ),
+      testId: "lsp-tab-runtime",
+    },
+  ];
   return (
     <div className="space-y-4" aria-busy={pending}>
       {snapshot ? (
@@ -116,13 +160,21 @@ function LocalLanguageServers({
                 onCheckedChange={(value) => change("enabled", value)}
               />
             }
-          />
-          <DependencySettings settings={settings} />
-          <LspMemberSettings {...{ members, workspacePath, settings }} />
-          <LspProjectsOverview
-            projectGroups={projectGroups}
-            primaryWorkspacePath={workspacePath}
-            settings={settings}
+            detail={
+              snapshot.enabled && !hasAuthorizedWorkspace && effectiveTab !== "projects" ? (
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-ui-sm text-foreground-subtle">
+                  <span>{message("noAuthorizedRoots")}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-testid="lsp-goto-projects"
+                    onClick={() => setActiveTab("projects")}
+                  >
+                    {message("manageProjectAuth")}
+                  </Button>
+                </div>
+              ) : null
+            }
           />
           {snapshot.source === "explicit" ? (
             <SettingsRow
@@ -153,16 +205,6 @@ function LocalLanguageServers({
               }
             />
           ) : null}
-          <SettingsRow
-            label={message("reloadTitle")}
-            description={message("reloadScope")}
-            control={
-              <Button variant="outline" disabled={pending} onClick={reload}>
-                <RotateCw aria-hidden="true" />
-                {message("reload")}
-              </Button>
-            }
-          />
         </SettingsGroupCard>
       ) : null}
       {result && !settings.operation ? (
@@ -173,114 +215,99 @@ function LocalLanguageServers({
           {message(result)}
         </SettingsNotice>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {snapshot?.source === "automatic" ? (
-          <h3 className="text-ui-base font-medium text-foreground">{message("automatic")}</h3>
-        ) : (
-          <span />
-        )}
-        <Button variant="outline" size="sm" disabled={pending} onClick={refresh}>
-          <RefreshCw className="size-3.5" aria-hidden="true" />
-          {intl.formatMessage({ id: "common.refresh" })}
-        </Button>
-      </div>
-      {!snapshot && pending ? (
-        <SettingsEmptyState
-          role="status"
-          description={intl.formatMessage({ id: "common.loading" })}
-        />
-      ) : snapshot?.source === "explicit" ? null : !snapshot?.servers ? (
-        <SettingsNotice tone="destructive" role="alert">
-          {message(snapshot ? "unavailable" : "error")}
-        </SettingsNotice>
-      ) : snapshot.servers.length === 0 ? (
-        <SettingsEmptyState description={message("empty")} />
+      {!snapshot ? (
+        <>
+          <div className="flex justify-end">
+            <Button variant="outline" size="sm" disabled={pending} onClick={refresh}>
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              {intl.formatMessage({ id: "common.refresh" })}
+            </Button>
+          </div>
+          {pending ? (
+            <SettingsEmptyState
+              role="status"
+              description={intl.formatMessage({ id: "common.loading" })}
+            />
+          ) : (
+            <SettingsNotice tone="destructive" role="alert">
+              {message("error")}
+            </SettingsNotice>
+          )}
+        </>
       ) : (
-        <ServerGroups servers={snapshot.servers} settings={settings} />
+        <SettingsSegmentedTabs
+          items={tabItems}
+          value={effectiveTab}
+          onValueChange={setActiveTab}
+          variant="bar"
+          ariaLabel={message("tabsAria")}
+          className="min-w-0 gap-4"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            {automatic && (effectiveTab === "builtIn" || effectiveTab === "optional") ? (
+              <h3 className="text-ui-base font-medium text-foreground">{message("automatic")}</h3>
+            ) : (
+              <span />
+            )}
+            <Button variant="outline" size="sm" disabled={pending} onClick={refresh}>
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              {intl.formatMessage({ id: "common.refresh" })}
+            </Button>
+          </div>
+          {automatic ? (
+            <>
+              <TabsContent value="builtIn" className="min-w-0 space-y-2.5">
+                <LspServerTabPanel
+                  group="builtIn"
+                  servers={snapshot.servers}
+                  entries={builtInEntries}
+                  knownCount={knownServers.length}
+                  enabled={snapshot.enabled}
+                  hasAuthorizedWorkspace={hasAuthorizedWorkspace}
+                  settings={settings}
+                />
+              </TabsContent>
+              <TabsContent value="optional" className="min-w-0 space-y-2.5">
+                <LspServerTabPanel
+                  group="optional"
+                  servers={snapshot.servers}
+                  entries={optionalEntries}
+                  knownCount={knownServers.length}
+                  enabled={snapshot.enabled}
+                  hasAuthorizedWorkspace={hasAuthorizedWorkspace}
+                  settings={settings}
+                />
+              </TabsContent>
+            </>
+          ) : null}
+          <TabsContent value="projects" className="min-w-0 space-y-4">
+            <SettingsGroupCard>
+              <LspMemberSettings {...{ members, workspacePath, settings }} />
+              <LspProjectsOverview
+                projectGroups={projectGroups}
+                primaryWorkspacePath={workspacePath}
+                settings={settings}
+              />
+            </SettingsGroupCard>
+          </TabsContent>
+          <TabsContent value="runtime" className="min-w-0 space-y-4">
+            <SettingsGroupCard>
+              <DependencySettings settings={settings} />
+              <SettingsRow
+                label={message("reloadTitle")}
+                description={message("reloadScope")}
+                control={
+                  <Button variant="outline" disabled={pending} onClick={reload}>
+                    <RotateCw aria-hidden="true" />
+                    {message("reload")}
+                  </Button>
+                }
+              />
+            </SettingsGroupCard>
+          </TabsContent>
+        </SettingsSegmentedTabs>
       )}
     </div>
-  );
-}
-
-function ServerGroups({ servers, settings }: { servers: Server[]; settings: Settings }) {
-  const { intl } = useLCodeIntl();
-  const message = (key: string) => intl.formatMessage({ id: `settings.lsp.${key}` });
-  const known = servers.flatMap((server) => {
-    const id = lspManagedIdSchema.safeParse(server.id);
-    return id.success ? [{ ...server, id: id.data }] : [];
-  });
-  if (!known.length) {
-    return (
-      <SettingsNotice tone="destructive" role="alert">
-        {message("unavailable")}
-      </SettingsNotice>
-    );
-  }
-  return (
-    <>
-      {(["builtIn", "optional"] as const).map((group) => {
-        const entries = known.filter(({ id }) => isOptionalServer(id) === (group === "optional"));
-        if (!entries.length) return null;
-        return (
-          <section key={group} className="space-y-2.5">
-            <h4 className="flex items-center gap-2 text-ui-base font-medium text-foreground">
-              <span>{message(group)}</span>
-              <span className="inline-flex rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-ui-xs font-normal tabular-nums text-foreground-subtle">
-                {entries.length}
-              </span>
-            </h4>
-            <SettingsGroupCard>
-              <ul className="divide-y divide-border/70" aria-label={message(group)}>
-                {entries.map((server) => {
-                  const { id, status, detail } = server;
-                  const optional = isOptionalServer(id);
-                  // CLI 的 missing 也包含仅缺语言包的情况，不能把已检测到的 SDK 显示为缺失。
-                  const missingPack =
-                    optional && server.packInstalled === false && status === "missing";
-                  const tone: StatusDotTone =
-                    status === "available"
-                      ? "green"
-                      : status === "missing" || missingPack
-                        ? "amber"
-                        : "muted";
-                  return (
-                    <li
-                      key={id}
-                      data-testid={`lsp-server-${id}`}
-                      className="min-w-0 space-y-2 px-4 py-3"
-                    >
-                      <div className="flex min-w-0 items-center gap-4">
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="font-medium text-foreground">{languages[id]}</span>
-                          <bdi className="font-mono text-ui-sm text-foreground-subtle">{id}</bdi>
-                          <span className="inline-flex items-center gap-1.5 text-ui-sm text-foreground-subtle md:ml-auto">
-                            <StatusDot tone={tone} />
-                            <span>
-                              {message(missingPack ? "notInstalled" : status)}
-                              {!optional && detail ? ` · ${detail}` : null}
-                            </span>
-                          </span>
-                        </div>
-                        <Switch
-                          aria-label={languages[id]}
-                          checked={!server.switchedOff}
-                          disabled={settings.pending}
-                          onCheckedChange={(value) => settings.setServer(id, value)}
-                        />
-                      </div>
-                      {optional ? (
-                        <LspPackageControls id={id} server={server} settings={settings} />
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            </SettingsGroupCard>
-          </section>
-        );
-      })}
-      <p className="text-ui-sm text-foreground-subtle">{message("summary")}</p>
-    </>
   );
 }
 

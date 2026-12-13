@@ -24,6 +24,7 @@ export async function runLspSettingsCases(t) {
   }
   const button = (scope, name) => scope.getByRole("button", { name, exact: true });
   const row = (panel, id) => panel.getByTestId(`lsp-server-${id}`);
+  const tab = (panel, id) => panel.getByTestId(`lsp-tab-${id}`);
   const updates = (panel) =>
     panel.page().evaluate(() => Number(document.body.dataset.lspUpdates ?? 0));
   const lastPackage = (panel) => panel.page().evaluate(() => document.body.dataset.lspPackage);
@@ -72,6 +73,7 @@ export async function runLspSettingsCases(t) {
     );
   }
   const members = await open("combination&members&ready");
+  await tab(members, "projects").click();
   await members.getByText("/fixture/canonical-workspace").waitFor();
   await members.getByText("/fixture/sdk").waitFor();
   assert.equal(await updates(members), 0);
@@ -80,21 +82,64 @@ export async function runLspSettingsCases(t) {
   assert.equal(await updates(members), 1);
   assert.equal(await members.getByRole("combobox").count(), 0);
 
-  // Multi-project overview: shared directory badge, partial count (1/3), per-folder switch & whole-project batch toggle
+  // Multi-project overview: collapsible cards, batch toggle while collapsed, and cross-project built-in availability
   const multi = await open("combination&multiProjects&ready");
+  await row(multi, "typescript").getByText("可用", { exact: true }).waitFor();
+  await tab(multi, "projects").click();
   const overview = multi.getByTestId("lsp-projects-overview");
   await overview.waitFor();
+  const lcodeToggle = overview.getByTestId("lsp-project-toggle-project-combination:fixture");
   const pluginsCard = overview.getByTestId("lsp-project-card-project-combination:plugins");
+  const pluginsToggle = overview.getByTestId("lsp-project-toggle-project-combination:plugins");
   const chromiumCard = overview.getByTestId("lsp-project-card-proj-chromium");
+  const chromiumToggle = overview.getByTestId("lsp-project-toggle-proj-chromium");
+  assert.equal(await lcodeToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await pluginsToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await chromiumToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(
+    await pluginsCard
+      .getByTestId("lsp-project-member-project-combination:plugins-m-plugins")
+      .count(),
+    0,
+  );
   await pluginsCard.getByText(/部分开启 \(1\/3\)/).waitFor();
-  await pluginsCard.getByText("多项目共用").waitFor();
   await chromiumCard.getByText(/0\/1 已开启/).waitFor();
-  await pluginsCard.getByTestId("lsp-project-member-project-combination:plugins-m-plugins").click();
-  await pluginsCard.getByText(/部分开启 \(2\/3\)/).waitFor();
   await chromiumCard.getByTestId("lsp-project-batch-proj-chromium").click();
   await chromiumCard.getByText(/1\/1 已开启/).waitFor();
+  await pluginsToggle.click();
+  assert.equal(await pluginsToggle.getAttribute("aria-expanded"), "true");
+  assert.equal(await chromiumToggle.getAttribute("aria-expanded"), "false");
+  await pluginsCard.getByText("多项目共用").waitFor();
+  await pluginsCard.getByTestId("lsp-project-member-project-combination:plugins-m-plugins").click();
+  await pluginsCard.getByText(/部分开启 \(2\/3\)/).waitFor();
+  await multi.getByTestId("lsp-projects-toggle-all").click();
+  assert.equal(await lcodeToggle.getAttribute("aria-expanded"), "true");
+  assert.equal(await chromiumToggle.getAttribute("aria-expanded"), "true");
+  await multi.getByTestId("lsp-projects-toggle-all").click();
+  assert.equal(await pluginsToggle.getAttribute("aria-expanded"), "false");
+  // Turn off current project (Lcode -> 0/2) while other projects stay authorized: built-in stays Available!
+  const lcodeCard = overview.getByTestId("lsp-project-card-project-combination:fixture");
+  await overview.getByTestId("lsp-project-batch-project-combination:fixture").click();
+  await lcodeCard.getByText(/2\/2 已开启/).waitFor();
+  await overview.getByTestId("lsp-project-batch-project-combination:fixture").click();
+  await lcodeCard.getByText(/0\/2 已开启/).waitFor();
+  await pluginsCard.getByText(/部分开启 \(1\/3\)/).waitFor();
+  await tab(multi, "builtIn").click();
+  await row(multi, "typescript").getByText("可用", { exact: true }).waitFor();
+  await row(multi, "react").getByText("可用", { exact: true }).waitFor();
+  assert.equal(await multi.getByTestId("lsp-goto-projects").count(), 0);
+  // Turn off all remaining authorized folders across Plugins and CompileChromium: built-in transitions to Not authorized!
+  await tab(multi, "projects").click();
+  await pluginsToggle.click();
+  await pluginsCard.getByTestId("lsp-project-member-project-combination:plugins-m-plugins").click();
+  await pluginsCard.getByText(/0\/3 已开启/).waitFor();
   await chromiumCard.getByTestId("lsp-project-batch-proj-chromium").click();
   await chromiumCard.getByText(/0\/1 已开启/).waitFor();
+  await tab(multi, "builtIn").click();
+  await row(multi, "typescript").getByText("未授权", { exact: true }).waitFor();
+  await row(multi, "react").getByText("未授权", { exact: true }).waitFor();
+  await multi.getByTestId("lsp-goto-projects").click();
+  await overview.waitFor();
   await checkWidth(multi);
   for (const english of [false, true]) {
     const panel = await open(english ? "fail&holdInstall" : "combination&holdInstall", english);
@@ -103,7 +148,6 @@ export async function runLspSettingsCases(t) {
       await panel.getByRole("alert").waitFor();
       await refresh.click();
     }
-    await panel.getByText("/fixture/canonical-workspace").waitFor();
     const ts = row(panel, "typescript");
     const react = row(panel, "react");
     const go = row(panel, "gopls");
@@ -116,15 +160,7 @@ export async function runLspSettingsCases(t) {
     const auto = autoFetch(panel, english);
     const retry = button(panel, english ? "Retry fetch" : "重试获取");
     await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
-    assert.equal(await panel.getByRole("listitem").count(), 11);
-    assert.equal(await auto.isChecked(), false);
-    assert.equal(await auto.isEnabled(), true);
-    assert.equal(await retry.count(), 0);
-    await checkNoManifest(panel);
-    await dart.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
-    assert.match(await dart.innerText(), /Google Dart SDK 3\.14\.3/);
-    assert.equal(await dart.getByRole("button").count(), 2);
-    assert.equal(await dartSwitch.isChecked(), true);
+    assert.equal(await panel.getByRole("listitem").count(), 8);
     assert.equal(await reactSwitch.isChecked(), true);
     assert.doesNotMatch(
       await panel.innerText(),
@@ -145,9 +181,12 @@ export async function runLspSettingsCases(t) {
     assert.equal(await ts.getByRole("switch").isChecked(), true);
     await toggle.click();
     await ts.getByText(english ? "Not authorized" : "未授权", { exact: true }).waitFor();
-    assert.equal(await auto.isChecked(), false);
+    await panel.getByTestId("lsp-goto-projects").click();
+    await panel.getByText("/fixture/canonical-workspace").waitFor();
     const grant = button(panel, english ? "Authorize" : "授权");
     await grant.click();
+    await button(panel, english ? "Revoke" : "撤销授权").waitFor();
+    await tab(panel, "builtIn").click();
     await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
     await react.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
     await reactSwitch.click();
@@ -155,10 +194,8 @@ export async function runLspSettingsCases(t) {
     await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
     await reactSwitch.click();
     await react.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await checkNoManifest(panel);
     await rust.getByRole("switch").click();
     await rust.getByText(english ? "Disabled" : "已关闭", { exact: true }).waitFor();
-    assert.equal(await auto.isChecked(), false);
     await rust.getByRole("switch").click();
     await rust.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
     await toggle.click();
@@ -167,16 +204,18 @@ export async function runLspSettingsCases(t) {
     await ts.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
     await refresh.click();
     await go.getByText(english ? /Missing dependency/ : /缺少依赖/).waitFor();
+    await tab(panel, "runtime").click();
+    assert.equal(await auto.isChecked(), false);
+    assert.equal(await auto.isEnabled(), true);
+    assert.equal(await retry.count(), 0);
+    await checkNoManifest(panel);
     await button(panel, english ? "Reload servers" : "热更新").click();
     await panel.getByText(english ? /Reload requested/ : /已请求热更新/).waitFor();
+    await tab(panel, "builtIn").click();
     assert.equal(await goToggle.isChecked(), false);
     await goToggle.click();
     await go.getByText(english ? "Available" : "可用", { exact: true }).waitFor();
-    await dart.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
-    await dartSwitch.click();
-    assert.equal(await dartSwitch.isChecked(), false);
-    await dartSwitch.click();
-    assert.equal(await dartSwitch.isChecked(), true);
+    await tab(panel, "runtime").click();
     const beforeFetch = await updates(panel);
     const target = { workspacePath: "/fixture/file-project", root: "/fixture/canonical-workspace" };
     await checkWidth(panel);
@@ -237,6 +276,16 @@ export async function runLspSettingsCases(t) {
       kind: "autoFetchDependencies",
       value: false,
     });
+    await tab(panel, "optional").click();
+    assert.equal(await panel.getByRole("listitem").count(), 3);
+    await dart.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
+    assert.match(await dart.innerText(), /Google Dart SDK 3\.14\.3/);
+    assert.equal(await dart.getByRole("button").count(), 2);
+    assert.equal(await dartSwitch.isChecked(), true);
+    await dartSwitch.click();
+    assert.equal(await dartSwitch.isChecked(), false);
+    await dartSwitch.click();
+    assert.equal(await dartSwitch.isChecked(), true);
     const install = english ? "Install package" : "一键安装";
     const dependency = english ? "Install dependency" : "安装依赖";
     const uninstall = english ? "Uninstall" : "卸载";
@@ -252,7 +301,7 @@ export async function runLspSettingsCases(t) {
     await button(java, install).click();
     await java.getByRole("status").waitFor();
     assert.equal(await refresh.isDisabled(), true);
-    assert.equal(await goToggle.isDisabled(), true);
+    assert.equal(await dartSwitch.isDisabled(), true);
     assert.equal(await button(java, dependency).isDisabled(), true);
     await panel.page().evaluate(() => window.dispatchEvent(new Event("release-install")));
     await java.getByRole("alert").waitFor();
@@ -285,9 +334,9 @@ export async function runLspSettingsCases(t) {
     await confirm(panel, uninstall);
     await dart.getByText(english ? "Not installed" : "未安装", { exact: true }).waitFor();
     assert.equal(await lastPackage(panel), "dart:uninstall");
+    await tab(panel, "projects").click();
     await button(panel, english ? "Revoke" : "撤销授权").click();
     await grant.waitFor();
-    assert.equal(await auto.isChecked(), false);
     assert.equal(await toggle.isChecked(), true);
     await checkWidth(panel);
   }
@@ -313,29 +362,33 @@ export async function runLspSettingsCases(t) {
     assert.equal(await button(legacy, restore).count(), 0);
   }
   const switched = await open("ready");
+  await tab(switched, "runtime").click();
   await autoFetch(switched).click();
   await switched.page().getByRole("dialog").waitFor();
   await switched.page().evaluate(() => window.dispatchEvent(new Event("switch-lsp-target")));
-  await row(switched, "rust-analyzer").waitFor({ state: "detached" });
+  await autoFetch(switched).waitFor({ state: "detached" });
   await confirm(switched, "开启");
   await switched.getByText(/Host/).waitFor();
   assert.equal(await updates(switched), 0);
   const recheck = await open("ready&missingRust&failRecheck&unmanaged");
   await row(recheck, "rust-analyzer").waitFor();
-  await checkNoManifest(recheck);
+  await tab(recheck, "optional").click();
   await button(row(recheck, "csharp-ls"), "一键安装").click();
   await recheck.getByRole("alert").waitFor();
   await button(recheck, "刷新").click();
+  await tab(recheck, "optional").click();
   await row(recheck, "csharp-ls").waitFor();
   assert.equal(await updates(recheck), 1);
   assert.equal(await row(recheck, "csharp-ls").getByRole("button").count(), 0);
   const oldProbe = await open("ready&legacyProbe");
+  await tab(oldProbe, "optional").click();
   await row(oldProbe, "jdtls").waitFor();
+  assert.equal(await row(oldProbe, "jdtls").getByRole("button").count(), 0);
+  await tab(oldProbe, "runtime").click();
   await checkNoManifest(oldProbe);
   assert.equal(await autoFetch(oldProbe).isChecked(), false);
   assert.equal(await autoFetch(oldProbe).isDisabled(), true);
   assert.equal(await updates(oldProbe), 0);
-  assert.equal(await row(oldProbe, "jdtls").getByRole("button").count(), 0);
   for (const flag of ["remote", "samePath", "web", "empty"]) {
     const panel = await open(flag);
     await panel.getByText(flag === "empty" ? /选择.*本地工作区/ : /Host/).waitFor();

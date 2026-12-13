@@ -100,17 +100,20 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
           }
         }
         if (sequence.current !== request) return;
-        if (
+        // 修复：并发对齐 getLspSettings 与本机其余项目目录状态，避免当前项目未授权时误闪或滞后计算全局服务可用态。
+        const shouldRefreshMembers =
+          changes.length === 0 ||
           changes.some(
             (change) =>
               change.kind === "trusted" ||
               change.kind === "enabled" ||
               change.kind === "autoFetchDependencies" ||
               change.kind === "retryDependencies",
-          )
-        )
-          refreshMembers();
-        const response = await settingService.getLspSettings({ workspacePath });
+          );
+        const [response] = await Promise.all([
+          settingService.getLspSettings({ workspacePath }),
+          shouldRefreshMembers ? refreshMembers() : Promise.resolve(),
+        ]);
         if (sequence.current !== request) return;
         // 旧 Host 可能只下发清单。仅兼容读取，不能把缺失字段当成可写的关闭状态。
         const supportsAutoFetch = response.autoFetchDependencies !== undefined;
@@ -206,7 +209,6 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
     },
     refresh: () => {
       if (pending) return;
-      refreshMembers();
       void load();
     },
     change(kind: "enabled" | "trusted", value: boolean) {

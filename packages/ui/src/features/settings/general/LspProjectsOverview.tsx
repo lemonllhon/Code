@@ -1,4 +1,5 @@
-import { Folder } from "lucide-react";
+import { useState } from "react";
+import { ChevronRight, Folder } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Switch } from "@/components/ui/switch.js";
 import { SettingsRow } from "@/features/settings/shell/SettingsPageParts.js";
@@ -7,6 +8,7 @@ import type { useLspSettings } from "@/shared/hooks/useLspSettings.js";
 import type { LocalLspProjectGroup } from "@/shared/hooks/useLspWorkspaceStatuses.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import { getPathLeaf } from "@/shared/lib/path.js";
+import { cn } from "@/shared/lib/utils.js";
 
 function normalizeFolderKey(path: string): string {
   return path.trim().replaceAll("\\", "/").toLowerCase();
@@ -22,10 +24,20 @@ export function LspProjectsOverview({
   settings: ReturnType<typeof useLspSettings>;
 }) {
   const { intl } = useLCodeIntl();
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   if (projectGroups.length <= 1) return null;
 
   const message = (key: string, values?: Record<string, string | number>) =>
     intl.formatMessage({ id: `settings.lsp.${key}` }, values);
+  const allExpanded = projectGroups.every((group) => expandedIds.has(group.id));
+  const toggleExpanded = (projectId: string) => {
+    setExpandedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+  };
 
   const resolveMemberStatus = (workspacePath: string) => {
     if (workspacePath === primaryWorkspacePath && settings.snapshot) {
@@ -59,10 +71,24 @@ export function LspProjectsOverview({
     <SettingsRow
       label={message("allLocalProjects")}
       description={message("allLocalProjectsScope")}
-      control={null}
+      control={
+        <Button
+          size="sm"
+          variant="outline"
+          data-testid="lsp-projects-toggle-all"
+          onClick={() =>
+            setExpandedIds(
+              allExpanded ? new Set() : new Set(projectGroups.map((group) => group.id)),
+            )
+          }
+        >
+          {message(allExpanded ? "collapseAllProjects" : "expandAllProjects")}
+        </Button>
+      }
       detail={
-        <div data-testid="lsp-projects-overview" className="min-w-0 w-full space-y-2.5">
+        <div data-testid="lsp-projects-overview" className="min-w-0 w-full space-y-2">
           {projectGroups.map((group) => {
+            const expanded = expandedIds.has(group.id);
             const localMembers = group.members.filter((m) => !m.remote);
             const resolvedRows = group.members.map((member) => ({
               member,
@@ -95,8 +121,26 @@ export function LspProjectsOverview({
                 data-testid={`lsp-project-card-${group.id}`}
                 className="min-w-0 rounded-lg border border-border/80 bg-surface/40"
               >
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <div
+                  className={cn(
+                    "flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2",
+                    expanded && "border-b border-border/60",
+                  )}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    data-testid={`lsp-project-toggle-${group.id}`}
+                    onClick={() => toggleExpanded(group.id)}
+                    className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-md py-0.5 text-left transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    <ChevronRight
+                      aria-hidden
+                      className={cn(
+                        "size-4 shrink-0 text-foreground-subtle transition-transform duration-150",
+                        expanded && "rotate-90",
+                      )}
+                    />
                     <Folder aria-hidden className="size-4 shrink-0 text-foreground-subtle" />
                     <bdi className="font-medium text-foreground">{group.name}</bdi>
                     {group.isCurrent ? (
@@ -119,7 +163,7 @@ export function LspProjectsOverview({
                         {running ? ` · ${message("running")}` : ""}
                       </span>
                     </span>
-                  </div>
+                  </button>
                   {toggleTargets.length > 0 ? (
                     <Button
                       size="xs"
@@ -136,84 +180,86 @@ export function LspProjectsOverview({
                     </Button>
                   ) : null}
                 </div>
-                <div className="divide-y divide-border/60 px-3">
-                  {resolvedRows.map(({ member, status }) => {
-                    const memberLabel = member.label || getPathLeaf(member.workspacePath);
-                    const canonicalPath = status?.root ?? member.workspacePath;
-                    const isShared =
-                      !member.remote &&
-                      (folderProjectCounts.get(normalizeFolderKey(canonicalPath)) ?? 0) > 1;
-                    const checked = Boolean(status?.enabled === true && status.trusted === true);
-                    const runtimeKey =
-                      status?.running === true
-                        ? "running"
-                        : status?.enabled === false
-                          ? "disabled"
-                          : status?.enabled && status.trusted
-                            ? "standby"
-                            : status?.trusted === undefined
-                              ? "unknown"
-                              : "notRunning";
-                    return (
-                      <div
-                        key={member.id}
-                        className="flex min-w-0 items-center justify-between gap-3 py-2"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <bdi className="font-medium text-ui-sm text-foreground">
-                              {memberLabel}
-                            </bdi>
-                            {isShared ? (
-                              <span className="rounded-sm bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
-                                {message("sharedFolderBadge")}
+                {expanded ? (
+                  <div className="divide-y divide-border/60 px-3">
+                    {resolvedRows.map(({ member, status }) => {
+                      const memberLabel = member.label || getPathLeaf(member.workspacePath);
+                      const canonicalPath = status?.root ?? member.workspacePath;
+                      const isShared =
+                        !member.remote &&
+                        (folderProjectCounts.get(normalizeFolderKey(canonicalPath)) ?? 0) > 1;
+                      const checked = Boolean(status?.enabled === true && status.trusted === true);
+                      const runtimeKey =
+                        status?.running === true
+                          ? "running"
+                          : status?.enabled === false
+                            ? "disabled"
+                            : status?.enabled && status.trusted
+                              ? "standby"
+                              : status?.trusted === undefined
+                                ? "unknown"
+                                : "notRunning";
+                      return (
+                        <div
+                          key={member.id}
+                          className="flex min-w-0 items-center justify-between gap-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <bdi className="font-medium text-ui-sm text-foreground">
+                                {memberLabel}
+                              </bdi>
+                              {isShared ? (
+                                <span className="rounded-sm bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                                  {message("sharedFolderBadge")}
+                                </span>
+                              ) : null}
+                              <span className="text-ui-xs text-foreground-subtle">
+                                {member.remote
+                                  ? message("remoteMember")
+                                  : `${message(
+                                      status?.trusted === undefined
+                                        ? "unknownTrust"
+                                        : status.trusted
+                                          ? "authorized"
+                                          : "untrusted",
+                                    )} · ${message(runtimeKey)}`}
+                                {status?.running && status.activeServers?.length
+                                  ? ` (${status.activeServers.join(", ")})`
+                                  : ""}
                               </span>
-                            ) : null}
-                            <span className="text-ui-xs text-foreground-subtle">
-                              {member.remote
-                                ? message("remoteMember")
-                                : `${message(
-                                    status?.trusted === undefined
-                                      ? "unknownTrust"
-                                      : status.trusted
-                                        ? "authorized"
-                                        : "untrusted",
-                                  )} · ${message(runtimeKey)}`}
-                              {status?.running && status.activeServers?.length
-                                ? ` (${status.activeServers.join(", ")})`
-                                : ""}
-                            </span>
+                            </div>
+                            <bdi className="block break-all font-mono text-ui-xs text-foreground-subtle">
+                              {canonicalPath}
+                            </bdi>
                           </div>
-                          <bdi className="block break-all font-mono text-ui-xs text-foreground-subtle">
-                            {canonicalPath}
-                          </bdi>
+                          {!member.remote && status?.root && status.trusted !== undefined ? (
+                            <Switch
+                              size="sm"
+                              data-testid={`lsp-project-member-${group.id}-${member.id}`}
+                              aria-label={`${group.name} · ${memberLabel}`}
+                              checked={checked}
+                              disabled={settings.pending}
+                              onCheckedChange={(nextChecked) =>
+                                settings.setGroupTrusted(
+                                  [
+                                    {
+                                      workspacePath: member.workspacePath,
+                                      root: status.root!,
+                                      trusted: status.trusted!,
+                                    },
+                                  ],
+                                  nextChecked,
+                                  { enableGlobalIfOff: true },
+                                )
+                              }
+                            />
+                          ) : null}
                         </div>
-                        {!member.remote && status?.root && status.trusted !== undefined ? (
-                          <Switch
-                            size="sm"
-                            data-testid={`lsp-project-member-${group.id}-${member.id}`}
-                            aria-label={`${group.name} · ${memberLabel}`}
-                            checked={checked}
-                            disabled={settings.pending}
-                            onCheckedChange={(nextChecked) =>
-                              settings.setGroupTrusted(
-                                [
-                                  {
-                                    workspacePath: member.workspacePath,
-                                    root: status.root!,
-                                    trusted: status.trusted!,
-                                  },
-                                ],
-                                nextChecked,
-                                { enableGlobalIfOff: true },
-                              )
-                            }
-                          />
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
             );
           })}

@@ -103,9 +103,9 @@ export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {
     key: string;
     statuses: typeof empty;
   }>();
-  const refresh = useCallback(() => {
+  const refresh = useCallback((): Promise<void> => {
     const paths: string[] = JSON.parse(key);
-    if (!paths.length) return;
+    if (!paths.length) return Promise.resolve();
     const request = ++sequence.current;
     async function read() {
       const statuses = new Map<string, LspWorkspaceStatus>();
@@ -121,7 +121,7 @@ export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {
       }
       setResult({ owner: settingService, key, statuses });
     }
-    void read().catch(() => {
+    return read().catch(() => {
       if (sequence.current === request) setResult({ owner: settingService, key, statuses: empty });
     });
   }, [key, settingService]);
@@ -129,11 +129,13 @@ export function useLspWorkspaceStatuses(workspacePaths: readonly string[]) {
     if (key === "[]") return;
     let subscription: { dispose(): void } | undefined;
     try {
-      subscription = settingService.onDynamicLspWorkspaceStatusesChanged?.()(refresh);
+      subscription = settingService.onDynamicLspWorkspaceStatusesChanged?.()(() => {
+        void refresh();
+      });
     } catch {
       // 旧 Host 没有失效事件，打开详情时仍可读取快照。
     }
-    refresh();
+    void refresh();
     return () => {
       sequence.current++;
       subscription?.dispose();
