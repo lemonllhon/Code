@@ -11,7 +11,7 @@ import {
   type GitCredentialRequest,
   type GitCredentialResult,
 } from "@lcode/shared";
-import { createDaemonExecutionAdapter } from "@lcode/adapters/exec";
+import { DaemonExecutionAdapter, type ExecdLeasePool } from "@lcode/adapters/exec";
 import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
 import {
   projectNativeRequestSchema,
@@ -61,6 +61,10 @@ export class ProjectNativeServer {
     requestClient: LCodeProtocolAgentServerContext["requestClient"],
     env?: NodeJS.ProcessEnv,
     onLspConnection?: LspConnectionObserver,
+    options?: {
+      execdLeasePool?: ExecdLeasePool;
+      onIdleOwnerEvicted?: () => void;
+    },
   ) {
     return new ProjectNativeServer(
       (workspace, sessionId, request) =>
@@ -70,6 +74,7 @@ export class ProjectNativeServer {
           gitCredentialResultSchema,
         ),
       async () => createLiveUserLsp({ env, onLspConnection }),
+      options,
     );
   }
 
@@ -83,6 +88,7 @@ export class ProjectNativeServer {
       cleanup?: Promise<void>;
       fs: FileSystemPort;
       exec: ExecutionPort;
+      hasUnsettledExecTasks: () => boolean;
       calls: Map<string, AbortController>;
     }
   >();
@@ -94,6 +100,10 @@ export class ProjectNativeServer {
     ) => Promise<GitCredentialResult>,
     private readonly loadLsp: () => Promise<UserLspManager | undefined> = async () =>
       createLiveUserLsp(),
+    private readonly lifecycleOptions?: {
+      execdLeasePool?: ExecdLeasePool;
+      onIdleOwnerEvicted?: () => void;
+    },
   ) {}
   async call(input: unknown) {
     const envelope = z
@@ -121,10 +131,18 @@ export class ProjectNativeServer {
     if (operation.port === "execution" && operation.method === "supportsConfirmedBatch")
       return true;
     if (!owner) {
-      const execution = createDaemonExecutionAdapter({
+      const calls = new Map<string, AbortController>();
+      const execution = new DaemonExecutionAdapter({
+        execdLeasePool: this.lifecycleOptions?.execdLeasePool,
+        isLifecycleProtected: () => calls.size > 0,
+        ownerId,
+        ownerKind: "project-native",
+        workspaceIdentity: workspace.workspaceIdentity,
         workspaceRoot: workspace.workspacePath,
       });
-      const baseExec = withLspInvalidation(execution, () => owner?.manager?.invalidate());
+      const baseExec = withLspInvalidation(execution, () =>
+        this.owners.get(ownerId)?.manager?.invalidate(),
+      );
       owner = {
         fs: createNodeFileSystemAdapter({
           onPathsMutated: (paths) => baseExec.invalidatePaths?.(paths),
@@ -135,7 +153,8 @@ export class ProjectNativeServer {
               this.resolveGitCredential!(workspace, ownerId, credential),
             )
           : baseExec,
-        calls: new Map(),
+        hasUnsettledExecTasks: () => execution.hasUnsettledBackgroundTasks(),
+        calls,
       };
       this.owners.set(ownerId, owner);
     }
@@ -319,6 +338,32 @@ export class ProjectNativeServer {
       this.owners.delete(id);
     });
     return owner.cleanup;
+  }
+
+  hasLiveOwners(): boolean {
+    return this.owners.size > 0;
+  }
+
+  hasActiveWork(): boolean {
+    for (const owner of this.owners.values()) {
+      if (owner.calls.size > 0 || owner.cleanup !== undefined || owner.hasUnsettledExecTasks()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async evictIdleOwners(): Promise<void> {
+    if (this.closed) return;
+    const cleanups: Promise<unknown>[] = [];
+    for (const [id, owner] of this.owners) {
+      if (owner.calls.size > 0 || owner.cleanup !== undefined || owner.hasUnsettledExecTasks())
+        continue;
+      // 软空闲驱逐不记入 retiredOwners，允许活跃源会话后续按需透明重建。
+      const pending = this.closeOwner(id);
+      if (pending) cleanups.push(pending.then(() => this.lifecycleOptions?.onIdleOwnerEvicted?.()));
+    }
+    if (cleanups.length > 0) await Promise.allSettled(cleanups);
   }
 
   async refreshLsp(): Promise<void> {

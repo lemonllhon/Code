@@ -105,12 +105,7 @@ export interface ProtocolDispatchHost extends ProtocolOperationState {
   runtimeResources?: Pick<ProtocolRuntimeResources, "isIdle">;
 }
 
-/**
- * Trust store 落盘后各 session 的 coordinator
- * 内存镜像（仅创建时 load）不会自动更新，已信任 Hook 继续被拒、banner pendingCount
- * 停留旧值。pretrust 授权成功后按 workspaceKey 通知所有匹配的活跃 session 重载。
- * 独立导出为纯调度函数（不触网、不发事件），便于回归测试直接构造 sessions Map。
- */
+/** pretrust 授权成功后按 workspaceKey 通知所有匹配的活跃 session 重载信任快照。 */
 async function notifyWorkspaceHookTrustGrantSessions(input: {
   grantedWorkspaceKey?: string;
   sessions: Map<string, LCodeProtocolSessionRecord>;
@@ -363,7 +358,10 @@ export async function dispatchRequest(
     case lcodeProtocolMethods.pluginsOverview:
       return await getPluginsOverview(host.context, request.params);
     case lcodeProtocolMethods.processChildProcesses:
-      return listChildProcesses(host.context.deps.mcpTelemetry?.listProcesses() ?? []);
+      return listChildProcesses(
+        host.context.deps.mcpTelemetry?.listProcesses() ?? [],
+        host.context.execdGovernor?.listLiveProcesses(),
+      );
     case lcodeProtocolMethods.runtimeCapabilities:
       return { independentPlanState: true, promptInstructions: true };
     case lcodeProtocolMethods.pluginsMarketplaceAdd:

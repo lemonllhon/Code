@@ -31,7 +31,7 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::{
     build_merged_env, consume_captured_cwd, find_in_path, make_spawn_error_outcome,
-    prepare_command_argv, OsSpawnRequest, SharedStreams,
+    prepare_command_argv, OsSpawnRequest, PipeThreadGuard, SharedStreams,
 };
 
 const WAIT_TIMEOUT_WIN32: u32 = 0x0000_0102;
@@ -411,7 +411,9 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
     if let Some(stdin_bytes) = req.stdin_data.take() {
         let stdin_h = OwnedHandle(stdin_write.0);
         stdin_write.0 = null_mut();
+        let pipe_guard = PipeThreadGuard::acquire();
         thread::spawn(move || {
+            let _guard = pipe_guard;
             let h = stdin_h.raw();
             let mut offset = 0usize;
             while offset < stdin_bytes.len() {
@@ -444,7 +446,9 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
         let streams_out = Arc::clone(&streams);
         let limit_flag = Arc::clone(&limit_exceeded_flag);
         let wake_limit = Arc::clone(&wake_event);
+        let pipe_guard = PipeThreadGuard::acquire();
         thread::spawn(move || {
+            let _guard = pipe_guard;
             let h = stdout_read.raw();
             let mut buf = [0u8; 16 * 1024];
             loop {
@@ -476,7 +480,9 @@ pub fn run_windows_process(mut req: OsSpawnRequest) -> ExecOutcome {
         let streams_err = Arc::clone(&streams);
         let limit_flag = Arc::clone(&limit_exceeded_flag);
         let wake_limit = Arc::clone(&wake_event);
+        let pipe_guard = PipeThreadGuard::acquire();
         thread::spawn(move || {
+            let _guard = pipe_guard;
             let h = stderr_read.raw();
             let mut buf = [0u8; 16 * 1024];
             loop {

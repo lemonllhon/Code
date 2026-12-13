@@ -277,7 +277,8 @@ function createWorkflowChildRuntime(
     workflowKind: string;
   },
 ): AgentRuntime {
-  return constructChildRuntimeWithPorts({
+  let ownedExecutionPort: ExecutionPort | undefined;
+  const childRuntime = constructChildRuntimeWithPorts({
     sessionId: options.childSessionId,
     createPorts: () =>
       deps.runtime.createChildClientPorts({
@@ -290,9 +291,11 @@ function createWorkflowChildRuntime(
           : { parentTurnId: options.childTraceContext.turnId }),
       }),
     construct: (clientPorts) => {
+      const inheritedExecutionPort = deps.executionPort ?? deps.appOptions.executionPort;
       const childExecutionPort =
-        deps.appOptions.executionPort ??
-        createDaemonExecutionAdapter({
+        inheritedExecutionPort ??
+        (ownedExecutionPort = createDaemonExecutionAdapter({
+          execdLeasePool: deps.appOptions.execdLeasePool,
           onToolExecResource: deps.appOptions.onToolExecResource,
           network: {
             httpProxy: deps.configResult.config.network.httpProxy,
@@ -300,9 +303,12 @@ function createWorkflowChildRuntime(
             caCertFile: deps.configResult.config.network.caCertFile,
           },
           outputRootDir: join(deps.storageRoot, "cli", "exec"),
+          ownerId: options.childSessionId,
+          ownerKind: "workflow",
           processEnv: deps.appOptions.env ?? process.env,
+          workspaceIdentity: deps.runtimeConfig.workspaceIdentity,
           workspaceRoot: deps.workingDirectory,
-        });
+        }));
       const childFileSystemPort =
         deps.fileSystemPort ??
         deps.appOptions.fileSystemPort ??
@@ -374,4 +380,17 @@ function createWorkflowChildRuntime(
     logger: deps.logger,
     traceContext: options.childTraceContext,
   });
+  if (ownedExecutionPort) {
+    const owned = ownedExecutionPort;
+    const baseClose = childRuntime.closeBrowserSession.bind(childRuntime);
+    let closedExec: Promise<void> | undefined;
+    childRuntime.closeBrowserSession = async () => {
+      try {
+        await baseClose();
+      } finally {
+        await (closedExec ??= Promise.resolve().then(() => owned.close?.()));
+      }
+    };
+  }
+  return childRuntime;
 }

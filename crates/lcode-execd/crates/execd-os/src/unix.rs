@@ -11,7 +11,7 @@ use parking_lot::{Condvar, Mutex};
 
 use crate::{
     build_merged_env, consume_captured_cwd, make_spawn_error_outcome, prepare_command_argv,
-    OsSpawnRequest, SharedStreams,
+    OsSpawnRequest, PipeThreadGuard, SharedStreams,
 };
 
 fn kill_process_group(pgid: i32) {
@@ -97,7 +97,9 @@ pub fn run_unix_process(mut req: OsSpawnRequest) -> ExecOutcome {
 
     if let Some(stdin_bytes) = req.stdin_data.take() {
         if let Some(mut stdin_pipe) = child.stdin.take() {
+            let pipe_guard = PipeThreadGuard::acquire();
             thread::spawn(move || {
+                let _guard = pipe_guard;
                 let _ = stdin_pipe.write_all(&stdin_bytes);
                 let _ = stdin_pipe.flush();
             });
@@ -118,7 +120,9 @@ pub fn run_unix_process(mut req: OsSpawnRequest) -> ExecOutcome {
         let streams_out = Arc::clone(&streams);
         let limit_flag = Arc::clone(&limit_exceeded_flag);
         let wake_limit = Arc::clone(&wake_pair);
+        let pipe_guard = PipeThreadGuard::acquire();
         thread::spawn(move || {
+            let _guard = pipe_guard;
             let mut buf = [0u8; 16 * 1024];
             loop {
                 match out_pipe.read(&mut buf) {
@@ -143,7 +147,9 @@ pub fn run_unix_process(mut req: OsSpawnRequest) -> ExecOutcome {
         let streams_err = Arc::clone(&streams);
         let limit_flag = Arc::clone(&limit_exceeded_flag);
         let wake_limit = Arc::clone(&wake_pair);
+        let pipe_guard = PipeThreadGuard::acquire();
         thread::spawn(move || {
+            let _guard = pipe_guard;
             let mut buf = [0u8; 16 * 1024];
             loop {
                 match err_pipe.read(&mut buf) {

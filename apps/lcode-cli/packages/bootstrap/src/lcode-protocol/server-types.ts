@@ -57,6 +57,9 @@ export interface LCodeProtocolAgentDependencies {
   platform?: NodeJS.Platform | string;
   /** 仅用于构造单个 CLI/app-server 的混合 resident 策略；生产默认值由 pool 定义。 */
   sessionResidentPoolOptions?: SessionResidentPoolOptions;
+  /** 可选注入 lcode-execd 租约池与动态生命周期治理配置（供协议级测试控制时钟与内存快照）。 */
+  execdLeasePool?: import("@lcode/adapters/exec").ExecdLeasePool;
+  execdGovernorOptions?: import("./execd-lifecycle-governor.js").ExecdLifecycleGovernorOptions;
   /** 兼容旧测试/嵌入调用；新代码应通过 sessionResidentPoolOptions 设置 low-water。 */
   sessionResidentTargetCount?: number;
   sessionStore?: SessionStorePort;
@@ -177,6 +180,11 @@ export interface LCodeProtocolAgentServerContext {
   // 单 CLI resident session 池。冷恢复入口经 waitForDeactivation 等待旧 app.close 收尾，
   // 协议请求则持有 operation lease，禁止异步 handler 与容量回收交错。
   sessionResidentPool?: SessionResidentPool;
+  execdGovernor?: import("./execd-lifecycle-governor.js").ExecdLifecycleGovernor;
+  projectNativeServer?: Pick<
+    import("./project-native-server.js").ProjectNativeServer,
+    "hasLiveOwners" | "hasActiveWork" | "evictIdleOwners"
+  >;
   sessions: Map<string, LCodeProtocolSessionRecord>;
   /** 未完成的 root 物化单飞，不缓存另一份 READY record 或接受队列。 */
   sessionResumeFlights?: Map<string, Promise<ActivatedSessionForResume>>;

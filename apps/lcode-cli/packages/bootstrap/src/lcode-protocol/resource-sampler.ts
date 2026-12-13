@@ -30,6 +30,7 @@ export function startProtocolResourceSampler(
         // resident session TTL / 水位收敛借用资源采样节拍（60s）作兜底，不新增定时器；
         // sampler 对 onSample 已有异常兜底，单次 rebalance 失败不影响遥测上报。
         server.rebalanceResidentSessions();
+        void server.rebalanceExecdLifecycle().catch(() => undefined);
         try {
           // 同一节拍先做瞬态事件时间兜底淘汰，再采样，日志里的 eventRows 反映淘汰后的驻留量。
           server.pruneSessionEventStores();

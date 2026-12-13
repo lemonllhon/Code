@@ -14,7 +14,22 @@ export {
   type DaemonExecutionAdapterOptions,
 } from "./daemon-execution-adapter.js";
 export {
-  resolveExecdBinaryPath,
-  type ResolveExecdBinaryOptions,
-} from "./execd-binary-resolver.js";
+  createExecdLeasePool,
+  type AcquireExecdLeaseInput,
+  type ExecdLeasePool,
+  type ExecdLeasePoolOptions,
+  type ExecdTrackedChildProcess,
+} from "./execd-lease-pool.js";
+export type {
+  ExecdClientSnapshot,
+  ExecdClientTransport,
+  ExecdLifecycleEvent,
+  ExecdLifecycleOwnerKind,
+  ExecdLifecycleTier,
+  ExecdTrimCacheParams,
+  ExecdTrimCacheResponse,
+  ExecdTryParkOutcome,
+  ManagedExecdHandle,
+} from "./execd-lifecycle.types.js";
+export { resolveExecdBinaryPath, type ResolveExecdBinaryOptions } from "./execd-binary-resolver.js";
 export { decodeExecutionOutputBuffer } from "./outputEncoding.js";

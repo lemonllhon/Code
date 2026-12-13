@@ -689,25 +689,13 @@ export const lcodeProcessResourceSampleSchema = z
   .strict();
 export type LCodeProcessResourceSample = z.infer<typeof lcodeProcessResourceSampleSchema>;
 
-export const lcodeProcessChildProcessesParamsSchema = z.object({}).strict();
-export const lcodeProcessChildProcessSchema = z
-  .object({
-    pid: z.number().int().positive(),
-    serverName: nonEmptyString,
-    mcpSource: z.enum(["builtin", "plugin", "custom"]),
-    /** 官方/第三方插件的插件名（`plugin:<name>:<key>` 的 name，或官方 host MCP 对应插件）；custom 无 */
-    pluginName: nonEmptyString.optional(),
-  })
-  .strict();
-export const lcodeProcessChildProcessesResultSchema = z
-  .object({
-    processes: z.array(lcodeProcessChildProcessSchema).max(10_000),
-  })
-  .strict();
-export type LCodeProcessChildProcess = z.infer<typeof lcodeProcessChildProcessSchema>;
-export type LCodeProcessChildProcessesResult = z.infer<
-  typeof lcodeProcessChildProcessesResultSchema
->;
+export {
+  lcodeProcessChildProcessesParamsSchema,
+  lcodeProcessChildProcessSchema,
+  lcodeProcessChildProcessesResultSchema,
+  type LCodeProcessChildProcess,
+  type LCodeProcessChildProcessesResult,
+} from "./process-child-processes.js";
 
 export type LCodeDeliveryKind = z.infer<typeof lcodeDeliveryKindSchema>;
 // TurnStarted 与持久 message 必须共用同一来源词表；否则 live event 能通过而 cold

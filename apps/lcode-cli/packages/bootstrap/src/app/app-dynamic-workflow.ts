@@ -164,7 +164,7 @@ export function createAppDynamicWorkflowPort(
               deps: {
                 skillPort,
                 agentTelemetry: agentTelemetry,
-                appOptions: options,
+                appOptions: options.executionPort ? options : { ...options, executionPort },
                 appVersion,
                 artifactStore,
                 configResult,

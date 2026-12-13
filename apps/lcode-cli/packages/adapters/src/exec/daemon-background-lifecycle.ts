@@ -1,10 +1,10 @@
-import { unknownExecutionResult } from "@lcode/contracts";
-import type {
-  BackgroundExecutionSnapshot,
-  BashBackgroundLifecycleResult,
-  ExecutionRequest,
-  ExecutionResult,
-  ExecutionRunOptions,
+import {
+  unknownExecutionResult,
+  type BackgroundExecutionSnapshot,
+  type BashBackgroundLifecycleResult,
+  type ExecutionRequest,
+  type ExecutionResult,
+  type ExecutionRunOptions,
 } from "@lcode/contracts";
 import { BACKGROUND_BASH_OUTPUT_MAX_BYTES, type BackgroundBashOutputResult } from "@lcode/shared";
 import { readBashOutput } from "./bash-file-output.js";
@@ -16,7 +16,7 @@ import {
   toExecdOutputLimit,
   toExecutionResultFromExecd,
 } from "./daemon-execution-mapper.js";
-import type { ExecdClient, ManagedExecdRun } from "./execd-client.js";
+import type { ExecdClientTransport, ManagedExecdRun } from "./execd-lifecycle.types.js";
 import {
   backgroundTaskSnapshot,
   type NodeExecutionAdapterOptions,
@@ -43,7 +43,7 @@ export class DaemonBackgroundLifecycleManager {
   private readonly legacyEncoding: string | null;
 
   constructor(
-    private readonly client: ExecdClient,
+    private readonly client: ExecdClientTransport,
     private readonly outputRootDir: string,
     private readonly platform: NodeJS.Platform,
     private readonly processEnv: NodeJS.ProcessEnv,
@@ -60,6 +60,11 @@ export class DaemonBackgroundLifecycleManager {
     return this.tasks.has(taskId);
   }
 
+  hasUnsettledTasks(): boolean {
+    for (const r of this.tasks.values()) if (!r.result) return true;
+    return false;
+  }
+
   getBackgroundTask(taskId: string): BackgroundExecutionSnapshot | undefined {
     const record = this.tasks.get(taskId);
     return record ? backgroundTaskSnapshot(record) : undefined;
@@ -72,13 +77,13 @@ export class DaemonBackgroundLifecycleManager {
     const record = this.tasks.get(taskId);
     if (!record) return undefined;
     if (record.result || options.signal?.aborted) return backgroundTaskSnapshot(record);
-    if (!options.signal) return await record.completion;
-
+    const signal = options.signal;
+    if (!signal) return await record.completion;
     return await new Promise<BackgroundExecutionSnapshot>((resolve) => {
       const onAbort = () => resolve(backgroundTaskSnapshot(record));
-      options.signal?.addEventListener("abort", onAbort, { once: true });
+      signal.addEventListener("abort", onAbort, { once: true });
       void record.completion.then((snap) => {
-        options.signal?.removeEventListener("abort", onAbort);
+        signal.removeEventListener("abort", onAbort);
         resolve(snap);
       });
     });
@@ -113,14 +118,9 @@ export class DaemonBackgroundLifecycleManager {
     } catch (error) {
       const code = error instanceof Error && "code" in error ? String(error.code) : undefined;
       if (code === "ENOENT" && (status === "running" || record.error?.type === "outcome_unknown")) {
-        return {
-          kind: "output",
-          workId,
-          status,
-          output: record.stdoutTail ?? "",
-          truncated: (record.stdoutBytes ?? 0) > Buffer.byteLength(record.stdoutTail ?? ""),
-          outputPath: record.outputPath,
-        };
+        const output = record.stdoutTail ?? "";
+        const truncated = (record.stdoutBytes ?? 0) > Buffer.byteLength(output);
+        return { kind: "output", workId, status, output, truncated, outputPath: record.outputPath };
       }
       return { kind: "read_failed", workId, code };
     }

@@ -72,6 +72,85 @@ test("attributeHostProcessTree excludes sampler powershell + conhost subtree and
   );
 });
 
+test("attributeHostProcessTree attributes lcode-execd and its child tools to cli with workspace and lifecycle state", () => {
+  const hostPid = 10_000;
+  const agentPid = 10_100;
+  const execdPid = 10_200;
+  const execdToolPid = 10_201;
+  const mcpPid = 10_300;
+
+  const samples = new Map<number, ProcessResourceSample>([
+    makeSample(hostPid, 9_000, "LCode.exe", 300_000),
+    makeSample(agentPid, hostPid, "node.exe", 180_000),
+    makeSample(execdPid, agentPid, "lcode-execd.exe", 42_000),
+    makeSample(execdToolPid, execdPid, "git.exe", 8_000),
+    makeSample(mcpPid, agentPid, "node.exe", 64_000),
+  ]);
+
+  const attributed = attributeHostProcessTree({
+    samples,
+    hostPid,
+    agents: [
+      {
+        pid: agentPid,
+        provider: "anthropic",
+        workspacePath: "E:/Biancheng/Ai/zcode-full",
+        children: [
+          {
+            pid: execdPid,
+            kind: "execd",
+            serverName: "lcode-execd",
+            mcpSource: "builtin",
+            ownerKind: "workspace-pool",
+            lifecycleState: "trimmed",
+          },
+          {
+            pid: mcpPid,
+            kind: "mcp",
+            serverName: "context7",
+            mcpSource: "custom",
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    attributed.map((row) => ({
+      pid: row.pid,
+      category: row.category,
+      groupKey: row.groupKey,
+      name: row.name,
+    })),
+    [
+      {
+        pid: agentPid,
+        category: "base",
+        groupKey: "cli",
+        name: "lcode-agent-anthropic-zcode-full",
+      },
+      {
+        pid: execdPid,
+        category: "base",
+        groupKey: "cli",
+        name: "lcode-execd (zcode-full · trimmed)",
+      },
+      {
+        pid: execdToolPid,
+        category: "base",
+        groupKey: "cli",
+        name: "git",
+      },
+      {
+        pid: mcpPid,
+        category: "community-plugin",
+        groupKey: "custom:context7",
+        name: "context7",
+      },
+    ],
+  );
+});
+
 test("parseWindowsProcessTable and createProcessResourceSampler compute normalized CPU deltas", async () => {
   let tick = 0;
   const snapshots = [

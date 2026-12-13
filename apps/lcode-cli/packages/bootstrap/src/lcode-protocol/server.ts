@@ -1,10 +1,17 @@
+import { createExecdLeasePool, type ExecdLeasePool } from "@lcode/adapters/exec";
 import {
   lcodeProtocolMethods,
   lcodeProtocolNotifications,
   lcodeWorkspaceReadIdleStateResultSchema,
   PROJECT_NATIVE_METHOD,
 } from "@lcode/shared";
+import { ExecdLifecycleGovernor } from "./execd-lifecycle-governor.js";
 import { ProjectNativeServer } from "./project-native-server.js";
+import {
+  collectResidencySessionIds,
+  collectServerMemoryDiagnostics,
+  isSessionProtectedForExecd,
+} from "./server-memory-diagnostics.js";
 import { createLspConnectionObserver } from "./lsp-connections.js";
 import {
   cleanupClientRequest,
@@ -27,7 +34,6 @@ import type {
   LCodeProtocolRequestId,
   LCodeProtocolResponse,
 } from "@lcode/shared";
-import { parseConversationTopic } from "@lcode/shared/lcode-protocol-v4";
 
 import { ProtocolRuntimeResources } from "./runtime-resources.js";
 import { activateSessionForResume } from "./server-operations.js";
@@ -64,31 +70,6 @@ import { isWorkspaceIdle } from "./workspace-idle-state.js";
 
 export type { LCodeProtocolAgentDependencies, LCodeProtocolSessionRecord };
 
-function collectResidencySessionIds(params: unknown): string[] {
-  if (!params || typeof params !== "object") return [];
-  const candidate = params as {
-    commands?: unknown;
-    sessionId?: unknown;
-    topic?: unknown;
-  };
-  const sessionIds = new Set<string>();
-    if (typeof candidate.sessionId === "string" && candidate.sessionId.length > 0) sessionIds.add(candidate.sessionId);
-    if (typeof candidate.topic === "string") {
-      const topicSessionId = parseConversationTopic(candidate.topic);
-      if (topicSessionId) sessionIds.add(topicSessionId);
-    }
-  if (Array.isArray(candidate.commands)) {
-    for (const command of candidate.commands) {
-      if (!command || typeof command !== "object") continue;
-      const sessionId = (command as { sessionId?: unknown }).sessionId;
-      if (typeof sessionId === "string" && sessionId.length > 0) {
-        sessionIds.add(sessionId);
-      }
-    }
-  }
-  return [...sessionIds];
-}
-
 export class LCodeProtocolAgentServer {
   private readonly clientRequests: ProtocolClientRequestState = {
     pendingClientRequests: new Map(),
@@ -108,6 +89,9 @@ export class LCodeProtocolAgentServer {
     return this.context;
   }
   private readonly context: LCodeProtocolAgentServerContext;
+  private readonly execdLeasePool: ExecdLeasePool;
+  private readonly ownsExecdLeasePool: boolean;
+  readonly execdGovernor: ExecdLifecycleGovernor;
   private readonly projectNativeServer: ProjectNativeServer;
   private readonly logger;
   private readonly pluginOperationControllers = new Map<string, AbortController>();
@@ -126,8 +110,28 @@ export class LCodeProtocolAgentServer {
     const notify: LCodeProtocolAgentServerContext["notify"] = (message) =>
       this.clientRequests.messageSink?.(message);
     const onLspConnection = createLspConnectionObserver({ notify, logger: this.logger });
+    this.ownsExecdLeasePool = deps.execdLeasePool === undefined;
+    this.execdLeasePool =
+      deps.execdLeasePool ??
+      createExecdLeasePool({
+        onLifecycleEvent: (event) => this.execdGovernor?.recordLifecycleEvent(event),
+      });
+    this.execdGovernor = new ExecdLifecycleGovernor({
+      ...deps.execdGovernorOptions,
+      leasePool: deps.execdGovernorOptions?.leasePool ?? this.execdLeasePool,
+      canEvaluate:
+        deps.execdGovernorOptions?.canEvaluate ??
+        (() => !this.draining && (this.context.sessionResidentPool?.isIdle(0) ?? true)),
+      logger: deps.execdGovernorOptions?.logger ?? this.logger,
+    });
     this.runtimeResources = new ProtocolRuntimeResources((options) =>
-      deps.createLCodeApp({ ...options, onLspConnection }),
+      deps.createLCodeApp({
+        execdLeasePool: this.execdLeasePool,
+        isExecdLifecycleProtected: () =>
+          isSessionProtectedForExecd(this.context, options?.sessionId),
+        ...options,
+        onLspConnection,
+      }),
     );
     const resolvedDeps = {
       ...deps,
@@ -145,7 +149,10 @@ export class LCodeProtocolAgentServer {
       schema,
       options,
     ) => this.requestClient(method, params, schema, options);
-    this.projectNativeServer = ProjectNativeServer.forProtocol(request, deps.env, onLspConnection);
+    this.projectNativeServer = ProjectNativeServer.forProtocol(request, deps.env, onLspConnection, {
+      execdLeasePool: this.execdLeasePool,
+      onIdleOwnerEvicted: () => this.notifyWorkspaceIdleIfReady(),
+    });
     // 原逐 record broker 与共享 node_repl 注册表分裂；先创建稳定宿主，再统一注入。
     this.browserControlPort = createProtocolBrowserControlBroker({
       sessions,
@@ -166,6 +173,8 @@ export class LCodeProtocolAgentServer {
       requestClient: request,
       sessions,
       browserControlPort: this.browserControlPort,
+      execdGovernor: this.execdGovernor,
+      projectNativeServer: this.projectNativeServer,
       // 交互应答登记表（broker 反向请求 × v4 resolveInteraction 命令的汇合点）。
       v4Interactions: new V4InteractionRegistry(
         resolveV4InteractionRegistryOptionsFromEnv(deps.env ?? process.env),
@@ -209,6 +218,11 @@ export class LCodeProtocolAgentServer {
     this.notifyWorkspaceIdleIfReady();
   }
 
+  /** 借 60s 资源采样节拍执行 lcode-execd 四阶弹性瘦身与原子休眠。 */
+  async rebalanceExecdLifecycle(): Promise<void> {
+    await this.execdGovernor.evaluateTick();
+  }
+
   /**
    * 借同一 60s 节拍做 event store 的时间兜底淘汰：
    * subagent 子 session 只有一个 turn，等不到下一个 turn_started，只能按时间清。返回淘汰条数。
@@ -231,28 +245,7 @@ export class LCodeProtocolAgentServer {
    * 只读 Map.size / 数组长度，不触碰 session 状态；持久化 event store 不提供 getStats 时计 0。
    */
   collectMemoryDiagnostics(): Record<string, number> {
-    let eventRows = 0;
-    let eventEvicted = 0;
-    let eventTransientRetained = 0;
-    for (const record of this.context.sessions.values()) {
-      const stats = record.eventStore.getStats?.();
-      eventRows += stats?.events ?? 0;
-      eventEvicted += stats?.evictedEvents ?? 0;
-      eventTransientRetained += stats?.retainedTransient ?? 0;
-    }
-    const counters: Record<string, number> = {
-      sessions: this.context.sessions.size,
-      eventRows,
-      eventEvicted,
-      eventTransientRetained,
-    };
-    const v4 = this.context.v4Gateway?.collectMemoryDiagnostics();
-    if (v4) {
-      for (const [key, value] of Object.entries(v4)) {
-        counters[`v4.${key}`] = value;
-      }
-    }
-    return counters;
+    return collectServerMemoryDiagnostics(this.context);
   }
 
   setNotificationSink(sink: (message: LCodeProtocolOutboundMessage) => void): void {
@@ -287,7 +280,9 @@ export class LCodeProtocolAgentServer {
       this.runtimeResources.close(closeContext),
       this.projectNativeServer.close(),
     ])
-      .then(() => undefined)
+      .then(async () => {
+        if (this.ownsExecdLeasePool) await this.execdLeasePool.close();
+      })
       .catch((error) => {
         this.shutdownPromise = undefined;
         throw error;
@@ -312,7 +307,9 @@ export class LCodeProtocolAgentServer {
       try {
         record.unsubscribe?.();
       } catch {
-        this.logger?.warn("Session unsubscribe failed during protocol shutdown", { event: "lcode_protocol.session.unsubscribe.failed" });
+        this.logger?.warn("Session unsubscribe failed during protocol shutdown", {
+          event: "lcode_protocol.session.unsubscribe.failed",
+        });
       }
     }
     return this.shutdownPromise;
@@ -365,10 +362,17 @@ export class LCodeProtocolAgentServer {
     }
     if (isNotification(message)) {
       if (message.method === lcodeProtocolNotifications.lspConfigChanged) {
-        void Promise.allSettled([this.runtimeResources.refreshLsp(), this.projectNativeServer.refreshLsp()]);
+        void Promise.allSettled([
+          this.runtimeResources.refreshLsp(),
+          this.projectNativeServer.refreshLsp(),
+        ]);
         return undefined;
       }
-      this.logger?.debug("LCode Protocol notification ignored", { event: "lcode_protocol.notification.ignored", method: message.method, module: "bootstrap.lcode_protocol" });
+      this.logger?.debug("LCode Protocol notification ignored", {
+        event: "lcode_protocol.notification.ignored",
+        method: message.method,
+        module: "bootstrap.lcode_protocol",
+      });
     }
     return undefined;
   }

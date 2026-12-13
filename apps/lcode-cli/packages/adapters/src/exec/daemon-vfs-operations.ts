@@ -1,5 +1,8 @@
 import type {
+  ExecutionBatchRequest,
+  ExecutionBatchResult,
   ExecutionDaemonStats,
+  ExecutionEnvOverlay,
   ExecutionOutlineRequest,
   ExecutionOutlineResult,
   ExecutionSymbolSearchRequest,
@@ -9,10 +12,114 @@ import type {
   ExecutionVfsGrepRequest,
   ExecutionVfsGrepResult,
 } from "@lcode/contracts";
+import type { NodeExecutionAdapterOptions } from "./execution-adapter-types.js";
+import { DEFAULT_TIMEOUT_MS } from "./execution-utils.js";
+import { toExecdEnv, toExecutionResultFromExecd } from "./daemon-execution-mapper.js";
 import type { ExecdClient } from "./execd-client.js";
+import type {
+  ExecdClientTransport,
+  ExecdLifecycleOwnerKind,
+  ManagedExecdHandle,
+} from "./execd-lifecycle.types.js";
+
+export function createStandaloneExecdHandle(params: {
+  client: ExecdClient;
+  workspaceKey: string;
+  ownerKind: ExecdLifecycleOwnerKind;
+  ownerId: string;
+  isProtected?: () => boolean;
+  hasUnsettledBackgroundTasks: () => boolean;
+}): ManagedExecdHandle {
+  return {
+    handleId: `standalone:${params.ownerId}`,
+    workspaceKey: params.workspaceKey,
+    ownerKind: params.ownerKind,
+    ownerId: params.ownerId,
+    leaseCount: () => 1,
+    isProtected: () => Boolean(params.isProtected?.()),
+    hasUnsettledWork: () =>
+      params.client.inspectSnapshot().inFlightRequests > 0 || params.hasUnsettledBackgroundTasks(),
+    inspectSnapshot: () => params.client.inspectSnapshot(),
+    trimCache: (trimParams, signal) => params.client.trimCache(trimParams, signal),
+    tryPark: (expected) =>
+      params.client.tryPark({
+        ...expected,
+        stillEligible: () =>
+          !params.isProtected?.() &&
+          !params.hasUnsettledBackgroundTasks() &&
+          (expected?.stillEligible?.() ?? true),
+      }),
+  };
+}
+
+export async function runBatchViaDaemon(
+  client: ExecdClientTransport,
+  request: ExecutionBatchRequest,
+  context: {
+    defaultWorkspaceRoot?: string;
+    outputRootDir: string;
+    network?: NodeExecutionAdapterOptions["network"];
+    platform: NodeJS.Platform;
+    processEnv: NodeJS.ProcessEnv;
+  },
+  options?: { signal?: AbortSignal },
+): Promise<ExecutionBatchResult | undefined> {
+  if (options?.signal?.aborted) return undefined;
+  const startedAt = new Date();
+  const env = request.env
+    ? toExecdEnv(
+        { command: { mode: "shell", command: "" }, env: request.env as ExecutionEnvOverlay },
+        {
+          network: context.network,
+          platform: context.platform,
+          processEnv: context.processEnv,
+        },
+      )
+    : undefined;
+  const response = await client.batch({
+    jobs: request.jobs.map((job) => ({
+      id: job.id,
+      command: job.command,
+      ...(job.cwd ? { cwd: job.cwd } : {}),
+      ...(job.after && job.after.length > 0 ? { after: job.after } : {}),
+      ...(job.timeoutMs !== undefined && job.timeoutMs > 0 ? { timeout_ms: job.timeoutMs } : {}),
+    })),
+    cwd: request.cwd,
+    workspaceRoot: request.workspaceRoot ?? context.defaultWorkspaceRoot,
+    extraReadRoots: [context.outputRootDir],
+    env,
+    defaultTimeoutMs:
+      request.defaultTimeoutMs !== undefined && request.defaultTimeoutMs > 0
+        ? request.defaultTimeoutMs
+        : DEFAULT_TIMEOUT_MS,
+    maxTotalInlineBytes: request.maxTotalInlineBytes,
+    failFast: request.failFast,
+    shellProgram: request.shellProgram,
+    shellDialect: request.shellDialect,
+    signal: options?.signal,
+  });
+  if (!response) return undefined;
+  return {
+    durationMs: response.durationMs,
+    results: response.results.map((entry) => ({
+      id: entry.id,
+      command: entry.command,
+      skipped: entry.skipped,
+      ...(entry.outcome
+        ? {
+            result: toExecutionResultFromExecd(
+              { command: { mode: "shell", command: entry.command } },
+              entry.outcome,
+              startedAt,
+            ),
+          }
+        : {}),
+    })),
+  };
+}
 
 export async function extractOutlineViaDaemon(
-  client: ExecdClient,
+  client: ExecdClientTransport,
   defaultWorkspaceRoot: string | undefined,
   request: ExecutionOutlineRequest,
   options?: { signal?: AbortSignal },
@@ -43,7 +150,7 @@ export async function extractOutlineViaDaemon(
 }
 
 export async function searchSymbolsViaDaemon(
-  client: ExecdClient,
+  client: ExecdClientTransport,
   defaultWorkspaceRoot: string | undefined,
   request: ExecutionSymbolSearchRequest,
   options?: { signal?: AbortSignal },
@@ -80,7 +187,7 @@ export async function searchSymbolsViaDaemon(
 }
 
 export async function vfsGlobViaDaemon(
-  client: ExecdClient,
+  client: ExecdClientTransport,
   request: ExecutionVfsGlobRequest,
   options?: { signal?: AbortSignal },
 ): Promise<ExecutionVfsGlobResult | undefined> {
@@ -97,7 +204,7 @@ export async function vfsGlobViaDaemon(
 }
 
 export async function vfsGrepViaDaemon(
-  client: ExecdClient,
+  client: ExecdClientTransport,
   request: ExecutionVfsGrepRequest,
   options?: { signal?: AbortSignal },
 ): Promise<ExecutionVfsGrepResult | undefined> {
@@ -123,7 +230,7 @@ export async function vfsGrepViaDaemon(
 }
 
 export async function getDaemonStatsViaDaemon(
-  client: ExecdClient,
+  client: ExecdClientTransport,
   options?: { signal?: AbortSignal },
 ): Promise<ExecutionDaemonStats | undefined> {
   const s = await client.stats(options?.signal);

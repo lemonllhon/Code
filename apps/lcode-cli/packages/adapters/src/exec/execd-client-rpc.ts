@@ -5,11 +5,25 @@ import type {
   ExecdOutlineResponse,
   ExecdServerFrame,
   ExecdStatsSnapshot,
-  ExecdVfsGrepEntry,
-  ExecdWorkspaceSymbolHit,
 } from "./execd-protocol.types.js";
-
+import type {
+  ExecdPongResponse,
+  ExecdSearchSymbolsResponse,
+  ExecdTrimCacheParams,
+  ExecdTrimCacheResponse,
+  ExecdVfsGlobResponse,
+  ExecdVfsGrepResponse,
+} from "./execd-lifecycle.types.js";
 import { isExecdOutcome } from "./execd-outcome.js";
+
+export type {
+  ExecdPongResponse,
+  ExecdSearchSymbolsResponse,
+  ExecdTrimCacheParams,
+  ExecdTrimCacheResponse,
+  ExecdVfsGlobResponse,
+  ExecdVfsGrepResponse,
+};
 
 export interface ExecdPendingEntry {
   onFrame: (frame: ExecdServerFrame) => void;
@@ -21,38 +35,9 @@ export interface ExecdUnaryTransport {
   readonly isUnavailable: () => boolean;
   readonly isRunning: () => boolean;
   readonly nextId: (prefix: string) => string;
-  readonly registerPending: (id: string, entry: ExecdPendingEntry) => void;
+  readonly registerPending: (id: string, entry: ExecdPendingEntry) => boolean;
   readonly deletePending: (id: string) => void;
   readonly sendFrame: (frame: ExecdClientRequest) => boolean;
-}
-
-export interface ExecdSearchSymbolsResponse {
-  durationMs: number;
-  scannedFiles: number;
-  truncated: boolean;
-  symbols: ExecdWorkspaceSymbolHit[];
-  errorCode?: string;
-  error?: string;
-}
-
-export interface ExecdVfsGlobResponse {
-  durationMs: number;
-  files: string[];
-  totalCandidates: number;
-  candidateLimited: boolean;
-  errorCode?: string;
-  error?: string;
-}
-
-export interface ExecdVfsGrepResponse {
-  durationMs: number;
-  files: string[];
-  entries: ExecdVfsGrepEntry[];
-  numMatches: number;
-  partialIo?: boolean;
-  candidateLimited: boolean;
-  errorCode?: string;
-  error?: string;
 }
 
 export async function callExecdUnary<T>(
@@ -91,23 +76,29 @@ export async function callExecdUnary<T>(
       resolve(val);
     };
 
-    transport.registerPending(id, {
-      cleanup,
-      onDisconnect: () => (options?.executionBatch ? unknown() : settle(undefined)),
-      onFrame: (frame) => {
-        if (frame.event === "protocol_error") {
-          if (options?.executionBatch) unknown();
-          else settle(undefined);
-          return;
-        }
-        const matched = matchFrame(frame);
-        if (matched !== undefined) {
-          settle(matched);
-        } else if (options?.executionBatch) {
-          unknown();
-        }
-      },
-    });
+    if (
+      !transport.registerPending(id, {
+        cleanup,
+        onDisconnect: () => (options?.executionBatch ? unknown() : settle(undefined)),
+        onFrame: (frame) => {
+          if (frame.event === "protocol_error") {
+            if (options?.executionBatch) unknown();
+            else settle(undefined);
+            return;
+          }
+          const matched = matchFrame(frame);
+          if (matched !== undefined) {
+            settle(matched);
+          } else if (options?.executionBatch) {
+            unknown();
+          }
+        },
+      })
+    ) {
+      cleanup();
+      resolve(undefined);
+      return;
+    }
 
     if (!transport.sendFrame(buildRequest(id))) {
       settle(undefined);
@@ -292,6 +283,8 @@ export function callExecdStats(
     { signal },
   );
 }
+
+export { callExecdPing, callExecdTrimCache } from "./execd-client-lifecycle-rpc.js";
 
 export function callExecdBatch(
   transport: ExecdUnaryTransport,

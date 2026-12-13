@@ -126,7 +126,8 @@ export function createScriptWorkflowAgentRuntime(input: {
     throw new Error(`Workflow child model must be provider-qualified: ${input.request.opts.model}`);
   }
   const modelSelection = requestedSelection ?? parentSelection;
-  return constructChildRuntimeWithPorts({
+  let ownedExecutionPort: import("@lcode/contracts").ExecutionPort | undefined;
+  const childRuntime = constructChildRuntimeWithPorts({
     sessionId: input.childSessionId,
     createPorts: () =>
       input.deps.runtime.createChildClientPorts({
@@ -169,6 +170,9 @@ export function createScriptWorkflowAgentRuntime(input: {
             input.childSessionId,
             clientPorts,
             input.skillPortOverride,
+            (port) => {
+              ownedExecutionPort = port;
+            },
           ),
           ...(input.workflowSubmitPort ? { workflowSubmitPort: input.workflowSubmitPort } : {}),
           ...(input.workflowSubmitPort && input.workflowSubmitSchema
@@ -200,6 +204,19 @@ export function createScriptWorkflowAgentRuntime(input: {
     logger: input.deps.logger,
     traceContext: input.traceContext,
   });
+  if (ownedExecutionPort) {
+    const owned = ownedExecutionPort;
+    const baseClose = childRuntime.closeBrowserSession.bind(childRuntime);
+    let closedExec: Promise<void> | undefined;
+    childRuntime.closeBrowserSession = async () => {
+      try {
+        await baseClose();
+      } finally {
+        await (closedExec ??= Promise.resolve().then(() => owned.close?.()));
+      }
+    };
+  }
+  return childRuntime;
 }
 
 function createRuntimeDeps(
@@ -208,6 +225,7 @@ function createRuntimeDeps(
   childSessionId: SessionId,
   clientPorts: ClientFacingPorts,
   skillPortOverride?: SkillPort,
+  onOwnedExecutionPort?: (port: import("@lcode/contracts").ExecutionPort) => void,
 ): ConstructorParameters<typeof AgentRuntime>[2] {
   return {
     agentTelemetry: deps.agentTelemetry,
@@ -245,17 +263,25 @@ function createRuntimeDeps(
     eventStore: deps.runtime.getSessionEventStore(),
     executionPort:
       deps.appOptions.executionPort ??
-      createDaemonExecutionAdapter({
-        onToolExecResource: deps.appOptions.onToolExecResource,
-        network: {
-          httpProxy: deps.configResult.config.network.httpProxy,
-          noProxy: deps.configResult.config.network.noProxy,
-          caCertFile: deps.configResult.config.network.caCertFile,
-        },
-        outputRootDir: join(deps.storageRoot, "cli", "exec"),
-        processEnv: deps.appOptions.env ?? process.env,
-        workspaceRoot: deps.workingDirectory,
-      }),
+      (() => {
+        const created = createDaemonExecutionAdapter({
+          execdLeasePool: deps.appOptions.execdLeasePool,
+          onToolExecResource: deps.appOptions.onToolExecResource,
+          network: {
+            httpProxy: deps.configResult.config.network.httpProxy,
+            noProxy: deps.configResult.config.network.noProxy,
+            caCertFile: deps.configResult.config.network.caCertFile,
+          },
+          outputRootDir: join(deps.storageRoot, "cli", "exec"),
+          ownerId: childSessionId,
+          ownerKind: "workflow",
+          processEnv: deps.appOptions.env ?? process.env,
+          workspaceIdentity: deps.runtimeConfig.workspaceIdentity,
+          workspaceRoot: deps.workingDirectory,
+        });
+        onOwnedExecutionPort?.(created);
+        return created;
+      })(),
     // 新建 adapter 会丢失主会话已登记的治理根；script/DWF child 必须共享同一写入边界。
     fileSystemPort: deps.fileSystemPort,
     httpClientPort:

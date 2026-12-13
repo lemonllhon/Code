@@ -3,6 +3,8 @@ use std::collections::HashMap;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const DEFAULT_ORPHAN_DRAIN_MS: u64 = 150;
+pub const CAPABILITY_TRIM_CACHE: &str = "trim_cache";
+pub const CAPABILITY_TRY_PARK: &str = "try_park";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -204,6 +206,22 @@ pub enum ClientRequest {
     PromoteBackground {
         target_id: String,
     },
+    TrimCache {
+        id: String,
+        #[serde(default)]
+        target_file_bytes: usize,
+        #[serde(default)]
+        drop_trees: bool,
+        #[serde(default)]
+        drop_outlines: bool,
+        #[serde(default)]
+        stop_watchers: bool,
+    },
+    TryPark {
+        id: String,
+        #[serde(default)]
+        allow_lingering_pipes: bool,
+    },
     Shutdown {
         id: String,
     },
@@ -352,6 +370,12 @@ pub enum ServerFrame {
         cache_bytes: usize,
         #[serde(default)]
         max_cache_bytes: usize,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        capabilities: Vec<String>,
+        #[serde(default)]
+        active_works: u32,
+        #[serde(default)]
+        lingering_pipe_readers: u32,
     },
     Started {
         id: String,
@@ -432,6 +456,25 @@ pub enum ServerFrame {
     InvalidateAck {
         id: String,
         generation: u64,
+    },
+    TrimCacheCompleted {
+        id: String,
+        freed_file_bytes: usize,
+        remaining_file_bytes: usize,
+        remaining_trees: usize,
+        remaining_outlines: usize,
+        active_watchers: usize,
+        generation: u64,
+    },
+    ParkResult {
+        id: String,
+        accepted: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+        active_works: u32,
+        lingering_pipe_readers: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stats: Option<DaemonStatsSnapshot>,
     },
     ShutdownAck {
         id: String,

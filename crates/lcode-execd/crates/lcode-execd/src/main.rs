@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,13 +14,13 @@ use execd_builtins::{
     try_execute_shell_builtin, try_execute_shell_builtin_or_hybrid_with_extra_roots, HybridAttempt,
 };
 use execd_os::{
-    build_merged_env, make_spawn_error_outcome, run_external_process, CancelToken, OsSpawnRequest,
-    PromoteToken, DEFAULT_MAX_INLINE_BYTES,
+    active_pipe_thread_count, build_merged_env, make_spawn_error_outcome, run_external_process,
+    CancelToken, OsSpawnRequest, PromoteToken, DEFAULT_MAX_INLINE_BYTES,
 };
 use execd_protocol::{
     BatchJobResult, BatchJobSpec, ClientRequest, CommandSpec, DaemonStatsSnapshot, EnvOverlay,
-    ExecOutcome, ExecStatus, OutputLimitSpec, ServerFrame, StreamOutcome, DEFAULT_ORPHAN_DRAIN_MS,
-    PROTOCOL_VERSION,
+    ExecOutcome, ExecStatus, OutputLimitSpec, ServerFrame, StreamOutcome, CAPABILITY_TRIM_CACHE,
+    CAPABILITY_TRY_PARK, DEFAULT_ORPHAN_DRAIN_MS, PROTOCOL_VERSION,
 };
 use execd_vfs::{resolve_scoped_path, resolve_unscoped_path, PathAccess, WorkspaceCache};
 use parking_lot::Mutex;
@@ -113,6 +113,40 @@ struct ActiveRegistry {
     entries: Mutex<HashMap<String, ActiveEntry>>,
 }
 
+/// 统一追踪所有已准入但尚未写回完成帧的工作（覆盖 Outline、VFS 搜索、单命令与 DAG 批次）。
+struct WorkTracker {
+    active_works: AtomicU32,
+}
+
+struct WorkGuard {
+    tracker: Arc<WorkTracker>,
+}
+
+impl WorkTracker {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            active_works: AtomicU32::new(0),
+        })
+    }
+
+    fn acquire(self: &Arc<Self>) -> WorkGuard {
+        self.active_works.fetch_add(1, Ordering::AcqRel);
+        WorkGuard {
+            tracker: Arc::clone(self),
+        }
+    }
+
+    fn count(&self) -> u32 {
+        self.active_works.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for WorkGuard {
+    fn drop(&mut self) {
+        self.tracker.active_works.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 impl ActiveRegistry {
     fn new() -> Arc<Self> {
         Arc::new(Self {
@@ -174,11 +208,14 @@ fn main() {
         .expect("failed to initialize tokio runtime");
 
     rt.block_on(run_daemon_loop());
+    rt.shutdown_timeout(Duration::from_millis(200));
 }
 
 async fn run_daemon_loop() {
     let writer = FrameWriter::new();
     let registry = ActiveRegistry::new();
+    let work_tracker = WorkTracker::new();
+    let mut clean_parked = false;
 
     let stdin = io::stdin();
     let reader = io::BufReader::new(stdin);
@@ -214,6 +251,12 @@ async fn run_daemon_loop() {
                     cache_generation: cache.generation(),
                     cache_bytes: cache.total_bytes(),
                     max_cache_bytes: cache.max_bytes(),
+                    capabilities: vec![
+                        CAPABILITY_TRIM_CACHE.to_string(),
+                        CAPABILITY_TRY_PARK.to_string(),
+                    ],
+                    active_works: work_tracker.count(),
+                    lingering_pipe_readers: active_pipe_thread_count(),
                 });
             }
             ClientRequest::Stats { id } => {
@@ -227,6 +270,70 @@ async fn run_daemon_loop() {
                 let generation = WorkspaceCache::global().invalidate_paths(&path_bufs);
                 writer.send(&ServerFrame::InvalidateAck { id, generation });
             }
+            ClientRequest::TrimCache {
+                id,
+                target_file_bytes,
+                drop_trees,
+                drop_outlines,
+                stop_watchers,
+            } => {
+                let summary = WorkspaceCache::global().trim_cache(
+                    target_file_bytes,
+                    drop_trees,
+                    drop_outlines,
+                    stop_watchers,
+                );
+                writer.send(&ServerFrame::TrimCacheCompleted {
+                    id,
+                    freed_file_bytes: summary.freed_file_bytes,
+                    remaining_file_bytes: summary.remaining_file_bytes,
+                    remaining_trees: summary.remaining_trees,
+                    remaining_outlines: summary.remaining_outlines,
+                    active_watchers: summary.active_watchers,
+                    generation: summary.generation,
+                });
+            }
+            ClientRequest::TryPark {
+                id,
+                allow_lingering_pipes,
+            } => {
+                let active_works = work_tracker.count();
+                let lingering_pipe_readers = active_pipe_thread_count();
+                if active_works > 0 {
+                    writer.send(&ServerFrame::ParkResult {
+                        id,
+                        accepted: false,
+                        reason: Some("active_works".to_string()),
+                        active_works,
+                        lingering_pipe_readers,
+                        stats: None,
+                    });
+                    continue;
+                }
+                if lingering_pipe_readers > 0 && !allow_lingering_pipes {
+                    writer.send(&ServerFrame::ParkResult {
+                        id,
+                        accepted: false,
+                        reason: Some("lingering_pipe_readers".to_string()),
+                        active_works: 0,
+                        lingering_pipe_readers,
+                        stats: None,
+                    });
+                    continue;
+                }
+                WorkspaceCache::global().shutdown_watchers();
+                let stats = build_daemon_stats_snapshot();
+                writer.send(&ServerFrame::ParkResult {
+                    id,
+                    accepted: true,
+                    reason: None,
+                    active_works: 0,
+                    lingering_pipe_readers,
+                    stats: Some(stats),
+                });
+                clean_parked = true;
+                break;
+            }
             ClientRequest::Cancel { target_id } => {
                 registry.cancel(&target_id);
             }
@@ -235,6 +342,7 @@ async fn run_daemon_loop() {
             }
             ClientRequest::Shutdown { id } => {
                 registry.cancel_all();
+                WorkspaceCache::global().shutdown_watchers();
                 writer.send(&ServerFrame::ShutdownAck { id });
                 break;
             }
@@ -245,8 +353,10 @@ async fn run_daemon_loop() {
                 max_symbols,
             } => {
                 METRICS.outline_runs.fetch_add(1, Ordering::Relaxed);
+                let work_guard = work_tracker.acquire();
                 let w = writer.clone();
                 tokio::task::spawn_blocking(move || {
+                    let _work_guard = work_guard;
                     let started = Instant::now();
                     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
                     let fence = workspace_root.as_deref().map(Path::new);
@@ -288,10 +398,12 @@ async fn run_daemon_loop() {
                 max_symbols,
             } => {
                 METRICS.symbol_search_runs.fetch_add(1, Ordering::Relaxed);
+                let work_guard = work_tracker.acquire();
                 let (cancel, _promote) = registry.register(&id);
                 let reg = Arc::clone(&registry);
                 let w = writer.clone();
                 tokio::task::spawn_blocking(move || {
+                    let _work_guard = work_guard;
                     let started = Instant::now();
                     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
                     let fence = workspace_root.as_deref().map(Path::new);
@@ -348,10 +460,12 @@ async fn run_daemon_loop() {
                 max_candidates,
             } => {
                 METRICS.vfs_glob_runs.fetch_add(1, Ordering::Relaxed);
+                let work_guard = work_tracker.acquire();
                 let (cancel, _promote) = registry.register(&id);
                 let reg = Arc::clone(&registry);
                 let w = writer.clone();
                 tokio::task::spawn_blocking(move || {
+                    let _work_guard = work_guard;
                     let started = Instant::now();
                     let out = execute_vfs_glob(
                         WorkspaceCache::global(),
@@ -388,10 +502,12 @@ async fn run_daemon_loop() {
                 max_candidates,
             } => {
                 METRICS.vfs_grep_runs.fetch_add(1, Ordering::Relaxed);
+                let work_guard = work_tracker.acquire();
                 let (cancel, _promote) = registry.register(&id);
                 let reg = Arc::clone(&registry);
                 let w = writer.clone();
                 tokio::task::spawn_blocking(move || {
+                    let _work_guard = work_guard;
                     let started = Instant::now();
                     let out = execute_vfs_grep(
                         WorkspaceCache::global(),
@@ -439,10 +555,12 @@ async fn run_daemon_loop() {
                 builtin_only,
                 kill_descendants_on_exit,
             } => {
+                let work_guard = work_tracker.acquire();
                 let (cancel, promote) = registry.register(&id);
                 let reg = Arc::clone(&registry);
                 let w = writer.clone();
                 tokio::task::spawn_blocking(move || {
+                    let _work_guard = work_guard;
                     let outcome_opt = execute_single_request(
                         &id,
                         command,
@@ -481,10 +599,12 @@ async fn run_daemon_loop() {
                 shell_dialect,
             } => {
                 METRICS.batch_runs.fetch_add(1, Ordering::Relaxed);
+                let work_guard = work_tracker.acquire();
                 let (cancel, _promote) = registry.register(&id);
                 let reg = Arc::clone(&registry);
                 let w = writer.clone();
                 tokio::spawn(async move {
+                    let _work_guard = work_guard;
                     let started = Instant::now();
                     let results = execute_dag_batch(
                         jobs,
@@ -512,7 +632,10 @@ async fn run_daemon_loop() {
     }
 
     // Parent stdin closed -> immediately destroy all active process trees and exit!
-    registry.cancel_all();
+    if !clean_parked {
+        registry.cancel_all();
+        WorkspaceCache::global().shutdown_watchers();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

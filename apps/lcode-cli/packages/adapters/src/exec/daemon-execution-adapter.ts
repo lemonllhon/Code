@@ -27,6 +27,12 @@ import type { NodeExecutionAdapterOptions } from "./execution-adapter-types.js";
 import { createNodeExecutionAdapter } from "./node-execution-adapter.js";
 import { resolveExecdBinaryPath } from "./execd-binary-resolver.js";
 import { ExecdClient } from "./execd-client.js";
+import type {
+  ExecdClientTransport,
+  ExecdLifecycleOwnerKind,
+  ManagedExecdHandle,
+} from "./execd-lifecycle.types.js";
+import type { ExecdLeasePool } from "./execd-lease-pool.js";
 import { DaemonBackgroundLifecycleManager } from "./daemon-background-lifecycle.js";
 import {
   toExecdCommand,
@@ -35,8 +41,10 @@ import {
   toExecutionResultFromExecd,
 } from "./daemon-execution-mapper.js";
 import {
+  createStandaloneExecdHandle,
   extractOutlineViaDaemon,
   getDaemonStatsViaDaemon,
+  runBatchViaDaemon,
   searchSymbolsViaDaemon,
   vfsGlobViaDaemon,
   vfsGrepViaDaemon,
@@ -46,12 +54,19 @@ export interface DaemonExecutionAdapterOptions extends NodeExecutionAdapterOptio
   execdBinaryPath?: string;
   fallbackPort?: ExecutionPort;
   workspaceRoot?: string;
+  workspaceIdentity?: string;
   allowDevRepoFallback?: boolean;
+  execdLeasePool?: ExecdLeasePool;
+  ownerKind?: ExecdLifecycleOwnerKind;
+  ownerId?: string;
+  isolatedExecd?: boolean;
+  isLifecycleProtected?: () => boolean;
 }
 
 export class DaemonExecutionAdapter implements ExecutionPort {
   private readonly fallback: ExecutionPort;
-  private readonly client: ExecdClient | undefined;
+  private readonly client: ExecdClientTransport | undefined;
+  private readonly standaloneHandle: ManagedExecdHandle | undefined;
   private readonly lifecycleManager: DaemonBackgroundLifecycleManager | undefined;
   private readonly outputRootDir: string;
   private readonly platform: NodeJS.Platform;
@@ -77,7 +92,31 @@ export class DaemonExecutionAdapter implements ExecutionPort {
         platform: this.platform,
         processEnv: this.processEnv,
       });
-      this.client = new ExecdClient(binaryPath, daemonBaseEnv);
+      const workspaceKey =
+        options.workspaceIdentity?.trim() || options.workspaceRoot || "__default__";
+      if (options.execdLeasePool) {
+        this.client = options.execdLeasePool.acquireLease({
+          workspaceKey,
+          binaryPath,
+          spawnEnv: daemonBaseEnv,
+          ownerKind: options.ownerKind,
+          ownerId: options.ownerId,
+          isolated: options.isolatedExecd,
+          isProtected: options.isLifecycleProtected,
+          hasUnsettledBackgroundTasks: () => this.hasUnsettledBackgroundTasks(),
+        });
+      } else {
+        const directClient = new ExecdClient(binaryPath, daemonBaseEnv);
+        this.client = directClient;
+        this.standaloneHandle = createStandaloneExecdHandle({
+          client: directClient,
+          workspaceKey,
+          ownerKind: options.ownerKind ?? "standalone",
+          ownerId: options.ownerId ?? workspaceKey,
+          isProtected: options.isLifecycleProtected,
+          hasUnsettledBackgroundTasks: () => this.hasUnsettledBackgroundTasks(),
+        });
+      }
       this.lifecycleManager = new DaemonBackgroundLifecycleManager(
         this.client,
         this.outputRootDir,
@@ -87,6 +126,14 @@ export class DaemonExecutionAdapter implements ExecutionPort {
         options,
       );
     }
+  }
+
+  hasUnsettledBackgroundTasks(): boolean {
+    return this.lifecycleManager?.hasUnsettledTasks() ?? false;
+  }
+
+  getStandaloneManagedHandle(): ManagedExecdHandle | undefined {
+    return this.standaloneHandle;
   }
 
   async run(
@@ -185,62 +232,23 @@ export class DaemonExecutionAdapter implements ExecutionPort {
     await this.client.invalidate(paths);
   }
 
-  async runBatch(
+  runBatch(
     request: ExecutionBatchRequest,
     options?: { signal?: AbortSignal },
   ): Promise<ExecutionBatchResult | undefined> {
-    if (!this.client || options?.signal?.aborted) return undefined;
-    const startedAt = new Date();
-    const env = request.env
-      ? toExecdEnv(
-          { command: { mode: "shell", command: "" }, env: request.env },
-          {
-            network: this.options.network,
-            platform: this.platform,
-            processEnv: this.processEnv,
-          },
-        )
-      : undefined;
-    const response = await this.client.batch({
-      jobs: request.jobs.map((job) => ({
-        id: job.id,
-        command: job.command,
-        ...(job.cwd ? { cwd: job.cwd } : {}),
-        ...(job.after && job.after.length > 0 ? { after: job.after } : {}),
-        ...(job.timeoutMs !== undefined && job.timeoutMs > 0 ? { timeout_ms: job.timeoutMs } : {}),
-      })),
-      cwd: request.cwd,
-      workspaceRoot: request.workspaceRoot ?? this.workspaceRoot,
-      extraReadRoots: [this.outputRootDir],
-      env,
-      defaultTimeoutMs:
-        request.defaultTimeoutMs !== undefined && request.defaultTimeoutMs > 0
-          ? request.defaultTimeoutMs
-          : DEFAULT_TIMEOUT_MS,
-      maxTotalInlineBytes: request.maxTotalInlineBytes,
-      failFast: request.failFast,
-      shellProgram: request.shellProgram,
-      shellDialect: request.shellDialect,
-      signal: options?.signal,
-    });
-    if (!response) return undefined;
-    return {
-      durationMs: response.durationMs,
-      results: response.results.map((entry) => ({
-        id: entry.id,
-        command: entry.command,
-        skipped: entry.skipped,
-        ...(entry.outcome
-          ? {
-              result: toExecutionResultFromExecd(
-                { command: { mode: "shell", command: entry.command } },
-                entry.outcome,
-                startedAt,
-              ),
-            }
-          : {}),
-      })),
-    };
+    if (!this.client) return Promise.resolve(undefined);
+    return runBatchViaDaemon(
+      this.client,
+      request,
+      {
+        defaultWorkspaceRoot: this.workspaceRoot,
+        outputRootDir: this.outputRootDir,
+        network: this.options.network,
+        platform: this.platform,
+        processEnv: this.processEnv,
+      },
+      options,
+    );
   }
 
   extractOutline(

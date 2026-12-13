@@ -124,6 +124,19 @@ export type ExecdClientRequest =
       target_id: string;
     }
   | {
+      op: "trim_cache";
+      id: string;
+      target_file_bytes: number;
+      drop_trees?: boolean;
+      drop_outlines?: boolean;
+      stop_watchers?: boolean;
+    }
+  | {
+      op: "try_park";
+      id: string;
+      allow_lingering_pipes?: boolean;
+    }
+  | {
       op: "shutdown";
       id: string;
     };
@@ -227,6 +240,9 @@ export type ExecdServerFrame =
       cache_generation: number;
       cache_bytes: number;
       max_cache_bytes?: number;
+      capabilities?: string[];
+      active_works?: number;
+      lingering_pipe_readers?: number;
     }
   | {
       event: "started";
@@ -310,6 +326,25 @@ export type ExecdServerFrame =
       generation: number;
     }
   | {
+      event: "trim_cache_completed";
+      id: string;
+      freed_file_bytes: number;
+      remaining_file_bytes: number;
+      remaining_trees: number;
+      remaining_outlines: number;
+      active_watchers: number;
+      generation: number;
+    }
+  | {
+      event: "park_result";
+      id: string;
+      accepted: boolean;
+      reason?: string;
+      active_works: number;
+      lingering_pipe_readers: number;
+      stats?: ExecdStatsSnapshot;
+    }
+  | {
       event: "shutdown_ack";
       id: string;
     }
@@ -319,66 +354,15 @@ export type ExecdServerFrame =
       message: string;
     };
 
-export interface ExecdRunParams {
-  command: ExecdCommandSpec;
-  cwd?: string;
-  workspaceRoot?: string;
-  extraReadRoots?: readonly string[];
-  env?: ExecdEnvOverlay;
-  stdinB64?: string;
-  timeoutMs?: number;
-  outputLimit?: ExecdOutputLimitSpec;
-  forceExternal?: boolean;
-  builtinOnly?: boolean;
-  killDescendantsOnExit?: boolean;
-  signal?: AbortSignal;
-  onStarted?: (pid?: number) => void;
-  onProgress?: (progress: {
-    elapsedMs: number;
-    pid?: number;
-    stdoutBytes: number;
-    stderrBytes: number;
-    stdoutTail: string;
-    stderrTail: string;
-  }) => void;
-}
-
 export type ExecdRunResponse =
   | { kind: "completed"; outcome: ExecdOutcome }
   | { kind: "outcome_unknown"; requestId: string }
   | { kind: "fallback_external" };
 
-export interface ManagedExecdRun {
-  readonly id: string;
-  readonly completion: Promise<ExecdRunResponse | undefined>;
-  promoteBackground: () => void;
-  cancel: () => void;
-  detachAbort: () => void;
-}
-
-export interface ExecdBatchParams {
-  jobs: ExecdBatchJobSpec[];
-  cwd?: string;
-  workspaceRoot?: string;
-  extraReadRoots?: readonly string[];
-  env?: ExecdEnvOverlay;
-  defaultTimeoutMs?: number;
-  maxTotalInlineBytes?: number;
-  failFast?: boolean;
-  shellProgram?: string;
-  shellDialect?: string;
-  signal?: AbortSignal;
-}
-
-export interface ExecdBatchResponse {
-  durationMs: number;
-  results: ExecdBatchJobResult[];
-}
-
-export interface ExecdOutlineResponse {
-  durationMs: number;
-  language: string;
-  totalLines: number;
-  symbols: ExecdOutlineSymbol[];
-  error?: string;
-}
+export type {
+  ExecdBatchParams,
+  ExecdBatchResponse,
+  ExecdOutlineResponse,
+  ExecdRunParams,
+  ManagedExecdRun,
+} from "./execd-lifecycle.types.js";

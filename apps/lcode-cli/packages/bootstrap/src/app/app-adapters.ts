@@ -122,6 +122,8 @@ export async function createAppAdapters(
   const baseExecutionPort =
     options.executionPort ??
     createDaemonExecutionAdapter({
+      execdLeasePool: options.execdLeasePool,
+      isLifecycleProtected: options.isExecdLifecycleProtected,
       onToolExecResource: options.onToolExecResource,
       network: {
         httpProxy: configResult.config.network.httpProxy,
@@ -129,7 +131,10 @@ export async function createAppAdapters(
         caCertFile: configResult.config.network.caCertFile,
       },
       outputRootDir: join(storageRoot, "cli", "exec"),
+      ownerId: startup.sessionId,
+      ownerKind: "session",
       processEnv: options.env ?? process.env,
+      workspaceIdentity: runtimeConfig.workspaceIdentity,
       workspaceRoot: workingDirectory,
     });
   const nodeExecutionPort = ownedLsp

@@ -129,6 +129,10 @@ export interface LCodeAppOptions {
   officialPluginRoots?: string[];
   pluginStorageRoot?: string;
   executionPort?: ExecutionPort;
+  /** 进程级共享 lcode-execd 租约池；按 (workspaceKey, binaryPath, spawnEnv) 分桶共享并在会话关闭时按租约隔离释放。 */
+  execdLeasePool?: import("@lcode/adapters/exec").ExecdLeasePool;
+  /** 当前会话是否存在阻塞 lcode-execd 深度收缩/休眠的活跃回合、交互或后台工作。 */
+  isExecdLifecycleProtected?: () => boolean;
   /** Host 私有认证解析，不进入模型工具参数或会话事件。 */
   resolveGitCredential?: import("./git-credential-execution.js").GitCredentialResolver;
   /**

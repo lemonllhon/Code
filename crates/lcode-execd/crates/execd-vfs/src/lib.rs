@@ -59,6 +59,16 @@ pub struct TreeFileRecord {
     pub size: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrimCacheSummary {
+    pub freed_file_bytes: usize,
+    pub remaining_file_bytes: usize,
+    pub remaining_trees: usize,
+    pub remaining_outlines: usize,
+    pub active_watchers: usize,
+    pub generation: u64,
+}
+
 pub fn resolve_cache_budget(
     no_cache_env: Option<&str>,
     cache_mb_env: Option<&str>,
@@ -453,6 +463,98 @@ impl WorkspaceCache {
         self.tree_epoch.fetch_add(1, Ordering::AcqRel) + 1
     }
 
+    /// 分级弹性缓存瘦身：支持仅按 LRU 剥离冷文件字节而保留目录树与 AST 符号骨架（L1），
+    /// 或进一步卸载 OS 递归文件监听并清空目录树（L2）。当卸载 watcher 时强制同步清空目录树以防失监脏读。
+    pub fn trim_cache(
+        &self,
+        target_file_bytes: usize,
+        drop_trees: bool,
+        drop_outlines: bool,
+        stop_watchers: bool,
+    ) -> TrimCacheSummary {
+        let mut roots_to_unwatch = Vec::new();
+        let summary = {
+            let mut store = self.store.write();
+            let before_bytes = store.total_bytes;
+            if target_file_bytes == 0 {
+                store.files.clear();
+                store.files.shrink_to_fit();
+                store.total_bytes = 0;
+            } else if store.total_bytes > target_file_bytes {
+                let mut entries_by_age: Vec<(u64, PathBuf)> = store
+                    .files
+                    .iter()
+                    .map(|(k, v)| (v.last_access_tick.load(Ordering::Relaxed), k.clone()))
+                    .collect();
+                entries_by_age.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+                for (_, key) in entries_by_age {
+                    if store.total_bytes <= target_file_bytes {
+                        break;
+                    }
+                    if let Some(removed) = store.files.remove(&key) {
+                        store.total_bytes = store.total_bytes.saturating_sub(removed.bytes.len());
+                    }
+                }
+                if store.files.capacity() > store.files.len().saturating_mul(2) + 64 {
+                    store.files.shrink_to_fit();
+                }
+            }
+
+            if stop_watchers {
+                roots_to_unwatch.extend(store.watched_roots.drain());
+            }
+            if drop_trees || stop_watchers {
+                store.trees.clear();
+                store.trees.shrink_to_fit();
+                self.tree_epoch.fetch_add(1, Ordering::AcqRel);
+            }
+            if drop_outlines {
+                store.outlines.clear();
+                store.outlines.shrink_to_fit();
+            }
+
+            let freed_file_bytes = before_bytes.saturating_sub(store.total_bytes);
+            let generation = if freed_file_bytes > 0 || drop_trees || stop_watchers || drop_outlines
+            {
+                self.generation.fetch_add(1, Ordering::AcqRel) + 1
+            } else {
+                self.generation.load(Ordering::Acquire)
+            };
+            TrimCacheSummary {
+                freed_file_bytes,
+                remaining_file_bytes: store.total_bytes,
+                remaining_trees: store.trees.len(),
+                remaining_outlines: store.outlines.len(),
+                active_watchers: store.watched_roots.len(),
+                generation,
+            }
+        };
+
+        if !roots_to_unwatch.is_empty() {
+            let mut watcher_guard = self.watcher.lock();
+            if let Some(w) = watcher_guard.as_mut() {
+                for root in &roots_to_unwatch {
+                    let _ = w.unwatch(root);
+                }
+            }
+        }
+        if summary.freed_file_bytes > 0 || drop_trees || drop_outlines {
+            reclaim_allocator_heap();
+        }
+        summary
+    }
+
+    /// 休眠或退出前释放全部 OS 递归文件监听器，确保后台监听线程即时收口。
+    pub fn shutdown_watchers(&self) {
+        {
+            let mut store = self.store.write();
+            store.watched_roots.clear();
+            store.trees.clear();
+            self.tree_epoch.fetch_add(1, Ordering::AcqRel);
+        }
+        *self.watcher.lock() = None;
+    }
+
     pub fn read_file_bytes(&self, path: &Path) -> Result<Arc<[u8]>, String> {
         self.read_file_bytes_io(path)
             .map_err(|error| format!("{}: {}", path.display(), error))
@@ -838,6 +940,28 @@ fn evict_until_fits(store: &mut CacheStore, needed: usize) {
             }
         } else {
             break;
+        }
+    }
+}
+
+fn reclaim_allocator_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        let _ = libc::malloc_trim(0);
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetProcessHeap() -> *mut std::ffi::c_void;
+            fn HeapCompact(h_heap: *mut std::ffi::c_void, dw_flags: u32) -> usize;
+        }
+        // SAFETY: Compacting the default process heap with flags=0 is thread-safe by Win32 contract.
+        unsafe {
+            let heap = GetProcessHeap();
+            if !heap.is_null() {
+                let _ = HeapCompact(heap, 0);
+            }
         }
     }
 }
@@ -1335,5 +1459,52 @@ mod tests {
         assert!(matches!(blocked, Err(ScopeError::OutsideWorkspace(_))));
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn trim_cache_preserves_trees_and_outlines_in_l1_and_unwatches_in_l2() {
+        let dir = std::env::temp_dir().join(format!("execd_vfs_trim_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let f1 = dir.join("old.ts");
+        let f2 = dir.join("hot.ts");
+        fs::write(&f1, vec![b'a'; 4096]).unwrap();
+        fs::write(&f2, vec![b'b'; 4096]).unwrap();
+
+        let cache = WorkspaceCache::new(8 * 1024 * 1024, true);
+        let _ = cache.walk_file_records(&dir, true, true).unwrap();
+        let _ = cache.read_file_bytes(&f1).unwrap();
+        let _ = cache.read_file_bytes(&f2).unwrap();
+        let (key, mtime, size) = cache.file_stamp(&f2).unwrap();
+        cache.put_outline(
+            key.clone(),
+            mtime,
+            size,
+            CachedOutlineSnapshot {
+                language: "typescript".to_string(),
+                total_lines: 1,
+                symbols: Arc::from(Vec::new()),
+            },
+        );
+
+        // L1 Soft-Trim: trim files down to 4096 bytes -> evicts oldest `old.ts`, keeps `hot.ts`, trees, outlines, and watchers
+        let l1 = cache.trim_cache(4096, false, false, false);
+        assert_eq!(l1.freed_file_bytes, 4096);
+        assert_eq!(l1.remaining_file_bytes, 4096);
+        assert_eq!(l1.remaining_trees, 1);
+        assert_eq!(l1.remaining_outlines, 1);
+        assert!(cache.has_fresh_cached_tree(&dir, true, true));
+        assert!(cache.get_outline(&key, mtime, size).is_some());
+
+        // L2 Quiesce: target_file_bytes=0 + stop_watchers=true -> also drops trees so unwatched trees cannot go stale, keeps outlines
+        let l2 = cache.trim_cache(0, true, false, true);
+        assert_eq!(l2.freed_file_bytes, 4096);
+        assert_eq!(l2.remaining_file_bytes, 0);
+        assert_eq!(l2.remaining_trees, 0);
+        assert_eq!(l2.active_watchers, 0);
+        assert_eq!(l2.remaining_outlines, 1);
+        assert!(!cache.has_fresh_cached_tree(&dir, true, true));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -465,3 +465,176 @@ fn daemon_ipc_end_to_end_ping_builtin_invalidate_outline_dag_and_cancel() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn daemon_ipc_trim_cache_and_atomic_try_park_rejects_active_work_then_exits_when_idle() {
+    let dir = std::env::temp_dir().join(format!("lcode-execd-park-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let sample_ts = dir.join("park_mod.ts");
+    fs::write(&sample_ts, "export function alpha(): number { return 7; }\n").unwrap();
+
+    let mut daemon = DaemonHarness::spawn();
+
+    // 1. Pong advertises trim_cache + try_park capabilities
+    daemon.send(&ClientRequest::Ping {
+        id: "ping_caps".to_string(),
+    });
+    match daemon.recv() {
+        ServerFrame::Pong {
+            id,
+            capabilities,
+            active_works,
+            ..
+        } => {
+            assert_eq!(id, "ping_caps");
+            assert!(capabilities.iter().any(|c| c == "trim_cache"));
+            assert!(capabilities.iter().any(|c| c == "try_park"));
+            assert_eq!(active_works, 0);
+        }
+        other => panic!("expected Pong, got {:?}", other),
+    }
+
+    // Warm VFS files, tree, and outline
+    daemon.send(&ClientRequest::VfsGlob {
+        id: "warm_glob".to_string(),
+        path: dir.to_string_lossy().into_owned(),
+        patterns: vec!["*.ts".to_string()],
+        max_candidates: Some(50),
+    });
+    let _ = daemon.recv_until_id(
+        |f| matches!(f, ServerFrame::VfsGlobCompleted { id, .. } if id == "warm_glob"),
+    );
+    daemon.send(&ClientRequest::ExecRun {
+        id: "warm_cat".to_string(),
+        command: CommandSpec::Shell {
+            command: "cat park_mod.ts".to_string(),
+            shell_program: None,
+            shell_dialect: None,
+            capture_cwd: false,
+            external_prelude: None,
+            login_shell: false,
+        },
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        extra_read_roots: Vec::new(),
+        env: None,
+        stdin_b64: None,
+        timeout_ms: Some(5_000),
+        output_limit: None,
+        force_external: false,
+        builtin_only: true,
+        kill_descendants_on_exit: None,
+    });
+    let _ = daemon
+        .recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "warm_cat"));
+    daemon.send(&ClientRequest::Outline {
+        id: "warm_out".to_string(),
+        path: sample_ts.to_string_lossy().into_owned(),
+        workspace_root: Some(dir.to_string_lossy().into_owned()),
+        max_symbols: Some(50),
+    });
+    let _ = daemon.recv_until_id(
+        |f| matches!(f, ServerFrame::OutlineCompleted { id, .. } if id == "warm_out"),
+    );
+
+    // 2. TrimCache L1 strips file bytes while retaining trees & outlines
+    daemon.send(&ClientRequest::TrimCache {
+        id: "trim_l1".to_string(),
+        target_file_bytes: 0,
+        drop_trees: false,
+        drop_outlines: false,
+        stop_watchers: false,
+    });
+    if let ServerFrame::TrimCacheCompleted {
+        freed_file_bytes,
+        remaining_file_bytes,
+        remaining_trees,
+        remaining_outlines,
+        ..
+    } = daemon.recv_until_id(
+        |f| matches!(f, ServerFrame::TrimCacheCompleted { id, .. } if id == "trim_l1"),
+    ) {
+        assert!(freed_file_bytes > 0);
+        assert_eq!(remaining_file_bytes, 0);
+        assert_eq!(remaining_trees, 1);
+        assert_eq!(remaining_outlines, 1);
+    }
+
+    // 3. Start a long external command and verify TryPark atomically rejects WITHOUT interrupting it
+    let sleep_cmd = if cfg!(windows) {
+        CommandSpec::Argv {
+            file: "ping".to_string(),
+            args: vec!["-n".to_string(), "30".to_string(), "127.0.0.1".to_string()],
+        }
+    } else {
+        CommandSpec::Argv {
+            file: "sleep".to_string(),
+            args: vec!["30".to_string()],
+        }
+    };
+    daemon.send(&ClientRequest::ExecRun {
+        id: "busy_job".to_string(),
+        command: sleep_cmd,
+        cwd: Some(dir.to_string_lossy().into_owned()),
+        workspace_root: None,
+        extra_read_roots: Vec::new(),
+        env: None,
+        stdin_b64: None,
+        timeout_ms: Some(30_000),
+        output_limit: None,
+        force_external: true,
+        builtin_only: false,
+        kill_descendants_on_exit: Some(true),
+    });
+    let _ =
+        daemon.recv_until_id(|f| matches!(f, ServerFrame::Started { id, .. } if id == "busy_job"));
+
+    daemon.send(&ClientRequest::TryPark {
+        id: "park_busy".to_string(),
+        allow_lingering_pipes: false,
+    });
+    if let ServerFrame::ParkResult {
+        accepted,
+        reason,
+        active_works,
+        ..
+    } = daemon
+        .recv_until_id(|f| matches!(f, ServerFrame::ParkResult { id, .. } if id == "park_busy"))
+    {
+        assert!(!accepted);
+        assert_eq!(reason.as_deref(), Some("active_works"));
+        assert!(active_works >= 1);
+    }
+
+    // Cancel busy_job and wait for completion
+    daemon.send(&ClientRequest::Cancel {
+        target_id: "busy_job".to_string(),
+    });
+    let _ = daemon
+        .recv_until_id(|f| matches!(f, ServerFrame::Completed { id, .. } if id == "busy_job"));
+
+    // 4. Now idle -> TryPark accepts, returns final stats, and daemon exits cleanly
+    daemon.send(&ClientRequest::TryPark {
+        id: "park_idle".to_string(),
+        allow_lingering_pipes: false,
+    });
+    if let ServerFrame::ParkResult {
+        accepted,
+        stats,
+        active_works,
+        ..
+    } = daemon
+        .recv_until_id(|f| matches!(f, ServerFrame::ParkResult { id, .. } if id == "park_idle"))
+    {
+        assert!(accepted);
+        assert_eq!(active_works, 0);
+        assert!(stats.is_some());
+    }
+    let exit_t0 = Instant::now();
+    let status = daemon.child.wait().unwrap();
+    assert!(status.success());
+    assert!(exit_t0.elapsed() < Duration::from_secs(2));
+
+    let _ = fs::remove_dir_all(&dir);
+}

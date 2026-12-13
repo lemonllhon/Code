@@ -1,16 +1,10 @@
-import { spawn, type ChildProcessByStdio } from "node:child_process";
-import type { Readable, Writable } from "node:stream";
-import type {
-  ExecdBatchParams,
-  ExecdBatchResponse,
-  ExecdClientRequest,
-  ExecdOutlineResponse,
-  ExecdRunParams,
-  ExecdRunResponse,
-  ExecdServerFrame,
-  ExecdStatsSnapshot,
-  ManagedExecdRun,
-} from "./execd-protocol.types.js";
+import { ExecdChildGeneration } from "./execd-child-generation.js";
+import { startClientManagedRun } from "./execd-client-managed-run.js";
+import {
+  buildExecdClientSnapshot,
+  runClientTrimCache,
+  runClientTryPark,
+} from "./execd-client-park.js";
 import {
   callExecdBatch,
   callExecdInvalidate,
@@ -19,14 +13,31 @@ import {
   callExecdStats,
   callExecdVfsGlob,
   callExecdVfsGrep,
-  type ExecdPendingEntry,
   type ExecdSearchSymbolsResponse,
   type ExecdUnaryTransport,
   type ExecdVfsGlobResponse,
   type ExecdVfsGrepResponse,
 } from "./execd-client-rpc.js";
-
-import { isExecdOutcome } from "./execd-outcome.js";
+import type {
+  ExecdBatchParams,
+  ExecdBatchResponse,
+  ExecdClientSnapshot,
+  ExecdClientTransport,
+  ExecdLifecycleEvent,
+  ExecdLifecycleTier,
+  ExecdOutlineResponse,
+  ExecdRunParams,
+  ExecdRunResponse,
+  ExecdTrimCacheParams,
+  ExecdTrimCacheResponse,
+  ExecdTryParkOutcome,
+  ManagedExecdRun,
+} from "./execd-lifecycle.types.js";
+import type {
+  ExecdClientRequest,
+  ExecdServerFrame,
+  ExecdStatsSnapshot,
+} from "./execd-protocol.types.js";
 
 export type {
   ExecdBatchParams,
@@ -39,257 +50,237 @@ export type {
   ExecdVfsGrepResponse,
   ManagedExecdRun,
 };
-
 const MAX_CONSECUTIVE_BOOT_FAILURES = 3;
+const FAST_REWAKE_WINDOW_MS = 5 * 60_000;
+export interface ExecdClientOptions {
+  onLifecycleEvent?: (event: ExecdLifecycleEvent) => void;
+}
 
-export class ExecdClient {
-  private child: ChildProcessByStdio<Writable, Readable, null> | undefined;
-  private stdoutRemainder = "";
+export class ExecdClient implements ExecdClientTransport {
+  private currentGen: ExecdChildGeneration | undefined;
+  private nextGenerationId = 0;
   private nextSeq = 1;
   private closed = false;
+  private closingPromise: Promise<void> | undefined;
+  private parkingPromise: Promise<ExecdTryParkOutcome> | undefined;
   private consecutiveBootFailures = 0;
-  private currentChildHealthy = false;
-  private readonly pending = new Map<string, ExecdPendingEntry>();
+  private tier: ExecdLifecycleTier = "cold";
+  private inFlightRequests = 0;
+  private activitySeq = 0;
+  private lastDemandStartMonoMs: number | undefined;
+  private lastDemandEndMonoMs: number | undefined;
+  private lastParkedAtMonoMs: number | undefined;
+  private fastRewakeCount = 0;
+  private lastKnownVfsBytes = 0;
+  private lastKnownCachedFiles = 0;
+  private lastKnownCachedTrees = 0;
+  private lastKnownCachedOutlines = 0;
   private readonly unaryTransport: ExecdUnaryTransport;
 
   constructor(
     private readonly binaryPath: string,
     private readonly spawnEnv: NodeJS.ProcessEnv,
+    private readonly options: ExecdClientOptions = {},
   ) {
     this.unaryTransport = {
-      isUnavailable: () => this.closed || this.isCircuitOpen(),
+      isUnavailable: () => this.isUnavailableNow(),
       isRunning: () => this.isRunning(),
       nextId: (prefix) => this.nextId(prefix),
-      registerPending: (id, entry) => this.pending.set(id, entry),
-      deletePending: (id) => this.pending.delete(id),
+      registerPending: (id, entry) => {
+        const gen = this.ensureGeneration();
+        if (!gen) return false;
+        gen.registerPending(id, entry);
+        return true;
+      },
+      deletePending: (id) => this.currentGen?.deletePending(id),
       sendFrame: (frame) => this.sendFrame(frame),
     };
   }
 
+  private isUnavailableNow(): boolean {
+    return (
+      this.closed ||
+      Boolean(this.closingPromise) ||
+      this.isCircuitOpen() ||
+      Boolean(this.currentGen?.exitUnconfirmed)
+    );
+  }
+
   isRunning(): boolean {
-    return this.child !== undefined && this.child.exitCode === null && !this.child.killed;
+    return this.currentGen !== undefined && this.currentGen.isRunning();
   }
 
   isCircuitOpen(): boolean {
     return this.consecutiveBootFailures >= MAX_CONSECUTIVE_BOOT_FAILURES;
   }
 
-  private nextId(prefix: string): string {
-    const id = `${prefix}_${this.nextSeq}`;
-    this.nextSeq += 1;
-    return id;
+  inspectSnapshot(): ExecdClientSnapshot {
+    return buildExecdClientSnapshot({
+      gen: this.currentGen,
+      nextGenerationId: this.nextGenerationId,
+      parking: this.parkingPromise !== undefined,
+      closing: this.closingPromise !== undefined,
+      closed: this.closed,
+      circuitOpen: this.isCircuitOpen(),
+      tier: this.tier,
+      inFlightRequests: this.inFlightRequests,
+      activitySeq: this.activitySeq,
+      lastDemandStartMonoMs: this.lastDemandStartMonoMs,
+      lastDemandEndMonoMs: this.lastDemandEndMonoMs,
+      lastParkedAtMonoMs: this.lastParkedAtMonoMs,
+      fastRewakeCount: this.fastRewakeCount,
+      lastKnownVfsBytes: this.lastKnownVfsBytes,
+      lastKnownCachedFiles: this.lastKnownCachedFiles,
+      lastKnownCachedTrees: this.lastKnownCachedTrees,
+      lastKnownCachedOutlines: this.lastKnownCachedOutlines,
+    });
   }
 
-  private ensureProcess(): ChildProcessByStdio<Writable, Readable, null> | undefined {
-    if (this.closed || this.isCircuitOpen()) return undefined;
-    // 旧进程 close 会结算其 pending；在它退出前不能让新的 child 接管同一张表。
-    if (this.child) return this.isRunning() ? this.child : undefined;
+  private nextId(prefix: string): string {
+    return `${prefix}_${this.nextSeq++}`;
+  }
 
-    try {
-      const child = spawn(this.binaryPath, [], {
-        env: this.spawnEnv,
-        shell: false,
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "ignore"],
-      });
-      // spawn 失败时 Node 返回无 pid 的 ChildProcess，error 事件稍后才到达。
-      // 这里仍未发送请求，让每次启动失败恰好计入一次熔断。
-      if (!child.pid) {
-        child.once("error", () => {});
-        this.consecutiveBootFailures++;
-        return undefined;
-      }
-      this.stdoutRemainder = "";
-      this.currentChildHealthy = false;
-      this.child = child;
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => this.handleStdoutChunk(chunk));
-      child.stdin.on("error", () => {
-        if (child.pid && !child.killed) child.kill();
-      });
-      let handledExit = false;
-      const onExit = (err?: Error) => {
-        if (handledExit) return;
-        handledExit = true;
-        if (!this.closed && !this.currentChildHealthy) {
-          this.consecutiveBootFailures += 1;
+  private ensureGeneration(): ExecdChildGeneration | undefined {
+    if (this.isUnavailableNow()) return undefined;
+    if (this.currentGen) return this.currentGen.isRunning() ? this.currentGen : undefined;
+    const spawned = ExecdChildGeneration.trySpawn({
+      generation: ++this.nextGenerationId,
+      binaryPath: this.binaryPath,
+      spawnEnv: this.spawnEnv,
+      onValidFrame: (frame) => this.observeFrame(frame),
+      onExited: (exitedGen, healthy, intentional) => {
+        if (!this.closed && !intentional && !healthy) this.consecutiveBootFailures += 1;
+        if (this.currentGen === exitedGen) {
+          this.currentGen = undefined;
+          this.tier = "cold";
+          this.lastKnownVfsBytes = 0;
         }
-        if (this.child === child) {
-          this.child = undefined;
-        }
-        const reason = err ?? new Error("lcode-execd exited unexpectedly");
-        const entries = [...this.pending.values()];
-        this.pending.clear();
-        for (const entry of entries) {
-          entry.cleanup?.();
-          entry.onDisconnect(reason);
-        }
-      };
-      child.once("error", (err) => onExit(err));
-      child.once("close", () => onExit());
-      return child;
-    } catch {
+      },
+    });
+    if (!spawned) {
       this.consecutiveBootFailures += 1;
-      this.child = undefined;
       return undefined;
     }
+    this.currentGen = spawned;
+    this.tier = "active";
+    const nowMono = performance.now();
+    const isRewake = this.lastParkedAtMonoMs !== undefined;
+    const parkedMs = isRewake ? Math.max(0, nowMono - this.lastParkedAtMonoMs!) : undefined;
+    const fastRewake = parkedMs !== undefined && parkedMs <= FAST_REWAKE_WINDOW_MS;
+    if (isRewake) this.fastRewakeCount = fastRewake ? Math.min(8, this.fastRewakeCount + 1) : 0;
+    this.options.onLifecycleEvent?.({
+      type: "spawned",
+      generation: spawned.generation,
+      pid: spawned.pid,
+      isRewake,
+      ...(parkedMs !== undefined ? { parkedDurationMs: Math.round(parkedMs) } : {}),
+      fastRewake,
+    });
+    return spawned;
   }
 
-  private handleStdoutChunk(chunk: string): void {
-    this.stdoutRemainder += chunk;
-    let newlineIdx = this.stdoutRemainder.indexOf("\n");
-    while (newlineIdx !== -1) {
-      const rawLine = this.stdoutRemainder.slice(0, newlineIdx).trim();
-      this.stdoutRemainder = this.stdoutRemainder.slice(newlineIdx + 1);
-      if (rawLine.length > 0) this.dispatchLine(rawLine);
-      newlineIdx = this.stdoutRemainder.indexOf("\n");
-    }
-  }
-
-  private dispatchLine(line: string): void {
-    let frame: ExecdServerFrame;
-    try {
-      frame = JSON.parse(line) as ExecdServerFrame;
-    } catch {
-      this.child?.kill();
-      return;
-    }
-    if (!frame || typeof frame !== "object" || typeof frame.event !== "string") {
-      this.child?.kill();
-      return;
-    }
-    if (!("id" in frame) || typeof frame.id !== "string") {
-      this.child?.kill();
-      return;
-    }
-    this.currentChildHealthy = true;
+  private observeFrame(frame: ExecdServerFrame): void {
     this.consecutiveBootFailures = 0;
-    this.pending.get(frame.id)?.onFrame(frame);
+    if (frame.event === "pong") this.lastKnownVfsBytes = frame.cache_bytes;
+    else if (frame.event === "stats_completed") this.observeStats(frame.stats);
+    else if (frame.event === "trim_cache_completed") {
+      this.lastKnownVfsBytes = frame.remaining_file_bytes;
+      this.lastKnownCachedTrees = frame.remaining_trees;
+      this.lastKnownCachedOutlines = frame.remaining_outlines;
+    }
+  }
+
+  private observeStats(stats: ExecdStatsSnapshot): void {
+    this.lastKnownVfsBytes = stats.vfs_total_bytes;
+    this.lastKnownCachedFiles = stats.vfs_cached_files;
+    this.lastKnownCachedTrees = stats.vfs_cached_trees;
+    this.lastKnownCachedOutlines = stats.vfs_cached_outlines;
   }
 
   private sendFrame(frame: ExecdClientRequest): boolean {
-    const child = this.ensureProcess();
-    if (!child || !child.stdin.writable) return false;
-    const line = `${JSON.stringify(frame)}\n`;
-    try {
-      child.stdin.write(line);
-      return true;
-    } catch {
-      // 已进入 write，无法证明接收端未取得数据；由连接关闭统一结算在途请求。
-      child.kill();
-      return true;
-    }
+    const gen = this.ensureGeneration();
+    return gen ? gen.sendFrame(frame) : false;
   }
 
+  private beginDemand(): void {
+    this.inFlightRequests += 1;
+    this.activitySeq += 1;
+    this.lastDemandStartMonoMs = performance.now();
+    if (this.isRunning()) this.tier = "active";
+  }
+
+  private endDemand(): void {
+    this.inFlightRequests = Math.max(0, this.inFlightRequests - 1);
+    this.lastDemandEndMonoMs = performance.now();
+  }
+
+  private async waitForAdmission(signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return false;
+    while (this.parkingPromise) {
+      const pendingPark = this.parkingPromise;
+      if (!signal) await pendingPark.catch(() => undefined);
+      else {
+        const aborted = await new Promise<boolean>((resolve) => {
+          const onAbort = () => resolve(true);
+          signal.addEventListener("abort", onAbort, { once: true });
+          void pendingPark.finally(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(false);
+          });
+        });
+        if (aborted || signal.aborted) return false;
+      }
+    }
+    return !this.isUnavailableNow() && !signal?.aborted;
+  }
+  private async withDemand<T>(
+    signal: AbortSignal | undefined,
+    fn: () => Promise<T>,
+  ): Promise<T | undefined> {
+    if (!(await this.waitForAdmission(signal))) return undefined;
+    this.beginDemand();
+    try {
+      return await fn();
+    } finally {
+      this.endDemand();
+    }
+  }
   async run(params: ExecdRunParams): Promise<ExecdRunResponse | undefined> {
     return await this.startManagedRun(params).completion;
   }
 
-  private settleRequest(id: string, cleanup: () => void): void {
-    this.pending.delete(id);
-    cleanup();
-  }
-
   startManagedRun(params: ExecdRunParams): ManagedExecdRun {
-    if (this.closed || this.isCircuitOpen() || params.signal?.aborted) {
-      const noop = () => {};
-      return {
-        id: "closed",
-        completion: Promise.resolve(undefined),
-        promoteBackground: noop,
-        cancel: noop,
-        detachAbort: noop,
-      };
-    }
-    const id = this.nextId("run");
-    let abortDetached = false;
-    const cancel = () => {
-      if (this.isRunning()) this.sendFrame({ op: "cancel", target_id: id });
-    };
-    const promoteBackground = () => {
-      if (this.isRunning()) this.sendFrame({ op: "promote_background", target_id: id });
-    };
-    const onAbort = () => {
-      if (!abortDetached) cancel();
-    };
-    const detachAbort = () => {
-      if (abortDetached) return;
-      abortDetached = true;
-      params.signal?.removeEventListener("abort", onAbort);
-    };
-
-    const completion = new Promise<ExecdRunResponse | undefined>((resolve) => {
-      this.pending.set(id, {
-        cleanup: detachAbort,
-        onDisconnect: () => resolve({ kind: "outcome_unknown", requestId: id }),
-        onFrame: (frame) => {
-          if (frame.event === "started") params.onStarted?.(frame.pid);
-          else if (frame.event === "progress") {
-            params.onProgress?.({
-              elapsedMs: frame.elapsed_ms,
-              pid: frame.pid,
-              stdoutBytes: frame.stdout_bytes,
-              stderrBytes: frame.stderr_bytes,
-              stdoutTail: frame.stdout_tail,
-              stderrTail: frame.stderr_tail,
-            });
-          } else if (frame.event === "completed" && isExecdOutcome(frame.outcome)) {
-            this.settleRequest(id, detachAbort);
-            resolve({ kind: "completed", outcome: frame.outcome });
-          } else if (frame.event === "fallback_external") {
-            this.settleRequest(id, detachAbort);
-            resolve({ kind: "fallback_external" });
-          } else {
-            this.settleRequest(id, detachAbort);
-            resolve({ kind: "outcome_unknown", requestId: id });
-          }
-        },
-      });
-
-      const sent = this.sendFrame({
-        op: "exec_run",
-        id,
-        command: params.command,
-        ...(params.cwd ? { cwd: params.cwd } : {}),
-        ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
-        ...(params.extraReadRoots && params.extraReadRoots.length > 0
-          ? { extra_read_roots: [...params.extraReadRoots] }
-          : {}),
-        ...(params.env ? { env: params.env } : {}),
-        ...(params.stdinB64 ? { stdin_b64: params.stdinB64 } : {}),
-        ...(params.timeoutMs !== undefined ? { timeout_ms: params.timeoutMs } : {}),
-        ...(params.outputLimit ? { output_limit: params.outputLimit } : {}),
-        ...(params.forceExternal ? { force_external: true } : {}),
-        ...(params.builtinOnly ? { builtin_only: true } : {}),
-        ...(params.killDescendantsOnExit !== undefined
-          ? { kill_descendants_on_exit: params.killDescendantsOnExit }
-          : {}),
-      });
-      if (!sent) {
-        this.settleRequest(id, detachAbort);
-        resolve(undefined);
-        return;
-      }
-      if (params.signal?.aborted) onAbort();
-      else params.signal?.addEventListener("abort", onAbort, { once: true });
-    });
-
-    return { id, completion, promoteBackground, cancel, detachAbort };
+    return startClientManagedRun(
+      {
+        isUnavailableNow: () => this.isUnavailableNow(),
+        isParking: () => this.parkingPromise !== undefined,
+        waitForAdmission: (s) => this.waitForAdmission(s),
+        ensureGeneration: () => this.ensureGeneration(),
+        nextId: (p) => this.nextId(p),
+        beginDemand: () => this.beginDemand(),
+        endDemand: () => this.endDemand(),
+      },
+      params,
+    );
   }
 
   batch(params: ExecdBatchParams): Promise<ExecdBatchResponse | undefined> {
-    return callExecdBatch(this.unaryTransport, params);
+    return this.withDemand(params.signal, () => callExecdBatch(this.unaryTransport, params));
   }
 
-  invalidate(paths: readonly string[]): Promise<void> {
-    return callExecdInvalidate(this.unaryTransport, paths);
+  async invalidate(paths: readonly string[]): Promise<void> {
+    if (paths.length === 0 || this.closed || this.closingPromise) return;
+    this.activitySeq += 1;
+    if (this.parkingPromise) await this.parkingPromise.catch(() => undefined);
+    if (!this.isRunning()) return;
+    await callExecdInvalidate(this.unaryTransport, paths);
   }
 
   outline(
     request: { path: string; workspaceRoot?: string; maxSymbols?: number },
     signal?: AbortSignal,
-  ): Promise<ExecdOutlineResponse | undefined> {
-    return callExecdOutline(this.unaryTransport, request, signal);
+  ) {
+    return this.withDemand(signal, () => callExecdOutline(this.unaryTransport, request, signal));
   }
 
   searchSymbols(
@@ -302,81 +293,97 @@ export class ExecdClient {
       maxSymbols?: number;
     },
     signal?: AbortSignal,
-  ): Promise<ExecdSearchSymbolsResponse | undefined> {
-    return callExecdSearchSymbols(this.unaryTransport, request, signal);
+  ) {
+    return this.withDemand(signal, () =>
+      callExecdSearchSymbols(this.unaryTransport, request, signal),
+    );
   }
 
   vfsGlob(
     request: { path: string; patterns: string[]; maxCandidates?: number },
     signal?: AbortSignal,
-  ): Promise<ExecdVfsGlobResponse | undefined> {
-    return callExecdVfsGlob(this.unaryTransport, request, signal);
+  ) {
+    return this.withDemand(signal, () => callExecdVfsGlob(this.unaryTransport, request, signal));
   }
 
-  vfsGrep(
-    request: {
-      path: string;
-      pattern: string;
-      globs?: string[];
-      typeGlobs?: string[];
-      outputMode?: "files_with_matches" | "content" | "count";
-      ignoreCase?: boolean;
-      multiline?: boolean;
-      onlyMatching?: boolean;
-      beforeContext?: number;
-      afterContext?: number;
-      maxFileSizeBytes?: number;
-      maxCandidates?: number;
-    },
+  vfsGrep(request: Parameters<ExecdClientTransport["vfsGrep"]>[0], signal?: AbortSignal) {
+    return this.withDemand(signal, () => callExecdVfsGrep(this.unaryTransport, request, signal));
+  }
+
+  async stats(signal?: AbortSignal): Promise<ExecdStatsSnapshot | undefined> {
+    if (!this.isRunning() || this.parkingPromise || this.closingPromise) return undefined;
+    const s = await callExecdStats(this.unaryTransport, signal);
+    if (s) this.observeStats(s);
+    return s;
+  }
+
+  trimCache(
+    trimParams: ExecdTrimCacheParams,
     signal?: AbortSignal,
-  ): Promise<ExecdVfsGrepResponse | undefined> {
-    return callExecdVfsGrep(this.unaryTransport, request, signal);
+  ): Promise<ExecdTrimCacheResponse | "unsupported" | undefined> {
+    return runClientTrimCache({
+      unaryTransport: this.unaryTransport,
+      getCurrentGen: () => this.currentGen,
+      canTrimNow: () => !this.parkingPromise && !this.closingPromise && this.inFlightRequests === 0,
+      getActivitySeq: () => this.activitySeq,
+      getInFlightRequests: () => this.inFlightRequests,
+      setTier: (nextTier) => {
+        this.tier = nextTier;
+      },
+      onLifecycleEvent: this.options.onLifecycleEvent,
+      trimParams,
+      signal,
+    });
   }
 
-  stats(signal?: AbortSignal): Promise<ExecdStatsSnapshot | undefined> {
-    return callExecdStats(this.unaryTransport, signal);
+  tryPark(expected?: {
+    generation?: number;
+    activitySeq?: number;
+    stillEligible?: () => boolean;
+  }): Promise<ExecdTryParkOutcome> {
+    return runClientTryPark({
+      unaryTransport: this.unaryTransport,
+      getCurrentGen: () => this.currentGen,
+      isBlocked: () => Boolean(this.closed || this.closingPromise || this.parkingPromise),
+      getInFlightRequests: () => this.inFlightRequests,
+      getActivitySeq: () => this.activitySeq,
+      getLastDemandEndMonoMs: () => this.lastDemandEndMonoMs,
+      setParkingPromise: (p) => {
+        this.parkingPromise = p;
+      },
+      getParkingPromise: () => this.parkingPromise,
+      nextId: (p) => this.nextId(p),
+      onParked: (parkedGen, stats) => {
+        if (stats) this.observeStats(stats);
+        if (this.currentGen === parkedGen) this.currentGen = undefined;
+        this.tier = "cold";
+        this.lastParkedAtMonoMs = performance.now();
+        this.lastKnownVfsBytes = 0;
+      },
+      onLifecycleEvent: this.options.onLifecycleEvent,
+      expected,
+    });
   }
 
   async close(): Promise<void> {
-    if (this.closed) return;
     this.closed = true;
-    const active = this.child;
-    if (!active || !this.isRunning()) {
-      return;
-    }
-    const id = this.nextId("bye");
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        try {
-          active.kill("SIGKILL");
-        } catch {}
-        resolve();
-      }, 250);
-      timer.unref?.();
-      const cleanup = () => clearTimeout(timer);
-      this.pending.set(id, {
-        cleanup,
-        onDisconnect: () => resolve(),
-        onFrame: (frame) => {
-          if (frame.event === "shutdown_ack") {
-            this.pending.delete(id);
-            cleanup();
-            resolve();
-          }
-        },
-      });
-      try {
-        active.stdin.write(`${JSON.stringify({ op: "shutdown", id })}\n`);
-        active.stdin.end();
-      } catch {
-        this.pending.delete(id);
-        cleanup();
-        try {
-          active.kill("SIGKILL");
-        } catch {}
-        resolve();
+    if (this.closingPromise) return await this.closingPromise;
+    this.closingPromise = (async () => {
+      if (this.parkingPromise) await this.parkingPromise.catch(() => undefined);
+      const active = this.currentGen;
+      if (!active) return;
+      const report = await active.terminate("shutdown", (p) => this.nextId(p));
+      if (report.exitUnconfirmed) {
+        this.options.onLifecycleEvent?.({
+          type: "exit_unconfirmed",
+          generation: active.generation,
+          pid: active.pid,
+          phase: "close",
+        });
+      } else if (this.currentGen === active) {
+        this.currentGen = undefined;
       }
-    });
+    })();
+    await this.closingPromise;
   }
 }

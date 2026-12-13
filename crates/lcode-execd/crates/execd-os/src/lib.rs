@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,28 @@ mod win;
 pub const DEFAULT_MAX_INLINE_BYTES: usize = 30_000;
 pub const TAIL_PREVIEW_BYTES: usize = 4_096;
 const MAX_CR_LINE_BUF_BYTES: usize = 65_536;
+
+static ACTIVE_PIPE_THREADS: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) struct PipeThreadGuard;
+
+impl PipeThreadGuard {
+    pub(crate) fn acquire() -> Self {
+        ACTIVE_PIPE_THREADS.fetch_add(1, Ordering::AcqRel);
+        Self
+    }
+}
+
+impl Drop for PipeThreadGuard {
+    fn drop(&mut self) {
+        ACTIVE_PIPE_THREADS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// 返回仍在阻塞读写子进程管道的后台 OS 线程数（含已结算命令遗留的孤儿孙进程持管读线程）。
+pub fn active_pipe_thread_count() -> u32 {
+    ACTIVE_PIPE_THREADS.load(Ordering::Acquire)
+}
 
 pub type ProgressCallback = Box<dyn Fn(ProgressSnapshot) + Send + Sync>;
 
