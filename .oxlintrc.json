@@ -3,15 +3,36 @@
   "plugins": null,
   "categories": {},
   "rules": {
-    "max-lines": ["error", { "max": 400, "skipBlankLines": true, "skipComments": true }]
+    "max-lines": ["error", { "max": 400, "skipBlankLines": true, "skipComments": true }],
+    "no-constant-binary-expression": "error",
+    "no-debugger": "error",
+    "no-dupe-keys": "error",
+    "no-duplicate-case": "error",
+    "no-ex-assign": "error",
+    "no-func-assign": "error",
+    "no-import-assign": "error",
+    "no-loss-of-precision": "error",
+    "no-obj-calls": "error",
+    "no-self-compare": "error",
+    "no-sparse-arrays": "error",
+    "no-unsafe-negation": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error"
   },
   "overrides": [
     {
-      // 测试文件天然会堆叠大量场景与断言，继续复用生产代码的行数上限会造成误报，
-      // 因此只对 test/spec 文件关闭 max-lines，避免放宽业务代码约束。
-      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
+      // 测试文件天然会堆叠大量场景与断言（含 Proxy getter 恒等性自比较测试），继续复用生产代码的行数上限会造成误报，
+      // 因此只对 test/spec/fixture 文件放宽对应约束，避免放宽业务代码约束。
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx",
+        "**/test/fixtures/**"
+      ],
       "rules": {
-        "max-lines": "off"
+        "max-lines": "off",
+        "no-self-compare": "off"
       }
     },
     {

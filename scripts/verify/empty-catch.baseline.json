@@ -1,0 +1,914 @@
+{
+  "apps/lcode-cli/packages/adapters/src/config/file-config.adapter.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/device/process-probe.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/bash-file-output.ts": {
+    "7e4447e13d8118afec36f638b5561c0b36327feac8d797e3a2ce67e4bf7630b7": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/bash-resource-telemetry.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/bash-startup-script.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/cwd-capture.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/execd-binary-resolver.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/execd-child-generation.ts": {
+    "7e4447e13d8118afec36f638b5561c0b36327feac8d797e3a2ce67e4bf7630b7": 1,
+    "d42f1d78d5e2ffa06530fd7178533d5c5bfd0fcd5393b8ba487ab1f40f49315d": 4
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/node-execution-adapter-process.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/node-execution-adapter-results.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/exec/process-tree.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "apps/lcode-cli/packages/adapters/src/fs/index.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/fs/project-memory.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/fs/ripgrep-binary-resolver.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/lsp/connection.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/lsp/dart.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/lsp/optional-runtime.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/mcp/official-auth.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/mcp/resource-telemetry.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/mcp/stdio-transport.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "apps/lcode-cli/packages/adapters/src/mcp/telemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/api-key-shared-client.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/api-key-shared-sdk.fixture.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/model-execution.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/runner-debug-writer.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "apps/lcode-cli/packages/adapters/src/model/runner-debug.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/ui-tars-model-executor.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/marketplace-plugin-manifest.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/official-marketplace.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/plugin-roots.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/migration-runner.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 5
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/memory-evidence.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/provider-usage-query.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/transcript-snapshot.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/transcript-window.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/sqlite-session-store.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/workspace-hook-trust-store.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/app-attachment-facade.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/bundled-plugin-seed.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/official-plugin-cache-fs.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/process-provider-registry-runtime.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/workflow-actor-model.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/workflow-world-evidence.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/local-ttft.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/sessions-index-publisher-registry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/v4-gateway-commands.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/v4-gateway-ingest.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/ai-sdk-warning-logger.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/checkout-execution-port.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/compile-cache.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/resource-sampler.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/server-operations.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/storage-startup.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 3
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/v4-bridge-fork-registration.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "apps/lcode-cli/packages/bootstrap/src/process-resource-sampler.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 3
+  },
+  "apps/lcode-cli/packages/cli/src/command-center/history.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/cli/src/process-errors.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/cli/src/shutdown.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "apps/lcode-cli/packages/contracts/src/tracing/local-turn-preparation.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/core/src/browser-client/selection.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/core/src/memory/extraction-scheduler.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/core/src/runtime/methods/turn-preparation-timing.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/core/src/subagent/child-skill-policy.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/core/src/subagent/persistent-memory.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/bash-batch-execution.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/bash-read-file-state.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/outline-symbol-search.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/outline.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "apps/lcode-cli/packages/dynamic-workflow/src/engine/scheduler-submit.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/dynamic-workflow/src/engine/world-read-input.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/telemetry/src/agent-trace-runtime.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 3
+  },
+  "apps/lcode-cli/packages/telemetry/src/agent-trace-support.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/telemetry/src/bootstrap.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "apps/lcode-cli/packages/telemetry/src/model-api-recorder.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "apps/lcode-cli/packages/tui/src/app-events.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/tui/src/app-input-history.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "apps/lcode-cli/packages/tui/src/app-workflow-seed.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/host/database-startup/databaseStartupCoordinator.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/database-startup/hostDatabaseStartup.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/database-startup/startupDiskSampler.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/host/index.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/desktop/src/host/telemetry/hostAgentResourceTelemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/telemetry/hostLog.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/host/telemetry/hostMcpResourceTelemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/telemetry/hostMcpTelemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/telemetry/hostMemoryDiagnosticsLog.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/desktop/src/host/telemetry/hostNetworkTelemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/telemetry/hostResourceUsage.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/host/telemetry/hostSelfResourceTelemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/telemetry/hostServiceResourceTelemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/telemetry/hostSessionCreateTelemetry.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/host/telemetry/hostToolExecResourceTelemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/workspace-runtime/browserControlMainBridge.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/workspace-runtime/hostMessagePortGuard.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/host/workspace-runtime/hostUncaughtExceptionGuard.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/browser-view/browserCommandPageHandlers.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/desktop/src/main/browser-view/browserGuestManager.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 3
+  },
+  "packages/desktop/src/main/browser-view/browserPlaywrightLocatorExecutor.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/main/browser-view/chromeExecutableDiscovery.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/browser-view/chromeLocalStorageManager.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/main/browser-view/chromeProfileDiscovery.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/browser-view/electronBrowserWebmRecorder.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 3
+  },
+  "packages/desktop/src/main/browser-view/embeddedBrowserJavaScriptDialog.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/main/index.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/desktop/src/main/ipc/desktopCommandHandlers.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/ipc/desktopMainIpcHelpers.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/desktop/src/main/ipc/editors.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/ipc/mcp-user-directory/legacy.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/desktop/src/main/ipc/openInEditor.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/main/lifecycle/databaseStartupRelay.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/lifecycle/desktopCronScheduler.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/lifecycle/desktopLinuxDeepLinkRegistration.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/lifecycle/desktopNetworkPolicy.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/lifecycle/windowsInstallResourceLocks.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/pet-market/codexPetImport.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/pet-market/codexPetsCatalog.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/remote/desktopRemoteControlController.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 4
+  },
+  "packages/desktop/src/main/remote/desktopRemoteControlFramePump.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/desktop/src/main/remote/desktopRemoteControlTunnel.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 3
+  },
+  "packages/desktop/src/main/remote/desktopRemoteSessions.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/telemetry/databaseStartupTelemetry.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/main/telemetry/desktopResourceTelemetry.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/desktop/src/main/telemetry/hostLogRelay.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/desktop/src/main/telemetry/hostProcessDiagnostics.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/telemetry/localTtftExporter.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/telemetry/processResourceSampleSources.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/telemetry/resourceManagerHostSampling.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/telemetry/startupTelemetryDelivery.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/windows/applicationIcons.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/desktop/src/main/windows/cuaSystemSettingsWindowWatcher.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/main/windows/quickConversationWindowPolicy.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/preload/embeddedBrowserJavaScriptDialog.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/preload/oauthCallbackBridge.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/desktop/src/scheduler/index.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/desktop/src/scheduler/schedulerResourceTelemetry.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/desktop/src/shared/armsRumBridgeForward.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/lcode-cua/src/broker/runtime.js": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/lcode-cua/src/broker/server/macos-managed-launch.js": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/lcode-cua/src/broker/server/server-shared.js": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/lcode-cua/src/pip/pip-session-node.js": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/lcode-server-cli/src/packaging/stage.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/lcode-server-cli/src/packaging/stageCli.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/lcode-server-cli/src/runtime/componentCache.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/lcode-server-cli/src/server-core/core.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/lcode-builtin-provider-config-source.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/lcode-builtin-remote-synchronizer.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/network-observation.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/personal-provider-config-repository.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/provider-node/src/process-tree.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/provider-node/src/provider-auth/lemon-seal/binary-resolver.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/provider-auth/lemon-seal/coordinator.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 4
+  },
+  "packages/provider-node/src/provider-auth/lemon-seal/seal-client.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/provider-node/src/provider-auth/native/claude-account.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/provider-node/src/provider-auth/native/claude-auth.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/provider-node/src/provider-auth/native/claude-command.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/provider-node/src/provider-auth/native/claude-output.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/provider-auth/native/claude-process.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/provider-auth/native/codex-catalog-version.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/provider-node/src/provider-auth/native/local-io.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/provider-node/src/provider-auth/native/local.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/provider-auth/plugins/agy-windows-mcp.mjs": {
+    "7e4447e13d8118afec36f638b5561c0b36327feac8d797e3a2ce67e4bf7630b7": 1
+  },
+  "packages/provider-node/src/provider-auth/plugins/aws-quick-local.mjs": {
+    "7e4447e13d8118afec36f638b5561c0b36327feac8d797e3a2ce67e4bf7630b7": 2
+  },
+  "packages/provider-node/src/provider-auth/plugins/aws-quick-network.mjs": {
+    "d42f1d78d5e2ffa06530fd7178533d5c5bfd0fcd5393b8ba487ab1f40f49315d": 1
+  },
+  "packages/provider-node/src/provider-auth/plugins/catalog-facts.mjs": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/provider-auth/plugins/checkin.mjs": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/provider-node/src/provider-auth/plugins/dumate-local.mjs": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/provider-node/src/provider-auth/plugins/zcode-local.mjs": {
+    "7e4447e13d8118afec36f638b5561c0b36327feac8d797e3a2ce67e4bf7630b7": 1,
+    "d42f1d78d5e2ffa06530fd7178533d5c5bfd0fcd5393b8ba487ab1f40f49315d": 3
+  },
+  "packages/rpc/src/channelClient.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/rpc/src/channelServer.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/server/src/http.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/server/src/remote/handshake.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/server/src/remote/localTarGz.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/server/src/remote/ownedRemoteProcesses.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/server/src/remote/remoteAssetCache.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/server/src/remote/remoteAssetInstaller.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/server/src/remote/remoteDeployLock.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/server/src/remote/wsl-backend.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/desktop-integration/cua-permission-broker/macCuaPermissionStatus.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/desktop-integration/cua-permission-broker/windowsCuaDevRuntime.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/desktop-integration/feedback/feedbackHttpClient.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/extensions/commands/commandsService.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 3,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/extensions/subagents/subagentsService.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/providers/model-provider/providerAccountCleanup.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/services/src/domains/providers/model-provider/providerAccountCreditRecovery.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/providers/model-provider/providerOutputTokenDiscovery.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/providers/oauth/oauthService.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/providers/oauth/repo/oauthCredentialRepo.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/runtime-environment/environment/adapters/orphanedServiceTerminator.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/services/src/domains/runtime-environment/environment/app/serviceStage.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/services/src/domains/runtime-environment/runtime-tools/runtimeLoginShellEnvCapture.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/session/agent-host/lcodeAgentPreparationTiming.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/session/agent-host/lcodeStdioTransport.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/session/agent-host/lcodeTaskIndexSyncer.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/session/agent-host/localRuntimeChildProcesses.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/session/agent-host/projectPromptConfig.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/session/share/conversationShareService.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/services/src/domains/session/task-index/automationRepo.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/session/task-index/claude-native/claudeNativeSessionImportService.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/session/task-index/codexSessionMetadata.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/session/task-index/externalSessionImportRepo.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/session/task-index/taskIndexRepo.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/session/task-index/tasksDatabase/migrations.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/session/task-index/tasksDatabase/startup.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/settings/app-settings/legacyAccountConnectionSettings.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/settings/app-settings/lspCargo.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/services/src/domains/settings/backup/adapters/backupCrypto.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/settings/storage/adapters/fsCleaner.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/terminal/terminalProcess.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/terminal/terminalProfile.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/services/src/domains/workspace-git/git-management/gitMacCredentialMetadata.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/workspace-git/git-management/gitProviderEvidence.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/workspace-git/git-management/gitSystemAccountDetection.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/workspace-git/git/providers/gitEnvironmentProvider.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/workspace-git/git/repo/gitCheckpointRepo.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/workspace-git/git/repo/gitCliRepo.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/workspace-git/git/repo/gitCommitRepo.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/domains/workspace-git/git/repo/gitConflictMutations.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/workspace-git/worktree/app/lifecycle.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/domains/workspace-git/worktree/app/runtimeEnvironment.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/services/src/foundation/broadcast/broadcastService.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/foundation/fs/atomicFileUtils.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/services/src/foundation/process/windowsProcessTableProbe.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/services/src/foundation/system/sshConfigAlias.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/foundation/telemetry/telemetryCore.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/services/src/node.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/shared/src/domains/telemetry/memoryDiagnostics.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/shared/src/domains/ui-platform/feedbackPrivacy.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/shared/src/node/fileInvalidationWatcher.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/shared/src/node/instructionFiles.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/shared/src/node/legacyCredentialMigration.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/shared/src/node/runtimeMemoryTelemetry.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/shared/src/node/windowsJobObject.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/shared/src/protocol/ipc/errors.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/app-shell/bootstrap/useConversationWorkspaceActions.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/app-shell/bootstrap/useLspWorkspaceActivation.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/app-shell/layout/WorkspaceShellLayout.tsx": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/browser-use/ResponsiveBrowserViewport.tsx": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/ui/src/features/browser-use/store/remoteBrowserNavigationStore.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/command-center/palette/commandCenterSearchHistory.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/conversation/markdown-elements/diagram-preview-dialog.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/ui/src/features/conversation/markdown-elements/workspace-image-thumbnail.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/conversation/model/chatPrepareError.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/conversation/model/taskNotificationPreferences.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/conversation/model/taskNotificationSound.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/conversation/share/ConversationShareReadonlyTimeline.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/conversation/telemetry/localTtftObserver.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/conversation/timeline/WorkflowNotificationToolRow.tsx": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/conversation/transport/commandFactory.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/ui/src/features/conversation/transport/pendingCommandRegistry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/conversation/workbench/paneLayoutPersistence.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/conversation/workbench/usePaneSessionPersistence.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/conversation/workbench/workbenchGroupStore.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/conversation/workbench/WorkbenchSplitDivider.tsx": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/cua-permission/model/cuaPermissionStatusCache.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/feedback/feedbackContactPreference.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/ui/src/features/git/hooks/useGitNetwork.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/ui/src/features/git/hooks/useGitOperationSession.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/ui/src/features/preview/model/codeHighlightCache.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/preview/model/patchDiffPreview.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/preview/PreviewPane.tsx": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/settings/automations/saved-workflows/automationsPageTabMemory.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/settings/backup/hooks/gitBackupLegacyConfig.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/ui/src/features/settings/general/cuaPermissionRestartVerify.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/settings/plugins-mcp/AddMarketplaceSourceDialog.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/settings/plugins-mcp/mcpSettingsShared.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/ui/src/features/settings/plugins-mcp/store/mcpStoreHelpers.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  },
+  "packages/ui/src/features/settings/providers/model/providerBusinessError.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/settings/providers/section/InlineEditableProviderCard.tsx": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/settings/providers/section/ModelOutputTokenDiscoveryControl.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/settings/providers/section/useIdleTrigger.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/settings/shell/model/settingsNavigation.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 3,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 3
+  },
+  "packages/ui/src/features/settings/worktree-git/GitAccountAuthorization.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/settings/worktree-git/GitAccountEditor.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2
+  },
+  "packages/ui/src/features/sidebar/hooks/useSidebarOrganization.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/sidebar/hooks/useSidebarTreePreferences.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/sidebar/model/sidebarTaskPreferences.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/sidebar/tree/SidebarEntryInteraction.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/sidebar/tree/SidebarSectionHeader.tsx": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/tool-calls/model/planToolCall.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/tool-calls/renderers/GetWorkflowRunToolRenderer.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/tool-calls/renderers/GitToolRenderer.tsx": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/tool-calls/renderers/TerminalCommandCard.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/features/workflow/model/workflowRunAckStore.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/features/worktree/hooks/useRuntimeEnvironment.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/shared/components/ErrorBoundary.tsx": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/shared/hooks/useLCodeTaskService.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/shared/hooks/useLspWorkspaceStatuses.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/shared/lib/appTelemetry.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/ui/src/shared/lib/browserEnvironment.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/shared/lib/memoryDiagnostics.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/ui/src/shared/lib/userActionTelemetry.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/web/src/app/communityUrl.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/web/src/app/createWebPlatform.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/web/src/features/auth/browserOAuthCredentialRepo.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/web/src/features/remote-pairing/mirrorReconnect.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 1
+  },
+  "packages/web/src/features/remote-pairing/pairingCredentialStore.ts": {
+    "59a935556f5e153740583b942a43214f3269f8e359cf4b06129e39a39c96b38e": 2,
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 1
+  },
+  "packages/web/src/features/remote-pairing/pairingSockets.ts": {
+    "82861a710f3e960d479c0f49e4c69d2b0319cfbbf46df677d6141debad7ef83a": 2
+  }
+}

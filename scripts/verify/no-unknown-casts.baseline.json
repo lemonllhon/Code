@@ -1,0 +1,786 @@
+{
+  "apps/lcode-cli/packages/adapters/src/device/cli-device-mid.ts": {
+    "8a597df719e7165700c44febd201ffe4e2861e81c2dda1fc7db62adfda7f8478": 1,
+    "a3a4289492ea90fd89c8e1c7a962ef28045f9465e36650aa75d6d3ae3567587f": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/http/index.ts": {
+    "15ce6c24ec66b3bd193daac396af007c8bc33f11a59d8cf3368582fab9fdf2b0": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/mcp/adapter-official-auth.ts": {
+    "8129c82ab47d9ae481b358e1604cc5ba9f86dfcd8db6f764a54daee24eb8b2bf": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/mcp/oauth-shared.ts": {
+    "1778543cfa7aa81ab91c7c718e4cb213a9b4264024a9bb6da4515642e7df5d4a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/mcp/stdio-transport.ts": {
+    "a00e83e9402018d8327e1378fe55d14ec1797a88111e54f2e2531ef076b38e73": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/anthropic-request-metadata.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/api-key-shared-sdk.fixture.ts": {
+    "4ed7911201dcc16e3a444985a6e24fa66de9f246278ebf991f817b4a067112ab": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/failure-inspection.ts": {
+    "e6c188344761d362901f8a172d4dfff2364b14b3417eab4aaaebb9442a7c95fe": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/native-compaction-context.fixture.ts": {
+    "7dd9e9a875c2ec1039cd74dc82c7392925f9022397bebc545b70a65de6b04dac": 1,
+    "cbeb255423e21ffabaa56faf8928d1e4fb40cc28b21c1d5dce59350e81e5ad48": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/runner-debug-aggregate.ts": {
+    "cda2261d75f69693379e238014aba7617fd0fdb712534de5d22e31eb7a58b60a": 2
+  },
+  "apps/lcode-cli/packages/adapters/src/model/runner-debug.ts": {
+    "bc65eb044146d77fd0c35a7d4821aff01602037b6ca79a8434eb8d1b2108d035": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/runner-generate-result.ts": {
+    "cda2261d75f69693379e238014aba7617fd0fdb712534de5d22e31eb7a58b60a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/runner-normalization.ts": {
+    "cda2261d75f69693379e238014aba7617fd0fdb712534de5d22e31eb7a58b60a": 3
+  },
+  "apps/lcode-cli/packages/adapters/src/model/runner-stream-response.ts": {
+    "cda2261d75f69693379e238014aba7617fd0fdb712534de5d22e31eb7a58b60a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/model/ui-tars-action-codec.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/atomic-directory.ts": {
+    "5058123f7f3fe94f2b9d7be7719b5e716b73ef1c9550687e9a129406b4e161bf": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/hook-sources.ts": {
+    "a03ccf79eb92c15e1e697dd499ceced2ac9bf126c5e39797dbd29ba13d339f80": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/legacy-plugin-cleanup.ts": {
+    "13df0140887cd56d0758ad2331d2212b589f74e711a80f8a4b96a7c5c8406452": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/marketplace-diagnostics.ts": {
+    "d690ff5185325df76f1e3a9503e3c06bcb66dce161407d4890e222f4e5046a52": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/marketplace-files.ts": {
+    "f5c7f78acf16eec50a0614843016ebd24249bd11dbdb7e8afe42490a82ae268a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/marketplace-plugin-manifest.ts": {
+    "c96e54fc02c53111aba16915ed46bc89a80a7e0b07b66e7e6dd477d887051ee1": 2,
+    "e1a15ad49bfe4404844c57c64d6d5449adbccdc38f4eac214d2df783a4e627d3": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/marketplace-source.ts": {
+    "423ef1d5b6e2331374d7453353f83e3a9a5e2b37e36d74cc7d9c48d3c0a21824": 3,
+    "65c651709bde336316f7855ee8220168454b156a031a28976e6cf955620c07d7": 1,
+    "da070102176706bff63d76f2ad227b7d37873a6c908a2070f90518fdcd8408ca": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/marketplace-validation.ts": {
+    "c96e54fc02c53111aba16915ed46bc89a80a7e0b07b66e7e6dd477d887051ee1": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/official-marketplace.ts": {
+    "293e1854b9a2f3ebd22894491edaa35d18ccc48bd312489ac82476a8046d2844": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/official-plugin-cache-migration.ts": {
+    "13df0140887cd56d0758ad2331d2212b589f74e711a80f8a4b96a7c5c8406452": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/plugins/plugin-manifest.ts": {
+    "293e1854b9a2f3ebd22894491edaa35d18ccc48bd312489ac82476a8046d2844": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/fs-fault-injection.ts": {
+    "e9cb73dcd2b4bbc179a859fe93c3089078a5e1244ebbf6945b04129a89703166": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/codecs.ts": {
+    "b33576ea2d0fa42b5b2b78508e4922c0bb67612b66fc6face615156b012ca099": 3
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/legacy-recovery.ts": {
+    "b8ada74084c75a8d7884dbcf6ac34935c0dec66b4f67c91d9621eeea8b91b8e9": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/checkpoint-file-paths.ts": {
+    "2dbc85d30d1311819746594ced9501d132aaf7017bfbacd3c519c6baf18bcb4b": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/dwf-journal-artifacts.ts": {
+    "52be4aada69c7fc351ef2626de4e1652f69da485f8508106f6c3ba2f3fb9dcce": 1,
+    "c8119bf99af5968a97c91567b4c4154802948a4c038811f7822420c849088145": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/dwf-journal-introspection.ts": {
+    "24614aa5fa60353c9e7a3488cbf9132efb6dbb0039da02c96830018a36eda8f8": 1,
+    "62f68b3c253f15db661f323cf4758a5ff24a9ab7e57499241faed7ff96be0143": 1,
+    "90071a7ef083edc61ac8f54bd37791d908b4e6a6acef7d01c5453004a83e4756": 1,
+    "924a287f3a602e2140b03dd528109a44a98c48a8c3361d7b5056d138402adc88": 1,
+    "fee388fbd216abd272278effdb5655bc09e50ee30c868f829ee2b1267417a430": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/dwf-journal.ts": {
+    "19bba3b9a33b8df7417ee44b64a8f8e4cebc36b1009bb56740633e7198c08f0f": 1,
+    "7e167c2760e40f1e7facf83d00488801646342419cc65b74990e80a92d91c279": 1,
+    "cd901378e4a7e2cd7711ba9250f00daa60301a94ba87bfcdfe0c1e65c36b8b5f": 1,
+    "d0700671967b51dd95cb0b93e101b8de5b78808bc6918be66368e71848ae4a7b": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/history-discovery.ts": {
+    "32c466a879408647ee21b30fab774cab5e29a38a92ea61ac5e6fe8bf55eb95a3": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/message-tail-read.ts": {
+    "b7aee487b1babae9c9cc48dcc7e05f271f849db9e739a1eca922ce6e5161ffde": 4
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/messages.ts": {
+    "3c78c4c18730a65cbffc7dec1abb2c657c685b46a466c97b7fb5ff76db4c1ee7": 1,
+    "b7aee487b1babae9c9cc48dcc7e05f271f849db9e739a1eca922ce6e5161ffde": 2,
+    "b9efba0be5767bd6d0db4475390f13a940888c3f2fb25cddf44ae34cb328a716": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/script-workflow-activities.ts": {
+    "3a6ed617348a2278656075581b7c10bc15ac04c2d254498f23f99540bc5e7f22": 1,
+    "4149741566423d0def389d37a4148261180c443a5d8906d20d8022e697c433cd": 1,
+    "9ebf9bde0cdb311cbca4fb4464644eb261330ebf36f161b19b544e20475acca9": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/script-workflow-runs.ts": {
+    "6a45f5b1b7b3ced8c2ac54003769c26d1665748d9819a4ef1782c0a3d0615ce5": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/selection-context.ts": {
+    "2c11908deb7a2395f82e9378c36bbade87bea8004193d10c161f409fcc04ed96": 1,
+    "ba20835347ce11f74a511cf122c0eaccad97dc55474750b7d81eee38ce315bdc": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/session-entries.ts": {
+    "4a942dcb434fccd0ccb921ac865bc049dafb231b1d97b3c881bfe6fcbbfc8b03": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/session-input-codec.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/session-inputs.ts": {
+    "9b2bdb90797bf698e0c665348a5fdf1920b153c55d7a09826a7cb6e6a33df198": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/sessions.ts": {
+    "6c5fd6c683df7cfdc666b264caa9a4d352ab6153f307677ebce4bfe3f3dfed57": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/todos.ts": {
+    "7e8ca1c5ecfe7b1285d362ea7529802dcd2fb7e2e5f0c3cd01a5091761f6c903": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/transcript-snapshot.ts": {
+    "5144a74a338a66b90ddc119cbcd685b3fc9cdae5b8f994772c209a8a506f0ab9": 1,
+    "cf9c6a9543d1f6f76f8d2e61381b955cc2a8d41e14e6377986877a20973ceb5e": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/transcript-window.ts": {
+    "8b11102e8b2f3327be3bdb8f015b343f39537c9e9c562069a9325677d6f20cab": 1,
+    "f527b508a715c6498ec5592c311a220117d2b4fe00b12a33fabd255a06e5d509": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/usage-query.ts": {
+    "305413b9d9e4d937ece16cc0cf2e2db6fbf72f8ee953f528f3d219d09eeb6993": 1,
+    "9b7cd52ebf0bf025901ba1f108a2b545880a98e98b96b60d566f6b8828b4badf": 1,
+    "babae0ef3c312799b24e43efdb1141840de366e1d2888525d784022f5f61368a": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/store-fork.ts": {
+    "694ca81b06b38309f2f1da0e5b6b60e56f32e47dfef70d9d252daa9d909ffac2": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/session-store/store-worktree-rebind.ts": {
+    "5d7f0973fc46ea1dd562f6cb4eb156b5faa3d45b1251981c939e19270a351dfb": 1
+  },
+  "apps/lcode-cli/packages/adapters/src/storage/workspace-hook-trust-store.ts": {
+    "13df0140887cd56d0758ad2331d2212b589f74e711a80f8a4b96a7c5c8406452": 1,
+    "b7fd5f180c42d1039b0a4bea4bded3b3c42ea92cd749bd75e7f00ff100a68c34": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/legacy-cli-personal-provider-config-importer.ts": {
+    "6fc682950283057ea8d94d73006cb0a0128ed5e9685e94d8e79f0d8a32bd2a2d": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/node-repl-browser-broker.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/plugin-catalog-data.ts": {
+    "829d092b71c1ee11ed783dc1324074d742fdb2bb58f95ad35d82f46920e2c8c3": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/app/plugin-marketplace-actions.ts": {
+    "f3c6da5906fe5e1e73d44b29d68ab99dd37fab1dffa197f2a730bc001feb9082": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/conversation-telemetry-tool-facts.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection-events.ts": {
+    "abd50b907665216c385e4e324dd590c32318f226a93ca90fd17a0635dcaf8461": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection-tools.ts": {
+    "abd50b907665216c385e4e324dd590c32318f226a93ca90fd17a0635dcaf8461": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection.ts": {
+    "a00e83e9402018d8327e1378fe55d14ec1797a88111e54f2e2531ef076b38e73": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/transcript-hydration-subagents.ts": {
+    "072e4983e57082c28f3b829c9e2e8dff417dd68c4a99adc77344cf55c5e12933": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/child-file-rewind.fixture.ts": {
+    "55a41120ca468422bde2a25478da3bf3695a052d8bd2ea406599423c97f7be14": 1,
+    "f9904cb035990668698079683b3bb7b6bd848896f45b3f67be4544117a8ec4ca": 1,
+    "fe562133046b180ac56327601e6a2da82640b169ace2f5f50cdac7f28e6d2400": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/child-history-readonly.fixture.ts": {
+    "4ca00c8382215af4a50dcd0443ebfbbd188ba9cd2ecb117e5712b5892d91dbe5": 1,
+    "94ac5789feddad92358928375bdedcc537eca8c6ae386c8527d6d768f66c6c31": 1,
+    "c567074377082c9c09c77c4227e0cf9cd8f899224a606a302544a35ad0d9a0ab": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/project-native-server.ts": {
+    "1cc1486ae2ad069e7f2c7d6d29a50092c3bde773f92f43008679b79083e48ba6": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/server-operations.ts": {
+    "4de9512d881fac8b575ea23869451aa5372751d1a60912c25fd620ca8b722544": 1,
+    "5950518341c4e3234f15b45697d26967202bea22d6a30235af96201ca5532d98": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/subagent-session-candidates.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/subagent-session-query.ts": {
+    "7387cde811dd0330d1203b29a902911c4b82774f444118ed32fc2406a3a710b9": 1
+  },
+  "apps/lcode-cli/packages/bootstrap/src/workspace-hook-trust-cli.ts": {
+    "13df0140887cd56d0758ad2331d2212b589f74e711a80f8a4b96a7c5c8406452": 1
+  },
+  "apps/lcode-cli/packages/cli/src/process-errors.ts": {
+    "5a8351bc564ab51d616b19651f2543538fb012ef0a3eff0f796308e31158fe64": 1
+  },
+  "apps/lcode-cli/packages/cli/src/prompt-command-routing.ts": {
+    "935bb351eaa172a310cf7ccce54bbce04bc42451f3e1a583f72f8a668bab0ac7": 2
+  },
+  "apps/lcode-cli/packages/cli/src/tui-prompt-handler.ts": {
+    "935bb351eaa172a310cf7ccce54bbce04bc42451f3e1a583f72f8a668bab0ac7": 2
+  },
+  "apps/lcode-cli/packages/contracts/src/tools/target.ts": {
+    "794ee878b788edc4f2286426e3e983ed6edd7d624c60cc780e10171e98031b34": 1
+  },
+  "apps/lcode-cli/packages/core/src/goal/evidence.fixture.ts": {
+    "902b71d73ec00672f6e123650c3dafd7d6e9067119906716a13674bf5c2d77cb": 1,
+    "df90e7b5b6606e783390769eaaa9920199f3d9c58065f37e6b1b97782d187dc4": 1
+  },
+  "apps/lcode-cli/packages/core/src/memory/recall/recall.test-support.ts": {
+    "7eef7361ca151649a1412fd7cdd15d70359e55a4c400d101f2d2b2736350f550": 1
+  },
+  "apps/lcode-cli/packages/core/src/memory/testing/review-test-fixtures.ts": {
+    "5c97760eebb43c4d070675a6eddccdc3e6c57a42e9d7e0898933b9223a7b4af7": 1,
+    "9a0ee058ef9c6c35c97fa7092f04e69c46239ae602c2e40c49d0a14c27510af8": 1
+  },
+  "apps/lcode-cli/packages/core/src/runtime/agent-runtime-close.ts": {
+    "a00e83e9402018d8327e1378fe55d14ec1797a88111e54f2e2531ef076b38e73": 5
+  },
+  "apps/lcode-cli/packages/core/src/runtime/agent-runtime.ts": {
+    "a00e83e9402018d8327e1378fe55d14ec1797a88111e54f2e2531ef076b38e73": 1
+  },
+  "apps/lcode-cli/packages/core/src/runtime/helpers/project-memory-extraction.test-support.ts": {
+    "3ad55581d66075075ca5957418ffa69e7438c97f30faab9f2e61290cd2b09f9a": 1,
+    "684bb46de666cb80b8971639e8f14df76a10cae5902be37e34d0c07a1ab3168c": 1,
+    "980d5b333845601b0aafa5b080e7e03664dd139d7c1b624531a7de055d50eb7d": 1,
+    "bb8d111f7959e9a743ec18320572d9df0009ecdfcd9362cdd3e07e0087dcec7c": 1
+  },
+  "apps/lcode-cli/packages/core/src/runtime/methods/lint-runtime-fixture.ts": {
+    "2129e524a4a8daa90efb21d8fd4f1fdb2f855fc88ed13a05d43037b730eaaee6": 1,
+    "9798aa6776cebcddd50d32729de6589200d84d62b51625ac54710ac038a995f2": 1
+  },
+  "apps/lcode-cli/packages/core/src/runtime/methods/session-fork-goal-state.ts": {
+    "728b98f6b4e07cd555e79898441d795658d7bf56e1f68d7cd2034b558945ae68": 1
+  },
+  "apps/lcode-cli/packages/core/src/runtime/methods/session-fork-identities.ts": {
+    "fbdab0206270d687eb1c93c7eb703c977903b7e8c3ffa2c3f28497831e824cb0": 1
+  },
+  "apps/lcode-cli/packages/core/src/runtime/methods/title-generation-sidecar.ts": {
+    "794ee878b788edc4f2286426e3e983ed6edd7d624c60cc780e10171e98031b34": 1
+  },
+  "apps/lcode-cli/packages/core/src/runtime/methods/workspace-checkpoint-persistence.ts": {
+    "348f644164e679855a35731889cf72fe9f3aa352931b3e0f4e8b3592fcacc621": 1
+  },
+  "apps/lcode-cli/packages/core/src/subagent/profile-frontmatter.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/executor/background-task-lifecycle.ts": {
+    "6e89925b2b4ed1f1707bab22d2101dae3e4bcc298ae1586201b22330a0cd7281": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/executor/workflow-task-snapshot.ts": {
+    "e94877d60c9df37c2d259830965d2dcf0ad4b3855244a915754ef7ea5d1cd9e5": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/bash-batch-execution.ts": {
+    "ccb6f57f6cdd617227bd4ca4886c00bb5e8ca6abf2153e752c8566c95efcad12": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/bash-execution.ts": {
+    "9996affeb71357264650d9b2da0b5a8d5f9fdaf83a5346c9c704e863a4cd2b3a": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/bash-image-output.ts": {
+    "9996affeb71357264650d9b2da0b5a8d5f9fdaf83a5346c9c704e863a4cd2b3a": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/bash-read-file-state.ts": {
+    "2b0583f3cd2a2623fe3d7c777971467c86aa208a581f3526ed3164ac197d5227": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/edit-file-access.ts": {
+    "2b0583f3cd2a2623fe3d7c777971467c86aa208a581f3526ed3164ac197d5227": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/edit-read-recovery.test-support.ts": {
+    "1cc1486ae2ad069e7f2c7d6d29a50092c3bde773f92f43008679b79083e48ba6": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/glob.ts": {
+    "2b0583f3cd2a2623fe3d7c777971467c86aa208a581f3526ed3164ac197d5227": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/grep.ts": {
+    "2b0583f3cd2a2623fe3d7c777971467c86aa208a581f3526ed3164ac197d5227": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/read-file-access.ts": {
+    "2b0583f3cd2a2623fe3d7c777971467c86aa208a581f3526ed3164ac197d5227": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/read-image.ts": {
+    "2b0583f3cd2a2623fe3d7c777971467c86aa208a581f3526ed3164ac197d5227": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/read-video.ts": {
+    "2b0583f3cd2a2623fe3d7c777971467c86aa208a581f3526ed3164ac197d5227": 1
+  },
+  "apps/lcode-cli/packages/core/src/tool/handlers/write.ts": {
+    "2b0583f3cd2a2623fe3d7c777971467c86aa208a581f3526ed3164ac197d5227": 1
+  },
+  "apps/lcode-cli/packages/debug/src/gantt-model.ts": {
+    "29ac7776d846b0e7af2b712ab013d239e7e1e285270b8b93f54fe0021da9150c": 1
+  },
+  "apps/lcode-cli/packages/dynamic-workflow/src/schema/emit.ts": {
+    "d43b7dcaa93e15e522a67e74ff433385338ae8a102d7210e3fc84f741f20ede3": 1
+  },
+  "apps/lcode-cli/packages/dynamic-workflow/src/schema/validate.ts": {
+    "a5d2b938647ca1371ffc97bc2a8ddf6aecfa0b76a593efed6f6d040ff9b45c6b": 1
+  },
+  "apps/lcode-cli/packages/node-repl-host/src/browser-bridge.ts": {
+    "42423ae94fb779e381fb6a77e215070cdab206e7b77c6f3a23e09308e5d41e32": 1
+  },
+  "apps/lcode-cli/packages/node-repl-host/src/result.ts": {
+    "15b1362327ad14aa451a705371b65a116ae98ff320c7878584152172e11b1122": 1
+  },
+  "apps/lcode-cli/packages/telemetry/src/bootstrap.ts": {
+    "f39a7d668c5bcefbe722e0d5198e13199cf485649bdb92db9cccd56eff2aead1": 1
+  },
+  "packages/client/src/remoteServiceAccess.ts": {
+    "1df4c6affadec6ab149054a6902133169774ed15feed4c5c56654c7fa1c13039": 1
+  },
+  "packages/desktop/src/host/index.ts": {
+    "df54c89875c7d656fc5630caa336b0a61b2d444f9717e24235b624e8bf4c8b06": 1
+  },
+  "packages/desktop/src/host/workspace-runtime/lspSettingsAttachment.ts": {
+    "4ef000d764e86a89b5790b9101a8b3e376fb09b555bec945c678896369eaa5b8": 1
+  },
+  "packages/desktop/src/main/browser-view/browserTabRecoveryStore.ts": {
+    "4b2bf05bff53091f71f2eeeebadabc1280fd0387e2207a3ea60b84d0dec8ea1e": 1
+  },
+  "packages/desktop/src/main/browser-view/chromeCookieManager.ts": {
+    "3865ef4f65521f59f3b65fc5ab3c5f8dc7c85020e9db632fef0ab77d5c7fa9e6": 1
+  },
+  "packages/desktop/src/main/ipc/desktopMainIpcPlatform.ts": {
+    "1f20fd70d4c820f7a11fa4ba6b76fc3974f792230ff1c1702a8238bd62e89d56": 1
+  },
+  "packages/desktop/src/main/ipc/mcp-user-directory/legacy.ts": {
+    "68be52a660378f101b05cce708f614a18f6d994269baa74628e76787657307cd": 1,
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1,
+    "fef89e004bffbd56c02c344e3918faa1c4c80611e8f212bc9e346f11b7c6039f": 1
+  },
+  "packages/desktop/src/main/ipc/mcp-user-directory/utils.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/desktop/src/main/lifecycle/desktopElectronApp.ts": {
+    "935bb351eaa172a310cf7ccce54bbce04bc42451f3e1a583f72f8a668bab0ac7": 2
+  },
+  "packages/desktop/src/main/remote/desktopRemoteControlTunnelSocket.ts": {
+    "8e1f75f3fb52748eeb7f6db867531cee70ae096aecc56affebad5bb45e224d80": 1
+  },
+  "packages/desktop/src/main/telemetry/desktopDeviceMid.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/desktop/src/main/updates/manifestUpdateProvider.ts": {
+    "1778543cfa7aa81ab91c7c718e4cb213a9b4264024a9bb6da4515642e7df5d4a": 1
+  },
+  "packages/desktop/src/main/updates/updateCacheCleanup.ts": {
+    "f7d43a05b0d808cb3eab2568b40255b450ef193068f8c8ce493972fa3ecd3836": 1,
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/desktop/src/preload/embeddedBrowserJavaScriptDialog.ts": {
+    "26697de770563a6f606f286c6983317975d7cc7fb9216c67c02cd5be8b7e54b2": 1,
+    "bb1a7ae8d85b396ab7b386473e9a2b2ad7e5e393915ac3ac779e4420278238b2": 1
+  },
+  "packages/lcode-server-cli/src/ipc/framing.ts": {
+    "7e69bf42afb5ffff106b2106d0abd97c495dade36f668e59ce31baf5e619dde8": 1
+  },
+  "packages/lcode-server-cli/src/packaging/stageCli.ts": {
+    "45b7ea14c2e90366899aba8ba05c0c7f6c123445a32428baf28b5be15cf4a08d": 1
+  },
+  "packages/lcode-server-cli/src/runtime/releaseDownload.ts": {
+    "45b7ea14c2e90366899aba8ba05c0c7f6c123445a32428baf28b5be15cf4a08d": 1
+  },
+  "packages/provider-node/src/lcode-builtin-download.ts": {
+    "2780e8329dd78da01763b6d187fda925605e868ceb39f48ec26648451c29567f": 1
+  },
+  "packages/provider-node/src/lcode-builtin-remote-synchronizer.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/provider-node/src/network-transport.ts": {
+    "30b1785d760b96d35eb362bf71686c6da23983b5cd277c4a95afc5738e8b47cd": 1
+  },
+  "packages/provider-node/src/personal-provider-config-repository.ts": {
+    "6fc682950283057ea8d94d73006cb0a0128ed5e9685e94d8e79f0d8a32bd2a2d": 2
+  },
+  "packages/provider-node/src/provider-auth/lemon-seal/coordinator.ts": {
+    "84042f05726b9e2f032ef2745fe975f67339d7ce1f6e05e9fd6513c7a11a11f4": 1
+  },
+  "packages/rpc/src/logging-middleware.ts": {
+    "52381034095790425fa9f010baf222954a279ac4f0afaeabf8be3c269010ae5d": 1,
+    "ef1433275a7bd66b5610e9ad1a5ae208f716bca3891eec604b015df234e82da4": 1
+  },
+  "packages/rpc/src/network-telemetry-middleware.ts": {
+    "52381034095790425fa9f010baf222954a279ac4f0afaeabf8be3c269010ae5d": 1,
+    "bc58eec2cc3e988344e7e09fce84b6cd172f9075052bd876219682ff5388c412": 1
+  },
+  "packages/server/src/remote/ssh-backend.ts": {
+    "7146d2858035ef5d5ab6e28eeaed7e0b996cfc5eba7bc38918c2872780efb2f3": 1,
+    "bcb028a6602e59aa004d999288080e693cf554883e9b9f1962f6c0cb963dd218": 1
+  },
+  "packages/services/src/domains/desktop-integration/feedback/feedbackHttpClient.ts": {
+    "6671446ae416fc41f14f622fec8fca2d7acd2bf8c51b26b8275de45290852b2d": 1,
+    "68c868ea3fe9323d227de387e8570b5d41d55ca37fcc91113b84b68a1dd0de5e": 1
+  },
+  "packages/services/src/domains/desktop-integration/feedback/feedbackLocalTicketStore.ts": {
+    "794ee878b788edc4f2286426e3e983ed6edd7d624c60cc780e10171e98031b34": 1
+  },
+  "packages/services/src/domains/extensions/commands/commandFileParser.ts": {
+    "b65c69f583aadd91a13713ade769f1c185bbf2259b53c4744799a565dc8b8fe7": 1
+  },
+  "packages/services/src/domains/extensions/hooks/hooksService.ts": {
+    "6fc682950283057ea8d94d73006cb0a0128ed5e9685e94d8e79f0d8a32bd2a2d": 1
+  },
+  "packages/services/src/domains/extensions/plugin-sync/pluginSyncService.ts": {
+    "d56c1c45351bd9032a4716dc7eb0ed73b12440d4f90f5a37da4f573f3fdb722b": 1,
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 3
+  },
+  "packages/services/src/domains/extensions/plugins/installedPluginRoots.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/extensions/plugins/pluginConfigDiscovery.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/extensions/skills/skillsService.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/extensions/subagents/subagentMarkdown.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1,
+    "49577dedbd28fe835fec4269539395e26d02d49b6e75151be026f18e748db997": 1
+  },
+  "packages/services/src/domains/extensions/subagents/subagentsService.ts": {
+    "eb208c63bc4f3adb692fe1794c43961bf0046603efa4dd8e9944d7d99b192b23": 1,
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/extensions/subagents/subagentStorage.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/providers/model-provider/legacyLCodeConfigProviderReader.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/providers/model-provider/providerProvisioningSource.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 3
+  },
+  "packages/services/src/domains/session/agent-host/lcodeAgentConnectionScope.ts": {
+    "6671446ae416fc41f14f622fec8fca2d7acd2bf8c51b26b8275de45290852b2d": 2
+  },
+  "packages/services/src/domains/session/agent-host/lcodeAgentProcessManager.ts": {
+    "b65c69f583aadd91a13713ade769f1c185bbf2259b53c4744799a565dc8b8fe7": 1
+  },
+  "packages/services/src/domains/session/agent-host/lcodeAgentService.ts": {
+    "11399d071133bf49f290cc0129ff46294e77348b79e16bde15a6b296a01f3eef": 1
+  },
+  "packages/services/src/domains/session/agent-host/lcodeStdioTapDevConfig.ts": {
+    "7fb40423095d002c206af16911fa62703165dd86f1418e54b7bb0445bbc3fe3d": 1
+  },
+  "packages/services/src/domains/session/share/conversationShareHttpClient.ts": {
+    "794ee878b788edc4f2286426e3e983ed6edd7d624c60cc780e10171e98031b34": 1
+  },
+  "packages/services/src/domains/session/task-index/automationRepo.ts": {
+    "3d35be5f52e3b3e1abcac9cebce278cfd5a40e10b8e5ac52e7ad660972bf9827": 1,
+    "461aba4ea681485059eff4b4b8d274fa3b8d3de34b84c9b6a51f1382064dc985": 1,
+    "825ad8f423409bc7b53328e08cb0e6259e57605548899d16df3645d76796ccbe": 1,
+    "ec73a8788eec2609e80f193e05b2cf296758fb8fafc57bca430f3ef794781810": 1
+  },
+  "packages/services/src/domains/session/task-index/claude-native/importedClaudeHistoryRepair.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/session/task-index/taskIndexRepo.ts": {
+    "62716171737ddc31465a2fe6d6a0fd4d85e1e0bdc178d663c6f6e132765e80f6": 2,
+    "743275c485a4bbbd5f63c9bedd73e3032c9b600071a706cca275a648d07d8e7f": 1,
+    "7c293cdf5b57211719fe4fce8ea0f0c8a5c8e61c20a2d76a0812bdfb2b74e994": 2,
+    "80a674f8f727126eb2b3bffb10b1d8764417ce069bede6abc69648083ed2b314": 2,
+    "a9ffec908c4da257b46b66cf1fa0039014cfffdcebeff60b539bd4b252e8be81": 1,
+    "c404f7395fb727f129bff89f7b8e32af70b858c24587330702606a0f257140fa": 1,
+    "c5ccef75870acb75ffa6733b2e24d701a0eb2c6c3b6c2028067dea7e80df7bed": 1,
+    "e510fced7e701d71588af7cfc004dbaed9e0a1232d1bba64657f342d468cc932": 1,
+    "ebd3fe24a41a20346b45516a6aad83ffa6e58b1310f7fe635fa13fd8bda11691": 2,
+    "f39da58c7e1d89216bdb569a858222efeeddcdaad16ff4c430c71f62c3dc5a31": 1
+  },
+  "packages/services/src/domains/session/task-index/tasksDatabase/provider-selection-v2.ts": {
+    "47bab908decfb563402d6906094cf66d558b8af2d4fed4f8a938ce2e18ed2acd": 1
+  },
+  "packages/services/src/domains/settings/settings-sync/settingsSyncService.ts": {
+    "be9aa40416b698e5d0434d094bcd70ab4defd7950f9cba147e2a7fe3e520414a": 1,
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/terminal/terminalProfile.ts": {
+    "b88eb70d26e8b7221c6f4ac4f221a5f4427e8a50440fdf893e6d9b10b7b7578a": 1
+  },
+  "packages/services/src/domains/terminal/terminalProfileMacOs.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/domains/workspace-git/git-backup/gitBackupStoreDocument.ts": {
+    "6671446ae416fc41f14f622fec8fca2d7acd2bf8c51b26b8275de45290852b2d": 2,
+    "bb858f192c05fab90914c33e9aad4d5cd95177e5b12e864e48b55a63c1bf14f2": 1
+  },
+  "packages/services/src/domains/workspace-git/git/repo/gitCheckpointStore.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/services/src/foundation/file/workspaceFileIgnore.ts": {
+    "6c2d197db35f3d7c3ac5d57f78e00e4e89465b7a04f91f55f1af98ad3070974d": 1
+  },
+  "packages/services/src/foundation/fs/fsFaultInjection.ts": {
+    "4c5c5933533b0eb335597ea69cd7a2b3455422a80ab6fb6aef723e966b09d6ac": 1
+  },
+  "packages/shared/src/domains/extensions/official-mcp-tool-error.ts": {
+    "b65c69f583aadd91a13713ade769f1c185bbf2259b53c4744799a565dc8b8fe7": 1
+  },
+  "packages/shared/src/domains/extensions/workspace-hook-config.ts": {
+    "838c8d95eeee472feb4ccdb3872331451a989fef467d1c64585959805bb0304f": 1
+  },
+  "packages/shared/src/domains/extensions/workspace-hook-trust-store-file.ts": {
+    "b7fd5f180c42d1039b0a4bea4bded3b3c42ea92cd749bd75e7f00ff100a68c34": 1
+  },
+  "packages/shared/src/domains/runtime-environment/runtimeEnv.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/shared/src/domains/session/streaming-tool-input-preview.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "packages/shared/src/domains/session/tool-plan-adapter.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "packages/shared/src/lcode-protocol-v4/wire.ts": {
+    "bdd8668d226496c9e3e072c6b868bc3a8f95de37e2b753e89aeb0fbc83596d06": 1
+  },
+  "packages/shared/src/node/officialPluginCache.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/ui/src/features/app-shell/hooks/useAppPanels.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/app-shell/hooks/useSidePaneToolWindows.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/app-shell/side-pane/GitReviewSidePane.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/app-shell/wallpaper/store/wallpaperStore.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/browser-use/BrowserViewportSurface.tsx": {
+    "0d9b3f79a157757d50b2cb68bb5f6ec25db806adbe41200ecfcaaf00168924d1": 1
+  },
+  "packages/ui/src/features/browser-use/model/webElementContext.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/browser-use/model/webElementPickerScript.ts": {
+    "bb1a7ae8d85b396ab7b386473e9a2b2ad7e5e393915ac3ac779e4420278238b2": 3
+  },
+  "packages/ui/src/features/command-center/hooks/useQuickConversationWindow.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/composer/core/composerDraftStore.ts": {
+    "8064c21f5d09b69b5bd05800604f06a38eab1d43a096ef37e77fc9eec6083999": 1
+  },
+  "packages/ui/src/features/composer/core/useCodeCommentContexts.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/conversation/components/ChatEmptyCreateProjectDialog.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/conversation/model/askUserQuestion.ts": {
+    "022125fce1824fb7ae94d2ff6b4dd3a9e18d2c6ce474591aab8fd659b552ed62": 1
+  },
+  "packages/ui/src/features/conversation/model/messageTelemetry.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "packages/ui/src/features/conversation/telemetry/localTtftObserver.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/conversation/timeline/attachmentUploadTransaction.ts": {
+    "f3169f679410dae531074cdb62f5f3e9d52a8b41508ac86f6ec195fdc93fd8d6": 1
+  },
+  "packages/ui/src/features/conversation/timeline/conversationFindHighlightDom.ts": {
+    "5e36682ba8566f96f41a1b8e6dc32f6b2628f5c747d3e34ce305113f65a521b1": 1,
+    "bb1a7ae8d85b396ab7b386473e9a2b2ad7e5e393915ac3ac779e4420278238b2": 1
+  },
+  "packages/ui/src/features/conversation/timeline/ConversationTurnGroup.tsx": {
+    "b88eb70d26e8b7221c6f4ac4f221a5f4427e8a50440fdf893e6d9b10b7b7578a": 1
+  },
+  "packages/ui/src/features/conversation/transport/localTtftClockCalibrator.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/conversation/transport/pendingCommandRegistry.ts": {
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/ui/src/features/conversation/workbench/sessionReferenceDragDrop.ts": {
+    "f3169f679410dae531074cdb62f5f3e9d52a8b41508ac86f6ec195fdc93fd8d6": 2
+  },
+  "packages/ui/src/features/file-explorer/search/workspaceFileSearchFilter.worker.ts": {
+    "6184f0197dc063e2b3d61dcd28e27c88fcf7ea98eb8da73a7c6154fe7842a6f0": 1
+  },
+  "packages/ui/src/features/git/action-menu/GitPublicationPortal.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/git/action-menu/RetainedGitActionMenu.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/git/hooks/useCommitReviewNavigation.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/git/hooks/useGitFailureHandoff.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/git/hooks/useGitNetwork.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/git/hooks/useGitOperationSession.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/git/hooks/useReviewDiffNavigation.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/git/store/commitReviewNavigationStore.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 2
+  },
+  "packages/ui/src/features/git/store/reviewWorkspaceState.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/pet-market/DesktopPetProvider.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/preview/model/pptxElementReference.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/preview/model/pptxElementReferencePreview.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/settings/appearance/StartupSceneEditor.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/settings/automations/saved-workflows/savedWorkflowArgsForm.ts": {
+    "794ee878b788edc4f2286426e3e983ed6edd7d624c60cc780e10171e98031b34": 1,
+    "fa6861dd153a1e34259ffedcee01e64f4c9fdd23629f88808ab69cdefd524aa6": 1
+  },
+  "packages/ui/src/features/settings/backup/hooks/useAutomaticBackup.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 4
+  },
+  "packages/ui/src/features/settings/plugins-mcp/HookForm.tsx": {
+    "22b9701cb9bfc2f883cc8bb7143f6ae23e346be54666281cd3e7246886953714": 2
+  },
+  "packages/ui/src/features/settings/plugins-mcp/mcpSettingsShared.ts": {
+    "fef89e004bffbd56c02c344e3918faa1c4c80611e8f212bc9e346f11b7c6039f": 1
+  },
+  "packages/ui/src/features/settings/plugins-mcp/mcpVersionProbeTimeout.ts": {
+    "5e6774c0191fafe3fa387905b6ec759caba1c8d52c9df3963a9043352a3185e6": 1,
+    "fd16e4372e7ff148ae05d8bb22f905793582fa4dae09289ace853b350ceb2862": 1
+  },
+  "packages/ui/src/features/settings/plugins-mcp/store/hooksStore.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 2
+  },
+  "packages/ui/src/features/settings/prompts-memory/CombinationRuleEditor.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 3
+  },
+  "packages/ui/src/features/settings/prompts-memory/ProjectRuleFile.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 4
+  },
+  "packages/ui/src/features/settings/providers/ProxyLibrary.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/settings/providers/section/ModelOutputTokenDiscoveryControl.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/settings/remote-control/hooks/useRemoteDeviceManagement.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 3
+  },
+  "packages/ui/src/features/settings/remote-control/hooks/useRemoteDeviceProfiles.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 3
+  },
+  "packages/ui/src/features/settings/worktree-git/hooks/useGitAccountAuthorization.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/settings/worktree-git/hooks/useOpenWorktreeSettings.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/sidebar/hooks/useProjectEditor.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 5
+  },
+  "packages/ui/src/features/sidebar/hooks/useProjectWorkspacePreparation.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/sidebar/hooks/useSidebarOrganization.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 3
+  },
+  "packages/ui/src/features/sidebar/store/taskQueryCacheStore.ts": {
+    "07a54d473692fdd994dc272259aa97367a9f2db0d328d610721d4d82304af71e": 1,
+    "3cf4101c0ce50fe9be73b9b2277f5bc4000827935c1575c1b847629eb1f17b6d": 1
+  },
+  "packages/ui/src/features/sidebar/tree/RemoteProjectFolderPicker.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/sidebar/tree/SidebarOrganizationDialog.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 2
+  },
+  "packages/ui/src/features/sidebar/tree/SidebarProjectEditor.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/sidebar/tree/SidebarSectionEditor.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/terminal/TerminalSession.tsx": {
+    "6a2d15f70e03f465bbf17a82343bba5e822943ecb425822012dd0932a3055017": 2
+  },
+  "packages/ui/src/features/tool-calls/model/nodeReplToolDisplay.ts": {
+    "2271f49153b3dcc9b3f8e74969be0c250261644944ca344163939a6fd9c2ed55": 1
+  },
+  "packages/ui/src/features/tool-calls/renderers/CronCreateToolRenderer.tsx": {
+    "b65c69f583aadd91a13713ade769f1c185bbf2259b53c4744799a565dc8b8fe7": 1
+  },
+  "packages/ui/src/features/tool-calls/renderers/GoalToolRenderer.tsx": {
+    "b65c69f583aadd91a13713ade769f1c185bbf2259b53c4744799a565dc8b8fe7": 1
+  },
+  "packages/ui/src/features/tool-calls/renderers/ListModelsToolRenderer.tsx": {
+    "b65c69f583aadd91a13713ade769f1c185bbf2259b53c4744799a565dc8b8fe7": 1
+  },
+  "packages/ui/src/features/tool-calls/renderers/listSavedWorkflowsData.ts": {
+    "b65c69f583aadd91a13713ade769f1c185bbf2259b53c4744799a565dc8b8fe7": 1
+  },
+  "packages/ui/src/features/tool-calls/trajectory/modelTrajectorySearchHighlight.ts": {
+    "5e36682ba8566f96f41a1b8e6dc32f6b2628f5c747d3e34ce305113f65a521b1": 1,
+    "bb1a7ae8d85b396ab7b386473e9a2b2ad7e5e393915ac3ac779e4420278238b2": 1
+  },
+  "packages/ui/src/features/worktree/CommitAndMergeControl.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/worktree/hooks/useDeleteExecutionSets.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/worktree/hooks/useDraftWorktreeSelection.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/worktree/hooks/useExecutionSetDetails.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/worktree/hooks/useRuntimeEnvironment.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 3
+  },
+  "packages/ui/src/features/worktree/hooks/useWorktreeIntegrationRequest.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/worktree/store/preparationRepairStore.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/features/worktree/WorktreeCreationPanel.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 2
+  },
+  "packages/ui/src/features/worktree/WorktreeManagementActions.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 3
+  },
+  "packages/ui/src/features/worktree/WorktreeRecoveryActions.tsx": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/ui/src/shared/lib/userActionTelemetry.ts": {
+    "086f7b521cbc5cf330a39817a1d514dffb6dbd646f13441a381e356e1ee18330": 1
+  },
+  "packages/web/src/features/auth/webAuthService.ts": {
+    "f3169f679410dae531074cdb62f5f3e9d52a8b41508ac86f6ec195fdc93fd8d6": 1
+  },
+  "packages/web/src/features/share/conversationSharePreviewClient.ts": {
+    "68c868ea3fe9323d227de387e8570b5d41d55ca37fcc91113b84b68a1dd0de5e": 1
+  }
+}

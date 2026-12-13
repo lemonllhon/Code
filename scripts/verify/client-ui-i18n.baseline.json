@@ -1,0 +1,14 @@
+{
+  "packages/ui/src/features/conversation/timeline/V4UserInputDialog.tsx": {
+    "915cbdc189ac490e2be180b68427832c16a1d3b637e11e1406ec7d0609e83af7": 1
+  },
+  "packages/ui/src/features/settings/plugins-mcp/McpServerForm.tsx": {
+    "a8011a5738ebc51eb129fbb75a153752f447d86a273fcea9777728a6081d0d34": 1
+  },
+  "packages/ui/src/features/settings/worktree-git/GitAccountAuthorization.tsx": {
+    "8aeabbecb166a1833df9e4fd5af664b0fde814ba683f458883b2ce044871b87f": 1
+  },
+  "packages/ui/src/features/settings/worktree-git/WorktreeGeneralSettings.tsx": {
+    "f3e2b17339c4b5fae91d6fb1fcd7e3cf54aa414b5ac538d62aac2dca4eaf373f": 1
+  }
+}
