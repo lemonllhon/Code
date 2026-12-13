@@ -28,11 +28,13 @@ SettingsPage（外层 API / OAuth 选中态）
 ```
 
 验收：
+
 1. 既有 `provider-usage-tabs.test.mjs`、`usage-analytics.test.mjs`、`cache-write-usage.test.mjs`、`usage-model-aliases.test.mjs`、`provider-retired-history.test.mjs`、`selection-theme.test.mjs` 全部通过（保留原有 `data-testid`、无障碍名称、13 项 `<dt>`/`<dd>` 结构、表格列数与零横向溢出契约）。
 2. 新增多主题浏览器回归测试，遍历全部 8 套主题（桌面 1280px 与手机 390px、中英文、14px/20px 字号），验证 API 用量与 OAuth 用量（图表 / 统计 / 请求与额度）的图表色板与热力图色阶随主题切换生效、零用量格与底色区分、关键文字与状态对比度达标、移动端热力图格子可见且无页面横向溢出，并人工审查多主题截图。
 3. 根目录 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 全部通过，无新增违规或超 400 行文件。
 
 本阶段验证（2026-12-13）：
+
 - 静态与架构：`pnpm typecheck`（CLI 24/24 任务 + 根项目 `tsc -b`）、`pnpm lint`（0 warning / 0 error）、`pnpm architecture:check --changed`（基线 0、新增 0）全部通过。
 - 浏览器回归（本机 Chrome，`LCODE_TEST_BROWSER_PATH`）：`usage-stats-theme-layout.test.mjs` 1/1、`provider-usage-tabs.test.mjs` 3/3、`cache-write-usage.test.mjs` 2/2、`usage-model-aliases.test.mjs` 3/3、`provider-retired-history.test.mjs` 1/1、`provider-management.test.mjs` 3/3 全部通过；`usage-analytics.test.mjs` 使用统计/额度/切换 6/6 通过（`context history` 1 项为改前既有失败：`SessionContextTrend` 圆点计数 `5 !== 2`）。`selection-theme.test.mjs` 中 `selection-usage` 全部 8 主题断言通过（同文件内 `ElicitationDialog` 与 `GitGraphPane` 为无关既有失败）。已人工逐一检查 8 主题桌面与手机 20px 字号截图；未重新打包 Electron 安装包或调用真实厂商在线接口。
 
