@@ -1,9 +1,9 @@
 import { lazy, useState, type ReactNode } from "react";
+import { Activity, RefreshCw } from "lucide-react";
 import type { ProviderUsageSnapshot } from "@lcode/shared";
 import type { ProviderSettingsFormProvider } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
 import { useProviderUsageStats } from "@/features/settings/usage-stats/hooks/useProviderUsageStats.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { Card, CardContent } from "@/components/ui/card.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Select,
@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { UsageChartLoadBoundary } from "@/features/settings/usage-stats/UsageChartLoadBoundary.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
 import { ProviderRequestObservationCard } from "./ProviderRequestObservationCard.js";
 const Chart = lazy(() =>
@@ -46,6 +47,14 @@ export function ProviderGlobalContextHistory({
   const [selectedProvider, setSelectedProvider] = useState("@all"),
     [session, setSession] = useState("@all");
   const providers = currentProviders ?? [];
+  const providerNameById = new Map<string, string>();
+  for (const entry of providers) {
+    const trimmed = entry.providerName?.trim();
+    if (trimmed) providerNameById.set(entry.providerId, trimmed);
+  }
+  if (providerId && providerName?.trim()) {
+    providerNameById.set(providerId, providerName.trim());
+  }
   const provider =
     providerId ??
     (selectedProvider === "@all" || providers.some((v) => v.providerId === selectedProvider)
@@ -112,131 +121,144 @@ export function ProviderGlobalContextHistory({
       ...(v.privacy ? { privacy: v.privacy } : {}),
     }));
   const n = (v: number | null | undefined) => (v == null ? m("unknown") : numbers.format(v));
+  const recentRequests = requests.slice(-6).reverse();
   return (
     <div
-      className="space-y-3"
+      className="space-y-4"
       data-testid={providerId ? "provider-context-history" : "global-context-history"}
       data-provider-id={providerId}
     >
-      <div
-        className={`grid min-w-0 grid-cols-1 gap-2 ${providerId ? "@min-[38rem]:grid-cols-2" : "@min-[38rem]:grid-cols-3"}`}
-      >
-        <Select value={range} onValueChange={(v) => setRange(v as typeof range)}>
-          <SelectTrigger aria-label={m("range")} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {["24h", "7d", "30d"].map((v, index) => (
-              <SelectItem key={v} value={v}>
-                {m(["day", "week", "month"][index]!)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {providerId ? null : (
-          <Select
-            value={provider}
-            onValueChange={(v) => {
-              setSelectedProvider(v);
-              setSession("@all");
-            }}
-          >
-            <SelectTrigger aria-label={m("provider")} className="w-full min-w-0">
+      <div className="space-y-2 rounded-xl border border-border/80 bg-surface/25 p-3">
+        <div
+          className={`grid min-w-0 grid-cols-1 gap-2 ${providerId ? "@min-[38rem]:grid-cols-2" : "@min-[38rem]:grid-cols-3"}`}
+        >
+          <Select value={range} onValueChange={(v) => setRange(v as typeof range)}>
+            <SelectTrigger aria-label={m("range")} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["24h", "7d", "30d"].map((v, index) => (
+                <SelectItem key={v} value={v}>
+                  {m(["day", "week", "month"][index]!)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {providerId ? null : (
+            <Select
+              value={provider}
+              onValueChange={(v) => {
+                setSelectedProvider(v);
+                setSession("@all");
+              }}
+            >
+              <SelectTrigger aria-label={m("provider")} className="w-full min-w-0">
+                <SelectValue>
+                  <span className="truncate">
+                    {provider === "@all"
+                      ? m("allProviders")
+                      : providers.find((v) => v.providerId === provider)?.providerName?.trim() ||
+                        provider}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="@all">{m("allProviders")}</SelectItem>
+                {providers.map((entry) => (
+                  <SelectItem
+                    key={entry.providerId}
+                    value={entry.providerId}
+                    textValue={entry.providerName?.trim() || entry.providerId}
+                    data-provider-id={entry.providerId}
+                  >
+                    <span className="block min-w-0 space-y-0.5">
+                      <span className="block">
+                        {entry.providerName?.trim() || entry.providerId}
+                      </span>
+                      {entry.providerName?.trim() &&
+                      entry.providerName.trim() !== entry.providerId ? (
+                        <span className="block break-all font-mono text-ui-xs text-foreground-subtle">
+                          {entry.providerId}
+                        </span>
+                      ) : null}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Select value={selected} onValueChange={setSession}>
+            <SelectTrigger aria-label={m("session")} className="w-full min-w-0">
               <SelectValue>
                 <span className="truncate">
-                  {provider === "@all"
-                    ? m("allProviders")
-                    : providers.find((v) => v.providerId === provider)?.providerName?.trim() ||
-                      provider}
+                  {selected === "@all"
+                    ? m("allSessions")
+                    : sessionLabel(sessionGroups.get(selected)!)}
                 </span>
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="@all">{m("allProviders")}</SelectItem>
-              {providers.map((entry) => (
+              <SelectItem value="@all">{m("allSessions")}</SelectItem>
+              {sessions.map((group) => (
                 <SelectItem
-                  key={entry.providerId}
-                  value={entry.providerId}
-                  textValue={entry.providerName?.trim() || entry.providerId}
-                  data-provider-id={entry.providerId}
+                  key={group.id}
+                  value={group.id}
+                  textValue={sessionLabel(group)}
+                  data-session-id={group.id}
                 >
-                  <span className="block min-w-0 space-y-1">
-                    <span className="block">{entry.providerName?.trim() || entry.providerId}</span>
-                    {entry.providerName?.trim() &&
-                    entry.providerName.trim() !== entry.providerId ? (
-                      <span className="block break-all text-ui-xs text-foreground-subtle">
-                        {entry.providerId}
-                      </span>
-                    ) : null}
+                  <span className="block min-w-0 space-y-0.5">
+                    <span className="block">{sessionLabel(group)}</span>
+                    <span className="block break-all font-mono text-ui-xs text-foreground-subtle">
+                      {group.id}
+                    </span>
                   </span>
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        )}
-        <Select value={selected} onValueChange={setSession}>
-          <SelectTrigger aria-label={m("session")} className="w-full min-w-0">
-            <SelectValue>
-              <span className="truncate">
-                {selected === "@all"
-                  ? m("allSessions")
-                  : sessionLabel(sessionGroups.get(selected)!)}
-              </span>
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="@all">{m("allSessions")}</SelectItem>
-            {sessions.map((group) => (
-              <SelectItem
-                key={group.id}
-                value={group.id}
-                textValue={sessionLabel(group)}
-                data-session-id={group.id}
-              >
-                <span className="block min-w-0 space-y-1">
-                  <span className="block">{sessionLabel(group)}</span>
-                  <span className="block break-all text-ui-xs text-foreground-subtle">
-                    {group.id}
-                  </span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        </div>
+        <p className="text-ui-xs leading-5 text-foreground-subtle">
+          {providerId
+            ? `${m("providerTrendHelp")}${providerName ? ` · ${providerName}` : ""}`
+            : `${m("trendHelp")} ${m("providerCatalogHelp")}`}
+        </p>
       </div>
-      <p className="text-ui-caption text-foreground-subtle">
-        {providerId
-          ? `${m("providerTrendHelp")}${providerName ? ` · ${providerName}` : ""}`
-          : m("trendHelp")}
-      </p>
-      {!providerId ? (
-        <p className="text-ui-xs text-foreground-subtle">{m("providerCatalogHelp")}</p>
-      ) : null}
-      <Card size="sm" className="min-w-0">
-        <CardContent className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-ui-base font-medium">
-              {m(providerId ? "providerRequestTrend" : "requestTrend")}
-            </h3>
-            <Button size="sm" variant="outline" disabled={usage.loading} onClick={usage.refresh}>
-              {m("viewUsage")}
-            </Button>
-          </div>
-          {snapshot ? (
-            <p
-              data-testid="provider-context-sample-summary"
-              className="text-ui-caption text-foreground-subtle"
+      <section className="min-w-0 overflow-hidden rounded-xl border border-border/85 bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 bg-surface/30 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="flex size-5 shrink-0 items-center justify-center text-foreground-subtle [&_svg]:size-4"
             >
-              {n(new Set(requests.map((v) => v.sessionId)).size)} {m("sampledSessions")} ·{" "}
-              {n(samples.length)} {m("plottedRequests")}
-              {requests.length > samples.length ? (
-                <>
-                  {" "}
-                  · {n(requests.length - samples.length)} {m("unknownContextRequests")}
-                </>
+              <Activity />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-ui-base font-medium text-foreground">
+                {m(providerId ? "providerRequestTrend" : "requestTrend")}
+              </h3>
+              {snapshot ? (
+                <p
+                  data-testid="provider-context-sample-summary"
+                  className="text-ui-xs tabular-nums text-foreground-subtle"
+                >
+                  {n(new Set(requests.map((v) => v.sessionId)).size)} {m("sampledSessions")} ·{" "}
+                  {n(samples.length)} {m("plottedRequests")}
+                  {requests.length > samples.length ? (
+                    <>
+                      {" "}
+                      · {n(requests.length - samples.length)} {m("unknownContextRequests")}
+                    </>
+                  ) : null}
+                </p>
               ) : null}
-            </p>
-          ) : null}
+            </div>
+          </div>
+          <Button size="sm" variant="outline" disabled={usage.loading} onClick={usage.refresh}>
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+            {m("viewUsage")}
+          </Button>
+        </div>
+        <div className="space-y-3 p-4">
           {samples.length ? (
             <UsageChartLoadBoundary
               scope="global-context-history"
@@ -252,7 +274,10 @@ export function ProviderGlobalContextHistory({
               />
             </UsageChartLoadBoundary>
           ) : (
-            <p role="status" className="text-ui-caption text-foreground-subtle">
+            <p
+              role="status"
+              className="rounded-lg border border-dashed border-border bg-surface/20 px-4 py-8 text-center text-ui-sm text-foreground-subtle"
+            >
               {usage.loading
                 ? m("loading")
                 : usage.error
@@ -262,30 +287,33 @@ export function ProviderGlobalContextHistory({
                     : m("empty")}
             </p>
           )}
-          <p className="text-ui-xs text-foreground-subtle">
-            {m("sampleLimit")} · {n(snapshot?.requests.length)} / {n(snapshot?.totalRequests)}
-          </p>
           {usage.error && samples.length ? (
-            <p role="alert" className="text-ui-caption text-destructive">
+            <SettingsNotice tone="destructive" surface="inset">
               {m("unavailable")}
-            </p>
+            </SettingsNotice>
           ) : null}
-        </CardContent>
-      </Card>
-      {requests.length ? (
-        <div className="grid min-w-0 gap-2 @min-[38rem]:grid-cols-2">
-          {requests
-            .slice(-6)
-            .reverse()
-            .map((v) => (
-              <ProviderRequestObservationCard key={v.id} request={v} />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-surface/25 px-4 py-2 text-ui-xs tabular-nums text-foreground-subtle">
+          <span>
+            {m("sampleLimit")} · {n(snapshot?.requests.length)} / {n(snapshot?.totalRequests)}
+          </span>
+          <span>{m("retention")}</span>
+        </div>
+      </section>
+      {recentRequests.length ? (
+        <div className="space-y-2.5">
+          <div className="grid min-w-0 gap-3 @min-[38rem]:grid-cols-2">
+            {recentRequests.map((v) => (
+              <ProviderRequestObservationCard
+                key={v.id}
+                request={v}
+                providerDisplayName={providerNameById.get(v.providerId)}
+              />
             ))}
+          </div>
+          <p className="text-ui-xs text-foreground-subtle">{m("privacyObservationHelp")}</p>
         </div>
       ) : null}
-      {requests.length ? (
-        <p className="text-ui-xs text-foreground-subtle">{m("privacyObservationHelp")}</p>
-      ) : null}
-      <p className="text-ui-xs text-foreground-subtle">{m("retention")}</p>
       {renderPolicy?.([...requests].reverse(), usage.loading, Boolean(usage.error))}
     </div>
   );

@@ -23,9 +23,12 @@ export function SessionContextTrendChart({
   const threshold = intl.formatMessage({ id: "settings.providerManagement.threshold" });
   const used = intl.formatMessage({ id: "chat.contextTrend.used" });
   const capacity = intl.formatMessage({ id: "chat.contextTrend.capacity" });
+  const dense = data.length > 24;
   // 独立采样只隐藏连线；Recharts 默认白色 Dot 还会继承零透明描边，必须单独设置主题色与不透明度。
-  const dot = (series: string) => ({
-    r: 3,
+  // 参考基线（阈值/容量）在密集采样时收小半径，突出占用 Token 主序列，避免三排粗圆点互相拥挤。
+  const dot = (series: string, reference = false) => ({
+    r: reference ? (dense ? 1.5 : 2.5) : dense ? 2.5 : 3.5,
+    strokeWidth: reference ? 0 : 1,
     fill: `var(--color-${series})`,
     stroke: `var(--color-${series})`,
     strokeOpacity: 1,
@@ -40,11 +43,11 @@ export function SessionContextTrendChart({
         thresholdTokens: { label: threshold, color: "var(--color-usage-chart-1)" },
       }}
     >
-      <LineChart accessibilityLayer data={data} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} />
+      <LineChart accessibilityLayer data={data} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
+        <CartesianGrid vertical={false} strokeDasharray="3 3" strokeOpacity={0.4} />
         <Legend
           content={
-            <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-ui-xs text-foreground-subtle">
+            <div className="flex flex-wrap justify-center gap-x-5 gap-y-1.5 pt-3 text-ui-xs text-foreground-subtle">
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className="w-4 border-t-2 border-dashed"
@@ -78,7 +81,10 @@ export function SessionContextTrendChart({
         />
         <XAxis
           dataKey="index"
-          minTickGap={45}
+          minTickGap={48}
+          tickLine={false}
+          axisLine={false}
+          tickMargin={6}
           tickFormatter={(index) => {
             const sample = data[Number(index)];
             return sample
@@ -90,7 +96,10 @@ export function SessionContextTrendChart({
           }}
         />
         <YAxis
-          width={50}
+          width={52}
+          tickLine={false}
+          axisLine={false}
+          tickMargin={4}
           tickFormatter={(value) => formatCompactTokenNumber(locale, Number(value))}
         />
         <ChartTooltip
@@ -118,10 +127,11 @@ export function SessionContextTrendChart({
           type="stepAfter"
           dataKey="thresholdTokens"
           stroke="var(--color-thresholdTokens)"
-          strokeDasharray="2 3"
+          strokeWidth={1.5}
+          strokeDasharray="3 3"
           strokeOpacity={disconnected ? 0 : 1}
-          dot={dot("thresholdTokens")}
-          activeDot={{ ...dot("thresholdTokens"), r: 5 }}
+          dot={dot("thresholdTokens", true)}
+          activeDot={{ ...dot("thresholdTokens"), r: 4.5 }}
           connectNulls={false}
           isAnimationActive={false}
         />
@@ -129,10 +139,11 @@ export function SessionContextTrendChart({
           type="stepAfter"
           dataKey="maxTokens"
           stroke="var(--color-maxTokens)"
+          strokeWidth={1.5}
           strokeDasharray="4 4"
           strokeOpacity={disconnected ? 0 : 1}
-          dot={dot("maxTokens")}
-          activeDot={{ ...dot("maxTokens"), r: 5 }}
+          dot={dot("maxTokens", true)}
+          activeDot={{ ...dot("maxTokens"), r: 4.5 }}
           connectNulls={false}
           isAnimationActive={false}
         />

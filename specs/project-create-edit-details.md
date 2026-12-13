@@ -177,3 +177,14 @@ node --test --test-concurrency=1 packages/web/test/project-folders.test.mjs pack
 - 最终根 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 与本次 13 个文件格式检查通过；架构 violations / baseline / new 均为 0。代码仅涉及未受管 ui 模块与 Web 测试，没有新增协议或持久化 owner。源代码和测试相对本轮开始净减 5 行。
 - 删除前通过 dep:refs 与文本搜索核对详情组件引用，两个实际页面调用均已迁移。额外全量 `pnpm knip` 未通过，输出包含仓库及 .artifacts 镜像的未使用项，未据此删除无关代码，也未将该扫描记为通过。
 - 已复核 `.artifacts/project-form/inline-create.png`、`inline-390.png`、`tabs-desktop.png` 和 `tabs-mobile.png`。首次 oxfmt 对新建弹框原地写入失败，改用同一格式器 stdin 输出并应用差异，最终格式检查通过。未打包或替换安装版。
+
+### 编辑项目滚动层与提示条收敛
+
+- 问题：桌面表单外壳固定为 `28rem`（448px），新建项目无顶栏页签刚好贴合，但编辑项目多了 `源文件夹 / 从已有项目选择` 页签栏（+48px）再叠加固定 `h-48` 目录列表，导致 `DialogBody` 恒定溢出约 52px，出现紧贴输入框与页签右边框的外层滚动条、底部圆角被裁切以及外层+列表双层嵌套滚动。
+- 规则：
+  - `ProjectDialogContent` 保留 `min(28rem, calc(100dvh - 2rem))` 紧凑桌面外壳与手机端全屏。
+  - 编辑项目与新建项目的表单正文采用 `flex min-h-0 flex-1 flex-col gap-3` 布局，目录列表（`project-folder-list`）与「从已有项目选择」列表改为弹性占满剩余高度（`min-h-28 flex-1`），成为唯一常规滚动容器；仅在极端矮视口/大字号/报错冲突溢出时由 `DialogBody` 兜底滚动，并通过负外边距右侧留白（`-mr-2 pr-2`）避免滚动条紧贴输入框与页签边框。
+  - `ProjectFolderHint` 保留水平溢出滚动、悬停/聚焦暂停与 `prefers-reduced-motion: reduce` 零动画契约，并在容器溢出滚动时通过平滑边缘渐隐与温和内边距避免左侧半截硬切视觉。
+- 验证：
+  - 独立 Chromium 回归 `project-source-interaction.test.mjs`、`project-form-details.test.mjs`、`project-folders.test.mjs`、`sidebar-project-editing.test.mjs`、`project-editor-close.test.mjs`：**15/15 通过**（含 `28rem` 紧凑外壳高度与内部滚动断言、大字号与手机视口、拖拽隔离与提示条渐隐）。
+  - 复核 `.artifacts/project-form/folders-create.png`、`folders-edit.png` 与 `kraft` 主题 2 目录编辑项目截图，确认 `DialogBody.scrollHeight <= DialogBody.clientHeight`（无外层滚动条）、底圆角完整、提示条边缘渐隐自然。

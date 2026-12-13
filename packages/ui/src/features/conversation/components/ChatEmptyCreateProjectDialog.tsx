@@ -244,8 +244,8 @@ export function ChatEmptyCreateProjectDialog({
                 {intl.formatMessage({ id: "chat.empty.createProject.description" })}
               </DialogDescription>
             </DialogHeader>
-            <DialogBody className="space-y-4">
-              <label className="block space-y-2 text-ui-sm">
+            <DialogBody className="-mr-2 flex flex-col gap-3 pr-2">
+              <label className="block shrink-0 space-y-1.5 text-ui-sm">
                 <span>{text("name")}</span>
                 <Input
                   autoFocus

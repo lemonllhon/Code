@@ -47,7 +47,8 @@ export function ProjectDialogContent({
         "transition-none",
         wizard
           ? "flex h-[calc(100dvh-2rem)] max-h-168 w-[calc(100vw-2rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0 md:flex-row"
-          : "flex h-[min(28rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-4 overflow-hidden p-6 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-0 max-sm:rounded-none",
+          : // 保持 28rem 紧凑外壳，内部通过弹性 flex 列表独占滚动，避免编辑项目出现外层嵌套滚动条与底部裁切。
+            "flex h-[min(28rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-4 overflow-hidden p-6 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-0 max-sm:rounded-none",
         page !== "form" && !wizard && "h-[min(38rem,calc(100dvh-2rem))] max-w-3xl",
         className,
       )}

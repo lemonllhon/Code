@@ -54,7 +54,7 @@ export function SettingsStatusBadge({
       {showDot ? (
         <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", styles.dot)} />
       ) : null}
-      <span>{children}</span>
+      <span className="inline-flex items-center gap-1">{children}</span>
     </span>
   );
 }

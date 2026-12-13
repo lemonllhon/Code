@@ -1,12 +1,15 @@
-import { buildRemoteWorkspaceIdentity } from "@lcode/shared";
-import { projectMemberKey } from "@lcode/shared";
+import {
+  buildRemoteWorkspaceIdentity,
+  isSameLocalProjectPath,
+  LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT,
+  projectMemberIsInOrigin,
+  projectMemberKey,
+} from "@lcode/shared";
+import { useRef, useState } from "react";
+import { Folder, LoaderCircle } from "lucide-react";
 import { projectImportCandidates } from "./projectImportCandidates.js";
 import { useRemoteProjectDevices } from "@/features/remote-connection/hooks/useRemoteProjectDevices.js";
 import { RemoteProjectFolderPicker } from "./RemoteProjectFolderPicker.js";
-import { projectMemberIsInOrigin } from "@lcode/shared";
-import { useRef, useState } from "react";
-import { Folder, LoaderCircle } from "lucide-react";
-import { isSameLocalProjectPath, LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT } from "@lcode/shared";
 import type { SidebarProjectEditorTarget as ProjectTarget } from "@/features/sidebar/hooks/useSidebarOrganization.js";
 import { useProjectEditor } from "@/features/sidebar/hooks/useProjectEditor.js";
 import { usePlatform } from "@/shared/hooks/usePlatform.js";
@@ -25,12 +28,9 @@ import { ProjectSourceFolders } from "./ProjectSourceFolders.js";
 import { useProjectFolderDrop } from "@/features/sidebar/hooks/useProjectFolderDrop.js";
 import { ProjectDialogContent } from "./ProjectDialogContent.js";
 import { ProjectEditorFooter } from "./ProjectEditorFooter.js";
-import {
-  formatProjectMemberPurpose,
-  useProjectEditorText,
-  useProjectRoleText,
-} from "./projectEditorText.js";
+import { useProjectEditorText } from "./projectEditorText.js";
 import { useSidebarText } from "./sidebarText.js";
+import { SidebarProjectConflictAlert } from "./SidebarProjectConflictAlert.js";
 import { GitRepositoryWizard } from "@/features/git/workspace/GitRepositoryWizard.js";
 
 export function SidebarProjectEditor({
@@ -42,7 +42,6 @@ export function SidebarProjectEditor({
 }) {
   const platform = usePlatform();
   const text = useProjectEditorText();
-  const roleText = useProjectRoleText();
   const sidebar = useSidebarText();
   const close = () => onEditProject(null, target);
   const editor = useProjectEditor(target, close);
@@ -165,7 +164,7 @@ export function SidebarProjectEditor({
                 {target.label} · {target.workspacePath}
               </DialogDescription>
             </DialogHeader>
-            <DialogBody className="space-y-4">
+            <DialogBody className="-mr-2 flex flex-col gap-3 pr-2">
               {editor.loading ? (
                 <div className="flex items-center gap-2 py-8 text-ui-sm text-foreground-subtle">
                   <LoaderCircle className="size-4 animate-spin" />
@@ -174,7 +173,7 @@ export function SidebarProjectEditor({
               ) : null}
               {draft ? (
                 <>
-                  <label className="block space-y-2 text-ui-sm">
+                  <label className="block shrink-0 space-y-1.5 text-ui-sm">
                     <span>{text("name")}</span>
                     <div className="relative">
                       <Folder className="absolute left-3 top-3 size-4 text-foreground-subtle" />
@@ -189,8 +188,12 @@ export function SidebarProjectEditor({
                       />
                     </div>
                   </label>
-                  <Tabs value={folderTab} onValueChange={setFolderTab} className="min-w-0 gap-3">
-                    <TabsList className="w-full" aria-label={text("folders")}>
+                  <Tabs
+                    value={folderTab}
+                    onValueChange={setFolderTab}
+                    className="flex min-h-0 flex-1 flex-col min-w-0 gap-2.5"
+                  >
+                    <TabsList className="w-full shrink-0" aria-label={text("folders")}>
                       <TabsTrigger value="folders" disabled={busy}>
                         {text("folders")}
                       </TabsTrigger>
@@ -198,7 +201,10 @@ export function SidebarProjectEditor({
                         {text("fromProject")}
                       </TabsTrigger>
                     </TabsList>
-                    <TabsContent value="folders" className="min-w-0 space-y-3">
+                    <TabsContent
+                      value="folders"
+                      className="flex min-h-0 flex-1 flex-col min-w-0 gap-3"
+                    >
                       <ProjectSourceFolders
                         members={members}
                         primaryPath={draft.primaryFolderPath}
@@ -263,8 +269,8 @@ export function SidebarProjectEditor({
                         </div>
                       ) : null}
                     </TabsContent>
-                    <TabsContent value="projects" className="min-w-0">
-                      <div className="h-48 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-2">
+                    <TabsContent value="projects" className="flex min-h-0 flex-1 flex-col min-w-0">
+                      <div className="min-h-28 flex-1 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-2">
                         {availableFolders.length ? (
                           availableFolders.map(({ projectId, name, path, member }) => (
                             <Button
@@ -304,81 +310,16 @@ export function SidebarProjectEditor({
                 </>
               ) : null}
               {editor.error ? (
-                <div
-                  className="space-y-2 rounded-lg border border-border bg-surface p-3 text-ui-sm"
-                  role="alert"
-                >
-                  <p className="whitespace-pre-wrap break-words">{editor.error}</p>
-                  {editor.latest ? (
-                    <div className="space-y-2" data-testid="project-conflict-latest">
-                      <p>
-                        {text("latest")}: {editor.latest.name} ·{" "}
-                        {editor.latest.sourceFolderPaths.length} {text("affected")}
-                      </p>
-                      <p className="whitespace-pre-wrap break-words">{editor.latest.description}</p>
-                      <ul className="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-border p-2">
-                        {[
-                          ...(editor.latest.members ??
-                            editor.latest.sourceFolderPaths.map((path) => ({
-                              id: path,
-                              path,
-                              label: "",
-                              role: "",
-                              description: "",
-                              enabled: true,
-                            }))),
-                        ]
-                          .sort(
-                            (a, b) =>
-                              (editor.latest!.memberOrder?.indexOf(a.id) ?? 0) -
-                              (editor.latest!.memberOrder?.indexOf(b.id) ?? 0),
-                          )
-                          .map((member) => (
-                            <li key={member.id} className="space-y-1 break-words">
-                              <p className="font-medium">
-                                {member.path.split(/[\\/]/).filter(Boolean).at(-1)}
-                              </p>
-                              <p className="break-all text-foreground-subtle">{member.path}</p>
-                              {member.description || member.role ? (
-                                <p className="whitespace-pre-wrap">
-                                  {formatProjectMemberPurpose(member, roleText)}
-                                </p>
-                              ) : null}
-                              <p className="text-foreground-subtle">
-                                {text("defaultMember")} ·{" "}
-                                {text(member.enabled ? "included" : "excluded")}
-                              </p>
-                            </li>
-                          ))}
-                      </ul>
-                      {editor.latest.id === draft?.id ? (
-                        <Button variant="outline" size="sm" onClick={editor.reviewLatest}>
-                          {sidebar("reviewLatest")}
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            onEditProject({
-                              ...target,
-                              localProjectId: editor.latest!.id,
-                              label: editor.latest!.name,
-                            })
-                          }
-                        >
-                          {text("editExisting")}
-                        </Button>
-                      )}
-                    </div>
-                  ) : editor.latest === null ? (
-                    <p>{text("missing")}</p>
-                  ) : !draft ? (
-                    <Button variant="outline" onClick={() => void editor.load()}>
-                      {text("reload")}
-                    </Button>
-                  ) : null}
-                </div>
+                <SidebarProjectConflictAlert
+                  error={editor.error}
+                  latest={editor.latest}
+                  draftId={draft?.id}
+                  hasDraft={Boolean(draft)}
+                  target={target}
+                  onReviewLatest={editor.reviewLatest}
+                  onEditProject={onEditProject}
+                  onReload={() => void editor.load()}
+                />
               ) : null}
             </DialogBody>
             <ProjectEditorFooter

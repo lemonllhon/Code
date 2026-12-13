@@ -9,7 +9,7 @@ export function ProviderPrivacyControl() {
     <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="global-privacy-control">
       <ControlHintTooltip standalone title={m("globalPrivacyHelp")}>
         <span className="inline-flex items-center gap-2">
-          <span className="text-ui-caption">{m("privacyProtection")}</span>
+          <span className="text-ui-sm font-medium text-foreground">{m("privacyProtection")}</span>
           <Switch
             aria-label={m("privacyProtection")}
             checked={privacy.enabled}

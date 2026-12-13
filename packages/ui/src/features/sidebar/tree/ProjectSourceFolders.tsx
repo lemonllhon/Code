@@ -119,8 +119,8 @@ export function ProjectSourceFolders({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   return (
-    <section className="space-y-2">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-ui-sm sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+    <section className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-ui-sm sm:grid-cols-[auto_minmax(0,1fr)_auto]">
         <span className="shrink-0">
           {text("folders")} · {members.length}
         </span>
@@ -226,7 +226,7 @@ export function ProjectSourceFolders({
             ref={listRef}
             aria-busy={checking}
             className={cn(
-              "h-48 divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border [overflow-anchor:none]",
+              "min-h-28 flex-1 divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border [overflow-anchor:none]",
               dragging ? "border-border-hover bg-surface-hover" : "bg-surface",
             )}
           >

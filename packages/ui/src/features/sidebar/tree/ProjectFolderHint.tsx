@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
+import { cn } from "@/shared/lib/utils.js";
 import { useProjectEditorText } from "./projectEditorText.js";
 
 export function ProjectFolderHint() {
@@ -7,6 +8,7 @@ export function ProjectFolderHint() {
   const viewport = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLSpanElement>(null);
   const animation = useRef<Animation | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
   const summary = text("folderHint");
   useEffect(() => {
     const container = viewport.current,
@@ -17,6 +19,7 @@ export function ProjectFolderHint() {
       animation.current?.cancel();
       animation.current = null;
       const distance = track.scrollWidth - container.clientWidth;
+      setOverflowing(distance > 0);
       if (distance <= 0 || motion.matches) return;
       // 说明只在真实溢出时滚动；悬停/聚焦暂停，让完整提示可读，不干预列表或草稿。
       animation.current = track.animate(
@@ -56,7 +59,12 @@ export function ProjectFolderHint() {
           ref={viewport}
           type="button"
           data-testid="project-folder-hint"
-          className="min-w-0 overflow-hidden text-left text-ui-sm text-foreground-subtlest outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+          className={cn(
+            "min-w-0 overflow-hidden text-left text-ui-sm text-foreground-subtlest outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+            // 溢出滚屏时给两端加柔和渐隐遮罩，避免滚动途中文字被左右边框硬切出半截字。
+            overflowing &&
+              "[mask-image:linear-gradient(to_right,transparent,black_10px,black_calc(100%-10px),transparent)] px-1",
+          )}
           aria-label={text("folderHintFull")}
           onMouseEnter={() => animation.current?.pause()}
           onMouseLeave={resume}

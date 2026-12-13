@@ -16,6 +16,7 @@ import { setPendingSettingsSection } from "@/features/settings/shell/model/setti
 import { isNetworkProxyUrl, type ProxyProfile } from "@lcode/shared";
 import { ProxyAddressInput } from "./ProxyAddressInput.js";
 import { Label } from "@/components/ui/label.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 
 type Network = NonNullable<ProviderConfigObject["network"]>;
 
@@ -110,7 +111,7 @@ function ProviderProxyFields({
   return (
     <form
       data-provider-proxy={provider.providerId}
-      className="min-w-0 space-y-3"
+      className="min-w-0 space-y-2.5 rounded-xl border border-border/85 bg-surface/25 p-3.5"
       onSubmit={(event) => {
         event.preventDefault();
         if (!dirty || !valid || busy) return;
@@ -121,8 +122,8 @@ function ProviderProxyFields({
           .finally(() => setBusy(false));
       }}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <Label htmlFor={`${id}-mode`} className="text-ui-base text-foreground-subtle">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Label htmlFor={`${id}-mode`} className="text-ui-sm font-medium text-foreground">
           {message("connection")}
         </Label>
         <Select
@@ -168,11 +169,11 @@ function ProviderProxyFields({
           </Button>
         ) : null}
       </div>
-      <p data-proxy-hot-update-hint className="text-ui-sm text-foreground-subtle">
+      <p data-proxy-hot-update-hint className="text-ui-xs text-foreground-subtle">
         {message("hotUpdateHint")}
       </p>
       {mode === "custom" ? (
-        <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+        <div className="grid min-w-0 gap-3 border-t border-border/60 pt-3 lg:grid-cols-2">
           <div className="min-w-0 lg:col-span-2">
             <ProxyAddressInput value={httpProxy} onChange={setHttpProxy} disabled={busy} />
           </div>
@@ -180,10 +181,7 @@ function ProviderProxyFields({
             { key: "httpProxyNoProxy", value: noProxy, change: setNoProxy },
             { key: "httpProxyCaCertPath", value: caCertPath, change: setCaCertPath },
           ].map((field) => (
-            <label
-              key={field.key}
-              className="min-w-0 space-y-1 text-ui-base text-foreground-subtle"
-            >
+            <label key={field.key} className="min-w-0 space-y-1 text-ui-sm text-foreground-subtle">
               <span>{intl.formatMessage({ id: `settings.${field.key}` })}</span>
               <Input
                 value={field.value}
@@ -195,16 +193,18 @@ function ProviderProxyFields({
             </label>
           ))}
           {!valid && httpProxy ? (
-            <p role="alert" className="text-ui-sm text-destructive">
-              {message("invalid")}
-            </p>
+            <div className="lg:col-span-2">
+              <SettingsNotice tone="destructive" surface="inset" role="alert">
+                {message("invalid")}
+              </SettingsNotice>
+            </div>
           ) : null}
         </div>
       ) : null}
       {error ? (
-        <p role="alert" className="text-ui-sm text-destructive">
+        <SettingsNotice tone="destructive" surface="inset" role="alert">
           {message("saveError")}
-        </p>
+        </SettingsNotice>
       ) : null}
     </form>
   );

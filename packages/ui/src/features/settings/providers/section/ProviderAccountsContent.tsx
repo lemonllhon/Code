@@ -79,16 +79,16 @@ export function ProviderAccountsContent({
   if (renderSections)
     return renderSections({
       connection: (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <ProviderProxyEditor channelId={channelId} />
           <ProviderRoutingEditor channelId={channelId} />
           <Tabs
             value={tab === "models" ? "accounts" : tab}
             onValueChange={setTab}
-            className="gap-3"
+            className="gap-4"
           >
             <TabsList
-              className="grid h-auto w-full max-w-sm grid-cols-2"
+              className="grid h-auto w-full max-w-sm grid-cols-2 rounded-lg border border-border bg-surface p-0.5"
               aria-label={intl.formatMessage({ id: "settings.oauth.manageAccounts" })}
             >
               <TabsTrigger className="h-full min-w-0 whitespace-normal" value="authorization">
@@ -137,7 +137,7 @@ export function ProviderAccountsContent({
       <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
         {/* 通用页签的 flex-1 会拉满整行；这里限制总宽，小屏等分并允许长标签换行。 */}
         <TabsList
-          className="grid h-auto w-full max-w-sm grid-cols-3"
+          className="grid h-auto w-full max-w-sm grid-cols-3 rounded-lg border border-border bg-surface p-0.5"
           aria-label={intl.formatMessage({ id: "settings.oauth.manageAccounts" })}
         >
           <TabsTrigger value="authorization" className="h-full min-w-0 whitespace-normal">

@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { Label } from "@/components/ui/label.js";
+import { SettingsNotice } from "@/features/settings/shell/SettingsPrimitives.js";
 
 const STRATEGIES = [
   "reliable-first",
@@ -96,30 +97,29 @@ function RoutingFields({
   return (
     <section
       data-testid="provider-routing-editor"
-      className="min-w-0 space-y-2 rounded-md border border-border p-3 text-ui-base"
+      className="min-w-0 space-y-2.5 rounded-xl border border-border/85 bg-surface/25 px-3.5 py-3 text-ui-base"
       aria-labelledby={`${id}-title`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 id={`${id}-title`} className="shrink-0 text-ui-base font-medium">
+        <h3 id={`${id}-title`} className="shrink-0 text-ui-sm font-medium">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             data-testid="routing-toggle"
-            className="gap-1.5 px-0 font-medium"
+            className="-ml-1.5 gap-1.5 px-1.5 font-medium text-foreground hover:bg-surface/60"
             aria-expanded={expanded}
             aria-controls={`${id}-controls`}
             onClick={onToggle}
           >
             {expanded ? (
-              <ChevronDown className="size-3.5" aria-hidden="true" />
+              <ChevronDown className="size-3.5 text-foreground-subtle" aria-hidden="true" />
             ) : (
-              <ChevronRight className="size-3.5" aria-hidden="true" />
+              <ChevronRight className="size-3.5 text-foreground-subtle" aria-hidden="true" />
             )}
-            {message("title")}
-            <span className="text-ui-caption font-normal text-foreground-subtle">
-              {message(expanded ? "collapse" : "expand")}
-            </span>
+            <span>{message("title")}</span>
+            {/* 保留可读的折叠/展开语义供屏幕阅读器使用，不在标题旁贴额外状态字块。 */}
+            <span className="sr-only">{message(expanded ? "collapse" : "expand")}</span>
           </Button>
         </h3>
         <div
@@ -171,21 +171,27 @@ function RoutingFields({
         </div>
       </div>
       {expanded && error && (
-        <div role="alert" className="text-ui-caption text-status-error">
+        <SettingsNotice
+          tone="destructive"
+          surface="inset"
+          role="alert"
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setBaseRevision(revision);
+                setStrategy(policy?.strategy ?? "reliable-first");
+                setError(false);
+              }}
+            >
+              {message("reload")}
+            </Button>
+          }
+        >
           {message("error")}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setBaseRevision(revision);
-              setStrategy(policy?.strategy ?? "reliable-first");
-              setError(false);
-            }}
-          >
-            {message("reload")}
-          </Button>
-        </div>
+        </SettingsNotice>
       )}
     </section>
   );

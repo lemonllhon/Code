@@ -1,4 +1,5 @@
 import { useState, useId, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import {
   providerExecutionPolicySchema,
   resolveProviderExecutionPolicy,
@@ -16,7 +17,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.js";
-import { Card, CardContent } from "@/components/ui/card.js";
 import {
   Collapsible,
   CollapsibleContent,
@@ -25,11 +25,12 @@ import {
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
 import { ProviderPrivacyPreview } from "./ProviderPrivacyPreview.js";
 import { Label } from "@/components/ui/label.js";
+import { cn } from "@/shared/lib/utils.js";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <span className="text-ui-caption text-foreground-subtle">{label}</span>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0">
+      <span className="text-ui-sm font-medium text-foreground">{label}</span>
       <div className="min-w-0 max-w-full">{children}</div>
     </div>
   );
@@ -46,10 +47,12 @@ const lines = (text: string) => [
 export function ProviderPolicyEditor({
   value,
   section,
+  embedded = false,
   onSave,
 }: {
   value?: ProviderExecutionPolicy;
   section: "context" | "privacy";
+  embedded?: boolean;
   onSave: (value: ProviderExecutionPolicy) => Promise<unknown>;
 }) {
   const m = useProviderManagementCopy(),
@@ -110,12 +113,15 @@ export function ProviderPolicyEditor({
       </Row>
     );
   };
+  const boxClass = embedded
+    ? "min-w-0 rounded-lg border border-border/75 bg-surface/20 p-3.5"
+    : "min-w-0 rounded-xl border border-border/85 bg-card p-4";
   return (
-    <div className="min-w-0 space-y-3" data-testid="provider-policy-editor">
+    <div className="min-w-0 space-y-3.5" data-testid="provider-policy-editor">
       {section === "context" ? (
-        <Card size="sm" className="min-w-0">
-          <CardContent className="space-y-3">
-            <p className="text-ui-caption text-foreground-subtle">{m("contextHelp")}</p>
+        <div className={cn(boxClass, "space-y-3")}>
+          <p className="text-ui-sm text-foreground-subtle">{m("contextHelp")}</p>
+          <div className="divide-y divide-border/60 border-t border-border/60 pt-2">
             <Row label={m("mode")}>
               <Select
                 value={draft.context.mode}
@@ -145,7 +151,7 @@ export function ProviderPolicyEditor({
                     setTarget(e.target.value);
                     setStatus("idle");
                   }}
-                  className="w-36 font-mono"
+                  className="w-36 font-mono tabular-nums"
                 />
               </Row>
             ) : null}
@@ -174,14 +180,16 @@ export function ProviderPolicyEditor({
                 </SelectContent>
               </Select>
             </Row>
-            <p className="text-ui-xs text-foreground-subtle">{m("supported")}</p>
-          </CardContent>
-        </Card>
+          </div>
+          <p className="border-t border-border/60 pt-2.5 text-ui-xs text-foreground-subtle">
+            {m("supported")}
+          </p>
+        </div>
       ) : (
         <>
-          <Card size="sm" className="min-w-0">
-            <CardContent className="space-y-3">
-              <p className="text-ui-caption text-foreground-subtle">{m("privacyHelp")}</p>
+          <div className={cn(boxClass, "space-y-3")}>
+            <p className="text-ui-sm text-foreground-subtle">{m("privacyHelp")}</p>
+            <div className="divide-y divide-border/60 border-t border-border/60 pt-2">
               {toggle("secrets")}
               {toggle("emails")}
               {toggle("phones")}
@@ -201,81 +209,87 @@ export function ProviderPolicyEditor({
                   </SelectContent>
                 </Select>
               </Row>
-              <p className="text-ui-xs text-foreground-subtle">{m("mediaHelp")}</p>
-              <p className="text-ui-xs text-foreground-subtle">{m("restoreHelp")}</p>
-            </CardContent>
-          </Card>
+            </div>
+            <div className="space-y-1 border-t border-border/60 pt-2.5 text-ui-xs text-foreground-subtle">
+              <p>{m("mediaHelp")}</p>
+              <p>{m("restoreHelp")}</p>
+            </div>
+          </div>
           <Collapsible>
             <CollapsibleTrigger asChild>
-              <Button size="sm" variant="outline">
+              <Button size="sm" variant="outline" className="group">
                 {m("advanced")}
+                <ChevronDown
+                  className="size-3.5 transition-transform group-data-[state=open]:rotate-180"
+                  aria-hidden="true"
+                />
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="pt-3">
-              <Card size="sm" className="min-w-0">
-                <CardContent className="grid min-w-0 gap-3 @min-[42rem]:grid-cols-2">
-                  <div className="min-w-0 space-y-2">
-                    <Label htmlFor={`${id}-words`} className="text-ui-caption">
-                      {m("words")}
-                    </Label>
-                    <Textarea
-                      id={`${id}-words`}
-                      rows={3}
-                      value={words}
-                      disabled={disabled}
-                      onChange={(e) => {
-                        setWords(e.target.value);
-                        setStatus("idle");
-                      }}
-                    />
+              <div className={cn(boxClass, "grid min-w-0 gap-4 @min-[42rem]:grid-cols-2")}>
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor={`${id}-words`} className="text-ui-sm font-medium">
+                    {m("words")}
+                  </Label>
+                  <Textarea
+                    id={`${id}-words`}
+                    rows={3}
+                    value={words}
+                    disabled={disabled}
+                    onChange={(e) => {
+                      setWords(e.target.value);
+                      setStatus("idle");
+                    }}
+                  />
+                  <div className="divide-y divide-border/50">
                     {toggle("wordsWhole")}
                     {toggle("wordsAnyCase")}
                   </div>
-                  <div className="min-w-0 space-y-2">
-                    <Label htmlFor={`${id}-allow`} className="text-ui-caption">
-                      {m("allow")}
-                    </Label>
-                    <Textarea
-                      id={`${id}-allow`}
-                      rows={3}
-                      value={allow}
+                </div>
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor={`${id}-allow`} className="text-ui-sm font-medium">
+                    {m("allow")}
+                  </Label>
+                  <Textarea
+                    id={`${id}-allow`}
+                    rows={3}
+                    value={allow}
+                    disabled={disabled}
+                    onChange={(e) => {
+                      setAllow(e.target.value);
+                      setStatus("idle");
+                    }}
+                  />
+                </div>
+                <div className="min-w-0 space-y-2 border-t border-border/60 pt-3 @min-[42rem]:col-span-2">
+                  <Label htmlFor={`${id}-rules`} className="text-ui-sm font-medium">
+                    {m("rules")}
+                  </Label>
+                  <Textarea
+                    id={`${id}-rules`}
+                    rows={2}
+                    value={rules}
+                    disabled={disabled}
+                    onChange={(e) => {
+                      setRules(e.target.value);
+                      setStatus("idle");
+                    }}
+                    className="font-mono"
+                  />
+                  <p className="text-ui-xs text-foreground-subtle">{m("ruleHelp")}</p>
+                  <Row label={m("block")}>
+                    <Switch
+                      aria-label={m("block")}
+                      checked={block}
                       disabled={disabled}
-                      onChange={(e) => {
-                        setAllow(e.target.value);
+                      onCheckedChange={(v) => {
+                        setBlock(v);
                         setStatus("idle");
                       }}
                     />
-                  </div>
-                  <div className="min-w-0 space-y-2 @min-[42rem]:col-span-2">
-                    <Label htmlFor={`${id}-rules`} className="text-ui-caption">
-                      {m("rules")}
-                    </Label>
-                    <Textarea
-                      id={`${id}-rules`}
-                      rows={2}
-                      value={rules}
-                      disabled={disabled}
-                      onChange={(e) => {
-                        setRules(e.target.value);
-                        setStatus("idle");
-                      }}
-                      className="font-mono"
-                    />
-                    <p className="text-ui-xs text-foreground-subtle">{m("ruleHelp")}</p>
-                    <Row label={m("block")}>
-                      <Switch
-                        aria-label={m("block")}
-                        checked={block}
-                        disabled={disabled}
-                        onCheckedChange={(v) => {
-                          setBlock(v);
-                          setStatus("idle");
-                        }}
-                      />
-                    </Row>
-                  </div>
-                </CardContent>
-              </Card>
+                  </Row>
+                </div>
+              </div>
             </CollapsibleContent>
           </Collapsible>
           <ProviderPrivacyPreview policy={readDraft} />
@@ -286,7 +300,14 @@ export function ProviderPolicyEditor({
           {disabled ? m("loading") : m("save")}
         </Button>
         <p
-          className="min-w-0 text-ui-caption text-foreground-subtle"
+          className={cn(
+            "min-w-0 text-ui-xs",
+            status === "error"
+              ? "text-destructive"
+              : status === "saved"
+                ? "text-success"
+                : "text-foreground-subtle",
+          )}
           role={status === "error" ? "alert" : "status"}
         >
           {status === "error" ? m("error") : status === "saved" ? m("saved") : m("nextBoundary")}

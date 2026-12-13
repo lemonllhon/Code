@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ShieldCheck, SlidersHorizontal } from "lucide-react";
 import {
   resolveProviderExecutionPolicyForProvider,
   type EffectiveProviderExecutionPolicy,
@@ -9,7 +10,10 @@ import { useSettings } from "@/shared/hooks/useSettingService.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
 import type { ProviderSettingsFormProvider } from "@/features/settings/providers/model/providerSettingsFormTypes.js";
 import { Button } from "@/components/ui/button.js";
-import { Card, CardContent } from "@/components/ui/card.js";
+import {
+  SettingsNotice,
+  SettingsStatusBadge,
+} from "@/features/settings/shell/SettingsPrimitives.js";
 import { ProviderGlobalContextHistory } from "./ProviderGlobalContextHistory.js";
 import { ProviderPrivacyObservation } from "./ProviderPrivacyObservation.js";
 import { ProviderPolicyEditor } from "./ProviderPolicyEditor.js";
@@ -25,39 +29,65 @@ function PolicySummary({
   policy: EffectiveProviderExecutionPolicy;
 }) {
   const m = useProviderManagementCopy();
-  const state = (value: boolean) => (value ? m("enabled") : m("disabled"));
+  const stateBadge = (value: boolean) => (
+    <SettingsStatusBadge tone={value ? "success" : "neutral"} shape="pill">
+      {value ? m("enabled") : m("disabled")}
+    </SettingsStatusBadge>
+  );
   if (section === "context")
     return (
-      <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-ui-caption @min-[32rem]:grid-cols-2">
-        <dt className="text-foreground-subtle">{m("mode")}</dt>
-        <dd className="min-w-0 break-words">
-          {m(policy.context.mode)}
-          {policy.context.mode === "custom"
-            ? ` · ${policy.context.targetTokens.toLocaleString()} Token`
-            : null}
-        </dd>
-        <dt className="text-foreground-subtle">{m("automatic")}</dt>
-        <dd>{state(policy.context.enabled)}</dd>
-        <dt className="text-foreground-subtle">{m("background")}</dt>
-        <dd>{state(policy.context.background)}</dd>
-        <dt className="text-foreground-subtle">{m("native")}</dt>
-        <dd>{m(policy.context.native === "auto" ? "nativeAuto" : "generic")}</dd>
+      <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-2.5 rounded-lg border border-border/70 bg-surface/25 px-3.5 py-3 text-ui-sm @min-[32rem]:grid-cols-2">
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-foreground-subtle">{m("mode")}</dt>
+          <dd className="min-w-0 break-words font-medium text-foreground">
+            {m(policy.context.mode)}
+            {policy.context.mode === "custom"
+              ? ` · ${policy.context.targetTokens.toLocaleString()} Token`
+              : null}
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-foreground-subtle">{m("automatic")}</dt>
+          <dd>{stateBadge(policy.context.enabled)}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-foreground-subtle">{m("background")}</dt>
+          <dd>{stateBadge(policy.context.background)}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-foreground-subtle">{m("native")}</dt>
+          <dd className="font-medium text-foreground">
+            {m(policy.context.native === "auto" ? "nativeAuto" : "generic")}
+          </dd>
+        </div>
       </dl>
     );
   return (
-    <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-ui-caption @min-[32rem]:grid-cols-2">
-      <dt className="text-foreground-subtle">{m("secrets")}</dt>
-      <dd>{state(policy.privacy.secrets)}</dd>
-      <dt className="text-foreground-subtle">{m("emails")}</dt>
-      <dd>{state(policy.privacy.emails)}</dd>
-      <dt className="text-foreground-subtle">{m("phones")}</dt>
-      <dd>{state(policy.privacy.phones)}</dd>
-      <dt className="text-foreground-subtle">{m("words")}</dt>
-      <dd>
-        {policy.privacy.words.length} {m("customWords")}
-      </dd>
-      <dt className="text-foreground-subtle">{m("rules")}</dt>
-      <dd>{policy.privacy.rules.length}</dd>
+    <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-2.5 rounded-lg border border-border/70 bg-surface/25 px-3.5 py-3 text-ui-sm @min-[32rem]:grid-cols-2">
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-foreground-subtle">{m("secrets")}</dt>
+        <dd>{stateBadge(policy.privacy.secrets)}</dd>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-foreground-subtle">{m("emails")}</dt>
+        <dd>{stateBadge(policy.privacy.emails)}</dd>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-foreground-subtle">{m("phones")}</dt>
+        <dd>{stateBadge(policy.privacy.phones)}</dd>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-foreground-subtle">{m("words")}</dt>
+        <dd className="font-mono text-ui-xs tabular-nums text-foreground">
+          {policy.privacy.words.length} {m("customWords")}
+        </dd>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-foreground-subtle">{m("rules")}</dt>
+        <dd className="font-mono text-ui-xs tabular-nums text-foreground">
+          {policy.privacy.rules.length}
+        </dd>
+      </div>
     </dl>
   );
 }
@@ -75,7 +105,7 @@ function ProviderPolicySection({
   const m = useProviderManagementCopy();
   if (!settings)
     return (
-      <p role="status" className="text-ui-caption text-foreground-subtle">
+      <p role="status" className="text-ui-sm text-foreground-subtle">
         {m("loading")}
       </p>
     );
@@ -100,52 +130,68 @@ function ProviderPolicySection({
     return save(next);
   };
   return (
-    <Card size="sm" className="min-w-0" data-testid={`provider-policy-${section}`}>
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-ui-base font-medium">{m(section)}</h3>
-          <span className="text-ui-caption text-foreground-subtle">
-            {customized ? m("providerCustomized") : m("providerInherited")}
+    <section
+      className="min-w-0 overflow-hidden rounded-xl border border-border/85 bg-card"
+      data-testid={`provider-policy-${section}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 bg-surface/30 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="flex size-5 shrink-0 items-center justify-center text-foreground-subtle [&_svg]:size-4"
+          >
+            {section === "context" ? <SlidersHorizontal /> : <ShieldCheck />}
           </span>
+          <h3 className="text-ui-base font-medium text-foreground">{m(section)}</h3>
+          <SettingsStatusBadge tone={customized ? "brand" : "neutral"} shape="pill">
+            {customized ? m("providerCustomized") : m("providerInherited")}
+          </SettingsStatusBadge>
         </div>
-        <p className="text-ui-caption text-foreground-subtle">
+        {customized ? (
+          <Button size="sm" variant="outline" onClick={() => void restore()}>
+            {m("restoreGlobal")}
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => void customize()}>
+            {m("customizeProvider")}
+          </Button>
+        )}
+      </div>
+      <div className="space-y-3.5 p-4">
+        <p className="text-ui-sm text-foreground-subtle">
           {m(section === "context" ? "providerContextHelp" : "providerPrivacyHelp")}
         </p>
         {customized ? (
-          <div className="space-y-3">
-            <ProviderPolicyEditor
-              key={`${providerId}:${section}`}
-              section={section}
-              value={effective}
-              onSave={(value) =>
-                save(
-                  section === "context"
-                    ? { ...override, context: value.context }
-                    : { ...override, privacy: value.privacy },
-                )
-              }
-            />
-            <Button size="sm" variant="outline" onClick={() => void restore()}>
-              {m("restoreGlobal")}
-            </Button>
-          </div>
+          <ProviderPolicyEditor
+            key={`${providerId}:${section}`}
+            section={section}
+            embedded
+            value={effective}
+            onSave={(value) =>
+              save(
+                section === "context"
+                  ? { ...override, context: value.context }
+                  : { ...override, privacy: value.privacy },
+              )
+            }
+          />
         ) : (
-          <div className="space-y-3">
-            <PolicySummary section={section} policy={effective} />
-            <Button size="sm" variant="outline" onClick={() => void customize()}>
-              {m("customizeProvider")}
-            </Button>
-          </div>
+          <PolicySummary section={section} policy={effective} />
         )}
         {children}
-        {section === "privacy" ? (
-          <p className="text-ui-xs text-foreground-subtle">
-            {m("globalMaster")}:{" "}
+      </div>
+      {section === "privacy" ? (
+        <div className="flex items-center justify-between gap-2 border-t border-border/70 bg-surface/25 px-4 py-2 text-ui-xs text-foreground-subtle">
+          <span>{m("globalMaster")}</span>
+          <SettingsStatusBadge
+            tone={settings.privacyProtectionEnabled ? "success" : "neutral"}
+            shape="pill"
+          >
             {settings.privacyProtectionEnabled ? m("protectionOn") : m("protectionOff")}
-          </p>
-        ) : null}
-      </CardContent>
-    </Card>
+          </SettingsStatusBadge>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -155,38 +201,48 @@ function ContextObservation({ request }: { request?: ProviderUsageSnapshot["requ
   const n = (value: number) => new Intl.NumberFormat(locale).format(value);
   const policy = request?.contextPolicy;
   return (
-    <div className="space-y-1 border-t border-border pt-2">
-      <p className="text-ui-caption text-foreground-subtle">{m("lastObservation")}</p>
-      {request ? (
-        <time
-          className="block text-ui-xs text-foreground-subtle"
-          dateTime={new Date(request.startedAt).toISOString()}
-        >
-          {new Date(request.startedAt).toLocaleString(locale)}
-        </time>
-      ) : null}
+    <div className="space-y-2.5 rounded-lg border border-border/70 bg-surface/25 p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-ui-xs font-medium text-foreground-subtle">{m("lastObservation")}</p>
+        {request ? (
+          <time
+            className="font-mono text-ui-xs tabular-nums text-foreground-subtle"
+            dateTime={new Date(request.startedAt).toISOString()}
+          >
+            {new Date(request.startedAt).toLocaleString(locale)}
+          </time>
+        ) : null}
+      </div>
       {policy ? (
-        <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-ui-caption @min-[32rem]:grid-cols-2">
-          <dt className="text-foreground-subtle">{m("threshold")}</dt>
-          <dd className="font-mono">
-            {policy.enabled === false ? m("disabled") : n(policy.thresholdTokens)}
-          </dd>
-          <dt className="text-foreground-subtle">{m("workingTarget")}</dt>
-          <dd className="font-mono">{n(policy.workingTargetTokens)}</dd>
-          <dt className="text-foreground-subtle">{m("modelCapacity")}</dt>
-          <dd className="font-mono">
-            {request?.contextWindowTokens == null ? m("unknown") : n(request.contextWindowTokens)}
-          </dd>
+        <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-2 text-ui-sm @min-[32rem]:grid-cols-3">
+          <div className="space-y-0.5">
+            <dt className="text-ui-xs text-foreground-subtle">{m("threshold")}</dt>
+            <dd className="font-mono font-medium tabular-nums text-foreground">
+              {policy.enabled === false ? m("disabled") : n(policy.thresholdTokens)}
+            </dd>
+          </div>
+          <div className="space-y-0.5">
+            <dt className="text-ui-xs text-foreground-subtle">{m("workingTarget")}</dt>
+            <dd className="font-mono font-medium tabular-nums text-foreground">
+              {n(policy.workingTargetTokens)}
+            </dd>
+          </div>
+          <div className="space-y-0.5">
+            <dt className="text-ui-xs text-foreground-subtle">{m("modelCapacity")}</dt>
+            <dd className="font-mono font-medium tabular-nums text-foreground">
+              {request?.contextWindowTokens == null ? m("unknown") : n(request.contextWindowTokens)}
+            </dd>
+          </div>
         </dl>
       ) : (
-        <p className="text-ui-caption text-foreground-subtle">{m("contextUnobserved")}</p>
+        <p className="text-ui-xs text-foreground-subtle">{m("contextUnobserved")}</p>
       )}
       {policy &&
       request?.contextWindowTokens != null &&
       policy.workingTargetTokens > request.contextWindowTokens ? (
-        <p data-testid="context-capacity-limit" className="text-ui-caption text-foreground-subtle">
+        <SettingsNotice tone="warning" surface="inset" testId="context-capacity-limit">
           {m("contextCapacityLimit")}
-        </p>
+        </SettingsNotice>
       ) : null}
     </div>
   );
@@ -196,16 +252,18 @@ function PrivacyObservation({ request }: { request?: ProviderUsageSnapshot["requ
   const m = useProviderManagementCopy();
   const { locale } = useLCodeIntl();
   return (
-    <div className="space-y-1 border-t border-border pt-2">
-      <p className="text-ui-caption text-foreground-subtle">{m("lastObservation")}</p>
-      {request ? (
-        <time
-          className="block text-ui-xs text-foreground-subtle"
-          dateTime={new Date(request.startedAt).toISOString()}
-        >
-          {new Date(request.startedAt).toLocaleString(locale)}
-        </time>
-      ) : null}
+    <div className="space-y-2 rounded-lg border border-border/70 bg-surface/25 p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-ui-xs font-medium text-foreground-subtle">{m("lastObservation")}</p>
+        {request ? (
+          <time
+            className="font-mono text-ui-xs tabular-nums text-foreground-subtle"
+            dateTime={new Date(request.startedAt).toISOString()}
+          >
+            {new Date(request.startedAt).toLocaleString(locale)}
+          </time>
+        ) : null}
+      </div>
       <ProviderPrivacyObservation observation={request?.privacy} />
     </div>
   );
@@ -216,11 +274,11 @@ export function ProviderPolicyPanel({ provider }: { provider: ProviderSettingsFo
   const m = useProviderManagementCopy();
   return (
     <div
-      className="min-w-0 space-y-3"
+      className="min-w-0 space-y-4"
       data-testid="provider-policy-panel"
       data-provider-id={provider.providerId}
     >
-      <p className="text-ui-caption text-foreground-subtle">{m("providerPolicyHelp")}</p>
+      <p className="text-ui-sm text-foreground-subtle">{m("providerPolicyHelp")}</p>
       <ProviderGlobalContextHistory
         providerId={provider.providerId}
         providerName={provider.providerName ?? provider.providerId}
@@ -229,14 +287,18 @@ export function ProviderPolicyPanel({ provider }: { provider: ProviderSettingsFo
           <>
             <ProviderPolicySection providerId={provider.providerId} section="context">
               {loading || error ? (
-                <p role="status">{m(error ? "unavailable" : "loading")}</p>
+                <p role="status" className="text-ui-sm text-foreground-subtle">
+                  {m(error ? "unavailable" : "loading")}
+                </p>
               ) : (
                 <ContextObservation request={requests.find((v) => v.contextPolicy)} />
               )}
             </ProviderPolicySection>
             <ProviderPolicySection providerId={provider.providerId} section="privacy">
               {loading || error ? (
-                <p role="status">{m(error ? "unavailable" : "loading")}</p>
+                <p role="status" className="text-ui-sm text-foreground-subtle">
+                  {m(error ? "unavailable" : "loading")}
+                </p>
               ) : (
                 <PrivacyObservation request={requests.find((v) => v.privacy)} />
               )}
