@@ -1,4 +1,11 @@
-import { BookOpenTextIcon, ClockIcon, FilmIcon, HistoryIcon, SearchIcon } from "lucide-react";
+import {
+  BookOpenTextIcon,
+  ClockIcon,
+  FilmIcon,
+  HistoryIcon,
+  SearchIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import { useCallback, useMemo, type ReactNode } from "react";
 import {
   CodeBlock,
@@ -15,12 +22,20 @@ import { ToolLayout } from "@/features/tool-calls/core/ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "@/features/tool-calls/core/shared.js";
 import { extractExecuteResultText, isPlainRecord } from "./executeInput.js";
 
-type BuiltinUtilityKind = "memory" | "sessionHistory" | "toolSearch" | "videoInspect" | "cron";
+type BuiltinUtilityKind =
+  | "memory"
+  | "promptConfig"
+  | "sessionHistory"
+  | "toolSearch"
+  | "videoInspect"
+  | "cron";
 
 const UTILITY_KIND_BY_LOWER_NAME: Readonly<Record<string, BuiltinUtilityKind>> = {
   memorysearch: "memory",
   memoryhistory: "memory",
   memoryreview: "memory",
+  memorymaintenance: "memory",
+  managepromptconfig: "promptConfig",
   sessionhistorysearch: "sessionHistory",
   toolsearch: "toolSearch",
   videoinspect: "videoInspect",
@@ -32,6 +47,7 @@ const UTILITY_KIND_BY_LOWER_NAME: Readonly<Record<string, BuiltinUtilityKind>> =
 
 const ICON_BY_UTILITY_KIND: Readonly<Record<BuiltinUtilityKind, ReactNode>> = {
   memory: <BookOpenTextIcon className="size-4 shrink-0 text-foreground-subtle" />,
+  promptConfig: <SlidersHorizontalIcon className="size-4 shrink-0 text-foreground-subtle" />,
   sessionHistory: <HistoryIcon className="size-4 shrink-0 text-foreground-subtle" />,
   toolSearch: <SearchIcon className="size-4 shrink-0 text-foreground-subtle" />,
   videoInspect: <FilmIcon className="size-4 shrink-0 text-foreground-subtle" />,
@@ -40,6 +56,7 @@ const ICON_BY_UTILITY_KIND: Readonly<Record<BuiltinUtilityKind, ReactNode>> = {
 
 const KIND_MESSAGE_ID_BY_UTILITY_KIND: Readonly<Record<BuiltinUtilityKind, string>> = {
   memory: "chat.toolCall.kind.memory",
+  promptConfig: "chat.toolCall.kind.promptConfig",
   sessionHistory: "chat.toolCall.kind.sessionHistorySearch",
   toolSearch: "chat.toolCall.kind.search",
   videoInspect: "chat.toolCall.kind.videoInspect",
@@ -73,6 +90,19 @@ function readTargetSummary(kind: BuiltinUtilityKind, input: unknown): string | u
   }
   if (!isPlainRecord(input)) {
     return undefined;
+  }
+  if (kind === "memory") {
+    const action = typeof input.action === "string" ? input.action.trim() : "";
+    const fileName = typeof input.fileName === "string" ? input.fileName.trim() : "";
+    const target = typeof input.target === "string" ? input.target.trim() : "";
+    if (action && fileName) {
+      return target ? `${action} · ${fileName} -> ${target}` : `${action} · ${fileName}`;
+    }
+  }
+  if (kind === "promptConfig") {
+    const action = typeof input.action === "string" ? input.action.trim() : "";
+    const target = typeof input.target === "string" ? input.target.trim() : "";
+    if (action) return target ? `${action} · ${target}` : action;
   }
   if (kind === "videoInspect") {
     for (const key of ["file_path", "filePath", "path", "video_path", "url"] as const) {

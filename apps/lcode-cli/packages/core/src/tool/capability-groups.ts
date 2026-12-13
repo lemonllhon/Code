@@ -44,7 +44,9 @@ export const CAPABILITY_TOOL_GROUPS = {
   },
   "prompt-config": {
     names: ["ManagePromptConfig"],
-    terms: /\/learn\b|\bprompt[- ]config(?:uration)?\b|提示词配置/iu,
+    // 覆盖自然语言下的提示词、模型绑定、项目设置、协同/组合规则与个人规则请求，避免多绕一轮 ToolSearch。
+    terms:
+      /\/learn\b|\bprompt[- ]?(?:config(?:uration)?|library|settings?|fallback|bindings?)\b|\bproject[- ]?(?:fallback|settings?)\b|\bmodel[- ]?bindings?\b|\b(?:combination|collaboration|personal)[- ]?rules?\b|\bauto[- ]?apply\b|提示词(?:配置|库|设置|绑定|分组|回退)?|项目设置|模型绑定|自动应用|回退提示词|协同规则|组合规则|个人规则/iu,
   },
   automation: {
     names: ["CronCreate", "CronList", "CronUpdate", "CronDelete"],

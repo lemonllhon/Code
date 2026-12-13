@@ -81,7 +81,7 @@ export function useConversationSlashCommands({
       commands.push({
         value: "combination-rule",
         description: title,
-        keywords: ["规则", "组合"],
+        keywords: ["规则", "组合", "协同", "collaboration", "rule"],
         run: () => setOpenKey(scopeKey),
       });
     return commands.length ? commands : undefined;

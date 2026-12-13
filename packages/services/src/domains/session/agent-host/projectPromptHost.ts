@@ -16,7 +16,10 @@ import type { ISettingService } from "#src/domains/settings/app-settings/setting
 import type { LCodeProtocolClient } from "./lcodeProtocolClient.js";
 import { authorizeProjectContextRequest } from "./projectContextScope.js";
 import { assertFrozenPromptScope } from "./projectPromptScope.js";
-import { handleProjectPromptConfig } from "./projectPromptConfig.js";
+import {
+  handleProjectPromptConfig,
+  type ProjectPromptModelContext,
+} from "./projectPromptConfig.js";
 import {
   handleCombinationRule,
   type ProjectPromptSettingsRelay,
@@ -32,6 +35,7 @@ export type ResolveConfig = (
   workspace: LCodeWorkspaceRef,
   assertActive: () => void,
   frozen?: ProjectContextSnapshot,
+  modelContext?: ProjectPromptModelContext,
 ) => Promise<LCodeProjectPromptConfigResult>;
 const relays = new WeakMap<ServiceCollection, Set<ProjectPromptSettingsRelay>>();
 export function attachProjectPromptSettingsRelay(
@@ -51,7 +55,7 @@ export function createProjectPromptResolver(
   settings: ISettingService,
   external?: () => ServiceCollection,
 ): ResolveConfig {
-  return (request, workspace, assertActive, frozen) =>
+  return (request, workspace, assertActive, frozen, modelContext) =>
     handleProjectPromptConfig(
       request,
       workspace,
@@ -69,6 +73,7 @@ export function createProjectPromptResolver(
         return relay!.combination(workspace, command, frozen);
       },
       assertActive,
+      { modelContext, frozen },
     );
 }
 export async function dispatchProjectPromptRequest(
@@ -90,7 +95,7 @@ export async function dispatchProjectPromptRequest(
     assertActive();
     if (!options?.resolveProjectPromptConfig) throw new Error("Configuration owner unavailable");
     const params = lcodeProjectPromptConfigParamsSchema.parse(request.params);
-    const { session, messages } = await client.request(
+    const { session, settings, messages } = await client.request(
       lcodeProtocolMethods.sessionRead,
       { sessionId: params.sessionId },
       lcodeSessionStateSnapshotSchema,
@@ -128,12 +133,27 @@ export async function dispatchProjectPromptRequest(
         ? undefined
         : projectContextSnapshotSchema.parse(intent.projectContext);
     assertFrozenPromptScope(session.workspace, frozen);
+    const modelContext: ProjectPromptModelContext | undefined = settings?.model
+      ? {
+          ...(settings.model.current ? { current: settings.model.current } : {}),
+          available: settings.model.available
+            .filter((item) => !item.disabledReason)
+            .slice(0, 40)
+            .map((item) => ({
+              providerId: item.ref.providerId,
+              modelId: item.ref.modelId,
+              label: item.label,
+              ...(item.providerLabel ? { providerLabel: item.providerLabel } : {}),
+            })),
+        }
+      : undefined;
     assertActive();
     result = await options.resolveProjectPromptConfig(
       params,
       session.workspace,
       assertActive,
       frozen,
+      modelContext,
     );
   } catch (error) {
     return client.respondError(request.id, {

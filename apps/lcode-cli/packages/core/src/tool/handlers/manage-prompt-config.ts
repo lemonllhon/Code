@@ -23,9 +23,10 @@ export function createManagePromptConfigTool(port: ProjectPromptConfigPort): Too
       description:
         "Inspect Host configuration, optionally for one target. Inspect that target before applying an explicitly requested change. Pass its exact revision as expectedRevision and only the selected changes. Re-inspect after saving or on conflict. Use file tools for member AGENTS.md.",
       modelInstructions: [
-        "Use the target's own revision. For prompt, changes is {id, content} for an existing entry. For personalRule, use {content}. For combinationRule, use {content, memberIds} from the inspected project.",
+        "Use the target's own revision from inspect. For prompt: create with {title, content, folders?, scope?: 'project' | 'shared'}, update with {id, content?, title?, folders?, scope?}, archive with {id, archive: true}, delete a version with {id, deleteVersion}, or manage groups with {groupAction: 'save', name, previousFolders?, scope?, defaultPromptId?} / {groupAction: 'delete', folders, scope?}.",
+        "For personalRule, use {content}. For combinationRule, check snapshot.supported first (single-directory projects do not support collaboration rules) and pass {content, memberIds} from the inspected project.",
         "For projectSettings use {autoApply: boolean} or {fallback: {kind: 'none' | 'prompt' | 'group', ...}}. A prompt fallback takes promptId. A group fallback takes folders and scope ('project' or 'shared').",
-        "For binding use {id?, promptId, title, selection: {providerId, modelId}, version: number | null, makeDefault: boolean}, or {id, remove: true}. Use inspected IDs. On a version conflict, inspect again before proposing a retry.",
+        "For binding, check currentModel and availableModels in the inspected binding snapshot and use {id?, promptId, title, selection: {providerId, modelId}, version: number | null, makeDefault: boolean}, or {id, remove: true}. Use inspected IDs. On a version conflict, inspect again before proposing a retry.",
       ],
       readOnly: false,
       concurrentSafe: false,
@@ -47,6 +48,7 @@ export function createManagePromptConfigTool(port: ProjectPromptConfigPort): Too
       sideEffectScope: "system",
       needsApproval: true,
       patternSources: ["toolName", "input"],
+      alwaysAllowPatternSources: ["toolName"],
       denyPriority: "beforeAsk",
     },
     resolvePermissionCapability: (input) => {

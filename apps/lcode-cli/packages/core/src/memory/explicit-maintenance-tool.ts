@@ -94,6 +94,9 @@ export function createExplicitMaintenanceTool(input: {
       reason: "Edit the active Project Memory",
       sideEffectScope: "workspace",
       needsApproval: true,
+      patternSources: ["toolName"],
+      alwaysAllowPatternSources: ["toolName"],
+      denyPriority: "beforeAsk",
     },
     resolvePermissionCapability: (raw) => {
       const parsed = schema.safeParse(raw);
@@ -103,7 +106,8 @@ export function createExplicitMaintenanceTool(input: {
             destructive: false,
             sideEffectScope: "none",
             needsApproval: false,
-            concurrentSafe: false,
+            // read（只读不同文件页）与 session（只读内存切片）不产生写入副作用，可并发执行以缩短盘点耗时。
+            concurrentSafe: true,
             permission: memoryReadPermission,
           }
         : undefined;
@@ -159,12 +163,14 @@ export function createExplicitMaintenanceTool(input: {
         const hash = `sha256:${createHash("sha256").update(call.content).digest("hex")}`;
         await maintain({ ...base, ...call, expectedHash, links }, options);
         await readPage({ ...base, expectedHash: hash, maxBytes: MAINTENANCE_PAGE }, options);
-        files.set(name, { fileName: name, kind: "file" });
-        reads.delete(name);
-        if (isIndex) {
-          reads.set(index, { hash });
-          indexContent = call.content;
-        }
+        files.set(name, {
+          fileName: name,
+          kind: "file",
+          sizeBytes: Buffer.byteLength(call.content, "utf8"),
+        });
+        // write 内部已通过 readPage + sha256 完成落盘核验，直接记录最新已读哈希避免模型平白多跑一轮二次 read。
+        reads.set(name, { hash });
+        if (isIndex) indexContent = call.content;
         return { path, status: "verified", hash };
       }
       if (!entry || entry.kind !== "file")

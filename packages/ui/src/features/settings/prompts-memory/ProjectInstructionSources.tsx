@@ -91,7 +91,7 @@ export function ProjectInstructionSources({
       </TabsContent>
       <TabsContent value="members" className="min-w-0 space-y-2">
         <p className="text-ui-sm text-foreground-subtle">
-          {t("memberRulesHint")}
+          {members.length <= 1 ? t("singleMemberRulesHint") : t("memberRulesHint")}
           {collaboration && <> {t("collaborationRulesLocation")}</>}
         </p>
         {members.length ? (

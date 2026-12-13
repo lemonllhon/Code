@@ -8,13 +8,15 @@
 
 `apply` 由 CLI 完成交互式写入确认，Host 要求目标、对应的 `expectedRevision` 及严格的 `changes`。每次只提交一个所有者操作。
 
-| target          | changes                                                                                                                                      |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| prompt          | `{id,content}`，为已盘点条目更新正文并保留分组、标题和已有版本                                                                               |
-| binding         | `{id,remove:true}` 或 `{id?,promptId,selection,version,title,makeDefault}`，其中 `version:null` 表示跟随最新版                               |
-| projectSettings | `{autoApply:boolean}` 或 `{fallback:{kind:'none'\|'prompt'\|'group',promptId?,folders?,scope?:'shared'\|'project'}}`，分组回退必须指定 scope |
-| combinationRule | `{content,memberIds}`；空正文和空成员列表表示清除                                                                                            |
-| personalRule    | `{content}`，支持首次创建                                                                                                                    |
+| target          | changes                                                                                                                                                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| prompt          | 新建 `{title,content,folders?,scope?}`；更新已有条目 `{id,content?,title?,folders?,scope?}`（保留未传字段与已有版本）；归档 `{id,archive:true}`；删版本 `{id,deleteVersion:number}`；分组操作 `{groupAction:"save",name,previousFolders?,scope?,defaultPromptId?}` 或 `{groupAction:"delete",folders,scope?}` |
+| binding         | `{id,remove:true}` 或 `{id?,promptId,selection,version,title,makeDefault}`，其中 `version:null` 表示跟随最新版；`inspect` 同步返回当前会话模型与可用模型精简清单（如会话快照可用）                                                                                                                            |
+| projectSettings | `{autoApply:boolean}` 或 `{fallback:{kind:'none'\|'prompt'\|'group',promptId?,folders?,scope?:'shared'\|'project'}}`，分组回退必须指定 scope                                                                                                                                                                  |
+| combinationRule | `{content,memberIds}`；空正文和空成员列表表示清除；`inspect` 显式返回 `supported: boolean`（复用 `supportsProjectCombinationRule`）、`projectName`、各成员路径/主成员标识/环境及待审阅目录纠正建议摘要（可读时）                                                                                              |
+| personalRule    | `{content}`，支持首次创建                                                                                                                                                                                                                                                                                     |
+
+`inspect` 未指定 `target` 时除五项受控目标外，若会话冻结了成员上下文，额外附带只读 `directoryRules` 摘要（含已准入成员路径、主成员标记、环境与可读的待审阅纠正建议），仅作盘点定位，不替代 `Read`/`Edit`/`Write` 维护各目录 `AGENTS.md`。单目录项目调用 `apply(combinationRule)` 时直接返回清晰错误，不提交给 `SettingService`。
 
 Host 在提交前核对目标身份、版本和差异。等价值保留原版本，实际修改使用所有者的原子版本检查，随后复读并核对结果。版本冲突、失去会话归属、目标离线或权限拒绝须向 CLI 报错。旧 Host 与缺失的外部设置连接报告不可用。连接恢复及消息回放不重新派发写入。
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { preselectCapabilityGroups } from "../../core/src/tool/capability-groups.js";
 import { resolveLCodeBuiltinPromptCommand } from "../src/builtin-prompt-command.js";
 
 test("a bare learn reviews actual configuration across the four settings surfaces", () => {
@@ -45,4 +46,22 @@ test("a named target and multiline request survive expansion with a scoped write
 
 test("the independent memory command is not expanded as learn", () => {
   assert.equal(resolveLCodeBuiltinPromptCommand("/memory"), undefined);
+});
+
+test("review phrasings for prompts and project settings stay read-only and natural queries preselect prompt-config", () => {
+  for (const input of ["/learn 整理提示词", "/learn 检查项目设置", "/learn 审查规则"]) {
+    const prompt = resolveLCodeBuiltinPromptCommand(input)!;
+    assert.match(prompt, /This turn is read-only/i);
+  }
+  for (const query of [
+    "帮我整理一下提示词和项目设置",
+    "调整项目协同规则",
+    "修改我的个人规则",
+    "update project fallback and model binding",
+  ]) {
+    assert.ok(
+      preselectCapabilityGroups(query, []).has("prompt-config"),
+      `Expected prompt-config group for: ${query}`,
+    );
+  }
 });

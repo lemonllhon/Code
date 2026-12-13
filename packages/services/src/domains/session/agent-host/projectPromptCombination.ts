@@ -9,6 +9,7 @@ import {
   lcodeWorkspaceRefSchema,
   projectMemberKey,
   resolveWorkspaceKey,
+  supportsProjectCombinationRule,
   type ProjectContextSnapshot,
   type ProjectDefinition,
   type LCodeWorkspaceRef,
@@ -112,20 +113,32 @@ export async function handleCombinationRule(
         throw new Error("Frozen project member scope changed. Submit a new input.");
     }
     const rule = project.combinationRule;
+    const supported = supportsProjectCombinationRule(project);
     return {
       context,
       revision: configRevision("combinationRule", context.projectId, context.revision),
       snapshot: {
+        supported,
+        projectName: project.name,
         content: rule?.content ?? "",
         memberIds: rule?.members.map((m) => m.id) ?? [],
         active: context.combinationRule !== undefined,
-        members: context.members.map((m) => ({ id: m.memberId, label: m.label })),
+        members: context.members.map((m, index) => ({
+          id: m.memberId,
+          label: m.label,
+          workspacePath: m.workspacePath,
+          isPrimary: index === 0,
+          environment: m.source?.kind ?? "local",
+        })),
       },
     };
   };
   let state = await read();
   requireRevision(request, state.revision);
   if (request.action === "apply") {
+    if (!state.snapshot.supported) {
+      throw new Error("Project collaboration rules require a multi-member project or combination");
+    }
     const patch = z
       .strictObject({
         content: z.string().trim().max(8192),

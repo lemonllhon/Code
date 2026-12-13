@@ -79,8 +79,12 @@ export function buildMemoryExtractionPrompt(input: {
   ].join("\n");
 }
 
+export const MEMORY_MAINTENANCE_TOOL_NAME = "MemoryMaintenance";
+
 export function isMemoryReviewOperation(toolName: string, input: unknown): boolean {
-  if (toolName === MEMORY_REVIEW_APPLY_TOOL_NAME) return true;
+  // 显式 /memory 轮次的 MemoryMaintenance 工具同样属于记忆整理，不能被后续后台提取二次消费。
+  if (toolName === MEMORY_REVIEW_APPLY_TOOL_NAME || toolName === MEMORY_MAINTENANCE_TOOL_NAME)
+    return true;
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const action = (input as Record<string, unknown>).action;
   return (
@@ -90,13 +94,28 @@ export function isMemoryReviewOperation(toolName: string, input: unknown): boole
   );
 }
 
+function isExplicitMemoryCommandUserMessage(message: MessageWithParts): boolean {
+  return (
+    isRealUserReviewBoundary(message) &&
+    message.parts.some(
+      (part) =>
+        part.type === "text" &&
+        /^\/memory(?:\s|$)/iu.test(part.text.trim()) &&
+        !part.synthetic &&
+        !part.ignored,
+    )
+  );
+}
+
 export function messagesAfterLastMemoryReviewTurn(
   messages: readonly MessageWithParts[],
 ): readonly MessageWithParts[] {
-  const lastReviewIndex = messages.findLastIndex((message) =>
-    message.parts.some(
-      (part) => part.type === "tool" && isMemoryReviewOperation(part.tool, part.state.input),
-    ),
+  const lastReviewIndex = messages.findLastIndex(
+    (message) =>
+      isExplicitMemoryCommandUserMessage(message) ||
+      message.parts.some(
+        (part) => part.type === "tool" && isMemoryReviewOperation(part.tool, part.state.input),
+      ),
   );
   if (lastReviewIndex < 0) return messages;
   // 不能只移走 ToolPart：同轮用户输入、通知和 assistant 正文都可能转述未采用的提案。

@@ -410,3 +410,161 @@ test("relay rejects a foreign same-device project and inconsistent source identi
     /scope/i,
   );
 });
+
+test("ManagePromptConfig supports prompt creation, updates, archiving, version cleanup, groups, model context, and single-folder combination guard", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "learn-host-extended-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const baseFiles = createPromptFileOperations(join(root, "library.json"));
+  const files = {
+    ...baseFiles,
+    readRuleSuggestions: async () => ({
+      pending: [{ id: "sug-1", text: "Always run pnpm typecheck", count: 2, evidence: [] }],
+    }),
+  };
+  const call = (
+    input: LCodeProjectPromptConfigInput,
+    extras?: Parameters<typeof handleProjectPromptConfig>[5],
+  ) =>
+    handleProjectPromptConfig(
+      { ...input, sessionId },
+      workspace,
+      files as never,
+      async () => {
+        throw new Error("settings unavailable");
+      },
+      () => {},
+      extras,
+    );
+
+  // 1. 新建分组与提示词、更新标题/正文/分组、删除版本、归档提示词与删除分组
+  const p0 = await call({ action: "inspect", target: "prompt" });
+  const g1 = await call({
+    action: "apply",
+    target: "prompt",
+    expectedRevision: p0.revision,
+    changes: { groupAction: "save", name: "Release", scope: "project" },
+  });
+  assert.match(JSON.stringify(g1.snapshot), /Release/);
+
+  const created = await call({
+    action: "apply",
+    target: "prompt",
+    expectedRevision: g1.revision,
+    changes: {
+      title: "Release Checklist",
+      content: "Step 1: typecheck",
+      folders: ["Release"],
+      scope: "project",
+    },
+  });
+  const createdId = (await baseFiles.readPromptLibrary()).prompts[0]!.id;
+  const updated = await call({
+    action: "apply",
+    target: "prompt",
+    expectedRevision: created.revision,
+    changes: { id: createdId, title: "Release V2", content: "Step 1: typecheck\nStep 2: lint" },
+  });
+  assert.match(JSON.stringify(updated.snapshot), /Release V2/);
+
+  const setGroupDefault = await call({
+    action: "apply",
+    target: "prompt",
+    expectedRevision: updated.revision,
+    changes: {
+      groupAction: "save",
+      name: "Release",
+      previousFolders: ["Release"],
+      scope: "project",
+      defaultPromptId: createdId,
+    },
+  });
+  assert.match(JSON.stringify(setGroupDefault.snapshot), new RegExp(createdId));
+
+  const deletedVer = await call({
+    action: "apply",
+    target: "prompt",
+    expectedRevision: setGroupDefault.revision,
+    changes: { id: createdId, deleteVersion: 1 },
+  });
+  // 只剩 1 个版本时禁止再删版本
+  await assert.rejects(
+    call({
+      action: "apply",
+      target: "prompt",
+      expectedRevision: deletedVer.revision,
+      changes: { id: createdId, deleteVersion: 2 },
+    }),
+    /at least one version/i,
+  );
+  const archived = await call({
+    action: "apply",
+    target: "prompt",
+    expectedRevision: deletedVer.revision,
+    changes: { id: createdId, archive: true },
+  });
+  assert.doesNotMatch(JSON.stringify(archived.snapshot), new RegExp(createdId));
+
+  const deletedGroup = await call({
+    action: "apply",
+    target: "prompt",
+    expectedRevision: archived.revision,
+    changes: { groupAction: "delete", folders: ["Release"], scope: "project" },
+  });
+  assert.doesNotMatch(JSON.stringify(deletedGroup.snapshot), /"Release"/);
+
+  // 2. binding inspect 返回当前会话模型与可选模型，全量 inspect 返回 directoryRules 与待审建议
+  const bindingInspect = await call(
+    { action: "inspect", target: "binding" },
+    {
+      modelContext: {
+        current: { providerId: "prov-1", modelId: "model-a" },
+        available: [{ providerId: "prov-1", modelId: "model-a", label: "Model A" }],
+      },
+    },
+  );
+  assert.deepEqual(bindingInspect.snapshot.currentModel, {
+    providerId: "prov-1",
+    modelId: "model-a",
+  });
+  assert.equal((bindingInspect.snapshot.availableModels as unknown[]).length, 1);
+
+  const fullInspect = await call({ action: "inspect" });
+  const dirRules = fullInspect.snapshot.directoryRules as {
+    members: Array<{ workspacePath: string; pendingSuggestions: Array<{ id: string }> }>;
+  };
+  assert.equal(dirRules.members[0]?.workspacePath, "/a");
+  assert.equal(dirRules.members[0]?.pendingSuggestions[0]?.id, "sug-1");
+
+  // 3. 单目录项目 inspect combinationRule 明确返回 supported: false，apply 直接拒绝
+  const singleProject = {
+    id: "single-1",
+    name: "Solo",
+    primaryFolderPath: "/a",
+    sourceFolderPaths: ["/a"],
+    revision: 1,
+  };
+  const singleOwner = {
+    get: async () =>
+      ({
+        localProjects: [],
+        projectDefinitions: { version: 1, projects: [singleProject] },
+      }) as unknown as AppSettings,
+    mutateProject: async () => assert.fail("Single-directory project must not call mutateProject"),
+  };
+  const singleInspect = await handleCombinationRule(singleOwner, workspace, {
+    action: "inspect",
+    sessionId,
+    target: "combinationRule",
+  });
+  assert.equal(singleInspect.snapshot.supported, false);
+  await assert.rejects(
+    handleCombinationRule(singleOwner, workspace, {
+      action: "apply",
+      sessionId,
+      target: "combinationRule",
+      expectedRevision: singleInspect.revision,
+      changes: { content: "Rule", memberIds: ["legacy-0"] },
+    }),
+    /multi-member/i,
+  );
+});

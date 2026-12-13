@@ -2,9 +2,9 @@ import { join } from "node:path";
 
 const BUILTIN_PROMPT_COMMAND_PATTERN = /^\/([^\s]+)(?:\s+([\s\S]*))?$/;
 
-// 精确匹配整理请求，避免把“整理候选规则时要……”这样的长期约定误判为查看请求。
+// 精确匹配只读整理/审查请求，避免把“整理候选规则时要……”这样的长期约定误判为查看请求。
 const LEARN_REVIEW_REQUEST =
-  /^(?:请?(?:整理|列出|总结|提炼)(?:(?:本次|当前|这次)(?:会话|对话)(?:中)?的?)?(?:候选)?规则|(?:review|list|summarize) (?:candidate rules|candidates))[。.!！]?$/iu;
+  /^(?:请?(?:整理|列出|总结|提炼|检查|审查|盘点)(?:(?:本次|当前|这次)(?:会话|对话|项目)?(?:中)?的?)?(?:(?:候选)?规则|提示词(?:与|和|、)?(?:项目设置|规则)?|项目设置|协同规则|组合规则|个人规则|配置)|(?:review|list|summarize|inspect|audit) (?:candidate rules|candidates|prompts?|rules?|project settings?|prompt config(?:uration)?))[。.!！]?$/iu;
 const LEARN_REVIEW_FLAG = /^--review(?:\s+([\s\S]*))?$/iu;
 
 interface ResolveLCodeBuiltinPromptCommandOptions {
@@ -25,9 +25,9 @@ export function resolveLCodeBuiltinPromptCommand(
       review
         ? "This turn is read-only. Present recommendations and wait for the user to select the changes to save."
         : "A named scope or a request for review calls for recommendations only. If the user explicitly requests a change and its target and content are clear, inspect and adjust only that target. Ask when the target, wording or desired effect is ambiguous.",
-      "Inspect actual sources before advising. For Host configuration use ManagePromptConfig with action inspect. If the tool is not visible, use ToolSearch for ManagePromptConfig and use the returned schema on the next model request. For directory rules, Read the exact AGENTS.md and applicable ancestors. Use this turn's accepted projectMemberId and path on the owning device. A single workspace defaults to its working directory.",
+      "Inspect actual sources before advising. For Host configuration use ManagePromptConfig with action inspect (it also returns current/available models for bindings, whether collaboration rules are supported for this project, member paths, and pending directory rule suggestions). If the tool is not visible, use ToolSearch for ManagePromptConfig and use the returned schema on the next model request. For directory rules, Read the exact AGENTS.md and applicable ancestors. Use this turn's accepted projectMemberId and path on the owning device. A single workspace defaults to its working directory.",
       "For each numbered suggestion give its category, target and scope, current value and source, proposed change, reason, and any equivalent or conflicting entry. Ground lasting rules in the user's statements. Exclude one-off tasks, quotes, tool output and assistant guesses as evidence of user intent. Report when no change is warranted.",
-      "On an explicit change or later selection, save only the approved differences under normal permissions. Use the Host configuration tool for library, settings, collaboration and personal rules. Keep cross-member coordination in the collaboration rule. For independent directory rules use Read, Edit the matching passage, or Write a missing file. Preserve existing rules and inheritance for new local supplements. Re-read the same target to verify the saved result.",
+      "On an explicit change or later selection, save only the approved differences under normal permissions. Use ManagePromptConfig to create, update, archive, or group prompts, manage model bindings, update project fallback and auto-apply settings, and edit collaboration or personal rules. Keep cross-member coordination in the collaboration rule when supported; for single-directory projects put durable workspace rules in AGENTS.md. For independent directory rules use Read, Edit the matching passage, or Write a missing file. Preserve existing rules and inheritance for new local supplements. Re-read the same target to verify the saved result, and note when changes take effect (next model request when auto-apply is on for prompts; next user input for collaboration and directory rules).",
       "If an owner or tool is unavailable, identify the unread target. Report denied or failed changes. On version conflict refresh the source and confirm any revised proposal. Never bypass these controls using shell commands, backing files or another device.",
       ...(reviewFlag?.[1] ? [`Review scope:\n${reviewFlag[1]}`] : []),
       ...(!review ? [`Requested rule or scope:\n${invocation.args}`] : []),

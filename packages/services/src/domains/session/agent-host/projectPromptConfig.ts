@@ -4,25 +4,45 @@ import { z } from "zod";
 import {
   getProjectPromptFallback,
   listPromptGroups,
-  modelSelectionSchema,
   resolveProjectPromptKey,
   resolveWorkspaceKey,
   type LCodeProjectPromptConfigParams,
   type LCodeProjectPromptConfigResult,
   type LCodeWorkspaceRef,
-  type PromptLibraryChange,
+  type ProjectContextSnapshot,
   type PromptLibrary,
 } from "@lcode/shared";
 import type { IFileService } from "#src/foundation/file/file.js";
 
 import { projectPromptOrigin } from "./projectPromptScope.js";
+import { parseProjectPromptLibraryChange, visiblePrompt } from "./projectPromptLibraryChange.js";
 
 type Files = Pick<
   IFileService,
-  "readPromptLibrary" | "changePromptLibrary" | "readInstructionFile" | "saveInstructionFile"
+  | "readPromptLibrary"
+  | "changePromptLibrary"
+  | "readInstructionFile"
+  | "saveInstructionFile"
+  | "readRuleSuggestions"
 >;
 type Request = LCodeProjectPromptConfigParams;
 type Result = LCodeProjectPromptConfigResult;
+
+export interface ProjectPromptModelContext {
+  current?: { providerId: string; modelId: string };
+  available?: Array<{
+    providerId: string;
+    modelId: string;
+    label: string;
+    providerLabel?: string;
+  }>;
+}
+
+export interface ProjectPromptInspectExtras {
+  modelContext?: ProjectPromptModelContext;
+  frozen?: ProjectContextSnapshot;
+}
+
 const targets = [
   "prompt",
   "binding",
@@ -30,32 +50,7 @@ const targets = [
   "combinationRule",
   "personalRule",
 ] as const;
-const id = z.string().trim().min(1).max(160);
-const bindingChange = z.union([
-  z.strictObject({ id, remove: z.literal(true) }),
-  z.strictObject({
-    id: id.optional(),
-    promptId: id,
-    title: id,
-    selection: modelSelectionSchema,
-    version: z.number().int().positive().nullable(),
-    makeDefault: z.boolean(),
-  }),
-]);
-const settingsChange = z.union([
-  z.strictObject({ autoApply: z.boolean() }),
-  z.strictObject({
-    fallback: z.discriminatedUnion("kind", [
-      z.strictObject({ kind: z.literal("none") }),
-      z.strictObject({ kind: z.literal("prompt"), promptId: id }),
-      z.strictObject({
-        kind: z.literal("group"),
-        folders: z.array(id).max(8),
-        scope: z.enum(["project", "shared"]),
-      }),
-    ]),
-  }),
-]);
+
 export function configRevision(target: string, key: string, revision: string | number | null) {
   return createHash("sha256")
     .update(JSON.stringify([target, key, revision]))
@@ -65,16 +60,12 @@ export function requireRevision(request: Request, revision: string) {
   if (request.action === "apply" && request.expectedRevision !== revision)
     throw new Error("Configuration revision conflict. Inspect this target again.");
 }
-function visiblePrompt(library: PromptLibrary, key: string, promptId: string) {
-  return library.prompts.find(
-    (p) => p.id === promptId && !p.archived && (!p.project || p.project === key),
-  );
-}
 function libraryView(target: string, library: PromptLibrary, key: string) {
   if (target === "prompt")
     return {
-      groups: listPromptGroups(library, key).map(({ project, ...group }) => ({
+      groups: listPromptGroups(library, key).map(({ project, defaultPromptId, ...group }) => ({
         ...group,
+        ...(defaultPromptId ? { defaultPromptId } : {}),
         scope: project ? "project" : "shared",
         prompts: group.prompts.map(({ id, title, versions }) => ({ id, title, versions })),
       })),
@@ -100,81 +91,80 @@ function libraryView(target: string, library: PromptLibrary, key: string) {
           : fallback,
   };
 }
-function libraryChange(
-  target: string,
-  input: Record<string, unknown>,
-  lib: PromptLibrary,
-  key: string,
-): PromptLibraryChange | undefined {
-  if (target === "prompt") {
-    const patch = z
-      .strictObject({
-        id,
-        content: z
-          .string()
-          .max(32768)
-          .refine((s) => !!s.trim()),
-      })
-      .parse(input);
-    const prompt = visiblePrompt(lib, key, patch.id);
-    if (!prompt) throw new Error("Prompt unavailable in this project");
-    if (prompt.versions.at(-1)?.content === patch.content) return;
-    return {
-      kind: "savePrompt",
-      ...patch,
-      title: prompt.title,
-      folders: prompt.folders,
-      project: prompt.project,
-    };
-  }
-  if (target === "binding") {
-    const patch = bindingChange.parse(input);
-    const prev = lib.plans.find((p) => p.project === key && p.id === patch.id);
-    if (patch.id && !prev) throw new Error("Binding unavailable in this project");
-    if ("remove" in patch) return { kind: "deletePlan", id: patch.id };
-    // 同值捷径也必须遵循文件 owner 的可见性及版本约束。
-    const prompt = visiblePrompt(lib, key, patch.promptId);
-    if (
-      !prompt ||
-      (patch.version !== null && !prompt.versions.some((v) => v.version === patch.version))
-    )
-      throw new Error("Prompt version unavailable in this project");
-    if (
-      prev &&
-      prev.promptId === patch.promptId &&
-      prev.title === patch.title &&
-      prev.version === patch.version &&
-      prev.isDefault === patch.makeDefault &&
-      isDeepStrictEqual(prev.selection, patch.selection)
-    )
-      return;
-    return { kind: "savePlan", project: key, ...patch };
-  }
-  const patch = settingsChange.parse(input);
-  if ("autoApply" in patch)
-    return patch.autoApply === !lib.autoApplyDisabledProjects.includes(key)
-      ? undefined
-      : { kind: "setProjectPromptAutoApply", project: key, enabled: patch.autoApply };
-  const entry = patch.fallback;
-  if (entry.kind === "prompt" && !visiblePrompt(lib, key, entry.promptId))
-    throw new Error("Prompt unavailable in this project");
-  const fallback =
-    entry.kind === "group"
-      ? {
-          kind: entry.kind,
-          folders: entry.folders,
-          ...(entry.scope === "project" ? { project: key } : {}),
+
+async function readDirectoryRulesOverview(
+  files: Files,
+  origin: { workspacePath: string; workspaceIdentity?: string },
+  frozen?: ProjectContextSnapshot,
+) {
+  const members = frozen
+    ? frozen.members.map((member, index) => ({
+        memberId: member.memberId,
+        label: member.label,
+        role: member.role,
+        workspacePath: member.workspacePath,
+        isPrimary: index === 0,
+        environment: member.source?.kind ?? "local",
+        deviceId: member.source?.kind === "remote" ? member.source.deviceId : undefined,
+        workspaceIdentity: member.workspaceIdentity,
+      }))
+    : [
+        {
+          memberId: undefined,
+          label: "",
+          role: "",
+          workspacePath: origin.workspacePath,
+          isPrimary: true,
+          environment: "local" as const,
+          deviceId: undefined,
+          workspaceIdentity: origin.workspaceIdentity,
+        },
+      ];
+  const entries = await Promise.all(
+    members.map(async (member) => {
+      let pendingSuggestions: Array<{ id: string; text: string; count: number }> = [];
+      if (files.readRuleSuggestions) {
+        try {
+          const view = await files.readRuleSuggestions({
+            directory: member.workspacePath,
+            workspaceIdentity: member.workspaceIdentity,
+            projectId: frozen?.projectId,
+            deviceId: member.deviceId,
+          });
+          pendingSuggestions = view.pending.slice(0, 20).map((item) => ({
+            id: item.id,
+            text: item.text,
+            count: item.count,
+          }));
+        } catch {
+          // 建议读取失败不阻断整体盘点。
         }
-      : entry;
-  if (isDeepStrictEqual(fallback, getProjectPromptFallback(lib, key))) return;
-  return { kind: "setProjectPromptFallback", project: key, fallback };
+      }
+      return {
+        ...(member.memberId ? { memberId: member.memberId } : {}),
+        label: member.label,
+        role: member.role,
+        workspacePath: member.workspacePath,
+        isPrimary: member.isPrimary,
+        environment: member.environment,
+        pendingSuggestions,
+      };
+    }),
+  );
+  return {
+    projectId: frozen?.projectId ?? null,
+    projectName: frozen?.name ?? null,
+    members: entries,
+  };
 }
+
 export async function handleProjectPromptConfig(
   request: Request,
   workspace: LCodeWorkspaceRef,
   files: Files,
   combination: (req: Request) => Promise<Result>,
   assertActive: () => void,
+  extras?: ProjectPromptInspectExtras,
 ): Promise<Result> {
   assertActive();
   const origin = projectPromptOrigin(workspace);
@@ -184,26 +174,33 @@ export async function handleProjectPromptConfig(
   );
   const target = request.target;
   if (!target) {
-    const entries = await Promise.all(
-      targets.map(async (name) => {
-        try {
-          return [
-            name,
-            await handleProjectPromptConfig(
-              { action: "inspect", sessionId: request.sessionId, target: name },
-              workspace,
-              files,
-              combination,
-              assertActive,
-            ),
-          ];
-        } catch (error) {
-          return [name, { error: error instanceof Error ? error.message : "Target unavailable" }];
-        }
-      }),
-    );
+    const [entries, directoryRules] = await Promise.all([
+      Promise.all(
+        targets.map(async (name) => {
+          try {
+            return [
+              name,
+              await handleProjectPromptConfig(
+                { action: "inspect", sessionId: request.sessionId, target: name },
+                workspace,
+                files,
+                combination,
+                assertActive,
+                extras,
+              ),
+            ];
+          } catch (error) {
+            return [name, { error: error instanceof Error ? error.message : "Target unavailable" }];
+          }
+        }),
+      ),
+      readDirectoryRulesOverview(files, origin, extras?.frozen),
+    ]);
     assertActive();
-    return { revision: "inspect-individual-targets", snapshot: Object.fromEntries(entries) };
+    return {
+      revision: "inspect-individual-targets",
+      snapshot: { ...Object.fromEntries(entries), directoryRules },
+    };
   }
   if (target === "combinationRule") return combination(request);
   if (target === "personalRule") {
@@ -241,7 +238,7 @@ export async function handleProjectPromptConfig(
   const revision = () => configRevision(target, key, library.revision);
   requireRevision(request, revision());
   if (request.action === "apply") {
-    const change = libraryChange(target, request.changes, library, key);
+    const change = parseProjectPromptLibraryChange(target, request.changes, library, key);
     if (change) {
       assertActive();
       const saved = await files.changePromptLibrary({ expectedRevision: library.revision, change });
@@ -253,5 +250,14 @@ export async function handleProjectPromptConfig(
         throw new Error("Prompt library changed after saving. Inspect again.");
     }
   }
-  return { revision: revision(), snapshot: libraryView(target, library, key) };
+  const view = libraryView(target, library, key);
+  const snapshot =
+    target === "binding" && extras?.modelContext
+      ? {
+          ...view,
+          currentModel: extras.modelContext.current ?? null,
+          availableModels: extras.modelContext.available ?? [],
+        }
+      : view;
+  return { revision: revision(), snapshot };
 }

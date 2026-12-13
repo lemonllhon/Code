@@ -92,6 +92,9 @@ export function CombinationRuleEditor({ project }: { project: ProjectDefinition 
               </label>
             ))}
           </fieldset>
+          {project.combinationRule && (
+            <p className="text-ui-xs text-foreground-subtle">{t("clearRuleHint")}</p>
+          )}
           <Button
             size="sm"
             disabled={busy || (!!draft.text.trim() && !draft.memberIds.length)}
@@ -121,18 +124,25 @@ export function CombinationRuleEditor({ project }: { project: ProjectDefinition 
           <Button
             size="sm"
             variant="outline"
-            onClick={() =>
+            onClick={() => {
+              const availableIds = new Set(context.members.map((m) => m.memberId));
+              // 成员变更导致旧规则失效时，保留仍存在的原成员勾选，避免用户全部重选。
+              const retainedIds = project.combinationRule
+                ? project.combinationRule.members
+                    .map((m) => m.id)
+                    .filter((id) => availableIds.has(id))
+                : [];
               setDraft({
                 text: project.combinationRule?.content ?? "",
                 memberIds: context.combinationRule
                   ? project.combinationRule!.members.map((m) => m.id)
                   : project.combinationRule
-                    ? []
+                    ? retainedIds
                     : context.members.map((m) => m.memberId),
                 revision: context.revision,
                 operationId: crypto.randomUUID(),
-              })
-            }
+              });
+            }}
           >
             {t("editRules")}
           </Button>

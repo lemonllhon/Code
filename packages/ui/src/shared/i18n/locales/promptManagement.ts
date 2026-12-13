@@ -40,7 +40,10 @@ export const promptManagementZhCN = {
   "settings.prompts.combinationRule": "项目协同规则",
   "settings.prompts.combinationRuleHint":
     "约定成员之间的交接顺序、接口和验收条件。规则保存在本项目的配置中。",
+  "settings.prompts.clearRuleHint": "清空正文并保存即可移除当前项目协同规则。",
   "settings.prompts.memberRulesHint": "选择成员，查看或编辑该目录独立生效的 AGENTS.md。",
+  "settings.prompts.singleMemberRulesHint":
+    "当前为单目录项目，没有额外参与目录；仅下方主目录的 AGENTS.md 生效。",
   "settings.prompts.collaborationRulesLocation":
     "跨仓协作约定请在「自动应用规则 → 项目协同规则」中维护。",
   "settings.prompts.primaryRuleMember": "主成员",
@@ -162,8 +165,11 @@ export const promptManagementEnUS = {
   "settings.prompts.combinationRule": "Project collaboration rules",
   "settings.prompts.combinationRuleHint":
     "Define handoffs, interfaces, and acceptance criteria between members. These rules are saved in this project’s configuration.",
+  "settings.prompts.clearRuleHint": "Clear the text and save to remove this collaboration rule.",
   "settings.prompts.memberRulesHint":
     "Select a member to view or edit the AGENTS.md that applies independently to its directory.",
+  "settings.prompts.singleMemberRulesHint":
+    "This is a single-directory project with no additional participating folders; only the primary directory AGENTS.md below applies.",
   "settings.prompts.collaborationRulesLocation":
     "Manage cross-repository agreements under Automatic rules → Project collaboration rules.",
   "settings.prompts.primaryRuleMember": "Primary member",
