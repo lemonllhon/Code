@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveLemonSealBinaryPath } from "./binary-resolver.js";
 import { computeStaticCoupledProof } from "./crypto-frame.js";
 import { createLemonSealedAuthDriver } from "./index.js";
@@ -267,4 +267,42 @@ test("sealed native binary forwards host-governed writable guidance for Edit, Wr
   } finally {
     await driver.dispose?.();
   }
+});
+
+test("build-lcode-lemon-seal never injects MSVC /d1trimfile into CFLAGS for clang-backed Windows ARM64 ring builds", async () => {
+  const buildScriptUrl = pathToFileURL(
+    resolve(providerNodeRoot, "../../scripts/build-lcode-lemon-seal.mjs"),
+  ).href;
+  const mod = (await import(buildScriptUrl)) as {
+    createHardenedBuildEnv: (
+      baseEnv: Record<string, string | undefined>,
+      repoRoot: string,
+      workspaceDir: string,
+      isWindowsTarget: boolean,
+    ) => Record<string, string | undefined>;
+    resolveLemonSealTargetPlan: (opts: { platform?: string; arch?: string; repoRoot?: string }) => {
+      platformKey: string;
+      rustTriple: string;
+    };
+  };
+
+  const arm64Plan = mod.resolveLemonSealTargetPlan({ platform: "win", arch: "arm64" });
+  assert.equal(arm64Plan.platformKey, "win32-arm64");
+  assert.equal(arm64Plan.rustTriple, "aarch64-pc-windows-msvc");
+
+  const macPlan = mod.resolveLemonSealTargetPlan({ platform: "mac", arch: "aarch64" });
+  assert.equal(macPlan.platformKey, "darwin-arm64");
+  assert.equal(macPlan.rustTriple, "aarch64-apple-darwin");
+
+  const hardened = mod.createHardenedBuildEnv(
+    { RUSTFLAGS: "-C debuginfo=0" },
+    "D:\\a\\Code Build\\Code",
+    "D:\\a\\Code Build\\Code\\crates\\lcode-lemon-seal",
+    true,
+  );
+  assert.equal(hardened.CFLAGS, undefined, "must not pollute CFLAGS with /d1trimfile for clang");
+  assert.equal(hardened.RUSTFLAGS, undefined, "RUSTFLAGS must fold into CARGO_ENCODED_RUSTFLAGS");
+  const encodedParts = (hardened.CARGO_ENCODED_RUSTFLAGS ?? "").split("\x1f");
+  assert.ok(encodedParts.includes("--remap-path-prefix=D:\\a\\Code Build\\Code=/r"));
+  assert.ok(encodedParts.includes("target-feature=+crt-static"));
 });

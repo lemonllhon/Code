@@ -22,15 +22,36 @@ const RUST_TARGET_BY_PLATFORM_KEY = Object.freeze({
   "win32-x64": "x86_64-pc-windows-msvc",
 });
 
+function normalizePlatformAlias(raw) {
+  const value = String(raw || "")
+    .trim()
+    .toLowerCase();
+  if (value === "win" || value === "windows" || value === "win32") return "win32";
+  if (value === "mac" || value === "macos" || value === "osx" || value === "darwin")
+    return "darwin";
+  if (value === "linux") return "linux";
+  return raw;
+}
+
+function normalizeArchAlias(raw) {
+  const value = String(raw || "")
+    .trim()
+    .toLowerCase();
+  if (value === "amd64" || value === "x86_64" || value === "x64") return "x64";
+  if (value === "aarch64" || value === "arm64") return "arm64";
+  return raw;
+}
+
 export function resolveLemonSealTargetPlan({
-  platform = process.platform,
-  arch = process.arch,
+  platform = process.env.LCODE_TARGET_OS || process.platform,
+  arch = process.env.LCODE_TARGET_ARCH || process.arch,
   repoRoot = defaultRepoRoot,
   outputDir,
   rustTriple: explicitRustTriple,
 } = {}) {
-  const normalizedPlatform = platform === "win" || platform === "windows" ? "win32" : platform;
-  const platformKey = `${normalizedPlatform}-${arch}`;
+  const normalizedPlatform = normalizePlatformAlias(platform);
+  const normalizedArch = normalizeArchAlias(arch);
+  const platformKey = `${normalizedPlatform}-${normalizedArch}`;
   const defaultTriple = RUST_TARGET_BY_PLATFORM_KEY[platformKey];
   const rustTriple = explicitRustTriple ?? defaultTriple;
   if (!rustTriple || !defaultTriple) {
@@ -41,7 +62,7 @@ export function resolveLemonSealTargetPlan({
     outputDir ?? join(repoRoot, "packages", "desktop", "bundled-tools", platformKey);
   const bundledDir = join(resolvedOutputDir, "lcode-lemon-seal");
   return {
-    arch,
+    arch: normalizedArch,
     binaryName,
     bundledBinaryPath: join(bundledDir, binaryName),
     bundledDir,
@@ -63,7 +84,7 @@ function hasCargo(env = process.env) {
   return res.status === 0;
 }
 
-function createHardenedBuildEnv(baseEnv, repoRoot, workspaceDir, isWindowsTarget) {
+export function createHardenedBuildEnv(baseEnv, repoRoot, workspaceDir, isWindowsTarget) {
   const home = homedir();
   const cargoHome = baseEnv.CARGO_HOME || join(home, ".cargo");
   const remapFlags = [
@@ -73,22 +94,27 @@ function createHardenedBuildEnv(baseEnv, repoRoot, workspaceDir, isWindowsTarget
     `--remap-path-prefix=${home}=/h`,
     ...(isWindowsTarget ? ["-C", "target-feature=+crt-static"] : []),
   ];
-  const existingRustFlags = baseEnv.RUSTFLAGS?.trim();
-  const cTrimFlags = isWindowsTarget
-    ? `/d1trimfile:${cargoHome}\\ /d1trimfile:${home}\\ /d1trimfile:${repoRoot}\\`
-    : `-ffile-prefix-map=${cargoHome}=/c -ffile-prefix-map=${home}=/h -ffile-prefix-map=${repoRoot}=/r`;
-  const existingCFlags = baseEnv.CFLAGS?.trim();
-  return {
+  const inheritedFlags = baseEnv.CARGO_ENCODED_RUSTFLAGS
+    ? baseEnv.CARGO_ENCODED_RUSTFLAGS.split("\x1f").filter(Boolean)
+    : baseEnv.RUSTFLAGS
+      ? baseEnv.RUSTFLAGS.trim().split(/\s+/u).filter(Boolean)
+      : [];
+  // 原因：Windows ARM64（aarch64-pc-windows-msvc）编译 ring 时 cc-rs 调用的是 GNU 驱动风格的 clang 而非 cl.exe，
+  // 向 CFLAGS 注入 MSVC 专用的 `/d1trimfile:...` 会被 clang 当作输入文件路径并直接报错退出；且路径含空格时 CFLAGS 按空白切分亦会破坏编译。
+  // 修复依据：移除 aws-lc-sys 改用纯 ring（release -DNDEBUG + strip = "symbols"）后 C 目标文件不再嵌入源码路径字符串，
+  // 无需污染全局 CFLAGS；Rust 侧统一改用 `\x1f` 分隔的 CARGO_ENCODED_RUSTFLAGS 安全重映射路径。
+  const nextEnv = {
     ...baseEnv,
-    RUSTFLAGS: [existingRustFlags, ...remapFlags].filter(Boolean).join(" "),
-    CFLAGS: [existingCFlags, cTrimFlags].filter(Boolean).join(" "),
+    CARGO_ENCODED_RUSTFLAGS: [...inheritedFlags, ...remapFlags].join("\x1f"),
   };
+  delete nextEnv.RUSTFLAGS;
+  return nextEnv;
 }
 
 export async function buildLCodeLemonSeal({
   repoRoot = defaultRepoRoot,
-  platform = process.platform,
-  arch = process.arch,
+  platform = process.env.LCODE_TARGET_OS || process.platform,
+  arch = process.env.LCODE_TARGET_ARCH || process.arch,
   outputDir,
   optional = false,
   rustTriple,
@@ -201,9 +227,9 @@ export async function buildLCodeLemonSeal({
   return { skipped: false, plan, meta };
 }
 
-function parseCliArgs(argv) {
-  let platform = process.platform;
-  let arch = process.arch;
+function parseCliArgs(argv, env = process.env) {
+  let platform = env.LCODE_TARGET_OS || process.platform;
+  let arch = env.LCODE_TARGET_ARCH || process.arch;
   let outputDir;
   let optional = false;
 
