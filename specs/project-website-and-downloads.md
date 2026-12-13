@@ -1,6 +1,6 @@
 # LCode 官网与跨平台下载方案
 
-日期：2026-10-14。状态：已完成本地实现与验证；独立 Worker 已推送至 `lemon-casino/cfworker-remote` 的 `main`（`15bcbdf`），由现有 Cloudflare 自动部署流程发布，线上效果由用户检查。
+日期：2026-10-14（2026-12-13 更新官网视觉体系、29 渠道目录与全站文案）。状态：已完成首版上线；本轮按现行草木灰/暗夜黑语义设计系统与 v6 产品能力升级官网视觉与表述。
 
 将 `https://code.lemon.vin/` 建设为 LCode 的产品官网入口，在同一域名下提供产品介绍、跨平台下载和远控使用说明。根路径根据浏览器配对状态分流：已配对浏览器恢复远控，没有有效配对的浏览器显示官网。现有 `cfworker-remote` 继续承担远控桥接、桌面更新和发行资源下载职责。
 
@@ -367,3 +367,24 @@ sequenceDiagram
 独立 Worker 已提交并推送（`15bcbdfdd08cbf6ea51dfa3e0c454980a25d1a6e`），已确认远端 `main` 与本地提交一致；主项目未提交或推送。发布前 Worker 43 项测试及 Wrangler 部署 dry-run 通过。按用户要求，线上效果由用户检查，本轮未确认线上部署完成。线上安装包链接、真实桌面/手机和关闭整台浏览器后重开的恢复、实际 SSH / WSL / Docker 环境及桌面更新需要部署后联测；当前验证使用源码回归、浏览器和 workerd 夹具。保留与本任务无关的本地改动。
 
 生产 Web 构建仍有原有 Vite 大 chunk、动态导入与未来原生运行时提示，构建退出 0；本次不修改这些无关模块。根 lint / typecheck 不覆盖独立 Worker，已对其类型、测试与改动源码另行检查。
+
+## 12. 官网视觉美化与全站文案升级（2026-12-13）
+
+### 升级目标与产品规则
+
+1. **路由与业务边界不变**：保留 `GET /`、`GET /?view=site`、`GET /download`、`GET /remote`、`/site/assets/*`、`GET /api/v1/releases/catalog` 及根路径轻量恢复契约；不修改配对深链、Room Durable Object、桌面更新清单、版本化下载代理、Host attachment 或应用主题/凭据存储。继续遵守无定价板块、无模态弹窗、无账号登录系统、无自动下载与无自动外跳约束。
+2. **对齐现行草木灰 / 暗夜黑语义视觉体系**：
+   - 将官网旧版暖米灰绿配色全面升级为 LCode 现行 `zai-light`（草木灰：`#f8fafc` 页面底、`#f1f5f9` 次级表面、`#ffffff` 卡片、`#1e293b` 主墨色与主按钮、`#e2e8f0` 细边框）与 `zai-dark`（暗夜黑：`#0c0c0e` 页面底、`#141519` 卡片、`#1d1f26` 次级表面、`#fafafa` 主文字、`#8a99dd` 品牌主按钮、`#27272a` 边框）三层表面对比体系。
+   - 继续严格使用 `DESIGN.md` 规定的 `--site-text-*` 官网作用域字号 token，技术标识、环境协议、资产文件名与摘要校验提示使用等宽字体族，初始配色跟随系统 `prefers-color-scheme`，不读写应用 `lcode-theme`。
+   - 升级通栏吸顶半透明页眉（含当前页指示与窄屏舒适导航）、首屏结构化工作台架构概览面板（纯语义 HTML/CSS 与本地 SVG 构建，宽窄屏均完整可见，不隐藏核心架构信息）、带边框层次与领域标签的八大能力卡片、带原生矢量平台图标的跨平台下载卡片，以及 `/remote` 双链路拓扑与安全边界说明。
+3. **同步 29 个内置供应商渠道与全站工程化表述**：
+   - 供应商循环带与 `packages/services/src/domains/providers/model-provider/providerAccountStoreSchema.ts` 的 `PROVIDER_AUTH_CHANNELS` 严格对齐为 **29 个内置渠道**：新增 `Lemon Codex`、`Baidu DuMate`、`Amazon Quick`、`Qoder CN Teams`，并将已退役的 `Google Antigravity` 更新为 `Antigravity CLI`；从主仓库 `packages/ui/src/shared/assets/provider-icons/` 同步同源 Magpie 固定提交的 `baidu.svg` 与 `aws.svg`，更新 `cfworker-remote/site/assets/providers/sources.json`（共 22 个本地品牌 SVG，零外部图片请求）。同时在文案中准确说明桌面支持导入受信任本地 OAuth 插件（`lcode-oauth.json`）及 API Key 并存。
+   - 去除全站翻译腔英文大写口号与重复空泛标题，改用克制、具体、面向软件工程实践的中文表达，完整覆盖 v6 现行能力：多渠道模型路由与推理档位、多智能体动态工作流（`CreateWorkflow`）、Rust 原生执行守护（`lcode-execd` 内存 VFS、`tree-sitter` 符号大纲、`BashBatch` 并发与输出蒸馏）与 LSP 语言服务语义导航、可编辑 Markdown 工作区记忆、SSH / WSL / Docker 原地开发、多设备浏览器完整工作台镜像、Git Worktree 隔离审阅，以及自研 `xa11y` Computer Use 与支持版本下载/预览还原的 AES-256-GCM 加密 Git 仓库备份（明确备份范围为 `.git` 历史、不含未提交工作区文件且恢复私钥由用户自行导出保管）。
+
+### 状态所有者与验收补充
+
+- **唯一所有者保持不变**：官网展示文案、29 个渠道展示清单及 22 个品牌 SVG 归 `cfworker-remote/site/` 版本化源码所有；`pnpm build:mobile-web` 继续原子装配 Web 客户端、轻量根恢复入口与官网静态资源。
+- **验收断言更新**：
+  - 首页供应商循环带渲染全部 29 个渠道名称与 58 个（含 `aria-hidden="true"` 循环组）本地 `.svg` 图标且全部加载成功，保持从左向右连续位移、按钮/悬停/焦点暂停及 `prefers-reduced-motion` 手动横向滚动。
+  - `/`, `/download`, `/remote` 在 1280px 与 390px 浅色/深色模式下均无横向滚动溢出、无 `dialog` 模态遮罩、无控制台/页面运行时错误，首屏架构概览面板与下载操作在窄屏保持完整可读。
+  - 14 种跨平台安装包组合、缺包提示、旧缓存提示、上游失败降级、无 JS 降级及根路径配对恢复/失效清理/暂时不可达重试回归全部通过；独立 Worker `typecheck` 与 `test`、主仓库 `pnpm test:website`、`pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 全部通过。

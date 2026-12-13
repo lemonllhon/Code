@@ -1,8 +1,24 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 import { providers } from "../cfworker-remote/site/content.mjs";
 import { grant, storageKey, startWebsite, pairedContext } from "./project-website-browser.mjs";
+
+const siteProvidersDir = resolve(import.meta.dirname, "../cfworker-remote/site/assets/providers");
+
+test("官网供应商目录与本地矢量来源摘要一致", async () => {
+  assert.equal(providers.length, 29);
+  const manifest = JSON.parse(await readFile(resolve(siteProvidersDir, "sources.json"), "utf8"));
+  const entries = new Map(manifest.sources.map((entry) => [entry.icon, entry]));
+  for (const { icon } of providers) {
+    const entry = entries.get(icon);
+    assert.ok(entry, `missing icon source entry: ${icon}`);
+    const bytes = await readFile(resolve(siteProvidersDir, entry.file));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), entry.sha256);
+  }
+});
 
 test("官网与下载：真实页面、手机布局、目录降级和根入口恢复", { timeout: 240_000 }, async (t) => {
   const { browser, origin, state, screenshots } = await startWebsite(t);
@@ -48,8 +64,9 @@ test("官网与下载：真实页面、手机布局、目录降级和根入口�
         const icons = await strip
           .locator("img")
           .evaluateAll((images) => images.map((image) => image.getAttribute("src")));
-        assert.equal(icons.length, 50);
+        assert.equal(icons.length, providers.length * 2);
         assert.ok(icons.every((src) => src.endsWith(".svg")));
+        assert.equal(await page.locator(".hero-console").isVisible(), true);
         assert.equal(
           state.requests.some((path) => /provider-accounts/.test(path)),
           false,
@@ -108,13 +125,32 @@ test("官网与下载：真实页面、手机布局、目录降级和根入口�
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           true,
         );
+        await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: resolve(screenshots, `home-${width}.png`), fullPage: true });
+        await page.emulateMedia({ colorScheme: "dark" });
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          true,
+        );
+        await page.screenshot({
+          path: resolve(screenshots, `home-dark-${width}.png`),
+          fullPage: true,
+        });
+        await page.emulateMedia({ colorScheme: "light" });
         await page
           .getByRole("navigation", { name: "主导航" })
           .getByRole("link", { name: "远程连接", exact: true })
           .click();
         for (const name of ["SSH", "WSL", "Docker"])
           assert.ok((await page.locator("main").textContent()).includes(name));
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          true,
+        );
+        await page.screenshot({
+          path: resolve(screenshots, `remote-${width}.png`),
+          fullPage: true,
+        });
         await page
           .getByRole("navigation", { name: "主导航" })
           .getByRole("link", { name: "下载 LCode", exact: true })
