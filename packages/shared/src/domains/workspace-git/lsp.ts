@@ -2,10 +2,13 @@ import { z } from "zod";
 
 export const lspOperations = [
   "goToDefinition",
+  "goToTypeDefinition",
   "findReferences",
   "goToImplementation",
   "hover",
   "diagnostics",
+  "documentSymbol",
+  "workspaceSymbol",
   "incomingCalls",
   "outgoingCalls",
   "supertypes",
@@ -26,6 +29,8 @@ export const lspQuerySchema = z.strictObject({
   includeSourceHash: z.literal(true).optional(),
   filePath: z.string().min(1).max(32768),
   position: z.strictObject({ line: z.int().nonnegative(), character: z.int().nonnegative() }),
+  query: z.string().min(1).max(128).optional(),
+  symbolName: z.string().min(1).max(256).optional(),
 });
 export const lspCapabilitiesSchema = z.strictObject({
   version: z.literal(1),
@@ -66,6 +71,7 @@ export const lspResultSchema = z
         z.strictObject({
           file_path: z.string().min(1).max(32768).refine(isRelativeLspPath),
           name: z.string().max(256).optional(),
+          kind: z.string().max(40).optional(),
           relation: z
             .enum(["caller", "callee", "supertype", "subtype", "reference", "implementation"])
             .optional(),
@@ -160,3 +166,18 @@ export const lcodeLspConnectionsChangedSchema = /* @__PURE__ */ (() => {
   });
 })();
 export type LCodeLspConnectionsChanged = z.infer<typeof lcodeLspConnectionsChangedSchema>;
+
+/** 仅脱敏绝对路径、UNC 路径与带协议 URI 片段，保留相对路径、scoped 包名等普通错误文本。 */
+export function redactLspDiagnosticText(
+  value: string,
+  isLabel = false,
+): { text: string; redacted: boolean } {
+  // 匹配含空格的多段绝对路径（如 C:\private folder\a 或 /private/project name/f.ts），
+  // 同时避免误伤 @scope/pkg、./relative、../parent、node:fs/promises、a/b 或 // 注释。
+  const pattern =
+    /(?:(?:jar:)?[a-z][a-z\d+.-]*:\/\/|\\\\[^\s"'`<>()[\]{}/\\]+[/\\]|(?<![\p{L}\p{N}_.-])[a-z]:[/\\]|(?<![\p{L}\p{N}_.-])\/(?![/*\s"'`<>()[\]{}]))(?:[^\r\n"'`<>()[\]{}]*[/\\])?[^\s"'`<>()[\]{}]*/giu;
+  if (!pattern.test(value)) return { text: value, redacted: false };
+  if (isLabel) return { text: "[path redacted]", redacted: true };
+  pattern.lastIndex = 0;
+  return { text: value.replace(pattern, "[path redacted]"), redacted: true };
+}

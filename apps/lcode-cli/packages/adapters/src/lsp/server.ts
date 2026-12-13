@@ -15,6 +15,7 @@ export interface InstalledLspServer extends LspServer {
   }>;
   waitForRust?: boolean;
   heavy?: boolean;
+  projectRootMode?: "rust" | "go" | "clangd";
 }
 
 export function sectionSettings(settings: InstalledLspServer["settings"], section: unknown) {
@@ -27,4 +28,47 @@ export function sectionSettings(settings: InstalledLspServer["settings"], sectio
     value = (value as Record<string, unknown>)[key];
   }
   return value;
+}
+
+const INHERITED_ENV = [
+  "PATH",
+  "SystemRoot",
+  "WINDIR",
+  "HOME",
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "LANG",
+  "LC_ALL",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "XDG_CACHE_HOME",
+  "GOPATH",
+  "GOMODCACHE",
+  "GOCACHE",
+  "GOROOT",
+  "CARGO_HOME",
+  "RUSTUP_HOME",
+] as const;
+
+export function childEnvironment(server: InstalledLspServer): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of INHERITED_ENV) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  // 桌面 Agent 的 execPath 指向 Electron；缺少 Node 模式会让随包服务启动成桌面应用。
+  if (server.command === process.execPath && process.versions.electron)
+    env.ELECTRON_RUN_AS_NODE = "1";
+  // 离线查询不能触发 Go 工具链或 Cargo 拉取缺失依赖。
+  return {
+    ...env,
+    ...server.environment,
+    GOPROXY: "off",
+    GONOPROXY: "none",
+    GOVCS: "*:off",
+    GOSUMDB: "off",
+    GOTOOLCHAIN: "local",
+    CARGO_NET_OFFLINE: "true",
+  };
 }

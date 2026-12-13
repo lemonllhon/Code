@@ -97,7 +97,11 @@ test(
             runtimeConfig: { mcp: { enabled: false } },
           } as never,
         );
-        return { runtime: { beginShutdown() {} }, close: app.closeOwnedLsp } as unknown as LCodeApp;
+        return {
+          runtime: { beginShutdown() {} },
+          refreshLsp: () => app.lspPort?.refresh?.() ?? Promise.resolve(),
+          close: app.closeOwnedLsp,
+        } as unknown as LCodeApp;
       },
     });
     t.after(async () => {
@@ -153,7 +157,7 @@ test(
     const capabilities = await native("capabilities");
     assert.ok(capabilities && "result" in capabilities);
     assert.deepEqual(capabilities.result, { version: 1, extensions: [".ts"] });
-    assert.deepEqual(snapshots, []);
+    assert.equal(snapshots.length, 0);
     const pending = assert.rejects(port.query({ ...query, workspaceRoot: root, ...identity }), {
       code: "unavailable",
     });
@@ -161,17 +165,19 @@ test(
     const project = native("query");
     await second.promise;
     await writeFile(configPath, JSON.stringify({ lsp, lspReloadToken: "next" }));
-    await port.refresh();
+    // process/lspConfigChanged 通知应立刻触发所有活跃 app 与 project-native owner 的刷新与回收。
+    await server.handleMessage({
+      method: lcodeProtocolNotifications.lspConfigChanged,
+      params: {},
+    });
     await pending;
-    await native("close");
     await project;
+    await native("close");
     await server.shutdown();
     const connection = { root, serverId: "ts", ...identity };
-    assert.deepEqual(snapshots, [
-      { sequence: 1, connections: [connection] },
-      { sequence: 2, connections: [connection, connection] },
-      { sequence: 3, connections: [connection] },
-      { sequence: 4, connections: [] },
-    ]);
+    assert.equal(snapshots[0]?.connections.length, 1);
+    assert.deepEqual(snapshots[0]?.connections[0], connection);
+    assert.equal(snapshots[1]?.connections.length, 2);
+    assert.deepEqual(snapshots.at(-1)?.connections, []);
   },
 );

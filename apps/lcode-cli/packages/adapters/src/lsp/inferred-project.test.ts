@@ -202,13 +202,13 @@ test("inferred project preserves existing partial reasons, never estimates omitt
 
 test("inferred project bounds open documents and distinguishes incomplete empty results", async (t) => {
   const { put, probe, trace } = await workspace(t);
-  await Promise.all(Array.from({ length: 40 }, (_, i) => put(`scripts/file-${i}.mjs`, caller)));
+  await Promise.all(Array.from({ length: 70 }, (_, i) => put(`scripts/file-${i}.mjs`, caller)));
   const result = await probe("findReferences");
   assert.equal(result.status, "partial");
   assert.deepEqual(result.reasons, ["request_limit"]);
   assert.equal(result.truncated, true);
-  assert.equal(trace.filter((s) => s.startsWith("didOpen")).length, 33);
-  assert.equal(trace.filter((s) => s.startsWith("didClose")).length, 33);
+  assert.equal(trace.filter((s) => s.startsWith("didOpen")).length, 65);
+  assert.equal(trace.filter((s) => s.startsWith("didClose")).length, 65);
 });
 
 test("inferred project closes all documents on request failure and cancellation", async (t) => {

@@ -346,15 +346,21 @@ test("abort during after-query preserves success even if the port ignores cancel
   assert.doesNotMatch(String(result.modelContent), /gone/);
 });
 
-test("bounded samples and counts omit absolute paths in every diagnostic field", async () => {
+test("bounded samples and counts omit absolute paths while preserving scoped/relative module errors", async () => {
   const f = fixture({
     create: true,
     response: async (data) => ({
       ...data,
       diagnostics: Array.from({ length: 10 }, (_, i) => ({
-        ...issue(i === 0 ? "unknown /private/source.ts" : "长".repeat(500)),
-        code: "file:///private/message",
-        source: String.raw`C:\private\server`,
+        ...issue(
+          i === 0
+            ? "unknown /private/source.ts"
+            : i === 1
+              ? "Cannot find module '@lcode/shared' or './utils/helper'."
+              : "长".repeat(500),
+        ),
+        code: i === 1 ? "2307" : "file:///private/message",
+        source: i === 1 ? "ts" : String.raw`C:\private\server`,
       })),
     }),
   });
@@ -362,7 +368,11 @@ test("bounded samples and counts omit absolute paths in every diagnostic field",
   const delta = compared(result.output);
   assert.equal(delta.added.count, 10);
   assert.equal(delta.added.items.length, 5);
-  assert.ok(delta.added.items[1]!.message.length <= 256);
+  assert.equal(
+    delta.added.items[1]!.message,
+    "Cannot find module '@lcode/shared' or './utils/helper'.",
+  );
+  assert.ok(delta.added.items[2]!.message.length <= 256);
   assert.equal((JSON.stringify(delta) + result.modelContent).includes("private"), false);
 });
 

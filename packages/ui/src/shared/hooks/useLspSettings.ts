@@ -96,7 +96,13 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
           else if (change.kind === "reload") result = "reloaded";
         }
         if (sequence.current !== request) return;
-        if (change?.kind === "trusted" || change?.kind === "enabled") refreshMembers();
+        if (
+          change?.kind === "trusted" ||
+          change?.kind === "enabled" ||
+          change?.kind === "autoFetchDependencies" ||
+          change?.kind === "retryDependencies"
+        )
+          refreshMembers();
         const response = await settingService.getLspSettings({ workspacePath });
         if (sequence.current !== request) return;
         // 旧 Host 可能只下发清单。仅兼容读取，不能把缺失字段当成可写的关闭状态。
@@ -157,6 +163,11 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
     retryDependencies() {
       if (!pending && target && dependencyStatus === "failed")
         void load({ ...target, kind: "retryDependencies" });
+    },
+    retryMemberDependencies(path: string) {
+      const member = statuses.get(path);
+      if (!pending && member?.root && member.dependencyStatus === "failed")
+        void load({ workspacePath: path, root: member.root, kind: "retryDependencies" });
     },
     refresh: () => {
       if (pending) return;

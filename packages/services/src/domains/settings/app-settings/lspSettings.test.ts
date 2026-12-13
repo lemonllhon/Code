@@ -52,11 +52,12 @@ async function fixture(t: TestContext) {
   return { path, target, alias, other, service, read, settings };
 }
 
-test("sidebar snapshots follow live roots and revoke access without launching discovery", async (t) => {
+test("sidebar snapshots follow live roots, active servers and notify live teardown on config change", async (t) => {
   const { settings, target, alias } = await fixture(t);
   const changed = new Emitter<void>();
   let roots: string[] = [];
   let notifications = 0;
+  let configNotifications = 0;
   let probes = 0;
   const owner = createLspSettings(
     async () => settings,
@@ -65,7 +66,13 @@ test("sidebar snapshots follow live roots and revoke access without launching di
     },
     undefined,
     undefined,
-    { roots: () => roots, onDidChange: changed.event },
+    {
+      roots: () => roots,
+      serversByRoot: () =>
+        roots.length ? new Map([[target.root, ["rust-analyzer", "typescript"]]]) : new Map(),
+      notifyConfigChanged: () => configNotifications++,
+      onDidChange: changed.event,
+    },
   );
   t.after(() => owner.dispose());
   owner.onDynamicLspWorkspaceStatusesChanged()(() => notifications++);
@@ -74,14 +81,18 @@ test("sidebar snapshots follow live roots and revoke access without launching di
   await owner.updateLspSettings({ ...target, kind: "enabled", value: true });
   await owner.updateLspSettings({ ...target, kind: "trusted", value: true });
   assert.equal(notifications, 2);
-  assert.ok((await read()).every((item) => item.trusted && !item.running));
+  assert.equal(configNotifications, 2);
+  assert.ok((await read()).every((item) => item.trusted && !item.running && !item.activeServers));
   roots = [target.root];
   changed.fire();
   assert.equal(notifications, 3);
-  assert.ok((await read()).every((item) => item.running));
+  const runningSnapshots = await read();
+  assert.ok(runningSnapshots.every((item) => item.running));
+  assert.deepEqual(runningSnapshots[0]?.activeServers, ["rust-analyzer", "typescript"]);
   await owner.updateLspSettings({ ...target, kind: "trusted", value: false });
   assert.equal(notifications, 4);
-  assert.ok((await read()).every((item) => !item.trusted && !item.running));
+  assert.equal(configNotifications, 3);
+  assert.ok((await read()).every((item) => !item.trusted && !item.running && !item.activeServers));
   assert.equal(probes, 0);
 });
 

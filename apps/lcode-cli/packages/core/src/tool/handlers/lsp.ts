@@ -49,9 +49,15 @@ const lspHandler: ToolHandler = async (input, context) => {
       operation,
       line = 1,
       character = 1,
-    }: Pick<typeof params, "operation" | "line" | "character">) => {
+      symbol_name,
+      query: symbolQuery,
+    }: Pick<typeof params, "operation" | "line" | "character" | "symbol_name" | "query">) => {
       signal.throwIfAborted();
-      const key = [operation, line, character].join(":");
+      const cursorFree =
+        operation === "diagnostics" ||
+        operation === "documentSymbol" ||
+        operation === "workspaceSymbol";
+      const key = JSON.stringify([operation, line, character, symbol_name ?? "", symbolQuery ?? ""]);
       const cached = seen.get(key);
       if (cached) return cached;
       const response = await port.query(
@@ -59,13 +65,14 @@ const lspHandler: ToolHandler = async (input, context) => {
           operation,
           filePath,
           ...(additional_queries.length ? { includeSourceHash: true as const } : {}),
+          ...(symbolQuery ? { query: symbolQuery } : {}),
+          ...(symbol_name ? { symbolName: symbol_name } : {}),
           workspaceRoot,
           workspaceIdentity,
           remoteSessionId,
-          position:
-            operation === "diagnostics"
-              ? { line: 0, character: 0 }
-              : { line: line - 1, character: character - 1 },
+          position: cursorFree
+            ? { line: 0, character: 0 }
+            : { line: line - 1, character: character - 1 },
         },
         { signal, trace: context.traceContext },
       );
@@ -210,7 +217,7 @@ export const lspToolEntry: ToolEntry = {
   metadata: {
     name: "LSP",
     description:
-      "Use diagnostics for current file errors without a cursor. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition to disambiguate aliases. References include the declaration. Use Read for 1-based UTF-16 positions and before Edit. Batch related symbols in the same file with additional_queries; compact limits output. Partial results are not exhaustive. If unsupported, use Outline, Grep and Read on the same member.",
+      "Use diagnostics or documentSymbol without a cursor, or workspaceSymbol with query and an anchor file_path. Before changing a public symbol prefer impact (references and implementations). Follow incomingCalls/outgoingCalls for callers/callees or supertypes/subtypes for inheritance, one hop at a time. Use hover for inferred types, goToDefinition/goToTypeDefinition to jump to declarations or type definitions. References include the declaration. Pass 1-based UTF-16 line+character or line+symbol_name to snap to a symbol on that line. Batch related queries in the same file with additional_queries; compact limits output. Partial results are not exhaustive. If unsupported, use Outline, Grep and Read on the same member.",
     readOnly: true,
     destructive: false,
     concurrentSafe: true,

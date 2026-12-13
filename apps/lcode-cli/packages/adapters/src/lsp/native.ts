@@ -71,7 +71,9 @@ async function rustSettings(env: NodeJS.ProcessEnv) {
     },
     procMacro: { enable: false },
     checkOnSave: false,
-    diagnostics: { enable: false },
+    // 开启原生内存语义诊断，使 Rust 的 diagnostics 与 Edit/Write 写后反馈可用；
+    // 仍禁用 checkOnSave/buildScripts/procMacro 以保持离线安全与低开销。
+    diagnostics: { enable: true },
   };
 }
 const go = {
@@ -104,6 +106,7 @@ export async function nativeServers(
       args: ["serve"],
       extensions: { ".go": "go" },
       heavy: true,
+      projectRootMode: "go",
       settings: { gopls: go },
       initializationOptions: go,
     },
@@ -113,6 +116,7 @@ export async function nativeServers(
       args: [],
       extensions: { ".rs": "rust" },
       heavy: true,
+      projectRootMode: "rust",
       waitForRust: true,
       environment: { RUSTUP_AUTO_INSTALL: "0" },
       settings: { "rust-analyzer": rust },
@@ -124,6 +128,7 @@ export async function nativeServers(
       // 关闭后台索引时头文件查询只会返回自身声明。保留编译数据库索引，限制并行度。
       args: ["-j=2", "--background-index", "--enable-config=false", "--clang-tidy=false"],
       heavy: true,
+      projectRootMode: "clangd",
       extensions: {
         ".c": "c",
         ".h": "c",

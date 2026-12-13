@@ -2,7 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DocumentAnalysis } from "./diagnostics.js";
-import { sectionSettings, type InstalledLspServer } from "./server.js";
+import { childEnvironment, sectionSettings, type InstalledLspServer } from "./server.js";
+import { StderrBuffer } from "./stderr-buffer.js";
 import { prepareBashProcessOwner, type BashProcessOwner } from "../exec/bash-process-owner.js";
 import { isRecord, LspError } from "./documents.js";
 
@@ -57,47 +58,6 @@ export class FrameReader {
   }
 }
 
-function childEnvironment(server: InstalledLspServer) {
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of [
-    "PATH",
-    "SystemRoot",
-    "WINDIR",
-    "HOME",
-    "USERPROFILE",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "LANG",
-    "LC_ALL",
-    "TEMP",
-    "TMP",
-    "TMPDIR",
-    "XDG_CACHE_HOME",
-    "GOPATH",
-    "GOMODCACHE",
-    "GOCACHE",
-    "GOROOT",
-    "CARGO_HOME",
-    "RUSTUP_HOME",
-  ]) {
-    if (process.env[key]) env[key] = process.env[key];
-  }
-  // 桌面 Agent 的 execPath 指向 Electron；缺少 Node 模式会让随包服务启动成桌面应用。
-  if (server.command === process.execPath && process.versions.electron)
-    env.ELECTRON_RUN_AS_NODE = "1";
-  // 离线查询不能触发 Go 工具链或 Cargo 拉取缺失依赖。
-  return {
-    ...env,
-    ...server.environment,
-    GOPROXY: "off",
-    GONOPROXY: "none",
-    GOVCS: "*:off",
-    GOSUMDB: "off",
-    GOTOOLCHAIN: "local",
-    CARGO_NET_OFFLINE: "true",
-  };
-}
-
 type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => void };
 
 export class LanguageConnection {
@@ -108,12 +68,18 @@ export class LanguageConnection {
   private rustRevision = 0;
   private onRustStatus?: () => void;
   private readonly closed: Promise<void>;
+  private readonly stderr = new StderrBuffer();
   private stopping?: Promise<void>;
   releaseRegistration?: () => void;
   failure?: LspError;
   readonly workspaceFolders;
 
-  static async start(server: InstalledLspServer, root: string, signal: AbortSignal) {
+  static async start(
+    server: InstalledLspServer,
+    root: string,
+    signal: AbortSignal,
+    onStderr?: (serverId: string, code: string, stderr: string) => void,
+  ) {
     const owner = await prepareBashProcessOwner(process.platform);
     let prepared: Awaited<ReturnType<NonNullable<InstalledLspServer["prepare"]>>> | undefined;
     try {
@@ -132,10 +98,12 @@ export class LanguageConnection {
         child,
         owner,
         root,
+        server.id,
         Boolean(server.tsserverPath),
         Boolean(server.waitForRust),
         server.settings,
         prepared?.cleanup,
+        onStderr,
       );
       owner.attach(child);
       return connection;
@@ -151,10 +119,12 @@ export class LanguageConnection {
     private readonly child: ChildProcessWithoutNullStreams,
     private readonly owner: BashProcessOwner,
     root: string,
+    private readonly serverId: string,
     readonly bundledTypeScript: boolean,
     private readonly rustStatusEnabled: boolean,
     private readonly settings?: InstalledLspServer["settings"],
     private readonly cleanup?: () => Promise<void>,
+    private readonly onStderr?: (serverId: string, code: string, stderr: string) => void,
   ) {
     this.workspaceFolders = [{ name: basename(root), uri: pathToFileURL(root).href }];
     this.closed = new Promise((resolve) => child.once("close", () => resolve()));
@@ -167,7 +137,7 @@ export class LanguageConnection {
         this.fail(protocolError());
       }
     });
-    child.stderr.resume();
+    child.stderr.on("data", (chunk: Buffer) => this.stderr.push(chunk));
     child.once("error", () =>
       this.fail(new LspError("unavailable", "Could not start the configured language server.")),
     );
@@ -180,6 +150,10 @@ export class LanguageConnection {
   private fail(error: LspError) {
     if (this.failure) return;
     this.failure = error;
+    if (!this.stopping) {
+      const output = this.stderr.read();
+      if (output) this.onStderr?.(this.serverId, error.code, output);
+    }
     this.onRustStatus?.();
     this.analysis?.close(error);
     this.analysis = undefined;

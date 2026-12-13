@@ -104,6 +104,8 @@ export interface LCodeApp extends LCodeAppWorkflow {
    * coordinator 并重发 admission 状态，否则已信任 Hook 继续被拒、banner 不刷新。
    */
   reloadWorkspaceHookTrust(): Promise<void>;
+  /** 响应桌面本地 LSP 设置变更，立即重载用户配置并回收已失权/过期语言服务进程。 */
+  refreshLsp?(): Promise<void>;
   close?(context?: import("@lcode/contracts").ProtocolShutdownContext): Promise<void>;
   getMode(): CollaborationMode;
   getModel(): string;

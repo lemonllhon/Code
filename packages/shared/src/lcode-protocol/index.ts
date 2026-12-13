@@ -457,12 +457,12 @@ export const lcodeProtocolNotifications = {
   mcpTelemetry: "process/mcpTelemetry",
   mcpResourceSamples: "process/mcpResourceSamples",
   lspConnectionsChanged: "process/lspConnectionsChanged",
+  lspConfigChanged: "process/lspConfigChanged",
   toolExecResource: "process/toolExecResource",
   pluginOperationProgress: "plugins/operationProgress",
   processResourceSample: "process/resourceSample",
   workspaceIdle: "workspace/idle",
 } as const;
-
 /** 启动控制面独立于 task stream；数据库身份不可携带路径/凭据。 */
 export const lcodeStorageStartupStateSchema = z
   .object({

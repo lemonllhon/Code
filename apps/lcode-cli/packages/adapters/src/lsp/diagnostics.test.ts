@@ -79,7 +79,7 @@ test("missing reports, unchanged without a previous result and malformed diagnos
     });
 });
 
-test("absolute paths in message, code and source never leave the target host", async () => {
+test("absolute paths in message, code and source never leave the target host while preserving module errors", async () => {
   const result = await report({
     kind: "full",
     items: [
@@ -91,12 +91,25 @@ test("absolute paths in message, code and source never leave the target host", a
       },
       { ...item, message: String.raw`Invalid: \\host\private\item.ts` },
       { ...item, message: "Cannot import from /private/project name/f.ts" },
+      {
+        ...item,
+        message: "Cannot find module '@lcode/shared' or './utils/helper.js'.",
+      },
+      {
+        ...item,
+        message: `Module '"E:/private/repo/foo.ts"' has no exported member 'bar'.`,
+      },
     ],
   });
   assert.equal(result.status, "partial");
   assert.deepEqual(result.reasons, ["scope_filtered"]);
   assert.equal(result.truncated, false);
   assert.doesNotMatch(JSON.stringify(result), /private|file:|host|folder|project name/u);
+  assert.equal(
+    result.diagnostics?.[3]?.message,
+    "Cannot find module '@lcode/shared' or './utils/helper.js'.",
+  );
+  assert.match(result.diagnostics?.[4]?.message ?? "", /has no exported member 'bar'/);
 });
 
 test("diagnostics bound fields, count and serialized bytes including JSON escaping", async () => {

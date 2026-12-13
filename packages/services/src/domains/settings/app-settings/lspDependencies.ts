@@ -41,6 +41,8 @@ async function checkProjects(
   job: Job,
   projects: Project[],
   prepare: typeof prepareCargo,
+  onStatusChange?: () => void,
+  onReloadPublished?: () => void,
 ) {
   const { path, root, allowed } = target;
   const { signal } = job.controller;
@@ -64,6 +66,7 @@ async function checkProjects(
         )
           return;
         job.status = offline ? "checking" : "fetching";
+        onStatusChange?.();
         return { completion: run(project.file, offline, signal).catch(() => "aborted" as const) };
       });
       return started?.completion;
@@ -84,6 +87,7 @@ async function checkProjects(
         if (!signal.aborted) return { ...doc, lspReloadToken: randomUUID() };
       });
       if (!written) return false;
+      onReloadPublished?.();
     }
     return !failed;
   } finally {
@@ -91,7 +95,11 @@ async function checkProjects(
   }
 }
 
-export function createLspDependencies(prepare: typeof prepareCargo) {
+export function createLspDependencies(
+  prepare: typeof prepareCargo,
+  onStatusChange?: () => void,
+  onReloadPublished?: () => void,
+) {
   const jobs = new Map<string, Job>();
   let tail = Promise.resolve();
   let disposed = false;
@@ -101,6 +109,7 @@ export function createLspDependencies(prepare: typeof prepareCargo) {
       if ((path && job.path !== path) || (root && job.root !== root)) continue;
       jobs.delete(id);
       job.controller.abort();
+      onStatusChange?.();
     }
   }
   return {
@@ -139,10 +148,19 @@ export function createLspDependencies(prepare: typeof prepareCargo) {
         revision,
       };
       jobs.set(id, job);
+      onStatusChange?.();
       tail = tail.then(async () => {
         if (job.controller.signal.aborted) return;
-        const ok = await checkProjects(target, job, projects, prepare).catch(() => false);
+        const ok = await checkProjects(
+          target,
+          job,
+          projects,
+          prepare,
+          onStatusChange,
+          onReloadPublished,
+        ).catch(() => false);
         job.status = ok ? "ready" : "failed";
+        onStatusChange?.();
       });
       return true;
     },

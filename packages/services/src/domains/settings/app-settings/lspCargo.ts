@@ -8,6 +8,8 @@ import {
 } from "#src/foundation/process/processTreeTerminator.js";
 
 const manifestLimit = 32;
+const maxManifestDepth = 3;
+const maxInspectedEntries = 512;
 const skip = new Set([
   "target",
   "vendor",
@@ -23,25 +25,30 @@ const skip = new Set([
   "__pycache__",
 ]);
 
+function isValidFolderSegment(name: string) {
+  return (
+    Boolean(name) &&
+    !name.startsWith(".") &&
+    !skip.has(name.toLowerCase()) &&
+    !/[\u005c:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[. ]$/u.test(name)
+  );
+}
+
 export async function cargoManifestPath(root: string, manifest: string) {
   if (typeof manifest !== "string" || manifest.length > 268) return;
-  if (manifest !== "Cargo.toml") {
-    const [name, file, ...extra] = manifest.split("/");
-    if (
-      !name ||
-      name.startsWith(".") ||
-      skip.has(name.toLowerCase()) ||
-      /[\u005c:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[. ]$/u.test(name) ||
-      file !== "Cargo.toml" ||
-      extra.length
-    )
-      return;
-  }
+  const parts = manifest.split("/");
+  const fileName = parts.pop();
+  if (fileName !== "Cargo.toml" || parts.length > maxManifestDepth) return;
+  if (!parts.every(isValidFolderSegment)) return;
   const file = join(root, manifest);
-  const parent = dirname(file);
   try {
-    if (!(await lstat(parent)).isDirectory() || (await realpath(parent)) !== parent) return;
-    for (const path of [file, join(parent, "Cargo.lock")]) {
+    let dir = root;
+    if (!(await lstat(dir)).isDirectory() || (await realpath(dir)) !== dir) return;
+    for (const part of parts) {
+      dir = join(dir, part);
+      if (!(await lstat(dir)).isDirectory() || (await realpath(dir)) !== dir) return;
+    }
+    for (const path of [file, join(dir, "Cargo.lock")]) {
       const info = await lstat(path);
       if (!info.isFile() || info.nlink !== 1 || (await realpath(path)) !== path) return;
     }
@@ -57,12 +64,40 @@ export async function listCargoManifests(root: string) {
   try {
     if ((await realpath(root)) !== root) return result;
     if (await cargoManifestPath(root, "Cargo.toml")) result.push("Cargo.toml");
-    for await (const entry of await opendir(root)) {
-      if (++inspected > 256) break;
-      if (!entry.isDirectory()) continue;
-      const manifest = `${entry.name}/Cargo.toml`;
-      if (await cargoManifestPath(root, manifest)) result.push(manifest);
-      if (result.length === manifestLimit) break;
+    // 广度优先扫描最多三级普通子目录（覆盖 crates/foo/Cargo.toml、apps/app/src-tauri/Cargo.toml）。
+    const queue: Array<{ rel: string; depth: number }> = [{ rel: "", depth: 0 }];
+    for (const current of queue) {
+      if (result.length >= manifestLimit || inspected >= maxInspectedEntries) break;
+      const abs = current.rel ? join(root, current.rel) : root;
+      let entries: string[];
+      try {
+        entries = [];
+        for await (const entry of await opendir(abs)) {
+          if (++inspected > maxInspectedEntries) break;
+          if (!entry.isDirectory() || !isValidFolderSegment(entry.name)) continue;
+          entries.push(entry.name);
+        }
+      } catch {
+        continue;
+      }
+      entries.sort();
+      for (const name of entries) {
+        if (result.length >= manifestLimit) break;
+        const relDir = current.rel ? `${current.rel}/${name}` : name;
+        const nextDepth = current.depth + 1;
+        const manifest = `${relDir}/Cargo.toml`;
+        if (await cargoManifestPath(root, manifest)) {
+          result.push(manifest);
+          // 已命中有锁的 Cargo 工作区/工程根后不再深入其子 crate，避免重复拉取。
+          continue;
+        }
+        if (nextDepth < maxManifestDepth) {
+          const absDir = join(root, relDir);
+          if ((await realpath(absDir).catch(() => undefined)) === absDir) {
+            queue.push({ rel: relDir, depth: nextDepth });
+          }
+        }
+      }
     }
   } catch {
     // 目录无法枚举时，仍保留已验证的清单。

@@ -18,7 +18,6 @@ const exe = process.platform === "win32" ? ".exe" : "";
 const minJava = 21;
 // 在候选筛选时排除超长版本号，避免一份损坏的元数据使整个状态快照校验失败。
 const maxSdkVersionLength = 64;
-const launcher = "org.eclipse.equinox.launcher_1.7.100.v20251111-0406.jar";
 
 interface Runtime {
   command: string;
@@ -106,21 +105,45 @@ async function javaVersion(base: string) {
   return undefined;
 }
 
+async function findPluginJar(plugins: string, entries: readonly string[], prefix: string) {
+  const candidates = entries
+    .filter((name) => name.startsWith(prefix) && name.endsWith(".jar"))
+    .sort()
+    .reverse();
+  for (const name of candidates) {
+    try {
+      await file(join(plugins, name));
+      return name;
+    } catch {
+      continue;
+    }
+  }
+  throw new Error(`Missing required JDT LS plugin: ${prefix}`);
+}
+
 async function javaPack(dir: string) {
   const platform =
     process.platform === "win32" ? "win" : process.platform === "darwin" ? "mac" : "linux";
   const suffix = process.arch === "arm64" && platform !== "win" ? "_arm" : "";
   const config = join(dir, `config_${platform}${suffix}`);
   const plugins = join(dir, "plugins");
-  await file(join(plugins, launcher));
-  await file(join(plugins, "org.eclipse.jdt.ls.core_1.58.0.202604151538.jar"));
-  await file(join(plugins, "org.eclipse.osgi_3.24.200.v20260413-1500.jar"));
+  const entries = await readdir(plugins);
+  const [launcherJar] = await Promise.all([
+    findPluginJar(plugins, entries, "org.eclipse.equinox.launcher_"),
+    findPluginJar(plugins, entries, "org.eclipse.jdt.ls.core_"),
+    findPluginJar(plugins, entries, "org.eclipse.osgi_"),
+  ]);
   const ini = await readFile(join(config, "config.ini"), "utf8");
   if (!ini.includes("eclipse.application=org.eclipse.jdt.ls.core.id1")) return;
-  return (jdk: Runtime) => javaServer(jdk, config, plugins);
+  return (jdk: Runtime) => javaServer(jdk, config, plugins, launcherJar);
 }
 
-function javaServer(jdk: Runtime, config: string, plugins: string): InstalledLspServer {
+function javaServer(
+  jdk: Runtime,
+  config: string,
+  plugins: string,
+  launcherJar: string,
+): InstalledLspServer {
   const settings = {
     java: {
       autobuild: { enabled: false },
@@ -159,7 +182,7 @@ function javaServer(jdk: Runtime, config: string, plugins: string): InstalledLsp
         "--add-opens=java.base/java.util=ALL-UNNAMED",
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "-jar",
-        join(plugins, launcher),
+        join(plugins, launcherJar),
         "-configuration",
         join(cwd, "configuration"),
         "-data",
@@ -188,8 +211,37 @@ async function dotnet10(base: string) {
   return sdkVersion;
 }
 
+async function inferCSharpTfm(sdkBase: string, workspaceRoot: string) {
+  const installedRefMajors = new Set(
+    (await readdir(join(sdkBase, "packs", "Microsoft.NETCore.App.Ref")).catch(() => []))
+      .map((name) => /^(\d+)\.0\./.exec(name)?.[1])
+      .filter((major): major is string => Boolean(major)),
+  );
+  const dirs = [workspaceRoot];
+  const top = await readdir(workspaceRoot, { withFileTypes: true }).catch(() => []);
+  for (const entry of top) {
+    if (entry.isDirectory() && !entry.name.startsWith(".") && dirs.length < 16)
+      dirs.push(join(workspaceRoot, entry.name));
+  }
+  for (const dir of dirs) {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".csproj")) continue;
+      const text = await readFile(join(dir, entry.name), "utf8").catch(() => "");
+      const match = /<TargetFrameworks?>\s*([^<]{1,128})<\/TargetFrameworks?>/i.exec(text);
+      if (!match) continue;
+      for (const token of match[1]!.split(";")) {
+        const tfm = /^net(8|9|10)\.0\b/i.exec(token.trim());
+        if (tfm && installedRefMajors.has(tfm[1]!)) return `net${tfm[1]}.0`;
+      }
+    }
+  }
+  return "net10.0";
+}
+
 // csharp-ls 没有禁用项目求值的开关。只给它临时解决方案，不让它自动选择工作区内的工程。
-async function solution(dir: string, workspaceRoot: string) {
+async function solution(dir: string, workspaceRoot: string, sdkBase: string) {
+  const tfm = await inferCSharpTfm(sdkBase, workspaceRoot);
   const root = workspaceRoot
     .replaceAll("\\", "/")
     .replace(/[%$@();*?'\x22]/g, (s) => `%${s.charCodeAt(0).toString(16)}`)
@@ -198,7 +250,7 @@ async function solution(dir: string, workspaceRoot: string) {
     .replaceAll(">", "&gt;");
   const source = `<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-      <TargetFramework>net10.0</TargetFramework>
+      <TargetFramework>${tfm}</TargetFramework>
       <EnableDefaultItems>false</EnableDefaultItems>
       <EnableNETAnalyzers>false</EnableNETAnalyzers>
       <RunAnalyzers>false</RunAnalyzers>
@@ -268,7 +320,11 @@ function csharpServer(sdk: Runtime, entry: string, env: NodeJS.ProcessEnv): Inst
       NuGetAudit: "false",
     },
     prepare: (workspaceRoot) =>
-      temporary(async (cwd) => [`${entry}.dll`, "--solution", await solution(cwd, workspaceRoot)]),
+      temporary(async (cwd) => [
+        `${entry}.dll`,
+        "--solution",
+        await solution(cwd, workspaceRoot, sdk.base),
+      ]),
   };
 }
 

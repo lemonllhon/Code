@@ -11,6 +11,8 @@ export interface LspQuery {
   includeSourceHash?: true;
   filePath: string;
   position: { line: number; character: number };
+  query?: string;
+  symbolName?: string;
   workspaceRoot: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;

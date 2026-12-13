@@ -247,6 +247,10 @@ async function discover(
       (root) => trusted.get(key(root)),
       undefined,
       options.onLspConnection,
+      options.warn
+        ? (serverId, code, stderr) =>
+            options.warn?.(`LSP ${serverId} (${code}) stderr: ${stderr.slice(-512)}`)
+        : undefined,
     );
     const extensions = servers.flatMap((server) => Object.keys(server.extensions));
     const availableFor = (root: string) => isAbsolute(root) && trusted.has(key(root));

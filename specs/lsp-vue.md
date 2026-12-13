@@ -11,9 +11,9 @@
     didClose / shutdown / exit，或取消、超时、异常 → 回收整个进程
 ```
 
-只有现有管理器拥有队列、文档版本、代次和回收。每次查询启动新进程（`reuse: false`），无额外子进程、后台预热、跨项目缓存或重放队列。迟到响应沿用管理器的取消和代次判定；桌面连续投递与手机快照恢复沿用同一工具结果。不增加 RPC 或配置项。
+只有现有管理器拥有队列、文档版本、代次和回收。Vue 桥接内置按需 `stat` 校验器（不创建 OS 文件监视器句柄）：复用进程时在每次 `didOpen` 前校验已登记项目源码与依赖文件的 `mtime`/`size`，发现变化立即通知进程内 TS Session 失效重载，从而支持安全复用（`reuse: true`）同时保证外部文件修改在下一次查询立即可见。无额外子进程、后台预热、跨项目缓存或重放队列。迟到响应沿用管理器的取消和代次判定；桌面连续投递与手机快照恢复沿用同一工具结果。不增加 RPC 或配置项。
 
-桥接只接受当前打开的 Vue 文档。LSP 的 UTF-16 位置与 TS 协议的一基行列在入口转换。TS 会话只加载固定的 `@vue/typescript-plugin`，由其 `@volar/typescript` 实现模板及脚本的双向位置映射。使用插件私有 `_vue:projectInfo`、`_vue:quickinfo` 和固定的只读 TS 查询，不接受外部命令名、编辑、安装、自动类型获取或任意 `tsserver/request` 转发。插件未加载、项目未就绪或协议错误不得当作有效空结果。
+桥接只接受当前打开的 Vue 文档，同时兼容有 `tsconfig.json`/`jsconfig.json` 与无配置（推断项目）的 Vue 工程。LSP 的 UTF-16 位置与 TS 协议的一基行列在入口转换。TS 会话只加载固定的 `@vue/typescript-plugin`，由其 `@volar/typescript` 实现模板及脚本的双向位置映射。除定义、引用、实现、快速信息外，支持 `textDocument/diagnostic` 拉取诊断（同步返回语法/语义/建议诊断）与 `callHierarchy`（`prepareCallHierarchy`、`incomingCalls`、`outgoingCalls`）；不接受外部命令名、编辑、安装、自动类型获取或任意 `tsserver/request` 转发。插件未加载、项目禁用或协议错误不得当作有效空结果。
 
 ## 构建与验收
 

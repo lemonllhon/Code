@@ -1,6 +1,6 @@
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { LspResult } from "@lcode/shared";
+import { redactLspDiagnosticText, type LspResult } from "@lcode/shared";
 import type { LanguageConnection } from "./connection.js";
 import { isRecord, LspError, malformed, range } from "./documents.js";
 
@@ -107,16 +107,14 @@ class Report {
   private bytes = METADATA_RESERVE;
   private count = 0;
 
-  private text(value: unknown, limit: number) {
+  private text(value: unknown, limit: number, isLabel = false) {
     if (typeof value !== "string") return malformed();
-    // 绝对路径可能含空格和引号，不能只替换到第一个分隔符。
-    if (/[a-z]:[/\x5c]|:\/\/|(?:^|[^\p{L}\p{N}_.-])[/\x5c]\S/iu.test(value)) {
-      this.reasons.add("scope_filtered");
-      return "[path redacted]";
-    }
-    if (value.length <= limit) return value;
+    // 仅脱敏绝对路径、UNC 与带协议 URI，避免误杀 @scope/pkg 或 ./relative 模块导入错误。
+    const { text, redacted } = redactLspDiagnosticText(value, isLabel);
+    if (redacted) this.reasons.add("scope_filtered");
+    if (text.length <= limit) return text;
     this.reasons.add("output_limit");
-    return value.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "");
+    return text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "");
   }
 
   add(items: unknown, ts = false) {
@@ -135,9 +133,9 @@ class Report {
         range: range(span),
         severity,
         message: this.text(message, MAX_MESSAGE),
-        ...(source !== undefined ? { source: this.text(source, MAX_LABEL) } : {}),
+        ...(source !== undefined ? { source: this.text(source, MAX_LABEL, true) } : {}),
         ...(code !== undefined
-          ? { code: this.text(Number.isSafeInteger(code) ? String(code) : code, MAX_LABEL) }
+          ? { code: this.text(Number.isSafeInteger(code) ? String(code) : code, MAX_LABEL, true) }
           : {}),
       };
       this.bytes += Buffer.byteLength(JSON.stringify(item)) + 1;

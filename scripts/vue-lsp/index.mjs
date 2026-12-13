@@ -34,10 +34,30 @@ async function install(directory) {
     "--prefer-offline",
     "--registry=https://registry.npmjs.org",
   ];
-  // Windows npm.cmd needs a shell; invoke the npm shipped alongside Node directly.
+  // Windows npm.cmd needs a shell; prefer sibling npm-cli.js or native npm.exe (e.g. Volta).
   const windows = process.platform === "win32";
-  if (windows) args.unshift(join(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js"));
-  await promisify(execFile)(windows ? process.execPath : "npm", args, {
+  let command = windows ? process.execPath : "npm";
+  if (windows) {
+    const npmCli = join(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js");
+    const npmExe = join(dirname(process.execPath), "npm.exe");
+    const hasCli = await access(npmCli).then(
+      () => true,
+      () => false,
+    );
+    if (hasCli) {
+      args.unshift(npmCli);
+    } else if (
+      await access(npmExe).then(
+        () => true,
+        () => false,
+      )
+    ) {
+      command = npmExe;
+    } else {
+      command = "npm";
+    }
+  }
+  await promisify(execFile)(command, args, {
     cwd: directory,
     windowsHide: true,
     timeout: 120000,

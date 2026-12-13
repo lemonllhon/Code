@@ -1103,7 +1103,12 @@ export function createLCodeAgentService(
   const processResourceSampleEmitter = new Emitter<AgentLaneResourceSample>();
   const toolExecResourceEmitter = new Emitter<LCodeToolExecResource>();
   const mcpResourceSamplesEmitter = new Emitter<LCodeMcpResourceSample[]>();
-  const lspConnections = createLspConnections();
+  const lspConnections = createLspConnections(() => {
+    for (const entry of activeClientsByWorkspaceKey.values()) {
+      if (entry.workspace.workspaceIdentity?.trim() || entry.client.isDisposed) continue;
+      void entry.client.notify(lcodeProtocolNotifications.lspConfigChanged, {}).catch(() => {});
+    }
+  });
   const mcpTelemetryEmitter = new Emitter<LCodeMcpTelemetryEvent>();
   const pluginOperationProgressEmitters = new Map<
     string,

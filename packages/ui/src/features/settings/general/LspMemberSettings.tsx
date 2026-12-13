@@ -29,6 +29,10 @@ export function LspMemberSettings({
               : primary
                 ? settings.snapshot
                 : settings.statuses.get(member.workspacePath);
+            const memberDepStatus =
+              !member.remote && !primary && settings.snapshot?.autoFetchDependencies
+                ? settings.statuses.get(member.workspacePath)?.dependencyStatus
+                : undefined;
             const trust =
               status?.trusted === undefined
                 ? "unknownTrust"
@@ -42,7 +46,25 @@ export function LspMemberSettings({
                   <bdi className="block font-mono text-foreground">
                     {status?.root ?? member.workspacePath}
                   </bdi>
-                  {message(member.remote ? "remoteMember" : trust)}
+                  <div>{message(member.remote ? "remoteMember" : trust)}</div>
+                  {memberDepStatus ? (
+                    <div
+                      className="mt-1 flex flex-wrap items-center gap-2 text-ui-sm"
+                      role={memberDepStatus === "failed" ? "alert" : "status"}
+                    >
+                      <span>{message(`dependencies.${memberDepStatus}`)}</span>
+                      {memberDepStatus === "failed" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={settings.pending}
+                          onClick={() => settings.retryMemberDependencies(member.workspacePath)}
+                        >
+                          {message("retryDependencies")}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 {status?.root && (
                   <Button

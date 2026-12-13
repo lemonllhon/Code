@@ -12,9 +12,8 @@ import type { V4Method } from "@lcode/shared/lcode-protocol-v4";
 import type { z } from "zod";
 import type { LCodeProtocolTransport } from "./lcodeProtocolTransport.js";
 
-/** 客户端可发的方法名：旧 lcodeProtocolMethods + v4/*（并存，收敛为 v4）。 */
 type LCodeProtocolClientMethod = LCodeProtocolMethod | V4Method;
-
+type LCodeProtocolNotifyMethod = LCodeProtocolClientMethod | LCodeProtocolNotification["method"];
 interface LCodeProtocolClientOptions {
   requireStorageStartup?: boolean;
   requestTimeoutMs?: number;
@@ -255,7 +254,7 @@ export class LCodeProtocolClient implements IDisposable {
     }
   }
 
-  async notify(method: LCodeProtocolClientMethod, params?: unknown): Promise<void> {
+  async notify(method: LCodeProtocolNotifyMethod, params?: unknown): Promise<void> {
     this.assertNotDisposed();
     await this.transport.send({ method, params });
   }

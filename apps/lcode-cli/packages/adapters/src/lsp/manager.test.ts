@@ -249,14 +249,17 @@ test("workspace and remote session identities partition instances, evicting leas
   const a = { ...query, workspaceIdentity: "alpha", remoteSessionId: "one" };
   const b = { ...a, remoteSessionId: "two" };
   const c = { ...a, workspaceIdentity: "beta" };
-  await Promise.all([manager.query(a), manager.query(b)]);
+  const d = { ...a, workspaceIdentity: "gamma" };
+  const e = { ...a, workspaceIdentity: "delta" };
+  await manager.query(b);
+  await Promise.all([manager.query(a), manager.query(c), manager.query(d)]);
   await manager.query(a);
-  await manager.query(c);
+  await manager.query(e);
   await manager.query(b);
   await manager.close();
   const lines = await events();
-  assert.equal(lines.filter((value) => value === "initialize").length, 4);
-  assert.equal(lines.filter((value) => value === "shutdown").length, 4);
+  assert.equal(lines.filter((value) => value === "initialize").length, 6);
+  assert.equal(lines.filter((value) => value === "shutdown").length, 6);
 });
 
 test("idle timeout releases a server and a later query creates a fresh instance", async (t) => {

@@ -7,9 +7,10 @@ import type { InstalledLspServer } from "./server.js";
 export type { InstalledLspServer } from "./server.js";
 import { LanguageConnection } from "./connection.js";
 import { LspError, readSource } from "./documents.js";
+import { resolveServerProjectRoot } from "./project-root.js";
 import { initialize, queryDocument } from "./query-document.js";
 
-const MAX_SERVERS = 2;
+const MAX_SERVERS = 4;
 const MAX_WAITING = 8;
 const IDLE_MS = 300_000;
 const HEAVY_IDLE_MS = 120_000;
@@ -53,10 +54,12 @@ class ServerSlot {
   constructor(
     readonly server: InstalledLspServer,
     readonly root: string,
+    readonly serverRoot: string,
     readonly trustedRoot: string | undefined,
     private readonly evict: () => void,
     private readonly underPressure: () => boolean,
     private readonly onLspConnection?: LspConnectionObserver,
+    private readonly onStderr?: (serverId: string, code: string, stderr: string) => void,
   ) {}
 
   get stoppedAccepting() {
@@ -79,6 +82,8 @@ class ServerSlot {
       request.operation,
       request.position.line,
       request.position.character,
+      request.query,
+      request.symbolName,
     ]);
     let flight = this.flights.get(key);
     if (!flight) {
@@ -187,7 +192,13 @@ class ServerSlot {
       if (generation !== this.generation) throw changed();
       try {
         if (!this.connection) {
-          this.connection = await LanguageConnection.start(this.server, source.root, signal);
+          const connectionRoot = this.server.projectRootMode ? this.serverRoot : source.root;
+          this.connection = await LanguageConnection.start(
+            this.server,
+            connectionRoot,
+            signal,
+            this.onStderr,
+          );
           this.capabilities = await initialize(this.connection, signal, this.server);
           this.loadedGeneration = generation;
         }
@@ -274,6 +285,7 @@ export function createLspManager(
   trustedRootFor?: (workspaceRoot: string) => string | undefined,
   underPressure: () => boolean = lowMemory,
   onLspConnection?: LspConnectionObserver,
+  onStderr?: (serverId: string, code: string, stderr: string) => void,
 ): LspManager {
   const slots = new Map<string, ServerSlot>();
   const providers = new Map<string, InstalledLspServer>();
@@ -287,6 +299,7 @@ export function createLspManager(
     }
   }
   let closed = false;
+  let invalidationCount = 0;
   async function remove(key: string, slot: ServerSlot) {
     await slot.close();
     if (slots.get(key) === slot) slots.delete(key);
@@ -299,9 +312,15 @@ export function createLspManager(
       if (trustedRootFor && !trustedRoot)
         throw new LspError("permission_denied", "The workspace root is not trusted.");
       if (!server || !isAbsolute(request.workspaceRoot)) throw unavailable();
+      const beforeResolve = invalidationCount;
+      const serverRoot = server.projectRootMode
+        ? await resolveServerProjectRoot(root, request.filePath, server)
+        : root;
+      if (beforeResolve !== invalidationCount) throw changed();
       const key = JSON.stringify([
         request.workspaceIdentity?.trim() || root,
         root,
+        serverRoot,
         request.remoteSessionId,
         server.id,
       ]);
@@ -325,18 +344,21 @@ export function createLspManager(
         const slot = new ServerSlot(
           server,
           root,
+          serverRoot,
           trustedRoot,
           () => {
             void remove(key, slot).catch(() => {});
           },
           underPressure,
           onLspConnection,
+          onStderr,
         );
         slots.set(key, slot);
         return slot.query(request, options?.signal);
       }
     },
     invalidate(workspaceRoot) {
+      invalidationCount++;
       const root = workspaceRoot && resolve(workspaceRoot);
       const canonical = root && trustedRootFor?.(root);
       for (const slot of slots.values()) {

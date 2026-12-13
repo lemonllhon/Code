@@ -14,11 +14,16 @@ import {
 import { queryDiagnostics } from "./diagnostics.js";
 import { queryHierarchy } from "./hierarchy.js";
 import { openInferredProject, withCoverage } from "./inferred-project.js";
+import { queryDocumentSymbols, queryWorkspaceSymbols } from "./symbols.js";
 
 const INITIALIZE_MS = 15_000;
 const REQUEST_MS = 30_000;
 const operations = {
   goToDefinition: { method: "textDocument/definition", capability: "definitionProvider" },
+  goToTypeDefinition: {
+    method: "textDocument/typeDefinition",
+    capability: "typeDefinitionProvider",
+  },
   goToImplementation: {
     method: "textDocument/implementation",
     capability: "implementationProvider",
@@ -42,13 +47,22 @@ export async function initialize(
       capabilities: {
         general: { positionEncodings: ["utf-16"] },
         ...(server.waitForRust ? { experimental: { serverStatusNotification: true } } : {}),
-        workspace: { configuration: true, workspaceFolders: true },
+        workspace: {
+          configuration: true,
+          workspaceFolders: true,
+          symbol: { dynamicRegistration: false },
+        },
         textDocument: {
           diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false },
           publishDiagnostics: { versionSupport: true },
+          documentSymbol: {
+            dynamicRegistration: false,
+            hierarchicalDocumentSymbolSupport: true,
+          },
           callHierarchy: { dynamicRegistration: false },
           typeHierarchy: { dynamicRegistration: false },
           definition: { linkSupport: true },
+          typeDefinition: { linkSupport: true },
           implementation: { linkSupport: true },
           hover: { contentFormat: ["plaintext", "markdown"] },
         },
@@ -97,14 +111,17 @@ export async function queryDocument(
   caps: Record<string, unknown>,
   server: InstalledLspServer,
   request: LspQuery,
-  source: Awaited<ReturnType<typeof readSource>>,
+  source: Omit<Awaited<ReturnType<typeof readSource>>, "position"> & {
+    position?: LspQuery["position"];
+  },
   version: number,
   signal: AbortSignal,
 ): Promise<LspResult> {
   const { uri, text, root } = source;
   const languageId = server.extensions[extname(request.filePath).toLowerCase()];
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]);
-  const { operation, position } = request;
+  const { operation } = request;
+  const position = source.position ?? request.position;
   connection.notify("textDocument/didOpen", { textDocument: { uri, text, languageId, version } });
   const opened = [uri];
   try {
@@ -117,6 +134,14 @@ export async function queryDocument(
     };
     if (operation === "diagnostics")
       return finish(await queryDiagnostics(connection, caps, uri, version, deadline));
+    if (operation === "documentSymbol")
+      return finish(await queryDocumentSymbols(connection, caps, uri, root, deadline));
+    if (operation === "workspaceSymbol") {
+      if (!request.query)
+        throw new LspError("invalid_position", "workspaceSymbol requires a non-empty query.");
+      if (server.basedpyright) await connection.waitForAnalysis(uri, version, deadline);
+      return finish(await queryWorkspaceSymbols(connection, caps, request.query, root, deadline));
+    }
     if (server.basedpyright && operation !== "hover" && operation !== "goToDefinition")
       await connection.waitForAnalysis(uri, version, deadline);
     const coverage =
@@ -130,7 +155,7 @@ export async function queryDocument(
     if (!(operation in operations))
       return finish(
         withCoverage(
-          await queryHierarchy(connection, caps, request, uri, root, deadline),
+          await queryHierarchy(connection, caps, { ...request, position }, uri, root, deadline),
           coverage,
         ),
       );

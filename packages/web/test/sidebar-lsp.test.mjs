@@ -91,11 +91,24 @@ test(
     const gray = await color(tools);
     assert.equal(await color(single), gray);
 
-    await setStatuses(authorized, { ...untrusted, trusted: true, running: true });
-    await tooltip.filter({ hasText: /接口.*已授权.*已启动/ }).waitFor();
+    await setStatuses(authorized, {
+      ...untrusted,
+      trusted: true,
+      running: true,
+      activeServers: ["typescript", "rust-analyzer"],
+    });
+    await tooltip.filter({ hasText: /接口.*已授权.*已启动.*typescript, rust-analyzer/ }).waitFor();
     assert.notEqual(await color(tools), gray);
     assert.equal(await color(single), gray);
+    await tools.click();
+    assert.equal(
+      await page.evaluate(() => sessionStorage.getItem("lcode-settings-section-intent")),
+      "languageServers",
+    );
+    assert.equal(await row.getAttribute("aria-expanded"), expanded);
     await setStatuses({ ...authorized, enabled: false }, { workspacePath: secondary });
+    await row.hover();
+    await tools.hover();
     await tooltip.filter({ hasText: /已授权.*已关闭.*接口.*未知/ }).waitFor();
     assert.equal(await color(tools), gray);
     await tools.dblclick();

@@ -23,6 +23,6 @@ export async function vueServer(root: string): Promise<InstalledLspServer | unde
     command: process.execPath,
     args: [entry, "--stdio"],
     extensions: { ".vue": "vue" },
-    reuse: false,
+    reuse: true,
   };
 }

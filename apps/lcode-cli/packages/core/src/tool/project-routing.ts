@@ -230,7 +230,7 @@ export function createProjectToolRouting(options: {
     });
     existing = {
       lsp: {
-        async query({ operation, filePath, position, includeSourceHash }, opts) {
+        async query({ operation, filePath, position, includeSourceHash, query: q, symbolName }, opts) {
           // 无版本的旧导航响应只能表达过滤，Rust 单查也需要保留工程加载告警。
           const revisioned = includeSourceHash || filePath.toLowerCase().endsWith(".rs");
           const query = {
@@ -238,6 +238,8 @@ export function createProjectToolRouting(options: {
             filePath,
             position,
             ...(revisioned ? { includeSourceHash: true } : {}),
+            ...(q ? { query: q } : {}),
+            ...(symbolName ? { symbolName } : {}),
           };
           const value = await invoke("lsp", "query", [query], opts?.signal);
           opts?.signal?.throwIfAborted();

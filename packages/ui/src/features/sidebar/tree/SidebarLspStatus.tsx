@@ -12,6 +12,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip.js";
 import type { WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
+import { useOptionalTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
+import { setPendingSettingsSection } from "@/features/settings/shell/model/settingsNavigation.js";
 import {
   lspProjectMembers,
   useLspWorkspaceStatuses,
@@ -71,6 +73,7 @@ export function SidebarLspStatus({
   project?: ProjectDefinition;
 }) {
   const context = useContext(SidebarLspContext);
+  const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
   const { intl } = useLCodeIntl();
   const members = useMemo(() => lspProjectMembers(tab, project), [tab, project]);
   if (!context || !members.length) return null;
@@ -79,7 +82,13 @@ export function SidebarLspStatus({
     status: member.remote ? undefined : context.statuses.get(member.workspacePath),
   }));
   const running = rows.some(({ status }) => status?.running === true);
+  const hasLocalMember = members.some((member) => !member.remote);
   const title = intl.formatMessage({ id: "settings.lsp.title" });
+  const openLspSettings = () => {
+    if (!hasLocalMember) return;
+    setPendingSettingsSection("languageServers");
+    openSettingsTab();
+  };
   // 快速跨行时，上一行可滚动提示的指针过渡区不能拦住新一行的首次悬停。
   return (
     <TooltipProvider>
@@ -96,11 +105,15 @@ export function SidebarLspStatus({
               running ? `${title} · ${intl.formatMessage({ id: "settings.lsp.running" })}` : title
             }
             className={cn(
-              "relative -mx-1 flex size-6 shrink-0 cursor-help items-center justify-center rounded-md hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+              "relative -mx-1 flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+              hasLocalMember ? "cursor-pointer" : "cursor-help",
               running ? "text-success" : "text-foreground-subtlest",
             )}
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (event.detail === 1) openLspSettings();
+            }}
             onDoubleClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {
@@ -148,6 +161,11 @@ export function SidebarLspStatus({
                     })}
                     {" · "}
                     {intl.formatMessage({ id: runtimeLabel(status) })}
+                    {status?.running && status.activeServers?.length ? (
+                      <span className="font-mono text-foreground-subtlest">
+                        {` (${status.activeServers.join(", ")})`}
+                      </span>
+                    ) : null}
                   </span>
                 )}
               </div>

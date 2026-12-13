@@ -23,14 +23,20 @@ export function getLspSourceTarget(input: unknown, fullPath = false): string | u
   const target = fullPath && isRelativeLspPath(path) ? path : fileName;
   const label =
     fullPath || target.length <= 48 ? target : `${Array.from(target).slice(0, 47).join("")}…`;
+  if ("query" in input && typeof input.query === "string" && input.query.trim()) {
+    return `${label} · ${input.query.trim()}`;
+  }
+  const hasLine = "line" in input && isPositiveInteger(input.line);
+  const hasChar = "character" in input && isPositiveInteger(input.character);
+  if (hasLine && hasChar) return `${label}:${input.line}:${input.character}`;
   if (
-    !("line" in input) ||
-    !("character" in input) ||
-    !isPositiveInteger(input.line) ||
-    !isPositiveInteger(input.character)
+    hasLine &&
+    "symbol_name" in input &&
+    typeof input.symbol_name === "string" &&
+    input.symbol_name.trim()
   )
-    return label;
-  return `${label}:${input.line}:${input.character}`;
+    return `${label}:${input.line} · ${input.symbol_name.trim()}`;
+  return label;
 }
 
 function readOperation(input: unknown) {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { lspOperations } from "@lcode/shared";
 import { toToolJsonSchema } from "./json-schema.js";
+
 const cursor = z
   .object({
     operation: z.enum(lspOperations),
@@ -9,21 +10,62 @@ const cursor = z
       .int()
       .positive()
       .optional()
-      .describe("1-based line. Required unless diagnostics."),
+      .describe("1-based line. Required for position queries."),
     character: z
       .number()
       .int()
       .positive()
       .optional()
-      .describe("1-based UTF-16 column. Required unless diagnostics."),
+      .describe("1-based UTF-16 column. Optional when symbol_name is provided on the same line."),
+    symbol_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(256)
+      .optional()
+      .describe("Optional symbol identifier on the given line to snap the cursor column."),
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe("Symbol search text. Required for workspaceSymbol."),
   })
   .strict();
-const validPosition = ({ operation, line, character }: z.infer<typeof cursor>) =>
-  (line !== undefined && character !== undefined) ||
-  (operation === "diagnostics" && line === undefined && character === undefined);
+
+const validPosition = ({ operation, line, character, symbol_name, query }: z.infer<typeof cursor>) => {
+  if (operation === "diagnostics" || operation === "documentSymbol") {
+    return (
+      line === undefined &&
+      character === undefined &&
+      symbol_name === undefined &&
+      query === undefined
+    );
+  }
+  if (operation === "workspaceSymbol") {
+    return (
+      typeof query === "string" &&
+      query.length > 0 &&
+      line === undefined &&
+      character === undefined &&
+      symbol_name === undefined
+    );
+  }
+  return (
+    line !== undefined &&
+    (character !== undefined || symbol_name !== undefined) &&
+    query === undefined
+  );
+};
+
 export const LspInputSchema = cursor
   .extend({
-    file_path: z.string().min(1).max(32768).describe("Source file in the selected workspace."),
+    file_path: z
+      .string()
+      .min(1)
+      .max(32768)
+      .describe("Source file in the selected workspace (anchor file for workspaceSymbol)."),
     additional_queries: z
       .array(cursor.refine(validPosition))
       .min(1)

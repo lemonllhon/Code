@@ -33,10 +33,12 @@ async function fixture(t: TestContext) {
   return { home, root, tools, add };
 }
 
-test("Cargo discovery is shallow, bounded and excludes links, hidden folders, dependencies and builds", async (t) => {
+test("Cargo discovery supports up to depth 3 and excludes links, hidden folders, dependencies and builds", async (t) => {
   const { root, tools, add } = await fixture(t);
   await add("");
   await add("rust app");
+  await add("crates/lcode-execd");
+  await add("apps/desktop/src-tauri");
   for (const dir of [
     ".hidden",
     "target",
@@ -47,7 +49,8 @@ test("Cargo discovery is shallow, bounded and excludes links, hidden folders, de
     "out",
     "third-party",
     "obj",
-    "deep/app",
+    "too/deep/nested/app",
+    "crates/target/app",
   ]) {
     await add(dir);
     assert.equal(await cargoManifestPath(root, `${dir}/Cargo.toml`), undefined);
@@ -73,7 +76,12 @@ test("Cargo discovery is shallow, bounded and excludes links, hidden folders, de
     "./Cargo.toml",
   ])
     assert.equal(await cargoManifestPath(root, path), undefined);
-  assert.deepEqual(await listCargoManifests(root), ["Cargo.toml", "rust app/Cargo.toml"]);
+  assert.deepEqual(await listCargoManifests(root), [
+    "Cargo.toml",
+    "rust app/Cargo.toml",
+    "crates/lcode-execd/Cargo.toml",
+    "apps/desktop/src-tauri/Cargo.toml",
+  ]);
   for (let i = 0; i < 36; i++) await add(`app${i}`);
   const limited = await listCargoManifests(root);
   assert.equal(limited.length, 32);

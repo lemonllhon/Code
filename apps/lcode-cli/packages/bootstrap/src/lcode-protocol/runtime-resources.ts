@@ -79,6 +79,11 @@ export class ProtocolRuntimeResources {
     );
   }
 
+  async refreshLsp(): Promise<void> {
+    if (this.stopping) return;
+    await Promise.allSettled([...this.apps.keys()].map((app) => app.refreshLsp?.()));
+  }
+
   close(context?: ProtocolShutdownContext): Promise<void> {
     if (!this.stopping) this.shutdownContext = context;
     this.stopping = true;

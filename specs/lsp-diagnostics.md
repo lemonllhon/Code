@@ -22,6 +22,6 @@
 
 ## 输出与验收
 
-- 诊断引擎返回 `operation: diagnostics`、本次打开的正整数 `version`、`diagnostics` 及通用状态字段。每项仅保留 1 基 UTF-16 半开 `range`、1 至 4 的 `severity`（缺省按错误）、纯文本 `message` 和可选字符串 `code`、`source`。不透传绝对路径、文件 URI、关联位置、原始数据或服务日志；含路径字段脱敏并标明 `scope_filtered`。
+- 诊断引擎返回 `operation: diagnostics`、本次打开的正整数 `version`、`diagnostics` 及通用状态字段。每项仅保留 1 基 UTF-16 半开 `range`、1 至 4 的 `severity`（缺省按错误）、纯文本 `message` 和可选字符串 `code`、`source`。不透传绝对路径、文件 URI、关联位置、原始数据或服务日志；仅对命中的绝对路径、UNC 路径或带协议 URI 片段做定向脱敏并标明 `scope_filtered`，保留 `@scope/pkg`、`./relative`、`node:fs/promises` 等正常代码标识与其余错误正文。
 - 只有已收到本次有效的空报告才返回 `empty`。正常命中为 `ok`。按服务顺序至多返回 50 条、序列化后至多 64 KiB；消息最多 1024 个 UTF-16 码元，编号和来源各最多 80 个，不切开代理对。条数或输出超限为 `partial`，使用 `location_limit` 或 `output_limit`，`omitted` 只计整条省略数，`truncated` 区分实际裁剪与仅脱敏。
 - 协议夹具覆盖拉取优先级、错误响应、同文件多版本及其他 URI、延后读取、取消和异常退出；验证输出字段、路径脱敏、中文与转义字节边界。真实 TS 及 Python 在临时工程按错误、修复、再次引入错误的顺序查询，校验代码、范围、版本与空结果。未实测的服务与平台不宣称可用。

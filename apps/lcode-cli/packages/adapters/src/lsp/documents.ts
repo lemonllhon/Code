@@ -31,7 +31,11 @@ function within(root: string, path: string): boolean {
   return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
 }
 
-function checkPosition(text: string, { line, character }: LspQuery["position"]) {
+function resolveCursorPosition(
+  text: string,
+  { line, character }: LspQuery["position"],
+  symbolName?: string,
+): LspQuery["position"] {
   let current: string | undefined;
   if (Number.isSafeInteger(line) && line >= 0) {
     const newline = /\r\n|\r|\n/g;
@@ -42,23 +46,50 @@ function checkPosition(text: string, { line, character }: LspQuery["position"]) 
       current = text.slice(start, newline.exec(text)?.index);
     }
   }
+  if (current === undefined) {
+    throw new LspError(
+      "invalid_position",
+      "Read the file and place the cursor on a symbol using UTF-16 coordinates.",
+    );
+  }
+  let targetCharacter = character;
+  if (symbolName) {
+    const exact: number[] = [];
+    const loose: number[] = [];
+    for (let at = current.indexOf(symbolName); at !== -1; at = current.indexOf(symbolName, at + 1)) {
+      loose.push(at);
+      const before = at > 0 ? current[at - 1]! : "";
+      const after = at + symbolName.length < current.length ? current[at + symbolName.length]! : "";
+      if (!/[\w$]/u.test(before) && !/[\w$]/u.test(after)) exact.push(at);
+    }
+    const candidates = exact.length ? exact : loose;
+    if (!candidates.length) {
+      throw new LspError(
+        "invalid_position",
+        "Symbol not found on the given line. Read the file again.",
+      );
+    }
+    targetCharacter = candidates.reduce((best, candidate) =>
+      Math.abs(candidate - character) < Math.abs(best - character) ? candidate : best,
+    );
+  }
   if (
-    current === undefined ||
-    !Number.isSafeInteger(character) ||
-    character < 0 ||
-    character > current.length ||
-    (/[\uD800-\uDBFF]/u.test(current.charAt(character - 1)) &&
-      /[\uDC00-\uDFFF]/u.test(current.charAt(character)))
+    !Number.isSafeInteger(targetCharacter) ||
+    targetCharacter < 0 ||
+    targetCharacter > current.length ||
+    (/[\uD800-\uDBFF]/u.test(current.charAt(targetCharacter - 1)) &&
+      /[\uDC00-\uDFFF]/u.test(current.charAt(targetCharacter)))
   ) {
     throw new LspError(
       "invalid_position",
       "Read the file and place the cursor on a symbol using UTF-16 coordinates.",
     );
   }
+  return { line, character: targetCharacter };
 }
 
 export async function readSource(
-  request: Pick<LspQuery, "workspaceRoot" | "filePath" | "position">,
+  request: Pick<LspQuery, "workspaceRoot" | "filePath" | "position" | "symbolName">,
   signal: AbortSignal,
   trustedRoot?: string,
   contextBudget?: { remainingBytes: number },
@@ -100,8 +131,8 @@ export async function readSource(
       const text = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, used));
       if (text.includes("\0"))
         throw new LspError("invalid_document", "LSP requires UTF-8 source text.");
-      checkPosition(text, request.position);
-      return { root, uri: pathToFileURL(file).href, text };
+      const resolvedPosition = resolveCursorPosition(text, request.position, request.symbolName);
+      return { root, uri: pathToFileURL(file).href, text, position: resolvedPosition };
     } finally {
       await handle.close();
     }

@@ -72,13 +72,11 @@ function collectResidencySessionIds(params: unknown): string[] {
     topic?: unknown;
   };
   const sessionIds = new Set<string>();
-  if (typeof candidate.sessionId === "string" && candidate.sessionId.length > 0) {
-    sessionIds.add(candidate.sessionId);
-  }
-  if (typeof candidate.topic === "string") {
-    const topicSessionId = parseConversationTopic(candidate.topic);
-    if (topicSessionId) sessionIds.add(topicSessionId);
-  }
+    if (typeof candidate.sessionId === "string" && candidate.sessionId.length > 0) sessionIds.add(candidate.sessionId);
+    if (typeof candidate.topic === "string") {
+      const topicSessionId = parseConversationTopic(candidate.topic);
+      if (topicSessionId) sessionIds.add(topicSessionId);
+    }
   if (Array.isArray(candidate.commands)) {
     for (const command of candidate.commands) {
       if (!command || typeof command !== "object") continue;
@@ -314,9 +312,7 @@ export class LCodeProtocolAgentServer {
       try {
         record.unsubscribe?.();
       } catch {
-        this.logger?.warn("Session unsubscribe failed during protocol shutdown", {
-          event: "lcode_protocol.session.unsubscribe.failed",
-        });
+        this.logger?.warn("Session unsubscribe failed during protocol shutdown", { event: "lcode_protocol.session.unsubscribe.failed" });
       }
     }
     return this.shutdownPromise;
@@ -368,11 +364,11 @@ export class LCodeProtocolAgentServer {
       return await this.handleRequest(message);
     }
     if (isNotification(message)) {
-      this.logger?.debug("LCode Protocol notification ignored", {
-        event: "lcode_protocol.notification.ignored",
-        method: message.method,
-        module: "bootstrap.lcode_protocol",
-      });
+      if (message.method === lcodeProtocolNotifications.lspConfigChanged) {
+        void Promise.allSettled([this.runtimeResources.refreshLsp(), this.projectNativeServer.refreshLsp()]);
+        return undefined;
+      }
+      this.logger?.debug("LCode Protocol notification ignored", { event: "lcode_protocol.notification.ignored", method: message.method, module: "bootstrap.lcode_protocol" });
     }
     return undefined;
   }

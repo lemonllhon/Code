@@ -4,15 +4,16 @@ import {
   EditDiagnosticsSchema,
   type EditDiagnostics,
 } from "@lcode/contracts";
-import type { LspResult } from "@lcode/shared";
+import { redactLspDiagnosticText, type LspResult } from "@lcode/shared";
 import { projectPathApi } from "../project-routing.js";
 
 type Diagnostic = NonNullable<LspResult["diagnostics"]>[number];
 
-// 路径可能包含空格，不能仅遮掉首个单词。来源、代码和正文都来自语言服务器。
-function safeText(text: string): string {
-  if (text.includes("/") || text.includes("\\")) return "[path redacted]";
-  return text.slice(0, EDIT_DIAGNOSTIC_MESSAGE_LIMIT).replace(/[\uD800-\uDBFF]$/u, "");
+// 根因：此前只要诊断文本包含任意 / 或 \ 就整句置空，导致 @scope/pkg、./relative 等常见导入报错对模型失明。
+// 修复依据：与适配器共用定向绝对路径/URI 脱敏，阻断宿主机路径外泄的同时保留正常错误语义。
+function safeText(text: string, isLabel = false): string {
+  const { text: sanitized } = redactLspDiagnosticText(text, isLabel);
+  return sanitized.slice(0, EDIT_DIAGNOSTIC_MESSAGE_LIMIT).replace(/[\uD800-\uDBFF]$/u, "");
 }
 
 function group(diagnostics: Diagnostic[]) {
@@ -22,8 +23,8 @@ function group(diagnostics: Diagnostic[]) {
       ...item.range.start,
       severity: item.severity,
       message: safeText(item.message),
-      ...(item.source && { source: safeText(item.source) }),
-      ...(item.code && { code: safeText(item.code) }),
+      ...(item.source && { source: safeText(item.source, true) }),
+      ...(item.code && { code: safeText(item.code, true) }),
     })),
   };
 }

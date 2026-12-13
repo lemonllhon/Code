@@ -7,7 +7,7 @@ import type { InstalledLspServer } from "./server.js";
 
 const MAX_ENTRIES = 2048;
 const MAX_DIRECTORIES = 64;
-const MAX_FILES = 32;
+const MAX_FILES = 64;
 const MAX_BYTES = 2 * 1024 * 1024;
 const PROJECT_MARKERS = ["tsconfig.json", "jsconfig.json", "package.json", ".git"];
 const EXCLUDED = new Set([

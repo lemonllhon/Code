@@ -113,10 +113,19 @@ export function createLspSettings(
   inspect: (root: string, dataBaseDir: string) => Promise<unknown>,
   install: PackageInstaller = installLspPackage,
   prepare: typeof prepareCargo = prepareCargo,
-  connections?: { roots(): string[]; onDidChange: Event<void> },
+  connections?: {
+    roots(): string[];
+    serversByRoot?(): Map<string, string[]>;
+    notifyConfigChanged?(): void;
+    onDidChange: Event<void>;
+  },
 ): SettingsMethods {
-  const dependencies = createLspDependencies(prepare);
   const changed = new Emitter<void>();
+  const dependencies = createLspDependencies(
+    prepare,
+    () => changed.fire(),
+    () => connections?.notifyConfigChanged?.(),
+  );
   const subscription = connections?.onDidChange(() => changed.fire());
   async function localRoot(workspacePath: string, known?: ReadonlySet<string>) {
     if (!isAbsolute(workspacePath) || !isAbsolute(getUserCliConfigPath())) {
@@ -163,7 +172,9 @@ export function createLspSettings(
           localRoot(workspacePath, known).catch(() => undefined),
         ),
       );
-      const config = readLsp(await readConfigDocument(path));
+      const document = await readConfigDocument(path);
+      const config = readLsp(document);
+      const autoFetchEnabled = autoFetch(document);
       const trustedKeys = new Set(config.trustedRoots.map(pathKey));
       if (roots.some((root) => root && !trustedKeys.has(pathKey(root)))) {
         // 每批只解析一次授权别名，不能按项目数重复遍历整个授权表。
@@ -176,16 +187,31 @@ export function createLspSettings(
       }
       if (path !== getUserCliConfigPath()) throw new Error("Profile changed");
       const live = new Set(connections?.roots().map(pathKey));
+      const serversByKey = new Map<string, string[]>();
+      for (const [liveRoot, ids] of connections?.serversByRoot?.() ?? []) {
+        const normalized = pathKey(liveRoot);
+        const existing = serversByKey.get(normalized);
+        serversByKey.set(normalized, existing ? [...new Set([...existing, ...ids])].sort() : ids);
+      }
       return workspacePaths.map((workspacePath, index) => {
         const root = roots[index];
         if (!root) return { workspacePath };
-        const trusted = trustedKeys.has(pathKey(root));
+        const key = pathKey(root);
+        const trusted = trustedKeys.has(key);
+        const running = config.enabled && trusted && live.has(key);
+        const activeServers = running ? serversByKey.get(key) : undefined;
+        const dependencyStatus =
+          autoFetchEnabled && trusted && automaticRust(config)
+            ? dependencies.status(path, root)
+            : undefined;
         return {
           workspacePath,
           root,
           trusted,
           enabled: config.enabled,
-          running: config.enabled && trusted && live.has(pathKey(root)),
+          running,
+          ...(activeServers?.length ? { activeServers } : {}),
+          ...(dependencyStatus ? { dependencyStatus } : {}),
         };
       });
     },
@@ -276,6 +302,7 @@ export function createLspSettings(
             return { ...current, lspReloadToken: randomUUID() };
           });
           if (!written) return "conflict";
+          connections?.notifyConfigChanged?.();
         });
       }
       let conflict = false;
@@ -325,7 +352,10 @@ export function createLspSettings(
         return { ...current, lsp };
       });
       if (conflict) return "conflict";
-      if (written && (kind === "enabled" || kind === "trusted")) changed.fire();
+      if (written) {
+        if (kind === "enabled" || kind === "trusted") changed.fire();
+        if (kind !== "autoFetchDependencies") connections?.notifyConfigChanged?.();
+      }
       if (kind === "reload" || (kind === "server" && change.id !== "rust-analyzer")) return;
       if (kind !== "restore" && !change.value) {
         dependencies.cancel(path, kind === "trusted" ? root : undefined);

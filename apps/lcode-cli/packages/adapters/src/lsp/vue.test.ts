@@ -35,7 +35,7 @@ test("offline Vue bundle navigates script setup and template expressions through
   const server = await vueServer(root);
   assert.ok(server);
   assert.deepEqual(server.extensions, { ".vue": "vue" });
-  assert.equal(server.reuse, false);
+  assert.equal(server.reuse, true);
   assert.equal(metadata.id, "vue");
   assert.equal(metadata.version, "3.4.1");
   assert.equal(
@@ -122,7 +122,32 @@ test("offline Vue bundle navigates script setup and template expressions through
       ["reader.ts"],
     );
     assert.match((await query("hover", 2, "title")).hover!.text, /42/);
+    const cleanDiag = await manager.query({
+      operation: "diagnostics",
+      workspaceRoot,
+      filePath: "App.vue",
+      position: { line: 0, character: 0 },
+    });
+    assert.equal(cleanDiag.status, "empty");
+    await writeFile(
+      join(workspaceRoot, "App.vue"),
+      [...component.slice(0, 5), "const bad: number = 'oops';", ...component.slice(5)].join(
+        "\r\n",
+      ),
+    );
+    const errDiag = await manager.query({
+      operation: "diagnostics",
+      workspaceRoot,
+      filePath: "App.vue",
+      position: { line: 0, character: 0 },
+    });
+    assert.equal(errDiag.status, "ok");
+    assert.ok(errDiag.diagnostics?.some((d) => d.severity === 1 && /string.*number/i.test(d.message)));
+    await writeFile(join(workspaceRoot, "App.vue"), component.join("\r\n"));
     await writeFile(dependency, source('"updated"'));
+    assert.match((await query("hover", 2, "title")).hover!.text, /updated/);
+    // 无 tsconfig.json 的 Vue 工程也可正常查询（推断项目）
+    await rm(join(workspaceRoot, "tsconfig.json"));
     assert.match((await query("hover", 2, "title")).hover!.text, /updated/);
     await assert.rejects(stat(join(workspaceRoot, "plugin-loaded")), { code: "ENOENT" });
   } finally {

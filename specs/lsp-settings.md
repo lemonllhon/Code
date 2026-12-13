@@ -42,7 +42,7 @@
 - 「自动获取项目依赖」是当前本机用户的一项全局偏好，默认关闭。开启时提示：「仅限本机已授权项目。离线检查失败时可能联网下载依赖，无需在会话中确认。」取消不写入；关闭无需确认，不改变根授权。保留 Java/C# 独立安装操作。
 - 该偏好适用于现在及以后授权的本机 Rust 工作区。离线检查不通过时，Cargo 可能按项目配置访问包仓库和 Git 源，将依赖写入本机缓存；不构建项目、不修改锁文件。
 - 复用 `updateLspSettings`，仅接受 `{workspacePath,root,kind:"autoFetchDependencies",value:true,confirmed:true}`、关闭时 `value:false` 且无 `confirmed`；重试仅允许当前根 `kind:"retryDependencies"`，不传清单、URL 或命令。旧 `fetchCargo` 不再接受。快照只返回 `autoFetchDependencies` 和可选的当前根 `dependencyStatus`（`checking` / `fetching` / `ready` / `failed`），不下发清单。旧配置不隐式开启，不向 CLI 的严格 lsp 子对象加字段。
-- 只处理实际使用的本机工作区，不遍历历史项目。启用 LSP、精确授权、自动发现、Rust 单项未关闭且策略明确开启才允许执行。检查根和一级普通子目录，最多 32 个普通清单，同目录必须有普通 Cargo.lock；排除链接、隐藏项、依赖及产物。仅本机 Host 选择参数，使用现有非交互、限时、进程树回收和同根互斥；离线探测和联网前分别锁内复核。失败不循环重试、不阻塞会话，关闭或撤权后不得启动新命令或发布已失效结果。设置读取、刷新、远端、Web、模型工具、重放和语义查询均不发起获取。
+- 只处理实际使用的本机工作区，不遍历历史项目。启用 LSP、精确授权、自动发现、Rust 单项未关闭且策略明确开启才允许执行。检查根及最多三级普通子目录（覆盖 `crates/<pkg>/Cargo.toml`、`apps/<app>/src-tauri/Cargo.toml` 等 monorepo 布局），最多 32 个普通清单，同目录必须有普通 Cargo.lock；排除链接、隐藏项、依赖及产物。仅本机 Host 选择参数，使用现有非交互、限时、进程树回收和同根互斥；离线探测和联网前分别锁内复核。失败不循环重试、不阻塞会话，关闭或撤权后不得启动新命令或发布已失效结果。设置读取、刷新、远端、Web、模型工具、重放和语义查询均不发起获取。
 - 前台工作区就绪或切换后，桌面通过仅本机 attachment 的 `notifyLspWorkspaceActivated({workspacePath})` 发出使用信号。仅恢复后实际在前台的工作区可触发，后台标签、远端身份、无项目、预热和设置标签均不可触发。Host 复查已知本地路径和规范根；启用策略、开启 Rust 或新授权也检查当前根。不同 attachment 共用同一 Host 的任务状态，同一配置与规范根合并并发；同一批清单与锁文件未变时不重复获取。重试仅针对失败记录，状态不跨 Host 重放。关闭策略、总开关或 Rust 取消本机任务；撤权取消对应根。每个工程串行检查，某个工程失败不影响其他工程，成功项只触发一次重载。
 - 验收：默认关闭、开启确认与取消、关闭和切换工作区、无旧清单入口、多工程和缓存命中、单根并发去重、失效授权、失败与手动重试、自动重载；模拟 Cargo 验证离线优先、固定参数和超时回收，不下载真实依赖。
 - Dart 为固定 `dart` ID，复用已安装的独立 Dart SDK 或 Flutter 缓存中的 Dart SDK（标准 `DART_SDK`、`FLUTTER_ROOT` 与绝对 PATH），只用 SDK 的真实可执行文件运行 `language-server --protocol=lsp`，不运行 Flutter 包装器或 pub get，不下载、不捆绑。设置显示 Dart / Flutter 及缺 SDK 提示，沿用现有单项关闭、精确授权、显式配置兼容与热重载。验收覆盖无 SDK、独立 SDK、Flutter、路径空格、关闭、未授权与模拟协议，真实 SDK 可用时另验收。
@@ -58,9 +58,9 @@ CLI 查询 → 完成语言协议握手 / 连接结束 → process/lspConnection
   → getLspWorkspaceStatuses({workspacePaths}) → 侧栏项目行与设置按成员投影
 ```
 
-- CLI 保持按需自动启动；仅已初始化且存活的连接算已启动。进程通知示例 `{sequence:1,connections:[{root:"/repo",serverId:"typescript"}]}`，可带 `workspaceIdentity`、`remoteSessionId`，不传命令、配置、文档或 PID。连接关闭、崩溃、回收、换代或进程退出均清除对应状态，同根多实例保留至最后一个退出。无通知的旧 Agent 不推断已启动。无新 Agent、轮询、探测或会话消息重放。
-- 批量只读请求只接收目录数组，逐项返回 `{workspacePath,root,enabled,trusted,running}`，未知或不可用项只返回 `workspacePath`。使用本机已登记的参与目录、规范根和用户配置复核，禁止查询任意陌生路径。远端成员标明远端，绝不以同名本机根代替。配置写入与连接变化后经 `onDynamicLspWorkspaceStatusesChanged` 通知重新读取，替换服务、切换目标和卸载后丢弃迟到响应。Web 和手机不增加本机权限，不改变会话投递和恢复。
-- 侧栏项目行数量后（单目录在名称后）显示工具图标，运行态只在有真实连接时高亮；待命、关闭、未授权和无法确认不能冒充启动。悬停和键盘聚焦展示成员名、目录、授权与运行状态；与行展开、双击和数量按钮互不干扰。按可见项目批量读取，不对每行或每个目录启动 CLI。
+- CLI 保持按需自动启动；仅已初始化且存活的连接算已启动。进程通知示例 `{sequence:1,connections:[{root:"/repo",serverId:"typescript"}]}`，可带 `workspaceIdentity`、`remoteSessionId`，不传命令、配置、文档或 PID。连接关闭、崩溃、回收、换代或进程退出均清除对应状态，同根多实例保留至最后一个退出。当本机桌面设置在 `updateLspSettings` 中关闭总开关、撤销授权、切换单项服务、恢复自动发现或触发热更新后，Host 通过轻量通知 `process/lspConfigChanged` 主动通知所有活跃本机 CLI 进程立刻执行 `LiveUserLsp.refresh()`，即时回收已失权或过期代次的语言服务器子进程，无需等待空闲超时或下一轮对话。无通知的旧 Agent 不推断已启动，也不阻断设置提交。
+- 批量只读请求只接收目录数组，逐项返回 `{workspacePath,root,enabled,trusted,running,activeServers?,dependencyStatus?}`，未知或不可用项只返回 `workspacePath`。`activeServers` 仅在 `running` 为真时返回该根当前存活的去重排序语言服务 ID 列表；`dependencyStatus` 仅在该成员满足本机 Rust 自动获取条件且存在任务状态时返回，便于组合项目的非主目录成员在设置页同样展示依赖状态与重试入口。使用本机已登记的参与目录、规范根和用户配置复核，禁止查询任意陌生路径。远端成员标明远端，绝不以同名本机根代替。配置写入、依赖状态变更与连接变化后经 `onDynamicLspWorkspaceStatusesChanged` 通知重新读取，替换服务、切换目标和卸载后丢弃迟到响应。Web 和手机不增加本机权限，不改变会话投递和恢复。
+- 侧栏项目行数量后（单目录在名称后）显示工具图标，运行态只在有真实连接时高亮；待命、关闭、未授权和无法确认不能冒充启动。悬停和键盘聚焦展示成员名、目录、授权、运行状态及活跃服务 ID；桌面端单击图标可直接跳转至「设置 → 编码 → 语言服务器」，与行展开、双击和数量按钮互不干扰。按可见项目批量读取，不对每行或每个目录启动 CLI。
 - 验收：隔离目录验证同根组合、成员增删、未授权不启动、精确授权与撤销、远端同路径和未知目录；模拟 CLI 握手成功、失败、退出和多实例替换；Chromium 验证数量后图标、悬停/键盘、设置自动跟随与开关独立。仅授权或发现可用的用例必须保持非运行态。
 
 ## 验收
