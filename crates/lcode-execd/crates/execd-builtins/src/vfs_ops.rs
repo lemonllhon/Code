@@ -590,6 +590,7 @@ pub fn execute_vfs_grep(
                             text: None,
                             matched: None,
                             count: Some(file_hit),
+                            line_truncated: None,
                             submatches: Vec::new(),
                         });
                     }
@@ -673,6 +674,7 @@ pub fn execute_vfs_grep(
                                 text: None,
                                 matched: None,
                                 count: Some(file_hit),
+                                line_truncated: None,
                                 submatches: Vec::new(),
                             });
                         } else {
@@ -834,6 +836,7 @@ pub fn execute_vfs_grep(
                                 text: None,
                                 matched: None,
                                 count: Some(hit.file_hit),
+                                line_truncated: None,
                                 submatches: Vec::new(),
                             });
                         } else {
@@ -1007,28 +1010,45 @@ fn scan_file_lines(
                         end: m.end(),
                     });
                 }
-            } else if let Some(first) = regex.find(line) {
-                submatches.push(VfsGrepSubmatch {
-                    text: String::new(),
-                    start: first.start(),
-                    end: first.end(),
+                entries.push(VfsGrepEntry {
+                    path: display_path.to_string(),
+                    line_number: Some(line_no),
+                    text: None,
+                    matched: Some(true),
+                    count: None,
+                    line_truncated: None,
+                    submatches,
+                });
+            } else {
+                let first_match = regex.find(line).map(|m| (m.start(), m.end()));
+                let bounded = bound_single_grep_line(line, first_match.map(|(s, _)| s));
+                if let Some((m_start, m_end)) = first_match {
+                    let (start, end) = bounded.rebase_span(m_start, m_end);
+                    submatches.push(VfsGrepSubmatch {
+                        text: String::new(),
+                        start,
+                        end,
+                    });
+                }
+                entries.push(VfsGrepEntry {
+                    path: display_path.to_string(),
+                    line_number: Some(line_no),
+                    text: Some(bounded.text),
+                    matched: Some(true),
+                    count: None,
+                    line_truncated: if bounded.truncated { Some(true) } else { None },
+                    submatches,
                 });
             }
-            entries.push(VfsGrepEntry {
-                path: display_path.to_string(),
-                line_number: Some(line_no),
-                text: Some(line.to_string()),
-                matched: Some(true),
-                count: None,
-                submatches,
-            });
         } else {
+            let bounded = bound_single_grep_line(line, None);
             entries.push(VfsGrepEntry {
                 path: display_path.to_string(),
                 line_number: Some(line_no),
-                text: Some(line.to_string()),
+                text: Some(bounded.text),
                 matched: Some(false),
                 count: None,
+                line_truncated: if bounded.truncated { Some(true) } else { None },
                 submatches: Vec::new(),
             });
         }
@@ -1150,38 +1170,93 @@ fn scan_file_multiline(
         if group_idx < groups.len() && groups[group_idx].start_line == line_idx {
             let g = &groups[group_idx];
             let span_base = line_starts[g.start_line];
-            let joined = lines[g.start_line..=g.end_line].join("\n");
-            let mut submatches = Vec::with_capacity(g.matches.len());
-            for &(ms, me) in &g.matches {
-                submatches.push(VfsGrepSubmatch {
-                    text: if params.only_matching {
-                        text[ms..me].to_string()
+            if params.only_matching {
+                let mut submatches = Vec::with_capacity(g.matches.len());
+                for &(ms, me) in &g.matches {
+                    submatches.push(VfsGrepSubmatch {
+                        text: text[ms..me].to_string(),
+                        start: ms.saturating_sub(span_base),
+                        end: me.saturating_sub(span_base),
+                    });
+                }
+                entries.push(VfsGrepEntry {
+                    path: display_path.to_string(),
+                    line_number: Some(g.start_line + 1),
+                    text: None,
+                    matched: Some(true),
+                    count: None,
+                    line_truncated: None,
+                    submatches,
+                });
+            } else {
+                let first_rel_in_first_line = g.matches.first().and_then(|&(ms, _)| {
+                    let rel = ms.saturating_sub(span_base);
+                    (rel <= lines[g.start_line].len()).then_some(rel)
+                });
+                let mut any_truncated = false;
+                let mut first_line_bounded: Option<BoundedGrepLine> = None;
+                let mut bounded_lines = Vec::with_capacity(g.end_line - g.start_line + 1);
+                for (offset_idx, &raw_line) in lines[g.start_line..=g.end_line].iter().enumerate() {
+                    let b = bound_single_grep_line(
+                        raw_line,
+                        if offset_idx == 0 { first_rel_in_first_line } else { None },
+                    );
+                    if b.truncated {
+                        any_truncated = true;
+                    }
+                    let txt = b.text.clone();
+                    if offset_idx == 0 {
+                        first_line_bounded = Some(b);
+                    }
+                    bounded_lines.push(txt);
+                }
+                let joined = bounded_lines.join("\n");
+                let mut submatches = Vec::with_capacity(g.matches.len());
+                for (m_idx, &(ms, me)) in g.matches.iter().enumerate() {
+                    let raw_s = ms.saturating_sub(span_base);
+                    let raw_e = me.saturating_sub(span_base);
+                    let (start, end) = if m_idx == 0 {
+                        if let Some(ref flb) = first_line_bounded {
+                            if flb.truncated && raw_e <= lines[g.start_line].len() {
+                                flb.rebase_span(raw_s, raw_e)
+                            } else {
+                                (raw_s.min(joined.len()), raw_e.min(joined.len()))
+                            }
+                        } else {
+                            (raw_s, raw_e)
+                        }
                     } else {
-                        String::new()
-                    },
-                    start: ms.saturating_sub(span_base),
-                    end: me.saturating_sub(span_base),
+                        (raw_s.min(joined.len()), raw_e.min(joined.len()))
+                    };
+                    submatches.push(VfsGrepSubmatch {
+                        text: String::new(),
+                        start,
+                        end,
+                    });
+                }
+                entries.push(VfsGrepEntry {
+                    path: display_path.to_string(),
+                    line_number: Some(g.start_line + 1),
+                    text: Some(joined),
+                    matched: Some(true),
+                    count: None,
+                    line_truncated: if any_truncated { Some(true) } else { None },
+                    submatches,
                 });
             }
-            entries.push(VfsGrepEntry {
-                path: display_path.to_string(),
-                line_number: Some(g.start_line + 1),
-                text: Some(joined),
-                matched: Some(true),
-                count: None,
-                submatches,
-            });
             line_idx = g.end_line + 1;
             group_idx += 1;
             continue;
         }
         if !covered_matched[line_idx] && context_flags[line_idx] {
+            let bounded = bound_single_grep_line(lines[line_idx], None);
             entries.push(VfsGrepEntry {
                 path: display_path.to_string(),
                 line_number: Some(line_idx + 1),
-                text: Some(lines[line_idx].to_string()),
+                text: Some(bounded.text),
                 matched: Some(false),
                 count: None,
+                line_truncated: if bounded.truncated { Some(true) } else { None },
                 submatches: Vec::new(),
             });
         }
@@ -1189,6 +1264,95 @@ fn scan_file_multiline(
     }
 
     hit_groups
+}
+
+const SEARCH_MAX_LINE_COLUMNS: usize = 500;
+const SEARCH_LEAD_CONTEXT_BYTES: usize = 160;
+
+struct BoundedGrepLine {
+    text: String,
+    truncated: bool,
+    start_byte: usize,
+    sliced_byte_len: usize,
+    prefix_byte_len: usize,
+}
+
+impl BoundedGrepLine {
+    fn rebase_span(&self, match_start: usize, match_end: usize) -> (usize, usize) {
+        if !self.truncated {
+            return (match_start, match_end);
+        }
+        let rel_start = match_start
+            .saturating_sub(self.start_byte)
+            .min(self.sliced_byte_len);
+        let rel_end = match_end
+            .saturating_sub(self.start_byte)
+            .min(self.sliced_byte_len);
+        (
+            self.prefix_byte_len + rel_start,
+            self.prefix_byte_len + rel_end.max(rel_start),
+        )
+    }
+}
+
+/// 在序列化跨 IPC / ProjectNative RPC 之前，围绕首个匹配字节偏移原地裁剪超长单行（对齐 TS boundRipgrepLineText 语义）。
+fn bound_single_grep_line(line: &str, first_match_byte_start: Option<usize>) -> BoundedGrepLine {
+    if line.len() <= SEARCH_MAX_LINE_COLUMNS {
+        return BoundedGrepLine {
+            text: line.to_string(),
+            truncated: false,
+            start_byte: 0,
+            sliced_byte_len: line.len(),
+            prefix_byte_len: 0,
+        };
+    }
+    let utf16_len: usize = line.chars().map(char::len_utf16).sum();
+    if utf16_len <= SEARCH_MAX_LINE_COLUMNS {
+        return BoundedGrepLine {
+            text: line.to_string(),
+            truncated: false,
+            start_byte: 0,
+            sliced_byte_len: line.len(),
+            prefix_byte_len: 0,
+        };
+    }
+
+    let mut start_byte = match first_match_byte_start {
+        Some(m) if m > SEARCH_LEAD_CONTEXT_BYTES => m.min(line.len()) - SEARCH_LEAD_CONTEXT_BYTES,
+        _ => 0,
+    };
+    while start_byte > 0 && start_byte < line.len() && !line.is_char_boundary(start_byte) {
+        start_byte += 1;
+    }
+
+    let tail = &line[start_byte..];
+    let mut char_count = 0usize;
+    let mut sliced_rel_end = tail.len();
+    for (byte_idx, _) in tail.char_indices() {
+        if char_count == SEARCH_MAX_LINE_COLUMNS {
+            sliced_rel_end = byte_idx;
+            break;
+        }
+        char_count += 1;
+    }
+
+    let sliced = &tail[..sliced_rel_end];
+    let has_leading = start_byte > 0;
+    let has_trailing = start_byte + sliced_rel_end < line.len();
+    let lead_prefix = if has_leading { "…" } else { "" };
+    let trail_suffix = if has_trailing {
+        format!("… [line truncated, {utf16_len} chars]")
+    } else {
+        String::new()
+    };
+
+    BoundedGrepLine {
+        text: format!("{lead_prefix}{sliced}{trail_suffix}"),
+        truncated: true,
+        start_byte,
+        sliced_byte_len: sliced.len(),
+        prefix_byte_len: lead_prefix.len(),
+    }
 }
 
 #[cfg(test)]
@@ -1390,6 +1554,57 @@ mod tests {
         assert!(limited.candidate_limited);
         assert_eq!(limited.entries[0].text.as_deref(), Some("export const ITEM_00 = 0;"));
         assert_eq!(limited.entries[9].text.as_deref(), Some("export const ITEM_09 = 9;"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vfs_grep_bounds_megabyte_single_lines_before_ipc_serialization() {
+        let dir =
+            std::env::temp_dir().join(format!("execd_vfs_long_line_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let bundle_path = dir.join("bundle.min.js");
+        let prefix = "var a=1;".repeat(90_000) + "/*中文前导🚀*/";
+        let needle = "NEEDLE_SECRET_SYMBOL_42";
+        let suffix = ";var b=2;".repeat(90_000);
+        let full_line = format!("{prefix}{needle}{suffix}");
+        let expected_utf16_len: usize = full_line.chars().map(char::len_utf16).sum();
+        fs::write(&bundle_path, &full_line).unwrap();
+
+        let cache = WorkspaceCache::new(64 * 1024 * 1024, true);
+        let cancel = CancelToken::new();
+        let out = execute_vfs_grep(
+            &cache,
+            VfsGrepParams {
+                path: dir.to_string_lossy().into_owned(),
+                pattern: needle.to_string(),
+                globs: vec!["*.js".to_string()],
+                type_globs: vec![],
+                output_mode: VfsGrepOutputMode::Content,
+                ignore_case: false,
+                multiline: false,
+                only_matching: false,
+                before_context: 0,
+                after_context: 0,
+                max_file_size_bytes: None,
+                max_candidates: Some(20),
+            },
+            &cancel,
+        );
+
+        assert!(out.error_code.is_none());
+        assert_eq!(out.num_matches, 1);
+        assert_eq!(out.entries.len(), 1);
+        let entry = &out.entries[0];
+        assert_eq!(entry.line_truncated, Some(true));
+        let text = entry.text.as_deref().expect("expected bounded text");
+        assert!(text.len() < 2048, "expected bounded IPC frame, got {} bytes", text.len());
+        assert!(text.contains(needle));
+        assert!(text.contains("中文前导🚀"));
+        assert!(text.ends_with(&format!("… [line truncated, {expected_utf16_len} chars]")));
+        let sub = &entry.submatches[0];
+        assert_eq!(&text[sub.start..sub.end], needle);
 
         let _ = fs::remove_dir_all(&dir);
     }

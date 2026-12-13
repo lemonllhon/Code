@@ -198,6 +198,7 @@ export interface ExecdVfsGrepEntry {
   text?: string;
   matched?: boolean;
   count?: number;
+  line_truncated?: boolean;
   submatches?: ExecdVfsGrepSubmatch[];
 }
 

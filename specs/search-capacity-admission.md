@@ -48,3 +48,7 @@ sequenceDiagram
 ## 子路径 I/O 失败
 
 Grep 的 VFS 与 rg 路径按分页前的实际命中判断。部分路径不可读且已有命中时保留匹配，标记 `partial_io` 并隐藏全局总数。无命中且读取失败时返回错误。候选预算优先，合法过滤和完整零命中不作错误处理。见[决策表与缓存验收](upstream-absorption-2026-12-12-deepseek-execd.md)。
+
+## 超长单行 IPC 字节裁剪（2026-12-13）
+
+`lcode-execd` VFS `Grep` 在 `content` 模式下组装 `VfsGrepEntry` 时，对 UTF-16 长度超过 `500` 的超长单行直接围绕首个匹配点做 UTF-8 字符边界安全裁剪，重映射 `submatches` 偏移并置 `line_truncated: true`；TS 适配器识别 `lineTruncated === true` 时不再调用 `boundRipgrepLineText` 二次偏移，同时兼容未返回该字段的旧远端 daemon。

@@ -3,6 +3,7 @@ import {
   MEMORY_RECALL_REFERENCE_CHARACTER_LIMIT,
   MEMORY_RECALL_RESULT_CHARACTER_LIMIT,
 } from "./constants.js";
+import { unpinV8SlicedString } from "../../tool/distiller/unpin-string.js";
 
 const PARAGRAPH_BREAK = /\n[\t ]*\n/gu;
 const OMITTED_PREFIX = "…\n";
@@ -11,6 +12,15 @@ const GRAPHEME_SEGMENTER = new Intl.Segmenter("en", { granularity: "grapheme" })
 
 /** 只选择原文片段，不概括事实；元数据命中没有正文锚点时维持原前缀行为。 */
 export function selectMemoryExcerpt(
+  content: string,
+  matchedTerms: readonly string[],
+  maximumLength: number,
+): string {
+  const rawExcerpt = selectMemoryExcerptRaw(content, matchedTerms, maximumLength);
+  return unpinV8SlicedString(rawExcerpt, content.length);
+}
+
+function selectMemoryExcerptRaw(
   content: string,
   matchedTerms: readonly string[],
   maximumLength: number,

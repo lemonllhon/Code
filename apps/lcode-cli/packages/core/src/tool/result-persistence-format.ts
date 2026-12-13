@@ -1,3 +1,5 @@
+import { unpinV8SlicedString } from "./distiller/unpin-string.js";
+
 const PERSISTED_OUTPUT_OPEN_TAG = "<persisted-output>";
 const PERSISTED_OUTPUT_CLOSE_TAG = "</persisted-output>";
 // Artifact strategy uses resultBudget as the persistence trigger; once persisted, this independent
@@ -32,13 +34,14 @@ export function formatPersistedOutputEnvelope(input: PersistedOutputEnvelopeInpu
   const preview = tail
     ? previewLastChars(input.content, input.previewChars)
     : previewFirstChars(input.content, input.previewChars);
+  const detachedPreview = unpinV8SlicedString(preview.preview, input.content.length);
   return [
     PERSISTED_OUTPUT_OPEN_TAG,
     `Output too large (${input.formatBytes(input.originalBytes)}). Full output saved to: ${input.persistedPath}`,
     "",
     `Preview (${tail ? "last" : "first"} ${input.formatBytes(input.previewChars)}):`,
     tail && preview.hasMore ? "..." : undefined,
-    preview.preview,
+    detachedPreview,
     !tail && preview.hasMore ? "..." : undefined,
     PERSISTED_OUTPUT_CLOSE_TAG,
   ]

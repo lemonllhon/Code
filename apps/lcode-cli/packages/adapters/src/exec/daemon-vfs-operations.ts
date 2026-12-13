@@ -224,6 +224,7 @@ export async function vfsGrepViaDaemon(
       ...(entry.text !== undefined ? { text: entry.text } : {}),
       ...(entry.matched !== undefined ? { matched: entry.matched } : {}),
       ...(entry.count !== undefined ? { count: entry.count } : {}),
+      ...(entry.line_truncated ? { lineTruncated: true } : {}),
       ...(entry.submatches && entry.submatches.length > 0 ? { submatches: entry.submatches } : {}),
     })),
   };

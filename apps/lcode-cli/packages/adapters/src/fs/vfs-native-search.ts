@@ -180,7 +180,8 @@ export async function trySearchTextViaNativeVfs(
       entries.push({
         path: entry.path,
         lineNumber: entry.lineNumber,
-        text: boundRipgrepLineText(rawText, firstStart),
+        // 新版 lcode-execd 已在 IPC 序列化前按同一窗口裁剪并标记 lineTruncated，禁止二次偏移。
+        text: entry.lineTruncated ? rawText : boundRipgrepLineText(rawText, firstStart),
         matched,
       });
     }

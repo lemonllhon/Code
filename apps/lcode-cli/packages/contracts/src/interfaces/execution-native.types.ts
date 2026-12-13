@@ -140,6 +140,7 @@ export interface ExecutionVfsGrepEntry {
   text?: string;
   matched?: boolean;
   count?: number;
+  lineTruncated?: boolean;
   submatches?: ExecutionVfsGrepSubmatch[];
 }
 

@@ -324,6 +324,8 @@ pub struct VfsGrepEntry {
     pub matched: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_truncated: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub submatches: Vec<VfsGrepSubmatch>,
 }

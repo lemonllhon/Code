@@ -1,4 +1,5 @@
 // Deterministic ANSI/OSC escape & bare-CR spinner frame cleaner + safe UTF-8 fence truncation.
+import { unpinV8SlicedString } from "./unpin-string.js";
 
 // Matches CSI sequences (\x1b[...m), OSC sequences (\x1b]...\x07 or \x1b]...\x1b\\), and 2-byte ESC codes.
 const ANSI_ESCAPE_RE =
@@ -120,11 +121,11 @@ export function truncateUtf8AndCloseCodeFences(
       const marker = `\n... [distilled: truncated ${omitted} bytes; showing head + tail] ...\n`;
       const combined = closeDanglingFence(`${head}${marker}${tail}`, maxBytes);
       if (Buffer.byteLength(combined, "utf8") <= maxBytes) {
-        return { text: combined, truncated: true };
+        return { text: unpinV8SlicedString(combined, text.length), truncated: true };
       }
     }
   }
 
   const kept = closeDanglingFence(sliceUtf8Prefix(buf, sliceBudget), maxBytes);
-  return { text: kept, truncated: true };
+  return { text: unpinV8SlicedString(kept, text.length), truncated: true };
 }
