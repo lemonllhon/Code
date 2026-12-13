@@ -5,6 +5,7 @@ import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { Collapsible } from "@/components/ui/collapsible.js";
 import { ChatLoading } from "@/features/conversation/markdown-elements/chat-loading.js";
+import { SidebarRunningIndicator } from "@/features/sidebar/tasks/SidebarRunningIndicator.js";
 import { ConversationExecutionCard } from "@/features/conversation/timeline/ConversationExecutionCard.js";
 import { ConversationHistoryTrigger } from "@/features/conversation/timeline/ConversationHistoryTrigger.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/features/preview/model/codePreviewSettings.js";
@@ -104,6 +105,9 @@ function Fixture() {
 
           <div className="flex items-center gap-4">
             <ChatLoading loading data-testid="pause-spinner" size="sm" />
+            <div data-testid="sidebar-running-indicator-probe" className="flex items-center gap-2">
+              <SidebarRunningIndicator />
+            </div>
             <ForegroundClockProbe />
           </div>
 

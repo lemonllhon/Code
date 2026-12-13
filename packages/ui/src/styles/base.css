@@ -380,6 +380,37 @@ textarea:autofill:focus {
   }
 }
 
+/* 侧边栏运行中双星轻脉：纯 GPU 合成 scale + opacity 原地呼吸（不转圈），零主线程重绘；
+   静态基准态本身为主星 + 伴星的清晰 AI 工作中轮廓，确保 reduced-motion 或隐藏停帧时仍一眼可辨。
+   默认由 SidebarRunningIndicator 挂载 data-lcode-live-execution="true"，窗口失焦可见时继续律动，
+   窗口隐藏（hidden）与设置页遮挡（inert）仍由下方硬暂停与 will-change 释放规则兜底。 */
+.sidebar-running-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.sidebar-running-spark-main {
+  animation: sidebar-running-spark-breathe 1.8s ease-in-out infinite;
+}
+
+.sidebar-running-spark-sub {
+  opacity: 0.78;
+  animation: sidebar-running-spark-breathe 1.8s ease-in-out 0.9s infinite;
+}
+
+@keyframes sidebar-running-spark-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.76);
+    opacity: 0.46;
+  }
+}
+
 /* 设置页覆盖在工作区之上或窗口隐藏/最小化时暂停后台无限 CSS 动画，避免空耗 CPU/GPU。 */
 [data-root-workspace-surface="inert"] *,
 [data-root-workspace-surface="inert"] *::before,
@@ -420,6 +451,11 @@ html[data-lcode-window-focus="blurred"]
   .wf-ws-shine:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *),
 html[data-lcode-window-focus="blurred"]
   .wf-lamp-running:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *),
+html[data-lcode-window-focus="blurred"]
+  .sidebar-running-spark:not(
+    [data-lcode-live-execution="true"],
+    [data-lcode-live-execution="true"] *
+  ),
 html[data-lcode-window-focus="blurred"] .session-reference-target::after,
 html[data-lcode-window-focus="blurred"]
   .markdown-image-loading-shimmer:not(
@@ -489,6 +525,7 @@ html[data-lcode-window-focus="blurred"] .onboarding-logo-sweep > div {
     .cua-group-gradient-text,
     .wf-ws-shine,
     .wf-lamp-running,
+    .sidebar-running-spark,
     .browser-use-operation-breathe,
     .markdown-image-loading-shimmer,
     .onboarding-logo-sweep > div
@@ -510,6 +547,7 @@ html[data-lcode-window-focus="blurred"]
     .cua-group-gradient-text,
     .wf-ws-shine,
     .wf-lamp-running,
+    .sidebar-running-spark,
     .browser-use-operation-breathe,
     .markdown-image-loading-shimmer
   ):not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *),
@@ -529,9 +567,14 @@ html[data-lcode-window-focus="blurred"]:not([data-lcode-surface="desktop-pet"]) 
   will-change: auto !important;
 }
 
-/* 减少动效时保留静态光环（等同品牌描边），只停掉流动。 */
+/* 减少动效时保留静态光环与双星轻脉静态轮廓，只停掉动画并释放合成层。 */
 @media (prefers-reduced-motion: reduce) {
   .lcode-brand-avatar-halo::before {
     animation: none;
+  }
+
+  .sidebar-running-spark {
+    animation: none;
+    will-change: auto;
   }
 }

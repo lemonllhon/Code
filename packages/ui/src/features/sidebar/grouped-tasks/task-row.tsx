@@ -4,7 +4,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import type { UniqueIdentifier } from "@dnd-kit/core";
 import { isCronTask, type LCodeTaskMeta } from "@lcode/shared";
-import { ArrowUpToLine, Clock, Cloud, Folder, ListTree, LoaderIcon, X } from "lucide-react";
+import { ArrowUpToLine, Clock, Cloud, Folder, ListTree, X } from "lucide-react";
 import { cn } from "@/shared/lib/utils.js";
 import { Badge } from "@/components/ui/badge.js";
 import { toast } from "@/components/ui/toast.js";
@@ -32,6 +32,7 @@ import {
 import { GroupedTaskContextMenuContent } from "./task-context-menu-content.js";
 import { TaskRowActionButton } from "./task-row-action-button.js";
 import { TaskInteractionBadge } from "@/features/sidebar/tasks/TaskInteractionBadge.js";
+import { SidebarRunningIndicator } from "@/features/sidebar/tasks/SidebarRunningIndicator.js";
 import { formatGroupedTaskHoverChangeParts } from "./task-row-tooltip.js";
 import {
   TASK_GROUP_ROW_CLASS,
@@ -144,6 +145,14 @@ function GroupedTaskRowComponent({
         ? // grouped task 未读点需要和普通 task list 共用 sky 色，避免 brand 色在不同主题下表达漂移。
           "bg-sky-500 dark:bg-sky-400"
         : null;
+  const leadingIndicatorNode =
+    leadingIndicator === "loading" ? (
+      <SidebarRunningIndicator size="sm" live={!dragOverlay} />
+    ) : statusDotClassName ? (
+      <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
+        <span className={cn("size-1.5 rounded-full", statusDotClassName)} />
+      </span>
+    ) : null;
   const canShowHoverActions = !dragOverlay;
   // 工作流运行行：分组行同样长在标题下；
   // drag overlay 只是纯展示，不挂确认副作用与点击入口。
@@ -209,13 +218,7 @@ function GroupedTaskRowComponent({
               canShowHoverActions && "group-hover/task-row:hidden",
             )}
           >
-            {leadingIndicator === "loading" ? (
-              <LoaderIcon className="size-3.5 animate-spin text-foreground-subtle" />
-            ) : statusDotClassName ? (
-              <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
-                <span className={cn("size-1.5 rounded-full", statusDotClassName)} />
-              </span>
-            ) : null}
+            {leadingIndicatorNode}
             {!hasPendingInteraction && isTaskCron ? (
               // drag overlay 也复用 grouped row 元信息；clock 放时间前面，不能跟未读点互斥。
               <Clock
@@ -397,16 +400,7 @@ function GroupedTaskRowComponent({
           ) : null}
           {!shouldSuppressTaskMetadata ? (
             <span className="flex shrink-0 items-center gap-1">
-              {leadingIndicator === "loading" ? (
-                <LoaderIcon className="size-3.5 animate-spin text-foreground-subtle" />
-              ) : statusDotClassName ? (
-                <span
-                  aria-hidden="true"
-                  className="flex size-4 shrink-0 items-center justify-center"
-                >
-                  <span className={cn("size-1.5 rounded-full", statusDotClassName)} />
-                </span>
-              ) : null}
+              {leadingIndicatorNode}
               {!hasPendingInteraction && isTaskCron ? (
                 // 可交互 grouped row 之前漏渲染 clock，导致 Projects 分组里的定时任务没有 icon。
                 // 这里和普通 task list 一样放在时间前面，同时不再被未读/运行状态顶掉。

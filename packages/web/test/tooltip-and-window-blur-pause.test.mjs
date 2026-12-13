@@ -118,6 +118,9 @@ test(
               const cardLiveText = document.querySelector(
                 '[data-testid="live-work-card-probe"] .animated-gradient-text',
               );
+              const sidebarSpark = document.querySelector(
+                '[data-testid="sidebar-running-indicator-probe"] .sidebar-running-spark-main',
+              );
               return {
                 focus: document.documentElement.dataset.lcodeWindowFocus,
                 visibility: document.documentElement.dataset.lcodeVisibility,
@@ -139,6 +142,12 @@ test(
                 cardLiveTextWillChange: cardLiveText
                   ? getComputedStyle(cardLiveText).willChange
                   : null,
+                sidebarSparkPlayState: sidebarSpark
+                  ? getComputedStyle(sidebarSpark).animationPlayState
+                  : null,
+                sidebarSparkWillChange: sidebarSpark
+                  ? getComputedStyle(sidebarSpark).willChange
+                  : null,
               };
             });
 
@@ -151,8 +160,10 @@ test(
           assert.equal(initial.cardStepSpinnerPlayState, "running");
           assert.equal(initial.cardActivitySpinnerPlayState, "running");
           assert.equal(initial.cardLiveTextPlayState, "running");
+          assert.equal(initial.sidebarSparkPlayState, "running");
           assert.match(initial.sparkWillChange ?? "", /transform/u);
           assert.equal(initial.cardLiveTextWillChange, "opacity");
+          assert.match(initial.sidebarSparkWillChange ?? "", /transform/u);
 
           // 等待前景时钟实际推进
           const rendersBeforeTick = Number(await clock.getAttribute("data-renders"));
@@ -184,6 +195,8 @@ test(
           assert.equal(blurred.cardActivitySpinnerPlayState, "running");
           assert.equal(blurred.cardLiveTextPlayState, "running");
           assert.equal(blurred.cardLiveTextWillChange, "opacity");
+          assert.equal(blurred.sidebarSparkPlayState, "running");
+          assert.match(blurred.sidebarSparkWillChange ?? "", /transform/u);
 
           // 失焦后等待 350ms（> 3 个 100ms 周期），确认前景时钟不再触发任何 React 重渲染
           await page.waitForTimeout(30);
@@ -207,6 +220,8 @@ test(
           assert.equal(hiddenState.cardActivitySpinnerPlayState, "paused");
           assert.equal(hiddenState.cardLiveTextPlayState, "paused");
           assert.equal(hiddenState.cardLiveTextWillChange, "auto");
+          assert.equal(hiddenState.sidebarSparkPlayState, "paused");
+          assert.equal(hiddenState.sidebarSparkWillChange, "auto");
 
           // 恢复可见但焦点仍在其他软件：装饰项保持 blurred 暂停，运行中执行卡片恢复动画
           await page.evaluate(() => {
@@ -221,6 +236,7 @@ test(
           assert.equal(afterOccludedRestore.cardStepSpinnerPlayState, "running");
           assert.equal(afterOccludedRestore.cardActivitySpinnerPlayState, "running");
           assert.equal(afterOccludedRestore.cardLiveTextPlayState, "running");
+          assert.equal(afterOccludedRestore.sidebarSparkPlayState, "running");
           await page.waitForTimeout(250);
           assert.equal(
             Number(await clock.getAttribute("data-renders")),
@@ -279,6 +295,19 @@ test(
           const petReduced = await readPetBubbleAnimations();
           assert.equal(petReduced.barAnim, "none");
           assert.equal(petReduced.spinnerAnim, "none");
+          const sidebarReduced = await page.evaluate(() => {
+            const spark = document.querySelector(
+              '[data-testid="sidebar-running-indicator-probe"] .sidebar-running-spark-main',
+            );
+            return spark
+              ? {
+                  anim: getComputedStyle(spark).animationName,
+                  willChange: getComputedStyle(spark).willChange,
+                }
+              : null;
+          });
+          assert.equal(sidebarReduced?.anim, "none");
+          assert.equal(sidebarReduced?.willChange, "auto");
 
           assert.deepEqual(errors, []);
         } finally {

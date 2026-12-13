@@ -144,6 +144,7 @@ test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动
     "wf-ws-shine",
     "wf-sprout-key",
     "wf-beat",
+    "sidebar-running-spark-breathe",
   ]) {
     const match = stylesCss.match(
       new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`, "u"),
@@ -179,6 +180,7 @@ test("残余无限动画均使用 GPU 合成属性，窗口失焦暂停装饰动
   // 但必须通过 :not(...[data-lcode-live-execution="true"]...) 豁免活跃会话任务执行区
   for (const selector of [
     'html[data-lcode-window-focus="blurred"] .wf-agent-avatar *:not([data-lcode-live-execution="true"] *)',
+    'html[data-lcode-window-focus="blurred"] .sidebar-running-spark:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
     'html[data-lcode-window-focus="blurred"] .animated-gradient-text:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
     'html[data-lcode-window-focus="blurred"] .cua-group-gradient-text:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',
     'html[data-lcode-window-focus="blurred"] .animate-spin:not([data-lcode-live-execution="true"], [data-lcode-live-execution="true"] *)',

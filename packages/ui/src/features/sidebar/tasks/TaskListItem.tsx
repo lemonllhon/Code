@@ -9,16 +9,7 @@ import { useSidebarOrganization } from "@/features/sidebar/hooks/useSidebarOrgan
 import { usePermanentTaskDeletion } from "@/features/sidebar/hooks/usePermanentTaskDeletion.js";
 /* eslint-disable max-lines -- task item 同时承载默认列表和 timeline 两行布局的共享交互，先保持动作链路集中避免归档/置顶回归。 */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Archive,
-  Ellipsis,
-  Clock,
-  CloudUpload,
-  ListTree,
-  LoaderIcon,
-  Pin,
-  Smartphone,
-} from "lucide-react";
+import { Archive, Ellipsis, Clock, CloudUpload, ListTree, Pin, Smartphone } from "lucide-react";
 import { isCronTask, type LCodeTaskMeta } from "@lcode/shared";
 import { TID_TASK_ARCHIVE, TID_TASK_ITEM, testId } from "@lcode/shared";
 import { Badge } from "@/components/ui/badge.js";
@@ -42,6 +33,7 @@ import { TaskListItemContextMenu } from "./TaskListItemContextMenu.js";
 import { TaskForkMenu } from "./TaskForkMenu.js";
 import type { TaskForkNavigation } from "@/features/sidebar/hooks/useTaskFork.js";
 import { TaskInteractionBadge } from "./TaskInteractionBadge.js";
+import { SidebarRunningIndicator } from "./SidebarRunningIndicator.js";
 import { useTaskListItemContextActions } from "./useTaskListItemContextActions.js";
 import { useFeedbackStore } from "@/features/feedback/feedbackStore.js";
 import { useModelTrajectoryStore } from "@/features/tool-calls/trajectory/modelTrajectoryStore.js";
@@ -725,7 +717,7 @@ export const MemoTaskItem = memo(function TaskListItem({
               className="h-1.5 w-1.5 rounded-full bg-sky-500 dark:bg-sky-400"
             />
           ) : leadingIndicator === "loading" ? (
-            <LoaderIcon className="size-4 animate-spin text-foreground-subtle" />
+            <SidebarRunningIndicator />
           ) : showTimelineIdleIndicator ? (
             <span data-idle-indicator="true" className="h-1.5 w-1.5 rounded-full bg-border" />
           ) : null}
