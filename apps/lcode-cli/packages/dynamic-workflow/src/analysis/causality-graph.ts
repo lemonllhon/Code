@@ -5,9 +5,9 @@ import { reduceOrdering, type OrderKind } from "./causality-reduce.js";
 import { collectPhaseClaims, projectPhaseGraph, type PhaseSourceFact } from "./phase-graph.js";
 import type { SiteGraph, SiteLoc, SiteNode } from "./types.js";
 import { SINK_ID, UNKNOWN_LANE, WORKSPACE_LANE } from "./causality-graph-types.js";
-import type { CausalityGraph, Certainty, Fact, Lane } from "./causality-graph-types.js";
+import type { CausalityGraph, Certainty, Fact } from "./causality-graph-types.js";
 import type { OrderEdge, Region, Step, StepKind } from "./causality-graph-types.js";
-import { dedupeFacts, expandMaySetLanes, weakest } from "./causality-graph-lanes.js";
+import { buildLaneOrder, dedupeFacts, expandMaySetLanes, weakest } from "./causality-graph-lanes.js";
 
 /** Re-exported so the causality vocabulary is importable from one module. */
 export type { NamePattern } from "./types.js";
@@ -476,20 +476,7 @@ export function projectCausalityGraph(core: AnalysisCore, site: SiteGraph): Caus
   const usedLanes = new Set<string>();
   for (const node of stepNodes) for (const lane of laneSet.get(node.id) ?? []) usedLanes.add(lane);
 
-  const laneOrder: Lane[] = [];
-  if (usedLanes.has(WORKSPACE_LANE)) laneOrder.push({ id: WORKSPACE_LANE });
-  for (const actor of site.actors) {
-    if (!usedLanes.has(actor.id)) continue;
-    const families = familiesOf(actor.id);
-    laneOrder.push({
-      id: actor.id,
-      loc: actor.loc,
-      ...(actor.name === undefined ? {} : { name: actor.name }),
-      ...(actor.namePattern === undefined ? {} : { namePattern: actor.namePattern }),
-      ...(families.length > 0 ? { families } : {}),
-    });
-  }
-  if (usedLanes.has(UNKNOWN_LANE)) laneOrder.push({ id: UNKNOWN_LANE });
+  const laneOrder = buildLaneOrder(site.actors, usedLanes, familiesOf);
 
   // Keep only regions a step or lane actually points at, plus their ancestors — an
   // empty `branch` the walk opened for a guard with no steps in it says nothing.

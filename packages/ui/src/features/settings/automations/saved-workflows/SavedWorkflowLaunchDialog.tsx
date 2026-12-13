@@ -8,6 +8,7 @@ import {
   TID_WORKFLOW_LAUNCH_TARGET,
   testId,
   type LCodeSavedWorkflowEntry,
+  type ModelSelection,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -45,6 +46,7 @@ import {
   type SavedWorkflowArgFieldError,
 } from "./savedWorkflowArgsForm.js";
 import type { SavedWorkflowLaunchError } from "./useSavedWorkflowLauncher.js";
+import { SavedWorkflowLaunchModelField } from "./SavedWorkflowLaunchModelField.js";
 import { Label } from "@/components/ui/label.js";
 
 interface SavedWorkflowLaunchDialogProps {
@@ -61,7 +63,12 @@ interface SavedWorkflowLaunchDialogProps {
     entry: LCodeSavedWorkflowEntry,
     args: Record<string, unknown>,
     target?: AutomationWorkspaceOption,
+    subagentSelection?: ModelSelection,
   ) => void;
+  /** 项目档的模型目录作用域（全局档从选中的 target 取）。 */
+  workspacePath?: string;
+  workspaceIdentity?: string;
+  remoteSessionId?: string;
   /**
    * 「运行于」项目候选（仅全局工作流传入）。传入即渲染选择器；
    * 空数组表示没有本地项目可跑——渲染提示并禁用提交。undefined 时窗口与项目档逐字一致。
@@ -87,6 +94,9 @@ export function SavedWorkflowLaunchDialog({
   projectLabel,
   onOpenChange,
   onSubmit,
+  workspacePath,
+  workspaceIdentity,
+  remoteSessionId,
   targets,
   defaultTargetKey,
   pending = false,
@@ -96,10 +106,12 @@ export function SavedWorkflowLaunchDialog({
   const [fields, setFields] = useState<SavedWorkflowArgField[]>([]);
   const [errors, setErrors] = useState<Record<string, SavedWorkflowArgFieldError>>({});
   const [targetKey, setTargetKey] = useState<string | null>(null);
+  const [subagentSelection, setSubagentSelection] = useState<ModelSelection | undefined>(undefined);
 
   useEffect(() => {
     setFields(buildSavedWorkflowArgFields(entry?.args));
     setErrors({});
+    setSubagentSelection(undefined);
   }, [entry]);
 
   // 候选变化时保留仍有效的选择，否则回落到默认项目、首个候选或 null（reconcile 同一套规则）。
@@ -151,7 +163,7 @@ export function SavedWorkflowLaunchDialog({
       setErrors(collected.errors);
       return;
     }
-    onSubmit(entry, collected.args, selectedTarget);
+    onSubmit(entry, collected.args, selectedTarget, subagentSelection);
   };
 
   return (
@@ -209,6 +221,16 @@ export function SavedWorkflowLaunchDialog({
                 )}
               </div>
             ) : null}
+            {noLocalProject ? null : (
+              <SavedWorkflowLaunchModelField
+                disabled={pending}
+                onChange={setSubagentSelection}
+                remoteSessionId={selectedTarget ? undefined : remoteSessionId}
+                selection={subagentSelection}
+                workspaceIdentity={selectedTarget?.workspaceIdentity ?? workspaceIdentity}
+                workspacePath={selectedTarget?.workspacePath ?? workspacePath}
+              />
+            )}
             {fields.map((field) => {
               const fieldError = errors[field.name];
               const inputId = `workflow-arg-${field.name}`;

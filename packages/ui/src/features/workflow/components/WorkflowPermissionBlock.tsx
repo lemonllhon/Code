@@ -187,6 +187,10 @@ export function WorkflowPermissionBlock({
             lane.name ??
             patternLabel ??
             intl.formatMessage({ id: "chat.permission.workflow.actorModels.unnamed" }),
+          ...(lane.profile === undefined ? {} : { profile: lane.profile }),
+          ...(lane.role === undefined ? {} : { role: lane.role }),
+          ...(lane.readOnly === undefined ? {} : { readOnly: lane.readOnly }),
+          ...(lane.scriptModel === undefined ? {} : { scriptModel: lane.scriptModel }),
         },
       ];
     });

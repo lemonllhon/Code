@@ -7,6 +7,7 @@ import type {
   AgentDeleteParams,
   BuiltInSubagentModelOverrideParams,
   PluginSubagentModelOverrideParams,
+  WorkflowRoleModelOverrideParams,
   SubagentsListMode,
 } from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
@@ -26,6 +27,9 @@ export interface ISubagentsService {
 
   /** 只写用户 state 的完整覆盖，不改插件 Markdown。 */
   setPluginAgentModelOverride(params: PluginSubagentModelOverrideParams): Promise<void>;
+
+  /** 设置工作流职责角色（investigate/plan/implement/review/summarize）的全局默认模型覆盖。 */
+  setWorkflowRoleModelOverride(params: WorkflowRoleModelOverrideParams): Promise<void>;
 
   /** 创建新的 agent 文件 */
   createAgent(params: AgentCreateParams): Promise<{ agent: AgentSummary }>;

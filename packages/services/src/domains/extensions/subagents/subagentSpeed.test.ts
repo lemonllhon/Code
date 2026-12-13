@@ -72,4 +72,18 @@ test("subagent storage keeps independent speed and leaves absent speed as inheri
       .pluginAgentModelSelectionOverrides["plugin:fixture:review"],
     selection,
   );
+
+  await service.setWorkflowRoleModelOverride({ role: "review", modelSelection: selection });
+  const listedWithRole = await service.list({
+    workspacePath: homeDir,
+    provider: LCODE_AGENT_PROVIDER,
+  });
+  assert.deepEqual(listedWithRole.workflowRoleModelOverrides, { review: selection });
+
+  await service.setWorkflowRoleModelOverride({ role: "review", modelSelection: undefined });
+  const listedAfterClear = await service.list({
+    workspacePath: homeDir,
+    provider: LCODE_AGENT_PROVIDER,
+  });
+  assert.deepEqual(listedAfterClear.workflowRoleModelOverrides, {});
 });

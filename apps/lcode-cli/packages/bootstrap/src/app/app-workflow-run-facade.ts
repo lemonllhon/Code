@@ -71,6 +71,7 @@ export function createAppWorkflowRunFacade(input: {
             name: string;
             scope?: "project" | "global";
             args?: Record<string, unknown>;
+            subagentSelection?: import("@lcode/shared").ModelSelection;
           }) => {
             await prepareUserExecutionBoundary({ traceContext });
             return await getRuntime().startSavedWorkflowRun({ ...input, traceContext });

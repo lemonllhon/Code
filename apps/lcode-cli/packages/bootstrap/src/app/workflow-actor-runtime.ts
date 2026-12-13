@@ -30,7 +30,7 @@ import type { ActorRuntimeFactory } from "./workflow-driver-types.js";
 
 type ActorRuntimeDeps = Pick<
   DynamicWorkflowRunServiceDeps,
-  "journal" | "createActorRuntime" | "taskLinkStore" | "logger"
+  "journal" | "createActorRuntime" | "resolveActorDefaultModelSelections" | "taskLinkStore" | "logger"
 >;
 
 export function createWorkflowActorRuntimeFactory(input: {
@@ -66,6 +66,7 @@ export function createWorkflowActorRuntimeFactory(input: {
       actor,
       persona.name,
     );
+    const defaultSelections = deps.resolveActorDefaultModelSelections?.(persona);
     const modelPolicy = workflowActorModelPolicy(
       {
         ...(runSubagentModel === undefined ? {} : { runSelection: runSubagentModel }),
@@ -74,6 +75,12 @@ export function createWorkflowActorRuntimeFactory(input: {
           : { runProvenance: recordedActorModels.defaultProvenance }),
         ...(persona.model === undefined ? {} : { scriptSelection: persona.model }),
         ...(approvedActorModel === undefined ? {} : { approvedSelection: approvedActorModel }),
+        ...(defaultSelections?.roleSelection === undefined
+          ? {}
+          : { roleSelection: defaultSelections.roleSelection }),
+        ...(defaultSelections?.profileSelection === undefined
+          ? {}
+          : { profileSelection: defaultSelections.profileSelection }),
       },
       persistedActorModelBinding({ actor, journal: deps.journal, runId }),
       seedActorModelBinding(seed),

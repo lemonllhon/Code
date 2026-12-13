@@ -6,14 +6,15 @@ import {
   TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER,
   TID_SUBAGENT_ROW,
   LCODE_AGENT_PROVIDER,
+  WORKFLOW_ACTOR_ROLES,
   testId,
   type AgentColor,
   type AgentsCapability,
-  type AgentsListResult,
   type AgentSummary,
-  type BuiltInSubagentName,
   type ModelSelection,
   type SubAgentConfig,
+  type WorkflowActorRole,
+  type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
 import type { ModelSelectionView } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
@@ -50,7 +51,6 @@ import {
 } from "@/features/settings/providers/model/modelSelectionGroups.js";
 import { resolveModelThoughtOption } from "@/features/settings/providers/model/modelThoughtOption.js";
 import { parseModelPickerValue } from "@/features/conversation/model/lcodeSessionProjection.js";
-import { encodeCustomModelValue } from "@/features/settings/providers/model/lcodeCustomModelValue.js";
 import {
   SUBAGENT_COLORS,
   SUBAGENT_COLOR_CLASS,
@@ -83,37 +83,34 @@ import {
 import { PluginStoreAvatar } from "./PluginStoreAvatar.js";
 import type { StorePluginItem } from "./pluginStoreListing.js";
 import { usePluginManagementStore } from "@/features/settings/plugins-mcp/store/pluginManagementStore.js";
+import { WorkflowRoleModelsGroup } from "./WorkflowRoleModelsGroup.js";
+import {
+  INHERIT_MODEL_VALUE,
+  MODEL_ITEM_NEVER_LOCKED,
+  RISKY_TOOLS,
+  TOOL_OPTIONS,
+  allowsAllTools,
+  getBuiltInSubagentName,
+  getKnownTools,
+  getPreservedTools,
+  isBuiltInAgent,
+  isEditableUserAgent,
+  mergeTools,
+  projectSettingsSubagents,
+  supportsEnabledToggle,
+  supportsModelOverride,
+  toPersistedModel,
+  toSubagentModelSelection,
+  toSubagentModelValue,
+} from "./subagentOptions.js";
 
 const AGENT_COLORS: AgentColor[] = [...SUBAGENT_COLORS];
 const COLOR_DOT_CLASS: Record<AgentColor, string> = SUBAGENT_COLOR_CLASS;
-const MODEL_ITEM_NEVER_LOCKED = () => false;
-const INHERIT_MODEL_VALUE = "inherit";
-const TOOL_OPTIONS = [
-  "Read",
-  "Outline",
-  "Grep",
-  "Glob",
-  "Bash",
-  "BashBatch",
-  "Edit",
-  "Write",
-  "WebFetch",
-  "WebSearch",
-  "TodoWrite",
-] as const;
-const TOOL_OPTION_SET = new Set<string>(TOOL_OPTIONS);
-const RISKY_TOOLS = new Set<string>(["Bash", "BashBatch", "Edit", "Write"]);
 
 interface AgentGroups {
   builtIn: AgentSummary[];
   plugin: AgentSummary[];
   user: AgentSummary[];
-}
-
-function projectSettingsSubagents(result: AgentsListResult): AgentSummary[] {
-  // result.agents 是运行时调用投影，插件 agent 可能同时有规范名称与裸名称别名；
-  // 设置页按已安装资源展示，插件部分必须改用一文件一条的 pluginAgents 投影。
-  return [...result.agents.filter((agent) => agent.source !== "plugin"), ...result.pluginAgents];
 }
 
 interface SubagentFormInitialState {
@@ -133,98 +130,6 @@ interface SubagentsSectionProps {
   onManageModels?: () => void;
   workspacePath?: string | null;
   workspaceIdentity?: string;
-}
-
-function isEditableUserAgent(agent: AgentSummary): boolean {
-  return (
-    (agent.scope === "user" || agent.scope === "workspace") &&
-    agent.source === "user" &&
-    agent.readOnly !== true
-  );
-}
-
-// runtime 只对 user scope 应用 disabledAgentIds（CLI 侧 isDisabledUserProfile 对
-// source !== "user" 直接返回 false，workspace profile 的 source 是 "project"），服务端
-// attachEnabledState 也据此对非 user scope 恒返回 enabled: true。因此 workspace agent 不能
-// 展示启用开关——点了会静默回弹，还会往 user 级 agents-state.json 写入永不生效的记录。
-function supportsEnabledToggle(agent: AgentSummary): boolean {
-  return isEditableUserAgent(agent) && agent.scope === "user";
-}
-
-function isBuiltInAgent(agent: AgentSummary): boolean {
-  return agent.scope === "built-in" || agent.source === "built-in";
-}
-
-/**
- * 内置 general-purpose / Explore 与插件 agent 都是只读 profile，配置入口统一为行内
- * model / effort 覆盖控件；插件 md 属于插件安装目录，升级会覆写，所以不能像 user agent 那样改文件。
- */
-function supportsModelOverride(agent: AgentSummary): boolean {
-  return getBuiltInSubagentName(agent) !== null || agent.source === "plugin";
-}
-
-function getBuiltInSubagentName(agent: AgentSummary): BuiltInSubagentName | null {
-  if (!isBuiltInAgent(agent)) {
-    return null;
-  }
-  return agent.name === "general-purpose" || agent.name === "Explore" ? agent.name : null;
-}
-
-function getKnownTools(values: readonly string[] | undefined): string[] {
-  return values?.filter((tool) => TOOL_OPTION_SET.has(tool)) ?? [];
-}
-
-function getPreservedTools(values: readonly string[] | undefined): string[] {
-  return values?.filter((tool) => !TOOL_OPTION_SET.has(tool)) ?? [];
-}
-
-function mergeTools(
-  selectedTools: readonly string[],
-  preservedTools: readonly string[],
-): string[] | undefined {
-  const result = [...selectedTools, ...preservedTools].filter(
-    (tool, index, tools) => tool.length > 0 && tools.indexOf(tool) === index,
-  );
-  return result.length > 0 ? result : undefined;
-}
-
-function allowsAllTools(tools: readonly string[] | undefined): boolean {
-  // 通配符 * 表示全部工具，不能按数组长度显示成 1 个工具。
-  return !tools || tools.length === 0 || tools.some((tool) => tool.trim() === "*");
-}
-
-function toPersistedModel(model: string): string | undefined {
-  const trimmedModel = model.trim();
-  return trimmedModel && trimmedModel !== INHERIT_MODEL_VALUE ? trimmedModel : undefined;
-}
-
-function toSubagentModelValue(selection: ModelSelection | undefined): string {
-  return selection
-    ? encodeCustomModelValue(selection.providerId, selection.modelId)
-    : INHERIT_MODEL_VALUE;
-}
-
-function toSubagentModelSelection(
-  model: string | undefined,
-  thoughtLevel?: string,
-  previous?: ModelSelection,
-): ModelSelection | undefined {
-  const persistedModel = model ? toPersistedModel(model) : undefined;
-  if (!persistedModel) return undefined;
-  const selection = parseModelPickerValue(persistedModel);
-  const reasoningLevel = thoughtLevel?.trim();
-  // 现有界面只编辑模型/思考；同一模板的独立速度必须保留，新模型不强塞标准档而由运行时继承父速度。
-  const speed =
-    previous?.providerId === selection.providerId && previous.modelId === selection.modelId
-      ? previous.options?.speed
-      : undefined;
-  return {
-    providerId: selection.providerId,
-    modelId: selection.modelId,
-    ...(reasoningLevel || speed
-      ? { options: { ...(reasoningLevel ? { reasoningLevel } : {}), ...(speed ? { speed } : {}) } }
-      : {}),
-  };
 }
 
 type SubagentThoughtOptionState = SubagentReasoningFieldState;
@@ -1288,6 +1193,8 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     );
   }, [tabs]);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [workflowRoleOverrides, setWorkflowRoleOverrides] =
+    useState<WorkflowRoleModelSelectionOverrides>({});
   const [capability, setCapability] = useState<AgentsCapability | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -1334,6 +1241,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
         }
         // 插件 agent 是运行时 profile 的只读投影；设置页展示它们，但仍不展示工作区级编辑入口。
         setAgents(projectSettingsSubagents(result));
+        setWorkflowRoleOverrides(result.workflowRoleModelOverrides ?? {});
         setCapability(result.capability);
         setLoading(false);
         setRefreshing(false);
@@ -1530,6 +1438,19 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     [refresh, refreshMentionStore, subagentsService],
   );
 
+  const handleWorkflowRoleModelChange = useCallback(
+    async (role: WorkflowActorRole, modelSelection: ModelSelection | undefined) => {
+      try {
+        await subagentsService.setWorkflowRoleModelOverride({ role, modelSelection });
+        await refresh();
+      } catch (changeError) {
+        toast(changeError instanceof Error ? changeError.message : String(changeError));
+        throw changeError;
+      }
+    },
+    [refresh, subagentsService],
+  );
+
   const handleEdit = useCallback((agent: AgentSummary) => {
     if (!isEditableUserAgent(agent)) {
       return;
@@ -1619,6 +1540,20 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     }
     return agents.find((agent) => agent.id === editingAgent.id) ?? editingAgent;
   }, [agents, editingAgent]);
+  const hasMatchingWorkflowRole = useMemo(() => {
+    if (activeScope !== "user") return false;
+    const normalizedQuery = query.trim().toLowerCase();
+    if (!normalizedQuery) return true;
+    return WORKFLOW_ACTOR_ROLES.some((role) => {
+      const name = intl.formatMessage({ id: `settings.subagents.workflowRole.${role}.name` });
+      const desc = intl.formatMessage({
+        id: `settings.subagents.workflowRole.${role}.description`,
+      });
+      const sel = workflowRoleOverrides[role];
+      const model = sel ? `${sel.providerId}/${sel.modelId}` : "";
+      return `${role} ${name} ${desc} ${model}`.toLowerCase().includes(normalizedQuery);
+    });
+  }, [activeScope, intl, query, workflowRoleOverrides]);
   const isFormView = canManageUserAgents && (showForm || currentEditingAgent !== null);
 
   if (isFormView) {
@@ -1703,7 +1638,8 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     </div>
   );
 
-  const hasSearchResultEmpty = Boolean(query.trim()) && filteredAgentCount === 0;
+  const hasSearchResultEmpty =
+    Boolean(query.trim()) && filteredAgentCount === 0 && !hasMatchingWorkflowRole;
   return (
     <div className="space-y-6">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -1826,6 +1762,17 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
               />
               {renderAgentList(groupedAgents.builtIn)}
             </section>
+          ) : null}
+          {activeScope === "user" ? (
+            <WorkflowRoleModelsGroup
+              disabled={refreshing}
+              modelGroups={chatModelSelectGroups}
+              modelSelectionLoading={modelSelectionLoading}
+              modelSelectionView={modelSelectionView ?? null}
+              onChange={handleWorkflowRoleModelChange}
+              overrides={workflowRoleOverrides}
+              query={query}
+            />
           ) : null}
         </div>
       )}

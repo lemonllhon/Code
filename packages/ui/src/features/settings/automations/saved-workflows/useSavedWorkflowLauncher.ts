@@ -29,6 +29,7 @@ interface SavedWorkflowLaunchRequest {
   name: string;
   scope: "project" | "global";
   args: Record<string, unknown>;
+  subagentSelection?: import("@lcode/shared").ModelSelection;
 }
 
 /** 错误原因 = 拒绝词表 ∪ 能力缺席 ∪ 兜底；直接映射 i18n key `workflows.hub.launch.error.<reason>`。 */
@@ -176,7 +177,7 @@ export function useSavedWorkflowLauncher(params: {
         }
         createdSessionId = createAck.result.sessionId;
 
-        // ② startSavedWorkflow：name / scope 定向查找 + 实参；无实参不带 args 键。
+        // ② startSavedWorkflow：name / scope 定向查找 + 实参 + 可选子代理模型。
         const startAck = await lease.transport.sendCommand(
           createCommandEnvelope({
             type: "startSavedWorkflow",
@@ -184,6 +185,9 @@ export function useSavedWorkflowLauncher(params: {
               name: request.name,
               scope: request.scope,
               ...(Object.keys(request.args).length > 0 ? { args: request.args } : {}),
+              ...(request.subagentSelection === undefined
+                ? {}
+                : { subagentSelection: request.subagentSelection }),
             },
             sessionId: createdSessionId,
           }),

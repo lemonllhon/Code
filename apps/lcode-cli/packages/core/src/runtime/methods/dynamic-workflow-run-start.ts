@@ -18,8 +18,10 @@ import {
 } from "../../tool/handlers/workflow-analysis-display.js";
 import { writeWorkflowDraft } from "../../tool/handlers/workflow-drafts.js";
 import { analyzeScript } from "../../tool/handlers/workflow-script-analysis.js";
+import { validateStaticScriptActorModels } from "../../tool/handlers/workflow-script-advice.js";
 import type { ExecutableToolCall } from "../../tool/types.js";
-import { uuidv7 } from "@lcode/shared";
+import { formatModelPickerValue, uuidv7, type ModelSelection } from "@lcode/shared";
+import { isAvailableWorkflowSelection } from "./dynamic-workflow-run-settings-helpers.js";
 import { createMessageId, traceContextToLogContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { emitControlOnlyUserTurn, persistWorkflowLaunchUserMessage } from "./control-only-turn.js";
@@ -38,6 +40,7 @@ export type StartSavedWorkflowRunResult =
         | "invalid_name"
         | "not_found"
         | "invalid_args"
+        | "model_unavailable"
         | "compile_failed"
         | "session_busy"
         | "start_failed";
@@ -66,6 +69,7 @@ export async function startSavedWorkflowRun(
     name: string;
     scope?: SavedWorkflowScope;
     args?: Record<string, unknown>;
+    subagentSelection?: ModelSelection;
     traceContext?: TraceContext;
   },
 ): Promise<StartSavedWorkflowRunResult> {
@@ -119,6 +123,16 @@ export async function startSavedWorkflowRun(
       ].join("\n"),
     };
   }
+  if (
+    input.subagentSelection !== undefined &&
+    !isAvailableWorkflowSelection(input.subagentSelection, this.modelCatalogPort)
+  ) {
+    return {
+      ok: false,
+      reason: "model_unavailable",
+      message: `Selected subagent model '${input.subagentSelection.providerId}/${input.subagentSelection.modelId}' is unavailable.`,
+    };
+  }
 
   // (2) 编译。任一诊断即拒绝——与 CreateWorkflow 对编不过脚本的处理同一条原则（弹一个注定失败的
   // run 只是延迟同一个错误）。诊断进 message，有界。
@@ -132,6 +146,10 @@ export async function startSavedWorkflowRun(
         analysis.diagnostics,
       ),
     };
+  }
+  const staticModelError = validateStaticScriptActorModels(analysis, this.modelCatalogPort);
+  if (staticModelError !== undefined) {
+    return { ok: false, reason: "model_unavailable", message: staticModelError };
   }
 
   // —— 到此为止零副作用：无 run、无消息、无事件、无任务。——
@@ -183,6 +201,9 @@ export async function startSavedWorkflowRun(
         cwd,
         name: found.name,
         ...(hasArgs ? { args: validated.args } : {}),
+        ...(input.subagentSelection === undefined
+          ? {}
+          : { subagentModel: input.subagentSelection }),
         parentSessionId: this.sessionId,
         toolCallId,
         launchInputId,
@@ -247,6 +268,9 @@ export async function startSavedWorkflowRun(
         name: CREATE_WORKFLOW_TOOL_NAME,
         input: {
           name: found.name,
+          ...(input.subagentSelection === undefined
+            ? {}
+            : { subagent_model: formatModelPickerValue(input.subagentSelection) }),
           saved: {
             name: found.name,
             scope: found.scope,

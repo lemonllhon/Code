@@ -32,6 +32,34 @@ export interface NamePattern {
   tail?: string;
 }
 
+export type StaticActorRole = "implement" | "review" | "investigate" | "plan" | "summarize";
+
+export interface StaticActorScriptModel {
+  providerId: string;
+  modelId: string;
+  reasoningLevel?: string;
+  speed?: string;
+}
+
+export interface StaticActorPersonaMeta {
+  profile?: string;
+  role?: StaticActorRole;
+  readOnly?: boolean;
+  scriptModel?: StaticActorScriptModel;
+}
+
+/** 复制非空静态 persona 字段，保持 JSON 往返无 undefined 属性的不变量。 */
+export function pickStaticActorPersonaMeta(
+  source: StaticActorPersonaMeta,
+): StaticActorPersonaMeta {
+  return {
+    ...(source.profile === undefined ? {} : { profile: source.profile }),
+    ...(source.role === undefined ? {} : { role: source.role }),
+    ...(source.readOnly === undefined ? {} : { readOnly: source.readOnly }),
+    ...(source.scriptModel === undefined ? {} : { scriptModel: { ...source.scriptModel } }),
+  };
+}
+
 /**
  * A graph node. The virtual `source`/`sink` carry no location and a fixed label;
  * every other node is positioned at its facade call site. `actors` is populated for
@@ -67,7 +95,7 @@ export interface SiteNode {
  * that fan-out's body: a lane FAMILY (one fresh actor per element) rather than a
  * single shared lane. Omitted for actors created outside any fan-out.
  */
-export interface ActorSite {
+export interface ActorSite extends StaticActorPersonaMeta {
   id: string;
   loc: SiteLoc;
   name?: string;

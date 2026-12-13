@@ -8,6 +8,8 @@ import { z } from "zod";
 import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 
 import { workflowRunArtifactSummarySchema } from "./workflow-artifacts.js";
+import { workflowActorModelOverrideSchema } from "./workflow-run-settings-command.js";
+import { WORKFLOW_RUNS_LIMITS } from "./workflow-runs-limits.js";
 import {
   workflowNodeActivitySchema,
   workflowNodePhaseSchema,
@@ -15,86 +17,7 @@ import {
   workflowNodeWaitSchema,
 } from "./workflow-activity.js";
 
-// ── workflowRuns：dwf 引擎 run 的实时运行态──
-// 与 subagents 同一个模式：运行态属于 conversation 权威投影，而不是 renderer 的查询缓存。
-// 一条引擎 RunEvent → 一条会话事件 → 这里的键级整体替换，因此不存在「事件 + 另查 RPC」的双时钟。
-export const WORKFLOW_RUNS_LIMITS = {
-  /** 最近若干个 run；超出按最旧淘汰。 */
-  maxRuns: 8,
-  /**
-   * actors 与 nodes **同界**。每个节点都属于某个 actor，所以 nodes 的界已经隐含了 actor
-   * 数的量级；把 actors 压得更低（曾是 32）只会让一个平常的 50 路 fan-out 在检视器里
-   * 静默少掉 18 个子代理，而节点表、引擎、图三层都装得下。这条界的唯一职责是挡住
-   * 「疯掉的脚本在循环里 `agent()`」——状态键按事件整体重发，无界会是 O(N²) 字节——
-   * 不是产品意义上的子代理上限。
-   */
-  maxActors: 256,
-  maxNodes: 256,
-  /**
-   * 详情页 Results 区的**展示**预算，刻意远小于引擎的 run 级 report 上限（256 条）：
-   * 协议线上的界是展示预算，引擎的界才是契约，两者不必相等。超出这个界的条目仍在
-   * journal 里（`dwf_node.kind = "report"`），只是不进这条高频状态键。
-   */
-  maxReports: 64,
-  maxReportPreviewLength: 2_048,
-  maxResultPreviewLength: 2_048,
-  maxErrorLength: 2_048,
-  /**
-   * 同时停驻的升级问题条数。引擎侧的真实上界是
-   * per-ask 3 条 × 在飞 ask 数（maxConcurrency），32 因此在任何现实 caps 下都够用；
-   * 它同时是一道防线——一个疯掉的脚本不该能把一个高频状态键撑爆。
-   */
-  maxPendingQuestions: 32,
-  /** 问题与补充说明的展示上界。与事件载荷的字符串界（2048）同值，所以正常路径永不截断。 */
-  maxQuestionLength: 2_048,
-  /** 并发桶的 provider key（`${providerId}/${modelId}`）上界。 */
-  maxConcurrencyKeyLength: 256,
-  /**
-   * 子代理模型串（`providerId/modelId`，可带 `$reasoningLevel` 后缀）的线上上界。与并发桶的
-   * provider key 同值：两者是同一族标识串，只是这一条可能多一个推理档后缀。
-   */
-  maxSubagentModelLength: 256,
-  /**
-   * `run.concurrencyCeiling` 的上界。天花板按 `min(16, cores − 2)` 推导，这条界只挡坏载荷
-   * （reducer 读到界外的值当作读不出，沿用已知值）。
-   */
-  maxConcurrencyCeiling: 1_024,
-  /**
-   * 子代理展示名的线上上界（actor.name 与 pendingQuestion.actorName 同值）。名字是脚本作者
-   * 写的任意字符串（`agent("reader-" + paths.join("+"))`），reducer 必须按这条界裁剪后再上线：
-   * 曾因一个 131 字的名字让父会话之后的每一帧被渲染端拒收，订阅永久失效。
-   */
-  maxActorNameLength: 128,
-  /**
-   * 用户面产物的条数。与引擎侧的
-   * `ARTIFACT_CAPS.maxArtifactsPerRun` **同值**，理由与 maxReports 的「展示预算 <
-   * 引擎契约」相反：产物的引擎上限本来就是 32，把展示界压得更低只会让一个跑在上限上的
-   * 脚本在侧板里静默少掉几张卡，而这些卡正是这个特性存在的全部理由。
-   */
-  maxArtifacts: 32,
-  /**
-   * 被进入过的阶段条数。与 display
-   * 载荷的 `CREATE_WORKFLOW_GRAPH_MAX_PHASES` 同值：时间线上画不出的阶段，投影里也不必记。
-   */
-  maxPhases: 32,
-  /** 阶段名的线上上界，与 display 的 `CREATE_WORKFLOW_GRAPH_MAX_NAME_CHARS` 同值（UI 按名字关联两边）。 */
-  maxPhaseNameLength: 128,
-  /**
-   * 一次 ask 的**任务摘要**上界（`node-queued` 的 `instructionsHead`）。与引擎侧的
-   * `INSTRUCTIONS_HEAD_MAX_CHARS` 同值：那一头已经按这条界切好，这里是线上的第二道闸。
-   * 240 是「一眼看出这个子代理被派去干什么」所需的长度——再长就是在协议线上搬运指令全文，
-   * 而指令全文有 journal 与子代理转录两处可去。
-   */
-  maxInstructionsHeadLength: 240,
-  /** 最近一次工具调用的工具名上界（与 actor/node 的 siteId 同量级，工具名是标识符不是文本）。 */
-  maxLastToolNameLength: 64,
-  /**
-   * 最近一次工具调用的**目标**上界（文件路径、命令头）。与引擎侧的
-   * `LAST_TOOL_TARGET_MAX_CHARS` 同值。这条界同时是一条安全界：它只放得下一个路径或命令头，
-   * 放不下参数全文或文件内容——后两者永远不该出现在这条高频状态键上。
-   */
-  maxLastToolTargetLength: 120,
-} as const;
+export { WORKFLOW_RUNS_LIMITS } from "./workflow-runs-limits.js";
 
 /**
  * 一个被控制流进入过的阶段（`phase("…")` 标记）。`name` 是作者原词（时间线按它关联 display 的 `phases[].name`）；`rounds` 是进入
@@ -403,6 +326,11 @@ export const workflowRunSchema = z.object({
   subagentSelection: modelSelectionSchema.optional(),
   /** 发起会话在启动时的选择，恢复继承时使用。 */
   sessionSelection: modelSelectionSchema.optional(),
+  /** 本 run 已批准的单 actor 模型覆盖（零条缺席；优先级高于 subagentSelection）。 */
+  actorModelOverrides: z
+    .array(workflowActorModelOverrideSchema)
+    .max(WORKFLOW_RUNS_LIMITS.maxActors)
+    .optional(),
   /**
    * 本 run 发布的**用户面产物**，按首次出现顺序，每项只带**最新版**的元数据。**零件时整个键缺席**（不是空数组）：
    * 侧板的 Artifacts 区据此整区不渲染——「无则缺席」与 `reports` / `pendingQuestions` 同规。

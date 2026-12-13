@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ModelSelection } from "@lcode/shared/model-selection";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readLatestSubagentModelOverrides } from "../subagents.js";
 import {
   workflowActorExecutionFailoverScope,
   workflowActorModelPolicy,
@@ -233,4 +237,76 @@ test("only session-inherited actors receive an exact execution failover scope", 
     }),
     undefined,
   );
+});
+
+test("role and profile default models pin provenance as resumePin and stay excluded from parent failover", () => {
+  const roleModel: ModelSelection = {
+    providerId: "role-provider",
+    modelId: "role-model",
+    options: { reasoningLevel: "high" },
+  };
+  const profileModel: ModelSelection = {
+    providerId: "profile-provider",
+    modelId: "profile-model",
+    options: { reasoningLevel: "low" },
+  };
+
+  // runSelection > roleSelection > profileSelection > sessionInherited
+  const withRun = workflowActorModelPolicy({
+    runSelection: run,
+    roleSelection: roleModel,
+    profileSelection: profileModel,
+  });
+  assert.deepEqual(withRun.configOverrides.modelSelection, run);
+  assert.equal(withRun.provenance, "runModel");
+
+  const withRole = workflowActorModelPolicy({
+    runProvenance: "sessionInherited",
+    roleSelection: roleModel,
+    profileSelection: profileModel,
+  });
+  assert.deepEqual(withRole.configOverrides.modelSelection, roleModel);
+  assert.equal(withRole.provenance, "resumePin");
+  assert.equal(
+    workflowActorExecutionFailoverScope({
+      childSessionId: "sess_dwf-role-actor",
+      foregroundExecutionId: "fg-1",
+      provenance: withRole.provenance,
+    }),
+    undefined,
+  );
+
+  const withProfile = workflowActorModelPolicy({
+    runProvenance: "sessionInherited",
+    profileSelection: profileModel,
+  });
+  assert.deepEqual(withProfile.configOverrides.modelSelection, profileModel);
+  assert.equal(withProfile.provenance, "resumePin");
+});
+
+test("readLatestSubagentModelOverrides reads live workflow role overrides from agents-state.json", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-live-subagent-overrides-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.equal(readLatestSubagentModelOverrides(root), undefined);
+
+  await mkdir(join(root, "v2"), { recursive: true });
+  await writeFile(
+    join(root, "v2", "agents-state.json"),
+    JSON.stringify({
+      builtInModelSelectionOverrides: {
+        Explore: { providerId: "fast-p", modelId: "fast-m" },
+      },
+      workflowRoleModelSelectionOverrides: {
+        review: { providerId: "rev-p", modelId: "rev-m", options: { reasoningLevel: "high" } },
+      },
+    }),
+    "utf8",
+  );
+  const loaded = readLatestSubagentModelOverrides(root);
+  assert.deepEqual(loaded?.builtInModelSelectionOverrides, {
+    Explore: { providerId: "fast-p", modelId: "fast-m" },
+  });
+  assert.deepEqual(loaded?.workflowRoleModelSelectionOverrides, {
+    review: { providerId: "rev-p", modelId: "rev-m", options: { reasoningLevel: "high" } },
+  });
 });

@@ -157,10 +157,13 @@ nul
 !/packages/web/test/onboarding-entry.test.mjs
 !/packages/web/test/mcp-version-probe.test.mjs
 !/packages/web/test/tooltip-and-window-blur-pause.test.mjs
+!/packages/web/test/workflow-role-and-model-routing.test.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
 !/packages/web/test/fixtures/tooltip-and-window-pause.html
 !/packages/web/test/fixtures/tooltip-and-window-pause.tsx
+!/packages/web/test/fixtures/workflow-role-and-model-routing.html
+!/packages/web/test/fixtures/workflow-role-and-model-routing.tsx
 !/packages/web/test/fixtures/prompt-trigger-panel-placement.html
 !/packages/web/test/fixtures/prompt-trigger-panel-placement.tsx
 !/packages/web/test/fixtures/sidebar-member-reuse-fixture.ts

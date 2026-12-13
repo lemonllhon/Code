@@ -40,7 +40,8 @@ const agents = [
   modelSelection: selection,
   ...agent,
 })) as AgentSummary[];
-const fixture = { agents, saves: [] as (ModelSelection | undefined)[] };
+const roleOverrides: Record<string, ModelSelection | undefined> = {};
+const fixture = { agents, roleOverrides, saves: [] as (ModelSelection | undefined)[] };
 Object.assign(window, { __subagentSpeedFixture: fixture });
 const view = {
   revision: 1,
@@ -68,12 +69,24 @@ const services = {
       agents: structuredClone(agents),
       userAgents: structuredClone(agents.filter((agent) => agent.source === "user")),
       pluginAgents: [],
+      workflowRoleModelOverrides: structuredClone(roleOverrides),
       diagnostics: [],
       capability: { userScopeAvailable: true, workspaceScopeAvailable: true },
     }),
     setBuiltInModelOverride: async ({ modelSelection }: { modelSelection?: ModelSelection }) => {
       agents[0]!.modelSelectionOverride = modelSelection;
       agents[0]!.modelSelection = modelSelection;
+      fixture.saves.push(modelSelection);
+    },
+    setWorkflowRoleModelOverride: async ({
+      role,
+      modelSelection,
+    }: {
+      role: string;
+      modelSelection?: ModelSelection;
+    }) => {
+      if (modelSelection) roleOverrides[role] = modelSelection;
+      else delete roleOverrides[role];
       fixture.saves.push(modelSelection);
     },
     updateAgent: async ({ config }: { config: Partial<AgentSummary> }) => {

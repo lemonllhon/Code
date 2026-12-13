@@ -67,7 +67,10 @@ export async function resolveAmendWorkflowInput(
   input: unknown,
   context: ToolInputResolutionContext,
 ): Promise<ToolInputResolutionResult> {
-  return withWorkflowAdvice(await resolveAmendWorkflowSource(stripWorkflowAdvice(input), context));
+  return withWorkflowAdvice(
+    await resolveAmendWorkflowSource(stripWorkflowAdvice(input), context),
+    context.modelCatalogPort,
+  );
 }
 
 async function resolveAmendWorkflowSource(

@@ -1,9 +1,4 @@
-// ============================================================
-// Dynamic Workflow Run 的启动执行体（submit 与 resume 的共享半身）
-// ============================================================
-// submit（新 runId）与 resume（既有 runId，引擎走
-// resume 分支）在「装配 driver → 跑 runWorkflowScript」这一段完全同构，抽到本文件共享：
-// 两条入口各自维护一份，迟早有一边忘记接事件 sequence 截取或 actor 重水化。
+// Dynamic Workflow Run 启动执行体（submit 与 resume 共享装配、sequence 截取与进度载荷派生）。
 //
 // 本文件持有三件事：
 //   1. journal sequence 截取（emit 侧拿到刚 append 的那条事件的 sequence）；
@@ -208,9 +203,10 @@ async function executeDynamicWorkflowRun(
             ...(launch?.sessionSelection === undefined
               ? {}
               : { sessionSelection: launch.sessionSelection }),
+            ...(recordedActorModels.overrides.length === 0
+              ? {}
+              : { actorModelOverrides: recordedActorModels.overrides }),
           }),
-          // 路由与载荷分开：事件必须落在**发起该 run 的**会话里，而 parentSessionId 是
-          // 判断"是不是那个会话"的唯一依据。
           parentSessionId === undefined ? {} : { parentSessionId },
         );
       } catch (error) {
@@ -400,16 +396,12 @@ export function toProgressPayload(input: {
    * concurrencyCeiling` 记下本 run 的自有上界，UI 的并发 chip 再取 min(共享 cap, 本 run 上界)。
    */
   concurrencyCeiling?: number;
-  /**
-   * 本 run 的子代理模型（规范 picker 串）；只在 `run-started` 上派生，且**只在设过时**在场。
-   * 与 `concurrencyCeiling` 不同，它不需要与任何默认值比对：
-   * 引擎压根不知道有这件事（模型面整个在宿主侧），所以缺席即「子代理跑在会话模型上」。
-   * 冷回放从同一条 `run-launched` 事件给出同一个键，两侧载荷因此逐字节相等。
-   */
+  /** 本 run 的子代理模型（规范 picker 串）；只在 `run-started` 上派生且设过才在场。 */
   subagentModel?: string;
   /** 启动时冻结的完整模型选择，包含速度。 */
   subagentSelection?: ModelSelection;
   sessionSelection?: ModelSelection;
+  actorModelOverrides?: import("@lcode/dynamic-workflow").WorkflowActorModelOverride[];
 }): DynamicWorkflowRunProgressPayload {
   const {
     event,
@@ -422,6 +414,7 @@ export function toProgressPayload(input: {
     subagentModel,
     subagentSelection,
     sessionSelection,
+    actorModelOverrides,
   } = input;
   const protocolEvent = toProtocolEvent(sequence, event);
   return {
@@ -452,6 +445,9 @@ export function toProgressPayload(input: {
               ...(subagentModel === undefined ? {} : { subagentModel }),
               ...(subagentSelection === undefined ? {} : { subagentSelection }),
               ...(sessionSelection === undefined ? {} : { sessionSelection }),
+              ...(actorModelOverrides === undefined || actorModelOverrides.length === 0
+                ? {}
+                : { actorModelOverrides }),
             }
           : protocolEvent.payload,
     ...(protocolEvent.truncated ? { truncated: true } : {}),

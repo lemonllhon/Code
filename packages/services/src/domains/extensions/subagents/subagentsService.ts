@@ -1,14 +1,13 @@
 /* eslint-disable max-lines */
 import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import {
+  WORKFLOW_ACTOR_ROLES,
   createAgentStateId,
   createPluginAgentStateId,
-  parsePluginSubagentModelSelectionOverrides,
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
   isRetiredZCodePluginId,
-  modelSelectionSchema,
   type AgentCreateParams,
   type AgentDeleteParams,
   type AgentDiagnostic,
@@ -20,13 +19,19 @@ import {
   type BuiltInSubagentModelOverrideParams,
   type BuiltInSubagentModelSelectionOverrides,
   type PluginSubagentModelOverrideParams,
-  type PluginSubagentModelSelectionOverrides,
+  type WorkflowRoleModelOverrideParams,
   type SubAgentConfig,
   type SubagentsListMode,
   type LCodeProvider,
 } from "@lcode/shared";
 import { normalizeSubagentModelSelection } from "./subagentModelSelection.js";
 import { serializeSubagentMarkdown, parseSubagentMarkdown } from "./subagentMarkdown.js";
+import {
+  isRecord,
+  readAgentStateFile,
+  writeAgentStateFile,
+  type AgentsStateFile,
+} from "./subagentStateFile.js";
 import {
   resolveSubagentStateFile,
   resolveUserHomeDir,
@@ -36,7 +41,6 @@ import {
   type SubagentStorageOptions,
 } from "./subagentStorage.js";
 import type { ISubagentsService } from "./subagents.js";
-import { atomicWriteText } from "#src/foundation/fs/atomicFileUtils.js";
 import {
   migrateUserSubagentMarkdown,
   migrateSubagentStateFile,
@@ -45,15 +49,7 @@ import {
 import { createServiceLogger } from "#src/foundation/logger/serviceLogger.js";
 
 const subagentLogger = createServiceLogger("subagents");
-
-interface AgentsStateFile {
-  builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
-  pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
-  disabledAgentIds: string[];
-  // 仅供旧版本回滚保留；新版存在选择字段后，禁止再从这两个字段恢复覆盖。
-  builtInModelOverrides?: unknown;
-  builtInThoughtLevelOverrides?: unknown;
-}
+const WORKFLOW_ROLE_SET = new Set<string>(WORKFLOW_ACTOR_ROLES);
 
 interface InstalledPluginsStateFile {
   plugins?: unknown;
@@ -139,14 +135,6 @@ function createBuiltInAgents(
   ];
 }
 
-function emptyAgentsState(): AgentsStateFile {
-  return {
-    builtInModelSelectionOverrides: {},
-    pluginAgentModelSelectionOverrides: {},
-    disabledAgentIds: [],
-  };
-}
-
 async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -154,44 +142,6 @@ async function exists(path: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-async function readAgentStateFile(options?: SubagentsServiceOptions): Promise<AgentsStateFile> {
-  await migrateSubagentStateFile(await resolveSubagentStateFile(options));
-  try {
-    const raw = await readFile(await resolveSubagentStateFile(options), "utf-8");
-    const parsed = JSON.parse(raw) as {
-      builtInModelSelectionOverrides?: unknown;
-      pluginAgentModelSelectionOverrides?: unknown;
-      builtInModelOverrides?: unknown;
-      builtInThoughtLevelOverrides?: unknown;
-      disabledAgentIds?: unknown;
-    };
-    const selections = normalizeBuiltInSelectionOverrides(parsed.builtInModelSelectionOverrides);
-    return {
-      ...parsed,
-      builtInModelSelectionOverrides: selections,
-      pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
-        parsed.pluginAgentModelSelectionOverrides,
-      ),
-      disabledAgentIds: Array.isArray(parsed.disabledAgentIds)
-        ? parsed.disabledAgentIds.filter(
-            (id): id is string => typeof id === "string" && id.trim().length > 0,
-          )
-        : [],
-    };
-  } catch {
-    return emptyAgentsState();
-  }
-}
-
-async function writeAgentStateFile(
-  next: AgentsStateFile,
-  options?: SubagentStorageOptions,
-): Promise<void> {
-  const stateFile = await resolveSubagentStateFile(options);
-  await mkdir(dirname(stateFile), { recursive: true });
-  await atomicWriteText(stateFile, JSON.stringify(next, null, 2));
 }
 
 async function discoverFileAgents(params: {
@@ -524,22 +474,6 @@ function applyPluginAgentOverrides(agent: AgentSummary, state: AgentsStateFile):
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function normalizeBuiltInSelectionOverrides(
-  structured: unknown,
-): BuiltInSubagentModelSelectionOverrides {
-  const result: BuiltInSubagentModelSelectionOverrides = {};
-  const structuredRecord = isRecord(structured) ? structured : {};
-  const generalPurpose = modelSelectionSchema.safeParse(structuredRecord["general-purpose"]).data;
-  const explore = modelSelectionSchema.safeParse(structuredRecord.Explore).data;
-  if (generalPurpose) result["general-purpose"] = generalPurpose;
-  if (explore) result.Explore = explore;
-  return result;
-}
-
 export function createSubagentsService(options?: SubagentsServiceOptions): ISubagentsService & {
   /** Host 启动 Agent 前的一次性存储导入，不暴露为 Renderer RPC。 */
   prepareRuntimeState(): Promise<void>;
@@ -624,6 +558,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
         agents,
         userAgents: agents.filter((agent) => agent.source === "user"),
         pluginAgents: attachEnabledState(pluginAgentDiscovery.profiles, state),
+        workflowRoleModelOverrides: state.workflowRoleModelSelectionOverrides,
         capability,
         diagnostics,
       };
@@ -684,6 +619,26 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
         else delete overrides[params.agentId];
         await writeAgentStateFile(
           { ...state, pluginAgentModelSelectionOverrides: overrides },
+          storageOptions,
+        );
+      };
+      const queued = writeQueue.then(runUpdate, runUpdate);
+      writeQueue = queued.catch(() => {});
+      await queued;
+    },
+
+    async setWorkflowRoleModelOverride(params: WorkflowRoleModelOverrideParams): Promise<void> {
+      if (!WORKFLOW_ROLE_SET.has(params.role)) {
+        throw new Error(`无效工作流角色: ${String(params.role)}`);
+      }
+      const runUpdate = async () => {
+        const state = await readAgentStateFile(storageOptions);
+        const overrides = { ...state.workflowRoleModelSelectionOverrides };
+        const selection = normalizeSubagentModelSelection(params.modelSelection);
+        if (selection) overrides[params.role] = selection;
+        else delete overrides[params.role];
+        await writeAgentStateFile(
+          { ...state, workflowRoleModelSelectionOverrides: overrides },
           storageOptions,
         );
       };

@@ -37,10 +37,11 @@ export type WorkflowRunSettingsModel =
   | { kind: "session" }
   | { kind: "model"; selection: ModelSelection };
 
-/** 表单的两项设置。`bound` 为 null 即「本 run 没有自己的界」（跑在本机上限上）。 */
+/** 表单的设置项。`bound` 为 null 即「本 run 没有自己的界」（跑在本机上限上）。 */
 export interface WorkflowRunSettingsDraft {
   model: WorkflowRunSettingsModel;
   bound: number | null;
+  clearActorOverrides?: boolean;
 }
 
 /** Apply 发出去的那部分载荷（workId 由宿主补）。 */
@@ -103,6 +104,7 @@ export function initialWorkflowRunSettingsDraft(run: WorkflowRunState): Workflow
   return {
     model: workflowRunSettingsModelOf(run.subagentModel, run.subagentSelection),
     bound: limit ?? workflowRunSettingsCeiling(run) ?? null,
+    clearActorOverrides: false,
   };
 }
 
@@ -131,6 +133,7 @@ export function workflowRunSettingsChange(
   const fromBound = normalizedBound(initial.bound, ceiling);
   const toBound = normalizedBound(draft.bound, ceiling);
   if (fromBound !== toBound) change.maxConcurrency = toBound;
+  if (draft.clearActorOverrides === true) change.actorModelOverrides = null;
   return Object.keys(change).length === 0 ? undefined : change;
 }
 

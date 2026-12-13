@@ -1,7 +1,13 @@
 import type { AnalysisCore, CoreSimpleSite, CoreTypes } from "./core.js";
 import { isActorSite } from "./core.js";
 import type { TaintOcc } from "./domain.js";
-import type { ActorSite, SiteEdge, SiteGraph, SiteNode } from "./types.js";
+import {
+  pickStaticActorPersonaMeta,
+  type ActorSite,
+  type SiteEdge,
+  type SiteGraph,
+  type SiteNode,
+} from "./types.js";
 
 /**
  * The site-graph projection: graph assembly and edge emission over the
@@ -154,6 +160,7 @@ export function projectSiteGraph(core: AnalysisCore): SiteGraph {
     loc: actor.loc,
     ...(actor.name === undefined ? {} : { name: actor.name }),
     ...(actor.namePattern === undefined ? {} : { namePattern: actor.namePattern }),
+    ...pickStaticActorPersonaMeta(actor),
     ...(actor.within === undefined ? {} : { within: actor.within }),
   }));
 

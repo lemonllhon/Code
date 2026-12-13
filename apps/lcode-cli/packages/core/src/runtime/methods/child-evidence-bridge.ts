@@ -26,6 +26,13 @@ export function getBuiltInSubagentModelOverrides(
   return this.config.subagents?.builtInModelSelectionOverrides;
 }
 
+/** 返回工作流职责角色默认模型覆盖表。 */
+export function getWorkflowRoleModelOverrides(
+  this: AgentRuntimeInternal,
+): import("@lcode/shared").WorkflowRoleModelSelectionOverrides | undefined {
+  return this.config.subagents?.workflowRoleModelSelectionOverrides;
+}
+
 /**
  * 提取本 runtime 的有界只读文件观察摘要。
  * 普通子代理与动态工作流 actor 共用此单一路径，避免跨包访问私有 workspaceReadStates。
@@ -86,6 +93,11 @@ export function installChildEvidenceBridgeMethods(target: { prototype: object })
     getBuiltInSubagentModelOverrides: {
       configurable: true,
       value: getBuiltInSubagentModelOverrides,
+      writable: true,
+    },
+    getWorkflowRoleModelOverrides: {
+      configurable: true,
+      value: getWorkflowRoleModelOverrides,
       writable: true,
     },
     extractObservedFiles: { configurable: true, value: extractObservedFiles, writable: true },

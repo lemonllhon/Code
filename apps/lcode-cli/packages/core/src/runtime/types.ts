@@ -159,6 +159,7 @@ export interface AgentRuntimeConfig {
     outputRootDir?: string;
     profiles?: readonly AgentProfile[];
     builtInModelSelectionOverrides?: Partial<Record<"general-purpose" | "Explore", ModelSelection>>;
+    workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
   };
   toolAllowlist?: readonly string[];
   toolDisallowlist?: readonly string[];

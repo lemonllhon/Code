@@ -109,22 +109,17 @@ subagent contract — citing `path:line`, never reporting a check it did not run
 plainly what it could not do, escalating instead of faking — so write the role and the
 standard of judgement, and leave those rules out; they are already there.
 
-`AgentPersona` also exposes first-class runtime controls shared with ordinary `Agent` subagents:
+`AgentPersona` also exposes first-class runtime controls shared with ordinary `Agent` subagents, all declared at `agent()` creation time and frozen for that actor's lifetime (there is no per-`ask()` override):
 
-- `profile?: string` — reuse a registered `AgentProfile` (e.g. `"Explore"`, `"general-purpose"`, or project/plugin profiles).
+- `profile?: string` — reuse a registered `AgentProfile` (e.g. `"Explore"`, `"general-purpose"`, or project/user/plugin profiles), inheriting its tool allow/disallow lists, memory/instruction policy, and configured default model unless overridden.
 - `readOnly?: boolean` — runtime-enforced read-only tool policy (strips `Edit`, `Write`, `NotebookEdit` and switches the actor contract to read-only). Use for reviewers, investigators, planners, and summarizers.
 - `writablePaths?: string[]` — restrict parallel implementers to disjoint workspace files/directories; out-of-scope edits are blocked before acquiring workspace write locks.
-- `role?: "implement" | "review" | "investigate" | "plan" | "summarize"` — attach deterministic engineering/review/summary policy mixins without repeating prose boilerplate.
+- `role?: "implement" | "review" | "investigate" | "plan" | "summarize"` — attach deterministic engineering/review/summary policy mixins (and honour any user-configured default model for that workflow role) without repeating prose boilerplate.
+- `model?: { providerId: string; modelId: string; options?: { reasoningLevel?: string; speed?: string } }` — pin a specific actor to a host model when the user explicitly asks for heterogeneous per-actor models (discover valid `providerId`/`modelId` pairs with `ListModels` first; never guess provider or model IDs). When the user asks to run *all* workflow subagents on one model, pass top-level `subagent_model` to `CreateWorkflow` instead, and leave `persona.model` unset so actors inherit the run/role/profile/session baseline cleanly.
 
 When the parent session or earlier `Agent` subagents have already inspected key files, pass `investigation_seed` to `CreateWorkflow` so actors receive a bounded read-only background seed without re-discovering the same context. For recurring review/implementation/investigation flows, check `ListSavedWorkflows` first to reuse project/global definitions or built-in plugin templates (`review-diff`, `plan-implement-verify`, `deep-investigate`) via `CreateWorkflow({ path, args })`.
 
-Every subagent
-has the same tools — reading, searching, editing, running commands — and runs on the
-session's model; there is no per-subagent tool profile or model choice. What a subagent may
-do with its tools is said in the ask: a reviewer that must not touch the code is told "do not
-edit any file", a judge of a string is handed the string and told to judge it as given. A
-subagent asked to run a check runs it; one told not to edit does not. None of this can
-change after `agent()` — there is no per-task override.
+By default (when `profile`, `readOnly`, `writablePaths`, and `model` are omitted), a subagent shares the session's workspace tools and runs on the effective run/role/session model. Pair runtime controls (`readOnly`, `writablePaths`, `role`) with clear task boundaries in each `ask()`: tell a judge of a string to judge it as given, and tell a verifier which deciding check to run.
 
 **Loops.** Bound every loop with a round cap, and carry the feedback forward:
 

@@ -67,6 +67,7 @@ export interface LCodeAppWorkflow {
     name: string;
     scope?: "project" | "global";
     args?: Record<string, unknown>;
+    subagentSelection?: import("@lcode/shared").ModelSelection;
   }): Promise<StartSavedWorkflowRunResult>;
   /**
    * GUI「配置」改一个 run 的子代理模型与并发上界：以同一份脚本修订出新 run，不经模型轮、不开确认窗。可选能力：端口

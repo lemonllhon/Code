@@ -82,6 +82,12 @@ export function replayRunProgressFromEvents(
     launched?.type === "run-launched" && launched.sessionSelection !== undefined
       ? { sessionSelection: launched.sessionSelection }
       : {};
+  const actorModelOverrides =
+    launched?.type === "run-launched" &&
+    launched.actorModelOverrides !== undefined &&
+    launched.actorModelOverrides.length > 0
+      ? { actorModelOverrides: launched.actorModelOverrides }
+      : {};
   const terminal = TERMINAL_RUN_STATUSES.has(row.status);
   const last = stored.at(-1);
   // 只替换**尾部**的结算：resume 过的 run 中途还躺着上一世的 `run-settled`，那是真实历史，
@@ -100,6 +106,7 @@ export function replayRunProgressFromEvents(
       ...subagentModel,
       ...subagentSelection,
       ...sessionSelection,
+      ...actorModelOverrides,
       concurrencyCeiling,
     }),
   );
@@ -127,6 +134,7 @@ export function replayRunProgressFromEvents(
       ...subagentModel,
       ...subagentSelection,
       ...sessionSelection,
+      ...actorModelOverrides,
       concurrencyCeiling,
     }),
   );

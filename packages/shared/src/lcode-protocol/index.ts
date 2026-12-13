@@ -239,6 +239,7 @@ export const lcodeNodeReplImageToolResultDisplaySchema = z
 // 字面量（head）与最后一个洞之后的字面量（tail）。至少一个在场，两者都已 trim 且含实义字符。
 // Bug 修复：这两个字段随 0a8b059f40 落进 contracts 与 v4 镜像，v3 这份漏改——.strict()
 // 之下带插值名的工作流会让整个 display 验证失败、图整块消失，所以这里必须与 v4 逐字段对齐。
+import { workflowLanePersonaDisplayFields } from "../lcode-protocol-v4/create-workflow-display.js";
 const lcodeWorkflowNamePatternSchema = z
   .object({
     head: z.string().min(1).max(128).optional(),
@@ -291,6 +292,7 @@ const lcodeCreateWorkflowCausalityGraphDisplaySchema = z
             namePattern: lcodeWorkflowNamePatternSchema.optional(),
             line: z.number().int().positive().optional(),
             column: z.number().int().positive().optional(),
+            ...workflowLanePersonaDisplayFields,
           })
           .strict(),
       )

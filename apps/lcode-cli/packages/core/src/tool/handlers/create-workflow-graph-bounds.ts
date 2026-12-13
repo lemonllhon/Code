@@ -22,10 +22,13 @@ import {
   CREATE_WORKFLOW_GRAPH_MAX_PHASE_EDGES,
   CREATE_WORKFLOW_GRAPH_MAX_PHASES,
   CREATE_WORKFLOW_GRAPH_MAX_STEPS,
+  CREATE_WORKFLOW_LANE_MAX_META_CHARS,
+  CREATE_WORKFLOW_LANE_MAX_OPTION_CHARS,
   type CreateWorkflowCausalityGraph,
   type CreateWorkflowEdge,
   type CreateWorkflowHandoff,
   type CreateWorkflowLane,
+  type CreateWorkflowLaneScriptModel,
   type CreateWorkflowNamePattern,
   type CreateWorkflowParticipant,
   type CreateWorkflowPhase,
@@ -193,11 +196,19 @@ export function boundCausalityGraph(
       ? boundGraphText(lane.name, CREATE_WORKFLOW_GRAPH_MAX_NAME_CHARS)
       : undefined;
     const namePattern = boundNamePattern(lane.namePattern);
+    const profile = lane.profile
+      ? boundGraphText(lane.profile, CREATE_WORKFLOW_LANE_MAX_META_CHARS)
+      : undefined;
+    const scriptModel = boundLaneScriptModel(lane.scriptModel);
     return {
       id: boundGraphText(lane.id, CREATE_WORKFLOW_GRAPH_MAX_ID_CHARS),
       ...(name === undefined ? {} : { name }),
       ...(namePattern === undefined ? {} : { namePattern }),
       ...(lane.loc === undefined ? {} : { line: lane.loc.line, column: lane.loc.column }),
+      ...(profile ? { profile } : {}),
+      ...(lane.role === undefined ? {} : { role: lane.role }),
+      ...(lane.readOnly === undefined ? {} : { readOnly: lane.readOnly }),
+      ...(scriptModel === undefined ? {} : { scriptModel }),
     };
   });
 
@@ -284,5 +295,26 @@ function boundNamePattern(
   return {
     ...(head === "" ? {} : { head }),
     ...(tail === "" ? {} : { tail }),
+  };
+}
+
+function boundLaneScriptModel(
+  model: CausalityGraph["lanes"][number]["scriptModel"],
+): CreateWorkflowLaneScriptModel | undefined {
+  if (model === undefined) return undefined;
+  const providerId = boundGraphText(model.providerId, CREATE_WORKFLOW_LANE_MAX_META_CHARS);
+  const modelId = boundGraphText(model.modelId, CREATE_WORKFLOW_LANE_MAX_META_CHARS);
+  if (providerId === "" || modelId === "") return undefined;
+  const reasoningLevel = model.reasoningLevel
+    ? boundGraphText(model.reasoningLevel, CREATE_WORKFLOW_LANE_MAX_OPTION_CHARS)
+    : "";
+  const speed = model.speed
+    ? boundGraphText(model.speed, CREATE_WORKFLOW_LANE_MAX_OPTION_CHARS)
+    : "";
+  return {
+    providerId,
+    modelId,
+    ...(reasoningLevel === "" ? {} : { reasoningLevel }),
+    ...(speed === "" ? {} : { speed }),
   };
 }

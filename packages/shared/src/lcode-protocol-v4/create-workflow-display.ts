@@ -34,6 +34,22 @@ const workflowEdgeSchema = z
   })
   .strict();
 
+export const workflowLaneScriptModelSchema = z
+  .object({
+    providerId: z.string().min(1).max(128),
+    modelId: z.string().min(1).max(128),
+    reasoningLevel: z.string().min(1).max(64).optional(),
+    speed: z.string().min(1).max(64).optional(),
+  })
+  .strict();
+
+export const workflowLanePersonaDisplayFields = {
+  profile: z.string().min(1).max(128).optional(),
+  role: z.enum(["implement", "review", "investigate", "plan", "summarize"]).optional(),
+  readOnly: z.boolean().optional(),
+  scriptModel: workflowLaneScriptModelSchema.optional(),
+} as const;
+
 const toolCallCreateWorkflowCausalityGraphSchema = z
   .object({
     steps: z
@@ -70,6 +86,7 @@ const toolCallCreateWorkflowCausalityGraphSchema = z
             namePattern: namePatternSchema.optional(),
             line: z.number().int().positive().optional(),
             column: z.number().int().positive().optional(),
+            ...workflowLanePersonaDisplayFields,
           })
           .strict(),
       )

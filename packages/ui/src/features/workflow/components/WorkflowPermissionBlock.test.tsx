@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 import { workflowScriptFingerprint } from "@lcode/shared/lcode-protocol-v4";
 import { LCodeIntlProvider } from "@/shared/i18n/IntlProvider.js";
 import { WorkflowOrchestrationAdvice } from "@/features/workflow/timeline/WorkflowOrchestrationAdvice.js";
+import { TOOL_OPTIONS } from "@/features/settings/plugins-mcp/subagentOptions.js";
+import { WorkflowRunActorOverridesField } from "@/features/workflow/timeline/WorkflowRunActorOverridesField.js";
 
 const script = 'phase("Read");\nawait agent("Reader").ask("read");\nreturn "done";';
 const advice = {
@@ -53,4 +55,22 @@ test("missing, mismatched or malformed advice never leaks into confirmation", ()
   ]) {
     assert.doesNotMatch(render(raw), /workflow-orchestration-advice/);
   }
+});
+
+test("subagent custom tool options include LSP and NotebookEdit, and run actor override notice renders cleanly", () => {
+  assert.ok(TOOL_OPTIONS.includes("LSP"));
+  assert.ok(TOOL_OPTIONS.includes("NotebookEdit"));
+
+  const noticeHtml = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <WorkflowRunActorOverridesField
+        checked={false}
+        count={2}
+        disabled={false}
+        onCheckedChange={() => undefined}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.match(noticeHtml, /2 个子代理存在单独模型覆盖/);
+  assert.match(noticeHtml, /清除单独子代理模型覆盖/);
 });

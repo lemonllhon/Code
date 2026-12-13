@@ -11,6 +11,33 @@ export type BuiltInSubagentModelSelectionOverrides = Partial<
   Record<BuiltInSubagentName, ModelSelection>
 >;
 
+export const WORKFLOW_ACTOR_ROLES = [
+  "investigate",
+  "plan",
+  "implement",
+  "review",
+  "summarize",
+] as const;
+
+export type WorkflowActorRole = (typeof WORKFLOW_ACTOR_ROLES)[number];
+
+export type WorkflowRoleModelSelectionOverrides = Partial<
+  Record<WorkflowActorRole, ModelSelection>
+>;
+
+export function parseWorkflowRoleModelSelectionOverrides(
+  value: unknown,
+): WorkflowRoleModelSelectionOverrides {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const record = value as Record<string, unknown>;
+  const result: WorkflowRoleModelSelectionOverrides = {};
+  for (const role of WORKFLOW_ACTOR_ROLES) {
+    const parsed = modelSelectionSchema.safeParse(record[role]);
+    if (parsed.success) result[role] = parsed.data;
+  }
+  return result;
+}
+
 export type PluginSubagentModelSelectionOverrides = Readonly<Record<string, ModelSelection>>;
 
 /** 正式 reader 只接受结构化覆盖，不在读取时解释旧双 map 或重新匹配 Provider。 */
@@ -83,6 +110,7 @@ export interface AgentsListResult {
   agents: AgentSummary[];
   userAgents: AgentSummary[];
   pluginAgents: AgentSummary[];
+  workflowRoleModelOverrides?: WorkflowRoleModelSelectionOverrides;
   capability: AgentsCapability;
   diagnostics?: AgentDiagnostic[];
 }
@@ -137,6 +165,11 @@ export interface BuiltInSubagentModelOverrideParams {
 
 export interface PluginSubagentModelOverrideParams {
   agentId: string;
+  modelSelection?: ModelSelection;
+}
+
+export interface WorkflowRoleModelOverrideParams {
+  role: WorkflowActorRole;
   modelSelection?: ModelSelection;
 }
 

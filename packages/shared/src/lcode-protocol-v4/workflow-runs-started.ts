@@ -9,7 +9,21 @@
 import { reduceRunStartedConcurrency } from "./workflow-runs-concurrency.js";
 import { modelSelectionSchema } from "../domains/providers/model-selection.js";
 import { readRunIdField } from "./workflow-runs-lineage.js";
+import {
+  workflowActorModelOverrideSchema,
+  type WorkflowActorModelOverride,
+} from "./workflow-run-settings-command.js";
 import { WORKFLOW_RUNS_LIMITS, type WorkflowRunState } from "./workflow-runs.js";
+
+function readActorModelOverrides(value: unknown): WorkflowActorModelOverride[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const parsed: WorkflowActorModelOverride[] = [];
+  for (const item of value.slice(0, WORKFLOW_RUNS_LIMITS.maxActors)) {
+    const result = workflowActorModelOverrideSchema.safeParse(item);
+    if (result.success) parsed.push(result.data);
+  }
+  return parsed;
+}
 
 /**
  * 载荷上的子代理模型（规范串 `providerId/modelId[$reasoningLevel]`）。
@@ -65,13 +79,23 @@ export function reduceRunStarted(
     : rebased.subagentSelection;
   const parsedSession = modelSelectionSchema.safeParse(payload.sessionSelection);
   const sessionSelection = parsedSession.success ? parsedSession.data : rebased.sessionSelection;
+  const parsedOverrides = readActorModelOverrides(payload.actorModelOverrides);
+  const actorModelOverrides =
+    parsedOverrides === undefined
+      ? rebased.actorModelOverrides
+      : parsedOverrides.length === 0
+        ? undefined
+        : parsedOverrides;
+  const { actorModelOverrides: _staleOverrides, ...rebasedWithoutOverrides } = rebased;
+  void _staleOverrides;
   return reduceRunStartedConcurrency(
     {
-      ...rebased,
+      ...rebasedWithoutOverrides,
       ...(resumedFrom === undefined ? {} : { resumedFrom }),
       ...(subagentModel === undefined ? {} : { subagentModel }),
       ...(subagentSelection === undefined ? {} : { subagentSelection }),
       ...(sessionSelection === undefined ? {} : { sessionSelection }),
+      ...(actorModelOverrides === undefined ? {} : { actorModelOverrides }),
       status: "running",
       usage: { spentTokens: 0, nodesUsed: 0 },
     },

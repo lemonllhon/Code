@@ -11,9 +11,11 @@ import {
   createAgentStateId,
   createPluginAgentStateId,
   parsePluginSubagentModelSelectionOverrides,
+  parseWorkflowRoleModelSelectionOverrides,
   modelSelectionSchema,
   type BuiltInSubagentModelSelectionOverrides,
   type PluginSubagentModelSelectionOverrides,
+  type WorkflowRoleModelSelectionOverrides,
 } from "@lcode/shared";
 
 interface LoadLCodeAgentProfilesInput {
@@ -25,6 +27,7 @@ interface LoadLCodeAgentProfilesInput {
 interface LoadLCodeAgentProfilesResult {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
+  workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
   diagnostics: AgentProfileParseDiagnostic[];
   profiles: AgentProfile[];
 }
@@ -106,6 +109,7 @@ export async function loadLCodeAgentProfiles(
   return {
     builtInModelSelectionOverrides: agentState.builtInModelSelectionOverrides,
     pluginAgentModelSelectionOverrides: agentState.pluginAgentModelSelectionOverrides,
+    workflowRoleModelSelectionOverrides: agentState.workflowRoleModelSelectionOverrides,
     diagnostics,
     profiles,
   };
@@ -182,6 +186,7 @@ export function loadPluginAgentProfiles(
   return {
     builtInModelSelectionOverrides: {},
     pluginAgentModelSelectionOverrides: {},
+    workflowRoleModelSelectionOverrides: {},
     diagnostics,
     profiles,
   };
@@ -255,6 +260,7 @@ function countBareProfileNames(
 function readAgentState(storageRoot: string): {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
+  workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
   disabledAgentIds: Set<string>;
 } {
   try {
@@ -262,6 +268,7 @@ function readAgentState(storageRoot: string): {
     const parsed = JSON.parse(raw) as {
       builtInModelSelectionOverrides?: unknown;
       pluginAgentModelSelectionOverrides?: unknown;
+      workflowRoleModelSelectionOverrides?: unknown;
       disabledAgentIds?: unknown;
     };
     return {
@@ -270,6 +277,9 @@ function readAgentState(storageRoot: string): {
       ),
       builtInModelSelectionOverrides: normalizeBuiltInSelectionOverrides(
         parsed.builtInModelSelectionOverrides,
+      ),
+      workflowRoleModelSelectionOverrides: parseWorkflowRoleModelSelectionOverrides(
+        parsed.workflowRoleModelSelectionOverrides,
       ),
       disabledAgentIds: new Set(
         Array.isArray(parsed.disabledAgentIds)
@@ -283,8 +293,33 @@ function readAgentState(storageRoot: string): {
     return {
       builtInModelSelectionOverrides: {},
       pluginAgentModelSelectionOverrides: {},
+      workflowRoleModelSelectionOverrides: {},
       disabledAgentIds: new Set(),
     };
+  }
+}
+
+/**
+ * 读取磁盘上最新的 `v2/agents-state.json` 模型覆盖快照（文件不存在或不可读时返回 undefined，
+ * 以便调用方回退启动期/测试内存注入值；文件存在时以磁盘权威文件为准，支持设置页修改或重置立即生效）。
+ */
+export function readLatestSubagentModelOverrides(storageRoot: string | undefined):
+  | {
+      builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
+      workflowRoleModelSelectionOverrides: WorkflowRoleModelSelectionOverrides;
+    }
+  | undefined {
+  if (!storageRoot) return undefined;
+  const statePath = join(storageRoot, "v2", "agents-state.json");
+  if (!existsSync(statePath)) return undefined;
+  try {
+    const state = readAgentState(storageRoot);
+    return {
+      builtInModelSelectionOverrides: state.builtInModelSelectionOverrides,
+      workflowRoleModelSelectionOverrides: state.workflowRoleModelSelectionOverrides,
+    };
+  } catch {
+    return undefined;
   }
 }
 

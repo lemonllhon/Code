@@ -40,6 +40,7 @@ export function resolveAppRuntimeConfig(input: {
   persistedMode?: CollaborationMode;
   builtInMcpServers?: Record<string, McpServerConfig>;
   builtInSubagentModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
+  workflowRoleModelSelectionOverrides?: import("@lcode/shared").WorkflowRoleModelSelectionOverrides;
   pluginHooks?: Partial<Record<HookEventName, HookMatcherConfig[]>>;
   pluginMcpServers?: Record<string, McpServerConfig>;
   pluginRuntimeFeatures?: AgentRuntimeConfig["runtimeFeatures"];
@@ -132,6 +133,8 @@ export function resolveAppRuntimeConfig(input: {
   );
   const runtimeBuiltInModelSelectionOverrides =
     options.runtimeConfig?.subagents?.builtInModelSelectionOverrides ?? {};
+  const runtimeWorkflowRoleModelSelectionOverrides =
+    options.runtimeConfig?.subagents?.workflowRoleModelSelectionOverrides ?? {};
   const runtimeConfig: AgentRuntimeConfig = {
     ...options.runtimeConfig,
     bashTimeoutPolicy:
@@ -190,6 +193,10 @@ export function resolveAppRuntimeConfig(input: {
       builtInModelSelectionOverrides: {
         ...input.builtInSubagentModelSelectionOverrides,
         ...runtimeBuiltInModelSelectionOverrides,
+      },
+      workflowRoleModelSelectionOverrides: {
+        ...input.workflowRoleModelSelectionOverrides,
+        ...runtimeWorkflowRoleModelSelectionOverrides,
       },
       profiles: [...(options.runtimeConfig?.subagents?.profiles ?? []), ...subagentProfiles],
     },

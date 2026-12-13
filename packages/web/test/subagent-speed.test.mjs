@@ -32,6 +32,9 @@ for (const width of [1280, 390]) {
         "priority",
       );
       await row("fixture-agent").click();
+      await form.waitFor({ state: "visible" });
+      assert.equal(await form.getByText("LSP", { exact: true }).count(), 1);
+      assert.equal(await form.getByText("NotebookEdit", { exact: true }).count(), 1);
       await form.getByTestId("chat-model-select-trigger").click();
       if (width === 1280) await page.locator('[data-model-provider-key][role="menuitem"]').hover();
       await page.getByText("second-model", { exact: true }).click();
@@ -39,6 +42,15 @@ for (const width of [1280, 390]) {
       await form.waitFor({ state: "detached" });
       assert.deepEqual(
         await page.evaluate(() => window.__subagentSpeedFixture.agents[1].modelSelection),
+        { providerId: "fixture", modelId: "second-model", options: { reasoningLevel: "high" } },
+      );
+
+      await page.getByTestId("workflow-role-model-trigger-review").click();
+      if (width === 1280) await page.locator('[data-model-provider-key][role="menuitem"]').hover();
+      await page.getByTestId("chat-model-select-item-custom:fixture:second-model").click();
+      await page.waitForFunction(() => Boolean(window.__subagentSpeedFixture.roleOverrides.review));
+      assert.deepEqual(
+        await page.evaluate(() => window.__subagentSpeedFixture.roleOverrides.review),
         { providerId: "fixture", modelId: "second-model", options: { reasoningLevel: "high" } },
       );
       assert.equal(

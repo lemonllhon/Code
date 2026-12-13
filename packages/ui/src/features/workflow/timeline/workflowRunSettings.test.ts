@@ -83,3 +83,17 @@ test("workflow model picker lists models across configured suppliers", () => {
     ["model-a", "model-b"],
   );
 });
+
+test("clearing individual actor model overrides emits actorModelOverrides: null even without global model change", () => {
+  const initial = initialWorkflowRunSettingsDraft({
+    ...run,
+    actorModelOverrides: [
+      { siteId: "actor#1", selection: { providerId: "provider-b", modelId: "model-b" } },
+    ],
+  });
+  assert.equal(workflowRunSettingsChange(initial, initial, undefined), undefined);
+  assert.deepEqual(
+    workflowRunSettingsChange(initial, { ...initial, clearActorOverrides: true }, undefined),
+    { actorModelOverrides: null },
+  );
+});

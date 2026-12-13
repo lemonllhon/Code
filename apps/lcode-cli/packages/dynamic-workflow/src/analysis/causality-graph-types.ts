@@ -1,6 +1,6 @@
 import type { RegionKind } from "./constants.js";
 import type { OrderKind } from "./causality-reduce.js";
-import type { SiteLoc, NamePattern } from "./types.js";
+import type { SiteLoc, NamePattern, StaticActorPersonaMeta } from "./types.js";
 
 // causality-graph.ts 顶到 oxlint max-lines 上限（400 行），把因果图的公开类型
 // （Step / Region / OrderEdge / Lane / Phase / CausalityGraph 与三个 lane 常量）和内部的
@@ -82,7 +82,7 @@ export interface OrderEdge {
   exact?: boolean;
 }
 
-export interface Lane {
+export interface Lane extends StaticActorPersonaMeta {
   id: string;
   /** The author's verbatim word, when `agent()` was given a literal. Never a reconstruction. */
   name?: string;

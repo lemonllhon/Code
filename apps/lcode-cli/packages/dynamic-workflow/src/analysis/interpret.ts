@@ -5,6 +5,7 @@ import { provisionalFanoutId, type TaintFacts, type TaintOcc } from "./domain.js
 import { computeArtifactTypes, type ArtifactTypes } from "./artifact-types.js";
 import { Evaluator } from "./taint.js";
 import { traceOrder, type OrderTrace } from "./causality-order.js";
+import { extractActorPersonaMeta } from "./actor-persona-meta.js";
 import { literalCardinality } from "./fanout-cardinality.js";
 import type { ApplicationVia } from "./state.js";
 import type {
@@ -140,18 +141,19 @@ function mintCore(
     order: site.order,
     ...withinOf(site.call),
   });
+  const checker = workflow.program.getTypeChecker();
   const actors: CoreActorSite[] = table.actors.map((site) => ({
     id: site.id,
     loc: site.loc,
     ...(site.name === undefined ? {} : { name: site.name }),
     ...(site.namePattern === undefined ? {} : { namePattern: site.namePattern }),
+    ...extractActorPersonaMeta(site.call, checker),
     order: site.order,
     ...withinOf(site.call),
   }));
   // A fan-out's own containment is anchored at its iterated expression, which sits
   // outside its own body — so a candidate never reports itself, only an enclosing one.
   const candByOrder = new Map(table.iterations.map((cand) => [cand.order, cand]));
-  const checker = workflow.program.getTypeChecker();
   const fanouts: CoreFanoutSite[] = facts.promoted.map((fanout) => {
     const cand = candByOrder.get(fanout.order);
     // 字面量基数也是铸造期的事：它要看被迭代表达式的 AST 与绑定，投影只读一个数。

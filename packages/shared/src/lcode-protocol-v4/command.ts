@@ -229,17 +229,13 @@ export const commandPayloadSchemas = {
       attachments: z.array(workflowImageAttachmentRefSchema).max(8).optional(),
     })
     .strict(),
-  // startSavedWorkflow：中枢「运行」不再合成
-  // 对话文案，直接请 agent 在新会话里启动已保存工作流。与 cancelBackgroundWork / resumeWorkflowRun
-  // 同类：不携 baseRevision（workflowRuns 面免 revision，假 CAS 失败只会误伤）。name 由 agent 从
-  // 解析结果填（不变式 6），命令不收 name 覆盖。
-  // 拒绝以 fault.command.savedWorkflowStartRejected.<reason> 回 ACK（词表见下方
-  // savedWorkflowStartRejectionReasonSchema）；能力缺席（无 dwf 端口）→ V4CapabilityUnsupportedError
-  // （与 resumeWorkflowRun 同一条错误）。
+  // startSavedWorkflow：中枢「运行」直接请 agent 在新会话里启动已保存工作流（免 baseRevision）。
+  // 拒绝以 fault.command.savedWorkflowStartRejected.<reason> 回 ACK；无 dwf 端口 → V4CapabilityUnsupportedError。
   startSavedWorkflow: z.object({
     name: z.string().min(1),
     scope: z.enum(["project", "global"]).optional(),
     args: z.record(z.string(), z.unknown()).optional(),
+    subagentSelection: modelSelectionSchema.optional(),
   }),
   // amendWorkflowRunSettings：run 卡 / 详情页的「配置」直接请 agent 以新设置修订 run，不经模型轮。载荷、结果与拒绝
   // 词表见 workflow-run-settings-command.ts；能力缺席 → V4CapabilityUnsupportedError。
@@ -269,6 +265,7 @@ export const savedWorkflowStartRejectionReasonSchema = z.enum([
   "invalid_name",
   "not_found",
   "invalid_args",
+  "model_unavailable",
   "compile_failed",
   "session_busy",
   "start_failed",

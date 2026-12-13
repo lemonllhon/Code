@@ -143,6 +143,8 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
       pluginRuntimeFeatures,
       builtInSubagentModelSelectionOverrides:
         lcodeSubagentProfileOutcome.builtInModelSelectionOverrides,
+      workflowRoleModelSelectionOverrides:
+        lcodeSubagentProfileOutcome.workflowRoleModelSelectionOverrides,
       subagentOutputRootDir: join(cliStorageRoot, "agents"),
       subagentProfiles,
       storageRoot,

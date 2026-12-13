@@ -3,8 +3,10 @@ import {
   workflowScriptFingerprint,
   type WorkflowOrchestrationAdvice,
 } from "@lcode/shared/lcode-protocol-v4";
+import type { ModelCatalogPort } from "@lcode/contracts";
 import type { AnalyzeResult } from "@lcode/dynamic-workflow";
-import type { ToolInputResolutionResult } from "../types.js";
+import type { ToolHandlerFailure, ToolInputResolutionResult } from "../types.js";
+import { resolveModelReference } from "./model-reference.js";
 import { analyzeScript } from "./workflow-script-analysis.js";
 import type { WorkflowScriptLocation } from "./workflow-script-notes.js";
 
@@ -29,15 +31,50 @@ export function stripWorkflowAdvice(input: unknown): unknown {
   return rest;
 }
 
+/**
+ * 确认窗与直接启动之前校验脚本内静态字面量 `persona.model`。
+ * 宿主未挂载 `ModelCatalogPort`（纯类型检查或离线单测）时跳过；挂载后若脚本硬编码了不存在、
+ * 已禁用或思考档位非法的模型，在开窗与建 Run 前直接拦截并给出候选目录。
+ */
+export function validateStaticScriptActorModels(
+  analysis: AnalyzeResult,
+  catalog?: ModelCatalogPort,
+): string | undefined {
+  if (catalog === undefined || analysis.causality === undefined) return undefined;
+  const entries = catalog.listModels();
+  for (const lane of analysis.causality.lanes) {
+    const model = lane.scriptModel;
+    if (model === undefined) continue;
+    const reference =
+      model.reasoningLevel === undefined
+        ? `${model.providerId}/${model.modelId}`
+        : `${model.providerId}/${model.modelId}$${model.reasoningLevel}`;
+    const resolution = resolveModelReference(reference, entries);
+    if (!resolution.ok) {
+      const actorLabel = lane.name ? `'${lane.name}' (${lane.id})` : lane.id;
+      return `Actor ${actorLabel} declares an unavailable persona.model '${reference}': ${resolution.message}`;
+    }
+  }
+  return undefined;
+}
+
 /** The raw-input approval channel is forward-compatible; the legacy display kind is frozen. */
-export function withWorkflowAdvice(resolved: ToolInputResolutionResult): ToolInputResolutionResult {
+export function withWorkflowAdvice(
+  resolved: ToolInputResolutionResult,
+  catalog?: ModelCatalogPort,
+): ToolInputResolutionResult {
   if (!resolved.result) return resolved;
   const input = stripWorkflowAdvice(resolved.input);
   if (typeof input !== "object" || input === null || Array.isArray(input))
     return { ...resolved, input };
   const script = (input as Record<string, unknown>).script;
   if (typeof script !== "string") return { ...resolved, input };
-  const items = workflowAdviceOfAnalysis(analyzeScript(script));
+  const analysis = analyzeScript(script);
+  const modelError = validateStaticScriptActorModels(analysis, catalog);
+  if (modelError !== undefined) {
+    return { result: false, errorCode: 400, message: modelError } satisfies ToolHandlerFailure;
+  }
+  const items = workflowAdviceOfAnalysis(analysis);
   if (items.length === 0) return { ...resolved, input };
   return {
     ...resolved,

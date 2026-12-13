@@ -233,3 +233,9 @@ sequenceDiagram
 | U08  | 并发普通 `Agent` 批处理波次                                                                                                         | `SubagentSpawned` 携带相同 `waveId`；V4 `ProductProjection` 在 `desktop-continuous` 与 `web-remote-replayable`（冷恢复）下产出一致 `SubagentRow.waveId`。                                                                                                                                              |
 | U09  | UI `agentWaveGroup` 归并与交互                                                                                                      | 同波次 ≥2 子代理归并为 `ConversationAgentWaveGroup` 且携带 `.wf-motion` 与 `data-conversation-selectable="true"`；展开态无重复 `data-row-id` / `TID_V4_ROW` / `TID_V4_SUBAGENT_OPEN_SIDE_PANE`；父工具报错/取消时不再滞留运行态；非连续同波次键不冲突；单子代理维持原 `ConversationAgentToolCallRow`。 |
 | U10  | 全仓工程门禁                                                                                                                        | `pnpm typecheck`、`pnpm architecture:check --changed`、新增及回归测试全通过；改动文件 `oxlint` 与 `oxfmt --check` 0 警告 0 错误。                                                                                                                                                                      |
+
+---
+
+## 5. 后续演进关联
+
+- 工作流职责角色全局默认模型映射、Profile/Role 模型 Provenance 隔离、静态 `persona` 审批窗投影、运行期单 Actor 覆盖清除及已保存工作流启动选型，详见 [工作流角色体系、模型路由与交互透明度设计规范](workflow-role-and-model-routing.md)。

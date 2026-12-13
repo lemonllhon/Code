@@ -1,6 +1,7 @@
 import { AgentRuntime, resolveWorkflowActorRuntimePolicy } from "@lcode/core";
 import { completeNewModelSelection } from "@lcode/provider";
-import { type TraceContext } from "@lcode/contracts";
+import { type ModelSelection, type TraceContext } from "@lcode/contracts";
+import { readLatestSubagentModelOverrides } from "../subagents.js";
 import {
   createDynamicWorkflowRunService,
   isDynamicWorkflowTaskLinkStore,
@@ -67,6 +68,44 @@ export function createAppDynamicWorkflowPort(
     resolveDynamicWorkflowJournalStore(sessionStore, logger);
   const workflowToolOperationAdmission =
     input.toolOperationAdmission ?? createWorkflowToolOperationAdmission();
+  const resolveAvailableSelection = (selection: ModelSelection | undefined): ModelSelection | undefined => {
+    if (selection === undefined) return undefined;
+    const defaults = completeNewModelSelection(options.providerRegistry.getView(), selection);
+    if (defaults === undefined) return undefined;
+    return {
+      ...defaults,
+      options: { ...defaults.options, ...selection.options },
+    };
+  };
+  const resolveValidatedDefaultSelection = (
+    selection: ModelSelection | undefined,
+    source: string,
+  ): ModelSelection | undefined => {
+    if (selection === undefined) return undefined;
+    const completed = resolveAvailableSelection(selection);
+    if (completed === undefined) {
+      // 全局角色或 Profile 预设可能引用了后来断连的供应商；记录告警并回退会话基线，避免炸毁整个工作流。
+      logger?.warn?.("Workflow actor default model is unavailable; falling back to next baseline", {
+        event: "dynamic_workflow.actor_default_model.unavailable",
+        model: `${selection.providerId}/${selection.modelId}`,
+        module: "bootstrap.app",
+        source,
+      });
+      return undefined;
+    }
+    const validation = options.providerRegistry.validateSelection(completed);
+    if (!validation.ok) {
+      logger?.warn?.("Workflow actor default model options are invalid; falling back", {
+        code: validation.code,
+        event: "dynamic_workflow.actor_default_model.invalid_options",
+        model: `${completed.providerId}/${completed.modelId}`,
+        module: "bootstrap.app",
+        source,
+      });
+      return undefined;
+    }
+    return completed;
+  };
   const dynamicWorkflowRunPort =
     dynamicWorkflowJournal === undefined
       ? undefined
@@ -74,6 +113,40 @@ export function createAppDynamicWorkflowPort(
           executionOwner: input.workflowExecutionOwner,
           withWorkflowRunOwner: options.withWorkflowRunOwner,
           concurrency: workflowConcurrencyGovernor,
+          resolveActorDefaultModelSelections: (persona) => {
+            const parentRuntime = getRuntime();
+            const liveOverrides = readLatestSubagentModelOverrides(storageRoot);
+            const builtInOverrides =
+              liveOverrides?.builtInModelSelectionOverrides ??
+              parentRuntime.getBuiltInSubagentModelOverrides();
+            const roleOverrides =
+              liveOverrides?.workflowRoleModelSelectionOverrides ??
+              parentRuntime.getWorkflowRoleModelOverrides();
+            const actorPolicy = resolveWorkflowActorRuntimePolicy({
+              actorId: "policy-probe",
+              persona,
+              profiles: parentRuntime.getSubagentProfiles(),
+              builtInModelSelectionOverrides: builtInOverrides,
+              mandatoryDisallowedTools: ACTOR_DISALLOWED_TOOLS,
+              workingDirectory,
+              workspaceRoot: workingDirectory,
+              skillPort,
+            });
+            const rawRoleSelection =
+              actorPolicy.role === undefined ? undefined : roleOverrides?.[actorPolicy.role];
+            const roleSelection = resolveValidatedDefaultSelection(
+              rawRoleSelection,
+              `role:${actorPolicy.role ?? ""}`,
+            );
+            const profileSelection = resolveValidatedDefaultSelection(
+              actorPolicy.profileModelSelection,
+              `profile:${persona.profile ?? ""}`,
+            );
+            return {
+              ...(roleSelection === undefined ? {} : { roleSelection }),
+              ...(profileSelection === undefined ? {} : { profileSelection }),
+            };
+          },
           createActorRuntime: ({
             persona,
             actorModelSelection,
@@ -88,13 +161,16 @@ export function createAppDynamicWorkflowPort(
             seedEvidence,
           }) => {
             const parentRuntime = getRuntime();
+            const liveOverrides = readLatestSubagentModelOverrides(storageRoot);
             // 通过共享 ChildRuntimeKernel 统一解析 profile / readOnly / writablePaths / role，
             // 使动态工作流 actor 与普通子智能体执行同一套安全与工具边界。
             const actorPolicy = resolveWorkflowActorRuntimePolicy({
               actorId: actorSessionId,
               persona,
               profiles: parentRuntime.getSubagentProfiles(),
-              builtInModelSelectionOverrides: parentRuntime.getBuiltInSubagentModelOverrides(),
+              builtInModelSelectionOverrides:
+                liveOverrides?.builtInModelSelectionOverrides ??
+                parentRuntime.getBuiltInSubagentModelOverrides(),
               mandatoryDisallowedTools: ACTOR_DISALLOWED_TOOLS,
               workingDirectory,
               workspaceRoot: workingDirectory,
@@ -107,25 +183,12 @@ export function createAppDynamicWorkflowPort(
               foregroundExecutionId: executionFailoverLineageId,
               provenance: actorModelProvenance,
             });
-            // 显式 run/override/script 模型优先；若全缺席且 profile 指定了默认模型则回落至 profile 模型。
-            const requestedSelection = actorModelSelection ?? actorPolicy.profileModelSelection;
-            const effectiveSelection =
-              requestedSelection === undefined
-                ? undefined
-                : (() => {
-                    const defaults = completeNewModelSelection(
-                      options.providerRegistry.getView(),
-                      requestedSelection,
-                    );
-                    if (defaults === undefined) return undefined;
-                    return {
-                      ...defaults,
-                      options: { ...defaults.options, ...requestedSelection.options },
-                    };
-                  })();
-            if (requestedSelection !== undefined && effectiveSelection === undefined) {
+            // Role 与 Profile 默认模型已由 workflowActorModelPolicy 统一归约进 actorModelSelection；
+            // 显式选择（approved / script / run / persisted）若不可用仍按契约显式报错。
+            const effectiveSelection = resolveAvailableSelection(actorModelSelection);
+            if (actorModelSelection !== undefined && effectiveSelection === undefined) {
               throw new Error(
-                `Workflow actor model is unavailable: ${requestedSelection.providerId}/${requestedSelection.modelId}`,
+                `Workflow actor model is unavailable: ${actorModelSelection.providerId}/${actorModelSelection.modelId}`,
               );
             }
             if (effectiveSelection !== undefined) {

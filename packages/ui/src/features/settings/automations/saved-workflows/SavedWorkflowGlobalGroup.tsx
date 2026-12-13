@@ -104,7 +104,9 @@ export function SavedWorkflowGlobalGroup(props: SavedWorkflowGlobalGroupProps) {
       pending={launchPending}
       error={launchError}
       onOpenChange={(open) => (open ? undefined : setLaunchEntry(null))}
-      onSubmit={(entry, args, target) => void launch(entry, args, target)}
+      onSubmit={(entry, args, target, subagentSelection) =>
+        void launch(entry, args, target, subagentSelection)
+      }
     />
   );
   const moveDialog = (

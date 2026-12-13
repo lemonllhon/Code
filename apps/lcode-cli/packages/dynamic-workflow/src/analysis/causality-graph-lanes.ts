@@ -5,9 +5,11 @@ import {
   type CausalityGraph,
   type Certainty,
   type Fact,
+  type Lane,
   type OrderEdge,
   type Step,
 } from "./causality-graph-types.js";
+import { pickStaticActorPersonaMeta, type ActorSite } from "./types.js";
 
 // causality-graph.ts 顶到 oxlint max-lines 上限（400 行），把成品图上的机械改写与
 // 事实层的小工具（may-set 车道展开 expandMaySetLanes 及其两个常量、dedupeFacts、weakest）拆到
@@ -158,4 +160,27 @@ export function dedupeFacts(facts: readonly Fact[]): Fact[] {
 
 export function weakest(values: readonly Certainty[]): Certainty {
   return values.includes("maybe") ? "maybe" : "always";
+}
+
+export function buildLaneOrder(
+  actors: readonly ActorSite[],
+  usedLanes: ReadonlySet<string>,
+  familiesOf: (actorId: string) => string[],
+): Lane[] {
+  const laneOrder: Lane[] = [];
+  if (usedLanes.has(WORKSPACE_LANE)) laneOrder.push({ id: WORKSPACE_LANE });
+  for (const actor of actors) {
+    if (!usedLanes.has(actor.id)) continue;
+    const families = familiesOf(actor.id);
+    laneOrder.push({
+      id: actor.id,
+      loc: actor.loc,
+      ...(actor.name === undefined ? {} : { name: actor.name }),
+      ...(actor.namePattern === undefined ? {} : { namePattern: actor.namePattern }),
+      ...pickStaticActorPersonaMeta(actor),
+      ...(families.length > 0 ? { families } : {}),
+    });
+  }
+  if (usedLanes.has(UNKNOWN_LANE)) laneOrder.push({ id: UNKNOWN_LANE });
+  return laneOrder;
 }

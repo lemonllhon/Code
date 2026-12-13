@@ -6,10 +6,18 @@
 
 import { z } from "zod";
 import { modelSelectionSchema } from "../domains/providers/model-selection.js";
-import { WORKFLOW_RUNS_LIMITS } from "./workflow-runs.js";
+import { WORKFLOW_RUNS_LIMITS } from "./workflow-runs-limits.js";
+
+export const workflowActorModelOverrideSchema = z.object({
+  siteId: z.string().min(1).max(64).optional(),
+  name: z.string().min(1).max(WORKFLOW_RUNS_LIMITS.maxActorNameLength).optional(),
+  ordinal: z.number().int().nonnegative().optional(),
+  selection: modelSelectionSchema,
+});
+export type WorkflowActorModelOverride = z.infer<typeof workflowActorModelOverrideSchema>;
 
 /**
- * 命令载荷。两项设置守工具的同一条三态规则：省略 = 沿用，`null` = 回到默认（会话模型 / 本机上限），
+ * 命令载荷。各项设置守工具的同一条三态规则：省略 = 沿用，`null` = 回到默认（会话模型 / 本机上限 / 无单 actor 覆盖），
  * 值 = 设定。GUI 只发用户改过的那几项。刻意不携 baseRevision：与 cancelBackgroundWork /
  * resumeWorkflowRun 同类（workflowRuns 面免 revision）。
  */
@@ -25,6 +33,12 @@ export const amendWorkflowRunSettingsPayloadSchema = z.object({
     .optional(),
   /** 完整选择保留速度；与旧客户端的 subagentModel 互斥。null = 回到启动时的继承选择。 */
   subagentSelection: modelSelectionSchema.nullable().optional(),
+  /** 单 actor 模型覆盖三态：省略 = 沿用前驱，`null` = 清空所有单 actor 覆盖，数组 = 替换覆盖集。 */
+  actorModelOverrides: z
+    .array(workflowActorModelOverrideSchema)
+    .max(WORKFLOW_RUNS_LIMITS.maxActors)
+    .nullable()
+    .optional(),
   /** 同时运行的子代理上限；`null` = 解除本 run 自己的界（回到本机上限）。agent 侧钳到 `[1, 天花板]`。 */
   maxConcurrency: z.number().int().min(1).nullable().optional(),
 });

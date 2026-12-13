@@ -85,6 +85,10 @@ export interface AgentRuntimeExecutionApi {
   getSubagentProfiles(): AgentProfile[];
   /** 返回内置子代理模型覆盖配置。 */
   getBuiltInSubagentModelOverrides(): BuiltInSubagentModelSelectionOverrides | undefined;
+  /** 返回工作流职责角色全局默认模型覆盖配置。 */
+  getWorkflowRoleModelOverrides():
+    | import("@lcode/shared").WorkflowRoleModelSelectionOverrides
+    | undefined;
   /** 从本 runtime 提取有界只读文件观察摘要（普通子代理与工作流 actor 共享）。 */
   extractObservedFiles(options?: {
     maxFiles?: number;
@@ -116,6 +120,7 @@ export interface AgentRuntimeExecutionApi {
     name: string;
     scope?: SavedWorkflowScope;
     args?: Record<string, unknown>;
+    subagentSelection?: import("@lcode/shared").ModelSelection;
     traceContext?: TraceContext;
   }): Promise<StartSavedWorkflowRunResult>;
   /**

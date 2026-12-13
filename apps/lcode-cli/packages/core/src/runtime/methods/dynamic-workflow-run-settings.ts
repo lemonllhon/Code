@@ -4,12 +4,18 @@ import {
   boundWorkflowLaunchMeta,
   createWorkflowPhaseAlongside,
   createWorkflowPhaseNames,
-  type DynamicWorkflowRunSnapshot,
   type DynamicWorkflowActorModelOverride,
   type TraceContext,
   type WorkflowSettingsAmendMeta,
 } from "@lcode/contracts";
 import { formatModelPickerValue, uuidv7, type ModelSelection } from "@lcode/shared";
+import {
+  buildSettingsMessageText,
+  fromTo,
+  isAvailableWorkflowSelection,
+  runSettingsOfSnapshot,
+  type RunSettings,
+} from "./dynamic-workflow-run-settings-helpers.js";
 import {
   resolveAmendMaxConcurrency,
   resolveAmendSubagentModelChoice,
@@ -39,6 +45,7 @@ export interface AmendWorkflowRunSettingsInput {
   runId: string;
   subagentModel?: string | null;
   subagentSelection?: ModelSelection | null;
+  actorModelOverrides?: DynamicWorkflowActorModelOverride[] | null;
   maxConcurrency?: number | null;
   traceContext?: TraceContext;
 }
@@ -57,15 +64,6 @@ export type AmendWorkflowRunSettingsRejection =
 export type AmendWorkflowRunSettingsResult =
   | { ok: true; runId: string; toolCallId: string; supersededRunId?: string }
   | { ok: false; reason: AmendWorkflowRunSettingsRejection; message?: string };
-
-/** 本 run 的两项设置的归一形：缺席即默认（会话模型 / 本机上限）。 */
-interface RunSettings {
-  subagentModel?: string;
-  subagentSelection?: ModelSelection;
-  sessionSelection?: ModelSelection;
-  actorModelOverrides?: DynamicWorkflowActorModelOverride[];
-  maxConcurrency?: number;
-}
 
 /**
  * GUI「配置」：以同一份脚本、新的设置修订一个 run。
@@ -152,15 +150,26 @@ export async function amendWorkflowRunSettings(
     bound.max_concurrency === undefined || bound.max_concurrency === ceiling
       ? undefined
       : bound.max_concurrency;
+  let nextOverrides: DynamicWorkflowActorModelOverride[] | undefined;
+  if (input.actorModelOverrides === undefined) {
+    nextOverrides = current.actorModelOverrides;
+  } else if (input.actorModelOverrides === null || input.actorModelOverrides.length === 0) {
+    nextOverrides = undefined;
+  } else {
+    for (const override of input.actorModelOverrides) {
+      if (!isAvailableWorkflowSelection(override.selection, this.modelCatalogPort)) {
+        return { ok: false, reason: "model_unavailable" };
+      }
+    }
+    nextOverrides = input.actorModelOverrides;
+  }
   const next: RunSettings = {
     ...(canonical === undefined ? {} : { subagentModel: canonical }),
     ...(selected === undefined ? {} : { subagentSelection: selected }),
     ...(current.sessionSelection === undefined
       ? {}
       : { sessionSelection: current.sessionSelection }),
-    ...(current.actorModelOverrides === undefined
-      ? {}
-      : { actorModelOverrides: current.actorModelOverrides }),
+    ...(nextOverrides === undefined ? {} : { actorModelOverrides: nextOverrides }),
     ...(nextBound === undefined ? {} : { maxConcurrency: nextBound }),
   };
   // (6) 什么都没变就不起新 run：一次修订会停下在飞的 run，没有理由为零改动付这个代价。
@@ -168,7 +177,10 @@ export async function amendWorkflowRunSettings(
     next.subagentModel !== current.subagentModel ||
     JSON.stringify(next.subagentSelection) !== JSON.stringify(current.subagentSelection);
   const boundChanged = next.maxConcurrency !== current.maxConcurrency;
-  if (!modelChanged && !boundChanged) return { ok: false, reason: "unchanged" };
+  const overridesChanged =
+    JSON.stringify(next.actorModelOverrides ?? []) !==
+    JSON.stringify(current.actorModelOverrides ?? []);
+  if (!modelChanged && !boundChanged && !overridesChanged) return { ok: false, reason: "unchanged" };
 
   // (7) 编译。存下的脚本可能是在更早的 facade 上写的；编不过就停在这里，旧 run 不动。
   const analysis = analyzeScript(script);
@@ -290,6 +302,9 @@ export async function amendWorkflowRunSettings(
         runId: amended.runId,
         superseded: amended.supersededRunId !== undefined,
         amend,
+        ...(overridesChanged
+          ? { overridesChanged: next.actorModelOverrides === undefined ? "cleared" : "updated" }
+          : {}),
       }),
       meta: boundWorkflowLaunchMeta({
         runId: amended.runId,
@@ -352,86 +367,4 @@ function enqueueSettingsTurn(
     traceContext: turn.traceContext,
     workflowLaunch: turn.meta,
   });
-}
-
-function fromTo<T>(from: T | undefined, to: T | undefined): { from?: T; to?: T } {
-  return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
-}
-
-/**
- * 设置轮的模型面规范句（英文，不本地化——它进 provider transcript）。只说改过的设置；两个 `null`
- * 各有一句话。末句劝阻模型再动这个 run：它已经在跑，进展以通知回来。
- */
-function buildSettingsMessageText(input: {
-  name?: string;
-  previous: string;
-  runId: string;
-  superseded: boolean;
-  amend: WorkflowSettingsAmendMeta;
-}): string {
-  const changes: string[] = [];
-  const model = input.amend.subagentModel;
-  if (model !== undefined) {
-    changes.push(
-      model.to === undefined
-        ? "its subagents are back on the session model"
-        : `its subagents now run on ${model.to} with ${JSON.stringify(input.amend.subagentSelection?.to?.options ?? {})}`,
-    );
-  }
-  const bound = input.amend.maxConcurrency;
-  if (bound !== undefined) {
-    changes.push(
-      bound.to === undefined
-        ? "the limit on subagents at once is removed"
-        : `at most ${bound.to} of them run at once`,
-    );
-  }
-  const relation = input.superseded ? "supersedes" : "takes over from";
-  return [
-    `Changed the settings of workflow run ${input.previous}${input.name === undefined ? "" : ` ("${input.name}")`} from the GUI: ${changes.join("; ")}.`,
-    `The same script continues as run ${input.runId}, which ${relation} run ${input.previous} and imports everything run ${input.previous} finished as cache.`,
-    "Progress and results arrive as background notifications; do not amend, resume or restart it.",
-  ].join(" ");
-}
-
-/**
- * 快照上的两项设置。两者都「无则缺席」：没指定过模型 = 会话模型，界不低于天花板 = 没有自己的界，
- * 所以缺席就是默认，与 {@link RunSettings} 同一个读法。
- */
-function runSettingsOfSnapshot(snapshot: DynamicWorkflowRunSnapshot): RunSettings {
-  return {
-    ...(snapshot.subagentModel === undefined ? {} : { subagentModel: snapshot.subagentModel }),
-    ...(snapshot.subagentSelection === undefined
-      ? {}
-      : { subagentSelection: snapshot.subagentSelection }),
-    ...(snapshot.sessionSelection === undefined
-      ? {}
-      : { sessionSelection: snapshot.sessionSelection }),
-    ...(snapshot.actorModelOverrides === undefined
-      ? {}
-      : { actorModelOverrides: snapshot.actorModelOverrides }),
-    ...(snapshot.maxConcurrency === undefined ? {} : { maxConcurrency: snapshot.maxConcurrency }),
-  };
-}
-
-function isAvailableWorkflowSelection(
-  selection: ModelSelection,
-  catalog: AgentRuntimeInternal["modelCatalogPort"],
-): boolean {
-  const entry = catalog
-    ?.listModels()
-    .find(
-      (candidate) =>
-        candidate.providerId === selection.providerId &&
-        candidate.modelId === selection.modelId &&
-        candidate.disabledReason === undefined,
-    );
-  if (entry === undefined) return false;
-  const level = selection.options?.reasoningLevel;
-  const speed = selection.options?.speed;
-  return (
-    (level === undefined || entry.reasoningLevels.includes(level)) &&
-    (speed === undefined ||
-      (entry.speeds ?? (entry.defaultSpeed ? [entry.defaultSpeed] : [])).includes(speed))
-  );
 }

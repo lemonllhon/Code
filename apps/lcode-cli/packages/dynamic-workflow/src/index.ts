@@ -144,6 +144,9 @@ export type {
   SiteKind,
   SiteLoc,
   SiteNode,
+  StaticActorPersonaMeta,
+  StaticActorRole,
+  StaticActorScriptModel,
 } from "./analysis/types.js";
 export {
   buildAskSpecs,

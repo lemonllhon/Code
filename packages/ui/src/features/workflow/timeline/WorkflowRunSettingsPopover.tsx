@@ -1,13 +1,4 @@
-// ============================================================
-// 「配置」弹层
-// ============================================================
-// run 卡的 Configure 钮、详情页的 Configure 钮与详情页摘要行的模型段打开同一个弹层：两个字段、
-// 一句后果、Apply。Apply 就是一次 GUI 修订——`amendWorkflowRunSettings` 命令，不经模型轮、不开
-// 确认窗；那一下点击就是
-// 同意，与中枢的「运行」同一条规则。
-//
-// 一个弹层、多个触发点：锚点是**打开它的那个元素**（虚拟锚），所以详情页上两个入口各自对齐。
-// 表单只在打开时挂载——模型清单的订阅也随之只活在打开期间。
+// run 卡与详情页共用的「配置」弹层：直接发 `amendWorkflowRunSettings` 命令（免确认窗），表单仅在打开期间挂载。
 
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import type { ModelSelection } from "@lcode/shared/model-selection";
@@ -31,6 +22,7 @@ import {
   WorkflowRunSettingsBoundField,
   WorkflowRunSettingsModelField,
 } from "./WorkflowRunSettingsFields.js";
+import { WorkflowRunActorOverridesField } from "./WorkflowRunActorOverridesField.js";
 import {
   describeWorkflowRunSettingsRejection,
   initialWorkflowRunSettingsDraft,
@@ -352,6 +344,12 @@ function WorkflowRunSettingsForm({
                 },
               }
             : {})}
+      />
+      <WorkflowRunActorOverridesField
+        checked={draft.clearActorOverrides === true}
+        count={run.actorModelOverrides?.length ?? 0}
+        disabled={pending}
+        onCheckedChange={(clearActorOverrides) => updateDraft({ ...draft, clearActorOverrides })}
       />
       <WorkflowRunSettingsBoundField
         bound={draft.bound}

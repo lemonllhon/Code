@@ -12,7 +12,10 @@ import { ControlHintTooltip } from "@/shared/components/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { useModelSelectionView } from "@/features/settings/providers/hooks/useModelSelectionView.js";
 import { useLCodeIntl } from "@/shared/i18n/IntlProvider.js";
-import { buildRegistryModelSelectGroups } from "@/features/settings/providers/model/modelSelectionGroups.js";
+import {
+  buildRegistryModelSelectGroups,
+  resolveModelDisplayName,
+} from "@/features/settings/providers/model/modelSelectionGroups.js";
 import { resolveModelThoughtOption } from "@/features/settings/providers/model/modelThoughtOption.js";
 import { encodeCustomModelValue } from "@/features/settings/providers/model/lcodeCustomModelValue.js";
 import { parseModelPickerValue } from "@/features/conversation/model/lcodeSessionProjection.js";
@@ -24,9 +27,20 @@ import {
 const INHERIT_VALUE = "workflow-approval:inherit";
 const MODEL_ITEM_NEVER_LOCKED = () => false;
 
+export interface WorkflowActorLaneScriptModel {
+  providerId: string;
+  modelId: string;
+  reasoningLevel?: string;
+  speed?: string;
+}
+
 export interface WorkflowActorLane {
   id: string;
   label: string;
+  profile?: string;
+  role?: "implement" | "review" | "investigate" | "plan" | "summarize";
+  readOnly?: boolean;
+  scriptModel?: WorkflowActorLaneScriptModel;
 }
 
 export function WorkflowActorModelOverridesEditor({
@@ -82,10 +96,9 @@ export function WorkflowActorModelOverridesEditor({
           <WorkflowActorModelRow
             key={lane.id}
             groups={groups}
-            label={lane.label}
+            lane={lane}
             onChange={(selection) => update(lane.id, selection)}
             selection={draft.get(lane.id)}
-            siteId={lane.id}
             view={view}
           />
         ))}
@@ -101,33 +114,58 @@ export function WorkflowActorModelOverridesEditor({
 
 function WorkflowActorModelRow({
   groups,
-  label,
+  lane,
   onChange,
   selection,
-  siteId,
   view,
 }: {
   groups: ReturnType<typeof buildRegistryModelSelectGroups>;
-  label: string;
+  lane: WorkflowActorLane;
   onChange: (selection: ModelSelection | undefined) => void;
   selection: ModelSelection | undefined;
-  siteId: string;
   view: ModelSelectionView | null;
 }) {
+  const { id: siteId, label } = lane;
   const { intl } = useLCodeIntl();
   const thoughtTriggerRef = useRef<HTMLSpanElement | null>(null);
   const [thoughtOpen, setThoughtOpen] = useState(false);
   const [speedOpen, setSpeedOpen] = useState(false);
-  const inheritLabel = intl.formatMessage({ id: "chat.permission.workflow.actorModels.inherit" });
+  const rawInheritLabel = intl.formatMessage({
+    id: "chat.permission.workflow.actorModels.inherit",
+  });
+  const baselineLabel = useMemo(() => {
+    if (lane.scriptModel !== undefined) {
+      const scriptValue = encodeCustomModelValue(
+        lane.scriptModel.providerId,
+        lane.scriptModel.modelId,
+      );
+      const display = resolveModelDisplayName(groups, scriptValue) ?? lane.scriptModel.modelId;
+      return intl.formatMessage(
+        { id: "chat.permission.workflow.actorModels.scriptBaseline" },
+        { model: display },
+      );
+    }
+    if (lane.profile !== undefined) {
+      return intl.formatMessage(
+        { id: "chat.permission.workflow.actorModels.profileBaseline" },
+        { profile: lane.profile },
+      );
+    }
+    return rawInheritLabel;
+  }, [groups, intl, lane.profile, lane.scriptModel, rawInheritLabel]);
   const inheritItem = useMemo<ModelSelectGroupItem>(
-    () => ({ key: `${siteId}:inherit`, value: INHERIT_VALUE, name: inheritLabel }),
-    [inheritLabel, siteId],
+    () => ({ key: `${siteId}:inherit`, value: INHERIT_VALUE, name: baselineLabel }),
+    [baselineLabel, siteId],
   );
   const leadingItems = useMemo(() => [inheritItem], [inheritItem]);
   const value =
     selection === undefined
       ? INHERIT_VALUE
       : encodeCustomModelValue(selection.providerId, selection.modelId);
+  const activeTriggerLabel = useMemo(() => {
+    if (selection === undefined) return baselineLabel;
+    return resolveModelDisplayName(groups, value) ?? selection.modelId;
+  }, [baselineLabel, groups, selection, value]);
   const thoughtOption =
     selection === undefined || view === null
       ? null
@@ -152,15 +190,46 @@ function WorkflowActorModelRow({
     onChange({ ...selection, options: { ...selection.options, [key]: next } });
   };
 
+  const effectiveReadOnly = lane.readOnly === true || lane.profile === "Explore";
+
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(7rem,0.7fr)_minmax(10rem,1.3fr)_auto] items-center gap-2 py-2">
-      <span className="truncate text-ui-sm text-foreground-subtle" title={label}>
-        {label}
-      </span>
+    <div
+      className="grid min-w-0 grid-cols-[minmax(7rem,0.85fr)_minmax(10rem,1.25fr)_auto] items-center gap-2 py-2"
+      data-testid={`workflow-actor-row-${siteId}`}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
+        <span className="truncate text-ui-sm text-foreground-subtle" title={label}>
+          {label}
+        </span>
+        {lane.role === undefined ? null : (
+          <span
+            className="shrink-0 rounded border border-border/70 bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle"
+            data-testid={`workflow-actor-role-badge-${siteId}`}
+          >
+            {intl.formatMessage({ id: `chat.workflow.roleBadge.${lane.role}` })}
+          </span>
+        )}
+        {effectiveReadOnly ? (
+          <span
+            className="shrink-0 rounded border border-border/70 bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtlest"
+            data-testid={`workflow-actor-readonly-badge-${siteId}`}
+          >
+            {intl.formatMessage({ id: "chat.workflow.badge.readOnly" })}
+          </span>
+        ) : null}
+        {lane.profile === undefined ? null : (
+          <span
+            className="shrink-0 rounded border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-foreground-subtlest"
+            data-testid={`workflow-actor-profile-badge-${siteId}`}
+          >
+            {lane.profile}
+          </span>
+        )}
+      </div>
       <ModelConfigSelect
         modelGroups={groups}
         normalizedValue={value}
-        triggerLabel={selection?.modelId ?? inheritLabel}
+        triggerLabel={activeTriggerLabel}
         showManageModelsAction={false}
         lockReasonMessage=""
         isItemLocked={MODEL_ITEM_NEVER_LOCKED}

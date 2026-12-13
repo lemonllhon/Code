@@ -1,7 +1,7 @@
 import type { ScriptLoc } from "../compiler/compile.js";
 import type { TaintOcc } from "./domain.js";
 import type { OrderTrace } from "./causality-order.js";
-import type { NamePattern } from "./types.js";
+import type { NamePattern, StaticActorPersonaMeta } from "./types.js";
 
 /**
  * The analysis core: the single, self-contained artifact one interpretation of a
@@ -47,7 +47,7 @@ export interface CoreSimpleSite {
 }
 
 /** An `agent()` site, AST-free. */
-export interface CoreActorSite {
+export interface CoreActorSite extends StaticActorPersonaMeta {
   id: string;
   order: number;
   loc: ScriptLoc;

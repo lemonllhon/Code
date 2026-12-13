@@ -30,6 +30,10 @@ interface WorkflowActorModelHost {
   scriptSelection?: ModelSelection | undefined;
   /** User-approved actor override. */
   approvedSelection?: ModelSelection | undefined;
+  /** User-configured global default model for `persona.role` (validated available by caller). */
+  roleSelection?: ModelSelection | undefined;
+  /** Default model from `persona.profile` or built-in subagent override (validated available by caller). */
+  profileSelection?: ModelSelection | undefined;
 }
 
 /** AgentRuntimeConfig 的模型面切片。 */
@@ -130,6 +134,14 @@ export function workflowActorModelPolicy(
     // 旧 NULL 行不能仅凭 resolvedModel 猜成 pin：没有显式配置证据时按继承解释。
     const provenance = persistedBinding.modelProvenance ?? "sessionInherited";
     return { configOverrides: { modelSelection: selection }, provenance };
+  }
+  // 修复：职责角色与 Profile 专属默认模型在无显式覆盖时生效，并标记为 resumePin 落库（零 SQL 迁移），
+  // 从而避免被误判为 sessionInherited 卷入父会话故障转移（executionFailoverScope）。
+  if (host.roleSelection !== undefined) {
+    return { configOverrides: { modelSelection: host.roleSelection }, provenance: "resumePin" };
+  }
+  if (host.profileSelection !== undefined) {
+    return { configOverrides: { modelSelection: host.profileSelection }, provenance: "resumePin" };
   }
   if (host.runProvenance === "sessionInherited") {
     return { configOverrides: {}, provenance: "sessionInherited" };

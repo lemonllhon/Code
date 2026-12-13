@@ -1,0 +1,22 @@
+// 独立导出 workflowRuns 上界常量，避免 workflow-runs.ts 与 workflow-run-settings-command.ts 循环引用。
+export const WORKFLOW_RUNS_LIMITS = {
+  maxRuns: 8,
+  maxActors: 256,
+  maxNodes: 256,
+  maxReports: 64,
+  maxReportPreviewLength: 2_048,
+  maxResultPreviewLength: 2_048,
+  maxErrorLength: 2_048,
+  maxPendingQuestions: 32,
+  maxQuestionLength: 2_048,
+  maxConcurrencyKeyLength: 256,
+  maxSubagentModelLength: 256,
+  maxConcurrencyCeiling: 1_024,
+  maxActorNameLength: 128,
+  maxArtifacts: 32,
+  maxPhases: 32,
+  maxPhaseNameLength: 128,
+  maxInstructionsHeadLength: 240,
+  maxLastToolNameLength: 64,
+  maxLastToolTargetLength: 120,
+} as const;

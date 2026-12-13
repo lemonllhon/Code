@@ -44,33 +44,23 @@ import {
   useSavedWorkflowStore,
 } from "@/features/settings/automations/store/savedWorkflowStore.js";
 
-// 组把加载态回报给页的类型定义在 savedWorkflowContract；这里再导出，历史 import 路径不变。
 export type { SavedWorkflowGroupMode, SavedWorkflowGroupState } from "./savedWorkflowContract.js";
 
 interface SavedWorkflowProjectGroupProps {
   project: AutomationWorkspaceOption;
-  /** 活动 workspace 的组带「当前」小标；只影响标记，不影响任何 target。 */
   isCurrent: boolean;
-  /** 页级刷新计数器；变化（非首挂）时本组绕过缓存重拉。 */
   refreshSeq: number;
   mode: SavedWorkflowGroupMode;
   onStateChange: (workspaceKey: string, state: SavedWorkflowGroupState) => void;
   onOpenDetail: (name: string) => void;
   onBack: () => void;
-  /** 「运行」= GUI 直接启动：accepted 后切到新会话。 */
   onNavigateToLaunchedRun?: (target: SavedWorkflowLaunchTarget, sessionId: string) => void;
   onCreateViaChat?: (prompt: string, target: SavedWorkflowProjectTarget) => void;
   onOpenWorkflowRun?: (params: SavedWorkflowsOpenRunParams) => void;
-  /** 产物 chip → `workflow-artifact` tab。 */
   onOpenWorkflowArtifact?: (params: SavedWorkflowsOpenArtifactParams) => void;
 }
 
-/**
- * 单个项目的工作流组：接过 v1 单项目 section 的全部
- * 职责——用**本项目**的 agent 代理拉列表 / 运行历史、监听本项目目录、运行 / 修订 / 复制 / 删除 /
- * 提升为全局 / 进详情，全部带本项目的 target。组头 = 项目名 + 「当前」小标 + 数量 +
- * 「通过对话创建」。
- */
+/** 单个项目的工作流组：用本项目的 agent 代理加载列表/运行历史、监听目录并执行运行/修订/删除/提升。 */
 export function SavedWorkflowProjectGroup({
   project,
   isCurrent,
@@ -153,16 +143,18 @@ export function SavedWorkflowProjectGroup({
   });
 
   const launch = useCallback(
-    async (entry: LCodeSavedWorkflowEntry, args: Record<string, unknown>) => {
+    async (
+      entry: LCodeSavedWorkflowEntry,
+      args: Record<string, unknown>,
+      subagentSelection?: import("@lcode/shared").ModelSelection,
+    ) => {
       const result = await launcher.launch(launchTarget, {
         name: entry.name,
         scope: "project",
         args,
+        ...(subagentSelection === undefined ? {} : { subagentSelection }),
       });
-      if (result.ok) {
-        // 成功：launcher 已切到新会话，关掉实参窗（无窗路径本就没开窗）。
-        setLaunchEntry(null);
-      }
+      if (result.ok) setLaunchEntry(null);
       return result;
     },
     [launchTarget, launcher],
@@ -249,9 +241,7 @@ export function SavedWorkflowProjectGroup({
     (entry: LCodeSavedWorkflowEntry) => void handleDelete(entry),
     [handleDelete],
   );
-  // 「提升为全局」：不搬文件——在本项目开新会话、
-  // 自动发送概括提示，模型经 SaveWorkflow 另存全局档，源文件不动。远程项目不提供（远端
-  // home 不进中枢，提升出来的东西看不见）。
+  // 「提升为全局」：在本项目开新会话经 SaveWorkflow 另存全局档，远程项目不提供。
   const isLocalProject = !project.remoteSessionId;
   const promoter = useSavedWorkflowPromote({ agentService, onNavigate: onNavigateToLaunchedRun });
   const handlePromote = useCallback(
@@ -304,10 +294,15 @@ export function SavedWorkflowProjectGroup({
       entry={launchEntry}
       scope="project"
       projectLabel={project.label}
+      workspacePath={project.workspacePath}
+      workspaceIdentity={project.workspaceIdentity}
+      remoteSessionId={project.remoteSessionId}
       pending={launcher.pending}
       error={launcher.error}
       onOpenChange={(open) => (open ? undefined : setLaunchEntry(null))}
-      onSubmit={(entry, args) => void launch(entry, args)}
+      onSubmit={(entry, args, _target, subagentSelection) =>
+        void launch(entry, args, subagentSelection)
+      }
     />
   );
 

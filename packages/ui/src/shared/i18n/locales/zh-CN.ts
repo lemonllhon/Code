@@ -13,6 +13,7 @@ import { themeModesZhCN } from "./themeModes.js";
 import { mcpApprovalZhCN } from "./mcpApproval.js";
 import { usageStatsZhCN } from "./usageStats.js";
 import { settingsLayoutZhCN } from "./settingsLayout.js";
+import { workflowRoleRoutingZhCN } from "./workflowRoleRouting.js";
 const zhCN: Record<string, string> = {
   ...lspZhCN,
   ...modelSpeedZhCN,
@@ -27,6 +28,7 @@ const zhCN: Record<string, string> = {
   ...mcpApprovalZhCN,
   ...usageStatsZhCN,
   ...settingsLayoutZhCN,
+  ...workflowRoleRoutingZhCN,
   "git.workspace.error.ssh-key-unavailable": "SSH 私钥路径不存在或不可用，请在 Git 管理中检查。",
   "settings.gitManagement.title": "Git 管理",
   "settings.gitManagement.configuration": "Git 配置",

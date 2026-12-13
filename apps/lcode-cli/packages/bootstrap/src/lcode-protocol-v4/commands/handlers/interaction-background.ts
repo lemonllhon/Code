@@ -314,6 +314,9 @@ async function startSavedWorkflow(
     name: payload.name,
     ...(payload.scope === undefined ? {} : { scope: payload.scope }),
     ...(payload.args === undefined ? {} : { args: payload.args }),
+    ...(payload.subagentSelection === undefined
+      ? {}
+      : { subagentSelection: payload.subagentSelection }),
   });
   if (!result.ok) throw new V4SavedWorkflowStartRejectedError(result.reason, result.message);
   return { type: "startSavedWorkflow", runId: result.runId, toolCallId: result.toolCallId };
@@ -352,6 +355,9 @@ async function amendWorkflowRunSettings(
     ...(payload.subagentSelection === undefined
       ? {}
       : { subagentSelection: payload.subagentSelection }),
+    ...(payload.actorModelOverrides === undefined
+      ? {}
+      : { actorModelOverrides: payload.actorModelOverrides }),
     ...(payload.maxConcurrency === undefined ? {} : { maxConcurrency: payload.maxConcurrency }),
   });
   if (!result.ok) throw new V4WorkflowRunSettingsRejectedError(result.reason, result.message);

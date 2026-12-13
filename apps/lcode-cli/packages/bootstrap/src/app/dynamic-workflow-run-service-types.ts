@@ -112,6 +112,11 @@ export interface DynamicWorkflowRunServiceDeps {
   artifactStore?: ToolArtifactStorePort;
   /** 造一个 actor 的 child AgentRuntime（生产包装 createScriptWorkflowAgentRuntime）。 */
   createActorRuntime: (input: DynamicWorkflowActorRuntimeInput) => AgentRuntime;
+  /** 解析 actor 绑定的职责角色或 Profile 默认可用模型（不可用时由宿主降级为 undefined）。 */
+  resolveActorDefaultModelSelections?: (persona: PersonaSpec) => {
+    roleSelection?: ModelSelection;
+    profileSelection?: ModelSelection;
+  };
   /** Launch-time parent selection snapshot; read exactly once for each new run. */
   getSessionModelSelection?: () => ModelSelection | undefined;
   /** actor 会话的 task link 落库面；缺席则跳过建 link（会话本身仍落库）。 */

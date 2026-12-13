@@ -143,6 +143,7 @@ export function useSavedWorkflowGlobalGroup({
       entry: LCodeSavedWorkflowEntry,
       args: Record<string, unknown>,
       target?: AutomationWorkspaceOption,
+      subagentSelection?: import("@lcode/shared").ModelSelection,
     ) => {
       if (!target) return;
       const result = await launcher.launch(
@@ -150,7 +151,12 @@ export function useSavedWorkflowGlobalGroup({
           workspacePath: target.workspacePath,
           ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
         },
-        { name: entry.name, scope: "global", args },
+        {
+          name: entry.name,
+          scope: "global",
+          args,
+          ...(subagentSelection === undefined ? {} : { subagentSelection }),
+        },
       );
       // 成功：launcher 已切到新会话，关掉实参窗；失败留窗 + 行内错误（launcher.error）。
       if (result.ok) setLaunchEntry(null);

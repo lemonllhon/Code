@@ -3,6 +3,13 @@
 // ============================================================
 
 import { z } from "zod";
+import { createWorkflowLanePersonaFields } from "./create-workflow-lane-meta.js";
+export {
+  CREATE_WORKFLOW_LANE_MAX_META_CHARS,
+  CREATE_WORKFLOW_LANE_MAX_OPTION_CHARS,
+  CreateWorkflowLaneScriptModelSchema,
+  type CreateWorkflowLaneScriptModel,
+} from "./create-workflow-lane-meta.js";
 import {
   CreateWorkflowInvestigationSeedSchema,
   type CreateWorkflowInvestigationSeed,
@@ -269,16 +276,15 @@ export const CreateWorkflowStepSchema = z
 
 export type CreateWorkflowStep = z.infer<typeof CreateWorkflowStepSchema>;
 
-// Lane = 一个 actor（外加一条 workspace 车道）。多重性不再挂在车道上（曾是 families →
-// nesting）：车道不再渲染，家族的成员数由参与者的 `member` / `many` 表达。
+// Lane = 一个 actor（外加一条 workspace 车道）；家族成员数由参与者的 `member` / `many` 表达。
 export const CreateWorkflowLaneSchema = z
   .object({
     id: z.string().min(1).max(CREATE_WORKFLOW_GRAPH_MAX_ID_CHARS),
     name: z.string().min(1).max(CREATE_WORKFLOW_GRAPH_MAX_NAME_CHARS).optional(),
-    /** `name` 缺席而 `agent()` 首参是带洞的模板串时的静态形状；与 `name` 互斥。 */
     namePattern: CreateWorkflowNamePatternSchema.optional(),
     line: z.number().int().positive().optional(),
     column: z.number().int().positive().optional(),
+    ...createWorkflowLanePersonaFields,
   })
   .strict();
 
@@ -346,15 +352,7 @@ export const CreateWorkflowPhaseSchema = z
     name: z.string().min(1).max(CREATE_WORKFLOW_GRAPH_MAX_NAME_CHARS).optional(),
     line: z.number().int().positive().optional(),
     column: z.number().int().positive().optional(),
-    /**
-     * 进入本阶段时**还在跑**的其他阶段：它们 fan-out 出去的 strand 当时尚未 join。阶段表序，
-     * 列出的阶段 id，不含自己，为空时整个字段缺席（与词汇表同进同退）。
-     *
-     * 它是**节点事实**而不是边——控制并没有从那些阶段转移过来，两边是同时在场的，所以它既不
-     * 进 `phaseEdges` 也不参与边的归约（归约会把它当成 runs after，砍掉真正的边）。
-     * 读者是时间轴：把由它串起来的相邻阶段折成一条分叉的「带」，主线之上再起支线轨道；
-     * 侧栏迷你轨道据此画双线段。
-     */
+    /** 进入本阶段时还在跑的其他阶段（strand 尚未 join）；节点事实，供时间轴画分叉带与迷你轨道双线。 */
     alongside: z
       .array(z.string().min(1).max(CREATE_WORKFLOW_GRAPH_MAX_ID_CHARS))
       .min(1)
