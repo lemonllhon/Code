@@ -93,6 +93,7 @@ const listeners = new Set<(state: SidebarOrganization) => void>();
 const lspListeners = new Set<() => void>();
 let lspStatuses: LspWorkspaceStatus[] = [];
 const lspReads: string[][] = [];
+const lspUpdates: unknown[] = [];
 const calls: Array<{ method: string; params: unknown }> = [];
 let rejectDeletion = false;
 const readFailures = new Map<string, string>();
@@ -267,6 +268,40 @@ const services = {
     onDynamicLspWorkspaceStatusesChanged: () => (listener: () => void) => {
       lspListeners.add(listener);
       return { dispose: () => lspListeners.delete(listener) };
+    },
+    updateLspSettings: async (request: {
+      workspacePath: string;
+      root: string;
+      kind: string;
+      value?: boolean;
+    }) => {
+      lspUpdates.push(request);
+      if (request.kind === "enabled" && typeof request.value === "boolean") {
+        const nextEnabled = request.value;
+        lspStatuses = lspStatuses.map((item) =>
+          item.root
+            ? {
+                ...item,
+                enabled: nextEnabled,
+                running: nextEnabled ? item.running : false,
+                ...(nextEnabled ? {} : { activeServers: undefined }),
+              }
+            : item,
+        );
+      } else if (request.kind === "trusted" && typeof request.value === "boolean") {
+        const nextTrusted = request.value;
+        lspStatuses = lspStatuses.map((item) =>
+          item.root === request.root || item.workspacePath === request.workspacePath
+            ? {
+                ...item,
+                trusted: nextTrusted,
+                running: nextTrusted ? item.running : false,
+                ...(nextTrusted ? {} : { activeServers: undefined }),
+              }
+            : item,
+        );
+      }
+      lspListeners.forEach((listener) => listener());
     },
     get: async () => ({ ...(await defaults.settingService.get()), ...settings }),
     update: historyFixture.update,
@@ -522,6 +557,7 @@ if (params.has("prepare-project"))
 Object.assign(globalThis, {
   __sidebarOrganization: {
     lspReads,
+    lspUpdates,
     setLspStatuses: (statuses: LspWorkspaceStatus[]) => {
       lspStatuses = statuses;
       lspListeners.forEach((listener) => listener());
@@ -706,6 +742,14 @@ function Fixture({
             .getState()
             .tabs.filter(isWorkspaceTab)
             .map((tab) => tab.workspaceIdentity?.trim() || tab.workspacePath),
+        tabState: () => {
+          const s = api.getState();
+          return {
+            activeTabId: s.activeTabId,
+            activeWorkspacePath: s.activeWorkspacePath,
+            tabs: s.tabs,
+          };
+        },
       },
     );
     setTheme(theme as never);
