@@ -40,6 +40,7 @@ type CompleteHydrationReplayHost = Pick<
   | "editTargetByEntityId"
   | "currentEditableEntityId"
   | "turnHeaderRowIdByTurnId"
+  | "nonRewindableFileChangeTurnIds"
 >;
 
 type AttachRevisionHost = Pick<ProductProjectionState, "snapshot">;
@@ -194,6 +195,7 @@ export function cloneProjectionState(
   clone.currentEditableEntityId = host.currentEditableEntityId;
   clone.stableCompactCoverageBoundaryRowId = host.stableCompactCoverageBoundaryRowId;
   clone.turnHeaderRowIdByTurnId = new Map(host.turnHeaderRowIdByTurnId);
+  clone.nonRewindableFileChangeTurnIds = new Set(host.nonRewindableFileChangeTurnIds);
   clone.compactMarkerRowIdByOperationId = new Map(host.compactMarkerRowIdByOperationId);
   clone.goalVerifyMarkerRowIdByLifecycleKey = new Map(host.goalVerifyMarkerRowIdByLifecycleKey);
   clone.productTurnIdByRuntimeTurnId = new Map(host.productTurnIdByRuntimeTurnId);
@@ -245,6 +247,7 @@ export function adoptProjectionState(
   host.currentEditableEntityId = candidate.currentEditableEntityId;
   host.stableCompactCoverageBoundaryRowId = candidate.stableCompactCoverageBoundaryRowId;
   host.turnHeaderRowIdByTurnId = candidate.turnHeaderRowIdByTurnId;
+  host.nonRewindableFileChangeTurnIds = candidate.nonRewindableFileChangeTurnIds;
   host.compactMarkerRowIdByOperationId = candidate.compactMarkerRowIdByOperationId;
   host.goalVerifyMarkerRowIdByLifecycleKey = candidate.goalVerifyMarkerRowIdByLifecycleKey;
   host.productTurnIdByRuntimeTurnId = candidate.productTurnIdByRuntimeTurnId;

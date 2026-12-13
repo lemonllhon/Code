@@ -15,6 +15,7 @@ import {
   resumeWorkflowRunToolResultDisplayPayloadSchema,
   savedWorkflowListToolResultDisplayPayloadSchema,
 } from "./workflow-observation-display.js";
+import { presentDeliverablesToolResultDisplayPayloadSchema } from "./present.js";
 
 export const COMPLETED_TOOL_PART_METADATA_SCHEMA_VERSION = 1;
 export const TASK_OUTPUT_DISPLAY_MAX_STATUS_CHARS = 64;
@@ -249,6 +250,7 @@ export const toolResultDisplayPayloadSchema = z.discriminatedUnion("kind", [
   savedWorkflowListToolResultDisplayPayloadSchema,
   listModelsToolResultDisplayPayloadSchema,
   resumeWorkflowRunToolResultDisplayPayloadSchema,
+  presentDeliverablesToolResultDisplayPayloadSchema,
 ]);
 
 export type FileDiffToolResultDisplayPayload = z.infer<
@@ -335,13 +337,7 @@ export function parseToolResultDisplayPayload(
 }
 
 /**
- * 解析前的统一清洗。
- *
- * display 是**落库**的：它写进 tool part 的 `metadata.display`，此后每次读取都要重新过
- * 一遍严格解析，而渲染端对每一帧同样有一份严格的镜像 schema。所以剥离必须发生在 CLI 侧、
- * 解析之前——上面两个入口就是唯一的卡点，v4 冷启动水合与 session-transcript 回放都经过它。
- *
- * 每个 stripper 只认自己那一个 kind，只改在场的键，别的 kind 原样进入解析。
+ * 解析前清洗持久化 `metadata.display`（CLI v4 冷水合与 transcript 回放唯一入口）。
  */
 function scrubPersistedDisplay(display: unknown): unknown {
   return stripProviderStopFromGetWorkflowRunError(stripWithdrawnRefinedNames(display));

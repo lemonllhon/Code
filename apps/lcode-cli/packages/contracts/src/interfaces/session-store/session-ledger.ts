@@ -14,6 +14,8 @@ export const SESSION_ENTRY_USER_INPUT_AUTO_RESOLUTION =
 
 export const SESSION_ENTRY_WORKSPACE_CHECKPOINT = "runtime/workspace_checkpoint" as const;
 
+export const SESSION_ENTRY_WORKSPACE_GIT_TURN_DIFF = "runtime/workspace_git_turn_diff" as const;
+
 export const SESSION_ENTRY_WORKSPACE_FILE_REWIND = "runtime/workspace_file_rewind" as const;
 export const SESSION_ENTRY_SOURCE_CHECKOUT = "runtime/source_checkout" as const;
 
@@ -24,6 +26,7 @@ export const SESSION_ENTRY_TYPES = [
   SESSION_ENTRY_EXECUTION_STATE,
   SESSION_ENTRY_USER_INPUT_AUTO_RESOLUTION,
   SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+  SESSION_ENTRY_WORKSPACE_GIT_TURN_DIFF,
   SESSION_ENTRY_WORKSPACE_FILE_REWIND,
   SESSION_ENTRY_SOURCE_CHECKOUT,
 ] as const;

@@ -1,4 +1,9 @@
 import type { RoutingFailureInfo } from "@lcode/shared/provider-routing";
+import type {
+  TurnFileChangeSummary,
+  TurnFileChangeSummaryItem,
+} from "./turn-file-changes.js";
+export type { TurnFileChangeSummary, TurnFileChangeSummaryItem };
 import type { ExecutionOutputPreview } from "../interfaces/execution.port.js";
 import type { RuntimeInputPresentation } from "../interfaces/runtime-input-presentation.js";
 /* eslint-disable max-lines -- session event 契约集中在单文件导出，避免 app/agent 协议类型分散后漂移。 */
@@ -806,21 +811,6 @@ export interface ModelCompletePayload {
   /** 当前模型请求组装出的完整 tool call 数量；旧事件可能缺失。 */
   toolCallCount?: number;
   usage: TokenUsage | ModelUsage;
-}
-
-export interface TurnFileChangeSummary {
-  additions: number;
-  deletions: number;
-  files: number;
-  items: TurnFileChangeSummaryItem[];
-}
-
-export interface TurnFileChangeSummaryItem {
-  additions: number;
-  deletions: number;
-  path: string;
-  toolNames?: string[];
-  writeCount: number;
 }
 
 export type ContextUsageBreakdownSource =

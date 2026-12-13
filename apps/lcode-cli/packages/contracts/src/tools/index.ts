@@ -20,6 +20,7 @@ export * from "./node-repl.js";
 export * from "./lsp.js";
 export * from "./outline.js";
 export * from "./plan-mode.js";
+export * from "./present.js";
 export * from "./read-session-context.js";
 export * from "./read.js";
 export * from "./respond-to-coordinator.js";

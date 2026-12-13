@@ -16,9 +16,16 @@ import {
 } from "./assistantFileReferences.js";
 import { decodeFilePathUriEscapes, getPathLeaf, toFileUrl } from "@/shared/lib/path.js";
 import type { CodeViewerSource } from "@/features/preview/model/codeViewer.js";
+import {
+  buildPresentedDeliverablePositionedCards,
+  extractPresentedDeliverablesFromWorkRows,
+  type PresentedDeliverableItem,
+} from "./presentedDeliverables.js";
 
 export { extractAssistantFileReferences } from "./assistantFileReferences.js";
 export type { AssistantFileReference } from "./assistantFileReferences.js";
+export { extractPresentedDeliverablesFromWorkRows };
+export type { PresentedDeliverableItem };
 
 export const ASSISTANT_PREVIEW_CARD_CANDIDATE_LIMIT = CONVERSATION_PREVIEW_CARD_CANDIDATE_LIMIT;
 export const ASSISTANT_PREVIEW_CARD_VISIBLE_LIMIT = CONVERSATION_PREVIEW_CARD_VISIBLE_LIMIT;
@@ -34,6 +41,7 @@ export type AssistantPreviewCard =
       type: "website";
       title: string;
       subtitleId: "chat.previewCards.website" | "chat.previewCards.htmlWebsite";
+      description?: string;
       url: string;
       filePath?: string;
     }
@@ -43,17 +51,21 @@ export type AssistantPreviewCard =
       kind: "markdown";
       title: string;
       subtitleId: "chat.previewCards.markdown";
+      description?: string;
       path: string;
     }
   | {
       id: string;
       type: "file";
-      kind: Exclude<AssistantPreviewFileKind, "markdown" | "html">;
+      kind: Exclude<AssistantPreviewFileKind, "markdown" | "html"> | "deliverable";
       title: string;
-      subtitleId: Exclude<
-        AssistantPreviewFileSubtitleId,
-        "chat.previewCards.markdown" | "chat.previewCards.htmlWebsite"
-      >;
+      subtitleId:
+        | Exclude<
+            AssistantPreviewFileSubtitleId,
+            "chat.previewCards.markdown" | "chat.previewCards.htmlWebsite"
+          >
+        | "chat.previewCards.deliverable";
+      description?: string;
       path: string;
     };
 
@@ -72,6 +84,8 @@ const MARKDOWN_LINK_RE = /\[([^\]\n]*)\]\(([^)\n]+)\)/g;
 interface AssistantPreviewCardOptions {
   changedFilePaths?: readonly string[];
   homePath?: string;
+  presentedDeliverables?: readonly PresentedDeliverableItem[];
+  reverted?: boolean;
   suppressWebRemoteCards?: boolean;
 }
 
@@ -271,7 +285,9 @@ export function buildAssistantPreviewCardsFromReferences(
   references: readonly AssistantFileReference[],
   options: AssistantPreviewCardOptions = {},
 ): AssistantPreviewCard[] {
-  if (!content.trim()) return [];
+  if (options.reverted) return [];
+  const presentedDeliverables = options.presentedDeliverables ?? [];
+  if (!content.trim() && presentedDeliverables.length === 0) return [];
 
   const changedFilePaths = options.changedFilePaths ?? [];
   const positionedCards: PositionedCard[] = [];
@@ -336,6 +352,15 @@ export function buildAssistantPreviewCardsFromReferences(
       card: buildFileCard({ ...reference, path: candidate.sourceRef }),
     });
   }
+  positionedCards.push(
+    ...buildPresentedDeliverablePositionedCards({
+      deliverables: presentedDeliverables,
+      hasLocalHttpPreview,
+      homePath: options.homePath,
+      suppressWebRemoteCards: options.suppressWebRemoteCards,
+      workspacePath,
+    }),
+  );
 
   positionedCards.sort((left, right) => right.position - left.position);
   const seen = new Set<string>();

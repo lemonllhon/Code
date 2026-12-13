@@ -10,6 +10,7 @@ import { readConversationFileChangesFromEvents } from "../lcode-protocol-v4/cold
 
 import {
   SESSION_ENTRY_WORKSPACE_CHECKPOINT,
+  SESSION_ENTRY_WORKSPACE_GIT_TURN_DIFF,
   type MessageId,
   type SessionId,
   type TurnId,
@@ -121,11 +122,17 @@ export function createV4ReadHost(
       const reader = await resolveConversationReader(context, sessionId);
       // 根因：单轮 fileChanges 只消费 CheckpointCreated 与内存 ModelComplete，过去按无 type
       // 条件加载该会话全部 session_entry，在长会话上触发大量无关行的反序列化。
-      const entries =
-        (await context.deps.sessionStore?.sessionEntries?.({
+      const [checkpointEntries, gitTurnDiffEntries] = await Promise.all([
+        context.deps.sessionStore?.sessionEntries?.({
           sessionID: sessionId as SessionId,
           type: SESSION_ENTRY_WORKSPACE_CHECKPOINT,
-        })) ?? [];
+        }) ?? Promise.resolve([]),
+        context.deps.sessionStore?.sessionEntries?.({
+          sessionID: sessionId as SessionId,
+          type: SESSION_ENTRY_WORKSPACE_GIT_TURN_DIFF,
+        }) ?? Promise.resolve([]),
+      ]);
+      const entries = [...checkpointEntries, ...gitTurnDiffEntries];
       const events = reader.workspaceEventsFromEntries(entries, reader.memoryEvents);
       return readConversationFileChangesFromEvents({
         events,

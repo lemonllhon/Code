@@ -1,0 +1,31 @@
+export const previewCardsZhCN = {
+  "chat.previewCards.website": "网站",
+  "chat.previewCards.htmlWebsite": "网站 · HTML",
+  "chat.previewCards.markdown": "文档 · MD",
+  "chat.previewCards.text": "文本 · TXT",
+  "chat.previewCards.docx": "文档 · DOCX",
+  "chat.previewCards.xlsx": "表格 · XLSX",
+  "chat.previewCards.pptx": "演示文稿 · PPTX",
+  "chat.previewCards.pdf": "文档 · PDF",
+  "chat.previewCards.video": "视频",
+  "chat.previewCards.audio": "音频",
+  "chat.previewCards.deliverable": "交付文件",
+  "chat.previewCards.openExternal": "在浏览器中打开",
+  "chat.previewCards.noOpenApps": "未找到可用 App",
+} as const;
+
+export const previewCardsEnUS = {
+  "chat.previewCards.website": "Website",
+  "chat.previewCards.htmlWebsite": "Website · HTML",
+  "chat.previewCards.markdown": "Document · MD",
+  "chat.previewCards.text": "Text · TXT",
+  "chat.previewCards.docx": "Document · DOCX",
+  "chat.previewCards.xlsx": "Spreadsheet · XLSX",
+  "chat.previewCards.pptx": "Presentation · PPTX",
+  "chat.previewCards.pdf": "Document · PDF",
+  "chat.previewCards.video": "Video",
+  "chat.previewCards.audio": "Audio",
+  "chat.previewCards.deliverable": "Deliverable",
+  "chat.previewCards.openExternal": "Open in browser",
+  "chat.previewCards.noOpenApps": "No apps found",
+} as const;

@@ -54,6 +54,7 @@ import { memoryReviewToolEntry, memorySearchToolEntry } from "./memory.js";
 import { createJsToolEntry, jsToolEntry } from "./node-repl.js";
 import { lspToolEntry } from "./lsp.js";
 import { outlineToolEntry } from "./outline.js";
+import { presentToolEntry } from "./present.js";
 import {
   createEnterPlanModeToolEntry,
   enterPlanModeToolEntry,
@@ -85,6 +86,7 @@ import { createToolRuleNameSet } from "../tool-visibility.js";
 export const builtInTools: ToolEntry[] = [
   readToolEntry,
   outlineToolEntry,
+  presentToolEntry,
   lspToolEntry,
   videoInspectToolEntry,
   writeToolEntry,

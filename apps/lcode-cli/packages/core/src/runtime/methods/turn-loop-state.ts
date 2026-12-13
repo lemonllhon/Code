@@ -169,6 +169,7 @@ export interface RegularTurnLoopState {
   turnMachine: TurnMachineImpl;
   /** 当前 Turn 捕获的 provider-visible output style；不表示显式 subagent model override。 */
   turnOutputStyle?: OutputStylePromptConfig;
+  gitTurnShadowSession?: import("../helpers/index.js").GitTurnShadowSession;
   turnTraceContext: TraceContext;
   userMessageId: MessageId;
 }

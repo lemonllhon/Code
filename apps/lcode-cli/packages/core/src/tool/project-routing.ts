@@ -1,4 +1,3 @@
-import { posix, win32 } from "node:path";
 import {
   lspCapabilitiesSchema,
   lspResultSchema,
@@ -6,7 +5,6 @@ import {
   decodeProjectNativeValue,
   directoryInstructionSchema,
   encodeProjectNativeValue,
-  replaceRemoteWorkspaceIdentityPath,
   type ProjectContextSnapshot,
   type ProjectNativeOperation,
 } from "@lcode/shared";
@@ -15,60 +13,14 @@ import type { AgentRuntimeDeps } from "../runtime/types.js";
 import { workspaceReadState } from "./read-file-state.js";
 import type { ReadFileStateMap } from "./types.js";
 import type { ToolExecutorDeps } from "./executor/types.js";
+import {
+  PROJECT_NATIVE_TOOLS,
+  projectEnvironmentKey as environmentKey,
+  projectPathApi,
+  selectProjectToolMember,
+} from "./project-routing-member.js";
 
-export const PROJECT_NATIVE_TOOLS = new Set([
-  "Read",
-  "Outline",
-  "LSP",
-  "Write",
-  "Edit",
-  "Glob",
-  "Grep",
-  "Bash",
-  "BashBatch",
-  "Git",
-]);
-export const projectPathApi = (path: string) =>
-  /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? win32 : posix;
-const environmentKey = (member: { workspaceIdentity?: string }) =>
-  member.workspaceIdentity
-    ? replaceRemoteWorkspaceIdentityPath(member.workspaceIdentity, "/")
-    : "local";
-
-export function selectProjectToolMember(
-  snapshot: ProjectContextSnapshot,
-  input: Record<string, unknown>,
-) {
-  const explicit = input.projectMemberId;
-  if (explicit !== undefined && explicit !== null) {
-    if (typeof explicit !== "string") throw new Error("projectMemberId must be a member ID");
-    const member = snapshot.members.find((candidate) => candidate.memberId === explicit);
-    if (!member) throw new Error("Target folder is outside the accepted project scope");
-    return member;
-  }
-  const path = [input.file_path, input.path, input.cwd].find(
-    (value) => typeof value === "string",
-  ) as string | undefined;
-  if (path && projectPathApi(path).isAbsolute(path)) {
-    const matches = snapshot.members.filter((member) => {
-      const api = projectPathApi(member.workspacePath);
-      if (api !== projectPathApi(path)) return false;
-      const child = api.relative(member.workspacePath, path);
-      return !api.isAbsolute(child) && child !== ".." && !child.startsWith(`..${api.sep}`);
-    });
-    if (new Set(matches.map(environmentKey)).size > 1)
-      throw new Error("Ambiguous target path on multiple devices; specify projectMemberId");
-    if (matches.length)
-      return matches.sort((a, b) => b.workspacePath.length - a.workspacePath.length)[0]!;
-  }
-  const primary = snapshot.members.find(
-    (member) =>
-      member.workspacePath === snapshot.execution.workspacePath &&
-      (member.workspaceIdentity ?? "") === (snapshot.execution.workspaceIdentity ?? ""),
-  );
-  if (!primary) throw new Error("Accepted primary folder is unavailable");
-  return primary;
-}
+export { PROJECT_NATIVE_TOOLS, projectPathApi, selectProjectToolMember };
 
 /** 每个端口对象仅绑定不可变 capability；并发工具和后台任务不能读取后来切换的主要目录。 */
 export function createProjectToolRouting(options: {

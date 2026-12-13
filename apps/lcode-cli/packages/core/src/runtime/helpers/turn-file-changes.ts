@@ -23,6 +23,7 @@ export function recordTurnFileChange(
       fallbackAdditions: fallback.additions,
       fallbackDeletions: fallback.deletions,
       path: input.path,
+      provenance: "builtin_file_tool",
       toolNames: new Set([input.toolName]),
       writeCount: 1,
     });
@@ -30,6 +31,10 @@ export function recordTurnFileChange(
   }
 
   existing.afterContent = input.afterContent ?? existing.afterContent;
+  if (existing.provenance === "git_turn_diff") {
+    existing.beforeContent = input.beforeContent;
+    existing.provenance = "builtin_file_tool";
+  }
   existing.fallbackAdditions += fallback.additions;
   existing.fallbackDeletions += fallback.deletions;
   existing.toolNames.add(input.toolName);
@@ -38,6 +43,7 @@ export function recordTurnFileChange(
 
 export function buildTurnFileChangeSummary(
   changes: RuntimeTurnFileChangeMap,
+  options?: { targetMessageId?: string },
 ): TurnFileChangeSummary | undefined {
   if (changes.size === 0) return undefined;
 
@@ -50,21 +56,26 @@ export function buildTurnFileChangeSummary(
               deletions: entry.fallbackDeletions,
             }
           : diffLineStat(entry.beforeContent ?? "", entry.afterContent, entry.path);
+      const provenance = entry.provenance ?? "builtin_file_tool";
       return {
         additions: stat.additions,
         deletions: stat.deletions,
         path: entry.path,
+        provenance,
         toolNames: Array.from(entry.toolNames).sort(),
         writeCount: entry.writeCount,
       };
     })
     .sort((left, right) => left.path.localeCompare(right.path));
+  const rewindable = items.some((item) => item.provenance !== "git_turn_diff");
 
   return {
     additions: items.reduce((total, item) => total + item.additions, 0),
     deletions: items.reduce((total, item) => total + item.deletions, 0),
     files: items.length,
     items,
+    rewindable,
+    ...(options?.targetMessageId ? { targetMessageId: options.targetMessageId } : {}),
   };
 }
 

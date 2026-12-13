@@ -7,6 +7,7 @@ import {
   type ReadArtifact,
   type WorkspaceCheckpointWithTurn,
 } from "./cold-file-change-summaries.js";
+import { mergeColdGitTurnDiffSummariesByMessageId } from "./cold-git-turn-diff-summaries.js";
 
 /**
  * 冷打开首帧仅交付末尾 60 行；只对末尾 120 条消息内的工作区 checkpoint 急切读盘，
@@ -200,6 +201,7 @@ export async function buildColdFileChangeSummariesTailFirst(input: {
   for (const [messageId, checkpoints] of deferredCheckpointsByMessageId) {
     summaries.set(messageId, createDeferredFileChangePlaceholder(checkpoints));
   }
+  mergeColdGitTurnDiffSummariesByMessageId(input.events, input.messageIds, summaries);
   const deferredHydrator =
     deferredCheckpointsByMessageId.size > 0
       ? createDeferredFileChangeHydrator({

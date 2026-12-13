@@ -107,6 +107,7 @@ type ReduceHost = Pick<
   | "editTargetByEntityId"
   | "stableCompactCoverageBoundaryRowId"
   | "turnHeaderRowIdByTurnId"
+  | "nonRewindableFileChangeTurnIds"
   | "compactMarkerRowIdByOperationId"
   | "goalVerifyMarkerRowIdByLifecycleKey"
   | "productTurnIdByRuntimeTurnId"

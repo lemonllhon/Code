@@ -14,7 +14,9 @@ import { mcpApprovalEnUS } from "./mcpApproval.js";
 import { usageStatsEnUS } from "./usageStats.js";
 import { settingsLayoutEnUS } from "./settingsLayout.js";
 import { workflowRoleRoutingEnUS } from "./workflowRoleRouting.js";
+import { previewCardsEnUS } from "./previewCards.js";
 const enUS: Record<string, string> = {
+  ...previewCardsEnUS,
   ...lspEnUS,
   ...modelSpeedEnUS,
   ...providerManagementEnUS,
@@ -2987,18 +2989,6 @@ const enUS: Record<string, string> = {
   "chat.edit.workspaceConflict.description":
     "No conversation history was changed. Review the conflicting or ignored files, then reset only the conversation or cancel.",
   "chat.edit.workspaceConflict.conversationOnly": "Reset chat only and send",
-  "chat.previewCards.website": "Website",
-  "chat.previewCards.htmlWebsite": "Website · HTML",
-  "chat.previewCards.markdown": "Document · MD",
-  "chat.previewCards.text": "Text · TXT",
-  "chat.previewCards.docx": "Document · DOCX",
-  "chat.previewCards.xlsx": "Spreadsheet · XLSX",
-  "chat.previewCards.pptx": "Presentation · PPTX",
-  "chat.previewCards.pdf": "Document · PDF",
-  "chat.previewCards.video": "Video",
-  "chat.previewCards.audio": "Audio",
-  "chat.previewCards.openExternal": "Open in browser",
-  "chat.previewCards.noOpenApps": "No apps found",
   "chat.turnNavigator.label": "Conversation query map",
   "chat.turnNavigator.jumpToQuery": "Jump to query {index}",
   "chat.turnNavigator.emptyAssistant": "No assistant text yet",

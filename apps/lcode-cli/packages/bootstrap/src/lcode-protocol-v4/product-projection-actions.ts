@@ -18,6 +18,7 @@ type MaterializeCommandRowActionsHost = Pick<
   | "editTargetByEntityId"
   | "currentEditableEntityId"
   | "turnHeaderRowIdByTurnId"
+  | "nonRewindableFileChangeTurnIds"
 >;
 
 type MarkStableForkAssistantHost = Pick<
@@ -180,7 +181,8 @@ export function materializeCommandRowActions(
         !completionBlockingActive &&
         prospective.pendingInteractions.length === 0 &&
         row.state !== "running" &&
-        row.fileChanges?.state === "active";
+        row.fileChanges?.state === "active" &&
+        !host.nonRewindableFileChangeTurnIds.has(row.turnId);
       if (canRewindFiles) nextActions.canRewindFiles = true;
       else delete nextActions.canRewindFiles;
     } else if (row.kind === "userInput") {

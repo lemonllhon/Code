@@ -59,9 +59,7 @@ export async function executeTurnCommand(
   options?: ExecuteTurnOptions,
   startReservation?: ActiveTurnStartReservation,
 ): Promise<TurnResult> {
-  // 普通 Turn 过去在异步初始化完成后才读取 Session Selection/输出样式，
-  // 初始化期间发生的切模会越过 admission 边界，错误影响已经开始的 Turn。
-  // 这里在任何 await 之前冻结本轮事实；后续配置变化只作用于下一轮。
+  // 在任何 await 之前冻结本轮模型与输出样式，后续配置变化只作用于下一轮。
   const admittedModelSelection = options?.intent?.modelSelection ?? this.getSessionModelSelection();
   const admittedOutputStyle = this.config.outputStyle;
   const compactInstructions = parseCompactCommand(input);
@@ -393,6 +391,7 @@ export async function executeTurnCommand(
     this.finishActiveTurn(activeTurn);
     turnPhases.dispose();
     turnAbortScope.dispose();
+    await loopState?.gitTurnShadowSession?.cleanup();
     await cleanupBrowserTurnControl(this, turnId, turnTraceContext);
     await checkoutLease?.release();
   });

@@ -8,6 +8,7 @@ export interface HistoricalPrefixChunk {
   readonly entityIdByRowId: ReadonlyMap<number, string>;
   readonly editTargetByEntityId: ReadonlyMap<string, ConversationEditTarget>;
   readonly turnHeaderRowIdByTurnId: ReadonlyMap<string, number>;
+  readonly nonRewindableFileChangeTurnIds?: ReadonlySet<string>;
   readonly toolRowIdByCallId: ReadonlyMap<string, number>;
   readonly subagentRowIdByAgentId: ReadonlyMap<string, number>;
   readonly hookRowIdByInvocationId: ReadonlyMap<string, number>;
@@ -24,6 +25,7 @@ type ExtractPrefixHost = Pick<
   | "entityIdByRowId"
   | "editTargetByEntityId"
   | "turnHeaderRowIdByTurnId"
+  | "nonRewindableFileChangeTurnIds"
   | "toolRowIdByCallId"
   | "subagentRowIdByAgentId"
   | "hookRowIdByInvocationId"
@@ -41,6 +43,7 @@ type PrependPrefixHost = Pick<
   | "entityIdByRowId"
   | "editTargetByEntityId"
   | "turnHeaderRowIdByTurnId"
+  | "nonRewindableFileChangeTurnIds"
   | "toolRowIdByCallId"
   | "subagentRowIdByAgentId"
   | "hookRowIdByInvocationId"
@@ -121,6 +124,7 @@ export function extractHistoricalPrefixChunk(
     entityIdByRowId: remapRowIdMapKeys(host.entityIdByRowId, rowIdMap),
     editTargetByEntityId: new Map(host.editTargetByEntityId),
     turnHeaderRowIdByTurnId: remapRowIdMapValues(host.turnHeaderRowIdByTurnId, rowIdMap),
+    nonRewindableFileChangeTurnIds: new Set(host.nonRewindableFileChangeTurnIds),
     toolRowIdByCallId: remapRowIdMapValues(host.toolRowIdByCallId, rowIdMap),
     subagentRowIdByAgentId: remapRowIdMapValues(host.subagentRowIdByAgentId, rowIdMap),
     hookRowIdByInvocationId: remapRowIdMapValues(host.hookRowIdByInvocationId, rowIdMap),
@@ -171,6 +175,9 @@ export function prependHistoricalPrefixChunk(
   mergeMissing(host.entityIdByRowId, chunk.entityIdByRowId);
   mergeMissing(host.editTargetByEntityId, chunk.editTargetByEntityId);
   mergeMissing(host.turnHeaderRowIdByTurnId, chunk.turnHeaderRowIdByTurnId);
+  for (const turnId of chunk.nonRewindableFileChangeTurnIds ?? []) {
+    host.nonRewindableFileChangeTurnIds.add(turnId);
+  }
   mergeMissing(host.toolRowIdByCallId, chunk.toolRowIdByCallId);
   mergeMissing(host.subagentRowIdByAgentId, chunk.subagentRowIdByAgentId);
   mergeMissing(host.hookRowIdByInvocationId, chunk.hookRowIdByInvocationId);

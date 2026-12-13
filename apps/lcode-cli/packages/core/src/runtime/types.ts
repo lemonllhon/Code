@@ -770,6 +770,7 @@ export interface RuntimeTurnFileChangeEntry {
   fallbackAdditions: number;
   fallbackDeletions: number;
   path: string;
+  provenance?: "builtin_file_tool" | "git_turn_diff";
   toolNames: Set<string>;
   writeCount: number;
 }

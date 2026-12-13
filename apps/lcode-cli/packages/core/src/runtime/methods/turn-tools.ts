@@ -9,8 +9,11 @@ import type {
 } from "../deps.js";
 import { createPartId, TurnMachineImpl } from "../deps.js";
 import {
+  createGitTurnShadowSession,
   emitStreamingToolLedgerUpdate,
   modelContentForToolResult,
+  recordGitTurnDiffChanges,
+  shouldCaptureGitTurnShadowForCalls,
   stringifyToolResultOutput,
   toRecordInput,
 } from "../helpers/index.js";
@@ -188,6 +191,17 @@ export async function executeToolCallsForModelStep(
       toolCallCount: pendingToolCalls.length,
       tools: pendingToolCalls.map((tc) => tc.name),
     });
+    const captureGitShadow = shouldCaptureGitTurnShadowForCalls(pendingToolCalls, {
+      workingDirectory: this.workingDirectory,
+      workspaceRoot: this.workspaceRoot,
+    });
+    const beforeGitTree = captureGitShadow
+      ? await (
+          state.gitTurnShadowSession ??= createGitTurnShadowSession({
+            workingDirectory: this.workingDirectory,
+          })
+        ).snapshotBeforeBash(state.turnAbortSignal)
+      : null;
     const execution = await this.executeTools(pendingToolCalls, pendingSchedule, {
       readBudget: state.readBudget,
       capabilityRequest: state.capabilityRequest,
@@ -242,6 +256,18 @@ export async function executeToolCallsForModelStep(
     });
     pendingExecutionResults = execution.results;
     state.events.push(...execution.events);
+    if (beforeGitTree && state.gitTurnShadowSession) {
+      const diffs = await state.gitTurnShadowSession.collectDiffAfterBash(
+        beforeGitTree,
+        state.turnAbortSignal,
+      );
+      if (diffs.length > 0) {
+        const bashToolName = pendingToolCalls.some((tc) => tc.name === "Bash")
+          ? "Bash"
+          : "BashBatch";
+        recordGitTurnDiffChanges(this.currentTurnFileChanges, diffs, bashToolName);
+      }
+    }
   }
   const resultById = new Map<string, ToolExecutionResult>();
   for (const streamed of streamedResultsById.values()) {

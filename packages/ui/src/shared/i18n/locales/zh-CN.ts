@@ -14,7 +14,9 @@ import { mcpApprovalZhCN } from "./mcpApproval.js";
 import { usageStatsZhCN } from "./usageStats.js";
 import { settingsLayoutZhCN } from "./settingsLayout.js";
 import { workflowRoleRoutingZhCN } from "./workflowRoleRouting.js";
+import { previewCardsZhCN } from "./previewCards.js";
 const zhCN: Record<string, string> = {
+  ...previewCardsZhCN,
   ...lspZhCN,
   ...modelSpeedZhCN,
   ...providerManagementZhCN,
@@ -2808,18 +2810,6 @@ const zhCN: Record<string, string> = {
   "chat.edit.workspaceConflict.description":
     "对话尚未裁剪。请检查冲突或忽略的文件，然后仅重置对话并发送，或取消。",
   "chat.edit.workspaceConflict.conversationOnly": "仅重置对话并发送",
-  "chat.previewCards.website": "网站",
-  "chat.previewCards.htmlWebsite": "网站 · HTML",
-  "chat.previewCards.markdown": "文档 · MD",
-  "chat.previewCards.text": "文本 · TXT",
-  "chat.previewCards.docx": "文档 · DOCX",
-  "chat.previewCards.xlsx": "表格 · XLSX",
-  "chat.previewCards.pptx": "演示文稿 · PPTX",
-  "chat.previewCards.pdf": "文档 · PDF",
-  "chat.previewCards.video": "视频",
-  "chat.previewCards.audio": "音频",
-  "chat.previewCards.openExternal": "在浏览器中打开",
-  "chat.previewCards.noOpenApps": "未找到可用 App",
   "chat.turnNavigator.label": "对话问题导航",
   "chat.turnNavigator.jumpToQuery": "跳转到第 {index} 条问题",
   "chat.turnNavigator.emptyAssistant": "暂无助手正文",

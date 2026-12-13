@@ -33,6 +33,7 @@ export function toProtocolToolCallDisplay(
     case "list_models":
     // ResumeWorkflowRun 的恢复卡。
     case "resume_workflow_run":
+    case "present_deliverables":
       return display;
     default:
       return undefined;

@@ -235,7 +235,7 @@ export function AssistantPreviewCards({
           key={card.id}
           card={card}
           animationDelayMs={Math.min(index * 36, 240)}
-          subtitle={intl.formatMessage({ id: card.subtitleId })}
+          subtitle={card.description ?? intl.formatMessage({ id: card.subtitleId })}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
           workspaceRemoteSessionId={workspaceRemoteSessionId}

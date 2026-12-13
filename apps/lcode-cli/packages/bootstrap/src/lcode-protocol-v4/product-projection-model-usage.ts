@@ -28,6 +28,7 @@ type ModelCompleteHost = Pick<
   | "rowIndexById"
   | "outputContinuationTextRowId"
   | "turnHeaderRowIdByTurnId"
+  | "nonRewindableFileChangeTurnIds"
   | "productTurnIdByRuntimeTurnId"
   | "currentTurnId"
   | "contextWindowState"
@@ -107,6 +108,11 @@ export function onModelComplete(host: ModelCompleteHost, event: SessionEvent): C
   const deltas: ConversationDelta[] = [];
   if (supportsFileChangeSummary && payload.fileChanges && payload.fileChanges.files > 0) {
     const turnId = turnIdOf(host, event);
+    if (payload.fileChanges.rewindable === false) {
+      host.nonRewindableFileChangeTurnIds.add(turnId);
+    } else {
+      host.nonRewindableFileChangeTurnIds.delete(turnId);
+    }
     const headerRowId = host.turnHeaderRowIdByTurnId.get(turnId);
     const headerRow = headerRowId !== undefined ? findRow(host, headerRowId) : undefined;
     if (headerRow?.kind === "turnHeader") {

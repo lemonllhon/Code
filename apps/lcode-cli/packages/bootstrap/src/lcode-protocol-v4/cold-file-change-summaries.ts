@@ -12,6 +12,10 @@ import {
 import type { V4ConversationFileChangesResult } from "@lcode/shared/lcode-protocol-v4";
 import { structuredPatch } from "diff";
 import { resolveWorkspaceCheckpointAfterContent as resolveCheckpointAfterContent } from "../checkpoint-file-content.js";
+import {
+  mergeColdGitTurnDiffSummariesByMessageId,
+  mergeModelCompleteFileChangesIntoResult,
+} from "./cold-git-turn-diff-summaries.js";
 
 type CheckpointFileEntry = WorkspaceCheckpointArtifact["files"][number];
 
@@ -95,57 +99,6 @@ function selectWorkspaceCheckpointsForFileSummary(
     if (parsed) byTurnId.push(parsed);
   }
   return byTurnId;
-}
-
-function readModelCompleteFileChangesFallback(
-  events: readonly SessionEvent[],
-  targetTurnId?: TurnId | null,
-): V4ConversationFileChangesResult | null {
-  if (!targetTurnId || isSplitProductTurnId(String(targetTurnId))) {
-    return null;
-  }
-  const event = [...events]
-    .reverse()
-    .find(
-      (candidate) =>
-        candidate.type === SessionEventType.ModelComplete &&
-        String(candidate.turnId ?? "") === String(targetTurnId),
-    );
-  const fileChanges = (event?.payload as { fileChanges?: unknown } | undefined)?.fileChanges;
-  if (typeof fileChanges !== "object" || fileChanges === null) {
-    return null;
-  }
-  const rawItems = (fileChanges as { items?: unknown }).items;
-  if (!Array.isArray(rawItems) || rawItems.length === 0) {
-    return null;
-  }
-  const items = rawItems
-    .flatMap((item) => {
-      if (typeof item !== "object" || item === null) return [];
-      const record = item as Record<string, unknown>;
-      if (typeof record.path !== "string" || record.path.length === 0) return [];
-      return [
-        {
-          path: record.path,
-          additions:
-            typeof record.additions === "number" && record.additions > 0 ? record.additions : 0,
-          deletions:
-            typeof record.deletions === "number" && record.deletions > 0 ? record.deletions : 0,
-          writeCount:
-            typeof record.writeCount === "number" && record.writeCount > 0 ? record.writeCount : 1,
-          toolNames: [] as string[],
-          patches: [] as DiffHunk[],
-        },
-      ];
-    })
-    .sort((left, right) => left.path.localeCompare(right.path));
-  if (items.length === 0) return null;
-  return {
-    files: items.length,
-    additions: items.reduce((total, item) => total + item.additions, 0),
-    deletions: items.reduce((total, item) => total + item.deletions, 0),
-    items,
-  };
 }
 
 async function aggregateWorkspaceCheckpoints(
@@ -264,15 +217,12 @@ export async function readConversationFileChangesFromEvents(input: {
     input.targetTurnId,
   );
   const result = await aggregateWorkspaceCheckpoints(checkpoints, input.readArtifact);
-  if (result.items.length > 0) return result;
-  return (
-    readModelCompleteFileChangesFallback(input.events, input.targetTurnId) ?? {
-      files: 0,
-      additions: 0,
-      deletions: 0,
-      items: [],
-    }
-  );
+  return mergeModelCompleteFileChangesIntoResult({
+    checkpointResult: result,
+    events: input.events,
+    messageIds: input.messageIds,
+    targetTurnId: input.targetTurnId,
+  });
 }
 
 export function groupWorkspaceCheckpointsByMessageId(
@@ -362,11 +312,13 @@ export async function buildColdFileChangeSummaries(input: {
     input.events,
     input.messageIds,
   );
-  return buildColdFileChangeSummariesForGroups({
+  const summaries = await buildColdFileChangeSummariesForGroups({
     groups: [...checkpointsByMessageId.entries()],
     onArtifactError: input.onArtifactError,
     readArtifact: input.readArtifact,
   });
+  mergeColdGitTurnDiffSummariesByMessageId(input.events, input.messageIds, summaries);
+  return summaries;
 }
 
 function createFinalPatch(path: string, beforeContent: string, afterContent: string): DiffHunk[] {

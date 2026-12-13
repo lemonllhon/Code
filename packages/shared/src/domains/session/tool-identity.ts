@@ -1,6 +1,7 @@
 export const LCODE_KNOWN_TOOL_NAMES = [
   "Read",
   "Outline",
+  "Present",
   "Write",
   "Edit",
   "ApplyPatch",
@@ -62,6 +63,7 @@ export type LCodeToolFamily =
 const TOOL_FAMILY_BY_NAME: Record<LCodeKnownToolName, LCodeToolFamily> = {
   Read: "file-read",
   Outline: "file-read",
+  Present: "file-read",
   Write: "file-write",
   Edit: "file-write",
   ApplyPatch: "file-write",

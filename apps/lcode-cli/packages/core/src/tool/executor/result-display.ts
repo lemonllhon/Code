@@ -23,6 +23,7 @@ import { createBashResultDisplay } from "./bash-result-display.js";
 import { countPatchLines } from "../diff.js";
 import { boundDisplayText } from "./display-text.js";
 import { createCreateWorkflowDisplay } from "./create-workflow-display.js";
+import { createPresentResultDisplay } from "./present-result-display.js";
 import { createWorkflowObservationDisplay } from "./workflow-observation-display.js";
 
 // 拆到 create-workflow-display.ts 后保持既有导出面（handlers/create-workflow.ts 仍从这里 import）。
@@ -70,12 +71,7 @@ export function createMcpToolDisplay(
 }
 
 /**
- * 官方 Server MCP 在配额耗尽 / 无 Coding Plan 时把结构化标识渲染进 tool error content 的
- * JSON 文本（服务端 `ToolError.Error()`）。这里只读该标识，不解析普通错误文案。
- *
- * 仅在 `metadata.official` 为真时才会走到，而该标记只对 **http** 官方 MCP 置位——那种形态的
- * 响应来自已校验 origin 的 LCode 后端。stdio 官方 MCP 与第三方 MCP 塞同样的 payload 一律忽略：
- * 它们的结果由插件进程自己产出，可以伪造一条 Coding Plan 提示误导用户去购买。
+ * 读取官方 HTTP Server MCP 工具错误文本中的结构化不可用标识（stdio 与第三方 MCP 一律忽略）。
  */
 function readOfficialMcpUnavailable(
   output: unknown,
@@ -105,6 +101,8 @@ export function createToolResultDisplay(
   },
 ): ToolResultDisplayPayload | undefined {
   if (toolName === "Bash" || toolName === "Git") return createBashResultDisplay(output);
+  const presentDisplay = createPresentResultDisplay(toolName, output);
+  if (presentDisplay) return presentDisplay;
 
   const cuaToolName = readCuaToolName(toolName);
   if (cuaToolName) {

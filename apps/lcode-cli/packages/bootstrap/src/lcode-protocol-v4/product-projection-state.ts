@@ -175,6 +175,7 @@ export interface ProductProjectionState {
   currentEditableEntityId: string | null;
   stableCompactCoverageBoundaryRowId: number | null;
   turnHeaderRowIdByTurnId: Map<string, number>;
+  nonRewindableFileChangeTurnIds: Set<string>;
   compactMarkerRowIdByOperationId: Map<string, number>;
   goalVerifyMarkerRowIdByLifecycleKey: Map<string, number>;
   productTurnIdByRuntimeTurnId: Map<string, string>;

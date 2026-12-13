@@ -48,6 +48,7 @@ import type {
 } from "./turn-model-step-types.js";
 import { closeFailedModelStepAndActivateFailover } from "./turn-model-step-failover.js";
 import { recoverModelStepAfterContextExceeded } from "./turn-model-step-compact.js";
+import { persistWorkspaceGitTurnDiffEntry } from "./workspace-git-turn-diff-persistence.js";
 
 export async function commitModelStepResult(
   this: AgentRuntimeInternal,
@@ -98,8 +99,7 @@ export async function commitModelStepResult(
   const usage = result.usage ?? {};
   const responseLength = state.modelResponse.length;
   const rawFinishReason = readRawFinishReason(result.providerMetadata);
-  // Automation create-limit 已经接管当前响应的终止语义；若在清空
-  // provider tool calls 后仍重新解释 length/context reason，纯文本终态会再续跑 3 次。
+  // Automation create-limit 命中时不再续跑 output-token continuation。
   const outputTokenContinuation = localTerminalResponse
     ? "none"
     : classifyOutputTokenContinuation({
@@ -132,8 +132,7 @@ export async function commitModelStepResult(
     toolCalls.length === 0 &&
     isContextExceededFinishReason(result.finishReason, rawFinishReason)
   ) {
-    // 超窗 provider 可能返回空内容和 zero usage；必须先识别 overflow，
-    // 否则会被 suspicious empty 包成普通 ModelError，后续 reactive compact 无法触发。
+    // 先于 suspicious-empty 识别 overflow，确保 reactive compact 可触发。
     const contextError = createModelContextExceededFinishError({
       finishReason: result.finishReason,
       rawFinishReason,
@@ -202,20 +201,18 @@ export async function commitModelStepResult(
 
   const cacheHit =
     querySource === "main_turn" ? recordMainTurnCacheHitUsage(this, result.usage) : undefined;
-  // subagent 的文件 checkpoint 已经持久化，但旧 gate 只允许 main_turn 把
-  // 汇总写入 ModelComplete，导致 child 详情无法从权威事件恢复摘要和撤销入口。
   const supportsTurnFileChanges = querySource === "main_turn" || querySource === "subagent";
   const fileChanges =
     supportsTurnFileChanges && toolCalls.length === 0
-      ? buildTurnFileChangeSummary(this.currentTurnFileChanges)
+      ? buildTurnFileChangeSummary(this.currentTurnFileChanges, {
+          targetMessageId: state.userMessageId ? String(state.userMessageId) : undefined,
+        })
       : undefined;
   const modelCompleteEvent = this.createEvent(
     SessionEventType.ModelComplete,
     {
       content: state.modelResponse,
-      // 桌面 continuous 实时事件只携带当前 model_complete payload。
-      // 如果主轮次只发 usage 不发 contextWindow，旧 task stream 无法生成 usage_update，
-      // 长程任务中输入栏会拿不到 context meter 的 size 而隐藏。
+      // 桌面 continuous 实时事件附带 contextWindow，供长任务 context meter 实时计算。
       ...(executionContextWindow !== undefined ? { contextWindow: executionContextWindow } : {}),
       contextSample: {
         ...(contextPolicyObservationSchema.safeParse(result.providerMetadata?.contextPolicy).success
@@ -251,6 +248,15 @@ export async function commitModelStepResult(
   );
   await this.appendEvent(modelCompleteEvent, modelTraceContext);
   state.events.push(modelCompleteEvent);
+  if (fileChanges) {
+    await persistWorkspaceGitTurnDiffEntry(
+      this,
+      modelCompleteEvent,
+      state.userMessageId,
+      fileChanges,
+      modelTraceContext,
+    );
+  }
   this.lastAssistantCompletedAtMs = Date.now();
   await recordMainTurnModelUsage(this, state, {
     assistantMessageId,
@@ -329,10 +335,7 @@ export async function commitModelStepResult(
         if (assistantCommitted) (state.continuedAnswerParts ??= []).push(state.modelResponse);
         appendOutputTokenContinuation(state.turnRequestState);
       } else {
-        // 根因：上游流在仅输出少量思考后以 finishReason=other/unknown/error 提前断开，
-        // 非零用量绕过 adapter/core 零用量保护，此前会静默结束为空回复。
-        // 修复依据：在步骤提交边界复用 turn-local continuation 自动续跑（最多 2 次），
-        // 保留前序推理与前缀缓存，耗尽时显式抛出可重试错误而非静默 completed。
+        // 上游流提前以 other/unknown/error 断开时，复用 turn-local continuation 自动续跑（上限 2 次）。
         appendIncompleteEmptyContinuation(state.turnRequestState);
       }
       state.reactiveCompactAttemptedInCurrentModelStep = false;

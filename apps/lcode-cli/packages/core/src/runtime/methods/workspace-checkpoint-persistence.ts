@@ -10,6 +10,7 @@ import {
 } from "../deps.js";
 import type { SessionEntryInfo, SessionEvent, TraceContext, TraceId, TurnId } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { appendGitTurnDiffEventsFromSessionEntries } from "./workspace-git-turn-diff-persistence.js";
 
 interface PersistedWorkspaceEvent {
   eventId: string;
@@ -351,6 +352,7 @@ export function workspaceEventsFromSessionEntries(
     seen.add(dedupeKey);
     events.push(event);
   }
+  appendGitTurnDiffEventsFromSessionEntries(sessionId, entries, events);
   return events;
 }
 

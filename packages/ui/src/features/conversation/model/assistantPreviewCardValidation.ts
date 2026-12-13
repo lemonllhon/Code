@@ -19,12 +19,21 @@ export function getAssistantPreviewCardsValidationSignature(
           card.type,
           card.title,
           card.subtitleId,
+          card.description ?? "",
           card.url,
           card.filePath ?? "",
         ].join("\u0000");
       }
 
-      return [card.id, card.type, card.kind, card.title, card.subtitleId, card.path].join("\u0000");
+      return [
+        card.id,
+        card.type,
+        card.kind,
+        card.title,
+        card.subtitleId,
+        card.description ?? "",
+        card.path,
+      ].join("\u0000");
     })
     .join("\u0001");
 }

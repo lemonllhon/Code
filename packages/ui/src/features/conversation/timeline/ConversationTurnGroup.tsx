@@ -858,6 +858,7 @@ function ConversationTurnFlow({
   const assistantPreviewCards = useAssistantPreviewCardsForAssistantTextRow({
     row: unit.latestAssistantTextRow,
     assistantTextRows: unit.assistantTextRows,
+    assistantWorkRows: unit.assistantWorkRows,
     latestAssistantTextRow: unit.latestAssistantTextRow,
     workspacePath: context.workspacePath,
     workspaceHomePath: context.workspaceHomePath,
@@ -1043,6 +1044,7 @@ function ConversationBackgroundResultWork({
   const assistantPreviewCards = useAssistantPreviewCardsForAssistantTextRow({
     row: latestAssistantTextRow,
     assistantTextRows: unit.assistantTextRows,
+    assistantWorkRows: unit.assistantWorkRows,
     latestAssistantTextRow,
     workspacePath: context.workspacePath,
     workspaceHomePath: context.workspaceHomePath,

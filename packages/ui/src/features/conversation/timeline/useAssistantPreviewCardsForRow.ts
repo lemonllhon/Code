@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import type {
   AssistantTextRow,
+  ConversationRow,
   ConversationRowTarget,
   V4ConversationFileChangesResult,
 } from "@lcode/shared/lcode-protocol-v4";
 import {
   buildAssistantPreviewCardsFromReferences,
   extractAssistantFileReferences,
+  extractPresentedDeliverablesFromWorkRows,
   type AssistantPreviewCard,
 } from "@/features/conversation/model/assistantPreviewCards.js";
 import { logger } from "@/shared/lib/logger.js";
@@ -18,6 +20,7 @@ import type {
 interface UseAssistantPreviewCardsForAssistantTextRowParams {
   row?: AssistantTextRow;
   assistantTextRows: readonly AssistantTextRow[];
+  assistantWorkRows?: readonly ConversationRow[];
   latestAssistantTextRow?: AssistantTextRow;
   workspacePath: string;
   workspaceHomePath?: string;
@@ -46,6 +49,7 @@ function joinAssistantTurnText(rows: readonly AssistantTextRow[]): string {
 export function useAssistantPreviewCardsForAssistantTextRow({
   row,
   assistantTextRows,
+  assistantWorkRows,
   latestAssistantTextRow,
   workspacePath,
   workspaceHomePath,
@@ -66,6 +70,10 @@ export function useAssistantPreviewCardsForAssistantTextRow({
           })
         : [],
     [canBuildCards, turnText, workspaceHomePath, workspacePath],
+  );
+  const presentedDeliverables = useMemo(
+    () => (canBuildCards ? extractPresentedDeliverablesFromWorkRows(assistantWorkRows) : []),
+    [assistantWorkRows, canBuildCards],
   );
   const needsFileChanges = fileReferences.some(
     (reference) => reference.kind === "markdown" || reference.kind === "html",
@@ -124,14 +132,27 @@ export function useAssistantPreviewCardsForAssistantTextRow({
       ? loadedChangedPaths.paths
       : EMPTY_CHANGED_FILE_PATHS;
 
+  const isReverted = fileChangesState === "reverted";
+
   return useMemo(
     () =>
       canBuildCards
         ? buildAssistantPreviewCardsFromReferences(turnText, workspacePath, fileReferences, {
             changedFilePaths,
             homePath: workspaceHomePath,
+            presentedDeliverables,
+            reverted: isReverted,
           })
         : [],
-    [canBuildCards, changedFilePaths, fileReferences, turnText, workspaceHomePath, workspacePath],
+    [
+      canBuildCards,
+      changedFilePaths,
+      fileReferences,
+      isReverted,
+      presentedDeliverables,
+      turnText,
+      workspaceHomePath,
+      workspacePath,
+    ],
   );
 }

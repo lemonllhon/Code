@@ -114,6 +114,8 @@ export class ProductProjection {
   private stableCompactCoverageBoundaryRowId: ProductProjectionState["stableCompactCoverageBoundaryRowId"] =
     null;
   private turnHeaderRowIdByTurnId: ProductProjectionState["turnHeaderRowIdByTurnId"] = new Map();
+  private nonRewindableFileChangeTurnIds: ProductProjectionState["nonRewindableFileChangeTurnIds"] =
+    new Set();
   private compactMarkerRowIdByOperationId: ProductProjectionState["compactMarkerRowIdByOperationId"] =
     new Map();
   // goal verify boundary 身份 = targetId_goalIteration
