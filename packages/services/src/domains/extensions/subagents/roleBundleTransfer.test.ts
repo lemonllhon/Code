@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { LCODE_AGENT_PROVIDER } from "@lcode/shared";
+import { SPECIALIST_ROLE_PRESETS } from "@lcode/shared/specialist-role-presets";
+import { createSubagentsService } from "./subagentsService.js";
+
+test("SubagentsService provides 10 built-in enhanced specialist roles, model overrides, autoRoleDelegation, and LCode role import", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-role-bundle-"));
+  const homeDir = join(root, "home");
+  const workspacePath = join(root, "workspace");
+
+  try {
+    await mkdir(workspacePath, { recursive: true });
+
+    const service = createSubagentsService({
+      homeDir,
+      isDesktopRuntime: true,
+    });
+
+    // 1. 开箱即内置 10 个增强版专业角色 + 2 个通用内置，默认自动分工为 true
+    const initial = await service.list({ workspacePath, provider: LCODE_AGENT_PROVIDER });
+    assert.equal(initial.autoRoleDelegation, true);
+    assert.equal(initial.agents.length, 2 + SPECIALIST_ROLE_PRESETS.length);
+
+    const builtInReviewer = initial.agents.find((agent) => agent.name === "reviewer");
+    assert.ok(builtInReviewer);
+    assert.equal(builtInReviewer.source, "built-in");
+    assert.equal(builtInReviewer.enabled, true);
+    assert.deepEqual(builtInReviewer.disallowedTools, ["Edit", "Write", "NotebookEdit"]);
+
+    // 2. 支持单独启停内置专业角色、覆写模型以及切换自动分工
+    await service.setEnabled({ agentId: builtInReviewer.id, enabled: false });
+    const afterDisable = await service.list({ workspacePath, provider: LCODE_AGENT_PROVIDER });
+    assert.equal(afterDisable.agents.find((agent) => agent.name === "reviewer")?.enabled, false);
+    await service.setEnabled({ agentId: builtInReviewer.id, enabled: true });
+
+    await service.setBuiltInModelOverride({
+      agentName: "architect",
+      modelSelection: { providerId: "openai", modelId: "gpt-5.4" },
+    });
+    const afterOverride = await service.list({ workspacePath, provider: LCODE_AGENT_PROVIDER });
+    assert.equal(
+      afterOverride.agents.find((agent) => agent.name === "architect")?.modelSelection?.modelId,
+      "gpt-5.4",
+    );
+
+    await service.setAutoRoleDelegation({ enabled: false });
+    assert.equal(
+      (await service.list({ workspacePath, provider: LCODE_AGENT_PROVIDER })).autoRoleDelegation,
+      false,
+    );
+    await service.setAutoRoleDelegation({ enabled: true });
+
+    // 3. 批量导入 LCode 角色（支持覆盖内置同名角色、拒绝核心保留名与非法名、默认跳过已存在文件）
+    const importResult = await service.importRoles({
+      scope: "user",
+      roles: [
+        {
+          name: "reviewer",
+          description: "团队定制代码审查专家",
+          systemPrompt: "重点审查并发与状态一致性。",
+          color: "orange",
+          disallowedTools: ["Edit", "Write", "NotebookEdit"],
+        },
+        {
+          name: "perf_specialist",
+          description: "性能优化专家",
+          systemPrompt: "先建立基准再优化热路径。",
+          color: "green",
+        },
+        {
+          name: "Explore",
+          description: "保留名冲突",
+          systemPrompt: "should fail",
+        },
+        {
+          name: "bad name!",
+          description: "非法名",
+          systemPrompt: "should fail",
+        },
+      ],
+    });
+    assert.deepEqual(importResult.imported.sort(), ["perf_specialist", "reviewer"]);
+    assert.deepEqual(importResult.skipped, []);
+    assert.deepEqual(importResult.failed.map((item) => item.name).sort(), ["Explore", "bad name!"]);
+
+    // 重复导入默认跳过；overwrite=true 允许覆盖更新
+    const duplicateImport = await service.importRoles({
+      scope: "user",
+      roles: [
+        {
+          name: "perf_specialist",
+          description: "新描述",
+          systemPrompt: "新提示词",
+        },
+      ],
+    });
+    assert.deepEqual(duplicateImport.imported, []);
+    assert.deepEqual(duplicateImport.skipped, ["perf_specialist"]);
+
+    const overwriteImport = await service.importRoles({
+      scope: "user",
+      overwrite: true,
+      roles: [
+        {
+          name: "perf_specialist",
+          description: "覆盖后的性能优化专家",
+          systemPrompt: "带基线回归验证。",
+        },
+      ],
+    });
+    assert.deepEqual(overwriteImport.imported, ["perf_specialist"]);
+
+    // settingsUserOnly 模式下自定义 reviewer 无损覆盖内置同名项，不重复展示
+    const settingsOnly = await service.list({
+      workspacePath: "",
+      provider: LCODE_AGENT_PROVIDER,
+      mode: "settingsUserOnly",
+    });
+    assert.equal(settingsOnly.agents.filter((agent) => agent.name === "reviewer").length, 1);
+    assert.equal(settingsOnly.agents.find((agent) => agent.name === "reviewer")?.source, "user");
+    assert.equal(
+      settingsOnly.agents.find((agent) => agent.name === "perf_specialist")?.description,
+      "覆盖后的性能优化专家",
+    );
+
+    // 4. 支持导入到工作区作用域 .lcode/agents
+    const wsImport = await service.importRoles({
+      scope: "workspace",
+      workspacePath,
+      roles: [
+        {
+          name: "release_guard",
+          description: "项目发布守门员",
+          systemPrompt: "核对变更日志与门禁。",
+        },
+      ],
+    });
+    assert.deepEqual(wsImport.imported, ["release_guard"]);
+    const withWs = await service.list({ workspacePath, provider: LCODE_AGENT_PROVIDER });
+    assert.equal(withWs.agents.find((agent) => agent.name === "release_guard")?.scope, "workspace");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

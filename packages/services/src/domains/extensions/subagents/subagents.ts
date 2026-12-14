@@ -7,11 +7,8 @@ import type {
   AgentDeleteParams,
   AutoRoleDelegationParams,
   BuiltInSubagentModelOverrideParams,
-  CodexAgentsDetectResult,
-  ImportCodexAgentsParams,
-  ImportCodexAgentsResult,
-  InstallRolePresetsParams,
-  InstallRolePresetsResult,
+  ImportRolesParams,
+  ImportRolesResult,
   PluginSubagentModelOverrideParams,
   WorkflowRoleModelOverrideParams,
   SubagentsListMode,
@@ -40,14 +37,8 @@ export interface ISubagentsService {
   /** 设置主会话多专业角色自动分工开关。 */
   setAutoRoleDelegation(params: AutoRoleDelegationParams): Promise<void>;
 
-  /** 安装内置研发专业角色预设（默认跳过已存在同名角色）。 */
-  installRolePresets(params?: InstallRolePresetsParams): Promise<InstallRolePresetsResult>;
-
-  /** 探测宿主机 ~/.codex/agents/*.toml 专业角色。 */
-  detectCodexAgents(): Promise<CodexAgentsDetectResult>;
-
-  /** 从宿主机 ~/.codex/agents/*.toml 导入专业角色至用户目录。 */
-  importCodexAgents(params?: ImportCodexAgentsParams): Promise<ImportCodexAgentsResult>;
+  /** 批量导入 LCode 角色至用户目录或当前工作区目录（默认跳过同名文件）。 */
+  importRoles(params: ImportRolesParams): Promise<ImportRolesResult>;
 
   /** 创建新的 agent 文件 */
   createAgent(params: AgentCreateParams): Promise<{ agent: AgentSummary }>;

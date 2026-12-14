@@ -1,0 +1,253 @@
+import type { AgentColor, AgentPermissionMode, AgentSummary, SubAgentConfig } from "@lcode/shared";
+import {
+  isCoreBuiltInSubagentName,
+  isValidSubagentName,
+} from "@lcode/shared/specialist-role-presets";
+
+export const LCODE_ROLE_BUNDLE_FORMAT = "lcode-roles";
+export const LCODE_ROLE_BUNDLE_VERSION = 1;
+export const MAX_ROLE_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
+
+const VALID_COLORS = new Set<AgentColor>([
+  "red",
+  "blue",
+  "green",
+  "yellow",
+  "purple",
+  "orange",
+  "pink",
+  "cyan",
+]);
+const VALID_PERMISSION_MODES = new Set<AgentPermissionMode>(["auto", "plan"]);
+
+export interface LCodeRoleBundleFile {
+  format: typeof LCODE_ROLE_BUNDLE_FORMAT;
+  version: typeof LCODE_ROLE_BUNDLE_VERSION;
+  exportedAt: string;
+  roles: SubAgentConfig[];
+}
+
+export interface ParsedRoleImportResult {
+  roles: SubAgentConfig[];
+  skippedInvalid: number;
+  error?: string;
+}
+
+/** 将 LCode 角色摘要转为可移植导出配置（剔除本机路径与单机 Provider 账号绑定）。 */
+export function agentSummaryToExportableConfig(agent: AgentSummary): SubAgentConfig {
+  return {
+    name: agent.name.trim(),
+    description: agent.description.trim(),
+    systemPrompt: agent.systemPrompt.trim(),
+    ...(agent.color ? { color: agent.color } : {}),
+    ...(agent.tools && agent.tools.length > 0 ? { tools: [...agent.tools] } : {}),
+    ...(agent.disallowedTools && agent.disallowedTools.length > 0
+      ? { disallowedTools: [...agent.disallowedTools] }
+      : {}),
+    ...(agent.injectAgentsMd !== undefined ? { injectAgentsMd: agent.injectAgentsMd } : {}),
+    ...(agent.skills && agent.skills.length > 0 ? { skills: [...agent.skills] } : {}),
+    ...(agent.permissionMode ? { permissionMode: agent.permissionMode } : {}),
+    ...(agent.maxTurns !== undefined ? { maxTurns: agent.maxTurns } : {}),
+    ...(agent.background !== undefined ? { background: agent.background } : {}),
+  };
+}
+
+export function serializeLCodeRoleBundle(agents: readonly AgentSummary[]): string {
+  const payload: LCodeRoleBundleFile = {
+    format: LCODE_ROLE_BUNDLE_FORMAT,
+    version: LCODE_ROLE_BUNDLE_VERSION,
+    exportedAt: new Date().toISOString(),
+    roles: agents
+      .filter((agent) => !isCoreBuiltInSubagentName(agent.name))
+      .map(agentSummaryToExportableConfig),
+  };
+  return `${JSON.stringify(payload, null, 2)}\n`;
+}
+
+export function parseImportedRoleFile(fileName: string, content: string): ParsedRoleImportResult {
+  if (content.length > MAX_ROLE_IMPORT_FILE_BYTES) {
+    return { roles: [], skippedInvalid: 0, error: "file_too_large" };
+  }
+  const lower = fileName.trim().toLowerCase();
+  if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
+    return parseImportedMarkdownRole(content);
+  }
+  return parseImportedJsonRoleBundle(content);
+}
+
+function parseImportedJsonRoleBundle(content: string): ParsedRoleImportResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(content.replace(/^\uFEFF/u, ""));
+  } catch {
+    return { roles: [], skippedInvalid: 0, error: "invalid_json" };
+  }
+
+  let candidates: unknown[];
+  if (Array.isArray(raw)) {
+    candidates = raw;
+  } else if (isRecord(raw) && Array.isArray(raw.roles)) {
+    candidates = raw.roles;
+  } else if (isRecord(raw) && typeof raw.name === "string") {
+    candidates = [raw];
+  } else {
+    return { roles: [], skippedInvalid: 0, error: "invalid_bundle_structure" };
+  }
+
+  const roles: SubAgentConfig[] = [];
+  const seen = new Set<string>();
+  let skippedInvalid = 0;
+
+  for (const item of candidates) {
+    const normalized = normalizeImportedRoleConfig(item);
+    if (!normalized) {
+      skippedInvalid += 1;
+      continue;
+    }
+    const key = normalized.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    roles.push(normalized);
+  }
+
+  if (roles.length === 0) {
+    return { roles: [], skippedInvalid, error: "no_valid_roles" };
+  }
+  return { roles, skippedInvalid };
+}
+
+function parseImportedMarkdownRole(content: string): ParsedRoleImportResult {
+  const normalized = content.replace(/^\uFEFF/u, "").replace(/\r\n/gu, "\n");
+  const lines = normalized.split("\n");
+  if (lines[0]?.trim() !== "---") {
+    return { roles: [], skippedInvalid: 1, error: "invalid_markdown" };
+  }
+  const endIndex = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  if (endIndex < 0) {
+    return { roles: [], skippedInvalid: 1, error: "invalid_markdown" };
+  }
+
+  const frontmatter = parseSimpleFrontmatter(lines.slice(1, endIndex));
+  const systemPrompt = lines
+    .slice(endIndex + 1)
+    .join("\n")
+    .trim();
+  const candidate = normalizeImportedRoleConfig({
+    ...frontmatter,
+    systemPrompt,
+  });
+  if (!candidate) {
+    return { roles: [], skippedInvalid: 1, error: "no_valid_roles" };
+  }
+  return { roles: [candidate], skippedInvalid: 0 };
+}
+
+function parseSimpleFrontmatter(lines: readonly string[]): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  let pendingListKey: string | null = null;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const listMatch = /^\s*-\s+(.*)$/u.exec(rawLine);
+    if (listMatch && pendingListKey) {
+      const current = Array.isArray(result[pendingListKey])
+        ? (result[pendingListKey] as unknown[])
+        : [];
+      current.push(unquoteScalar(listMatch[1]?.trim() ?? ""));
+      result[pendingListKey] = current;
+      continue;
+    }
+    pendingListKey = null;
+    const kv = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/u.exec(trimmed);
+    if (!kv) continue;
+    const key = kv[1]!;
+    const rawVal = kv[2]?.trim() ?? "";
+    if (!rawVal) {
+      result[key] = [];
+      pendingListKey = key;
+      continue;
+    }
+    if (rawVal === "true") result[key] = true;
+    else if (rawVal === "false") result[key] = false;
+    else if (/^\d+$/u.test(rawVal)) result[key] = Number(rawVal);
+    else if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
+      result[key] = rawVal
+        .slice(1, -1)
+        .split(",")
+        .map((part) => unquoteScalar(part.trim()))
+        .filter((part) => part.length > 0);
+    } else {
+      result[key] = unquoteScalar(rawVal);
+    }
+  }
+  return result;
+}
+
+function unquoteScalar(value: string): string {
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    return value.slice(1, -1).replace(/\\"/gu, '"').replace(/\\n/gu, "\n").replace(/\\\\/gu, "\\");
+  }
+  return value;
+}
+
+function normalizeImportedRoleConfig(value: unknown): SubAgentConfig | null {
+  if (!isRecord(value)) return null;
+  const name = typeof value.name === "string" ? value.name.trim() : "";
+  const description = typeof value.description === "string" ? value.description.trim() : "";
+  const systemPrompt = typeof value.systemPrompt === "string" ? value.systemPrompt.trim() : "";
+  if (!name || !isValidSubagentName(name) || isCoreBuiltInSubagentName(name)) {
+    return null;
+  }
+  if (!description || !systemPrompt) {
+    return null;
+  }
+  const color =
+    typeof value.color === "string" && VALID_COLORS.has(value.color as AgentColor)
+      ? (value.color as AgentColor)
+      : undefined;
+  const permissionMode =
+    typeof value.permissionMode === "string" &&
+    VALID_PERMISSION_MODES.has(value.permissionMode as AgentPermissionMode)
+      ? (value.permissionMode as AgentPermissionMode)
+      : undefined;
+  const tools = toStringArray(value.tools);
+  const disallowedTools = toStringArray(value.disallowedTools);
+  const skills = toStringArray(value.skills);
+  const maxTurns =
+    typeof value.maxTurns === "number" && Number.isInteger(value.maxTurns) && value.maxTurns > 0
+      ? value.maxTurns
+      : undefined;
+  const background = typeof value.background === "boolean" ? value.background : undefined;
+  const injectAgentsMd =
+    typeof value.injectAgentsMd === "boolean" ? value.injectAgentsMd : undefined;
+
+  return {
+    name,
+    description,
+    systemPrompt,
+    ...(color ? { color } : {}),
+    ...(tools ? { tools } : {}),
+    ...(disallowedTools ? { disallowedTools } : {}),
+    ...(skills ? { skills } : {}),
+    ...(permissionMode ? { permissionMode } : {}),
+    ...(maxTurns !== undefined ? { maxTurns } : {}),
+    ...(background !== undefined ? { background } : {}),
+    ...(injectAgentsMd !== undefined ? { injectAgentsMd } : {}),
+  };
+}
+
+function toStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  return items.length > 0 ? items : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

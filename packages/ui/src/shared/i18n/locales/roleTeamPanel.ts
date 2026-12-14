@@ -12,7 +12,7 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "chat.statusPanel.rolesReadyMini": "{count} 角色就绪",
   "chat.statusPanel.rolesReadyAutoMini": "{count} 角色 · 自动分工",
   "chat.statusPanel.rolesEmptyHint":
-    "在设置中启用内置研发专业角色、创建自定义角色或从 Codex 导入，即可开启自动分工与点名委派。",
+    "在设置中启用内置研发专业角色或新建自定义角色，即可开启自动分工与点名委派。",
   "chat.statusPanel.configureRoles": "配置专业角色",
   "chat.statusPanel.manageRoles": "管理角色",
   "chat.statusPanel.mentionRoleAria": "点名委派角色 {name}",
@@ -21,29 +21,43 @@ export const roleTeamPanelZhCN: Record<string, string> = {
   "chat.executionCard.todoSummary": "待办 {completed}/{total}",
   "settings.subagents.roleTeam.title": "多角色自动分工",
   "settings.subagents.roleTeam.description":
-    "开启后，遇到可并行拆分的多模块任务时，主智能体会按已启用的专业角色自动分工，默认继承当前会话的模型与推理强度。",
+    "内置 10 个研发专业角色开箱即用；开启后，遇到可并行拆分的多模块任务会自动分工，默认继承当前会话的模型与推理强度。",
   "settings.subagents.roleTeam.autoDelegationToggle": "自动按专业角色分工",
-  "settings.subagents.roleTeam.installPresets": "导出可编辑副本（10 角色）",
-  "settings.subagents.roleTeam.installingPresets": "正在导出角色副本…",
-  "settings.subagents.roleTeam.presetsInstalled":
-    "已导出 {installed} 个可编辑专业角色副本（跳过已存在 {skipped} 个）。",
-  "settings.subagents.roleTeam.presetsAllExist": "10 个专业角色副本均已存在，未覆盖现有配置。",
-  "settings.subagents.roleTeam.importCodex": "从 Codex 导入角色",
-  "settings.subagents.roleTeam.importingCodex": "正在从 Codex 导入…",
-  "settings.subagents.roleTeam.codexFoundCount": "发现 Codex 角色 {count} 个",
-  "settings.subagents.roleTeam.codexNotFound": "未在 ~/.codex/agents 目录发现可导入的角色 TOML。",
-  "settings.subagents.roleTeam.codexImported":
-    "已从 Codex 导入 {imported} 个角色（跳过已存在 {skipped} 个）。",
-  "settings.subagents.roleTeam.codexAllExist": "Codex 角色均已存在于本地，未覆盖现有配置。",
-  "settings.subagents.roleTeam.presetsDialogTitle": "导出内置专业角色为可编辑副本",
-  "settings.subagents.roleTeam.presetsDialogDescription":
-    "10 个增强版研发专业角色已内置开箱可用；导出到当前作用域后会生成独立 .md 文件并覆盖同名内置角色，方便按团队习惯自由改写提示词。",
-  "settings.subagents.roleTeam.installSelected": "导出所选（{count}）",
+  "settings.subagents.roleTeam.importRoles": "导入角色",
+  "settings.subagents.roleTeam.exportRoles": "导出角色",
+  "settings.subagents.roleTeam.customizeBuiltIn": "自定义副本（覆写内置）",
+  "settings.subagents.roleTeam.exportDialogTitle": "导出 LCode 角色",
+  "settings.subagents.roleTeam.exportDialogDescription":
+    "可将内置或自定义的 LCode 角色导出为可移植的 JSON 文件，用于备份或在其他设备/项目中导入。",
+  "settings.subagents.roleTeam.exportSelected": "导出所选（{count}）",
+  "settings.subagents.roleTeam.exportSuccess": "已导出 {count} 个 LCode 角色。",
+  "settings.subagents.roleTeam.importDialogTitle": "导入 LCode 角色",
+  "settings.subagents.roleTeam.importDialogDescription":
+    "选择要导入到当前作用域的 LCode 角色（支持 LCode 导出的 .json 角色包或 .md 角色文件）。",
+  "settings.subagents.roleTeam.importOverwriteExisting": "覆盖当前作用域已存在的同名角色",
+  "settings.subagents.roleTeam.importSelected": "导入所选（{count}）",
+  "settings.subagents.roleTeam.importSuccess":
+    "已导入 {imported} 个角色（跳过已存在 {skipped} 个）。",
+  "settings.subagents.roleTeam.importAllSkipped": "所选角色均已存在，未覆盖现有配置。",
+  "settings.subagents.roleTeam.importParseFailed":
+    "无法解析角色文件，请选择有效的 LCode 角色 .json 或 .md 文件。",
+  "settings.subagents.roleTeam.importFileTooLarge": "角色文件过大（上限 2 MB）。",
   "settings.subagents.roleTeam.selectAll": "全选",
   "settings.subagents.roleTeam.alreadyInstalled": "已存在",
   "settings.subagents.roleTeam.readOnlyBadge": "只读保护",
   "settings.subagents.nameValidationUnderscore":
     "名称需为 2–50 位字母、数字、连字符（-）或下划线（_）。",
+  "settings.subagents.form.model.default": "继承默认",
+  "settings.subagents.tab.builtIn": "内置角色",
+  "settings.subagents.tab.custom": "自定义",
+  "settings.subagents.tab.plugin": "插件角色",
+  "settings.subagents.tab.workflow": "工作流职责角色",
+  "settings.subagents.customEmptyTitle": "暂无自定义角色",
+  "settings.subagents.customEmptyDescription":
+    "内置的 {builtInCount} 个角色已开箱就绪；你可以点击「新建」、在内置列表中自定义副本，或「导入角色」。",
+  "settings.subagents.workspaceEmptyTitle": "当前项目暂无工作区专属角色",
+  "settings.subagents.workspaceEmptyDescription":
+    "全局用户角色与内置角色在当前项目仍会自动生效；如需项目级专用规则，可在此新建或导入角色。",
 };
 
 export const roleTeamPanelEnUS: Record<string, string> = {
@@ -60,7 +74,7 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "chat.statusPanel.rolesReadyMini": "{count} roles ready",
   "chat.statusPanel.rolesReadyAutoMini": "{count} roles · Auto",
   "chat.statusPanel.rolesEmptyHint":
-    "Enable built-in engineering roles, create custom roles, or import from Codex to use auto-delegation and @mentions.",
+    "Enable built-in engineering roles or create custom roles in Settings to use auto-delegation and @mentions.",
   "chat.statusPanel.configureRoles": "Set up specialist roles",
   "chat.statusPanel.manageRoles": "Manage roles",
   "chat.statusPanel.mentionRoleAria": "Mention role {name}",
@@ -69,31 +83,43 @@ export const roleTeamPanelEnUS: Record<string, string> = {
   "chat.executionCard.todoSummary": "Todos {completed}/{total}",
   "settings.subagents.roleTeam.title": "Multi-role auto delegation",
   "settings.subagents.roleTeam.description":
-    "When enabled, the main agent splits parallelizable multi-module work across enabled specialist roles while inheriting the current session model and reasoning level.",
+    "10 enhanced engineering roles are built in and ready to use. When enabled, parallelizable multi-module work is delegated while inheriting the current session model and reasoning level.",
   "settings.subagents.roleTeam.autoDelegationToggle": "Auto-delegate to specialist roles",
-  "settings.subagents.roleTeam.installPresets": "Export editable copies (10 roles)",
-  "settings.subagents.roleTeam.installingPresets": "Exporting copies…",
-  "settings.subagents.roleTeam.presetsInstalled":
-    "Exported {installed} editable role copies ({skipped} existing skipped).",
-  "settings.subagents.roleTeam.presetsAllExist":
-    "All 10 role copies already exist; existing files were kept.",
-  "settings.subagents.roleTeam.importCodex": "Import from Codex",
-  "settings.subagents.roleTeam.importingCodex": "Importing from Codex…",
-  "settings.subagents.roleTeam.codexFoundCount": "{count} Codex roles detected",
-  "settings.subagents.roleTeam.codexNotFound":
-    "No importable role TOML files found in ~/.codex/agents.",
-  "settings.subagents.roleTeam.codexImported":
-    "Imported {imported} roles from Codex ({skipped} existing skipped).",
-  "settings.subagents.roleTeam.codexAllExist":
-    "All Codex roles already exist locally; existing files were kept.",
-  "settings.subagents.roleTeam.presetsDialogTitle":
-    "Export built-in specialist roles for customization",
-  "settings.subagents.roleTeam.presetsDialogDescription":
-    "All 10 enhanced engineering roles are already built in. Exporting writes editable .md copies to the current scope that cleanly override the built-in defaults.",
-  "settings.subagents.roleTeam.installSelected": "Export selected ({count})",
+  "settings.subagents.roleTeam.importRoles": "Import roles",
+  "settings.subagents.roleTeam.exportRoles": "Export roles",
+  "settings.subagents.roleTeam.customizeBuiltIn": "Customize copy (override built-in)",
+  "settings.subagents.roleTeam.exportDialogTitle": "Export LCode roles",
+  "settings.subagents.roleTeam.exportDialogDescription":
+    "Export built-in or custom LCode roles to a portable JSON file for backup or sharing across devices and workspaces.",
+  "settings.subagents.roleTeam.exportSelected": "Export selected ({count})",
+  "settings.subagents.roleTeam.exportSuccess": "Exported {count} LCode roles.",
+  "settings.subagents.roleTeam.importDialogTitle": "Import LCode roles",
+  "settings.subagents.roleTeam.importDialogDescription":
+    "Select roles to import into the current scope (supports LCode .json bundles or .md role files).",
+  "settings.subagents.roleTeam.importOverwriteExisting":
+    "Overwrite existing roles with the same name",
+  "settings.subagents.roleTeam.importSelected": "Import selected ({count})",
+  "settings.subagents.roleTeam.importSuccess":
+    "Imported {imported} roles ({skipped} existing skipped).",
+  "settings.subagents.roleTeam.importAllSkipped":
+    "All selected roles already exist; existing files were kept.",
+  "settings.subagents.roleTeam.importParseFailed":
+    "Unable to parse role file. Select a valid LCode .json bundle or .md role file.",
+  "settings.subagents.roleTeam.importFileTooLarge": "Role file is too large (2 MB limit).",
   "settings.subagents.roleTeam.selectAll": "Select all",
-  "settings.subagents.roleTeam.alreadyInstalled": "Installed",
+  "settings.subagents.roleTeam.alreadyInstalled": "Exists",
   "settings.subagents.roleTeam.readOnlyBadge": "Read-only",
   "settings.subagents.nameValidationUnderscore":
     "Name must be 2–50 letters, numbers, hyphens (-), or underscores (_).",
+  "settings.subagents.form.model.default": "Inherit default",
+  "settings.subagents.tab.builtIn": "Built-in",
+  "settings.subagents.tab.custom": "Custom",
+  "settings.subagents.tab.plugin": "Plugins",
+  "settings.subagents.tab.workflow": "Workflow roles",
+  "settings.subagents.customEmptyTitle": "No custom roles yet",
+  "settings.subagents.customEmptyDescription":
+    "{builtInCount} built-in roles are already ready to use. Click New, customize a built-in role, or import roles.",
+  "settings.subagents.workspaceEmptyTitle": "No workspace-only roles in this project",
+  "settings.subagents.workspaceEmptyDescription":
+    "User and built-in roles still apply automatically here. Create or import roles here for project-specific overrides.",
 };

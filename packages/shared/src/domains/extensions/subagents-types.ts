@@ -135,43 +135,15 @@ export interface AutoRoleDelegationParams {
   enabled: boolean;
 }
 
-export interface InstallRolePresetsParams {
-  /** 指定要安装的预设名；省略时安装全部 10 个预设。 */
-  presetNames?: string[];
+/** 批量导入 LCode 角色（支持从 LCode 导出的角色包或单个角色文件写入目标作用域）。 */
+export interface ImportRolesParams {
+  roles: SubAgentConfig[];
   scope?: "user" | "workspace";
   workspacePath?: string;
   overwrite?: boolean;
 }
 
-export interface InstallRolePresetsResult {
-  installed: string[];
-  skipped: string[];
-  failed: Array<{ name: string; error: string }>;
-}
-
-export interface CodexDetectedAgent {
-  name: string;
-  description: string;
-  filePath: string;
-  readOnly: boolean;
-  alreadyExists: boolean;
-}
-
-export interface CodexAgentsDetectResult {
-  sourceDir: string;
-  found: boolean;
-  agents: CodexDetectedAgent[];
-  diagnostics: AgentDiagnostic[];
-}
-
-export interface ImportCodexAgentsParams {
-  /** 指定要导入的角色名；省略时导入全部可解析角色。 */
-  names?: string[];
-  overwrite?: boolean;
-}
-
-export interface ImportCodexAgentsResult {
-  sourceDir: string;
+export interface ImportRolesResult {
   imported: string[];
   skipped: string[];
   failed: Array<{ name: string; error: string }>;

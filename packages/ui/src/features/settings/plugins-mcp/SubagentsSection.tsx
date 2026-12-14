@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 子智能体管理页集中维护作用域列表、表单和启用状态，避免状态分散 */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Bot, Plus, Trash2 } from "lucide-react";
+import { Bot, CopyPlus, Trash2 } from "lucide-react";
 import { completeNewModelSelection } from "@lcode/provider";
 import {
   TID_SUBAGENT_BUILT_IN_MODEL_TRIGGER,
@@ -20,6 +20,7 @@ import {
   SUBAGENT_NAME_MAX_LENGTH,
   SUBAGENT_NAME_MIN_LENGTH,
   SUBAGENT_NAME_PATTERN,
+  isBuiltInSpecialistRoleName,
 } from "@lcode/shared/specialist-role-presets";
 import type { ModelSelectionView } from "@lcode/services";
 import { Button } from "@/components/ui/button.js";
@@ -60,8 +61,6 @@ import {
   SUBAGENT_COLORS,
   SUBAGENT_COLOR_CLASS,
 } from "@/features/tool-calls/model/subagentColors.js";
-import { SettingsResourceGroupHeader } from "@/features/settings/shell/SettingsResourceGroupHeader.js";
-import { SettingsResourceHeaderActions } from "@/features/settings/shell/SettingsResourceHeaderActions.js";
 import { SettingsBreadcrumbReporter } from "@/features/settings/shell/SettingsHeaderBreadcrumb.js";
 import { SettingsFormTextarea } from "@/features/settings/shell/SettingsFormTextarea.js";
 import {
@@ -80,11 +79,7 @@ import {
 } from "./PluginScopeMenu.js";
 import { useTabStore } from "@/features/app-shell/store/TabStoreProvider.js";
 import { isWorkspaceTab, type WorkspaceTabState } from "@/features/app-shell/store/tabStore.js";
-import {
-  PluginInstallEmptyState,
-  PluginLoadingState,
-  PluginSearchEmptyState,
-} from "./PluginInstallEmptyState.js";
+import { PluginLoadingState, PluginSearchEmptyState } from "./PluginInstallEmptyState.js";
 import {
   resolvePluginDisplayName,
   resolveUniquePluginListingByName,
@@ -92,8 +87,8 @@ import {
 import { PluginStoreAvatar } from "./PluginStoreAvatar.js";
 import type { StorePluginItem } from "./pluginStoreListing.js";
 import { usePluginManagementStore } from "@/features/settings/plugins-mcp/store/pluginManagementStore.js";
-import { WorkflowRoleModelsGroup } from "./WorkflowRoleModelsGroup.js";
 import { RoleTeamToolbar } from "./RoleTeamToolbar.js";
+import { SubagentsCategoryView, type SubagentsCategoryTab } from "./SubagentsCategoryView.js";
 import {
   INHERIT_MODEL_VALUE,
   MODEL_ITEM_NEVER_LOCKED,
@@ -366,6 +361,7 @@ function AgentListRow({
   modelSelectionLoading,
   modelSelectGroups,
   onModelOverrideChange,
+  onCustomizeBuiltIn,
   onDelete,
   onEdit,
   onToggle,
@@ -381,6 +377,7 @@ function AgentListRow({
     agent: AgentSummary,
     config: { model?: string; thoughtLevel?: string },
   ) => Promise<void>;
+  onCustomizeBuiltIn?: (agent: AgentSummary) => void;
   onDelete: (agent: AgentSummary) => void;
   onEdit: (agent: AgentSummary) => void;
   onToggle: (agent: AgentSummary, enabled: boolean) => void;
@@ -487,6 +484,21 @@ function AgentListRow({
           />
         ) : null}
         <div className="flex items-center gap-1">
+          {!editable &&
+          onCustomizeBuiltIn &&
+          isBuiltInAgent(agent) &&
+          isBuiltInSpecialistRoleName(agent.name) ? (
+            <TooltipButton
+              type="button"
+              variant="ghost"
+              size="icon-md"
+              onClick={() => onCustomizeBuiltIn(agent)}
+              disabled={isOperating}
+              hint={intl.formatMessage({ id: "settings.subagents.roleTeam.customizeBuiltIn" })}
+            >
+              <CopyPlus className="size-3.5" aria-hidden="true" />
+            </TooltipButton>
+          ) : null}
           {editable ? (
             <TooltipButton
               type="button"
@@ -706,6 +718,7 @@ function SubagentModelOverrideControl({
 
 function SubagentForm({
   initial,
+  lockScope = Boolean(initial),
   modelSelectionView,
   modelSelectionLoading,
   modelSelectGroups,
@@ -719,6 +732,7 @@ function SubagentForm({
   onScopeKeyChange,
 }: {
   initial?: AgentSummary;
+  lockScope?: boolean;
   modelSelectionView?: ModelSelectionView | null;
   modelSelectionLoading: boolean;
   modelSelectGroups: readonly ModelSelectGroup[];
@@ -958,7 +972,7 @@ function SubagentForm({
           </span>
           <PluginScopeMenu
             align="end"
-            disabled={Boolean(initial)}
+            disabled={lockScope}
             selectedScopeKey={scopeKey}
             workspaceTabs={workspaceTabs}
             onScopeKeyChange={onScopeKeyChange}
@@ -1221,9 +1235,11 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const [query, setQuery] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentSummary | null>(null);
+  const [customizingTemplate, setCustomizingTemplate] = useState<AgentSummary | null>(null);
   const [saving, setSaving] = useState(false);
   const [operatingAgentId, setOperatingAgentId] = useState<string | null>(null);
   const [selectedScopeKey, setSelectedScopeKey] = useState("user");
+  const [selectedCategoryTab, setSelectedCategoryTab] = useState<SubagentsCategoryTab | null>(null);
   const selectedWorkspace = workspaceTabs.find(
     (tab) => getPluginWorkspaceKey(tab) === selectedScopeKey,
   );
@@ -1318,7 +1334,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
 
   const refreshMentionStore = useCallback(async () => {
     // 根因：用户作用域下 targetWorkspacePath 为空字符串，旧 refreshLoadedSubagentsStoreForWorkspace 直接 return，
-    // 导致在设置页导入 Codex 角色、安装预设或切换自动分工后，已打开的会话右上角角色面板与 @ 提及列表不刷新。
+    // 导致在设置页导入角色、自定义内置副本或切换自动分工后，已打开的会话右上角角色面板与 @ 提及列表不刷新。
     // 修复依据：用户作用域或全局变更时统一刷新全部本地已加载桶；工作区作用域仍只刷新对应工作区桶。
     if (activeScope === "user" || !targetWorkspacePath) {
       const legacyStore = useSubagentsStore.getState();
@@ -1362,6 +1378,8 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
         }
         setShowForm(false);
         setEditingAgent(null);
+        setCustomizingTemplate(null);
+        setSelectedCategoryTab("custom");
         await Promise.all([refresh(), refreshMentionStore()]);
       } catch (saveError) {
         toast(saveError instanceof Error ? saveError.message : String(saveError));
@@ -1488,6 +1506,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
     if (!isEditableUserAgent(agent)) {
       return;
     }
+    setCustomizingTemplate(null);
     setEditingAgent(agent);
     setShowForm(false);
   }, []);
@@ -1497,16 +1516,28 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
       ? Boolean(targetWorkspacePath)
       : capability?.userScopeAvailable === true;
 
+  const handleCustomizeBuiltIn = useCallback(
+    (agent: AgentSummary) => {
+      if (!canManageUserAgents) return;
+      setEditingAgent(null);
+      setCustomizingTemplate(agent);
+      setShowForm(true);
+    },
+    [canManageUserAgents],
+  );
+
   const handleAddNew = useCallback(() => {
     if (!canManageUserAgents) {
       return;
     }
     setEditingAgent(null);
+    setCustomizingTemplate(null);
     setShowForm(true);
   }, [canManageUserAgents]);
 
   const handleCancelForm = useCallback(() => {
     setEditingAgent(null);
+    setCustomizingTemplate(null);
     setShowForm(false);
   }, []);
 
@@ -1621,14 +1652,15 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
           </div>
 
           <SubagentForm
-            initial={currentEditingAgent ?? undefined}
+            initial={currentEditingAgent ?? customizingTemplate ?? undefined}
+            lockScope={Boolean(currentEditingAgent)}
             modelSelectionView={modelSelectionView}
             modelSelectionLoading={modelSelectionLoading}
             modelSelectGroups={subagentModelSelectGroups}
             onManageModels={onManageModels}
             saving={saving}
             onCancel={handleCancelForm}
-            onDelete={handleDelete}
+            onDelete={currentEditingAgent ? handleDelete : undefined}
             onSave={handleSave}
             scopeKey={selectedScopeKey}
             workspaceTabs={workspaceTabs}
@@ -1662,6 +1694,7 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
             modelSelectionLoading={modelSelectionLoading}
             modelSelectGroups={subagentModelSelectGroups}
             onModelOverrideChange={handleModelOverrideChange}
+            onCustomizeBuiltIn={canManageUserAgents ? handleCustomizeBuiltIn : undefined}
             onDelete={handleDelete}
             onEdit={handleEdit}
             onToggle={handleToggle}
@@ -1738,88 +1771,47 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
               agents={agents}
               autoRoleDelegation={autoRoleDelegation}
               subagentsService={subagentsService}
-              onChanged={async () => {
+              onChanged={async (reason) => {
+                if (reason === "roles") {
+                  setSelectedCategoryTab("custom");
+                }
                 await Promise.all([refresh(), refreshMentionStore()]);
               }}
             />
           ) : null}
-          <section
-            className={query.trim() && groupedAgents.user.length === 0 ? "hidden" : "space-y-4"}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <SettingsResourceGroupHeader
-                count={groupedAgents.user.length}
-                title={intl.formatMessage({
-                  id: "settings.subagents.group.user",
-                })}
-              />
-              <SettingsResourceHeaderActions
-                onRefresh={() => void Promise.all([refresh(), refreshMentionStore()])}
-                onNew={canManageUserAgents ? handleAddNew : undefined}
-                refreshing={refreshing}
-              />
-            </div>
-            {groupedAgents.user.length > 0 ? (
-              renderAgentList(groupedAgents.user)
-            ) : (
-              <PluginInstallEmptyState
-                title={intl.formatMessage({ id: "settings.subagents.empty" })}
-                description={intl.formatMessage({
-                  id: "settings.subagents.addDescription",
-                })}
-                actions={
-                  canManageUserAgents ? (
-                    <Button type="button" variant="default" size="lg" onClick={handleAddNew}>
-                      <Plus data-icon="inline-start" aria-hidden="true" />
-                      {intl.formatMessage({ id: "settings.create.action" })}
-                    </Button>
-                  ) : null
-                }
-              />
-            )}
-          </section>
-          {pluginGroups.map(([pluginId, items]) => (
-            <section key={pluginId} className="space-y-4">
-              <SettingsResourceGroupHeader
-                count={items.length}
-                title={resolvePluginDisplayName(
-                  {
-                    name: items[0]?.pluginName ?? pluginId,
-                    listing:
-                      (items[0]?.pluginId ? pluginListingById.get(items[0].pluginId) : undefined) ??
-                      resolveUniquePluginListingByName(
-                        availablePlugins,
-                        items[0]?.pluginName ?? pluginId,
-                      ),
-                  },
-                  locale,
-                )}
-              />
-              {renderAgentList(items)}
-            </section>
-          ))}
-          {groupedAgents.builtIn.length > 0 ? (
-            <section className="space-y-4">
-              <SettingsResourceGroupHeader
-                count={groupedAgents.builtIn.length}
-                title={intl.formatMessage({
-                  id: "settings.subagents.group.builtIn",
-                })}
-              />
-              {renderAgentList(groupedAgents.builtIn)}
-            </section>
-          ) : null}
-          {activeScope === "user" ? (
-            <WorkflowRoleModelsGroup
-              disabled={refreshing}
-              modelGroups={chatModelSelectGroups}
-              modelSelectionLoading={modelSelectionLoading}
-              modelSelectionView={modelSelectionView ?? null}
-              onChange={handleWorkflowRoleModelChange}
-              overrides={workflowRoleOverrides}
-              query={query}
-            />
-          ) : null}
+          <SubagentsCategoryView
+            activeScope={activeScope}
+            query={query}
+            selectedTab={selectedCategoryTab}
+            onSelectTab={setSelectedCategoryTab}
+            userAgents={groupedAgents.user}
+            builtInAgents={groupedAgents.builtIn}
+            pluginGroups={pluginGroups}
+            renderAgentList={renderAgentList}
+            renderPluginGroupTitle={(pluginId, items) =>
+              resolvePluginDisplayName(
+                {
+                  name: items[0]?.pluginName ?? pluginId,
+                  listing:
+                    (items[0]?.pluginId ? pluginListingById.get(items[0].pluginId) : undefined) ??
+                    resolveUniquePluginListingByName(
+                      availablePlugins,
+                      items[0]?.pluginName ?? pluginId,
+                    ),
+                },
+                locale,
+              )
+            }
+            canManageUserAgents={canManageUserAgents}
+            refreshing={refreshing}
+            onRefresh={() => void Promise.all([refresh(), refreshMentionStore()])}
+            onAddNew={handleAddNew}
+            chatModelSelectGroups={chatModelSelectGroups}
+            modelSelectionLoading={modelSelectionLoading}
+            modelSelectionView={modelSelectionView ?? null}
+            workflowRoleOverrides={workflowRoleOverrides}
+            onWorkflowRoleModelChange={handleWorkflowRoleModelChange}
+          />
         </div>
       )}
     </div>

@@ -19,11 +19,8 @@ import {
   type AutoRoleDelegationParams,
   type BuiltInSubagentModelOverrideParams,
   type BuiltInSubagentModelSelectionOverrides,
-  type CodexAgentsDetectResult,
-  type ImportCodexAgentsParams,
-  type ImportCodexAgentsResult,
-  type InstallRolePresetsParams,
-  type InstallRolePresetsResult,
+  type ImportRolesParams,
+  type ImportRolesResult,
   type PluginSubagentModelOverrideParams,
   type WorkflowRoleModelOverrideParams,
   type SubAgentConfig,
@@ -37,12 +34,7 @@ import {
   isBuiltInSpecialistRoleName,
   isBuiltInSubagentName,
 } from "@lcode/shared/specialist-role-presets";
-import {
-  createBuiltInSpecialistAgentSummaries,
-  detectCodexAgentsOnDisk,
-  importCodexAgentsToDisk,
-  installRolePresetsToDisk,
-} from "./codexAgentImport.js";
+import { createBuiltInSpecialistAgentSummaries, importRolesToDisk } from "./roleBundleTransfer.js";
 import { normalizeSubagentModelSelection } from "./subagentModelSelection.js";
 import { serializeSubagentMarkdown, parseSubagentMarkdown } from "./subagentMarkdown.js";
 import {
@@ -89,7 +81,6 @@ interface InstalledPluginRecord {
 
 interface SubagentsServiceOptions extends SubagentStorageOptions {
   isDesktopRuntime?: boolean;
-  codexHomeDir?: string;
 }
 
 interface PluginAgentDiscovery {
@@ -506,7 +497,6 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
   let writeQueue = Promise.resolve();
   const storageOptions: SubagentsServiceOptions = {
     homeDir: options?.homeDir,
-    codexHomeDir: options?.codexHomeDir,
   };
   const runSerialized = async <T>(work: () => Promise<T>): Promise<T> => {
     const queued = writeQueue.then(work, work);
@@ -665,26 +655,10 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
       }));
     },
 
-    async installRolePresets(
-      params: InstallRolePresetsParams = {},
-    ): Promise<InstallRolePresetsResult> {
+    async importRoles(params: ImportRolesParams): Promise<ImportRolesResult> {
       if ((params.scope ?? "user") === "user" && !resolveCapabilities(options).userScopeAvailable)
-        throw new Error("User-scoped role presets require desktop runtime");
-      return runSerialized(() => installRolePresetsToDisk(params, storageOptions));
-    },
-
-    async detectCodexAgents(): Promise<CodexAgentsDetectResult> {
-      if (!resolveCapabilities(options).userScopeAvailable)
-        return { sourceDir: "", found: false, agents: [], diagnostics: [] };
-      return (await detectCodexAgentsOnDisk(storageOptions)).result;
-    },
-
-    async importCodexAgents(
-      params: ImportCodexAgentsParams = {},
-    ): Promise<ImportCodexAgentsResult> {
-      if (!resolveCapabilities(options).userScopeAvailable)
-        throw new Error("Codex role import requires desktop runtime");
-      return runSerialized(() => importCodexAgentsToDisk(params, storageOptions));
+        throw new Error("User-scoped role import requires desktop runtime");
+      return runSerialized(() => importRolesToDisk(params, storageOptions));
     },
 
     async createAgent(params: AgentCreateParams): Promise<{ agent: AgentSummary }> {

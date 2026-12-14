@@ -123,7 +123,9 @@ function WorkflowRoleModelRow({
   const [thoughtOpen, setThoughtOpen] = useState(false);
   const thoughtTriggerRef = useRef<HTMLSpanElement | null>(null);
 
-  const defaultLabel = intl.formatMessage({ id: "settings.subagents.form.model.default" });
+  // 根因：此前引用了未定义的 settings.subagents.form.model.default，导致下拉项与触发器直接暴露原始 key。
+  // 修复依据：统一复用与内置子智能体行一致的 settings.subagents.model.defaultMain（继承默认 / Inherit default）。
+  const defaultLabel = intl.formatMessage({ id: "settings.subagents.model.defaultMain" });
   const roleName = intl.formatMessage({ id: `settings.subagents.workflowRole.${role}.name` });
   const roleDescription = intl.formatMessage({
     id: `settings.subagents.workflowRole.${role}.description`,

@@ -8,6 +8,12 @@ import {
   getSubagentsContextKey,
   useSubagentsContextStore,
 } from "@/features/settings/plugins-mcp/store/subagentsContextStore.js";
+import { resolveSubagentsCategoryTabs } from "@/features/settings/plugins-mcp/subagentsCategoryTabs.js";
+import {
+  parseImportedRoleFile,
+  serializeLCodeRoleBundle,
+} from "@/features/settings/plugins-mcp/roleExportImportCodec.js";
+import { roleTeamPanelEnUS, roleTeamPanelZhCN } from "@/shared/i18n/locales/roleTeamPanel.js";
 
 function makeAgent(patch: Partial<AgentSummary> & Pick<AgentSummary, "id" | "name">): AgentSummary {
   return {
@@ -191,14 +197,8 @@ test("useSubagentsContextStore isolates host buckets on setAutoRoleDelegation ro
       assert.equal(mid[remoteKey]?.autoRoleDelegation, false);
       throw new Error("disk error");
     },
-    async installRolePresets() {
-      return { installed: [], skipped: [], failed: [] };
-    },
-    async detectCodexAgents() {
-      return { sourceDir: "", found: false, agents: [], diagnostics: [] };
-    },
-    async importCodexAgents() {
-      return { sourceDir: "", imported: [], skipped: [], failed: [] };
+    async importRoles() {
+      return { imported: [], skipped: [], failed: [] };
     },
     async createAgent() {
       return { agent: makeAgent({ id: "user:user:stub", name: "stub" }) };
@@ -226,4 +226,96 @@ test("useSubagentsContextStore isolates host buckets on setAutoRoleDelegation ro
   await useSubagentsContextStore.getState().refreshAllLocal(failingService);
   assert.deepEqual(refreshedPaths.sort(), ["/ws/a", "/ws/b"]);
   useSubagentsContextStore.setState({ contexts: {} });
+});
+
+test("resolveSubagentsCategoryTabs defaults to builtIn when custom=0 and includes workflow tab in user scope", () => {
+  const userEmptyCustom = resolveSubagentsCategoryTabs({
+    activeScope: "user",
+    builtInCount: 12,
+    customCount: 0,
+    pluginCount: 0,
+    workflowRoleCount: 5,
+    selectedTab: null,
+  });
+  assert.equal(userEmptyCustom.activeTab, "builtIn");
+  assert.deepEqual(
+    userEmptyCustom.tabs.map((tab) => tab.id),
+    ["builtIn", "custom", "workflow"],
+  );
+
+  const userWithCustom = resolveSubagentsCategoryTabs({
+    activeScope: "user",
+    builtInCount: 12,
+    customCount: 2,
+    pluginCount: 1,
+    workflowRoleCount: 5,
+    selectedTab: null,
+  });
+  assert.equal(userWithCustom.activeTab, "custom");
+  assert.deepEqual(
+    userWithCustom.tabs.map((tab) => tab.id),
+    ["builtIn", "custom", "plugin", "workflow"],
+  );
+
+  const wsView = resolveSubagentsCategoryTabs({
+    activeScope: "workspace",
+    builtInCount: 0,
+    customCount: 0,
+    pluginCount: 0,
+    workflowRoleCount: 5,
+    selectedTab: "workflow",
+  });
+  assert.equal(wsView.activeTab, "custom");
+  assert.deepEqual(
+    wsView.tabs.map((tab) => tab.id),
+    ["custom"],
+  );
+});
+
+test("roleExportImportCodec round-trips LCode JSON bundles and Markdown role files cleanly", () => {
+  const exportedJson = serializeLCodeRoleBundle([
+    makeAgent({
+      id: "built-in:Explore",
+      name: "Explore",
+      scope: "built-in",
+      source: "built-in",
+    }),
+    makeAgent({
+      id: "built-in:built-in:reviewer",
+      name: "reviewer",
+      scope: "built-in",
+      source: "built-in",
+      color: "orange",
+      description: "代码审查专家",
+      systemPrompt: "按严重度输出审查结论。",
+      disallowedTools: ["Edit", "Write", "NotebookEdit"],
+    }),
+  ]);
+
+  const parsedJson = parseImportedRoleFile("lcode-roles-user.json", exportedJson);
+  assert.equal(parsedJson.error, undefined);
+  assert.equal(parsedJson.roles.length, 1);
+  assert.equal(parsedJson.roles[0]?.name, "reviewer");
+  assert.deepEqual(parsedJson.roles[0]?.disallowedTools, ["Edit", "Write", "NotebookEdit"]);
+
+  const md = [
+    "---",
+    'name: "perf_specialist"',
+    'description: "性能优化专家"',
+    'color: "green"',
+    "disallowedTools:",
+    "  - Edit",
+    "  - Write",
+    "---",
+    "",
+    "先建基线再优化。",
+  ].join("\n");
+  const parsedMd = parseImportedRoleFile("perf_specialist.md", md);
+  assert.equal(parsedMd.error, undefined);
+  assert.equal(parsedMd.roles.length, 1);
+  assert.equal(parsedMd.roles[0]?.name, "perf_specialist");
+  assert.deepEqual(parsedMd.roles[0]?.disallowedTools, ["Edit", "Write"]);
+
+  assert.equal(roleTeamPanelZhCN["settings.subagents.form.model.default"], "继承默认");
+  assert.equal(roleTeamPanelEnUS["settings.subagents.form.model.default"], "Inherit default");
 });
