@@ -31,6 +31,7 @@ import {
   type PdfDocumentPort,
   type VideoProcessorPort,
   type Logger,
+  type LspPort,
   type McpPort,
   type SessionEventSink,
   type SessionId,
@@ -59,6 +60,7 @@ interface CreateWorkflowFacadeDeps {
   pdfDocumentPort?: PdfDocumentPort;
   videoProcessorPort?: VideoProcessorPort;
   logger: Logger;
+  lspPort?: LspPort;
   mcpPort?: McpPort;
   /** 父会话的 model factory（与 script-workflow-child-runtime.ts 同一约定）。 */
   modelFactory: NonNullable<AgentRuntimeDeps["modelFactory"]>;
@@ -338,6 +340,7 @@ function createWorkflowChildRuntime(
           eventStore: createInMemorySessionEventStore(),
           sessionStore: deps.sessionStore,
           logger: deps.logger,
+          lspPort: deps.runtime.getToolRegistry?.().has("LSP") ? deps.lspPort : undefined,
           executionPort: childExecutionPort,
           // 优先复用主装配已登记治理根的端口；旧 facade 调用方仍保留既有 fallback。
           fileSystemPort: childFileSystemPort,
@@ -366,9 +369,7 @@ function createWorkflowChildRuntime(
           projectNativeCall: deps.appOptions.projectNativeCall,
           resolveGitAccount: deps.appOptions.resolveGitAccount,
           resolveEffectiveModelSelection: deps.appOptions.resolveEffectiveModelSelection,
-          // 对外交互端口由父 runtime 派生（permissionBroker + providerRuntimeHeadersPort）：
-          // 子会话不是协议客户端认识的身份，直接透传 appOptions 的端口会让反向请求发到一个
-          // 客户端找不到的 session 上、response 永不回来。
+          // 对外交互端口由父 runtime 派生（permissionBroker + providerRuntimeHeadersPort），避免子会话路由失配。
           ...clientPorts,
           permissionService: deps.permissionService,
           appVersion: deps.appVersion,

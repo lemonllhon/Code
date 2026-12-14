@@ -14,12 +14,14 @@ import { buildRequestUserContextSection } from "../context/sections/request-user
 import { buildSkillsSection } from "../context/sections/skills.js";
 import { estimateTokens } from "../context/utils.js";
 import { FOCUSED_EXECUTION_PROMPT } from "../context/focused-investigation.js";
+import { LSP_CROSS_TOOL_GUIDANCE } from "../context/dynamic-sections.js";
 import { buildSubagentCommonNotes, buildSubagentEnvironmentContext } from "./system-prompt.js";
 
 export interface SubagentContextBuilderConfig {
   agentPrompt: string;
   currentDate?: string;
   envInfo: EnvInfo;
+  guidanceToolNames?: readonly string[];
   model?: Model;
   skillMetadataBudget?: number;
   skills?: ContextBuilderConfig["skills"];
@@ -120,13 +122,21 @@ function buildSubagentContextSections(config: SubagentContextBuilderConfig): Con
     );
   }
 
+  const hasLspTool = config.guidanceToolNames?.includes("LSP") === true;
+  const subagentNotesParts = [
+    buildSubagentCommonNotes(),
+    FOCUSED_EXECUTION_PROMPT,
+    // 根因：SubagentContextBuilder 此前未同步主会话的 LSP 跨工具分工段，导致子代理即使拿到 LSP 工具也倾向全走 Grep。
+    // 修复依据：仅在子代理工具池实际暴露 LSP 时注入共享分工指引，保持无 LSP 时零开销且前缀稳定。
+    ...(hasLspTool ? [LSP_CROSS_TOOL_GUIDANCE] : []),
+  ];
   sections.push(
     createSubagentSection({
       name: "Subagent Notes",
       source: "subagent_notes",
       cacheHint: "stable",
       // LCode by design：后续 Subagent system block 统一自带双换行左边界。
-      content: `\n\n${buildSubagentCommonNotes()}\n\n${FOCUSED_EXECUTION_PROMPT}`,
+      content: `\n\n${subagentNotesParts.join("\n\n")}`,
     }),
     createSubagentSection({
       name: "Subagent Environment",

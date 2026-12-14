@@ -111,4 +111,39 @@ test("ContextBuilder injects Agent guidance for interactive sessions and suppres
   assert.match(agentDescription, /multi-file exploration/iu);
   assert.match(agentDescription, /SendMessage/u);
   assert.match(createBuiltInExploreAgentProfile().description, /broad codebase exploration/iu);
+
+  // 回归验证：SubagentContextBuilder 与 WorkflowActor 在实际暴露 LSP 时注入共享语义检索分工段，无 LSP 时零开销。
+  const subagentWithLsp = createSubagentContextBuilder({
+    agentPrompt: "Review code",
+    envInfo: baseConfig.envInfo,
+    guidanceToolNames: ["Read", "Outline", "LSP", "Grep"],
+  })
+    .build()
+    .sections.map((section) => section.content)
+    .join("\n");
+  assert.match(subagentWithLsp, /Use LSP instead of Grep for semantic symbol references/u);
+
+  const subagentWithoutLsp = createSubagentContextBuilder({
+    agentPrompt: "Review code",
+    envInfo: baseConfig.envInfo,
+    guidanceToolNames: ["Read", "Outline", "Grep"],
+  })
+    .build()
+    .sections.map((section) => section.content)
+    .join("\n");
+  assert.doesNotMatch(
+    subagentWithoutLsp,
+    /Use LSP instead of Grep for semantic symbol references/u,
+  );
+
+  const workflowWithLsp = createContextBuilder({
+    ...baseConfig,
+    guidanceToolNames: ["Read", "LSP", "Grep"],
+    workflowActor: { name: "reviewer", persona: "Check types and callers" },
+  }).build();
+  assert.ok(!workflowWithLsp.sections.some((section) => section.source === "session_guidance"));
+  assert.match(
+    workflowWithLsp.sections.map((section) => section.content).join("\n"),
+    /Use LSP instead of Grep for semantic symbol references/u,
+  );
 });

@@ -23,6 +23,7 @@ import {
   type PdfDocumentPort,
   type VideoProcessorPort,
   type Logger,
+  type LspPort,
   type McpPort,
   type ModelRequestAdmission,
   type SessionId,
@@ -51,9 +52,11 @@ export interface ScriptWorkflowAgentRuntimeDeps {
   pdfDocumentPort?: PdfDocumentPort;
   videoProcessorPort?: VideoProcessorPort;
   logger: Logger;
+  lspPort?: LspPort;
   mcpPort?: McpPort;
   /** 父会话的 model factory：child 与主 turn 从同一份 Registry 视图造 Model，不各自冻结。 */
   modelFactory: NonNullable<AgentRuntimeDeps["modelFactory"]>;
+  modelIoDir?: string;
   permissionService: PermissionService;
   runtime: AgentRuntime;
   runtimeConfig: AgentRuntimeConfig;
@@ -127,6 +130,11 @@ export function createScriptWorkflowAgentRuntime(input: {
     throw new Error(`Workflow child model must be provider-qualified: ${input.request.opts.model}`);
   }
   const modelSelection = requestedSelection ?? parentSelection;
+  const mergedToolDisallowlist = [
+    ...(inheritedConfig.toolDisallowlist ?? []),
+    ...(input.configOverrides?.toolDisallowlist ?? []),
+  ];
+  const parentLspEnabled = input.deps.runtime.getToolRegistry?.().has("LSP") === true;
   let ownedExecutionPort: import("@lcode/contracts").ExecutionPort | undefined;
   const childRuntime = constructChildRuntimeWithPorts({
     sessionId: input.childSessionId,
@@ -161,6 +169,10 @@ export function createScriptWorkflowAgentRuntime(input: {
           toolAllowlist: input.request.opts?.tools,
           workingDirectory: input.deps.workingDirectory,
           ...input.configOverrides,
+          // 保留父会话显式工具禁用（如用户禁用 LSP），并与工作流 actor 禁用清单合并，防止覆盖丢失父级禁令。
+          ...(mergedToolDisallowlist.length > 0
+            ? { toolDisallowlist: [...new Set(mergedToolDisallowlist)] }
+            : {}),
           // 脚本和动态工作流沿用生效的父权限，配置覆盖不能提升本次子任务的权限；
           // 但只读角色（effectiveReadOnly）可通过 configOverrides.planEnabled=true 进一步收紧为 plan 模式。
           mode: input.deps.runtime.getMode(),
@@ -179,6 +191,7 @@ export function createScriptWorkflowAgentRuntime(input: {
             },
             input.configOverrides?.planEnabled === true ||
               input.configOverrides?.workflowActor?.readOnly === true,
+            parentLspEnabled,
           ),
           ...(input.workflowSubmitPort ? { workflowSubmitPort: input.workflowSubmitPort } : {}),
           ...(input.workflowSubmitPort && input.workflowSubmitSchema
@@ -233,6 +246,7 @@ function createRuntimeDeps(
   skillPortOverride?: SkillPort,
   onOwnedExecutionPort?: (port: import("@lcode/contracts").ExecutionPort) => void,
   strictPlanReadOnly = false,
+  parentLspEnabled = false,
 ): ConstructorParameters<typeof AgentRuntime>[2] {
   return {
     agentTelemetry: deps.agentTelemetry,
@@ -305,8 +319,12 @@ function createRuntimeDeps(
     pdfDocumentPort: deps.pdfDocumentPort,
     videoProcessorPort: deps.videoProcessorPort,
     logger: deps.logger,
+    // 根因：动态/脚本工作流子运行时此前未透传 lspPort，导致用户开启 LSP 时工作流角色无法注册 LSP 工具；
+    // 同时以父会话实际暴露 LSP 为门禁，防止绕过父级对 LSP 的显式禁用。
+    lspPort: parentLspEnabled ? deps.lspPort : undefined,
     mcpPort: deps.mcpPort,
     modelFactory: deps.modelFactory,
+    modelIoDir: deps.modelIoDir,
     resolveEffectiveModelSelection: deps.appOptions.resolveEffectiveModelSelection,
     // permissionBroker + providerRuntimeHeadersPort 都在这里面：父 runtime 派生，路由身份已改写成父会话。
     ...clientPorts,

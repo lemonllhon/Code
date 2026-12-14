@@ -108,6 +108,7 @@ export function createContextBuilderFromSnapshot(
       agentPrompt: this.config.subagentContext.agentPrompt,
       currentDate: snapshot.currentDate,
       envInfo,
+      guidanceToolNames: this.getTools(options.model).map((tool) => tool.name),
       model: options.model,
       skillMetadataBudget: this.config.skillMetadataBudget,
       skills: this.skillLoadOutcome,

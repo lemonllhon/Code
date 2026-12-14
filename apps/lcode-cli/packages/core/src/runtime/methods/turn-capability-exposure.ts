@@ -25,15 +25,16 @@ export function projectTurnRequestTools(
   if (runtime.config.forkedParentContext) {
     // fork_context 子代理在 wire 请求层逐字节复用父会话已暴露的 tools Schema，
     // 禁用工具与写范围由 ToolExecutor 准入层拦截，确保前缀哈希在第 0 个 Token 处不失效。
+    // maxTurns 常规收口步也保留 tools 前缀（配合 toolChoice="none" 禁调工具），仅在上限锁死或抢救重试步剥离。
     state.capabilityRequest = undefined;
-    const suppressTools =
-      state.automationCreateLimitReached === true || state.maxTurnsWrapUpActive === true;
-    return suppressTools ? [] : [...runtime.config.forkedParentContext.tools];
+    const stripTools =
+      state.automationCreateLimitReached === true || state.maxTurnsWrapUpRescueActive === true;
+    return stripTools ? [] : [...runtime.config.forkedParentContext.tools];
   }
   const disallowed = buildTurnDisallowedTools(state);
-  const suppressTools =
-    state.automationCreateLimitReached === true || state.maxTurnsWrapUpActive === true;
-  const eligible = suppressTools
+  const stripTools =
+    state.automationCreateLimitReached === true || state.maxTurnsWrapUpRescueActive === true;
+  const eligible = stripTools
     ? []
     : runtime.getTools(state.model).filter((tool) => !disallowed?.has(tool.name));
   if (state.memoryFocus !== undefined) {

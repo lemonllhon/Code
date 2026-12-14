@@ -33,20 +33,40 @@ export const COMMON_GIT_STAT_FLAGS = {
   "--name-status": "none",
   "--numstat": "none",
   "--shortstat": "none",
-  "--stat": "none",
+  // 根因：只读审查子代理执行 `git diff --stat --stat-width=155` / `--stat=120` 时此前因缺参数被 plan 模式误拒。
+  // 修复依据：放行纯输出排版宽度与计数选项，且 `--stat` 使用 optionalString 同时兼容无值与 `--stat=...`。
+  "--stat": "optionalString",
+  "--stat-count": "number",
+  "--stat-graph-width": "number",
+  "--stat-name-width": "number",
+  "--stat-width": "number",
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
 
 export const COMMON_GIT_COLOR_FLAGS = {
-  "--color": "none",
+  // 允许 `--color` 与 `--color=never` / `--color=always` 等纯只读着色选项。
+  "--color": "optionalString",
   "--no-color": "none",
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
 
 export const COMMON_GIT_PATCH_FLAGS = {
+  "-U": "number",
+  "-b": "none",
   "-p": "none",
   "-s": "none",
+  "-w": "none",
+  "--abbrev": "optionalString",
+  "--ignore-all-space": "none",
+  "--ignore-blank-lines": "none",
+  "--ignore-space-at-eol": "none",
+  "--ignore-space-change": "none",
   "--no-ext-diff": "none",
   "--no-patch": "none",
+  "--no-prefix": "none",
   "--patch": "none",
+  "--raw": "none",
+  // 根因：`git diff -U0` / `git diff --unified=0` / `git log -p -U0` / `git show -U0` 是代码审查高频只读命令，
+  // 此前遗漏 `-U`/`--unified` 导致只读子代理连续触发 mode.plan.nonReadOnly 浪费大量轮次。
+  "--unified": "number",
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
 
 export const GIT_STATUS_SAFE_FLAGS = {
@@ -64,7 +84,7 @@ export const GIT_STATUS_SAFE_FLAGS = {
   "--no-ahead-behind": "none",
   "--no-column": "none",
   "--no-renames": "none",
-  "--porcelain": "none",
+  "--porcelain": "optionalString",
   "--renames": "none",
   "--short": "none",
   "--untracked-files": "string",
@@ -73,6 +93,9 @@ export const GIT_STATUS_SAFE_FLAGS = {
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
 
 export const GIT_DIFF_SAFE_FLAGS = {
+  ...COMMON_GIT_STAT_FLAGS,
+  ...COMMON_GIT_COLOR_FLAGS,
+  ...COMMON_GIT_PATCH_FLAGS,
   "-B": "none",
   "-C": "none",
   "-D": "none",
@@ -82,13 +105,10 @@ export const GIT_DIFF_SAFE_FLAGS = {
   "-R": "none",
   "-S": "string",
   "-l": "none",
-  "-p": "none",
-  "-s": "none",
   "-u": "none",
   "--cached": "none",
   "--check": "none",
-  "--color": "none",
-  "--color-words": "none",
+  "--color-words": "optionalString",
   "--diff-algorithm": "string",
   "--diff-filter": "string",
   "--dirstat": "none",
@@ -99,31 +119,20 @@ export const GIT_DIFF_SAFE_FLAGS = {
   "--full-index": "none",
   "--function-context": "none",
   "--histogram": "none",
-  "--ignore-all-space": "none",
-  "--ignore-blank-lines": "none",
-  "--ignore-space-at-eol": "none",
-  "--ignore-space-change": "none",
   "--inter-hunk-context": "number",
   "--irreversible-delete": "none",
   "--minimal": "none",
-  "--name-only": "none",
-  "--name-status": "none",
-  "--no-ext-diff": "none",
   "--no-index": "none",
   "--no-renames": "none",
-  "--no-color": "none",
-  "--numstat": "none",
   "--patch-with-stat": "none",
   "--patience": "none",
   "--pickaxe-all": "none",
   "--pickaxe-regex": "none",
   "--quiet": "none",
   "--relative": "string",
-  "--shortstat": "none",
   "--staged": "none",
-  "--stat": "none",
   "--summary": "none",
-  "--word-diff": "none",
+  "--word-diff": "optionalString",
   "--word-diff-regex": "string",
   "--ws-error-highlight": "string",
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
@@ -180,14 +189,13 @@ export const GIT_SHOW_SAFE_FLAGS = {
   ...COMMON_GIT_PATCH_FLAGS,
   "-m": "none",
   "--abbrev-commit": "none",
-  "--color-words": "none",
+  "--color-words": "optionalString",
   "--diff-filter": "string",
   "--first-parent": "none",
   "--format": "string",
   "--pretty": "string",
   "--quiet": "none",
-  "--raw": "none",
-  "--word-diff": "none",
+  "--word-diff": "optionalString",
   "--word-diff-regex": "string",
 } as const satisfies Readonly<Record<string, SafeFlagValue>>;
 
@@ -216,7 +224,7 @@ export const GIT_GREP_SAFE_FLAGS = {
   "--basic-regexp": "none",
   "--break": "none",
   "--cached": "none",
-  "--color": "none",
+  "--color": "optionalString",
   "--context": "number",
   "--count": "none",
   "--extended-regexp": "none",

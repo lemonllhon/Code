@@ -227,9 +227,7 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
         }),
     });
     providerModelRuntime.start();
-    // model factory 提前到三条 workflow child 装配线之前构造：script workflow bridge、dwf actor
-    // runtime 与 expert workflow facade 都**共享**父会话这一份 factory——Registry 视图更新后
-    // 新建的 Model 才看得到，child 不各自冻结一份。
+    // model factory 提前构造，供三条 workflow child 装配线共享父会话同一份 Registry 视图。
     const modelFactory = providerModelRuntime.modelFactory;
     // 子运行时必须复用完整的有效端口；重新扫描 config roots 会遗漏插件技能和灰度禁用项。
     const skillPort = createAppSkillPort({ options, configResult, pluginOutcome, runtimeConfig });
@@ -246,8 +244,10 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
       pdfDocumentPort,
       videoProcessorPort,
       logger,
+      lspPort: adapters.lspPort,
       mcpPort,
       modelFactory,
+      modelIoDir,
       permissionService,
       prepareUserExecutionBoundary,
       getRuntime,

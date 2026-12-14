@@ -41,15 +41,17 @@ function createFakeRuntimeModel(
   } as unknown as Model;
 }
 
-test("AgentRuntime enforces config.maxTurns with wrap-up tools=[] and ignores hallucinated tool calls on the final step", async (t) => {
+test("AgentRuntime enforces config.maxTurns with toolChoice=none, single text rescue, and deterministic fallback", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "lcode-max-turns-"));
   const events: SessionEvent[] = [];
 
   const seenToolCounts: number[] = [];
+  const seenToolChoices: Array<ModelTextRequest["toolChoice"]> = [];
   const seenWrapUpReminder: boolean[] = [];
   const model = createFakeRuntimeModel(async (callIndex, request) => {
     const tools = request.tools ?? [];
     seenToolCounts.push(tools.length);
+    seenToolChoices.push(request.toolChoice);
     seenWrapUpReminder.push(
       JSON.stringify(request.messages).includes("Final turn budget reached (2 steps)"),
     );
@@ -69,13 +71,13 @@ test("AgentRuntime enforces config.maxTurns with wrap-up tools=[] and ignores ha
       };
     }
 
-    // 即使最后一轮模型无视 tools=[] 仍幻觉出工具调用，Runtime 也必须拦截并直接收口退出。
+    // 即使收口步和单次抢救步都持续幻觉出工具调用，Runtime 也必须在 1 次抢救后拦截并兜底退出。
     return {
       text: "",
       finishReason: "tool-calls",
       toolCalls: [
         {
-          id: "tc_max_turns_hallucinated",
+          id: `tc_max_turns_hallucinated_${callIndex}`,
           name: "Glob",
           input: { pattern: "*" },
         },
@@ -119,12 +121,115 @@ test("AgentRuntime enforces config.maxTurns with wrap-up tools=[] and ignores ha
   });
 
   const result = await runtime.executeTurn("请审查当前目录", undefined, { abortSignal: t.signal });
-  assert.equal(seenToolCounts.length, 2, "must stop strictly at maxTurns=2 model steps");
+  assert.equal(
+    seenToolCounts.length,
+    3,
+    "step 0 + wrap-up step (toolChoice=none) + at most 1 plain-text rescue step",
+  );
   assert.ok(seenToolCounts[0]! > 0, "step 0 exposes tools");
-  assert.equal(seenToolCounts[1], 0, "final wrap-up step strips exposed tools");
+  assert.equal(
+    seenToolCounts[1],
+    seenToolCounts[0],
+    "wrap-up step keeps identical tools schema prefix for KV-Cache",
+  );
+  assert.equal(seenToolChoices[0], undefined);
+  assert.equal(seenToolChoices[1], "none", "wrap-up step enforces toolChoice=none");
+  assert.equal(seenToolCounts[2], 0, "single text-only rescue step strips tools");
+  assert.equal(seenToolChoices[2], undefined, "rescue step omits toolChoice when tools=[]");
   assert.equal(seenWrapUpReminder[0], false);
   assert.equal(seenWrapUpReminder[1], true);
   assert.match(result.response, /最大轮次预算（2 轮）/u);
+});
+
+test("AgentRuntime emits soft warning at maxTurns-2 and rescues findings on empty hallucinated wrap-up", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-max-turns-rescue-"));
+  const events: SessionEvent[] = [];
+
+  const seenSoftWarning: boolean[] = [];
+  const seenToolCounts: number[] = [];
+  const seenToolChoices: Array<ModelTextRequest["toolChoice"]> = [];
+  const seenRescueUserPrompt: boolean[] = [];
+
+  const model = createFakeRuntimeModel(async (callIndex, request) => {
+    const serialized = JSON.stringify(request.messages);
+    seenSoftWarning.push(serialized.includes("1 tool step remaining before final synthesis"));
+    seenToolCounts.push((request.tools ?? []).length);
+    seenToolChoices.push(request.toolChoice);
+    seenRescueUserPrompt.push(
+      serialized.includes(
+        "Your previous tool call(s) were blocked because the turn budget is exhausted",
+      ),
+    );
+
+    if (callIndex === 0 || callIndex === 1) {
+      return {
+        text: "",
+        finishReason: "tool-calls",
+        toolCalls: [{ id: `tc_step_${callIndex}`, name: "Glob", input: { pattern: "*.ts" } }],
+        usage: { inputTokens: 80, outputTokens: 15, totalTokens: 95 },
+      };
+    }
+    if (callIndex === 2) {
+      // 收口步模型无视 toolChoice="none" 发出 0 字幻觉工具调用，触发单次纯文本抢救。
+      return {
+        text: "",
+        finishReason: "tool-calls",
+        toolCalls: [{ id: "tc_ignored_wrapup", name: "Glob", input: { pattern: "*" } }],
+        usage: { inputTokens: 110, outputTokens: 12, totalTokens: 122 },
+      };
+    }
+    return {
+      text: "Rescued audit summary with concrete file:line evidence.",
+      finishReason: "stop",
+      toolCalls: [],
+      usage: { inputTokens: 120, outputTokens: 25, totalTokens: 145 },
+    };
+  });
+
+  const runtime = new AgentRuntime(
+    createSessionId("sess_max_turns_rescue"),
+    {
+      workingDirectory: directory,
+      mode: "yolo",
+      modelSelection: { providerId: "test", modelId: "test-max-turns" },
+      modelStreaming: "off",
+      streamingToolExecution: "off",
+      maxTurns: 3,
+      taskType: "subagent_child",
+      compact: { enabled: false },
+      memory: { enabled: false },
+      mcp: { enabled: false },
+      subagents: { enabled: false },
+      titleGeneration: { enabled: false },
+      nativeSearchEnhancementsEnabled: false,
+    },
+    {
+      eventStore: {
+        append: async (event: SessionEvent) => {
+          const stored = { ...event, sequenceNumber: events.length + 1 };
+          events.push(stored);
+          return stored;
+        },
+        getEvents: async () => events,
+      } as never,
+      modelFactory: () => model,
+    },
+  );
+  t.after(async () => {
+    await runtime.closeBrowserSession();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const result = await runtime.executeTurn("Audit release diff", undefined, {
+    abortSignal: t.signal,
+  });
+  assert.equal(result.response, "Rescued audit summary with concrete file:line evidence.");
+  assert.deepEqual(seenSoftWarning, [false, true, true, true]);
+  assert.equal(seenToolCounts[2], seenToolCounts[0]);
+  assert.equal(seenToolChoices[2], "none");
+  assert.equal(seenToolCounts[3], 0);
+  assert.equal(seenToolChoices[3], undefined);
+  assert.deepEqual(seenRescueUserPrompt, [false, false, false, true]);
 });
 
 test("AgentRuntime preserves model final wrap-up text when maxTurns final step answers cleanly", async (t) => {

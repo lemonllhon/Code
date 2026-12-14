@@ -97,10 +97,15 @@ export interface RegularTurnLoopState {
   automationId?: string;
   /** CronCreate 命中全局上限后，本用户 turn 永久切为纯文本回复，禁止模型自行恢复。 */
   automationCreateLimitReached?: boolean;
+  /** 剩余 1 个工具步时发出一次性软预警，避免长审查任务在最后一步才突然撞墙。 */
+  maxTurnsSoftWarningNotified?: boolean;
   /** 子智能体命中 config.maxTurns 最后一轮预算时切为纯文本收口，禁止继续调用工具。 */
   maxTurnsWrapUpActive?: boolean;
   /** 避免同一次收口重复追加 turn_budget_wrapup 提示。 */
   maxTurnsWrapUpNotified?: boolean;
+  /** 若收口步模型无视 toolChoice="none" 仍返回 0 字幻觉调用，启用单次无工具纯文本抢救。 */
+  maxTurnsWrapUpRescueActive?: boolean;
+  maxTurnsWrapUpRescueAttempted?: boolean;
   anomalyWarningsInjected: number;
   /** 本轮是否已消费来源为 subagent 的后台结果通知。 */
   backgroundSubagentResultConsumed: boolean;

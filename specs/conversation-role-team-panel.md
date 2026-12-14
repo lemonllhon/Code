@@ -85,8 +85,9 @@ sequenceDiagram
 
 - 放宽用户自定义角色名称正则为 `/^[a-zA-Z0-9_-]+$/`（长度 `2..50`），兼容下划线命名（如 `product_manager`、`ui_designer`），与 Composer `@` 提及语法一致；核心通用保留名（`general-purpose`、`Explore`）、内置角色覆写优先级与重名校验全部按小写不区分大小写统一判定。
 - 在 `packages/shared/src/domains/extensions/specialist-role-presets.ts`（独立子路径导出 `@lcode/shared/specialist-role-presets`，避免将角色提示词打入 provider OAuth 内嵌 Worker）内置 10 个增强版研发专业角色（同时提供中英文 `description` / `descriptionEn`，结合 LCode 原生工具流、结构化回传契约、差异化 `maxTurns` 与协作边界，全部默认动态继承当前会话模型与推理强度）：
-  - 只读分析/审查类（引擎层全链路双保险：`disallowedTools: ["Edit", "Write", "NotebookEdit", "ApplyPatch"]` + `permissionMode: "plan"`，同时在 `PermissionService` 中确保 `planEnabled` 对非只读工具的硬阻断优先于 `alwaysAsk`（含 `Bash(keep_alive_after_task)`）与 `project.ask`、在子代理 `plan` 模式下阻断非只读 MCP 与 `MemoryHistory(undo)`、在 `SUBAGENT_CHILD_DISALLOWED_TOOLS` 屏蔽工作流改写与交互工具、在动态工作流 `effectiveReadOnly` Actor 强制开启 `planEnabled: true` 与只读 admission 门禁、且项目作用域 `.lcode/agents/*.md` 保留严格收紧的 `permissionMode: "plan"`）：`product_manager`（10 轮）、`architect`（14 轮）、`ui_designer`（10 轮）、`reviewer`（14 轮，含专项安全审计维度）、`researcher`（12 轮，含 `WebSearch`/`WebFetch` 核查与离线降级）。
+  - 只读分析/审查类（引擎层全链路双保险：`disallowedTools: ["Edit", "Write", "NotebookEdit", "ApplyPatch"]` + `permissionMode: "plan"`，同时在 `PermissionService` 中确保 `planEnabled` 对非只读工具的硬阻断优先于 `alwaysAsk`（含 `Bash(keep_alive_after_task)`）与 `project.ask`、在子代理 `plan` 模式下阻断非只读 MCP 与 `MemoryHistory(undo)`、在 `SUBAGENT_CHILD_DISALLOWED_TOOLS` 屏蔽工作流改写与交互工具、在动态工作流 `effectiveReadOnly` Actor 强制开启 `planEnabled: true` 与只读 admission 门禁、且项目作用域 `.lcode/agents/*.md` 保留严格收紧的 `permissionMode: "plan"`）：`product_manager`（10 轮）、`architect`（14 轮）、`ui_designer`（10 轮）、`reviewer`（16 轮，含专项安全审计维度）、`researcher`（12 轮，含 `WebSearch`/`WebFetch` 核查与离线降级）。
   - 工程实施/验证类（遵守委派写域、单文件单写入者原则、性能基线先于优化与紧凑交付回传，各 18 轮以覆盖“实现→验证→修复”闭环）：`frontend`、`backend`（覆盖服务端接口、CLI/桌面主进程与系统核心运行时）、`database`、`tester`、`devops`（覆盖跨平台打包构建与发布前校验）。
+  - 所有内置专业角色与子代理上下文统一倡导 `Outline`（快速文件骨架与目录符号定位）、`LSP`（开启时优先替代 `Grep` 进行符号引用/实现/调用方/类型推断/单文件诊断）与 `BashBatch`（合并独立只读命令）。
 - **开箱内置 + 可开关 + 可覆盖**：
   - `SubagentsService` 与 CLI Bootstrap 开箱即加载这 10 个内置专业角色（无需手动安装即可在右上角「角色」面板点名或启用「自动分工」）。
   - 每个内置专业角色均可在设置页单独开关（`v2/agents-state.json` `disabledAgentIds` 中的 `built-in:built-in:<name>`）及按需设置可选模型覆写（`builtInModelSelectionOverrides`，`normalizeAgentProfiles` 覆盖全部 12 个内置角色，默认跟随会话模型）。
@@ -118,10 +119,16 @@ sequenceDiagram
   - 当存在专业角色且 `autoRoleDelegation === false`：注入单智能体模式提示；
   - 当无任何专业角色启用且历史中从未注入过时：零注入、零额外 Token 开销；若此前已注入随后全部禁用，则补发一条精简停用增量提示。
 - 正在运行中的轮次与已启动的工作流 Actor 保持其启动时冻结的快照，不被热改撕裂；`SendMessage` 恢复子智能体时透传父轮活跃 `model`，`SubagentSpawned` 事件记录真实解析后的子模型选择。
-- **子智能体 `maxTurns` 预算硬收口**：当运行时显式配置了正整数 `maxTurns`（涵盖 `Agent` 子智能体与动态工作流 Actor）时，按真实预算步数（不计入上下文溢出压缩重试、故障切换丢弃、流恢复重试与输出截断/异常空续跑步）在最后一个允许的模型步进入收口态（`maxTurnsWrapUpActive`）：
-  - 以纯 turn-local 方式（`appendTurnRequestEntries`，绝不污染 `runtime.messageHistory`）注入 `turn_budget_wrapup` 提示并下架工具表（`tools = []`）；
-  - `streamingToolCoordinator.accept()` 在收口态直接拒绝提前启动流式工具执行，`drain()` 清理中止未进入终态列表的孤立句柄；
-  - 收口步先允许正常的上下文溢出被动压缩、输出截断续写与异常空响应恢复，再拦截任何幻觉工具调用并在正文为空时兜底返回预算收口提示，主会话未配置 `maxTurns` 时不受限。
+- **子智能体与工作流子代理工具端口对等（`lcode-execd` + `LSP`）**：
+  - `subagent_child` 与全部工作流子运行时（动态工作流 `app-dynamic-workflow` / 脚本工作流 `script-workflow-child-runtime` / 专家工作流 `workflow-facade`）统一继承宿主的 `executionPort`（`lcode-execd`）与 `lspPort`（以及 `modelIoDir`），确保主会话开启 LSP 时，任意渠道拉起的专业角色均自动获得 `LSP` 工具；
+  - `SubagentContextBuilder`（接收 `guidanceToolNames`）与 `buildWorkflowActorIdentitySection` 在实际暴露 `LSP` 工具时注入与主会话同源的 `LSP_CROSS_TOOL_GUIDANCE` 跨工具分工提示，引导模型在符号引用、实现类、调用链、类型推断与单文件诊断场景优先调用 `LSP`。
+- **只读 Git 与检索命令白名单补齐（减少 `plan` 模式误拒）**：
+  - 为 `git diff` / `git log` / `git show` / `git stash show` 补齐 `-U` / `--unified`、`--stat-width` / `--stat-name-width` / `--stat-graph-width` / `--stat-count`、`--stat=...`、`--color=...`、`--word-diff=...`、`-b` / `-w` / `--ignore-*`、`--no-prefix`、`--abbrev`、`--raw` 及 `git status --porcelain=...` 等纯只读输出格式参数；
+  - 同步为 `rg` 补齐 `-o` / `--only-matching`、`-P`、`-U` / `--multiline`、`--color=...`、`--heading` / `--no-heading`、`--max-columns`、`--stats`、`--vimgrep` 等只读参数，并将 `grep --color/--colour` 放宽为 `optionalString`。
+- **子智能体 `maxTurns` 三层预算收口（保缓存 + 禁工具 + 0 字抢救）**：当运行时显式配置了正整数 `maxTurns`（涵盖 `Agent` 子智能体与动态工作流 Actor）时，按真实预算步数（不计入上下文溢出压缩重试、故障切换丢弃、流恢复重试、输出截断/异常空续跑与收口抢救步）依次执行：
+  - **提前 1 步软预警**（当 `maxTurns >= 3` 且 `budgetedSteps === maxTurns - 2`）：纯 turn-local 注入 1 条剩余 1 个工具步的预算提醒，避免正常短任务产生额外 Token 开销，同时让长审查任务提前收敛；
+  - **收口步保前缀 + `toolChoice: "none"`**（`budgetedSteps >= maxTurns - 1`）：纯 turn-local 注入 `turn_budget_wrapup` 提示，**保留有序 `tools` Schema 前缀以继续命中 KV-Cache** 并显式下发 `toolChoice: "none"`（协议层禁止调用工具）；`streamingToolCoordinator.accept()` 与 `model-stream` `suppressToolCallEvents` 同步阻断流式工具执行与工具卡片事件，`drain()` 清理孤立句柄；
+  - **0 字幻觉调用单次纯文本抢救**：若上游模型在收口步无视 `toolChoice: "none"` 仍返回空正文 + 幻觉工具调用，Runtime 不立即丢弃前面轮次的全部调查成果，而是剥离 `tools = []`（同时不传 `toolChoice`）并追加 1 条纯 turn-local `user` 角色抢救消息强制输出纯文本总结（最多抢救 1 次）；若抢救后仍为空再回落预算兜底文案。收口步仍允许上下文溢出压缩、输出截断续写与异常空响应恢复；主会话未配置 `maxTurns` 时不受限。
 - **并发子智能体读写准入防饿死（`createWorkflowToolOperationAdmission`）**：
   - 精确路径文件写操作（`Edit` / `Write` / `NotebookEdit`）与未知路径文件写操作（`ApplyPatch`、父目录尚未创建的 `Write` 等）均标记 `allowConcurrentReadersWhileActive: false`，持续与并发读写互斥防止读撕裂；
   - 仅壳命令写操作（`Bash` / `BashBatch`）标记 `allowConcurrentReadersWhileActive: true`：排队阶段等待在途读者并防写饥饿；一旦进入运行中（active），并发写继续排队，并发只读查证（`Read`、`Grep`、`Glob`、`Outline`、`LSP`、只读 `Bash`）不被在途长耗时 `Bash` 或其后方已阻塞的排队写者长期卡死。
@@ -181,13 +188,8 @@ sequenceDiagram
 - `pnpm verify:pre-push`：通过（`verify:release-inputs --source=HEAD`、`scripts/desktop-agent-sync.test.mjs` 8/8、`verify:gates` 0 新增告警、`pnpm lint` 0 警告 0 错误、`pnpm architecture:check --changed` `violations: 0, baseline: 0, new: 0`）。
 - `pnpm fmt:check`（6668 文件）与 CLI `oxfmt --check`：通过。
 - 单元测试（全部通过）：
-  - CLI Core（65/65）：`turn-max-turns.test.ts`（含非流式/流式 `maxTurns` 硬收敛、幻觉工具流事件与提前执行阻断、`turn_budget_wrapup` 不污染 canonical history、`strictPlanReadOnly` 拦截 `alwaysAsk`/`project.ask`/写 MCP、`MemoryHistory` 子代理保护、工作流只读准入）、`turn-incomplete-empty-continuation.test.ts`、`bash-preview-retention.test.ts`、`streaming-tool-coordinator.test.ts`、`streaming-tool-execution.test.ts`、`memory-maintenance.test.ts`、`apps/lcode-cli/packages/core/src/subagent/*.test.ts`（含 `role-roster-overlay.test.ts` KV-Cache append-only 校验）、`apps/lcode-cli/packages/core/src/permission/*.test.ts`
-  - CLI Bootstrap（6/6）：`subagents.role-roster.test.ts`（10 个内置专家角色、`ApplyPatch` 只读防线、项目级 `plan` 保留、损坏 `agents-state.json` 保护、`skipMigration` 热读）、`workflow-tool-operation-admission.test.ts`（`Bash` 放行并发只读、`ApplyPatch` 仍阻塞读者、排队写不饿死并发只读）
-  - Services（2/2）：`roleBundleTransfer.test.ts`（含服务端字段/大小/批量强校验、路径逃逸/软链删除拒止、`ApplyPatch` 只读边界、Windows/macOS 大小写重命名与 `agents-state.json` 并发锁保护）、`subagentSpeed.test.ts`
-  - Desktop Remote Routing（2/2）：`remoteWorkspaceSessionServices.runtimeEnvironment.test.ts`（验证远端 `ISubagentsService` 与执行环境路由不回落本地宿主）
-  - UI Timeline / Composer / Settings（37/37）：`ConversationRoleTeamSection.test.ts`（活跃角色统计/置顶、插件 `:alias:` 去重、折叠子集拖拽归并、逗号分隔 Markdown 导入、Host Authority 桶隔离与失败后重试恢复）、`ConversationStatusPanel.mount.test.mjs`、`conversationStatusPanelModel.workflowActivity.test.ts`、`conversationLayout.test.ts`、`mcpSettingsShared.test.ts` 及 Composer 草稿恢复测试
-- 独立 Chromium 真实浏览器 E2E（11/11 通过，覆盖 `1440px`/`1280px` 桌面与 `390px` 移动端）：
-  - `packages/web/test/conversation-status-panel-empty.test.mjs`（非 Git 顶部角色区 `自动分工` 与右上角悬浮按钮物理包围盒零重叠及可点击验证、静息/悬停滚动条样式）
-  - `packages/web/test/git-session-refresh.test.mjs`（Git 提交刷新与跨 Host 防抖）
-  - `packages/web/test/subagent-speed.test.mjs`（内置/自定义/工作流职责分类切换与 `<form>` 弹框编辑保存）
-- 未执行项：桌面 Electron 完整安装包手工回归（本次已在真实独立 Chromium 浏览器完成桌面与移动端交互 E2E 验证）。
+  - CLI Core（75/75）：`turn-max-turns.test.ts`（含 `maxTurns - 2` 软预警、收口步保留 `tools` 前缀 + `toolChoice: "none"`、0 字幻觉调用单次纯文本抢救与兜底、流式幻觉工具事件阻断、`strictPlanReadOnly` 隔离权限、工作流只读准入）、`bash-git-runtime-safety.test.ts`（含只读 `git diff`/`log`/`show`/`status` 与 `rg`/`grep` 格式参数放行及非法参数拦截）、`bash-read.test.ts`、`focused-investigation.test.ts`（含 `SubagentContextBuilder` 与 `WorkflowActor` 动态 `LSP` 跨工具分工段）、`turn-incomplete-empty-continuation.test.ts`、`bash-preview-retention.test.ts`、`streaming-tool-coordinator.test.ts`、`streaming-tool-execution.test.ts`、`apps/lcode-cli/packages/core/src/subagent/*.test.ts`、`apps/lcode-cli/packages/core/src/permission/*.test.ts`
+  - CLI Bootstrap（12/12）：`child-skill-inheritance.test.ts`（含工作流子运行时 `lspPort` 继承与父级门禁校验）、`workflow-child-construction.test.ts`、`workflow-tool-operation-admission.test.ts`、`lsp-execution.test.ts`、`runtime-capability-exposure.test.ts`、`subagents.role-roster.test.ts`（含 `reviewer` 16 轮预算、`ApplyPatch` 只读边界与 `skipMigration` 热读）
+  - Services（2/2）：`roleBundleTransfer.test.ts`、`subagentSpeed.test.ts`
+  - 前序提交回归（Desktop Remote Routing 2/2、UI Timeline/Composer/Settings 37/37、独立 Chromium 真实浏览器 E2E 11/11）：本轮未改动桌面/UI 源码，前序验证继续有效。
+- 未执行项：桌面 Electron 完整安装包手工回归。

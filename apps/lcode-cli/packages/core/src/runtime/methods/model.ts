@@ -147,6 +147,9 @@ export async function runModelTextRequest(
     nativeContext: nativeContextFromEntries(projectedOptions.sourceEntries ?? []),
     messages: projectedOptions.messages,
     tools: projectedOptions.tools,
+    ...(projectedOptions.toolChoice !== undefined
+      ? { toolChoice: projectedOptions.toolChoice }
+      : {}),
     abortSignal: projectedOptions.abortSignal,
     ...(projectedOptions.maxOutputTokens !== undefined
       ? { options: { maxOutputTokens: projectedOptions.maxOutputTokens } }

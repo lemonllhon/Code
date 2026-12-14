@@ -44,8 +44,10 @@ export function createAppDynamicWorkflowPort(
     httpClientPort,
     imageProcessorPort,
     logger,
+    lspPort,
     mcpPort,
     modelFactory,
+    modelIoDir,
     permissionService,
     runtimeConfig,
     sessionId,
@@ -244,10 +246,12 @@ export function createAppDynamicWorkflowPort(
                 httpClientPort,
                 imageProcessorPort,
                 logger,
+                lspPort,
                 mcpPort,
                 // 父会话的 model factory：actor 与主 turn 从同一份 Registry 视图造 Model，
                 // 不各自冻结一份。
                 modelFactory,
+                modelIoDir,
                 permissionService,
                 runtime: parentRuntime,
                 runtimeConfig,

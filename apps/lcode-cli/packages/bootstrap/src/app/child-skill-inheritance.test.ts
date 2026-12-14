@@ -122,4 +122,60 @@ test("workflow actors inherit enabled plugin roots and disabled paths from the p
     false,
   );
   await disabledChild.closeBrowserSession();
+
+  // 回归验证：工作流子运行时继承父会话 lspPort 后自动注册 LSP 工具，未注入时不暴露。
+  const lspPort = {
+    availableFor: (dir: string) => dir === directory,
+    query: async () => {
+      throw new Error("unused");
+    },
+  };
+  const createChildWithLsp = (withLsp: boolean) => {
+    const eventStore = createInMemorySessionEventStore();
+    const parentId = createSessionId("parent-lsp");
+    const runtimeConfig = {
+      workingDirectory: directory,
+      subagents: { enabled: false },
+      mcp: { enabled: false },
+    };
+    const parent = new AgentRuntime(parentId, runtimeConfig, {
+      eventStore,
+      ...(withLsp ? { lspPort } : {}),
+      modelFactory: () => {
+        throw new Error("No model calls expected");
+      },
+    });
+    const childId = createSessionId(`child-lsp-${withLsp ? "on" : "off"}`);
+    return createScriptWorkflowAgentRuntime({
+      childSessionId: childId,
+      deps: {
+        agentTelemetry: { captureCausation: () => undefined },
+        appOptions: { executionPort: {}, fileSystemPort: {} },
+        configResult: {
+          config: {
+            features: { skill: true },
+            skills: { enabled: true, roots: [] },
+            network: {},
+            skillOverrides: {},
+          },
+        },
+        runtime: parent,
+        runtimeConfig,
+        sessionId: parentId,
+        eventStore,
+        workingDirectory: directory,
+        storageRoot: directory,
+        ...(withLsp ? { lspPort } : {}),
+      } as unknown as ScriptWorkflowAgentRuntimeDeps,
+      request: { opts: {} } as never,
+      traceContext: createRootTraceContext({ sessionId: childId }),
+    });
+  };
+  const lspEnabledChild = createChildWithLsp(true);
+  assert.equal(lspEnabledChild.getToolRegistry().has("LSP"), true);
+  await lspEnabledChild.closeBrowserSession();
+
+  const lspDisabledChild = createChildWithLsp(false);
+  assert.equal(lspDisabledChild.getToolRegistry().has("LSP"), false);
+  await lspDisabledChild.closeBrowserSession();
 });

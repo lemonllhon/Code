@@ -28,7 +28,9 @@ test("read-only Git classification requires a known cwd and valid repository met
 test("static same-cwd cd keeps trusted read-only Git commands concurrent and fast-foreground eligible", async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), "LCode-Git-SameCwd-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  await Promise.all(["objects", "refs"].map((child) => mkdir(join(cwd, ".git", child), { recursive: true })));
+  await Promise.all(
+    ["objects", "refs"].map((child) => mkdir(join(cwd, ".git", child), { recursive: true })),
+  );
   await writeFile(join(cwd, ".git", "HEAD"), "ref: refs/heads/main\n");
   const subdir = join(cwd, "nested");
   await mkdir(subdir);
@@ -123,7 +125,11 @@ test("static same-cwd cd keeps trusted read-only Git commands concurrent and fas
       command: 'find . -maxdepth 1 -name "*.ts"',
       cwd,
       embeddedFindAndGrepActive: true,
-      shellSelection: { dialect: "git-bash", display: { name: "Git Bash" }, source: "auto-detected" },
+      shellSelection: {
+        dialect: "git-bash",
+        display: { name: "Git Bash" },
+        source: "auto-detected",
+      },
       workspaceRoot: cwd,
     }),
     true,
@@ -144,14 +150,22 @@ test("isDaemonLifecycleBashCommand enables daemon lifecycle for standard foregro
   assert.equal(
     isDaemonLifecycleBashCommand({
       runInBackground: false,
-      shellSelection: { dialect: "git-bash", display: { name: "Git Bash" }, source: "auto-detected" },
+      shellSelection: {
+        dialect: "git-bash",
+        display: { name: "Git Bash" },
+        source: "auto-detected",
+      },
     }),
     true,
   );
   assert.equal(
     isDaemonLifecycleBashCommand({
       runInBackground: true,
-      shellSelection: { dialect: "git-bash", display: { name: "Git Bash" }, source: "auto-detected" },
+      shellSelection: {
+        dialect: "git-bash",
+        display: { name: "Git Bash" },
+        source: "auto-detected",
+      },
     }),
     false,
   );
@@ -209,5 +223,46 @@ test("isDaemonLifecycleBashCommand enables daemon lifecycle for standard foregro
   assert.equal(perf?.detail?.kind, "command");
   if (perf?.detail?.kind === "command") {
     assert.equal(perf.detail.command.engine, "execd-builtin");
+  }
+});
+
+test("read-only Git diff/log/show and rg/grep formatting flags are allowed without opening unsafe flags", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "LCode-Git-Flags-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await Promise.all(
+    ["objects", "refs"].map((child) => mkdir(join(cwd, ".git", child), { recursive: true })),
+  );
+  await writeFile(join(cwd, ".git", "HEAD"), "ref: refs/heads/main\n");
+
+  const allowedCommands = [
+    "git diff --stat --stat-width=155 v6.4.6..HEAD",
+    "git diff --stat=120 --color=never -U0 HEAD~1 HEAD",
+    "git diff --unified=0 -w -b --no-prefix HEAD~1 HEAD -- src/index.ts",
+    "git log --format=%h -p -U0 v6.4.6..HEAD | grep -Ei '^\\+.*token'",
+    "git show --format=%h -U0 --color=never HEAD -- package.json",
+    "git status --porcelain=v1",
+    'rg -o -P --color=never --no-heading --max-columns=160 "foo" src',
+    'grep --color -n "foo" package.json',
+  ];
+  for (const cmd of allowedCommands) {
+    assert.equal(
+      isRuntimeReadOnlyBashCommand(cmd, { workingDirectory: cwd, workspaceRoot: cwd }),
+      true,
+      `expected read-only command to be allowed: ${cmd}`,
+    );
+  }
+
+  const rejectedCommands = [
+    "git diff --unified=abc HEAD~1 HEAD",
+    "git diff --ext-diff HEAD~1 HEAD",
+    "git diff --output=leak.patch HEAD~1 HEAD",
+    "git log -p --unified=notanumber HEAD",
+  ];
+  for (const cmd of rejectedCommands) {
+    assert.equal(
+      isRuntimeReadOnlyBashCommand(cmd, { workingDirectory: cwd, workspaceRoot: cwd }),
+      false,
+      `expected unsafe/malformed git flag to be rejected: ${cmd}`,
+    );
   }
 });

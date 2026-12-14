@@ -22,6 +22,7 @@ import { buildHarnessBlock, buildImportantNotice } from "./identity.js";
 import { buildWorkflowActorRoleMixin } from "../../subagent/policy-mixins.js";
 import { formatWritableScopePromptSection } from "../../subagent/write-scope.js";
 import { formatWorkflowSeedEvidenceSection } from "../../subagent/child-runtime-kernel.js";
+import { LSP_CROSS_TOOL_GUIDANCE } from "../dynamic-sections.js";
 
 /** 完整工作工具面的自述：一句「有什么」+ 一句「没有什么」，让模型不去猜。 */
 const TOOL_SURFACE =
@@ -37,11 +38,17 @@ const EVIDENCE_RULE =
   // 实盘子代理拿一个测试文件、一次 build 顶替 ask 点名的整套件。补一句管尺度。
   "Ground every claim in something you read or ran in this session, or in the material the ask gave you, and say which. Cite code as `path:line`. A check counts as passed only if you executed it here; if you could not run it, report it as not run. Run the check an ask names rather than a faster substitute, and say exactly which command you ran.";
 
-function buildWorkflowContract(actor: WorkflowActorContext): string {
+function buildWorkflowContract(
+  actor: WorkflowActorContext,
+  guidanceToolNames?: readonly string[],
+): string {
   const toolSurface = actor.readOnly === true ? READ_ONLY_TOOL_SURFACE : TOOL_SURFACE;
+  const hasLspTool = guidanceToolNames?.includes("LSP") === true;
   return [
     "# Working inside a workflow",
     `- ${toolSurface}`,
+    // 工作流 actor 跳过面向用户对话的 session_guidance；但当 LSP 实际暴露时仍需注入语义检索分工。
+    ...(hasLspTool ? [LSP_CROSS_TOOL_GUIDANCE] : []),
     "- Each ask states what to do. When the ask carries a result schema, finish by calling `submit_result` with a conforming value; otherwise your final message is the result.",
     `- ${EVIDENCE_RULE}`,
     "- Report outcomes faithfully. If part of the task is impossible, out of scope, or contradicted by what you found, say so in the result instead of filling a field with a plausible guess. Never fake a passing result to satisfy an instruction.",
@@ -53,7 +60,10 @@ function buildWorkflowContract(actor: WorkflowActorContext): string {
   ].join("\n");
 }
 
-function buildWorkflowActorIdentityPrompt(actor: WorkflowActorContext): string {
+function buildWorkflowActorIdentityPrompt(
+  actor: WorkflowActorContext,
+  guidanceToolNames?: readonly string[],
+): string {
   const name = actor.name?.trim();
   const named = name ? `, named "${name}"` : "";
   const opening = [
@@ -77,13 +87,16 @@ function buildWorkflowActorIdentityPrompt(actor: WorkflowActorContext): string {
     "",
     buildHarnessBlock(),
     "",
-    buildWorkflowContract(actor),
+    buildWorkflowContract(actor, guidanceToolNames),
   ];
   return parts.join("\n");
 }
 
-export function buildWorkflowActorIdentitySection(actor: WorkflowActorContext): ContextSection {
-  const content = buildWorkflowActorIdentityPrompt(actor);
+export function buildWorkflowActorIdentitySection(
+  actor: WorkflowActorContext,
+  guidanceToolNames?: readonly string[],
+): ContextSection {
+  const content = buildWorkflowActorIdentityPrompt(actor, guidanceToolNames);
   return {
     name: "Workflow Actor Identity",
     source: "workflow_actor_identity",

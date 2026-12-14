@@ -14,6 +14,7 @@ import type {
   ModelRequestDependencies,
   ModelRetryYieldGate,
   ModelSelection,
+  ModelToolChoice,
   PluginReferenceCatalog,
   ResolvedUserInstructions,
   StableForkGoalBoundaryMetadata,
@@ -902,6 +903,7 @@ export interface RunModelTextRequestOptions {
   onModelNetworkStatus?: (event: ModelNetworkStatusEvent) => void;
   streamRecovery?: ModelStreamRecoveryStatus;
   tools: ModelToolContract[];
+  toolChoice?: ModelToolChoice;
   traceContext: TraceContext;
 }
 

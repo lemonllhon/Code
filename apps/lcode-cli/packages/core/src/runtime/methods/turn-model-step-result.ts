@@ -30,7 +30,7 @@ import {
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { recordModelHistoryRound } from "./turn-loop-state.js";
 import {
-  ensureMaxTurnsWrapUpFallbackText,
+  resolveMaxTurnsWrapUpDisposition,
   suppressLocalTerminalToolCalls,
 } from "./turn-budget-wrapup.js";
 import { recordMainTurnCacheHitUsage, recordMainTurnModelUsage } from "./turn-model-step-usage.js";
@@ -190,20 +190,23 @@ export async function commitModelStepResult(
           responseLength,
           toolCallCount: providerToolCallCount,
         });
-  const activeContinuation =
+  const baseContinuation =
     outputTokenContinuation !== "none"
       ? ({ kind: "output_limit", decision: outputTokenContinuation } as const)
       : incompleteEmptyContinuation !== "none"
         ? ({ kind: "incomplete_empty", decision: incompleteEmptyContinuation } as const)
         : undefined;
-  // 仅当确认不再触发续跑且属于 maxTurns 收口终态（正常空回复或拦截幻觉工具后为空）时，在落盘与 ModelComplete 之前填充兜底文本。
-  if (
-    maxTurnsTerminal &&
-    !activeContinuation &&
-    (hallucinatedToolsDropped || responseLength === 0)
-  ) {
-    ensureMaxTurnsWrapUpFallbackText(this, state);
-  }
+  const wrapUpDisposition = resolveMaxTurnsWrapUpDisposition(this, state, {
+    maxTurnsTerminal,
+    hasActiveContinuation: baseContinuation !== undefined,
+    hallucinatedToolsDropped,
+    responseLength,
+  });
+  const activeContinuation =
+    baseContinuation ??
+    (wrapUpDisposition === "rescue"
+      ? ({ kind: "max_turns_wrapup_rescue", decision: "continue" } as const)
+      : undefined);
   // AI SDK 可能把非标准 output-limit 归一化为 other；Runtime 已确认恢复语义后，
   // live 事件与持久化必须统一使用 length，同时由上方 diagnostics 保留 provider 原始事实。
   if (outputTokenContinuation !== "none") result.finishReason = "length";
@@ -334,7 +337,7 @@ export async function commitModelStepResult(
       if (activeContinuation.kind === "output_limit") {
         if (assistantCommitted) (state.continuedAnswerParts ??= []).push(state.modelResponse);
         appendOutputTokenContinuation(state.turnRequestState);
-      } else {
+      } else if (activeContinuation.kind === "incomplete_empty") {
         // 上游流提前以 other/unknown/error 断开时，复用 turn-local continuation 自动续跑（上限 2 次）。
         appendIncompleteEmptyContinuation(state.turnRequestState);
       }

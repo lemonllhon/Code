@@ -89,7 +89,7 @@ export interface SpecialistRolePreset {
 }
 
 const SHARED_COLLABORATION_DISCIPLINE =
-  "协作纪律：只完成主智能体分派范围内的工作，不再向下委派子智能体；优先使用 Outline/LSP/Grep/Glob/Read 定点定位，有多条独立只读命令或多次 git 查证时合并为单次 BashBatch 并行执行，避免逐文件盲读浪费轮次；尊重并行改动，绝不覆写写域之外的文件；发现职责交叉、共享契约变化或阻塞条件时立即回报主智能体。";
+  "协作纪律：只完成主智能体分派范围内的工作，不再向下委派子智能体；定位大文件结构与符号优先用 Outline，查符号引用/实现/调用链/类型推导/单文件诊断在 LSP 可用时优先用 LSP（空或局部结果再用 Grep/Read 交叉核实），有多条独立只读命令或多次 git 查证时合并为单次 BashBatch 并行执行，避免逐文件盲读浪费轮次；尊重并行改动，绝不覆写写域之外的文件；发现职责交叉、共享契约变化或阻塞条件时立即回报主智能体。";
 
 const SHARED_READ_ONLY_GUARD =
   "权限边界：引擎层已启用只读双保险（禁止 Edit/Write/NotebookEdit/ApplyPatch 且处于 plan 只读权限模式，拦截写盘与破坏性命令）；绝不尝试绕过修改仓库或环境，仅输出可直接执行的分析、设计或审查结论。";
@@ -246,7 +246,7 @@ export const SPECIALIST_ROLE_PRESETS: readonly SpecialistRolePreset[] = [
     color: "orange",
     readOnly: true,
     permissionMode: "plan",
-    maxTurns: 14,
+    maxTurns: 16,
     description:
       "代码审查与安全审计专家，独立核查变更正确性、并发生命周期、安全漏洞、兼容风险与测试缺口。",
     descriptionEn:

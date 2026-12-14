@@ -79,6 +79,7 @@ export function createAppFacade(input: AppFacadeDeps): LCodeApp {
     pdfDocumentPort,
     videoProcessorPort,
     fileSystemPort,
+    lspPort,
   } = input.adapters;
   const {
     runtime,
@@ -137,11 +138,13 @@ export function createAppFacade(input: AppFacadeDeps): LCodeApp {
     cliStorageRoot,
     configResult,
     eventSink: options.eventSink,
+    executionPort,
     fileSystemPort,
     imageProcessorPort,
     pdfDocumentPort,
     videoProcessorPort,
     logger,
+    lspPort,
     mcpPort,
     modelFactory,
     permissionService,

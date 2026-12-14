@@ -116,7 +116,9 @@ export class ContextBuilder {
         }),
       );
     } else if (workflowActor !== undefined) {
-      sections.push(buildWorkflowActorIdentitySection(workflowActor));
+      sections.push(
+        buildWorkflowActorIdentitySection(workflowActor, this.config.guidanceToolNames),
+      );
     } else {
       sections.push(buildIdentitySection(activeOutputStyle));
     }

@@ -36,7 +36,7 @@ test("SubagentsService provides 10 built-in enhanced specialist roles, model ove
       "ApplyPatch",
     ]);
     assert.equal(builtInReviewer.permissionMode, "plan");
-    assert.equal(builtInReviewer.maxTurns, 14);
+    assert.equal(builtInReviewer.maxTurns, 16);
     const builtInBackend = initial.agents.find((agent) => agent.name === "backend");
     assert.equal(builtInBackend?.permissionMode, undefined);
     assert.equal(builtInBackend?.maxTurns, 18);

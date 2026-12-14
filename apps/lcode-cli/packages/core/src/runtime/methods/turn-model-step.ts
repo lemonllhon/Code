@@ -24,6 +24,7 @@ import {
   resolveNormalRequestMaxOutputTokens,
 } from "./model-token-limits.js";
 import { shouldYieldRetryToExecutionFailover } from "./model-failover-router.js";
+import { resolveTurnModelToolChoice } from "./turn-budget-wrapup.js";
 import type {
   ModelStepExecution,
   ModelStepOptions,
@@ -304,6 +305,7 @@ async function runModelBackedTurnStepImpl(
         state.maxTurnsWrapUpActive === true || state.automationCreateLimitReached === true,
       streamRecovery: streamRecoveryRequest,
       tools: options.tools,
+      toolChoice: resolveTurnModelToolChoice(state, options.tools),
       traceContext: modelTraceContext,
     });
     throwIfTurnAborted(state.turnAbortSignal);

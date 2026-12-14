@@ -30,7 +30,7 @@ test("loadLCodeAgentProfiles includes 10 built-in specialist roles, respects ove
       "ApplyPatch",
     ]);
     assert.equal(builtInReviewer?.permissionMode, "plan");
-    assert.equal(builtInReviewer?.maxTurns, 14);
+    assert.equal(builtInReviewer?.maxTurns, 16);
     const builtInPm = initial.profiles.find((p) => p.name === "product_manager");
     assert.equal(builtInPm?.permissionMode, "plan");
     assert.equal(builtInPm?.maxTurns, 10);

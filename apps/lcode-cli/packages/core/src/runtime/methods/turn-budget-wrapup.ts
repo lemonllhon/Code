@@ -1,12 +1,22 @@
-import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
+import type { ModelToolChoice } from "@lcode/contracts";
+import {
+  createRuntimeUserEntry,
+  systemReminderAttachmentEntry,
+} from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { appendTurnRequestEntries } from "./turn-output-token-continuation.js";
 
+const MAX_TURNS_WRAPUP_RESCUE_PROMPT =
+  "Your previous tool call(s) were blocked because the turn budget is exhausted. Do NOT call any tools. Reply now in plain text with your complete final report summarizing all findings, file:line evidence, and any unverified gaps gathered so far.";
+
 /**
- * 根因：config.maxTurns 过去只写入子智能体配置而未在主循环检查，导致只读审查等角色可无限翻滚 20+ 轮；
- * 此外旧实现把 turn_budget_wrapup 写入了 canonical history 且计入压缩/续跑重试步，导致恢复轮次残留收口提示或提前截断。
- * 修复依据：按 budgetedModelStepCount 在最后一个允许的预算步进入收口态，以纯 turn-local 方式注入提示并下架工具。
+ * 根因：config.maxTurns 过去只写入子智能体配置而未在主循环检查，且收口步直接删光 tools 而未设
+ * toolChoice="none"、未提前预警，导致模型在最后一步仍按惯性发幻觉工具调用并以 0 字触发兜底丢报告。
+ * 修复依据：
+ * 1) maxTurns >= 3 时在倒数第 2 步（剩余 1 个工具步）纯 turn-local 软预警；
+ * 2) 最后一步保持 tools 前缀以命中 KV-Cache，同时显式传 toolChoice="none" 禁止工具调用；
+ * 3) 若上游模型仍返回 0 字 + 幻觉工具调用，允许最多 1 次 tools=[] 的 user 角色纯文本抢救重试。
  */
 export function prepareMaxTurnsWrapUpForModelStep(
   runtime: AgentRuntimeInternal,
@@ -21,6 +31,20 @@ export function prepareMaxTurnsWrapUpForModelStep(
       ? Math.floor(runtime.config.maxTurns)
       : undefined;
   const budgetedSteps = state.budgetedModelStepCount ?? 0;
+  if (
+    configuredMaxTurns !== undefined &&
+    configuredMaxTurns >= 3 &&
+    budgetedSteps === configuredMaxTurns - 2 &&
+    !state.maxTurnsSoftWarningNotified
+  ) {
+    state.maxTurnsSoftWarningNotified = true;
+    appendTurnRequestEntries(state.turnRequestState, [
+      systemReminderAttachmentEntry(
+        "turn_budget_wrapup",
+        `Turn budget notice: 1 tool step remaining before final synthesis (${configuredMaxTurns}-step limit). Batch any essential remaining checks into this step so you can deliver your complete final report next.`,
+      ),
+    ]);
+  }
   if (configuredMaxTurns !== undefined && budgetedSteps >= configuredMaxTurns - 1) {
     state.maxTurnsWrapUpActive = true;
   }
@@ -34,6 +58,52 @@ export function prepareMaxTurnsWrapUpForModelStep(
       ),
     ]);
   }
+}
+
+/** 收口步在保留 tools 前缀的前提下显式传 toolChoice="none"；无工具或抢救步不传 toolChoice 防止 API 拒收。 */
+export function resolveTurnModelToolChoice(
+  state: RegularTurnLoopState,
+  tools: readonly unknown[],
+): ModelToolChoice | undefined {
+  if (
+    state.maxTurnsWrapUpActive === true &&
+    !state.maxTurnsWrapUpRescueActive &&
+    tools.length > 0
+  ) {
+    return "none";
+  }
+  return undefined;
+}
+
+/**
+ * 若模型在 maxTurns 收口步无视 toolChoice="none" 仍返回 0 字正文 + 幻觉工具调用，
+ * 安排最多 1 次剥离工具（tools=[]）的纯文本抢救重试，避免白丢前面所有轮次的调查成果。
+ */
+function scheduleMaxTurnsWrapUpTextRescue(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+): boolean {
+  if (state.maxTurnsWrapUpActive !== true || state.maxTurnsWrapUpRescueAttempted) {
+    return false;
+  }
+  state.maxTurnsWrapUpRescueAttempted = true;
+  state.maxTurnsWrapUpRescueActive = true;
+  runtime.logger?.warn(
+    "Retrying maxTurns wrap-up with tools stripped after empty hallucinated tool calls",
+    {
+      event: "subagent.max_turns.wrapup_rescue_scheduled",
+      module: "core.runtime",
+      maxTurns: runtime.config.maxTurns,
+      budgetedModelStepCount: state.budgetedModelStepCount ?? 0,
+    },
+  );
+  appendTurnRequestEntries(state.turnRequestState, [
+    {
+      ...createRuntimeUserEntry(MAX_TURNS_WRAPUP_RESCUE_PROMPT),
+      queryScope: "output_token_continuation",
+    },
+  ]);
+  return true;
 }
 
 /**
@@ -101,7 +171,32 @@ export function suppressLocalTerminalToolCalls<T>(
   };
 }
 
-export function ensureMaxTurnsWrapUpFallbackText(
+/** 收口终态分发：0 字幻觉调用优先触发 1 次纯文本抢救；否则在正文为空时填充兜底文本。 */
+export function resolveMaxTurnsWrapUpDisposition(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+  input: {
+    maxTurnsTerminal: boolean;
+    hasActiveContinuation: boolean;
+    hallucinatedToolsDropped: boolean;
+    responseLength: number;
+  },
+): "rescue" | "none" {
+  if (!input.maxTurnsTerminal || input.hasActiveContinuation) return "none";
+  if (
+    input.hallucinatedToolsDropped &&
+    input.responseLength === 0 &&
+    scheduleMaxTurnsWrapUpTextRescue(runtime, state)
+  ) {
+    return "rescue";
+  }
+  if (input.hallucinatedToolsDropped || input.responseLength === 0) {
+    ensureMaxTurnsWrapUpFallbackText(runtime, state);
+  }
+  return "none";
+}
+
+function ensureMaxTurnsWrapUpFallbackText(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
 ): void {
