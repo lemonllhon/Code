@@ -3707,14 +3707,13 @@ interface SnapshotWithDiagnostics {
   phaseDurationsMs: SnapshotPhaseDurationsMs;
 }
 
+type SnapshotReadOptions = { messageLimit?: number; modelAvailability?: "all" | "current" };
+
 async function snapshot(
   context: LCodeProtocolAgentServerContext,
   record: LCodeProtocolSessionRecord,
   knownSession?: SessionInfo | null,
-  options: {
-    messageLimit?: number;
-    modelAvailability?: "all" | "current";
-  } = {},
+  options: SnapshotReadOptions = {},
 ) {
   return (await snapshotWithDiagnostics(context, record, knownSession, options)).snapshot;
 }
@@ -3723,10 +3722,7 @@ async function snapshotWithDiagnostics(
   context: LCodeProtocolAgentServerContext,
   record: LCodeProtocolSessionRecord,
   knownSession?: SessionInfo | null,
-  options: {
-    messageLimit?: number;
-    modelAvailability?: "all" | "current";
-  } = {},
+  options: SnapshotReadOptions = {},
 ): Promise<SnapshotWithDiagnostics> {
   const snapshotStartedAt = Date.now();
   const phaseDurationsMs: SnapshotPhaseDurationsMs = {
@@ -3782,6 +3778,7 @@ async function snapshotWithDiagnostics(
   ]);
   const messages = projectActiveSessionMessages(persistedMessages, session, rewindEvents);
   const buildStartedAt = Date.now();
+  let buildSnapshotSubPhases: Record<string, number> | undefined;
   const builtSnapshot = await buildSessionSnapshot({
     app: record.app,
     deliveryKind: record.deliveryKind,
@@ -3791,12 +3788,14 @@ async function snapshotWithDiagnostics(
     lastError: record.restoreWarning,
     messages: limitMessages(messages, options.messageLimit),
     modelAvailability: options.modelAvailability,
+    onPhaseDurations: (d) => {
+      buildSnapshotSubPhases = { ...d };
+    },
     persistedContextUsageBreakdownEvents,
     persistedGoalVerificationEvents,
     session,
     slashCommandOptions: {
-      // session snapshot 的 `/` 目录与 workspace presentation 必须给出同一份灰度结论，
-      // 否则关闭态下侧栏面板还能看到 `workflow`。
+      // session snapshot 的 `/` 目录与 workspace presentation 必须给出同一份灰度结论。
       dynamicWorkflowEnabled: context.appRuntimePreferences.dynamicWorkflowEnabled,
       env: context.deps.env,
       logger: context.logger,
@@ -3809,7 +3808,6 @@ async function snapshotWithDiagnostics(
   phaseDurationsMs.buildSnapshot = Date.now() - buildStartedAt;
   const totalDurationMs = Date.now() - snapshotStartedAt;
   if (totalDurationMs >= SLOW_SNAPSHOT_LOG_THRESHOLD_MS) {
-    // SSH 场景下慢点集中在 session snapshot，但旧日志只有总耗时。
     // 超过阈值时记录各子阶段，便于区分 sqlite 等待、消息读取和 projection 构建。
     context.logger?.warn("LCode Protocol session snapshot slow", {
       durationMs: totalDurationMs,
@@ -3817,6 +3815,7 @@ async function snapshotWithDiagnostics(
       messageCount: messages.length,
       module: "bootstrap.lcode_protocol",
       phaseDurationsMs,
+      ...(buildSnapshotSubPhases ? { buildSnapshotSubPhases } : {}),
       sessionId: record.app.sessionId,
       status: "completed",
       workspaceKey: record.workspace.workspaceKey,

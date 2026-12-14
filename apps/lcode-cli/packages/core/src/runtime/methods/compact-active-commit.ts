@@ -241,6 +241,12 @@ export async function commitCompactConversationSummary(
     event: "compact.tail.committed",
     module: "core.runtime",
     groupsPreserved: currentSelection.groupsPreserved,
+    ...(context.inputBudgetTokens !== undefined
+      ? { inputBudgetTokens: context.inputBudgetTokens }
+      : {}),
+    ...(context.maxPreservedTokens !== undefined
+      ? { maxPreservedTokens: context.maxPreservedTokens }
+      : {}),
     preservedEntryCount: preservedEntries.length,
     keptMessageCount: preservation.keptMessageCount,
     preservedTokenCount: estimateRuntimeEntryTokens(preservedEntries, { useMidConversationSystem }),

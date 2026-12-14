@@ -40,6 +40,7 @@ export {
   readRuntimeMemorySnapshot,
   withRuntimeHeapLimit,
   RuntimeMemoryBudgetError,
+  formatRuntimeMemoryBudgetDiagnostics,
   resolveRuntimeHeapMb,
   RUNTIME_MEMORY_SYSTEM_HEADROOM_BYTES,
   runtimeMemoryHeadroom,

@@ -18,6 +18,8 @@ import { DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS } from "../../compact/working-bu
 import {
   buildProviderRequestMessages,
   hasEnoughRuntimeEntriesToCompact,
+  resolveCompactInputBudgetTokens,
+  resolveCompactMaxPreservedTokens,
   selectCompactEntries,
 } from "../helpers/index.js";
 import { selectPersistedCompactTail } from "../helpers/compact-preservation.js";
@@ -37,6 +39,7 @@ import {
   backgroundAttempt,
   backgroundIdentity,
   backgroundCompactEligible,
+  classifyBackgroundCompactFailureReason,
   type ReadyCompact,
 } from "./compact-background-context.js";
 import { persistBackgroundCompact, restoreBackgroundCompact } from "./compact-background-store.js";
@@ -112,7 +115,18 @@ export function scheduleBackgroundCompact(
     decisionThreshold = decision.threshold;
     decisionTokenCount = decision.tokenCount;
   }
-  const selection = selectCompactEntries({ entries, trigger: CompactTrigger.Auto });
+  const useMidConversationSystem =
+    runtime.config.midConversationSystem?.mode === "force" ||
+    model.properties.supportsMidConversationSystem;
+  const maxPreservedTokens = resolveCompactMaxPreservedTokens(
+    resolveCompactInputBudgetTokens(model),
+  );
+  const selection = selectCompactEntries({
+    entries,
+    maxPreservedTokens,
+    trigger: CompactTrigger.Auto,
+    useMidConversationSystem,
+  });
   if (
     !hasEnoughRuntimeEntriesToCompact(selection.entriesForSummary) ||
     selection.groupsPreserved <= 0
@@ -179,10 +193,11 @@ export function scheduleBackgroundCompact(
     return;
   }
   // Cancellation and ordinary failure are optional candidate outcomes; no accepted history was changed.
-  const settled = work.catch(() => {
+  const settled = work.catch((error: unknown) => {
     runtime.logger?.warn("Background compact candidate unavailable", {
       event: "compact.background.unavailable",
       module: "core.runtime",
+      reason: classifyBackgroundCompactFailureReason(error),
     });
   });
   // 自动压缩候选可随删除取消，但仍需等它结算后才能清理会话存储。

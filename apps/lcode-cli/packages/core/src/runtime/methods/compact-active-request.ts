@@ -78,10 +78,22 @@ export async function requestCompactConversationSummary(
   let result: RuntimeModelTextResult;
   let compactPromptTooLongAttempts = 0;
   let stripMediaForSummary = false;
+  let aggressiveSummaryTranscript = false;
+  const enableAggressiveSummaryTranscript = (useNative: boolean): boolean => {
+    if (useNative || aggressiveSummaryTranscript) return false;
+    aggressiveSummaryTranscript = true;
+    this.logger?.info("Compact summary hit context limit; retrying with aggressive folding", {
+      ...traceContextToLogContext(modelTraceContext),
+      event: "compact.request.summary_transcript_fold.retry",
+      module: "core.runtime",
+    });
+    return true;
+  };
   const reselectEntriesAfterPromptTooLong = (cause: unknown): boolean => {
     const reselected = selectCompactEntriesAfterPromptTooLong({
       currentGroupsPreserved: currentSelection.groupsPreserved,
       entries: activeEntries,
+      maxPreservedTokens: context.maxPreservedTokens,
       promptTooLongCause: cause,
       trigger,
       useMidConversationSystem,
@@ -95,8 +107,11 @@ export async function requestCompactConversationSummary(
     entriesToSummarize = getRuntimeEntriesToSummarize(entriesForSummary);
     return true;
   };
-  const truncateEntriesAfterPromptTooLong = (cause: unknown): boolean => {
-    if (!canUseCompactSummaryTruncationFallback(trigger)) return false;
+  const truncateEntriesAfterPromptTooLong = (
+    cause: unknown,
+    reselectExhausted: boolean,
+  ): boolean => {
+    if (!canUseCompactSummaryTruncationFallback(trigger, reselectExhausted)) return false;
 
     const truncated = truncateCompactSummaryRequestEntriesAfterPromptTooLong({
       attempt: compactPromptTooLongAttempts,
@@ -143,6 +158,7 @@ export async function requestCompactConversationSummary(
           useMidConversationSystem,
         }).messages
       : buildCompactSummaryRequestMessages(entriesForSummary, compactPrompt, {
+          aggressiveSummaryTranscript,
           useMidConversationSystem,
           archiveReadAvailable: options.archiveReadAvailable,
         });
@@ -151,6 +167,7 @@ export async function requestCompactConversationSummary(
       recordableEntries === entriesForSummary
         ? requestMessages
         : buildCompactSummaryRequestMessages(recordableEntries, compactPrompt, {
+            aggressiveSummaryTranscript,
             useMidConversationSystem,
             archiveReadAvailable: options.archiveReadAvailable,
           });
@@ -308,8 +325,11 @@ export async function requestCompactConversationSummary(
         continue;
       }
       if (isModelContextExceededError(error)) {
+        // 原因：摘要请求超窗时先原地折叠超长工具参数/单段文本，再在保留尾预算上限内重选；
+        // 当保留尾已触及预算上限无法继续扩尾时，允许 Auto/Reactive 安全截断最早待摘要轮次以收敛。
+        if (enableAggressiveSummaryTranscript(useNative)) continue;
         if (reselectEntriesAfterPromptTooLong(error)) continue;
-        if (truncateEntriesAfterPromptTooLong(error)) continue;
+        if (truncateEntriesAfterPromptTooLong(error, true)) continue;
         throw createCompactPromptTooLongError({
           attempt: compactPromptTooLongAttempts,
           cause: error,
@@ -334,9 +354,10 @@ export async function requestCompactConversationSummary(
     const contextError = createCompactContextExceededFinishError(result);
     if (contextError) {
       // compact summary 也可能以 finishReason 返回超窗而不是 throw；
-      // 必须先进入同一套 recent preserve 重选逻辑，避免 finishReason 路径丢上下文。
+      // 必须先进入同一套折叠、预算受限重选与截断兜底逻辑，避免 finishReason 路径丢上下文或卡死。
+      if (enableAggressiveSummaryTranscript(useNative)) continue;
       if (reselectEntriesAfterPromptTooLong(contextError)) continue;
-      if (truncateEntriesAfterPromptTooLong(contextError)) continue;
+      if (truncateEntriesAfterPromptTooLong(contextError, true)) continue;
       throw createCompactPromptTooLongError({
         attempt: compactPromptTooLongAttempts,
         cause: contextError,
@@ -349,8 +370,14 @@ export async function requestCompactConversationSummary(
   return { currentSelection, entriesToSummarize, modelTraceContext, preservedEntries, result };
 }
 
-function canUseCompactSummaryTruncationFallback(trigger: CompactTrigger): boolean {
-  return trigger !== CompactTrigger.Auto && trigger !== CompactTrigger.Reactive;
+function canUseCompactSummaryTruncationFallback(
+  trigger: CompactTrigger,
+  reselectExhausted: boolean,
+): boolean {
+  if (trigger !== CompactTrigger.Auto && trigger !== CompactTrigger.Reactive) {
+    return true;
+  }
+  return reselectExhausted;
 }
 
 function capCompactSummaryMaxOutputTokens(model: Model): number {

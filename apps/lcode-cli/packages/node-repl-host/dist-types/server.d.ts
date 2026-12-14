@@ -3,6 +3,7 @@ import type { NodeReplRequestMeta, NodeReplRunResult } from "@lcode/core/repl";
 import { type ComputerUseRuntime } from "@lcode/lcode-cua";
 import type { NodeReplCuaBrokerConnection } from "./cua-bridge.js";
 import { installNodeReplProcessGuards, installNodeReplShutdownTriggers } from "./process-lifecycle.js";
+import { executeJsInWorker } from "./worker-executor.js";
 export declare const NODE_REPL_MCP_PROCESS_TITLE = "lcode-node-repl-mcp";
 export interface NodeReplExecuteInput {
     code: string;
@@ -28,6 +29,7 @@ export declare function createNodeReplMcpRuntime(input?: {
     executeJs?: NodeReplExecutor;
     cuaRuntime?: ComputerUseRuntime;
 }): NodeReplMcpRuntime;
+export { executeJsInWorker };
 export { installNodeReplProcessGuards, installNodeReplShutdownTriggers };
 export declare function main(): Promise<void>;
 export declare function captureComputerUseRuntimeFromEnvironment(env?: NodeJS.ProcessEnv): ComputerUseRuntime | undefined;

@@ -215,9 +215,14 @@ export async function callToolOnClient(
       ...(serverRequestId ? { serverRequestId } : {}),
     };
     if (isError) {
-      // 之前 in-band 失败只有这条 debug，而生产 logger 最低级别是 Info——等于配额耗尽
-      // 这类失败在生产日志里完全不可见。
-      this.logger?.warn("MCP tool returned an error", { ...outcome, status: "failed" });
+      // 原因：此前仅记录 contentBlocks 数量而不含脱敏错误摘要，导致 REPL/MCP 工具失败在生产日志中无法定位。
+      // 修复依据：从 result.content 文本块提取受控折叠且限长 240 字符的 errorSummary 随 warn 记录。
+      const errorSummary = extractSanitizedMcpErrorSummary(result.content);
+      this.logger?.warn("MCP tool returned an error", {
+        ...outcome,
+        ...(errorSummary ? { errorSummary } : {}),
+        status: "failed",
+      });
     } else {
       this.logger?.debug("MCP tool call completed", { ...outcome, status: "completed" });
     }
@@ -352,4 +357,41 @@ export async function recoverToolCallAuthorization(
     remainingMcpDeadlineMs(input.deadline, input.timeoutMessage),
     input.signal,
   );
+}
+
+const MAX_MCP_ERROR_SUMMARY_CHARS = 240;
+
+export function extractSanitizedMcpErrorSummary(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const parts: string[] = [];
+  for (const block of content) {
+    if (!isRecord(block) || block.type !== "text" || typeof block.text !== "string") continue;
+    const cleaned = stripControlCharsAndCollapseWhitespace(block.text);
+    if (cleaned) parts.push(cleaned);
+    if (parts.join(" | ").length > MAX_MCP_ERROR_SUMMARY_CHARS) break;
+  }
+  const joined = parts.join(" | ").trim();
+  if (!joined) return undefined;
+  return joined.length > MAX_MCP_ERROR_SUMMARY_CHARS
+    ? `${joined.slice(0, MAX_MCP_ERROR_SUMMARY_CHARS - 1)}…`
+    : joined;
+}
+
+function stripControlCharsAndCollapseWhitespace(text: string): string {
+  let out = "";
+  let inSpace = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code === 9 || code === 10 || code === 13 || code === 32) {
+      if (!inSpace && out.length > 0) {
+        out += " ";
+        inSpace = true;
+      }
+      continue;
+    }
+    if (code < 32 || code === 127) continue;
+    out += text[i]!;
+    inSpace = false;
+  }
+  return out.trim();
 }

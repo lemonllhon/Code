@@ -16,6 +16,7 @@ import {
   COMPACT_SUMMARY_HISTORY_NOTICE,
 } from "../../compact/prompt.js";
 import { createArchiveUsageProjection, renderUnavailableArchive } from "./archive-projection.js";
+import { projectOversizedHistoricalWriteArguments } from "./tool-argument-offload.js";
 import { HISTORICAL_SOURCE_AUTHORITY } from "../../context/source-authority.js";
 import {
   cloneModelInputMessage,
@@ -86,9 +87,11 @@ export function buildProviderRequestMessages(input: {
   // latest real user 的 projection 后索引，避免用户 literal system-reminder 被误当成 meta。
   const latestRealUserMessageIndex = findLatestRealUserEntryIndex(projectedEntries, origins);
   // 后续工具步骤的重复文本曾给旧助手正文补锚，破坏前缀并诱发模型照抄。
-  const renderedMessages = projectedEntries.map((entry) =>
-    renderProjectedEntryToModelMessage(entry, hasHistoryAuthority, input.archiveReadAvailable),
-  );
+  const renderedMessages = projectOversizedHistoricalWriteArguments(
+    projectedEntries.map((entry) =>
+      renderProjectedEntryToModelMessage(entry, hasHistoryAuthority, input.archiveReadAvailable),
+    ),
+  ).messages;
   const mergeResult = ENABLE_MCS_ADJACENT_USER_MERGE
     ? mergeAdjacentUserMessages(renderedMessages)
     : skipAdjacentUserMessageMerge(renderedMessages);
@@ -316,10 +319,7 @@ function mergeAdjacentUserMessages(messages: readonly ModelInputMessage[]): Mess
 }
 
 function skipAdjacentUserMessageMerge(messages: readonly ModelInputMessage[]): MessageMergeResult {
-  return {
-    messages: [...messages],
-    indexMap: messages.map((_, index) => index),
-  };
+  return { messages: [...messages], indexMap: messages.map((_, index) => index) };
 }
 
 function canMergeAdjacentUserMessages(
@@ -404,9 +404,8 @@ function findPreviousNonSystemMessageIndex(
   messages: readonly ModelInputMessage[],
   startIndex: number,
 ): number | undefined {
-  for (let index = Math.min(startIndex, messages.length - 1); index >= 0; index--) {
+  for (let index = Math.min(startIndex, messages.length - 1); index >= 0; index--)
     if (messages[index]?.role !== "system") return index;
-  }
   return undefined;
 }
 

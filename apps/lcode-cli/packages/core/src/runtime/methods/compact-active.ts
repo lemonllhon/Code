@@ -16,6 +16,8 @@ import {
   compactFailureReasonFromError,
   estimateRuntimeEntryTokens,
   hasEnoughRuntimeEntriesToCompact,
+  resolveCompactInputBudgetTokens,
+  resolveCompactMaxPreservedTokens,
   selectCompactEntries,
   selectCompactEntriesForInitialPromptTooLong,
   throwIfTurnAborted,
@@ -167,9 +169,15 @@ async function compactActiveConversationImpl(
   const useMidConversationSystem =
     this.config.midConversationSystem?.mode === "force" ||
     compactModel.properties.supportsMidConversationSystem;
+  const inputBudgetTokens = resolveCompactInputBudgetTokens(
+    compactModel,
+    options.compactContextTelemetry?.policyContextWindowTokens,
+  );
+  const maxPreservedTokens = resolveCompactMaxPreservedTokens(inputBudgetTokens);
   const initialSelection = selectInitialCompactEntriesForActiveConversation({
     activeEntries,
     initialPromptTooLongCause: options.initialPromptTooLongCause,
+    maxPreservedTokens,
     trigger,
     useMidConversationSystem,
   });
@@ -247,7 +255,9 @@ async function compactActiveConversationImpl(
         compactTimeline,
         customInstructions,
         events,
+        inputBudgetTokens,
         maxAttempts,
+        maxPreservedTokens,
         options,
         phase,
         preCompactTokenCount,
@@ -317,12 +327,15 @@ function isAutoCompactRetryableError(error: unknown): boolean {
 function selectInitialCompactEntriesForActiveConversation(input: {
   activeEntries: readonly RuntimeMessageEntry[];
   initialPromptTooLongCause?: unknown;
+  maxPreservedTokens?: number;
   trigger: CompactTrigger;
   useMidConversationSystem?: boolean;
 }) {
   const baseSelection = selectCompactEntries({
     entries: input.activeEntries,
+    maxPreservedTokens: input.maxPreservedTokens,
     trigger: input.trigger,
+    useMidConversationSystem: input.useMidConversationSystem,
   });
   if (input.initialPromptTooLongCause === undefined) {
     return baseSelection;
@@ -331,6 +344,7 @@ function selectInitialCompactEntriesForActiveConversation(input: {
   return (
     selectCompactEntriesForInitialPromptTooLong({
       entries: input.activeEntries,
+      maxPreservedTokens: input.maxPreservedTokens,
       promptTooLongCause: input.initialPromptTooLongCause,
       trigger: input.trigger,
       useMidConversationSystem: input.useMidConversationSystem,

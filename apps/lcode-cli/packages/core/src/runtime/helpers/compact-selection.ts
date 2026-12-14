@@ -16,6 +16,10 @@ import {
 } from "../../agent/message-history.js";
 import { groupByAssistantStartedRounds } from "../../compact/rounds.js";
 import { buildProviderRequestMessages } from "./provider-request-messages.js";
+import {
+  capGroupsToPreserveByTokenBudget,
+  countRecentGroupsToCoverTokenGap,
+} from "./compact-selection-budget.js";
 import { COMPACT_RECENT_ROUNDS_TO_PRESERVE } from "../../compact/working-budget.js";
 
 interface CompactRetryLogger {
@@ -31,8 +35,10 @@ export interface CompactEntrySelection {
 
 export function selectCompactEntries(input: {
   entries: readonly RuntimeMessageEntry[];
+  maxPreservedTokens?: number;
   minimumGroupsToPreserve?: number;
   trigger: CompactTrigger;
+  useMidConversationSystem?: boolean;
 }): CompactEntrySelection {
   const split = splitRuntimeEntriesForCompactSelection(input.entries, input.trigger);
   const baseGroupsToPreserve = split.shouldPreserveRecent
@@ -43,9 +49,18 @@ export function selectCompactEntries(input: {
     positiveInt(input.minimumGroupsToPreserve) ?? 0,
   );
   const maxGroupsToPreserve = Math.max(0, split.groups.length - 1);
-  const groupsToPreserve = split.shouldPreserveRecent
+  const uncappedGroupsToPreserve = split.shouldPreserveRecent
     ? Math.min(requestedGroupsToPreserve, maxGroupsToPreserve)
     : 0;
+  const groupsToPreserve = capGroupsToPreserveByTokenBudget({
+    groups: split.groups,
+    requestedGroups: uncappedGroupsToPreserve,
+    maxPreservedTokens: input.maxPreservedTokens,
+    estimateGroupTokens: (group) =>
+      estimateRuntimeEntryTokens(group, {
+        useMidConversationSystem: input.useMidConversationSystem,
+      }),
+  });
   const summaryGroups =
     groupsToPreserve > 0
       ? split.groups.slice(0, split.groups.length - groupsToPreserve)
@@ -53,15 +68,18 @@ export function selectCompactEntries(input: {
   const preservedGroups = groupsToPreserve > 0 ? split.groups.slice(-groupsToPreserve) : [];
 
   return {
-    entriesForSummary: [...split.prefixEntries, ...summaryGroups.flat()].map(cloneRuntimeEntry),
+    entriesForSummary: [...split.prefixEntries, ...summaryGroups.flat()].map(
+      cloneRuntimeMessageEntry,
+    ),
     groupsPreserved: groupsToPreserve,
-    preservedEntries: preservedGroups.flat().map(cloneRuntimeEntry),
+    preservedEntries: preservedGroups.flat().map(cloneRuntimeMessageEntry),
     totalGroups: split.groups.length,
   };
 }
 
 export function selectCompactEntriesAfterPromptTooLong(input: {
   entries: readonly RuntimeMessageEntry[];
+  maxPreservedTokens?: number;
   promptTooLongCause: unknown;
   trigger: CompactTrigger;
   useMidConversationSystem?: boolean;
@@ -98,14 +116,20 @@ export function selectCompactEntriesAfterPromptTooLong(input: {
 
   const nextSelection = selectCompactEntries({
     entries: input.entries,
+    maxPreservedTokens: input.maxPreservedTokens,
     minimumGroupsToPreserve: nextGroupsPreserved,
     trigger: input.trigger,
+    useMidConversationSystem: input.useMidConversationSystem,
   });
+  if (nextSelection.groupsPreserved <= input.currentGroupsPreserved) {
+    return null;
+  }
   return hasEnoughRuntimeEntriesToCompact(nextSelection.entriesForSummary) ? nextSelection : null;
 }
 
 export function selectCompactEntriesForInitialPromptTooLong(input: {
   entries: readonly RuntimeMessageEntry[];
+  maxPreservedTokens?: number;
   promptTooLongCause: unknown;
   trigger: CompactTrigger;
   useMidConversationSystem?: boolean;
@@ -136,8 +160,10 @@ export function selectCompactEntriesForInitialPromptTooLong(input: {
   );
   const nextSelection = selectCompactEntries({
     entries: input.entries,
+    maxPreservedTokens: input.maxPreservedTokens,
     minimumGroupsToPreserve: 1 + additionalGroupsToPreserve,
     trigger: input.trigger,
+    useMidConversationSystem: input.useMidConversationSystem,
   });
   return hasEnoughRuntimeEntriesToCompact(nextSelection.entriesForSummary) ? nextSelection : null;
 }
@@ -145,7 +171,9 @@ export function selectCompactEntriesForInitialPromptTooLong(input: {
 export function getRuntimeEntriesToSummarize(
   entries: readonly RuntimeMessageEntry[],
 ): RuntimeMessageEntry[] {
-  return entries.filter((entry) => !isRuntimeContextPrefixEntry(entry)).map(cloneRuntimeEntry);
+  return entries
+    .filter((entry) => !isRuntimeContextPrefixEntry(entry))
+    .map(cloneRuntimeMessageEntry);
 }
 
 export function hasEnoughRuntimeEntriesToCompact(entries: readonly RuntimeMessageEntry[]): boolean {
@@ -218,7 +246,7 @@ function splitRuntimeEntriesForCompactSelection(
   prefixEntries: RuntimeMessageEntry[];
   shouldPreserveRecent: boolean;
 } {
-  const entries = inputEntries.map(cloneRuntimeEntry);
+  const entries = inputEntries.map(cloneRuntimeMessageEntry);
   const prefixCount = countContextPrefixMessages(entries);
   const prefixEntries = entries.slice(0, prefixCount);
   const bodyEntries = entries.slice(prefixCount);
@@ -246,29 +274,6 @@ function countRecentGroupsToPreserveAfterPromptTooLong(
   return countRecentGroupsToCoverTokenGap(groupTokenEstimates, groupsForSummary.length, tokenGap);
 }
 
-function countRecentGroupsToCoverTokenGap(
-  groupTokenEstimates: readonly number[],
-  groupCount: number,
-  tokenGap: number,
-): number {
-  if (tokenGap <= 0 || groupCount <= 0) {
-    return 0;
-  }
-
-  let tokensCovered = 0;
-  let groupsCovered = 0;
-  for (let index = groupCount - 1; index >= 0; index -= 1) {
-    tokensCovered += groupTokenEstimates[index] ?? 0;
-    groupsCovered += 1;
-    if (tokensCovered >= tokenGap) break;
-  }
-
-  if (groupsCovered >= groupCount - 1) {
-    return Math.max(1, Math.floor(groupCount / 2));
-  }
-  return Math.max(1, groupsCovered);
-}
-
 function estimateCompactGroupTokens(
   groups: readonly RuntimeMessageEntry[][],
   options: { useMidConversationSystem?: boolean } = {},
@@ -288,7 +293,7 @@ function truncateRuntimeEntriesForCompactRetry(
   const prefix: RuntimeMessageEntry[] = [];
   let index = 0;
   while (index < entries.length && isRuntimeContextPrefixEntry(entries[index]!)) {
-    prefix.push(cloneRuntimeEntry(entries[index]!));
+    prefix.push(cloneRuntimeMessageEntry(entries[index]!));
     index += 1;
   }
 
@@ -299,7 +304,6 @@ function truncateRuntimeEntriesForCompactRetry(
 
   const groups = groupRuntimeEntriesByCompactRound(candidates);
   if (groups.length < 2) return null;
-
   const tokenGap = getPromptTooLongTokenGap(promptTooLongCause);
   let dropCount = 0;
   if (tokenGap !== undefined) {
@@ -313,12 +317,18 @@ function truncateRuntimeEntriesForCompactRetry(
     }
   } else {
     dropCount = Math.max(1, Math.floor(groups.length * 0.2));
+    // 原因：首组往往只有极短的初始 user 提示；仅丢弃首组并插入重试标记反而无法缩减摘要体积。
+    if (
+      dropCount === 1 &&
+      groups.length >= 3 &&
+      !groups[0]!.some((e) => runtimeEntryRole(e) === "assistant")
+    ) {
+      dropCount = 2;
+    }
   }
-
   dropCount = Math.min(dropCount, groups.length - 1);
   if (dropCount < 1) return null;
-
-  const sliced = groups.slice(dropCount).flat().map(cloneRuntimeEntry);
+  const sliced = groups.slice(dropCount).flat().map(cloneRuntimeMessageEntry);
   if (sliced.length === 0) return null;
 
   const needsMarker = sliced[0] && runtimeEntryRole(sliced[0]) === "assistant";
@@ -371,11 +381,6 @@ function positiveInt(value: number | undefined): number | undefined {
   return Math.floor(value);
 }
 
-function cloneRuntimeEntry(entry: RuntimeMessageEntry): RuntimeMessageEntry {
-  return cloneRuntimeMessageEntry(entry);
-}
-
 function runtimeEntryRole(entry: RuntimeMessageEntry): "system" | "user" | "assistant" | "tool" {
-  if (isRuntimeAttachmentEntry(entry)) return "user";
-  return entry.message.role;
+  return isRuntimeAttachmentEntry(entry) ? "user" : entry.message.role;
 }

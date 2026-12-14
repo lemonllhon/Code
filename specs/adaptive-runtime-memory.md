@@ -191,3 +191,21 @@ Desktop continuous 和 mobile replayable 继续复用同一运行时及原结果
 | `node apps/lcode-cli/packages/cli/scripts/build.mjs --desktop-agent`                                                                                                           | 成功；保留 WASM 搜索开发解析器的既有 CJS import.meta warning，实际打包搜索及 Node/Electron 入口测试通过                         |
 
 以上使用 Windows、Node 24.21.0、pnpm 10.34.6。Turbo 另提示已有 dynamic-workflow-runtime workspace 不在 lockfile，未恢复模块或重写依赖。开工 freshness 检查受远端 SSH 连接关闭影响，未验证远端基线。没有调用真实供应商 API、构建完整安装包、运行实际 SEA 可执行文件或在 macOS/Linux 实机验收；公共逻辑离线通过不等于这些平台已实测。macOS 日志的 owner-stale 仍待原始 Agent 错误确认，本次未修复该错误。
+
+## 2026-12-14：REPL Worker 终止失败租约回收与 MCP 工具失败脱敏摘要
+
+生产日志排查发现两项可观测与资源释放缺口：1) `node-repl-host` 在释放工作线程时，若 `worker.terminate()` Promise 拒绝，此前仅吞掉或返回异常而未调用 `memoryLease.release()`，导致 `repl-worker` 并发槽位与内存预留永久泄漏；2) `MCP tool returned an error` 告警日志仅打印 `isError`、`contentBlocks` 与 `hasStructuredContent`，不包含错误文本摘要，使 15 次 REPL/MCP 执行失败无法从日志定位原因。
+
+### 规则与所有权
+
+- **租约必释与预算诊断格式化**（所有者：`apps/lcode-cli/packages/node-repl-host/src/server.ts`、`packages/shared/src/node/runtimeMemoryBudget.ts`）：
+  - `node-repl-host` 中无论 `worker.terminate()` 成功或拒绝，必须通过 `finally` 或错误分支兜底调用 `memoryLease.release()`，且不改变正常等待进程真实退出再释放的边界。
+  - `packages/shared/src/node/runtimeMemoryBudget.ts` 提供 `formatRuntimeMemoryBudgetDiagnostics(error)`，输出脱敏的结构化预算原因与关键 MiB/活跃数指标；保持 `RuntimeMemoryBudgetError` 原有类型、字段与面向用户的错误消息前缀兼容。
+- **MCP 工具失败日志脱敏摘要**（所有者：`apps/lcode-cli/packages/adapters/src/mcp/adapter-calls.ts`）：
+  - 当 MCP 工具返回 `isError === true` 时，从 `result.content` 文本块提取受控脱敏摘要 `errorSummary`（折叠控制字符与换行、截断至 `<= 240` 字符、不记录二进制数据与凭据字段）并写入 `"MCP tool returned an error"` 告警日志。
+
+### 验收
+
+- `node-repl-host` 回归验证：`worker.terminate()` 拒绝时 `memoryLease.release()` 仍被精确调用一次，后续请求不再误报预算耗尽。
+- `runtimeMemoryBudget` 回归验证：`formatRuntimeMemoryBudgetDiagnostics` 输出稳定 `reason` 与数值指标，不破坏既有 `RuntimeMemoryBudgetError` 断言。
+- `adapter-calls` 回归验证：MCP 返回 `isError: true` 且含文本错误内容时，warn 日志包含截断折叠后的 `errorSummary`；无文本块时优雅省略。

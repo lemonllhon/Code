@@ -86,6 +86,17 @@ export class RuntimeMemoryBudgetError extends Error {
   }
 }
 
+export function formatRuntimeMemoryBudgetDiagnostics(error: RuntimeMemoryBudgetError): string {
+  const d = error.decision;
+  if (!d) return `reason=${error.reason}`;
+  const toMiB = (bytes: number) => Math.round(bytes / MIB);
+  return (
+    `reason=${error.reason} availMiB=${toMiB(d.availableBytes)} limitMiB=${toMiB(d.limitBytes)} ` +
+    `capMiB=${toMiB(d.capacityBytes)} reservedMiB=${toMiB(d.reservedBytes)} ` +
+    `pendingMiB=${toMiB(d.pendingBytes)} reqHeapMiB=${d.requestedHeapMb}`
+  );
+}
+
 interface RuntimeMemoryProbe {
   platform: NodeJS.Platform;
   totalBytes: number;

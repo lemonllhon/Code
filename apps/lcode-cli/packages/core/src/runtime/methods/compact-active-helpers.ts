@@ -81,7 +81,11 @@ export async function persistCompactTimelineEvent(
 export function buildCompactSummaryRequestMessages(
   entriesForSummary: readonly RuntimeMessageEntry[],
   compactPrompt: string,
-  options: { useMidConversationSystem?: boolean; archiveReadAvailable?: boolean } = {},
+  options: {
+    aggressiveSummaryTranscript?: boolean;
+    archiveReadAvailable?: boolean;
+    useMidConversationSystem?: boolean;
+  } = {},
 ): RunModelTextRequestOptions["messages"] {
   return projectCompactSummaryTranscript(
     buildProviderRequestMessages({
@@ -94,6 +98,7 @@ export function buildCompactSummaryRequestMessages(
       archiveReadAvailable: options.archiveReadAvailable,
       useMidConversationSystem: options.useMidConversationSystem,
     }).messages,
+    { aggressive: options.aggressiveSummaryTranscript },
   );
 }
 

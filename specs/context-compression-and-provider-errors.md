@@ -268,3 +268,52 @@ sequenceDiagram
   - 端到端模拟 `session_resumed` 后台预热 → 几秒后前台发消息触发 `cancelPending()` → Step 1 `MidTurn` 命中软预算：必须成功非阻塞启动后台候选（0 次同步前台压缩），不再出现 `candidate_or_cooldown` 跌落。
   - 当 `MidTurn` 处于软预算安全区（`< softSyncCeiling`）且后台槽位因前一次失败处于 5 分钟冷却期时，仍返回 `"skipped"`（`mid_turn_background_cooldown`）不阻塞前台；当上下文达到 `softSyncCeiling` 时仍执行同步压缩。
   - 当 `provider_usage` 已越过 `192k` 软预算而本地估算略低于 `192k` 时，`mid_turn_soft_budget` 复用权威判定成功启动后台候选，不因 `below_threshold` 退化为同步压缩。
+
+## 2026-12-14：历史大写入工具参数滑窗卸载、压缩尾预算硬上限与摘要载荷折叠
+
+生产日志复盘（13,360 行，7 次上下文超限导致对话失败、34 次压缩摘要请求自身超窗、4 次后台预压缩准备失败）确认三项连锁根因：
+
+1. 已成功完成的历史 `Write` / `Edit` / `MultiEdit` / `NotebookEdit` 工具调用参数（`toolCalls[].input`）此前永不卸载；单次会话中 6 次历史 `Write` 调用即可在发送给模型的历史中长期滞留 `3.6M` 字符（~`1.2M` tokens），远超 851k 输入预算。
+2. `selectCompactEntries` 与 `selectCompactEntriesAfterPromptTooLong` 没有针对 `preservedEntries` 的 token 硬上限；遇到 `context_exceeded` 时甚至持续把更多轮次移入 `preservedEntries`，导致压缩“成功”后 `truePostCompactTokenCount`（1,210,851）仍超出 `inputBudgetTokens`（851,000）42.3%。
+3. `projectCompactSummaryTranscript` 原样 `JSON.stringify` 全部 `toolCalls[].input` 进入摘要请求，且 `Auto`/`Reactive` 模式禁止在 `reselect` 无法继续退让时启用摘要截断兜底，导致摘要请求自身超窗与后台预压缩失败。
+
+### 规则与所有权
+
+```mermaid
+sequenceDiagram
+  participant H as MessageHistory / SessionStore (规范事实，只读不变)
+  participant P as provider-request-messages + tool-argument-offload
+  participant S as compact-selection (maxPreservedTokens 硬上限)
+  participant R as compact-active-request + compact-summary-transcript
+  participant C as compact-active-commit / compact-background
+
+  H->>P: 规范消息投影（活体与冷恢复同源）
+  P->>P: 已成功旧 Write/Edit 参数 >16K 滑窗卸载（保留最近 2 组且 <=120K）
+  H->>S: 按 maxPreservedTokens = floor(inputBudget * 0.55) 切分摘要区/保留尾
+  S-->>R: 摘要区（保证保留尾不超预算）
+  R->>R: 摘要转写折叠超长工具参数；超窗先激进折叠→受限 reselect→允许截断兜底
+  R-->>C: 摘要 + 预算内 preservedEntries
+  C->>H: 仅追加 compact 摘要条目，原规范历史与回放事实不变
+```
+
+- **仅投影层历史大写入参数滑窗卸载**（所有者：`apps/lcode-cli/packages/core/src/runtime/helpers/tool-argument-offload.ts` 与 `provider-request-messages.ts`）：
+  - 与 `media-sliding-window.ts` 保持同一边界：只改发往模型的投影消息，绝不改写规范 `MessageHistory` 或持久化 `SessionStore`；实时流（`desktop-continuous`）与冷恢复（`web-remote-replayable`）经过同一投影管线，结果完全一致。
+  - 仅作用于已在历史中匹配到成功（非 `isError`）工具结果的 `Write` / `Edit` / `MultiEdit` / `NotebookEdit` 工具调用；未完成、缺少结果或失败的调用绝不卸载。
+  - 序列化参数长度 `> 16,000` 字符的调用视为大写入参数；保留按时间倒序最新的最多 `2` 组且累计字符 `<= 120,000` 的大写入组，更早的大写入参数替换为保留文件路径、原字符数/行数与提示按需 `Read` 的紧凑结构化占位对象；无需卸载时直接返回原数组引用。
+- **压缩保留尾硬预算上限**（所有者：`compact-selection.ts`、`compact-active.ts`、`compact-active-request.ts`、`compact-active-commit.ts`、`compact-background.ts`）：
+  - 以目标压缩模型（或切换后的目标模型）输入预算 `inputBudgetTokens = max(1, contextWindow - outputReserve)` 计算保留尾上限 `maxPreservedTokens = floor(inputBudgetTokens * 0.55)`。
+  - `selectCompactEntries`、`selectCompactEntriesAfterPromptTooLong`、`selectCompactEntriesForInitialPromptTooLong` 与 `scheduleBackgroundCompact` 统一遵守 `maxPreservedTokens`：从最近轮次向旧轮次累加时一旦超出 `maxPreservedTokens` 即停止扩尾（若最新单轮已占满预算，仅保留必要最小锚点，不将更早轮次塞入保留尾）；`reselectEntriesAfterPromptTooLong` 在扩尾以缩短摘要输入时亦严禁突破 `maxPreservedTokens`。
+  - `compact.tail.committed` 日志增补 `inputBudgetTokens` 字段，便于直接核对压缩后 `truePostCompactTokenCount` 是否收敛至输入预算内。
+- **摘要转写载荷折叠与受控截断兜底**（所有者：`compact-summary-transcript.ts`、`compact-active-request.ts`）：
+  - `projectCompactSummaryTranscript` 序列化 `toolCalls` 时自动折叠超长字符串参数（常规模式 `> 4,000` 字符、激进模式 `> 1,200` 字符），保留文件路径、原字符数/行数与首尾预览片段；激进模式同时对超长单段文本/工具结果（`> 12,000` 字符）做首尾折叠。
+  - 摘要请求遇到 `context_exceeded` 时按序恢复：1) 先启用一次 `aggressiveSummaryTranscript` 原地重试（不丢任何待摘要轮次）；2) 若仍超窗，在 `maxPreservedTokens` 上限内尝试 `reselectEntriesAfterPromptTooLong`；3) 若保留尾已达预算上限无法再扩，允许 `Auto` / `Reactive` 启用原有 `truncateEntriesAfterPromptTooLong` 丢弃最早的待摘要轮次，确保压缩自身可收敛完成。
+- **后台预压缩不可用原因诊断**（所有者：`compact-background.ts`）：
+  - `compact.background.unavailable` 诊断日志记录结构化 `reason`（如 `empty_entries`、`no_preserved_groups`、`provider_context_exceeded`、`summary_failed`），不输出原始消息正文。
+
+### 验收
+
+- **C13**：
+  - `tool-argument-offload` 单测验证：6 次历史大 `Write`（合计 ~3.6M 字符）在投影中自动滑窗卸载，仅保留最近 2 组且总字符受控，失败/未回答调用原样保留，小写入零拷贝不改动，且规范历史未被篡改。
+  - 压缩预算回归验证：构造 3 轮总计 >1.2M 估算 tokens 的巨型工具历史，触发自动/被动压缩与后台预压缩后，摘要请求成功不超窗，且 `truePostCompactTokenCount < inputBudgetTokens`（不再出现越压越超限）。
+  - 摘要请求首次返回 `context_exceeded` 时先触发激进折叠重试；保留尾受 `maxPreservedTokens` 限制无法再扩时，`Auto`/`Reactive` 正常回退到有序截断并完成压缩。
+  - `compact.background.unavailable` 在不可用分支记录结构化 `reason`。

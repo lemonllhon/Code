@@ -1,13 +1,7 @@
 import { INVALID_PARAMS, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { JsInputJsonSchema } from "@lcode/contracts/tools/node-repl";
-import {
-  runtimeMemoryBudget,
-  readRuntimeMemorySnapshot,
-  RuntimeMemoryBudgetError,
-  RUNTIME_MEMORY_SYSTEM_HEADROOM_BYTES,
-  createBoundedWorker,
-} from "@lcode/shared/node";
+import { RuntimeMemoryBudgetError, formatRuntimeMemoryBudgetDiagnostics } from "@lcode/shared/node";
 import type { NodeReplRequestMeta, NodeReplRunResult } from "@lcode/core/repl";
 import {
   createComputerUseRuntime,
@@ -28,6 +22,7 @@ import {
   installNodeReplShutdownTriggers,
 } from "./process-lifecycle.js";
 import { toMcpRunResult } from "./result.js";
+import { executeJsInWorker } from "./worker-executor.js";
 import {
   JS_TOOL_DESCRIPTION,
   NODE_REPL_DEFAULT_TIMEOUT_MS,
@@ -36,7 +31,6 @@ import {
 } from "./tool-contract.js";
 
 const MAX_SYNC_TIMEOUT_MS = 120_000;
-const MEMORY_SAMPLE_INTERVAL_MS = 100;
 const UNTRUSTED_SESSION_KEY = "__unscoped__";
 export const NODE_REPL_MCP_PROCESS_TITLE = "lcode-node-repl-mcp";
 const jsInputSchema = z
@@ -169,6 +163,13 @@ export function createNodeReplMcpRuntime(
             cuaBroker: cuaBroker?.connection,
           });
           return toMcpRunResult(run);
+        } catch (error) {
+          if (error instanceof RuntimeMemoryBudgetError) {
+            throw new Error(`${error.message} [${formatRuntimeMemoryBudgetDiagnostics(error)}]`, {
+              cause: error,
+            });
+          }
+          throw error;
         } finally {
           activeCalls.delete(callController);
         }
@@ -190,87 +191,7 @@ export function createNodeReplMcpRuntime(
   };
 }
 
-async function executeJsInWorker(input: NodeReplExecuteInput): Promise<NodeReplRunResult> {
-  if (input.signal.aborted) throw input.signal.reason;
-  const memoryLease = await runtimeMemoryBudget.acquire("repl-worker", {
-    nodeOptions: process.env.NODE_OPTIONS,
-  });
-  if (input.signal.aborted) {
-    memoryLease.release();
-    throw input.signal.reason;
-  }
-  const data: Omit<NodeReplExecuteInput, "signal"> = {
-    code: input.code,
-    requestMeta: input.requestMeta,
-    syncTimeoutMs: input.syncTimeoutMs,
-    cuaBroker: input.cuaBroker,
-  };
-  let worker: ReturnType<typeof createBoundedWorker>;
-  try {
-    worker = createBoundedWorker({
-      moduleUrl: new URL("./executor-worker.js", import.meta.url).href,
-      data,
-      heapMb: memoryLease.heapMb,
-      maxMessageBytes: 40 * 1024 * 1024,
-    });
-  } catch (error) {
-    memoryLease.release();
-    throw error;
-  }
-  return await new Promise<NodeReplRunResult>((resolveRun, rejectRun) => {
-    let settled = false;
-    const cleanup = () => {
-      clearInterval(memoryMonitor);
-      input.signal.removeEventListener("abort", onAbort);
-      worker.removeAllListeners();
-    };
-    const finish = (error?: unknown, result?: NodeReplRunResult) => {
-      if (settled) return;
-      settled = true;
-      // result 到达不等于 isolate 已退出；必须先回收，才能让下一次调用复用同一份内存预算。
-      void worker.terminate().then(
-        () => {
-          cleanup();
-          memoryLease.release();
-          if (error !== undefined) rejectRun(error);
-          else if (result) resolveRun(result);
-          else rejectRun(new Error("node_repl worker returned no result"));
-        },
-        (error) => {
-          cleanup();
-          rejectRun(error);
-        },
-      );
-    };
-    let sampling = false;
-    // ArrayBuffer/native 不计入 V8 堆，执行期间还要观察 cgroup/系统余量；主线程可中止阻塞中的 Worker。
-    const memoryMonitor = setInterval(() => {
-      if (sampling || settled) return;
-      sampling = true;
-      void readRuntimeMemorySnapshot()
-        .then(
-          (snapshot) => {
-            if (!settled && snapshot.availableBytes < RUNTIME_MEMORY_SYSTEM_HEADROOM_BYTES)
-              finish(new RuntimeMemoryBudgetError("repl-worker"));
-          },
-          (error) => finish(error),
-        )
-        .finally(() => {
-          sampling = false;
-        });
-    }, MEMORY_SAMPLE_INTERVAL_MS);
-    memoryMonitor.unref();
-    const onAbort = () => finish(input.signal.reason ?? new DOMException("aborted", "AbortError"));
-    input.signal.addEventListener("abort", onAbort, { once: true });
-    worker.once("message", (message: unknown) => finish(undefined, message as NodeReplRunResult));
-    worker.once("error", finish);
-    worker.once("exit", (code) => {
-      if (!settled)
-        finish(new Error(`node_repl worker exited before returning a result (${code})`));
-    });
-    if (input.signal.aborted) onAbort();
-  });
-}
+export { executeJsInWorker };
 
 function parseToolInput<T>(schema: z.ZodType<T>, input: unknown, toolName: string): T {
   const parsed = schema.safeParse(input ?? {});

@@ -37,6 +37,13 @@ import { buildGoalStats } from "./session-goal-statistics.js";
 
 import { mapTodoItem, buildTodoGroups } from "./session-todo-groups.js";
 
+export interface BuildSessionSnapshotPhaseDurationsMs {
+  getProjection: number;
+  mapMessages: number;
+  mapSettings: number;
+  slashCommands: number;
+}
+
 export async function buildSessionSnapshot(input: {
   app: LCodeApp;
   deliveryKind?: LCodeDeliveryKind;
@@ -46,6 +53,7 @@ export async function buildSessionSnapshot(input: {
   lastError?: SessionProjection["lastError"];
   messages: MessageWithParts[];
   modelAvailability?: "all" | "current";
+  onPhaseDurations?: (durations: BuildSessionSnapshotPhaseDurationsMs) => void;
   persistedGoalVerificationEvents?: SessionEvent[];
   persistedContextUsageBreakdownEvents?: SessionEvent[];
   session?: SessionInfo | null;
@@ -55,8 +63,39 @@ export async function buildSessionSnapshot(input: {
   todos?: TodoItem[];
   workspace: LCodeWorkspaceRef;
 }): Promise<LCodeSessionStateSnapshot> {
-  const runtimeProjection = await input.app.runtime.getProjection();
-  const activeTurn = input.app.runtime.getActiveTurnInfo();
+  const phaseDurations: BuildSessionSnapshotPhaseDurationsMs = {
+    getProjection: 0,
+    mapMessages: 0,
+    mapSettings: 0,
+    slashCommands: 0,
+  };
+  const measurePhase = async <T>(
+    phase: keyof BuildSessionSnapshotPhaseDurationsMs,
+    fn: () => Promise<T>,
+  ): Promise<T> => {
+    const startedAt = Date.now();
+    try {
+      return await fn();
+    } finally {
+      phaseDurations[phase] = Date.now() - startedAt;
+    }
+  };
+  // 原因：getProjection、mapSnapshotMessages 与 listProtocolSlashCommands 彼此无数据依赖，
+  // 此前串行等待叠加在 buildSnapshot 中（生产慢日志 ~2.1s）。修复依据：并发调度三项独立子阶段并记录拆分耗时。
+  const [{ runtimeProjection, activeTurn }, messages, slashCommands] = await Promise.all([
+    measurePhase("getProjection", async () => {
+      const runtimeProjection = await input.app.runtime.getProjection();
+      const activeTurn = input.app.runtime.getActiveTurnInfo();
+      return { runtimeProjection, activeTurn };
+    }),
+    measurePhase("mapMessages", () => mapSnapshotMessages(input.app, input.messages)),
+    measurePhase("slashCommands", () =>
+      listProtocolSlashCommands({
+        ...input.slashCommandOptions,
+        workingDirectory: input.workspace.workspacePath,
+      }),
+    ),
+  ]);
   const persistedGoalProjection = mergePersistedGoalVerificationEvents(
     runtimeProjection,
     input.persistedGoalVerificationEvents ?? [],
@@ -77,7 +116,13 @@ export async function buildSessionSnapshot(input: {
     input.session,
     input.messages,
   );
-  const messages = await mapSnapshotMessages(input.app, input.messages);
+  const settings = await measurePhase("mapSettings", () =>
+    mapSessionSettings(input.app, {
+      currentModelContextWindow: projection.contextWindow,
+      modelAvailability: input.modelAvailability,
+    }),
+  );
+  input.onPhaseDurations?.(phaseDurations);
   return {
     messages,
     projection: mapSessionProjection(projection),
@@ -102,14 +147,8 @@ export async function buildSessionSnapshot(input: {
       session: input.session,
       workspace: input.workspace,
     }),
-    settings: await mapSessionSettings(input.app, {
-      currentModelContextWindow: projection.contextWindow,
-      modelAvailability: input.modelAvailability,
-    }),
-    slashCommands: await listProtocolSlashCommands({
-      ...input.slashCommandOptions,
-      workingDirectory: input.workspace.workspacePath,
-    }),
+    settings,
+    slashCommands,
     goalStats: buildGoalStats(projection, input.messages),
     todos: input.todos?.map(mapTodoItem) ?? [],
     todoGroups: buildTodoGroups(input.messages, input.todos ?? [], projection),

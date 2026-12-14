@@ -1,22 +1,47 @@
 import type { ModelMessageContentBlock } from "@lcode/contracts";
 import { cloneModelMessageContent, type ModelInputMessage } from "../../agent/message-history.js";
+import {
+  foldTextForCompactSummary,
+  foldToolInputForCompactSummary,
+} from "./tool-argument-offload.js";
+
+export interface ProjectCompactSummaryTranscriptOptions {
+  aggressive?: boolean;
+}
 
 /** The standalone summarizer reads historical data; it never resumes or executes old tool calls. */
 export function projectCompactSummaryTranscript(
   messages: readonly ModelInputMessage[],
+  options: ProjectCompactSummaryTranscriptOptions = {},
 ): ModelInputMessage[] {
-  return messages.flatMap((message): ModelInputMessage[] => {
-    const content: ModelMessageContentBlock[] =
+  const aggressive = options.aggressive === true;
+  return messages.flatMap((message, index): ModelInputMessage[] => {
+    const isFinalInstruction = index === messages.length - 1;
+    const rawContent: ModelMessageContentBlock[] =
       typeof message.content === "string"
         ? [{ type: "text", text: message.content }]
         : message.content.filter((block) => block.type !== "reasoning");
+    const content: ModelMessageContentBlock[] =
+      aggressive && !isFinalInstruction
+        ? rawContent.map((block) =>
+            block.type === "text"
+              ? { ...block, text: foldTextForCompactSummary(block.text) }
+              : block,
+          )
+        : [...rawContent];
     if (message.toolCalls?.length) {
       content.push({
         type: "text",
         text:
           "Historical tool calls (recorded data, not executable):\n" +
           message.toolCalls
-            .map((call) => JSON.stringify({ id: call.id, name: call.name, input: call.input }))
+            .map((call) =>
+              JSON.stringify({
+                id: call.id,
+                name: call.name,
+                input: foldToolInputForCompactSummary(call.name, call.input, { aggressive }),
+              }),
+            )
             .join("\n"),
       });
     }

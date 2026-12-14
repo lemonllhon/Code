@@ -3,7 +3,12 @@ import { nativeCompactionWindowSchema, type NativeCompactionWindow } from "@lcod
 import type { Model, MessageId, TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
-import { selectCompactEntries, getRuntimeEntriesToSummarize } from "../helpers/index.js";
+import {
+  selectCompactEntries,
+  getRuntimeEntriesToSummarize,
+  resolveCompactInputBudgetTokens,
+  resolveCompactMaxPreservedTokens,
+} from "../helpers/index.js";
 import { CompactTrigger } from "../deps.js";
 import {
   backgroundAttempt,
@@ -146,7 +151,12 @@ export async function restoreBackgroundCompact(
   const context = backgroundAttempt(runtime, model, prefix, trace, record.threshold);
   context.compactTimeline.startedAt = record.createdAt;
   context.options.preservedTailHeadMessageId = record.tailHead as MessageId;
-  const selection = selectCompactEntries({ entries: prefix, trigger: CompactTrigger.Auto });
+  const selection = selectCompactEntries({
+    entries: prefix,
+    maxPreservedTokens: resolveCompactMaxPreservedTokens(resolveCompactInputBudgetTokens(model)),
+    trigger: CompactTrigger.Auto,
+    useMidConversationSystem: context.useMidConversationSystem,
+  });
   return {
     context,
     lastMessageId: record.lastMessageId as MessageId | undefined,

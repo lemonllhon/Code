@@ -91,3 +91,19 @@ sequenceDiagram
    - `pnpm architecture:check --changed` 0 新增违规；
    - `pnpm typecheck` 与 `pnpm lint` 执行并如实报告结果（本任务所有改动文件 0 错误、0 警告）；
    - 目标文件 `oxfmt --check` 通过。
+
+---
+
+## 2026-12-14：会话快照构建并发化与分阶段耗时观测
+
+生产日志中多次出现 `lcode_protocol.session_snapshot.slow`（`buildSnapshot` 耗时 ~2.1s，而 `listMessages` 仅 31~77ms，且与消息条数 160 vs 355 无显著线性关系）。核查 `session-mapper.ts` 确认 `getProjection()`、`mapSnapshotMessages()`、`listProtocolSlashCommands()` 在 `buildSessionSnapshot` 中完全串行等待，且慢日志缺少子阶段拆分耗时。
+
+### 规则与所有权
+
+- **无状态独立子阶段并发执行**（所有者：`apps/lcode-cli/packages/bootstrap/src/lcode-protocol/session-mapper.ts`、`server-operations.ts`）：
+  - `buildSessionSnapshot` 将彼此无数据依赖的 `getProjection()`、`mapSnapshotMessages()` 与 `listProtocolSlashCommands()` 合并为单次 `Promise.all` 并发执行，保持最终快照数据结构、字段语义以及 `desktop-continuous` / `web-remote-replayable` 协议契约零变更。
+  - `buildSessionSnapshot` 支持可选 `onPhaseDurations` 观测回调，汇报 `getProjection`、`mapMessages`、`mapSettings`、`slashCommands` 四个子阶段的毫秒耗时；`server-operations.ts` 在 `lcode_protocol.session_snapshot.slow` 慢日志中透出该子阶段拆分字段，供后续继续定位真实瓶颈。
+
+### 验收
+
+- 单测验证 `buildSessionSnapshot` 并发调度 `getProjection` 与 `listProtocolSlashCommands`（总墙钟时间显著低于二者串行之和），且 `onPhaseDurations` 准确上报 4 个子阶段毫秒耗时，返回快照内容与原串行结果完全一致。

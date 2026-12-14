@@ -1,5 +1,20 @@
 # 自动工作区记忆提取的预算与回退窗口修复
 
+## 2026-12-14：后台记忆提取辅助模型的单次瞬态网络/5xx 重试
+
+生产日志确认单日 22 次后台项目记忆提取中 21 次成功、1 次在生成阶段因 `502 timeout: connect`（`maxAttempts: 1, maxRetries: 0`）直接失败丢弃。由于记忆提取的生成与核验均为纯无工具、无副作用只读辅助请求，在请求尚未取得有效响应前遇到确定性瞬态网络或上游 `5xx` 故障时，应允许受控的单次重试，避免偶发建连抖动丢失整轮记忆提取。
+
+### 规则与所有权
+
+- **唯一重试所有者**（`apps/lcode-cli/packages/core/src/memory/review-model.ts`）：
+  - `createMemoryReviewModel.generateText` 仅在收到有效模型响应前遭遇可重试的瞬态传输故障（如 `timeout: connect`、`ECONNRESET`、`ETIMEDOUT`、`unexpected end of file`、`socket hang up`、`fetch failed` 等）或上游 HTTP `5xx`（`500`/`502`/`503`/`504`）时，经有界可取消退避（默认 `500ms`，测试可注入）后原地重试**最多 1 次**。
+  - 严守既有 fail-closed 边界：`AbortError`/已取消信号、HTTP `4xx`（含 `400`/`401`/`403`/`404`/`422`）、`context_exceeded`、`length` 截断、`budget_exceeded`、推理参数不兼容之外的业务错误、核验拒绝以及 `ProjectMemory` CAS 冲突均维持 **0 次网络重试**；既有的单次不支持推理档位降级重试保持独立且不叠加无限循环。
+  - 不改变 `SessionStore` 固定窗口证据边界、不修改 Desktop continuous / 手机 replayable 事件顺序、不增加状态存储或历史补提取。
+
+### 验收
+
+- 单测验证：`createMemoryReviewModel` 首次 `generateText` 抛出 `502` 或 `timeout: connect` 时在短暂退避后自动重试 1 次并返回成功结果；连续两次 502 时停止重试并抛出错误；首次遇到 `400`、`context_exceeded`、`AbortError` 或返回 `finishReason: "length"` 时绝不重试（仅调用 1 次底层模型）；退避等待期间触发 `abortSignal` 立即中止且不发起第二次调用。
+
 ## 2026-11-01：自动提取的推理与正文预算
 
 长会话日志确认 5 次自动提取在 4096 总输出处以 `length` 结束，其中两次正文为空、输出全为推理。最低公开档位不保证供应商关闭推理，不能仅增加解析容错或接纳部分 JSON。

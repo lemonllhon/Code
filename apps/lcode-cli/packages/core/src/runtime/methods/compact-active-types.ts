@@ -16,7 +16,9 @@ export interface CompactConversationAttempt {
   compactTimeline: CompactTimelineContext;
   customInstructions: string | undefined;
   events: SessionEvent[];
+  inputBudgetTokens?: number;
   maxAttempts: number;
+  maxPreservedTokens?: number;
   options: NonNullable<Parameters<AgentRuntimeInternal["compactActiveConversation"]>[3]>;
   phase: CompactPhase;
   preCompactTokenCount: number;

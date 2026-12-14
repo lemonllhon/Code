@@ -4,6 +4,7 @@ import {
   createRuntimeMemoryBudget,
   MIB,
   RuntimeMemoryBudgetError,
+  formatRuntimeMemoryBudgetDiagnostics,
   resolveRuntimeHeapMb,
   withRuntimeHeapLimit,
 } from "./runtimeMemoryBudget.js";
@@ -356,4 +357,31 @@ test("memory pressure refuses a new Worker without taking a lease", async () => 
   await assert.rejects(budget.acquire("repl-worker"), /memory budget/i);
   worker.release();
   (await budget.acquire("repl-worker")).release();
+});
+
+test("formatRuntimeMemoryBudgetDiagnostics summarizes reason and MiB counters without mutating message", () => {
+  const errWithoutDecision = new RuntimeMemoryBudgetError("repl-worker", "worker-concurrency");
+  assert.equal(
+    formatRuntimeMemoryBudgetDiagnostics(errWithoutDecision),
+    "reason=worker-concurrency",
+  );
+  assert.match(errWithoutDecision.message, /insufficient for repl-worker/);
+
+  const errWithDecision = new RuntimeMemoryBudgetError("repl-worker", "system-pressure", {
+    limitBytes: 8192 * MIB,
+    availableBytes: 512 * MIB,
+    hostRssBytes: 256 * MIB,
+    pendingBytes: 128 * MIB,
+    reservedBytes: 384 * MIB,
+    headroomBytes: 512 * MIB,
+    capacityBytes: 0,
+    requestedHeapMb: 192,
+    minimumReservationBytes: 320 * MIB,
+    observedAgentCount: 1,
+    agentGrowthReserveBytes: 128 * MIB,
+  });
+  assert.equal(
+    formatRuntimeMemoryBudgetDiagnostics(errWithDecision),
+    "reason=system-pressure availMiB=512 limitMiB=8192 capMiB=0 reservedMiB=384 pendingMiB=128 reqHeapMiB=192",
+  );
 });

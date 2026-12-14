@@ -13,7 +13,13 @@ import type {
   CompactConversationAttempt,
   CompactSummaryAttemptResult,
 } from "./compact-active-types.js";
-import { estimateRuntimeEntryTokens } from "../helpers/index.js";
+import {
+  estimateRuntimeEntryTokens,
+  isModelContextExceededError,
+  isTurnCancellationError,
+  resolveCompactInputBudgetTokens,
+  resolveCompactMaxPreservedTokens,
+} from "../helpers/index.js";
 
 export type ReadyCompact = {
   context: CompactConversationAttempt;
@@ -86,7 +92,12 @@ export function backgroundAttempt(
   traceContext: TraceContext,
   threshold: number,
 ): CompactConversationAttempt {
-  const preCompactTokenCount = estimateRuntimeEntryTokens(entries);
+  const useMidConversationSystem =
+    runtime.config.midConversationSystem?.mode === "force" ||
+    model.properties.supportsMidConversationSystem;
+  const inputBudgetTokens = resolveCompactInputBudgetTokens(model);
+  const maxPreservedTokens = resolveCompactMaxPreservedTokens(inputBudgetTokens);
+  const preCompactTokenCount = estimateRuntimeEntryTokens(entries, { useMidConversationSystem });
   return {
     policyIdentity: backgroundIdentity(runtime, model, entries).model,
     activeEntries: entries,
@@ -97,13 +108,13 @@ export function backgroundAttempt(
     compactReason: CompactReason.ContextLimit,
     customInstructions: undefined,
     events: [],
+    inputBudgetTokens,
+    maxPreservedTokens,
     phase: CompactPhase.PreRequest,
     trigger: CompactTrigger.Auto,
     turnTraceContext: traceContext,
     preCompactTokenCount,
-    useMidConversationSystem:
-      runtime.config.midConversationSystem?.mode === "force" ||
-      model.properties.supportsMidConversationSystem,
+    useMidConversationSystem,
     compactTimeline: {
       operationId: `cmp_${crypto.randomUUID()}`,
       messageId: createMessageId(),
@@ -121,4 +132,15 @@ export function backgroundAttempt(
       autoCompactThreshold: threshold,
     },
   };
+}
+
+export function classifyBackgroundCompactFailureReason(error: unknown): string {
+  if (isTurnCancellationError(error)) return "cancelled";
+  if (isModelContextExceededError(error)) return "provider_context_exceeded";
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (message.includes("no durable preserved tail")) return "no_durable_tail";
+  if (message.includes("incomplete") || message.includes("Failed to generate compact summary")) {
+    return "summary_failed";
+  }
+  return "model_error";
 }
