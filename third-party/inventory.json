@@ -260,7 +260,7 @@
     "apps/lcode-cli/plugins/superpowers-plugin/LICENSE": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
     "apps/lcode-cli/tools/prompt-trajectory/package.json": "adda451b1c3981fa364530ad0ce303f7f428c3180b8b20c3f4be47d35116a1e9",
     "apps/lcode-cli/tools/typescript/package.json": "2f33883fe33cc9d878a3d6d78a0d262eb0db134fc02042ed7563c3dc50d797f7",
-    "package.json": "f3a2d2837d50a13084f1dc6426abbe9e7c8dfb2b8a143659a643c57734ec6260",
+    "package.json": "f31225f7dd633edb74f8783c4979d6b583a67fb09e16675b4a69bc18c3dcbd5e",
     "packages/client/package.json": "6cfcb57428c4728a98b7cf4504d29304cf6e9e547e136f0ab1edcef8f821b452",
     "packages/desktop/package.json": "a5a9af855420fbaa354c89908af466af0966d55540fda1cdcf912a097c525b38",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
