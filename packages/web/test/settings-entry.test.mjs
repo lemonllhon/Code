@@ -34,6 +34,13 @@ test("语言服务器设置：单目录主工作区自动订阅动态依赖状�
   });
   await panel.getByText(/项目依赖已就绪/).waitFor();
   assert.equal(await page.evaluate(() => Number(document.body.dataset.lspUpdates ?? 0)), 0);
+  // 移除 Cargo.lock 后 Host 清空 dependencyStatus 并广播：设置页必须同步清除残留的“已就绪”文案
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent("push-lsp-primary-status", { detail: { dependencyStatus: undefined } }),
+    );
+  });
+  await panel.getByText(/项目依赖已就绪/).waitFor({ state: "detached" });
   assert.deepEqual(errors, [], diagnostics());
 });
 

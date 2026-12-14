@@ -661,3 +661,64 @@ test("getLspSettings invalidates in-flight single-flight probe on concurrent upd
     switchedOff: true,
   });
 });
+
+test("Rust dependency check rechecks Cargo.lock edits made while checking without false ready, and removing manifests clears status with notification", async (t) => {
+  const { target, file, service, calls, get, activate, enable, wait, setRun } =
+    await rustFixture(t);
+  const lockFile = join(dirname(file), "Cargo.lock");
+  const observedStatuses: Array<string | undefined> = [];
+  let notifications = 0;
+  service.onDynamicLspWorkspaceStatusesChanged()(async () => {
+    notifications++;
+    const [snapshot] = await service.getLspWorkspaceStatuses({
+      workspacePaths: [target.workspacePath],
+    });
+    observedStatuses.push(snapshot?.dependencyStatus);
+  });
+
+  const firstProbe = Promise.withResolvers<"ok">();
+  const secondProbe = Promise.withResolvers<"ok">();
+  let runIndex = 0;
+  setRun(async () => {
+    runIndex++;
+    return runIndex === 1 ? firstProbe.promise : secondProbe.promise;
+  });
+
+  // 1. Start checking Cargo.lock v3
+  await enable();
+  await t.waitFor(() => assert.equal(calls.length, 1));
+  assert.equal((await get()).dependencyStatus, "checking");
+
+  // 2. While v3 is checking, mutate Cargo.lock -> v4 and re-activate workspace
+  await writeFile(lockFile, "locked-v4");
+  await activate();
+
+  // 3. Finish v3 check => MUST seamlessly start v4 check without ever transitioning to premature "ready"
+  firstProbe.resolve("ok");
+  await t.waitFor(() => assert.equal(calls.length, 2));
+  assert.equal((await get()).dependencyStatus, "checking");
+  assert.equal(
+    observedStatuses.includes("ready"),
+    false,
+    `stale v3 completion must not report ready while v4 is pending: ${JSON.stringify(observedStatuses)}`,
+  );
+
+  // 4. Finish v4 check => now becomes ready
+  secondProbe.resolve("ok");
+  await wait("ready");
+  assert.equal(calls.length, 2);
+
+  // 5. Remove Cargo.lock and re-activate => must delete job, emit dynamic status notification, and clear dependencyStatus
+  const beforeRemoveNotifications = notifications;
+  await unlink(lockFile);
+  await activate();
+  assert.ok(
+    notifications > beforeRemoveNotifications,
+    "removing Cargo.lock must broadcast dynamic status change",
+  );
+  assert.equal((await get()).dependencyStatus, undefined);
+  const [liveAfterRemove] = await service.getLspWorkspaceStatuses({
+    workspacePaths: [target.workspacePath],
+  });
+  assert.equal(liveAfterRemove?.dependencyStatus, undefined);
+});

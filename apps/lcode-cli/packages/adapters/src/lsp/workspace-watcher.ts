@@ -10,6 +10,7 @@ import {
   COMMON_IGNORED_DIRS,
   isIgnoredWatchPath,
   isManifestPath,
+  isNodeModulesTypePath,
   normalizeWatchPath,
   relativeWithinWatchRoot,
   supportsRecursiveWatch,
@@ -59,7 +60,7 @@ export class SlotFileChangeTracker {
     private readonly root: string,
     private readonly serverRoot: string,
     private readonly isActive: () => boolean,
-    private readonly onInvalidate: () => void,
+    private readonly onInvalidate: (reason?: "dependency_watch" | "explicit") => void,
   ) {
     this.watchedExtensions = collectWatchedExtensions(server);
     this.watchIgnoredDirs = buildWatchIgnoredDirs(server.watchIgnoredDirs);
@@ -176,8 +177,15 @@ export class SlotFileChangeTracker {
             return;
           }
           const rel = filename;
-          if (!rel || isIgnoredWatchPath(rel, this.watchIgnoredDirs)) return;
+          if (!rel) return;
           const absPath = join(connectionRoot, rel);
+          if (this.server.watchNodeModulesTypes && isNodeModulesTypePath(rel)) {
+            if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
+              this.onInvalidate();
+            }
+            return;
+          }
+          if (isIgnoredWatchPath(rel, this.watchIgnoredDirs)) return;
           if (isManifestPath(rel)) {
             if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
               this.onInvalidate();
@@ -199,14 +207,15 @@ export class SlotFileChangeTracker {
           this.trackAncestorDirs(connectionRoot, absPath);
           if (this.server.watchMode === "invalidate" || this.isNewStructureFile(absPath)) {
             if (!this.consumeSelfNotified(absPath, SELF_NOTIFY_INVALIDATE_ECHO_MS)) {
-              this.onInvalidate();
+              this.onInvalidate(this.isActive() ? "dependency_watch" : "explicit");
             }
             return;
           }
           // 正在执行查询时，仅忽略刚由本会话 Edit/Write 发出的自身回声（300ms/至多 2 次）；外部并发改写须立刻失效。
+          // 标记为 dependency_watch，供复用槽位在目标文件磁盘未变时于首次尝试安全断开并重试一次，消除晚到监视事件偶发 source_changed。
           if (this.isActive()) {
             if (this.consumeSelfNotified(absPath, SELF_NOTIFY_ACTIVE_ECHO_MS)) return;
-            this.onInvalidate();
+            this.onInvalidate("dependency_watch");
             return;
           }
           this.queueChange(absPath);
@@ -235,6 +244,11 @@ export class SlotFileChangeTracker {
       const relServer = relativeWithinWatchRoot(this.serverRoot, absPath);
       const rel = relServer ?? relRoot;
       if (rel === undefined) continue;
+      if (this.server.watchNodeModulesTypes && rel && isNodeModulesTypePath(rel)) {
+        this.markSelfNotified(absPath);
+        this.onInvalidate();
+        return true;
+      }
       // 显式写入通知仅跳过通用 VCS/依赖/IDE 目录，不因语言构建目录名（如 bin/build）吞掉明确写入的源码路径。
       if (rel && isIgnoredWatchPath(rel, COMMON_IGNORED_DIRS)) continue;
       if (this.knownDirs?.has(normalizeWatchPath(absPath))) {

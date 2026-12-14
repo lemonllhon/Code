@@ -160,7 +160,12 @@ test(
     assert.ok(port.availableFor?.(root));
     const capabilities = await native("capabilities");
     assert.ok(capabilities && "result" in capabilities);
-    assert.deepEqual(capabilities.result, { version: 1, extensions: [".ts"], supportsBatch: true });
+    assert.deepEqual(capabilities.result, {
+      version: 1,
+      extensions: [".ts"],
+      supportsBatch: true,
+      supportsExplicitCharacter: true,
+    });
     assert.equal(snapshots.length, 0);
     const pending = assert.rejects(port.query({ ...query, workspaceRoot: root, ...identity }), {
       code: "unavailable",

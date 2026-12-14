@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { InstalledLspServer } from "./index.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 export async function vueServer(root: string): Promise<InstalledLspServer | undefined> {
   const entry = join(root, "vue/lib/server.cjs");
@@ -18,12 +19,19 @@ export async function vueServer(root: string): Promise<InstalledLspServer | unde
   } catch {
     return;
   }
+  const canWatch = supportsRecursiveWatch();
   return {
     id: "vue",
     command: process.execPath,
     args: [entry, "--stdio"],
     extensions: { ".vue": "vue" },
     watchedExtensions: [".vue", ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"],
-    reuse: true,
+    reuse: canWatch,
+    ...(canWatch
+      ? {
+          watchMode: "didChangeWatchedFiles" as const,
+          watchNodeModulesTypes: true,
+        }
+      : {}),
   };
 }

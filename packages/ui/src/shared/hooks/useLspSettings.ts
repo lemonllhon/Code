@@ -145,6 +145,7 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
   const current = state.owner === settingService;
   const primaryLive = statuses.get(workspacePath);
   const hasPrimaryLive = primaryLive?.root !== undefined;
+  const supportsAutoFetch = current && state.supportsAutoFetch;
   const snapshot =
     current && state.snapshot
       ? hasPrimaryLive
@@ -152,16 +153,19 @@ export function useLspSettings(workspacePath: string, otherPaths: readonly strin
             ...state.snapshot,
             ...(primaryLive.enabled !== undefined ? { enabled: primaryLive.enabled } : {}),
             ...(primaryLive.trusted !== undefined ? { trusted: primaryLive.trusted } : {}),
+            // 根因：Cargo 清单移除后实时快照不再返回 dependencyStatus，沿用 ?? state.snapshot.dependencyStatus 会残留旧态。
+            // 修复依据：在支持自动依赖的本机 Host 上直接以主目录实时快照的 dependencyStatus 为准，清空即实时清空。
             dependencyStatus:
               primaryLive.trusted === false || primaryLive.enabled === false
                 ? undefined
-                : (primaryLive.dependencyStatus ?? state.snapshot.dependencyStatus),
+                : supportsAutoFetch
+                  ? primaryLive.dependencyStatus
+                  : state.snapshot.dependencyStatus,
           }
         : state.snapshot
       : undefined;
   const pending = !current || state.pending;
   const target = snapshot && { workspacePath, root: snapshot.root };
-  const supportsAutoFetch = current && state.supportsAutoFetch;
   const dependencyStatus = snapshot?.autoFetchDependencies ? snapshot.dependencyStatus : undefined;
   return {
     pending,

@@ -3,11 +3,9 @@ import { extname } from "node:path";
 import type {
   LspBatchItemOutcome,
   LspBatchQuery,
-  LspLifecycleEvent,
   LspQuery,
   LspQueryExecutionMeta,
 } from "@lcode/contracts";
-import type { LspResult } from "@lcode/shared";
 import type { LanguageConnection } from "./connection.js";
 import { lspBusyError, lspChangedError, lspUnavailableError } from "./cursor-position.js";
 import { LspError, readSource, resolveCursorPosition } from "./documents.js";
@@ -21,89 +19,35 @@ import {
   type OpenedSource,
 } from "./query-document.js";
 import type { InstalledLspServer } from "./server.js";
+import {
+  assertTargetFileUnchanged,
+  validateSource,
+  type BatchJob,
+  type BatchSlotContext,
+  type BatchSlotRunResult,
+  type DocumentBatchExecutionResult,
+  type EvictReason,
+  type SingleJob,
+  type SingleSlotRunResult,
+  type SlotJob,
+} from "./slot-context.js";
+
+export {
+  lspBusyError,
+  lspChangedError,
+  lspUnavailableError,
+  type BatchJob,
+  type BatchSlotContext,
+  type BatchSlotRunResult,
+  type DocumentBatchExecutionResult,
+  type EvictReason,
+  type SingleJob,
+  type SingleSlotRunResult,
+  type SlotJob,
+};
 
 const CURSOR_FREE_OPS = new Set(["diagnostics", "documentSymbol", "workspaceSymbol"]);
 const RECOVERABLE_ITEM_CODES = new Set(["unsupported_operation", "invalid_position", "busy"]);
-
-export type EvictReason = Extract<LspLifecycleEvent, { type: "evicted" }>["reason"];
-export { lspBusyError, lspChangedError, lspUnavailableError };
-
-type SlotJobBase = {
-  serverId: string;
-  signal: AbortSignal;
-  reject: (error: unknown) => void;
-  abort: () => void;
-};
-
-export type SingleJob = SlotJobBase & {
-  kind: "single";
-  request: LspQuery;
-  onMeta?: (meta: LspQueryExecutionMeta) => void;
-  resolve: (value: LspResult) => void;
-};
-
-export type BatchJob = SlotJobBase & {
-  kind: "batch";
-  request: LspBatchQuery;
-  expectedGeneration: number;
-  resolve: (value: BatchSlotRunResult) => void;
-};
-
-export type SlotJob = SingleJob | BatchJob;
-
-export interface DocumentBatchExecutionResult {
-  entries: Array<{ index: number; outcome: LspBatchItemOutcome }>;
-  tainted: boolean;
-}
-
-export interface BatchSlotContext {
-  readonly server: InstalledLspServer;
-  readonly trustedRoot: string | undefined;
-  readonly getGeneration: () => number;
-  readonly getLoadedGeneration: () => number;
-  readonly hasConnection: () => boolean;
-  readonly hasConnectionFailure: () => boolean;
-  readonly getCapabilities: () => Record<string, unknown>;
-  readonly nextVersion: () => number;
-  readonly ensureConnection: (
-    sourceRoot: string,
-    generation: number,
-    serverId: string,
-    workspaceIdentity: string | undefined,
-    remoteSessionId: string | undefined,
-    signal: AbortSignal,
-  ) => Promise<LanguageConnection>;
-  readonly flushWatchedChanges: (
-    connection: LanguageConnection,
-    activeTargetUri: string,
-    signal: AbortSignal,
-  ) => Promise<"ok" | "restart">;
-  readonly shouldDisconnectAfterRun: () => boolean;
-  readonly disconnect: (reason: "invalidated" | "closed") => Promise<void>;
-}
-
-async function validateSource(
-  slot: BatchSlotContext,
-  request: Pick<
-    LspQuery,
-    "workspaceRoot" | "filePath" | "position" | "symbolName" | "explicitCharacter"
-  >,
-  source: Awaited<ReturnType<typeof readSource>>,
-  generation: number,
-  signal: AbortSignal,
-) {
-  const latest = await readSource(request, signal, slot.trustedRoot).catch(() => {
-    signal.throwIfAborted();
-    throw lspChangedError();
-  });
-  signal.throwIfAborted();
-  if (
-    generation !== slot.getGeneration() ||
-    latest.uri !== source.uri ||
-    latest.text !== source.text
-  )
-    throw lspChangedError();
-}
 
 /**
  * 根因：此前 additional_queries 在工具层逐项调用 port.query，导致同文件每项操作都重复 didOpen/didClose、
@@ -222,18 +166,26 @@ export async function runSingleOnSlot(
     signal: AbortSignal;
     onMeta?: (meta: LspQueryExecutionMeta) => void;
   },
-): Promise<LspResult> {
+): Promise<SingleSlotRunResult> {
   const { request, serverId, signal, onMeta } = params;
-  const generation = slot.getGeneration();
+  let generation = slot.getGeneration();
+  const hadConnection = slot.hasConnection();
   const source = await readSource(request, signal, slot.trustedRoot);
+  if (hadConnection && slot.isOnlyDependencyWatchChange(generation)) {
+    // 根因：外部改写依赖文件后紧跟发起查询，Windows fs.watch 事件常在首个异步 readSource 轮询时到达并递增 generation。
+    // 修复依据：核实目标文件磁盘未变且无显式 invalidate 后，断开旧连接并对齐新代次，直接以冷连接读取最新依赖。
+    await slot.disconnect("invalidated");
+    await assertTargetFileUnchanged(slot, request, source, signal);
+    generation = slot.getGeneration();
+  }
   if (slot.getLoadedGeneration() !== generation || slot.hasConnectionFailure()) {
     await slot.disconnect("invalidated");
   }
   let reused = slot.hasConnection();
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
-    if (generation !== slot.getGeneration()) throw lspChangedError();
     try {
+      if (generation !== slot.getGeneration()) throw lspChangedError();
       const connection = await slot.ensureConnection(
         source.root,
         generation,
@@ -261,7 +213,10 @@ export async function runSingleOnSlot(
       if (slot.shouldDisconnectAfterRun()) await slot.disconnect("closed");
       await validateSource(slot, request, source, generation, signal);
       onMeta?.({ serverId, reused: reused && attempt === 0, batchMode: "single" });
-      return { ...output, sourceHash: createHash("sha256").update(source.text).digest("hex") };
+      return {
+        result: { ...output, sourceHash: createHash("sha256").update(source.text).digest("hex") },
+        settledGeneration: generation,
+      };
     } catch (error) {
       if (
         error instanceof LspError &&
@@ -269,10 +224,24 @@ export async function runSingleOnSlot(
         slot.getLoadedGeneration() === generation
       )
         throw error;
+      const canRetryLateWatch =
+        reused &&
+        attempt === 0 &&
+        error instanceof LspError &&
+        error.code === "source_changed" &&
+        slot.isOnlyDependencyWatchChange(generation);
       await slot.disconnect("invalidated");
       signal.throwIfAborted();
       if (error instanceof Error && error.name === "TimeoutError")
         throw new LspError("timeout", "Language server request timed out.");
+      if (canRetryLateWatch) {
+        // 根因：外部改写依赖文件后若立即发起查询，Windows fs.watch 事件可能延迟 1-5ms 在查询活跃期送达并触发 source_changed。
+        // 修复依据：仅当复核目标文件磁盘未变且未发生显式 invalidate 时，丢弃本次旧结果并在新连接上安全重试一次。
+        await assertTargetFileUnchanged(slot, request, source, signal);
+        generation = slot.getGeneration();
+        reused = false;
+        continue;
+      }
       if (
         !reused ||
         attempt !== 0 ||
@@ -285,11 +254,6 @@ export async function runSingleOnSlot(
   }
 }
 
-export interface BatchSlotRunResult {
-  outcomes: LspBatchItemOutcome[];
-  meta: LspQueryExecutionMeta;
-}
-
 export async function runBatchOnSlot(
   slot: BatchSlotContext,
   params: {
@@ -299,16 +263,24 @@ export async function runBatchOnSlot(
     expectedGeneration: number;
   },
 ): Promise<BatchSlotRunResult> {
-  const { request, serverId, signal, expectedGeneration: generation } = params;
+  const { request, serverId, signal } = params;
+  let generation = params.expectedGeneration;
   // 根因：排队期间若槽位已被 invalidate，继续沿用最新代次执行会让旧调用方读到切换后的文件或逃逸失权校验。
-  // 修复依据：入队时捕获代次，执行前与执行中均严格对齐，与单查保持一致。
+  // 修复依据：入队时捕获代次，执行前与执行中均严格对齐，与单查保持一致（仅在尚未读盘前允许吸收单纯依赖监视变更）。
+  if (slot.isOnlyDependencyWatchChange(generation)) generation = slot.getGeneration();
   if (generation !== slot.getGeneration()) throw lspChangedError();
   const baseReadRequest = {
     workspaceRoot: request.workspaceRoot,
     filePath: request.filePath,
     position: { line: 0, character: 0 },
   };
+  const hadConnection = slot.hasConnection();
   const source = await readSource(baseReadRequest, signal, slot.trustedRoot);
+  if (hadConnection && slot.isOnlyDependencyWatchChange(generation)) {
+    await slot.disconnect("invalidated");
+    await assertTargetFileUnchanged(slot, baseReadRequest, source, signal);
+    generation = slot.getGeneration();
+  }
   const primary = request.items[0];
   if (primary && !CURSOR_FREE_OPS.has(primary.operation)) {
     // 与单查对齐：主查询坐标非法时在启动/复用连接前直接失败，不触发冷启动也不误拆健康连接。
@@ -333,8 +305,8 @@ export async function runBatchOnSlot(
 
   while (pendingIndices.length > 0) {
     signal.throwIfAborted();
-    if (generation !== slot.getGeneration()) throw lspChangedError();
     try {
+      if (generation !== slot.getGeneration()) throw lspChangedError();
       const connection = await slot.ensureConnection(
         source.root,
         generation,
@@ -359,6 +331,19 @@ export async function runBatchOnSlot(
         pendingIndices,
         signal,
       );
+      if (
+        initiallyReused &&
+        completedCount === 0 &&
+        attempt === 0 &&
+        slot.isOnlyDependencyWatchChange(generation)
+      ) {
+        await slot.disconnect("invalidated");
+        await assertTargetFileUnchanged(slot, baseReadRequest, source, signal);
+        generation = slot.getGeneration();
+        initiallyReused = false;
+        attempt++;
+        continue;
+      }
       for (const { index, outcome } of batchRes.entries) {
         if (outcomesByIndex[index] === undefined) completedCount++;
         outcomesByIndex[index] = outcome;
@@ -372,10 +357,24 @@ export async function runBatchOnSlot(
         slot.getLoadedGeneration() === generation
       )
         throw error;
+      const canRetryLateWatch =
+        initiallyReused &&
+        completedCount === 0 &&
+        attempt === 0 &&
+        error instanceof LspError &&
+        error.code === "source_changed" &&
+        slot.isOnlyDependencyWatchChange(generation);
       await slot.disconnect("invalidated");
       signal.throwIfAborted();
       if (error instanceof Error && error.name === "TimeoutError")
         throw new LspError("timeout", "Language server request timed out.");
+      if (canRetryLateWatch) {
+        await assertTargetFileUnchanged(slot, baseReadRequest, source, signal);
+        generation = slot.getGeneration();
+        initiallyReused = false;
+        attempt++;
+        continue;
+      }
       if (
         !initiallyReused ||
         completedCount > 0 ||
@@ -392,5 +391,6 @@ export async function runBatchOnSlot(
   return {
     outcomes: outcomesByIndex as LspBatchItemOutcome[],
     meta: { serverId, reused: initiallyReused && attempt === 0, batchMode: "shared-open" },
+    settledGeneration: generation,
   };
 }

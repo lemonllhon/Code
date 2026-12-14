@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import type { LspOperation } from "@lcode/shared";
 import { LanguageConnection } from "./connection.js";
 import { createLspManager } from "./index.js";
 import { vueServer } from "./vue.js";
+import { supportsRecursiveWatch } from "./workspace-watcher.js";
 
 const cliRoot = fileURLToPath(new URL("../../../cli/", import.meta.url));
 const require = createRequire(join(cliRoot, "package.json"));
@@ -35,7 +37,7 @@ test("offline Vue bundle navigates script setup and template expressions through
   const server = await vueServer(root);
   assert.ok(server);
   assert.deepEqual(server.extensions, { ".vue": "vue" });
-  assert.equal(server.reuse, true);
+  assert.equal(server.reuse, supportsRecursiveWatch());
   assert.equal(metadata.id, "vue");
   assert.equal(metadata.version, "3.4.1");
   assert.equal(
@@ -181,4 +183,172 @@ test("offline Vue bundle navigates script setup and template expressions through
   }
   await rm(join(root, "typescript/lib/typescript.js"));
   assert.equal(await vueServer(root), undefined);
+});
+
+test("Vue bridge degrades past 2048 watched files, refreshes same-size/mtime edits, and invalidates node_modules types", async (t) => {
+  const { stageVueServer } = await import(assets.href);
+  const fixture = await mkdtemp(join(tmpdir(), "lcode-vue-consistency-"));
+  let manager: ReturnType<typeof createLspManager> | undefined;
+  t.after(async () => {
+    await manager?.close();
+    await rm(fixture, { recursive: true, force: true });
+  });
+  const root = join(fixture, "language-servers");
+  await cp(
+    dirname(require.resolve("lcode-typescript-sdk/package.json")),
+    join(root, "typescript"),
+    { recursive: true },
+  );
+  await stageVueServer(root, cliRoot);
+  const server = await vueServer(root);
+  assert.ok(server);
+
+  // 1. 超过 2048 个受监视辅助文件时不能静默交付旧诊断或旧 Hover
+  const largeWs = join(fixture, "large");
+  const auxDir = join(largeWs, "aux");
+  await mkdir(auxDir, { recursive: true });
+  const aFile = join(largeWs, "a.ts");
+  const zFile = join(largeWs, "z.ts");
+  const appVue = join(largeWs, "App.vue");
+  const appSource = [
+    '<script setup lang="ts">',
+    'import { valA } from "./a";',
+    'import { valZ } from "./z";',
+    "const x: number = valA;",
+    "const y: number = valZ;",
+    "</script>",
+    "<template><p>{{ x }} {{ y }}</p></template>",
+  ].join("\n");
+  await Promise.all([
+    writeFile(aFile, "export const valA = 123;\n"),
+    writeFile(zFile, "export const valZ = 123;\n"),
+    writeFile(appVue, appSource),
+    writeFile(
+      join(largeWs, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { strict: true, module: "ESNext", moduleResolution: "Bundler" },
+        include: ["**/*.vue", "**/*.ts"],
+      }),
+    ),
+  ]);
+  for (let batch = 0; batch < 2100; batch += 100) {
+    await Promise.all(
+      Array.from({ length: 100 }, (_, offset) => {
+        const idx = String(batch + offset).padStart(4, "0");
+        return writeFile(join(auxDir, `f${idx}.ts`), `export const n${idx} = ${batch + offset};\n`);
+      }),
+    );
+  }
+  manager = createLspManager([server]);
+
+  const diagLarge = () =>
+    manager.query({
+      operation: "diagnostics",
+      workspaceRoot: largeWs,
+      filePath: "App.vue",
+      position: { line: 0, character: 0 },
+    });
+  const hoverLarge = (line: number, symbolName: string) =>
+    manager.query({
+      operation: "hover",
+      workspaceRoot: largeWs,
+      filePath: "App.vue",
+      position: { line, character: 0 },
+      symbolName,
+    });
+
+  assert.equal((await diagLarge()).status, "empty");
+  // 同时修改位于监视上限前后的 a.ts 与 z.ts，并模拟显式通知
+  await Promise.all([
+    writeFile(aFile, 'export const valA = "badA";\n'),
+    writeFile(zFile, 'export const valZ = "badZ";\n'),
+  ]);
+  manager.notifyFilesChanged?.([aFile, zFile], largeWs);
+  const brokenLarge = await diagLarge();
+  assert.equal(brokenLarge.status, "ok", JSON.stringify(brokenLarge));
+  assert.equal(
+    brokenLarge.diagnostics?.filter((d) => d.severity === 1).length,
+    2,
+    JSON.stringify(brokenLarge),
+  );
+  assert.match((await hoverLarge(3, "valA")).hover?.text ?? "", /badA/);
+  assert.match((await hoverLarge(4, "valZ")).hover?.text ?? "", /badZ/);
+
+  // 纯外部写盘（不调用 notifyFilesChanged）在超出 2048 监视上限时也必须因降级重建拿到最新值
+  await writeFile(zFile, 'export const valZ = "externalZ";\n');
+  assert.match((await hoverLarge(4, "valZ")).hover?.text ?? "", /externalZ/);
+
+  // 2. 同大小同 mtime 修改依赖文件 + node_modules 类型声明变更均不得沿用旧类型
+  const smallWs = join(fixture, "small");
+  const pkgDir = join(smallWs, "node_modules", "demo-types");
+  await mkdir(pkgDir, { recursive: true });
+  const depFile = join(smallWs, "dep.ts");
+  const dtsFile = join(pkgDir, "index.d.ts");
+  await Promise.all([
+    writeFile(depFile, 'export const tag = "111" as const;\n'),
+    writeFile(
+      join(pkgDir, "package.json"),
+      JSON.stringify({ name: "demo-types", types: "index.d.ts" }),
+    ),
+    writeFile(dtsFile, "export declare const pkgVal: number;\n"),
+    writeFile(
+      join(smallWs, "App.vue"),
+      [
+        '<script setup lang="ts">',
+        'import { tag } from "./dep";',
+        'import { pkgVal } from "demo-types";',
+        "const current = tag;",
+        "const count: number = pkgVal;",
+        "</script>",
+        "<template><p>{{ current }} {{ count }}</p></template>",
+      ].join("\n"),
+    ),
+    writeFile(
+      join(smallWs, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { strict: true, module: "ESNext", moduleResolution: "Bundler" },
+        include: ["*.vue", "*.ts"],
+      }),
+    ),
+  ]);
+
+  const hoverSmall = () =>
+    manager.query({
+      operation: "hover",
+      workspaceRoot: smallWs,
+      filePath: "App.vue",
+      position: { line: 3, character: 0 },
+      symbolName: "current",
+    });
+  const diagSmall = () =>
+    manager.query({
+      operation: "diagnostics",
+      workspaceRoot: smallWs,
+      filePath: "App.vue",
+      position: { line: 0, character: 0 },
+    });
+
+  assert.match((await hoverSmall()).hover?.text ?? "", /111/);
+  assert.equal((await diagSmall()).status, "empty");
+
+  // 保持完全一致的文件大小与 mtime
+  const beforeStat = await stat(depFile);
+  await writeFile(depFile, 'export const tag = "222" as const;\n');
+  await utimes(depFile, beforeStat.atime, beforeStat.mtime);
+  manager.notifyFilesChanged?.([depFile], smallWs);
+  assert.match((await hoverSmall()).hover?.text ?? "", /222/);
+
+  // 修改 node_modules 中的 .d.ts 类型声明
+  await writeFile(dtsFile, "export declare const pkgVal: string;\n");
+  if (supportsRecursiveWatch()) {
+    await delay(150);
+  } else {
+    manager.notifyFilesChanged?.([dtsFile], smallWs);
+  }
+  const pkgBroken = await diagSmall();
+  assert.equal(pkgBroken.status, "ok", JSON.stringify(pkgBroken));
+  assert.ok(
+    pkgBroken.diagnostics?.some((d) => /string.*number/i.test(d.message)),
+    JSON.stringify(pkgBroken),
+  );
 });

@@ -6,6 +6,7 @@ import {
   lspCapabilitiesSchema,
   lspQuerySchema,
   lspResultSchema,
+  redactLspDiagnosticText,
 } from "./lsp.js";
 import { projectNativeOperationSchema } from "./projectNative.js";
 
@@ -61,8 +62,12 @@ test("hierarchies cross the native boundary without opaque server data or foreig
 test("LSP batch wire schemas and projectNativeOperationSchema enforce strict batch bounds", () => {
   assert.ok(lspCapabilitiesSchema.safeParse({ version: 1, extensions: [".ts"] }).success);
   assert.ok(
-    lspCapabilitiesSchema.safeParse({ version: 1, extensions: [".ts"], supportsBatch: true })
-      .success,
+    lspCapabilitiesSchema.safeParse({
+      version: 1,
+      extensions: [".ts"],
+      supportsBatch: true,
+      supportsExplicitCharacter: true,
+    }).success,
   );
   const validBatch = {
     filePath: "src/app.ts",
@@ -130,4 +135,38 @@ test("LSP batch wire schemas and projectNativeOperationSchema enforce strict bat
       explicitCharacter: false,
     }).success,
   );
+});
+
+test("redactLspDiagnosticText redacts angle-bracketed and parenthesized absolute paths without swallowing trailing text", () => {
+  assert.deepEqual(redactLspDiagnosticText("/opt/test/hello.ts"), {
+    text: "[path redacted]",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("</opt/dir/file.ts>"), {
+    text: "<[path redacted]>",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("<summary>ok</summary>"), {
+    text: "<summary>ok</summary>",
+    redacted: false,
+  });
+  assert.deepEqual(redactLspDiagnosticText("C:/Program Files (x86)/Example/App.dll"), {
+    text: "[path redacted]",
+    redacted: true,
+  });
+  assert.deepEqual(
+    redactLspDiagnosticText("Error in (C:\\Program Files (x86)\\Vendor\\Tool.exe) now"),
+    {
+      text: "Error in ([path redacted]) now",
+      redacted: true,
+    },
+  );
+  assert.deepEqual(redactLspDiagnosticText("/home/team/name.ts uses @scope/pkg and ./relative"), {
+    text: "[path redacted] uses @scope/pkg and ./relative",
+    redacted: true,
+  });
+  assert.deepEqual(redactLspDiagnosticText("See file:///private/f.ts and \\\\host\\share\\a.ts."), {
+    text: "See [path redacted] and [path redacted].",
+    redacted: true,
+  });
 });

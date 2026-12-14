@@ -700,3 +700,121 @@ test("project routing exposes queryBatch only when target advertises supportsBat
     /stale/i,
   );
 });
+
+test("project routing negotiates explicitCharacter so legacy 6.4.4 targets never receive unrecognized keys", async () => {
+  const snapshot = fixture();
+  let supportsExplicitCharacter = false;
+  const seenPayloads: unknown[] = [];
+  const routing = createProjectToolRouting({
+    ownerId: "lsp-compat",
+    snapshot: () => snapshot,
+    call: async ({ operation }) => {
+      if (operation.method === "capabilities") {
+        return supportsExplicitCharacter
+          ? {
+              version: 1,
+              extensions: [".ts"],
+              supportsBatch: true,
+              supportsExplicitCharacter: true,
+            }
+          : { version: 1, extensions: [".ts"], supportsBatch: true };
+      }
+      const payload = operation.args[0] as Record<string, unknown>;
+      seenPayloads.push(payload);
+      // 模拟 6.4.4 远端严格对象校验：未声明 supportsExplicitCharacter 时拒绝 explicitCharacter 字段
+      if (!supportsExplicitCharacter) {
+        if ("explicitCharacter" in payload)
+          throw new Error('Unrecognized key: "explicitCharacter"');
+        const items = payload.items as Array<Record<string, unknown>> | undefined;
+        if (items?.some((item) => "explicitCharacter" in item)) {
+          throw new Error('Unrecognized key: "explicitCharacter"');
+        }
+      }
+      if (operation.method === "queryBatch") {
+        return [
+          {
+            ok: true,
+            result: {
+              operation: "hover",
+              status: "ok",
+              hover: { text: "ok" },
+              truncated: false,
+              omitted: 0,
+            },
+          },
+        ];
+      }
+      return {
+        operation: "hover",
+        status: "ok",
+        hover: { text: "ok" },
+        truncated: false,
+        omitted: 0,
+      };
+    },
+  });
+
+  // 1. Legacy 6.4.4 target: strips explicitCharacter on both single and batch RPCs
+  assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
+  const legacyPort = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  const singleRes = await legacyPort.query({
+    workspaceRoot: "/app",
+    filePath: "/app/a.ts",
+    operation: "hover",
+    position: { line: 1, character: 0 },
+    symbolName: "nameX",
+    explicitCharacter: false,
+  });
+  assert.equal(singleRes.status, "ok");
+  assert.equal("explicitCharacter" in (seenPayloads[0] as Record<string, unknown>), false);
+
+  const batchRes = await legacyPort.queryBatch!({
+    workspaceRoot: "/app",
+    filePath: "/app/a.ts",
+    items: [
+      {
+        operation: "hover",
+        position: { line: 1, character: 0 },
+        symbolName: "nameX",
+        explicitCharacter: true,
+      },
+    ],
+  });
+  assert.equal(batchRes[0]!.ok, true);
+  assert.equal(
+    "explicitCharacter" in (seenPayloads[1] as { items: Array<Record<string, unknown>> }).items[0]!,
+    false,
+  );
+
+  // 2. Modern 6.4.5+ target advertising supportsExplicitCharacter: forwards explicitCharacter
+  supportsExplicitCharacter = true;
+  assert.equal(await routing.probeLsp(snapshot, new AbortController().signal), true);
+  const modernPort = routing.resolve("LSP", { projectMemberId: "A" })!.lspPort!;
+  await modernPort.query({
+    workspaceRoot: "/app",
+    filePath: "/app/a.ts",
+    operation: "hover",
+    position: { line: 1, character: 0 },
+    symbolName: "nameX",
+    explicitCharacter: false,
+  });
+  assert.equal((seenPayloads[2] as { explicitCharacter?: boolean }).explicitCharacter, false);
+
+  await modernPort.queryBatch!({
+    workspaceRoot: "/app",
+    filePath: "/app/a.ts",
+    items: [
+      {
+        operation: "hover",
+        position: { line: 1, character: 0 },
+        symbolName: "nameX",
+        explicitCharacter: true,
+      },
+    ],
+  });
+  assert.equal(
+    (seenPayloads[3] as { items: Array<{ explicitCharacter?: boolean }> }).items[0]!
+      .explicitCharacter,
+    true,
+  );
+});

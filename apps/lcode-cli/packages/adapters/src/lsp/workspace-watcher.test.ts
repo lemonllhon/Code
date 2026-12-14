@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { createLspManager } from "./index.js";
 import { nativeServers } from "./native.js";
 import { optionalServers } from "./optional.js";
+import { hasExternalGoReplace } from "./project-root.js";
 import {
   buildWatchIgnoredDirs,
   isIgnoredWatchPath,
@@ -592,4 +593,273 @@ test("real csharp-ls detects build/ source additions and invalidates after whole
     afterMove.diagnostics?.some((d) => d.code === "CS0103" || d.message.includes("LibHelper")),
     JSON.stringify(afterMove),
   );
+});
+
+test("hasExternalGoReplace detects local replace targets escaping workspaceRoot while allowing in-workspace siblings", async (t) => {
+  const outer = await mkdtemp(join(tmpdir(), "lcode-go-replace-"));
+  let manager: ReturnType<typeof createLspManager> | undefined;
+  t.after(async () => {
+    await manager?.close();
+    await rm(outer, { recursive: true, force: true });
+  });
+  const ws = join(outer, "project");
+  const app = join(ws, "app");
+  const lib = join(ws, "lib");
+  const outside = join(outer, "outside");
+  await Promise.all([
+    mkdir(app, { recursive: true }),
+    mkdir(lib, { recursive: true }),
+    mkdir(outside),
+  ]);
+
+  // 1. In-workspace sibling local replace + remote version replace => safe to watch & reuse
+  await writeFile(
+    join(app, "go.mod"),
+    [
+      "module demo.test/app",
+      "",
+      "go 1.22",
+      "",
+      "replace demo.test/lib => ../lib",
+      "replace example.com/a v1.0.0 => example.com/b v1.2.3",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(await hasExternalGoReplace(app, ws), false);
+
+  // 2. External local replace escaping trusted workspaceRoot => must force conservative non-reuse
+  await writeFile(
+    join(app, "go.mod"),
+    [
+      "module demo.test/app",
+      "",
+      "go 1.22",
+      "",
+      "replace (",
+      "\tdemo.test/lib => ../lib",
+      "\tdemo.test/ext => ../../outside",
+      ")",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(await hasExternalGoReplace(app, ws), true);
+
+  // 3. Slot degrades conservatively (reuse: false after run) when go.mod replaces outside workspaceRoot
+  const entry = join(ws, "fixture.cjs");
+  const mainGo = join(app, "main.go");
+  await Promise.all([writeFile(entry, watchedFixture), writeFile(mainGo, "package main\n")]);
+  const reusedFlags: boolean[] = [];
+  manager = createLspManager([
+    {
+      id: "gopls",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".go": "go" },
+      projectRootMode: "go",
+      reuse: true,
+      watchMode: supportsRecursiveWatch() ? "didChangeWatchedFiles" : undefined,
+    },
+  ]);
+  for (let i = 0; i < 2; i++) {
+    await manager.query(
+      {
+        workspaceRoot: ws,
+        filePath: mainGo,
+        operation: "hover",
+        position: { line: 0, character: 0 },
+      },
+      { onMeta: (meta) => reusedFlags.push(meta.reused) },
+    );
+  }
+  assert.deepEqual(reusedFlags, [false, false]);
+});
+
+test("real gopls hot-updates sibling module referenced via go.mod local replace without go.work or notifyFilesChanged", async (t) => {
+  if (!supportsRecursiveWatch()) return t.skip("recursive fs.watch reuse is Windows-only");
+  const assets = resolve(import.meta.dirname, "../../../cli/dist/packages/language-servers");
+  const gopls = (await nativeServers(assets, process.env)).find((s) => s.id === "gopls");
+  if (!gopls) return t.skip("bundled gopls or go toolchain unavailable");
+  const root = await mkdtemp(join(tmpdir(), "lcode-real-go-monorepo-"));
+  const appDir = join(root, "app");
+  const libDir = join(root, "lib");
+  await Promise.all([mkdir(appDir), mkdir(libDir)]);
+  await Promise.all([
+    writeFile(
+      join(appDir, "go.mod"),
+      [
+        "module demo.test/app",
+        "",
+        "go 1.22",
+        "",
+        "require demo.test/lib v0.0.0",
+        "",
+        "replace demo.test/lib => ../lib",
+        "",
+      ].join("\n"),
+    ),
+    writeFile(
+      join(appDir, "main.go"),
+      [
+        "package main",
+        "",
+        'import "demo.test/lib"',
+        "",
+        "func run() int {",
+        "\treturn lib.Num",
+        "}",
+      ].join("\n"),
+    ),
+    writeFile(join(libDir, "go.mod"), "module demo.test/lib\n\ngo 1.22\n"),
+    writeFile(join(libDir, "value.go"), "package lib\n\nconst Num = 42\n"),
+  ]);
+  const manager = createLspManager([gopls]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const diag = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: "app/main.go",
+      operation: "diagnostics",
+      position: { line: 0, character: 0 },
+    });
+  const hoverNum = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: "app/main.go",
+      operation: "hover",
+      position: { line: 5, character: 0 },
+      symbolName: "Num",
+    });
+  const defNum = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: "app/main.go",
+      operation: "goToDefinition",
+      position: { line: 5, character: 0 },
+      symbolName: "Num",
+    });
+
+  assert.equal((await diag()).status, "empty");
+  assert.match((await hoverNum()).hover?.text ?? "", /42/);
+  assert.equal((await defNum()).locations?.[0]?.range?.start.line, 3);
+
+  // External edit to sibling ../lib/value.go without go.work or notifyFilesChanged
+  await writeFile(join(libDir, "value.go"), 'package lib\n\n\n\nconst Num = "wrong"\n');
+  await delay(150);
+
+  const afterDiag = await diag();
+  assert.equal(afterDiag.status, "ok", JSON.stringify(afterDiag));
+  assert.ok(
+    (afterDiag.diagnostics?.length ?? 0) > 0,
+    "editing sibling replace module ../lib/value.go must update diagnostics on reused gopls",
+  );
+  assert.match((await hoverNum()).hover?.text ?? "", /wrong/);
+  assert.equal((await defNum()).locations?.[0]?.range?.start.line, 5);
+});
+
+test("late external dependency watch event during active reused query retries cleanly once while target edit and explicit invalidate still reject", async (t) => {
+  if (!supportsRecursiveWatch()) return t.skip("recursive fs.watch reuse is Windows-only");
+  const root = await mkdtemp(join(tmpdir(), "lcode-lsp-late-watch-"));
+  const entry = join(root, "fixture.cjs");
+  const appFile = join(root, "app.php");
+  const depFile = join(root, "dep.php");
+  // Fixture delays hover slightly so a late fs.watch event arrives while the reused slot is active,
+  // and replies with the cached dep.php snapshot read at startup (proving retry uses a fresh process).
+  const lateFixture = String.raw`
+const fs = require('node:fs');
+const depAtBoot = fs.readFileSync('dep.php', 'utf8');
+let pending = Buffer.alloc(0);
+function send(message) {
+  const frame = Buffer.from(JSON.stringify({ jsonrpc: '2.0', ...message }));
+  process.stdout.write('Content-Length: ' + frame.length + '\r\n\r\n');
+  process.stdout.write(frame);
+}
+function handle({ id, method }) {
+  if (method === 'initialize') {
+    send({ id, result: { capabilities: { hoverProvider: true, textDocumentSync: 2 } } });
+  } else if (method === 'textDocument/hover') {
+    setTimeout(() => send({ id, result: { contents: depAtBoot } }), 80);
+  } else if (method === 'shutdown') {
+    send({ id, result: null });
+  } else if (method === 'exit') {
+    process.exit(0);
+  }
+}
+process.stdin.on('data', (chunk) => {
+  pending = Buffer.concat([pending, chunk]);
+  for (;;) {
+    const sep = pending.indexOf('\r\n\r\n');
+    if (sep < 0) return;
+    const size = Number(pending.subarray(0, sep).toString().split(':')[1]);
+    const end = sep + 4 + size;
+    if (pending.length < end) return;
+    handle(JSON.parse(pending.subarray(sep + 4, end)));
+    pending = pending.subarray(end);
+  }
+});
+`;
+  await Promise.all([
+    writeFile(entry, lateFixture),
+    writeFile(appFile, "<?php // app v1"),
+    writeFile(depFile, "dep-v1"),
+  ]);
+  const manager = createLspManager([
+    {
+      id: "phpantom",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".php": "php" },
+      reuse: true,
+      watchMode: "didChangeWatchedFiles",
+    },
+  ]);
+  t.after(async () => {
+    await manager.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const queryApp = () =>
+    manager.query({
+      workspaceRoot: root,
+      filePath: appFile,
+      operation: "hover",
+      position: { line: 0, character: 0 },
+    });
+
+  // 1. Warm reused connection
+  assert.equal((await queryApp()).hover?.text, "dep-v1");
+
+  // 2. External dependency write arrives during active single query => safe single retry returns fresh dep-v2
+  const singleInFlight = queryApp();
+  await delay(15);
+  await writeFile(depFile, "dep-v2");
+  assert.equal((await singleInFlight).hover?.text, "dep-v2");
+
+  // 3. External dependency write arrives during active batch query => safe single retry returns fresh dep-v3
+  const batchInFlight = manager.queryBatch!({
+    workspaceRoot: root,
+    filePath: appFile,
+    items: [{ operation: "hover", position: { line: 0, character: 0 } }],
+  });
+  await delay(15);
+  await writeFile(depFile, "dep-v3");
+  const batchOutcomes = await batchInFlight;
+  assert.equal(batchOutcomes[0]!.ok, true);
+  if (batchOutcomes[0]!.ok) assert.equal(batchOutcomes[0]!.result.hover?.text, "dep-v3");
+
+  // 4. Negative control: editing the target file itself during active query MUST still reject with source_changed
+  const targetEditFlight = queryApp();
+  await delay(15);
+  await writeFile(appFile, "<?php // app v2");
+  await assert.rejects(targetEditFlight, { code: "source_changed" });
+
+  // 5. Negative control: explicit invalidate() during active query MUST still reject with source_changed
+  assert.equal((await queryApp()).hover?.text, "dep-v3");
+  const explicitInvFlight = queryApp();
+  await delay(15);
+  manager.invalidate(root);
+  await assert.rejects(explicitInvFlight, { code: "source_changed" });
 });

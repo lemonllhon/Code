@@ -14,6 +14,7 @@ import { LspError } from "./documents.js";
 import { resolveServerProjectRoot } from "./project-root.js";
 import { lspBusyError, lspUnavailableError, ServerSlot, type EvictReason } from "./server-slot.js";
 import { isManifestPath } from "./workspace-watcher.js";
+import { relativeWithinWatchRoot } from "./workspace-watch-paths.js";
 
 const GIB = 1024 * 1024 * 1024;
 const lowMemory = () => freemem() < Math.min(512 * 1024 * 1024, totalmem() / 10);
@@ -86,7 +87,21 @@ export function createLspManager(
     });
   }
   let closed = false;
-  let invalidationCount = 0;
+  // 根因：此前使用单一全局 invalidationCount，B 工作区失效或 notifyFilesChanged 会误中断 A 工作区正在执行的工程根解析。
+  // 修复依据：仅按工作区根跟踪当前在途的根解析请求，只对命中相同根或路径落入该根的解析标记失效。
+  const pendingResolutions = new Set<{
+    root: string;
+    trustedRoot: string | undefined;
+    invalidated: boolean;
+  }>();
+  const matchesTargetRoot = (
+    entry: { root: string; trustedRoot: string | undefined },
+    targetRoot: string | undefined,
+    canonical: string | undefined,
+  ) =>
+    !targetRoot ||
+    !relative(entry.root, targetRoot) ||
+    Boolean(canonical && canonical === entry.trustedRoot);
 
   async function remove(key: string, slot: ServerSlot, reason: EvictReason = "closed") {
     await slot.close(reason);
@@ -109,11 +124,17 @@ export function createLspManager(
     if (!server || !isAbsolute(request.workspaceRoot)) throw lspUnavailableError();
     const slotKey = server.slotId ?? server.id;
     const slotServer = slotServers.get(slotKey)!;
-    const beforeResolve = invalidationCount;
-    const serverRoot = slotServer.projectRootMode
-      ? await resolveServerProjectRoot(root, request.filePath, slotServer)
-      : root;
-    if (beforeResolve !== invalidationCount) throw changed();
+    const pending = { root, trustedRoot, invalidated: false };
+    pendingResolutions.add(pending);
+    let serverRoot: string;
+    try {
+      serverRoot = slotServer.projectRootMode
+        ? await resolveServerProjectRoot(root, request.filePath, slotServer)
+        : root;
+    } finally {
+      pendingResolutions.delete(pending);
+    }
+    if (pending.invalidated) throw changed();
     const key = JSON.stringify([
       request.workspaceIdentity?.trim() || root,
       root,
@@ -183,12 +204,13 @@ export function createLspManager(
       );
     },
     invalidate(workspaceRoot) {
-      invalidationCount++;
       const root = workspaceRoot && resolve(workspaceRoot);
       const canonical = root && trustedRootFor?.(root);
+      for (const pending of pendingResolutions) {
+        if (matchesTargetRoot(pending, root, canonical)) pending.invalidated = true;
+      }
       for (const slot of slots.values()) {
-        if (!root || !relative(slot.root, root) || (canonical && canonical === slot.trustedRoot))
-          slot.invalidate();
+        if (matchesTargetRoot(slot, root, canonical)) slot.invalidate();
       }
     },
     notifyFilesChanged(paths, workspaceRoot) {
@@ -197,11 +219,23 @@ export function createLspManager(
       const canonical = root && trustedRootFor?.(root);
       let invalidated = false;
       for (const slot of slots.values()) {
-        if (!root || !relative(slot.root, root) || (canonical && canonical === slot.trustedRoot)) {
+        if (matchesTargetRoot(slot, root, canonical)) {
           if (slot.notifyFilesChanged(paths)) invalidated = true;
         }
       }
-      if (invalidated || paths.some((p) => isManifestPath(p))) invalidationCount++;
+      for (const pending of pendingResolutions) {
+        if (root && !matchesTargetRoot(pending, root, canonical)) continue;
+        const hitsPending = paths.some((raw) => {
+          if (!raw) return false;
+          const abs = resolve(raw);
+          const inRoot =
+            relativeWithinWatchRoot(pending.root, abs) !== undefined ||
+            (pending.trustedRoot !== undefined &&
+              relativeWithinWatchRoot(pending.trustedRoot, abs) !== undefined);
+          return inRoot && (invalidated || isManifestPath(abs));
+        });
+        if (hitsPending) pending.invalidated = true;
+      }
     },
     async close() {
       closed = true;

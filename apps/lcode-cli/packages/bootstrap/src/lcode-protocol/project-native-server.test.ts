@@ -392,8 +392,14 @@ test("ProjectNativeServer advertises supportsBatch and executes queryBatch in a 
       version: number;
       extensions: string[];
       supportsBatch?: boolean;
+      supportsExplicitCharacter?: boolean;
     };
-    assert.deepEqual(caps, { version: 1, extensions: [".ts"], supportsBatch: true });
+    assert.deepEqual(caps, {
+      version: 1,
+      extensions: [".ts"],
+      supportsBatch: true,
+      supportsExplicitCharacter: true,
+    });
 
     const outcomes = decodeProjectNativeValue(
       await call("lsp", "queryBatch", [

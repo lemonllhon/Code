@@ -33,6 +33,7 @@ export async function handleProjectNativeLspCall(params: {
         version: 1,
         extensions: manager?.extensionsFor(workspace.workspacePath) ?? [],
         supportsBatch: Boolean(manager?.queryBatch),
+        supportsExplicitCharacter: true,
       }),
     );
   }

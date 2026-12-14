@@ -96,3 +96,78 @@ export async function resolveServerProjectRoot(
   }
   return canonicalRoot;
 }
+
+const MAX_GO_MANIFEST_BYTES = 64 * 1024;
+
+function isLocalGoReplaceTarget(target: string): boolean {
+  return (
+    target.startsWith("./") ||
+    target.startsWith("../") ||
+    target.startsWith(".\\") ||
+    target.startsWith("..\\") ||
+    isAbsolute(target)
+  );
+}
+
+/**
+ * 检查 Go 模块（go.mod / go.work）是否存在指向授权工作区外部的本地 replace；
+ * 若存在越出可信根的本地替换，复用槽位无法监视外部目录，须保守退回单次进程。
+ */
+export async function hasExternalGoReplace(
+  connectionRoot: string,
+  workspaceRoot: string,
+): Promise<boolean> {
+  const canonicalWorkspace = await realpath(workspaceRoot).catch(() => resolve(workspaceRoot));
+  for (const name of ["go.work", "go.mod"]) {
+    const manifestPath = join(connectionRoot, name);
+    if (!(await isRegularFile(manifestPath))) continue;
+    let text: string;
+    try {
+      const handle = await open(manifestPath, "r");
+      try {
+        const buffer = Buffer.alloc(MAX_GO_MANIFEST_BYTES);
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+        text = buffer.subarray(0, bytesRead).toString("utf8");
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      return true;
+    }
+    let inReplaceBlock = false;
+    for (const rawLine of text.split(/\r?\n/u)) {
+      const line = rawLine.replace(/\/\/.*$/u, "").trim();
+      if (!line) continue;
+      if (/^replace\s*\($/u.test(line)) {
+        inReplaceBlock = true;
+        continue;
+      }
+      if (inReplaceBlock && line === ")") {
+        inReplaceBlock = false;
+        continue;
+      }
+      const body = inReplaceBlock
+        ? line
+        : line.startsWith("replace ")
+          ? line.slice("replace ".length).trim()
+          : "";
+      if (!body) continue;
+      const arrow = body.indexOf("=>");
+      if (arrow === -1) continue;
+      const rhs = body.slice(arrow + 2).trim();
+      const rawTarget = rhs.startsWith('"')
+        ? rhs.slice(1, rhs.indexOf('"', 1))
+        : (rhs.split(/\s+/u)[0] ?? "");
+      if (!rawTarget || !isLocalGoReplaceTarget(rawTarget)) continue;
+      const resolvedTarget = resolve(connectionRoot, rawTarget);
+      const canonicalTarget = await realpath(resolvedTarget).catch(() => resolvedTarget);
+      if (
+        !within(canonicalWorkspace, resolvedTarget) ||
+        !within(canonicalWorkspace, canonicalTarget)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}

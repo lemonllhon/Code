@@ -106,6 +106,19 @@ export function isIgnoredWatchPath(
   return parts.some((part) => part.length > 0 && ignoredDirs.has(part.toLowerCase()));
 }
 
+/** 识别 node_modules 中的类型声明与包元数据变更，避免大型依赖目录拖慢启动遍历的同时拦截类型更新。 */
+export function isNodeModulesTypePath(relPath: string): boolean {
+  const parts = relPath.split(/[/\\]+/u).filter(Boolean);
+  if (!parts.some((part) => part.toLowerCase() === "node_modules")) return false;
+  const leaf = parts.at(-1)?.toLowerCase() ?? "";
+  return (
+    leaf === "package.json" ||
+    leaf.endsWith(".d.ts") ||
+    leaf.endsWith(".d.mts") ||
+    leaf.endsWith(".d.cts")
+  );
+}
+
 export function isManifestPath(filePath: string): boolean {
   const name = basename(filePath).toLowerCase();
   if (MANIFEST_FILENAMES.has(name)) return true;

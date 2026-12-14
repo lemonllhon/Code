@@ -477,3 +477,68 @@ test("heavy slot cap evicts the oldest idle heavy server without evicting a warm
   await manager.close();
   assert.equal((await events()).filter((line) => line === "initialize").length, 3);
 });
+
+test("invalidating or notifying workspace B never aborts in-flight project root resolution on workspace A", async (t) => {
+  const rootA = await mkdtemp(join(tmpdir(), "lcode-lsp-iso-a-"));
+  const rootB = await mkdtemp(join(tmpdir(), "lcode-lsp-iso-b-"));
+  const entry = join(rootA, "server.cjs");
+  const mainA = join(rootA, "main.go");
+  const goModA = join(rootA, "go.mod");
+  const goModB = join(rootB, "go.mod");
+  await Promise.all([
+    writeFile(entry, fixture),
+    writeFile(goModA, "module demo.test/a\n\ngo 1.22\n"),
+    writeFile(mainA, "package main\nfunc main() {}\n"),
+    writeFile(goModB, "module demo.test/b\n\ngo 1.22\n"),
+  ]);
+  const manager = createLspManager([
+    {
+      id: "gopls",
+      command: process.execPath,
+      args: [entry],
+      extensions: { ".go": "go" },
+      projectRootMode: "go",
+    },
+  ]);
+  t.after(async () => {
+    await manager.close();
+    await Promise.all([
+      rm(rootA, { recursive: true, force: true }),
+      rm(rootB, { recursive: true, force: true }),
+    ]);
+  });
+
+  // 1. Single query on workspace A while workspace B invalidates & notifies go.mod changes
+  const singleA = manager.query({
+    operation: "hover",
+    workspaceRoot: rootA,
+    filePath: mainA,
+    position: { line: 0, character: 0 },
+  });
+  manager.invalidate(rootB);
+  manager.notifyFilesChanged?.([goModB], rootB);
+  manager.notifyFilesChanged?.([goModB]);
+  assert.equal((await singleA).status, "ok");
+
+  // 2. Batch query on workspace A while workspace B invalidates & notifies go.mod changes
+  const batchA = manager.queryBatch!({
+    workspaceRoot: rootA,
+    filePath: mainA,
+    items: [{ operation: "hover", position: { line: 0, character: 0 } }],
+  });
+  manager.invalidate(rootB);
+  manager.notifyFilesChanged?.([goModB], rootB);
+  manager.notifyFilesChanged?.([goModB]);
+  const batchOutcomes = await batchA;
+  assert.equal(batchOutcomes[0]!.ok, true);
+
+  // 3. Invalidating workspace A itself during resolution MUST still reject with source_changed
+  const selfInvalidated = manager.query({
+    operation: "hover",
+    workspaceRoot: rootA,
+    filePath: mainA,
+    position: { line: 0, character: 0 },
+  });
+  manager.invalidate(rootA);
+  await assert.rejects(selfInvalidated, { code: "source_changed" });
+});

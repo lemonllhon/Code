@@ -38,6 +38,7 @@ export function createProjectToolRouting(options: {
     {
       lsp: NonNullable<ToolExecutorDeps["lspPort"]>;
       supportsLspBatch: boolean;
+      supportsExplicitCharacter: boolean;
       probeLsp(signal: AbortSignal): Promise<boolean>;
       filesystem: FileSystemPort;
       execution: ExecutionPort;
@@ -182,64 +183,60 @@ export function createProjectToolRouting(options: {
           return result;
         },
     });
+    const lspUnavailable = () =>
+      Object.assign(new Error("Target language service unavailable"), { code: "unavailable" });
+    // 仅向宣告 supportsExplicitCharacter 的目标端透传该字段，兼容 6.4.4 严格校验。
+    const wireLspItem = ({
+      operation,
+      position,
+      explicitCharacter,
+      query: q,
+      symbolName,
+    }: {
+      operation: string;
+      position: { line: number; character: number };
+      explicitCharacter?: boolean;
+      query?: string;
+      symbolName?: string;
+    }) => ({
+      operation,
+      position,
+      ...(existing!.supportsExplicitCharacter && explicitCharacter !== undefined
+        ? { explicitCharacter }
+        : {}),
+      ...(q ? { query: q } : {}),
+      ...(symbolName ? { symbolName } : {}),
+    });
     existing = {
       supportsLspBatch: false,
+      supportsExplicitCharacter: false,
       lsp: {
-        async query(
-          {
-            operation,
-            filePath,
-            position,
-            explicitCharacter,
-            includeSourceHash,
-            query: q,
-            symbolName,
-          },
-          opts,
-        ) {
+        async query(req, opts) {
           // 无版本的旧导航响应只能表达过滤，Rust/Java/C#/C/C++ 单查需要保留工作区不完整原因。
           const revisioned =
-            includeSourceHash ||
-            /\.(?:rs|java|cs|c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cu|cuh)$/iu.test(filePath);
-          const query = {
-            operation,
-            filePath,
-            position,
-            ...(explicitCharacter !== undefined ? { explicitCharacter } : {}),
+            req.includeSourceHash ||
+            /\.(?:rs|java|cs|c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|cu|cuh)$/iu.test(req.filePath);
+          const payload = {
+            ...wireLspItem(req),
+            filePath: req.filePath,
             ...(revisioned ? { includeSourceHash: true } : {}),
-            ...(q ? { query: q } : {}),
-            ...(symbolName ? { symbolName } : {}),
           };
-          const value = await invoke("lsp", "query", [query], opts?.signal);
+          const value = await invoke("lsp", "query", [payload], opts?.signal);
           opts?.signal?.throwIfAborted();
           const parsed = lspResultSchema.safeParse(value);
-          if (!parsed.success)
-            throw Object.assign(new Error("Target language service unavailable"), {
-              code: "unavailable",
-            });
+          if (!parsed.success) throw lspUnavailable();
           return parsed.data;
         },
         async queryBatch({ filePath, includeSourceHash, items }, opts) {
-          const query = {
+          const payload = {
             filePath,
             ...(includeSourceHash ? { includeSourceHash: true as const } : {}),
-            items: items.map(
-              ({ operation, position, explicitCharacter, query: q, symbolName }) => ({
-                operation,
-                position,
-                ...(explicitCharacter !== undefined ? { explicitCharacter } : {}),
-                ...(q ? { query: q } : {}),
-                ...(symbolName ? { symbolName } : {}),
-              }),
-            ),
+            items: items.map(wireLspItem),
           };
-          const value = await invoke("lsp", "queryBatch", [query], opts?.signal);
+          const value = await invoke("lsp", "queryBatch", [payload], opts?.signal);
           opts?.signal?.throwIfAborted();
           const parsed = lspBatchResultSchema.safeParse(value);
-          if (!parsed.success)
-            throw Object.assign(new Error("Target language service unavailable"), {
-              code: "unavailable",
-            });
+          if (!parsed.success) throw lspUnavailable();
           return parsed.data;
         },
       },
@@ -247,6 +244,7 @@ export function createProjectToolRouting(options: {
         // 同一路由可跨轮复用，但目标设备的授权可在轮次间撤销。
         const result = lspCapabilitiesSchema.parse(await invoke("lsp", "capabilities", [], signal));
         existing!.supportsLspBatch = result.supportsBatch === true;
+        existing!.supportsExplicitCharacter = result.supportsExplicitCharacter === true;
         return result.extensions.length > 0;
       },
       filesystem,
@@ -260,16 +258,15 @@ export function createProjectToolRouting(options: {
     targets.set(routeToken, existing);
     return existing;
   };
+  const bgMethods = new Set<keyof ExecutionPort>([
+    "getBackgroundTask",
+    "waitForBackgroundTask",
+    "readBackgroundBashOutput",
+    "cancelBackgroundTask",
+  ]);
   const backgroundExecution = new Proxy(options.baseExecution ?? ({} as ExecutionPort), {
     get: (base, name: keyof ExecutionPort) => {
-      if (
-        [
-          "getBackgroundTask",
-          "waitForBackgroundTask",
-          "readBackgroundBashOutput",
-          "cancelBackgroundTask",
-        ].includes(name)
-      )
+      if (bgMethods.has(name))
         return (taskId: string, ...args: unknown[]) => {
           const owner = tasks.get(taskId) ?? base;
           const method = owner[name] as ((...args: unknown[]) => unknown) | undefined;

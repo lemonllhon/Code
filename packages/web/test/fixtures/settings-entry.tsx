@@ -150,7 +150,11 @@ if (lsp) {
                 ? sdkTrusted
                 : Boolean(extraPaths.get(workspacePath)),
           running: false,
-          ...(workspacePath === origin && livePrimaryDependencyStatus
+          ...(workspacePath === origin &&
+          autoFetchDependencies &&
+          enabled &&
+          trusted &&
+          livePrimaryDependencyStatus
             ? { dependencyStatus: livePrimaryDependencyStatus }
             : {}),
         };
@@ -193,11 +197,12 @@ if (lsp) {
                 : "untrusted",
         };
       }
+      livePrimaryDependencyStatus =
+        dependencyStates.length > 1 ? dependencyStates.shift() : dependencyStates[0];
       return {
         ...base,
         source: "automatic",
-        dependencyStatus:
-          dependencyStates.length > 1 ? dependencyStates.shift() : dependencyStates[0],
+        dependencyStatus: livePrimaryDependencyStatus,
         servers: [
           ...builtIn.map((id) =>
             status(
@@ -268,11 +273,13 @@ if (lsp) {
         document.body.dataset.lspDependency = JSON.stringify(request);
         autoFetchDependencies = request.value;
         dependencyStates = request.value ? ["checking", "fetching", "failed"] : [];
+        livePrimaryDependencyStatus = dependencyStates[0];
       } else if (request.kind === "retryDependencies") {
         document.body.dataset.lspDependency = JSON.stringify(request);
         if (!autoFetchDependencies || dependencyStates[0] !== "failed")
           throw new Error("bad retry");
         dependencyStates = ["ready"];
+        livePrimaryDependencyStatus = "ready";
       } else if (request.kind === "package") {
         const { id, action } = request;
         document.body.dataset.lspPackage = `${id}:${action}`;
