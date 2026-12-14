@@ -192,3 +192,54 @@ test("blocked deactivation does not consume resident capacity or install a false
   assert.deepEqual(ids, ["blocked"]);
   assert.deepEqual(decisions, [2]);
 });
+
+test("persisted sessions under targetCount keep 60-minute low-water residency while drafts and over-target sessions use 10-minute TTL", async () => {
+  let clock = 0;
+  const ids = ["persisted-1", "persisted-2", "draft-1"];
+  const deactivated: string[] = [];
+  const pool = new SessionResidentPool(
+    {
+      listSessionIds: () => ids,
+      readResidencyFacts: (id) => ({
+        persisted: !id.startsWith("draft"),
+        hasResidencyBlockingWork: false,
+        hasPendingInteractions: false,
+        hasQueuedCommands: false,
+        hasSubscribers: false,
+        hasLegacySubscriber: false,
+        lastActivityAt: 0,
+      }),
+      deactivate: (id) => {
+        ids.splice(ids.indexOf(id), 1);
+        deactivated.push(id);
+        return { status: "started", completion: Promise.resolve() };
+      },
+    },
+    { targetCount: 2, highWaterCount: 4, now: () => clock },
+  );
+
+  // T=0: mark eligible
+  pool.rebalance();
+  assert.deepEqual(deactivated, []);
+
+  // T=11 min:residentCount=3 (> targetCount=2) and draft-1 is unpersisted:
+  // draft-1 and oldest persisted above targetCount evict until residentCount <= targetCount (2).
+  clock = 11 * 60 * 1_000;
+  pool.rebalance();
+  await pool.waitForDeactivation("draft-1");
+  await pool.waitForDeactivation("persisted-1");
+  // Wait: draft-1 and persisted-1 sorted by sessionId ("draft-1" < "persisted-1" < "persisted-2"):
+  // draft-1 evicts (residentCount 3 -> 2 <= targetCount=2), so BOTH persisted-1 and persisted-2 remain warm!
+  assert.deepEqual(deactivated, ["draft-1"]);
+  assert.deepEqual(ids, ["persisted-1", "persisted-2"]);
+
+  // T=30 min: still <= targetCount (2) and < 60 min low-water TTL -> both stay warm!
+  clock = 30 * 60 * 1_000;
+  pool.rebalance();
+  assert.deepEqual(ids, ["persisted-1", "persisted-2"]);
+
+  // T=61 min: >= 60 min low-water TTL -> both persisted sessions cleanly evict!
+  clock = 61 * 60 * 1_000;
+  pool.rebalance();
+  assert.deepEqual(ids, []);
+});

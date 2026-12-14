@@ -61,6 +61,7 @@ import {
 } from "./turn-request-projection.js";
 import { ensureNativeContextCompatible } from "./compact-native-context.js";
 import { activateBackgroundCompact } from "./compact-background.js";
+import { MCP_OPTIONAL_FOREGROUND_WAIT_MS } from "./mcp.js";
 import { restoreArchiveOriginalsForTurn } from "./microcompact-store.js";
 export { beginTurnModelRequest } from "./turn-request-projection.js";
 export { appendProjectMemoryRecallForTurn } from "./turn-project-memory-recall.js";
@@ -142,19 +143,17 @@ async function runModelLoop(
       signal: state.turnAbortSignal,
       ensureActive: () => throwIfTurnAborted(state.turnAbortSignal),
       steps: [
-        ["mcp", () => this.initializeMcp(state.turnTraceContext)],
-        [
-          "compaction",
-          // Images 请求只用本轮正文；压缩历史会误用只支持生图的模型。
-          async () => {
-            if (state.imageGeneration?.model !== state.model) {
-              await compactTurnRequestBeforeModelStep(this, state);
-            }
-          },
-        ],
-        // project_memory（磁盘只读）与 session_history（SQLite 只读）相互独立，并发准备后再按固定顺序提交。
+        // mcp（可选软限时）、project_memory（磁盘只读）与 session_history（SQLite 只读）相互独立，并发准备后再按固定顺序提交。
         {
           parallel: [
+            [
+              "mcp",
+              () =>
+                this.initializeMcp(state.turnTraceContext, {
+                  softDeadlineMs: MCP_OPTIONAL_FOREGROUND_WAIT_MS,
+                  signal: state.turnAbortSignal,
+                }),
+            ],
             [
               "project_memory",
               async () => {
@@ -169,6 +168,15 @@ async function runModelLoop(
             ],
           ],
         },
+        [
+          "compaction",
+          // Images 请求只用本轮正文；压缩历史会误用只支持生图的模型。
+          async () => {
+            if (state.imageGeneration?.model !== state.model) {
+              await compactTurnRequestBeforeModelStep(this, state);
+            }
+          },
+        ],
       ],
       ...(observePreparation
         ? {

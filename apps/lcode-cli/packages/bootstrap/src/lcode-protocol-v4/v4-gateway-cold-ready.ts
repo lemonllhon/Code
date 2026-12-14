@@ -8,8 +8,96 @@ import { type V4GatewayState } from "./v4-gateway-state.js";
 export type ColdReadyGateway = HydrationGateway &
   Pick<
     V4GatewayState,
-    "coldResume" | "deferredActivations" | "detachedTerminalAt" | "readyFlights"
+    | "coldResume"
+    | "deferredActivations"
+    | "deferredPrewarmTimers"
+    | "detachedTerminalAt"
+    | "readyFlights"
   >;
+
+export function cancelDeferredPrewarm(
+  gateway: Pick<V4GatewayState, "deferredPrewarmTimers">,
+  sessionId: string,
+): void {
+  const timer = gateway.deferredPrewarmTimers.get(sessionId);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    gateway.deferredPrewarmTimers.delete(sessionId);
+  }
+}
+
+/**
+ * 根因：Read-First 冷打开仅水合 UI 快照，把 SQLite 历史/文件状态恢复推迟到用户点击发送，
+ * 导致用户在阅读和输入期间后台完全空闲，发送瞬间额外阻塞约 0.8s~1s。
+ * 修复依据：仅对 desktop-continuous 活跃订阅在首帧提交后做短延迟防抖后台预热，复用单飞
+ * ensureColdReadyPublisher 与宿主常驻池操作租约；快速切走退订或命令提前到达时立即取消定时器。
+ */
+export function scheduleDeferredPrewarm(
+  gateway: ColdReadyGateway &
+    Pick<V4GatewayState, "deferredPrewarmDelayMs" | "disposed" | "flushStates">,
+  sessionId: string,
+): void {
+  const delayMs = gateway.deferredPrewarmDelayMs;
+  if (delayMs === undefined || delayMs < 0 || gateway.disposed) return;
+  if (
+    gateway.host.sessionExists(sessionId) ||
+    !gateway.deferredActivations.has(sessionId) ||
+    gateway.readyFlights.has(sessionId) ||
+    gateway.deferredPrewarmTimers.has(sessionId)
+  ) {
+    return;
+  }
+  const timer = setTimeout(() => {
+    gateway.deferredPrewarmTimers.delete(sessionId);
+    if (
+      gateway.disposed ||
+      gateway.host.sessionExists(sessionId) ||
+      gateway.readyFlights.has(sessionId)
+    ) {
+      return;
+    }
+    const deferred = gateway.deferredActivations.get(sessionId);
+    if (!deferred) return;
+    const publisher = gateway.publishers.get(sessionId);
+    const hasContinuousSubscriber =
+      publisher !== undefined &&
+      [...gateway.flushStates.values()].some(
+        (s) =>
+          s.sessionId === sessionId &&
+          s.deliveryProfile === "continuous" &&
+          publisher.hasSubscription(s.subscriptionId, s.connectionId),
+      );
+    if (!hasContinuousSubscriber) return;
+    void (async () => {
+      const releaseLease = gateway.host.acquireBackgroundActivationLease
+        ? await gateway.host.acquireBackgroundActivationLease(sessionId)
+        : () => {};
+      if (!releaseLease) return;
+      try {
+        if (
+          gateway.disposed ||
+          gateway.host.sessionExists(sessionId) ||
+          !gateway.deferredActivations.has(sessionId)
+        ) {
+          return;
+        }
+        const latestDeferred = gateway.deferredActivations.get(sessionId);
+        await ensureColdReadyPublisher(
+          gateway,
+          sessionId,
+          latestDeferred?.resumeThoughtLevel,
+          latestDeferred?.workspace,
+        );
+      } catch (error) {
+        gateway.host.onError?.("v4.subscribe.deferredPrewarm", error, { sessionId });
+      } finally {
+        releaseLease();
+      }
+    })();
+  }, delayMs);
+  (timer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.();
+  gateway.deferredPrewarmTimers.set(sessionId, timer);
+}
 
 /**
  * 冷恢复 READY 只在明确需要 activation 的入口创建；hydratePublisher 保持 projection-only。
@@ -21,6 +109,7 @@ export function ensureColdReadyPublisher(
   resumeThoughtLevel?: string,
   workspace?: LCodeWorkspaceRef,
 ): Promise<ConversationTopicPublisher> {
+  cancelDeferredPrewarm(gateway, sessionId);
   const existingFlight = gateway.readyFlights.get(sessionId);
   if (existingFlight) return existingFlight;
   // 先登记同一个 READY，再开始所有耗时工作。

@@ -11,7 +11,11 @@ import { type V4SubscribeDispatchResult } from "./v4-gateway-contract.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
 import { V4SubscribeSessionUnavailableError } from "./cold-session-resume.js";
 import { hasLiveConversation } from "./v4-gateway-publishers.js";
-import { ensureColdReadyPublisher } from "./v4-gateway-cold-ready.js";
+import {
+  cancelDeferredPrewarm,
+  ensureColdReadyPublisher,
+  scheduleDeferredPrewarm,
+} from "./v4-gateway-cold-ready.js";
 import { hydratePublisher } from "./v4-gateway-hydration.js";
 import { scheduleRawGapRecovery } from "./v4-gateway-ingest.js";
 import { scheduleFlush, subscribeDispatch, subscriptionRouteKey } from "./v4-gateway-delivery.js";
@@ -19,6 +23,7 @@ import { scheduleFlush, subscribeDispatch, subscriptionRouteKey } from "./v4-gat
 /** v4/conversation/subscribe：裁决 + server 内部 initial frame，公共响应由 server 只取 ACK。 */
 export async function subscribe(
   gateway: Parameters<typeof ensureColdReadyPublisher>[0] &
+    Parameters<typeof scheduleDeferredPrewarm>[0] &
     Parameters<typeof scheduleRawGapRecovery>[0] &
     Pick<V4GatewayState, "disconnectedSessionIds">,
   rawParams: unknown,
@@ -162,8 +167,19 @@ export async function subscribeReserved(
       if (state) {
         scheduleFlush(gateway, routeKey, state, publisher);
         scheduleRawGapRecovery(gateway, sessionId, false);
+        if (state.deliveryProfile === "continuous") {
+          scheduleDeferredPrewarm(gateway, sessionId);
+        }
       }
     });
+    if (!result.reservation && profileName === "continuous") {
+      const baseCommit = dispatch.commit;
+      dispatch.commit = () => {
+        const committed = baseCommit();
+        if (committed) scheduleDeferredPrewarm(gateway, sessionId);
+        return committed;
+      };
+    }
     dispatch.ack = {
       ...dispatch.ack,
       openTiming: {
@@ -210,7 +226,7 @@ export async function subscribeReserved(
 export function unsubscribe(
   gateway: Pick<
     V4GatewayState,
-    "configPublishers" | "flushStates" | "indexPublishers" | "publishers"
+    "configPublishers" | "deferredPrewarmTimers" | "flushStates" | "indexPublishers" | "publishers"
   >,
   rawParams: unknown,
 ): void {
@@ -239,5 +255,17 @@ export function unsubscribe(
   gateway.flushStates.delete(routeKey);
   // 裸 subscriptionId 在不同 topic/connection 可碰撞；旧网关先按 subId
   // 反查再对三类 publisher 广撒网，会删掉别的连接。topic + connection 必须同时命中。
-  gateway.publishers.get(sessionId)?.unsubscribe(params.subscriptionId, params.connectionId);
+  const publisher = gateway.publishers.get(sessionId);
+  publisher?.unsubscribe(params.subscriptionId, params.connectionId);
+  const stillHasContinuousSubscriber =
+    publisher !== undefined &&
+    [...gateway.flushStates.values()].some(
+      (s) =>
+        s.sessionId === sessionId &&
+        s.deliveryProfile === "continuous" &&
+        publisher.hasSubscription(s.subscriptionId, s.connectionId),
+    );
+  if (!stillHasContinuousSubscriber) {
+    cancelDeferredPrewarm(gateway, sessionId);
+  }
 }

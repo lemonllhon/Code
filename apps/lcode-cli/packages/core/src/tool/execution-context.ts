@@ -205,6 +205,7 @@ export interface ToolEmbeddedSearchContext {
 export interface ReadFileStateEntry {
   path: string;
   content: string;
+  normalizedContentSha256?: string;
   offset?: number;
   limit?: number;
   isPartialView: boolean;

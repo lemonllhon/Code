@@ -9,6 +9,7 @@ import type { McpConnectionSnapshot, McpServerConfig, TraceContext } from "../de
 import type { AgentRuntimeInternal } from "../internal.js";
 
 const MCP_SESSION_OAUTH_AUTHORIZATION_TIMEOUT_MS = 15_000;
+export const MCP_OPTIONAL_FOREGROUND_WAIT_MS = 2_500;
 
 /**
  * 只有同时携带 resolver 注入的官方 plugin id 和本进程私有 authority 的 server 才能共享
@@ -125,9 +126,36 @@ export function startMcpStartup(
   return this.mcpStartupPromise;
 }
 
+async function awaitStartupWithSoftDeadline(
+  startup: Promise<McpConnectionSnapshot>,
+  softDeadlineMs: number,
+  signal?: AbortSignal,
+): Promise<{ timedOut: false; snapshot: McpConnectionSnapshot } | { timedOut: true }> {
+  signal?.throwIfAborted();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      startup.then((snapshot) => ({ timedOut: false as const, snapshot })),
+      new Promise<{ timedOut: true }>((resolve, reject) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), softDeadlineMs);
+        (timer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.();
+        if (signal) {
+          onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
 export async function initializeMcp(
   this: AgentRuntimeInternal,
   traceContext: TraceContext,
+  options?: { softDeadlineMs?: number; signal?: AbortSignal },
 ): Promise<void> {
   if (this.mcpToolsRegistered) return;
 
@@ -137,9 +165,40 @@ export async function initializeMcp(
     this.mcpToolsRegistered = true;
     return;
   }
-  const serverCount = Object.keys(this.config.mcp?.servers ?? {}).length;
+  const configuredServers = this.config.mcp?.servers ?? {};
+  const serverCount = Object.keys(configuredServers).length;
+  const hasRequiredServer = Object.values(configuredServers).some(
+    (server) => server.enabled !== false && Boolean(server.required),
+  );
 
-  const snapshot = await startup;
+  let snapshot: McpConnectionSnapshot;
+  if (
+    !hasRequiredServer &&
+    options?.softDeadlineMs !== undefined &&
+    Number.isFinite(options.softDeadlineMs) &&
+    options.softDeadlineMs >= 0
+  ) {
+    // 根因：非必选外部 MCP 服务慢启动或待授权时，此前会无上限阻塞首轮准备（实测可达 11s+）。
+    // 修复依据：无 required 服务时前台最多软等待有界窗口；超时先放行当前步并在后台继续建连，待就绪后在下一步边界注册工具。
+    const outcome = await awaitStartupWithSoftDeadline(
+      startup,
+      options.softDeadlineMs,
+      options.signal,
+    );
+    if (outcome.timedOut) {
+      this.logger?.info("Optional MCP startup exceeded foreground soft deadline; continuing turn", {
+        ...traceContextToLogContext(traceContext),
+        event: "mcp.startup.deferred_background",
+        module: "core.runtime",
+        serverCount,
+        softDeadlineMs: options.softDeadlineMs,
+      });
+      return;
+    }
+    snapshot = outcome.snapshot;
+  } else {
+    snapshot = await startup;
+  }
   const requiredUnavailable = Object.entries(this.config.mcp?.servers ?? {})
     .filter(
       ([name, server]) =>

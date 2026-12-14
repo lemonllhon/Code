@@ -98,6 +98,8 @@ export interface V4GatewayHost {
     sessionId: string,
     workspace?: LCodeWorkspaceRef,
   ): Promise<ColdSessionReadObservation>;
+  /** 后台预热延迟会话前申请宿主常驻池操作租约，防止与工作区/任务排他清理竞态；返回 null 则跳过预热。 */
+  acquireBackgroundActivationLease?(sessionId: string): Promise<(() => void) | null>;
   /** 只为显式文件命令提供观察态 revision，不能据 publisher 的存在授予通用执行权。 */
   supportsHistoricalFileRewind?: boolean;
   supportsHistoricalFeedback?: boolean;
@@ -373,6 +375,11 @@ export interface ConversationV4GatewayOptions {
   now?: () => number;
   /** logEpoch 生成器（默认进程内随机；测试注入固定值保证确定性）。 */
   createLogEpoch?: (sessionId: string) => string;
+  /**
+   * desktop-continuous 订阅交付 Read-First 首帧后的后台防抖预热延迟（毫秒）。
+   * 缺省不启用自动后台定时器，仅生产桥接层显式注入，避免影响 web-remote-replayable 与同步契约单测。
+   */
+  deferredPrewarmDelayMs?: number;
 }
 
 /**

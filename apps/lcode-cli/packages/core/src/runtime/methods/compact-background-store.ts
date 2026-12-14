@@ -123,31 +123,38 @@ export async function restoreBackgroundCompact(
   if (!row || row.sessionID !== runtime.sessionId || row.type !== BACKGROUND_COMPACT_ENTRY) return;
   // 原因：候选是已付费用量的派生结果，不能把未校验 entry 当作活动会话或跨分支摘要。
   const data = schema.safeParse(row.data);
-  const reject = (reason: string) => {
+  const reject = async (reason: string) => {
     runtime.logger?.info("Background compact restore skipped", {
       event: "compact.background.skipped",
       module: "core.runtime",
       reason,
     });
+    // 根因：过期、超限、跨作用域或前缀已失效的 runtime/background_compact 记录此前永久滞留 SQLite，
+    // 导致后续每次恢复与每轮结束都重复读取解析并打印 compact.background.skipped。
+    // 修复依据：首次校验拒绝时即按 (sessionID, id) 尽力自愈删除陈旧条目。
+    await runtime.sessionStore
+      ?.deleteSessionEntry?.({ id: row.id, sessionID: runtime.sessionId })
+      .catch(() => undefined);
     return undefined;
   };
-  if (!data.success) return reject("invalid_record");
+  if (!data.success) return await reject("invalid_record");
   const record = data.data;
   if (
     Buffer.byteLength(JSON.stringify(record)) > MAX_BYTES ||
     Date.now() - record.createdAt > MAX_AGE_MS ||
     record.createdAt > Date.now() + 60_000
   )
-    return reject("expired_or_oversized");
+    return await reject("expired_or_oversized");
   if (
     record.scope !== backgroundScope(runtime) ||
     record.branch !== runtime.branchGeneration ||
     record.prefixCount > entries.length ||
     record.model !== backgroundIdentity(runtime, model, entries).model
   )
-    return reject("scope_changed");
+    return await reject("scope_changed");
   const prefix = entries.slice(0, record.prefixCount);
-  if (backgroundPrefixDigest(prefix) !== record.prefixDigest) return reject("prefix_changed");
+  if (backgroundPrefixDigest(prefix) !== record.prefixDigest)
+    return await reject("prefix_changed");
   const context = backgroundAttempt(runtime, model, prefix, trace, record.threshold);
   context.compactTimeline.startedAt = record.createdAt;
   context.options.preservedTailHeadMessageId = record.tailHead as MessageId;

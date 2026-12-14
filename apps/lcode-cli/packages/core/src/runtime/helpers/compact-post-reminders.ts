@@ -138,7 +138,7 @@ export function markFoldedReadRangesForReplay(
       continue;
     // 折叠前后内容可见性变了，沿用已读版本只用于校验，显式 Read 需要重新给出正文。
     visible ??= collectVisibleReadRanges(foldedEntries, workspaceKey, includeLegacy);
-    if (uncoveredReadRanges(entry, visible).length > 0) {
+    if (!entry.content || uncoveredReadRanges(entry, visible).length > 0) {
       readFileState.set(key, { ...entry, needsContentReplay: true });
     }
   }

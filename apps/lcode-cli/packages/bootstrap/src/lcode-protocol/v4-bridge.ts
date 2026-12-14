@@ -149,8 +149,9 @@ export function createConversationV4Gateway(
     ...createV4ForkHost(context),
   };
   nativeExecutor = new V4CommandExecutor(coreHost);
-  return new ConversationV4Gateway({
-    validateCommandAdmission: async ({ sessionId, type }) => {
+  return new ConversationV4Gateway(
+    {
+      validateCommandAdmission: async ({ sessionId, type }) => {
       if (!sessionId) return null;
       if (isChildExecutionCommand(type)) return readChildInputFault(context, sessionId);
       if (
@@ -204,6 +205,11 @@ export function createConversationV4Gateway(
     },
     observeColdSessionForRead: (sessionId, workspace) =>
       observeColdSessionForRead(context, sessionId, workspace),
+    acquireBackgroundActivationLease: async (sessionId) => {
+      if (!context.sessionResidentPool) return () => {};
+      if (!context.sessionResidentPool.isIdle(0)) return null;
+      return await context.sessionResidentPool.acquireOperation(sessionId);
+    },
     // Gateway 的单一 READY promise 负责并发与水位；binder 只恢复 runtime。
     resumePersistedSession: async (
       sessionId,
@@ -332,13 +338,15 @@ export function createConversationV4Gateway(
         event: "lcode_protocol.v4.content_repair_finished",
         module: "bootstrap.lcode_protocol",
       }),
-    onError: (scope, error, errorContext) =>
-      context.logger?.warn("LCode Protocol v4 gateway error", {
-        ...errorContext,
-        error: error instanceof Error ? error.message : String(error),
-        event: "lcode_protocol.v4.gateway_error",
-        module: "bootstrap.lcode_protocol",
-        scope,
-      }),
-  });
+      onError: (scope, error, errorContext) =>
+        context.logger?.warn("LCode Protocol v4 gateway error", {
+          ...errorContext,
+          error: error instanceof Error ? error.message : String(error),
+          event: "lcode_protocol.v4.gateway_error",
+          module: "bootstrap.lcode_protocol",
+          scope,
+        }),
+    },
+    { deferredPrewarmDelayMs: 200 },
+  );
 }

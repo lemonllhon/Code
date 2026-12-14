@@ -296,7 +296,7 @@ test("pool close attempts every adapter even when one close fails", async () => 
   assert.throws(() => pool.acquireLease(), /pool is closed/);
 });
 
-test("default idle grace keeps released MCP connection warm for 180s before closing", async (t) => {
+test("default idle grace keeps released MCP connection warm across 180s and closes at 900s", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"], now: 0 });
   const created: ReturnType<typeof fakeAdapter>[] = [];
   const pool = createMcpConnectionPool({
@@ -312,16 +312,72 @@ test("default idle grace keeps released MCP connection warm for 180s before clos
     await lease.close();
     assert.equal(created[0]!.counts().closes, 0);
 
-    // 原 30s 窗口已过但未到 180s：连接仍保持热态可供下次复用
-    t.mock.timers.tick(60_000);
+    // 原 180s 窗口已过但未到 900s：连接仍保持热态可供下次会话/恢复直接零握手复用
+    t.mock.timers.tick(180_000);
     await Promise.resolve();
     assert.equal(created[0]!.counts().closes, 0);
 
-    // 达到 180s 后自动关闭回收
-    t.mock.timers.tick(120_000);
+    // 达到 900s（15 分钟）后自动关闭回收
+    t.mock.timers.tick(720_000);
     await Promise.resolve();
     assert.equal(created[0]!.counts().closes, 1);
   } finally {
     await pool.close();
   }
+});
+
+test("default optional MCP servers reuse verified workspace startup catalog after idle close while explicit startupReadiness=connection waits", async (t) => {
+  const { promise: reconnectGate, resolve: finishReconnect } = Promise.withResolvers<void>();
+  let connectAttempt = 0;
+  const tool = { serverName: "docs", toolName: "lookup", inputSchema: { type: "object" } };
+  const pool = createMcpConnectionPool({
+    idleGraceMs: 0,
+    createAdapter: ({ serverName }) => {
+      const { adapter } = fakeAdapter(serverName);
+      const original = adapter.connectServer;
+      const attempt = ++connectAttempt;
+      if (attempt >= 2) {
+        adapter.connectServer = async (...args) => {
+          await reconnectGate;
+          return original(...args);
+        };
+      }
+      adapter.listTools = async () => [tool];
+      return adapter;
+    },
+  });
+  t.after(async () => {
+    finishReconnect();
+    await pool.close();
+  });
+
+  const optionalServers: Record<string, McpServerConfig> = { docs: { ...config } };
+  const connectOpts = { workspaceIdentity: "ws-opt", useStartupCatalog: true };
+  const first = pool.acquireLease();
+  await first.connectConfiguredServers(optionalServers, connectOpts);
+  await first.close();
+
+  // Re-acquiring after idle close returns immediately from cached verified catalog without blocking on reconnectGate!
+  const second = pool.acquireLease();
+  const warmSnapshot = await second.connectConfiguredServers(optionalServers, connectOpts);
+  assert.deepEqual(warmSnapshot.readyCatalogs, ["docs"]);
+  assert.deepEqual(warmSnapshot.tools, [tool]);
+
+  // Explicit startupReadiness="connection" does not return until reconnectGate resolves.
+  let explicitResolved = false;
+  const third = pool.acquireLease();
+  const explicitPromise = third
+    .connectConfiguredServers(
+      { docs: { ...config, startupReadiness: "connection" } },
+      { workspaceIdentity: "ws-explicit", useStartupCatalog: true },
+    )
+    .then((res) => {
+      explicitResolved = true;
+      return res;
+    });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(explicitResolved, false);
+  finishReconnect();
+  await explicitPromise;
+  assert.equal(explicitResolved, true);
 });

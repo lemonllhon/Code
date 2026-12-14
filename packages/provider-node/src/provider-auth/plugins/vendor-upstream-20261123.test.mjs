@@ -248,3 +248,44 @@ test("ZCode rechecks late plans without posting the first plan twice", async () 
     Date.now = savedNow;
   }
 });
+
+test("fetchPluginModel reuses parsed payload and derives Responses prompt_cache_key plus chat.headers session affinity when x-lcode-session-id was stripped", async () => {
+  let observedHeaderSession = null;
+  let observedWireBody = null;
+  const rawBody = JSON.stringify({
+    model: "fixture-responses",
+    input: [{ role: "user", content: "hello" }],
+  });
+  await fetchPluginModel({
+    channel: "zai",
+    provider: { id: "zai" },
+    model: { id: "fixture-responses" },
+    decodedBody: rawBody,
+    parsedPayload: JSON.parse(rawBody),
+    requestSessionKey: '["workspace-a",null,"sess-1"]',
+    signal: new AbortController().signal,
+    hooks: {
+      "chat.headers": async (input, output) => {
+        observedHeaderSession = input.sessionID;
+        output.headers["x-session-id"] = input.sessionID;
+      },
+    },
+    loader: {
+      baseURL: "https://fixture.invalid/v1",
+      fetch: async (_req, init) => {
+        observedWireBody = JSON.parse(init.body);
+        return Response.json({ ok: true });
+      },
+    },
+    request: {
+      url: "https://fixture.invalid/v1/responses",
+      method: "POST",
+      headers: {},
+      body: new TextEncoder().encode(rawBody),
+    },
+  });
+  assert.equal(typeof observedHeaderSession, "string");
+  assert.equal(observedHeaderSession.length, 64);
+  assert.equal(observedWireBody.prompt_cache_key, observedHeaderSession);
+  assert.doesNotMatch(observedHeaderSession, /workspace-a|sess-1/);
+});

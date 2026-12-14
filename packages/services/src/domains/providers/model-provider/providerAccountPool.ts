@@ -131,6 +131,8 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
     (a, b) =>
       Number(b.account.connectionId === preferred) - Number(a.account.connectionId === preferred),
   );
+  // 预先单次提取请求体 ArrayBuffer，避免多账号路由与单次派发内经 request.clone() 额外复制大体积流与缓冲。
+  const sharedBody = routes.length > 0 ? await request.arrayBuffer() : undefined;
   for (const [index, { account, model }] of routes.entries()) {
     let transferred = false;
     let dispatched = false;
@@ -153,7 +155,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
           const driver = await host.driver(account);
           if (selected && !driver.routingSingleAttempt)
             throw new RoutingError("routing-capability-required");
-          const body = await request.clone().arrayBuffer();
+          const body = sharedBody!;
           await selected?.validate();
           signal.throwIfAborted();
           assertTicketFresh?.("before-dispatch");

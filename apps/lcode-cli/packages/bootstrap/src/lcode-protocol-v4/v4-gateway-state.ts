@@ -124,6 +124,8 @@ export interface V4GatewayState {
     string,
     { resumeThoughtLevel?: string; workspace?: LCodeWorkspaceRef }
   >;
+  readonly deferredPrewarmDelayMs: number | undefined;
+  readonly deferredPrewarmTimers: Map<string, ReturnType<typeof setTimeout>>;
   /** 冷恢复协调器（既有 activation 单飞 + 错误分型）。 */
   readonly coldResume: ColdSessionResumeCoordinator;
   /** 订阅 → flush 调度状态（publisher 内部不持有定时器，调度归网关）。 */
@@ -193,6 +195,8 @@ export function createGatewayState(
     detachedChildrenByParent: new Map<string, Set<string>>(),
     detachedTerminalAt: new Map<string, number>(),
     deferredActivations: new Map(),
+    deferredPrewarmDelayMs: options.deferredPrewarmDelayMs,
+    deferredPrewarmTimers: new Map(),
     coldResume: new ColdSessionResumeCoordinator(host, (sessionId) => {
       // 观察态仅登记回收时间；真实 live ingest 仍拥有原 lifecycle，不伪造执行身份。
       if (!state.detachedLiveSessions.has(sessionId))

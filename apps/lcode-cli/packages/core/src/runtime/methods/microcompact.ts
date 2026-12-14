@@ -1,6 +1,7 @@
 import { resolveModelCompactConfig } from "../../compact/execution-policy.js";
 import {
   CompactPhase,
+  DEFAULT_MICROCOMPACT_MAX_THRESHOLD_TOKENS,
   SessionEventType,
   buildDefaultMicrocompactThreshold,
   getAutoCompactThreshold,
@@ -137,7 +138,7 @@ export async function microcompactIfNeeded(
   throwIfTurnAborted(abortSignal);
 }
 
-function resolveLocalMicrocompactConfig(
+export function resolveLocalMicrocompactConfig(
   config: AutoCompactPolicyConfig,
 ): LocalMicrocompactPolicyConfig {
   const fullCompactThreshold = resolveCompactWorkingBudget({
@@ -145,11 +146,17 @@ function resolveLocalMicrocompactConfig(
     messages: [],
     workingContextTokens: config.workingContextTokens,
   }).threshold;
+  // 根因：用户将工作上下文软预算调大（如 872K）时，旧默认将 microcompact 阈值跟随放大至 ~754K，
+  // 导致整场长会话在触顶前从不折叠历史大型工具输出，单轮请求膨胀至数 MB JSON。
+  // 修复依据：在未显式配置 microcompact.thresholdTokens 时，对自动派生阈值施加 240K 热工作集上限。
   return {
     ...config.microcompact,
     enabled: config.microcompact?.enabled !== false,
     thresholdTokens:
       config.microcompact?.thresholdTokens ??
-      buildDefaultMicrocompactThreshold(fullCompactThreshold),
+      Math.min(
+        buildDefaultMicrocompactThreshold(fullCompactThreshold),
+        DEFAULT_MICROCOMPACT_MAX_THRESHOLD_TOKENS,
+      ),
   };
 }

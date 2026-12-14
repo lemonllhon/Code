@@ -206,6 +206,7 @@ export interface SessionStorePort {
     input: import("./session-store/memory-evidence.js").ReadMemoryReviewEvidenceInput,
   ): Promise<import("./session-store/memory-evidence.js").MemoryReviewEvidencePage>;
   saveSessionEntry?(input: SessionEntryInfo): Promise<void>;
+  deleteSessionEntry?(input: { id: string; sessionID: SessionId }): Promise<void>;
   /** Strict checks reserve all matched durable heads atomically before physical execution. */
   beginGoalEvidenceExecution?(
     input: BeginGoalEvidenceExecutionInput,

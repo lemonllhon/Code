@@ -2,10 +2,7 @@ import { clearSelectionContextCache } from "./repositories/selection-context-rea
 import { sessionInputMethods } from "./store-inputs.js";
 import type { LegacySessionRecoveryPlan } from "@lcode/shared";
 import { recoverLegacySessions } from "./legacy-recovery.js";
-import {
-  beginGoalEvidenceExecution,
-  saveSessionEntryWithGoalEvidence,
-} from "./store-goal-evidence.js";
+import { beginGoalEvidenceExecution, saveSessionEntryWithGoalEvidence } from "./store-goal-evidence.js";
 import { DatabaseSync } from "node:sqlite";
 import type {
   ClaimLegacySessionWorkspaceInput,
@@ -360,6 +357,7 @@ export class SqliteSessionStore
     this.throwBeforeWrite();
     return saveSessionEntryWithGoalEvidence(this.db, input);
   }
+  declare deleteSessionEntry: SessionInputMethods["deleteSessionEntry"];
 
   async beginGoalEvidenceExecution(
     input: Parameters<NonNullable<SessionStorePort["beginGoalEvidenceExecution"]>>[0],

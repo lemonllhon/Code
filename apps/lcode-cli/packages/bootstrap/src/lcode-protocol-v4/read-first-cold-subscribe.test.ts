@@ -302,3 +302,80 @@ test("Read-First precheck honors notFound, observed, and requiresActivation outc
     "Missing checkout",
   );
 });
+
+test("debounced background prewarm activates desktop-continuous only, honors unsubscribe cancellation, and skips web-remote-replayable", async (t) => {
+  let activeSession: string | null = null;
+  let resumeCalls = 0;
+  let leaseAcquires = 0;
+  let leaseReleases = 0;
+  const wires: RoutedTopicWireFrame[] = [];
+  let resumeDoneResolve: (() => void) | null = null;
+  const resumeDone = new Promise<void>((resolve) => {
+    resumeDoneResolve = resolve;
+  });
+
+  const gateway = new ConversationV4Gateway(
+    {
+      sessionExists: (id) => activeSession === id,
+      observeColdSessionForRead: async () => ({ status: "deferred" }),
+      loadPersistedEvents: async () => ({
+        events: [titleEvent(1)],
+        synthesized: true,
+        sourceEventSeq: 0,
+      }),
+      acquireBackgroundActivationLease: async () => {
+        leaseAcquires += 1;
+        return () => {
+          leaseReleases += 1;
+          resumeDoneResolve?.();
+        };
+      },
+      resumePersistedSession: async (sessionId) => {
+        resumeCalls += 1;
+        activeSession = sessionId;
+        return { status: "resumed" };
+      },
+      emitWireFrame: (wire) => wires.push(wire),
+      executeCommand: async () => undefined,
+    },
+    { deferredPrewarmDelayMs: 25 },
+  );
+  t.after(() => gateway.dispose());
+
+  // 1. web-remote-replayable must never schedule background prewarm.
+  await gateway.subscribe({
+    topic: "conversation/mobile-sess",
+    connectionId: "conn-mobile",
+    clientMode: "web-remote-replayable",
+  });
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(resumeCalls, 0);
+
+  // 2. desktop-continuous unsubscribed before delay must cancel timer without resuming.
+  const transientSub = await gateway.subscribe({
+    topic: "conversation/transient-sess",
+    connectionId: "conn-transient",
+    clientMode: "desktop-continuous",
+  });
+  gateway.unsubscribe({
+    topic: "conversation/transient-sess",
+    subscriptionId: transientSub.ack.subscriptionId,
+    connectionId: "conn-transient",
+  });
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(resumeCalls, 0);
+
+  // 3. desktop-continuous remaining subscribed warms runtime in background without snapshot flash.
+  await gateway.subscribe({
+    topic: "conversation/active-desktop",
+    connectionId: "conn-desktop",
+    clientMode: "desktop-continuous",
+  });
+  const wiresAfterSubscribe = wires.length;
+  await resumeDone;
+  assert.equal(resumeCalls, 1);
+  assert.equal(leaseAcquires, 1);
+  assert.equal(leaseReleases, 1);
+  assert.equal(activeSession, "active-desktop");
+  assert.equal(wires.length, wiresAfterSubscribe);
+});

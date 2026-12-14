@@ -110,3 +110,39 @@ test("command and search folding preserves explicit conclusions and paths withou
   assert.match(toolResultPreview("silent output", "Bash"), /Partial historical preview/);
   assert.doesNotMatch(toolResultPreview("silent output", "Bash"), /exitCode|succeeded/);
 });
+
+test("BashBatch and Outline outputs fold cleanly and Outline preserves read-only dedup epoch", () => {
+  const batchPreview = toolResultPreview(
+    JSON.stringify({
+      status: "failed",
+      stdout: "noise\n".repeat(4_000) + "error TS2345: type mismatch",
+    }),
+    "BashBatch",
+  );
+  assert.match(batchPreview, /status: failed/);
+  assert.match(batchPreview, /TS2345/);
+
+  const outlineContent = JSON.stringify({
+    version: "v1",
+    symbols: Array.from({ length: 120 }, (_, idx) => `sym_${idx}`),
+  });
+  const messages: LocalMicrocompactMessage[] = [
+    {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ id: "o1", name: "Outline", input: { path: "src/app.ts" } }],
+    },
+    { role: "tool", toolCallId: "o1", toolName: "Outline", content: outlineContent },
+    {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ id: "o2", name: "Outline", input: { path: "src/app.ts" } }],
+    },
+    { role: "tool", toolCallId: "o2", toolName: "Outline", content: outlineContent },
+  ];
+  const folder = createArchivedToolResultFolder("sess_fixture", messages);
+  const first = folder(messages[1]!);
+  const second = folder(messages[3]!);
+  assert.match(first!, /Partial historical preview/);
+  assert.match(second!, /Exact duplicate of archived call o1/);
+});

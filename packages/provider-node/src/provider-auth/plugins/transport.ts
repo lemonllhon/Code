@@ -195,7 +195,10 @@ export class PluginWorkerTransport {
     const selected = await this.select(signal);
     let epoch = selected;
     try {
-      const continuation = requestToolContinuation(body, context?.requestSessionKey);
+      const continuation =
+        this.channel === "antigravity-cli" || this.channel === "cursor"
+          ? requestToolContinuation(body, context?.requestSessionKey)
+          : undefined;
       const matches = continuation
         ? [...this.epochs].filter((entry) => {
             const fact = entry.tools.get(

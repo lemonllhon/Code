@@ -229,3 +229,116 @@ test("invalidation metadata validates versions, reasons, paths and counts withou
     undefined,
   );
 });
+
+test("large Edit and Write readFileState metadata slims inline content to SHA-256 and hydrates latest winner accurately", async () => {
+  const { createReadFileStateMetadataFromEntry } = await import(
+    "../../tool/read-file-state-metadata.js"
+  );
+  const { hasReadStateChanged } = await import("../../tool/read-file-state.js");
+  const largeTextV1 = "const line = 1;\n".repeat(2_000);
+  const largeTextV2 = "const line = 2;\n".repeat(2_000);
+
+  const editMetaV1 = createReadFileStateMetadataFromEntry({
+    completedAt: new Date(1_000),
+    toolName: "Edit",
+    entry: {
+      path: "/fixture/large.ts",
+      content: largeTextV1,
+      isPartialView: false,
+      readAt: new Date(1_000),
+      revisionId: "rev-1",
+      mtimeMs: 1_000,
+      sizeBytes: Buffer.byteLength(largeTextV1, "utf8"),
+    },
+  })!;
+  assert.equal(editMetaV1.content, "");
+  assert.equal(typeof editMetaV1.normalizedContentSha256, "string");
+  assert.equal(editMetaV1.normalizedContentSha256?.length, 64);
+
+  const writeMetaV2 = createReadFileStateMetadataFromEntry({
+    completedAt: new Date(2_000),
+    toolName: "Write",
+    entry: {
+      path: "/fixture/large.ts",
+      content: largeTextV2,
+      isPartialView: false,
+      readAt: new Date(2_000),
+      revisionId: "rev-2",
+      mtimeMs: 2_000,
+      sizeBytes: Buffer.byteLength(largeTextV2, "utf8"),
+    },
+  })!;
+  assert.equal(writeMetaV2.content, "");
+  assert.notEqual(writeMetaV2.normalizedContentSha256, editMetaV1.normalizedContentSha256);
+
+  const state: ReadFileStateMap = new Map();
+  const hydration = await hydrateReadFileStateFromSession({
+    workingDirectory: "/fixture",
+    workspaceRoot: "/fixture",
+    readFileState: state,
+    messages: [
+      {
+        info: {
+          id: "msg-1" as never,
+          sessionID: "sess-1" as never,
+          role: "assistant",
+          agent: "build",
+          time: { created: 1 },
+        },
+        parts: [
+          {
+            id: "part-1" as never,
+            messageID: "msg-1" as never,
+            sessionID: "sess-1" as never,
+            type: "tool",
+            callID: "call-1",
+            tool: "Edit",
+            state: {
+              status: "completed",
+              input: { file_path: "/fixture/large.ts" },
+              output: "ok",
+              metadata: { readFileState: editMetaV1 },
+              time: { start: 1, end: 2 },
+            },
+          },
+          {
+            id: "part-2" as never,
+            messageID: "msg-1" as never,
+            sessionID: "sess-1" as never,
+            type: "tool",
+            callID: "call-2",
+            tool: "Write",
+            state: {
+              status: "completed",
+              input: { file_path: "/fixture/large.ts" },
+              output: "ok",
+              metadata: { readFileState: writeMetaV2 },
+              time: { start: 3, end: 4 },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(hydration.restoredCount, 2);
+  assert.equal(state.size, 1);
+  const restored = [...state.values()][0]!;
+  assert.equal(restored.revisionId, "rev-2");
+  assert.equal(restored.needsContentReplay, true);
+  assert.equal(
+    hasReadStateChanged(restored, {
+      path: "/fixture/large.ts",
+      content: largeTextV2.replaceAll("\n", "\r\n"),
+      sizeBytes: Buffer.byteLength(largeTextV2, "utf8"),
+    }),
+    false,
+  );
+  assert.equal(
+    hasReadStateChanged(restored, {
+      path: "/fixture/large.ts",
+      content: largeTextV1,
+      sizeBytes: Buffer.byteLength(largeTextV1, "utf8"),
+    }),
+    true,
+  );
+});

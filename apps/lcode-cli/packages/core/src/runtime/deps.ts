@@ -266,6 +266,7 @@ export {
   COMPACT_PROMPT_TOO_LONG_USER_MESSAGE,
   createCompactBoundaryId,
   DEFAULT_COMPACT_CONTEXT_WINDOW,
+  DEFAULT_MICROCOMPACT_MAX_THRESHOLD_TOKENS,
   estimateMessageTokens,
   formatCompactSummary,
   getAutoCompactThreshold,

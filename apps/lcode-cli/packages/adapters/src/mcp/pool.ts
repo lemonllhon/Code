@@ -22,7 +22,7 @@ import { populateDisabledMcpStatuses, summarizeMcpPoolStartup } from "./pool-sta
 import { callMcpPoolTool, createMcpStartupCatalog, startupCatalogKey } from "./pool-catalog.js";
 import { closeMcpPoolEntry, scheduleMcpPoolEntryClose } from "./pool-close.js";
 
-const DEFAULT_IDLE_GRACE_MS = 180_000;
+const DEFAULT_IDLE_GRACE_MS = 15 * 60_000;
 
 interface CreateMcpAdapterForPoolInput {
   connectionContext: McpConnectionContext;
@@ -50,7 +50,7 @@ interface PoolEntry extends RevalidatableMcpPoolEntry {
 
 export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpConnectionPool {
   const entries = new Map<string, PoolEntry>();
-  const catalogs = createMcpStartupCatalog();
+  const catalogs = createMcpStartupCatalog(30 * 60_000);
   const idleGraceMs = options.idleGraceMs ?? DEFAULT_IDLE_GRACE_MS;
   const logger = options.logger?.child({ module: "adapters.mcp.pool" });
   let closed = false;

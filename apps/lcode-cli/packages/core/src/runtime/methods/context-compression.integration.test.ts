@@ -14,7 +14,7 @@ import {
 import { createMockRuntime } from "./lint-runtime-fixture.js";
 import { compactActiveConversation } from "./compact-active.js";
 import { estimateCurrentModelInputTokens } from "./compact.js";
-import { microcompactIfNeeded } from "./microcompact.js";
+import { microcompactIfNeeded, resolveLocalMicrocompactConfig } from "./microcompact.js";
 import type { TurnRequestState } from "./turn-loop-state.js";
 import type { AgentRuntimeControlApi } from "../agent-runtime-control-api.js";
 
@@ -405,4 +405,33 @@ test("C03 clearing old output invalidates subsequent usage anchors without mutat
   assert.ok(estimateCurrentModelInputTokens(projected.messages, projected.sourceEntries) < 100_000);
   const anchor = original.at(-2)!;
   assert.ok(anchor.kind !== "attachment" && anchor.tokens?.input === 500_000);
+});
+
+test("microcompact folds older BashBatch and Outline results and caps default threshold at 240K under large workingContextTokens", () => {
+  const autoDerived = resolveLocalMicrocompactConfig({
+    contextWindow: 1_000_000,
+    workingContextTokens: 872_000,
+  });
+  assert.equal(autoDerived.thresholdTokens, 240_000);
+
+  const explicitOverride = resolveLocalMicrocompactConfig({
+    contextWindow: 1_000_000,
+    workingContextTokens: 872_000,
+    microcompact: { thresholdTokens: 500_000 },
+  });
+  assert.equal(explicitOverride.thresholdTokens, 500_000);
+
+  const history = new MessageHistoryImpl();
+  for (let i = 0; i < 8; i++) {
+    const toolName = i % 2 === 0 ? "BashBatch" : "Outline";
+    history.addAssistant("inspect", [{ id: `b-${i}`, name: toolName, input: { step: i } }]);
+    history.addToolResult(`b-${i}`, toolName, `symbol_or_batch_line_${i}\n`.repeat(1200), true);
+  }
+  const result = maybeLocalMicrocompactRuntimeEntries({
+    entries: history.borrowReadOnlyRuntimeEntries(),
+    sessionId: "sess_fixture",
+    config: { thresholdTokens: 1, keepRecentToolResults: 2 },
+  });
+  assert.equal(result.decision.reason, "applied");
+  assert.deepEqual(result.payload?.clearedToolCallIds, ["b-0", "b-1", "b-2", "b-3", "b-4", "b-5"]);
 });

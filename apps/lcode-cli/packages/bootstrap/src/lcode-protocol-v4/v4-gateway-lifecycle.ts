@@ -4,6 +4,7 @@ import { ProjectionEventCommitWaitError } from "./v4-gateway-errors.js";
 import { ingest } from "./v4-gateway-ingest.js";
 import { flushIndex } from "./v4-gateway-sessions-index.js";
 import { deleteBinaryReadCacheEntry } from "./v4-gateway-binary-cache.js";
+import { cancelDeferredPrewarm } from "./v4-gateway-cold-ready.js";
 import { rejectProjectionEventWaiters } from "./v4-gateway-sequence.js";
 
 /** detached subagent child 终态后无订阅者时，publisher 由低频 tick 释放前的保留时长。 */
@@ -22,6 +23,7 @@ type SessionRuntimeCleanupState = Pick<
   | "detachedLiveSessions"
   | "detachedTerminalAt"
   | "deferredActivations"
+  | "deferredPrewarmTimers"
   | "disconnectedSessionIds"
   | "flushStates"
   | "host"
@@ -233,6 +235,7 @@ export function cleanupSessionRuntime(
   // detached child 归属清理：自己作为 child 从父表摘除；作为父则连带释放没有 record 的 child。
   gateway.detachedTerminalAt.delete(sessionId);
   gateway.deferredActivations.delete(sessionId);
+  cancelDeferredPrewarm(gateway, sessionId);
   gateway.disconnectedSessionIds.delete(sessionId);
   const parentId = gateway.detachedChildParent.get(sessionId);
   if (parentId !== undefined) {
@@ -270,6 +273,7 @@ export function dispose(
     | "detachedLiveSessions"
     | "detachedTerminalAt"
     | "deferredActivations"
+    | "deferredPrewarmTimers"
     | "disconnectedSessionIds"
     | "disposed"
     | "flushStates"
@@ -321,6 +325,8 @@ export function dispose(
   gateway.detachedChildrenByParent.clear();
   gateway.detachedTerminalAt.clear();
   gateway.deferredActivations.clear();
+  for (const timer of gateway.deferredPrewarmTimers.values()) clearTimeout(timer);
+  gateway.deferredPrewarmTimers.clear();
   gateway.projectionFaultedSessions.clear();
   gateway.coldResume.clear();
   gateway.indexPublishers.dispose();

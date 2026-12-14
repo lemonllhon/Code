@@ -344,6 +344,10 @@ test("durable candidates reject corruption, expiry and identity changes without 
       await restoreReadyBackgroundCompact(runtime, model, runtime.rootTraceContext),
       false,
     );
+    assert.deepEqual(
+      await store.sessionEntries!({ sessionID: sessionId, type: BACKGROUND_COMPACT_ENTRY }),
+      [],
+    );
     assert.equal(runtime.messageHistory.borrowReadOnlyRuntimeEntries(), before);
   }
   await store.saveSessionEntry!({ ...original, touchSession: false });

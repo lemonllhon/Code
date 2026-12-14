@@ -2,7 +2,6 @@ import { parentPort, workerData } from "node:worker_threads";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readPluginQuota } from "./quota-facts.mjs";
 import { trackWorkerResources } from "./worker-resources.mjs";
-
 import { plugins, assertGrantChannel, workerEnvironment } from "./catalog.mjs";
 import { checkinWithLoader } from "./checkin.mjs";
 import { discoverCatalog } from "./catalog-operation.mjs";
@@ -23,7 +22,6 @@ import { createWorkerChildCleanup } from "./worker-child-cleanup.mjs";
 import { awsQuickWorkerInput } from "./aws-quick-worker-input.mjs";
 
 globalThis.__lcodeKiroImage = NodeKiroImage;
-
 const scopes = new AsyncLocalStorage();
 const operations = new Map();
 const callbacks = new Map();
@@ -269,6 +267,8 @@ async function call(message, scope) {
     loader,
     model,
     request: r,
+    decodedBody: body,
+    parsedPayload: payload,
     requestSessionKey: message.requestSessionKey,
     requestWorkspaceKey: message.requestWorkspaceKey,
     requestTurnKey: message.requestTurnKey,

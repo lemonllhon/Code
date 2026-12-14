@@ -1,13 +1,10 @@
 import type { MessageId, MessagePart, MessageWithParts, ToolPart } from "@lcode/contracts";
 import {
   parseReadFileStateMetadata,
-  type PersistedReadFileStateTool,
   type PersistedReadFileStateMetadata,
 } from "../tool/read-file-state-metadata.js";
 import {
   createReadFileStateKey,
-  invalidateReadFileState,
-  markReadFileStateNeedsContentReplay,
   workspaceReadState,
   normalizeReadFileStateMtimeMs,
   READ_FILE_UNCHANGED_STUB,
@@ -68,6 +65,23 @@ export async function hydrateReadFileStateFromSession(input: {
     skippedUnreadableEditCount: 0,
   };
 
+  // 根因：同一大文件在单会话内经历数十次 Read/Edit/Write 时，逐条立即构造 ReadFileStateEntry 与 Buffer.byteLength
+  // 会反复物化大量已被后续写入覆盖的旧快照。
+  // 修复依据：线性扫描期间按 (workspaceKey, fullReadKey) 仅维护轻量最新候选引用并同步处理 Edit 失效标记，
+  // 扫描结束后只对每个文件最终存活的唯一条目分配一次 ReadFileStateEntry。
+  interface PendingHydratedCandidate {
+    targetMap: ReadFileStateMap;
+    metadata: PersistedReadFileStateMetadata;
+    contentToolCallId?: string;
+    needsContentReplay?: boolean;
+  }
+  const pendingByScope = new Map<string, Map<string, PendingHydratedCandidate>>();
+  const ensurePendingScope = (scopeKey: string) => {
+    let map = pendingByScope.get(scopeKey);
+    if (!map) pendingByScope.set(scopeKey, (map = new Map()));
+    return map;
+  };
+
   let legacyProjectTurn = false;
   for (const message of activeMessages) {
     if (message.info.role === "user") {
@@ -82,11 +96,15 @@ export async function hydrateReadFileStateFromSession(input: {
         // old_string_not_found/ambiguous 保留同版本授权并标记 needsContentReplay。
         const invalidation = parseReadFileStateInvalidation(part.state.metadata);
         if (invalidation) {
-          const targetState = states.get(invalidation.workspaceKey);
-          if (shouldEvictReadAuthorization(invalidation.reason)) {
-            invalidateReadFileState(targetState, invalidation.path);
-          } else {
-            markReadFileStateNeedsContentReplay(targetState, invalidation.path);
+          const scopeMap = pendingByScope.get(invalidation.workspaceKey);
+          if (scopeMap) {
+            const fullKey = createReadFileStateKey(invalidation.path, 1, undefined);
+            if (shouldEvictReadAuthorization(invalidation.reason)) {
+              scopeMap.delete(fullKey);
+            } else {
+              const existing = scopeMap.get(fullKey);
+              if (existing) existing.needsContentReplay = true;
+            }
           }
         }
       }
@@ -108,87 +126,63 @@ export async function hydrateReadFileStateFromSession(input: {
       )
         continue;
       if (key && key !== primary && !input.workspaceReadStates) continue;
-      const readFileState = key ? workspaceReadState(states, key) : input.readFileState;
-
       if (!isHistoricalFullReadWindow(metadata)) continue;
-      if (part.tool === "Read") restoreReadToolState(readFileState, part, metadata);
-      else restoreMetadataToolState(readFileState, metadata);
+
+      const scopeKey = key || primary;
+      const targetMap = key ? workspaceReadState(states, key) : input.readFileState;
+      const scopeMap = ensurePendingScope(scopeKey);
+      const fullKey = createReadFileStateKey(metadata.path, 1, undefined);
+      if (part.tool === "Read") {
+        const contentToolCallId =
+          typeof part.state.output === "string" &&
+          part.state.output.startsWith(READ_FILE_UNCHANGED_STUB)
+            ? scopeMap.get(fullKey)?.contentToolCallId
+            : part.callID;
+        scopeMap.set(fullKey, {
+          targetMap,
+          metadata,
+          contentToolCallId,
+          needsContentReplay: metadata.needsContentReplay,
+        });
+      } else {
+        scopeMap.set(fullKey, {
+          targetMap,
+          metadata,
+          contentToolCallId: metadata.contentToolCallId,
+          needsContentReplay:
+            metadata.needsContentReplay ??
+            (metadata.tool === "Edit" ||
+              Boolean(metadata.normalizedContentSha256 && metadata.content.length === 0)),
+        });
+      }
       result.restoredCount++;
     }
   }
 
+  for (const scopeMap of pendingByScope.values()) {
+    for (const [fullKey, candidate] of scopeMap) {
+      const { metadata } = candidate;
+      candidate.targetMap.set(fullKey, {
+        path: metadata.path,
+        content: metadata.content,
+        ...(metadata.normalizedContentSha256
+          ? { normalizedContentSha256: metadata.normalizedContentSha256 }
+          : {}),
+        offset: undefined,
+        limit: undefined,
+        isPartialView: metadata.isPartialView ?? false,
+        readAt: new Date(metadata.readAtMs),
+        sourceTool: metadata.tool,
+        needsContentReplay: candidate.needsContentReplay,
+        ...(candidate.contentToolCallId ? { contentToolCallId: candidate.contentToolCallId } : {}),
+        revisionId: metadata.revisionId,
+        mtimeMs: normalizeReadFileStateMtimeMs(metadata.mtimeMs),
+        sizeBytes: metadata.sizeBytes,
+      });
+    }
+  }
+
   return result;
-}
-
-function restoreReadToolState(
-  readFileState: ReadFileStateMap,
-  part: CompletedToolPart,
-  metadata: PersistedReadFileStateMetadata,
-): void {
-  setFullReadState(readFileState, metadata.path, metadata.content, {
-    // resume 不再从 provider-visible cat-n 文本恢复 Read 状态；只有带
-    // mtimeMs/revisionId/sizeBytes 的结构化 metadata 才能支撑后续 stale guard。
-    isPartialView: metadata.isPartialView,
-    mtimeMs: normalizeReadFileStateMtimeMs(metadata.mtimeMs),
-    readAt: new Date(metadata.readAtMs),
-    revisionId: metadata.revisionId,
-    sizeBytes: metadata.sizeBytes,
-    sourceTool: metadata.tool,
-    // file_unchanged 沿用上次产生正文的调用身份。
-    contentToolCallId: part.state.output.startsWith(READ_FILE_UNCHANGED_STUB)
-      ? readFileState.get(createReadFileStateKey(metadata.path, 1, undefined))?.contentToolCallId
-      : part.callID,
-  });
-}
-
-function restoreMetadataToolState(
-  readFileState: ReadFileStateMap,
-  metadata: PersistedReadFileStateMetadata,
-): void {
-  // Write/Edit 的历史 tool part 不能在 resume 时读取当前磁盘来“补全”状态；
-  // 外部手动保存会被误认证为 agent 已读。这里只恢复成功时持久化的完整快照。
-  setFullReadState(readFileState, metadata.path, metadata.content, {
-    isPartialView: metadata.isPartialView,
-    mtimeMs: normalizeReadFileStateMtimeMs(metadata.mtimeMs),
-    readAt: new Date(metadata.readAtMs),
-    revisionId: metadata.revisionId,
-    sizeBytes: metadata.sizeBytes,
-    sourceTool: metadata.tool,
-    // 旧 Edit 收据缺少可见范围，只恢复写前版本，显式 Read 重新交付正文。
-    needsContentReplay: metadata.needsContentReplay ?? metadata.tool === "Edit",
-    contentToolCallId: metadata.contentToolCallId,
-  });
-}
-
-function setFullReadState(
-  readFileState: ReadFileStateMap,
-  filePath: string,
-  content: string,
-  metadata: {
-    isPartialView?: boolean;
-    mtimeMs?: number;
-    readAt: Date;
-    revisionId?: string;
-    sizeBytes?: number;
-    sourceTool?: PersistedReadFileStateTool;
-    contentToolCallId?: string;
-    needsContentReplay?: boolean;
-  },
-): void {
-  readFileState.set(createReadFileStateKey(filePath, 1, undefined), {
-    path: filePath,
-    content,
-    offset: undefined,
-    limit: undefined,
-    isPartialView: metadata.isPartialView ?? false,
-    readAt: metadata.readAt,
-    sourceTool: metadata.sourceTool,
-    needsContentReplay: metadata.needsContentReplay,
-    ...(metadata.contentToolCallId ? { contentToolCallId: metadata.contentToolCallId } : {}),
-    revisionId: metadata.revisionId,
-    mtimeMs: metadata.mtimeMs,
-    sizeBytes: metadata.sizeBytes ?? Buffer.byteLength(content, "utf8"),
-  });
 }
 
 interface HistoricalReadWindow {

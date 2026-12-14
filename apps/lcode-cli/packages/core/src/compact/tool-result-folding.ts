@@ -11,7 +11,7 @@ const MAX_PREVIEW_CHARACTERS = 1_000;
 const MAX_INDEX_ENTRIES = 2_048;
 const MAX_INPUT_CHARACTERS = 16_384;
 type IndexedCall = { input: unknown; name: string; epoch: number };
-const READ_ONLY_TOOLS = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch"]);
+const READ_ONLY_TOOLS = new Set(["Read", "Outline", "Grep", "Glob", "WebFetch", "WebSearch"]);
 
 function parseStructured(content: string): unknown {
   if (content.length > MAX_JSON_CHARACTERS || !/^\s*[[{]/u.test(content)) return undefined;

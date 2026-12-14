@@ -163,3 +163,53 @@ test("CodeAssist stream converts text/tools/usage and does not swallow errors", 
   const denied = new Response("denied", { status: 429 });
   assert.equal(codeAssistResponse(denied, "gemini-test", true), denied);
 });
+
+test("prepareResponses keeps prompt_cache_key stable across turn overlays for the same Host session scope", () => {
+  const turn1 = prepareResponses(
+    {
+      model: "gpt-test",
+      instructions: "Follow the user",
+      input: [
+        { role: "developer", content: "sys" },
+        {
+          role: "user",
+          content: "<system-reminder>\nProject memory recall:\nA\n</system-reminder>",
+        },
+        { role: "user", content: "Hello" },
+      ],
+    },
+    "codex",
+    "",
+    '["workspace-a",null,"sess-1"]',
+  );
+  const turn2 = prepareResponses(
+    {
+      model: "gpt-test",
+      instructions: "Follow the user",
+      input: [
+        { role: "developer", content: "sys" },
+        { role: "user", content: "Hello" },
+        { role: "assistant", content: "Hi" },
+        { role: "user", content: "Next turn" },
+      ],
+    },
+    "codex",
+    "",
+    '["workspace-a",null,"sess-1"]',
+  );
+  const otherSession = prepareResponses(
+    {
+      model: "gpt-test",
+      instructions: "Follow the user",
+      input: [
+        { role: "developer", content: "sys" },
+        { role: "user", content: "Hello" },
+      ],
+    },
+    "codex",
+    "",
+    '["workspace-a",null,"sess-2"]',
+  );
+  assert.equal(turn1.prompt_cache_key, turn2.prompt_cache_key);
+  assert.notEqual(turn1.prompt_cache_key, otherSession.prompt_cache_key);
+});

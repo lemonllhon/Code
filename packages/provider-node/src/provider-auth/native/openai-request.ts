@@ -2,7 +2,12 @@ import { digest, list, record, text, type Json } from "./common.js";
 import { prepareToolSchemas } from "./tool-schema.js";
 type OpenAIChannel = "codex" | "chatgpt-api";
 const CODEX_SPEED_TIERS = new Set(["fast", "priority", "ultrafast", "flex"]);
-export function prepareResponses(incoming: Json, channel: OpenAIChannel, instructions = ""): Json {
+export function prepareResponses(
+  incoming: Json,
+  channel: OpenAIChannel,
+  instructions = "",
+  requestSessionKey?: string,
+): Json {
   const body = structuredClone(incoming);
   const dropped = [
     "max_output_tokens",
@@ -55,18 +60,23 @@ export function prepareResponses(incoming: Json, channel: OpenAIChannel, instruc
   body.input = input;
   body.store = false;
   body.stream = true;
-  body.prompt_cache_key ??= digest(
-    JSON.stringify([
-      ownInstructions,
-      input.slice(
-        0,
-        Math.max(
-          0,
-          input.findIndex((item) => item.role === "user"),
-        ) + 1,
-      ),
-    ]),
-  );
+  // 根因：仅按首条 user 消息计算 prompt_cache_key 会在跨轮剥离/注入瞬态召回或发生压缩后漂移，且同工作区静态前缀易跨会话碰撞。
+  // 修复依据：存在 Host 作用域 requestSessionKey 时优先派生稳定会话级哈希，缺省时回退原内容指纹以兼容独立调用。
+  const scopedSessionKey = text(requestSessionKey).trim();
+  body.prompt_cache_key ??= scopedSessionKey
+    ? digest(JSON.stringify([channel, scopedSessionKey]))
+    : digest(
+        JSON.stringify([
+          ownInstructions,
+          input.slice(
+            0,
+            Math.max(
+              0,
+              input.findIndex((item) => item.role === "user"),
+            ) + 1,
+          ),
+        ]),
+      );
   if (channel === "codex") {
     // 官方 fast 与 priority 都是有效加速参数；旧白名单漏掉 fast，导致选了快速却按默认处理。
     if (!CODEX_SPEED_TIERS.has(text(body.service_tier))) delete body.service_tier;

@@ -329,6 +329,7 @@ export class OpenAIAuthDriver implements AuthDriver {
       incoming,
       this.channel,
       text(record(grant.modelInstructions)[text(incoming.model)]),
+      context.requestSessionKey,
     );
     const send = async (auth: AuthGrant) => {
       const headers = await this.headers(auth);

@@ -175,9 +175,9 @@ export class ProviderAccountTransport {
                 rejectInvalidModelRequest(res, 413, "OAuth model request exceeds 32 MiB.");
                 return;
               }
-              parts.push(Buffer.from(chunk));
+              parts.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
             }
-            const body = Buffer.concat(parts);
+            const body = parts.length === 1 ? parts[0]! : Buffer.concat(parts, size);
             let payload: unknown;
             try {
               payload = JSON.parse(body.toString("utf8"));

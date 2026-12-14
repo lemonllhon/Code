@@ -22,14 +22,15 @@ export function toolResultFacts(
   structured: unknown,
   toolName?: string,
 ): string | undefined {
-  if (!["Bash", "Grep", "Glob", "WebSearch"].includes(toolName ?? "")) return undefined;
+  if (!["Bash", "BashBatch", "Grep", "Glob", "WebSearch"].includes(toolName ?? ""))
+    return undefined;
   const facts: string[] = [];
   const add = (value: unknown) => {
     if (typeof value !== "string" || facts.length >= MAX_FACTS) return;
     const text = value.trim().slice(0, MAX_FACT_CHARACTERS);
     if (text && !facts.includes(text)) facts.push(text);
   };
-  const search = toolName !== "Bash";
+  const search = toolName !== "Bash" && toolName !== "BashBatch";
   const record =
     structured && !Array.isArray(structured) && typeof structured === "object"
       ? (structured as Record<string, unknown>)

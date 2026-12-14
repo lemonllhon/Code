@@ -11,6 +11,7 @@ import type {
 import type { SqliteStoreAccess } from "./store-access.js";
 import * as sessionInputRepository from "./repositories/session-inputs.js";
 import * as permissionFullAccessRepository from "./repositories/permission-full-access.js";
+import * as sessionEntryRepository from "./repositories/session-entries.js";
 
 // Admission 的持久事实仍写入同一连接；这里只拆分方法，不复制状态或队列。
 export const sessionInputMethods = {
@@ -98,5 +99,13 @@ export const sessionInputMethods = {
     id: string,
   ): Promise<SessionInputRecord | null> {
     return sessionInputRepository.getSessionInputById(this.db, id);
+  },
+
+  async deleteSessionEntry(
+    this: SqliteStoreAccess,
+    input: { id: string; sessionID: SessionId },
+  ): Promise<void> {
+    this.throwBeforeWrite();
+    return sessionEntryRepository.deleteSessionEntry(this.db, input);
   },
 };

@@ -1,8 +1,9 @@
 import { ReadOutputSchema } from "@lcode/contracts";
-import { createReadFileStateKey } from "./read-file-state.js";
+import { computeNormalizedContentSha256, createReadFileStateKey } from "./read-file-state.js";
 import type { ReadFileStateEntry, ReadFileStateMap } from "./types.js";
 
 export const READ_FILE_STATE_METADATA_SCHEMA_VERSION = 1;
+export const PERSISTED_WRITE_EDIT_INLINE_CONTENT_LIMIT_BYTES = 16_384;
 export type PersistedReadFileStateTool = "Read" | "Write" | "Edit";
 
 export interface PersistedReadFileStateMetadata {
@@ -10,6 +11,7 @@ export interface PersistedReadFileStateMetadata {
   tool: PersistedReadFileStateTool;
   path: string;
   content: string;
+  normalizedContentSha256?: string;
   offset?: number;
   limit?: number;
   workspaceKey?: string;
@@ -73,11 +75,27 @@ export function createReadFileStateMetadataFromEntry(input: {
     return undefined;
   }
 
+  // 根因：Edit / Write 此前每次写入都把整份数百 KB 文件全文重复落入 SQLite part.state.metadata.readFileState，
+  // 几十次编辑即可累积上千万字节冗余 JSON，拖慢冷恢复读取与反序列化。
+  // 修复依据：对超 16 KiB 的全量窗口 Edit / Write 仅持久化归一化正文 SHA-256 与 revision/mtime/size 元数据，
+  // 内存中 ReadFileStateEntry 仍保留原文，冷恢复后由 hasReadStateChanged 按 SHA-256 精确校验写前新鲜度。
+  const isFullWindowWriteOrEdit =
+    (input.toolName === "Edit" || input.toolName === "Write") &&
+    (entry.offset ?? 1) <= 1 &&
+    entry.limit === undefined;
+  const slimmedDigest =
+    isFullWindowWriteOrEdit &&
+    (entry.normalizedContentSha256 !== undefined ||
+      Buffer.byteLength(entry.content, "utf8") > PERSISTED_WRITE_EDIT_INLINE_CONTENT_LIMIT_BYTES)
+      ? (entry.normalizedContentSha256 ?? computeNormalizedContentSha256(entry.content))
+      : undefined;
+
   return {
     schemaVersion: READ_FILE_STATE_METADATA_SCHEMA_VERSION,
     tool: input.toolName,
     path: entry.path,
-    content: entry.content,
+    content: slimmedDigest ? "" : entry.content,
+    ...(slimmedDigest ? { normalizedContentSha256: slimmedDigest } : {}),
     ...(entry.offset === undefined ? {} : { offset: entry.offset }),
     ...(entry.limit === undefined ? {} : { limit: entry.limit }),
     ...(entry.contentToolCallId ? { contentToolCallId: entry.contentToolCallId } : {}),
@@ -124,6 +142,7 @@ export function parseReadFileStateMetadata(
   }
   const offset = numberField(readState, "offset");
   const limit = numberField(readState, "limit");
+  const normalizedContentSha256 = stringField(readState, "normalizedContentSha256");
 
   return {
     schemaVersion: READ_FILE_STATE_METADATA_SCHEMA_VERSION,
@@ -133,6 +152,7 @@ export function parseReadFileStateMetadata(
     needsContentReplay: booleanField(readState, "needsContentReplay"),
     path,
     content,
+    ...(normalizedContentSha256 ? { normalizedContentSha256 } : {}),
     ...(offset === undefined ? {} : { offset }),
     ...(limit === undefined ? {} : { limit }),
     isPartialView,

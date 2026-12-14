@@ -55,6 +55,16 @@ export function saveSessionEntry(db: DatabaseSync, input: SessionEntryInfo): voi
   }
 }
 
+export function deleteSessionEntry(
+  db: DatabaseSync,
+  input: { id: string; sessionID: SessionId },
+): void {
+  db.prepare(`delete from session_entry where session_id = ? and id = ?`).run(
+    input.sessionID,
+    input.id,
+  );
+}
+
 export function sessionEntries(
   db: DatabaseSync,
   input: { sessionID: SessionId; type?: SessionEntryType | string; limit?: number },

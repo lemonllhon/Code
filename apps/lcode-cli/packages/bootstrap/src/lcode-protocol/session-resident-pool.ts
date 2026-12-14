@@ -7,55 +7,16 @@
 const DEFAULT_SESSION_RESIDENT_TARGET_COUNT = 8;
 export const DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT = 16;
 const DEFAULT_SESSION_RESIDENT_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
+export const DEFAULT_SESSION_RESIDENT_LOW_WATER_IDLE_TIMEOUT_MS = 60 * 60 * 1_000;
 
-export type SessionDeactivationReason = "high_water_lru" | "idle_timeout";
-
-export interface SessionDeactivationDecision {
-  highWaterCount: number;
-  idleMs: number;
-  idleTimeoutMs: number;
-  reason: SessionDeactivationReason;
-  residentCountBefore: number;
-  targetCount: number;
-}
-
-export interface SessionResidencyFacts {
-  /** 只作同步身份比较，不持久化、不发往客户端。 */
-  instance?: object;
-  persisted: boolean;
-  /** 连接已关闭且当前零订阅的未晋升 deferred 草稿，允许跳过 TTL 立即回收。 */
-  abandonedDraft?: boolean;
-  hasResidencyBlockingWork: boolean;
-  hasPendingInteractions: boolean;
-  hasQueuedCommands: boolean;
-  hasSubscribers: boolean;
-  hasLegacySubscriber: boolean;
-  lastActivityAt: number;
-}
-
-export interface SessionResidentPoolHost {
-  listSessionIds(): string[];
-  readResidencyFacts(sessionId: string): SessionResidencyFacts | null;
-  /**
-   * 首个同步执行片必须把 session 从 resident registry 摘除；返回 Promise 只等待
-   * app.close 等异步收尾。
-   */
-  deactivate(
-    sessionId: string,
-    expected: SessionResidencyFacts,
-  ): { status: "blocked" } | { status: "started"; completion: Promise<void> };
-  onBlocked?(sessionId: string, decision: SessionDeactivationDecision): void;
-  onDeactivated?(sessionId: string, decision: SessionDeactivationDecision): void;
-  onError?(sessionId: string, error: unknown, decision: SessionDeactivationDecision): void;
-}
-
-export interface SessionResidentPoolOptions {
-  highWaterCount?: number;
-  idleTimeoutMs?: number;
-  now?: () => number;
-  targetCount?: number;
-  onDeactivationSettled?: () => void;
-}
+export type * from "./session-resident-pool-types.js";
+import type {
+  SessionDeactivationDecision,
+  SessionDeactivationReason,
+  SessionResidencyFacts,
+  SessionResidentPoolHost,
+  SessionResidentPoolOptions,
+} from "./session-resident-pool-types.js";
 
 interface ResidencyCandidate {
   abandonedDraft: boolean;
@@ -68,6 +29,7 @@ interface ResidencyCandidate {
 export class SessionResidentPool {
   private readonly highWaterCount: number;
   private readonly idleTimeoutMs: number;
+  private readonly lowWaterIdleTimeoutMs: number;
   private readonly now: () => number;
   private readonly targetCount: number;
   private readonly eligibleSinceAt = new Map<string, number>();
@@ -84,6 +46,13 @@ export class SessionResidentPool {
     const targetCount = options.targetCount ?? DEFAULT_SESSION_RESIDENT_TARGET_COUNT;
     const highWaterCount = options.highWaterCount ?? DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT;
     const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_SESSION_RESIDENT_IDLE_TIMEOUT_MS;
+    // 根因：常驻数未超过 targetCount(8) 时仍按 10 分钟一刀切淘汰已持久化会话，导致用户阅读代码或短暂切换标签后再次发送必走冷恢复。
+    // 修复依据：低水位下为已持久化会话提供 60 分钟保活窗口，超 targetCount 后平滑退回 10 分钟常规 TTL。
+    const lowWaterIdleTimeoutMs =
+      options.lowWaterIdleTimeoutMs ??
+      (options.idleTimeoutMs !== undefined
+        ? idleTimeoutMs
+        : DEFAULT_SESSION_RESIDENT_LOW_WATER_IDLE_TIMEOUT_MS);
     if (!Number.isInteger(targetCount) || targetCount < 0)
       throw new RangeError("session resident targetCount must be a non-negative integer");
     if (!Number.isInteger(highWaterCount) || highWaterCount < targetCount)
@@ -92,9 +61,14 @@ export class SessionResidentPool {
       );
     if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs < 0)
       throw new RangeError("session resident idleTimeoutMs must be a non-negative number");
+    if (!Number.isFinite(lowWaterIdleTimeoutMs) || lowWaterIdleTimeoutMs < idleTimeoutMs)
+      throw new RangeError(
+        "session resident lowWaterIdleTimeoutMs must be greater than or equal to idleTimeoutMs",
+      );
     this.targetCount = targetCount;
     this.highWaterCount = highWaterCount;
     this.idleTimeoutMs = idleTimeoutMs;
+    this.lowWaterIdleTimeoutMs = lowWaterIdleTimeoutMs;
     this.now = options.now ?? Date.now;
   }
 
@@ -158,12 +132,14 @@ export class SessionResidentPool {
       const initialResidentIds = this.host.listSessionIds();
       this.pruneMetadata(new Set(initialResidentIds));
       const initialCandidates = this.readCandidates(initialResidentIds, observedAt, false);
+      let residentCount = initialResidentIds.length;
+      const minTimeoutMs = Math.min(this.idleTimeoutMs, this.lowWaterIdleTimeoutMs);
       const expiredCandidates = initialCandidates
         .filter(
           (candidate) =>
             candidate.abandonedDraft ||
             (Boolean(options?.workspaceIdleProbe) && candidate.persisted) ||
-            observedAt - candidate.eligibleSinceAt >= this.idleTimeoutMs,
+            observedAt - candidate.eligibleSinceAt >= minTimeoutMs,
         )
         .sort(
           (left, right) =>
@@ -172,7 +148,6 @@ export class SessionResidentPool {
             left.sessionId.localeCompare(right.sessionId),
         );
 
-      let residentCount = initialResidentIds.length;
       for (const candidate of expiredCandidates) {
         if (this.activeOperationCount > allowedActiveOperations) break;
         // 候选收集后可能重新订阅或启动后台任务，TTL 到期也不能绕过
@@ -186,15 +161,20 @@ export class SessionResidentPool {
         const immediate =
           freshFacts.abandonedDraft === true ||
           (Boolean(options?.workspaceIdleProbe) && freshFacts.persisted);
+        const effectiveTimeoutMs =
+          freshFacts.persisted && residentCount <= this.targetCount
+            ? this.lowWaterIdleTimeoutMs
+            : this.idleTimeoutMs;
         if (
           eligibleSinceAt === undefined ||
-          (!immediate && observedAt - eligibleSinceAt < this.idleTimeoutMs)
+          (!immediate && observedAt - eligibleSinceAt < effectiveTimeoutMs)
         )
           continue;
         const decision = this.createDecision(
           "idle_timeout",
           residentCount,
           observedAt - eligibleSinceAt,
+          effectiveTimeoutMs,
         );
         if (this.executeDeactivation(candidate.sessionId, decision)) residentCount -= 1;
       }
@@ -326,11 +306,12 @@ export class SessionResidentPool {
     reason: SessionDeactivationReason,
     residentCountBefore: number,
     idleMs: number,
+    idleTimeoutMs = this.idleTimeoutMs,
   ): SessionDeactivationDecision {
     return {
       highWaterCount: this.highWaterCount,
       idleMs: Math.max(0, idleMs),
-      idleTimeoutMs: this.idleTimeoutMs,
+      idleTimeoutMs,
       reason,
       residentCountBefore,
       targetCount: this.targetCount,

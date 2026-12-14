@@ -12,7 +12,7 @@ import { DEFAULT_MCP_TIMEOUT_MS } from "./adapter-types.js";
 import { connectionKey } from "./pool-identity.js";
 import { createMcpDeadline, remainingMcpDeadlineMs, waitWithinMcpDeadline } from "./timeout.js";
 
-const CATALOG_MAX_AGE_MS = 5 * 60_000;
+const DEFAULT_CATALOG_MAX_AGE_MS = 5 * 60_000;
 const CATALOG_LIMIT = 128;
 
 interface CatalogConnection {
@@ -28,7 +28,15 @@ export function startupCatalogKey(
   leaseId: string,
   serverName: string,
 ): string | undefined {
-  if (config.enabled === false || config.startupReadiness !== "catalog") return undefined;
+  if (config.enabled === false) return undefined;
+  // 根因：默认可选 MCP 服务未显式写 startupReadiness="catalog" 时无法跨会话/空闲重连复用已验证工具目录，
+  // 导致每次新会话或空闲断连后首轮都必须串行阻塞等待完整握手与 listTools。
+  // 修复依据：非 required 且未强制声明 startupReadiness="connection" 的常规服务自动允许复用同身份已验证目录，
+  // 实际调用工具时仍由 callMcpPoolTool 等待底层连接或重验完成。
+  const allowsStartupCatalog =
+    config.startupReadiness === "catalog" ||
+    (!config.required && config.startupReadiness !== "connection" && !config.onDemandTools);
+  if (!allowsStartupCatalog) return undefined;
   const identity = connectionKey({
     config,
     connectOptions,
@@ -39,7 +47,7 @@ export function startupCatalogKey(
   return createHash("sha256").update(identity).digest("hex");
 }
 
-export function createMcpStartupCatalog() {
+export function createMcpStartupCatalog(maxAgeMs = DEFAULT_CATALOG_MAX_AGE_MS) {
   const catalogs = new Map<string, { tools: McpToolDescriptor[]; expiresAt: number }>();
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let scheduledAt = Infinity;
@@ -59,7 +67,7 @@ export function createMcpStartupCatalog() {
         else next = Math.min(next, entry.expiresAt);
       }
       scheduleExpiry(next);
-    }, Math.min(CATALOG_MAX_AGE_MS, Math.max(0, expiresAt - Date.now())));
+    }, Math.min(maxAgeMs, Math.max(0, expiresAt - Date.now())));
     expiryTimer.unref();
   }
 
@@ -69,7 +77,7 @@ export function createMcpStartupCatalog() {
       if (!key) return;
       const connecting = entry.connecting;
       if ((await connecting).status !== "connected") return;
-      const expiresAt = Date.now() + CATALOG_MAX_AGE_MS;
+      const expiresAt = Date.now() + maxAgeMs;
       const tools = await entry.adapter.listTools();
       if (!isCurrent() || entry.connecting !== connecting) return;
       if ((catalogs.get(key)?.expiresAt ?? 0) > expiresAt) return;

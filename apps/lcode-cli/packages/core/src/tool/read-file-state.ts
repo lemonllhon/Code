@@ -2,6 +2,7 @@
 // Read File State Helpers
 // ============================================================
 
+import { createHash } from "node:crypto";
 import { platform as currentPlatform } from "node:process";
 import type { FileSystemReadTextResult } from "@lcode/contracts";
 import { normalizeLineEndings } from "./edit-matchers.js";
@@ -97,12 +98,19 @@ export function normalizeReadFileStateMtimeMs(mtimeMs: number | undefined): numb
   return Math.floor(mtimeMs);
 }
 
+export function computeNormalizedContentSha256(content: string): string {
+  return createHash("sha256").update(normalizeLineEndings(content), "utf8").digest("hex");
+}
+
 export function hasReadStateChanged(
   lastRead: ReadFileStateEntry,
   currentRead: FileSystemReadTextResult,
   editTarget?: string,
 ): boolean {
   if ((lastRead.offset ?? 1) <= 1 && lastRead.limit === undefined) {
+    if (lastRead.normalizedContentSha256 && lastRead.content.length === 0) {
+      return computeNormalizedContentSha256(currentRead.content) !== lastRead.normalizedContentSha256;
+    }
     return normalizeLineEndings(lastRead.content) !== normalizeLineEndings(currentRead.content);
   }
   // 大小、时间戳不能证明等长内容未变。全量替换必须有可比较的版本；

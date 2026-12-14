@@ -40,3 +40,67 @@ test("required startup fails before registration and a subsequent attempt may us
   assert.equal(runtime.mcpToolsRegistered, true);
   assert.equal(attempts, 2);
 });
+
+test("optional slow MCP startup yields after softDeadlineMs and registers tools on the next boundary once ready", async () => {
+  const { promise: startupGate, resolve: finishStartup } =
+    Promise.withResolvers<McpConnectionSnapshot>();
+  const registeredTools: string[] = [];
+  const runtime = {
+    config: {
+      mcp: {
+        servers: {
+          slowOptional: { type: "http", url: "https://mcp.example.test/slow" },
+        },
+      },
+    },
+    mcpPort: {
+      callTool: async () => ({ content: [] }),
+    },
+    registry: {
+      get: () => undefined,
+      register: (entry: { metadata: { name: string } }) => {
+        registeredTools.push(entry.metadata.name);
+      },
+      unregister: () => false,
+      list: () => [],
+    },
+    invalidateToolCache() {},
+    mcpInitialized: true,
+    mcpToolsRegistered: false,
+    mcpStartupPromise: startupGate,
+    startMcpStartup() {
+      return this.mcpStartupPromise;
+    },
+  };
+
+  // First turn hits softDeadlineMs=15ms while optional server is still connecting: returns without blocking
+  await initializeMcp.call(runtime as unknown as AgentRuntimeInternal, {} as TraceContext, {
+    softDeadlineMs: 15,
+  });
+  assert.equal(runtime.mcpToolsRegistered, false);
+  assert.deepEqual(registeredTools, []);
+
+  // Background startup finishes; next step/turn registers tools immediately
+  finishStartup({
+    statuses: {
+      slowOptional: {
+        status: "connected",
+        transport: "http",
+        toolCount: 1,
+        updatedAt: new Date(0).toISOString(),
+      },
+    },
+    tools: [
+      {
+        serverName: "slowOptional",
+        toolName: "ping",
+        inputSchema: { type: "object" },
+      },
+    ],
+  });
+  await initializeMcp.call(runtime as unknown as AgentRuntimeInternal, {} as TraceContext, {
+    softDeadlineMs: 15,
+  });
+  assert.equal(runtime.mcpToolsRegistered, true);
+  assert.equal(registeredTools.length, 1);
+});
