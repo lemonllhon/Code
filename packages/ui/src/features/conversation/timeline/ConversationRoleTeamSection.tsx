@@ -231,7 +231,10 @@ export function ConversationRoleTeamSection({
         </div>
 
         <CollapsibleContent>
-          <div className="lcode-panel-scroll max-h-60 min-h-0 space-y-1.5 overflow-x-hidden overflow-y-auto px-1 pb-1">
+          <div
+            data-status-section-scroll="roles"
+            className="lcode-panel-scroll max-h-60 min-h-0 space-y-1.5 overflow-x-hidden overflow-y-auto px-1 pb-1"
+          >
             {displayRoles.length > 0 ? (
               <>
                 <DndContext

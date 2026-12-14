@@ -29,6 +29,7 @@ import {
 } from "./turn-stop.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { recordModelHistoryRound } from "./turn-loop-state.js";
+import { applyLocalTerminalToolSuppression } from "./turn-budget-wrapup.js";
 import { recordMainTurnCacheHitUsage, recordMainTurnModelUsage } from "./turn-model-step-usage.js";
 import {
   appendIncompleteEmptyContinuation,
@@ -79,23 +80,13 @@ export async function commitModelStepResult(
     this.messageHistory.setCacheHit(result.usage.cacheReadTokens);
   }
 
-  let toolCalls = this.extractToolCallsFromResult(result);
-  const providerToolCallCount = toolCalls.length;
-  const localTerminalResponse = state.automationCreateLimitReached === true;
-  if (state.automationCreateLimitReached && toolCalls.length > 0) {
-    // 即使 provider 在 tools=[] 后仍幻觉出工具调用，也不能重新进入执行器；
-    // 上限命中后的当前用户 turn 已经是纯文本终止边界。
-    this.logger?.warn("Ignored tool calls after automation create limit was reached", {
-      event: "automation.create_limit.tool_calls_ignored",
-      module: "core.runtime",
-      status: "completed",
-      toolCallCount: toolCalls.length,
-    });
-    toolCalls = [];
-    state.modelResponse = buildAutomationCreateLimitFallback(state.input);
-  } else if (state.automationCreateLimitReached && state.modelResponse.trim().length === 0) {
-    state.modelResponse = buildAutomationCreateLimitFallback(state.input);
-  }
+  const extractedToolCalls = this.extractToolCallsFromResult(result);
+  const providerToolCallCount = extractedToolCalls.length;
+  const { localTerminalResponse, toolCalls } = applyLocalTerminalToolSuppression(
+    this,
+    state,
+    extractedToolCalls,
+  );
   const usage = result.usage ?? {};
   const responseLength = state.modelResponse.length;
   const rawFinishReason = readRawFinishReason(result.providerMetadata);
@@ -386,11 +377,4 @@ export async function commitModelStepResult(
     streamedToolResults,
   });
   return toolStepResult;
-}
-
-function buildAutomationCreateLimitFallback(input: string): string {
-  if (/\p{Script=Han}/u.test(input)) {
-    return "定时任务已达到 20 个上限，本次未创建。请前往“自动化”手动删除一个已有任务后重试。";
-  }
-  return "The limit of 20 scheduled tasks has been reached, so no task was created. Manually delete an existing task on the Automations page, then try again.";
 }

@@ -113,6 +113,11 @@ sequenceDiagram
   - 当存在专业角色且 `autoRoleDelegation === false`：注入单智能体模式提示（除非用户显式 `@角色名` 或明确要求多智能体，否则不主动委派）。
   - 当无任何非内置专业角色启用且 `autoRoleDelegation === true`：不注入 overlay，保持零额外 Token 开销。
 - 正在运行中的轮次与已启动的工作流 Actor 保持其启动时冻结的快照，不被热改撕裂。
+- **子智能体 `maxTurns` 预算硬收口**：当运行时显式配置了正整数 `maxTurns`（如内置 10 角色与 `Explore`）时，在最后一个允许的模型步（`state.modelStepCount >= maxTurns - 1`）自动切换为收口模式（`maxTurnsWrapUpActive`）：注入 turn-local `turn_budget_wrapup` 提示并下架工具表（`tools = []`），要求立即基于已收集证据输出最终结论；即便模型仍幻觉出工具调用也会被丢弃并终止循环，彻底杜绝子智能体无限轮次空转（主会话未设置 `maxTurns` 时不受限）。
+- **并发子智能体读写准入防饿死（`createWorkflowToolOperationAdmission`）**：
+  - 精确路径文件写操作（`Edit` / `Write`）继续与同路径读写及未知路径写操作互斥；
+  - 排队中的未知路径写操作（`Bash`）继续等待在途读操作完成并短暂阻止新读者插队（防止写饿死）；
+  - 一旦未知路径写操作（如 `tester` 执行数分钟的测试/构建 `Bash`）进入**运行中（active）**，并发写操作仍继续排在其后，但并发只读查证（`Read`、`Grep`、`Glob`、`Outline`、`LSP`、只读 `Bash`）不再被其长期卡死，保障多角色真实并行效率。
 
 ### 3.4 右上角状态面板替换 `待办`（`ConversationStatusPanel`）与正文执行卡完成态兜底
 
@@ -166,9 +171,15 @@ sequenceDiagram
 
 - `pnpm typecheck`：通过（`apps/lcode-cli` 24/24 包 + 根工作区 18 个 `tsc -b` 工程全部 0 错误）。
 - `pnpm verify:pre-push`：通过（`verify:release-inputs --source=HEAD`、`scripts/desktop-agent-sync.test.mjs` 8/8、`verify:gates` 0 新增告警、`pnpm lint` 0 警告 0 错误、`pnpm architecture:check --changed` `violations: 0, baseline: 0, new: 0`）。
-- `pnpm fmt:check`：通过。
+- `pnpm fmt:check` 与 CLI `oxfmt --check`：通过。
 - 单元测试（全部通过）：
   - Services（2/2）：`roleBundleTransfer.test.ts`、`subagentSpeed.test.ts`
   - UI Timeline & Settings（27/27）：`ConversationRoleTeamSection.test.ts`（含活跃角色统计/置顶、鼠标拖拽重排顺序、`resolveSubagentsCategoryTabs`、`roleExportImportCodec`、中英文文案检查、`useSubagentsContextStore` 宿主机桶隔离与回滚）、`ConversationStatusPanel.mount.test.mjs`、`conversationStatusPanelModel.workflowActivity.test.ts`、`conversationLayout.test.ts`、`agentCapabilitiesRemediation.test.ts`、`mcpSettingsShared.test.ts`
-  - CLI Core & Bootstrap（前序提交回归 47/47）：`apps/lcode-cli/packages/core/src/subagent/*.test.ts`、`subagents.role-roster.test.ts`、`subagent-capabilities.test.ts`、`subagent-speed.test.ts`、`subagent-workspace.test.ts`、`subagent-hydration-seed.test.ts`、`subagent-wave-projection.test.ts`
-- 未执行项：桌面 Electron / 独立 Chromium 交互 E2E（本次未启动图形化浏览器进程，已完成静态挂载契约、状态模型、分类选项卡纯函数、导入导出编解码与服务单测验证）。
+  - CLI Core & Bootstrap：
+    - 本轮新增与直接受影响回归（17/17）：`turn-max-turns.test.ts`（验证 `maxTurns` 硬收敛、`tools=[]` 收口、幻觉工具调用拦截与正常收口文本保留）、`workflow-tool-operation-admission.test.ts`（验证在途未知路径 `Bash` 不再阻塞并发只读工具且仍串行写写冲突）、`turn-incomplete-empty-continuation.test.ts`、`role-roster-overlay.test.ts`、`subagents.role-roster.test.ts`
+    - 前序提交回归（47/47）：`apps/lcode-cli/packages/core/src/subagent/*.test.ts`、`subagent-capabilities.test.ts`、`subagent-speed.test.ts`、`subagent-workspace.test.ts`、`subagent-hydration-seed.test.ts`、`subagent-wave-projection.test.ts`
+- 独立 Chromium 交互 E2E（11/11 通过）：
+  - `packages/web/test/conversation-status-panel-empty.test.mjs`（角色面板在非 Git 工作区的可见性与滚动条 CSS 变量）
+  - `packages/web/test/git-session-refresh.test.mjs`（Git 提交刷新时角色面板与节点身份保持）
+  - `packages/web/test/subagent-speed.test.mjs`（内置/自定义/工作流职责分类标签切换与新建/编辑弹框流程）
+- 未执行项：桌面 Electron 完整安装包手工回归（本次已在真实独立 Chromium 浏览器完成 Web 交互 E2E 验证）。

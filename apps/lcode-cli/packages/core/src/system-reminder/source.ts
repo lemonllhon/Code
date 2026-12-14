@@ -53,6 +53,7 @@ const SYSTEM_REMINDER_PER_REQUEST_SOURCES = [
   "prompt_attachment",
   "project_directory_rules",
   "role_team_roster",
+  "turn_budget_wrapup",
   "diagnostics",
 ] as const;
 
@@ -178,6 +179,7 @@ const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape>
     "sr.project_directory_rules",
   ),
   role_team_roster: descriptor("current_turn", "runtime_local", true, "sr.role_team_roster"),
+  turn_budget_wrapup: descriptor("current_turn", "runtime_local", true, "sr.turn_budget_wrapup"),
 };
 
 export const SYSTEM_REMINDER_SOURCES = Object.freeze([

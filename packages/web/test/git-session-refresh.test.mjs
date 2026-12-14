@@ -47,10 +47,9 @@ test("Git 提交刷新不使会话目录与子智能体查看反复卸载", { ti
           await page.getByRole("dialog", { name: english ? "Git Graph" : "Git 图谱" }).waitFor();
           assert.equal((await api("metrics")).graphWorkspacePath, expectedPath);
           await page.keyboard.press("Escape");
-          await status.getByText(english ? "To-dos" : "待办", { exact: true }).waitFor();
-          await status.getByText("2/4", { exact: true }).waitFor();
-          const note = status.getByTestId("todo-execution-ended");
-          assert.match(await note.textContent(), english ? /2.*to-dos/ : /2.*待办/);
+          const rolesSection = status.locator('[data-status-section="roles"]');
+          await rolesSection.getByText(english ? "Roles" : "角色", { exact: true }).waitFor();
+          await rolesSection.getByTestId("status-panel-role-reviewer").waitFor();
           const agentSection = status.locator('[data-status-section="agent"]');
           await agentSection.locator('[data-slot="collapsible-trigger"]').click();
           await agentSection.getByRole("button", { name: english ? /Ended/ : /已结束/ }).click();
@@ -66,6 +65,7 @@ test("Git 提交刷新不使会话目录与子智能体查看反复卸载", { ti
           await page.evaluate(() => {
             window.__keptDirectory = document.querySelector('[data-testid="directory"]');
             window.__keptAgentSection = document.querySelector('[data-status-section="agent"]');
+            window.__keptRolesSection = document.querySelector('[data-status-section="roles"]');
           });
           await api("commit");
           await page.waitForFunction(
@@ -87,7 +87,9 @@ test("Git 提交刷新不使会话目录与子智能体查看反复卸载", { ti
               () =>
                 window.__keptDirectory === document.querySelector('[data-testid="directory"]') &&
                 window.__keptAgentSection ===
-                  document.querySelector('[data-status-section="agent"]'),
+                  document.querySelector('[data-status-section="agent"]') &&
+                window.__keptRolesSection ===
+                  document.querySelector('[data-status-section="roles"]'),
             ),
             true,
           );
@@ -97,12 +99,6 @@ test("Git 提交刷新不使会话目录与子智能体查看反复卸载", { ti
             .getByTestId("child-transcript")
             .getByText("child-2: Provider returned a server error.", { exact: true })
             .waitFor();
-          for (const phase of ["running", "completedInterrupted", "error", "completedSuccess"]) {
-            await api("phase", phase);
-            if (phase === "running") await note.waitFor({ state: "detached" });
-            else await note.waitFor();
-            await status.getByText("2/4", { exact: true }).waitFor();
-          }
           await api("historyOnly");
           await agentSection.getByRole("button", { name: english ? /Ended/ : /已结束/ }).waitFor();
           await api("collapse");

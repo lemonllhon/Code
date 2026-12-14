@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IBroadcastService } from "@lcode/services";
-import type { SessionPhase } from "@lcode/shared/lcode-protocol-v4";
+import type { AgentSummary } from "@lcode/shared";
 import { useWorkspaceGitState } from "@/features/git/hooks/useWorkspaceGitState.js";
 import { ServiceProvider } from "@/shared/hooks/useServices.js";
 import { PlatformProvider } from "@/shared/hooks/usePlatform.js";
@@ -14,7 +14,7 @@ import { ConversationStatusPanel } from "@/features/conversation/timeline/Conver
 import { SubagentDirectorySidePane } from "@/features/app-shell/side-pane/SubagentDirectorySidePane.js";
 import { SubagentSessionSidePane } from "@/features/app-shell/side-pane/SubagentSessionSidePane.js";
 import type { SubagentDirectorySidePaneTab } from "@/features/app-shell/model/workspaceSidePane.js";
-import { fixture, origin, services, metrics, plan } from "./git-session-refresh-runtime.js";
+import { fixture, origin, services, metrics } from "./git-session-refresh-runtime.js";
 import { RemoteExecutionFixture } from "./git-session-refresh-remote.js";
 import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
@@ -48,11 +48,38 @@ function Directory({ onOpen }: { onOpen: (child: string) => void }) {
     />
   );
 }
+const FIXTURE_ROLE_AGENTS: AgentSummary[] = [
+  {
+    id: "built-in:built-in:reviewer",
+    name: "reviewer",
+    description: "代码审查专家",
+    systemPrompt: "只读审查",
+    color: "orange",
+    disallowedTools: ["Edit", "Write", "NotebookEdit"],
+    path: "built-in:reviewer",
+    scope: "built-in",
+    source: "built-in",
+    enabled: true,
+    readOnly: true,
+  },
+  {
+    id: "built-in:built-in:tester",
+    name: "tester",
+    description: "测试工程师",
+    systemPrompt: "回归验证",
+    color: "red",
+    path: "built-in:tester",
+    scope: "built-in",
+    source: "built-in",
+    enabled: true,
+    readOnly: true,
+  },
+];
+
 function Fixture() {
   const [refreshToken, setRefreshToken] = useState(0);
   const refresh = useCallback(() => setRefreshToken((value) => value + 1), []);
   const [task, setTask] = useState("parent");
-  const [phase, setPhase] = useState<SessionPhase>("completedSuccess");
   const [agentOpen, setAgentOpen] = useState(false);
   const [directory, setDirectory] = useState(false);
   const [child, setChild] = useState<string | null>(null);
@@ -80,7 +107,6 @@ function Fixture() {
       fixture.dirty = false;
       refresh();
     },
-    phase: setPhase,
     historyOnly: () => setHistoryOnly(true),
     collapse: () => setPanelVariant("mini"),
     switchTask: setTask,
@@ -96,8 +122,9 @@ function Fixture() {
           rootSessionId={task}
           gitSummary={historyOnly ? undefined : gitState.summary}
           onRefreshGit={historyOnly ? undefined : refresh}
-          plan={historyOnly ? null : plan}
-          executionPhase={phase}
+          showRolesSection={!historyOnly}
+          roleAgents={historyOnly ? undefined : FIXTURE_ROLE_AGENTS}
+          autoRoleDelegation
           endedSubagentCount={4}
           summaryPanelVariantOverride={panelVariant}
           onVariantChange={setPanelVariant}

@@ -51,6 +51,7 @@ import {
   type PreparedSessionHistoryRecall,
 } from "./turn-session-history-recall.js";
 import { runTimedTurnPreparation } from "./turn-preparation-timing.js";
+import { prepareMaxTurnsWrapUpForModelStep } from "./turn-budget-wrapup.js";
 import { projectTurnRequestTools } from "./turn-capability-exposure.js";
 import { observeModelRequestStarted } from "./turn-context-statistics.js";
 import {
@@ -183,6 +184,7 @@ async function runModelLoop(
     });
     commitPreparedProjectMemoryRecall(state, preparedMemoryRecall);
     commitPreparedSessionHistoryRecall(state, preparedSessionRecall);
+    prepareMaxTurnsWrapUpForModelStep(this, state);
     const finishTools = beginLocalTurnPreparation(state.turnTraceContext, "tools");
     // automation 派发到已 active 会话或重试恢复时，入口 metadata 可能没有带到
     // loop state；但 queryId 仍是 automation-*。provider 请求边界必须按 queryId 再硬过滤

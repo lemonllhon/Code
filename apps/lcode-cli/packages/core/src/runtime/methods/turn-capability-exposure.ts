@@ -26,12 +26,14 @@ export function projectTurnRequestTools(
     // fork_context 子代理在 wire 请求层逐字节复用父会话已暴露的 tools Schema，
     // 禁用工具与写范围由 ToolExecutor 准入层拦截，确保前缀哈希在第 0 个 Token 处不失效。
     state.capabilityRequest = undefined;
-    return state.automationCreateLimitReached
-      ? []
-      : [...runtime.config.forkedParentContext.tools];
+    const suppressTools =
+      state.automationCreateLimitReached === true || state.maxTurnsWrapUpActive === true;
+    return suppressTools ? [] : [...runtime.config.forkedParentContext.tools];
   }
   const disallowed = buildTurnDisallowedTools(state);
-  const eligible = state.automationCreateLimitReached
+  const suppressTools =
+    state.automationCreateLimitReached === true || state.maxTurnsWrapUpActive === true;
+  const eligible = suppressTools
     ? []
     : runtime.getTools(state.model).filter((tool) => !disallowed?.has(tool.name));
   if (state.memoryFocus !== undefined) {

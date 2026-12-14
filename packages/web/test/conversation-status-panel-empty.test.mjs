@@ -72,21 +72,21 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
           }
         }
         await configure("none", "panel", false);
-        await page.evaluate(() => globalThis.__gitCommitFixture.statusPanelPlan(true));
+        await page.evaluate(() => globalThis.__gitCommitFixture.statusPanelRoles(true));
         await panel
-          .locator('[data-status-section="plan"]')
-          .getByText("状态面板回归待办", { exact: true })
+          .locator('[data-status-section="roles"]')
+          .getByTestId("status-panel-role-reviewer")
           .waitFor();
-        assert.equal(await panel.isVisible(), true, "无 Git 时仍展示已有待办");
+        assert.equal(await panel.isVisible(), true, "无 Git 时仍展示已启用的角色协作台");
         const panelScrollMeta = await panel.evaluate((element) => {
           const cardScroller = element.querySelector(".lcode-panel-scroll.lcode-panel-scroll-card");
-          const planScroller = element.querySelector(
-            '[data-status-section-scroll="plan"].lcode-panel-scroll',
+          const rolesScroller = element.querySelector(
+            '[data-status-section-scroll="roles"].lcode-panel-scroll',
           );
           const cardStyle = cardScroller ? getComputedStyle(cardScroller) : null;
           return {
             hasCardScroller: Boolean(cardScroller),
-            hasPlanScroller: Boolean(planScroller),
+            hasRolesScroller: Boolean(rolesScroller),
             cardScrollbarColor: cardStyle?.scrollbarColor ?? null,
             cardScrollbarWidth: cardStyle?.scrollbarWidth ?? null,
             restThumbVar:
@@ -97,7 +97,7 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
           panelScrollMeta,
           {
             hasCardScroller: true,
-            hasPlanScroller: true,
+            hasRolesScroller: true,
             cardScrollbarColor: "auto",
             cardScrollbarWidth: "auto",
             restThumbVar: "transparent",
@@ -115,7 +115,7 @@ test("无内容的状态浮层隐藏且保留同 scope Git 控制器", { timeout
           "悬停浮层状态卡片时应通过 --lcode-panel-scrollbar-thumb 显现细轨滑块",
         );
         assert.ok(hoveredThumbVar.length > 0);
-        await page.evaluate(() => globalThis.__gitCommitFixture.statusPanelPlan(false));
+        await page.evaluate(() => globalThis.__gitCommitFixture.statusPanelRoles(false));
         await panel.waitFor({ state: "hidden" });
         assert.deepEqual(errors, []);
         await originalTrigger.dispose();

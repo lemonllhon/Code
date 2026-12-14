@@ -16,11 +16,34 @@ type Waiter = {
   onAbort: () => void;
 };
 
-function conflicts(left: Intent, right: Intent): boolean {
-  return (
-    (left.write || right.write) &&
-    (left.path === undefined || right.path === undefined || left.path === right.path)
-  );
+function pathOverlaps(left: Intent, right: Intent): boolean {
+  return left.path === undefined || right.path === undefined || left.path === right.path;
+}
+
+/**
+ * 已运行中的操作（active）是否阻塞新到操作（incoming）：
+ * - 根因：过去未知路径写操作（如 tester 跑 3 分钟 Chromium 测试 Bash）与所有只读操作对称冲突，
+ *   导致并发的只读 reviewer/Explore 连 Read/Grep/git log 都被硬卡死数分钟。
+ * - 修复依据：
+ *   1. 写-写依然严格互斥（未知路径写阻塞所有其他写，同路径写互斥），保护工作区不被并发写撕裂；
+ *   2. 精确路径写（Edit/Write）仍阻塞同路径 Read 与全局 Grep，防止读到半写文件；
+ *   3. 运行中的未知路径写（path===undefined，如测试/构建命令）不再阻塞新到只读查证；
+ *   4. 仍在排队中的写操作沿用 queuedConflicts 阻止新读者插队，避免写操作被持续读流饿死。
+ */
+function activeConflicts(activeIntent: Intent, incoming: Intent): boolean {
+  if (!activeIntent.write && !incoming.write) return false;
+  if (activeIntent.write && incoming.write) return pathOverlaps(activeIntent, incoming);
+  if (activeIntent.write && !incoming.write) {
+    // 精确路径写（毫秒级）继续阻塞同路径或全仓只读；运行中的未知路径 Shell 不再饿死并发只读角色。
+    return activeIntent.path !== undefined && pathOverlaps(activeIntent, incoming);
+  }
+  // active 是读、incoming 是写：等待在途读完成（保留测试契约，读操作仅数毫秒不会长阻塞）。
+  return pathOverlaps(activeIntent, incoming);
+}
+
+/** 排队队列中的先行操作（ahead）是否阻塞后续排队项，防止排队中的写操作被源源不断的新读饿死。 */
+function queuedConflicts(aheadIntent: Intent, incoming: Intent): boolean {
+  return (aheadIntent.write || incoming.write) && pathOverlaps(aheadIntent, incoming);
 }
 
 async function canonicalPath(path: string, cwd: string): Promise<string | undefined> {
@@ -70,7 +93,9 @@ export function createWorkflowToolOperationAdmission(): ToolOperationAdmissionPo
     const preceding: Intent[] = [];
     for (let i = 0; i < queued.length; ) {
       const waiter = queued[i]!;
-      if ([...active, ...preceding].some((intent) => conflicts(intent, waiter.intent))) {
+      const blockedByActive = [...active].some((intent) => activeConflicts(intent, waiter.intent));
+      const blockedByQueued = preceding.some((intent) => queuedConflicts(intent, waiter.intent));
+      if (blockedByActive || blockedByQueued) {
         preceding.push(waiter.intent);
         i += 1;
         continue;
